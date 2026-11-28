@@ -397,6 +397,10 @@
     ["silentMaxHz", DOMAIN_NUMBER, "Silent max frequency"],
     ["silentStartTime", DOMAIN_TIME, "Silent start time", false],
     ["silentEndTime", DOMAIN_TIME, "Silent end time", false],
+    ["silentStartTimeB", DOMAIN_TIME, "Silent schedule 2 start time"],
+    ["silentEndTimeB", DOMAIN_TIME, "Silent schedule 2 end time"],
+    ["silentDaysA", DOMAIN_NUMBER, "Silent schedule 1 days"],
+    ["silentDaysB", DOMAIN_NUMBER, "Silent schedule 2 days"],
     ["openquattResumeAt", DOMAIN_DATETIME, "OpenQuatt resume at"],
     ["maxWater", DOMAIN_NUMBER, "Maximum water temperature", false],
     ["minRuntime", DOMAIN_NUMBER, "Minimum runtime", false],
@@ -1485,7 +1489,8 @@
   // restore cannot energize the relay with stale gate settings in between.
   export const AUX_RELAY_SETTING_KEYS = ["auxWaitForSupplyTemp", "auxHeatingStartTemp", "auxCoolingStartTemp", "auxTempHysteresis", "auxRunOnTime", "auxRunOnMode", "auxRelayFunction"];
   export const AUX_RELAY_STATE_KEYS = ["auxRelayActive", "auxRelayStatus"];
-  export const SILENT_SETTING_KEYS = ["silentStartTime", "silentEndTime", ...FREQUENCY_CAP_KEYS];
+  export const SILENT_SCHEDULE_KEYS = ["silentStartTime", "silentEndTime", "silentStartTimeB", "silentEndTimeB", "silentDaysA", "silentDaysB"];
+  export const SILENT_SETTING_KEYS = [...SILENT_SCHEDULE_KEYS, ...FREQUENCY_CAP_KEYS];
   export const BOILER_SUPPORT_SWITCHING_KEYS = ["boilerSupportStartThreshold", "boilerSupportStopThreshold"];
   export const SERVICE_CONTROL_KEYS = [
     "controlModeOverride",
@@ -2329,8 +2334,7 @@
       id: "comfort",
       labelKey: "backupSections.comfort",
       keys: [
-        "silentStartTime",
-        "silentEndTime",
+        ...SILENT_SCHEDULE_KEYS,
         ...FREQUENCY_CAP_KEYS,
         "maxWater",
       ],

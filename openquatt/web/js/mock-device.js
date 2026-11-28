@@ -2393,6 +2393,8 @@
       ["Electrical current limit", 16, 6, 26, 0.5, "A"],
       ["Day max frequency", 90, 0, 120, 1, "Hz"],
       ["Silent max frequency", 67, 0, 120, 1, "Hz"],
+      ["Silent schedule 1 days", 31, 0, 127, 1, ""],
+      ["Silent schedule 2 days", 96, 0, 127, 1, ""],
       ["HP1 - Excluded frequency minimum", 0, 0, 120, 1, "Hz"],
       ["HP1 - Excluded frequency maximum", 0, 0, 120, 1, "Hz"],
       ["HP2 - Excluded frequency minimum", 0, 0, 120, 1, "Hz"],
@@ -2445,6 +2447,8 @@
     [
       ["Silent start time", "19:00:00"],
       ["Silent end time", "07:00:00"],
+      ["Silent schedule 2 start time", "23:00:00"],
+      ["Silent schedule 2 end time", "09:00:00"],
       ["Cooling schedule start time", "00:00:00"],
       ["Cooling schedule end time", "00:00:00"],
     ].forEach(([name, value]) => {
