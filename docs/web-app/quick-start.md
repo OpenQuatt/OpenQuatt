@@ -17,7 +17,7 @@ Quick Start begint met de configuratiekeuze en software-update. Daarna volgen de
 | `Werk de regeling uit` | Strategie-instellingen | Toont alleen de instellingen die bij de gekozen strategie horen. |
 | `Flowregeling en afstelling` | Automatische flow of vaste pompstand | Bepaalt hoe OpenQuatt de waterdoorstroming regelt. |
 | `Watertemperatuur beveiligen` | Maximale watertemperatuur | Laat OpenQuatt terugregelen voordat het water te warm wordt. |
-| `Stille uren en niveaus` | Tijdvenster en compressorlimieten | Begrenst de compressor bijvoorbeeld 's nachts. |
+| `Zuinige uren en niveaus` | Tijdvenster en compressorlimieten | Begrenst de compressor bijvoorbeeld 's nachts. |
 | `Gebruiksstatistieken` | Wel of niet beperkte technische systeemstatus en feature-instellingen delen | Standaard aan bij een nieuwe Quick Start; je kunt dit hier uitzetten. Zie [Gegevens delen en privacy](privacy.md). |
 | `Prestatiemetingen` | Wel of niet stabiele verwarmingsmetingen delen voor validatie van het prestatiemodel | Standaard uit. Zie [Gegevens delen en privacy](privacy.md). |
 | `Bevestigen en afronden` | Je keuzes controleren | Markeert de basisconfiguratie als klaar. |
