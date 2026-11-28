@@ -97,9 +97,15 @@ Deze groep bepaalt hoeveel ruimte OpenQuatt krijgt:
 - `Electrical current limit`
 - `Silent start time`
 - `Silent end time`
+- `Silent schedule 2 start time`
+- `Silent schedule 2 end time`
+- `Silent schedule 1 days`
+- `Silent schedule 2 days`
 - `CM Override`
 
 Gebruik deze groep vooral om gedrag te begrenzen of te verklaren, niet om fijn te tunen.
+
+In de web-app heten de stille uren `Zuinige uren`. `Silent start time` en `Silent end time` vormen schema 1, de `Silent schedule 2`-tijden schema 2. `Silent schedule 1 days` en `Silent schedule 2 days` zijn dagmaskers van 0 tot 127 (1 = maandag, 2 = dinsdag, 4 = woensdag … 64 = zondag); een dag die in beide maskers staat, volgt schema 1. De standaard (127 en 0) is elke dag schema 1. Een nacht hoort bij de dag waarop hij begint: een venster van 23:00 tot 09:00 dat op zaterdag staat, loopt dus door tot zondag 09:00, ook als zondag een ander of geen schema heeft.
 
 `Electrical current limit` begrenst als `Maximale gezamenlijke netstroom` het gezamenlijke elektrische ingangsvermogen van de buitenunits. Standaard blijft de bestaande grens actief: 16 A voor Single en voor Duo V1/V1.5, 20 A voor Duo V2. Een hogere waarde is alleen mogelijk tot de absolute OpenQuatt-bovengrens, afgeleid van de gepubliceerde maximale stroom per buitenunit (2 × 10 A voor V1/V1.5, dus 20 A; 2 × 13 A voor V2, dus 26 A), en alleen wanneer beide buitenunits betrouwbaar als die familie zijn gedetecteerd. De officiële Quatt Duo-specificatie (16 A respectievelijk 20 A) blijft de standaard; gebruik daarboven vereist een daarvoor geschikte volledige elektrische installatie. Zonder bevestigde detectie blijft de installatieafhankelijke standaard (16 of 20 A) het plafond. Een hogere waarde toont direct een waarschuwing en vraagt een expliciete bevestiging. `Standaardwaarde herstellen` zet de actuele standaardwaarde opnieuw in. Power House gebruikt de grens voorspellend én via gemeten feedback; stooklijn en koelen alleen via gemeten feedback. Het is een softwarematige regelgrens en geen vervanging voor zekeringen, aardlekbeveiliging of load balancing; korte overschrijdingen door meetvertraging zijn niet volledig uit te sluiten.
 

@@ -379,6 +379,104 @@ inline SilentWindowOutput silent_window(bool time_valid, int current_minute, int
   return output;
 }
 
+enum class SilentProfile : uint8_t { WINDOW_A, WINDOW_B, NONE };
+
+// Day masks use bit 0 = Monday ... bit 6 = Sunday; mask_a wins when a day is set in both.
+inline void silent_profiles_from_masks(uint8_t mask_a, uint8_t mask_b, SilentProfile (&out)[7]) {
+  for (int day = 0; day < 7; day++) {
+    const uint8_t bit = static_cast<uint8_t>(1u << day);
+    if (mask_a & bit) {
+      out[day] = SilentProfile::WINDOW_A;
+    } else if (mask_b & bit) {
+      out[day] = SilentProfile::WINDOW_B;
+    } else {
+      out[day] = SilentProfile::NONE;
+    }
+  }
+}
+
+struct SilentMinuteWindow {
+  int start;
+  int end;
+};
+
+struct SilentWeekWindowOutput {
+  bool active = false;
+  const char* status = "time_invalid";
+  int window_start = -1;
+  int window_end = -1;
+};
+
+// A window with start > end crosses midnight and belongs to the day it starts: its tail after
+// midnight stays active until its end, regardless of the next day's profile.
+inline SilentWeekWindowOutput silent_week_window(bool time_valid, int day_index, int current_minute,
+                                                 const SilentProfile (&profiles)[7], SilentMinuteWindow window_a,
+                                                 SilentMinuteWindow window_b, SilentOverride override_mode) {
+  SilentWeekWindowOutput output;
+  if (override_mode == SilentOverride::ON) {
+    output.active = true;
+    output.status = "forced_on";
+  } else if (override_mode == SilentOverride::OFF) {
+    output.status = "forced_off";
+  }
+
+  const bool day_valid = day_index >= 0 && day_index <= 6;
+  // evaluate() validates the current minute and both windows; its own active flag is not used here.
+  const auto check_a = oq_daily_window::evaluate(time_valid, true, true, current_minute, window_a.start, window_a.end);
+  const auto check_b = oq_daily_window::evaluate(time_valid, true, true, current_minute, window_b.start, window_b.end);
+  if (!time_valid) {
+    if (override_mode == SilentOverride::SCHEDULE) output.status = oq_daily_window::status_name(check_a.status);
+    return output;
+  }
+  if (!day_valid || !check_a.valid || !check_b.valid) {
+    if (override_mode == SilentOverride::SCHEDULE) {
+      output.status = oq_daily_window::status_name(oq_daily_window::Status::CONFIG_INVALID);
+    }
+    return output;
+  }
+
+  auto window_for = [&](SilentProfile profile, SilentMinuteWindow& window) {
+    if (profile == SilentProfile::WINDOW_A) {
+      window = window_a;
+    } else if (profile == SilentProfile::WINDOW_B) {
+      window = window_b;
+    } else {
+      return false;
+    }
+    return window.start != window.end;
+  };
+
+  SilentMinuteWindow today{-1, -1};
+  SilentMinuteWindow yesterday{-1, -1};
+  const bool has_today = window_for(profiles[day_index], today);
+  const bool has_yesterday = window_for(profiles[(day_index + 6) % 7], yesterday);
+
+  bool schedule_active = false;
+  SilentMinuteWindow shown{-1, -1};
+  if (has_today) {
+    shown = today;
+    schedule_active = today.start < today.end ? current_minute >= today.start && current_minute < today.end
+                                              : current_minute >= today.start;
+  }
+  if (!schedule_active && has_yesterday && yesterday.start > yesterday.end && current_minute < yesterday.end) {
+    schedule_active = true;
+    shown = yesterday;
+  }
+
+  output.window_start = shown.start;
+  output.window_end = shown.end;
+  if (override_mode != SilentOverride::SCHEDULE) return output;
+  output.active = schedule_active;
+  if (schedule_active) {
+    output.status = oq_daily_window::status_name(oq_daily_window::Status::IN_WINDOW);
+  } else if (!has_today) {
+    output.status = oq_daily_window::status_name(oq_daily_window::Status::WINDOW_DISABLED);
+  } else {
+    output.status = oq_daily_window::status_name(oq_daily_window::Status::OUT_OF_WINDOW);
+  }
+  return output;
+}
+
 struct StickyPumpState {
   bool cm0_timing = false;
   uint32_t cm0_since_ms = 0;
