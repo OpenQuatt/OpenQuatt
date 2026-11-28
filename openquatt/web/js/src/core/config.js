@@ -121,6 +121,10 @@
     ["manualCoolingEnable", DOMAIN_SWITCH, "Manual Cooling Enable"],
     ["coolingScheduleStartTime", DOMAIN_TIME, "Cooling schedule start time"],
     ["coolingScheduleEndTime", DOMAIN_TIME, "Cooling schedule end time"],
+    ["coolingScheduleStartTimeB", DOMAIN_TIME, "Cooling schedule 2 start time"],
+    ["coolingScheduleEndTimeB", DOMAIN_TIME, "Cooling schedule 2 end time"],
+    ["coolingScheduleDaysA", DOMAIN_NUMBER, "Cooling schedule 1 days"],
+    ["coolingScheduleDaysB", DOMAIN_NUMBER, "Cooling schedule 2 days"],
     ["cicCompatibilityMode", DOMAIN_SWITCH, "CiC Compatibility Mode"],
     ["silentModeOverride", DOMAIN_SELECT, "Silent Mode Override"],
     ["controlModeOverride", DOMAIN_SELECT, "CM Override"],
@@ -732,6 +736,8 @@
   export const COOLING_SCHEDULE_VALID_KEY = "coolingEnableValid";
   export const COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY = "coolingEnableEffectiveSource";
   export const COOLING_SCHEDULE_TIME_KEYS = ["coolingScheduleStartTime", "coolingScheduleEndTime"];
+  // Weekly schedule (schedule 2 and day masks); optional, older firmware only has the daily window.
+  export const COOLING_SCHEDULE_WEEK_KEYS = ["coolingScheduleStartTimeB", "coolingScheduleEndTimeB", "coolingScheduleDaysA", "coolingScheduleDaysB"];
   // Views in a group share one top-level tab and switch through a side navigation inside it.
   export const APP_VIEW_GROUPS = {
     charts: { labelKey: "navigation.charts", icon: "bar-chart" },
@@ -1437,6 +1443,7 @@
   ];
   export const COOLING_SETTING_KEYS = [
     ...COOLING_SCHEDULE_TIME_KEYS,
+    ...COOLING_SCHEDULE_WEEK_KEYS,
     "coolingMinimumSupplyTemp",
     "coolingDemandMax",
     "coolingRestartMode",
@@ -2385,6 +2392,7 @@
       labelKey: "backupSections.cooling",
       keys: [
         ...COOLING_SCHEDULE_TIME_KEYS,
+        ...COOLING_SCHEDULE_WEEK_KEYS,
         "coolingMinimumSupplyTemp",
         "coolingDemandMax",
         "coolingRestartMode",

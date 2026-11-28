@@ -1044,13 +1044,13 @@
   stroke-linejoin: round;
 }
 
-/* Efficient hours: weekly schedule with one segmented day row per schedule. */
-.oq-silent-schedules,
-.oq-settings-view .oq-silent-schedules {
+/* Weekly schedule (efficient hours, cooling schedule): one segmented day row per schedule. */
+.oq-week-schedules,
+.oq-settings-view .oq-week-schedules {
   margin-top: 0;
 }
 
-.oq-silent-grid--paused > .oq-silent-schedules {
+.oq-silent-grid--paused > .oq-week-schedules {
   opacity: 0.45;
   pointer-events: none;
 }
@@ -1060,7 +1060,7 @@
   font-size: 0.9rem;
 }
 
-.oq-silent-days {
+.oq-week-days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 3px;
@@ -1070,7 +1070,7 @@
   background: var(--oq-helper-card);
 }
 
-.oq-silent-day {
+.oq-week-day {
   appearance: none;
   min-width: 0;
   height: 42px;
@@ -1086,58 +1086,58 @@
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.oq-silent-day:hover:not(:disabled) {
+.oq-week-day:hover:not(:disabled) {
   background: var(--oq-helper-card-muted);
   color: var(--oq-helper-ink);
 }
 
-.oq-silent-day[aria-pressed="true"] {
+.oq-week-day[aria-pressed="true"] {
   background: var(--oq-helper-accent);
   color: #fff;
 }
 
-.oq-silent-day[aria-pressed="true"]:hover:not(:disabled) {
+.oq-week-day[aria-pressed="true"]:hover:not(:disabled) {
   background: var(--oq-helper-accent-deep);
   color: #fff;
 }
 
-.oq-silent-day:disabled {
+.oq-week-day:disabled {
   cursor: default;
   opacity: 0.65;
 }
 
-.oq-silent-summary,
-.oq-silent-free {
+.oq-week-summary,
+.oq-week-free {
   margin: 0;
   color: var(--oq-helper-soft);
   font-size: 0.92rem;
   line-height: 1.5;
 }
 
-.oq-silent-summary strong {
+.oq-week-summary strong {
   color: var(--oq-helper-ink);
   font-weight: 600;
 }
 
-.oq-silent-free {
+.oq-week-free {
   color: var(--oq-helper-faint);
 }
 
-.oq-silent-schedule-head {
+.oq-week-schedule-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.oq-silent-schedule-head p {
+.oq-week-schedule-head p {
   margin: 0;
   color: var(--oq-helper-soft);
   font-size: 0.82rem;
   font-weight: 700;
 }
 
-.oq-silent-schedule-remove {
+.oq-week-schedule-remove {
   min-height: 32px;
   padding: 0 8px;
   border-color: transparent;
@@ -1145,13 +1145,13 @@
   color: var(--oq-helper-soft);
 }
 
-.oq-silent-divider {
+.oq-week-divider {
   margin: 4px 0 0;
   border: 0;
   border-top: 1px solid var(--oq-helper-line);
 }
 
-.oq-silent-actions {
+.oq-week-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1159,14 +1159,14 @@
 }
 
 @media (max-width: 720px) {
-  .oq-silent-day {
+  .oq-week-day {
     height: 40px;
     font-size: 0.86rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .oq-silent-day {
+  .oq-week-day {
     transition: none;
   }
 }

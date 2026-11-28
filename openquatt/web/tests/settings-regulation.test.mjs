@@ -613,15 +613,93 @@ test("dagelijks koelvenster toont configuratie en fail-closed status", () => {
   assert.equal(getCoolingScheduleStatus(), "Niet beschikbaar");
 });
 
+function coolingWeekEntities(daysA, daysB, extra = {}) {
+  return {
+    coolingScheduleStartTime: { value: "12:00:00", state: "12:00:00" },
+    coolingScheduleEndTime: { value: "18:00:00", state: "18:00:00" },
+    coolingScheduleStartTimeB: { value: "09:00:00", state: "09:00:00" },
+    coolingScheduleEndTimeB: { value: "21:00:00", state: "21:00:00" },
+    coolingScheduleDaysA: numberEntity(daysA, "", { max_value: 127, step: 1 }),
+    coolingScheduleDaysB: numberEntity(daysB, "", { max_value: 127, step: 1 }),
+    coolingEnableSource: { value: "Schedule", state: "Schedule" },
+    coolingEnableValid: { value: true, state: "ON" },
+    coolingEnableEffectiveSource: { value: "None", state: "None" },
+    ...extra,
+  };
+}
+
+test("weekschema koelen gebruikt dezelfde dagenrij als zuinige uren", (t) => {
+  // Monday 2026-11-23 10:00 local time: before Monday's 12:00 window.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 10, 23, 10, 0) });
+  resetSettingsState(coolingWeekEntities(31, 0));
+  let markup = renderSettingsCoolingSection();
+  assert.match(markup, /<h4>Weekschema koelen<\/h4>/);
+  assert.match(markup, /aria-label="Weekschema koelen: Aan"/);
+  assert.doesNotMatch(markup, /Dagelijks koelvenster/);
+  const days = markup.match(/<button class="oq-week-day"[^>]*>/g);
+  assert.equal(days.length, 7);
+  assert.ok(days.every((button) => /data-oq-week="cooling"/.test(button)));
+  assert.equal(markup.match(/data-oq-week-schedule="a" data-oq-week-day="[0-4]" aria-pressed="true"/g).length, 5);
+  assert.match(markup, /<strong>Ma t\/m vr<\/strong> van 12:00 tot 18:00\./);
+  assert.match(markup, /Zonder koeltoestemming: za en zo\./);
+  assert.match(markup, /data-oq-action="add-week-schedule" data-oq-week="cooling"[^>]*>Tweede schema</);
+  assert.match(markup, /Start koelvenster/);
+  assert.doesNotMatch(markup, /data-oq-field="coolingScheduleStartTimeB"/);
+  assert.equal(getCoolingScheduleStatus(), "Gesloten");
+  assert.match(markup, /Volgend venster vandaag van 12:00 tot 18:00; koeltoestemming is nu niet actief\./);
+  // The efficient-hours section is not affected by the cooling schedule.
+  assert.doesNotMatch(markup, /data-oq-week="silent"/);
+
+  // Friday evening: next window is Monday.
+  t.mock.timers.setTime(new Date(2026, 10, 27, 19, 0).getTime());
+  assert.match(renderSettingsCoolingSection(), /Volgend venster op maandag van 12:00 tot 18:00/);
+
+  resetSettingsState(coolingWeekEntities(31, 96, { coolingEnableEffectiveSource: { value: "Schedule", state: "Schedule" } }));
+  t.mock.timers.setTime(new Date(2026, 10, 28, 10, 0).getTime());
+  markup = renderSettingsCoolingSection();
+  assert.equal(getCoolingScheduleStatus(), "Open");
+  assert.match(markup, /Open tot 21:00; koeltoestemming is nu actief\./);
+  assert.match(markup, /data-oq-field="coolingScheduleStartTimeB"/);
+  assert.match(markup, /<p>Schema 2<\/p><button[^>]*data-oq-action="remove-week-schedule" data-oq-week="cooling"[^>]*>Verwijderen</);
+  assert.match(markup, /<strong>Za en zo<\/strong> van 09:00 tot 21:00\./);
+  assert.doesNotMatch(markup, /add-week-schedule|Zonder koeltoestemming/);
+
+  // No day with a usable window counts as disabled.
+  resetSettingsState(coolingWeekEntities(0, 0));
+  assert.equal(getCoolingScheduleStatus(), "Uitgeschakeld");
+  assert.match(renderSettingsCoolingSection(), /Geen enkele dag heeft een venster/);
+
+  // Switched off: the weekly fields are hidden, as before.
+  resetSettingsState(coolingWeekEntities(31, 0, { coolingEnableSource: { value: "Disabled", state: "Disabled" } }));
+  markup = renderSettingsCoolingSection();
+  assert.match(markup, /Weekschema koelen/);
+  assert.doesNotMatch(markup, /oq-week-day|Start koelvenster/);
+
+  try {
+    setLocale("en");
+    resetSettingsState(coolingWeekEntities(31, 0));
+    t.mock.timers.setTime(new Date(2026, 10, 24, 19, 0).getTime());
+    markup = renderSettingsCoolingSection();
+    assert.match(markup, /<h4>Weekly cooling schedule<\/h4>/);
+    assert.match(markup, /<strong>Mon–Fri<\/strong> from 12:00 to 18:00\./);
+    assert.match(markup, /No cooling permission: Sat and Sun\./);
+    assert.match(markup, /Next window tomorrow from 12:00 to 18:00/);
+  } finally {
+    setLocale("nl");
+  }
+});
+
 test("mock bewaart bronindexen en evalueert het koelvenster grensvast", () => {
   assert.match(
     mockDeviceSource,
     /option: \["CIC", "HA input", "API input", "MQTT", "CIC or HA input", "Disabled", "OT thermostat", "Schedule"\]/,
   );
-  assert.match(mockDeviceSource, /const active = start !== end/);
-  assert.match(mockDeviceSource, /current >= start && current < end/);
-  assert.match(mockDeviceSource, /current >= start \|\| current < end/);
+  assert.match(mockDeviceSource, /return window && window\[0\] !== window\[1\] \? window : null/);
+  assert.match(mockDeviceSource, /current >= today\[0\] && current < today\[1\]/);
+  assert.match(mockDeviceSource, /yesterday\[0\] > yesterday\[1\] && current < yesterday\[1\]/);
   assert.match(mockDeviceSource, /return \{ active: false, valid: false \}/);
+  assert.match(mockDeviceSource, /\["Cooling schedule 1 days", 31, 0, 127, 1, ""\]/);
+  assert.match(mockDeviceSource, /\["Cooling schedule 2 days", 0, 0, 127, 1, ""\]/);
   assert.match(mockDeviceSource, /coolingEnableSource === "API input"[\s\S]*?API Input Cooling Enable Valid/);
   assert.match(mockDeviceSource, /coolingEnableSource === "API input"[\s\S]*?api_input_cooling_enable/);
 });
@@ -710,7 +788,7 @@ test("frequentielimieten gelden voor beide modi", () => {
   assert.match(markup, /Maximale compressorfrequentie tijdens zuinige uren/);
   assert.match(markup, /Maximale compressorfrequentie buiten zuinige uren/);
   assert.doesNotMatch(markup, /Maximaal niveau tijdens stille uren/);
-  assert.doesNotMatch(markup, /oq-silent-day/);
+  assert.doesNotMatch(markup, /oq-week-day/);
 });
 
 function silentScheduleEntities(daysA, daysB, mode = "Schedule") {
@@ -732,13 +810,13 @@ test("zuinige uren tonen een dagenrij per schema", () => {
   let markup = renderSettingsSilentSection();
   assert.match(markup, /<h3>Zuinige uren<\/h3>/);
   assert.match(markup, /De compressor draait dan op een lagere frequentie en is daardoor ook stiller\./);
-  const days = markup.match(/<button class="oq-silent-day"[^>]*>/g);
+  const days = markup.match(/<button class="oq-week-day"[^>]*>/g);
   assert.equal(days.length, 7);
-  assert.ok(days.every((button) => /aria-pressed="true"/.test(button) && /data-oq-silent-schedule="a"/.test(button)));
+  assert.ok(days.every((button) => /aria-pressed="true"/.test(button) && /data-oq-week-schedule="a"/.test(button)));
   assert.match(markup, /<strong>Elke dag<\/strong> van 19:00 tot 07:00 de volgende ochtend\./);
   assert.doesNotMatch(markup, /data-oq-field="silentStartTimeB"/);
   assert.doesNotMatch(markup, /Schema 1|Schema 2/);
-  assert.match(markup, /data-oq-action="add-silent-schedule"[^>]*>Tweede schema</);
+  assert.match(markup, /data-oq-action="add-week-schedule"[^>]*>Tweede schema</);
   assert.match(markup, /Maximale compressorfrequentie tijdens zuinige uren/);
   assert.match(markup, /Maximale compressorfrequentie buiten zuinige uren/);
   assert.doesNotMatch(markup, /Het schema blijft bewaard/);
@@ -750,13 +828,13 @@ test("zuinige uren tonen een dagenrij per schema", () => {
 
   resetSettingsState(silentScheduleEntities(31, 96));
   markup = renderSettingsSilentSection();
-  assert.equal(markup.match(/<button class="oq-silent-day"[^>]*>/g).length, 14);
-  assert.equal(markup.match(/data-oq-silent-schedule="b" data-oq-silent-day="[56]" aria-pressed="true"/g).length, 2);
+  assert.equal(markup.match(/<button class="oq-week-day"[^>]*>/g).length, 14);
+  assert.equal(markup.match(/data-oq-week-schedule="b" data-oq-week-day="[56]" aria-pressed="true"/g).length, 2);
   assert.match(markup, /data-oq-field="silentStartTimeB"/);
   assert.match(markup, /<p>Schema 1<\/p>/);
-  assert.match(markup, /<p>Schema 2<\/p><button[^>]*data-oq-action="remove-silent-schedule"[^>]*>Verwijderen</);
+  assert.match(markup, /<p>Schema 2<\/p><button[^>]*data-oq-action="remove-week-schedule"[^>]*>Verwijderen</);
   assert.match(markup, /<strong>Za en zo<\/strong> van 23:00 tot 09:00 de volgende ochtend\./);
-  assert.doesNotMatch(markup, /add-silent-schedule|Zonder zuinige uren/);
+  assert.doesNotMatch(markup, /add-week-schedule|Zonder zuinige uren/);
 
   resetSettingsState(silentScheduleEntities(0, 0, "On"));
   markup = renderSettingsSilentSection();

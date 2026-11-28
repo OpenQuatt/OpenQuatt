@@ -1,7 +1,7 @@
 import { hasEntity, isEntityActive } from "../core/app-shared.js";
 import { getEntityValue, parseLooseNumber, toTimeInputValue } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
-import { getSilentDayIndex, readSilentSchedule, resolveSilentWindow } from "../core/silent-schedule.js";
+import { WEEK_SCHEDULE_KEYS, formatWeekMinute, getWeekDayIndex, readWeekSchedule, resolveWeekWindow } from "../core/week-schedule.js";
 import { state } from "../core/state.js";
 import { t } from "../i18n/index.js";
 import { getAutomaticFrequencyTables } from "./frequency-limits.js";
@@ -62,9 +62,9 @@ function periodLabel(label) {
 // Firmware without the weekly schedule entities keeps a single daily window.
 function getActiveSilentEndTime(now = new Date()) {
   if (!hasEntity("silentDaysA") || !hasEntity("silentDaysB")) return toTimeInputValue(getEntityValue("silentEndTime"));
-  const window = resolveSilentWindow(getSilentDayIndex(now), now.getHours() * 60 + now.getMinutes(), readSilentSchedule(getEntityValue));
+  const window = resolveWeekWindow(getWeekDayIndex(now), now.getHours() * 60 + now.getMinutes(), readWeekSchedule(getEntityValue, WEEK_SCHEDULE_KEYS.silent));
   if (!window.active) return "";
-  return `${String(Math.floor(window.end / 60)).padStart(2, "0")}:${String(window.end % 60).padStart(2, "0")}`;
+  return formatWeekMinute(window.end);
 }
 
 function getDetails(hp, edits) {

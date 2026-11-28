@@ -99,7 +99,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Local chart preferences add 530 B raw / 97 B gzip on Node 24.14.1.
     // Efficient hours with a weekly schedule (two day masks, day rows and NL/EN copy):
     // +7,317 B raw / +2,664 B gzip versus dev 720f74b on Node 24.21.0; relative gzip limits unchanged.
-    raw: 1_534_483,
+    // Weekly cooling schedule on the shared week-schedule fields (NL/EN status copy, backup guard):
+    // +3,904 B raw / +1,163 B gzip versus cfdf3f4 (Node 24.21.0); preserves the 252 B raw headroom.
+    raw: 1_538_387,
     gzipBaselineCeiling: 408_085,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
