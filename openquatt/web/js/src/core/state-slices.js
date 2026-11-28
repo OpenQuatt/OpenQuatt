@@ -134,6 +134,7 @@ export function createSettingsState() {
     simpleCurveDraft: null,
     curvePointDraft: null,
     simpleCurveApplying: false,
+    silentDaysSaving: false,
     pendingControlModeOverride: "",
     installationMonitoringDetailsOpen: false,
     compressorLimitsOpen: false,

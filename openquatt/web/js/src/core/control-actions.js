@@ -11,6 +11,7 @@ import { getHeatingEnableRecommendation } from "./heating-strategy-matrix.js";
 import { t } from "../i18n/index.js";
 import { state } from "./state.js";
 import { applySimpleCurveBatch, applySimpleCurvePoints, getCurvePointDraft } from "./simple-curve.js";
+import { addSecondSilentSchedule, readSilentSchedule, removeSecondSilentSchedule, toggleSilentDay } from "./silent-schedule.js";
 import { render } from "./render-scheduler.js";
 
 async function commitConfirmedSelection(key, value, commit, confirm) {
@@ -100,6 +101,32 @@ export async function submitSimpleCurveBatch(points) {
   return result.ok === true && result.queued === true ? "accepted" : "rejected";
 }
 
+// Writes both day masks; the mask that gains days goes first so a moved day never
+// passes through "no schedule" (schedule 1 wins while a day is briefly in both).
+async function commitSilentDayMasks(next) {
+  if (state.silentDaysSaving) return false;
+  const current = readSilentSchedule(getEntityValue);
+  const writes = [["silentDaysA", next.maskA, current.maskA], ["silentDaysB", next.maskB, current.maskB]]
+    .filter(([, value, previous]) => value !== previous)
+    .sort((left, right) => Number((right[1] & ~right[2]) !== 0) - Number((left[1] & ~left[2]) !== 0));
+  if (!writes.length) return true;
+  state.silentDaysSaving = true;
+  try {
+    for (const [key, value] of writes) {
+      if (!(await commitNumber(key, value))) {
+        // Show the stored mask again instead of the rejected value.
+        delete state.drafts[key];
+        delete state.inputDrafts[key];
+        return false;
+      }
+    }
+    return true;
+  } finally {
+    state.silentDaysSaving = false;
+    render();
+  }
+}
+
 const controlActionHandlers = {
   "apply-simple-curve": async () => {
     if (state.simpleCurveApplying) return false;
@@ -171,6 +198,14 @@ const controlActionHandlers = {
       commitNumber("curveFallbackSupply", suggestion.value, t("controlActions.curveFallbackApplied"));
     }
   },
+  "toggle-silent-day": (button) => {
+    const day = Number(button.dataset.oqSilentDay);
+    const schedule = button.dataset.oqSilentSchedule === "b" ? "b" : "a";
+    if (!Number.isInteger(day) || day < 0 || day > 6) return false;
+    return commitSilentDayMasks(toggleSilentDay(readSilentSchedule(getEntityValue), schedule, day));
+  },
+  "add-silent-schedule": () => commitSilentDayMasks(addSecondSilentSchedule(readSilentSchedule(getEntityValue))),
+  "remove-silent-schedule": () => commitSilentDayMasks(removeSecondSilentSchedule(readSilentSchedule(getEntityValue))),
   apply: () => triggerButton("apply"),
   reset: () => triggerButton("reset"),
 };

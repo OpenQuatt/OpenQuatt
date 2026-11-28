@@ -509,14 +509,14 @@ test("koelsterkte licht de lagere limiet tijdens stille modus toe", () => {
 
   resetSettingsState(baseEntities);
   let markup = renderSettingsCoolingSection();
-  assert.match(markup, /Tijdens stille modus wordt koelen begrensd op een compressorfrequentie van 67 Hz/);
+  assert.match(markup, /Tijdens zuinige modus wordt koelen begrensd op een compressorfrequentie van 67 Hz/);
 
   resetSettingsState({
     ...baseEntities,
     silentActive: { value: true, state: "ON" },
   });
   markup = renderSettingsCoolingSection();
-  assert.match(markup, /Stille modus is nu actief\. Koelen wordt begrensd op een compressorfrequentie van 67 Hz/);
+  assert.match(markup, /Zuinige modus is nu actief\. Koelen wordt begrensd op een compressorfrequentie van 67 Hz/);
 
   resetSettingsState({
     ...baseEntities,
@@ -681,7 +681,7 @@ test("installatie-instellingen laden en tonen de stille modus in beide talen", (
     silentModeOverride: { value: "Schedule", state: "Schedule", option: ["Schedule", "On", "Off"] },
   });
   const dutch = renderSettingsSilentSection();
-  assert.match(dutch, /<select[^>]*data-oq-field="silentModeOverride"[^>]*aria-label="Stille modus"/);
+  assert.match(dutch, /<select[^>]*data-oq-field="silentModeOverride"[^>]*aria-label="Zuinige modus"/);
   assert.match(dutch, /<option value="Schedule" selected>Schema<\/option>/);
   assert.match(dutch, /<option value="On"\s*>Aan<\/option>/);
   assert.match(dutch, /<option value="Off"\s*>Uit<\/option>/);
@@ -689,7 +689,7 @@ test("installatie-instellingen laden en tonen de stille modus in beide talen", (
   try {
     setLocale("en");
     const english = renderSettingsSilentSection();
-    assert.match(english, /aria-label="Quiet mode"/);
+    assert.match(english, /aria-label="Efficient mode"/);
     assert.match(english, /<option value="Schedule" selected>Schedule<\/option>/);
     assert.match(english, /<option value="On"\s*>On<\/option>/);
     assert.match(english, /<option value="Off"\s*>Off<\/option>/);
@@ -707,9 +707,73 @@ test("frequentielimieten gelden voor beide modi", () => {
   });
 
   const markup = renderSilentSettingsGrid();
-  assert.match(markup, /Maximale compressorfrequentie tijdens stille uren/);
-  assert.match(markup, /Maximale compressorfrequentie overdag/);
+  assert.match(markup, /Maximale compressorfrequentie tijdens zuinige uren/);
+  assert.match(markup, /Maximale compressorfrequentie buiten zuinige uren/);
   assert.doesNotMatch(markup, /Maximaal niveau tijdens stille uren/);
+  assert.doesNotMatch(markup, /oq-silent-day/);
+});
+
+function silentScheduleEntities(daysA, daysB, mode = "Schedule") {
+  return {
+    silentModeOverride: { value: mode, state: mode, option: ["Schedule", "On", "Off"] },
+    silentStartTime: { value: "19:00:00", state: "19:00:00" },
+    silentEndTime: { value: "07:00:00", state: "07:00:00" },
+    silentStartTimeB: { value: "23:00:00", state: "23:00:00" },
+    silentEndTimeB: { value: "09:00:00", state: "09:00:00" },
+    silentDaysA: numberEntity(daysA, "", { max_value: 127, step: 1 }),
+    silentDaysB: numberEntity(daysB, "", { max_value: 127, step: 1 }),
+    silentMaxHz: numberEntity(60, "Hz", { max_value: 120, step: 1 }),
+    dayMaxHz: numberEntity(90, "Hz", { max_value: 120, step: 1 }),
+  };
+}
+
+test("zuinige uren tonen een dagenrij per schema", () => {
+  resetSettingsState(silentScheduleEntities(127, 0));
+  let markup = renderSettingsSilentSection();
+  assert.match(markup, /<h3>Zuinige uren<\/h3>/);
+  assert.match(markup, /De compressor draait dan op een lagere frequentie en is daardoor ook stiller\./);
+  const days = markup.match(/<button class="oq-silent-day"[^>]*>/g);
+  assert.equal(days.length, 7);
+  assert.ok(days.every((button) => /aria-pressed="true"/.test(button) && /data-oq-silent-schedule="a"/.test(button)));
+  assert.match(markup, /<strong>Elke dag<\/strong> van 19:00 tot 07:00 de volgende ochtend\./);
+  assert.doesNotMatch(markup, /data-oq-field="silentStartTimeB"/);
+  assert.doesNotMatch(markup, /Schema 1|Schema 2/);
+  assert.match(markup, /data-oq-action="add-silent-schedule"[^>]*>Tweede schema</);
+  assert.match(markup, /Maximale compressorfrequentie tijdens zuinige uren/);
+  assert.match(markup, /Maximale compressorfrequentie buiten zuinige uren/);
+  assert.doesNotMatch(markup, /Het schema blijft bewaard/);
+
+  resetSettingsState(silentScheduleEntities(31, 0));
+  markup = renderSettingsSilentSection();
+  assert.match(markup, /<strong>Ma t\/m vr<\/strong> van 19:00 tot 07:00 de volgende ochtend\./);
+  assert.match(markup, /Zonder zuinige uren: za en zo\./);
+
+  resetSettingsState(silentScheduleEntities(31, 96));
+  markup = renderSettingsSilentSection();
+  assert.equal(markup.match(/<button class="oq-silent-day"[^>]*>/g).length, 14);
+  assert.equal(markup.match(/data-oq-silent-schedule="b" data-oq-silent-day="[56]" aria-pressed="true"/g).length, 2);
+  assert.match(markup, /data-oq-field="silentStartTimeB"/);
+  assert.match(markup, /<p>Schema 1<\/p>/);
+  assert.match(markup, /<p>Schema 2<\/p><button[^>]*data-oq-action="remove-silent-schedule"[^>]*>Verwijderen</);
+  assert.match(markup, /<strong>Za en zo<\/strong> van 23:00 tot 09:00 de volgende ochtend\./);
+  assert.doesNotMatch(markup, /add-silent-schedule|Zonder zuinige uren/);
+
+  resetSettingsState(silentScheduleEntities(0, 0, "On"));
+  markup = renderSettingsSilentSection();
+  assert.match(markup, /oq-silent-grid--paused/);
+  assert.match(markup, /Zuinige uren gelden nu de hele tijd\. Het schema blijft bewaard\./);
+  assert.match(markup, /Nog geen dagen gekozen voor dit schema\./);
+
+  try {
+    setLocale("en");
+    resetSettingsState(silentScheduleEntities(31, 96));
+    markup = renderSettingsSilentSection();
+    assert.match(markup, /<h3>Efficient hours<\/h3>/);
+    assert.match(markup, /<strong>Mon–Fri<\/strong> from 19:00 to 07:00 the next morning\./);
+    assert.match(markup, /aria-label="Saturday"[^>]*>Sa</);
+  } finally {
+    setLocale("nl");
+  }
 });
 
 test("compressorinstellingen tonen één tweepuntsbereik", () => {
@@ -739,30 +803,30 @@ test("uitsluiting voor stille uren toont de effectieve status en waarschuwt voor
     silentEndTime: { value: "07:00:00" },
   });
   const renderCard = () => renderSettingsHeatPumpLimiterCard("Warmtepomp 1", "hp1");
-  assert.match(renderCard(), /Alleen tijdens stille uren/);
+  assert.match(renderCard(), /Alleen tijdens zuinige uren/);
   assert.match(renderCard(), /Actief tot 07:00/);
   assert.match(renderCard(), /Verwarmen<\/strong>\s*<span>OpenQuatt slaat 26 Hz over\.<\/span>/);
   assert.match(renderCard(), /Koelen<\/strong>\s*<span>OpenQuatt slaat 30 Hz over\.<\/span>/);
-  assert.match(renderCard(), /Beschikbare standen · Tijdens stille uren 1/);
-  assert.doesNotMatch(renderCard(), /Overdag [0-9]|F[12] \(|data-oq-action="disable-range"/);
+  assert.match(renderCard(), /Beschikbare standen · Tijdens zuinige uren 1/);
+  assert.doesNotMatch(renderCard(), /Buiten zuinige uren [0-9]|F[12] \(|data-oq-action="disable-range"/);
 
   state.entities.hp1ExcludeScope.value = "Always";
-  assert.match(renderCard(), /Beschikbare standen · Overdag 2 · Tijdens stille uren 1/);
+  assert.match(renderCard(), /Beschikbare standen · Buiten zuinige uren 2 · Tijdens zuinige uren 1/);
   state.entities.hp1ExcludeScope.value = "Quiet hours";
 
   state.entities.silentStatus.value = "time_invalid";
   assert.match(renderCard(), /Wacht op tijdsynchronisatie/);
   state.entities.silentStatus.value = "forced_on";
-  assert.match(renderCard(), /stille modus handmatig aan/);
+  assert.match(renderCard(), /zuinige modus handmatig aan/);
 
-  assert.match(getFrequencyExclusionSaveWarning("hp1", { MaxHz: 31 }), /verwarmen \(stille uren\)/);
+  assert.match(getFrequencyExclusionSaveWarning("hp1", { MaxHz: 31 }), /verwarmen \(zuinige uren\)/);
   assert.equal(getFrequencyExclusionSaveWarning("hp1", { Scope: "Off", MaxHz: 31 }), "");
   state.entities.hp1ExcludeScope.value = "Off";
   assert.match(renderCard(), /Uitsluiting uit/);
   assert.match(renderCard(), /26–30 Hz/);
   assert.doesNotMatch(renderCard(), /OpenQuatt slaat 26 Hz over/);
   state.entities.hp1ExcludeMaxHz.value = 31;
-  assert.match(getFrequencyExclusionSaveWarning("hp1", { Scope: "Always" }), /verwarmen \(stille uren\)/);
+  assert.match(getFrequencyExclusionSaveWarning("hp1", { Scope: "Always" }), /verwarmen \(zuinige uren\)/);
 });
 
 test("backup zonder uitsluitingsschema herstelt het eerdere altijd-actieve bereik", () => {

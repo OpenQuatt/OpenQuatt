@@ -1,6 +1,7 @@
-import { isEntityActive } from "../core/app-shared.js";
+import { hasEntity, isEntityActive } from "../core/app-shared.js";
 import { getEntityValue, parseLooseNumber, toTimeInputValue } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
+import { getSilentDayIndex, readSilentSchedule, resolveSilentWindow } from "../core/silent-schedule.js";
 import { state } from "../core/state.js";
 import { t } from "../i18n/index.js";
 import { getAutomaticFrequencyTables } from "./frequency-limits.js";
@@ -58,6 +59,14 @@ function periodLabel(label) {
   return label === "day" ? t("frequencyExclusion.day") : t("frequencyExclusion.quiet");
 }
 
+// Firmware without the weekly schedule entities keeps a single daily window.
+function getActiveSilentEndTime(now = new Date()) {
+  if (!hasEntity("silentDaysA") || !hasEntity("silentDaysB")) return toTimeInputValue(getEntityValue("silentEndTime"));
+  const window = resolveSilentWindow(getSilentDayIndex(now), now.getHours() * 60 + now.getMinutes(), readSilentSchedule(getEntityValue));
+  if (!window.active) return "";
+  return `${String(Math.floor(window.end / 60)).padStart(2, "0")}:${String(window.end % 60).padStart(2, "0")}`;
+}
+
 function getDetails(hp, edits) {
   const { scope, hasRange, summaries } = getFrequencyExclusionModel(hp, edits);
   let status = t("frequencyExclusion.noRange");
@@ -65,7 +74,7 @@ function getDetails(hp, edits) {
   else if (hasRange && scope === "Always") status = t("frequencyExclusion.alwaysActive");
   else if (hasRange) {
     const silentStatus = getEntityValue("silentStatus");
-    const endTime = toTimeInputValue(getEntityValue("silentEndTime"));
+    const endTime = getActiveSilentEndTime();
     if (silentStatus === "forced_on") status = t("frequencyExclusion.manualOn");
     else if (silentStatus === "forced_off") status = t("frequencyExclusion.manualOff");
     else if (!silentStatus || silentStatus === "time_invalid") status = t("frequencyExclusion.waiting");
