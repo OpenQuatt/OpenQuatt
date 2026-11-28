@@ -2,13 +2,13 @@
 
 Bij watergedragen koeling moet je condens voorkomen. OpenQuatt bewaakt daarvoor onder meer dauwpunt, watertemperatuur en waterdoorstroming. Toestemming om te koelen betekent daarom niet dat de compressor meteen start.
 
-## Koelen binnen een dagelijks tijdvenster
+## Koelen binnen een weekschema
 
 ### Koelen aanzetten
 
 1. Controleer dat je installatie geschikt is voor koeling en dat de gekozen dauwpuntbron geldige gegevens levert. Zie [Bronnen en integraties](../web-app/bronnen.md).
-2. Open **Instellingen → Koelen → Dagelijks koelvenster**.
-3. Zet het venster aan en kies een start- en eindtijd, bijvoorbeeld 08:00–20:00. Sla ieder tijdveld op door het te verlaten of op Enter te drukken.
+2. Open **Instellingen → Koelen → Weekschema koelen** (op oudere firmware: **Dagelijks koelvenster**).
+3. Zet het schema aan en kies een start- en eindtijd, bijvoorbeeld 08:00–20:00. Sla ieder tijdveld op door het te verlaten of op Enter te drukken. Kies met de dagknoppen op welke dagen het venster geldt; met **Tweede schema** geef je andere dagen eigen tijden.
 4. Controleer op **Overzicht** de koeltoestemming, kamertemperatuur en gewenste kamertemperatuur.
 
 Standaard begint koeling alleen als de kamer ook daadwerkelijk om koeling vraagt. De veiligheidsbewaking blijft altijd gelden. Gebruik je een externe bron voor koeltoestemming, kies die dan bewust bij de [koelinstellingen](../web-app/instellingen.md#koelen).

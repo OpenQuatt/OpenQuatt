@@ -239,9 +239,9 @@ Volg de dagmeting en het woningmodel op de pagina [Leren](leren.md).
 
 Hier staan de instellingen voor koeling en dauwpuntbeveiliging.
 
-#### Dagelijks koelvenster
+#### Weekschema koelen
 
-Het blok **Dagelijks koelvenster** onder **Instellingen → Koelen** combineert de aan/uit-schakelaar met de start- en eindtijd. Het tandwiel bij **Koeltoestemming** op het overzicht opent dezelfde bediening in een popup. Inschakelen komt technisch overeen met `Cooling Enable Source = Schedule`; uitschakelen kiest `Disabled`. De starttijd is inbegrepen en de eindtijd niet; een venster kan over middernacht lopen. Gelijke tijden betekenen uit, waardoor de standaard `00:00-00:00` na installatie of update geen koeltoestemming geeft.
+Het blok **Weekschema koelen** onder **Instellingen → Koelen** combineert de aan/uit-schakelaar met de start- en eindtijd en een rij dagknoppen, net als bij de zuinige uren. Met **Tweede schema** krijgen gekozen dagen eigen tijden; **Verwijderen** zet die dagen terug op schema 1. Onder de dagen staat welke dagen geen koeltoestemming krijgen, en de statusregel noemt het huidige of volgende venster. Op firmware zonder weekschema heet het blok **Dagelijks koelvenster** en zijn er alleen een start- en eindtijd. Het tandwiel bij **Koeltoestemming** op het overzicht opent dezelfde bediening in een popup. Inschakelen komt technisch overeen met `Cooling Enable Source = Schedule`; uitschakelen kiest `Disabled`. De starttijd is inbegrepen en de eindtijd niet; een venster kan over middernacht lopen. Gelijke tijden betekenen uit, waardoor de standaard `00:00-00:00` na installatie of update geen koeltoestemming geeft.
 
 Bij het koelvenster en stille uren kun je uren en minuten rustig na elkaar wijzigen. De tijd wordt opgeslagen zodra je het veld verlaat of op Enter drukt. Bij een schrijffout blijft je invoer staan om opnieuw te proberen.
 
