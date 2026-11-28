@@ -1200,12 +1200,8 @@ class Runtime {
       auto s_b = id(oq_silent_b_start_time).state_as_esptime();
       auto e_b = id(oq_silent_b_end_time).state_as_esptime();
       // Missing or invalid day masks fall back to the defaults: every day on schedule 1.
-      auto day_mask = [](float value, uint8_t fallback) -> uint8_t {
-        if (isnan(value)) return fallback;
-        return static_cast<uint8_t>(std::clamp(value, 0.0f, 127.0f));
-      };
-      const uint8_t days_a = day_mask(id(oq_silent_days_a).state, 127);
-      const uint8_t days_b = day_mask(id(oq_silent_days_b).state, 0);
+      const uint8_t days_a = oq_daily_window::day_mask(id(oq_silent_days_a).state, 127);
+      const uint8_t days_b = oq_daily_window::day_mask(id(oq_silent_days_b).state, 0);
       oq_supervisory_state::SilentProfile silent_profiles[7];
       oq_supervisory_state::silent_profiles_from_masks(days_a, days_b, silent_profiles);
       const oq_supervisory_state::SilentMinuteWindow window_a{s.hour * 60 + s.minute, e.hour * 60 + e.minute};
