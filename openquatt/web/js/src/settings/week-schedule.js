@@ -94,7 +94,8 @@ import { renderSettingsFieldCard, renderSettingsTimeField } from "./controls.js"
     if (!keys) return "";
     const schedule = readWeekSchedule(getInputDraftValue, keys);
     const busy = state.loadingEntities || state.weekDaysSaving;
-    const twoSchedules = schedule.maskB !== 0;
+    // Schedule 1 wins on overlap, so schedule 2 only counts when it owns at least one day.
+    const twoSchedules = (schedule.maskB & ~schedule.maskA) !== 0;
     const freeDays = getWeekDayIndexes(WEEK_ALL_DAYS_MASK & ~(schedule.maskA | schedule.maskB));
     const add = twoSchedules
       ? ""

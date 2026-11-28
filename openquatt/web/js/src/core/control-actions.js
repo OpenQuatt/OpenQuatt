@@ -112,13 +112,19 @@ async function commitWeekDayMasks(keys, next) {
   if (!writes.length) return true;
   state.weekDaysSaving = true;
   try {
-    for (const [key, value] of writes) {
+    const written = [];
+    for (const [key, value, previous] of writes) {
       if (!(await commitNumber(key, value))) {
-        // Show the stored mask again instead of the rejected value.
+        // Show the stored mask again instead of the rejected value, and undo the mask that was
+        // already written so a move or removal never stays half applied.
         delete state.drafts[key];
         delete state.inputDrafts[key];
+        for (const [doneKey, donePrevious] of written) {
+          await commitNumber(doneKey, donePrevious);
+        }
         return false;
       }
+      written.push([key, previous]);
     }
     return true;
   } finally {

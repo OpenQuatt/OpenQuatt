@@ -20,7 +20,7 @@ function dayMask(value) {
   return { value, state: String(value), min_value: 0, max_value: 127, step: 1, uom: "" };
 }
 
-async function runWeekAction(action, dataset, masks) {
+async function runWeekAction(action, dataset, masks, { failWrite = "" } = {}) {
   const originalFetch = globalThis.fetch;
   const writes = [];
   state.entities = {
@@ -41,6 +41,7 @@ async function runWeekAction(action, dataset, masks) {
         const name = decodeURIComponent(parsed.pathname.split("/")[2] || "");
         const value = Number(parsed.searchParams.get("value"));
         writes.push(`${name}=${value}`);
+        if (`${name}=${value}` === failWrite) return { ok: false, status: 500, json: async () => ({}) };
         state.entities[NAME_TO_KEY[name]] = dayMask(value);
         return { ok: true, status: 200, json: async () => ({}) };
       }
@@ -83,4 +84,12 @@ test("een onbekend weekschema schrijft niets", async () => {
   const { writes } = await runWeekAction("toggle-week-day", { oqWeek: "other", oqWeekSchedule: "a", oqWeekDay: "1" }, { a: 31, b: 0 });
   assert.deepEqual(writes, []);
   assert.equal(state.entities.coolingScheduleDaysA.value, 31);
+});
+
+test("een mislukte tweede maskerwrite draait de eerste terug", async () => {
+  const run = await runWeekAction("remove-week-schedule", { oqWeek: "cooling" }, { a: 31, b: 96 }, { failWrite: "Cooling schedule 2 days=0" });
+  assert.deepEqual(run.writes, ["Cooling schedule 1 days=127", "Cooling schedule 2 days=0", "Cooling schedule 1 days=31"]);
+  assert.equal(state.entities.coolingScheduleDaysA.value, 31);
+  assert.equal(state.entities.coolingScheduleDaysB.value, 96);
+  assert.equal(state.weekDaysSaving, false);
 });

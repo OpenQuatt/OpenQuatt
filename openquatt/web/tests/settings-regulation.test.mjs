@@ -720,7 +720,7 @@ test("overzicht labelt lokaal koelvenster en handmatige override", () => {
 
   resetSettingsState(baseEntities);
   let card = getOverviewControlCards().find(({ key }) => key === "manualCoolingEnable");
-  assert.match(card.copy, /dagelijks tijdvenster geeft geen toestemming/);
+  assert.match(card.copy, /weekschema geeft geen toestemming/);
   assert.equal(card.buttonLabel, "Handmatig aan");
   assert.equal(card.settingsAction, "open-cooling-schedule-modal");
   assert.match(renderOverviewControlActions(card), /Koelvenster instellen/);
@@ -745,7 +745,7 @@ test("overzicht labelt lokaal koelvenster en handmatige override", () => {
     coolingBlockReason: { value: "Waiting for room request", state: "Waiting for room request" },
   });
   card = getOverviewControlCards().find(({ key }) => key === "manualCoolingEnable");
-  assert.match(card.copy, /dagelijks tijdvenster \+ handmatig/);
+  assert.match(card.copy, /weekschema \+ handmatig/);
   assert.equal(card.buttonLabel, "Handmatig uit");
 });
 
@@ -835,6 +835,13 @@ test("zuinige uren tonen een dagenrij per schema", () => {
   assert.match(markup, /<p>Schema 2<\/p><button[^>]*data-oq-action="remove-week-schedule"[^>]*>Verwijderen</);
   assert.match(markup, /<strong>Za en zo<\/strong> van 23:00 tot 09:00 de volgende ochtend\./);
   assert.doesNotMatch(markup, /add-week-schedule|Zonder zuinige uren/);
+
+  // Schedule 1 wins on overlap: a schedule 2 that owns no day is not shown.
+  resetSettingsState(silentScheduleEntities(127, 96));
+  markup = renderSettingsSilentSection();
+  assert.equal(markup.match(/<button class="oq-week-day"[^>]*>/g).length, 7);
+  assert.doesNotMatch(markup, /Schema 2/);
+  assert.match(markup, /data-oq-action="add-week-schedule"/);
 
   resetSettingsState(silentScheduleEntities(0, 0, "On"));
   markup = renderSettingsSilentSection();
