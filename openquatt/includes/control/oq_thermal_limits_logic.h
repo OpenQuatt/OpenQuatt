@@ -73,16 +73,22 @@ struct Config {
   uint32_t cm3_trip_hold_ms = 30000UL;
 };
 
+struct OduWater {
+  float max_c = NAN;
+  bool observed = false;
+};
+
 struct Inputs {
   uint32_t now_ms = 0;
   float supply_c = NAN;
   float configured_max_c = NAN;
   int control_mode = 0;
   uint64_t supply_pulse_ms = 0;
-  float heat_pump_water_c = NAN;
+  OduWater odu_water[2]{};
+  uint8_t guard_units = 0;
   bool supply_observed = true;
-  bool heat_pump_water_observed = true;
-  bool running_heat_pumps = true;
+  bool running_heat_pumps = false;
+  bool raw_supply_at_ceiling = false;
 };
 
 struct State {
@@ -95,15 +101,14 @@ struct State {
   uint64_t used_supply_pulse_ms = 0;
   bool post_dhw_active = false;
   bool awaiting_supply = false;
-  bool awaiting_heat_pump_water = false;
-
-  bool heat_pump_hard_trip() const { return hard_trip || awaiting_heat_pump_water; }
+  uint8_t odu_water_stop_mask = 0;
 };
 
 struct Result {
   float max_c = 60.0f;
   float soft_start_c = 57.0f;
   float trip_c = 65.0f;
+  float heat_pump_water_c = NAN;
 };
 
 inline Result update(State& state, const Inputs& inputs, const Config& config = {}) {
@@ -116,34 +121,48 @@ inline Result update(State& state, const Inputs& inputs, const Config& config = 
 
   const bool was_post_dhw = state.post_dhw_active;
   const bool hot_supply = inputs.supply_c > result.soft_start_c;
+  const float heat_pump_trip_c = fminf(result.trip_c, kPostDhwHeatPumpCeilingC);
+  const float heat_pump_release_c = fminf(result.max_c, kPostDhwHeatPumpCeilingC - config.trip_offset_c);
+  uint8_t hot_units = 0;
+  uint8_t unobserved_units = 0;
+  uint8_t recovered_units = 0;
+  for (uint8_t index = 0; index < 2; ++index) {
+    const uint8_t bit = 1U << index;
+    const auto& water = inputs.odu_water[index];
+    const bool observed = water.observed && isfinite(water.max_c);
+    if (observed && water.max_c <= heat_pump_release_c) recovered_units |= bit;
+    if ((inputs.guard_units & bit) == 0) continue;
+    result.heat_pump_water_c = fmaxf(result.heat_pump_water_c, water.max_c);
+    if (!observed) unobserved_units |= bit;
+    if (water.max_c >= heat_pump_trip_c) hot_units |= bit;
+  }
   const bool new_pulse =
-      inputs.supply_c >= result.max_c && inputs.supply_c - inputs.heat_pump_water_c >= config.trip_offset_c;
+      inputs.supply_c >= result.max_c && inputs.supply_c - result.heat_pump_water_c >= config.trip_offset_c;
   const bool current_pulse =
       inputs.supply_pulse_ms != 0 && (was_post_dhw ? inputs.supply_pulse_ms == state.used_supply_pulse_ms
                                                    : inputs.supply_pulse_ms != state.used_supply_pulse_ms);
-  const bool post_dhw_relevant =
-      was_post_dhw || (current_pulse && inputs.supply_observed && inputs.running_heat_pumps &&
-                       (new_pulse || inputs.supply_c >= kPostDhwSystemCeilingC));
-  const float heat_pump_trip_c = fminf(result.trip_c, kPostDhwHeatPumpCeilingC);
-  const float heat_pump_release_c = fminf(result.max_c, kPostDhwHeatPumpCeilingC - config.trip_offset_c);
+  const bool supply_at_ceiling = inputs.raw_supply_at_ceiling || inputs.supply_c >= kPostDhwSystemCeilingC;
+  const bool post_dhw_relevant = was_post_dhw || (current_pulse && inputs.supply_observed &&
+                                                  inputs.running_heat_pumps && (new_pulse || supply_at_ceiling));
+  const bool ceiling_reached = post_dhw_relevant && supply_at_ceiling;
 
   // A fallback sensor cannot attest that the hot water at the system probe cleared.
   state.awaiting_supply =
-      ((was_post_dhw || state.awaiting_heat_pump_water) && !inputs.supply_observed) ||
-      (post_dhw_relevant && inputs.supply_c >= kPostDhwSystemCeilingC) ||
+      ((was_post_dhw || state.odu_water_stop_mask != 0) && !inputs.supply_observed) ||
+      (ceiling_reached && inputs.supply_c >= result.trip_c) ||
       (state.awaiting_supply &&
        (!inputs.supply_observed || inputs.supply_c > fminf(result.max_c, kPostDhwSystemCeilingC - 1.0f)));
-  state.awaiting_heat_pump_water =
-      (post_dhw_relevant && inputs.heat_pump_water_c >= heat_pump_trip_c) ||
-      (was_post_dhw && hot_supply && !inputs.heat_pump_water_observed) ||
-      (state.awaiting_heat_pump_water && (!inputs.heat_pump_water_observed || !isfinite(inputs.heat_pump_water_c) ||
-                                          inputs.heat_pump_water_c > heat_pump_release_c));
-  state.post_dhw_active = current_pulse && hot_supply && (was_post_dhw || new_pulse) && inputs.supply_observed &&
-                          inputs.running_heat_pumps && inputs.heat_pump_water_observed &&
-                          isfinite(inputs.heat_pump_water_c) && inputs.heat_pump_water_c < result.max_c &&
-                          inputs.heat_pump_water_c < heat_pump_trip_c && !state.awaiting_supply &&
-                          !state.awaiting_heat_pump_water && !state.trip && !state.hard_trip;
-  if (state.post_dhw_active) state.used_supply_pulse_ms = inputs.supply_pulse_ms;
+  state.odu_water_stop_mask &= ~recovered_units;
+  if (post_dhw_relevant) state.odu_water_stop_mask |= hot_units;
+  if (was_post_dhw && hot_supply) state.odu_water_stop_mask |= unobserved_units;
+
+  state.post_dhw_active = current_pulse && hot_supply && !ceiling_reached && (was_post_dhw || new_pulse) &&
+                          inputs.supply_observed && inputs.running_heat_pumps && inputs.guard_units != 0 &&
+                          unobserved_units == 0 && result.heat_pump_water_c < fminf(result.max_c, heat_pump_trip_c) &&
+                          !state.awaiting_supply && (state.odu_water_stop_mask & inputs.guard_units) == 0 &&
+                          !state.trip && !state.hard_trip;
+  if (state.post_dhw_active || (current_pulse && inputs.supply_observed && supply_at_ceiling))
+    state.used_supply_pulse_ms = inputs.supply_pulse_ms;
   const bool force_stop =
       state.awaiting_supply || (was_post_dhw && !state.post_dhw_active && inputs.supply_c >= result.trip_c);
   if (force_stop) {
@@ -157,7 +176,7 @@ inline Result update(State& state, const Inputs& inputs, const Config& config = 
   if (!state.boiler_inhibit && inputs.supply_c >= result.max_c) state.boiler_inhibit = true;
   if (state.boiler_inhibit && inputs.supply_c <= result.soft_start_c) state.boiler_inhibit = false;
 
-  const float supply_c = state.post_dhw_active ? inputs.heat_pump_water_c : inputs.supply_c;
+  const float supply_c = state.post_dhw_active ? result.heat_pump_water_c : inputs.supply_c;
   if (isnan(supply_c)) {
     state.limit_factor = (state.trip || state.hard_trip) ? 0.0f : 1.0f;
     return result;
@@ -201,7 +220,7 @@ inline Result update(State& state, const Inputs& inputs, const Config& config = 
   }
 
   // Power House also uses this factor for house demand, which CM4 still needs.
-  // An ODU-only latch blocks compressor writes through heat_pump_hard_trip().
+  // An ODU-only stop is applied to the affected unit by the incident manager.
   if (state.hard_trip) state.limit_factor = 0.0f;
   state.limit_factor = clamp(state.limit_factor, 0.0f, 1.0f);
   return result;

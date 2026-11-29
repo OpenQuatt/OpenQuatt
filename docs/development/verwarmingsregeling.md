@@ -225,10 +225,14 @@ de vrijgave.
 De warmtepomp regelt tijdelijk terug
 op de hoogste verse in- of uitlaattemperatuur van de draaiende units. De
 vrijgave eindigt zodra dit water de ingestelde maximumtemperatuur of 55 °C
-bereikt, of als de systeemaanvoer 70 °C bereikt. Alleen het huidige
-compressorbedrijf kan doorlopen. Bij een stop door een ODU-meting kan de ketel
-via CM4 overnemen zodra een verse systeemmeting en de normale fallbackvoorwaarden
-dat toestaan.
+bereikt, of als de systeemaanvoer 70 °C bereikt. Bij 70 °C vervalt de vrijgave
+voor die puls en bepaalt de ingestelde waterbegrenzing of een stop nodig is.
+Een te hete of ontbrekende ODU-meting tijdens de puls vergrendelt alleen de
+betrokken buitenunit. Die vergrendeling vervalt na verse, afgekoelde metingen van
+die unit. Met een veilige systeemaanvoer kan de gezonde unit volgens de normale
+regeling weer starten, ook als de andere offline blijft. De ketel kan via CM4
+overnemen zodra een verse systeemmeting en de normale fallbackvoorwaarden dat
+toestaan.
 
 CM3-ketelassistentie en CM4-foutfallback hebben aparte ingangsvoorwaarden.
 Een tekort, ontdooicyclus of positieve strategy-status is op zichzelf geen

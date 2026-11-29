@@ -18,7 +18,7 @@ class Runtime {
                                      id(max_water_temp_limit_c).state, id(oq_control_mode_code)};
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
     if (id(oq_post_dhw_run_through).state || state_.post_dhw_active || state_.awaiting_supply ||
-        state_.awaiting_heat_pump_water) {
+        state_.odu_water_stop_mask != 0) {
       const uint64_t now = oq_sources::monotonic_ms();
       const auto boiler_connection = id(oq_boiler_connection).current_option();
       const bool open_therm = boiler_connection == "OpenTherm";
@@ -50,17 +50,18 @@ class Runtime {
       } else {
         supply_pulse_ = {};
       }
-      const bool observe_odu = inputs.supply_pulse_ms != 0 || state_.post_dhw_active || state_.awaiting_heat_pump_water;
+      const bool observe_odu = inputs.supply_pulse_ms != 0 || state_.post_dhw_active || state_.odu_water_stop_mask != 0;
       if (inputs.supply_observed && (observe_odu || state_.awaiting_supply)) {
         // Check the newest receipt as well as the last selected update. The
         // producer and the selected sensor publish independently of this loop.
-        inputs.supply_c =
-            receipt.value >= oq_thermal_limits::kPostDhwSystemCeilingC ? fmaxf(guarded_c, receipt.value) : guarded_c;
+        inputs.supply_c = guarded_c;
+        inputs.raw_supply_at_ceiling = receipt.value >= oq_thermal_limits::kPostDhwSystemCeilingC;
       }
       if (observe_odu) {
         const uint8_t applied = applied_units_();
-        if (!state_.post_dhw_active && !state_.awaiting_heat_pump_water) guard_units_ = applied;
-        observe_water_(inputs, now, guard_units_);
+        if (!state_.post_dhw_active) guard_units_ = applied;
+        inputs.guard_units = guard_units_;
+        observe_water_(inputs, now, guard_units_ | state_.odu_water_stop_mask);
         const float flow = sources.circulation_flow_lph(now, mismatch_threshold_lph);
         inputs.running_heat_pumps &= applied == guard_units_ && std::isfinite(flow) && flow >= minimum_flow_lph;
       }
@@ -71,12 +72,15 @@ class Runtime {
     (void)minimum_flow_lph;
     (void)mismatch_threshold_lph;
 #endif
-    oq_thermal_limits::update(state_, inputs);
-    id(oq_post_dhw_hp_water_c) = state_.post_dhw_active ? inputs.heat_pump_water_c : NAN;
+    const auto result = oq_thermal_limits::update(state_, inputs);
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    id(oq_incident_manager).set_odu_water_stop_mask(state_.odu_water_stop_mask);
+#endif
+    id(oq_post_dhw_hp_water_c) = state_.post_dhw_active ? result.heat_pump_water_c : NAN;
     id(oq_water_temp_limit_factor) = state_.limit_factor;
     id(oq_water_temp_boiler_inhibit_active) = state_.boiler_inhibit;
-    id(oq_water_temp_trip_active) = state_.trip || state_.awaiting_heat_pump_water;
-    id(oq_water_temp_hard_trip_active) = state_.heat_pump_hard_trip();
+    id(oq_water_temp_trip_active) = state_.trip || state_.odu_water_stop_mask != 0;
+    id(oq_water_temp_hard_trip_active) = state_.hard_trip;
     id(oq_system_water_temp_hard_trip_active) = state_.hard_trip;
   }
 
@@ -98,40 +102,41 @@ class Runtime {
     return units;
   }
 
-  static void observe_unit_(oq_thermal_limits::Inputs& inputs, const oq_sources::HeatPumpReceipts& raw, uint64_t now,
-                            bool online, bool normal_heating, float in_offset_c, float out_offset_c) {
+  static void observe_unit_(oq_thermal_limits::Inputs& inputs, unsigned index, const oq_sources::HeatPumpReceipts& raw,
+                            uint64_t now, bool online, bool normal_heating, float in_offset_c, float out_offset_c) {
     // The normal ODU poll is 10 s; allow bus and scheduling jitter but not a missed poll.
     constexpr uint64_t fresh_ms = 15000;
-    inputs.running_heat_pumps &= online && normal_heating && raw.working_mode.fresh(now, fresh_ms) &&
-                                 raw.working_mode.value == 2.0f && raw.compressor_frequency.fresh(now, fresh_ms) &&
-                                 raw.compressor_frequency.value > 0.5f;
+    if ((inputs.guard_units & (1U << index)) != 0) {
+      inputs.running_heat_pumps &= online && normal_heating && raw.working_mode.fresh(now, fresh_ms) &&
+                                   raw.working_mode.value == 2.0f && raw.compressor_frequency.fresh(now, fresh_ms) &&
+                                   raw.compressor_frequency.value > 0.5f;
+    }
     const bool in_valid = online && raw.water_in.fresh(now, fresh_ms) && isfinite(in_offset_c);
     const bool out_valid = online && raw.water_out.fresh(now, fresh_ms) && isfinite(out_offset_c);
-    inputs.heat_pump_water_observed &= in_valid && out_valid;
+    auto& water = inputs.odu_water[index];
+    water.observed = in_valid && out_valid;
     // A valid hot reading can require a stop even while a different reading is missing.
-    if (in_valid)
-      inputs.heat_pump_water_c = fmaxf(inputs.heat_pump_water_c, raw.water_in.value + fmaxf(in_offset_c, 0.0f));
-    if (out_valid)
-      inputs.heat_pump_water_c = fmaxf(inputs.heat_pump_water_c, raw.water_out.value + fmaxf(out_offset_c, 0.0f));
+    if (in_valid) water.max_c = raw.water_in.value + fmaxf(in_offset_c, 0.0f);
+    if (out_valid) water.max_c = fmaxf(water.max_c, raw.water_out.value + fmaxf(out_offset_c, 0.0f));
   }
 
   static void observe_water_(oq_thermal_limits::Inputs& inputs, uint64_t now, uint8_t units) {
-    inputs.running_heat_pumps = inputs.heat_pump_water_observed = units != 0;
+    inputs.running_heat_pumps = inputs.guard_units != 0;
     if ((units & 1U) != 0) {
-      observe_unit_(inputs, oq_sources::hp1, now, id(hp1_is_online),
+      observe_unit_(inputs, 0, oq_sources::hp1, now, id(hp1_is_online),
                     !id(hp1_defrost).state && !id(hp1_4_way_valve).state && !id(hp1_prot_oil_return).state,
                     id(hp1_water_in_temp_offset).state, id(hp1_water_out_temp_offset).state);
     }
 #if OQ_TOPOLOGY_DUO
     if ((units & 2U) != 0) {
-      observe_unit_(inputs, oq_sources::hp2, now, id(hp2_is_online),
+      observe_unit_(inputs, 1, oq_sources::hp2, now, id(hp2_is_online),
                     !id(hp2_defrost).state && !id(hp2_4_way_valve).state && !id(hp2_prot_oil_return).state,
                     id(hp2_water_in_temp_offset).state, id(hp2_water_out_temp_offset).state);
     }
 #endif
   }
 
-  // Keep reading the affected circuits after a stop to require their own recovery.
+  // Freeze the running units while the pulse is active; stopped units are tracked by the stop mask.
   uint8_t guard_units_ = 0;
   bool using_open_therm_ = false;
   oq_thermal_limits::SupplyPulse supply_pulse_{};

@@ -215,18 +215,18 @@ void test_post_dhw_odu_failure_keeps_the_compressor_stopped_and_releases_safe_bo
     return oq_hp_supervisory::evaluate_fallback(fallback).decision.cm4_allowed;
   };
 
-  oq_thermal_limits::update(thermal, {1000, 65.6f, 46.0f, 3, 200, 34.0f});
+  oq_thermal_limits::update(thermal, {1000, 65.6f, 46.0f, 3, 200, {{34.0f, true}}, 1, true, true});
   assert(thermal.post_dhw_active);
-  oq_thermal_limits::update(thermal, {2000, 65.6f, 46.0f, 3, 0, NAN, true, false, false});
-  assert(thermal.heat_pump_hard_trip() && thermal.hard_trip && !cm4_allowed());
+  oq_thermal_limits::update(thermal, {2000, 65.6f, 46.0f, 3, 0, {{NAN, false}}, 1, true, false});
+  assert(thermal.odu_water_stop_mask == 1 && thermal.hard_trip && !cm4_allowed());
 
-  oq_thermal_limits::update(thermal, {3000, 35.0f, 46.0f, 1, 0, NAN, false, false, false});
-  assert(thermal.heat_pump_hard_trip() && !cm4_allowed());
-  oq_thermal_limits::update(thermal, {4000, 35.0f, 46.0f, 1, 0, NAN, true, false, false});
-  assert(thermal.heat_pump_hard_trip() && thermal.limit_factor == 1.0f && cm4_allowed());
+  oq_thermal_limits::update(thermal, {3000, 35.0f, 46.0f, 1, 0, {{NAN, false}}, 1, false, false});
+  assert(thermal.odu_water_stop_mask == 1 && !cm4_allowed());
+  oq_thermal_limits::update(thermal, {4000, 35.0f, 46.0f, 1, 0, {{NAN, false}}, 1, true, false});
+  assert(thermal.odu_water_stop_mask == 1 && !thermal.hard_trip && thermal.limit_factor == 1.0f && cm4_allowed());
 
-  oq_thermal_limits::update(thermal, {5000, 35.0f, 46.0f, 4, 0, NAN, false, false, false});
-  assert(thermal.heat_pump_hard_trip() && !cm4_allowed());
+  oq_thermal_limits::update(thermal, {5000, 35.0f, 46.0f, 4, 0, {{NAN, false}}, 1, false, false});
+  assert(thermal.odu_water_stop_mask == 1 && !cm4_allowed());
 }
 
 void test_fallback_evaluation_and_recovering_handover() {

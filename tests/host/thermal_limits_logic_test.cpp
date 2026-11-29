@@ -133,39 +133,39 @@ void test_pulse_counts_only_measured_cooling_across_source_changes() {
 
 void test_post_dhw_pulse_keeps_the_running_heat_pump_and_inhibits_the_boiler() {
   State state;
-  update(state, {1000, 69.65f, 46.0f, 3, 200, 34.0f});
+  update(state, {1000, 69.65f, 46.0f, 3, 200, {{34.0f, true}}, 1, true, true});
   assert(state.post_dhw_active);
   assert(state.boiler_inhibit);
   assert(!state.trip && !state.hard_trip);
   assert(state.limit_factor == 1.0f);
 
-  update(state, {2000, 55.0f, 46.0f, 2, 200, 35.0f});
+  update(state, {2000, 55.0f, 46.0f, 2, 200, {{35.0f, true}}, 1, true, true});
   assert(state.post_dhw_active);
   assert(state.boiler_inhibit);
-  update(state, {3000, 43.0f, 46.0f, 2, 200, 35.0f});
+  update(state, {3000, 43.0f, 46.0f, 2, 200, {{35.0f, true}}, 1, true, true});
   assert(!state.post_dhw_active && !state.boiler_inhibit);
 
-  update(state, {4000, 65.6f, 46.0f, 2, 200, 35.0f});
+  update(state, {4000, 65.6f, 46.0f, 2, 200, {{35.0f, true}}, 1, true, true});
   assert(!state.post_dhw_active && state.trip && state.hard_trip);
 }
 
 void test_post_dhw_window_never_clears_an_existing_trip() {
   State state;
   update(state, {1000, 65.0f, 46.0f, 2});
-  update(state, {2000, 60.0f, 46.0f, 2, 1500, 32.0f});
+  update(state, {2000, 60.0f, 46.0f, 2, 1500, {{32.0f, true}}, 1, true, true});
   assert(!state.post_dhw_active && state.trip && state.hard_trip);
   assert(state.limit_factor == 0.0f);
 }
 
 void test_post_dhw_reverts_to_hard_stop_when_the_handover_is_no_longer_safe() {
-  const Inputs guards[] = {{3000, 65.6f, 46.0f, 3, 0, 34.0f},
-                           {3000, 65.6f, 46.0f, 3, 200, 52.0f},
-                           {3000, 65.6f, 46.0f, 3, 200, NAN},
-                           {3000, 70.0f, 46.0f, 3, 200, 34.0f},
-                           {3000, 65.6f, 46.0f, 3, 2500, 34.0f}};
+  const Inputs guards[] = {{3000, 65.6f, 46.0f, 3, 0, {{34.0f, true}}, 1, true, true},
+                           {3000, 65.6f, 46.0f, 3, 200, {{52.0f, true}}, 1, true, true},
+                           {3000, 65.6f, 46.0f, 3, 200, {{NAN, true}}, 1, true, true},
+                           {3000, 70.0f, 46.0f, 3, 200, {{34.0f, true}}, 1, true, true},
+                           {3000, 65.6f, 46.0f, 3, 2500, {{34.0f, true}}, 1, true, true}};
   for (const Inputs& next : guards) {
     State state;
-    update(state, {1000, 65.6f, 46.0f, 3, 200, 34.0f});
+    update(state, {1000, 65.6f, 46.0f, 3, 200, {{34.0f, true}}, 1, true, true});
     update(state, next);
     assert(!state.post_dhw_active && state.trip && state.hard_trip);
     assert(state.limit_factor == 0.0f);
@@ -174,12 +174,12 @@ void test_post_dhw_reverts_to_hard_stop_when_the_handover_is_no_longer_safe() {
 
 void test_post_dhw_requires_an_observed_cool_supply_to_clear_after_pt1000_loss() {
   State state;
-  update(state, {1000, 65.6f, 46.0f, 3, 200, 34.0f});
-  update(state, {2000, 34.0f, 46.0f, 3, 0, NAN, false});
+  update(state, {1000, 65.6f, 46.0f, 3, 200, {{34.0f, true}}, 1, true, true});
+  update(state, {2000, 34.0f, 46.0f, 3, 0, {{NAN, true}}, 1, false, true});
   assert(state.awaiting_supply && state.hard_trip && state.boiler_inhibit);
-  update(state, {3000, 34.0f, 46.0f, 2, 0, NAN, false});
+  update(state, {3000, 34.0f, 46.0f, 2, 0, {{NAN, true}}, 1, false, true});
   assert(state.awaiting_supply && state.hard_trip && state.boiler_inhibit);
-  update(state, {4000, 55.0f, 46.0f, 2, 200, 34.0f});
+  update(state, {4000, 55.0f, 46.0f, 2, 200, {{34.0f, true}}, 1, true, true});
   assert(state.awaiting_supply && state.hard_trip && state.boiler_inhibit);
   update(state, {5000, 40.0f, 46.0f, 2});
   assert(!state.hard_trip && !state.boiler_inhibit);
@@ -187,38 +187,82 @@ void test_post_dhw_requires_an_observed_cool_supply_to_clear_after_pt1000_loss()
 
 void test_post_dhw_odu_overheating_stops_even_when_the_pt1000_is_cool() {
   State state;
-  update(state, {1000, 65.6f, 46.0f, 3, 200, 34.0f});
-  update(state, {2000, 42.0f, 46.0f, 3, 0, 53.0f});
-  assert(!state.post_dhw_active && state.awaiting_heat_pump_water && state.heat_pump_hard_trip());
+  update(state, {1000, 65.6f, 46.0f, 3, 200, {{34.0f, true}}, 1, true, true});
+  update(state, {2000, 42.0f, 46.0f, 3, 0, {{53.0f, true}}, 1, true, true});
+  assert(!state.post_dhw_active && state.odu_water_stop_mask == 1);
   assert(!state.hard_trip && !state.boiler_inhibit);
 
-  update(state, {3000, 41.0f, 46.0f, 1, 0, NAN, true, false, false});
-  assert(state.awaiting_heat_pump_water && state.heat_pump_hard_trip());
-  update(state, {4000, 41.0f, 46.0f, 1, 0, 48.0f, true, true, false});
-  assert(state.awaiting_heat_pump_water && state.heat_pump_hard_trip());
-  update(state, {5000, 41.0f, 46.0f, 1, 0, 46.0f, true, true, false});
-  assert(!state.heat_pump_hard_trip());
+  update(state, {3000, 41.0f, 46.0f, 1, 0, {{NAN, false}}, 1, true, false});
+  assert(state.odu_water_stop_mask == 1);
+  update(state, {4000, 41.0f, 46.0f, 1, 0, {{48.0f, true}}, 1, true, false});
+  assert(state.odu_water_stop_mask == 1);
+  update(state, {5000, 41.0f, 46.0f, 1, 0, {{46.0f, true}}, 1, true, false});
+  assert(state.odu_water_stop_mask == 0);
 }
 
 void test_post_dhw_derates_against_the_odu_at_a_35_degree_maximum() {
   State state;
-  update(state, {1000, 35.2f, 35.0f, 3, 200, 34.0f});
+  update(state, {1000, 35.2f, 35.0f, 3, 200, {{34.0f, true}}, 1, true, true});
   assert(!state.post_dhw_active);
-  update(state, {2000, 65.6f, 35.0f, 3, 200, 34.0f});
-  assert(state.post_dhw_active && state.boiler_inhibit && !state.heat_pump_hard_trip());
+  update(state, {2000, 65.6f, 35.0f, 3, 200, {{34.0f, true}}, 1, true, true});
+  assert(state.post_dhw_active && state.boiler_inhibit && !state.hard_trip && state.odu_water_stop_mask == 0);
   assert(fabsf(state.limit_factor - 0.5f) < 0.001f);
-  update(state, {3000, 65.6f, 35.0f, 3, 200, 35.0f});
-  assert(!state.post_dhw_active && state.heat_pump_hard_trip());
+  update(state, {3000, 65.6f, 35.0f, 3, 200, {{35.0f, true}}, 1, true, true});
+  assert(!state.post_dhw_active && state.hard_trip);
 }
 
-void test_post_dhw_keeps_the_independent_system_ceiling_at_a_high_configured_limit() {
+void test_post_dhw_odu_lockout_only_follows_the_unit_without_safe_water() {
   State state;
-  update(state, {1000, 70.0f, 75.0f, 3, 200, 40.0f});
+  update(state, {1000, 65.6f, 46.0f, 2, 200, {{34.0f, true}, {33.0f, true}}, 3, true, true});
+  assert(state.post_dhw_active);
+  update(state, {2000, 65.6f, 46.0f, 2, 200, {{}, {33.0f, true}}, 3, true, false});
+  assert(state.hard_trip && state.odu_water_stop_mask == 1);
+  update(state, {3000, 40.0f, 46.0f, 2, 0, {{}, {33.0f, true}}, 0, false});
+  assert(state.awaiting_supply && state.hard_trip && state.odu_water_stop_mask == 1);
+  update(state, {4000, 40.0f, 46.0f, 2, 0, {{}, {33.0f, true}}, 0, true});
+  assert(!state.hard_trip && state.odu_water_stop_mask == 1);
+  update(state, {5000, 65.6f, 46.0f, 2, 4500, {{}, {33.0f, true}}, 2, true, true});
+  assert(state.post_dhw_active && state.odu_water_stop_mask == 1);
+  update(state, {6000, 40.0f, 46.0f, 2, 0, {{46.0f, true}, {33.0f, true}}, 2, true, true});
+  assert(!state.post_dhw_active && !state.hard_trip && state.odu_water_stop_mask == 0);
+}
+
+void test_post_dhw_ceiling_uses_the_normal_limit_without_rearming_the_same_pulse() {
+  State normal;
+  update(normal, {2000, 71.0f, 68.0f, 2});
+  State state;
+  update(state, {1000, 69.0f, 68.0f, 2, 200, {{34.0f, true}}, 1, true, true});
+  assert(state.post_dhw_active);
+  update(state, {2000, 71.0f, 68.0f, 2, 200, {{34.0f, true}}, 1, true, true});
+  assert(!state.post_dhw_active && !state.awaiting_supply && !state.hard_trip);
+  assert(state.limit_factor == normal.limit_factor && state.boiler_inhibit == normal.boiler_inhibit);
+  update(state, {2500, 69.0f, 68.0f, 2, 200, {{34.0f, true}}, 1, true, true});
+  assert(!state.post_dhw_active);
+  update(state, {3000, 73.0f, 68.0f, 2});
+  assert(state.hard_trip);
+
+  State raw_ceiling;
+  update(raw_ceiling, {1000, 69.0f, 68.0f, 2, 200, {{34.0f, true}}, 1, true, true, true});
+  assert(!raw_ceiling.post_dhw_active && !raw_ceiling.hard_trip);
+  update(raw_ceiling, {2000, 69.0f, 68.0f, 2, 200, {{34.0f, true}}, 1, true, true});
+  assert(!raw_ceiling.post_dhw_active && !raw_ceiling.hard_trip);
+
+  State flow_not_ready;
+  update(flow_not_ready, {1000, 71.0f, 68.0f, 2, 200, {{34.0f, true}}, 1, true, false});
+  update(flow_not_ready, {2000, 69.0f, 68.0f, 2, 200, {{34.0f, true}}, 1, true, true});
+  assert(!flow_not_ready.post_dhw_active && !flow_not_ready.hard_trip);
+}
+
+void test_post_dhw_ceiling_trip_requires_a_fresh_safe_system_receipt_to_recover() {
+  State state;
+  update(state, {1000, 69.0f, 46.0f, 2, 200, {{34.0f, true}}, 1, true, true});
+  assert(state.post_dhw_active);
+  update(state, {2000, 71.0f, 46.0f, 2, 200, {{34.0f, true}}, 1, true, true});
   assert(state.awaiting_supply && state.hard_trip);
-  update(state, {2000, 69.5f, 75.0f, 1});
-  assert(state.awaiting_supply && state.hard_trip);
-  update(state, {3000, 69.0f, 75.0f, 1});
-  assert(!state.awaiting_supply && !state.hard_trip);
+  update(state, {3000, 33.0f, 46.0f, 2, 0, {}, 0, false});
+  assert(state.awaiting_supply && state.hard_trip && state.boiler_inhibit);
+  update(state, {4000, 33.0f, 46.0f, 2});
+  assert(!state.awaiting_supply && !state.hard_trip && !state.boiler_inhibit);
 }
 
 }  // namespace
@@ -239,6 +283,8 @@ int main() {
   test_post_dhw_requires_an_observed_cool_supply_to_clear_after_pt1000_loss();
   test_post_dhw_odu_overheating_stops_even_when_the_pt1000_is_cool();
   test_post_dhw_derates_against_the_odu_at_a_35_degree_maximum();
-  test_post_dhw_keeps_the_independent_system_ceiling_at_a_high_configured_limit();
+  test_post_dhw_odu_lockout_only_follows_the_unit_without_safe_water();
+  test_post_dhw_ceiling_uses_the_normal_limit_without_rearming_the_same_pulse();
+  test_post_dhw_ceiling_trip_requires_a_fresh_safe_system_receipt_to_recover();
   return 0;
 }

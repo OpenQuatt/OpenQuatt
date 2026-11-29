@@ -94,6 +94,7 @@ class OpenQuattIncidentManager : public Component {
   DeferredActionQueueResult defer_odu_power_cycle_confirmation(uint8_t hp_index, uint32_t request_id);
 
   oq_incidents::DerivedOutputs get_outputs(uint8_t hp_index) const;
+  void set_odu_water_stop_mask(uint8_t mask) { this->odu_water_stop_mask_.store(mask, std::memory_order_relaxed); }
   bool hp_configured(uint8_t hp_index) const;
   uint8_t configured_hp_count() const;
   uint8_t available_hp_count() const;
@@ -113,6 +114,10 @@ class OpenQuattIncidentManager : public Component {
   }
 
  protected:
+  bool odu_water_stop_required_(uint8_t hp_index) const {
+    return (this->odu_water_stop_mask_.load(std::memory_order_relaxed) & (1U << (hp_index - 1U))) != 0;
+  }
+
   static constexpr uint32_t LINK_ROUND_TIMEOUT_MS = 15000U;
   static constexpr uint32_t RESTART_CREDIT_ACQUISITION_TIMEOUT_MS = 120000U;
   static constexpr uint32_t PARTIAL_FAULT_SNAPSHOT_TIMEOUT_MS = 15000U;
@@ -301,6 +306,7 @@ class OpenQuattIncidentManager : public Component {
   binary_sensor::BinarySensor* polling_paused_{nullptr};
   uint32_t minimum_off_ms_{240000U};
   std::atomic<bool> restart_requested_{false};
+  std::atomic<uint8_t> odu_water_stop_mask_{0};
   bool restarting_{false};
   bool fallback_requested_{false};
   bool fallback_active_{false};
