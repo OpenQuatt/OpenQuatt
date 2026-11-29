@@ -538,6 +538,9 @@ interval:
               (int) roundf(${oq_defrost_comp_boost_steps}),
               (${oq_ot_room_temperature_fresh_expr}),
               (${oq_ot_room_setpoint_fresh_expr}),
+              ${oq_water_cp_j_per_kgk},
+              ${oq_cm_min_flow_lph},
+              ${oq_flow_mismatch_threshold_lph},
           });
           #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
           oq_ph_learning::runtime().refresh_shadow();

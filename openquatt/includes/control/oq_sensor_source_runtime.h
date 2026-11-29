@@ -44,6 +44,22 @@ class Runtime {
     return oq_flow_control::fresh_flow_lph(selected_flow_receipt_(selected.route), now_ms, max_age_ms);
   }
 
+#if OQ_TOPOLOGY_DUO
+  oq_flow_control::LocalFlowReceipts local_flow_receipts_for_calorimetry(
+      const oq_input_source::FlowSelection& selected) const {
+    if (!selected.valid || !resolved_flow_.valid || flow_route(selected.route) != resolved_flow_.route ||
+        !oq_sources::same_configuration(resolved_flow_.configuration, flow_configuration_key()))
+      return {};
+    // Preserve both producer timestamps. The circulation fallback is valid
+    // for pump control and can mask disagreement in a heat measurement.
+    using Route = oq_input_source::FlowRoute;
+    if (selected.route == Route::AGGREGATE) return {primary_local_flow_receipt_(), oq_sources::hp2.flow, true};
+    if (selected.route == Route::HP1 || selected.route == Route::HP2 || selected.route == Route::CONTROLLER)
+      return {selected_flow_receipt_(selected.route), {}, false};
+    return {};
+  }
+#endif
+
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
   // Use the selected source and its calibration with the producer's own
   // timestamp. The producer and the display sensor publish independently.

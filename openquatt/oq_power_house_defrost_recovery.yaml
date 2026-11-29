@@ -1,0 +1,32 @@
+# ==============================================================================
+# OpenQuatt - Power House defrost recovery
+# ==============================================================================
+
+switch:
+  - platform: template
+    id: ph_defrost_recovery_enabled
+    name: "Power House - Defrost recovery"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+
+sensor:
+  - platform: template
+    id: oq_ph_defrost_recovery_balance
+    name: "Power House - Defrost recovery balance"
+    unit_of_measurement: "Wh"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().defrost_recovery_balance_wh();
+
+  - platform: template
+    id: oq_ph_defrost_recovery_extra_power
+    name: "Power House - Defrost recovery extra power"
+    unit_of_measurement: "W"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().defrost_recovery_extra_w();

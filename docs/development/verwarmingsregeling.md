@@ -124,6 +124,33 @@ en na een gewone stopperiode geldt dezelfde herstarttemperatuur.
 niet automatisch aan. De [learning-roadmap](power-house-autotuning-development.md)
 is geen beschrijving van een reeds actieve adaptive regelaar.
 
+### Warmte inhalen na ontdooien
+
+Bij Duo schakelt **Power House - Defrost recovery** deze proefregeling in. De
+schakelaar staat bij een schone installatie uit en bewaart je keuze bij een
+herstart. In CM2 berekent Power House het waterzijdige vermogen uit de verse temperatuur bij de inlaat van HP1, de uitlaat van HP2
+en de actuele lokale flow. Bij de aggregaatbron moeten beide flowmeters
+geldige metingen leveren en onderling overeenkomen binnen de ingestelde
+mismatchgrens. Alle metingen moeten hoogstens 20 seconden oud zijn en binnen
+één Power House-regelinterval vallen. Bij een ongeldige meting vervallen het
+saldo en een eventuele extra opdracht direct bij de volgende regeltick.
+Vanaf een volledige ontdooicyclus tot 30 seconden
+na het vrijvallen van de ontdooimelding en vierwegklep telt het netto verschil
+met de gewone warmtevraag mee. Warmte van de andere unit zit in die meting.
+
+Bij bevestigde verwarming onder het setpoint kan de dispatcher al draaiende
+units maximaal 1.000 W thermisch extra laten leveren binnen de bestaande
+limieten. Het saldo daalt met gemeten warmte boven de gewone vraag. Een
+volgende cyclus kan het inhalen tijdelijk pauzeren. Het saldo is begrensd
+op 400 Wh en vervalt uiterlijk 30 minuten na het begin van de eerste cyclus,
+bij ongeldige metingen, bij een gewijzigd of bereikt setpoint en bij een
+herstart. Het saldo in Wh en de extra berekende dispatch in W zijn als
+diagnostische ESPHome-entiteiten beschikbaar. Gebruik Home Assistant of de
+lokale ESPHome REST-API om de schakelaar te bedienen en de sensoren te volgen.
+Voor een aangepaste opname kan een ontwikkelaar de entiteiten met
+`POST /openquatt/debug-recording/configure` aan de selectie toevoegen wanneer
+de Systeemrecorder stilstaat.
+
 ### Single/Duo en het waterzijdige model
 
 De dispatcher vergelijkt toegestane single- en duo-kandidaten. Elektrisch

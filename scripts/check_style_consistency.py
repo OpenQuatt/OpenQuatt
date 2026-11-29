@@ -185,6 +185,7 @@ NESTED_KEY_ORDER_RULES = {
     ("openquatt/topology/duo.yaml", "packages"): (
         "heatpump2",
         "hp2_odu_runtime_frequency_table",
+        "power_house_defrost_recovery",
     ),
     ("openquatt/packages/10_runtime.yaml", "packages"): (
         "oq_common",

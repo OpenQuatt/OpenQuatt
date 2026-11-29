@@ -7,6 +7,7 @@
 
 #include "oq_hp_candidate_logic.h"
 #include "oq_compressor_movement_logic.h"
+#include "oq_supervisory_power_limiter_logic.h"
 
 namespace oq_power_house_dispatch {
 constexpr int kMaxLevel = 20;
@@ -17,6 +18,7 @@ enum class Reason : uint8_t {
   FALLBACK_DUO = 4, KEEP_CURRENT = 5, HOLD_ACTIVE = 6, DEFROST_HOLD = 7,
   BETTER_HEAT = 8, SOFT_GUARD = 9, LESS_POWER = 10, NO_CANDIDATE = 11,
   DEFROST_BOOST = 12, RUNTIME_LEAD = 13, SINGLE_TOPOLOGY = 14, OIL_RETURN_HOLD = 15,
+  DEFROST_RECOVERY = 16,
 };
 // clang-format on
 inline const char* request_reason_name(int code) {
@@ -25,6 +27,7 @@ inline const char* request_reason_name(int code) {
       "ph_idle", "ph_fallback_idle", "ph_fallback_single_hp1", "ph_fallback_single_hp2",
       "ph_fallback_duo", "keep_current", "hold_active", "defrost_hold", "better_heat", "soft_guard",
       "less_power", "no_candidate", "defrost_boost", "runtime_lead", "ph_single_topology", "oil_return_hold",
+      "defrost_recovery",
   };
   // clang-format on
   return code >= 0 && code < static_cast<int>(sizeof(names) / sizeof(names[0])) ? names[code] : names[0];
@@ -735,4 +738,44 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
   }
   return out;
 }
+// Raise modulation on the already selected, running units. Preserve the
+// ordinary capacity, deficit and expected power used by boiler dispatch.
+inline float apply_defrost_recovery(const DispatchInput& in, const DispatchTuning& tuning, float extra_w,
+                                    float request_limit_w, DispatchDecision& normal) {
+  if (!in.duo || !normal.output_valid || !std::isfinite(normal.expected_w) || !std::isfinite(extra_w) ||
+      extra_w <= 0.0f || in.hp1.defrost || in.hp1.valve_defrost || in.hp2.defrost || in.hp2.valve_defrost ||
+      in.hp1.candidate.link_suspect || in.hp2.candidate.link_suspect)
+    return 0.0f;
+
+  const int hp1 = normal.hp1_level, hp2 = normal.hp2_level;
+  if (topology(hp1, hp2) == 0 || (hp1 > 0) != (applied_level(in.hp1) > 0) || (hp2 > 0) != (applied_level(in.hp2) > 0))
+    return 0.0f;
+
+  const float target_w = oq_supervisory_power::limit_request_w(in.requested_w + extra_w, request_limit_w);
+  const float reference_w = std::max(in.requested_w, normal.expected_w);
+  if (!(target_w > reference_w)) return 0.0f;
+
+  Candidate best;
+  // Reuse the checked per-unit levels and the coupled water model. Limit the
+  // additional movement to two levels per running unit beyond normal dispatch.
+  const int max_hp1 = hp1 > 0 ? std::min(hp1 + 2, kMaxLevel) : 0;
+  const int max_hp2 = hp2 > 0 ? std::min(hp2 + 2, kMaxLevel) : 0;
+  for (int first = hp1; first <= max_hp1; ++first)
+    for (int second = hp2; second <= max_hp2; ++second) {
+      if (first == hp1 && second == hp2) continue;
+      const auto candidate = make_candidate(in, tuning, first, second, target_w);
+      if (candidate.valid && candidate.over_soft_w <= 0.0f && candidate.thermal_w > reference_w &&
+          candidate.thermal_w <= target_w &&
+          (!best.valid || candidate.error_w < best.error_w ||
+           (candidate.error_w == best.error_w && better_candidate(candidate, best))))
+        best = candidate;
+    }
+
+  if (!best.valid) return 0.0f;
+  normal.hp1_level = best.hp1_level;
+  normal.hp2_level = best.hp2_level;
+  normal.reason = Reason::DEFROST_RECOVERY;
+  return best.thermal_w - reference_w;
+}
+
 }  // namespace oq_power_house_dispatch
