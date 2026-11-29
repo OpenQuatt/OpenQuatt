@@ -2760,6 +2760,8 @@ export default {
     importAction: "Importeren",
     importTitle: "Historie importeren",
     importCopy: "Vul ontbrekende dagtotalen en uurdetail aan vanuit een OpenQuatt- of Quatt-exportbestand.",
+    importExporterLink: "CiC Insights-exporter downloaden",
+    importUnavailable: "Historie importeren is op deze installatie niet beschikbaar.",
     importChoose: "Bestand kiezen",
     importClear: "Wissen",
     exportBusy: "Exporteren...",

@@ -2759,6 +2759,8 @@ export default {
     importBusyProgress: "Importing... ({progress}%)",
     importAction: "Import",
     importTitle: "Import history",
+    importExporterLink: "Download CiC Insights exporter",
+    importUnavailable: "History import is unavailable on this installation.",
     importCopy: "Supplement missing day totals and hour detail from an OpenQuatt or Quatt export file.",
     importChoose: "Choose file",
     importClear: "Clear",

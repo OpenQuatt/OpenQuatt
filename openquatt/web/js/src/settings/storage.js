@@ -387,8 +387,11 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
   }
 
   export function renderSettingsEnergyHistoryImportPanel() {
+    const title = `<h4 id="oq-energy-history-import-title" tabindex="-1">${escapeHtml(t("settingsStorage.importTitle"))}</h4>`;
     if (!hasEntity("lifetimeEnergyHistoryEnabled")) {
-      return "";
+      return state.settingsStorageImportLink && !state.loadingEntities
+        ? `<div class="oq-settings-storage-import">${title}<p>${escapeHtml(t("settingsStorage.importUnavailable"))}</p></div>`
+        : "";
     }
 
     const dailyCount = state.energyHistoryImportRecords.length;
@@ -421,8 +424,9 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
       <div class="oq-settings-storage-import">
         <div class="oq-settings-storage-import-head">
           <div>
-            <h4>${escapeHtml(t("settingsStorage.importTitle"))}</h4>
+            ${title}
             <p>${escapeHtml(t("settingsStorage.importCopy"))}</p>
+            <p><a href="https://github.com/OpenQuatt/cic-insights-exporter/releases" target="_blank" rel="noopener noreferrer">${escapeHtml(t("settingsStorage.importExporterLink"))}</a></p>
           </div>
           ${!hasFile ? `
             <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="select-energy-history-import-file">

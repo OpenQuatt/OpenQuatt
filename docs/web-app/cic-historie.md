@@ -22,8 +22,9 @@ Bij het koppelen maakt de exporter een mobiel profiel bij Quatt aan. De sessie l
 
 ## Importeer het JSON-bestand in OpenQuatt
 
-1. Open de OpenQuatt-webapp en ga in **Instellingen** naar **Gegevens bewaren**.
-2. Klik op **Beheren**, kies **Energiehistorie** en open **Geavanceerd**.
-3. Kies onder **Historie importeren** je JSON-bestand. Controleer de periode en klik op **Importeren**.
+1. [Open Historie importeren](http://openquatt.local/?modal=history-import) terwijl je met hetzelfde netwerk als OpenQuatt verbonden bent. Gebruik je een ander adres voor OpenQuatt, voeg dan `?modal=history-import` toe aan dat adres.
+2. Klik op **Bestand kiezen** en open je JSON-bestand. Controleer de periode en klik op **Importeren**.
+
+Je vindt dezelfde functie via **Instellingen → Gegevens bewaren → Beheren → Energiehistorie → Geavanceerd**.
 
 De dagtotalen verschijnen onder **Verbruik → Resultaten**.

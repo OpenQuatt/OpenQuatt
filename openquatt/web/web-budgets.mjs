@@ -103,7 +103,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Defrost method dialog in NL and EN: +2,453 B raw / +868 B gzip versus dev 40dff330 (Node 24.14.1).
     // Outdoor unit ceilings below the quiet-hours slider: +1,234 B raw / +467 B gzip
     // versus dev 40dff330 (Node 24.14.1); preserves 288 B of raw headroom.
-    raw: 1_535_415,
+    // Energy-history import deep link and exporter link: +1,560 B raw / +519 B gzip versus dev 3d2ca639.
+    // Preserve the existing 120 B raw headroom.
+    raw: 1_536_975,
     gzipBaselineCeiling: 408_085,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

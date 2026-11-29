@@ -8,6 +8,7 @@ import { getEnergyHistoryDateKeyFromDate, parseEnergyHistoryDateKey } from "../c
 import { updateEnergyHistoryState } from "../core/feature-state.js";
 import { setEntityBackupValue, verifyEntityBackupValue, verifyEntityBackupSwitchState } from "../core/entity-backup.js";
 import { formatValue, getEntityValue, normalizeDateTimeValue, normalizeNumber, normalizeTimeValue, parseLooseNumber } from "../core/entity-store.js";
+import { syncUrlAppView } from "../core/navigation.js";
 import { refreshEntities, syncEntities } from "../core/entity-sync.js";
 import { buildSettingsBackupMqttConfig, collectUnknownSettingsBackupItems, isSettingsBackupMqttSourceSelection, migrateLegacySettingsBackupSettings, normalizeSettingsBackupMqttConfig, normalizeSettingsBackupOduProfiles, SETTINGS_BACKUP_MIN_SCHEMA_VERSION, SETTINGS_BACKUP_MQTT_INPUT_KEYS, SETTINGS_BACKUP_MQTT_RETAINED_KEYS, settingsBackupMqttNeedsPassword } from "../core/settings-backup-domain.js";
 import { DEFAULT_TREND_WINDOW_HOURS, state } from "../core/state.js";
@@ -2147,6 +2148,14 @@ import { t } from "../i18n/index.js";
     shouldRefreshSettingsStorageForCurrentSurface,
   });
 
+  function openStorageOverview() {
+    state.settingsStoragePage = "overview";
+    if (state.settingsStorageImportLink) {
+      state.settingsStorageImportLink = "";
+      syncUrlAppView("replace");
+    }
+  }
+
   const storageHistoryActionHandlers = {
     "flush-trend-history": ({ triggerNamedButton }) => {
       return triggerNamedButton("trendHistoryFlush", {
@@ -2226,7 +2235,7 @@ import { t } from "../i18n/index.js";
     "import-energy-history-file": () => importEnergyHistoryRecords(),
     "export-energy-history": () => exportEnergyHistoryRecords(),
     "open-history-storage-modal": () => {
-      state.settingsStoragePage = "overview";
+      openStorageOverview();
       state.systemModal = "history-storage";
       render();
       const refreshPromise = refreshSettingsStorageState({ forceMissing: true, forceTrendHistory: true, forceDecisionLog: true, forceEnergyHistory: true }).finally(() => {
@@ -2250,7 +2259,7 @@ import { t } from "../i18n/index.js";
       render();
     },
     "back-storage-overview": () => {
-      state.settingsStoragePage = "overview";
+      openStorageOverview();
       render();
     },
     "download-settings-backup": () => exportSettingsBackup(),
