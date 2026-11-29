@@ -1505,9 +1505,10 @@ import { t } from "../i18n/index.js";
 
   async function setVerifiedBackupValue(key, value, normalize) {
     const written = await setEntityBackupValue(key, value);
+    const verify = ENTITY_DEFS[key].domain === "switch" ? verifyEntityBackupSwitchState : verifyEntityBackupValue;
     for (const delay of [0, 100, 300]) {
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
-      if (await verifyEntityBackupValue(key, written, normalize)) return written;
+      if (await verify(key, written, normalize)) return written;
     }
     throw new Error(t("storageHistory.notConfirmed"));
   }
@@ -1729,6 +1730,8 @@ import { t } from "../i18n/index.js";
             if (coolingScheduleTime) {
               await setVerifiedBackupValue(key, value, normalizeTimeValue);
               verifiedCoolingTimes += 1;
+            } else if (key === "phDefrostRecoveryEnabled") {
+              await setVerifiedBackupValue(key, value);
             } else {
               await setEntityBackupValue(key, value);
             }

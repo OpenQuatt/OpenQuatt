@@ -146,8 +146,10 @@ volgende cyclus kan het inhalen tijdelijk pauzeren. Het saldo is begrensd
 op 400 Wh en vervalt uiterlijk 30 minuten na het begin van de eerste cyclus,
 bij ongeldige metingen, bij een gewijzigd of bereikt setpoint en bij een
 herstart. Het saldo in Wh en de extra berekende dispatch in W zijn als
-diagnostische ESPHome-entiteiten beschikbaar. Gebruik Home Assistant of de
-lokale ESPHome REST-API om de schakelaar te bedienen en de sensoren te volgen.
+diagnostische ESPHome-entiteiten beschikbaar. In de webapp vind je de
+schakelaar **Warmte inhalen na ontdooien** onder **Instellingen → Verwarmen →
+Power House**. Je kunt de schakelaar ook bedienen via Home Assistant en de
+lokale ESPHome REST-API.
 Voor een aangepaste opname kan een ontwikkelaar de entiteiten met
 `POST /openquatt/debug-recording/configure` aan de selectie toevoegen wanneer
 de Systeemrecorder stilstaat.

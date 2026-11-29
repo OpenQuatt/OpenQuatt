@@ -404,7 +404,8 @@ async function confirmSwitchReadback(key, enabled, isCurrent) {
       if (weather) state.weatherOptOutUnconfirmed = false;
       return true;
     },
-    () => isCurrent() && (archive || (weather ? weatherRevision === state.weatherConfigRevision : requestId === state.houseLearningRequestId)),
+    () => isCurrent() && (!weather || weatherRevision === state.weatherConfigRevision)
+      && (key !== "houseLearningEnabled" || requestId === state.houseLearningRequestId),
     weather ? { timeoutMs: 5000, delays: [0, 100, 250, 500, 1000, 1500] } : undefined,
   );
   return confirmed;
@@ -428,7 +429,7 @@ export async function commitSwitch(key, enabled) {
   const isLearningSwitch = key === "houseLearningEnabled";
   const isWeatherSwitch = key === "weatherEnabled";
   const isArchiveSwitch = key === "measurementArchiveEnabled";
-  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch;
+  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch || key === "phDefrostRecoveryEnabled";
   const name = isArchiveSwitch ? t("measurementArchive.title") : isWeatherSwitch ? t("weather.enableLabel") : getEntityFeedbackName(key);
   if ((confirmedSwitch && state.busyAction) || (isLearningSwitch && state.houseLearningReset === "pending")) return;
   if (isLearningSwitch) {
@@ -476,7 +477,8 @@ export async function commitSwitch(key, enabled) {
       if (isLearningSwitch) await refreshHouseLearningStatus({ force: true });
       if (!isCurrent()) return;
       if (!confirmed) throw new Error(t(isArchiveSwitch ? "measurementArchive.unconfirmed"
-        : isLearningSwitch ? "learning.switchUnconfirmed" : "weather.switchUnconfirmed"));
+        : isLearningSwitch ? "learning.switchUnconfirmed"
+        : isWeatherSwitch ? "weather.switchUnconfirmed" : "actions.savedChoiceNotConfirmed"));
       state.controlNotice = t(enabled ? "actions.entityEnabled" : "actions.entityDisabled", { name });
       recordEntityChange(key, previousValue, enabled);
       return;
