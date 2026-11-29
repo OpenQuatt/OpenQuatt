@@ -5,7 +5,7 @@
 #include <cstdint>
 
 #include "../performance/oq_energy_logic.h"
-#include "oq_flow_control_logic.h"
+#include "../sources/oq_raw_receipt.h"
 
 namespace oq_power_house_defrost_recovery {
 
@@ -14,38 +14,22 @@ constexpr float kMinimumBalanceWh = 20.0f;
 constexpr float kMaximumExtraW = 1000.0f;
 constexpr uint32_t kMaximumGapMs = 20000;
 constexpr uint32_t kMaximumMeasurementAgeMs = 20000;
-constexpr float kMaximumFlowLph = 3000.0f;
 constexpr float kMaximumAbsoluteHeatW = 50000.0f;
 constexpr uint32_t kHydraulicTailMs = 30000;
 constexpr uint32_t kMaximumSessionMs = 30 * 60 * 1000;
 
 inline float measured_heat_w(const oq_sources::RawFloatReceipt& inlet, const oq_sources::RawFloatReceipt& outlet,
-                             const oq_flow_control::LocalFlowReceipts& flow, uint64_t now_ms, uint32_t max_skew_ms,
-                             float offset_c, float water_cp_j_per_kgk, float minimum_flow_lph,
-                             float mismatch_threshold_lph) {
-  const auto valid_flow = [&](const oq_sources::RawFloatReceipt& meter) {
-    return meter.fresh(now_ms, kMaximumMeasurementAgeMs) && meter.value >= minimum_flow_lph &&
-           meter.value <= kMaximumFlowLph;
-  };
+                             float selected_flow_lph, uint64_t now_ms, uint32_t max_skew_ms, float offset_c,
+                             float water_cp_j_per_kgk, float minimum_flow_lph) {
   if (!inlet.fresh(now_ms, kMaximumMeasurementAgeMs) || !outlet.fresh(now_ms, kMaximumMeasurementAgeMs) ||
-      !valid_flow(flow.primary))
+      !std::isfinite(selected_flow_lph) || selected_flow_lph < minimum_flow_lph)
     return NAN;
-
-  uint64_t oldest = std::min({inlet.received_ms, outlet.received_ms, flow.primary.received_ms});
-  uint64_t newest = std::max({inlet.received_ms, outlet.received_ms, flow.primary.received_ms});
-  float flow_lph = flow.primary.value;
-  if (flow.aggregate) {
-    if (!valid_flow(flow.secondary) ||
-        !(std::fabs(flow.primary.value - flow.secondary.value) <= mismatch_threshold_lph))
-      return NAN;
-    oldest = std::min(oldest, flow.secondary.received_ms);
-    newest = std::max(newest, flow.secondary.received_ms);
-    flow_lph = 0.5f * (flow.primary.value + flow.secondary.value);
-  }
+  const auto oldest = std::min(inlet.received_ms, outlet.received_ms);
+  const auto newest = std::max(inlet.received_ms, outlet.received_ms);
   if (newest - oldest > max_skew_ms) return NAN;
 
   const float heat_w =
-      oq_energy::hydronic_heat_power(inlet.value, outlet.value + offset_c, flow_lph, water_cp_j_per_kgk);
+      oq_energy::hydronic_heat_power(inlet.value, outlet.value + offset_c, selected_flow_lph, water_cp_j_per_kgk);
   return std::fabs(heat_w) <= kMaximumAbsoluteHeatW ? heat_w : NAN;
 }
 

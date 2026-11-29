@@ -43,38 +43,29 @@ oq_sources::RawFloatReceipt receipt(float value, uint64_t at_ms) {
   return sample;
 }
 
-void measures_only_a_coherent_local_flow() {
+void uses_the_selected_circuit_flow_and_fresh_water_temperatures() {
   const auto inlet = receipt(30, 29000);
   const auto outlet = receipt(26, 30000);
-  const auto primary = receipt(800, 28000);
-  const auto peer = receipt(840, 29000);
-  const auto measured = [&](const oq_flow_control::LocalFlowReceipts& flow) {
-    return recovery::measured_heat_w(inlet, outlet, flow, 30000, 10000, 0, 4186, 400, 150);
+  const auto measured = [&](float flow_lph) {
+    return recovery::measured_heat_w(inlet, outlet, flow_lph, 30000, 10000, 0, 4186, 400);
   };
-  assert(std::fabs(measured({primary, peer, true}) - (-4.0f * 820.0f * 4186.0f / 3600.0f)) < 0.01f);
-  assert(std::fabs(measured({primary, {}, false}) - (-4.0f * 800.0f * 4186.0f / 3600.0f)) < 0.01f);
-  assert(std::isnan(measured({})));
-  assert(std::isnan(measured({primary, {}, true})));
-  // Both an actual flow loss and a disagreement above minimum flow invalidate
-  // the heat sample before the circulation mismatch debounce can elapse.
-  assert(std::isnan(measured({primary, receipt(0, 29000), true})));
-  assert(std::isnan(measured({primary, receipt(500, 29000), true})));
-  assert(std::isnan(measured({primary, receipt(840, 9999), true})));
-  assert(std::isnan(measured({primary, receipt(840, 19000), true})));
-  assert(std::isnan(measured({primary, receipt(3001, 29000), true})));
-  assert(std::isnan(measured({receipt(3001, 29000), {}, false})));
+  assert(std::fabs(measured(800) - (-4.0f * 800.0f * 4186.0f / 3600.0f)) < 0.01f);
+  assert(std::isfinite(measured(400)));
+  assert(std::isnan(measured(399)));
+  assert(std::isnan(measured(NAN)));
+  assert(std::isnan(recovery::measured_heat_w(inlet, receipt(26, 9999), 800, 30000, 10000, 0, 4186, 400)));
+  assert(std::isnan(recovery::measured_heat_w(inlet, receipt(26, 18000), 800, 30000, 10000, 0, 4186, 400)));
 }
 
-void bad_measured_flow_clears_active_recovery() {
+void missing_circuit_flow_clears_active_recovery() {
   Plant plant;
   plant.tick();
   plant.defrost(12, -1000.0f);
   assert(plant.finish_defrost(5000.0f) == recovery::kMaximumExtraW);
   assert(plant.state.balance_wh > 20.0f);
 
-  const oq_flow_control::LocalFlowReceipts bad_flow{receipt(800, 150000), receipt(500, 150000), true};
   plant.sample.measured_w =
-      recovery::measured_heat_w(receipt(30, 150000), receipt(35, 150000), bad_flow, 150000, 10000, 0, 4186, 400, 150);
+      recovery::measured_heat_w(receipt(30, 150000), receipt(35, 150000), 0, 150000, 10000, 0, 4186, 400);
   assert(plant.tick() == 0.0f && plant.state.balance_wh == 0.0f);
   plant.sample.measured_w = 4600.0f;
   assert(plant.run(4) == 0.0f && plant.state.balance_wh == 0.0f);
@@ -198,14 +189,35 @@ void extra_dispatch_keeps_normal_capacity_deficit_and_topology() {
   assert(dispatch::apply_defrost_recovery(in, tuning, 1000.0f, 8000.0f, result) == 0.0f);
 }
 
+void extra_dispatch_can_upshift_a_single_running_unit() {
+  auto in = running_duo();
+  in.duo = false;
+  in.hp2 = {};
+  in.requested_w = 2500.0f;
+  const dispatch::DispatchTuning tuning{1500.0f, 1700.0f};
+  const dispatch::DispatchDecision normal{3, 0, 1, dispatch::Reason::KEEP_CURRENT, 3250.0f, 0.0f, 2500.0f, true, false};
+  auto result = normal;
+  assert(dispatch::apply_defrost_recovery(in, tuning, 1000.0f, INFINITY, result) == 750.0f);
+  assert(result.hp1_level == 5 && result.hp2_level == 0);
+  assert(result.capacity_w == normal.capacity_w && result.expected_w == normal.expected_w);
+
+  result = normal;
+  in.hp1.valve_defrost = true;
+  assert(dispatch::apply_defrost_recovery(in, tuning, 1000.0f, INFINITY, result) == 0.0f);
+  in.hp1.valve_defrost = false;
+  in.hp1.candidate.previous_applied_level = 0;
+  assert(dispatch::apply_defrost_recovery(in, tuning, 1000.0f, INFINITY, result) == 0.0f);
+}
+
 }  // namespace
 
 int main() {
-  measures_only_a_coherent_local_flow();
-  bad_measured_flow_clears_active_recovery();
+  uses_the_selected_circuit_flow_and_fresh_water_temperatures();
+  missing_circuit_flow_clears_active_recovery();
   measures_net_defrost_and_pays_from_delivered_surplus();
   peer_surplus_offsets_cycle_deficit();
   adjacent_cycles_pause_repayment_and_share_the_cap_and_deadline();
   discards_incomplete_and_invalid_episodes();
   extra_dispatch_keeps_normal_capacity_deficit_and_topology();
+  extra_dispatch_can_upshift_a_single_running_unit();
 }

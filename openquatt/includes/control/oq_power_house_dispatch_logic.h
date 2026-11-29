@@ -742,9 +742,9 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
 // ordinary capacity, deficit and expected power used by boiler dispatch.
 inline float apply_defrost_recovery(const DispatchInput& in, const DispatchTuning& tuning, float extra_w,
                                     float request_limit_w, DispatchDecision& normal) {
-  if (!in.duo || !normal.output_valid || !std::isfinite(normal.expected_w) || !std::isfinite(extra_w) ||
-      extra_w <= 0.0f || in.hp1.defrost || in.hp1.valve_defrost || in.hp2.defrost || in.hp2.valve_defrost ||
-      in.hp1.candidate.link_suspect || in.hp2.candidate.link_suspect)
+  if (!normal.output_valid || !std::isfinite(normal.expected_w) || !std::isfinite(extra_w) || extra_w <= 0.0f ||
+      in.hp1.defrost || in.hp1.valve_defrost || in.hp1.candidate.link_suspect ||
+      (in.duo && (in.hp2.defrost || in.hp2.valve_defrost || in.hp2.candidate.link_suspect)))
     return 0.0f;
 
   const int hp1 = normal.hp1_level, hp2 = normal.hp2_level;

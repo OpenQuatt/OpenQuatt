@@ -47,12 +47,6 @@ inline int confirmed_common_pump_pwm(const oq_sources::RawFloatReceipt& primary,
   return static_cast<int>(primary.value);
 }
 
-struct LocalFlowReceipts {
-  oq_sources::RawFloatReceipt primary;
-  oq_sources::RawFloatReceipt secondary;
-  bool aggregate = false;
-};
-
 struct LocalFlowSelection {
   float value = NAN;
   bool primary = false;

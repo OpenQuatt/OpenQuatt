@@ -126,17 +126,18 @@ is geen beschrijving van een reeds actieve adaptive regelaar.
 
 ### Warmte inhalen na ontdooien
 
-Bij Duo schakelt **Power House - Defrost recovery** deze proefregeling in. De
-schakelaar staat bij een schone installatie uit en bewaart je keuze bij een
-herstart. In CM2 berekent Power House het waterzijdige vermogen uit de verse temperatuur bij de inlaat van HP1, de uitlaat van HP2
-en de actuele lokale flow. Bij de aggregaatbron moeten beide flowmeters
-geldige metingen leveren en onderling overeenkomen binnen de ingestelde
-mismatchgrens. Alle metingen moeten hoogstens 20 seconden oud zijn en binnen
-één Power House-regelinterval vallen. Bij een ongeldige meting vervallen het
-saldo en een eventuele extra opdracht direct bij de volgende regeltick.
-Vanaf een volledige ontdooicyclus tot 30 seconden
-na het vrijvallen van de ontdooimelding en vierwegklep telt het netto verschil
-met de gewone warmtevraag mee. Warmte van de andere unit zit in die meting.
+Bij Single en Duo schakelt **Power House - Defrost recovery** deze
+proefregeling in. De schakelaar staat bij een schone installatie uit en
+bewaart je keuze bij een herstart. In CM2 berekent Power House het waterzijdige
+vermogen met de flow die de gewone verwarmingsregeling gebruikt. Bij Single
+gebruikt het de inlaat en uitlaat van HP1. Bij Duo gebruikt het de inlaat van
+HP1 en de uitlaat van HP2, zodat de bijdrage van beide units meetelt.
+
+Vanaf een volledige ontdooicyclus tot 30 seconden na het vrijvallen van de
+ontdooimelding en vierwegklep telt het netto verschil met de gewone warmtevraag
+mee. De berekening vereist verse, gelijktijdige watertemperaturen en voldoende
+flow volgens de gewone minimumgrens. Bij onbruikbare metingen vervallen het
+saldo en de eventuele extra opdracht bij de volgende regeltick.
 
 Bij bevestigde verwarming onder het setpoint kan de dispatcher al draaiende
 units maximaal 1.000 W thermisch extra laten leveren binnen de bestaande
