@@ -426,7 +426,7 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
           <div>
             ${title}
             <p>${escapeHtml(t("settingsStorage.importCopy"))}</p>
-            <p><a href="https://github.com/OpenQuatt/cic-insights-exporter/releases" target="_blank" rel="noopener noreferrer">${escapeHtml(t("settingsStorage.importExporterLink"))}</a></p>
+            <p><a href="https://github.com/OpenQuatt/cic-insights-exporter" target="_blank" rel="noopener noreferrer">${escapeHtml(t("settingsStorage.importExporterLink"))}</a></p>
           </div>
           ${!hasFile ? `
             <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="select-energy-history-import-file">

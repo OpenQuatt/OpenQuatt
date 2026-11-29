@@ -88,12 +88,12 @@ test("history import shows both localized exporter links and handles an unsuppor
   try {
     state.loadingEntities = false;
     state.settingsStorageImportLink = "pending";
-    for (const [language, label] of [["nl", "CiC Insights-exporter downloaden"], ["en", "Download CiC Insights exporter"]]) {
+    for (const [language, label] of [["nl", "CiC Insights-exporter op GitHub"], ["en", "CiC Insights exporter on GitHub"]]) {
       setLocale(language, { persist: false, applyDocument: false, notify: false });
       state.entities = { lifetimeEnergyHistoryEnabled: { value: true } };
       const html = renderSettingsEnergyHistoryImportPanel();
       assert.ok(html.includes(label));
-      assert.match(html, /href="https:\/\/github\.com\/OpenQuatt\/cic-insights-exporter\/releases"/);
+      assert.match(html, /href="https:\/\/github\.com\/OpenQuatt\/cic-insights-exporter"/);
       assert.match(html, /id="oq-energy-history-import-title" tabindex="-1"/);
     }
     state.entities = {};
