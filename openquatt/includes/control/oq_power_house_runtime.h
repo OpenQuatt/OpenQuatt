@@ -672,6 +672,7 @@ class Runtime {
                                                             retained_hp2, recovery_base_w, room_c, setpoint_c);
     this->defrost_recovery_extra_w_ = oq_power_house_dispatch::apply_defrost_recovery(
         dispatch_input, dispatch_tuning, run_ext_decision.floor_active ? 0.0f : recovery_w, request_limit_w, dispatch);
+    if (this->defrost_recovery_extra_w_ > 0.0f) this->defrost_recovery_.recovery_requested = true;
     if (log_warmup_power) {
       ESP_LOGI("quatt.warmup",
                "power path=%s room=%.2f final=%.2f step=%.2f boost=%.2f effective=%.2f kp=%.0f below=%.2f base=%.0f "

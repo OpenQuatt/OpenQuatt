@@ -60,6 +60,8 @@ class DefrostRecovery(PowerHouse):
         fw["balance_wh"] = value(get, "sensor", SWITCH + " balance")
         fw["extra_w"] = value(get, "sensor", SWITCH + " extra power")
         fw["enabled"] = value(get, "switch", SWITCH)
+        if self.units == 1:
+            fw["run_extension"] = value(get, "text_sensor", "Power House run extension status")
         fw["defrost"] = [value(get, "binary_sensor", f"HP{i} - Defrost") for i in range(1, self.units + 1)]
         fw["valve"] = [value(get, "binary_sensor", f"HP{i} - 4-Way valve") for i in range(1, self.units + 1)]
         sample["running"] = [self.heating(sample, i) for i in range(self.units)]
@@ -162,9 +164,27 @@ class DefrostRecovery(PowerHouse):
                 checks["waits_at_setpoint_with_balance"] = True
                 self.room = 20.5
                 self.refresh(get)
-                self.enter("wait_recovery", sample)
+                self.enter("blocked_recovery", sample)
             elif age >= 150000:
                 raise RuntimeError("No retained balance after defrost at setpoint")
+        elif stage == "blocked_recovery":
+            if (age >= 30000 and normal and all(cleared) and fw["run_extension"] == "extending"
+                    and near(fw["extra_w"], 0) and at_least(fw["balance_wh"], 25)):
+                self.room = 21
+                self.refresh(get)
+                self.enter("back_at_setpoint", sample)
+            elif age >= 85000:
+                raise RuntimeError("No confirmed run-extension hold below setpoint")
+        elif stage == "back_at_setpoint":
+            if age >= 25000 and normal and all(cleared) and near(fw["extra_w"], 0):
+                if not at_least(fw["balance_wh"], 25):
+                    raise RuntimeError("A blocked recovery request cleared the balance at setpoint")
+                checks["keeps_balance_after_blocked_recovery"] = True
+                self.room = 20.5
+                self.refresh(get)
+                self.enter("wait_recovery", sample)
+            elif age >= 75000:
+                raise RuntimeError("The room did not settle back at setpoint")
         elif stage == "wait_recovery":
             if (normal and all(cleared) and near(fw["room_selected_c"], 20.5)
                     and at_least(fw["balance_wh"], 25) and at_least(fw["extra_w"], 1)):
@@ -218,7 +238,7 @@ class DefrostRecovery(PowerHouse):
         expected = ["default_off", "measured_defrost_at_setpoint", "no_extra_during_defrost",
                     "bounded_extra_after_defrost", "measured_surplus_pays_balance", "recovery_canceled"]
         if self.units == 1:
-            expected.append("waits_at_setpoint_with_balance")
+            expected.extend(("waits_at_setpoint_with_balance", "keeps_balance_after_blocked_recovery"))
         else:
             expected.extend(("measured_while_crossing_setpoint_in_overlap", "waits_for_last_unit", "normal_lowflow_stop"))
         for key in expected:

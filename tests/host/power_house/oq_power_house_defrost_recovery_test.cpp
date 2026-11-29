@@ -120,10 +120,35 @@ void waits_at_setpoint_and_stops_when_the_room_recovers() {
 
   plant.sample.room_c = 19.9f;
   assert(plant.tick() == recovery::kMaximumExtraW);
+  assert(!plant.state.recovery_requested);
+  plant.sample.room_c = 20.0f;
+  assert(plant.tick() == 0.0f && plant.state.balance_wh > 90.0f);
+
+  plant.sample.room_c = 19.9f;
+  assert(plant.tick() == recovery::kMaximumExtraW);
+  plant.state.recovery_requested = true;
   plant.sample.room_c = 20.0f;
   assert(plant.tick() == 0.0f && plant.state.balance_wh == 0.0f);
   plant.sample.room_c = 19.9f;
   assert(plant.tick() == 0.0f);
+}
+
+void reaching_setpoint_on_the_next_defrost_starts_a_new_session() {
+  Plant plant;
+  plant.tick();
+  plant.defrost(12, -1000.0f);
+  assert(plant.finish_defrost(5000.0f) == recovery::kMaximumExtraW);
+  plant.state.recovery_requested = true;
+
+  plant.sample.room_c = 20.0f;
+  plant.defrost(1, -4000.0f);
+  assert(plant.state.balance_wh == 0.0f && plant.state.began_ms == plant.sample.now_ms);
+
+  plant.sample.defrost = false;
+  plant.sample.room_c = 19.9f;
+  plant.sample.measured_w = 5000.0f;
+  assert(plant.run(3) == 0.0f && plant.state.balance_wh == 25.0f);
+  assert(plant.tick() == recovery::kMaximumExtraW);
 }
 
 void balance_expires_while_waiting_at_setpoint() {
@@ -153,6 +178,7 @@ void adjacent_cycles_pause_repayment_and_share_the_cap_and_deadline() {
   plant.tick();
   plant.defrost(12, -1000.0f);
   assert(plant.finish_defrost(5000.0f) == 1000.0f);
+  plant.state.recovery_requested = true;
 
   plant.defrost(24, -1000.0f);
   assert(plant.finish_defrost(5000.0f) == 1000.0f);
@@ -264,6 +290,7 @@ int main() {
   measures_net_defrost_and_pays_from_delivered_surplus();
   measures_through_setpoint_crossings_during_defrost();
   waits_at_setpoint_and_stops_when_the_room_recovers();
+  reaching_setpoint_on_the_next_defrost_starts_a_new_session();
   balance_expires_while_waiting_at_setpoint();
   peer_surplus_offsets_cycle_deficit();
   adjacent_cycles_pause_repayment_and_share_the_cap_and_deadline();

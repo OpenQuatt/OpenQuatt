@@ -81,10 +81,17 @@ inline float update(State& state, const Sample& input) {
     if (!input.defrost && input.heating) state.phase = Phase::READY;
     return 0.0f;
   }
+  const bool below_setpoint = input.room_c < input.setpoint_c;
+  if (!below_setpoint && state.recovery_requested) {
+    state.balance_wh = 0.0f;
+    state.recovery_requested = false;
+    state.phase = Phase::READY;
+  }
   if (state.phase == Phase::READY) {
     if (input.defrost) {
       state.phase = Phase::MEASURING;
       state.began_ms = input.now_ms;
+      state.clearing = false;
     } else if (!input.heating) {
       state = {};
     }
@@ -129,17 +136,14 @@ inline float update(State& state, const Sample& input) {
       return 0.0f;
     }
   }
-  const bool below_setpoint = input.room_c < input.setpoint_c;
-  if (state.balance_wh <= kMinimumBalanceWh || (!below_setpoint && state.recovery_requested)) {
+  if (state.balance_wh <= kMinimumBalanceWh) {
     state.balance_wh = 0.0f;
     state.phase = Phase::READY;
     state.recovery_requested = false;
     return 0.0f;
   }
   // Keep the measured deficit at the setpoint until recovery can start or expires.
-  if (!below_setpoint) return 0.0f;
-  state.recovery_requested = true;
-  return kMaximumExtraW;
+  return below_setpoint ? kMaximumExtraW : 0.0f;
 }
 
 }  // namespace oq_power_house_defrost_recovery
