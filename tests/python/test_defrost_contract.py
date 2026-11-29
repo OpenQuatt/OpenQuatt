@@ -95,7 +95,7 @@ class DefrostContractTest(unittest.TestCase):
         update = runtime[runtime.index("void update_defrost_("):runtime.index("openquatt_odu_defrost::Snapshot snapshot{}")]
         # take_save() runs before the guard is built, mirroring take_trigger(),
         # so guard.busy cannot see our own pending save.
-        self.assertLess(update.index("take_save("), update.index("oq_defrost::Guard guard{"))
+        self.assertLess(update.index("take_save("), update.index("defrost_guard_("))
         # Save has its own hard-safety guard: direct flow is a trigger precondition, not a stopped-mode requirement.
         self.assertIn("save_guard.incident = this->defrost_safety_stop_(is_hp1);", update)
         # Require both a fresh zero-Hz sample and incident-manager confirmation that the compressor is not running.
@@ -163,7 +163,7 @@ class DefrostContractTest(unittest.TestCase):
         self.assertIn("id(${hp_id}).update();", planner)
 
     def test_stopped_compressor_is_not_reported_as_an_incident(self):
-        guard = RUNTIME[RUNTIME.index("oq_defrost::Guard guard{"):RUNTIME.index("const char* refusal = oq_defrost::refusal(guard)")]
+        guard = RUNTIME[RUNTIME.index("oq_defrost::Guard defrost_guard_("):RUNTIME.index("void update_defrost_(")]
         self.assertNotIn("|| !incident.running_confirmed", guard)
         self.assertIn("incident.running_confirmed && !id(oq_incident_manager).startup_inhibited(hp)", guard)
         self.assertIn(": NAN", guard)
@@ -191,11 +191,12 @@ class DefrostContractTest(unittest.TestCase):
         runtime = (ROOT / "openquatt/includes/control/oq_thermal_actuator_runtime.h").read_text()
         # P1b: manual start needs actual flow, but a stopped mode-edit must not require circulation.
         self.assertIn("minimum_flow_ready(float flow_lph, float minimum_lph)", logic)
-        safety = runtime[runtime.index("bool defrost_safety_stop_"):runtime.index("void update_defrost_")]
-        update = runtime[runtime.index("void update_defrost_"):runtime.index("bool real_defrost_seen_")]
+        safety_start = runtime.index("bool defrost_safety_stop_")
+        safety = runtime[safety_start:runtime.index("\n  }", safety_start)]
+        guard = runtime[runtime.index("oq_defrost::Guard defrost_guard_("):runtime.index("void update_defrost_(")]
         self.assertNotIn("minimum_flow_ready", safety)
-        self.assertIn("!oq_defrost::minimum_flow_ready(flow_lph, this->last_minimum_flow_lph_)", update)
-        self.assertIn("id(flow_rate_selected).has_state()", update)
+        self.assertIn("!oq_defrost::minimum_flow_ready(flow_lph, this->last_minimum_flow_lph_)", guard)
+        self.assertIn("id(flow_rate_selected).has_state()", guard)
         self.assertIn("this->last_minimum_flow_lph_ = config.minimum_flow_lph;", runtime)
 
     def test_stale_telemetry_holds_previous_then_safety_stops(self):

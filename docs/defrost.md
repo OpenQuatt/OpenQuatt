@@ -92,6 +92,8 @@ Kies **Handmatig ontdooien** en bevestig de aanvraag. De knop is beschikbaar als
 
 OpenQuatt stuurt één aanvraag. De buitenunit beslist of de cyclus start. Volg de status in de web-app om te zien of de buitenunit daadwerkelijk ontdooit.
 
+In Home Assistant kun je op het OpenQuatt-apparaat **HP1 - Manual Defrost** inschakelen. Bij een Duo is er ook **HP2 - Manual Defrost**. OpenQuatt leest bij de knopdruk zelf de instellingen van die buitenunit uit en controleert de voorwaarden opnieuw voordat het de aanvraag doorstuurt. De bestaande **Defrost**-sensor van die buitenunit laat zien of de cyclus start.
+
 ### Ontdooimethode wijzigen
 
 Het info-icoon naast **Ontdooimethode** legt de beschikbare modi uit. V1 biedt modus 0, 1 en 3. V1.5 en de ondersteunde V2-buitenunits bieden ook modus 4.

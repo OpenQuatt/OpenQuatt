@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 import esphome.codegen as cg
-from esphome.components import web_server_base
+from esphome.components import button, web_server_base
 from esphome.components.json import enable_arena
 from esphome.components.logger import request_log_listener
 from esphome.components.web_server_base import CONF_WEB_SERVER_BASE_ID
@@ -56,6 +56,7 @@ CONF_SORTING_GROUP_ID = "sorting_group_id"
 CONF_SORTING_GROUPS = "sorting_groups"
 CONF_SORTING_WEIGHT = "sorting_weight"
 CONF_ALLOWED_ORIGINS = "allowed_origins"
+CONF_HTTP_DISABLED_BUTTONS = "http_disabled_buttons"
 
 # Schema default that also matches the C++ initializer in web_server_base.h; codegen
 # skips the setter when the config equals it.
@@ -284,6 +285,7 @@ CONFIG_SCHEMA = cv.All(
                 web_server_base.WebServerBase
             ),
             cv.Optional(CONF_INCLUDE_INTERNAL, default=False): cv.boolean,
+            cv.Optional(CONF_HTTP_DISABLED_BUTTONS): cv.ensure_list(cv.use_id(button.Button)),
             cv.Optional(CONF_OTA): cv.boolean,
             cv.Optional(CONF_LOG, default=True): cv.boolean,
             cv.Optional(CONF_LOCAL): cv.boolean,
@@ -454,6 +456,10 @@ async def to_code(config: ConfigType) -> None:
     # include_internal_ is false in C++; only emit the setter to turn it on.
     if config[CONF_INCLUDE_INTERNAL]:
         cg.add(var.set_include_internal(True))
+    if (button_ids := config.get(CONF_HTTP_DISABLED_BUTTONS)):
+        cg.add_define("USE_WEBSERVER_HTTP_DISABLED_BUTTONS", len(button_ids))
+        for index, button_id in enumerate(button_ids):
+            cg.add(var.set_http_disabled_button(index, await cg.get_variable(button_id)))
     if CONF_LOCAL in config and config[CONF_LOCAL]:
         cg.add_define("USE_WEBSERVER_LOCAL")
     if config[CONF_COMPRESSION] == "gzip":

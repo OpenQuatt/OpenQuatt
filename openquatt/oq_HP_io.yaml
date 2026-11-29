@@ -59,6 +59,10 @@ esphome:
           id(${hp_id}_customer_model_code).publish_state("Unknown");
       - script.execute: ${hp_id}_detect_odu_generation_once
 
+web_server:
+  http_disabled_buttons:
+    - ${hp_id}_manual_defrost
+
 # ----------------------------
 # MODBUS CONTROLLER
 # ----------------------------
@@ -643,6 +647,16 @@ button:
               return !id(${hp_id}_odu_generation_request_pending);
           then:
             - script.execute: ${hp_id}_detect_odu_generation_once
+
+  - platform: template
+    id: ${hp_id}_manual_defrost
+    name: "${prefix}Manual Defrost"
+    icon: mdi:snowflake-melt
+    entity_category: config
+    disabled_by_default: true
+    on_press:
+      - lambda: |-
+          oq_thermal_actuator_runtime::runtime().request_manual_defrost(${hp_index} == 1, millis());
 
 # ----------------------------
 # SELECT
