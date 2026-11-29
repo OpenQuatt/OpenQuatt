@@ -4788,6 +4788,8 @@ export default {
     launcherAction: "Open corrections",
     maxWaterTitle: "Maximum water temperature",
     maxWaterCopy: "Normal upper water temperature limit during operation. OpenQuatt starts reducing output several degrees below it and monitors a safety trip threshold 5°C above this limit.",
+    postDhwTitle: "Keep running through residual heat after hot water",
+    postDhwCopy: "After hot water use, the heat pump can briefly keep running in Power House above the set supply limit. Outdoor-unit water and the hard supply cap stay monitored. Enable only if your circuit can take the spike.",
     rowActiveSuffix: "{value} active",
     rowCorrectionAria: "{label} correction",
     rawLabel: "Raw",

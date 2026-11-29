@@ -197,6 +197,39 @@ de tripgrens ligt 5 K erboven. CM3 kent een eigen hard-tripbevestiging. Bij
 daarnaast door hun consumenten worden afgehandeld. Een ontbrekende meting is
 geen bewezen veilige temperatuur.
 
+Op Heatpump Controller Q kan **Doorlopen bij restwarmte na tapwater**
+een Power House-run door een korte aanvoerpiek heen helpen. De systeemaanvoer
+moet de ingestelde maximumtemperatuur bereiken, ten minste 5 K warmer zijn
+dan het ODU-water en er moet voldoende doorstroming zijn.
+
+Voor beide keteltypen moet een nieuwe systeemmeting minstens 15 K boven het
+gefilterde aanvoerniveau liggen. De filtertijd is 15 s. Binnen 30 s moet de
+aanvoer minstens 5 K vanaf de piek dalen, en daarna opnieuw per 30 s zolang de
+vrijgave loopt. De vrijgave eindigt uiterlijk 90 s na de gemeten stijging.
+Bij OpenTherm moet bij het begin in de laatste 30 s tapwaterbedrijf zijn
+gemeld. Zowel bij het begin als tijdens het doorlopen moet een verse ketelstatus
+bevestigen dat tapwaterbedrijf en de vlam uit zijn.
+
+De vrijgave eindigt eerder zodra de systeemaanvoer terug is op of onder
+de zachte grens.
+
+De ketelbegrenzing volgt de geselecteerde systeemaanvoer. De lokale PT1000,
+DS18B20, CIC en Home Assistant kunnen de meting leveren. Voor lokale bronnen
+mag de ontvangst maximaal 7,5 s oud zijn en voor CIC en Home Assistant maximaal
+15 s. Een externe bron moet ook bij een gelijkblijvende temperatuur verse
+waarden aanleveren. Na een bronwissel kan de vrijgave doorgaan met een verse,
+geldige meting van de nieuwe bron. Het meetverschil tussen de twee bronnen
+telt niet mee als afkoeling. Bij een vastgehouden waarde of ODU-fallback eindigt
+de vrijgave.
+
+De warmtepomp regelt tijdelijk terug
+op de hoogste verse in- of uitlaattemperatuur van de draaiende units. De
+vrijgave eindigt zodra dit water de ingestelde maximumtemperatuur of 55 °C
+bereikt, of als de systeemaanvoer 70 °C bereikt. Alleen het huidige
+compressorbedrijf kan doorlopen. Bij een stop door een ODU-meting kan de ketel
+via CM4 overnemen zodra een verse systeemmeting en de normale fallbackvoorwaarden
+dat toestaan.
+
 CM3-ketelassistentie en CM4-foutfallback hebben aparte ingangsvoorwaarden.
 Een tekort, ontdooicyclus of positieve strategy-status is op zichzelf geen
 ketelvrijgave. Zie [de keten van ketelopdracht tot uitgang](system-overview.md#81-transport-neutral-command-target-fulfilling-output).
