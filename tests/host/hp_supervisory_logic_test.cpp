@@ -226,7 +226,7 @@ void test_post_dhw_odu_failure_keeps_the_compressor_stopped_and_releases_safe_bo
   assert(thermal.odu_water_stop_mask == 1 && !thermal.hard_trip && thermal.limit_factor == 1.0f && cm4_allowed());
 
   oq_thermal_limits::update(thermal, {5000, 35.0f, 46.0f, 4, 0, {{NAN, false}}, 1, false, false});
-  assert(thermal.odu_water_stop_mask == 1 && !cm4_allowed());
+  assert(thermal.odu_water_stop_mask == 1 && !thermal.hard_trip && cm4_allowed());
 }
 
 void test_fallback_evaluation_and_recovering_handover() {

@@ -221,6 +221,8 @@ void test_post_dhw_odu_lockout_only_follows_the_unit_without_safe_water() {
   assert(state.awaiting_supply && state.hard_trip && state.odu_water_stop_mask == 1);
   update(state, {4000, 40.0f, 46.0f, 2, 0, {{}, {33.0f, true}}, 0, true});
   assert(!state.hard_trip && state.odu_water_stop_mask == 1);
+  update(state, {4500, 40.0f, 46.0f, 2, 0, {{}, {33.0f, true}}, 0, false});
+  assert(!state.awaiting_supply && !state.hard_trip && state.odu_water_stop_mask == 1);
   update(state, {5000, 65.6f, 46.0f, 2, 4500, {{}, {33.0f, true}}, 2, true, true});
   assert(state.post_dhw_active && state.odu_water_stop_mask == 1);
   update(state, {6000, 40.0f, 46.0f, 2, 0, {{46.0f, true}, {33.0f, true}}, 2, true, true});

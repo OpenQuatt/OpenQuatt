@@ -148,8 +148,7 @@ inline Result update(State& state, const Inputs& inputs, const Config& config = 
 
   // A fallback sensor cannot attest that the hot water at the system probe cleared.
   state.awaiting_supply =
-      ((was_post_dhw || state.odu_water_stop_mask != 0) && !inputs.supply_observed) ||
-      (ceiling_reached && inputs.supply_c >= result.trip_c) ||
+      (was_post_dhw && !inputs.supply_observed) || (ceiling_reached && inputs.supply_c >= result.trip_c) ||
       (state.awaiting_supply &&
        (!inputs.supply_observed || inputs.supply_c > fminf(result.max_c, kPostDhwSystemCeilingC - 1.0f)));
   state.odu_water_stop_mask &= ~recovered_units;
@@ -163,9 +162,8 @@ inline Result update(State& state, const Inputs& inputs, const Config& config = 
                           !state.trip && !state.hard_trip;
   if (state.post_dhw_active || (current_pulse && inputs.supply_observed && supply_at_ceiling))
     state.used_supply_pulse_ms = inputs.supply_pulse_ms;
-  const bool force_stop =
-      state.awaiting_supply || (was_post_dhw && !state.post_dhw_active && inputs.supply_c >= result.trip_c);
-  if (force_stop) {
+  state.awaiting_supply |= was_post_dhw && !state.post_dhw_active && inputs.supply_c >= result.trip_c;
+  if (state.awaiting_supply) {
     state.boiler_inhibit = true;
     state.trip = true;
     state.hard_trip = true;
