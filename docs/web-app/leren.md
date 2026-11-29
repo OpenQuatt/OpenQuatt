@@ -252,7 +252,10 @@ blijven. De waarden verdwijnen na 30 seconden zonder bevestiging of zodra hun
 tijdstip is verstreken.
 
 Onder **Nog geen scenario** staat waar Vooruitblik op wacht. Als de controller
-weet welke meting ontbreekt, zie je die daar ook.
+weet welke meting ontbreekt, zie je die daar ook. Als Vooruitblik na een
+onderbreking weer geldige metingen verzamelt, zie je hoeveel van de benodigde
+meetperiode al gemeten is. Als ontdooien die meetperiode heeft onderbroken,
+vermeldt Vooruitblik dat erbij.
 
 Tijdens ontdooien en maximaal tien minuten erna kan de vorige berekening
 zichtbaar blijven onder **Laatst berekend**, zolang de doeltijden nog in de

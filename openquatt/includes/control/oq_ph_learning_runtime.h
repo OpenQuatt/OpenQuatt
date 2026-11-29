@@ -210,6 +210,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     }
     state.learner.thermal_accumulator = {};
     state.learner.defrost_recovery_windows_remaining = 0;
+    state.learner.thermal_defrost_epoch_s = 0;
     state.learner.thermal_state.recent_data_valid = false;
   }
 
@@ -1553,13 +1554,15 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     json.add(
         ",\"collection\":{\"batch_active\":%s,\"batch_gap_pending\":%s,\"batch_elapsed_s\":%llu,\"batch_target_s\":%"
         "llu,"
-        "\"thermal_active\":%s,\"thermal_elapsed_s\":%llu,\"thermal_target_s\":%llu,\"thermal_intervals\":%u,"
+        "\"thermal_active\":%s,\"thermal_after_defrost\":%s,\"thermal_elapsed_s\":%llu,\"thermal_target_s\":%llu,"
+        "\"thermal_intervals\":%u,"
         "\"batch_last_rejection\":",
         batch_active ? "true" : "false", collecting_enabled && batch_window.source_gap_pending ? "true" : "false",
         state.daily_restore_pending ? static_cast<unsigned long long>(state.pending_daily.daily_checkpoint_elapsed_s())
         : collecting_enabled && batch_window.active ? segment_elapsed_ms(batch_window) / 1000ULL
                                                     : 0ULL,
         kSegmentDurationMs / 1000ULL, thermal_active ? "true" : "false",
+        collecting_enabled && state.learner.thermal_defrost_epoch_s != 0 ? "true" : "false",
         thermal_active ? (thermal_window.last.monotonic_ms - thermal_window.first.monotonic_ms) / 1000ULL : 0ULL,
         thermal_collection_config(state.learner).target_duration_ms / 1000ULL,
         state.learner.diagnostics.accepted_thermal_intervals);
