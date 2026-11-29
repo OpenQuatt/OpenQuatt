@@ -12,6 +12,7 @@ from scripts.native_spi.lowflow import Lowflow
 from scripts.native_spi.power_house import PowerHouse
 
 SWITCH = "Power House - Defrost recovery"
+DAY_MAX = "Day max frequency"
 
 
 class DefrostRecovery(PowerHouse):
@@ -39,6 +40,10 @@ class DefrostRecovery(PowerHouse):
             fleet.set_odu({"index": index, "profile": "V1.5"})
         if units == 1:
             self.settings_pending = [row for row in self.settings_pending if not row[1].startswith("HP2 - ")]
+            self.settings_pending.extend((
+                ("select", "Silent Mode Override", "Off"),
+                ("number", DAY_MAX, 90),
+            ))
         else:
             self.settings_pending.append(("select", "Outdoor Unit Flow Mode", "Local aggregate HP1/HP2"))
         self.result["contract"] = {"units": units, "normal_w": self.demand, "room_c": self.room,
@@ -61,7 +66,8 @@ class DefrostRecovery(PowerHouse):
         fw["extra_w"] = value(get, "sensor", SWITCH + " extra power")
         fw["enabled"] = value(get, "switch", SWITCH)
         if self.units == 1:
-            fw["run_extension"] = value(get, "text_sensor", "Power House run extension status")
+            day_max = value(get, "number", DAY_MAX)
+            fw["day_max_hz"] = float(day_max) if day_max is not None else None
         fw["defrost"] = [value(get, "binary_sensor", f"HP{i} - Defrost") for i in range(1, self.units + 1)]
         fw["valve"] = [value(get, "binary_sensor", f"HP{i} - 4-Way valve") for i in range(1, self.units + 1)]
         sample["running"] = [self.heating(sample, i) for i in range(self.units)]
@@ -162,31 +168,43 @@ class DefrostRecovery(PowerHouse):
                 raise RuntimeError("Extra modulation while the room was at setpoint")
             if age >= 65000 and normal and all(cleared) and at_least(fw["balance_wh"], 25):
                 checks["waits_at_setpoint_with_balance"] = True
+                # The V1.5 Single fixture heats at 49 Hz for the ordinary 3.2 kW request.
+                self.write_input(get, DAY_MAX, 49)
+                self.enter("limit_recovery", sample)
+            elif age >= 150000:
+                raise RuntimeError("No retained balance after defrost at setpoint")
+        elif stage == "limit_recovery":
+            if (age >= 25000 and normal and all(cleared) and near(fw["day_max_hz"], 49)
+                    and near(fw["frequency_hz"][0], 49, 1) and near(fw["extra_w"], 0)):
                 self.room = 20.5
                 self.refresh(get)
                 self.enter("blocked_recovery", sample)
-            elif age >= 150000:
-                raise RuntimeError("No retained balance after defrost at setpoint")
+            elif age >= 75000:
+                raise RuntimeError("The Single frequency ceiling did not settle at its ordinary heating frequency")
         elif stage == "blocked_recovery":
-            if (age >= 30000 and normal and all(cleared) and fw["run_extension"] == "extending"
-                    and near(fw["extra_w"], 0) and at_least(fw["balance_wh"], 25)):
+            if not near(fw["extra_w"], 0):
+                raise RuntimeError("The frequency ceiling did not block extra modulation")
+            if (age >= 30000 and normal and all(cleared) and near(fw["day_max_hz"], 49)
+                    and at_least(fw["balance_wh"], 25)):
                 self.room = 21
                 self.refresh(get)
                 self.enter("back_at_setpoint", sample)
             elif age >= 85000:
-                raise RuntimeError("No confirmed run-extension hold below setpoint")
+                raise RuntimeError("No confirmed recovery hold below setpoint")
         elif stage == "back_at_setpoint":
             if age >= 25000 and normal and all(cleared) and near(fw["extra_w"], 0):
                 if not at_least(fw["balance_wh"], 25):
                     raise RuntimeError("A blocked recovery request cleared the balance at setpoint")
                 checks["keeps_balance_after_blocked_recovery"] = True
+                self.write_input(get, DAY_MAX, 90)
                 self.room = 20.5
                 self.refresh(get)
                 self.enter("wait_recovery", sample)
             elif age >= 75000:
                 raise RuntimeError("The room did not settle back at setpoint")
         elif stage == "wait_recovery":
-            if (normal and all(cleared) and near(fw["room_selected_c"], 20.5)
+            ceiling_released = self.units == 2 or near(fw["day_max_hz"], 90)
+            if (normal and all(cleared) and ceiling_released and near(fw["room_selected_c"], 20.5)
                     and at_least(fw["balance_wh"], 25) and at_least(fw["extra_w"], 1)):
                 checks["bounded_extra_after_defrost"] = fw["extra_w"] <= 1000
                 self.enter("repay", sample)
