@@ -30,7 +30,7 @@ Zie [Verwarmen en comfort](dagelijks/verwarmen.md).
 
 Zie [Koelen](dagelijks/koelen.md).
 
-## Koelen binnen een dagelijks tijdvenster
+## Koelen binnen een weekschema
 
 Zie [Koelen](dagelijks/koelen.md).
 

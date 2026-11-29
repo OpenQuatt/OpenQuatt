@@ -428,6 +428,89 @@ void test_silent_window() {
   assert(!output.active && std::string(output.status) == "forced_off");
 }
 
+void test_silent_week_window() {
+  using namespace oq_supervisory_state;
+  constexpr int kMon = 0, kTue = 1, kSat = 5, kSun = 6;
+  const SilentMinuteWindow evening{19 * 60, 7 * 60};
+  const SilentMinuteWindow weekend{23 * 60, 9 * 60};
+  SilentProfile profiles[7];
+
+  // Defaults (127 / 0) reproduce the single daily window for every day and minute.
+  silent_profiles_from_masks(127, 0, profiles);
+  for (int day = 0; day < 7; day++) {
+    for (int minute = 0; minute < 1440; minute += 15) {
+      const auto legacy = silent_window(true, minute, evening.start, evening.end, SilentOverride::SCHEDULE);
+      const auto week = silent_week_window(true, day, minute, profiles, evening, weekend, SilentOverride::SCHEDULE);
+      assert(week.active == legacy.active);
+      assert(std::string(week.status) == legacy.status);
+    }
+  }
+  const SilentMinuteWindow same_day{8 * 60, 17 * 60};
+  auto output = silent_week_window(true, kTue, 12 * 60, profiles, same_day, weekend, SilentOverride::SCHEDULE);
+  assert(output.active && output.window_start == 8 * 60 && output.window_end == 17 * 60);
+  output = silent_week_window(true, kTue, 17 * 60, profiles, same_day, weekend, SilentOverride::SCHEDULE);
+  assert(!output.active && std::string(output.status) == "out_of_window");
+
+  // Mon-Fri on schedule 1, Sat on schedule 2, Sun on schedule 1.
+  silent_profiles_from_masks(0x1F | 0x40, 0x20, profiles);
+  output = silent_week_window(true, kSun, 8 * 60 + 30, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(output.active && std::string(output.status) == "in_window");
+  assert(output.window_start == 23 * 60 && output.window_end == 9 * 60);
+  output = silent_week_window(true, kSun, 9 * 60 + 30, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(!output.active && std::string(output.status) == "out_of_window");
+  assert(output.window_start == 19 * 60 && output.window_end == 7 * 60);
+
+  // Week wrap: Monday early morning uses Sunday's schedule 1 tail.
+  output = silent_week_window(true, kMon, 6 * 60, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(output.active && output.window_end == 7 * 60);
+  output = silent_week_window(true, kMon, 8 * 60, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(!output.active && std::string(output.status) == "out_of_window");
+  output = silent_week_window(true, kSat, 8 * 60 + 30, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(!output.active && "Friday's tail ends at 07:00");
+
+  // Tuesday without schedule after Monday on schedule 1.
+  silent_profiles_from_masks(0x01, 0, profiles);
+  output = silent_week_window(true, kTue, 6 * 60, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(output.active && std::string(output.status) == "in_window" && output.window_end == 7 * 60);
+  output = silent_week_window(true, kTue, 20 * 60, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(!output.active && std::string(output.status) == "window_disabled");
+  assert(output.window_start == -1 && output.window_end == -1);
+
+  // A window with start == end behaves like no window.
+  silent_profiles_from_masks(0, 127, profiles);
+  const SilentMinuteWindow off{10 * 60, 10 * 60};
+  output = silent_week_window(true, kTue, 10 * 60, profiles, evening, off, SilentOverride::SCHEDULE);
+  assert(!output.active && std::string(output.status) == "window_disabled");
+  assert(output.window_start == -1);
+
+  // Overrides take precedence over the schedule, as in silent_window().
+  silent_profiles_from_masks(127, 0, profiles);
+  output = silent_week_window(true, kTue, 12 * 60, profiles, evening, weekend, SilentOverride::ON);
+  assert(output.active && std::string(output.status) == "forced_on");
+  output = silent_week_window(true, kTue, 22 * 60, profiles, evening, weekend, SilentOverride::OFF);
+  assert(!output.active && std::string(output.status) == "forced_off");
+  output = silent_week_window(false, kTue, 0, profiles, evening, weekend, SilentOverride::ON);
+  assert(output.active && std::string(output.status) == "forced_on");
+
+  // Invalid time and invalid configuration.
+  output = silent_week_window(false, kTue, 22 * 60, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(!output.active && std::string(output.status) == "time_invalid");
+  output = silent_week_window(true, kTue, 1440, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(!output.active && std::string(output.status) == "configuration_invalid");
+  const SilentMinuteWindow bad_start{-1, 7 * 60};
+  output = silent_week_window(true, kTue, 22 * 60, profiles, bad_start, weekend, SilentOverride::SCHEDULE);
+  assert(!output.active && std::string(output.status) == "configuration_invalid");
+  output = silent_week_window(true, 7, 22 * 60, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(!output.active && std::string(output.status) == "configuration_invalid");
+
+  // Mask conflict: schedule 1 wins.
+  silent_profiles_from_masks(0x03, 0x06, profiles);
+  assert(profiles[0] == SilentProfile::WINDOW_A && profiles[1] == SilentProfile::WINDOW_A);
+  assert(profiles[2] == SilentProfile::WINDOW_B && profiles[3] == SilentProfile::NONE);
+  output = silent_week_window(true, kTue, 20 * 60, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(output.active && output.window_start == 19 * 60);
+}
+
 void test_flow_guard_and_cm1_idle_hold() {
   using namespace oq_supervisory_state;
   assert(flow_guard_required(true, false, false));
@@ -587,6 +670,7 @@ int main() {
   test_idle_exit_boundaries();
   test_override_timeout();
   test_silent_window();
+  test_silent_week_window();
   test_flow_guard_and_cm1_idle_hold();
   test_postflow_waits_for_both_fresh_stop_reads_after_watchdog_timeout();
   test_postflow_releases_an_offline_unit_without_clearing_incident_stop();

@@ -61,6 +61,30 @@ class CoolingScheduleContractTest(unittest.TestCase):
             self.assertIn("restore_value: true", block)
             self.assertIn('initial_value: "00:00:00"', block)
 
+    def test_week_schedule_entities_default_to_the_former_daily_behaviour(self) -> None:
+        for entity_id in ("oq_cooling_schedule_b_start_time", "oq_cooling_schedule_b_end_time"):
+            block = entity_block(SCHEDULE_YAML, entity_id)
+            self.assertIn("type: time", block)
+            self.assertIn("restore_value: true", block)
+            self.assertIn('initial_value: "00:00:00"', block)
+        for entity_id, initial in (("oq_cooling_schedule_days_a", 127), ("oq_cooling_schedule_days_b", 0)):
+            block = entity_block(SCHEDULE_YAML, entity_id)
+            self.assertIn("min_value: 0", block)
+            self.assertIn("max_value: 127", block)
+            self.assertIn("step: 1", block)
+            self.assertIn("restore_value: true", block)
+            self.assertIn(f"initial_value: {initial}\n", block)
+
+    def test_runtime_uses_the_shared_week_logic(self) -> None:
+        self.assertIn("oq_daily_window::day_mask(id(oq_cooling_schedule_days_a).state, 127)", SCHEDULE_RUNTIME)
+        self.assertIn("oq_daily_window::day_mask(id(oq_cooling_schedule_days_b).state, 0)", SCHEDULE_RUNTIME)
+        self.assertIn("const int day_index = (now.day_of_week + 5) % 7;", SCHEDULE_RUNTIME)
+        self.assertIn("oq_daily_window::evaluate_week(true, day_index", SCHEDULE_RUNTIME)
+        # Schedule 2 times are only required when schedule 2 governs a day.
+        uses_b = SCHEDULE_RUNTIME.index("if (uses_b && !has_b)")
+        b_read = SCHEDULE_RUNTIME.index("id(oq_cooling_schedule_b_start_time).state_as_esptime()")
+        self.assertLess(uses_b, b_read)
+
     def test_runtime_checks_clock_and_entity_state_before_reading_times(self) -> None:
         now = SCHEDULE_RUNTIME.index("const auto now = id(oq_time).now();")
         clock_guard = SCHEDULE_RUNTIME.index("if (!now.is_valid())")

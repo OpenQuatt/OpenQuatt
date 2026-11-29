@@ -1,8 +1,10 @@
 # ==============================================================================
-# OpenQuatt - Daily cooling schedule
+# OpenQuatt - Weekly cooling schedule
 # ==============================================================================
 # The schedule only grants cooling permission. Room demand and all existing
 # dew-point, water-temperature and flow protections remain authoritative.
+# Day masks use bit 0 = Monday ... bit 6 = Sunday; the defaults (127 / 0) put
+# every day on schedule 1, which matches the former single daily window.
 
 datetime:
   - platform: template
@@ -21,4 +23,48 @@ datetime:
     optimistic: true
     restore_value: true
     initial_value: "00:00:00"
+    entity_category: config
+
+  - platform: template
+    id: oq_cooling_schedule_b_start_time
+    name: "Cooling schedule 2 start time"
+    type: time
+    optimistic: true
+    restore_value: true
+    initial_value: "00:00:00"
+    entity_category: config
+
+  - platform: template
+    id: oq_cooling_schedule_b_end_time
+    name: "Cooling schedule 2 end time"
+    type: time
+    optimistic: true
+    restore_value: true
+    initial_value: "00:00:00"
+    entity_category: config
+
+number:
+  # Day masks: bit 0 = Monday ... bit 6 = Sunday; schedule 1 wins on overlap.
+  - platform: template
+    id: oq_cooling_schedule_days_a
+    name: "Cooling schedule 1 days"
+    icon: mdi:calendar-week
+    min_value: 0
+    max_value: 127
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 127
+    entity_category: config
+
+  - platform: template
+    id: oq_cooling_schedule_days_b
+    name: "Cooling schedule 2 days"
+    icon: mdi:calendar-week
+    min_value: 0
+    max_value: 127
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 0
     entity_category: config

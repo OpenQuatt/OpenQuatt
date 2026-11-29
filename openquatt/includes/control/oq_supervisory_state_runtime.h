@@ -1199,19 +1199,35 @@ class Runtime {
 
       auto s = id(oq_silent_start_time).state_as_esptime();
       auto e = id(oq_silent_end_time).state_as_esptime();
-      char win_buf[16];
-      snprintf(win_buf, sizeof(win_buf), "%02d:%02d-%02d:%02d", s.hour, s.minute, e.hour, e.minute);
-      std::string window_hhmm(win_buf);
-      static std::string last_window_hhmm;
-      publish_text_if_changed(id(oq_silent_window_hhmm), window_hhmm, last_window_hhmm);
+      auto s_b = id(oq_silent_b_start_time).state_as_esptime();
+      auto e_b = id(oq_silent_b_end_time).state_as_esptime();
+      // Missing or invalid day masks fall back to the defaults: every day on schedule 1.
+      const uint8_t days_a = oq_daily_window::day_mask(id(oq_silent_days_a).state, 127);
+      const uint8_t days_b = oq_daily_window::day_mask(id(oq_silent_days_b).state, 0);
+      oq_supervisory_state::SilentProfile silent_profiles[7];
+      oq_supervisory_state::silent_profiles_from_masks(days_a, days_b, silent_profiles);
+      const oq_supervisory_state::SilentMinuteWindow window_a{s.hour * 60 + s.minute, e.hour * 60 + e.minute};
+      const oq_supervisory_state::SilentMinuteWindow window_b{s_b.hour * 60 + s_b.minute, e_b.hour * 60 + e_b.minute};
 
       const oq_supervisory_state::SilentOverride override_mode =
           silent_override == "On"    ? oq_supervisory_state::SilentOverride::ON
           : silent_override == "Off" ? oq_supervisory_state::SilentOverride::OFF
                                      : oq_supervisory_state::SilentOverride::SCHEDULE;
-      const auto silent =
-          oq_supervisory_state::silent_window(time_valid, now_time.hour * 60 + now_time.minute, s.hour * 60 + s.minute,
-                                              e.hour * 60 + e.minute, override_mode);
+      // ESPTime day_of_week: 1 = Sunday; the schedule uses 0 = Monday.
+      const int day_index = (now_time.day_of_week + 5) % 7;
+      const int now_minute = now_time.hour * 60 + now_time.minute;
+      const auto silent = oq_supervisory_state::silent_week_window(time_valid, day_index, now_minute, silent_profiles,
+                                                                   window_a, window_b, override_mode);
+
+      std::string window_hhmm("none");
+      if (silent.window_start >= 0 && silent.window_end >= 0) {
+        char win_buf[32];
+        snprintf(win_buf, sizeof(win_buf), "%02d:%02d-%02d:%02d", silent.window_start / 60, silent.window_start % 60,
+                 silent.window_end / 60, silent.window_end % 60);
+        window_hhmm = win_buf;
+      }
+      static std::string last_window_hhmm;
+      publish_text_if_changed(id(oq_silent_window_hhmm), window_hhmm, last_window_hhmm);
       silent_active = silent.active;
       const std::string silent_status(silent.status);
 

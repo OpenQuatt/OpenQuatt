@@ -1,7 +1,7 @@
 import { getSetupCompleteState, hasEntity, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
 import { downloadBlobFile, downloadJsonFile } from "../core/browser-utils.js";
-import { COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, ENTITY_DEFS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, SETTINGS_BACKUP_KEY_SET, SETTINGS_BACKUP_KEYS, SETTINGS_BACKUP_SCHEMA_VERSION, SETTINGS_BACKUP_SECTIONS, TREND_HISTORY_REFRESH_INTERVAL_MS } from "../core/config.js";
+import { COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, COOLING_SCHEDULE_WEEK_KEYS, ENTITY_DEFS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, SETTINGS_BACKUP_KEY_SET, SETTINGS_BACKUP_KEYS, SETTINGS_BACKUP_SCHEMA_VERSION, SETTINGS_BACKUP_SECTIONS, TREND_HISTORY_REFRESH_INTERVAL_MS } from "../core/config.js";
 import { buildEntityPath } from "../core/domain-helpers.js";
 import { getEnergyHistoryRequestQuery } from "../core/energy-history-query.js";
 import { getEnergyHistoryDateKeyFromDate, parseEnergyHistoryDateKey } from "../core/energy-history-domain.js";
@@ -1512,6 +1512,12 @@ import { t } from "../i18n/index.js";
     throw new Error(t("storageHistory.notConfirmed"));
   }
 
+  // Day masks are whole numbers 0..127; anything else fails verification.
+  function normalizeBackupDayMask(value) {
+    const numeric = parseLooseNumber(value);
+    return Number.isInteger(numeric) && numeric >= 0 && numeric <= 127 ? String(numeric) : "";
+  }
+
   async function guardCoolingSchedule() {
     try {
       await setVerifiedBackupValue(COOLING_SCHEDULE_SOURCE_KEY, "Disabled");
@@ -1622,9 +1628,13 @@ import { t } from "../i18n/index.js";
 
       const coolingSourceValue = draft.settings?.sensor_sources?.[COOLING_SCHEDULE_SOURCE_KEY];
       const coolingScheduleRequested = String(coolingSourceValue || "").trim() === "Schedule";
-      const coolingTimesRequested = COOLING_SCHEDULE_TIME_KEYS.some(
+      const coolingTimesRequested = [...COOLING_SCHEDULE_TIME_KEYS, ...COOLING_SCHEDULE_WEEK_KEYS].some(
         (key) => draft.settings?.cooling?.[key] !== undefined,
       );
+      // Legacy backups have no weekly keys; any weekly key that is present must be written and
+      // confirmed before the schedule source may be restored.
+      const requiredCoolingScheduleWrites = COOLING_SCHEDULE_TIME_KEYS.length
+        + COOLING_SCHEDULE_WEEK_KEYS.filter((key) => draft.settings?.cooling?.[key] !== undefined).length;
       if (coolingTimesRequested || coolingScheduleRequested) {
         coolingGuarded = false;
       } else if (coolingSourceValue !== undefined) {
@@ -1694,7 +1704,7 @@ import { t } from "../i18n/index.js";
             continue;
           }
 
-          const coolingScheduleTime = COOLING_SCHEDULE_TIME_KEYS.includes(key);
+          const coolingScheduleTime = COOLING_SCHEDULE_TIME_KEYS.includes(key) || COOLING_SCHEDULE_WEEK_KEYS.includes(key);
           if (coolingScheduleTime && coolingGuarded !== null) {
             coolingGuarded = await guardCoolingSchedule();
             if (!coolingGuarded) {
@@ -1727,7 +1737,7 @@ import { t } from "../i18n/index.js";
 
           try {
             if (coolingScheduleTime) {
-              await setVerifiedBackupValue(key, value, normalizeTimeValue);
+              await setVerifiedBackupValue(key, value, entity.domain === "number" ? normalizeBackupDayMask : normalizeTimeValue);
               verifiedCoolingTimes += 1;
             } else {
               await setEntityBackupValue(key, value);
@@ -1750,7 +1760,7 @@ import { t } from "../i18n/index.js";
         let detail = "";
         try {
           if (!coolingGuarded || (coolingScheduleRequested &&
-              verifiedCoolingTimes < COOLING_SCHEDULE_TIME_KEYS.length) || !await guardCoolingSchedule()) {
+              verifiedCoolingTimes < requiredCoolingScheduleWrites) || !await guardCoolingSchedule()) {
             throw new Error(t("storageHistory.coolingGuardError"));
           }
           await setVerifiedBackupValue(key, value);

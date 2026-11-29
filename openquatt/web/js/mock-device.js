@@ -463,16 +463,38 @@
       : Number.NaN;
   }
 
+  // Mirrors oq_daily_window::evaluate_week(): bit 0 = Monday ... bit 6 = Sunday, schedule 1 wins
+  // on overlap, and a window that crosses midnight belongs to the day it starts.
   function evaluateMockCoolingSchedule(now = new Date()) {
-    const start = parseMockClockMinute(getEntity("time", "Cooling schedule start time")?.value);
-    const end = parseMockClockMinute(getEntity("time", "Cooling schedule end time")?.value);
-    if (![now.getTime(), start, end].every(Number.isFinite)) {
+    const windows = {
+      a: [parseMockClockMinute(getEntity("time", "Cooling schedule start time")?.value), parseMockClockMinute(getEntity("time", "Cooling schedule end time")?.value)],
+      b: [parseMockClockMinute(getEntity("time", "Cooling schedule 2 start time")?.value), parseMockClockMinute(getEntity("time", "Cooling schedule 2 end time")?.value)],
+    };
+    if (![now.getTime(), ...windows.a].every(Number.isFinite)) {
       return { active: false, valid: false };
     }
+    const dayMask = (name, fallback) => {
+      const value = Number(getEntity("number", name)?.value);
+      return Number.isFinite(value) ? Math.max(0, Math.min(127, Math.trunc(value))) : fallback;
+    };
+    const maskA = dayMask("Cooling schedule 1 days", 127);
+    const maskB = dayMask("Cooling schedule 2 days", 0);
+    if ((maskB & ~maskA & 127) && !windows.b.every(Number.isFinite)) {
+      return { active: false, valid: false };
+    }
+    const windowFor = (day) => {
+      const bit = 1 << day;
+      const window = (maskA & bit) ? windows.a : (maskB & bit) ? windows.b : null;
+      return window && window[0] !== window[1] ? window : null;
+    };
+    const day = (now.getDay() + 6) % 7;
     const current = (now.getHours() * 60) + now.getMinutes();
-    const active = start !== end && (start < end
-      ? current >= start && current < end
-      : current >= start || current < end);
+    const today = windowFor(day);
+    const yesterday = windowFor((day + 6) % 7);
+    const active = Boolean(today && (today[0] < today[1]
+      ? current >= today[0] && current < today[1]
+      : current >= today[0]))
+      || Boolean(yesterday && yesterday[0] > yesterday[1] && current < yesterday[1]);
     return { active, valid: true };
   }
 
@@ -2393,6 +2415,10 @@
       ["Electrical current limit", 16, 6, 26, 0.5, "A"],
       ["Day max frequency", 90, 0, 120, 1, "Hz"],
       ["Silent max frequency", 67, 0, 120, 1, "Hz"],
+      ["Silent schedule 1 days", 31, 0, 127, 1, ""],
+      ["Silent schedule 2 days", 96, 0, 127, 1, ""],
+      ["Cooling schedule 1 days", 31, 0, 127, 1, ""],
+      ["Cooling schedule 2 days", 0, 0, 127, 1, ""],
       ["HP1 - Excluded frequency minimum", 0, 0, 120, 1, "Hz"],
       ["HP1 - Excluded frequency maximum", 0, 0, 120, 1, "Hz"],
       ["HP2 - Excluded frequency minimum", 0, 0, 120, 1, "Hz"],
@@ -2445,8 +2471,12 @@
     [
       ["Silent start time", "19:00:00"],
       ["Silent end time", "07:00:00"],
-      ["Cooling schedule start time", "00:00:00"],
-      ["Cooling schedule end time", "00:00:00"],
+      ["Silent schedule 2 start time", "23:00:00"],
+      ["Silent schedule 2 end time", "09:00:00"],
+      ["Cooling schedule start time", "12:00:00"],
+      ["Cooling schedule end time", "18:00:00"],
+      ["Cooling schedule 2 start time", "00:00:00"],
+      ["Cooling schedule 2 end time", "00:00:00"],
     ].forEach(([name, value]) => {
       setEntity("time", name, {
         value,

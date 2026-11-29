@@ -630,8 +630,8 @@ test("dagelijks koelvenster blijft als lokale toestemmingsbron beschikbaar", () 
   const options = getSelectMarkup(markup, "coolingEnableSource");
   const inspector = getInspectorMarkup(markup);
 
-  assert.match(options, /<option value="Schedule" selected>Dagelijks tijdvenster<\/option>/);
-  assert.match(inspector, /Dagelijks tijdvenster \+ handmatig/);
+  assert.match(options, /<option value="Schedule" selected>Weekschema<\/option>/);
+  assert.match(inspector, /Weekschema \+ handmatig/);
 });
 
 test("secundaire bronselecties blijven alleen zichtbaar wanneer hun hoofdkeuze ze gebruikt", () => {

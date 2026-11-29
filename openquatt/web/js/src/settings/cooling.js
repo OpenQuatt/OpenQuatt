@@ -4,7 +4,9 @@ import { formatValue, toTimeInputValue } from "../core/entity-store.js";
 import { formatSettingsOptionLabel, renderSettingsAdvancedDisclosure, renderSettingsFieldCard, renderSettingsNumberField, renderSettingsOptionCardsField, renderSettingsSection, renderSettingsSelectField, renderSettingsSliderField, renderSettingsSwitchField, renderSettingsTimeField } from "./controls.js";
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
+import { WEEK_SCHEDULE_KEYS, formatWeekMinute, getNextWeekWindow, getWeekDayIndex, hasAnyWeekWindow, readWeekSchedule, resolveWeekWindow } from "../core/week-schedule.js";
 import { t } from "../i18n/index.js";
+import { getWeekDayLongName, hasWeekScheduleEntities, renderWeekScheduleFields } from "./week-schedule.js";
 
   export function renderSettingsCoolingFact(label, value) {
     return `
@@ -128,19 +130,48 @@ import { t } from "../i18n/index.js";
     };
   }
 
+  function readCoolingWeekSchedule() {
+    return readWeekSchedule((key) => getEntityStateText(key, ""), WEEK_SCHEDULE_KEYS.cooling);
+  }
+
   export function getCoolingScheduleStatus() {
     const start = toTimeInputValue(getEntityStateText(COOLING_SCHEDULE_TIME_KEYS[0], ""));
     const end = toTimeInputValue(getEntityStateText(COOLING_SCHEDULE_TIME_KEYS[1], ""));
     const effective = getEntityStateText(COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, "");
+    const disabled = hasWeekScheduleEntities("cooling") ? !hasAnyWeekWindow(readCoolingWeekSchedule()) : start === end;
     return !start || !end ? t("settingsCooling.statusUnavailable")
-      : start === end ? t("settingsCooling.statusDisabled")
+      : disabled ? t("settingsCooling.statusDisabled")
       : getEntityStateText(COOLING_SCHEDULE_SOURCE_KEY, "") !== "Schedule" ? t("settingsCooling.statusNotSelected")
       : !isEntityActive(COOLING_SCHEDULE_VALID_KEY) ? t("settingsCooling.statusInvalidTime")
       : !effective || /unknown|unavailable/i.test(effective) ? t("settingsCooling.statusUnavailable")
       : effective.includes("Schedule") ? t("settingsCooling.statusOpen") : t("settingsCooling.statusClosed");
   }
 
-  function getCoolingScheduleStatusCopy(status, start, end) {
+  // Names the current or next window of the weekly schedule, based on the browser's local clock.
+  function getCoolingWeekStatusCopy(status, now = new Date()) {
+    const schedule = readCoolingWeekSchedule();
+    const day = getWeekDayIndex(now);
+    const minute = now.getHours() * 60 + now.getMinutes();
+    if (status === t("settingsCooling.statusOpen")) {
+      const current = resolveWeekWindow(day, minute, schedule);
+      return current.active ? t("settingsCooling.statusCopyOpenUntil", { end: formatWeekMinute(current.end) }) : "";
+    }
+    const next = getNextWeekWindow(day, minute, schedule);
+    if (!next) return "";
+    const times = { start: formatWeekMinute(next.start), end: formatWeekMinute(next.end) };
+    if (next.daysAhead === 0) return t("settingsCooling.statusCopyNextToday", times);
+    if (next.daysAhead === 1) return t("settingsCooling.statusCopyNextTomorrow", times);
+    return t("settingsCooling.statusCopyNextDay", { ...times, day: getWeekDayLongName(next.dayIndex) });
+  }
+
+  function getCoolingScheduleStatusCopy(status, start, end, weekly) {
+    if (weekly && status === t("settingsCooling.statusDisabled")) {
+      return t("settingsCooling.statusCopyNoWindow");
+    }
+    if (weekly && (status === t("settingsCooling.statusOpen") || status === t("settingsCooling.statusClosed"))) {
+      const copy = getCoolingWeekStatusCopy(status);
+      if (copy) return copy;
+    }
     if (status === t("settingsCooling.statusOpen")) {
       return t("settingsCooling.statusCopyOpen", { start, end });
     }
@@ -155,10 +186,26 @@ import { t } from "../i18n/index.js";
       : t("settingsCooling.statusCopyUnavailable");
   }
 
+  function renderCoolingScheduleTimeFields(weekly) {
+    if (!weekly) {
+      return `
+            ${renderSettingsTimeField(COOLING_SCHEDULE_TIME_KEYS[0], t("settingsCooling.scheduleStartTitle"), t("settingsCooling.scheduleStartCopy"))}
+            ${renderSettingsTimeField(COOLING_SCHEDULE_TIME_KEYS[1], t("settingsCooling.scheduleEndTitle"), t("settingsCooling.scheduleEndCopy"))}`;
+    }
+    return renderWeekScheduleFields("cooling", {
+      startTitle: t("settingsCooling.scheduleStartTitle"),
+      startCopy: t("settingsCooling.scheduleStartCopy"),
+      endTitle: t("settingsCooling.scheduleEndTitle"),
+      endCopy: t("settingsCooling.weekEndCopy"),
+      freeDays: (days) => t("settingsCooling.weekFreeDays", { days }),
+    });
+  }
+
   export function renderCoolingScheduleSettingsFields(gridClass = "oq-settings-grid") {
     if (!hasEntity(COOLING_SCHEDULE_SOURCE_KEY) || !COOLING_SCHEDULE_TIME_KEYS.every((key) => hasEntity(key))) {
       return "";
     }
+    const weekly = hasWeekScheduleEntities("cooling");
     const source = getEntityStateText(COOLING_SCHEDULE_SOURCE_KEY, "Disabled");
     const enabled = source === "Schedule";
     const start = toTimeInputValue(getEntityStateText(COOLING_SCHEDULE_TIME_KEYS[0], ""));
@@ -166,13 +213,16 @@ import { t } from "../i18n/index.js";
     const status = getCoolingScheduleStatus();
     const busy = state.loadingEntities || state.busyAction === `save-${COOLING_SCHEDULE_SOURCE_KEY}`;
     const stateLabel = enabled ? t("overview.coolingOn") : t("overview.coolingOff");
+    const title = weekly ? t("settingsCooling.weekTitle") : t("settingsCooling.scheduleTitle");
+    const copy = weekly ? t("settingsCooling.weekCopy") : t("settingsCooling.scheduleCopy");
+    const aria = weekly ? t("settingsCooling.weekAria", { state: stateLabel }) : t("settingsCooling.scheduleAria", { state: stateLabel });
     return `
       <section class="oq-settings-cooling-schedule${enabled ? " is-enabled" : ""}">
         <div class="oq-settings-subpanel-head oq-settings-cooling-schedule-head">
           <div>
             <p class="oq-helper-label">${escapeHtml(t("settingsCooling.scheduleKicker"))}</p>
-            <h4>${escapeHtml(t("settingsCooling.scheduleTitle"))}</h4>
-            <p>${escapeHtml(t("settingsCooling.scheduleCopy"))}</p>
+            <h4>${escapeHtml(title)}</h4>
+            <p>${escapeHtml(copy)}</p>
           </div>
           <div class="oq-settings-compact-switch-row">
             <span class="oq-settings-toggle-state${enabled ? " is-on" : ""}">${stateLabel}</span>
@@ -184,7 +234,7 @@ import { t } from "../i18n/index.js";
               data-control-key="${escapeHtml(COOLING_SCHEDULE_SOURCE_KEY)}"
               data-control-option="${enabled ? "Disabled" : "Schedule"}"
               aria-checked="${enabled ? "true" : "false"}"
-              aria-label="${escapeHtml(t("settingsCooling.scheduleAria", { state: stateLabel }))}"
+              aria-label="${escapeHtml(aria)}"
               ${busy ? "disabled" : ""}
             >
               <span class="oq-settings-toggle-switch-track" aria-hidden="true"><span class="oq-settings-toggle-switch-knob"></span></span>
@@ -192,11 +242,9 @@ import { t } from "../i18n/index.js";
           </div>
         </div>
         ${enabled ? `
-          <div class="${escapeHtml(gridClass)}">
-            ${renderSettingsTimeField(COOLING_SCHEDULE_TIME_KEYS[0], t("settingsCooling.scheduleStartTitle"), t("settingsCooling.scheduleStartCopy"))}
-            ${renderSettingsTimeField(COOLING_SCHEDULE_TIME_KEYS[1], t("settingsCooling.scheduleEndTitle"), t("settingsCooling.scheduleEndCopy"))}
+          <div class="${escapeHtml(gridClass)}">${renderCoolingScheduleTimeFields(weekly)}
           </div>
-          <p class="oq-settings-cooling-schedule-status"><strong>${escapeHtml(status)}</strong><span>${escapeHtml(getCoolingScheduleStatusCopy(status, start, end))}</span></p>
+          <p class="oq-settings-cooling-schedule-status"><strong>${escapeHtml(status)}</strong><span>${escapeHtml(getCoolingScheduleStatusCopy(status, start, end, weekly))}</span></p>
         ` : ""}
       </section>
     `;

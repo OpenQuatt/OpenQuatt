@@ -521,14 +521,14 @@ test("koelsterkte licht de lagere limiet tijdens stille modus toe", () => {
 
   resetSettingsState(baseEntities);
   let markup = renderSettingsCoolingSection();
-  assert.match(markup, /Tijdens stille modus wordt koelen begrensd op een compressorfrequentie van 67 Hz/);
+  assert.match(markup, /Tijdens zuinige modus wordt koelen begrensd op een compressorfrequentie van 67 Hz/);
 
   resetSettingsState({
     ...baseEntities,
     silentActive: { value: true, state: "ON" },
   });
   markup = renderSettingsCoolingSection();
-  assert.match(markup, /Stille modus is nu actief\. Koelen wordt begrensd op een compressorfrequentie van 67 Hz/);
+  assert.match(markup, /Zuinige modus is nu actief\. Koelen wordt begrensd op een compressorfrequentie van 67 Hz/);
 
   resetSettingsState({
     ...baseEntities,
@@ -625,15 +625,93 @@ test("dagelijks koelvenster toont configuratie en fail-closed status", () => {
   assert.equal(getCoolingScheduleStatus(), "Niet beschikbaar");
 });
 
+function coolingWeekEntities(daysA, daysB, extra = {}) {
+  return {
+    coolingScheduleStartTime: { value: "12:00:00", state: "12:00:00" },
+    coolingScheduleEndTime: { value: "18:00:00", state: "18:00:00" },
+    coolingScheduleStartTimeB: { value: "09:00:00", state: "09:00:00" },
+    coolingScheduleEndTimeB: { value: "21:00:00", state: "21:00:00" },
+    coolingScheduleDaysA: numberEntity(daysA, "", { max_value: 127, step: 1 }),
+    coolingScheduleDaysB: numberEntity(daysB, "", { max_value: 127, step: 1 }),
+    coolingEnableSource: { value: "Schedule", state: "Schedule" },
+    coolingEnableValid: { value: true, state: "ON" },
+    coolingEnableEffectiveSource: { value: "None", state: "None" },
+    ...extra,
+  };
+}
+
+test("weekschema koelen gebruikt dezelfde dagenrij als zuinige uren", (t) => {
+  // Monday 2026-11-23 10:00 local time: before Monday's 12:00 window.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 10, 23, 10, 0) });
+  resetSettingsState(coolingWeekEntities(31, 0));
+  let markup = renderSettingsCoolingSection();
+  assert.match(markup, /<h4>Weekschema koelen<\/h4>/);
+  assert.match(markup, /aria-label="Weekschema koelen: Aan"/);
+  assert.doesNotMatch(markup, /Dagelijks koelvenster/);
+  const days = markup.match(/<button class="oq-week-day"[^>]*>/g);
+  assert.equal(days.length, 7);
+  assert.ok(days.every((button) => /data-oq-week="cooling"/.test(button)));
+  assert.equal(markup.match(/data-oq-week-schedule="a" data-oq-week-day="[0-4]" aria-pressed="true"/g).length, 5);
+  assert.match(markup, /<strong>Ma t\/m vr<\/strong> van 12:00 tot 18:00\./);
+  assert.match(markup, /Zonder koeltoestemming: za en zo\./);
+  assert.match(markup, /data-oq-action="add-week-schedule" data-oq-week="cooling"[^>]*>Tweede schema</);
+  assert.match(markup, /Start koelvenster/);
+  assert.doesNotMatch(markup, /data-oq-field="coolingScheduleStartTimeB"/);
+  assert.equal(getCoolingScheduleStatus(), "Gesloten");
+  assert.match(markup, /Volgend venster vandaag van 12:00 tot 18:00; koeltoestemming is nu niet actief\./);
+  // The efficient-hours section is not affected by the cooling schedule.
+  assert.doesNotMatch(markup, /data-oq-week="silent"/);
+
+  // Friday evening: next window is Monday.
+  t.mock.timers.setTime(new Date(2026, 10, 27, 19, 0).getTime());
+  assert.match(renderSettingsCoolingSection(), /Volgend venster op maandag van 12:00 tot 18:00/);
+
+  resetSettingsState(coolingWeekEntities(31, 96, { coolingEnableEffectiveSource: { value: "Schedule", state: "Schedule" } }));
+  t.mock.timers.setTime(new Date(2026, 10, 28, 10, 0).getTime());
+  markup = renderSettingsCoolingSection();
+  assert.equal(getCoolingScheduleStatus(), "Open");
+  assert.match(markup, /Open tot 21:00; koeltoestemming is nu actief\./);
+  assert.match(markup, /data-oq-field="coolingScheduleStartTimeB"/);
+  assert.match(markup, /<p>Schema 2<\/p><button[^>]*data-oq-action="remove-week-schedule" data-oq-week="cooling"[^>]*>Verwijderen</);
+  assert.match(markup, /<strong>Za en zo<\/strong> van 09:00 tot 21:00\./);
+  assert.doesNotMatch(markup, /add-week-schedule|Zonder koeltoestemming/);
+
+  // No day with a usable window counts as disabled.
+  resetSettingsState(coolingWeekEntities(0, 0));
+  assert.equal(getCoolingScheduleStatus(), "Uitgeschakeld");
+  assert.match(renderSettingsCoolingSection(), /Geen enkele dag heeft een venster/);
+
+  // Switched off: the weekly fields are hidden, as before.
+  resetSettingsState(coolingWeekEntities(31, 0, { coolingEnableSource: { value: "Disabled", state: "Disabled" } }));
+  markup = renderSettingsCoolingSection();
+  assert.match(markup, /Weekschema koelen/);
+  assert.doesNotMatch(markup, /oq-week-day|Start koelvenster/);
+
+  try {
+    setLocale("en");
+    resetSettingsState(coolingWeekEntities(31, 0));
+    t.mock.timers.setTime(new Date(2026, 10, 24, 19, 0).getTime());
+    markup = renderSettingsCoolingSection();
+    assert.match(markup, /<h4>Weekly cooling schedule<\/h4>/);
+    assert.match(markup, /<strong>Mon–Fri<\/strong> from 12:00 to 18:00\./);
+    assert.match(markup, /No cooling permission: Sat and Sun\./);
+    assert.match(markup, /Next window tomorrow from 12:00 to 18:00/);
+  } finally {
+    setLocale("nl");
+  }
+});
+
 test("mock bewaart bronindexen en evalueert het koelvenster grensvast", () => {
   assert.match(
     mockDeviceSource,
     /option: \["CIC", "HA input", "API input", "MQTT", "CIC or HA input", "Disabled", "OT thermostat", "Schedule"\]/,
   );
-  assert.match(mockDeviceSource, /const active = start !== end/);
-  assert.match(mockDeviceSource, /current >= start && current < end/);
-  assert.match(mockDeviceSource, /current >= start \|\| current < end/);
+  assert.match(mockDeviceSource, /return window && window\[0\] !== window\[1\] \? window : null/);
+  assert.match(mockDeviceSource, /current >= today\[0\] && current < today\[1\]/);
+  assert.match(mockDeviceSource, /yesterday\[0\] > yesterday\[1\] && current < yesterday\[1\]/);
   assert.match(mockDeviceSource, /return \{ active: false, valid: false \}/);
+  assert.match(mockDeviceSource, /\["Cooling schedule 1 days", 31, 0, 127, 1, ""\]/);
+  assert.match(mockDeviceSource, /\["Cooling schedule 2 days", 0, 0, 127, 1, ""\]/);
   assert.match(mockDeviceSource, /coolingEnableSource === "API input"[\s\S]*?API Input Cooling Enable Valid/);
   assert.match(mockDeviceSource, /coolingEnableSource === "API input"[\s\S]*?api_input_cooling_enable/);
 });
@@ -654,7 +732,7 @@ test("overzicht labelt lokaal koelvenster en handmatige override", () => {
 
   resetSettingsState(baseEntities);
   let card = getOverviewControlCards().find(({ key }) => key === "manualCoolingEnable");
-  assert.match(card.copy, /dagelijks tijdvenster geeft geen toestemming/);
+  assert.match(card.copy, /weekschema geeft geen toestemming/);
   assert.equal(card.buttonLabel, "Handmatig aan");
   assert.equal(card.settingsAction, "open-cooling-schedule-modal");
   assert.match(renderOverviewControlActions(card), /Koelvenster instellen/);
@@ -679,7 +757,7 @@ test("overzicht labelt lokaal koelvenster en handmatige override", () => {
     coolingBlockReason: { value: "Waiting for room request", state: "Waiting for room request" },
   });
   card = getOverviewControlCards().find(({ key }) => key === "manualCoolingEnable");
-  assert.match(card.copy, /dagelijks tijdvenster \+ handmatig/);
+  assert.match(card.copy, /weekschema \+ handmatig/);
   assert.equal(card.buttonLabel, "Handmatig uit");
 });
 
@@ -693,7 +771,7 @@ test("installatie-instellingen laden en tonen de stille modus in beide talen", (
     silentModeOverride: { value: "Schedule", state: "Schedule", option: ["Schedule", "On", "Off"] },
   });
   const dutch = renderSettingsSilentSection();
-  assert.match(dutch, /<select[^>]*data-oq-field="silentModeOverride"[^>]*aria-label="Stille modus"/);
+  assert.match(dutch, /<select[^>]*data-oq-field="silentModeOverride"[^>]*aria-label="Zuinige modus"/);
   assert.match(dutch, /<option value="Schedule" selected>Schema<\/option>/);
   assert.match(dutch, /<option value="On"\s*>Aan<\/option>/);
   assert.match(dutch, /<option value="Off"\s*>Uit<\/option>/);
@@ -701,7 +779,7 @@ test("installatie-instellingen laden en tonen de stille modus in beide talen", (
   try {
     setLocale("en");
     const english = renderSettingsSilentSection();
-    assert.match(english, /aria-label="Quiet mode"/);
+    assert.match(english, /aria-label="Efficient mode"/);
     assert.match(english, /<option value="Schedule" selected>Schedule<\/option>/);
     assert.match(english, /<option value="On"\s*>On<\/option>/);
     assert.match(english, /<option value="Off"\s*>Off<\/option>/);
@@ -719,9 +797,80 @@ test("frequentielimieten gelden voor beide modi", () => {
   });
 
   const markup = renderSilentSettingsGrid();
-  assert.match(markup, /OpenQuatt-limiet tijdens stille uren/);
-  assert.match(markup, /Maximale compressorfrequentie overdag/);
+  assert.match(markup, /OpenQuatt-limiet tijdens zuinige uren/);
+  assert.match(markup, /Maximale compressorfrequentie buiten zuinige uren/);
   assert.doesNotMatch(markup, /Maximaal niveau tijdens stille uren/);
+  assert.doesNotMatch(markup, /oq-week-day/);
+});
+
+function silentScheduleEntities(daysA, daysB, mode = "Schedule") {
+  return {
+    silentModeOverride: { value: mode, state: mode, option: ["Schedule", "On", "Off"] },
+    silentStartTime: { value: "19:00:00", state: "19:00:00" },
+    silentEndTime: { value: "07:00:00", state: "07:00:00" },
+    silentStartTimeB: { value: "23:00:00", state: "23:00:00" },
+    silentEndTimeB: { value: "09:00:00", state: "09:00:00" },
+    silentDaysA: numberEntity(daysA, "", { max_value: 127, step: 1 }),
+    silentDaysB: numberEntity(daysB, "", { max_value: 127, step: 1 }),
+    silentMaxHz: numberEntity(60, "Hz", { max_value: 120, step: 1 }),
+    dayMaxHz: numberEntity(90, "Hz", { max_value: 120, step: 1 }),
+  };
+}
+
+test("zuinige uren tonen een dagenrij per schema", () => {
+  resetSettingsState(silentScheduleEntities(127, 0));
+  let markup = renderSettingsSilentSection();
+  assert.match(markup, /<h3>Zuinige uren<\/h3>/);
+  assert.match(markup, /De compressor draait dan op een lagere frequentie en is daardoor ook stiller\./);
+  const days = markup.match(/<button class="oq-week-day"[^>]*>/g);
+  assert.equal(days.length, 7);
+  assert.ok(days.every((button) => /aria-pressed="true"/.test(button) && /data-oq-week-schedule="a"/.test(button)));
+  assert.match(markup, /<strong>Elke dag<\/strong> van 19:00 tot 07:00 de volgende ochtend\./);
+  assert.doesNotMatch(markup, /data-oq-field="silentStartTimeB"/);
+  assert.doesNotMatch(markup, /Schema 1|Schema 2/);
+  assert.match(markup, /data-oq-action="add-week-schedule"[^>]*>Tweede schema</);
+  assert.match(markup, /OpenQuatt-limiet tijdens zuinige uren/);
+  assert.match(markup, /Maximale compressorfrequentie buiten zuinige uren/);
+  assert.doesNotMatch(markup, /Het schema blijft bewaard/);
+
+  resetSettingsState(silentScheduleEntities(31, 0));
+  markup = renderSettingsSilentSection();
+  assert.match(markup, /<strong>Ma t\/m vr<\/strong> van 19:00 tot 07:00 de volgende ochtend\./);
+  assert.match(markup, /Zonder zuinige uren: za en zo\./);
+
+  resetSettingsState(silentScheduleEntities(31, 96));
+  markup = renderSettingsSilentSection();
+  assert.equal(markup.match(/<button class="oq-week-day"[^>]*>/g).length, 14);
+  assert.equal(markup.match(/data-oq-week-schedule="b" data-oq-week-day="[56]" aria-pressed="true"/g).length, 2);
+  assert.match(markup, /data-oq-field="silentStartTimeB"/);
+  assert.match(markup, /<p>Schema 1<\/p>/);
+  assert.match(markup, /<p>Schema 2<\/p><button[^>]*data-oq-action="remove-week-schedule"[^>]*>Verwijderen</);
+  assert.match(markup, /<strong>Za en zo<\/strong> van 23:00 tot 09:00 de volgende ochtend\./);
+  assert.doesNotMatch(markup, /add-week-schedule|Zonder zuinige uren/);
+
+  // Schedule 1 wins on overlap: a schedule 2 that owns no day is not shown.
+  resetSettingsState(silentScheduleEntities(127, 96));
+  markup = renderSettingsSilentSection();
+  assert.equal(markup.match(/<button class="oq-week-day"[^>]*>/g).length, 7);
+  assert.doesNotMatch(markup, /Schema 2/);
+  assert.match(markup, /data-oq-action="add-week-schedule"/);
+
+  resetSettingsState(silentScheduleEntities(0, 0, "On"));
+  markup = renderSettingsSilentSection();
+  assert.match(markup, /oq-silent-grid--paused/);
+  assert.match(markup, /Zuinige uren gelden nu de hele tijd\. Het schema blijft bewaard\./);
+  assert.match(markup, /Nog geen dagen gekozen voor dit schema\./);
+
+  try {
+    setLocale("en");
+    resetSettingsState(silentScheduleEntities(31, 96));
+    markup = renderSettingsSilentSection();
+    assert.match(markup, /<h3>Efficient hours<\/h3>/);
+    assert.match(markup, /<strong>Mon–Fri<\/strong> from 19:00 to 07:00 the next morning\./);
+    assert.match(markup, /aria-label="Saturday"[^>]*>Sa</);
+  } finally {
+    setLocale("nl");
+  }
 });
 
 test("compressorinstellingen tonen één tweepuntsbereik", () => {
@@ -751,30 +900,30 @@ test("uitsluiting voor stille uren toont de effectieve status en waarschuwt voor
     silentEndTime: { value: "07:00:00" },
   });
   const renderCard = () => renderSettingsHeatPumpLimiterCard("Warmtepomp 1", "hp1");
-  assert.match(renderCard(), /Alleen tijdens stille uren/);
+  assert.match(renderCard(), /Alleen tijdens zuinige uren/);
   assert.match(renderCard(), /Actief tot 07:00/);
   assert.match(renderCard(), /Verwarmen<\/strong>\s*<span>OpenQuatt slaat 26 Hz over\.<\/span>/);
   assert.match(renderCard(), /Koelen<\/strong>\s*<span>OpenQuatt slaat 30 Hz over\.<\/span>/);
-  assert.match(renderCard(), /Beschikbare standen · Tijdens stille uren 1/);
-  assert.doesNotMatch(renderCard(), /Overdag [0-9]|F[12] \(|data-oq-action="disable-range"/);
+  assert.match(renderCard(), /Beschikbare standen · Tijdens zuinige uren 1/);
+  assert.doesNotMatch(renderCard(), /Buiten zuinige uren [0-9]|F[12] \(|data-oq-action="disable-range"/);
 
   state.entities.hp1ExcludeScope.value = "Always";
-  assert.match(renderCard(), /Beschikbare standen · Overdag 2 · Tijdens stille uren 1/);
+  assert.match(renderCard(), /Beschikbare standen · Buiten zuinige uren 2 · Tijdens zuinige uren 1/);
   state.entities.hp1ExcludeScope.value = "Quiet hours";
 
   state.entities.silentStatus.value = "time_invalid";
   assert.match(renderCard(), /Wacht op tijdsynchronisatie/);
   state.entities.silentStatus.value = "forced_on";
-  assert.match(renderCard(), /stille modus handmatig aan/);
+  assert.match(renderCard(), /zuinige modus handmatig aan/);
 
-  assert.match(getFrequencyExclusionSaveWarning("hp1", { MaxHz: 31 }), /verwarmen \(stille uren\)/);
+  assert.match(getFrequencyExclusionSaveWarning("hp1", { MaxHz: 31 }), /verwarmen \(zuinige uren\)/);
   assert.equal(getFrequencyExclusionSaveWarning("hp1", { Scope: "Off", MaxHz: 31 }), "");
   state.entities.hp1ExcludeScope.value = "Off";
   assert.match(renderCard(), /Uitsluiting uit/);
   assert.match(renderCard(), /26–30 Hz/);
   assert.doesNotMatch(renderCard(), /OpenQuatt slaat 26 Hz over/);
   state.entities.hp1ExcludeMaxHz.value = 31;
-  assert.match(getFrequencyExclusionSaveWarning("hp1", { Scope: "Always" }), /verwarmen \(stille uren\)/);
+  assert.match(getFrequencyExclusionSaveWarning("hp1", { Scope: "Always" }), /verwarmen \(zuinige uren\)/);
 });
 
 test("backup zonder uitsluitingsschema herstelt het eerdere altijd-actieve bereik", () => {
