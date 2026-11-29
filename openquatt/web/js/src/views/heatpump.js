@@ -268,19 +268,55 @@ import { renderStatCard } from "./stat-card.js";
       <g
         class="oq-hp-tech-tooltip oq-hp-tech-tooltip--${escapeHtml(modifier)}"
         data-oq-bind="${escapeHtml(bind)}-tooltip"
+        data-oq-tooltip-width="${width}"
+        data-oq-tooltip-direction="${escapeHtml(direction)}"
         aria-hidden="true"
       >
-        <rect class="oq-hp-tech-tooltip-panel" x="${x}" y="${y}" width="${width}" height="${height}" rx="12" />
-        <circle class="oq-hp-tech-tooltip-accent" cx="${badgeCx}" cy="${badgeCy}" r="11.5" />
-        ${renderTechTooltipIcon(icon, badgeCx, badgeCy)}
-        <text class="oq-hp-tech-tooltip-kicker" x="${x + 48}" y="${y + 16}">${escapeHtml(kicker)}</text>
-        <text class="oq-hp-tech-tooltip-detail" x="${x + 48}" y="${y + 32}"${detailBindAttr}>${escapeHtml(detail)}</text>
+        <g class="oq-hp-tech-tooltip-body">
+          <rect class="oq-hp-tech-tooltip-panel" x="${x}" y="${y}" width="${width}" height="${height}" rx="12" />
+          <circle class="oq-hp-tech-tooltip-accent" cx="${badgeCx}" cy="${badgeCy}" r="11.5" />
+          ${renderTechTooltipIcon(icon, badgeCx, badgeCy)}
+          <text class="oq-hp-tech-tooltip-kicker" x="${x + TECH_TOOLTIP_TEXT_X}" y="${y + 16}">${escapeHtml(kicker)}</text>
+          <text class="oq-hp-tech-tooltip-detail" x="${x + TECH_TOOLTIP_TEXT_X}" y="${y + 32}"${detailBindAttr}>${escapeHtml(detail)}</text>
+        </g>
         <path class="oq-hp-tech-tooltip-pointer" d="${pointerPath}" />
       </g>
     `;
   }
 
-  export function renderTechWaterReading({ bind, x, y, width, value, label, ariaLabel = "", align = "start" }) {
+  // Texts in a tooltip start this far in and keep this much room on the right.
+  const TECH_TOOLTIP_TEXT_X = 48;
+  const TECH_TOOLTIP_TEXT_END_PAD = 14;
+  // Share of the extra width that goes to the left, so the pointer stays on its reading.
+  const TECH_TOOLTIP_GROW_LEFT = { right: 1, left: 0, up: 0.52, down: 0.52 };
+
+  // Widens a tooltip whose texts outgrow its drawn width (longer translations, Chill
+  // labels, live values). Called when the tooltip is shown, so the texts are laid out.
+  export function fitTechTooltip(tooltip) {
+    const panel = tooltip?.querySelector(".oq-hp-tech-tooltip-panel");
+    const body = tooltip?.querySelector(".oq-hp-tech-tooltip-body");
+    const baseWidth = Number(tooltip?.dataset.oqTooltipWidth);
+    if (!panel || !body || !Number.isFinite(baseWidth)) {
+      return;
+    }
+    let textWidth = 0;
+    tooltip.querySelectorAll(".oq-hp-tech-tooltip-kicker, .oq-hp-tech-tooltip-detail").forEach((text) => {
+      if (typeof text.getComputedTextLength === "function") {
+        textWidth = Math.max(textWidth, text.getComputedTextLength());
+      }
+    });
+    const extra = Math.max(0, Math.ceil(TECH_TOOLTIP_TEXT_X + textWidth + TECH_TOOLTIP_TEXT_END_PAD - baseWidth));
+    const growLeft = TECH_TOOLTIP_GROW_LEFT[tooltip.dataset.oqTooltipDirection] ?? TECH_TOOLTIP_GROW_LEFT.down;
+    const shift = Math.round(extra * growLeft);
+    panel.setAttribute("width", String(baseWidth + extra));
+    if (shift > 0) {
+      body.setAttribute("transform", `translate(${-shift} 0)`);
+    } else {
+      body.removeAttribute("transform");
+    }
+  }
+
+  export function renderTechWaterReading({ bind, x, y, width, value, label, ariaLabel = "", align = "start", caption = "" }) {
     const resolvedAriaLabel = ariaLabel || t("heatpump.temperatureAria", { label, value });
     const isEndAligned = align === "end";
     const isCenterAligned = align === "center";
@@ -295,6 +331,7 @@ import { renderStatCard } from "./stat-card.js";
         aria-label="${escapeHtml(resolvedAriaLabel)}"
       >
         <rect class="oq-hp-tech-water-reading-hit" x="${x}" y="${y}" width="${width}" height="18" rx="9" fill="rgba(255,255,255,0.001)" stroke="none" />
+        ${caption ? `<text class="oq-hp-tech-water-reading-caption" x="${textX}" y="${y - 1}" text-anchor="${textAnchor}">${escapeHtml(caption)}</text>` : ""}
         <text class="oq-hp-tech-water-reading-value" x="${textX}" y="${y + 13}" text-anchor="${textAnchor}" data-oq-bind="${escapeHtml(bind)}-value">${escapeHtml(value)}</text>
       </g>
     `;
@@ -426,25 +463,8 @@ import { renderStatCard } from "./stat-card.js";
     const reverseCycle = defrostActive || mode === t("heatpump.modeCooling");
     const leftExchangerTitle = reverseCycle ? t("heatpump.exchangerEvaporator") : t("heatpump.exchangerCondenser");
     const rightExchangerTitle = reverseCycle ? t("heatpump.exchangerCondenser") : t("heatpump.exchangerEvaporator");
-    const supplyLineTone = reverseCycle ? "return" : "supply";
-    const returnLineTone = reverseCycle ? "supply" : "return";
-    const lineJumpLeft = 360;
-    const lineJumpRight = 384;
-    const lineJumpPeakY = 214;
-    const hotgasValveHeat = "M278 220 C278 228 273 234 266 234";
-    const hotgasValveCool = "M278 220 C278 228 283 234 290 234";
-    const suctionValveHeat = "M290 234 C284 234 279 240 278 248";
-    const suctionValveCool = "M266 234 C272 234 277 240 278 248";
-    const hotgasExternal = reverseCycle
-      ? `M290 234 H${lineJumpLeft} Q372 ${lineJumpPeakY} ${lineJumpRight} 234 H436 V134 H480`
-      : "M266 234 H180 V134 H164";
-    const suctionExternal = reverseCycle
-      ? "M164 134 H180 V234 H266"
-      : `M480 134 H436 V234 H${lineJumpRight} Q372 ${lineJumpPeakY} ${lineJumpLeft} 234 H290`;
-    const compressorDischarge = "M296 150 H278 V220";
-    const compressorSuction = "M278 248 V268 H372 V150 H356";
-    const liquidPath = reverseCycle ? "M480 294 H337" : "M164 294 H315";
-    const expansionPath = reverseCycle ? "M315 294 H164" : "M337 294 H480";
+    const circuit = buildRefrigerantCircuit(reverseCycle);
+    const { supplyLineTone, returnLineTone } = circuit;
     const boardClass = [
       "oq-hp-schematic-board",
       `oq-hp-schematic-board--${accent}`,
@@ -495,26 +515,50 @@ import { renderStatCard } from "./stat-card.js";
       efficiencyText,
       efficiencyLabel,
       fanRpmText,
-      hotgasValveHeat,
-      hotgasValveCool,
-      suctionValveHeat,
-      suctionValveCool,
+      ...circuit,
+    };
+  }
+
+  // Refrigerant circuit of the schematic: the water-side exchanger on the left, the air coil on
+  // the right, compressor, four-way valve and EEV in between. reverseCycle swaps which side
+  // condenses (heat pump cooling or defrost; a Chill heating its room uses the same reversal).
+  export function buildRefrigerantCircuit(reverseCycle) {
+    const supplyLineTone = reverseCycle ? "return" : "supply";
+    const returnLineTone = reverseCycle ? "supply" : "return";
+    const lineJumpLeft = 360;
+    const lineJumpRight = 384;
+    const lineJumpPeakY = 214;
+    const hotgasExternal = reverseCycle
+      ? `M290 234 H${lineJumpLeft} Q372 ${lineJumpPeakY} ${lineJumpRight} 234 H436 V134 H480`
+      : "M266 234 H180 V134 H164";
+    const suctionExternal = reverseCycle
+      ? "M164 134 H180 V234 H266"
+      : `M480 134 H436 V234 H${lineJumpRight} Q372 ${lineJumpPeakY} ${lineJumpLeft} 234 H290`;
+    const liquidPath = reverseCycle ? "M480 294 H337" : "M164 294 H315";
+    const expansionPath = reverseCycle ? "M315 294 H164" : "M337 294 H480";
+    return {
+      supplyLineTone,
+      returnLineTone,
+      hotgasValveHeat: "M278 220 C278 228 273 234 266 234",
+      hotgasValveCool: "M278 220 C278 228 283 234 290 234",
+      suctionValveHeat: "M290 234 C284 234 279 240 278 248",
+      suctionValveCool: "M266 234 C272 234 277 240 278 248",
       leftValveTone: reverseCycle ? "suction" : "hotgas",
       rightValveTone: reverseCycle ? "hotgas" : "suction",
       pipes: {
         supply: { tone: supplyLineTone, d: "M104 134 H18", animated: true, flowVariant: "water" },
         return: { tone: returnLineTone, d: "M18 294 H104", animated: true, flowVariant: "water" },
-        compressorDischarge: { tone: "hotgas", d: compressorDischarge, animated: true, flowVariant: "default" },
+        compressorDischarge: { tone: "hotgas", d: "M296 150 H278 V220", animated: true, flowVariant: "default" },
         hotgasExternal: { tone: "hotgas", d: hotgasExternal, animated: true, flowVariant: "default" },
         liquid: { tone: "liquid", d: liquidPath, animated: true, flowVariant: "default" },
         expansion: { tone: "expansion", d: expansionPath, animated: true, flowVariant: "default" },
         suctionExternal: { tone: "suction", d: suctionExternal, animated: true, flowVariant: "default" },
-        suctionCompressor: { tone: "suction", d: compressorSuction, animated: true, flowVariant: "default" },
+        suctionCompressor: { tone: "suction", d: "M278 248 V268 H372 V150 H356", animated: true, flowVariant: "default" },
       },
     };
   }
 
-  const HEAT_PUMP_READINGS = [
+  export const HEAT_PUMP_READINGS = [
     { bind: "flow", x: 52, y: 308, width: 72, valueKey: "flowText", labelKey: "heatpump.readingFlow", align: "center", tooltip: { modifierKey: "returnLineTone", icon: "flow", x: 110, y: 276, width: 126, kickerKey: "heatpump.readingFlow", detailKey: "heatpump.readingFlowDetail", direction: "left" } },
     { bind: "discharge-pressure", x: 218, y: 138, width: 50, valueKey: "dischargePressureText", labelKey: "heatpump.readingDischargePressure", align: "end", tooltip: { modifier: "warm", icon: "pressure", x: 82, y: 120, width: 118, kickerKey: "heatpump.detailPressure", detailKey: "heatpump.detailDischargeSide", direction: "right" } },
     { bind: "discharge-temp", x: 218, y: 166, width: 50, valueKey: "dischargeTempText", labelKey: "heatpump.readingDischargeTemp", align: "end", tooltip: { modifier: "warm", icon: "temperature", x: 80, y: 174, width: 142, kickerKey: "heatpump.detailTemperature", detailKey: "heatpump.detailDischargeSide", direction: "right" } },
@@ -532,6 +576,7 @@ import { renderStatCard } from "./stat-card.js";
     return {
       ...reading,
       label: t(reading.labelKey),
+      caption: reading.captionKey ? t(reading.captionKey) : "",
       ariaLabel: reading.ariaKey ? t(reading.ariaKey) : undefined,
       tooltip: {
         ...reading.tooltip,
@@ -551,14 +596,17 @@ import { renderStatCard } from "./stat-card.js";
     const condWaterHeatGradientId = `${svgIdBase}-cond-water-heat`;
     const condWaterCoolGradientId = `${svgIdBase}-cond-water-cool`;
     const condRefGradientId = `${svgIdBase}-cond-ref`;
-    const activeCondWaterGradientId = model.reverseCycle ? condWaterCoolGradientId : condWaterHeatGradientId;
-    const footerItems = [
+    // Which end of the water side is warm; a model may set it apart from the refrigerant cycle.
+    const waterReversed = model.waterReversed ?? model.reverseCycle;
+    const activeCondWaterGradientId = waterReversed ? condWaterCoolGradientId : condWaterHeatGradientId;
+    // A model may bring its own footer and reading set (the Chill reuses this drawing).
+    const footerItems = model.footerItems || [
       { label: t("heatpump.footerMode"), value: model.mode, valueBind: "footer-mode" },
       { label: t("heatpump.compactPower"), ariaLabel: t("heatpump.compactPower"), labelMarkup: t("heatpump.footerPowerShort"), value: model.powerText, valueSuffix: model.estimatedCurrent, valueBind: "footer-power" },
       { label: model.heatLabel, ariaLabel: model.heatLabel, labelBind: "footer-heat-label", labelMarkup: model.heatLabel === t("heatpump.heatCoolLabel") ? t("heatpump.footerHeatCool") : t("heatpump.footerHeatWarm"), value: model.heatText, valueBind: "footer-heat" },
       { label: model.efficiencyLabel, labelBind: "footer-efficiency-label", value: model.efficiencyText, valueBind: "footer-efficiency" },
     ];
-    const readings = HEAT_PUMP_READINGS.map((reading) => resolveHeatPumpReading(reading)).map((reading) => ({
+    const readings = (model.readings || HEAT_PUMP_READINGS).map((reading) => resolveHeatPumpReading(reading)).map((reading) => ({
       ...reading,
       value: model[reading.valueKey],
       ariaLabel: getHeatPumpReadingAria(reading, model),
@@ -1426,6 +1474,7 @@ import { renderStatCard } from "./stat-card.js";
     layer.appendChild(tooltip);
     tooltip.classList.add("is-active");
     tooltip.setAttribute("aria-hidden", "false");
+    fitTechTooltip(tooltip);
   }
 
   export function wireTechTooltipTrigger(board, layer, trigger, tooltip) {
@@ -1571,7 +1620,7 @@ import { renderStatCard } from "./stat-card.js";
     syncBoundFill(
       board,
       "cond-water",
-      `url(#${model.reverseCycle ? `${svgIdBase}-cond-water-cool` : `${svgIdBase}-cond-water-heat`})`,
+      `url(#${(model.waterReversed ?? model.reverseCycle) ? `${svgIdBase}-cond-water-cool` : `${svgIdBase}-cond-water-heat`})`,
     );
 
     Object.entries(model.pipes).forEach(([id, pipe]) => {

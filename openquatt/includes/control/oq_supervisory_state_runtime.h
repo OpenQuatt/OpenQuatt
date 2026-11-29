@@ -18,6 +18,7 @@
 #include "oq_defrost_logic.h"
 #include "oq_hp_candidate_logic.h"
 #include "oq_hp_supervisory_logic.h"
+#include "oq_heating_support_logic.h"
 #include "oq_power_house_runtime.h"
 #include "oq_supervisory_power_limiter_runtime.h"
 #include "oq_supervisory_safety_runtime.h"
@@ -316,7 +317,30 @@ class Runtime {
     id(oq_low_load_off_dyn_w) = low_load.off_threshold_w;
     id(oq_low_load_on_dyn_w) = low_load.on_threshold_w;
     id(oq_low_load_dyn_source_state) = low_load.source_code;
-    bool heating_req = low_load.heating_request;
+    // Heating support for an external unit (a heating Chill) joins the heating request past
+    // the house's low-load gate. Heating enable, flow, cold start, minimum on/off times and
+    // every other protection below still apply, and it never reaches the boiler: the boiler
+    // follows oq_strategy_heat_request_active only (see oq_heating_support_logic.h).
+    // It needs a heat pump that can deliver it: a confirmed link loss, a unit not yet seen or a
+    // fault ends it, so it never keeps the loop circulating for nothing. A single missed poll
+    // (SUSPECT) does not, just like the house path rides through it.
+    const auto hp_can_support = [](const auto& incident) {
+      return incident.link_state != oq_incidents::LinkState::BOOTSTRAP && !incident.confirmed_link_loss_active &&
+             !incident.fault_active;
+    };
+#if OQ_TOPOLOGY_DUO
+    const bool support_hp_present = hp_can_support(hp1_incidents) || hp_can_support(hp2_incidents);
+#else
+    const bool support_hp_present = hp_can_support(hp1_incidents);
+#endif
+    const bool external_heating_support =
+        heating_strategy_active && openquatt_enabled && support_hp_present &&
+        oq_heating_support::request_current(id(oq_heating_external_support_request),
+                                            id(oq_heating_external_support_updated_ms), now_ms);
+    // Support alone (no house heat request) never enters a boiler mode: no boiler fallback,
+    // no cold-start boiler assist and no CM3 (see below).
+    const bool external_support_only = external_heating_support && !low_load.heating_request;
+    bool heating_req = low_load.heating_request || external_heating_support;
     bool heating_preflow_req = false;
     const float low_load_off_w = low_load.off_threshold_w;
     bool reentry_block_active = low_load.reentry_block_active;
@@ -480,7 +504,7 @@ class Runtime {
           cold_start_blocked = !any_hp_compressor_active && !cold_start.hp_start_allowed;
           cold_start_below_minimum =
               !any_hp_compressor_active && cold_start.samples_ready && !cold_start.hp_start_allowed;
-          cold_start_assist_requested = cold_start.auxiliary_assist_recommended &&
+          cold_start_assist_requested = cold_start.auxiliary_assist_recommended && !external_support_only &&
                                         id(oq_aux_heat_source_present).state && id(oq_boiler_assist_enabled).state;
         }
       }
@@ -588,7 +612,7 @@ class Runtime {
           (uint32_t)(tick.boiler_transport_settle_s * 1000UL));
       oq_hp_supervisory::FallbackEvaluationInputs fallback_inputs;
       fallback_inputs.current_mode = current_cm_code;
-      fallback_inputs.heating_demand = heating_req;
+      fallback_inputs.heating_demand = heating_req && !external_support_only;
       fallback_inputs.fallback_enabled =
           id(oq_aux_heat_source_present).state && id(oq_boiler_fault_fallback_enabled).state;
       fallback_inputs.available_hp_count = available_hp_count;
@@ -772,6 +796,8 @@ class Runtime {
                 start_cm1(heating_mode.start_cm1_for_mode);
               }
               desired_local = heating_mode.desired_mode;
+              // Support alone never resumes into CM3 (boiler assist), also not from CM4.
+              if (external_support_only && desired_local == 3) desired_local = 2;
               cm_transition_reason = heating_mode.transition_reason;
               if (heating_mode.flow_interlock_hold) {
                 cm1_event_reason = id(oq_lowflow_fault_active) ? openquatt_decision_log::REASON_FLOW_TOO_LOW
@@ -879,7 +905,7 @@ class Runtime {
           const bool boiler_assist_available = boiler_assist_enabled && boiler_transport_available &&
                                                (cold_start_assist_requested || boiler_strategy_command_available);
           if (heating_strategy_active && boiler_assist_available && !fallback_requested && !no_hp_available_confirmed &&
-              power_house_low_load_hold_hp == 0) {
+              power_house_low_load_hold_hp == 0 && !external_support_only) {
             bool need_on = false;
             bool ok_off = true;
             const char* promote_reason = "boiler assist promoted to CM3";

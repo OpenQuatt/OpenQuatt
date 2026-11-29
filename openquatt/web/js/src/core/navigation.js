@@ -1,4 +1,4 @@
-import { isTrendHistoryEnabled } from "./app-shared.js";
+import { isChillViewAllowed, isTrendHistoryEnabled } from "./app-shared.js";
 import { APP_VIEW_IDS, APP_VIEWS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "./config.js";
 import { invalidateHouseLearningShadow, state } from "./state.js";
 
@@ -14,6 +14,9 @@ export function normalizeAppView(view) {
     return "";
   }
   if (view === "diagnosis" && !isTrendHistoryEnabled()) {
+    return "";
+  }
+  if (view === "chill" && !isChillViewAllowed()) {
     return "";
   }
   return view;

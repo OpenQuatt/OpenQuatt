@@ -103,8 +103,19 @@ export const WEB_BUNDLE_BUDGETS = [
     // Defrost method dialog in NL and EN: +2,453 B raw / +868 B gzip versus dev 40dff330 (Node 24.14.1).
     // Outdoor unit ceilings below the quiet-hours slider: +1,234 B raw / +467 B gzip
     // versus dev 40dff330 (Node 24.14.1); preserves 288 B of raw headroom.
-    raw: 1_535_415,
-    gzipBaselineCeiling: 408_085,
+    // Chill support (conditional Chill tab with unit cards, cross-section with live telemetry and
+    // fan-speed buttons, a Chill settings group with discovery and pairing, both catalogues):
+    // raw 1,535,295 -> 1,565,183 B (+29,888 B), gzip 436,523 -> 445,893 B (+9,370 B, +2.15%) versus dev
+    // 3d2ca639 (Node 24.4.1); the Chill reuses the heat pumps' schematic. That exceeds the regular
+    // +7,680 B gzip limit, so this one feature gets a one-time migration ceiling of 446,500 B gzip; once
+    // merged, the regular relative limit applies again.
+    // Commissioning wizard after pairing (question, checklists, flow test step, both catalogues) and
+    // water colours from the measured temperatures, a progress bar for the flow test, bleeding through
+    // OpenQuatt's air purge for a new unit: +20,700 B raw versus the previous Chill build (Node 24.4.1).
+    // Schematic tooltips widen to fit their text, room temperature beside the Chill setpoint: +450 B raw.
+    // Controller "update available" label and wizard durations (both catalogues): +780 B raw.
+    raw: 1_588_200,
+    gzipBaselineCeiling: 446_500,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -141,5 +152,9 @@ export const WEB_BUNDLE_BUDGETS = [
   // Weather charts, compass arrows and compact scenario state: +1,433 B raw / +282 B gzip (Node 24.14.1).
   // Defrost method sections and interval table: +447 B raw / +124 B gzip versus the same dev build.
   // Outdoor unit ceiling value with hint below the quiet-hours slider: +49 B raw / +9 B gzip versus dev 6d537ac1.
-  { file: "css/openquatt-app.css", raw: 233_635, gzipBaselineCeiling: 44_985 },
+  // Chill unit cards, power/mode/fan controls, link badges, telemetry readings and the pairing flow:
+  // raw 233,608 -> 237,289 B (+3,681 B), gzip 46,749 -> 47,403 B (+654 B) versus dev 3d2ca639 (Node 24.4.1).
+  // Commissioning wizard (options, checklist, flow test with progress bar, live facts): +2,600 B raw.
+  // Room temperature beside the setpoint, schematic caption, controller update label, wizard durations: +100 B raw.
+  { file: "css/openquatt-app.css", raw: 240_300, gzipBaselineCeiling: 44_985 },
 ];

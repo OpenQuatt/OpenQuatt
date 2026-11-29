@@ -36,6 +36,7 @@ CUSTOM_PREFERENCE_LAYOUTS = (
     ("openquatt_debug_recorder", 2, 1),
     ("openquatt_odu_settings", 16, 1),
     ("openquatt_odu_defrost", 16, 2),
+    ("openquatt_chill_link", 24, 4),  # derived link key per slot (up to kMaxSlots)
 )
 PHY_CALIBRATION_BYTES = 1904  # esp_phy_calibration_data_t, ESP-IDF 5.5.5.
 

@@ -95,6 +95,9 @@ struct Runtime {
   void update_startup_event_(T...) {}
   template <class... T>
   void publish_debug_(T...) {}
+  // External heating support never runs in cooling; covered by its own tests.
+  template <class... T>
+  void apply_external_heating_support_(T...) const {}
   // PRODUCTION_METHODS
 };
 void reset(int physical_mode = 1, const char* target = "Cooling") {

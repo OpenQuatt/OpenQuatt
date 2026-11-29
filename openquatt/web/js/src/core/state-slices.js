@@ -139,6 +139,13 @@ export function createSettingsState() {
     compressorLimitsOpen: false,
     integrationDiagnosticsOpen: false,
     cicAddressOpen: false,
+    // Chill pairing draft ({ peerId, name, label, code }) and the slot awaiting unpair confirmation.
+    chillPairing: null,
+    chillUnpairConfirm: 0,
+    // Commissioning wizard per slot: { path: "" | "connected" | "new", checks: [indices] }.
+    chillCommissioning: {},
+    // Last non-off manual mode per Chill slot, restored by the power button.
+    chillLastMode: {},
     oduRuntimeFrequencyStatuses: {},
     oduRuntimeFrequencyDrafts: {},
     oduRuntimeFrequencyError: "",

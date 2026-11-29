@@ -85,6 +85,9 @@ struct TestRequestRuntime {
   void publish_debug_(T...) {}
   void publish_lead_(bool) {}
   void publish_optimizer_reason_(const char*) {}
+  // No external heating support in these Power House chains; covered by its own tests.
+  template <class... T>
+  void apply_external_heating_support_(T...) const {}
 
 #define id(value) value
 #define OQ_REQUEST_SECONDARY_ID(suffix) id(hp2_##suffix)

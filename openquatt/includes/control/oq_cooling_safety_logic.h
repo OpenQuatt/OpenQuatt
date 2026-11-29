@@ -35,7 +35,12 @@ class CoolingSafetyRuntime {
                                  id(room_setpoint_selected).state,
                                  id(cooling_request_on_delta).state,
                                  id(cooling_request_off_delta).state};
-    return update_room_request(input, request_latched_);
+    const bool room_request = update_room_request(input, request_latched_);
+    // External support (a cooling Chill) adds a request only while cooling is enabled;
+    // permissions, dew-point guard and flow protection stay with the callers.
+    const bool external_support = id(oq_cooling_external_support_request) && id(cooling_enable_selected).has_state() &&
+                                  id(cooling_enable_selected).state;
+    return room_request || external_support;
   }
   bool permitted(float min_flow_lph) {
     return flow_permitted(id(cooling_permitted_core).has_state() && id(cooling_permitted_core).state, flow_valid(),

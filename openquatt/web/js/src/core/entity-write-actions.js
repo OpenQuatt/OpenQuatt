@@ -2,7 +2,7 @@ import { commitWeatherLocation } from "../features/weather.js";
 import { invalidateWeatherForecast, refreshWeatherForecast } from "../features/weather-forecast.js";
 import { hasEntity } from "./app-shared.js";
 import { fetchWithTimeout } from "./browser-utils.js";
-import { CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FLOW_SETTING_KEYS, HEADER_ENTITY_KEYS, LIMIT_KEYS, OPENQUATT_RESUME_CLEAR_VALUE, OVERVIEW_KEYS, POWER_HOUSE_KEYS, QUICK_STEPS } from "./config.js";
+import { CHILL_SLOT_CONFIGS, CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FLOW_SETTING_KEYS, HEADER_ENTITY_KEYS, LIMIT_KEYS, OPENQUATT_RESUME_CLEAR_VALUE, OVERVIEW_KEYS, POWER_HOUSE_KEYS, QUICK_STEPS } from "./config.js";
 import { armRestartRefresh, awaitRestartEvidence, beginDeviceReconnect, clearRestartRefresh } from "./device-reconnect.js";
 import { buildEntityPath, isCurveMode } from "./domain-helpers.js";
 import { formatOpenQuattResumeDateTime, formatValue, getEntityValue, getNumberMeta, normalizeDateTimeValue, normalizeNumber, normalizeTimeValue, parseLooseNumber, toDateTimeInputValue } from "./entity-store.js";
@@ -164,9 +164,19 @@ function getEntityCurrentValue(key) {
 // These writes have their own confirmation or side effects, so undo is not offered for them.
 const UNDO_EXCLUDED_KEYS = new Set(["controlModeOverride", "electricalCurrentLimit", "preferredConnection"]);
 
+// Day-to-day operation of a Chill from its card (power and mode, target temperature, fan speed) is
+// not a settings change, so it stays out of the change log; the Chill's settings are still logged.
+const CHANGE_LOG_EXCLUDED_KEYS = new Set(
+  CHILL_SLOT_CONFIGS.flatMap((panel) => [panel.keys.manualMode, panel.keys.setpoint, panel.keys.fanMode]),
+);
+
 // Successful writes go into the device change log; the label is captured now, while the field is on screen.
 // The previous value is kept as undo for as long as this write's notice is the one on screen.
 function recordEntityChange(key, previousValue, nextValue) {
+  if (CHANGE_LOG_EXCLUDED_KEYS.has(key)) {
+    state.settingsUndo = null;
+    return;
+  }
   const label = getEntityFeedbackName(key);
   const from = formatChangeLogValue(key, previousValue);
   const to = formatChangeLogValue(key, nextValue);
