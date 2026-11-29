@@ -24,6 +24,9 @@ esphome:
     # Hard-pinned by the topology entrypoint to prevent accidental topology drift.
     - ${oq_topology_build_flag}
     - ${oq_hardware_build_flag}
+    # main.cpp is one large translation unit; keep literal pools next to their code so l32r
+    # stays within range (the Duo build failed to link without it).
+    - -mtext-section-literals
   on_boot:
     priority: -100
     then:

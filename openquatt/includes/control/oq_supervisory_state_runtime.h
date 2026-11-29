@@ -1219,7 +1219,7 @@ class Runtime {
 
       std::string window_hhmm("none");
       if (silent.window_start >= 0 && silent.window_end >= 0) {
-        char win_buf[16];
+        char win_buf[32];
         snprintf(win_buf, sizeof(win_buf), "%02d:%02d-%02d:%02d", silent.window_start / 60, silent.window_start % 60,
                  silent.window_end / 60, silent.window_end % 60);
         window_hhmm = win_buf;
