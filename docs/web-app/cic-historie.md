@@ -2,15 +2,9 @@
 
 Met de CiC Insights-exporter haal je de dagelijkse energiehistorie uit de Quatt-app op. Daarna importeer je die in OpenQuatt. De exporter draait op je eigen computer en werkt zonder Home Assistant.
 
-## Download de bèta
+## Download de exporter
 
-| Jouw computer | Download |
-| --- | --- |
-| Mac met Apple Silicon of Intel | [macOS](https://github.com/OpenQuatt/cic-insights-exporter/releases/download/v0.1.0-beta.1/OpenQuatt-CiC-Insights-macOS-universal2.zip) |
-| Windows-pc met Intel- of AMD-processor | [Windows x64](https://github.com/OpenQuatt/cic-insights-exporter/releases/download/v0.1.0-beta.1/OpenQuatt-CiC-Insights-Windows-amd64.exe) |
-| Windows-pc met ARM-processor | [Windows ARM64](https://github.com/OpenQuatt/cic-insights-exporter/releases/download/v0.1.0-beta.1/OpenQuatt-CiC-Insights-Windows-arm64.exe) |
-
-Pak op macOS de ZIP uit en open **OpenQuatt CiC Insights**. Dubbelklik op Windows op de gedownloade exe. De app opent in je standaardbrowser.
+Je vindt de downloads en installatie-instructies voor macOS en Windows bij de [CiC Insights-exporter op GitHub](https://github.com/OpenQuatt/cic-insights-exporter).
 
 ## Haal je historie op
 
