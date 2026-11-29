@@ -26,7 +26,7 @@ Hier staan basiskeuzes zoals Quatt Hybrid-versie, flowregeling, een aanvullende 
 
 Onder **Compressorinstellingen** kies je per warmtepomp één frequentiebereik voor verwarmen en koelen. Bij **Altijd** geldt de uitsluiting doorlopend. **Alleen tijdens stille uren** volgt het ingestelde venster en het handmatig aan- of uitzetten van de stille modus. Bij een ongeldige klok wacht het venster op tijdsynchronisatie. Met **Uit** bewaar je het bereik voor later.
 
-Versleep de onder- en bovengrens afzonderlijk. De uitsluiting kan pas actief worden als beide grenzen zijn ingesteld. Sleep een grens terug naar **Uit** op de schuifregelaar om het hele bereik te wissen.
+Sleep het bolletje vanaf **Uit** naar de bovengrens. Sleep daarna het bolletje dat bij **Uit** staat naar de ondergrens. De uitsluiting kan pas actief worden als beide grenzen zijn ingesteld. Sleep een grens terug naar **Uit** op de schuifregelaar om het hele bereik te wissen.
 
 De kaart toont welke frequenties OpenQuatt overslaat. Onder **Beschikbare standen** zie je per tijdvak hoeveel compressorstanden overblijven na toepassing van de frequentielimiet en het uitgesloten bereik. Als de uitsluiting de laatste bruikbare stand wegneemt, vraagt de web-app om bevestiging.
 

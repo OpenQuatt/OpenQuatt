@@ -955,6 +955,7 @@
   }
 
   .oq-helper-dual-range-input {
+    --oq-range-thumb-size: 28px;
     touch-action: pan-y;
   }
 
@@ -972,6 +973,7 @@
 }
 
 .oq-helper-dual-range {
+  --oq-range-thumb-size: 22px;
   display: grid;
   gap: 10px;
 }
@@ -1037,12 +1039,17 @@
   z-index: 3;
 }
 
-/* Coincident thumbs share one circle with a separate hit area on each side. */
-.oq-helper-dual-range.is-collapsed .oq-helper-dual-range-input--min {
+/* At Off, the whole thumb sets the upper boundary first. */
+.oq-helper-dual-range.is-collapsed.is-disabled .oq-helper-dual-range-input--min {
+  --oq-range-thumb-hit: none;
+}
+
+/* Once set, coincident boundaries can still be dragged in either direction. */
+.oq-helper-dual-range.is-collapsed:not(.is-disabled) .oq-helper-dual-range-input--min {
   --oq-range-thumb-clip: inset(-6px 50% -6px -6px);
 }
 
-.oq-helper-dual-range.is-collapsed .oq-helper-dual-range-input--max {
+.oq-helper-dual-range.is-collapsed:not(.is-disabled) .oq-helper-dual-range-input--max {
   --oq-range-thumb-clip: inset(-6px -6px -6px 50%);
 }
 
@@ -1058,15 +1065,16 @@
 
 .oq-helper-dual-range-input::-webkit-slider-thumb {
   appearance: none;
-  width: 22px;
-  height: 22px;
-  margin-top: 3px;
+  box-sizing: border-box;
+  width: var(--oq-range-thumb-size);
+  height: var(--oq-range-thumb-size);
+  margin-top: calc((28px - var(--oq-range-thumb-size)) / 2);
   border: 3px solid var(--oq-helper-card);
   border-radius: 50%;
   background: var(--oq-helper-accent);
   box-shadow: 0 0 0 1px var(--oq-helper-accent), 0 2px 6px rgba(15, 23, 42, 0.18);
   cursor: grab;
-  pointer-events: auto;
+  pointer-events: var(--oq-range-thumb-hit, auto);
   clip-path: var(--oq-range-thumb-clip, none);
 }
 
@@ -1076,14 +1084,15 @@
 }
 
 .oq-helper-dual-range-input::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  box-sizing: border-box;
+  width: var(--oq-range-thumb-size);
+  height: var(--oq-range-thumb-size);
   border: 3px solid var(--oq-helper-card);
   border-radius: 50%;
   background: var(--oq-helper-accent);
   box-shadow: 0 0 0 1px var(--oq-helper-accent), 0 2px 6px rgba(15, 23, 42, 0.18);
   cursor: grab;
-  pointer-events: auto;
+  pointer-events: var(--oq-range-thumb-hit, auto);
   clip-path: var(--oq-range-thumb-clip, none);
 }
 
