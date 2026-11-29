@@ -42,6 +42,7 @@ struct Sample {
   bool heating = false;
   float normal_w = 0.0f;
   float measured_w = NAN;
+  float room_c = NAN;
   float setpoint_c = NAN;
   // A measurement-source change invalidates the energy comparison.
   uint32_t flow_generation = 0;
@@ -55,13 +56,14 @@ struct State {
   uint32_t began_ms = 0;
   uint32_t clear_since_ms = 0;
   bool clearing = false;
+  bool recovery_requested = false;
   Sample previous;
 };
 
 inline float update(State& state, const Sample& input) {
   const bool valid = input.eligible && std::isfinite(input.normal_w) && input.normal_w > 0.0f &&
-                     std::isfinite(input.measured_w) && std::isfinite(input.setpoint_c) &&
-                     std::isfinite(input.temperature_offset_delta_c);
+                     std::isfinite(input.measured_w) && std::isfinite(input.room_c) &&
+                     std::isfinite(input.setpoint_c) && std::isfinite(input.temperature_offset_delta_c);
   const uint32_t dt_ms = input.now_ms - state.previous.now_ms;
   if (!valid ||
       (state.phase != Phase::WAIT_NORMAL &&
@@ -118,6 +120,7 @@ inline float update(State& state, const Sample& input) {
     if (input.defrost) {
       state.phase = Phase::MEASURING;
       state.clearing = false;
+      state.recovery_requested = false;
       state.balance_wh = std::max(0.0f, state.balance_wh);
       return 0.0f;
     }
@@ -126,11 +129,16 @@ inline float update(State& state, const Sample& input) {
       return 0.0f;
     }
   }
-  if (state.balance_wh <= kMinimumBalanceWh) {
+  const bool below_setpoint = input.room_c < input.setpoint_c;
+  if (state.balance_wh <= kMinimumBalanceWh || (!below_setpoint && state.recovery_requested)) {
     state.balance_wh = 0.0f;
     state.phase = Phase::READY;
+    state.recovery_requested = false;
     return 0.0f;
   }
+  // Keep the measured deficit at the setpoint until recovery can start or expires.
+  if (!below_setpoint) return 0.0f;
+  state.recovery_requested = true;
   return kMaximumExtraW;
 }
 

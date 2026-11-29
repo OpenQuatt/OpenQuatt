@@ -659,17 +659,17 @@ class Runtime {
     }
 #endif
 #endif
-    const bool recovery_allowed =
+    const bool recovery_measurement_allowed =
         id(ph_defrost_recovery_enabled).state && id(oq_control_mode_code) == 2 && !oq_manual_hp::owns_control() &&
-        heating_allowed && room_inputs_valid && room_c < setpoint_c && demand.valid && request_active && !warming &&
-        water_guard_clear && !id(oq_lowflow_fault_active) && !id(oq_outside_temp_selected_hold_active) &&
-        !hp1_oil_return && !hp2_oil_return && !hp1_candidate.link_suspect && !hp2_candidate.link_suspect &&
-        !hp1_candidate.must_stop && !hp2_candidate.must_stop && (retained_hp1 > 0 || retained_hp2 > 0);
+        heating_allowed && room_inputs_valid && demand.valid && request_active && !warming && water_guard_clear &&
+        !id(oq_lowflow_fault_active) && !id(oq_outside_temp_selected_hold_active) && !hp1_oil_return &&
+        !hp2_oil_return && !hp1_candidate.link_suspect && !hp2_candidate.link_suspect && !hp1_candidate.must_stop &&
+        !hp2_candidate.must_stop && (retained_hp1 > 0 || retained_hp2 > 0);
     // A modulation hold can temporarily raise the run-extension floor. Credit
     // measured heat against ordinary demand without stacking another upshift.
     const float recovery_base_w = oq_supervisory_power::limit_request_w(base_requested_w, request_limit_w);
-    const float recovery_w = this->update_defrost_recovery_(config, now_ms, recovery_allowed, retained_hp1,
-                                                            retained_hp2, recovery_base_w, setpoint_c);
+    const float recovery_w = this->update_defrost_recovery_(config, now_ms, recovery_measurement_allowed, retained_hp1,
+                                                            retained_hp2, recovery_base_w, room_c, setpoint_c);
     this->defrost_recovery_extra_w_ = oq_power_house_dispatch::apply_defrost_recovery(
         dispatch_input, dispatch_tuning, run_ext_decision.floor_active ? 0.0f : recovery_w, request_limit_w, dispatch);
     if (log_warmup_power) {
@@ -844,9 +844,9 @@ class Runtime {
   }
 
  private:
-  float update_defrost_recovery_(const TickConfig& config, uint32_t now_ms, bool allowed, int hp1_level, int hp2_level,
-                                 float normal_w, float setpoint_c) {
-    if (!allowed || !id(hp1_is_online)) {
+  float update_defrost_recovery_(const TickConfig& config, uint32_t now_ms, bool measurement_allowed, int hp1_level,
+                                 int hp2_level, float normal_w, float room_c, float setpoint_c) {
+    if (!measurement_allowed || !id(hp1_is_online)) {
       this->defrost_recovery_ = {};
       return 0.0f;
     }
@@ -890,7 +890,7 @@ class Runtime {
         hp1.water_in, outlet, selected_flow_lph, receipt_now, config.loop_ms, offset_c, config.water_cp_j_per_kgk,
         config.minimum_flow_lph);
     return oq_power_house_defrost_recovery::update(
-        this->defrost_recovery_, {now_ms, valid, defrost, heating, normal_w, net_w, setpoint_c,
+        this->defrost_recovery_, {now_ms, valid, defrost, heating, normal_w, net_w, room_c, setpoint_c,
                                   flow.configuration_generation, static_cast<uint8_t>(flow.route), offset_c});
   }
 

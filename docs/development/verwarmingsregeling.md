@@ -135,17 +135,20 @@ HP1 en de uitlaat van HP2, zodat de bijdrage van beide units meetelt.
 
 Vanaf een volledige ontdooicyclus tot 30 seconden na het vrijvallen van de
 ontdooimelding en vierwegklep telt het netto verschil met de gewone warmtevraag
-mee. De berekening vereist verse, gelijktijdige watertemperaturen en voldoende
-flow volgens de gewone minimumgrens. Bij onbruikbare metingen vervallen het
+mee, ook als de kamer op of boven het setpoint zit. De berekening vereist
+verse, gelijktijdige watertemperaturen en voldoende flow volgens de gewone
+minimumgrens. Bij onbruikbare metingen vervallen het
 saldo en de eventuele extra opdracht bij de volgende regeltick.
 
 Bij bevestigde verwarming onder het setpoint kan de dispatcher al draaiende
 units maximaal 1.000 W thermisch extra laten leveren binnen de bestaande
-limieten. Het saldo daalt met gemeten warmte boven de gewone vraag. Een
-volgende cyclus kan het inhalen tijdelijk pauzeren. Het saldo is begrensd
-op 400 Wh en vervalt uiterlijk 30 minuten na het begin van de eerste cyclus,
-bij ongeldige metingen, bij een gewijzigd of bereikt setpoint en bij een
-herstart. Het saldo in Wh en de extra berekende dispatch in W zijn als
+limieten. Is de kamer op of boven het setpoint, dan wacht Power House met
+inhalen. Het saldo daalt ook tijdens het wachten met gemeten warmte boven
+de gewone vraag. Een volgende ontdooicyclus kan het inhalen tijdelijk
+pauzeren. Het saldo is begrensd op 400 Wh en vervalt uiterlijk 30 minuten na
+het begin van de eerste cyclus. Het vervalt ook bij ongeldige metingen,
+een gewijzigd setpoint, een herstart of als de kamer het setpoint weer
+bereikt nadat Power House extra vermogen heeft gevraagd. Het saldo in Wh en de extra berekende dispatch in W zijn als
 diagnostische ESPHome-entiteiten beschikbaar. In de webapp vind je de
 schakelaar **Warmte inhalen na ontdooien** onder **Instellingen → Verwarmen →
 Power House**. Je kunt de schakelaar ook bedienen via Home Assistant en de

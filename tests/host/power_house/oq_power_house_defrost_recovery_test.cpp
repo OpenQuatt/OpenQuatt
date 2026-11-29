@@ -11,7 +11,7 @@ namespace {
 
 struct Plant {
   recovery::State state;
-  recovery::Sample sample{0, true, false, true, 5000.0f, 5000.0f, 20.0f};
+  recovery::Sample sample{0, true, false, true, 5000.0f, 5000.0f, 19.5f, 20.0f};
 
   float tick() {
     sample.now_ms += 10000;
@@ -90,6 +90,53 @@ void measures_net_defrost_and_pays_from_delivered_surplus() {
   assert(std::fabs(plant.state.balance_wh - 100.0f) < 0.02f);
   assert(plant.run(36) == 0.0f);
   assert(plant.state.phase == recovery::Phase::READY && plant.state.balance_wh == 0.0f);
+}
+
+void measures_through_setpoint_crossings_during_defrost() {
+  Plant plant;
+  plant.sample.room_c = 20.0f;
+  assert(plant.tick() == 0.0f);
+  plant.defrost(6, -1000.0f);
+  plant.sample.room_c = 20.1f;
+  plant.defrost(3, -1000.0f);
+  plant.sample.room_c = 19.9f;
+  plant.defrost(3, -1000.0f);
+
+  assert(plant.finish_defrost(5000.0f) == recovery::kMaximumExtraW);
+  assert(std::fabs(plant.state.balance_wh - 200.0f) < 0.02f);
+}
+
+void waits_at_setpoint_and_stops_when_the_room_recovers() {
+  Plant plant;
+  plant.sample.room_c = 20.0f;
+  plant.tick();
+  plant.defrost(12, -1000.0f);
+  assert(plant.finish_defrost(5000.0f) == 0.0f);
+  assert(std::fabs(plant.state.balance_wh - 200.0f) < 0.02f);
+
+  plant.sample.measured_w = 6000.0f;
+  assert(plant.run(37) == 0.0f);
+  assert(std::fabs(plant.state.balance_wh - 100.0f) < 0.02f);
+
+  plant.sample.room_c = 19.9f;
+  assert(plant.tick() == recovery::kMaximumExtraW);
+  plant.sample.room_c = 20.0f;
+  assert(plant.tick() == 0.0f && plant.state.balance_wh == 0.0f);
+  plant.sample.room_c = 19.9f;
+  assert(plant.tick() == 0.0f);
+}
+
+void balance_expires_while_waiting_at_setpoint() {
+  Plant plant;
+  plant.sample.room_c = 20.0f;
+  plant.tick();
+  plant.defrost(12, -1000.0f);
+  assert(plant.finish_defrost(5000.0f) == 0.0f);
+  assert(plant.state.balance_wh > recovery::kMinimumBalanceWh);
+
+  assert(plant.run(recovery::kMaximumSessionMs / 10000) == 0.0f && plant.state.balance_wh == 0.0f);
+  plant.sample.room_c = 19.9f;
+  assert(plant.tick() == 0.0f);
 }
 
 void peer_surplus_offsets_cycle_deficit() {
@@ -215,6 +262,9 @@ int main() {
   uses_the_selected_circuit_flow_and_fresh_water_temperatures();
   missing_circuit_flow_clears_active_recovery();
   measures_net_defrost_and_pays_from_delivered_surplus();
+  measures_through_setpoint_crossings_during_defrost();
+  waits_at_setpoint_and_stops_when_the_room_recovers();
+  balance_expires_while_waiting_at_setpoint();
   peer_surplus_offsets_cycle_deficit();
   adjacent_cycles_pause_repayment_and_share_the_cap_and_deadline();
   discards_incomplete_and_invalid_episodes();

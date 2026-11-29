@@ -23,7 +23,7 @@ class DefrostRecovery(PowerHouse):
         ("select", "Quatt Hybrid version", "V1.5"),
         ("select", "Power House response profile", "Responsive"),
         ("number", "Power House temperature reaction", 0),
-        ("number", "api_input_room_temperature", 20.5),
+        ("number", "api_input_room_temperature", 21),
         ("switch", SWITCH, True),
     )
 
@@ -31,7 +31,9 @@ class DefrostRecovery(PowerHouse):
         super().__init__(thermostat, fleet)
         self.units = units
         self.demand = 3200 if units == 1 else 5700
-        self.room = 20.5
+        self.room = 21
+        self.first = units - 1
+        self.peer_clear_since_ms = None
         self.since_ms = None
         for index in range(units):
             fleet.set_odu({"index": index, "profile": "V1.5"})
@@ -40,7 +42,8 @@ class DefrostRecovery(PowerHouse):
         else:
             self.settings_pending.append(("select", "Outdoor Unit Flow Mode", "Local aggregate HP1/HP2"))
         self.result["contract"] = {"units": units, "normal_w": self.demand, "room_c": self.room,
-                                   "setpoint_c": 21, "odu_profile": "V1.5"}
+                                   "setpoint_c": 21, "odu_profile": "V1.5",
+                                   "first_defrost_unit": self.first + 1}
 
     def refresh(self, get):
         for name, expected in (
@@ -57,6 +60,8 @@ class DefrostRecovery(PowerHouse):
         fw["balance_wh"] = value(get, "sensor", SWITCH + " balance")
         fw["extra_w"] = value(get, "sensor", SWITCH + " extra power")
         fw["enabled"] = value(get, "switch", SWITCH)
+        fw["defrost"] = [value(get, "binary_sensor", f"HP{i} - Defrost") for i in range(1, self.units + 1)]
+        fw["valve"] = [value(get, "binary_sensor", f"HP{i} - 4-Way valve") for i in range(1, self.units + 1)]
         sample["running"] = [self.heating(sample, i) for i in range(self.units)]
         inlet, outlet = sample["odus"][0], sample["odus"][self.units - 1]
         sample["water_w"] = 4186.0 / 3600 * inlet["flow_lph"] * (outlet["outlet_c"] - inlet["inlet_c"])
@@ -102,26 +107,66 @@ class DefrostRecovery(PowerHouse):
                   and near(fw["room_selected_c"], self.room) and near(fw["setpoint_selected_c"], 21)
                   and near(fw["external_w"], self.demand, 5) and all(sample["running"])
                   and at_least(fw["flow_lph"], 600) and fw["lowflow_fault"] is False)
+        defrosting = [defrost is True and valve is True for defrost, valve in zip(fw["defrost"], fw["valve"])]
+        cleared = [defrost is False and valve is False for defrost, valve in zip(fw["defrost"], fw["valve"])]
+        if any(flag is True for flag in (*fw["defrost"], *fw["valve"])):
+            checks["no_extra_during_defrost"] = checks.get("no_extra_during_defrost", True) and near(fw["extra_w"], 0)
         if stage == "stabilize":
             if not (normal and self.empty(fw)):
                 self.since_ms = None
             elif self.since_ms is None:
                 self.since_ms = sample["guest_ms"]
             elif age >= 65000:
-                self.result["unit"] = max(range(self.units), key=lambda i: sample["odus"][i]["frequency_hz"]) + 1
-                self.fleet.set_odu({"index": self.result["unit"] - 1, "defrost": True})
+                self.fleet.set_odu({"index": self.first, "defrost": True})
                 self.enter("defrost", sample)
         elif stage == "defrost":
-            if fw.get("defrost") is True and fw.get("valve") is True:
-                checks["measured_defrost"] = checks.get("measured_defrost", False) or at_least(fw["balance_wh"], 20)
-                checks["no_extra_during_defrost"] = checks.get("no_extra_during_defrost", True) and near(fw["extra_w"], 0)
-            if age >= 105000 and checks.get("measured_defrost"):
-                self.fleet.set_odu({"index": self.result["unit"] - 1, "defrost": False})
-                self.enter("wait_recovery", sample)
+            if (defrosting[self.first] and near(fw["room_selected_c"], 21)
+                    and at_least(fw["balance_wh"], 20)):
+                checks["measured_defrost_at_setpoint"] = True
+                self.result["checkpoints"].setdefault("measured_at_setpoint", sample)
+            if age >= 105000 and checks.get("measured_defrost_at_setpoint"):
+                if self.units == 1:
+                    self.fleet.set_odu({"index": self.first, "defrost": False})
+                    self.enter("wait_at_setpoint", sample)
+                else:
+                    self.fleet.set_odu({"index": 0, "defrost": True})
+                    self.enter("overlap", sample)
             elif age >= 180000:
-                raise RuntimeError("No measurable deficit during defrost")
+                raise RuntimeError("No measurable deficit during defrost at setpoint")
+        elif stage == "overlap":
+            if all(defrosting) and near(fw["room_selected_c"], 21):
+                self.room = 20.5
+                self.refresh(get)
+            if all(defrosting) and near(fw["room_selected_c"], 20.5) and at_least(fw["balance_wh"], 20):
+                checks["measured_while_crossing_setpoint_in_overlap"] = True
+                self.fleet.set_odu({"index": self.first, "defrost": False})
+                self.enter("peer_defrost", sample)
+            elif age >= 100000:
+                raise RuntimeError("No confirmed overlap while the room dropped below setpoint")
+        elif stage == "peer_defrost":
+            if defrosting[0] and cleared[self.first] and near(fw["room_selected_c"], 20.5):
+                if self.peer_clear_since_ms is None:
+                    self.peer_clear_since_ms = sample["guest_ms"]
+                if sample["guest_ms"] - self.peer_clear_since_ms >= 40000 and at_least(fw["balance_wh"], 20):
+                    checks["waits_for_last_unit"] = near(fw["extra_w"], 0)
+                    self.fleet.set_odu({"index": 0, "defrost": False})
+                    self.enter("wait_recovery", sample)
+            else:
+                self.peer_clear_since_ms = None
+            if age >= 140000 and self.result["stage"] == stage:
+                raise RuntimeError("No stable defrost on the remaining unit")
+        elif stage == "wait_at_setpoint":
+            if not near(fw["extra_w"], 0):
+                raise RuntimeError("Extra modulation while the room was at setpoint")
+            if age >= 65000 and normal and all(cleared) and at_least(fw["balance_wh"], 25):
+                checks["waits_at_setpoint_with_balance"] = True
+                self.room = 20.5
+                self.refresh(get)
+                self.enter("wait_recovery", sample)
+            elif age >= 150000:
+                raise RuntimeError("No retained balance after defrost at setpoint")
         elif stage == "wait_recovery":
-            if (normal and fw.get("defrost") is False and fw.get("valve") is False
+            if (normal and all(cleared) and near(fw["room_selected_c"], 20.5)
                     and at_least(fw["balance_wh"], 25) and at_least(fw["extra_w"], 1)):
                 checks["bounded_extra_after_defrost"] = fw["extra_w"] <= 1000
                 self.enter("repay", sample)
@@ -170,10 +215,12 @@ class DefrostRecovery(PowerHouse):
 
     def finalize(self, report):
         checks = self.result["checks"]
-        expected = ["default_off", "measured_defrost", "no_extra_during_defrost",
+        expected = ["default_off", "measured_defrost_at_setpoint", "no_extra_during_defrost",
                     "bounded_extra_after_defrost", "measured_surplus_pays_balance", "recovery_canceled"]
-        if self.units == 2:
-            expected.append("normal_lowflow_stop")
+        if self.units == 1:
+            expected.append("waits_at_setpoint_with_balance")
+        else:
+            expected.extend(("measured_while_crossing_setpoint_in_overlap", "waits_for_last_unit", "normal_lowflow_stop"))
         for key in expected:
             checks.setdefault(key, False)
 
@@ -183,7 +230,10 @@ def main():
     parser.add_argument("firmware", type=Path)
     parser.add_argument("--topology", choices=("single", "duo"), required=True)
     parser.add_argument("--port-base", type=int, required=True)
-    parser.add_argument("--seconds", type=int, default=850)
+    parser.add_argument("--seconds", type=int, default=950)
+    parser.add_argument("--name")
+    parser.add_argument("--firmware-revision")
+    parser.add_argument("--firmware-config")
     args = parser.parse_args()
     units = 1 if args.topology == "single" else 2
     runner.DYNAMIC_SCENARIOS["dynamics"] = partial(DefrostRecovery, units=units)
@@ -203,8 +253,8 @@ def main():
 
         runner.qualify = qualify_single
     return runner.run(args.firmware.resolve(), seconds=args.seconds, base=args.port_base,
-                      name="defrost-recovery-" + args.topology, backend="native", network="wifi",
-                      scenario="dynamics")
+                      name=args.name or "defrost-recovery-" + args.topology, backend="native", network="wifi",
+                      scenario="dynamics", firmware_revision=args.firmware_revision, firmware_config=args.firmware_config)
 
 
 if __name__ == "__main__":

@@ -166,10 +166,11 @@ opwarmduur en energiegebruik in je eigen installatie.
 #### Warmte inhalen na ontdooien
 
 Met **Instellingen → Verwarmen → Power House → Warmte inhalen na ontdooien**
-kun je de gemiste warmte van een ontdooicyclus tijdelijk laten inhalen.
-Power House kan dan al draaiende warmtepompen meer warmte laten leveren
-zolang de kamer onder de gewenste temperatuur zit. De schakelaar staat
-standaard uit en bewaart je keuze bij een herstart.
+houdt Power House bij hoeveel warmte er tijdens het ontdooien ontbreekt,
+ook als de kamer al op temperatuur is. Na het ontdooien kunnen al draaiende
+warmtepompen tijdelijk extra warmte leveren zodra de kamer onder de gewenste
+temperatuur zakt. De schakelaar staat standaard uit en bewaart je keuze bij
+een herstart.
 
 #### Power House comfortregeling
 
