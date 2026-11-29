@@ -33,6 +33,7 @@ Inputs field_inputs() {
   in.requested_power_w = 4807.89f;
   in.inlet_c = 28.2f;
   in.outlet_c = 31.4f;
+  in.supply_c = 31.4f;
   in.flow_lph = kFlowLph;
   in.water_cp_j_per_kgk = kCp;
   in.maximum_water_c = 55.0f;
@@ -255,6 +256,64 @@ void test_preferred_boost_is_capped_for_warm_inlet() {
   in.inlet_c = 37.0f;
   in.outlet_c = 40.0f;
   assert(control.tick(in).target_c == 53.0f);
+}
+
+void test_low_power_dose_waits_for_ignition_headroom() {
+  Control control;
+  auto in = field_inputs();
+  in.requested_power_w = 2500.0f;
+  in.inlet_c = 43.7f;
+  in.outlet_c = 44.4f;
+  in.supply_c = 44.2f;
+  assert(isnan(control.tick(in).target_c));
+  expect_targets_for(control, in, 330000, false);
+  const auto block = oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM;
+  assert(control.tick(in).block_reason == block);
+
+  in.supply_c = 33.1f;
+  assert(isnan(next_target(control, in)));
+  in.inlet_c = 35.4f;
+  in.outlet_c = 40.8f;
+  in.supply_c = NAN;
+  assert(isnan(next_target(control, in)));
+  in.supply_c = 44.2f;
+  assert(isnan(next_target(control, in)));
+  in.supply_c = 33.1f;
+  const float ignition_c = next_target(control, in);
+  assert(ignition_c >= in.outlet_c + 4.0f);
+  assert(ignition_c <= 49.0f);
+
+  // The heat pump can rewarm the supply before the boiler reports a flame.
+  in.ch_applied = true;
+  in.supply_c = 44.2f;
+  in.heat_requested = false;
+  in.minimum_on_active = true;
+  in.now_ms += kTickMs;
+  const auto withdrawn = control.tick(in);
+  assert(isnan(withdrawn.target_c));
+  assert(withdrawn.block_reason == block);
+  assert(withdrawn.stop_reason != nullptr && std::string_view(withdrawn.stop_reason) == "ignition headroom lost");
+}
+
+void test_dose_limits_apply_if_demand_drops_before_ignition() {
+  for (const float supply_c : {33.1f, 44.2f}) {
+    Control control;
+    auto in = field_inputs();
+    in.inlet_c = 37.0f;
+    in.outlet_c = 40.0f;
+    in.supply_c = supply_c;
+    assert(control.tick(in).target_c == 53.0f);
+    in.ch_applied = true;
+    in.requested_power_w = 2500.0f;
+    in.now_ms += kTickMs;
+    const auto adjusted = control.tick(in);
+    if (supply_c < 43.0f) {
+      assert(adjusted.target_c == 49.0f);
+    } else {
+      assert(isnan(adjusted.target_c));
+      assert(adjusted.block_reason == oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM);
+    }
+  }
 }
 
 void test_defrost_dhw_and_setpoint_drop() {
@@ -522,6 +581,8 @@ int main() {
   test_missing_data_water_margin_and_baseline_permission();
   test_in_target_band_keeps_continuous_heat_but_clears_dose();
   test_preferred_boost_is_capped_for_warm_inlet();
+  test_low_power_dose_waits_for_ignition_headroom();
+  test_dose_limits_apply_if_demand_drops_before_ignition();
   test_defrost_dhw_and_setpoint_drop();
   test_idle_setpoint_drop_waits_for_refreshed_strategy_command();
   test_normal_cm3_stops_respect_minimum_on_time();

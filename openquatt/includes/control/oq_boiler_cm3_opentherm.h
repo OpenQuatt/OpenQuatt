@@ -25,6 +25,7 @@ struct Inputs {
   float requested_power_w = NAN;
   float inlet_c = NAN;
   float outlet_c = NAN;
+  float supply_c = NAN;
   float flow_lph = NAN;
   float water_cp_j_per_kgk = NAN;
   float maximum_water_c = NAN;

@@ -9,6 +9,8 @@ constexpr float kPreferredStartExtraRiseC = 12.0f;
 constexpr float kMinimumStartExtraRiseC = 3.0f;
 constexpr float kStartAboveOutletC = 4.0f;
 constexpr float kWaterLimitReserveC = 2.0f;
+constexpr float kDoseStartTsetReserveC = 6.0f;
+constexpr float kDoseStartSupplyReserveC = 12.0f;
 constexpr float kOutletCutoffReserveC = 1.0f;
 constexpr uint32_t kIgnitionTimeoutMs = 150000;
 constexpr uint32_t kStableFlameMs = 60000;
@@ -86,9 +88,29 @@ Decision Control::tick(const Inputs& in) {
   const float ceiling_c = in.maximum_water_c - kWaterLimitReserveC;
   const float outlet_cutoff_c = in.maximum_water_c - kOutletCutoffReserveC;
   if (running_ && in.outlet_c >= outlet_cutoff_c) return failed(in.now_ms, "outlet temperature limit");
-  if (!in.heat_requested || waiting_for_setpoint_command_ || (below_minimum && !room_below_target)) {
+
+  const float conductance_w_per_k = in.flow_lph * in.water_cp_j_per_kgk / 3600.0f;
+  const float stable_minimum_c = in.inlet_c + minimum_w / conductance_w_per_k;
+  const float minimum_ignition_c = fmaxf(stable_minimum_c + kMinimumStartExtraRiseC, in.outlet_c + kStartAboveOutletC);
+  // Ignition can deliver more heat than ID15's steady minimum or TSet imply.
+  // A low-load dose can wait for the supply to cool and use a lower boost.
+  const float dose_start_ceiling_c = in.maximum_water_c - kDoseStartTsetReserveC;
+  const bool dose_start_ready = isfinite(in.supply_c) && in.supply_c <= in.maximum_water_c - kDoseStartSupplyReserveC &&
+                                minimum_ignition_c <= dose_start_ceiling_c;
+  const bool stop_requested =
+      !in.heat_requested || waiting_for_setpoint_command_ || (below_minimum && !room_below_target);
+  if (stop_requested) {
     energy_ws_ = 0.0f;
     dose_entry_since_ms_.reset();
+  }
+  // An ignition can still be pending while CH is held for minimum-on time.
+  // Keep a dose's start limits if demand changes before the flame is reported.
+  if (running_ && !flame_seen_ && !in.flame_on && (dose_active_ || (below_minimum && in.requested_power_w > 0.0f))) {
+    if (!dose_start_ready) return stop("ignition headroom lost", false, oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM);
+    target_c_ = fminf(target_c_, dose_start_ceiling_c);
+    dose_active_ = true;
+  }
+  if (stop_requested) {
     // Keep CH on for a normal stop within the minimum run time, dropping
     // ignition boost immediately. Do not ignite during defrost or hot water.
     if (in.minimum_on_active && (!in.defrost_active || in.flame_on) && in.outlet_c < outlet_cutoff_c &&
@@ -111,7 +133,6 @@ Decision Control::tick(const Inputs& in) {
   }
 
   const float seconds = elapsed_ms / 1000.0f;
-  const float conductance_w_per_k = in.flow_lph * in.water_cp_j_per_kgk / 3600.0f;
   const float reserve_ws = minimum_w * (kDoseMinimumMs / 1000.0f);
   const float measured_w = conductance_w_per_k * (in.outlet_c - in.inlet_c);
   residual_heat_active_ &= in.now_ms - residual_heat_started_ms_ < kResidualHeatMs;
@@ -180,12 +201,11 @@ Decision Control::tick(const Inputs& in) {
     flame_ms_ = in.now_ms - kStableFlameMs;
     target_c_ = target.target_temperature_c;
   } else {
-    const float stable_minimum_c = in.inlet_c + minimum_w / conductance_w_per_k;
-    const float minimum_ignition_c =
-        fmaxf(stable_minimum_c + kMinimumStartExtraRiseC, in.outlet_c + kStartAboveOutletC);
+    if (below_minimum && !dose_start_ready) return {true, NAN, oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM};
     if (minimum_ignition_c > ceiling_c) return {true};
-    target_c_ = fminf(ceiling_c, fmaxf(fmaxf(minimum_ignition_c, stable_minimum_c + kPreferredStartExtraRiseC),
-                                       target.target_temperature_c));
+    const float start_ceiling_c = below_minimum ? dose_start_ceiling_c : ceiling_c;
+    target_c_ = fminf(start_ceiling_c, fmaxf(fmaxf(minimum_ignition_c, stable_minimum_c + kPreferredStartExtraRiseC),
+                                             target.target_temperature_c));
   }
   started_ms_ = in.now_ms;
   running_ = true;

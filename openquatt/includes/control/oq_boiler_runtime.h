@@ -5,6 +5,7 @@
 #include "../boiler/oq_otb_connection_state.h"
 #include "../boiler/oq_otb_telemetry.h"
 #include "oq_boiler_cm3_opentherm.h"
+#include "oq_sensor_source_runtime.h"
 #endif
 
 namespace oq_boiler_runtime {
@@ -222,6 +223,8 @@ class Runtime {
   }
 
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+  static constexpr uint32_t kDoseSupplyMaxAgeMs = 25000;
+
   static oq_boiler_cm3_opentherm::Inputs cm3_inputs_(const Config& config, const oq_boiler::BoilerCommand& command,
                                                      const oq_boiler::ControllerInput& input,
                                                      const oq_boiler::ControllerDecision& decision, float flow_lph,
@@ -236,6 +239,11 @@ class Runtime {
     };
     const bool capacity_valid = oq_otb::telemetry_state.field_is_valid(oq_otb::FIELD_MAX_BOILER_CAPACITY);
     const float return_c = fresh_temperature(oq_otb::FIELD_RETURN_WATER_TEMPERATURE, id(otb_return_water_temp).state);
+    const auto supply = oq_sensor_source::runtime().system_supply_receipt();
+    // HA reports changes and a heartbeat, rather than periodically resending a constant value.
+    const bool supply_fresh = id(water_supply_source).current_option() == "HA input"
+                                  ? supply.valid
+                                  : supply.fresh(oq_sources::monotonic_ms(), kDoseSupplyMaxAgeMs);
     const bool flow_loss_confirmed =
         id(oq_lowflow_fault_active) || (isfinite(flow_lph) && flow_lph >= 0.0f && flow_lph < config.minimum_flow_lph);
     bool defrost = id(hp1_defrost).state || id(hp1_4_way_valve).state || id(hp1_odu_defrost).cycle.observed_active();
@@ -262,6 +270,7 @@ class Runtime {
         command.requested_power_w,
         isfinite(return_c) ? return_c : boiler_inlet_c,
         fresh_temperature(oq_otb::FIELD_BOILER_WATER_TEMPERATURE, id(otb_boiler_water_temp).state),
+        supply_fresh ? supply.value : NAN,
         flow_lph,
         water_cp_j_per_kgk,
         maximum_water_c,
