@@ -5,17 +5,10 @@
 
 namespace oq_thermal_limits {
 
-constexpr uint64_t kPostDhwStartMaxAgeMs = 30000;
 constexpr uint64_t kPostDhwMaxAgeMs = 90000;
 constexpr float kPostDhwSystemCeilingC = 70.0f;
 constexpr float kPostDhwHeatPumpCeilingC = 55.0f;
 
-inline bool post_dhw_window_open(uint64_t now_ms, uint64_t dhw_end_ms, bool active) {
-  const uint64_t max_age = active ? kPostDhwMaxAgeMs : kPostDhwStartMaxAgeMs;
-  return dhw_end_ms != 0 && now_ms >= dhw_end_ms && now_ms - dhw_end_ms < max_age;
-}
-
-// For relay-controlled boilers the supply probe is the only source of the pulse.
 class SupplyPulse {
  public:
   uint64_t observe(uint64_t now, uint64_t sample, uint32_t source_fingerprint, float supply, float guarded_supply,
@@ -50,7 +43,7 @@ class SupplyPulse {
     last_sample_ = sample;
     baseline_c_ += weight * rise;
     if (rise < 15.0f || supply < max_c) return 0;
-    started_ = checkpoint_ = now;
+    started_ = checkpoint_ = sample;
     reference_c_ = last_supply_c_ = supply;
     return started_;
   }
@@ -85,7 +78,7 @@ struct Inputs {
   float supply_c = NAN;
   float configured_max_c = NAN;
   int control_mode = 0;
-  uint64_t dhw_end_ms = 0;
+  uint64_t supply_pulse_ms = 0;
   float heat_pump_water_c = NAN;
   bool supply_observed = true;
   bool heat_pump_water_observed = true;
@@ -99,7 +92,7 @@ struct State {
   bool hard_trip = false;
   bool trip_timer_running = false;
   uint32_t trip_started_ms = 0;
-  uint64_t used_dhw_end_ms = 0;
+  uint64_t used_supply_pulse_ms = 0;
   bool post_dhw_active = false;
   bool awaiting_supply = false;
   bool awaiting_heat_pump_water = false;
@@ -125,10 +118,12 @@ inline Result update(State& state, const Inputs& inputs, const Config& config = 
   const bool hot_supply = inputs.supply_c > result.soft_start_c;
   const bool new_pulse =
       inputs.supply_c >= result.max_c && inputs.supply_c - inputs.heat_pump_water_c >= config.trip_offset_c;
-  const bool current_edge = inputs.dhw_end_ms != 0 && (was_post_dhw ? inputs.dhw_end_ms == state.used_dhw_end_ms
-                                                                    : inputs.dhw_end_ms != state.used_dhw_end_ms);
-  const bool post_dhw_relevant = was_post_dhw || (current_edge && inputs.supply_observed && inputs.running_heat_pumps &&
-                                                  (new_pulse || inputs.supply_c >= kPostDhwSystemCeilingC));
+  const bool current_pulse =
+      inputs.supply_pulse_ms != 0 && (was_post_dhw ? inputs.supply_pulse_ms == state.used_supply_pulse_ms
+                                                   : inputs.supply_pulse_ms != state.used_supply_pulse_ms);
+  const bool post_dhw_relevant =
+      was_post_dhw || (current_pulse && inputs.supply_observed && inputs.running_heat_pumps &&
+                       (new_pulse || inputs.supply_c >= kPostDhwSystemCeilingC));
   const float heat_pump_trip_c = fminf(result.trip_c, kPostDhwHeatPumpCeilingC);
   const float heat_pump_release_c = fminf(result.max_c, kPostDhwHeatPumpCeilingC - config.trip_offset_c);
 
@@ -143,12 +138,12 @@ inline Result update(State& state, const Inputs& inputs, const Config& config = 
       (was_post_dhw && hot_supply && !inputs.heat_pump_water_observed) ||
       (state.awaiting_heat_pump_water && (!inputs.heat_pump_water_observed || !isfinite(inputs.heat_pump_water_c) ||
                                           inputs.heat_pump_water_c > heat_pump_release_c));
-  state.post_dhw_active = current_edge && hot_supply && (was_post_dhw || new_pulse) && inputs.supply_observed &&
+  state.post_dhw_active = current_pulse && hot_supply && (was_post_dhw || new_pulse) && inputs.supply_observed &&
                           inputs.running_heat_pumps && inputs.heat_pump_water_observed &&
                           isfinite(inputs.heat_pump_water_c) && inputs.heat_pump_water_c < result.max_c &&
                           inputs.heat_pump_water_c < heat_pump_trip_c && !state.awaiting_supply &&
                           !state.awaiting_heat_pump_water && !state.trip && !state.hard_trip;
-  if (state.post_dhw_active) state.used_dhw_end_ms = inputs.dhw_end_ms;
+  if (state.post_dhw_active) state.used_supply_pulse_ms = inputs.supply_pulse_ms;
   const bool force_stop =
       state.awaiting_supply || (was_post_dhw && !state.post_dhw_active && inputs.supply_c >= result.trip_c);
   if (force_stop) {

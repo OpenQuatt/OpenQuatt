@@ -202,15 +202,13 @@ een Power House-run door een korte aanvoerpiek heen helpen. De systeemaanvoer
 moet de ingestelde maximumtemperatuur bereiken, ten minste 5 K warmer zijn
 dan het ODU-water en er moet voldoende doorstroming zijn.
 
-- Bij OpenTherm kan de vrijgave beginnen in de eerste 30 s na het bevestigde
-  tapwatereinde, met geldige ketelstatus en zonder vlam. De vrijgave duurt
-  uiterlijk tot 90 s na het tapwatereinde.
-- Bij R1 herkent OpenQuatt een aanvoerpiek zodra een nieuwe systeemmeting
-  minstens 15 K boven het gefilterde aanvoerniveau ligt. De filtertijd is 15 s
-  en de detectie vergelijkt verse metingen van dezelfde bron. Binnen 30 s moet
-  de aanvoer minstens 5 K vanaf de piek dalen. Daarna moet ze per 30 s nog
-  minstens 5 K dalen zolang de vrijgave loopt. De vrijgave duurt uiterlijk
-  tot 90 s na detectie.
+Voor beide keteltypen moet een nieuwe systeemmeting minstens 15 K boven het
+gefilterde aanvoerniveau liggen. De filtertijd is 15 s. Binnen 30 s moet de
+aanvoer minstens 5 K vanaf de piek dalen, en daarna opnieuw per 30 s zolang de
+vrijgave loopt. De vrijgave eindigt uiterlijk 90 s na de gemeten stijging.
+Bij OpenTherm moet bij het begin in de laatste 30 s tapwaterbedrijf zijn
+gemeld. Zowel bij het begin als tijdens het doorlopen moet een verse ketelstatus
+bevestigen dat tapwaterbedrijf en de vlam uit zijn.
 
 De vrijgave eindigt eerder zodra de systeemaanvoer terug is op of onder
 de zachte grens.
@@ -220,8 +218,8 @@ DS18B20, CIC en Home Assistant kunnen de meting leveren. Voor lokale bronnen
 mag de ontvangst maximaal 7,5 s oud zijn en voor CIC en Home Assistant maximaal
 15 s. Een externe bron moet ook bij een gelijkblijvende temperatuur verse
 waarden aanleveren. Na een bronwissel kan de vrijgave doorgaan met een verse,
-geldige meting van de nieuwe bron. Bij R1 telt het meetverschil tussen de twee
-bronnen niet mee als afkoeling. Bij een vastgehouden waarde of ODU-fallback eindigt
+geldige meting van de nieuwe bron. Het meetverschil tussen de twee bronnen
+telt niet mee als afkoeling. Bij een vastgehouden waarde of ODU-fallback eindigt
 de vrijgave.
 
 De warmtepomp regelt tijdelijk terug

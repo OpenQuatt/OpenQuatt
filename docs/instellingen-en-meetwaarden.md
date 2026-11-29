@@ -137,9 +137,10 @@ Voor beide strategieën blijft belangrijk:
 - `Maximum water temperature`
 - **Warmtepomp laten doorlopen bij aanvoerpiek** staat standaard uit. In Power House
   kan een draaiende warmtepomp op Heatpump Controller Q zo kort doorlopen bij
-  een aanvoerpiek door ketelrestwarmte. OpenTherm bevestigt het tapwatereinde.
-  Bij een aan/uit-ketel herkent OpenQuatt een snelle stijging op de geselecteerde
-  aanvoermeting. PT1000, DS18B20, CIC en Home Assistant kunnen die meting leveren.
+  een aanvoerpiek door ketelrestwarmte. Voor beide keteltypen volgt OpenQuatt
+  de geselecteerde aanvoermeting. Bij OpenTherm moet de ketel ook melden dat
+  het tapwaterbedrijf voorbij is en de vlam uit is. PT1000, DS18B20, CIC en
+  Home Assistant kunnen de aanvoermeting leveren.
   Schakel dit alleen in als je cv-circuit korte aanvoerpieken veilig verdraagt.
   De controller bewaart de keuze bij een herstart. Een instellingenbackup neemt
   de keuze niet mee naar een andere installatie.

@@ -108,8 +108,7 @@ class TelemetryState {
  public:
   void reset_link_session() {
     this->cv_off_since_ms_ = 0;
-    this->clear_dhw_status_();
-    this->dhw_last_status_ms_ = 0;
+    this->last_dhw_active_ms_ = 0;
     this->session_has_response_ = false;
     this->last_response_ms_ = 0;
     this->pending_request_ = false;
@@ -133,7 +132,7 @@ class TelemetryState {
     if (this->pending_request_ && this->last_request_id_ >= 0 &&
         field_index_for_message_id(this->last_request_id_) == FIELD_STATUS) {
       this->cv_off_since_ms_ = 0;
-      this->clear_dhw_status_();
+      this->last_dhw_active_ms_ = 0;
     }
     this->pending_request_ = false;
   }
@@ -204,7 +203,6 @@ class TelemetryState {
 
     auto& field = this->fields_[field_index];
     const uint64_t previous_received_ms = field.received_ms;
-    const uint16_t previous_payload = field.value;
     // An ID-mismatched frame is not a physical receipt for the requested
     // field. It still revokes legacy/current validity below.
     if (this->last_response_correlation_ != RESPONSE_CORRELATION_ID_MISMATCH) {
@@ -222,18 +220,12 @@ class TelemetryState {
       field.valid = false;
     }
     if (field_index == FIELD_STATUS) {
-      if (!field.valid || !field.payload_valid || received_ms <= this->dhw_last_status_ms_) {
-        this->clear_dhw_status_();
-      } else {
-        const bool continuous =
-            this->dhw_status_seen_ && received_ms - this->dhw_last_status_ms_ <= kBoilerStatusFreshMs;
-        if (!continuous || (field.value & kDhwActiveStatus) != 0U) {
-          this->dhw_ended_ms_ = 0;
-        } else if ((previous_payload & kDhwActiveStatus) != 0U) {
-          this->dhw_ended_ms_ = received_ms;
-        }
-        this->dhw_last_status_ms_ = received_ms;
-        this->dhw_status_seen_ = true;
+      if (!field.valid || !field.payload_valid || received_ms <= previous_received_ms) {
+        this->last_dhw_active_ms_ = 0;
+      } else if ((field.value & kDhwActiveStatus) != 0U) {
+        this->last_dhw_active_ms_ = received_ms;
+      } else if (received_ms - previous_received_ms > kBoilerStatusFreshMs) {
+        this->last_dhw_active_ms_ = 0;
       }
       if (!field.valid || !field.payload_valid || status_may_deliver_cv_heat(field.value)) {
         this->cv_off_since_ms_ = 0;
@@ -259,12 +251,13 @@ class TelemetryState {
                : 0;
   }
 
-  uint64_t recent_dhw_end_ms(uint64_t now_ms, uint64_t max_age_ms) const {
+  bool allows_residual_heat_run_through(uint64_t now_ms, uint64_t pulse_ms, bool continuing) const {
     const auto status = this->field_receipt(FIELD_STATUS);
-    return this->dhw_ended_ms_ != 0 && this->dhw_status_seen_ && status.valid && now_ms >= status.received_ms &&
-                   now_ms - status.received_ms <= kBoilerStatusFreshMs && now_ms - this->dhw_ended_ms_ <= max_age_ms
-               ? this->dhw_ended_ms_
-               : 0;
+    // No DHW, flame, fault or diagnostic indication.
+    return status.valid && (status.value & (0x0049U | kDhwActiveStatus)) == 0U && this->last_dhw_active_ms_ != 0 &&
+           pulse_ms >= this->last_dhw_active_ms_ && now_ms >= status.received_ms &&
+           now_ms - status.received_ms <= kBoilerStatusFreshMs &&
+           (continuing || now_ms - this->last_dhw_active_ms_ < 30000);
   }
 
   bool field_is_fresh(Field field, uint32_t now_ms, uint32_t max_age_ms) const {
@@ -289,7 +282,7 @@ class TelemetryState {
     this->session_has_response_ = false;
     this->last_response_ms_ = 0;
     this->cv_off_since_ms_ = 0;
-    this->clear_dhw_status_();
+    this->last_dhw_active_ms_ = 0;
     for (auto& field : this->fields_) {
       field.valid = false;
     }
@@ -424,11 +417,6 @@ class TelemetryState {
   }
 
  private:
-  void clear_dhw_status_() {
-    this->dhw_ended_ms_ = 0;
-    this->dhw_status_seen_ = false;
-  }
-
   static int field_index_for_message_id(uint8_t message_id) {
     switch (message_id) {
       case 0:
@@ -462,9 +450,7 @@ class TelemetryState {
 
   FieldState fields_[FIELD_COUNT]{};
   uint64_t cv_off_since_ms_{0};
-  uint64_t dhw_ended_ms_{0};
-  uint64_t dhw_last_status_ms_{0};
-  bool dhw_status_seen_{false};
+  uint64_t last_dhw_active_ms_{0};
 
   bool session_has_response_{false};
   uint32_t last_response_ms_{0};

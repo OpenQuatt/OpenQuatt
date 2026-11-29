@@ -2,83 +2,52 @@
 
 #include "../../openquatt/includes/boiler/oq_otb_telemetry.h"
 
-void test_recent_dhw_end_requires_continuous_status() {
+void test_residual_heat_requires_recent_dhw_and_current_inactive_status() {
   oq_otb::TelemetryState state;
   const auto status = [&](uint64_t ms, uint16_t payload, uint8_t type = oq_otb::MESSAGE_TYPE_READ_ACK) {
     state.record_request(0, oq_otb::MESSAGE_TYPE_READ_DATA);
     state.record_response(static_cast<uint32_t>(ms), ms, 0, type, payload);
   };
-  const auto recent_end = [&](uint64_t ms) { return state.recent_dhw_end_ms(ms, 60000); };
-  const auto miss_status = [&]() {
-    state.record_request(0, oq_otb::MESSAGE_TYPE_READ_DATA);
-    state.record_missing_response();
+  const auto allows = [&](uint64_t now, uint64_t pulse, bool continuing = false) {
+    return state.allows_residual_heat_run_through(now, pulse, continuing);
   };
 
   status(1000, 0);
-  assert(recent_end(1000) == 0);
+  assert(!allows(1000, 1000));
   status(2000, 0x000cU);
-  assert(recent_end(2000) == 0);
-  miss_status();
-  status(3000, 0);
-  assert(recent_end(3000) == 0);
-  status(4000, 0x000cU);
-  status(14001, 0);  // The last active sample is too old to date the end.
-  assert(recent_end(14001) == 0);
+  assert(!allows(2000, 2000));
+  status(5000, 0x000aU);
+  assert(!allows(5000, 3000));  // Flame still active after tap water.
+  status(9000, 0x0002U);
+  assert(!allows(9000, 1999));  // The pulse must belong to this tap cycle.
+  assert(allows(9000, 3000));   // CH can stay on.
+  status(10000, 0x0041U);
+  assert(!allows(10000, 3000, true));
+  for (uint64_t ms = 16000; ms <= 32000; ms += 8000) status(ms, 0);
+  assert(!allows(32000, 3000));
+  assert(allows(32000, 3000, true));
+  assert(!allows(42001, 3000, true));
 
-  constexpr uint64_t edge = static_cast<uint64_t>(UINT32_MAX) + 1;
-  status(edge - 1000, 0x000cU);
-  status(edge, 0x000aU);  // DHW ends while CH and flame remain active.
-  assert(recent_end(edge - 1) == 0);
-  assert(recent_end(edge) == edge);
-  assert(recent_end(edge + 10001) == 0);
-  for (uint64_t offset = 10000; offset <= 60000; offset += 10000) status(edge + offset, 0);
-  assert(recent_end(edge + 60000) == edge);
-  assert(recent_end(edge + 60001) == 0);
-
-  status(edge + 61000, 0x0004U);
-  status(edge + 62000, 0);
-  state.record_request(25, oq_otb::MESSAGE_TYPE_READ_DATA);
+  status(44000, 0x0004U);
+  status(54001, 0);  // Gap occurred between thermal ticks.
+  assert(!allows(54002, 54001, true));
+  status(55000, 0x0004U);
+  status(56000, 0, oq_otb::MESSAGE_TYPE_DATA_INVALID);
+  status(57000, 0);
+  assert(!allows(57000, 57000, true));
+  status(58000, 0x0004U);
+  state.record_request(0, oq_otb::MESSAGE_TYPE_READ_DATA);
   state.record_missing_response();
-  assert(recent_end(edge + 62000) == edge + 62000);
-  status(edge + 63000, 0x0004U);
-  assert(recent_end(edge + 63000) == 0);
-  status(edge + 64000, 0, oq_otb::MESSAGE_TYPE_DATA_INVALID);
-  status(edge + 65000, 0);
-  assert(recent_end(edge + 65000) == 0);
-  status(edge + 66000, 0x0004U);
-  status(edge + 65999, 0);  // An out-of-order inactive status cannot date the end.
-  assert(recent_end(edge + 66000) == 0);
-  status(edge + 66000, 0x0004U);
-  status(edge + 66001, 0);  // A delayed active status cannot establish a new edge.
-  assert(recent_end(edge + 66001) == 0);
-
-  status(edge + 67000, 0x0004U);
-  status(edge + 68000, 0);
-  miss_status();
-  assert(recent_end(edge + 68000) == 0);
-  status(edge + 69000, 0);
-  assert(recent_end(edge + 69000) == 0);
-  status(edge + 70000, 0x0004U);
-  status(edge + 71000, 0);
-  assert(state.expire_response_session_if_stale(static_cast<uint32_t>(edge + 72001), 1000));
-  status(edge + 73000, 0);
-  assert(recent_end(edge + 73000) == 0);
-  status(edge + 74000, 0x0004U);
-  status(edge + 75000, 0);
+  status(60000, 0);
+  assert(!allows(60000, 60000, true));
+  status(61000, 0x0004U);
   state.reset_link_session();
-  status(edge + 76000, 0);
-  assert(recent_end(edge + 76000) == 0);
-
-  constexpr uint64_t second_end = edge + 78000;
-  status(second_end - 1000, 0x0004U);
-  status(second_end, 0);
-  for (uint64_t offset = 10000; offset <= 90000; offset += 10000) status(second_end + offset, 0);
-  assert(state.recent_dhw_end_ms(second_end + 90000, 90000) == second_end);
-  assert(state.recent_dhw_end_ms(second_end + 90001, 90000) == 0);
+  status(62000, 0);
+  assert(!allows(62000, 62000, true));
 }
 
 int main() {
-  test_recent_dhw_end_requires_continuous_status();
+  test_residual_heat_requires_recent_dhw_and_current_inactive_status();
   oq_otb::TelemetryState state;
   const auto initial = state.field_receipt(oq_otb::FIELD_STATUS);
   assert(!initial.received && !initial.valid);
