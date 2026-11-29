@@ -142,6 +142,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Weather charts, compass arrows and compact scenario state: +1,433 B raw / +282 B gzip (Node 24.14.1).
   // Defrost method sections and interval table: +447 B raw / +124 B gzip versus the same dev build.
   // Outdoor unit ceiling value with hint below the quiet-hours slider: +49 B raw / +9 B gzip versus dev 6d537ac1.
-  // Separate overlapping frequency thumbs: +247 B raw / +34 B gzip versus dev 3d2ca639.
-  { file: "css/openquatt-app.css", raw: 233_882, gzipBaselineCeiling: 44_985 },
+  // Keep coincident frequency thumbs individually draggable: +318 B raw / +69 B gzip versus dev 3d2ca639.
+  { file: "css/openquatt-app.css", raw: 233_953, gzipBaselineCeiling: 44_985 },
 ];

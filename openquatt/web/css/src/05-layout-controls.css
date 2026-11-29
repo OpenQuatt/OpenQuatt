@@ -1037,13 +1037,13 @@
   z-index: 3;
 }
 
-/* Keep both thumbs reachable when the range contains one frequency. */
+/* Coincident thumbs share one circle with a separate hit area on each side. */
 .oq-helper-dual-range.is-collapsed .oq-helper-dual-range-input--min {
-  transform: translateY(-9px);
+  --oq-range-thumb-clip: inset(-6px 50% -6px -6px);
 }
 
 .oq-helper-dual-range.is-collapsed .oq-helper-dual-range-input--max {
-  transform: translateY(9px);
+  --oq-range-thumb-clip: inset(-6px -6px -6px 50%);
 }
 
 .oq-helper-dual-range-input:focus-visible {
@@ -1067,6 +1067,7 @@
   box-shadow: 0 0 0 1px var(--oq-helper-accent), 0 2px 6px rgba(15, 23, 42, 0.18);
   cursor: grab;
   pointer-events: auto;
+  clip-path: var(--oq-range-thumb-clip, none);
 }
 
 .oq-helper-dual-range-input::-moz-range-track {
@@ -1083,6 +1084,7 @@
   box-shadow: 0 0 0 1px var(--oq-helper-accent), 0 2px 6px rgba(15, 23, 42, 0.18);
   cursor: grab;
   pointer-events: auto;
+  clip-path: var(--oq-range-thumb-clip, none);
 }
 
 .oq-helper-dual-range-input[aria-disabled="true"]::-webkit-slider-thumb {
