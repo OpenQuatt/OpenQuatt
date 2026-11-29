@@ -96,6 +96,52 @@ void test_post_dhw_window_allows_an_early_pulse_with_a_longer_cooling_tail() {
   assert(!post_dhw_window_open(92000, dhw_end_ms, true));
 }
 
+void test_relay_pulse_requires_a_quick_supply_rise_and_cooling() {
+  SupplyPulse slow;
+  for (uint64_t time = 5000; time <= 45000; time += 5000) {
+    const float supply = 35.0f + static_cast<float>(time / 5000) * 3.0f;
+    assert(slow.observe(time, time, 1, supply, supply, 46.0f) == 0);
+  }
+
+  SupplyPulse short_pulse;
+  assert(short_pulse.observe(5000, 5000, 1, 35.0f, 35.0f, 46.0f) == 0);
+  assert(short_pulse.observe(10000, 10000, 1, 45.0f, 45.0f, 46.0f) == 0);
+  assert(short_pulse.observe(15000, 15000, 1, 56.0f, 56.0f, 46.0f) == 15000);
+  assert(short_pulse.observe(25000, 25000, 2, 65.0f, 65.0f, 46.0f) == 15000);
+  assert(short_pulse.observe(45000, 45000, 2, 52.0f, 52.0f, 46.0f) == 15000);
+  assert(short_pulse.observe(55000, 55000, 2, 42.0f, 42.0f, 46.0f) == 0);
+
+  SupplyPulse plateau;
+  assert(plateau.observe(5000, 5000, 1, 35.0f, 35.0f, 46.0f) == 0);
+  assert(plateau.observe(10000, 10000, 1, 65.0f, 65.0f, 46.0f) == 10000);
+  assert(plateau.observe(40000, 40000, 1, 65.0f, 65.0f, 46.0f) == 0);
+  assert(plateau.observe(45000, 45000, 1, 68.0f, 68.0f, 46.0f) == 0);
+}
+
+void test_relay_pulse_does_not_join_samples_from_different_sources_or_across_gaps() {
+  SupplyPulse pulse;
+  assert(pulse.observe(1000, 1000, 1, 35.0f, 35.0f, 46.0f) == 0);
+  assert(pulse.observe(2000, 2000, 2, 65.0f, 65.0f, 46.0f) == 0);
+  assert(pulse.observe(3000, 3000, 3, 35.0f, 35.0f, 46.0f) == 0);
+  assert(pulse.observe(23000, 23000, 3, 65.0f, 65.0f, 46.0f) == 0);
+}
+
+void test_relay_pulse_counts_only_measured_cooling_across_source_changes() {
+  SupplyPulse flat;
+  assert(flat.observe(5000, 5000, 1, 35.0f, 35.0f, 46.0f) == 0);
+  assert(flat.observe(10000, 10000, 1, 65.0f, 65.0f, 46.0f) == 10000);
+  assert(flat.observe(20000, 20000, 2, 59.0f, 65.0f, 46.0f) == 10000);
+  assert(flat.observe(40000, 40000, 2, 59.0f, 59.0f, 46.0f) == 0);
+
+  SupplyPulse cooling;
+  assert(cooling.observe(5000, 5000, 1, 35.0f, 35.0f, 46.0f) == 0);
+  assert(cooling.observe(10000, 10000, 1, 65.0f, 65.0f, 46.0f) == 10000);
+  assert(cooling.observe(20000, 20000, 1, 59.0f, 59.0f, 46.0f) == 10000);
+  assert(cooling.observe(30000, 30000, 2, 68.0f, 68.0f, 46.0f) == 10000);
+  assert(cooling.observe(40000, 40000, 2, 68.0f, 68.0f, 46.0f) == 10000);
+  assert(cooling.observe(70000, 70000, 2, 68.0f, 68.0f, 46.0f) == 0);
+}
+
 void test_post_dhw_pulse_keeps_the_running_heat_pump_and_inhibits_the_boiler() {
   State state;
   update(state, {1000, 69.65f, 46.0f, 3, 200, 34.0f});
@@ -196,6 +242,9 @@ int main() {
   test_missing_supply_fails_closed_only_after_trip();
   test_invalid_max_uses_bounded_default();
   test_post_dhw_window_allows_an_early_pulse_with_a_longer_cooling_tail();
+  test_relay_pulse_requires_a_quick_supply_rise_and_cooling();
+  test_relay_pulse_does_not_join_samples_from_different_sources_or_across_gaps();
+  test_relay_pulse_counts_only_measured_cooling_across_source_changes();
   test_post_dhw_pulse_keeps_the_running_heat_pump_and_inhibits_the_boiler();
   test_post_dhw_window_never_clears_an_existing_trip();
   test_post_dhw_reverts_to_hard_stop_when_the_handover_is_no_longer_safe();

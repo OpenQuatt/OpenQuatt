@@ -15,6 +15,57 @@ inline bool post_dhw_window_open(uint64_t now_ms, uint64_t dhw_end_ms, bool acti
   return dhw_end_ms != 0 && now_ms >= dhw_end_ms && now_ms - dhw_end_ms < max_age;
 }
 
+// For relay-controlled boilers the supply probe is the only source of the pulse.
+class SupplyPulse {
+ public:
+  uint64_t observe(uint64_t now, uint64_t sample, uint32_t source_fingerprint, float supply, float guarded_supply,
+                   float max_c) {
+    if (started_ != 0 && guarded_supply <= max_c - 3.0f) *this = {};
+    if (started_ != 0) {
+      if (now - started_ >= kPostDhwMaxAgeMs) cancelled_ = true;
+      // Keep cooling already measured without counting the step between probes.
+      if (source_fingerprint != source_fingerprint_) {
+        reference_c_ += supply - last_supply_c_;
+        source_fingerprint_ = source_fingerprint;
+      }
+      last_supply_c_ = supply;
+      if (checkpoint_ == started_) reference_c_ = fmaxf(reference_c_, supply);
+      if (!cancelled_ && now - checkpoint_ >= 30000) {
+        cancelled_ = reference_c_ - supply < 5.0f;
+        reference_c_ = supply;
+        checkpoint_ = now;
+      }
+      return cancelled_ ? 0 : started_;
+    }
+    if (source_fingerprint != source_fingerprint_ || last_sample_ == 0 || sample < last_sample_ ||
+        sample - last_sample_ > 15000) {
+      source_fingerprint_ = source_fingerprint;
+      last_sample_ = sample;
+      baseline_c_ = supply;
+      return 0;
+    }
+    if (sample == last_sample_) return 0;
+    const float rise = supply - baseline_c_;
+    const float weight = static_cast<float>(sample - last_sample_) / 15000.0f;
+    last_sample_ = sample;
+    baseline_c_ += weight * rise;
+    if (rise < 15.0f || supply < max_c) return 0;
+    started_ = checkpoint_ = now;
+    reference_c_ = last_supply_c_ = supply;
+    return started_;
+  }
+
+ private:
+  uint64_t last_sample_ = 0;
+  uint64_t started_ = 0;
+  uint64_t checkpoint_ = 0;
+  float baseline_c_ = 0.0f;
+  float reference_c_ = 0.0f;
+  float last_supply_c_ = 0.0f;
+  uint32_t source_fingerprint_ = 0;
+  bool cancelled_ = false;
+};
+
 inline float clamp(float value, float minimum, float maximum) {
   if (value < minimum) return minimum;
   if (value > maximum) return maximum;

@@ -215,16 +215,17 @@ test("waterinstellingen openen sensorcorrecties in een modal", () => {
   state.systemModal = "";
 });
 
-test("de optie voor doorlopen na tapwater verschijnt alleen bij ondersteunende firmware", () => {
+test("de optie voor doorlopen bij een aanvoerpiek verschijnt alleen bij ondersteunende firmware", () => {
   assert.ok(getSettingsGroupHydrationKeys("installation").includes("postDhwRunThrough"));
   state.loadingEntities = false;
   state.entities = {};
   const unsupportedSignature = getSettingsRenderSignature();
-  assert.doesNotMatch(renderWaterSettingsFields(), /Warmtepomp laten doorlopen na tapwater/);
+  assert.doesNotMatch(renderWaterSettingsFields(), /Warmtepomp laten doorlopen bij aanvoerpiek/);
 
   state.entities.postDhwRunThrough = { value: false, state: "OFF" };
   assert.notEqual(getSettingsRenderSignature(), unsupportedSignature);
   const markup = renderWaterSettingsFields();
-  assert.match(markup, /Warmtepomp laten doorlopen na tapwater/);
-  assert.match(markup, /CV-circuit de korte aanvoerpiek veilig verdraagt/);
+  assert.match(markup, /Warmtepomp laten doorlopen bij aanvoerpiek/);
+  assert.match(markup, /OpenTherm of een aan\/uit-ketel en een verse systeemaanvoermeting/);
+  assert.match(markup, /cv-circuit de piek veilig verdraagt/);
 });

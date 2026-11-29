@@ -30,7 +30,21 @@ class Runtime {
       // the normal selected sensor can keep showing their value for much longer.
       inputs.supply_observed =
           isfinite(inputs.supply_c) && receipt.fresh(now, local ? 7500 : 15000) && receipt.value >= -20.0f;
-      if (inputs.supply_observed) inputs.dhw_end_ms = post_dhw_end_(now, inputs.control_mode);
+      if (inputs.supply_observed && may_run_through_(inputs.control_mode)) {
+        const auto boiler_connection = id(oq_boiler_connection).current_option();
+        if (boiler_connection == "R1" && isfinite(inputs.configured_max_c)) {
+          const float latest_c = receipt.value + offset_c;
+          const float guarded_c = fmaxf(inputs.supply_c, latest_c);
+          const uint32_t fingerprint = id(oq_water_supply_temp_current_source_fingerprint);
+          inputs.dhw_end_ms = supply_pulse_.observe(now, receipt.received_ms, fingerprint, latest_c, guarded_c,
+                                                    inputs.configured_max_c);
+        } else {
+          supply_pulse_ = {};
+          if (boiler_connection == "OpenTherm") inputs.dhw_end_ms = post_dhw_end_(now);
+        }
+      } else {
+        supply_pulse_ = {};
+      }
       if (inputs.supply_observed && (inputs.dhw_end_ms != 0 || state_.post_dhw_active || state_.awaiting_supply ||
                                      state_.awaiting_heat_pump_water)) {
         // Check the newest receipt as well as the last selected update. The
@@ -46,6 +60,8 @@ class Runtime {
         const float flow = oq_sensor_source::runtime().circulation_flow_lph(now, mismatch_threshold_lph);
         inputs.running_heat_pumps &= applied == guard_units_ && std::isfinite(flow) && flow >= minimum_flow_lph;
       }
+    } else {
+      supply_pulse_ = {};
     }
 #else
     (void)minimum_flow_lph;
@@ -62,12 +78,14 @@ class Runtime {
 
  private:
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
-  uint64_t post_dhw_end_(uint64_t now, int cm) const {
-    if (!id(oq_post_dhw_run_through).state || (cm != 2 && cm != 3) || id(oq_heat_mode_code) != 0 ||
-        id(oq_strategy_output_source_code) != 3 || id(oq_commissioning_active) || id(oq_runtime_polling_paused).state ||
-        id(oq_lowflow_fault_active) || !id(oq_aux_heat_source_present).state || !id(oq_otb_link_available_state) ||
-        id(oq_boiler_connection).current_option() != "OpenTherm")
-      return 0;
+  static bool may_run_through_(int cm) {
+    return id(oq_post_dhw_run_through).state && (cm == 2 || cm == 3) && id(oq_heat_mode_code) == 0 &&
+           id(oq_strategy_output_source_code) == 3 && !id(oq_commissioning_active) &&
+           !id(oq_runtime_polling_paused).state && !id(oq_lowflow_fault_active) && id(oq_aux_heat_source_present).state;
+  }
+
+  uint64_t post_dhw_end_(uint64_t now) const {
+    if (!id(oq_otb_link_available_state)) return 0;
     const auto status = oq_otb::telemetry_state.field_receipt(oq_otb::FIELD_STATUS);
     // Fault, flame, or diagnostic indication invalidate the handover.
     if ((status.value & 0x0049U) != 0) return 0;
@@ -118,6 +136,7 @@ class Runtime {
 
   // Keep reading the affected circuits after a stop to require their own recovery.
   uint8_t guard_units_ = 0;
+  oq_thermal_limits::SupplyPulse supply_pulse_{};
 #endif
 
   oq_thermal_limits::State state_{};
