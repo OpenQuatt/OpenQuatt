@@ -18,17 +18,20 @@ int main() {
   assert(oq_energy::ratio_or_nan(1.0f, 0.01f, 0.01f) == 100.0f);
   assert(oq_energy::ratio_or_nan(4.0f, 2.0f, 0.01f) == 2.0f);
 
+  using oq_odu::Variant;
+  const auto legacy_power = [](const oq_energy::HpElectricalInputs& input) {
+    return oq_energy::hp_input_power_for_variant(Variant::V1_5, input, {}).watts;
+  };
   const oq_energy::HpElectricalInputs idle{NAN, NAN, NAN, false, false, NAN, false, false};
   const oq_energy::HpElectricalInputs nominal{230.0f, 2.0f, 50.0f, true, true, 60.0f, true, true};
-  assert(near(oq_energy::hp_input_power(idle), 5.150232f));
-  assert(near(oq_energy::hp_input_power(nominal), 769.8295f));
-  assert(oq_energy::hp_input_power({0.0f, 0.0f, 0.0f, false, true, 100.0f, false, false}) ==
-         oq_energy::hp_input_power({0.0f, 0.0f, 0.0f, false, false, NAN, false, false}));
-  assert(oq_energy::hp_input_power({0.0f, 0.0f, 0.0f, true, false, 100.0f, false, false}) ==
-         oq_energy::hp_input_power({0.0f, 0.0f, 0.0f, true, false, NAN, false, false}));
-  assert(oq_energy::hp_input_power({0.0f, 0.0f, 1000.0f, false, false, 0.0f, false, false}) == 0.0f);
+  assert(near(legacy_power(idle), 5.150232f));
+  assert(near(legacy_power(nominal), 769.8295f));
+  assert(legacy_power({0.0f, 0.0f, 0.0f, false, true, 100.0f, false, false}) ==
+         legacy_power({0.0f, 0.0f, 0.0f, false, false, NAN, false, false}));
+  assert(legacy_power({0.0f, 0.0f, 0.0f, true, false, 100.0f, false, false}) ==
+         legacy_power({0.0f, 0.0f, 0.0f, true, false, NAN, false, false}));
+  assert(legacy_power({0.0f, 0.0f, 1000.0f, false, false, 0.0f, false, false}) == 0.0f);
 
-  using oq_odu::Variant;
   const oq_energy::HpElectricalFreshness fresh{true, 1000U, 100U, 950U, 950U, 950U, 950U, 950U};
   const oq_energy::HpElectricalInputs v2_nominal{230.0f, 2.0f, 500.0f, true, true, 30.0f, false, false};
   const auto v2_old = oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_OLD_MODEL, v2_nominal, fresh);

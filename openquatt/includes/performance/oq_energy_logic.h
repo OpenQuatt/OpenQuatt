@@ -69,13 +69,27 @@ inline float value_or_zero(float value) { return isnan(value) ? 0.0f : value; }
 
 inline float nonnegative(float value) { return value < 0.0f ? 0.0f : value; }
 
-inline float hp_input_power(const HpElectricalInputs& in) {
-  const float power_w = 5.150232354845286f +
-                        (value_or_zero(in.voltage_v) * value_or_zero(in.current_a) * 1.1240096401010435f) +
-                        (value_or_zero(in.fan_speed) * -0.04858859969715763f) +
-                        (in.pump_relay_known && in.pump_relay_running ? value_or_zero(in.pump_power_w) : 0.0f) +
-                        (in.bottom_plate_heater ? 150.06430841218332f : 0.0f) + (in.crankcase_heater ? 40.0f : 0.0f);
-  return nonnegative(power_w);
+struct HpElectricalCoefficients {
+  float standby_w;
+  float compressor_factor;
+  float fan_factor;
+  float bottom_plate_w;
+  float crankcase_w;
+};
+
+inline constexpr HpElectricalCoefficients kV1ElectricalCoefficients{5.150232354845286f, 1.1240096401010435f,
+                                                                    -0.04858859969715763f, 150.06430841218332f, 40.0f};
+
+// On V2, R2108 bit 2 switches the 140 W bottom plate and 140 W drain pan heaters together.
+inline constexpr HpElectricalCoefficients kV2ElectricalCoefficients{5.93f, 1.02579f, -0.0133119f, 280.0f, 33.62f};
+
+inline float hp_input_power(const HpElectricalInputs& in, const HpElectricalCoefficients& coefficients) {
+  return coefficients.standby_w +
+         (value_or_zero(in.voltage_v) * value_or_zero(in.current_a) * coefficients.compressor_factor) +
+         (value_or_zero(in.fan_speed) * coefficients.fan_factor) +
+         (in.pump_relay_known && in.pump_relay_running ? value_or_zero(in.pump_power_w) : 0.0f) +
+         (in.bottom_plate_heater ? coefficients.bottom_plate_w : 0.0f) +
+         (in.crankcase_heater ? coefficients.crankcase_w : 0.0f);
 }
 
 inline bool measurement_fresh(uint32_t now_ms, uint32_t updated_ms, uint32_t stale_ms) {
@@ -85,7 +99,7 @@ inline bool measurement_fresh(uint32_t now_ms, uint32_t updated_ms, uint32_t sta
 inline HpInputPowerEstimate hp_input_power_for_variant(oq_odu::Variant variant, const HpElectricalInputs& in,
                                                        const HpElectricalFreshness& freshness) {
   if (variant == oq_odu::Variant::V1 || variant == oq_odu::Variant::V1_5) {
-    return {hp_input_power(in), HpInputPowerStatus::LEGACY_ESTIMATED};
+    return {nonnegative(hp_input_power(in, kV1ElectricalCoefficients)), HpInputPowerStatus::LEGACY_ESTIMATED};
   }
   if (variant != oq_odu::Variant::V2_OLD_MODEL && variant != oq_odu::Variant::V2_NEW_MODEL) {
     return {NAN, HpInputPowerStatus::UNKNOWN_VARIANT};
@@ -99,17 +113,23 @@ inline HpInputPowerEstimate hp_input_power_for_variant(oq_odu::Variant variant, 
   const bool current_valid = fresh(freshness.current_updated_ms) && isfinite(in.current_a) && in.current_a >= 0.0f;
   const bool fan_valid = fresh(freshness.fan_updated_ms) && isfinite(in.fan_speed) && in.fan_speed >= 0.0f;
   const bool status_valid = fresh(freshness.status_updated_ms);
-  const bool pump_running = status_valid && in.pump_relay_known && in.pump_relay_running;
+  const bool relay_valid = status_valid && in.pump_relay_known;
   const bool pump_valid = fresh(freshness.pump_updated_ms) && isfinite(in.pump_power_w) && in.pump_power_w >= 0.0f;
 
-  // V2 switches the 140 W bottom plate and 140 W drain pan heaters together via R2108 bit 2.
-  const float power_w =
-      5.93f + (voltage_valid && current_valid ? 1.02579f * in.voltage_v * in.current_a : 0.0f) +
-      (fan_valid ? in.fan_speed * -0.0133119f : 0.0f) + (pump_running && pump_valid ? in.pump_power_w : 0.0f) +
-      (status_valid && in.bottom_plate_heater ? 280.0f : 0.0f) + (status_valid && in.crankcase_heater ? 33.62f : 0.0f);
+  const HpElectricalInputs qualified{
+      voltage_valid ? in.voltage_v : 0.0f,
+      current_valid ? in.current_a : 0.0f,
+      fan_valid ? in.fan_speed : 0.0f,
+      relay_valid,
+      in.pump_relay_running,
+      pump_valid ? in.pump_power_w : 0.0f,
+      status_valid && in.bottom_plate_heater,
+      status_valid && in.crankcase_heater,
+  };
+  const float power_w = hp_input_power(qualified, kV2ElectricalCoefficients);
   if (!isfinite(power_w)) return {};
-  const bool complete = voltage_valid && current_valid && fan_valid && status_valid && in.pump_relay_known &&
-                        (!pump_running || pump_valid);
+  const bool complete =
+      voltage_valid && current_valid && fan_valid && relay_valid && (!in.pump_relay_running || pump_valid);
   return {nonnegative(power_w), complete ? HpInputPowerStatus::V2_ESTIMATED : HpInputPowerStatus::V2_PARTIAL};
 }
 
