@@ -43,9 +43,14 @@ Voorbeelden:
 ### Elektrisch vermogen
 
 Het elektrische vermogen is een schatting op basis van spanning, stroom en
-ventilatorsnelheid. De circulatiepomp telt mee via de pompfeedback wanneer het
-pomprelais actief is. Ingeschakelde verwarmingen voegen per buitenunit het
-volgende toe:
+ventilatorsnelheid. De circulatiepomp telt mee vanaf 4 W geldige pompfeedback
+wanneer het pomprelais actief is. Bij een online, herkende V2 toont het
+overzicht ook een deelschatting als meetwaarden ontbreken. Het telt dan het
+basisverbruik van 5,93 W per buitenunit en de beschikbare bijdragen op.
+Voor de elektrische vermogensbegrenzing, energietellers en COP/EER blijft
+een volledige V2-schatting vereist.
+
+Ingeschakelde verwarmingen voegen per buitenunit het volgende toe:
 
 | Buitenunit | Bodemplaat-/afvoerverwarming | Carterverwarming |
 | --- | ---: | ---: |

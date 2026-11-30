@@ -28,12 +28,14 @@ int main() {
          oq_energy::hp_input_power({0.0f, 0.0f, 0.0f, true, false, NAN, false, false}));
   assert(oq_energy::hp_input_power({0.0f, 0.0f, 1000.0f, false, false, 0.0f, false, false}) == 0.0f);
 
+  using oq_odu::Variant;
+  const oq_energy::HpElectricalFreshness fresh{true, 1000U, 100U, 950U, 950U, 950U, 950U, 950U};
   const oq_energy::HpElectricalInputs v2_nominal{230.0f, 2.0f, 500.0f, true, true, 30.0f, false, false};
-  const auto v2_old = oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_OLD_MODEL, v2_nominal, true);
-  const auto v2_new = oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, v2_nominal, true);
+  const auto v2_old = oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_OLD_MODEL, v2_nominal, fresh);
+  const auto v2_new = oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, v2_nominal, fresh);
   assert(v2_old.status == oq_energy::HpInputPowerStatus::V2_ESTIMATED);
   assert(std::string(oq_energy::hp_input_power_status_name(v2_old.status)) == "v2_estimated");
-  assert(v2_old.available() && near(v2_old.watts, 501.13745f, 0.002f));
+  assert(v2_old.validated() && near(v2_old.watts, 501.13745f, 0.002f));
   assert(v2_old.watts == v2_new.watts);
   const struct {
     oq_odu::Variant variant;
@@ -46,41 +48,70 @@ int main() {
       {oq_odu::Variant::V2_NEW_MODEL, 280.0f, 33.62f},
   };
   for (const auto& test : heater_cases) {
-    const float baseline = oq_energy::hp_input_power_for_variant(test.variant, v2_nominal, true).watts;
+    const float baseline = oq_energy::hp_input_power_for_variant(test.variant, v2_nominal, fresh).watts;
     auto heaters = v2_nominal;
     heaters.bottom_plate_heater = true;
-    assert(near(oq_energy::hp_input_power_for_variant(test.variant, heaters, true).watts - baseline,
+    assert(near(oq_energy::hp_input_power_for_variant(test.variant, heaters, fresh).watts - baseline,
                 test.bottom_plate_w, 0.002f));
     heaters.crankcase_heater = true;
-    assert(near(oq_energy::hp_input_power_for_variant(test.variant, heaters, true).watts - baseline,
+    assert(near(oq_energy::hp_input_power_for_variant(test.variant, heaters, fresh).watts - baseline,
                 test.bottom_plate_w + test.crankcase_w, 0.002f));
     heaters.bottom_plate_heater = false;
-    assert(near(oq_energy::hp_input_power_for_variant(test.variant, heaters, true).watts - baseline, test.crankcase_w,
+    assert(near(oq_energy::hp_input_power_for_variant(test.variant, heaters, fresh).watts - baseline, test.crankcase_w,
                 0.002f));
   }
-  assert(oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_OLD_MODEL, v2_nominal, false).status ==
-         oq_energy::HpInputPowerStatus::INVALID_OR_STALE);
-  assert(oq_energy::hp_input_power_for_variant(oq_odu::Variant::UNKNOWN, v2_nominal, true).status ==
-         oq_energy::HpInputPowerStatus::UNKNOWN_VARIANT);
+  const auto expect_partial = [](const oq_energy::HpInputPowerEstimate& estimate, float watts) {
+    assert(estimate.status == oq_energy::HpInputPowerStatus::V2_PARTIAL);
+    assert(!estimate.validated());
+    assert(near(estimate.watts, watts));
+  };
+  const auto estimate = [](const oq_energy::HpElectricalInputs& inputs,
+                           const oq_energy::HpElectricalFreshness& evidence) {
+    return oq_energy::hp_input_power_for_variant(Variant::V2_NEW_MODEL, inputs, evidence);
+  };
+  const auto unknown = oq_energy::hp_input_power_for_variant(Variant::UNKNOWN, v2_nominal, fresh);
+  assert(unknown.status == oq_energy::HpInputPowerStatus::UNKNOWN_VARIANT && isnan(unknown.watts));
+
+  auto v2_standby = idle;
+  v2_standby.pump_relay_known = true;
+  v2_standby.pump_relay_running = true;
+  expect_partial(estimate(v2_standby, fresh), 5.93f);
+  v2_standby.pump_power_w = 4.0f;
+  expect_partial(estimate(v2_standby, fresh), 9.93f);
+  v2_standby.voltage_v = 230.0f;
+  v2_standby.current_a = 0.0f;
+  v2_standby.fan_speed = 0.0f;
+  assert(estimate(v2_standby, fresh).validated());
+  assert(near(estimate(v2_standby, fresh).watts, 9.93f));
+
+  auto stale = fresh;
+  stale.current_updated_ms = 899U;
+  expect_partial(estimate(v2_nominal, stale), 5.93f + 30.0f - 500.0f * 0.0133119f);
+  stale = fresh;
+  stale.pump_updated_ms = 0U;
+  expect_partial(estimate(v2_nominal, stale), v2_new.watts - 30.0f);
+  v2_standby.pump_relay_running = false;
+  assert(estimate(v2_standby, stale).validated());
+  assert(near(estimate(v2_standby, stale).watts, 5.93f));
+
+  auto heater_on = v2_nominal;
+  heater_on.bottom_plate_heater = true;
+  heater_on.crankcase_heater = true;
+  stale = fresh;
+  stale.status_updated_ms = 899U;
+  expect_partial(estimate(heater_on, stale), v2_new.watts - 30.0f);
+
   auto invalid_v2 = v2_nominal;
   invalid_v2.voltage_v = 0.0f;
-  assert(!oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, invalid_v2, true).available());
+  expect_partial(estimate(invalid_v2, fresh), 5.93f + 30.0f - 500.0f * 0.0133119f);
   invalid_v2 = v2_nominal;
   invalid_v2.pump_power_w = NAN;
-  assert(!oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, invalid_v2, true).available());
-  invalid_v2.pump_relay_running = false;
-  assert(oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, invalid_v2, true).available());
+  expect_partial(estimate(invalid_v2, fresh), v2_new.watts - 30.0f);
 
-  oq_energy::HpElectricalFreshness freshness{true, 1000U, 100U, 950U, 950U, 950U, 950U, 950U};
-  assert(oq_energy::v2_input_telemetry_fresh(freshness, true));
-  freshness.fan_updated_ms = 899U;
-  assert(!oq_energy::v2_input_telemetry_fresh(freshness, true));
-  freshness.fan_updated_ms = 950U;
-  freshness.pump_updated_ms = 0U;
-  assert(oq_energy::v2_input_telemetry_fresh(freshness, false));
-  assert(!oq_energy::v2_input_telemetry_fresh(freshness, true));
-  freshness.online = false;
-  assert(!oq_energy::v2_input_telemetry_fresh(freshness, false));
+  auto offline = fresh;
+  offline.online = false;
+  const auto unavailable = estimate(v2_nominal, offline);
+  assert(unavailable.status == oq_energy::HpInputPowerStatus::INVALID_OR_STALE && isnan(unavailable.watts));
   assert(oq_energy::measurement_fresh(5U, UINT32_MAX - 4U, 10U));
 
   assert(near(oq_energy::hydronic_heat_power(20.0f, 25.0f, 360.0f, 4186.0f), 2093.0f));

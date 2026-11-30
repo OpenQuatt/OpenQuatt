@@ -19,6 +19,7 @@ const {
   mergeEnergyHistoryRecordIntoBucket,
   parseEnergyHistoryHourLine,
   renderOverviewEnergyColumn,
+  renderOverviewEnergyRow,
   renderEnergyHistoryPeriodControl,
 } = await import("../js/src/views/energy.js");
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
@@ -67,6 +68,30 @@ test("Cumulatief bevat de energieteller-reset en hydrateert de knop", () => {
     assert.match(markup, /data-oq-action="open-energy-counter-reset-confirm"/);
     assert.match(markup, /Tellers resetten/);
     assert.ok(getEnergyViewEntityKeys().includes("resetCumulativeEnergyCounters"));
+  } finally {
+    state.entities = previousEntities;
+  }
+});
+
+test("live EER respects unavailable firmware measurements", () => {
+  const previousEntities = state.entities;
+  state.entities = {
+    totalCoolingPower: { value: 2400, state: "2400 W" },
+    totalPower: { value: 12, state: "12 W" },
+    coolingPowerInput: { state: "NA" },
+    totalEer: { state: "NA" },
+  };
+  const renderEer = () => renderOverviewEnergyRow(["energy.rowCopEer", "totalEer"]);
+  try {
+    assert.match(renderEer(), /<strong>NA<[/]strong>/);
+    state.entities.coolingPowerInput = { value: 600, state: "600 W" };
+    assert.match(renderEer(), /<strong>NA<[/]strong>/);
+    delete state.entities.totalEer;
+    assert.match(renderEer(), /<strong>4[,.]0<[/]strong>/);
+    state.entities.coolingPowerInput = { state: "NA" };
+    assert.equal(renderEer(), "");
+    delete state.entities.coolingPowerInput;
+    assert.match(renderEer(), /<strong>200[,.]0<[/]strong>/);
   } finally {
     state.entities = previousEntities;
   }

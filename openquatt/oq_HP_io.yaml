@@ -1428,7 +1428,7 @@ sensor:
     accuracy_decimals: 2
     update_interval: 10s
     lambda: |-
-      // Select the estimator only after per-ODU identity and input quality are known.
+      // Select the estimator after the per-ODU identity is confirmed.
       // Decode R2137 from the same raw sample whose timestamp qualifies it.
       // The separately published pump-power entity updates on its own schedule
       // and must not make an older derived value appear fresh after a fault.
@@ -1453,21 +1453,26 @@ sensor:
           id(${hp_id}_odu_generation_detection_complete),
           id(${hp_id}_generation_variant_code));
       const uint32_t now_ms = millis();
-      const bool v2_fresh = oq_energy::v2_input_telemetry_fresh(
-          {
-              id(${hp_id}_is_online),
-              now_ms,
-              static_cast<uint32_t>(${oq_power_measurement_stale_s}) * 1000UL,
-              id(${hp_id}_voltage_last_update_ms),
-              id(${hp_id}_current_last_update_ms),
-              id(${hp_id}_fan_speed_last_update_ms),
-              id(${hp_id}_status_2108_last_update_ms),
-              id(${hp_id}_pump_feedback_last_update_ms),
-          },
-          inputs.pump_relay_running);
-      const auto estimate = oq_energy::hp_input_power_for_variant(variant, inputs, v2_fresh);
+      const oq_energy::HpElectricalFreshness freshness{
+          id(${hp_id}_is_online),
+          now_ms,
+          static_cast<uint32_t>(${oq_power_measurement_stale_s}) * 1000UL,
+          id(${hp_id}_voltage_last_update_ms),
+          id(${hp_id}_current_last_update_ms),
+          id(${hp_id}_fan_speed_last_update_ms),
+          id(${hp_id}_status_2108_last_update_ms),
+          id(${hp_id}_pump_feedback_last_update_ms),
+      };
+      const auto estimate = oq_energy::hp_input_power_for_variant(variant, inputs, freshness);
       id(${hp_id}_power_input_status_code) = static_cast<int>(estimate.status);
+      id(${hp_id}_validated_power_input).publish_state(estimate.validated() ? estimate.watts : NAN);
       return estimate.watts;
+
+  - platform: template
+    id: ${hp_id}_validated_power_input
+    internal: true
+    unit_of_measurement: "W"
+    update_interval: never
 
   - platform: template
     id: ${hp_id}_heat_power
@@ -1507,7 +1512,7 @@ sensor:
       const float output = oq_energy_runtime::heating_cop_output(
           oq_sources::${hp_id}, operating, id(${hp_id}_water_in_temp_offset).state,
           id(${hp_id}_water_out_temp_offset).state, id(flow_rate_selected).state, ${oq_water_cp_j_per_kgk});
-      return oq_energy::heating_cop_or_nan(output, id(${hp_id}_power_input).state, 5.0f, operating);
+      return oq_energy::heating_cop_or_nan(output, id(${hp_id}_validated_power_input).state, 5.0f, operating);
 
   - platform: template
     id: ${hp_id}_eer
@@ -1517,7 +1522,7 @@ sensor:
     accuracy_decimals: 2
     update_interval: 10s
     lambda: |-
-      return oq_energy::instant_ratio_or_nan(id(${hp_id}_cooling_power).state, id(${hp_id}_power_input).state, 5.0f);
+      return oq_energy::instant_ratio_or_nan(id(${hp_id}_cooling_power).state, id(${hp_id}_validated_power_input).state, 5.0f);
 
   # Internal raw diagnostic words. We keep these hidden and derive the compact
   # diagnostics we actually use from them instead of exposing dozens of

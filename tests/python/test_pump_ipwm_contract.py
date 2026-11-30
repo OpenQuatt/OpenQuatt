@@ -54,7 +54,7 @@ class PumpIpwmContractTest(unittest.TestCase):
         self.assertNotIn("* 10.0f", cic)
 
     def test_r2137_has_one_fixed_power_mapping(self) -> None:
-        self.assertIn("raw >= 50U && raw <= 750U", PUMP_IPWM_HEADER)
+        self.assertIn("raw >= 40U && raw <= 750U", PUMP_IPWM_HEADER)
         self.assertIn("result.power_valid = true", PUMP_IPWM_HEADER)
         self.assertIn("result.power_w = static_cast<float>(raw) * 0.1F", PUMP_IPWM_HEADER)
         self.assertNotIn("Profile", PUMP_IPWM_HEADER)

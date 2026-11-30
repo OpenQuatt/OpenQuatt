@@ -133,11 +133,12 @@ export { hasEntity } from "./entity-store.js";
   export function getDerivedEfficiencyValue(key) {
     const normalized = String(key || "");
     if (normalized === "totalEer") {
+      if (hasEntity(normalized)) return getEntityNumericValue(normalized);
       const output = getEntityNumericValue("totalCoolingPower");
-      const input = getEntityNumericValue("coolingPowerInput");
-      const fallbackInput = Number.isNaN(input) ? getEntityNumericValue("totalPower") : input;
-      return (!Number.isNaN(output) && !Number.isNaN(fallbackInput) && fallbackInput >= 5.0)
-        ? output / fallbackInput
+      const inputKey = hasEntity("coolingPowerInput") ? "coolingPowerInput" : "totalPower";
+      const input = getEntityNumericValue(inputKey);
+      return (!Number.isNaN(output) && !Number.isNaN(input) && input >= 5.0)
+        ? output / input
         : NaN;
     }
     if (normalized === "totalCop") {

@@ -34,6 +34,7 @@ enum class HpInputPowerStatus : uint8_t {
   V2_ESTIMATED = 1,
   INVALID_OR_STALE = 2,
   UNKNOWN_VARIANT = 3,
+  V2_PARTIAL = 4,
 };
 
 inline const char* hp_input_power_status_name(HpInputPowerStatus status) {
@@ -46,6 +47,8 @@ inline const char* hp_input_power_status_name(HpInputPowerStatus status) {
       return "invalid_or_stale";
     case HpInputPowerStatus::UNKNOWN_VARIANT:
       return "unknown_variant";
+    case HpInputPowerStatus::V2_PARTIAL:
+      return "v2_partial";
     default:
       return "invalid_status";
   }
@@ -55,7 +58,8 @@ struct HpInputPowerEstimate {
   float watts{NAN};
   HpInputPowerStatus status{HpInputPowerStatus::INVALID_OR_STALE};
 
-  bool available() const {
+  // Consumers that require a complete estimate use this check before reading watts.
+  bool validated() const {
     return (status == HpInputPowerStatus::LEGACY_ESTIMATED || status == HpInputPowerStatus::V2_ESTIMATED) &&
            isfinite(watts);
   }
@@ -78,34 +82,35 @@ inline bool measurement_fresh(uint32_t now_ms, uint32_t updated_ms, uint32_t sta
   return updated_ms != 0U && static_cast<uint32_t>(now_ms - updated_ms) <= stale_ms;
 }
 
-inline bool v2_input_telemetry_fresh(const HpElectricalFreshness& freshness, bool pump_running) {
-  return freshness.online && measurement_fresh(freshness.now_ms, freshness.voltage_updated_ms, freshness.stale_ms) &&
-         measurement_fresh(freshness.now_ms, freshness.current_updated_ms, freshness.stale_ms) &&
-         measurement_fresh(freshness.now_ms, freshness.fan_updated_ms, freshness.stale_ms) &&
-         measurement_fresh(freshness.now_ms, freshness.status_updated_ms, freshness.stale_ms) &&
-         (!pump_running || measurement_fresh(freshness.now_ms, freshness.pump_updated_ms, freshness.stale_ms));
-}
-
 inline HpInputPowerEstimate hp_input_power_for_variant(oq_odu::Variant variant, const HpElectricalInputs& in,
-                                                       bool v2_telemetry_fresh) {
+                                                       const HpElectricalFreshness& freshness) {
   if (variant == oq_odu::Variant::V1 || variant == oq_odu::Variant::V1_5) {
     return {hp_input_power(in), HpInputPowerStatus::LEGACY_ESTIMATED};
   }
   if (variant != oq_odu::Variant::V2_OLD_MODEL && variant != oq_odu::Variant::V2_NEW_MODEL) {
     return {NAN, HpInputPowerStatus::UNKNOWN_VARIANT};
   }
-  if (!v2_telemetry_fresh || !in.pump_relay_known || !isfinite(in.voltage_v) || in.voltage_v <= 0.0f ||
-      !isfinite(in.current_a) || in.current_a < 0.0f || !isfinite(in.fan_speed) || in.fan_speed < 0.0f ||
-      (in.pump_relay_running && (!isfinite(in.pump_power_w) || in.pump_power_w < 0.0f))) {
-    return {};
-  }
+  if (!freshness.online) return {};
+
+  const auto fresh = [&](uint32_t updated_ms) {
+    return measurement_fresh(freshness.now_ms, updated_ms, freshness.stale_ms);
+  };
+  const bool voltage_valid = fresh(freshness.voltage_updated_ms) && isfinite(in.voltage_v) && in.voltage_v > 0.0f;
+  const bool current_valid = fresh(freshness.current_updated_ms) && isfinite(in.current_a) && in.current_a >= 0.0f;
+  const bool fan_valid = fresh(freshness.fan_updated_ms) && isfinite(in.fan_speed) && in.fan_speed >= 0.0f;
+  const bool status_valid = fresh(freshness.status_updated_ms);
+  const bool pump_running = status_valid && in.pump_relay_known && in.pump_relay_running;
+  const bool pump_valid = fresh(freshness.pump_updated_ms) && isfinite(in.pump_power_w) && in.pump_power_w >= 0.0f;
 
   // V2 switches the 140 W bottom plate and 140 W drain pan heaters together via R2108 bit 2.
-  const float power_w = 5.93f + 1.02579f * in.voltage_v * in.current_a + (in.fan_speed * -0.0133119f) +
-                        (in.pump_relay_running ? in.pump_power_w : 0.0f) + (in.bottom_plate_heater ? 280.0f : 0.0f) +
-                        (in.crankcase_heater ? 33.62f : 0.0f);
+  const float power_w =
+      5.93f + (voltage_valid && current_valid ? 1.02579f * in.voltage_v * in.current_a : 0.0f) +
+      (fan_valid ? in.fan_speed * -0.0133119f : 0.0f) + (pump_running && pump_valid ? in.pump_power_w : 0.0f) +
+      (status_valid && in.bottom_plate_heater ? 280.0f : 0.0f) + (status_valid && in.crankcase_heater ? 33.62f : 0.0f);
   if (!isfinite(power_w)) return {};
-  return {nonnegative(power_w), HpInputPowerStatus::V2_ESTIMATED};
+  const bool complete = voltage_valid && current_valid && fan_valid && status_valid && in.pump_relay_known &&
+                        (!pump_running || pump_valid);
+  return {nonnegative(power_w), complete ? HpInputPowerStatus::V2_ESTIMATED : HpInputPowerStatus::V2_PARTIAL};
 }
 
 // Signed thermal transfer to water. Callers decide whether operating mode and
