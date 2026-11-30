@@ -53,6 +53,7 @@ PAGES = [
     Page(PurePosixPath("docs/web-app/instellingen.md"), PurePosixPath("web-app/instellingen.html"), "Instellingen aanpassen", "Handleiding", "Instellingen aanpassen in OpenQuatt."),
     Page(PurePosixPath("docs/web-app/bronnen.md"), PurePosixPath("web-app/bronnen.html"), "Bronnen en integraties", "Handleiding", "Bronnen en integraties in OpenQuatt."),
     Page(PurePosixPath("docs/web-app/energie.md"), PurePosixPath("web-app/energie.html"), "Energie en resultaten", "Handleiding", "Energie en resultaten in OpenQuatt."),
+    Page(PurePosixPath("docs/web-app/cic-historie.md"), PurePosixPath("web-app/cic-historie.html"), "CiC-historie overzetten", "Handleiding", "Dagtotalen uit Quatt Insights overzetten naar OpenQuatt."),
     Page(PurePosixPath("docs/web-app/diagnose.md"), PurePosixPath("web-app/diagnose.html"), "Diagnose en logboeken", "Handleiding", "Diagnose en logboeken in OpenQuatt."),
     Page(PurePosixPath("docs/web-app/onderhoud.md"), PurePosixPath("web-app/onderhoud.html"), "Updates en backups", "Handleiding", "Updates en backups in OpenQuatt."),
     Page(PurePosixPath("docs/web-app/privacy.md"), PurePosixPath("web-app/privacy.html"), "Gegevens delen en privacy", "Handleiding", "Kiezen welke gegevens je deelt en de keuze controleren."),
@@ -91,7 +92,7 @@ PAGE_BY_SOURCE = {page.source: page for page in PAGES}
 SIDEBAR_GROUPS = [
     ("Aan de slag", "", [PurePosixPath("README.md"), PurePosixPath("docs/q-edition.md"), PurePosixPath("docs/web-app/quick-start.md")]),
     ("Dagelijks gebruik", "", [PurePosixPath("docs/dagelijks/controleren.md"), PurePosixPath("docs/dagelijks/verwarmen.md"), PurePosixPath("docs/dagelijks/koelen.md"), PurePosixPath("docs/chill.md")]),
-    ("Web-app", "", [PurePosixPath("docs/web-app.md"), PurePosixPath("docs/web-app/instellingen.md"), PurePosixPath("docs/web-app/leren.md"), PurePosixPath("docs/web-app/bronnen.md"), PurePosixPath("docs/web-app/energie.md"), PurePosixPath("docs/web-app/privacy.md")]),
+    ("Web-app", "", [PurePosixPath("docs/web-app.md"), PurePosixPath("docs/web-app/instellingen.md"), PurePosixPath("docs/web-app/leren.md"), PurePosixPath("docs/web-app/bronnen.md"), PurePosixPath("docs/web-app/energie.md"), PurePosixPath("docs/web-app/cic-historie.md"), PurePosixPath("docs/web-app/privacy.md")]),
     ("Home Assistant", "", [PurePosixPath("docs/dashboard/README.md"), PurePosixPath("docs/dashboard/koppelen.md"), PurePosixPath("docs/dashboard/installation.md"), PurePosixPath("docs/dashboard/dashboard.md"), PurePosixPath("docs/dashboard/dynamic-sources.md"), PurePosixPath("docs/dashboard/cooling.md")]),
     ("Homey", "", [PurePosixPath("docs/homey.md")]),
     ("Onderhoud en problemen", "", [PurePosixPath("docs/problemen-oplossen.md"), PurePosixPath("docs/web-app/diagnose.md"), PurePosixPath("docs/web-app/onderhoud.md"), PurePosixPath("docs/web-app/herstel.md")]),

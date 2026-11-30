@@ -26,6 +26,8 @@ De bestaande ESPHome-tellers voor totaal, verwarmen en koelen blijven behouden. 
 
 Voor COP in Resultaten wordt elektrisch verwarmen berekend als totaal min koelen, ook voor opgeslagen historie. Hiermee telt eerder niet-toegerekende pomp/standby mee zonder de opgeslagen gegevens te wijzigen. Achteraf is niet betrouwbaar te bepalen welk deel daarvan bij koelen hoorde.
 
+Wil je eerdere dagtotalen uit de Quatt-app meenemen? Zie [CiC-historie overzetten](cic-historie.md) voor de download en importstappen.
+
 ## Energie
 
 `Energie` geeft inzicht in vermogen en rendement. Gebruik dit vooral om richting te krijgen, niet als gecertificeerde energiemeter.
@@ -41,9 +43,14 @@ Voorbeelden:
 ### Elektrisch vermogen
 
 Het elektrische vermogen is een schatting op basis van spanning, stroom en
-ventilatorsnelheid. De circulatiepomp telt mee via de pompfeedback wanneer het
-pomprelais actief is. Ingeschakelde verwarmingen voegen per buitenunit het
-volgende toe:
+ventilatorsnelheid. De circulatiepomp telt mee vanaf 4 W geldige pompfeedback
+wanneer het pomprelais actief is. V1.x en V2 gebruiken de laatst ontvangen
+meetwaarden en vullen ontbrekende waarden met nul in. Tot de buitenunit
+is herkend toont het elektrisch vermogen 0 W. De vermogensbegrenzing,
+energietellers, overzichtstrend en COP/EER gebruiken voor V2 een geldige
+meting.
+
+Ingeschakelde verwarmingen voegen per buitenunit het volgende toe:
 
 | Buitenunit | Bodemplaat-/afvoerverwarming | Carterverwarming |
 | --- | ---: | ---: |

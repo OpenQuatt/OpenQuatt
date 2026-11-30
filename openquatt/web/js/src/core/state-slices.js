@@ -65,6 +65,7 @@ export function createHistoryState(trendWindowHours) {
     settingsStorageAdvancedOpen: false,
     settingsStorageDetailsOpen: false,
     settingsStoragePage: "overview",
+    settingsStorageImportLink: "",
     energyHistoryPeriodSelection: { day: "", week: "", month: "", year: "" },
   };
 }

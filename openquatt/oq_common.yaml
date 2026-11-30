@@ -918,7 +918,7 @@ script:
           const float room_sp_c = id(room_setpoint_selected).has_state() ? id(room_setpoint_selected).state : NAN;
           const float supply_c = id(water_supply_temp_selected).has_state() ? id(water_supply_temp_selected).state : NAN;
           const float flow_lph = id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
-          const float input_w = id(oq_total_power_input).has_state() ? id(oq_total_power_input).state : NAN;
+          const float input_w = id(oq_total_validated_power_input).state;
           const float supply_target_c = id(oq_strategy_active_code) == 2 ? id(oq_strategy_supply_target_temp) : NAN;
           const float phouse_request_w = id(oq_strategy_active_code) == 3 && id(oq_strategy_output_source_code) == 3
                                              ? id(oq_phouse_req_w) : NAN;

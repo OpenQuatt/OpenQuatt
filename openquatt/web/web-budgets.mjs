@@ -103,6 +103,12 @@ export const WEB_BUNDLE_BUDGETS = [
     // Defrost method dialog in NL and EN: +2,453 B raw / +868 B gzip versus dev 40dff330 (Node 24.14.1).
     // Outdoor unit ceilings below the quiet-hours slider: +1,234 B raw / +467 B gzip
     // versus dev 40dff330 (Node 24.14.1); preserves 288 B of raw headroom.
+    // Confirm frequency boundaries and keep partial ranges visible: +4,325 B raw / +1,170 B gzip versus dev 3d2ca639.
+    // Optional boiler support during defrost (settings switch and copy in both locales):
+    // +1,073 B raw versus dev 3d2ca63, measured raw 1,536,368 B (Node 24.21.0); raw headroom unchanged.
+    // Energy-history import deep link and exporter link: +1,550 B raw / +550 B gzip versus dev c2c070fc (Node 24.14.1 on macOS).
+    // Preserve the existing 121 B raw headroom.
+    // Defrost recovery switch: +955 B raw / +271 B gzip versus dev 3d2ca639 (Node 24.14.1).
     // Chill support (conditional Chill tab with unit cards, cross-section with live telemetry and
     // fan-speed buttons, a Chill settings group with discovery and pairing, both catalogues):
     // raw 1,535,295 -> 1,565,183 B (+29,888 B), gzip 436,523 -> 445,893 B (+9,370 B, +2.15%) versus dev
@@ -118,8 +124,11 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus the previous Chill build (Node 24.4.1), preserving ~75 B raw headroom.
     // Chill line on the overview (units, room and target, heat-pump help) and "for the Chill" in the
     // heat-pump summary, polled only with a configured Chill: +1,478 B raw / +568 B gzip (Node 24.4.1).
-    raw: 1_590_980,
-    gzipBaselineCeiling: 446_500,
+    // Chill branch merged with dev 4446e139: raw 1,598,750 B, gzip 455,583 B versus dev 438,724 B
+    // (+16,859 B, +3.84%; Node 24.4.1) for the whole Chill feature, wizard included. The one-time Chill
+    // migration ceiling moves to 455,900 B gzip; once merged, the regular relative limit applies again.
+    raw: 1_598_830,
+    gzipBaselineCeiling: 455_900,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -156,6 +165,8 @@ export const WEB_BUNDLE_BUDGETS = [
   // Weather charts, compass arrows and compact scenario state: +1,433 B raw / +282 B gzip (Node 24.14.1).
   // Defrost method sections and interval table: +447 B raw / +124 B gzip versus the same dev build.
   // Outdoor unit ceiling value with hint below the quiet-hours slider: +49 B raw / +9 B gzip versus dev 6d537ac1.
+  // Range thumbs and touch sizing: +562 B raw / +111 B gzip versus dev 3d2ca639.
+  // Readable boiler status pills in the light theme (#1034): +431 B raw / +87 B gzip versus dev c2c070fc.
   // Chill unit cards, power/mode/fan controls, link badges, telemetry readings and the pairing flow:
   // raw 233,608 -> 237,289 B (+3,681 B), gzip 46,749 -> 47,403 B (+654 B) versus dev 3d2ca639 (Node 24.4.1).
   // Commissioning wizard (options, checklist, flow test with progress bar, live facts): +2,600 B raw.
@@ -163,5 +174,7 @@ export const WEB_BUNDLE_BUDGETS = [
   // Collapsible Chill cards (title toggle, quick-control row with phone layouts, heating/cooling chips):
   // +1,348 B raw / +279 B gzip versus the previous Chill build (Node 24.4.1), preserving ~75 B raw headroom.
   // Notes under an overview status row (the Chill line): +105 B raw.
-  { file: "css/openquatt-app.css", raw: 241_760, gzipBaselineCeiling: 44_985 },
+  // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
+  // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
+  { file: "css/openquatt-app.css", raw: 242_775, gzipBaselineCeiling: 48_750 },
 ];

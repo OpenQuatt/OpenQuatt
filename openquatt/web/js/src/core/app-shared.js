@@ -123,8 +123,7 @@ export { hasEntity } from "./entity-store.js";
     }
     if (!total || defrostReported) return Number.NaN;
     const output = getEntityNumericValue("totalHeat");
-    const inputKey = hasEntity("heatingPowerInput") ? "heatingPowerInput" : "totalPower";
-    const input = hasEntity(inputKey) ? getEntityNumericValue(inputKey) : Number.NaN;
+    const input = getEntityNumericValue("heatingPowerInput");
     return Number.isFinite(output) && output > 0 && Number.isFinite(input) && input >= 10.0
       ? output / input
       : Number.NaN;
@@ -133,11 +132,11 @@ export { hasEntity } from "./entity-store.js";
   export function getDerivedEfficiencyValue(key) {
     const normalized = String(key || "");
     if (normalized === "totalEer") {
+      if (hasEntity(normalized)) return getEntityNumericValue(normalized);
       const output = getEntityNumericValue("totalCoolingPower");
       const input = getEntityNumericValue("coolingPowerInput");
-      const fallbackInput = Number.isNaN(input) ? getEntityNumericValue("totalPower") : input;
-      return (!Number.isNaN(output) && !Number.isNaN(fallbackInput) && fallbackInput >= 5.0)
-        ? output / fallbackInput
+      return (!Number.isNaN(output) && !Number.isNaN(input) && input >= 5.0)
+        ? output / input
         : NaN;
     }
     if (normalized === "totalCop") {

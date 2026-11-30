@@ -1096,6 +1096,30 @@
   color: #bae6fd;
 }
 
+.oq-overview-board--light .oq-overview-chip--danger {
+  border-color: rgba(220, 38, 38, 0.32);
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.oq-overview-board--light .oq-overview-chip--offline {
+  border-color: rgba(100, 116, 139, 0.32);
+  background: #f8fafc;
+  color: #475569;
+}
+
+.oq-overview-board--light .oq-overview-chip--waiting {
+  border-color: rgba(217, 119, 6, 0.36);
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.oq-overview-board--light .oq-overview-chip--dhw {
+  border-color: rgba(2, 132, 199, 0.32);
+  background: #f0f9ff;
+  color: #075985;
+}
+
 .oq-boiler-card {
   display: block;
 }
