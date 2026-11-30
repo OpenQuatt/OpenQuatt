@@ -43,15 +43,15 @@ constexpr const char* status_name(Status status) {
   return "unknown";
 }
 
-// R2137 stores tenths. Raw 50-750 means 5-75 W pump power. Known values
-// outside that running band are status/fault codes and never represent power.
+// R2137 stores tenths. Accept power feedback down to 4 W at low pump speed,
+// one percentage point below the nominal Wilo feedback band.
 constexpr DecodedFeedback decode(uint16_t raw) {
   DecodedFeedback result;
   if (raw == 0U) {
     result.status = Status::PWM_SHORT;
   } else if (raw == 20U) {
     result.status = Status::STANDBY;
-  } else if (raw >= 50U && raw <= 750U) {
+  } else if (raw >= 40U && raw <= 750U) {
     result.status = Status::RUNNING;
     result.power_valid = true;
     result.power_w = static_cast<float>(raw) * 0.1F;

@@ -13,7 +13,9 @@ void expect_status(uint16_t raw, Status expected) { assert(decode(raw).status ==
 void test_wilo_boundaries() {
   expect_status(0U, Status::PWM_SHORT);
   expect_status(20U, Status::STANDBY);
-  expect_status(40U, Status::UNKNOWN);
+  expect_status(39U, Status::UNKNOWN);
+  expect_status(40U, Status::RUNNING);
+  expect_status(49U, Status::RUNNING);
   expect_status(50U, Status::RUNNING);
   expect_status(750U, Status::RUNNING);
   expect_status(760U, Status::UNKNOWN);
@@ -30,6 +32,12 @@ void test_wilo_boundaries() {
 }
 
 void test_power_band_is_fixed_and_fault_codes_are_not_power() {
+  const DecodedFeedback low = decode(40U);
+  assert(low.power_valid);
+  assert(low.power_w == 4.0F);
+  assert(!decode(20U).power_valid);
+  assert(!decode(39U).power_valid);
+
   const DecodedFeedback running = decode(500U);
   assert(running.status == Status::RUNNING);
   assert(running.power_valid);
