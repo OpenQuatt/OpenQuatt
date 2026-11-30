@@ -1925,6 +1925,8 @@ export default {
     powerCopy: "Enter the heat output OpenQuatt may include in its calculations.",
     assistTitle: "Hybrid heating when heat pump capacity is insufficient",
     assistCopy: "Allow the auxiliary heat source to supplement the heat pumps when their available heat output cannot meet heat demand, and during a cold start from 5 to 12 °C.",
+    defrostAssistTitle: "Support during defrost",
+    defrostAssistCopy: "Start the auxiliary heat source in time when the heat pump is about to defrost, so the temperature dip is smaller. How much that helps depends on the power of the heat source. Uses extra gas or electricity. Also works when hybrid heating is off. Off by default.",
     backupTitle: "Take over when the heat pump is unavailable",
     backupCopy: "Let the heat source temporarily take over when no heat pump is safely available, also on a cold start below 5 °C. This only happens after a safe stop and valid flow, temperature and control. A brief communication dip does not count as failure.",
     boilerSectionGroup: "Basic",
@@ -2759,6 +2761,8 @@ export default {
     importBusyProgress: "Importing... ({progress}%)",
     importAction: "Import",
     importTitle: "Import history",
+    importExporterLink: "CiC Insights exporter on GitHub",
+    importUnavailable: "History import is unavailable on this installation.",
     importCopy: "Supplement missing day totals and hour detail from an OpenQuatt or Quatt export file.",
     importChoose: "Choose file",
     importClear: "Clear",
@@ -3272,6 +3276,8 @@ export default {
     minBelowMax: "The lower boundary must not exceed the upper boundary ({value} Hz).", maxAboveMin: "The upper boundary must not be below the lower boundary ({value} Hz).",
     numberOutOfRange: "{name}: choose a value from {min} to {max}.",
     frequencyExclusionDisabled: "Frequency exclusion disabled.", frequencyExclusionDisableFailed: "Frequency exclusion could not be fully disabled or confirmed.",
+    frequencyRangeChanged: "the boundaries or exclusion schedule changed. Check the setting and try again",
+    frequencyRangeBusy: "wait for the current setting to finish saving",
     timeNotConfirmed: "the controller did not confirm the configured time", setupCompleted: "Setup marked as completed.",
     quickStartReset: "Quick Start reset to the beginning. Current tuning values remain in place for now.",
     actionFailedFor: "Action failed for \"{name}\". {error}", hpActionAccepted: "Action for HP{hp} accepted; checking the result.",
@@ -4736,6 +4742,8 @@ export default {
     advancedShow: "Advanced",
   },
   frequencyExclusion: {
+    chooseLower: "Set the lower boundary to complete the range.",
+    chooseUpper: "Set the upper boundary to complete the range.",
     scope: "Apply exclusion",
     always: "Always",
     quietOnly: "Only during quiet hours",
@@ -5546,6 +5554,7 @@ export default {
   settingsControls: {
     infoAria: "Help for {title}", noExclusion: "No exclusion", invalidRange: "Invalid range",
     rangeLowerAria: "Lower range boundary", rangeUpperAria: "Upper range boundary",
+    openLowerRange: "Up to {value}", openUpperRange: "From {value}", savingRange: "Saving boundary…",
   },
   entitySync: {
     missingBulkField: "{name} is missing from the bulk response",
