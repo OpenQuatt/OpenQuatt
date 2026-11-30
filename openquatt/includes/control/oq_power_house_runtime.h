@@ -22,9 +22,8 @@
 #endif
 #include "oq_sensor_source_runtime.h"
 #include "oq_power_house_dispatch_logic.h"
-#if OQ_TOPOLOGY_DUO
 #include "../service/tasks/oq_manual_hp_logic.h"
-#endif
+#include "oq_power_house_defrost_recovery_logic.h"
 #include "oq_thermal_request_logic.h"
 #include "oq_power_house_run_extension_logic.h"
 #include "oq_warmup_runtime.h"
@@ -48,6 +47,8 @@ struct TickConfig {
   int defrost_comp_boost_steps;
   bool ot_room_temperature_fresh;
   bool ot_room_setpoint_fresh;
+  float water_cp_j_per_kgk;
+  float minimum_flow_lph;
 };
 
 class Runtime {
@@ -625,9 +626,10 @@ class Runtime {
       const auto supply = oq_sensor_source::runtime().system_supply_receipt();
       const auto pump_power = [&](float raw, uint32_t updated) {
         if (!oq_energy::measurement_fresh(now_ms, updated, kTopologyReceiptAgeMs) || !std::isfinite(raw) ||
-            raw < 50.0f || raw > 750.0f)
+            raw < 0.0f || raw > UINT16_MAX)
           return NAN;
-        return oq_pump_ipwm::decode(static_cast<uint16_t>(raw)).power_w;
+        const auto feedback = oq_pump_ipwm::decode(static_cast<uint16_t>(raw));
+        return feedback.power_valid ? feedback.power_w : NAN;
       };
       if (first.water_in.fresh(receipt_now, kTopologyReceiptAgeMs) &&
           first.flow.fresh(receipt_now, kTopologyReceiptAgeMs) &&
@@ -660,6 +662,20 @@ class Runtime {
     }
 #endif
 #endif
+    const bool recovery_measurement_allowed =
+        id(ph_defrost_recovery_enabled).state && id(oq_control_mode_code) == 2 && !oq_manual_hp::owns_control() &&
+        heating_allowed && room_inputs_valid && demand.valid && request_active && !warming && water_guard_clear &&
+        !id(oq_lowflow_fault_active) && !id(oq_outside_temp_selected_hold_active) && !hp1_oil_return &&
+        !hp2_oil_return && !hp1_candidate.link_suspect && !hp2_candidate.link_suspect && !hp1_candidate.must_stop &&
+        !hp2_candidate.must_stop && (retained_hp1 > 0 || retained_hp2 > 0);
+    // A modulation hold can temporarily raise the run-extension floor. Credit
+    // measured heat against ordinary demand without stacking another upshift.
+    const float recovery_base_w = oq_supervisory_power::limit_request_w(base_requested_w, request_limit_w);
+    const float recovery_w = this->update_defrost_recovery_(config, now_ms, recovery_measurement_allowed, retained_hp1,
+                                                            retained_hp2, recovery_base_w, room_c, setpoint_c);
+    this->defrost_recovery_extra_w_ = oq_power_house_dispatch::apply_defrost_recovery(
+        dispatch_input, dispatch_tuning, run_ext_decision.floor_active ? 0.0f : recovery_w, request_limit_w, dispatch);
+    if (this->defrost_recovery_extra_w_ > 0.0f) this->defrost_recovery_.recovery_requested = true;
     if (log_warmup_power) {
       ESP_LOGI("quatt.warmup",
                "power path=%s room=%.2f final=%.2f step=%.2f boost=%.2f effective=%.2f kp=%.0f below=%.2f base=%.0f "
@@ -754,6 +770,8 @@ class Runtime {
     this->handoff_request_w_ = NAN;
     this->handoff_real_start_ms_ = 0;
 #endif
+    this->defrost_recovery_ = {};
+    this->defrost_recovery_extra_w_ = 0.0f;
     this->compressor_feedback_ = {};
     this->last_optimizer_reason_.clear();
     this->intent_state_ = {};
@@ -808,6 +826,8 @@ class Runtime {
       this->stop_snapshot_ = {};
     }
   }
+  float defrost_recovery_balance_wh() const { return std::max(0.0f, this->defrost_recovery_.balance_wh); }
+  float defrost_recovery_extra_w() const { return this->defrost_recovery_extra_w_; }
   float run_extension_floor_w() const { return this->run_ext_floor_w_; }
   float run_extension_effective_w() const { return this->run_ext_effective_w_; }
   float run_extension_comfort_stop_c() const { return this->run_ext_comfort_stop_c_; }
@@ -828,6 +848,56 @@ class Runtime {
   }
 
  private:
+  float update_defrost_recovery_(const TickConfig& config, uint32_t now_ms, bool measurement_allowed, int hp1_level,
+                                 int hp2_level, float normal_w, float room_c, float setpoint_c) {
+    if (!measurement_allowed || !id(hp1_is_online)) {
+      this->defrost_recovery_ = {};
+      return 0.0f;
+    }
+
+    const uint64_t receipt_now = oq_sources::monotonic_ms();
+    constexpr uint32_t max_age_ms = oq_power_house_defrost_recovery::kMaximumMeasurementAgeMs;
+    const auto& hp1 = oq_sources::hp1;
+    const auto unit_fresh = [&](const oq_sources::HeatPumpReceipts& hp) {
+      return hp.defrost.fresh(receipt_now, max_age_ms) && hp.status_2108.fresh(receipt_now, max_age_ms) &&
+             hp.working_mode.fresh(receipt_now, max_age_ms) && hp.compressor_frequency.fresh(receipt_now, max_age_ms);
+    };
+    const auto defrosting = [](const oq_sources::HeatPumpReceipts& hp) {
+      return hp.defrost.value > 0.0f || (static_cast<uint16_t>(std::lround(hp.status_2108.value)) & 0x0040U) != 0;
+    };
+    const auto normal_heating = [](const oq_sources::HeatPumpReceipts& hp, int level) {
+      return level > 0 ? hp.working_mode.value == 2.0f && hp.compressor_frequency.value > 3.0f
+                       : hp.compressor_frequency.value == 0.0f;
+    };
+
+    bool valid = unit_fresh(hp1);
+    bool defrost = valid && defrosting(hp1);
+    bool heating = normal_heating(hp1, hp1_level);
+#if OQ_TOPOLOGY_DUO
+    const auto& hp2 = oq_sources::hp2;
+    valid = valid && id(hp2_is_online) && unit_fresh(hp2);
+    defrost = valid && (defrost || defrosting(hp2));
+    heating = heating && normal_heating(hp2, hp2_level);
+    const auto& outlet = hp2.water_out;
+    const float outlet_offset_c = id(hp2_water_out_temp_offset).state;
+#else
+    (void)hp2_level;
+    const auto& outlet = hp1.water_out;
+    const float outlet_offset_c = id(hp1_water_out_temp_offset).state;
+#endif
+
+    const auto flow = oq_sensor_source::runtime().resolved_flow_rate();
+    const float selected_flow_lph = id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
+    const float offset_c = outlet_offset_c - id(hp1_water_in_temp_offset).state;
+    // HP1 inlet to the last outdoor unit's outlet encloses the heating circuit.
+    const float net_w = oq_power_house_defrost_recovery::measured_heat_w(
+        hp1.water_in, outlet, selected_flow_lph, receipt_now, config.loop_ms, offset_c, config.water_cp_j_per_kgk,
+        config.minimum_flow_lph);
+    return oq_power_house_defrost_recovery::update(
+        this->defrost_recovery_, {now_ms, valid, defrost, heating, normal_w, net_w, room_c, setpoint_c,
+                                  flow.configuration_generation, static_cast<uint8_t>(flow.route), offset_c});
+  }
+
 #if OQ_TOPOLOGY_DUO
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
   static constexpr uint32_t kTopologyReceiptAgeMs = 25000;
@@ -990,6 +1060,8 @@ class Runtime {
   float handoff_request_w_ = NAN;
   uint32_t handoff_real_start_ms_ = 0;
 #endif
+  oq_power_house_defrost_recovery::State defrost_recovery_;
+  float defrost_recovery_extra_w_ = 0.0f;
   std::array<oq_compressor_feedback::Observer, 2> compressor_feedback_{};
   bool was_warming_ = false;
   oq_heat_intent::State intent_state_;

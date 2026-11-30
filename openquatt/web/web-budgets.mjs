@@ -107,9 +107,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Optional boiler support during defrost (settings switch and copy in both locales):
     // +1,073 B raw versus dev 3d2ca63, measured raw 1,536,368 B (Node 24.21.0); raw headroom unchanged.
     // Energy-history import deep link and exporter link: +1,550 B raw / +550 B gzip versus dev c2c070fc (Node 24.14.1 on macOS).
-    // Post-DHW residual-heat setting and copy: +749 B raw / +273 B gzip versus dev c2c070fc (Node 24.14.1).
     // Preserve the existing 121 B raw headroom.
-    raw: 1_543_112,
+    // Defrost recovery switch: +955 B raw / +271 B gzip versus dev 3d2ca639 (Node 24.14.1).
+    // DHW residual heat: +749 B raw / +259 B gzip versus dev 4446e139 (Node 24.14.1).
+    raw: 1_544_067,
     gzipBaselineCeiling: 408_085,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
