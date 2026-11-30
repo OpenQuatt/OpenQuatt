@@ -115,6 +115,18 @@ test("discovery names are escaped and a local alias stays authoritative", () => 
   assert.doesNotMatch(renderBleReadings(status, false, true), /<script>/);
 });
 
+test("saved and discovered sensors show the received signal beside the name when available", () => {
+  const saved = { mac: "DA:11:22:33:44:01", name: "Werkkamer", rssi_dbm: -67 };
+  const found = { mac: "DA:11:22:33:44:02", name: "Garage", rssi_dbm: -82 };
+  const missing = { mac: "DA:11:22:33:44:03", name: "Zolder", rssi_dbm: null };
+  const status = { enabled: true, ready: true, sensors: [saved, missing], discovered: [found], max_sensors: 8 };
+  const markup = renderBleReadings(status, false, true);
+  assert.match(markup, /<strong>Werkkamer<\/strong>\s*<small[^>]+data-ble-signal[^>]*>\s*<svg[^>]+aria-hidden="true"[^>]*>.*?<\/svg><span>-67 dBm<\/span>/);
+  assert.match(markup, /<strong>Garage<\/strong>\s*<small[^>]+data-ble-signal[^>]*>\s*<svg[^>]+aria-hidden="true"[^>]*>.*?<\/svg><span>-82 dBm<\/span>/);
+  assert.match(markup, /<strong>Zolder<\/strong>\s*<small[^>]+data-ble-signal[^>]* hidden>/);
+  assert.doesNotMatch(renderBleReadings(status, false, true, false), /-\d+ dBm/);
+});
+
 test("available measurements retain the highest dew point with partial coverage", () => {
   const room = { mac: "DA:11:22:33:44:01", name: "Werkkamer", temperature_c: 19.4, age_s: 5 };
   const dew = { mac: "DA:11:22:33:44:02", name: "Bijkeuken", dew_point_c: 6, pair_age_s: 12 };

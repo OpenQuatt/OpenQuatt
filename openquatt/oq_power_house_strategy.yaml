@@ -74,6 +74,13 @@ globals:
 
 switch:
   - platform: template
+    id: ph_defrost_recovery_enabled
+    name: "Power House - Defrost recovery"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+
+  - platform: template
     id: ph_run_extension_enabled
     # New name on purpose: ESPHome keys restored state by entity name, so a
     # switch state stored by firmware <= v0.58 must not override the default.
@@ -392,6 +399,26 @@ text_sensor:
 
 sensor:
   - platform: template
+    id: oq_ph_defrost_recovery_balance
+    name: "Power House - Defrost recovery balance"
+    unit_of_measurement: "Wh"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().defrost_recovery_balance_wh();
+
+  - platform: template
+    id: oq_ph_defrost_recovery_extra_power
+    name: "Power House - Defrost recovery extra power"
+    unit_of_measurement: "W"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().defrost_recovery_extra_w();
+
+  - platform: template
     id: oq_phouse_house_w
     name: "Power House – P_house"
     icon: mdi:home-lightning-bolt
@@ -538,6 +565,8 @@ interval:
               (int) roundf(${oq_defrost_comp_boost_steps}),
               (${oq_ot_room_temperature_fresh_expr}),
               (${oq_ot_room_setpoint_fresh_expr}),
+              ${oq_water_cp_j_per_kgk},
+              ${oq_cm_min_flow_lph},
           });
           #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
           oq_ph_learning::runtime().refresh_shadow();

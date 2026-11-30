@@ -13,6 +13,7 @@ globalThis.window = {
 };
 
 const { state } = await import("../js/src/core/state.js");
+const { ENTITY_DEFS, SETTINGS_BACKUP_KEYS } = await import("../js/src/core/config.js");
 const { commitSelect, disableRange, getNumberRangeError, getNumberSettingValidationError } = await import("../js/src/core/entity-write-actions.js");
 const { SETTINGS_GROUP_KEY_MAP, getSettingsGroupHydrationKeys, getSettingsRefreshKeys } = await import("../js/src/core/entity-sync.js");
 const { handleSystemAction } = await import("../js/src/features/system-actions.js");
@@ -26,6 +27,7 @@ const {
   renderPowerHouseBaseFields,
   renderSettingsHeatPumpLimiterCard,
   renderSettingsFlowSection,
+  renderSettingsHeatingSection,
 } = await import("../js/src/settings/heating.js");
 const { renderSettingsSilentSection, renderSilentSettingsGrid } = await import("../js/src/settings/silent.js");
 const {
@@ -80,6 +82,33 @@ test("Power House toont de instelbare koude referentie met Quatt-standaard", () 
   assert.match(markup, /Bij Quatt is -10 °C de standaard/);
   assert.match(markup, /Nominaal woningvermogen/);
   assert.match(markup, /bij de koude referentietemperatuur hierboven/);
+});
+
+test("ontdooiherstel toont de echte firmwarestand in Power House en blijft optioneel", () => {
+  const key = "phDefrostRecoveryEnabled";
+  assert.deepEqual(ENTITY_DEFS[key], { domain: "switch", name: "Power House - Defrost recovery", optional: true });
+  assert.ok(getSettingsGroupHydrationKeys("heating").includes(key));
+  assert.ok(getSettingsRefreshKeys().includes(key));
+  assert.ok(SETTINGS_BACKUP_KEYS.includes(key));
+
+  const entities = (value, strategy = "Power House") => ({
+    strategy: { value: strategy },
+    [key]: { value, state: value ? "ON" : "OFF" },
+  });
+  resetSettingsState();
+  assert.doesNotMatch(renderSettingsHeatingSection(), /data-control-key="phDefrostRecoveryEnabled"/);
+
+  resetSettingsState(entities(false));
+  assert.match(renderSettingsHeatingSection(), /Warmte inhalen na ontdooien/);
+  assert.doesNotMatch(renderPowerHouseBaseFields(), /data-control-key="phDefrostRecoveryEnabled"/);
+  assert.match(renderSettingsHeatingSection(),
+    /data-control-key="phDefrostRecoveryEnabled"\s+data-control-state="on"[\s\S]*?aria-checked="false"/);
+
+  resetSettingsState(entities(true));
+  assert.match(renderSettingsHeatingSection(),
+    /data-control-key="phDefrostRecoveryEnabled"\s+data-control-state="off"[\s\S]*?aria-checked="true"/);
+  resetSettingsState(entities(true, "Water Temperature Control (heating curve)"));
+  assert.doesNotMatch(renderSettingsHeatingSection(), /data-control-key="phDefrostRecoveryEnabled"/);
 });
 
 test("specialistische PID-instellingen staan standaard ingeklapt onder Geavanceerd", () => {
@@ -784,7 +813,7 @@ test("backup zonder uitsluitingsschema herstelt het eerdere altijd-actieve berei
   assert.deepEqual(migrateLegacySettingsBackupSettings({ compressor: explicit }).compressor, explicit);
 });
 
-test("frequentiebereik accepteert 0 als uitschakelstand zonder terug te springen", () => {
+test("frequentiebereik toont een opgeslagen grens als de andere op Uit staat", () => {
   assert.match(entityActionsSource, /inputValue > 0 && inputValue < 20/);
   assert.match(entityActionsSource, /inputValue === 0[\s\S]*minInput\.value = maxInput\.value = "0";/);
   assert.match(entityActionsSource, /dataset\.oqRangeRole && Number\(event\.target\.value\) === 0/);
@@ -797,8 +826,15 @@ test("frequentiebereik accepteert 0 als uitschakelstand zonder terug te springen
     hp1ExcludeMaxHz: numberEntity(61, "Hz", { max_value: 120, step: 1 }),
   });
   const markup = renderSettingsHeatPumpLimiterCard("Warmtepomp 1", "hp1");
+  assert.match(markup, /Tot 61 Hz/);
   assert.match(markup, /data-oq-range-role="min"[\s\S]*?value="0"/);
-  assert.match(markup, /data-oq-range-role="max"[\s\S]*?value="0"/);
+  assert.match(markup, /data-oq-range-role="max"[\s\S]*?value="61"/);
+  state.entities.hp1ExcludeMinHz.value = 44;
+  state.entities.hp1ExcludeMaxHz.value = 0;
+  assert.match(renderSettingsHeatPumpLimiterCard("Warmtepomp 1", "hp1"), /Vanaf 44 Hz/);
+  state.entities.hp1ExcludeMinHz.value = 0;
+  state.entities.hp1ExcludeMaxHz.value = 120;
+  assert.match(renderSettingsHeatPumpLimiterCard("Warmtepomp 1", "hp1"), /Tot 120 Hz/);
 });
 
 test("uitschakelen vereist bevestigde nulwaarden voor beide grenzen", async () => {

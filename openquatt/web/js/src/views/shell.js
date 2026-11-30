@@ -253,7 +253,8 @@ export function renderSettingsView() {
     const serviceTaskModalScrollState = String(state.systemModal || "").startsWith("service-task-")
       ? captureServiceTaskModalScrollState()
       : null;
-    const historyStorageModalScrollState = state.systemModal === "history-storage"
+    const pendingHistoryImportFocus = state.settingsStorageImportLink === "pending";
+    const historyStorageModalScrollState = state.systemModal === "history-storage" && !pendingHistoryImportFocus
       ? captureHistoryStorageModalScrollState()
       : null;
     const settingsBackupRestoreModalScrollState = state.systemModal === "settings-backup-restore"
@@ -351,6 +352,16 @@ export function renderSettingsView() {
     queueCm100CommissioningScrollRestore(cm100CommissioningScrollState);
     queueServiceTaskModalScrollRestore(serviceTaskModalScrollState);
     queueHistoryStorageModalScrollRestore(historyStorageModalScrollState);
+    if (pendingHistoryImportFocus && !state.loadingEntities) {
+      const dialog = state.root.querySelector('[role="dialog"][aria-modal="true"]');
+      const heading = dialog?.querySelector("#oq-energy-history-import-title");
+      if (heading) {
+        state.settingsStorageImportLink = "active";
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: "start" });
+        queueHistoryStorageModalScrollRestore(captureHistoryStorageModalScrollState());
+      }
+    }
     queueSettingsBackupRestoreModalScrollRestore(settingsBackupRestoreModalScrollState);
     queueQuickStartScrollRestore(quickStartScrollState);
     queueSettingsPageScrollRestore(settingsPageScrollState);

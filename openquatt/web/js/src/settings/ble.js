@@ -11,6 +11,7 @@ import { renderIntegrationConfigSection, renderIntegrationStatus } from "./contr
 const safe = escapeHtml;
 const finite = Number.isFinite;
 const measure = (value, unit) => formatNumber(value, { maximumFractionDigits: 1 }) + " " + unit;
+const signalReading = sensor => finite(sensor.rssi_dbm) ? measure(sensor.rssi_dbm, "dBm") : "";
 const supportedBy = key => getSelectEntityOptions(state.entities[key]).includes("BLE");
 
 export function renderBleSettings() {
@@ -146,10 +147,20 @@ function savedReadings(sensor, readings, roomAssigned) {
   }).join("");
 }
 
+function updateRowSignal(rowReading, sensor) {
+  const signal = rowReading.parentElement.querySelector("[data-ble-signal]");
+  const value = signalReading(sensor);
+  if (signal.lastElementChild.textContent !== value) signal.lastElementChild.textContent = value;
+  signal.hidden = !value;
+}
+
 function row(sensor, saved, status, locked, readings) {
   const name = bleSensorName(sensor);
+  const signal = readings ? signalReading(sensor) : "";
   return `<li class="oq-ble-row${saved ? " oq-ble-row--saved" : ""}">
-    <strong class="oq-ble-row-label">${safe(name)}</strong>
+    <div class="oq-ble-row-label"><strong>${safe(name)}</strong>
+      <small class="oq-ble-signal" data-ble-signal title="${safe(t("ble.signalStrength"))}"${signal ? "" : " hidden"}>
+        ${renderOqIcon("signal", "oq-ble-assignment-icon")}<span>${safe(signal)}</span></small></div>
     ${saved
       ? `<div class="oq-ble-metrics" data-ble-saved-reading="${safe(sensor.mac)}">${savedReadings(sensor, readings, sensor.mac === status.room_mac)}</div>`
       : `<span class="oq-ble-row-reading" data-ble-reading="${safe(sensor.mac)}">${readings ? safe(bleSensorReading(sensor)) : ""}</span>`}
@@ -407,7 +418,7 @@ function closeEditor() {
 
 function renderEditor(draft) {
   const sensor = draft.sensor;
-  const details = [sensor.mac, sensor.protocol, finite(sensor.rssi_dbm) ? measure(sensor.rssi_dbm, "dBm") : ""].filter(Boolean);
+  const details = [sensor.mac, sensor.protocol, signalReading(sensor)].filter(Boolean);
   return `<section class="oq-ble-section oq-ble-editor">
     <div class="oq-ble-section-head"><h3>${safe(t(draft.saved ? "ble.editSensor" : "ble.addSensor"))}</h3>${button("ble.back", "cancel")}</div>
     <label class="oq-ble-field">${safe(t("ble.name"))}<input class="oq-helper-input" name="bluetooth-sensor-name" type="text" maxlength="32" value="${safe(draft.name)}"></label>
@@ -514,6 +525,7 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
       for (const element of body.querySelectorAll("[data-ble-saved-reading]")) {
         const sensor = snapshot.sensors.find(row => row.mac === element.dataset.bleSavedReading);
         if (!sensor) continue;
+        updateRowSignal(element, sensor);
         const values = savedMeasurementValues(sensor);
         [...element.querySelectorAll("[data-ble-cell]")].forEach((cell, index) => {
           const reading = cell.children[1];
@@ -525,6 +537,7 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
       for (const element of body.querySelectorAll("[data-ble-reading]")) {
         const sensor = snapshot.discovered.find(row => row.mac === element.dataset.bleReading);
         if (!sensor) continue;
+        updateRowSignal(element, sensor);
         const value = bleSensorReading(sensor);
         if (element.textContent !== value) element.textContent = value;
       }

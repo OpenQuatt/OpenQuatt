@@ -103,10 +103,17 @@ export const WEB_BUNDLE_BUDGETS = [
     // Defrost method dialog in NL and EN: +2,453 B raw / +868 B gzip versus dev 40dff330 (Node 24.14.1).
     // Outdoor unit ceilings below the quiet-hours slider: +1,234 B raw / +467 B gzip
     // versus dev 40dff330 (Node 24.14.1); preserves 288 B of raw headroom.
-    // Optional BLE discovery, sensor assignment and cooling coverage: +7,593 B gzip
-    // versus dev 3d2ca639 (Node 24.14.1), within the existing growth limit.
-    raw: 1_559_328,
-    gzipBaselineCeiling: 408_085,
+    // Confirm frequency boundaries and keep partial ranges visible: +4,325 B raw / +1,170 B gzip versus dev 3d2ca639.
+    // Optional boiler support during defrost (settings switch and copy in both locales):
+    // +1,073 B raw versus dev 3d2ca63, measured raw 1,536,368 B (Node 24.21.0); raw headroom unchanged.
+    // Energy-history import deep link and exporter link: +1,550 B raw / +550 B gzip versus dev c2c070fc (Node 24.14.1 on macOS).
+    // Preserve the existing 121 B raw headroom.
+    // Defrost recovery switch: +955 B raw / +271 B gzip versus dev 3d2ca639 (Node 24.14.1).
+    // BLE discovery, sensor assignment, cooling coverage and signal strength:
+    // +7,984 B gzip versus dev 4446e139 (Node 24.14.1).
+    // Allow this addition with 133 B gzip headroom; future changes use the regular growth limit.
+    raw: 1_567_628,
+    gzipBaselineCeiling: 446_000,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -143,6 +150,8 @@ export const WEB_BUNDLE_BUDGETS = [
   // Weather charts, compass arrows and compact scenario state: +1,433 B raw / +282 B gzip (Node 24.14.1).
   // Defrost method sections and interval table: +447 B raw / +124 B gzip versus the same dev build.
   // Outdoor unit ceiling value with hint below the quiet-hours slider: +49 B raw / +9 B gzip versus dev 6d537ac1.
-  // BLE sensor lists and responsive controls: +880 B gzip versus dev 3d2ca639 (Node 24.14.1).
-  { file: "css/openquatt-app.css", raw: 237_652, gzipBaselineCeiling: 44_985 },
+  // Range thumbs and touch sizing: +562 B raw / +111 B gzip versus dev 3d2ca639.
+  // Readable boiler status pills in the light theme (#1034): +431 B raw / +87 B gzip versus dev c2c070fc.
+  // BLE sensor lists, signal indicators and responsive controls: +872 B gzip versus dev 4446e139.
+  { file: "css/openquatt-app.css", raw: 238_873, gzipBaselineCeiling: 44_985 },
 ];

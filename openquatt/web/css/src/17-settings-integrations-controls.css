@@ -91,6 +91,8 @@
   border-bottom: 1px solid var(--oq-helper-line);
 }
 .oq-ble-row-label, .oq-ble-field, .oq-ble-source-label { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.oq-ble-row-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.oq-ble-signal { display: inline-flex; align-items: center; gap: .25em; font-size: .75rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .oq-ble-assignment-icon {
   width: 1em; height: 1em; vertical-align: -.12em;
   fill: none; stroke: var(--oq-helper-accent-deep); stroke-width: 2;
