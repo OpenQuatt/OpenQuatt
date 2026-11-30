@@ -1925,6 +1925,8 @@ export default {
     powerCopy: "Vul hier het vermogen in dat OpenQuatt mag meerekenen.",
     assistTitle: "Hybride verwarmen bij vermogenstekort",
     assistCopy: "Laat de aanvullende warmtebron meeverwarmen wanneer het beschikbare warmtepompvermogen niet genoeg is voor de warmtevraag en tijdens een koude opstart van 5 tot 12 °C.",
+    defrostAssistTitle: "Meeverwarmen tijdens ontdooien",
+    defrostAssistCopy: "Start de aanvullende warmtebron op tijd als de warmtepomp gaat ontdooien, zodat de temperatuurdip kleiner wordt. Hoeveel dat scheelt, hangt af van het vermogen van de warmtebron. Gebruikt extra gas of stroom. Werkt ook als hybride verwarmen uit staat. Staat standaard uit.",
     backupTitle: "Overnemen wanneer de warmtepomp niet beschikbaar is",
     backupCopy: "Laat de warmtebron tijdelijk overnemen wanneer geen warmtepomp veilig beschikbaar is, ook bij een koude opstart onder 5 °C. Dit gebeurt pas na een veilige stop en geldige flow, temperatuur en aansturing. Een korte communicatiedip telt niet als uitval.",
     boilerSectionGroup: "Basis",
@@ -3272,6 +3274,8 @@ export default {
     minBelowMax: "De ondergrens mag niet hoger zijn dan de bovengrens ({value} Hz).", maxAboveMin: "De bovengrens mag niet lager zijn dan de ondergrens ({value} Hz).",
     numberOutOfRange: "{name}: kies een waarde van {min} tot en met {max}.",
     frequencyExclusionDisabled: "Frequentie-uitsluiting uitgeschakeld.", frequencyExclusionDisableFailed: "Frequentie-uitsluiting kon niet volledig worden uitgeschakeld of bevestigd.",
+    frequencyRangeChanged: "de grenzen of het uitsluitingsschema zijn ondertussen gewijzigd. Controleer de instelling en probeer opnieuw",
+    frequencyRangeBusy: "wacht tot de lopende instelling is opgeslagen",
     timeNotConfirmed: "de controller heeft de ingestelde tijd niet bevestigd", setupCompleted: "Setup gemarkeerd als afgerond.",
     quickStartReset: "Quick Start teruggezet naar het begin. Huidige tuningwaarden blijven voorlopig staan.",
     actionFailedFor: "Actie mislukt voor \"{name}\". {error}", hpActionAccepted: "Actie voor HP{hp} geaccepteerd; resultaat wordt gecontroleerd.",
@@ -4736,6 +4740,8 @@ export default {
     advancedShow: "Geavanceerd",
   },
   frequencyExclusion: {
+    chooseLower: "Kies ook de ondergrens om het bereik in te stellen.",
+    chooseUpper: "Kies ook de bovengrens om het bereik in te stellen.",
     scope: "Uitsluiting toepassen",
     always: "Altijd",
     quietOnly: "Alleen tijdens stille uren",
@@ -5548,6 +5554,7 @@ export default {
   settingsControls: {
     infoAria: "Uitleg bij {title}", noExclusion: "Geen uitsluiting", invalidRange: "Ongeldig bereik",
     rangeLowerAria: "Ondergrens bereik", rangeUpperAria: "Bovengrens bereik",
+    openLowerRange: "Tot {value}", openUpperRange: "Vanaf {value}", savingRange: "Grens opslaan…",
   },
   entitySync: {
     missingBulkField: "{name} ontbreekt in bulk response",
