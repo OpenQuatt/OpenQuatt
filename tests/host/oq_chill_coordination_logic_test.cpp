@@ -872,6 +872,25 @@ int main() {
     assert(fleet.any_usable);
   }
 
+  // The loop reading heating support goes by.
+  {
+    // OpenQuatt's own flow is live: its supply, whatever a unit reads.
+    SupportLoopReading r = support_loop_reading(true, 30.0f, 25.5f);
+    assert(r.c == 30.0f && !r.from_unit);
+    // Its pump stands still (CM0): the supply sensor sits in still water, so the water entering a
+    // heating unit tells what the loop does.
+    r = support_loop_reading(false, 28.0f, 19.5f);
+    assert(r.c == 19.5f && r.from_unit);
+    // No unit with settled flow: the supply as it reads (unchanged behaviour).
+    r = support_loop_reading(false, 28.0f, NAN);
+    assert(r.c == 28.0f && !r.from_unit);
+    // No supply reading at all: no reading, whatever a unit says (support stops as before).
+    r = support_loop_reading(false, NAN, 21.0f);
+    assert(std::isnan(r.c) && !r.from_unit);
+    r = support_loop_reading(true, NAN, 21.0f);
+    assert(std::isnan(r.c));
+  }
+
   // Why the heat pumps run while Chills are active (overview status only).
   {
     HeatPumpHelpInput in;

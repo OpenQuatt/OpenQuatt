@@ -260,6 +260,15 @@ warmtepomp de kring daarom op temperatuur:
 De band ligt bewust dicht bij kamertemperatuur: warm genoeg voor de Chill, en koel genoeg dat de
 radiatoren of vloerverwarming het huis nauwelijks extra verwarmen.
 
+"Aanvoer" is hier de aanvoertemperatuur van OpenQuatt zolang de eigen pomp water rondpompt. Staat
+die stil (CM0), dan meet die sensor stilstaand water en ziet hij niet dat de Chill de kring afkoelt.
+Dan kijkt de ondersteuning naar het water dat een verwarmende Chill binnenkomt (de koudste, bij
+meerdere Chills), zodra de flow door die Chill een minuut stabiel is. Een Chill met een storing, of
+die ontlucht of koelt, telt daarbij niet mee. Op die meting geldt alleen de start bij 21 °C, niet de
+start bij 26 °C met warmtevraag van het huis: die rekent op de paar graden die de warmtepomp aan de
+aanvoer toevoegt. Zonder zo'n meting geldt de aanvoersensor zoals hij meet, en zonder
+aanvoertemperatuur van OpenQuatt draait de ondersteuning niet.
+
 De ondersteuning gebruikt de normale verwarmingsregeling, met alle bestaande beveiligingen:
 verwarmen moet aan staan, en de flowbewaking, watergrenzen, koude start, vorstbeveiliging en
 minimale looptijden en stilstandtijden blijven gelden. De **cv-ketel springt nooit bij voor een

@@ -132,6 +132,24 @@ inline float update_loop_memory(LoopMemory& memory, float supply_c, float flow_l
   return memory.valid ? memory.c : NAN;
 }
 
+// Loop reading for heating support. OpenQuatt's supply sensor only sees the loop while its own
+// pump circulates; while that stands still (CM0) a heating Chill keeps drawing heat from the
+// loop unseen. So: OpenQuatt's supply while its flow is live, else the coldest water entering a
+// usable heating unit whose flow has settled (live loop water), else the supply as it reads.
+// Without a supply reading at all there is no reading: the unit's water-in only stands in for a
+// supply that is known but standing still, never for a missing sensor.
+struct SupportLoopReading {
+  float c = NAN;
+  bool from_unit = false;  // a unit's water-in in a still loop (no heat pump lift in it)
+};
+
+inline SupportLoopReading support_loop_reading(bool loop_live, float supply_c, float coldest_unit_water_in_c) {
+  if (!isfinite(supply_c)) return {};
+  if (loop_live) return {supply_c, false};
+  if (isfinite(coldest_unit_water_in_c)) return {coldest_unit_water_in_c, true};
+  return {supply_c, false};
+}
+
 // What a water limit remembers between decisions (kept by the caller).
 struct LimitMemory {
   bool latched = false;

@@ -84,6 +84,10 @@ struct Input {
   uint8_t heating_units = 0;  // units set to heat (running or not)
   uint8_t active_units = 0;   // units drawing heat now (feed-forward)
   float supply_c = NAN;       // loop supply temperature
+  // supply_c is a unit's water-in in a still loop, not OpenQuatt's circulating supply. It holds
+  // no heat pump lift, so only the regular start applies (the house start would restart support
+  // right after it stopped).
+  bool reading_from_unit = false;
   bool house_demand = false;  // the house strategy itself asks for heat
   float max_supply_c = NAN;   // configured maximum water temperature (NAN: none)
 };
@@ -116,7 +120,7 @@ inline Output update(State& state, const Input& in) {
   const float setpoint_c = kSetpointC < stop_c - 2.0f ? kSetpointC : stop_c - 2.0f;
   if (!state.active) {
     const bool cool_loop = in.supply_c <= start_c;
-    const bool house_start = in.house_demand && in.supply_c <= house_start_c;
+    const bool house_start = in.house_demand && !in.reading_from_unit && in.supply_c <= house_start_c;
     if (!cool_loop && !house_start) return out;
     state.active = true;
     state.since_ms = in.now_ms;

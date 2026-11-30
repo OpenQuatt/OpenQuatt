@@ -173,6 +173,20 @@ class ChillCoordinationContractTest(unittest.TestCase):
         # Never heats a loop the house cools, wants to cool or just cooled.
         self.assertIn("const bool heating_after_cooling_wait = loop_cooled || house_cooling;", YAML)
         self.assertIn("heating_support_in.max_supply_c =", YAML)
+        # Support goes by a live loop reading: OpenQuatt's supply while its flow is live, else the
+        # coldest water entering a unit with settled flow (its pump stands still in CM0).
+        self.assertIn("oq_chill::support_loop_reading(loop_memory.live, id(oq_system_supply_temp).state, coldest_water_in);",
+                      YAML)
+        self.assertIn("heating_support_in.reading_from_unit = support_loop.from_unit;", YAML)
+        # Only a usable unit set to heat counts, decided after its coordination.
+        collect = "if (d.usable && d.heating_mode && in.water_settled && std::isfinite(water_in) &&"
+        self.assertIn(collect, YAML)
+        self.assertLess(YAML.index("const oq_chill::ChillDecision d = oq_chill::coordinate_one(in);"), YAML.index(collect))
+        self.assertLess(YAML.index(collect), YAML.index("heating_support_in.supply_c = support_loop.c;"))
+        # No supply reading at all is no reading; the house start needs OpenQuatt's own supply.
+        self.assertIn("if (!isfinite(supply_c)) return {};", LOGIC)
+        support_logic = (ROOT / "openquatt/includes/control/oq_heating_support_logic.h").read_text()
+        self.assertIn("in.house_demand && !in.reading_from_unit && in.supply_c <= house_start_c", support_logic)
         # It needs a heating strategy and heating allowed.
         self.assertIn("id(oq_enabled).state && (strategy == 2 || strategy == 3)", YAML)
         # Only the heat pumps follow it: it never feeds the strategy heat request or power the

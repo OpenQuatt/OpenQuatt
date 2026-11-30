@@ -277,5 +277,23 @@ int main() {
     assert(select_level(2000.0f, unknown, 0, 0) == 0);
   }
 
+  // A unit's water-in in a still loop holds no heat pump lift: with house demand only the regular
+  // start applies, so support does not restart right after it stopped.
+  {
+    State state;
+    Input in = base_input(1000, kHouseStartSupplyC - 1.0f);
+    in.house_demand = true;
+    in.reading_from_unit = true;
+    assert(!update(state, in).active);
+    in.supply_c = kStartSupplyC;
+    in.now_ms = 2000;
+    assert(update(state, in).active);
+    // OpenQuatt's own circulating supply keeps the house start.
+    State house;
+    Input live = base_input(1000, kHouseStartSupplyC - 1.0f);
+    live.house_demand = true;
+    assert(update(house, live).active);
+  }
+
   return 0;
 }

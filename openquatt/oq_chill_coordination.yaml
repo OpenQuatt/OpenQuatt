@@ -388,6 +388,9 @@ interval:
           static oq_chill::LoopMemory loop_memory;
           const float loop_c = oq_chill::update_loop_memory(loop_memory, id(oq_system_supply_temp).state,
                                                             id(flow_rate_selected).state, now_ms);
+          // The coldest water entering a usable heating unit whose flow has settled: live loop water,
+          // also while OpenQuatt's own pump stands still (heating support, support_loop_reading).
+          float coldest_water_in = NAN;
 
           const auto run_slot =
               [&](int slot, oq_chill::ManualMode manual, bool enabled, bool commissioned, bool heat_assist, float setpoint,
@@ -445,6 +448,11 @@ interval:
                   heated_seen[slot] = false;
                 in.heated_recently = heated_seen[slot];
                 const oq_chill::ChillDecision d = oq_chill::coordinate_one(in);
+                // Only a usable unit set to heat tells the loop for heating support (not one that
+                // is faulted, purging, testing its flow or cooling).
+                if (d.usable && d.heating_mode && in.water_settled && std::isfinite(water_in) &&
+                    (std::isnan(coldest_water_in) || water_in < coldest_water_in))
+                  coldest_water_in = water_in;
                 limit_memory[slot] = d.limit_next;
                 support_wanted = support_wanted || d.wants_cooling_support;
                 if (d.heating_mode) heating_units++;
@@ -542,7 +550,10 @@ interval:
               support && heating_support_available && !support_request && !heating_after_cooling_wait;
           heating_support_in.heating_units = heating_units;
           heating_support_in.active_units = active_heating_units;
-          heating_support_in.supply_c = id(oq_system_supply_temp).state;
+          const oq_chill::SupportLoopReading support_loop =
+              oq_chill::support_loop_reading(loop_memory.live, id(oq_system_supply_temp).state, coldest_water_in);
+          heating_support_in.supply_c = support_loop.c;
+          heating_support_in.reading_from_unit = support_loop.from_unit;
           heating_support_in.house_demand = heating_request;
           heating_support_in.max_supply_c =
               id(max_water_temp_limit_c).has_state() ? id(max_water_temp_limit_c).state : NAN;
