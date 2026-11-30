@@ -77,7 +77,7 @@ test("legacy fallback requires measured heating, positive output and available i
     assert.ok(Number.isNaN(getDerivedEfficiencyValue("totalCop")));
   }
   delete state.entities.heatingPowerInput;
-  assert.equal(getDerivedEfficiencyValue("totalCop"), 5);
+  assert.ok(Number.isNaN(getDerivedEfficiencyValue("totalCop")));
   state.entities.hp1Freq = { value: 0 };
   assert.ok(Number.isNaN(getDerivedEfficiencyValue("totalCop")));
 });

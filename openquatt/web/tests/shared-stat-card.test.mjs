@@ -9,8 +9,6 @@ const { getOverviewTopCards, renderOverviewMetricCard, renderOverviewStatCardMar
 const { renderEnergyHistoryStat } = await import("../js/src/views/energy.js");
 const { getBoilerPanelModel, renderBoilerCompactPanel, patchBoilerPanelRuntime } = await import("../js/src/views/heatpump.js");
 const { state } = await import("../js/src/core/state.js");
-const { mergeEntityPayload } = await import("../js/src/core/entity-sync.js");
-const { getEntitySignatureFragment } = await import("../js/src/core/render-signatures.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 
 test("stat cards escape all text and value attributes; empty notes add no element", () => {
@@ -49,33 +47,6 @@ test("overview estimates current from power at 230 V and hides the estimate when
   } finally {
     state.entities = previousEntities;
     setLocale("nl");
-  }
-});
-
-test("overview renders partial power separately and clears it on recovery or loss", () => {
-  const previousEntities = state.entities;
-  const renderTop = () => renderOverviewStatCards(getOverviewTopCards());
-  try {
-    state.entities = { totalPower: { value: null, state: "NA", overview_power_w: 11.86 } };
-    assert.match(renderTop(), />≈ 12 W /);
-    const standby = getEntitySignatureFragment("totalPower");
-
-    state.entities.totalPower = mergeEntityPayload("totalPower", state.entities.totalPower,
-      { value: null, state: "NA", overview_power_w: 19.86 });
-    assert.match(renderTop(), />≈ 20 W /);
-    assert.notEqual(getEntitySignatureFragment("totalPower"), standby);
-
-    state.entities.totalPower = mergeEntityPayload("totalPower", state.entities.totalPower,
-      { value: 350, state: "350 W" });
-    assert.match(renderTop(), />350 W /);
-    assert.doesNotMatch(renderTop(), /≈/);
-
-    state.entities.totalPower = mergeEntityPayload("totalPower", state.entities.totalPower,
-      { value: null, state: "NA" });
-    assert.match(renderTop(), />NA</);
-    assert.doesNotMatch(renderTop(), /≈/);
-  } finally {
-    state.entities = previousEntities;
   }
 });
 

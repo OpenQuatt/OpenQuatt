@@ -44,13 +44,11 @@ Voorbeelden:
 
 Het elektrische vermogen is een schatting op basis van spanning, stroom en
 ventilatorsnelheid. De circulatiepomp telt mee vanaf 4 W geldige pompfeedback
-wanneer het pomprelais actief is. Bij een online, herkende V2 toont het
-overzicht ook een deelschatting als meetwaarden ontbreken. Het telt dan het
-basisverbruik van 5,93 W per buitenunit en de beschikbare bijdragen op.
-Bij ontbrekende of verouderde spanning of stroom valt de ventilatorcorrectie
-weg. De web-app markeert de deelschatting met ≈. De vermogensentiteiten in
-Home Assistant, de overzichtstrend, de vermogensbegrenzing, energietellers
-en COP/EER gebruiken voor V2 een volledige schatting.
+wanneer het pomprelais actief is. V1.x en V2 gebruiken de laatst ontvangen
+meetwaarden en vullen ontbrekende waarden met nul in. Tot de buitenunit
+is herkend toont het elektrisch vermogen 0 W. De vermogensbegrenzing,
+energietellers, overzichtstrend en COP/EER gebruiken voor V2 een geldige
+meting.
 
 Ingeschakelde verwarmingen voegen per buitenunit het volgende toe:
 

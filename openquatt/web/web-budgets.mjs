@@ -108,9 +108,7 @@ export const WEB_BUNDLE_BUDGETS = [
     // +1,073 B raw versus dev 3d2ca63, measured raw 1,536,368 B (Node 24.21.0); raw headroom unchanged.
     // Energy-history import deep link and exporter link: +1,550 B raw / +550 B gzip versus dev c2c070fc (Node 24.14.1 on macOS).
     // Preserve the existing 121 B raw headroom.
-    // V2 overview-only power estimates: +479 B raw / +126 B gzip versus dev a7bf4337 (Node 24.14.1).
-    // Preserve 121 B of raw headroom.
-    raw: 1_542_842,
+    raw: 1_542_363,
     gzipBaselineCeiling: 408_085,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

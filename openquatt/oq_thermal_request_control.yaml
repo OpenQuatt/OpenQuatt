@@ -43,6 +43,14 @@
 #
 # ==============================================================================
 
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - sensor.template.publish:
+          id: oq_total_power_input
+          state: 0.0
+
 # ----------------------------
 # INTERNAL STATE
 # ----------------------------
@@ -333,10 +341,14 @@ sensor:
     accuracy_decimals: 2
     update_interval: 10s
     lambda: |-
-      // Allow a partial estimate in the web overview when the V2 total is unavailable.
-      id(oq_web_server)->set_total_overview_power_sensor(
-          oq_energy_runtime::v2_power_quality_contract_active() ? id(oq_total_power_input) : nullptr);
+      id(oq_total_validated_power_input).publish_state(oq_energy_runtime::total_validated_power_input());
       return oq_energy_runtime::total_power_input();
+
+  - platform: template
+    id: oq_total_validated_power_input
+    internal: true
+    unit_of_measurement: "W"
+    update_interval: never
     on_value:
       then:
         - lambda: |-

@@ -1,6 +1,6 @@
 import { getEntityDisplayUnit, getEntityNumericValue, getEntityStateText, getLiveHeatingCopValue, hasEntity, isEntityActive, isHeatPumpDefrosting } from "../core/app-shared.js";
 import { HP_PANEL_CONFIGS } from "../core/config.js";
-import { getEntityValue, getOverviewPowerEstimate, parseLooseNumber } from "../core/entity-store.js";
+import { getEntityValue, parseLooseNumber } from "../core/entity-store.js";
 import { formatFailures, formatWarningFailures } from "../core/failure-format.js";
 import { getOverviewControlsRenderSignature, getRenderSignature } from "../core/render-signatures.js";
 import { state } from "../core/state.js";
@@ -409,13 +409,10 @@ import { renderStatCard } from "./stat-card.js";
     const crankcaseActive = isEntityActive(keys.crankcase);
     const eevPositionText = formatComponentPositionLabel(keys.eev);
     const fourWayPositionText = formatFourWayPositionLabel(keys.fourWay);
-    const estimate = getOverviewPowerEstimate(keys.power);
-    const partial = !Number.isFinite(powerValue) && Number.isFinite(estimate);
-    const displayedPower = partial ? estimate : powerValue;
-    const powerText = (partial ? "≈ " : "") + formatNumericState(displayedPower, 0, "W");
+    const powerText = formatNumericState(powerValue, 0, "W");
     const heatText = formatNumericState(thermalValue, 0, "W");
     const efficiencyValue = mode === t("heatpump.modeCooling")
-      ? ((!Number.isNaN(powerValue) && powerValue >= 5.0 && !Number.isNaN(coolingValue)) ? (coolingValue / powerValue) : Number.NaN)
+      ? parseLooseNumber(getEntityValue(keys.eer))
       : getLiveHeatingCopValue(keys.cop);
     const efficiencyText = defrostActive ? t("heatpump.copNotApplicable") : formatNumericState(efficiencyValue, 1);
     const efficiencyLabel = mode === t("heatpump.modeCooling") ? t("overview.topCopEer") : t("overview.topCop");
@@ -491,8 +488,7 @@ import { renderStatCard } from "./stat-card.js";
       eevPositionText,
       fourWayPositionText,
       powerText,
-      powerIsPartial: partial,
-      estimatedCurrent: formatEstimatedCurrent(displayedPower),
+      estimatedCurrent: formatEstimatedCurrent(powerValue),
       heatText,
       heatLabel,
       heatDescription,
@@ -791,8 +787,7 @@ import { renderStatCard } from "./stat-card.js";
         </div>
         <div class="oq-overview-hp-stats">
           ${renderOverviewStatCards([
-            { key: keys.power, label: t("heatpump.compactPower"), tone: "blue", note: t("heatpump.compactPowerNote"), valueSuffix: schematicModel.estimatedCurrent,
-              value: schematicModel.powerIsPartial ? schematicModel.powerText : undefined },
+            { key: keys.power, label: t("heatpump.compactPower"), tone: "blue", note: t("heatpump.compactPowerNote"), valueSuffix: schematicModel.estimatedCurrent },
             { key: thermalKey, label: schematicModel.heatLabel, tone: "orange", note: schematicModel.heatDescription },
             { label: schematicModel.efficiencyLabel, value: schematicModel.efficiencyText, tone: "green", note: defrostActive ? "" : t("heatpump.compactEfficiencyNote") },
           ])}

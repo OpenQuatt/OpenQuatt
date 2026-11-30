@@ -91,7 +91,7 @@ test("live EER respects unavailable firmware measurements", () => {
     state.entities.coolingPowerInput = { state: "NA" };
     assert.equal(renderEer(), "");
     delete state.entities.coolingPowerInput;
-    assert.match(renderEer(), /<strong>200[,.]0<[/]strong>/);
+    assert.equal(renderEer(), "");
   } finally {
     state.entities = previousEntities;
   }
