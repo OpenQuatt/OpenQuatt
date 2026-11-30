@@ -20,6 +20,10 @@ static const uint32_t KEY_MAGIC = 0x4f514b31;  // "OQK1"
 // Longest flow test request: the controller first waits for the compressor to stop
 // (its own limit is 4 min), then circulates for 1 min.
 static const uint32_t FLOW_TEST_MAX_MS = 6UL * 60UL * 1000UL;
+// The controller starts a flow test only after it saw the request off, and keeps the last
+// outcome until then. A new request therefore waits for this many commands without one, so a
+// retry right after a result still starts a fresh run when one of them gets lost.
+static const uint8_t FLOW_TEST_REARM_COMMANDS = 2;
 // Longest purge request: two purge runs of OpenQuatt's pump take 5 min each.
 static const uint32_t PURGE_MAX_MS = 12UL * 60UL * 1000UL;
 
@@ -227,25 +231,27 @@ void OpenQuattChillLink::receive_(uint32_t now) {
   }
 }
 
-void OpenQuattChillLink::send_slot_command_(uint8_t slot, cl::Mode mode, float setpoint, cl::FanMode fan,
+bool OpenQuattChillLink::send_slot_command_(uint8_t slot, cl::Mode mode, float setpoint, cl::FanMode fan,
                                             bool flow_test, cl::Purge purge) {
-  if (this->socket_ == nullptr || !network::is_connected()) return;
+  if (this->socket_ == nullptr || !network::is_connected()) return false;
   uint8_t frame[cl::kMaxFrameLen];
   const size_t len =
       cl::master_build_command(this->master_, slot, mode, setpoint, frame, sizeof(frame), fan, flow_test, purge);
-  if (len == 0) return;
+  if (len == 0) return false;
   struct sockaddr_in to{};
   to.sin_family = AF_INET;
   to.sin_port = htons(this->port_);
   to.sin_addr.s_addr = this->master_.slots[slot].ip;
   if (this->socket_->sendto(frame, len, 0, reinterpret_cast<struct sockaddr*>(&to), sizeof(to)) < 0) {
     ESP_LOGV(TAG, "Command to Chill %u failed: errno %d", slot + 1, errno);
+    return false;
   }
+  return true;
 }
 
 void OpenQuattChillLink::send_commands_(bool force_off) {
   for (uint8_t i = 0; i < this->slot_count_; i++) {
-    const Slot& s = this->slots_[i];
+    Slot& s = this->slots_[i];
     cl::Mode mode = cl::Mode::OFF;
     float setpoint = NAN;
     if (!force_off && s.command_mode != nullptr && s.command_mode->has_state()) {
@@ -255,9 +261,15 @@ void OpenQuattChillLink::send_commands_(bool force_off) {
       if (s.command_setpoint != nullptr && s.command_setpoint->has_state()) setpoint = s.command_setpoint->state;
     }
     // The flow test only rides on an off command: never while the coordination runs the unit.
-    const bool flow_test = !force_off && mode == cl::Mode::OFF && s.flow_test != nullptr && s.flow_test->state;
+    const bool flow_test_wanted = !force_off && mode == cl::Mode::OFF && s.flow_test != nullptr && s.flow_test->state;
+    const bool flow_test = flow_test_wanted && s.flow_test_off_sent >= FLOW_TEST_REARM_COMMANDS;
     const cl::Purge purge = !force_off && mode == cl::Mode::OFF ? this->slot_purge_(i) : cl::Purge::NONE;
-    this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge);
+    if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge)) {
+      if (flow_test)
+        s.flow_test_off_sent = 0;
+      else if (s.flow_test_off_sent < FLOW_TEST_REARM_COMMANDS)
+        s.flow_test_off_sent++;
+    }
   }
 }
 

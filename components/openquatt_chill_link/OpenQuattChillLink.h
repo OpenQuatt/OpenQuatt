@@ -103,6 +103,7 @@ class OpenQuattChillLink : public Component {
     bool flow_test_active = false;  // the switch was seen on
     bool flow_test_running_seen = false;
     uint32_t flow_test_since_ms = 0;
+    uint8_t flow_test_off_sent = 0;  // commands sent without a flow test since the last one with it
     select::Select* purge = nullptr;
     bool purge_active = false;
     uint32_t purge_since_ms = 0;
@@ -123,7 +124,7 @@ class OpenQuattChillLink : public Component {
   void close_socket_();
   void receive_(uint32_t now);
   void send_commands_(bool force_off);
-  void send_slot_command_(uint8_t slot, oq_chill_link::Mode mode, float setpoint,
+  bool send_slot_command_(uint8_t slot, oq_chill_link::Mode mode, float setpoint,
                           oq_chill_link::FanMode fan = oq_chill_link::FanMode::DEFAULT, bool flow_test = false,
                           oq_chill_link::Purge purge = oq_chill_link::Purge::NONE);
   bool slot_commands_off_(uint8_t slot) const;

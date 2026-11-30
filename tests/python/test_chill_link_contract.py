@@ -83,6 +83,22 @@ class ChillLinkContractTest(unittest.TestCase):
         self.assertLess(apply.index("send_slot_command_(slot, cl::Mode::OFF, NAN)"), apply.index("cl::master_unpair("))
         self.assertLess(apply.index("send_slot_command_(slot, cl::Mode::OFF, NAN)"), apply.index("cl::master_pair("))
 
+    def test_flow_test_retry_reaches_the_controller(self) -> None:
+        # The controller starts a flow test only after it saw the request off and keeps the last
+        # outcome until then. A retry right after a result must therefore wait for commands
+        # without a flow test, more than one so a single lost frame does not swallow it.
+        self.assertIn("static const uint8_t FLOW_TEST_REARM_COMMANDS = 2;", COMPONENT_CPP)
+        self.assertIn("const bool flow_test = flow_test_wanted && s.flow_test_off_sent >= FLOW_TEST_REARM_COMMANDS;",
+                      COMPONENT_CPP)
+        self.assertIn(
+            "if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge)) {\n"
+            "      if (flow_test)\n"
+            "        s.flow_test_off_sent = 0;\n"
+            "      else if (s.flow_test_off_sent < FLOW_TEST_REARM_COMMANDS)\n"
+            "        s.flow_test_off_sent++;", COMPONENT_CPP)
+        # Only a frame that actually went out counts.
+        self.assertIn("    return false;\n  }\n  return true;\n}", COMPONENT_CPP)
+
     def test_status_entities_have_a_single_writer(self) -> None:
         for entity in ("link", "flow", "fault", "water_out", "water_in", "room", "humidity", "reported_mode"):
             for slot in ("1", "2"):
