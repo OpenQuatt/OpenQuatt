@@ -66,6 +66,7 @@ class Control {
     running_ = false;
     flame_seen_ = false;
     dose_active_ = false;
+    dose_start_ready_since_ms_.reset();
     dose_entry_since_ms_.reset();
     residual_heat_active_ = account_residual_heat;
     return {true, NAN, block_reason, reason};
@@ -95,6 +96,7 @@ class Control {
   uint32_t failed_at_ms_ = 0;
   uint32_t setpoint_reduced_at_ms_ = 0;
   uint32_t residual_heat_started_ms_ = 0;
+  std::optional<uint32_t> dose_start_ready_since_ms_;
   std::optional<uint32_t> dose_entry_since_ms_;
   float energy_ws_ = 0.0f;
   float setpoint_c_ = NAN;

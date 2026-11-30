@@ -278,7 +278,27 @@ void test_low_power_dose_waits_for_ignition_headroom() {
   assert(isnan(next_target(control, in)));
   in.supply_c = 44.2f;
   assert(isnan(next_target(control, in)));
+
+  // Short usable windows cannot send CH or add up across interruptions.
+  struct HeadroomLoss {
+    float supply_c;
+    float outlet_c;
+  };
+  for (const auto& loss : {HeadroomLoss{44.2f, 40.8f}, {NAN, 40.8f}, {33.1f, 45.1f}}) {
+    in.supply_c = 33.1f;
+    in.outlet_c = 40.8f;
+    expect_targets_for(control, in, 15000, false);
+    in.supply_c = loss.supply_c;
+    in.outlet_c = loss.outlet_c;
+    assert(isnan(next_target(control, in)));
+  }
+
+  // Confirmation can run during the transport's minimum off-time.
   in.supply_c = 33.1f;
+  in.outlet_c = 40.8f;
+  in.start_allowed = false;
+  expect_targets_for(control, in, 30000, false);
+  in.start_allowed = true;
   const float ignition_c = next_target(control, in);
   assert(ignition_c >= in.outlet_c + 4.0f);
   assert(ignition_c <= 49.0f);

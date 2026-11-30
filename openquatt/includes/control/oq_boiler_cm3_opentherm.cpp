@@ -15,6 +15,7 @@ constexpr float kOutletCutoffReserveC = 1.0f;
 constexpr uint32_t kIgnitionTimeoutMs = 150000;
 constexpr uint32_t kStableFlameMs = 60000;
 constexpr uint32_t kDoseMinimumMs = 180000;
+constexpr uint32_t kDoseStartConfirmationMs = 30000;
 constexpr uint32_t kDoseEntryConfirmationMs = 60000;
 constexpr float kDoseEntryMarginFraction = 0.15f;
 constexpr float kDoseEntryMaximumMarginW = 750.0f;
@@ -99,6 +100,13 @@ Decision Control::tick(const Inputs& in) {
                                 minimum_ignition_c <= dose_start_ceiling_c;
   const bool stop_requested =
       !in.heat_requested || waiting_for_setpoint_command_ || (below_minimum && !room_below_target);
+  // Confirm the thermal margin before sending CH, even while heat credit or
+  // the minimum off-time is still pending.
+  if (running_ || !below_minimum || !dose_start_ready || stop_requested || in.defrost_active || in.flame_on) {
+    dose_start_ready_since_ms_.reset();
+  } else if (!dose_start_ready_since_ms_) {
+    dose_start_ready_since_ms_ = in.now_ms;
+  }
   if (stop_requested) {
     energy_ws_ = 0.0f;
     dose_entry_since_ms_.reset();
@@ -201,7 +209,9 @@ Decision Control::tick(const Inputs& in) {
     flame_ms_ = in.now_ms - kStableFlameMs;
     target_c_ = target.target_temperature_c;
   } else {
-    if (below_minimum && !dose_start_ready) return {true, NAN, oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM};
+    if (below_minimum &&
+        (!dose_start_ready_since_ms_ || in.now_ms - *dose_start_ready_since_ms_ < kDoseStartConfirmationMs))
+      return {true, NAN, oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM};
     if (minimum_ignition_c > ceiling_c) return {true};
     const float start_ceiling_c = below_minimum ? dose_start_ceiling_c : ceiling_c;
     target_c_ = fminf(start_ceiling_c, fmaxf(fmaxf(minimum_ignition_c, stable_minimum_c + kPreferredStartExtraRiseC),
