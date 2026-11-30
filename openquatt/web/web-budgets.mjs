@@ -124,11 +124,11 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus the previous Chill build (Node 24.4.1), preserving ~75 B raw headroom.
     // Chill line on the overview (units, room and target, heat-pump help) and "for the Chill" in the
     // heat-pump summary, polled only with a configured Chill: +1,478 B raw / +568 B gzip (Node 24.4.1).
-    // Chill branch merged with dev 4446e139: raw 1,598,750 B, gzip 455,583 B versus dev 438,724 B
-    // (+16,859 B, +3.84%; Node 24.4.1) for the whole Chill feature, wizard included. The one-time Chill
-    // migration ceiling moves to 455,900 B gzip; once merged, the regular relative limit applies again.
+    // Chill branch merged with dev 4446e139: raw 1,598,750 B, gzip 456,221 B versus dev 437,883 B
+    // (+18,338 B, +4.19%; CI, Node 24.14.1) for the whole Chill feature, wizard included. The one-time
+    // Chill migration ceiling moves to 456,600 B gzip; once merged, the regular relative limit applies again.
     raw: 1_598_830,
-    gzipBaselineCeiling: 455_900,
+    gzipBaselineCeiling: 456_600,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
