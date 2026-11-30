@@ -124,6 +124,12 @@ openquatt_chill_link:
       water_in:
         id: oq_chill_water_in_1
         name: "Chill 1 water-in (gemeten)"
+      room:
+        id: oq_chill_room_1
+        name: "Chill 1 ruimte (gemeten)"
+      humidity:
+        id: oq_chill_humidity_1
+        name: "Chill 1 luchtvochtigheid"
       reported_mode:
         id: oq_chill_reported_mode_1
         name: "Chill 1 gerapporteerde modus"
@@ -164,6 +170,12 @@ openquatt_chill_link:
       water_in:
         id: oq_chill_water_in_2
         name: "Chill 2 water-in (gemeten)"
+      room:
+        id: oq_chill_room_2
+        name: "Chill 2 ruimte (gemeten)"
+      humidity:
+        id: oq_chill_humidity_2
+        name: "Chill 2 luchtvochtigheid"
       reported_mode:
         id: oq_chill_reported_mode_2
         name: "Chill 2 gerapporteerde modus"

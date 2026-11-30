@@ -71,6 +71,14 @@ void OpenQuattChillLink::set_slot_water_in(uint8_t slot, sensor::Sensor* water_i
   if (slot < cl::kMaxSlots) this->slots_[slot].water_in = water_in;
 }
 
+void OpenQuattChillLink::set_slot_room(uint8_t slot, sensor::Sensor* room) {
+  if (slot < cl::kMaxSlots) this->slots_[slot].room = room;
+}
+
+void OpenQuattChillLink::set_slot_humidity(uint8_t slot, sensor::Sensor* humidity) {
+  if (slot < cl::kMaxSlots) this->slots_[slot].humidity = humidity;
+}
+
 void OpenQuattChillLink::set_slot_fan_mode(uint8_t slot, select::Select* fan_mode) {
   if (slot < cl::kMaxSlots) this->slots_[slot].fan_mode = fan_mode;
 }
@@ -376,6 +384,10 @@ void OpenQuattChillLink::publish_slot_(uint8_t slot, uint32_t now) {
   // Fresh, authenticated telemetry from the same controller (master_telemetry), else unknown.
   const cl::Telemetry* telemetry = connected ? cl::master_telemetry(this->master_, slot, now) : nullptr;
   publish_if_changed(s.water_in, telemetry != nullptr ? telemetry->water_in_c : NAN);
+  publish_if_changed(s.room, telemetry != nullptr ? telemetry->room_c : NAN);
+  publish_if_changed(s.humidity, telemetry != nullptr && telemetry->humidity_pct >= 0
+                                     ? static_cast<float>(telemetry->humidity_pct)
+                                     : NAN);
   publish_if_changed(s.reported_mode, connected ? static_cast<float>(status.active_mode) : 0.0f);
   const cl::WaterTank tank = connected ? status.tank : cl::WaterTank::UNKNOWN;
   if (s.water_tank != nullptr && (!s.tank_published || s.published_tank != tank)) {

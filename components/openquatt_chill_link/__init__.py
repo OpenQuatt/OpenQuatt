@@ -4,11 +4,13 @@ from esphome.components import binary_sensor, select, sensor, socket, switch, te
 from esphome.const import (
     CONF_ID,
     CONF_PORT,
+    DEVICE_CLASS_HUMIDITY,
     DEVICE_CLASS_TEMPERATURE,
     ENTITY_CATEGORY_CONFIG,
     ENTITY_CATEGORY_DIAGNOSTIC,
     STATE_CLASS_MEASUREMENT,
     UNIT_CELSIUS,
+    UNIT_PERCENT,
 )
 
 # Transport for the Chill coordination: carries the abstract command/status contract
@@ -60,6 +62,19 @@ SLOT_SCHEMA = cv.Schema(
             device_class=DEVICE_CLASS_TEMPERATURE,
             state_class=STATE_CLASS_MEASUREMENT,
         ),
+        # Room air at the unit, from its telemetry (for Home Assistant, Homey and the like).
+        cv.Optional("room"): sensor.sensor_schema(
+            unit_of_measurement=UNIT_CELSIUS,
+            accuracy_decimals=1,
+            device_class=DEVICE_CLASS_TEMPERATURE,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
+        cv.Optional("humidity"): sensor.sensor_schema(
+            unit_of_measurement=UNIT_PERCENT,
+            accuracy_decimals=0,
+            device_class=DEVICE_CLASS_HUMIDITY,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
         # Fan preset sent with every enabled command (options laag / normaal / hoog).
         cv.Optional("fan_mode"): cv.use_id(select.Select),
         # Display telemetry as one compact JSON text (oq_chill_link::telemetry_json).
@@ -107,6 +122,10 @@ async def to_code(config):
         cg.add(var.set_slot_outputs(index, *binaries, water_out, reported_mode, link_state, water_tank))
         if "water_in" in slot:
             cg.add(var.set_slot_water_in(index, await sensor.new_sensor(slot["water_in"])))
+        if "room" in slot:
+            cg.add(var.set_slot_room(index, await sensor.new_sensor(slot["room"])))
+        if "humidity" in slot:
+            cg.add(var.set_slot_humidity(index, await sensor.new_sensor(slot["humidity"])))
         if "fan_mode" in slot:
             cg.add(var.set_slot_fan_mode(index, await cg.get_variable(slot["fan_mode"])))
         if "telemetry" in slot:

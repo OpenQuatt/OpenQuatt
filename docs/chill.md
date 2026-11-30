@@ -196,6 +196,14 @@ waarom de warmtepomp draait:
 In Home Assistant heet deze status **Chill warmtepomphulp** (*geen*, *alleen chill*, *met huis*). Het
 is alleen een melding: de regeling gebruikt hem niet.
 
+### Home Assistant en Homey
+
+Elke Chill heeft eigen entiteiten, zodat je hem ook vanuit Home Assistant of Homey kunt volgen en
+bedienen: **Chill N handmatige modus** (auto, uit, koelen, verwarmen), **Chill N doeltemperatuur**,
+**Chill N ventilatorstand**, en als metingen **Chill N ruimte (gemeten)**, **Chill N luchtvochtigheid**,
+water in en uit, **Chill N commando**, **Chill N draait**, **Chill N storing** en **Chill N waterbak**.
+De metingen uit de Chill zijn alleen bekend zolang OpenQuatt verbinding met hem heeft.
+
 ## Samenwerking met de warmtepomp
 
 Omdat de Chill en de warmtepomp dezelfde kring gebruiken, bewaakt OpenQuatt dat er nooit tegelijk
