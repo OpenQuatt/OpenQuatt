@@ -18,7 +18,9 @@ function closeSystemModal() {
   clearDebugRecordingDevicePollTimer();
   const wasElectricalLimitConfirm = state.systemModal === "electrical-limit-confirm";
   const wasSystemRecorder = state.systemModal === "debug-recording";
+  const wasHistoryImport = Boolean(state.settingsStorageImportLink);
   state.systemModal = "";
+  state.settingsStorageImportLink = "";
   state.authDraftCurrentPassword = "";
   state.authDraftNewPassword = "";
   state.authDraftConfirmPassword = "";
@@ -36,6 +38,8 @@ function closeSystemModal() {
   clearSettingsBackupDraft();
   if (wasSystemRecorder) {
     clearPreparedDebugRecordingCopy();
+  }
+  if (wasSystemRecorder || wasHistoryImport) {
     syncUrlAppView("replace");
   }
   render();

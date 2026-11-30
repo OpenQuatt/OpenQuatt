@@ -11,6 +11,7 @@ globalThis.window = {
 };
 
 const {
+  ENERGY_HISTORY_IMPORT_MODAL_TOKEN,
   SYSTEM_RECORDER_MODAL_ID,
   getUrlSystemModal,
   normalizeSystemModalToken,
@@ -18,6 +19,7 @@ const {
 } = await import("../js/src/core/navigation.js");
 const { state } = await import("../js/src/core/state.js");
 const { handleSystemAction } = await import("../js/src/features/system-actions.js");
+const { handleStorageHistoryAction } = await import("../js/src/features/storage-history.js");
 
 function setHref(href) {
   window.location.href = href;
@@ -85,4 +87,41 @@ test("open recorder-modal zet een deelbare modal-param, sluiten vervangt de hist
   assert.equal(calls.at(-1).mode, "replace");
   assert.doesNotMatch(calls.at(-1).url, /modal=systeemrecorder/);
   assert.doesNotMatch(calls.at(-1).url, /systeemrecorder/);
+});
+
+test("historie-importlink blijft actief tot de modal sluit of naar het opslagoverzicht gaat", () => {
+  const original = {
+    appView: state.appView,
+    settingsGroup: state.settingsGroup,
+    systemModal: state.systemModal,
+    settingsStoragePage: state.settingsStoragePage,
+    settingsStorageImportLink: state.settingsStorageImportLink,
+    energyHistoryImportFileName: state.energyHistoryImportFileName,
+  };
+  window.history.replaceState = (_data, _title, url) => setHref(String(url));
+  try {
+    for (const exit of [
+      () => handleSystemAction("close-system-modal"),
+      () => handleStorageHistoryAction("back-storage-overview"),
+    ]) {
+      setHref("http://openquatt.local/?modal=history-import");
+      assert.equal(getUrlSystemModal(), ENERGY_HISTORY_IMPORT_MODAL_TOKEN);
+      Object.assign(state, {
+        appView: "settings",
+        settingsGroup: "system",
+        systemModal: "history-storage",
+        settingsStoragePage: "energy",
+        settingsStorageImportLink: "active",
+        energyHistoryImportFileName: "openquatt.json",
+      });
+      syncUrlAppView();
+      assert.equal(getUrlSystemModal(), ENERGY_HISTORY_IMPORT_MODAL_TOKEN);
+      exit();
+      assert.equal(getUrlSystemModal(), "");
+      assert.equal(state.settingsStorageImportLink, "");
+      assert.equal(state.energyHistoryImportFileName, "openquatt.json");
+    }
+  } finally {
+    Object.assign(state, original);
+  }
 });

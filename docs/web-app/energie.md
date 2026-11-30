@@ -26,6 +26,8 @@ De bestaande ESPHome-tellers voor totaal, verwarmen en koelen blijven behouden. 
 
 Voor COP in Resultaten wordt elektrisch verwarmen berekend als totaal min koelen, ook voor opgeslagen historie. Hiermee telt eerder niet-toegerekende pomp/standby mee zonder de opgeslagen gegevens te wijzigen. Achteraf is niet betrouwbaar te bepalen welk deel daarvan bij koelen hoorde.
 
+Wil je eerdere dagtotalen uit de Quatt-app meenemen? Zie [CiC-historie overzetten](cic-historie.md) voor de download en importstappen.
+
 ## Energie
 
 `Energie` geeft inzicht in vermogen en rendement. Gebruik dit vooral om richting te krijgen, niet als gecertificeerde energiemeter.
