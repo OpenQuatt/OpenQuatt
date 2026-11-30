@@ -6,6 +6,7 @@
 #include "../boiler/oq_otb_telemetry.h"
 #include "oq_boiler_cm3_opentherm.h"
 #include "oq_sensor_source_runtime.h"
+#include "oq_supervisory_safety_runtime.h"
 #endif
 
 namespace oq_boiler_runtime {
@@ -181,8 +182,9 @@ class Runtime {
                                            target_valid, target_c, id(oq_boiler_output_target_temperature_c));
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
     const bool power_house_command = opentherm_selected && command.source == oq_boiler::COMMAND_SOURCE_POWER_HOUSE;
+    // Assist can take ownership before dispatch replaces the last Power House command.
     const bool cm3_context = power_house_command && control_mode == 3 && id(oq_strategy_active_code) == 3 &&
-                             !id(oq_cold_start_assist_active);
+                             !id(oq_cold_start_assist_active) && !id(oq_defrost_assist_active);
     const auto cm3_input = cm3_context ? cm3_inputs_(config, command, input, decision, flow_lph, boiler_inlet_c,
                                                      water_cp_j_per_kgk, maximum_water_c)
                                        : oq_boiler_cm3_opentherm::Inputs{};
@@ -247,10 +249,6 @@ class Runtime {
                                   : supply.fresh(oq_sources::monotonic_ms(), kDoseSupplyMaxAgeMs);
     const bool flow_loss_confirmed =
         id(oq_lowflow_fault_active) || (isfinite(flow_lph) && flow_lph >= 0.0f && flow_lph < config.minimum_flow_lph);
-    bool defrost = id(hp1_defrost).state || id(hp1_4_way_valve).state || id(hp1_odu_defrost).cycle.observed_active();
-#if OQ_TOPOLOGY_DUO
-    defrost |= id(hp2_defrost).state || id(hp2_4_way_valve).state || id(hp2_odu_defrost).cycle.observed_active();
-#endif
     return {
         now_ms,
         command.updated_at_ms,
@@ -263,7 +261,7 @@ class Runtime {
         (status.value & 0x0008U) != 0,
         (status.value & 0x0004U) != 0,
         (status.value & 0x0001U) != 0,
-        defrost,
+        oq_supervisory_safety_runtime::heat_pump_defrost_observed(),
         input.flow_sufficient,
         flow_loss_confirmed,
         capacity_valid ? id(otb_max_capacity).state : NAN,
