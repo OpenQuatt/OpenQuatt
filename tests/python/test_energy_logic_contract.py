@@ -6,6 +6,9 @@ ROOT = Path(__file__).resolve().parents[2]
 HP_IO = (ROOT / "openquatt" / "oq_HP_io.yaml").read_text()
 ENERGY = (ROOT / "openquatt" / "oq_energy.yaml").read_text()
 REQUEST = (ROOT / "openquatt" / "oq_thermal_request_control.yaml").read_text()
+COMMON = (ROOT / "openquatt" / "oq_common.yaml").read_text()
+LIMITER = (ROOT / "openquatt" / "includes" / "control" / "oq_supervisory_power_limiter_runtime.h").read_text()
+PERFORMANCE = (ROOT / "openquatt" / "oq_performance_telemetry.yaml").read_text()
 LOGIC = (
     ROOT / "openquatt" / "includes" / "performance" / "oq_energy_logic.h"
 ).read_text()
@@ -54,9 +57,20 @@ class EnergyLogicContractTest(unittest.TestCase):
             self.assertIn(coefficient, LOGIC)
             self.assertNotIn(coefficient, HP_IO)
 
-    def test_v2_unavailable_power_is_not_silently_summed_as_zero(self) -> None:
+    def test_reported_power_does_not_feed_validated_consumers(self) -> None:
+        self.assertIn("return estimate.watts;", HP_IO)
+        self.assertIn(
+            "id(${hp_id}_validated_power_input).publish_state(estimate.validated_watts());",
+            HP_IO,
+        )
         self.assertIn("v2_power_quality_contract_active()", RUNTIME)
         self.assertIn("nonnegative_sum_required", RUNTIME)
+        self.assertIn("id(oq_total_validated_power_input).state", LIMITER)
+        self.assertIn("power_id: oq_total_validated_power_input", ENERGY)
+        self.assertIn("sensor: oq_total_validated_power_input", ENERGY)
+        self.assertIn("const float input_w = id(oq_total_validated_power_input).state;", COMMON)
+        self.assertIn("hp1_input_power: hp1_validated_power_input", PERFORMANCE)
+        self.assertIn("hp2_input_power: ${secondary_hp_id}_validated_power_input", PERFORMANCE)
 
     def test_system_power_sensors_use_the_runtime_adapter(self) -> None:
         for function in (
@@ -70,7 +84,7 @@ class EnergyLogicContractTest(unittest.TestCase):
         self.assertIn("id(hp2_power_input).state", RUNTIME)
 
     def test_electrical_inputs_share_the_total_power_sample(self) -> None:
-        total = REQUEST.split("    id: oq_total_power_input\n", 1)[1].split("\n  - platform:", 1)[0]
+        total = REQUEST.split("    id: oq_total_validated_power_input\n", 1)[1].split("\n  - platform:", 1)[0]
         self.assertEqual(total.count("const bool cooling = id(oq_cooling_energy_session_active);"), 1)
         for sensor, for_cooling in (("oq_heating_power_input", "false"), ("oq_cooling_power_input", "true")):
             self.assertEqual(

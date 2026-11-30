@@ -183,6 +183,15 @@ warmtetoestemming geeft. De stap- en totaaltijd lopen ook gedurende die wachttij
 De functie garandeert daarom geen lager verbruik of hogere COP; vergelijk comfort,
 opwarmduur en energiegebruik in je eigen installatie.
 
+#### Warmte inhalen na ontdooien
+
+Met **Instellingen → Verwarmen → Power House → Warmte inhalen na ontdooien**
+houdt Power House bij hoeveel warmte er tijdens het ontdooien ontbreekt,
+ook als de kamer al op temperatuur is. Na het ontdooien kunnen al draaiende
+warmtepompen tijdelijk extra warmte leveren zodra de kamer onder de gewenste
+temperatuur zakt. De schakelaar staat standaard uit en bewaart je keuze bij
+een herstart.
+
 #### Power House comfortregeling
 
 Bij **Instellingen → Verwarmen → Power House — comfort** staan twee onderdelen: **Op temperatuur houden** en **Langer doorverwarmen**. De gewone regeling bepaalt hoeveel warmte je woning nodig heeft; langer doorverwarmen staat standaard aan voor een lopende verwarmingsperiode. De bediening is hetzelfde voor radiatoren, LT-radiatoren en vloerverwarming.

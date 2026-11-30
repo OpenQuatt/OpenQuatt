@@ -18,22 +18,25 @@ int main() {
   assert(oq_energy::ratio_or_nan(1.0f, 0.01f, 0.01f) == 100.0f);
   assert(oq_energy::ratio_or_nan(4.0f, 2.0f, 0.01f) == 2.0f);
 
+  const auto legacy_power = [](const oq_energy::HpElectricalInputs& input) {
+    return oq_energy::hp_input_power_for_variant(oq_odu::Variant::V1_5, input, false).watts;
+  };
   const oq_energy::HpElectricalInputs idle{NAN, NAN, NAN, false, false, NAN, false, false};
   const oq_energy::HpElectricalInputs nominal{230.0f, 2.0f, 50.0f, true, true, 60.0f, true, true};
-  assert(near(oq_energy::hp_input_power(idle), 5.150232f));
-  assert(near(oq_energy::hp_input_power(nominal), 769.8295f));
-  assert(oq_energy::hp_input_power({0.0f, 0.0f, 0.0f, false, true, 100.0f, false, false}) ==
-         oq_energy::hp_input_power({0.0f, 0.0f, 0.0f, false, false, NAN, false, false}));
-  assert(oq_energy::hp_input_power({0.0f, 0.0f, 0.0f, true, false, 100.0f, false, false}) ==
-         oq_energy::hp_input_power({0.0f, 0.0f, 0.0f, true, false, NAN, false, false}));
-  assert(oq_energy::hp_input_power({0.0f, 0.0f, 1000.0f, false, false, 0.0f, false, false}) == 0.0f);
+  assert(near(legacy_power(idle), 5.150232f));
+  assert(near(legacy_power(nominal), 769.8295f));
+  assert(legacy_power({0.0f, 0.0f, 0.0f, false, true, 100.0f, false, false}) ==
+         legacy_power({0.0f, 0.0f, 0.0f, false, false, NAN, false, false}));
+  assert(legacy_power({0.0f, 0.0f, 0.0f, true, false, 100.0f, false, false}) ==
+         legacy_power({0.0f, 0.0f, 0.0f, true, false, NAN, false, false}));
+  assert(legacy_power({0.0f, 0.0f, 1000.0f, false, false, 0.0f, false, false}) == 0.0f);
 
   const oq_energy::HpElectricalInputs v2_nominal{230.0f, 2.0f, 500.0f, true, true, 30.0f, false, false};
   const auto v2_old = oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_OLD_MODEL, v2_nominal, true);
   const auto v2_new = oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, v2_nominal, true);
   assert(v2_old.status == oq_energy::HpInputPowerStatus::V2_ESTIMATED);
   assert(std::string(oq_energy::hp_input_power_status_name(v2_old.status)) == "v2_estimated");
-  assert(v2_old.available() && near(v2_old.watts, 501.13745f, 0.002f));
+  assert(near(v2_old.validated_watts(), 501.13745f, 0.002f));
   assert(v2_old.watts == v2_new.watts);
   const struct {
     oq_odu::Variant variant;
@@ -60,16 +63,20 @@ int main() {
   }
   assert(oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_OLD_MODEL, v2_nominal, false).status ==
          oq_energy::HpInputPowerStatus::INVALID_OR_STALE);
-  assert(oq_energy::hp_input_power_for_variant(oq_odu::Variant::UNKNOWN, v2_nominal, true).status ==
-         oq_energy::HpInputPowerStatus::UNKNOWN_VARIANT);
+  const auto unknown = oq_energy::hp_input_power_for_variant(oq_odu::Variant::UNKNOWN, v2_nominal, true);
+  assert(unknown.status == oq_energy::HpInputPowerStatus::UNKNOWN_VARIANT);
+  assert(unknown.watts == 0.0f && isnan(unknown.validated_watts()));
   auto invalid_v2 = v2_nominal;
   invalid_v2.voltage_v = 0.0f;
-  assert(!oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, invalid_v2, true).available());
+  assert(
+      isnan(oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, invalid_v2, true).validated_watts()));
   invalid_v2 = v2_nominal;
   invalid_v2.pump_power_w = NAN;
-  assert(!oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, invalid_v2, true).available());
+  assert(
+      isnan(oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, invalid_v2, true).validated_watts()));
   invalid_v2.pump_relay_running = false;
-  assert(oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, invalid_v2, true).available());
+  assert(isfinite(
+      oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, invalid_v2, true).validated_watts()));
 
   oq_energy::HpElectricalFreshness freshness{true, 1000U, 100U, 950U, 950U, 950U, 950U, 950U};
   assert(oq_energy::v2_input_telemetry_fresh(freshness, true));
@@ -82,6 +89,39 @@ int main() {
   freshness.online = false;
   assert(!oq_energy::v2_input_telemetry_fresh(freshness, false));
   assert(oq_energy::measurement_fresh(5U, UINT32_MAX - 4U, 10U));
+
+  // A zero-current standby reading is valid, including 4 W of pump feedback.
+  oq_energy::HpElectricalInputs v2_standby{230.0f, 0.0f, 0.0f, true, true, 4.0f, false, false};
+  const oq_energy::HpElectricalFreshness standby_fresh{true, 1000U, 100U, 950U, 950U, 950U, 950U, 950U};
+  const auto estimate_standby = [&](const oq_energy::HpElectricalFreshness& receipts) {
+    const bool fresh = oq_energy::v2_input_telemetry_fresh(receipts, v2_standby.pump_relay_running);
+    return oq_energy::hp_input_power_for_variant(oq_odu::Variant::V2_NEW_MODEL, v2_standby, fresh);
+  };
+  assert(near(estimate_standby(standby_fresh).validated_watts(), 9.93f));
+
+  auto stale = standby_fresh;
+  stale.voltage_updated_ms = 899U;
+  v2_standby.fan_speed = 600.0f;
+  const auto unavailable = estimate_standby(stale);
+  assert(unavailable.status == oq_energy::HpInputPowerStatus::INVALID_OR_STALE);
+  assert(isnan(unavailable.validated_watts()));
+  assert(near(unavailable.watts, 9.93f - 600.0f * 0.0133119f));
+
+  // The live sensor uses the same formula even if input samples are missing.
+  v2_standby.fan_speed = 0.0f;
+  v2_standby.current_a = NAN;
+  const auto missing_current = estimate_standby(standby_fresh);
+  assert(near(missing_current.watts, 9.93f) && isnan(missing_current.validated_watts()));
+  v2_standby.current_a = 0.0f;
+  assert(near(estimate_standby(standby_fresh).validated_watts(), 9.93f));
+
+  stale = standby_fresh;
+  stale.pump_updated_ms = 0U;
+  assert(near(estimate_standby(stale).watts, 9.93f) && isnan(estimate_standby(stale).validated_watts()));
+  v2_standby.pump_power_w = NAN;
+  assert(near(estimate_standby(stale).watts, 5.93f));
+  v2_standby.pump_relay_running = false;
+  assert(near(estimate_standby(stale).validated_watts(), 5.93f));
 
   assert(near(oq_energy::hydronic_heat_power(20.0f, 25.0f, 360.0f, 4186.0f), 2093.0f));
   assert(near(oq_energy::hydronic_heat_power(25.0f, 20.0f, 360.0f, 4186.0f), -2093.0f));

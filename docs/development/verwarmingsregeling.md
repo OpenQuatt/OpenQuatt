@@ -124,6 +124,39 @@ en na een gewone stopperiode geldt dezelfde herstarttemperatuur.
 niet automatisch aan. De [learning-roadmap](power-house-autotuning-development.md)
 is geen beschrijving van een reeds actieve adaptive regelaar.
 
+### Warmte inhalen na ontdooien
+
+Bij Single en Duo schakelt **Power House - Defrost recovery** deze
+proefregeling in. De schakelaar staat bij een schone installatie uit en
+bewaart je keuze bij een herstart. In CM2 berekent Power House het waterzijdige
+vermogen met de flow die de gewone verwarmingsregeling gebruikt. Bij Single
+gebruikt het de inlaat en uitlaat van HP1. Bij Duo gebruikt het de inlaat van
+HP1 en de uitlaat van HP2, zodat de bijdrage van beide units meetelt.
+
+Vanaf een volledige ontdooicyclus tot 30 seconden na het vrijvallen van de
+ontdooimelding en vierwegklep telt het netto verschil met de gewone warmtevraag
+mee, ook als de kamer op of boven het setpoint zit. De berekening vereist
+verse, gelijktijdige watertemperaturen en voldoende flow volgens de gewone
+minimumgrens. Bij onbruikbare metingen vervallen het
+saldo en de eventuele extra opdracht bij de volgende regeltick.
+
+Bij bevestigde verwarming onder het setpoint kan de dispatcher al draaiende
+units maximaal 1.000 W thermisch extra laten leveren binnen de bestaande
+limieten. Is de kamer op of boven het setpoint, dan wacht Power House met
+inhalen. Het saldo daalt ook tijdens het wachten met gemeten warmte boven
+de gewone vraag. Een volgende ontdooicyclus kan het inhalen tijdelijk
+pauzeren. Het saldo is begrensd op 400 Wh en vervalt uiterlijk 30 minuten na
+het begin van de eerste cyclus. Het vervalt ook bij ongeldige metingen,
+een gewijzigd setpoint, een herstart of als de kamer het setpoint weer
+bereikt nadat Power House extra vermogen heeft gevraagd. Het saldo in Wh en de extra berekende dispatch in W zijn als
+diagnostische ESPHome-entiteiten beschikbaar. In de webapp vind je de
+schakelaar **Warmte inhalen na ontdooien** onder **Instellingen → Verwarmen →
+Power House**. Je kunt de schakelaar ook bedienen via Home Assistant en de
+lokale ESPHome REST-API.
+Voor een aangepaste opname kan een ontwikkelaar de entiteiten met
+`POST /openquatt/debug-recording/configure` aan de selectie toevoegen wanneer
+de Systeemrecorder stilstaat.
+
 ### Single/Duo en het waterzijdige model
 
 De dispatcher vergelijkt toegestane single- en duo-kandidaten. Elektrisch

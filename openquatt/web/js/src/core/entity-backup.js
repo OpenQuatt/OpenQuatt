@@ -73,6 +73,9 @@ export async function setEntityBackupValue(key, value) {
   }
 
   if (entity.domain === "switch" || entity.domain === "binary_sensor") {
+    if (key === "phDefrostRecoveryEnabled" && typeof value !== "boolean") {
+      throw new Error(t("entityBackup.cannotRestore", { name: entity.name }));
+    }
     const enabled = Boolean(value);
     const action = enabled ? "turn_on" : "turn_off";
     const response = await fetch(buildEntityPath(entity.domain, entity.name, action), { method: "POST" });
