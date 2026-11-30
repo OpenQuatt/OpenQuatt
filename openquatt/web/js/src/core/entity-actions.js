@@ -1,4 +1,4 @@
-import { getFrequencyExclusionModel, getFrequencyExclusionSaveWarning, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
+import { formatFrequencyRangeLabel, getFrequencyExclusionModel, getFrequencyExclusionSaveWarning, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
 import { handleWeatherChartFocus, handleWeatherChartKeyDown, handleWeatherChartPointer } from "../settings/weather-forecast.js";
 import { handlePerformanceTelemetryPromptAction, handlePerformanceTelemetryPromptKeyDown } from "../features/performance-telemetry-prompt.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
@@ -10,14 +10,14 @@ import { reportUnknownAction } from "./action-router.js";
 import { commitQuickStartStrategySelection, handleControlAction } from "./control-actions.js";
 import { isCurveMode } from "./domain-helpers.js";
 import { formatValue, getEntityValue, getNumberMeta, normalizeDateTimeValue, normalizeNumber, parseLooseNumber } from "./entity-store.js";
-import { commitDateTime, commitNumber, commitSelect, commitText, disableRange, triggerNamedButton, updateCurveDraftFromPointer } from "./entity-write-actions.js";
+import { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitText, disableRange, getNumberRangeError, triggerNamedButton, updateCurveDraftFromPointer } from "./entity-write-actions.js";
 import { finishTimeInput, handleTimeInputFocus } from "./time-input.js";
 import { handleNamedButtonAction } from "./named-button-actions.js";
 import { state } from "./state.js";
 import { formatDutchAmps, getCommittedElectricalLimitRaw, getElectricalLimitChangePlan, renderElectricalLimitEstimate, renderElectricalLimitFooter, renderElectricalLimitRestore, resolveElectricalLimitView } from "../settings/electrical-limit.js";
 import { setInterfacePanelOpen } from "./runtime.js";
 import { handleDebugRecordingAction } from "../features/debug-recording.js";
-import { handleHouseLearningAction } from "../features/house-learning.js";
+import { changeHouseCapacitySupply, handleHouseLearningAction } from "../features/house-learning.js";
 import { handleMeasurementArchiveAction } from "../settings/measurement-archive.js";
 import { handleControlReplayAction } from "../features/control-replay-actions.js";
 import { handleFirmwareAction } from "../features/firmware-actions.js";
@@ -98,12 +98,13 @@ function updateFrequencyRangeControl(input) {
   const span = Math.max(1, scaleMax - scaleMin);
   const disabled = minValue === 0 || maxValue === 0;
   control.classList.toggle("is-disabled", disabled);
-  control.classList.remove("is-invalid");
+  control.classList.toggle("is-invalid", !disabled && minValue > maxValue);
+  control.classList.toggle("is-collapsed", minValue === maxValue);
   control.style.setProperty("--oq-range-start", `${((minValue - scaleMin) / span) * 100}%`);
   control.style.setProperty("--oq-range-end", `${((maxValue - scaleMin) / span) * 100}%`);
   const value = control.querySelector("[data-oq-range-value]");
   if (value) {
-    value.textContent = disabled ? t("settings.noExclusion") : `${minValue}–${maxValue} Hz`;
+    value.textContent = formatFrequencyRangeLabel(minValue, maxValue);
   }
   patchFrequencyExclusionDetails(input.closest(".oq-settings-hp-group"), { MinHz: minValue, MaxHz: maxValue });
 }
@@ -369,6 +370,10 @@ function updateFrequencyRangeControl(input) {
 
     if (event.target.type === "range" || event.target.type === "number") {
       if (event.target.dataset.oqRangeRole) {
+        if (state.savingFrequencyRange) {
+          event.target.value = event.target.defaultValue;
+          return;
+        }
         updateFrequencyRangeControl(event.target);
       }
       if (event.target.type === "number") {
@@ -461,6 +466,10 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleChange(event) {
+    if (event.target.matches?.("[data-oq-house-capacity-supply]")) {
+      changeHouseCapacitySupply(event.target);
+      return;
+    }
     if (event.target.dataset.oqOduDefrostHp) {
       updateOduDefrostDraft(event.target);
       return;
@@ -537,6 +546,10 @@ function updateFrequencyRangeControl(input) {
     if (exclusion) {
       const [, hp, setting] = exclusion;
       const value = event.target.value;
+      if (state.savingFrequencyRange) return;
+      if (event.target.dataset.oqRangeRole && Number(value) > 0) {
+        return commitFrequencyRangeBoundary(field, value);
+      }
       const invalid = setting === "Scope" && value !== "Off" && getFrequencyExclusionModel(hp).invalidRange;
       const warning = getFrequencyExclusionSaveWarning(hp, { [setting]: value });
       if (invalid || (warning && !window.confirm(warning))) {
@@ -570,6 +583,16 @@ function updateFrequencyRangeControl(input) {
       }
       if (field === "electricalCurrentLimit") {
         void requestElectricalLimitChange(event.target.value);
+        return;
+      }
+      const rangeError = event.target.type === "number" ? getNumberRangeError(field, event.target.value) : "";
+      if (rangeError) {
+        state.controlNotice = "";
+        state.controlError = rangeError;
+        delete state.drafts[field];
+        delete state.inputDrafts[field];
+        event.target.value = String(getEntityValue(field));
+        render();
         return;
       }
       commitNumber(field, event.target.value);
@@ -769,7 +792,13 @@ function updateFrequencyRangeControl(input) {
     updateCurveDraftFromPointer(event.clientY);
   }
 
-  export function handlePointerUp() {
+  export function handlePointerUp(event) {
+    const field = event?.type === "pointercancel" && event.target.dataset?.oqRangeRole && event.target.dataset.oqField;
+    if (field && !state.savingFrequencyRange && Object.hasOwn(state.drafts, field)) {
+      delete state.drafts[field];
+      delete state.inputDrafts[field];
+      render();
+    }
     if (state.warmupSettingsPointerActive) {
       state.warmupSettingsPointerActive = false;
       // The click following pointerup must finish before replacing the root.

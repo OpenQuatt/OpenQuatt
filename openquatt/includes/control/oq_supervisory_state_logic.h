@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "oq_daily_window_logic.h"
+#include "../sources/oq_raw_receipt.h"
 
 namespace oq_supervisory_state {
 
@@ -129,6 +130,21 @@ inline LowLoadOutput update_low_load(const LowLoadInput& input, LowLoadState sta
   }
   const bool heating_request = input.raw_heating_request && state.heat_latched && input.openquatt_enabled;
   return {state, heating_request, reentry_block_active, effective_minimum_power_w, off_w, on_w, source_code};
+}
+
+// Only defer the low-load veto. Ordinary heat withdrawal and safety exits
+// keep their own path, and a stopped compressor must never enter this hold.
+inline bool defer_power_house_low_load_stop(const LowLoadOutput& low_load, float requested_w, bool heat_allowed,
+                                            bool running, bool minimum_runtime_active) {
+  return heat_allowed && running && minimum_runtime_active && !low_load.state.heat_latched &&
+         std::isfinite(requested_w) && requested_w > 0.0f;
+}
+
+inline uint8_t select_power_house_low_load_hold_hp(uint8_t previous_hp, bool hp1_can_hold, bool hp2_can_hold,
+                                                   bool hp1_stopped, bool hp2_stopped) {
+  if (hp1_can_hold && !hp2_can_hold && hp2_stopped && previous_hp != 2) return 1;
+  if (hp2_can_hold && !hp1_can_hold && hp1_stopped && previous_hp != 1) return 2;
+  return 0;
 }
 
 struct ConfirmationState {
@@ -300,7 +316,45 @@ inline bool hold_cm1_until_hp_idle(bool in_cm1, int desired_mode, bool hp_active
   return in_cm1 && (desired_mode == 0 || desired_mode == 98) && hp_active;
 }
 
-inline bool standby_requires_postflow(int desired_mode, bool hp_active) { return desired_mode == 0 && hp_active; }
+constexpr uint64_t kPostflowFrequencyMaxAgeMs = 30000;
+constexpr uint64_t kPostflowLinkLossHoldMs = 60000;
+
+struct CompressorPostflowStatus {
+  bool required;
+  bool link_loss_hold_expired;
+};
+
+class CompressorPostflowGuard {
+ public:
+  template <typename IncidentOutputs>
+  CompressorPostflowStatus update(const IncidentOutputs& outputs, const oq_sources::RawFloatReceipt& frequency,
+                                  uint64_t now_ms) {
+    const bool moving = frequency.fresh(now_ms, kPostflowFrequencyMaxAgeMs) && frequency.value > 0.5f;
+    if (outputs.confirmed_link_loss_active) {
+      if (!link_loss_active_) link_loss_hold_since_ms_ = now_ms;
+      if (moving) link_loss_hold_since_ms_ = std::max(link_loss_hold_since_ms_, frequency.received_ms);
+    }
+    link_loss_active_ = outputs.confirmed_link_loss_active;
+    // A disconnected ODU cannot supply a stop read. Bound only its effect on
+    // circulation, and restart the hold on fresh evidence of renewed motion.
+    if (link_loss_active_ && !moving && now_ms - link_loss_hold_since_ms_ >= kPostflowLinkLossHoldMs)
+      return {false, true};
+
+    using RunState = decltype(outputs.run_state);
+    const bool required = moving || outputs.running_confirmed || outputs.stop_confirmation_pending ||
+                          outputs.stop_unconfirmed ||
+                          (outputs.run_state != RunState::UNKNOWN && outputs.run_state != RunState::STOPPED);
+    return {required, false};
+  }
+
+ private:
+  uint64_t link_loss_hold_since_ms_{0};
+  bool link_loss_active_{false};
+};
+
+inline bool standby_requires_postflow(int desired_mode, bool hp_active) {
+  return (desired_mode == 0 || desired_mode == 98) && hp_active;
+}
 
 enum class SilentOverride : uint8_t { SCHEDULE, ON, OFF };
 

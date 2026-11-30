@@ -7,10 +7,14 @@
 #include <string>
 
 #include "../boiler/oq_boiler_logic.h"
+#include "../boiler/oq_otb_telemetry.h"
 #include "../performance/hp_perf_frequency.h"
 #include "../performance/oq_energy_logic.h"
 #include "../service/oq_service_logic.h"
 #include "../service/tasks/oq_manual_hp_logic.h"
+#include "../sources/oq_source_receipt_runtime.h"
+#include "oq_boiler_defrost_assist_logic.h"
+#include "oq_boiler_dispatch_logic.h"
 #include "oq_cold_start_probe.h"
 #include "oq_compressor_frequency_runtime.h"
 #include "oq_control_mode_log_logic.h"
@@ -21,6 +25,7 @@
 #include "oq_supervisory_power_limiter_runtime.h"
 #include "oq_supervisory_safety_runtime.h"
 #include "oq_supervisory_state_logic.h"
+#include "oq_thermal_request_logic.h"
 #if defined(OQ_TOPOLOGY_DUO)
 namespace oq_supervisory_state_runtime {
 
@@ -44,6 +49,7 @@ struct TickConfig {
   uint32_t low_load_dyn_cache_max_s;
   uint32_t ph_start_confirm_s;
   uint32_t hp_min_off_s;
+  int hp_min_runtime_floor_s;
   uint32_t cm2_idle_exit_s;
   uint32_t cm2_min_run_s;
   uint32_t cm_flow_fault_s;
@@ -65,11 +71,26 @@ struct TickConfig {
   uint32_t cm0_sticky_run_s;
   float cm0_pump_stop_ipwm;
   float sticky_pwm;
+  uint32_t boiler_defrost_assist_max_s;
+  float boiler_defrost_assist_margin_c;
+  uint32_t boiler_defrost_assist_confirm_s;
+  uint32_t boiler_defrost_assist_min_run_s;
+  uint32_t boiler_defrost_assist_rearm_s;
+  uint32_t boiler_defrost_assist_release_s;
+  uint32_t boiler_defrost_assist_reference_settle_s;
+  uint32_t boiler_defrost_assist_ignition_wait_s;
+  float boiler_defrost_assist_raise_step_c;
+  uint32_t boiler_defrost_assist_raise_interval_s;
+  uint32_t boiler_defrost_assist_flame_loss_confirm_s;
+  float boiler_defrost_assist_raise_max_c;
+  uint32_t otb_field_timeout_s;
 };
 
 class Runtime {
  public:
   uint8_t heating_gate_reason() const { return this->heating_gate_reason_; }
+  bool compressor_postflow_active() const { return this->compressor_postflow_active_; }
+  uint8_t power_house_low_load_hold_hp() const { return this->power_house_low_load_hold_hp_; }
   void tick(const TickConfig& tick) {
     const uint32_t now_ms = (uint32_t)millis();
 
@@ -176,9 +197,12 @@ class Runtime {
         id(hp1_set_working_mode).has_state() && id(hp1_set_working_mode).current_option() == "Heating";
     const bool hp1_target_cooling =
         id(hp1_set_working_mode).has_state() && id(hp1_set_working_mode).current_option() == "Cooling";
-    const bool hp1_active_guard =
+    const bool hp1_defrost_hold = id(hp1_odu_defrost).holding();
+    const bool hp1_defrost_observed = id(hp1_odu_defrost).cycle.observed_active();
+    const bool hp1_circulation_active =
         oq_defrost::hp_active(hp1_heating, hp1_cooling, hp1_target_heating, hp1_target_cooling, hp1_lvl,
-                              id(hp1_odu_defrost).holding(), id(hp1_odu_defrost).cycle.observed_active());
+                              id(hp1_odu_defrost).holds_circulation(), hp1_defrost_observed);
+    const bool hp1_active_guard = hp1_circulation_active || hp1_defrost_hold;
 #if OQ_TOPOLOGY_DUO
     const int hp2_lvl = id(hp2_last_applied_level);
     const int hp2_cmd_lvl =
@@ -192,9 +216,12 @@ class Runtime {
         id(hp2_set_working_mode).has_state() && id(hp2_set_working_mode).current_option() == "Heating";
     const bool hp2_target_cooling =
         id(hp2_set_working_mode).has_state() && id(hp2_set_working_mode).current_option() == "Cooling";
-    const bool hp2_active_guard =
+    const bool hp2_defrost_hold = id(hp2_odu_defrost).holding();
+    const bool hp2_defrost_observed = id(hp2_odu_defrost).cycle.observed_active();
+    const bool hp2_circulation_active =
         oq_defrost::hp_active(hp2_heating, hp2_cooling, hp2_target_heating, hp2_target_cooling, hp2_lvl,
-                              id(hp2_odu_defrost).holding(), id(hp2_odu_defrost).cycle.observed_active());
+                              id(hp2_odu_defrost).holds_circulation(), hp2_defrost_observed);
+    const bool hp2_active_guard = hp2_circulation_active || hp2_defrost_hold;
     const bool any_hp_active_guard = hp1_active_guard || hp2_active_guard;
     const bool any_hp_compressor_active = hp1_lvl > 0 || hp2_lvl > 0 || hp1_cmd_lvl > 0 || hp2_cmd_lvl > 0;
 #else
@@ -208,10 +235,26 @@ class Runtime {
     const float outside_c = id(outside_temp_selected).state, supply_c = id(oq_system_supply_temp).state;
     const uint32_t minimum_off_ms = oq_supervisory_state::seconds_to_ms(tick.hp_min_off_s);
     const auto hp1_incidents = id(oq_incident_manager).get_outputs(1);
+    const uint64_t telemetry_now_ms = oq_sources::monotonic_ms();
+    const auto hp1_postflow =
+        hp1_postflow_guard_.update(hp1_incidents, oq_sources::hp1.compressor_frequency, telemetry_now_ms);
+    const bool hp1_circulation_evidence = !hp1_postflow.link_loss_hold_expired;
+    this->compressor_postflow_active_ = hp1_postflow.required;
+    bool circulation_hp_active = hp1_circulation_evidence && hp1_circulation_active;
+    bool circulation_compressor_active = hp1_circulation_evidence && (hp1_lvl > 0 || hp1_cmd_lvl > 0);
+    bool actuator_request_active = hp1_circulation_evidence && id(oq_actuator_hp1_req) > 0;
     bool minimum_off_active = oq_supervisory_state::low_load_minimum_off_active(
         hp1_incidents, hp1_lvl, id(oq_incident_manager).minimum_off_remaining_ms(1, now_ms));
 #if OQ_TOPOLOGY_DUO
     const auto hp2_incidents = id(oq_incident_manager).get_outputs(2);
+    const auto hp2_postflow =
+        hp2_postflow_guard_.update(hp2_incidents, oq_sources::hp2.compressor_frequency, telemetry_now_ms);
+    const bool hp2_circulation_evidence = !hp2_postflow.link_loss_hold_expired;
+    this->compressor_postflow_active_ = this->compressor_postflow_active_ || hp2_postflow.required;
+    circulation_hp_active = circulation_hp_active || (hp2_circulation_evidence && hp2_circulation_active);
+    circulation_compressor_active =
+        circulation_compressor_active || (hp2_circulation_evidence && (hp2_lvl > 0 || hp2_cmd_lvl > 0));
+    actuator_request_active = actuator_request_active || (hp2_circulation_evidence && id(oq_actuator_hp2_req) > 0);
     minimum_off_active =
         minimum_off_active || oq_supervisory_state::low_load_minimum_off_active(
                                   hp2_incidents, hp2_lvl, id(oq_incident_manager).minimum_off_remaining_ms(2, now_ms));
@@ -351,14 +394,13 @@ class Runtime {
         heating_preflow_req = false;
       }
     }
-    const bool actuator_request_active = id(oq_actuator_hp1_req) > 0 || id(oq_actuator_hp2_req) > 0;
     const bool manual_hp_thermal_req =
         oq_manual_hp::owns_control() && ((int)roundf(id(oq_manual_hp1_level).state) > 0 ||
                                          (int)roundf(id(oq_manual_hp2_level).state) > 0 || actuator_request_active);
     const bool heating_flow_req = heating_req || heating_preflow_req;
     const bool thermal_req = heating_flow_req || cooling_req || manual_hp_thermal_req;
-    const bool flow_guard_required =
-        oq_supervisory_state::flow_guard_required(thermal_req, any_hp_compressor_active, actuator_request_active);
+    const bool flow_guard_required = oq_supervisory_state::flow_guard_required(
+        thermal_req, circulation_compressor_active || this->compressor_postflow_active_, actuator_request_active);
 
     // -------------------------------------------------
     // 2) Flow interlock status + timers
@@ -481,6 +523,90 @@ class Runtime {
     // -------------------------------------------------
     const char* cur_cm = id(oq_control_mode).state.c_str();
     std::string cm_transition_reason = "control decision updated";
+    // Optional boiler assist during a defrost (opt-in, off by default). It is
+    // its own permission: it neither needs nor grants normal boiler assist.
+    // The observation stays here: the boiler chain only receives CM3 ownership
+    // and the supply reference to hold, as it does for a cold water start.
+    bool any_hp_defrost_reported = id(hp1_4_way_valve).state || id(hp1_defrost).state;
+#if OQ_TOPOLOGY_DUO
+    any_hp_defrost_reported = any_hp_defrost_reported || id(hp2_4_way_valve).state || id(hp2_defrost).state;
+#endif
+    const bool heat_pump_heating_mode = strcmp(cur_cm, "CM2") == 0 || strcmp(cur_cm, "CM3") == 0;
+    // Boiler heat in the water must not become the pre-defrost reference. After
+    // a restart the water may still hold boiler heat from before it.
+    const bool boiler_heat_active = this->defrost_assist_first_tick_ || strcmp(cur_cm, "CM3") == 0 ||
+                                    strcmp(cur_cm, "CM4") == 0 || id(oq_boiler_output_request) ||
+                                    id(boiler_relay).state;
+    this->defrost_assist_first_tick_ = false;
+    // Flame confirmation needs the heat source's own report, which only
+    // OpenTherm gives. Without a fresh status the session keeps its target.
+    // Only a command the boiler chain has actually applied counts as waiting
+    // for the flame, and a flame for domestic hot water is not heating.
+    bool defrost_feedback_available = false;
+    bool defrost_command_applied = false;
+    bool defrost_source_firing = false;
+    bool defrost_source_dhw = false;
+    float defrost_boiler_water_c = NAN;
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    const uint32_t otb_field_timeout_ms = oq_supervisory_state::seconds_to_ms(tick.otb_field_timeout_s);
+    defrost_feedback_available =
+        id(oq_boiler_connection).has_state() && id(oq_boiler_connection).current_option() == "OpenTherm" &&
+        tick.otb_supported && id(oq_otb_link_available_state) &&
+        !(id(otb_fault_indication).has_state() && id(otb_fault_indication).state) &&
+        oq_otb::telemetry_state.field_is_fresh(oq_otb::FIELD_STATUS, now_ms, otb_field_timeout_ms);
+    defrost_command_applied = id(oq_defrost_assist_active) && strcmp(cur_cm, "CM3") == 0 && id(oq_otb_ch_enable).state;
+    defrost_source_dhw = id(otb_dhw_active).has_state() && id(otb_dhw_active).state;
+    defrost_source_firing = id(otb_flame_on).has_state() && id(otb_flame_on).state && !defrost_source_dhw;
+    if (id(otb_boiler_water_temp).has_state() &&
+        oq_otb::telemetry_state.field_is_fresh(oq_otb::FIELD_BOILER_WATER_TEMPERATURE, now_ms, otb_field_timeout_ms)) {
+      defrost_boiler_water_c = id(otb_boiler_water_temp).state;
+    }
+#endif
+    const auto defrost_assist = oq_boiler_defrost_assist::update(
+        {now_ms, id(oq_aux_heat_source_present).state && id(oq_defrost_boiler_support_enabled).state,
+         heating_req && heat_pump_heating_mode, any_hp_defrost_reported,
+         !id(oq_water_supply_temp_fallback_runtime_active), id(water_supply_temp_selected).state, boiler_heat_active,
+         defrost_feedback_available, defrost_command_applied, defrost_source_firing, defrost_source_dhw,
+         defrost_boiler_water_c, oq_boiler_dispatch::supply_hold_target_ceiling(id(max_water_temp_limit_c).state)},
+        this->defrost_assist_state_,
+        {oq_supervisory_state::seconds_to_ms(tick.boiler_defrost_assist_max_s), tick.boiler_defrost_assist_margin_c,
+         oq_supervisory_state::seconds_to_ms(tick.boiler_defrost_assist_confirm_s),
+         oq_supervisory_state::seconds_to_ms(tick.boiler_defrost_assist_min_run_s),
+         oq_supervisory_state::seconds_to_ms(tick.boiler_defrost_assist_rearm_s),
+         oq_supervisory_state::seconds_to_ms(tick.boiler_defrost_assist_release_s),
+         oq_supervisory_state::seconds_to_ms(tick.boiler_defrost_assist_reference_settle_s),
+         oq_supervisory_state::seconds_to_ms(tick.boiler_defrost_assist_ignition_wait_s),
+         tick.boiler_defrost_assist_raise_step_c,
+         oq_supervisory_state::seconds_to_ms(tick.boiler_defrost_assist_raise_interval_s),
+         oq_supervisory_state::seconds_to_ms(tick.boiler_defrost_assist_flame_loss_confirm_s),
+         tick.boiler_defrost_assist_raise_max_c});
+    this->defrost_assist_state_ = defrost_assist.state;
+    const bool defrost_assist_requested = defrost_assist.requested;
+    id(oq_defrost_assist_target_c) = defrost_assist.target_c;
+    if (defrost_assist.started) {
+      ESP_LOGI("supervisory", "Defrost assist requested: boiler target %.1fC (pre-defrost supply %.1fC)",
+               defrost_assist.target_c, defrost_assist.state.reference_supply_c);
+    } else if (defrost_assist.expired_now) {
+      ESP_LOGW("supervisory", "Defrost assist released: maximum duration of %u s reached",
+               (unsigned int)tick.boiler_defrost_assist_max_s);
+    } else if (defrost_assist.released) {
+      ESP_LOGI("supervisory", "Defrost assist released");
+    }
+    if (defrost_assist.raised && std::isfinite(defrost_boiler_water_c)) {
+      ESP_LOGI("supervisory",
+               "Defrost assist: heat source not firing, boiler target raised to %.1fC (boiler water %.1fC)",
+               defrost_assist.target_c, defrost_boiler_water_c);
+    } else if (defrost_assist.raised) {
+      ESP_LOGI("supervisory", "Defrost assist: heat source not firing, boiler target raised to %.1fC",
+               defrost_assist.target_c);
+    }
+    if (defrost_assist.flame_confirmed_now) {
+      ESP_LOGI("supervisory", "Defrost assist: heat source fires at boiler target %.1fC", defrost_assist.target_c);
+    }
+    if (defrost_assist.ceiling_reached_now) {
+      ESP_LOGW("supervisory", "Defrost assist: heat source did not fire up to the target ceiling of %.1fC",
+               defrost_assist.target_c);
+    }
     uint8_t cm1_event_reason = openquatt_decision_log::REASON_UNKNOWN;
     oq_hp_fallback::FallbackDecision fallback_decision;
     bool fallback_requested = false;
@@ -488,6 +614,7 @@ class Runtime {
     bool cm3_fallback_handover_wait = false;
     static oq_hp_supervisory::Cm4ResumeTracker cm4_resume_tracker;
     bool stop_override_active = false;
+    uint8_t power_house_low_load_hold_hp = 0;
     auto resolve_desired_cm = [&]() -> int {
       // Helper: start CM1 window
       auto start_cm1 = [&](int next_after) -> void {
@@ -584,7 +711,10 @@ class Runtime {
       no_hp_available_confirmed = fallback_evaluation.no_hp_available_confirmed;
       fallback_requested = fallback_evaluation.fallback_requested;
       cm3_fallback_handover_wait = fallback_evaluation.cm3_handover_wait;
-      cm4_resume_tracker.observe_fallback_request(fallback_requested, current_cm_code);
+      // A CM3 that only the defrost assist owns is an HP-only origin: recovery
+      // must not hand it back as normal boiler assist.
+      cm4_resume_tracker.observe_fallback_request(
+          fallback_requested, id(oq_defrost_assist_active) && current_cm_code == 3 ? 2 : current_cm_code);
 
       if (!cooling_req && heating_req) {
         if (fallback_decision.cm4_allowed) {
@@ -751,8 +881,65 @@ class Runtime {
                                                                : openquatt_decision_log::REASON_FLOW_PREFLOW;
               }
             } else {
-              if (strcmp(cur_cm, "CM2") == 0 || strcmp(cur_cm, "CM3") == 0 || strcmp(cur_cm, "CM4") == 0 ||
-                  strcmp(cur_cm, "CM5") == 0) {
+              if (in_cm2 && power_house_active && heating_req_raw && openquatt_enabled && heating_enable_valid_now &&
+                  heating_enable_selected_now && flow_ok && !id(oq_lowflow_fault_active) &&
+                  !id(oq_water_temp_hard_trip_active) && !id(oq_cold_start_hp_blocked) && std::isfinite(supply_c) &&
+                  !oq_manual_hp::owns_control() && id(oq_strategy_output_valid) &&
+                  id(oq_strategy_output_source_code) == strategy_active_code &&
+                  id(oq_strategy_output_updated_ms) != 0 && now_ms - id(oq_strategy_output_updated_ms) <= 30000U &&
+                  !low_load.state.heat_latched) {
+                const auto frequency = oq_frequency_runtime::capture();
+                const uint64_t receipt_now = oq_sources::monotonic_ms();
+                const uint32_t minimum_runtime_ms =
+                    oq_supervisory_state::seconds_to_ms(oq_request::minimum_runtime_seconds(
+                        id(oq_min_runtime_min).has_state(), id(oq_min_runtime_min).state, tick.hp_min_runtime_floor_s));
+                const auto can_hold = [&](uint8_t hp, const auto& incident, const auto& receipts, uint32_t started_ms) {
+                  const bool running = incident.running_confirmed && incident.available_for_start &&
+                                       !incident.must_stop && receipts.working_mode.fresh(receipt_now, 30000) &&
+                                       receipts.working_mode.value == 2.0f &&
+                                       receipts.compressor_frequency.fresh(receipt_now, 30000) &&
+                                       receipts.compressor_frequency.value > 0.0f;
+                  return !id(oq_incident_manager).boot_protection_hold(hp, now_ms) &&
+                         oq_supervisory_state::defer_power_house_low_load_stop(
+                             low_load, p_req_w, frequency.frequency_allowed(hp == 1, 2, 1), running,
+                             oq_request::min_runtime_window_active(now_ms, started_ms, minimum_runtime_ms));
+                };
+                const bool hp1_defrost_active =
+                    id(hp1_defrost).state || id(hp1_4_way_valve).state || hp1_defrost_hold || hp1_defrost_observed;
+                const bool hp1_can_hold = hp1_lvl > 0 && hp1_cmd_lvl > 0 && id(oq_actuator_hp1_req) > 0 &&
+                                          hp1_heating && hp1_target_heating && !hp1_defrost_active &&
+                                          can_hold(1, hp1_incidents, oq_sources::hp1, id(hp1_last_real_heat_start_ms));
+#if OQ_TOPOLOGY_DUO
+                const auto confirmed_idle = [&](const auto& incident, const auto& receipts) {
+                  return incident.link_state == oq_incidents::LinkState::HEALTHY && incident.stop_confirmed &&
+                         !incident.stop_confirmation_pending && !incident.stop_unconfirmed &&
+                         !incident.running_confirmed && receipts.working_mode.fresh(receipt_now, 30000) &&
+                         receipts.working_mode.value == 0.0f &&
+                         receipts.compressor_frequency.fresh(receipt_now, 30000) &&
+                         receipts.compressor_frequency.value == 0.0f;
+                };
+                const bool hp2_defrost_active =
+                    id(hp2_defrost).state || id(hp2_4_way_valve).state || hp2_defrost_hold || hp2_defrost_observed;
+                const bool hp2_can_hold = hp2_lvl > 0 && hp2_cmd_lvl > 0 && id(oq_actuator_hp2_req) > 0 &&
+                                          hp2_heating && hp2_target_heating && !hp2_defrost_active &&
+                                          can_hold(2, hp2_incidents, oq_sources::hp2, id(hp2_last_real_heat_start_ms));
+                // A queued start, a stop in flight, or an unconfirmed peer
+                // leaves the normal Duo transition in charge.
+                const bool hp1_stopped = !hp1_active_guard && !hp1_defrost_active && hp1_cmd_lvl == 0 &&
+                                         id(oq_actuator_hp1_req) == 0 && confirmed_idle(hp1_incidents, oq_sources::hp1);
+                const bool hp2_stopped = !hp2_active_guard && !hp2_defrost_active && hp2_cmd_lvl == 0 &&
+                                         id(oq_actuator_hp2_req) == 0 && confirmed_idle(hp2_incidents, oq_sources::hp2);
+                power_house_low_load_hold_hp = oq_supervisory_state::select_power_house_low_load_hold_hp(
+                    this->power_house_low_load_hold_hp_, hp1_can_hold, hp2_can_hold, hp1_stopped, hp2_stopped);
+#else
+                power_house_low_load_hold_hp = hp1_can_hold ? 1 : 0;
+#endif
+              }
+              if (power_house_low_load_hold_hp != 0) {
+                desired_local = 2;
+                cm_transition_reason = "Power House low load: waiting for minimum runtime";
+              } else if (strcmp(cur_cm, "CM2") == 0 || strcmp(cur_cm, "CM3") == 0 || strcmp(cur_cm, "CM4") == 0 ||
+                         strcmp(cur_cm, "CM5") == 0) {
                 start_cm1(0);  // postflow to CM0
                 desired_local = 1;
                 cm_transition_reason = "postflow before standby";
@@ -766,7 +953,7 @@ class Runtime {
           // Safety: never leave CM1 to CM0/CM98 while any HP still reports/targets activity.
           // Keep CM1 (pump-on holding state) until both HPs are effectively idle.
           if (oq_supervisory_state::hold_cm1_until_hp_idle(strcmp(cur_cm, "CM1") == 0, desired_local,
-                                                           any_hp_active_guard || actuator_request_active)) {
+                                                           circulation_hp_active || actuator_request_active)) {
             desired_local = 1;
           }
 
@@ -794,13 +981,22 @@ class Runtime {
                                                                   !isnan(rated_boiler_w) && rated_boiler_w > 0.0f));
           const bool boiler_assist_available = boiler_assist_enabled && boiler_transport_available &&
                                                (cold_start_assist_requested || boiler_strategy_command_available);
-          if (heating_strategy_active && boiler_assist_available && !fallback_requested && !no_hp_available_confirmed) {
+          // The optional defrost assist does not depend on normal boiler
+          // assist. With its setting off both values below stay false and
+          // every branch that reads them is dead.
+          const bool defrost_assist_available = defrost_assist_requested && boiler_transport_available;
+          // CM3 that this tick still holds for the defrost assist only.
+          const bool defrost_assist_owned = id(oq_defrost_assist_active) && cm_now == 3;
+          if (heating_strategy_active && (boiler_assist_available || defrost_assist_available) && !fallback_requested &&
+              !no_hp_available_confirmed && power_house_low_load_hold_hp == 0) {
             bool need_on = false;
             bool ok_off = true;
             const char* promote_reason = "boiler assist promoted to CM3";
             const char* demote_reason = "boiler assist cleared, demoting to CM2";
 
-            if (cold_start_assist_requested) {
+            if (!boiler_assist_available) {
+              // Defrost assist only: normal assist has no need of its own.
+            } else if (cold_start_assist_requested) {
               need_on = true;
               ok_off = false;
               promote_reason = "cold water start promoted to CM3";
@@ -833,7 +1029,30 @@ class Runtime {
               id(oq_cm3_need_since_ms) = 0;
               id(oq_cm3_demote_since_ms) = 0;
               cm_transition_reason = promote_reason;
-            } else if (cm_now == 2) {
+            } else if (defrost_assist_available && desired_local == 2 &&
+                       ((cm_now == 2 && any_hp_defrost_reported) || defrost_assist_owned ||
+                        (cm_now == 3 && !boiler_assist_available))) {
+              // The defrost dip is immediate, so the normal promotion delay
+              // does not apply. The assist session carries its own
+              // anti-cycling instead (confirm, minimum run and rearm time in
+              // oq_boiler_defrost_assist). A CM3 that normal assist already
+              // owns is left to the normal logic below. Only a current report
+              // promotes from CM2: the release time holds a CM3 that the
+              // defrost already owns, it never starts the boiler afterwards.
+              desired_local = 3;
+              id(oq_defrost_assist_active) = true;
+              id(oq_cm3_need_since_ms) = 0;
+              id(oq_cm3_demote_since_ms) = 0;
+              cm_transition_reason = "defrost assist promoted to CM3";
+            } else if (defrost_assist_owned) {
+              // The assist ended, or an upstream decision chose another mode.
+              // Yield at once and keep that decision: a defrost-owned CM3
+              // never continues as normal assist, which must meet its own
+              // promotion conditions again from CM2.
+              id(oq_cm3_need_since_ms) = 0;
+              id(oq_cm3_demote_since_ms) = 0;
+              if (desired_local == 2) cm_transition_reason = "defrost assist released, demoting to CM2";
+            } else if (boiler_assist_available && cm_now == 2) {
               if (now_ms - id(oq_cm_last_change_ms) >= MIN_CM2_MS) {
                 if (need_on) {
                   if (id(oq_cm3_need_since_ms) == 0) id(oq_cm3_need_since_ms) = now_ms;
@@ -847,7 +1066,7 @@ class Runtime {
                   id(oq_cm3_need_since_ms) = 0;
                 }
               }
-            } else if (cm_now == 3) {
+            } else if (boiler_assist_available && cm_now == 3) {
               const bool minimum_run_elapsed = now_ms - id(oq_cm_last_change_ms) >= MIN_CM3_MS;
               bool demote_confirmation_elapsed = false;
               if (minimum_run_elapsed) {
@@ -862,6 +1081,14 @@ class Runtime {
               }
               if (oq_boiler::cm3_should_hold(minimum_run_elapsed, ok_off, demote_confirmation_elapsed)) {
                 desired_local = 3;
+              } else if (defrost_assist_available && desired_local == 2) {
+                // Normal assist is done while a defrost is still assisted:
+                // hand CM3 over without a boiler off/on cycle through CM2.
+                desired_local = 3;
+                id(oq_defrost_assist_active) = true;
+                id(oq_cm3_need_since_ms) = 0;
+                id(oq_cm3_demote_since_ms) = 0;
+                cm_transition_reason = "normal boiler assist cleared, defrost assist keeps CM3";
               } else {
                 desired_local = 2;
                 id(oq_cm3_need_since_ms) = 0;
@@ -877,7 +1104,9 @@ class Runtime {
             id(oq_cm3_demote_since_ms) = 0;
             if (cm_now == 3 && heating_req && base_target == 2 && !cm3_fallback_handover_wait) {
               desired_local = 2;
-              if (!boiler_assist_enabled) {
+              if (defrost_assist_owned && boiler_transport_available) {
+                cm_transition_reason = "defrost assist released, demoting to CM2";
+              } else if (!boiler_assist_enabled && !defrost_assist_owned) {
                 cm_transition_reason = "boiler/CV assist disabled, returning to CM2";
               } else if (!boiler_transport_available) {
                 cm_transition_reason = "selected boiler transport unavailable, returning to CM2";
@@ -896,15 +1125,17 @@ class Runtime {
           if (!cold_start_assist_requested || desired_local != 3) {
             id(oq_cold_start_assist_active) = false;
           }
+          if (!defrost_assist_requested || desired_local != 3) {
+            id(oq_defrost_assist_active) = false;
+          }
         }
       }
-      // Every standby entry, including Force CM0, must wait in circulation
-      // until the actuator and ODU confirm idle. Defrost safety stops remain
-      // authoritative in the actuator; this only preserves pump flow.
-      if (oq_supervisory_state::standby_requires_postflow(desired_local,
-                                                          any_hp_active_guard || actuator_request_active)) {
+      // Honor the same circulation hold for automatic and forced CM0/CM98.
+      // After prolonged link loss, cached feedback and commands cannot keep CM1 latched.
+      if (oq_supervisory_state::standby_requires_postflow(
+              desired_local, circulation_hp_active || actuator_request_active || this->compressor_postflow_active_)) {
         desired_local = 1;
-        cm_transition_reason = "standby waiting for heat pumps to become idle";
+        cm_transition_reason = "postflow waiting for confirmed compressor stop";
       }
       cm4_resume_tracker.finish_after_decision(heating_req,
                                                cooling_req || frost || commissioning_in_progress || override_mode != 0,
@@ -912,6 +1143,13 @@ class Runtime {
       return desired_local;
     };
     const int desired = resolve_desired_cm();
+    // Overrides, commissioning and standby paths leave CM3 without passing the
+    // assist bookkeeping above, so the ownership flag never outlives CM3.
+    if (desired != 3) id(oq_defrost_assist_active) = false;
+    if (this->power_house_low_load_hold_hp_ != power_house_low_load_hold_hp) {
+      this->power_house_low_load_hold_hp_ = power_house_low_load_hold_hp;
+      id(oq_heat_last_loop_ms) = 0;
+    }
     this->heating_gate_reason_ = 0;
     if (desired != 2 && desired != 3) {
       if (stop_override_active)
@@ -1179,7 +1417,7 @@ class Runtime {
       // Pump failsafe: never stop circulation while any HP is still active.
       // CM100 idle is a service stand, not an active circulation mode.
       const bool pump_on = (strcmp(desired_cm, "CM0") != 0 && strcmp(desired_cm, "CM100") != 0) || cm100_task_active ||
-                           sticky_active || any_hp_active_guard;
+                           sticky_active || (in_cm0 ? circulation_hp_active : any_hp_active_guard);
       set_select_option(id(hp1_set_pump_mode), pump_on ? "On" : "Off");
 #if OQ_TOPOLOGY_DUO
       set_select_option(id(hp2_set_pump_mode), pump_on ? "On" : "Off");
@@ -1188,7 +1426,7 @@ class Runtime {
       if (strcmp(desired_cm, "CM0") == 0) {
         // Active HP/defrost keeps the relay On in CM0, so PWM must circulate too.
         const float target_pwm =
-            oq_defrost::cm0_pump_target(sticky_active, any_hp_active_guard, tick.sticky_pwm, tick.cm0_pump_stop_ipwm);
+            oq_defrost::cm0_pump_target(sticky_active, circulation_hp_active, tick.sticky_pwm, tick.cm0_pump_stop_ipwm);
         set_number_value(id(hp1_pump_speed), target_pwm, 1.0f);
 #if OQ_TOPOLOGY_DUO
         set_number_value(id(hp2_pump_speed), target_pwm, 1.0f);
@@ -1204,6 +1442,14 @@ class Runtime {
 
  private:
   uint8_t heating_gate_reason_{0};
+  oq_boiler_defrost_assist::State defrost_assist_state_;
+  bool defrost_assist_first_tick_{true};
+  bool compressor_postflow_active_{false};
+  oq_supervisory_state::CompressorPostflowGuard hp1_postflow_guard_;
+#if OQ_TOPOLOGY_DUO
+  oq_supervisory_state::CompressorPostflowGuard hp2_postflow_guard_;
+#endif
+  uint8_t power_house_low_load_hold_hp_{0};
   oq_cold_start::WaterProbe hp1_water_probe_;
 #if OQ_TOPOLOGY_DUO
   oq_cold_start::WaterProbe hp2_water_probe_;

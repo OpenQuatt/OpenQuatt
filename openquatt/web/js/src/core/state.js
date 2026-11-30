@@ -1,4 +1,5 @@
 import { SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "./config.js";
+import { readHouseLearningChartPreferences } from "./house-learning-chart-preferences.js";
 import { createDiagnosticsState, createFirmwareState, createHistoryState, createMotionState, createSecurityState, createSettingsState } from "./state-slices.js";
 
 export const DEFAULT_TREND_WINDOW_HOURS = 24;
@@ -134,12 +135,15 @@ export const state = {
   overviewMetadataHydrated: false,
   overviewMetadataHydrating: false,
   busyAction: "",
+  savingFrequencyRange: "",
+  frequencyRangeWriteRevision: 0,
   controlError: "",
   controlNotice: "",
   // The previous value of the last plain settings write, offered as undo while its notice shows.
   settingsUndo: null,
   ...createDiagnosticsState(),
   ...createSettingsState(),
+  ...readHouseLearningChartPreferences(),
   quickStartSetupUpdateComplete: initialQuickStartSetupComplete,
   updateModalOpen: false,
   systemModal: "",

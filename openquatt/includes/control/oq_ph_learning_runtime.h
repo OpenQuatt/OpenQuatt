@@ -17,6 +17,7 @@
 #include "OpenQuattFlashLayout.h"
 #include "PsramBuffer.h"
 #include "../boiler/oq_otb_telemetry.h"
+#include "../diagnostics/oq_house_capacity_curve.h"
 #include "../learning/oq_ph_passive_runtime_logic.h"
 #include "../learning/oq_ph_learning_journal.h"
 #include "../learning/oq_ph_learning_live_logic.h"
@@ -83,6 +84,7 @@ struct DiagnosticRow {
 
 struct RuntimeStorage {
   PassiveRuntimeStorage learner;
+  oq_house_capacity::Curve house_capacity;
   LearningSourceInput input;
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
   float archive_supply_offset_c = 0;
@@ -123,7 +125,11 @@ struct RuntimeStorage {
   bool measurement_context_changed = false, evaluation_policy_changed = false, reset_requested = false;
   const esp_partition_t* partition = nullptr;
   SnapshotDiagnostics source_diagnostics;
+#ifdef USE_OPENQUATT_WEATHER
+  bool forecast_heat_valid = false;
+#endif
   uint64_t max_tick_us = 0;
+  uint64_t house_capacity_max_us = 0;
 };
 
 class Runtime : public esphome::ota::OTAGlobalStateListener {
@@ -203,6 +209,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
       state.daily_resume_reason = "none";
     }
     state.learner.thermal_accumulator = {};
+    state.learner.defrost_recovery_windows_remaining = 0;
     state.learner.thermal_state.recent_data_valid = false;
   }
 
@@ -370,6 +377,57 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     return publish_result(manual_line::apply(manual_line_receipt_, current, target, receipt_writer, settings_writer));
   }
 
+  void update_house_capacity() {
+    if (!storage_) return;
+    const uint64_t started_us = static_cast<uint64_t>(esp_timer_get_time());
+    auto& state = storage_[0];
+    oq_house_capacity::Installation installation;
+    if (id(oq_heat_control_mode).current_option() == "Power House" && !id(oq_runtime_polling_paused).state) {
+      const float flow = id(oq_flow_setpoint_lph).state;
+      const float limit = id(oq_power_limit_soft_w);
+      const float max_water = id(max_water_temp_limit_c).state;
+      if (std::isfinite(flow) && flow >= 300 && flow <= 3000 && std::isfinite(limit) && limit >= 0 && limit <= 10000 &&
+          std::isfinite(max_water)) {
+        auto frequency = oq_frequency_runtime::capture(false);
+        const int cap = frequency.cap_hz;
+        frequency.cap_hz = std::min(cap, 90);
+        installation.duo = OQ_TOPOLOGY_DUO;
+        installation.flow_lph = static_cast<int>(std::lround(flow));
+        installation.limit_w = static_cast<int>(std::lround(limit));
+        installation.cap_hz = frequency.cap_hz;
+        installation.max_water_c = max_water;
+        installation.available = cap >= 0 && cap <= oq_frequency_policy::MAX_POLICY_FREQUENCY_HZ;
+        for (size_t index = 0; installation.available && index < (installation.duo ? 2U : 1U); ++index) {
+          const bool first = index == 0U;
+          auto& unit = installation.units[index];
+          unit.variant = frequency.performance_variant(first);
+          const int levels = frequency.automatic_level_limit(first, 2);
+          if (unit.variant == oq_odu::Variant::UNKNOWN ||
+              !oq_frequency_policy::valid_frequency_range(frequency.excluded_range(first)) || levels < 1 ||
+              levels > oq_odu::EXTENDED_PHYSICAL_LEVEL_MAX) {
+            installation.available = false;
+            break;
+          }
+          size_t count = 0;
+          for (int level = 1; level <= levels; ++level) {
+            const int hz = frequency.automatic_frequency_hz(first, 2, level);
+            if (hz <= 0) {
+              installation.available = false;
+              break;
+            }
+            if (oq_frequency_policy::frequency_allowed(hz, frequency.cap_hz, frequency.excluded_range(first)) &&
+                std::find(unit.frequencies.begin(), unit.frequencies.end(), hz) == unit.frequencies.end())
+              unit.frequencies[count++] = static_cast<uint8_t>(hz);
+          }
+        }
+      }
+    }
+    // Recheck inputs even after completing the curve so a change withdraws the old profile.
+    state.house_capacity.step(installation.available ? installation : oq_house_capacity::Installation{});
+    const uint64_t elapsed = static_cast<uint64_t>(esp_timer_get_time()) - started_us;
+    if (elapsed > state.house_capacity_max_us) state.house_capacity_max_us = elapsed;
+  }
+
   void tick() {
     const uint64_t started_us = static_cast<uint64_t>(esp_timer_get_time());
     if (!storage_ && !setup_()) return;
@@ -470,6 +528,9 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const auto dynamic =
         build_learning_snapshot(input, state.config.quality, SnapshotPurpose::THERMAL_DYNAMIC, &calorimetry);
     state.source_diagnostics = combined_snapshot_diagnostics(batch, dynamic);
+#ifdef USE_OPENQUATT_WEATHER
+    state.forecast_heat_valid = calorimetry.valid;
+#endif
     state.tick = PassiveTickInput{};
     auto& tick = state.tick;
     tick.context = context_valid ? context
@@ -490,6 +551,10 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     tick.batch_snapshot = batch.snapshot;
     tick.dynamic_snapshot_available = dynamic.has_snapshot;
     tick.dynamic_snapshot = dynamic.snapshot;
+    const auto defrosting = [now_ms](const HeatPumpRawMeasurements& hp) {
+      return hp.present && hp.defrost_active.value && live_measurement_fresh(hp.defrost_active, now_ms);
+    };
+    tick.defrost_active = defrosting(input.hp1) || defrosting(input.hp2);
     const bool valid_daily_observation =
         enabled && context_valid && tick.active_line_valid && tick.batch_snapshot_available &&
         validate_snapshot(tick.batch_snapshot, state.daily_quality) == LearningStatus::OK;
@@ -636,20 +701,42 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const auto& state = storage_[0];
     const auto& tick = state.tick;
     if (state.reset_requested || state.restart_prepared || state.measurement_context_changed || state.learner.blocked ||
-        !tick.opted_in || !tick.context_valid || !tick.dynamic_snapshot_available ||
-        !passive_runtime_detail::snapshot_matches_tick(tick.dynamic_snapshot, tick) ||
-        validate_snapshot(tick.dynamic_snapshot, state.config.quality) != LearningStatus::OK)
+        !tick.opted_in || !tick.context_valid || !tick.active_line_valid)
       return observation;
+    observation.monotonic_ms = tick.now_monotonic_ms;
+    observation.epoch = tick.now_epoch_s;
+    observation.context = tick.context.context_revision;
+    observation.model_samples = state.summary.thermal.accepted_samples;
+    observation.defrost_active = tick.defrost_active;
     const auto& snapshot = tick.dynamic_snapshot;
+    if (observation.defrost_active) return observation;
+    if (!tick.dynamic_snapshot_available || !passive_runtime_detail::snapshot_matches_tick(snapshot, tick) ||
+        validate_snapshot(snapshot, state.config.quality) != LearningStatus::OK) {
+      using Issue = oq_power_house::forecast::InputIssue;
+      const auto& quality = state.config.quality;
+      const auto available = [&](const PhysicalMeasurement<float>& value, float low, float high) {
+        source_detail::MeasurementMeta receipt;
+        size_t count = 0;
+        return source_detail::validate_available_value(value, low, high) == SnapshotSourceStatus::OK &&
+               source_detail::append_measurement(value, tick.now_monotonic_ms, &receipt, count) ==
+                   SnapshotSourceStatus::OK;
+      };
+      if (!available(state.input.room_c, quality.room_min_c, quality.room_max_c))
+        observation.missing_input = Issue::ROOM_TEMPERATURE;
+      else if (!available(state.input.outside_c, quality.outside_min_c, quality.outside_max_c))
+        observation.missing_input = Issue::OUTSIDE_TEMPERATURE;
+      else if (!available(state.input.setpoint_c, quality.setpoint_min_c, quality.setpoint_max_c))
+        observation.missing_input = Issue::SETPOINT;
+      else if (!state.forecast_heat_valid)
+        observation.missing_input = Issue::HEAT_OUTPUT;
+      return observation;
+    }
     observation.valid = true;
-    observation.monotonic_ms = snapshot.monotonic_ms;
-    observation.epoch = snapshot.epoch_s;
-    observation.context = snapshot.context_revision;
     observation.room_c = snapshot.room_c;
     observation.outside_c = snapshot.outside_c;
     observation.heat_w = snapshot.heat_to_water_w;
     observation.model_ready = forecast_model_ready(state.summary, tick);
-    observation.model_samples = state.summary.thermal.accepted_samples;
+    observation.model_reusable = state.summary.thermal.readiness_reasons == THERMAL_READY_RECENT_DATA_INVALID;
     observation.h_w_per_k = state.summary.thermal.heat_loss_w_per_k;
     observation.c_wh_per_k = state.summary.thermal.thermal_capacity_wh_per_k;
     return observation;
@@ -1469,7 +1556,8 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
                                                     : 0ULL,
         kSegmentDurationMs / 1000ULL, thermal_active ? "true" : "false",
         thermal_active ? (thermal_window.last.monotonic_ms - thermal_window.first.monotonic_ms) / 1000ULL : 0ULL,
-        state.config.thermal_window.target_duration_ms / 1000ULL, state.learner.diagnostics.accepted_thermal_intervals);
+        thermal_collection_config(state.learner).target_duration_ms / 1000ULL,
+        state.learner.diagnostics.accepted_thermal_intervals);
     if (state.learner.diagnostics.last_batch_rejection == LearningStatus::OK)
       json.add("null");
     else
@@ -1523,12 +1611,17 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     }
     json.add(
         "],\"memory\":{\"internal_free\":%u,\"internal_min\":%u,\"internal_largest_block\":%u,\"loop_stack_high_water_"
-        "bytes\":%u,\"runtime_psram_bytes\":%u,\"max_tick_us\":%llu}",
+        "bytes\":%u,\"runtime_psram_bytes\":%u,\"max_tick_us\":%llu,\"house_capacity_max_us\":%llu}",
         static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
         static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
         static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
         static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)), static_cast<unsigned>(sizeof(RuntimeStorage)),
-        static_cast<unsigned long long>(state.max_tick_us));
+        static_cast<unsigned long long>(state.max_tick_us),
+        static_cast<unsigned long long>(state.house_capacity_max_us));
+    if (state.house_capacity.complete()) {
+      json.add(",\"heating_capacity\":");
+      oq_house_capacity::write_json(json, state.house_capacity);
+    }
     const auto shadow = shadow_demand_(state);
     const size_t shadow_prefix_length = json.size();
     json.add(",\"shadow\":");

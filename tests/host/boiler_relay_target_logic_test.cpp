@@ -294,11 +294,95 @@ void test_only_normal_auxiliary_heat_sources_use_target_control() {
   assert(oq_boiler::relay_target_control_applies(oq_boiler::COMMAND_SOURCE_POWER_HOUSE, false));
   assert(oq_boiler::relay_target_control_applies(oq_boiler::COMMAND_SOURCE_HEATING_CURVE, false));
   assert(oq_boiler::relay_target_control_applies(oq_boiler::COMMAND_SOURCE_COLD_START, false));
+  assert(oq_boiler::relay_target_control_applies(oq_boiler::COMMAND_SOURCE_DEFROST_ASSIST, false));
 
   // CM4 fault fallback and CM100 commissioning keep their own semantics.
   assert(!oq_boiler::relay_target_control_applies(oq_boiler::COMMAND_SOURCE_FALLBACK, false));
   assert(!oq_boiler::relay_target_control_applies(oq_boiler::COMMAND_SOURCE_COMMISSIONING, false));
   assert(!oq_boiler::relay_target_control_applies(oq_boiler::COMMAND_SOURCE_NONE, false));
+
+  assert(!oq_boiler::relay_target_control_applies(oq_boiler::COMMAND_SOURCE_POWER_HOUSE, false, true));
+  assert(oq_boiler::relay_target_control_applies(oq_boiler::COMMAND_SOURCE_HEATING_CURVE, false, true));
+  assert(oq_boiler::relay_target_control_applies(oq_boiler::COMMAND_SOURCE_COLD_START, false, true));
+}
+
+void test_fixed_output_r1_uses_power_hysteresis() {
+  auto command = power_house_command();
+  auto input = guarded_input({});
+  const auto apply_request = [&command, &input](float watts, float start_w = 1000.0f, float stop_w = 400.0f) {
+    command.requested_power_w = watts;
+    const auto power = oq_boiler::evaluate_fixed_relay_power(watts, start_w, stop_w, input.output_active);
+    command.demand_present = power.valid;
+    command.heat_request = power.heat_requested;
+    const auto decision = oq_boiler::evaluate(command, input);
+    input.output_active = decision.output_active;
+    return decision;
+  };
+  assert(!apply_request(30.0f).output_active);
+  assert(!apply_request(999.0f).output_active);
+  assert(apply_request(1000.0f).output_active);
+  assert(apply_request(401.0f).output_active);
+  assert(!apply_request(400.0f).output_active);
+  assert(!apply_request(405.0f).output_active);
+  assert(apply_request(2500.0f).output_active);
+  assert(!apply_request(30.0f).output_active);
+  assert(apply_request(2500.0f).output_active);
+  input.output_last_change_ms = 4000U;
+  input.min_on_ms = 30000U;
+  assert(apply_request(30.0f).block_reason == oq_boiler::BLOCK_MIN_ON_TIME);
+  const auto missing = apply_request(NAN);
+  assert(missing.force_off && !missing.output_active);
+  assert(!apply_request(2500.0f, 400.0f, 400.0f).output_active);
+}
+
+void test_fixed_output_r1_follows_power_house_with_guards() {
+  auto command = power_house_command();
+  command.requested_power_w = 2500.0f;
+  const bool applicable = oq_boiler::relay_target_control_applies(command.source, false, true);
+  const auto target = oq_boiler::evaluate_relay_target(
+      {applicable, command.heat_request, false, 42.0f, command.target_temperature_c, kConfig});
+  assert(target.state == oq_boiler::RELAY_TARGET_NOT_APPLICABLE);
+  auto input = guarded_input(target);
+  assert(oq_boiler::evaluate(command, input).output_active);
+
+  input.output_active = true;
+  input.target_valid = false;
+  command.target_temperature_c = NAN;
+  const auto hold = oq_boiler::evaluate(command, input);
+  assert(hold.output_active && hold.block_reason == oq_boiler::BLOCK_NONE);
+
+  input.target_required = true;  // OpenTherm still requires TSet.
+  assert(oq_boiler::evaluate(command, input).block_reason == oq_boiler::BLOCK_TARGET_INVALID);
+  input.target_required = false;
+  command.heat_request = false;
+  assert(!oq_boiler::evaluate(command, input).output_active);
+
+  command.heat_request = true;
+  command.demand_present = false;
+  auto after_revoke = input;
+  after_revoke.output_last_change_ms = 4000U;
+  after_revoke.min_on_ms = 30000U;
+  const auto revoked = oq_boiler::evaluate(command, after_revoke);
+  assert(revoked.force_off && !revoked.output_active && revoked.block_reason == oq_boiler::BLOCK_NO_HEAT_REQUEST);
+
+  auto no_flow = input;
+  no_flow.flow_sufficient = false;
+  assert_forced_off(no_flow, oq_boiler::BLOCK_FLOW_INSUFFICIENT);
+  auto no_supply = input;
+  no_supply.supply_temperature_valid = false;
+  assert_forced_off(no_supply, oq_boiler::BLOCK_SUPPLY_UNAVAILABLE);
+  no_supply.output_active = false;
+  no_supply.supply_temperature_valid = true;
+  assert(oq_boiler::evaluate(power_house_command(), no_supply).output_active);
+  auto overheated = input;
+  overheated.boiler_inhibit_active = true;
+  assert_forced_off(overheated, oq_boiler::BLOCK_WATER_TEMP_INHIBIT);
+  auto mismatch = input;
+  mismatch.connection_mismatch = true;
+  assert_forced_off(mismatch, oq_boiler::BLOCK_CONNECTION_MISMATCH);
+  auto stale = input;
+  stale.now_ms += stale.command_max_age_ms;
+  assert_forced_off(stale, oq_boiler::BLOCK_COMMAND_STALE);
 }
 
 void test_source_policy_reaches_the_relay_decision() {
@@ -367,7 +451,7 @@ void test_cm100_commissioning_keeps_its_on_off_semantics() {
 
 void test_opentherm_path_is_unaffected_by_relay_target_control() {
   for (const uint8_t source : {oq_boiler::COMMAND_SOURCE_POWER_HOUSE, oq_boiler::COMMAND_SOURCE_HEATING_CURVE,
-                               oq_boiler::COMMAND_SOURCE_COLD_START}) {
+                               oq_boiler::COMMAND_SOURCE_COLD_START, oq_boiler::COMMAND_SOURCE_DEFROST_ASSIST}) {
     assert(!oq_boiler::relay_target_control_applies(source, true));
   }
 
@@ -886,6 +970,72 @@ void test_cm2_never_owns_the_boiler_under_reduced_hp_capacity() {
   }
 }
 
+void test_defrost_assist_command_obeys_the_assist_permission_and_target_control() {
+  // The optional defrost assist is ordinary CM3 auxiliary heat for the boiler
+  // chain: it needs the general assist permission and R1 regulates around its
+  // target. The chain still receives no defrost observation, only the
+  // supervisory-owned CM3 session and the supply reference to hold.
+  oq_boiler_dispatch::Inputs in;
+  in.now_ms = 5000U;
+  in.control_mode = 3;
+  in.heat_request = true;
+  in.rated_boiler_power_w = 10000.0f;
+  in.maximum_water_temperature_c = 60.0f;
+  in.supply_hold_assist = true;
+  in.supply_hold_target_c = kTargetC;
+  const auto command = oq_boiler_dispatch::dispatch(in);
+  assert(command.source == oq_boiler::COMMAND_SOURCE_DEFROST_ASSIST);
+  assert(oq_boiler::boiler_role_for_source(command.source) == oq_boiler::BoilerRole::ASSIST_CM3);
+
+  RelayTargetInput relay;
+  relay.applicable = oq_boiler::relay_target_control_applies(command.source, false);
+  relay.heat_request = command.heat_request;
+  relay.target_c = command.target_temperature_c;
+  relay.config = kConfig;
+
+  // Supply dipped below the start threshold: the relay energises.
+  relay.supply_c = kStartThresholdC - 1.0f;
+  auto controller_input = guarded_input(oq_boiler::evaluate_relay_target(relay));
+  controller_input.target_valid = true;
+  auto decision = oq_boiler::evaluate(command, controller_input);
+  assert(decision.output_active);
+  assert(decision.block_reason == oq_boiler::BLOCK_NONE);
+
+  // Supply still at the pre-defrost level: nothing to compensate, relay off
+  // without a fault.
+  relay.supply_c = kTargetC;
+  controller_input = guarded_input(oq_boiler::evaluate_relay_target(relay));
+  controller_input.target_valid = true;
+  decision = oq_boiler::evaluate(command, controller_input);
+  assert(!decision.output_active);
+  assert(!decision.blocked);
+  assert(decision.block_reason == oq_boiler::BLOCK_TARGET_SATISFIED);
+
+  // The defrost assist is its own permission. It works with normal boiler
+  // assist switched off, and normal boiler assist does not enable it.
+  assert(oq_boiler::assist_permission_for_source(command.source, false, true));
+  assert(!oq_boiler::assist_permission_for_source(command.source, true, false));
+  for (const uint8_t normal_source : {oq_boiler::COMMAND_SOURCE_POWER_HOUSE, oq_boiler::COMMAND_SOURCE_HEATING_CURVE,
+                                      oq_boiler::COMMAND_SOURCE_COLD_START}) {
+    assert(oq_boiler::assist_permission_for_source(normal_source, true, false));
+    assert(!oq_boiler::assist_permission_for_source(normal_source, false, true));
+  }
+
+  relay.supply_c = kStartThresholdC - 1.0f;
+  controller_input = guarded_input(oq_boiler::evaluate_relay_target(relay));
+  controller_input.target_valid = true;
+  controller_input.assist_enabled = oq_boiler::assist_permission_for_source(command.source, false, true);
+  decision = oq_boiler::evaluate(command, controller_input);
+  assert(decision.output_active);
+
+  // Without its own permission the boiler stays off.
+  controller_input.assist_enabled = oq_boiler::assist_permission_for_source(command.source, true, false);
+  decision = oq_boiler::evaluate(command, controller_input);
+  assert(decision.force_off);
+  assert(!decision.output_active);
+  assert(decision.block_reason == oq_boiler::BLOCK_ASSIST_DISABLED);
+}
+
 void test_satisfied_target_never_reports_a_blocked_boiler() {
   // A satisfied target must not be re-reported as blocked anywhere the runtime
   // or the decision log look at it, or the UI would show a fault.
@@ -942,6 +1092,8 @@ int main() {
   test_unusable_measurements_fail_safe();
   test_target_changes_move_the_request();
   test_only_normal_auxiliary_heat_sources_use_target_control();
+  test_fixed_output_r1_uses_power_hysteresis();
+  test_fixed_output_r1_follows_power_house_with_guards();
   test_source_policy_reaches_the_relay_decision();
   test_cm4_fallback_keeps_its_on_off_semantics();
   test_cm100_commissioning_keeps_its_on_off_semantics();
@@ -959,6 +1111,7 @@ int main() {
   test_power_house_without_a_reachable_target_refuses_to_energise();
   test_boiler_chain_has_no_defrost_input();
   test_cm2_never_owns_the_boiler_under_reduced_hp_capacity();
+  test_defrost_assist_command_obeys_the_assist_permission_and_target_control();
   test_satisfied_target_never_reports_a_blocked_boiler();
   test_relay_target_state_text_covers_every_state();
   return 0;

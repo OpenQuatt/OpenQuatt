@@ -13,8 +13,10 @@ globalThis.window = {
 };
 
 const { invalidateHouseLearningShadow, state } = await import("../js/src/core/state.js");
+const { readHouseLearningChartPreferences } = await import("../js/src/core/house-learning-chart-preferences.js");
 const {
   HOUSE_LEARNING_STATUS_INTERVAL_MS,
+  changeHouseCapacitySupply,
   downloadHouseLearningExport,
   isHouseLearningResetConfirmed,
   loadHouseLearningChart,
@@ -65,6 +67,61 @@ test.afterEach(() => {
   state.root = null;
   state.focusedField = null;
   setRenderCallback(null);
+});
+
+test("woninglijngrafiek herstelt rekenaanvoer en zichtbaarheid bij een nieuwe paginastatus", t => {
+  const original = window.localStorage;
+  const values = new Map();
+  window.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  t.after(() => {
+    window.localStorage = original;
+    state.houseLearningCapacitySupplyC = 35;
+    state.houseLearningHiddenSeries = [];
+  });
+
+  const toggle = series => handleHouseLearningAction("toggle-house-learning-series", { dataset: { oqHouseLearningSeries: series } });
+  const check = (supply, hidden) => {
+    const restored = readHouseLearningChartPreferences();
+    assert.equal(restored.houseLearningCapacitySupplyC, supply);
+    assert.deepEqual(restored.houseLearningHiddenSeries, hidden);
+  };
+
+  check(35, []);
+  changeHouseCapacitySupply({ value: "45" });
+  toggle("records");
+  toggle("capacity");
+  check(45, ["records", "capacity"]);
+  toggle("records");
+  toggle("unknown");
+  changeHouseCapacitySupply({ value: "55" });
+  check(45, ["capacity"]);
+  changeHouseCapacitySupply({ value: "35" });
+  toggle("capacity");
+  check(35, []);
+});
+
+test("woninglijngrafiek gebruikt veilige standaardwaarden als browseropslag onbruikbaar is", t => {
+  const original = window.localStorage;
+  t.after(() => {
+    window.localStorage = original;
+    state.houseLearningCapacitySupplyC = 35;
+    state.houseLearningHiddenSeries = [];
+  });
+  window.localStorage = {
+    getItem: key => key.endsWith("supply") ? "55" : '["records","unknown","records",null]',
+  };
+  assert.deepEqual(readHouseLearningChartPreferences(), { houseLearningCapacitySupplyC: 35, houseLearningHiddenSeries: ["records"] });
+  window.localStorage = {
+    getItem: key => key.endsWith("supply") ? "45" : "invalid JSON",
+    setItem: () => { throw new Error("storage blocked"); },
+  };
+  assert.deepEqual(readHouseLearningChartPreferences(), { houseLearningCapacitySupplyC: 45, houseLearningHiddenSeries: [] });
+  changeHouseCapacitySupply({ value: "45" });
+  handleHouseLearningAction("toggle-house-learning-series", { dataset: { oqHouseLearningSeries: "learned" } });
+  assert.equal(state.houseLearningCapacitySupplyC, 45);
+  assert.deepEqual(state.houseLearningHiddenSeries, ["learned"]);
+  window.localStorage = { getItem: () => { throw new Error("storage blocked"); } };
+  assert.deepEqual(readHouseLearningChartPreferences(), { houseLearningCapacitySupplyC: 35, houseLearningHiddenSeries: [] });
 });
 
 test("fitvoortgang blijft optioneel en accepteert alleen samenhangende firmwarevelden", () => {
@@ -739,7 +796,7 @@ test("voorlopige 1R1C-data staat boven batchdiagnostiek", () => {
     sources: { ...statusPayload().sources, flow: { route: "selected_flow", valid: true } },
   })));
   assert.match(markup, /Modelstatus[\s\S]*Voorlopige schatting/);
-  assert.match(markup, /5 geaccepteerde perioden van 30 minuten/);
+  assert.match(markup, /5 geaccepteerde perioden/);
   assert.match(markup, /Geldige meetperioden[\s\S]*>5</);
   assert.match(markup, /Warmteverlies \(U\)[\s\S]*196,3 W\/K/);
   assert.match(markup, /Warmteopslag \(C\)[\s\S]*4\.803,5 Wh\/K/);
@@ -1172,7 +1229,7 @@ test("firmware-endpoint bewaart caches en requestscratch uitsluitend in PSRAM", 
     readFile(new URL("../../../components/openquatt_house_learning_status/OpenQuattHouseLearningStatus.cpp", import.meta.url), "utf8"),
     readFile(new URL("../../includes/control/oq_ph_learning_runtime.h", import.meta.url), "utf8"),
   ]);
-  assert.match(header, /STATUS_BUFFER_SIZE = 4U \* 1024U/);
+  assert.match(header, /STATUS_BUFFER_SIZE = 5U \* 1024U/);
   assert.match(header, /EXPORT_BUFFER_SIZE = 37U \* 1024U/);
   assert.match(header, /REQUEST_BUFFER_SIZE = EXPORT_BUFFER_SIZE/);
   assert.match(source, /status_buffer_\.allocate_external/);
@@ -1537,6 +1594,13 @@ test("Leren toont twee aparte voortgangsbalken bij een kleine klokafwijking", (t
     assert.match(html, /12:00:00 \/ 24:00:00[\s\S]*width:50%[\s\S]*Modelstatus · Beoordeeld/, `offset ${offset} s`);
     assert.match(html, /7:30 \/ 30:00[\s\S]*width:25%[\s\S]*Modelstatus · Voorlopige schatting/, `offset ${offset} s`);
   }
+  const afterDefrost = normalizeHouseLearningStatus({
+    ...payload,
+    collection: { ...payload.collection, thermal_target_s: 900 },
+  });
+  const shortInterval = renderHouseLearningStatusMarkup(afterDefrost, "primary");
+  assert.match(shortInterval, /12:00:00 \/ 24:00:00[\s\S]*width:50%/);
+  assert.match(shortInterval, /7:30 \/ 15:00[\s\S]*width:50%/);
   for (const overrides of [
     { enabled: false },
     { tick_epoch: 0 },

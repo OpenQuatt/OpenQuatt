@@ -880,11 +880,12 @@
   }
 }
 
+/* No base transform: WebKit (iOS) derives the implicit spin start frame from it as a matrix, and
+   matrix-to-rotate(360deg) interpolates as identity, so the fan would never turn. */
 .oq-hp-tech-fan-blades {
   fill: rgba(203, 213, 225, 0.62);
   transform-box: fill-box;
   transform-origin: center;
-  transform: rotate(0deg);
   will-change: transform;
 }
 
@@ -999,7 +1000,7 @@
 
 .oq-hp-tech-footer {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 0.82fr);
+  grid-template-columns: minmax(0, 1.05fr) minmax(9.25rem, 1.15fr) minmax(0, 0.95fr) minmax(0, 0.62fr);
   gap: 12px;
 }
 
@@ -1013,7 +1014,7 @@
 }
 
 .oq-hp-tech-footer-item {
-  padding: 12px 14px;
+  padding: 12px;
   border-radius: 16px;
   border: 1px solid rgba(71, 85, 105, 0.34);
   background: rgba(15, 23, 42, 0.42);
@@ -1084,6 +1085,30 @@
   border-color: rgba(56, 189, 248, 0.36);
   background: rgba(3, 105, 161, 0.2);
   color: #bae6fd;
+}
+
+.oq-overview-board--light .oq-overview-chip--danger {
+  border-color: rgba(220, 38, 38, 0.32);
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.oq-overview-board--light .oq-overview-chip--offline {
+  border-color: rgba(100, 116, 139, 0.32);
+  background: #f8fafc;
+  color: #475569;
+}
+
+.oq-overview-board--light .oq-overview-chip--waiting {
+  border-color: rgba(217, 119, 6, 0.36);
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.oq-overview-board--light .oq-overview-chip--dhw {
+  border-color: rgba(2, 132, 199, 0.32);
+  background: #f0f9ff;
+  color: #075985;
 }
 
 .oq-boiler-card {

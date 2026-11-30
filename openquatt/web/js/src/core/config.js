@@ -113,6 +113,7 @@
     ["openquattEnabled", DOMAIN_SWITCH, "OpenQuatt Enabled"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
+    ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
     ["boilerFaultFallbackEnabled", DOMAIN_SWITCH, "Boiler fallback on heat-pump fault"],
     ["boilerConnection", DOMAIN_SELECT, "Boiler connection"],
     ["otbConnectionAutoSelected", DOMAIN_BINARY_SENSOR, "OTB - Boiler Connection Auto-selected"],
@@ -1178,6 +1179,7 @@
   export const BOILER_SETTING_KEYS = [
     "auxHeatSourcePresent",
     "boilerConnection",
+    "defrostBoilerSupportEnabled",
     "boilerFaultFallbackEnabled",
   ];
   export const CIC_POLLING_SETTING_KEYS = ["cicPollingEnabled", "cicFeedUrl", "cicDataStale"];
@@ -1478,7 +1480,8 @@
     "hp1ExcludeMinHz", "hp1ExcludeMaxHz", "hp1ExcludeScope",
     "hp2ExcludeMinHz", "hp2ExcludeMaxHz", "hp2ExcludeScope",
   ];
-  export const FREQUENCY_EXCLUSION_STATE_KEYS = ["hp1AutomaticFrequencies", "hp2AutomaticFrequencies", "silentActive", "silentStatus"];
+  export const AUTOMATIC_FREQUENCY_TABLE_KEYS = ["hp1AutomaticFrequencies", "hp2AutomaticFrequencies"];
+  export const FREQUENCY_EXCLUSION_STATE_KEYS = [...AUTOMATIC_FREQUENCY_TABLE_KEYS, "silentActive", "silentStatus"];
   export const COMPRESSOR_SETTING_KEYS = ["minRuntime", ...EXCLUDED_FREQUENCY_KEYS];
   // Restore order: gate, thresholds and run-on first, the function last, so a backup
   // restore cannot energize the relay with stale gate settings in between.

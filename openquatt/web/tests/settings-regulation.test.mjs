@@ -13,7 +13,7 @@ globalThis.window = {
 };
 
 const { state } = await import("../js/src/core/state.js");
-const { commitSelect, disableRange, getNumberSettingValidationError } = await import("../js/src/core/entity-write-actions.js");
+const { commitSelect, disableRange, getNumberRangeError, getNumberSettingValidationError } = await import("../js/src/core/entity-write-actions.js");
 const { SETTINGS_GROUP_KEY_MAP, getSettingsGroupHydrationKeys, getSettingsRefreshKeys } = await import("../js/src/core/entity-sync.js");
 const { handleSystemAction } = await import("../js/src/features/system-actions.js");
 const { renderControlModeOverrideBanner, renderSystemModal } = await import("../js/src/features/header-status.js");
@@ -123,6 +123,18 @@ test("start- en stopgrens kunnen elkaar niet passeren", () => {
   assert.equal(getNumberSettingValidationError("boilerSupportStopThreshold", 1000, entities), "De stopgrens moet lager zijn dan de startgrens (1000 W).");
   assert.equal(getNumberSettingValidationError("boilerSupportStartThreshold", 1001, entities), "");
   assert.equal(getNumberSettingValidationError("boilerSupportStopThreshold", 399, entities), "");
+});
+
+test("waarde buiten het firmwarebereik geeft een foutmelding met het bereik", () => {
+  const margin = () => numberEntity(1, "°C", { min_value: 0.1, max_value: 2, step: 0.1 });
+  resetSettingsState({ phRunExtensionStopMargin: margin() });
+  assert.match(getNumberRangeError("phRunExtensionStopMargin", "2.2"), /kies een waarde van 0\.1 °C tot en met 2\.0 °C/);
+  assert.match(getNumberRangeError("phRunExtensionStopMargin", "0,05"), /kies een waarde/);
+  assert.equal(getNumberRangeError("phRunExtensionStopMargin", "1.3"), "");
+  assert.equal(getNumberRangeError("phRunExtensionStopMargin", "2"), "");
+  assert.equal(getNumberRangeError("phRunExtensionStopMargin", ""), "");
+
+  assert.match(mockDeviceSource, /\["Power House run extension stop margin", 0\.5, 0\.1, 2, 0\.1, "°C"\]/);
 });
 
 test("uitgesloten frequentiebereiken kunnen niet worden omgekeerd", () => {
@@ -707,7 +719,7 @@ test("frequentielimieten gelden voor beide modi", () => {
   });
 
   const markup = renderSilentSettingsGrid();
-  assert.match(markup, /Maximale compressorfrequentie tijdens stille uren/);
+  assert.match(markup, /OpenQuatt-limiet tijdens stille uren/);
   assert.match(markup, /Maximale compressorfrequentie overdag/);
   assert.doesNotMatch(markup, /Maximaal niveau tijdens stille uren/);
 });
@@ -772,7 +784,7 @@ test("backup zonder uitsluitingsschema herstelt het eerdere altijd-actieve berei
   assert.deepEqual(migrateLegacySettingsBackupSettings({ compressor: explicit }).compressor, explicit);
 });
 
-test("frequentiebereik accepteert 0 als uitschakelstand zonder terug te springen", () => {
+test("frequentiebereik toont een opgeslagen grens als de andere op Uit staat", () => {
   assert.match(entityActionsSource, /inputValue > 0 && inputValue < 20/);
   assert.match(entityActionsSource, /inputValue === 0[\s\S]*minInput\.value = maxInput\.value = "0";/);
   assert.match(entityActionsSource, /dataset\.oqRangeRole && Number\(event\.target\.value\) === 0/);
@@ -785,8 +797,15 @@ test("frequentiebereik accepteert 0 als uitschakelstand zonder terug te springen
     hp1ExcludeMaxHz: numberEntity(61, "Hz", { max_value: 120, step: 1 }),
   });
   const markup = renderSettingsHeatPumpLimiterCard("Warmtepomp 1", "hp1");
+  assert.match(markup, /Tot 61 Hz/);
   assert.match(markup, /data-oq-range-role="min"[\s\S]*?value="0"/);
-  assert.match(markup, /data-oq-range-role="max"[\s\S]*?value="0"/);
+  assert.match(markup, /data-oq-range-role="max"[\s\S]*?value="61"/);
+  state.entities.hp1ExcludeMinHz.value = 44;
+  state.entities.hp1ExcludeMaxHz.value = 0;
+  assert.match(renderSettingsHeatPumpLimiterCard("Warmtepomp 1", "hp1"), /Vanaf 44 Hz/);
+  state.entities.hp1ExcludeMinHz.value = 0;
+  state.entities.hp1ExcludeMaxHz.value = 120;
+  assert.match(renderSettingsHeatPumpLimiterCard("Warmtepomp 1", "hp1"), /Tot 120 Hz/);
 });
 
 test("uitschakelen vereist bevestigde nulwaarden voor beide grenzen", async () => {
