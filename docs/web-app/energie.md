@@ -47,8 +47,10 @@ ventilatorsnelheid. De circulatiepomp telt mee vanaf 4 W geldige pompfeedback
 wanneer het pomprelais actief is. Bij een online, herkende V2 toont het
 overzicht ook een deelschatting als meetwaarden ontbreken. Het telt dan het
 basisverbruik van 5,93 W per buitenunit en de beschikbare bijdragen op.
-Voor de elektrische vermogensbegrenzing, energietellers en COP/EER blijft
-een volledige V2-schatting vereist.
+Bij ontbrekende of verouderde spanning of stroom valt de ventilatorcorrectie
+weg. De web-app markeert de deelschatting met ≈. De vermogensentiteiten in
+Home Assistant, de overzichtstrend, de vermogensbegrenzing, energietellers
+en COP/EER gebruiken voor V2 een volledige schatting.
 
 Ingeschakelde verwarmingen voegen per buitenunit het volgende toe:
 

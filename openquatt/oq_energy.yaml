@@ -29,7 +29,7 @@ sensor:
   - platform: total_daily_energy
     id: oq_electrical_energy_daily
     name: "Electrical Energy Daily"
-    power_id: oq_total_validated_power_input
+    power_id: oq_total_power_input
     time_id: oq_time
     unit_of_measurement: "kWh"
     device_class: energy
@@ -71,7 +71,7 @@ sensor:
   - platform: integration
     id: oq_electrical_energy_cumulative
     name: "Electrical Energy Cumulative"
-    sensor: oq_total_validated_power_input
+    sensor: oq_total_power_input
     time_unit: h
     unit_of_measurement: "kWh"
     device_class: energy

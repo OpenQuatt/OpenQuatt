@@ -135,8 +135,8 @@ class Runtime {
                        OQ_POWER_SECONDARY_ID(voltage).state, OQ_POWER_SECONDARY_ID(current).has_state(),
                        OQ_POWER_SECONDARY_ID(current).state, OQ_POWER_SECONDARY_ID(voltage_last_update_ms),
                        OQ_POWER_SECONDARY_ID(current_last_update_ms)),
-        id(oq_total_validated_power_input).has_state(),
-        id(oq_total_validated_power_input).state,
+        id(oq_total_power_input).has_state(),
+        id(oq_total_power_input).state,
     };
     if (!this->initialized_) {
       this->state_.cap_f = id(oq_power_cap_f);

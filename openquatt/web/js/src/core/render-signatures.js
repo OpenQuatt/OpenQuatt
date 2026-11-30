@@ -22,6 +22,7 @@ export function getEntitySignatureFragment(key) {
     entity.max_value ?? "",
     entity.step ?? "",
     entity.uom ?? "",
+    entity.overview_power_w ?? "",
   ].join(",");
   return `${key}:${value}::${options}::${meta}`;
 }

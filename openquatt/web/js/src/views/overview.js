@@ -1,7 +1,7 @@
 import { formatOverviewStatValue, getEntityNumericValue, getEntityStateText, getLiveHeatingCopValue, getTotalCopDefrostNote, hasEntity, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, renderOqIcon, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
 import { isCurveMode } from "../core/domain-helpers.js";
-import { formatOpenQuattResumeDateTime, getEntityValue, hasOpenQuattResumeSchedule, parseDeviceClockMinutes, parseLooseNumber } from "../core/entity-store.js";
+import { formatOpenQuattResumeDateTime, getEntityValue, getOverviewPowerEstimate, hasOpenQuattResumeSchedule, parseDeviceClockMinutes, parseLooseNumber } from "../core/entity-store.js";
 import { getOverviewControlsRenderSignature, getRenderSignature } from "../core/render-signatures.js";
 import { formatDurationFromMinutes, formatNumericState } from "../core/formatting.js";
 import { escapeHtml } from "../core/html.js";
@@ -25,7 +25,7 @@ import { renderStatCard } from "./stat-card.js";
   export function renderOverviewStatCards(cards, status = false) {
     return cards.map((card) => renderOverviewStatCardMarkup({
       ...card,
-      value: Object.prototype.hasOwnProperty.call(card, "key") ? formatOverviewStatValue(card.key) : card.value,
+      value: card.value ?? formatOverviewStatValue(card.key),
       status,
     })).join("");
   }
@@ -701,9 +701,13 @@ import { renderStatCard } from "./stat-card.js";
 
   export function getOverviewTopCards() {
     const coolingActive = isCoolingOverviewActive();
-    const estimatedCurrent = formatEstimatedCurrent(parseLooseNumber(getEntityValue("totalPower")));
+    const power = parseLooseNumber(getEntityValue("totalPower"));
+    const estimate = getOverviewPowerEstimate("totalPower");
+    const partial = !Number.isFinite(power) && Number.isFinite(estimate);
     return [
-      { key: "totalPower", label: t("overview.topPower"), tone: "blue", valueSuffix: estimatedCurrent },
+      { key: "totalPower", label: t("overview.topPower"), tone: "blue",
+        valueSuffix: formatEstimatedCurrent(partial ? estimate : power),
+        value: partial ? "≈ " + formatNumericState(estimate, 0, "W") : undefined },
       { key: coolingActive ? "totalCoolingPower" : "totalHeat", label: coolingActive ? t("overview.topCoolingPower") : t("overview.topHeatingPower"), tone: "orange" },
       coolingActive
         ? { key: "totalEer", label: t("overview.topCopEer"), tone: "green" }

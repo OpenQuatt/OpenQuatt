@@ -13,7 +13,9 @@
 #include "esphome/components/logger/logger.h"
 #endif
 
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <functional>
 #include <list>
 #include <map>
@@ -311,6 +313,8 @@ class WebServer final : public Component, public AsyncWebHandler {
 
 #ifdef USE_SENSOR
   void on_sensor_update(sensor::Sensor* obj);
+  void set_odu_overview_power(size_t hp_index, const sensor::Sensor* sensor, float estimate);
+  void set_total_overview_power_sensor(const sensor::Sensor* sensor) { this->overview_power_total_.store(sensor); }
   /// Handle a sensor request under '/sensor/<id>'.
   void handle_sensor_request(AsyncWebServerRequest* request, const UrlMatch& match);
 
@@ -552,6 +556,17 @@ class WebServer final : public Component, public AsyncWebHandler {
   bool expose_log_{true};
 
   void add_sorting_info_(JsonObject& root, EntityBase* entity);
+
+#ifdef USE_SENSOR
+  struct OverviewPower {
+    std::atomic<const sensor::Sensor*> sensor{nullptr};
+    std::atomic<float> watts{NAN};
+  };
+  float overview_power_for_(const sensor::Sensor* sensor) const;
+
+  std::array<OverviewPower, 2> overview_power_{};
+  std::atomic<const sensor::Sensor*> overview_power_total_{nullptr};
+#endif
 
 #ifdef USE_LIGHT
   // Helper to parse and apply a float parameter with optional scaling

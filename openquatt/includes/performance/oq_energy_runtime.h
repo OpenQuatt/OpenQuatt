@@ -50,35 +50,22 @@ inline float heating_cop_output(const oq_sources::HeatPumpReceipts& receipts, co
 }
 
 inline float total_power_input() {
-  const float first = id(hp1_power_input).state;
 #if OQ_TOPOLOGY_DUO
-  const float second = id(hp2_power_input).state;
-  return v2_power_quality_contract_active() ? oq_energy::sum_available(first, second)
-                                            : oq_energy::nonnegative_sum(first, second);
+  if (v2_power_quality_contract_active())
+    return oq_energy::nonnegative_sum_required(id(hp1_power_input).state, id(hp2_power_input).state, true);
+  return oq_energy::nonnegative_sum(id(hp1_power_input).state, id(hp2_power_input).state);
 #else
-  return v2_power_quality_contract_active() ? first : oq_energy::nonnegative_sum(first);
-#endif
-}
-
-inline float total_validated_power_input() {
-#if OQ_TOPOLOGY_DUO
-  const float first = id(hp1_validated_power_input).state;
-  const float second = id(hp2_validated_power_input).state;
-  if (v2_power_quality_contract_active()) return oq_energy::nonnegative_sum_required(first, second, true);
-  return oq_energy::nonnegative_sum(first, second);
-#else
-  const float first = id(hp1_validated_power_input).state;
-  if (v2_power_quality_contract_active()) return oq_energy::nonnegative_sum_required(first);
-  return oq_energy::nonnegative_sum(first);
+  if (v2_power_quality_contract_active()) return oq_energy::nonnegative_sum_required(id(hp1_power_input).state);
+  return oq_energy::nonnegative_sum(id(hp1_power_input).state);
 #endif
 }
 
 inline float heating_power_input() {
-  return oq_energy::attributed_input_power(total_validated_power_input(), id(oq_cooling_energy_session_active), false);
+  return oq_energy::attributed_input_power(total_power_input(), id(oq_cooling_energy_session_active), false);
 }
 
 inline float cooling_power_input() {
-  return oq_energy::attributed_input_power(total_validated_power_input(), id(oq_cooling_energy_session_active), true);
+  return oq_energy::attributed_input_power(total_power_input(), id(oq_cooling_energy_session_active), true);
 }
 
 inline float total_heat_power() {
@@ -99,10 +86,10 @@ inline float total_cop(uint64_t now_ms, uint64_t stale_ms, float minimum_input, 
                                                  id(hp2_water_out_temp_offset).state, flow_lph, cp_j_per_kgk);
   // A missing unit must not become zero in the live efficiency denominator.
   return oq_energy::heating_cop_or_nan(first_output + second_output,
-                                       id(hp1_validated_power_input).state + id(hp2_validated_power_input).state,
-                                       minimum_input, first, second, true);
+                                       id(hp1_power_input).state + id(hp2_power_input).state, minimum_input, first,
+                                       second, true);
 #else
-  return oq_energy::heating_cop_or_nan(first_output, id(hp1_validated_power_input).state, minimum_input, first);
+  return oq_energy::heating_cop_or_nan(first_output, id(hp1_power_input).state, minimum_input, first);
 #endif
 }
 

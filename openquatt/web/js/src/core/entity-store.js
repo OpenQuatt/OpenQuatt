@@ -18,6 +18,11 @@ import { getIntlLocale, t } from "../i18n/index.js";
     return entity.value ?? entity.state ?? "";
   }
 
+  export function getOverviewPowerEstimate(key) {
+    const estimate = state.entities[key]?.overview_power_w;
+    return Number.isFinite(estimate) ? estimate : Number.NaN;
+  }
+
   export function getNumberMeta(key) {
     const entity = state.entities[key] || {};
     return {

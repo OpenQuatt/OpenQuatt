@@ -119,7 +119,8 @@ inline HpInputPowerEstimate hp_input_power_for_variant(oq_odu::Variant variant, 
   const HpElectricalInputs qualified{
       voltage_valid ? in.voltage_v : 0.0f,
       current_valid ? in.current_a : 0.0f,
-      fan_valid ? in.fan_speed : 0.0f,
+      // The negative fan correction belongs to the voltage/current term.
+      voltage_valid && current_valid && fan_valid ? in.fan_speed : 0.0f,
       relay_valid,
       in.pump_relay_running,
       pump_valid ? in.pump_power_w : 0.0f,

@@ -627,6 +627,25 @@ static void set_json_icon_state_value(JsonObject root, EntityBase* obj, const ch
 }
 
 #ifdef USE_SENSOR
+void WebServer::set_odu_overview_power(size_t hp_index, const sensor::Sensor* sensor, float estimate) {
+  auto& overview = this->overview_power_[hp_index - 1];
+  overview.watts.store(estimate);
+  overview.sensor.store(sensor);
+}
+
+float WebServer::overview_power_for_(const sensor::Sensor* sensor) const {
+  if (sensor == this->overview_power_total_.load()) {
+    const float first = this->overview_power_[0].watts.load();
+    const float second = this->overview_power_[1].watts.load();
+    if (!std::isfinite(first)) return second;
+    return std::isfinite(second) ? first + second : first;
+  }
+  for (const auto& overview : this->overview_power_) {
+    if (sensor == overview.sensor.load()) return overview.watts.load();
+  }
+  return NAN;
+}
+
 void WebServer::on_sensor_update(sensor::Sensor* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
   this->events_.deferrable_send_state(obj, false, sensor_state_json_generator);
@@ -661,6 +680,10 @@ void WebServer::sensor_json_(sensor::Sensor* obj, float value, JsonDetail start_
                           ? "NA"
                           : (value_accuracy_with_uom_to_buf(buf, value, obj->get_accuracy_decimals(), uom_ref), buf);
   set_json_icon_state_value(root, obj, "sensor", state, value, start_config);
+  if (!std::isfinite(value)) {
+    const float estimate = this->overview_power_for_(obj);
+    if (std::isfinite(estimate)) root[ESPHOME_F("overview_power_w")] = estimate;
+  }
   if (start_config == DETAIL_ALL) {
     this->add_sorting_info_(root, obj);
     if (!uom_ref.empty()) root[ESPHOME_F("uom")] = uom_ref.c_str();

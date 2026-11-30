@@ -139,6 +139,27 @@ test("both layouts estimate current from each unit's power and the schematic upd
   }
 });
 
+test("both heat pump layouts mark a partial electrical estimate", () => {
+  const previousEntities = state.entities;
+  const previousMode = state.hpVisualMode;
+  const { title, keys, accent } = HP_PANEL_CONFIGS[0];
+  try {
+    state.entities = { [keys.power]: { value: null, state: "NA", overview_power_w: 9.93 } };
+    for (const mode of ["compact", "schematic"]) {
+      state.hpVisualMode = mode;
+      assert.match(renderHeatPumpPanel(title, keys, accent), /≈ 10 W/);
+    }
+    state.entities[keys.power] = { value: 450, state: "450 W", overview_power_w: 9.93 };
+    for (const mode of ["compact", "schematic"]) {
+      state.hpVisualMode = mode;
+      assert.doesNotMatch(renderHeatPumpPanel(title, keys, accent), /≈ 10 W/);
+    }
+  } finally {
+    state.entities = previousEntities;
+    state.hpVisualMode = previousMode;
+  }
+});
+
 test("defrost takes priority over heating in both layouts and clears in the live schematic", () => {
   const { title, keys, accent } = HP_PANEL_CONFIGS[1];
   state.entities = {

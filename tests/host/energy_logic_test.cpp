@@ -89,7 +89,12 @@ int main() {
 
   auto stale = fresh;
   stale.current_updated_ms = 899U;
-  expect_partial(estimate(v2_nominal, stale), 5.93f + 30.0f - 500.0f * 0.0133119f);
+  expect_partial(estimate(v2_nominal, stale), 5.93f + 30.0f);
+  v2_standby.fan_speed = 600.0f;
+  expect_partial(estimate(v2_standby, stale), 9.93f);
+  v2_standby.pump_relay_running = false;
+  expect_partial(estimate(v2_standby, stale), 5.93f);
+  v2_standby.fan_speed = 0.0f;
   stale = fresh;
   stale.pump_updated_ms = 0U;
   expect_partial(estimate(v2_nominal, stale), v2_new.watts - 30.0f);
@@ -106,7 +111,7 @@ int main() {
 
   auto invalid_v2 = v2_nominal;
   invalid_v2.voltage_v = 0.0f;
-  expect_partial(estimate(invalid_v2, fresh), 5.93f + 30.0f - 500.0f * 0.0133119f);
+  expect_partial(estimate(invalid_v2, fresh), 5.93f + 30.0f);
   invalid_v2 = v2_nominal;
   invalid_v2.pump_power_w = NAN;
   expect_partial(estimate(invalid_v2, fresh), v2_new.watts - 30.0f);
