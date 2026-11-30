@@ -5,6 +5,9 @@
 #include "components/openquatt_weather/OpenQuattWeather.cpp"
 #include "components/openquatt_weather/OpenQuattWeatherEndpoint.cpp"
 
+#define OQ_PH_LEARNING_HOST_TEST 1
+#include "tests/host/oq_ph_daily_source_fixture.h"
+
 namespace esphome::openquatt_weather {
 bool OpenQuattWeather::fetch_() { return false; }
 }  // namespace esphome::openquatt_weather
@@ -402,6 +405,87 @@ void defrost_recovery() {
   std::puts(h.get().response.body.c_str());
 }
 
+namespace forecast_learning_fixture {
+using namespace oq_power_house::learning;
+
+struct ForecastLearningAdapter {
+  struct {
+    struct {
+      bool blocked = false;
+    } learner;
+    PassiveTickInput tick;
+    LearningSourceInput input;
+    PassiveRuntimeSummary summary;
+    PassiveRuntimeConfig config;
+    bool reset_requested = false, restart_prepared = false, measurement_context_changed = false;
+    bool forecast_heat_valid = true;
+  } state;
+  decltype(state)* storage_ = &state;
+  binary_sensor::BinarySensor oq_ph_learning_enabled, oq_runtime_polling_paused;
+
+#define id(value) value
+#include "production_forecast_observation.inc"
+#undef id
+};
+
+void boiler_defrost_recovery() {
+  for (const int boiler_mode : {3, 4}) {
+    Harness h;
+    h.start();
+    ForecastLearningAdapter adapter;
+    adapter.oq_ph_learning_enabled.state = true;
+    auto& state = adapter.state;
+    state.summary.thermal.accepted_samples = 155;
+    state.summary.thermal.heat_loss_w_per_k = 220;
+    state.summary.thermal.thermal_capacity_wh_per_k = 8000;
+    state.summary.thermal_model_ready = true;
+    const uint32_t origin = env.epoch;
+
+    const auto tick = [&](uint32_t second, int mode, bool defrost) {
+      env.now_ms = 1000 + second * 1000;
+      env.epoch = origin + second;
+      state.input = daily_source_fixture::source(second, 3200);
+      state.input.epoch_s = env.epoch;
+      state.input.operation.control_mode = learning_control_mode(0, mode);
+      if (mode == boiler_mode) state.input.boiler_heat.value = BoilerHeatState::HEAT_ACTIVE;
+      state.input.hp1.defrost_active.value = defrost;
+      state.tick = daily_source_fixture::production_tick(state.input);
+      state.tick.defrost_active = defrost;
+      const auto observation = adapter.forecast_observation();
+      h.device.observe(observation);
+      return observation;
+    };
+    assert(tick(0, 2, false).valid && h.device.has_scalar());
+    const uint32_t original_issue = h.device.issued_scenario().epoch;
+    assert(original_issue == origin);
+    state.summary.thermal_model_ready = false;
+    state.summary.thermal.readiness_reasons = THERMAL_READY_RECENT_DATA_INVALID;
+
+    // Mode arrives before independently polled defrost, then remains active as the unit settles.
+    assert(!tick(10, boiler_mode, false).valid && !h.device.has_scalar());
+    assert(h.get().response.body.find("\"last_scenario\":") == std::string::npos);
+    const auto during = tick(20, boiler_mode, true);
+    assert(during.defrost_active && !during.valid);
+    assert(h.device.issued_scenario().epoch == original_issue);
+    assert(h.get().response.body.find("\"last_scenario\":") != std::string::npos);
+    const auto settling = tick(30, boiler_mode, false);
+    assert(!settling.valid && !h.device.has_scalar());
+    assert(h.device.issued_scenario().epoch == original_issue);
+    assert(h.get().response.body.find("\"last_scenario\":") != std::string::npos);
+
+    assert(tick(40, 2, false).valid && h.device.has_scalar());
+    assert(h.device.issued_scenario().epoch == origin + 40);
+    assert(h.get().response.body.find("\"last_scenario\":") == std::string::npos);
+
+    assert(tick(50, 2, true).defrost_active);
+    assert(h.get().response.body.find("\"last_scenario\":") != std::string::npos);
+    assert(!tick(60, 5, true).defrost_active);
+    assert(h.get().response.body.find("\"last_scenario\":") == std::string::npos);
+  }
+}
+
+}  // namespace forecast_learning_fixture
+
 void duo_defrost_recovery() {
   using oq_power_house::forecast::InputIssue;
   struct Sequence {
@@ -581,6 +665,8 @@ int main(int argc, char** argv) {
     atomic_scenario_origin_and_new_fetch();
   else if (scenario == "defrost_recovery")
     defrost_recovery();
+  else if (scenario == "boiler_defrost_recovery")
+    forecast_learning_fixture::boiler_defrost_recovery();
   else if (scenario == "duo_defrost_recovery")
     duo_defrost_recovery();
   else if (scenario == "atomic_gates")

@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 
+from tests.python.test_learning_status_json_runtime import production_function
 from tests.python.test_weather_component_runtime import STUB_HEADERS
 from tests.support.cpp import COMPILE_TIMEOUT_SECONDS, RUN_TIMEOUT_SECONDS, compiler_command
 from tests.support.process import run_process
@@ -26,6 +27,9 @@ class WeatherEndpointRuntimeTest(unittest.TestCase):
             path = temporary / header
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('#pragma once\n#include "weather_endpoint_stubs.h"\n')
+        runtime = ROOT / "openquatt/includes/control/oq_ph_learning_runtime.h"
+        (temporary / "production_forecast_observation.inc").write_text(
+            production_function(runtime.read_text(), "oq_power_house::forecast::Observation forecast_observation()"))
         cls.binary = temporary / "weather-endpoint"
         defines = ("-DUSE_OPENQUATT_MEASUREMENT_ARCHIVE",) if cls.archive_enabled else ()
         result = run_process(compiler_command(
@@ -149,6 +153,9 @@ class WeatherEndpointRuntimeTest(unittest.TestCase):
             self.assertNotIn("last_scenario", frame)
         self.assertEqual(waiting["scenario"]["reason"], "observation_invalid")
         self.assertEqual(warming["scenario"]["reason"], "model_unavailable")
+
+    def test_boiler_support_during_defrost_keeps_last_issue_until_valid_heat_returns(self):
+        self.scenario("boiler_defrost_recovery")
 
     def test_duo_defrost_reuses_latest_issue_and_recalculates_on_first_valid_sample(self):
         sequences = {}

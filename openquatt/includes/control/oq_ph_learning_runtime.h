@@ -705,8 +705,11 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
         !tick.opted_in || !tick.context_valid || !tick.active_line_valid)
       return observation;
     const auto& operation = state.input.operation;
-    if (!operation.control_mode_valid || operation.control_mode != LearningControlMode::HEATING ||
-        !operation.service_or_ota_valid || operation.service_or_ota)
+    // Boiler assistance can start during defrost. Forward the defrost state.
+    // The dynamic snapshot still rejects boiler heat for new forecasts.
+    const bool heating_mode = operation.control_mode == LearningControlMode::HEATING ||
+                              operation.control_mode == LearningControlMode::HEATING_WITH_BOILER;
+    if (!operation.control_mode_valid || !heating_mode || !operation.service_or_ota_valid || operation.service_or_ota)
       return observation;
     observation.monotonic_ms = tick.now_monotonic_ms;
     observation.epoch = tick.now_epoch_s;
