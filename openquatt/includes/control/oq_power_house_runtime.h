@@ -623,9 +623,10 @@ class Runtime {
       const auto supply = oq_sensor_source::runtime().system_supply_receipt();
       const auto pump_power = [&](float raw, uint32_t updated) {
         if (!oq_energy::measurement_fresh(now_ms, updated, kTopologyReceiptAgeMs) || !std::isfinite(raw) ||
-            raw < 50.0f || raw > 750.0f)
+            raw < 0.0f || raw > UINT16_MAX)
           return NAN;
-        return oq_pump_ipwm::decode(static_cast<uint16_t>(raw)).power_w;
+        const auto feedback = oq_pump_ipwm::decode(static_cast<uint16_t>(raw));
+        return feedback.power_valid ? feedback.power_w : NAN;
       };
       if (first.water_in.fresh(receipt_now, kTopologyReceiptAgeMs) &&
           first.flow.fresh(receipt_now, kTopologyReceiptAgeMs) &&

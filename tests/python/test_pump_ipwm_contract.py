@@ -5,6 +5,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 HP_IO = (ROOT / "openquatt" / "oq_HP_io.yaml").read_text()
 CIC_SERVER = (ROOT / "openquatt" / "oq_cic_compatibility_server.yaml").read_text()
+POWER_HOUSE_RUNTIME = (ROOT / "openquatt" / "includes" / "control" / "oq_power_house_runtime.h").read_text()
 MANAGER_CPP = (
     ROOT
     / "components"
@@ -60,6 +61,13 @@ class PumpIpwmContractTest(unittest.TestCase):
         self.assertNotIn("Profile", PUMP_IPWM_HEADER)
         self.assertNotIn("ContextRawObservation", PUMP_IPWM_HEADER)
         self.assertNotIn("kDiagnosticContextFreshnessMs", PUMP_IPWM_HEADER)
+
+    def test_topology_comparison_uses_fresh_valid_pump_feedback(self) -> None:
+        power = yaml_block(POWER_HOUSE_RUNTIME, "const auto pump_power =", "if (first.water_in.fresh")
+        self.assertIn("measurement_fresh(now_ms, updated, kTopologyReceiptAgeMs)", power)
+        self.assertIn("oq_pump_ipwm::decode", power)
+        self.assertIn("feedback.power_valid ? feedback.power_w : NAN", power)
+        self.assertNotIn("raw < 50", power)
 
     def test_diagnostic_codes_cannot_enter_power_input(self) -> None:
         pump_power = yaml_block(
