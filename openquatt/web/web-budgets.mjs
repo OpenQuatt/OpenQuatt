@@ -103,9 +103,12 @@ export const WEB_BUNDLE_BUDGETS = [
     // Defrost method dialog in NL and EN: +2,453 B raw / +868 B gzip versus dev 40dff330 (Node 24.14.1).
     // Outdoor unit ceilings below the quiet-hours slider: +1,234 B raw / +467 B gzip
     // versus dev 40dff330 (Node 24.14.1); preserves 288 B of raw headroom.
-    // Energy-history import deep link and exporter link: +1,551 B raw / +522 B gzip versus dev 3d2ca639.
-    // Preserve the existing 120 B raw headroom.
-    raw: 1_536_966,
+    // Confirm frequency boundaries and keep partial ranges visible: +4,325 B raw / +1,170 B gzip versus dev 3d2ca639.
+    // Optional boiler support during defrost (settings switch and copy in both locales):
+    // +1,073 B raw versus dev 3d2ca63, measured raw 1,536,368 B (Node 24.21.0); raw headroom unchanged.
+    // Energy-history import deep link and exporter link: +1,550 B raw / +550 B gzip versus dev c2c070fc (Node 24.14.1 on macOS).
+    // Preserve the existing 121 B raw headroom.
+    raw: 1_542_363,
     gzipBaselineCeiling: 408_085,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -143,5 +146,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Weather charts, compass arrows and compact scenario state: +1,433 B raw / +282 B gzip (Node 24.14.1).
   // Defrost method sections and interval table: +447 B raw / +124 B gzip versus the same dev build.
   // Outdoor unit ceiling value with hint below the quiet-hours slider: +49 B raw / +9 B gzip versus dev 6d537ac1.
-  { file: "css/openquatt-app.css", raw: 233_635, gzipBaselineCeiling: 44_985 },
+  // Range thumbs and touch sizing: +562 B raw / +111 B gzip versus dev 3d2ca639.
+  { file: "css/openquatt-app.css", raw: 234_197, gzipBaselineCeiling: 44_985 },
 ];
