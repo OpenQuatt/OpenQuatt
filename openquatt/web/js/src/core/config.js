@@ -776,6 +776,8 @@
     ["chillUsable1", DOMAIN_BINARY_SENSOR, "Chill 1 bruikbaar"],
     ["chillUsable2", DOMAIN_BINARY_SENSOR, "Chill 2 bruikbaar"],
     ["chillCoordinationActive", DOMAIN_BINARY_SENSOR, "Chill-coördinatie actief"],
+    // Why the heat pumps run while Chills are active (CHILL_HELP_* wire values).
+    ["chillHeatPumpHelp", DOMAIN_TEXT_SENSOR, "Chill warmtepomphulp"],
     ["chillManualMode1", DOMAIN_SELECT, "Chill 1 handmatige modus"],
     ["chillManualMode2", DOMAIN_SELECT, "Chill 2 handmatige modus"],
     ["chillWaterTank1", DOMAIN_TEXT_SENSOR, "Chill 1 waterbak"],
@@ -980,6 +982,10 @@
   export const CHILL_FAN_OPTIONS = [CHILL_FAN_LOW, CHILL_FAN_NORMAL, CHILL_FAN_HIGH];
   // Firmware "blocked" text when nothing blocks the unit (oq_chill_coordination.yaml).
   export const CHILL_BLOCKED_NONE = "geen";
+  // "Chill warmtepomphulp" values (oq_chill::heat_pump_help_name): the heat pumps run for the
+  // Chills alone, or for the house while a Chill heats or cools along; anything else is "geen".
+  export const CHILL_HELP_CHILL_ONLY = "alleen chill";
+  export const CHILL_HELP_WITH_HOUSE = "met huis";
   // Water tank tokens published by the firmware (oq_chill_link::water_tank_name).
   export const CHILL_WATER_TANK_STATES = ["unknown", "ok", "half", "full", "missing"];
   export const CHILL_FLEET_KEYS = ["chillFleetConfigured", "chillFleetUsable", "chillFleetCooling", "chillFleetFaulted"];

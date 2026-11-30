@@ -52,7 +52,9 @@ class OpenQuattChillLink : public Component {
                         binary_sensor::BinarySensor* fault, binary_sensor::BinarySensor* running,
                         sensor::Sensor* water_out, sensor::Sensor* reported_mode, text_sensor::TextSensor* link_state,
                         text_sensor::TextSensor* water_tank);
-  // Optional: the fan preset sent with every enabled command, and the telemetry JSON.
+  // Optional: the loop water entering the unit (from its telemetry), the fan preset sent with
+  // every enabled command, and the telemetry JSON.
+  void set_slot_water_in(uint8_t slot, sensor::Sensor* water_in);
   void set_slot_fan_mode(uint8_t slot, select::Select* fan_mode);
   void set_slot_telemetry(uint8_t slot, text_sensor::TextSensor* telemetry);
   // Optional: while on (and the coordination keeps the unit off) the controller runs its
@@ -86,6 +88,7 @@ class OpenQuattChillLink : public Component {
     binary_sensor::BinarySensor* fault = nullptr;
     binary_sensor::BinarySensor* running = nullptr;
     sensor::Sensor* water_out = nullptr;
+    sensor::Sensor* water_in = nullptr;
     sensor::Sensor* reported_mode = nullptr;
     text_sensor::TextSensor* link_state = nullptr;
     text_sensor::TextSensor* water_tank = nullptr;

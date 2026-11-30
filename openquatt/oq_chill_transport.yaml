@@ -121,6 +121,9 @@ openquatt_chill_link:
       water_out:
         id: oq_chill_water_out_1
         name: "Chill 1 water-uit (gemeten)"
+      water_in:
+        id: oq_chill_water_in_1
+        name: "Chill 1 water-in (gemeten)"
       reported_mode:
         id: oq_chill_reported_mode_1
         name: "Chill 1 gerapporteerde modus"
@@ -158,6 +161,9 @@ openquatt_chill_link:
       water_out:
         id: oq_chill_water_out_2
         name: "Chill 2 water-uit (gemeten)"
+      water_in:
+        id: oq_chill_water_in_2
+        name: "Chill 2 water-in (gemeten)"
       reported_mode:
         id: oq_chill_reported_mode_2
         name: "Chill 2 gerapporteerde modus"

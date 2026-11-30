@@ -53,6 +53,13 @@ SLOT_SCHEMA = cv.Schema(
         cv.Required("link_state"): text_sensor.text_sensor_schema(entity_category=ENTITY_CATEGORY_DIAGNOSTIC),
         # Condensate water tank: unknown / ok / half / full / missing.
         cv.Required("water_tank"): text_sensor.text_sensor_schema(icon="mdi:cup-water"),
+        # Loop water entering the unit, from its telemetry (guards the heating water limit).
+        cv.Optional("water_in"): sensor.sensor_schema(
+            unit_of_measurement=UNIT_CELSIUS,
+            accuracy_decimals=1,
+            device_class=DEVICE_CLASS_TEMPERATURE,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
         # Fan preset sent with every enabled command (options laag / normaal / hoog).
         cv.Optional("fan_mode"): cv.use_id(select.Select),
         # Display telemetry as one compact JSON text (oq_chill_link::telemetry_json).
@@ -98,6 +105,8 @@ async def to_code(config):
         link_state = await text_sensor.new_text_sensor(slot["link_state"])
         water_tank = await text_sensor.new_text_sensor(slot["water_tank"])
         cg.add(var.set_slot_outputs(index, *binaries, water_out, reported_mode, link_state, water_tank))
+        if "water_in" in slot:
+            cg.add(var.set_slot_water_in(index, await sensor.new_sensor(slot["water_in"])))
         if "fan_mode" in slot:
             cg.add(var.set_slot_fan_mode(index, await cg.get_variable(slot["fan_mode"])))
         if "telemetry" in slot:

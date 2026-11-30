@@ -34,14 +34,77 @@
 .oq-chill-card-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
 
-.oq-chill-card-head h3 {
-  margin: 2px 0 0;
+.oq-chill-card-heading {
+  margin: 0;
+  font-size: inherit;
+}
+
+/* The title is the toggle that opens the details (chevron, slot kicker, unit name). */
+.oq-chill-card-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.oq-chill-card-toggle:focus-visible {
+  outline: 2px solid var(--oq-helper-accent);
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+
+.oq-chill-card-chevron {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 50%;
+}
+
+.oq-chill-card-chevron::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -70%) rotate(45deg);
+}
+
+.oq-chill-card.is-open .oq-chill-card-chevron::before {
+  transform: translate(-50%, -30%) rotate(-135deg);
+}
+
+.oq-chill-card-toggle:hover .oq-chill-card-chevron {
+  border-color: var(--oq-helper-accent);
+}
+
+.oq-chill-card-title {
+  display: grid;
+  gap: 2px;
+}
+
+.oq-chill-card-title .oq-helper-label {
+  margin: 0;
+}
+
+.oq-chill-card-name {
   font-size: 1.25rem;
+  font-weight: 700;
 }
 
 .oq-chill-card-badges {
@@ -50,11 +113,63 @@
   gap: 6px;
 }
 
+/* Quick controls on the collapsed card: power, mode, target beside the room temperature. */
+.oq-chill-quick {
+  display: grid;
+  grid-template-columns: minmax(104px, 0.55fr) minmax(0, 1.35fr) minmax(0, 1.6fr);
+  gap: 12px 18px;
+  align-items: center;
+}
+
+.oq-chill-quick .oq-chill-power {
+  min-height: 42px;
+  font-size: 1rem;
+}
+
+/* Narrow screens: an icon-only power button beside the three modes, the target below. The
+   button keeps its aria-label and aria-pressed; its colour shows on or off. */
+@media (max-width: 760px) {
+  .oq-chill-quick {
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 12px 8px;
+  }
+
+  .oq-chill-quick .oq-chill-power-text {
+    display: none;
+  }
+
+  .oq-chill-quick .oq-chill-slider {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Phones: one row each, so the three modes get the full width ("Verwarmen" needs ~95 px). */
+@media (max-width: 560px) {
+  .oq-chill-quick {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .oq-chill-quick .oq-chill-power-text {
+    display: inline;
+  }
+
+  .oq-chill-quick .oq-chill-mode {
+    padding: 0 4px;
+    font-size: 0.92rem;
+  }
+}
+
 .oq-chill-card-body {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 18px;
   align-items: start;
+  padding-top: 16px;
+  border-top: 1px solid var(--oq-helper-line);
+}
+
+.oq-chill-card-body--status {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 @media (max-width: 760px) {
@@ -291,6 +406,16 @@
 .oq-chill-link-badge--error {
   border-color: rgba(248, 113, 113, 0.5);
   color: rgb(220, 38, 38);
+}
+
+.oq-chill-link-badge--heat {
+  border-color: rgba(249, 115, 22, 0.45);
+  color: rgb(234, 88, 12);
+}
+
+.oq-chill-link-badge--cool {
+  border-color: rgba(59, 130, 246, 0.45);
+  color: rgb(37, 99, 235);
 }
 
 .oq-chill-slot-notice,

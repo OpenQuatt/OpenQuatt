@@ -114,7 +114,11 @@ export const WEB_BUNDLE_BUDGETS = [
     // OpenQuatt's air purge for a new unit: +20,700 B raw versus the previous Chill build (Node 24.4.1).
     // Schematic tooltips widen to fit their text, room temperature beside the Chill setpoint: +450 B raw.
     // Controller "update available" label and wizard durations (both catalogues): +780 B raw.
-    raw: 1_588_200,
+    // Collapsible Chill cards with quick controls and a status chip: +1,266 B raw / +316 B gzip
+    // versus the previous Chill build (Node 24.4.1), preserving ~75 B raw headroom.
+    // Chill line on the overview (units, room and target, heat-pump help) and "for the Chill" in the
+    // heat-pump summary, polled only with a configured Chill: +1,478 B raw / +568 B gzip (Node 24.4.1).
+    raw: 1_590_980,
     gzipBaselineCeiling: 446_500,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -156,5 +160,8 @@ export const WEB_BUNDLE_BUDGETS = [
   // raw 233,608 -> 237,289 B (+3,681 B), gzip 46,749 -> 47,403 B (+654 B) versus dev 3d2ca639 (Node 24.4.1).
   // Commissioning wizard (options, checklist, flow test with progress bar, live facts): +2,600 B raw.
   // Room temperature beside the setpoint, schematic caption, controller update label, wizard durations: +100 B raw.
-  { file: "css/openquatt-app.css", raw: 240_300, gzipBaselineCeiling: 44_985 },
+  // Collapsible Chill cards (title toggle, quick-control row with phone layouts, heating/cooling chips):
+  // +1,348 B raw / +279 B gzip versus the previous Chill build (Node 24.4.1), preserving ~75 B raw headroom.
+  // Notes under an overview status row (the Chill line): +105 B raw.
+  { file: "css/openquatt-app.css", raw: 241_760, gzipBaselineCeiling: 44_985 },
 ];

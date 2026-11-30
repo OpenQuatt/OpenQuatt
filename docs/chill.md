@@ -41,20 +41,28 @@ coördineert dat:
 - **Watergrenzen:** koelen stopt zodra het cv-water te warm wordt (instelling *Watergrens koelen*,
   standaard 35 °C) en verwarmen zodra het te koud wordt (*Watergrens verwarmen*, standaard 15 °C).
   Welke meting telt:
-  - stroomt er al een minuut onafgebroken water door de Chill, dan zijn eigen water-uit-meting;
+  - stroomt er al een minuut onafgebroken water door de Chill, dan zijn eigen meting: bij verwarmen
+    het water dat hij binnenkrijgt (water in), bij koelen het water dat hij afgeeft (water uit);
   - anders de aanvoertemperatuur van OpenQuatt, zolang de warmtepomp water rondpompt (en tot twee
     uur daarna de laatste waarde van toen: een kring die net verwarmd is, blijft nog even warm);
   - is er geen van beide, dan mag een Chill die niet door een grens is gestopt starten; zijn eigen
     meting neemt het over zodra de flow een minuut staat.
 
+  Bij verwarmen telt het water in, omdat het water uit al gauw 6 °C kouder is, en nog kouder als de
+  pomp van de Chill langzamer draait. Met de grens op het water uit zou de Chill stoppen bij een
+  kring van ongeveer 21 °C, precies waar de warmtepomp pas gaat bijspringen. Daarnaast stopt een
+  verwarmende Chill altijd als zijn water uit 5 °C of kouder wordt, zodat zijn warmtewisselaar
+  niet bevriest. Een controller die nog geen water in meldt, valt terug op het water uit.
+
   Het water in een stilstaande Chill neemt de temperatuur van de ruimte aan, en vlak na het
   starten van de pomp meet hij nog even dat stilstaande water; daarom die volgorde. Een korte
   hapering van de flowschakelaar (minder dan 15 seconden) telt niet als onderbreking.
-  Na een stop start de Chill pas weer op de kringmeting, als die 2 °C binnen de grens is. Stopte
-  hij op zijn eigen meting, dan moet de kring sinds de stop ook 2 °C zijn verbeterd, anders zou
-  hij op de grens aan en uit gaan. Na een half uur krijgt een gestopte Chill altijd een nieuwe
-  proefstart. Meldt een doorstroomde Chill geen geldige watertemperatuur, dan blijft hij uit met
-  de melding *geen watertemp* (zonder warmtepompondersteuning) tot die proefstart.
+  Na een stop start de Chill pas weer op een actuele kringmeting, dus terwijl de warmtepomp water
+  rondpompt, als die 2 °C binnen de grens is. Een onthouden waarde telt dan niet: die kan van vóór
+  de stop zijn. Stopte hij op zijn eigen meting, dan moet de kring sinds de stop ook 2 °C zijn
+  verbeterd, anders zou hij op de grens aan en uit gaan. Na een half uur krijgt een gestopte Chill
+  altijd een nieuwe proefstart. Meldt een doorstroomde Chill geen geldige watertemperatuur, dan
+  blijft hij uit met de melding *geen watertemp* (zonder warmtepompondersteuning) tot die proefstart.
 - **Fail-safe:** een Chill wordt alleen aangestuurd als hij is ingeschakeld, verbonden en
   storingvrij is en er een geldige watertemperatuur is. Bij twijfel (geen verbinding, storing,
   buiten de watergrens) blijft de Chill uit. Staat **Chill-ondersteuning** uit, dan blijft elke
@@ -138,9 +146,24 @@ meer aan. De controller schakelt zichzelf uit als hij 30 seconden geen geldige o
 ## De Chill-tab
 
 Zodra er minstens één Chill is ingeschakeld, verschijnt bovenin een **Chill**-tab. Elke Chill heeft
-daar een eigen kaart:
+daar een eigen kaart. Die staat standaard **ingeklapt**, zodat ook meerdere Chills overzichtelijk
+blijven. Naast de naam staat wat de Chill doet (*Verwarmen*, *Koelen*, de blokkade of *Storing*), en
+daaronder de snelle bediening:
 
-- **links** dezelfde tekening als bij de warmtepompen: compressor, vierwegklep, expansieventiel (EEV),
+- **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem terug op de laatst gekozen modus;
+- **Auto / Koelen / Verwarmen**: in **Auto** mag de Chill koelen op zijn eigen thermostaat
+  zodra de warmtepomp kan meekoelen (koelen staat aan in OpenQuatt en het dauwpunt is bekend) en
+  het huis niet om warmte vraagt. Verwarmen doet hij in Auto alleen als OpenQuatt verwarmt en
+  *Verwarmen-assist* aan staat. **Koelen** en **Verwarmen** forceren die modus, ook zonder hulp
+  van de warmtepomp, maar de veiligheidsregels blijven gelden: nooit koelen terwijl het huis
+  verwarmt (en andersom), en binnen de watergrenzen;
+- één slider **Doeltemperatuur** (16–31 °C): de gewenste kamertemperatuur, voor koelen en verwarmen.
+  Rechts boven de slider staat wat de Chill nu in de ruimte meet (**Ruimte nu**).
+
+Zolang de inbedrijfstelling niet is afgerond, staan de vragen daarvan op de plek van de bediening.
+Klik op de naam om de kaart uit te klappen:
+
+- dezelfde tekening als bij de warmtepompen: compressor, vierwegklep, expansieventiel (EEV),
   de waterkant en de luchtspiraal met ventilator, met de echte meetwaarden op hun plek (water in en uit,
   pomp, pers- en zuiggas, aanzuigdruk, luchtspiraal, ruimte, ventilator en EEV-opening). Verwarmt de
   Chill, dan verdampt hij aan de waterkant: de tekening draait de kringloop dan om, zoals bij een
@@ -152,21 +175,26 @@ daar een eigen kaart:
   controller nieuwere firmware heeft gevonden; bijwerken doe je op de pagina van de controller) en het commando dat OpenQuatt
   stuurt, met de reden als iets geblokkeerd is (*storing*, *water te warm*, *water te koud*,
   *geen watertemp*, *niet in bedrijf gesteld*);
-- **rechts** de bediening, of de vragen van de inbedrijfstelling zolang die niet is afgerond:
-  - **Aan/Uit** — uit zet deze Chill handmatig uit; aan zet hem terug op de laatst gekozen modus;
-  - **Auto / Koelen / Verwarmen** — in **Auto** mag de Chill koelen op zijn eigen thermostaat
-    zodra de warmtepomp kan meekoelen (koelen staat aan in OpenQuatt en het dauwpunt is bekend) en
-    het huis niet om warmte vraagt. Verwarmen doet hij in Auto alleen als OpenQuatt verwarmt en
-    *Verwarmen-assist* aan staat. **Koelen** en **Verwarmen** forceren die modus, ook zonder hulp
-    van de warmtepomp, maar de veiligheidsregels blijven gelden: nooit koelen terwijl het huis
-    verwarmt (en andersom), en binnen de watergrenzen;
-  - één slider **Temperatuur** (16–31 °C): de gewenste kamertemperatuur, voor koelen en verwarmen. Rechts boven de
-    slider staat wat de Chill nu in de ruimte meet (**Ruimte nu**).
-  - **Ventilatorstand Laag / Normaal / Hoog** — OpenQuatt stuurt deze stand mee zodra de Chill aan gaat.
+- ernaast wat de gekozen modus betekent en de **Ventilatorstand Laag / Normaal / Hoog**: OpenQuatt
+  stuurt deze stand mee zodra de Chill aan gaat.
 
 Bovenaan staat in één zin wat de volgende stap is, bijvoorbeeld "Wacht op verbinding met de Chill(s)".
 Een volle of ontbrekende waterbak zie je ook als rode melding naast de naam. De tab verdwijnt vanzelf
 weer wanneer er geen Chill meer is ingeschakeld.
+
+### Op het Overzicht
+
+Is er een Chill ingeschakeld, dan staat in het blok **Status** op het Overzicht een regel **Chill**:
+welke Chill verwarmt of koelt (of *Uit*), bij één actieve Chill de ruimtetemperatuur en het doel, en
+waarom de warmtepomp draait:
+
+- *Warmtepomp draait alleen voor de Chill*: het huis vraagt zelf niets, de warmtepomp houdt alleen de
+  kring op temperatuur voor de Chill. In de regel boven de warmtepompen staat dan bijvoorbeeld
+  *HP1 verwarmt voor de Chill*;
+- *Draait mee met de warmtepomp*: de warmtepomp verwarmt of koelt voor het huis en de Chill doet mee.
+
+In Home Assistant heet deze status **Chill warmtepomphulp** (*geen*, *alleen chill*, *met huis*). Het
+is alleen een melding: de regeling gebruikt hem niet.
 
 ## Samenwerking met de warmtepomp
 

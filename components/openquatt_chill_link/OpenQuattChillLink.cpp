@@ -67,6 +67,10 @@ void OpenQuattChillLink::set_slot_outputs(uint8_t slot, binary_sensor::BinarySen
   s.water_tank = water_tank;
 }
 
+void OpenQuattChillLink::set_slot_water_in(uint8_t slot, sensor::Sensor* water_in) {
+  if (slot < cl::kMaxSlots) this->slots_[slot].water_in = water_in;
+}
+
 void OpenQuattChillLink::set_slot_fan_mode(uint8_t slot, select::Select* fan_mode) {
   if (slot < cl::kMaxSlots) this->slots_[slot].fan_mode = fan_mode;
 }
@@ -369,6 +373,9 @@ void OpenQuattChillLink::publish_slot_(uint8_t slot, uint32_t now) {
   if (s.fault != nullptr) s.fault->publish_state(connected && status.fault);
   if (s.running != nullptr) s.running->publish_state(connected && status.running);
   publish_if_changed(s.water_out, connected ? status.water_out_c : NAN);
+  // Fresh, authenticated telemetry from the same controller (master_telemetry), else unknown.
+  const cl::Telemetry* telemetry = connected ? cl::master_telemetry(this->master_, slot, now) : nullptr;
+  publish_if_changed(s.water_in, telemetry != nullptr ? telemetry->water_in_c : NAN);
   publish_if_changed(s.reported_mode, connected ? static_cast<float>(status.active_mode) : 0.0f);
   const cl::WaterTank tank = connected ? status.tank : cl::WaterTank::UNKNOWN;
   if (s.water_tank != nullptr && (!s.tank_published || s.published_tank != tank)) {

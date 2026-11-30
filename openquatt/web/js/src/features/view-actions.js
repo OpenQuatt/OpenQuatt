@@ -291,6 +291,12 @@ const viewActionHandlers = {
     const next = current === CHILL_MODE_OFF ? state.chillLastMode?.[panel.slot] || CHILL_MODE_AUTO : CHILL_MODE_OFF;
     void commitSelect(panel.keys.manualMode, next);
   },
+  "toggle-chill-card": (button) => {
+    const slot = Number(button.dataset.chillSlot);
+    if (!CHILL_SLOT_CONFIGS.some((panel) => panel.slot === slot)) return;
+    state.chillCardOpen = { ...state.chillCardOpen, [slot]: !state.chillCardOpen?.[slot] };
+    render();
+  },
   "chill-mode": (button) => {
     const panel = CHILL_SLOT_CONFIGS.find((candidate) => candidate.slot === Number(button.dataset.chillSlot));
     const mode = String(button.dataset.chillMode || "");

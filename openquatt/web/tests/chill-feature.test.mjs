@@ -17,14 +17,17 @@ const bundle = await build({
     resolveDir: fileURLToPath(new URL(".", import.meta.url)),
     contents: `
       export { state } from "../js/src/core/state.js";
-      export { ENTITY_DEFS, CHILL_SLOT_CONFIGS } from "../js/src/core/config.js";
+      export { ENTITY_DEFS, CHILL_SLOT_CONFIGS, HP_PANEL_CONFIGS } from "../js/src/core/config.js";
+      export { getOverviewStatusModel } from "../js/src/views/overview.js";
+      export { renderHeatPumpSummary } from "../js/src/views/heatpump.js";
       export { isChillConfigured, isChillSupported, renderAppNav } from "../js/src/core/app-shared.js";
       export { normalizeAppView } from "../js/src/core/navigation.js";
       export { renderSettingsChillSection } from "../js/src/settings/chill.js";
       export { renderChillView } from "../js/src/views/chill.js";
       export { setLocale } from "../js/src/i18n/index.js";
-      export { isChillNumberMetadataMissing } from "../js/src/core/entity-sync.js";
+      export { getOverviewChillKeys, isChillNumberMetadataMissing } from "../js/src/core/entity-sync.js";
       export { commitSelect, commitSwitch } from "../js/src/core/entity-write-actions.js";
+      export { handleViewAction } from "../js/src/features/view-actions.js";
       export {
         confirmChillPairing, getChillDiscovered, normalizeChillPairingCode, startChillPairing, updateChillPairingDraft,
       } from "../js/src/features/chill-pairing.js";
@@ -42,10 +45,11 @@ const bundle = await build({
   } }],
 });
 const {
-  state, ENTITY_DEFS, CHILL_SLOT_CONFIGS, isChillConfigured, isChillSupported,
+  state, ENTITY_DEFS, CHILL_SLOT_CONFIGS, HP_PANEL_CONFIGS, getOverviewStatusModel, renderHeatPumpSummary, getOverviewChillKeys,
+  isChillConfigured, isChillSupported,
   renderAppNav, normalizeAppView, renderSettingsChillSection, renderChillView, setLocale,
   confirmChillPairing, getChillDiscovered, normalizeChillPairingCode, startChillPairing, updateChillPairingDraft,
-  isChillNumberMetadataMissing, commitSelect, commitSwitch,
+  isChillNumberMetadataMissing, commitSelect, commitSwitch, handleViewAction,
   chillNeedsCommissioning, chooseChillCommissioningPath, finishChillCommissioning, restartChillCommissioning,
   startChillFlowTest, startChillPurge, tickChillPurge, toggleChillCommissioningCheck,
 } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
@@ -61,6 +65,8 @@ beforeEach(() => {
     appView: "overview", appViewGroupLast: {}, entities: {}, drafts: {},
     overviewTheme: "light", loadingEntities: false, busyAction: "", settingsInfoOpen: "",
     chillPairing: null, chillUnpairConfirm: 0, chillCommissioning: {}, controlNotice: "", controlError: "", inputDrafts: {},
+    // Cards open, as most tests read the details; the collapsed default has its own test.
+    chillCardOpen: { 1: true, 2: true },
   });
 });
 
@@ -299,8 +305,9 @@ test("each Chill gets a two-column card with status on the left and controls on 
 
   const markup = renderChillView();
   assert.match(markup, /data-oq-chill-slot="1"/);
-  assert.match(markup, /<h3>Zolder<\/h3>/);
-  assert.match(markup, /oq-chill-card-status[\s\S]*oq-chill-card-controls/);  // status left, controls right
+  assert.match(markup, /oq-chill-card-name">Zolder</);
+  // Quick controls under the title, then the details: status left, remaining controls right.
+  assert.match(markup, /oq-chill-quick[\s\S]*oq-chill-card-status[\s\S]*oq-chill-card-controls/);
   assert.match(markup, /oq-chill-link-badge--ok[^>]*>Verbonden/);
   assert.match(markup, /Co.{0,2}rdinatie actief/);
   assert.match(markup, /1\/1 Chill\(s\) bruikbaar/);
@@ -309,8 +316,8 @@ test("each Chill gets a two-column card with status on the left and controls on 
   // Mode buttons with the current mode pressed; option values are firmware strings.
   assert.match(markup, /oq-chill-mode is-active"[^>]*data-chill-mode="koelen" aria-pressed="true"/);
   assert.match(markup, /data-chill-mode="auto" aria-pressed="false"/);
-  // One "Temperatuur" slider on the unit's single target, whatever the mode.
-  assert.match(markup, /Temperatuur<\/span>/);
+  // One "Doeltemperatuur" slider on the unit's single target, whatever the mode.
+  assert.match(markup, /Doeltemperatuur<\/span>/);
   assert.equal(markup.match(/type="range"/g).length, 1);
   assert.match(markup, /type="range" data-oq-field="chillSetpoint1" min="16" max="31"/);
   // Facts list: water-out, flow, fault, water tank and the command with its setpoint.
@@ -321,6 +328,129 @@ test("each Chill gets a two-column card with status on the left and controls on 
   assert.match(markup, /class="oq-hp-schematic-board oq-chill-schematic is-running is-water-flowing is-fan-running"/);
   assert.match(markup, /data-oq-bind="left-exchanger-title">Condensor</);
   assert.match(markup, /12\.0 °C/);
+});
+
+test("Chill cards start collapsed to their quick controls and the title opens the details", () => {
+  state.chillCardOpen = {};
+  state.entities.chillSupportEnabled = on;
+  state.entities.chillFleetConfigured = num(2);
+  for (const n of [1, 2]) {
+    state.entities[`chillEnabled${n}`] = on;
+    state.entities[`chillManualMode${n}`] = text("auto");
+    state.entities[`chillSetpoint${n}`] = { ...num(21, "°C"), min_value: 16, max_value: 31 };
+    state.entities[`chillFanMode${n}`] = text("normaal");
+    state.entities[`chillFault${n}`] = off;
+    state.entities[`chillLinkState${n}`] = text("connected");
+  }
+  state.entities.chillCommand1 = text("heat");
+  state.entities.chillBlocked1 = text("geen");
+  state.entities.chillTelemetry1 = text('{"rt":20.4}');
+  state.entities.chillCommand2 = text("off");
+  state.entities.chillBlocked2 = text("water te koud");
+
+  let markup = renderChillView();
+  // Collapsed: power, mode and the target beside the room temperature; no schematic, facts or fan.
+  assert.equal(markup.match(/data-oq-action="toggle-chill-card" data-chill-slot="\d" aria-expanded="false">/g).length, 2);
+  assert.equal(markup.match(/data-oq-action="chill-power"/g).length, 2);
+  assert.equal(markup.match(/data-chill-mode="verwarmen"/g).length, 2);
+  assert.equal(markup.match(/type="range"/g).length, 2);
+  assert.match(markup, /Ruimte nu <strong>20\.4 °C<\/strong>/);
+  assert.doesNotMatch(markup, /oq-hp-schematic-board|oq-chill-facts|oq-chill-card-body|data-oq-action="chill-fan"|aria-controls/);
+  // The header says what each unit does: the direction it was commanded in, or its block.
+  assert.match(markup, /oq-chill-link-badge--heat">Verwarmen</);
+  assert.match(markup, /oq-chill-link-badge--pending">Blokkade: water te koud</);
+  // A fault goes before the direction.
+  state.entities.chillFault1 = on;
+  assert.match(renderChillView(), /oq-chill-link-badge--error">Storing</);
+  state.entities.chillFault1 = off;
+
+  // The title opens one card; the other stays collapsed. A second press closes it again.
+  const toggle = { dataset: { chillSlot: "2" } };
+  assert.equal(handleViewAction("toggle-chill-card", toggle, { preventDefault() {} }), true);
+  markup = renderChillView();
+  assert.match(markup, /data-chill-slot="1" aria-expanded="false">/);
+  assert.match(markup, /data-chill-slot="2" aria-expanded="true" aria-controls="oq-chill-card-body-2"/);
+  assert.match(markup, /class="oq-chill-card is-open" data-oq-chill-slot="2"/);
+  assert.equal(markup.match(/oq-hp-schematic-board/g).length, 1);
+  assert.match(markup, /id="oq-chill-card-body-2"[\s\S]*OpenQuatt beslist[\s\S]*data-chill-fan="normaal"/);
+  handleViewAction("toggle-chill-card", toggle, { preventDefault() {} });
+  assert.doesNotMatch(renderChillView(), /oq-hp-schematic-board/);
+  // An unknown slot changes nothing.
+  handleViewAction("toggle-chill-card", { dataset: { chillSlot: "9" } }, { preventDefault() {} });
+  assert.deepEqual(state.chillCardOpen, { 2: false });
+});
+
+test("the overview says what the Chills do and why the heat pumps run", () => {
+  const chillRow = () => getOverviewStatusModel("Power House", "CM2 - Heating").rows.find((row) => row.label === "Chill");
+  state.entities.chillSupportEnabled = on;
+  state.entities.chillFleetConfigured = num(1);
+  state.entities.openquattEnabled = on;
+  assert.equal(chillRow(), undefined);  // configured but no slot enabled yet
+  state.entities.chillEnabled1 = on;
+  state.entities.chillLabel1 = text("Zolder");
+  state.entities.chillCommand1 = text("off");
+  assert.deepEqual(chillRow(), { label: "Chill", value: "Uit", notes: [] });
+
+  // One heating unit: room and target, then why the heat pump runs.
+  state.entities.chillCommand1 = text("heat");
+  state.entities.chillTelemetry1 = text('{"rt":16.3}');
+  state.entities.chillSetpoint1 = num(22, "°C");
+  state.entities.chillHeatPumpHelp = text("alleen chill");
+  assert.deepEqual(chillRow(), { label: "Chill", value: "Zolder verwarmt", notes: ["16.3 °C → 22.0 °C", "Warmtepomp draait alleen voor de Chill"] });
+  state.entities.chillHeatPumpHelp = text("met huis");
+  assert.deepEqual(chillRow().notes, ["16.3 °C → 22.0 °C", "Draait mee met de warmtepomp"]);
+  state.entities.chillHeatPumpHelp = text("geen");
+  assert.deepEqual(chillRow().notes, ["16.3 °C → 22.0 °C"]);
+  // A missing target or room reading is left out, never shown as zero.
+  state.entities.chillSetpoint1 = { value: null, state: "NA" };
+  assert.deepEqual(chillRow().notes, []);
+  // Two active units: both named, no single room line.
+  state.entities.chillSetpoint1 = num(22, "°C");
+  state.entities.chillEnabled2 = on;
+  state.entities.chillCommand2 = text("heat");
+  assert.equal(chillRow().value, "Zolder verwarmt, Chill 2 verwarmt");
+  assert.deepEqual(chillRow().notes, []);
+  state.entities.chillEnabled2 = off;
+
+  // The heat-pump line names the Chill only while the heat pumps run for it alone.
+  state.entities.hp1Mode = text("Heating");
+  state.entities.hp2Mode = text("Standby");
+  state.entities.chillHeatPumpHelp = text("alleen chill");
+  assert.match(renderHeatPumpSummary(HP_PANEL_CONFIGS), />HP1 verwarmt voor de Chill, HP2 stand-by</);
+  state.entities.chillHeatPumpHelp = text("met huis");
+  assert.match(renderHeatPumpSummary(HP_PANEL_CONFIGS), />HP1 verwarmt, HP2 stand-by</);
+  // A stale "alleen chill" (no longer polled) is ignored once no Chill is configured any more.
+  state.entities.chillHeatPumpHelp = text("alleen chill");
+  state.entities.chillFleetConfigured = num(0);
+  state.entities.chillEnabled1 = off;
+  assert.match(renderHeatPumpSummary(HP_PANEL_CONFIGS), />HP1 verwarmt, HP2 stand-by</);
+  assert.equal(chillRow(), undefined);
+  state.entities.chillFleetConfigured = num(1);
+  state.entities.chillEnabled1 = on;
+
+  setLocale("en");
+  state.entities.chillHeatPumpHelp = text("alleen chill");
+  assert.deepEqual(chillRow(), { label: "Chill", value: "Zolder heating", notes: ["16.3 °C → 22.0 °C", "Heat pump runs only for the Chill"] });
+  assert.match(renderHeatPumpSummary(HP_PANEL_CONFIGS), />HP1 heating for the Chill, HP2 standby</);
+});
+
+test("the overview polls the Chill line only once a Chill is configured", () => {
+  assert.deepEqual(getOverviewChillKeys(true), []);
+  state.entities.chillSupportEnabled = on;
+  state.entities.chillFleetConfigured = num(1);
+  // First the enabled flags; a slot's details once it is enabled.
+  assert.deepEqual(getOverviewChillKeys(false), ["chillHeatPumpHelp", "chillEnabled1", "chillEnabled2"]);
+  state.entities.chillEnabled1 = on;
+  state.entities.chillEnabled2 = off;
+  assert.deepEqual(getOverviewChillKeys(false), ["chillHeatPumpHelp", "chillCommand1", "chillLabel1", "chillSetpoint1", "chillTelemetry1"]);
+  // Name, target and readings once loaded only with the bulk sync; the command every time.
+  state.entities.chillLabel1 = text("Zolder");
+  state.entities.chillSetpoint1 = num(22, "°C");
+  state.entities.chillTelemetry1 = text("{}");
+  assert.deepEqual(getOverviewChillKeys(false), ["chillHeatPumpHelp", "chillCommand1"]);
+  assert.deepEqual(getOverviewChillKeys(true), [
+    "chillHeatPumpHelp", "chillEnabled1", "chillCommand1", "chillLabel1", "chillSetpoint1", "chillTelemetry1", "chillEnabled2",
+  ]);
 });
 
 test("the Chill tab fetches slider limits once when only state is known", () => {
@@ -441,7 +571,7 @@ test("a unit with a wrong pairing code says so in the Chill tab", () => {
   state.entities.chillLinkState1 = text("auth_failed");
   const markup = renderChillView();
   assert.match(markup, /oq-chill-link-badge--error"[^>]*>Koppelcode onjuist/);
-  assert.match(markup, /<h3>Chill 1<\/h3>/);
+  assert.match(markup, /oq-chill-card-name">Chill 1</);
 });
 
 test("a paired Chill waits for commissioning: question, checklist, flow test, then the switch goes on", async () => {
@@ -459,7 +589,7 @@ test("a paired Chill waits for commissioning: question, checklist, flow test, th
 
   // Commissioned (default, also for units paired before the wizard): normal controls.
   assert.equal(chillNeedsCommissioning(panel), false);
-  assert.match(renderChillView(), /oq-chill-card-controls/);
+  assert.match(renderChillView(), /oq-chill-quick/);
   assert.match(renderSettingsChillSection(), /data-oq-action="chill-commission-restart"/);
   // An unknown state never opens the wizard.
   delete state.entities.chillCommissioned1;
@@ -467,7 +597,7 @@ test("a paired Chill waits for commissioning: question, checklist, flow test, th
 
   state.entities.chillCommissioned1 = off;
   let markup = renderChillView();
-  assert.doesNotMatch(markup, /oq-chill-card-controls/);  // no power/mode buttons meanwhile
+  assert.doesNotMatch(markup, /oq-chill-quick|oq-chill-card-controls/);  // no power/mode buttons meanwhile
   assert.match(markup, /Is deze Chill nieuw of al aangesloten\?/);
   assert.match(markup, /data-chill-commission-path="connected"/);
   assert.match(markup, /data-chill-commission-path="new"/);

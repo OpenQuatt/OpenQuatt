@@ -32,6 +32,9 @@ constexpr float kHouseStartSupplyC = 26.0f;  // with house demand: start at or b
 constexpr float kStopSupplyC = 29.0f;        // stop above this supply temperature
 constexpr float kSetpointC = 24.0f;          // PI target while support runs
 
+// Request reason the heating path publishes while it runs a heat pump for support alone.
+constexpr const char* kRequestReason = "external_heating_support";
+
 // Heat drawn from the loop by one active unit (feed-forward, W).
 constexpr float kFeedForwardPerUnitW = 1500.0f;
 

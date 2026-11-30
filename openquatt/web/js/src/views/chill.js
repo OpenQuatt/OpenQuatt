@@ -4,6 +4,7 @@ import { formatValue, getEntityValue, getNumberMeta, normalizeNumber } from "../
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
 import {
+  getChillCommandMode,
   getChillControllerInfo,
   getChillFanMode,
   getChillLinkState,
@@ -19,13 +20,9 @@ import { formatNumericState } from "../core/formatting.js";
 import { t } from "../i18n/index.js";
 import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } from "./heatpump.js";
 
-  // Derive a unit's visual/thermal state from its firmware-published command text
-  // (language-agnostic substring match; never from register internals).
+  // A unit's visual/thermal state from its firmware-published command.
   function chillUnitMode(panel) {
-    const command = getEntityStateText(panel.keys.command, "").toLowerCase();
-    if (/koel|cool/.test(command)) return "cooling";
-    if (/verwarm|heat/.test(command)) return "heating";
-    return "off";
+    return getChillCommandMode(panel) || "off";
   }
 
   // Telemetry values for display (the facts list and footer).
@@ -248,7 +245,7 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
     return `
       <button class="${on ? "oq-chill-power is-on" : "oq-chill-power"}" type="button" data-oq-action="chill-power" data-chill-slot="${panel.slot}" aria-pressed="${on ? "true" : "false"}" aria-label="${escapeHtml(t("chillView.powerAria", { name: label }))}" ${chillControlBusy(panel) ? "disabled" : ""}>
         <span class="oq-chill-power-icon" aria-hidden="true"></span>
-        <span>${escapeHtml(on ? t("chillView.powerOn") : t("chillView.powerOff"))}</span>
+        <span class="oq-chill-power-text">${escapeHtml(on ? t("chillView.powerOn") : t("chillView.powerOff"))}</span>
       </button>
     `;
   }
@@ -262,13 +259,17 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
     const buttons = modes.map(([value, label]) => `
       <button class="${value === mode ? "oq-chill-mode is-active" : "oq-chill-mode"}" type="button" data-oq-action="chill-mode" data-chill-slot="${panel.slot}" data-chill-mode="${value}" aria-pressed="${value === mode ? "true" : "false"}" ${chillControlBusy(panel) ? "disabled" : ""}>${escapeHtml(label)}</button>
     `).join("");
+    return `<div class="oq-chill-modes" role="group" aria-label="${escapeHtml(t("chillView.modeLabel"))}">${buttons}</div>`;
+  }
+
+  // What the chosen mode means; shown with the details.
+  function renderChillModeHint(mode) {
     const hint = mode === CHILL_MODE_OFF
       ? t("chillView.modeHintOff")
       : mode === CHILL_MODE_AUTO ? t("chillView.modeHintAuto") : t("chillView.modeHintManual");
     return `
       <div class="oq-chill-control-block">
         <span class="oq-chill-control-label">${escapeHtml(t("chillView.modeLabel"))}</span>
-        <div class="oq-chill-modes" role="group" aria-label="${escapeHtml(t("chillView.modeLabel"))}">${buttons}</div>
         <p class="oq-chill-control-hint">${escapeHtml(hint)}</p>
       </div>
     `;
@@ -314,19 +315,47 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
     `;
   }
 
-  function renderChillControls(panel) {
+  // Power, mode and the target beside the room temperature stay on the card while it is collapsed.
+  function renderChillQuickControls(panel) {
     const { keys } = panel;
     if (!hasEntity(keys.manualMode)) return "";
     const mode = getChillManualMode(panel) || CHILL_MODE_AUTO;
     const room = getChillTelemetry(panel).room;
     return `
-      <div class="oq-chill-card-controls" aria-label="${escapeHtml(t("chillView.controlAria"))}">
+      <div class="oq-chill-quick" role="group" aria-label="${escapeHtml(t("chillView.controlAria"))}">
         ${renderChillPower(panel, mode)}
         ${renderChillModeButtons(panel, mode)}
         ${renderChillSlider(keys.setpoint, t("chillView.targetTemperature"), room === null ? "" : chillDegrees(room))}
+      </div>
+    `;
+  }
+
+  // The rest of the controls, beside the status in the details.
+  function renderChillMoreControls(panel) {
+    if (!hasEntity(panel.keys.manualMode)) return "";
+    return `
+      <div class="oq-chill-card-controls">
+        ${renderChillModeHint(getChillManualMode(panel) || CHILL_MODE_AUTO)}
         ${renderChillFanButtons(panel)}
       </div>
     `;
+  }
+
+  // What the unit is doing, readable on a collapsed card: a fault or a block first, else the
+  // direction it was commanded in. Nothing while it is off.
+  function renderChillStatusChip(panel) {
+    const { keys } = panel;
+    if (hasEntity(keys.fault) && getBinaryEntityState(keys.fault) === true) {
+      return `<span class="oq-chill-link-badge oq-chill-link-badge--error">${escapeHtml(t("chillView.statusFault"))}</span>`;
+    }
+    const blocked = getEntityStateText(keys.blocked, "");
+    if (blocked && blocked !== CHILL_BLOCKED_NONE) {
+      return `<span class="oq-chill-link-badge oq-chill-link-badge--pending">${escapeHtml(t("chillView.blockedChip", { reason: blocked }))}</span>`;
+    }
+    const mode = chillUnitMode(panel);
+    if (mode === "heating") return `<span class="oq-chill-link-badge oq-chill-link-badge--heat">${escapeHtml(t("chillView.modeHeat"))}</span>`;
+    if (mode === "cooling") return `<span class="oq-chill-link-badge oq-chill-link-badge--cool">${escapeHtml(t("chillView.modeCool"))}</span>`;
+    return "";
   }
 
   function renderChillTankChip(panel) {
@@ -336,23 +365,41 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
     return "";
   }
 
+  // Every card starts collapsed to its header and quick controls, so several Chills stay readable;
+  // the title opens the schematic, the facts and the remaining controls. A unit awaiting
+  // commissioning shows the wizard in place of the quick controls, open or not.
   function renderChillCard(panel) {
-    return `
-      <article class="oq-chill-card" data-oq-chill-slot="${panel.slot}">
-        <header class="oq-chill-card-head">
-          <div>
-            <p class="oq-helper-label">${escapeHtml(t("settingsChill.slotKicker", { n: panel.slot }))}</p>
-            <h3>${escapeHtml(getChillUnitLabel(panel))}</h3>
-          </div>
-          <div class="oq-chill-card-badges">${renderChillTankChip(panel)}${renderChillLinkBadge(getChillLinkState(panel))}</div>
-        </header>
-        <div class="oq-chill-card-body">
+    const open = state.chillCardOpen?.[panel.slot] === true;
+    const commissioning = chillNeedsCommissioning(panel);
+    const bodyId = `oq-chill-card-body-${panel.slot}`;
+    const more = open && !commissioning ? renderChillMoreControls(panel) : "";
+    const body = open
+      ? `
+        <div class="${more ? "oq-chill-card-body" : "oq-chill-card-body oq-chill-card-body--status"}" id="${bodyId}">
           <div class="oq-chill-card-status">
             ${renderChillSchematic(panel)}
             ${renderChillFacts(panel)}
           </div>
-          ${chillNeedsCommissioning(panel) ? renderChillCommissioning(panel) : renderChillControls(panel)}
+          ${more}
         </div>
+      `
+      : "";
+    return `
+      <article class="${open ? "oq-chill-card is-open" : "oq-chill-card"}" data-oq-chill-slot="${panel.slot}">
+        <header class="oq-chill-card-head">
+          <h3 class="oq-chill-card-heading">
+            <button class="oq-chill-card-toggle" type="button" data-oq-action="toggle-chill-card" data-chill-slot="${panel.slot}" aria-expanded="${open ? "true" : "false"}"${open ? ` aria-controls="${bodyId}"` : ""}>
+              <span class="oq-chill-card-chevron" aria-hidden="true"></span>
+              <span class="oq-chill-card-title">
+                <span class="oq-helper-label">${escapeHtml(t("settingsChill.slotKicker", { n: panel.slot }))}</span>
+                <span class="oq-chill-card-name">${escapeHtml(getChillUnitLabel(panel))}</span>
+              </span>
+            </button>
+          </h3>
+          <div class="oq-chill-card-badges">${renderChillStatusChip(panel)}${renderChillTankChip(panel)}${renderChillLinkBadge(getChillLinkState(panel))}</div>
+        </header>
+        ${commissioning ? renderChillCommissioning(panel) : renderChillQuickControls(panel)}
+        ${body}
       </article>
     `;
   }

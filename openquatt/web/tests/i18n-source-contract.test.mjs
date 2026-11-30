@@ -51,6 +51,9 @@ const INTENTIONAL_INTERNAL_VALUES = new Map([
     "verwarmen",
     // Firmware-owned Chill "blocked" text when nothing blocks the unit (compared, never shown).
     "geen",
+    // Firmware-owned "Chill warmtepomphulp" values (compared, never shown).
+    "alleen chill",
+    "met huis",
   ])],
   ["features/control-replay-view.js", new Set(["CV-ketel", "Koeling"])],
   ["features/device-context.js", new Set(["onbekend"])],

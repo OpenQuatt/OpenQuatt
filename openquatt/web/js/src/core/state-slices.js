@@ -146,6 +146,8 @@ export function createSettingsState() {
     chillCommissioning: {},
     // Last non-off manual mode per Chill slot, restored by the power button.
     chillLastMode: {},
+    // Chill cards opened to their details, by slot; every card starts collapsed.
+    chillCardOpen: {},
     oduRuntimeFrequencyStatuses: {},
     oduRuntimeFrequencyDrafts: {},
     oduRuntimeFrequencyError: "",

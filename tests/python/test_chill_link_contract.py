@@ -46,6 +46,9 @@ class ChillLinkContractTest(unittest.TestCase):
         for marker in ("connected && status.flow_ok", "connected && status.fault",
                        "connected ? status.water_out_c : NAN"):
             self.assertIn(marker, publish)
+        # Water-in guards the heating limit: only from fresh telemetry of a connected controller.
+        self.assertIn("connected ? cl::master_telemetry(this->master_, slot, now) : nullptr;", publish)
+        self.assertIn("telemetry != nullptr ? telemetry->water_in_c : NAN", publish)
 
     def test_transport_wires_the_component(self) -> None:
         self.assertIn("openquatt_chill_link:", TRANSPORT)
@@ -78,7 +81,7 @@ class ChillLinkContractTest(unittest.TestCase):
         self.assertLess(apply.index("send_slot_command_(slot, cl::Mode::OFF, NAN)"), apply.index("cl::master_pair("))
 
     def test_status_entities_have_a_single_writer(self) -> None:
-        for entity in ("link", "flow", "fault", "water_out", "reported_mode"):
+        for entity in ("link", "flow", "fault", "water_out", "water_in", "reported_mode"):
             for slot in ("1", "2"):
                 self.assertIn(f"id: oq_chill_{entity}_{slot}", TRANSPORT)
                 self.assertNotIn(f"id: oq_chill_{entity}_{slot}\n", COORDINATION)

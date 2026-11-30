@@ -548,7 +548,7 @@ class Runtime {
     if (level <= 0) return;
     request.hp1_level = support_hp == 1 ? level : 0;
     request.hp2_level = support_hp == 2 ? level : 0;
-    request.reason = "external_heating_support";
+    request.reason = oq_heating_support::kRequestReason;
   }
 
   // Heat pump for external heating support: stay on one that already runs, else start the

@@ -29,14 +29,25 @@ class ChillCoordinationContractTest(unittest.TestCase):
         # Field case 2026-11-28: standing water in an idle Chill takes the room temperature and
         # kept heating blocked forever. The unit's own reading only counts once its flow settled;
         # OpenQuatt's supply only while the loop circulates past it (or recently did).
-        self.assertIn("WaterReading water = limit_water(in);", LOGIC)
-        body = LOGIC.split("inline WaterReading limit_water(")[1].split("\n}")[0]
-        self.assertIn("if (in.water_settled) return {WaterSource::UNIT, in.status.water_out_c};", body)
+        self.assertIn("WaterReading water = limit_water(in, wanted);", LOGIC)
+        body = LOGIC.split("inline WaterReading limit_water(")[1].split("\n}\n")[0]
+        self.assertIn("if (in.water_settled) {", body)
+        # Field case 2026-11-29: heating watches the loop water entering the unit, not its outlet
+        # (~6 K colder, more at a lower pump speed); the outlet only from a controller without water-in.
+        self.assertIn(
+            "if (mode == CommandMode::HEAT && isfinite(in.status.water_in_c) && isfinite(in.status.water_out_c))\n"
+            "      return {WaterSource::UNIT, in.status.water_in_c};",
+            body,
+        )
+        self.assertIn("return {WaterSource::UNIT, in.status.water_out_c};", body)
+        # The outlet of a running heating unit keeps a fixed floor against freezing.
+        self.assertIn("constexpr float kHeatingWaterOutFloorC = 5.0f;", LOGIC)
+        self.assertIn("blocked = in.status.water_out_c <= kHeatingWaterOutFloorC;", LOGIC)
         memory = LOGIC.split("inline float update_loop_memory(")[1].split("\n}")[0]
         self.assertIn("flow_lph >= kLoopCirculatingLph", memory)
-        # A stopped unit resumes on the loop reading only, and after a stop on its own reading
-        # only once the loop reading moved the margin since.
-        self.assertIn("if (latched && water.source == WaterSource::UNIT) water = loop_water(in);", LOGIC)
+        # A stopped unit resumes on a current loop reading only (a remembered one may predate the
+        # stop), and after a stop on its own reading only once the loop reading moved the margin since.
+        self.assertIn("if (latched) water = in.loop_live ? loop_water(in) : WaterReading{};", LOGIC)
         self.assertIn("next.reference_c = water.source == WaterSource::UNIT && in.loop_live ? in.loop_c : NAN;", LOGIC)
         # A missing reading is no limit: it asks no support and only the retry clears it.
         self.assertIn("if (latched && memory.unknown) {", LOGIC)
@@ -47,6 +58,9 @@ class ChillCoordinationContractTest(unittest.TestCase):
             "id(flow_rate_selected).state, now_ms);",
             "in.loop_c = loop_c;",
             "in.loop_live = loop_memory.live;",
+            "in.status.water_in_c = water_in;",
+            "id(oq_chill_water_in_1).state",
+            "id(oq_chill_water_in_2).state",
             "in.water_settled = oq_chill::update_flow_settle(flow_settle[slot], link && flow, now_ms);",
             "limit_memory[slot] = d.limit_next;",
         ):
@@ -97,6 +111,25 @@ class ChillCoordinationContractTest(unittest.TestCase):
             self.assertNotIn(marker, YAML)
         # The cooling support request is the one value it feeds back, as an input only.
         self.assertEqual(YAML.count("id(oq_cooling_external_support_request) ="), 1)
+
+    def test_heat_pump_help_is_a_read_only_status(self) -> None:
+        safety = (ROOT / "openquatt/includes/control/oq_cooling_safety_logic.h").read_text()
+        # Published for the overview from the final heat-pump requests, the heating reason and the
+        # house's own cooling request; the logic lives in the header.
+        self.assertIn('name: "Chill warmtepomphulp"', YAML)
+        self.assertIn("inline HeatPumpHelp heat_pump_help(const HeatPumpHelpInput& in) {", LOGIC)
+        self.assertIn("help_in.heat_pump_running = id(oq_actuator_hp1_req) > 0 || id(oq_actuator_hp2_req) > 0;", YAML)
+        self.assertIn("help_in.heating_for_support = id(oq_request_reason).state == oq_heating_support::kRequestReason;",
+                      YAML)
+        self.assertIn("help_in.house_heating = heating_request;", YAML)
+        self.assertIn("help_in.house_cooling = oq_cooling_safety::runtime().room_request();", YAML)
+        self.assertIn("id(oq_chill_heat_pump_help).publish_state(", YAML)
+        # Reads only: no request, reason or cooling state is written back.
+        for marker in ("id(oq_actuator_hp1_req) =", "id(oq_actuator_hp2_req) =", "id(oq_request_reason).publish_state"):
+            self.assertNotIn(marker, YAML)
+        # The cooling side only remembers the room part it already computed.
+        self.assertIn("room_request_ = room_request;", safety)
+        self.assertIn("bool room_request() const { return room_request_; }", safety)
 
     def test_heating_keeps_priority_over_chill_cooling(self) -> None:
         # Cooling wins in base_control_mode, so a Chill must never request cooling while the
@@ -180,7 +213,8 @@ class ChillCoordinationContractTest(unittest.TestCase):
         self.assertIn("if (!mode.cooling && hold_hp == 0)\n      " + override, request)
         self.assertLess(request.index(override), request.index("const bool hard_stop = id(oq_water_temp_hard_trip_active)"))
         self.assertIn("if (request.hp1_level != 0 || request.hp2_level != 0) return;", request)
-        self.assertIn('request.reason = "external_heating_support";', request)
+        self.assertIn("request.reason = oq_heating_support::kRequestReason;", request)
+        self.assertIn('constexpr const char* kRequestReason = "external_heating_support";', support)
         # The support logic itself stays bounded and fails closed.
         self.assertIn("if (!in.allowed || in.heating_units == 0 || !isfinite(in.supply_c)) {", support)
         self.assertIn("if (demand_w > kMaximumDemandW) demand_w = kMaximumDemandW;", support)

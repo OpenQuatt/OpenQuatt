@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cmath>
+#include <string>
 
 #include "openquatt/includes/control/oq_chill_coordination_logic.h"
 
@@ -108,9 +109,12 @@ int main() {
     in.water_settled = true;
     in.config = cooling_config();
     in.limit = latched_for(CommandMode::COOL);
-    // Stopped: it resumes on the loop reading only (its own reading may be pump overrun).
+    // Stopped: it resumes on a current loop reading only (its own reading may be pump overrun).
     in.status.water_out_c = 30.0f;
     assert(coordinate_one(in).blocked_by_water_too_warm);  // no loop reading yet: waits
+    in.loop_c = 32.9f;
+    assert(coordinate_one(in).blocked_by_water_too_warm);  // remembered, may predate the stop: waits
+    in.loop_live = true;
     in.loop_c = 33.5f;
     assert(coordinate_one(in).blocked_by_water_too_warm);
     in.loop_c = 32.9f;
@@ -201,6 +205,7 @@ int main() {
     assert(coordinate_one(in).limit_next.latched);
     in.limit = latched_for(CommandMode::COOL);
     in.loop_c = 34.0f;
+    in.loop_live = true;
     in.heating_request = true;  // a short heat-request blip: off for another reason
     assert(coordinate_one(in).limit_next.latched);
     in.heating_request = false;
@@ -293,20 +298,36 @@ int main() {
     in.status = good_status();
     in.loop_c = 22.0f;
     in.status.water_out_c = 18.0f;
+    in.status.water_in_c = 24.0f;
     // Flow not settled yet: the unit's reading may still be standing water, the loop counts.
-    WaterReading r = limit_water(in);
+    WaterReading r = limit_water(in, CommandMode::HEAT);
     assert(r.source == WaterSource::LOOP && r.c == 22.0f);
+    assert(limit_water(in, CommandMode::COOL).source == WaterSource::LOOP);
     in.water_settled = true;
-    r = limit_water(in);
+    // Heating watches the loop water entering the unit, cooling the water leaving it.
+    r = limit_water(in, CommandMode::HEAT);
+    assert(r.source == WaterSource::UNIT && r.c == 24.0f);
+    r = limit_water(in, CommandMode::COOL);
+    assert(r.source == WaterSource::UNIT && r.c == 18.0f);
+    // Water-in without water-out stays missing: the outlet is guarded too (freeze floor).
+    in.status.water_out_c = NAN;
+    r = limit_water(in, CommandMode::HEAT);
+    assert(r.source == WaterSource::UNIT && std::isnan(r.c));
+    in.status.water_out_c = 18.0f;
+    // A controller without water-in: heating falls back to the unit's outlet (stricter).
+    in.status.water_in_c = NAN;
+    r = limit_water(in, CommandMode::HEAT);
     assert(r.source == WaterSource::UNIT && r.c == 18.0f);
     // Settled flow without a reading stays missing (fails closed): no fallback to the loop.
     in.status.water_out_c = NAN;
-    r = limit_water(in);
+    r = limit_water(in, CommandMode::HEAT);
+    assert(r.source == WaterSource::UNIT && std::isnan(r.c));
+    r = limit_water(in, CommandMode::COOL);
     assert(r.source == WaterSource::UNIT && std::isnan(r.c));
     // Not settled and OpenQuatt does not know the loop: no reading.
     in.water_settled = false;
     in.loop_c = NAN;
-    assert(limit_water(in).source == WaterSource::NONE);
+    assert(limit_water(in, CommandMode::HEAT).source == WaterSource::NONE);
   }
 
   // Flow settles after a minute without a break and rides out short flow-switch dropouts.
@@ -422,6 +443,114 @@ int main() {
     assert(d.command.mode == CommandMode::HEAT && !d.limit_next.latched);
   }
 
+  // Field case (2026-11-29): heating with the loop at ~21 degC entering the unit and ~6 K across
+  // it. The heating limit watches the water entering the unit, so a 15 degC outlet no longer
+  // stops it right where heating support only starts; the loop itself reaching the limit does.
+  {
+    ChillInputs in;
+    in.now_ms = 1000;
+    in.system_mode = SystemMode::HEATING;
+    in.manual_mode = ManualMode::HEAT;
+    in.status = good_status();
+    in.water_settled = true;
+    in.status.running = true;
+    in.status.active_mode = CommandMode::HEAT;
+    in.status.water_in_c = 20.5f;
+    in.status.water_out_c = 15.0f;
+    in.loop_c = 21.5f;
+    in.loop_live = true;
+    in.config = cooling_config();
+    ChillDecision d = coordinate_one(in);
+    assert(d.command.mode == CommandMode::HEAT && !d.blocked_by_limit && !d.limit_next.latched);
+    in.status.water_in_c = 15.0f;
+    in.status.water_out_c = 9.5f;
+    d = coordinate_one(in);
+    assert(d.command.mode == CommandMode::OFF && d.blocked_by_water_too_cold && d.wants_heating_support);
+    assert(d.limit_next.latched && d.limit_next.reference_c == 21.5f);
+  }
+
+  // The unit's outlet has a floor of its own: a slow pump widens the drop across the unit, so a
+  // fine loop does not keep it clear of freezing. Only a running (settled) unit is judged on it.
+  {
+    ChillInputs in;
+    in.system_mode = SystemMode::HEATING;
+    in.manual_mode = ManualMode::HEAT;
+    in.status = good_status();
+    in.water_settled = true;
+    in.status.water_in_c = 20.0f;
+    in.status.water_out_c = kHeatingWaterOutFloorC + 0.1f;
+    in.config = cooling_config();
+    in.config.water_min_c = 5.0f;  // the lowest heating limit
+    assert(coordinate_one(in).command.mode == CommandMode::HEAT);
+    in.status.water_out_c = kHeatingWaterOutFloorC;
+    ChillDecision d = coordinate_one(in);
+    assert(d.command.mode == CommandMode::OFF && d.blocked_by_water_too_cold && d.limit_next.latched);
+    // Water-in alone is not enough: without the outlet the unit fails closed.
+    in.status.water_out_c = NAN;
+    d = coordinate_one(in);
+    assert(d.command.mode == CommandMode::OFF && d.blocked_by_unknown_water && !d.blocked_by_water_too_cold);
+    // An idle unit (flow not settled) is judged on the loop: its outlet shows standing water.
+    in.status.water_out_c = 3.0f;
+    in.water_settled = false;
+    in.loop_c = 20.0f;
+    assert(coordinate_one(in).command.mode == CommandMode::HEAT);
+    // A stopped unit resumes on the loop alone, not on its outlet.
+    in.limit = latched_for(CommandMode::HEAT);
+    in.loop_live = true;
+    assert(coordinate_one(in).command.mode == CommandMode::HEAT);
+    in.limit = LimitMemory{};
+    in.loop_live = false;
+    in.loop_c = NAN;
+    in.water_settled = true;
+    // A cooling unit's cold outlet is no reason to stop.
+    in.manual_mode = ManualMode::COOL;
+    in.system_mode = SystemMode::OFF;
+    assert(coordinate_one(in).command.mode == CommandMode::COOL);
+  }
+
+  // Field case (2026-11-29, 15:16): a stop on the unit's own reading while OpenQuatt's loop
+  // reading was only remembered (nothing circulated past its sensor) must not resume on that
+  // remembered value at the next tick. It waits for a current loop reading (support circulates
+  // the loop) back inside by the margin, or for the retry.
+  {
+    ChillInputs in;
+    in.now_ms = 1000;
+    in.system_mode = SystemMode::HEATING;
+    in.manual_mode = ManualMode::HEAT;
+    in.status = good_status();
+    in.water_settled = true;
+    in.status.running = true;
+    in.status.active_mode = CommandMode::HEAT;
+    in.status.water_in_c = 15.0f;
+    in.status.water_out_c = 9.5f;
+    in.loop_c = 21.5f;  // remembered
+    in.loop_live = false;
+    in.config = cooling_config();
+    ChillDecision d = coordinate_one(in);
+    assert(d.command.mode == CommandMode::OFF && d.blocked_by_water_too_cold);
+    assert(d.limit_next.latched && std::isnan(d.limit_next.reference_c));
+    in.limit = d.limit_next;
+    in.now_ms = 6000;
+    in.water_settled = false;  // its pump stopped
+    in.status.flow_ok = false;
+    in.status.running = false;
+    in.status.active_mode = CommandMode::OFF;
+    d = coordinate_one(in);
+    assert(d.command.mode == CommandMode::OFF && d.blocked_by_water_too_cold && d.wants_heating_support);
+    in.loop_live = true;  // heating support circulates the loop
+    in.loop_c = 16.9f;
+    assert(coordinate_one(in).command.mode == CommandMode::OFF);
+    in.loop_c = 17.1f;
+    d = coordinate_one(in);
+    assert(d.command.mode == CommandMode::HEAT && !d.limit_next.latched);
+    // Without circulation only the retry gives it a fresh trial.
+    in.loop_live = false;
+    in.loop_c = 30.0f;
+    assert(coordinate_one(in).command.mode == CommandMode::OFF);
+    in.now_ms = 1000 + kLimitRetryMs;
+    assert(coordinate_one(in).command.mode == CommandMode::HEAT);
+  }
+
   // A missing reading from a settled unit is reported as such: it is no "too cold", so it
   // asks no heating support and counts as no heating unit, and only the retry clears it.
   {
@@ -528,6 +657,9 @@ int main() {
     assert(d.blocked_by_water_too_cold);
     assert(d.command.mode == CommandMode::OFF);
     in.limit = latched_for(CommandMode::HEAT);
+    in.loop_c = 17.1f;
+    assert(coordinate_one(in).blocked_by_water_too_cold);  // remembered, may predate the stop
+    in.loop_live = true;
     in.loop_c = 16.5f;
     assert(coordinate_one(in).blocked_by_water_too_cold);  // not yet 2 K back inside
     in.loop_c = 17.1f;
@@ -738,6 +870,60 @@ int main() {
     assert(fleet.faulted == 1);
     assert(fleet.cooling == 1);
     assert(fleet.any_usable);
+  }
+
+  // Why the heat pumps run while Chills are active (overview status only).
+  {
+    HeatPumpHelpInput in;
+    in.support_enabled = true;
+    in.heating_units = 1;
+    // A Chill heats, no heat pump runs: no help.
+    assert(heat_pump_help(in) == HeatPumpHelp::NONE);
+    // A heat pump runs without house demand and not for support (a minimum-runtime tail after
+    // support, a manual service request): neither.
+    in.heat_pump_running = true;
+    assert(heat_pump_help(in) == HeatPumpHelp::NONE);
+    // The heat pump heats the house and the Chill heats along.
+    in.house_heating = true;
+    assert(heat_pump_help(in) == HeatPumpHelp::WITH_HOUSE);
+    // The heating request runs for heating support alone (no house demand).
+    in.heating_for_support = true;
+    assert(heat_pump_help(in) == HeatPumpHelp::CHILL_ONLY);
+    // Support even after the units stopped (it holds the loop until released).
+    in.heating_units = 0;
+    assert(heat_pump_help(in) == HeatPumpHelp::CHILL_ONLY);
+    // The heat pump heats the house, no Chill active: nothing to show.
+    in.heating_for_support = false;
+    assert(heat_pump_help(in) == HeatPumpHelp::NONE);
+    // Chill support switched off: never shown.
+    in.heating_units = 1;
+    in.support_enabled = false;
+    assert(heat_pump_help(in) == HeatPumpHelp::NONE);
+
+    // Cooling: the support request alone, the house with a Chill along, or the house alone.
+    HeatPumpHelpInput cool;
+    cool.support_enabled = true;
+    cool.heat_pump_running = true;
+    cool.loop_cooling = true;
+    cool.heating_for_support = true;  // a stale heating reason never counts while cooling
+    cool.cooling_support = true;
+    assert(heat_pump_help(cool) == HeatPumpHelp::CHILL_ONLY);
+    cool.house_cooling = true;
+    assert(heat_pump_help(cool) == HeatPumpHelp::NONE);  // no Chill reports cooling
+    cool.cooling_units = 1;
+    assert(heat_pump_help(cool) == HeatPumpHelp::WITH_HOUSE);
+    cool.cooling_support = false;
+    assert(heat_pump_help(cool) == HeatPumpHelp::WITH_HOUSE);
+    cool.house_cooling = false;
+    assert(heat_pump_help(cool) == HeatPumpHelp::NONE);
+    cool.cooling_support = true;
+    cool.heat_pump_running = false;
+    assert(heat_pump_help(cool) == HeatPumpHelp::NONE);
+
+    // Wire values the web app compares against.
+    assert(std::string(heat_pump_help_name(HeatPumpHelp::NONE)) == "geen");
+    assert(std::string(heat_pump_help_name(HeatPumpHelp::CHILL_ONLY)) == "alleen chill");
+    assert(std::string(heat_pump_help_name(HeatPumpHelp::WITH_HOUSE)) == "met huis");
   }
 
   return 0;

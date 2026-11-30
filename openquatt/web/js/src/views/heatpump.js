@@ -1,5 +1,5 @@
-import { getEntityDisplayUnit, getEntityNumericValue, getEntityStateText, getLiveHeatingCopValue, hasEntity, isEntityActive, isHeatPumpDefrosting } from "../core/app-shared.js";
-import { HP_PANEL_CONFIGS } from "../core/config.js";
+import { getEntityDisplayUnit, getEntityNumericValue, getEntityStateText, getLiveHeatingCopValue, hasEntity, isChillConfigured, isEntityActive, isHeatPumpDefrosting } from "../core/app-shared.js";
+import { CHILL_HELP_CHILL_ONLY, HP_PANEL_CONFIGS } from "../core/config.js";
 import { getEntityValue, parseLooseNumber } from "../core/entity-store.js";
 import { formatFailures, formatWarningFailures } from "../core/failure-format.js";
 import { getOverviewControlsRenderSignature, getRenderSignature } from "../core/render-signatures.js";
@@ -66,7 +66,16 @@ import { renderStatCard } from "./stat-card.js";
     if (!Array.isArray(heatPumpPanels) || heatPumpPanels.length === 0) {
       return "";
     }
-    return `<p class="oq-overview-hp-summary">${escapeHtml(heatPumpPanels.map((panel) => `${panel.title} ${formatHeatPumpSummaryMode(formatWorkingMode(getEntityStateText(panel.keys.mode, "Unknown")), isHeatPumpDefrosting(panel.keys))}`).join(", "))}</p>`;
+    // While the heat pumps run for the Chills alone, a heating or cooling heat pump says so. Only
+    // with a configured Chill: the status stops being polled once the last one is gone.
+    const forChill = isChillConfigured() && getEntityStateText("chillHeatPumpHelp", "") === CHILL_HELP_CHILL_ONLY;
+    return `<p class="oq-overview-hp-summary">${escapeHtml(heatPumpPanels.map((panel) => {
+      const mode = formatWorkingMode(getEntityStateText(panel.keys.mode, "Unknown"));
+      const defrosting = isHeatPumpDefrosting(panel.keys);
+      const summary = formatHeatPumpSummaryMode(mode, defrosting);
+      const running = !defrosting && (mode === t("heatpump.modeHeating") || mode === t("heatpump.modeCooling"));
+      return `${panel.title} ${forChill && running ? t("heatpump.summaryForChill", { mode: summary }) : summary}`;
+    }).join(", "))}</p>`;
   }
 
   export function formatComponentPositionLabel(key) {

@@ -31,7 +31,7 @@
 #     warm, heating when it is too cold). Flow is the Chill's own start condition:
 #     its pump only runs once the unit is active.
 #   - Decision logic lives in includes/control/oq_chill_coordination_logic.h.
-#   - Per-unit status (link, flow, fault, water-out, reported mode) is read-only and
+#   - Per-unit status (link, flow, fault, water-out/-in, reported mode) is read-only and
 #     published by the Chill link (oq_chill_transport.yaml); command outputs are
 #     published here for the link to deliver. No Chill Modbus semantics here.
 # ==============================================================================
@@ -258,6 +258,12 @@ text_sensor:
     id: oq_chill_commissioning_status
     name: "Chill inbedrijfstelling"
     update_interval: never
+  # Why the heat pump(s) run while Chills are active: "geen", "alleen chill" or "met huis"
+  # (oq_chill::heat_pump_help). Status for the overview; it steers nothing.
+  - platform: template
+    id: oq_chill_heat_pump_help
+    name: "Chill warmtepomphulp"
+    update_interval: never
 
 sensor:
   - platform: template
@@ -387,7 +393,7 @@ interval:
               [&](int slot, oq_chill::ManualMode manual, bool enabled, bool commissioned, bool heat_assist, float setpoint,
                   float wmin, float wmax,
                   bool link,
-                  bool flow, bool fault, bool running, float water_out, float reported,
+                  bool flow, bool fault, bool running, float water_out, float water_in, float reported,
                   esphome::text_sensor::TextSensor *command_out, esphome::sensor::Sensor *setpoint_out,
                   esphome::binary_sensor::BinarySensor *usable_out, esphome::text_sensor::TextSensor *blocked_out,
                   esphome::sensor::Sensor *cmd_mode_out) {
@@ -417,6 +423,7 @@ interval:
                 in.status.fault = fault;
                 in.status.running = running;
                 in.status.water_out_c = water_out;
+                in.status.water_in_c = water_in;
                 // The link publishes 0..2; anything else (or no value yet) reads as off.
                 in.status.active_mode =
                     static_cast<oq_chill::CommandMode>(reported == 1.0f || reported == 2.0f ? (int) reported : 0);
@@ -466,7 +473,7 @@ interval:
                    id(oq_chill_setpoint_1).state,
                    id(oq_chill_water_min_1).state, id(oq_chill_water_max_1).state, id(oq_chill_link_1).state,
                    id(oq_chill_flow_1).state, id(oq_chill_fault_1).state, id(oq_chill_running_1).state,
-                   id(oq_chill_water_out_1).state,
+                   id(oq_chill_water_out_1).state, id(oq_chill_water_in_1).state,
                    id(oq_chill_reported_mode_1).state, id(oq_chill_command_1), id(oq_chill_command_setpoint_1),
                    id(oq_chill_usable_1), id(oq_chill_blocked_1), id(oq_chill_cmd_mode_1));
           run_slot(1, manual_mode(id(oq_chill_manual_mode_2)), id(oq_chill_enabled_2).state,
@@ -474,7 +481,7 @@ interval:
                    id(oq_chill_setpoint_2).state,
                    id(oq_chill_water_min_2).state, id(oq_chill_water_max_2).state, id(oq_chill_link_2).state,
                    id(oq_chill_flow_2).state, id(oq_chill_fault_2).state, id(oq_chill_running_2).state,
-                   id(oq_chill_water_out_2).state,
+                   id(oq_chill_water_out_2).state, id(oq_chill_water_in_2).state,
                    id(oq_chill_reported_mode_2).state, id(oq_chill_command_2), id(oq_chill_command_setpoint_2),
                    id(oq_chill_usable_2), id(oq_chill_blocked_2), id(oq_chill_cmd_mode_2));
 
@@ -545,6 +552,20 @@ interval:
           id(oq_heating_external_support_w) = heating_support.demand_w;
           id(oq_heating_external_support_updated_ms) = now_ms != 0 ? now_ms : 1;
           id(oq_chill_heating_support).publish_state(heating_support.requesting);
+
+          // Why the heat pump(s) run while Chills are active (status only): for the Chills
+          // alone, or for the house with a Chill along. Uses the final heat-pump requests.
+          oq_chill::HeatPumpHelpInput help_in;
+          help_in.support_enabled = support;
+          help_in.heat_pump_running = id(oq_actuator_hp1_req) > 0 || id(oq_actuator_hp2_req) > 0;
+          help_in.loop_cooling = cm == 5;
+          help_in.heating_for_support = id(oq_request_reason).state == oq_heating_support::kRequestReason;
+          help_in.house_heating = heating_request;
+          help_in.cooling_support = support_request;
+          help_in.house_cooling = oq_cooling_safety::runtime().room_request();
+          help_in.heating_units = fleet.heating;
+          help_in.cooling_units = fleet.cooling;
+          id(oq_chill_heat_pump_help).publish_state(oq_chill::heat_pump_help_name(oq_chill::heat_pump_help(help_in)));
 
           // Commissioning aid: one-line readiness summary for the whole fleet.
           std::string status;
