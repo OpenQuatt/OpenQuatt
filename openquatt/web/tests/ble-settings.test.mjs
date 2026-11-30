@@ -4,7 +4,7 @@ import test from "node:test";
 globalThis.__OQ_PREVIEW__ = false;
 globalThis.window = { localStorage: { getItem: () => null } };
 const { state } = await import("../js/src/core/state.js");
-const { bleChangeConfirmed, bleSensorName, bleSensorReading, bleSourceReading, renderBleModal, renderBleReadings, renderBleSettings } = await import("../js/src/settings/ble.js");
+const { bleChangeConfirmed, bleSensorName, bleSourceReading, renderBleModal, renderBleReadings, renderBleSettings } = await import("../js/src/settings/ble.js");
 
 test("only firmware advertising BLE gets the management section", () => {
   state.entities = { roomTempSource: { option: ["MQTT"] } };
@@ -19,15 +19,19 @@ test("only firmware advertising BLE gets the management section", () => {
   assert.match(renderBleModal(), /data-context="modal"/);
 });
 
-test("zero, stale and missing readings are distinct", () => {
-  assert.match(bleSensorReading({ temperature_c: 0, humidity_pct: 0, age_s: 0 }), /0 °C · 0 % · 0 s geleden/);
-  assert.equal(bleSensorReading({ age_s: 312, pair_age_s: 312, use_dew_point: true }),
-    "Geen actuele meting · Laatste nieuwe meting 5 min 12 s geleden");
-  assert.equal(bleSensorReading({ temperature_c: 18.5, age_s: 63, pair_age_s: 312, use_dew_point: true }),
-    "18,5 °C · 1 min 3 s geleden · Dauwpuntmeting verlopen");
-  assert.equal(bleSensorReading({ temperature_c: 18.5, humidity_pct: 0, age_s: 8, pair_age_s: 8, use_dew_point: true }),
-    "18,5 °C · 0 % · 8 s geleden · Geen geldig dauwpunt");
-  assert.match(bleSensorReading({}), /Nog geen meting/);
+test("the shared measurement cells distinguish zero, stale and missing readings", () => {
+  const found = { mac: "DA:11:22:33:44:01", name: "Garage", temperature_c: 0, humidity_pct: 0, age_s: 0 };
+  const stale = { mac: "DA:11:22:33:44:02", name: "Zolder", age_s: 312 };
+  const missing = { mac: "DA:11:22:33:44:03", name: "Badkamer" };
+  const status = { enabled: true, ready: true, sensors: [stale, missing], discovered: [found], max_sensors: 8 };
+  const markup = renderBleReadings(status, false, false);
+  const cells = sensor => markup.split('data-ble-sensor-reading="' + sensor.mac + '">')[1].split("</div>")[0];
+  assert.match(cells(found), /Temp\.<\/span><span>0 °C/);
+  assert.match(cells(found), /Vocht<\/span><span>0 %/);
+  assert.match(cells(found), /Dauwpunt<\/span><span>—/);
+  assert.match(cells(found), /Laatste meting<\/span><span>0 s geleden/);
+  assert.match(cells(stale), /Meting verlopen · 5 min 12 s geleden/);
+  assert.match(cells(missing), /Nog geen meting/);
 });
 
 test("degraded dew coverage, disabled reception and untrusted names have distinct safe output", () => {
@@ -53,14 +57,19 @@ test("the room picker opens above the flat measurement list and keeps related ac
   const status = { enabled: true, ready: true, room_mac: room.mac, sensors: [other, room],
     discovered: [], max_sensors: 8, dew_required: true, dew_valid: false, valid_count: 0, required_count: 1 };
   const html = renderBleReadings(status, false, false);
-  assert.match(html, /data-ble="room-picker"/);
+  const roomValue = html.match(/<div class="oq-ble-room-value">([\s\S]*?)<\/div>/)?.[1];
+  assert.match(roomValue, /<strong data-ble-live="room">19,4 °C<\/strong>\s*<button/);
+  assert.match(roomValue, /data-ble="room-picker"[\s\S]*aria-label="Sensor voor kamertemperatuur wijzigen \(Werkkamer\)"[\s\S]*aria-expanded="false"/);
+  assert.match(roomValue, /<span>Werkkamer<\/span><span aria-hidden="true">▾<\/span>/);
   assert.doesNotMatch(html, /data-ble="room-back"|<select/);
   assert.match(html, /aria-label="Werkkamer bewerken"/);
   assert.match(html, /Meting verlopen · 5 min 12 s geleden/);
   assert.match(html, /Actuele metingen · 1 van 2/);
   assert.match(html, /data-ble-live="room">19,4 °C/);
   const open = renderBleReadings(status, false, false, true, false, true);
-  assert.doesNotMatch(open, /data-ble="room-picker"|oq-ble-role|<select/);
+  assert.doesNotMatch(open, /oq-ble-role|<select/);
+  assert.match(open, /data-ble="room-picker"[\s\S]*aria-expanded="true" aria-controls="oq-ble-room-picker"/);
+  assert.match(open, /<section id="oq-ble-room-picker"/);
   assert.match(open, /data-ble="room-back"[^>]*>Terug/);
   assert.match(open, /data-ble="room" data-mac=""[^>]*>Wis keuze/);
   assert.match(open, /data-mac="DA:11:22:33:44:01"[^>]*aria-current="true"[^>]*>\s*<span><strong>Werkkamer<\/strong><small>Huidige keuze/);
@@ -69,6 +78,7 @@ test("the room picker opens above the flat measurement list and keeps related ac
   assert.match(locked, /data-ble="room" data-mac="DA:11:22:33:44:01"[^>]*disabled/);
   assert.doesNotMatch(locked, /data-ble="room-back"[^>]*disabled/);
   const none = renderBleReadings({ ...status, room_mac: "" }, false, false, true, false, true);
+  assert.match(none, /<span>Sensor kiezen<\/span><span aria-hidden="true">▾<\/span>/);
   assert.doesNotMatch(none, /Wis keuze|aria-current="true"/);
 });
 
@@ -99,10 +109,16 @@ test("search has one status inside the measurement list and adds only new discov
   assert.equal(markup.match(/data-ble="add"/g)?.length, 1);
   assert.ok(markup.indexOf("data-ble-search-status") < markup.indexOf('data-ble="add"'));
   assert.ok(markup.indexOf('data-ble="add"') < markup.indexOf('data-ble="edit"'));
-  assert.match(renderBleReadings(status, false, true), /1 nieuwe sensor gevonden\./);
-  assert.match(renderBleReadings(status, false, true, true, true), /Zoeken gestopt\./);
+  const combined = renderBleReadings(status, false, true);
+  assert.match(combined, /Gevonden · 1/);
+  assert.match(combined, /Gekoppeld · 1/);
+  assert.equal(combined.match(/class="oq-ble-table-head"/g)?.length, 1);
+  assert.equal(combined.match(/class="oq-ble-row"/g)?.length, 2);
+  assert.equal(combined.match(/data-ble-sensor-reading=/g)?.length, 2);
+  assert.equal(combined.match(/data-ble-cell>/g)?.length, 8);
+  assert.match(renderBleReadings(status, false, true, true, true), /Gevonden · 1 · Zoeken gestopt\./);
   assert.match(renderBleReadings({ ...status, discovered: [] }, false, true), /Geen nieuwe sensoren gevonden\./);
-  assert.match(renderBleReadings(status, true, false, false, false, false, "0"), /Zoeken wordt gestopt…/);
+  assert.match(renderBleReadings(status, true, false, false, false, false, "0"), /Gevonden · 1 · Zoeken wordt gestopt…/);
 });
 
 test("discovery names are escaped and a local alias stays authoritative", () => {
@@ -115,7 +131,7 @@ test("discovery names are escaped and a local alias stays authoritative", () => 
   assert.doesNotMatch(renderBleReadings(status, false, true), /<script>/);
 });
 
-test("saved and discovered sensors show the received signal beside the name when available", () => {
+test("saved and discovered sensors show the received signal under the name when available", () => {
   const saved = { mac: "DA:11:22:33:44:01", name: "Werkkamer", rssi_dbm: -67 };
   const found = { mac: "DA:11:22:33:44:02", name: "Garage", rssi_dbm: -82 };
   const missing = { mac: "DA:11:22:33:44:03", name: "Zolder", rssi_dbm: null };

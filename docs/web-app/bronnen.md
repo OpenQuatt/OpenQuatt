@@ -24,10 +24,11 @@ gebruikt MiBeacon en wordt in deze proef niet ondersteund. Schakel voor NimBLE
 `oq_include_ble_nimble: "true"` in bovenop `configs/heatpump_controller_q/duo.yaml`.
 Voor een proef met Bluedroid gebruik je in plaats daarvan `oq_include_ble: "true"`.
 
-Naast gevonden en gekoppelde sensoren staat de laatst ontvangen
-signaalsterkte in dBm, zodra er een waarde beschikbaar is.
+Gevonden en gekoppelde sensoren staan in dezelfde meettabel. Onder de naam zie
+je de laatst ontvangen signaalsterkte in dBm, zodra er een waarde beschikbaar is.
 
-- **Kamertemperatuur.** Wijs één sensor aan en kies **Bluetooth** bij
+- **Kamertemperatuur.** Open de bronkeuze via de naam naast de temperatuur of
+  via **Sensor kiezen**. Wijs één sensor aan en kies **Bluetooth** bij
   `Room Temperature Source` onder **Sensorselectie**. Temperatuur volstaat.
   Na opstarten of bij ontvangstverlies wacht OpenQuatt op een verse meting.
   Het setpoint blijft afkomstig van de afzonderlijk ingestelde bron.

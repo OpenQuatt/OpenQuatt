@@ -110,9 +110,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Preserve the existing 121 B raw headroom.
     // Defrost recovery switch: +955 B raw / +271 B gzip versus dev 3d2ca639 (Node 24.14.1).
     // BLE discovery, sensor assignment, cooling coverage and signal strength:
-    // +7,984 B gzip versus dev 4446e139 (Node 24.14.1).
-    // Allow this addition with 133 B gzip headroom; future changes use the regular growth limit.
-    raw: 1_567_628,
+    // +7,963 B gzip versus dev 4446e139 (Node 24.14.1).
+    // Retains the BLE migration ceiling with 154 B gzip headroom.
+    raw: 1_567_222,
     gzipBaselineCeiling: 446_000,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -152,6 +152,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Outdoor unit ceiling value with hint below the quiet-hours slider: +49 B raw / +9 B gzip versus dev 6d537ac1.
   // Range thumbs and touch sizing: +562 B raw / +111 B gzip versus dev 3d2ca639.
   // Readable boiler status pills in the light theme (#1034): +431 B raw / +87 B gzip versus dev c2c070fc.
-  // BLE sensor lists, signal indicators and responsive controls: +872 B gzip versus dev 4446e139.
-  { file: "css/openquatt-app.css", raw: 238_873, gzipBaselineCeiling: 44_985 },
+  // Shared BLE measurement table and responsive controls: +886 B gzip versus dev 4446e139.
+  { file: "css/openquatt-app.css", raw: 239_107, gzipBaselineCeiling: 44_985 },
 ];

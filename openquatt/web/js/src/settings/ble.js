@@ -84,21 +84,6 @@ function unavailableReading(sensor) {
     : t("ble.never");
 }
 
-export function bleSensorReading(sensor) {
-  if (!finite(sensor.temperature_c)) return unavailableReading(sensor);
-  const parts = [measure(sensor.temperature_c, "°C")];
-  if (finite(sensor.humidity_pct)) parts.push(measure(sensor.humidity_pct, "%"));
-  if (finite(sensor.dew_point_c)) {
-    parts.push(t("ble.dewValue", { value: measure(sensor.dew_point_c, "°C") }));
-  }
-  if (finite(sensor.age_s)) parts.push(t("ble.age", { age: formatReadingAge(sensor.age_s) }));
-  if (sensor.use_dew_point && !finite(sensor.dew_point_c)) {
-    const pairExpired = finite(sensor.pair_age_s) && !finite(sensor.humidity_pct);
-    parts.push(t(pairExpired ? "ble.staleRh" : "ble.noDewReading"));
-  }
-  return parts.join(" · ");
-}
-
 export function bleChangeConfirmed(status, params, target) {
   if (status.pending || status.revision < target) return false;
   if (params.active != null) return status.scanning === (params.active === "1");
@@ -126,7 +111,7 @@ function assignmentMarker(icon, label) {
   return ` <span role="img" aria-label="${name}" title="${name}">${assignmentIcon(icon)}</span>`;
 }
 
-function savedMeasurementValues(sensor) {
+function measurementValues(sensor) {
   const age = finite(sensor.age_s) ? t("ble.age", { age: formatReadingAge(sensor.age_s) }) : "";
   return [
     finite(sensor.temperature_c) ? measure(sensor.temperature_c, "°C") : "",
@@ -136,13 +121,13 @@ function savedMeasurementValues(sensor) {
   ];
 }
 
-function savedReadings(sensor, readings, roomAssigned) {
-  const values = readings ? savedMeasurementValues(sensor) : [];
+function renderMeasurements(sensor, readings, roomAssigned, dewAssigned) {
+  const values = readings ? measurementValues(sensor) : [];
   return measurementColumns.map((key, index) => {
     let marker = "";
     if (key === "ble.temperatureShort" && roomAssigned) marker = assignmentMarker("house", t("ble.roomSelect"));
-    if (key === "ble.dewPoint" && sensor.use_dew_point) marker = assignmentMarker("droplet", t("ble.dewAssigned"));
-    return `<span class="oq-ble-cell" data-ble-cell${values[index] || marker ? "" : " data-empty"}>
+    if (key === "ble.dewPoint" && dewAssigned) marker = assignmentMarker("droplet", t("ble.dewAssigned"));
+    return `<span class="oq-ble-cell" data-ble-cell>
       <span class="oq-ble-cell-label">${safe(t(key))}</span><span>${safe(values[index] || "—")}</span>${marker}</span>`;
   }).join("");
 }
@@ -157,15 +142,14 @@ function updateRowSignal(rowReading, sensor) {
 function row(sensor, saved, status, locked, readings) {
   const name = bleSensorName(sensor);
   const signal = readings ? signalReading(sensor) : "";
-  return `<li class="oq-ble-row${saved ? " oq-ble-row--saved" : ""}">
+  return `<li class="oq-ble-row">
     <div class="oq-ble-row-label"><strong>${safe(name)}</strong>
       <small class="oq-ble-signal" data-ble-signal title="${safe(t("ble.signalStrength"))}"${signal ? "" : " hidden"}>
         ${renderOqIcon("signal", "oq-ble-assignment-icon")}<span>${safe(signal)}</span></small></div>
-    ${saved
-      ? `<div class="oq-ble-metrics" data-ble-saved-reading="${safe(sensor.mac)}">${savedReadings(sensor, readings, sensor.mac === status.room_mac)}</div>`
-      : `<span class="oq-ble-row-reading" data-ble-reading="${safe(sensor.mac)}">${readings ? safe(bleSensorReading(sensor)) : ""}</span>`}
+    <div class="oq-ble-metrics" data-ble-sensor-reading="${safe(sensor.mac)}">
+      ${renderMeasurements(sensor, readings, saved && sensor.mac === status.room_mac, saved && sensor.use_dew_point)}</div>
     ${button(saved ? null : "ble.add", saved ? "edit" : "add", sensor.mac,
-      locked || (!saved && status.sensors.length >= status.max_sensors), !saved,
+      locked || (!saved && status.sensors.length >= status.max_sensors), false,
       t(saved ? "ble.editNamed" : "ble.addNamed", { name }), saved ? "more-horizontal" : "")}
   </li>`;
 }
@@ -208,7 +192,7 @@ function roomOptionReading(status, sensor) {
 }
 
 function renderRoomPicker(status, locked, readings) {
-  return `<section class="oq-ble-room-picker" aria-labelledby="oq-ble-room-picker-title">
+  return `<section id="oq-ble-room-picker" class="oq-ble-room-picker" aria-labelledby="oq-ble-room-picker-title">
     <div class="oq-ble-section-head"><h3 id="oq-ble-room-picker-title">${safe(t("ble.roomSelect"))}</h3>
       ${button("ble.back", "room-back")}</div>
     <ul>${status.sensors.map(sensor => {
@@ -225,18 +209,21 @@ function renderRoomPicker(status, locked, readings) {
 }
 
 function searchMessage(status, searched, stopped, active, foundCount) {
-  if (active === "0") return t("ble.stopping");
+  const found = foundCount ? t("ble.foundCount", { count: foundCount }) : "";
+  const withStatus = key => found ? `${found} · ${t(key)}` : t(key);
+  if (active === "0") return withStatus("ble.stopping");
   if (active === "1" || status.scanning) {
     return foundCount ? t("ble.searchingFound", { count: foundCount }) : t("ble.searching");
   }
-  if (searched && stopped && status.ready) return t("ble.stopped");
-  if (foundCount) return t(foundCount === 1 ? "ble.foundOne" : "ble.foundCount", { count: foundCount });
+  if (searched && stopped && status.ready) return withStatus("ble.stopped");
+  if (found) return found;
   return searched && status.ready ? t("ble.noNew") : "";
 }
 
 export function renderBleReadings(status, locked, searched, readings = true, searchStopped = false, roomPickerOpen = false, activeScanChange) {
   const found = status.enabled ? status.discovered.filter(sensor => !status.sensors.some(saved => saved.mac === sensor.mac)) : [];
   const room = status.sensors.find(sensor => sensor.mac === status.room_mac);
+  const roomName = room ? bleSensorName(room) : "";
   const search = searchMessage(status, searched, searchStopped, activeScanChange, found.length);
   const live = readings ? modalReadings(status) : {};
   return `<div class="oq-ble-summary">
@@ -249,11 +236,17 @@ export function renderBleReadings(status, locked, searched, readings = true, sea
       </div>
       <div class="oq-ble-room">
         <h3>${assignmentIcon("house")} ${safe(t("ble.room"))}</h3>
-        <strong data-ble-live="room">${safe(live.room || "")}</strong>
-        <small>${safe(room ? bleSensorName(room) : t("ble.unassigned"))}</small>
+        <div class="oq-ble-room-value">
+          <strong data-ble-live="room">${safe(live.room || "")}</strong>
+          <button type="button" class="oq-helper-button oq-helper-button--ghost oq-ble-room-source"
+            data-ble="room-picker" data-oq-ble-control="room-picker:"
+            aria-label="${safe(roomName ? t("ble.changeRoomLabel", { name: roomName }) : t("ble.chooseRoomLabel"))}"
+            aria-expanded="${roomPickerOpen}" ${roomPickerOpen ? 'aria-controls="oq-ble-room-picker"' : ""}
+            ${locked || !status.sensors.length ? "disabled" : ""}>
+            <span>${safe(roomName || t("ble.chooseRoom"))}</span><span aria-hidden="true">▾</span>
+          </button>
+        </div>
         <small data-ble-live="roomStatus">${safe(live.roomStatus || "")}</small>
-        ${roomPickerOpen ? "" : button(room ? "ble.changeRoom" : "ble.chooseRoom", "room-picker", "",
-          locked || !status.sensors.length, false, t(room ? "ble.changeRoomLabel" : "ble.chooseRoomLabel"))}
       </div>
       <div class="oq-ble-dew">
         <h3>${assignmentIcon("droplet")} ${safe(t("ble.dew"))}</h3>
@@ -263,15 +256,14 @@ export function renderBleReadings(status, locked, searched, readings = true, sea
       ${roomPickerOpen ? renderRoomPicker(status, locked, readings) : ""}
     </div>
     <section class="oq-ble-section">
-      <div class="oq-ble-section-head"><h3>${safe(t("ble.sensors"))} <small>${safe(t("ble.savedCount", { count: status.sensors.length }))}</small></h3>
-        ${button(status.scanning ? "ble.stop" : searched ? "ble.scanAgain" : "ble.scan", "scan", "", locked || !status.ready, !found.length)}</div>
+      <div class="oq-ble-section-head"><h3>${safe(t("ble.sensors"))}</h3>
+        ${button(status.scanning ? "ble.stop" : searched ? "ble.scanAgain" : "ble.scan", "scan", "", locked || !status.ready)}</div>
       <div class="oq-ble-table">
-        ${status.sensors.length ? `<div class="oq-ble-table-head" aria-hidden="true"><span>${safe(t("ble.sensor"))}</span>
+        ${found.length || status.sensors.length ? `<div class="oq-ble-table-head" aria-hidden="true"><span>${safe(t("ble.sensor"))}</span>
           ${measurementColumns.map(key => `<span>${safe(t(key))}</span>`).join("")}<span></span></div>` : ""}
-        ${search ? `<div class="oq-ble-discovered">
-          <p role="status" data-ble-search-status>${safe(search)}</p>
-          ${found.length ? `<ul>${found.map(sensor => row(sensor, false, status, locked, readings)).join("")}</ul>` : ""}
-        </div>` : ""}
+        ${search ? `<p class="oq-ble-group" role="status" data-ble-search-status>${safe(search)}</p>` : ""}
+        ${found.length ? `<ul>${found.map(sensor => row(sensor, false, status, locked, readings)).join("")}</ul>` : ""}
+        <p class="oq-ble-group">${safe(t("ble.savedCount", { count: status.sensors.length }))}</p>
         ${status.sensors.length ? `<ul>${status.sensors.map(sensor => row(sensor, true, status, locked, readings)).join("")}</ul>`
           : `<p class="oq-ble-empty">${safe(t("ble.empty"))}</p>`}
       </div>
@@ -509,7 +501,8 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
       const active = this.getRootNode().activeElement;
       if (control) {
         if (focus || !this.dialog?.contains(active) || active === this.dialog || active === control) {
-          control.focus({ preventScroll: true });
+          const reveal = this.focusControl === "room-picker:" || focus?.startsWith("room:");
+          control.focus({ preventScroll: !reveal });
         }
         this.focusControl = null;
       } else if (!locked) {
@@ -522,24 +515,17 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
         const value = live[element.dataset.bleLive];
         if (element.textContent !== value) element.textContent = value;
       }
-      for (const element of body.querySelectorAll("[data-ble-saved-reading]")) {
-        const sensor = snapshot.sensors.find(row => row.mac === element.dataset.bleSavedReading);
+      const sensors = new Map([...snapshot.discovered, ...snapshot.sensors].map(sensor => [sensor.mac, sensor]));
+      for (const element of body.querySelectorAll("[data-ble-sensor-reading]")) {
+        const sensor = sensors.get(element.dataset.bleSensorReading);
         if (!sensor) continue;
         updateRowSignal(element, sensor);
-        const values = savedMeasurementValues(sensor);
+        const values = measurementValues(sensor);
         [...element.querySelectorAll("[data-ble-cell]")].forEach((cell, index) => {
           const reading = cell.children[1];
           const value = values[index] || "—";
-          cell.toggleAttribute("data-empty", !values[index] && !reading.nextElementSibling);
           if (reading.textContent !== value) reading.textContent = value;
         });
-      }
-      for (const element of body.querySelectorAll("[data-ble-reading]")) {
-        const sensor = snapshot.discovered.find(row => row.mac === element.dataset.bleReading);
-        if (!sensor) continue;
-        updateRowSignal(element, sensor);
-        const value = bleSensorReading(sensor);
-        if (element.textContent !== value) element.textContent = value;
       }
       for (const element of body.querySelectorAll("[data-ble-room-reading]")) {
         const sensor = snapshot.sensors.find(row => row.mac === element.dataset.bleRoomReading);
@@ -595,8 +581,9 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
     }
     if (action === "scan") write("scan", { active: snapshot.scanning ? "0" : "1" });
     if (action === "room-picker") {
-      this.roomPickerOpen = true;
-      this.paint("room-back:");
+      this.roomPickerOpen = !this.roomPickerOpen;
+      const selected = snapshot.room_mac || snapshot.sensors[0]?.mac;
+      this.paint(this.roomPickerOpen && selected ? `room:${selected}` : "room-picker:");
     }
     if (action === "room-back") {
       this.closeRoomPicker();

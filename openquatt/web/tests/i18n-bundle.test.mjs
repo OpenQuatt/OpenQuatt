@@ -35,7 +35,8 @@ async function buildCompactFixture() {
       state.entities = { roomTempSource: { option: ["BLE"] } };
       const sensors = withSensors ? [{ mac: "DA:11:22:33:44:01", name: "Test", use_dew_point: true }] : [];
       const room_mac = sensors[0]?.mac || "";
-      const status = { sensors, room_mac, discovered: [], enabled: false };
+    const discovered = withSensors ? [{ mac: "DA:11:22:33:44:02", name: "Found" }] : [];
+    const status = { sensors, room_mac, discovered, enabled: withSensors, ready: withSensors };
       return renderBleSettings() + renderBleModal() + renderBleReadings(status, false, false)
         + (withSensors ? renderBleReadings(status, false, false, true, false, true) : "");
     }
@@ -123,9 +124,12 @@ test("the compact production bundle localizes Bluetooth settings and scan contro
     assert.ok(html.includes(catalogue.settingsIntegrations.integrationCurrentStatus));
     assert.doesNotMatch(html, /ble\.[a-z]/);
     const modal = module.readBle(locale, true);
-    for (const key of ["changeRoom", "clearRoom", "currentRoom", "temperatureShort", "humidityShort", "dewPoint", "lastMeasurement", "dewAssigned"]) {
+    for (const key of ["clearRoom", "currentRoom", "temperatureShort", "humidityShort", "dewPoint", "lastMeasurement", "dewAssigned"]) {
       assert.ok(modal.includes(catalogue.ble[key]), `${locale}: ${key}`);
     }
+    assert.ok(modal.includes(catalogue.ble.changeRoomLabel.replace("{name}", "Test")));
+    assert.ok(modal.includes(catalogue.ble.foundCount.replace("{count}", "1")));
+    assert.ok(modal.includes(catalogue.ble.savedCount.replace("{count}", "1")));
     assert.doesNotMatch(modal, /ble\.[a-z]/);
   }
 });
