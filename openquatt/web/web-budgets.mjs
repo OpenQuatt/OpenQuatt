@@ -145,5 +145,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Defrost method sections and interval table: +447 B raw / +124 B gzip versus the same dev build.
   // Outdoor unit ceiling value with hint below the quiet-hours slider: +49 B raw / +9 B gzip versus dev 6d537ac1.
   // Range thumbs and touch sizing: +562 B raw / +111 B gzip versus dev 3d2ca639.
-  { file: "css/openquatt-app.css", raw: 234_197, gzipBaselineCeiling: 44_985 },
+  // Readable boiler status pills in the light theme (#1034): +431 B raw / +87 B gzip versus dev c2c070fc.
+  { file: "css/openquatt-app.css", raw: 234_628, gzipBaselineCeiling: 44_985 },
 ];
