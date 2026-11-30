@@ -343,16 +343,23 @@ interval:
             else if (cm == 2 || cm == 3 || cm == 4)
               mode = oq_chill::SystemMode::HEATING;
           }
-          const bool heating_demand = id(oq_heating_demand_filtered) > 0;
+          // The house may heat: OpenQuatt on and heating enabled. A heat request it would never
+          // serve (heating off) must not keep a Chill from cooling. The strategy code is left out
+          // here: while the loop cools (CM5) it is the cooling strategy's.
+          const int strategy = id(oq_strategy_active_code);
+          const bool heating_enabled = id(oq_enabled).state && id(heating_enable_valid).has_state() &&
+                                       id(heating_enable_valid).state && id(heating_enable_selected).has_state() &&
+                                       id(heating_enable_selected).state;
+          const bool heating_allowed = heating_enabled && (strategy == 2 || strategy == 3);
           // The house wants heat (same request the supervisory control acts on): it has priority.
           // Only computed while the loop does not cool, so the room check below stands in for it.
-          const int strategy = id(oq_strategy_active_code);
-          const bool heating_request = (strategy == 2 || strategy == 3) && id(oq_strategy_heat_request_active);
+          const bool heating_request = heating_allowed && id(oq_strategy_heat_request_active);
           const bool room_known = id(room_temp_selected).has_state() && id(room_setpoint_selected).has_state() &&
                                   std::isfinite(id(room_temp_selected).state) &&
                                   std::isfinite(id(room_setpoint_selected).state);
           static bool house_cold_latched = false;
-          const bool house_cold = oq_chill::update_house_cold(house_cold_latched, room_known, id(room_temp_selected).state,
+          const bool house_cold = oq_chill::update_house_cold(house_cold_latched, room_known && heating_enabled,
+                                                              id(room_temp_selected).state,
                                                               id(room_setpoint_selected).state);
           // The heat pump(s) can cool the loop for a Chill: cooling on, its safety floor known,
           // and a room reading to keep heating in charge (unless cooling ignores the room anyway).
@@ -407,7 +414,7 @@ interval:
                 in.cooling_support_available = cooling_support_available;
                 in.heating_request = heating_request;
                 in.house_cold = house_cold;
-                in.heating_demand = heating_demand;
+                in.heating_demand = heating_request;
                 in.now_ms = now_ms;
                 in.limit = limit_memory[slot];
                 in.water_settled = oq_chill::update_flow_settle(flow_settle[slot], link && flow, now_ms);
@@ -526,10 +533,7 @@ interval:
           // Heating support for the heat pump(s): a heating Chill draws heat from the loop, so
           // the heat pump(s) keep it warm enough (heat pumps only, never the boiler). It needs
           // a heating strategy and heating allowed, and waits while cooling support holds the loop.
-          const bool heating_support_available =
-              id(oq_enabled).state && (strategy == 2 || strategy == 3) && id(heating_enable_valid).has_state() &&
-              id(heating_enable_valid).state && id(heating_enable_selected).has_state() &&
-              id(heating_enable_selected).state;
+          const bool heating_support_available = heating_allowed;
           // Never heat a loop the house cools or wants to cool, nor right after it was cooled
           // (otherwise heating and cooling could take turns).
           const bool house_cooling = (id(cooling_enable_selected).has_state() && id(cooling_enable_selected).state &&

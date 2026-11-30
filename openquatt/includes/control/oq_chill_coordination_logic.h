@@ -194,7 +194,7 @@ struct ChillInputs {
   // still counts for heating support, so the heat pump does not follow every start and
   // stop of the unit's own compressor.
   bool heated_recently = false;
-  bool heating_demand = false;  // heat-assist: OpenQuatt is heating and needs more
+  bool heating_demand = false;  // heat-assist: the house strategy asks for heat
   uint32_t now_ms = 0;
   LimitMemory limit;  // the previous decisions' water-limit state (hysteresis)
   // The unit's flow has been on for kWaterSettleMs without a break (update_flow_settle):

@@ -427,6 +427,7 @@ class Runtime {
                                 0);
     this->publish_request_(any_hold ? this->hold_mode_(hp1_level, hp2_level) : 0, hp1_level, hp2_level,
                            oq_request::STRATEGY_INACTIVE, any_hold ? "inactive_cm_hold" : "inactive_cm", frequency);
+    if (hp1_level == 0 && hp2_level == 0) id(oq_heating_external_support_run) = false;
     id(oq_actuator_hp1_req) = hp1_level;
     id(oq_actuator_hp2_req) = hp2_level;
     this->publish_debug_(mode, config.now_ms, raw, post_cap, cap, hp1_level, hp2_level);
@@ -468,6 +469,8 @@ class Runtime {
     }
 #endif
     if (mode.power_house) request.reason = oq_power_house_dispatch::request_reason_name(id(oq_ph_request_reason_code));
+    // Levels the house strategy asks for itself (before the low-load hold and support).
+    const bool strategy_levels = request.hp1_level != 0 || request.hp2_level != 0;
     const uint8_t hold_hp = mode.power_house && id(oq_control_mode_code) == 2
                                 ? oq_supervisory_state_runtime::runtime().power_house_low_load_hold_hp()
                                 : 0;
@@ -477,8 +480,11 @@ class Runtime {
       request.reason = "ph_low_load_min_runtime";
     }
     // Heating support for an external unit (a heating Chill); see apply_external_heating_support_.
+    const bool levels_before_support = request.hp1_level != 0 || request.hp2_level != 0;
     if (!mode.cooling && hold_hp == 0)
       this->apply_external_heating_support_(config.now_ms, lead_is_hp1, frequency, request);
+    const bool support_levels = !levels_before_support && (request.hp1_level != 0 || request.hp2_level != 0);
+    const auto& supervisory = oq_supervisory_state_runtime::runtime();
     this->publish_request_(mode.thermal_mode_code, request.hp1_level, request.hp2_level, mode.strategy_code,
                            request.reason, frequency);
     int hp1_level = this->allowed_(true, mode.thermal_mode_code, id(oq_request_hp1_level), frequency);
@@ -529,6 +535,15 @@ class Runtime {
 #if OQ_TOPOLOGY_DUO
     hp2_level = this->allowed_(false, mode.thermal_mode_code, hp2_level, frequency);
 #endif
+    // Who owns a heating run: support while the heat pump(s) heat for it alone, the house once
+    // its own request passed the low-load gate and asks for a level. A request below that gate,
+    // the low-load hold or a minimum runtime that outlasts support leave the run as it was.
+    if (mode.cooling || (hp1_level == 0 && hp2_level == 0))
+      id(oq_heating_external_support_run) = false;
+    else if (supervisory.house_heating_request() && strategy_levels)
+      id(oq_heating_external_support_run) = false;
+    else if (support_levels || supervisory.external_support_only())
+      id(oq_heating_external_support_run) = true;
     id(oq_actuator_hp1_req) = hp1_level;
     id(oq_actuator_hp2_req) = hp2_level;
     this->publish_debug_(mode, config.now_ms, raw, post_cap, cap, hp1_level, hp2_level);

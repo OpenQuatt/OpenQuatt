@@ -5643,7 +5643,7 @@ export default {
     checkTank: "De waterbak van de Chill zit op zijn plek en is leeg.",
     stepPipes: "De leidingen zitten vast, de kranen staan open en er lekt niets.",
     stepFill: "De installatie is bijgevuld tot de normale waterdruk (meestal 1 tot 2 bar).",
-    stepRecheck: "De waterdruk is na het ontluchten opnieuw gecontroleerd en zo nodig bijgevuld.",
+    stepRecheck: "Waar dat kan is het hoogste punt van de installatie ontlucht, bijvoorbeeld een radiator op de bovenste verdieping. Daarna is de waterdruk opnieuw gecontroleerd en zo nodig bijgevuld.",
     purgeTitle: "Ontluchten",
     purgeExplain: "OpenQuatt gaat in servicemodus: de warmtepompen stoppen en de pomp van OpenQuatt duwt het water rond, eerst met de klep van de Chill dicht en daarna open. De Chill zelf staat uit. Dit duurt ongeveer 10 minuten; het huis verwarmt zo lang niet. Een melding 'te lage flow' tijdens het starten is normaal.",
     purgeStart: "Start ontluchten",

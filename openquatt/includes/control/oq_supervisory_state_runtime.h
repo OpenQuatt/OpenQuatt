@@ -92,6 +92,11 @@ class Runtime {
   uint8_t heating_gate_reason() const { return this->heating_gate_reason_; }
   bool compressor_postflow_active() const { return this->compressor_postflow_active_; }
   uint8_t power_house_low_load_hold_hp() const { return this->power_house_low_load_hold_hp_; }
+  // The heat pump(s) may heat for external heating support only: the house request itself
+  // has not passed the low-load gate.
+  bool external_support_only() const { return this->external_support_only_; }
+  // The house's own heat request has passed the low-load gate.
+  bool house_heating_request() const { return this->house_heating_request_; }
   void tick(const TickConfig& tick) {
     const uint32_t now_ms = (uint32_t)millis();
 
@@ -356,6 +361,8 @@ class Runtime {
     // Support alone (no house heat request) never enters a boiler mode: no boiler fallback,
     // no cold-start boiler assist and no CM3 (see below).
     const bool external_support_only = external_heating_support && !low_load.heating_request;
+    this->external_support_only_ = external_support_only;
+    this->house_heating_request_ = low_load.heating_request;
     bool heating_req = low_load.heating_request || external_heating_support;
     bool heating_preflow_req = false;
     const float low_load_off_w = low_load.off_threshold_w;
@@ -1476,6 +1483,8 @@ class Runtime {
   oq_supervisory_state::CompressorPostflowGuard hp2_postflow_guard_;
 #endif
   uint8_t power_house_low_load_hold_hp_{0};
+  bool external_support_only_{false};
+  bool house_heating_request_{false};
   oq_cold_start::WaterProbe hp1_water_probe_;
 #if OQ_TOPOLOGY_DUO
   oq_cold_start::WaterProbe hp2_water_probe_;

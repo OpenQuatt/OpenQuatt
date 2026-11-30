@@ -113,8 +113,10 @@ leidingen los zijn geweest). Onder **Instellingen → Chill** brengt een knop je
   waterkant is de eerste 2 minuten dicht en daarna open, zodat het water de lucht uit de Chill duwt. Dit
   duurt met het stoppen van de warmtepompen ongeveer 10 minuten; het huis verwarmt zo lang niet en een
   melding *te lage flow* tijdens het starten is normaal. Na afloop gaat OpenQuatt vanzelf terug naar
-  automatisch. Controleer daarna de waterdruk en vul zo nodig bij; **Nog een keer ontluchten** herhaalt
-  het. Een Chill heeft geen eigen ontluchter.
+  automatisch. Een Chill heeft geen eigen ontluchter: het water duwt de lucht naar de rest van de
+  installatie. Ontlucht daarom waar dat kan het hoogste punt, bijvoorbeeld een radiator op de bovenste
+  verdieping, want daar verzamelt de lucht zich. Controleer daarna de waterdruk en vul zo nodig bij;
+  **Nog een keer ontluchten** herhaalt het.
 
 Daarna volgt bij beide routes de **doorstroomtest**. De Chill-controller zet de Chill uit, wacht tot de
 compressor stilstaat en laat de pomp van de Chill 60 seconden draaien met de compressor gegarandeerd uit.
@@ -153,8 +155,8 @@ daaronder de snelle bediening:
 - **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem terug op de laatst gekozen modus;
 - **Auto / Koelen / Verwarmen**: in **Auto** mag de Chill koelen op zijn eigen thermostaat
   zodra de warmtepomp kan meekoelen (koelen staat aan in OpenQuatt en het dauwpunt is bekend) en
-  het huis niet om warmte vraagt. Verwarmen doet hij in Auto alleen als OpenQuatt verwarmt en
-  *Verwarmen-assist* aan staat. **Koelen** en **Verwarmen** forceren die modus, ook zonder hulp
+  het huis niet om warmte vraagt. Verwarmen doet hij in Auto alleen als het huis om warmte vraagt,
+  OpenQuatt verwarmt en *Verwarmen-assist* aan staat. **Koelen** en **Verwarmen** forceren die modus, ook zonder hulp
   van de warmtepomp, maar de veiligheidsregels blijven gelden: nooit koelen terwijl het huis
   verwarmt (en andersom), en binnen de watergrenzen;
 - één slider **Doeltemperatuur** (16–31 °C): de gewenste kamertemperatuur, voor koelen en verwarmen.
@@ -231,8 +233,9 @@ Het koele water loopt dan ook door de rest van de cv-installatie.
 
 Verwarmen van het huis gaat altijd voor. De koelvraag van een Chill vervalt meteen:
 
-- als het huis om warmte vraagt;
-- als de kamer van OpenQuatt meer dan 0,5 °C onder de doeltemperatuur zakt. De koelvraag komt pas
+- als het huis om warmte vraagt en verwarmen aan staat. Een warmtevraag die OpenQuatt toch niet
+  uitvoert, bijvoorbeeld 's zomers met verwarmen uit, houdt koelen niet tegen;
+- als verwarmen aan staat en de kamer van OpenQuatt meer dan 0,5 °C onder de doeltemperatuur zakt. De koelvraag komt pas
   terug als de kamer weer op temperatuur is. Tijdens koelen berekent OpenQuatt geen warmtevraag,
   dus deze controle zorgt dat verwarmen het daarna weer kan overnemen. In Auto koelt de Chill dan
   ook niet;
@@ -272,7 +275,9 @@ aanvoertemperatuur van OpenQuatt draait de ondersteuning niet.
 De ondersteuning gebruikt de normale verwarmingsregeling, met alle bestaande beveiligingen:
 verwarmen moet aan staan, en de flowbewaking, watergrenzen, koude start, vorstbeveiliging en
 minimale looptijden en stilstandtijden blijven gelden. De **cv-ketel springt nooit bij voor een
-Chill**: die volgt alleen de warmtevraag van het huis.
+Chill**: die volgt alleen de warmtevraag van het huis. Een run die de warmtepomp alleen voor een Chill
+maakt, telt Power House niet als run van het huis: de run-verlenging en de comfortstop reageren er niet
+op. Vraagt het huis zelf om warmte, dan neemt Power House de warmtepomp gewoon over.
 
 De ondersteuning vervalt meteen als Chill-ondersteuning uit staat, verwarmen of OpenQuatt uit staat,
 de Chill een storing meldt of geen verbinding meer heeft, er geen Chill meer op verwarmen staat, of

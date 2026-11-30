@@ -5643,7 +5643,7 @@ export default {
     checkTank: "The Chill's water tank is in place and empty.",
     stepPipes: "The pipes are tight, the valves are open and nothing leaks.",
     stepFill: "The system is topped up to its normal water pressure (usually 1 to 2 bar).",
-    stepRecheck: "The water pressure was checked again after bleeding and topped up if needed.",
+    stepRecheck: "Where possible, the highest point of the installation was bled, for example a radiator on the top floor. The water pressure was then checked again and topped up if needed.",
     purgeTitle: "Bleeding",
     purgeExplain: "OpenQuatt goes into service mode: the heat pumps stop and OpenQuatt's pump pushes the water round, first with the Chill's valve closed and then open. The Chill itself stays off. This takes about 10 minutes; the house is not heated meanwhile. A 'flow too low' notice while it starts is normal.",
     purgeStart: "Start bleeding",

@@ -64,6 +64,15 @@ globals:
     restore_value: false
     initial_value: '0'
 
+  # The heat pump(s) run for heating support alone: support started them and the house
+  # has not taken the run over. Power House does not count such a run as its own. Kept
+  # across a restart, so a run that boot-resume adopts stays support's; it changes only
+  # when a support run starts or ends, and the first tick clears it when nothing runs.
+  - id: oq_heating_external_support_run
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+
   # Freshness contract for consumers that may actuate independently of the
   # strategy loop. Source codes match oq_strategy_active_code.
   - id: oq_strategy_output_valid

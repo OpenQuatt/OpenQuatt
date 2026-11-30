@@ -72,7 +72,7 @@ class ChillCoordinationContractTest(unittest.TestCase):
         # The package consumes OpenQuatt's published state.
         for marker in (
             "id(oq_control_mode_code)",
-            "id(oq_heating_demand_filtered)",
+            "id(heating_enable_selected)",
             "id(cooling_enable_selected)",
             "id(cooling_permitted_core)",
             "id(oq_strategy_heat_request_active)",
@@ -140,9 +140,24 @@ class ChillCoordinationContractTest(unittest.TestCase):
             "                                    loop_support_heated;", YAML)
         self.assertIn("if (heating_support_state.active) {\n            loop_support_heated = true;", YAML)
         # In CM5 the heat request is replaced by the cooling demand, so a room check stands in.
-        self.assertIn("oq_chill::update_house_cold(house_cold_latched, room_known,", YAML)
+        # While the loop cools (CM5) the strategy code is the cooling strategy's, so the room check
+        # goes by heating enabled alone: it is what lets heating win back from Chill cooling.
+        self.assertIn("oq_chill::update_house_cold(house_cold_latched, room_known && heating_enabled,", YAML)
         self.assertIn("(room_known || !id(cooling_room_request_required).state)", YAML)
-        self.assertIn("(strategy == 2 || strategy == 3) && id(oq_strategy_heat_request_active)", YAML)
+        # Only a request the house may serve counts: with heating off, Power House can still
+        # compute a heat request that nothing acts on, and it must not keep a Chill from cooling.
+        self.assertIn(
+            "const bool heating_enabled = id(oq_enabled).state && id(heating_enable_valid).has_state() &&\n"
+            "                                       id(heating_enable_valid).state && id(heating_enable_selected).has_state() &&\n"
+            "                                       id(heating_enable_selected).state;", YAML)
+        self.assertIn("const bool heating_allowed = heating_enabled && (strategy == 2 || strategy == 3);", YAML)
+        self.assertIn("const bool heating_request = heating_allowed && id(oq_strategy_heat_request_active);", YAML)
+
+    def test_heat_assist_follows_the_strategy_heat_request(self) -> None:
+        # Power House zeroes oq_heating_demand_filtered every tick, so heat-assist in Auto follows
+        # the heat request both strategies publish.
+        self.assertIn("in.heating_demand = heating_request;", YAML)
+        self.assertNotIn("oq_heating_demand_filtered", YAML)
 
     def test_cooling_support_enters_the_regular_cooling_request(self) -> None:
         safety = (ROOT / "openquatt/includes/control/oq_cooling_safety_logic.h").read_text()
@@ -188,15 +203,17 @@ class ChillCoordinationContractTest(unittest.TestCase):
         support_logic = (ROOT / "openquatt/includes/control/oq_heating_support_logic.h").read_text()
         self.assertIn("in.house_demand && !in.reading_from_unit && in.supply_c <= house_start_c", support_logic)
         # It needs a heating strategy and heating allowed.
-        self.assertIn("id(oq_enabled).state && (strategy == 2 || strategy == 3)", YAML)
+        self.assertIn("const bool heating_support_available = heating_allowed;", YAML)
         # Only the heat pumps follow it: it never feeds the strategy heat request or power the
         # boiler acts on, and no boiler code reads it.
-        writers = [path for path in control.rglob("*.h") if "oq_heating_external_support" in path.read_text()]
-        self.assertEqual(sorted(p.name for p in writers),
+        request_names = ("oq_heating_external_support_request", "oq_heating_external_support_w",
+                         "oq_heating_external_support_updated_ms")
+        readers = [path for path in control.rglob("*.h") if any(n in path.read_text() for n in request_names)]
+        self.assertEqual(sorted(p.name for p in readers),
                          ["oq_supervisory_state_runtime.h", "oq_thermal_request_runtime.h"])
         for path in (ROOT / "openquatt/includes").rglob("*.h"):
             text = path.read_text()
-            if "oq_heating_external_support" in text:
+            if any(n in text for n in request_names):
                 self.assertNotIn("oq_strategy_heat_request_active) =", text, path.name)
                 self.assertNotIn("oq_strategy_requested_power_w) =", text, path.name)
         for path in (ROOT / "openquatt/includes/boiler").rglob("*.h"):
@@ -232,6 +249,39 @@ class ChillCoordinationContractTest(unittest.TestCase):
         # The support logic itself stays bounded and fails closed.
         self.assertIn("if (!in.allowed || in.heating_units == 0 || !isfinite(in.supply_c)) {", support)
         self.assertIn("if (demand_w > kMaximumDemandW) demand_w = kMaximumDemandW;", support)
+
+    def test_power_house_ignores_support_only_runs(self) -> None:
+        control = ROOT / "openquatt/includes/control"
+        request = (control / "oq_thermal_request_runtime.h").read_text()
+        power_house = (control / "oq_power_house_runtime.h").read_text()
+        strategy_yaml = (ROOT / "openquatt/oq_strategy_manager.yaml").read_text()
+        self.assertIn("- id: oq_heating_external_support_run", strategy_yaml)
+        # The thermal request marks a run as support's while the heat pump(s) heat for it alone,
+        # and hands it to the house only once the house's own request passed the low-load gate
+        # (a request below it, the low-load hold or a minimum runtime keep the owner).
+        strategy_levels = "const bool strategy_levels = request.hp1_level != 0 || request.hp2_level != 0;"
+        self.assertIn(strategy_levels, request)
+        self.assertLess(request.index(strategy_levels), request.index("if (hold_hp != 0) {"))
+        self.assertIn(
+            "if (mode.cooling || (hp1_level == 0 && hp2_level == 0))\n"
+            "      id(oq_heating_external_support_run) = false;\n"
+            "    else if (supervisory.house_heating_request() && strategy_levels)\n"
+            "      id(oq_heating_external_support_run) = false;\n"
+            "    else if (support_levels || supervisory.external_support_only())\n"
+            "      id(oq_heating_external_support_run) = true;", request)
+        self.assertIn("if (hp1_level == 0 && hp2_level == 0) id(oq_heating_external_support_run) = false;", request)
+        supervisory = (control / "oq_supervisory_state_runtime.h").read_text()
+        self.assertIn("this->house_heating_request_ = low_load.heating_request;", supervisory)
+        # Kept across a restart, so a run that boot-resume adopts stays support's.
+        block = strategy_yaml.split("- id: oq_heating_external_support_run")[1].split("- id:")[0]
+        self.assertIn("restore_value: true", block)
+        # Power House reads only that mark: such a run is no house run, so it cannot arm the run
+        # extension, a comfort stop or a fast-start floor.
+        self.assertIn("const bool support_run = id(oq_heating_external_support_run);", power_house)
+        self.assertIn("support_run ? 0", power_house)
+        self.assertIn("const bool run_cycle_active = !support_run && (applied_total > 0 ||", power_house)
+        for name in ("oq_heating_external_support_request", "oq_heating_external_support_w"):
+            self.assertNotIn(name, power_house)
 
 
 if __name__ == "__main__":
