@@ -1079,24 +1079,29 @@ inline size_t telemetry_json(const Telemetry& t, char* out, size_t cap) {
   return at;
 }
 
-// Renders the discovered controllers, sorted by id, as
+// Renders the discovered controllers, paired ones first and each group sorted by id, as
 // [{"id":"a0b1c2d3e4f5","name":"…","fw":"…","slot":0,"ip":"192.168.1.20"},…]
 // (slot 0 = not paired). "up":1 follows "fw" only when the controller reports a firmware
 // update, so the list stays within the budget. The address comes from an unauthenticated beacon: it only
 // helps the user find the controller's own page. Entries that would push the text
-// past `cap` are left out.
+// past `cap` are left out; paired controllers come first so they always keep their entry.
 inline size_t discovery_json(const Master& m, char* out, size_t cap) {
   if (out == nullptr || cap < 3) return 0;
   const DiscoveredPeer* order[kMaxDiscovered];
+  bool paired[kMaxDiscovered];
   size_t count = 0;
   for (const DiscoveredPeer& entry : m.discovered) {
     if (!entry.used) continue;
+    const bool entry_paired = master_slot_of(m, entry.id) >= 0;
     size_t at = count++;
-    while (at > 0 && memcmp(order[at - 1]->id.bytes, entry.id.bytes, kIdLen) > 0) {
+    while (at > 0 && (paired[at - 1] < entry_paired || (paired[at - 1] == entry_paired &&
+                                                        memcmp(order[at - 1]->id.bytes, entry.id.bytes, kIdLen) > 0))) {
       order[at] = order[at - 1];
+      paired[at] = paired[at - 1];
       at--;
     }
     order[at] = &entry;
+    paired[at] = entry_paired;
   }
   size_t len = 1;
   out[0] = '[';

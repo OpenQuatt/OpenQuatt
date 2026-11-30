@@ -513,6 +513,30 @@ void test_unpair_and_repair_reset_the_slot() {
   assert(master_link_state(link.master, 3, link.now) == LinkState::UNPAIRED);
 }
 
+// With real controller names and firmware texts only two entries fit the budget. Paired
+// controllers keep theirs, whatever their id: the web app reads their firmware and address from it.
+void test_discovery_keeps_paired_controllers_within_budget() {
+  Master m;
+  master_init(m, make_id(0x01), 1, 2);
+  uint8_t frame[kMaxFrameLen];
+  const uint8_t ids[] = {0x10, 0x20, 0x30};
+  for (uint8_t i = 0; i < 3; i++) {
+    Controller c;
+    controller_init(c, make_id(ids[i]), 7, code_key("7KQ2-M9XD-4TPA-W1HC"));
+    Status st = cooling_status("Chill a1b2c3");
+    strncpy(st.fw, "openchill-0.4.6", kMaxFwLen);
+    const size_t len = controller_build_status(c, st, 1000 + i, frame, sizeof(frame));
+    assert(master_receive(m, frame, len, kControllerIp + i, 1000 + i, fresh()) == RxResult::DISCOVERED);
+  }
+  master_pair(m, 0, make_id(0x30), code_key("7KQ2-M9XD-4TPA-W1HC"));
+  master_pair(m, 1, make_id(0x20), code_key("7KQ2-M9XD-4TPA-W1HC"));
+  char json[kDiscoveryJsonBudget + 1];
+  const size_t json_len = discovery_json(m, json, sizeof(json));
+  assert(json_len == strlen(json) && json_len <= kDiscoveryJsonBudget);
+  assert(strstr(json, "e420\",") != nullptr && strstr(json, "e430\",") != nullptr);
+  assert(strstr(json, "e410\",") == nullptr);  // the unpaired one no longer fits
+}
+
 void test_discovery_lists_expires_and_renders() {
   Master m;
   master_init(m, make_id(0x01), 1, 2);
@@ -529,10 +553,12 @@ void test_discovery_lists_expires_and_renders() {
   assert(master_receive(m, frame, len, kControllerIp + 1, 5000, fresh()) == RxResult::DISCOVERED);
   master_pair(m, 1, make_id(0x52), code_key("7KQ2-M9XD-4TPA-W1HC"));
   discovery_json(m, json, sizeof(json));
+  // Paired controllers come first, then the others by id.
   assert(strcmp(json,
-                "[{\"id\":\"a0b1c2d3e442\",\"name\":\"Zolder\",\"fw\":\"0.4.1\",\"slot\":0,\"ip\":\"193.168.0.10\"},"
-                "{\"id\":\"a0b1c2d3e452\",\"name\":\"Woon\\\\kamer\",\"fw\":\"0.4.1\",\"slot\":2,"
-                "\"ip\":\"192.168.0.10\"}]") == 0);
+                "[{\"id\":\"a0b1c2d3e452\",\"name\":\"Woon\\\\kamer\",\"fw\":\"0.4.1\",\"slot\":2,"
+                "\"ip\":\"192.168.0.10\"},"
+                "{\"id\":\"a0b1c2d3e442\",\"name\":\"Zolder\",\"fw\":\"0.4.1\",\"slot\":0,\"ip\":\"193.168.0.10\"}]") ==
+         0);
 
   // A controller that reports a firmware update gets "up":1 after its firmware text.
   Status with_update = cooling_status("Zolder");
@@ -904,6 +930,7 @@ int main() {
   test_controller_ignores_commands_for_others();
   test_unpair_and_repair_reset_the_slot();
   test_discovery_lists_expires_and_renders();
+  test_discovery_keeps_paired_controllers_within_budget();
   test_ipv4_text();
   test_golden_frames();
   test_telemetry_round_trip_and_unknowns();

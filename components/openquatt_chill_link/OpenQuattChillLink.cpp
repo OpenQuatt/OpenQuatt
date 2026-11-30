@@ -355,7 +355,13 @@ void OpenQuattChillLink::apply_pairing_(uint8_t slot) {
   if (unchanged) return;
   // Whatever the slot pointed at before gets a final off before it is forgotten;
   // the controller's own timeout is the backstop when this cannot be delivered.
-  if (current.paired) this->send_slot_command_(slot, cl::Mode::OFF, NAN);
+  if (current.paired) {
+    this->send_slot_command_(slot, cl::Mode::OFF, NAN);
+    // The controller it held is free again: a slot refused as its duplicate gets another look.
+    for (uint8_t other = 0; other < this->slot_count_; other++) {
+      if (other != slot) this->slots_[other].pairing_dirty = true;
+    }
+  }
   if (!valid || duplicate) {
     if (duplicate) ESP_LOGW(TAG, "Chill %u: that controller is already paired in another slot", slot + 1);
     if (current.paired) ESP_LOGI(TAG, "Chill %u unpaired", slot + 1);
