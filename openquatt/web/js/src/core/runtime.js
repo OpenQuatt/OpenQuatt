@@ -4,7 +4,7 @@ import { syncDocumentTheme } from "./app-shared.js";
 import { getColorSchemeDarkMedia, getReducedMotionMedia, invalidateHouseLearningShadow, resolveOverviewTheme, state } from "./state.js";
 export { DEFAULT_TREND_WINDOW_HOURS, TREND_WINDOW_HOURS_OPTIONS, state } from "./state.js";
 import { handleChange, handleClick, handleFocusChange, handleInput, handleKeyDown, handlePointerDown, handlePointerMove, handlePointerUp, handleSettingsInteractionEnd, handleSettingsInteractionStart, handleWheel } from "./event-handlers.js";
-import { getDefaultAppView, getUrlAppView, getUrlControlReplayCustomRange, getUrlControlReplayTab, getUrlControlReplayWindow, getUrlLearningPanel, getUrlSettingsGroup, getUrlSystemModal, SYSTEM_RECORDER_MODAL_ID, setAppView, syncUrlAppView } from "./navigation.js";
+import { ENERGY_HISTORY_IMPORT_MODAL_TOKEN, getDefaultAppView, getUrlAppView, getUrlControlReplayCustomRange, getUrlControlReplayTab, getUrlControlReplayWindow, getUrlLearningPanel, getUrlSettingsGroup, getUrlSystemModal, SYSTEM_RECORDER_MODAL_ID, setAppView, syncUrlAppView } from "./navigation.js";
 import { primeEntities, syncEntities } from "./entity-sync.js";
 import { clearPreparedDebugRecordingCopy, refreshDebugRecordingDeviceStatus } from "../features/debug-recording.js";
 import { isFirmwareOtaQuietActive } from "./firmware-quiet.js";
@@ -219,15 +219,24 @@ import { t } from "../i18n/index.js";
     void syncEntities({ forceFast: true });
   }
 
+  function openEnergyHistoryImportLink() {
+    state.nativeOpen = false;
+    state.systemModal = "history-storage";
+    state.settingsStoragePage = "energy";
+    state.settingsStorageAdvancedOpen = true;
+    state.settingsStorageImportLink = "pending";
+  }
+
   export function handlePopState() {
     const urlSystemModal = getUrlSystemModal();
-    const nextView = urlSystemModal === SYSTEM_RECORDER_MODAL_ID
+    const nextHistoryImport = urlSystemModal === ENERGY_HISTORY_IMPORT_MODAL_TOKEN;
+    const nextView = urlSystemModal
       ? "settings"
       : getUrlAppView() || getDefaultAppView();
     const nextSettingsGroup = nextView === "settings"
-      ? (urlSystemModal === SYSTEM_RECORDER_MODAL_ID ? "system" : (getUrlSettingsGroup() || state.settingsGroup))
+      ? (urlSystemModal ? "system" : (getUrlSettingsGroup() || state.settingsGroup))
       : "";
-    const nextSystemModal = urlSystemModal === SYSTEM_RECORDER_MODAL_ID ? SYSTEM_RECORDER_MODAL_ID : "";
+    const nextSystemModal = nextHistoryImport ? "history-storage" : urlSystemModal;
     const nextControlReplayTab = nextView === "control" ? (getUrlControlReplayTab() || "status") : state.controlReplayTab;
     const nextControlReplayWindow = nextView === "control" ? (getUrlControlReplayWindow() || "last24") : state.controlReplayWindow;
     const nextControlReplayCustomRange = nextView === "control" ? getUrlControlReplayCustomRange() : null;
@@ -236,6 +245,7 @@ import { t } from "../i18n/index.js";
     if (nextView === state.appView &&
         !learningPanelChanged &&
         nextSystemModal === (state.systemModal || "") &&
+        nextHistoryImport === Boolean(state.settingsStorageImportLink) &&
         (nextView !== "settings" || nextSettingsGroup === state.settingsGroup) &&
         (nextView !== "control" || (
           nextControlReplayTab === state.controlReplayTab &&
@@ -268,18 +278,29 @@ import { t } from "../i18n/index.js";
         // Ignore storage failures in embedded browsers.
       }
     }
-    if (nextSystemModal === SYSTEM_RECORDER_MODAL_ID) {
+    const wasNativeOpen = state.nativeOpen;
+    if (state.systemModal === SYSTEM_RECORDER_MODAL_ID && nextSystemModal !== SYSTEM_RECORDER_MODAL_ID) {
+      clearPreparedDebugRecordingCopy();
+    }
+    if (nextHistoryImport) {
+      openEnergyHistoryImportLink();
+    } else if (nextSystemModal === SYSTEM_RECORDER_MODAL_ID) {
       state.systemModal = SYSTEM_RECORDER_MODAL_ID;
       state.debugRecordingError = "";
       state.debugRecordingNotice = "";
       state.debugRecordingConfirmDisable = false;
       state.debugRecordingManageOpen = false;
-    } else if (state.systemModal === SYSTEM_RECORDER_MODAL_ID) {
-      clearPreparedDebugRecordingCopy();
+    } else if (state.systemModal === SYSTEM_RECORDER_MODAL_ID ||
+               (state.systemModal === "history-storage" && state.settingsStorageImportLink)) {
       state.systemModal = "";
     }
+    if (!nextHistoryImport) state.settingsStorageImportLink = "";
     render();
-    void syncEntities({ forceFast: true });
+    if (wasNativeOpen && !state.nativeOpen) {
+      syncSurfaceRuntime();
+    } else {
+      void syncEntities({ forceFast: true });
+    }
     if (state.systemModal === SYSTEM_RECORDER_MODAL_ID) {
       void refreshDebugRecordingDeviceStatus();
     }
@@ -387,10 +408,10 @@ import { t } from "../i18n/index.js";
     bindReducedMotionPreference();
     bindColorSchemePreference();
     const initialUrlSystemModal = getUrlSystemModal();
-    const initialUrlView = initialUrlSystemModal === SYSTEM_RECORDER_MODAL_ID
+    const initialUrlView = initialUrlSystemModal
       ? "settings"
       : getUrlAppView() || getDefaultAppView();
-    const initialUrlSettingsGroup = initialUrlSystemModal === SYSTEM_RECORDER_MODAL_ID
+    const initialUrlSettingsGroup = initialUrlSystemModal
       ? "system"
       : initialUrlView === "settings" ? getUrlSettingsGroup() : "";
     const initialUrlControlReplayTab = initialUrlView === "control" ? getUrlControlReplayTab() : "";
@@ -408,6 +429,7 @@ import { t } from "../i18n/index.js";
       state.controlReplayCustomEnd = initialUrlControlReplayCustomRange?.end || "";
     }
     if (initialUrlView === "learning") state.learningPanel = getUrlLearningPanel();
+    if (initialUrlSystemModal === ENERGY_HISTORY_IMPORT_MODAL_TOKEN) openEnergyHistoryImportLink();
     setAppView(initialUrlView, { syncMode: "replace", forceSync: true });
     if (initialUrlSystemModal === SYSTEM_RECORDER_MODAL_ID) {
       setSettingsGroup("system", { syncUrl: false });

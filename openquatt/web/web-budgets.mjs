@@ -106,7 +106,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Confirm frequency boundaries and keep partial ranges visible: +4,325 B raw / +1,170 B gzip versus dev 3d2ca639.
     // Optional boiler support during defrost (settings switch and copy in both locales):
     // +1,073 B raw versus dev 3d2ca63, measured raw 1,536,368 B (Node 24.21.0); raw headroom unchanged.
-    raw: 1_540_813,
+    // Energy-history import deep link and exporter link: +1,550 B raw / +550 B gzip versus dev c2c070fc (Node 24.14.1 on macOS).
+    // Preserve the existing 121 B raw headroom.
+    raw: 1_542_363,
     gzipBaselineCeiling: 408_085,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
