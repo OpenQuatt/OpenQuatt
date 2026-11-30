@@ -26,11 +26,13 @@ Hier staan basiskeuzes zoals Quatt Hybrid-versie, flowregeling, een aanvullende 
 
 Onder **Compressorinstellingen** kies je per warmtepomp één frequentiebereik voor verwarmen en koelen. Bij **Altijd** geldt de uitsluiting doorlopend. **Alleen tijdens stille uren** volgt het ingestelde venster en het handmatig aan- of uitzetten van de stille modus. Bij een ongeldige klok wacht het venster op tijdsynchronisatie. Met **Uit** bewaar je het bereik voor later.
 
+Sleep het bolletje vanaf **Uit** naar de bovengrens. Sleep daarna het bolletje dat bij **Uit** staat naar de ondergrens. De uitsluiting kan pas actief worden als beide grenzen zijn ingesteld. Sleep een grens terug naar **Uit** op de schuifregelaar om het hele bereik te wissen.
+
 De kaart toont welke frequenties OpenQuatt overslaat. Onder **Beschikbare standen** zie je per tijdvak hoeveel compressorstanden overblijven na toepassing van de frequentielimiet en het uitgesloten bereik. Als de uitsluiting de laatste bruikbare stand wegneemt, vraagt de web-app om bevestiging.
 
-Bij **Stille uren** kies je voor **Uit**, **Aan** (altijd actief) of **Schema** (volgt de ingestelde start- en eindtijd). Dezelfde keuze staat op het overzicht bij **Stille modus**.
+Bij **Stille uren** kies je voor **Uit**, **Aan** (altijd actief) of **Schema** (volgt de ingestelde start- en eindtijd). Dezelfde keuze staat op het overzicht bij **Stille modus**. Met **Uit** of buiten het tijdvenster bij **Schema** vervalt de stille limiet van de buitenunit en gebruikt OpenQuatt de daglimiet.
 
-Onder de frequentiesliders zie je per bedrijfsmodus de hoogste compressorstand die binnen de ingestelde Hz-limiet valt. Bij een Duo verschijnen de buitenunits apart als hun frequentietabellen voor die modus verschillen.
+Onder de frequentiesliders zie je voor verwarmen en koelen de hoogste stand binnen de ingestelde Hz-limiet. De schuif voor stille uren toont ook de limiet van de buitenunit als OpenQuatt die kan afleiden uit de firmwareversie en de frequentietabel. De getoonde stand houdt rekening met beide limieten. Bij een Duo verschijnen de buitenunits apart als hun tabellen of limieten verschillen.
 
 Bij **Quatt Hybrid-versie** staat de ingestelde generatie boven de uitgelezen generatie en firmwareversie per buitenunit. Via **Aanpassen** kun je de buitenunits opnieuw laten detecteren.
 
@@ -43,6 +45,24 @@ Bij `Elektrische ingangsgrens` stel je met `Maximale gezamenlijke netstroom` de 
 Bij `Aanvullende warmtebron` leg je eerst vast of OpenQuatt een warmtebron fysiek kan aansturen. Daarna kies je afzonderlijk voor `Hybride verwarmen bij vermogenstekort` en `Overnemen wanneer de warmtepomp niet beschikbaar is`. Overname staat standaard uit. OpenQuatt schakelt pas over nadat de warmtepompen veilig zijn gestopt en flow, aanvoertemperatuur en aansturing geldig zijn. Een korte communicatiedip telt niet als uitval.
 
 Tijdens Quick Start kan een gedetecteerde OpenTherm-ketel automatisch als **OpenTherm (OTB)** worden ingesteld. Na afronden blijft een onverwachte OpenTherm-ketel geblokkeerd totdat je de aansluiting corrigeert. Controleer daarom de getoonde aansluiting voordat je afrondt.
+
+#### Meeverwarmen tijdens ontdooien
+
+Tijdens een ontdooicyclus levert de buitenunit tijdelijk geen warmte en zakt de aanvoertemperatuur. Met `Meeverwarmen tijdens ontdooien` start OpenQuatt de aanvullende warmtebron zodra een buitenunit ontdooien meldt. Die melding komt meestal enkele minuten voordat de buitenunit werkelijk warmte gaat onttrekken, zodat de warmtebron al brandt als de dip begint.
+
+De optie belooft dat de warmtebron op tijd brandt, niet dat de aanvoertemperatuur gelijk blijft. Hoeveel de dip kleiner wordt, hangt af van het vermogen van de warmtebron. Een kleine elektrische cv-ketel van enkele kilowatts tilt de aanvoer een paar graden op en vangt de dip maar deels op; een grotere ketel kan meer.
+
+OpenQuatt vraagt eerst de aanvoertemperatuur van vlak vóór het ontdooien plus 3 °C. Elke ketel bepaalt zelf onder welke watertemperatuur hij start, en dat verschilt per type. Meldt de warmtebron via OpenTherm dat hij na 45 seconden nog niet brandt, dan verhoogt OpenQuatt het doel elke 30 seconden met 2 °C tot hij start. Daarna blijft het doel staan. Valt de vlam later weg terwijl het ketelwater nog onder het doel ligt, dan volgt hooguit één extra stap. Je hoeft hiervoor niets in te stellen. Het doel gaat in totaal hooguit 8 °C omhoog en blijft altijd minstens 3 °C onder de ingestelde maximale watertemperatuur; start de warmtebron daarbinnen niet, dan blijft het doel op die grens staan tot de hulp voor die ontdooiing eindigt en staat dat in de firmwarelog. Mag de warmtebron later in dezelfde ontdooiing alsnog starten, dan verwarmt hij tot dat doel. Door de grens onder de maximale watertemperatuur grijpt de watertemperatuurbeveiliging niet in en wordt de warmtepomp niet teruggeregeld.
+
+Dit zoeken werkt alleen met een warmtebron op OpenTherm. Een warmtebron op het relais meldt niet of hij brandt; daar schakelt OpenQuatt het relais op de aanvoertemperatuur en blijft het doel de waarde van vóór het ontdooien plus 3 °C. Tapwater gaat voor: zolang de ketel tapwater maakt, telt zijn vlam niet mee en wordt het doel niet verhoogd. Een ketel die door de bestaande startbeveiliging nog niet mag starten, bijvoorbeeld omdat hij na tapwater te heet is, krijgt geen hoger doel. Na het ontdooien loopt de hulp nog 2 minuten door. Zo krijgt ook een tweede buitenunit die kort daarna ontdooit hulp. Daarna beslist de normale hybride regeling weer zelf, volgens haar eigen voorwaarden. Per ontdooimelding is er één hulpsessie van maximaal 15 minuten. Om pendelen te voorkomen start de hulp pas als de melding 10 seconden aanhoudt, duurt een gestarte sessie minimaal 1 minuut en begint een volgende sessie op zijn vroegst 2 minuten na de vorige.
+
+Terwijl de warmtebron zelf verwarmt, en tot 5 minuten daarna, bevat de aanvoer warmte van die bron. Die temperatuur telt dan niet als waarde van vlak vóór het ontdooien. Een ontdooiing in die periode krijgt geen hulp.
+
+De hulp vereist een echte aanvoersensor na de warmtebron. Valt de aanvoermeting terug op de uitgaande temperatuur van de warmtepomp, dan blijft de hulp uit: die waarde zakt tijdens het ontdooien en ziet de warmte van de warmtebron niet.
+
+De optie staat standaard uit en werkt los van `Hybride verwarmen bij vermogenstekort`: je kunt alleen tijdens het ontdooien laten meeverwarmen terwijl hybride verwarmen uit blijft. Ze wijzigt geen andere instellingen en kost extra gas of stroom, ook in de minuten vóór het ontdooien waarin de warmtebron al brandt. Zonder de optie verandert een ontdooicyclus niets aan de aansturing van de warmtebron. De buitenunit blijft zelf eigenaar van de ontdooicyclus.
+
+Houd er rekening mee dat warmte van de aanvullende warmtebron de dagmeting van [Leren](leren.md) onderbreekt, tenzij er een aanvoersensor na de warmtebron is waargenomen. Op dagen met veel ontdooicycli kan deze optie daardoor minder bruikbare leerdagen opleveren.
 
 #### Opstarten met koud water
 
@@ -307,7 +327,9 @@ voor iedere bedrijfsconditie; controleer de flowregeling na toepassen.
 Zie [Bodemplaatverwarming](../bodemplaatverwarming.md) voor regelmethoden,
 generatieverschillen en het opslaan en opnieuw toepassen van deze instellingen.
 
-Bij `Instellingen buitenunit` staat `Ontdooien` als derde rij. Het paneel toont per buitenunit de actuele status en cyclusduur. Onder `Instellingen` staan de huidige ontdooimethode met uitleg; `Instellingen uitlezen` leest deze uit de buitenunit. Alleen methoden die de herkende buitenunit daadwerkelijk ondersteunt kunnen tijdelijk worden gekozen na bevestiging van oud→nieuw: V1 biedt 0, 1 en 3; V1.5 en de bestaande V2-profielen bieden 0, 1, 3 en 4. De teruggelezen waarde geldt als bewijs. Sensorgegevens staan ingeklapt onder `Technische metingen`. Onbekende waarden blijven leeg; lokale tellers en mogelijke eindredenen zijn geen exacte weergave van de interne ODU-regeling. Zie [defrostdiagnostiek](../defrost.md) voor de beperkingen.
+Onder **Instellingen buitenunit → Ontdooien** zie je per buitenunit de actuele status en de waargenomen cyclusduur. Kies **Instellingen uitlezen** om de huidige methode te laden. Het info-icoon naast **Ontdooimethode** legt de ondersteunde modi uit. Een wijziging vraagt om bevestiging. De buitenunit moet de gekozen methode terugmelden voordat OpenQuatt de wijziging als geslaagd toont. Met **Na herstart opnieuw toepassen** kun je die methode per buitenunit bewaren.
+
+Onder **Technische metingen** staan de buitenluchttemperatuur, de verdampertemperatuur, de verdampingstemperatuur van het koudemiddel en de compressorfrequentie. Zie [Ontdooien](../defrost.md) voor de werking van de modi en de uitleg van de metingen.
 
 `Handmatig ontdooien` vraagt na bevestiging één cyclus aan bij een reeds verwarmende buitenunit met bewezen flow. De ODU beslist over acceptatie en uitvoering. OpenQuatt bewaart deze aanvraag niet en herhaalt haar niet automatisch. Veiligheidsstops houden voorrang; na afloop hervat de actuele regeling.
 

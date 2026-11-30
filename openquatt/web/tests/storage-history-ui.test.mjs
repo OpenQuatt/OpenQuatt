@@ -5,7 +5,7 @@ globalThis.__OQ_PREVIEW__ = false;
 
 const { state } = await import("../js/src/core/state.js");
 const { handleViewAction } = await import("../js/src/features/view-actions.js");
-const { renderSettingsHistoryStorageModal, renderSettingsTrendSection } = await import("../js/src/settings/storage.js");
+const { renderSettingsEnergyHistoryImportPanel, renderSettingsHistoryStorageModal, renderSettingsTrendSection } = await import("../js/src/settings/storage.js");
 const { renderHeaderStatus, renderSystemModal } = await import("../js/src/features/header-status.js");
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 
@@ -75,6 +75,34 @@ test("advanced storage details remain open across export renders", () => {
     assert.match(html, /<details class="oq-settings-storage-advanced" open><summary data-oq-action="toggle-storage-advanced">/);
   } finally {
     Object.assign(state, previous);
+  }
+});
+
+test("history import shows both localized exporter links and handles an unsupported deep link", () => {
+  const original = {
+    entities: state.entities,
+    loadingEntities: state.loadingEntities,
+    settingsStorageImportLink: state.settingsStorageImportLink,
+  };
+  const locale = getLocale();
+  try {
+    state.loadingEntities = false;
+    state.settingsStorageImportLink = "pending";
+    for (const [language, label] of [["nl", "CiC Insights-exporter op GitHub"], ["en", "CiC Insights exporter on GitHub"]]) {
+      setLocale(language, { persist: false, applyDocument: false, notify: false });
+      state.entities = { lifetimeEnergyHistoryEnabled: { value: true } };
+      const html = renderSettingsEnergyHistoryImportPanel();
+      assert.ok(html.includes(label));
+      assert.match(html, /href="https:\/\/github\.com\/OpenQuatt\/cic-insights-exporter"/);
+      assert.match(html, /id="oq-energy-history-import-title" tabindex="-1"/);
+    }
+    state.entities = {};
+    const unavailable = renderSettingsEnergyHistoryImportPanel();
+    assert.match(unavailable, /History import is unavailable/);
+    assert.doesNotMatch(unavailable, /select-energy-history-import-file/);
+  } finally {
+    Object.assign(state, original);
+    setLocale(locale, { persist: false, applyDocument: false, notify: false });
   }
 });
 

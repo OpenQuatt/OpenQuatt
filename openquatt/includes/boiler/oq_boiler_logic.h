@@ -15,6 +15,7 @@ enum CommandSource : uint8_t {
   COMMAND_SOURCE_HEATING_CURVE = 3,
   COMMAND_SOURCE_FALLBACK = 4,
   COMMAND_SOURCE_COLD_START = 5,
+  COMMAND_SOURCE_DEFROST_ASSIST = 6,
 };
 
 enum BlockReason : uint8_t {
@@ -180,6 +181,20 @@ inline AssistSignal power_house_assist(float deficit_w, float on_threshold_w, fl
   };
 }
 
+struct FixedRelayPowerDecision {
+  bool valid;
+  bool heat_requested;
+};
+
+inline FixedRelayPowerDecision evaluate_fixed_relay_power(float requested_w, float start_w, float stop_w,
+                                                          bool output_active) {
+  if (!isfinite(requested_w) || !isfinite(start_w) || !isfinite(stop_w) || requested_w < 0.0f || stop_w < 0.0f ||
+      start_w <= stop_w) {
+    return {false, false};
+  }
+  return {true, output_active ? requested_w > stop_w : requested_w >= start_w};
+}
+
 inline AssistSignal heating_curve_assist(bool heat_request, bool hp_saturated, float target_temperature_c,
                                          float supply_temperature_c, float on_delta_c, float off_delta_c) {
   const bool temperatures_valid = !isnan(target_temperature_c) && !isnan(supply_temperature_c);
@@ -291,10 +306,17 @@ inline bool relay_must_be_off(bool opentherm_selected, bool startup_probe_active
 // CM4 fault fallback and CM100 commissioning deliberately keep their existing
 // on/off semantics: they are not normal auxiliary heat and must not change
 // meaning as a side effect of target control.
-inline bool relay_target_control_applies(uint8_t source, bool opentherm_selected) {
+inline bool relay_target_control_applies(uint8_t source, bool opentherm_selected, bool power_house_on_off = false) {
   if (opentherm_selected) return false;
-  return source == COMMAND_SOURCE_POWER_HOUSE || source == COMMAND_SOURCE_HEATING_CURVE ||
-         source == COMMAND_SOURCE_COLD_START;
+  return (source == COMMAND_SOURCE_POWER_HOUSE && !power_house_on_off) || source == COMMAND_SOURCE_HEATING_CURVE ||
+         source == COMMAND_SOURCE_COLD_START || source == COMMAND_SOURCE_DEFROST_ASSIST;
+}
+
+// Which user permission covers a CM3 assist command. The optional defrost
+// assist is its own permission, so it works without normal boiler assist and
+// normal boiler assist does not enable it.
+inline bool assist_permission_for_source(uint8_t source, bool assist_enabled, bool defrost_assist_enabled) {
+  return source == COMMAND_SOURCE_DEFROST_ASSIST ? defrost_assist_enabled : assist_enabled;
 }
 
 inline uint8_t refine_opentherm_transport_block_reason(uint8_t block_reason, bool opentherm_selected,
@@ -340,7 +362,7 @@ inline ControllerDecision evaluate(const BoilerCommand& command, const Controlle
     decision.force_off = true;
     decision.block_reason = BLOCK_FALLBACK_DISABLED;
   } else if ((command.source == COMMAND_SOURCE_POWER_HOUSE || command.source == COMMAND_SOURCE_HEATING_CURVE ||
-              command.source == COMMAND_SOURCE_COLD_START) &&
+              command.source == COMMAND_SOURCE_COLD_START || command.source == COMMAND_SOURCE_DEFROST_ASSIST) &&
              !input.assist_enabled) {
     decision.force_off = true;
     decision.block_reason = BLOCK_ASSIST_DISABLED;
