@@ -1489,6 +1489,8 @@ export default {
     phouseKicker: "Power House",
     phouseTitle: "Power House",
     phouseCopy: "Met deze waarden schat OpenQuatt hoeveel warmte je woning nodig heeft. Heb je deze gegevens van Quatt, dan kun je ze hier als startpunt gebruiken.",
+    defrostRecoveryTitle: "Warmte inhalen na ontdooien",
+    defrostRecoveryCopy: "Draaiende warmtepompen kunnen tijdelijk extra warmte leveren zolang de kamer onder de gewenste temperatuur zit.",
     sectionGroup: "Regeling",
     sectionTitle: "Verwarmingsstrategie",
     sectionCopy: "Kies hier hoe OpenQuatt je verwarming regelt. De instellingen hieronder passen zich automatisch aan.",
