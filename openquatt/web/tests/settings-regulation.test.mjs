@@ -1319,6 +1319,38 @@ test("Een oudere CM-poll kan een latere bevestiging na antwoordverlies niet over
   }
 });
 
+test("Een verse CM-status heft onzekerheid op, ook bij een andere stand", async () => {
+  const requested = "Force CM1 (10 min)";
+  const choices = ["Auto", "Force CM1", "Force CM98", requested];
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const [previous, actual] of [["Auto", "Auto"], [requested, "Auto"], ["Auto", "Force CM98"]]) {
+      resetSettingsState({ controlModeOverride: { value: previous, option: choices } });
+      state.unconfirmedControlModeOverride = requested;
+      let received = "";
+      globalThis.fetch = async () => ({
+        ok: true, json: async () => ({ entities: { controlModeOverride: { state: received } }, missing: [] }),
+      });
+
+      await refreshEntities(["controlModeOverride"]);
+      assert.equal(state.unconfirmedControlModeOverride, requested);
+
+      received = actual;
+      await refreshEntities(["controlModeOverride"]);
+      assert.equal(state.entities.controlModeOverride.value, actual);
+      assert.equal(state.unconfirmedControlModeOverride, "");
+      if (actual === "Auto") assert.equal(renderControlModeOverrideBanner(), "");
+      else assert.match(renderControlModeOverrideBanner(), /Testmodus actief/);
+
+      handleSystemAction("open-control-mode-override-confirm", { dataset: { controlModeOption: "Force CM1" } });
+      assert.equal(state.systemModal, "control-mode-override-confirm");
+      handleSystemAction("close-system-modal", {});
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Een expliciet geweigerde CM-override laat de bevestigde toestand staan", async () => {
   const option = "Force CM0 (until Auto)";
   resetSettingsState({ controlModeOverride: { value: "Auto", option: ["Auto", "Force CM0", option] } });

@@ -1176,7 +1176,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
             const value = incoming?.value ?? incoming?.state;
             if (typeof value !== "string" || !value) return;
             appliedOverrideRead = overrideRead;
-            if (state.unconfirmedControlModeOverride === value) state.unconfirmedControlModeOverride = "";
+            state.unconfirmedControlModeOverride = "";
             incoming = { ...incoming, value, state: value };
           }
           state.entities[key] = mergeEntityPayload(key, state.entities[key], incoming);
