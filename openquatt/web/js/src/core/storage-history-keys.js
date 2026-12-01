@@ -11,6 +11,12 @@ export const SETTINGS_STORAGE_KEYS = [
   "lifetimeEnergyHistoryClear",
 ];
 
+export const LEARNING_STORAGE_KEYS = [
+  "houseLearningEnabled",
+  "measurementArchiveEnabled",
+  "measurementArchiveStatus",
+];
+
 export const TREND_HISTORY_VIEW_KEYS = [
   "trendHistoryEnabled",
   "trendHistoryFlashEnabled",

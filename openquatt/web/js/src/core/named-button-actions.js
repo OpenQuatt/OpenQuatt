@@ -1,6 +1,9 @@
+import { requestConfirmation } from "./confirmation.js";
 import { INSTALLATION_MONITORING_STATE_KEYS } from "./config.js";
 import { getEntityValue, hasEntity } from "./entity-store.js";
 import { triggerIncidentAction, triggerNamedButton, triggerNamedButtonGroup } from "./entity-write-actions.js";
+import { getOduPowerCycleConfirmationKey } from "./incident-monitoring.js";
+import { render } from "./render-scheduler.js";
 import { normalizeDetectedOduGeneration, ODU_CUSTOMER_MODEL_CODE_KEYS, ODU_FIRMWARE_KEYS, ODU_GENERATION_DETECT_KEYS, ODU_GENERATION_KEYS, ODU_GENERATION_VARIANT_KEYS } from "./odu-generation.js";
 import { state } from "./state.js";
 import { t } from "../i18n/index.js";
@@ -202,12 +205,30 @@ function triggerOduGenerationDetection(detectKeys) {
       ? "start_failure_retry"
       : "confirm_odu_power_cycle";
     if (kind === "confirm_odu_power_cycle") {
-      const confirmed = window.confirm(
-        t("oduDetect.powerCycleConfirm", { hp: hpIndex }),
+      const getCurrentKey = () => getOduPowerCycleConfirmationKey(
+        state.incidentMonitoringSnapshot?.heatPumps?.find((heatPump) => heatPump.index === hpIndex),
       );
-      if (!confirmed) return true;
+      const canConfirm = () => !state.incidentMonitoringError && state.incidentMonitoringFailureCount === 0
+        && !state.incidentAction?.pending;
+      const offeredKey = getCurrentKey();
+      if (!offeredKey || !canConfirm()) return true;
+      const options = { hp: hpIndex };
+      void requestConfirmation({
+        title: t("oduDetect.powerCycleConfirm", options),
+        copy: t("oduDetect.powerCycleConfirmCopy", options),
+        confirmLabel: t("oduDetect.powerCycleConfirmAction"),
+      }, button).then((confirmed) => {
+        if (!confirmed) return;
+        if (!canConfirm() || getCurrentKey() !== offeredKey) {
+          state.controlError = t("oduDetect.powerCycleConfirmChanged", options);
+          render();
+          return;
+        }
+        return triggerIncidentAction(hpIndex, kind);
+      });
+    } else {
+      void triggerIncidentAction(hpIndex, kind);
     }
-    void triggerIncidentAction(hpIndex, kind);
     return true;
   }
   if (action === "press-odu-generation-detect-all") {

@@ -223,7 +223,7 @@ import { t } from "../i18n/index.js";
     state.nativeOpen = false;
     state.systemModal = "history-storage";
     state.settingsStoragePage = "energy";
-    state.settingsStorageAdvancedOpen = true;
+    state.settingsStorageFilesOpen = true;
     state.settingsStorageImportLink = "pending";
   }
 

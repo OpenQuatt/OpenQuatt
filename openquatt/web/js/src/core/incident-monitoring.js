@@ -342,6 +342,15 @@ function normalizeIncident(raw, subject) {
   };
 }
 
+export function getOduPowerCycleConfirmationKey(heatPump) {
+  return (heatPump?.incidents || []).filter((incident) => (
+    !incident.active && !incident.recovering && incident.latched && !incident.acknowledged
+      && incident.recoveryCondition === "confirmed_odu_power_cycle"
+  )).map(({ id, occurrenceCount, firstSeenMs, lastSeenMs }) => (
+    `${id}:${occurrenceCount}:${firstSeenMs}:${lastSeenMs}`
+  )).sort().join("|");
+}
+
 function normalizeHeatPump(raw) {
   if (!isObject(raw)) return null;
   const index = normalizeInteger(raw.index);

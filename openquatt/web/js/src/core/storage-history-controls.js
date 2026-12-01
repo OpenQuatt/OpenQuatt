@@ -2,6 +2,7 @@ let storageHistoryControls = {};
 
 export function setStorageHistoryControls(controls = {}) {
   storageHistoryControls = {
+    refreshDecisionLogStorageMetadata: typeof controls.refreshDecisionLogStorageMetadata === "function" ? controls.refreshDecisionLogStorageMetadata : null,
     refreshEnergyHistoryData: typeof controls.refreshEnergyHistoryData === "function" ? controls.refreshEnergyHistoryData : null,
     refreshSettingsStorageState: typeof controls.refreshSettingsStorageState === "function" ? controls.refreshSettingsStorageState : null,
     refreshTrendHistoryData: typeof controls.refreshTrendHistoryData === "function" ? controls.refreshTrendHistoryData : null,
@@ -15,6 +16,12 @@ export function setStorageHistoryControls(controls = {}) {
 export function shouldRefreshSettingsStorageForCurrentSurface() {
   return storageHistoryControls.shouldRefreshSettingsStorageForCurrentSurface
     ? storageHistoryControls.shouldRefreshSettingsStorageForCurrentSurface()
+    : false;
+}
+
+export async function refreshDecisionLogStorageMetadata(options = {}) {
+  return storageHistoryControls.refreshDecisionLogStorageMetadata
+    ? storageHistoryControls.refreshDecisionLogStorageMetadata(options)
     : false;
 }
 

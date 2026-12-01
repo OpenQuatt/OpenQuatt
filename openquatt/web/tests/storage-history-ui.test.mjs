@@ -3,16 +3,21 @@ import test from "node:test";
 
 globalThis.__OQ_PREVIEW__ = false;
 
+const { renderPendingConfirmation, resolveConfirmation } = await import("../js/src/core/confirmation.js");
 const { state } = await import("../js/src/core/state.js");
+const { getInitialPrimeKeys } = await import("../js/src/core/entity-sync.js");
 const { handleViewAction } = await import("../js/src/features/view-actions.js");
+const { handleStorageHistoryAction, importEnergyHistoryRecords } = await import("../js/src/features/storage-history.js");
 const { renderSettingsEnergyHistoryImportPanel, renderSettingsHistoryStorageModal, renderSettingsTrendSection } = await import("../js/src/settings/storage.js");
 const { renderHeaderStatus, renderSystemModal } = await import("../js/src/features/header-status.js");
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 
-test("system storage and overlays render with enabled decision history in both languages", () => {
+test("system storage separates missing, empty and paused decision history in both languages", () => {
   const previous = {
     entities: state.entities,
     decisionLogStorageMetadata: state.decisionLogStorageMetadata,
+    decisionLogStorageMetadataError: state.decisionLogStorageMetadataError,
+    decisionLogStorageMetadataSignature: state.decisionLogStorageMetadataSignature,
     interfacePanelOpen: state.interfacePanelOpen,
     systemModal: state.systemModal,
   };
@@ -20,12 +25,25 @@ test("system storage and overlays render with enabled decision history in both l
   try {
     for (const language of ["nl", "en"]) {
       setLocale(language, { persist: false, applyDocument: false, notify: false });
-      for (const metadata of [null, { storedEvents: 42 }]) {
-        state.entities = { decisionLogHistoryEnabled: { value: true } };
+      const loading = language === "nl" ? "Laden" : "Loading";
+      const error = language === "nl" ? "Niet geladen" : "Not loaded";
+      const none = language === "nl" ? "Nog geen historie" : "No history yet";
+      const paused = language === "nl" ? "Nieuwe opslag uit" : "New data not saved";
+      state.entities = { decisionLogHistoryEnabled: { value: false } };
+      for (const [metadata, signature, metadataError, label] of [
+        [null, "", "", loading],
+        [null, "", "HTTP 503", error],
+        [{ available: true, storedEvents: 0 }, "empty", "", none],
+        [{ available: true, storedEvents: 42 }, "stored", "", "42"],
+      ]) {
         state.decisionLogStorageMetadata = metadata;
+        state.decisionLogStorageMetadataError = metadataError;
+        state.decisionLogStorageMetadataSignature = signature;
         const html = renderSettingsTrendSection();
-        assert.match(html, /open-history-storage-modal/);
-        if (metadata) assert.match(html, /42/);
+        assert.match(html, /data-oq-action="open-storage-decision-log"/);
+        assert.doesNotMatch(html, /open-history-storage-modal|open-storage-energy|open-storage-diagnosis/);
+        assert.ok(html.includes(label));
+        assert.ok(html.includes(paused));
         state.interfacePanelOpen = true;
         assert.match(renderHeaderStatus(), /toggle-interface-panel/);
         state.systemModal = "history-storage";
@@ -38,42 +56,140 @@ test("system storage and overlays render with enabled decision history in both l
   }
 });
 
-test("advanced storage details remain open across export renders", () => {
+test("system storage opens compact learning dialogs and keeps locked archives read-only", () => {
   const previous = {
-    energyHistoryExportBusy: state.energyHistoryExportBusy,
+    appView: state.appView,
+    busyAction: state.busyAction,
     entities: state.entities,
-    settingsStorageAdvancedOpen: state.settingsStorageAdvancedOpen,
+    houseLearningReset: state.houseLearningReset,
+    loadingEntities: state.loadingEntities,
+    settingsGroup: state.settingsGroup,
     settingsStoragePage: state.settingsStoragePage,
   };
+  const locale = getLocale();
+  try {
+    state.appView = "settings";
+    state.busyAction = "";
+    state.houseLearningReset = "";
+    state.loadingEntities = false;
+    state.settingsGroup = "system";
+    state.settingsStoragePage = "overview";
+    setLocale("nl", { persist: false, applyDocument: false, notify: false });
+    const keys = ["houseLearningEnabled", "measurementArchiveEnabled", "measurementArchiveStatus"];
+    assert.ok(keys.every((key) => getInitialPrimeKeys().includes(key)));
+
+    state.entities = { lifetimeEnergyHistoryEnabled: { value: true } };
+    assert.doesNotMatch(renderSettingsTrendSection(), /open-storage-(learning-data|measurement-archive)/);
+
+    Object.assign(state.entities, {
+      houseLearningEnabled: { value: false },
+      measurementArchiveEnabled: { value: false },
+      measurementArchiveStatus: { value: "off|1700000000|1700000300|2" },
+    });
+    let markup = renderSettingsTrendSection();
+    assert.match(markup, /aria-haspopup="dialog" data-oq-action="open-storage-learning-data"/);
+    assert.match(markup, /aria-haspopup="dialog" data-oq-action="open-storage-measurement-archive"/);
+    assert.match(markup, /Passief leren uit/);
+    assert.match(markup, /2 meetblokken/);
+    assert.match(markup, /Opname uit/);
+    assert.doesNotMatch(markup, /data-learning-target/);
+    assert.doesNotMatch(renderSettingsHistoryStorageModal(), /open-storage-(learning-data|measurement-archive)/);
+
+    state.settingsStoragePage = "learning-data";
+    let dialog = renderSettingsHistoryStorageModal();
+    assert.match(dialog, /role="dialog"/);
+    assert.match(dialog, /data-oq-storage-page="learning-data"/);
+    assert.match(dialog, /data-control-key="houseLearningEnabled"/);
+    assert.match(dialog, /href="\?view=learning&amp;section=diagnostics"/);
+    assert.match(dialog, /data-learning-target="learning-data"/);
+    assert.doesNotMatch(dialog, /data-control-key="houseLearningEnabled"[^>]*disabled/);
+    state.houseLearningReset = "pending";
+    assert.match(renderSettingsHistoryStorageModal(), /data-control-key="houseLearningEnabled"[^>]*disabled/);
+
+    state.settingsStoragePage = "measurement-archive";
+    dialog = renderSettingsHistoryStorageModal();
+    assert.match(dialog, /Bewaarde periode/);
+    assert.match(dialog, /data-learning-target="measurement-archive-data"/);
+    assert.match(dialog, /data-control-key="measurementArchiveEnabled"/);
+    assert.doesNotMatch(dialog, /data-control-key="measurementArchiveEnabled"[^>]*disabled/);
+
+    state.entities.measurementArchiveStatus = { value: "archive_unlinked|0|0|0" };
+    assert.match(renderSettingsTrendSection(), /Oude opname afgeschermd/);
+    dialog = renderSettingsHistoryStorageModal();
+    assert.match(dialog, /Oude opname afgeschermd/);
+    assert.match(dialog, /De opname-instelling ontbreekt/);
+    assert.match(dialog, /data-control-key="measurementArchiveEnabled"[^>]*data-oq-switch-blocked[^>]*disabled/);
+    assert.match(dialog, /aria-describedby="oq-storage-measurementArchiveEnabled-reason"/);
+    assert.match(dialog, />Geblokkeerd<\/span>/);
+    assert.doesNotMatch(dialog, /Nog geen meetblokken/);
+
+    state.entities.measurementArchiveStatus = { value: "off|0|0|0" };
+    setLocale("en", { persist: false, applyDocument: false, notify: false });
+    assert.match(renderSettingsHistoryStorageModal(), /No measurement blocks yet/);
+  } finally {
+    Object.assign(state, previous);
+    setLocale(locale, { persist: false, applyDocument: false, notify: false });
+  }
+});
+
+test("energy file actions preserve their disclosure state and clear requires known records", async () => {
+  const previous = {
+    entities: state.entities,
+    settingsStoragePage: state.settingsStoragePage,
+    energyHistoryRaw: state.energyHistoryRaw,
+    settingsStorageFilesOpen: state.settingsStorageFilesOpen,
+    loadingEntities: state.loadingEntities,
+    root: state.root,
+    energyHistoryImportBusy: state.energyHistoryImportBusy,
+  };
+  const locale = getLocale();
 
   try {
     state.entities = {
       lifetimeEnergyHistoryEnabled: { value: true },
+      lifetimeEnergyHistoryClear: { value: "" },
+      lifetimeEnergyHourRetention: { value: "180 dagen", options: ["30 dagen", "180 dagen"] },
     };
     state.settingsStoragePage = "energy";
-    state.settingsStorageAdvancedOpen = false;
+    state.settingsStorageFilesOpen = false;
+    state.loadingEntities = false;
+    state.energyHistoryRaw = "";
+    state.root = {};
+    const triggerNamedButton = () => assert.fail("Unconfirmed clear reached the device");
 
-    let prevented = false;
-    const button = {
-      closest(selector) {
-        assert.equal(selector, ".oq-settings-storage-advanced");
-        return { hasAttribute: () => false };
-      },
-    };
-    const event = {
-      preventDefault() {
-        prevented = true;
-      },
-    };
+    let html = renderSettingsHistoryStorageModal();
+    assert.match(html, /id="oq-history-storage-energy-title"/);
+    assert.match(html, /<details class="oq-settings-storage-files">/);
+    assert.match(html, /Importeren en exporteren/);
+    const summaryButton = { closest: () => ({ hasAttribute: () => false }) };
+    assert.equal(handleViewAction("toggle-storage-files", summaryButton, { preventDefault() {} }), true);
+    assert.match(html, /id="oq-energy-history-import-title" tabindex="-1"/);
+    assert.match(html, /aria-label="Gegevens voor export"/);
+    assert.match(html, /data-oq-action="clear-lifetime-energy-history"\s+aria-label="Energiehistorie wissen…"\s+disabled/);
+    handleStorageHistoryAction("clear-lifetime-energy-history", { triggerNamedButton });
+    assert.equal(renderPendingConfirmation(), "");
 
-    assert.equal(handleViewAction("toggle-storage-advanced", button, event), true);
-    assert.equal(prevented, true);
-    assert.equal(state.settingsStorageAdvancedOpen, true);
+    state.energyHistoryRaw = "@bounds|0|0|0|2|20261129|20261130";
+    html = renderSettingsHistoryStorageModal();
+    assert.match(html, /2 dagen uurgegevens/);
+    assert.match(html, /<details class="oq-settings-storage-files" open>/);
+    assert.doesNotMatch(html, /data-oq-action="clear-lifetime-energy-history"\s+aria-label="Energiehistorie wissen…"\s+disabled/);
+    handleStorageHistoryAction("clear-lifetime-energy-history", { triggerNamedButton });
+    assert.match(renderPendingConfirmation(), /dagtotalen en uurgegevens.+vandaag/);
+    assert.equal(resolveConfirmation(false), true);
+    await Promise.resolve();
 
-    state.energyHistoryExportBusy = true;
-    const html = renderSettingsHistoryStorageModal();
-    assert.match(html, /<details class="oq-settings-storage-advanced" open><summary data-oq-action="toggle-storage-advanced">/);
+    handleStorageHistoryAction("clear-lifetime-energy-history", { triggerNamedButton });
+    state.energyHistoryImportBusy = true;
+    assert.equal(resolveConfirmation(true), true);
+    await Promise.resolve();
+
+    setLocale("en", { persist: false, applyDocument: false, notify: false });
+    html = renderSettingsHistoryStorageModal();
+    assert.match(html, /value="180 dagen" selected>180 days</);
   } finally {
+    resolveConfirmation(false);
+    setLocale(locale, { persist: false, applyDocument: false, notify: false });
     Object.assign(state, previous);
   }
 });
@@ -106,34 +222,57 @@ test("history import shows both localized exporter links and handles an unsuppor
   }
 });
 
-test("diagnosis storage details expose full flush and index timing", () => {
-  const previous = {
-    entities: state.entities,
-    settingsStoragePage: state.settingsStoragePage,
-    trendHistoryMetadata: state.trendHistoryMetadata,
-    trendHistoryMetadataSignature: state.trendHistoryMetadataSignature,
-  };
+test("all storage dialogs share the summary, settings and actions without technical counters", () => {
+  const keys = ["entities", "settingsStoragePage", "trendHistoryMetadata", "trendHistoryMetadataSignature",
+    "decisionLogStorageMetadata", "decisionLogStorageMetadataSignature", "energyHistoryRaw", "loadingEntities"];
+  const previous = Object.fromEntries(keys.map((key) => [key, state[key]]));
 
   try {
+    state.loadingEntities = false;
     state.entities = {
       trendHistoryEnabled: { value: true },
       trendHistoryFlashEnabled: { value: true },
+      trendHistoryFlush: { value: "" },
+      decisionLogHistoryEnabled: { value: true },
+      decisionLogHistoryFlush: { value: "" },
+      lifetimeEnergyHistoryEnabled: { value: true },
+      lifetimeEnergyHistoryCapture: { value: "" },
     };
-    state.settingsStoragePage = "diagnosis";
     state.trendHistoryMetadataSignature = "test";
     state.trendHistoryMetadata = {
-      available: "30 dagen",
+      available: "Opgeslagen in flash: 28,2 dagen",
+      lastFlush: "01-12 11:57",
       maxEraseDurationMs: 3,
       maxFlushDurationMs: 6,
-      maxIndexUpdateDurationMs: 2,
-      maxWriteDurationMs: 2,
     };
+    state.decisionLogStorageMetadataSignature = "test";
+    state.decisionLogStorageMetadata = { available: true, storedEvents: 14, retentionDays: 7 };
+    state.energyHistoryRaw = "@bounds|9|20261121|20261129|0|0|0";
 
-    const html = renderSettingsHistoryStorageModal();
-    assert.match(html, /Langste volledige opslagactie<\/span>\s*<strong>6 ms<\/strong>/);
-    assert.match(html, /Langste flashwrite<\/span>\s*<strong>2 ms<\/strong>/);
-    assert.match(html, /Langste index-update<\/span>\s*<strong>2 ms<\/strong>/);
+    for (const [page, saved, action] of [
+      ["diagnosis", "28,2 dagen", "Nu opslaan"],
+      ["decision-log", "14 gebeurtenissen", "Nu opslaan"],
+      ["energy", "9 dagen", "Vandaag opslaan"],
+    ]) {
+      state.settingsStoragePage = page;
+      const html = renderSettingsHistoryStorageModal();
+      assert.match(html, /<dt>Bewaard<\/dt>[\s\S]*<dt>Laatst opgeslagen<\/dt>[\s\S]*<h3>Bewaarinstellingen<\/h3>[\s\S]*<h3>Acties<\/h3>/);
+      assert.ok(html.includes(saved));
+      assert.ok(html.includes(action), `Missing ${action} in ${page}`);
+      assert.doesNotMatch(html, /Opslagdetails|Langste volledige opslagactie|Flashfouten|Opgeslagen in flash/);
+      if (page === "diagnosis") assert.match(html, /Laatst opgeslagen<\/dt><dd>01-12 11:57/);
+      else assert.match(html, /Laatst opgeslagen<\/dt><dd>—/);
+    }
   } finally {
     Object.assign(state, previous);
   }
+});
+
+test("import of energy history cannot interrupt an active clear", async (t) => {
+  const { busyAction, energyHistoryImportError } = state;
+  t.after(() => Object.assign(state, { busyAction, energyHistoryImportError }));
+  state.busyAction = "lifetimeEnergyHistoryClear";
+  state.energyHistoryImportError = "";
+  await importEnergyHistoryRecords();
+  assert.equal(state.energyHistoryImportError, "");
 });

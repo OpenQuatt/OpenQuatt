@@ -5,6 +5,7 @@ import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
 import { hasEntity } from "./app-shared.js";
 import { ENTITY_DEFS } from "./config.js";
 import { refreshEntities } from "./entity-sync.js";
+import { handleConfirmationClick, handleConfirmationKeyDown, requestConfirmation } from "./confirmation.js";
 import { getInputDraftValue } from "./control-drafts.js";
 import { reportUnknownAction } from "./action-router.js";
 import { commitQuickStartStrategySelection, handleControlAction } from "./control-actions.js";
@@ -34,6 +35,7 @@ import { handleSecurityAction, stopLoginAuthStatusPolling } from "../features/se
 import { clearSettingsBackupDraft, handleSettingsBackupFileSelection, handleStorageHistoryAction, normalizeEnergyHistoryExportMode } from "../features/storage-history.js";
 import { handleSystemAction } from "../features/system-actions.js";
 import { syncUrlAppView } from "./navigation.js";
+import { handleModalKeyNavigation } from "./modal-shell.js";
 import { handleShellAction } from "../features/shell-actions.js";
 import { handleViewAction } from "../features/view-actions.js";
 import { handleWebServerLogAction } from "../features/webserver-logs.js";
@@ -58,7 +60,7 @@ const actionDelegates = [
   handleOduSettingsAction,
   handleSecurityAction,
   handleMqttAction,
-  (action) => handleStorageHistoryAction(action, { triggerNamedButton }),
+  (action, launcher) => handleStorageHistoryAction(action, { triggerNamedButton, launcher }),
   handleFirmwareAction,
   handleControlAction,
   handleWebServerLogAction,
@@ -410,6 +412,9 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleKeyDown(event) {
+    if (handleConfirmationKeyDown(event)) return;
+    if (handleModalKeyNavigation(event, "[data-oq-history-storage-scroller]",
+      () => handleSystemAction("close-system-modal"))) return;
     if (handleWeatherChartKeyDown(event)) return;
     if (handlePerformanceTelemetryPromptKeyDown(event)) return;
     if (event.key === "Enter" && event.target.type === "time") {
@@ -465,7 +470,7 @@ function updateFrequencyRangeControl(input) {
     }
   }
 
-  export function handleChange(event) {
+  export async function handleChange(event) {
     if (event.target.matches?.("[data-oq-house-capacity-supply]")) {
       changeHouseCapacitySupply(event.target);
       return;
@@ -550,9 +555,25 @@ function updateFrequencyRangeControl(input) {
       if (event.target.dataset.oqRangeRole && Number(value) > 0) {
         return commitFrequencyRangeBoundary(field, value);
       }
-      const invalid = setting === "Scope" && value !== "Off" && getFrequencyExclusionModel(hp).invalidRange;
-      const warning = getFrequencyExclusionSaveWarning(hp, { [setting]: value });
-      if (invalid || (warning && !window.confirm(warning))) {
+      const edits = { [setting]: value };
+      const current = getFrequencyExclusionModel(hp);
+      const invalid = setting === "Scope" && value !== "Off" && current.invalidRange;
+      const warning = getFrequencyExclusionSaveWarning(hp, edits);
+      let approved = !invalid;
+      if (approved && warning) {
+        approved = await requestConfirmation({
+          title: t("frequencyExclusion.confirmTitle"),
+          copy: warning,
+          confirmLabel: t("common.save"),
+        }, event.target);
+        if (approved && (state.savingFrequencyRange || state.busyAction || state.settingsBackupBusy
+          || JSON.stringify(getFrequencyExclusionModel(hp)) !== JSON.stringify(current)
+          || getFrequencyExclusionSaveWarning(hp, edits) !== warning)) {
+          state.controlError = t("actions.frequencyRangeChanged");
+          approved = false;
+        }
+      }
+      if (!approved) {
         if (invalid) state.controlError = t("settingsControls.invalidRange");
         delete state.drafts[field];
         delete state.inputDrafts[field];
@@ -624,6 +645,7 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleClick(event) {
+    if (handleConfirmationClick(event)) return;
     const localeButton = event.target.closest("[data-oq-locale]");
     if (localeButton) {
       setLocale(localeButton.dataset.oqLocale);
@@ -673,6 +695,10 @@ function updateFrequencyRangeControl(input) {
         shouldRender = true;
       }
       if (modalBackdrop && event.target === modalBackdrop) {
+        if (modalBackdrop.querySelector("[data-oq-history-storage-scroller]")) {
+          handleSystemAction("close-system-modal");
+          return;
+        }
         if (state.systemModal === "performance-telemetry-prompt") {
           handlePerformanceTelemetryPromptAction("defer-performance-telemetry-prompt");
           return;

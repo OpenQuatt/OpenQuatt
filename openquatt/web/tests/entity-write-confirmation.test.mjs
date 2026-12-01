@@ -12,6 +12,9 @@ globalThis.window = {
 
 const { state } = await import("../js/src/core/state.js");
 const { refreshEntities, startEntityWriteAction } = await import("../js/src/core/entity-sync.js");
+const { renderPendingConfirmation, resolveConfirmation } = await import("../js/src/core/confirmation.js");
+const { handleNamedButtonAction } = await import("../js/src/core/named-button-actions.js");
+const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
 const { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitSwitch, commitText } = await import("../js/src/core/entity-write-actions.js");
 const { patchLearningDom } = await import("../js/src/core/view-patch-controls.js");
 const { renderLearningView } = await import("../js/src/views/learning.js");
@@ -292,15 +295,47 @@ test("de waarschuwing voor de laatste compressorstand gebruikt de actuele daglim
   device.extra.hp1AutomaticFrequencies = { value: "45,50|45,50" };
   device.extra.dayMaxHz = { value: 45 };
   state.entities.dayMaxHz = { value: 90 };
-  const confirm = t.mock.fn(() => false);
-  window.confirm = confirm;
-  try {
-    assert.equal(await device.save(0, 45), false);
-    assert.match(confirm.mock.calls[0].arguments[0], /verwarmen \(overdag\)/);
-    assert.deepEqual(device.writes, []);
-  } finally {
-    delete window.confirm;
-  }
+  const root = state.root;
+  t.after(() => {
+    resolveConfirmation(false);
+    setRenderCallback(null);
+    state.root = root;
+  });
+  state.root = {};
+  let confirmation = "";
+  setRenderCallback(() => {
+    const markup = renderPendingConfirmation();
+    if (markup) {
+      confirmation = markup;
+      resolveConfirmation(false);
+    }
+  });
+  assert.equal(await device.save(0, 45), false);
+  assert.match(confirmation, /verwarmen \(overdag\)/);
+  assert.deepEqual(device.writes, []);
+});
+
+test("een gewijzigde frequentiegrens vervalt terwijl de bevestiging openstaat", async t => {
+  const values = [0, 45, "Always"];
+  const device = frequencyDevice(t, values);
+  device.extra.hp1AutomaticFrequencies = { value: "45,50|45,50" };
+  device.extra.dayMaxHz = { value: 45 };
+  const root = state.root;
+  t.after(() => {
+    resolveConfirmation(false);
+    setRenderCallback(null);
+    state.root = root;
+  });
+  state.root = {};
+  setRenderCallback(() => {
+    if (renderPendingConfirmation()) {
+      values[1] = 50;
+      resolveConfirmation(true);
+    }
+  });
+  assert.equal(await device.save(0, 45), false);
+  assert.deepEqual(device.writes, []);
+  assert.match(state.controlError, /ondertussen gewijzigd/);
 });
 
 test("leerschakelaar bevestigt een trage verse bulkbody en schrijft eenmaal", async t => {
@@ -712,4 +747,43 @@ test("achtergrondsync toont Leren-meldingen als toast zonder focus of de omringe
 test("ontbrekende lokale bannercontainer vraagt de bestaande volledige renderfallback", () => {
   state.root = { querySelector: () => null };
   assert.equal(patchLearningDom(), false);
+});
+
+test("ODU power-cycle confirmation requires the same incident and a readable status", async (t) => {
+  const { incidentMonitoringSnapshot, incidentMonitoringError, incidentMonitoringFailureCount,
+    incidentAction, controlError, root, nativeOpen, deviceReconnectMode } = state;
+  t.after(() => {
+    resolveConfirmation(false);
+    Object.assign(state, { incidentMonitoringSnapshot, incidentMonitoringError, incidentMonitoringFailureCount,
+      incidentAction, controlError, root, nativeOpen, deviceReconnectMode });
+  });
+  state.root = {};
+  state.nativeOpen = false;
+  state.deviceReconnectMode = "";
+  state.incidentAction = null;
+  state.incidentMonitoringError = "";
+  state.incidentMonitoringFailureCount = 0;
+  const incident = {
+    id: "195", latched: true, recoveryCondition: "confirmed_odu_power_cycle",
+    occurrenceCount: 1, firstSeenMs: 2000, lastSeenMs: 4000,
+  };
+  const snapshot = { heatPumps: [{ index: 1, incidents: [incident] }] };
+  const launcher = { dataset: { oqHpIndex: "1" } };
+  state.incidentMonitoringSnapshot = snapshot;
+  const fetchRequest = t.mock.method(globalThis, "fetch", async () => { assert.fail("stale confirmation posted"); });
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.ok(renderPendingConfirmation());
+  state.incidentMonitoringSnapshot = { heatPumps: [{ index: 1, incidents: [{ ...incident, occurrenceCount: 2, lastSeenMs: 6000 }] }] };
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  assert.ok(state.controlError.includes("HP1"));
+  state.incidentMonitoringSnapshot = snapshot;
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.ok(renderPendingConfirmation());
+  state.incidentMonitoringFailureCount = 1;
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.equal(renderPendingConfirmation(), "");
+  assert.equal(fetchRequest.mock.callCount(), 0);
 });
