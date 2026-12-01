@@ -1490,7 +1490,7 @@
   ];
   export const AUTOMATIC_FREQUENCY_TABLE_KEYS = ["hp1AutomaticFrequencies", "hp2AutomaticFrequencies"];
   export const FREQUENCY_EXCLUSION_STATE_KEYS = [...AUTOMATIC_FREQUENCY_TABLE_KEYS, "silentActive", "silentStatus"];
-  export const COMPRESSOR_SETTING_KEYS = ["minRuntime", "hpOperationMode", "hpOperationStopStatus", ...EXCLUDED_FREQUENCY_KEYS];
+  export const COMPRESSOR_SETTING_KEYS = ["minRuntime", ...EXCLUDED_FREQUENCY_KEYS];
   // Restore order: gate, thresholds and run-on first, the function last, so a backup
   // restore cannot energize the relay with stale gate settings in between.
   export const AUX_RELAY_SETTING_KEYS = ["auxWaitForSupplyTemp", "auxHeatingStartTemp", "auxCoolingStartTemp", "auxTempHysteresis", "auxRunOnTime", "auxRunOnMode", "auxRelayFunction"];
@@ -2229,6 +2229,8 @@
     ...WARMUP_SETTING_KEYS,
     ...WARMUP_STATE_KEYS,
     ...CURVE_SETTING_KEYS,
+    "hpOperationMode",
+    "hpOperationStopStatus",
     ...COMPRESSOR_SETTING_KEYS,
     ...FREQUENCY_EXCLUSION_STATE_KEYS,
     ...SILENT_SETTING_KEYS,

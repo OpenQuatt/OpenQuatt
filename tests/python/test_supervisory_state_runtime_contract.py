@@ -77,8 +77,13 @@ class SupervisoryStateRuntimeContractTest(unittest.TestCase):
         # earlier sample, so a recovered HP cannot release on a pre-loss
         # measurement.
         self.assertIn("cold_start_required_set(", RUNTIME)
-        self.assertIn("get_outputs(1).available_for_start", RUNTIME)
-        self.assertIn("get_outputs(2).available_for_start", RUNTIME)
+        for hp in (1, 2):
+            self.assertIn(f"const auto hp{hp}_incidents = id(oq_incident_manager).get_outputs({hp});", RUNTIME)
+            self.assertRegex(
+                RUNTIME,
+                rf"const bool hp{hp}_cold_start_required\s*=\s*"
+                rf"oq_hp_operation::allows\({hp}U\) && hp{hp}_incidents\.available_for_start;",
+            )
         self.assertIn("cold_start_required_added(", RUNTIME)
         self.assertIn("id(oq_cold_start_sample_after_ms) = flow_ok ? now_ms : 0;", RUNTIME)
         self.assertIn("probe_allowed && hp1_cold_start_required", RUNTIME)

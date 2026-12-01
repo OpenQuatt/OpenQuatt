@@ -48,6 +48,7 @@ class LowflowDefrostRuntimeTest(unittest.TestCase):
 #include "openquatt/includes/incidents/oq_hp_incident_engine.h"
 #define OQ_TOPOLOGY_DUO 1
 #include "openquatt/includes/sources/oq_source_receipt_runtime.h"
+#include "openquatt/includes/control/oq_hp_operation.h"
 // This regression exercises the established safety chain after ordinary boot.
 // Active boot acquisition is executed in oq_compressor_command_runtime_test.
 namespace oq_boot_resume_runtime {
@@ -64,6 +65,12 @@ int oq_cooling_stop_reason_code=0;
 uint32_t clock_ms=100000;
 uint32_t millis() { return clock_ms; }
 namespace oq_sources { uint64_t monotonic_ms() { return clock_ms; } }
+namespace oq_sensor_source {
+struct FixtureRuntime {
+  float circulation_flow_lph(uint64_t, float) const { return 800.0f; }
+};
+inline FixtureRuntime runtime() { return {}; }
+}
 bool hp1_is_online=true, hp2_is_online=true;
 struct Sensor { bool state=true; } hp1_4_way_valve, hp2_4_way_valve;
 Sensor hp1_defrost{false}, hp2_defrost{false};
@@ -105,7 +112,7 @@ Context capture();
 struct TickConfig {
   uint32_t now_ms=100000, minimum_off_s=240, tick_ms=5000, curve_ms=15000, power_house_ms=30000;
   int minimum_runtime_floor_s=300, demand_max_f=20;
-  float minimum_flow_lph=400;
+  float minimum_flow_lph=400, flow_mismatch_threshold_lph=150;
 };
 struct RequestRuntime {
   // REQUEST_FIELDS
@@ -130,6 +137,7 @@ struct Incident {
   bool available_for_start=true, must_stop=false, running_confirmed=true;
   bool stop_confirmed=false, stop_confirmation_pending=false;
   oq_incidents::RunState run_state=oq_incidents::RunState::RUNNING;
+  bool stop_unconfirmed=false, confirmed_link_loss_active=false;
 };
 std::vector<std::string> events;
 struct IncidentManager {
