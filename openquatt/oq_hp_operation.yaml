@@ -21,7 +21,8 @@ select:
     options: ["Auto (Duo)", "HP1 only", "HP2 only"]
     # The boot/readback path owns publication, including an uninitialized select.
     update_interval: never
-    lambda: return {};
+    lambda: |-
+      return {};
     set_action:
       - lambda: |-
           const auto old_mode = oq_hp_operation::mode();
