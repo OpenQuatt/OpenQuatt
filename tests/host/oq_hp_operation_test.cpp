@@ -3,6 +3,7 @@
 #include "../../components/openquatt_incident_manager/OpenQuattIncidentPolicy.h"
 #include "../../openquatt/includes/control/oq_cooling_dispatch_logic.h"
 #include "../../openquatt/includes/control/oq_hp_operation.h"
+#include "../../openquatt/includes/control/oq_hp_supervisory_logic.h"
 
 using oq_hp_operation::mask;
 using oq_hp_operation::Mode;
@@ -50,10 +51,54 @@ static void selected_unit_failure_still_obeys_boiler_protection() {
   outputs[1].available_for_start = true;
   assert(!all_unavailable_hps_allow_fallback(outputs, 2U));
   assert(all_unavailable_hps_allow_fallback(outputs, 2U, mask(Mode::HP1)));
-  assert(!all_unavailable_hps_allow_fallback(outputs, 2U, mask(Mode::UNAVAILABLE)));
   assert(!all_hp_fallback_output_gates_clear(outputs, 2U));
   outputs[1].active_effects = oq_incidents::effect_mask(oq_incidents::IncidentEffect::BLOCK_BOILER);
   assert(!all_unavailable_hps_allow_fallback(outputs, 2U, mask(Mode::HP1)));
+}
+
+static void storage_error_allows_boiler_fallback_once_outputs_are_safe() {
+  using namespace esphome::openquatt_incident_manager;
+  using oq_hp_supervisory::evaluate_fallback;
+  oq_incidents::DerivedOutputs outputs[2]{};
+  constexpr uint8_t allowed_mask = mask(Mode::UNAVAILABLE);
+  assert(!all_unavailable_hps_allow_fallback(nullptr, 2U, allowed_mask));
+  assert(!all_unavailable_hps_allow_fallback(outputs, 0U, allowed_mask));
+
+  // Firmware reports zero available units and incomplete raw availability for this mask.
+  oq_hp_supervisory::FallbackEvaluationInputs inputs;
+  inputs.heating_demand = true;
+  inputs.fallback_enabled = true;
+  inputs.flow_valid = true;
+  inputs.flow_sufficient = true;
+  inputs.supply_temperature_valid = true;
+  inputs.boiler_guards_clear = true;
+
+  const auto evaluate = [&] {
+    inputs.every_unavailable_hp_has_fallback_cause = all_unavailable_hps_allow_fallback(outputs, 2U, allowed_mask);
+    inputs.all_hp_outputs_safe = all_hp_fallback_output_gates_clear(outputs, 2U);
+    return evaluate_fallback(inputs);
+  };
+
+  outputs[0].stop_confirmed = true;
+  assert(evaluate().fallback_requested);
+  assert(!evaluate().decision.cm4_allowed);
+
+  outputs[1].stop_confirmed = true;
+  assert(evaluate().decision.cm4_allowed);
+
+  inputs.fallback_enabled = false;
+  assert(!evaluate().decision.cm4_allowed);
+  inputs.fallback_enabled = true;
+  inputs.flow_sufficient = false;
+  assert(!evaluate().decision.cm4_allowed);
+  inputs.flow_sufficient = true;
+
+  inputs.current_mode = 3;
+  outputs[1].active_effects = oq_incidents::effect_mask(oq_incidents::IncidentEffect::BLOCK_BOILER);
+  const auto vetoed = evaluate();
+  assert(!vetoed.fallback_requested);
+  assert(!vetoed.cm3_handover_wait);
+  assert(!vetoed.decision.cm4_allowed);
 }
 
 static void handover_waits_for_peer_but_allows_confirmed_link_loss() {
@@ -80,4 +125,5 @@ int main() {
   handover_waits_for_peer_but_allows_confirmed_link_loss();
   operation_selection_blocks_heating_and_cooling_candidates();
   selected_unit_failure_still_obeys_boiler_protection();
+  storage_error_allows_boiler_fallback_once_outputs_are_safe();
 }

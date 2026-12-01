@@ -73,6 +73,8 @@ inline void load() {
 }
 
 inline bool write_mode(nvs_handle_t handle, Mode requested) {
+  // UNAVAILABLE describes lost trust in the stored choice; it is never a stored choice itself.
+  if (mask(requested) == 0U) return false;
   const auto expected = static_cast<uint8_t>(requested);
   if (nvs_set_u8(handle, NVS_KEY, expected) != ESP_OK || nvs_commit(handle) != ESP_OK) return false;
   uint8_t stored = 0U;
@@ -80,7 +82,7 @@ inline bool write_mode(nvs_handle_t handle, Mode requested) {
 }
 
 inline bool commit(Mode requested) {
-  if (requested == Mode::UNAVAILABLE) return false;
+  if (mask(requested) == 0U) return false;
   if (requested == active_mode && !save_failed) return true;
   nvs_handle_t handle;
   if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {

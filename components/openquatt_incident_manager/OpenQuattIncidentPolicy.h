@@ -115,7 +115,9 @@ inline bool all_unavailable_hps_allow_fallback(const oq_incidents::DerivedOutput
     any_allowed = true;
     if (outputs[index].available_for_start || !outputs[index].fallback_cause_present) return false;
   }
-  return any_allowed;
+  // A zero permission mask is itself a fallback cause. Keep the veto above
+  // for every configured unit. The supervisor still checks the output gates.
+  return any_allowed || (configured_count != 0U && allowed_mask == 0U);
 }
 
 inline bool all_hp_outputs_safe_for_fallback(const oq_incidents::DerivedOutputs* outputs, size_t configured_count) {
