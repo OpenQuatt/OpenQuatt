@@ -109,8 +109,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Energy-history import deep link and exporter link: +1,550 B raw / +550 B gzip versus dev c2c070fc (Node 24.14.1 on macOS).
     // Preserve the existing 121 B raw headroom.
     // Defrost recovery switch: +955 B raw / +271 B gzip versus dev 3d2ca639 (Node 24.14.1).
-    // DHW residual heat: +749 B raw / +259 B gzip versus dev 4446e139 (Node 24.14.1).
-    raw: 1_544_067,
+    // Outlook measurement progress and defrost context in NL and EN: +1,449 B raw / +444 B gzip versus dev 4446e139.
+    // DHW residual heat: +749 B raw / +289 B gzip versus dev 21e901b9 (Node 24.14.1).
+    raw: 1_545_516,
     gzipBaselineCeiling: 408_085,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

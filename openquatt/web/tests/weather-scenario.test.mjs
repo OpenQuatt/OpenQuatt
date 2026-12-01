@@ -8,6 +8,7 @@ globalThis.window = { innerWidth: 1200, location: { pathname: "/" }, setTimeout,
 const { state } = await import("../js/src/core/state.js");
 const { normalizeWeatherForecast, weatherForecastCanDisplay, weatherScenarioCanDisplay, weatherScenarioNow } = await import("../js/src/core/weather-forecast.js");
 const { refreshWeatherForecast, invalidateWeatherForecast, suspendWeatherForecast } = await import("../js/src/features/weather-forecast.js");
+const { normalizeHouseLearningStatus, refreshHouseLearningStatus } = await import("../js/src/features/house-learning.js");
 const { renderForecastProgress } = await import("../js/src/settings/forecast-progress.js");
 const { renderWeatherForecast } = await import("../js/src/settings/weather-forecast.js");
 const { setLocale, t } = await import("../js/src/i18n/index.js");
@@ -96,7 +97,7 @@ test("Outlook names the missing input in a single empty state before the first i
     ["setpoint_unavailable", "geldige ingestelde kamertemperatuur", "valid room temperature setpoint"],
     ["heat_output_unavailable", "geldige meting van de warmteafgifte", "valid heat output measurement"],
     ["weather_unavailable", "geldige weersverwachting voor deze locatie", "valid weather forecast for this location"],
-    ["model_unavailable", "bruikbaar woningmodel", "usable home model"],
+    ["model_unavailable", "hoe snel je huis opwarmt en afkoelt", "how quickly your home warms up and cools down"],
     ["expired", "De vorige berekening is verlopen", "The previous calculation has expired"],
   ];
   for (const [locale, index] of [["nl", 1], ["en", 2]]) {
@@ -117,6 +118,92 @@ test("Outlook names the missing input in a single empty state before the first i
   state.weatherForecastError = "failed";
   assert.match(renderForecastProgress(), /Waiting for up-to-date data from the controller/);
   assert.doesNotMatch(renderForecastProgress(), /The previous calculation has expired/);
+});
+
+test("Outlook shows only confirmed progress towards a new valid measurement window", () => {
+  const p = payload();
+  Object.assign(p.scenario, { valid: false, reason: "model_unavailable", issued_epoch: 0,
+    horizon_valid: [false, false, false], temperature_c: [null, null, null] });
+  state.weatherForecast = normalizeWeatherForecast(p);
+  const learning = {
+    schema: 1, mode: "passive", enabled: true, storage_ready: true, tick_epoch: p.now_epoch,
+    rls_readiness_reasons: ["recent_data_invalid"],
+    collection: { thermal_active: true, thermal_elapsed_s: 390, thermal_target_s: 900 },
+  };
+  state.houseLearningStatus = normalizeHouseLearningStatus(learning);
+  assert.match(renderForecastProgress(), />Vooruitblik heeft 15 min aan geldige metingen nodig\. Daarvan is 6 min 30 s gemeten/);
+  assert.equal(renderForecastProgress({ statusOnly: true }), "");
+  learning.collection.thermal_after_defrost = true;
+  state.houseLearningStatus = normalizeHouseLearningStatus(learning);
+  assert.match(renderForecastProgress(), /Na het ontdooien heeft Vooruitblik 15 min aan geldige metingen nodig\. Daarvan is 6 min 30 s gemeten/);
+
+  setLocale("en", { persist: false, applyDocument: false, notify: false });
+  assert.match(renderForecastProgress(), /After defrost, Outlook needs 15 min of valid measurements\. It has collected 6 min 30 s/);
+  learning.collection.thermal_active = false;
+  state.houseLearningStatus = normalizeHouseLearningStatus(learning);
+  assert.match(renderForecastProgress(), /waiting for valid measurements after defrost/);
+  assert.doesNotMatch(renderForecastProgress(), /6 min 30 s/);
+
+  learning.collection.thermal_after_defrost = false;
+  learning.collection.thermal_active = true;
+  learning.collection.thermal_target_s = 1800;
+  state.houseLearningStatus = normalizeHouseLearningStatus(learning);
+  assert.match(renderForecastProgress(), /30 min of valid measurements\. It has collected 6 min 30 s/);
+  learning.collection.thermal_active = false;
+  state.houseLearningStatus = normalizeHouseLearningStatus(learning);
+  assert.match(renderForecastProgress(), /waiting for a new period of valid measurements/);
+  assert.doesNotMatch(renderForecastProgress(), /6 min 30 s/);
+
+  learning.collection.thermal_active = true;
+  learning.collection.thermal_after_defrost = true;
+  for (const overrides of [
+    { tick_epoch: p.now_epoch - 31 },
+    { rls_readiness_reasons: ["recent_data_invalid", "stale_model"] },
+    { storage_ready: false },
+  ]) {
+    state.houseLearningStatus = normalizeHouseLearningStatus({ ...learning, ...overrides });
+    assert.match(renderForecastProgress(), /how quickly your home warms up and cools down/);
+    assert.doesNotMatch(renderForecastProgress(), /6 min 30 s/);
+  }
+
+  state.houseLearningStatus = normalizeHouseLearningStatus(learning);
+  p.scenario.reason = "room_temperature_unavailable";
+  state.weatherForecast = normalizeWeatherForecast(p);
+  assert.match(renderForecastProgress(), /valid indoor temperature/);
+  assert.doesNotMatch(renderForecastProgress(), /after defrost|6 min 30 s/i);
+  p.scenario.reason = "defrost";
+  state.weatherForecast = normalizeWeatherForecast(p);
+  assert.match(renderForecastProgress(), /valid measurements after defrost/);
+  assert.doesNotMatch(renderForecastProgress(), /6 min 30 s/);
+  state.weatherForecast = normalizeWeatherForecast(payload());
+  assert.match(renderForecastProgress(), /data-scenario-freshness="current"/);
+  assert.doesNotMatch(renderForecastProgress(), /6 min 30 s/);
+});
+
+test("Outlook only requests learning status for a current model gap", async () => {
+  const requests = [];
+  globalThis.fetch = async url => {
+    requests.push(url);
+    return response({ schema: 1, mode: "passive", enabled: true, storage_ready: true });
+  };
+  state.weatherForecast = normalizeWeatherForecast(payload());
+  assert.equal(await refreshHouseLearningStatus({ force: true }), false);
+
+  const p = payload();
+  Object.assign(p.scenario, { valid: false, reason: "model_unavailable", issued_epoch: 0,
+    horizon_valid: [false, false, false], temperature_c: [null, null, null] });
+  state.weatherForecast = normalizeWeatherForecast(p);
+  assert.equal(await refreshHouseLearningStatus({ force: true }), true);
+
+  state.weatherForecastError = "failed";
+  assert.equal(await refreshHouseLearningStatus({ force: true }), false);
+  state.weatherForecastError = "";
+  state.weatherForecast.receivedMono -= 31000;
+  assert.equal(await refreshHouseLearningStatus({ force: true }), false);
+  state.weatherForecast = normalizeWeatherForecast(p);
+  state.entities.houseLearningEnabled = entity(false);
+  assert.equal(await refreshHouseLearningStatus({ force: true }), false);
+  assert.deepEqual(requests, ["/openquatt/learning/status"]);
 });
 
 test("weather settings show current errors despite a cached scenario", () => {
