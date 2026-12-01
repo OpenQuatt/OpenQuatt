@@ -764,6 +764,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
             <p>${escapeHtml(t("settingsHeating.phouseCopy"))}</p>
           </div>
           ${renderPowerHouseBaseFields()}
+          ${hasEntity("phDefrostRecoveryEnabled") ? `<div class="oq-settings-grid">${renderSettingsSwitchField("phDefrostRecoveryEnabled", t("settingsHeating.defrostRecoveryTitle"), t("settingsHeating.defrostRecoveryCopy"))}</div>` : ""}
         </div>
         ${renderPowerHouseAdvancedField()}
       `;

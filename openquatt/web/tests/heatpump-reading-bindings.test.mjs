@@ -139,6 +139,25 @@ test("both layouts estimate current from each unit's power and the schematic upd
   }
 });
 
+test("heat pump EER follows the firmware when reported power is available", () => {
+  const previousEntities = state.entities;
+  const { title, keys, accent } = HP_PANEL_CONFIGS[0];
+  try {
+    state.entities = {
+      [keys.mode]: { value: "Cooling" },
+      [keys.power]: { value: 5.93 },
+      [keys.cooling]: { value: 500 },
+      [keys.eer]: { state: "NA" },
+    };
+    const efficiency = () => getHeatPumpRuntimeModel(title, keys, accent).schematic.efficiencyText;
+    assert.equal(efficiency(), "—");
+    state.entities[keys.eer] = { value: 4.1 };
+    assert.match(efficiency(), /^4[,.]1$/);
+  } finally {
+    state.entities = previousEntities;
+  }
+});
+
 test("defrost takes priority over heating in both layouts and clears in the live schematic", () => {
   const { title, keys, accent } = HP_PANEL_CONFIGS[1];
   state.entities = {
