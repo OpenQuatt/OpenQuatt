@@ -1431,8 +1431,8 @@ import { t } from "../i18n/index.js";
         state.controlNotice = t("storageHistory.backupDownloaded");
         return;
       }
-      const { file, archiveOmitted } = await collectInstallationBackup(snapshot, request.signal, (done, total) => {
-        state.installationBackupProgress = { done, total };
+      const { file, archiveOmitted } = await collectInstallationBackup(snapshot, request.signal, (done, total, section) => {
+        state.installationBackupProgress = { done, total, section };
         render();
       }, section);
       downloadBlobFile(file, name);
@@ -1703,6 +1703,10 @@ import { t } from "../i18n/index.js";
           + (result.thermal ? ` ${t("installationBackup.modelRestored")}` : "");
         results.push({ label, detail, complete: result.skipped === 0 });
       } catch (error) {
+        const confirmed = error.cause;
+        if (key === "measurements" && (confirmed?.written || confirmed?.existing || confirmed?.skipped)) {
+          results.push({ label, detail: t("installationBackup.historyResult", confirmed), complete: false });
+        }
         failure(t("installationBackup.historyFailed"),
           t("installationBackup.energyRetry", { error: error.message }));
       } finally {

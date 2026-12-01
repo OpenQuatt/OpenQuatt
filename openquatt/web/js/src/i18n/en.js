@@ -2953,6 +2953,8 @@ export default {
     sectionFailed: "Could not retrieve {section}.",
     invalidFile: "This OpenQuatt backup is incomplete or uses an unknown version.",
     progress: "Downloading measurement archive. {done} of {total} days.",
+    energyProgress: "Downloading energy history…",
+    energyExportTooLarge: "The energy export exceeds the supported 16 MiB.",
     cancel: "Cancel download",
     cancelled: "Backup cancelled.",
     downloaded: "OpenQuatt backup downloaded.",

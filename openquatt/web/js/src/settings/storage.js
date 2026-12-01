@@ -693,7 +693,8 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
           </div>
           ${state.settingsBackupExportSection ? `<div class="oq-settings-backup-progress">
             <p role="status">${escapeHtml(progress
-              ? t("installationBackup.progress", { done: formatNumber(progress.done), total: formatNumber(progress.total) })
+              ? progress.section === "energy" ? t("installationBackup.energyProgress")
+                : t("installationBackup.progress", { done: formatNumber(progress.done), total: formatNumber(progress.total) })
               : t("settingsStorage.backupDownloading"))}</p>
             <button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-action="cancel-installation-backup">${escapeHtml(t("installationBackup.cancel"))}</button>
           </div>` : ""}

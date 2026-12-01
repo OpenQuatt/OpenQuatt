@@ -212,7 +212,7 @@ class OpenQuattEnergyHistory : public Component {
   bool read_record_(uint32_t slot_index, EnergyHistoryRecord* record) const;
   bool record_valid_(const EnergyHistoryRecord& record) const;
   bool read_hour_day_record_(uint32_t slot_index, EnergyHistoryHourDayRecord* record) const;
-  // The shared HTTP server runs its handlers serially. Only those handlers use the PSRAM snapshot.
+  // Only the serial HTTP handlers use this PSRAM snapshot. A successful read can return an empty slot.
   bool read_http_hour_day_record_(uint32_t slot_index);
   EnergyHistoryHourRecord copy_live_hour_record_(size_t slot_index);
   bool hour_day_record_valid_(const EnergyHistoryHourDayRecord& record) const;

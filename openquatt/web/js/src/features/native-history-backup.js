@@ -15,6 +15,7 @@ const series = [
 ];
 const unregisteredContext = 49;
 const requestBytes = 4096;
+const archiveRetryDelaysMs = [80, 160, 320, 640];
 const readonly = { cache: "no-store", redirect: "error" };
 
 function invalidBackup() {
@@ -193,16 +194,18 @@ export async function readNativeBackupToken() {
   return response.csrf_token;
 }
 
-async function postBackup(path, body, token, queued = false) {
+async function postBackup(path, body, token, recoveryEpoch) {
+  const headers = { "Content-Type": "application/octet-stream", "X-OpenQuatt-CSRF": token };
+  if (recoveryEpoch !== undefined) headers["X-OpenQuatt-Recovery-Epoch"] = String(recoveryEpoch);
   return fetchWithTimeout(`${getBasePath()}${path}`, {
-    ...readonly, method: "POST", body,
-    headers: { "Content-Type": "application/octet-stream", "X-OpenQuatt-CSRF": token },
-  }, 30000, t("installationBackup.unconfirmed"), async (response) => {
-    const result = await response.json().catch(() => null);
-    if (queued ? response.status === 202 && Number.isSafeInteger(result?.ticket) && result.ticket > 0
-      : response.ok && result?.ok === true) return result;
-    throw new Error(t("installationBackup.historyRequestFailed", { status: response.status }));
-  });
+    ...readonly, method: "POST", body, headers,
+  }, 30000, t("installationBackup.unconfirmed"), async (response) => ({
+    status: response.status, receipt: await response.json().catch(() => null),
+  }));
+}
+
+function historyRequestFailed(status) {
+  return new Error(t("installationBackup.historyRequestFailed", { status }));
 }
 
 function report(payload, expected = null) {
@@ -216,13 +219,15 @@ function report(payload, expected = null) {
 
 export async function restoreNativeLearning(journal, token) {
   const path = `${learningPath}/restore`;
-  const { ticket } = await postBackup(path, decodeHex(journal), token, true);
+  const { status, receipt } = await postBackup(path, decodeHex(journal), token);
+  const ticket = receipt?.ticket;
+  if (status !== 202 || !Number.isSafeInteger(ticket) || ticket <= 0) throw historyRequestFailed(status);
   const deadline = Date.now() + 37000;
   while (Date.now() < deadline) {
     const result = await fetchWithTimeout(`${getBasePath()}${path}?ticket=${ticket}`, readonly, 6000, "",
       async (response) => {
         if (response.status === 202) return null;
-        if (!response.ok) throw new Error(t("installationBackup.historyRequestFailed", { status: response.status }));
+        if (!response.ok) throw historyRequestFailed(response.status);
         return response.json();
       });
     if (result?.ok === true) return report(result);
@@ -241,31 +246,62 @@ function buildArchivePacket(kind, context, rows, rowBytes) {
   return body;
 }
 
+async function restoreArchiveBatch(kind, context, rows, rowBytes, token, recoveryEpoch, totals) {
+  for (let attempt = 0; ; attempt += 1) {
+    const body = buildArchivePacket(kind, context, rows, rowBytes);
+    const { status, receipt } = await postBackup(`${archivePath}/restore`, body, token, recoveryEpoch);
+    const busy = status === 503 && receipt?.ok === false && receipt.error === "archive_busy";
+    const interrupted = receipt?.ok === false && (
+      (status === 503 && receipt.error === "storage_unavailable")
+      || (status === 403 && receipt.error === "recovery_changed"));
+    if (!busy && !interrupted && (status !== 200 || receipt?.ok !== true)) throw historyRequestFailed(status);
+    const epoch = receipt.recovery_epoch;
+    if ((busy || epoch !== undefined) && (!Number.isInteger(epoch) || epoch < 0 || epoch > 0xffffffff)
+      || (recoveryEpoch !== undefined && epoch !== recoveryEpoch)) {
+      throw new Error(t("installationBackup.unconfirmed"));
+    }
+    recoveryEpoch = epoch;
+    const { written, existing, skipped } = report(receipt, busy || interrupted ? null : rows.length);
+    const confirmed = written + existing + skipped;
+    if ((busy || interrupted) && (epoch === undefined || confirmed >= rows.length))
+      throw new Error(t("installationBackup.unconfirmed"));
+    totals.written += written;
+    totals.existing += existing;
+    totals.skipped += skipped;
+    if (interrupted) throw historyRequestFailed(status);
+    if (!busy) return recoveryEpoch;
+    if (attempt === archiveRetryDelaysMs.length) throw new Error(t("installationBackup.archiveBusy"));
+    // The controller confirms a prefix before reporting a conflict. Resend only its suffix.
+    rows = rows.slice(confirmed);
+    await new Promise((resolve) => window.setTimeout(resolve, archiveRetryDelaysMs[attempt]));
+  }
+}
+
 export async function restoreNativeArchive(archive, token, onProgress) {
   const totals = { written: 0, existing: 0, skipped: 0 };
+  let recoveryEpoch;
   onProgress(0, archive.days.length);
-  for (const [dayIndex, day] of archive.days.entries()) {
-    const contexts = new Map(day.contexts);
-    for (const [kind, { key, bytes }] of series.entries()) {
-      const groups = new Map();
-      for (const [, context, encoded] of day[key]) {
-        if (!groups.has(context)) groups.set(context, []);
-        groups.get(context).push(encoded);
-      }
-      for (const [context, rows] of groups) {
-        const data = contexts.get(context) || "";
-        const size = Math.floor((requestBytes - 4 - data.length / 2) / bytes);
-        for (let index = 0; index < rows.length; index += size) {
-          const batch = rows.slice(index, index + size);
-          const body = buildArchivePacket(kind, data, batch, bytes);
-          const result = report(await postBackup(`${archivePath}/restore`, body, token), batch.length);
-          totals.written += result.written;
-          totals.existing += result.existing;
-          totals.skipped += result.skipped;
+  try {
+    for (const [dayIndex, day] of archive.days.entries()) {
+      const contexts = new Map(day.contexts);
+      for (const [kind, { key, bytes }] of series.entries()) {
+        const rows = day[key];
+        for (let index = 0; index < rows.length;) {
+          // Keep the source order so recurring contexts reuse the current sector across days.
+          const context = rows[index][1];
+          const data = contexts.get(context) || "";
+          const limit = Math.floor((requestBytes - 4 - data.length / 2) / bytes);
+          const batch = [];
+          do {
+            batch.push(rows[index++][2]);
+          } while (batch.length < limit && rows[index]?.[1] === context);
+          recoveryEpoch = await restoreArchiveBatch(kind, data, batch, bytes, token, recoveryEpoch, totals);
         }
       }
+      onProgress(dayIndex + 1, archive.days.length);
     }
-    onProgress(dayIndex + 1, archive.days.length);
+  } catch (error) {
+    throw new Error(error.message, { cause: totals });
   }
   return totals;
 }

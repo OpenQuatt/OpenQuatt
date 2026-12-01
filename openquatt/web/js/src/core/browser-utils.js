@@ -16,12 +16,26 @@ export async function fetchWithTimeout(input, options = {}, timeoutMs = 0, timeo
   if (callerSignal?.aborted) cancel();
   else callerSignal?.addEventListener("abort", cancel, { once: true });
   let timedOut = false;
-  const timeoutId = timerHost.setTimeout(() => {
+  const expire = () => {
+    if (controller.signal.aborted) return;
     timedOut = true;
     controller.abort();
-  }, timeoutMs);
+  };
+  const idleTimeoutMs = runtime.idleTimeoutMs;
+  const monitorActivity = Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0;
+  let idleTimeoutId;
+  const reportActivity = () => {
+    timerHost.clearTimeout(idleTimeoutId);
+    idleTimeoutId = timerHost.setTimeout(expire, idleTimeoutMs);
+  };
+  const timeoutId = timerHost.setTimeout(expire, timeoutMs);
+  if (monitorActivity) reportActivity();
   try {
     const response = await fetchImplementation(input, { ...options, signal: controller.signal });
+    if (monitorActivity && typeof consumeResponse === "function") {
+      reportActivity();
+      return await consumeResponse(response, reportActivity);
+    }
     return typeof consumeResponse === "function" ? await consumeResponse(response) : response;
   } catch (error) {
     if (timedOut) {
@@ -30,6 +44,7 @@ export async function fetchWithTimeout(input, options = {}, timeoutMs = 0, timeo
     throw error;
   } finally {
     timerHost.clearTimeout(timeoutId);
+    if (monitorActivity) timerHost.clearTimeout(idleTimeoutId);
     callerSignal?.removeEventListener("abort", cancel);
   }
 }

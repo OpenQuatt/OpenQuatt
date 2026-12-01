@@ -8,6 +8,9 @@ import { ARCHIVE_UNLINKED, collectNativeArchive, collectNativeLearning, validLea
 
 const FORMAT = "openquatt.installation_backup";
 const VERSION = 2;
+const energyExportMaxBytes = 16 * 1024 * 1024;
+const energyExportMaxDurationMs = 10 * 60 * 1000;
+const sectionTimeoutMs = 30000;
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 export function getBackupSectionLabels() {
@@ -60,19 +63,34 @@ export function buildInstallationBackupFile(settings, energy, learning, measurem
   ], { type: "application/json" });
 }
 
-async function fetchSection(path, label, validate, signal) {
+function readEnergyStream(response, reportActivity) {
+  if (!response.body?.pipeThrough) return response.json();
+  let received = 0;
+  const stream = response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      received += chunk.byteLength;
+      if (received > energyExportMaxBytes) throw new Error(t("installationBackup.energyExportTooLarge"));
+      if (chunk.byteLength) reportActivity();
+      controller.enqueue(chunk);
+    },
+  }));
+  return new Response(stream).json();
+}
+
+async function fetchSection(path, label, validate, signal, { streaming = false } = {}) {
   return fetchWithTimeout(
     path,
     { cache: "no-store", redirect: "error", signal },
-    30000,
+    streaming ? energyExportMaxDurationMs : sectionTimeoutMs,
     t("installationBackup.sectionFailed", { section: t(label) }),
-    async (response) => {
+    async (response, reportActivity) => {
       if (response.status === 404) return null;
       if (!response.ok) throw new Error(`${t(label)} (HTTP ${response.status})`);
-      const payload = await response.json();
+      const payload = await (reportActivity ? readEnergyStream(response, reportActivity) : response.json());
       if (!validate(payload)) throw new Error(t("installationBackup.sectionFailed", { section: t(label) }));
       return payload;
     },
+    { idleTimeoutMs: streaming && typeof TransformStream === "function" ? sectionTimeoutMs : 0 },
   );
 }
 
@@ -80,8 +98,10 @@ export async function collectInstallationBackup(settings, signal, onProgress, se
   const includes = (key) => section === "all" || section === key;
   const unavailable = () => new Error(t("installationBackup.sectionUnavailable"));
   const noRecords = () => new Error(t("installationBackup.sectionEmpty"));
+  if (includes("energy")) onProgress(0, 0, "energy");
   const energy = includes("energy") ? await fetchSection(
     `${getBasePath()}/energy/history/export?mode=days_and_hours`, "settingsStorage.pageEnergyTitle", isEnergyHistory, signal,
+    { streaming: true },
   ) : null;
   if (section === "energy") {
     if (!energy) throw unavailable();

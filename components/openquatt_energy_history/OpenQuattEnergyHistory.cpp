@@ -223,7 +223,8 @@ class ChunkedTextWriter {
   explicit ChunkedTextWriter(httpd_req_t* req) : req_(req) {}
 
   bool begin_response(const char* content_type, bool download = false) {
-    if (!this->scratch_.allocate_external(192U)) {
+    // Merge the tiny per-field writes of a JSON download into bounded PSRAM chunks.
+    if (!this->scratch_.allocate_external(download ? kDownloadBufferBytes : kFormatBytes)) {
       httpd_resp_set_status(this->req_, "503 Service Unavailable");
       httpd_resp_set_type(this->req_, "application/json");
       httpd_resp_set_hdr(this->req_, "Cache-Control", "no-store");
@@ -243,29 +244,45 @@ class ChunkedTextWriter {
     if (!this->scratch_ || this->failed_) {
       return false;
     }
+    if (this->scratch_.size() - this->used_ < kFormatBytes && !this->flush_()) return false;
     va_list args;
     va_start(args, format);
-    const int written = std::vsnprintf(this->scratch_.data(), this->scratch_.size(), format, args);
+    const int written = std::vsnprintf(this->scratch_.data() + this->used_, kFormatBytes, format, args);
     va_end(args);
-    if (written < 0 || static_cast<size_t>(written) >= this->scratch_.size()) {
-      return this->fail_();
+    if (written < 0 || static_cast<size_t>(written) >= kFormatBytes) {
+      return this->abort();
     }
-    if (httpd_resp_send_chunk(this->req_, this->scratch_.data(), static_cast<ssize_t>(written)) != ESP_OK) {
-      return this->fail_();
-    }
-    return true;
+    this->used_ += static_cast<size_t>(written);
+    return this->scratch_.size() > kFormatBytes || this->flush_();
   }
 
- private:
-  bool fail_() {
+  bool finish() {
+    if (!this->flush_()) return false;
+    return httpd_resp_send_chunk(this->req_, nullptr, 0) == ESP_OK || this->abort();
+  }
+
+  bool abort() {
     this->failed_ = true;
     // Abort this active request synchronously; HTTPD retains descriptor ownership.
     shutdown(httpd_req_to_sockfd(this->req_), SHUT_RDWR);
     return false;
   }
 
+ private:
+  bool flush_() {
+    if (this->failed_) return false;
+    if (this->used_ && httpd_resp_send_chunk(this->req_, this->scratch_.data(), this->used_) != ESP_OK) {
+      return this->abort();
+    }
+    this->used_ = 0;
+    return true;
+  }
+
+  static constexpr size_t kFormatBytes = 192U;
+  static constexpr size_t kDownloadBufferBytes = 2048U;
   httpd_req_t* req_;
   openquatt_common::PsramBuffer<char> scratch_;
+  size_t used_{0};
   bool failed_{false};
 };
 
@@ -849,7 +866,7 @@ bool OpenQuattEnergyHistory::read_http_hour_day_record_(uint32_t slot_index) {
     return false;
   }
   auto& buffer = this->hour_flash_record_buffer_;
-  if (!this->read_hour_day_record_(slot_index, &buffer) || !this->hour_day_record_valid_(buffer)) {
+  if (!this->read_hour_day_record_(slot_index, &buffer)) {
     return false;
   }
   this->state_()->http_hour_record = buffer;
@@ -1919,8 +1936,13 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
         const uint32_t record_sequence = sequence - 1U;
         const uint32_t slot_index = record_sequence % slot_count;
         EnergyHistoryRecord record{};
-        if (!this->read_record_(slot_index, &record) || !this->record_valid_(record) ||
-            record.sequence != record_sequence || !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
+        if (!this->read_record_(slot_index, &record)) {
+          ESP_LOGW(TAG, "Failed to read energy history export day record");
+          writer.abort();
+          return;
+        }
+        if (!this->record_valid_(record) || record.sequence != record_sequence ||
+            !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
           continue;
         }
         if (date_bitmap_get_(this->state_()->export_date_bitmap, record.date_key)) {
@@ -1969,7 +1991,12 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
         const uint32_t record_sequence = sequence - 1U;
         const uint32_t slot_index = record_sequence % slot_count;
         const auto& record = this->state_()->http_hour_record;
-        if (!this->read_http_hour_day_record_(slot_index) || record.sequence != record_sequence ||
+        if (!this->read_http_hour_day_record_(slot_index)) {
+          ESP_LOGW(TAG, "Failed to read energy history export hour record");
+          writer.abort();
+          return;
+        }
+        if (!this->hour_day_record_valid_(record) || record.sequence != record_sequence ||
             !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
           continue;
         }
@@ -1990,7 +2017,7 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
     }
   }
 
-  if (!writer.printf("\n  ]\n") || !writer.printf("}\n") || httpd_resp_send_chunk(req, nullptr, 0) != ESP_OK) {
+  if (!writer.printf("\n  ]\n") || !writer.printf("}\n") || !writer.finish()) {
     ESP_LOGW(TAG, "Failed to finish energy history export response");
   }
 }
@@ -2088,7 +2115,7 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
   if (include_hours && !meta_only) {
     for (uint32_t slot_index = 0; slot_index < this->hour_flash_slot_count_; ++slot_index) {
       const auto& record = this->state_()->http_hour_record;
-      if (!this->read_http_hour_day_record_(slot_index) ||
+      if (!this->read_http_hour_day_record_(slot_index) || !this->hour_day_record_valid_(record) ||
           !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
         continue;
       }
@@ -2133,7 +2160,7 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
     }
   }
 
-  if (httpd_resp_send_chunk(req, nullptr, 0) != ESP_OK) {
+  if (!writer.finish()) {
     ESP_LOGW(TAG, "Failed to terminate energy history response");
   }
 }

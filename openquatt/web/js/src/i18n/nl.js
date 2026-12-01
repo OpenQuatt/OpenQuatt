@@ -2953,6 +2953,8 @@ export default {
     sectionFailed: "{section} kon niet worden opgehaald.",
     invalidFile: "Dit OpenQuatt-back-upbestand is onvolledig of heeft een onbekende versie.",
     progress: "Meetarchief ophalen. {done} van {total} dagen.",
+    energyProgress: "Energiehistorie ophalen…",
+    energyExportTooLarge: "De energie-export is groter dan de ondersteunde 16 MiB.",
     cancel: "Download annuleren",
     cancelled: "Back-up geannuleerd.",
     downloaded: "OpenQuatt-back-up gedownload.",

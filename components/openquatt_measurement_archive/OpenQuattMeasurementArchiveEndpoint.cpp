@@ -4,6 +4,7 @@
 #include "OpenQuattHttpStatus.h"
 #include "esphome/components/openquatt_house_learning_status/OpenQuattHouseLearningStatus.h"
 #include "esphome/components/web_server_base/web_server_base.h"
+#include <charconv>
 #include <cstdio>
 #include <ctime>
 
@@ -13,6 +14,7 @@ using namespace oq_measurement_archive;
 constexpr char kDownloadPath[] = "/openquatt/measurement-archive/download";
 constexpr char kManifestPath[] = "/openquatt/measurement-archive/backup";
 constexpr char kRestorePath[] = "/openquatt/measurement-archive/restore";
+constexpr char kRecoveryEpochHeader[] = "X-OpenQuatt-Recovery-Epoch";
 constexpr size_t kRestoreLimit = 4096;
 
 bool matches(const char* uri, const char* path) {
@@ -21,6 +23,16 @@ bool matches(const char* uri, const char* path) {
 }
 
 void export_error(httpd_req_t* request, const char* status, const char* error);
+
+bool matches_recovery_epoch(AsyncWebServerRequest* request, uint32_t epoch) {
+  const auto header = request->get_header(kRecoveryEpochHeader);
+  if (!header) return true;
+  if (header->empty()) return false;
+  uint32_t expected = 0;
+  const char* end = header->data() + header->size();
+  const auto result = std::from_chars(header->data(), end, expected);
+  return result.ec == std::errc{} && result.ptr == end && expected == epoch;
+}
 
 class DownloadHandler : public AsyncWebHandler {
  public:
@@ -36,10 +48,11 @@ class DownloadHandler : public AsyncWebHandler {
     if (request->method() != HTTP_POST) return;
     const auto* auth = archive_.web_auth();
     const auto* base = web_server_base::global_web_server_base;
+    if (index == 0) epoch_ = base ? base->recovery_epoch() : 0;
     const bool allowed =
         index != 0 || (archive_.downloads_ready() && base && !base->is_recovery_active() && auth &&
-                       auth->request_is_authenticated(request) && auth->request_allows_write(request, true));
-    if (index == 0) epoch_ = base ? base->recovery_epoch() : 0;
+                       matches_recovery_epoch(request, epoch_) && auth->request_is_authenticated(request) &&
+                       auth->request_allows_write(request, true));
     body_.append(data, length, index, total, kRestoreLimit, allowed);
   }
 
@@ -57,7 +70,7 @@ class DownloadHandler : public AsyncWebHandler {
     if (request->method() == HTTP_POST) {
       const auto* base = web_server_base::global_web_server_base;
       if (!base || base->is_recovery_active() || base->recovery_epoch() != epoch_ ||
-          !auth->request_allows_write(request, true)) {
+          !matches_recovery_epoch(request, epoch_) || !auth->request_allows_write(request, true)) {
         export_error(*request, "403 Forbidden", R"({"error":"forbidden"})");
       } else if (request->get_header("Content-Type").value_or("") != "application/octet-stream" ||
                  !body_.complete(raw->content_len)) {
@@ -378,18 +391,26 @@ void MeasurementArchive::restore_rows_(httpd_req_t* request, const uint8_t* byte
   }
   unsigned written = 0, existing = 0, skipped = 0;
   uint32_t resolved_context = 0, context_revision = 0;
-  bool complete = true;
+  const char* failure = nullptr;
+  const char* status = "503 Service Unavailable";
   const auto* base = web_server_base::global_web_server_base;
+  const auto recovery_changed = [&]() {
+    return !base || base->is_recovery_active() || base->recovery_epoch() != recovery_epoch;
+  };
   for (size_t offset = 0; offset < records_size; offset += sizeof(Row)) {
-    if (!base || base->is_recovery_active() || base->recovery_epoch() != recovery_epoch) {
-      complete = false;
-      break;
-    }
     std::memcpy(&row, records + offset, sizeof(Row));
     const std::unique_lock<std::mutex> lock(index_mutex_, std::try_to_lock);
-    if (!lock.owns_lock() || !archive_linked_.load() || base->is_recovery_active() ||
-        base->recovery_epoch() != recovery_epoch) {
-      complete = false;
+    if (recovery_changed()) {
+      failure = "recovery_changed";
+      status = "403 Forbidden";
+      break;
+    }
+    if (!archive_linked_.load()) {
+      failure = "storage_unavailable";
+      break;
+    }
+    if (!lock.owns_lock()) {
+      failure = "archive_busy";
       break;
     }
     auto& state = state_[0];
@@ -412,15 +433,21 @@ void MeasurementArchive::restore_rows_(httpd_req_t* request, const uint8_t* byte
     } else if (result == ImportResult::FULL) {
       ++skipped;
     } else {
-      complete = false;
+      failure = "storage_unavailable";
       break;
     }
   }
   if (written) restored_rows_.store(true);
-  char json[128];
-  std::snprintf(json, sizeof(json), R"({"ok":%s,"written":%u,"existing":%u,"skipped":%u})", complete ? "true" : "false",
-                written, existing, skipped);
-  export_error(request, complete ? HTTPD_200 : "503 Service Unavailable", json);
+  char json[144];
+  if (failure) {
+    std::snprintf(json, sizeof(json),
+                  R"({"ok":false,"written":%u,"existing":%u,"skipped":%u,"recovery_epoch":%u,"error":"%s"})", written,
+                  existing, skipped, static_cast<unsigned>(recovery_epoch), failure);
+  } else {
+    std::snprintf(json, sizeof(json), R"({"ok":true,"written":%u,"existing":%u,"skipped":%u,"recovery_epoch":%u})",
+                  written, existing, skipped, static_cast<unsigned>(recovery_epoch));
+  }
+  export_error(request, failure ? status : HTTPD_200, json);
 }
 
 void MeasurementArchive::restore_backup(httpd_req_t* request, const uint8_t* bytes, size_t size,

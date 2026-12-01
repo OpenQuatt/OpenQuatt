@@ -15,6 +15,7 @@ const { handleSystemAction } = await import("../js/src/features/system-actions.j
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 const { state } = await import("../js/src/core/state.js");
 const { handleModalKeyNavigation, syncModalFocus } = await import("../js/src/core/modal-shell.js");
+const { restoreNativeArchive } = await import("../js/src/features/native-history-backup.js");
 
 const epoch = Date.UTC(2026, 10, 28, 12) / 1000;
 const settings = { schema_version: 3, settings: { operation: {} }, mqtt: null };
@@ -38,6 +39,86 @@ const archiveDay = {
   weather: [[epoch]],
 };
 
+function streamedEnergy(t) {
+  let time = 0;
+  let source;
+  const deadlines = new Map();
+  t.mock.method(window, "setTimeout", (callback, delay) => {
+    const timer = Symbol();
+    deadlines.set(timer, { time: time + delay, callback });
+    return timer;
+  });
+  t.mock.method(window, "clearTimeout", (timer) => deadlines.delete(timer));
+  t.mock.method(globalThis, "fetch", async (url, { signal }) => {
+    assert.equal(url, "/energy/history/export?mode=days_and_hours");
+    return new Response(new ReadableStream({ start(controller) {
+      source = controller;
+      signal.addEventListener("abort", () => source.error(signal.reason), { once: true });
+    } }));
+  });
+  return {
+    advance(ms) {
+      const end = time + ms;
+      for (const [timer, task] of [...deadlines].sort((a, b) => a[1].time - b[1].time)) {
+        if (task.time > end || !deadlines.delete(timer)) continue;
+        time = task.time;
+        task.callback();
+      }
+      time = end;
+    },
+    async send(text) {
+      source.enqueue(new TextEncoder().encode(text));
+      await new Promise(setImmediate);
+    },
+    close() { source.close(); },
+    deadlines,
+  };
+}
+
+test("an active energy download can exceed the old total deadline without shortening or losing content", async (t) => {
+  const stream = streamedEnergy(t);
+  const signal = new AbortController().signal;
+  const download = collectInstallationBackup(settings, signal, () => {}, "energy");
+  const payload = JSON.stringify(energy);
+  for (const part of payload.match(/.{1,50}/g)) {
+    stream.advance(29000);
+    await stream.send(part);
+  }
+  stream.close();
+  const { file } = await download;
+  assert.deepEqual(JSON.parse(await file.text()).energy, energy);
+  assert.equal(stream.deadlines.size, 0);
+});
+
+test("an interrupted energy stream fails without a partial backup and honours cancellation", async (t) => {
+  const stream = streamedEnergy(t);
+  const caller = new AbortController();
+  const load = () => collectInstallationBackup(settings, caller.signal, () => {}, "energy");
+  const paused = assert.rejects(load(), /Energiehistorie kon niet worden opgehaald/);
+  await stream.send('{"days":');
+  stream.advance(30000);
+  await paused;
+  const cancelled = assert.rejects(load(), { name: "AbortError" });
+  await stream.send('{"days":');
+  caller.abort();
+  await cancelled;
+  assert.equal(stream.deadlines.size, 0);
+});
+
+test("a slow but active energy export has an absolute deadline", async (t) => {
+  const stream = streamedEnergy(t);
+  const download = collectInstallationBackup(settings, new AbortController().signal, () => {}, "energy");
+  const rejected = assert.rejects(download, /Energiehistorie kon niet worden opgehaald/);
+  await stream.send("{");
+  for (let count = 0; count < 20; count += 1) {
+    stream.advance(29000);
+    await stream.send(" ");
+  }
+  stream.advance(20000);
+  await rejected;
+  assert.equal(stream.deadlines.size, 0);
+});
+
 test("installation download combines settings, daily energy, learning and the measurement archive as one JSON document", async (t) => {
   const responses = new Map([
     ["/energy/history/export?mode=days_and_hours", energy],
@@ -60,7 +141,7 @@ test("installation download combines settings, daily energy, learning and the me
   const text = await blob.text();
   const backup = readInstallationBackup(JSON.parse(text));
   assert.deepEqual(requests, [...responses.keys()]);
-  assert.deepEqual(progress, [[0, 1], [1, 1]]);
+  assert.deepEqual(progress, [[0, 0, "energy"], [0, 1], [1, 1]]);
   assert.deepEqual(backup.settings, settings);
   assert.deepEqual(backup.energy, energy);
   assert.deepEqual(backup.learning, learning);
@@ -78,7 +159,8 @@ test("unavailable features are distinct from transport errors, and an error prev
     new Response(null, { status: url === "/text_sensor/Meetarchief" ? finalStatus : 404 })
   ));
   const signal = new AbortController().signal;
-  const { file: blob, archiveOmitted } = await collectInstallationBackup(settings, signal, () => assert.fail("no measurement archive"));
+  const { file: blob, archiveOmitted } = await collectInstallationBackup(settings, signal,
+    (_done, _total, section) => assert.equal(section, "energy"));
   assert.equal(archiveOmitted, false);
   const backup = readInstallationBackup(JSON.parse(await blob.text()));
   assert.equal(backup.energy, null);
@@ -106,7 +188,7 @@ test("only an explicitly unlinked archive can be omitted from a successful downl
     return new Response(null, { status: 404 });
   });
   const collect = () => collectInstallationBackup(settings, new AbortController().signal,
-    () => assert.fail("must not request archive days"));
+    (_done, _total, section) => assert.equal(section, "energy"));
   const verifyOmission = async (needsStatus) => {
     calls.length = 0;
     const { file, archiveOmitted } = await collect();
@@ -379,6 +461,128 @@ function hex(bytes) {
   return [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
 }
 
+function archiveRestoreFixture() {
+  const record = (timestamp, size, context) => {
+    const bytes = new Uint8Array(size);
+    new DataView(bytes.buffer).setUint32(0, timestamp, true);
+    return [timestamp, context, hex(bytes)];
+  };
+  return { days: [{
+    contexts: [[1, "abcd"]],
+    measurements: [epoch, epoch + 1, epoch + 2, epoch + 3].map((timestamp) => record(timestamp, 28, 1)),
+    weather: [], solar: [record(epoch, 20, 49)],
+  }] };
+}
+
+function skipRetryWaits(t) {
+  const clock = window.setTimeout;
+  return t.mock.method(window, "setTimeout", (fn, delay) => {
+    if (delay < 1000) return queueMicrotask(fn);
+    return clock(fn, delay);
+  });
+}
+
+test("archive restore continues after a confirmed prefix and keeps the original counts and recovery epoch", async (t) => {
+  skipRetryWaits(t);
+  const receipts = [
+    [503, { ok: false, error: "archive_busy", recovery_epoch: 7, written: 1, existing: 0, skipped: 0 }],
+    [503, { ok: false, error: "archive_busy", recovery_epoch: 7, written: 0, existing: 1, skipped: 1 }],
+    [200, { ok: true, recovery_epoch: 7, written: 1, existing: 0, skipped: 0 }],
+    [200, { ok: true, recovery_epoch: 7, written: 1, existing: 0, skipped: 0 }],
+  ];
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/openquatt/measurement-archive/restore");
+    assert.equal(options.headers["X-OpenQuatt-CSRF"], "token");
+    const [schema, kind, context, high] = options.body;
+    assert.equal(schema, 2);
+    assert.equal(high, 0);
+    assert.equal(context, kind === 0 ? 2 : 0);
+    if (context) assert.deepEqual(Array.from(options.body.slice(4, 6)), [0xab, 0xcd]);
+    const rowSize = kind === 0 ? 28 : 20;
+    const view = new DataView(options.body.buffer);
+    const timestamps = [];
+    for (let offset = 4 + context; offset < options.body.length; offset += rowSize) {
+      timestamps.push(view.getUint32(offset, true));
+    }
+    calls.push([options.headers["X-OpenQuatt-Recovery-Epoch"], kind, timestamps]);
+    const [status, payload] = receipts.shift();
+    return Response.json(payload, { status });
+  });
+  const totals = await restoreNativeArchive(archiveRestoreFixture(), "token", () => {});
+  assert.deepEqual(totals, { written: 3, existing: 1, skipped: 1 });
+  assert.deepEqual(calls, [
+    [undefined, 0, [epoch, epoch + 1, epoch + 2, epoch + 3]],
+    ["7", 0, [epoch + 1, epoch + 2, epoch + 3]],
+    ["7", 0, [epoch + 3]],
+    ["7", 2, [epoch]],
+  ]);
+});
+
+test("archive restore retries only bounded, unambiguous busy receipts", async (t) => {
+  skipRetryWaits(t);
+  const busy = { ok: false, error: "archive_busy", recovery_epoch: 3, written: 0, existing: 0, skipped: 0 };
+  const cases = [
+    { payload: { ...busy, error: "storage_unavailable" }, status: 503, attempts: 1, error: /HTTP 503/ },
+    { payload: { ...busy, error: undefined }, status: 503, attempts: 1, error: /HTTP 503/ },
+    { payload: { ...busy, recovery_epoch: undefined }, status: 503, attempts: 1, error: /bevestigd/ },
+    { payload: { ...busy, written: 4 }, status: 503, attempts: 1, error: /bevestigd/ },
+    { payload: busy, status: 503, attempts: 5, error: /tijdelijk bezig/ },
+  ];
+  for (const { payload, status, attempts, error } of cases) {
+    const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(payload, { status }));
+    await assert.rejects(restoreNativeArchive(archiveRestoreFixture(), "token", () => {}), error);
+    assert.equal(fetch.mock.callCount(), attempts);
+    fetch.mock.restore();
+  }
+});
+
+test("archive restore keeps recurring contexts in source order", async (t) => {
+  const archive = archiveRestoreFixture();
+  const [day] = archive.days;
+  day.contexts.push([2, "cdef"]);
+  day.measurements[1][1] = 2;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (_url, { body }) => {
+    const [schema, kind, context] = body;
+    assert.equal(schema, 2);
+    if (kind === 0) calls.push(body[4]);
+    const written = (body.length - 4 - context) / (kind === 0 ? 28 : 20);
+    return Response.json({ ok: true, written, existing: 0, skipped: 0, recovery_epoch: 7 });
+  });
+  const totals = await restoreNativeArchive(archive, "token", () => {});
+  assert.deepEqual(totals, { written: 5, existing: 0, skipped: 0 });
+  assert.deepEqual(calls, [0xab, 0xcd, 0xab]);
+});
+
+test("archive reports an acknowledged prefix on a hard failure without retrying", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({
+    ok: false, error: "storage_unavailable", recovery_epoch: 7, written: 1, existing: 1, skipped: 0,
+  }, { status: 503 }));
+  await assert.rejects(restoreNativeArchive(archiveRestoreFixture(), "token", () => {}), {
+    message: /HTTP 503/, cause: { written: 1, existing: 1, skipped: 0 },
+  });
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("archive retries stop after recovery and never accept a receipt from a different epoch", async (t) => {
+  skipRetryWaits(t);
+  const receipt = { ok: false, error: "archive_busy", recovery_epoch: 7, written: 0, existing: 0, skipped: 0 };
+  for (const denied of [true, false]) {
+    let calls = 0;
+    const fetch = t.mock.method(globalThis, "fetch", async (_url, { headers }) => {
+      calls += 1;
+      if (calls === 1) return Response.json(receipt, { status: 503 });
+      assert.equal(headers["X-OpenQuatt-Recovery-Epoch"], "7");
+      if (denied) return Response.json({ error: "forbidden" }, { status: 403 });
+      return Response.json({ ...receipt, recovery_epoch: 8 }, { status: 503 });
+    });
+    await assert.rejects(restoreNativeArchive(archiveRestoreFixture(), "token", () => {}), denied ? /HTTP 403/ : /bevestigd/);
+    assert.equal(calls, 2);
+    fetch.mock.restore();
+  }
+});
+
 test("native backup retains and restores learning state and each measurement series with independent receipts", async (t) => {
   const journal = new Uint8Array(64);
   const header = new DataView(journal.buffer);
@@ -397,6 +601,7 @@ test("native backup retains and restores learning state and each measurement ser
   };
   const periods = { schema: 2, measurements: [epoch, epoch, 1], weather: [epoch, epoch, 1], solar: [epoch, epoch, 1] };
   const saved = new Set();
+  let failArchive = false;
   let learningRequests = 0;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url === "/energy/history/export?mode=days_and_hours") return new Response(null, { status: 404 });
@@ -417,6 +622,7 @@ test("native backup retains and restores learning state and each measurement ser
     }
     assert.equal(url, "/openquatt/measurement-archive/restore");
     const [schema, kind, contextSize, high] = options.body;
+    if (failArchive && kind === 1) return Response.json({ error: "storage_unavailable" }, { status: 503 });
     assert.equal(schema, 2);
     assert.equal(contextSize, kind === 2 ? 0 : 2);
     assert.equal(high, 0);
@@ -456,6 +662,13 @@ test("native backup retains and restores learning state and each measurement ser
     assert.match(historyResults[0].detail, index === 0 ? /geleerde model is teruggezet/ : /al aanwezig 1/);
     assert.match(historyResults[1].detail, index === 0 ? /Toegevoegd 3/ : /al aanwezig 3/);
   }
+  failArchive = true;
+  state.settingsBackupDraft = parseSettingsBackupPayload(text);
+  await restoreSettingsBackup();
+  const partial = state.settingsBackupRestoreResult;
+  assert.equal(partial.historyResults[1].complete, false);
+  assert.match(partial.historyResults[1].detail, /al aanwezig 1/);
+  assert.ok(partial.skipped.some(({ key, detail }) => key === "measurements" && /HTTP 503/.test(detail)));
 });
 
 test("backup displays the full download and each individual export in both languages", () => {
