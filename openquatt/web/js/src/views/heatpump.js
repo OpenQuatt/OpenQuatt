@@ -412,7 +412,7 @@ import { renderStatCard } from "./stat-card.js";
     const powerText = formatNumericState(powerValue, 0, "W");
     const heatText = formatNumericState(thermalValue, 0, "W");
     const efficiencyValue = mode === t("heatpump.modeCooling")
-      ? ((!Number.isNaN(powerValue) && powerValue >= 5.0 && !Number.isNaN(coolingValue)) ? (coolingValue / powerValue) : Number.NaN)
+      ? parseLooseNumber(getEntityValue(keys.eer))
       : getLiveHeatingCopValue(keys.cop);
     const efficiencyText = defrostActive ? t("heatpump.copNotApplicable") : formatNumericState(efficiencyValue, 1);
     const efficiencyLabel = mode === t("heatpump.modeCooling") ? t("overview.topCopEer") : t("overview.topCop");

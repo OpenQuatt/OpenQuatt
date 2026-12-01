@@ -1077,6 +1077,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
   export async function refreshEntities(keys, detail = "state", options = {}) {
     const now = Date.now();
     const canUpdateControlError = controlErrorGuard();
+    const writeRevision = entityWriteRevision;
+    const defrostRecoverySwitchBusy = state.busyAction === "switch-phDefrostRecoveryEnabled";
     const timeWriteRevision = state.timeWriteRevision;
     const frequencyRangeWriteRevision = state.frequencyRangeWriteRevision;
     const savingFrequencyRange = state.savingFrequencyRange;
@@ -1149,6 +1151,9 @@ import { fetchWithTimeout } from "./browser-utils.js";
         if (["weatherEnabled", "weatherLocation", "weatherStatus"].includes(key)
             && (weatherWriteBusy || ["switch-weatherEnabled", "save-weatherLocation"].includes(state.busyAction)
               || weatherRevision !== state.weatherConfigRevision)) return;
+        if (key === "phDefrostRecoveryEnabled"
+            && (defrostRecoverySwitchBusy || state.busyAction === "switch-phDefrostRecoveryEnabled"
+              || writeRevision !== entityWriteRevision)) return;
         // A poll started before/during a time write must not restore the old time.
         if (ENTITY_DEFS[key]?.domain === "time"
             && (state.savingTimeFields.has(key) || state.timeWriteRevision !== timeWriteRevision)) return;
@@ -1165,6 +1170,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         const entity = ENTITY_DEFS[key];
         if (entity?.optional) {
           if (missing.has(key)) {
+            if (key === "phDefrostRecoveryEnabled") delete state.entities[key];
             markOptionalMissingEntity(key, now);
           }
         } else if (!firstError) {
