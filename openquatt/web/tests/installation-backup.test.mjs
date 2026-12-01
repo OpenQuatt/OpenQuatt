@@ -519,6 +519,78 @@ test("archive restore continues after a confirmed prefix and keeps the original 
   ]);
 });
 
+test("archive download divides dense days, retries temporary reads, and checks all slices", async (t) => {
+  skipRetryWaits(t);
+  const date = "2026-11-28";
+  const midnight = epoch - 43200;
+  const backup = new AbortController();
+  const calls = [];
+  let first = true;
+  let conflictingContext = false;
+  const records = [midnight + 10, epoch].map((stamp) => {
+    const bytes = new Uint8Array(28);
+    new DataView(bytes.buffer).setUint32(0, stamp, true);
+    return [stamp, 1, hex(bytes)];
+  });
+  const periods = { schema: 2, measurements: [records[0][0], epoch, 2], weather: [0, 0, 0], solar: [0, 0, 0] };
+  t.mock.method(globalThis, "fetch", async (url) => {
+    url = new URL(url, "http://openquatt.test");
+    if (url.pathname.endsWith("/backup")) return Response.json(periods);
+    const from = url.searchParams.get("from_s");
+    const until = url.searchParams.get("until_s");
+    calls.push([from, until]);
+    if (from === null) return Response.json({ error: "archive_range_too_large" }, { status: 413 });
+    if (first) {
+      first = false;
+      throw new TypeError("transient fetch failure");
+    }
+    return Response.json({ schema: 2, date_utc: date,
+      measurements: [records[from === "0" ? 0 : 1]], weather: [], solar: [],
+      contexts: [[1, conflictingContext && from !== "0" ? "aced" : "abcd"]],
+    });
+  });
+  const download = () => collectInstallationBackup(settings, backup.signal, () => {}, "measurements");
+  const { file } = await download();
+  const { measurements } = readInstallationBackup(JSON.parse(await file.text()));
+  assert.deepEqual(measurements.days, [{ schema: 2, date_utc: date, measurements: records,
+    weather: [], solar: [], contexts: [[1, "abcd"]],
+  }]);
+  assert.deepEqual(calls, [[null, null], ["0", "43200"], ["0", "43200"], ["43200", "86400"]]);
+  conflictingContext = true;
+  await assert.rejects(download(), /onvolledig/);
+});
+
+test("archive export discards collected slices when the snapshot changes", async (t) => {
+  const date = "2026-11-28";
+  const records = [epoch - 1, epoch].map((stamp) => {
+    const bytes = new Uint8Array(28);
+    new DataView(bytes.buffer).setUint32(0, stamp, true);
+    return [stamp, 1, hex(bytes)];
+  });
+  let revision = 6;
+  const days = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    url = new URL(url, "http://openquatt.test");
+    if (url.pathname.endsWith("/backup")) return Response.json({
+      schema: 2, snapshot_revision: ++revision, measurements: [epoch - 1, epoch, 2], weather: [0, 0, 0], solar: [0, 0, 0],
+    });
+    const snapshot = url.searchParams.get("snapshot");
+    const from = url.searchParams.get("from_s");
+    days.push([snapshot, from]);
+    if (from === null) return Response.json({ error: "archive_range_too_large" }, { status: 413 });
+    if (snapshot === "7" && from === "43200") return Response.json({ error: "archive_changed" }, { status: 409 });
+    return Response.json({ schema: 2, date_utc: date,
+      measurements: [records[from === "0" ? 0 : 1]], weather: [], solar: [],
+      contexts: [[1, snapshot === "7" ? "6666" : "7777"]],
+    });
+  });
+  const { file } = await collectInstallationBackup(settings, new AbortController().signal, () => {}, "measurements");
+  const { measurements } = readInstallationBackup(JSON.parse(await file.text()));
+  assert.deepEqual(days, [["7", null], ["7", "0"], ["7", "43200"], ["8", null], ["8", "0"], ["8", "43200"]]);
+  assert.deepEqual(measurements.days[0].contexts, [[1, "7777"]]);
+  assert.equal(measurements.periods.snapshot_revision, undefined);
+});
+
 test("archive restore retries only bounded, unambiguous busy receipts", async (t) => {
   skipRetryWaits(t);
   const busy = { ok: false, error: "archive_busy", recovery_epoch: 3, written: 0, existing: 0, skipped: 0 };

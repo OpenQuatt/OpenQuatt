@@ -340,6 +340,7 @@ int main(){
         restore = restore.replace("std::unique_lock<std::mutex>", "std::unique_lock<ArchiveMutex>")
         source = HTTP_STUBS + r"""
 constexpr const char* HTTPD_400="400 Bad Request";
+constexpr uint32_t kDaySeconds=86400;
 namespace web_server_base {
  struct Base {
   uint32_t epoch=7; bool active=false;
@@ -388,11 +389,16 @@ struct MeasurementArchive {
  ArchiveMutex index_mutex_;
  std::atomic_bool archive_linked_{true},restored_rows_{false};
  State state_[1];
+ std::array<uint32_t, 4> download_args{};
+ unsigned backup_revision=1;
+ void invalidate_backup_snapshot_(){++backup_revision;}
  int live_contexts_(){return 0;}
  bool downloads_ready(){return true;}
  Auth* web_auth(){return &auth;}
  void backup_manifest(AsyncWebServerRequest&){}
- void download(AsyncWebServerRequest&,const char*,bool){}
+ void download(AsyncWebServerRequest&,const char*,bool backup,uint32_t from,uint32_t until,uint32_t snapshot){
+  download_args={backup,from,until,snapshot};
+ }
  template<class T,class R> void restore_rows_(httpd_req_t*,const uint8_t*,size_t,uint16_t,uint32_t,uint32_t,R State::*);
  void restore_backup(AsyncWebServerRequest& raw,const uint8_t* data,size_t bytes,uint32_t epoch){
   restore_rows_<Row>(raw,data,bytes,0,1800000000U,epoch,&State::ring);
@@ -404,6 +410,7 @@ void export_error(httpd_req_t* request,const char* status,const char* body){
 }
 int main(){
  MeasurementArchive archive;DownloadHandler handler(archive);
+ assert(std::string_view(kArchiveChanged)==R"({"error":"archive_changed"})");
  Row rows[]={{1700000000U},{1700000001U}};
  auto submit=[&](Row* payload,size_t bytes,const char* expected_epoch,bool reset_after_body=false){
   AsyncWebServerRequest r("/openquatt/measurement-archive/restore",HTTP_POST);
@@ -417,6 +424,7 @@ int main(){
  };
  auto [busy,busy_receipt]=submit(rows,sizeof(rows),nullptr);
  assert(busy=="503 Service Unavailable"&&archive.state_[0].ring.calls==1&&archive.restored_rows_);
+ assert(archive.backup_revision==2);
  assert(busy_receipt==R"({"ok":false,"written":1,"existing":0,"skipped":0,"recovery_epoch":7,"error":"archive_busy"})");
  auto [ok,receipt]=submit(rows+1,sizeof(Row),"7");
  assert(ok=="200 OK"&&archive.state_[0].ring.calls==2);
@@ -425,6 +433,7 @@ int main(){
  for(const char* token:{"7","8x","","-8","4294967296"})
   assert(submit(rows,sizeof(rows),token).first=="403 Forbidden");
  assert(archive.state_[0].ring.calls==2);
+ assert(archive.backup_revision==3);
  httpd_req_t maximum;
  char json[144];
  send_restore_receipt(&maximum,json,sizeof(json),"503 Service Unavailable","storage_unavailable",
@@ -436,6 +445,21 @@ int main(){
  send_restore_receipt(&too_small,tiny,sizeof(tiny),HTTPD_200,nullptr,1,0,0,1);
  assert(too_small.status=="500 Internal Server Error");
  assert(too_small.body==R"({"error":"serialization_unavailable"})");
+ AsyncWebServerRequest day("/openquatt/measurement-archive/download");
+ day.args["backup"]="1";day.args["from_s"]="5";day.args["until_s"]="86400";day.args["snapshot"]="4294967295";
+ handler.handleRequest(&day);
+ assert((archive.download_args==std::array<uint32_t,4>{1,5,86400,UINT32_MAX}));
+ for(const char* limit:{"5","86401","+7","7x","4294967296"}){
+  day.args["until_s"]=limit;
+  handler.handleRequest(&day);
+  assert(day.raw.status=="400 Bad Request"&&day.raw.body==R"({"error":"invalid_backup_range"})");
+ }
+ day.args["until_s"]="86400";day.args["snapshot"]="4294967296";
+ handler.handleRequest(&day);
+ assert(day.raw.status=="400 Bad Request");
+ day.args["backup"]="0";
+ handler.handleRequest(&day);
+ assert((archive.download_args==std::array<uint32_t,4>{0,0,86400,0}));
 }
 """
         self.compile_run(source)

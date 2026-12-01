@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from "../core/browser-utils.js";
+import { FetchTimeoutError, fetchWithTimeout } from "../core/browser-utils.js";
 import { getBasePath } from "../core/url-path.js";
 import { t } from "../i18n/index.js";
 import { archiveDate, archiveDownloadPath } from "./measurement-archive-export.js";
@@ -8,6 +8,9 @@ const archivePath = "/openquatt/measurement-archive";
 const learningPath = "/openquatt/learning";
 export const ARCHIVE_UNLINKED = Symbol();
 const legacyArchiveUnavailable = Symbol();
+const archiveRangeTooLarge = Symbol();
+const archiveBusy = Symbol();
+const archiveChanged = Symbol();
 const series = [
   { key: "measurements", bytes: 28, limit: 359 * 145 },
   { key: "weather", bytes: 48, limit: 207 * 84 },
@@ -64,7 +67,7 @@ class ArchiveValidator {
     this.seen = new Map(series.map(({ key }) => [key, { count: 0, last: 0 }]));
   }
 
-  validateDay(payload, date, trimSnapshot = false) {
+  validateDay(payload, date, trimSnapshot = false, from = 0, until = daySeconds) {
     if (payload?.schema !== 2 || payload.date_utc !== date || !Array.isArray(payload.contexts)
       || payload.contexts.length >= unregisteredContext) throw invalidBackup();
     const contexts = new Map();
@@ -85,6 +88,7 @@ class ArchiveValidator {
         if (!Array.isArray(record) || record.length !== 3) throw invalidBackup();
         const [epoch, context, encoded] = record;
         if (!Number.isInteger(epoch) || epoch < 1577836800 || epoch > 0xffffffff || archiveDate(epoch) !== date
+          || epoch % daySeconds < from || epoch % daySeconds >= until
           || (context !== unregisteredContext && (!contexts.has(context) || key === "solar"))
           || !isHex(encoded) || encoded.length !== bytes * 2
           || new DataView(decodeHex(encoded.slice(0, 8)).buffer).getUint32(0, true) !== epoch)
@@ -140,7 +144,7 @@ export async function collectNativeLearning(signal) {
   return data;
 }
 
-async function getArchiveBackup(path, signal, manifest = false) {
+async function fetchArchiveBackup(path, signal, manifest) {
   return fetchWithTimeout(path, { ...readonly, signal }, 30000, "", async (response) => {
     if (response.ok) {
       const payload = await response.json();
@@ -150,22 +154,78 @@ async function getArchiveBackup(path, signal, manifest = false) {
     if (manifest && response.status === 404) return null;
     const payload = await response.json().catch(() => null);
     if (manifest && response.status === 410 && payload?.error === "archive_unlinked") return ARCHIVE_UNLINKED;
+    if (!manifest && response.status === 409 && payload?.error === "archive_changed") throw archiveChanged;
+    if (!manifest && response.status === 413 && payload?.error === "archive_range_too_large") return archiveRangeTooLarge;
     if (response.status === 503) {
       if (manifest && payload?.error === "archive_unavailable") return legacyArchiveUnavailable;
-      if (payload?.error === "archive_busy") throw new Error(t("installationBackup.archiveBusy"));
+      if (payload?.error === "archive_busy") return archiveBusy;
       if (payload?.error === "storage_unavailable") throw new Error(t("installationBackup.archiveStorageError"));
     }
     throw new Error(`HTTP ${response.status}`);
   });
 }
 
+async function getArchiveBackup(path, signal, manifest = false) {
+  for (let attempt = 0; ; attempt += 1) {
+    if (signal.aborted) throw signal.reason;
+    try {
+      const payload = await fetchArchiveBackup(path, signal, manifest);
+      if (payload !== archiveBusy) return payload;
+      if (attempt === 2) throw new Error(t("installationBackup.archiveBusy"));
+    } catch (error) {
+      if (signal.aborted || attempt === 2 || !(error instanceof FetchTimeoutError || error instanceof TypeError)) throw error;
+    }
+    // GETs have no side effects and are validated only after the whole response arrives.
+    await new Promise((resolve) => window.setTimeout(resolve, archiveRetryDelaysMs[attempt]));
+  }
+}
+
+async function collectArchiveDay(date, signal, validator, snapshot) {
+  const path = `${archiveDownloadPath()}?backup=1&date=${date}${snapshot ? `&snapshot=${snapshot}` : ""}`;
+  const pending = [[0, daySeconds]];
+  const contexts = new Map();
+  const day = { schema: 2, date_utc: date, measurements: [], weather: [], solar: [], contexts: [] };
+  while (pending.length) {
+    const [from, until] = pending.pop();
+    const wholeDay = from === 0 && until === daySeconds;
+    const payload = await getArchiveBackup(wholeDay ? path : `${path}&from_s=${from}&until_s=${until}`, signal);
+    if (payload === archiveRangeTooLarge) {
+      if (until - from === 1) throw invalidBackup();
+      const middle = Math.floor((from + until) / 2);
+      pending.push([middle, until], [from, middle]);
+      continue;
+    }
+    for (const [id, bytes] of validator.validateDay(payload, date, true, from, until)) {
+      if (contexts.has(id) && contexts.get(id) !== bytes) throw invalidBackup();
+      contexts.set(id, bytes);
+    }
+    for (const { key } of series) day[key].push(...payload[key]);
+  }
+  day.contexts = [...contexts];
+  return day;
+}
+
 export async function collectNativeArchive(signal, onProgress, readLegacyArchiveStatus) {
-  const periods = await getArchiveBackup(`${getBasePath()}${archivePath}/backup`, signal, true);
-  if (periods === null || periods === ARCHIVE_UNLINKED) return periods;
-  if (periods === legacyArchiveUnavailable) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await collectArchiveSnapshot(signal, onProgress, readLegacyArchiveStatus);
+    } catch (error) {
+      if (error !== archiveChanged) throw error;
+      if (attempt === 1) throw new Error(t("installationBackup.archiveBusy"));
+    }
+  }
+}
+
+async function collectArchiveSnapshot(signal, onProgress, readLegacyArchiveStatus) {
+  const manifest = await getArchiveBackup(`${getBasePath()}${archivePath}/backup`, signal, true);
+  if (manifest === null || manifest === ARCHIVE_UNLINKED) return manifest;
+  if (manifest === legacyArchiveUnavailable) {
     if (await readLegacyArchiveStatus(signal) === "archive_unlinked|0|0|0") return ARCHIVE_UNLINKED;
     throw new Error(t("installationBackup.archiveStorageError"));
   }
+  const { snapshot_revision: snapshot, ...periods } = manifest;
+  if (snapshot !== undefined && (!Number.isInteger(snapshot) || snapshot < 1 || snapshot > 0xffffffff))
+    throw invalidBackup();
   const validator = new ArchiveValidator(periods);
   const ranges = series.map(({ key }) => periods[key]).filter(([, , count]) => count > 0);
   const first = ranges.length ? Math.floor(Math.min(...ranges.map(([epoch]) => epoch)) / daySeconds) : 0;
@@ -176,8 +236,7 @@ export async function collectNativeArchive(signal, onProgress, readLegacyArchive
   onProgress(0, total);
   for (let day = first; day <= last; day += 1) {
     const date = archiveDate(day * daySeconds);
-    const payload = await getArchiveBackup(`${archiveDownloadPath()}?backup=1&date=${date}`, signal);
-    validator.validateDay(payload, date, true);
+    const payload = await collectArchiveDay(date, signal, validator, snapshot);
     if (day > first) parts.push(",");
     parts.push(JSON.stringify(payload));
     onProgress(day - first + 1, total);

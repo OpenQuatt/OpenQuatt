@@ -2,6 +2,8 @@ export function createCancellationController() {
   return new AbortController();
 }
 
+export class FetchTimeoutError extends Error {}
+
 export async function fetchWithTimeout(input, options = {}, timeoutMs = 0, timeoutMessage = "", consumeResponse = null, runtime = {}) {
   const fetchImplementation = typeof runtime.fetch === "function" ? runtime.fetch : fetch;
   const timerHost = runtime.timerHost || window;
@@ -39,7 +41,7 @@ export async function fetchWithTimeout(input, options = {}, timeoutMs = 0, timeo
     return typeof consumeResponse === "function" ? await consumeResponse(response) : response;
   } catch (error) {
     if (timedOut) {
-      throw new Error(timeoutMessage || `request timed out after ${timeoutMs}ms`);
+      throw new FetchTimeoutError(timeoutMessage || `request timed out after ${timeoutMs}ms`);
     }
     throw error;
   } finally {

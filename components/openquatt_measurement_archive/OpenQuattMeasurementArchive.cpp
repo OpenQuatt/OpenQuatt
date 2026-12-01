@@ -52,6 +52,7 @@ void MeasurementArchive::setup() {
   }
   auto& state = state_[0];
   const uint32_t boot = esp_random();
+  backup_revision_ = boot ? boot : 1U;
   state.contexts.open(*this, state.context_scratch, state.scratch);
   state.healthy = state.measurements.open(*this, state.measurement_index, state.scratch, boot) &&
                   state.weather.open(*this, state.weather_index, state.scratch, boot);
@@ -137,8 +138,10 @@ bool MeasurementArchive::write(uint32_t offset, const void* data, size_t size) {
          esp_partition_write(partition_, offset, data, size) == ESP_OK;
 }
 bool MeasurementArchive::erase(uint32_t offset) {
-  return partition_ && offset >= kOffset && offset % kSectorBytes == 0 && offset <= kEndOffset - kSectorBytes &&
-         esp_partition_erase_range(partition_, offset, kSectorBytes) == ESP_OK;
+  if (!partition_ || offset < kOffset || offset % kSectorBytes != 0 || offset > kEndOffset - kSectorBytes) return false;
+  // Monotone appends can be trimmed to the manifest. An erase can alter rows the manifest already counted.
+  invalidate_backup_snapshot_();
+  return esp_partition_erase_range(partition_, offset, kSectorBytes) == ESP_OK;
 }
 
 uint64_t MeasurementArchive::live_contexts_() const {

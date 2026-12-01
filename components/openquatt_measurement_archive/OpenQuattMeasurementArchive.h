@@ -45,7 +45,8 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   float get_setup_priority() const override { return setup_priority::DATA; }
   void enable_downloads();
   bool downloads_ready() const { return downloads_ready_.load(); }
-  void download(httpd_req_t* request, const char* date, bool backup = false);
+  void download(httpd_req_t* request, const char* date, bool backup, uint32_t from_s, uint32_t until_s,
+                uint32_t snapshot_revision);
   void backup_manifest(httpd_req_t* request);
   void restore_backup(httpd_req_t* request, const uint8_t* bytes, size_t size, uint32_t recovery_epoch);
   void loop() override;
@@ -95,9 +96,13 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   ArchiveEnabledSwitch* enabled_switch_ = nullptr;
   openquatt_web_auth::OpenQuattWebAuth* web_auth_ = nullptr;
   openquatt_house_learning_status::OpenQuattHouseLearningStatus* learning_endpoint_ = nullptr;
-  // Readers copy indexes and validate the context revision under this mutex.
+  // Readers copy indexes and validate archive and context revisions under this mutex.
   // HTTP downloads use private scratch. Live and import writes share the state scratch under this mutex.
   mutable std::mutex index_mutex_;
+  uint32_t backup_revision_ = 1U;
+  void invalidate_backup_snapshot_() {
+    if (++backup_revision_ == 0U) backup_revision_ = 1U;
+  }
   bool enabled_ = false, stored_enabled_ = false, preference_error_ = false;
   bool index_ready_ = false, orphaned_ = false;
   std::atomic<bool> downloads_ready_{false};

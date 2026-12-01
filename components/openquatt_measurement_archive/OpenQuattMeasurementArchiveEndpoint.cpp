@@ -35,6 +35,15 @@ bool matches_recovery_epoch(AsyncWebServerRequest* request, uint32_t epoch) {
   return result.ec == std::errc{} && result.ptr == end && expected == epoch;
 }
 
+bool read_backup_bound(std::string_view text, uint32_t& value, uint32_t limit) {
+  if (text.empty()) return true;
+  const char* end = text.data() + text.size();
+  const auto result = std::from_chars(text.data(), end, value);
+  return result.ec == std::errc{} && result.ptr == end && value <= limit;
+}
+
+constexpr char kArchiveChanged[] = R"({"error":"archive_changed"})";
+
 class DownloadHandler : public AsyncWebHandler {
  public:
   explicit DownloadHandler(MeasurementArchive& archive) : archive_(archive) {}
@@ -87,7 +96,15 @@ class DownloadHandler : public AsyncWebHandler {
       return;
     }
     const auto date = request->arg("date");
-    archive_.download(*request, date.c_str(), request->arg("backup") == "1");
+    const bool backup = request->arg("backup") == "1";
+    uint32_t from = 0, until = kDaySeconds, snapshot_revision = 0;
+    if (backup && (!read_backup_bound(request->arg("from_s"), from, kDaySeconds) ||
+                   !read_backup_bound(request->arg("until_s"), until, kDaySeconds) || from >= until ||
+                   !read_backup_bound(request->arg("snapshot"), snapshot_revision, UINT32_MAX))) {
+      export_error(*request, HTTPD_400, R"({"error":"invalid_backup_range"})");
+      return;
+    }
+    archive_.download(*request, date.c_str(), backup, from, until, snapshot_revision);
   }
 
  private:
@@ -154,16 +171,24 @@ struct Export {
   bool used_contexts[kUnregisteredContext]{};
   char body[128 * 1024];
   size_t size = 0;
+  bool overflow = false;
 
   template <typename... Args>
   bool append(const char* format, Args... args) {
     const int n = std::snprintf(body + size, sizeof(body) - size, format, args...);
-    if (n < 0 || static_cast<size_t>(n) >= sizeof(body) - size) return false;
+    if (n < 0) return false;
+    if (static_cast<size_t>(n) >= sizeof(body) - size) {
+      overflow = true;
+      return false;
+    }
     size += n;
     return true;
   }
   bool bytes(const void* value, size_t count) {
-    if (count > (sizeof(body) - size - 1) / 2) return false;
+    if (count > (sizeof(body) - size - 1) / 2) {
+      overflow = true;
+      return false;
+    }
     constexpr char digits[] = "0123456789abcdef";
     const auto* data = static_cast<const uint8_t*>(value);
     for (size_t i = 0; i < count; ++i) {
@@ -220,10 +245,15 @@ void MeasurementArchive::enable_downloads() {
   downloads_ready_.store(true);
 }
 
-void MeasurementArchive::download(httpd_req_t* request, const char* date, bool backup) {
+void MeasurementArchive::download(httpd_req_t* request, const char* date, bool backup, uint32_t from_s,
+                                  uint32_t until_s, uint32_t snapshot_revision) {
   uint32_t start;
   if (!utc_day(date, start)) {
     export_error(request, HTTPD_400, R"({"error":"invalid_utc_date"})");
+    return;
+  }
+  if (backup && (from_s >= until_s || until_s > kDaySeconds)) {
+    export_error(request, HTTPD_400, R"({"error":"invalid_backup_range"})");
     return;
   }
   if (orphaned_) {
@@ -239,11 +269,17 @@ void MeasurementArchive::download(httpd_req_t* request, const char* date, bool b
   size_t measure_first, weather_first, solar_first = 0;
   ArchivePeriod weather_period;
   bool solar_opened;
-  uint32_t context_revision;
+  uint32_t context_revision, backup_revision;
   {
-    const std::unique_lock<std::mutex> lock(index_mutex_, std::try_to_lock);
+    std::unique_lock<std::mutex> lock(index_mutex_, std::try_to_lock);
     if (!lock.owns_lock()) {
       export_error(request, "503 Service Unavailable", R"({"error":"archive_busy"})");
+      return;
+    }
+    backup_revision = backup_revision_;
+    if (backup && snapshot_revision && snapshot_revision != backup_revision) {
+      lock.unlock();
+      export_error(request, "409 Conflict", kArchiveChanged);
       return;
     }
     measure_first = state_[0].measurements.copy_index(out.measurements);
@@ -258,7 +294,7 @@ void MeasurementArchive::download(httpd_req_t* request, const char* date, bool b
     const auto visit = [&](auto ring, const auto& index, size_t oldest, const char* prefix) {
       bool first = true;
       return out.append("%s", prefix) && decltype(ring)::visit_snapshot(
-                                             *this, index, oldest, start, until, out.sector,
+                                             *this, index, oldest, start + from_s, start + until_s, out.sector,
                                              [&](const auto& row, const Header& header) {
                                                const bool ok = out.backup_record(row, header.context, first);
                                                first = false;
@@ -278,11 +314,28 @@ void MeasurementArchive::download(httpd_req_t* request, const char* date, bool b
       first = false;
     }
     ok = ok && out.append("]}");
+    bool stable;
+    bool busy;
+    bool changed;
     {
       const std::unique_lock<std::mutex> lock(index_mutex_, std::try_to_lock);
-      ok = ok && lock.owns_lock() && archive_linked_.load() && state_[0].contexts.revision() == context_revision;
+      busy = !lock.owns_lock() || state_[0].contexts.revision() != context_revision;
+      changed = lock.owns_lock() && backup_revision_ != backup_revision;
+      stable = archive_linked_.load();
     }
-    if (!ok) {
+    if (changed && stable) {
+      export_error(request, "409 Conflict", kArchiveChanged);
+      return;
+    }
+    if (busy && stable) {
+      export_error(request, "503 Service Unavailable", R"({"error":"archive_busy"})");
+      return;
+    }
+    if (out.overflow && stable) {
+      export_error(request, "413 Payload Too Large", R"({"error":"archive_range_too_large"})");
+      return;
+    }
+    if (!ok || !stable) {
       export_error(request, "503 Service Unavailable", R"({"error":"archive_snapshot_unavailable"})");
       return;
     }
@@ -409,13 +462,16 @@ void MeasurementArchive::backup_manifest(httpd_req_t* request) {
   const auto measurements = state_[0].measurements.period();
   const auto weather = state_[0].weather.period();
   const auto solar = state_[0].solar.period();
+  const uint32_t backup_revision = backup_revision_;
   lock.unlock();
   char json[192];
   std::snprintf(
-      json, sizeof(json), R"({"schema":2,"measurements":[%u,%u,%zu],"weather":[%u,%u,%zu],"solar":[%u,%u,%zu]})",
-      static_cast<unsigned>(measurements.first_epoch), static_cast<unsigned>(measurements.last_epoch),
-      measurements.count, static_cast<unsigned>(weather.first_epoch), static_cast<unsigned>(weather.last_epoch),
-      weather.count, static_cast<unsigned>(solar.first_epoch), static_cast<unsigned>(solar.last_epoch), solar.count);
+      json, sizeof(json),
+      R"({"schema":2,"snapshot_revision":%u,"measurements":[%u,%u,%zu],"weather":[%u,%u,%zu],"solar":[%u,%u,%zu]})",
+      static_cast<unsigned>(backup_revision), static_cast<unsigned>(measurements.first_epoch),
+      static_cast<unsigned>(measurements.last_epoch), measurements.count, static_cast<unsigned>(weather.first_epoch),
+      static_cast<unsigned>(weather.last_epoch), weather.count, static_cast<unsigned>(solar.first_epoch),
+      static_cast<unsigned>(solar.last_epoch), solar.count);
   export_error(request, HTTPD_200, json);
 }
 
@@ -476,12 +532,14 @@ void MeasurementArchive::restore_rows_(httpd_req_t* request, const uint8_t* byte
                                 },
                                 context_size != 0);
     if (result == ImportResult::STORED) {
+      invalidate_backup_snapshot_();
       ++written;
     } else if (result == ImportResult::EXISTING) {
       ++existing;
     } else if (result == ImportResult::FULL) {
       ++skipped;
     } else {
+      invalidate_backup_snapshot_();
       failure = "storage_unavailable";
       break;
     }

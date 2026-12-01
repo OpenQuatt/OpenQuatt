@@ -112,8 +112,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Outlook measurement progress and defrost context in NL and EN: +1,449 B raw / +444 B gzip versus dev 4446e139.
     // Full and selective installation backup: 1,565,679 B raw (Node 24.14.1).
     // Streaming energy downloads and resumable archive packets: 1,567,360 B raw (Node 24.14.1).
-    raw: 1_567_592,
-    gzipBaselineCeiling: 408_085,
+    // Archive time slices and snapshot validation: 1,568,552 B raw / 446,377 B gzip (Node 24.14.1).
+    raw: 1_568_750,
+    gzipBaselineCeiling: 446_420,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
