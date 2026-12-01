@@ -15,6 +15,8 @@ class HpIncidentEngine {
   explicit HpIncidentEngine(const EngineTuning& tuning = EngineTuning{}) : tuning_(tuning) { refresh_derived(); }
 
   const DerivedOutputs& outputs() const { return outputs_; }
+  uint32_t power_cycle_confirmation_revision() const { return power_cycle_confirmation_revision_; }
+  void note_pending_power_cycle_fault_edge() { invalidate_power_cycle_confirmation(); }
 
   const IncidentRuntime& incident(uint16_t register_address, uint8_t bit) const {
     if (!valid_fault_location(register_address, bit)) {
@@ -52,7 +54,16 @@ class HpIncidentEngine {
       const uint16_t register_address = static_cast<uint16_t>(kFirstFaultRegister + bank);
       for (uint8_t bit = 0U; bit < kBitsPerFaultRegister; ++bit) {
         const bool raw_active = (observation.words[bank] & (1U << bit)) != 0U;
-        update_incident(definition_for(register_address, bit), raw_active, observation.now_ms);
+        const IncidentDefinition definition = definition_for(register_address, bit);
+        if (definition.clear_policy != ClearPolicy::AFTER_CONFIRMED_ODU_POWER_CYCLE) {
+          update_incident(definition, raw_active, observation.now_ms);
+          continue;
+        }
+        const IncidentRuntime& runtime = incident(register_address, bit);
+        const bool changed_raw = runtime.raw_active != raw_active;
+        const bool was_confirmed = runtime.confirmed_active;
+        update_incident(definition, raw_active, observation.now_ms);
+        if (changed_raw || runtime.confirmed_active != was_confirmed) invalidate_power_cycle_confirmation();
       }
     }
 
@@ -309,6 +320,7 @@ class HpIncidentEngine {
       return false;
     }
     IncidentRuntime& runtime = incidents_[static_cast<size_t>(id - 1U)];
+    if (!runtime.latched) invalidate_power_cycle_confirmation();
     runtime.latched = true;
     runtime.acknowledged = false;
     refresh_derived();
@@ -337,6 +349,7 @@ class HpIncidentEngine {
       released_latch = true;
       released_hard_latch = released_hard_latch || has_effect(definition.effects, IncidentEffect::STOP_COMPRESSOR);
     }
+    if (released_latch) invalidate_power_cycle_confirmation();
     if (released_hard_latch) {
       hard_fault_seen_ = true;
       fault_recovery_active_ = true;
@@ -348,6 +361,10 @@ class HpIncidentEngine {
   }
 
  private:
+  void invalidate_power_cycle_confirmation() {
+    if (++power_cycle_confirmation_revision_ == 0U) power_cycle_confirmation_revision_ = 1U;
+  }
+
   static uint32_t elapsed_ms(uint32_t now_ms, uint32_t since_ms) { return static_cast<uint32_t>(now_ms - since_ms); }
 
   static bool elapsed_at_least(uint32_t now_ms, uint32_t since_ms, uint32_t duration_ms) {
@@ -712,6 +729,7 @@ class HpIncidentEngine {
   std::array<IncidentRuntime, kRawIncidentSlotCount> incidents_{};
   IncidentRuntime empty_incident_{};
   DerivedOutputs outputs_{};
+  uint32_t power_cycle_confirmation_revision_{1U};
 
   LinkState link_state_ = LinkState::BOOTSTRAP;
   bool link_suspect_started_ = false;

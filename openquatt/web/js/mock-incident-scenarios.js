@@ -593,7 +593,6 @@
           confirm_odu_power_cycle: {
             target_phase: "confirmed",
             complete_after_reads: 2,
-            reject_csrf_once: true,
             ok: true,
             result: "odu_power_cycle_confirmed",
           },

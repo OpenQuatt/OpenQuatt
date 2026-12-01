@@ -205,26 +205,39 @@ function triggerOduGenerationDetection(detectKeys) {
       ? "start_failure_retry"
       : "confirm_odu_power_cycle";
     if (kind === "confirm_odu_power_cycle") {
-      const getCurrentKey = () => getOduPowerCycleConfirmationKey(
-        state.incidentMonitoringSnapshot?.heatPumps?.find((heatPump) => heatPump.index === hpIndex),
-      );
+      const readConfirmation = () => {
+        const snapshot = state.incidentMonitoringSnapshot;
+        const unit = snapshot?.heatPumps?.find((heatPump) => heatPump.index === hpIndex);
+        return {
+          key: getOduPowerCycleConfirmationKey(unit),
+          revision: unit?.powerCycleConfirmationRevision,
+          csrfToken: snapshot?.actionCsrfToken,
+        };
+      };
       const canConfirm = () => !state.incidentMonitoringError && state.incidentMonitoringFailureCount === 0
         && !state.incidentAction?.pending;
-      const offeredKey = getCurrentKey();
-      if (!offeredKey || !canConfirm()) return true;
       const options = { hp: hpIndex };
+      const offered = readConfirmation();
+      if (!offered.key || !canConfirm()) return true;
+      if (!offered.revision || !offered.csrfToken) {
+        state.controlError = t("oduDetect.powerCycleConfirmChanged", options);
+        render();
+        return true;
+      }
       void requestConfirmation({
         title: t("oduDetect.powerCycleConfirm", options),
         copy: t("oduDetect.powerCycleConfirmCopy", options),
         confirmLabel: t("oduDetect.powerCycleConfirmAction"),
       }, button).then((confirmed) => {
         if (!confirmed) return;
-        if (!canConfirm() || getCurrentKey() !== offeredKey) {
+        const current = readConfirmation();
+        if (!canConfirm() || current.key !== offered.key || current.revision !== offered.revision
+            || current.csrfToken !== offered.csrfToken) {
           state.controlError = t("oduDetect.powerCycleConfirmChanged", options);
           render();
           return;
         }
-        return triggerIncidentAction(hpIndex, kind);
+        return triggerIncidentAction(hpIndex, kind, offered);
       });
     } else {
       void triggerIncidentAction(hpIndex, kind);

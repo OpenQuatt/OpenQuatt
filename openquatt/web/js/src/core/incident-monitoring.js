@@ -370,6 +370,7 @@ function normalizeHeatPump(raw) {
           : protectionState === "start_blocked" ? "blocked" : "unknown";
   }
   const subject = `hp${index}`;
+  const confirmationRevision = normalizeInteger(raw.power_cycle_confirmation_revision, 0);
   const lastActionResult = normalizeIncidentActionResult(raw.last_action_result);
   const actionResults = Array.isArray(raw.action_results)
     ? raw.action_results.map(normalizeIncidentActionResult).filter(Boolean)
@@ -383,6 +384,7 @@ function normalizeHeatPump(raw) {
   return {
     index,
     subject,
+    powerCycleConfirmationRevision: confirmationRevision > 0 && confirmationRevision <= 0xffffffff ? confirmationRevision : 0,
     linkState,
     protectionState,
     runState: String(raw.run_state || "unknown"),
@@ -595,6 +597,7 @@ export async function postIncidentActionRequest(
   requestId,
   csrfToken,
   refreshCsrfToken,
+  confirmationRevision,
 ) {
   const hpIndex = normalizeInteger(hp, 0);
   if (hpIndex !== 1 && hpIndex !== 2) throw new Error(t("incidents.actionResult.invalid_hp"));
@@ -611,6 +614,11 @@ export async function postIncidentActionRequest(
       ? "confirm_odu_power_cycle"
       : "";
   if (!expectedAction) throw new Error(t("incidents.unknownAction"));
+  const confirmsPowerCycle = expectedAction === "confirm_odu_power_cycle";
+  if (confirmsPowerCycle && (!csrfToken || !Number.isInteger(confirmationRevision)
+      || confirmationRevision <= 0 || confirmationRevision > 0xffffffff)) {
+    throw incidentActionRequestError(t("incidents.actionResult.incident_state_changed"), true);
+  }
 
   const post = (token) => fetcher(endpoint, {
     method: "POST",
@@ -621,6 +629,7 @@ export async function postIncidentActionRequest(
       hp: String(hpIndex),
       request_id: String(actionRequestId),
       csrf_token: String(token || ""),
+      ...(confirmsPowerCycle && { confirmation_revision: String(confirmationRevision) }),
     }),
   });
 
@@ -640,7 +649,7 @@ export async function postIncidentActionRequest(
       false,
     );
   }
-  if (response.status === 403 && typeof refreshCsrfToken === "function") {
+  if (response.status === 403 && !confirmsPowerCycle && typeof refreshCsrfToken === "function") {
     token = String(await refreshCsrfToken() || "");
     try {
       response = await post(token);

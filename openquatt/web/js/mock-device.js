@@ -55,10 +55,9 @@
       scenario: "none",
       phaseIndex: 0,
       actionCsrfToken: "oq-mock-incident-token-1",
-      nextActionId: 1,
+      confirmationRevision: 1,
       pendingAction: null,
       lastActionResults: {},
-      rejectedCsrfActions: {},
     },
     compressorCyclingAlert: {
       latched: false,
@@ -533,7 +532,7 @@
   function resetIncidentActionState() {
     state.incidentSimulation.pendingAction = null;
     state.incidentSimulation.lastActionResults = {};
-    state.incidentSimulation.rejectedCsrfActions = {};
+    state.incidentSimulation.confirmationRevision += 1;
   }
 
   function configureIncidentScenario(scenarioId, phaseIndex = 0, options = {}) {
@@ -1122,6 +1121,7 @@
     const targetIndex = selected.phases.findIndex((item) => item.id === pending.targetPhase);
     if (targetIndex >= 0) {
       state.incidentSimulation.phaseIndex = targetIndex;
+      state.incidentSimulation.confirmationRevision += 1;
     }
     state.incidentSimulation.lastActionResults[pending.hp] = {
       sequence: pending.actionId,
@@ -1142,6 +1142,7 @@
     const { phase } = getIncidentSimulationState();
     const heatPumps = clone(phase.heat_pumps);
     heatPumps.forEach((hp) => {
+      hp.power_cycle_confirmation_revision = state.incidentSimulation.confirmationRevision;
       hp.last_action_result = clone(state.incidentSimulation.lastActionResults[hp.index] || null);
     });
     return {
@@ -1180,7 +1181,24 @@
       return mockResponse(403, { accepted: false, result: "forbidden" });
     }
 
-    const { scenario, phase } = getIncidentSimulationState();
+    const actionId = Number(params.get("request_id"));
+    if (!Number.isInteger(actionId) || actionId < 1 || actionId > 0xffffffff) {
+      return mockResponse(400, { accepted: false, result: "invalid_request_id" });
+    }
+    const acknowledgement = { accepted: true, hp, action, action_id: actionId };
+    const pending = state.incidentSimulation.pendingAction;
+    const completed = state.incidentSimulation.lastActionResults[hp];
+    if ((pending?.hp === hp && pending.action === action && pending.actionId === actionId)
+        || (completed?.action === action && completed.request_id === actionId)) {
+      return mockResponse(202, { ...acknowledgement, duplicate: true });
+    }
+    if (pending) return mockResponse(409, { accepted: false, result: "action_in_progress" });
+    if (action === "confirm_odu_power_cycle"
+        && Number(params.get("confirmation_revision")) !== state.incidentSimulation.confirmationRevision) {
+      return mockResponse(409, { accepted: false, result: "incident_state_changed" });
+    }
+
+    const { phase } = getIncidentSimulationState();
     const actionConfig = phase.actions?.[action];
     if (!actionConfig) {
       return mockResponse(409, {
@@ -1189,14 +1207,6 @@
       });
     }
 
-    const rejectionKey = `${scenario.id}:${phase.id}:${action}`;
-    if (actionConfig.reject_csrf_once && !state.incidentSimulation.rejectedCsrfActions[rejectionKey]) {
-      state.incidentSimulation.rejectedCsrfActions[rejectionKey] = true;
-      state.incidentSimulation.actionCsrfToken = `oq-mock-incident-token-${Date.now()}`;
-      return mockResponse(403, { accepted: false, result: "forbidden" });
-    }
-
-    const actionId = state.incidentSimulation.nextActionId++;
     state.incidentSimulation.pendingAction = {
       hp,
       action,
@@ -1207,12 +1217,7 @@
       ok: actionConfig.ok === true,
       result: String(actionConfig.result || ""),
     };
-    return mockResponse(202, {
-      accepted: true,
-      hp,
-      action,
-      action_id: actionId,
-    });
+    return mockResponse(202, acknowledgement);
   }
 
   function handleDecisionLog(url = null) {

@@ -1,17 +1,17 @@
-import { formatFrequencyRangeLabel, getFrequencyExclusionModel, getFrequencyExclusionSaveWarning, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
+import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
 import { handleWeatherChartFocus, handleWeatherChartKeyDown, handleWeatherChartPointer } from "../settings/weather-forecast.js";
 import { handlePerformanceTelemetryPromptAction, handlePerformanceTelemetryPromptKeyDown } from "../features/performance-telemetry-prompt.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
 import { hasEntity } from "./app-shared.js";
 import { ENTITY_DEFS } from "./config.js";
 import { refreshEntities } from "./entity-sync.js";
-import { handleConfirmationClick, handleConfirmationKeyDown, requestConfirmation } from "./confirmation.js";
+import { handleConfirmationClick, handleConfirmationKeyDown } from "./confirmation.js";
 import { getInputDraftValue } from "./control-drafts.js";
 import { reportUnknownAction } from "./action-router.js";
 import { commitQuickStartStrategySelection, handleControlAction } from "./control-actions.js";
 import { isCurveMode } from "./domain-helpers.js";
 import { formatValue, getEntityValue, getNumberMeta, normalizeDateTimeValue, normalizeNumber, parseLooseNumber } from "./entity-store.js";
-import { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitText, disableRange, getNumberRangeError, triggerNamedButton, updateCurveDraftFromPointer } from "./entity-write-actions.js";
+import { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitText, confirmFrequencyExclusionChange, disableRange, getNumberRangeError, triggerNamedButton, updateCurveDraftFromPointer } from "./entity-write-actions.js";
 import { finishTimeInput, handleTimeInputFocus } from "./time-input.js";
 import { handleNamedButtonAction } from "./named-button-actions.js";
 import { state } from "./state.js";
@@ -555,26 +555,7 @@ function updateFrequencyRangeControl(input) {
       if (event.target.dataset.oqRangeRole && Number(value) > 0) {
         return commitFrequencyRangeBoundary(field, value);
       }
-      const edits = { [setting]: value };
-      const current = getFrequencyExclusionModel(hp);
-      const invalid = setting === "Scope" && value !== "Off" && current.invalidRange;
-      const warning = getFrequencyExclusionSaveWarning(hp, edits);
-      let approved = !invalid;
-      if (approved && warning) {
-        approved = await requestConfirmation({
-          title: t("frequencyExclusion.confirmTitle"),
-          copy: warning,
-          confirmLabel: t("common.save"),
-        }, event.target);
-        if (approved && (state.savingFrequencyRange || state.busyAction || state.settingsBackupBusy
-          || JSON.stringify(getFrequencyExclusionModel(hp)) !== JSON.stringify(current)
-          || getFrequencyExclusionSaveWarning(hp, edits) !== warning)) {
-          state.controlError = t("actions.frequencyRangeChanged");
-          approved = false;
-        }
-      }
-      if (!approved) {
-        if (invalid) state.controlError = t("settingsControls.invalidRange");
+      if (!await confirmFrequencyExclusionChange(hp, { [setting]: value }, event.target)) {
         delete state.drafts[field];
         delete state.inputDrafts[field];
         event.target.value = String(getEntityValue(field));

@@ -1040,6 +1040,10 @@ import { fetchWithTimeout } from "./browser-utils.js";
 
   let entityWriteRevision = 0;
 
+  export function getEntityWriteRevision() {
+    return entityWriteRevision;
+  }
+
   export function beginEntityWriteAction() {
     invalidateHouseLearningShadow();
     return ++entityWriteRevision;

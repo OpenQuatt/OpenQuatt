@@ -163,7 +163,6 @@ test("action and API failure scenarios expose deterministic runner controls", ()
 
   const powerCycle = catalog.getScenario("power-cycle-confirmation").phases[1]
     .actions.confirm_odu_power_cycle;
-  assert.equal(powerCycle.reject_csrf_once, true);
   assert.equal(powerCycle.target_phase, "confirmed");
   const powerCycleHp = catalog.getScenario("power-cycle-confirmation").phases[1].heat_pumps[0];
   assert.equal(powerCycleHp.protection_state, "fault_active");

@@ -91,7 +91,8 @@ class OpenQuattIncidentManager : public Component {
   bool acknowledge(uint8_t hp_index, oq_incidents::IncidentId incident_id);
   uint8_t acknowledge_all_cleared();
   bool confirm_odu_power_cycle(uint8_t hp_index, uint32_t now_ms, uint32_t request_id = 0U);
-  DeferredActionQueueResult defer_odu_power_cycle_confirmation(uint8_t hp_index, uint32_t request_id);
+  DeferredActionQueueResult defer_odu_power_cycle_confirmation(uint8_t hp_index, uint32_t request_id,
+                                                               uint32_t confirmation_revision);
 
   oq_incidents::DerivedOutputs get_outputs(uint8_t hp_index) const;
   bool hp_configured(uint8_t hp_index) const;
@@ -212,6 +213,7 @@ class OpenQuattIncidentManager : public Component {
 
   struct PublishedUnit {
     oq_incidents::DerivedOutputs outputs{};
+    uint32_t power_cycle_confirmation_revision{0U};
     std::array<oq_incidents::IncidentRuntime, oq_incidents::kRawIncidentSlotCount> incidents{};
     std::array<oq_incidents::IncidentRuntime, SYNTHETIC_INCIDENT_COUNT> synthetic_incidents{};
     const char* last_action{"none"};
@@ -245,6 +247,7 @@ class OpenQuattIncidentManager : public Component {
   };
 
   static bool valid_hp_index_(uint8_t hp_index);
+  static bool power_cycle_fault_known_clear_(const UnitState& unit);
   static size_t hp_slot_(uint8_t hp_index);
   static uint32_t elapsed_ms_(uint32_t now_ms, uint32_t since_ms);
   static uint8_t availability_state_(const oq_incidents::DerivedOutputs& outputs);
