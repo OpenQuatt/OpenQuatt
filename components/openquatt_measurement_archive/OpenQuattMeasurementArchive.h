@@ -81,6 +81,7 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
     oq_measurement_archive::SectorIndex solar_index[oq_measurement_archive::kSolarSectors];
     uint8_t scratch[oq_measurement_archive::kSectorBytes];
     oq_measurement_archive::Context context_scratch;  // Context writes and scratch reads share index_mutex_.
+    char restore_receipt[144];                        // Only the serial HTTPD restore handler uses this buffer.
     uint8_t context_bytes[sizeof(oq_measurement_archive::Context::bytes)]{};
     size_t context_size = 0;
     uint32_t flow_generation = 0, context = 0, source_revision = 0;

@@ -376,6 +376,7 @@ constexpr uint32_t kUnregisteredContext=49;
 struct State {
  struct {uint32_t revision()const{return 0;}uint32_t bind(const uint8_t*,uint16_t,int){return 1;}} contexts;
  Ring ring;
+ char restore_receipt[144]{};
 };
 struct ArchiveMutex {
  unsigned call=0, busy_on=2;
@@ -425,10 +426,16 @@ int main(){
   assert(submit(rows,sizeof(rows),token).first=="403 Forbidden");
  assert(archive.state_[0].ring.calls==2);
  httpd_req_t maximum;
- send_restore_receipt(&maximum,"503 Service Unavailable","storage_unavailable",
+ char json[144];
+ send_restore_receipt(&maximum,json,sizeof(json),"503 Service Unavailable","storage_unavailable",
                       UINT32_MAX,UINT32_MAX,UINT32_MAX,UINT32_MAX);
  assert(maximum.status=="503 Service Unavailable");
  assert(maximum.body==R"({"ok":false,"written":4294967295,"existing":4294967295,"skipped":4294967295,"recovery_epoch":4294967295,"error":"storage_unavailable"})");
+ httpd_req_t too_small;
+ char tiny[12];
+ send_restore_receipt(&too_small,tiny,sizeof(tiny),HTTPD_200,nullptr,1,0,0,1);
+ assert(too_small.status=="500 Internal Server Error");
+ assert(too_small.body==R"({"error":"serialization_unavailable"})");
 }
 """
         self.compile_run(source)

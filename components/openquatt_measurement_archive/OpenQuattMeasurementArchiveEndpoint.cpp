@@ -96,12 +96,11 @@ class DownloadHandler : public AsyncWebHandler {
   uint32_t epoch_ = 0;
 };
 
-void send_restore_receipt(httpd_req_t* request, const char* status, const char* failure, unsigned written,
-                          unsigned existing, unsigned skipped, uint32_t recovery_epoch) {
-  // Format the four integers without passing through the Newlib printf stack.
-  char json[144];
+void send_restore_receipt(httpd_req_t* request, char* json, size_t capacity, const char* status, const char* failure,
+                          unsigned written, unsigned existing, unsigned skipped, uint32_t recovery_epoch) {
+  // Use the archive's PSRAM buffer and keep the decimal formatter small on HTTPD.
   char* next = json;
-  char* const end = json + sizeof(json);
+  char* const end = json + capacity;
   const auto append = [&](std::string_view text) {
     if (text.size() >= static_cast<size_t>(end - next)) {
       next = end;
@@ -110,8 +109,18 @@ void send_restore_receipt(httpd_req_t* request, const char* status, const char* 
     std::memcpy(next, text.data(), text.size());
     next += text.size();
   };
-  const auto number = [&](unsigned value) {
-    if (next != end) next = std::to_chars(next, end, value).ptr;
+  const auto number = [&](uint32_t value) {
+    char digits[10];
+    size_t count = 0;
+    do {
+      digits[count++] = '0' + value % 10;
+      value /= 10;
+    } while (value);
+    if (count >= static_cast<size_t>(end - next)) {
+      next = end;
+      return;
+    }
+    while (count) *next++ = digits[--count];
   };
   append(failure ? R"({"ok":false,"written":)" : R"({"ok":true,"written":)");
   number(written);
@@ -478,7 +487,8 @@ void MeasurementArchive::restore_rows_(httpd_req_t* request, const uint8_t* byte
     }
   }
   if (written) restored_rows_.store(true);
-  send_restore_receipt(request, status, failure, written, existing, skipped, recovery_epoch);
+  auto& json = state_[0].restore_receipt;
+  send_restore_receipt(request, json, sizeof(json), status, failure, written, existing, skipped, recovery_epoch);
 }
 
 void MeasurementArchive::restore_backup(httpd_req_t* request, const uint8_t* bytes, size_t size,
