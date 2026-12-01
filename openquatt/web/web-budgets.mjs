@@ -128,8 +128,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // (+18,338 B, +4.19%; CI, Node 24.14.1) for the whole Chill feature, wizard included. The one-time
     // Chill migration ceiling moves to 456,600 B gzip; once merged, the regular relative limit applies again.
     // Commissioning check also asks to bleed the highest point (both catalogues): +199 B raw.
-    raw: 1_599_030,
-    gzipBaselineCeiling: 456_600,
+    // Outlook measurement progress and defrost context in NL and EN: +1,449 B raw / +444 B gzip versus dev 4446e139.
+    // Chill branch merged with dev 21e901b9 (which brings that line): Chill ceiling +444 B gzip to 457,100 B.
+    raw: 1_600_479,
+    gzipBaselineCeiling: 457_100,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

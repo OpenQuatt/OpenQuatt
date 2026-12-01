@@ -210,6 +210,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     }
     state.learner.thermal_accumulator = {};
     state.learner.defrost_recovery_windows_remaining = 0;
+    state.learner.thermal_defrost_epoch_s = 0;
     state.learner.thermal_state.recent_data_valid = false;
   }
 
@@ -703,6 +704,13 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     if (state.reset_requested || state.restart_prepared || state.measurement_context_changed || state.learner.blocked ||
         !tick.opted_in || !tick.context_valid || !tick.active_line_valid)
       return observation;
+    const auto& operation = state.input.operation;
+    // Boiler assistance can start during defrost. Forward the defrost state.
+    // The dynamic snapshot still rejects boiler heat for new forecasts.
+    const bool heating_mode = operation.control_mode == LearningControlMode::HEATING ||
+                              operation.control_mode == LearningControlMode::HEATING_WITH_BOILER;
+    if (!operation.control_mode_valid || !heating_mode || !operation.service_or_ota_valid || operation.service_or_ota)
+      return observation;
     observation.monotonic_ms = tick.now_monotonic_ms;
     observation.epoch = tick.now_epoch_s;
     observation.context = tick.context.context_revision;
@@ -1139,18 +1147,19 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
         learning_strategy_output_current(id(oq_strategy_output_valid), id(oq_strategy_output_source_code),
                                          id(oq_strategy_active_code), millis(), id(oq_strategy_output_updated_ms)) &&
         isfinite(id(oq_strategy_water_limit_factor));
+    const bool power_house = id(oq_strategy_active_code) == 3;
     const bool power_cap_active =
-        id(oq_strategy_active_code) == 3
-            ? oq_supervisory_power::request_limit_active(
-                  id(oq_phouse_req_w),
-                  oq_supervisory_power_runtime::runtime().request_limit_w(id(house_rated_power_w).state))
-            : power_cap_binds_filtered_demand(id(oq_demand_filtered), id(oq_power_cap_f));
-    op.active_limit = id(oq_strategy_water_limit_factor) < 0.999f || id(oq_strategy_water_trip_active) ||
-                      id(oq_strategy_water_hard_trip_active) || id(oq_strategy_hp_saturated) || power_cap_active ||
-                      !learning_hp_protection_clear(oq_sources::hp1, now_ms);
+        power_house ? oq_supervisory_power::request_limit_active(
+                          id(oq_phouse_req_w),
+                          oq_supervisory_power_runtime::runtime().request_limit_w(id(house_rated_power_w).state))
+                    : power_cap_binds_filtered_demand(id(oq_demand_filtered), id(oq_power_cap_f));
+    bool other_limit = id(oq_strategy_water_limit_factor) < 0.999f || id(oq_strategy_water_trip_active) ||
+                       id(oq_strategy_water_hard_trip_active) || power_cap_active ||
+                       !learning_hp_protection_clear(oq_sources::hp1, now_ms);
 #if OQ_TOPOLOGY_DUO
-    op.active_limit = op.active_limit || !learning_hp_protection_clear(oq_sources::hp2, now_ms);
+    other_limit = other_limit || !learning_hp_protection_clear(oq_sources::hp2, now_ms);
 #endif
+    op.classify_limit(power_house, id(oq_strategy_hp_saturated), other_limit);
     op.service_or_ota_valid = true;
     op.service_or_ota = cm >= 99 || id(oq_commissioning_active) || id(oq_hp_water_calibration_active) ||
                         id(oq_runtime_polling_paused).state;
@@ -1262,7 +1271,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     row.hp2_active_known = live_measurement_fresh(state.input.hp2.compressor_active, state.input.monotonic_ms);
 #endif
     row.active_limit_known = state.input.operation.active_limit_valid;
-    row.active_limit = row.active_limit_known && state.input.operation.active_limit;
+    row.active_limit = row.active_limit_known && state.input.operation.limit_reported();
     row.boiler_known = live_measurement_fresh(state.input.boiler_heat, state.input.monotonic_ms);
     row.boiler_active = row.boiler_known && state.input.boiler_heat.value == BoilerHeatState::HEAT_ACTIVE;
     const auto protection = [&](const HeatPumpRawMeasurements& hp, bool& known, bool& active) {
@@ -1548,13 +1557,15 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     json.add(
         ",\"collection\":{\"batch_active\":%s,\"batch_gap_pending\":%s,\"batch_elapsed_s\":%llu,\"batch_target_s\":%"
         "llu,"
-        "\"thermal_active\":%s,\"thermal_elapsed_s\":%llu,\"thermal_target_s\":%llu,\"thermal_intervals\":%u,"
+        "\"thermal_active\":%s,\"thermal_after_defrost\":%s,\"thermal_elapsed_s\":%llu,\"thermal_target_s\":%llu,"
+        "\"thermal_intervals\":%u,"
         "\"batch_last_rejection\":",
         batch_active ? "true" : "false", collecting_enabled && batch_window.source_gap_pending ? "true" : "false",
         state.daily_restore_pending ? static_cast<unsigned long long>(state.pending_daily.daily_checkpoint_elapsed_s())
         : collecting_enabled && batch_window.active ? segment_elapsed_ms(batch_window) / 1000ULL
                                                     : 0ULL,
         kSegmentDurationMs / 1000ULL, thermal_active ? "true" : "false",
+        collecting_enabled && state.learner.thermal_defrost_epoch_s != 0 ? "true" : "false",
         thermal_active ? (thermal_window.last.monotonic_ms - thermal_window.first.monotonic_ms) / 1000ULL : 0ULL,
         thermal_collection_config(state.learner).target_duration_ms / 1000ULL,
         state.learner.diagnostics.accepted_thermal_intervals);
