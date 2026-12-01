@@ -733,9 +733,10 @@ void test_command_carries_the_fan_preset() {
   assert(parse_command(frame, kCommandFrameLen, pc) == Parse::OK && pc.fan == FanMode::DEFAULT);
 }
 
-// The controller's side of the flow test as the contract describes it: a run starts on a
-// request once the request was seen off since the last run, aborts as soon as the request
-// drops, and finishes after `run_commands` commands that carried it.
+// The controller's side of the flow test as the contract describes it: once per command
+// interval, on its own clock, it looks at the latest command it accepted. A run starts on a
+// request once the request was seen off since the last run, aborts as soon as a look finds it
+// dropped, and finishes after `run_looks` looks that found it.
 struct FlowTestController {
   bool done = false;
   bool running = false;
@@ -743,7 +744,7 @@ struct FlowTestController {
   int finished = 0;
   int aborted = 0;
 
-  void receive(bool request, int run_commands) {
+  void look(bool request, int run_looks) {
     if (!request) {
       done = false;
       if (running) aborted++;
@@ -755,7 +756,7 @@ struct FlowTestController {
       running = true;
       ran = 0;
     }
-    if (++ran >= run_commands) {
+    if (++ran >= run_looks) {
       running = false;
       done = true;
       finished++;
@@ -763,56 +764,76 @@ struct FlowTestController {
   }
 };
 
-// One command interval: what the gate decides, whether the frame went out and arrived.
-bool flow_test_step(FlowTestGate& gate, FlowTestController& controller, bool wanted, bool went_out = true,
-                    bool arrived = true) {
-  const bool request = flow_test_gate_request(gate, wanted);
-  if (went_out) flow_test_gate_sent(gate, request);
-  if (went_out && arrived) controller.receive(request, 31);
-  return request;
-}
+// OpenQuatt sends a command every interval; the controller looks `phase_ms` later on its own
+// clock and sees the latest command that has arrived by then.
+struct FlowTestLink {
+  explicit FlowTestLink(uint32_t phase_ms) : next_look_ms(phase_ms) {}
 
-void test_flow_test_request_stays_on_for_the_run() {
+  // One command interval: what the gate decides, whether the frame went out, whether it
+  // arrived and how late. Returns whether the command carried the request.
+  bool step(bool wanted, bool went_out = true, bool arrived = true, uint32_t delay_ms = 0) {
+    const bool request = flow_test_gate_request(gate, wanted);
+    if (went_out) flow_test_gate_sent(gate, request);
+    const bool delivered = went_out && arrived;
+    const uint32_t arrival_ms = now_ms + delay_ms;
+    while (next_look_ms < now_ms + kCommandIntervalMs) {
+      controller.look(delivered && next_look_ms >= arrival_ms ? request : latest, 31);
+      next_look_ms += kCommandIntervalMs;
+    }
+    if (delivered) latest = request;
+    now_ms += kCommandIntervalMs;
+    return request;
+  }
+
   FlowTestGate gate;
   FlowTestController controller;
-  // A fresh request first lets the controller see it off, then stays on until the run is done
-  // (about a minute of commands): a request that dropped in between would abort the run.
-  assert(!flow_test_step(gate, controller, true));
-  assert(!flow_test_step(gate, controller, true));
-  int on = 0;
-  while (controller.finished == 0 && on < 100) {
-    assert(flow_test_step(gate, controller, true));
-    on++;
-  }
-  assert(controller.finished == 1 && controller.aborted == 0 && on == 31);
+  bool latest = false;
+  uint32_t now_ms = 0;
+  uint32_t next_look_ms;
+};
 
-  // The result ends the request (OpenQuatt switches the test off) and the operator retries
-  // before the next command. The first command without the request gets lost; the second
-  // still lets the controller see it off, so the retry runs instead of hanging on the latch.
-  flow_test_gate_end(gate);
-  assert(!flow_test_step(gate, controller, true, true, false));
-  assert(!flow_test_step(gate, controller, true));
-  on = 0;
-  while (controller.finished == 1 && on < 100) {
-    assert(flow_test_step(gate, controller, true));
-    on++;
-  }
-  assert(controller.finished == 2 && controller.aborted == 0 && on == 31);
+void test_flow_test_request_stays_on_for_the_run() {
+  for (uint32_t phase = 0; phase < kCommandIntervalMs; phase += 50) {
+    FlowTestLink link(phase);
+    // A fresh request first lets the controller see it off, then stays on until the run is done
+    // (about a minute): a request that dropped in between would abort the run.
+    for (uint8_t i = 0; i < kFlowTestRearmCommands; i++) assert(!link.step(true));
+    int on = 0;
+    while (link.controller.finished == 0 && on < 100) {
+      assert(link.step(true));
+      on++;
+    }
+    assert(link.controller.finished == 1 && link.controller.aborted == 0);
 
+    // The result ends the request (OpenQuatt switches the test off) and the operator retries
+    // before the next command. The first command without the request gets lost and the next
+    // ones arrive late while the request itself is on time again: the controller still sees it
+    // off on one of its looks, so the retry runs instead of hanging on the latch.
+    flow_test_gate_end(link.gate);
+    assert(!link.step(true, true, false));
+    for (uint8_t i = 1; i < kFlowTestRearmCommands; i++) assert(!link.step(true, true, true, 300));
+    on = 0;
+    while (link.controller.finished == 1 && on < 100) {
+      assert(link.step(true));
+      on++;
+    }
+    assert(link.controller.finished == 2 && link.controller.aborted == 0);
+  }
+
+  FlowTestLink link(700);
   // A command that never went out does not count towards re-arming.
-  flow_test_gate_end(gate);
-  assert(!flow_test_step(gate, controller, true, false));
-  assert(!flow_test_step(gate, controller, true, false));
-  assert(!flow_test_step(gate, controller, true));
-  assert(!flow_test_step(gate, controller, true));
-  assert(flow_test_step(gate, controller, true));
+  assert(!link.step(true, false));
+  assert(!link.step(true, false));
+  for (uint8_t i = 0; i < kFlowTestRearmCommands; i++) assert(!link.step(true));
+  assert(link.step(true));
 
-  // The unit is commanded to run: that command carries no request and aborts the run; a request
-  // afterwards re-arms like any other.
-  assert(!flow_test_step(gate, controller, false));
-  assert(controller.aborted == 1 && !gate.on_air);
-  assert(!flow_test_step(gate, controller, true));
-  assert(flow_test_step(gate, controller, true));
+  // The unit is commanded to run mid-run: that command carries no request and aborts the run; a
+  // request afterwards re-arms like any other.
+  for (int i = 0; i < 5; i++) assert(link.step(true));
+  assert(!link.step(false));
+  assert(link.controller.aborted == 1 && !link.gate.on_air);
+  for (uint8_t i = 1; i < kFlowTestRearmCommands; i++) assert(!link.step(true));
+  assert(link.step(true));
 }
 
 void test_flow_test_command_and_report() {

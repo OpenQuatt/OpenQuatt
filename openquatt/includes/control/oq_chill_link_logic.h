@@ -948,10 +948,11 @@ inline size_t master_build_command(Master& m, size_t slot, Mode mode, float setp
 
 // Flow test request per slot. The controller aborts a run as soon as the request drops, and
 // starts the next run only after it saw the request off; it keeps the last outcome until then.
-// So once a request is on the air it stays on in every command, and a new request (also a
-// retry right after a result) waits for this many commands without it, so a single lost frame
-// does not swallow the retry.
-constexpr uint8_t kFlowTestRearmCommands = 2;
+// It looks at the latest command it accepted once per command interval, on its own clock. So
+// once a request is on the air it stays on in every command, and a new request (also a retry
+// right after a result) waits for this many commands without it: even with one of them lost,
+// the request is off for longer than one of the controller's intervals.
+constexpr uint8_t kFlowTestRearmCommands = 3;
 
 struct FlowTestGate {
   bool on_air = false;   // the last command that went out carried the request

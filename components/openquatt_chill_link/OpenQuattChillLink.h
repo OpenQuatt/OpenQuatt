@@ -11,6 +11,7 @@
 #include "esphome/components/switch/switch.h"
 #include "esphome/components/text/text.h"
 #include "esphome/components/text_sensor/text_sensor.h"
+#include "PsramBuffer.h"
 #include "includes/control/oq_chill_link_logic.h"
 
 namespace esphome::openquatt_chill_link {
@@ -98,7 +99,6 @@ class OpenQuattChillLink : public Component {
     text_sensor::TextSensor* water_tank = nullptr;
     select::Select* fan_mode = nullptr;
     text_sensor::TextSensor* telemetry = nullptr;
-    char telemetry_json[oq_chill_link::kTelemetryJsonBudget + 1] = {};
     switch_::Switch* flow_test = nullptr;
     bool flow_test_active = false;  // the switch was seen on
     bool flow_test_running_seen = false;
@@ -119,6 +119,15 @@ class OpenQuattChillLink : public Component {
     uint32_t last_auth_warning_ms = 0;
   };
 
+  // Link state and the last published JSON texts: long-lived and only touched from the main
+  // loop, so they live in strict PSRAM (allocated in setup, no fallback to internal RAM).
+  struct LinkState {
+    oq_chill_link::Master master;
+    char telemetry_json[oq_chill_link::kMaxSlots][oq_chill_link::kTelemetryJsonBudget + 1];
+    char discovered_json[oq_chill_link::kDiscoveryJsonBudget + 1];
+  };
+
+  oq_chill_link::Master& master_() { return this->state_storage_[0].master; }
   bool support_enabled_() const { return this->support_ != nullptr && this->support_->state; }
   bool open_socket_();
   void close_socket_();
@@ -142,14 +151,13 @@ class OpenQuattChillLink : public Component {
   text_sensor::TextSensor* discovered_ = nullptr;
   uint8_t slot_count_ = 0;
   Slot slots_[oq_chill_link::kMaxSlots];
-  oq_chill_link::Master master_;
+  openquatt_common::PsramObjectArray<LinkState, 1> state_storage_;
   std::unique_ptr<socket::Socket> socket_;
   uint32_t last_tx_ms_ = 0;
   uint32_t last_housekeeping_ms_ = 0;
   uint32_t socket_retry_ms_ = 0;
   bool socket_failed_ = false;
   bool discovered_published_ = false;
-  char discovered_json_[oq_chill_link::kDiscoveryJsonBudget + 1] = {};
 };
 
 }  // namespace esphome::openquatt_chill_link

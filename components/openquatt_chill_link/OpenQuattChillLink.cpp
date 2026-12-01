@@ -96,7 +96,8 @@ void OpenQuattChillLink::set_slot_purge(uint8_t slot, select::Select* purge) {
 }
 
 void OpenQuattChillLink::set_pairing_code(uint8_t slot, const std::string& code) {
-  if (slot >= this->slot_count_) return;
+  // Without its state (setup failed) the component has no key store to write to.
+  if (slot >= this->slot_count_ || !this->state_storage_) return;
   Slot& s = this->slots_[slot];
   StoredKey stored{};
   if (code.empty()) {
@@ -119,9 +120,16 @@ void OpenQuattChillLink::set_pairing_code(uint8_t slot, const std::string& code)
 }
 
 void OpenQuattChillLink::setup() {
+  // Fail closed: without the state the link stays down (no socket, no commands) and every
+  // controller falls back to its own timeout; nothing moves to internal RAM instead.
+  if (!this->state_storage_.allocate()) {
+    ESP_LOGE(TAG, "Could not allocate the %u-byte Chill link state in PSRAM", static_cast<unsigned>(sizeof(LinkState)));
+    this->mark_failed();
+    return;
+  }
   cl::PeerId self;
   get_mac_address_raw(self.bytes);
-  cl::master_init(this->master_, self, fresh_random(), this->slot_count_);
+  cl::master_init(this->master_(), self, fresh_random(), this->slot_count_);
   for (uint8_t i = 0; i < this->slot_count_; i++) {
     Slot& s = this->slots_[i];
     s.key_store = global_preferences->make_preference<StoredKey>(fnv1_hash("openquatt_chill_key") + i, true);
@@ -134,11 +142,14 @@ void OpenQuattChillLink::setup() {
     // Pairing changes are applied from loop(), never from inside an entity callback.
     if (s.peer_id != nullptr)
       s.peer_id->add_on_state_callback([this, i](const std::string&) { this->slots_[i].pairing_dirty = true; });
-    // Every switch-off ends the request on the air, also when it is switched on again before
-    // the next command: that is a retry, which needs a fresh run.
+    // Every switch-off ends the request, also when it is switched on again before the next command
+    // or housekeeping tick: that is a retry, which needs a fresh run and its own result and timeout.
     if (s.flow_test != nullptr)
       s.flow_test->add_on_state_callback([this, i](bool on) {
-        if (!on) cl::flow_test_gate_end(this->slots_[i].flow_test_gate);
+        if (on) return;
+        Slot& slot = this->slots_[i];
+        slot.flow_test_active = false;
+        cl::flow_test_gate_end(slot.flow_test_gate);
       });
   }
 }
@@ -197,7 +208,7 @@ void OpenQuattChillLink::loop() {
     for (uint8_t i = 0; i < this->slot_count_; i++) {
       if (this->slots_[i].pairing_dirty) this->apply_pairing_(i);
     }
-    cl::master_expire(this->master_, now);
+    cl::master_expire(this->master_(), now);
     for (uint8_t i = 0; i < this->slot_count_; i++) {
       this->publish_slot_(i, now);
       this->update_flow_test_(i, now);
@@ -226,7 +237,7 @@ void OpenQuattChillLink::receive_(uint32_t now) {
       continue;
     }
     const cl::RxResult result =
-        cl::master_receive(this->master_, frame, static_cast<size_t>(len), ip, now, fresh_random());
+        cl::master_receive(this->master_(), frame, static_cast<size_t>(len), ip, now, fresh_random());
     if (result == cl::RxResult::MALFORMED || result == cl::RxResult::REJECTED) {
       ESP_LOGV(TAG, "Dropped frame (%s)", result == cl::RxResult::MALFORMED ? "malformed" : "replay");
     }
@@ -238,12 +249,12 @@ bool OpenQuattChillLink::send_slot_command_(uint8_t slot, cl::Mode mode, float s
   if (this->socket_ == nullptr || !network::is_connected()) return false;
   uint8_t frame[cl::kMaxFrameLen];
   const size_t len =
-      cl::master_build_command(this->master_, slot, mode, setpoint, frame, sizeof(frame), fan, flow_test, purge);
+      cl::master_build_command(this->master_(), slot, mode, setpoint, frame, sizeof(frame), fan, flow_test, purge);
   if (len == 0) return false;
   struct sockaddr_in to{};
   to.sin_family = AF_INET;
   to.sin_port = htons(this->port_);
-  to.sin_addr.s_addr = this->master_.slots[slot].ip;
+  to.sin_addr.s_addr = this->master_().slots[slot].ip;
   if (this->socket_->sendto(frame, len, 0, reinterpret_cast<struct sockaddr*>(&to), sizeof(to)) < 0) {
     ESP_LOGV(TAG, "Command to Chill %u failed: errno %d", slot + 1, errno);
     return false;
@@ -323,7 +334,7 @@ void OpenQuattChillLink::update_flow_test_(uint8_t slot, uint32_t now) {
     s.flow_test_since_ms = now;
   }
   const cl::Telemetry* telemetry =
-      this->support_enabled_() && this->socket_ != nullptr ? cl::master_telemetry(this->master_, slot, now) : nullptr;
+      this->support_enabled_() && this->socket_ != nullptr ? cl::master_telemetry(this->master_(), slot, now) : nullptr;
   const cl::FlowTest state = telemetry != nullptr ? telemetry->flow_test : cl::FlowTest::UNSUPPORTED;
   if (state == cl::FlowTest::RUNNING) s.flow_test_running_seen = true;
   const bool reported = s.flow_test_running_seen && state != cl::FlowTest::RUNNING && state != cl::FlowTest::IDLE &&
@@ -357,9 +368,9 @@ void OpenQuattChillLink::apply_pairing_(uint8_t slot) {
   const bool valid = s.peer_id != nullptr && s.has_key && cl::parse_id(s.peer_id->state.c_str(), peer);
   bool duplicate = false;
   for (uint8_t other = 0; valid && other < this->slot_count_; other++) {
-    duplicate |= other != slot && this->master_.slots[other].paired && this->master_.slots[other].peer == peer;
+    duplicate |= other != slot && this->master_().slots[other].paired && this->master_().slots[other].peer == peer;
   }
-  const cl::MasterSlot& current = this->master_.slots[slot];
+  const cl::MasterSlot& current = this->master_().slots[slot];
   const bool unchanged = valid && !duplicate && current.paired && current.peer == peer && current.key.k0 == s.key.k0 &&
                          current.key.k1 == s.key.k1;
   if (unchanged) return;
@@ -375,10 +386,10 @@ void OpenQuattChillLink::apply_pairing_(uint8_t slot) {
   if (!valid || duplicate) {
     if (duplicate) ESP_LOGW(TAG, "Chill %u: that controller is already paired in another slot", slot + 1);
     if (current.paired) ESP_LOGI(TAG, "Chill %u unpaired", slot + 1);
-    cl::master_unpair(this->master_, slot);
+    cl::master_unpair(this->master_(), slot);
     return;
   }
-  cl::master_pair(this->master_, slot, peer, s.key);
+  cl::master_pair(this->master_(), slot, peer, s.key);
   char id[2 * cl::kIdLen + 1];
   cl::format_id(peer, id);
   ESP_LOGI(TAG, "Chill %u paired with controller %s", slot + 1, id);
@@ -387,10 +398,10 @@ void OpenQuattChillLink::apply_pairing_(uint8_t slot) {
 void OpenQuattChillLink::publish_slot_(uint8_t slot, uint32_t now) {
   Slot& s = this->slots_[slot];
   const cl::LinkState state = this->support_enabled_() && this->socket_ != nullptr
-                                  ? cl::master_link_state(this->master_, slot, now)
+                                  ? cl::master_link_state(this->master_(), slot, now)
                                   : cl::LinkState::DISABLED;
   const bool connected = state == cl::LinkState::CONNECTED;
-  const cl::Status& status = this->master_.slots[slot].status;
+  const cl::Status& status = this->master_().slots[slot].status;
   // Everything but a fresh, authenticated status reads as "not connected, no flow".
   if (s.link != nullptr) s.link->publish_state(connected);
   if (s.flow != nullptr) s.flow->publish_state(connected && status.flow_ok);
@@ -398,7 +409,7 @@ void OpenQuattChillLink::publish_slot_(uint8_t slot, uint32_t now) {
   if (s.running != nullptr) s.running->publish_state(connected && status.running);
   publish_if_changed(s.water_out, connected ? status.water_out_c : NAN);
   // Fresh, authenticated telemetry from the same controller (master_telemetry), else unknown.
-  const cl::Telemetry* telemetry = connected ? cl::master_telemetry(this->master_, slot, now) : nullptr;
+  const cl::Telemetry* telemetry = connected ? cl::master_telemetry(this->master_(), slot, now) : nullptr;
   publish_if_changed(s.water_in, telemetry != nullptr ? telemetry->water_in_c : NAN);
   publish_if_changed(s.room, telemetry != nullptr ? telemetry->room_c : NAN);
   publish_if_changed(s.humidity, telemetry != nullptr && telemetry->humidity_pct >= 0
@@ -433,33 +444,39 @@ void OpenQuattChillLink::publish_slot_(uint8_t slot, uint32_t now) {
 void OpenQuattChillLink::publish_telemetry_(uint8_t slot, uint32_t now) {
   Slot& s = this->slots_[slot];
   if (s.telemetry == nullptr) return;
-  char json[sizeof(s.telemetry_json)];
+  char* published = this->state_storage_[0].telemetry_json[slot];
+  char json[cl::kTelemetryJsonBudget + 1];
   const cl::Telemetry* telemetry =
-      this->support_enabled_() && this->socket_ != nullptr ? cl::master_telemetry(this->master_, slot, now) : nullptr;
+      this->support_enabled_() && this->socket_ != nullptr ? cl::master_telemetry(this->master_(), slot, now) : nullptr;
   if (telemetry == nullptr || cl::telemetry_json(*telemetry, json, sizeof(json)) == 0) {
     json[0] = '{';
     json[1] = '}';
     json[2] = '\0';
   }
-  if (s.telemetry_published && strcmp(json, s.telemetry_json) == 0) return;
-  memcpy(s.telemetry_json, json, sizeof(json));
+  if (s.telemetry_published && strcmp(json, published) == 0) return;
+  memcpy(published, json, sizeof(json));
   s.telemetry_published = true;
-  s.telemetry->publish_state(s.telemetry_json);
+  s.telemetry->publish_state(published);
 }
 
 void OpenQuattChillLink::publish_discovered_() {
   if (this->discovered_ == nullptr) return;
-  char json[sizeof(this->discovered_json_)];
-  if (cl::discovery_json(this->master_, json, sizeof(json)) == 0) return;
-  if (this->discovered_published_ && strcmp(json, this->discovered_json_) == 0) return;
-  memcpy(this->discovered_json_, json, sizeof(json));
+  char* published = this->state_storage_[0].discovered_json;
+  char json[cl::kDiscoveryJsonBudget + 1];
+  if (cl::discovery_json(this->master_(), json, sizeof(json)) == 0) return;
+  if (this->discovered_published_ && strcmp(json, published) == 0) return;
+  memcpy(published, json, sizeof(json));
   this->discovered_published_ = true;
-  this->discovered_->publish_state(this->discovered_json_);
+  this->discovered_->publish_state(published);
 }
 
 void OpenQuattChillLink::dump_config() {
+  if (!this->state_storage_) {
+    ESP_LOGCONFIG(TAG, "OpenQuatt Chill link: no state (PSRAM allocation failed)");
+    return;
+  }
   char id[2 * cl::kIdLen + 1];
-  cl::format_id(this->master_.self, id);
+  cl::format_id(this->master_().self, id);
   ESP_LOGCONFIG(TAG,
                 "OpenQuatt Chill link:\n"
                 "  UDP port: %u\n"

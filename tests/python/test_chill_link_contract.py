@@ -47,7 +47,7 @@ class ChillLinkContractTest(unittest.TestCase):
                        "connected ? status.water_out_c : NAN"):
             self.assertIn(marker, publish)
         # Water-in guards the heating limit: only from fresh telemetry of a connected controller.
-        self.assertIn("connected ? cl::master_telemetry(this->master_, slot, now) : nullptr;", publish)
+        self.assertIn("connected ? cl::master_telemetry(this->master_(), slot, now) : nullptr;", publish)
         self.assertIn("telemetry != nullptr ? telemetry->water_in_c : NAN", publish)
         # Room air and humidity for integrations, from the same fresh telemetry; -1 = unknown humidity.
         self.assertIn("telemetry != nullptr ? telemetry->room_c : NAN", publish)
@@ -88,14 +88,28 @@ class ChillLinkContractTest(unittest.TestCase):
         # gate's sequence is exercised in tests/host/oq_chill_link_logic_test.cpp. Here: the
         # component decides through the gate, counts only frames that went out, and every
         # switch-off ends the request on the air.
-        self.assertIn("constexpr uint8_t kFlowTestRearmCommands = 2;", LOGIC)
+        self.assertIn("constexpr uint8_t kFlowTestRearmCommands = 3;", LOGIC)
         self.assertIn("const bool flow_test = cl::flow_test_gate_request(s.flow_test_gate, flow_test_wanted);",
                       COMPONENT_CPP)
         self.assertIn(
             "if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge))\n"
             "      cl::flow_test_gate_sent(s.flow_test_gate, flow_test);", COMPONENT_CPP)
         self.assertIn("    return false;\n  }\n  return true;\n}", COMPONENT_CPP)
-        self.assertIn("if (!on) cl::flow_test_gate_end(this->slots_[i].flow_test_gate);", COMPONENT_CPP)
+        self.assertIn("        if (on) return;\n        Slot& slot = this->slots_[i];\n"
+                      "        slot.flow_test_active = false;\n"
+                      "        cl::flow_test_gate_end(slot.flow_test_gate);", COMPONENT_CPP)
+
+    def test_link_state_lives_in_strict_psram(self) -> None:
+        # The link state and the published JSON texts stay out of internal RAM; when PSRAM cannot
+        # hold them the component fails closed instead of falling back.
+        self.assertIn("openquatt_common::PsramObjectArray<LinkState, 1> state_storage_;", COMPONENT_H)
+        for internal in ("oq_chill_link::Master master_;", "char telemetry_json[oq_chill_link::kTelemetryJsonBudget + 1] = {};",
+                         "char discovered_json_["):
+            self.assertNotIn(internal, COMPONENT_H)
+        setup = COMPONENT_CPP.split("void OpenQuattChillLink::setup() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (!this->state_storage_.allocate()) {", setup)
+        self.assertIn("this->mark_failed();\n    return;", setup)
+        self.assertIn("|| !this->state_storage_) return;", COMPONENT_CPP)
 
     def test_status_entities_have_a_single_writer(self) -> None:
         for entity in ("link", "flow", "fault", "water_out", "water_in", "room", "humidity", "reported_mode"):
