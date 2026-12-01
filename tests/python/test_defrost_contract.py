@@ -151,10 +151,20 @@ class DefrostContractTest(unittest.TestCase):
         self.assertIn("safe_stop_write_retry_due(safety_stop", RUNTIME)
         self.assertIn("safety_stop || id(oq_incident_manager).startup_inhibited", RUNTIME)
 
-    def test_forced_mode_never_enters_normal_select_options(self):
-        options = IO[IO.index('"Standby": 0'):IO.index("write_lambda:", IO.index('"Standby": 0'))]
-        self.assertNotIn('"Defrost"', options)
-        self.assertNotIn(": 4", options)
+    def test_forced_mode_is_readback_only_on_internal_working_mode_select(self):
+        mode = IO.split("id: ${hp_id}_set_working_mode", 1)[1].split("\n  - platform:", 1)[0]
+        self.assertIn("internal: true", mode)
+        self.assertIn('"Manual defrost request": 4', mode)
+        writes = mode.split("write_lambda: |-", 1)[1]
+        self.assertLess(writes.index("if (value == 4) return {};"), writes.index("guarded_write"))
+
+    def test_working_mode_http_route_is_blocked_before_select_control(self):
+        self.assertIn("http_disabled_selects:\n    - ${hp_id}_set_working_mode", IO)
+        web = (ROOT / "components/web_server/web_server.cpp").read_text()
+        handler = web.split("void WebServer::handle_select_request", 1)[1]
+        blocked = handler.index("http_disabled_controls_")
+        self.assertLess(blocked, handler.index("request->send(404)", blocked))
+        self.assertLess(handler.index("request->send(404)", blocked), handler.index("obj->make_call()"))
 
     def test_defrost_reservation_keeps_live_polling_enabled(self):
         planner = IO[IO.index("interval:\n"):]

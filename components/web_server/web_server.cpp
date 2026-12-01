@@ -816,8 +816,8 @@ void WebServer::handle_button_request(AsyncWebServerRequest* request, const UrlM
   for (button::Button* obj : App.get_buttons()) {
     auto entity_match = match.match_entity(obj);
     if (!entity_match.matched) continue;
-#ifdef USE_WEBSERVER_HTTP_DISABLED_BUTTONS
-    if (std::ranges::find(this->http_disabled_buttons_, obj) != std::ranges::end(this->http_disabled_buttons_)) {
+#ifdef USE_WEBSERVER_HTTP_DISABLED_CONTROLS
+    if (std::ranges::find(this->http_disabled_controls_, obj) != std::ranges::end(this->http_disabled_controls_)) {
       request->send(404);
       return;
     }
@@ -1464,6 +1464,12 @@ void WebServer::handle_select_request(AsyncWebServerRequest* request, const UrlM
   for (auto* obj : App.get_selects()) {
     auto entity_match = match.match_entity(obj);
     if (!entity_match.matched) continue;
+#ifdef USE_WEBSERVER_HTTP_DISABLED_CONTROLS
+    if (std::ranges::find(this->http_disabled_controls_, obj) != std::ranges::end(this->http_disabled_controls_)) {
+      request->send(404);
+      return;
+    }
+#endif
 
     if (request->method() == HTTP_GET && entity_match.action_is_empty) {
       auto detail = get_request_detail(request);
