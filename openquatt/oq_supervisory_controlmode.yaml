@@ -11,7 +11,7 @@
 # What this package DOES do:
 #   - Determines base mode (idle / heating / cooling / frost) based on demand and conditions
 #   - Applies flow override: with insufficient flow -> CM1 (holding)
-#   - Supports test overrides: Force CM0/CM1/CM98 (auto-expire)
+#   - Supports test overrides: Force CM0/CM1/CM98 (timed or until Auto)
 #   - Exposes CM100 commissioning when a service task is explicitly requested
 #   - Automatically switches CM2 <-> CM3 based on thermal deficit (`oq_P_deficit_w`) with timers/hysteresis
 #   - Publishes current CM as text_sensor (for example 'CM2', 'CM3', 'CM5', 'CM100')
@@ -165,11 +165,6 @@ globals:
 
   # ----------------------------
   # Supervisory override (test/commissioning)
-  # AUTO / FORCE_CM0 / FORCE_CM1 / FORCE_CM98 (auto-expire)
-  - id: oq_override_last_mode
-    type: int
-    restore_value: false
-    initial_value: '0'  # 0=AUTO,1=CM0,2=CM1,3=CM98
   - id: oq_override_since_ms
     type: uint32_t
     restore_value: false
@@ -250,15 +245,30 @@ select:
     id: oq_cm_override
     name: "CM Override"
     icon: mdi:state-machine
+    # Keep the option groups aligned with control_mode_override().
     options:
       - Auto
       - Force CM0
       - Force CM1
       - Force CM98
+      - Force CM0 (10 min)
+      - Force CM1 (10 min)
+      - Force CM98 (10 min)
+      - Force CM0 (2 h)
+      - Force CM1 (2 h)
+      - Force CM98 (2 h)
+      - Force CM0 (until Auto)
+      - Force CM1 (until Auto)
+      - Force CM98 (until Auto)
     initial_option: Auto
     restore_value: false
     optimistic: true
     entity_category: config
+    set_action:
+      - lambda: |-
+          if (x != id(oq_cm_override).current_option()) {
+            id(oq_override_since_ms) = millis();
+          }
 
   - platform: template
     id: oq_silent_mode_override
