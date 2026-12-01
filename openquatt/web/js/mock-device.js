@@ -6270,6 +6270,17 @@
       if (url.pathname.endsWith("/openquatt/service/status") && method === "GET") {
         return handleServiceStatus();
       }
+      if (url.pathname.endsWith("/trends/history") && method === "GET" && url.searchParams.get("meta") === "1") {
+        const archive = [
+          "Opgeslagen in flash: 18,4 dagen",
+          formatTrendFlashDate(new Date(state.trendFlashOldestAt)),
+          formatTrendFlashAge(state.trendFlashNewestAt),
+          formatTrendFlashDate(new Date(state.trendFlashLastFlushAt)),
+          state.trendFlashStoredKiB,
+          state.trendFlashWrites,
+        ];
+        return mockTextResponse(200, `@now|${Date.now()}\n@flash|${archive.join("|")}\n`);
+      }
       if (url.pathname.endsWith("/openquatt/decision-log") && method === "GET") {
         return handleDecisionLog(url);
       }

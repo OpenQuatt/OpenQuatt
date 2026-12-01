@@ -6,6 +6,15 @@ const dayNumber = (epoch) => Math.floor(epoch / secondsPerDay);
 export const archiveDate = (epoch) => new Date(epoch * 1000).toISOString().slice(0, 10);
 export const archiveDownloadPath = () => `${getBasePath()}/openquatt/measurement-archive/download`;
 
+export function readMeasurementArchivePeriod(raw) {
+  const [code, ...values] = String(raw ?? "").split("|");
+  if (code === "archive_unlinked" || code === "storage_unavailable" || values.length !== 3
+    || !values.every((value) => /^\d+$/.test(value))) return null;
+  const [first, last, count] = values.map(Number);
+  return first > 0 && last >= first && last <= 0xffffffff && Number.isSafeInteger(count) && count > 0
+    ? { first, last, count } : null;
+}
+
 async function fetchDay(date, signal) {
   for (let attempt = 0; attempt < 3; attempt++) {
     if (signal.aborted) throw signal.reason;

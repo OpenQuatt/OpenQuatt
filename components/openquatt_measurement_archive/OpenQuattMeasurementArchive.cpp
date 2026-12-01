@@ -76,12 +76,17 @@ void MeasurementArchive::setup() {
     preference_error_ = !save_enabled(true);
     stored = preference_error_ ? 0 : 1;
   }
-  enabled_ = stored_enabled_ = index_ready_ && !preference_error_ && stored == 1;
+  archive_linked_.store(index_ready_ && !preference_error_);
+  enabled_ = stored_enabled_ = archive_linked_.load() && stored == 1;
   enabled_switch_->publish_state(enabled_);
   publish_(!state.healthy ? "storage_error" : enabled_ ? "waiting" : "off");
 }
 void MeasurementArchive::set_enabled(bool enabled) {
   if (!index_ready_ || (enabled && !healthy()) || (enabled == stored_enabled_ && !preference_error_)) return;
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    archive_linked_.store(false);
+  }
   // Apply off in RAM even when the flash preference cannot be written.
   enabled_ = false;
   if (state_) {
@@ -90,15 +95,29 @@ void MeasurementArchive::set_enabled(bool enabled) {
   }
   preference_error_ = !save_enabled(enabled);
   if (!preference_error_) stored_enabled_ = enabled;
+  archive_linked_.store(!preference_error_);
   enabled_ = enabled && !preference_error_;
   publish_(healthy() ? (enabled_ ? "waiting" : "off") : "storage_error");
   // Keep the confirmed switch position on failure so the user can retry.
   enabled_switch_->publish_state(stored_enabled_);
 }
 
+void MeasurementArchive::loop() {
+  if (!restored_rows_.exchange(false)) return;
+  if (!enabled_) {
+    publish_("off");
+  } else {
+    publish_(state_[0].source_unregistered ? "recording_unregistered" : "recording");
+  }
+}
+
 void MeasurementArchive::publish_(const char* code) {
   if (!status_) return;
-  const auto period = index_ready_ ? state_[0].measurements.period() : ArchivePeriod{};
+  ArchivePeriod period;
+  if (index_ready_) {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    period = state_[0].measurements.period();
+  }
   char value[112];
   std::snprintf(value, sizeof(value), "%s|%u|%u|%zu", preference_error_ ? "preference_error" : code,
                 static_cast<unsigned>(period.first_epoch), static_cast<unsigned>(period.last_epoch), period.count);
@@ -147,6 +166,8 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     const bool registered = context_id != kUnregisteredContext;
     if (registered) state.context = context_id;
     if (state.new_session) row.flags |= NEW_SESSION;
+    // An import can advance the archive between the clock check and this write.
+    if (row.epoch <= state.measurements.last_epoch()) return true;
     const bool saved = state.measurements.append(row, context_id);
     if (saved) {
       state.new_session = false;
@@ -166,7 +187,12 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     publish_(state.healthy ? "waiting_sources" : "storage_error");
     return;
   }
-  if (!input.epoch_s || input.epoch_s <= state.measurements.last_epoch()) {
+  bool clock_forward;
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    clock_forward = input.epoch_s > state.measurements.last_epoch();
+  }
+  if (!clock_forward) {
     state.collector.reset();
     state.new_session = true;
     publish_("waiting_clock");
@@ -218,7 +244,10 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     std::memcpy(state.context_bytes, &route, sizeof(route));
     std::memcpy(state.context_bytes + sizeof(route), context.bytes, context.size);
     state.context_size = size;
-    state.context = 0;  // Bind a flash slot only when this context has a record.
+    {
+      const std::lock_guard<std::mutex> guard(index_mutex_);
+      state.context = 0;  // Bind a flash slot only when this context has a record.
+    }
     state.flow_generation = flow_generation;
     state.source_revision = context.context_revision;
     state.new_session = true;
@@ -296,6 +325,10 @@ void MeasurementArchive::weather(const oq_weather::Series& series) {
   }
   {
     const std::lock_guard<std::mutex> guard(index_mutex_);
+    if (row.epoch <= state.weather.last_epoch()) {
+      state.last_weather_epoch = state.weather.last_epoch();
+      return;
+    }
     const auto context_id = state.contexts.bind(&context, sizeof(context), live_contexts_());
     state.healthy = context_id && state.weather.append(row, context_id);
     if (state.healthy) {

@@ -3,7 +3,7 @@ import { syncPerformanceTelemetryPrompt } from "../features/performance-telemetr
 import { AUTOMATIC_FREQUENCY_TABLE_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
 import { t } from "../i18n/index.js";
-import { getSetupCompleteState, isTrendHistoryEnabled, renderAppSummary } from "./app-shared.js";
+import { getSetupCompleteState, hasEntity, isTrendHistoryEnabled, renderAppSummary } from "./app-shared.js";
 import { AUX_RELAY_SETTING_KEYS, AUX_RELAY_STATE_KEYS, BOILER_DIAGNOSTIC_KEYS, BOILER_SETTING_KEYS, BOILER_SUPPORT_SWITCHING_KEYS, BULK_POLL_INTERVAL_MS, CIC_COMPATIBILITY_KEYS, CIC_POLLING_DIAGNOSTIC_KEYS, CIC_POLLING_SETTING_KEYS, COMMISSIONING_STATE_KEYS, COMPRESSOR_SETTING_KEYS, CONNECTIVITY_PROBE_SUCCESS_TTL_MS, CONNECTIVITY_PROBE_TIMEOUT_MS, CONTROL_REPLAY_STATE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, COOLING_SCHEDULE_VALID_KEY, COOLING_SETTING_KEYS, CURVE_POINTS, CURVE_SETTING_KEYS, ENTITY_DEFS, ENTITY_REFRESH_CONCURRENCY, FAST_OVERVIEW_KEYS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, FIRMWARE_ENTITY_KEYS, FIRMWARE_MODAL_KEYS, FLOW_SETTING_KEYS, FLOW_TUNING_KEYS, FREQUENCY_CAP_KEYS, FREQUENCY_EXCLUSION_STATE_KEYS, HEADER_ENTITY_KEYS, HIDDEN_POLL_INTERVAL_MS, INSTALLATION_MONITORING_STATE_KEYS, LIMIT_KEYS, OPENTHERM_DIAGNOSTIC_KEYS, OPENTHERM_SETTING_KEYS, OTB_DIAGNOSTIC_KEYS, OVERVIEW_ENERGY_COLUMN_CONFIGS, OVERVIEW_KEYS, OVERVIEW_METADATA_KEYS, POWER_HOUSE_KEYS, QUICK_START_FLOW_SOURCE_KEYS, QUICK_START_THERMOSTAT_SOURCE_KEYS, SENSOR_CALIBRATION_KEYS, SENSOR_CALIBRATION_STATE_KEYS, SENSOR_SELECTION_KEYS, SENSOR_SELECTION_STATE_KEYS, SERVICE_CONTROL_KEYS, SERVICE_STATUS_ENTITY_KEYS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS, SETTINGS_KEYS, SILENT_SETTING_KEYS, STATIC_POLL_INTERVAL_MS, WARMUP_SETTING_KEYS, WARMUP_STATE_KEYS } from "./config.js";
 import { buildEntityPath, isCurveMode } from "./domain-helpers.js";
 import { getEntityValue, parseLooseNumber } from "./entity-store.js";
@@ -19,8 +19,8 @@ import { getSettingsRenderSignature } from "./render-signatures.js";
 import { isSystemSettingsGroupActive } from "./surface-state.js";
 import { getHeaderRenderSignature, patchHeaderDom } from "./header-render-controls.js";
 import { patchSettingsDom } from "./settings-render-controls.js";
-import { ENERGY_HISTORY_VIEW_KEYS, getSettingsStorageRefreshKeys, SETTINGS_STORAGE_KEYS, TREND_HISTORY_VIEW_KEYS } from "./storage-history-keys.js";
-import { refreshEnergyHistoryData, refreshSettingsStorageState, refreshTrendHistoryData, refreshTrendHistoryMetadata, shouldRefreshSettingsStorageForCurrentSurface } from "./storage-history-controls.js";
+import { ENERGY_HISTORY_VIEW_KEYS, getSettingsStorageRefreshKeys, LEARNING_STORAGE_KEYS, SETTINGS_STORAGE_KEYS, TREND_HISTORY_VIEW_KEYS } from "./storage-history-keys.js";
+import { refreshDecisionLogStorageMetadata, refreshEnergyHistoryData, refreshSettingsStorageState, refreshTrendHistoryData, refreshTrendHistoryMetadata, shouldRefreshSettingsStorageForCurrentSurface } from "./storage-history-controls.js";
 import { patchControlReplayDom, patchDiagnosisDom, patchEnergyDom, patchLearningDom, patchOverviewDom, patchResultsDom } from "./view-patch-controls.js";
 import { clearWebServerLogOutput, closeWebServerLogStream, resetWebServerLogRecoveryState } from "./webserver-log-controls.js";
 import { getMqttSensorsModalRenderSignature, refreshMqttStatus, shouldRefreshMqttStatusForCurrentSurface } from "../features/mqtt-actions.js";
@@ -343,9 +343,10 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "usageTelemetryInstallationId",
       "performanceTelemetryEnabled",
       ...SETTINGS_STORAGE_KEYS,
+      ...LEARNING_STORAGE_KEYS,
       "debugLevel",
     ],
-    backup: [],
+    backup: ["lifetimeEnergyHistoryEnabled"],
     sharing: [
       "setupComplete",
       "usageTelemetryEnabled",
@@ -817,12 +818,13 @@ import { fetchWithTimeout } from "./browser-utils.js";
     return chunks;
   }
 
-  export async function fetchBulkEntityChunk(chunk, timeoutMs = getEntityRequestTimeoutMs()) {
+  export async function fetchBulkEntityChunk(chunk, timeoutMs = getEntityRequestTimeoutMs(), signal) {
     const fetchOptions = {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: chunk.body,
+      signal,
     };
 
     return fetchWithTimeout(
@@ -1075,6 +1077,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
   }
 
   export async function refreshEntities(keys, detail = "state", options = {}) {
+    const { signal } = options;
+    if (signal?.aborted) throw signal.reason;
     const now = Date.now();
     const canUpdateControlError = controlErrorGuard();
     const writeRevision = entityWriteRevision;
@@ -1116,10 +1120,12 @@ import { fetchWithTimeout } from "./browser-utils.js";
     const chunkConcurrency = Math.max(1, Math.min(concurrency, ENTITY_REFRESH_CONCURRENCY));
     const results = [];
     for (let index = 0; index < chunks.length; index += chunkConcurrency) {
+      if (signal?.aborted) throw signal.reason;
       const batch = chunks.slice(index, index + chunkConcurrency);
       const batchResults = await Promise.allSettled(
-        batch.map(async (chunk) => ({ chunk, payload: await fetchBulkEntityChunk(chunk) }))
+        batch.map(async (chunk) => ({ chunk, payload: await fetchBulkEntityChunk(chunk, undefined, signal) }))
       );
+      if (signal?.aborted) throw signal.reason;
       results.push(...batchResults);
     }
 
@@ -1183,9 +1189,9 @@ import { fetchWithTimeout } from "./browser-utils.js";
     syncInstallationMonitoringDetailsState(getInstallationMonitoringModel());
     if (firstError) {
       noteEntityRefreshFailure(firstError);
-      if (canUpdateControlError()) {
-        state.controlError = state.deviceReconnectMode ? "" : t("entitySync.refreshIncomplete", { error: firstError });
-      }
+      const message = t("entitySync.refreshIncomplete", { error: firstError });
+      if (canUpdateControlError()) state.controlError = state.deviceReconnectMode ? "" : message;
+      if (options.requireComplete) throw new Error(message);
     } else {
       if (!state.busyAction) noteEntityRefreshSuccess();
       if (canUpdateControlError()) state.controlError = "";
@@ -1242,8 +1248,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
   }
 
   const LEARNING_VIEW_KEYS = [
-    "houseLearningEnabled", "houseLearningReset", "houseColdTemp", "houseOutdoorMax", "housePower",
-    "measurementArchiveEnabled", "measurementArchiveStatus",
+    ...LEARNING_STORAGE_KEYS,
+    "houseLearningReset", "houseColdTemp", "houseOutdoorMax", "housePower",
     "outsideTempSelected",
     "hp1WaterIn", "hp1WaterOut", "hp2WaterIn", "hp2WaterOut", "weatherLocation", "weatherEnabled", "weatherStatus",
   ];
@@ -1453,6 +1459,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         : shouldRefreshSettingsStorageForCurrentSurface()
           ? (await Promise.all([
               refreshTrendHistoryMetadata(),
+              hasEntity("decisionLogHistoryEnabled") ? refreshDecisionLogStorageMetadata() : false,
               refreshEnergyHistoryData({ metaOnly: true }),
             ])).some(Boolean)
           : false;
@@ -1555,7 +1562,10 @@ import { fetchWithTimeout } from "./browser-utils.js";
       } else {
         patchHeaderDom();
       }
-      if (state.appView === "settings" && (String(state.systemModal || "").startsWith("service-task-") || state.systemModal === "water-sensor-corrections")) {
+      const hasLearningStorageDialog = state.systemModal === "history-storage"
+        && (state.settingsStoragePage === "learning-data" || state.settingsStoragePage === "measurement-archive");
+      if (state.appView === "settings" && (hasLearningStorageDialog
+        || String(state.systemModal || "").startsWith("service-task-") || state.systemModal === "water-sensor-corrections")) {
         const nextSettingsSignature = getSettingsRenderSignature();
         if (nextSettingsSignature !== state.settingsRenderSignature) {
           render();

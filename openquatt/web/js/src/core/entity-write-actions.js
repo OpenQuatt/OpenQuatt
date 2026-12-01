@@ -1,5 +1,6 @@
 import { commitWeatherLocation } from "../features/weather.js";
 import { invalidateWeatherForecast, refreshWeatherForecast } from "../features/weather-forecast.js";
+import { requestConfirmation } from "./confirmation.js";
 import { getFrequencyExclusionSaveWarning } from "../features/frequency-exclusion.js";
 import { hasEntity } from "./app-shared.js";
 import { fetchWithTimeout } from "./browser-utils.js";
@@ -646,8 +647,22 @@ export async function commitFrequencyRangeBoundary(key, value) {
     if (current[boundary] === normalized) return true;
 
     const readWarningValue = (field) => entities[field]?.value ?? entities[field]?.state;
-    const warning = getFrequencyExclusionSaveWarning(hp, { [boundary === 0 ? "MinHz" : "MaxHz"]: normalized }, readWarningValue);
-    if (warning && !window.confirm(warning)) return false;
+    const edits = { [boundary === 0 ? "MinHz" : "MaxHz"]: normalized };
+    const warning = getFrequencyExclusionSaveWarning(hp, edits, readWarningValue);
+    if (warning) {
+      if (!await requestConfirmation({ title: t("frequencyExclusion.confirmTitle"), copy: warning, confirmLabel: t("common.save") })) {
+        return false;
+      }
+      const fresh = await read(preflightChunk);
+      const freshWarning = getFrequencyExclusionSaveWarning(hp, edits, (field) =>
+        fresh.entities[field]?.value ?? fresh.entities[field]?.state);
+      if (!isEntityWriteActionCurrent(revision) || state.settingsBackupBusy
+          || fresh.values.some((field, index) => field !== current[index]) || freshWarning !== warning) {
+        throw new Error(t("actions.frequencyRangeChanged"));
+      }
+      const freshError = getNumberSettingValidationError(key, normalized);
+      if (freshError) throw new Error(freshError);
+    }
 
     const { domain, name: entityName } = ENTITY_DEFS[key];
     const url = `${buildEntityPath(domain, entityName, "set")}?value=${encodeURIComponent(normalized)}`;

@@ -16,6 +16,7 @@ esphome:
   includes:
     - ${oq_cpp_headers_dir}
     - ${oq_component_psram_buffer_header}
+    - ${oq_component_backup_request_header}
     - ${oq_component_external_telemetry_transport_header}
     - ${oq_component_odu_firmware_header}
     - ${oq_component_flash_layout_header}

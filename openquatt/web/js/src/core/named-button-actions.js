@@ -1,3 +1,4 @@
+import { requestConfirmation } from "./confirmation.js";
 import { INSTALLATION_MONITORING_STATE_KEYS } from "./config.js";
 import { getEntityValue, hasEntity } from "./entity-store.js";
 import { triggerIncidentAction, triggerNamedButton, triggerNamedButtonGroup } from "./entity-write-actions.js";
@@ -202,12 +203,17 @@ function triggerOduGenerationDetection(detectKeys) {
       ? "start_failure_retry"
       : "confirm_odu_power_cycle";
     if (kind === "confirm_odu_power_cycle") {
-      const confirmed = window.confirm(
-        t("oduDetect.powerCycleConfirm", { hp: hpIndex }),
-      );
-      if (!confirmed) return true;
+      const options = { hp: hpIndex };
+      void requestConfirmation({
+        title: t("oduDetect.powerCycleConfirm", options),
+        copy: t("oduDetect.powerCycleConfirmCopy", options),
+        confirmLabel: t("oduDetect.powerCycleConfirmAction"),
+      }, button).then((confirmed) => {
+        if (confirmed) return triggerIncidentAction(hpIndex, kind);
+      });
+    } else {
+      void triggerIncidentAction(hpIndex, kind);
     }
-    void triggerIncidentAction(hpIndex, kind);
     return true;
   }
   if (action === "press-odu-generation-detect-all") {

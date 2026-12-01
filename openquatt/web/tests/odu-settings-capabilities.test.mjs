@@ -29,11 +29,12 @@ function harness() {
     renderOduEditorPanel: ({ hp, statusLabel, body }) => `<section data-hp="${hp}">${statusLabel}${body}</section>`,
     renderOduEditorModal: ({ panels }) => panels,
     invokeActionMap: (handlers, action, button) => handlers[action]?.(button),
-    fetchWithTimeout: async (url, options) => {
+    fetchWithTimeout: async (url, options, timeout, message, consume) => {
       requests.push({ url, options });
       assert.ok(responses.length, `Unexpected request: ${url}`);
       const payload = responses.shift();
-      return { status: 200, ok: true, json: async () => payload };
+      const response = { status: 200, ok: true, json: async () => payload };
+      return consume ? consume(response) : response;
     },
   });
   vm.runInContext(`${source}\nglobalThis.api = {

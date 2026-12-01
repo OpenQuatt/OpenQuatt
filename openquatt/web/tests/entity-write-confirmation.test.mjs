@@ -12,6 +12,8 @@ globalThis.window = {
 
 const { state } = await import("../js/src/core/state.js");
 const { refreshEntities, startEntityWriteAction } = await import("../js/src/core/entity-sync.js");
+const { renderPendingConfirmation, resolveConfirmation } = await import("../js/src/core/confirmation.js");
+const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
 const { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitSwitch, commitText } = await import("../js/src/core/entity-write-actions.js");
 const { patchLearningDom } = await import("../js/src/core/view-patch-controls.js");
 const { renderLearningView } = await import("../js/src/views/learning.js");
@@ -292,15 +294,47 @@ test("de waarschuwing voor de laatste compressorstand gebruikt de actuele daglim
   device.extra.hp1AutomaticFrequencies = { value: "45,50|45,50" };
   device.extra.dayMaxHz = { value: 45 };
   state.entities.dayMaxHz = { value: 90 };
-  const confirm = t.mock.fn(() => false);
-  window.confirm = confirm;
-  try {
-    assert.equal(await device.save(0, 45), false);
-    assert.match(confirm.mock.calls[0].arguments[0], /verwarmen \(overdag\)/);
-    assert.deepEqual(device.writes, []);
-  } finally {
-    delete window.confirm;
-  }
+  const root = state.root;
+  t.after(() => {
+    resolveConfirmation(false);
+    setRenderCallback(null);
+    state.root = root;
+  });
+  state.root = {};
+  let confirmation = "";
+  setRenderCallback(() => {
+    const markup = renderPendingConfirmation();
+    if (markup) {
+      confirmation = markup;
+      resolveConfirmation(false);
+    }
+  });
+  assert.equal(await device.save(0, 45), false);
+  assert.match(confirmation, /verwarmen \(overdag\)/);
+  assert.deepEqual(device.writes, []);
+});
+
+test("een gewijzigde frequentiegrens vervalt terwijl de bevestiging openstaat", async t => {
+  const values = [0, 45, "Always"];
+  const device = frequencyDevice(t, values);
+  device.extra.hp1AutomaticFrequencies = { value: "45,50|45,50" };
+  device.extra.dayMaxHz = { value: 45 };
+  const root = state.root;
+  t.after(() => {
+    resolveConfirmation(false);
+    setRenderCallback(null);
+    state.root = root;
+  });
+  state.root = {};
+  setRenderCallback(() => {
+    if (renderPendingConfirmation()) {
+      values[1] = 50;
+      resolveConfirmation(true);
+    }
+  });
+  assert.equal(await device.save(0, 45), false);
+  assert.deepEqual(device.writes, []);
+  assert.match(state.controlError, /ondertussen gewijzigd/);
 });
 
 test("leerschakelaar bevestigt een trage verse bulkbody en schrijft eenmaal", async t => {

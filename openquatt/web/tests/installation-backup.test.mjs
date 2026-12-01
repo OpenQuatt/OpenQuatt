@@ -1,0 +1,457 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+globalThis.__OQ_PREVIEW__ = false;
+globalThis.window = { location: { pathname: "/" }, setTimeout, clearTimeout };
+
+const { buildInstallationBackupFile, collectInstallationBackup, readInstallationBackup } = await import(
+  "../js/src/features/installation-backup.js"
+);
+const { fetchSettingsBackupMqttStatus, getSettingsBackupRestoreSelection, handleStorageHistoryAction, parseSettingsBackupPayload,
+  restoreSettingsBackup, setSettingsBackupRestoreSection } = await import("../js/src/features/storage-history.js");
+const { renderSystemModal } = await import("../js/src/features/header-status.js");
+const { handleSystemAction } = await import("../js/src/features/system-actions.js");
+const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
+const { state } = await import("../js/src/core/state.js");
+
+const epoch = Date.UTC(2026, 10, 28, 12) / 1000;
+const settings = { schema_version: 3, settings: { operation: {} }, mqtt: null };
+const energy = {
+  schema: "openquatt.quatt_insights_daily.v1",
+  source: "openquatt.energy_history_export.v1",
+  days: [{ date: "2026-11-28", energy_hp_electric: 800, energy_hp_heat: 2500 }],
+  hourly: [],
+};
+const learning = {
+  schema: 1, mode: "passive", record_columns: ["start_epoch_s", "end_epoch_s"], records: [[epoch - 86400, epoch]],
+};
+const archiveDay = {
+  schema: 1,
+  date_utc: "2026-11-28",
+  measurement_fields: ["end_epoch_s", "heat_context_id"],
+  measurements: [[epoch, 1]],
+  heat_contexts: [{ id: 1, route: "heat_pumps" }],
+  weather_fields: ["fetched_epoch_s"],
+  weather_hour_fields: ["outside_centi_c"],
+  weather: [[epoch]],
+};
+
+test("installation download combines settings, daily energy, learning and the measurement archive as one JSON document", async (t) => {
+  const responses = new Map([
+    ["/energy/history/export?mode=days_and_hours", energy],
+    ["/openquatt/learning/export", learning],
+    ["/openquatt/learning/backup", null],
+    ["/openquatt/measurement-archive/backup", null],
+    ["/text_sensor/Meetarchief", { value: `off|${epoch}|${epoch}|1` }],
+    ["/openquatt/measurement-archive/download?date=2026-11-28", archiveDay],
+  ]);
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    requests.push(url);
+    assert.ok(responses.has(url), url);
+    return responses.get(url) === null ? new Response(null, { status: 404 }) : Response.json(responses.get(url));
+  });
+  const progress = [];
+  const { file: blob, archiveOmitted } = await collectInstallationBackup(settings, new AbortController().signal,
+    (...values) => progress.push(values));
+  assert.equal(archiveOmitted, false);
+  const text = await blob.text();
+  const backup = readInstallationBackup(JSON.parse(text));
+  assert.deepEqual(requests, [...responses.keys()]);
+  assert.deepEqual(progress, [[0, 1], [1, 1]]);
+  assert.deepEqual(backup.settings, settings);
+  assert.deepEqual(backup.energy, energy);
+  assert.deepEqual(backup.learning, learning);
+  assert.equal(backup.measurements.measurement_count, 1);
+  assert.deepEqual(backup.measurements.days, [archiveDay]);
+  const restore = parseSettingsBackupPayload(text);
+  assert.equal(restore.history.energy.records.length, 1);
+  assert.equal(restore.history.learning, 1);
+  assert.equal(restore.history.measurements, 1);
+});
+
+test("unavailable features are distinct from transport errors, and an error prevents a partial download", async (t) => {
+  let finalStatus = 404;
+  t.mock.method(globalThis, "fetch", async (url) => (
+    new Response(null, { status: url === "/text_sensor/Meetarchief" ? finalStatus : 404 })
+  ));
+  const signal = new AbortController().signal;
+  const { file: blob, archiveOmitted } = await collectInstallationBackup(settings, signal, () => assert.fail("no measurement archive"));
+  assert.equal(archiveOmitted, false);
+  const backup = readInstallationBackup(JSON.parse(await blob.text()));
+  assert.equal(backup.energy, null);
+  assert.equal(backup.learning, null);
+  assert.equal(backup.measurements, null);
+  finalStatus = 503;
+  await assert.rejects(collectInstallationBackup(settings, signal, () => {}), /Meetarchief.*HTTP 503/);
+});
+
+test("only an explicitly unlinked archive can be omitted from a successful download", async (t) => {
+  const manifestPath = "/openquatt/measurement-archive/backup";
+  const statusPath = "/text_sensor/Meetarchief";
+  const calls = [];
+  let manifestCode = 410, manifestError = "archive_unlinked", archiveStatus = "archive_unlinked|0|0|0";
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push(url);
+    if (url === manifestPath) return Response.json({ error: manifestError }, { status: manifestCode });
+    if (url === statusPath) {
+      assert.equal(options.cache, "no-store");
+      return Response.json({ value: archiveStatus });
+    }
+    if (url === "/energy/history/export?mode=days_and_hours") return Response.json(energy);
+    if (url === "/openquatt/learning/export") return Response.json(learning);
+    assert.equal(url, "/openquatt/learning/backup");
+    return new Response(null, { status: 404 });
+  });
+  const collect = () => collectInstallationBackup(settings, new AbortController().signal,
+    () => assert.fail("must not request archive days"));
+  const verifyOmission = async (needsStatus) => {
+    calls.length = 0;
+    const { file, archiveOmitted } = await collect();
+    assert.equal(archiveOmitted, true);
+    const text = await file.text();
+    const backup = readInstallationBackup(JSON.parse(text));
+    assert.deepEqual(backup.settings, settings);
+    assert.deepEqual(backup.energy, energy);
+    assert.deepEqual(backup.learning, learning);
+    assert.equal(backup.measurements, null);
+    assert.equal(backup.measurement_archive_omitted, "archive_unlinked");
+    assert.equal(parseSettingsBackupPayload(text).history.archiveOmitted, true);
+    assert.deepEqual(calls.slice(3), needsStatus ? [manifestPath, statusPath] : [manifestPath]);
+  };
+  await verifyOmission(false);
+  await assert.rejects(collectInstallationBackup(settings, new AbortController().signal,
+    () => assert.fail("must not request archive days"), "measurements"), /Meetarchief is afgeschermd/);
+  manifestCode = 404;
+  await verifyOmission(true);
+  manifestCode = 503;
+  manifestError = "archive_unavailable";
+  await verifyOmission(true);
+  archiveStatus = "storage_error|0|0|0";
+  await assert.rejects(collect(), /opslag van het Meetarchief is niet beschikbaar/);
+  archiveStatus = "archive_unlinked|0|0|0";
+  calls.length = 0;
+  manifestError = "storage_unavailable";
+  await assert.rejects(collect(), /opslag van het Meetarchief is niet beschikbaar/);
+  assert.ok(!calls.includes(statusPath));
+  manifestError = "archive_busy";
+  await assert.rejects(collect(), /Meetarchief is tijdelijk bezig/);
+  assert.ok(!calls.includes(statusPath));
+  manifestError = "service_unavailable";
+  await assert.rejects(collect(), /HTTP 503/);
+  manifestCode = 410;
+  await assert.rejects(collect(), /HTTP 410/);
+});
+
+test("restore uses the localized picker, keeps validation and opens the comparison on selection", async (t) => {
+  const previous = { ...state };
+  const locale = getLocale();
+  const events = new Map();
+  let clicked = false, removed = 0;
+  const input = {
+    style: {},
+    addEventListener(name, callback) { events.set(name, callback); },
+    click() { clicked = true; },
+    remove() { removed += 1; },
+  };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ entities: {}, missing: [] }));
+  const previousDocument = globalThis.document;
+  globalThis.document = {
+    createElement(tag) { assert.equal(tag, "input"); return input; },
+    querySelector() { return null; },
+    body: { appendChild(child) { assert.equal(child, input); } },
+  };
+  state.nativeOpen = true;
+  t.after(() => {
+    Object.assign(state, previous);
+    globalThis.document = previousDocument;
+    setLocale(locale, { persist: false, applyDocument: false, notify: false });
+  });
+  assert.equal(handleStorageHistoryAction("open-settings-backup-import"), true);
+  for (const [language, label] of [["nl", "Bestand kiezen"], ["en", "Choose file"]]) {
+    setLocale(language, { persist: false, applyDocument: false, notify: false });
+    const html = renderSystemModal();
+    assert.match(html, /data-oq-action="select-settings-backup-file"/);
+    assert.ok(html.includes(label));
+    assert.doesNotMatch(html, /type="file"/);
+  }
+  assert.equal(handleStorageHistoryAction("select-settings-backup-file"), true);
+  assert.ok(clicked);
+  assert.equal(input.accept, ".json,application/json");
+  events.get("cancel")();
+  assert.equal(removed, 1);
+  assert.equal(state.systemModal, "settings-backup-import");
+  assert.equal(handleStorageHistoryAction("select-settings-backup-file"), true);
+  input.files = [{ name: "broken.json", text: async () => "{" }];
+  await events.get("change")();
+  assert.equal(removed, 2);
+  assert.ok(state.settingsBackupError);
+  assert.equal(state.systemModal, "settings-backup-import");
+  assert.equal(handleStorageHistoryAction("select-settings-backup-file"), true);
+  input.files = [{ name: "openquatt.json", text: async () => JSON.stringify({
+    format: "openquatt.installation_backup", version: 2, settings: { schema_version: 3, settings: { operation: {} } },
+    energy: null, learning: null, measurements: null, measurement_archive_omitted: "archive_unlinked",
+  }) }];
+  await events.get("change")();
+  assert.equal(removed, 3);
+  assert.equal(state.systemModal, "settings-backup-restore");
+  assert.equal(state.settingsBackupDraft.file_name, "openquatt.json");
+  assert.match(renderSystemModal(), /The protected measurement archive was omitted/);
+});
+
+test("settings-only imports stay compatible, and unsupported or missing installation sections are rejected", async () => {
+  const standalone = parseSettingsBackupPayload(JSON.stringify(settings));
+  assert.equal(standalone.schema_version, 3);
+  assert.equal(standalone.history, undefined);
+  const payload = JSON.parse(await buildInstallationBackupFile(settings, null, null, null).text());
+  assert.throws(() => parseSettingsBackupPayload(JSON.stringify({ ...payload, version: 3 })), /onbekende versie/);
+  assert.throws(() => parseSettingsBackupPayload(JSON.stringify({ ...payload, measurements: undefined })), /onvolledig/);
+  assert.throws(() => readInstallationBackup({ ...payload, measurement_archive_omitted: "archive_busy" }), /onvolledig/);
+  assert.throws(() => readInstallationBackup({ ...payload, measurement_archive_omitted: "archive_unlinked",
+    measurements: { schema: 1, measurement_count: 1, days: [archiveDay] } }), /onvolledig/);
+});
+
+test("individual energy backup requests only energy and can be reopened without settings", async (t) => {
+  const requests = [];
+  let exported = energy;
+  let download;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    requests.push(url);
+    assert.equal(url, "/energy/history/export?mode=days_and_hours");
+    return Response.json(exported);
+  });
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    download = blob.text();
+    return "blob:energy-fixture";
+  });
+  const documentBefore = globalThis.document;
+  const previousState = { ...state };
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, "a");
+      return { click() { assert.match(this.download, /-energy-backup-/); }, remove() {} };
+    },
+    body: { appendChild() {} },
+  };
+  t.after(() => {
+    globalThis.document = documentBefore;
+    Object.assign(state, previousState);
+  });
+  assert.equal(handleStorageHistoryAction("download-energy-backup"), true);
+  while (state.settingsBackupBusy) await new Promise(setImmediate);
+  const text = await download;
+  const file = readInstallationBackup(JSON.parse(text));
+  assert.deepEqual(requests, ["/energy/history/export?mode=days_and_hours"]);
+  assert.deepEqual(file.settings.settings, {});
+  assert.ok(!Object.hasOwn(file.settings, "mqtt"));
+  assert.deepEqual(file.energy, energy);
+  assert.equal(file.learning, null);
+  assert.equal(file.measurements, null);
+  const draft = parseSettingsBackupPayload(text);
+  assert.deepEqual(getSettingsBackupRestoreSelection(draft), {
+    settings: false, energy: true, learning: false, measurements: false,
+  });
+  exported = { ...energy, days: [] };
+  download = undefined;
+  assert.equal(handleStorageHistoryAction("download-energy-backup"), true);
+  while (state.settingsBackupBusy) await new Promise(setImmediate);
+  assert.equal(download, undefined);
+  assert.match(state.controlError, /geen gegevens opgeslagen/);
+});
+
+test("restore uses the checked sections and never asks for MQTT credentials for history alone", async (t) => {
+  const previous = { ...state };
+  t.after(() => Object.assign(state, previous));
+  state.nativeOpen = true;
+  const withSettings = {
+    ...settings, settings: { operation: { openquattEnabled: false } },
+    mqtt: { enabled: true, broker: "mqtt.local", port: 1883, password_was_set: true },
+  };
+  const text = await buildInstallationBackupFile(withSettings, energy, learning, null).text();
+  state.systemModal = "settings-backup-restore";
+  state.settingsBackupDraft = parseSettingsBackupPayload(text);
+  state.settingsBackupMqttPassword = "";
+  state.settingsBackupSelection = null;
+  assert.match(renderSystemModal(), /data-oq-backup-mqtt-password/);
+  assert.match(renderSystemModal(), /Voor herstel is een nieuwere back-up nodig/);
+  setSettingsBackupRestoreSection("energy", false);
+  setSettingsBackupRestoreSection("settings", false);
+  assert.doesNotMatch(renderSystemModal(), /data-oq-backup-mqtt-password/);
+  assert.doesNotMatch(renderSystemModal(), /Backupinstellingen/);
+  assert.match(renderSystemModal(), /data-oq-action="confirm-settings-backup-restore" disabled/);
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "/openquatt/entities") return Response.json({ entities: {}, missing: [] });
+    if (url === "/energy/history?meta=1") return new Response("@csrf|example\n@restore_preserve|1\n");
+    assert.equal(url, "/energy/history/import");
+    assert.equal(options.body.get("preserve"), "1");
+    writes.push(url);
+    // The selection is frozen for the active restore, including during network callbacks.
+    setSettingsBackupRestoreSection("settings", true);
+    assert.equal(state.settingsBackupRestoreRunning, true);
+    assert.doesNotMatch(renderSystemModal(), /oq-helper-modal-close/);
+    handleSystemAction("close-system-modal");
+    assert.equal(state.systemModal, "settings-backup-restore");
+    return Response.json({ ok: true, written: 1 });
+  });
+  await restoreSettingsBackup();
+  assert.deepEqual(writes, []);
+  assert.equal(state.systemModal, "settings-backup-restore");
+  setSettingsBackupRestoreSection("energy", true);
+  await restoreSettingsBackup();
+  assert.deepEqual(writes, ["/energy/history/import"]);
+  assert.equal(state.settingsBackupRestoreResult.settingsSelected, false);
+  assert.deepEqual(state.settingsBackupRestoreResult.applied, []);
+  assert.deepEqual(state.settingsBackupRestoreResult.skipped, []);
+  assert.match(state.settingsBackupRestoreResult.historyResults[0].detail, /1 dagrecords geïmporteerd/);
+  assert.match(state.controlNotice, /Gelukt: 1/);
+  assert.equal(state.settingsBackupRestoreRunning, false);
+});
+
+test("installation restore passes energy to the duplicate-aware controller and reports its result", async (t) => {
+  state.nativeOpen = true;
+  t.after(() => { state.nativeOpen = false; });
+  let acknowledged = true;
+  let capacityExhausted = false;
+  const saved = new Set();
+  const archive = new Blob([JSON.stringify({ schema: 1, measurement_count: 1, days: [archiveDay] })]);
+  const text = await buildInstallationBackupFile(settings, energy, learning, archive).text();
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "/openquatt/entities") return Response.json({ entities: {}, missing: [] });
+    if (url === "/energy/history?meta=1") return new Response("@csrf|example\n@restore_preserve|1\n");
+    assert.equal(url, "/energy/history/import");
+    assert.equal(options.body.get("csrf_token"), "example");
+    assert.equal(options.body.get("preserve"), "1");
+    const record = options.body.get("records").split("\n")[1];
+    assert.match(record, /^day\|20261128\|/);
+    if (!acknowledged) return new Response("No receipt");
+    if (capacityExhausted) return Response.json({ ok: true, written: 0, skipped: 1 });
+    const written = saved.has(record) ? 0 : 1;
+    saved.add(record);
+    return Response.json({ ok: true, written, duplicates: 1 - written });
+  });
+  const restore = async () => {
+    state.settingsBackupDraft = parseSettingsBackupPayload(text);
+    await restoreSettingsBackup();
+    return state.settingsBackupRestoreResult;
+  };
+  const first = await restore();
+  assert.match(first.historyResults[0].detail, /1 dagrecords geïmporteerd/);
+  assert.deepEqual(first.skipped, []);
+  const repeated = await restore();
+  assert.match(repeated.historyResults[0].detail, /al aanwezig/);
+  assert.equal(saved.size, 1);
+  capacityExhausted = true;
+  const incomplete = await restore();
+  assert.equal(incomplete.historyResults[0].complete, false);
+  assert.match(state.controlNotice, /Gelukt: 0.*Overgeslagen of mislukt: 1/);
+  acknowledged = false;
+  const uncertain = await restore();
+  assert.deepEqual(uncertain.historyResults, []);
+  assert.match(uncertain.skipped.find(({ key }) => key === "energy").detail, /opslag niet bevestigd/);
+});
+
+test("backup MQTT read cancels even while its response body is pending", async (t) => {
+  const bodyStarted = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/mqtt/status");
+    return {
+      status: 200,
+      ok: true,
+      json() {
+        bodyStarted.resolve();
+        return new Promise((resolve, reject) => {
+          options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+        });
+      },
+    };
+  });
+  const controller = new AbortController();
+  const request = fetchSettingsBackupMqttStatus(controller.signal);
+  await bodyStarted.promise;
+  controller.abort();
+  await assert.rejects(request, { name: "AbortError" });
+});
+
+function hex(bytes) {
+  return [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+test("native backup retains and restores learning state and each measurement series with independent receipts", async (t) => {
+  const journal = new Uint8Array(64);
+  const header = new DataView(journal.buffer);
+  header.setUint32(0, 0x4f514c4a, true);
+  header.setUint16(4, 9, true);
+  header.setUint16(6, 32, true);
+  header.setUint32(8, journal.length, true);
+  const record = (bytes, context) => {
+    const data = new Uint8Array(bytes);
+    new DataView(data.buffer).setUint32(0, epoch, true);
+    return [epoch, context, hex(data)];
+  };
+  const archive = {
+    schema: 2, date_utc: "2026-11-28",
+    measurements: [record(28, 1)], weather: [record(48, 1)], solar: [record(20, 49)], contexts: [[1, "abcd"]],
+  };
+  const periods = { schema: 2, measurements: [epoch, epoch, 1], weather: [epoch, epoch, 1], solar: [epoch, epoch, 1] };
+  const saved = new Set();
+  let learningRequests = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "/energy/history/export?mode=days_and_hours") return new Response(null, { status: 404 });
+    if (url === "/openquatt/learning/export") return Response.json(learning);
+    if (url === "/openquatt/learning/backup") return new Response(journal);
+    if (url === "/openquatt/measurement-archive/backup") return Response.json(periods);
+    if (url === "/openquatt/measurement-archive/download?backup=1&date=2026-11-28") return Response.json(archive);
+    if (url === "/openquatt/entities") return Response.json({ entities: {}, missing: [] });
+    if (url === "/auth/status") return Response.json({ csrf_token: "mock-token" });
+    if (url === "/openquatt/learning/restore?ticket=7")
+      return Response.json({ ok: true, written: learningRequests === 1 ? 1 : 0,
+        existing: learningRequests === 1 ? 0 : 1, skipped: 0, thermal: learningRequests === 1 });
+    assert.equal(options.headers["X-OpenQuatt-CSRF"], "mock-token");
+    if (url === "/openquatt/learning/restore") {
+      learningRequests += 1;
+      assert.deepEqual(options.body, journal);
+      return Response.json({ ticket: 7 }, { status: 202 });
+    }
+    assert.equal(url, "/openquatt/measurement-archive/restore");
+    const [schema, kind, contextSize, high] = options.body;
+    assert.equal(schema, 2);
+    assert.equal(contextSize, kind === 2 ? 0 : 2);
+    assert.equal(high, 0);
+    assert.equal(options.body.byteLength, 4 + contextSize + [28, 48, 20][kind]);
+    const existing = saved.has(kind) ? 1 : 0;
+    saved.add(kind);
+    return Response.json({ ok: true, written: 1 - existing, existing, skipped: 0 });
+  });
+  for (const section of ["learning", "measurements"]) {
+    const emptySettings = { schema_version: 3, settings: {} };
+    const { file: partial } = await collectInstallationBackup(emptySettings, new AbortController().signal, () => {}, section);
+    const partialText = await partial.text();
+    const parsed = readInstallationBackup(JSON.parse(partialText));
+    assert.deepEqual(parsed.settings, emptySettings);
+    assert.equal(parsed.energy, null);
+    assert.equal(Boolean(parsed.learning?.journal), section === "learning");
+    assert.equal(Boolean(parsed.measurements?.days.length), section === "measurements");
+    const selected = getSettingsBackupRestoreSelection(parseSettingsBackupPayload(partialText));
+    assert.deepEqual(selected, { settings: false, energy: false, learning: section === "learning", measurements: section === "measurements" });
+  }
+  const { file: blob } = await collectInstallationBackup(settings, new AbortController().signal, () => {});
+  const text = await blob.text();
+  const file = JSON.parse(text);
+  assert.equal(file.version, 2);
+  assert.deepEqual(file.measurements.days, [archive]);
+  assert.equal(file.learning.journal, hex(journal));
+  assert.throws(() => parseSettingsBackupPayload(JSON.stringify({
+    ...file, measurements: { ...file.measurements, days: [{ ...archive, weather: [...archive.weather, ...archive.weather] }] },
+  })), /onvolledig/);
+  state.nativeOpen = true;
+  t.after(() => { state.nativeOpen = false; });
+  for (const index of [0, 1]) {
+    state.settingsBackupDraft = parseSettingsBackupPayload(text);
+    await restoreSettingsBackup();
+    const { historyResults } = state.settingsBackupRestoreResult;
+    assert.equal(historyResults.length, 2);
+    assert.match(historyResults[0].detail, index === 0 ? /geleerde model is teruggezet/ : /al aanwezig 1/);
+    assert.match(historyResults[1].detail, index === 0 ? /Toegevoegd 3/ : /al aanwezig 3/);
+  }
+});

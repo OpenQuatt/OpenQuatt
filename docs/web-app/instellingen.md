@@ -370,7 +370,7 @@ Zie [Updates en backups](onderhoud.md) voor systeembeheer en gegevensopslag, en 
 
 ### Backup
 
-Onder **Backup** sla je een JSON-backup op van de instellingen die de web-app beheert, en zet je die later terug. Zie [Backup en restore](onderhoud.md#backup-en-restore) voor wat er wel en niet in een backup zit.
+Onder **Backup** download je een volledige of losse back-up van je instellingen, energiehistorie, leerdata en het Meetarchief. Bij herstel vink je aan welke onderdelen je wilt terugzetten. Zie [Back-up en herstel](onderhoud.md#backup-en-restore) voor de inhoud en de herstelstappen.
 
 ### Wijzigingen
 

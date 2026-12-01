@@ -157,7 +157,7 @@ void every_powercut_boundary() {
     assert(restart.ring.count() == 2);
   }
   MemoryFlash future;
-  Header header{0x314D514F, 2, sizeof(Measurement), 1, 1, 1, 1800000000, 0, 0};
+  Header header{0x314D514F, kImportedSectorSchema + 1, sizeof(Measurement), 1, 1, 1, 1800000000, 0, 0};
   seal(header);
   assert(future.write(kMeasurementOffset, &header, sizeof(header)));
   SectorIndex ix[3]{};
@@ -344,6 +344,75 @@ void read_only_day_snapshot() {
   assert(exported.empty());
 }
 
+void restore_merges_earlier_blocks_without_erasing_current_data() {
+  MemoryFlash flash;
+  Open<Small, 3> archive(flash);
+  Measurement row{};
+  row.epoch = 400;
+  assert(archive.ring.append(row, 1));
+  row.epoch = 600;
+  assert(archive.ring.append(row, 1));
+  row.epoch = 200;
+  assert(archive.ring.import(row, 2) == ImportResult::STORED);
+  row.epoch = 500;
+  assert(archive.ring.import(row, 2) == ImportResult::STORED);
+  row.epoch = 400;
+  assert(archive.ring.import(row, 2) == ImportResult::EXISTING);
+  row.epoch = 300;
+  assert(archive.ring.import(row, 2) == ImportResult::STORED);
+  row.epoch = 100;
+  assert(archive.ring.import(row, 3) == ImportResult::FULL);
+
+  Open<Small, 3> rebooted(flash);
+  row.epoch = 500;
+  assert(rebooted.ring.import(row, 2) == ImportResult::EXISTING);
+  row.epoch = 700;
+  assert(rebooted.ring.append(row, 1));
+  SectorIndex snapshot[3]{};
+  SnapshotCursor heap[3]{};
+  uint8_t scratch[kSectorBytes];
+  const auto oldest = rebooted.ring.copy_index(snapshot);
+  std::vector<uint32_t> epochs;
+  const auto collect = [&](const Measurement& sample, const Header&) {
+    epochs.push_back(sample.epoch);
+    return true;
+  };
+  assert(Small::visit_snapshot(flash, snapshot, oldest, 1, 1000, scratch, collect, heap));
+  assert((epochs == std::vector<uint32_t>{200, 300, 400, 500, 600, 700}));
+}
+
+void restore_distinguishes_context_storage_failure_and_capacity() {
+  MemoryFlash flash;
+  Open<Small, 3> archive(flash);
+  Contexts contexts;
+  uint8_t scratch[kSectorBytes];
+  assert(contexts.open(flash, scratch));
+  const uint32_t source = 1;
+  const auto bind = [&]() { return contexts.bind(&source, sizeof(source), 0); };
+  flash.fail_read = true;
+  assert(archive.ring.import_with_context(make_row(1), bind, true) == ImportResult::IO_ERROR);
+  flash.fail_read = false;
+  assert(
+      archive.ring.import_with_context(make_row(1), []() { return kUnregisteredContext; }, true) == ImportResult::FULL);
+  assert(archive.ring.count() == 0);
+  assert(archive.ring.import_with_context(make_row(1), bind, true) == ImportResult::STORED);
+  assert(archive.ring.import(make_row(2), kUnregisteredContext) == ImportResult::STORED);
+}
+
+void restore_reconciles_a_lost_receipt_after_reboot() {
+  MemoryFlash flash;
+  Open<Small, 3> archive(flash);
+  assert(archive.ring.append(make_row(4), 1));
+  assert(archive.ring.import(make_row(2), 1) == ImportResult::STORED);
+  flash.lose_ack = true;
+  // The target did program the row even though its write acknowledgement was lost.
+  assert(archive.ring.import(make_row(3), 1) == ImportResult::IO_ERROR);
+  flash.lose_ack = false;
+  Open<Small, 3> reopened(flash);
+  assert(reopened.ring.import(make_row(3), 1) == ImportResult::EXISTING);
+  assert(reopened.ring.count() == 3);
+}
+
 void solar_after_upgrade_and_interrupted_write() {
   MemoryFlash flash;
   Open<WeatherHistory, kWeatherSectors> weather(flash);
@@ -447,6 +516,9 @@ int main() {
   recycle_contexts();
   source_switch_with_legacy_record();
   read_only_day_snapshot();
+  restore_merges_earlier_blocks_without_erasing_current_data();
+  restore_distinguishes_context_storage_failure_and_capacity();
+  restore_reconciles_a_lost_receipt_after_reboot();
   solar_after_upgrade_and_interrupted_write();
   full_retention();
 }
