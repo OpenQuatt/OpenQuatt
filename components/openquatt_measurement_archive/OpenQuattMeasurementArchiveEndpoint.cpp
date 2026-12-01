@@ -82,8 +82,7 @@ class DownloadHandler : public AsyncWebHandler {
       if (!base || base->is_recovery_active() || base->recovery_epoch() != epoch_ ||
           !matches_recovery_epoch(request, epoch_) || !auth->request_allows_write(request, true)) {
         export_error(*request, "403 Forbidden", R"({"error":"forbidden"})");
-      } else if (request->get_header("Content-Type").value_or("") != "application/octet-stream" ||
-                 !body_.complete(raw->content_len)) {
+      } else if (!binary_restore_(request) || !body_.complete(raw->content_len)) {
         export_error(*request, HTTPD_400, R"({"error":"invalid_backup_body"})");
       } else {
         archive_.restore_backup(*request, body_.data(), raw->content_len, epoch_);
@@ -95,6 +94,12 @@ class DownloadHandler : public AsyncWebHandler {
       archive_.backup_manifest(*request);
       return;
     }
+    this->download_(request);
+  }
+
+ private:
+  // Keep the GET query's string temporaries off the HTTPD stack during a restore.
+  __attribute__((noinline)) void download_(AsyncWebServerRequest* request) {
     const auto date = request->arg("date");
     const bool backup = request->arg("backup") == "1";
     uint32_t from = 0, until = kDaySeconds, snapshot_revision = 0;
@@ -107,7 +112,11 @@ class DownloadHandler : public AsyncWebHandler {
     archive_.download(*request, date.c_str(), backup, from, until, snapshot_revision);
   }
 
- private:
+  __attribute__((noinline)) static bool binary_restore_(AsyncWebServerRequest* request) {
+    const auto type = request->get_header("Content-Type");
+    return type && *type == "application/octet-stream";
+  }
+
   MeasurementArchive& archive_;
   openquatt_common::BackupRequestBody body_;
   uint32_t epoch_ = 0;
@@ -173,6 +182,22 @@ struct Export {
   size_t size = 0;
   bool overflow = false;
 
+  bool text(std::string_view value) {
+    if (value.size() >= sizeof(body) - size) {
+      overflow = true;
+      return false;
+    }
+    std::memcpy(body + size, value.data(), value.size());
+    size += value.size();
+    body[size] = '\0';
+    return true;
+  }
+  bool number(uint32_t value) {
+    char digits[10];
+    const auto result = std::to_chars(digits, digits + sizeof(digits), value);
+    return result.ec == std::errc{} && text({digits, static_cast<size_t>(result.ptr - digits)});
+  }
+
   template <typename... Args>
   bool append(const char* format, Args... args) {
     const int n = std::snprintf(body + size, sizeof(body) - size, format, args...);
@@ -201,9 +226,8 @@ struct Export {
   bool backup_record(const Row& row, uint32_t context_id, bool first) {
     if (!context_id || context_id > kUnregisteredContext) return false;
     used_contexts[context_id - 1] = true;
-    return append("%s[%u,%u,\"", first ? "" : ",", static_cast<unsigned>(row.epoch),
-                  static_cast<unsigned>(context_id)) &&
-           bytes(&row, sizeof(row)) && append("\"]");
+    return text(first ? "[" : ",[") && number(row.epoch) && text(",") && number(context_id) && text(",\"") &&
+           bytes(&row, sizeof(row)) && text("\"]");
   }
   bool block(const Measurement& r, uint32_t context_id, bool first) {
     if (!context_id || context_id > kUnregisteredContext) return false;
@@ -293,27 +317,27 @@ void MeasurementArchive::download(httpd_req_t* request, const char* date, bool b
   if (backup) {
     const auto visit = [&](auto ring, const auto& index, size_t oldest, const char* prefix) {
       bool first = true;
-      return out.append("%s", prefix) && decltype(ring)::visit_snapshot(
-                                             *this, index, oldest, start + from_s, start + until_s, out.sector,
-                                             [&](const auto& row, const Header& header) {
-                                               const bool ok = out.backup_record(row, header.context, first);
-                                               first = false;
-                                               return ok;
-                                             },
-                                             out.heap);
+      return out.text(prefix) && decltype(ring)::visit_snapshot(
+                                     *this, index, oldest, start + from_s, start + until_s, out.sector,
+                                     [&](const auto& row, const Header& header) {
+                                       const bool ok = out.backup_record(row, header.context, first);
+                                       first = false;
+                                       return ok;
+                                     },
+                                     out.heap);
     };
-    bool ok = solar_opened && out.append(R"({"schema":2,"date_utc":"%s")", date) &&
+    bool ok = solar_opened && out.text(R"({"schema":2,"date_utc":")") && out.text(date) && out.text("\"") &&
               visit(Measurements{}, out.measurements, measure_first, R"(,"measurements":[)") &&
               visit(WeatherHistory{}, out.weather, weather_first, R"(],"weather":[)") &&
-              visit(SolarHistory{}, out.solar, solar_first, R"(],"solar":[)") && out.append(R"(],"contexts":[)");
+              visit(SolarHistory{}, out.solar, solar_first, R"(],"solar":[)") && out.text(R"(],"contexts":[)");
     bool first = true;
     for (size_t i = 0; ok && i < kContextCapacity; ++i) {
       if (!out.used_contexts[i]) continue;
-      ok = Contexts::read_context(*this, i + 1, out.context) && out.append("%s[%zu,\"", first ? "" : ",", i + 1) &&
-           out.bytes(out.context.bytes, out.context.size) && out.append("\"]");
+      ok = Contexts::read_context(*this, i + 1, out.context) && out.text(first ? "[" : ",[") && out.number(i + 1) &&
+           out.text(",\"") && out.bytes(out.context.bytes, out.context.size) && out.text("\"]");
       first = false;
     }
-    ok = ok && out.append("]}");
+    ok = ok && out.text("]}");
     bool stable;
     bool busy;
     bool changed;
