@@ -1,13 +1,15 @@
 import { invalidateWeatherForecast } from "./weather-forecast.js";
-import { hasEntity } from "../core/app-shared.js";
+import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { downloadJsonFile, fetchWithTimeout } from "../core/browser-utils.js";
 import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
 import { patchLearningDom } from "../core/view-patch-controls.js";
 import { getBasePath } from "../core/url-path.js";
+import { weatherForecastIsCurrent } from "../core/weather-forecast.js";
 import { CAPACITY_SUPPLY_CHOICES, HOUSE_LEARNING_SERIES, rememberHiddenHouseLearningSeries, rememberHouseCapacitySupply } from "../core/house-learning-chart-preferences.js";
 import { normalizeHouseLearningExport } from "../settings/house-learning-chart.js";
 import { normalizeHouseCapacity } from "../settings/house-learning-capacity.js";
+import { patchForecastProgress } from "../settings/forecast-progress.js";
 import { t } from "../i18n/index.js";
 
 export const HOUSE_LEARNING_STATUS_INTERVAL_MS = 10000;
@@ -185,14 +187,17 @@ export function normalizeHouseLearningStatus(payload = {}, requestStartedAt = pe
           ? payload.collection.batch_last_source_status.trim() || null
           : null,
         thermal: collectionPhase(payload.collection, "thermal"),
+        thermalAfterDefrost: payload.collection.thermal_after_defrost === true,
       }
       : null,
   };
 }
 
 export function shouldRefreshHouseLearningStatusSurface() {
-  return !document.hidden && !state.nativeOpen && state.appView === "learning" && state.learningPanel !== "forecast"
-    && state.learningPanel !== "explanation" && hasEntity("houseLearningEnabled");
+  return !document.hidden && !state.nativeOpen && state.appView === "learning" && state.learningPanel !== "explanation"
+    && (state.learningPanel !== "forecast" || (getEntityValue("houseLearningEnabled") === true
+      && state.weatherForecast?.scenario?.reason === "model_unavailable" && weatherForecastIsCurrent(state.weatherForecast)))
+    && hasEntity("houseLearningEnabled");
 }
 
 // One expiry follow-up and at most two short retries per normal status poll.
@@ -490,10 +495,11 @@ export async function refreshHouseLearningStatus(options = {}) {
     const changed = before !== JSON.stringify([state.houseLearningEndpointAvailable, state.houseLearningEndpointChecked, state.houseLearningStatus, state.houseLearningStatusError]);
     // The initial probe must replace its loading panel immediately. Later status
     // polls retain the partial-patch path while the panel is present.
-    if (changed && !state.focusedField && (initialCapabilityCheck || !state.root?.querySelector("[data-oq-house-learning]"))) render();
+    if (changed && state.learningPanel === "forecast") patchForecastProgress();
+    else if (changed && !state.focusedField && (initialCapabilityCheck || !state.root?.querySelector("[data-oq-house-learning]"))) render();
     return changed;
   })();
-  if (initialCapabilityCheck) render();
+  if (initialCapabilityCheck && state.learningPanel !== "forecast") render();
   try {
     return await state.houseLearningFetchPromise;
   } finally {
