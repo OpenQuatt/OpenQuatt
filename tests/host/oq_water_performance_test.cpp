@@ -877,29 +877,21 @@ int main() {
   assert(hot_return.valid() && std::fabs(hot_return.outlet_c - 68.13822f) < .01f);
   assert(std::fabs(500 * 4186.0f / 3600 * (hot_return.outlet_c - 65) - hot_return.thermal_w) <= 1);
   assert(solve(variants[0], 90, -7, 10, flow, true).valid());  // Existing cold-start boundary remains usable.
-  // Extended V2-new heating frequencies (95/102/110 Hz, F18-F20) must remain
-  // usable through the water-chain model in both coupled and uncoupled modes.
-  // for (int level = 18; level <= 20; ++level) {
-  //   const Frequency extended{true};
-  //   const CandidateModel coupled(extended, -7, 28, flow, {32.77f, 34.75f}, true, false);
-  //   const auto pair = coupled.pair(10, level);
-  //   assert(pair.valid() && pair.thermal_w > 0 && pair.electrical_w > 0);
-  //   assert(coupled.unit(false, level).valid());
-  //
-  //   const CandidateModel independent(extended, -7, 30, NAN, {32.77f, 34.75f}, false, false);
-  //   assert(independent.unit(false, level).valid());
-  //   assert(independent.pair(10, level).valid());
-  // }
-
-  // At higher outlet temperatures, the uppermost two levels are invalid
-  for (int level = 19; level <= 20; ++level) {
-    const Frequency extended{true};
-    const CandidateModel coupled(extended, -7, 30, flow, {35.77f, 40.75f}, true, false);
-    const auto pair = coupled.pair(10, level);
-    assert(!pair.valid());
+  const Frequency frequency;
+  const CandidateModel cold_duo(frequency, -7, 20, flow, {NAN, NAN}, true, false);
+  const CandidateModel warm_duo(frequency, -7, 24, flow, {NAN, NAN}, true, false);
+  const CandidateModel uncoupled(frequency, -7, NAN, NAN, {32.77f, 34.75f}, false, false);
+  for (int level : {18, 19, 20}) {
+    assert(cold_duo.unit(false, level).valid());
+    const auto pair = cold_duo.pair(10, level);
+    assert(pair.valid() && pair.thermal_w > 0 && pair.electrical_w > 0);
+    assert(uncoupled.unit(false, level).valid());
+    assert(uncoupled.pair(10, level).valid());
+    // HP1 raises the inlet of HP2 beyond the series boundary for F19/F20.
+    assert(warm_duo.unit(false, level).valid());
+    assert(warm_duo.pair(10, level).valid() == (level == 18));
   }
 
-  const Frequency frequency;
   const CandidateModel model(frequency, -7, 30, flow, {35.77f, 40.75f}, true, false);
   oq_power_house_dispatch::DispatchInput in;
   in.duo = in.performance_valid = true;

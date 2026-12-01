@@ -95,6 +95,7 @@ struct Runtime {
   void update_startup_event_(T...) {}
   template <class... T>
   void publish_debug_(T...) {}
+  void correct_curve_downshift_(const oq_frequency_runtime::Context&, const std::array<int, 2>&, int&, int&) {}
   // PRODUCTION_METHODS
 };
 void reset(int physical_mode = 1, const char* target = "Cooling") {

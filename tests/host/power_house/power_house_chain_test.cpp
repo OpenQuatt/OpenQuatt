@@ -85,6 +85,7 @@ struct TestRequestRuntime {
   void publish_debug_(T...) {}
   void publish_lead_(bool) {}
   void publish_optimizer_reason_(const char*) {}
+  void correct_curve_downshift_(const oq_frequency_runtime::Context&, const std::array<int, 2>&, int&, int&) {}
 
 #define id(value) value
 #define OQ_REQUEST_SECONDARY_ID(suffix) id(hp2_##suffix)
