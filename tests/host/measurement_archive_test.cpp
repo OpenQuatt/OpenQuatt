@@ -9,7 +9,7 @@ using namespace oq_measurement_archive;
 
 struct MemoryFlash : Flash {
   std::vector<uint8_t> data = std::vector<uint8_t>(kEndOffset, 0xFF);
-  bool fail_read = false, fail_erase = false, fail_write = false, lose_ack = false;
+  bool fail_read = false, fail_erase = false, fail_write = false, lose_ack = false, corrupt_write = false;
   size_t cut_after = SIZE_MAX;
   bool read(uint32_t at, void* out, size_t n) override {
     if (fail_read || at < kOffset || at + n > data.size()) return false;
@@ -24,6 +24,7 @@ struct MemoryFlash : Flash {
       assert((data[at + i] & source[i]) == source[i]);
       data[at + i] &= source[i];
     }
+    if (corrupt_write && size) data[at + size - 1] ^= 0x80;
     return !fail_write && !lose_ack;
   }
   bool erase(uint32_t at) override {
@@ -170,8 +171,9 @@ void every_powercut_boundary() {
 void registry() {
   MemoryFlash flash;
   Contexts registry;
+  Context record;
   uint8_t scratch[kSectorBytes];
-  registry.open(flash, scratch);
+  registry.open(flash, record, scratch);
   const char key[] = "physical-profile-a";
   constexpr uint64_t all_live = ~uint64_t{0};
   assert(registry.bind(key, sizeof(key), 0) == 1);
@@ -210,7 +212,8 @@ void recycle_contexts() {
   uint8_t scratch[kSectorBytes];
   std::fill(flash.data.begin() + kOffset, flash.data.begin() + kMeasurementOffset, 0xA5);
   Contexts registry;
-  assert(registry.open(flash, scratch));
+  Context record;
+  assert(registry.open(flash, record, scratch));
   const char weather_key[] = "weather-only context";
   const auto weather_context = registry.bind(weather_key, sizeof(weather_key), 0);
   assert(weather_context == 1);
@@ -249,7 +252,8 @@ void source_switch_with_legacy_record() {
   MemoryFlash flash;
   uint8_t scratch[kSectorBytes];
   Contexts contexts;
-  assert(contexts.open(flash, scratch));
+  Context record;
+  assert(contexts.open(flash, record, scratch));
   const uint8_t legacy_key[] = {3, 0, 0, 0};
   const auto legacy = contexts.bind(legacy_key, sizeof(legacy_key), 0);
   HeatRoute pumps{};
@@ -385,8 +389,9 @@ void restore_distinguishes_context_storage_failure_and_capacity() {
   MemoryFlash flash;
   Open<Small, 3> archive(flash);
   Contexts contexts;
+  Context record;
   uint8_t scratch[kSectorBytes];
-  assert(contexts.open(flash, scratch));
+  assert(contexts.open(flash, record, scratch));
   const uint32_t source = 1;
   const auto bind = [&]() { return contexts.bind(&source, sizeof(source), 0); };
   flash.fail_read = true;
@@ -394,6 +399,9 @@ void restore_distinguishes_context_storage_failure_and_capacity() {
   flash.fail_read = false;
   assert(
       archive.ring.import_with_context(make_row(1), []() { return kUnregisteredContext; }, true) == ImportResult::FULL);
+  flash.corrupt_write = true;
+  assert(archive.ring.import_with_context(make_row(1), bind, true) == ImportResult::IO_ERROR);
+  flash.corrupt_write = false;
   assert(archive.ring.count() == 0);
   assert(archive.ring.import_with_context(make_row(1), bind, true) == ImportResult::STORED);
   assert(archive.ring.import(make_row(2), kUnregisteredContext) == ImportResult::STORED);

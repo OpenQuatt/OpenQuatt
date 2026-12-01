@@ -424,6 +424,11 @@ int main(){
  for(const char* token:{"7","8x","","-8","4294967296"})
   assert(submit(rows,sizeof(rows),token).first=="403 Forbidden");
  assert(archive.state_[0].ring.calls==2);
+ httpd_req_t maximum;
+ send_restore_receipt(&maximum,"503 Service Unavailable","storage_unavailable",
+                      UINT32_MAX,UINT32_MAX,UINT32_MAX,UINT32_MAX);
+ assert(maximum.status=="503 Service Unavailable");
+ assert(maximum.body==R"({"ok":false,"written":4294967295,"existing":4294967295,"skipped":4294967295,"recovery_epoch":4294967295,"error":"storage_unavailable"})");
 }
 """
         self.compile_run(source)

@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cstdio>
 #include <ctime>
+#include <string_view>
 
 namespace esphome::openquatt_measurement_archive {
 namespace {
@@ -94,6 +95,45 @@ class DownloadHandler : public AsyncWebHandler {
   openquatt_common::BackupRequestBody body_;
   uint32_t epoch_ = 0;
 };
+
+void send_restore_receipt(httpd_req_t* request, const char* status, const char* failure, unsigned written,
+                          unsigned existing, unsigned skipped, uint32_t recovery_epoch) {
+  // Format the four integers without passing through the Newlib printf stack.
+  char json[144];
+  char* next = json;
+  char* const end = json + sizeof(json);
+  const auto append = [&](std::string_view text) {
+    if (text.size() >= static_cast<size_t>(end - next)) {
+      next = end;
+      return;
+    }
+    std::memcpy(next, text.data(), text.size());
+    next += text.size();
+  };
+  const auto number = [&](unsigned value) {
+    if (next != end) next = std::to_chars(next, end, value).ptr;
+  };
+  append(failure ? R"({"ok":false,"written":)" : R"({"ok":true,"written":)");
+  number(written);
+  append(R"(,"existing":)");
+  number(existing);
+  append(R"(,"skipped":)");
+  number(skipped);
+  append(R"(,"recovery_epoch":)");
+  number(recovery_epoch);
+  if (failure) {
+    append(R"(,"error":")");
+    append(failure);
+    append("\"");
+  }
+  append("}");
+  if (next == end) {
+    export_error(request, "500 Internal Server Error", R"({"error":"serialization_unavailable"})");
+    return;
+  }
+  *next = '\0';
+  export_error(request, failure ? status : HTTPD_200, json);
+}
 
 struct Export {
   SectorIndex measurements[kMeasurementSectors];
@@ -438,16 +478,7 @@ void MeasurementArchive::restore_rows_(httpd_req_t* request, const uint8_t* byte
     }
   }
   if (written) restored_rows_.store(true);
-  char json[144];
-  if (failure) {
-    std::snprintf(json, sizeof(json),
-                  R"({"ok":false,"written":%u,"existing":%u,"skipped":%u,"recovery_epoch":%u,"error":"%s"})", written,
-                  existing, skipped, static_cast<unsigned>(recovery_epoch), failure);
-  } else {
-    std::snprintf(json, sizeof(json), R"({"ok":true,"written":%u,"existing":%u,"skipped":%u,"recovery_epoch":%u})",
-                  written, existing, skipped, static_cast<unsigned>(recovery_epoch));
-  }
-  export_error(request, failure ? status : HTTPD_200, json);
+  send_restore_receipt(request, status, failure, written, existing, skipped, recovery_epoch);
 }
 
 void MeasurementArchive::restore_backup(httpd_req_t* request, const uint8_t* bytes, size_t size,

@@ -80,6 +80,7 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
     oq_measurement_archive::SectorIndex weather_index[oq_measurement_archive::kWeatherSectors];
     oq_measurement_archive::SectorIndex solar_index[oq_measurement_archive::kSolarSectors];
     uint8_t scratch[oq_measurement_archive::kSectorBytes];
+    oq_measurement_archive::Context context_scratch;  // Context writes and scratch reads share index_mutex_.
     uint8_t context_bytes[sizeof(oq_measurement_archive::Context::bytes)]{};
     size_t context_size = 0;
     uint32_t flow_generation = 0, context = 0, source_revision = 0;
@@ -94,7 +95,7 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   openquatt_web_auth::OpenQuattWebAuth* web_auth_ = nullptr;
   openquatt_house_learning_status::OpenQuattHouseLearningStatus* learning_endpoint_ = nullptr;
   // Readers copy indexes and validate the context revision under this mutex.
-  // Flash reads and HTTP transmission on HTTPD do not hold the mutex.
+  // HTTP downloads use private scratch. Live and import writes share the state scratch under this mutex.
   mutable std::mutex index_mutex_;
   bool enabled_ = false, stored_enabled_ = false, preference_error_ = false;
   bool index_ready_ = false, orphaned_ = false;

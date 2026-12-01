@@ -504,19 +504,19 @@ using SolarHistory = Ring<SolarRadiation, kSolarSectors, kSolarOffset, 0x3153514
 // entire unreferenced sectors. The fallback ID has no flash slot.
 class Contexts {
  public:
-  bool open(Flash& flash, uint8_t* scratch) {
+  bool open(Flash& flash, Context& record, uint8_t* readback) {
     flash_ = &flash;
-    scratch_ = scratch;
+    record_ = &record;
+    readback_ = readback;
     return true;
   }
   uint32_t revision() const { return revision_; }
   uint32_t bind(const void* bytes, size_t size, uint64_t live) {
     if (!size || size > sizeof(Context::bytes)) return 0;
+    auto& value = *record_;
     size_t empty = kContextCapacity;
     for (size_t i = 0; i < kContextCapacity; ++i) {
-      if (!flash_->read(offset_(i), scratch_, sizeof(Context))) return 0;
-      Context value;
-      std::memcpy(&value, scratch_, sizeof(value));
+      if (!flash_->read(offset_(i), &value, sizeof(value))) return 0;
       if (value.magic == 0xFFFFFFFF && empty == kContextCapacity && !(live & context_bit(i + 1))) {
         const auto* raw = reinterpret_cast<const uint8_t*>(&value);
         if (std::all_of(raw, raw + sizeof(value), [](uint8_t byte) { return byte == 0xFF; })) empty = i;
@@ -538,14 +538,14 @@ class Contexts {
       }
       if (empty == kContextCapacity) return kUnregisteredContext;
     }
-    Context value{};
+    std::memset(&value, 0, sizeof(value));
     value.magic = kMagic;
     value.schema = kSchema;
     value.size = size;
     std::memcpy(value.bytes, bytes, size);
     seal(value);
     if (!flash_->write(offset_(empty), &value, sizeof(value)) ||
-        !flash_->read(offset_(empty), scratch_, sizeof(value)) || std::memcmp(scratch_, &value, sizeof(value)))
+        !flash_->read(offset_(empty), readback_, sizeof(value)) || std::memcmp(readback_, &value, sizeof(value)))
       return 0;
     return empty + 1;
   }
@@ -572,7 +572,8 @@ class Contexts {
     return kOffset + (i / kContextsPerSector) * kSectorBytes + (i % kContextsPerSector) * sizeof(Context);
   }
   Flash* flash_ = nullptr;
-  uint8_t* scratch_ = nullptr;
+  Context* record_ = nullptr;
+  uint8_t* readback_ = nullptr;
   uint32_t revision_ = 0;
 };
 

@@ -52,7 +52,7 @@ void MeasurementArchive::setup() {
   }
   auto& state = state_[0];
   const uint32_t boot = esp_random();
-  state.contexts.open(*this, state.scratch);
+  state.contexts.open(*this, state.context_scratch, state.scratch);
   state.healthy = state.measurements.open(*this, state.measurement_index, state.scratch, boot) &&
                   state.weather.open(*this, state.weather_index, state.scratch, boot);
   state.solar_opened = state.healthy && state.solar.open(*this, state.solar_index, state.scratch, boot);
