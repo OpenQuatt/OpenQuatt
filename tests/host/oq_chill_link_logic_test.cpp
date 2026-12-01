@@ -733,6 +733,88 @@ void test_command_carries_the_fan_preset() {
   assert(parse_command(frame, kCommandFrameLen, pc) == Parse::OK && pc.fan == FanMode::DEFAULT);
 }
 
+// The controller's side of the flow test as the contract describes it: a run starts on a
+// request once the request was seen off since the last run, aborts as soon as the request
+// drops, and finishes after `run_commands` commands that carried it.
+struct FlowTestController {
+  bool done = false;
+  bool running = false;
+  int ran = 0;
+  int finished = 0;
+  int aborted = 0;
+
+  void receive(bool request, int run_commands) {
+    if (!request) {
+      done = false;
+      if (running) aborted++;
+      running = false;
+      return;
+    }
+    if (!running && done) return;
+    if (!running) {
+      running = true;
+      ran = 0;
+    }
+    if (++ran >= run_commands) {
+      running = false;
+      done = true;
+      finished++;
+    }
+  }
+};
+
+// One command interval: what the gate decides, whether the frame went out and arrived.
+bool flow_test_step(FlowTestGate& gate, FlowTestController& controller, bool wanted, bool went_out = true,
+                    bool arrived = true) {
+  const bool request = flow_test_gate_request(gate, wanted);
+  if (went_out) flow_test_gate_sent(gate, request);
+  if (went_out && arrived) controller.receive(request, 31);
+  return request;
+}
+
+void test_flow_test_request_stays_on_for_the_run() {
+  FlowTestGate gate;
+  FlowTestController controller;
+  // A fresh request first lets the controller see it off, then stays on until the run is done
+  // (about a minute of commands): a request that dropped in between would abort the run.
+  assert(!flow_test_step(gate, controller, true));
+  assert(!flow_test_step(gate, controller, true));
+  int on = 0;
+  while (controller.finished == 0 && on < 100) {
+    assert(flow_test_step(gate, controller, true));
+    on++;
+  }
+  assert(controller.finished == 1 && controller.aborted == 0 && on == 31);
+
+  // The result ends the request (OpenQuatt switches the test off) and the operator retries
+  // before the next command. The first command without the request gets lost; the second
+  // still lets the controller see it off, so the retry runs instead of hanging on the latch.
+  flow_test_gate_end(gate);
+  assert(!flow_test_step(gate, controller, true, true, false));
+  assert(!flow_test_step(gate, controller, true));
+  on = 0;
+  while (controller.finished == 1 && on < 100) {
+    assert(flow_test_step(gate, controller, true));
+    on++;
+  }
+  assert(controller.finished == 2 && controller.aborted == 0 && on == 31);
+
+  // A command that never went out does not count towards re-arming.
+  flow_test_gate_end(gate);
+  assert(!flow_test_step(gate, controller, true, false));
+  assert(!flow_test_step(gate, controller, true, false));
+  assert(!flow_test_step(gate, controller, true));
+  assert(!flow_test_step(gate, controller, true));
+  assert(flow_test_step(gate, controller, true));
+
+  // The unit is commanded to run: that command carries no request and aborts the run; a request
+  // afterwards re-arms like any other.
+  assert(!flow_test_step(gate, controller, false));
+  assert(controller.aborted == 1 && !gate.on_air);
+  assert(!flow_test_step(gate, controller, true));
+  assert(flow_test_step(gate, controller, true));
+}
+
 void test_flow_test_command_and_report() {
   const Key key = code_key("7KQ2-M9XD-4TPA-W1HC");
   Header h;
@@ -936,6 +1018,7 @@ int main() {
   test_telemetry_round_trip_and_unknowns();
   test_command_carries_the_fan_preset();
   test_flow_test_command_and_report();
+  test_flow_test_request_stays_on_for_the_run();
   test_purge_command_and_report();
   test_telemetry_only_from_the_bound_session();
   test_telemetry_json();

@@ -103,7 +103,7 @@ class OpenQuattChillLink : public Component {
     bool flow_test_active = false;  // the switch was seen on
     bool flow_test_running_seen = false;
     uint32_t flow_test_since_ms = 0;
-    uint8_t flow_test_off_sent = 0;  // commands sent without a flow test since the last one with it
+    oq_chill_link::FlowTestGate flow_test_gate;
     select::Select* purge = nullptr;
     bool purge_active = false;
     uint32_t purge_since_ms = 0;

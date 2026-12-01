@@ -20,10 +20,6 @@ static const uint32_t KEY_MAGIC = 0x4f514b31;  // "OQK1"
 // Longest flow test request: the controller first waits for the compressor to stop
 // (its own limit is 4 min), then circulates for 1 min.
 static const uint32_t FLOW_TEST_MAX_MS = 6UL * 60UL * 1000UL;
-// The controller starts a flow test only after it saw the request off, and keeps the last
-// outcome until then. A new request therefore waits for this many commands without one, so a
-// retry right after a result still starts a fresh run when one of them gets lost.
-static const uint8_t FLOW_TEST_REARM_COMMANDS = 2;
 // Longest purge request: two purge runs of OpenQuatt's pump take 5 min each.
 static const uint32_t PURGE_MAX_MS = 12UL * 60UL * 1000UL;
 
@@ -138,6 +134,12 @@ void OpenQuattChillLink::setup() {
     // Pairing changes are applied from loop(), never from inside an entity callback.
     if (s.peer_id != nullptr)
       s.peer_id->add_on_state_callback([this, i](const std::string&) { this->slots_[i].pairing_dirty = true; });
+    // Every switch-off ends the request on the air, also when it is switched on again before
+    // the next command: that is a retry, which needs a fresh run.
+    if (s.flow_test != nullptr)
+      s.flow_test->add_on_state_callback([this, i](bool on) {
+        if (!on) cl::flow_test_gate_end(this->slots_[i].flow_test_gate);
+      });
   }
 }
 
@@ -262,14 +264,10 @@ void OpenQuattChillLink::send_commands_(bool force_off) {
     }
     // The flow test only rides on an off command: never while the coordination runs the unit.
     const bool flow_test_wanted = !force_off && mode == cl::Mode::OFF && s.flow_test != nullptr && s.flow_test->state;
-    const bool flow_test = flow_test_wanted && s.flow_test_off_sent >= FLOW_TEST_REARM_COMMANDS;
+    const bool flow_test = cl::flow_test_gate_request(s.flow_test_gate, flow_test_wanted);
     const cl::Purge purge = !force_off && mode == cl::Mode::OFF ? this->slot_purge_(i) : cl::Purge::NONE;
-    if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge)) {
-      if (flow_test)
-        s.flow_test_off_sent = 0;
-      else if (s.flow_test_off_sent < FLOW_TEST_REARM_COMMANDS)
-        s.flow_test_off_sent++;
-    }
+    if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge))
+      cl::flow_test_gate_sent(s.flow_test_gate, flow_test);
   }
 }
 

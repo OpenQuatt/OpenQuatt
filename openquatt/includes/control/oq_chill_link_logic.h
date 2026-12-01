@@ -946,6 +946,36 @@ inline size_t master_build_command(Master& m, size_t slot, Mode mode, float setp
   return encode_command(h, c, s.key, out, cap);
 }
 
+// Flow test request per slot. The controller aborts a run as soon as the request drops, and
+// starts the next run only after it saw the request off; it keeps the last outcome until then.
+// So once a request is on the air it stays on in every command, and a new request (also a
+// retry right after a result) waits for this many commands without it, so a single lost frame
+// does not swallow the retry.
+constexpr uint8_t kFlowTestRearmCommands = 2;
+
+struct FlowTestGate {
+  bool on_air = false;   // the last command that went out carried the request
+  uint8_t off_sent = 0;  // commands that went out without it since (saturates)
+};
+
+// Whether the next command carries the request, given that the operator wants a flow test.
+inline bool flow_test_gate_request(const FlowTestGate& g, bool wanted) {
+  return wanted && (g.on_air || g.off_sent >= kFlowTestRearmCommands);
+}
+
+// Records a command that actually went out.
+inline void flow_test_gate_sent(FlowTestGate& g, bool flow_test) {
+  g.on_air = flow_test;
+  if (flow_test)
+    g.off_sent = 0;
+  else if (g.off_sent < kFlowTestRearmCommands)
+    g.off_sent++;
+}
+
+// The operator's request ended (switched off, result reported or timed out). The next request
+// is a new run even when no command went out in between.
+inline void flow_test_gate_end(FlowTestGate& g) { g.on_air = false; }
+
 inline size_t json_append(char* out, size_t cap, size_t at, const char* text) {
   const size_t n = strlen(text);
   if (at + n >= cap) return 0;

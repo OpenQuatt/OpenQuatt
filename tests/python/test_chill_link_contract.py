@@ -84,20 +84,18 @@ class ChillLinkContractTest(unittest.TestCase):
         self.assertLess(apply.index("send_slot_command_(slot, cl::Mode::OFF, NAN)"), apply.index("cl::master_pair("))
 
     def test_flow_test_retry_reaches_the_controller(self) -> None:
-        # The controller starts a flow test only after it saw the request off and keeps the last
-        # outcome until then. A retry right after a result must therefore wait for commands
-        # without a flow test, more than one so a single lost frame does not swallow it.
-        self.assertIn("static const uint8_t FLOW_TEST_REARM_COMMANDS = 2;", COMPONENT_CPP)
-        self.assertIn("const bool flow_test = flow_test_wanted && s.flow_test_off_sent >= FLOW_TEST_REARM_COMMANDS;",
+        # The request stays on for the whole run and a retry waits for commands without it; the
+        # gate's sequence is exercised in tests/host/oq_chill_link_logic_test.cpp. Here: the
+        # component decides through the gate, counts only frames that went out, and every
+        # switch-off ends the request on the air.
+        self.assertIn("constexpr uint8_t kFlowTestRearmCommands = 2;", LOGIC)
+        self.assertIn("const bool flow_test = cl::flow_test_gate_request(s.flow_test_gate, flow_test_wanted);",
                       COMPONENT_CPP)
         self.assertIn(
-            "if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge)) {\n"
-            "      if (flow_test)\n"
-            "        s.flow_test_off_sent = 0;\n"
-            "      else if (s.flow_test_off_sent < FLOW_TEST_REARM_COMMANDS)\n"
-            "        s.flow_test_off_sent++;", COMPONENT_CPP)
-        # Only a frame that actually went out counts.
+            "if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge))\n"
+            "      cl::flow_test_gate_sent(s.flow_test_gate, flow_test);", COMPONENT_CPP)
         self.assertIn("    return false;\n  }\n  return true;\n}", COMPONENT_CPP)
+        self.assertIn("if (!on) cl::flow_test_gate_end(this->slots_[i].flow_test_gate);", COMPONENT_CPP)
 
     def test_status_entities_have_a_single_writer(self) -> None:
         for entity in ("link", "flow", "fault", "water_out", "water_in", "room", "humidity", "reported_mode"):
