@@ -1,5 +1,5 @@
 import { hasEntity, isEntityActive } from "../core/app-shared.js";
-import { ENTITY_DEFS, SETTINGS_BACKUP_KEYS, SETTINGS_BACKUP_SECTIONS } from "../core/config.js";
+import { ENTITY_DEFS } from "../core/config.js";
 import { parseEnergyHistoryDateKey, parseEnergyHistoryMetadata } from "../core/energy-history-domain.js";
 import { getEntityValue } from "../core/entity-store.js";
 import { settingsBackupMqttNeedsPassword } from "../core/settings-backup-domain.js";
@@ -9,6 +9,8 @@ import { getFirmwareCurrentVersion } from "../features/firmware-update.js";
 import { ENERGY_HISTORY_EXPORT_MODES, getSettingsBackupSelectionSummary, normalizeEnergyHistoryExportMode } from "../features/storage-history.js";
 import { getSettingsStatValue, renderSettingsCompactSwitchControl, renderSettingsSection, renderSettingsSelectControl, renderSettingsSwitchCopy } from "./controls.js";
 import { getSettingsSelectModel } from "./field-models.js";
+import { getBackupSectionLabels } from "../features/installation-backup.js";
+import { getSettingsBackupRestoreSections, getSettingsBackupRestoreSelection } from "../features/storage-history.js";
 import { getElectricalLimitBackupRestoreWarning } from "./electrical-limit.js";
 import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
@@ -662,8 +664,8 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
 
   export function renderSettingsBackupSection() {
     const busy = state.settingsBackupBusy;
-    const totalFields = SETTINGS_BACKUP_KEYS.length;
-    const sectionCount = SETTINGS_BACKUP_SECTIONS.length;
+    const labels = getBackupSectionLabels();
+    const progress = state.installationBackupProgress;
 
     return renderSettingsSection(
       t("settingsStorage.backupGroup"),
@@ -671,28 +673,14 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
       t("settingsStorage.backupCopy"),
       `
         <div class="oq-settings-backup-shell">
-          <div class="oq-settings-backup-summary">
-            <div class="oq-settings-backup-stat">
-              <span class="oq-settings-backup-stat-label">${escapeHtml(t("settingsStorage.backupStatSettings"))}</span>
-              <strong class="oq-settings-backup-stat-value">${escapeHtml(String(totalFields))}</strong>
-            </div>
-            <div class="oq-settings-backup-stat">
-              <span class="oq-settings-backup-stat-label">${escapeHtml(t("settingsStorage.backupStatSections"))}</span>
-              <strong class="oq-settings-backup-stat-value">${escapeHtml(String(sectionCount))}</strong>
-            </div>
-            <div class="oq-settings-backup-stat">
-              <span class="oq-settings-backup-stat-label">${escapeHtml(t("settingsStorage.backupStatMqtt"))}</span>
-              <strong class="oq-settings-backup-stat-value">${escapeHtml(t("settingsStorage.backupStatMqttValue"))}</strong>
-            </div>
-          </div>
           <div class="oq-settings-backup-actions">
             <button
               class="oq-helper-button oq-helper-button--primary"
               type="button"
-              data-oq-action="download-settings-backup"
+              data-oq-action="download-installation-backup"
               ${busy ? "disabled" : ""}
             >
-              ${busy ? escapeHtml(t("settingsStorage.backupDownloading")) : escapeHtml(t("settingsStorage.backupDownload"))}
+              ${escapeHtml(t(state.settingsBackupExportSection === "all" ? "settingsStorage.backupDownloading" : "settingsStorage.backupDownload"))}
             </button>
             <button
               class="oq-helper-button oq-helper-button--ghost"
@@ -703,8 +691,23 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
               ${escapeHtml(t("settingsStorage.backupRestore"))}
             </button>
           </div>
+          ${state.settingsBackupExportSection ? `<div class="oq-settings-backup-progress">
+            <p role="status">${escapeHtml(progress
+              ? t("installationBackup.progress", { done: formatNumber(progress.done), total: formatNumber(progress.total) })
+              : t("settingsStorage.backupDownloading"))}</p>
+            <button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-action="cancel-installation-backup">${escapeHtml(t("installationBackup.cancel"))}</button>
+          </div>` : ""}
           <p class="oq-settings-action-note">${escapeHtml(t("settingsStorage.backupNote"))}</p>
           ${state.settingsBackupError ? `<p class="oq-settings-backup-error">${escapeHtml(state.settingsBackupError)}</p>` : ""}
+          <div class="oq-settings-backup-parts">
+            <h4>${escapeHtml(t("installationBackup.separateDownloads"))}</h4>
+            <div class="oq-settings-backup-part-actions">
+              ${Object.entries(labels).map(([key, label]) => `
+                <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="download-${key}-backup"
+                  aria-label="${escapeHtml(t("installationBackup.downloadSection", { section: label }))}" ${busy ? "disabled" : ""}>${escapeHtml(state.settingsBackupExportSection === key ? t("settingsStorage.backupDownloading") : label)}</button>
+              `).join("")}
+            </div>
+          </div>
         </div>
       `,
     );
@@ -719,23 +722,39 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
       title: t("settingsStorage.restoreImportTitle"),
       copy: t("settingsStorage.restoreImportCopy"),
       className: "oq-helper-modal--wide",
-      closeAction: "close-system-modal",
+      sectionAttributes: "data-oq-settings-backup-file-dialog",
+      closeAction: busy ? "" : "close-system-modal",
       closeLabel: t("settingsStorage.restoreImportClose"),
       body: `
           <div class="oq-helper-modal-row">
             <span class="oq-helper-modal-label">${escapeHtml(t("settingsStorage.restoreImportFileLabel"))}</span>
-            <input
-              class="oq-settings-backup-input oq-settings-backup-import-input"
-              type="file"
-              accept=".json,application/json"
-              data-oq-backup-file-input="true"
-              ${busy ? "disabled" : ""}
-            >
+            <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="select-settings-backup-file" ${busy ? "disabled" : ""}>
+              ${escapeHtml(t("settingsStorage.importChoose"))}
+            </button>
             <span class="oq-helper-modal-subvalue">${escapeHtml(t("settingsStorage.restoreImportFileHint"))}</span>
           </div>
           ${state.settingsBackupError ? `<p class="oq-settings-backup-error">${escapeHtml(state.settingsBackupError)}</p>` : ""}`,
       actions: `<button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal" ${busy ? "disabled" : ""}>${escapeHtml(t("settingsStorage.restoreCancel"))}</button>`,
     });
+  }
+
+  function getBackupRestoreSectionDetail(key, draft) {
+    const history = draft.history;
+    if (key === "settings" && draft.settingsIncluded !== false) return t("installationBackup.settingsContents");
+    if (key === "energy" && history?.energy) {
+      const { records, hourRecords } = history.energy;
+      return t("installationBackup.restoreEnergy", { days: formatNumber(records.length), hours: formatNumber(hourRecords.length) });
+    }
+    if (key === "learning" && (history?.learningJournal || history?.learning)) {
+      return t(history.learningJournal ? "installationBackup.recordsAvailable" : "installationBackup.recordsExportOnly",
+        { count: formatNumber(history.learning ?? 0) });
+    }
+    if (key === "measurements") {
+      if (history?.archiveOmitted) return t("installationBackup.archiveOmitted");
+      if (history?.measurements) return t(history.measurementArchive ? "installationBackup.recordsAvailable" : "installationBackup.recordsExportOnly",
+        { count: formatNumber(history.measurements) });
+    }
+    return t("installationBackup.noRecords");
   }
 
   export function renderSettingsBackupRestoreModal() {
@@ -745,6 +764,12 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
     }
 
     const summary = draft.summary || getSettingsBackupSelectionSummary(draft);
+    const history = draft.history;
+    const available = getSettingsBackupRestoreSections(draft);
+    const selection = getSettingsBackupRestoreSelection(draft);
+    const anySelected = Object.values(selection).some(Boolean);
+    const busy = state.settingsBackupBusy;
+    const progress = state.installationBackupRestoreProgress;
     const sourceInstallation = String(draft.source?.installation || draft.source?.device || t("common.unknown"));
     const currentInstallation = getInstallationLabel();
     const sourceVersion = String(draft.source?.firmware_version || t("common.unknown"));
@@ -757,7 +782,7 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
     const topologyMismatch = sourceTopology !== t("common.unknown") && currentTopology && sourceTopology !== currentTopology;
     const installationMismatch = sourceInstallation !== t("common.unknown") && sourceInstallation !== currentInstallation;
     const mqtt = draft.mqtt;
-    const mqttNeedsPassword = settingsBackupMqttNeedsPassword(mqtt);
+    const mqttNeedsPassword = selection.settings && settingsBackupMqttNeedsPassword(mqtt);
     const mqttPasswordMissing = mqttNeedsPassword && !String(state.settingsBackupMqttPassword || "");
     const mqttValue = mqtt ? (mqtt.enabled ? t("settingsStorage.restoreMqttOn") : t("settingsStorage.restoreMqttOff")) : t("settingsStorage.restoreMqttMissing");
     const mqttMeta = mqtt
@@ -765,10 +790,10 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
       : t("settingsStorage.restoreMqttMetaMissing");
     const warningText = topologyMismatch || installationMismatch
       ? t("settingsStorage.restoreWarnMismatch")
-      : summary.requiredMissing
+      : selection.settings && summary.requiredMissing
         ? t("settingsStorage.restoreWarnMissing")
-        : t("settingsStorage.restoreWarnSkip");
-    const electricalRestoreWarning = hasEntity("electricalCurrentLimit")
+        : selection.settings ? t("settingsStorage.restoreWarnSkip") : "";
+    const electricalRestoreWarning = selection.settings && hasEntity("electricalCurrentLimit")
       ? getElectricalLimitBackupRestoreWarning(draft.settings)
       : "";
 
@@ -777,12 +802,28 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
       titleId: "oq-backup-modal-title",
       kicker: t("settingsStorage.restoreKicker"),
       title: t("settingsStorage.restoreTitle"),
-      copy: t("settingsStorage.restoreCopy"),
+      copy: t(history ? "installationBackup.restoreCopy" : "settingsStorage.restoreCopy"),
       className: "oq-helper-modal--wide oq-helper-modal--scrollable",
       sectionAttributes: "data-oq-settings-backup-restore-scroller",
-      closeAction: "close-system-modal",
+      closeAction: busy ? "" : "close-system-modal",
       closeLabel: t("settingsStorage.restoreClose"),
       body: `
+          <fieldset class="oq-settings-backup-choices">
+            <legend>${escapeHtml(t("installationBackup.restoreSelection"))}</legend>
+            <div class="oq-helper-modal-grid oq-settings-backup-modal-grid">
+              ${Object.entries(getBackupSectionLabels()).filter(([key]) => history || key === "settings").map(([key, label]) => {
+                const detail = getBackupRestoreSectionDetail(key, draft);
+                return `<div class="oq-helper-modal-row">
+                  <label class="oq-settings-backup-choice">
+                    <input type="checkbox" data-oq-backup-section="${key}" ${selection[key] ? "checked" : ""}
+                      ${busy || !available[key] ? "disabled" : ""} aria-describedby="oq-backup-${key}-detail">
+                    <span>${escapeHtml(label)}</span>
+                  </label>
+                  <span class="oq-helper-modal-subvalue" id="oq-backup-${key}-detail">${escapeHtml(detail)}</span>
+                </div>`;
+              }).join("")}
+            </div>
+          </fieldset>
           <div class="oq-helper-modal-grid oq-settings-backup-modal-grid">
             <div class="oq-helper-modal-row">
               <span class="oq-helper-modal-label">${escapeHtml(t("settingsStorage.restoreFrom"))}</span>
@@ -799,16 +840,16 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
               <strong class="oq-helper-modal-value">${escapeHtml(sourceChannel)}</strong>
               <span class="oq-helper-modal-subvalue">${escapeHtml(t("settingsStorage.restoreSchema", { version: String(draft.schema_version || 1) }))}</span>
             </div>
-            <div class="oq-helper-modal-row">
+            ${selection.settings ? `<div class="oq-helper-modal-row">
               <span class="oq-helper-modal-label">${escapeHtml(t("settingsStorage.restoreSettings"))}</span>
-              <strong class="oq-helper-modal-value">${escapeHtml(t("settingsStorage.restoreSettingsValue", { total: formatNumber(summary.total, { maximumFractionDigits: 0 }) }))}</strong>
+              <strong class="oq-helper-modal-value">${escapeHtml(t("settingsStorage.restoreSettingsValue", { total: formatNumber(summary.requiredPresent + summary.optionalPresent) }))}</strong>
               <span class="oq-helper-modal-subvalue">${escapeHtml(summary.differenceCount ? t("settingsStorage.restoreSettingsDiff", { diff: formatNumber(summary.differenceCount, { maximumFractionDigits: 0 }), unit: summary.differenceCount === 1 ? t("settingsStorage.restoreDiffOne") : t("settingsStorage.restoreDiffOther"), present: formatNumber(summary.currentPresent, { maximumFractionDigits: 0 }), unknown: formatNumber(summary.unknown, { maximumFractionDigits: 0 }) }) : t("settingsStorage.restoreSettingsMatch", { present: formatNumber(summary.currentPresent, { maximumFractionDigits: 0 }), unknown: formatNumber(summary.unknown, { maximumFractionDigits: 0 }) }))}</span>
             </div>
             <div class="oq-helper-modal-row">
               <span class="oq-helper-modal-label">${escapeHtml(t("settingsStorage.restoreMqtt"))}</span>
               <strong class="oq-helper-modal-value">${escapeHtml(mqttValue)}</strong>
               <span class="oq-helper-modal-subvalue">${escapeHtml(mqttMeta)}</span>
-            </div>
+            </div>` : ""}
           </div>
           ${mqttNeedsPassword ? `
             <label class="oq-settings-backup-mqtt-password">
@@ -824,7 +865,7 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
               <span class="oq-helper-modal-subvalue">${escapeHtml(t("settingsStorage.restoreMqttPassHint"))}</span>
             </label>
           ` : ""}
-          <div class="oq-settings-backup-modal-sections">
+          ${selection.settings ? `<div class="oq-settings-backup-modal-sections">
             ${summary.sectionSummaries.map((section) => `
               <details class="oq-settings-backup-modal-section">
                 <summary class="oq-settings-backup-modal-section-head">
@@ -858,13 +899,16 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
                 </div>
               </details>
             `).join("")}
-          </div>
-          <p class="oq-settings-action-note${summary.unknown || summary.requiredMissing || installationMismatch ? " oq-settings-action-note--warning" : ""}">${escapeHtml(warningText)}</p>
+          </div>` : ""}
+          ${warningText ? `<p class="oq-settings-action-note${selection.settings && (summary.unknown || summary.requiredMissing) || installationMismatch || topologyMismatch ? " oq-settings-action-note--warning" : ""}">${escapeHtml(warningText)}</p>` : ""}
+          ${progress ? `<p class="oq-settings-action-note" role="status">${escapeHtml(t("installationBackup.restoreProgress", {
+            done: formatNumber(progress.done), total: formatNumber(progress.total),
+          }))}</p>` : ""}
           ${electricalRestoreWarning ? `<p class="oq-settings-action-note oq-settings-action-note--warning" role="alert">${escapeHtml(electricalRestoreWarning)}</p>` : ""}
           ${state.settingsBackupError ? `<p class="oq-settings-backup-error">${escapeHtml(state.settingsBackupError)}</p>` : ""}`,
       actions: `
         <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal" ${state.settingsBackupBusy ? "disabled" : ""}>${escapeHtml(t("settingsStorage.restoreCancel"))}</button>
-        <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="confirm-settings-backup-restore" ${state.settingsBackupBusy || mqttPasswordMissing ? "disabled" : ""}>${state.settingsBackupBusy ? escapeHtml(t("settingsStorage.restoreBusy")) : mqttPasswordMissing ? escapeHtml(t("settingsStorage.restoreNeedPass")) : escapeHtml(t("settingsStorage.restoreConfirm"))}</button>
+        <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="confirm-settings-backup-restore" ${busy || mqttPasswordMissing || !anySelected ? "disabled" : ""}>${escapeHtml(t(busy ? "settingsStorage.restoreBusy" : mqttPasswordMissing ? "settingsStorage.restoreNeedPass" : "installationBackup.restoreSelected"))}</button>
       `,
     });
   }

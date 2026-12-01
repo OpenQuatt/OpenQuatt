@@ -1,6 +1,6 @@
 import { getSetupCompleteState, hasEntity, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
-import { downloadBlobFile, downloadJsonFile } from "../core/browser-utils.js";
+import { createCancellationController, downloadBlobFile, downloadJsonFile, fetchWithTimeout } from "../core/browser-utils.js";
 import { COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, ENTITY_DEFS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, SETTINGS_BACKUP_KEY_SET, SETTINGS_BACKUP_KEYS, SETTINGS_BACKUP_SCHEMA_VERSION, SETTINGS_BACKUP_SECTIONS, TREND_HISTORY_REFRESH_INTERVAL_MS } from "../core/config.js";
 import { buildEntityPath } from "../core/domain-helpers.js";
 import { getEnergyHistoryRequestQuery } from "../core/energy-history-query.js";
@@ -19,9 +19,13 @@ import { normalizeTrendWindowHours, setTrendWindowHours } from "../core/trend-wi
 import { getBasePath } from "../core/url-path.js";
 import { getFirmwareDeviceLabel, getInstallationLabel, getInstallationTopology } from "./device-context.js";
 import { getFirmwareCurrentVersion } from "./firmware-update.js";
+import { collectInstallationBackup, readInstallationBackup } from "./installation-backup.js";
+import { nativeArchiveCount, readNativeBackupToken, restoreNativeArchive, restoreNativeLearning } from "./native-history-backup.js";
 import { getOduSettingsBackupProfiles, restoreOduSettingsBackupProfiles } from "./odu-settings.js";
 import { render } from "../core/render-scheduler.js";
 import { t } from "../i18n/index.js";
+
+  let installationBackupRequest = null;
 
   export function backupSectionLabel(section) {
     return section?.labelKey ? t(section.labelKey) : String(section?.label || section?.id || "");
@@ -265,6 +269,7 @@ import { t } from "../i18n/index.js";
   export const ENERGY_HISTORY_IMPORT_ERROR_LABELS = {
     forbidden: "storageHistory.importForbidden",
     archive_cleared: "storageHistory.importArchiveCleared",
+    archive_write_unconfirmed: "installationBackup.unconfirmed",
     partition_unavailable: "storageHistory.importPartitionUnavailable",
     time_unavailable: "storageHistory.importTimeUnavailable",
     empty_records: "storageHistory.importEmptyRecords",
@@ -703,6 +708,10 @@ import { t } from "../i18n/index.js";
       source = "CSV";
     }
 
+    return normalizeEnergyHistoryImportRows(dailyRows, hourlyRows, source);
+  }
+
+  function normalizeEnergyHistoryImportRows(dailyRows, hourlyRows, source) {
     const recordsByDate = new Map();
     const hourRecordsByKey = new Map();
     let duplicates = 0;
@@ -819,21 +828,22 @@ import { t } from "../i18n/index.js";
       });
   }
 
-  export function buildEnergyHistoryImportRequestBody(lines, csrfToken) {
+  export function buildEnergyHistoryImportRequestBody(lines, csrfToken, preserve = false) {
     const body = new URLSearchParams();
     body.set("records", [ENERGY_HISTORY_IMPORT_SCHEMA_LINE, ...lines].join("\n"));
+    if (preserve) body.set("preserve", "1");
     if (csrfToken) {
       body.set("csrf_token", csrfToken);
     }
     return body;
   }
 
-  export function getEnergyHistoryImportLineBatches(lines, csrfToken) {
+  export function getEnergyHistoryImportLineBatches(lines, csrfToken, preserve = false) {
     const batches = [];
     let batch = [];
     lines.forEach((line) => {
       const candidate = [...batch, line];
-      if (batch.length && String(buildEnergyHistoryImportRequestBody(candidate, csrfToken)).length > ENERGY_HISTORY_IMPORT_MAX_BODY_CHARS) {
+      if (batch.length && String(buildEnergyHistoryImportRequestBody(candidate, csrfToken, preserve)).length > ENERGY_HISTORY_IMPORT_MAX_BODY_CHARS) {
         batches.push(batch);
         batch = [line];
       } else {
@@ -873,26 +883,22 @@ import { t } from "../i18n/index.js";
     return details.length ? `${imported} (${details.join(", ")}.)` : imported;
   }
 
-  export async function postEnergyHistoryImportLines(lines, csrfToken) {
-    const response = await fetch(`${getBasePath()}/energy/history/import`, {
+  export async function postEnergyHistoryImportLines(lines, csrfToken, preserve) {
+    return fetchWithTimeout(`${getBasePath()}/energy/history/import`, {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
-      body: buildEnergyHistoryImportRequestBody(lines, csrfToken),
+      body: buildEnergyHistoryImportRequestBody(lines, csrfToken, preserve),
+    }, 30000, t("storageHistory.importUnconfirmed"), async (response) => {
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.ok !== true) {
+        const errorCode = typeof payload?.error === "string" ? payload.error : "";
+        const errorKey = ENERGY_HISTORY_IMPORT_ERROR_LABELS[errorCode];
+        throw new Error(errorKey ? t(errorKey) : errorCode || (response.ok
+          ? t("storageHistory.importUnconfirmed") : `HTTP ${response.status}`));
+      }
+      return payload;
     });
-    const text = await response.text();
-    let payload = {};
-    try {
-      payload = text ? JSON.parse(text) : {};
-    } catch (_error) {
-      payload = {};
-    }
-    if (!response.ok || payload.ok === false) {
-      const errorCode = payload.error ? String(payload.error) : "";
-      const errorKey = ENERGY_HISTORY_IMPORT_ERROR_LABELS[errorCode];
-      throw new Error(errorKey ? t(errorKey) : errorCode || `HTTP ${response.status}`);
-    }
-    return payload;
   }
 
   export function readEnergyHistoryCsrfToken(raw) {
@@ -900,15 +906,18 @@ import { t } from "../i18n/index.js";
     return line ? line.slice(6) : "";
   }
 
-  export async function refreshEnergyHistoryImportCsrfToken() {
+  export async function refreshEnergyHistoryImportCsrfToken(preserve = false) {
     if (isDevPreviewEnvironmentForFetches()) {
       return;
     }
-    const response = await fetch(`${getBasePath()}/energy/history?meta=1`, { cache: "no-store" });
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const token = readEnergyHistoryCsrfToken(await response.text());
+    const token = await fetchWithTimeout(`${getBasePath()}/energy/history?meta=1`, { cache: "no-store" },
+      8000, t("storageHistory.csrfMissing"), async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload = await response.text();
+        if (preserve && !payload.split(/\r?\n/).includes("@restore_preserve|1"))
+          throw new Error(t("installationBackup.energyPreserveUnavailable"));
+        return readEnergyHistoryCsrfToken(payload);
+      });
     if (!token) {
       throw new Error(t("storageHistory.csrfMissing"));
     }
@@ -945,24 +954,44 @@ import { t } from "../i18n/index.js";
     render();
   }
 
-  export function openEnergyHistoryImportFilePicker() {
+  function chooseHistoryFile(accept, selectFile) {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".json,.csv,application/json,text/csv,text/plain";
+    input.accept = accept;
     input.style.position = "fixed";
     input.style.left = "-1000px";
     input.style.top = "0";
     input.addEventListener("change", () => {
-      const file = input.files && input.files[0] ? input.files[0] : null;
-      window.setTimeout(() => input.remove(), 0);
-      void handleEnergyHistoryImportFileSelection(file);
+      const file = input.files?.[0];
+      input.remove();
+      if (file) return selectFile(file);
     }, { once: true });
+    input.addEventListener("cancel", () => input.remove(), { once: true });
     document.body.appendChild(input);
     input.click();
   }
 
+  async function writeEnergyHistoryImport(lines, onProgress, preserve = false) {
+    const totals = { written: 0, hourWritten: 0, duplicates: 0, skipped: 0, invalid: 0, unsupported: 0 };
+    const csrfToken = await refreshEnergyHistoryImportCsrfToken(preserve);
+    const batches = getEnergyHistoryImportLineBatches(lines, csrfToken, preserve);
+    let processedLines = 0;
+    for (const batch of batches) {
+      const result = await postEnergyHistoryImportLines(batch, csrfToken, preserve);
+      totals.written += Number(result.written || 0);
+      totals.hourWritten += Number(result.hour_written || 0);
+      totals.duplicates += Number(result.duplicates || 0);
+      totals.skipped += Number(result.skipped || 0);
+      totals.invalid += Number(result.invalid || 0);
+      totals.unsupported += Number(result.unsupported || 0);
+      processedLines += batch.length;
+      onProgress?.(processedLines, lines.length);
+    }
+    return totals;
+  }
+
   export async function importEnergyHistoryRecords() {
-    if (state.energyHistoryImportBusy) {
+    if (state.energyHistoryImportBusy || state.busyAction === "lifetimeEnergyHistoryClear") {
       return;
     }
     const lines = [
@@ -975,6 +1004,7 @@ import { t } from "../i18n/index.js";
       return;
     }
 
+    if (state.settingsBackupRestoreRunning) return;
     state.energyHistoryImportBusy = true;
     state.energyHistoryImportError = "";
     state.energyHistoryImportNotice = "";
@@ -993,22 +1023,8 @@ import { t } from "../i18n/index.js";
       return;
     }
 
-    const totals = { written: 0, hourWritten: 0, duplicates: 0, skipped: 0, invalid: 0, unsupported: 0 };
-    let processedLines = 0;
     try {
-      const csrfToken = await refreshEnergyHistoryImportCsrfToken();
-      const batches = getEnergyHistoryImportLineBatches(lines, csrfToken);
-      for (const batch of batches) {
-        const result = await postEnergyHistoryImportLines(batch, csrfToken);
-        totals.written += Number(result.written || 0);
-        totals.hourWritten += Number(result.hour_written || 0);
-        totals.duplicates += Number(result.duplicates || 0);
-        totals.skipped += Number(result.skipped || 0);
-        totals.invalid += Number(result.invalid || 0);
-        totals.unsupported += Number(result.unsupported || 0);
-        processedLines += batch.length;
-        updateEnergyHistoryImportProgress(processedLines, lines.length);
-      }
+      const totals = await writeEnergyHistoryImport(lines, updateEnergyHistoryImportProgress);
       state.energyHistoryImportProgressPercent = 100;
       state.energyHistoryImportNotice = summarizeEnergyHistoryImportResult(totals);
       state.energyHistoryImportError = "";
@@ -1029,11 +1045,15 @@ import { t } from "../i18n/index.js";
     return isSystemSettingsGroupActive() || (state.appView === "settings" && state.systemModal === "history-storage");
   }
 
+  export function isSettingsBackupDialog() {
+    return state.systemModal === "settings-backup-import" || state.systemModal === "settings-backup-restore";
+  }
+
   export function clearSettingsBackupDraft() {
     state.settingsBackupDraft = null;
+    state.settingsBackupSelection = null;
     state.settingsBackupMqttPassword = "";
     state.settingsBackupError = "";
-    state.settingsBackupBusy = false;
   }
 
   export function getSettingsBackupSourceMeta() {
@@ -1104,23 +1124,22 @@ import { t } from "../i18n/index.js";
     };
   }
 
-  export async function fetchSettingsBackupMqttStatus() {
-    const response = await fetch("/mqtt/status", { cache: "no-store" });
-    if (response.status === 404) {
-      return null;
-    }
-    if (!response.ok) {
-      throw new Error(`MQTT-status HTTP ${response.status}`);
-    }
-    return response.json();
+  export async function fetchSettingsBackupMqttStatus(signal) {
+    return fetchWithTimeout("/mqtt/status", { cache: "no-store", signal }, 8000, t("installationBackup.mqttReadTimeout"),
+      (response) => {
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`MQTT-status HTTP ${response.status}`);
+        return response.json();
+      });
   }
 
-  export function getSettingsBackupFilename(snapshot = buildSettingsBackupSnapshot()) {
+  function getSettingsBackupFilename(snapshot, section) {
     const stamp = String(snapshot.exported_at || new Date().toISOString())
       .replace(/[:.]/g, "-")
       .replace(/T/, "_");
     const installation = String(snapshot.source?.installation || "OpenQuatt").replace(/\s+/g, "-").toLowerCase();
-    return `${installation}-settings-backup-${stamp}.json`;
+    const scope = section === "all" ? "" : `${section === "measurements" ? "measurement-archive" : section}-`;
+    return `${installation}-${scope}backup-${stamp}.json`;
   }
 
   export function getSettingsBackupFieldLabel(key) {
@@ -1309,7 +1328,9 @@ import { t } from "../i18n/index.js";
   }
 
   export function parseSettingsBackupPayload(rawText, fileName = "") {
-    const parsed = JSON.parse(rawText);
+    const document = JSON.parse(rawText);
+    const installation = readInstallationBackup(document);
+    const parsed = installation?.settings ?? document;
     if (!parsed || typeof parsed !== "object") {
       throw new Error(t("storageHistory.backupNotObject"));
     }
@@ -1330,53 +1351,117 @@ import { t } from "../i18n/index.js";
       mqtt,
       odu_bottom_plate: oduBottomPlate,
       file_name: fileName || "",
+      settingsIncluded: !installation || Boolean(mqtt) || Object.keys(oduBottomPlate).length > 0
+        || Object.values(settings).some((section) => section && typeof section === "object" && Object.keys(section).length > 0),
     };
+    if (installation) {
+      const energy = installation.energy;
+      const hasEnergy = energy && (energy.days.length || energy.hourly.length);
+      const { dailyRows, hourlyRows, source } = hasEnergy ? collectEnergyHistoryImportRows(energy) : {};
+      snapshot.history = {
+        energy: hasEnergy ? normalizeEnergyHistoryImportRows(dailyRows, hourlyRows, source) : null,
+        learning: installation.learning?.records.length ?? null,
+        learningJournal: installation.learning?.journal ?? null,
+        measurements: installation.measurements?.schema === 2 ? nativeArchiveCount(installation.measurements)
+          : installation.measurements?.measurement_count ?? null,
+        measurementArchive: installation.measurements?.schema === 2 ? installation.measurements : null,
+        archiveOmitted: installation.measurement_archive_omitted === "archive_unlinked",
+      };
+    }
     snapshot.summary = getSettingsBackupSelectionSummary(snapshot);
     return snapshot;
   }
 
-  export async function prepareSettingsBackupSnapshot() {
+  export function getSettingsBackupRestoreSections(draft) {
+    const history = draft.history;
+    return {
+      settings: draft.settingsIncluded !== false,
+      energy: Boolean(history?.energy?.records?.length || history?.energy?.hourRecords?.length),
+      learning: Boolean(history?.learningJournal),
+      measurements: Boolean(history?.measurementArchive && history.measurements),
+    };
+  }
+
+  export function getSettingsBackupRestoreSelection(draft) {
+    const available = getSettingsBackupRestoreSections(draft);
+    const selection = state.settingsBackupSelection;
+    return Object.fromEntries(Object.entries(available).map(([key, enabled]) => [key, enabled && selection?.[key] !== false]));
+  }
+
+  export function setSettingsBackupRestoreSection(section, selected) {
+    const draft = state.settingsBackupDraft;
+    if (!draft || state.systemModal !== "settings-backup-restore" || state.settingsBackupBusy) return;
+    const available = getSettingsBackupRestoreSections(draft);
+    if (!Object.hasOwn(available, section) || !available[section]) return;
+    state.settingsBackupSelection = { ...getSettingsBackupRestoreSelection(draft), [section]: selected };
+    if (section === "settings" && !selected) state.settingsBackupMqttPassword = "";
+    state.settingsBackupError = "";
+    render();
+  }
+
+  async function exportSettingsBackup(section = "settings") {
+    if (state.settingsBackupBusy) return;
+    const request = createCancellationController();
+    installationBackupRequest = request;
     state.settingsBackupBusy = true;
+    state.settingsBackupExportSection = section;
     state.controlError = "";
     state.controlNotice = "";
     render();
 
     try {
-      await refreshEntities(SETTINGS_BACKUP_KEYS, "all");
-      const [mqttStatus, oduBottomPlate] = await Promise.all([
-        fetchSettingsBackupMqttStatus(),
-        getOduSettingsBackupProfiles(),
-      ]);
-      return buildSettingsBackupSnapshot(buildSettingsBackupMqttConfig(mqttStatus), oduBottomPlate);
+      let snapshot;
+      if (section === "all" || section === "settings") {
+        const { signal } = request;
+        await refreshEntities(SETTINGS_BACKUP_KEYS, "all", { requireComplete: section === "all", signal });
+        if (signal.aborted) throw signal.reason;
+        const [mqttStatus, oduBottomPlate] = await Promise.all([
+          fetchSettingsBackupMqttStatus(signal),
+          getOduSettingsBackupProfiles(signal),
+        ]);
+        if (signal.aborted) throw signal.reason;
+        snapshot = buildSettingsBackupSnapshot(buildSettingsBackupMqttConfig(mqttStatus), oduBottomPlate);
+      } else {
+        snapshot = { schema_version: SETTINGS_BACKUP_SCHEMA_VERSION, exported_at: new Date().toISOString(),
+          source: getSettingsBackupSourceMeta(), settings: {} };
+      }
+      const name = getSettingsBackupFilename(snapshot, section);
+      if (section === "settings") {
+        downloadJsonFile(name, snapshot);
+        state.controlNotice = t("storageHistory.backupDownloaded");
+        return;
+      }
+      const { file, archiveOmitted } = await collectInstallationBackup(snapshot, request.signal, (done, total) => {
+        state.installationBackupProgress = { done, total };
+        render();
+      }, section);
+      downloadBlobFile(file, name);
+      state.controlNotice = t("installationBackup.downloaded")
+        + (archiveOmitted ? ` ${t("installationBackup.archiveOmitted")}` : "");
+    } catch (error) {
+      if (request.signal.aborted) {
+        state.controlNotice = t("installationBackup.cancelled");
+      } else {
+        state.controlError = t("storageHistory.backupExportFailed", { error: error.message });
+      }
     } finally {
+      installationBackupRequest = null;
+      state.settingsBackupExportSection = null;
+      state.installationBackupProgress = null;
       state.settingsBackupBusy = false;
       render();
     }
   }
 
-  export async function exportSettingsBackup() {
-    if (state.settingsBackupBusy) {
-      return;
-    }
-
-    try {
-      const snapshot = await prepareSettingsBackupSnapshot();
-      downloadJsonFile(getSettingsBackupFilename(snapshot), snapshot);
-      state.controlNotice = t("storageHistory.backupDownloaded");
-      render();
-    } catch (error) {
-      state.controlError = t("storageHistory.backupExportFailed", { error: error.message });
-      render();
-    }
-  }
-
-  export async function handleSettingsBackupFileSelection(file) {
-    if (!file || state.settingsBackupBusy) {
+  async function handleSettingsBackupFileSelection(file) {
+    const ownsDialog = () => state.systemModal === "settings-backup-import";
+    if (!file || state.settingsBackupBusy || !ownsDialog()) {
       return;
     }
 
     state.settingsBackupBusy = true;
     state.settingsBackupDraft = null;
+    state.settingsBackupSelection = null;
     state.settingsBackupMqttPassword = "";
     state.settingsBackupRestoreResult = null;
     state.settingsBackupError = "";
@@ -1386,13 +1471,17 @@ import { t } from "../i18n/index.js";
 
     try {
       const rawText = await file.text();
+      if (!ownsDialog()) return;
       await refreshEntities(SETTINGS_BACKUP_KEYS, "all");
+      if (!ownsDialog()) return;
       const snapshot = parseSettingsBackupPayload(rawText, file.name || "");
       state.settingsBackupDraft = snapshot;
       state.systemModal = "settings-backup-restore";
     } catch (error) {
-      state.settingsBackupDraft = null;
-      state.settingsBackupError = t("storageHistory.backupReadFailed", { error: error.message });
+      if (ownsDialog()) {
+        state.settingsBackupDraft = null;
+        state.settingsBackupError = t("storageHistory.backupReadFailed", { error: error.message });
+      }
     } finally {
       state.settingsBackupBusy = false;
       render();
@@ -1430,15 +1519,16 @@ import { t } from "../i18n/index.js";
     const params = new URLSearchParams();
     params.set("csrf_token", csrfToken);
     Object.entries(values).forEach(([key, value]) => params.set(key, String(value)));
-    const response = await fetch(path, {
+    const unconfirmed = t("installationBackup.writeUnconfirmed");
+    await fetchWithTimeout(path, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
       body: params.toString(),
+    }, 8000, unconfirmed, async (response) => {
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error || `HTTP ${response.status}`);
+      if (payload?.ok !== true || payload.pending === true) throw new Error(payload?.error || unconfirmed);
     });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok || payload?.ok === false) {
-      throw new Error(payload?.error || `HTTP ${response.status}`);
-    }
   }
 
   export async function prepareSettingsBackupMqttRestore(mqtt, password) {
@@ -1585,25 +1675,97 @@ import { t } from "../i18n/index.js";
     return handled;
   }
 
+  async function restoreInstallationHistory(history, selection, skipped) {
+    const results = [];
+    if (!history) return results;
+    const energy = selection.energy ? await restoreInstallationEnergy(history.energy, skipped) : null;
+    if (energy) results.push({ label: t("settingsStorage.pageEnergyTitle"), ...energy });
+    const native = [
+      { key: "learning", label: t("installationBackup.learning"),
+        restore: (token) => restoreNativeLearning(history.learningJournal, token) },
+      { key: "measurements", label: t("installationBackup.measurements"),
+        restore: (token) => restoreNativeArchive(history.measurementArchive, token, (done, total) => {
+          state.installationBackupRestoreProgress = { done, total };
+          render();
+        }) },
+    ];
+    for (const section of native) {
+      const { key, label, restore } = section;
+      if (!selection[key]) continue;
+      const failure = (reason, detail = "") => skipped.push({ key, section: label, label, reason, detail });
+      if (isDevPreviewEnvironmentForFetches()) {
+        failure(t("installationBackup.preview"));
+        continue;
+      }
+      try {
+        const result = await restore(await readNativeBackupToken());
+        const detail = t("installationBackup.historyResult", result)
+          + (result.thermal ? ` ${t("installationBackup.modelRestored")}` : "");
+        results.push({ label, detail, complete: result.skipped === 0 });
+      } catch (error) {
+        failure(t("installationBackup.historyFailed"),
+          t("installationBackup.energyRetry", { error: error.message }));
+      } finally {
+        state.installationBackupRestoreProgress = null;
+      }
+    }
+    return results;
+  }
+
+  async function restoreInstallationEnergy(energy, skipped) {
+    if (!energy) return "";
+
+    const name = t("settingsStorage.pageEnergyTitle");
+    const failure = (detail) => {
+      skipped.push({ key: "energy", section: name, label: name, reason: t("installationBackup.energyFailed"), detail });
+      return "";
+    };
+    if (state.energyHistoryImportBusy) return failure(t("installationBackup.energyBusy"));
+    if (isDevPreviewEnvironmentForFetches()) return failure(t("installationBackup.preview"));
+    state.energyHistoryImportBusy = true;
+    try {
+      const lines = [
+        ...energy.records.map(formatEnergyHistoryImportRecordLine),
+        ...formatEnergyHistoryImportHourDayLines(energy.hourRecords),
+      ];
+      const totals = await writeEnergyHistoryImport(lines, null, true);
+      totals.invalid += energy.invalid || 0;
+      state.energyHistoryLastFetchAt = 0;
+      return {
+        detail: summarizeEnergyHistoryImportResult(totals),
+        complete: !totals.skipped && !totals.invalid && !totals.unsupported,
+      };
+    } catch (error) {
+      return failure(t("installationBackup.energyRetry", { error: error.message }));
+    } finally {
+      state.energyHistoryImportBusy = false;
+    }
+  }
+
   export async function restoreSettingsBackup() {
     const draft = state.settingsBackupDraft;
-    if (!draft || state.settingsBackupBusy) {
+    if (!draft || state.settingsBackupBusy || state.busyAction || state.energyHistoryImportBusy
+      || state.houseLearningReset === "pending") {
       return;
     }
-    if (state.savingFrequencyRange) {
+    const ownsDialog = () => state.systemModal === "settings-backup-restore" && state.settingsBackupDraft === draft;
+    const selection = getSettingsBackupRestoreSelection(draft);
+    if (!Object.values(selection).some(Boolean)) return;
+    if (selection.settings && state.savingFrequencyRange) {
       state.settingsBackupError = t("actions.frequencyRangeBusy");
       render();
       return;
     }
 
     const mqttPassword = String(state.settingsBackupMqttPassword || "");
-    if (settingsBackupMqttNeedsPassword(draft.mqtt) && !mqttPassword) {
+    if (selection.settings && settingsBackupMqttNeedsPassword(draft.mqtt) && !mqttPassword) {
       state.settingsBackupError = t("storageHistory.enterMqttPassword");
       render();
       return;
     }
 
     state.settingsBackupBusy = true;
+    state.settingsBackupRestoreRunning = true;
     state.settingsBackupError = "";
     state.controlError = "";
     state.controlNotice = "";
@@ -1611,19 +1773,20 @@ import { t } from "../i18n/index.js";
 
     const applied = [];
     const skipped = [];
-    const unknown = getSettingsBackupUnknownItems(draft);
-    const deferredMqttSources = [];
-    let verifiedCoolingTimes = 0;
-    let deferredCoolingSource = null;
-    let coolingGuarded = null;
-    let shouldCompleteSetup = false;
-    let setupWasComplete = false;
-    let setupCompletionSafe = true;
-    let mqttContext = null;
-    let mqttRestoreReady = false;
-    let mqttRestoreFailureDetail = draft.mqtt ? "" : t("storageHistory.backupNoMqtt");
+    const unknown = selection.settings ? getSettingsBackupUnknownItems(draft) : [];
 
-    try {
+    async function applySettings() {
+      const deferredMqttSources = [];
+      let verifiedCoolingTimes = 0;
+      let deferredCoolingSource = null;
+      let coolingGuarded = null;
+      let shouldCompleteSetup = false;
+      let setupWasComplete = false;
+      let setupCompletionSafe = true;
+      let mqttContext = null;
+      let mqttRestoreReady = false;
+      let mqttRestoreFailureDetail = draft.mqtt ? "" : t("storageHistory.backupNoMqtt");
+
       await refreshEntities([...SETTINGS_BACKUP_KEYS, "usageTelemetryEnabled"], "all");
       setupWasComplete = isEntityActive("setupComplete");
 
@@ -1924,7 +2087,8 @@ import { t } from "../i18n/index.js";
 
       if (shouldCompleteSetup && ENTITY_DEFS.apply && setupCompletionSafe) {
         try {
-          const response = await fetch(buildEntityPath("button", "Complete setup", "press"), { method: "POST" });
+          const response = await fetchWithTimeout(buildEntityPath("button", "Complete setup", "press"),
+            { method: "POST" }, 8000, t("installationBackup.writeUnconfirmed"));
           if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
           }
@@ -1955,6 +2119,11 @@ import { t } from "../i18n/index.js";
         ));
       }
 
+    }
+
+    try {
+      if (selection.settings) await applySettings();
+      const historyResults = await restoreInstallationHistory(draft.history, selection, skipped);
       try {
         await syncEntities();
       } catch (error) {
@@ -1965,21 +2134,32 @@ import { t } from "../i18n/index.js";
         applied,
         skipped,
         unknown,
-        mqttIncluded: Boolean(draft.mqtt),
-        oduBottomPlateIncluded: Object.keys(draft.odu_bottom_plate || {}).length > 0,
+        settingsSelected: selection.settings,
+        mqttIncluded: selection.settings && Boolean(draft.mqtt),
+        oduBottomPlateIncluded: selection.settings && Object.keys(draft.odu_bottom_plate || {}).length > 0,
         sourceSchemaVersion: draft.schema_version,
+        historyResults,
       };
-      state.systemModal = "settings-backup-success";
-      state.controlNotice = t("storageHistory.backupRestored", {
+      if (ownsDialog()) state.systemModal = "settings-backup-success";
+      const historyComplete = historyResults.filter((item) => item.complete).length;
+      const historySelected = [selection.energy, selection.learning, selection.measurements].filter(Boolean).length;
+      const historyNotice = historySelected ? t("installationBackup.historyRestoreFinished", {
+        restored: historyComplete, skipped: historySelected - historyComplete,
+      }) : "";
+      const settingsNotice = selection.settings ? t("storageHistory.backupRestored", {
         applied: applied.length,
         skipped: skipped.length ? t("storageHistory.backupRestoredSkipped", { count: skipped.length }) : "",
         unknown: unknown.length ? t("storageHistory.backupRestoredUnknown", { count: unknown.length }) : "",
-      });
-      clearSettingsBackupDraft();
+      }) : "";
+      state.controlNotice = [settingsNotice, historyNotice].filter(Boolean).join(" ");
+      if (state.settingsBackupDraft === draft) clearSettingsBackupDraft();
     } catch (error) {
-      state.settingsBackupError = t("storageHistory.backupRestoreFailed", { error: error.message });
+      const message = t("storageHistory.backupRestoreFailed", { error: error.message });
+      if (ownsDialog()) state.settingsBackupError = message;
+      else state.controlError = message;
       state.settingsBackupMqttPassword = "";
     } finally {
+      state.settingsBackupRestoreRunning = false;
       state.settingsBackupBusy = false;
       render();
     }
@@ -2235,7 +2415,8 @@ import { t } from "../i18n/index.js";
         }
       });
     },
-    "select-energy-history-import-file": () => openEnergyHistoryImportFilePicker(),
+    "select-energy-history-import-file": () => chooseHistoryFile(
+      ".json,.csv,application/json,text/csv,text/plain", handleEnergyHistoryImportFileSelection),
     "clear-energy-history-import-file": () => {
       resetEnergyHistoryImportState();
       render();
@@ -2272,6 +2453,7 @@ import { t } from "../i18n/index.js";
     },
     "download-settings-backup": () => exportSettingsBackup(),
     "open-settings-backup-import": () => {
+      if (state.settingsBackupBusy) return;
       state.settingsBackupMqttPassword = "";
       state.settingsBackupRestoreResult = null;
       state.settingsBackupError = "";
@@ -2279,8 +2461,17 @@ import { t } from "../i18n/index.js";
       render();
     },
     "confirm-settings-backup-restore": () => restoreSettingsBackup(),
+    "download-installation-backup": () => exportSettingsBackup("all"),
+    "download-energy-backup": () => exportSettingsBackup("energy"),
+    "download-learning-backup": () => exportSettingsBackup("learning"),
+    "download-measurements-backup": () => exportSettingsBackup("measurements"),
+    "cancel-installation-backup": () => installationBackupRequest?.abort(),
+    "select-settings-backup-file": () => chooseHistoryFile(".json,application/json", handleSettingsBackupFileSelection),
   };
 
   export function handleStorageHistoryAction(action, dependencies) {
+    if (action === "clear-decision-log-history" && state.settingsBackupRestoreRunning) return true;
+    if (action === "clear-lifetime-energy-history"
+      && (state.settingsBackupRestoreRunning || state.energyHistoryImportBusy || state.energyHistoryExportBusy)) return true;
     return invokeActionMap(storageHistoryActionHandlers, action, dependencies);
   }

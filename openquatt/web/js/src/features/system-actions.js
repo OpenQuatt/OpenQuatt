@@ -10,10 +10,11 @@ import { syncUrlAppView } from "../core/navigation.js";
 import { getRuntimeCounterResetKey } from "./device-context.js";
 import { clearPreparedDebugRecordingCopy, clearDebugRecordingDevicePollTimer, scheduleDebugRecordingDeviceStatusPoll } from "./debug-recording.js";
 import { refreshAuthStatus, stopLoginAuthStatusPolling } from "./security-actions.js";
-import { clearSettingsBackupDraft } from "./storage-history.js";
+import { clearSettingsBackupDraft, isSettingsBackupDialog } from "./storage-history.js";
 import { t } from "../i18n/index.js";
 
 function closeSystemModal() {
+  if (state.settingsBackupBusy && isSettingsBackupDialog()) return;
   stopLoginAuthStatusPolling();
   clearDebugRecordingDevicePollTimer();
   const wasElectricalLimitConfirm = state.systemModal === "electrical-limit-confirm";

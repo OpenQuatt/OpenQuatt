@@ -226,7 +226,7 @@ class OpenQuattEnergyHistory {
  bool parse_import_csrf_token(const std::string& token,uint32_t* generation){*generation=1;return token=="valid";}
  void write_history(httpd_req_t*){++histories;}
  void write_history_export(httpd_req_t*){++exports;}
- std::string import_history_records(const std::string&,uint32_t generation){assert(generation==1);++imports;return "{}";}
+ std::string import_history_records(const std::string&,uint32_t generation,bool){assert(generation==1);++imports;return "{}";}
 };
 """ + origin + path_match + writer + route + r"""
 int main(){

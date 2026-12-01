@@ -10,6 +10,7 @@
 #include <freertos/task.h>
 
 #include "PsramBuffer.h"
+#include "BackupRequestBody.h"
 #include "esphome/components/openquatt_web_auth/OpenQuattWebAuth.h"
 #include "esphome/components/web_server/web_server.h"
 #include "esphome/components/web_server_base/web_server_base.h"
@@ -32,8 +33,8 @@ class OpenQuattHouseLearningStatus : public Component {
   enum class LineResult : uint8_t { STORED, REFUSED, UNCERTAIN, QUEUED, UNKNOWN };
   using ChangeLine = uint8_t (*)(float, float, float, float, float, bool);
   void set_change_line(ChangeLine change) { this->change_line_ = change; }
-  bool request_allows_write(AsyncWebServerRequest* request) const {
-    return this->web_auth_ != nullptr && this->web_auth_->request_allows_write(request);
+  bool request_allows_write(AsyncWebServerRequest* request, bool csrf_in_header = false) const {
+    return this->web_auth_ != nullptr && this->web_auth_->request_allows_write(request, csrf_in_header);
   }
   uint32_t queue_line_change(const std::array<float, 5>& values, bool restore);
   LineResult line_result(uint32_t ticket) const;
@@ -51,6 +52,25 @@ class OpenQuattHouseLearningStatus : public Component {
   uint32_t shadow_generation() const { return this->shadow_generation_.load(std::memory_order_acquire); }
   void invalidate_shadow();
   bool publish_export_json(const char* json, size_t length);
+
+  static constexpr size_t BACKUP_LIMIT = 8192;
+  enum class BackupState : uint8_t { UNKNOWN, QUEUED, STORED, REFUSED, UNCERTAIN };
+  struct BackupReport {
+    BackupState state = BackupState::UNKNOWN;
+    uint16_t written = 0, existing = 0, skipped = 0;
+    bool thermal = false;
+  };
+  enum class BackupSnapshot : uint8_t { UNAVAILABLE, EMPTY, READY };
+  bool publish_backup(const uint8_t* bytes, size_t length, bool confirmed_empty = false);
+  BackupSnapshot snapshot_backup(size_t* length) const;
+  uint32_t queue_backup_restore(openquatt_common::BackupRequestBody& body, uint32_t recovery_epoch,
+                                uint32_t reset_generation);
+  BackupReport backup_report(uint32_t ticket) const;
+  bool take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket);
+  void finish_backup_restore(uint32_t ticket, const BackupReport& report);
+  uint32_t backup_reset_generation() const { return this->backup_reset_generation_.load(); }
+  void begin_backup_reset();
+  void finish_backup_reset();
 
   bool request_is_authenticated(AsyncWebServerRequest* request) const {
     return this->web_auth_ != nullptr && this->web_auth_->request_is_authenticated(request);
@@ -88,6 +108,14 @@ class OpenQuattHouseLearningStatus : public Component {
   uint32_t status_context_revision_{0U};
   std::atomic<uint32_t> shadow_generation_{1U};
   size_t export_length_{0U};
+  PsramBuffer<uint8_t> backup_buffer_{};
+  PsramBuffer<uint8_t> backup_pending_{};
+  size_t backup_length_{0U};
+  uint32_t backup_ticket_{0U}, backup_epoch_{0U};
+  int64_t backup_deadline_us_{0};
+  BackupReport backup_report_{};
+  std::atomic<uint32_t> backup_reset_generation_{0U};
+  bool backup_reset_pending_{false}, backup_empty_{false};
   StaticSemaphore_t cache_mutex_storage_{};
   StaticSemaphore_t request_mutex_storage_{};
   mutable SemaphoreHandle_t cache_mutex_{nullptr};

@@ -141,7 +141,6 @@
     grid-row: 2;
   }
 
-  .oq-settings-backup-summary,
   .oq-settings-backup-actions {
     grid-template-columns: 1fr;
   }
@@ -155,8 +154,7 @@
     grid-template-columns: 1fr;
   }
 
-  .oq-settings-backup-modal-section,
-  .oq-settings-backup-stat {
+  .oq-settings-backup-modal-section {
     min-width: 0;
   }
 

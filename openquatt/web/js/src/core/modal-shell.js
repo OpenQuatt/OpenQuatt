@@ -103,7 +103,9 @@ export function syncModalFocus(root) {
   if (dialog) {
     activeModalId = dialog.closest("[data-oq-modal]")?.dataset.oqModal || "dialog";
     if (!dialog.contains(document.activeElement)) {
-      const focusTarget = dialog.querySelector(".oq-helper-modal-close, button, input, select, textarea, a[href]") || dialog;
+      const focusTarget = dialog.querySelector("[data-oq-confirm-cancel]:not(:disabled)")
+        || dialog.querySelector(".oq-helper-modal-close:not(:disabled), button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary")
+        || dialog;
       focusTarget.focus({ preventScroll: true });
     }
     return;
@@ -114,4 +116,36 @@ export function syncModalFocus(root) {
   }
   activeModalId = "";
   modalFocusOrigin = null;
+}
+
+export function handleModalKeyNavigation(event, dialogSelector, close) {
+  if (event.key !== "Escape" && event.key !== "Tab") return false;
+  const dialog = event.target.closest?.(dialogSelector);
+  if (!dialog || event.defaultPrevented) return false;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    close();
+    return true;
+  }
+
+  const controls = [...dialog.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], summary")]
+    .filter((element) => element.getClientRects().length > 0);
+  if (!controls.length) {
+    event.preventDefault();
+    dialog.focus();
+    return true;
+  }
+  const first = controls[0];
+  const last = controls.at(-1);
+  if (event.shiftKey && (event.target === first || !controls.includes(event.target))) {
+    event.preventDefault();
+    last?.focus();
+    return true;
+  }
+  if (!event.shiftKey && event.target === last) {
+    event.preventDefault();
+    first?.focus();
+    return true;
+  }
+  return false;
 }

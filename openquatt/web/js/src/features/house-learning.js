@@ -517,7 +517,7 @@ export function isHouseLearningResetConfirmed(status = state.houseLearningStatus
 }
 
 export async function resetHouseLearningData(pressNamedButton, options = {}) {
-  if (state.houseLearningReset === "pending" || state.busyAction) return false;
+  if (state.houseLearningReset === "pending" || state.busyAction || state.settingsBackupBusy) return false;
   const confirmReset = options.confirmReset || (() => {
     const archiveNote = hasEntity("measurementArchiveEnabled") && hasEntity("measurementArchiveStatus")
       ? ` ${t("houseLearning.reset.archiveKept")}` : "";

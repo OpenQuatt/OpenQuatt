@@ -45,7 +45,10 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   float get_setup_priority() const override { return setup_priority::DATA; }
   void enable_downloads();
   bool downloads_ready() const { return downloads_ready_.load(); }
-  void download(httpd_req_t* request, const char* date);
+  void download(httpd_req_t* request, const char* date, bool backup = false);
+  void backup_manifest(httpd_req_t* request);
+  void restore_backup(httpd_req_t* request, const uint8_t* bytes, size_t size, uint32_t recovery_epoch);
+  void loop() override;
   openquatt_web_auth::OpenQuattWebAuth* web_auth() const { return web_auth_; }
   void dump_config() override;
   void observe(const oq_power_house::learning::LearningSourceInput& input,
@@ -54,8 +57,14 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
                float supply_offset_c);
   void weather(const oq_weather::Series& series);
   bool healthy() const { return state_ && state_[0].healthy; }
-  size_t measurements() const { return index_ready_ ? state_[0].measurements.count() : 0; }
-  size_t forecasts() const { return index_ready_ ? state_[0].weather.count() : 0; }
+  size_t measurements() const {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    return index_ready_ ? state_[0].measurements.count() : 0;
+  }
+  size_t forecasts() const {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    return index_ready_ ? state_[0].weather.count() : 0;
+  }
   bool read(uint32_t offset, void* data, size_t size) override;
   bool write(uint32_t offset, const void* data, size_t size) override;
   bool erase(uint32_t offset) override;
@@ -86,10 +95,15 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   openquatt_house_learning_status::OpenQuattHouseLearningStatus* learning_endpoint_ = nullptr;
   // Readers copy indexes and validate the context revision under this mutex.
   // Flash reads and HTTP transmission on HTTPD do not hold the mutex.
-  std::mutex index_mutex_;
+  mutable std::mutex index_mutex_;
   bool enabled_ = false, stored_enabled_ = false, preference_error_ = false;
   bool index_ready_ = false, orphaned_ = false;
   std::atomic<bool> downloads_ready_{false};
+  std::atomic<bool> archive_linked_{false};
+  std::atomic<bool> restored_rows_{false};
+  template <typename Row, typename Ring>
+  void restore_rows_(httpd_req_t* request, const uint8_t* bytes, size_t size, uint16_t context_size, uint32_t now,
+                     uint32_t recovery_epoch, Ring State::* ring);
   uint64_t live_contexts_() const;
   void setup_endpoint();
   void publish_(const char* code);

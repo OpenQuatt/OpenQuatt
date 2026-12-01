@@ -26,36 +26,61 @@
   gap: 14px;
 }
 
-.oq-settings-backup-summary {
+.oq-settings-backup-parts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
+  justify-items: start;
+  padding-top: 14px;
+  border-top: 1px solid var(--oq-helper-line);
 }
 
-.oq-settings-backup-stat {
-  display: grid;
-  gap: 6px;
+.oq-settings-backup-parts h4 {
+  margin: 0;
+}
+
+.oq-settings-backup-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.oq-settings-backup-progress p {
+  margin: 0;
+}
+
+.oq-settings-backup-part-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.oq-settings-backup-choices {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
   min-width: 0;
-  padding: 14px 16px;
-  border-radius: 18px;
-  border: 1px solid var(--oq-helper-line);
-  background: var(--oq-theme-surface-15zu, linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(249, 250, 251, 0.98)));
 }
 
-.oq-settings-backup-stat-label {
-  color: var(--oq-helper-faint);
-  font-size: 0.74rem;
+.oq-settings-backup-choices legend {
+  margin-bottom: 8px;
+  padding: 0;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
-.oq-settings-backup-stat-value {
-  color: var(--oq-helper-ink);
-  font-size: 1.05rem;
-  font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
+.oq-settings-backup-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-weight: 700;
+}
+
+.oq-settings-backup-choice input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
 }
 
 .oq-settings-backup-actions {

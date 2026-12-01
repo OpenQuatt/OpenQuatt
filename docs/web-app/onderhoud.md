@@ -18,6 +18,14 @@ Voor het bewaren van gegevens bij een storing zie [Diagnose en logboeken](diagno
 
 Maak een backup voordat je grotere wijzigingen doet of voordat je een factory-update uitvoert.
 
+Met **Volledige back-up downloaden** bewaar je instellingen, beschikbare energiehistorie, leerdata en het Meetarchief in één JSON-bestand. Onder **Losse back-ups** kun je elk onderdeel apart downloaden. Laat de pagina open terwijl OpenQuatt het Meetarchief per dag ophaalt. Open het bestand bij **Back-up herstellen** en vink aan welke onderdelen je wilt terugzetten. Als OpenQuatt een afgeschermd Meetarchief weglaat, zie je dat bij de download en bij het herstellen van het bestand.
+
+OpenQuatt vult ontbrekende historierecords aan zolang er vrije opslagruimte is. Bij gelijke tijdstippen blijven de records op de controller leidend. Het resultaat vermeldt wat is toegevoegd, al aanwezig was of is overgeslagen. Na een onderbreking kun je hetzelfde bestand opnieuw kiezen.
+
+Leerdata kan worden teruggezet op een installatie met dezelfde opstelling en meetinstellingen. OpenQuatt kan ook het geleerde model terugzetten als de controller zelf nog geen model heeft. Lopende leermetingen worden na een herstart opnieuw opgebouwd. Het Meetarchief bevat meetblokken, weergegevens en zoninstraling voor zover die zijn vastgelegd. Een archief dat door een fabrieksreset is afgeschermd, blijft afgeschermd. Firmware die het nieuwe Meetarchiefformaat niet kent, kan een archief met teruggezette meetblokken niet lezen.
+
+Oudere instellingenback-ups blijven bruikbaar. De eerste gezamenlijke back-ups bewaren leerdata en Meetarchief als analysebestanden. Maak met de nieuwere firmware een nieuwe back-up om ook die onderdelen te kunnen terugzetten.
+
 De backup bevat de instellingen die de web-app beheert, inclusief de vier warmtepompoffsets en iedere geldige aanvoeroffset die per bron is opgeslagen. De MQTT-configuratie wordt ook meegenomen, maar het MQTT-wachtwoord nooit. Bij restore vergelijkt OpenQuatt de backup met de huidige installatie, zodat je verschillen kunt controleren voordat je ze terugzet.
 
 Externe invoerwaarden die je live aanlevert via MQTT of de API zijn geen instellingen en gaan niet mee in de backup. Dit geldt ook voor buitentemperatuur, kamertemperatuur, kamersetpoint, dauwpunt en toestemming voor verwarmen of koelen. De gekozen bronnen blijven wel bewaard, zodat na restore nieuwe invoer via dezelfde koppeling kan binnenkomen. Live API-invoerwaarden uit oudere backups worden overgeslagen en als niet-herstelde velden gemeld; ze worden niet opnieuw geldig gemaakt.
@@ -30,6 +38,10 @@ Een backup is vooral handig bij:
 - overstap naar een nieuw bordje;
 - factory-bin update;
 - terugzetten na experimenteren met instellingen.
+
+### Energiehistorie bewaren en herstellen
+
+Kies onder **Losse back-ups** voor **Energiehistorie** om vóór de factory-bin-update je dagtotalen en uurgegevens te bewaren. Open dit bestand na de update via **Back-up herstellen**. Voor andere exportformaten en CIC-bestanden open je **Energiehistorie** onder **Gegevens bewaren** op **Instellingen → Systeem**. De import slaat al opgeslagen dagtotalen en dagen met uurgegevens over. Controleer de periode en de importmelding onder **Energiehistorie** en bekijk de dagtotalen onder **Verbruik → Resultaten**.
 
 ### Zo controleer je dat het gelukt is
 
