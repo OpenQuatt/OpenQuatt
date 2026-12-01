@@ -1180,6 +1180,32 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     );
   }
 
+  function renderHeatPumpOperation() {
+    if (getInstallationTopology() !== "duo" || !hasEntity("hpOperationMode")) return "";
+    const mode = getEntityValue("hpOperationMode");
+    const status = getEntityValue("hpOperationStopStatus");
+    const blockedHp = mode === "HP1 only" ? "HP2" : mode === "HP2 only" ? "HP1" : "";
+    let statusLabel = "";
+    if (status === "Save failed" || status === "Storage error") {
+      statusLabel = t("settingsInstallation.hpOperationStorageError");
+    } else if (blockedHp) {
+      switch (status) {
+        case `${blockedHp}:standby`:
+          statusLabel = t("settingsInstallation.hpOperationStandby", { hp: blockedHp });
+          break;
+        case `${blockedHp}:unconfirmed`:
+          statusLabel = t("settingsInstallation.hpOperationUnconfirmed", { hp: blockedHp });
+          break;
+        default:
+          statusLabel = t("settingsInstallation.hpOperationWaiting", { hp: blockedHp });
+      }
+    }
+    return `
+      ${renderSettingsSelectField("hpOperationMode", t("settingsInstallation.hpOperationTitle"), t("settingsInstallation.hpOperationCopy"))}
+      ${statusLabel ? `<p class="oq-helper-note" role="status">${escapeHtml(statusLabel)}</p>` : ""}
+    `;
+  }
+
   export function renderSettingsCompressorSection() {
     const hpGroups = [
       renderSettingsHeatPumpLimiterCard(t("incidents.hp1Label"), "hp1"),
@@ -1199,6 +1225,7 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
           </div>
           <div class="oq-settings-grid">
             ${renderSettingsNumberField("minRuntime", t("settingsInstallation.compressorRuntimeTitle"), t("settingsInstallation.compressorRuntimeFieldCopy"))}
+            ${renderHeatPumpOperation()}
           </div>
         </div>
         <div class="oq-settings-subpanel oq-settings-subpanel--nested">

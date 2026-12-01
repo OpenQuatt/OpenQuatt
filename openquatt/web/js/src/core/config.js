@@ -401,6 +401,8 @@
     ["openquattResumeAt", DOMAIN_DATETIME, "OpenQuatt resume at"],
     ["maxWater", DOMAIN_NUMBER, "Maximum water temperature", false],
     ["minRuntime", DOMAIN_NUMBER, "Minimum runtime", false],
+    ["hpOperationMode", DOMAIN_SELECT, "Heat pumps in operation"],
+    ["hpOperationStopStatus", DOMAIN_TEXT_SENSOR, "Single heat pump stop status"],
     ["totalPower", DOMAIN_SENSOR, "Total Power Input", false],
     ["heatingPowerInput", DOMAIN_SENSOR, "Heating Power Input"],
     ["coolingPowerInput", DOMAIN_SENSOR, "Cooling Power Input"],
@@ -1488,7 +1490,7 @@
   ];
   export const AUTOMATIC_FREQUENCY_TABLE_KEYS = ["hp1AutomaticFrequencies", "hp2AutomaticFrequencies"];
   export const FREQUENCY_EXCLUSION_STATE_KEYS = [...AUTOMATIC_FREQUENCY_TABLE_KEYS, "silentActive", "silentStatus"];
-  export const COMPRESSOR_SETTING_KEYS = ["minRuntime", ...EXCLUDED_FREQUENCY_KEYS];
+  export const COMPRESSOR_SETTING_KEYS = ["minRuntime", "hpOperationMode", "hpOperationStopStatus", ...EXCLUDED_FREQUENCY_KEYS];
   // Restore order: gate, thresholds and run-on first, the function last, so a backup
   // restore cannot energize the relay with stale gate settings in between.
   export const AUX_RELAY_SETTING_KEYS = ["auxWaitForSupplyTemp", "auxHeatingStartTemp", "auxCoolingStartTemp", "auxTempHysteresis", "auxRunOnTime", "auxRunOnMode", "auxRelayFunction"];
@@ -2236,6 +2238,8 @@
   export const SETTINGS_BACKUP_EXPECTED_EXTRA_KEYS = new Set(["setupComplete", "openquattResumeAt", "firmwareUpdateChannel"]);
   export const SETTINGS_BACKUP_EXCLUDED_KEYS = new Set([
     "installationTopology",
+    // The operator choice applies only to the physical units of this controller.
+    "hpOperationMode",
     "preferredConnection",
     // Passive learning always requires an explicit opt-in after boot.
     "houseLearningEnabled",

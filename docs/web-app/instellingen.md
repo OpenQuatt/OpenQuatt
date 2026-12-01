@@ -24,6 +24,10 @@ Een wijziging wordt direct opgeslagen. Daarna toont een melding de oude en de ni
 
 Hier staan basiskeuzes zoals Quatt Hybrid-versie, flowregeling, een aanvullende warmtebron, stille uren, watergrenzen en compressorinstellingen.
 
+Bij een Duo kun je onder **Compressorinstellingen** kiezen welke **Warmtepompen in bedrijf** mogen. In **Auto (Duo)** kiest OpenQuatt zelf welke warmtepompen nodig zijn. Met **Alleen HP1** of **Alleen HP2** kan uitsluitend die unit verwarmen of koelen. De andere compressor mag geen nieuwe cyclus starten. OpenQuatt laat een lopende ontdooi- of olieterugvoercyclus afronden zolang de beveiligingen dat toelaten. De status toont of OpenQuatt stilstand kan bevestigen.
+
+De keuze blijft na een herstart actief en wordt lokaal bewaard buiten de instellingenback-up. In enkelvoudig bedrijf gebruikt de bron **Buitenunit** de flowmeting van de gekozen unit, of de lokale controllermeting waar die de ingestelde route is. Als de primaire aanvoermeting wegvalt, gebruikt OpenQuatt waar mogelijk de wateruitlaat van de gekozen unit. Zet de keuze terug op **Auto (Duo)** zodra beide warmtepompen weer beschikbaar zijn.
+
 Onder **Compressorinstellingen** kies je per warmtepomp één frequentiebereik voor verwarmen en koelen. Bij **Altijd** geldt de uitsluiting doorlopend. **Alleen tijdens stille uren** volgt het ingestelde venster en het handmatig aan- of uitzetten van de stille modus. Bij een ongeldige klok wacht het venster op tijdsynchronisatie. Met **Uit** bewaar je het bereik voor later.
 
 Sleep het bolletje vanaf **Uit** naar de bovengrens. Sleep daarna het bolletje dat bij **Uit** staat naar de ondergrens. De uitsluiting kan pas actief worden als beide grenzen zijn ingesteld. Sleep een grens terug naar **Uit** op de schuifregelaar om het hele bereik te wissen.

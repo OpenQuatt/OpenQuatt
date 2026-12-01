@@ -188,6 +188,7 @@ export function renderSettingsChoiceOption({ key, option, model = getSettingsSel
 }
 
 function getSettingsSelectOptionLabel(key, option) {
+  if (key === "hpOperationMode" && option === "") return t("common.unknown");
   if (key === "silentModeOverride") {
     if (option === "Off") return t("common.off");
     if (option === "On") return t("common.on");
@@ -202,7 +203,7 @@ function getSettingsSelectOptionLabel(key, option) {
 }
 
 function renderSettingsSelectOptions(key, model) {
-  return model.options.map((option) => `<option value="${escapeHtml(option)}" ${option === model.value ? "selected" : ""}>${escapeHtml(getSettingsSelectOptionLabel(key, option))}</option>`).join("");
+  return model.options.map((option) => `<option value="${escapeHtml(option)}" ${option === model.value ? "selected" : ""}${key === "hpOperationMode" && option === "" ? " disabled" : ""}>${escapeHtml(getSettingsSelectOptionLabel(key, option))}</option>`).join("");
 }
 
 export function renderSettingsSelectControl(key, model = getSettingsSelectModel(key), title = "") {

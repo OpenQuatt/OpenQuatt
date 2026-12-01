@@ -1751,23 +1751,25 @@ bool OpenQuattIncidentManager::hp_configured(uint8_t hp_index) const { return th
 
 uint8_t OpenQuattIncidentManager::configured_hp_count() const { return OQ_TOPOLOGY_DUO != 0 ? 2U : 1U; }
 
-uint8_t OpenQuattIncidentManager::available_hp_count() const {
+uint8_t OpenQuattIncidentManager::available_hp_count(uint8_t allowed_mask) const {
   uint8_t count = 0U;
   for (uint8_t hp_index = 1U; hp_index <= this->configured_hp_count(); ++hp_index) {
-    if (this->get_outputs(hp_index).available_for_start) ++count;
+    if ((allowed_mask & (1U << hp_slot_(hp_index))) && this->get_outputs(hp_index).available_for_start) ++count;
   }
   return count;
 }
 
-bool OpenQuattIncidentManager::availability_complete() const {
-  if (!this->storage_ready_()) return false;
+bool OpenQuattIncidentManager::availability_complete(uint8_t allowed_mask) const {
   const uint8_t configured_mask =
-      this->configured_hp_count() == 2U ? oq_incidents::kManualResetAllHpMask : oq_incidents::kManualResetHp1Mask;
+      (this->configured_hp_count() == 2U ? oq_incidents::kManualResetAllHpMask : oq_incidents::kManualResetHp1Mask) &
+      allowed_mask;
+  if (configured_mask == 0U || !this->storage_ready_()) return false;
   if (!this->manual_reset_persistence_.ready() ||
       (this->manual_reset_persistence_.fault_mask() & configured_mask) != 0U) {
     return false;
   }
   for (uint8_t hp_index = 1U; hp_index <= this->configured_hp_count(); ++hp_index) {
+    if ((configured_mask & (1U << hp_slot_(hp_index))) == 0U) continue;
     const oq_incidents::LinkState state = this->get_outputs(hp_index).link_state;
     if (state == oq_incidents::LinkState::BOOTSTRAP || state == oq_incidents::LinkState::SUSPECT ||
         state == oq_incidents::LinkState::RECOVERING) {
@@ -1777,13 +1779,13 @@ bool OpenQuattIncidentManager::availability_complete() const {
   return true;
 }
 
-bool OpenQuattIncidentManager::all_unavailable_hps_allow_fallback() const {
+bool OpenQuattIncidentManager::all_unavailable_hps_allow_fallback(uint8_t allowed_mask) const {
   std::array<oq_incidents::DerivedOutputs, 2U> outputs{};
   const size_t configured_count = this->configured_hp_count();
   for (size_t slot = 0U; slot < configured_count; ++slot) {
     outputs[slot] = this->get_outputs(static_cast<uint8_t>(slot + 1U));
   }
-  return openquatt_incident_manager::all_unavailable_hps_allow_fallback(outputs.data(), configured_count);
+  return openquatt_incident_manager::all_unavailable_hps_allow_fallback(outputs.data(), configured_count, allowed_mask);
 }
 
 bool OpenQuattIncidentManager::all_fallback_outputs_safe() const {

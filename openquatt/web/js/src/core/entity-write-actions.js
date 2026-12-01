@@ -216,7 +216,7 @@ export async function commitSelect(key, option) {
   const previousEntity = state.entities[key] ? { ...state.entities[key] } : null;
   const verifyControlModeOverride = key === "controlModeOverride";
   const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
-    || key === "hp1ExcludeScope" || key === "hp2ExcludeScope";
+    || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode";
   if (verifySelection && (state.busyAction || (state.savingFrequencyRange && /ExcludeScope$/.test(key)))) return false;
   const busyAction = `save-${key}`;
   const actionRevision = startEntityWriteAction(busyAction);
