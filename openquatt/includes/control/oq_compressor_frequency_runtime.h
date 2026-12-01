@@ -68,6 +68,42 @@ struct Context {
   }
 };
 
+// Correct a rejected high-frequency downstep after the normal slew and Duo
+// arbitration. The curve has already selected a lower target for the running
+// compressor. Only a valid lower prediction can override a hold.
+template <typename CaptureModel>
+inline std::array<int, 2> correct_heating_downshift(const Context& frequency, const std::array<int, 2>& previous,
+                                                    const std::array<int, 2>& requested,
+                                                    const std::array<int, 2>& command, CaptureModel capture_model) {
+  auto target = command;
+  bool high_downshift = false;
+  for (size_t hp = 0; hp < target.size(); ++hp) {
+    if (requested[hp] > 0 && requested[hp] < command[hp] && command[hp] <= previous[hp] &&
+        frequency.frequency_allowed(hp == 0, 2, requested[hp])) {
+      target[hp] = requested[hp];
+      high_downshift |=
+          frequency.automatic_frequency_hz(hp == 0, 2, command[hp]) > oq_odu::MAX_LEGACY_AUTOMATIC_HEATING_FREQUENCY_HZ;
+    }
+  }
+  if (!high_downshift) return command;
+
+  const auto model = capture_model();
+  const auto valid = [&](const std::array<int, 2>& pair) { return model.pair(pair[0], pair[1]).valid(); };
+  if (valid(command)) return command;
+
+  // Keep the peer's guarded command, including a stop or minimum-runtime F1.
+  // Only reduce both when a single reduction cannot produce a valid pair.
+  for (size_t hp = 0; hp < target.size(); ++hp) {
+    if (target[hp] == command[hp]) continue;
+    auto pair = command;
+    pair[hp] = target[hp];
+    if (valid(pair)) return pair;
+  }
+  // HP1 can also need to drop to its curve target to make HP2's stand usable.
+  if (target[0] != command[0] && target[1] != command[1] && valid(target)) return target;
+  return command;
+}
+
 #if defined(OQ_TOPOLOGY_DUO)
 template <typename Number>
 inline int read_hz(const Number& number) {

@@ -20,7 +20,7 @@ struct GenerationSelect {
   std::string current_option() const { return "V1"; }
 } hp_generation;
 #define id(value) value
-#include "includes/performance/hp_perf_frequency.h"
+#include "includes/performance/oq_water_performance.h"
 #undef id
 
 namespace {
@@ -195,6 +195,40 @@ void test_high_frequency_warm_temperature_limitation() {
               .usable_for_running_optimization());
 }
 
+void test_high_frequency_downshift_after_duo_arbitration() {
+  const auto hp1 = snapshot(oq_test::v2_old_amh6::EEPROM_WORDS, oq_odu::Variant::V2_OLD_MODEL);
+  const auto hp2 = snapshot(oq_test::v2_new_amh6::EEPROM_WORDS, oq_odu::Variant::V2_NEW_MODEL);
+  auto frequency = context(hp1, hp2);
+  const std::array<int, 2> previous{10, 20};
+  const std::array<int, 2> requested{10, 18};
+  const auto apply = [&](uint32_t now, float inlet, const std::array<int, 2>& request) {
+    std::array<int, 2> command{frequency.limit_heating_slew(true, request[0], previous[0], now, 100, 30, 30),
+                               frequency.limit_heating_slew(false, request[1], previous[1], now, 100, 30, 30)};
+    oq_request::limit_duo_to_one_change(command[0], command[1], previous[0], previous[1], true);
+    return oq_frequency_runtime::correct_heating_downshift(frequency, previous, request, command, [&] {
+      return oq_water_performance::CandidateModel(frequency, -7, inlet, 870.144f, {NAN, NAN}, true, false);
+    });
+  };
+  assert(apply(101, 24, requested) == requested);  // F20 would be held.
+  assert(apply(130, 24, requested) == requested);  // F19 would be the next step.
+  assert(apply(101, 20, requested) == previous);   // Valid F20 keeps the normal hold.
+  assert((apply(130, 20, requested) == std::array<int, 2>{10, 19}));
+  assert(apply(101, NAN, requested) == previous);  // Missing data cannot authorize a bypass.
+  const std::array<int, 2> both_lower{8, 18};
+  assert(apply(101, 39, both_lower) == both_lower);  // Only the two reductions together give a valid pair.
+
+  // An admitted F1 from the minimum-runtime guard survives even with stale applied-level bookkeeping.
+  const auto v1 = snapshot(oq_test::v1::EEPROM_WORDS, oq_odu::Variant::V1);
+  const auto mixed = context(v1, hp2);
+  const auto retained_peer = oq_frequency_runtime::correct_heating_downshift(mixed, {0, 20}, {0, 18}, {1, 20}, [&] {
+    return oq_water_performance::CandidateModel(mixed, -7, NAN, NAN, {35, 36}, false, false);
+  });
+  assert((retained_peer == std::array<int, 2>{1, 18}));
+
+  frequency.hp2_excluded = {95, 95};
+  assert(apply(101, 24, requested) == previous);
+}
+
 void test_high_stand_guards() {
   using namespace oq_thermal_actuator;
   assert(!may_retain_command(0, false) && may_retain_command(17, false) && !may_retain_command(17, true));
@@ -241,4 +275,5 @@ int main() {
   test_high_stand_guards();
   test_allowed_entry_slew_and_suspect_filter();
   test_high_frequency_warm_temperature_limitation();
+  test_high_frequency_downshift_after_duo_arbitration();
 }
