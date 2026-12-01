@@ -522,6 +522,10 @@
 }
 
 @media (max-width: 640px) {
+  .oq-settings-section--hp-operation {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   #oq-helper-root {
     margin: 8px auto 0;
   }

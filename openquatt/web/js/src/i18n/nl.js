@@ -1732,7 +1732,7 @@ export default {
   },
   settingsInstallation: {
     hpOperationTitle: "Warmtepompen in bedrijf",
-    hpOperationCopy: "Kies welke warmtepompen OQ mag aansturen. Je keuze blijft na een herstart actief.",
+    hpOperationCopy: "Je keuze blijft actief na een herstart.",
     hpOperationStandby: "Stilstand van {hp} bevestigd.",
     hpOperationUnconfirmed: "Stilstand van {hp} kan niet worden bevestigd.",
     hpOperationWaiting: "Wachten op bevestiging van stilstand van {hp}.",

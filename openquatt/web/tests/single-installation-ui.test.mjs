@@ -89,8 +89,14 @@ test("Duo-bedrijfskeuze staat als basisinstelling naast de opstelling", () => {
   const markup = renderHeatPumpOperationSection();
   assert.match(markup, /<h3>Warmtepompen in bedrijf<\/h3>/);
   assert.match(markup, /aria-label="Warmtepompen in bedrijf"/);
-  assert.match(markup, /Stilstand van HP2 bevestigd/);
+  assert.match(markup, /<p role="status">Stilstand van HP2 bevestigd\.<\/p>/);
+  assert.doesNotMatch(markup, /keuze blijft actief/);
   assert.doesNotMatch(renderSettingsCompressorSection(), /data-oq-field="hpOperationMode"/);
+
+  state.entities.hpOperationMode = { ...operation, value: "Auto (Duo)" };
+  assert.match(renderHeatPumpOperationSection(), /Je keuze blijft actief na een herstart/);
+  state.entities.hpOperationStopStatus = entity("Storage error");
+  assert.match(renderHeatPumpOperationSection(), /<p role="status">De bedrijfskeuze kon niet worden opgeslagen/);
 
   setup("single");
   state.entities.hpOperationMode = operation;

@@ -717,22 +717,20 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
       }
     }
     const title = t("settingsInstallation.hpOperationTitle");
-    return renderSettingsSection(
-      t("settingsInstallation.genSectionGroup"),
-      title,
-      t("settingsInstallation.hpOperationCopy"),
-      `
-        <div class="oq-helper-surface oq-settings-field">
-          <div class="oq-settings-field-control">
-            <label class="oq-settings-control oq-settings-control--select">
-              ${renderSettingsSelectControl("hpOperationMode", model, title)}
-              <span class="oq-settings-select-caret" aria-hidden="true"></span>
-            </label>
-          </div>
-          ${statusLabel ? `<p class="oq-helper-note" role="status">${escapeHtml(statusLabel)}</p>` : ""}
+    return `
+      <section class="oq-settings-section oq-settings-section--hp-operation">
+        <div class="oq-settings-section-head">
+          <h3>${escapeHtml(title)}</h3>
+          ${statusLabel
+            ? `<p role="status">${escapeHtml(statusLabel)}</p>`
+            : `<p>${escapeHtml(t("settingsInstallation.hpOperationCopy"))}</p>`}
         </div>
-      `,
-    );
+        <label class="oq-settings-control oq-settings-control--select">
+          ${renderSettingsSelectControl("hpOperationMode", model, title)}
+          <span class="oq-settings-select-caret" aria-hidden="true"></span>
+        </label>
+      </section>
+    `;
   }
 
   export function renderBoilerCvFields(

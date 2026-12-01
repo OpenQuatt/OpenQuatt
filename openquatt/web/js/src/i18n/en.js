@@ -1732,7 +1732,7 @@ export default {
   },
   settingsInstallation: {
     hpOperationTitle: "Heat pumps in operation",
-    hpOperationCopy: "Choose which heat pumps OQ can run. Your selection persists after a restart.",
+    hpOperationCopy: "Your selection persists after a restart.",
     hpOperationStandby: "{hp} is confirmed stopped.",
     hpOperationUnconfirmed: "Could not confirm {hp} has stopped.",
     hpOperationWaiting: "Waiting for confirmation that {hp} has stopped.",

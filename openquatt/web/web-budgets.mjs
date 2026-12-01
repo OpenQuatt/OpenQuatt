@@ -110,9 +110,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Preserve the existing 121 B raw headroom.
     // Defrost recovery switch: +955 B raw / +271 B gzip versus dev 3d2ca639 (Node 24.14.1).
     // Outlook measurement progress and defrost context in NL and EN: +1,449 B raw / +444 B gzip versus dev 4446e139.
-    // Duo operation selection and bilingual stop confirmation: +1,890 B raw / +552 B gzip
+    // Duo operation selection and bilingual stop confirmation: +1,799 B raw / +558 B gzip
     // versus dev 21e901b9 on Node 24.14.1; preserves 161 B of raw headroom.
-    raw: 1_546_657,
+    raw: 1_546_566,
     gzipBaselineCeiling: 408_085,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -152,5 +152,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Outdoor unit ceiling value with hint below the quiet-hours slider: +49 B raw / +9 B gzip versus dev 6d537ac1.
   // Range thumbs and touch sizing: +562 B raw / +111 B gzip versus dev 3d2ca639.
   // Readable boiler status pills in the light theme (#1034): +431 B raw / +87 B gzip versus dev c2c070fc.
-  { file: "css/openquatt-app.css", raw: 234_628, gzipBaselineCeiling: 44_985 },
+  // Compact Duo operation selection: +307 B raw / +64 B gzip versus dev 21e901b9.
+  { file: "css/openquatt-app.css", raw: 234_935, gzipBaselineCeiling: 44_985 },
 ];
