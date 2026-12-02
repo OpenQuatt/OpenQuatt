@@ -167,13 +167,13 @@ async function fetchArchiveBackup(path, signal, manifest, timeout = 30000) {
 
 async function getArchiveBackup(path, signal, manifest = false, timeout) {
   for (let attempt = 0; ; attempt += 1) {
-    if (signal.aborted) throw signal.reason;
+    if (signal?.aborted) throw signal.reason;
     try {
       const payload = await fetchArchiveBackup(path, signal, manifest, timeout);
       if (payload !== archiveBusy) return payload;
       if (attempt === 2) throw new Error(t("installationBackup.archiveBusy"));
     } catch (error) {
-      if (signal.aborted || attempt === 2 || !(error instanceof FetchTimeoutError || error instanceof TypeError)) throw error;
+      if (signal?.aborted || attempt === 2 || !(error instanceof FetchTimeoutError || error instanceof TypeError)) throw error;
     }
     // GETs have no side effects and are validated only after the whole response arrives.
     await new Promise((resolve) => window.setTimeout(resolve, archiveRetryDelaysMs[attempt]));
@@ -248,7 +248,7 @@ async function collectArchiveSnapshot(signal, onProgress, readLegacyArchiveStatu
 }
 
 export async function readArchiveRestoreEpoch() {
-  const manifest = await getArchiveBackup(`${getBasePath()}${archivePath}/backup`, new AbortController().signal, true, 2000);
+  const manifest = await getArchiveBackup(`${getBasePath()}${archivePath}/backup`, undefined, true, 2000);
   if (manifest === ARCHIVE_UNLINKED) throw new Error(t("installationBackup.archiveProtected"));
   if (!manifest || manifest === legacyArchiveUnavailable) throw new Error(t("installationBackup.archiveRestoreUnavailable"));
   try {
