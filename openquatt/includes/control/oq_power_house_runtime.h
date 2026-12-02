@@ -12,6 +12,7 @@
 #include "../performance/oq_energy_logic.h"
 #include "../performance/oq_water_performance_runtime.h"
 #include "oq_compressor_frequency_runtime.h"
+#include "oq_heat_source_cost_logic.h"
 #include "oq_heat_intent_runtime.h"
 #include "oq_boot_resume_runtime.h"
 #include "esphome/components/openquatt_incident_manager/OpenQuattRestartHandoff.h"
@@ -678,6 +679,21 @@ class Runtime {
     this->defrost_recovery_extra_w_ = oq_power_house_dispatch::apply_defrost_recovery(
         dispatch_input, dispatch_tuning, run_ext_decision.floor_active ? 0.0f : recovery_w, request_limit_w, dispatch);
     if (this->defrost_recovery_extra_w_ > 0.0f) this->defrost_recovery_.recovery_requested = true;
+    id(oq_heat_source_model_cop) = NAN;
+    const int current_mode = id(oq_control_mode_code);
+    if (id(oq_heat_source_advice_enabled).state && (current_mode == 2 || current_mode == 3) && dispatch.output_valid &&
+        dispatch_input.performance_valid && !warming && !protection_hold && water_guard_clear && heating_allowed &&
+        !any_resume_pending && !id(oq_cold_start_hp_blocked) && !id(oq_runtime_polling_paused).state &&
+        !id(oq_lowflow_fault_active) && !oq_manual_hp::owns_control() && !id(oq_outside_temp_selected_hold_active) &&
+        !hp1_defrost_active && !hp2_defrost_active && !hp1_valve_defrost && !hp2_valve_defrost && !hp1_oil_return &&
+        !hp2_oil_return && !hp1_candidate.link_suspect && !hp2_candidate.link_suspect && !id(oq_cold_start_pending) &&
+        !id(oq_defrost_assist_active) && !id(oq_cold_start_assist_active)) {
+      const auto predicted = oq_power_house_dispatch::make_candidate(
+          dispatch_input, dispatch_tuning, dispatch.hp1_level, dispatch.hp2_level, house_requested_w);
+      if (predicted.valid && predicted.over_soft_w == 0.0f)
+        id(oq_heat_source_model_cop) =
+            oq_heat_source_cost::feasible_cop(house_requested_w, predicted.thermal_w, predicted.electrical_w);
+    }
     if (log_warmup_power) {
       ESP_LOGI("quatt.warmup",
                "power path=%s room=%.2f final=%.2f step=%.2f boost=%.2f effective=%.2f kp=%.0f below=%.2f base=%.0f "
@@ -1040,6 +1056,7 @@ class Runtime {
     id(oq_strategy_supply_target_temp) = NAN;
     id(oq_strategy_heat_request_active) = false;
     id(oq_strategy_hp_expected_power_w) = id(oq_strategy_hp_max_power_w) = NAN;
+    id(oq_heat_source_model_cop) = NAN;
     id(oq_strategy_hp_saturated) = id(oq_strategy_output_valid) = false;
     id(oq_strategy_output_source_code) = 3;
     id(oq_strategy_output_updated_ms) = now_ms;

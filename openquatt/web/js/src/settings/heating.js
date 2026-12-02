@@ -740,6 +740,39 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
     `;
   }
 
+  function heatSourceAdviceLabel() {
+    const advice = getEntityValue("heatSourceAdvice");
+    const states = ["disabled", "no_boiler", "power_house_required", "waiting_prediction", "idle",
+      "configure_tariffs", "checking", "heat_pump", "boiler"];
+    return t(states.includes(advice) ? `heatSourceAdvice.states.${advice}` : "common.unknown");
+  }
+
+  export function patchHeatSourceAdvice(root) {
+    const status = root.querySelector("[data-oq-heat-source-advice]");
+    if (!status) return;
+    const label = heatSourceAdviceLabel();
+    if (status.textContent !== label) status.textContent = label;
+  }
+
+  function renderHeatSourceAdvice() {
+    if (!hasEntity("heatSourceAdviceEnabled")) return "";
+    return `
+      <div class="oq-settings-subpanel">
+        <div class="oq-settings-subpanel-head">
+          <h4>${escapeHtml(t("heatSourceAdvice.title"))}</h4>
+          <p>${escapeHtml(t("heatSourceAdvice.copy"))}</p>
+        </div>
+        <div class="oq-settings-grid">
+          ${renderSettingsSwitchField("heatSourceAdviceEnabled", t("heatSourceAdvice.enable"), t("heatSourceAdvice.enableCopy"))}
+          ${renderSettingsFieldCard("heatSourceAdvice", t("heatSourceAdvice.status"), "",
+              `<div class="oq-settings-static-value" data-oq-heat-source-advice>${escapeHtml(heatSourceAdviceLabel())}</div>`)}
+          ${renderSettingsNumberField("heatSourceElectricityTariff", t("heatSourceAdvice.electricity"), t("heatSourceAdvice.tariffCopy"))}
+          ${renderSettingsNumberField("heatSourceGasTariff", t("heatSourceAdvice.gas"), t("heatSourceAdvice.tariffCopy"))}
+          ${renderSettingsNumberField("heatSourceBoilerHeat", t("heatSourceAdvice.boilerHeat"), t("heatSourceAdvice.boilerHeatCopy"))}
+        </div>
+      </div>`;
+  }
+
   export function renderSettingsHeatingSection() {
     const strategyContent = isCurveMode()
       ? `
@@ -778,6 +811,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
         ${renderHeatingStrategyExplainCards()}
         ${renderHeatingEnableStrategyAdvice()}
         ${strategyContent}
+        ${!isCurveMode() ? renderHeatSourceAdvice() : ""}
         ${!isCurveMode() ? renderControlledWarmupField() : ""}
       `,
     );

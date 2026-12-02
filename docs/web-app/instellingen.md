@@ -193,6 +193,25 @@ warmtepompen tijdelijk extra warmte leveren zodra de kamer onder de gewenste
 temperatuur zakt. De schakelaar staat standaard uit en bewaart je keuze bij
 een herstart.
 
+#### Kostenadvies voor verwarmen
+
+Bij **Instellingen → Verwarmen → Kostenadvies voor verwarmen** kun je Power House
+laten vergelijken wat een kWh warmte naar verwachting kost met de warmtepomp en
+met je gasketel. Zet **Kostenadvies tonen** aan als je installatie een
+gasketel heeft. Vul het stroomtarief in €/kWh en het gastarief in €/m³ in,
+inclusief energiebelasting, btw en leveranciersopslag. Werk de bedragen bij als
+je contracttarief verandert. De schatting voor de ketel begint bij 8,79 kWh
+nuttige warmte per m³ gas en is aanpasbaar.
+
+OpenQuatt geeft advies zodra beide bronnen de actuele warmtevraag volgens de
+inschatting kunnen dekken. Het advies wacht bij onder meer ontdooien,
+ontbrekende meetgegevens of een nog niet ingevuld tarief. Een prijsvoordeel
+moet acht minuten aanhouden en groter zijn dan zowel 1,5 ct/kWh warmte als
+10% van de geschatte kosten van de bron die nu wordt geadviseerd. Na een
+wijziging blijft het advies minimaal 30 minuten bij die bron zolang er een
+geldige vergelijking is. Het advies verschijnt in de app. Je verwarmingsregeling
+blijft zelf de warmtepomp en eventuele ketel aansturen.
+
 #### Power House comfortregeling
 
 Bij **Instellingen → Verwarmen → Power House — comfort** staan twee onderdelen: **Op temperatuur houden** en **Langer doorverwarmen**. De gewone regeling bepaalt hoeveel warmte je woning nodig heeft; langer doorverwarmen staat standaard aan voor een lopende verwarmingsperiode. De bediening is hetzelfde voor radiatoren, LT-radiatoren en vloerverwarming.

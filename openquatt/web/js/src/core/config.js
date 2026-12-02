@@ -112,6 +112,11 @@
     ["strategy", DOMAIN_SELECT, "Heating Control Mode", false],
     ["openquattEnabled", DOMAIN_SWITCH, "OpenQuatt Enabled"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
+    ["heatSourceAdviceEnabled", DOMAIN_SWITCH, "Heat source advice enabled"],
+    ["heatSourceElectricityTariff", DOMAIN_NUMBER, "Heat source electricity tariff"],
+    ["heatSourceGasTariff", DOMAIN_NUMBER, "Heat source gas tariff"],
+    ["heatSourceBoilerHeat", DOMAIN_NUMBER, "Heat source useful boiler heat"],
+    ["heatSourceAdvice", DOMAIN_TEXT_SENSOR, "Heat source advice"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
     ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
     ["boilerFaultFallbackEnabled", DOMAIN_SWITCH, "Boiler fallback on heat-pump fault"],
@@ -1103,6 +1108,9 @@
     "phRunExtensionStopMargin",
     "phRunExtensionRestartCooldown",
     "phRunExtensionStatus",
+  ];
+  export const HEAT_SOURCE_ADVICE_SETTINGS = [
+    "heatSourceAdviceEnabled", "heatSourceElectricityTariff", "heatSourceGasTariff", "heatSourceBoilerHeat",
   ];
   export const WARMUP_SETTING_KEYS = ["warmupEnabled", "warmupTrigger", "warmupStep", "warmupStepTime"];
   export const WARMUP_STATE_KEYS = ["warmupActive", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "warmupStatus", "warmupElapsed"];
@@ -2409,6 +2417,8 @@
     ...POWER_HOUSE_KEYS,
     ...WARMUP_SETTING_KEYS,
     ...WARMUP_STATE_KEYS,
+    ...HEAT_SOURCE_ADVICE_SETTINGS,
+    "heatSourceAdvice",
     ...CURVE_SETTING_KEYS,
     ...COMPRESSOR_SETTING_KEYS,
     ...FREQUENCY_EXCLUSION_STATE_KEYS,
@@ -2556,6 +2566,7 @@
         "phRunExtensionEnabled",
         "phRunExtensionStopMargin",
         "phRunExtensionRestartCooldown",
+        ...HEAT_SOURCE_ADVICE_SETTINGS,
       ],
     },
     {

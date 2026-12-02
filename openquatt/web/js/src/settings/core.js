@@ -15,7 +15,7 @@ import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSe
 import { t } from "../i18n/index.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
 import { renderSettingsChillSection } from "./chill.js";
-import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
+import { patchControlledWarmupField, patchHeatSourceAdvice, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
 import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
 import { renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
 import { renderSettingsMqttSection, renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } from "./integrations.js";
@@ -294,6 +294,7 @@ function syncFrequencyRangeControl(control) {
 
     patchFrequencyExclusionDetails(stack);
     const warmupStructureMatches = patchControlledWarmupField(stack);
+    patchHeatSourceAdvice(stack);
     const runExtensionStructureMatches = patchRunExtensionThresholds();
     state.warmupSettingsRenderPending = !warmupStructureMatches || !runExtensionStructureMatches;
 

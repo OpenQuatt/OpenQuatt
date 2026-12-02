@@ -24,6 +24,7 @@ const { getFrequencyExclusionSaveWarning } = await import("../js/src/features/fr
 const { setLocale, t } = await import("../js/src/i18n/index.js");
 const { getCoolingScheduleStatus, renderSettingsCoolingSection } = await import("../js/src/settings/cooling.js");
 const {
+  patchHeatSourceAdvice,
   renderHeatingCurveAdvancedFields,
   renderPowerHouseBaseFields,
   renderSettingsHeatPumpLimiterCard,
@@ -72,6 +73,30 @@ function resetSettingsState(entities = {}) {
 test("rechtstreeks openen van comfortinstellingen haalt het gekozen setpoint op", () => {
   assert.ok(getSettingsGroupHydrationKeys("heating").includes("roomSetpoint"));
   assert.ok(getSettingsRefreshKeys().includes("roomSetpoint"));
+});
+
+test("Power House toont kostenadvies alleen als de firmware het ondersteunt", () => {
+  setLocale("nl");
+  resetSettingsState();
+  assert.doesNotMatch(renderSettingsHeatingSection(), /Kostenadvies voor verwarmen/);
+
+  resetSettingsState({
+    heatSourceAdviceEnabled: { value: false, state: "OFF" },
+    heatSourceAdvice: { value: "waiting_prediction", state: "waiting_prediction" },
+    heatSourceElectricityTariff: numberEntity(0.30, "EUR/kWh"),
+    heatSourceGasTariff: numberEntity(1.30, "EUR/m³"),
+    heatSourceBoilerHeat: numberEntity(8.79, "kWh/m³"),
+  });
+  const markup = renderSettingsHeatingSection();
+  assert.match(markup, /Kostenadvies voor verwarmen/);
+  assert.match(markup, /Wacht op vergelijkbare warmtevoorspelling/);
+  assert.ok(getSettingsGroupHydrationKeys("heating").includes("heatSourceAdvice"));
+  assert.ok(SETTINGS_BACKUP_KEYS.includes("heatSourceGasTariff"));
+  assert.ok(!SETTINGS_BACKUP_KEYS.includes("heatSourceAdvice"));
+  const status = { textContent: "" };
+  state.entities.heatSourceAdvice = { value: "boiler", state: "boiler" };
+  patchHeatSourceAdvice({ querySelector: () => status });
+  assert.equal(status.textContent, "Gasketel");
 });
 
 test("Power House toont de instelbare koude referentie met Quatt-standaard", () => {
