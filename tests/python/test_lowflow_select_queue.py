@@ -57,7 +57,9 @@ template<class T> using optional = std::optional<T>;
 namespace modbus {
 using RegisterValues = std::vector<uint16_t>;
 namespace helpers {
-inline optional<int64_t> payload_to_number(std::span<const uint8_t>, int, size_t, uint32_t) { return 0; }
+inline optional<int64_t> payload_to_number(std::span<const uint8_t> data, int, size_t, uint32_t) {
+  return data.empty() ? std::nullopt : optional<int64_t>{data.front()};
+}
 inline void number_to_payload(RegisterValues& words, int64_t value, int) { words.push_back(static_cast<uint16_t>(value)); }
 }
 }
@@ -72,6 +74,7 @@ class ModbusSelect {
   optional<Transform> transform_func_;
   optional<WriteTransform> write_transform_func_;
   std::function<void(size_t)> on_publish;
+  optional<size_t> state;
   std::vector<Frame> queue;
   unsigned clear_calls{0}, publish_calls{0};
   bool dispatched_{false}, accept_writes{true};
@@ -80,8 +83,21 @@ class ModbusSelect {
   void dump_config(); void parse_and_publish(std::span<const uint8_t> data); void control(size_t index);
   const char* option_at(size_t index) const { return options.at(index).c_str(); }
   const std::string& get_name() const { static const std::string name{"host select"}; return name; }
-  void publish_state(size_t index) { ++publish_calls; if (on_publish) on_publish(index); }
-  void publish_state(const std::string&) {}
+  bool has_state() const { return state.has_value(); }
+  struct OptionRef {
+    const std::string& value;
+    std::string str() const { return value; }
+  };
+  OptionRef current_option() const { return {options.at(state.value())}; }
+  void publish_state(size_t index) {
+    state = index;
+    ++publish_calls;
+    if (on_publish) on_publish(index);
+  }
+  void publish_state(const std::string& value) {
+    const auto it = std::find(options.begin(), options.end(), value);
+    if (it != options.end()) publish_state(static_cast<size_t>(it - options.begin()));
+  }
   void clear_dispatched_() { dispatched_=false; }
   bool dispatched() const { return dispatched_; }
   void clear_tx_queue_for_device() { ++clear_calls; queue.clear(); }
@@ -99,7 +115,8 @@ LOG_STUB = r'''#pragma once
 #define ESP_LOGD(tag, ...) do { (void)(tag); } while (0)
 #define ESP_LOGV(tag, ...) do { (void)(tag); } while (0)
 #define ESP_LOGW(tag, ...) do { (void)(tag); } while (0)
-#define ESP_LOGE(tag, ...) do { (void)(tag); } while (0)
+inline unsigned sdk_errors = 0;
+#define ESP_LOGE(tag, ...) do { (void)(tag); ++sdk_errors; } while (0)
 #define ESPHOME_LOG_TAG(tag, value) static const char* const tag = value
 #define LOG_SELECT(tag, ...) do { (void)(tag); } while (0)
 #define LOG_STR(value) value
@@ -148,10 +165,16 @@ Select select_for(int hp, int address, Gate gate) {
   select.optimistic_=address==3999 ? MODE_OPTIMISTIC : LEVEL_OPTIMISTIC;
   const int maximum=address==3999 ? 2 : 20;
   for (int value=0;value<=maximum;++value) { select.mapping_.push_back(value); select.options.push_back(address==3999 ? (value==0?"Standby":value==1?"Cooling":"Heating") : std::to_string(value)); }
+  if (address == 3999) {
+    select.mapping_.push_back(4);
+    select.options.emplace_back("Manual defrost request");
+    select.transform_func_ = hp == 0 ? read_mode0 : read_mode1;
+  }
   select.write_transform_func_=Select::WriteTransform([gate](Select* item,std::string,int64_t value,esphome::modbus::RegisterValues&) -> std::optional<int64_t> { return gate(item,static_cast<int>(value)); });
   select.on_publish=[hp,address](size_t index) {
     if (address==1999) (hp==0?hp1_compressor_level:hp2_compressor_level).selected=index;
-    else (hp==0?hp1_set_working_mode:hp2_set_working_mode).option=index==2 ? "Heating" : index==1 ? "Cooling" : "Standby";
+    else (hp==0?hp1_set_working_mode:hp2_set_working_mode).option =
+        index == 3 ? "Manual defrost request" : index == 2 ? "Heating" : index == 1 ? "Cooling" : "Standby";
   };
   return select;
 }
@@ -165,6 +188,26 @@ bool dispatch_allowed(int hp, int address, int value) {
 }
 int main() {
   Gate gates[2][2]={{gate0,gate2},{gate1,gate3}};
+  for (int hp = 0; hp < (OQ_TOPOLOGY_DUO ? 2 : 1); ++hp) {
+    setup();
+    auto mode = select_for(hp, 3999, gates[hp][0]);
+    const uint8_t request[]{4};
+    const uint8_t heating[]{2};
+    const uint8_t unknown[]{5};
+    const unsigned errors_before = sdk_errors;
+    mode.parse_and_publish(request);
+    require(mode.current_option().str() == "Manual defrost request",
+            "UNRECOGNIZED_INITIAL_DEFROST_READBACK", hp, 3999, "first poll");
+    mode.parse_and_publish(heating);
+    mode.parse_and_publish(request);
+    require(mode.current_option().str() == "Heating" && sdk_errors == errors_before,
+            "DEFROST_READBACK_CHANGED_HEATING_OR_LOGGED_ERROR", hp, 3999, "running");
+    mode.control(3);
+    require(mode.queue.empty(), "DEFROST_WRITE_FROM_NORMAL_SELECT", hp, 3999, "running");
+    mode.parse_and_publish(unknown);
+    require(mode.current_option().str() == "Heating" && sdk_errors == errors_before + 1,
+            "UNKNOWN_READBACK_LOST_DIAGNOSTIC", hp, 3999, "running");
+  }
   const char* causes[]{"lowflow","water-trip","STOPPING","STOP_UNCONFIRMED","telemetry-fault"};
   for (int hp=0;hp<(OQ_TOPOLOGY_DUO?2:1);++hp) for (int which=0;which<2;++which) {
     const int address=which==0?3999:1999;
@@ -294,6 +337,7 @@ class LowflowSelectQueueTest(unittest.TestCase):
         sdk_source = sdk_select_source()
         yaml = (ROOT / "openquatt/oq_HP_io.yaml").read_text()
         bodies = []
+        readbacks = []
         optimistic = []
         for suffix in ("set_working_mode", "compressor_level"):
             section = yaml[yaml.index("id: ${hp_id}_" + suffix + "\n"):]
@@ -302,7 +346,16 @@ class LowflowSelectQueueTest(unittest.TestCase):
             mapping = re.findall(r'      "([^"]+)": (\d+)\n', section)
             expected = [(name, str(index)) for index, name in enumerate(
                 ("Standby", "Cooling", "Heating") if suffix == "set_working_mode" else map(str, range(21)))]
-            self.assertEqual(mapping, expected, "Published indices must match the configured optionsmap")
+            if suffix == "set_working_mode":
+                expected.append(("Manual defrost request", "4"))
+                readback = textwrap.dedent(section.split("    lambda: |-\n", 1)[1].split("    optionsmap:", 1)[0])
+                for hp in (1, 2):
+                    body = readback.replace("${hp_index}", str(hp))
+                    readbacks.append(
+                        f"std::optional<std::string> read_mode{hp - 1}(esphome::modbus_controller::ModbusSelect* item, "
+                        f"int64_t x, std::span<const uint8_t>) {{\n{body}\n}}"
+                    )
+            self.assertEqual(mapping, expected, "Normal modes use indices equal to register values")
             match = re.search(r"    write_lambda: \|-\n((?:      [^\n]*\n|\n)+)", section)
             self.assertIsNotNone(match, suffix)
             body = textwrap.dedent(match.group(1))
@@ -310,7 +363,14 @@ class LowflowSelectQueueTest(unittest.TestCase):
                 bodies.append(body.replace("${hp_id}", "hp" + str(hp)).replace("${hp_index}", str(hp)))
         gates = "\n".join("std::optional<int> gate%d(esphome::modbus_controller::ModbusSelect* item, int value) {\n%s\n}" % (index, body)
                           for index, body in enumerate(bodies))
-        unit = '#include "modbus_select.h"\n' + fixture_prefix(real_incidents=True) + "\n" + gates + "\n" + MAIN.replace("MODE_OPTIMISTIC", optimistic[0]).replace("LEVEL_OPTIMISTIC", optimistic[1])
+        prefix = fixture_prefix(real_incidents=True).replace(
+            "  auto get_outputs(unsigned hp) const",
+            "  void observe_boot_readback(unsigned hp, uint16_t address, float value, uint32_t now) {\n"
+            "    boot[hp - 1].observe(address, value, now);\n"
+            "  }\n  auto get_outputs(unsigned hp) const",
+        )
+        main = MAIN.replace("MODE_OPTIMISTIC", optimistic[0]).replace("LEVEL_OPTIMISTIC", optimistic[1])
+        unit = '\n'.join(('#include "modbus_select.h"', prefix, gates, *readbacks, main))
         args = compiler_command("-std=c++20", "-I", str(ROOT), "-I", str(ROOT / "openquatt"))
         with tempfile.TemporaryDirectory(prefix="openquatt-select-queue-") as directory:
             root = Path(directory)
