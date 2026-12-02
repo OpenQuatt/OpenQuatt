@@ -32,6 +32,28 @@ const INTENTIONAL_INTERNAL_VALUES = new Map([
     "Uurdetail bewaren",
     "Lifetime energiehistorie nu opslaan",
     "Lifetime energiehistorie wissen",
+    // Chill coordination firmware entity names (ESPHome friendly names, byte-exact).
+    "Chill 1 verwarmen-assist",
+    "Chill 2 verwarmen-assist",
+    "Chill 1 storing",
+    "Chill 2 storing",
+    "Chill 1 water-uit (gemeten)",
+    "Chill 2 water-uit (gemeten)",
+    "Chill 1 watergrens verwarmen",
+    "Chill 2 watergrens verwarmen",
+    "Chill 1 watergrens koelen",
+    "Chill 2 watergrens koelen",
+    "Chills met storing",
+    "Chill-coördinatie actief",
+    // Firmware-owned Chill manual-mode option strings (sent verbatim on write).
+    "uit",
+    "koelen",
+    "verwarmen",
+    // Firmware-owned Chill "blocked" text when nothing blocks the unit (compared, never shown).
+    "geen",
+    // Firmware-owned "Chill warmtepomphulp" values (compared, never shown).
+    "alleen chill",
+    "met huis",
   ])],
   ["features/control-replay-view.js", new Set(["CV-ketel", "Koeling"])],
   ["features/device-context.js", new Set(["onbekend"])],
