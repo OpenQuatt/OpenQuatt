@@ -14,7 +14,7 @@ class EntityJsonScratchRuntimeTest(unittest.TestCase):
     def test_fit_overflow_and_allocation_failure_boundaries(self):
         cpp = CPP.read_text()
         writer = cpp[cpp.index("// Match JsonBuilder::serialize()") : cpp.index("struct RequestedEntity")]
-        parser = cpp[cpp.index("bool parse_entity_line(") : cpp.index("class OpenQuattEntitiesRequestHandler")]
+        resolver = cpp[cpp.index("struct RequestedEntity") : cpp.index("class OpenQuattEntitiesRequestHandler")]
         method = cpp[cpp.index("void OpenQuattEntities::write_entities(") : cpp.rindex("}  // namespace openquatt_entities")]
         source = r"""
 #include <algorithm>
@@ -23,6 +23,7 @@ class EntityJsonScratchRuntimeTest(unittest.TestCase):
 #include <iostream>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 using ssize_t = long;
 constexpr int ESP_OK = 0;
@@ -55,25 +56,47 @@ class JsonBuilder {
  }
 };
 }
-struct RequestedEntity {std::string key,domain,name;};
-struct Payload {std::string value;};
-Payload small{R"({"value":1})"};
-Payload fit{std::string("{\"value\":\"")+std::string(5107,'a')+"\"}"};
-Payload equal{std::string("{\"value\":\"")+std::string(5108,'a')+"\"}"};
-Payload large{std::string("{\"value\":\"")+std::string(5109,'a')+"\"}"};
-void generate(void*,void* value,json::JsonBuilder& b) {b.payload=static_cast<Payload*>(value)->value;}
-using EntityJsonGenerator = decltype(&generate);
-struct EntityPayload {void* source=nullptr; decltype(&generate) state_generator=nullptr,all_generator=nullptr;};
-EntityPayload find_entity_payload(const RequestedEntity& e,bool) {
- Payload* p=e.name=="small"?&small:e.name=="fit"?&fit:e.name=="equal"?&equal:e.name=="large"?&large:nullptr;
- return {p,p?generate:nullptr,p?generate:nullptr};
+#define USE_SENSOR
+#define USE_TEXT_SENSOR
+struct EntityBase {
+ std::string name;
+ const std::string& get_name() const { return name; }
+ bool is_internal() const { return false; }
+};
+struct Payload : EntityBase {
+ std::string value;
+ Payload(const char* name, std::string value) : EntityBase{name}, value(std::move(value)) {}
+};
+Payload small{"small", R"({"value":1})"};
+Payload fit{"fit", std::string("{\"value\":\"")+std::string(5107,'a')+"\"}"};
+Payload equal{"equal", std::string("{\"value\":\"")+std::string(5108,'a')+"\"}"};
+Payload large{"large", std::string("{\"value\":\"")+std::string(5109,'a')+"\"}"};
+Payload visible{"visible", R"({"value":"visible"})"};
+Payload hidden{"hidden", R"({"value":"hidden"})"};
+namespace text_sensor { using TextSensor = Payload; }
+struct {
+ std::vector<Payload*> get_sensors() const { return {&small, &fit, &equal, &large}; }
+ std::vector<Payload*> get_text_sensors() const { return {&visible, &hidden}; }
+} App;
+namespace web_server {
+struct WebServer {
+ bool is_text_sensor_hidden(const text_sensor::TextSensor* source) const { return source == &hidden; }
+ static void sensor_state_json_generator(WebServer*, void* value, json::JsonBuilder& builder) {
+   builder.payload = static_cast<Payload*>(value)->value;
+ }
+ static constexpr auto sensor_all_json_generator = sensor_state_json_generator;
+ static constexpr auto text_sensor_state_json_generator = sensor_state_json_generator;
+ static constexpr auto text_sensor_all_json_generator = sensor_state_json_generator;
+};
 }
+using EntityJsonGenerator = void (*)(web_server::WebServer*, void*, json::JsonBuilder&);
+web_server::WebServer fixture_web_server;
 class OpenQuattEntities {
  public:
- void* web_server_=nullptr;
+ web_server::WebServer* web_server_=&fixture_web_server;
  void write_entities(httpd_req_t*,const std::string&,const std::string&)const;
 };
-""" + writer + parser + method + r"""
+""" + writer + resolver + method + r"""
 void run(const char* label,const std::string& entities) {
  httpd_req_t r; OpenQuattEntities c; c.write_entities(&r,"all",entities);
  assert(live_buffers==0);
@@ -88,6 +111,7 @@ int main() {
  fail_json=true; run("json_fail","small\tsensor\tsmall"); fail_json=false;
  fail_writer=true; run("writer_fail","small\tsensor\tsmall"); fail_writer=false;
  run("retry","small\tsensor\tsmall");
+ run("hidden","visible\ttext_sensor\tvisible\nhidden\ttext_sensor\thidden");
 }
 """
         with tempfile.TemporaryDirectory() as directory:
@@ -102,7 +126,7 @@ int main() {
         for line in result.stdout.splitlines():
             name, status, chunks, ended, body = line.split("\t", 4)
             rows[name] = (status, int(chunks), ended, json.loads(body))
-        self.assertEqual(set(rows), {"fit", "equal", "large", "mixed", "json_fail", "writer_fail", "retry"})
+        self.assertEqual(set(rows), {"fit", "equal", "large", "mixed", "json_fail", "writer_fail", "retry", "hidden"})
         self.assertEqual(len(rows["fit"][3]["entities"]["fit"]["value"]), 5107)
         for name in ["equal", "large"]:
             self.assertEqual(rows[name][3]["entities"], {})
@@ -117,6 +141,8 @@ int main() {
             self.assertEqual(chunks, 0)
             self.assertEqual(body, {"ok": False, "error": "serialization_unavailable"})
         self.assertEqual(rows["retry"][3]["entities"], {"small": {"value": 1}})
+        self.assertEqual(rows["hidden"][3]["entities"], {"visible": {"value": "visible"}})
+        self.assertEqual(rows["hidden"][3]["missing"], ["hidden"])
         self.assertTrue(all(row[2] == "1" for row in rows.values()))
 
 
