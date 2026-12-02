@@ -16,9 +16,9 @@ Gebruik het marginale contracttarief inclusief btw, energiebelasting en leveranc
 | Bevestiging | 8 minuten aaneengesloten met geldige, voldoende frequente metingen |
 | Minimale tijd op de adviesbron | 30 minuten vanaf een advieswijziging |
 
-De huidige adviesbron houdt voorrang binnen de prijsband. Een dip in voordeel, een gat in de metingen, wegvallende warmtevraag of geblokkeerde evaluatie zet de bevestiging terug op nul. Bij tijdelijk onbruikbare gegevens zie je een wachtstatus. De marge en minimale duur worden bij herstel nog steeds gerekend vanaf de laatst getoonde adviesbron. Uitschakelen, een ontbrekende ketel of ontbrekende tarieven resetten het advies.
+De huidige adviesbron houdt voorrang binnen de prijsband. Zodra het prijsvoordeel onder de drempel komt, de metingen wegvallen of de evaluatie stopt, begint de bevestiging opnieuw. Bij tijdelijk onbruikbare gegevens zie je een wachtstatus. De marge en minimale duur worden bij herstel nog steeds gerekend vanaf de laatst getoonde adviesbron. Uitschakelen, een ontbrekende ketel of ontbrekende tarieven resetten het advies.
 
-Bij COP 3, €1,30/m³ en 8,8 kWh/m³ begint de proefregel boven circa €0,49/kWh stroom een overstap naar gas te overwegen. Draait de ketel al, dan begint de proef onder circa €0,40/kWh een terugkeer naar de warmtepomp te overwegen. De grenzen bewegen mee als de verwachte COP verandert. De waarden zijn proefinstellingen. Valideer ze op lange, gemeten reeksen met wisselende prijzen en warmtevraag voordat ze een standaard worden.
+Bij COP 3, €1,30/m³ en 8,79 kWh/m³ begint de proefregel boven circa €0,49/kWh stroom een gasadvies te overwegen. Is gas al het huidige advies, dan begint de proef onder circa €0,40/kWh een warmtepompadvies te overwegen. De grenzen bewegen mee als de verwachte COP verandert. De waarden zijn proefinstellingen. Valideer ze op lange, gemeten reeksen met wisselende prijzen en warmtevraag voordat ze een standaard worden.
 
 ## Wat CiC 4.19.0-beta.0 doet
 
@@ -28,7 +28,7 @@ In de lokale controllerbinary (controllerapp 6.17.2) is met een ARM-proef de vol
 2. Elke buitenunit krijgt haar eigen drempel op basis van de basis-COP, de lagere en hogere hysteresepercentages en haar toestandsvlag. Met de testwaarden COP 3, 7% en 13% kwamen 2,79 en 3,39 uit de routine. In de eerste 21 gesimuleerde seconden gaf de routine nul terug. Dit is een wachttijd van de COP-drempel. De timer bewijst geen minimale ketelduur.
 3. Een actieve kandidaatstand onder de drempel van die unit valt af. Bij dezelfde voorspelde COP 3 wees de test een Duo-kandidaat af terwijl Solo op de unit met drempel 2,79 door de COP-toets kwam. Ook de tweede unit kon Solo door de toets zodra haar kandidaat-COP boven 3,39 kwam. Een stilstaande buitenunit wordt niet op haar COP getoetst.
 
-De CiC houdt daarna de verdere capaciteits-, temperatuur- en ketelvoorwaarden aan. [Quatt beschrijft](https://support.quatt.io/nl/articles/10319010-hoe-werkt-quatt-hybrid) dat de ketel kan aanvullen als de warmtepomp tekortkomt. De ARM-proef bevestigt de toelating van kandidaatstanden en de herkomst van de prijsdrempel. De exacte betekenis van de toestandsvlag, standaardpercentages en keteloverdracht vereisen aanvullende fixtures.
+De ARM-proef bevestigt de toelating van kandidaatstanden en de herkomst van de prijsdrempel. De exacte betekenis van de toestandsvlag, standaardpercentages en keteloverdracht vereisen aanvullende fixtures. Volgens Quatt kan de ketel bijspringen als de warmtepomp te weinig vermogen levert. [Uitleg van Quatt Hybrid](https://support.quatt.io/nl/articles/10318410-hoe-werkt-quatt-hybrid)
 
 De beta ontvangt dynamische prijzen via een ingesteld cloud-MQTT-topic en slaat ze op in Redis. Stroom en gas hebben aparte tarieftypes en tijdreeksen. De bestaande Solo/Duo-overstapkosten uit de compressoroptimizer zijn een ander mechanisme.
 
@@ -45,6 +45,14 @@ De labtaak gebruikt een socket-time-out en controleert haar deadline tussen lees
 OpenQuatt kan later het woningmodel en het tariefvenster combineren om te bepalen of voorverwarmen netto loont. Daar horen een instelbare comfortband, extra warmteverlies en een andere COP bij een verhoogde aanvoertemperatuur bij. De toekomstige prijsvensters kunnen dan direct uit dezelfde tijdreeks komen.
 
 ## Aansturing en vrijgave
+
+De gevraagde bronvoorkeuren bepalen later welke combinaties de regelaar overweegt. Alle standen blijven aan dezelfde comfort- en beveiligingsgrenzen gebonden.
+
+| Voorkeur | Normaal verwarmingsbedrijf |
+|---|---|
+| **Warmtepomp voorrang** | De warmtepomp levert zoveel mogelijk. De ketel mag aanvullen volgens bestaande installatie-instellingen. Dit geeft elektrisch verwarmen voorrang. |
+| **Voordeligst** | Vergelijk bruikbare combinaties van Solo, Duo en ketel op kosten per kWh warmte. Neem beschikbare capaciteit, gemeten minimumtijden en de overstapmarge mee. |
+| **Alleen cv-ketel** | Gebruik de ketel voor normale ruimteverwarming. Controleer bij het kiezen van deze stand of de ingestelde ketelroute beschikbaar is. Laat vorstbeveiliging voor de buitenunits gelden. |
 
 Voeg een normale ketelroute toe naast de bestaande foutovername. Laat zowel de handmatige stand **Alleen cv-ketel** als een automatisch prijsadvies via die route gaan. De route volgt een begrensd aanvoerdoel uit de actieve verwarmingsstrategie. De huidige foutovername vraagt de ingestelde maximale watertemperatuur en heeft eigen voorwaarden.
 

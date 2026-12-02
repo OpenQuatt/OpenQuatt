@@ -136,7 +136,7 @@ export const WEB_BUNDLE_BUDGETS = [
     // Chill branch merged with dev 031387a8 (which brings that line): Chill ceiling +874 B gzip to 458,244 B.
     // Chill hookup check (chip, status line, wizard point; both catalogues): +1,179 B raw / +446 B gzip
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
-    // Power House cost advice, settings and both locales: +2,719 B raw / +1,013 B gzip versus dev 53fb0720.
+    // Power House cost advice and both locales: +2,719 B raw / +1,011 B gzip versus dev 53fb0720 (Node 24.14.1).
     raw: 1_607_863,
     gzipBaselineCeiling: 458_244,
   },
