@@ -27,7 +27,7 @@ Via `Instellingen → Systeem → Gegevens bewaren` beheer je welke historie Ope
 
 Tijdelijke PSRAM-historie is op alle ondersteunde profielen standaard aan en wordt niet als aparte keuze in Quick Start getoond; ontbrekende PSRAM wijst op een hardware- of profielprobleem. Persistente flash-historie kun je per domein (Diagnose / Beslislog / Energie) aan of uit zetten onder Gegevens bewaren. Zet je een flash-optie uit, dan blijft bestaande flashhistorie gewoon staan — OpenQuatt stopt alleen met nieuw wegschrijven. Met `Nu opslaan` kun je vóór een herstart of update alvast een extra opslagmoment forceren. Per onderdeel zie je hoeveel historie is bewaard en wanneer OpenQuatt voor het laatst heeft opgeslagen.
 
-Hier zie je ook de status van **Leerdata** en **Meetarchief** als je installatie die ondersteunt. Via deze regels open je een venster met de status en de schakelaar. Met **Open in Leren** ga je naar **Leren → Diagnose en data** voor de overige acties.
+Hier zie je ook de status van **Leerdata** en **Meetarchief** als je installatie die ondersteunt. Via deze regels open je een venster met de status en de schakelaar. Onder **Acties** kun je ook wissen. Leerdata wissen pauzeert passief leren en verwijdert het woningmodel. Meetarchief wissen verwijdert alle meetblokken en opgeslagen weergegevens. De opname wordt tijdens het wissen gepauzeerd. Na afloop geldt weer de eerdere opname-instelling. Met **Open in Leren** ga je naar **Leren → Diagnose en data** om data te downloaden.
 
 ## Beslislog
 

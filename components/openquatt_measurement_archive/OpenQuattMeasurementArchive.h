@@ -41,6 +41,7 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
     enabled_switch_->set_parent(this);
   }
   void set_enabled(bool enabled);
+  void clear_history();
   void setup() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
   void enable_downloads();
@@ -88,11 +89,21 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   // Flash reads and HTTP transmission on HTTPD do not hold the mutex.
   std::mutex index_mutex_;
   bool enabled_ = false, stored_enabled_ = false, preference_error_ = false;
-  bool index_ready_ = false, orphaned_ = false;
+  std::atomic<bool> index_ready_{false};
+  bool orphaned_ = false;
   std::atomic<bool> downloads_ready_{false};
+  std::atomic<bool> archive_linked_{false};
   uint64_t live_contexts_() const;
   void setup_endpoint();
   void publish_(const char* code);
+
+  bool clear_blocks_archive_ = false;
+  uint32_t clear_offset_ = oq_measurement_archive::kOffset;
+  bool clear_running_ = false;
+  bool clear_completed_ = false;
+  void begin_clear_(bool save_marker);
+  void clear_next_sector_();
+  void fail_clear_();
 };
 
 }  // namespace esphome::openquatt_measurement_archive

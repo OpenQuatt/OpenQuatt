@@ -33,3 +33,11 @@ esphome:
             id(oq_measurement_archive_store).weather(series);
           });
           id(oq_measurement_archive_store).enable_downloads();
+
+button:
+  - platform: template
+    id: oq_measurement_archive_clear
+    name: "Clear Measurement Archive"
+    internal: true
+    on_press:
+      - lambda: id(oq_measurement_archive_store).clear_history();

@@ -83,7 +83,9 @@ test("system storage opens compact learning dialogs and keeps locked archives re
 
     Object.assign(state.entities, {
       houseLearningEnabled: { value: false },
+      houseLearningReset: { value: "" },
       measurementArchiveEnabled: { value: false },
+      measurementArchiveClear: { value: "" },
       measurementArchiveStatus: { value: "off|1700000000|1700000300|2" },
     });
     let markup = renderSettingsTrendSection();
@@ -102,14 +104,18 @@ test("system storage opens compact learning dialogs and keeps locked archives re
     assert.match(dialog, /data-control-key="houseLearningEnabled"/);
     assert.match(dialog, /href="\?view=learning&amp;section=diagnostics"/);
     assert.match(dialog, /data-learning-target="learning-data"/);
+    assert.match(dialog, /data-oq-action="clear-house-learning-data"/);
     assert.doesNotMatch(dialog, /data-control-key="houseLearningEnabled"[^>]*disabled/);
     state.houseLearningReset = "pending";
     assert.match(renderSettingsHistoryStorageModal(), /data-control-key="houseLearningEnabled"[^>]*disabled/);
+    assert.match(renderSettingsHistoryStorageModal(), /data-oq-action="clear-house-learning-data"[^>]*disabled/);
 
     state.settingsStoragePage = "measurement-archive";
     dialog = renderSettingsHistoryStorageModal();
     assert.match(dialog, /Bewaarde periode/);
     assert.match(dialog, /data-learning-target="measurement-archive-data"/);
+    assert.match(dialog, /data-oq-action="clear-measurement-archive"/);
+    assert.doesNotMatch(dialog, /data-oq-action="clear-measurement-archive"[^>]*disabled/);
     assert.match(dialog, /data-control-key="measurementArchiveEnabled"/);
     assert.doesNotMatch(dialog, /data-control-key="measurementArchiveEnabled"[^>]*disabled/);
 
@@ -122,6 +128,13 @@ test("system storage opens compact learning dialogs and keeps locked archives re
     assert.match(dialog, /aria-describedby="oq-storage-measurementArchiveEnabled-reason"/);
     assert.match(dialog, />Geblokkeerd<\/span>/);
     assert.doesNotMatch(dialog, /Nog geen meetblokken/);
+    assert.match(dialog, /data-oq-action="clear-measurement-archive"[^>]*disabled/);
+    state.entities.measurementArchiveStatus = { value: "clearing|0|0|0" };
+    assert.match(renderSettingsHistoryStorageModal(), /data-oq-action="clear-measurement-archive"[^>]*disabled/);
+    state.entities.measurementArchiveStatus = { value: "clear_error|0|0|0" };
+    assert.doesNotMatch(renderSettingsHistoryStorageModal(), /data-oq-action="clear-measurement-archive"[^>]*disabled/);
+    delete state.entities.measurementArchiveClear;
+    assert.doesNotMatch(renderSettingsHistoryStorageModal(), /data-oq-action="clear-measurement-archive"/);
 
     state.entities.measurementArchiveStatus = { value: "off|0|0|0" };
     setLocale("en", { persist: false, applyDocument: false, notify: false });
@@ -130,6 +143,39 @@ test("system storage opens compact learning dialogs and keeps locked archives re
     Object.assign(state, previous);
     setLocale(locale, { persist: false, applyDocument: false, notify: false });
   }
+});
+
+test("archive clear confirms and rechecks access before writing", async (t) => {
+  const { entities, root, loadingEntities, busyAction, settingsBackupBusy, nativeOpen, deviceReconnectMode } = state;
+  t.after(() => {
+    resolveConfirmation(false);
+    Object.assign(state, { entities, root, loadingEntities, busyAction, settingsBackupBusy, nativeOpen, deviceReconnectMode });
+  });
+  state.entities = {
+    measurementArchiveEnabled: { value: false },
+    measurementArchiveStatus: { value: "off|1700000000|1700000300|2" },
+    measurementArchiveClear: {},
+  };
+  Object.assign(state, { root: {}, loadingEntities: false, busyAction: "", settingsBackupBusy: false, nativeOpen: false, deviceReconnectMode: "" });
+  const presses = [];
+  const dependencies = { triggerNamedButton: (key) => { presses.push(key); } };
+  handleStorageHistoryAction("clear-measurement-archive", dependencies);
+  assert.ok(renderPendingConfirmation());
+  assert.equal(resolveConfirmation(false), true);
+  await Promise.resolve();
+  assert.deepEqual(presses, []);
+
+  handleStorageHistoryAction("clear-measurement-archive", dependencies);
+  state.entities.measurementArchiveStatus.value = "archive_unlinked|0|0|0";
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  assert.deepEqual(presses, []);
+
+  state.entities.measurementArchiveStatus.value = "off|1700000000|1700000300|2";
+  handleStorageHistoryAction("clear-measurement-archive", dependencies);
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  assert.deepEqual(presses, ["measurementArchiveClear"]);
 });
 
 test("energy file actions preserve their disclosure state and clear requires known records", async () => {

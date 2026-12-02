@@ -11,7 +11,8 @@ import { canClearDecisionLogHistory, canClearLifetimeEnergyHistory, ENERGY_HISTO
 import { getSettingsStatValue, renderSettingsCompactSwitchControl, renderSettingsSection, renderSettingsSelectControl } from "./controls.js";
 import { getSettingsSelectModel } from "./field-models.js";
 import { getElectricalLimitBackupRestoreWarning } from "./electrical-limit.js";
-import { getMeasurementArchiveStorageSummary } from "./measurement-archive.js";
+import { canClearMeasurementArchive, getMeasurementArchiveStorageSummary } from "./measurement-archive.js";
+import { renderHouseLearningStatusMarkup } from "./house-learning.js";
 import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
 import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
@@ -469,8 +470,14 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
     } else if (section && page === "learning-data") {
       settings = renderSettingsStorageSwitchRow("houseLearningEnabled", t("houseLearning.switch.label"),
         t("settingsStorage.learningSwitchCopy"), { waiting: Boolean(state.busyAction) || state.houseLearningReset === "pending" });
-      actions = renderStorageDetailsAction("learning-data",
-        t("settingsStorage.learningDetailsTitle"), t("settingsStorage.learningDetailsCopy"));
+      actions = [
+        renderStorageDetailsAction("learning-data",
+          t("settingsStorage.learningDetailsTitle"), t("settingsStorage.learningDetailsCopy")),
+        renderStorageClearAction("houseLearningReset", "clear-house-learning-data",
+          !state.busyAction && !state.settingsBackupBusy && state.houseLearningReset !== "pending",
+          t("houseLearning.reset.confirmCopy"), t("houseLearning.reset.button")),
+        state.houseLearningReset ? renderHouseLearningStatusMarkup() : "",
+      ].join("");
     } else if (section && page === "measurement-archive") {
       settings = renderSettingsStorageSwitchRow("measurementArchiveEnabled", t("measurementArchive.enable"),
         section.message || (section.locked ? section.status : t("measurementArchive.settingsCopy")), {
@@ -478,8 +485,12 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
           blocked: section.locked,
           offLabel: section.locked ? t("measurementArchive.blocked") : null,
         });
-      actions = renderStorageDetailsAction("measurement-archive-data",
-        t("settingsStorage.archiveDetailsTitle"), section.locked ? "" : t("settingsStorage.archiveDetailsCopy"));
+      actions = [
+        renderStorageDetailsAction("measurement-archive-data",
+          t("settingsStorage.archiveDetailsTitle"), section.locked ? "" : t("settingsStorage.archiveDetailsCopy")),
+        renderStorageClearAction("measurementArchiveClear", "clear-measurement-archive", canClearMeasurementArchive(),
+          t("measurementArchive.clearCopy"), t("measurementArchive.clearButtonLabel")),
+      ].join("");
     }
 
     return renderModalShell({

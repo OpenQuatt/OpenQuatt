@@ -408,7 +408,8 @@ export function handleHouseLearningAction(action, button, pressNamedButton, refr
     void loadHouseLearningChart();
     return true;
   }
-  if (action === "press-named-button" && button?.dataset.oqButtonKey === "houseLearningReset") {
+  if (action === "clear-house-learning-data"
+      || (action === "press-named-button" && button?.dataset.oqButtonKey === "houseLearningReset")) {
     if (hasEntity("houseLearningReset")) void resetHouseLearningData(pressNamedButton, { launcher: button });
     return true;
   }

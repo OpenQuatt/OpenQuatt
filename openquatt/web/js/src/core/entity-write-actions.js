@@ -1203,6 +1203,8 @@ export async function triggerNamedButton(key, options = {}) {
       "trendHistoryFlush",
       "decisionLogHistoryFlush",
       "decisionLogHistoryClear",
+      "houseLearningReset",
+      "measurementArchiveClear",
       "lifetimeEnergyHistoryCapture",
       "lifetimeEnergyHistoryClear",
     ].includes(key);

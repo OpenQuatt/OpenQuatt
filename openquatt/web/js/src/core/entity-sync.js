@@ -1282,7 +1282,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
 
   const LEARNING_VIEW_KEYS = [
     ...LEARNING_STORAGE_KEYS,
-    "houseLearningReset", "houseColdTemp", "houseOutdoorMax", "housePower",
+    "houseColdTemp", "houseOutdoorMax", "housePower",
     "outsideTempSelected",
     "hp1WaterIn", "hp1WaterOut", "hp2WaterIn", "hp2WaterOut", "weatherLocation", "weatherEnabled", "weatherStatus",
   ];

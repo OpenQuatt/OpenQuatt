@@ -4,6 +4,7 @@ import { downloadBlobFile, downloadJsonFile } from "../core/browser-utils.js";
 import { COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, ENTITY_DEFS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, SETTINGS_BACKUP_KEY_SET, SETTINGS_BACKUP_KEYS, SETTINGS_BACKUP_SCHEMA_VERSION, SETTINGS_BACKUP_SECTIONS, TREND_HISTORY_REFRESH_INTERVAL_MS } from "../core/config.js";
 import { buildEntityPath } from "../core/domain-helpers.js";
 import { requestConfirmation } from "../core/confirmation.js";
+import { canClearMeasurementArchive } from "../settings/measurement-archive.js";
 import { getEnergyHistoryRequestQuery } from "../core/energy-history-query.js";
 import { getEnergyHistoryDateKeyFromDate, parseEnergyHistoryDateKey, parseEnergyHistoryMetadata } from "../core/energy-history-domain.js";
 import { updateEnergyHistoryState } from "../core/feature-state.js";
@@ -2273,6 +2274,18 @@ import { t } from "../i18n/index.js";
         if (state.appView === "results") {
           void refreshEnergyHistoryData({ force: true }).then(() => render());
         }
+      });
+    },
+    "clear-measurement-archive": async ({ triggerNamedButton, launcher }) => {
+      if (!canClearMeasurementArchive() || !await requestConfirmation({
+        title: t("measurementArchive.clearTitle"),
+        copy: t("measurementArchive.clearCopy"),
+        confirmLabel: t("settingsStorage.clearHistoryAction"),
+      }, launcher) || !canClearMeasurementArchive()) return;
+      return triggerNamedButton("measurementArchiveClear", {
+        successNotice: t("measurementArchive.clearRequested"),
+        refreshKeys: ["measurementArchiveStatus", "measurementArchiveEnabled"],
+        refreshDelayMs: 400,
       });
     },
     "clear-lifetime-energy-history": async ({ triggerNamedButton, launcher }) => {

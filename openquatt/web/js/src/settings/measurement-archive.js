@@ -23,6 +23,9 @@ const statusTranslations = new Map([
   ["storage_error", "measurementArchive.storage_error"],
   ["preference_error", "measurementArchive.preference_error"],
   ["archive_unlinked", "measurementArchive.archive_unlinked"],
+  ["clearing", "measurementArchive.clearing"],
+  ["cleared", "measurementArchive.cleared"],
+  ["clear_error", "measurementArchive.clear_error"],
 ]);
 
 let exportRequest = null;
@@ -41,9 +44,16 @@ function readArchiveStatus() {
   return {
     code,
     status: getArchiveStatusLabel(code),
-    locked: code === "archive_unlinked" || code === "storage_unavailable",
+    locked: ["archive_unlinked", "storage_unavailable", "clearing", "clear_error"].includes(code),
     snapshot: readMeasurementArchivePeriod(raw),
   };
+}
+
+export function canClearMeasurementArchive() {
+  const { code, locked } = readArchiveStatus();
+  return supported() && hasEntity("measurementArchiveClear") && !exportRequest && !state.loadingEntities
+    && !state.busyAction && !state.settingsBackupBusy && statusTranslations.has(code)
+    && (code === "clear_error" || (!locked && !["cleared", "storage_error", "preference_error"].includes(code)));
 }
 
 export function getMeasurementArchiveStorageSummary() {

@@ -13,8 +13,10 @@ export const SETTINGS_STORAGE_KEYS = [
 
 export const LEARNING_STORAGE_KEYS = [
   "houseLearningEnabled",
+  "houseLearningReset",
   "measurementArchiveEnabled",
   "measurementArchiveStatus",
+  "measurementArchiveClear",
 ];
 
 export const TREND_HISTORY_VIEW_KEYS = [
