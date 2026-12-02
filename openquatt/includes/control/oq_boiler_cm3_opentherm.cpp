@@ -125,7 +125,9 @@ Decision Control::tick(const Inputs& in) {
   // Keep a dose's start limits if demand changes before the flame is reported.
   if (running_ && !flame_seen_ && !in.flame_on && (dose_active_ || (below_minimum && in.requested_power_w > 0.0f))) {
     if (!dose_start_ready) {
-      dose_retry_needs_margin_ = true;
+      // Missing supply data stops ignition but does not show that the water was too warm.
+      dose_retry_needs_margin_ |=
+          (isfinite(in.supply_c) && in.supply_c > dose_supply_ceiling_c) || minimum_ignition_c > dose_start_ceiling_c;
       return stop("ignition headroom lost", false, oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM);
     }
     target_c_ = fminf(target_c_, dose_start_ceiling_c);

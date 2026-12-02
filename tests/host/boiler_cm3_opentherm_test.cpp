@@ -411,6 +411,39 @@ void test_aborted_dose_waits_for_more_ignition_headroom() {
   assert(next_target(control, in) == 49.0f);
 }
 
+void test_dose_retry_distinguishes_missing_supply_from_measured_headroom_loss() {
+  for (const bool hydraulic_limit_exceeded : {false, true}) {
+    Control control;
+    auto in = field_inputs();
+    in.requested_power_w = 1400.0f;
+    in.flow_lph = 757.0f;
+    in.inlet_c = 40.6f;
+    in.outlet_c = 41.1f;
+    in.supply_c = 41.67f;
+    in.start_allowed = false;
+    expect_targets_for(control, in, 600000, false);
+    in.start_allowed = true;
+    assert(next_target(control, in) == 49.0f);
+
+    in.ch_applied = true;
+    in.supply_c = NAN;
+    if (hydraulic_limit_exceeded) in.inlet_c = 41.4f;
+    assert(isnan(next_target(control, in)));
+
+    in.ch_applied = in.start_allowed = false;
+    in.inlet_c = 40.6f;
+    in.supply_c = 41.67f;
+    expect_targets_for(control, in, 120000, false);
+    in.start_allowed = true;
+    const float retry_target_c = next_target(control, in);
+    if (hydraulic_limit_exceeded) {
+      assert(isnan(retry_target_c));
+    } else {
+      assert(retry_target_c == 49.0f);
+    }
+  }
+}
+
 void test_defrost_dhw_and_setpoint_drop() {
   Control control;
   auto in = field_inputs();
@@ -679,6 +712,7 @@ int main() {
   test_low_power_dose_waits_for_ignition_headroom();
   test_dose_limits_apply_if_demand_drops_before_ignition();
   test_aborted_dose_waits_for_more_ignition_headroom();
+  test_dose_retry_distinguishes_missing_supply_from_measured_headroom_loss();
   test_defrost_dhw_and_setpoint_drop();
   test_idle_setpoint_drop_waits_for_refreshed_strategy_command();
   test_normal_cm3_stops_respect_minimum_on_time();
