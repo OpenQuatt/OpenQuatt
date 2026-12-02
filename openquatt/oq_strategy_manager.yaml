@@ -45,6 +45,34 @@ globals:
     restore_value: false
     initial_value: 'false'
 
+  # Heating support for external units that extract heat from the loop (a heating
+  # Chill). Drives the heat pumps only (see oq_heating_support_logic.h): it is never
+  # part of oq_strategy_heat_request_active, so the boiler never follows it.
+  # Consumers ignore it once updated_ms is older than kRequestStaleMs.
+  - id: oq_heating_external_support_request
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+  - id: oq_heating_external_support_w
+    type: float
+    restore_value: false
+    initial_value: '0.0f'
+
+  - id: oq_heating_external_support_updated_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+  # The heat pump(s) run for heating support alone: support started them and the house
+  # has not taken the run over. Power House does not count such a run as its own. Kept
+  # across a restart, so a run that boot-resume adopts stays support's; it changes only
+  # when a support run starts or ends, and the first tick clears it when nothing runs.
+  - id: oq_heating_external_support_run
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+
   # Freshness contract for consumers that may actuate independently of the
   # strategy loop. Source codes match oq_strategy_active_code.
   - id: oq_strategy_output_valid

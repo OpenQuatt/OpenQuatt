@@ -164,8 +164,12 @@ class Runtime {
         id(ph_comfort_band_above_c).state, id(ph_demand_rise_time_min).state, id(ph_demand_fall_time_min).state,
         id(ph_memory_max_c).state,
     };
-    const int applied_total =
-        std::max(0, static_cast<int>(id(hp1_last_applied_level))) + std::max(0, static_cast<int>(hp2_applied_level));
+    // A heat pump that runs for heating support alone (a heating Chill) is not a house run:
+    // it must not arm the run extension, a comfort stop or a fast-start floor.
+    const bool support_run = id(oq_heating_external_support_run);
+    const int applied_total = support_run ? 0
+                                          : std::max(0, static_cast<int>(id(hp1_last_applied_level))) +
+                                                std::max(0, static_cast<int>(hp2_applied_level));
     if (applied_total > 0 && this->fast_floor_w_ > 0.0f) {
       this->demand_state_.last_w = std::max(this->demand_state_.last_w, this->fast_floor_w_);
       this->fast_floor_w_ = 0.0f;
@@ -473,8 +477,8 @@ class Runtime {
                                                                       oq_power_house_dispatch::kDefrostHoldMs) ||
                                  oq_power_house_dispatch::tail_active(this->dispatch_state_.oil_return, now_ms,
                                                                       oq_power_house_dispatch::kOilReturnHoldMs);
-    const bool run_cycle_active = applied_total > 0 || protection_hold || hp1_valve_defrost || hp2_valve_defrost ||
-                                  hp1_oil_return || hp2_oil_return;
+    const bool run_cycle_active = !support_run && (applied_total > 0 || protection_hold || hp1_valve_defrost ||
+                                                   hp2_valve_defrost || hp1_oil_return || hp2_oil_return);
     oq_power_house_run_extension::Input run_ext_input;
     run_ext_input.enabled = id(ph_run_extension_enabled).state;
     run_ext_input.cycle_active = run_cycle_active;

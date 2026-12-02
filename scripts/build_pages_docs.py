@@ -63,6 +63,7 @@ PAGES = [
     Page(PurePosixPath("docs/dagelijks/controleren.md"), PurePosixPath("dagelijks/controleren.html"), "Dagelijkse controle", "Handleiding", "Dagelijkse controle in OpenQuatt."),
     Page(PurePosixPath("docs/dagelijks/verwarmen.md"), PurePosixPath("dagelijks/verwarmen.html"), "Verwarmen en comfort", "Handleiding", "Verwarmen en comfort in OpenQuatt."),
     Page(PurePosixPath("docs/dagelijks/koelen.md"), PurePosixPath("dagelijks/koelen.html"), "Koelen", "Handleiding", "Koelen in OpenQuatt."),
+    Page(PurePosixPath("docs/chill.md"), PurePosixPath("chill.html"), "Chill", "Handleiding", "Een Quatt Chill koppelen en laten samenwerken met OpenQuatt."),
     Page(PurePosixPath("docs/dashboard/README.md"), PurePosixPath("dashboard/index.html"), "OpenQuatt in Home Assistant", "Home Assistant", "Dashboards, packages en handleidingen voor OpenQuatt in Home Assistant."),
     Page(PurePosixPath("docs/dashboard/koppelen.md"), PurePosixPath("dashboard/koppelen.html"), "OpenQuatt koppelen", "Home Assistant", "ESPHome koppelen binnen 10 minuten, automatische API-beveiliging en koppelproblemen oplossen."),
     Page(PurePosixPath("docs/dashboard/installation.md"), PurePosixPath("dashboard/installeren.html"), "Dashboard installeren", "Home Assistant", "Kaarten installeren en het juiste Single- of Duo-dashboard importeren."),
@@ -90,7 +91,7 @@ PAGES = [
 PAGE_BY_SOURCE = {page.source: page for page in PAGES}
 SIDEBAR_GROUPS = [
     ("Aan de slag", "", [PurePosixPath("README.md"), PurePosixPath("docs/q-edition.md"), PurePosixPath("docs/web-app/quick-start.md")]),
-    ("Dagelijks gebruik", "", [PurePosixPath("docs/dagelijks/controleren.md"), PurePosixPath("docs/dagelijks/verwarmen.md"), PurePosixPath("docs/dagelijks/koelen.md")]),
+    ("Dagelijks gebruik", "", [PurePosixPath("docs/dagelijks/controleren.md"), PurePosixPath("docs/dagelijks/verwarmen.md"), PurePosixPath("docs/dagelijks/koelen.md"), PurePosixPath("docs/chill.md")]),
     ("Web-app", "", [PurePosixPath("docs/web-app.md"), PurePosixPath("docs/web-app/instellingen.md"), PurePosixPath("docs/web-app/leren.md"), PurePosixPath("docs/web-app/bronnen.md"), PurePosixPath("docs/web-app/energie.md"), PurePosixPath("docs/web-app/cic-historie.md"), PurePosixPath("docs/web-app/privacy.md")]),
     ("Home Assistant", "", [PurePosixPath("docs/dashboard/README.md"), PurePosixPath("docs/dashboard/koppelen.md"), PurePosixPath("docs/dashboard/installation.md"), PurePosixPath("docs/dashboard/dashboard.md"), PurePosixPath("docs/dashboard/dynamic-sources.md"), PurePosixPath("docs/dashboard/cooling.md")]),
     ("Homey", "", [PurePosixPath("docs/homey.md")]),

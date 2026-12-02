@@ -81,6 +81,7 @@ bool oq_dual_hp_enabled=false;
 float oq_dual_hp_enable_hold_elapsed_accum_min=0, oq_dual_hp_disable_hold_elapsed_accum_min=0;
 float oq_dual_hp_emergency_hold_elapsed_accum_min=0;
 int oq_curve_single_owner_hp=0, oq_control_mode_code=1, oq_actuator_hp1_req=0, oq_actuator_hp2_req=0;
+bool oq_heating_external_support_run=false;
 int oq_request_strategy_code=0, oq_request_hp1_level=0, oq_request_hp2_level=0;
 uint32_t oq_duo_request_hold_until_ms=0, oq_heat_last_loop_ms=0;
 int oq_heat_mode_code=0, oq_heat_last_mode_code=-1;

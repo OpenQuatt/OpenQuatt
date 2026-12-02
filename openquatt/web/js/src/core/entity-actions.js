@@ -26,6 +26,7 @@ import { updateFirmwareState, updateEnergyHistoryState } from "./feature-state.j
 import { getFirmwareLatestVersion, getFirmwareTestAssetUrls, getFirmwareTestPrNumber, getFirmwareTestTargetModel, resetFirmwareManualUploadSelection, resetFirmwareTestSelection } from "../features/firmware-update.js";
 import { handleMqttAction, syncMqttDraftFromInput } from "../features/mqtt-actions.js";
 import { setLocale, t } from "../i18n/index.js";
+import { updateChillPairingDraft } from "../features/chill-pairing.js";
 import { handleOduEepromDumpAction } from "../features/odu-eeprom-dump.js";
 import { handleOduDefrostAction, updateOduDefrostDraft } from "../features/odu-defrost.js";
 import { handleOduRuntimeFrequencyAction, handleOduRuntimeFrequencyInputKeyDown, updateOduRuntimeFrequencyDraft } from "../features/odu-runtime-frequency.js";
@@ -215,6 +216,11 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleInput(event) {
+    if (event.target.dataset.oqChillPairingField) {
+      // Pairing drafts live in state so a live re-render keeps what was typed.
+      updateChillPairingDraft(event.target.dataset.oqChillPairingField, event.target.value);
+      return;
+    }
     if (event.target.dataset.oqCurvePointInput) {
       updateCurvePointDraft(event.target.dataset.oqCurvePointInput, event.target.value);
       return;
