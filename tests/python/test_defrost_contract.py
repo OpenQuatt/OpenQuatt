@@ -95,7 +95,7 @@ class DefrostContractTest(unittest.TestCase):
         update = runtime[runtime.index("void update_defrost_("):runtime.index("openquatt_odu_defrost::Snapshot snapshot{}")]
         # take_save() runs before the guard is built, mirroring take_trigger(),
         # so guard.busy cannot see our own pending save.
-        self.assertLess(update.index("take_save("), update.index("oq_defrost::Guard guard{"))
+        self.assertLess(update.index("take_save("), update.index("defrost_guard_("))
         # Save has its own hard-safety guard: direct flow is a trigger precondition, not a stopped-mode requirement.
         self.assertIn("save_guard.incident = this->defrost_safety_stop_(is_hp1);", update)
         # Require both a fresh zero-Hz sample and incident-manager confirmation that the compressor is not running.
@@ -151,10 +151,20 @@ class DefrostContractTest(unittest.TestCase):
         self.assertIn("safe_stop_write_retry_due(safety_stop", RUNTIME)
         self.assertIn("safety_stop || id(oq_incident_manager).startup_inhibited", RUNTIME)
 
-    def test_forced_mode_never_enters_normal_select_options(self):
-        options = IO[IO.index('"Standby": 0'):IO.index("write_lambda:", IO.index('"Standby": 0'))]
-        self.assertNotIn('"Defrost"', options)
-        self.assertNotIn(": 4", options)
+    def test_forced_mode_is_readback_only_on_internal_working_mode_select(self):
+        mode = IO.split("id: ${hp_id}_set_working_mode", 1)[1].split("\n  - platform:", 1)[0]
+        self.assertIn("internal: true", mode)
+        self.assertIn('"Manual defrost request": 4', mode)
+        writes = mode.split("write_lambda: |-", 1)[1]
+        self.assertLess(writes.index("if (value == 4) return {};"), writes.index("guarded_write"))
+
+    def test_working_mode_http_route_is_blocked_before_select_control(self):
+        self.assertIn("http_disabled_selects:\n    - ${hp_id}_set_working_mode", IO)
+        web = (ROOT / "components/web_server/web_server.cpp").read_text()
+        handler = web.split("void WebServer::handle_select_request", 1)[1]
+        blocked = handler.index("http_disabled_controls_")
+        self.assertLess(blocked, handler.index("request->send(404)", blocked))
+        self.assertLess(handler.index("request->send(404)", blocked), handler.index("obj->make_call()"))
 
     def test_defrost_reservation_keeps_live_polling_enabled(self):
         planner = IO[IO.index("interval:\n"):]
@@ -163,7 +173,7 @@ class DefrostContractTest(unittest.TestCase):
         self.assertIn("id(${hp_id}).update();", planner)
 
     def test_stopped_compressor_is_not_reported_as_an_incident(self):
-        guard = RUNTIME[RUNTIME.index("oq_defrost::Guard guard{"):RUNTIME.index("const char* refusal = oq_defrost::refusal(guard)")]
+        guard = RUNTIME[RUNTIME.index("oq_defrost::Guard defrost_guard_("):RUNTIME.index("void update_defrost_(")]
         self.assertNotIn("|| !incident.running_confirmed", guard)
         self.assertIn("incident.running_confirmed && !id(oq_incident_manager).startup_inhibited(hp)", guard)
         self.assertIn(": NAN", guard)
@@ -178,11 +188,12 @@ class DefrostContractTest(unittest.TestCase):
         # P1a: CM0 with an active HP must circulate, never keep the stop PWM while the relay is On.
         self.assertIn("oq_defrost::cm0_pump_target(sticky_active, circulation_hp_active,", supervisor)
         self.assertIn("cm0_pump_target(bool sticky_active, bool hp_active_guard,", logic)
-        self.assertIn("standby_requires_postflow(", supervisor)
+        forced_target = supervisor.index("desired_local = override.target_mode(frost);")
         postflow = supervisor.index("standby_requires_postflow(")
-        self.assertGreater(postflow, supervisor.index("if (override_mode != 0)"))
-        self.assertLess(postflow, supervisor.index("return desired_local;"))
-        self.assertIn("this->compressor_postflow_active_", supervisor[postflow:])
+        return_target = supervisor.index("return desired_local;")
+        self.assertLess(forced_target, postflow)
+        self.assertLess(postflow, return_target)
+        self.assertIn("this->compressor_postflow_active_", supervisor[postflow:return_target])
         self.assertNotIn('strcmp(desired_cm, "CM0") == 0 && !any_hp_active_guard', supervisor)
         self.assertIn('hold_cm1_until_hp_idle(strcmp(cur_cm, "CM1") == 0, desired_local,', supervisor)
 
@@ -191,11 +202,12 @@ class DefrostContractTest(unittest.TestCase):
         runtime = (ROOT / "openquatt/includes/control/oq_thermal_actuator_runtime.h").read_text()
         # P1b: manual start needs actual flow, but a stopped mode-edit must not require circulation.
         self.assertIn("minimum_flow_ready(float flow_lph, float minimum_lph)", logic)
-        safety = runtime[runtime.index("bool defrost_safety_stop_"):runtime.index("void update_defrost_")]
-        update = runtime[runtime.index("void update_defrost_"):runtime.index("bool real_defrost_seen_")]
+        safety_start = runtime.index("bool defrost_safety_stop_")
+        safety = runtime[safety_start:runtime.index("\n  }", safety_start)]
+        guard = runtime[runtime.index("oq_defrost::Guard defrost_guard_("):runtime.index("void update_defrost_(")]
         self.assertNotIn("minimum_flow_ready", safety)
-        self.assertIn("!oq_defrost::minimum_flow_ready(flow_lph, this->last_minimum_flow_lph_)", update)
-        self.assertIn("id(flow_rate_selected).has_state()", update)
+        self.assertIn("!oq_defrost::minimum_flow_ready(flow_lph, this->last_minimum_flow_lph_)", guard)
+        self.assertIn("id(flow_rate_selected).has_state()", guard)
         self.assertIn("this->last_minimum_flow_lph_ = config.minimum_flow_lph;", runtime)
 
     def test_stale_telemetry_holds_previous_then_safety_stops(self):

@@ -110,11 +110,12 @@ export const WEB_BUNDLE_BUDGETS = [
     // Preserve the existing 121 B raw headroom.
     // Defrost recovery switch: +955 B raw / +271 B gzip versus dev 3d2ca639 (Node 24.14.1).
     // Outlook measurement progress and defrost context in NL and EN: +1,449 B raw / +444 B gzip versus dev 4446e139.
-    // Full and selective installation backup: 1,565,679 B raw (Node 24.14.1).
-    // Streaming energy downloads and resumable archive packets: 1,567,360 B raw (Node 24.14.1).
-    // Archive time slices and snapshot validation: 1,568,552 B raw / 446,377 B gzip (Node 24.14.1).
-    raw: 1_568_750,
-    gzipBaselineCeiling: 446_420,
+    // Force CM durations and confirmed readback: +2,758 B raw / +874 B gzip versus dev 21e901b9 (Node 24.14.1).
+    // Keep 161 B raw headroom and the existing relative gzip limit.
+    // Full-backup on dev 031387a8: +23,945 B raw / +8,106 B gzip (Node 24.14.1).
+    // Use the measured migration ceiling; leave the regular relative limits unchanged.
+    raw: 1_571_466,
+    gzipBaselineCeiling: 447_345,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -153,6 +154,5 @@ export const WEB_BUNDLE_BUDGETS = [
   // Outdoor unit ceiling value with hint below the quiet-hours slider: +49 B raw / +9 B gzip versus dev 6d537ac1.
   // Range thumbs and touch sizing: +562 B raw / +111 B gzip versus dev 3d2ca639.
   // Readable boiler status pills in the light theme (#1034): +431 B raw / +87 B gzip versus dev c2c070fc.
-  // Backup downloads and restore selection: 234,649 B raw (Node 24.14.1).
   { file: "css/openquatt-app.css", raw: 234_706, gzipBaselineCeiling: 44_985 },
 ];
