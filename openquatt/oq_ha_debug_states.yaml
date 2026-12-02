@@ -101,9 +101,14 @@ interval:
 
           value.reset();
           const bool heating = current && (strategy == 2 || strategy == 3);
+          const bool curve_demand_valid = current && strategy == 2 && id(oq_strategy_output_valid);
           value.field("active", heating);
-          value.decimal("raw", heating ? static_cast<float>(id(oq_demand_raw)) : NAN);
-          value.decimal("filt", heating ? static_cast<float>(id(oq_demand_filtered)) : NAN);
+          // Power House requests watts, already reported as reqW in the strategy state.
+          value.decimal("raw", curve_demand_valid ? static_cast<float>(id(oq_demand_raw)) : NAN);
+          value.decimal("filt", curve_demand_valid ? static_cast<float>(id(oq_demand_filtered)) : NAN);
+          const int max_demand = std::max(0, static_cast<int>(${oq_strategy_demand_max_f}));
+          const int capped = oq_request::clamp_level(std::min(id(oq_demand_filtered), id(oq_power_cap_f)), 0, max_demand);
+          value.decimal("cap", curve_demand_valid ? static_cast<float>(capped) : NAN);
           value.decimal("req1", heating ? static_cast<float>(id(oq_request_hp1_level)) : NAN);
           value.decimal("app1", heating ? static_cast<float>(id(hp1_last_applied_level)) : NAN);
           #if OQ_TOPOLOGY_DUO

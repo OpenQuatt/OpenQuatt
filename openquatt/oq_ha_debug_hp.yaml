@@ -44,7 +44,11 @@ interval:
           value.decimal("heatW", received ? reading(id(${hp_id}_heat_power)) : NAN);
           value.field("quality", oq_energy::hp_input_power_status_name(quality));
           value.decimal("defrost", fresh(hp.defrost, now, fast_age_ms));
-          value.hex("r2119", fresh(hp.status_2119, now, fast_age_ms));
-          value.hex("r2120", status_fresh ? reading(id(${hp_id}_status_2120_raw)) : NAN);
-          value.hex("r2121", status_fresh ? reading(id(${hp_id}_status_2121_raw)) : NAN);
+          const float r2119 = fresh(hp.status_2119, now, fast_age_ms);
+          const float r2120 = status_fresh ? reading(id(${hp_id}_status_2120_raw)) : NAN;
+          const float r2121 = status_fresh ? reading(id(${hp_id}_status_2121_raw)) : NAN;
+          value.hex("r2119", r2119);
+          value.hex("r2120", r2120);
+          value.hex("r2121", r2121);
+          value.hp_status({r2119, r2120, r2121});
           publish_if_changed(id(oq_ha_debug_${hp_id}), value.view());

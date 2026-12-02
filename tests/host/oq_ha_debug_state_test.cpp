@@ -60,4 +60,31 @@ int main() {
   assert(cooling_block_token("Fallback blocked below 20\xC2\xB0"
                              "C outdoor") == "fallback_too_cold");
   assert(cooling_block_token("Unknown") == "?");
+
+  assert(hp_status_token({0, 0, 0}) == "none");
+  assert(hp_status_token({8, 0, 0}) == "compressor_oil_return");
+  assert(hp_status_token({8, 0x0040, 0}) == "high_pressure_switch_lock");
+  assert(hp_status_token({8, 0, 0x0080}) == "eeprom");
+  assert(hp_status_token({0, 0, 0x2000}) == "raw_only");
+  assert(hp_status_token({8, NAN, 0}) == "?");
+  assert(hp_status_token({0, 0, 65536}) == "?");
+
+  for (const auto& incident : oq_incidents::kHpIncidentCatalog) {
+    if (!oq_incidents::has_effect(incident.effects, oq_incidents::IncidentEffect::DISPLAY)) continue;
+    std::array<float, oq_incidents::kFaultRegisterCount> words{};
+    words[incident.register_address - oq_incidents::kFirstFaultRegister] = static_cast<float>(1U << incident.bit);
+    state.reset();
+    state.hp_status(words);
+    assert(state.view() == std::string("status=") + incident.key);
+  }
+
+  state.reset();
+  const std::string large_key(170, 'k');
+  state.field(large_key.c_str(), "a");
+  state.hex("r2119", 0x0800);
+  state.hex("r2120", 0);
+  state.hex("r2121", 0);
+  state.hp_status({0x0800, 0, 0});
+  assert(state.view().size() <= MAX_STATE_LENGTH);
+  assert(state.view().substr(large_key.size()) == "=a r2119=0800 r2120=0000 r2121=0000 status=see_raw");
 }

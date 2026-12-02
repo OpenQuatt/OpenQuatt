@@ -61,7 +61,9 @@ OpenQuatt onthoudt de instelling op dezelfde controller. Een instellingenbackup 
 
 Home Assistant bewaart wijzigingen in Recorder als de ingestelde filters de sensoren toelaten. De teksthistorie blijft standaard tien dagen beschikbaar. Stel voor een langere bewaartermijn `purge_keep_days` in bij Recorder. Bekijk of exporteer de waarden via **Geschiedenis**. Eerder opgeslagen waarden blijven na een OpenQuatt-herstart beschikbaar. Bij een verbroken verbinding kan er een gat in de historie ontstaan.
 
-In de warmtepompregels is `cmdF` de laatst opgedragen F-stand, `demandHz` de frequentievraag uit R2102 en `Hz` de gemeten frequentie uit R2103. De drie statusvelden `r2119`–`r2121` zijn hexadecimale bitmaskers. In de sensorregel telt `hold` de actieve bronbits op (1 aanvoerwater, 2 buiten, 4 kamer, 8 kamersetpunt, 16 externe warmtevraag, 32 aanvoerdoel, 64 dauwpunt). In de koelregel geeft `block` de reden uit de koelveiligheid en `start` de effectieve startblokkade. `?` betekent dat een waarde onbekend of niet van toepassing is.
+In `Heating Debug State` is `cap` de gefilterde stooklijnvraag na de vermogensbegrenzing, in vraagstappen. Bij Power House staat het begrensde vermogen in watt als `reqW` in `Strategy Debug State`.
+
+In de warmtepompregels is `cmdF` de laatst opgedragen F-stand, `demandHz` de frequentievraag uit R2102 en `Hz` de gemeten frequentie uit R2103. `status` toont de actief gemelde toestand met de hoogste ernst, bijvoorbeeld `compressor_oil_return`. `none` geeft aan dat er geen statusbits actief zijn. Bij `raw_only` hebben de actieve bits geen getoonde status. `see_raw` geeft aan dat de naam niet meer in de tekstregel past. De hexadecimale velden `r2119`–`r2121` bewaren alle ruwe bits. In de sensorregel telt `hold` de actieve bronbits op (1 aanvoerwater, 2 buiten, 4 kamer, 8 kamersetpunt, 16 externe warmtevraag, 32 aanvoerdoel, 64 dauwpunt). In de koelregel geeft `block` de reden uit de koelveiligheid en `start` de effectieve startblokkade. `?` betekent dat een waarde onbekend of niet van toepassing is.
 
 ## Systeemrecorder voor support
 

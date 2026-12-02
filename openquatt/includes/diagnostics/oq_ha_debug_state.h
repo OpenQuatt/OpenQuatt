@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../incidents/oq_hp_incident_catalog.h"
+
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -39,6 +41,29 @@ constexpr std::string_view cooling_block_token(std::string_view reason) {
   return "?";
 }
 
+inline std::string_view hp_status_token(const std::array<float, oq_incidents::kFaultRegisterCount>& values) {
+  using namespace oq_incidents;
+  std::array<std::uint16_t, kFaultRegisterCount> words{};
+  bool has_bits = false;
+  for (size_t index = 0; index < words.size(); ++index) {
+    const float value = values[index];
+    if (!std::isfinite(value) || value < 0 || value > UINT16_MAX) return "?";
+    words[index] = static_cast<std::uint16_t>(value);
+    has_bits |= words[index] != 0;
+  }
+  if (!has_bits) return "none";
+
+  const IncidentDefinition* selected = nullptr;
+  for (const IncidentDefinition& incident : kHpIncidentCatalog) {
+    if (!has_effect(incident.effects, IncidentEffect::DISPLAY)) continue;
+    const auto word = words[incident.register_address - kFirstFaultRegister];
+    if ((word & (1U << incident.bit)) != 0 && (selected == nullptr || incident.severity > selected->severity)) {
+      selected = &incident;
+    }
+  }
+  return selected != nullptr ? selected->key : "raw_only";
+}
+
 // One formatter on the loop stack, reused serially across all states. A
 // malformed or oversized field produces an explicit error for the whole state.
 class State {
@@ -48,10 +73,10 @@ class State {
     this->valid_ = true;
   }
 
-  void field(const char* key, std::string_view value) {
+  void field(const char* key, std::string_view value, size_t max_length = 32) {
     this->prefix_(key);
     constexpr std::string_view allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.?/ ";
-    if (value.empty() || value.size() > 32 || value.find_first_not_of(allowed) != std::string_view::npos) {
+    if (value.empty() || value.size() > max_length || value.find_first_not_of(allowed) != std::string_view::npos) {
       this->append_("?");
       return;
     }
@@ -87,6 +112,17 @@ class State {
       return;
     }
     this->number_("%04X", static_cast<unsigned>(value));
+  }
+
+  void hp_status(const std::array<float, oq_incidents::kFaultRegisterCount>& registers) {
+    constexpr char key[] = "status";
+    constexpr size_t max_status_length = 35;
+    const auto status = hp_status_token(registers);
+    const size_t prefix_size = sizeof(key) + (this->size_ == 0 ? 0 : 1);
+    // A long label must not discard the measurements or the raw status registers.
+    const bool fits =
+        status.size() <= max_status_length && this->size_ + prefix_size + status.size() <= MAX_STATE_LENGTH;
+    this->field(key, fits ? status : "see_raw", max_status_length);
   }
 
   std::string_view view() const {
