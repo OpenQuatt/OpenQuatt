@@ -110,7 +110,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Preserve the existing 121 B raw headroom.
     // Defrost recovery switch: +955 B raw / +271 B gzip versus dev 3d2ca639 (Node 24.14.1).
     // Outlook measurement progress and defrost context in NL and EN: +1,449 B raw / +444 B gzip versus dev 4446e139.
-    raw: 1_544_767,
+    // Force CM durations and confirmed readback: +2,758 B raw / +874 B gzip versus dev 21e901b9 (Node 24.14.1).
+    // Keep 161 B raw headroom and the existing relative gzip limit.
+    raw: 1_547_525,
     gzipBaselineCeiling: 408_085,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

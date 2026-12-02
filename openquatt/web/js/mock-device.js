@@ -2114,7 +2114,12 @@
     setEntity("select", "CM Override", {
       value: "Auto",
       state: "Auto",
-      option: ["Auto", "Force CM0", "Force CM1", "Force CM98"],
+      option: [
+        "Auto", "Force CM0", "Force CM1", "Force CM98",
+        "Force CM0 (10 min)", "Force CM1 (10 min)", "Force CM98 (10 min)",
+        "Force CM0 (2 h)", "Force CM1 (2 h)", "Force CM98 (2 h)",
+        "Force CM0 (until Auto)", "Force CM1 (until Auto)", "Force CM98 (until Auto)",
+      ],
     });
     setEntity("switch", "OpenQuatt Enabled", { value: true, state: true });
     setEntity("switch", "Power House - Defrost recovery", { value: false, state: "OFF" });
@@ -4109,7 +4114,7 @@
         "Force CM1": "CM1 - Circulation (override)",
         "Force CM98": "CM98 - Frost circulation (override)",
       };
-      setText("text_sensor", "Control Mode (Label)", labels[override] || override);
+      setText("text_sensor", "Control Mode (Label)", labels[override.split(" (", 1)[0]] || override);
     }
 
     syncOverviewTelemetry(single);

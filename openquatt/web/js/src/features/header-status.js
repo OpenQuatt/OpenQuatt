@@ -18,7 +18,8 @@ import { renderOduRuntimeFrequencyModal } from "./odu-runtime-frequency.js";
 import { renderOduSettingsModal } from "./odu-settings.js";
 import { renderApiSecurityModal, renderLoginModal } from "./security-access.js";
 import { getWebServerLogStatusLabel, renderWebServerLogsModal } from "./webserver-logs.js";
-import { getControlModeOverrideLabel, renderSettingsServiceTaskModal } from "../settings/service.js";
+import { getControlModeOverrideChoices, getControlModeOverrideLabel, getControlModeOverrideSummary } from "../core/control-mode-override.js";
+import { renderSettingsServiceTaskModal } from "../settings/service.js";
 import { renderCoolingScheduleSettingsFields } from "../settings/cooling.js";
 import { renderSilentSettingsFields } from "../settings/silent.js";
 import { renderSettingsBackupImportModal, renderSettingsBackupRestoreModal, renderSettingsHistoryStorageModal } from "../settings/storage.js";
@@ -55,27 +56,24 @@ import { render } from "../core/render-scheduler.js";
       getEntitySignatureFragment("projectVersionText"),
       getEntitySignatureFragment("releaseChannelText"),
       getEntitySignatureFragment("controlModeOverride"),
+      state.unconfirmedControlModeOverride,
       getConnectivityStatus(),
     ].join("|");
   }
 
   export function renderControlModeOverrideBanner() {
-    if (!hasEntity("controlModeOverride")) {
-      return "";
-    }
-    const value = String(getEntityValue("controlModeOverride") || "Auto");
-    if (value === "Auto") {
-      return "";
-    }
-    const busy = state.busyAction === "save-controlModeOverride";
+    const unconfirmed = state.unconfirmedControlModeOverride;
+    const value = getEntityValue("controlModeOverride") || "Auto";
+    if (!unconfirmed && (!hasEntity("controlModeOverride") || value === "Auto")) return "";
+    const busy = state.controlModeOverrideBusy;
     const feedbackMarkup = String(state.controlError || "").startsWith("CM Override")
       ? `<p class="oq-helper-error" role="alert">${escapeHtml(state.controlError)}</p>`
       : "";
     return `
       <aside class="oq-control-mode-override-banner" role="status" aria-live="polite">
         <div>
-          <span>${escapeHtml(t("header.testModeActive"))}</span>
-          <strong>${escapeHtml(getControlModeOverrideLabel(value))}</strong>
+          <span>${escapeHtml(t(unconfirmed ? "header.testModeUnconfirmed" : "header.testModeActive"))}</span>
+          <strong>${escapeHtml(getControlModeOverrideSummary(unconfirmed && unconfirmed !== "Auto" ? unconfirmed : value))}</strong>
           <p>${escapeHtml(t("header.overrideCopy"))}</p>
           ${feedbackMarkup}
         </div>
@@ -651,7 +649,11 @@ import { render } from "../core/render-scheduler.js";
 
     if (state.systemModal === "control-mode-override-confirm") {
       const option = String(state.pendingControlModeOverride || "");
-      const busy = state.busyAction === "save-controlModeOverride";
+      const choices = getControlModeOverrideChoices(option, state.entities.controlModeOverride);
+      const selected = state.pendingControlModeOverrideChoice;
+      const busy = state.controlModeOverrideBusy;
+      const canConfirm = !busy && !state.unconfirmedControlModeOverride && selected !== getEntityValue("controlModeOverride")
+        && choices.some(({ value }) => value === selected);
       return renderModalShell({
         modalId: "system",
         titleId: "oq-control-mode-override-modal-title",
@@ -661,10 +663,19 @@ import { render } from "../core/render-scheduler.js";
         closeLabel: t("system.overrideCloseLabel"),
         bodyMarkup: `
           <p class="oq-helper-modal-copy">${escapeHtml(t("system.overrideCopy"))}</p>
-          <p class="oq-settings-action-note oq-settings-action-note--warning">${escapeHtml(t("system.overrideWarnCopy"))}</p>
+          ${choices.length > 1 ? `
+            <label for="oq-control-mode-duration">${escapeHtml(t("system.overrideDurationLabel"))}</label>
+            <div class="oq-settings-control--select">
+              <select id="oq-control-mode-duration" class="oq-helper-select" data-oq-control-mode-duration ${busy ? "disabled" : ""}>
+                ${choices.some(({ value }) => value === selected) ? "" : `<option value="" selected disabled>${escapeHtml(t("common.unknown"))}</option>`}
+                ${choices.map(({ value, label }) => `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+              </select>
+              <span class="oq-settings-select-caret" aria-hidden="true"></span>
+            </div>` : ""}
+          <p class="oq-settings-action-note oq-settings-action-note--warning">${escapeHtml(t(choices.length > 1 ? "system.overrideWarnDuration" : "system.overrideWarnCopy"))}</p>
           <div class="oq-helper-modal-actions">
             <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal" ${busy ? "disabled" : ""}>${escapeHtml(t("common.cancel"))}</button>
-            <button class="oq-helper-button oq-helper-button--warning" type="button" data-oq-action="confirm-control-mode-override" ${busy ? "disabled" : ""}>${busy ? escapeHtml(t("system.overrideBusy")) : escapeHtml(t("system.overrideConfirm"))}</button>
+            <button class="oq-helper-button oq-helper-button--warning" type="button" data-oq-action="confirm-control-mode-override" ${canConfirm ? "" : "disabled"}>${busy ? escapeHtml(t("system.overrideBusy")) : escapeHtml(t("system.overrideConfirm"))}</button>
           </div>
         `,
       });
