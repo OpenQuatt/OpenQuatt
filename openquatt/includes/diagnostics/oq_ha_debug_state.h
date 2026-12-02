@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string_view>
@@ -147,7 +148,7 @@ std::string_view label(const Entity* entity) {
 }
 
 template <typename Receipt>
-float fresh(const Receipt& receipt, uint64_t now_ms, uint64_t max_age_ms) {
+float fresh(const Receipt& receipt, std::uint64_t now_ms, std::uint64_t max_age_ms) {
   return receipt.fresh(now_ms, max_age_ms) ? receipt.value : NAN;
 }
 
