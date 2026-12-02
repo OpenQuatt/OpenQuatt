@@ -1,4 +1,4 @@
-import { COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, SETTINGS_KEYS } from "./config.js";
+import { CHILL_STRUCTURE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, SETTINGS_KEYS } from "./config.js";
 import { getApiSecurityStatusSignature } from "../features/security-actions.js";
 import { state } from "./state.js";
 import { LEARNING_STORAGE_KEYS } from "./storage-history-keys.js";
@@ -48,6 +48,8 @@ export function getSettingsRenderSignature() {
     getEntitySignatureFragment("setupComplete"),
     ...SETTINGS_KEYS.map((key) => getEntitySignatureFragment(key)),
     ...(state.settingsGroup === "system" ? LEARNING_STORAGE_KEYS.map(getEntitySignatureFragment) : []),
+    // Chill structure keys drive the slot reveal and the add affordance.
+    ...CHILL_STRUCTURE_KEYS.map((key) => getEntitySignatureFragment(key)),
   ].join("|");
 }
 

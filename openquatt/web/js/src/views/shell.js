@@ -26,6 +26,7 @@ import { renderLearningView } from "./learning.js";
 import { renderControlReplayView } from "../features/control-replay-view.js";
 import { renderOverviewView, syncTechTooltipLayers } from "./heatpump.js";
 import { renderDiagnosisView, syncOverviewTrendInteractions } from "./overview.js";
+import { renderChillView } from "./chill.js";
 import { t } from "../i18n/index.js";
 
 const captureFocusedSettingsField = () => captureSettingsFocusContinuity(state.root, state.appView);
@@ -98,6 +99,8 @@ export function renderSettingsView() {
       ? renderChartsView()
       : state.appView === "learning"
       ? renderLearningView()
+      : state.appView === "chill"
+      ? renderChillView()
       : renderSettingsView();
   }
 

@@ -14,6 +14,7 @@ import { CHANGE_LOG_GROUP_ID, renderSettingsChangeLogSection } from "../features
 import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSelectControl } from "./controls.js";
 import { t } from "../i18n/index.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
+import { renderSettingsChillSection } from "./chill.js";
 import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
 import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
 import { renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
@@ -113,6 +114,8 @@ function syncFrequencyRangeControl(control) {
         ? [renderSettingsHeatingSection(), renderLearningSettingsLink()]
       : activeGroup === "cooling"
         ? [renderSettingsCoolingSection()]
+      : activeGroup === "chill"
+        ? [renderSettingsChillSection()]
       : activeGroup === CHANGE_LOG_GROUP_ID
         ? [renderSettingsChangeLogSection()]
       : activeGroup === "sharing"

@@ -1,0 +1,506 @@
+#pragma once
+
+#include <math.h>
+#include <stdint.h>
+
+// Coordination logic for one or more external Quatt Chill room units that share
+// the central-heating water loop with the heat pump(s). A Chill cools or heats its
+// room and uses the loop as heat sink/source. OpenQuatt is the master: it owns the
+// single system mode (heating and cooling are mutually exclusive in the
+// supervisory control-mode owner, which is the interlock this logic relies on)
+// and decides when each Chill may run.
+//
+// This header is pure decision logic with no ESPHome dependency, exercised by
+// tests/host/oq_chill_coordination_logic_test.cpp. It speaks only an abstract
+// command/status contract; the Chill's RS485/Modbus register protocol lives in
+// the separate Chill controller firmware and never appears here.
+
+namespace oq_chill {
+
+// System mode as owned by OpenQuatt's supervisory control. Heating and cooling
+// never run at once, so a Chill can never cool while the loop is heating.
+enum class SystemMode : uint8_t { OFF = 0, HEATING, COOLING };
+
+// Abstract command carried over the link to a Chill controller.
+enum class CommandMode : uint8_t { OFF = 0, COOL, HEAT };
+
+// Operator override. AUTO lets the unit cool on its own thermostat when the heat
+// pump(s) can support it (and heat-assist when enabled); the others force a mode but
+// stay subject to the shared-loop interlock and the loop-temperature limits.
+enum class ManualMode : uint8_t { AUTO = 0, OFF, COOL, HEAT };
+
+inline const char* command_mode_name(CommandMode mode) {
+  switch (mode) {
+    case CommandMode::COOL:
+      return "cool";
+    case CommandMode::HEAT:
+      return "heat";
+    case CommandMode::OFF:
+    default:
+      return "off";
+  }
+}
+
+// What a Chill controller reports back. link_valid is true only while fresh,
+// authenticated status keeps arriving (oq_chill_link::master_link_state), so a
+// stale or unverified link presents as link_valid == false and the unit fails closed.
+struct ChillStatus {
+  bool link_valid = false;
+  CommandMode active_mode = CommandMode::OFF;
+  float water_out_c = NAN;
+  // The loop water as it enters the unit; NAN when the controller does not report it.
+  float water_in_c = NAN;
+  // Water flows through the unit (its flow switch). The Chill's own pump only runs
+  // once the unit is active and the Chill itself waits for flow before starting its
+  // compressor (and raises a fault when flow fails), so OpenQuatt never gates the
+  // start on it. It does tell whether water_out_c sees the loop (see update_flow_settle).
+  bool flow_ok = false;
+  bool fault = false;
+  // The unit's compressor runs: it moves heat into the loop (cooling) or out of it
+  // (heating). Its own thermostat and protections decide that, not OpenQuatt.
+  bool running = false;
+};
+
+// Re-enable margin after a water-temperature limit stopped a unit, so it does not
+// cycle on the boundary (the Chill's compressor has minimum on/off times).
+constexpr float kWaterLimitResumeMarginC = 2.0f;
+
+// Heating also stops once the water leaving the unit gets this cold, whatever the heating
+// limit is set to: the heating limit watches the loop water entering the unit, and the drop
+// across the unit grows as its pump slows down. This keeps the outlet where the lowest
+// heating limit used to hold it, clear of freezing in the unit's heat exchanger.
+constexpr float kHeatingWaterOutFloorC = 5.0f;
+
+// Which reading guards the loop limits. The unit's own water-out sensor only sees the
+// loop once water has flowed through it for a while: its pump runs only while the unit
+// is active, standing water in an idle unit drifts to the room temperature, and the
+// first readings after the pump starts still show that standing water. OpenQuatt's own
+// supply temperature only sees the loop while the loop circulates past it.
+constexpr uint32_t kWaterSettleMs = 60000;     // continuous flow before the unit's reading counts
+constexpr uint32_t kFlowGraceMs = 15000;       // a settled unit rides out flow-switch dropouts this short
+constexpr float kLoopCirculatingLph = 150.0f;  // loop flow before OpenQuatt's supply reading counts
+// While nothing circulates, the last circulating supply reading still stands for the loop
+// this long (a loop left hot by heating stays hot for a while).
+constexpr uint32_t kLoopMemoryMs = 7200000;
+// A unit stopped by a limit gets a fresh trial after this long, so a loop that nothing
+// circulates (no reading improves) cannot keep it off for good.
+constexpr uint32_t kLimitRetryMs = 1800000;
+
+// Continuous-flow tracker for one unit (kept by the caller between decisions).
+struct FlowSettle {
+  bool flowing = false;
+  bool settled = false;
+  uint32_t since_ms = 0;
+  uint32_t last_flow_ms = 0;
+};
+
+// True once the unit's flow has been on for kWaterSettleMs without a break; a settled unit
+// stays settled through a flow-switch dropout shorter than kFlowGraceMs.
+inline bool update_flow_settle(FlowSettle& state, bool flow_ok, uint32_t now_ms) {
+  if (!flow_ok) {
+    if (state.settled && static_cast<uint32_t>(now_ms - state.last_flow_ms) < kFlowGraceMs) return true;
+    state = FlowSettle{};
+    return false;
+  }
+  if (!state.flowing) {
+    state.flowing = true;
+    state.since_ms = now_ms;
+  }
+  state.last_flow_ms = now_ms;
+  if (!state.settled && static_cast<uint32_t>(now_ms - state.since_ms) >= kWaterSettleMs) state.settled = true;
+  return state.settled;
+}
+
+// OpenQuatt's loop reading, shared by every unit (kept by the caller between decisions).
+struct LoopMemory {
+  bool valid = false;
+  bool live = false;  // the value comes from this update, not from memory
+  float c = NAN;
+  uint32_t ms = 0;
+};
+
+// The supply reading while the loop circulates past OpenQuatt's sensor; while nothing
+// circulates, the last such reading for kLoopMemoryMs; NAN otherwise.
+inline float update_loop_memory(LoopMemory& memory, float supply_c, float flow_lph, uint32_t now_ms) {
+  if (isfinite(supply_c) && isfinite(flow_lph) && flow_lph >= kLoopCirculatingLph) {
+    memory = LoopMemory{true, true, supply_c, now_ms};
+  } else if (memory.valid && static_cast<uint32_t>(now_ms - memory.ms) >= kLoopMemoryMs) {
+    memory = LoopMemory{};
+  } else {
+    memory.live = false;
+  }
+  return memory.valid ? memory.c : NAN;
+}
+
+// Loop reading for heating support. OpenQuatt's supply sensor only sees the loop while its own
+// pump circulates; while that stands still (CM0) a heating Chill keeps drawing heat from the
+// loop unseen. So: OpenQuatt's supply while its flow is live, else the coldest water entering a
+// usable heating unit whose flow has settled (live loop water), else the supply as it reads.
+// Without a supply reading at all there is no reading: the unit's water-in only stands in for a
+// supply that is known but standing still, never for a missing sensor.
+struct SupportLoopReading {
+  float c = NAN;
+  bool from_unit = false;  // a unit's water-in in a still loop (no heat pump lift in it)
+};
+
+inline SupportLoopReading support_loop_reading(bool loop_live, float supply_c, float coldest_unit_water_in_c) {
+  if (!isfinite(supply_c)) return {};
+  if (loop_live) return {supply_c, false};
+  if (isfinite(coldest_unit_water_in_c)) return {coldest_unit_water_in_c, true};
+  return {supply_c, false};
+}
+
+// What a water limit remembers between decisions (kept by the caller).
+struct LimitMemory {
+  bool latched = false;
+  CommandMode mode = CommandMode::OFF;  // the mode the limit stopped; a latch only holds that mode
+  bool unknown = false;                 // stopped for a missing reading: only the retry clears it
+  float reference_c = NAN;              // loop reading when the unit's own reading stopped it (NAN: on the loop)
+  uint32_t since_ms = 0;                // when the limit first stopped the unit
+};
+
+// Per-unit configuration and loop-protection limits. Users may run several
+// Chills, so every unit carries its own configuration slot.
+struct ChillConfig {
+  bool enabled = false;
+  bool heat_assist = false;  // reversible Chill may assist heating when allowed
+  float cooling_setpoint_c = NAN;
+  float heating_setpoint_c = NAN;
+  // The Chill is a room unit that uses the shared loop as its heat sink/source:
+  // cooling rejects room heat into the loop, heating extracts heat from it. So
+  // cooling stops when the loop gets too warm, heating when it gets too cold.
+  float water_min_c = 15.0f;  // heating stops once the water entering the unit is this cold
+  float water_max_c = 35.0f;  // cooling stops once the water leaving the unit is this warm
+};
+
+struct ChillInputs {
+  bool support_enabled = true;  // master switch: off keeps every Chill off, manual or not
+  SystemMode system_mode = SystemMode::OFF;
+  ManualMode manual_mode = ManualMode::AUTO;
+  // The heat pump(s) can cool the loop for a Chill: cooling is switched on and its
+  // safety floor (dew point) is known. AUTO only lets a Chill cool when this holds.
+  bool cooling_support_available = false;
+  // OpenQuatt wants to heat the house. Heating has priority over Chill cooling: a
+  // cooling Chill would fight the heating and its support request would hold it off.
+  // Only visible while the loop does not cool (cooling replaces the heat request).
+  bool heating_request = false;
+  // OpenQuatt's room is below its setpoint (see update_house_cold). Stands in for the
+  // heat request while the loop cools: AUTO does not cool for this unit then.
+  bool house_cold = false;
+  // This unit cooled with its compressor on a short while ago. Only then is a loop that
+  // is too warm its own doing and a reason to ask the heat pump(s) for support.
+  bool cooled_recently = false;
+  // This unit heated with its compressor on a short while ago. Its draw on the loop then
+  // still counts for heating support, so the heat pump does not follow every start and
+  // stop of the unit's own compressor.
+  bool heated_recently = false;
+  bool heating_demand = false;  // heat-assist: the house strategy asks for heat
+  uint32_t now_ms = 0;
+  LimitMemory limit;  // the previous decisions' water-limit state (hysteresis)
+  // The unit's flow has been on for kWaterSettleMs without a break (update_flow_settle):
+  // only then does its own water-out reading show the loop.
+  bool water_settled = false;
+  // OpenQuatt's loop reading (update_loop_memory): NAN when it does not know the loop;
+  // loop_live when it is a current reading rather than a remembered one.
+  float loop_c = NAN;
+  bool loop_live = false;
+  ChillStatus status;
+  ChillConfig config;
+};
+
+enum class WaterSource : uint8_t { NONE = 0, UNIT, LOOP };
+
+struct WaterReading {
+  WaterSource source = WaterSource::NONE;
+  float c = NAN;
+};
+
+inline WaterReading loop_water(const ChillInputs& in) {
+  if (isfinite(in.loop_c)) return {WaterSource::LOOP, in.loop_c};
+  return {};
+}
+
+// The reading that guards a unit's loop limit for a mode. Once its flow has settled, the unit's
+// own reading: heating watches the loop water entering the unit (water-in, independent of the
+// unit's pump speed; water-out, its coldest point, from a controller that does not report
+// water-in), cooling the water leaving it (its warmest point). Water-out must be known either
+// way (heating also guards it against freezing): a missing one stays missing and fails closed.
+// Before that, OpenQuatt's loop reading, else none.
+inline WaterReading limit_water(const ChillInputs& in, CommandMode mode) {
+  if (in.water_settled) {
+    if (mode == CommandMode::HEAT && isfinite(in.status.water_in_c) && isfinite(in.status.water_out_c))
+      return {WaterSource::UNIT, in.status.water_in_c};
+    return {WaterSource::UNIT, in.status.water_out_c};
+  }
+  return loop_water(in);
+}
+
+struct ChillCommand {
+  CommandMode mode = CommandMode::OFF;
+  float setpoint_c = NAN;
+  bool enable = false;
+};
+
+struct ChillDecision {
+  ChillCommand command;
+  bool usable = false;
+  bool blocked_by_fault = false;
+  bool blocked_by_limit = false;           // either limit (see limit_next)
+  bool blocked_by_water_too_warm = false;  // cooling: the loop cannot take more heat
+  bool blocked_by_water_too_cold = false;  // heating: the loop cannot give more heat
+  bool blocked_by_unknown_water = false;   // no valid water reading: limits cannot be checked
+  // The heat pump(s) should cool the loop for this unit: it is cooling with its
+  // compressor on (rejecting room heat into the loop), or it wants to cool but the
+  // loop is too warm. Mirrors how the unit loads the shared loop.
+  bool wants_cooling_support = false;
+  // The unit is set to heat (running or not, also while the loop is too cold). Heating
+  // support keeps the loop warm enough while any unit is.
+  bool heating_mode = false;
+  // The unit draws heat from the loop: it heats with its compressor on (or did so
+  // recently), or it wants to heat but the loop is too cold. Feed-forward for support.
+  bool wants_heating_support = false;
+  // Water-limit state for the next decision: set by a water limit, cleared once the unit
+  // may run again, kept through ticks that are off for other reasons.
+  LimitMemory limit_next;
+};
+
+// A Chill is usable only when it is configured, its link is fresh and it reports
+// no fault. Anything short of that keeps the command OFF.
+inline bool usable(const ChillConfig& config, const ChillStatus& status) {
+  return config.enabled && status.link_valid && !status.fault;
+}
+
+// Decide one Chill's command. Fail closed: any doubt leaves the unit OFF.
+inline ChillDecision coordinate_one(const ChillInputs& in) {
+  ChillDecision decision;
+  decision.limit_next = in.limit;  // an unusable tick (link blip, fault) keeps it
+  decision.usable = in.support_enabled && usable(in.config, in.status);
+  const bool reporting = in.config.enabled && in.status.link_valid;
+  decision.blocked_by_fault = reporting && in.status.fault;
+  if (!decision.usable) return decision;
+
+  // Resolve the wanted action from the manual override, else from the system mode.
+  CommandMode wanted = CommandMode::OFF;
+  float setpoint = NAN;
+  switch (in.manual_mode) {
+    case ManualMode::OFF:
+      break;
+    case ManualMode::COOL:
+      // Manual cooling is blocked while the loop heats or the house asks for heat
+      // (interlock). It does not need heat-pump support: the water limit and the
+      // unit's own protections stop it when the loop gets too warm.
+      if (in.system_mode != SystemMode::HEATING && !in.heating_request) {
+        wanted = CommandMode::COOL;
+        setpoint = in.config.cooling_setpoint_c;
+      }
+      break;
+    case ManualMode::HEAT:
+      if (in.system_mode != SystemMode::COOLING) {
+        wanted = CommandMode::HEAT;
+        setpoint = in.config.heating_setpoint_c;
+      }
+      break;
+    case ManualMode::AUTO:
+    default:
+      // The unit cools on its own room thermostat whenever the heat pump(s) can
+      // carry its heat away and the house does not need heating.
+      if (in.cooling_support_available && in.system_mode != SystemMode::HEATING && !in.heating_request &&
+          !in.house_cold) {
+        wanted = CommandMode::COOL;
+        setpoint = in.config.cooling_setpoint_c;
+      } else if (in.system_mode == SystemMode::HEATING && in.config.heat_assist && in.heating_demand) {
+        wanted = CommandMode::HEAT;
+        setpoint = in.config.heating_setpoint_c;
+      }
+      break;
+  }
+  if (!isfinite(setpoint)) wanted = CommandMode::OFF;
+  const bool wants_heat = wanted == CommandMode::HEAT;
+
+  // Loop-temperature limits (limit_water picks the reading). Fail closed on the boundary
+  // and on a missing reading from a unit whose flow settled. With no reading at all (the
+  // unit idle and OpenQuatt not knowing the loop) a unit that no limit stopped may start:
+  // its own reading takes over once its flow settles. A stopped unit resumes only on a
+  // current loop reading, back inside by a margin; after a stop on its own reading, the loop
+  // reading must also have moved that margin since. Only the retry clears a missing-reading stop.
+  if (wanted != CommandMode::OFF) {
+    const LimitMemory& memory = in.limit;
+    const bool retry_due = memory.latched && static_cast<uint32_t>(in.now_ms - memory.since_ms) >= kLimitRetryMs;
+    const bool latched = memory.latched && memory.mode == wanted && !retry_due;
+    WaterReading water = limit_water(in, wanted);
+    // A stopped unit's own reading (pump overrun, compressor no longer working the water)
+    // says nothing about whether it may run again, and a remembered loop reading may predate
+    // the stop: it waits for support to circulate the loop past OpenQuatt, or for the retry.
+    if (latched) water = in.loop_live ? loop_water(in) : WaterReading{};
+    const bool cooling = wanted == CommandMode::COOL;
+    bool blocked = false;
+    bool unknown = false;
+    if (latched && memory.unknown) {
+      unknown = true;
+    } else if (water.source == WaterSource::NONE) {
+      blocked = latched;  // wait for a reading: support or the retry brings one
+    } else if (!isfinite(water.c)) {
+      unknown = true;
+    } else {
+      const float margin = latched ? kWaterLimitResumeMarginC : 0.0f;
+      blocked = cooling ? water.c >= in.config.water_max_c - margin : water.c <= in.config.water_min_c + margin;
+      // A running heating unit: its outlet must stay clear of freezing as well.
+      if (!blocked && !cooling && water.source == WaterSource::UNIT && isfinite(in.status.water_out_c))
+        blocked = in.status.water_out_c <= kHeatingWaterOutFloorC;
+      if (!blocked && latched && isfinite(memory.reference_c)) {
+        blocked = cooling ? water.c > memory.reference_c - kWaterLimitResumeMarginC
+                          : water.c < memory.reference_c + kWaterLimitResumeMarginC;
+      }
+    }
+    decision.blocked_by_unknown_water = unknown;
+    if (blocked) {
+      decision.blocked_by_water_too_warm = cooling;
+      decision.blocked_by_water_too_cold = !cooling;
+    }
+    if (blocked || unknown) {
+      LimitMemory next = memory;
+      if (!latched) {
+        next.latched = true;
+        next.mode = wanted;
+        next.unknown = unknown;
+        next.since_ms = in.now_ms;
+        // A stop on the unit's own reading is judged later against the current loop reading
+        // (a remembered one may be hours old and out of reach for heating support).
+        next.reference_c = water.source == WaterSource::UNIT && in.loop_live ? in.loop_c : NAN;
+      }
+      decision.limit_next = next;
+      wanted = CommandMode::OFF;
+    } else {
+      decision.limit_next = LimitMemory{};  // may run: the limit is cleared
+    }
+  }
+  decision.blocked_by_limit = decision.blocked_by_water_too_warm || decision.blocked_by_water_too_cold;
+
+  if (wanted != CommandMode::OFF) {
+    decision.command = {wanted, setpoint, true};
+  }
+  const bool cooling_now =
+      decision.command.mode == CommandMode::COOL && in.status.running && in.status.active_mode == CommandMode::COOL;
+  decision.wants_cooling_support = cooling_now || (decision.blocked_by_water_too_warm && in.cooled_recently);
+  decision.heating_mode = wants_heat && !decision.blocked_by_unknown_water;
+  const bool heating_now =
+      decision.command.mode == CommandMode::HEAT && in.status.running && in.status.active_mode == CommandMode::HEAT;
+  decision.wants_heating_support = heating_now || (decision.command.mode == CommandMode::HEAT && in.heated_recently) ||
+                                   decision.blocked_by_water_too_cold;
+  return decision;
+}
+
+// A unit that cooled within this window may still ask for support when the loop is too warm.
+constexpr uint32_t kCooledRecentlyMs = 600000;
+
+// A unit that heated within this window still counts as drawing heat from the loop.
+constexpr uint32_t kHeatedRecentlyMs = 180000;
+
+// OpenQuatt's room counts as cold below its setpoint by this margin, and stays cold until it
+// is back at the setpoint. While the loop cools the heat request is not computed, so this is
+// what lets heating win back from a Chill's support request (and the hysteresis keeps the
+// heat pump from flipping between heating and cooling).
+constexpr float kHouseColdMarginC = 0.5f;
+
+inline bool update_house_cold(bool& latched, bool room_valid, float room_c, float setpoint_c) {
+  if (!room_valid || !isfinite(room_c) || !isfinite(setpoint_c)) {
+    latched = false;  // unknown: the caller withholds support without a valid room reading
+    return false;
+  }
+  if (room_c < setpoint_c - kHouseColdMarginC)
+    latched = true;
+  else if (room_c >= setpoint_c)
+    latched = false;
+  return latched;
+}
+
+// Cooling support for the heat pump(s), shared by every Chill. Raised as soon as a
+// unit wants it; released only after no unit has wanted it for a while, so a Chill
+// compressor cycling on its own thermostat does not start and stop the heat pump
+// each time. A veto (Chill support off, house heating requested or house cold, heat-pump
+// cooling unavailable) drops it at once: heating keeps priority.
+constexpr uint32_t kCoolingSupportReleaseMs = 180000;
+
+struct SupportRequest {
+  bool active = false;
+  uint32_t last_wanted_ms = 0;
+};
+
+inline bool update_cooling_support(SupportRequest& state, bool wanted, bool veto, uint32_t now_ms) {
+  if (veto) {
+    state.active = false;
+    return false;
+  }
+  if (wanted) {
+    state.active = true;
+    state.last_wanted_ms = now_ms;
+  } else if (state.active && static_cast<uint32_t>(now_ms - state.last_wanted_ms) >= kCoolingSupportReleaseMs) {
+    state.active = false;
+  }
+  return state.active;
+}
+
+// Fleet roll-up across every configured Chill, for status and dispatch overview.
+struct FleetStatus {
+  uint8_t configured = 0;
+  uint8_t usable = 0;
+  uint8_t cooling = 0;
+  uint8_t heating = 0;
+  uint8_t faulted = 0;
+  bool any_usable = false;
+};
+
+// Fold one unit into the fleet roll-up. Call once per configured slot.
+inline void fleet_observe(FleetStatus& fleet, const ChillInputs& in) {
+  if (in.config.enabled) fleet.configured++;
+  if (in.config.enabled && in.status.link_valid && in.status.fault) fleet.faulted++;
+  if (usable(in.config, in.status)) {
+    fleet.usable++;
+    fleet.any_usable = true;
+  }
+  if (in.status.active_mode == CommandMode::COOL) fleet.cooling++;
+  if (in.status.active_mode == CommandMode::HEAT) fleet.heating++;
+}
+
+// Why the heat pump(s) run while Chills are active, for the overview. Status only: it
+// steers nothing. CHILL_ONLY: the heat pumps run for the Chills alone (heating support
+// without house demand, or cooling support without the house's own cooling request).
+// WITH_HOUSE: they run for the house while a Chill heats or cools along. A heat pump that
+// runs for neither (a minimum-runtime tail, a manual service request) shows NONE.
+enum class HeatPumpHelp : uint8_t { NONE = 0, CHILL_ONLY, WITH_HOUSE };
+
+struct HeatPumpHelpInput {
+  bool support_enabled = false;      // Chill support switched on
+  bool heat_pump_running = false;    // a heat pump has a request after every gate
+  bool loop_cooling = false;         // the loop cools (else it heats or idles)
+  bool heating_for_support = false;  // the heating request runs for heating support alone
+  bool house_heating = false;        // the house's own heat request
+  bool cooling_support = false;      // the Chills' cooling-support request is on
+  bool house_cooling = false;        // the house's own cooling request (without support)
+  uint8_t heating_units = 0;         // Chills that report heating
+  uint8_t cooling_units = 0;         // Chills that report cooling
+};
+
+inline HeatPumpHelp heat_pump_help(const HeatPumpHelpInput& in) {
+  if (!in.support_enabled || !in.heat_pump_running) return HeatPumpHelp::NONE;
+  if (in.loop_cooling) {
+    if (in.cooling_support && !in.house_cooling) return HeatPumpHelp::CHILL_ONLY;
+    return in.house_cooling && in.cooling_units > 0 ? HeatPumpHelp::WITH_HOUSE : HeatPumpHelp::NONE;
+  }
+  if (in.heating_for_support) return HeatPumpHelp::CHILL_ONLY;
+  return in.house_heating && in.heating_units > 0 ? HeatPumpHelp::WITH_HOUSE : HeatPumpHelp::NONE;
+}
+
+// Published values (wire strings the web app compares against; never translated).
+inline const char* heat_pump_help_name(HeatPumpHelp help) {
+  switch (help) {
+    case HeatPumpHelp::CHILL_ONLY:
+      return "alleen chill";
+    case HeatPumpHelp::WITH_HOUSE:
+      return "met huis";
+    default:
+      return "geen";
+  }
+}
+
+}  // namespace oq_chill
