@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 test("Results, Diagnose and Energy share one Verbruik tab in the top navigation", () => {
-  assert.deepEqual(APP_NAV_ITEMS.map((item) => item.id), ["overview", "charts", "learning", "control", "settings"]);
+  assert.deepEqual(APP_NAV_ITEMS.map((item) => item.id), ["overview", "charts", "learning", "control", "chill", "settings"]);
   assert.deepEqual(APP_NAV_ITEMS.find((item) => item.id === "charts").views, ["results", "diagnosis", "energy"]);
   const markup = renderAppNav();
   assert.doesNotMatch(markup, /<span>Energie<\/span>|<span>Resultaten<\/span>|<span>Diagnose<\/span>/);

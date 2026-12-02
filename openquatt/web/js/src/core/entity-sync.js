@@ -3,10 +3,10 @@ import { syncPerformanceTelemetryPrompt } from "../features/performance-telemetr
 import { AUTOMATIC_FREQUENCY_TABLE_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
 import { t } from "../i18n/index.js";
-import { getSetupCompleteState, isTrendHistoryEnabled, renderAppSummary } from "./app-shared.js";
-import { AUX_RELAY_SETTING_KEYS, AUX_RELAY_STATE_KEYS, BOILER_DIAGNOSTIC_KEYS, BOILER_SETTING_KEYS, BOILER_SUPPORT_SWITCHING_KEYS, BULK_POLL_INTERVAL_MS, CIC_COMPATIBILITY_KEYS, CIC_POLLING_DIAGNOSTIC_KEYS, CIC_POLLING_SETTING_KEYS, COMMISSIONING_STATE_KEYS, COMPRESSOR_SETTING_KEYS, CONNECTIVITY_PROBE_SUCCESS_TTL_MS, CONNECTIVITY_PROBE_TIMEOUT_MS, CONTROL_REPLAY_STATE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, COOLING_SCHEDULE_VALID_KEY, COOLING_SETTING_KEYS, CURVE_POINTS, CURVE_SETTING_KEYS, ENTITY_DEFS, ENTITY_REFRESH_CONCURRENCY, FAST_OVERVIEW_KEYS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, FIRMWARE_ENTITY_KEYS, FIRMWARE_MODAL_KEYS, FLOW_SETTING_KEYS, FLOW_TUNING_KEYS, FREQUENCY_CAP_KEYS, FREQUENCY_EXCLUSION_STATE_KEYS, HEADER_ENTITY_KEYS, HIDDEN_POLL_INTERVAL_MS, INSTALLATION_MONITORING_STATE_KEYS, LIMIT_KEYS, OPENTHERM_DIAGNOSTIC_KEYS, OPENTHERM_SETTING_KEYS, OTB_DIAGNOSTIC_KEYS, OVERVIEW_ENERGY_COLUMN_CONFIGS, OVERVIEW_KEYS, OVERVIEW_METADATA_KEYS, POWER_HOUSE_KEYS, QUICK_START_FLOW_SOURCE_KEYS, QUICK_START_THERMOSTAT_SOURCE_KEYS, SENSOR_CALIBRATION_KEYS, SENSOR_CALIBRATION_STATE_KEYS, SENSOR_SELECTION_KEYS, SENSOR_SELECTION_STATE_KEYS, SERVICE_CONTROL_KEYS, SERVICE_STATUS_ENTITY_KEYS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS, SETTINGS_KEYS, SILENT_SETTING_KEYS, STATIC_POLL_INTERVAL_MS, WARMUP_SETTING_KEYS, WARMUP_STATE_KEYS } from "./config.js";
+import { getSetupCompleteState, isChillConfigured, isChillViewAllowed, isEntityActive, isTrendHistoryEnabled, renderAppSummary } from "./app-shared.js";
+import { AUX_RELAY_SETTING_KEYS, AUX_RELAY_STATE_KEYS, BOILER_DIAGNOSTIC_KEYS, BOILER_SETTING_KEYS, BOILER_SUPPORT_SWITCHING_KEYS, BULK_POLL_INTERVAL_MS, CHILL_MASTER_KEY, CHILL_PRIME_KEYS, CHILL_SETTINGS_KEYS, CHILL_SLOT_CONFIGS, CHILL_VIEW_KEYS, CIC_COMPATIBILITY_KEYS, CIC_POLLING_DIAGNOSTIC_KEYS, CIC_POLLING_SETTING_KEYS, COMMISSIONING_STATE_KEYS, COMPRESSOR_SETTING_KEYS, CONNECTIVITY_PROBE_SUCCESS_TTL_MS, CONNECTIVITY_PROBE_TIMEOUT_MS, CONTROL_REPLAY_STATE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, COOLING_SCHEDULE_VALID_KEY, COOLING_SETTING_KEYS, CURVE_POINTS, CURVE_SETTING_KEYS, ENTITY_DEFS, ENTITY_REFRESH_CONCURRENCY, FAST_OVERVIEW_KEYS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, FIRMWARE_ENTITY_KEYS, FIRMWARE_MODAL_KEYS, FLOW_SETTING_KEYS, FLOW_TUNING_KEYS, FREQUENCY_CAP_KEYS, FREQUENCY_EXCLUSION_STATE_KEYS, HEADER_ENTITY_KEYS, HIDDEN_POLL_INTERVAL_MS, INSTALLATION_MONITORING_STATE_KEYS, LIMIT_KEYS, OPENTHERM_DIAGNOSTIC_KEYS, OPENTHERM_SETTING_KEYS, OTB_DIAGNOSTIC_KEYS, OVERVIEW_ENERGY_COLUMN_CONFIGS, OVERVIEW_KEYS, OVERVIEW_METADATA_KEYS, POWER_HOUSE_KEYS, QUICK_START_FLOW_SOURCE_KEYS, QUICK_START_THERMOSTAT_SOURCE_KEYS, SENSOR_CALIBRATION_KEYS, SENSOR_CALIBRATION_STATE_KEYS, SENSOR_SELECTION_KEYS, SENSOR_SELECTION_STATE_KEYS, SERVICE_CONTROL_KEYS, SERVICE_STATUS_ENTITY_KEYS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS, SETTINGS_KEYS, SILENT_SETTING_KEYS, STATIC_POLL_INTERVAL_MS, WARMUP_SETTING_KEYS, WARMUP_STATE_KEYS } from "./config.js";
 import { buildEntityPath, isCurveMode } from "./domain-helpers.js";
-import { getEntityValue, parseLooseNumber } from "./entity-store.js";
+import { getEntityValue, hasEntity, parseLooseNumber } from "./entity-store.js";
 import { invalidateHouseLearningShadow, state } from "./state.js";
 import { updateWebServerLogState } from "./feature-state.js";
 import { getDefaultAppView, getUrlAppView, setAppView } from "./navigation.js";
@@ -233,6 +233,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
     backup: [],
     changes: [],
     sharing: ["setupComplete", "usageTelemetryEnabled", "usageTelemetryChoiceConfigured", "usageTelemetryInstallationId", "performanceTelemetryEnabled"],
+    chill: [CHILL_MASTER_KEY, "chillEnabled1", "chillEnabled2"],
   };
 
   export const SETTINGS_GROUP_KEY_MAP = {
@@ -356,6 +357,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "performanceTelemetryEnabled",
     ],
     changes: [],
+    chill: [...CHILL_SETTINGS_KEYS],
   };
 
   export function getSettingsRefreshKeys() {
@@ -423,7 +425,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
   export const OVERVIEW_BULK_FOLLOWUP_DELAY_MS = 3500;
 
   export function getPrimeBaseKeys() {
-    return ["setupComplete", "strategy", "usageTelemetryEnabled", "usageTelemetryChoiceConfigured", ...HEADER_ENTITY_KEYS];
+    return ["setupComplete", "strategy", "usageTelemetryEnabled", "usageTelemetryChoiceConfigured", ...HEADER_ENTITY_KEYS, ...CHILL_PRIME_KEYS];
   }
 
   export function getEnergyViewEntityKeys() {
@@ -462,6 +464,19 @@ import { fetchWithTimeout } from "./browser-utils.js";
       ...(forceFast || !includeBulk ? FAST_OVERVIEW_KEYS : OVERVIEW_KEYS),
       ...(view === "control" ? CONTROL_REPLAY_STATE_KEYS : []),
       ...(view === "diagnosis" ? TREND_HISTORY_VIEW_KEYS : []),
+      ...(view === "overview" ? getOverviewChillKeys(includeBulk) : []),
+    ])];
+  }
+
+  // The overview's Chill line, only once a Chill is configured: the help status and each enabled
+  // unit's command on every sync; whether a slot is enabled, its name, target and readings (room
+  // temperature) once and then with the bulk sync.
+  export function getOverviewChillKeys(includeBulk = false) {
+    if (!isChillConfigured()) return [];
+    const slow = (key) => (includeBulk || !hasEntity(key) ? [key] : []);
+    return ["chillHeatPumpHelp", ...CHILL_SLOT_CONFIGS.flatMap(({ keys }) => [
+      ...slow(keys.enabled),
+      ...(isEntityActive(keys.enabled) ? [keys.command, ...slow(keys.label), ...slow(keys.setpoint), ...slow(keys.telemetry)] : []),
     ])];
   }
 
@@ -1254,6 +1269,9 @@ import { fetchWithTimeout } from "./browser-utils.js";
     if (state.appView === "diagnosis" && !isTrendHistoryEnabled()) {
       setAppView(getDefaultAppView(), { syncMode: "replace", forceSync: true });
     }
+    if (state.appView === "chill" && !isChillViewAllowed()) {
+      setAppView(getDefaultAppView(), { syncMode: "replace", forceSync: true });
+    }
     if (!state.appView) {
       setAppView(getUrlAppView() || getDefaultAppView(), { syncMode: "replace", forceSync: true });
     }
@@ -1278,6 +1296,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
     if (state.appView === "overview" || state.appView === "diagnosis") {
       return getOverviewLikeHydrationKeys(state.appView, { forceFast: true });
     }
+    if (state.appView === "chill") return [...new Set([...base, ...CHILL_VIEW_KEYS])];
     return [...new Set(base)];
   }
 
@@ -1289,6 +1308,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
         ? [...new Set([...getOverviewLikeHydrationKeys(state.appView, { includeBulk: true }), ...FIRMWARE_ENTITY_KEYS])]
         : state.appView === "energy" || state.appView === "results"
         ? [...new Set([...getOverviewLikeHydrationKeys(state.appView, { forceFast: true }), ...FIRMWARE_ENTITY_KEYS])]
+        : state.appView === "chill"
+        ? [...new Set([...getPrimeBaseKeys(), ...CHILL_VIEW_KEYS])]
         : [...new Set(["setupComplete", "strategy", ...HEADER_ENTITY_KEYS])];
     return fullKeys.filter((key) => !initial.has(key));
   }
@@ -1298,6 +1319,13 @@ import { fetchWithTimeout } from "./browser-utils.js";
       return true;
     }
     return (now - Number(state.lastBulkEntitySyncAt || 0)) >= BULK_POLL_INTERVAL_MS;
+  }
+
+  // The Chill tab polls state only; its sliders need min/max/unit once, which later
+  // state-only merges keep.
+  export function isChillNumberMetadataMissing() {
+    return CHILL_SLOT_CONFIGS.some((panel) => state.entities[panel.keys.setpoint]
+      && state.entities[panel.keys.setpoint].min_value === undefined);
   }
 
   export async function syncEntities(options = {}) {
@@ -1385,6 +1413,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
             ...usageTelemetryPreviewKeys,
             ...staticKeys,
           ])]
+      : appView === "chill"
+        ? [...new Set([...getPrimeBaseKeys(), ...CHILL_VIEW_KEYS, ...staticKeys])]
         : isBulkDue
           ? [
               "setupComplete",
@@ -1417,7 +1447,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         }
         return;
       }
-      await refreshEntities([...new Set([...keys, ...(state.ota.wait || state.restartRefresh.wait ? ["uptime", "projectVersionText"] : []), ...quickStartSetupKeys, ...quickStartFlowSourceKeys, ...quickStartThermostatSourceKeys, ...quickStartGenerationKeys])], isPrefetchOverview ? "state" : appView === "settings" || quickStartSetupKeys.length ? "all" : "state", {
+      await refreshEntities([...new Set([...keys, ...(state.ota.wait || state.restartRefresh.wait ? ["uptime", "projectVersionText"] : []), ...quickStartSetupKeys, ...quickStartFlowSourceKeys, ...quickStartThermostatSourceKeys, ...quickStartGenerationKeys])], isPrefetchOverview ? "state" : appView === "settings" || quickStartSetupKeys.length || (appView === "chill" && isChillNumberMetadataMissing()) ? "all" : "state", {
         concurrency: forceFast && isOverviewLike ? FAST_VIEW_ENTITY_REFRESH_CONCURRENCY : ENTITY_REFRESH_CONCURRENCY,
       });
       state.lastFastEntitySyncAt = Date.now();

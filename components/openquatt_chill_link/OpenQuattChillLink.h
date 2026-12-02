@@ -1,0 +1,163 @@
+#pragma once
+
+#include <memory>
+
+#include "esphome/core/component.h"
+#include "esphome/core/preferences.h"
+#include "esphome/components/binary_sensor/binary_sensor.h"
+#include "esphome/components/select/select.h"
+#include "esphome/components/sensor/sensor.h"
+#include "esphome/components/socket/socket.h"
+#include "esphome/components/switch/switch.h"
+#include "esphome/components/text/text.h"
+#include "esphome/components/text_sensor/text_sensor.h"
+#include "PsramBuffer.h"
+#include "includes/control/oq_chill_link_logic.h"
+
+namespace esphome::openquatt_chill_link {
+
+class OpenQuattChillLink;
+
+// Write-only pairing code: the derived link key is stored, never the code, and the
+// entity always reports an empty value (to the web server, the API and the logs).
+class ChillPairingCodeText : public text::Text {
+ public:
+  void set_parent(OpenQuattChillLink* parent, uint8_t slot) {
+    this->parent_ = parent;
+    this->slot_ = slot;
+  }
+
+ protected:
+  void control(const std::string& value) override;
+  OpenQuattChillLink* parent_ = nullptr;
+  uint8_t slot_ = 0;
+};
+
+// Thin UDP transport for the Chill coordination. All protocol decisions (framing,
+// authentication, replay protection, discovery, link state) live in
+// includes/control/oq_chill_link_logic.h; this class only owns the socket, the
+// stored link keys and mirrors the per-slot state into entities. The socket is
+// opened while Chill support is on and closed (after a final off command) when it
+// is switched off.
+class OpenQuattChillLink : public Component {
+ public:
+  void set_port(uint16_t port) { this->port_ = port; }
+  void set_support_switch(switch_::Switch* support) { this->support_ = support; }
+  void set_discovered_sensor(text_sensor::TextSensor* sensor) { this->discovered_ = sensor; }
+  void set_slot_count(uint8_t count) {
+    this->slot_count_ = count > oq_chill_link::kMaxSlots ? oq_chill_link::kMaxSlots : count;
+  }
+  void set_slot_inputs(uint8_t slot, text::Text* peer_id, ChillPairingCodeText* pairing_code,
+                       sensor::Sensor* command_mode, sensor::Sensor* command_setpoint);
+  void set_slot_outputs(uint8_t slot, binary_sensor::BinarySensor* link, binary_sensor::BinarySensor* flow,
+                        binary_sensor::BinarySensor* fault, binary_sensor::BinarySensor* running,
+                        sensor::Sensor* water_out, sensor::Sensor* reported_mode, text_sensor::TextSensor* link_state,
+                        text_sensor::TextSensor* water_tank);
+  // Optional: the loop water entering the unit and the room air at the unit (from its telemetry),
+  // the fan preset sent with every enabled command, and the telemetry JSON.
+  void set_slot_water_in(uint8_t slot, sensor::Sensor* water_in);
+  void set_slot_room(uint8_t slot, sensor::Sensor* room);
+  void set_slot_humidity(uint8_t slot, sensor::Sensor* humidity);
+  void set_slot_fan_mode(uint8_t slot, select::Select* fan_mode);
+  void set_slot_telemetry(uint8_t slot, text_sensor::TextSensor* telemetry);
+  // Optional: while on (and the coordination keeps the unit off) the controller runs its
+  // water-side flow test; the switch turns itself off once the controller reports a result.
+  void set_slot_flow_test(uint8_t slot, switch_::Switch* flow_test);
+  // Optional: purge request (options "uit", "klep dicht", "klep open") while OpenQuatt's own
+  // pump circulates; falls back to "uit" after a while or when the unit has to run.
+  void set_slot_purge(uint8_t slot, select::Select* purge);
+  // Called by ChillPairingCodeText: an empty code forgets the key, an invalid one is ignored.
+  void set_pairing_code(uint8_t slot, const std::string& code);
+
+  void setup() override;
+  void loop() override;
+  void dump_config() override;
+  float get_setup_priority() const override { return setup_priority::AFTER_WIFI; }
+
+ protected:
+  struct StoredKey {
+    uint32_t magic;
+    uint64_t k0;
+    uint64_t k1;
+  };
+
+  struct Slot {
+    text::Text* peer_id = nullptr;
+    ChillPairingCodeText* pairing_code = nullptr;
+    sensor::Sensor* command_mode = nullptr;
+    sensor::Sensor* command_setpoint = nullptr;
+    binary_sensor::BinarySensor* link = nullptr;
+    binary_sensor::BinarySensor* flow = nullptr;
+    binary_sensor::BinarySensor* fault = nullptr;
+    binary_sensor::BinarySensor* running = nullptr;
+    sensor::Sensor* water_out = nullptr;
+    sensor::Sensor* water_in = nullptr;
+    sensor::Sensor* room = nullptr;
+    sensor::Sensor* humidity = nullptr;
+    sensor::Sensor* reported_mode = nullptr;
+    text_sensor::TextSensor* link_state = nullptr;
+    text_sensor::TextSensor* water_tank = nullptr;
+    select::Select* fan_mode = nullptr;
+    text_sensor::TextSensor* telemetry = nullptr;
+    switch_::Switch* flow_test = nullptr;
+    bool flow_test_active = false;  // the switch was seen on
+    bool flow_test_running_seen = false;
+    uint32_t flow_test_since_ms = 0;
+    oq_chill_link::FlowTestGate flow_test_gate;
+    select::Select* purge = nullptr;
+    bool purge_active = false;
+    uint32_t purge_since_ms = 0;
+    bool telemetry_published = false;
+    ESPPreferenceObject key_store;
+    bool has_key = false;
+    oq_chill_link::Key key;
+    bool pairing_dirty = true;
+    bool state_published = false;
+    oq_chill_link::LinkState published_state = oq_chill_link::LinkState::UNPAIRED;
+    bool tank_published = false;
+    oq_chill_link::WaterTank published_tank = oq_chill_link::WaterTank::UNKNOWN;
+    uint32_t last_auth_warning_ms = 0;
+  };
+
+  // Link state and the last published JSON texts: long-lived and only touched from the main
+  // loop, so they live in strict PSRAM (allocated in setup, no fallback to internal RAM).
+  struct LinkState {
+    oq_chill_link::Master master;
+    char telemetry_json[oq_chill_link::kMaxSlots][oq_chill_link::kTelemetryJsonBudget + 1];
+    char discovered_json[oq_chill_link::kDiscoveryJsonBudget + 1];
+  };
+
+  oq_chill_link::Master& master_() { return this->state_storage_[0].master; }
+  bool support_enabled_() const { return this->support_ != nullptr && this->support_->state; }
+  bool open_socket_();
+  void close_socket_();
+  void receive_(uint32_t now);
+  void send_commands_(bool force_off);
+  bool send_slot_command_(uint8_t slot, oq_chill_link::Mode mode, float setpoint,
+                          oq_chill_link::FanMode fan = oq_chill_link::FanMode::DEFAULT, bool flow_test = false,
+                          oq_chill_link::Purge purge = oq_chill_link::Purge::NONE);
+  bool slot_commands_off_(uint8_t slot) const;
+  void update_flow_test_(uint8_t slot, uint32_t now);
+  oq_chill_link::Purge slot_purge_(uint8_t slot) const;
+  void update_purge_(uint8_t slot, uint32_t now);
+  oq_chill_link::FanMode slot_fan_mode_(uint8_t slot) const;
+  void publish_telemetry_(uint8_t slot, uint32_t now);
+  void apply_pairing_(uint8_t slot);
+  void publish_slot_(uint8_t slot, uint32_t now);
+  void publish_discovered_();
+
+  uint16_t port_ = oq_chill_link::kDefaultPort;
+  switch_::Switch* support_ = nullptr;
+  text_sensor::TextSensor* discovered_ = nullptr;
+  uint8_t slot_count_ = 0;
+  Slot slots_[oq_chill_link::kMaxSlots];
+  openquatt_common::PsramObjectArray<LinkState, 1> state_storage_;
+  std::unique_ptr<socket::Socket> socket_;
+  uint32_t last_tx_ms_ = 0;
+  uint32_t last_housekeeping_ms_ = 0;
+  uint32_t socket_retry_ms_ = 0;
+  bool socket_failed_ = false;
+  bool discovered_published_ = false;
+};
+
+}  // namespace esphome::openquatt_chill_link
