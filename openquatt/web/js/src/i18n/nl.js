@@ -2947,6 +2947,7 @@ export default {
     restoreEnergyProgress: "{done} van {total} importregels verwerkt.",
     restoreRefresh: "Gegevens verversen…",
     historyResult: "Toegevoegd {written}, al aanwezig {existing}, overgeslagen {skipped}.",
+    archiveCapacityResult: "Toegevoegd {written}, al aanwezig {existing}, {skipped} overgeslagen wegens onvoldoende opslagruimte.",
     historyFailed: "Dit onderdeel kon niet volledig worden hersteld.",
     historyRequestFailed: "De controller wees het verzoek af of kon het niet bevestigen (HTTP {status}).",
     unconfirmed: "De controller heeft het herstel niet bevestigd.",

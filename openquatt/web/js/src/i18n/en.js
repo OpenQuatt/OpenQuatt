@@ -2947,6 +2947,7 @@ export default {
     restoreEnergyProgress: "{done} of {total} import lines processed.",
     restoreRefresh: "Refreshing data…",
     historyResult: "Added {written}, already present {existing}, skipped {skipped}.",
+    archiveCapacityResult: "Added {written}, already present {existing}, {skipped} skipped because there was not enough storage space.",
     historyFailed: "This section could not be fully restored.",
     historyRequestFailed: "The controller rejected or could not confirm the request (HTTP {status}).",
     unconfirmed: "The controller did not confirm the restore.",

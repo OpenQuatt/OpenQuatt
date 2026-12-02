@@ -140,8 +140,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // With PR #1044 first: 468,123 B gzip versus 460,262 B. Keep both merge orders within the migration ceiling.
     // Restore progress and partial results: +1,254 B raw / +498 B gzip (Node 24.14.1).
     // With PR #1044 first: 468,542 B gzip.
-    raw: 1_630_460,
-    gzipBaselineCeiling: 468_586,
+    // Archive restore skip reason: +330 B raw / +57 B gzip (Node 24.14.1).
+    // With PR #1044 first: 468,612 B gzip.
+    raw: 1_630_790,
+    gzipBaselineCeiling: 468_656,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

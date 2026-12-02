@@ -23,7 +23,7 @@ import { collectInstallationBackup, readInstallationBackup } from "./installatio
 import { nativeArchiveCount, readNativeBackupToken, restoreNativeArchive, restoreNativeLearning } from "./native-history-backup.js";
 import { getOduSettingsBackupProfiles, restoreOduSettingsBackupProfiles } from "./odu-settings.js";
 import { render } from "../core/render-scheduler.js";
-import { t } from "../i18n/index.js";
+import { formatNumber, t } from "../i18n/index.js";
 
   let installationBackupRequest = null;
 
@@ -1696,6 +1696,13 @@ import { t } from "../i18n/index.js";
       const { key, label, restore } = section;
       if (!selection[key]) continue;
       const failure = (reason, detail = "") => skipped.push({ key, section: label, label, reason, detail });
+      // The archive counts records it cannot fit as skipped.
+      const describe = ({ written, existing, skipped }) => t(
+        key === "measurements" && skipped > 0
+          ? "installationBackup.archiveCapacityResult"
+          : "installationBackup.historyResult",
+        { written: formatNumber(written), existing: formatNumber(existing), skipped: formatNumber(skipped) },
+      );
       if (isDevPreviewEnvironmentForFetches()) {
         failure(t("installationBackup.preview"));
         continue;
@@ -1703,7 +1710,7 @@ import { t } from "../i18n/index.js";
       try {
         updateInstallationRestoreProgress(key);
         const result = await restore(await readNativeBackupToken());
-        const detail = t("installationBackup.historyResult", result)
+        const detail = describe(result)
           + (result.thermal ? ` ${t("installationBackup.modelRestored")}` : "");
         const complete = result.skipped === 0;
         results.push({ label, detail, complete,
@@ -1711,7 +1718,7 @@ import { t } from "../i18n/index.js";
       } catch (error) {
         const confirmed = error.cause;
         if (key === "measurements" && (confirmed?.written || confirmed?.existing || confirmed?.skipped)) {
-          results.push({ label, detail: t("installationBackup.historyResult", confirmed), complete: false,
+          results.push({ label, detail: describe(confirmed), complete: false,
             partial: Boolean(confirmed.written || confirmed.existing) });
         }
         failure(t("installationBackup.historyFailed"),

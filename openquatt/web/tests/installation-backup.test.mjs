@@ -732,6 +732,7 @@ test("native backup retains and restores learning state and each measurement ser
   };
   const periods = { schema: 2, measurements: [epoch, epoch, 1], weather: [epoch, epoch, 1], solar: [epoch, epoch, 1] };
   const saved = new Set();
+  let capacityExhausted = false;
   let failArchive = false;
   let learningRequests = 0;
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -755,11 +756,14 @@ test("native backup retains and restores learning state and each measurement ser
     assert.equal(url, "/openquatt/measurement-archive/restore");
     assert.match(renderSystemModal(), /Meetarchief herstellen… 0 van 1 dagen verwerkt/);
     const [schema, kind, contextSize, high] = options.body;
-    if (failArchive && kind === 1) return Response.json({ error: "storage_unavailable" }, { status: 503 });
+    if (failArchive && kind === 2) return Response.json({ error: "storage_unavailable" }, { status: 503 });
     assert.equal(schema, 2);
     assert.equal(contextSize, kind === 2 ? 0 : 2);
     assert.equal(high, 0);
     assert.equal(options.body.byteLength, 4 + contextSize + [28, 48, 20][kind]);
+    if (capacityExhausted && kind === 1) {
+      return Response.json({ ok: true, written: 0, existing: 0, skipped: 1 });
+    }
     const existing = saved.has(kind) ? 1 : 0;
     saved.add(kind);
     return Response.json({ ok: true, written: 1 - existing, existing, skipped: 0 });
@@ -796,14 +800,21 @@ test("native backup retains and restores learning state and each measurement ser
     assert.equal(historyResults.length, 2);
     assert.match(historyResults[0].detail, index === 0 ? /geleerde model is teruggezet/ : /al aanwezig 1/);
     assert.match(historyResults[1].detail, index === 0 ? /Toegevoegd 3/ : /al aanwezig 3/);
+    assert.doesNotMatch(historyResults[1].detail, /opslagruimte/);
   }
+  capacityExhausted = true;
+  state.systemModal = "settings-backup-restore";
+  state.settingsBackupDraft = parseSettingsBackupPayload(text);
+  await restoreSettingsBackup();
+  assert.match(renderSystemModal(), /al aanwezig 2, 1 overgeslagen wegens onvoldoende opslagruimte/);
+  assert.deepEqual(state.settingsBackupRestoreResult.skipped, []);
   failArchive = true;
   state.systemModal = "settings-backup-restore";
   state.settingsBackupDraft = parseSettingsBackupPayload(text);
   await restoreSettingsBackup();
   const partial = state.settingsBackupRestoreResult;
   assert.equal(partial.historyResults[1].partial, true);
-  assert.match(partial.historyResults[1].detail, /al aanwezig 1/);
+  assert.match(partial.historyResults[1].detail, /al aanwezig 1, 1 overgeslagen wegens onvoldoende opslagruimte/);
   assert.match(state.controlNotice, /Volledig: 1.*Gedeeltelijk: 1.*Niet hersteld: 0/);
   assert.ok(partial.skipped.some(({ key, detail }) => key === "measurements" && /opslag.*niet beschikbaar/.test(detail)));
 });
