@@ -4,8 +4,8 @@ export const WEB_BUNDLE_GZIP_GROWTH_LIMIT = { bytes: 7_680, ratio: 0.03 };
 export const WEB_BUNDLE_BUDGETS = [
   {
     file: "js/openquatt-app.js",
-    // Storage and live action confirmations: +1,111 B raw / +1,813 B gzip versus dev b182a0f0 (Node 24.14.1).
-    rawGrowthAllowance: 1_111,
+    // Storage dialogs, live confirmations and clear actions: +2,899 B raw / +2,413 B gzip versus dev 53fb0720 (Node 24.14.1).
+    rawGrowthAllowance: 2_899,
     // Includes passive learning, trend goals, the curve editor and air-purge status.
     // With daily-learning UI and legacy compatibility, plus the performance invitation.
     // dev baseline: 1,308,178 B; invitation adds ~7.5 kB raw / ~2.6 kB gzip on Node 24.14.1.
