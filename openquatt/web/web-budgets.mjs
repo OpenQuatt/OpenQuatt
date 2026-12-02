@@ -138,8 +138,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
     // Full backup on dev 53fb0720: +23,945 B raw / +8,112 B gzip (Node 24.14.1).
     // With PR #1044 first: 468,123 B gzip versus 460,262 B. Keep both merge orders within the migration ceiling.
-    raw: 1_629_206,
-    gzipBaselineCeiling: 468_167,
+    // Restore progress and partial results: +1,254 B raw / +498 B gzip (Node 24.14.1).
+    // With PR #1044 first: 468,542 B gzip.
+    raw: 1_630_460,
+    gzipBaselineCeiling: 468_586,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

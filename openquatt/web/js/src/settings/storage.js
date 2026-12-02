@@ -771,6 +771,13 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
     const anySelected = Object.values(selection).some(Boolean);
     const busy = state.settingsBackupBusy;
     const progress = state.installationBackupRestoreProgress;
+    const progressLabel = progress && (progress.section === "refresh"
+      ? t("installationBackup.restoreRefresh")
+      : t("installationBackup.restoreStage", { section: getBackupSectionLabels()[progress.section] }));
+    const progressCount = progress?.total > 0 ? t(
+      progress.section === "measurements" ? "installationBackup.restoreArchiveProgress" : "installationBackup.restoreEnergyProgress",
+      { done: formatNumber(progress.done), total: formatNumber(progress.total) },
+    ) : "";
     const sourceInstallation = String(draft.source?.installation || draft.source?.device || t("common.unknown"));
     const currentInstallation = getInstallationLabel();
     const sourceVersion = String(draft.source?.firmware_version || t("common.unknown"));
@@ -902,11 +909,14 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
             `).join("")}
           </div>` : ""}
           ${warningText ? `<p class="oq-settings-action-note${selection.settings && (summary.unknown || summary.requiredMissing) || installationMismatch || topologyMismatch ? " oq-settings-action-note--warning" : ""}">${escapeHtml(warningText)}</p>` : ""}
-          ${progress ? `<p class="oq-settings-action-note" role="status">${escapeHtml(t("installationBackup.restoreProgress", {
-            done: formatNumber(progress.done), total: formatNumber(progress.total),
-          }))}</p>` : ""}
           ${electricalRestoreWarning ? `<p class="oq-settings-action-note oq-settings-action-note--warning" role="alert">${escapeHtml(electricalRestoreWarning)}</p>` : ""}
-          ${state.settingsBackupError ? `<p class="oq-settings-backup-error">${escapeHtml(state.settingsBackupError)}</p>` : ""}`,
+          ${state.settingsBackupError ? `<p class="oq-settings-backup-error">${escapeHtml(state.settingsBackupError)}</p>` : ""}
+          ${progress ? `<div class="oq-settings-backup-progress">
+            <p class="oq-settings-action-note" role="status">${escapeHtml(progressLabel)}${progressCount ? ` ${escapeHtml(progressCount)}` : ""}</p>
+            <progress aria-label="${escapeHtml(progressLabel)}"${progress.total > 0
+              ? ` value="${progress.done}" max="${progress.total}"`
+              : ""}></progress>
+          </div>` : ""}`,
       actions: `
         <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal" ${state.settingsBackupBusy ? "disabled" : ""}>${escapeHtml(t("settingsStorage.restoreCancel"))}</button>
         <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="confirm-settings-backup-restore" ${busy || mqttPasswordMissing || !anySelected ? "disabled" : ""}>${escapeHtml(t(busy ? "settingsStorage.restoreBusy" : mqttPasswordMissing ? "settingsStorage.restoreNeedPass" : "installationBackup.restoreSelected"))}</button>

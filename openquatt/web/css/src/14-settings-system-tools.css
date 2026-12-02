@@ -49,6 +49,11 @@
   margin: 0;
 }
 
+.oq-settings-backup-progress progress {
+  width: 100%;
+  accent-color: var(--oq-helper-accent);
+}
+
 .oq-settings-backup-part-actions {
   display: flex;
   flex-wrap: wrap;

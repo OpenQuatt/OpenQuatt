@@ -366,7 +366,12 @@ test("restore uses the checked sections and never asks for MQTT credentials for 
   const writes = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url === "/openquatt/entities") return Response.json({ entities: {}, missing: [] });
-    if (url === "/energy/history?meta=1") return new Response("@csrf|example\n@restore_preserve|1\n");
+    if (url === "/energy/history?meta=1") {
+      const dialog = renderSystemModal();
+      assert.match(dialog, /Energiehistorie herstellen… 0 van 1 importregels verwerkt/);
+      assert.match(dialog, /<progress aria-label="Energiehistorie herstellen…" value="0" max="1">/);
+      return new Response("@csrf|example\n@restore_preserve|1\n");
+    }
     assert.equal(url, "/energy/history/import");
     assert.equal(options.body.get("preserve"), "1");
     writes.push(url);
@@ -388,8 +393,10 @@ test("restore uses the checked sections and never asks for MQTT credentials for 
   assert.deepEqual(state.settingsBackupRestoreResult.applied, []);
   assert.deepEqual(state.settingsBackupRestoreResult.skipped, []);
   assert.match(state.settingsBackupRestoreResult.historyResults[0].detail, /1 dagrecords geïmporteerd/);
-  assert.match(state.controlNotice, /Gelukt: 1/);
+  assert.match(state.controlNotice, /Volledig: 1.*Gedeeltelijk: 0.*Niet hersteld: 0/);
   assert.equal(state.settingsBackupRestoreRunning, false);
+  assert.equal(state.installationBackupRestoreProgress, null);
+  assert.doesNotMatch(renderSystemModal(), /<progress/);
 });
 
 test("installation restore passes energy to the duplicate-aware controller and reports its result", async (t) => {
@@ -428,11 +435,48 @@ test("installation restore passes energy to the duplicate-aware controller and r
   capacityExhausted = true;
   const incomplete = await restore();
   assert.equal(incomplete.historyResults[0].complete, false);
-  assert.match(state.controlNotice, /Gelukt: 0.*Overgeslagen of mislukt: 1/);
+  assert.match(state.controlNotice, /Volledig: 0.*Gedeeltelijk: 0.*Niet hersteld: 1/);
   acknowledged = false;
   const uncertain = await restore();
   assert.deepEqual(uncertain.historyResults, []);
   assert.match(uncertain.skipped.find(({ key }) => key === "energy").detail, /opslag niet bevestigd/);
+});
+
+test("energy restore shows confirmed progress and keeps the first batch when a later batch fails", async (t) => {
+  const previous = { ...state };
+  t.after(() => Object.assign(state, previous));
+  const days = Array.from({ length: 150 }, (_, offset) => ({
+    ...energy.days[0],
+    date: new Date((epoch - offset * 86400) * 1000).toISOString().slice(0, 10),
+  }));
+  const file = buildInstallationBackupFile(settings, { ...energy, days }, null, null);
+  state.nativeOpen = true;
+  state.systemModal = "settings-backup-restore";
+  state.settingsBackupSelection = null;
+  state.settingsBackupDraft = parseSettingsBackupPayload(await file.text());
+  let firstBatch = 0;
+  let writes = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "/openquatt/entities") {
+      assert.match(renderSystemModal(), /<progress aria-label="Gegevens verversen…">/);
+      return Response.json({ entities: {}, missing: [] });
+    }
+    if (url === "/energy/history?meta=1") return new Response("@csrf|example\n@restore_preserve|1\n");
+    assert.equal(url, "/energy/history/import");
+    writes += 1;
+    if (writes === 1) {
+      firstBatch = options.body.get("records").split("\n").length - 1;
+      assert.ok(firstBatch > 0 && firstBatch < days.length);
+      return Response.json({ ok: true, written: firstBatch });
+    }
+    assert.match(renderSystemModal(), new RegExp(`value="${firstBatch}" max="${days.length}"`));
+    return new Response(null, { status: 503 });
+  });
+  await restoreSettingsBackup();
+  assert.equal(writes, 2);
+  assert.match(state.controlNotice, /Volledig: 0.*Gedeeltelijk: 1.*Niet hersteld: 0/);
+  assert.match(state.settingsBackupRestoreResult.historyResults[0].detail, new RegExp(`${firstBatch} dagrecords geïmporteerd`));
+  assert.equal(state.installationBackupRestoreProgress, null);
 });
 
 test("backup MQTT read cancels even while its response body is pending", async (t) => {
@@ -595,7 +639,9 @@ test("archive restore retries only bounded, unambiguous busy receipts", async (t
   skipRetryWaits(t);
   const busy = { ok: false, error: "archive_busy", recovery_epoch: 3, written: 0, existing: 0, skipped: 0 };
   const cases = [
-    { payload: { ...busy, error: "storage_unavailable" }, status: 503, attempts: 1, error: /HTTP 503/ },
+    { payload: { ...busy, error: "storage_unavailable" }, status: 503, attempts: 1, error: /opslag.*niet beschikbaar/ },
+    { payload: { error: "archive_unavailable" }, status: 503, attempts: 1, error: /niet beschikbaar voor herstel/ },
+    { payload: { error: "unknown" }, status: 503, attempts: 1, error: /HTTP 503/ },
     { payload: { ...busy, error: undefined }, status: 503, attempts: 1, error: /HTTP 503/ },
     { payload: { ...busy, recovery_epoch: undefined }, status: 503, attempts: 1, error: /bevestigd/ },
     { payload: { ...busy, written: 4 }, status: 503, attempts: 1, error: /bevestigd/ },
@@ -632,9 +678,22 @@ test("archive reports an acknowledged prefix on a hard failure without retrying"
     ok: false, error: "storage_unavailable", recovery_epoch: 7, written: 1, existing: 1, skipped: 0,
   }, { status: 503 }));
   await assert.rejects(restoreNativeArchive(archiveRestoreFixture(), "token", () => {}), {
-    message: /HTTP 503/, cause: { written: 1, existing: 1, skipped: 0 },
+    message: /opslag.*niet beschikbaar/, cause: { written: 1, existing: 1, skipped: 0 },
   });
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("older archive restore receipts keep only their acknowledged prefix and are never retried", async (t) => {
+  for (const [written, expected] of [[2, 2], [4, 0]]) {
+    const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({
+      ok: false, written, existing: 0, skipped: 0,
+    }, { status: 503 }));
+    await assert.rejects(restoreNativeArchive(archiveRestoreFixture(), "token", () => {}), {
+      message: expected ? /HTTP 503/ : /niet bevestigd/, cause: { written: expected, existing: 0, skipped: 0 },
+    });
+    assert.equal(fetch.mock.callCount(), 1);
+    fetch.mock.restore();
+  }
 });
 
 test("archive retries stop after recovery and never accept a receipt from a different epoch", async (t) => {
@@ -688,11 +747,13 @@ test("native backup retains and restores learning state and each measurement ser
         existing: learningRequests === 1 ? 0 : 1, skipped: 0, thermal: learningRequests === 1 });
     assert.equal(options.headers["X-OpenQuatt-CSRF"], "mock-token");
     if (url === "/openquatt/learning/restore") {
+      assert.match(renderSystemModal(), /<progress aria-label="Leerdata herstellen…">/);
       learningRequests += 1;
       assert.deepEqual(options.body, journal);
       return Response.json({ ticket: 7 }, { status: 202 });
     }
     assert.equal(url, "/openquatt/measurement-archive/restore");
+    assert.match(renderSystemModal(), /Meetarchief herstellen… 0 van 1 dagen verwerkt/);
     const [schema, kind, contextSize, high] = options.body;
     if (failArchive && kind === 1) return Response.json({ error: "storage_unavailable" }, { status: 503 });
     assert.equal(schema, 2);
@@ -724,9 +785,11 @@ test("native backup retains and restores learning state and each measurement ser
   assert.throws(() => parseSettingsBackupPayload(JSON.stringify({
     ...file, measurements: { ...file.measurements, days: [{ ...archive, weather: [...archive.weather, ...archive.weather] }] },
   })), /onvolledig/);
+  const previous = { ...state };
   state.nativeOpen = true;
-  t.after(() => { state.nativeOpen = false; });
+  t.after(() => Object.assign(state, previous));
   for (const index of [0, 1]) {
+    state.systemModal = "settings-backup-restore";
     state.settingsBackupDraft = parseSettingsBackupPayload(text);
     await restoreSettingsBackup();
     const { historyResults } = state.settingsBackupRestoreResult;
@@ -735,12 +798,14 @@ test("native backup retains and restores learning state and each measurement ser
     assert.match(historyResults[1].detail, index === 0 ? /Toegevoegd 3/ : /al aanwezig 3/);
   }
   failArchive = true;
+  state.systemModal = "settings-backup-restore";
   state.settingsBackupDraft = parseSettingsBackupPayload(text);
   await restoreSettingsBackup();
   const partial = state.settingsBackupRestoreResult;
-  assert.equal(partial.historyResults[1].complete, false);
+  assert.equal(partial.historyResults[1].partial, true);
   assert.match(partial.historyResults[1].detail, /al aanwezig 1/);
-  assert.ok(partial.skipped.some(({ key, detail }) => key === "measurements" && /HTTP 503/.test(detail)));
+  assert.match(state.controlNotice, /Volledig: 1.*Gedeeltelijk: 1.*Niet hersteld: 0/);
+  assert.ok(partial.skipped.some(({ key, detail }) => key === "measurements" && /opslag.*niet beschikbaar/.test(detail)));
 });
 
 test("backup displays the full download and each individual export in both languages", () => {

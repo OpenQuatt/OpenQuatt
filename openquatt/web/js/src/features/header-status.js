@@ -635,7 +635,7 @@ import { render } from "../core/render-scheduler.js";
           <p class="oq-helper-modal-copy">${escapeHtml(notice)}</p>
           ${result.settingsSelected !== false ? `<div class="oq-settings-backup-result-summary">
             <div><span>${escapeHtml(t("system.backupApplied"))}</span><strong>${escapeHtml(String(result.applied.length))}</strong></div>
-            <div><span>${escapeHtml(t("system.backupNotApplied"))}</span><strong>${escapeHtml(String(result.skipped.length))}</strong></div>
+            <div><span>${escapeHtml(t("system.backupNotApplied"))}</span><strong>${escapeHtml(String(result.settingsSkipped ?? result.skipped.length))}</strong></div>
             <div><span>${escapeHtml(t("system.backupUnknown"))}</span><strong>${escapeHtml(String(result.unknown.length))}</strong></div>
           </div>` : ""}
           ${(result.historyResults || []).map(({ label, detail }) => `<p class="oq-settings-action-note"><strong>${escapeHtml(label)}</strong> ${escapeHtml(detail)}</p>`).join("")}

@@ -985,7 +985,7 @@ import { t } from "../i18n/index.js";
       totals.invalid += Number(result.invalid || 0);
       totals.unsupported += Number(result.unsupported || 0);
       processedLines += batch.length;
-      onProgress?.(processedLines, lines.length);
+      onProgress?.(processedLines, lines.length, totals);
     }
     return totals;
   }
@@ -1675,6 +1675,11 @@ import { t } from "../i18n/index.js";
     return handled;
   }
 
+  function updateInstallationRestoreProgress(section, done = 0, total = 0) {
+    state.installationBackupRestoreProgress = { section, done, total };
+    render();
+  }
+
   async function restoreInstallationHistory(history, selection, skipped) {
     const results = [];
     if (!history) return results;
@@ -1684,10 +1689,8 @@ import { t } from "../i18n/index.js";
       { key: "learning", label: t("installationBackup.learning"),
         restore: (token) => restoreNativeLearning(history.learningJournal, token) },
       { key: "measurements", label: t("installationBackup.measurements"),
-        restore: (token) => restoreNativeArchive(history.measurementArchive, token, (done, total) => {
-          state.installationBackupRestoreProgress = { done, total };
-          render();
-        }) },
+        restore: (token) => restoreNativeArchive(history.measurementArchive, token, (done, total) =>
+          updateInstallationRestoreProgress("measurements", done, total)) },
     ];
     for (const section of native) {
       const { key, label, restore } = section;
@@ -1698,19 +1701,21 @@ import { t } from "../i18n/index.js";
         continue;
       }
       try {
+        updateInstallationRestoreProgress(key);
         const result = await restore(await readNativeBackupToken());
         const detail = t("installationBackup.historyResult", result)
           + (result.thermal ? ` ${t("installationBackup.modelRestored")}` : "");
-        results.push({ label, detail, complete: result.skipped === 0 });
+        const complete = result.skipped === 0;
+        results.push({ label, detail, complete,
+          partial: !complete && Boolean(result.written || result.existing || result.thermal) });
       } catch (error) {
         const confirmed = error.cause;
         if (key === "measurements" && (confirmed?.written || confirmed?.existing || confirmed?.skipped)) {
-          results.push({ label, detail: t("installationBackup.historyResult", confirmed), complete: false });
+          results.push({ label, detail: t("installationBackup.historyResult", confirmed), complete: false,
+            partial: Boolean(confirmed.written || confirmed.existing) });
         }
         failure(t("installationBackup.historyFailed"),
           t("installationBackup.energyRetry", { error: error.message }));
-      } finally {
-        state.installationBackupRestoreProgress = null;
       }
     }
     return results;
@@ -1727,20 +1732,28 @@ import { t } from "../i18n/index.js";
     if (state.energyHistoryImportBusy) return failure(t("installationBackup.energyBusy"));
     if (isDevPreviewEnvironmentForFetches()) return failure(t("installationBackup.preview"));
     state.energyHistoryImportBusy = true;
+    let confirmed;
+    const summarize = (totals, complete) => ({
+      detail: summarizeEnergyHistoryImportResult(totals),
+      complete,
+      partial: !complete && Boolean(totals.written || totals.hourWritten || totals.duplicates),
+    });
     try {
       const lines = [
         ...energy.records.map(formatEnergyHistoryImportRecordLine),
         ...formatEnergyHistoryImportHourDayLines(energy.hourRecords),
       ];
-      const totals = await writeEnergyHistoryImport(lines, null, true);
+      updateInstallationRestoreProgress("energy", 0, lines.length);
+      const totals = await writeEnergyHistoryImport(lines, (done, total, acknowledged) => {
+        confirmed = acknowledged;
+        state.energyHistoryLastFetchAt = 0;
+        updateInstallationRestoreProgress("energy", done, total);
+      }, true);
       totals.invalid += energy.invalid || 0;
-      state.energyHistoryLastFetchAt = 0;
-      return {
-        detail: summarizeEnergyHistoryImportResult(totals),
-        complete: !totals.skipped && !totals.invalid && !totals.unsupported,
-      };
+      return summarize(totals, !totals.skipped && !totals.invalid && !totals.unsupported);
     } catch (error) {
-      return failure(t("installationBackup.energyRetry", { error: error.message }));
+      failure(t("installationBackup.energyRetry", { error: error.message }));
+      return confirmed ? summarize(confirmed, false) : null;
     } finally {
       state.energyHistoryImportBusy = false;
     }
@@ -2126,9 +2139,14 @@ import { t } from "../i18n/index.js";
     }
 
     try {
-      if (selection.settings) await applySettings();
+      if (selection.settings) {
+        updateInstallationRestoreProgress("settings");
+        await applySettings();
+      }
+      const settingsSkipped = skipped.length;
       const historyResults = await restoreInstallationHistory(draft.history, selection, skipped);
       try {
+        updateInstallationRestoreProgress("refresh");
         await syncEntities();
       } catch (error) {
         // Restore is complete; a later poll refreshes the displayed values.
@@ -2139,6 +2157,7 @@ import { t } from "../i18n/index.js";
         skipped,
         unknown,
         settingsSelected: selection.settings,
+        settingsSkipped,
         mqttIncluded: selection.settings && Boolean(draft.mqtt),
         oduBottomPlateIncluded: selection.settings && Object.keys(draft.odu_bottom_plate || {}).length > 0,
         sourceSchemaVersion: draft.schema_version,
@@ -2146,13 +2165,14 @@ import { t } from "../i18n/index.js";
       };
       if (ownsDialog()) state.systemModal = "settings-backup-success";
       const historyComplete = historyResults.filter((item) => item.complete).length;
+      const historyPartial = historyResults.filter((item) => item.partial).length;
       const historySelected = [selection.energy, selection.learning, selection.measurements].filter(Boolean).length;
       const historyNotice = historySelected ? t("installationBackup.historyRestoreFinished", {
-        restored: historyComplete, skipped: historySelected - historyComplete,
+        complete: historyComplete, partial: historyPartial, notRestored: historySelected - historyComplete - historyPartial,
       }) : "";
       const settingsNotice = selection.settings ? t("storageHistory.backupRestored", {
         applied: applied.length,
-        skipped: skipped.length ? t("storageHistory.backupRestoredSkipped", { count: skipped.length }) : "",
+        skipped: settingsSkipped ? t("storageHistory.backupRestoredSkipped", { count: settingsSkipped }) : "",
         unknown: unknown.length ? t("storageHistory.backupRestoredUnknown", { count: unknown.length }) : "",
       }) : "";
       state.controlNotice = [settingsNotice, historyNotice].filter(Boolean).join(" ");
@@ -2163,6 +2183,7 @@ import { t } from "../i18n/index.js";
       else state.controlError = message;
       state.settingsBackupMqttPassword = "";
     } finally {
+      state.installationBackupRestoreProgress = null;
       state.settingsBackupRestoreRunning = false;
       state.settingsBackupBusy = false;
       render();

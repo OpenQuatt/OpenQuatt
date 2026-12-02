@@ -305,6 +305,12 @@ function buildArchivePacket(kind, context, rows, rowBytes) {
   return body;
 }
 
+function archiveRestoreFailed(status, code) {
+  if (status === 503 && code === "storage_unavailable") return new Error(t("installationBackup.archiveStorageError"));
+  if (status === 503 && code === "archive_unavailable") return new Error(t("installationBackup.archiveRestoreUnavailable"));
+  return historyRequestFailed(status);
+}
+
 async function restoreArchiveBatch(kind, context, rows, rowBytes, token, recoveryEpoch, totals) {
   for (let attempt = 0; ; attempt += 1) {
     const body = buildArchivePacket(kind, context, rows, rowBytes);
@@ -313,21 +319,26 @@ async function restoreArchiveBatch(kind, context, rows, rowBytes, token, recover
     const interrupted = receipt?.ok === false && (
       (status === 503 && receipt.error === "storage_unavailable")
       || (status === 403 && receipt.error === "recovery_changed"));
-    if (!busy && !interrupted && (status !== 200 || receipt?.ok !== true)) throw historyRequestFailed(status);
+    // Older firmware reports its confirmed prefix without a reason or recovery epoch.
+    const legacy = status === 503 && receipt?.ok === false && receipt.error === undefined
+      && receipt.recovery_epoch === undefined && recoveryEpoch === undefined;
+    if (!busy && !interrupted && !legacy && (status !== 200 || receipt?.ok !== true))
+      throw archiveRestoreFailed(status, receipt?.error);
     const epoch = receipt.recovery_epoch;
     if ((busy || epoch !== undefined) && (!Number.isInteger(epoch) || epoch < 0 || epoch > 0xffffffff)
       || (recoveryEpoch !== undefined && epoch !== recoveryEpoch)) {
       throw new Error(t("installationBackup.unconfirmed"));
     }
     recoveryEpoch = epoch;
-    const { written, existing, skipped } = report(receipt, busy || interrupted ? null : rows.length);
+    const incomplete = busy || interrupted || legacy;
+    const { written, existing, skipped } = report(receipt, incomplete ? null : rows.length);
     const confirmed = written + existing + skipped;
-    if ((busy || interrupted) && (epoch === undefined || confirmed >= rows.length))
+    if (incomplete && (confirmed >= rows.length || (!legacy && epoch === undefined)))
       throw new Error(t("installationBackup.unconfirmed"));
     totals.written += written;
     totals.existing += existing;
     totals.skipped += skipped;
-    if (interrupted) throw historyRequestFailed(status);
+    if (interrupted || legacy) throw archiveRestoreFailed(status, receipt.error);
     if (!busy) return recoveryEpoch;
     if (attempt === archiveRetryDelaysMs.length) throw new Error(t("installationBackup.archiveBusy"));
     // The controller confirms a prefix before reporting a conflict. Resend only its suffix.
