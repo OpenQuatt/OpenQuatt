@@ -33,7 +33,7 @@ In hetzelfde paneel kies je onder **Uiterlijk en overzicht** voor `Automatisch`,
 
 ## Hoofdschermen
 
-De web-app heeft vijf hoofdschermen.
+De web-app heeft vijf hoofdschermen, plus `Chill` zodra er een Quatt Chill is gekoppeld.
 
 | Scherm | Gebruik |
 |---|---|
@@ -41,6 +41,7 @@ De web-app heeft vijf hoofdschermen.
 | `Verbruik` | Onder Resultaten opgeslagen energie- en resultaathistorie over een langere periode bekijken. Onder Diagnose live waarden en korte trendhistorie naast elkaar bekijken om gedrag te onderzoeken. Onder Energie vermogen, energie, COP en EER bekijken. |
 | `Leren` | Meetvoortgang, dagmetingen en het woningmodel bekijken. |
 | `Beslislog` | Terugzien welke regelbeslissingen OpenQuatt nam en waarom. Deze functie is nog beta. |
+| `Chill` | Alleen zichtbaar met een gekoppelde Chill: status, verbinding en bediening van je Chill-units. Zie [Chill](chill.md). |
 | `Instellingen` | OpenQuatt configureren, bijwerken en beheren. |
 
 Voor dagelijks kijken is `Overzicht` meestal genoeg. Ga pas naar `Instellingen` als je bewust iets wilt veranderen.

@@ -6,6 +6,10 @@ globals:
   # Deduplicate completed nights within this boot; the temperature survives reboot.
   - {id: oq_cooling_fallback_night_min_last_day_key, type: int, restore_value: false, initial_value: '-1'}
   - {id: oq_cooling_dew_point_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
+  # Cooling support requested by an external unit that rejects heat into the loop (a
+  # cooling Chill, oq_chill_coordination.yaml). It only adds a cooling request: cooling
+  # must still be enabled and every cooling permission and protection still applies.
+  - {id: oq_cooling_external_support_request, type: bool, restore_value: false, initial_value: 'false'}
 switch:
   - platform: template
     id: cooling_room_request_required

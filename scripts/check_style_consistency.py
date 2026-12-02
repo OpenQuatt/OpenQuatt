@@ -231,6 +231,8 @@ NESTED_KEY_ORDER_RULES = {
         "oq_performance_telemetry",
         "oq_local_sensors",
         "oq_sensor_sources",
+        "oq_chill_coordination",
+        "oq_chill_transport",
     ),
     ("openquatt/packages/60_ui_runtime.yaml", "packages"): (
         "oq_setup_status",

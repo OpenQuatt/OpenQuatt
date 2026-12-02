@@ -297,6 +297,15 @@
   stroke-linejoin: round;
 }
 
+/* Small label above a reading that the drawing alone does not explain (a Chill's room air). */
+.oq-hp-tech-water-reading-caption {
+  fill: rgba(203, 213, 225, 0.72);
+  font-size: 8.4px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .oq-hp-tech-water-reading:focus .oq-hp-tech-water-reading-value,
 .oq-hp-tech-water-reading:focus-visible .oq-hp-tech-water-reading-value {
   fill: #ffffff;

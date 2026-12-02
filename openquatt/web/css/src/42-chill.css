@@ -1,0 +1,742 @@
+/* Chill tab: one card per unit, status (cross-section + facts) on the left and
+   the controls on the right. The cross-section reuses the heat-pump schematic
+   board + motion classes (oq-hp-schematic-board, .is-running/.is-fan-running/
+   .is-water-flowing, .oq-hp-tech-pipe-flow, .oq-hp-tech-fan-blades) so flow/fan
+   animation and the global reduced-motion handling come for free. */
+
+.oq-chill-page {
+  display: grid;
+  gap: 16px;
+}
+
+.oq-chill-page-head .oq-helper-section-copy {
+  margin-top: 4px;
+}
+
+.oq-chill-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-weight: 600;
+}
+
+.oq-chill-card {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: var(--oq-helper-radius-lg);
+  background: var(--oq-helper-card);
+}
+
+.oq-chill-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.oq-chill-card-heading {
+  margin: 0;
+  font-size: inherit;
+}
+
+/* The title is the toggle that opens the details (chevron, slot kicker, unit name). */
+.oq-chill-card-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.oq-chill-card-toggle:focus-visible {
+  outline: 2px solid var(--oq-helper-accent);
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+
+.oq-chill-card-chevron {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 50%;
+}
+
+.oq-chill-card-chevron::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -70%) rotate(45deg);
+}
+
+.oq-chill-card.is-open .oq-chill-card-chevron::before {
+  transform: translate(-50%, -30%) rotate(-135deg);
+}
+
+.oq-chill-card-toggle:hover .oq-chill-card-chevron {
+  border-color: var(--oq-helper-accent);
+}
+
+.oq-chill-card-title {
+  display: grid;
+  gap: 2px;
+}
+
+.oq-chill-card-title .oq-helper-label {
+  margin: 0;
+}
+
+.oq-chill-card-name {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.oq-chill-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Quick controls on the collapsed card: power, mode, target beside the room temperature. */
+.oq-chill-quick {
+  display: grid;
+  grid-template-columns: minmax(104px, 0.55fr) minmax(0, 1.35fr) minmax(0, 1.6fr);
+  gap: 12px 18px;
+  align-items: center;
+}
+
+.oq-chill-quick .oq-chill-power {
+  min-height: 42px;
+  font-size: 1rem;
+}
+
+/* Narrow screens: an icon-only power button beside the three modes, the target below. The
+   button keeps its aria-label and aria-pressed; its colour shows on or off. */
+@media (max-width: 760px) {
+  .oq-chill-quick {
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 12px 8px;
+  }
+
+  .oq-chill-quick .oq-chill-power-text {
+    display: none;
+  }
+
+  .oq-chill-quick .oq-chill-slider {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Phones: one row each, so the three modes get the full width ("Verwarmen" needs ~95 px). */
+@media (max-width: 560px) {
+  .oq-chill-quick {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .oq-chill-quick .oq-chill-power-text {
+    display: inline;
+  }
+
+  .oq-chill-quick .oq-chill-mode {
+    padding: 0 4px;
+    font-size: 0.92rem;
+  }
+}
+
+.oq-chill-card-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  padding-top: 16px;
+  border-top: 1px solid var(--oq-helper-line);
+}
+
+.oq-chill-card-body--status {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 760px) {
+  .oq-chill-card-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.oq-chill-card-status {
+  display: grid;
+  gap: 12px;
+}
+
+.oq-chill-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+@media (max-width: 520px) {
+  .oq-chill-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.oq-chill-fact {
+  padding: 8px 12px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 12px;
+}
+
+.oq-chill-fact dt {
+  color: var(--oq-helper-soft);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.oq-chill-fact dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+}
+
+.oq-chill-fact--ok dd {
+  color: rgb(22, 163, 74);
+}
+
+.oq-chill-fact--warn dd {
+  color: rgb(217, 119, 6);
+}
+
+.oq-chill-update-badge {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.oq-chill-fact--error {
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.oq-chill-fact--error dd {
+  color: rgb(220, 38, 38);
+}
+
+.oq-chill-card-controls {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 16px;
+}
+
+.oq-chill-power {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--oq-helper-soft);
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.oq-chill-power.is-on {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: rgba(34, 197, 94, 0.12);
+  color: rgb(22, 163, 74);
+}
+
+.oq-chill-power-icon {
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  position: relative;
+}
+
+.oq-chill-power-icon::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 2.5px;
+  height: 10px;
+  margin-left: -1.25px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.oq-chill-control-block {
+  display: grid;
+  gap: 8px;
+}
+
+.oq-chill-control-label {
+  font-weight: 700;
+}
+
+.oq-chill-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.oq-chill-mode {
+  min-height: 42px;
+  padding: 0 8px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.oq-chill-mode.is-active {
+  border-color: var(--oq-helper-accent);
+  background: var(--oq-helper-accent-soft);
+  color: var(--oq-helper-accent-deep);
+}
+
+.oq-chill-power:disabled,
+.oq-chill-mode:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.oq-chill-control-hint {
+  margin: 0;
+  color: var(--oq-helper-soft);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.oq-chill-slider {
+  display: grid;
+  gap: 6px;
+}
+
+.oq-chill-slider-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.oq-chill-slider-now {
+  color: var(--oq-helper-soft);
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+.oq-chill-slider-now strong {
+  color: var(--oq-helper-ink);
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Cross-section: the heat pumps' schematic (renderHeatPumpSchematic) with Chill readings --- */
+.oq-chill-schematic {
+  margin-top: 0;
+}
+
+/* --- Settings: paired units, link badge and the pairing flow --- */
+.oq-chill-slot-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.oq-chill-link-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 999px;
+  color: var(--oq-helper-soft);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.oq-chill-link-badge::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.oq-chill-link-badge--ok {
+  border-color: rgba(34, 197, 94, 0.4);
+  color: rgb(22, 163, 74);
+}
+
+.oq-chill-link-badge--pending {
+  border-color: rgba(245, 158, 11, 0.45);
+  color: rgb(217, 119, 6);
+}
+
+.oq-chill-link-badge--error {
+  border-color: rgba(248, 113, 113, 0.5);
+  color: rgb(220, 38, 38);
+}
+
+.oq-chill-link-badge--heat {
+  border-color: rgba(249, 115, 22, 0.45);
+  color: rgb(234, 88, 12);
+}
+
+.oq-chill-link-badge--cool {
+  border-color: rgba(59, 130, 246, 0.45);
+  color: rgb(37, 99, 235);
+}
+
+.oq-chill-slot-notice,
+.oq-chill-pairing-hint,
+.oq-chill-discovery-empty {
+  margin: 0 0 12px;
+  color: var(--oq-helper-soft);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.oq-chill-controller-link {
+  display: inline-flex;
+  margin: 0 0 12px;
+  text-decoration: none;
+}
+
+.oq-chill-pairing-error {
+  margin: 0 0 12px;
+  color: rgb(220, 38, 38);
+  font-weight: 600;
+}
+
+.oq-chill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.oq-chill-unpair p {
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+
+.oq-chill-pairing-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 14px 0 12px;
+}
+
+.oq-chill-pairing-field {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.oq-chill-pairing-field input {
+  width: 100%;
+}
+
+.oq-chill-discovery-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oq-chill-discovery-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: var(--oq-helper-radius-lg);
+  background: var(--oq-helper-card);
+}
+
+.oq-chill-discovery-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.oq-chill-discovery-copy span {
+  color: var(--oq-helper-soft);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+/* --- Commissioning wizard (Chill card and settings slot) --- */
+.oq-chill-commission {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--oq-helper-accent);
+  border-radius: 16px;
+  background: var(--oq-helper-accent-soft);
+}
+
+.oq-settings-subpanel .oq-chill-commission {
+  margin: 0 0 14px;
+}
+
+.oq-chill-commission h4 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.oq-chill-commission .oq-helper-label {
+  margin: 0;
+}
+
+.oq-chill-commission-options {
+  display: grid;
+  gap: 8px;
+}
+
+.oq-chill-commission-option {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 12px;
+  background: var(--oq-helper-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.oq-chill-commission-option:hover,
+.oq-chill-commission-option:focus-visible {
+  border-color: var(--oq-helper-accent);
+}
+
+.oq-chill-commission-option span {
+  color: var(--oq-helper-soft);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.oq-chill-commission-duration {
+  font-size: 0.85rem;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.oq-chill-commission-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oq-chill-commission-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 10px;
+  background: var(--oq-helper-card);
+  color: inherit;
+  font: inherit;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.oq-chill-commission-box {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 2px solid var(--oq-helper-line);
+  border-radius: 5px;
+  position: relative;
+}
+
+.oq-chill-commission-check.is-checked .oq-chill-commission-box {
+  border-color: var(--oq-helper-accent);
+  background: var(--oq-helper-accent);
+}
+
+.oq-chill-commission-check.is-checked .oq-chill-commission-box::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 5px;
+  height: 10px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.oq-chill-commission .oq-chill-actions {
+  margin-top: 0;
+}
+
+.oq-chill-commission-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.oq-chill-commission-facts div {
+  display: flex;
+  gap: 6px;
+}
+
+.oq-chill-commission-facts dt {
+  color: var(--oq-helper-soft);
+}
+
+.oq-chill-commission-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.oq-chill-commission-flow {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 12px;
+  background: var(--oq-helper-card);
+}
+
+.oq-chill-commission-flow p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.oq-chill-commission-flow.is-ok {
+  border-color: rgba(34, 197, 94, 0.5);
+}
+
+.oq-chill-commission-flow.is-ok p {
+  color: rgb(22, 163, 74);
+  font-weight: 600;
+}
+
+.oq-chill-commission-flow.is-error {
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.oq-chill-commission-flow.is-error p {
+  color: rgb(220, 38, 38);
+}
+
+.oq-chill-commission-pending {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.oq-chill-commission-pending p {
+  margin: 0;
+}
+
+.oq-chill-commission-progress {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--oq-helper-line);
+  overflow: hidden;
+}
+
+.oq-chill-commission-progress-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--oq-chill-progress, 0%);
+  border-radius: inherit;
+  background: var(--oq-helper-accent);
+  animation: oq-chill-progress-run var(--oq-chill-progress-left, 0s) linear forwards;
+}
+
+.oq-chill-commission-progress.is-waiting .oq-chill-commission-progress-fill {
+  width: 35%;
+  animation: oq-chill-progress-wait 1.4s ease-in-out infinite;
+}
+
+.oq-chill-commission-progress.is-done .oq-chill-commission-progress-fill {
+  width: 100%;
+  background: rgb(22, 163, 74);
+  animation: none;
+}
+
+.oq-chill-commission-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  color: var(--oq-helper-soft);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes oq-chill-progress-run {
+  to {
+    width: 100%;
+  }
+}
+
+@keyframes oq-chill-progress-wait {
+  from {
+    left: -35%;
+  }
+
+  to {
+    left: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oq-chill-commission-progress-fill {
+    animation: none;
+  }
+
+  .oq-chill-commission-progress.is-waiting .oq-chill-commission-progress-fill {
+    width: 100%;
+    opacity: 0.45;
+  }
+}
