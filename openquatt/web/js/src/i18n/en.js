@@ -2122,9 +2122,9 @@ export default {
   },
   settingsIntegrations: {
     haDebugTitle: "HA diagnostic sensors",
-    haDebugCopy: "Then enable the sensors you want on your ESPHome device.",
+    haDebugCopy: "Off by default. Turn this on to collect diagnostic history. Then enable each diagnostic sensor you want on your OpenQuatt device in Home Assistant.",
     haDebugSectionTitle: "Home Assistant",
-    haDebugSectionCopy: "Keep a text history of OpenQuatt diagnostics in Home Assistant.",
+    haDebugSectionCopy: "The ESPHome integration is enabled by default in OpenQuatt. Pair your OpenQuatt device once in Home Assistant.",
     groupIntegrations: "Integration",
     otTitle: "OpenTherm and CiC",
     otCopy: "Choose which connections you use.",

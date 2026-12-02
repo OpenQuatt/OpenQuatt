@@ -48,7 +48,16 @@ nalopen. Dat telt niet als een nieuwe compressorstart of extra stop.
 
 ## Diagnosesensoren in Home Assistant
 
-Zet **HA-diagnosesensoren** aan onder **Instellingen → Bronnen / integraties**. Schakel daarna de gewenste diagnosesensoren in bij het ESPHome-apparaat in Home Assistant. De schakelaar staat bij een nieuwe installatie uit. OpenQuatt onthoudt de instelling op dezelfde controller. Een instellingenbackup neemt de schakelaar niet mee. Na het uitschakelen melden de sensoren `disabled` en stopt OpenQuatt met het opmaken en publiceren van periodieke diagnosegegevens.
+De ESPHome-integratie staat in OpenQuatt standaard aan. Voeg je apparaat eenmalig toe in Home Assistant. Volg daarvoor [OpenQuatt koppelen aan Home Assistant](../dashboard/koppelen.md).
+
+De diagnosesensoren zijn optioneel en staan standaard uit, zowel in OpenQuatt als per sensor in Home Assistant.
+
+1. Zet in OpenQuatt **HA-diagnosesensoren** aan onder **Instellingen → Bronnen / integraties → Home Assistant**.
+2. Open in Home Assistant **Instellingen → Apparaten & diensten → Apparaten** en kies je OpenQuatt-apparaat.
+3. Open de lijst met uitgeschakelde entiteiten en selecteer een diagnosesensor, bijvoorbeeld `System Debug State`.
+4. Open de instellingen van de entiteit via het tandwiel, schakel de entiteit in en sla de wijziging op. Herhaal dit voor iedere gewenste diagnosesensor.
+
+OpenQuatt onthoudt de instelling op dezelfde controller. Een instellingenbackup neemt de schakelaar niet mee. Na het uitschakelen in OpenQuatt melden de sensoren `disabled` en stoppen de periodieke diagnoseupdates.
 
 Home Assistant bewaart wijzigingen in Recorder als de ingestelde filters de sensoren toelaten. De teksthistorie blijft standaard tien dagen beschikbaar. Stel voor een langere bewaartermijn `purge_keep_days` in bij Recorder. Bekijk of exporteer de waarden via **Geschiedenis**. Eerder opgeslagen waarden blijven na een OpenQuatt-herstart beschikbaar. Bij een verbroken verbinding kan er een gat in de historie ontstaan.
 

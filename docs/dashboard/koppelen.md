@@ -50,6 +50,7 @@ Zie [Area was al geselecteerd](installation.md#area-was-al-geselecteerd). Je hoe
 
 ## Verder
 
+- [Diagnosesensoren inschakelen](../web-app/diagnose.md#diagnosesensoren-in-home-assistant) voor diagnosehistorie in Home Assistant.
 - [Dashboard installeren](installation.md): benodigde kaarten en Single/Duo-dashboard.
 - [Eigen sensoren gebruiken](dynamic-sources.md): optionele bronnen vanuit Home Assistant.
 - [Koelbronnen gebruiken](cooling.md): optionele dauwpuntbronnen.

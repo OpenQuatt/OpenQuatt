@@ -2122,9 +2122,9 @@ export default {
   },
   settingsIntegrations: {
     haDebugTitle: "HA-diagnosesensoren",
-    haDebugCopy: "Kies daarna de gewenste sensoren bij het ESPHome-apparaat.",
+    haDebugCopy: "Standaard uit. Zet dit aan voor diagnosehistorie. Schakel daarna bij je OpenQuatt-apparaat in Home Assistant de gewenste diagnosesensoren afzonderlijk in.",
     haDebugSectionTitle: "Home Assistant",
-    haDebugSectionCopy: "Bewaar OpenQuatt-diagnoses als teksthistorie in Home Assistant.",
+    haDebugSectionCopy: "De ESPHome-integratie staat in OpenQuatt standaard aan. Koppel je OpenQuatt-apparaat eenmalig in Home Assistant.",
     groupIntegrations: "Integratie",
     otTitle: "OpenTherm en CiC",
     otCopy: "Kies welke verbindingen je gebruikt.",

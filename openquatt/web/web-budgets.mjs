@@ -136,8 +136,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Chill branch merged with dev 031387a8 (which brings that line): Chill ceiling +874 B gzip to 458,244 B.
     // Chill hookup check (chip, status line, wizard point; both catalogues): +1,179 B raw / +446 B gzip
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
-    // HA diagnostic switch and confirmed readback: +554 B raw / +255 B gzip versus dev 53fb0720 (Node 24.14.1).
-    raw: 1_605_698,
+    // HA diagnostic switch, readback and setup guidance: +837 B raw / +316 B gzip versus dev 53fb0720 (Node 24.14.1).
+    raw: 1_605_981,
     gzipBaselineCeiling: 458_244,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
