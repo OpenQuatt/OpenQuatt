@@ -117,10 +117,15 @@ void MeasurementArchive::publish_(const char* code) {
   char value[112];
   if (clear_blocks_archive_) {
     code = clear_running_ ? "clearing" : "clear_error";
-  } else if (clear_completed_) {
+  } else if (index_ready_ && healthy()) {
     const std::lock_guard<std::mutex> guard(index_mutex_);
-    clear_completed_ = !period.count && !state_[0].weather.last_epoch() && !state_[0].solar.last_epoch();
-    if (clear_completed_ && state_[0].healthy) code = "cleared";
+    const auto& archive = state_[0];
+    if (!archive.solar_opened || !archive.solar.healthy()) {
+      code = "clear_unavailable";
+    } else if (clear_completed_) {
+      clear_completed_ = !period.count && !archive.weather.last_epoch() && !archive.solar.last_epoch();
+      if (clear_completed_) code = "cleared";
+    }
   }
   std::snprintf(value, sizeof(value), "%s|%u|%u|%zu",
                 preference_error_ && !clear_blocks_archive_ ? "preference_error" : code,
@@ -317,6 +322,7 @@ void MeasurementArchive::weather(const oq_weather::Series& series) {
         direction_valid ? std::lround(series.wind_direction_deg[first + i] / 2) % 180 : UINT8_MAX;
     if (direction_valid) row.valid_mask |= 1U << i;
   }
+  bool solar_write_failed = false;
   {
     const std::lock_guard<std::mutex> guard(index_mutex_);
     const auto context_id = state.contexts.bind(&context, sizeof(context), live_contexts_());
@@ -324,11 +330,14 @@ void MeasurementArchive::weather(const oq_weather::Series& series) {
     if (state.healthy) {
       state.last_weather_epoch = row.epoch;
       if (has_solar && state.solar.healthy() && radiation.epoch > state.solar.last_epoch() &&
-          !state.solar.append(radiation, kUnregisteredContext))
+          !state.solar.append(radiation, kUnregisteredContext)) {
+        solar_write_failed = true;
         ESP_LOGW(TAG, "Solar radiation storage unavailable until restart");
+      }
     }
   }
   if (!state.healthy) publish_("storage_error");
+  if (solar_write_failed) publish_("clear_unavailable");
 }
 
 static bool archive_recovery_active() {

@@ -1214,7 +1214,7 @@ export async function triggerNamedButton(key, options = {}) {
     }
     state.controlNotice = key === "airPurgeStart" || key === "airPurgeAbort"
       ? ""
-      : options.successNotice || `${entity.name} gestart.`;
+      : (options.successNotice ?? `${entity.name} gestart.`);
     if (options.reconnectMode) {
       beginDeviceReconnect(options.reconnectMode);
     }

@@ -26,6 +26,7 @@ const statusTranslations = new Map([
   ["clearing", "measurementArchive.clearing"],
   ["cleared", "measurementArchive.cleared"],
   ["clear_error", "measurementArchive.clear_error"],
+  ["clear_unavailable", "measurementArchive.clear_unavailable"],
 ]);
 
 let exportRequest = null;
@@ -53,7 +54,7 @@ export function canClearMeasurementArchive() {
   const { code, locked } = readArchiveStatus();
   return supported() && hasEntity("measurementArchiveClear") && !exportRequest && !state.loadingEntities
     && !state.busyAction && !state.settingsBackupBusy && statusTranslations.has(code)
-    && (code === "clear_error" || (!locked && !["cleared", "storage_error", "preference_error"].includes(code)));
+    && (code === "clear_error" || (!locked && !["cleared", "clear_unavailable", "storage_error", "preference_error"].includes(code)));
 }
 
 export function getMeasurementArchiveStorageSummary() {
@@ -65,7 +66,7 @@ export function getMeasurementArchiveStorageSummary() {
   }
 
   const detail = code === "recording_unregistered" ? t("measurementArchive.recording") : status;
-  const storageProblem = ["storage_unavailable", "storage_error", "preference_error"].includes(code);
+  const storageProblem = ["storage_unavailable", "storage_error", "preference_error", "clear_unavailable"].includes(code);
   if (snapshot) {
     const key = snapshot.count === 1 ? "settingsStorage.archiveCountOne" : "settingsStorage.archiveCountOther";
     return { ...summary, status: t(key, { count: formatNumber(snapshot.count) }), detail,

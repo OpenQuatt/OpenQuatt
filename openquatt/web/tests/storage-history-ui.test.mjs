@@ -129,6 +129,11 @@ test("system storage opens compact learning dialogs and keeps locked archives re
     assert.match(dialog, />Geblokkeerd<\/span>/);
     assert.doesNotMatch(dialog, /Nog geen meetblokken/);
     assert.match(dialog, /data-oq-action="clear-measurement-archive"[^>]*disabled/);
+    state.entities.measurementArchiveStatus = { value: "clear_unavailable|1700000000|1700000300|2" };
+    dialog = renderSettingsHistoryStorageModal();
+    assert.match(dialog, /opslag voor zoninstraling niet beschikbaar/);
+    assert.match(dialog, /data-oq-action="clear-measurement-archive"[^>]*disabled/);
+    assert.doesNotMatch(dialog, /data-control-key="measurementArchiveEnabled"[^>]*disabled/);
     state.entities.measurementArchiveStatus = { value: "clearing|0|0|0" };
     assert.match(renderSettingsHistoryStorageModal(), /data-oq-action="clear-measurement-archive"[^>]*disabled/);
     state.entities.measurementArchiveStatus = { value: "clear_error|0|0|0" };
@@ -145,12 +150,15 @@ test("system storage opens compact learning dialogs and keeps locked archives re
   }
 });
 
-test("archive clear confirms and rechecks access before writing", async (t) => {
-  const { entities, root, loadingEntities, busyAction, settingsBackupBusy, nativeOpen, deviceReconnectMode } = state;
-  t.after(() => {
+test("archive clear confirms access and requires controller readback", async (context) => {
+  const { entities, root, loadingEntities, busyAction, settingsBackupBusy, nativeOpen, deviceReconnectMode, controlError } = state;
+  const locale = getLocale();
+  context.after(() => {
     resolveConfirmation(false);
-    Object.assign(state, { entities, root, loadingEntities, busyAction, settingsBackupBusy, nativeOpen, deviceReconnectMode });
+    Object.assign(state, { entities, root, loadingEntities, busyAction, settingsBackupBusy, nativeOpen, deviceReconnectMode, controlError });
+    setLocale(locale, { persist: false, applyDocument: false, notify: false });
   });
+  setLocale("nl", { persist: false, applyDocument: false, notify: false });
   state.entities = {
     measurementArchiveEnabled: { value: false },
     measurementArchiveStatus: { value: "off|1700000000|1700000300|2" },
@@ -158,7 +166,13 @@ test("archive clear confirms and rechecks access before writing", async (t) => {
   };
   Object.assign(state, { root: {}, loadingEntities: false, busyAction: "", settingsBackupBusy: false, nativeOpen: false, deviceReconnectMode: "" });
   const presses = [];
-  const dependencies = { triggerNamedButton: (key) => { presses.push(key); } };
+  let readback;
+  const dependencies = { triggerNamedButton: (key, options) => {
+    presses.push(key);
+    assert.equal(options.successNotice, "");
+    state.controlError = "";
+    if (readback) state.entities.measurementArchiveStatus.value = readback;
+  } };
   handleStorageHistoryAction("clear-measurement-archive", dependencies);
   assert.ok(renderPendingConfirmation());
   assert.equal(resolveConfirmation(false), true);
@@ -175,7 +189,17 @@ test("archive clear confirms and rechecks access before writing", async (t) => {
   handleStorageHistoryAction("clear-measurement-archive", dependencies);
   assert.equal(resolveConfirmation(true), true);
   await Promise.resolve();
+  await Promise.resolve();
   assert.deepEqual(presses, ["measurementArchiveClear"]);
+  assert.match(state.controlError, /wissen van het Meetarchief nog niet bevestigd/);
+
+  readback = "clearing|0|0|0";
+  handleStorageHistoryAction("clear-measurement-archive", dependencies);
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(presses.length, 2);
+  assert.equal(state.controlError, "");
 });
 
 test("energy file actions preserve their disclosure state and clear requires known records", async () => {

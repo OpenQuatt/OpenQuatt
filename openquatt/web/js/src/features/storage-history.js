@@ -2282,11 +2282,16 @@ import { t } from "../i18n/index.js";
         copy: t("measurementArchive.clearCopy"),
         confirmLabel: t("settingsStorage.clearHistoryAction"),
       }, launcher) || !canClearMeasurementArchive()) return;
-      return triggerNamedButton("measurementArchiveClear", {
-        successNotice: t("measurementArchive.clearRequested"),
+      await triggerNamedButton("measurementArchiveClear", {
+        successNotice: "",
         refreshKeys: ["measurementArchiveStatus", "measurementArchiveEnabled"],
         refreshDelayMs: 400,
       });
+      const [code] = String(getEntityValue("measurementArchiveStatus") ?? "").split("|");
+      if (!state.controlError && !["clearing", "cleared", "clear_error", "clear_unavailable", "archive_unlinked"].includes(code)) {
+        state.controlError = t("measurementArchive.clearUnconfirmed");
+        render();
+      }
     },
     "clear-lifetime-energy-history": async ({ triggerNamedButton, launcher }) => {
       const canProceed = () => !state.loadingEntities && !state.busyAction
