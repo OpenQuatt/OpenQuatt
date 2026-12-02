@@ -42,6 +42,7 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   }
   void set_enabled(bool enabled);
   void clear_history();
+  uint32_t archive_write_epoch() const { return archive_write_epoch_.load(); }
   void setup() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
   void enable_downloads();
@@ -92,11 +93,12 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   std::atomic<bool> index_ready_{false};
   bool orphaned_ = false;
   std::atomic<bool> downloads_ready_{false};
-  std::atomic<bool> archive_linked_{false};
   uint64_t live_contexts_() const;
   void setup_endpoint();
   void publish_(const char* code);
 
+  // Boot-specific identity for archive writes. Clear boundaries invalidate admitted bodies and retries.
+  std::atomic<uint32_t> archive_write_epoch_{0};
   bool clear_blocks_archive_ = false;
   uint32_t clear_offset_ = oq_measurement_archive::kOffset;
   bool clear_running_ = false;

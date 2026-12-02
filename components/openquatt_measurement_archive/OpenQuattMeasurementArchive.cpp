@@ -65,6 +65,7 @@ void MeasurementArchive::setup() {
   state.last_weather_epoch = state.weather.last_epoch();
   uint8_t stored = 0;
   const auto loaded = read_enabled(stored);
+  archive_write_epoch_.store(boot);
   if (loaded == ESP_OK && clear_pending(stored)) {
     stored_enabled_ = (stored & 1) != 0;
     begin_clear_(false);
@@ -86,17 +87,12 @@ void MeasurementArchive::setup() {
     preference_error_ = !save_enabled(true);
     stored = preference_error_ ? 0 : 1;
   }
-  archive_linked_.store(index_ready_ && !preference_error_);
-  enabled_ = stored_enabled_ = archive_linked_.load() && stored == 1;
+  enabled_ = stored_enabled_ = index_ready_ && !preference_error_ && stored == 1;
   enabled_switch_->publish_state(enabled_);
   publish_(!state.healthy ? "storage_error" : enabled_ ? "waiting" : "off");
 }
 void MeasurementArchive::set_enabled(bool enabled) {
   if (!index_ready_ || (enabled && !healthy()) || (enabled == stored_enabled_ && !preference_error_)) return;
-  {
-    const std::lock_guard<std::mutex> guard(index_mutex_);
-    archive_linked_.store(false);
-  }
   // Apply off in RAM even when the flash preference cannot be written.
   enabled_ = false;
   if (state_) {
@@ -105,7 +101,6 @@ void MeasurementArchive::set_enabled(bool enabled) {
   }
   preference_error_ = !save_enabled(enabled);
   if (!preference_error_) stored_enabled_ = enabled;
-  archive_linked_.store(!preference_error_);
   enabled_ = enabled && !preference_error_;
   publish_(healthy() ? (enabled_ ? "waiting" : "off") : "storage_error");
   // Keep the confirmed switch position on failure so the user can retry.
@@ -350,13 +345,12 @@ void MeasurementArchive::begin_clear_(bool save_marker) {
   {
     const std::lock_guard<std::mutex> guard(index_mutex_);
     if (save_marker && !clear_blocks_archive_ &&
-        (!archive_linked_.load() || !healthy() || !state_[0].solar_opened || !state_[0].solar.healthy()))
+        (!index_ready_ || preference_error_ || !healthy() || !state_[0].solar_opened || !state_[0].solar.healthy()))
       return;
     clear_blocks_archive_ = true;
     // Reject a restore body admitted before this erase, including one whose
     // next HTTP request is sent only after the archive becomes available again.
-    if (auto* base = web_server_base::global_web_server_base) base->invalidate_write_epoch();
-    archive_linked_.store(false);
+    archive_write_epoch_.fetch_add(1);
     index_ready_.store(false);
     state_[0].contexts.invalidate();
   }
@@ -412,10 +406,9 @@ void MeasurementArchive::clear_next_sector_() {
     enabled_ = stored_enabled_;
     preference_error_ = false;
     // Bodies received while clearing must not become eligible after relinking.
-    if (auto* base = web_server_base::global_web_server_base) base->invalidate_write_epoch();
+    archive_write_epoch_.fetch_add(1);
     state.contexts.invalidate();
     index_ready_.store(true);
-    archive_linked_.store(true);
     clear_blocks_archive_ = false;
   }
   cancel_interval("archive-clear");
