@@ -1,4 +1,5 @@
 import { getBinaryEntityState, getEntityNumericValue, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
+import { CONTROL_MODE_OVERRIDE_MODES, getControlModeOverrideChoices, getControlModeOverrideMode, getControlModeOverrideLabel, getControlModeOverrideSummary } from "../core/control-mode-override.js";
 import { getEntityValue } from "../core/entity-store.js";
 import { formatFailures } from "../core/failure-format.js";
 import { state } from "../core/state.js";
@@ -1091,47 +1092,34 @@ import { formatNumber, t } from "../i18n/index.js";
     });
   }
 
-  export function getControlModeOverrideLabel(value) {
-    const labels = {
-      Auto: t("settingsService.overrideAuto"),
-      "Force CM0": t("settingsService.overrideCm0"),
-      "Force CM1": t("settingsService.overrideCm1"),
-      "Force CM98": t("settingsService.overrideCm98"),
-    };
-    return labels[String(value || "")] || String(value || t("common.unknown"));
-  }
-
   export function renderSettingsControlModeOverridePanel() {
-    if (!hasEntity("controlModeOverride")) {
-      return "";
-    }
+    const unconfirmed = state.unconfirmedControlModeOverride;
+    if (!unconfirmed && !hasEntity("controlModeOverride")) return "";
 
-    const currentValue = String(getEntityValue("controlModeOverride") || "Auto");
-    const active = currentValue !== "Auto";
-    const busy = state.loadingEntities || state.busyAction === "save-controlModeOverride";
-    const entity = state.entities.controlModeOverride || {};
-    const options = (Array.isArray(entity.option) ? entity.option : entity.options || [])
-      .filter((option) => ["Auto", "Force CM0", "Force CM1", "Force CM98"].includes(option));
+    const currentValue = getEntityValue("controlModeOverride") || "Auto";
+    const active = Boolean(unconfirmed) || currentValue !== "Auto";
+    const busy = state.controlModeOverrideBusy;
+    const entity = state.entities.controlModeOverride;
+    const modes = unconfirmed ? [] : CONTROL_MODE_OVERRIDE_MODES
+      .filter((mode) => getControlModeOverrideChoices(mode, entity).length);
+    const currentMode = getControlModeOverrideMode(currentValue);
+    const showDurationChange = getControlModeOverrideChoices(currentMode, entity).length > 1;
 
     return `
       <div class="oq-settings-service-override${active ? " is-active" : ""}">
         <div class="oq-settings-service-override-copy">
-          <p class="oq-helper-label">${escapeHtml(active ? t("header.testModeActive") : t("settingsService.overrideIdleKicker"))}</p>
-          <h4>${escapeHtml(active ? getControlModeOverrideLabel(currentValue) : t("settingsService.overrideForceTitle"))}</h4>
-          <p>${escapeHtml(active
-            ? t("settingsService.overrideActiveCopy")
-            : t("settingsService.overrideIdleCopy"))}</p>
+          <p class="oq-helper-label">${escapeHtml(t(unconfirmed ? "header.testModeUnconfirmed"
+            : active ? "header.testModeActive" : "settingsService.overrideIdleKicker"))}</p>
+          <h4>${escapeHtml(active ? getControlModeOverrideSummary(unconfirmed && unconfirmed !== "Auto" ? unconfirmed : currentValue)
+            : t("settingsService.overrideForceTitle"))}</h4>
+          <p>${escapeHtml(t(unconfirmed ? "header.overrideCopy"
+            : active ? "settingsService.overrideActiveCopy" : "settingsService.overrideIdleCopy"))}</p>
         </div>
         <div class="oq-settings-service-override-actions">
-          ${options.map((option) => {
-            if (option === "Auto") {
-              return active ? `<button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="clear-control-mode-override" ${busy ? "disabled" : ""}>${escapeHtml(t("header.backToAuto"))}</button>` : "";
-            }
-            if (option === currentValue) {
-              return "";
-            }
-            return `<button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="open-control-mode-override-confirm" data-control-mode-option="${escapeHtml(option)}" ${busy ? "disabled" : ""}>${escapeHtml(getControlModeOverrideLabel(option))}</button>`;
-          }).join("")}
+          ${active ? `<button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="clear-control-mode-override" ${busy ? "disabled" : ""}>${escapeHtml(t("header.backToAuto"))}</button>` : ""}
+          ${modes.filter((mode) => mode !== currentMode || showDurationChange).map((mode) =>
+            `<button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="open-control-mode-override-confirm" data-control-mode-option="${escapeHtml(mode)}" ${busy ? "disabled" : ""}>${escapeHtml(mode === currentMode ? t("settingsService.overrideChangeDuration") : getControlModeOverrideLabel(mode))}</button>`
+          ).join("")}
         </div>
       </div>
     `;
