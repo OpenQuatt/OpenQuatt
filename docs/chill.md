@@ -8,8 +8,10 @@ Voor koelen in het algemeen zie [Verwarmen en koelen](verwarmen-en-koelen.md) en
 [Koelen: technische werking](koelen-technisch.md). Deze pagina beschrijft het samenspel met een Chill.
 
 > [!NOTE]
-> Chill-ondersteuning is nieuw. De Chill zelf wordt aangestuurd door een aparte Chill-controller op
-> je netwerk. OpenQuatt stuurt die controller een modus en doeltemperatuur en leest de status terug.
+> Chill-ondersteuning is nieuw en werkt alleen met een Chill waarvan de controller de
+> [OpenChill](https://github.com/OpenQuatt/OpenChill)-firmware draait. OpenQuatt ziet een Chill met
+> de originele Quatt-besturing niet. Een printplaat die je plug-and-play in de Chill plaatst, is in
+> ontwikkeling. OpenQuatt stuurt de controller een modus en doeltemperatuur en leest de status terug.
 > Zonder gekoppelde, verbonden controller blijft de functie zichtbaar maar doet ze niets.
 
 ## Hoe een Chill de waterkring gebruikt
