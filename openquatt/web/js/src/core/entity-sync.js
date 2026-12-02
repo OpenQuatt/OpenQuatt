@@ -1040,6 +1040,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
   }
 
   let entityWriteRevision = 0;
+  let overrideReadSequence = 0;
+  let appliedOverrideRead = 0;
 
   export function beginEntityWriteAction() {
     invalidateHouseLearningShadow();
@@ -1081,6 +1083,9 @@ import { fetchWithTimeout } from "./browser-utils.js";
     const canUpdateControlError = controlErrorGuard();
     const writeRevision = entityWriteRevision;
     const defrostRecoverySwitchBusy = state.busyAction === "switch-phDefrostRecoveryEnabled";
+    const overrideWriteBusy = state.controlModeOverrideBusy;
+    const overrideWriteRevision = state.controlModeOverrideRevision;
+    const overrideRead = keys.includes("controlModeOverride") ? ++overrideReadSequence : 0;
     const timeWriteRevision = state.timeWriteRevision;
     const frequencyRangeWriteRevision = state.frequencyRangeWriteRevision;
     const savingFrequencyRange = state.savingFrequencyRange;
@@ -1156,6 +1161,9 @@ import { fetchWithTimeout } from "./browser-utils.js";
         if (key === "phDefrostRecoveryEnabled"
             && (defrostRecoverySwitchBusy || state.busyAction === "switch-phDefrostRecoveryEnabled"
               || writeRevision !== entityWriteRevision)) return;
+        if (key === "controlModeOverride"
+            && (overrideWriteBusy || state.controlModeOverrideBusy
+              || overrideWriteRevision !== state.controlModeOverrideRevision || overrideRead < appliedOverrideRead)) return;
         // A poll started before/during a time write must not restore the old time.
         if (ENTITY_DEFS[key]?.domain === "time"
             && (state.savingTimeFields.has(key) || state.timeWriteRevision !== timeWriteRevision)) return;
@@ -1165,7 +1173,15 @@ import { fetchWithTimeout } from "./browser-utils.js";
           if (state.optionalMissingEntities) {
             delete state.optionalMissingEntities[key];
           }
-          state.entities[key] = mergeEntityPayload(key, state.entities[key], entities[key]);
+          let incoming = entities[key];
+          if (key === "controlModeOverride") {
+            const value = incoming?.value ?? incoming?.state;
+            if (typeof value !== "string" || !value) return;
+            appliedOverrideRead = overrideRead;
+            state.unconfirmedControlModeOverride = "";
+            incoming = { ...incoming, value, state: value };
+          }
+          state.entities[key] = mergeEntityPayload(key, state.entities[key], incoming);
           return;
         }
 

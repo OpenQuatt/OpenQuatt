@@ -398,20 +398,30 @@ void test_idle_exit_boundaries() {
 
 void test_override_timeout() {
   using namespace oq_supervisory_state;
-  auto output = update_override(0, 2, 1000, {});
-  assert(output.effective_mode == 2 && output.state.timing && !output.expired);
-  output = update_override(999, 2, 1000, output.state);
-  assert(output.effective_mode == 2 && !output.expired);
-  output = update_override(1000, 2, 1000, output.state);
-  assert(output.effective_mode == 0 && output.expired && !output.state.timing);
+  for (int mode = 1; mode <= 3; mode++) {
+    const auto standard = control_mode_override(mode, 1800);
+    const auto short_test = control_mode_override(mode + 3, 1800);
+    const auto long_test = control_mode_override(mode + 6, 1800);
+    const auto manual = control_mode_override(mode + 9, 1800);
+    const int cm = mode == 3 ? 98 : mode - 1;
+    assert(standard.mode == mode && standard.target_mode(false) == cm && standard.target_mode(true) == cm);
+    assert(short_test.mode == mode && short_test.target_mode(false) == cm && short_test.target_mode(true) == cm);
+    assert(long_test.mode == mode && long_test.target_mode(false) == cm && long_test.target_mode(true) == 98);
+    assert(manual.mode == mode && manual.target_mode(false) == cm && manual.target_mode(true) == 98);
 
-  OverrideState rollover{3, true, UINT32_MAX - 20};
-  output = update_override(29, 3, 50, rollover);
-  assert(output.expired);
-  output = update_override(30, 99, 50, {});
-  assert(output.effective_mode == 0);
-  output = update_override(100, 1, 0, {});
-  assert(output.effective_mode == 0 && output.expired);
+    assert(!standard.expired(1799999, 0) && standard.expired(1800000, 0));
+    assert(!short_test.expired(599999, 0) && short_test.expired(600000, 0));
+    assert(!long_test.expired(7199999, 0) && long_test.expired(7200000, 0));
+    assert(!manual.expired(UINT32_MAX, 0) && !manual.expired(0, UINT32_MAX));
+  }
+  const auto standard = control_mode_override(3, 1);
+  assert(!standard.expired(978, UINT32_MAX - 20));
+  assert(standard.expired(979, UINT32_MAX - 20));
+  assert(!standard.expired(979, 950));  // A new command renews the timer.
+  assert(control_mode_override(0, 1800).mode == 0);
+  assert(!control_mode_override(0, 1800).expired(UINT32_MAX, 0));
+  assert(control_mode_override(99, 1800).mode == 0);
+  assert(control_mode_override(1, 0).expired(100, 100));
 }
 
 void test_silent_window() {
