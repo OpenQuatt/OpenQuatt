@@ -230,6 +230,7 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
       hasEntity(keys.waterTank) ? renderChillFact(t("chillView.statusWaterTank"), getChillWaterTankLabel(tank), TANK_TONES[tank]) : "",
       command ? renderChillFact(t("chillView.statusCommand"), setpoint && setpoint !== "NA" ? `${command} · ${setpoint}` : command) : "",
       blocked && blocked !== CHILL_BLOCKED_NONE ? renderChillFact(t("chillView.statusBlocked"), blocked, "warn") : "",
+      chillHookupReversed(panel) ? renderChillFact(t("chillView.statusHookup"), t("chillView.hookupReversed"), "warn") : "",
       renderChillControllerFact(panel),
     ].filter(Boolean);
     return facts.length ? `<dl class="oq-chill-facts">${facts.join("")}</dl>` : "";
@@ -358,6 +359,16 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
     return "";
   }
 
+  // Inlet on the return: the unit still runs, so only the firmware's water check gives it away.
+  function chillHookupReversed(panel) {
+    return hasEntity(panel.keys.hookupReversed) && getBinaryEntityState(panel.keys.hookupReversed) === true;
+  }
+
+  function renderChillHookupChip(panel) {
+    if (!chillHookupReversed(panel)) return "";
+    return `<span class="oq-chill-link-badge oq-chill-link-badge--pending">${escapeHtml(t("chillView.hookupChip"))}</span>`;
+  }
+
   function renderChillTankChip(panel) {
     const tank = getChillWaterTank(panel);
     if (tank === "full") return `<span class="oq-chill-link-badge oq-chill-link-badge--error">${escapeHtml(t("chillView.tankFullChip"))}</span>`;
@@ -396,7 +407,7 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
               </span>
             </button>
           </h3>
-          <div class="oq-chill-card-badges">${renderChillStatusChip(panel)}${renderChillTankChip(panel)}${renderChillLinkBadge(getChillLinkState(panel))}</div>
+          <div class="oq-chill-card-badges">${renderChillStatusChip(panel)}${renderChillTankChip(panel)}${renderChillHookupChip(panel)}${renderChillLinkBadge(getChillLinkState(panel))}</div>
         </header>
         ${commissioning ? renderChillCommissioning(panel) : renderChillQuickControls(panel)}
         ${body}

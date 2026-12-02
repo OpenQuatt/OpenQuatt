@@ -491,6 +491,62 @@ inline HeatPumpHelp heat_pump_help(const HeatPumpHelpInput& in) {
   return in.house_heating && in.heating_units > 0 ? HeatPumpHelp::WITH_HOUSE : HeatPumpHelp::NONE;
 }
 
+// Hookup check (status only, it steers nothing). A unit's inlet belongs on the supply and its
+// outlet on the return. Hooked up the other way round it still runs: its own pump draws return
+// water and pushes it into the supply, against OpenQuatt's pump(s). The water entering the unit
+// gives it away while OpenQuatt circulates with a clear spread between supply and return: it
+// sits near the supply when hooked up right and near the return when reversed.
+constexpr float kHookupMinSpreadK = 2.0f;      // |supply - return| needed to judge
+constexpr float kHookupReversedBelow = 0.35f;  // water-in position: 0 = return, 1 = supply
+constexpr float kHookupRightAbove = 0.65f;     // in between proves nothing either way
+constexpr uint32_t kHookupConfirmMs = 600000;  // evidence one way this long flips the verdict
+constexpr uint32_t kHookupMaxStepMs = 30000;   // longest gap between updates that still counts
+
+struct HookupInput {
+  // The unit's flow has settled (live loop water at its inlet) and OpenQuatt's own pump
+  // circulates (its supply and return readings see the loop).
+  bool judge = false;
+  float supply_c = NAN;
+  float return_c = NAN;
+  float water_in_c = NAN;
+};
+
+// Kept by the caller between updates.
+struct HookupMemory {
+  bool reversed = false;
+  bool updated = false;
+  uint32_t last_ms = 0;
+  uint32_t pending_ms = 0;  // evidence against the current verdict, summed
+};
+
+// True while the unit looks hooked up the other way round. Inconclusive readings keep the
+// verdict and the evidence gathered so far; evidence for the current verdict clears it.
+inline bool update_hookup(HookupMemory& memory, const HookupInput& in, uint32_t now_ms) {
+  uint32_t step = 0;
+  if (memory.updated) {
+    step = static_cast<uint32_t>(now_ms - memory.last_ms);
+    if (step > kHookupMaxStepMs) step = kHookupMaxStepMs;
+  }
+  memory.updated = true;
+  memory.last_ms = now_ms;
+  if (!in.judge || !isfinite(in.supply_c) || !isfinite(in.return_c) || !isfinite(in.water_in_c)) return memory.reversed;
+  const float spread = in.supply_c - in.return_c;
+  if (fabsf(spread) < kHookupMinSpreadK) return memory.reversed;
+  const float position = (in.water_in_c - in.return_c) / spread;
+  if (position >= kHookupReversedBelow && position <= kHookupRightAbove) return memory.reversed;
+  const bool looks_reversed = position < kHookupReversedBelow;
+  if (looks_reversed == memory.reversed) {
+    memory.pending_ms = 0;
+    return memory.reversed;
+  }
+  memory.pending_ms += step;
+  if (memory.pending_ms >= kHookupConfirmMs) {
+    memory.reversed = looks_reversed;
+    memory.pending_ms = 0;
+  }
+  return memory.reversed;
+}
+
 // Published values (wire strings the web app compares against; never translated).
 inline const char* heat_pump_help_name(HeatPumpHelp help) {
   switch (help) {

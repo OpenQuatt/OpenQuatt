@@ -28,8 +28,8 @@ import {
 // flowed; only a passed test commissions the unit.
 
 const CHECKS = {
-  connected: ["chillCommissioning.checkValves", "chillCommissioning.checkPressure", "chillCommissioning.checkTank"],
-  new: ["chillCommissioning.stepPipes", "chillCommissioning.stepFill", "chillCommissioning.checkTank"],
+  connected: ["chillCommissioning.checkValves", "chillCommissioning.checkHookup", "chillCommissioning.checkPressure", "chillCommissioning.checkTank"],
+  new: ["chillCommissioning.stepPipes", "chillCommissioning.checkHookup", "chillCommissioning.stepFill", "chillCommissioning.checkTank"],
 };
 const AFTER_PURGE_CHECKS = ["chillCommissioning.stepRecheck"];
 const PURGE_RUN_S = 300;  // OpenQuatt's air purge

@@ -28,6 +28,21 @@ Een Chill werkt als een kleine water-luchtwarmtepomp in de kamer. De cv-kring is
 De **doeltemperatuur** is de gewenste kamertemperatuur. De Chill regelt daar zelf op met zijn eigen
 temperatuursensor in de kamer.
 
+### Aansluiten op de waterkring
+
+De **inlaat** van de Chill hoort op de **aanvoer** en de **uitlaat** op de **retour**. Bij een radiator
+is de aanvoer de leiding naar de radiatorkraan met de thermostaatknop. Zit de Chill met beide
+aansluitingen op de aanvoerleiding van een radiator (in serie), dan zit de inlaat aan de kant van de
+warmtepomp en moet de radiatorkraan open blijven. Op de Chill en op de kranen staat welke kant de
+inlaat is.
+
+Draaiende pompen van de warmtepomp duwen het water dan in dezelfde richting door de Chill als zijn
+eigen pomp. Zit hij omgekeerd, dan draait hij nog steeds, maar trekt zijn pomp retourwater aan en duwt
+hij dat de aanvoer in, tegen de warmtepomp in. Je radiatoren krijgen dan kouder water, en op een lage
+pompsnelheid stroomt er mogelijk geen water door de Chill. OpenQuatt herkent dat en meldt **Aansluiting
+omgedraaid?** (zie [De Chill-tab](#de-chill-tab)). De pompsnelheid stel je in op de Chill-controller;
+zie de [OpenChill-README](https://github.com/OpenQuatt/OpenChill#readme).
+
 ## Wat doet Chill-ondersteuning?
 
 De Chill en de warmtepomp delen één waterkring, dus ze mogen elkaar niet tegenwerken. OpenQuatt
@@ -107,10 +122,10 @@ Direct na het koppelen opent OpenQuatt de Chill-tab en vraagt op de kaart van de
 aangesloten was en werkte**, of **nieuw of opnieuw aangesloten** is (bijvoorbeeld tweedehands, of nadat de
 leidingen los zijn geweest). Onder **Instellingen → Chill** brengt een knop je er ook naartoe.
 
-- **Al aangesloten en werkte** (ongeveer 2 minuten): een korte checklist: kranen open, waterdruk op
-  peil, waterbak op zijn plek en leeg.
+- **Al aangesloten en werkte** (ongeveer 2 minuten): een korte checklist: kranen open, inlaat op de
+  aanvoer en uitlaat op de retour, waterdruk op peil, waterbak op zijn plek en leeg.
 - **Nieuw of opnieuw aangesloten** (10 tot 15 minuten): eerst een checklist (leidingen vast, kranen open, geen lekkage,
-  installatie bijgevuld, waterbak op zijn plek). Daarna **ontluchten**: OpenQuatt gaat in servicemodus (de warmtepompen stoppen) en draait zijn eigen **Ontluchten**
+  inlaat op de aanvoer en uitlaat op de retour, installatie bijgevuld, waterbak op zijn plek). Daarna **ontluchten**: OpenQuatt gaat in servicemodus (de warmtepompen stoppen) en draait zijn eigen **Ontluchten**
   (5 minuten pompen). De Chill staat ondertussen uit, met compressor en eigen pomp uit; de klep aan de
   waterkant is de eerste 2 minuten dicht en daarna open, zodat het water de lucht uit de Chill duwt. Dit
   duurt met het stoppen van de warmtepompen ongeveer 10 minuten; het huis verwarmt zo lang niet en een
@@ -183,7 +198,15 @@ Klik op de naam om de kaart uit te klappen:
   stuurt deze stand mee zodra de Chill aan gaat.
 
 Bovenaan staat in één zin wat de volgende stap is, bijvoorbeeld "Wacht op verbinding met de Chill(s)".
-Een volle of ontbrekende waterbak zie je ook als rode melding naast de naam. De tab verdwijnt vanzelf
+Een volle of ontbrekende waterbak zie je ook als rode melding naast de naam.
+
+Lijkt de Chill omgekeerd aangesloten, dan staat naast de naam **Aansluiting omgedraaid?** en in de
+status de uitleg. OpenQuatt kijkt daarvoor naar het water dat de Chill binnenkomt, terwijl zijn eigen
+pomp rondpompt, er minstens 2 K verschil zit tussen aanvoer en retour (de retour is het water dat de
+eerste warmtepomp binnenkomt) en het water al een minuut door de Chill stroomt. Volgt het water bij de
+inlaat de retour in plaats van de aanvoer, en blijft dat zo, dan verschijnt de melding na 10 minuten.
+Na het omwisselen verdwijnt ze na 10 minuten met water dat de aanvoer volgt. Het is alleen een melding:
+de regeling gebruikt hem niet. De tab verdwijnt vanzelf
 weer wanneer er geen Chill meer is ingeschakeld.
 
 ### Op het Overzicht
@@ -205,7 +228,8 @@ is alleen een melding: de regeling gebruikt hem niet.
 Elke Chill heeft eigen entiteiten, zodat je hem ook vanuit Home Assistant of Homey kunt volgen en
 bedienen: **Chill N handmatige modus** (auto, uit, koelen, verwarmen), **Chill N doeltemperatuur**,
 **Chill N ventilatorstand**, en als metingen **Chill N ruimte (gemeten)**, **Chill N luchtvochtigheid**,
-water in en uit, **Chill N commando**, **Chill N draait**, **Chill N storing** en **Chill N waterbak**.
+water in en uit, **Chill N commando**, **Chill N draait**, **Chill N storing**, **Chill N waterbak** en
+**Chill N aansluiting omgedraaid**.
 De metingen uit de Chill zijn alleen bekend zolang OpenQuatt verbinding met hem heeft.
 
 ## Samenwerking met de warmtepomp

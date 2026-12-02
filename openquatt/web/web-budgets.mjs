@@ -136,7 +136,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // +270 B gzip (Node 24.4.1); ceiling to 457,370 B.
     // Force CM durations and confirmed readback: +2,758 B raw / +874 B gzip versus dev 21e901b9 (Node 24.14.1).
     // Chill branch merged with dev 031387a8 (which brings that line): Chill ceiling +874 B gzip to 458,244 B.
-    raw: 1_603_965,
+    // Chill hookup check (chip, status line, wizard point; both catalogues): +1,179 B raw / +446 B gzip
+    // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
+    raw: 1_605_144,
     gzipBaselineCeiling: 458_244,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
