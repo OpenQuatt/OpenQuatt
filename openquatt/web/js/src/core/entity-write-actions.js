@@ -157,6 +157,7 @@ async function confirmSelectValue(key, option, isCurrent) {
 
 // Feedback names the field as the settings page shows it; the firmware entity name is the fallback.
 function getEntityFeedbackName(key) {
+  if (key === "haDebugSensors") return t("settingsIntegrations.haDebugTitle");
   const title = state.root?.querySelector?.(`[data-oq-settings-field="${key}"] .oq-settings-field-head h3`)?.textContent?.trim();
   return title || ENTITY_DEFS[key]?.name || key;
 }
@@ -434,7 +435,8 @@ export async function commitSwitch(key, enabled) {
   const isLearningSwitch = key === "houseLearningEnabled";
   const isWeatherSwitch = key === "weatherEnabled";
   const isArchiveSwitch = key === "measurementArchiveEnabled";
-  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch || key === "phDefrostRecoveryEnabled";
+  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch
+    || key === "phDefrostRecoveryEnabled" || key === "haDebugSensors";
   const name = isArchiveSwitch ? t("measurementArchive.title") : isWeatherSwitch ? t("weather.enableLabel") : getEntityFeedbackName(key);
   if ((confirmedSwitch && state.busyAction) || (isLearningSwitch && state.houseLearningReset === "pending")) return;
   if (isLearningSwitch) {

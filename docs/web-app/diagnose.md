@@ -46,6 +46,14 @@ Na een stop kan de kamer nog opwarmen door opgeslagen warmte en kan de circulati
 nalopen. Dat telt niet als een nieuwe compressorstart of extra stop.
 
 
+## Diagnosesensoren in Home Assistant
+
+Zet **HA-diagnosesensoren** aan onder **Instellingen → Bronnen / integraties**. Schakel daarna de gewenste diagnosesensoren in bij het ESPHome-apparaat in Home Assistant. De schakelaar staat bij een nieuwe installatie uit. OpenQuatt onthoudt de instelling op dezelfde controller. Een instellingenbackup neemt de schakelaar niet mee. Na het uitschakelen melden de sensoren `disabled` en stopt OpenQuatt met het opmaken en publiceren van periodieke diagnosegegevens.
+
+Home Assistant bewaart wijzigingen in Recorder als de ingestelde filters de sensoren toelaten. De teksthistorie blijft standaard tien dagen beschikbaar. Stel voor een langere bewaartermijn `purge_keep_days` in bij Recorder. Bekijk of exporteer de waarden via **Geschiedenis**. Eerder opgeslagen waarden blijven na een OpenQuatt-herstart beschikbaar. Bij een verbroken verbinding kan er een gat in de historie ontstaan.
+
+In de warmtepompregels is `cmdF` de laatst opgedragen F-stand, `demandHz` de frequentievraag uit R2102 en `Hz` de gemeten frequentie uit R2103. De drie statusvelden `r2119`–`r2121` zijn hexadecimale bitmaskers. In de sensorregel telt `hold` de actieve bronbits op (1 aanvoerwater, 2 buiten, 4 kamer, 8 kamersetpunt, 16 externe warmtevraag, 32 aanvoerdoel, 64 dauwpunt). In de koelregel geeft `block` de reden uit de koelveiligheid en `start` de effectieve startblokkade. `?` betekent dat een waarde onbekend of niet van toepassing is.
+
 ## Systeemrecorder voor support
 
 De Systeemrecorder bewaart continu recente systeemgegevens, dus je hoeft een opname niet vooraf te starten:

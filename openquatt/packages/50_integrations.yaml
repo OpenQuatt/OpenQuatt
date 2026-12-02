@@ -1,6 +1,9 @@
 # ==============================================================================
 # OpenQuatt - Integration Packages
 # ==============================================================================
+substitutions:
+  oq_include_ha_debug_states: "true"
+
 packages:
   oq_boiler_dispatch: !include ../oq_boiler_dispatch.yaml
   oq_boiler_control: !include
@@ -14,6 +17,9 @@ packages:
       cic_secondary_enabled: "${cic_secondary_enabled}"
       cic_hp2_sensor_internal: "${cic_hp2_sensor_internal}"
   oq_ha_inputs: !include ../oq_ha_inputs.yaml
+  oq_ha_debug_states: !include
+    file: ../oq_ha_debug_states.yaml
+    condition: "${oq_include_ha_debug_states}"
   oq_api_ingress: !include ../oq_api_ingress.yaml
   oq_mqtt_ingress: !include ../oq_mqtt_ingress.yaml
   oq_usage_telemetry: !include ../oq_usage_telemetry.yaml

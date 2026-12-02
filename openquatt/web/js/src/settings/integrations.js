@@ -235,6 +235,18 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
     );
   }
 
+  export function renderSettingsHaDiagnosticsSection() {
+    const card = renderSettingsIntegrationSwitchCard(
+      "haDebugSensors", t("settingsIntegrations.haDebugTitle"), t("settingsIntegrations.haDebugCopy"),
+    );
+    return card ? renderSettingsSection(
+      t("settingsIntegrations.groupIntegrations"),
+      t("settingsIntegrations.haDebugSectionTitle"),
+      t("settingsIntegrations.haDebugSectionCopy"),
+      `<div class="oq-settings-cic-connections">${card}</div>`,
+    ) : "";
+  }
+
   export function renderSettingsSensorSelectionSection() {
     const hasHp2 = getInstallationTopology() === "duo";
     const hasSelectors = SENSOR_SELECTION_KEYS.some((key) => hasEntity(key));

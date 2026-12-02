@@ -1,0 +1,210 @@
+# ==============================================================================
+# OpenQuatt - Home Assistant diagnostic states
+# ==============================================================================
+packages:
+  hp1_debug: !include
+    file: oq_ha_debug_hp.yaml
+    vars: {hp_id: hp1, hp_index: 1}
+
+switch:
+  - platform: template
+    id: oq_ha_debug_enabled
+    name: "HA Debug Sensors"
+    icon: mdi:text-box-search-outline
+    entity_category: config
+    disabled_by_default: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_off:
+      - lambda: |-
+          using namespace oq_ha_debug;
+          for (auto *output : {id(oq_ha_debug_strategy), id(oq_ha_debug_heating), id(oq_ha_debug_cooling),
+                               id(oq_ha_debug_sensor), id(oq_ha_debug_flow), id(oq_ha_debug_boiler),
+                               id(oq_ha_debug_system), id(oq_ha_debug_hp1),
+                               #if OQ_TOPOLOGY_DUO
+                               id(oq_ha_debug_${secondary_hp_id}),
+                               #endif
+                              }) {
+            publish_if_changed(output, DISABLED);
+          }
+
+text_sensor:
+  - platform: template
+    id: oq_ha_debug_strategy
+    name: "Strategy Debug State"
+    entity_category: diagnostic
+    disabled_by_default: true
+    update_interval: never
+  - platform: template
+    id: oq_ha_debug_heating
+    name: "Heating Debug State"
+    entity_category: diagnostic
+    disabled_by_default: true
+    update_interval: never
+  - platform: template
+    id: oq_ha_debug_cooling
+    name: "Cooling Debug State"
+    entity_category: diagnostic
+    disabled_by_default: true
+    update_interval: never
+  - platform: template
+    id: oq_ha_debug_sensor
+    name: "Sensor Debug State"
+    entity_category: diagnostic
+    disabled_by_default: true
+    update_interval: never
+  - platform: template
+    id: oq_ha_debug_flow
+    name: "Flow Debug State"
+    entity_category: diagnostic
+    disabled_by_default: true
+    update_interval: never
+  - platform: template
+    id: oq_ha_debug_boiler
+    name: "Boiler Debug State"
+    entity_category: diagnostic
+    disabled_by_default: true
+    update_interval: never
+  - platform: template
+    id: oq_ha_debug_system
+    name: "System Debug State"
+    entity_category: diagnostic
+    disabled_by_default: true
+    update_interval: never
+
+interval:
+  - interval: 10s
+    then:
+      - lambda: |-
+          if (!id(oq_ha_debug_enabled).state) return;
+          using namespace oq_ha_debug;
+          // Reuse a single bounded formatter across the diagnostic entities.
+          State value;
+          const int strategy = id(oq_strategy_active_code);
+          const bool current = strategy != 0 && id(oq_strategy_output_updated_ms) != 0 &&
+              id(oq_strategy_output_source_code) == strategy && millis() - id(oq_strategy_output_updated_ms) <= 30'000U;
+          value.field("mode", strategy == 3 ? "PH" : strategy == 2 ? "curve" : strategy == 1 ? "cooling" : "inactive");
+          value.field("cm", id(oq_control_mode_code));
+          value.field("valid", current && id(oq_strategy_output_valid));
+          value.decimal("phase", current ? static_cast<float>(id(oq_strategy_phase_code)) : NAN);
+          value.decimal("req", current ? static_cast<float>(id(oq_strategy_heat_request_active)) : NAN);
+          value.decimal("reqW", current ? id(oq_strategy_requested_power_w) : NAN);
+          value.decimal("target", current ? id(oq_strategy_supply_target_temp) : NAN, 1);
+          value.decimal("waterlim", current ? id(oq_strategy_water_limit_factor) : NAN, 2);
+          value.decimal("trip", current ? static_cast<float>(id(oq_strategy_water_trip_active)) : NAN);
+          value.decimal("hard", current ? static_cast<float>(id(oq_strategy_water_hard_trip_active)) : NAN);
+          value.decimal("silent", reading(id(oq_silent_active)));
+          value.decimal("houseW", current && strategy == 3 ? reading(id(oq_phouse_house_w)) : NAN);
+          value.decimal("fast", current && strategy == 3 ? static_cast<float>(id(oq_ph_fast_intent_code)) : NAN);
+          value.decimal("phReason", current && strategy == 3 ? static_cast<float>(id(oq_ph_request_reason_code)) : NAN);
+          publish_if_changed(id(oq_ha_debug_strategy), value.view());
+
+          value.reset();
+          const bool heating = current && (strategy == 2 || strategy == 3);
+          value.field("active", heating);
+          value.decimal("raw", heating ? static_cast<float>(id(oq_demand_raw)) : NAN);
+          value.decimal("filt", heating ? static_cast<float>(id(oq_demand_filtered)) : NAN);
+          value.decimal("req1", heating ? static_cast<float>(id(oq_request_hp1_level)) : NAN);
+          value.decimal("app1", heating ? static_cast<float>(id(hp1_last_applied_level)) : NAN);
+          #if OQ_TOPOLOGY_DUO
+          value.decimal("req2", heating ? static_cast<float>(id(oq_request_hp2_level)) : NAN);
+          value.decimal("app2", heating ? static_cast<float>(id(${secondary_last_applied_level_id})) : NAN);
+          #endif
+          value.decimal("lowload", strategy == 3 ? static_cast<float>(id(oq_lowload_heat_latch)) : NAN);
+          value.decimal("pminW", strategy == 3 ? id(oq_low_load_pmin_dyn_w) : NAN);
+          value.decimal("offW", strategy == 3 ? id(oq_low_load_off_dyn_w) : NAN);
+          value.decimal("onW", strategy == 3 ? id(oq_low_load_on_dyn_w) : NAN);
+          value.decimal("curveRestart", strategy == 2 ? static_cast<float>(id(oq_curve_restart_inhibit_active)) : NAN);
+          value.decimal("roomBlock", strategy == 2 ? static_cast<float>(id(oq_curve_restart_blocked_by_room)) : NAN);
+          value.field("reason", heating ? label(id(oq_request_reason)) : "?");
+          publish_if_changed(id(oq_ha_debug_heating), value.view());
+
+          value.reset();
+          value.decimal("enable", reading(id(cooling_enable_selected)));
+          value.decimal("permit", reading(id(cooling_permitted)));
+          value.decimal("req", reading(id(cooling_request_active)));
+          value.decimal("target", reading(id(cooling_supply_target)), 1);
+          value.decimal("dew", reading(id(cooling_dew_point_selected)), 1);
+          value.decimal("safe", reading(id(cooling_effective_min_supply_temp)), 1);
+          value.decimal("raw", strategy == 1 ? reading(id(oq_cooling_demand_raw_sensor)) : NAN);
+          value.decimal("limited", strategy == 1 ? reading(id(oq_cooling_limited_demand_sensor)) : NAN);
+          value.field("owner", id(oq_cooling_owner_hp));
+          const auto start = oq_cooling_start_status::merge_slots(
+              id(oq_cooling_start_status_d_reason), id(oq_cooling_start_status_d_remaining_s),
+              id(oq_cooling_start_status_a_reason), id(oq_cooling_start_status_a_remaining_s));
+          value.field("start", start.reason);
+          value.field("block", cooling_block_token(label(id(cooling_block_reason))));
+          value.field("reqCode", id(oq_cooling_request_reason_code));
+          value.decimal("limitCode", reading(id(oq_cooling_limiter_reason_code_sensor)));
+          value.field("stopCode", id(oq_cooling_stop_reason_code));
+          publish_if_changed(id(oq_ha_debug_cooling), value.view());
+
+          value.reset();
+          value.decimal("out", reading(id(outside_temp_selected)), 1);
+          value.decimal("room", reading(id(room_temp_selected)), 2);
+          value.decimal("set", reading(id(room_setpoint_selected)), 2);
+          value.decimal("water", reading(id(water_supply_temp_selected)), 1);
+          value.decimal("heat", reading(id(heating_enable_selected)));
+          value.decimal("heatValid", reading(id(heating_enable_valid)));
+          value.field("hold", hold_mask({
+              id(oq_water_supply_temp_selected_hold_active),
+              id(oq_outside_temp_selected_hold_active),
+              id(oq_room_temp_selected_hold_active),
+              id(oq_room_setpoint_selected_hold_active),
+              id(oq_external_heat_demand_selected_hold_active),
+              id(oq_heating_supply_target_selected_hold_active),
+              id(oq_cooling_dew_point_selected_hold_active),
+          }));
+          publish_if_changed(id(oq_ha_debug_sensor), value.view());
+
+          value.reset();
+          value.decimal("ctl", selected_index(id(oq_flow_control_mode)));
+          value.field("mode", label(id(oq_flow_mode)));
+          value.decimal("src", selected_index(id(flow_source)));
+          value.field("route", label(id(flow_route_selected)));
+          value.decimal("flow", reading(id(flow_rate_selected)));
+          value.decimal("cfgLph", id(oq_control_mode_code) == 5
+                                     ? reading(id(oq_cooling_flow_setpoint_lph)) : reading(id(oq_flow_setpoint_lph)));
+          value.decimal("dtLph", reading(id(oq_flow_dt_setpoint_lph)));
+          value.decimal("ipwm", reading(id(oq_flow_output_ipwm)));
+          value.decimal("fb1", id(hp1_is_online) ? reading(id(hp1_pump_ipwm_feedback)) : NAN);
+          #if OQ_TOPOLOGY_DUO
+          value.decimal("fb2", id(${secondary_hp_id}_is_online) ? reading(id(${secondary_hp_id}_pump_ipwm_feedback)) : NAN);
+          value.decimal("mismatch", reading(id(oq_flow_mismatch)));
+          #endif
+          value.field("lowflow", id(oq_lowflow_fault_active));
+          publish_if_changed(id(oq_ha_debug_flow), value.view());
+
+          value.reset();
+          value.field("present", id(oq_aux_heat_source_present).state);
+          value.decimal("transport", selected_index(id(oq_boiler_connection)));
+          value.field("active", id(oq_boiler_transport_active));
+          value.field("valid", id(oq_boiler_command_valid));
+          value.field("heatReq", id(oq_boiler_command_heat_request));
+          value.field("src", id(oq_boiler_command_source_code));
+          value.field("cmd", id(oq_boiler_output_request));
+          value.decimal("target", id(oq_boiler_output_target_temperature_c), 1);
+          value.field("block", id(oq_boiler_block_reason_code));
+          value.field("relay", id(oq_boiler_relay_target_state_code));
+          value.field("otLink", id(oq_otb_link_available_state));
+          value.field("guard", id(oq_boiler_start_thermal_state_code));
+          ${oq_ha_debug_boiler_opentherm}
+          publish_if_changed(id(oq_ha_debug_boiler), value.view());
+
+  - interval: 60s
+    then:
+      - lambda: |-
+          if (!id(oq_ha_debug_enabled).state) return;
+          using namespace oq_ha_debug;
+          // Sample the internal heap separately from external PSRAM.
+          constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+          const auto free = heap_caps_get_free_size(caps);
+          const auto largest = heap_caps_get_largest_free_block(caps);
+          State value;
+          value.field("intFreeB", free);
+          value.field("intMinB", heap_caps_get_minimum_free_size(caps));
+          value.field("intMaxB", largest);
+          value.field("psramFreeB", heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+          value.decimal("fragPct", free > 0 ? 100.0f * (1.0f - static_cast<float>(largest) / free) : NAN, 1);
+          value.decimal("loopMs", reading(id(oq_loop_time)));
+          publish_if_changed(id(oq_ha_debug_system), value.view());

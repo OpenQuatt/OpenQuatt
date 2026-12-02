@@ -2121,6 +2121,10 @@ export default {
     missingBroker: "Vul een broker in als je MQTT inschakelt.",
   },
   settingsIntegrations: {
+    haDebugTitle: "HA-diagnosesensoren",
+    haDebugCopy: "Kies daarna de gewenste sensoren bij het ESPHome-apparaat.",
+    haDebugSectionTitle: "Home Assistant",
+    haDebugSectionCopy: "Bewaar OpenQuatt-diagnoses als teksthistorie in Home Assistant.",
     groupIntegrations: "Integratie",
     otTitle: "OpenTherm en CiC",
     otCopy: "Kies welke verbindingen je gebruikt.",

@@ -110,6 +110,7 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
         "packages",
     ),
     "openquatt/packages/50_integrations.yaml": (
+        "substitutions",
         "packages",
     ),
     "openquatt/packages/60_ui_runtime.yaml": (
@@ -185,6 +186,7 @@ NESTED_KEY_ORDER_RULES = {
     ),
     ("openquatt/topology/duo.yaml", "packages"): (
         "heatpump2",
+        "hp2_debug",
         "hp2_odu_runtime_frequency_table",
     ),
     ("openquatt/packages/10_runtime.yaml", "packages"): (
@@ -221,6 +223,7 @@ NESTED_KEY_ORDER_RULES = {
         "oq_energy",
         "oq_cic",
         "oq_ha_inputs",
+        "oq_ha_debug_states",
         "oq_api_ingress",
         "oq_mqtt_ingress",
         "oq_usage_telemetry",

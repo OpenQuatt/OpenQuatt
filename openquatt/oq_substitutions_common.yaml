@@ -100,6 +100,8 @@ usage_telemetry_topic: "openquatt/devices"            # Base topic for openquatt
 # ----------------------------
 # TOPOLOGY CONTRACT
 # ----------------------------
+oq_ha_debug_boiler_opentherm: "// No OpenTherm boiler on this hardware profile."
+
 # A single topology substitution (`secondary_hp_id`) resolves these shared IDs
 # to HP1 for single builds and HP2 for duo builds.
 secondary_power_input_id: "${secondary_hp_id}_power_input"

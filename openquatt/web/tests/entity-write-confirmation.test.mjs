@@ -152,30 +152,79 @@ test("a defrost recovery write acknowledged without a state change stays unconfi
   assert.equal(state.controlNotice, "");
 });
 
-test("an older entity refresh cannot overwrite confirmed defrost recovery", async (t) => {
+test("HA diagnostics requires a confirmed disable before showing success", async (t) => {
   confirmationClock(t);
-  state.entities[defrostRecoveryKey] = defrostRecoveryEntity(false);
-  let started;
-  const pollStarted = new Promise(resolve => { started = resolve; });
-  let finish;
-  const stale = new Promise(resolve => { finish = resolve; });
-  let reads = 0;
-  t.mock.method(globalThis, "fetch", async (url) => {
-    if (url === "/auth/status" || url === defrostRecoveryPath + "/turn_on") return response({});
-    assert.equal(url, "/openquatt/entities");
-    if (++reads === 1) {
-      started();
-      return stale;
+  const key = "haDebugSensors";
+  const writes = [];
+  let confirmed = false;
+  state.entities[key] = { value: true, state: "ON" };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "/openquatt/entities") {
+      return response({ entities: { [key]: { value: !confirmed, state: confirmed ? "OFF" : "ON" } }, missing: [] });
     }
-    return defrostRecoveryReadback(true);
+    assert.equal(options.method, "POST");
+    writes.push(url);
+    return response({});
   });
-  const refresh = refreshEntities([defrostRecoveryKey]);
-  await pollStarted;
-  await commitSwitch(defrostRecoveryKey, true);
-  assert.equal(state.entities[defrostRecoveryKey].value, true);
-  finish(defrostRecoveryReadback(false));
-  await refresh;
-  assert.equal(state.entities[defrostRecoveryKey].value, true);
+  await commitSwitch(key, false);
+  assert.equal(state.entities[key].value, true);
+  assert.match(state.controlError, /HA-diagnosesensoren.*niet bevestigd/);
+  assert.equal(state.controlNotice, "");
+
+  confirmed = true;
+  await commitSwitch(key, false);
+  assert.equal(state.entities[key].value, false);
+  assert.equal(state.controlError, "");
+  assert.match(state.controlNotice, /HA-diagnosesensoren/);
+  assert.deepEqual(writes, Array(2).fill("/switch/HA%20Debug%20Sensors/turn_off"));
+});
+
+for (const [key, path] of [
+  [defrostRecoveryKey, defrostRecoveryPath],
+  ["haDebugSensors", "/switch/HA%20Debug%20Sensors"],
+]) {
+  test(`an older entity refresh cannot overwrite confirmed ${key}`, async (t) => {
+    confirmationClock(t);
+    state.entities[key] = { value: true, state: "ON" };
+    const readbackFor = (value) => response({
+      entities: { [key]: { value, state: value ? "ON" : "OFF" } }, missing: [],
+    });
+    let started;
+    const pollStarted = new Promise(resolve => { started = resolve; });
+    let finish;
+    const stale = new Promise(resolve => { finish = resolve; });
+    let reads = 0;
+    t.mock.method(globalThis, "fetch", async (url) => {
+      if (url === "/auth/status" || url === path + "/turn_off") return response({});
+      assert.equal(url, "/openquatt/entities");
+      if (++reads === 1) {
+        started();
+        return stale;
+      }
+      return readbackFor(false);
+    });
+    const refresh = refreshEntities([key]);
+    await pollStarted;
+    await commitSwitch(key, false);
+    assert.equal(state.entities[key].value, false);
+    finish(readbackFor(true));
+    await refresh;
+    assert.equal(state.entities[key].value, false);
+  });
+}
+
+test("HA diagnostics is hidden after firmware reports an absent switch", async (t) => {
+  const { renderSettingsHaDiagnosticsSection } = await import("../js/src/settings/integrations.js");
+  const key = "haDebugSensors";
+  state.entities[key] = { value: true, state: "ON" };
+  assert.match(renderSettingsHaDiagnosticsSection(), /HA-diagnosesensoren/);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(url, "/openquatt/entities");
+    return response({ entities: {}, missing: [key] });
+  });
+  await refreshEntities([key]);
+  assert.equal(state.entities[key], undefined);
+  assert.equal(renderSettingsHaDiagnosticsSection(), "");
 });
 
 function frequencyDevice(t, values, hp = "hp1") {

@@ -2,6 +2,10 @@
 # OpenQuatt - Hardware Profile: Electropaultje Heatpump Controller Q-edition
 # ==============================================================================
 substitutions:
+  oq_ha_debug_boiler_opentherm: |-
+    value.field("ot", label(id(otb_connection_state)));
+    value.decimal("ch", id(oq_otb_link_available_state) ? static_cast<float>(id(oq_otb_ch_enable).state) : NAN);
+    value.decimal("flame", reading(id(otb_flame_on)));
   oq_hardware_profile: "heatpump_controller_q"         # Compile-time hardware profile id.
   oq_hardware_build_flag: "-DOQ_HARDWARE_HEATPUMP_CONTROLLER_Q=1" # Enable Q-only local sensor paths.
   oq_otb_supported: "true"                             # GPIO47/GPIO48 provide the boiler OpenTherm master transport.

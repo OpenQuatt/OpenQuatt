@@ -2121,6 +2121,10 @@ export default {
     missingBroker: "Enter a broker when you enable MQTT.",
   },
   settingsIntegrations: {
+    haDebugTitle: "HA diagnostic sensors",
+    haDebugCopy: "Then enable the sensors you want on your ESPHome device.",
+    haDebugSectionTitle: "Home Assistant",
+    haDebugSectionCopy: "Keep a text history of OpenQuatt diagnostics in Home Assistant.",
     groupIntegrations: "Integration",
     otTitle: "OpenTherm and CiC",
     otCopy: "Choose which connections you use.",

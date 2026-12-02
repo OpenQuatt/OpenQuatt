@@ -261,6 +261,7 @@
     ["cicJsonFeedOk", DOMAIN_BINARY_SENSOR, "CIC - JSON Feed OK"],
     ["cicDataStale", DOMAIN_BINARY_SENSOR, "CIC - Data stale"],
     ["otEnabled", DOMAIN_SWITCH, "OpenTherm Enabled"],
+    ["haDebugSensors", DOMAIN_SWITCH, "HA Debug Sensors"],
     ["otThermostatChEnable", DOMAIN_BINARY_SENSOR, "OT - Thermostat CH Enable"],
     ["otThermostatDhwEnable", DOMAIN_BINARY_SENSOR, "OT - Thermostat DHW Enable"],
     ["otThermostatStatusValid", DOMAIN_BINARY_SENSOR, "OT - Thermostat Status Valid"],

@@ -317,6 +317,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       ...FREQUENCY_MINIMUM_KEYS,
     ],
     integrations: [
+      "haDebugSensors",
       ...OPENTHERM_SETTING_KEYS,
       ...OPENTHERM_DIAGNOSTIC_KEYS,
       ...BOILER_SETTING_KEYS,
@@ -1095,7 +1096,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
     const now = Date.now();
     const canUpdateControlError = controlErrorGuard();
     const writeRevision = entityWriteRevision;
-    const defrostRecoverySwitchBusy = state.busyAction === "switch-phDefrostRecoveryEnabled";
+    const switchActionAtStart = state.busyAction;
     const overrideWriteBusy = state.controlModeOverrideBusy;
     const overrideWriteRevision = state.controlModeOverrideRevision;
     const overrideRead = keys.includes("controlModeOverride") ? ++overrideReadSequence : 0;
@@ -1171,9 +1172,11 @@ import { fetchWithTimeout } from "./browser-utils.js";
         if (["weatherEnabled", "weatherLocation", "weatherStatus"].includes(key)
             && (weatherWriteBusy || ["switch-weatherEnabled", "save-weatherLocation"].includes(state.busyAction)
               || weatherRevision !== state.weatherConfigRevision)) return;
-        if (key === "phDefrostRecoveryEnabled"
-            && (defrostRecoverySwitchBusy || state.busyAction === "switch-phDefrostRecoveryEnabled"
-              || writeRevision !== entityWriteRevision)) return;
+        const confirmedSettingsSwitch = key === "phDefrostRecoveryEnabled" || key === "haDebugSensors";
+        if (confirmedSettingsSwitch) {
+          const action = `switch-${key}`;
+          if (switchActionAtStart === action || state.busyAction === action || writeRevision !== entityWriteRevision) return;
+        }
         if (key === "controlModeOverride"
             && (overrideWriteBusy || state.controlModeOverrideBusy
               || overrideWriteRevision !== state.controlModeOverrideRevision || overrideRead < appliedOverrideRead)) return;
@@ -1201,7 +1204,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         const entity = ENTITY_DEFS[key];
         if (entity?.optional) {
           if (missing.has(key)) {
-            if (key === "phDefrostRecoveryEnabled") delete state.entities[key];
+            if (confirmedSettingsSwitch) delete state.entities[key];
             markOptionalMissingEntity(key, now);
           }
         } else if (!firstError) {

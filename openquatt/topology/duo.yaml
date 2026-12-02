@@ -3,6 +3,7 @@
 # ==============================================================================
 substitutions:
   secondary_hp_id: "hp2"
+  oq_include_ha_debug_states: "true"
   oq_topology: "duo"
   alternate_topology: "single"
   secondary_outside_is_distinct: "1"
@@ -26,4 +27,8 @@ packages:
       prefix: "HP2 - "
       device_address: 0x02
       oq_modbus_startup_delay_ms: "2500"
+  hp2_debug: !include
+    file: ../oq_ha_debug_hp.yaml
+    condition: "${oq_include_ha_debug_states}"
+    vars: {hp_id: hp2, hp_index: 2}
   hp2_odu_runtime_frequency_table: !include ../experimental/oq_odu_runtime_frequency_table_hp2.yaml

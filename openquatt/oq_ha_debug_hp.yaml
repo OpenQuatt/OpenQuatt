@@ -1,0 +1,50 @@
+# ==============================================================================
+# OpenQuatt - Home Assistant heat pump diagnostic state
+# ==============================================================================
+# HP2 is included only by the Duo configuration.
+text_sensor:
+  - platform: template
+    id: oq_ha_debug_${hp_id}
+    name: "HP${hp_index} Debug State"
+    entity_category: diagnostic
+    disabled_by_default: true
+    update_interval: never
+
+interval:
+  - interval: 10s
+    then:
+      - lambda: |-
+          if (!id(oq_ha_debug_enabled).state) return;
+          using namespace oq_ha_debug;
+          State value;
+          // Use receipts for live Modbus values and suppress stale readings.
+          const auto& hp = oq_sources::${hp_id};
+          const uint64_t now = oq_sources::monotonic_ms();
+          constexpr uint64_t fast_age_ms = 25'000;
+          const bool online = id(${hp_id}_is_online);
+          const bool received = hp.working_mode.fresh(now, fast_age_ms);
+          const bool status_fresh = hp.status_2119.fresh(now, fast_age_ms);
+          value.field("link", received ? "online" : online ? "waiting" : "offline");
+          value.decimal("mode", fresh(hp.working_mode, now, fast_age_ms));
+          value.field("req", id(oq_actuator_${hp_id}_req));
+          value.field("app", id(${hp_id}_last_applied_level));
+          const int command = id(${hp_id}_last_commanded_physical_level);
+          value.decimal("cmdF", command >= 0 ? static_cast<float>(command) : NAN);
+          value.decimal("tableHz", received && hp.working_mode.value == 2.0f
+                                       ? reading(id(oq_${hp_id}_table_frequency_sensor)) : NAN);
+          const float demand_hz = id(${hp_id}_compressor_frequency_demand).get_raw_state();
+          value.decimal("demandHz", received && demand_hz >= 0.0f && demand_hz <= 120.0f ? demand_hz : NAN);
+          value.decimal("Hz", fresh(hp.compressor_frequency, now, fast_age_ms));
+          value.decimal("in", hp.water_in.fresh(now, fast_age_ms) ? reading(id(${hp_id}_water_in_temp)) : NAN, 1);
+          value.decimal("out", hp.water_out.fresh(now, fast_age_ms) ? reading(id(${hp_id}_water_out_temp)) : NAN, 1);
+          value.decimal("flow", fresh(hp.flow, now, fast_age_ms));
+          const auto quality = static_cast<oq_energy::HpInputPowerStatus>(id(${hp_id}_power_input_status_code));
+          value.decimal("pinW", received && quality != oq_energy::HpInputPowerStatus::INVALID_OR_STALE
+                                    ? reading(id(${hp_id}_power_input)) : NAN);
+          value.decimal("heatW", received ? reading(id(${hp_id}_heat_power)) : NAN);
+          value.field("quality", oq_energy::hp_input_power_status_name(quality));
+          value.decimal("defrost", fresh(hp.defrost, now, fast_age_ms));
+          value.hex("r2119", fresh(hp.status_2119, now, fast_age_ms));
+          value.hex("r2120", status_fresh ? reading(id(${hp_id}_status_2120_raw)) : NAN);
+          value.hex("r2121", status_fresh ? reading(id(${hp_id}_status_2121_raw)) : NAN);
+          publish_if_changed(id(oq_ha_debug_${hp_id}), value.view());
