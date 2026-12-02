@@ -1,6 +1,7 @@
+import { getControlModeOverrideChoices } from "../core/control-mode-override.js";
 import { hasEntity } from "../core/app-shared.js";
 import { setEntityBackupValue, verifyEntityBackupSelectState } from "../core/entity-backup.js";
-import { getOpenQuattPauseDraftValue, getOpenQuattPausePresetValue } from "../core/entity-store.js";
+import { getEntityValue, getOpenQuattPauseDraftValue, getOpenQuattPausePresetValue } from "../core/entity-store.js";
 import { commitNumber, commitOpenQuattRegulationPause, commitOpenQuattRegulationResumeNow, commitSelect, triggerNamedButton } from "../core/entity-write-actions.js";
 import { refreshEntities } from "../core/entity-sync.js";
 import { invokeActionMap } from "../core/action-router.js";
@@ -29,6 +30,7 @@ function closeSystemModal() {
   state.apiSecurityNotice = "";
   state.apiSecurityError = "";
   state.pendingControlModeOverride = "";
+  state.pendingControlModeOverrideChoice = "";
   if (wasElectricalLimitConfirm) {
     // Annuleren zet het invoerveld terug op de bevestigde waarde.
     delete state.drafts.electricalCurrentLimit;
@@ -79,27 +81,36 @@ const systemActionHandlers = {
     render();
   },
   "open-control-mode-override-confirm": (button) => {
-    const option = String(button.dataset.controlModeOption || "");
-    if (!["Force CM0", "Force CM1", "Force CM98"].includes(option)) {
-      return;
-    }
+    const mode = String(button.dataset.controlModeOption || "");
+    const choices = getControlModeOverrideChoices(mode, state.entities.controlModeOverride);
+    if (state.controlModeOverrideBusy || state.unconfirmedControlModeOverride || !choices.some(({ value }) => value === mode)) return;
     state.controlError = "";
     state.controlNotice = "";
-    state.pendingControlModeOverride = option;
+    state.pendingControlModeOverride = mode;
+    const current = getEntityValue("controlModeOverride");
+    state.pendingControlModeOverrideChoice = choices.some(({ value }) => value === current) ? current : mode;
     state.systemModal = "control-mode-override-confirm";
     render();
   },
   "confirm-control-mode-override": () => {
-    const option = String(state.pendingControlModeOverride || "");
-    if (!["Force CM0", "Force CM1", "Force CM98"].includes(option)) {
-      closeSystemModal();
+    if (state.systemModal !== "control-mode-override-confirm" || state.controlModeOverrideBusy || state.unconfirmedControlModeOverride) return;
+    const mode = state.pendingControlModeOverride;
+    const choice = state.pendingControlModeOverrideChoice;
+    if (choice === getEntityValue("controlModeOverride")
+      || !getControlModeOverrideChoices(mode, state.entities.controlModeOverride).some(({ value }) => value === choice)) {
+      render();
       return;
     }
     state.pendingControlModeOverride = "";
+    state.pendingControlModeOverrideChoice = "";
     state.systemModal = "";
-    return commitSelect("controlModeOverride", option);
+    return commitSelect("controlModeOverride", choice);
   },
-  "clear-control-mode-override": () => commitSelect("controlModeOverride", "Auto"),
+  "clear-control-mode-override": () => {
+    if (!state.controlModeOverrideBusy && (hasEntity("controlModeOverride") || state.unconfirmedControlModeOverride)) {
+      return commitSelect("controlModeOverride", "Auto");
+    }
+  },
   "open-runtime-reset-confirm": () => {
     state.controlError = "";
     state.controlNotice = "";

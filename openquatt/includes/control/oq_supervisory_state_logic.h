@@ -282,30 +282,35 @@ inline const char* idle_exit_reason_name(IdleExitReason reason) {
   }
 }
 
-struct OverrideState {
-  int last_mode = 0;
-  bool timing = false;
-  uint32_t since_ms = 0;
+struct ControlModeOverride {
+  int mode = 0;  // 0=Auto, 1=CM0, 2=CM1, 3=CM98
+  uint32_t duration_s = 0;
+  bool until_auto = false;
+  bool frost_priority = false;
+
+  bool expired(uint32_t now_ms, uint32_t since_ms) const {
+    return mode != 0 && !until_auto && elapsed(now_ms, since_ms, seconds_to_ms(duration_s));
+  }
+
+  int target_mode(bool frost) const {
+    if (frost && frost_priority) return 98;
+    return mode == 3 ? 98 : mode - 1;  // Only used while forced.
+  }
 };
 
-struct OverrideOutput {
-  OverrideState state;
-  int effective_mode = 0;
-  bool expired = false;
-};
-
-inline OverrideOutput update_override(uint32_t now_ms, int selected_mode, uint32_t maximum_ms, OverrideState state) {
-  const int mode = selected_mode >= 0 && selected_mode <= 3 ? selected_mode : 0;
-  if (mode != state.last_mode) {
-    state.last_mode = mode;
-    state.timing = mode != 0;
-    state.since_ms = now_ms;
+inline ControlModeOverride control_mode_override(int option, uint32_t default_s) {
+  if (option < 1 || option > 12) return {};
+  const int mode = (option - 1) % 3 + 1;
+  switch ((option - 1) / 3) {
+    case 0:
+      return {mode, default_s};
+    case 1:
+      return {mode, 10 * 60};
+    case 2:
+      return {mode, 2 * 60 * 60, false, true};
+    default:
+      return {mode, 0, true, true};
   }
-  if (mode != 0 && state.timing && elapsed(now_ms, state.since_ms, maximum_ms)) {
-    return {{0, false, 0}, 0, true};
-  }
-  if (mode == 0) state.timing = false;
-  return {state, mode, false};
 }
 
 inline bool flow_guard_required(bool thermal_request, bool compressor_active, bool actuator_request_active) {

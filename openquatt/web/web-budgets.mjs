@@ -109,11 +109,13 @@ export const WEB_BUNDLE_BUDGETS = [
     // Energy-history import deep link and exporter link: +1,550 B raw / +550 B gzip versus dev c2c070fc (Node 24.14.1 on macOS).
     // Preserve the existing 121 B raw headroom.
     // Defrost recovery switch: +955 B raw / +271 B gzip versus dev 3d2ca639 (Node 24.14.1).
-    // BLE discovery, sensor assignment, cooling coverage and signal strength:
-    // +7,963 B gzip versus dev 4446e139 (Node 24.14.1).
-    // Retains the BLE migration ceiling with 154 B gzip headroom.
-    raw: 1_567_222,
-    gzipBaselineCeiling: 446_000,
+    // Outlook measurement progress and defrost context in NL and EN: +1,449 B raw / +444 B gzip versus dev 4446e139.
+    // Force CM durations and confirmed readback: +2,758 B raw / +874 B gzip versus dev 21e901b9 (Node 24.14.1).
+    // Keep 161 B raw headroom and the existing relative gzip limit.
+    // BLE on dev 031387a8: +23,777 B raw / +8,040 B gzip (Node 24.14.1).
+    // Use the measured migration ceiling; leave the regular relative limits unchanged.
+    raw: 1_571_245,
+    gzipBaselineCeiling: 447_390,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -152,6 +154,5 @@ export const WEB_BUNDLE_BUDGETS = [
   // Outdoor unit ceiling value with hint below the quiet-hours slider: +49 B raw / +9 B gzip versus dev 6d537ac1.
   // Range thumbs and touch sizing: +562 B raw / +111 B gzip versus dev 3d2ca639.
   // Readable boiler status pills in the light theme (#1034): +431 B raw / +87 B gzip versus dev c2c070fc.
-  // Shared BLE measurement table and responsive controls: +886 B gzip versus dev 4446e139.
   { file: "css/openquatt-app.css", raw: 239_107, gzipBaselineCeiling: 44_985 },
 ];
