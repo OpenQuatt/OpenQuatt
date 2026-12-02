@@ -134,10 +134,12 @@ export const WEB_BUNDLE_BUDGETS = [
     // +270 B gzip (Node 24.4.1); ceiling to 457,370 B.
     // Force CM durations and confirmed readback: +2,758 B raw / +874 B gzip versus dev 21e901b9 (Node 24.14.1).
     // Chill branch merged with dev 031387a8 (which brings that line): Chill ceiling +874 B gzip to 458,244 B.
-    // Full-backup on dev b182a0f0: +23,946 B raw / +8,119 B gzip (Node 24.14.1).
-    // Use the measured migration ceiling; leave the regular relative limits unchanged.
-    raw: 1_628_028,
-    gzipBaselineCeiling: 466_099,
+    // Chill hookup check (chip, status line, wizard point; both catalogues): +1,179 B raw / +446 B gzip
+    // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
+    // Full backup on dev 53fb0720: +23,945 B raw / +8,112 B gzip (Node 24.14.1).
+    // With PR #1044 first: 468,123 B gzip versus 460,262 B. Keep both merge orders within the migration ceiling.
+    raw: 1_629_206,
+    gzipBaselineCeiling: 468_167,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

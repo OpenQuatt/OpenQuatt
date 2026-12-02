@@ -780,6 +780,9 @@
     ["chillUsable1", DOMAIN_BINARY_SENSOR, "Chill 1 bruikbaar"],
     ["chillUsable2", DOMAIN_BINARY_SENSOR, "Chill 2 bruikbaar"],
     ["chillCoordinationActive", DOMAIN_BINARY_SENSOR, "Chill-coördinatie actief"],
+    // The unit looks hooked up the other way round (inlet on the return); status only.
+    ["chillHookupReversed1", DOMAIN_BINARY_SENSOR, "Chill 1 aansluiting omgedraaid"],
+    ["chillHookupReversed2", DOMAIN_BINARY_SENSOR, "Chill 2 aansluiting omgedraaid"],
     // Why the heat pumps run while Chills are active (CHILL_HELP_* wire values).
     ["chillHeatPumpHelp", DOMAIN_TEXT_SENSOR, "Chill warmtepomphulp"],
     ["chillManualMode1", DOMAIN_SELECT, "Chill 1 handmatige modus"],
@@ -1026,6 +1029,7 @@
       reportedMode: `chillReportedMode${slot}`,
       command: `chillCommand${slot}`,
       blocked: `chillBlocked${slot}`,
+      hookupReversed: `chillHookupReversed${slot}`,
       commandSetpoint: `chillCommandSetpoint${slot}`,
       peerId: `chillPeerId${slot}`,
       pairingCode: `chillPairingCode${slot}`,
@@ -1041,7 +1045,7 @@
   // (The target temperature is set on the unit's card in the Chill tab.)
   export const CHILL_SLOT_CONFIG_FIELDS = ["enabled", "heatAssist", "waterMin", "waterMax"];
   // Per-slot read-only status shown in the Chill monitoring tab.
-  export const CHILL_SLOT_STATUS_FIELDS = ["enabled", "commissioned", "flowTest", "purge", "label", "linkState", "manualMode", "waterTank", "heatAssist", "flowOk", "fault", "running", "usable", "waterOut", "command", "blocked", "commandSetpoint", "fanMode", "telemetry", "peerId"];
+  export const CHILL_SLOT_STATUS_FIELDS = ["enabled", "commissioned", "flowTest", "purge", "label", "linkState", "manualMode", "waterTank", "heatAssist", "flowOk", "fault", "running", "usable", "waterOut", "command", "blocked", "hookupReversed", "commandSetpoint", "fanMode", "telemetry", "peerId"];
   // Per-slot pairing state the settings section needs to show paired units and the add flow.
   export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned"];
   export const CHILL_SETTINGS_KEYS = [
