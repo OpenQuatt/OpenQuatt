@@ -945,5 +945,67 @@ int main() {
     assert(std::string(heat_pump_help_name(HeatPumpHelp::WITH_HOUSE)) == "met huis");
   }
 
+  {
+    // Hookup check, with readings from a heating Chill measured before and after its inlet
+    // and outlet were swapped (loop 29.0 / 25.7 C).
+    const auto reading = [](float supply, float ret, float water_in, bool judge = true) {
+      HookupInput in;
+      in.judge = judge;
+      in.supply_c = supply;
+      in.return_c = ret;
+      in.water_in_c = water_in;
+      return in;
+    };
+    const HookupInput reversed_reading = reading(29.0f, 25.7f, 25.9f);
+    const HookupInput right_reading = reading(29.1f, 25.6f, 29.0f);
+
+    // Reversed: water-in sits at the return. The verdict follows after kHookupConfirmMs of
+    // evidence, not before.
+    HookupMemory memory;
+    uint32_t t = 1000;
+    for (; t < 1000 + kHookupConfirmMs; t += 5000) assert(!update_hookup(memory, reversed_reading, t));
+    assert(update_hookup(memory, reversed_reading, t));
+
+    // A right reading clears it only after the same time; a reading in between proves nothing
+    // and keeps the evidence gathered so far.
+    HookupMemory flip = memory;
+    uint32_t u = t;
+    for (int i = 0; i < 60; ++i) assert(update_hookup(flip, right_reading, u += 5000));  // 300 s
+    for (int i = 0; i < 60; ++i) assert(update_hookup(flip, reading(29.0f, 25.0f, 27.0f), u += 5000));
+    for (int i = 0; i < 59; ++i) assert(update_hookup(flip, right_reading, u += 5000));  // 595 s
+    assert(!update_hookup(flip, right_reading, u += 5000));                              // 600 s
+
+    // Evidence for the current verdict clears pending evidence against it.
+    HookupMemory reset;
+    uint32_t v = 0;
+    for (int i = 0; i < 100; ++i) update_hookup(reset, reversed_reading, v += 5000);  // 495 s
+    update_hookup(reset, right_reading, v += 5000);
+    for (int i = 0; i < 100; ++i) assert(!update_hookup(reset, reversed_reading, v += 5000));
+
+    // No judgement: too small a spread, no live loop or settled flow, missing readings.
+    HookupMemory idle;
+    uint32_t w = 0;
+    for (int i = 0; i < 400; ++i) {
+      assert(!update_hookup(idle, reading(26.0f, 25.0f, 25.0f), w += 5000));
+      assert(!update_hookup(idle, reading(29.0f, 25.7f, 25.9f, false), w += 5000));
+      assert(!update_hookup(idle, reading(NAN, 25.7f, 25.9f), w += 5000));
+      assert(!update_hookup(idle, reading(29.0f, 25.7f, NAN), w += 5000));
+    }
+    assert(idle.pending_ms == 0);
+
+    // Cooling: the supply is the cold side; the same rule applies.
+    HookupMemory cooling;
+    uint32_t c = 0;
+    for (int i = 0; i < 200; ++i) assert(!update_hookup(cooling, reading(16.0f, 19.0f, 16.3f), c += 5000));
+    for (int i = 0; i < 120; ++i) update_hookup(cooling, reading(16.0f, 19.0f, 18.8f), c += 5000);
+    assert(update_hookup(cooling, reading(16.0f, 19.0f, 18.8f), c += 5000));
+
+    // A long gap between updates counts for at most kHookupMaxStepMs.
+    HookupMemory gap;
+    update_hookup(gap, reversed_reading, 0);
+    assert(!update_hookup(gap, reversed_reading, 3600000));
+    assert(gap.pending_ms == kHookupMaxStepMs);
+  }
+
   return 0;
 }
