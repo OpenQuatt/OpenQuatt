@@ -364,6 +364,10 @@ json::SerializationBuffer<> WebServer::get_config_json() {
 }
 
 void WebServer::setup() {
+#ifdef USE_WEBSERVER_HTTP_SNAPSHOT_SWITCH
+  // Capture restored state on the main loop, before HTTPD can read it.
+  this->http_switch_snapshot_.store(this->http_snapshot_switch_->state, std::memory_order_relaxed);
+#endif
   this->base_->init();
 
 #ifdef USE_LOGGER
@@ -690,12 +694,21 @@ static __attribute__((noinline)) void set_weather_text_json(JsonObject root, Ent
 #endif
 
 #ifdef USE_TEXT_SENSOR
+bool WebServer::is_text_sensor_hidden(const text_sensor::TextSensor* obj) const {
+#ifdef USE_WEBSERVER_HTTP_HIDDEN_TEXT_SENSORS
+  return std::ranges::find(this->http_hidden_text_sensors_, obj) != std::ranges::end(this->http_hidden_text_sensors_);
+#else
+  (void)obj;
+  return false;
+#endif
+}
 void WebServer::on_text_sensor_update(text_sensor::TextSensor* obj) {
-  if (!this->include_internal_ && obj->is_internal()) return;
+  if ((!this->include_internal_ && obj->is_internal()) || this->is_text_sensor_hidden(obj)) return;
   this->events_.deferrable_send_state(obj, false, text_sensor_state_json_generator);
 }
 void WebServer::handle_text_sensor_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (text_sensor::TextSensor* obj : App.get_text_sensors()) {
+    if (this->is_text_sensor_hidden(obj)) continue;
     auto entity_match = match.match_entity(obj);
     if (!entity_match.matched) continue;
     // Note: request->method() is always HTTP_GET here (canHandle ensures this)
@@ -754,7 +767,17 @@ static void execute_switch_action(switch_::Switch* obj, SwitchAction action) {
   }
 }
 
+bool WebServer::read_http_switch_state_(const switch_::Switch* source) const {
+#ifdef USE_WEBSERVER_HTTP_SNAPSHOT_SWITCH
+  if (source == this->http_snapshot_switch_) return this->http_switch_snapshot_.load(std::memory_order_relaxed);
+#endif
+  return source->state;
+}
+
 void WebServer::on_switch_update(switch_::Switch* obj) {
+#ifdef USE_WEBSERVER_HTTP_SNAPSHOT_SWITCH
+  if (obj == this->http_snapshot_switch_) this->http_switch_snapshot_.store(obj->state, std::memory_order_relaxed);
+#endif
   if (!this->include_internal_ && obj->is_internal()) return;
   this->events_.deferrable_send_state(obj, false, switch_state_json_generator);
 }
@@ -766,7 +789,8 @@ void WebServer::handle_switch_request(AsyncWebServerRequest* request, const UrlM
     if (request->method() == HTTP_GET && entity_match.action_is_empty) {
       auto detail = get_request_detail(request);
       json::JsonBuilder builder;
-      this->switch_json_(obj, obj->state, detail, builder);
+      const auto generator = detail == DETAIL_ALL ? switch_all_json_generator : switch_state_json_generator;
+      generator(this, obj, builder);
       send_json(request, builder);
       return;
     }
@@ -795,10 +819,12 @@ void WebServer::handle_switch_request(AsyncWebServerRequest* request, const UrlM
   request->send(404);
 }
 void WebServer::switch_state_json_generator(WebServer* web_server, void* source, json::JsonBuilder& builder) {
-  web_server->switch_json_((switch_::Switch*)(source), ((switch_::Switch*)(source))->state, DETAIL_STATE, builder);
+  auto* obj = static_cast<switch_::Switch*>(source);
+  web_server->switch_json_(obj, web_server->read_http_switch_state_(obj), DETAIL_STATE, builder);
 }
 void WebServer::switch_all_json_generator(WebServer* web_server, void* source, json::JsonBuilder& builder) {
-  web_server->switch_json_((switch_::Switch*)(source), ((switch_::Switch*)(source))->state, DETAIL_ALL, builder);
+  auto* obj = static_cast<switch_::Switch*>(source);
+  web_server->switch_json_(obj, web_server->read_http_switch_state_(obj), DETAIL_ALL, builder);
 }
 void WebServer::switch_json_(switch_::Switch* obj, bool value, JsonDetail start_config, json::JsonBuilder& builder) {
   JsonObject root = builder.root();

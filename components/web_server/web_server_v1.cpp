@@ -126,7 +126,8 @@ void WebServer::handle_index_request(AsyncWebServerRequest* request) {
 
 #ifdef USE_TEXT_SENSOR
   for (auto* obj : App.get_text_sensors()) {
-    if (this->include_internal_ || !obj->is_internal()) write_row(stream, obj, "text_sensor", "");
+    if (!this->is_text_sensor_hidden(obj) && (this->include_internal_ || !obj->is_internal()))
+      write_row(stream, obj, "text_sensor", "");
   }
 #endif
 

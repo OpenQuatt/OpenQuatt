@@ -6,6 +6,17 @@ packages:
     file: oq_ha_debug_hp.yaml
     vars: {hp_id: hp1, hp_index: 1}
 
+web_server:
+  http_snapshot_switch: oq_ha_debug_enabled
+  http_hidden_text_sensors:
+    - oq_ha_debug_strategy
+    - oq_ha_debug_heating
+    - oq_ha_debug_cooling
+    - oq_ha_debug_sensor
+    - oq_ha_debug_flow
+    - oq_ha_debug_boiler
+    - oq_ha_debug_system
+
 switch:
   - platform: template
     id: oq_ha_debug_enabled
@@ -83,75 +94,83 @@ interval:
           const int strategy = id(oq_strategy_active_code);
           const bool current = strategy != 0 && id(oq_strategy_output_updated_ms) != 0 &&
               id(oq_strategy_output_source_code) == strategy && millis() - id(oq_strategy_output_updated_ms) <= 30'000U;
-          value.field("mode", strategy == 3 ? "PH" : strategy == 2 ? "curve" : strategy == 1 ? "cooling" : "inactive");
-          value.field("cm", id(oq_control_mode_code));
-          value.field("valid", current && id(oq_strategy_output_valid));
-          value.decimal("phase", current ? static_cast<float>(id(oq_strategy_phase_code)) : NAN);
-          value.decimal("req", current ? static_cast<float>(id(oq_strategy_heat_request_active)) : NAN);
-          value.decimal("reqW", current ? id(oq_strategy_requested_power_w) : NAN);
-          value.decimal("target", current ? id(oq_strategy_supply_target_temp) : NAN, 1);
-          value.decimal("waterlim", current ? id(oq_strategy_water_limit_factor) : NAN, 2);
-          value.decimal("trip", current ? static_cast<float>(id(oq_strategy_water_trip_active)) : NAN);
-          value.decimal("hard", current ? static_cast<float>(id(oq_strategy_water_hard_trip_active)) : NAN);
-          value.decimal("silent", reading(id(oq_silent_active)));
-          value.decimal("houseW", current && strategy == 3 ? reading(id(oq_phouse_house_w)) : NAN);
-          value.decimal("fast", current && strategy == 3 ? static_cast<float>(id(oq_ph_fast_intent_code)) : NAN);
-          value.decimal("phReason", current && strategy == 3 ? static_cast<float>(id(oq_ph_request_reason_code)) : NAN);
+          value.field<8>("mode", strategy == 3 ? "PH" : strategy == 2 ? "curve" : strategy == 1 ? "cooling" : "inactive");
+          value.field<3>("cm", id(oq_control_mode_code));
+          value.field<1>("enabled", id(oq_enabled).state);
+          value.field<1>("valid", current && id(oq_strategy_output_valid));
+          value.decimal<2>("phase", current ? static_cast<float>(id(oq_strategy_phase_code)) : NAN);
+          value.decimal<1>("req", current ? static_cast<float>(id(oq_strategy_heat_request_active)) : NAN);
+          value.decimal<8>("reqW", current ? id(oq_strategy_requested_power_w) : NAN);
+          value.decimal<5>("target", current ? id(oq_strategy_supply_target_temp) : NAN, 1);
+          value.decimal<4>("waterlim", current ? id(oq_strategy_water_limit_factor) : NAN, 2);
+          value.decimal<1>("trip", current ? static_cast<float>(id(oq_strategy_water_trip_active)) : NAN);
+          value.decimal<1>("hard", current ? static_cast<float>(id(oq_strategy_water_hard_trip_active)) : NAN);
+          value.decimal<1>("silent", reading(id(oq_silent_active)));
+          value.decimal<8>("houseW", current && strategy == 3 ? reading(id(oq_phouse_house_w)) : NAN);
+          value.decimal<2>("fast", current && strategy == 3 ? static_cast<float>(id(oq_ph_fast_intent_code)) : NAN);
+          value.decimal<2>("phReason", current && strategy == 3 ? static_cast<float>(id(oq_ph_request_reason_code)) : NAN);
+          value.field<8>("demand", current && strategy == 3 ?
+              (id(oq_phouse_demand_external) ? "external" : "model") : "?");
+          value.field<32>("reason", current && id(oq_request_strategy_code) == strategy ? label(id(oq_request_reason)) : "?");
           publish_if_changed(id(oq_ha_debug_strategy), value.view());
 
           value.reset();
           const bool heating = current && (strategy == 2 || strategy == 3);
           const bool curve_demand_valid = current && strategy == 2 && id(oq_strategy_output_valid);
-          value.field("active", heating);
+          value.field<1>("active", heating);
           // Power House requests watts, already reported as reqW in the strategy state.
-          value.decimal("raw", curve_demand_valid ? static_cast<float>(id(oq_demand_raw)) : NAN);
-          value.decimal("filt", curve_demand_valid ? static_cast<float>(id(oq_demand_filtered)) : NAN);
+          value.decimal<2>("raw", curve_demand_valid ? static_cast<float>(id(oq_demand_raw)) : NAN);
+          value.decimal<2>("filt", curve_demand_valid ? static_cast<float>(id(oq_demand_filtered)) : NAN);
           const int max_demand = std::max(0, static_cast<int>(${oq_strategy_demand_max_f}));
           const int capped = oq_request::clamp_level(std::min(id(oq_demand_filtered), id(oq_power_cap_f)), 0, max_demand);
-          value.decimal("cap", curve_demand_valid ? static_cast<float>(capped) : NAN);
-          value.decimal("req1", heating ? static_cast<float>(id(oq_request_hp1_level)) : NAN);
-          value.decimal("app1", heating ? static_cast<float>(id(hp1_last_applied_level)) : NAN);
+          value.decimal<2>("cap", curve_demand_valid ? static_cast<float>(capped) : NAN);
+          value.decimal<2>("req1", heating ? static_cast<float>(id(oq_request_hp1_level)) : NAN);
+          value.decimal<2>("app1", heating ? static_cast<float>(id(hp1_last_applied_level)) : NAN);
           #if OQ_TOPOLOGY_DUO
-          value.decimal("req2", heating ? static_cast<float>(id(oq_request_hp2_level)) : NAN);
-          value.decimal("app2", heating ? static_cast<float>(id(${secondary_last_applied_level_id})) : NAN);
+          value.decimal<2>("req2", heating ? static_cast<float>(id(oq_request_hp2_level)) : NAN);
+          value.decimal<2>("app2", heating ? static_cast<float>(id(${secondary_last_applied_level_id})) : NAN);
           #endif
-          value.decimal("lowload", strategy == 3 ? static_cast<float>(id(oq_lowload_heat_latch)) : NAN);
-          value.decimal("pminW", strategy == 3 ? id(oq_low_load_pmin_dyn_w) : NAN);
-          value.decimal("offW", strategy == 3 ? id(oq_low_load_off_dyn_w) : NAN);
-          value.decimal("onW", strategy == 3 ? id(oq_low_load_on_dyn_w) : NAN);
-          value.decimal("curveRestart", strategy == 2 ? static_cast<float>(id(oq_curve_restart_inhibit_active)) : NAN);
-          value.decimal("roomBlock", strategy == 2 ? static_cast<float>(id(oq_curve_restart_blocked_by_room)) : NAN);
-          value.field("reason", heating ? label(id(oq_request_reason)) : "?");
+          value.decimal<1>("lowload", strategy == 3 ? static_cast<float>(id(oq_lowload_heat_latch)) : NAN);
+          value.decimal<8>("pminW", strategy == 3 ? id(oq_low_load_pmin_dyn_w) : NAN);
+          value.decimal<8>("offW", strategy == 3 ? id(oq_low_load_off_dyn_w) : NAN);
+          value.decimal<8>("onW", strategy == 3 ? id(oq_low_load_on_dyn_w) : NAN);
+          value.decimal<1>("curveRestart", strategy == 2 ? static_cast<float>(id(oq_curve_restart_inhibit_active)) : NAN);
+          value.decimal<1>("roomBlock", strategy == 2 ? static_cast<float>(id(oq_curve_restart_blocked_by_room)) : NAN);
+          value.field<5>("curve", current && strategy == 2 ? label(id(oq_curve_phase_sensor)) : "?");
+          value.field<32>("reason", heating && id(oq_request_strategy_code) == strategy ? label(id(oq_request_reason)) : "?");
           publish_if_changed(id(oq_ha_debug_heating), value.view());
 
           value.reset();
-          value.decimal("enable", reading(id(cooling_enable_selected)));
-          value.decimal("permit", reading(id(cooling_permitted)));
-          value.decimal("req", reading(id(cooling_request_active)));
-          value.decimal("target", reading(id(cooling_supply_target)), 1);
-          value.decimal("dew", reading(id(cooling_dew_point_selected)), 1);
-          value.decimal("safe", reading(id(cooling_effective_min_supply_temp)), 1);
-          value.decimal("raw", strategy == 1 ? reading(id(oq_cooling_demand_raw_sensor)) : NAN);
-          value.decimal("limited", strategy == 1 ? reading(id(oq_cooling_limited_demand_sensor)) : NAN);
-          value.field("owner", id(oq_cooling_owner_hp));
+          value.decimal<1>("enable", reading(id(cooling_enable_selected)));
+          value.decimal<1>("permit", reading(id(cooling_permitted)));
+          value.decimal<1>("req", reading(id(cooling_request_active)));
+          value.decimal<5>("target", reading(id(cooling_supply_target)), 1);
+          value.decimal<5>("dew", reading(id(cooling_dew_point_selected)), 1);
+          value.decimal<5>("safe", reading(id(cooling_effective_min_supply_temp)), 1);
+          value.decimal<2>("raw", strategy == 1 ? reading(id(oq_cooling_demand_raw_sensor)) : NAN);
+          value.decimal<2>("limited", strategy == 1 ? reading(id(oq_cooling_limited_demand_sensor)) : NAN);
+          value.field<1>("owner", id(oq_cooling_owner_hp));
           const auto start = oq_cooling_start_status::merge_slots(
               id(oq_cooling_start_status_d_reason), id(oq_cooling_start_status_d_remaining_s),
               id(oq_cooling_start_status_a_reason), id(oq_cooling_start_status_a_remaining_s));
-          value.field("start", start.reason);
-          value.field("block", cooling_block_token(label(id(cooling_block_reason))));
-          value.field("reqCode", id(oq_cooling_request_reason_code));
-          value.decimal("limitCode", reading(id(oq_cooling_limiter_reason_code_sensor)));
-          value.field("stopCode", id(oq_cooling_stop_reason_code));
+          value.field<1>("start", start.reason);
+          value.decimal<5>("waitS", start.reason == oq_cooling_start_status::NONE || start.remaining_s > 0 ?
+              static_cast<float>(start.remaining_s) : NAN);
+          value.field<16>("guard", cooling_guard_token(label(id(cooling_guard_mode))));
+          value.field<18>("block", cooling_block_token(label(id(cooling_block_reason))));
+          value.field<2>("reqCode", id(oq_cooling_request_reason_code));
+          value.decimal<2>("limitCode", reading(id(oq_cooling_limiter_reason_code_sensor)));
+          value.field<2>("stopCode", id(oq_cooling_stop_reason_code));
           publish_if_changed(id(oq_ha_debug_cooling), value.view());
 
           value.reset();
-          value.decimal("out", reading(id(outside_temp_selected)), 1);
-          value.decimal("room", reading(id(room_temp_selected)), 2);
-          value.decimal("set", reading(id(room_setpoint_selected)), 2);
-          value.decimal("water", reading(id(water_supply_temp_selected)), 1);
-          value.decimal("heat", reading(id(heating_enable_selected)));
-          value.decimal("heatValid", reading(id(heating_enable_valid)));
-          value.field("hold", hold_mask({
+          value.decimal<6>("out", reading(id(outside_temp_selected)), 1);
+          value.decimal<7>("room", reading(id(room_temp_selected)), 2);
+          value.decimal<7>("set", reading(id(room_setpoint_selected)), 2);
+          value.decimal<6>("water", reading(id(water_supply_temp_selected)), 1);
+          value.decimal<1>("heat", reading(id(heating_enable_selected)));
+          value.decimal<1>("heatValid", reading(id(heating_enable_valid)));
+          value.field<3>("hold", hold_mask({
               id(oq_water_supply_temp_selected_hold_active),
               id(oq_outside_temp_selected_hold_active),
               id(oq_room_temp_selected_hold_active),
@@ -163,37 +182,64 @@ interval:
           publish_if_changed(id(oq_ha_debug_sensor), value.view());
 
           value.reset();
-          value.decimal("ctl", selected_index(id(oq_flow_control_mode)));
-          value.field("mode", label(id(oq_flow_mode)));
-          value.decimal("src", selected_index(id(flow_source)));
-          value.field("route", label(id(flow_route_selected)));
-          value.decimal("flow", reading(id(flow_rate_selected)));
-          value.decimal("cfgLph", id(oq_control_mode_code) == 5
-                                     ? reading(id(oq_cooling_flow_setpoint_lph)) : reading(id(oq_flow_setpoint_lph)));
-          value.decimal("dtLph", reading(id(oq_flow_dt_setpoint_lph)));
-          value.decimal("ipwm", reading(id(oq_flow_output_ipwm)));
-          value.decimal("fb1", id(hp1_is_online) ? reading(id(hp1_pump_ipwm_feedback)) : NAN);
-          #if OQ_TOPOLOGY_DUO
-          value.decimal("fb2", id(${secondary_hp_id}_is_online) ? reading(id(${secondary_hp_id}_pump_ipwm_feedback)) : NAN);
-          value.decimal("mismatch", reading(id(oq_flow_mismatch)));
+          value.decimal<1>("ctl", selected_index(id(oq_flow_control_mode)));
+          value.field<19>("mode", label(id(oq_flow_mode)));
+          value.decimal<1>("src", selected_index(id(flow_source)));
+          value.field<24>("route", label(id(flow_route_selected)));
+          value.decimal<6>("flow", reading(id(flow_rate_selected)));
+          const bool cooling_flow = oq_flow_control::uses_cooling_setpoint(id(oq_control_mode_code),
+              oq_manual_hp::owns_control(), id(oq_manual_hp1_mode_code), id(oq_manual_hp2_mode_code));
+          value.decimal<5>("cfgLph", cooling_flow ? reading(id(oq_cooling_flow_setpoint_lph)) :
+              reading(id(oq_flow_setpoint_lph)));
+          value.decimal<6>("target", oq_flow_runtime::runtime().target_lph());
+          value.decimal<5>("dtLph", reading(id(oq_flow_dt_setpoint_lph)));
+          value.decimal<4>("ipwm", reading(id(oq_flow_output_ipwm)));
+          value.decimal<6>("local", reading(id(flow_rate_hp_avg)));
+          #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+          const float controller_flow = reading(id(flow_rate_controller));
+          #else
+          const float controller_flow = NAN;
           #endif
-          value.field("lowflow", id(oq_lowflow_fault_active));
+          value.decimal<6>("ctrl", controller_flow);
+          value.decimal<4>("cmd1", id(hp1_is_online) ? reading(id(hp1_pump_speed)) : NAN);
+          value.decimal<4>("fb1", id(hp1_is_online) ? reading(id(hp1_pump_ipwm_feedback)) : NAN);
+          #if OQ_TOPOLOGY_DUO
+          value.decimal<4>("cmd2", id(${secondary_hp_id}_is_online) ? reading(id(${secondary_hp_id}_pump_speed)) : NAN);
+          value.decimal<4>("fb2", id(${secondary_hp_id}_is_online) ? reading(id(${secondary_hp_id}_pump_ipwm_feedback)) : NAN);
+          value.decimal<1>("mismatch", reading(id(oq_flow_mismatch)));
+          #endif
+          value.field<1>("lowflow", id(oq_lowflow_fault_active));
           publish_if_changed(id(oq_ha_debug_flow), value.view());
 
           value.reset();
-          value.field("present", id(oq_aux_heat_source_present).state);
-          value.decimal("transport", selected_index(id(oq_boiler_connection)));
-          value.field("active", id(oq_boiler_transport_active));
-          value.field("valid", id(oq_boiler_command_valid));
-          value.field("heatReq", id(oq_boiler_command_heat_request));
-          value.field("src", id(oq_boiler_command_source_code));
-          value.field("cmd", id(oq_boiler_output_request));
-          value.decimal("target", id(oq_boiler_output_target_temperature_c), 1);
-          value.field("block", id(oq_boiler_block_reason_code));
-          value.field("relay", id(oq_boiler_relay_target_state_code));
-          value.field("otLink", id(oq_otb_link_available_state));
-          value.field("guard", id(oq_boiler_start_thermal_state_code));
-          ${oq_ha_debug_boiler_opentherm}
+          value.field<1>("present", id(oq_aux_heat_source_present).state);
+          value.decimal<1>("transport", selected_index(id(oq_boiler_connection)));
+          value.field<1>("active", id(oq_boiler_transport_active));
+          value.field<1>("valid", id(oq_boiler_command_valid));
+          value.field<1>("heatReq", id(oq_boiler_command_heat_request));
+          value.field<14>("src", oq_boiler::command_source_text(id(oq_boiler_command_source_code)));
+          value.field<1>("cmd", id(oq_boiler_output_request));
+          value.decimal<5>("target", id(oq_boiler_output_target_temperature_c), 1);
+          value.field<19>("block", boiler_block_token(id(oq_boiler_block_reason_code)));
+          value.field<14>("relay", before_colon(oq_boiler::relay_target_state_text(id(oq_boiler_relay_target_state_code))));
+          value.field<1>("otLink", id(oq_otb_link_available_state));
+          const auto guard = id(oq_boiler_start_thermal_state_code);
+          value.field<14>("guard", guard == oq_boiler::BOILER_START_THERMAL_NOT_APPLICABLE ? "not_applicable" :
+              before_colon(oq_boiler::boiler_start_thermal_state_text(guard)));
+          #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+          const std::string_view ot = label(id(otb_connection_state));
+          const float ch = id(oq_otb_link_available_state) ? reading(id(oq_otb_ch_enable)) : NAN;
+          const float flame = reading(id(otb_flame_on));
+          value.field<10>("err", oq_otb::telemetry_state.transport_error_count());
+          #else
+          constexpr std::string_view ot = "?";
+          constexpr float ch = NAN;
+          constexpr float flame = NAN;
+          value.field<10>("err", "?");
+          #endif
+          value.field<22>("ot", ot);
+          value.decimal<1>("ch", ch);
+          value.decimal<1>("flame", flame);
           publish_if_changed(id(oq_ha_debug_boiler), value.view());
 
   - interval: 60s
@@ -203,13 +249,15 @@ interval:
           using namespace oq_ha_debug;
           // Sample the internal heap separately from external PSRAM.
           constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-          const auto free = heap_caps_get_free_size(caps);
-          const auto largest = heap_caps_get_largest_free_block(caps);
+          multi_heap_info_t heap{};
+          heap_caps_get_info(&heap, caps);
           State value;
-          value.field("intFreeB", free);
-          value.field("intMinB", heap_caps_get_minimum_free_size(caps));
-          value.field("intMaxB", largest);
-          value.field("psramFreeB", heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-          value.decimal("fragPct", free > 0 ? 100.0f * (1.0f - static_cast<float>(largest) / free) : NAN, 1);
-          value.decimal("loopMs", reading(id(oq_loop_time)));
+          value.field<15>("uptimeMin", oq_sources::monotonic_ms() / 60'000U);
+          value.field<10>("intFreeB", heap.total_free_bytes);
+          value.field<10>("intMinB", heap.minimum_free_bytes);
+          value.field<10>("intMaxB", heap.largest_free_block);
+          value.field<10>("psramFreeB", heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+          value.decimal<5>("fragPct", heap.total_free_bytes > 0 ?
+              100.0f * (1.0f - static_cast<float>(heap.largest_free_block) / heap.total_free_bytes) : NAN, 1);
+          value.decimal<7>("loopMs", reading(id(oq_loop_time)));
           publish_if_changed(id(oq_ha_debug_system), value.view());

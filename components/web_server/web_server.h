@@ -320,6 +320,9 @@ class WebServer final : public Component, public AsyncWebHandler {
 
 #ifdef USE_SWITCH
   void on_switch_update(switch_::Switch* obj);
+#ifdef USE_WEBSERVER_HTTP_SNAPSHOT_SWITCH
+  void set_http_snapshot_switch(switch_::Switch* source) { this->http_snapshot_switch_ = source; }
+#endif
 
   /// Handle a switch request under '/switch/<id>/</turn_on/turn_off/toggle>'.
   void handle_switch_request(AsyncWebServerRequest* request, const UrlMatch& match);
@@ -373,6 +376,13 @@ class WebServer final : public Component, public AsyncWebHandler {
 
 #ifdef USE_TEXT_SENSOR
   void on_text_sensor_update(text_sensor::TextSensor* obj);
+  bool is_text_sensor_hidden(const text_sensor::TextSensor* obj) const;
+#ifdef USE_WEBSERVER_HTTP_HIDDEN_TEXT_SENSORS
+  // Codegen fills these slots before HTTPD starts. Only identity is shared.
+  void set_http_hidden_text_sensor(size_t index, const text_sensor::TextSensor* sensor) {
+    this->http_hidden_text_sensors_[index] = sensor;
+  }
+#endif
 
   /// Handle a text sensor request under '/text_sensor/<id>'.
   void handle_text_sensor_request(AsyncWebServerRequest* request, const UrlMatch& match);
@@ -557,6 +567,16 @@ class WebServer final : public Component, public AsyncWebHandler {
   bool expose_log_{true};
 #ifdef USE_WEBSERVER_HTTP_DISABLED_CONTROLS
   EntityBase* http_disabled_controls_[USE_WEBSERVER_HTTP_DISABLED_CONTROLS]{};
+#endif
+#ifdef USE_WEBSERVER_HTTP_SNAPSHOT_SWITCH
+  switch_::Switch* http_snapshot_switch_{nullptr};
+  std::atomic<bool> http_switch_snapshot_{false};
+#endif
+#ifdef USE_SWITCH
+  bool read_http_switch_state_(const switch_::Switch* source) const;
+#endif
+#ifdef USE_WEBSERVER_HTTP_HIDDEN_TEXT_SENSORS
+  const text_sensor::TextSensor* http_hidden_text_sensors_[USE_WEBSERVER_HTTP_HIDDEN_TEXT_SENSORS]{};
 #endif
 
   void add_sorting_info_(JsonObject& root, EntityBase* entity);

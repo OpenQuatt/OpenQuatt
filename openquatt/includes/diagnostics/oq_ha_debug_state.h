@@ -1,7 +1,9 @@
 #pragma once
 
+#include "../boiler/oq_boiler_logic.h"
 #include "../incidents/oq_hp_incident_catalog.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -41,27 +43,88 @@ constexpr std::string_view cooling_block_token(std::string_view reason) {
   return "?";
 }
 
-inline std::string_view hp_status_token(const std::array<float, oq_incidents::kFaultRegisterCount>& values) {
-  using namespace oq_incidents;
-  std::array<std::uint16_t, kFaultRegisterCount> words{};
-  bool has_bits = false;
-  for (size_t index = 0; index < words.size(); ++index) {
-    const float value = values[index];
-    if (!std::isfinite(value) || value < 0 || value > UINT16_MAX) return "?";
-    words[index] = static_cast<std::uint16_t>(value);
-    has_bits |= words[index] != 0;
-  }
-  if (!has_bits) return "none";
+constexpr std::string_view cooling_guard_token(std::string_view guard) {
+  if (guard == "Dew point (HA)") return "dew_ha";
+  if (guard == "Dew point (API input)") return "dew_api";
+  if (guard == "Dew point (MQTT)") return "dew_mqtt";
+  if (guard == "Dew point") return "dew";
+  if (guard == "User responsibility") return "user";
+  if (guard == "Fallback blocked") return "fallback_blocked";
+  if (guard == "Fallback") return "fallback";
+  if (guard == "Blocked") return "blocked";
+  return "?";
+}
 
-  const IncidentDefinition* selected = nullptr;
-  for (const IncidentDefinition& incident : kHpIncidentCatalog) {
-    if (!has_effect(incident.effects, IncidentEffect::DISPLAY)) continue;
-    const auto word = words[incident.register_address - kFirstFaultRegister];
-    if ((word & (1U << incident.bit)) != 0 && (selected == nullptr || incident.severity > selected->severity)) {
-      selected = &incident;
-    }
+constexpr std::string_view hp_mode(float mode) {
+  if (mode == 0) return "Standby";
+  if (mode == 1) return "Cooling";
+  if (mode == 2) return "Heating";
+  if (mode == 4) return "Defrost";
+  return "?";
+}
+
+constexpr std::string_view before_colon(std::string_view value) { return value.substr(0, value.find(':')); }
+
+constexpr std::string_view boiler_block_token(int reason) {
+  using namespace oq_boiler;
+  switch (reason) {
+    case BLOCK_NONE:
+      return "none";
+    case BLOCK_ASSIST_DISABLED:
+      return "assist_off";
+    case BLOCK_COMMAND_INVALID:
+      return "command_invalid";
+    case BLOCK_COMMAND_STALE:
+      return "command_stale";
+    case BLOCK_SUPPLY_UNAVAILABLE:
+      return "no_supply";
+    case BLOCK_WATER_TEMP_INHIBIT:
+      return "water_inhibit";
+    case BLOCK_WATER_TEMP_HARD_TRIP:
+      return "water_hard_trip";
+    case BLOCK_COMMISSIONING_WAITING:
+      return "commissioning_wait";
+    case BLOCK_NO_HEAT_REQUEST:
+      return "no_heat_request";
+    case BLOCK_MIN_ON_TIME:
+      return "min_on_time";
+    case BLOCK_MIN_OFF_TIME:
+      return "min_off_time";
+    case BLOCK_TRANSPORT_UNAVAILABLE:
+      return "no_transport";
+    case BLOCK_TARGET_INVALID:
+      return "target_invalid";
+    case BLOCK_TRANSPORT_SETTLING:
+      return "transport_settling";
+    case BLOCK_AWAITING_FRESH_COMMAND:
+      return "await_fresh_command";
+    case BLOCK_CONNECTION_MISMATCH:
+      return "connection_mismatch";
+    case BLOCK_FALLBACK_DISABLED:
+      return "fallback_off";
+    case BLOCK_FLOW_UNAVAILABLE:
+      return "no_flow";
+    case BLOCK_FLOW_INSUFFICIENT:
+      return "low_flow";
+    case BLOCK_HP_STOP_UNCONFIRMED:
+      return "hp_stop_unconfirmed";
+    case BLOCK_SOURCE_NOT_CONNECTED:
+      return "source_absent";
+    case BLOCK_BOILER_TOO_HOT_FOR_START:
+      return "boiler_too_hot";
+    case BLOCK_BOILER_TEMPERATURE_UNAVAILABLE:
+      return "no_boiler_temp";
+    case BLOCK_OPENTHERM_NOT_VERIFIED:
+      return "ot_not_verified";
+    case BLOCK_OPENTHERM_LINK_LOST:
+      return "ot_link_lost";
+    case BLOCK_TARGET_SATISFIED:
+      return "target_satisfied";
+    case BLOCK_TARGET_HOLD_OFF:
+      return "target_hold_off";
+    default:
+      return "?";
   }
-  return selected != nullptr ? selected->key : "raw_only";
 }
 
 // One formatter on the loop stack, reused serially across all states. A
@@ -73,10 +136,12 @@ class State {
     this->valid_ = true;
   }
 
-  void field(const char* key, std::string_view value, size_t max_length = 32) {
+  template <size_t Width>
+  void field(const char* key, std::string_view value) {
+    static_assert(Width > 0);
     this->prefix_(key);
-    constexpr std::string_view allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.?/ ";
-    if (value.empty() || value.size() > max_length || value.find_first_not_of(allowed) != std::string_view::npos) {
+    constexpr std::string_view allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.?/() ";
+    if (value.empty() || value.size() > Width || value.find_first_not_of(allowed) != std::string_view::npos) {
       this->append_("?");
       return;
     }
@@ -86,43 +151,80 @@ class State {
     }
   }
 
-  template <typename Int, std::enable_if_t<std::is_integral_v<Int>, int> = 0>
+  template <size_t Width, typename Int, std::enable_if_t<std::is_integral_v<Int>, int> = 0>
   void field(const char* key, Int value) {
     this->prefix_(key);
     if constexpr (std::is_signed_v<Int>) {
-      this->number_("%d", static_cast<int>(value));
+      this->number_<Width>("%lld", static_cast<long long>(value));
     } else {
-      this->number_("%u", static_cast<unsigned>(value));
+      this->number_<Width>("%llu", static_cast<unsigned long long>(value));
     }
   }
 
+  template <size_t Width>
   void decimal(const char* key, float value, int precision = 0) {
     this->prefix_(key);
-    if (!std::isfinite(value) || std::abs(value) >= 1.0e9f) {
-      this->append_("?");
-      return;
-    }
-    this->number_("%.*f", precision, static_cast<double>(value));
+    this->decimal_value_<Width>(value, precision);
   }
 
-  void hex(const char* key, float value) {
-    this->prefix_(key);
-    if (!std::isfinite(value) || value < 0 || value > 65535) {
-      this->append_("?");
-      return;
-    }
-    this->number_("%04X", static_cast<unsigned>(value));
+  // Width 11: three 3-digit frequencies and two slashes.
+  void hp_frequencies(float table, float demand, float measured) {
+    this->prefix_("Hz");
+    this->decimal_value_<3>(table, 0);
+    this->append_("/");
+    this->decimal_value_<3>(demand, 0);
+    this->append_("/");
+    this->decimal_value_<3>(measured, 0);
   }
 
+  // Width 14: three 4-digit registers and two slashes. Preserve partial data.
+  void hp_registers(const std::array<float, oq_incidents::kFaultRegisterCount>& registers) {
+    this->prefix_("regs");
+    this->hex_value_(registers[0]);
+    this->append_("/");
+    this->hex_value_(registers[1]);
+    this->append_("/");
+    this->hex_value_(registers[2]);
+  }
+
+  template <size_t Width>
   void hp_status(const std::array<float, oq_incidents::kFaultRegisterCount>& registers) {
-    constexpr char key[] = "status";
-    constexpr size_t max_status_length = 35;
-    const auto status = hp_status_token(registers);
-    const size_t prefix_size = sizeof(key) + (this->size_ == 0 ? 0 : 1);
-    // A long label must not discard the measurements or the raw status registers.
-    const bool fits =
-        status.size() <= max_status_length && this->size_ + prefix_size + status.size() <= MAX_STATE_LENGTH;
-    this->field(key, fits ? status : "see_raw", max_status_length);
+    static_assert(Width >= 8);
+    using namespace oq_incidents;
+    this->prefix_("status");
+    const size_t start = this->size_;
+    std::array<std::uint16_t, kFaultRegisterCount> words{};
+    bool has_bits = false;
+    for (size_t index = 0; index < words.size(); ++index) {
+      if (!valid_register_(registers[index])) {
+        this->append_("?");
+        return;
+      }
+      words[index] = static_cast<std::uint16_t>(registers[index]);
+      has_bits |= words[index] != 0;
+    }
+    if (!has_bits) {
+      this->append_("none");
+      return;
+    }
+
+    // Reserve room for '+' if a later label cannot fit. The registers always
+    // contain the full simultaneous status, including bits with no label.
+    for (const auto severity : {IncidentSeverity::FAULT, IncidentSeverity::WARNING, IncidentSeverity::INFO}) {
+      for (const auto& incident : kHpIncidentCatalog) {
+        if (incident.severity != severity || !has_effect(incident.effects, IncidentEffect::DISPLAY)) continue;
+        if ((words[incident.register_address - kFirstFaultRegister] & (1U << incident.bit)) == 0) continue;
+        const std::string_view name = incident.key;
+        const bool separator = this->size_ != start;
+        if (this->size_ - start + separator + name.size() >= Width) {
+          this->append_("+");
+          return;
+        }
+        if (separator) this->append_(",");
+        this->append_(name);
+      }
+    }
+    if (this->size_ == start) this->append_("raw_only");
   }
 
   std::string_view view() const {
@@ -145,12 +247,36 @@ class State {
     this->size_ += value.size();
   }
 
-  template <typename... Args>
+  static bool valid_register_(float value) { return std::isfinite(value) && value >= 0 && value <= UINT16_MAX; }
+
+  void hex_value_(float value) {
+    if (!valid_register_(value)) {
+      this->append_("?");
+      return;
+    }
+    this->number_<4>("%04X", static_cast<unsigned>(value));
+  }
+
+  template <size_t Width>
+  void decimal_value_(float value, int precision) {
+    if (!std::isfinite(value)) {
+      this->append_("?");
+      return;
+    }
+    this->number_<Width>("%.*f", precision, static_cast<double>(value));
+  }
+
+  template <size_t Width, typename... Args>
   void number_(const char* format, Args... args) {
     if (!this->valid_) return;
     const size_t remaining = sizeof(this->buffer_) - this->size_;
-    const int size = std::snprintf(this->buffer_ + this->size_, remaining, format, args...);
-    if (size < 0 || static_cast<size_t>(size) >= remaining) {
+    static_assert(Width > 0);
+    const int size = std::snprintf(this->buffer_ + this->size_, std::min(remaining, Width + 1), format, args...);
+    if (size < 0 || static_cast<size_t>(size) > Width) {
+      this->append_("?");
+      return;
+    }
+    if (static_cast<size_t>(size) >= remaining) {
       this->valid_ = false;
       return;
     }

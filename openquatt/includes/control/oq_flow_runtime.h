@@ -75,12 +75,15 @@ class Runtime {
                     hysteresis_lph, (uint32_t)millis(), 30000UL});
   }
 
+  float target_lph() const { return target_lph_; }
+
   void service_tick() {
     if (id(oq_control_mode_code) != 100) return;
     const int task_code = id(oq_commissioning_task_code);
     const bool air_purge = id(oq_air_purge_active) && task_code == oq_commissioning::TASK_AIR_PURGE;
     const bool quick_flow_test = id(oq_quick_flow_test_active) && task_code == oq_commissioning::TASK_MANUAL_FLOW;
     if (!air_purge && !quick_flow_test) return;
+    target_lph_ = NAN;
 
     const int pwm = oq_flow_control::clamp_ipwm(air_purge ? (int)id(oq_air_purge_target_ipwm)
                                                           : (int)id(oq_quick_flow_test_target_ipwm));
@@ -89,6 +92,7 @@ class Runtime {
   }
 
   void tick(const TickConfig& config) {
+    target_lph_ = NAN;
     oq_flow_delta_t_runtime::TickScope delta_t_scope;  // ends the Delta T cycle on paths that skip apply()
     const int cm_code = id(oq_control_mode_code);
     const int task_code = id(oq_commissioning_task_code);
@@ -203,6 +207,7 @@ class Runtime {
           oq_flow_control::select_flow_setpoint(manual_flow_pi, id(oq_manual_flow_setpoint_lph).state, cooling_target,
                                                 id(oq_cooling_flow_setpoint_lph).state, id(oq_flow_setpoint_lph).state);
       setpoint_lph = oq_flow_delta_t_runtime::apply(setpoint_lph, cm_code);
+      target_lph_ = setpoint_lph;
       oq_flow_control::PiInputs inputs{flow_lph,   setpoint_lph, pwm, id(oq_flow_kp).state, id(oq_flow_ki).state,
                                        config.dt_s};
       const auto result = oq_flow_control::update_pi(pi_, inputs);
@@ -344,6 +349,8 @@ class Runtime {
   }
 
   oq_flow_control::State pi_{};
+  // Loop-only diagnostics for the actual PI input, including Delta T.
+  float target_lph_{NAN};
   oq_flow_control::MismatchState mismatch_{};
   bool was_flow_idle_ = true;
   bool was_manual_ = false;

@@ -211,7 +211,8 @@ EntityPayload find_entity_in(const EntitiesT& entities, const std::string& name,
   return EntityPayload{};
 }
 
-EntityPayload find_entity_payload(const RequestedEntity& entity, bool include_internal) {
+EntityPayload find_entity_payload(const RequestedEntity& entity, bool include_internal,
+                                  const web_server::WebServer& web) {
 #ifdef USE_SENSOR
   if (entity.domain == "sensor") {
     return find_entity_in(App.get_sensors(), entity.name, web_server::WebServer::sensor_state_json_generator,
@@ -225,10 +226,16 @@ EntityPayload find_entity_payload(const RequestedEntity& entity, bool include_in
                           web_server::WebServer::binary_sensor_all_json_generator, include_internal);
   }
 #endif
-#ifdef USE_TEXT_SENSOR
+#ifndef USE_TEXT_SENSOR
+  (void)web;
+#else
   if (entity.domain == "text_sensor") {
-    return find_entity_in(App.get_text_sensors(), entity.name, web_server::WebServer::text_sensor_state_json_generator,
-                          web_server::WebServer::text_sensor_all_json_generator, include_internal);
+    const auto payload =
+        find_entity_in(App.get_text_sensors(), entity.name, web_server::WebServer::text_sensor_state_json_generator,
+                       web_server::WebServer::text_sensor_all_json_generator, include_internal);
+    if (payload.source != nullptr && web.is_text_sensor_hidden(static_cast<text_sensor::TextSensor*>(payload.source)))
+      return {};
+    return payload;
   }
 #endif
 #ifdef USE_SWITCH
@@ -483,7 +490,7 @@ void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& deta
 
   bool first_entity = true;
   for (const auto& entity : parse_entities(entities)) {
-    const EntityPayload payload = find_entity_payload(entity, include_internal);
+    const EntityPayload payload = find_entity_payload(entity, include_internal, *this->web_server_);
     if (payload.source == nullptr || payload.all_generator == nullptr) {
       missing.push_back(entity.key);
       continue;

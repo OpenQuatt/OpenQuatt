@@ -58,6 +58,7 @@ bool ListEntitiesIterator::on_button(button::Button* obj) {
 #endif
 #ifdef USE_TEXT_SENSOR
 bool ListEntitiesIterator::on_text_sensor(text_sensor::TextSensor* obj) {
+  if (this->web_server_->is_text_sensor_hidden(obj)) return true;
   this->events_->deferrable_send_state(obj, true, WebServer::text_sensor_all_json_generator);
   return true;
 }
