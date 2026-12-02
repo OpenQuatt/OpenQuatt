@@ -121,24 +121,29 @@ export function renderSettingsView() {
     `;
   }
 
-  export function getActiveDevControlSelect() {
+  let deferredProtectedSelect = null;
+
+  export function getActiveProtectedSelect() {
     const active = typeof document !== "undefined" ? document.activeElement : null;
     if (!active || typeof active.matches !== "function") {
       return null;
     }
-    return active.matches('select[data-oq-dev-control]') ? active : null;
+    const isOverrideDuration = state.systemModal === "control-mode-override-confirm"
+      && active.matches("select[data-oq-control-mode-duration]");
+    return isOverrideDuration || active.matches("select[data-oq-dev-control]") ? active : null;
   }
 
-  export function deferRenderUntilDevControlSelectSettles(select) {
-    if (!select || state.deferDevControlSelectRender) {
+  export function deferRenderUntilProtectedSelectSettles(select) {
+    if (!select || deferredProtectedSelect === select) {
       return;
     }
 
-    state.deferDevControlSelectRender = true;
+    deferredProtectedSelect = select;
     const flush = () => {
       select.removeEventListener("blur", flush);
       select.removeEventListener("change", flush);
-      state.deferDevControlSelectRender = false;
+      if (deferredProtectedSelect !== select) return;
+      deferredProtectedSelect = null;
       window.setTimeout(() => render(), 0);
     };
     select.addEventListener("blur", flush, { once: true });
@@ -233,12 +238,13 @@ export function renderSettingsView() {
       return;
     }
 
-    const activeDevControlSelect = getActiveDevControlSelect();
-    if (activeDevControlSelect) {
-      deferRenderUntilDevControlSelectSettles(activeDevControlSelect);
+    const activeProtectedSelect = getActiveProtectedSelect();
+    if (activeProtectedSelect) {
+      deferRenderUntilProtectedSelectSettles(activeProtectedSelect);
       return;
     }
 
+    deferredProtectedSelect = null;
     syncPerformanceTelemetryPrompt();
     const focusedSettingsField = captureFocusedSettingsField();
     const modalContinuity = captureModalContinuity(state.root);

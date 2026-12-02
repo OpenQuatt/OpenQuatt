@@ -4,8 +4,8 @@ export const WEB_BUNDLE_GZIP_GROWTH_LIMIT = { bytes: 7_680, ratio: 0.03 };
 export const WEB_BUNDLE_BUDGETS = [
   {
     file: "js/openquatt-app.js",
-    // Storage and live action confirmations: +792 B measured against dev 21e901b9 (Node 24.14.1).
-    rawGrowthAllowance: 850,
+    // Storage and live action confirmations: +1,110 B raw / +2,022 B gzip versus dev 031387a8 (Node 24.14.1).
+    rawGrowthAllowance: 1_110,
     // Includes passive learning, trend goals, the curve editor and air-purge status.
     // With daily-learning UI and legacy compatibility, plus the performance invitation.
     // dev baseline: 1,308,178 B; invitation adds ~7.5 kB raw / ~2.6 kB gzip on Node 24.14.1.
@@ -112,7 +112,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Preserve the existing 121 B raw headroom.
     // Defrost recovery switch: +955 B raw / +271 B gzip versus dev 3d2ca639 (Node 24.14.1).
     // Outlook measurement progress and defrost context in NL and EN: +1,449 B raw / +444 B gzip versus dev 4446e139.
-    raw: 1_544_767,
+    // Force CM durations and confirmed readback: +2,758 B raw / +874 B gzip versus dev 21e901b9 (Node 24.14.1).
+    // Keep 161 B raw headroom and the existing relative gzip limit.
+    raw: 1_547_525,
     gzipBaselineCeiling: 408_085,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

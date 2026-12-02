@@ -60,6 +60,12 @@ esphome:
           id(${hp_id}_customer_model_code).publish_state("Unknown");
       - script.execute: ${hp_id}_detect_odu_generation_once
 
+web_server:
+  http_disabled_buttons:
+    - ${hp_id}_manual_defrost
+  http_disabled_selects:
+    - ${hp_id}_set_working_mode
+
 # ----------------------------
 # MODBUS CONTROLLER
 # ----------------------------
@@ -645,6 +651,16 @@ button:
           then:
             - script.execute: ${hp_id}_detect_odu_generation_once
 
+  - platform: template
+    id: ${hp_id}_manual_defrost
+    name: "${prefix}Manual Defrost"
+    icon: mdi:snowflake-melt
+    entity_category: config
+    disabled_by_default: true
+    on_press:
+      - lambda: |-
+          oq_thermal_actuator_runtime::runtime().request_manual_defrost(${hp_index} == 1, millis());
+
 # ----------------------------
 # SELECT
 # ----------------------------
@@ -659,12 +675,17 @@ select:
     optimistic: false
     lambda: |-
       id(oq_incident_manager).observe_boot_readback(${hp_index}, 3999U, static_cast<float>(x), millis());
+      // A manual defrost request can be echoed by the ODU. Keep the last normal target.
+      if (x == 4 && item->has_state()) return item->current_option().str();
       return {};
     optionsmap:
       "Standby": 0
       "Cooling": 1
       "Heating": 2
+      "Manual defrost request": 4
     write_lambda: |-
+      // Manual defrost requests must use the dedicated actuator and its guards.
+      if (value == 4) return {};
       // Replace a cleared safety stop and publish only the accepted frame's
       // option. SDK optimistic publishing would use the rejected request index.
       bool safety_stop = false;
@@ -673,7 +694,7 @@ select:
         if (!safety_stop) return {};
         value = 0;
       }
-      // Both optionsmaps use the register value as their option index.
+      // Normal mode values are also their option indices.
       if (item->write_single_register(3999U, static_cast<uint16_t>(value)))
         item->publish_state(static_cast<size_t>(value));
       return {};
