@@ -184,6 +184,16 @@ import { renderSettingsFieldCard, renderSettingsNumberField, renderSettingsSecti
     `;
   }
 
+  function renderChillFirmwareNotice() {
+    return `
+      <div class="oq-settings-callout oq-chill-firmware-notice">
+        <strong>${escapeHtml(t("settingsChill.firmwareTitle"))}</strong>
+        <p>${escapeHtml(t("settingsChill.firmwareCopy"))}</p>
+        <p><a href="https://github.com/OpenQuatt/OpenChill" target="_blank" rel="noopener noreferrer">${escapeHtml(t("settingsChill.firmwareLink"))}</a></p>
+      </div>
+    `;
+  }
+
   export function renderSettingsChillSection() {
     // Guard on the master switch: the whole section disappears when the Chill
     // coordination package is not compiled into the firmware.
@@ -206,6 +216,7 @@ import { renderSettingsFieldCard, renderSettingsNumberField, renderSettingsSecti
       t("settingsChill.sectionTitle"),
       t("settingsChill.sectionCopy"),
       `
+        ${renderChillFirmwareNotice()}
         <div class="oq-settings-grid">
           ${master}
         </div>

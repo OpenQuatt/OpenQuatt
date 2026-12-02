@@ -130,8 +130,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Commissioning check also asks to bleed the highest point (both catalogues): +199 B raw.
     // Outlook measurement progress and defrost context in NL and EN: +1,449 B raw / +444 B gzip versus dev 4446e139.
     // Chill branch merged with dev 21e901b9 (which brings that line): Chill ceiling +444 B gzip to 457,100 B.
-    raw: 1_600_479,
-    gzipBaselineCeiling: 457_100,
+    // Chill settings say it needs OpenChill firmware (notice and link, both catalogues): +770 B raw /
+    // +270 B gzip (Node 24.4.1); ceiling to 457,370 B.
+    raw: 1_601_249,
+    gzipBaselineCeiling: 457_370,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
