@@ -24,6 +24,7 @@ export const CSS_SOURCE_FILES = [
   "css/src/30-energy.css",
   "css/src/40-heatpump.css",
   "css/src/41-matrix-easter-egg.css",
+  "css/src/42-chill.css",
   "css/src/90-responsive.css",
 ];
 
