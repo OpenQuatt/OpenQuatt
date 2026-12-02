@@ -132,8 +132,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Chill branch merged with dev 21e901b9 (which brings that line): Chill ceiling +444 B gzip to 457,100 B.
     // Chill settings say it needs OpenChill firmware (notice and link, both catalogues): +770 B raw /
     // +270 B gzip (Node 24.4.1); ceiling to 457,370 B.
-    raw: 1_601_249,
-    gzipBaselineCeiling: 457_370,
+    // Force CM durations and confirmed readback: +2,758 B raw / +874 B gzip versus dev 21e901b9 (Node 24.14.1).
+    // Chill branch merged with dev 031387a8 (which brings that line): Chill ceiling +874 B gzip to 458,244 B.
+    raw: 1_603_965,
+    gzipBaselineCeiling: 458_244,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

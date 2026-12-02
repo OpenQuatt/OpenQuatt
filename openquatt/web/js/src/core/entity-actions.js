@@ -2,6 +2,7 @@ import { formatFrequencyRangeLabel, getFrequencyExclusionModel, getFrequencyExcl
 import { handleWeatherChartFocus, handleWeatherChartKeyDown, handleWeatherChartPointer } from "../settings/weather-forecast.js";
 import { handlePerformanceTelemetryPromptAction, handlePerformanceTelemetryPromptKeyDown } from "../features/performance-telemetry-prompt.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
+import { getControlModeOverrideChoices } from "./control-mode-override.js";
 import { hasEntity } from "./app-shared.js";
 import { ENTITY_DEFS } from "./config.js";
 import { refreshEntities } from "./entity-sync.js";
@@ -472,6 +473,18 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleChange(event) {
+    if (event.target.dataset.oqControlModeDuration !== undefined) {
+      const choice = event.target.value;
+      state.pendingControlModeOverrideChoice = choice;
+      const button = event.target.closest("[data-oq-modal]")?.querySelector('[data-oq-action="confirm-control-mode-override"]');
+      if (button) {
+        const choices = getControlModeOverrideChoices(state.pendingControlModeOverride, state.entities.controlModeOverride);
+        button.disabled = state.controlModeOverrideBusy || Boolean(state.unconfirmedControlModeOverride)
+          || choice === getEntityValue("controlModeOverride")
+          || !choices.some(({ value }) => value === choice);
+      }
+      return;
+    }
     if (event.target.matches?.("[data-oq-house-capacity-supply]")) {
       changeHouseCapacitySupply(event.target);
       return;

@@ -100,6 +100,18 @@ class Runtime {
   void tick(const TickConfig& tick) {
     const uint32_t now_ms = (uint32_t)millis();
 
+    const auto override = oq_supervisory_state::control_mode_override(id(oq_cm_override).active_index().value_or(0),
+                                                                      tick.cm_override_max_s);
+    const bool override_expired = override.expired(now_ms, id(oq_override_since_ms));
+    const bool override_active = override.mode != 0 && !override_expired;
+    if (override_expired) {
+      ESP_LOGI("supervisory", "%s expired after %u s; returning to Auto.", id(oq_cm_override).current_option().c_str(),
+               (unsigned int) override.duration_s);
+      auto call = id(oq_cm_override).make_call();
+      call.set_option("Auto");
+      call.perform();
+    }
+
     auto now_time = id(oq_time).now();
     const bool time_valid = now_time.is_valid();
     const auto openquatt_resume_at = id(oq_openquatt_resume_at).state_as_esptime();
@@ -537,8 +549,8 @@ class Runtime {
     // observes any false->true edge exactly once.
     previous_cold_start_required = cold_start_required;
     const bool probe_allowed = heating_flow_req && id(oq_cold_start_pending) && flow_ok &&
-                               !id(oq_runtime_polling_paused).state && openquatt_enabled &&
-                               id(oq_cm_override).current_option() == "Auto" && id(oq_control_mode_code) != 100;
+                               !id(oq_runtime_polling_paused).state && openquatt_enabled && !override_active &&
+                               id(oq_control_mode_code) != 100;
     this->hp1_water_probe_.poll(
         now_ms, id(oq_cold_start_sample_after_ms),
         probe_allowed && hp1_cold_start_required && id(hp1_is_online) && !id(hp1_odu_eeprom_dump).is_active(), &id(hp1),
@@ -679,27 +691,6 @@ class Runtime {
       // Handle CM1 window:
       // - If we're currently in CM1 and timer is running, keep CM1 until expiry.
       // - When CM1 expires, move to oq_cm1_next_after (but recompute if heating/frost changed).
-      // Supervisory override (test/commissioning)
-      // - Auto (normal logic)
-      // - Force CM0 / Force CM1 / Force CM98 (auto-expire)
-      const int selected_override_mode = id(oq_cm_override).active_index().value_or(0);
-      const auto override = oq_supervisory_state::update_override(
-          now_ms, selected_override_mode, oq_supervisory_state::seconds_to_ms(tick.cm_override_max_s),
-          {id(oq_override_last_mode), id(oq_override_since_ms) != 0, id(oq_override_since_ms)});
-      int override_mode = override.effective_mode;
-      id(oq_override_last_mode) = override.state.last_mode;
-      id(oq_override_since_ms) = override.state.timing ? override.state.since_ms : 0;
-      if (override.expired) {
-        const char* override_name = (selected_override_mode == 1)   ? "CM0"
-                                    : (selected_override_mode == 2) ? "CM1"
-                                                                    : "CM98";
-        ESP_LOGI("supervisory", "%s override expired after %u s; returning to Auto.", override_name,
-                 (unsigned int)tick.cm_override_max_s);
-        auto call = id(oq_cm_override).make_call();
-        call.set_option("Auto");
-        call.perform();
-      }
-
       const bool commissioning_in_progress = id(oq_commissioning_request_pending) || id(oq_commissioning_active);
       const int current_cm_code = cm_id_to_code(std::string(cur_cm));
       const uint8_t available_hp_count = id(oq_incident_manager).available_hp_count();
@@ -736,7 +727,7 @@ class Runtime {
       fallback_inputs.cooling_active = cooling_req;
       fallback_inputs.frost_active = frost;
       fallback_inputs.commissioning_active = commissioning_in_progress;
-      fallback_inputs.override_active = override_mode != 0;
+      fallback_inputs.override_active = override_active;
       const auto fallback_evaluation = oq_hp_supervisory::evaluate_fallback(fallback_inputs);
       fallback_decision = fallback_evaluation.decision;
       no_hp_available_confirmed = fallback_evaluation.no_hp_available_confirmed;
@@ -758,21 +749,21 @@ class Runtime {
       }
 
       int desired_local = 0;
-      if (override_mode != 0) {
+      if (override_active) {
         stop_override_active = true;
         // Clear transition timers to avoid surprises when returning to Auto
         id(oq_cm1_until_ms) = 0;
         id(oq_cm1_next_after) = 0;
         id(oq_cm3_need_since_ms) = 0;
         id(oq_cm3_demote_since_ms) = 0;
-        if (override_mode == 1) {
-          desired_local = 0;  // CM0
+        desired_local = override.target_mode(frost);
+        if (frost && override.frost_priority && override.mode != 3) {
+          cm_transition_reason = "frost protection during supervisory override";
+        } else if (override.mode == 1) {
           cm_transition_reason = "supervisory override: Force CM0";
-        } else if (override_mode == 2) {
-          desired_local = 1;  // CM1
+        } else if (override.mode == 2) {
           cm_transition_reason = "supervisory override: Force CM1";
-        } else if (override_mode == 3) {
-          desired_local = 98;  // CM98
+        } else {
           cm_transition_reason = "supervisory override: Force CM98";
         }
       } else {
@@ -1171,7 +1162,7 @@ class Runtime {
         cm_transition_reason = "postflow waiting for confirmed compressor stop";
       }
       cm4_resume_tracker.finish_after_decision(heating_req,
-                                               cooling_req || frost || commissioning_in_progress || override_mode != 0,
+                                               cooling_req || frost || commissioning_in_progress || override_active,
                                                fallback_requested, available_hp_count > 0);
       return desired_local;
     };
