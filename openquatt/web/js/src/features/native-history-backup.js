@@ -144,8 +144,8 @@ export async function collectNativeLearning(signal) {
   return data;
 }
 
-async function fetchArchiveBackup(path, signal, manifest) {
-  return fetchWithTimeout(path, { ...readonly, signal }, 30000, "", async (response) => {
+async function fetchArchiveBackup(path, signal, manifest, timeout = 30000) {
+  return fetchWithTimeout(path, { ...readonly, signal }, timeout, "", async (response) => {
     if (response.ok) {
       const payload = await response.json();
       if (!payload) throw invalidBackup();
@@ -165,11 +165,11 @@ async function fetchArchiveBackup(path, signal, manifest) {
   });
 }
 
-async function getArchiveBackup(path, signal, manifest = false) {
+async function getArchiveBackup(path, signal, manifest = false, timeout) {
   for (let attempt = 0; ; attempt += 1) {
     if (signal.aborted) throw signal.reason;
     try {
-      const payload = await fetchArchiveBackup(path, signal, manifest);
+      const payload = await fetchArchiveBackup(path, signal, manifest, timeout);
       if (payload !== archiveBusy) return payload;
       if (attempt === 2) throw new Error(t("installationBackup.archiveBusy"));
     } catch (error) {
@@ -223,7 +223,7 @@ async function collectArchiveSnapshot(signal, onProgress, readLegacyArchiveStatu
     if (await readLegacyArchiveStatus(signal) === "archive_unlinked|0|0|0") return ARCHIVE_UNLINKED;
     throw new Error(t("installationBackup.archiveStorageError"));
   }
-  const { snapshot_revision: snapshot, ...periods } = manifest;
+  const { snapshot_revision: snapshot, archive_write_epoch: _restoreEpoch, ...periods } = manifest;
   if (snapshot !== undefined && (!Number.isInteger(snapshot) || snapshot < 1 || snapshot > 0xffffffff))
     throw invalidBackup();
   const validator = new ArchiveValidator(periods);
@@ -247,15 +247,31 @@ async function collectArchiveSnapshot(signal, onProgress, readLegacyArchiveStatu
   return new Blob(parts, { type: "application/json" });
 }
 
+export async function readArchiveRestoreEpoch() {
+  const manifest = await getArchiveBackup(`${getBasePath()}${archivePath}/backup`, new AbortController().signal, true, 2000);
+  if (manifest === ARCHIVE_UNLINKED) throw new Error(t("installationBackup.archiveProtected"));
+  if (!manifest || manifest === legacyArchiveUnavailable) throw new Error(t("installationBackup.archiveRestoreUnavailable"));
+  try {
+    validatePeriods(manifest);
+  } catch {
+    throw new Error(t("installationBackup.unconfirmed"));
+  }
+  const { archive_write_epoch: epoch } = manifest;
+  if (epoch !== undefined && (!Number.isInteger(epoch) || epoch < 0 || epoch > 0xffffffff))
+    throw new Error(t("installationBackup.unconfirmed"));
+  return epoch;
+}
+
 export async function readNativeBackupToken() {
   const response = await getBackup(`${getBasePath()}/auth/status`, undefined, (value) => value.json());
   if (typeof response?.csrf_token !== "string" || !response.csrf_token) throw new Error(t("storageHistory.csrfMissing"));
   return response.csrf_token;
 }
 
-async function postBackup(path, body, token, recoveryEpoch) {
+async function postBackup(path, body, token, recoveryEpoch, archiveEpoch) {
   const headers = { "Content-Type": "application/octet-stream", "X-OpenQuatt-CSRF": token };
   if (recoveryEpoch !== undefined) headers["X-OpenQuatt-Recovery-Epoch"] = String(recoveryEpoch);
+  if (archiveEpoch !== undefined) headers["X-OpenQuatt-Archive-Write-Epoch"] = String(archiveEpoch);
   return fetchWithTimeout(`${getBasePath()}${path}`, {
     ...readonly, method: "POST", body, headers,
   }, 30000, t("installationBackup.unconfirmed"), async (response) => ({
@@ -311,10 +327,11 @@ function archiveRestoreFailed(status, code) {
   return historyRequestFailed(status);
 }
 
-async function restoreArchiveBatch(kind, context, rows, rowBytes, token, recoveryEpoch, totals) {
+async function restoreArchiveBatch(kind, context, rows, rowBytes, token, recoveryEpoch, archiveEpoch, totals) {
   for (let attempt = 0; ; attempt += 1) {
     const body = buildArchivePacket(kind, context, rows, rowBytes);
-    const { status, receipt } = await postBackup(`${archivePath}/restore`, body, token, recoveryEpoch);
+    const { status, receipt } = await postBackup(`${archivePath}/restore`, body, token, recoveryEpoch, archiveEpoch);
+    if (status === 409 && receipt?.error === "archive_changed") throw archiveChanged;
     const busy = status === 503 && receipt?.ok === false && receipt.error === "archive_busy";
     const interrupted = receipt?.ok === false && (
       (status === 503 && receipt.error === "storage_unavailable")
@@ -347,7 +364,7 @@ async function restoreArchiveBatch(kind, context, rows, rowBytes, token, recover
   }
 }
 
-export async function restoreNativeArchive(archive, token, onProgress) {
+export async function restoreNativeArchive(archive, token, onProgress, archiveEpoch) {
   const totals = { written: 0, existing: 0, skipped: 0 };
   let recoveryEpoch;
   onProgress(0, archive.days.length);
@@ -365,12 +382,14 @@ export async function restoreNativeArchive(archive, token, onProgress) {
           do {
             batch.push(rows[index++][2]);
           } while (batch.length < limit && rows[index]?.[1] === context);
-          recoveryEpoch = await restoreArchiveBatch(kind, data, batch, bytes, token, recoveryEpoch, totals);
+          recoveryEpoch = await restoreArchiveBatch(kind, data, batch, bytes, token, recoveryEpoch, archiveEpoch, totals);
         }
       }
       onProgress(dayIndex + 1, archive.days.length);
     }
   } catch (error) {
+    // A wipe may have erased earlier acknowledgements from the previous generation.
+    if (error === archiveChanged) throw new Error(t("installationBackup.archiveRestoreChanged"));
     throw new Error(error.message, { cause: totals });
   }
   return totals;

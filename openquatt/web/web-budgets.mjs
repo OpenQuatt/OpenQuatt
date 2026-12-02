@@ -142,8 +142,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // With PR #1044 first: 468,542 B gzip.
     // Archive restore skip reason: +330 B raw / +57 B gzip (Node 24.14.1).
     // With PR #1044 first: 468,612 B gzip.
-    raw: 1_630_790,
-    gzipBaselineCeiling: 468_656,
+    // Archive restore generation: +1,005 B raw / +308 B gzip (Node 24.14.1).
+    // With current PR #1044 first: 1,633,454 B raw / 469,529 B gzip.
+    raw: 1_633_584,
+    gzipBaselineCeiling: 469_573,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

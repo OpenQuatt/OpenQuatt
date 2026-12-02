@@ -2977,6 +2977,7 @@ export default {
     archiveBusy: "The measurement archive is busy. Try again shortly.",
     archiveStorageError: "Measurement archive storage is unavailable.",
     archiveRestoreUnavailable: "The measurement archive cannot be restored on this controller right now.",
+    archiveRestoreChanged: "The measurement archive changed after you selected the backup. Check the archive and select the file again.",
     restoreCopy: "OpenQuatt keeps existing history records and fills gaps where storage is available.",
     restoreEnergy: "Daily totals ({days}) · Hourly records ({hours})",
     noRecords: "No data in the file.",

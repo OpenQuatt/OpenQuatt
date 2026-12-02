@@ -2977,6 +2977,7 @@ export default {
     archiveBusy: "Het Meetarchief is tijdelijk bezig. Probeer het zo opnieuw.",
     archiveStorageError: "De opslag van het Meetarchief is niet beschikbaar.",
     archiveRestoreUnavailable: "Het Meetarchief is op deze controller niet beschikbaar voor herstel.",
+    archiveRestoreChanged: "Het Meetarchief is sinds het kiezen van de back-up gewijzigd. Controleer het archief en kies het bestand opnieuw.",
     restoreCopy: "OpenQuatt behoudt bestaande historierecords en vult ontbrekende records aan als er ruimte is.",
     restoreEnergy: "Dagtotalen ({days}) · Uurrecords ({hours})",
     noRecords: "Geen gegevens in het bestand.",

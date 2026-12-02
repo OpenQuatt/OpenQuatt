@@ -48,7 +48,8 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   void download(httpd_req_t* request, const char* date, bool backup, uint32_t from_s, uint32_t until_s,
                 uint32_t snapshot_revision);
   void backup_manifest(httpd_req_t* request);
-  void restore_backup(httpd_req_t* request, const uint8_t* bytes, size_t size, uint32_t recovery_epoch);
+  void restore_backup(httpd_req_t* request, const uint8_t* bytes, size_t size, uint32_t recovery_epoch,
+                      uint32_t archive_epoch);
   void loop() override;
   openquatt_web_auth::OpenQuattWebAuth* web_auth() const { return web_auth_; }
   void dump_config() override;
@@ -110,7 +111,7 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   std::atomic<bool> restored_rows_{false};
   template <typename Row, typename Ring>
   void restore_rows_(httpd_req_t* request, const uint8_t* bytes, size_t size, uint16_t context_size, uint32_t now,
-                     uint32_t recovery_epoch, Ring State::* ring);
+                     uint32_t recovery_epoch, uint32_t archive_epoch, Ring State::* ring);
   uint64_t live_contexts_() const;
   void setup_endpoint();
   void publish_(const char* code);

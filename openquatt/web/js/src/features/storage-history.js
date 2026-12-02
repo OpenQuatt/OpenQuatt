@@ -20,7 +20,7 @@ import { getBasePath } from "../core/url-path.js";
 import { getFirmwareDeviceLabel, getInstallationLabel, getInstallationTopology } from "./device-context.js";
 import { getFirmwareCurrentVersion } from "./firmware-update.js";
 import { collectInstallationBackup, readInstallationBackup } from "./installation-backup.js";
-import { nativeArchiveCount, readNativeBackupToken, restoreNativeArchive, restoreNativeLearning } from "./native-history-backup.js";
+import { nativeArchiveCount, readArchiveRestoreEpoch, readNativeBackupToken, restoreNativeArchive, restoreNativeLearning } from "./native-history-backup.js";
 import { getOduSettingsBackupProfiles, restoreOduSettingsBackupProfiles } from "./odu-settings.js";
 import { render } from "../core/render-scheduler.js";
 import { formatNumber, t } from "../i18n/index.js";
@@ -1453,6 +1453,14 @@ import { formatNumber, t } from "../i18n/index.js";
     }
   }
 
+  async function captureArchiveRestoreIntent() {
+    try {
+      return { epoch: await readArchiveRestoreEpoch() };
+    } catch (error) {
+      return { error };
+    }
+  }
+
   async function handleSettingsBackupFileSelection(file) {
     const ownsDialog = () => state.systemModal === "settings-backup-import";
     if (!file || state.settingsBackupBusy || !ownsDialog()) {
@@ -1475,6 +1483,10 @@ import { formatNumber, t } from "../i18n/index.js";
       await refreshEntities(SETTINGS_BACKUP_KEYS, "all");
       if (!ownsDialog()) return;
       const snapshot = parseSettingsBackupPayload(rawText, file.name || "");
+      if (getSettingsBackupRestoreSections(snapshot).measurements && !isDevPreviewEnvironmentForFetches()) {
+        snapshot.archiveIntent = await captureArchiveRestoreIntent();
+        if (!ownsDialog()) return;
+      }
       state.settingsBackupDraft = snapshot;
       state.systemModal = "settings-backup-restore";
     } catch (error) {
@@ -1680,7 +1692,7 @@ import { formatNumber, t } from "../i18n/index.js";
     render();
   }
 
-  async function restoreInstallationHistory(history, selection, skipped) {
+  async function restoreInstallationHistory(history, selection, skipped, archiveIntent) {
     const results = [];
     if (!history) return results;
     const energy = selection.energy ? await restoreInstallationEnergy(history.energy, skipped) : null;
@@ -1690,7 +1702,7 @@ import { formatNumber, t } from "../i18n/index.js";
         restore: (token) => restoreNativeLearning(history.learningJournal, token) },
       { key: "measurements", label: t("installationBackup.measurements"),
         restore: (token) => restoreNativeArchive(history.measurementArchive, token, (done, total) =>
-          updateInstallationRestoreProgress("measurements", done, total)) },
+          updateInstallationRestoreProgress("measurements", done, total), archiveIntent?.epoch) },
     ];
     for (const section of native) {
       const { key, label, restore } = section;
@@ -1709,6 +1721,7 @@ import { formatNumber, t } from "../i18n/index.js";
       }
       try {
         updateInstallationRestoreProgress(key);
+        if (key === "measurements" && archiveIntent?.error) throw archiveIntent.error;
         const result = await restore(await readNativeBackupToken());
         const detail = describe(result)
           + (result.thermal ? ` ${t("installationBackup.modelRestored")}` : "");
@@ -2146,12 +2159,15 @@ import { formatNumber, t } from "../i18n/index.js";
     }
 
     try {
+      const archiveIntent = selection.measurements && !isDevPreviewEnvironmentForFetches()
+        ? draft.archiveIntent ?? await captureArchiveRestoreIntent()
+        : null;
       if (selection.settings) {
         updateInstallationRestoreProgress("settings");
         await applySettings();
       }
       const settingsSkipped = skipped.length;
-      const historyResults = await restoreInstallationHistory(draft.history, selection, skipped);
+      const historyResults = await restoreInstallationHistory(draft.history, selection, skipped, archiveIntent);
       try {
         updateInstallationRestoreProgress("refresh");
         await syncEntities();

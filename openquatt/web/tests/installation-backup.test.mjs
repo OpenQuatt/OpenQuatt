@@ -15,7 +15,7 @@ const { handleSystemAction } = await import("../js/src/features/system-actions.j
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 const { state } = await import("../js/src/core/state.js");
 const { handleModalKeyNavigation, syncModalFocus } = await import("../js/src/core/modal-shell.js");
-const { restoreNativeArchive } = await import("../js/src/features/native-history-backup.js");
+const { readArchiveRestoreEpoch, restoreNativeArchive } = await import("../js/src/features/native-history-backup.js");
 
 const epoch = Date.UTC(2026, 10, 28, 12) / 1000;
 const settings = { schema_version: 3, settings: { operation: {} }, mqtt: null };
@@ -538,6 +538,7 @@ test("archive restore continues after a confirmed prefix and keeps the original 
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(url, "/openquatt/measurement-archive/restore");
     assert.equal(options.headers["X-OpenQuatt-CSRF"], "token");
+    assert.equal(options.headers["X-OpenQuatt-Archive-Write-Epoch"], "0");
     const [schema, kind, context, high] = options.body;
     assert.equal(schema, 2);
     assert.equal(high, 0);
@@ -553,7 +554,7 @@ test("archive restore continues after a confirmed prefix and keeps the original 
     const [status, payload] = receipts.shift();
     return Response.json(payload, { status });
   });
-  const totals = await restoreNativeArchive(archiveRestoreFixture(), "token", () => {});
+  const totals = await restoreNativeArchive(archiveRestoreFixture(), "token", () => {}, 0);
   assert.deepEqual(totals, { written: 3, existing: 1, skipped: 1 });
   assert.deepEqual(calls, [
     [undefined, 0, [epoch, epoch + 1, epoch + 2, epoch + 3]],
@@ -561,6 +562,92 @@ test("archive restore continues after a confirmed prefix and keeps the original 
     ["7", 0, [epoch + 3]],
     ["7", 2, [epoch]],
   ]);
+});
+
+test("the archive selection keeps its original generation until confirmation", async (t) => {
+  const previous = { ...state };
+  const doc = globalThis.document;
+  let choose;
+  const input = {
+    style: {},
+    addEventListener(name, callback) { if (name === "change") choose = callback; },
+    click() {},
+    remove() {},
+  };
+  globalThis.document = {
+    createElement() { return input; }, querySelector() { return null; }, body: { appendChild() {} },
+  };
+  t.after(() => { globalThis.document = doc; Object.assign(state, previous); });
+  state.nativeOpen = true;
+  const periods = { schema: 2, measurements: [epoch, epoch + 3, 4], weather: [0, 0, 0], solar: [epoch, epoch, 1] };
+  const [day] = archiveRestoreFixture().days;
+  const archive = new Blob([JSON.stringify({ schema: 2, periods, days: [{ ...day, schema: 2, date_utc: "2026-11-28" }] })]);
+  const file = buildInstallationBackupFile(settings, null, null, archive);
+  const requests = [];
+  let generation = 18;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "/openquatt/entities") return Response.json({ entities: {}, missing: [] });
+    if (url === "/auth/status") return Response.json({ csrf_token: "mock-token" });
+    requests.push(url);
+    if (url === "/openquatt/measurement-archive/backup") return Response.json({ ...periods, archive_write_epoch: generation });
+    assert.equal(url, "/openquatt/measurement-archive/restore");
+    assert.equal(generation, 19);
+    assert.equal(options.headers["X-OpenQuatt-Archive-Write-Epoch"], "18");
+    return Response.json({ error: "archive_changed" }, { status: 409 });
+  });
+  assert.equal(handleStorageHistoryAction("open-settings-backup-import"), true);
+  assert.equal(handleStorageHistoryAction("select-settings-backup-file"), true);
+  input.files = [{ name: "archive.json", text: () => file.text() }];
+  await choose();
+  assert.equal(state.systemModal, "settings-backup-restore");
+  assert.deepEqual(requests, ["/openquatt/measurement-archive/backup"]);
+  generation = 19;
+  await restoreSettingsBackup();
+  assert.deepEqual(requests, ["/openquatt/measurement-archive/backup", "/openquatt/measurement-archive/restore"]);
+  assert.match(state.settingsBackupRestoreResult.skipped[0].detail, /sinds het kiezen van de back-up gewijzigd/);
+  assert.deepEqual(state.settingsBackupRestoreResult.historyResults, []);
+});
+
+test("archive restore accepts a known legacy manifest and rejects invalid generations", async (t) => {
+  const periods = { schema: 2, measurements: [0, 0, 0], weather: [0, 0, 0], solar: [0, 0, 0] };
+  skipRetryWaits(t);
+  let manifest = periods;
+  let busy = false;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (busy) {
+      busy = false;
+      return Response.json({ error: "archive_busy" }, { status: 503 });
+    }
+    return Response.json(manifest);
+  });
+  assert.equal(await readArchiveRestoreEpoch(), undefined);
+  manifest = { ...periods, archive_write_epoch: 0 };
+  busy = true;
+  assert.equal(await readArchiveRestoreEpoch(), 0);
+  for (const epoch of [null, -1, "7", 0x100000000]) {
+    manifest = { ...periods, archive_write_epoch: epoch };
+    await assert.rejects(readArchiveRestoreEpoch(), /niet bevestigd/);
+  }
+  manifest = { schema: 2 };
+  await assert.rejects(readArchiveRestoreEpoch(), /niet bevestigd/);
+});
+
+test("archive restore stops at a changed generation even after a confirmed prefix", async (t) => {
+  skipRetryWaits(t);
+  let calls = 0;
+  const fetch = t.mock.method(globalThis, "fetch", async (_url, { headers }) => {
+    assert.equal(headers["X-OpenQuatt-Archive-Write-Epoch"], "8");
+    if (++calls === 1) return Response.json({
+      ok: false, error: "archive_busy", recovery_epoch: 7, written: 1, existing: 0, skipped: 0,
+    }, { status: 503 });
+    return Response.json({ error: "archive_changed" }, { status: 409 });
+  });
+  await assert.rejects(restoreNativeArchive(archiveRestoreFixture(), "token", () => {}, 8), (error) => {
+    assert.match(error.message, /sinds het kiezen van de back-up gewijzigd/);
+    assert.equal(error.cause, undefined);
+    return true;
+  });
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test("archive download divides dense days, retries temporary reads, and checks all slices", async (t) => {
@@ -616,7 +703,8 @@ test("archive export discards collected slices when the snapshot changes", async
   t.mock.method(globalThis, "fetch", async (url) => {
     url = new URL(url, "http://openquatt.test");
     if (url.pathname.endsWith("/backup")) return Response.json({
-      schema: 2, snapshot_revision: ++revision, measurements: [epoch - 1, epoch, 2], weather: [0, 0, 0], solar: [0, 0, 0],
+      schema: 2, snapshot_revision: ++revision, archive_write_epoch: 12,
+      measurements: [epoch - 1, epoch, 2], weather: [0, 0, 0], solar: [0, 0, 0],
     });
     const snapshot = url.searchParams.get("snapshot");
     const from = url.searchParams.get("from_s");
@@ -633,6 +721,7 @@ test("archive export discards collected slices when the snapshot changes", async
   assert.deepEqual(days, [["7", null], ["7", "0"], ["7", "43200"], ["8", null], ["8", "0"], ["8", "43200"]]);
   assert.deepEqual(measurements.days[0].contexts, [[1, "7777"]]);
   assert.equal(measurements.periods.snapshot_revision, undefined);
+  assert.equal(measurements.periods.archive_write_epoch, undefined);
 });
 
 test("archive restore retries only bounded, unambiguous busy receipts", async (t) => {

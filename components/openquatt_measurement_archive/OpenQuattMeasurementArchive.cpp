@@ -104,7 +104,7 @@ void MeasurementArchive::set_enabled(bool enabled) {
 }
 
 void MeasurementArchive::loop() {
-  if (!restored_rows_.exchange(false)) return;
+  if (!restored_rows_.exchange(false) || !index_ready_) return;
   if (!enabled_) {
     publish_("off");
   } else {

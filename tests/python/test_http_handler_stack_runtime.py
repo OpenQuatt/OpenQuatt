@@ -336,11 +336,13 @@ int main(){
 
     def test_archive_restore_binds_confirmed_packets_to_the_recovery_epoch(self):
         route = section(ARCHIVE_CPP, "constexpr char kDownloadPath", "struct Export")
-        restore = section(ARCHIVE_CPP, "template <typename Row, typename Ring>", "void MeasurementArchive::restore_backup")
+        restore = section(ARCHIVE_CPP, "template <typename Row, typename Ring>", "}  // namespace esphome::openquatt_measurement_archive")
         restore = restore.replace("std::unique_lock<std::mutex>", "std::unique_lock<ArchiveMutex>")
         source = HTTP_STUBS + r"""
+#include <ctime>
 constexpr const char* HTTPD_400="400 Bad Request";
 constexpr uint32_t kDaySeconds=86400;
+uint32_t esp_random(){return 123;}
 namespace web_server_base {
  struct Base {
   uint32_t epoch=7; bool active=false;
@@ -352,13 +354,16 @@ namespace web_server_base {
 namespace esphome::openquatt_common {
  class BackupRequestBody {
   uint8_t* bytes_=nullptr;
+  size_t received_=0;
   public:
   void append(uint8_t* bytes,size_t length,size_t index,size_t total,size_t limit,bool allowed){
-   assert(index==0&&length==total&&total<=limit);bytes_=allowed?bytes:nullptr;
+   assert(total<=limit);
+   if(index==0){bytes_=allowed?bytes:nullptr;received_=0;}
+   if(bytes_&&index==received_)received_+=length;
   }
-  bool complete(size_t length)const{return bytes_&&length;}
+  bool complete(size_t length)const{return bytes_&&received_==length;}
   uint8_t* data()const{return bytes_;}
-  void reset(){bytes_=nullptr;}
+  void reset(){bytes_=nullptr;received_=0;}
  };
 }
 struct Auth {
@@ -366,6 +371,8 @@ struct Auth {
  bool request_allows_write(AsyncWebServerRequest*,bool)const{return true;}
 };
 struct Row { uint32_t epoch; };
+using Measurement=Row;using Weather=Row;using SolarRadiation=Row;
+struct Context{uint8_t bytes[1024];};
 bool verified(const Row&){return true;}
 struct Ring {
  enum class Result{STORED,EXISTING,FULL,IO_ERROR};
@@ -376,19 +383,23 @@ using ImportResult=Ring::Result;
 constexpr uint32_t kUnregisteredContext=49;
 struct State {
  struct {uint32_t revision()const{return 0;}uint32_t bind(const uint8_t*,uint16_t,int){return 1;}} contexts;
- Ring ring;
+ Ring measurements,weather,solar;
  char restore_receipt[144]{};
 };
 struct ArchiveMutex {
- unsigned call=0, busy_on=2;
- bool try_lock(){return ++call!=busy_on;}
+ unsigned call=0, busy_on=2, change_on=0;
+ uint32_t* epoch=nullptr;
+ bool try_lock(){++call;if(call==change_on)++*epoch;return call!=busy_on;}
  void unlock(){}
 };
 struct MeasurementArchive {
  Auth auth;
- ArchiveMutex index_mutex_;
- std::atomic_bool archive_linked_{true},restored_rows_{false};
- State state_[1];
+ uint32_t write_epoch=19;
+ uint32_t archive_write_epoch()const{return write_epoch;}
+ ArchiveMutex index_mutex_{0,2,0,&write_epoch};
+ std::atomic_bool archive_linked_{true},restored_rows_{false},index_ready_{true};
+ State storage;
+ State* state_=&storage;
  std::array<uint32_t, 4> download_args{};
  unsigned backup_revision=1;
  void invalidate_backup_snapshot_(){++backup_revision;}
@@ -399,10 +410,8 @@ struct MeasurementArchive {
  void download(AsyncWebServerRequest&,const char*,bool backup,uint32_t from,uint32_t until,uint32_t snapshot){
   download_args={backup,from,until,snapshot};
  }
- template<class T,class R> void restore_rows_(httpd_req_t*,const uint8_t*,size_t,uint16_t,uint32_t,uint32_t,R State::*);
- void restore_backup(AsyncWebServerRequest& raw,const uint8_t* data,size_t bytes,uint32_t epoch){
-  restore_rows_<Row>(raw,data,bytes,0,1800000000U,epoch,&State::ring);
- }
+ template<class T,class R> void restore_rows_(httpd_req_t*,const uint8_t*,size_t,uint16_t,uint32_t,uint32_t,uint32_t,R State::*);
+ void restore_backup(httpd_req_t*,const uint8_t*,size_t,uint32_t,uint32_t);
 };
 """ + route + restore + r"""
 void export_error(httpd_req_t* request,const char* status,const char* body){
@@ -412,28 +421,66 @@ int main(){
  MeasurementArchive archive;DownloadHandler handler(archive);
  assert(std::string_view(kArchiveChanged)==R"({"error":"archive_changed"})");
  Row rows[]={{1700000000U},{1700000001U}};
- auto submit=[&](Row* payload,size_t bytes,const char* expected_epoch,bool reset_after_body=false){
+ auto submit=[&](Row* payload,size_t bytes,const char* expected_epoch,bool reset_after_body=false,
+                 const char* archive_epoch="19",bool wipe_after_body=false){
   AsyncWebServerRequest r("/openquatt/measurement-archive/restore",HTTP_POST);
   r.headers["Content-Type"]="application/octet-stream";
   if(expected_epoch)r.headers["X-OpenQuatt-Recovery-Epoch"]=expected_epoch;
-  r.raw.content_len=bytes;
-  handler.handleBody(&r,reinterpret_cast<uint8_t*>(payload),bytes,0,bytes);
+  if(archive_epoch)r.headers["X-OpenQuatt-Archive-Write-Epoch"]=archive_epoch;
+  uint8_t packet[sizeof(rows)+4]{2,0,0,0};
+  std::memcpy(packet+4,payload,bytes);
+  r.raw.content_len=bytes+4;
+  handler.handleBody(&r,packet,bytes+4,0,bytes+4);
   if(reset_after_body)++web_server_base::server.epoch;
+  if(wipe_after_body)++archive.write_epoch;
   handler.handleRequest(&r);
   return std::pair{r.raw.status,r.raw.body};
  };
+ archive.state_=nullptr;
+ assert(submit(rows,sizeof(rows),nullptr).first=="503 Service Unavailable");
+ archive.state_=&archive.storage;
  auto [busy,busy_receipt]=submit(rows,sizeof(rows),nullptr);
- assert(busy=="503 Service Unavailable"&&archive.state_[0].ring.calls==1&&archive.restored_rows_);
+ assert(busy=="503 Service Unavailable"&&archive.state_[0].measurements.calls==1&&archive.restored_rows_);
  assert(archive.backup_revision==2);
  assert(busy_receipt==R"({"ok":false,"written":1,"existing":0,"skipped":0,"recovery_epoch":7,"error":"archive_busy"})");
  auto [ok,receipt]=submit(rows+1,sizeof(Row),"7");
- assert(ok=="200 OK"&&archive.state_[0].ring.calls==2);
+ assert(ok=="200 OK"&&archive.state_[0].measurements.calls==2);
  assert(receipt==R"({"ok":true,"written":1,"existing":0,"skipped":0,"recovery_epoch":7})");
  assert(submit(rows,sizeof(rows),"7",true).first=="403 Forbidden");
  for(const char* token:{"7","8x","","-8","4294967296"})
   assert(submit(rows,sizeof(rows),token).first=="403 Forbidden");
- assert(archive.state_[0].ring.calls==2);
+ assert(archive.state_[0].measurements.calls==2);
  assert(archive.backup_revision==3);
+ struct NoWipeMember {} fallback;
+ assert(restore_epoch_for(fallback,0)==123 && restore_epoch_for(archive,0)==19);
+ for(const char* token:{static_cast<const char*>(nullptr),"","18","19x","-19","4294967296"})
+  assert(submit(rows,sizeof(rows),nullptr,false,token).first=="409 Conflict");
+ assert(submit(rows,sizeof(rows),nullptr,false,"19",true).first=="409 Conflict");
+ assert(submit(rows,sizeof(rows),nullptr,false,"19").first=="409 Conflict");
+ assert(archive.state_[0].measurements.calls==2);
+ AsyncWebServerRequest chunks("/openquatt/measurement-archive/restore",HTTP_POST);
+ chunks.headers["Content-Type"]="application/octet-stream";
+ chunks.headers["X-OpenQuatt-Archive-Write-Epoch"]="20";
+ uint8_t packet[sizeof(rows)+4]{2,0,0,0};
+ std::memcpy(packet+4,rows,sizeof(rows));
+ constexpr size_t first_chunk=sizeof(Row)+4;
+ chunks.raw.content_len=sizeof(packet);
+ handler.handleBody(&chunks,packet,first_chunk,0,sizeof(packet));
+ ++archive.write_epoch;
+ handler.handleBody(&chunks,packet+first_chunk,sizeof(Row),first_chunk,sizeof(packet));
+ handler.handleRequest(&chunks);
+ assert(chunks.raw.status=="409 Conflict" && archive.state_[0].measurements.calls==2);
+ archive.index_ready_=false;
+ assert(submit(rows,sizeof(rows),nullptr,false,"21").first=="503 Service Unavailable");
+ assert(archive.state_[0].measurements.calls==2);
+ archive.index_ready_=true;
+ archive.index_mutex_.change_on=archive.index_mutex_.call+2;
+ auto [changed,changed_receipt]=submit(rows,sizeof(rows),nullptr,false,"21");
+ assert(changed=="409 Conflict" && changed_receipt==kArchiveChanged && archive.state_[0].measurements.calls==3);
+ archive.write_epoch=0;
+ assert(submit(rows,sizeof(Row),nullptr,false,"22").first=="409 Conflict");
+ assert(submit(rows,sizeof(Row),nullptr,false,"0").first=="200 OK");
+ assert(archive.state_[0].measurements.calls==4);
  httpd_req_t maximum;
  char json[144];
  send_restore_receipt(&maximum,json,sizeof(json),"503 Service Unavailable","storage_unavailable",
