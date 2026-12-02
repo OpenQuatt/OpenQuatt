@@ -336,6 +336,81 @@ void test_dose_limits_apply_if_demand_drops_before_ignition() {
   }
 }
 
+void test_aborted_dose_waits_for_more_ignition_headroom() {
+  Control control;
+  auto in = field_inputs();
+  in.requested_power_w = 1400.0f;
+  in.flow_lph = 757.0f;
+  in.inlet_c = 40.2f;
+  in.outlet_c = 41.7f;
+  in.supply_c = 42.38f;
+  in.start_allowed = false;
+  expect_targets_for(control, in, 600000, false);
+  in.start_allowed = true;
+  assert(next_target(control, in) == 49.0f);
+  in.ch_applied = true;
+  assert(next_target(control, in) == 49.0f);
+  in.inlet_c = 41.5f;
+  in.supply_c = 44.0f;
+  in.now_ms += kTickMs;
+  const auto aborted = control.tick(in);
+  assert(isnan(aborted.target_c));
+  assert(aborted.stop_reason != nullptr && std::string_view(aborted.stop_reason) == "ignition headroom lost");
+
+  in.ch_applied = in.start_allowed = false;
+  in.inlet_c = 40.6f;
+  in.outlet_c = 41.1f;
+  in.supply_c = 41.67f;
+  expect_targets_for(control, in, 120000, false);
+  in.start_allowed = true;
+  in.now_ms += kTickMs;
+  const auto retry = control.tick(in);
+  assert(isnan(retry.target_c) && retry.block_reason == oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM);
+  expect_targets_for(control, in, 510000, false);
+
+  // Both the selected supply and the calculated minimum target need margin.
+  in.supply_c = 39.6f;
+  expect_targets_for(control, in, 35000, false);
+  in.inlet_c = 38.2f;
+  in.supply_c = 41.67f;
+  expect_targets_for(control, in, 35000, false);
+
+  auto continuous = control;
+  auto high_load = in;
+  high_load.requested_power_w = 4800.0f;
+  assert(next_target(continuous, high_load) > 49.0f);
+
+  auto link_recovered = control;
+  link_recovered.withdraw_output();
+  auto link_input = in;
+  expect_targets_for(link_recovered, link_input, 600000, false);
+
+  in.supply_c = 39.6f;
+  in.outlet_c = 39.1f;
+  expect_targets_for(control, in, 25000, false);
+  in.supply_c = 41.67f;
+  expect_targets_for(control, in, 5000, false);
+  in.supply_c = 39.6f;
+  expect_targets_for(control, in, 30000, false);
+  assert(next_target(control, in) == 49.0f);
+  in.ch_applied = true;
+  in.inlet_c = 40.2f;
+  in.supply_c = 42.38f;
+  assert(next_target(control, in) == 49.0f);
+  in.flame_on = true;
+  assert(next_target(control, in) == 49.0f);
+
+  in.dhw_active = true;
+  assert(isnan(next_target(control, in)));
+  in.ch_applied = in.flame_on = in.dhw_active = in.start_allowed = false;
+  in.supply_c = 41.67f;
+  in.inlet_c = 40.6f;
+  in.outlet_c = 41.1f;
+  expect_targets_for(control, in, 600000, false);
+  in.start_allowed = true;
+  assert(next_target(control, in) == 49.0f);
+}
+
 void test_defrost_dhw_and_setpoint_drop() {
   Control control;
   auto in = field_inputs();
@@ -603,6 +678,7 @@ int main() {
   test_preferred_boost_is_capped_for_warm_inlet();
   test_low_power_dose_waits_for_ignition_headroom();
   test_dose_limits_apply_if_demand_drops_before_ignition();
+  test_aborted_dose_waits_for_more_ignition_headroom();
   test_defrost_dhw_and_setpoint_drop();
   test_idle_setpoint_drop_waits_for_refreshed_strategy_command();
   test_normal_cm3_stops_respect_minimum_on_time();

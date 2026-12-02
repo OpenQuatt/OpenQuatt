@@ -11,6 +11,7 @@ constexpr float kStartAboveOutletC = 4.0f;
 constexpr float kWaterLimitReserveC = 2.0f;
 constexpr float kDoseStartTsetReserveC = 6.0f;
 constexpr float kDoseStartSupplyReserveC = 12.0f;
+constexpr float kDoseRetryExtraReserveC = 2.0f;
 constexpr float kOutletCutoffReserveC = 1.0f;
 constexpr uint32_t kIgnitionTimeoutMs = 150000;
 constexpr uint32_t kStableFlameMs = 60000;
@@ -32,8 +33,10 @@ constexpr float kDoseTargetBelowOutletC = 2.0f;
 void Control::withdraw_output() {
   // A temporary pause or link outage does not change the selected boiler.
   const bool managed = managed_;
+  const bool dose_retry_needs_margin = dose_retry_needs_margin_;
   *this = {};
   managed_ = managed;
+  dose_retry_needs_margin_ = dose_retry_needs_margin;
 }
 
 Decision Control::tick(const Inputs& in) {
@@ -96,13 +99,20 @@ Decision Control::tick(const Inputs& in) {
   // Ignition can deliver more heat than ID15's steady minimum or TSet imply.
   // A low-load dose can wait for the supply to cool and use a lower boost.
   const float dose_start_ceiling_c = in.maximum_water_c - kDoseStartTsetReserveC;
-  const bool dose_start_ready = isfinite(in.supply_c) && in.supply_c <= in.maximum_water_c - kDoseStartSupplyReserveC &&
-                                minimum_ignition_c <= dose_start_ceiling_c;
+  const float dose_supply_ceiling_c = in.maximum_water_c - kDoseStartSupplyReserveC;
+  const bool dose_start_ready =
+      isfinite(in.supply_c) && in.supply_c <= dose_supply_ceiling_c && minimum_ignition_c <= dose_start_ceiling_c;
+  // An aborted start can be followed by the same small margin while CH is off.
+  // Require additional room to start again while keeping the usual limits during ignition.
+  const bool dose_retry_ready =
+      !dose_retry_needs_margin_ || (in.supply_c <= dose_supply_ceiling_c - kDoseRetryExtraReserveC &&
+                                    minimum_ignition_c <= dose_start_ceiling_c - kDoseRetryExtraReserveC);
   const bool stop_requested =
       !in.heat_requested || waiting_for_setpoint_command_ || (below_minimum && !room_below_target);
   // Confirm the thermal margin before sending CH, even while heat credit or
   // the minimum off-time is still pending.
-  if (running_ || !below_minimum || !dose_start_ready || stop_requested || in.defrost_active || in.flame_on) {
+  if (running_ || !below_minimum || !dose_start_ready || !dose_retry_ready || stop_requested || in.defrost_active ||
+      in.flame_on) {
     dose_start_ready_since_ms_.reset();
   } else if (!dose_start_ready_since_ms_) {
     dose_start_ready_since_ms_ = in.now_ms;
@@ -114,7 +124,10 @@ Decision Control::tick(const Inputs& in) {
   // An ignition can still be pending while CH is held for minimum-on time.
   // Keep a dose's start limits if demand changes before the flame is reported.
   if (running_ && !flame_seen_ && !in.flame_on && (dose_active_ || (below_minimum && in.requested_power_w > 0.0f))) {
-    if (!dose_start_ready) return stop("ignition headroom lost", false, oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM);
+    if (!dose_start_ready) {
+      dose_retry_needs_margin_ = true;
+      return stop("ignition headroom lost", false, oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM);
+    }
     target_c_ = fminf(target_c_, dose_start_ceiling_c);
     dose_active_ = true;
   }
@@ -167,6 +180,7 @@ Decision Control::tick(const Inputs& in) {
       return failed(in.now_ms, "ignition timeout");
     if (!flame_seen_ && in.flame_on) {
       flame_seen_ = true;
+      dose_retry_needs_margin_ = false;
       flame_ms_ = in.now_ms;
     }
     if (!flame_seen_ && in.defrost_active) return stop("defrost before ignition");
@@ -206,6 +220,7 @@ Decision Control::tick(const Inputs& in) {
     // A flame inherited at the CM3 handover cannot receive another boost.
     if (!in.ch_applied) return {true};
     flame_seen_ = true;
+    dose_retry_needs_margin_ = false;
     flame_ms_ = in.now_ms - kStableFlameMs;
     target_c_ = target.target_temperature_c;
   } else {

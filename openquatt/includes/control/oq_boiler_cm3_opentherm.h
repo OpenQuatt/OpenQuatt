@@ -87,6 +87,7 @@ class Control {
   bool running_ = false;
   bool flame_seen_ = false;
   bool dose_active_ = false;
+  bool dose_retry_needs_margin_ = false;
   Retry retry_ = Retry::Ready;
   bool waiting_for_setpoint_command_ = false;
   bool residual_heat_active_ = false;
