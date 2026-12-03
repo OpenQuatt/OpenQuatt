@@ -10,6 +10,7 @@ inline void tick(const oq_boiler_dispatch::Config& config, float boiler_inlet_c)
   oq_boiler_dispatch::Inputs in;
   in.control_mode = id(oq_control_mode_code);
   in.boiler_only_active = id(oq_boiler_only_active);
+  in.opentherm_selected = id(oq_boiler_connection).current_option() == "OpenTherm";
   in.now_ms = (uint32_t)millis();
   in.cold_start_assist = id(oq_cold_start_assist_active);
   in.supply_hold_assist = id(oq_defrost_assist_active);

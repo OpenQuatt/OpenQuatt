@@ -287,6 +287,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
     heating: [
       "roomTemp",
       "roomSetpoint",
+      "auxHeatSourcePresent",
+      "boilerOnlyEnabled",
       ...WARMUP_SETTING_KEYS,
       ...WARMUP_STATE_KEYS,
       ...HEAT_SOURCE_ADVICE_SETTINGS,

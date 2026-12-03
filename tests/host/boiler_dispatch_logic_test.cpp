@@ -221,6 +221,18 @@ void test_boiler_only_selection() {
   assert(command.source == oq_boiler::COMMAND_SOURCE_BOILER_ONLY);
   assert(command.target_temperature_c == 42.0f);
 
+  in.strategy = in.strategy_output_source = 3;
+  in.strategy_requested_power_w = 2500.0f;
+  in.flow_lph = 1200.0f;
+  in.boiler_inlet_c = 30.0f;
+  in.maximum_water_temperature_c = 50.0f;
+  assert(oq_boiler_dispatch::dispatch(in).target_temperature_c ==
+         oq_boiler_dispatch::supply_hold_target_ceiling(50.0f));
+  in.opentherm_selected = true;
+  const float ot_target = oq_boiler_dispatch::dispatch(in).target_temperature_c;
+  assert(ot_target > 31.7f && ot_target < 31.9f);
+  in.strategy = in.strategy_output_source = 2;
+
   in.strategy_output_valid = false;
   assert(!oq_boiler_dispatch::dispatch(in).valid);
   in.boiler_only_active = false;
