@@ -1,9 +1,10 @@
 import { commitWeatherLocation } from "../features/weather.js";
 import { invalidateWeatherForecast, refreshWeatherForecast } from "../features/weather-forecast.js";
 import { getFrequencyExclusionSaveWarning } from "../features/frequency-exclusion.js";
+import { getControlModeOverrideSummary } from "./control-mode-override.js";
 import { hasEntity } from "./app-shared.js";
 import { fetchWithTimeout } from "./browser-utils.js";
-import { CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FLOW_SETTING_KEYS, HEADER_ENTITY_KEYS, LIMIT_KEYS, OPENQUATT_RESUME_CLEAR_VALUE, OVERVIEW_KEYS, POWER_HOUSE_KEYS, QUICK_STEPS } from "./config.js";
+import { CHILL_SLOT_CONFIGS, CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FLOW_SETTING_KEYS, HEADER_ENTITY_KEYS, LIMIT_KEYS, OPENQUATT_RESUME_CLEAR_VALUE, OVERVIEW_KEYS, POWER_HOUSE_KEYS, QUICK_STEPS } from "./config.js";
 import { armRestartRefresh, awaitRestartEvidence, beginDeviceReconnect, clearRestartRefresh } from "./device-reconnect.js";
 import { buildEntityPath, isCurveMode } from "./domain-helpers.js";
 import { formatOpenQuattResumeDateTime, formatValue, getEntityValue, getNumberMeta, normalizeDateTimeValue, normalizeNumber, normalizeTimeValue, parseLooseNumber, toDateTimeInputValue } from "./entity-store.js";
@@ -138,16 +139,19 @@ async function confirmSelectValue(key, option, isCurrent) {
       return response.json();
     }),
     payload => {
-      actual = String(payload?.value ?? payload?.state ?? "");
-      if (actual) {
-        state.entities[key] = { ...(state.entities[key] || {}), ...payload, state: actual, value: actual };
-      }
-      return actual === option;
+      const value = String(payload?.value ?? payload?.state ?? "");
+      if (!value) return false;
+      actual = value;
+      state.entities[key] = { ...(state.entities[key] || {}), ...payload, state: value, value };
+      return value === option;
     },
     isCurrent,
   );
-  if (!confirmed) throw new Error(t("actions.controllerStatusUnconfirmed", {
-    error: actual ? t("actions.controllerMismatch", { value: actual }) : error.message,
+  if (confirmed || !isCurrent()) return;
+  const isOverride = key === "controlModeOverride";
+  const value = isOverride ? getControlModeOverrideSummary(actual) : actual;
+  throw new Error(t("actions.controllerStatusUnconfirmed", {
+    error: actual ? t("actions.controllerMismatch", { value }) : error.message,
   }));
 }
 
@@ -165,9 +169,19 @@ function getEntityCurrentValue(key) {
 // These writes have their own confirmation or side effects, so undo is not offered for them.
 const UNDO_EXCLUDED_KEYS = new Set(["controlModeOverride", "electricalCurrentLimit", "preferredConnection"]);
 
+// Day-to-day operation of a Chill from its card (power and mode, target temperature, fan speed) is
+// not a settings change, so it stays out of the change log; the Chill's settings are still logged.
+const CHANGE_LOG_EXCLUDED_KEYS = new Set(
+  CHILL_SLOT_CONFIGS.flatMap((panel) => [panel.keys.manualMode, panel.keys.setpoint, panel.keys.fanMode]),
+);
+
 // Successful writes go into the device change log; the label is captured now, while the field is on screen.
 // The previous value is kept as undo for as long as this write's notice is the one on screen.
 function recordEntityChange(key, previousValue, nextValue) {
+  if (CHANGE_LOG_EXCLUDED_KEYS.has(key)) {
+    state.settingsUndo = null;
+    return;
+  }
   const label = getEntityFeedbackName(key);
   const from = formatChangeLogValue(key, previousValue);
   const to = formatChangeLogValue(key, nextValue);
@@ -215,15 +229,23 @@ export async function commitSelect(key, option) {
   const entity = ENTITY_DEFS[key];
   const previousEntity = state.entities[key] ? { ...state.entities[key] } : null;
   const verifyControlModeOverride = key === "controlModeOverride";
+  const previousUnconfirmedOverride = state.unconfirmedControlModeOverride;
   const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
     || key === "hp1ExcludeScope" || key === "hp2ExcludeScope";
+  const verify = verifySelection || verifyControlModeOverride;
+  if (verifyControlModeOverride && state.controlModeOverrideBusy) return false;
   if (verifySelection && (state.busyAction || (state.savingFrequencyRange && /ExcludeScope$/.test(key)))) return false;
   const busyAction = `save-${key}`;
-  const actionRevision = startEntityWriteAction(busyAction);
-  const isCurrent = () => isEntityWriteActionCurrent(actionRevision);
+  const actionRevision = verifyControlModeOverride ? ++state.controlModeOverrideRevision : startEntityWriteAction(busyAction);
+  const isCurrent = () => verifyControlModeOverride
+    ? state.controlModeOverrideRevision === actionRevision : isEntityWriteActionCurrent(actionRevision);
   state.controlNotice = "";
   state.controlError = "";
-  if (!verifyControlModeOverride && !verifySelection) {
+  if (verifyControlModeOverride) {
+    state.controlModeOverrideBusy = true;
+    state.unconfirmedControlModeOverride = option;
+  }
+  if (!verify) {
     state.entities[key] = {
       ...(state.entities[key] || {}),
       state: option,
@@ -234,59 +256,38 @@ export async function commitSelect(key, option) {
 
   try {
     const url = `${buildEntityPath(entity.domain, entity.name, "set")}?option=${encodeURIComponent(option)}`;
-    const response = verifySelection
-      ? await fetchWithTimeout(url, { method: "POST" }, ENTITY_REQUEST_TIMEOUT_MS)
-      : await fetch(url, { method: "POST" });
-    if (verifySelection && !isCurrent()) return false;
-    if (!response.ok) {
+    let response;
+    try {
+      response = verify
+        ? await fetchWithTimeout(url, { method: "POST" }, ENTITY_REQUEST_TIMEOUT_MS)
+        : await fetch(url, { method: "POST" });
+    } catch (error) {
+      if (!verifyControlModeOverride) throw error;
+      // The controller may already have queued the write. Only retry readback.
+    }
+    if (verify && !isCurrent()) return false;
+    if (response && !response.ok && (!verifyControlModeOverride || response.status < 500)) {
+      if (verifyControlModeOverride) state.unconfirmedControlModeOverride = previousUnconfirmedOverride;
       throw new Error(`HTTP ${response.status}`);
     }
-    if (verifySelection) {
+    if (verify) {
       await confirmSelectValue(key, option, isCurrent);
       if (!isCurrent()) return false;
     }
-    if (verifyControlModeOverride) {
-      let confirmationPayload = null;
-      try {
-        const confirmationResponse = await fetch(buildEntityPath(entity.domain, entity.name), {
-          cache: "no-store",
-        });
-        if (!confirmationResponse.ok) {
-          throw new Error(`HTTP ${confirmationResponse.status}`);
-        }
-        confirmationPayload = await confirmationResponse.json();
-      } catch (error) {
-        const uncertainValue = option === "Auto"
-          ? String(previousEntity?.value ?? previousEntity?.state ?? "Force CM0")
-          : option;
-        state.entities[key] = {
-          ...(previousEntity || {}),
-          state: uncertainValue,
-          value: uncertainValue,
-        };
-        throw new Error(t("actions.controllerStatusUnconfirmed", { error: error.message }));
-      }
-      const confirmedValue = String(confirmationPayload?.value ?? confirmationPayload?.state ?? "");
-      state.entities[key] = {
-        ...(previousEntity || {}),
-        ...(confirmationPayload || {}),
-      };
-      if (confirmedValue !== option) {
-        throw new Error(t("actions.controllerMismatch", { value: confirmedValue || t("common.unknown") }));
-      }
-    }
+    if (verifyControlModeOverride) state.unconfirmedControlModeOverride = "";
     delete state.drafts[key];
     delete state.inputDrafts[key];
     state.controlNotice = verifyControlModeOverride
       ? option === "Auto"
         ? t("actions.overrideRestored")
-        : t("actions.overrideTemp", { option })
+        : t("actions.overrideActivated", { option: getControlModeOverrideSummary(option) })
       : key === "preferredConnection"
         ? option === "Automatic"
           ? t("actions.autoDetect")
           : t("actions.switchStarted", { option })
       : t("actions.entityUpdated", { name: getEntityFeedbackName(key) });
     recordEntityChange(key, previousEntity?.value ?? previousEntity?.state, option);
+    if (verifyControlModeOverride) return true;
     if (key === "firmwareUpdateChannel") {
       updateFirmwareState({ updateInstallCompleted: false, updateInstallCompletedVersion: "" });
       state.entities.firmwareUpdateChannel = {
@@ -306,7 +307,7 @@ export async function commitSelect(key, option) {
     } else if (key === "preferredConnection") {
       // The controller confirms this asynchronous switch once the target is stable.
     } else if (state.appView === "settings") {
-      await refreshEntities(getSettingsRefreshKeys().filter((refreshKey) => !verifySelection || refreshKey !== key), "all");
+      await refreshEntities(getSettingsRefreshKeys().filter((refreshKey) => !verify || refreshKey !== key), "all");
     } else {
       await refreshEntities(["setupComplete", "strategy", "openquattEnabled", "manualCoolingEnable", "silentModeOverride", ...FLOW_SETTING_KEYS, ...LIMIT_KEYS], "state");
     }
@@ -315,14 +316,15 @@ export async function commitSelect(key, option) {
     }
     return true;
   } catch (error) {
-    if (verifySelection && !isCurrent()) return false;
-    if (!verifyControlModeOverride && !verifySelection && previousEntity) {
+    if (verify && !isCurrent()) return false;
+    if (!verify && previousEntity) {
       state.entities[key] = previousEntity;
     }
     state.controlError = t("actions.entityUpdateFailed", { name: getEntityFeedbackName(key), error: error.message });
     return false;
   } finally {
-    if (!verifySelection || ownsBusyAction(actionRevision, busyAction)) state.busyAction = "";
+    if (verifyControlModeOverride) state.controlModeOverrideBusy = false;
+    else if (!verify || ownsBusyAction(actionRevision, busyAction)) state.busyAction = "";
     render();
   }
 }

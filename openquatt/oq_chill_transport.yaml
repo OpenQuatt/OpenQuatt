@@ -1,0 +1,193 @@
+# ==============================================================================
+# OpenQuatt - Chill Link (UDP over the local network)
+# ==============================================================================
+#
+# Carries the abstract coordination contract between OpenQuatt and the Chill
+# controller(s): OpenQuatt sends each paired controller its command (mode +
+# setpoint + fan preset) and receives its status (link, flow, fault, water-out, active
+# mode and the condensate water tank state) plus display telemetry (temperatures,
+# fan and pump speed, humidity) as one JSON text per unit.
+#
+#   - Discovery: controllers broadcast status beacons; unpaired ones are listed
+#     in "Chill gevonden controllers" so the web app can offer them for pairing.
+#   - Pairing: a slot holds the controller id and the key derived from the pairing
+#     code shown by that controller (the code itself is never stored or echoed).
+#     Every frame is authenticated with that key; a peer session is bound only
+#     after it answers a fresh challenge, so replayed frames are rejected.
+#   - Fail closed: status counts only while authenticated frames keep arriving;
+#     the controller itself falls back to off when commands stop.
+#   - The socket is open only while "Chill-ondersteuning" is on.
+#   - Flow test: "Chill N doorstroomtest" asks the controller (on an off command only)
+#     to circulate its water side with the compressor off; the controller reports the
+#     result in the telemetry and the switch turns itself off.
+#
+# Protocol and decisions: includes/control/oq_chill_link_logic.h.
+# Socket glue: components/openquatt_chill_link. No Chill Modbus semantics here.
+# ==============================================================================
+
+external_components:
+  - source:
+      type: local
+      path: ${external_components_path}
+    components: [openquatt_chill_link]
+
+text:
+  # Controller id per slot (12 hex digits). The pairing code is a write-only entity
+  # of the link component: it stores the derived key, never the code itself.
+  - platform: template
+    id: oq_chill_peer_id_1
+    name: "Chill 1 controller-id"
+    icon: "mdi:identifier"
+    entity_category: config
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    min_length: 0
+    max_length: 17
+  - platform: template
+    id: oq_chill_peer_id_2
+    name: "Chill 2 controller-id"
+    icon: "mdi:identifier"
+    entity_category: config
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    min_length: 0
+    max_length: 17
+
+switch:
+  # Requested by the commissioning wizard in the web app; never restored after a restart.
+  - platform: template
+    id: oq_chill_flow_test_1
+    name: "Chill 1 doorstroomtest"
+    icon: "mdi:water-pump"
+    restore_mode: ALWAYS_OFF
+    optimistic: true
+  - platform: template
+    id: oq_chill_flow_test_2
+    name: "Chill 2 doorstroomtest"
+    icon: "mdi:water-pump"
+    restore_mode: ALWAYS_OFF
+    optimistic: true
+
+select:
+  # Purge during commissioning (the web app's wizard runs OpenQuatt's air purge meanwhile).
+  - platform: template
+    id: oq_chill_purge_1
+    name: "Chill 1 ontluchten"
+    icon: "mdi:air-filter"
+    options: ["uit", "klep dicht", "klep open"]
+    initial_option: "uit"
+    optimistic: true
+    restore_value: false
+  - platform: template
+    id: oq_chill_purge_2
+    name: "Chill 2 ontluchten"
+    icon: "mdi:air-filter"
+    options: ["uit", "klep dicht", "klep open"]
+    initial_option: "uit"
+    optimistic: true
+    restore_value: false
+
+openquatt_chill_link:
+  id: oq_chill_link_transport
+  support_switch: oq_chill_support_enabled
+  discovered:
+    id: oq_chill_discovered
+    name: "Chill gevonden controllers"
+    icon: "mdi:radar"
+  slots:
+    - peer_id: oq_chill_peer_id_1
+      pairing_code:
+        id: oq_chill_pairing_code_1
+        name: "Chill 1 koppelcode"
+        icon: "mdi:key-variant"
+      command_mode: oq_chill_cmd_mode_1
+      command_setpoint: oq_chill_command_setpoint_1
+      link:
+        id: oq_chill_link_1
+        name: "Chill 1 verbonden"
+      flow:
+        id: oq_chill_flow_1
+        name: "Chill 1 flow ok"
+      fault:
+        id: oq_chill_fault_1
+        name: "Chill 1 storing"
+      running:
+        id: oq_chill_running_1
+        name: "Chill 1 draait"
+      water_out:
+        id: oq_chill_water_out_1
+        name: "Chill 1 water-uit (gemeten)"
+      water_in:
+        id: oq_chill_water_in_1
+        name: "Chill 1 water-in (gemeten)"
+      room:
+        id: oq_chill_room_1
+        name: "Chill 1 ruimte (gemeten)"
+      humidity:
+        id: oq_chill_humidity_1
+        name: "Chill 1 luchtvochtigheid"
+      reported_mode:
+        id: oq_chill_reported_mode_1
+        name: "Chill 1 gerapporteerde modus"
+      link_state:
+        id: oq_chill_link_state_1
+        name: "Chill 1 verbindingsstatus"
+      water_tank:
+        id: oq_chill_water_tank_1
+        name: "Chill 1 waterbak"
+      fan_mode: oq_chill_fan_mode_1
+      flow_test: oq_chill_flow_test_1
+      purge: oq_chill_purge_1
+      telemetry:
+        id: oq_chill_telemetry_1
+        name: "Chill 1 meetwaarden"
+    - peer_id: oq_chill_peer_id_2
+      pairing_code:
+        id: oq_chill_pairing_code_2
+        name: "Chill 2 koppelcode"
+        icon: "mdi:key-variant"
+      command_mode: oq_chill_cmd_mode_2
+      command_setpoint: oq_chill_command_setpoint_2
+      link:
+        id: oq_chill_link_2
+        name: "Chill 2 verbonden"
+      flow:
+        id: oq_chill_flow_2
+        name: "Chill 2 flow ok"
+      fault:
+        id: oq_chill_fault_2
+        name: "Chill 2 storing"
+      running:
+        id: oq_chill_running_2
+        name: "Chill 2 draait"
+      water_out:
+        id: oq_chill_water_out_2
+        name: "Chill 2 water-uit (gemeten)"
+      water_in:
+        id: oq_chill_water_in_2
+        name: "Chill 2 water-in (gemeten)"
+      room:
+        id: oq_chill_room_2
+        name: "Chill 2 ruimte (gemeten)"
+      humidity:
+        id: oq_chill_humidity_2
+        name: "Chill 2 luchtvochtigheid"
+      reported_mode:
+        id: oq_chill_reported_mode_2
+        name: "Chill 2 gerapporteerde modus"
+      link_state:
+        id: oq_chill_link_state_2
+        name: "Chill 2 verbindingsstatus"
+      water_tank:
+        id: oq_chill_water_tank_2
+        name: "Chill 2 waterbak"
+      fan_mode: oq_chill_fan_mode_2
+      flow_test: oq_chill_flow_test_2
+      purge: oq_chill_purge_2
+      telemetry:
+        id: oq_chill_telemetry_2
+        name: "Chill 2 meetwaarden"

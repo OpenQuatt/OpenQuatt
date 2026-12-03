@@ -712,6 +712,16 @@
 
 .oq-overview-row strong {
   color: var(--oq-overview-title);
+  text-align: right;
+}
+
+/* Extra lines under a row value (the Chill row: room and target, heat-pump help). */
+.oq-overview-row-note {
+  display: block;
+  margin-top: 3px;
+  color: var(--oq-overview-chip-ink);
+  font-size: 0.84rem;
+  font-weight: 500;
 }
 
 /* Each chart is one card on the page; no panel around the grid, no frame around the plot. */

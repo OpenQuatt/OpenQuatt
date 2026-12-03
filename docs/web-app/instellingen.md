@@ -9,6 +9,7 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 | Buitenunits, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
 | Verwarmingsstrategie, comfort, stooklijn of huismodel | [Verwarmen](#verwarmen) |
 | Koelvenster, koelvraag of dauwpuntbeveiliging | [Koelen](#koelen) |
+| Een Quatt Chill koppelen en instellen | [Chill](#chill) |
 | Sensoren en externe invoer | [Bronnen / integraties](#bronnen-integraties) |
 | Ontluchten, testen, kalibreren of buitenunitinstellingen | [Service](#service) |
 | Updates, opslag of toegang | [Systeem](#systeem) |
@@ -300,6 +301,12 @@ dauwpuntwaarde.
 
 Wil je externe bronwaarden of toestemmingssignalen via MQTT aanleveren, configureer dan eerst de broker bij **Bronnen / integraties -> MQTT inputbronnen**. In **MQTT sensoren** kun je per topic zien wat OpenQuatt verwacht en ongebruikte topics uitzetten. Zie [MQTT inputbronnen](../mqtt.md) voor topics, payload en geldigheid. Zonder MQTT-broker kan hetzelfde via [API inputbronnen](../api-input.md).
 
+### Chill
+
+Hier koppel je een Quatt Chill aan OpenQuatt. Zet eerst **Chill-ondersteuning** aan; OpenQuatt zoekt dan naar Chill-controllers op je netwerk en toont ze onder **Chill toevoegen**. Kies een controller, geef hem een naam en voer de koppelcode in die op de webpagina van die controller staat. Per gekoppelde Chill stel je daarna de doeltemperaturen en de watergrenzen in, en zie je de verbindingsstatus. Met **Ontkoppelen** haal je een Chill weer weg.
+
+Zie [Chill](../chill.md) voor de werking, de veiligheidsregels en wat je doet als de verbinding niet lukt.
+
 ### Bronnen / integraties
 
 Zie [Bronnen en integraties](bronnen.md) voor sensorselectie, actieve bronnen en fallback.
@@ -307,6 +314,12 @@ Zie [Bronnen en integraties](bronnen.md) voor sensorselectie, actieve bronnen en
 ### Service
 
 Hier staan commissioning, tests, kalibratie en andere servicetaken. Gebruik deze groep alleen voor een gerichte controle of afstelling en volg de aanwijzingen in de web-app.
+
+#### Regelmodus forceren
+
+Kies CM0 (stand-by), CM1 (alleen circulatie) of CM98 (vorstcirculatie) en stel de duur in. De standaard is 30 minuten. Je kunt ook 10 minuten, 2 uur of **Zonder eindtijd** kiezen.
+
+Een test zonder eindtijd stopt zodra je **Terug naar automatisch** kiest of zodra de controller opnieuw opstart. Met die knop kun je ook een test met een ingestelde duur eerder beëindigen. Ook als je de web-app sluit, loopt de test door. Bij een test van 2 uur of zonder eindtijd heeft vorstbescherming voorrang.
 
 #### Ontluchten
 
