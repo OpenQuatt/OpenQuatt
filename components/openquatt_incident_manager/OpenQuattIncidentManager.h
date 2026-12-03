@@ -96,9 +96,9 @@ class OpenQuattIncidentManager : public Component {
   oq_incidents::DerivedOutputs get_outputs(uint8_t hp_index) const;
   bool hp_configured(uint8_t hp_index) const;
   uint8_t configured_hp_count() const;
-  uint8_t available_hp_count() const;
-  bool availability_complete() const;
-  bool all_unavailable_hps_allow_fallback() const;
+  uint8_t available_hp_count(uint8_t allowed_mask = 3U) const;
+  bool availability_complete(uint8_t allowed_mask = 3U) const;
+  bool all_unavailable_hps_allow_fallback(uint8_t allowed_mask = 3U) const;
   bool all_fallback_outputs_safe() const;
   bool all_fallback_output_gates_clear() const;
 

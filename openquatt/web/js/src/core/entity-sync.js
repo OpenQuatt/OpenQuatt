@@ -241,6 +241,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "setupComplete",
       "installationTopology",
       "hpGeneration",
+      "hpOperationMode",
+      "hpOperationStopStatus",
       "electricalCurrentLimit",
       ...ODU_GENERATION_KEYS,
       ...ODU_FIRMWARE_KEYS,

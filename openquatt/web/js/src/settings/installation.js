@@ -16,7 +16,7 @@ import { getOduGenerationChoiceMeta, getOduGenerationDetectionModel, renderOduFi
 import { getOduRuntimeFrequencyHpIndexes } from "../features/odu-runtime-frequency.js";
 import { getWebServerLogStatusLabel } from "../features/webserver-logs.js";
 import { BOILER_OPENTHERM_CAPABILITY, getBoilerOpenThermCapability, getSupportedBoilerConnectionOptions } from "./boiler.js";
-import { getSelectEntityOptions, renderNamedActionButton, renderSettingsAdvancedDisclosure, renderSettingsChoiceOption, renderSettingsCompactSwitchControl, renderSettingsFieldCard, renderSettingsMiniNumberField, renderSettingsNumberField, renderSettingsSection, renderSettingsSelectField, renderSettingsSwitchField, renderSettingsSystemRow } from "./controls.js";
+import { getSelectEntityOptions, renderNamedActionButton, renderSettingsAdvancedDisclosure, renderSettingsChoiceOption, renderSettingsCompactSwitchControl, renderSettingsFieldCard, renderSettingsMiniNumberField, renderSettingsNumberField, renderSettingsSection, renderSettingsSelectControl, renderSettingsSelectField, renderSettingsSwitchField, renderSettingsSystemRow } from "./controls.js";
 import { getSettingsSelectModel } from "./field-models.js";
 import { renderSettingsHeatPumpLimiterCard } from "./heating.js";
 import { escapeHtml } from "../core/html.js";
@@ -693,6 +693,44 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
         </div>
       `,
     );
+  }
+
+  export function renderHeatPumpOperationSection() {
+    const model = getSettingsSelectModel("hpOperationMode");
+    if (getInstallationTopology() !== "duo" || !model.available) return "";
+    const mode = getEntityValue("hpOperationMode");
+    const status = getEntityValue("hpOperationStopStatus");
+    const blockedHp = mode === "HP1 only" ? "HP2" : mode === "HP2 only" ? "HP1" : "";
+    let statusLabel = "";
+    if (status === "Save failed" || status === "Storage error") {
+      statusLabel = t("settingsInstallation.hpOperationStorageError");
+    } else if (blockedHp) {
+      switch (status) {
+        case `${blockedHp}:standby`:
+          statusLabel = t("settingsInstallation.hpOperationStandby", { hp: blockedHp });
+          break;
+        case `${blockedHp}:unconfirmed`:
+          statusLabel = t("settingsInstallation.hpOperationUnconfirmed", { hp: blockedHp });
+          break;
+        default:
+          statusLabel = t("settingsInstallation.hpOperationWaiting", { hp: blockedHp });
+      }
+    }
+    const title = t("settingsInstallation.hpOperationTitle");
+    return `
+      <section class="oq-settings-section oq-settings-section--hp-operation">
+        <div class="oq-settings-section-head">
+          <h3>${escapeHtml(title)}</h3>
+          ${statusLabel
+            ? `<p role="status">${escapeHtml(statusLabel)}</p>`
+            : `<p>${escapeHtml(t("settingsInstallation.hpOperationCopy"))}</p>`}
+        </div>
+        <label class="oq-settings-control oq-settings-control--select">
+          ${renderSettingsSelectControl("hpOperationMode", model, title)}
+          <span class="oq-settings-select-caret" aria-hidden="true"></span>
+        </label>
+      </section>
+    `;
   }
 
   export function renderBoilerCvFields(

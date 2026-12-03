@@ -231,7 +231,7 @@ export async function commitSelect(key, option) {
   const verifyControlModeOverride = key === "controlModeOverride";
   const previousUnconfirmedOverride = state.unconfirmedControlModeOverride;
   const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
-    || key === "hp1ExcludeScope" || key === "hp2ExcludeScope";
+    || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode";
   const verify = verifySelection || verifyControlModeOverride;
   if (verifyControlModeOverride && state.controlModeOverrideBusy) return false;
   if (verifySelection && (state.busyAction || (state.savingFrequencyRange && /ExcludeScope$/.test(key)))) return false;
