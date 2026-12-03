@@ -140,7 +140,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Dynamic electricity tariff settings and both locales: +1,940 B raw versus 79ef6242 (Node 24.14.1).
     // Configurable advice duration fields and both locales: +664 B raw versus f124b4c5 (Node 24.14.1).
     // Dynamic electricity price chart and both locales: +5,814 B raw versus 10e81427 (Node 24.14.1).
-    raw: 1_616_281,
+    // Historical energy costs and recorded rates: +6,171 B raw versus 3abf2d14 (Node 24.14.1).
+    raw: 1_622_452,
     gzipBaselineCeiling: 458_244,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -190,5 +191,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
   // Dynamic electricity price chart styles: +622 B raw versus 10e81427.
-  { file: "css/openquatt-app.css", raw: 243_397, gzipBaselineCeiling: 48_750 },
+  // Historical energy cost chart styles: +822 B raw versus 3abf2d14.
+  { file: "css/openquatt-app.css", raw: 244_219, gzipBaselineCeiling: 48_750 },
 ];

@@ -247,6 +247,46 @@ export function getEnergyHistoryRecordValuesFromParts(parts, offset = 0) {
   ]));
 }
 
+export function getEnergyHistoryCostValuesFromParts(parts, offset) {
+  if (parts.length < offset + 3) return {};
+  const cost = part => {
+    const value = Number(part);
+    return part !== "" && Number.isInteger(value) && value >= -1073741823 && value <= 1073741823 ? value : null;
+  };
+  const flags = Number(parts[offset + 2]);
+  return {
+    electricityCostMilli: cost(parts[offset]), gasCostMilli: cost(parts[offset + 1]),
+    electricityCostPartial: (flags & 1) !== 0, gasCostPartial: (flags & 2) !== 0,
+  };
+}
+
+export function mergeEnergyHistoryCosts(bucket, record) {
+  for (const [channel, energy] of [["electricity", "electricalInputWh"], ["gas", "boilerHeatOutputWh"]]) {
+    const amount = `${channel}CostMilli`, partial = `${channel}CostPartial`;
+    if (Number.isFinite(record[amount])) bucket[amount] = (bucket[amount] ?? 0) + record[amount];
+    bucket[partial] = Boolean(bucket[partial] || record[partial] || (!Number.isFinite(record[amount]) && record[energy] > 0));
+  }
+  return bucket;
+}
+
+export function getHistoricalRates(raw, dateKey) {
+  let latest = null;
+  for (const line of String(raw || "").split("\n")) {
+    if (!line.startsWith(`@rates|${dateKey}|`)) continue;
+    const [, , sequence, start, gas, ...prices] = line.trim().split("|");
+    const epoch = Number(start), seq = Number(sequence);
+    if (!Number.isInteger(epoch) || epoch <= 0 || epoch % 900 || epoch + 90000 > 0xffffffff
+      || !Number.isInteger(seq) || seq < 0 || seq < (latest?.sequence ?? -1) || prices.length > 100) continue;
+    const rate = value => {
+      if (!/^-?\d+$/.test(value)) return null;
+      const milli = Number(value);
+      return Number.isInteger(milli) && milli >= -32767 && milli <= 32766 ? milli / 1000 : null;
+    };
+    latest = { sequence: seq, epoch, gas: rate(gas), prices: prices.map(rate) };
+  }
+  return latest;
+}
+
 export function parseEnergyHistoryLine(line) {
   const value = String(line || "").trim();
   if (!value || value.startsWith("@")) return null;
@@ -266,6 +306,7 @@ export function parseEnergyHistoryLine(line) {
     partial: Boolean(flags & 1),
     source: "flash",
     ...getEnergyHistoryRecordValuesFromParts(parts, 3),
+    ...getEnergyHistoryCostValuesFromParts(parts, 10),
   };
 }
 
@@ -286,6 +327,7 @@ export function parseEnergyHistoryCurrentLine(line) {
     partial: true,
     source: "current",
     ...getEnergyHistoryRecordValuesFromParts(parts, 2),
+    ...getEnergyHistoryCostValuesFromParts(parts, 9),
   };
 }
 
@@ -313,6 +355,7 @@ export function parseEnergyHistoryHourLine(line) {
     tooltipLabel: `${String(hour).padStart(2, "0")}:00 - ${String((hour + 1) % 24).padStart(2, "0")}:00`,
     sortKey: (dateKey * 100) + hour,
     ...getEnergyHistoryRecordValuesFromParts(parts, 4),
+    ...getEnergyHistoryCostValuesFromParts(parts, 12),
   };
 }
 

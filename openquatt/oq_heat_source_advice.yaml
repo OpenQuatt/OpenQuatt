@@ -10,6 +10,18 @@ esphome:
     then:
       - lambda: |-
           oq_electricity_tariffs::setup_forecast_endpoint();
+          id(oq_energy_history_endpoint).set_cost_rates_reader([](uint32_t epoch) {
+            using esphome::openquatt_energy_history::CostRates;
+            if (!id(oq_heat_source_advice_enabled).state) return CostRates{};
+            const bool dynamic = id(oq_heat_source_electricity_source).current_option() == "Dynamic NL";
+            const float manual = id(oq_heat_source_electricity_eur_kwh).state;
+            const float gas = id(oq_heat_source_gas_eur_m3).state;
+            const float electricity = dynamic
+                ? oq_electricity_tariffs::dutch_import_eur_kwh(oq_electricity_tariffs::runtime().market_eur_kwh(epoch),
+                                                             id(oq_heat_source_electricity_extras_eur_kwh).state)
+                : manual > 0 ? manual : NAN;
+            return CostRates{electricity, gas > 0 ? gas : NAN, true};
+          });
 
 globals:
   - id: oq_heat_source_model_cop

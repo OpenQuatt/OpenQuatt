@@ -21,7 +21,7 @@ import { render } from "../core/render-scheduler.js";
 import { setFeedbackPosition, setHpLayoutMode, setHpVisualMode, setOverviewTheme, setSettingsGroup } from "../core/runtime.js";
 import { invalidateHouseLearningShadow, state } from "../core/state.js";
 import { setTrendWindowHours } from "../core/trend-window.js";
-import { setEnergyHistoryPeriodToNow, setEnergyHistoryView, shiftEnergyHistoryPeriod } from "../views/energy.js";
+import { setEnergyHistoryCostMode, setEnergyHistoryPeriodToNow, setEnergyHistoryView, shiftEnergyHistoryPeriod } from "../views/energy.js";
 import { refreshTrendHistoryData } from "./storage-history.js";
 import { refreshOduRuntimeFrequencyStatuses } from "./odu-runtime-frequency.js";
 import { refreshOduDefrostStatuses } from "./odu-defrost.js";
@@ -141,6 +141,7 @@ const viewActionHandlers = {
       setEnergyHistoryView(button.dataset.energyHistoryView || "day");
     }
   },
+  "energy-history-unit": (button) => setEnergyHistoryCostMode(button.dataset.energyUnit === "eur"),
   "shift-energy-history-period": (button) => {
     if (!button.disabled) {
       shiftEnergyHistoryPeriod(state.energyHistoryView || "day", button.dataset.energyHistoryDirection || "1");

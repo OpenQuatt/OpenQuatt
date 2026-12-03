@@ -274,6 +274,42 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.oq-energy-cost-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem 1rem;
+  padding: .8rem 1rem;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 12px;
+}
+.oq-energy-cost-summary small { flex-basis: 100%; color: var(--oq-energy-history-text-muted); }
+.oq-energy-history-units { display: flex; gap: .3rem; }
+.oq-energy-history-units button {
+  padding: .3rem .6rem;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.oq-energy-history-units button[aria-pressed="true"] { background: var(--oq-helper-accent-soft); color: var(--oq-helper-accent-deep); }
+.oq-energy-history-cost-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin: 0; }
+.oq-energy-history-cost-legend span::before {
+  content: "";
+  display: inline-block;
+  width: .65rem;
+  height: .65rem;
+  margin-inline-end: .35rem;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+.oq-energy-history-cost-legend span + span::before { background: #929bab; }
+.oq-energy-history-rates summary { cursor: pointer; }
+.oq-energy-history-rate-list { max-height: 15rem; overflow: auto; margin-block-start: .5rem; }
+.oq-energy-history-rate-list th, .oq-energy-history-rate-list td { padding: .25rem .75rem; text-align: start; }
+
 .oq-energy-history-controls {
   display: grid;
   grid-template-columns: minmax(520px, 1fr) auto;

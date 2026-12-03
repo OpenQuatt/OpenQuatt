@@ -44,7 +44,7 @@ class EnergyHistoryContentionRuntimeTest(unittest.TestCase):
                    .replace("// COMPONENT_DEFINITIONS", "\n".join(definitions)))
         with tempfile.TemporaryDirectory() as temp:
             binary = Path(temp) / "energy_history_contention"
-            result = run_process(compiler_command("-x", "c++", "-", "-o", str(binary)), input=program,
+            result = run_process(compiler_command("-I", str(COMPONENT.parent), "-x", "c++", "-", "-o", str(binary)), input=program,
                                  text=True, capture_output=True, timeout=COMPILE_TIMEOUT_SECONDS)
             self.assertEqual(result.returncode, 0, result.stderr[-6000:])
             result = run_process([str(binary)], text=True, capture_output=True, timeout=RUN_TIMEOUT_SECONDS)

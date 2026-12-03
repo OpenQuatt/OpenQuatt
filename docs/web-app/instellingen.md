@@ -232,6 +232,22 @@ de tijd tussen twee advieswissels, standaard 30 minuten. Beide instellingen
 lopen van 1 tot 120 minuten. Het advies verschijnt in de app. Je verwarmingsregeling
 blijft zelf de warmtepomp en eventuele ketel aansturen.
 
+##### Kosten terugzien in Energiehistorie
+
+Met kostenadvies en energiehistorie ingeschakeld verzamelt OpenQuatt de
+variabele kosten van het geregistreerde verbruik. In **Verbruik → Energiehistorie**
+schakelt **kWh / €** tussen beide grafieken. In de dagweergave vind je ook de
+opgeslagen stroomtarieven per kwartier. Een gastarief wordt getoond als er die
+dag één geregistreerd gastarief was. De cv-ketelkosten zijn geschat uit de
+geleverde ketelwarmte.
+
+OpenQuatt rekent met de tellerstanden en de tarieven tijdens het verbruik. Als
+een meetinterval over een kwartiergrens loopt, verdeelt OpenQuatt het verbruik
+naar tijd. Ontbrekende metingen en tarieven laten het bekende bedrag zien met
+de melding **Onvolledig**. De registratie begint bij inschakeling. Kosten en
+tarieven blijven vooralsnog lokaal op de controller. De export bevat de
+energiegegevens.
+
 #### Power House comfortregeling
 
 Bij **Instellingen → Verwarmen → Power House — comfort** staan twee onderdelen: **Op temperatuur houden** en **Langer doorverwarmen**. De gewone regeling bepaalt hoeveel warmte je woning nodig heeft; langer doorverwarmen staat standaard aan voor een lopende verwarmingsperiode. De bediening is hetzelfde voor radiatoren, LT-radiatoren en vloerverwarming.

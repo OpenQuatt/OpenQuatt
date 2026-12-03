@@ -9,11 +9,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <functional>
 #include <initializer_list>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "EnergyHistoryCosts.h"
+
+using namespace esphome::openquatt_energy_history;
+
+uint32_t millis() { return 0; }
 
 struct Mutex {
   bool held_by_http{false};
@@ -149,6 +156,7 @@ struct Clock {
     int month{11};
     int day_of_month{14};
     int hour{0};
+    time_t timestamp{0};
     bool is_valid() const { return true; }
   } sample;
   Time now() const { return sample; }
@@ -215,6 +223,8 @@ class OpenQuattEnergyHistory {
   Clock clock;
   SemaphoreHandle_t hour_state_mutex_{&mutex};
   Clock* clock_{&clock};
+  CostState* cost_storage_{nullptr};
+  std::function<CostRates(uint32_t)> cost_rates_reader_;
   std::array<Counter, DAILY_COUNTER_COUNT> sensor_states{};
   std::array<Counter*, DAILY_COUNTER_COUNT> daily_counters_{};
   std::bitset<DAILY_COUNTER_COUNT> daily_counters_ready_{};
@@ -293,6 +303,7 @@ class OpenQuattEnergyHistory {
   bool enabled_() const { return history_enabled; }
   bool is_partition_ready_() const { return true; }
   bool read_hour_day_record_(uint32_t, EnergyHistoryHourDayRecord*) const { return false; }
+  bool read_hour_costs_(uint32_t, const EnergyHistoryHourDayRecord&, HourlyCosts*) { return false; }
   bool hour_day_record_valid_(const EnergyHistoryHourDayRecord&) const { return false; }
   uint32_t recovered_hour_mask_(const EnergyHistoryHourDayRecord&) const { return 0; }
 
