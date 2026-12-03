@@ -4,6 +4,8 @@ export const WEB_BUNDLE_GZIP_GROWTH_LIMIT = { bytes: 7_680, ratio: 0.03 };
 export const WEB_BUNDLE_BUDGETS = [
   {
     file: "js/openquatt-app.js",
+    // Storage dialogs, live confirmations and clear actions: +3,390 B raw / +2,567 B gzip versus dev 53fb0720 (Node 24.14.1).
+    rawGrowthAllowance: 3_390,
     // Includes passive learning, trend goals, the curve editor and air-purge status.
     // With daily-learning UI and legacy compatibility, plus the performance invitation.
     // dev baseline: 1,308,178 B; invitation adds ~7.5 kB raw / ~2.6 kB gzip on Node 24.14.1.
@@ -136,16 +138,11 @@ export const WEB_BUNDLE_BUDGETS = [
     // Chill branch merged with dev 031387a8 (which brings that line): Chill ceiling +874 B gzip to 458,244 B.
     // Chill hookup check (chip, status line, wizard point; both catalogues): +1,179 B raw / +446 B gzip
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
-    // Full backup on dev 53fb0720: +23,945 B raw / +8,112 B gzip (Node 24.14.1).
-    // With PR #1044 first: 468,123 B gzip versus 460,262 B. Keep both merge orders within the migration ceiling.
-    // Restore progress and partial results: +1,254 B raw / +498 B gzip (Node 24.14.1).
-    // With PR #1044 first: 468,542 B gzip.
-    // Archive restore skip reason: +330 B raw / +57 B gzip (Node 24.14.1).
-    // With PR #1044 first: 468,612 B gzip.
-    // Archive restore generation: +1,005 B raw / +308 B gzip (Node 24.14.1).
-    // With current PR #1044 first: 1,633,454 B raw / 469,529 B gzip.
-    raw: 1_633_584,
-    gzipBaselineCeiling: 469_573,
+    // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
+    // Full backup and restore on dev 347b326a, including storage dialogs: +25,496 B raw / +8,712 B gzip.
+    // Measured 1,635,749 B raw / 470,271 B gzip (Node 24.14.1); retain the existing 130 B / 44 B headroom.
+    raw: 1_635_879,
+    gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -193,5 +190,5 @@ export const WEB_BUNDLE_BUDGETS = [
   // Notes under an overview status row (the Chill line): +105 B raw.
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
-  { file: "css/openquatt-app.css", raw: 242_798, gzipBaselineCeiling: 48_750 },
+  { file: "css/openquatt-app.css", raw: 243_082, gzipBaselineCeiling: 48_750 },
 ];

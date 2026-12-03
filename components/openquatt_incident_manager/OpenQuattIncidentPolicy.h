@@ -104,17 +104,20 @@ inline oq_incidents::StartFailureResetResult perform_start_failure_retry(oq_inci
                                              : engine->start_failure_reset_status();
 }
 
-inline bool all_unavailable_hps_allow_fallback(const oq_incidents::DerivedOutputs* outputs, size_t configured_count) {
-  if (outputs == nullptr || configured_count == 0U) {
-    return false;
-  }
+inline bool all_unavailable_hps_allow_fallback(const oq_incidents::DerivedOutputs* outputs, size_t configured_count,
+                                               uint8_t allowed_mask = 3U) {
+  if (outputs == nullptr) return false;
+  bool any_allowed = false;
   for (size_t index = 0U; index < configured_count; ++index) {
-    if (outputs[index].available_for_start || !outputs[index].fallback_cause_present ||
-        oq_incidents::has_effect(outputs[index].active_effects, oq_incidents::IncidentEffect::BLOCK_BOILER)) {
+    if (oq_incidents::has_effect(outputs[index].active_effects, oq_incidents::IncidentEffect::BLOCK_BOILER))
       return false;
-    }
+    if ((allowed_mask & (1U << index)) == 0U) continue;
+    any_allowed = true;
+    if (outputs[index].available_for_start || !outputs[index].fallback_cause_present) return false;
   }
-  return true;
+  // A zero permission mask is itself a fallback cause. Keep the veto above
+  // for every configured unit. The supervisor still checks the output gates.
+  return any_allowed || (configured_count != 0U && allowed_mask == 0U);
 }
 
 inline bool all_hp_outputs_safe_for_fallback(const oq_incidents::DerivedOutputs* outputs, size_t configured_count) {

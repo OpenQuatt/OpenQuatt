@@ -537,12 +537,15 @@ function renderHouseLearningChartPanel(busy = Boolean(state.busyAction) || state
 
 export function renderHouseLearningSettings(section = "measurements") {
   const initialCapabilityCheck = state.houseLearningEndpointChecking && !state.houseLearningEndpointChecked;
-  if (!hasEntity("houseLearningEnabled") || (!state.houseLearningEndpointAvailable && !initialCapabilityCheck)) return "";
+  if (!hasEntity("houseLearningEnabled")) return "";
+  const available = state.houseLearningEndpointAvailable || initialCapabilityCheck;
+  if (!available && section !== "export") return "";
   const resetting = state.busyAction === "houseLearningReset" || state.houseLearningReset === "pending";
   const busy = Boolean(state.busyAction) || resetting;
   if (section === "export") return `<section class="oq-settings-section">
-    <h4 class="oq-learning-diagnostic-title">${escapeHtml(t("houseLearning.export.label"))}</h4>
-    <div data-oq-house-learning-actions>${renderHouseLearningDataActions(state.loadingEntities || busy)}</div>
+    <h4 class="oq-learning-diagnostic-title" id="learning-data" data-oq-focus-key="learning-data" tabindex="-1">${escapeHtml(t("houseLearning.export.label"))}</h4>
+    ${available ? `<div data-oq-house-learning-actions>${renderHouseLearningDataActions(state.loadingEntities || busy)}</div>`
+      : state.houseLearningStatusError ? "" : `<p role="status">${escapeHtml(t(state.houseLearningEndpointChecked ? "learning.unavailable" : "common.loading"))}</p>`}
     <div data-oq-house-learning-status-error>${renderHouseLearningStatusError()}</div>
   </section>`;
   const learningSwitch = getSettingsSwitchModel("houseLearningEnabled");

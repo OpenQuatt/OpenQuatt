@@ -1,6 +1,7 @@
 import { invalidateWeatherForecast } from "./weather-forecast.js";
 import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { downloadJsonFile, fetchWithTimeout } from "../core/browser-utils.js";
+import { requestConfirmation } from "../core/confirmation.js";
 import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
 import { patchLearningDom } from "../core/view-patch-controls.js";
@@ -407,8 +408,9 @@ export function handleHouseLearningAction(action, button, pressNamedButton, refr
     void loadHouseLearningChart();
     return true;
   }
-  if (action === "press-named-button" && button?.dataset.oqButtonKey === "houseLearningReset") {
-    void resetHouseLearningData(pressNamedButton);
+  if (action === "clear-house-learning-data"
+      || (action === "press-named-button" && button?.dataset.oqButtonKey === "houseLearningReset")) {
+    if (hasEntity("houseLearningReset")) void resetHouseLearningData(pressNamedButton, { launcher: button });
     return true;
   }
   return false;
@@ -521,9 +523,14 @@ export async function resetHouseLearningData(pressNamedButton, options = {}) {
   const confirmReset = options.confirmReset || (() => {
     const archiveNote = hasEntity("measurementArchiveEnabled") && hasEntity("measurementArchiveStatus")
       ? ` ${t("houseLearning.reset.archiveKept")}` : "";
-    return window.confirm(t("houseLearning.reset.confirm") + archiveNote);
+    return requestConfirmation({
+      title: t("houseLearning.reset.confirm"),
+      copy: t("houseLearning.reset.confirmCopy") + archiveNote,
+      confirmLabel: t("houseLearning.reset.button"),
+    }, options.launcher);
   });
-  if (!confirmReset()) return false;
+  if (!await confirmReset() || state.houseLearningReset === "pending" || state.busyAction
+      || state.settingsBackupBusy || (options.launcher && !hasEntity("houseLearningReset"))) return false;
   invalidateWeatherForecast();
   clearShadowRefresh();
 

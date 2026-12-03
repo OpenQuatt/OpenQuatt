@@ -484,7 +484,7 @@ void MeasurementArchive::download(httpd_req_t* request, const char* date, bool b
   bool consistent;
   {
     const std::unique_lock<std::mutex> lock(index_mutex_, std::try_to_lock);
-    consistent = lock.owns_lock() && state_[0].contexts.revision() == context_revision;
+    consistent = lock.owns_lock() && index_ready_ && state_[0].contexts.revision() == context_revision;
   }
   if (!consistent || restore_epoch_for(*this, 0) != archive_epoch) {
     export_error(request, "503 Service Unavailable", R"({"error":"archive_snapshot_unavailable"})");

@@ -217,6 +217,10 @@
   opacity: 0.62;
 }
 
+.oq-settings-toggle-switch:disabled[data-oq-switch-blocked] {
+  cursor: not-allowed;
+}
+
 .oq-helper-shell--dark .oq-settings-toggle-switch-track,
 .oq-helper-modal-backdrop--dark .oq-settings-toggle-switch-track {
   border-color: rgba(71, 85, 105, 0.7);

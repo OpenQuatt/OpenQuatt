@@ -1,4 +1,4 @@
-import { formatFrequencyRangeLabel, getFrequencyExclusionModel, getFrequencyExclusionSaveWarning, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
+import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
 import { handleWeatherChartFocus, handleWeatherChartKeyDown, handleWeatherChartPointer } from "../settings/weather-forecast.js";
 import { handlePerformanceTelemetryPromptAction, handlePerformanceTelemetryPromptKeyDown } from "../features/performance-telemetry-prompt.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
@@ -6,12 +6,13 @@ import { getControlModeOverrideChoices } from "./control-mode-override.js";
 import { hasEntity } from "./app-shared.js";
 import { ENTITY_DEFS } from "./config.js";
 import { refreshEntities } from "./entity-sync.js";
+import { handleConfirmationClick, handleConfirmationKeyDown } from "./confirmation.js";
 import { getInputDraftValue } from "./control-drafts.js";
 import { reportUnknownAction } from "./action-router.js";
 import { commitQuickStartStrategySelection, handleControlAction } from "./control-actions.js";
 import { isCurveMode } from "./domain-helpers.js";
 import { formatValue, getEntityValue, getNumberMeta, normalizeDateTimeValue, normalizeNumber, parseLooseNumber } from "./entity-store.js";
-import { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitText, disableRange, getNumberRangeError, triggerNamedButton, updateCurveDraftFromPointer } from "./entity-write-actions.js";
+import { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitText, confirmFrequencyExclusionChange, disableRange, getNumberRangeError, triggerNamedButton, updateCurveDraftFromPointer } from "./entity-write-actions.js";
 import { finishTimeInput, handleTimeInputFocus } from "./time-input.js";
 import { handleNamedButtonAction } from "./named-button-actions.js";
 import { state } from "./state.js";
@@ -61,7 +62,7 @@ const actionDelegates = [
   handleOduSettingsAction,
   handleSecurityAction,
   handleMqttAction,
-  (action) => handleStorageHistoryAction(action, { triggerNamedButton }),
+  (action, launcher) => handleStorageHistoryAction(action, { triggerNamedButton, launcher }),
   handleFirmwareAction,
   handleControlAction,
   handleWebServerLogAction,
@@ -418,6 +419,9 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleKeyDown(event) {
+    if (handleConfirmationKeyDown(event)) return;
+    if (handleModalKeyNavigation(event, "[data-oq-history-storage-scroller]",
+      () => handleSystemAction("close-system-modal"))) return;
     if (handleWeatherChartKeyDown(event)) return;
     if (handleModalKeyNavigation(event, "[data-oq-settings-backup-file-dialog], [data-oq-settings-backup-restore-scroller]",
       () => handleSystemAction("close-system-modal"))) return;
@@ -475,7 +479,7 @@ function updateFrequencyRangeControl(input) {
     }
   }
 
-  export function handleChange(event) {
+  export async function handleChange(event) {
     if (event.target.dataset.oqControlModeDuration !== undefined) {
       const choice = event.target.value;
       state.pendingControlModeOverrideChoice = choice;
@@ -572,10 +576,7 @@ function updateFrequencyRangeControl(input) {
       if (event.target.dataset.oqRangeRole && Number(value) > 0) {
         return commitFrequencyRangeBoundary(field, value);
       }
-      const invalid = setting === "Scope" && value !== "Off" && getFrequencyExclusionModel(hp).invalidRange;
-      const warning = getFrequencyExclusionSaveWarning(hp, { [setting]: value });
-      if (invalid || (warning && !window.confirm(warning))) {
-        if (invalid) state.controlError = t("settingsControls.invalidRange");
+      if (!await confirmFrequencyExclusionChange(hp, { [setting]: value }, event.target)) {
         delete state.drafts[field];
         delete state.inputDrafts[field];
         event.target.value = String(getEntityValue(field));
@@ -646,6 +647,7 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleClick(event) {
+    if (handleConfirmationClick(event)) return;
     const localeButton = event.target.closest("[data-oq-locale]");
     if (localeButton) {
       setLocale(localeButton.dataset.oqLocale);
@@ -699,6 +701,10 @@ function updateFrequencyRangeControl(input) {
         return;
       }
       if (modalBackdrop && event.target === modalBackdrop) {
+        if (modalBackdrop.querySelector("[data-oq-history-storage-scroller]")) {
+          handleSystemAction("close-system-modal");
+          return;
+        }
         if (state.systemModal === "performance-telemetry-prompt") {
           handlePerformanceTelemetryPromptAction("defer-performance-telemetry-prompt");
           return;

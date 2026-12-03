@@ -3,8 +3,10 @@ import { invokeActionMap } from "../core/action-router.js";
 import { createCancellationController, downloadBlobFile, downloadJsonFile, fetchWithTimeout } from "../core/browser-utils.js";
 import { COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, ENTITY_DEFS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, SETTINGS_BACKUP_KEY_SET, SETTINGS_BACKUP_KEYS, SETTINGS_BACKUP_SCHEMA_VERSION, SETTINGS_BACKUP_SECTIONS, TREND_HISTORY_REFRESH_INTERVAL_MS } from "../core/config.js";
 import { buildEntityPath } from "../core/domain-helpers.js";
+import { requestConfirmation } from "../core/confirmation.js";
+import { canClearMeasurementArchive } from "../settings/measurement-archive.js";
 import { getEnergyHistoryRequestQuery } from "../core/energy-history-query.js";
-import { getEnergyHistoryDateKeyFromDate, parseEnergyHistoryDateKey } from "../core/energy-history-domain.js";
+import { getEnergyHistoryDateKeyFromDate, parseEnergyHistoryDateKey, parseEnergyHistoryMetadata } from "../core/energy-history-domain.js";
 import { updateEnergyHistoryState } from "../core/feature-state.js";
 import { setEntityBackupValue, verifyEntityBackupValue, verifyEntityBackupSwitchState } from "../core/entity-backup.js";
 import { formatValue, getEntityValue, normalizeDateTimeValue, normalizeNumber, normalizeTimeValue, parseLooseNumber } from "../core/entity-store.js";
@@ -12,7 +14,7 @@ import { syncUrlAppView } from "../core/navigation.js";
 import { refreshEntities, syncEntities } from "../core/entity-sync.js";
 import { buildSettingsBackupMqttConfig, collectUnknownSettingsBackupItems, isSettingsBackupMqttSourceSelection, migrateLegacySettingsBackupSettings, normalizeSettingsBackupMqttConfig, normalizeSettingsBackupOduProfiles, SETTINGS_BACKUP_MIN_SCHEMA_VERSION, SETTINGS_BACKUP_MQTT_INPUT_KEYS, SETTINGS_BACKUP_MQTT_RETAINED_KEYS, settingsBackupMqttNeedsPassword } from "../core/settings-backup-domain.js";
 import { DEFAULT_TREND_WINDOW_HOURS, state } from "../core/state.js";
-import { ENERGY_HISTORY_VIEW_KEYS, getSettingsStorageRefreshKeys, SETTINGS_STORAGE_KEYS, TREND_HISTORY_VIEW_KEYS } from "../core/storage-history-keys.js";
+import { ENERGY_HISTORY_VIEW_KEYS, getSettingsStorageRefreshKeys, LEARNING_STORAGE_KEYS, SETTINGS_STORAGE_KEYS, TREND_HISTORY_VIEW_KEYS } from "../core/storage-history-keys.js";
 import { setStorageHistoryControls } from "../core/storage-history-controls.js";
 import { isSystemSettingsGroupActive } from "../core/surface-state.js";
 import { normalizeTrendWindowHours, setTrendWindowHours } from "../core/trend-window.js";
@@ -336,7 +338,7 @@ import { formatNumber, t } from "../i18n/index.js";
   }
 
   export async function exportEnergyHistoryRecords() {
-    if (state.energyHistoryExportBusy) {
+    if (state.energyHistoryExportBusy || state.busyAction === "lifetimeEnergyHistoryClear") {
       return;
     }
 
@@ -2377,6 +2379,7 @@ import { formatNumber, t } from "../i18n/index.js";
   }
 
   setStorageHistoryControls({
+    refreshDecisionLogStorageMetadata,
     refreshEnergyHistoryData,
     refreshSettingsStorageState,
     refreshTrendHistoryData,
@@ -2384,12 +2387,65 @@ import { formatNumber, t } from "../i18n/index.js";
     shouldRefreshSettingsStorageForCurrentSurface,
   });
 
-  function openStorageOverview() {
+  function focusStorageDialog() {
+    state.root?.querySelector("[data-oq-history-storage-scroller]")?.focus({ preventScroll: true });
+  }
+
+  function showStoragePage(page, launcher, fromOverview = false, focusFiles = false) {
+    const wasOpen = state.systemModal === "history-storage";
+    if (!wasOpen) {
+      launcher?.focus({ preventScroll: true });
+      state.settingsStorageHasOverview = fromOverview;
+    }
+    state.settingsStoragePage = page;
+    state.settingsStorageFilesOpen = page === "energy" && Boolean(
+      focusFiles || state.energyHistoryImportFileName || state.energyHistoryImportBusy || state.energyHistoryExportBusy
+    );
+    state.settingsStorageFileFocusPending = focusFiles;
+    state.systemModal = "history-storage";
+    render();
+    if (!focusFiles) focusStorageDialog();
+    if (wasOpen) return;
+
+    if (page === "learning-data" || page === "measurement-archive") {
+      return refreshEntities(LEARNING_STORAGE_KEYS, "all", { forceMissing: true }).finally(() => {
+        if (state.systemModal === "history-storage" && state.settingsStoragePage === page) render();
+      });
+    }
+
+    const refresh = refreshSettingsStorageState({ forceMissing: true, forceTrendHistory: true, forceDecisionLog: true, forceEnergyHistory: true });
+    refreshSettingsStorageStateSoon([1000, 3000, 7000]);
+    return refresh.finally(() => {
+      if (state.systemModal === "history-storage") render();
+    });
+  }
+
+  export function canClearDecisionLogHistory() {
+    return hasEntity("decisionLogHistoryClear") && Boolean(state.decisionLogStorageMetadataSignature)
+      && state.decisionLogStorageMetadata?.available === true && state.decisionLogStorageMetadata.storedEvents > 0;
+  }
+
+  export function canClearLifetimeEnergyHistory() {
+    if (!hasEntity("lifetimeEnergyHistoryClear") || state.energyHistoryImportBusy || state.energyHistoryExportBusy) return false;
+    const metadata = parseEnergyHistoryMetadata(state.energyHistoryRaw);
+    if (String(state.energyHistoryRaw || "").includes("@bounds|")) {
+      return metadata.storedDayCount > 0 || metadata.hourStoredDayCount > 0;
+    }
+    return /^[1-9]\d* (?:dag(?:en)?|days?|records?)$/i.test(String(getEntityValue("lifetimeEnergyHistoryAvailable") ?? "").trim());
+  }
+
+  function backToStorageOverview() {
+    const previousPage = state.settingsStoragePage;
     state.settingsStoragePage = "overview";
+    state.settingsStorageFilesOpen = false;
+    state.settingsStorageFileFocusPending = false;
     if (state.settingsStorageImportLink) {
       state.settingsStorageImportLink = "";
       syncUrlAppView("replace");
     }
+    render();
+    const dialog = state.root?.querySelector("[data-oq-history-storage-scroller]");
+    (dialog?.querySelector(`[data-oq-action="open-storage-${previousPage}"]`) || dialog)?.focus();
   }
 
   const storageHistoryActionHandlers = {
@@ -2414,10 +2470,14 @@ import { formatNumber, t } from "../i18n/index.js";
         refreshSettingsStorageStateSoon(undefined, { forceDecisionLog: true });
       });
     },
-    "clear-decision-log-history": ({ triggerNamedButton }) => {
-      if (!window.confirm(t("storageHistory.decisionLogClearConfirm"))) {
-        return;
-      }
+    "clear-decision-log-history": async ({ triggerNamedButton, launcher }) => {
+      const canProceed = () => !state.loadingEntities && !state.busyAction
+        && !state.settingsBackupBusy && canClearDecisionLogHistory();
+      if (!canProceed() || !await requestConfirmation({
+        title: t("storageHistory.decisionLogClearTitle"),
+        copy: t("storageHistory.decisionLogClearCopy"),
+        confirmLabel: t("settingsStorage.clearHistoryAction"),
+      }, launcher) || !canProceed()) return;
       return triggerNamedButton("decisionLogHistoryClear", {
         successNotice: t("storageHistory.decisionLogCleared"),
         errorPrefix: t("storageHistory.decisionLogClearFailed"),
@@ -2444,10 +2504,31 @@ import { formatNumber, t } from "../i18n/index.js";
         }
       });
     },
-    "clear-lifetime-energy-history": ({ triggerNamedButton }) => {
-      if (!window.confirm(t("storageHistory.energyClearConfirm"))) {
-        return;
+    "clear-measurement-archive": async ({ triggerNamedButton, launcher }) => {
+      if (!canClearMeasurementArchive() || !await requestConfirmation({
+        title: t("measurementArchive.clearTitle"),
+        copy: t("measurementArchive.clearCopy"),
+        confirmLabel: t("settingsStorage.clearHistoryAction"),
+      }, launcher) || !canClearMeasurementArchive()) return;
+      await triggerNamedButton("measurementArchiveClear", {
+        successNotice: "",
+        refreshKeys: ["measurementArchiveStatus", "measurementArchiveEnabled"],
+        refreshDelayMs: 400,
+      });
+      const [code] = String(getEntityValue("measurementArchiveStatus") ?? "").split("|");
+      if (!state.controlError && !["clearing", "cleared", "clear_error", "clear_unavailable", "archive_unlinked"].includes(code)) {
+        state.controlError = t("measurementArchive.clearUnconfirmed");
+        render();
       }
+    },
+    "clear-lifetime-energy-history": async ({ triggerNamedButton, launcher }) => {
+      const canProceed = () => !state.loadingEntities && !state.busyAction
+        && !state.settingsBackupBusy && canClearLifetimeEnergyHistory();
+      if (!canProceed() || !await requestConfirmation({
+        title: t("storageHistory.energyClearTitle"),
+        copy: t("storageHistory.energyClearCopy"),
+        confirmLabel: t("settingsStorage.clearHistoryAction"),
+      }, launcher) || !canProceed()) return;
       return triggerNamedButton("lifetimeEnergyHistoryClear", {
         successNotice: t("storageHistory.energyCleared"),
         errorPrefix: t("storageHistory.energyClearFailed"),
@@ -2471,34 +2552,13 @@ import { formatNumber, t } from "../i18n/index.js";
     },
     "import-energy-history-file": () => importEnergyHistoryRecords(),
     "export-energy-history": () => exportEnergyHistoryRecords(),
-    "open-history-storage-modal": () => {
-      openStorageOverview();
-      state.systemModal = "history-storage";
-      render();
-      const refreshPromise = refreshSettingsStorageState({ forceMissing: true, forceTrendHistory: true, forceDecisionLog: true, forceEnergyHistory: true }).finally(() => {
-        if (state.systemModal === "history-storage") {
-          render();
-        }
-      });
-      refreshSettingsStorageStateSoon([1000, 3000, 7000]);
-      return refreshPromise;
-    },
-    "open-storage-diagnosis": () => {
-      state.settingsStoragePage = "diagnosis";
-      render();
-    },
-    "open-storage-decision-log": () => {
-      state.settingsStoragePage = "decision-log";
-      render();
-    },
-    "open-storage-energy": () => {
-      state.settingsStoragePage = "energy";
-      render();
-    },
-    "back-storage-overview": () => {
-      openStorageOverview();
-      render();
-    },
+    "open-history-storage-modal": ({ launcher }) => showStoragePage("overview", launcher, true),
+    "open-storage-diagnosis": ({ launcher }) => showStoragePage("diagnosis", launcher),
+    "open-storage-decision-log": ({ launcher }) => showStoragePage("decision-log", launcher),
+    "open-storage-energy": ({ launcher }) => showStoragePage("energy", launcher),
+    "open-storage-learning-data": ({ launcher }) => showStoragePage("learning-data", launcher),
+    "open-storage-measurement-archive": ({ launcher }) => showStoragePage("measurement-archive", launcher),
+    "back-storage-overview": backToStorageOverview,
     "download-settings-backup": () => exportSettingsBackup(),
     "open-settings-backup-import": () => {
       if (state.settingsBackupBusy) return;

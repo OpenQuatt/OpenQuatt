@@ -41,6 +41,8 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
     enabled_switch_->set_parent(this);
   }
   void set_enabled(bool enabled);
+  void clear_history();
+  uint32_t archive_write_epoch() const { return archive_write_epoch_.load(); }
   void setup() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
   void enable_downloads();
@@ -105,7 +107,8 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
     if (++backup_revision_ == 0U) backup_revision_ = 1U;
   }
   bool enabled_ = false, stored_enabled_ = false, preference_error_ = false;
-  bool index_ready_ = false, orphaned_ = false;
+  std::atomic<bool> index_ready_{false};
+  bool orphaned_ = false;
   std::atomic<bool> downloads_ready_{false};
   // Back-up and restore wait for a recording preference write to be confirmed.
   std::atomic<bool> archive_preference_blocked_{false};
@@ -116,6 +119,16 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   uint64_t live_contexts_() const;
   void setup_endpoint();
   void publish_(const char* code);
+
+  // Boot-specific identity for archive writes. Clear boundaries invalidate admitted bodies and retries.
+  std::atomic<uint32_t> archive_write_epoch_{0};
+  bool clear_blocks_archive_ = false;
+  uint32_t clear_offset_ = oq_measurement_archive::kOffset;
+  bool clear_running_ = false;
+  bool clear_completed_ = false;
+  void begin_clear_(bool save_marker);
+  void clear_next_sector_();
+  void fail_clear_();
 };
 
 }  // namespace esphome::openquatt_measurement_archive

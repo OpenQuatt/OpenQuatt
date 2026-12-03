@@ -19,6 +19,16 @@ constexpr size_t kWeatherSectors = 207;
 constexpr uint32_t kSolarOffset = kWeatherOffset + kWeatherSectors * kSectorBytes;
 constexpr size_t kSolarSectors = 87;
 constexpr uint32_t kEndOffset = kSolarOffset + kSolarSectors * kSectorBytes;
+// Keep old firmware fail-closed during an interrupted erase. It already rejects
+// recording preferences above 1 when archived data are present.
+constexpr uint8_t kClearPending = 2;
+inline bool clear_pending(uint8_t preference) { return preference == kClearPending || preference == kClearPending + 1; }
+template <typename Save, typename Read>
+bool save_archive_preference(uint8_t preference, Save save, Read read) {
+  uint8_t verified = UINT8_MAX;
+  return save(preference) && read(verified) && verified == preference;
+}
+
 constexpr uint16_t kSchema = 1;
 // Older firmware stops when it encounters a newer ring sector schema.
 constexpr uint16_t kImportedSectorSchema = 2;
@@ -142,6 +152,15 @@ struct Flash {
   virtual bool erase(uint32_t offset) = 0;
 };
 
+inline bool clear_archive_sector(Flash& flash, uint32_t offset, uint8_t* scratch) {
+  if (offset < kOffset || offset >= kEndOffset || offset % kSectorBytes != 0) return false;
+  const auto erased = [&] {
+    return std::all_of(scratch, scratch + kSectorBytes, [](uint8_t byte) { return byte == 0xFF; });
+  };
+  if (!flash.read(offset, scratch, kSectorBytes)) return false;
+  return erased() || (flash.erase(offset) && flash.read(offset, scratch, kSectorBytes) && erased());
+}
+
 struct SectorIndex {
   uint32_t sequence = 0, first_epoch = 0, last_epoch = 0;
   uint8_t used = 0, valid = 0;
@@ -215,6 +234,16 @@ class Ring {
     next_sector_ = active_ == Sectors ? 0 : (active_ + 1) % Sectors;
     healthy_ = true;
     return true;
+  }
+
+  void open_empty(Flash& flash, SectorIndex* index, uint8_t* scratch, uint32_t boot) {
+    *this = {};
+    flash_ = &flash;
+    index_ = index;
+    scratch_ = scratch;
+    boot_ = boot;
+    std::fill_n(index, Sectors, SectorIndex{});
+    healthy_ = true;
   }
 
   bool append(Row row, uint32_t context) {
@@ -511,6 +540,7 @@ class Contexts {
     return true;
   }
   uint32_t revision() const { return revision_; }
+  void invalidate() { ++revision_; }
   uint32_t bind(const void* bytes, size_t size, uint64_t live) {
     if (!size || size > sizeof(Context::bytes)) return 0;
     auto& value = *record_;

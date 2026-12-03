@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.js";
 import { escapeHtml } from "./html.js";
 import { state } from "./state.js";
 
@@ -13,8 +14,8 @@ const focusIdentityAttributes = [
   "aria-label",
 ];
 
-function captureFocusIdentity(element) {
-  if (!element || element === document.body || typeof element.getAttribute !== "function") {
+export function captureFocusIdentity(element) {
+  if (!element || (typeof document !== "undefined" && element === document.body) || typeof element.getAttribute !== "function") {
     return null;
   }
   const attributes = focusIdentityAttributes
@@ -23,7 +24,7 @@ function captureFocusIdentity(element) {
   return attributes.length ? { tagName: element.tagName, attributes } : null;
 }
 
-function findFocusOrigin(root, identity) {
+export function findFocusOrigin(root, identity) {
   if (!root || !identity) {
     return null;
   }
@@ -58,7 +59,7 @@ export function renderModalShell({
   const resolvedModalId = modalId || id;
   const resolvedModalClass = modalClass || className;
   const resolvedBody = bodyMarkup || body;
-  if (!activeModalId && typeof document !== "undefined" && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
+  if (!activeModalId && typeof document !== "undefined" && !document.querySelector?.('[role="dialog"][aria-modal="true"]')) {
     modalFocusOrigin = captureFocusIdentity(document.activeElement);
   }
   const backdropClasses = `oq-helper-modal-backdrop${state.overviewTheme === "dark" ? " oq-helper-modal-backdrop--dark" : ""}${backdropClass ? ` ${backdropClass}` : ""}`;
@@ -92,6 +93,29 @@ export function renderModalShell({
       </section>
     </div>
   `;
+}
+
+export function renderConfirmationModal({
+  id = "system", titleId, kicker, title, copy, warning = "", error = "",
+  closeLabel = t("common.close"), cancelAction = "close-system-modal", confirmAction, confirmLabel,
+  busy = false, busyLabel = "", disabled = false, destructive = true,
+}) {
+  const confirmClass = destructive ? "oq-helper-button--warning" : "oq-helper-button--primary";
+  return renderModalShell({
+    id, titleId, kicker, title,
+    closeAction: cancelAction,
+    closeLabel,
+    sectionAttributes: `data-oq-confirmation aria-describedby="${escapeHtml(titleId)}-description${warning ? ` ${escapeHtml(titleId)}-warning` : ""}"`,
+    body: `
+      <p class="oq-helper-modal-copy" id="${escapeHtml(titleId)}-description">${escapeHtml(copy)}</p>
+      ${warning ? `<p class="oq-settings-action-note oq-settings-action-note--warning" id="${escapeHtml(titleId)}-warning">${escapeHtml(warning)}</p>` : ""}
+      ${error ? `<p class="oq-helper-error" role="alert">${escapeHtml(error)}</p>` : ""}
+    `,
+    actions: `
+      <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="${escapeHtml(cancelAction)}" data-oq-confirm-cancel ${busy ? "disabled" : ""}>${escapeHtml(t("common.cancel"))}</button>
+      <button class="oq-helper-button ${confirmClass}" type="button" data-oq-action="${escapeHtml(confirmAction)}" ${busy || disabled ? "disabled" : ""}>${escapeHtml(busy ? busyLabel : confirmLabel)}</button>
+    `,
+  });
 }
 
 export function syncModalFocus(root) {
