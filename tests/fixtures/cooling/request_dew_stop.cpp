@@ -42,6 +42,7 @@ int oq_curve_request_owner_hp = 0, oq_curve_capacity_mode_code = 0, oq_ph_reques
 int oq_ph_request_reason_code = 0, oq_request_hp1_level = 0, oq_request_hp2_level = 0, oq_curve_regime_code = 0,
     oq_control_mode_code = 5;
 int oq_actuator_hp1_req = 0, oq_actuator_hp2_req = 0, oq_curve_single_owner_hp = 0;
+bool oq_heating_external_support_run = false;
 int oq_manual_hp1_mode_code = 1, oq_manual_hp2_mode_code = 1;
 bool oq_manual_hp_stop_requested = false, oq_manual_hp_mode_allowed = false;
 bool oq_water_temp_hard_trip_active = false, oq_lowflow_fault_active = false, oq_cold_start_hp_blocked = false,
@@ -96,6 +97,9 @@ struct Runtime {
   template <class... T>
   void publish_debug_(T...) {}
   void correct_curve_downshift_(const oq_frequency_runtime::Context&, const std::array<int, 2>&, int&, int&) {}
+  // External heating support never runs in cooling; covered by its own tests.
+  template <class... T>
+  void apply_external_heating_support_(T...) const {}
   // PRODUCTION_METHODS
 };
 void reset(int physical_mode = 1, const char* target = "Cooling") {

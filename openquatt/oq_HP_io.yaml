@@ -43,6 +43,7 @@ esphome:
               static_cast<int>(oq_odu::Variant::UNKNOWN);
           id(${hp_id}_power_input_status_code) =
               static_cast<int>(oq_energy::HpInputPowerStatus::UNKNOWN_VARIANT);
+          id(${hp_id}_power_input).publish_state(0.0f);
           id(${hp_id}_runtime_frequency_snapshot_storage) = {};
           id(${hp_id}_odu_runtime_frequency)->reset_runtime_state();
           id(${hp_id}_odu_settings)->notify_odu_offline();
@@ -58,6 +59,12 @@ esphome:
           id(${hp_id}_generation_variant).publish_state("Unknown");
           id(${hp_id}_customer_model_code).publish_state("Unknown");
       - script.execute: ${hp_id}_detect_odu_generation_once
+
+web_server:
+  http_disabled_buttons:
+    - ${hp_id}_manual_defrost
+  http_disabled_selects:
+    - ${hp_id}_set_working_mode
 
 # ----------------------------
 # MODBUS CONTROLLER
@@ -644,6 +651,16 @@ button:
           then:
             - script.execute: ${hp_id}_detect_odu_generation_once
 
+  - platform: template
+    id: ${hp_id}_manual_defrost
+    name: "${prefix}Manual Defrost"
+    icon: mdi:snowflake-melt
+    entity_category: config
+    disabled_by_default: true
+    on_press:
+      - lambda: |-
+          oq_thermal_actuator_runtime::runtime().request_manual_defrost(${hp_index} == 1, millis());
+
 # ----------------------------
 # SELECT
 # ----------------------------
@@ -658,12 +675,17 @@ select:
     optimistic: false
     lambda: |-
       id(oq_incident_manager).observe_boot_readback(${hp_index}, 3999U, static_cast<float>(x), millis());
+      // A manual defrost request can be echoed by the ODU. Keep the last normal target.
+      if (x == 4 && item->has_state()) return item->current_option().str();
       return {};
     optionsmap:
       "Standby": 0
       "Cooling": 1
       "Heating": 2
+      "Manual defrost request": 4
     write_lambda: |-
+      // Manual defrost requests must use the dedicated actuator and its guards.
+      if (value == 4) return {};
       // Replace a cleared safety stop and publish only the accepted frame's
       // option. SDK optimistic publishing would use the rejected request index.
       bool safety_stop = false;
@@ -672,7 +694,7 @@ select:
         if (!safety_stop) return {};
         value = 0;
       }
-      // Both optionsmaps use the register value as their option index.
+      // Normal mode values are also their option indices.
       if (item->write_single_register(3999U, static_cast<uint16_t>(value)))
         item->publish_state(static_cast<size_t>(value));
       return {};
@@ -1467,7 +1489,14 @@ sensor:
           inputs.pump_relay_running);
       const auto estimate = oq_energy::hp_input_power_for_variant(variant, inputs, v2_fresh);
       id(${hp_id}_power_input_status_code) = static_cast<int>(estimate.status);
+      id(${hp_id}_validated_power_input).publish_state(estimate.validated_watts());
       return estimate.watts;
+
+  - platform: template
+    id: ${hp_id}_validated_power_input
+    internal: true
+    unit_of_measurement: "W"
+    update_interval: never
 
   - platform: template
     id: ${hp_id}_heat_power
@@ -1507,7 +1536,7 @@ sensor:
       const float output = oq_energy_runtime::heating_cop_output(
           oq_sources::${hp_id}, operating, id(${hp_id}_water_in_temp_offset).state,
           id(${hp_id}_water_out_temp_offset).state, id(flow_rate_selected).state, ${oq_water_cp_j_per_kgk});
-      return oq_energy::heating_cop_or_nan(output, id(${hp_id}_power_input).state, 5.0f, operating);
+      return oq_energy::heating_cop_or_nan(output, id(${hp_id}_validated_power_input).state, 5.0f, operating);
 
   - platform: template
     id: ${hp_id}_eer
@@ -1517,7 +1546,7 @@ sensor:
     accuracy_decimals: 2
     update_interval: 10s
     lambda: |-
-      return oq_energy::instant_ratio_or_nan(id(${hp_id}_cooling_power).state, id(${hp_id}_power_input).state, 5.0f);
+      return oq_energy::instant_ratio_or_nan(id(${hp_id}_cooling_power).state, id(${hp_id}_validated_power_input).state, 5.0f);
 
   # Internal raw diagnostic words. We keep these hidden and derive the compact
   # diagnostics we actually use from them instead of exposing dozens of

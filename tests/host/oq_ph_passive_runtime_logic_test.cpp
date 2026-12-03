@@ -512,10 +512,12 @@ void test_duo_defrost_windows_feed_the_thermal_model() {
     const uint32_t phase = second % spacing_s;
     auto input = tick(1000ULL + second * 1000ULL, epoch + second);
     // Eight minutes of defrost and a minute of settling.
-    if (phase < 540U) input.dynamic_snapshot.invalid_reasons = INVALID_DEFROST_OR_OIL_RETURN;
+    if (phase < 540U)
+      input.dynamic_snapshot.invalid_reasons = phase < 510U ? INVALID_COOLING : INVALID_DEFROST_OR_OIL_RETURN;
     tick_passive_runtime(standard, input);
     input.defrost_active = phase < 480U;
     tick_passive_runtime(adaptive, input);
+    assert((adaptive.thermal_defrost_epoch_s != 0) == (phase < 1440U));
     if (phase == 540U) {
       assert(adaptive.thermal_accumulator.active);
       assert(thermal_collection_config(adaptive).target_duration_ms == 900000U);
@@ -543,6 +545,7 @@ void test_two_recovery_intervals_are_short_and_share_endpoints() {
   defrost.defrost_active = true;
   tick_passive_runtime(state, defrost);
   assert(!state.thermal_accumulator.active);
+  assert(state.thermal_defrost_epoch_s == epoch);
   uint32_t accepted = 0;
   for (uint32_t second = 10; second <= 3610; second += 10) {
     const auto input = tick(1000ULL + second * 1000ULL, epoch + second);
@@ -560,12 +563,47 @@ void test_two_recovery_intervals_are_short_and_share_endpoints() {
   interruption.dynamic_snapshot.invalid_reasons = INVALID_DEFROST_OR_OIL_RETURN;
   tick_passive_runtime(state, interruption);  // Oil return cannot grant a short interval.
   assert(thermal_collection_config(state).target_duration_ms == 1800000U);
+  assert(state.thermal_defrost_epoch_s == 0);
   auto second_defrost = tick(3631000, epoch + 3630);
   second_defrost.defrost_active = true;
   tick_passive_runtime(state, second_defrost);
   assert(thermal_collection_config(state).target_duration_ms == 900000U);
-  pause_passive_runtime(state, 3641000);
+  auto resumed = tick(3641000, epoch + 3640);
+  tick_passive_runtime(state, resumed);
+  assert(state.thermal_accumulator.active && state.thermal_defrost_epoch_s == epoch + 3630);
+  auto stale = tick(3651000, epoch + 3650);
+  stale.dynamic_snapshot.invalid_reasons = INVALID_SOURCE_STALE;
+  tick_passive_runtime(state, stale);
+  assert(!state.thermal_accumulator.active && state.thermal_defrost_epoch_s == 0);
+  auto fresh = tick(3661000, epoch + 3660);
+  tick_passive_runtime(state, fresh);
+  assert(state.thermal_accumulator.active && state.thermal_defrost_epoch_s == 0);
+  assert(thermal_collection_config(state).target_duration_ms == 900000U);
+  auto next_defrost = tick(3671000, epoch + 3670);
+  next_defrost.defrost_active = true;
+  tick_passive_runtime(state, next_defrost);
+  assert(state.thermal_defrost_epoch_s == epoch + 3670);
+  pause_passive_runtime(state, 3681000);
   assert(thermal_collection_config(state).target_duration_ms == 1800000U);
+  assert(state.thermal_defrost_epoch_s == 0);
+}
+
+void test_defrost_cause_expires_if_no_new_window_starts() {
+  PassiveRuntimeStorage state;
+  initialize_passive_runtime(state, context(), config(), true);
+  constexpr uint32_t epoch = 20000U * 86400U;
+  auto defrost = tick(1000, epoch);
+  defrost.defrost_active = true;
+  tick_passive_runtime(state, defrost);
+  for (uint32_t second = 10; second <= kThermalDefrostSettlingSeconds; second += 10) {
+    auto input = tick(1000ULL + second * 1000ULL, epoch + second);
+    input.dynamic_snapshot.invalid_reasons = INVALID_COOLING;
+    tick_passive_runtime(state, input);
+    assert(!state.thermal_accumulator.active && state.thermal_defrost_epoch_s == epoch);
+  }
+  constexpr uint32_t next_sample_s = kThermalDefrostSettlingSeconds + 10U;
+  tick_passive_runtime(state, tick(1000ULL + next_sample_s * 1000ULL, epoch + next_sample_s));
+  assert(state.thermal_accumulator.active && state.thermal_defrost_epoch_s == 0);
 }
 
 }  // namespace
@@ -591,4 +629,5 @@ int main() {
   test_forecast_can_use_ready_model_during_daily_stop_hold();
   test_duo_defrost_windows_feed_the_thermal_model();
   test_two_recovery_intervals_are_short_and_share_endpoints();
+  test_defrost_cause_expires_if_no_new_window_starts();
 }

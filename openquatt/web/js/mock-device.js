@@ -2114,9 +2114,15 @@
     setEntity("select", "CM Override", {
       value: "Auto",
       state: "Auto",
-      option: ["Auto", "Force CM0", "Force CM1", "Force CM98"],
+      option: [
+        "Auto", "Force CM0", "Force CM1", "Force CM98",
+        "Force CM0 (10 min)", "Force CM1 (10 min)", "Force CM98 (10 min)",
+        "Force CM0 (2 h)", "Force CM1 (2 h)", "Force CM98 (2 h)",
+        "Force CM0 (until Auto)", "Force CM1 (until Auto)", "Force CM98 (until Auto)",
+      ],
     });
     setEntity("switch", "OpenQuatt Enabled", { value: true, state: true });
+    setEntity("switch", "Power House - Defrost recovery", { value: false, state: "OFF" });
     setEntity("switch", "Power House run extension enabled", { value: true, state: true });
     setEntity("switch", "Controlled warmup enabled", { value: false, state: false });
     setEntity("binary_sensor", "Controlled warmup active", { value: false, state: false });
@@ -3836,9 +3842,12 @@
       setNumber("Room Temperature (Selected)", limited ? wave(24.8, 0.08) : wave(24.2, 0.08), "°C");
       setNumber("Room Setpoint (Selected)", 23.0, "°C");
       setNumber("Water Supply Temp (Selected)", limited ? wave(20.8, 0.18) : wave(19.6, 0.2), "°C");
-      setNumber("HP1 - Power Input", single ? (limited ? wave(305, 14) : wave(448, 18)) : 5.4, "W");
+      const hp1Power = single ? (limited ? wave(305, 14) : wave(448, 18)) : 5.4;
+      const hp1Cooling = single ? (limited ? wave(1020, 70) : wave(1710, 90)) : 0;
+      setNumber("HP1 - Power Input", hp1Power, "W");
       setNumber("HP1 - Heat Power", 0, "W");
-      setNumber("HP1 - Cooling Power", single ? (limited ? wave(1020, 70) : wave(1710, 90)) : 0, "W");
+      setNumber("HP1 - Cooling Power", hp1Cooling, "W");
+      setNumber("HP1 - EER", hp1Cooling / hp1Power);
       setNumber("HP1 - COP", single ? Number(((limited ? 3.3 : 3.82) + Math.sin(t + 0.3) * 0.08).toFixed(2)) : 0);
       setNumber("HP1 - Compressor frequency", single ? (limited ? waveInt(25, 2, 0.3) : waveInt(33, 2, 0.3)) : 0, "Hz");
       setNumber("HP1 compressor level", single ? 4 : 0, "");
@@ -3859,9 +3868,12 @@
         setBinary("HP1 - 4-Way valve", true);
       }
       if (!single) {
-        setNumber("HP2 - Power Input", limited ? wave(305, 14, 0.3) : wave(448, 18, 0.3), "W");
+        const hp2Power = limited ? wave(305, 14, 0.3) : wave(448, 18, 0.3);
+        const hp2Cooling = limited ? wave(1020, 70, 0.3) : wave(1710, 90, 0.3);
+        setNumber("HP2 - Power Input", hp2Power, "W");
         setNumber("HP2 - Heat Power", 0, "W");
-        setNumber("HP2 - Cooling Power", limited ? wave(1020, 70, 0.3) : wave(1710, 90, 0.3), "W");
+        setNumber("HP2 - Cooling Power", hp2Cooling, "W");
+        setNumber("HP2 - EER", hp2Cooling / hp2Power);
         setNumber("HP2 - COP", Number(((limited ? 3.3 : 3.82) + Math.sin(t + 0.3) * 0.08).toFixed(2)));
         setNumber("HP2 - Compressor frequency", limited ? waveInt(25, 2, 0.3) : waveInt(33, 2, 0.3), "Hz");
         setNumber("HP2 compressor level", 4, "");
@@ -4102,7 +4114,7 @@
         "Force CM1": "CM1 - Circulation (override)",
         "Force CM98": "CM98 - Frost circulation (override)",
       };
-      setText("text_sensor", "Control Mode (Label)", labels[override] || override);
+      setText("text_sensor", "Control Mode (Label)", labels[override.split(" (", 1)[0]] || override);
     }
 
     syncOverviewTelemetry(single);
@@ -4295,7 +4307,7 @@
       return;
     }
     entity.value = Boolean(enabled);
-    entity.state = Boolean(enabled);
+    entity.state = name === "Power House - Defrost recovery" ? (enabled ? "ON" : "OFF") : Boolean(enabled);
     if (name === "Usage statistics") {
       setEntity("binary_sensor", "Usage statistics choice configured", { value: true, state: true });
     }

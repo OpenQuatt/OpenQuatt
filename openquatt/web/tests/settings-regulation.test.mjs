@@ -13,8 +13,10 @@ globalThis.window = {
 };
 
 const { state } = await import("../js/src/core/state.js");
+const { getControlModeOverrideChoices } = await import("../js/src/core/control-mode-override.js");
+const { ENTITY_DEFS, SETTINGS_BACKUP_KEYS } = await import("../js/src/core/config.js");
 const { commitSelect, disableRange, getNumberRangeError, getNumberSettingValidationError } = await import("../js/src/core/entity-write-actions.js");
-const { SETTINGS_GROUP_KEY_MAP, getSettingsGroupHydrationKeys, getSettingsRefreshKeys } = await import("../js/src/core/entity-sync.js");
+const { SETTINGS_GROUP_KEY_MAP, getSettingsGroupHydrationKeys, getSettingsRefreshKeys, refreshEntities } = await import("../js/src/core/entity-sync.js");
 const { handleSystemAction } = await import("../js/src/features/system-actions.js");
 const { renderControlModeOverrideBanner, renderSystemModal } = await import("../js/src/features/header-status.js");
 const { migrateLegacySettingsBackupSettings } = await import("../js/src/core/settings-backup-domain.js");
@@ -26,6 +28,7 @@ const {
   renderPowerHouseBaseFields,
   renderSettingsHeatPumpLimiterCard,
   renderSettingsFlowSection,
+  renderSettingsHeatingSection,
 } = await import("../js/src/settings/heating.js");
 const { renderSettingsSilentSection, renderSilentSettingsGrid } = await import("../js/src/settings/silent.js");
 const {
@@ -61,6 +64,9 @@ function resetSettingsState(entities = {}) {
   state.controlNotice = "";
   state.systemModal = "";
   state.pendingControlModeOverride = "";
+  state.pendingControlModeOverrideChoice = "";
+  state.unconfirmedControlModeOverride = "";
+  state.controlModeOverrideBusy = false;
 }
 
 test("rechtstreeks openen van comfortinstellingen haalt het gekozen setpoint op", () => {
@@ -80,6 +86,33 @@ test("Power House toont de instelbare koude referentie met Quatt-standaard", () 
   assert.match(markup, /Bij Quatt is -10 °C de standaard/);
   assert.match(markup, /Nominaal woningvermogen/);
   assert.match(markup, /bij de koude referentietemperatuur hierboven/);
+});
+
+test("ontdooiherstel toont de echte firmwarestand in Power House en blijft optioneel", () => {
+  const key = "phDefrostRecoveryEnabled";
+  assert.deepEqual(ENTITY_DEFS[key], { domain: "switch", name: "Power House - Defrost recovery", optional: true });
+  assert.ok(getSettingsGroupHydrationKeys("heating").includes(key));
+  assert.ok(getSettingsRefreshKeys().includes(key));
+  assert.ok(SETTINGS_BACKUP_KEYS.includes(key));
+
+  const entities = (value, strategy = "Power House") => ({
+    strategy: { value: strategy },
+    [key]: { value, state: value ? "ON" : "OFF" },
+  });
+  resetSettingsState();
+  assert.doesNotMatch(renderSettingsHeatingSection(), /data-control-key="phDefrostRecoveryEnabled"/);
+
+  resetSettingsState(entities(false));
+  assert.match(renderSettingsHeatingSection(), /Warmte inhalen na ontdooien/);
+  assert.doesNotMatch(renderPowerHouseBaseFields(), /data-control-key="phDefrostRecoveryEnabled"/);
+  assert.match(renderSettingsHeatingSection(),
+    /data-control-key="phDefrostRecoveryEnabled"\s+data-control-state="on"[\s\S]*?aria-checked="false"/);
+
+  resetSettingsState(entities(true));
+  assert.match(renderSettingsHeatingSection(),
+    /data-control-key="phDefrostRecoveryEnabled"\s+data-control-state="off"[\s\S]*?aria-checked="true"/);
+  resetSettingsState(entities(true, "Water Temperature Control (heating curve)"));
+  assert.doesNotMatch(renderSettingsHeatingSection(), /data-control-key="phDefrostRecoveryEnabled"/);
 });
 
 test("specialistische PID-instellingen staan standaard ingeklapt onder Geavanceerd", () => {
@@ -1030,6 +1063,89 @@ test("failed Single runtime-reset keeps the modal open and re-enables confirmati
   }
 });
 
+test("Force CM firmware, web UI and mock agree on the option values and firmware order", async () => {
+  const yaml = await readFile(new URL("../../oq_supervisory_controlmode.yaml", import.meta.url), "utf8");
+  const optionBlock = yaml.split('name: "CM Override"')[1].split("initial_option: Auto")[0];
+  const options = [...optionBlock.matchAll(/^      - (.+)$/gm)].map(([, value]) => value);
+  const modes = ["Force CM0", "Force CM1", "Force CM98"];
+  const expected = ["Auto", ...["", " (10 min)", " (2 h)", " (until Auto)"].flatMap(suffix => modes.map(mode => mode + suffix))];
+  assert.deepEqual(options, expected);
+  const mockOptionBlock = mockDeviceSource.split('setEntity("select", "CM Override", {')[1].split("});")[0];
+  const mockOptions = [...mockOptionBlock.split("option: [")[1].matchAll(/"([^"]+)"/g)].map(([, value]) => value);
+  assert.deepEqual(mockOptions, expected);
+  assert.deepEqual(
+    modes.flatMap(mode => getControlModeOverrideChoices(mode, { option: options }).map(({ value }) => value)).sort(),
+    expected.slice(1).sort(),
+  );
+});
+
+test("Force CM shows the advertised durations and updates the active choice with one write", async () => {
+  const entity = {
+    value: "Auto",
+    option: ["Auto", "Force CM0", "Force CM0 (10 min)", "Force CM0 (2 h)", "Force CM0 (until Auto)"],
+  };
+  resetSettingsState({ controlModeOverride: entity });
+  const requests = [];
+  const originalFetch = globalThis.fetch;
+  const button = { dataset: { controlModeOption: "Force CM0" } };
+  const manual = "Force CM0 (until Auto)";
+  let readCount = 0;
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes("CM%20Override")) requests.push([String(url), options.method || "GET"]);
+    if (options.method === "POST") return { ok: true };
+    const value = readCount++ === 0 ? "Auto" : manual;
+    return { ok: true, json: async () => ({ value, state: value }) };
+  };
+  try {
+    handleSystemAction("open-control-mode-override-confirm", button);
+    for (const locale of ["nl", "en"]) {
+      setLocale(locale);
+      const markup = renderSystemModal();
+      assert.match(markup, /value="Force CM0" selected/);
+      assert.ok(markup.includes(t("header.backToAuto")));
+      for (const duration of [10, 30, 120, "Manual"]) {
+        assert.ok(markup.includes(t(`settingsService.overrideDuration${duration}`)));
+      }
+    }
+
+    state.pendingControlModeOverrideChoice = manual;
+    assert.match(renderSystemModal(), /value="Force CM0 \(until Auto\)" selected/);
+    handleSystemAction("confirm-control-mode-override", {});
+    handleSystemAction("confirm-control-mode-override", {});
+    assert.equal(state.entities.controlModeOverride.value, "Auto");
+    assert.equal(requests.filter(([, method]) => method === "POST").length, 1);
+    assert.equal(new URL(requests[0][0], "http://localhost").searchParams.get("option"), manual);
+    for (let attempt = 0; state.controlModeOverrideBusy && attempt < 100; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(state.entities.controlModeOverride.value, manual);
+    assert.match(renderControlModeOverrideBanner(), /No time limit/);
+    assert.match(renderSettingsControlModeOverridePanel(), /Change duration/);
+    handleSystemAction("open-control-mode-override-confirm", button);
+    assert.match(renderSystemModal(), /value="Force CM0 \(until Auto\)" selected/);
+    assert.match(renderSystemModal(), /data-oq-action="confirm-control-mode-override" disabled/);
+    setLocale("nl");
+    assert.match(renderControlModeOverrideBanner(), /Zonder eindtijd/);
+  } finally {
+    handleSystemAction("close-system-modal", {});
+    globalThis.fetch = originalFetch;
+    setLocale("nl");
+  }
+});
+
+test("Force CM keeps the fixed timer on old firmware and rejects unavailable durations", () => {
+  resetSettingsState({ controlModeOverride: { value: "Auto", option: ["Auto", "Force CM0"] } });
+  handleSystemAction("open-control-mode-override-confirm", { dataset: { controlModeOption: "Force CM0" } });
+  assert.doesNotMatch(renderSystemModal(), /data-oq-control-mode-duration/);
+  assert.match(renderSystemModal(), /30 minuten/);
+  state.pendingControlModeOverrideChoice = "Force CM0 (until Auto)";
+  handleSystemAction("confirm-control-mode-override", {});
+  assert.equal(state.systemModal, "control-mode-override-confirm");
+  assert.equal(state.busyAction, "");
+  assert.match(renderSystemModal(), /data-oq-action="confirm-control-mode-override" disabled/);
+  handleSystemAction("close-system-modal", {});
+});
+
 test("CM-override wordt pas actief na bevestiging door de controller", async () => {
   resetSettingsState({
     controlModeOverride: {
@@ -1061,6 +1177,195 @@ test("CM-override wordt pas actief na bevestiging door de controller", async () 
     assert.ok(requests.length >= 2);
     assert.equal(requests[0].method, "POST");
     assert.equal(requests[1].method, "GET");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+for (const postAcknowledged of [true, false]) {
+  test(`CM-override houdt Auto bereikbaar na verloren readback (${postAcknowledged ? "met" : "zonder"} POST-antwoord)`, async () => {
+    const option = "Force CM0 (until Auto)";
+    resetSettingsState({ controlModeOverride: { value: "Auto", option: ["Auto", "Force CM0", option] } });
+    const originalFetch = globalThis.fetch;
+    const writes = [];
+    let controller = "Auto";
+    let readsAvailable = false;
+    globalThis.fetch = async (url, options = {}) => {
+      if (options.method === "POST") {
+        controller = new URL(url, "http://localhost").searchParams.get("option");
+        writes.push(controller);
+        if (!postAcknowledged && writes.length === 1) throw new TypeError("response lost");
+        return { ok: true };
+      }
+      return readsAvailable ? { ok: true, json: async () => ({ value: controller }) } : { ok: false, status: 503 };
+    };
+    try {
+      assert.equal(await commitSelect("controlModeOverride", option), false);
+      assert.equal(state.entities.controlModeOverride.value, "Auto");
+      assert.equal(state.unconfirmedControlModeOverride, option);
+      assert.deepEqual(writes, [option]);
+      assert.match(renderControlModeOverrideBanner(), /Testmodus nog niet bevestigd/);
+      assert.doesNotMatch(renderControlModeOverrideBanner(), /Testmodus actief/);
+      assert.match(renderSettingsControlModeOverridePanel(), /data-oq-action="clear-control-mode-override"/);
+
+      readsAvailable = true;
+      assert.equal(await commitSelect("controlModeOverride", "Auto"), true);
+      assert.deepEqual(writes, [option, "Auto"]);
+      assert.equal(renderControlModeOverrideBanner(), "");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+}
+
+test("Terug naar Auto blijft beschikbaar tijdens een andere schrijfactie", async () => {
+  const option = "Force CM0 (until Auto)";
+  resetSettingsState({ controlModeOverride: { value: option, option: ["Auto", "Force CM0", option] } });
+  state.busyAction = "save-anotherSetting";
+  const originalFetch = globalThis.fetch;
+  const writes = [];
+  globalThis.fetch = async (url, options = {}) => {
+    if (options.method === "POST") {
+      writes.push(new URL(url, "http://localhost").searchParams.get("option"));
+      return { ok: true };
+    }
+    return { ok: true, json: async () => ({ value: "Auto" }) };
+  };
+  try {
+    assert.doesNotMatch(renderControlModeOverrideBanner(), /<button[^>]+disabled/);
+    assert.doesNotMatch(renderSettingsControlModeOverridePanel(), /data-oq-action="clear-control-mode-override"[^>]+disabled/);
+    assert.equal(handleSystemAction("clear-control-mode-override", {}), true);
+    assert.equal(state.controlModeOverrideBusy, true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(writes, ["Auto"]);
+    assert.equal(state.entities.controlModeOverride.value, "Auto");
+    assert.equal(state.controlModeOverrideBusy, false);
+    assert.equal(state.busyAction, "save-anotherSetting");
+  } finally {
+    state.busyAction = "";
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("CM-override herleest na antwoordverlies en negeert de oude achtergrondrespons", async () => {
+  const option = "Force CM0 (until Auto)";
+  resetSettingsState({ controlModeOverride: { value: "Auto", option: ["Auto", "Force CM0", option] } });
+  const originalFetch = globalThis.fetch;
+  let releaseBulk;
+  let bulkStarted;
+  const requested = new Promise(resolve => { bulkStarted = resolve; });
+  const olderBulk = new Promise(resolve => { releaseBulk = resolve; });
+  let posts = 0;
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes("/select/CM%20Override")) {
+      if (options.method === "POST") {
+        posts += 1;
+        throw new TypeError("response lost");
+      }
+      return { ok: true, json: async () => ({ value: option }) };
+    }
+    bulkStarted();
+    return olderBulk;
+  };
+  const poll = refreshEntities(["controlModeOverride"]);
+  const respond = value => ({ ok: true, json: async () => ({ entities: { controlModeOverride: { value, state: value } }, missing: [] }) });
+  try {
+    await requested;
+    assert.equal(await commitSelect("controlModeOverride", option), true);
+    releaseBulk(respond("Auto"));
+    await poll;
+    assert.equal(state.entities.controlModeOverride.value, option);
+    assert.equal(state.unconfirmedControlModeOverride, "");
+    assert.match(renderControlModeOverrideBanner(), /Testmodus actief/);
+    assert.equal(posts, 1);
+    state.unconfirmedControlModeOverride = "Auto";
+    globalThis.fetch = async () => respond("Auto");
+    await refreshEntities(["controlModeOverride"]);
+    assert.equal(state.unconfirmedControlModeOverride, "");
+    assert.equal(renderControlModeOverrideBanner(), "");
+  } finally {
+    releaseBulk(respond("Auto"));
+    await poll;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Een oudere CM-poll kan een latere bevestiging na antwoordverlies niet overschrijven", async () => {
+  const option = "Force CM0 (until Auto)";
+  resetSettingsState({ controlModeOverride: { value: "Auto", option: ["Auto", "Force CM0", option] } });
+  state.unconfirmedControlModeOverride = option;
+  const originalFetch = globalThis.fetch;
+  const pending = [];
+  globalThis.fetch = () => new Promise(resolve => pending.push(resolve));
+  const resolveValue = (index, value) => pending[index]({
+    ok: true, json: async () => ({ entities: { controlModeOverride: { state: value } }, missing: [] }),
+  });
+  const older = refreshEntities(["controlModeOverride"]);
+  const newer = refreshEntities(["controlModeOverride"]);
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(pending.length, 2);
+    resolveValue(1, option);
+    await newer;
+    resolveValue(0, "Auto");
+    await older;
+    assert.equal(state.entities.controlModeOverride.value, option);
+    assert.equal(state.unconfirmedControlModeOverride, "");
+    assert.match(renderControlModeOverrideBanner(), /data-oq-action="clear-control-mode-override"/);
+  } finally {
+    for (const resolve of pending) resolve({ ok: false, status: 503 });
+    await Promise.all([older, newer]);
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Een verse CM-status heft onzekerheid op, ook bij een andere stand", async () => {
+  const requested = "Force CM1 (10 min)";
+  const choices = ["Auto", "Force CM1", "Force CM98", requested];
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const [previous, actual] of [["Auto", "Auto"], [requested, "Auto"], ["Auto", "Force CM98"]]) {
+      resetSettingsState({ controlModeOverride: { value: previous, option: choices } });
+      state.unconfirmedControlModeOverride = requested;
+      let received = "";
+      globalThis.fetch = async () => ({
+        ok: true, json: async () => ({ entities: { controlModeOverride: { state: received } }, missing: [] }),
+      });
+
+      await refreshEntities(["controlModeOverride"]);
+      assert.equal(state.unconfirmedControlModeOverride, requested);
+
+      received = actual;
+      await refreshEntities(["controlModeOverride"]);
+      assert.equal(state.entities.controlModeOverride.value, actual);
+      assert.equal(state.unconfirmedControlModeOverride, "");
+      if (actual === "Auto") assert.equal(renderControlModeOverrideBanner(), "");
+      else assert.match(renderControlModeOverrideBanner(), /Testmodus actief/);
+
+      handleSystemAction("open-control-mode-override-confirm", { dataset: { controlModeOption: "Force CM1" } });
+      assert.equal(state.systemModal, "control-mode-override-confirm");
+      handleSystemAction("close-system-modal", {});
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Een expliciet geweigerde CM-override laat de bevestigde toestand staan", async () => {
+  const option = "Force CM0 (until Auto)";
+  resetSettingsState({ controlModeOverride: { value: "Auto", option: ["Auto", "Force CM0", option] } });
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (_url, { method = "GET" } = {}) => {
+    requests.push(method);
+    return { ok: false, status: 403 };
+  };
+  try {
+    assert.equal(await commitSelect("controlModeOverride", option), false);
+    assert.deepEqual(requests, ["POST"]);
+    assert.equal(state.entities.controlModeOverride.value, "Auto");
+    assert.equal(state.unconfirmedControlModeOverride, "");
+    assert.equal(renderControlModeOverrideBanner(), "");
   } finally {
     globalThis.fetch = originalFetch;
   }

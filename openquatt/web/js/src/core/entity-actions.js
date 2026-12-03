@@ -2,6 +2,7 @@ import { formatFrequencyRangeLabel, getFrequencyExclusionModel, getFrequencyExcl
 import { handleWeatherChartFocus, handleWeatherChartKeyDown, handleWeatherChartPointer } from "../settings/weather-forecast.js";
 import { handlePerformanceTelemetryPromptAction, handlePerformanceTelemetryPromptKeyDown } from "../features/performance-telemetry-prompt.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
+import { getControlModeOverrideChoices } from "./control-mode-override.js";
 import { hasEntity } from "./app-shared.js";
 import { ENTITY_DEFS } from "./config.js";
 import { refreshEntities } from "./entity-sync.js";
@@ -25,6 +26,7 @@ import { updateFirmwareState, updateEnergyHistoryState } from "./feature-state.j
 import { getFirmwareLatestVersion, getFirmwareTestAssetUrls, getFirmwareTestPrNumber, getFirmwareTestTargetModel, resetFirmwareManualUploadSelection, resetFirmwareTestSelection } from "../features/firmware-update.js";
 import { handleMqttAction, syncMqttDraftFromInput } from "../features/mqtt-actions.js";
 import { setLocale, t } from "../i18n/index.js";
+import { updateChillPairingDraft } from "../features/chill-pairing.js";
 import { handleOduEepromDumpAction } from "../features/odu-eeprom-dump.js";
 import { handleOduDefrostAction, updateOduDefrostDraft } from "../features/odu-defrost.js";
 import { handleOduRuntimeFrequencyAction, handleOduRuntimeFrequencyInputKeyDown, updateOduRuntimeFrequencyDraft } from "../features/odu-runtime-frequency.js";
@@ -214,6 +216,11 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleInput(event) {
+    if (event.target.dataset.oqChillPairingField) {
+      // Pairing drafts live in state so a live re-render keeps what was typed.
+      updateChillPairingDraft(event.target.dataset.oqChillPairingField, event.target.value);
+      return;
+    }
     if (event.target.dataset.oqCurvePointInput) {
       updateCurvePointDraft(event.target.dataset.oqCurvePointInput, event.target.value);
       return;
@@ -466,6 +473,18 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleChange(event) {
+    if (event.target.dataset.oqControlModeDuration !== undefined) {
+      const choice = event.target.value;
+      state.pendingControlModeOverrideChoice = choice;
+      const button = event.target.closest("[data-oq-modal]")?.querySelector('[data-oq-action="confirm-control-mode-override"]');
+      if (button) {
+        const choices = getControlModeOverrideChoices(state.pendingControlModeOverride, state.entities.controlModeOverride);
+        button.disabled = state.controlModeOverrideBusy || Boolean(state.unconfirmedControlModeOverride)
+          || choice === getEntityValue("controlModeOverride")
+          || !choices.some(({ value }) => value === choice);
+      }
+      return;
+    }
     if (event.target.matches?.("[data-oq-house-capacity-supply]")) {
       changeHouseCapacitySupply(event.target);
       return;

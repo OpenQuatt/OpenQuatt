@@ -328,6 +328,11 @@ class WebServer final : public Component, public AsyncWebHandler {
   static void switch_all_json_generator(WebServer* web_server, void* source, json::JsonBuilder& builder);
 #endif
 
+#ifdef USE_WEBSERVER_HTTP_DISABLED_CONTROLS
+  // Codegen fills these slots before the web server starts accepting requests.
+  void set_http_disabled_control(size_t index, EntityBase* control) { this->http_disabled_controls_[index] = control; }
+#endif
+
 #ifdef USE_BUTTON
   /// Handle a button request under '/button/<id>/press'.
   void handle_button_request(AsyncWebServerRequest* request, const UrlMatch& match);
@@ -550,6 +555,9 @@ class WebServer final : public Component, public AsyncWebHandler {
  protected:
   // Declared here so it packs into the padding after include_internal_
   bool expose_log_{true};
+#ifdef USE_WEBSERVER_HTTP_DISABLED_CONTROLS
+  EntityBase* http_disabled_controls_[USE_WEBSERVER_HTTP_DISABLED_CONTROLS]{};
+#endif
 
   void add_sorting_info_(JsonObject& root, EntityBase* entity);
 

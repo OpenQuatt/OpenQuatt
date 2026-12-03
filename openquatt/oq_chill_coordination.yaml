@@ -1,0 +1,641 @@
+# ==============================================================================
+# OpenQuatt - Chill Coordination
+# ==============================================================================
+#
+# Goal:
+#   Coordinate one or more external Quatt Chill room units that share the
+#   central-heating water loop with the heat pump(s). A Chill cools or heats its
+#   room and uses the loop as heat sink/source: cooling rejects room heat into the
+#   loop, heating extracts heat from it. OpenQuatt stays the master
+#   and owns the single system mode; this package reads OpenQuatt's published
+#   mode/demand, decides each Chill's command with oq_chill::coordinate_one(),
+#   and exposes the result as entities. It never writes the system mode; the only
+#   values it feeds back are the cooling and heating support requests.
+#
+# Scope:
+#   - Supports multiple Chills (slot 1..N); every unit has its own config/status.
+#   - Interlock: a Chill never cools while the loop heats or the house asks for heat
+#     (heating has priority), and never heats while the loop cools.
+#   - AUTO lets a Chill cool on its own room thermostat whenever the heat pump(s) can
+#     carry its heat away (cooling enabled, safety floor known). A Chill that cools
+#     with its compressor on raises a cooling support request
+#     (oq_cooling_external_support_request), which enters the regular cooling path:
+#     every cooling permission, the dew-point guard and the flow protection still apply.
+#   - A Chill set to heat draws heat from the loop. Heating support
+#     (oq_heating_support_logic.h) then keeps the loop warm enough: it drives the heat
+#     pump(s) through the regular heating path (oq_heating_external_support_request),
+#     never the boiler. Cooling and heating support exclude each other; whichever runs
+#     first holds the loop until it is released.
+#   - Fail closed: a unit stays off unless enabled, linked and fault-free, and the
+#     loop is inside its limit for the wanted mode (cooling stops when the loop is too
+#     warm, heating when it is too cold). Flow is the Chill's own start condition:
+#     its pump only runs once the unit is active.
+#   - Decision logic lives in includes/control/oq_chill_coordination_logic.h.
+#   - Per-unit status (link, flow, fault, water-out/-in, reported mode) is read-only and
+#     published by the Chill link (oq_chill_transport.yaml); command outputs are
+#     published here for the link to deliver. No Chill Modbus semantics here.
+# ==============================================================================
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          // Setpoints restored from flash may predate the current ranges: pull them back in.
+          for (auto *setpoint : {id(oq_chill_setpoint_1), id(oq_chill_setpoint_2)}) {
+            const float min_value = setpoint->traits.get_min_value();
+            const float max_value = setpoint->traits.get_max_value();
+            const float value = setpoint->state;
+            if (value < min_value || value > max_value)
+              setpoint->make_call().set_value(value < min_value ? min_value : max_value).perform();
+          }
+
+switch:
+  # --- Master + per-unit configuration (persisted) ---
+  - platform: template
+    id: oq_chill_support_enabled
+    name: "Chill-ondersteuning"
+    icon: "mdi:snowflake-thermometer"
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+
+  - platform: template
+    id: oq_chill_enabled_1
+    name: "Chill 1 ingeschakeld"
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+  - platform: template
+    id: oq_chill_heat_assist_1
+    name: "Chill 1 verwarmen-assist"
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+  # Set by the commissioning wizard in the web app; pairing a controller clears it. Without
+  # it OpenQuatt keeps the unit off. Defaults on so units paired before the wizard existed
+  # keep running.
+  - platform: template
+    id: oq_chill_commissioned_1
+    name: "Chill 1 in bedrijf gesteld"
+    restore_mode: RESTORE_DEFAULT_ON
+    optimistic: true
+  - platform: template
+    id: oq_chill_enabled_2
+    name: "Chill 2 ingeschakeld"
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+  - platform: template
+    id: oq_chill_heat_assist_2
+    name: "Chill 2 verwarmen-assist"
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+  - platform: template
+    id: oq_chill_commissioned_2
+    name: "Chill 2 in bedrijf gesteld"
+    restore_mode: RESTORE_DEFAULT_ON
+    optimistic: true
+
+select:
+  # Per-unit override: auto follows OpenQuatt; uit/koelen/verwarmen force the unit
+  # (still subject to the interlock and the loop-temperature limits).
+  - platform: template
+    id: oq_chill_manual_mode_1
+    name: "Chill 1 handmatige modus"
+    icon: "mdi:hand-back-right"
+    optimistic: true
+    restore_value: true
+    options:
+      - "auto"
+      - "uit"
+      - "koelen"
+      - "verwarmen"
+    initial_option: "auto"
+  - platform: template
+    id: oq_chill_manual_mode_2
+    name: "Chill 2 handmatige modus"
+    icon: "mdi:hand-back-right"
+    optimistic: true
+    restore_value: true
+    options:
+      - "auto"
+      - "uit"
+      - "koelen"
+      - "verwarmen"
+    initial_option: "auto"
+  # Fan preset per unit, sent with every command that switches the unit on (like the
+  # Quatt app's low / medium / high). The controller maps it onto the unit.
+  - platform: template
+    id: oq_chill_fan_mode_1
+    name: "Chill 1 ventilatorstand"
+    icon: "mdi:fan"
+    optimistic: true
+    restore_value: true
+    options:
+      - "laag"
+      - "normaal"
+      - "hoog"
+    initial_option: "normaal"
+  - platform: template
+    id: oq_chill_fan_mode_2
+    name: "Chill 2 ventilatorstand"
+    icon: "mdi:fan"
+    optimistic: true
+    restore_value: true
+    options:
+      - "laag"
+      - "normaal"
+      - "hoog"
+    initial_option: "normaal"
+
+number:
+  # --- Per-unit configuration (persisted) ---
+  # One target temperature per unit, like the Quatt app: it applies to cooling and
+  # heating alike; the controller writes it to the target of whichever mode runs.
+  - platform: template
+    id: oq_chill_setpoint_1
+    name: "Chill 1 doeltemperatuur"
+    unit_of_measurement: "°C"
+    min_value: 16
+    max_value: 31
+    step: 0.5
+    restore_value: true
+    initial_value: 18
+    optimistic: true
+  - platform: template
+    id: oq_chill_water_min_1
+    name: "Chill 1 watergrens verwarmen"
+    unit_of_measurement: "°C"
+    min_value: 5
+    max_value: 25
+    step: 0.5
+    restore_value: true
+    initial_value: 15
+    optimistic: true
+  - platform: template
+    id: oq_chill_water_max_1
+    name: "Chill 1 watergrens koelen"
+    unit_of_measurement: "°C"
+    min_value: 25
+    max_value: 45
+    step: 0.5
+    restore_value: true
+    initial_value: 35
+    optimistic: true
+  # One target temperature per unit, like the Quatt app: it applies to cooling and
+  # heating alike; the controller writes it to the target of whichever mode runs.
+  - platform: template
+    id: oq_chill_setpoint_2
+    name: "Chill 2 doeltemperatuur"
+    unit_of_measurement: "°C"
+    min_value: 16
+    max_value: 31
+    step: 0.5
+    restore_value: true
+    initial_value: 18
+    optimistic: true
+  - platform: template
+    id: oq_chill_water_min_2
+    name: "Chill 2 watergrens verwarmen"
+    unit_of_measurement: "°C"
+    min_value: 5
+    max_value: 25
+    step: 0.5
+    restore_value: true
+    initial_value: 15
+    optimistic: true
+  - platform: template
+    id: oq_chill_water_max_2
+    name: "Chill 2 watergrens koelen"
+    unit_of_measurement: "°C"
+    min_value: 25
+    max_value: 45
+    step: 0.5
+    restore_value: true
+    initial_value: 35
+    optimistic: true
+
+text:
+  # User-chosen display name per unit (the pairing itself lives in the Chill link).
+  - platform: template
+    id: oq_chill_label_1
+    name: "Chill 1 naam"
+    icon: "mdi:label-outline"
+    entity_category: config
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    min_length: 0
+    max_length: 24
+  - platform: template
+    id: oq_chill_label_2
+    name: "Chill 2 naam"
+    icon: "mdi:label-outline"
+    entity_category: config
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    min_length: 0
+    max_length: 24
+
+text_sensor:
+  - platform: template
+    id: oq_chill_command_1
+    name: "Chill 1 commando"
+    update_interval: never
+  - platform: template
+    id: oq_chill_blocked_1
+    name: "Chill 1 blokkade"
+    update_interval: never
+  - platform: template
+    id: oq_chill_command_2
+    name: "Chill 2 commando"
+    update_interval: never
+  - platform: template
+    id: oq_chill_blocked_2
+    name: "Chill 2 blokkade"
+    update_interval: never
+  - platform: template
+    id: oq_chill_commissioning_status
+    name: "Chill inbedrijfstelling"
+    update_interval: never
+  # Why the heat pump(s) run while Chills are active: "geen", "alleen chill" or "met huis"
+  # (oq_chill::heat_pump_help). Status for the overview; it steers nothing.
+  - platform: template
+    id: oq_chill_heat_pump_help
+    name: "Chill warmtepomphulp"
+    update_interval: never
+
+sensor:
+  - platform: template
+    id: oq_chill_command_setpoint_1
+    name: "Chill 1 commando-setpoint"
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: oq_chill_command_setpoint_2
+    name: "Chill 2 commando-setpoint"
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: never
+  # Machine-readable command mode per slot (0=off, 1=cool, 2=heat) for the transport.
+  - platform: template
+    id: oq_chill_cmd_mode_1
+    internal: true
+    update_interval: never
+  - platform: template
+    id: oq_chill_cmd_mode_2
+    internal: true
+    update_interval: never
+  - platform: template
+    id: oq_chill_fleet_configured
+    name: "Chills geconfigureerd"
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    id: oq_chill_fleet_usable
+    name: "Chills bruikbaar"
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    id: oq_chill_fleet_cooling
+    name: "Chills koelend"
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    id: oq_chill_fleet_faulted
+    name: "Chills met storing"
+    accuracy_decimals: 0
+    update_interval: never
+
+binary_sensor:
+  - platform: template
+    id: oq_chill_usable_1
+    name: "Chill 1 bruikbaar"
+  - platform: template
+    id: oq_chill_usable_2
+    name: "Chill 2 bruikbaar"
+  - platform: template
+    id: oq_chill_coordination_active
+    name: "Chill-coördinatie actief"
+  # The unit looks hooked up the other way round: its inlet on the return (oq_chill::update_hookup).
+  # Status only; it steers nothing.
+  - platform: template
+    id: oq_chill_hookup_reversed_1
+    name: "Chill 1 aansluiting omgedraaid"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: oq_chill_hookup_reversed_2
+    name: "Chill 2 aansluiting omgedraaid"
+    device_class: problem
+    entity_category: diagnostic
+  # A cooling Chill asks the heat pump(s) to carry its heat away (fed into the cooling
+  # request via oq_cooling_external_support_request; all cooling protections apply).
+  - platform: template
+    id: oq_chill_cooling_support
+    name: "Chill koelondersteuning gevraagd"
+  # A heating Chill asks the heat pump(s) to keep the loop warm (heat pumps only,
+  # never the boiler; see oq_heating_support_logic.h).
+  - platform: template
+    id: oq_chill_heating_support
+    name: "Chill verwarmondersteuning gevraagd"
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          // Consume OpenQuatt's published system state; never write it back.
+          const bool support = id(oq_chill_support_enabled).state;
+          const int cm = id(oq_control_mode_code);
+          oq_chill::SystemMode mode = oq_chill::SystemMode::OFF;
+          if (support) {
+            if (cm == 5)
+              mode = oq_chill::SystemMode::COOLING;
+            else if (cm == 2 || cm == 3 || cm == 4)
+              mode = oq_chill::SystemMode::HEATING;
+          }
+          // The house may heat: OpenQuatt on and heating enabled. A heat request it would never
+          // serve (heating off) must not keep a Chill from cooling. The strategy code is left out
+          // here: while the loop cools (CM5) it is the cooling strategy's.
+          const int strategy = id(oq_strategy_active_code);
+          const bool heating_enabled = id(oq_enabled).state && id(heating_enable_valid).has_state() &&
+                                       id(heating_enable_valid).state && id(heating_enable_selected).has_state() &&
+                                       id(heating_enable_selected).state;
+          const bool heating_allowed = heating_enabled && (strategy == 2 || strategy == 3);
+          // The house wants heat (same request the supervisory control acts on): it has priority.
+          // Only computed while the loop does not cool, so the room check below stands in for it.
+          const bool heating_request = heating_allowed && id(oq_strategy_heat_request_active);
+          const bool room_known = id(room_temp_selected).has_state() && id(room_setpoint_selected).has_state() &&
+                                  std::isfinite(id(room_temp_selected).state) &&
+                                  std::isfinite(id(room_setpoint_selected).state);
+          static bool house_cold_latched = false;
+          const bool house_cold = oq_chill::update_house_cold(house_cold_latched, room_known && heating_enabled,
+                                                              id(room_temp_selected).state,
+                                                              id(room_setpoint_selected).state);
+          // The heat pump(s) can cool the loop for a Chill: cooling on, its safety floor known,
+          // and a room reading to keep heating in charge (unless cooling ignores the room anyway).
+          const bool cooling_support_available =
+              id(cooling_enable_selected).has_state() && id(cooling_enable_selected).state &&
+              id(cooling_permitted_core).has_state() && id(cooling_permitted_core).state &&
+              (room_known || !id(cooling_room_request_required).state);
+
+          const auto manual_mode = [](esphome::select::Select *chooser) {
+            const std::string option = chooser->current_option().str();
+            if (option == "uit") return oq_chill::ManualMode::OFF;
+            if (option == "koelen") return oq_chill::ManualMode::COOL;
+            if (option == "verwarmen") return oq_chill::ManualMode::HEAT;
+            return oq_chill::ManualMode::AUTO;
+          };
+
+          oq_chill::FleetStatus fleet;
+          bool support_wanted = false;
+          // Per slot: water-limit memory (hysteresis) and how long the unit's flow has run.
+          static oq_chill::LimitMemory limit_memory[2];
+          static oq_chill::FlowSettle flow_settle[2];
+          // Per slot: when the unit last cooled with its compressor on.
+          static bool cooled_seen[2] = {false, false};
+          static uint32_t cooled_ms[2] = {0, 0};
+          // Per slot: when the unit last heated with its compressor on.
+          static bool heated_seen[2] = {false, false};
+          static uint32_t heated_ms[2] = {0, 0};
+          // Per slot: hookup check (inlet on the supply, outlet on the return); status only.
+          static oq_chill::HookupMemory hookup_memory[2];
+          // The loop's return: the water entering the first heat pump.
+          const float return_c = id(hp1_water_in_temp).state;
+          uint8_t heating_units = 0;
+          uint8_t active_heating_units = 0;
+          uint8_t awaiting_commissioning = 0;
+          const uint32_t now_ms = millis();
+          // OpenQuatt's own loop reading, for units whose flow has not settled (oq_chill::limit_water).
+          static oq_chill::LoopMemory loop_memory;
+          const float loop_c = oq_chill::update_loop_memory(loop_memory, id(oq_system_supply_temp).state,
+                                                            id(flow_rate_selected).state, now_ms);
+          // The coldest water entering a usable heating unit whose flow has settled: live loop water,
+          // also while OpenQuatt's own pump stands still (heating support, support_loop_reading).
+          float coldest_water_in = NAN;
+
+          const auto run_slot =
+              [&](int slot, oq_chill::ManualMode manual, bool enabled, bool commissioned, bool heat_assist, float setpoint,
+                  float wmin, float wmax,
+                  bool link,
+                  bool flow, bool fault, bool running, float water_out, float water_in, float reported,
+                  esphome::text_sensor::TextSensor *command_out, esphome::sensor::Sensor *setpoint_out,
+                  esphome::binary_sensor::BinarySensor *usable_out, esphome::text_sensor::TextSensor *blocked_out,
+                  esphome::sensor::Sensor *cmd_mode_out, esphome::binary_sensor::BinarySensor *hookup_out) {
+                oq_chill::ChillInputs in;
+                in.support_enabled = support;
+                in.system_mode = mode;
+                in.manual_mode = manual;
+                in.cooling_support_available = cooling_support_available;
+                in.heating_request = heating_request;
+                in.house_cold = house_cold;
+                in.heating_demand = heating_request;
+                in.now_ms = now_ms;
+                in.limit = limit_memory[slot];
+                in.water_settled = oq_chill::update_flow_settle(flow_settle[slot], link && flow, now_ms);
+                oq_chill::HookupInput hookup;
+                hookup.judge = link && in.water_settled && loop_memory.live;
+                hookup.supply_c = id(oq_system_supply_temp).state;
+                hookup.return_c = return_c;
+                hookup.water_in_c = water_in;
+                hookup_out->publish_state(oq_chill::update_hookup(hookup_memory[slot], hookup, now_ms));
+                in.loop_c = loop_c;
+                in.loop_live = loop_memory.live;
+                // Not commissioned yet: the unit stays off until the wizard finished.
+                in.config.enabled = enabled && commissioned;
+                if (enabled && !commissioned) awaiting_commissioning++;
+                in.config.heat_assist = heat_assist;
+                in.config.cooling_setpoint_c = setpoint;  // one setting drives both modes
+                in.config.heating_setpoint_c = setpoint;
+                in.config.water_min_c = wmin;
+                in.config.water_max_c = wmax;
+                in.status.link_valid = link;
+                in.status.flow_ok = flow;
+                in.status.fault = fault;
+                in.status.running = running;
+                in.status.water_out_c = water_out;
+                in.status.water_in_c = water_in;
+                // The link publishes 0..2; anything else (or no value yet) reads as off.
+                in.status.active_mode =
+                    static_cast<oq_chill::CommandMode>(reported == 1.0f || reported == 2.0f ? (int) reported : 0);
+                if (link && running && reported == 1.0f) {  // compressor on in cooling
+                  cooled_seen[slot] = true;
+                  cooled_ms[slot] = now_ms;
+                }
+                // Forget it once the window passed (also keeps millis() wrap out) or the loop heats.
+                if (cooled_seen[slot] && (mode == oq_chill::SystemMode::HEATING ||
+                                          static_cast<uint32_t>(now_ms - cooled_ms[slot]) >= oq_chill::kCooledRecentlyMs))
+                  cooled_seen[slot] = false;
+                in.cooled_recently = cooled_seen[slot];
+                if (link && running && reported == 2.0f) {  // compressor on in heating
+                  heated_seen[slot] = true;
+                  heated_ms[slot] = now_ms;
+                }
+                if (heated_seen[slot] && (mode == oq_chill::SystemMode::COOLING ||
+                                          static_cast<uint32_t>(now_ms - heated_ms[slot]) >= oq_chill::kHeatedRecentlyMs))
+                  heated_seen[slot] = false;
+                in.heated_recently = heated_seen[slot];
+                const oq_chill::ChillDecision d = oq_chill::coordinate_one(in);
+                // Only a usable unit set to heat tells the loop for heating support (not one that
+                // is faulted, purging, testing its flow or cooling).
+                if (d.usable && d.heating_mode && in.water_settled && std::isfinite(water_in) &&
+                    (std::isnan(coldest_water_in) || water_in < coldest_water_in))
+                  coldest_water_in = water_in;
+                limit_memory[slot] = d.limit_next;
+                support_wanted = support_wanted || d.wants_cooling_support;
+                if (d.heating_mode) heating_units++;
+                if (d.wants_heating_support) active_heating_units++;
+                oq_chill::fleet_observe(fleet, in);
+                command_out->publish_state(oq_chill::command_mode_name(d.command.mode));
+                setpoint_out->publish_state(d.command.enable ? d.command.setpoint_c : NAN);
+                cmd_mode_out->publish_state((int) d.command.mode);
+                usable_out->publish_state(d.usable);
+                const char *blocked = "geen";
+                if (enabled && !commissioned)
+                  blocked = "niet in bedrijf gesteld";
+                else if (d.blocked_by_fault)
+                  blocked = "storing";
+                else if (d.blocked_by_water_too_warm)
+                  blocked = "water te warm";
+                else if (d.blocked_by_water_too_cold)
+                  blocked = "water te koud";
+                else if (d.blocked_by_unknown_water)
+                  blocked = "geen watertemp";
+                blocked_out->publish_state(blocked);
+              };
+
+          run_slot(0, manual_mode(id(oq_chill_manual_mode_1)), id(oq_chill_enabled_1).state,
+                   id(oq_chill_commissioned_1).state, id(oq_chill_heat_assist_1).state,
+                   id(oq_chill_setpoint_1).state,
+                   id(oq_chill_water_min_1).state, id(oq_chill_water_max_1).state, id(oq_chill_link_1).state,
+                   id(oq_chill_flow_1).state, id(oq_chill_fault_1).state, id(oq_chill_running_1).state,
+                   id(oq_chill_water_out_1).state, id(oq_chill_water_in_1).state,
+                   id(oq_chill_reported_mode_1).state, id(oq_chill_command_1), id(oq_chill_command_setpoint_1),
+                   id(oq_chill_usable_1), id(oq_chill_blocked_1), id(oq_chill_cmd_mode_1),
+                   id(oq_chill_hookup_reversed_1));
+          run_slot(1, manual_mode(id(oq_chill_manual_mode_2)), id(oq_chill_enabled_2).state,
+                   id(oq_chill_commissioned_2).state, id(oq_chill_heat_assist_2).state,
+                   id(oq_chill_setpoint_2).state,
+                   id(oq_chill_water_min_2).state, id(oq_chill_water_max_2).state, id(oq_chill_link_2).state,
+                   id(oq_chill_flow_2).state, id(oq_chill_fault_2).state, id(oq_chill_running_2).state,
+                   id(oq_chill_water_out_2).state, id(oq_chill_water_in_2).state,
+                   id(oq_chill_reported_mode_2).state, id(oq_chill_command_2), id(oq_chill_command_setpoint_2),
+                   id(oq_chill_usable_2), id(oq_chill_blocked_2), id(oq_chill_cmd_mode_2),
+                   id(oq_chill_hookup_reversed_2));
+
+          // Units waiting for commissioning are configured too (the web app shows the wizard
+          // in the Chill tab); the coordination itself keeps them off.
+          id(oq_chill_fleet_configured).publish_state(fleet.configured + awaiting_commissioning);
+          id(oq_chill_fleet_usable).publish_state(fleet.usable);
+          id(oq_chill_fleet_cooling).publish_state(fleet.cooling);
+          id(oq_chill_fleet_faulted).publish_state(fleet.faulted);
+          id(oq_chill_coordination_active).publish_state(support && fleet.any_usable);
+
+          // Cooling support for the heat pump(s): heating, Chill support off or unavailable
+          // heat-pump cooling veto it at once; otherwise it is released after a quiet period.
+          static oq_chill::SupportRequest support_state;
+          static oq_heating_support::State heating_support_state;
+          // Running heating support holds the loop as well: cooling support waits for it, and
+          // for a while after it (heating and cooling must not take turns).
+          static bool loop_support_heated = false;
+          static uint32_t loop_support_heated_ms = 0;
+          if (heating_support_state.active) {
+            loop_support_heated = true;
+            loop_support_heated_ms = now_ms;
+          } else if (loop_support_heated && static_cast<uint32_t>(now_ms - loop_support_heated_ms) >=
+                                                oq_heating_support::kAfterCoolingLockoutMs) {
+            loop_support_heated = false;
+          }
+          const bool support_veto = !support || heating_request || house_cold || !cooling_support_available ||
+                                    loop_support_heated;
+          const bool support_request =
+              oq_chill::update_cooling_support(support_state, support_wanted, support_veto, now_ms);
+          id(oq_cooling_external_support_request) = support_request;
+          id(oq_chill_cooling_support).publish_state(support_request);
+
+          // Heating support for the heat pump(s): a heating Chill draws heat from the loop, so
+          // the heat pump(s) keep it warm enough (heat pumps only, never the boiler). It needs
+          // a heating strategy and heating allowed, and waits while cooling support holds the loop.
+          const bool heating_support_available = heating_allowed;
+          // Never heat a loop the house cools or wants to cool, nor right after it was cooled
+          // (otherwise heating and cooling could take turns).
+          const bool house_cooling = (id(cooling_enable_selected).has_state() && id(cooling_enable_selected).state &&
+                                      id(cooling_request_active).has_state() && id(cooling_request_active).state);
+          static bool loop_cooled = false;
+          static uint32_t loop_cooled_ms = 0;
+          if (cm == 5) {
+            loop_cooled = true;
+            loop_cooled_ms = now_ms;
+          } else if (loop_cooled &&
+                     static_cast<uint32_t>(now_ms - loop_cooled_ms) >= oq_heating_support::kAfterCoolingLockoutMs) {
+            loop_cooled = false;
+          }
+          const bool heating_after_cooling_wait = loop_cooled || house_cooling;
+          oq_heating_support::Input heating_support_in;
+          heating_support_in.now_ms = now_ms;
+          heating_support_in.allowed =
+              support && heating_support_available && !support_request && !heating_after_cooling_wait;
+          heating_support_in.heating_units = heating_units;
+          heating_support_in.active_units = active_heating_units;
+          const oq_chill::SupportLoopReading support_loop =
+              oq_chill::support_loop_reading(loop_memory.live, id(oq_system_supply_temp).state, coldest_water_in);
+          heating_support_in.supply_c = support_loop.c;
+          heating_support_in.reading_from_unit = support_loop.from_unit;
+          heating_support_in.house_demand = heating_request;
+          heating_support_in.max_supply_c =
+              id(max_water_temp_limit_c).has_state() ? id(max_water_temp_limit_c).state : NAN;
+          const auto heating_support = oq_heating_support::update(heating_support_state, heating_support_in);
+          // Only a positive demand enters the heating request (an idle band holds no heating mode).
+          id(oq_heating_external_support_request) = heating_support.requesting;
+          id(oq_heating_external_support_w) = heating_support.demand_w;
+          id(oq_heating_external_support_updated_ms) = now_ms != 0 ? now_ms : 1;
+          id(oq_chill_heating_support).publish_state(heating_support.requesting);
+
+          // Why the heat pump(s) run while Chills are active (status only): for the Chills
+          // alone, or for the house with a Chill along. Uses the final heat-pump requests.
+          oq_chill::HeatPumpHelpInput help_in;
+          help_in.support_enabled = support;
+          help_in.heat_pump_running = id(oq_actuator_hp1_req) > 0 || id(oq_actuator_hp2_req) > 0;
+          help_in.loop_cooling = cm == 5;
+          help_in.heating_for_support = id(oq_request_reason).state == oq_heating_support::kRequestReason;
+          help_in.house_heating = heating_request;
+          help_in.cooling_support = support_request;
+          help_in.house_cooling = oq_cooling_safety::runtime().room_request();
+          help_in.heating_units = fleet.heating;
+          help_in.cooling_units = fleet.cooling;
+          id(oq_chill_heat_pump_help).publish_state(oq_chill::heat_pump_help_name(oq_chill::heat_pump_help(help_in)));
+
+          // Commissioning aid: one-line readiness summary for the whole fleet.
+          std::string status;
+          if (!support)
+            status = "Chill-ondersteuning uit";
+          else if (fleet.configured == 0 && awaiting_commissioning > 0)
+            status = "Rond de inbedrijfstelling van de Chill af";
+          else if (fleet.configured == 0)
+            status = "Schakel een Chill in om te beginnen";
+          else if (fleet.usable == 0)
+            status = "Wacht op verbinding met de Chill(s)";
+          else
+            status = std::to_string(fleet.usable) + "/" + std::to_string(fleet.configured) + " Chill(s) bruikbaar";
+          if (fleet.faulted > 0)
+            status += " — " + std::to_string(fleet.faulted) + " met storing";
+          if (support && fleet.configured > 0 && awaiting_commissioning > 0)
+            status += " — " + std::to_string(awaiting_commissioning) + " wacht op inbedrijfstelling";
+          if (heating_support.requesting)
+            status += (cm == 2 || cm == 3) ? " — warmtepomp verwarmt mee" : " — warmtepomp start verwarming";
+          else if (heating_units > 0 && support && !heating_support_available)
+            status += " — warmtepomp kan niet meeverwarmen (verwarmen uit of OpenQuatt uit)";
+          else if (heating_units > 0 && support && !std::isfinite(heating_support_in.supply_c))
+            status += " — geen aanvoertemperatuur, warmtepomp kan niet meeverwarmen";
+          else if (heating_units > 0 && support && (support_request || heating_after_cooling_wait))
+            status += " — warmtepomp koelt (of koelde net), verwarmen wacht";
+          if (support_request)
+            status += cm == 5 ? " — warmtepomp koelt mee" : " — warmtepomp start koeling";
+          else if (support_wanted && support && house_cold)
+            status += " — huis te koud, warmtepomp koelt niet mee";
+          else if (support_wanted && support && loop_support_heated)
+            status += " — warmtepomp verwarmde net, koelen wacht";
+          else if (support_wanted && support)
+            status += " — warmtepomp kan niet meekoelen (koelen uit, geen dauwpunt of geen kamertemperatuur)";
+          id(oq_chill_commissioning_status).publish_state(status);

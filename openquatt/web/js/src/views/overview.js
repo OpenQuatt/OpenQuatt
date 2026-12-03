@@ -1,5 +1,5 @@
-import { formatOverviewStatValue, getEntityNumericValue, getEntityStateText, getLiveHeatingCopValue, getTotalCopDefrostNote, hasEntity, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
-import { COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, renderOqIcon, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
+import { formatOverviewStatValue, getEntityNumericValue, getEntityStateText, getLiveHeatingCopValue, getTotalCopDefrostNote, hasEntity, isChillConfigured, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
+import { CHILL_HELP_CHILL_ONLY, CHILL_HELP_WITH_HOUSE, CHILL_SLOT_CONFIGS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, renderOqIcon, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
 import { isCurveMode } from "../core/domain-helpers.js";
 import { formatOpenQuattResumeDateTime, getEntityValue, hasOpenQuattResumeSchedule, parseDeviceClockMinutes, parseLooseNumber } from "../core/entity-store.js";
 import { getOverviewControlsRenderSignature, getRenderSignature } from "../core/render-signatures.js";
@@ -10,6 +10,7 @@ import { DEFAULT_TREND_WINDOW_HOURS, state, TREND_WINDOW_HOURS_OPTIONS } from ".
 import { isTrendHistoryFlashEnabled, normalizeTrendWindowHours, setTrendWindowHours } from "../core/trend-window.js";
 import { getInstallationMonitoringModel } from "../core/installation-monitoring.js";
 import { getWarmupProgressText } from "../features/warmup-progress.js";
+import { getChillCommandMode, getChillTelemetry, getChillUnitLabel } from "../features/chill-pairing.js";
 import { setViewPatchControls } from "../core/view-patch-controls.js";
 import { formatCoolingBlockReason, getCoolingCompressorRunning, getCoolingStartBlockModel } from "../settings/cooling.js";
 import { render } from "../core/render-scheduler.js";
@@ -655,6 +656,32 @@ import { renderStatCard } from "./stat-card.js";
     };
   }
 
+  // The Chill line, once a Chill is enabled: which units heat or cool (or "off"), the room and
+  // target of a single active unit, and whether the heat pumps run for the Chills alone or for
+  // the house with a Chill along ("Chill warmtepomphulp").
+  export function getOverviewChillRow() {
+    if (!isChillConfigured()) return null;
+    const panels = CHILL_SLOT_CONFIGS.filter((panel) => isEntityActive(panel.keys.enabled));
+    if (!panels.length) return null;
+    const active = panels.map((panel) => ({ panel, mode: getChillCommandMode(panel) })).filter((unit) => unit.mode);
+    const value = active.length
+      ? active.map(({ panel, mode }) => t(mode === "cooling" ? "overview.chillCooling" : "overview.chillHeating", { name: getChillUnitLabel(panel) })).join(", ")
+      : t("overview.chillOff");
+    const notes = [];
+    if (active.length === 1) {
+      const { panel } = active[0];
+      const room = getChillTelemetry(panel).room;
+      const target = parseLooseNumber(getEntityValue(panel.keys.setpoint));
+      if (room !== null && Number.isFinite(target)) {
+        notes.push(t("overview.chillRoomTarget", { room: formatNumericState(room, 1, "°C"), target: formatNumericState(target, 1, "°C") }));
+      }
+    }
+    const help = getEntityStateText("chillHeatPumpHelp", "");
+    if (help === CHILL_HELP_CHILL_ONLY) notes.push(t("overview.chillHelpOnly"));
+    else if (help === CHILL_HELP_WITH_HOUSE && active.length) notes.push(t("overview.chillHelpWithHouse"));
+    return { label: t("overview.cardChill"), value, notes };
+  }
+
   export function getOverviewStatusModel(strategyLabel, controlModeLabel) {
     const primary = getOverviewPrimarySignal();
     const modeCode = /^CM\d+/i.exec(String(controlModeLabel || "").trim())?.[0].toUpperCase() || "";
@@ -671,7 +698,8 @@ import { renderStatCard } from "./stat-card.js";
         { label: t("overview.cardStrategy"), value: strategyLabel },
         { label: t("overview.cardControlMode"), value: modeCode || controlModeLabel },
         { label: t("overview.cardSystem"), value: getOverviewSystemSignal().value },
-      ],
+        getOverviewChillRow(),
+      ].filter(Boolean),
     };
   }
 
@@ -685,7 +713,7 @@ import { renderStatCard } from "./stat-card.js";
           ${model.rows.map((row) => `
             <div class="oq-overview-row">
               <span>${escapeHtml(row.label)}</span>
-              <strong>${escapeHtml(row.value)}</strong>
+              <strong>${escapeHtml(row.value)}${(row.notes || []).map((note) => `<small class="oq-overview-row-note">${escapeHtml(note)}</small>`).join("")}</strong>
             </div>
           `).join("")}
         </div>

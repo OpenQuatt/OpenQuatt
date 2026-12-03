@@ -23,3 +23,5 @@ packages:
     file: ../oq_sensor_sources.yaml
     vars:
       sensor_sources_duo_flow_internal: "${sensor_sources_duo_flow_internal}"
+  oq_chill_coordination: !include ../oq_chill_coordination.yaml
+  oq_chill_transport: !include ../oq_chill_transport.yaml

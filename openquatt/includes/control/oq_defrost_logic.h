@@ -126,10 +126,10 @@ struct Guard {
   float hz{0};
   bool active{false};
 };
-inline const char* refusal(const Guard& g) {
+inline const char* refusal(const Guard& g, bool require_settings = true) {
   if (!g.online || !g.fresh) return "OFFLINE";
   if (!g.identity) return "IDENTITY_REQUIRED";
-  if (!g.automatic) return "AUTO_CONTROL_UNAVAILABLE";
+  if (require_settings && !g.automatic) return "AUTO_CONTROL_UNAVAILABLE";
   if (g.active) return "ALREADY_ACTIVE";
   if (g.busy || g.service) return "BUSY";
   if (g.incident) return "INCIDENT_BLOCK";

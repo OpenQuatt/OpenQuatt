@@ -10,6 +10,7 @@
 #include "oq_cooling_limiter_logic.h"
 #include "oq_defrost_logic.h"
 #include "oq_heating_curve_logic.h"
+#include "oq_heating_support_logic.h"
 #include "oq_power_house_dispatch_logic.h"
 #include "oq_supervisory_state_runtime.h"
 #include "oq_thermal_request_logic.h"
@@ -428,6 +429,7 @@ class Runtime {
                                 0);
     this->publish_request_(any_hold ? this->hold_mode_(hp1_level, hp2_level) : 0, hp1_level, hp2_level,
                            oq_request::STRATEGY_INACTIVE, any_hold ? "inactive_cm_hold" : "inactive_cm", frequency);
+    if (hp1_level == 0 && hp2_level == 0) id(oq_heating_external_support_run) = false;
     id(oq_actuator_hp1_req) = hp1_level;
     id(oq_actuator_hp2_req) = hp2_level;
     this->publish_debug_(mode, config.now_ms, raw, post_cap, cap, hp1_level, hp2_level);
@@ -469,6 +471,8 @@ class Runtime {
     }
 #endif
     if (mode.power_house) request.reason = oq_power_house_dispatch::request_reason_name(id(oq_ph_request_reason_code));
+    // Levels the house strategy asks for itself (before the low-load hold and support).
+    const bool strategy_levels = request.hp1_level != 0 || request.hp2_level != 0;
     const uint8_t hold_hp = mode.power_house && id(oq_control_mode_code) == 2
                                 ? oq_supervisory_state_runtime::runtime().power_house_low_load_hold_hp()
                                 : 0;
@@ -477,6 +481,12 @@ class Runtime {
       request.hp2_level = hold_hp == 2 ? 1 : 0;
       request.reason = "ph_low_load_min_runtime";
     }
+    // Heating support for an external unit (a heating Chill); see apply_external_heating_support_.
+    const bool levels_before_support = request.hp1_level != 0 || request.hp2_level != 0;
+    if (!mode.cooling && hold_hp == 0)
+      this->apply_external_heating_support_(config.now_ms, lead_is_hp1, frequency, request);
+    const bool support_levels = !levels_before_support && (request.hp1_level != 0 || request.hp2_level != 0);
+    const auto& supervisory = oq_supervisory_state_runtime::runtime();
     this->publish_request_(mode.thermal_mode_code, request.hp1_level, request.hp2_level, mode.strategy_code,
                            request.reason, frequency);
     int hp1_level = this->allowed_(true, mode.thermal_mode_code, id(oq_request_hp1_level), frequency);
@@ -528,6 +538,15 @@ class Runtime {
 #if OQ_TOPOLOGY_DUO
     hp2_level = this->allowed_(false, mode.thermal_mode_code, hp2_level, frequency);
 #endif
+    // Who owns a heating run: support while the heat pump(s) heat for it alone, the house once
+    // its own request passed the low-load gate and asks for a level. A request below that gate,
+    // the low-load hold or a minimum runtime that outlasts support leave the run as it was.
+    if (mode.cooling || (hp1_level == 0 && hp2_level == 0))
+      id(oq_heating_external_support_run) = false;
+    else if (supervisory.house_heating_request() && strategy_levels)
+      id(oq_heating_external_support_run) = false;
+    else if (support_levels || supervisory.external_support_only())
+      id(oq_heating_external_support_run) = true;
     if (mode.curve && !mode.cooling) this->correct_curve_downshift_(frequency, requested, hp1_level, hp2_level);
     id(oq_actuator_hp1_req) = hp1_level;
     id(oq_actuator_hp2_req) = hp2_level;
@@ -556,6 +575,70 @@ class Runtime {
         });
     hp1_level = corrected[0];
     hp2_level = corrected[1];
+  }
+
+  // Heating support for an external unit (a heating Chill): while the house strategy asks
+  // nothing of the heat pumps, one heat pump runs at the level that covers the support
+  // demand. Allowed levels, hard stops, start blocks and minimum runtime still apply after.
+  void apply_external_heating_support_(uint32_t now_ms, bool lead_is_hp1,
+                                       const oq_frequency_runtime::Context& frequency,
+                                       oq_request::StrategyRequest& request) const {
+    if (request.hp1_level != 0 || request.hp2_level != 0) return;
+    const uint8_t support_hp = this->external_heating_support_hp_(now_ms, lead_is_hp1);
+    if (support_hp == 0) return;
+    const int level =
+        this->external_heating_support_level_(support_hp == 1, id(oq_heating_external_support_w), frequency);
+    if (level <= 0) return;
+    request.hp1_level = support_hp == 1 ? level : 0;
+    request.hp2_level = support_hp == 2 ? level : 0;
+    request.reason = oq_heating_support::kRequestReason;
+  }
+
+  // Heat pump for external heating support: stay on one that already runs, else start the
+  // lead, else the other one. 0 while no current support request or no heat pump can start.
+  uint8_t external_heating_support_hp_(uint32_t now_ms, bool lead_is_hp1) const {
+    if (!oq_heating_support::request_current(id(oq_heating_external_support_request),
+                                             id(oq_heating_external_support_updated_ms), now_ms))
+      return 0;
+    if (id(hp1_last_applied_level) > 0) return 1;
+#if OQ_TOPOLOGY_DUO
+    if (id(hp2_last_applied_level) > 0) return 2;
+    const bool hp1_ready = id(oq_incident_manager).get_outputs(1).available_for_start;
+    const bool hp2_ready = id(oq_incident_manager).get_outputs(2).available_for_start;
+    if (lead_is_hp1) return hp1_ready ? 1 : (hp2_ready ? 2 : 0);
+    return hp2_ready ? 2 : (hp1_ready ? 1 : 0);
+#else
+    (void)lead_is_hp1;
+    return id(oq_incident_manager).get_outputs(1).available_for_start ? 1 : 0;
+#endif
+  }
+
+  // Level that covers the support demand on one heat pump, from the same performance model
+  // Power House uses; level 1 when the model has no estimate.
+  int external_heating_support_level_(bool hp1, float demand_w, const oq_frequency_runtime::Context& frequency) const {
+    const int max_level = std::min(frequency.automatic_level_limit(hp1, 2), oq_heating_support::kMaxLevels);
+    float thermal_w[oq_heating_support::kMaxLevels];
+    for (float& w : thermal_w) w = NAN;
+    const float outside_c = id(outside_temp_selected).state;
+    const float supply_c = id(oq_system_supply_temp).state;
+    if (std::isfinite(outside_c) && std::isfinite(supply_c)) {
+      bool defrost = id(hp1_4_way_valve).state || id(hp1_defrost).state;
+#if OQ_TOPOLOGY_DUO
+      defrost = defrost || id(hp2_4_way_valve).state || id(hp2_defrost).state;
+#endif
+      const auto model = oq_water_performance::capture(frequency, supply_c, defrost);
+      const bool allow_low_supply = id(oq_cold_start_session_active) && !id(oq_cold_start_hp_blocked);
+      for (int level = 1; level <= max_level; ++level) {
+        const auto prediction = oq_perf::predict_candidate(frequency, frequency.performance_variant(hp1), hp1, level,
+                                                           outside_c, supply_c, allow_low_supply);
+        if (!prediction.frequency_policy_allowed) continue;
+        const auto power = model.unit(hp1, level);
+        if (power.valid() && power.thermal_w > 0.0f) thermal_w[level - 1] = power.thermal_w;
+      }
+    }
+    const int current = hp1 ? id(hp1_last_applied_level) : OQ_REQUEST_SECONDARY_ID(last_applied_level);
+    return oq_heating_support::select_level(demand_w, thermal_w, max_level, current);
+  }
   }
 
   void apply_minimum_runtime_(bool is_hp1, int& level, bool blocked, bool cooling, uint32_t now_ms,

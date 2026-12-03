@@ -591,6 +591,7 @@
     ["phComfortAbove", DOMAIN_NUMBER, "Power House comfort above setpoint", false],
     ["phDemandRiseTime", DOMAIN_NUMBER, "Power House demand rise time", false],
     ["phDemandFallTime", DOMAIN_NUMBER, "Power House demand fall time", false],
+    ["phDefrostRecoveryEnabled", DOMAIN_SWITCH, "Power House - Defrost recovery"],
     ["phRunExtensionEnabled", DOMAIN_SWITCH, "Power House run extension enabled"],
     ["phRunExtensionStopMargin", DOMAIN_NUMBER, "Power House run extension stop margin"],
     ["phRunExtensionRestartCooldown", DOMAIN_NUMBER, "Power House run extension restart cooldown"],
@@ -648,6 +649,7 @@
     ["hp1Heat", DOMAIN_SENSOR, "HP1 - Heat Power", false],
     ["hp1Cooling", DOMAIN_SENSOR, "HP1 - Cooling Power", false],
     ["hp1Cop", DOMAIN_SENSOR, "HP1 - COP", false],
+    ["hp1Eer", DOMAIN_SENSOR, "HP1 - EER"],
     ["hp1Compressor", DOMAIN_SENSOR, "HP1 compressor level"],
     ["hp1RequestedControlLevel", DOMAIN_SENSOR, "HP1 requested control level"],
     ["hp1AppliedControlLevel", DOMAIN_SENSOR, "HP1 applied control level"],
@@ -692,6 +694,7 @@
     ["hp2Heat", DOMAIN_SENSOR, "HP2 - Heat Power"],
     ["hp2Cooling", DOMAIN_SENSOR, "HP2 - Cooling Power"],
     ["hp2Cop", DOMAIN_SENSOR, "HP2 - COP"],
+    ["hp2Eer", DOMAIN_SENSOR, "HP2 - EER"],
     ["hp2Compressor", DOMAIN_SENSOR, "HP2 compressor level"],
     ["hp2RequestedControlLevel", DOMAIN_SENSOR, "HP2 requested control level"],
     ["hp2AppliedControlLevel", DOMAIN_SENSOR, "HP2 applied control level"],
@@ -721,6 +724,76 @@
     ["hp2Crankcase", DOMAIN_BINARY_SENSOR, "HP2 - Crankcase heater"],
     ["hp2Eev", DOMAIN_SENSOR, "HP2 - EEV steps"],
     ["hp2FourWay", DOMAIN_BINARY_SENSOR, "HP2 - 4-Way valve"],
+    // Chill coordination (oq_chill_coordination.yaml). Every entity is optional so
+    // the whole tab/section disappears when the package is not compiled in.
+    ["chillSupportEnabled", DOMAIN_SWITCH, "Chill-ondersteuning"],
+    ["chillEnabled1", DOMAIN_SWITCH, "Chill 1 ingeschakeld"],
+    ["chillHeatAssist1", DOMAIN_SWITCH, "Chill 1 verwarmen-assist"],
+    ["chillCommissioned1", DOMAIN_SWITCH, "Chill 1 in bedrijf gesteld"],
+    ["chillFlowTest1", DOMAIN_SWITCH, "Chill 1 doorstroomtest"],
+    ["chillPurge1", DOMAIN_SELECT, "Chill 1 ontluchten"],
+    ["chillEnabled2", DOMAIN_SWITCH, "Chill 2 ingeschakeld"],
+    ["chillHeatAssist2", DOMAIN_SWITCH, "Chill 2 verwarmen-assist"],
+    ["chillCommissioned2", DOMAIN_SWITCH, "Chill 2 in bedrijf gesteld"],
+    ["chillFlowTest2", DOMAIN_SWITCH, "Chill 2 doorstroomtest"],
+    ["chillPurge2", DOMAIN_SELECT, "Chill 2 ontluchten"],
+    // Read-only status published by the Chill link (oq_chill_transport.yaml).
+    ["chillLink1", DOMAIN_BINARY_SENSOR, "Chill 1 verbonden"],
+    ["chillFlowOk1", DOMAIN_BINARY_SENSOR, "Chill 1 flow ok"],
+    ["chillFault1", DOMAIN_BINARY_SENSOR, "Chill 1 storing"],
+    ["chillRunning1", DOMAIN_BINARY_SENSOR, "Chill 1 draait"],
+    ["chillLink2", DOMAIN_BINARY_SENSOR, "Chill 2 verbonden"],
+    ["chillFlowOk2", DOMAIN_BINARY_SENSOR, "Chill 2 flow ok"],
+    ["chillFault2", DOMAIN_BINARY_SENSOR, "Chill 2 storing"],
+    ["chillRunning2", DOMAIN_BINARY_SENSOR, "Chill 2 draait"],
+    ["chillLinkState1", DOMAIN_TEXT_SENSOR, "Chill 1 verbindingsstatus"],
+    ["chillLinkState2", DOMAIN_TEXT_SENSOR, "Chill 2 verbindingsstatus"],
+    ["chillDiscovered", DOMAIN_TEXT_SENSOR, "Chill gevonden controllers"],
+    // Pairing (controller id + pairing code, write-only in practice) and display name.
+    ["chillPeerId1", DOMAIN_TEXT, "Chill 1 controller-id"],
+    ["chillPairingCode1", DOMAIN_TEXT, "Chill 1 koppelcode"],
+    ["chillLabel1", DOMAIN_TEXT, "Chill 1 naam"],
+    ["chillPeerId2", DOMAIN_TEXT, "Chill 2 controller-id"],
+    ["chillPairingCode2", DOMAIN_TEXT, "Chill 2 koppelcode"],
+    ["chillLabel2", DOMAIN_TEXT, "Chill 2 naam"],
+    ["chillSetpoint1", DOMAIN_NUMBER, "Chill 1 doeltemperatuur"],
+    ["chillWaterMin1", DOMAIN_NUMBER, "Chill 1 watergrens verwarmen"],
+    ["chillWaterMax1", DOMAIN_NUMBER, "Chill 1 watergrens koelen"],
+    ["chillSetpoint2", DOMAIN_NUMBER, "Chill 2 doeltemperatuur"],
+    ["chillWaterMin2", DOMAIN_NUMBER, "Chill 2 watergrens verwarmen"],
+    ["chillWaterMax2", DOMAIN_NUMBER, "Chill 2 watergrens koelen"],
+    ["chillWaterOut1", DOMAIN_SENSOR, "Chill 1 water-uit (gemeten)"],
+    ["chillReportedMode1", DOMAIN_SENSOR, "Chill 1 gerapporteerde modus"],
+    ["chillWaterOut2", DOMAIN_SENSOR, "Chill 2 water-uit (gemeten)"],
+    ["chillReportedMode2", DOMAIN_SENSOR, "Chill 2 gerapporteerde modus"],
+    ["chillCommand1", DOMAIN_TEXT_SENSOR, "Chill 1 commando"],
+    ["chillBlocked1", DOMAIN_TEXT_SENSOR, "Chill 1 blokkade"],
+    ["chillCommand2", DOMAIN_TEXT_SENSOR, "Chill 2 commando"],
+    ["chillBlocked2", DOMAIN_TEXT_SENSOR, "Chill 2 blokkade"],
+    ["chillCommissioningStatus", DOMAIN_TEXT_SENSOR, "Chill inbedrijfstelling"],
+    ["chillCommandSetpoint1", DOMAIN_SENSOR, "Chill 1 commando-setpoint"],
+    ["chillCommandSetpoint2", DOMAIN_SENSOR, "Chill 2 commando-setpoint"],
+    ["chillFleetConfigured", DOMAIN_SENSOR, "Chills geconfigureerd"],
+    ["chillFleetUsable", DOMAIN_SENSOR, "Chills bruikbaar"],
+    ["chillFleetCooling", DOMAIN_SENSOR, "Chills koelend"],
+    ["chillFleetFaulted", DOMAIN_SENSOR, "Chills met storing"],
+    ["chillUsable1", DOMAIN_BINARY_SENSOR, "Chill 1 bruikbaar"],
+    ["chillUsable2", DOMAIN_BINARY_SENSOR, "Chill 2 bruikbaar"],
+    ["chillCoordinationActive", DOMAIN_BINARY_SENSOR, "Chill-coördinatie actief"],
+    // The unit looks hooked up the other way round (inlet on the return); status only.
+    ["chillHookupReversed1", DOMAIN_BINARY_SENSOR, "Chill 1 aansluiting omgedraaid"],
+    ["chillHookupReversed2", DOMAIN_BINARY_SENSOR, "Chill 2 aansluiting omgedraaid"],
+    // Why the heat pumps run while Chills are active (CHILL_HELP_* wire values).
+    ["chillHeatPumpHelp", DOMAIN_TEXT_SENSOR, "Chill warmtepomphulp"],
+    ["chillManualMode1", DOMAIN_SELECT, "Chill 1 handmatige modus"],
+    ["chillManualMode2", DOMAIN_SELECT, "Chill 2 handmatige modus"],
+    ["chillWaterTank1", DOMAIN_TEXT_SENSOR, "Chill 1 waterbak"],
+    ["chillWaterTank2", DOMAIN_TEXT_SENSOR, "Chill 2 waterbak"],
+    // Fan preset per unit (laag / normaal / hoog) and the display telemetry JSON.
+    ["chillFanMode1", DOMAIN_SELECT, "Chill 1 ventilatorstand"],
+    ["chillFanMode2", DOMAIN_SELECT, "Chill 2 ventilatorstand"],
+    ["chillTelemetry1", DOMAIN_TEXT_SENSOR, "Chill 1 meetwaarden"],
+    ["chillTelemetry2", DOMAIN_TEXT_SENSOR, "Chill 2 meetwaarden"],
     ["apply", DOMAIN_BUTTON, "Complete setup", false],
     ["reset", DOMAIN_BUTTON, "Reset setup state", false],
   ]);
@@ -740,6 +813,8 @@
     { id: "control", labelKey: "navigation.control", icon: "activity" },
     { id: "diagnosis", labelKey: "navigation.diagnosis", icon: "activity", group: "charts" },
     { id: "energy", labelKey: "navigation.energy", icon: "zap", group: "charts" },
+    // Conditional top-level tab: only shown once at least one Chill is configured.
+    { id: "chill", labelKey: "navigation.chill", icon: "chill" },
     { id: "settings", labelKey: "navigation.settings", icon: "settings" },
   ];
   export const APP_VIEW_IDS = new Set(APP_VIEWS.map((view) => view.id));
@@ -763,6 +838,8 @@
     brain: '<path d="M15.5 13a3.5 3.5 0 0 0 -3.5 3.5v1a3.5 3.5 0 0 0 7 0v-1.8"/><path d="M8.5 13a3.5 3.5 0 0 1 3.5 3.5v1a3.5 3.5 0 0 1 -7 0v-1.8"/><path d="M17.5 16a3.5 3.5 0 0 0 0 -7h-.5"/><path d="M19 9.3v-2.8a3.5 3.5 0 0 0 -7 0"/><path d="M6.5 16a3.5 3.5 0 0 1 0 -7h.5"/><path d="M5 9.3v-2.8a3.5 3.5 0 0 1 7 0v10"/>',
     calculator: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M16 14v4"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    // The Chill unit from the front: grille on top, water tank with its level window below.
+    chill: '<rect x="5" y="2.75" width="14" height="18.5" rx="5"/><path d="M5 14.2h14"/><path d="M9 7.2h.01"/><path d="M12 7.2h.01"/><path d="M15 7.2h.01"/><path d="M10.5 10.2h.01"/><path d="M13.5 10.2h.01"/><path d="M15 16.9v1.6"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     clipboard: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     "clipboard-check": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/><path d="m11 14 2 2 4-5"/>',
@@ -810,6 +887,7 @@
     { id: "installation", labelKey: "settingsGroups.installation", icon: "home-cog" },
     { id: "heating", labelKey: "settingsGroups.heating", icon: "flame" },
     { id: "cooling", labelKey: "settingsGroups.cooling", icon: "snowflake" },
+    { id: "chill", labelKey: "settingsGroups.chill", icon: "chill" },
     { id: "integrations", labelKey: "settingsGroups.integrations", icon: "link" },
     { id: "service", labelKey: "settingsGroups.service", icon: "tool" },
     { id: "system", labelKey: "settingsGroups.system", icon: "server" },
@@ -827,6 +905,7 @@
         heat: "hp1Heat",
         cooling: "hp1Cooling",
         cop: "hp1Cop",
+        eer: "hp1Eer",
         compressor: "hp1Compressor",
         freq: "hp1Freq",
         freqDemand: "hp1CompressorFrequencyDemand",
@@ -858,6 +937,7 @@
         heat: "hp2Heat",
         cooling: "hp2Cooling",
         cop: "hp2Cop",
+        eer: "hp2Eer",
         compressor: "hp2Compressor",
         freq: "hp2Freq",
         freqDemand: "hp2CompressorFrequencyDemand",
@@ -889,6 +969,114 @@
     .filter(([field]) => !HP_PANEL_METADATA_OMITTED_FIELDS.has(field))
     .map(([, key]) => key));
 
+  // Chill coordination maps slot N (firmware caps the fleet at two) to its entity
+  // JS keys, mirroring HP_PANEL_CONFIGS. Config keys are user-writable; the rest are
+  // read-only status the view renders as monitors.
+  export const CHILL_MASTER_KEY = "chillSupportEnabled";
+  // Per-unit manual override options. Firmware-owned strings, sent verbatim on write
+  // (never translated); only their on-screen label is localised. "uit" is the power-off state.
+  export const CHILL_MODE_AUTO = "auto";
+  export const CHILL_MODE_OFF = "uit";
+  // Purge request options as the firmware names them (wire values, never shown).
+  export const CHILL_PURGE_OFF = "uit";
+  export const CHILL_PURGE_VALVE_CLOSED = "klep dicht";
+  export const CHILL_PURGE_VALVE_OPEN = "klep open";
+  export const CHILL_MODE_COOL = "koelen";
+  export const CHILL_MODE_HEAT = "verwarmen";
+  export const CHILL_MANUAL_MODE_OPTIONS = [CHILL_MODE_AUTO, CHILL_MODE_OFF, CHILL_MODE_COOL, CHILL_MODE_HEAT];
+  // Fan preset options (wire values of the "Chill N ventilatorstand" select).
+  export const CHILL_FAN_LOW = "laag";
+  export const CHILL_FAN_NORMAL = "normaal";
+  export const CHILL_FAN_HIGH = "hoog";
+  export const CHILL_FAN_OPTIONS = [CHILL_FAN_LOW, CHILL_FAN_NORMAL, CHILL_FAN_HIGH];
+  // Firmware "blocked" text when nothing blocks the unit (oq_chill_coordination.yaml).
+  export const CHILL_BLOCKED_NONE = "geen";
+  // "Chill warmtepomphulp" values (oq_chill::heat_pump_help_name): the heat pumps run for the
+  // Chills alone, or for the house while a Chill heats or cools along; anything else is "geen".
+  export const CHILL_HELP_CHILL_ONLY = "alleen chill";
+  export const CHILL_HELP_WITH_HOUSE = "met huis";
+  // Water tank tokens published by the firmware (oq_chill_link::water_tank_name).
+  export const CHILL_WATER_TANK_STATES = ["unknown", "ok", "half", "full", "missing"];
+  export const CHILL_FLEET_KEYS = ["chillFleetConfigured", "chillFleetUsable", "chillFleetCooling", "chillFleetFaulted"];
+  // JSON list of controllers seen on the network: [{id, name, fw, slot}] (slot 0 = not paired).
+  export const CHILL_DISCOVERED_KEY = "chillDiscovered";
+  // Link-state tokens published by the firmware (oq_chill_link::link_state_name); only labels are localised.
+  export const CHILL_LINK_STATES = ["unpaired", "waiting", "auth_failed", "connecting", "connected", "disabled"];
+  // Pairing codes are compared the way the firmware normalises them (oq_chill_link::normalize_code).
+  export const CHILL_PAIRING_CODE_MIN = 8;
+  export const CHILL_PAIRING_CODE_MAX = 32;
+  export const CHILL_SLOT_CONFIGS = [1, 2].map((slot) => ({
+    slot,
+    keys: {
+      enabled: `chillEnabled${slot}`,
+      heatAssist: `chillHeatAssist${slot}`,
+      // Off after pairing until the commissioning wizard finished (firmware keeps the unit off).
+      commissioned: `chillCommissioned${slot}`,
+      // Water-side flow test request (the wizard's last step); turns itself off with the result.
+      flowTest: `chillFlowTest${slot}`,
+      // Purge request while OpenQuatt's own air purge circulates ("uit", "klep dicht", "klep open").
+      purge: `chillPurge${slot}`,
+      // One target for cooling and heating alike (the active mode decides).
+      setpoint: `chillSetpoint${slot}`,
+      waterMin: `chillWaterMin${slot}`,
+      waterMax: `chillWaterMax${slot}`,
+      link: `chillLink${slot}`,
+      flowOk: `chillFlowOk${slot}`,
+      fault: `chillFault${slot}`,
+      running: `chillRunning${slot}`,
+      usable: `chillUsable${slot}`,
+      waterOut: `chillWaterOut${slot}`,
+      reportedMode: `chillReportedMode${slot}`,
+      command: `chillCommand${slot}`,
+      blocked: `chillBlocked${slot}`,
+      hookupReversed: `chillHookupReversed${slot}`,
+      commandSetpoint: `chillCommandSetpoint${slot}`,
+      peerId: `chillPeerId${slot}`,
+      pairingCode: `chillPairingCode${slot}`,
+      label: `chillLabel${slot}`,
+      linkState: `chillLinkState${slot}`,
+      manualMode: `chillManualMode${slot}`,
+      waterTank: `chillWaterTank${slot}`,
+      fanMode: `chillFanMode${slot}`,
+      telemetry: `chillTelemetry${slot}`,
+    },
+  }));
+  // Per-slot writable configuration shown in the Chill settings section.
+  // (The target temperature is set on the unit's card in the Chill tab.)
+  export const CHILL_SLOT_CONFIG_FIELDS = ["enabled", "heatAssist", "waterMin", "waterMax"];
+  // Per-slot read-only status shown in the Chill monitoring tab.
+  export const CHILL_SLOT_STATUS_FIELDS = ["enabled", "commissioned", "flowTest", "purge", "label", "linkState", "manualMode", "waterTank", "heatAssist", "flowOk", "fault", "running", "usable", "waterOut", "command", "blocked", "hookupReversed", "commandSetpoint", "fanMode", "telemetry", "peerId"];
+  // Per-slot pairing state the settings section needs to show paired units and the add flow.
+  export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned"];
+  export const CHILL_SETTINGS_KEYS = [
+    CHILL_MASTER_KEY,
+    ...CHILL_SLOT_CONFIGS.flatMap((panel) => CHILL_SLOT_CONFIG_FIELDS.map((field) => panel.keys[field])),
+    ...CHILL_SLOT_CONFIGS.flatMap((panel) => CHILL_SLOT_PAIRING_FIELDS.map((field) => panel.keys[field])),
+    CHILL_DISCOVERED_KEY,
+    "chillCommissioningStatus",
+    ...CHILL_FLEET_KEYS,
+  ];
+  export const CHILL_VIEW_KEYS = [...new Set([
+    CHILL_MASTER_KEY,
+    // Firmware version and address of each paired controller come from the discovery list.
+    CHILL_DISCOVERED_KEY,
+    "chillCoordinationActive",
+    "chillCommissioningStatus",
+    ...CHILL_FLEET_KEYS,
+    // The tab's editable setpoints reuse the per-slot config keys.
+    ...CHILL_SLOT_CONFIGS.map((panel) => panel.keys.setpoint),
+    ...CHILL_SLOT_CONFIGS.flatMap((panel) => CHILL_SLOT_STATUS_FIELDS.map((field) => panel.keys[field])),
+  ])];
+  // Primed on every view so the conditional tab can appear before settings open.
+  export const CHILL_PRIME_KEYS = [CHILL_MASTER_KEY, ...CHILL_FLEET_KEYS];
+  // Keys that change the Chill settings structure (paired slots, link chips, the add flow),
+  // so the settings view re-renders fully instead of only patching field values.
+  export const CHILL_STRUCTURE_KEYS = [
+    CHILL_MASTER_KEY,
+    CHILL_DISCOVERED_KEY,
+    ...CHILL_SLOT_CONFIGS.flatMap((panel) => [panel.keys.enabled, panel.keys.peerId, panel.keys.linkState, panel.keys.commissioned]),
+  ];
+
   export const CURVE_POINTS = [
     { key: "curveM20", outdoor: -20, label: "-20°C" },
     { key: "curveM10", outdoor: -10, label: "-10°C" },
@@ -910,6 +1098,7 @@
     "phComfortAbove",
     "phDemandRiseTime",
     "phDemandFallTime",
+    "phDefrostRecoveryEnabled",
     "phRunExtensionEnabled",
     "phRunExtensionStopMargin",
     "phRunExtensionRestartCooldown",
@@ -2363,6 +2552,7 @@
         "phComfortAbove",
         "phDemandRiseTime",
         "phDemandFallTime",
+        "phDefrostRecoveryEnabled",
         "phRunExtensionEnabled",
         "phRunExtensionStopMargin",
         "phRunExtensionRestartCooldown",

@@ -384,6 +384,14 @@ int main() {
   }
   Production::publish_status_(state, true, UINT32_MAX);
   assert(oq_ph_learning_status_endpoint.latest.find("\"manual_line_retesting\":false") != std::string::npos);
+  learner.thermal_defrost_epoch_s = UINT32_MAX;
+  learner.blocked = false;
+  Production::publish_status_(state, true, UINT32_MAX);
+  assert(oq_ph_learning_status_endpoint.latest.find("\"thermal_after_defrost\":true") != std::string::npos);
+  learner.blocked = true;
+  Production::publish_status_(state, true, UINT32_MAX);
+  assert(oq_ph_learning_status_endpoint.latest.find("\"thermal_after_defrost\":false") != std::string::npos);
+  learner.thermal_defrost_epoch_s = 0;
   const manual_line::Settings proposal{-10, 6560, 16.5};
   // Enumerate names so later enum additions cannot silently defeat the budget.
   for (unsigned status = 0; status <= static_cast<unsigned>(LearningStatus::UNSTABLE_FIT); ++status) {

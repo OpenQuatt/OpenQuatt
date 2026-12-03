@@ -35,7 +35,7 @@ openquatt_performance_telemetry:
   hp1_working_mode: hp1_working_mode
   hp1_frequency: hp1_compressor_frequency
   hp1_level: oq_hp1_applied_control_level_sensor
-  hp1_input_power: hp1_power_input
+  hp1_input_power: hp1_validated_power_input
   hp1_heat_power: hp1_heat_power
   hp1_pump_power: hp1_pump_power
   hp1_water_in: hp1_water_in_temp
@@ -47,7 +47,7 @@ openquatt_performance_telemetry:
   hp2_working_mode: ${secondary_hp_id}_working_mode
   hp2_frequency: ${secondary_hp_id}_compressor_frequency
   hp2_level: oq_hp2_applied_control_level_sensor
-  hp2_input_power: ${secondary_hp_id}_power_input
+  hp2_input_power: ${secondary_hp_id}_validated_power_input
   hp2_heat_power: ${secondary_hp_id}_heat_power
   hp2_pump_power: ${secondary_hp_id}_pump_power
   hp2_water_in: ${secondary_hp_id}_water_in_temp
