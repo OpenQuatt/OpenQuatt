@@ -1,6 +1,6 @@
 import { commitWeatherLocation } from "../features/weather.js";
 import { invalidateWeatherForecast, refreshWeatherForecast } from "../features/weather-forecast.js";
-import { invalidateTariffChart } from "../settings/electricity-tariff-chart.js";
+import { invalidateTariffChart } from "./electricity-tariff-forecast.js";
 import { getFrequencyExclusionSaveWarning } from "../features/frequency-exclusion.js";
 import { getControlModeOverrideSummary } from "./control-mode-override.js";
 import { hasEntity } from "./app-shared.js";

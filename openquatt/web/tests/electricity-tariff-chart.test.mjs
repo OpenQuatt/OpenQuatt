@@ -11,8 +11,10 @@ globalThis.window = {
 
 const { state } = await import("../js/src/core/state.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
-const { invalidateTariffChart, normalizeTariffForecast, refreshTariffChart, tariffStepPath } =
-  await import("../js/src/settings/electricity-tariff-chart.js");
+const { invalidateTariffChart, normalizeTariffForecast, refreshTariffChart } =
+  await import("../js/src/core/electricity-tariff-forecast.js");
+const { setSettingsRenderControls } = await import("../js/src/core/settings-render-controls.js");
+const { patchTariffChart, tariffStepPath } = await import("../js/src/settings/electricity-tariff-chart.js");
 
 const frame = { start_epoch: 1796252400, extras_eur_kwh: .15, prices: [.392, null, -.092, 0] };
 
@@ -40,6 +42,7 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     heatSourceAdviceEnabled: { value: true },
     heatSourceElectricityExtras: { value: .15 },
   };
+  setSettingsRenderControls({ patch: patchTariffChart });
   const originalFetch = globalThis.fetch;
   let requests = 0;
   let release;
@@ -54,6 +57,7 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     invalidateTariffChart();
     state.entities.heatSourceAdviceEnabled.value = false;
     await refreshTariffChart();
+    patchTariffChart();
     release(response());
     await pending;
     assert.equal(requests, 1);
@@ -66,6 +70,7 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     assert.match(chart.innerHTML, /0,392 €/);
   } finally {
     invalidateTariffChart();
+    setSettingsRenderControls();
     globalThis.fetch = originalFetch;
   }
 });
