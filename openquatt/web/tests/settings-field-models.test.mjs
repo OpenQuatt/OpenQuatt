@@ -99,6 +99,7 @@ function mount({ selects = [], choices = [], switches = [], pills = [], inputs =
     : selector === "[data-oq-warmup-status]" && warmupMarkup ? status
     : selector === "[data-oq-warmup-details-copy]" ? detailsCopy
     : selector === "[data-oq-warmup-progress]" ? progress
+    : selector === '[data-control-key="boilerOnlyEnabled"]' ? switches.find(({ dataset }) => dataset.controlKey === "boilerOnlyEnabled") || null
     : visibility[selector.match(/^\[data-oq-warmup-visible="([^"]+)"\]$/)?.[1]]
     || readings[selector.match(/^\[data-oq-warmup-reading="([^"]+)"\]$/)?.[1]] || null;
   const collections = {
@@ -306,6 +307,29 @@ test("all shared field models retain draft precedence and switch labels", () => 
   assert.deepEqual(getSettingsSwitchModel("enabled", { title: "Warmte", onLabel: "Actief", offLabel: "Gestopt" }), {
     enabled: false, busy: false, label: "Gestopt", nextState: "on", ariaLabel: "Warmte: Gestopt",
   });
+});
+
+test("boiler-only control appears when available in both heating strategies and disappears when disconnected", () => {
+  const selector = /data-control-key="boilerOnlyEnabled"/;
+  state.settingsGroup = "heating";
+  mount();
+  assert.ok(getSettingsGroupHydrationKeys().includes("boilerOnlyEnabled"));
+  state.entities.boilerOnlyEnabled = { value: false };
+  assert.doesNotMatch(renderSettingsGroupContent(), selector);
+
+  state.entities.auxHeatSourcePresent = { state: "ON" };
+  assert.equal(patchSettingsDom(), false);
+  for (const strategy of ["Power House", "Water Temperature Control (heating curve)"]) {
+    state.entities.strategy = { value: strategy };
+    assert.match(renderSettingsGroupContent(), selector);
+  }
+
+  state.entities.strategy = { value: "Power House" };
+  mount({ switches: [node({ controlKey: "boilerOnlyEnabled" })] });
+  assert.equal(patchSettingsDom(), true);
+  state.entities.auxHeatSourcePresent = { value: false };
+  assert.equal(patchSettingsDom(), false);
+  assert.doesNotMatch(renderSettingsGroupContent(), selector);
 });
 
 test("focused integrations and service retain their existing full-render fallback", () => {

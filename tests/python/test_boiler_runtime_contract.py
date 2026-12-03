@@ -39,6 +39,16 @@ class BoilerRuntimeContractTest(unittest.TestCase):
         self.assertIn("oq_boiler_transport::evaluate_command_adapter(", OTB_RUNTIME)
 
 
+    def test_selected_boiler_permission_is_ephemeral_and_ownership_changes_withdraw_output(self) -> None:
+        switch = SUPERVISORY_YAML.split("id: oq_boiler_only_enabled", 1)[1].split("- platform:", 1)[0]
+        self.assertIn("restore_mode: ALWAYS_OFF", switch)
+        self.assertIn("!id(oq_aux_heat_source_present).state", switch)
+        self.assertIn("boiler_only_owner_changed || !next_mode_owns_boiler", SUPERVISORY_RUNTIME)
+        self.assertLess(SUPERVISORY_RUNTIME.index("shutdown_boiler_transport_();"),
+                        SUPERVISORY_RUNTIME.index("id(oq_control_mode_code) = desired;"))
+        self.assertIn("id(oq_boiler_command_strategy_code) == id(oq_strategy_active_code)", CONTROL_RUNTIME)
+        self.assertIn("command.source == oq_boiler::COMMAND_SOURCE_BOILER_ONLY ? in.strategy : 0U", DISPATCH_RUNTIME)
+
     def test_q_only_otb_binding_is_guarded(self) -> None:
         self.assertIn("#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q", OTB_RUNTIME)
 

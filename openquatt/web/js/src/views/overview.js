@@ -685,7 +685,8 @@ import { renderStatCard } from "./stat-card.js";
   export function getOverviewStatusModel(strategyLabel, controlModeLabel) {
     const primary = getOverviewPrimarySignal();
     const modeCode = /^CM\d+/i.exec(String(controlModeLabel || "").trim())?.[0].toUpperCase() || "";
-    const modeKey = OVERVIEW_MODE_LABEL_KEYS[modeCode];
+    const boilerOnly = modeCode === "CM4" && /boiler only$/i.test(controlModeLabel);
+    const modeKey = boilerOnly ? "settingsHeating.boilerOnlyTitle" : OVERVIEW_MODE_LABEL_KEYS[modeCode];
     const enabled = isEntityActive("openquattEnabled");
     const title = enabled && modeKey ? t(modeKey) : primary.value;
     const detail = enabled && modeKey && primary.value !== title ? primary.value : "";
@@ -693,7 +694,7 @@ import { renderStatCard } from "./stat-card.js";
       title,
       detail,
       comparison: primary.comparison || "",
-      tone: modeCode === "CM4" || modeCode === "CM98" ? "orange" : primary.tone,
+      tone: (modeCode === "CM4" && !boilerOnly) || modeCode === "CM98" ? "orange" : primary.tone,
       rows: [
         { label: t("overview.cardStrategy"), value: strategyLabel },
         { label: t("overview.cardControlMode"), value: modeCode || controlModeLabel },

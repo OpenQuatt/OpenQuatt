@@ -206,7 +206,7 @@ met de gemeten aanvoer naar vraag; het temperatuurdoel is geen compressorlevel.
 | CM0 | Stand-by. |
 | CM1 | Voor-/nacirculatie; een verstreken timer alleen geeft geen compressorvrijgave. |
 | CM2 / CM3 | Verwarmen met HP's, bij CM3 met toegestane ketelondersteuning. |
-| CM4 | Ketel-only foutfallback; automatische HP-requests nul. |
+| CM4 | Alleen cv-ketel of ketelterugval bij een fout. De automatische HP-requests zijn nul. |
 | CM5 | Koelen via de afzonderlijke koelstrategie. |
 | CM98 / CM100 | Vorstcirculatie / service; eigen voorwaarden en service-eigenaars. |
 
@@ -233,6 +233,21 @@ geen bewezen veilige temperatuur.
 CM3-ketelassistentie en CM4-foutfallback hebben aparte ingangsvoorwaarden.
 Een tekort, ontdooicyclus of positieve strategy-status is op zichzelf geen
 ketelvrijgave. Zie [de keten van ketelopdracht tot uitgang](system-overview.md#81-transport-neutral-command-target-fulfilling-output).
+
+### Bronverzoek voor Alleen cv-ketel
+
+`oq_boiler_only_runtime::requested(now_ms)` is het gedeelde bronverzoek voor
+supervisory, Power House en de keteluitgang. De handmatige toestemming geldt
+tot uitschakeling of herstart. Een toekomstige automatische bronkeuze kan hier
+een eigen, actuele aanvraag toevoegen onder de handmatige keuze. De producent
+van dat verzoek laat het bij verlopen of ongeldige invoer vervallen.
+
+Supervisory bepaalt of en wanneer CM4 de overdracht krijgt. De ketelregelaar
+trekt de warmtevraag in zodra toestemming, stopbewijs, flow of een andere
+veiligheidsvoorwaarde vervalt. Een strategie levert alleen warmtevraag en
+vermogen of aanvoerdoel aan. De dispatcher kiest het keteldoel en de
+ketelregelaar beheert de fysieke uitgang. Supervisory bewaakt de terugkeer
+naar warmtepompbedrijf.
 
 ## Diagnose: volg dezelfde beslisketen
 

@@ -1366,6 +1366,8 @@ export default {
     cm100StartCopy: "Open the modal to start CM100 and unlock the tasks below.",
   },
   settingsHeating: {
+    boilerOnlyTitle: "Boiler only",
+    boilerOnlyCopy: "Temporarily use the boiler for space heating. OpenQuatt waits for the heat pumps to stop. This setting switches off after a restart.",
     simpleTitle: "Set heating curve",
     simpleCopy: "Shape a baseline with the sliders, then fine-tune all six points in the same chart.",
     simpleSlope: "Slope",
@@ -3814,6 +3816,7 @@ export default {
     curCoolingCopy: "There is cooling demand and dew point monitoring releases cooling. The system keeps monitoring margin and water flow.",
     curCoolingExpect: "Cooling stays active until the room temperature drops towards setpoint or protection intervenes.",
     curCoolingSince: "Cooling",
+    curBoilerOnlyCopy: "OpenQuatt uses the boiler for space heating while there is a heat demand.",
     curFallbackOnTitle: "Boiler fallback active",
     curFallbackOffTitle: "Boiler fallback role not active",
     curFallbackOnCopy: "No heat pump can be deployed; the boiler gets the heating command in CM4.",

@@ -219,7 +219,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "commissioningStatus",
       "cm100Active",
     ],
-    heating: ["strategy", "maxWater"],
+    heating: ["strategy", "maxWater", "auxHeatSourcePresent", "boilerOnlyEnabled"],
     cooling: [
       "manualCoolingEnable",
       "coolingWithoutDewPointMode",
@@ -287,6 +287,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
     heating: [
       "roomTemp",
       "roomSetpoint",
+      "auxHeatSourcePresent",
+      "boilerOnlyEnabled",
       ...WARMUP_SETTING_KEYS,
       ...WARMUP_STATE_KEYS,
       "strategy",

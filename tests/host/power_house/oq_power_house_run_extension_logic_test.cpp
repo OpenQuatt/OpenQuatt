@@ -849,6 +849,23 @@ void test_switch_toggled_mid_cycle_takes_effect_on_next_tick() {
   assert(below.next.cycle_armed && !below.force_comfort_stop);
 }
 
+void test_boiler_request_keeps_comfort_stop_without_compressor_floor() {
+  Decision extension;
+  extension.floor_active = true;
+  extension.floor_w = 6500.0f;
+  assert(apply_to_boiler_request(extension, 5000.0f, true, 21.0f, 21.5f) == 5000.0f);
+
+  Decision held;
+  held.force_comfort_stop = true;
+  held.warm_restart_c = 21.3f;
+  assert(apply_to_boiler_request(held, 5000.0f, true, 21.0f, 21.0f) == 5000.0f);
+  assert(apply_to_boiler_request(held, 5000.0f, false, 21.0f, 21.0f) == 0.0f);
+  held.warm_restart_c = 20.3f;
+  assert(apply_to_boiler_request(held, 5000.0f, true, 21.0f, 20.0f) == 0.0f);
+  assert(apply_to_boiler_request(held, 5000.0f, true, 20.25f, 20.0f) == 0.0f);
+  assert(apply_to_boiler_request(held, 5000.0f, true, 19.9f, 20.0f) == 5000.0f);
+}
+
 }  // namespace
 
 int main() {
@@ -888,5 +905,6 @@ int main() {
   test_missing_pmin_no_floor();
   test_house_deficit_ignores_comfort_floor();
   test_no_restart_after_reboot_reset();
+  test_boiler_request_keeps_comfort_stop_without_compressor_floor();
   return 0;
 }
