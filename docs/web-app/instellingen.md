@@ -272,6 +272,12 @@ Volg de dagmeting en het woningmodel op de pagina [Leren](leren.md).
 
 ### Tarieven en kosten
 
+Deze tarieven zijn ook de basis voor een latere vergelijking van de warmtekosten.
+Met de stroomprijs, gasprijs, verwachte COP en het ketelrendement kan OpenQuatt
+vergelijken of de warmtepomp of de cv-ketel naar verwachting goedkoper is voor
+dezelfde hoeveelheid warmte. Bij een hogere COP gebruikt de warmtepomp daarvoor
+minder stroom.
+
 Zet **Tarieven gebruiken** aan en kies het soort stroomtarief. Vul bij
 **Vast** de prijs per kWh inclusief energiebelasting, leveranciersopslag en btw
 in. Laat de waarde op 0 staan als je je vaste tarief nog niet weet.

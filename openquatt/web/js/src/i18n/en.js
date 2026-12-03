@@ -1393,6 +1393,7 @@ export default {
     advanced: "Your contract charges",
     extras: "Additional electricity charges (€/kWh)",
     extrasCopy: "Enter energy tax plus the supplier fee, including VAT. Leave at 0 to use OpenQuatt’s default supplier fee.",
+    heatCostComparison: "OpenQuatt will use electricity and gas prices, expected COP and boiler efficiency to compare whether the heat pump or gas boiler is likely to deliver the same amount of heat at lower cost. A higher COP means the heat pump needs less electricity to deliver that heat.",
     current: "Electricity now",
     gas: "Gas",
     gasFixed: "Fixed gas price (€/m³)",

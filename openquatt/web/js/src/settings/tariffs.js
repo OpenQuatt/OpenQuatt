@@ -23,7 +23,8 @@ export function tariffSettingsMatch(root) {
 export function renderSettingsTariffSection() {
   const mode = tariffSettingsSignature();
   const contractOpen = state.root?.querySelector("[data-oq-contract-details]")?.open;
-  return renderSettingsSection("", t("settingsGroups.tariffs"), mode === "unsupported" ? t("electricityTariffs.chartUnsupported") : "", `
+  const copy = t(mode === "unsupported" ? "electricityTariffs.chartUnsupported" : "electricityTariffs.heatCostComparison");
+  return renderSettingsSection("", t("settingsGroups.tariffs"), copy, `
     <div data-oq-tariffs="${tariffFieldsSignature(mode)}">${mode === "unsupported" ? "" : `
       <div class="oq-settings-grid">
         ${renderSettingsSwitchField("electricityTariffsEnabled", t("electricityTariffs.enable"), t("electricityTariffs.enableCopy"))}

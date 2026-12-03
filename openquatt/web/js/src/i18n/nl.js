@@ -1393,6 +1393,7 @@ export default {
     advanced: "Eigen contractkosten",
     extras: "Extra stroomkosten (€/kWh)",
     extrasCopy: "Vul energiebelasting en leveranciersopslag samen in, inclusief btw. Laat op 0 staan om de standaardopslag van OpenQuatt te gebruiken.",
+    heatCostComparison: "Met de stroomprijs, gasprijs, verwachte COP en het ketelrendement kan OpenQuatt later vergelijken of de warmtepomp of de cv-ketel naar verwachting goedkoper is voor dezelfde hoeveelheid warmte. Bij een hogere COP heeft de warmtepomp daar minder stroom voor nodig.",
     current: "Stroom nu",
     gas: "Gas",
     gasFixed: "Vaste gasprijs (€/m³)",
