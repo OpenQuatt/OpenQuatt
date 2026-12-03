@@ -141,7 +141,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Configurable advice duration fields and both locales: +664 B raw versus f124b4c5 (Node 24.14.1).
     // Dynamic electricity price chart and both locales: +5,814 B raw versus 10e81427 (Node 24.14.1).
     // Historical energy costs and recorded rates: +6,171 B raw versus 3abf2d14 (Node 24.14.1).
-    raw: 1_622_452,
+    // History cost cards and weighted electricity price: +794 B raw versus 134e0dd9.
+    raw: 1_623_246,
     gzipBaselineCeiling: 458_244,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

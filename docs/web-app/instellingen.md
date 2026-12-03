@@ -236,10 +236,13 @@ blijft zelf de warmtepomp en eventuele ketel aansturen.
 
 Met kostenadvies en energiehistorie ingeschakeld verzamelt OpenQuatt de
 variabele kosten van het geregistreerde verbruik. In **Verbruik → Energiehistorie**
-schakelt **kWh / €** tussen beide grafieken. In de dagweergave vind je ook de
-opgeslagen stroomtarieven per kwartier. Een gastarief wordt getoond als er die
-dag één geregistreerd gastarief was. De cv-ketelkosten zijn geschat uit de
-geleverde ketelwarmte.
+schakelt **kWh / €** de blokken en de grafiek tegelijk om. Bij **€** zie je de
+totale kosten, de stroomkosten, de geschatte cv-ketelkosten en de gemiddelde
+stroomprijs. Die prijs is gewogen naar je geregistreerde stroomverbruik en
+verschijnt bij volledige stroomkosten en meer dan 0 kWh verbruik. In de
+dagweergave vind je ook de opgeslagen stroomtarieven per kwartier. Een
+gastarief wordt getoond als er die dag één geregistreerd gastarief was. De
+cv-ketelkosten zijn geschat uit de geleverde ketelwarmte.
 
 OpenQuatt rekent met de tellerstanden en de tarieven tijdens het verbruik. Als
 een meetinterval over een kwartiergrens loopt, verdeelt OpenQuatt het verbruik

@@ -6,7 +6,7 @@ globalThis.window = { localStorage: { getItem: () => null }, location: { pathnam
 
 const { parseEnergyHistoryLine, parseEnergyHistoryHourLine, getHistoricalRates } =
   await import("../js/src/core/energy-history-domain.js");
-const { getCostSummary, renderCostChart, renderCostSummary, renderHistoricalRates } =
+const { getCostSummary, renderCostChart, renderCostStats, renderHistoricalRates } =
   await import("../js/src/views/energy-costs.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 
@@ -38,6 +38,21 @@ test("the cost view has a signed currency axis and a partial-coverage summary", 
   const chart = renderCostChart(rows, { width: 400, height: 190, top: 20, bottom: 20, left: 60, right: 12,
     plotHeight: 150, barSlot: 130, barWidth: 30 }, "day");
   assert.match(chart, /class="oq-energy-history-axis-unit">€/);
+  assert.match(chart, /oq-energy-history-grid-line--zero/);
   assert.match(chart, /<text[^>]+>-0,1<\/text>/);
-  assert.match(renderCostSummary(getCostSummary(rows)), /Onvolledig/);
+  const cards = renderCostStats(getCostSummary(rows), 500);
+  assert.match(cards, /Bekende energiekosten/);
+  assert.match(cards, /Onvolledig/);
+  assert.doesNotMatch(cards, /\/kWh/);
+});
+
+test("the four cost cards calculate a signed, consumption-weighted electricity price", () => {
+  setLocale("nl");
+  const summary = getCostSummary([{ electricityCostMilli: -100, gasCostMilli: 0 }]);
+  const cards = renderCostStats(summary, 500);
+  assert.equal(cards.match(/<article\b/g)?.length, 4);
+  assert.match(cards, /Totale energiekosten/);
+  assert.match(cards, /Cv-ketel \(geschat\)[\s\S]*?€\s0,00/);
+  assert.match(cards, /Gem\. stroomprijs[\s\S]*?€\s-0,200[\s\S]*?\/kWh/);
+  assert.doesNotMatch(renderCostStats(summary, 0), /\/kWh/);
 });

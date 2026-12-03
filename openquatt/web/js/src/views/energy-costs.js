@@ -1,9 +1,11 @@
 import { getHistoricalRates, mergeEnergyHistoryCosts } from "../core/energy-history-domain.js";
 import { escapeHtml } from "../core/html.js";
 import { formatNumber, getIntlLocale, t } from "../i18n/index.js";
+import { renderStatCard } from "./stat-card.js";
 
-export const currency = milli => Number.isFinite(milli)
-  ? formatNumber(milli / 1000, { style: "currency", currency: "EUR" }) : "—";
+const currency = (milli, digits = 2) => Number.isFinite(milli)
+  ? formatNumber(milli / 1000, { style: "currency", currency: "EUR", minimumFractionDigits: digits, maximumFractionDigits: digits })
+  : t("common.notAvailable");
 
 export function getCostSummary(records) {
   const costs = records.reduce(mergeEnergyHistoryCosts, {});
@@ -15,13 +17,29 @@ export function getCostSummary(records) {
   };
 }
 
-export function renderCostSummary(summary) {
-  return `<section class="oq-energy-cost-summary">
-    <strong>${escapeHtml(t("energy.costTotal"))} ${escapeHtml(currency(summary.total))}</strong>
-    <span>${escapeHtml(t("energy.costElectricity"))} ${escapeHtml(currency(summary.electricityCostMilli))}</span>
-    <span>${escapeHtml(t("energy.costGas"))} ${escapeHtml(currency(summary.gasCostMilli))}</span>
-    <small>${escapeHtml(t(summary.total === null ? "energy.costMissing" : summary.partial ? "energy.costPartial" : "energy.costScope"))}</small>
-  </section>`;
+export function renderCostStats(summary, electricalInputWh) {
+  const average = !summary.electricityCostPartial && Number.isFinite(summary.electricityCostMilli) && electricalInputWh > 0
+    ? summary.electricityCostMilli * 1000 / electricalInputWh : null;
+  const partialNote = t("energy.costIncomplete");
+  return [
+    renderStatCard({
+      label: t(summary.partial ? "energy.costKnownTotal" : "energy.costTotal"),
+      value: currency(summary.total),
+      note: summary.total === null ? "" : t(summary.partial ? "energy.costPartial" : "energy.costScope"),
+    }),
+    renderStatCard({
+      label: t("energy.costElectricity"), value: currency(summary.electricityCostMilli),
+      note: summary.electricityCostPartial ? partialNote : "",
+    }),
+    renderStatCard({
+      label: t("energy.costGas"), value: currency(summary.gasCostMilli),
+      note: summary.gasCostPartial ? partialNote : "",
+    }),
+    renderStatCard({
+      label: t("energy.costAverageElectricity"), value: currency(average, 3),
+      valueSuffix: average === null ? "" : "/kWh", note: average === null ? "" : t("energy.costWeighted"),
+    }),
+  ].join("");
 }
 
 export function renderCostChart(records, model, view) {
@@ -64,7 +82,7 @@ export function renderCostChart(records, model, view) {
     <rect width="${model.width}" height="${model.height}" rx="18" class="oq-energy-history-chart-bg"/>
     <text x="${model.left}" y="18" class="oq-energy-history-axis-unit">€</text>
     ${ticks.map(amount => `<line x1="${model.left}" y1="${y(amount)}" x2="${model.width - model.right}" y2="${y(amount)}"
-      class="oq-energy-history-grid-line"/><text x="${model.left - 10}" y="${y(amount)}" text-anchor="end"
+      class="oq-energy-history-grid-line${amount === 0 ? " oq-energy-history-grid-line--zero" : ""}"/><text x="${model.left - 10}" y="${y(amount)}" text-anchor="end"
       dominant-baseline="middle" class="oq-energy-history-axis-label">${escapeHtml(formatNumber(amount / 1000, { maximumFractionDigits: 2 }))}</text>`).join("")}
     ${bars}</svg>`;
 }
