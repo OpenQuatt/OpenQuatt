@@ -101,6 +101,25 @@ static void run_scenario() {
   handlers[0]->handleRequest(&admin);  // must not hold a non-recursive lock across the callback
   assert(!base.request_is_authenticated(&admin, true));
 
+  // The tariff route requires explicitly configured credentials in all modes.
+  Handler required;
+  base.set_auth_credentials("", "");
+  base.add_handler(&required, true);
+  auto* required_handler = handlers.back();
+  invoke_all(required_handler, &anonymous);
+  assert(required.calls == 0);
+  base.set_auth_credentials("admin", "secret");
+  invoke_all(required_handler, &anonymous);
+  assert(required.calls == 0);
+  invoke_all(required_handler, &admin);
+  assert(required.calls == 3);
+  base.set_auth_credentials("admin", "");
+  invoke_all(required_handler, &admin);
+  assert(required.calls == 3);
+  base.set_auth_credentials("", "");
+  invoke_all(required_handler, &admin);
+  assert(required.calls == 3);
+
   // Concurrent auth must see a complete owned pair, never half a replacement.
   base.set_auth_credentials("first", "first");
   std::atomic<bool> done{false};

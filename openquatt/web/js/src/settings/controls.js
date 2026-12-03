@@ -189,7 +189,10 @@ export function renderSettingsChoiceOption({ key, option, model = getSettingsSel
 
 function getSettingsSelectOptionLabel(key, option) {
   if (key === "boilerHistoryFuel") return t(option === "Electric boiler" ? "boilerHistory.electric" : "boilerHistory.gas");
-  if (key === "electricityTariffSource" && option === "Manual") return t("electricityTariffs.fixedOption");
+  if (key === "electricityTariffSource" || key === "gasTariffSource") {
+    if (option === "Manual") return t("electricityTariffs.fixedOption");
+    if (option === "API input") return t("electricityTariffs.localApiOption");
+  }
   if (key === "hpOperationMode" && option === "") return t("common.unknown");
   if (key === "silentModeOverride") {
     if (option === "Off") return t("common.off");

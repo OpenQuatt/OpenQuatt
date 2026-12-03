@@ -9,12 +9,15 @@ import { renderStooklijnCostAdvice, showStooklijnCostAdvice } from "./stooklijn-
 
 function tariffSettingsSignature() {
   if (!hasEntity("electricityTariffsEnabled")) return "unsupported";
-  return getEntityValue("electricityTariffSource") === "Dynamic NL" ? "dynamic" : "fixed";
+  const source = getEntityValue("electricityTariffSource");
+  if (source === "Dynamic NL") return "dynamic";
+  return source === "Home Assistant" || source === "API input" ? "external" : "fixed";
 }
 
 function tariffFieldsSignature(mode) {
   const electricity = mode === "dynamic" ? "electricityContractExtras" : "electricityFixedTariff";
-  return `${mode}|${hasEntity("electricityTariffSource")}|${hasEntity(electricity)}|${hasEntity("gasFixedTariff")}|${showStooklijnCostAdvice()}`;
+  const gas = hasEntity("gasTariffSource") ? getEntityValue("gasTariffSource") : "legacy";
+  return `${mode}|${hasEntity("electricityTariffSource")}|${hasEntity(electricity)}|${gas}|${hasEntity("gasFixedTariff")}|${showStooklijnCostAdvice()}`;
 }
 
 export function tariffSettingsMatch(root) {
@@ -28,7 +31,8 @@ export function renderSettingsTariffSection() {
   const mode = tariffSettingsSignature();
   const copy = mode === "unsupported" ? t("electricityTariffs.chartUnsupported") : "";
   const prices = renderTariffPrices();
-  const gas = hasEntity("gasFixedTariff");
+  const gasSourceAvailable = hasEntity("gasTariffSource");
+  const showGasFixed = !gasSourceAvailable || getEntityValue("gasTariffSource") === "Manual";
   const extras = mode === "dynamic"
     ? renderSettingsNumberField("electricityContractExtras", t("electricityTariffs.extras"), t("electricityTariffs.extrasCopy"))
     : "";
@@ -39,8 +43,9 @@ export function renderSettingsTariffSection() {
       <dl class="oq-tariff-price" data-oq-tariff-price="electricity">${prices.electricity}</dl>
       ${renderSettingsAdvancedDisclosure("electricity-contract", t("electricityTariffs.advanced"), "", extras)}`,
     gas: `
-      ${gas ? renderFixedGasTariffType() : ""}
-      ${renderSettingsNumberField("gasFixedTariff", t("electricityTariffs.gasFixed"), t("electricityTariffs.gasCopy"))}
+      ${gasSourceAvailable ? renderSettingsSelectField("gasTariffSource", t("electricityTariffs.gasSource"))
+        : hasEntity("gasFixedTariff") ? renderFixedGasTariffType() : ""}
+      ${showGasFixed ? renderSettingsNumberField("gasFixedTariff", t("electricityTariffs.gasFixed"), t("electricityTariffs.gasCopy")) : ""}
       <dl class="oq-tariff-price" data-oq-tariff-price="gas">${prices.gas}</dl>`,
     chart: mode === "dynamic" ? renderTariffChartContainer() : "",
     advice: renderStooklijnCostAdvice() || renderHeatSourceCostAdvice(),

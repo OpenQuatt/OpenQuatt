@@ -14,6 +14,9 @@ class WebAuthMiddlewareTest(unittest.TestCase):
     def test_runtime_auth_transitions_and_concurrent_credentials(self):
         self.compile_and_run("middleware_test")
 
+    def test_tariff_routes_require_auth_and_preserve_both_all_in_prices(self):
+        self.compile_and_run("external_tariff_http_test")
+
     def test_component_state_and_storage_failures(self):
         self.compile_and_run("component_test", component=True)
 
@@ -37,6 +40,7 @@ class WebAuthMiddlewareTest(unittest.TestCase):
             command.extend([
                 "-I", str(FIXTURES), "-I", str(ROOT / "components/web_server_base"),
                 "-I", directory, "-I", str(ROOT / "components/openquatt_web_auth"),
+                "-I", str(ROOT), "-I", str(ROOT / "components/openquatt_common"),
                 str(FIXTURES / f"{name}.cpp"),
                 str(ROOT / "components/web_server_base/web_server_base.cpp"),
                 "-o", str(binary),

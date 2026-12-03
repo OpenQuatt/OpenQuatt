@@ -1,5 +1,5 @@
 import { getTariffChartState, QUARTER_SECONDS, retryMarketPreview } from "../core/electricity-tariff-forecast.js";
-import { getEntityValue, parseLooseNumber } from "../core/entity-store.js";
+import { getEntityValue, hasEntity, parseLooseNumber } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
 import { formatDateTime, formatNumber, getLocale, t } from "../i18n/index.js";
@@ -12,6 +12,10 @@ const PLOT = { left: 52, right: 465, top: 38, bottom: 156 };
 const PALETTE = ["#10b981", "#eab308", "#f97316", "#ef4444"];
 const rendered = new WeakMap();
 let selectedDay;
+// Leave one minute of room for browser clock skew without trusting far-future status.
+const MAX_LIVE_PRICE_WINDOW_MS = 16 * 60 * 1000;
+const EXTERNAL_SOURCES = { "Home Assistant": "HA", "API input": "API" };
+let expiryTimer;
 
 export function tariffDays(data, now = Date.now() / 1000) {
   const { year, month, day } = Object.fromEntries(localDay.formatToParts(now * 1000).map(({ type, value }) => [type, Number(value)]));
@@ -70,29 +74,52 @@ export function tariffCurrentSlot(data, now = Date.now() / 1000) {
 const time = epoch => formatDateTime(epoch * 1000, {
   timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short",
 });
-const amount = (price, unit) => `${formatNumber(price, { maximumFractionDigits: 3 })} ${unit}`;
+const amount = (price, unit, maximumFractionDigits = 3) => `${formatNumber(price, { maximumFractionDigits })} ${unit}`;
 
 function priceText(day, index) {
   const price = day.prices[index];
   return Number.isFinite(price) ? `${formatNumber(price, { maximumSignificantDigits: 7 })} €/kWh` : t("electricityTariffs.chartGap");
 }
 
-function rateCard(label, value, unit, source, empty) {
+function rateCard(label, value, unit, source, empty, precision) {
   const known = Number.isFinite(value);
   return `<dt>${escapeHtml(label)}</dt><dd>${known
-    ? `<strong>${escapeHtml(amount(value, unit))}</strong><small>${escapeHtml(source)}</small>`
+    ? `<strong>${escapeHtml(amount(value, unit, precision))}</strong><small>${escapeHtml(source)}</small>`
     : escapeHtml(empty)}</dd>`;
 }
 
-export function renderTariffPrices(data = getTariffChartState()?.forecast) {
+export function getExternalTariffQuote(raw, source, now) {
+  const [sender, amount, expiry, extra] = String(raw ?? "").split(",");
+  const price = Number(amount), until = Number(expiry) * 1000;
+  if (extra !== undefined || !Object.hasOwn(EXTERNAL_SOURCES, source) || sender !== EXTERNAL_SOURCES[source]
+    || !amount?.trim() || !Number.isFinite(price) || !Number.isSafeInteger(until) || until <= now || until - now > MAX_LIVE_PRICE_WINDOW_MS) return null;
+  return { price, until };
+}
+
+function externalQuotes(now) {
+  return {
+    electricity: getEntityValue("electricityTariffsEnabled") === true
+      ? getExternalTariffQuote(getEntityValue("externalElectricityTariff"), getEntityValue("electricityTariffSource"), now)
+      : null,
+    gas: getExternalTariffQuote(getEntityValue("externalGasTariff"), getEntityValue("gasTariffSource"), now),
+  };
+}
+
+function externalRateCard(label, option, quote, unit, disabled = false) {
+  const name = option === "API input" ? t("electricityTariffs.localApiOption") : option;
+  const until = quote && formatDateTime(quote.until, {
+    timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
+  const source = until ? `${name} · ${t("electricityTariffs.externalUntil", { time: until })}` : name;
+  const empty = disabled ? t("electricityTariffs.externalDisabled") : t("electricityTariffs.externalMissing");
+  return rateCard(label, quote?.price, unit, source, empty, 6);
+}
+
+export function renderTariffPrices(data = getTariffChartState()?.forecast, quotes = externalQuotes(Date.now())) {
   const electricityLabel = t("electricityTariffs.current"), gasLabel = t("electricityTariffs.gas");
   const enabled = getEntityValue("electricityTariffsEnabled");
-  if (enabled !== true) {
-    const status = t(enabled === false ? "electricityTariffs.inactive" : "electricityTariffs.unavailable");
-    return { electricity: rateCard(electricityLabel, null, "", "", status), gas: rateCard(gasLabel, null, "", "", status) };
-  }
-
-  const option = getEntityValue("electricityTariffSource");
+  const inactive = enabled === true ? "" : t(enabled === false ? "electricityTariffs.inactive" : "electricityTariffs.unavailable");
+  const option = getEntityValue("electricityTariffSource"), gasOption = getEntityValue("gasTariffSource");
   const dynamic = option === "Dynamic NL";
   const fixed = parseLooseNumber(getEntityValue("electricityFixedTariff"));
   const gas = parseLooseNumber(getEntityValue("gasFixedTariff"));
@@ -102,9 +129,15 @@ export function renderTariffPrices(data = getTariffChartState()?.forecast) {
   const price = dynamic ? forecast?.prices[tariffCurrentSlot(forecast)] : option === "Manual" && fixed > 0 ? fixed : null;
   const source = dynamic ? t(forecast?.source === "dynamic_contract" ? "electricityTariffs.sourceContract"
     : "electricityTariffs.sourceEstimate") : fixedSource;
+  const gasFixed = gasOption === "Manual" || !hasEntity("gasTariffSource");
   return {
-    electricity: rateCard(electricityLabel, price, "€/kWh", source, dynamic ? t("electricityTariffs.unavailable") : notSet),
-    gas: rateCard(gasLabel, gas > 0 ? gas : null, "€/m³", fixedSource, notSet),
+    electricity: Object.hasOwn(EXTERNAL_SOURCES, option)
+      ? externalRateCard(electricityLabel, option, quotes.electricity, "€/kWh", enabled !== true)
+      : rateCard(electricityLabel, inactive ? null : price, "€/kWh", source,
+        inactive || (dynamic ? t("electricityTariffs.unavailable") : notSet)),
+    gas: Object.hasOwn(EXTERNAL_SOURCES, gasOption)
+      ? externalRateCard(gasLabel, gasOption, quotes.gas, "€/m³")
+      : rateCard(gasLabel, !inactive && gasFixed && gas > 0 ? gas : null, "€/m³", fixedSource, inactive || notSet),
   };
 }
 
@@ -166,12 +199,17 @@ const emptyChart = key => `<p class="oq-tariff-chart-note">${escapeHtml(t(key))}
   : ""}`;
 
 export function patchTariffChart() {
+  clearTimeout(expiryTimer);
   const root = state.root;
   const current = getTariffChartState();
   const data = current?.forecast;
   const priceNodes = root?.querySelectorAll("[data-oq-tariff-price]");
   if (priceNodes?.length) {
-    const prices = renderTariffPrices(data);
+    const now = Date.now();
+    const quotes = externalQuotes(now);
+    const prices = renderTariffPrices(data, quotes);
+    const expiry = Math.min(quotes.electricity?.until ?? Infinity, quotes.gas?.until ?? Infinity);
+    if (Number.isFinite(expiry)) expiryTimer = setTimeout(patchTariffChart, expiry - now);
     for (const node of priceNodes) {
       const markup = prices[node.dataset.oqTariffPrice];
       if (rendered.get(node) !== markup) {

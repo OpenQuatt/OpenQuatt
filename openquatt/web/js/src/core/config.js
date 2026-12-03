@@ -122,6 +122,9 @@
     ["heatSourceConfirmationTime", DOMAIN_NUMBER, "Heat source advice confirmation time"],
     ["heatSourceMinimumTime", DOMAIN_NUMBER, "Heat source advice minimum time"],
     ["stooklijnCostAdvice", DOMAIN_TEXT_SENSOR, "Heating curve cost advice"],
+    ["gasTariffSource", DOMAIN_SELECT, "Heat source gas tariff source"],
+    ["externalElectricityTariff", DOMAIN_TEXT_SENSOR, "External electricity tariff status"],
+    ["externalGasTariff", DOMAIN_TEXT_SENSOR, "External gas tariff status"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
     ["boilerOnlyEnabled", DOMAIN_SWITCH, "Boiler only heating"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
@@ -1121,9 +1124,10 @@
     "phRunExtensionStatus",
   ];
   export const TARIFF_SETTING_KEYS = [
-    "electricityFixedTariff", "electricityContractExtras", "gasFixedTariff", "electricityTariffSource", "electricityTariffsEnabled",
-    "heatSourceConfirmationTime", "heatSourceMinimumTime",
+    "electricityFixedTariff", "electricityContractExtras", "electricityTariffSource", "electricityTariffsEnabled",
+    "gasFixedTariff", "gasTariffSource", "heatSourceConfirmationTime", "heatSourceMinimumTime",
   ];
+  export const EXTERNAL_TARIFF_STATE_KEYS = ["externalElectricityTariff", "externalGasTariff"];
   export const WARMUP_SETTING_KEYS = ["warmupEnabled", "warmupTrigger", "warmupStep", "warmupStepTime"];
   export const WARMUP_STATE_KEYS = ["warmupActive", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "warmupStatus", "warmupElapsed"];
   export const FREQUENCY_CAP_KEYS = ["dayMaxHz", "silentMaxHz"];

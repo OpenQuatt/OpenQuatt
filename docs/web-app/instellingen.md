@@ -321,7 +321,9 @@ verouderde prijzen of COP-invoer staat er waarom er geen advies is. Als de
 kostenbanden overlappen, volgt geen voorkeur. De kaart geeft alleen advies.
 
 De stroomprijs toont **Vast ingesteld**, **Met standaardopslag** of **Eigen tarief**.
-Vul onder **Gas → Vaste gasprijs** je prijs per m³ in inclusief belasting,
+Een actuele externe prijs vermeldt **Home Assistant** of **Lokale API** en de vervaltijd.
+Kies voor een vaste gasprijs **Soort gastarief → Vast** en vul onder
+**Gas → Vaste gasprijs** je prijs per m³ in inclusief belasting,
 leveranciersopslag en btw. Bij 0 verschijnt **Niet ingesteld**.
 Het stooklijnadvies rekent voorlopig met 8,79 kWh nuttige warmte per m³.
 
@@ -373,6 +375,22 @@ De instellingenbackup bevat de ingestelde tarieven. Bij een overstap vanaf de
 tariefproef behoud je de gekozen bron en de opgeslagen contractprijzen. Zet
 **Tarieven gebruiken** eenmalig aan om het ophalen weer te starten. Meer uitleg staat bij
 [Stroomkosten in Energiehistorie](energie.md#stroomkosten-in-energiehistorie).
+
+#### Externe tarieven
+
+Kies bij **Soort stroomtarief** en **Soort gastarief** onafhankelijk een bron.
+Met **Home Assistant** of **Lokale API** levert die bron één actuele marginale
+all-in afnameprijs per kWh stroom of per m³ gas, inclusief leverancierstoeslag,
+energiebelasting en btw. OpenQuatt neemt de prijs over zoals aangeleverd. De
+ingestelde contractopslag geldt alleen voor de ingebouwde stroomprijsberekening.
+Zet voor externe stroom **Tarieven gebruiken** aan. Een externe gasprijs kan
+onafhankelijk van deze schakelaar binnenkomen en worden getoond.
+
+De app toont die prijs zolang het bericht geldig is. Na afloop, na een
+bronwissel of na een herstart wacht de controller op een geldig bericht van de
+geselecteerde bron. Voor perioden met een externe stroombron kan de
+stroomkostenhistorie gaten tonen.
+[Stroom- en gasprijzen aanleveren](../api-input.md#stroom--en-gasprijzen).
 
 #### Automatisch omschakelen op tarieven
 

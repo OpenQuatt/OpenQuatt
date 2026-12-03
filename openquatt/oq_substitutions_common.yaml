@@ -321,6 +321,8 @@ ha_heating_supply_target_valid_entity_id: "binary_sensor.openquatt_ext_heating_s
 ha_heating_curve_modifier_entity_id: "sensor.openquatt_ext_heating_curve_modifier"
 ha_heating_curve_modifier_valid_entity_id: "binary_sensor.openquatt_ext_heating_curve_modifier_valid"
 ha_ingress_heartbeat_entity_id: "sensor.openquatt_ha_ingress_heartbeat" # HA ingress heartbeat: single freshness signal for all live HA inputs, published by the dynamic-sources package about once per minute.
+ha_electricity_tariff_entity_id: "sensor.openquatt_electricity_tariff" # Current all-in EUR/kWh quote proxy.
+ha_gas_tariff_entity_id: "sensor.openquatt_gas_tariff"                 # Current all-in EUR/m³ quote proxy.
 
 # ----------------------------
 # HP IO (MODBUS POLLING)
