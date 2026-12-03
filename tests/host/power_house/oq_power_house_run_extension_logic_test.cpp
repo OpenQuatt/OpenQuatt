@@ -34,15 +34,21 @@ void test_idle_while_no_cycle_no_start() {
   assert(!out.floor_active);
 }
 
-void test_boiler_selection_bypasses_the_compressor_restart_hold() {
-  Input in = base_input();
-  in.enabled = false;
-  in.cycle_active = in.actual_heating_active = false;
-  in.base_requested_w = 5000.0f;
-  const State compressor_hold{Phase::WAIT_WARM_RESTART, in.setpoint_c, true};
-  const auto out = evaluate(in, tuning(), compressor_hold);
-  assert(out.next.phase == Phase::INACTIVE && !out.force_comfort_stop);
-  assert(apply_to_request(out, in.base_requested_w) == 5000.0f);
+void test_boiler_request_keeps_comfort_stop_without_compressor_floor() {
+  Decision extension;
+  extension.floor_active = true;
+  extension.floor_w = 6500.0f;
+  assert(apply_to_boiler_request(extension, 5000.0f, true, 21.0f, 21.5f) == 5000.0f);
+
+  Decision held;
+  held.force_comfort_stop = true;
+  held.warm_restart_c = 21.3f;
+  assert(apply_to_boiler_request(held, 5000.0f, true, 21.0f, 21.0f) == 5000.0f);
+  assert(apply_to_boiler_request(held, 5000.0f, false, 21.0f, 21.0f) == 0.0f);
+  held.warm_restart_c = 20.3f;
+  assert(apply_to_boiler_request(held, 5000.0f, true, 21.0f, 20.0f) == 0.0f);
+  assert(apply_to_boiler_request(held, 5000.0f, true, 20.25f, 20.0f) == 0.0f);
+  assert(apply_to_boiler_request(held, 5000.0f, true, 19.9f, 20.0f) == 5000.0f);
 }
 
 void test_idle_without_cycle_does_not_block_normal_demand() {
@@ -874,7 +880,7 @@ int main() {
   test_restart_setting_changes_and_failure_boundaries();
   test_same_logic_with_three_emitter_lags();
   test_idle_while_no_cycle_no_start();
-  test_boiler_selection_bypasses_the_compressor_restart_hold();
+  test_boiler_request_keeps_comfort_stop_without_compressor_floor();
   test_idle_without_cycle_does_not_block_normal_demand();
   test_active_setback_during_outage_keeps_temperature_gate();
   test_armed_idle_at_stop_keeps_comfort_hold();

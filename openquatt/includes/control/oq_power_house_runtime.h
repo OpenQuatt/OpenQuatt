@@ -480,10 +480,7 @@ class Runtime {
     const bool run_cycle_active = !support_run && (applied_total > 0 || protection_hold || hp1_valve_defrost ||
                                                    hp2_valve_defrost || hp1_oil_return || hp2_oil_return);
     oq_power_house_run_extension::Input run_ext_input;
-    // A selected boiler still needs the base house request when the
-    // compressors have intentionally stopped. Their comfort/restart latch
-    // must not suppress the independent boiler demand.
-    run_ext_input.enabled = id(ph_run_extension_enabled).state && !oq_boiler_only_runtime::requested(now_ms);
+    run_ext_input.enabled = id(ph_run_extension_enabled).state;
     run_ext_input.cycle_active = run_cycle_active;
     run_ext_input.actual_heating_active = applied_total > 0;
     run_ext_input.inputs_valid = demand.valid && room_inputs_valid;
@@ -531,7 +528,10 @@ class Runtime {
         std::isfinite(run_ext_decision.comfort_stop_c) && room_c < run_ext_decision.comfort_stop_c)
       this->run_ext_blocked_ = true;
     const float effective_requested_w =
-        oq_power_house_run_extension::apply_to_request(run_ext_decision, base_requested_w);
+        oq_boiler_only_runtime::requested(now_ms)
+            ? oq_power_house_run_extension::apply_to_boiler_request(run_ext_decision, base_requested_w,
+                                                                    room_inputs_valid, room_c, setpoint_c)
+            : oq_power_house_run_extension::apply_to_request(run_ext_decision, base_requested_w);
     this->run_ext_effective_w_ = effective_requested_w;
     requested_w = effective_requested_w;
     id(oq_phouse_req_w) = requested_w;
