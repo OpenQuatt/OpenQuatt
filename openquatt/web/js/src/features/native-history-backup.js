@@ -328,7 +328,8 @@ function archiveRestoreFailed(status, code) {
 }
 
 async function restoreArchiveBatch(kind, context, rows, rowBytes, token, recoveryEpoch, archiveEpoch, totals) {
-  for (let attempt = 0; ; attempt += 1) {
+  let stalledRetries = 0;
+  for (;;) {
     const body = buildArchivePacket(kind, context, rows, rowBytes);
     const { status, receipt } = await postBackup(`${archivePath}/restore`, body, token, recoveryEpoch, archiveEpoch);
     if (status === 409 && receipt?.error === "archive_changed") throw archiveChanged;
@@ -357,10 +358,13 @@ async function restoreArchiveBatch(kind, context, rows, rowBytes, token, recover
     totals.skipped += skipped;
     if (interrupted || legacy) throw archiveRestoreFailed(status, receipt.error);
     if (!busy) return recoveryEpoch;
-    if (attempt === archiveRetryDelaysMs.length) throw new Error(t("installationBackup.archiveBusy"));
-    // The controller confirms a prefix before reporting a conflict. Resend only its suffix.
+    // A confirmed prefix advances the batch. Bound retries when the same suffix makes no progress.
+    if (confirmed) stalledRetries = 0;
+    if (stalledRetries === archiveRetryDelaysMs.length) throw new Error(t("installationBackup.archiveBusy"));
     rows = rows.slice(confirmed);
-    await new Promise((resolve) => window.setTimeout(resolve, archiveRetryDelaysMs[attempt]));
+    const delay = archiveRetryDelaysMs[stalledRetries];
+    if (!confirmed) stalledRetries += 1;
+    await new Promise((resolve) => window.setTimeout(resolve, delay));
   }
 }
 

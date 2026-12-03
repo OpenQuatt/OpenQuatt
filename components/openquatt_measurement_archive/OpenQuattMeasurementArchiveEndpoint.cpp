@@ -599,7 +599,6 @@ void MeasurementArchive::restore_rows_(httpd_req_t* request, const uint8_t* byte
     if (result == ImportResult::STORED) {
       invalidate_backup_snapshot_();
       ++written;
-      restored_rows_.store(true);
     } else if (result == ImportResult::EXISTING) {
       ++existing;
     } else if (result == ImportResult::FULL) {
@@ -614,6 +613,8 @@ void MeasurementArchive::restore_rows_(httpd_req_t* request, const uint8_t* byte
     export_error(request, "409 Conflict", kArchiveChanged);
     return;
   }
+  // Publish once per confirmed batch or prefix. Publishing also takes the index mutex.
+  if (written) restored_rows_.store(true);
   auto& json = state_[0].restore_receipt;
   send_restore_receipt(request, json, sizeof(json), status, failure, written, existing, skipped, recovery_epoch);
 }

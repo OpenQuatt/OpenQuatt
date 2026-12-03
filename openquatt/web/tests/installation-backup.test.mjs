@@ -564,6 +564,40 @@ test("archive restore continues after a confirmed prefix and keeps the original 
   ]);
 });
 
+test("confirmed progress renews the archive restore's stalled retry budget", async (t) => {
+  const timer = skipRetryWaits(t);
+  const archive = archiveRestoreFixture();
+  const day = archive.days[0];
+  const measurements = 9;
+  const context = day.measurements[0][1];
+  day.solar = [];
+  day.measurements = Array.from({ length: measurements }, (_, index) => {
+    const bytes = new Uint8Array(28);
+    new DataView(bytes.buffer).setUint32(0, epoch + index, true);
+    return [epoch + index, context, hex(bytes)];
+  });
+  let confirmed = 0;
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async (_url, { body, headers }) => {
+    assert.equal(headers["X-OpenQuatt-Recovery-Epoch"], attempts ? "7" : undefined);
+    attempts += 1;
+    assert.equal((body.length - 6) / 28, measurements - confirmed);
+    assert.equal(new DataView(body.buffer).getUint32(6, true), epoch + confirmed);
+    const receipt = { ok: false, error: "archive_busy", recovery_epoch: 7, written: 0, existing: 0, skipped: 0 };
+    if (attempts === 1 || attempts === 6) return Response.json(receipt, { status: 503 });
+    if (confirmed === measurements - 1) {
+      return Response.json({ ok: true, recovery_epoch: 7, written: 1, existing: 0, skipped: 0 });
+    }
+    receipt[confirmed === 1 ? "existing" : confirmed === 2 ? "skipped" : "written"] = 1;
+    confirmed += 1;
+    return Response.json(receipt, { status: 503 });
+  });
+  assert.deepEqual(await restoreNativeArchive(archive, "token", () => {}), { written: 7, existing: 1, skipped: 1 });
+  assert.equal(attempts, measurements + 2);
+  assert.deepEqual(timer.mock.calls.map(({ arguments: args }) => args[1]).filter((delay) => delay < 1000),
+    Array(attempts - 1).fill(80));
+});
+
 test("the archive selection keeps its original generation until confirmation", async (t) => {
   const previous = { ...state };
   const doc = globalThis.document;

@@ -389,7 +389,13 @@ struct State {
 struct ArchiveMutex {
  unsigned call=0, busy_on=2, change_on=0;
  uint32_t* epoch=nullptr;
- bool try_lock(){++call;if(call==change_on)++*epoch;return call!=busy_on;}
+ std::atomic_bool* publication_pending=nullptr;
+ bool try_lock(){
+  ++call;
+  if(call==change_on)++*epoch;
+  // Model the main loop taking the index mutex to publish a pending status between rows.
+  return call!=busy_on && !(publication_pending && publication_pending->exchange(false));
+ }
  void unlock(){}
 };
 struct MeasurementArchive {
@@ -479,13 +485,21 @@ int main(){
  assert(preference_busy=="503 Service Unavailable"&&archive.state_[0].measurements.calls==2);
  assert(preference_receipt==R"({"ok":false,"written":0,"existing":0,"skipped":0,"recovery_epoch":8,"error":"storage_unavailable"})");
  archive.archive_preference_blocked_=false;
+ archive.restored_rows_=false;
  archive.index_mutex_.change_on=archive.index_mutex_.call+2;
  auto [changed,changed_receipt]=submit(rows,sizeof(rows),nullptr,false,"21");
  assert(changed=="409 Conflict" && changed_receipt==kArchiveChanged && archive.state_[0].measurements.calls==3);
+ assert(!archive.restored_rows_);
  archive.write_epoch=0;
  assert(submit(rows,sizeof(Row),nullptr,false,"22").first=="409 Conflict");
  assert(submit(rows,sizeof(Row),nullptr,false,"0").first=="200 OK");
  assert(archive.state_[0].measurements.calls==4);
+ archive.restored_rows_=false;
+ archive.index_mutex_.publication_pending=&archive.restored_rows_;
+ auto [batch,batch_receipt]=submit(rows,sizeof(rows),nullptr,false,"0");
+ assert(batch=="200 OK" && archive.state_[0].measurements.calls==6);
+ assert(batch_receipt==R"({"ok":true,"written":2,"existing":0,"skipped":0,"recovery_epoch":8})");
+ assert(archive.restored_rows_);
  httpd_req_t maximum;
  char json[144];
  send_restore_receipt(&maximum,json,sizeof(json),"503 Service Unavailable","storage_unavailable",
