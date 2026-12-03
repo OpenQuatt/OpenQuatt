@@ -1289,7 +1289,8 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
   bool restored_hours[24]{};
   uint32_t restored_recovered_mask = 0U;
   uint32_t cost_sequence = 0;
-  bool found_cost_frame = false;
+  bool found_hour_record = false;
+  bool restored_cost_frame = false;
   for (auto& values : restored) {
     values = EnergyHistoryValues{UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH};
   }
@@ -1301,16 +1302,17 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
       continue;
     }
     const uint32_t recovered_mask = recovered_hour_mask_(record);
-    if (this->cost_storage_ && (!found_cost_frame || record.sequence >= cost_sequence)) {
+    if (this->cost_storage_ && (!found_hour_record || record.sequence >= cost_sequence)) {
       auto& costs = this->cost_storage_[0];
-      if (this->read_hour_costs_(slot_index, record, &costs.restore_costs) &&
-          (!sample || costs.restore_costs.first_epoch == sample->day_start)) {
+      restored_cost_frame = this->read_hour_costs_(slot_index, record, &costs.restore_costs) &&
+                            (!sample || costs.restore_costs.first_epoch == sample->day_start);
+      if (restored_cost_frame) {
         costs.ledger.restore(costs.restore_costs);
       } else {
         costs.ledger.reset(sample && sample->cost_enabled ? sample->day_start : 0);
       }
       cost_sequence = record.sequence;
-      found_cost_frame = true;
+      found_hour_record = true;
     }
     for (uint8_t hour = 0; hour < 24U; ++hour) {
       if ((record.hour_mask & (1UL << hour)) == 0U || !record_has_values_(record.hours[hour]) ||
@@ -1363,7 +1365,7 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
   if (this->cost_storage_ && sample && this->cost_storage_[0].ledger.active()) {
     auto& ledger = this->cost_storage_[0].ledger;
     const auto reading = sample->cost;
-    if (at_day_boundary && !found_cost_frame && sample->day_start && reading.epoch >= sample->day_start &&
+    if (at_day_boundary && !found_hour_record && sample->day_start && reading.epoch >= sample->day_start &&
         reading.epoch - sample->day_start <= 90) {
       auto midnight = reading;
       midnight.sampled_ms -= (reading.epoch - sample->day_start) * 1000U;
@@ -1374,8 +1376,16 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
       else
         ledger.gap(current_hour, delta.electrical_input_wh, delta.boiler_heat_output_wh);
     } else {
-      ledger.gap(current_hour, found_cost_frame ? delta.electrical_input_wh : current_values.electrical_input_wh,
-                 found_cost_frame ? delta.boiler_heat_output_wh : current_values.boiler_heat_output_wh);
+      // A legacy or damaged cost extension can coexist with intact energy.
+      // Do not count those already archived Wh as priced after a reboot.
+      if (!restored_cost_frame) {
+        for (uint8_t hour = 0; hour < 24U; ++hour) {
+          if (restored_hours[hour]) {
+            ledger.gap(hour, restored[hour].electrical_input_wh, restored[hour].boiler_heat_output_wh);
+          }
+        }
+      }
+      ledger.gap(current_hour, delta.electrical_input_wh, delta.boiler_heat_output_wh);
     }
     ledger.remember(reading);
   }
