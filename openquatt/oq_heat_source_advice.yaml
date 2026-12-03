@@ -168,7 +168,8 @@ interval:
           const bool power_house = id(oq_strategy_active_code) == 3;
           const uint32_t updated_ms = id(oq_strategy_output_updated_ms);
           const bool fresh = power_house && id(oq_strategy_output_valid) && !paused &&
-              id(oq_strategy_output_source_code) == 3 && updated_ms != 0 && now_ms - updated_ms <= 15000U;
+              id(oq_strategy_output_source_code) == 3 && updated_ms != 0 &&
+              now_ms - updated_ms <= (${oq_heat_loop_powerhouse_s} * 1000UL) + 15000U;
           const bool boiler_available = id(oq_aux_heat_source_present).state && id(oq_boiler_connection).has_state() &&
               !id(oq_boiler_connection_mismatch_state) &&
               (id(oq_boiler_connection).current_option() != "OpenTherm" || id(oq_otb_link_available_state));
