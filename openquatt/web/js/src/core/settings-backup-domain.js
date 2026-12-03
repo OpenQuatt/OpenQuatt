@@ -109,10 +109,21 @@ export function migrateLegacySettingsBackupSettings(settings) {
       }
     }
   }
+  const migratedTariffs = {};
+  if (isObject(settings?.powerHouse)) {
+    for (const [from, to] of [
+      ["heatSourceElectricitySource", "electricityTariffSource"],
+      ["heatSourceElectricityTariff", "electricityFixedTariff"],
+      ["heatSourceElectricityExtras", "electricityContractExtras"],
+    ]) {
+      if (Object.hasOwn(settings.powerHouse, from)) migratedTariffs[to] = settings.powerHouse[from];
+    }
+  }
   return {
     ...settings,
     ...(restoreRelay ? { installation: { ...installation, auxRunOnMode: "Disabled" } } : {}),
     ...(Object.keys(scopes).length ? { compressor: { ...compressor, ...scopes } } : {}),
+    ...(Object.keys(migratedTariffs).length ? { tariffs: { ...migratedTariffs, ...settings.tariffs } } : {}),
   };
 }
 

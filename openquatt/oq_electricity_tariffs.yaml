@@ -1,0 +1,95 @@
+# ==============================================================================
+# OpenQuatt – Electricity Tariffs
+# ==============================================================================
+# Resolves purchase prices for the web app and energy history.
+
+esphome:
+  on_boot:
+    priority: 300
+    then:
+      - lambda: |-
+          oq_electricity_tariffs::setup_forecast_endpoint();
+          id(oq_energy_history_endpoint).set_cost_rates_reader([](uint32_t epoch) {
+            using namespace oq_electricity_tariffs;
+            using esphome::openquatt_energy_history::CostRates;
+            if (!id(oq_electricity_tariffs_enabled).state) return CostRates{};
+            const bool dynamic = id(oq_electricity_tariff_source).current_option() == "Dynamic NL";
+            const auto price = dynamic
+                ? runtime().current_price(epoch, id(oq_electricity_contract_extras).state)
+                : resolve_fixed(id(oq_electricity_fixed_tariff).state);
+            return CostRates{price.contract_eur_kwh(), true};
+          });
+
+switch:
+  - platform: template
+    id: oq_electricity_tariffs_enabled
+    name: "Electricity tariffs enabled"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+    on_turn_off:
+      - lambda: |-
+          oq_electricity_tariffs::runtime().invalidate();
+
+# Keep the preference keys of the tariff trial for the source and both prices.
+select:
+  - platform: template
+    id: oq_electricity_tariff_source
+    name: "Heat source electricity tariff source"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    options: [Manual, Dynamic NL]
+    initial_option: Manual
+    on_value:
+      - lambda: |-
+          oq_electricity_tariffs::runtime().invalidate();
+
+number:
+  - platform: template
+    id: oq_electricity_fixed_tariff
+    name: "Heat source electricity tariff"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 10
+    step: 0.001
+    unit_of_measurement: "EUR/kWh"
+    mode: box
+    entity_category: config
+
+  - platform: template
+    id: oq_electricity_contract_extras
+    name: "Heat source electricity contract extras"
+    on_value:
+      - lambda: |-
+          oq_electricity_tariffs::runtime().set_contract_extras(x);
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 3
+    step: 0.001
+    unit_of_measurement: "EUR/kWh"
+    mode: box
+    entity_category: config
+
+binary_sensor:
+  - id: !extend oq_runtime_polling_paused
+    on_press:
+      - lambda: |-
+          oq_electricity_tariffs::runtime().invalidate();
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          const bool enabled = id(oq_electricity_tariffs_enabled).state &&
+              id(oq_electricity_tariff_source).current_option() == "Dynamic NL" &&
+              !id(oq_runtime_polling_paused).state;
+          const auto clock = id(oq_time).now();
+          const uint32_t epoch = clock.is_valid() ? static_cast<uint32_t>(clock.timestamp) : 0U;
+          using namespace oq_electricity_tariffs;
+          runtime().poll(enabled, esphome::network::is_connected(), window_for(epoch), epoch,
+                         id(oq_electricity_contract_extras).state);

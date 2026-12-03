@@ -188,6 +188,7 @@ export function renderSettingsChoiceOption({ key, option, model = getSettingsSel
 }
 
 function getSettingsSelectOptionLabel(key, option) {
+  if (key === "electricityTariffSource" && option === "Manual") return t("electricityTariffs.fixedOption");
   if (key === "hpOperationMode" && option === "") return t("common.unknown");
   if (key === "silentModeOverride") {
     if (option === "Off") return t("common.off");
@@ -280,8 +281,8 @@ export function renderSettingsCompactSwitchControl(key, title, enabled, busy, on
         data-control-key="${escapeHtml(key)}"
         data-control-state="${escapeHtml(model.nextState)}"
         data-switch-title="${escapeHtml(title)}"
-        data-on-label="${escapeHtml(onLabel)}"
-        data-off-label="${escapeHtml(offLabel)}"
+        data-on-label="${escapeHtml(resolvedOnLabel)}"
+        data-off-label="${escapeHtml(resolvedOffLabel)}"
         aria-checked="${model.enabled ? "true" : "false"}"
         aria-label="${escapeHtml(model.ariaLabel)}"
         ${labelledBy ? `aria-labelledby="${escapeHtml(labelledBy)}"` : ""}

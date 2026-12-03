@@ -110,7 +110,10 @@ for (const [view, patch, signature] of [
   test(`${view}: unchanged and changed panels are handled without a full-render fallback`, () => {
     state.appView = view;
     const { panel, writes } = fakePanel(signature());
-    state.root = { querySelector: () => ({ className: "", querySelector: () => panel }) };
+    const historyPanel = view === "results" ? panel : fakePanel(energy.getEnergyHistoryRenderSignature()).panel;
+    state.root = { querySelector: () => ({
+      className: "", querySelector: selector => selector === ".oq-energy-history" ? historyPanel : panel,
+    }) };
     assert.equal(patch(), true);
     assert.equal(writes(), 0);
     panel.dataset.renderSignature = "stale";

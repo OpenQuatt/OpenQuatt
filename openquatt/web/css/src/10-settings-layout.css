@@ -287,6 +287,20 @@
   background: var(--oq-theme-surface-1src, rgba(248, 250, 252, 0.7));
 }
 
+.oq-tariff-backfill-fields label { display: grid; gap: .35rem; min-width: 0; }
+.oq-tariff-backfill-fields input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: .5rem .65rem;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 10px;
+  color: var(--oq-helper-ink);
+  background: var(--oq-helper-card-muted);
+  font: inherit;
+}
+.oq-tariff-backfill-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+
 .oq-settings-advanced > summary {
   display: flex;
   align-items: center;

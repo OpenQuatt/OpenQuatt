@@ -1,6 +1,7 @@
 import { invalidateWeatherForecast, refreshWeatherForecast, shouldRefreshWeatherForecast } from "../features/weather-forecast.js";
+import { refreshTariffChart } from "./electricity-tariff-forecast.js";
 import { syncPerformanceTelemetryPrompt } from "../features/performance-telemetry-prompt.js";
-import { AUTOMATIC_FREQUENCY_TABLE_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
+import { AUTOMATIC_FREQUENCY_TABLE_KEYS, ELECTRICITY_TARIFF_SETTING_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
 import { t } from "../i18n/index.js";
 import { getSetupCompleteState, isChillConfigured, isChillViewAllowed, isEntityActive, isTrendHistoryEnabled, renderAppSummary } from "./app-shared.js";
@@ -128,7 +129,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       if (state.appView === "overview" || state.appView === "control" || state.appView === "diagnosis") {
         await refreshTrendHistoryData({ force: true });
       }
-      if (state.appView === "results") {
+      if (state.appView === "energy" || state.appView === "results") {
         await refreshEnergyHistoryData({ force: true });
       }
       await refreshAuthStatus({ force: true });
@@ -169,6 +170,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
           : false,
       ]);
       if (shouldRefreshWeatherForecast()) void refreshWeatherForecast();
+      void refreshTariffChart();
       if (shouldRefreshHouseLearningStatusSurface()) {
         void refreshHouseLearningStatus({ force: true });
       }
@@ -220,6 +222,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "cm100Active",
     ],
     heating: ["strategy", "maxWater"],
+    tariffs: ["electricityTariffsEnabled", "electricityTariffSource", "electricityContractExtras"],
     cooling: [
       "manualCoolingEnable",
       "coolingWithoutDewPointMode",
@@ -284,6 +287,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "flowKi",
       ...SERVICE_CONTROL_KEYS,
     ],
+    tariffs: ELECTRICITY_TARIFF_SETTING_KEYS,
     heating: [
       "roomTemp",
       "roomSetpoint",
@@ -457,7 +461,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         ...getPrimeBaseKeys(),
         ...(view === "energy" ? INITIAL_OVERVIEW_READY_KEYS : []),
         ...getEnergyViewEntityKeys(),
-        ...(view === "results" ? ENERGY_HISTORY_VIEW_KEYS : []),
+        ...ENERGY_HISTORY_VIEW_KEYS,
       ])];
     }
     return [...new Set([
@@ -482,7 +486,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
   }
 
   export function getSupplementaryPrimeDelayMs(view = state.appView) {
-    return view === "diagnosis" || view === "results" || (view === "settings" && isSystemSettingsGroupActive())
+    return view === "diagnosis" || view === "energy" || view === "results" || (view === "settings" && isSystemSettingsGroupActive())
       ? HISTORY_VIEW_SUPPLEMENTARY_PRIME_DELAY_MS
       : SUPPLEMENTARY_PRIME_DELAY_MS;
   }
@@ -1495,7 +1499,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
           : false;
       const energyHistoryChanged = shouldDeferSupplementary
         ? false
-        : state.appView === "results"
+        : (state.appView === "energy" || state.appView === "results")
           ? await refreshEnergyHistoryData()
           : false;
       const decisionLogChanged = syncView === "control"
@@ -1525,6 +1529,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         await refreshOduRuntimeFrequencyStatuses();
       }
       if (!shouldDeferSupplementary && shouldRefreshWeatherForecast()) void refreshWeatherForecast();
+      void refreshTariffChart();
       if (!shouldDeferSupplementary && shouldRefreshHouseLearningStatusSurface()) {
         await refreshHouseLearningStatus();
       }
@@ -1565,7 +1570,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         render();
         return;
       }
-      if (energyHistoryChanged && state.appView === "results" && !state.root?.querySelector(".oq-energy-history")) {
+      if (energyHistoryChanged && (state.appView === "energy" || state.appView === "results") && !state.root?.querySelector(".oq-energy-history")) {
         render();
         return;
       }

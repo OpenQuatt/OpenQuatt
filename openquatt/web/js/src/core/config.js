@@ -112,6 +112,10 @@
     ["electricalCurrentLimit", DOMAIN_NUMBER, "Electrical current limit"],
     ["strategy", DOMAIN_SELECT, "Heating Control Mode", false],
     ["openquattEnabled", DOMAIN_SWITCH, "OpenQuatt Enabled"],
+    ["electricityTariffsEnabled", DOMAIN_SWITCH, "Electricity tariffs enabled"],
+    ["electricityTariffSource", DOMAIN_SELECT, "Heat source electricity tariff source"],
+    ["electricityFixedTariff", DOMAIN_NUMBER, "Heat source electricity tariff"],
+    ["electricityContractExtras", DOMAIN_NUMBER, "Heat source electricity contract extras"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
     ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
@@ -889,6 +893,7 @@
   export const SETTINGS_GROUPS = [
     { id: "installation", labelKey: "settingsGroups.installation", icon: "home-cog" },
     { id: "heating", labelKey: "settingsGroups.heating", icon: "flame" },
+    { id: "tariffs", labelKey: "settingsGroups.tariffs", icon: "zap" },
     { id: "cooling", labelKey: "settingsGroups.cooling", icon: "snowflake" },
     { id: "chill", labelKey: "settingsGroups.chill", icon: "chill" },
     { id: "integrations", labelKey: "settingsGroups.integrations", icon: "link" },
@@ -1106,6 +1111,9 @@
     "phRunExtensionStopMargin",
     "phRunExtensionRestartCooldown",
     "phRunExtensionStatus",
+  ];
+  export const ELECTRICITY_TARIFF_SETTING_KEYS = [
+    "electricityFixedTariff", "electricityContractExtras", "electricityTariffSource", "electricityTariffsEnabled",
   ];
   export const WARMUP_SETTING_KEYS = ["warmupEnabled", "warmupTrigger", "warmupStep", "warmupStepTime"];
   export const WARMUP_STATE_KEYS = ["warmupActive", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "warmupStatus", "warmupElapsed"];
@@ -2412,6 +2420,7 @@
     ...POWER_HOUSE_KEYS,
     ...WARMUP_SETTING_KEYS,
     ...WARMUP_STATE_KEYS,
+    ...ELECTRICITY_TARIFF_SETTING_KEYS,
     ...CURVE_SETTING_KEYS,
     "hpOperationMode",
     "hpOperationStopStatus",
@@ -2564,6 +2573,11 @@
         "phRunExtensionStopMargin",
         "phRunExtensionRestartCooldown",
       ],
+    },
+    {
+      id: "tariffs",
+      labelKey: "settingsGroups.tariffs",
+      keys: ELECTRICITY_TARIFF_SETTING_KEYS,
     },
     {
       id: "warmup",

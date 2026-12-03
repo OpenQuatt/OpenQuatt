@@ -1,5 +1,6 @@
 import { commitWeatherLocation } from "../features/weather.js";
 import { invalidateWeatherForecast, refreshWeatherForecast } from "../features/weather-forecast.js";
+import { invalidateTariffChart, refreshTariffChart } from "./electricity-tariff-forecast.js";
 import { requestConfirmation } from "./confirmation.js";
 import { getFrequencyExclusionModel, getFrequencyExclusionSaveWarning } from "../features/frequency-exclusion.js";
 import { getControlModeOverrideSummary } from "./control-mode-override.js";
@@ -234,6 +235,7 @@ export async function commitSelect(key, option) {
   const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
     || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode";
   const verify = verifySelection || verifyControlModeOverride;
+  if (key === "electricityTariffSource") invalidateTariffChart();
   if (verifyControlModeOverride && state.controlModeOverrideBusy) return false;
   if (verifySelection && (state.busyAction || (state.savingFrequencyRange && /ExcludeScope$/.test(key)))) return false;
   const busyAction = `save-${key}`;
@@ -327,6 +329,7 @@ export async function commitSelect(key, option) {
     if (verifyControlModeOverride) state.controlModeOverrideBusy = false;
     else if (!verify || ownsBusyAction(actionRevision, busyAction)) state.busyAction = "";
     render();
+    if (key === "electricityTariffSource" && isCurrent()) void refreshTariffChart();
   }
 }
 
@@ -447,6 +450,7 @@ export async function commitSwitch(key, enabled) {
     if (!enabled) state.weatherOptOutUnconfirmed = true;
   }
   if (isLearningSwitch || isWeatherSwitch) invalidateWeatherForecast();
+  if (key === "electricityTariffsEnabled") invalidateTariffChart();
 
   const busyAction = `switch-${key}`;
   const actionRevision = startEntityWriteAction(busyAction);
@@ -515,6 +519,7 @@ export async function commitSwitch(key, enabled) {
   } finally {
     if (!confirmedSwitch || ownsBusyAction(actionRevision, busyAction)) state.busyAction = "";
     render();
+    if (key === "electricityTariffsEnabled" && isCurrent()) void refreshTariffChart();
     if (isWeatherSwitch && isCurrent()) void refreshWeatherForecast({ force: true });
   }
 }
@@ -534,6 +539,7 @@ export async function commitNumber(key, value, successNotice = "") {
   }
   const previousValue = getEntityCurrentValue(key);
   const verify = ["houseColdTemp", "houseOutdoorMax", "housePower"].includes(key);
+  if (key === "electricityContractExtras") invalidateTariffChart();
   const busyAction = `save-${key}`;
   const actionRevision = startEntityWriteAction(busyAction);
   const isCurrent = () => isEntityWriteActionCurrent(actionRevision);
@@ -586,6 +592,7 @@ export async function commitNumber(key, value, successNotice = "") {
   } finally {
     if (!verify || ownsBusyAction(actionRevision, busyAction)) state.busyAction = "";
     render();
+    if (key === "electricityContractExtras" && isCurrent()) void refreshTariffChart();
   }
   return succeeded;
 }

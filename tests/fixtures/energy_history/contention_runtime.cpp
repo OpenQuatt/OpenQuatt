@@ -9,11 +9,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <functional>
 #include <initializer_list>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "EnergyHistoryCosts.h"
+
+using namespace esphome::openquatt_energy_history;
+
+uint32_t millis() { return 0; }
 
 struct Mutex {
   bool held_by_http{false};
@@ -110,6 +117,7 @@ struct esp_partition_t {
   std::function<void(const void*)> after_write;
   std::function<void(size_t)> after_erase;
   bool fail_writes{false};
+  bool encrypted{false};
 };
 
 esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const void* src, size_t length) {
@@ -122,7 +130,7 @@ esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const voi
     assert((p->bytes[offset + i] & input[i]) == input[i]);  // Flash cannot set an erased bit back to one.
     p->bytes[offset + i] = input[i];
   }
-  p->after_write(src);
+  if (length != sizeof(DailyCosts)) p->after_write(src);
   return ESP_OK;
 }
 
@@ -149,6 +157,7 @@ struct Clock {
     int month{11};
     int day_of_month{14};
     int hour{0};
+    time_t timestamp{0};
     bool is_valid() const { return true; }
   } sample;
   Time now() const { return sample; }
@@ -215,6 +224,8 @@ class OpenQuattEnergyHistory {
   Clock clock;
   SemaphoreHandle_t hour_state_mutex_{&mutex};
   Clock* clock_{&clock};
+  CostState* cost_storage_{nullptr};
+  std::function<CostRates(uint32_t)> cost_rates_reader_;
   std::array<Counter, DAILY_COUNTER_COUNT> sensor_states{};
   std::array<Counter*, DAILY_COUNTER_COUNT> daily_counters_{};
   std::bitset<DAILY_COUNTER_COUNT> daily_counters_ready_{};
@@ -293,6 +304,7 @@ class OpenQuattEnergyHistory {
   bool enabled_() const { return history_enabled; }
   bool is_partition_ready_() const { return true; }
   bool read_hour_day_record_(uint32_t, EnergyHistoryHourDayRecord*) const { return false; }
+  bool read_hour_costs_(uint32_t, const EnergyHistoryHourDayRecord&, HourlyCosts*) { return false; }
   bool hour_day_record_valid_(const EnergyHistoryHourDayRecord&) const { return false; }
   uint32_t recovered_hour_mask_(const EnergyHistoryHourDayRecord&) const { return 0; }
 
@@ -364,6 +376,67 @@ bool consume_test_shutdown_marker() {
 }
 
 int main() {
+  {
+    OpenQuattEnergyHistory history;
+    history.clock.sample.day_of_month = 15;
+    assert(history.import_days("day|20261114|10000|35000|8790").find("\"written\":1") != std::string::npos);
+    history.mutex.http_context = true;
+    const auto base = history.flash.bytes;
+    constexpr char target[] = "0|20261114";
+    constexpr char success[] = R"({"ok":true,"written":1,"skipped":0,"failed":0})";
+    constexpr char failure[] = R"({"ok":true,"written":0,"skipped":0,"failed":1})";
+    constexpr char skipped[] = R"({"ok":true,"written":0,"skipped":1,"failed":0})";
+    history.flash.fail_writes = true;
+    assert(history.backfill_history_rates(target, "280", 0) == failure);
+    assert(history.flash.bytes == base);
+    history.flash.fail_writes = false;
+    // Simulate the programmed prefix of an interrupted write and retry it.
+    int32_t tariff = 280;
+    const auto offset = sizeof(OpenQuattEnergyHistory::EnergyHistoryRecord);
+    std::memcpy(history.flash.bytes.data() + offset, &tariff, sizeof(tariff));
+    {
+      const HourStateLock lock(history.hour_state_mutex_);
+      OpenQuattEnergyHistory::EnergyHistoryRecord record{};
+      assert(history.read_record_(0, &record));
+      assert(history.read_day_costs_(0, record).milli == UNKNOWN_COST);
+    }
+    assert(history.backfill_history_rates(target, "280", 0) == success);
+    assert(std::equal(base.begin(), base.begin() + offset, history.flash.bytes.begin()));
+    assert(history.backfill_history_rates(target, "999", 0) == skipped);
+    {
+      const HourStateLock lock(history.hour_state_mutex_);
+      OpenQuattEnergyHistory::EnergyHistoryRecord record{};
+      assert(history.read_record_(0, &record) && history.record_valid_(record));
+      const auto costs = history.read_day_costs_(0, record);
+      assert(costs.estimated && costs.milli == 2800);
+    }
+    assert(history.backfill_history_rates(target, "280", 1) == failure);
+  }
+  {
+    OpenQuattEnergyHistory history;
+    OpenQuattEnergyHistory::CostState costs;
+    history.cost_storage_ = &costs;
+    constexpr uint32_t start = 1794610800U;
+    const auto sample = [](uint32_t date, uint32_t midnight, uint32_t seconds, uint32_t input, int16_t rate) {
+      return OpenQuattEnergyHistory::PendingSample{
+          date, 0, {input, input, 0, input, 0, 0, input}, {midnight + seconds, rate, seconds * 1000}, midnight, true};
+    };
+    {
+      const HourStateLock lock(history.hour_state_mutex_, 0);
+      history.apply_sample_locked_(sample(20261114, start, 30, 0, -100));
+      history.apply_sample_locked_(sample(20261114, start, 60, 500, -100));
+      history.apply_sample_locked_(sample(20261114, start, 90, 1000, UNKNOWN_RATE));
+      history.apply_sample_locked_(sample(20261115, start + 86400, 30, 0, UNKNOWN_RATE));
+    }
+    OpenQuattEnergyHistory restarted;
+    restarted.flash.bytes = history.flash.bytes;
+    restarted.mutex.http_context = true;
+    const HourStateLock lock(restarted.hour_state_mutex_);
+    const auto record = restarted.flash_day(0);
+    const auto stored = restarted.read_day_costs_(0, record);
+    assert(record.date_key == 20261114 && record.values.electrical_input_wh == 1000);
+    assert(stored.milli == -50 && stored.partial && !stored.estimated);
+  }
   constexpr uint32_t day = 20261114U;
   {
     OpenQuattEnergyHistory history;

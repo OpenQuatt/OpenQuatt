@@ -8,6 +8,7 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 | --- | --- |
 | Buitenunits, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
 | Verwarmingsstrategie, comfort, stooklijn of huismodel | [Verwarmen](#verwarmen) |
+| Stroomtarief, kwartierprijzen en kostenhistorie | [Tarieven en kosten](#tarieven-en-kosten) |
 | Koelvenster, koelvraag of dauwpuntbeveiliging | [Koelen](#koelen) |
 | Een Quatt Chill koppelen en instellen | [Chill](#chill) |
 | Sensoren en externe invoer | [Bronnen / integraties](#bronnen-integraties) |
@@ -268,6 +269,56 @@ De stooklijn gebruikt een gefilterde buitentemperatuur, die tijdelijk kan afwijk
 van de actuele buitenmeting.
 
 Volg de dagmeting en het woningmodel op de pagina [Leren](leren.md).
+
+### Tarieven en kosten
+
+Zet **Tarieven gebruiken** aan en kies het soort stroomtarief. Vul bij
+**Vast** de prijs per kWh inclusief energiebelasting, leveranciersopslag en btw
+in. Laat de waarde op 0 staan als je je vaste tarief nog niet weet.
+
+Bij **Dynamisch (Nederland)** haalt de controller Nederlandse day-aheadprijzen op
+bij [Energy-Charts.info](https://api.energy-charts.info/). De grafiek toont
+kwartieren in Nederlandse tijd. Vul onder **Eigen contractkosten** de
+energiebelasting en leveranciersopslag samen in, in €/kWh inclusief btw.
+OpenQuatt telt deze waarde op bij de beursprijs inclusief 21% btw. Laat het veld
+op 0 staan voor een duidelijk gemarkeerde schatting. Een negatief afnametarief
+kan voorkomen als de beursprijs laag genoeg is.
+
+Voor de schatting rekent OpenQuatt per kwartier 21% btw over de beursprijs en
+de energiebelasting. Het rekent met de Nederlandse huishoudschijven tot
+10.000 kWh per jaar. De energiebelasting is € 0,09161/kWh exclusief btw in 2026.
+Voor 2027 gebruikt de indicatie € 0,08802/kWh, berekend uit € 0,08579 × 1,026.
+De indicatie geldt voor kwartieren in 2026 en 2027. De voorbeeldopslag van
+€ 0,020/kWh inclusief btw is gebaseerd op het openbare Zonneplan-tarief,
+geraadpleegd op 3 december 2026. Zie het [tarief voor 2026 bij de Belastingdienst](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/overige_belastingen/belastingen_op_milieugrondslag/energiebelasting/energiebelasting),
+het [basispad 2027 in de Voorjaarsnota](https://zoek.officielebekendmakingen.nl/kst-36915-3.html),
+[de wettelijke tabelcorrectiefactor](https://zoek.officielebekendmakingen.nl/kst-1278332.pdf#page=8)
+en [het Zonneplan-tarief](https://www.zonneplan.nl/energie/informatie-over-energiecontracten/terugleververgoeding-bij-zonnepanelen).
+
+Voor verdere prijsvergelijking geeft de firmware bij de schatting ook de
+onder- en bovengrens uit een momentopname van gepubliceerde inkoopopslagen.
+De band loopt van € 0,0100 tot € 0,0339/kWh inclusief btw. Een individueel
+contract kan afwijken. De band is gecontroleerd op 3 december 2026 en vervalt
+op 1 januari 2027, wanneer onder meer ANWB zijn tarieven wijzigt. De
+indicatieve prijs blijft in 2027 zichtbaar zonder deze band.
+Zie de [Powerpeers-opslag](https://powerpeers.nl/tarieven/lage-inkoopvergoeding/),
+[de vergelijkingen van Zonneplan](https://www.zonneplan.nl/energie/vergelijken)
+en [Jeroen.nl](https://jeroen.nl/dynamische-energie/stroom/salderen-en-terugleveren),
+en [de aangekondigde ANWB-wijziging](https://www.anwb.nl/energie/wat-kost-1-kwh).
+
+De prijs per kWh gaat over afname. Vaste levering, netbeheerkosten,
+belastingvermindering en teruglevering vallen buiten de berekening.
+De [uitleg op Jeroen.nl](https://jeroen.nl/faq/stroomprijzen) beschrijft
+dezelfde prijsopbouw. De controller haalt marktprijzen op bij Energy-Charts.
+
+Onder **Vaste tarieven toevoegen aan oude historie** kies je een afgesloten
+periode en een historisch stroomtarief. Controleer eerst de gevonden dagen.
+**Eenmalig opslaan in flash** vult geschikte dagrecords aan. OpenQuatt markeert
+die bedragen als schatting en slaat dagen met een opgeslagen tarief of bedrag
+over. De instellingenbackup bevat de ingestelde tarieven. Bij een overstap vanaf de
+tariefproef behoud je de gekozen bron en de opgeslagen stroomprijzen. Zet
+**Tarieven gebruiken** eenmalig aan om het ophalen weer te starten. Meer uitleg staat bij
+[Stroomkosten in Energiehistorie](energie.md#stroomkosten-in-energiehistorie).
 
 ### Koelen
 

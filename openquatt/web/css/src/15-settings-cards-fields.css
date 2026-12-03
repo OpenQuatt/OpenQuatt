@@ -2,6 +2,25 @@
   grid-column: 1 / -1;
 }
 
+.oq-tariff-chart {
+  max-width: 720px;
+  margin: 20px 0 4px;
+  padding: 14px 0 4px;
+  border-top: 1px solid var(--oq-helper-line);
+}
+
+.oq-tariff-chart h5 { margin: 0 0 8px; color: var(--oq-helper-ink); font-size: .9rem; }
+.oq-tariff-chart small, .oq-tariff-chart-note { color: var(--oq-helper-soft); font-weight: normal; }
+.oq-tariff-chart-note { margin: 0; }
+.oq-tariff-figure { margin: 0; }
+.oq-tariff-figure svg { display: block; width: 100%; }
+.oq-tariff-figure svg text { fill: var(--oq-helper-soft); font-size: 11px; }
+.oq-tariff-figure svg line { stroke: var(--oq-helper-line); }
+.oq-tariff-figure svg path { fill: none; stroke: var(--oq-helper-accent-deep); stroke-width: 2; }
+.oq-tariff-figure svg .oq-tariff-cursor { stroke: var(--oq-helper-soft); stroke-dasharray: 4 3; }
+.oq-tariff-figure figcaption { margin-top: 4px; color: var(--oq-helper-ink); font-size: .86rem; }
+.oq-tariff-figure input[type="range"] { display: block; width: min(100%, 460px); accent-color: var(--oq-helper-accent-deep); }
+
 .oq-settings-choice-grid--response {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;

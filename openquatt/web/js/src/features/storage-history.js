@@ -2271,7 +2271,7 @@ import { t } from "../i18n/index.js";
         state.energyHistorySignature = "";
         state.energyHistoryLastFetchAt = 0;
         refreshSettingsStorageStateSoon();
-        if (state.appView === "results") {
+        if (state.appView === "energy" || state.appView === "results") {
           void refreshEnergyHistoryData({ force: true }).then(() => render());
         }
       });
@@ -2311,7 +2311,7 @@ import { t } from "../i18n/index.js";
         state.energyHistorySignature = "";
         state.energyHistoryLastFetchAt = 0;
         refreshSettingsStorageStateSoon();
-        if (state.appView === "results") {
+        if (state.appView === "energy" || state.appView === "results") {
           void refreshEnergyHistoryData({ force: true }).then(() => render());
         }
       });

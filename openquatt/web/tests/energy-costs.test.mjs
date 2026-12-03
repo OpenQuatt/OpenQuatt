@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+globalThis.__OQ_PREVIEW__ = false;
+globalThis.window = { localStorage: { getItem: () => null }, location: { pathname: "/" } };
+
+const { parseEnergyHistoryLine, parseEnergyHistoryHourLine, getHistoricalRates, getFixedHistoryRate, applyArchivedFixedRate } =
+  await import("../js/src/core/energy-history-domain.js");
+const { getCostSummary, renderCostChart, renderCostStats, renderHistoricalRates } =
+  await import("../js/src/views/energy-costs.js");
+const { setLocale } = await import("../js/src/i18n/index.js");
+const { parseTariffBackfillDraft, selectTariffBackfillTargets } = await import("../js/src/features/energy-history-backfill.js");
+
+test("historic rows retain signed costs and legacy consumption counts as incomplete", () => {
+  const legacy = parseEnergyHistoryLine("0|20261202|0|800|800|0|2000|0|0|2000");
+  const day = parseEnergyHistoryLine("1|20261203|0|800|800|0|2000|0|1000|3000|-100|400|0");
+  const hour = parseEnergyHistoryHourLine("@hour|8|20261203|2|800|800|0|2000|0|1000|3000|0|-100|400|3");
+  assert.equal(legacy.electricityCostMilli, undefined);
+  assert.equal(day.electricityCostMilli, -100);
+  assert.equal(hour.electricityCostPartial, true);
+  assert.equal(getCostSummary([day]).electricityCostMilli, -100);
+  assert.equal(getCostSummary([day, legacy]).electricityCostPartial, true);
+  assert.equal(getCostSummary([legacy]).electricityCostMilli, undefined);
+});
+
+test("the newest rate series keeps missing quarters and negative prices distinct", () => {
+  setLocale("nl");
+  const raw = "@rates|20261203|5|1796252400|1250|300|-32768|-90|32767\n@rates|20261203|2|1796252400|950|200";
+  assert.deepEqual(getHistoricalRates(raw, 20261203), { sequence: 5, epoch: 1796252400, prices: [.3, null, -.09, null] });
+  const markup = renderHistoricalRates(raw, 20261203);
+  assert.match(markup, /Gebruikte tarieven/);
+  assert.match(markup, /-0,09 €\/kWh/);
+  assert.match(markup, />—<\/td>/);
+});
+
+test("the cost view has a signed currency axis and a partial-coverage summary", () => {
+  setLocale("nl");
+  const rows = [{ label: "2", electricityCostMilli: -100, electricityCostPartial: true }];
+  const chart = renderCostChart(rows, { width: 400, height: 190, top: 20, bottom: 20, left: 60, right: 12,
+    plotHeight: 150, barSlot: 130, barWidth: 30 }, "day");
+  assert.match(chart, /class="oq-energy-history-axis-unit">€/);
+  assert.match(chart, /oq-energy-history-grid-line--zero/);
+  assert.match(chart, /<text[^>]+>-0,1<\/text>/);
+  const cards = renderCostStats(getCostSummary(rows), 500);
+  assert.match(cards, /Onvolledig/);
+  assert.doesNotMatch(cards, /\/kWh/);
+});
+
+test("the cost cards calculate a signed, consumption-weighted electricity price", () => {
+  setLocale("nl");
+  const summary = getCostSummary([{ electricityCostMilli: -100 }]);
+  const cards = renderCostStats(summary, 500);
+  assert.equal(cards.match(/<article\b/g)?.length, 2);
+  assert.match(cards, /Gem\. stroomprijs[\s\S]*?€\s-0,200[\s\S]*?\/kWh/);
+  assert.doesNotMatch(renderCostStats(summary, 0), /\/kWh/);
+});
+
+test("backfill previews only old, latest unpriced records with usable energy", () => {
+  const draft = { from: "2026-11-27", to: "2026-11-29", electricity: "0,28" };
+  const range = parseTariffBackfillDraft(draft, 20261203);
+  assert.deepEqual(range, { from: 20261127, to: 20261129, electricity: 280 });
+  assert.throws(() => parseTariffBackfillDraft({ ...draft, to: "2026-12-03" }, 20261203));
+  assert.throws(() => parseTariffBackfillDraft({ ...draft, electricity: "-0,28" }, 20261203));
+  const raw = ["2|20261128|0|800|800|0|2000|0|0|2000", "3|20261128|0|800|800|0|2000|0|0|2000|280|0|0",
+    "4|20261129|0|10000|10000|0|35000|0|8790|43790", "5|20261130|0|800|800|0|2000|0|0|2000"].join("\n");
+  assert.deepEqual(selectTariffBackfillTargets(raw, range).map(row => row.sequence), [4]);
+});
+
+test("hour estimates use the tariffs that were stored for the selected daily revision", () => {
+  const day = parseEnergyHistoryLine("4|20261129|0|10000|10000|0|35000|0|8790|43790|2800|1300|12");
+  assert.equal(day.electricityCostEstimated, true);
+  const rates = getFixedHistoryRate("@fixedrates|20261129|3|100|100\n@fixedrates|20261129|4|280|1300", day);
+  const hour = applyArchivedFixedRate({ electricalInputWh: 1000 }, rates);
+  assert.equal(hour.electricityCostMilli, 280);
+  assert.equal(hour.electricityCostEstimated, true);
+  assert.match(renderCostStats(getCostSummary([day]), 10000), /Geschat met vast tarief/);
+});
+
+test("trial backups retain exact electricity rates without restoring the advice switch", async () => {
+  const { migrateLegacySettingsBackupSettings } = await import("../js/src/core/settings-backup-domain.js");
+  const powerHouse = { heatSourceElectricitySource: "Dynamic NL", heatSourceElectricityTariff: .245,
+    heatSourceElectricityExtras: .132, heatSourceAdviceEnabled: true };
+  const migrated = migrateLegacySettingsBackupSettings({ powerHouse, tariffs: { electricityFixedTariff: .315 } });
+  assert.deepEqual(migrated.tariffs, {
+    electricityTariffSource: "Dynamic NL", electricityFixedTariff: .315, electricityContractExtras: .132,
+  });
+});

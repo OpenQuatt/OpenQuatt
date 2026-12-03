@@ -4,6 +4,7 @@ import { setEnergyHistoryRequestQueryProvider } from "../core/energy-history-que
 import { ENERGY_HISTORY_VALUE_KEYS, addEnergyHistoryDays, addEnergyHistoryMonths, formatEnergyHistoryDateLabel, formatEnergyHistoryWeekLabel, getEnergyHistoryDateFromParts, getEnergyHistoryDateInputValue, getEnergyHistoryDateKeyFromDate, getEnergyHistoryDaysInMonth, getEnergyHistoryIsoWeekInfo, getEnergyHistoryMonthKeyFromDate, getEnergyHistoryRecordWh, getEnergyHistoryWeekStart, getEnergyHistoryWeekStartKeyFromDate, parseEnergyHistoryCurrentLine, parseEnergyHistoryDateInputValue, parseEnergyHistoryDateKey, parseEnergyHistoryHourLine, parseEnergyHistoryLine, parseEnergyHistoryMetadata, parseEnergyHistoryMonthInputValue, parseEnergyHistoryMonthKey, parseEnergyHistoryWeekValue } from "../core/energy-history-domain.js";
 export * from "../core/energy-history-domain.js";
 import { getRenderSignature } from "../core/render-signatures.js";
+import { applyArchivedFixedRate, getFixedHistoryRate, mergeEnergyHistoryCosts } from "../core/energy-history-domain.js";
 import { state } from "../core/state.js";
 import { setViewPatchControls } from "../core/view-patch-controls.js";
 import { refreshEnergyHistoryData } from "../features/storage-history.js";
@@ -13,6 +14,7 @@ import { render } from "../core/render-scheduler.js";
 import { formatDate, formatNumber, t } from "../i18n/index.js";
 import { replaceOuterHtmlIfSignatureChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
+import { getCostSummary, renderCostChart, renderCostStats, renderFixedHistoricalRate, renderHistoricalRates } from "./energy-costs.js";
 
   export function renderOverviewEnergyRow([labelKey, key]) {
     const derived = getDerivedEfficiencyValue(key);
@@ -138,6 +140,16 @@ import { renderStatCard } from "./stat-card.js";
     updateEnergyHistoryState({ energyHistoryView: nextView, energyHistoryLastFetchAt: 0 });
     render();
     requestEnergyHistoryDataRefresh();
+  }
+
+  export function setEnergyHistoryCostMode(enabled) {
+    const active = state.root?.getRootNode().activeElement;
+    const restoreFocus = active?.matches('[data-oq-action="energy-history-unit"]');
+    updateEnergyHistoryState({ energyHistoryCostMode: enabled });
+    render();
+    if (restoreFocus) {
+      state.root?.querySelector('[data-oq-action="energy-history-unit"][aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
   }
 
   export function requestEnergyHistoryDataRefresh() {
@@ -291,6 +303,7 @@ import { renderStatCard } from "./stat-card.js";
   export function getEnergyHistoryHourRecords() {
     const byHour = new Map();
     const raw = String(state.energyHistoryRaw || "");
+    const currentDate = getEnergyHistoryCurrentDateKeyFromRaw();
     raw.split(/\r?\n/).forEach((line) => {
       const record = parseEnergyHistoryHourLine(line);
       if (!record) {
@@ -300,6 +313,15 @@ import { renderStatCard } from "./stat-card.js";
       const existing = byHour.get(key);
       if (!existing || record.sequence >= existing.sequence) {
         byHour.set(key, record);
+        // The live ring still contains earlier dates after they are written to flash.
+        // For those identical energy rows, retain the archived cost fields.
+        if (existing && record.dateKey !== currentDate) {
+          if (record.electricalInputWh === existing.electricalInputWh &&
+              !Number.isFinite(record.electricityCostMilli) && !record.electricityCostPartial) {
+            record.electricityCostMilli = existing.electricityCostMilli;
+            record.electricityCostPartial = existing.electricityCostPartial;
+          }
+        }
       }
     });
     return [...byHour.values()].sort((a, b) => a.sortKey - b.sortKey);
@@ -393,6 +415,7 @@ import { renderStatCard } from "./stat-card.js";
     });
     bucket.partial = bucket.partial || Boolean(record?.partial);
     bucket.sequence = Math.max(Number(bucket.sequence || 0), Number(record?.sequence || 0));
+    mergeEnergyHistoryCosts(bucket, record);
     return bucket;
   }
 
@@ -622,6 +645,7 @@ import { renderStatCard } from "./stat-card.js";
       params.set("to", range.to);
     }
     params.set("hours", range.hours);
+    params.set("costs", "1");
     const query = params.toString();
     return query ? `?${query}` : "";
   }
@@ -698,6 +722,7 @@ import { renderStatCard } from "./stat-card.js";
       const hourRecords = getEnergyHistoryHourRecordsForDate(selected.key);
       if (hourRecords.length) {
         const byHour = new Map(hourRecords.map((record) => [record.hour, record]));
+        const fixedRates = getFixedHistoryRate(state.energyHistoryRaw, byDate.get(selected.key));
         const buckets = [];
         for (let hour = 0; hour < 24; hour += 1) {
           const hourLabel = String(hour);
@@ -715,7 +740,7 @@ import { renderStatCard } from "./stat-card.js";
           });
           const record = byHour.get(hour);
           if (record) {
-            mergeEnergyHistoryRecordIntoBucket(bucket, record);
+            mergeEnergyHistoryRecordIntoBucket(bucket, applyArchivedFixedRate(record, fixedRates));
             bucket.includesRecoveredEnergy = record.includesRecoveredEnergy;
           }
           buckets.push(bucket);
@@ -1255,7 +1280,10 @@ import { renderStatCard } from "./stat-card.js";
     );
     const summary = getEnergyHistorySummary(summaryRecords);
     const showBoiler = shouldShowEnergyHistoryBoiler(summary);
-    return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView };
+    const costAvailable = /^@costs\|1$/m.test(state.energyHistoryRaw || "");
+    const costMode = costAvailable && state.energyHistoryCostMode;
+    return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView,
+      costAvailable, costMode, costs: costMode ? getCostSummary(summaryRecords) : null };
   }
 
   export function getEnergyHistoryRenderSignature(model = getEnergyHistoryPanelModel()) {
@@ -1272,6 +1300,9 @@ import { renderStatCard } from "./stat-card.js";
       latestDate: model.records[model.records.length - 1]?.dateKey || 0,
       summary: model.summary,
       showBoiler: model.showBoiler,
+      costAvailable: model.costAvailable,
+      costMode: model.costMode,
+      costs: model.costs,
     });
   }
 
@@ -1288,28 +1319,38 @@ import { renderStatCard } from "./stat-card.js";
             <h3>${escapeHtml(t("energy.panelTitle"))}</h3>
             <p>${escapeHtml(model.viewModel.title)} · ${escapeHtml(model.viewModel.detail)}</p>
           </div>
+          ${model.costAvailable ? `<div class="oq-energy-history-units" role="group" aria-label="${escapeHtml(t("energy.historyUnit"))}">
+            <button type="button" data-oq-action="energy-history-unit" data-energy-unit="kwh" aria-pressed="${!model.costMode}">kWh</button>
+            <button type="button" data-oq-action="energy-history-unit" data-energy-unit="eur" aria-pressed="${Boolean(model.costMode)}">€</button>
+          </div>` : ""}
         </div>
         <div class="oq-energy-history-controls">
           ${renderEnergyHistoryViewButtons(model.activeView)}
           ${renderEnergyHistoryPeriodControl(model.periodControl)}
         </div>
         ${state.energyHistoryError ? `<p class="oq-energy-history-error">${escapeHtml(state.energyHistoryError)}</p>` : ""}
-        <div class="oq-energy-history-stats${model.showBoiler ? "" : " oq-energy-history-stats--three"}">
-          ${renderEnergyHistoryStat(efficiencyStat.label, efficiencyStat.value, `${escapeHtml(oldest)} - ${escapeHtml(newest)}`)}
-          ${renderEnergyHistoryStat(t("energy.statElectric"), formatEnergyAdaptiveWh(summary.electricalInputWh, 1), t("energy.statConsumed"))}
-          ${renderEnergyHistoryStat(t("energy.statHeatpump"), formatEnergyAdaptiveWh(summary.heatOutputWh + summary.coolingOutputWh, 1), t("energy.statHeatCooling"))}
-          ${model.showBoiler ? renderEnergyHistoryStat(t("energy.statBoiler"), formatEnergyAdaptiveWh(summary.boilerOutputWh, 1), t("energy.statThermal")) : ""}
+        <div class="oq-energy-history-stats${model.costMode ? " oq-energy-history-stats--two" : model.showBoiler ? "" : " oq-energy-history-stats--three"}">
+          ${model.costMode ? renderCostStats(model.costs, summary.electricalInputWh) : `
+            ${renderEnergyHistoryStat(efficiencyStat.label, efficiencyStat.value, `${escapeHtml(oldest)} - ${escapeHtml(newest)}`)}
+            ${renderEnergyHistoryStat(t("energy.statElectric"), formatEnergyAdaptiveWh(summary.electricalInputWh, 1), t("energy.statConsumed"))}
+            ${renderEnergyHistoryStat(t("energy.statHeatpump"), formatEnergyAdaptiveWh(summary.heatOutputWh + summary.coolingOutputWh, 1), t("energy.statHeatCooling"))}
+            ${model.showBoiler ? renderEnergyHistoryStat(t("energy.statBoiler"), formatEnergyAdaptiveWh(summary.boilerOutputWh, 1), t("energy.statThermal")) : ""}`}
         </div>
-        ${renderEnergyHistoryBalance(summary, model.showBoiler)}
+        ${model.costMode ? "" : renderEnergyHistoryBalance(summary, model.showBoiler)}
         <div class="oq-energy-history-chart-head">
           <h4>${escapeHtml(model.viewModel.title)}</h4>
           <span>${escapeHtml(model.viewModel.detail)}</span>
         </div>
         <div class="oq-energy-history-chart-wrap">
-          ${renderEnergyHistoryChart(model.buckets, model.activeView, model.showBoiler)}
+          ${model.costMode ? renderCostChart(model.buckets, getEnergyHistoryChartModel(model.buckets), model.activeView)
+            : renderEnergyHistoryChart(model.buckets, model.activeView, model.showBoiler)}
           <div class="oq-energy-history-tooltip" aria-hidden="true"></div>
         </div>
-        ${renderEnergyHistoryLegend(summary, model.showBoiler)}
+        ${model.costMode ? "" : renderEnergyHistoryLegend(summary, model.showBoiler)}
+        ${model.costMode && model.activeView === "day" ? renderFixedHistoricalRate(getFixedHistoryRate(state.energyHistoryRaw,
+          model.records.find(record => record.dateKey === Number(model.periodControl.selectedValue)))) ||
+          renderHistoricalRates(state.energyHistoryRaw, model.periodControl.selectedValue,
+            state.root?.querySelector("[data-oq-energy-rate-details]")?.open) : ""}
       </section>
     `;
   }
@@ -1356,6 +1397,7 @@ import { renderStatCard } from "./stat-card.js";
           </div>
           </div>
           ${renderEnergySection()}
+          ${renderEnergyHistoryPanel()}
         </div>
       </section>
     `;
@@ -1377,47 +1419,38 @@ import { renderStatCard } from "./stat-card.js";
     `;
   }
 
+  function patchEnergyBoardTheme(board) {
+    const nextBoardClass = `oq-overview-board oq-overview-board--${escapeHtml(state.overviewTheme)}`;
+    if (board.className !== nextBoardClass) board.className = nextBoardClass;
+  }
+
   export function patchEnergyDom() {
-    if (!state.root || state.appView !== "energy") {
-      return false;
-    }
-
+    if (!state.root || state.appView !== "energy") return false;
     const board = state.root.querySelector(".oq-overview-board");
-    const energy = board ? board.querySelector(".oq-overview-energy") : null;
-    if (!board || !energy) {
-      return false;
-    }
+    const energy = board?.querySelector(".oq-overview-energy");
+    if (!energy) return false;
 
-    const nextBoardClass = `oq-overview-board oq-overview-board--${state.overviewTheme}`;
-    if (board.className !== nextBoardClass) {
-      board.className = nextBoardClass;
-    }
-
+    patchEnergyBoardTheme(board);
     const model = getEnergySectionModel();
     replaceOuterHtmlIfSignatureChanged(
       energy,
       getEnergySectionRenderSignature(model),
       () => renderEnergySection(model),
     );
-    return true;
+    return patchEnergyHistoryDom(board);
   }
 
   export function patchResultsDom() {
-    if (!state.root || state.appView !== "results") {
-      return false;
-    }
-
+    if (!state.root || state.appView !== "results") return false;
     const board = state.root.querySelector(".oq-overview-board");
-    const history = board ? board.querySelector(".oq-energy-history") : null;
-    if (!board || !history) {
-      return false;
-    }
+    if (!board) return false;
+    patchEnergyBoardTheme(board);
+    return patchEnergyHistoryDom(board);
+  }
 
-    const nextBoardClass = `oq-overview-board oq-overview-board--${state.overviewTheme}`;
-    if (board.className !== nextBoardClass) {
-      board.className = nextBoardClass;
-    }
-
+  function patchEnergyHistoryDom(board) {
+    const history = board.querySelector(".oq-energy-history");
+    if (!history) return false;
     const historyModel = getEnergyHistoryPanelModel();
     const periodControlFocused = isEnergyHistoryPeriodControlFocused();
     if (!periodControlFocused) {

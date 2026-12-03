@@ -10,6 +10,7 @@
 #include <esp_http_server.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include "EnergyHistoryCosts.h"
 #include "OpenQuattFlashLayout.h"
 #include "PsramBuffer.h"
 #include "esphome/components/select/select.h"
@@ -34,6 +35,7 @@ class OpenQuattEnergyHistory : public Component {
 
   void set_enabled_switch(switch_::Switch* enabled_switch) { this->enabled_switch_ = enabled_switch; }
   void set_clock(time::RealTimeClock* clock) { this->clock_ = clock; }
+  void set_cost_rates_reader(CostRates (*reader)(uint32_t)) { this->cost_rates_reader_ = reader; }
   void set_hourly_retention_select(select::Select* hourly_retention_select) {
     this->hourly_retention_select_ = hourly_retention_select;
   }
@@ -55,6 +57,8 @@ class OpenQuattEnergyHistory : public Component {
   void write_history(httpd_req_t* req);
   void write_history_export(httpd_req_t* req);
   std::string import_history_records(const std::string& records, uint32_t clear_generation);
+  std::string backfill_history_rates(const std::string& records, const std::string& electricity,
+                                     uint32_t clear_generation);
   bool parse_import_csrf_token(const std::string& token, uint32_t* clear_generation) const;
   std::string get_available_label() const;
   std::string get_oldest_day_label() const;
@@ -137,16 +141,26 @@ class OpenQuattEnergyHistory : public Component {
 
   static_assert(sizeof(EnergyHistoryValues) == 28, "EnergyHistoryValues must stay packed");
   static_assert(sizeof(EnergyHistoryRecord) == 52, "EnergyHistoryRecord must stay packed");
-  static_assert(sizeof(EnergyHistoryRecord) <= FLASH_SLOT_SIZE, "Energy history record must fit in one slot");
+  static_assert(sizeof(EnergyHistoryRecord) + sizeof(DailyCosts) <= FLASH_SLOT_SIZE);
   static_assert(offsetof(EnergyHistoryHourDayRecord, crc32) == 696, "Legacy hourly record CRC must stay in place");
-  static_assert(sizeof(EnergyHistoryHourDayRecord) <= HOUR_FLASH_SLOT_SIZE,
-                "Energy history hour day record must fit in one slot");
+  static_assert(sizeof(EnergyHistoryHourDayRecord) + sizeof(HourlyCosts) <= HOUR_FLASH_SLOT_SIZE);
 
   static constexpr size_t PENDING_SAMPLE_CAPACITY = 4;
   struct PendingSample {
     uint32_t date_key;
     uint8_t hour;
     EnergyHistoryValues values;
+    CostReading cost{};
+    uint32_t day_start{0};
+    bool cost_enabled{false};
+  };
+
+  struct CostState {
+    CostLedger ledger;
+    CostReading previous;
+    uint8_t previous_hour{0};
+    HourlyCosts http_costs, restore_costs;
+    bool http_costs_valid{false};
   };
 
   struct ExternalState {
@@ -210,9 +224,14 @@ class OpenQuattEnergyHistory : public Component {
   bool read_record_(uint32_t slot_index, EnergyHistoryRecord* record) const;
   bool record_valid_(const EnergyHistoryRecord& record) const;
   bool read_hour_day_record_(uint32_t slot_index, EnergyHistoryHourDayRecord* record) const;
+  bool read_hour_costs_(uint32_t slot_index, const EnergyHistoryHourDayRecord& record, HourlyCosts* out);
+  CostValue read_day_costs_(uint32_t slot_index, const EnergyHistoryRecord& record,
+                            DailyCosts* fixed_rates = nullptr) const;
+  bool copy_current_history_day_(uint32_t& date_key, EnergyHistoryValues& values, CostValue* cost);
+  bool write_cost_rates_(ChunkedTextWriter& writer, uint32_t date_key, uint32_t sequence, const HourlyCosts& costs);
   // The shared HTTP server runs its handlers serially. Only those handlers use the PSRAM snapshot.
-  bool read_http_hour_day_record_(uint32_t slot_index);
-  EnergyHistoryHourRecord copy_live_hour_record_(size_t slot_index);
+  bool read_http_hour_day_record_(uint32_t slot_index, bool with_costs = false);
+  EnergyHistoryHourRecord copy_live_hour_record_(size_t slot_index, CostValue* cost = nullptr);
   bool hour_day_record_valid_(const EnergyHistoryHourDayRecord& record) const;
   bool scan_archive_();
   bool scan_hour_archive_();
@@ -223,7 +242,8 @@ class OpenQuattEnergyHistory : public Component {
                                             bool rescan = true);
   EnergyHistoryValues delta_values_(const EnergyHistoryValues& current, const EnergyHistoryValues& previous) const;
   void restore_current_day_hours_(uint32_t date_key, uint8_t current_hour, const EnergyHistoryValues& current_values,
-                                  bool mark_recovered);
+                                  bool mark_recovered, const PendingSample* sample = nullptr,
+                                  bool at_day_boundary = false);
   void capture_hour_delta_(uint32_t date_key, uint8_t hour, const EnergyHistoryValues& values,
                            bool includes_recovered_energy = false);
   uint16_t requested_flash_hourly_retention_days_() const;
@@ -272,6 +292,8 @@ class OpenQuattEnergyHistory : public Component {
   EnergyHistoryValues last_hour_sample_values_{UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH,
                                                UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH};
   PsramObjectArray<ExternalState, 1U> external_state_storage_{};
+  PsramObjectArray<CostState, 1U> cost_storage_{};
+  CostRates (*cost_rates_reader_)(uint32_t){nullptr};
   StaticSemaphore_t hour_state_mutex_storage_{};
   SemaphoreHandle_t hour_state_mutex_{nullptr};
   size_t pending_sample_count_{0};

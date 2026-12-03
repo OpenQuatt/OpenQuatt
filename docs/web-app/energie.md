@@ -66,6 +66,24 @@ De correctie verhoogt het geschatte verbruik met 140 W per buitenunit zolang
 de heaters actief zijn; bij dezelfde warmteafgifte wordt de COP daardoor lager.
 De extra 140 W wordt niet achteraf aan opgeslagen energie toegevoegd.
 
+### Stroomkosten in Energiehistorie
+
+Open **Energie** of **Resultaten** en kies **€** bij **Energiehistorie** om stroomkosten over de gekozen periode te
+bekijken. Bij een eigen tarief berekent OpenQuatt bedragen uit het geregistreerde
+elektrische verbruik. Over een kwartiergrens verdeelt het een meetinterval naar
+verstreken tijd. De dagweergave toont waar beschikbaar ook de gebruikte tarieven.
+
+Ontbreekt een kwartierprijs of is het verbruik tijdens een onderbreking alleen
+achteraf uit een tellerstand te herstellen, dan blijft dat deel ongeprijsd. Bij
+onvolledige dekking toont OpenQuatt het bekende bedrag zonder gemiddelde
+stroomprijs. De indicatieve dynamische prijzen staan alleen in de
+tariefgrafiek. Bedragen die je achteraf met een vast tarief hebt ingevuld,
+herken je aan **Geschat met vast tarief**.
+
+Stroomkosten horen bij de lokale energiehistorie in flash. De download en
+import van energiehistorie nemen de kWh-gegevens mee. Tarieven en bedragen
+staan buiten dat exportformaat.
+
 ## Verder
 
 - [Overzicht van de web-app](../web-app.md)
