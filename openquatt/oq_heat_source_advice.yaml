@@ -9,6 +9,7 @@ esphome:
     priority: 300
     then:
       - lambda: |-
+          // Share local contract rates with the chart and energy history.
           oq_electricity_tariffs::setup_forecast_endpoint();
           id(oq_energy_history_endpoint).set_cost_rates_reader([](uint32_t epoch) {
             using esphome::openquatt_energy_history::CostRates;

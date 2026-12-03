@@ -743,6 +743,13 @@ class Runtime {
                                                  id(oq_incident_manager).all_confirmed_stopped_for_boiler_only(now_ms);
       const auto fallback_evaluation = oq_hp_supervisory::evaluate_fallback(fallback_inputs);
       fallback_decision = fallback_evaluation.decision;
+      using oq_hp_fallback::FallbackBlockReason;
+      const auto boiler_only_block = boiler_only_heating ? fallback_decision.block_reason : FallbackBlockReason::NONE;
+      if (boiler_only_block != this->boiler_only_block_) {
+        ESP_LOGI("supervisory", "Boiler-only request: %s",
+                 oq_hp_fallback::fallback_block_reason_name(boiler_only_block));
+        this->boiler_only_block_ = boiler_only_block;
+      }
       no_hp_available_confirmed = fallback_evaluation.no_hp_available_confirmed;
       fallback_requested = fallback_evaluation.fallback_requested;
       cm3_fallback_handover_wait = fallback_evaluation.cm3_handover_wait;
@@ -1497,6 +1504,7 @@ class Runtime {
   oq_supervisory_state::CompressorPostflowGuard hp2_postflow_guard_;
 #endif
   uint8_t power_house_low_load_hold_hp_{0};
+  oq_hp_fallback::FallbackBlockReason boiler_only_block_{oq_hp_fallback::FallbackBlockReason::NONE};
   bool external_support_only_{false};
   bool house_heating_request_{false};
   oq_cold_start::WaterProbe hp1_water_probe_;

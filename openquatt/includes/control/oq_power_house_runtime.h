@@ -12,6 +12,7 @@
 #include "../performance/oq_energy_logic.h"
 #include "../performance/oq_water_performance_runtime.h"
 #include "oq_compressor_frequency_runtime.h"
+#include "oq_boiler_only_runtime.h"
 #include "oq_heat_source_cost_logic.h"
 #include "oq_heat_intent_runtime.h"
 #include "oq_boot_resume_runtime.h"
@@ -479,7 +480,10 @@ class Runtime {
     const bool run_cycle_active = !support_run && (applied_total > 0 || protection_hold || hp1_valve_defrost ||
                                                    hp2_valve_defrost || hp1_oil_return || hp2_oil_return);
     oq_power_house_run_extension::Input run_ext_input;
-    run_ext_input.enabled = id(ph_run_extension_enabled).state;
+    // A selected boiler still needs the base house request when the
+    // compressors have intentionally stopped. Their comfort/restart latch
+    // must not suppress the independent boiler demand.
+    run_ext_input.enabled = id(ph_run_extension_enabled).state && !oq_boiler_only_runtime::requested(now_ms);
     run_ext_input.cycle_active = run_cycle_active;
     run_ext_input.actual_heating_active = applied_total > 0;
     run_ext_input.inputs_valid = demand.valid && room_inputs_valid;
