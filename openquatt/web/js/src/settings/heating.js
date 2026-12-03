@@ -795,6 +795,8 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
           ${renderSettingsNumberField("heatSourceGasTariff", t("heatSourceAdvice.gas"), t("heatSourceAdvice.tariffCopy"))}
           ${dynamic ? renderSettingsFieldCard("heatSourceDynamicElectricity", t("heatSourceAdvice.currentElectricity"), t("heatSourceAdvice.marketSource"),
               `<div class="oq-settings-static-value" data-oq-dynamic-electricity-price>${escapeHtml(dynamicElectricityPrice())}</div>`) : ""}
+          ${renderSettingsNumberField("heatSourceConfirmationTime", t("heatSourceAdvice.confirmationTime"), t("heatSourceAdvice.confirmationTimeCopy"))}
+          ${renderSettingsNumberField("heatSourceMinimumTime", t("heatSourceAdvice.minimumTime"), t("heatSourceAdvice.minimumTimeCopy"))}
         </div>
       </div>`;
   }

@@ -29,10 +29,20 @@ struct Inputs {
 struct Config {
   float minimum_difference_eur_kwh{0.015f};
   float minimum_fraction{0.10f};
-  uint64_t confirmation_ms{8 * 60 * 1000};
+  uint64_t confirmation_ms{7 * 60 * 1000};
   uint64_t residence_ms{30 * 60 * 1000};
   uint64_t maximum_sample_gap_ms{15 * 1000};
 };
+
+inline Config timing_config(float confirmation_min, float residence_min) {
+  const auto duration_ms = [](float minutes, uint64_t fallback) {
+    return minutes >= 1.0f && minutes <= 120.0f ? static_cast<uint64_t>(minutes * 60000.0f) : fallback;
+  };
+  Config config;
+  config.confirmation_ms = duration_ms(confirmation_min, config.confirmation_ms);
+  config.residence_ms = duration_ms(residence_min, config.residence_ms);
+  return config;
+}
 
 struct Decision {
   Source preferred{Source::HEAT_PUMP};
@@ -133,7 +143,7 @@ struct AdvisoryInputs {
 
 class Advisory {
  public:
-  const char* update(const AdvisoryInputs& in) {
+  const char* update(const AdvisoryInputs& in, const Config& config = {}) {
     if (!in.enabled) return clear_("disabled");
     if (!in.boiler_available) return clear_("no_boiler");
     if (!in.power_house) return clear_("power_house_required");
@@ -152,7 +162,8 @@ class Advisory {
       return suspend_("waiting_prediction");
 
     // The timer holds the published recommendation. It cannot grant a heat request.
-    const auto decision = selector_.evaluate({in.now_ms, in.electricity_eur_kwh, in.gas_eur_m3, in.expected_cop});
+    const auto decision =
+        selector_.evaluate({in.now_ms, in.electricity_eur_kwh, in.gas_eur_m3, in.expected_cop}, config);
     if (decision.reason == Reason::NO_DATA) return clear_("configure_tariffs");
     selector_.confirm_source(decision.preferred, in.now_ms);
     if (decision.preferred == Source::BOILER) return "boiler";

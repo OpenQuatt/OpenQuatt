@@ -1364,6 +1364,10 @@ export default {
     marketSource: "Market data from Energy-Charts.info (Fraunhofer ISE) and Bundesnetzagentur | SMARD.de, CC BY 4.0.",
     gas: "Gas tariff (€/m³)",
     tariffCopy: "Enter the price per unit including taxes, VAT and supplier charges.",
+    confirmationTime: "Confirmation time",
+    confirmationTimeCopy: "The saving must last this long before the recommendation can change.",
+    minimumTime: "Minimum recommendation duration",
+    minimumTimeCopy: "The minimum time between two recommendation changes.",
     states: {
       disabled: "Disabled",
       no_boiler: "No boiler available",

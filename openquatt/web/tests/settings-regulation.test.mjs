@@ -90,6 +90,7 @@ test("Power House toont kostenadvies alleen als de firmware het ondersteunt", ()
   assert.match(markup, /Kostenadvies voor verwarmen/);
   assert.match(markup, /Wacht op vergelijkbare warmtevoorspelling/);
   assert.doesNotMatch(markup, /Nuttige warmte per m³ gas/);
+  assert.doesNotMatch(markup, /Bevestigingstijd|Minimale adviesduur/);
   assert.ok(getSettingsGroupHydrationKeys("heating").includes("heatSourceAdvice"));
   assert.ok(SETTINGS_BACKUP_KEYS.includes("heatSourceGasTariff"));
   assert.ok(!SETTINGS_BACKUP_KEYS.includes("heatSourceAdvice"));
@@ -97,6 +98,23 @@ test("Power House toont kostenadvies alleen als de firmware het ondersteunt", ()
   state.entities.heatSourceAdvice = { value: "boiler", state: "boiler" };
   patchHeatSourceAdvice({ querySelector: (selector) => selector === "[data-oq-heat-source-advice]" ? status : null });
   assert.equal(status.textContent, "Gasketel");
+});
+
+test("Power House toont beide adviesduren in minuten en neemt ze op in de back-up", () => {
+  setLocale("nl");
+  const bounds = { min_value: 1, max_value: 120, step: 1 };
+  resetSettingsState({
+    heatSourceAdviceEnabled: { value: true },
+    heatSourceConfirmationTime: numberEntity(7, "min", bounds),
+    heatSourceMinimumTime: numberEntity(30, "min", bounds),
+  });
+  const markup = renderSettingsHeatingSection();
+  assert.match(markup, /Bevestigingstijd/);
+  assert.match(markup, /Minimale adviesduur/);
+  for (const key of ["heatSourceConfirmationTime", "heatSourceMinimumTime"]) {
+    assert.ok(getSettingsGroupHydrationKeys("heating").includes(key));
+    assert.ok(SETTINGS_BACKUP_KEYS.includes(key));
+  }
 });
 
 test("Power House toont bij een dynamisch stroomtarief de opslag en de actuele prijs", () => {

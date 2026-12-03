@@ -1364,6 +1364,10 @@ export default {
     marketSource: "Marktdata van Energy-Charts.info (Fraunhofer ISE) en Bundesnetzagentur | SMARD.de, CC BY 4.0.",
     gas: "Gastarief (€/m³)",
     tariffCopy: "Vul de prijs per eenheid in inclusief belasting, btw en leveranciersopslag.",
+    confirmationTime: "Bevestigingstijd",
+    confirmationTimeCopy: "Zo lang moet het prijsvoordeel aanhouden voordat het advies kan wisselen.",
+    minimumTime: "Minimale adviesduur",
+    minimumTimeCopy: "Dit is de minimale tijd tussen twee advieswissels.",
     states: {
       disabled: "Uitgeschakeld",
       no_boiler: "Geen ketel beschikbaar",

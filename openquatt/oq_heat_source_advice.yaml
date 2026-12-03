@@ -76,6 +76,32 @@ number:
     mode: box
     entity_category: config
 
+  - platform: template
+    id: oq_heat_source_advice_confirmation_min
+    name: "Heat source advice confirmation time"
+    optimistic: true
+    restore_value: true
+    initial_value: 7
+    min_value: 1
+    max_value: 120
+    step: 1
+    unit_of_measurement: "min"
+    mode: box
+    entity_category: config
+
+  - platform: template
+    id: oq_heat_source_advice_residence_min
+    name: "Heat source advice minimum time"
+    optimistic: true
+    restore_value: true
+    initial_value: 30
+    min_value: 1
+    max_value: 120
+    step: 1
+    unit_of_measurement: "min"
+    mode: box
+    entity_category: config
+
 binary_sensor:
   - id: !extend oq_runtime_polling_paused
     on_press:
@@ -127,9 +153,12 @@ interval:
           const bool boiler_available = id(oq_aux_heat_source_present).state && id(oq_boiler_connection).has_state() &&
               !id(oq_boiler_connection_mismatch_state) &&
               (id(oq_boiler_connection).current_option() != "OpenTherm" || id(oq_otb_link_available_state));
+          const auto timing = oq_heat_source_cost::timing_config(id(oq_heat_source_advice_confirmation_min).state,
+                                                                  id(oq_heat_source_advice_residence_min).state);
           const char* status = advisory.update(
               {oq_sources::monotonic_ms(), enabled, boiler_available, power_house, fresh,
                id(oq_strategy_heat_request_active), id(oq_strategy_requested_power_w), id(oq_boiler_rated_heat_power).state,
                dynamic ? dynamic_price : id(oq_heat_source_electricity_eur_kwh).state,
-               id(oq_heat_source_gas_eur_m3).state, id(oq_heat_source_model_cop), dynamic, !dynamic || extras > 0.0f});
+               id(oq_heat_source_gas_eur_m3).state, id(oq_heat_source_model_cop), dynamic, !dynamic || extras > 0.0f},
+              timing);
           if (id(oq_heat_source_advice).state != status) id(oq_heat_source_advice).publish_state(status);

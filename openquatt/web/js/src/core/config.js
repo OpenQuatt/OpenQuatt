@@ -118,6 +118,8 @@
     ["heatSourceElectricityExtras", DOMAIN_NUMBER, "Heat source electricity contract extras"],
     ["heatSourceDynamicElectricity", DOMAIN_SENSOR, "Heat source dynamic electricity price"],
     ["heatSourceGasTariff", DOMAIN_NUMBER, "Heat source gas tariff"],
+    ["heatSourceConfirmationTime", DOMAIN_NUMBER, "Heat source advice confirmation time"],
+    ["heatSourceMinimumTime", DOMAIN_NUMBER, "Heat source advice minimum time"],
     ["heatSourceAdvice", DOMAIN_TEXT_SENSOR, "Heat source advice"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
     ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
@@ -1114,6 +1116,7 @@
   export const HEAT_SOURCE_ADVICE_SETTINGS = [
     "heatSourceAdviceEnabled", "heatSourceElectricitySource", "heatSourceElectricityTariff",
     "heatSourceElectricityExtras", "heatSourceGasTariff",
+    "heatSourceConfirmationTime", "heatSourceMinimumTime",
   ];
   export const WARMUP_SETTING_KEYS = ["warmupEnabled", "warmupTrigger", "warmupStep", "warmupStepTime"];
   export const WARMUP_STATE_KEYS = ["warmupActive", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "warmupStatus", "warmupElapsed"];

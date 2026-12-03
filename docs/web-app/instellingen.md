@@ -219,10 +219,11 @@ nog meetellen zolang het kwartier loopt. De marktdata komen van Energy-Charts.in
 OpenQuatt geeft advies zodra beide bronnen de actuele warmtevraag volgens de
 inschatting kunnen dekken. Het advies wacht bij onder meer ontdooien,
 ontbrekende meetgegevens of een nog niet ingevuld tarief. Een prijsvoordeel
-moet acht minuten aanhouden en groter zijn dan zowel 1,5 ct/kWh warmte als
-10% van de geschatte kosten van de bron die nu wordt geadviseerd. Na een
-wijziging blijft het advies minimaal 30 minuten bij die bron zolang er een
-geldige vergelijking is. Het advies verschijnt in de app. Je verwarmingsregeling
+moet groter zijn dan zowel 1,5 ct/kWh warmte als 10% van de geschatte kosten
+van de huidige adviesbron. Met **Bevestigingstijd** stel je in hoe lang dat
+voordeel moet aanhouden, standaard 7 minuten. **Minimale adviesduur** bepaalt
+de tijd tussen twee advieswissels, standaard 30 minuten. Beide instellingen
+lopen van 1 tot 120 minuten. Het advies verschijnt in de app. Je verwarmingsregeling
 blijft zelf de warmtepomp en eventuele ketel aansturen.
 
 #### Power House comfortregeling

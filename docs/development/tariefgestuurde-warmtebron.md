@@ -13,8 +13,8 @@ Gebruik het marginale contracttarief inclusief btw, energiebelasting en leveranc
 | Voorwaarde | Waarde in de proef |
 |---|---|
 | Minimale besparing | Meer dan 1,5 ct/kWh warmte én meer dan 10% van de kosten van de huidige bron |
-| Bevestiging | 8 minuten aaneengesloten met geldige, voldoende frequente metingen |
-| Minimale tijd op de adviesbron | 30 minuten vanaf een advieswijziging |
+| Bevestiging | Standaard 7 minuten aaneengesloten met geldige, voldoende frequente metingen, instelbaar van 1 tot 120 minuten |
+| Minimale tijd op de adviesbron | Standaard 30 minuten vanaf een advieswijziging, instelbaar van 1 tot 120 minuten |
 
 De huidige adviesbron houdt voorrang binnen de prijsband. Zodra het prijsvoordeel onder de drempel komt, de metingen wegvallen of de evaluatie stopt, begint de bevestiging opnieuw. Bij tijdelijk onbruikbare gegevens zie je een wachtstatus. De marge en minimale duur worden bij herstel nog steeds gerekend vanaf de laatst getoonde adviesbron. Uitschakelen, een ontbrekende ketel of ontbrekende tarieven resetten het advies.
 

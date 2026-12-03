@@ -138,7 +138,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
     // Power House cost advice and both locales: +2,719 B raw / +1,011 B gzip versus dev 53fb0720 (Node 24.14.1).
     // Dynamic electricity tariff settings and both locales: +1,940 B raw versus 79ef6242 (Node 24.14.1).
-    raw: 1_609_803,
+    // Configurable advice duration fields and both locales: +664 B raw versus f124b4c5 (Node 24.14.1).
+    raw: 1_610_467,
     gzipBaselineCeiling: 458_244,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
