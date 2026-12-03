@@ -70,7 +70,7 @@ export function renderTariffChartContainer() {
 
 function chartNotice(error) {
   if (getEntityValue("heatSourceAdviceEnabled") === false) return "heatSourceAdvice.chartDisabled";
-  if (parseLooseNumber(getEntityValue("heatSourceElectricityExtras")) <= 0) return "heatSourceAdvice.chartExtras";
+  if (!(parseLooseNumber(getEntityValue("heatSourceElectricityExtras")) > 0)) return "heatSourceAdvice.chartExtras";
   return error || "heatSourceAdvice.chartWaiting";
 }
 

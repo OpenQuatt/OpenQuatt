@@ -163,18 +163,23 @@ test("the compact production bundle localizes every empty quarter-price state", 
   globalThis.window = { location: { pathname: "/" }, setTimeout, clearTimeout };
   try {
     for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+      const waiting = locale === "nl" ? "Nog geen kwartierprijzen beschikbaar." : "No quarter-hour prices yet.";
+      const needsExtras = locale === "nl"
+        ? "Vul Extra stroomkosten in om de kwartierprijzen te zien."
+        : "Enter Extra electricity costs to see quarter-hour prices.";
       const cases = [
-        [true, 0.15, undefined, "chartWaiting"],
-        [true, "0.000", undefined, "chartExtras"],
-        [false, 0.15, undefined, "chartDisabled"],
-        [true, 0.15, 404, "chartUnsupported"],
-        [true, 0.15, 503, "chartFailed"],
+        [true, 0.15, undefined, waiting],
+        [true, "0.000", undefined, needsExtras],
+        [true, undefined, undefined, needsExtras],
+        [false, 0.15, undefined, catalogue.heatSourceAdvice.chartDisabled],
+        [true, 0.15, 404, catalogue.heatSourceAdvice.chartUnsupported],
+        [true, 0.15, 503, catalogue.heatSourceAdvice.chartFailed],
       ];
       for (const [enabled, extras, status, expected] of cases) {
         const { initial, updated } = await module.readTariffChart(locale, enabled, extras, status);
         assert.doesNotMatch(initial + updated, /heatSourceAdvice\.chart/);
-        assert.ok(updated.includes(catalogue.heatSourceAdvice[expected]), `${locale}: ${expected}`);
-        if (!status) assert.ok(initial.includes(catalogue.heatSourceAdvice[expected]), `${locale}: initial ${expected}`);
+        assert.ok(updated.includes(expected), `${locale}: ${expected}`);
+        if (!status) assert.ok(initial.includes(expected), `${locale}: initial ${expected}`);
       }
     }
   } finally {
