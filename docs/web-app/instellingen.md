@@ -251,6 +251,16 @@ de melding **Onvolledig**. De registratie begint bij inschakeling. Kosten en
 tarieven blijven vooralsnog lokaal op de controller. De export bevat de
 energiegegevens.
 
+Onder **Kostenadvies → Vaste tarieven toevoegen aan oude historie** kies je
+een periode en vul je een vast stroomtarief in €/kWh, een vast gastarief in
+€/m³ of beide in. Na **Controleer periode** zie je hoeveel dagen in aanmerking
+komen. **Eenmalig opslaan in flash** voegt de tarieven aan die dagrecords toe.
+Dagen met opgeslagen kosten worden overgeslagen. In Energiehistorie herken
+je de bedragen aan **Geschat met vast tarief**. De tarieven blijven op de
+controller bewaard. Bij beschikbaar uurdetail gebruikt OpenQuatt dezelfde
+dagtarieven voor de uurgrafiek. De kostenadviesinstellingen veranderen door
+deze actie niet.
+
 #### Power House comfortregeling
 
 Bij **Instellingen → Verwarmen → Power House — comfort** staan twee onderdelen: **Op temperatuur houden** en **Langer doorverwarmen**. De gewone regeling bepaalt hoeveel warmte je woning nodig heeft; langer doorverwarmen staat standaard aan voor een lopende verwarmingsperiode. De bediening is hetzelfde voor radiatoren, LT-radiatoren en vloerverwarming.

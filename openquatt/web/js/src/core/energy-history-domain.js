@@ -257,16 +257,42 @@ export function getEnergyHistoryCostValuesFromParts(parts, offset) {
   return {
     electricityCostMilli: cost(parts[offset]), gasCostMilli: cost(parts[offset + 1]),
     electricityCostPartial: (flags & 1) !== 0, gasCostPartial: (flags & 2) !== 0,
+    ...((flags & 4) ? { electricityCostEstimated: true } : {}),
+    ...((flags & 8) ? { gasCostEstimated: true } : {}),
   };
 }
 
 export function mergeEnergyHistoryCosts(bucket, record) {
   for (const [channel, energy] of [["electricity", "electricalInputWh"], ["gas", "boilerHeatOutputWh"]]) {
-    const amount = `${channel}CostMilli`, partial = `${channel}CostPartial`;
+    const amount = `${channel}CostMilli`, partial = `${channel}CostPartial`, estimated = `${channel}CostEstimated`;
     if (Number.isFinite(record[amount])) bucket[amount] = (bucket[amount] ?? 0) + record[amount];
     bucket[partial] = Boolean(bucket[partial] || record[partial] || (!Number.isFinite(record[amount]) && record[energy] > 0));
+    if (record[estimated]) bucket[estimated] = true;
   }
   return bucket;
+}
+
+export function getFixedHistoryRates(raw, day) {
+  if (!day?.electricityCostEstimated && !day?.gasCostEstimated) return null;
+  const prefix = `@fixedrates|${day.dateKey}|${day.sequence}|`;
+  const line = String(raw || "").split("\n").find(row => row.startsWith(prefix));
+  if (!line) return null;
+  const [electricity, gas] = line.slice(prefix.length).split("|").map(value => /^\d+$/.test(value) ? Number(value) : null);
+  const valid = value => Number.isInteger(value) && value >= 0 && value <= 32766 ? value : null;
+  return { electricity: valid(electricity), gas: valid(gas) };
+}
+
+export function applyArchivedFixedRates(hour, rates) {
+  if (!rates) return hour;
+  const result = { ...hour };
+  for (const [channel, energy, divisor] of [["electricity", "electricalInputWh", 1000], ["gas", "boilerHeatOutputWh", 8790]]) {
+    const amount = `${channel}CostMilli`;
+    if (!Number.isFinite(hour[amount]) && Number.isFinite(hour[energy]) && Number.isFinite(rates[channel])) {
+      result[amount] = Math.round(hour[energy] * rates[channel] / divisor);
+      result[`${channel}CostEstimated`] = true;
+    }
+  }
+  return result;
 }
 
 export function getHistoricalRates(raw, dateKey) {

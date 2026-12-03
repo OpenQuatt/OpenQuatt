@@ -4,7 +4,7 @@ import { setEnergyHistoryRequestQueryProvider } from "../core/energy-history-que
 import { ENERGY_HISTORY_VALUE_KEYS, addEnergyHistoryDays, addEnergyHistoryMonths, formatEnergyHistoryDateLabel, formatEnergyHistoryWeekLabel, getEnergyHistoryDateFromParts, getEnergyHistoryDateInputValue, getEnergyHistoryDateKeyFromDate, getEnergyHistoryDaysInMonth, getEnergyHistoryIsoWeekInfo, getEnergyHistoryMonthKeyFromDate, getEnergyHistoryRecordWh, getEnergyHistoryWeekStart, getEnergyHistoryWeekStartKeyFromDate, parseEnergyHistoryCurrentLine, parseEnergyHistoryDateInputValue, parseEnergyHistoryDateKey, parseEnergyHistoryHourLine, parseEnergyHistoryLine, parseEnergyHistoryMetadata, parseEnergyHistoryMonthInputValue, parseEnergyHistoryMonthKey, parseEnergyHistoryWeekValue } from "../core/energy-history-domain.js";
 export * from "../core/energy-history-domain.js";
 import { getRenderSignature } from "../core/render-signatures.js";
-import { mergeEnergyHistoryCosts } from "../core/energy-history-domain.js";
+import { applyArchivedFixedRates, getFixedHistoryRates, mergeEnergyHistoryCosts } from "../core/energy-history-domain.js";
 import { state } from "../core/state.js";
 import { setViewPatchControls } from "../core/view-patch-controls.js";
 import { refreshEnergyHistoryData } from "../features/storage-history.js";
@@ -14,7 +14,7 @@ import { render } from "../core/render-scheduler.js";
 import { formatDate, formatNumber, t } from "../i18n/index.js";
 import { replaceOuterHtmlIfSignatureChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
-import { getCostSummary, renderCostChart, renderCostStats, renderHistoricalRates } from "./energy-costs.js";
+import { getCostSummary, renderCostChart, renderCostStats, renderFixedHistoricalRates, renderHistoricalRates } from "./energy-costs.js";
 
   export function renderOverviewEnergyRow([labelKey, key]) {
     const derived = getDerivedEfficiencyValue(key);
@@ -724,6 +724,7 @@ import { getCostSummary, renderCostChart, renderCostStats, renderHistoricalRates
       const hourRecords = getEnergyHistoryHourRecordsForDate(selected.key);
       if (hourRecords.length) {
         const byHour = new Map(hourRecords.map((record) => [record.hour, record]));
+        const fixedRates = getFixedHistoryRates(state.energyHistoryRaw, byDate.get(selected.key));
         const buckets = [];
         for (let hour = 0; hour < 24; hour += 1) {
           const hourLabel = String(hour);
@@ -741,7 +742,7 @@ import { getCostSummary, renderCostChart, renderCostStats, renderHistoricalRates
           });
           const record = byHour.get(hour);
           if (record) {
-            mergeEnergyHistoryRecordIntoBucket(bucket, record);
+            mergeEnergyHistoryRecordIntoBucket(bucket, applyArchivedFixedRates(record, fixedRates));
             bucket.includesRecoveredEnergy = record.includesRecoveredEnergy;
           }
           buckets.push(bucket);
@@ -1351,8 +1352,10 @@ import { getCostSummary, renderCostChart, renderCostStats, renderHistoricalRates
           <span><i class="oq-energy-history-legend-dot oq-energy-history-legend-dot--input"></i>${escapeHtml(t("energy.costElectricity"))}</span>
           <span><i class="oq-energy-history-legend-dot oq-energy-history-legend-dot--boiler"></i>${escapeHtml(t("energy.costGas"))}</span>
         </div>` : renderEnergyHistoryLegend(summary, model.showBoiler)}
-        ${model.costMode && model.activeView === "day" ? renderHistoricalRates(state.energyHistoryRaw,
-          model.periodControl.selectedValue, state.root?.querySelector("[data-oq-energy-rate-details]")?.open) : ""}
+        ${model.costMode && model.activeView === "day" ? renderFixedHistoricalRates(getFixedHistoryRates(state.energyHistoryRaw,
+          model.records.find(record => record.dateKey === Number(model.periodControl.selectedValue)))) ||
+          renderHistoricalRates(state.energyHistoryRaw, model.periodControl.selectedValue,
+            state.root?.querySelector("[data-oq-energy-rate-details]")?.open) : ""}
       </section>
     `;
   }

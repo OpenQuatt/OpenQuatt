@@ -33,6 +33,7 @@ struct CostReading {
 struct CostValue {
   int32_t milli{UNKNOWN_COST};
   bool partial{false};
+  bool estimated{false};
 };
 
 struct CostPair {
@@ -62,6 +63,37 @@ inline uint32_t cost_checksum(uint32_t base_crc, const void* data, size_t size) 
   uint32_t hash = 2166136261U ^ 0x31545343U ^ base_crc;
   for (size_t i = 0; i < size; ++i) hash = (hash ^ bytes[i]) * 16777619U;
   return hash;
+}
+
+// The same 12 bytes can hold fixed tariffs instead of accumulated amounts.
+constexpr uint32_t FIXED_HISTORY_TAG = 0x46495844U;
+
+inline bool fixed_history_rate_valid(int32_t rate) { return rate == UNKNOWN_RATE || (rate >= 0 && rate < MIXED_RATE); }
+
+inline uint32_t fixed_history_checksum(uint32_t base_crc, const DailyCosts& rates) {
+  return cost_checksum(base_crc ^ FIXED_HISTORY_TAG, &rates, offsetof(DailyCosts, checksum));
+}
+
+inline bool fixed_history_rates_valid(uint32_t base_crc, const DailyCosts& rates) {
+  return fixed_history_rate_valid(rates.electricity) && fixed_history_rate_valid(rates.gas) &&
+         (rates.electricity != UNKNOWN_RATE || rates.gas != UNKNOWN_RATE) &&
+         rates.checksum == fixed_history_checksum(base_crc, rates);
+}
+
+inline CostValue estimate_fixed_history_cost(uint32_t wh, int32_t rate, uint32_t wh_per_unit, bool partial) {
+  if (rate == UNKNOWN_RATE || wh == UNKNOWN_COST_WH) return {};
+  const uint64_t milli = (static_cast<uint64_t>(wh) * rate + wh_per_unit / 2U) / wh_per_unit;
+  if (milli > INT32_MAX / 2) return {UNKNOWN_COST, true};
+  return {static_cast<int32_t>(milli), partial, true};
+}
+
+inline bool can_program_fixed_history_rates(const DailyCosts& current, const DailyCosts& target) {
+  const auto* stored = reinterpret_cast<const uint8_t*>(&current);
+  const auto* next = reinterpret_cast<const uint8_t*>(&target);
+  for (size_t byte = 0; byte < sizeof(DailyCosts); ++byte) {
+    if ((stored[byte] & next[byte]) != next[byte]) return false;
+  }
+  return true;
 }
 
 inline int16_t encode_rate(float rate) {

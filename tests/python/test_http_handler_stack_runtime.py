@@ -221,12 +221,13 @@ namespace esphome::openquatt_common {
 }
 class OpenQuattEnergyHistory {
  public:
- bool ready=true;int histories=0,exports=0,imports=0;
+ bool ready=true;int histories=0,exports=0,imports=0,backfills=0;
  bool runtime_storage_ready(){return ready;}
  bool parse_import_csrf_token(const std::string& token,uint32_t* generation){*generation=1;return token=="valid";}
  void write_history(httpd_req_t*){++histories;}
  void write_history_export(httpd_req_t*){++exports;}
  std::string import_history_records(const std::string&,uint32_t generation){assert(generation==1);++imports;return "{}";}
+ std::string backfill_history_rates(const std::string&,const std::string&,const std::string&,uint32_t generation){assert(generation==1);++backfills;return "{}";}
 };
 """ + origin + path_match + writer + route + r"""
 int main(){
@@ -256,6 +257,11 @@ int main(){
  import.args["csrf_token"]="valid";import.headers["Origin"]="http://foreign";
  h.handleRequest(&import);assert(import.raw.status=="409 Conflict"&&p.imports==0);
  import.headers["Origin"]="http://lab";h.handleRequest(&import);assert(import.raw.status=="200 OK"&&p.imports==1);
+ AsyncWebServerRequest backfill("/energy/history/fixed-rates",HTTP_POST);assert(h.canHandle(&backfill));
+ h.handleRequest(&backfill);assert(backfill.raw.status=="409 Conflict"&&p.backfills==0);
+ backfill.args["csrf_token"]="valid";backfill.headers["Origin"]="http://foreign";
+ h.handleRequest(&backfill);assert(backfill.raw.status=="409 Conflict"&&p.backfills==0);
+ backfill.headers["Origin"]="http://lab";h.handleRequest(&backfill);assert(backfill.raw.status=="200 OK"&&p.backfills==1);
  AsyncWebServerRequest wrong("/energy/history/export",HTTP_POST);assert(!h.canHandle(&wrong));
  AsyncWebServerRequest suffix("/energy/history/other");assert(!h.canHandle(&suffix));
  p.ready=false;AsyncWebServerRequest unavailable("/energy/history");h.handleRequest(&unavailable);

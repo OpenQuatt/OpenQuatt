@@ -57,6 +57,8 @@ class OpenQuattEnergyHistory : public Component {
   void write_history(httpd_req_t* req);
   void write_history_export(httpd_req_t* req);
   std::string import_history_records(const std::string& records, uint32_t clear_generation);
+  std::string backfill_history_rates(const std::string& records, const std::string& electricity, const std::string& gas,
+                                     uint32_t clear_generation);
   bool parse_import_csrf_token(const std::string& token, uint32_t* clear_generation) const;
   std::string get_available_label() const;
   std::string get_oldest_day_label() const;
@@ -223,7 +225,8 @@ class OpenQuattEnergyHistory : public Component {
   bool record_valid_(const EnergyHistoryRecord& record) const;
   bool read_hour_day_record_(uint32_t slot_index, EnergyHistoryHourDayRecord* record) const;
   bool read_hour_costs_(uint32_t slot_index, const EnergyHistoryHourDayRecord& record, HourlyCosts* out);
-  CostPair read_day_costs_(uint32_t slot_index, const EnergyHistoryRecord& record) const;
+  CostPair read_day_costs_(uint32_t slot_index, const EnergyHistoryRecord& record,
+                           DailyCosts* fixed_rates = nullptr) const;
   CostPair current_day_costs_(uint32_t date_key);
   CostPair current_hour_costs_(uint32_t date_key, uint8_t hour);
   bool write_cost_rates_(ChunkedTextWriter& writer, uint32_t date_key, uint32_t sequence, const HourlyCosts& costs);

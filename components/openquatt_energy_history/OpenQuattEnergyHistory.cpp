@@ -306,6 +306,9 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
       case Route::IMPORT:
         this->handle_import_(request);
         return;
+      case Route::FIXED_RATES:
+        this->handle_fixed_rates_(request);
+        return;
       case Route::EXPORT:
         this->parent_->write_history_export(*request);
         return;
@@ -319,13 +322,16 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
   }
 
  protected:
-  enum class Route : uint8_t { NOT_FOUND, IMPORT, EXPORT, HISTORY };
+  enum class Route : uint8_t { NOT_FOUND, IMPORT, EXPORT, HISTORY, FIXED_RATES };
 
   __attribute__((noinline)) static Route route_(AsyncWebServerRequest* request) {
     char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
     request->url_to(url_buf);
     if (url_path_matches(url_buf, "/energy/history/import") && request->method() == HTTP_POST) {
       return Route::IMPORT;
+    }
+    if (url_path_matches(url_buf, "/energy/history/fixed-rates") && request->method() == HTTP_POST) {
+      return Route::FIXED_RATES;
     }
     if (url_path_matches(url_buf, "/energy/history/export") && request->method() == HTTP_GET) {
       return Route::EXPORT;
@@ -344,6 +350,18 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
       return;
     }
     const std::string response = this->parent_->import_history_records(request->arg("records"), clear_generation);
+    request->send(200, "application/json", response.c_str());
+  }
+
+  __attribute__((noinline)) void handle_fixed_rates_(AsyncWebServerRequest* request) {
+    uint32_t clear_generation = 0;
+    if (!this->passes_same_origin_(request) ||
+        !this->parent_->parse_import_csrf_token(request->arg("csrf_token"), &clear_generation)) {
+      request->send(409, "application/json", R"({"ok":false,"error":"forbidden"})");
+      return;
+    }
+    const auto response = this->parent_->backfill_history_rates(request->arg("records"), request->arg("electricity"),
+                                                                request->arg("gas"), clear_generation);
     request->send(200, "application/json", response.c_str());
   }
 
@@ -782,13 +800,18 @@ bool OpenQuattEnergyHistory::record_valid_(const EnergyHistoryRecord& record) co
          record.crc32 == record_crc_(record);
 }
 
-CostPair OpenQuattEnergyHistory::read_day_costs_(uint32_t slot, const EnergyHistoryRecord& record) const {
+CostPair OpenQuattEnergyHistory::read_day_costs_(uint32_t slot, const EnergyHistoryRecord& record,
+                                                 DailyCosts* fixed_rates) const {
   DailyCosts costs{};
   const uint32_t offset = BASE_OFFSET + slot * FLASH_SLOT_SIZE + sizeof(record);
-  if (esp_partition_read(this->flash_partition_, offset, &costs, sizeof(costs)) != ESP_OK ||
-      costs.checksum != cost_checksum(record.crc32, &costs, offsetof(DailyCosts, checksum)))
-    return {};
-  return {unpack_daily_cost(costs.electricity), unpack_daily_cost(costs.gas)};
+  if (esp_partition_read(this->flash_partition_, offset, &costs, sizeof(costs)) != ESP_OK) return {};
+  if (costs.checksum == cost_checksum(record.crc32, &costs, offsetof(DailyCosts, checksum)))
+    return {unpack_daily_cost(costs.electricity), unpack_daily_cost(costs.gas)};
+  if (!fixed_history_rates_valid(record.crc32, costs)) return {};
+  if (fixed_rates) *fixed_rates = costs;
+  const bool partial = (record.flags & FLAG_PARTIAL) != 0;
+  return {estimate_fixed_history_cost(record.values.electrical_input_wh, costs.electricity, 1000, partial),
+          estimate_fixed_history_cost(record.values.boiler_heat_output_wh, costs.gas, 8790, partial)};
 }
 
 CostPair OpenQuattEnergyHistory::current_day_costs_(uint32_t date_key) {
@@ -1589,6 +1612,98 @@ bool OpenQuattEnergyHistory::parse_import_csrf_token(const std::string& token, u
          parse_import_uint32_(token.substr(prefix_size + 1U), clear_generation);
 }
 
+std::string OpenQuattEnergyHistory::backfill_history_rates(const std::string& records, const std::string& electricity,
+                                                           const std::string& gas, uint32_t clear_generation) {
+  if (!this->is_partition_ready_() || this->flash_partition_->encrypted) {
+    return R"({"ok":false,"error":"partition_unavailable"})";
+  }
+  if (!this->time_is_valid_()) return R"({"ok":false,"error":"time_unavailable"})";
+  const auto parse_rate = [](const std::string& value) -> int32_t {
+    uint32_t milli = 0;
+    if (value.empty()) return UNKNOWN_RATE;
+    return parse_import_uint32_(value, &milli) && milli < MIXED_RATE ? static_cast<int32_t>(milli) : MIXED_RATE;
+  };
+  const auto electricity_rate = parse_rate(electricity), gas_rate = parse_rate(gas);
+  if (!fixed_history_rate_valid(electricity_rate) || !fixed_history_rate_valid(gas_rate) ||
+      (electricity_rate == UNKNOWN_RATE && gas_rate == UNKNOWN_RATE)) {
+    return R"({"ok":false,"error":"invalid_rates"})";
+  }
+
+  struct Target {
+    uint32_t sequence, date;
+  };
+  std::array<Target, 24> targets{};
+  size_t count = 0;
+  if (records.empty() || records.size() > 512U) return R"({"ok":false,"error":"invalid_records"})";
+  for (size_t start = 0; start < records.size();) {
+    const size_t end = records.find('\n', start);
+    const auto fields = split_import_fields_(records.substr(start, end == std::string::npos ? end : end - start));
+    if (count == targets.size() || fields.size() != 2 || !parse_import_uint32_(fields[0], &targets[count].sequence) ||
+        !parse_import_uint32_(fields[1], &targets[count].date) || !date_key_valid_(targets[count].date)) {
+      return R"({"ok":false,"error":"invalid_records"})";
+    }
+    ++count;
+    if (end == std::string::npos) break;
+    start = end + 1U;
+  }
+
+  unsigned written = 0, skipped = 0, failed = 0;
+  for (size_t index = 0; index < count; ++index) {
+    const HourStateLock lock(this->hour_state_mutex_);
+    if (!lock || this->archive_clear_generation_ != clear_generation) {
+      failed += count - index;
+      break;
+    }
+    const auto [sequence, date] = targets[index];
+    const auto now = this->clock_->now();
+    const uint32_t today = static_cast<uint32_t>(now.year) * 10000U + now.month * 100U + now.day_of_month;
+    if (!now.is_valid() || date >= today || sequence >= this->next_sequence_ ||
+        this->next_sequence_ - sequence > this->flash_slot_count_) {
+      ++failed;
+      continue;
+    }
+    const uint32_t slot = sequence % this->flash_slot_count_;
+    EnergyHistoryRecord record{};
+    if (!this->read_record_(slot, &record) || !this->record_valid_(record) || record.date_key != date ||
+        record.sequence != sequence) {
+      ++failed;
+      continue;
+    }
+    if ((!estimate_fixed_history_cost(record.values.electrical_input_wh, electricity_rate, 1000, false).estimated) &&
+        (!estimate_fixed_history_cost(record.values.boiler_heat_output_wh, gas_rate, 8790, false).estimated)) {
+      ++skipped;
+      continue;
+    }
+    const uint32_t offset = BASE_OFFSET + slot * FLASH_SLOT_SIZE + sizeof(record);
+    DailyCosts stored{};
+    if (esp_partition_read(this->flash_partition_, offset, &stored, sizeof(stored)) != ESP_OK) {
+      ++failed;
+      continue;
+    }
+    if (stored.checksum == cost_checksum(record.crc32, &stored, offsetof(DailyCosts, checksum)) ||
+        fixed_history_rates_valid(record.crc32, stored)) {
+      ++skipped;
+      continue;
+    }
+    DailyCosts rates{electricity_rate, gas_rate, 0};
+    rates.checksum = fixed_history_checksum(record.crc32, rates);
+    // Only the extension is programmed. A retry can finish an interrupted,
+    // compatible write without erasing any of the archived energy records.
+    if (!can_program_fixed_history_rates(stored, rates) ||
+        esp_partition_write(this->flash_partition_, offset, &rates, sizeof(rates)) != ESP_OK ||
+        esp_partition_read(this->flash_partition_, offset, &stored, sizeof(stored)) != ESP_OK ||
+        std::memcmp(&rates, &stored, sizeof(rates)) != 0) {
+      ++failed;
+      continue;
+    }
+    ++written;
+  }
+  char response[96];
+  std::snprintf(response, sizeof(response), R"({"ok":true,"written":%u,"skipped":%u,"failed":%u})", written, skipped,
+                failed);
+  return response;
+}
+
 std::string OpenQuattEnergyHistory::import_history_records(const std::string& records, uint32_t clear_generation) {
   if (!this->is_partition_ready_()) {
     return R"({"ok":false,"error":"partition_unavailable"})";
@@ -2056,7 +2171,8 @@ bool OpenQuattEnergyHistory::write_cost_rates_(ChunkedTextWriter& writer, uint32
 
 static void format_cost_suffix(char (&suffix)[36], CostPair costs, bool enabled) {
   if (enabled) {
-    const unsigned flags = (costs.electricity.partial ? 1U : 0U) | (costs.gas.partial ? 2U : 0U);
+    const unsigned flags = (costs.electricity.partial ? 1U : 0U) | (costs.gas.partial ? 2U : 0U) |
+                           (costs.electricity.estimated ? 4U : 0U) | (costs.gas.estimated ? 8U : 0U);
     std::snprintf(suffix, sizeof(suffix), "|%d|%d|%u", static_cast<int>(costs.electricity.milli),
                   static_cast<int>(costs.gas.milli), flags);
   } else {
@@ -2095,6 +2211,8 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
     }
   }
   if (!writer.printf("@schema|3\n") || (include_costs && !writer.printf("@costs|1\n")) ||
+      (include_costs && this->is_partition_ready_() && !this->flash_partition_->encrypted &&
+       !writer.printf("@fixed_backfill|1\n")) ||
       !writer.printf("@enabled|%u\n", this->enabled_() ? 1U : 0U) ||
       !writer.printf("@csrf|%s.%u\n", this->csrf_token_.c_str(), static_cast<unsigned>(clear_generation)) ||
       !writer.printf("@now|%llu\n", static_cast<unsigned long long>(this->current_time_ms_())) ||
@@ -2132,7 +2250,14 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
           !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
         continue;
       }
-      format_cost_suffix(suffix, include_costs ? this->read_day_costs_(slot_index, record) : CostPair{}, include_costs);
+      DailyCosts fixed{UNKNOWN_RATE, UNKNOWN_RATE, 0};
+      format_cost_suffix(suffix, include_costs ? this->read_day_costs_(slot_index, record, &fixed) : CostPair{},
+                         include_costs);
+      if (include_rates && (fixed.electricity != UNKNOWN_RATE || fixed.gas != UNKNOWN_RATE) &&
+          !writer.printf("@fixedrates|%u|%u|%d|%d\n", static_cast<unsigned>(record.date_key),
+                         static_cast<unsigned>(record.sequence), static_cast<int>(fixed.electricity),
+                         static_cast<int>(fixed.gas)))
+        return;
       if (!writer.printf("%u|%u|%u|%d|%d|%d|%d|%d|%d|%d%s\n", static_cast<unsigned>(record.sequence),
                          static_cast<unsigned>(record.date_key), static_cast<unsigned>(record.flags),
                          printable_wh_(record.values.electrical_input_wh),

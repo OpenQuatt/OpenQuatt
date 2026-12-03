@@ -21,23 +21,27 @@ export function renderCostStats(summary, electricalInputWh) {
   const average = !summary.electricityCostPartial && Number.isFinite(summary.electricityCostMilli) && electricalInputWh > 0
     ? summary.electricityCostMilli * 1000 / electricalInputWh : null;
   const partialNote = t("energy.costIncomplete");
+  const fixedNote = t("tariffBackfill.estimated");
+  const note = (partial, estimated) => [partial ? partialNote : "", estimated ? fixedNote : ""].filter(Boolean).join(" · ");
+  const estimated = summary.electricityCostEstimated || summary.gasCostEstimated;
   return [
     renderStatCard({
       label: t(summary.partial ? "energy.costKnownTotal" : "energy.costTotal"),
       value: currency(summary.total),
-      note: summary.total === null ? "" : t(summary.partial ? "energy.costPartial" : "energy.costScope"),
+      note: summary.total === null ? "" : note(summary.partial, estimated) || t("energy.costScope"),
     }),
     renderStatCard({
       label: t("energy.costElectricity"), value: currency(summary.electricityCostMilli),
-      note: summary.electricityCostPartial ? partialNote : "",
+      note: note(summary.electricityCostPartial, summary.electricityCostEstimated),
     }),
     renderStatCard({
       label: t("energy.costGas"), value: currency(summary.gasCostMilli),
-      note: summary.gasCostPartial ? partialNote : "",
+      note: note(summary.gasCostPartial, summary.gasCostEstimated),
     }),
     renderStatCard({
       label: t("energy.costAverageElectricity"), value: currency(average, 3),
-      valueSuffix: average === null ? "" : "/kWh", note: average === null ? "" : t("energy.costWeighted"),
+      valueSuffix: average === null ? "" : "/kWh",
+      note: average === null ? "" : summary.electricityCostEstimated ? fixedNote : t("energy.costWeighted"),
     }),
   ].join("");
 }
@@ -69,6 +73,7 @@ export function renderCostChart(records, model, view) {
       `${t("energy.costElectricity")} ${currency(record.electricityCostMilli)}`,
       `${t("energy.costGas")} ${currency(record.gasCostMilli)}`];
     if (record.electricityCostPartial || record.gasCostPartial) detail.push(t("energy.costPartial"));
+    if (record.electricityCostEstimated || record.gasCostEstimated) detail.push(t("tariffBackfill.estimated"));
     const tooltip = escapeHtml(detail.join("\n"));
     const showLabel = records.length <= 12 || index === 0 || index === records.length - 1 || index % 3 === 0;
     return `<g class="oq-energy-history-bar-group" data-oq-energy-history-tip="${tooltip}" tabindex="0">
@@ -85,6 +90,15 @@ export function renderCostChart(records, model, view) {
       class="oq-energy-history-grid-line${amount === 0 ? " oq-energy-history-grid-line--zero" : ""}"/><text x="${model.left - 10}" y="${y(amount)}" text-anchor="end"
       dominant-baseline="middle" class="oq-energy-history-axis-label">${escapeHtml(formatNumber(amount / 1000, { maximumFractionDigits: 2 }))}</text>`).join("")}
     ${bars}</svg>`;
+}
+
+export function renderFixedHistoricalRates(rates) {
+  if (!rates) return "";
+  const values = [
+    Number.isFinite(rates.electricity) ? `${t("energy.costElectricity")} ${currency(rates.electricity, 3)}/kWh` : "",
+    Number.isFinite(rates.gas) ? `${t("energy.recordedGas")} ${currency(rates.gas, 3)}/m³` : "",
+  ].filter(Boolean);
+  return `<p>${escapeHtml(`${t("tariffBackfill.estimated")} · ${values.join(" · ")}`)}</p>`;
 }
 
 export function renderHistoricalRates(raw, dateKey, open = false) {
