@@ -201,11 +201,12 @@ void test_high_frequency_downshift_after_duo_arbitration() {
   auto frequency = context(hp1, hp2);
   const std::array<int, 2> previous{10, 20};
   const std::array<int, 2> requested{10, 18};
-  const auto apply = [&](uint32_t now, float inlet, const std::array<int, 2>& request) {
-    std::array<int, 2> command{frequency.limit_heating_slew(true, request[0], previous[0], now, 100, 30, 30),
-                               frequency.limit_heating_slew(false, request[1], previous[1], now, 100, 30, 30)};
+  const auto apply = [&](uint32_t now, float inlet, const std::array<int, 2>& request, uint32_t hp1_changed = 100,
+                         uint32_t hp2_changed = 100) {
+    std::array<int, 2> command{frequency.limit_heating_slew(true, request[0], previous[0], now, hp1_changed, 30, 30),
+                               frequency.limit_heating_slew(false, request[1], previous[1], now, hp2_changed, 30, 30)};
     oq_request::limit_duo_to_one_change(command[0], command[1], previous[0], previous[1], true);
-    return oq_frequency_runtime::correct_heating_downshift(frequency, previous, request, command, [&] {
+    return oq_frequency_runtime::correct_heating_downshift(frequency, previous, request, command, command, [&] {
       return oq_water_performance::CandidateModel(frequency, -7, inlet, 870.144f, {NAN, NAN}, true, false);
     });
   };
@@ -217,18 +218,37 @@ void test_high_frequency_downshift_after_duo_arbitration() {
   const std::array<int, 2> both_lower{8, 18};
   // Both single reductions are usable here; the high-frequency HP2 must go first.
   assert((apply(101, 22, both_lower) == std::array<int, 2>{10, 18}));
+  // HP1 can already move to F9; defer it while HP2 alone restores a valid pair.
+  assert((apply(131, 24, both_lower, 100, 130) == std::array<int, 2>{10, 18}));
   assert(apply(101, 39, both_lower) == both_lower);  // Only the two reductions together give a valid pair.
+  frequency.hp1_excluded = {90, 90};
+  assert((apply(131, 24, both_lower, 100, 130) == std::array<int, 2>{9, 18}));
+  frequency.hp1_excluded = {};
 
   // An admitted F1 from the minimum-runtime guard survives even with stale applied-level bookkeeping.
   const auto v1 = snapshot(oq_test::v1::EEPROM_WORDS, oq_odu::Variant::V1);
   const auto mixed = context(v1, hp2);
-  const auto retained_peer = oq_frequency_runtime::correct_heating_downshift(mixed, {0, 20}, {0, 18}, {1, 20}, [&] {
-    return oq_water_performance::CandidateModel(mixed, -7, NAN, NAN, {35, 36}, false, false);
-  });
+  const auto model = [&] { return oq_water_performance::CandidateModel(mixed, -7, NAN, NAN, {35, 36}, false, false); };
+  const auto retained_peer =
+      oq_frequency_runtime::correct_heating_downshift(mixed, {0, 20}, {0, 18}, {0, 20}, {1, 20}, model);
   assert((retained_peer == std::array<int, 2>{1, 18}));
+  const auto stopped_peer =
+      oq_frequency_runtime::correct_heating_downshift(mixed, {10, 20}, {0, 18}, {0, 20}, {0, 20}, model);
+  assert((stopped_peer == std::array<int, 2>{0, 18}));
 
   frequency.hp2_excluded = {95, 95};
   assert(apply(101, 24, requested) == previous);
+}
+
+void test_downshift_through_invalid_legacy_ceiling_step() {
+  const auto extended = snapshot(oq_test::v2_new_amh6::EEPROM_WORDS, oq_odu::Variant::V2_NEW_MODEL);
+  const auto frequency = context(extended, extended);
+  const std::array<int, 2> previous{18, 0}, requested{15, 0}, command{17, 0};
+  assert(frequency.limit_heating_slew(true, requested[0], previous[0], 131, 100, 30, 30) == command[0]);
+  const oq_water_performance::CandidateModel model(frequency, 0, 15, 870.144f, {NAN, NAN}, true, false);
+  assert(!model.pair(17, 0).valid() && model.pair(15, 0).valid());
+  assert(oq_frequency_runtime::correct_heating_downshift(frequency, previous, requested, command, command,
+                                                         [&] { return model; }) == requested);
 }
 
 void test_high_stand_guards() {
@@ -278,4 +298,5 @@ int main() {
   test_allowed_entry_slew_and_suspect_filter();
   test_high_frequency_warm_temperature_limitation();
   test_high_frequency_downshift_after_duo_arbitration();
+  test_downshift_through_invalid_legacy_ceiling_step();
 }
