@@ -38,15 +38,15 @@ inline bool domestic_hot_water_active(bool opentherm_selected) {
 }
 
 inline bool heat_pumps_confirmed_stopped(uint32_t now_ms) {
-  const bool hp1_defrost = id(hp1_odu_defrost).holding() || id(hp1_4_way_valve).state || id(hp1_defrost).state;
+  const bool hp1_defrost_active = id(hp1_odu_defrost).holding() || id(hp1_4_way_valve).state || id(hp1_defrost).state;
 #if OQ_TOPOLOGY_DUO
-  const bool hp2_defrost = id(hp2_odu_defrost).holding() || id(hp2_4_way_valve).state || id(hp2_defrost).state;
+  const bool hp2_defrost_active = id(hp2_odu_defrost).holding() || id(hp2_4_way_valve).state || id(hp2_defrost).state;
 #else
-  const bool hp2_defrost = false;
+  const bool hp2_defrost_active = false;
 #endif
   // The Modbus entity may filter an invalid frequency update before it
   // reaches the incident manager. An invalid raw response revokes the proof.
-  if (oq_manual_hp::owns_control() || hp1_defrost || hp2_defrost || id(oq_actuator_hp1_req) > 0 ||
+  if (oq_manual_hp::owns_control() || hp1_defrost_active || hp2_defrost_active || id(oq_actuator_hp1_req) > 0 ||
       oq_sources::hp1.compressor_frequency.invalid_value_received())
     return false;
 #if OQ_TOPOLOGY_DUO
