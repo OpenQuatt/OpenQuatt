@@ -76,13 +76,16 @@ inline std::array<int, 2> correct_heating_downshift(const Context& frequency, co
                                                     const std::array<int, 2>& requested,
                                                     const std::array<int, 2>& command, CaptureModel capture_model) {
   auto target = command;
+  std::array<bool, 2> pending{}, high_command{};
   bool high_downshift = false;
   for (size_t hp = 0; hp < target.size(); ++hp) {
+    high_command[hp] =
+        frequency.automatic_frequency_hz(hp == 0, 2, command[hp]) > oq_odu::MAX_LEGACY_AUTOMATIC_HEATING_FREQUENCY_HZ;
     if (requested[hp] > 0 && requested[hp] < command[hp] && command[hp] <= previous[hp] &&
         frequency.frequency_allowed(hp == 0, 2, requested[hp])) {
       target[hp] = requested[hp];
-      high_downshift |=
-          frequency.automatic_frequency_hz(hp == 0, 2, command[hp]) > oq_odu::MAX_LEGACY_AUTOMATIC_HEATING_FREQUENCY_HZ;
+      pending[hp] = true;
+      high_downshift |= high_command[hp];
     }
   }
   if (!high_downshift) return command;
@@ -91,15 +94,26 @@ inline std::array<int, 2> correct_heating_downshift(const Context& frequency, co
   const auto valid = [&](const std::array<int, 2>& pair) { return model.pair(pair[0], pair[1]).valid(); };
   if (valid(command)) return command;
 
-  // Keep the peer's guarded command, including a stop or minimum-runtime F1.
-  // Only reduce both when a single reduction cannot produce a valid pair.
-  for (size_t hp = 0; hp < target.size(); ++hp) {
-    if (target[hp] == command[hp]) continue;
+  std::array<size_t, 2> order{0, 1};
+  if (high_command[1] && !high_command[0]) order = {1, 0};
+  const auto try_single = [&](size_t hp, std::array<int, 2>& result) {
+    if (!pending[hp]) return false;
     auto pair = command;
     pair[hp] = target[hp];
-    if (valid(pair)) return pair;
-  }
-  // HP1 can also need to drop to its curve target to make HP2's stand usable.
+    if (!valid(pair)) return false;
+    result = pair;
+    return true;
+  };
+
+  // Keep the peer's guarded command, including a stop or minimum-runtime F1.
+  // Correct the high-frequency unit first; a unit at or below the legacy
+  // ceiling is only reduced when that is the sole valid single reduction.
+  std::array<int, 2> result{};
+  for (size_t hp : order)
+    if (high_command[hp] && try_single(hp, result)) return result;
+  for (size_t hp : order)
+    if (!high_command[hp] && try_single(hp, result)) return result;
+  // Both curve targets can also be needed to make the high stand usable.
   if (target[0] != command[0] && target[1] != command[1] && valid(target)) return target;
   return command;
 }

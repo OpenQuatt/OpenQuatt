@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include "../odu/oq_odu_compressor_levels.h"
+
 namespace oq_compressor_feedback {
 constexpr unsigned kLevels = 21;
 constexpr uint32_t kSettlingMs = 30000, kMaximumSettlingMs = 180000, kStartupMs = 120000, kResponseLifetimeMs = 600000;
@@ -73,6 +75,10 @@ class Observer {
         this->responses_[level] = {};
         this->confirmed_mask_ &= ~(1U << level);
       }
+    // Follow the selected automatic table: the extended V2-new table may reach 110 Hz.
+    int maximum_hz = oq_odu::MAX_LEGACY_AUTOMATIC_HEATING_FREQUENCY_HZ;
+    for (uint8_t nominal_hz : nominal) maximum_hz = std::max(maximum_hz, static_cast<int>(nominal_hz));
+    maximum_hz = std::min(maximum_hz, oq_odu::MAX_AUTOMATIC_HEATING_FREQUENCY_HZ);
     Snapshot out;
     const bool running = in.applied_level > 0 && in.applied_level < static_cast<int>(kLevels);
     if (!running || !in.fresh || in.defrost || in.working_mode != 2) this->end_run_();
@@ -87,7 +93,7 @@ class Observer {
     if (running) {
       const int requested = nominal[in.applied_level];
       if (in.working_mode != 2 || requested <= 0 || !std::isfinite(in.actual_hz) || in.actual_hz < 1 ||
-          in.actual_hz > 90) {
+          in.actual_hz > maximum_hz) {
         out.missing = true;
         this->end_run_();
         return out;

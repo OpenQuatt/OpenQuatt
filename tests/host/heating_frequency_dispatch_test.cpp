@@ -215,6 +215,8 @@ void test_high_frequency_downshift_after_duo_arbitration() {
   assert((apply(130, 20, requested) == std::array<int, 2>{10, 19}));
   assert(apply(101, NAN, requested) == previous);  // Missing data cannot authorize a bypass.
   const std::array<int, 2> both_lower{8, 18};
+  // Both single reductions are usable here; the high-frequency HP2 must go first.
+  assert((apply(101, 22, both_lower) == std::array<int, 2>{10, 18}));
   assert(apply(101, 39, both_lower) == both_lower);  // Only the two reductions together give a valid pair.
 
   // An admitted F1 from the minimum-runtime guard survives even with stale applied-level bookkeeping.
