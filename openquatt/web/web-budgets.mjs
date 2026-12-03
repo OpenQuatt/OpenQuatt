@@ -149,8 +149,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // The full tariffs series reaches 466,830 B gzip, above the regular allowance from dev's 458,424 B.
     // Manual and tariff-based boiler selection add 459 B gzip (Node 24.14.1).
     raw: 1_633_409,
-    // Re-anchor the same +8,953 B tariff allowance to dev 347b326a (461,559 B gzip).
-    gzipBaselineCeiling: 470_512,
+    // Tariff migration against dev 347b326a (461,559 B gzip). The separate settings page
+    // and restoring the cached chart after a rerender add 251 B gzip (Node 24.14.1).
+    gzipBaselineCeiling: 470_762,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

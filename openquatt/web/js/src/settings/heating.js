@@ -1,10 +1,8 @@
 import { renderFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
-import { renderTariffBackfill } from "../features/energy-history-backfill.js";
 import { getEntityNumericValue, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { STRATEGY_OPTION_CURVE, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
 import { isCurveMode, isDeltaTFlowMode, isManualFlowMode } from "../core/domain-helpers.js";
 import { getCurveFallbackSuggestion, getEntityValue, parseLooseNumber } from "../core/entity-store.js";
-import { renderTariffChartContainer } from "./electricity-tariff-chart.js";
 import { getHeatingEnableAdvice } from "../core/heating-strategy-matrix.js";
 import { state } from "../core/state.js";
 import { getInstallationTopology } from "../features/device-context.js";
@@ -742,78 +740,12 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
     `;
   }
 
-  const heatSourceAdviceLabels = {
-    disabled: "heatSourceAdvice.states.disabled",
-    no_boiler: "heatSourceAdvice.states.no_boiler",
-    power_house_required: "heatSourceAdvice.states.power_house_required",
-    waiting_prediction: "heatSourceAdvice.states.waiting_prediction",
-    waiting_tariff: "heatSourceAdvice.states.waiting_tariff",
-    idle: "heatSourceAdvice.states.idle",
-    configure_tariffs: "heatSourceAdvice.states.configure_tariffs",
-    checking: "heatSourceAdvice.states.checking",
-    heat_pump: "heatSourceAdvice.states.heat_pump",
-    boiler: "heatSourceAdvice.states.boiler",
-  };
-
-  function heatSourceAdviceLabel() {
-    const advice = getEntityValue("heatSourceAdvice");
-    return t(Object.prototype.hasOwnProperty.call(heatSourceAdviceLabels, advice)
-      ? heatSourceAdviceLabels[advice] : "common.unknown");
+  function showBoilerOnlyControl() {
+    return hasEntity("boilerOnlyEnabled") && isEntityActive("auxHeatSourcePresent");
   }
 
-  function dynamicElectricityPrice() {
-    const price = parseLooseNumber(getEntityValue("heatSourceDynamicElectricity"));
-    return Number.isFinite(price) ? `${formatNumber(price, { maximumFractionDigits: 3 })} €/kWh` : "—";
-  }
-
-  export function patchHeatSourceAdvice(root) {
-    const status = root.querySelector("[data-oq-heat-source-advice]");
-    if (!status) return;
-    const label = heatSourceAdviceLabel();
-    if (status.textContent !== label) status.textContent = label;
-    const price = root.querySelector("[data-oq-dynamic-electricity-price]");
-    if (price) {
-      const current = dynamicElectricityPrice();
-      if (price.textContent !== current) price.textContent = current;
-    }
-  }
-
-  function showBoilerControl(key) {
-    return hasEntity(key) && isEntityActive("auxHeatSourcePresent")
-      && (key === "boilerOnlyEnabled" || (!isCurveMode() && hasEntity("heatSourceAdviceEnabled")));
-  }
-
-  export function boilerControlsMatch(root) {
-    return ["boilerOnlyEnabled", "heatSourceOptimizationEnabled"].every(key =>
-      Boolean(root.querySelector(`[data-control-key="${key}"]`)) === showBoilerControl(key));
-  }
-
-  function renderHeatSourceAdvice() {
-    if (!hasEntity("heatSourceAdviceEnabled")) return "";
-    const dynamic = getEntityValue("heatSourceElectricitySource") === "Dynamic NL";
-    return `
-      <div class="oq-settings-subpanel">
-        <div class="oq-settings-subpanel-head">
-          <h4>${escapeHtml(t("heatSourceAdvice.title"))}</h4>
-        </div>
-        <div class="oq-settings-grid">
-          ${renderSettingsSwitchField("heatSourceAdviceEnabled", t("heatSourceAdvice.enable"), t("heatSourceAdvice.enableCopy"))}
-          ${showBoilerControl("heatSourceOptimizationEnabled")
-            ? renderSettingsSwitchField("heatSourceOptimizationEnabled", t("heatSourceAdvice.optimize"), t("heatSourceAdvice.optimizeCopy")) : ""}
-          ${renderSettingsFieldCard("heatSourceAdvice", t("heatSourceAdvice.status"), "",
-              `<div class="oq-settings-static-value" data-oq-heat-source-advice>${escapeHtml(heatSourceAdviceLabel())}</div>`)}
-          ${renderSettingsSelectField("heatSourceElectricitySource", t("heatSourceAdvice.electricitySource"), t("heatSourceAdvice.electricitySourceCopy"))}
-          ${dynamic ? renderSettingsNumberField("heatSourceElectricityExtras", t("heatSourceAdvice.electricityExtras"), t("heatSourceAdvice.electricityExtrasCopy"))
-            : renderSettingsNumberField("heatSourceElectricityTariff", t("heatSourceAdvice.electricity"), t("heatSourceAdvice.tariffCopy"))}
-          ${renderSettingsNumberField("heatSourceGasTariff", t("heatSourceAdvice.gas"), t("heatSourceAdvice.tariffCopy"))}
-          ${dynamic ? renderSettingsFieldCard("heatSourceDynamicElectricity", t("heatSourceAdvice.currentElectricity"), t("heatSourceAdvice.marketSource"),
-              `<div class="oq-settings-static-value" data-oq-dynamic-electricity-price>${escapeHtml(dynamicElectricityPrice())}</div>`) : ""}
-          ${renderSettingsNumberField("heatSourceConfirmationTime", t("heatSourceAdvice.confirmationTime"), t("heatSourceAdvice.confirmationTimeCopy"))}
-          ${renderSettingsNumberField("heatSourceMinimumTime", t("heatSourceAdvice.minimumTime"), t("heatSourceAdvice.minimumTimeCopy"))}
-        </div>
-        ${dynamic ? renderTariffChartContainer() : ""}
-        ${renderTariffBackfill()}
-      </div>`;
+  export function boilerOnlyControlMatches(root) {
+    return Boolean(root.querySelector('[data-control-key="boilerOnlyEnabled"]')) === showBoilerOnlyControl();
   }
 
   export function renderSettingsHeatingSection() {
@@ -851,7 +783,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
       t("settingsHeating.sectionCopy"),
       `
         ${renderStrategySelectionFields()}
-        ${showBoilerControl("boilerOnlyEnabled") ? `
+        ${showBoilerOnlyControl() ? `
           <div class="oq-settings-grid">
             ${renderSettingsSwitchField("boilerOnlyEnabled", t("settingsHeating.boilerOnlyTitle"), t("settingsHeating.boilerOnlyCopy"))}
           </div>
@@ -859,7 +791,6 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
         ${renderHeatingStrategyExplainCards()}
         ${renderHeatingEnableStrategyAdvice()}
         ${strategyContent}
-        ${!isCurveMode() ? renderHeatSourceAdvice() : ""}
         ${!isCurveMode() ? renderControlledWarmupField() : ""}
       `,
     );

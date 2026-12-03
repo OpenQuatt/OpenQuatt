@@ -81,8 +81,6 @@ Alleen op de Heatpump Controller Q-edition. Bij `Hulprelais (R2)` kies je wat R2
 
 ### Verwarmen
 
-Met Power House kun je onder **Kostenadvies** ook **Automatisch omschakelen op tarieven** aanzetten. OpenQuatt vergelijkt de kosten per kWh warmte met de verwachte COP. De ingestelde bevestigingstijd en minimale tijd per bron voorkomen omschakelen bij korte prijs- of COP-schommelingen. Zonder bruikbaar tarief volgt OpenQuatt de normale verwarmingsregeling. **Alleen cv-ketel** heeft voorrang op tariefsturing. Automatisch omschakelen staat na een herstart uit.
-
 Zet **Alleen cv-ketel** aan om bij warmtevraag tijdelijk de aangesloten cv-ketel te gebruiken. OpenQuatt wacht op bevestigde stilstand van alle warmtepompen en controleert flow, aanvoertemperatuur en ketelaansturing. Zet de keuze uit om de normale verwarmingsregeling te hervatten. Bij een herstart schakelt deze keuze uit. Voor een relaisgestuurde ketel is een lokale aanvoersensor achter de ketel vereist.
 
 Hier kies en verfijn je de verwarmingsstrategie:
@@ -201,74 +199,6 @@ warmtepompen tijdelijk extra warmte leveren zodra de kamer onder de gewenste
 temperatuur zakt. De schakelaar staat standaard uit en bewaart je keuze bij
 een herstart.
 
-#### Kostenadvies voor verwarmen
-
-Bij **Instellingen → Verwarmen → Kostenadvies voor verwarmen** kun je Power House
-laten vergelijken wat een kWh warmte naar verwachting kost met de warmtepomp en
-met je gasketel. Zet **Kostenadvies tonen** aan als je installatie een
-gasketel heeft. Vul het stroomtarief in €/kWh en het gastarief in €/m³ in,
-inclusief energiebelasting, btw en leveranciersopslag. Werk de bedragen bij als
-je contracttarief verandert. OpenQuatt rekent met 8,79 kWh nuttige ketelwarmte
-per m³ gas.
-
-Voor een Nederlands dynamisch stroomcontract kies je bij **Bron van het
-stroomtarief** de optie **Dynamisch (Nederland)**. Zolang kostenadvies aanstaat
-haalt OpenQuatt zelf de kwartierprijzen op. Vul bij **Extra stroomkosten** de
-energiebelasting en leveranciersopslag per kWh in, inclusief btw. OpenQuatt telt
-dit bedrag op bij de kale marktprijs inclusief 21% btw. Het gastarief voer je
-zelf in. Controleer het berekende stroomtarief aan de hand van je contract.
-
-De grafiek **Komende kwartierprijzen** toont je stroomtarief inclusief btw en
-opslag vanaf het huidige kwartier, voor zover de prijzen al bekend zijn. Gebruik
-de schuif onder de grafiek om één kwartier te bekijken. Gaten in de grafiek
-betekenen dat voor die kwartieren nog geen prijs beschikbaar is. De tijdas
-volgt de Nederlandse zomer- en wintertijd.
-
-Bij ontbrekende prijsgegevens wacht het advies tot er weer een tarief voor het
-huidige kwartier is. Bij een mislukte download kan een eerder opgehaald tarief
-nog meetellen zolang het kwartier loopt. De marktdata komen van Energy-Charts.info
-(Fraunhofer ISE) en Bundesnetzagentur | SMARD.de onder CC BY 4.0.
-[Energy-Charts API](https://api.energy-charts.info/) · [SMARD](https://www.smard.de/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-
-OpenQuatt geeft advies zodra beide bronnen de actuele warmtevraag volgens de
-inschatting kunnen dekken. Het advies wacht bij onder meer ontdooien,
-ontbrekende meetgegevens of een nog niet ingevuld tarief. Een prijsvoordeel
-moet groter zijn dan zowel 1,5 ct/kWh warmte als 10% van de geschatte kosten
-van de huidige adviesbron. Met **Bevestigingstijd** stel je in hoe lang dat
-voordeel moet aanhouden, standaard 7 minuten. **Minimale adviesduur** bepaalt
-de tijd tussen twee advieswissels, standaard 30 minuten. Beide instellingen
-lopen van 1 tot 120 minuten. Het advies verschijnt in de app. Je verwarmingsregeling
-blijft zelf de warmtepomp en eventuele ketel aansturen.
-
-##### Kosten terugzien in Energiehistorie
-
-Met kostenadvies en energiehistorie ingeschakeld verzamelt OpenQuatt de
-variabele kosten van het geregistreerde verbruik. In **Verbruik → Energiehistorie**
-schakelt **kWh / €** de blokken en de grafiek tegelijk om. Bij **€** zie je de
-totale kosten, de stroomkosten, de geschatte cv-ketelkosten en de gemiddelde
-stroomprijs. Die prijs is gewogen naar je geregistreerde stroomverbruik en
-verschijnt bij volledige stroomkosten en meer dan 0 kWh verbruik. In de
-dagweergave vind je ook de opgeslagen stroomtarieven per kwartier. Een
-gastarief wordt getoond als er die dag één geregistreerd gastarief was. De
-cv-ketelkosten zijn geschat uit de geleverde ketelwarmte.
-
-OpenQuatt rekent met de tellerstanden en de tarieven tijdens het verbruik. Als
-een meetinterval over een kwartiergrens loopt, verdeelt OpenQuatt het verbruik
-naar tijd. Ontbrekende metingen en tarieven laten het bekende bedrag zien met
-de melding **Onvolledig**. De registratie begint bij inschakeling. Kosten en
-tarieven blijven vooralsnog lokaal op de controller. De export bevat de
-energiegegevens.
-
-Onder **Kostenadvies → Vaste tarieven toevoegen aan oude historie** kies je
-een periode en vul je een vast stroomtarief in €/kWh, een vast gastarief in
-€/m³ of beide in. Na **Controleer periode** zie je hoeveel dagen in aanmerking
-komen. **Eenmalig opslaan in flash** voegt de tarieven aan die dagrecords toe.
-Dagen met opgeslagen kosten worden overgeslagen. In Energiehistorie herken
-je de bedragen aan **Geschat met vast tarief**. De tarieven blijven op de
-controller bewaard. Bij beschikbaar uurdetail gebruikt OpenQuatt dezelfde
-dagtarieven voor de uurgrafiek. De kostenadviesinstellingen veranderen door
-deze actie niet.
-
 #### Power House comfortregeling
 
 Bij **Instellingen → Verwarmen → Power House — comfort** staan twee onderdelen: **Op temperatuur houden** en **Langer doorverwarmen**. De gewone regeling bepaalt hoeveel warmte je woning nodig heeft; langer doorverwarmen staat standaard aan voor een lopende verwarmingsperiode. De bediening is hetzelfde voor radiatoren, LT-radiatoren en vloerverwarming.
@@ -340,6 +270,79 @@ De stooklijn gebruikt een gefilterde buitentemperatuur, die tijdelijk kan afwijk
 van de actuele buitenmeting.
 
 Volg de dagmeting en het woningmodel op de pagina [Leren](leren.md).
+
+### Tarieven en kosten
+
+Open **Instellingen → Tarieven en kosten** en zet **Tarieven gebruiken** aan
+om contracttarieven te gebruiken. Vul je vaste stroomtarief in €/kWh en je
+gastarief in €/m³ in, inclusief energiebelasting, btw en leveranciersopslag.
+Werk de bedragen bij als je contracttarief verandert. OpenQuatt rekent met
+8,79 kWh nuttige ketelwarmte per m³ gas.
+
+Voor een Nederlands dynamisch stroomcontract kies je bij **Bron van het
+stroomtarief** de optie **Dynamisch (Nederland)**. Zolang **Tarieven gebruiken** aanstaat
+haalt OpenQuatt zelf de kwartierprijzen op. Vul bij **Extra stroomkosten** de
+energiebelasting en leveranciersopslag per kWh in, inclusief btw. OpenQuatt telt
+dit bedrag op bij de kale marktprijs inclusief 21% btw. Het gastarief voer je
+zelf in. Controleer het berekende stroomtarief aan de hand van je contract.
+
+De grafiek **Komende kwartierprijzen** toont je stroomtarief inclusief btw en
+opslag vanaf het huidige kwartier, voor zover de prijzen al bekend zijn. Gebruik
+de schuif onder de grafiek om één kwartier te bekijken. Gaten in de grafiek
+betekenen dat voor die kwartieren nog geen prijs beschikbaar is. De tijdas
+volgt de Nederlandse zomer- en wintertijd.
+
+Bij ontbrekende prijsgegevens wacht het advies tot er weer een tarief voor het
+huidige kwartier is. Bij een mislukte download kan een eerder opgehaald tarief
+nog meetellen zolang het kwartier loopt. De marktdata komen van Energy-Charts.info
+(Fraunhofer ISE) en Bundesnetzagentur | SMARD.de onder CC BY 4.0.
+[Energy-Charts API](https://api.energy-charts.info/) · [SMARD](https://www.smard.de/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+#### Kostenadvies voor verwarmen
+
+Kostenadvies en automatisch omschakelen vereisen **Power House** en een
+aangesloten gasketel. De tarieven, kwartiergrafiek en energiehistorie zijn
+ook beschikbaar bij de stooklijnregeling. OpenQuatt geeft advies zodra beide
+bronnen de actuele warmtevraag volgens de inschatting kunnen dekken. Het
+advies wacht bij onder meer ontdooien,
+ontbrekende meetgegevens of een nog niet ingevuld tarief. Een prijsvoordeel
+moet groter zijn dan zowel 1,5 ct/kWh warmte als 10% van de geschatte kosten
+van de huidige adviesbron. Met **Bevestigingstijd** stel je in hoe lang dat
+voordeel moet aanhouden, standaard 7 minuten. **Minimale adviesduur** bepaalt
+de tijd tussen twee advieswissels, standaard 30 minuten. Beide instellingen
+lopen van 1 tot 120 minuten. Zet **Automatisch omschakelen op tarieven** aan
+om het prijsadvies te laten toepassen. Zonder bruikbaar tarief volgt OpenQuatt
+de normale verwarmingsregeling. **Alleen cv-ketel** heeft voorrang. Automatische
+prijssturing staat na een herstart uit.
+
+#### Kosten terugzien in Energiehistorie
+
+Met **Tarieven gebruiken** en energiehistorie ingeschakeld verzamelt OpenQuatt de
+variabele kosten van het geregistreerde verbruik. In **Verbruik → Energiehistorie**
+schakelt **kWh / €** de blokken en de grafiek tegelijk om. Bij **€** zie je de
+totale kosten, de stroomkosten, de geschatte cv-ketelkosten en de gemiddelde
+stroomprijs. Die prijs is gewogen naar je geregistreerde stroomverbruik en
+verschijnt bij volledige stroomkosten en meer dan 0 kWh verbruik. In de
+dagweergave vind je ook de opgeslagen stroomtarieven per kwartier. Een
+gastarief wordt getoond als er die dag één geregistreerd gastarief was. De
+cv-ketelkosten zijn geschat uit de geleverde ketelwarmte.
+
+OpenQuatt rekent met de tellerstanden en de tarieven tijdens het verbruik. Als
+een meetinterval over een kwartiergrens loopt, verdeelt OpenQuatt het verbruik
+naar tijd. Ontbrekende metingen en tarieven laten het bekende bedrag zien met
+de melding **Onvolledig**. De registratie begint bij inschakeling. Kosten en
+tarieven blijven vooralsnog lokaal op de controller. De export bevat de
+energiegegevens.
+
+Onder **Tarieven en kosten → Vaste tarieven toevoegen aan oude historie** kies je
+een periode en vul je een vast stroomtarief in €/kWh, een vast gastarief in
+€/m³ of beide in. Na **Controleer periode** zie je hoeveel dagen in aanmerking
+komen. **Eenmalig opslaan in flash** voegt de tarieven aan die dagrecords toe.
+Dagen met opgeslagen kosten worden overgeslagen. In Energiehistorie herken
+je de bedragen aan **Geschat met vast tarief**. De tarieven blijven op de
+controller bewaard. Bij beschikbaar uurdetail gebruikt OpenQuatt dezelfde
+dagtarieven voor de uurgrafiek. De actie gebruikt de tarieven die je voor de
+gekozen periode invult.
 
 ### Koelen
 

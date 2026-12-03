@@ -32,7 +32,7 @@ function requestContext() {
 }
 
 function chartVisible() {
-  return state.appView === "settings" && state.settingsGroup === "heating"
+  return state.appView === "settings" && state.settingsGroup === "tariffs"
     && !state.nativeOpen && !globalThis.document?.hidden;
 }
 

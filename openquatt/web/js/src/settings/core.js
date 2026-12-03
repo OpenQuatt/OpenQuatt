@@ -16,7 +16,8 @@ import { t } from "../i18n/index.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
 import { patchTariffChart } from "./electricity-tariff-chart.js";
 import { renderSettingsChillSection } from "./chill.js";
-import { boilerControlsMatch, patchControlledWarmupField, patchHeatSourceAdvice, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
+import { boilerOnlyControlMatches, patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
+import { patchHeatSourceAdvice, renderSettingsTariffSection, tariffSettingsMatch } from "./tariffs.js";
 import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
 import { renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
 import { renderSettingsMqttSection, renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } from "./integrations.js";
@@ -28,6 +29,8 @@ import { renderSettingsBackupSection, renderSettingsTrendSection } from "./stora
 import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
+
+export { patchTariffChart };
 
 function renderLearningSettingsLink() {
   if (!hasEntity("houseLearningEnabled")) return "";
@@ -114,6 +117,8 @@ function syncFrequencyRangeControl(control) {
           ]
       : activeGroup === "heating"
         ? [renderSettingsHeatingSection(), renderLearningSettingsLink()]
+      : activeGroup === "tariffs"
+        ? [renderSettingsTariffSection()]
       : activeGroup === "cooling"
         ? [renderSettingsCoolingSection()]
       : activeGroup === "chill"
@@ -156,7 +161,8 @@ function syncFrequencyRangeControl(control) {
 
     const activeGroup = SETTINGS_GROUP_IDS.has(state.settingsGroup) ? state.settingsGroup : SETTINGS_GROUPS[0].id;
     if (activeGroup === "service" || (activeGroup === "integrations" && state.focusedField)
-      || (activeGroup === "heating" && !boilerControlsMatch(stack))) {
+      || (activeGroup === "heating" && !boilerOnlyControlMatches(stack))
+      || (activeGroup === "tariffs" && !tariffSettingsMatch(stack))) {
       return false;
     }
 

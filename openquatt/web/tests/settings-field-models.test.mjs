@@ -80,7 +80,7 @@ function node(dataset = {}) {
   };
 }
 
-function mount({ selects = [], choices = [], switches = [], pills = [], inputs = [], warmupMarkup = "" } = {}) {
+function mount({ selects = [], choices = [], switches = [], pills = [], inputs = [], warmupMarkup = "", tariffMarkup = "" } = {}) {
   const card = node({ oqSettingsField: "strategy" });
   card.querySelectorAll = selector => selector === "select[data-oq-field]" ? selects : selector === "input[data-oq-field]" ? inputs : [];
   const groups = SETTINGS_GROUPS.map(({ id }) => node({ groupId: id }));
@@ -95,7 +95,9 @@ function mount({ selects = [], choices = [], switches = [], pills = [], inputs =
   const progress = node();
   const readings = Object.fromEntries([...warmupMarkup.matchAll(/data-oq-warmup-reading="([^"]+)">([^<]*)<\/strong>/g)]
     .map(([, key, text]) => [key, { ...node(), textContent: text }]));
+  const tariffState = tariffMarkup.match(/data-oq-tariffs="([^"]+)"/)?.[1];
   stack.querySelector = selector => selector === "[data-oq-warmup-enabled]" && warmupMarkup ? section
+    : selector === "[data-oq-tariffs]" && tariffState ? node({ oqTariffs: tariffState })
     : selector === "[data-oq-warmup-status]" && warmupMarkup ? status
     : selector === "[data-oq-warmup-details-copy]" ? detailsCopy
     : selector === "[data-oq-warmup-progress]" ? progress
@@ -113,7 +115,7 @@ function mount({ selects = [], choices = [], switches = [], pills = [], inputs =
   return { status, readings, visibility, detailsCopy, progress };
 }
 
-test("heating layout is refreshed when boiler switches arrive late or the auxiliary source disappears", () => {
+test("the manual boiler switch tracks late entities under heating", () => {
   state.settingsGroup = "heating";
   state.entities = {
     strategy: { value: "Power House" },
@@ -130,17 +132,37 @@ test("heating layout is refreshed when boiler switches arrive late or the auxili
   mount({ switches: [manual] });
   assert.equal(patchSettingsDom(), true);
 
-  const automatic = node({ controlKey: "heatSourceOptimizationEnabled" });
   state.entities.heatSourceOptimizationEnabled = { value: false };
-  assert.equal(patchSettingsDom(), false);
-  mount({ switches: [manual, automatic] });
   assert.equal(patchSettingsDom(), true);
+  assert.doesNotMatch(renderSettingsGroupContent(), /data-control-key="heatSourceOptimizationEnabled"/);
 
   state.entities.auxHeatSourcePresent = { value: false };
   assert.doesNotMatch(renderSettingsGroupContent(), /data-control-key="(?:boilerOnlyEnabled|heatSourceOptimizationEnabled)"/);
   assert.equal(patchSettingsDom(), false);
   mount();
   assert.equal(patchSettingsDom(), true);
+});
+
+test("the tariff layout tracks late support, prices and automatic switching", () => {
+  state.settingsGroup = "tariffs";
+  state.entities = { strategy: { value: "Power House" } };
+  mount({ tariffMarkup: renderSettingsGroupContent() });
+  assert.equal(patchSettingsDom(), true);
+  state.entities.heatSourceAdviceEnabled = { value: true };
+  assert.equal(patchSettingsDom(), false);
+  mount({ tariffMarkup: renderSettingsGroupContent() });
+  assert.equal(patchSettingsDom(), true);
+  state.entities.heatSourceElectricitySource = { value: "Dynamic NL" };
+  assert.equal(patchSettingsDom(), false);
+  mount({ tariffMarkup: renderSettingsGroupContent() });
+  assert.equal(patchSettingsDom(), true);
+  state.entities.heatSourceOptimizationEnabled = { value: false };
+  state.entities.auxHeatSourcePresent = { value: true };
+  assert.equal(patchSettingsDom(), false);
+  mount({ tariffMarkup: renderSettingsGroupContent() });
+  assert.equal(patchSettingsDom(), true);
+  state.entities.strategy = { value: "Water Temperature Control (heating curve)" };
+  assert.equal(patchSettingsDom(), false);
 });
 
 test("focused settings polls patch live warmup status and targets while preserving the input draft and cursor", async () => {

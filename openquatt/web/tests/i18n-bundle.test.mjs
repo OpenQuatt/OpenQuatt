@@ -28,13 +28,18 @@ async function buildCompactFixture() {
     import { optionLabel, setLocale, t } from "./i18n/index.js";
     import { renderOduDefrostModal } from "./features/odu-defrost.js";
     import { state } from "./core/state.js";
-    import { patchHeatSourceAdvice } from "./settings/heating.js";
+    import { patchHeatSourceAdvice, renderSettingsTariffSection } from "./settings/tariffs.js";
     import { patchTariffChart, renderTariffChartContainer } from "./settings/electricity-tariff-chart.js";
     import { invalidateTariffChart, refreshTariffChart } from "./core/electricity-tariff-forecast.js";
+    export function readTariffSection(locale) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      state.entities = { heatSourceAdviceEnabled: { value: true } };
+      return renderSettingsTariffSection();
+    }
     export async function readTariffChart(locale, enabled, extras, httpStatus) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
       state.appView = "settings";
-      state.settingsGroup = "heating";
+      state.settingsGroup = "tariffs";
       state.entities = {
         heatSourceAdviceEnabled: { value: enabled },
         heatSourceElectricitySource: { value: "Dynamic NL" },
@@ -184,6 +189,15 @@ test("the compact production bundle localizes every empty quarter-price state", 
     }
   } finally {
     delete globalThis.window;
+  }
+});
+
+test("the compact production bundle localizes the separate tariffs section", async () => {
+  const { module } = await buildCompactFixture();
+  for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+    const markup = module.readTariffSection(locale);
+    for (const label of [catalogue.settingsGroups.tariffs, catalogue.heatSourceAdvice.states.power_house_required,
+      catalogue.heatSourceAdvice.enable]) assert.ok(markup.includes(label));
   }
 });
 

@@ -900,6 +900,7 @@
   export const SETTINGS_GROUPS = [
     { id: "installation", labelKey: "settingsGroups.installation", icon: "home-cog" },
     { id: "heating", labelKey: "settingsGroups.heating", icon: "flame" },
+    { id: "tariffs", labelKey: "settingsGroups.tariffs", icon: "zap" },
     { id: "cooling", labelKey: "settingsGroups.cooling", icon: "snowflake" },
     { id: "chill", labelKey: "settingsGroups.chill", icon: "chill" },
     { id: "integrations", labelKey: "settingsGroups.integrations", icon: "link" },

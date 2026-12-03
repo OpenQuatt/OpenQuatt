@@ -37,7 +37,7 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
   const chart = { innerHTML: "", querySelector: () => null };
   state.root = { querySelector: () => chart };
   state.appView = "settings";
-  state.settingsGroup = "heating";
+  state.settingsGroup = "tariffs";
   state.entities = {
     heatSourceElectricitySource: { value: "Dynamic NL" },
     heatSourceAdviceEnabled: { value: true },
@@ -62,7 +62,7 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     release(response());
     await pending;
     assert.equal(requests, 1);
-    assert.match(chart.innerHTML, /Zet het kostenadvies aan/);
+    assert.match(chart.innerHTML, /Zet Tarieven gebruiken aan/);
     state.entities.heatSourceAdviceEnabled.value = true;
     await refreshTariffChart();
     await refreshTariffChart();
@@ -77,10 +77,10 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
 });
 
 test("the chart holds the current contract forecast during a brief failed refresh or tab switch", async t => {
-  const chart = { innerHTML: "", querySelector: () => null };
+  let chart = { innerHTML: "", querySelector: () => null };
   state.root = { querySelector: () => chart };
   state.appView = "settings";
-  state.settingsGroup = "heating";
+  state.settingsGroup = "tariffs";
   state.entities = {
     heatSourceElectricitySource: { value: "Dynamic NL" },
     heatSourceAdviceEnabled: { value: true },
@@ -105,6 +105,11 @@ test("the chart holds the current contract forecast during a brief failed refres
     patchTariffChart();
     assert.equal(fetch.mock.callCount(), 1);
     assert.equal(chart.innerHTML, graph);
+
+    chart = { innerHTML: "", querySelector: () => null };
+    patchTariffChart();
+    assert.equal(chart.innerHTML, graph);
+    assert.equal(fetch.mock.callCount(), 1);
 
     response = () => new Response(null, { status: 503 });
     time = 31_000;

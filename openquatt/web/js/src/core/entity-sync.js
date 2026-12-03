@@ -222,6 +222,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "cm100Active",
     ],
     heating: ["strategy", "maxWater", "auxHeatSourcePresent", "boilerOnlyEnabled"],
+    tariffs: ["strategy", "heatSourceAdviceEnabled", "heatSourceElectricitySource"],
     cooling: [
       "manualCoolingEnable",
       "coolingWithoutDewPointMode",
@@ -293,10 +294,6 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "boilerOnlyEnabled",
       ...WARMUP_SETTING_KEYS,
       ...WARMUP_STATE_KEYS,
-      "heatSourceOptimizationEnabled",
-      ...HEAT_SOURCE_ADVICE_SETTINGS,
-      "heatSourceAdvice",
-      "heatSourceDynamicElectricity",
       "strategy",
       "maxWater",
       ...POWER_HOUSE_KEYS,
@@ -310,6 +307,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
       ...FREQUENCY_CAP_KEYS,
       ...FREQUENCY_MINIMUM_KEYS,
     ],
+    tariffs: ["auxHeatSourcePresent", "heatSourceOptimizationEnabled", ...HEAT_SOURCE_ADVICE_SETTINGS,
+      "heatSourceAdvice", "heatSourceDynamicElectricity"],
     cooling: [
       "manualCoolingEnable",
       COOLING_SCHEDULE_SOURCE_KEY,

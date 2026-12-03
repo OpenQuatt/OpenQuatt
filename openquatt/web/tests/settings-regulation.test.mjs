@@ -23,8 +23,9 @@ const { migrateLegacySettingsBackupSettings } = await import("../js/src/core/set
 const { getFrequencyExclusionSaveWarning } = await import("../js/src/features/frequency-exclusion.js");
 const { setLocale, t } = await import("../js/src/i18n/index.js");
 const { getCoolingScheduleStatus, renderSettingsCoolingSection } = await import("../js/src/settings/cooling.js");
+const { patchHeatSourceAdvice, renderSettingsTariffSection, tariffSettingsMatch } = await import("../js/src/settings/tariffs.js");
+const { getUrlSettingsGroup, syncUrlAppView } = await import("../js/src/core/navigation.js");
 const {
-  patchHeatSourceAdvice,
   renderHeatingCurveAdvancedFields,
   renderPowerHouseBaseFields,
   renderSettingsHeatPumpLimiterCard,
@@ -75,24 +76,27 @@ test("rechtstreeks openen van comfortinstellingen haalt het gekozen setpoint op"
   assert.ok(getSettingsRefreshKeys().includes("roomSetpoint"));
 });
 
-test("Power House toont kostenadvies alleen als de firmware het ondersteunt", () => {
+test("de tariefsectie toont kostenadvies met Power House en tariefondersteuning", () => {
   setLocale("nl");
   resetSettingsState();
-  assert.doesNotMatch(renderSettingsHeatingSection(), /Kostenadvies voor verwarmen/);
+  assert.match(renderSettingsTariffSection(), /Vereist nieuwere firmware/);
 
   resetSettingsState({
+    strategy: { value: "Power House" },
     heatSourceAdviceEnabled: { value: false, state: "OFF" },
     heatSourceAdvice: { value: "waiting_prediction", state: "waiting_prediction" },
     heatSourceElectricityTariff: numberEntity(0.30, "EUR/kWh"),
     heatSourceGasTariff: numberEntity(1.30, "EUR/m³"),
   });
-  const markup = renderSettingsHeatingSection();
+  const markup = renderSettingsTariffSection();
+  assert.match(markup, /Tarieven en kosten/);
   assert.match(markup, /Kostenadvies voor verwarmen/);
   assert.match(markup, /Wacht op vergelijkbare warmtevoorspelling/);
   assert.doesNotMatch(markup, /Nuttige warmte per m³ gas/);
   assert.doesNotMatch(markup, /Komende kwartierprijzen/);
   assert.doesNotMatch(markup, /Bevestigingstijd|Minimale adviesduur/);
-  assert.ok(getSettingsGroupHydrationKeys("heating").includes("heatSourceAdvice"));
+  assert.ok(getSettingsGroupHydrationKeys("tariffs").includes("heatSourceAdvice"));
+  assert.ok(!getSettingsGroupHydrationKeys("heating").includes("heatSourceAdvice"));
   assert.ok(SETTINGS_BACKUP_KEYS.includes("heatSourceGasTariff"));
   assert.ok(!SETTINGS_BACKUP_KEYS.includes("heatSourceAdvice"));
   const status = { textContent: "" };
@@ -104,16 +108,20 @@ test("Power House toont kostenadvies alleen als de firmware het ondersteunt", ()
 test("ketelselectie vereist een aangesloten warmtebron en blijft buiten de back-up", () => {
   setLocale("nl");
   const controls = {
+    strategy: { value: "Power House" },
     boilerOnlyEnabled: { value: false, state: "OFF" },
     heatSourceAdviceEnabled: { value: true },
     heatSourceOptimizationEnabled: { value: false },
   };
   resetSettingsState({ ...controls, auxHeatSourcePresent: { state: "OFF" } });
-  assert.doesNotMatch(renderSettingsHeatingSection(), /Alleen cv-ketel|Automatisch omschakelen op tarieven/);
+  assert.doesNotMatch(renderSettingsHeatingSection(), /Alleen cv-ketel/);
+  assert.doesNotMatch(renderSettingsTariffSection(), /data-control-key="heatSourceOptimizationEnabled"/);
   resetSettingsState({ ...controls, auxHeatSourcePresent: { state: "ON" } });
-  const markup = renderSettingsHeatingSection();
-  assert.match(markup, /data-control-key="boilerOnlyEnabled"/);
-  assert.match(markup, /data-control-key="heatSourceOptimizationEnabled"/);
+  const heating = renderSettingsHeatingSection(), tariffs = renderSettingsTariffSection();
+  assert.match(heating, /data-control-key="boilerOnlyEnabled"/);
+  assert.doesNotMatch(heating, /data-control-key="heatSourceOptimizationEnabled"|Tarieven gebruiken/);
+  assert.match(tariffs, /data-control-key="heatSourceOptimizationEnabled"/);
+  assert.doesNotMatch(tariffs, /data-control-key="boilerOnlyEnabled"/);
   assert.ok(getSettingsGroupHydrationKeys("heating").includes("boilerOnlyEnabled"));
   assert.ok(!SETTINGS_BACKUP_KEYS.includes("boilerOnlyEnabled"));
   assert.ok(!SETTINGS_BACKUP_KEYS.includes("heatSourceOptimizationEnabled"));
@@ -123,15 +131,16 @@ test("Power House toont beide adviesduren in minuten en neemt ze op in de back-u
   setLocale("nl");
   const bounds = { min_value: 1, max_value: 120, step: 1 };
   resetSettingsState({
+    strategy: { value: "Power House" },
     heatSourceAdviceEnabled: { value: true },
     heatSourceConfirmationTime: numberEntity(7, "min", bounds),
     heatSourceMinimumTime: numberEntity(30, "min", bounds),
   });
-  const markup = renderSettingsHeatingSection();
+  const markup = renderSettingsTariffSection();
   assert.match(markup, /Bevestigingstijd/);
   assert.match(markup, /Minimale adviesduur/);
   for (const key of ["heatSourceConfirmationTime", "heatSourceMinimumTime"]) {
-    assert.ok(getSettingsGroupHydrationKeys("heating").includes(key));
+    assert.ok(getSettingsGroupHydrationKeys("tariffs").includes(key));
     assert.ok(SETTINGS_BACKUP_KEYS.includes(key));
   }
 });
@@ -139,6 +148,7 @@ test("Power House toont beide adviesduren in minuten en neemt ze op in de back-u
 test("Power House toont bij een dynamisch stroomtarief de opslag en de actuele prijs", () => {
   setLocale("nl");
   resetSettingsState({
+    strategy: { value: "Power House" },
     heatSourceAdviceEnabled: { value: true },
     heatSourceAdvice: { value: "waiting_tariff" },
     heatSourceElectricitySource: { value: "Dynamic NL", options: ["Manual", "Dynamic NL"] },
@@ -146,7 +156,7 @@ test("Power House toont bij een dynamisch stroomtarief de opslag en de actuele p
     heatSourceElectricityExtras: numberEntity(0.15, "EUR/kWh"),
     heatSourceGasTariff: numberEntity(1.30, "EUR/m³"),
   });
-  const markup = renderSettingsHeatingSection();
+  const markup = renderSettingsTariffSection();
   assert.match(markup, /Extra stroomkosten/);
   assert.match(markup, /Huidig dynamisch stroomtarief/);
   assert.match(markup, /Komende kwartierprijzen/);
@@ -162,6 +172,61 @@ test("Power House toont bij een dynamisch stroomtarief de opslag en de actuele p
   assert.equal(price.textContent, "-0,024 €/kWh");
   assert.ok(SETTINGS_BACKUP_KEYS.includes("heatSourceElectricityExtras"));
   assert.ok(!SETTINGS_BACKUP_KEYS.includes("heatSourceDynamicElectricity"));
+});
+
+test("de stooklijn houdt dynamische tarieven en oude historie beschikbaar", () => {
+  setLocale("nl");
+  resetSettingsState({
+    strategy: { value: "Water Temperature Control (heating curve)" },
+    auxHeatSourcePresent: { state: "ON" },
+    heatSourceAdviceEnabled: { value: true },
+    heatSourceOptimizationEnabled: { value: false },
+    heatSourceElectricitySource: { value: "Dynamic NL", options: ["Manual", "Dynamic NL"] },
+    heatSourceElectricityExtras: numberEntity(0.15, "EUR/kWh"),
+    heatSourceGasTariff: numberEntity(1.30, "EUR/m³"),
+  });
+  const markup = renderSettingsTariffSection();
+  assert.match(markup, /Kostenadvies en automatisch omschakelen vereisen Power House/);
+  for (const label of ["Tarieven gebruiken", "Extra stroomkosten", "Gastarief"]) assert.ok(markup.includes(label));
+  assert.match(markup, /Komende kwartierprijzen/);
+  assert.match(markup, /Vaste tarieven toevoegen aan oude historie/);
+  assert.doesNotMatch(markup, /data-control-key="heatSourceOptimizationEnabled"|Bevestigingstijd/);
+
+  const price = { textContent: "" };
+  state.entities.heatSourceDynamicElectricity = { value: .174 };
+  patchHeatSourceAdvice({ querySelector: (selector) => selector === "[data-oq-dynamic-electricity-price]" ? price : null });
+  assert.equal(price.textContent, "0,174 €/kWh");
+});
+
+test("directe tarieflinks en late entiteiten behouden hun eigen sectie", () => {
+  const previous = { location: window.location, history: window.history, appView: state.appView, group: state.settingsGroup };
+  let url;
+  try {
+    setLocale("nl");
+    resetSettingsState({ strategy: { value: "Power House" } });
+    window.location = new URL("http://controller.local/?view=settings&section=tariffs");
+    window.history = { replaceState: (_state, _title, path) => { url = path; } };
+    state.appView = "settings";
+    state.settingsGroup = getUrlSettingsGroup();
+    assert.equal(state.settingsGroup, "tariffs");
+    syncUrlAppView();
+    assert.match(url, /section=tariffs/);
+    const root = { querySelector: () => ({ dataset: { oqTariffs: /data-oq-tariffs="([^"]+)"/.exec(markup)[1] } }) };
+    let markup = renderSettingsTariffSection();
+    assert.equal(tariffSettingsMatch(root), true);
+    state.entities.heatSourceAdviceEnabled = { value: true };
+    assert.equal(tariffSettingsMatch(root), false);
+    markup = renderSettingsTariffSection();
+    state.entities.auxHeatSourcePresent = { state: "ON" };
+    state.entities.heatSourceOptimizationEnabled = { value: false };
+    state.entities.heatSourceElectricitySource = { value: "Dynamic NL" };
+    assert.equal(tariffSettingsMatch(root), false);
+  } finally {
+    window.location = previous.location;
+    window.history = previous.history;
+    state.appView = previous.appView;
+    state.settingsGroup = previous.group;
+  }
 });
 
 test("Power House toont de instelbare koude referentie met Quatt-standaard", () => {
