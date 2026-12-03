@@ -72,6 +72,18 @@ static void test_automatic_selection() {
   }
   in.now_ms = 101;
   assert(!select.update(in, true, true, false, 40, 80, config));
+
+  select = {};
+  assert(!update(1, false));
+  assert(update(11, false));
+  assert(update(15, true));
+  // The transport can keep responding even after the boiler reports a fault.
+  assert(!update(16, true, false));
+  assert(!update(17, false));
+  assert(!update(27, false));
+  assert(!update(37, false));
+  assert(!update(46, false));
+  assert(update(56, false));
 }
 
 int main() {

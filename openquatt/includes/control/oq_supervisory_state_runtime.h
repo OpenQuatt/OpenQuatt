@@ -734,6 +734,10 @@ class Runtime {
       fallback_inputs.commissioning_active = commissioning_in_progress;
       fallback_inputs.override_active = override_active;
       fallback_inputs.boiler_only_selected = boiler_only_heating;
+      if (boiler_only_heating) {
+        fallback_inputs.boiler_guards_clear &= oq_boiler_only_runtime::boiler_status_allows_takeover(
+            fallback_opentherm_selected, now_ms, oq_supervisory_state::seconds_to_ms(tick.otb_field_timeout_s));
+      }
       fallback_inputs.boiler_only_outputs_safe = boiler_only_heating && !oq_manual_hp::owns_control() &&
                                                  !any_hp_active_guard && !actuator_request_active &&
                                                  id(oq_incident_manager).all_confirmed_stopped_for_boiler_only(now_ms);

@@ -174,7 +174,9 @@ class Runtime {
         id(oq_boiler_output_last_change_ms),
         minimum_on_ms,
         minimum_off_ms,
-        id(oq_boiler_only_active) && oq_boiler_only_runtime::requested(now_ms),
+        id(oq_boiler_only_active) && oq_boiler_only_runtime::requested(now_ms) &&
+            oq_boiler_only_runtime::boiler_status_allows_takeover(opentherm_selected, now_ms,
+                                                                  config.otb_field_timeout_ms),
     };
     auto decision = oq_boiler::evaluate(command, input);
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q

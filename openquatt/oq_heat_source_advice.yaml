@@ -200,7 +200,8 @@ interval:
           const bool open_therm = id(oq_boiler_connection).current_option() == "OpenTherm";
           const bool allow_control = id(oq_heat_source_optimization_enabled).state &&
               !id(oq_boiler_only_enabled).state && id(oq_enabled).state && !id(oq_boiler_runtime_pause_state) &&
-              (open_therm || local_supply) && !id(oq_water_temp_hard_trip_active) &&
+              (open_therm || local_supply) && oq_boiler_only_runtime::boiler_status_allows_takeover(
+                  open_therm, now_ms, ${oq_otb_field_timeout_s} * 1000UL) && !id(oq_water_temp_hard_trip_active) &&
               !id(oq_lowflow_fault_active) && !id(oq_commissioning_active) && !id(oq_commissioning_request_pending);
           oq_heat_source_cost::AdvisoryInputs inputs{
               oq_sources::monotonic_ms(), enabled, boiler_available, power_house, fresh,

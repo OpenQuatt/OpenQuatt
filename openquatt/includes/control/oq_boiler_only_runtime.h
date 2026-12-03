@@ -2,7 +2,19 @@
 
 #include <stdint.h>
 
+#include "../boiler/oq_otb_telemetry.h"
+
 namespace oq_boiler_only_runtime {
+
+inline bool boiler_status_allows_takeover(bool opentherm_selected, uint32_t now_ms, uint32_t field_timeout_ms) {
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+  if (opentherm_selected) {
+    return oq_otb::telemetry_state.field_is_fresh(oq_otb::FIELD_STATUS, now_ms, field_timeout_ms) &&
+           id(otb_fault_indication).has_state() && !id(otb_fault_indication).state;
+  }
+#endif
+  return !opentherm_selected;
+}
 
 inline bool requested(uint32_t now_ms) {
   if (!id(oq_enabled).state || !id(oq_aux_heat_source_present).state) return false;
