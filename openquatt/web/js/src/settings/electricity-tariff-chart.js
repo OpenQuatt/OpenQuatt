@@ -64,26 +64,29 @@ function renderChart(data, model) {
 export function renderTariffChartContainer() {
   return `<section class="oq-tariff-chart" aria-label="${escapeHtml(t("heatSourceAdvice.chartTitle"))}">
     <h5>${escapeHtml(t("heatSourceAdvice.chartTitle"))} <small>€/kWh</small></h5>
-    <div data-oq-tariff-chart>${emptyChart("chartWaiting")}</div>
+    <div data-oq-tariff-chart>${emptyChart(chartNotice())}</div>
   </section>`;
 }
 
-const emptyChart = key => `<p class="oq-tariff-chart-note">${escapeHtml(t(`heatSourceAdvice.${key}`))}</p>`;
+function chartNotice(error) {
+  if (getEntityValue("heatSourceAdviceEnabled") === false) return "heatSourceAdvice.chartDisabled";
+  if (parseLooseNumber(getEntityValue("heatSourceElectricityExtras")) <= 0) return "heatSourceAdvice.chartExtras";
+  return error || "heatSourceAdvice.chartWaiting";
+}
+
+const emptyChart = key => `<p class="oq-tariff-chart-note">${escapeHtml(t(key))}</p>`;
 
 export function patchTariffChart() {
   const target = state.root?.querySelector("[data-oq-tariff-chart]");
   if (!target) return;
   const current = getTariffChartState();
   const data = current?.forecast;
-  let note = current?.error || "chartWaiting";
-  if (getEntityValue("heatSourceAdviceEnabled") === false) note = "chartDisabled";
-  else if (!(parseLooseNumber(getEntityValue("heatSourceElectricityExtras")) > 0)) note = "chartExtras";
-  const content = data || note, locale = getLocale();
+  const content = data || chartNotice(current?.error), locale = getLocale();
   const previous = rendered.get(target);
   if (previous?.content === content && previous.locale === locale) return;
   rendered.set(target, { content, locale });
   const model = data ? chartModel(data.prices) : null;
-  target.innerHTML = data ? renderChart(data, model) : emptyChart(note);
+  target.innerHTML = data ? renderChart(data, model) : emptyChart(content);
   const slider = target.querySelector("[data-oq-tariff-range]");
   if (slider) {
     const readout = target.querySelector("[data-oq-tariff-readout]");

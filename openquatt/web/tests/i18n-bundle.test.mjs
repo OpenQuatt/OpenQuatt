@@ -29,6 +29,32 @@ async function buildCompactFixture() {
     import { renderOduDefrostModal } from "./features/odu-defrost.js";
     import { state } from "./core/state.js";
     import { patchHeatSourceAdvice } from "./settings/heating.js";
+    import { patchTariffChart, renderTariffChartContainer } from "./settings/electricity-tariff-chart.js";
+    import { invalidateTariffChart, refreshTariffChart } from "./core/electricity-tariff-forecast.js";
+    export async function readTariffChart(locale, enabled, extras, httpStatus) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      state.appView = "settings";
+      state.settingsGroup = "heating";
+      state.entities = {
+        heatSourceAdviceEnabled: { value: enabled },
+        heatSourceElectricitySource: { value: "Dynamic NL" },
+        heatSourceElectricityExtras: { value: extras },
+      };
+      const target = { innerHTML: "", querySelector: () => null };
+      state.root = { querySelector: () => target };
+      const initial = renderTariffChartContainer();
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = () => Promise.resolve(new Response(null, { status: httpStatus }));
+      try {
+        if (httpStatus) await refreshTariffChart();
+        patchTariffChart();
+        return { initial, updated: target.innerHTML };
+      } finally {
+        invalidateTariffChart();
+        globalThis.fetch = originalFetch;
+      }
+    }
+
     import { renderMeasurementArchive } from "./settings/measurement-archive.js";
     import { renderLearningExplanation } from "./views/learning-explanation.js";
     export function readHeatSourceAdvice(locale, code) {
@@ -129,6 +155,30 @@ test("the compact production bundle localizes each heating cost advice status", 
       assert.equal(module.readHeatSourceAdvice(locale, code), label);
     }
     assert.equal(module.readHeatSourceAdvice(locale, "toString"), catalogue.common.unknown);
+  }
+});
+
+test("the compact production bundle localizes every empty quarter-price state", async () => {
+  const { module } = await buildCompactFixture();
+  globalThis.window = { location: { pathname: "/" }, setTimeout, clearTimeout };
+  try {
+    for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+      const cases = [
+        [true, 0.15, undefined, "chartWaiting"],
+        [true, "0.000", undefined, "chartExtras"],
+        [false, 0.15, undefined, "chartDisabled"],
+        [true, 0.15, 404, "chartUnsupported"],
+        [true, 0.15, 503, "chartFailed"],
+      ];
+      for (const [enabled, extras, status, expected] of cases) {
+        const { initial, updated } = await module.readTariffChart(locale, enabled, extras, status);
+        assert.doesNotMatch(initial + updated, /heatSourceAdvice\.chart/);
+        assert.ok(updated.includes(catalogue.heatSourceAdvice[expected]), `${locale}: ${expected}`);
+        if (!status) assert.ok(initial.includes(catalogue.heatSourceAdvice[expected]), `${locale}: initial ${expected}`);
+      }
+    }
+  } finally {
+    delete globalThis.window;
   }
 });
 

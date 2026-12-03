@@ -63,11 +63,11 @@ export async function refreshTariffChart() {
     const updated = forecast && Math.abs(forecast.extras - context.extras) < 0.00001 ? forecast : null;
     if (!updated || current.forecast?.start !== updated.start || current.forecast.prices.length !== updated.prices.length
       || updated.prices.some((value, i) => value !== current.forecast.prices[i])) current.forecast = updated;
-    current.error = forecast === undefined ? "chartUnsupported" : "";
+    current.error = forecast === undefined ? "heatSourceAdvice.chartUnsupported" : "";
   } catch (_error) {
     if (!stillCurrent()) return;
     current.forecast = null;
-    current.error = "chartFailed";
+    current.error = "heatSourceAdvice.chartFailed";
   } finally {
     current.controller = null;
     current.lastFetch = performance.now();
