@@ -3,7 +3,7 @@ import { HP_GENERATION_IMAGE_V1, HP_GENERATION_IMAGE_V2 } from "../core/embedded
 import { getInputDraftValue } from "../core/control-drafts.js";
 import { isCurveMode } from "../core/domain-helpers.js";
 import { getEntityValue, getNumberMeta } from "../core/entity-store.js";
-import { formatIncidentOccurrenceTime, getFallbackBlockReasonLabel, getHeatPumpStatusPresentation, getIncidentActionPresentation, getIncidentCategoryLabel, getIncidentDisplayLabel, getIncidentEffectLabels, getIncidentLifecyclePresentation, getIncidentRecoveryLabel, getIncidentTechnicalCode, getIncidentUserActionLabel, getLinkLossConsequenceForHeatPump, getPumpIncidentContextRows, getSystemActionPresentation } from "../core/incident-monitoring.js";
+import { formatIncidentOccurrenceTime, getFallbackBlockReasonLabel, getHeatPumpStatusPresentation, getIncidentActionPresentation, getIncidentCategoryLabel, getIncidentDisplayLabel, getIncidentEffectLabels, getIncidentLifecyclePresentation, getIncidentRecoveryLabel, getIncidentTechnicalCode, getIncidentUserActionLabel, getLinkLossConsequenceForHeatPump, getOduPowerCycleConfirmationKey, getPumpIncidentContextRows, getSystemActionPresentation } from "../core/incident-monitoring.js";
 import { getInstallationMonitoringFailureText, getInstallationMonitoringModel, isInstallationMonitoringBinaryActive, isInstallationMonitoringFailureActive, isInstallationMonitoringIntegrationEnabled, syncInstallationMonitoringDetailsState } from "../core/installation-monitoring.js";
 import { renderLowFlowDiagnosis } from "../core/lowflow-diagnosis.js";
 import { renderNumberInputControl } from "../core/number-controls.js";
@@ -142,13 +142,7 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     const retryStartRequired = incidents.some((incident) => (
       incident.id === "1002" && incident.active
     ));
-    const powerCycleRequired = incidents.some((incident) => (
-      !incident.active
-      && !incident.recovering
-      && incident.latched
-      && !incident.acknowledged
-      && incident.recoveryCondition === "confirmed_odu_power_cycle"
-    ));
+    const powerCycleRequired = Boolean(getOduPowerCycleConfirmationKey(heatPump));
     const incidentAction = getIncidentActionPresentation(state.incidentAction, heatPump.index);
     const actionPending = state.incidentAction?.pending === true;
     return `

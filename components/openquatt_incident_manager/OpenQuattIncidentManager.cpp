@@ -478,9 +478,15 @@ class IncidentManagerRequestHandler : public AsyncWebHandler {
       send_json(request, "400 Bad Request", R"({"accepted":false,"result":"invalid_request_id"})");
       return;
     }
+    const uint32_t confirmation_revision =
+        retry_start ? 0U : parse_positive_request_id(request->arg("confirmation_revision"));
+    if (!retry_start && confirmation_revision == 0U) {
+      send_json(request, "409 Conflict", R"({"accepted":false,"result":"incident_state_changed"})");
+      return;
+    }
     const OpenQuattIncidentManager::DeferredActionQueueResult queue_result =
         retry_start ? this->parent_->defer_start_failure_retry(hp_index, request_id)
-                    : this->parent_->defer_odu_power_cycle_confirmation(hp_index, request_id);
+                    : this->parent_->defer_odu_power_cycle_confirmation(hp_index, request_id, confirmation_revision);
     if (queue_result == OpenQuattIncidentManager::DeferredActionQueueResult::BUSY) {
       send_json(request, "409 Conflict", R"({"accepted":false,"result":"action_in_progress"})");
       return;
@@ -993,6 +999,9 @@ void OpenQuattIncidentManager::observe_fault_word(uint8_t hp_index, uint16_t reg
     had_pending = had_pending || pending;
   }
   if (!had_pending) unit->fault_pending_since_ms = now_ms;
+  // This word may wait for the other banks. Invalidate before batching can hide a short raw fault.
+  if (register_address == 2120U && ((unit->fault_words[bank] ^ word) & (1U << 4U)))
+    unit->engine.note_pending_power_cycle_fault_edge();
   unit->fault_words[bank] = word;
   unit->fault_pending[bank] = true;
   this->process_fault_snapshot_(*unit, hp_slot_(hp_index), now_ms, false);
@@ -1228,12 +1237,18 @@ uint8_t OpenQuattIncidentManager::acknowledge_all_cleared() {
   return acknowledged;
 }
 
+bool OpenQuattIncidentManager::power_cycle_fault_known_clear_(const UnitState& unit) {
+  constexpr size_t bank = 2120U - oq_incidents::kFirstFaultRegister;
+  return unit.initialization_fault_snapshot_count >= INITIALIZATION_FAULT_SNAPSHOT_COUNT &&
+         (unit.fault_words[bank] & (1U << 4U)) == 0U;
+}
+
 bool OpenQuattIncidentManager::confirm_odu_power_cycle(uint8_t hp_index, uint32_t now_ms, uint32_t request_id) {
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr) {
     return false;
   }
-  if (!unit->engine.has_cleared_power_cycle_latch()) {
+  if (!power_cycle_fault_known_clear_(*unit) || !unit->engine.has_cleared_power_cycle_latch()) {
     record_action_result_(*unit, "confirm_odu_power_cycle", "no_cleared_manual_reset_latch", false, now_ms, request_id);
     this->publish_snapshot_(now_ms);
     return false;
@@ -1281,7 +1296,7 @@ bool OpenQuattIncidentManager::confirm_odu_power_cycle(uint8_t hp_index, uint32_
 }
 
 OpenQuattIncidentManager::DeferredActionQueueResult OpenQuattIncidentManager::defer_odu_power_cycle_confirmation(
-    uint8_t hp_index, uint32_t request_id) {
+    uint8_t hp_index, uint32_t request_id, uint32_t confirmation_revision) {
   const uint32_t epoch = web_server_base::global_web_server_base->recovery_epoch();
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr) return DeferredActionQueueResult::INVALID;
@@ -1290,14 +1305,21 @@ OpenQuattIncidentManager::DeferredActionQueueResult OpenQuattIncidentManager::de
   if (queue_result != DeferredActionQueueResult::ACCEPTED) {
     return queue_result;
   }
-  this->defer([this, unit, hp_index, request_id, epoch]() {
+  this->defer([this, unit, hp_index, request_id, epoch, confirmation_revision]() {
     if (web_server_base::global_web_server_base->is_recovery_active() ||
         epoch != web_server_base::global_web_server_base->recovery_epoch()) {
       this->record_action_result_(*unit, "confirm_odu_power_cycle", "recovery_cancelled", false, millis(), request_id);
       this->publish_snapshot_(millis());
       return;
     }
-    this->confirm_odu_power_cycle(hp_index, millis(), request_id);
+    const uint32_t now_ms = millis();
+    if (confirmation_revision != unit->engine.power_cycle_confirmation_revision()) {
+      this->record_action_result_(*unit, "confirm_odu_power_cycle", "incident_state_changed", false, now_ms,
+                                  request_id);
+      this->publish_snapshot_(now_ms);
+      return;
+    }
+    this->confirm_odu_power_cycle(hp_index, now_ms, request_id);
   });
   return queue_result;
 }
@@ -2025,6 +2047,9 @@ void OpenQuattIncidentManager::publish_snapshot_(uint32_t now_ms) {
           this->units_()[slot].engine.incident(static_cast<oq_incidents::IncidentId>(incident_slot + 1U));
     }
     next.units[slot].synthetic_incidents = this->units_()[slot].synthetic_incidents;
+    const auto& unit = this->units_()[slot];
+    next.units[slot].power_cycle_confirmation_revision =
+        power_cycle_fault_known_clear_(unit) ? unit.engine.power_cycle_confirmation_revision() : 0U;
     next.units[slot].last_action = this->units_()[slot].last_action;
     next.units[slot].last_action_result = this->units_()[slot].last_action_result;
     next.units[slot].last_action_ok = this->units_()[slot].last_action_ok;
@@ -2122,7 +2147,9 @@ void OpenQuattIncidentManager::write_snapshot(httpd_req_t* req) const {
         write_bool(req, outputs.stop_unconfirmed_due_to_link_loss) && write_raw(req, R"(,"fallback_cause_present":)") &&
         write_bool(req, outputs.fallback_cause_present) && write_raw(req, R"(,"fallback_eligible":)") &&
         write_bool(req, outputs.fallback_eligible) && write_raw(req, R"(,"primary_incident_id":)") &&
-        write_uint(req, outputs.primary_incident_id) && write_raw(req, R"(,"pump_context":{"request_on":)") &&
+        write_uint(req, outputs.primary_incident_id) && write_raw(req, R"(,"power_cycle_confirmation_revision":)") &&
+        write_uint(req, snapshot.units[slot].power_cycle_confirmation_revision) &&
+        write_raw(req, R"(,"pump_context":{"request_on":)") &&
         write_optional_bool(req, snapshot.units[slot].pump_context.request_valid,
                             snapshot.units[slot].pump_context.request_on) &&
         write_raw(req, R"(,"relay_on":)") &&
