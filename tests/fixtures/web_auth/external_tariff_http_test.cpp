@@ -8,6 +8,17 @@
 using namespace oq_external_tariffs;
 using esphome::web_server_base::WebServerBase;
 
+struct StatusSensor {
+  std::string state;
+  unsigned publications{0};
+
+  bool has_state() const { return publications != 0; }
+  void publish_state(const char* value) {
+    state = value;
+    ++publications;
+  }
+};
+
 int main() {
   WebServerBase base;
   WebServerLifetime server_lifetime(base);
@@ -61,6 +72,16 @@ int main() {
   assert(!runtime().current(Commodity::ELECTRICITY).valid());
   assert(std::abs(runtime().current(Commodity::GAS).eur_per_unit - 24.123456) < 1e-12);
   assert(post(electricity) == 409);
+
+  StatusSensor status;
+  StatusSensor* const configured_sensor = &status;
+  publish_current(Commodity::GAS, configured_sensor);
+  assert(status.state == "API,24.123456," + std::to_string(gas_now + 60));
+  publish_current(Commodity::GAS, configured_sensor);
+  assert(status.publications == 1);
+  assert(post(gas_path + "unavailable") == 200);
+  publish_current(Commodity::GAS, configured_sensor);
+  assert(status.state.empty() && status.publications == 2);
 
   AsyncWebServerRequest read;
   read.url = electricity;

@@ -55,14 +55,14 @@ inline Runtime& runtime() {
 }
 
 template <typename Sensor>
-void publish_current(Commodity commodity, Sensor& sensor) {
+void publish_current(Commodity commodity, Sensor* sensor) {
   const auto price = runtime().current(commodity);
   char value[48] = "";
   if (price.valid()) {
     std::snprintf(value, sizeof(value), "%s,%.6f,%lu", price.source == Source::HA ? "HA" : "API", price.eur_per_unit,
                   static_cast<unsigned long>(price.valid_until));
   }
-  if (!sensor.has_state() || sensor.state != value) sensor.publish_state(value);
+  if (!sensor->has_state() || sensor->state != value) sensor->publish_state(value);
 }
 
 }  // namespace oq_external_tariffs
