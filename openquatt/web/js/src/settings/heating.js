@@ -795,7 +795,6 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
       <div class="oq-settings-subpanel">
         <div class="oq-settings-subpanel-head">
           <h4>${escapeHtml(t("heatSourceAdvice.title"))}</h4>
-          <p>${escapeHtml(t("heatSourceAdvice.copy"))}</p>
         </div>
         <div class="oq-settings-grid">
           ${renderSettingsSwitchField("heatSourceAdviceEnabled", t("heatSourceAdvice.enable"), t("heatSourceAdvice.enableCopy"))}

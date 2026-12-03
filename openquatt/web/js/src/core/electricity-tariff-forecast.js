@@ -6,6 +6,7 @@ import { getBasePath } from "./url-path.js";
 
 export const QUARTER_SECONDS = 900;
 const MAX_QUARTERS = 192;
+const REFRESH_MS = 30_000;
 let requestState = null;
 
 export function normalizeTariffForecast(data) {
@@ -22,8 +23,7 @@ export function normalizeTariffForecast(data) {
 
 function requestContext() {
   const extras = parseLooseNumber(getEntityValue("heatSourceElectricityExtras"));
-  if (state.appView !== "settings" || state.settingsGroup !== "heating" || state.nativeOpen
-    || globalThis.document?.hidden || getEntityValue("heatSourceElectricitySource") !== "Dynamic NL"
+  if (getEntityValue("heatSourceElectricitySource") !== "Dynamic NL"
     || getEntityValue("heatSourceAdviceEnabled") !== true || state.drafts.heatSourceAdviceEnabled === false
     || ["save-heatSourceElectricityExtras", "save-heatSourceElectricitySource", "switch-heatSourceAdviceEnabled"].includes(state.busyAction)
     || !(extras > 0)) return null;
@@ -31,9 +31,19 @@ function requestContext() {
   return { url, extras, key: `${url}|${extras}` };
 }
 
+function chartVisible() {
+  return state.appView === "settings" && state.settingsGroup === "heating"
+    && !state.nativeOpen && !globalThis.document?.hidden;
+}
+
 export function getTariffChartState() {
   const context = requestContext();
-  return context && requestState?.key === context.key ? requestState : null;
+  if (!context || requestState?.key !== context.key) return null;
+  const { forecast, lastGood, error } = requestState;
+  const now = Date.now() / 1000;
+  if (forecast && performance.now() - lastGood < 3 * REFRESH_MS && (!error || forecast.prices.some((price, index) =>
+    Number.isFinite(price) && forecast.start + (index + 1) * QUARTER_SECONDS > now))) return requestState;
+  return { error };
 }
 
 export function invalidateTariffChart() {
@@ -48,12 +58,12 @@ export async function refreshTariffChart() {
     requestState = context && { key: context.key, lastFetch: -Infinity };
   }
   const current = requestState;
-  if (!current || current.controller || performance.now() - current.lastFetch < 30_000) return;
+  if (!current || !chartVisible() || current.controller || performance.now() - current.lastFetch < REFRESH_MS) return;
   const controller = createCancellationController();
   current.controller = controller;
-  const stillCurrent = () => current === requestState && requestContext()?.key === current.key;
+  const stillCurrent = () => !controller.signal.aborted && current === requestState && requestContext()?.key === current.key;
   try {
-    const forecast = await fetchWithTimeout(context.url, { cache: "no-store", signal: controller.signal }, 6000,
+    const forecast = await fetchWithTimeout(context.url, { cache: "no-store", signal: controller.signal }, 10_000,
       "tariff-forecast-timeout", async response => {
         if (response.status === 404) return undefined;
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -63,16 +73,18 @@ export async function refreshTariffChart() {
     const updated = forecast && Math.abs(forecast.extras - context.extras) < 0.00001 ? forecast : null;
     if (!updated || current.forecast?.start !== updated.start || current.forecast.prices.length !== updated.prices.length
       || updated.prices.some((value, i) => value !== current.forecast.prices[i])) current.forecast = updated;
+    current.lastGood = performance.now();
     current.error = forecast === undefined ? "heatSourceAdvice.chartUnsupported" : "";
   } catch (_error) {
-    if (!stillCurrent()) return;
-    current.forecast = null;
-    current.error = "heatSourceAdvice.chartFailed";
+    if (stillCurrent()) current.error = "heatSourceAdvice.chartFailed";
   } finally {
     current.controller = null;
-    current.lastFetch = performance.now();
-    if (stillCurrent()) patchSettingsDom();
+    if (!controller.signal.aborted) current.lastFetch = performance.now();
+    if (stillCurrent() && chartVisible()) patchSettingsDom();
   }
 }
 
-globalThis.document?.addEventListener?.("visibilitychange", () => { if (document.hidden) invalidateTariffChart(); });
+globalThis.document?.addEventListener?.("visibilitychange", () => {
+  if (document.hidden) requestState?.controller?.abort();
+  else void refreshTariffChart();
+});

@@ -8,6 +8,7 @@ globalThis.window = {
   setTimeout: globalThis.setTimeout,
   clearTimeout: globalThis.clearTimeout,
 };
+globalThis.document = Object.assign(new EventTarget(), { hidden: false });
 
 const { state } = await import("../js/src/core/state.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
@@ -72,5 +73,59 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     invalidateTariffChart();
     setSettingsRenderControls();
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("the chart holds the current contract forecast during a brief failed refresh or tab switch", async t => {
+  const chart = { innerHTML: "", querySelector: () => null };
+  state.root = { querySelector: () => chart };
+  state.appView = "settings";
+  state.settingsGroup = "heating";
+  state.entities = {
+    heatSourceElectricitySource: { value: "Dynamic NL" },
+    heatSourceAdviceEnabled: { value: true },
+    heatSourceElectricityExtras: { value: .15 },
+  };
+  setLocale("nl");
+  setSettingsRenderControls({ patch: patchTariffChart });
+  let time = 0;
+  t.mock.method(performance, "now", () => time);
+  const present = { ...frame, start_epoch: Math.floor(Date.now() / 900_000) * 900 };
+  let response = () => Response.json(present);
+  const fetch = t.mock.method(globalThis, "fetch", async () => response());
+  try {
+    await refreshTariffChart();
+    const graph = chart.innerHTML;
+    assert.match(graph, /<svg/);
+
+    document.hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await refreshTariffChart();
+    document.hidden = false;
+    patchTariffChart();
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(chart.innerHTML, graph);
+
+    response = () => new Response(null, { status: 503 });
+    time = 31_000;
+    await refreshTariffChart();
+    assert.equal(fetch.mock.callCount(), 2);
+    assert.equal(chart.innerHTML, graph);
+    time = 91_000;
+    await refreshTariffChart();
+    assert.match(chart.innerHTML, /Kwartierprijzen laden mislukt/);
+
+    response = () => Response.json(present);
+    time = 122_000;
+    await refreshTariffChart();
+    assert.equal(chart.innerHTML, graph);
+    response = () => Response.json({ start_epoch: 0, prices: [] });
+    time = 153_000;
+    await refreshTariffChart();
+    assert.match(chart.innerHTML, /Nog geen kwartierprijzen beschikbaar/);
+  } finally {
+    document.hidden = false;
+    invalidateTariffChart();
+    setSettingsRenderControls();
   }
 });
