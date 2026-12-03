@@ -318,6 +318,18 @@ binary_sensor:
   - platform: template
     id: oq_chill_coordination_active
     name: "Chill-coördinatie actief"
+  # The unit looks hooked up the other way round: its inlet on the return (oq_chill::update_hookup).
+  # Status only; it steers nothing.
+  - platform: template
+    id: oq_chill_hookup_reversed_1
+    name: "Chill 1 aansluiting omgedraaid"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: oq_chill_hookup_reversed_2
+    name: "Chill 2 aansluiting omgedraaid"
+    device_class: problem
+    entity_category: diagnostic
   # A cooling Chill asks the heat pump(s) to carry its heat away (fed into the cooling
   # request via oq_cooling_external_support_request; all cooling protections apply).
   - platform: template
@@ -387,6 +399,10 @@ interval:
           // Per slot: when the unit last heated with its compressor on.
           static bool heated_seen[2] = {false, false};
           static uint32_t heated_ms[2] = {0, 0};
+          // Per slot: hookup check (inlet on the supply, outlet on the return); status only.
+          static oq_chill::HookupMemory hookup_memory[2];
+          // The loop's return: the water entering the first heat pump.
+          const float return_c = id(hp1_water_in_temp).state;
           uint8_t heating_units = 0;
           uint8_t active_heating_units = 0;
           uint8_t awaiting_commissioning = 0;
@@ -406,7 +422,7 @@ interval:
                   bool flow, bool fault, bool running, float water_out, float water_in, float reported,
                   esphome::text_sensor::TextSensor *command_out, esphome::sensor::Sensor *setpoint_out,
                   esphome::binary_sensor::BinarySensor *usable_out, esphome::text_sensor::TextSensor *blocked_out,
-                  esphome::sensor::Sensor *cmd_mode_out) {
+                  esphome::sensor::Sensor *cmd_mode_out, esphome::binary_sensor::BinarySensor *hookup_out) {
                 oq_chill::ChillInputs in;
                 in.support_enabled = support;
                 in.system_mode = mode;
@@ -418,6 +434,12 @@ interval:
                 in.now_ms = now_ms;
                 in.limit = limit_memory[slot];
                 in.water_settled = oq_chill::update_flow_settle(flow_settle[slot], link && flow, now_ms);
+                oq_chill::HookupInput hookup;
+                hookup.judge = link && in.water_settled && loop_memory.live;
+                hookup.supply_c = id(oq_system_supply_temp).state;
+                hookup.return_c = return_c;
+                hookup.water_in_c = water_in;
+                hookup_out->publish_state(oq_chill::update_hookup(hookup_memory[slot], hookup, now_ms));
                 in.loop_c = loop_c;
                 in.loop_live = loop_memory.live;
                 // Not commissioned yet: the unit stays off until the wizard finished.
@@ -490,7 +512,8 @@ interval:
                    id(oq_chill_flow_1).state, id(oq_chill_fault_1).state, id(oq_chill_running_1).state,
                    id(oq_chill_water_out_1).state, id(oq_chill_water_in_1).state,
                    id(oq_chill_reported_mode_1).state, id(oq_chill_command_1), id(oq_chill_command_setpoint_1),
-                   id(oq_chill_usable_1), id(oq_chill_blocked_1), id(oq_chill_cmd_mode_1));
+                   id(oq_chill_usable_1), id(oq_chill_blocked_1), id(oq_chill_cmd_mode_1),
+                   id(oq_chill_hookup_reversed_1));
           run_slot(1, manual_mode(id(oq_chill_manual_mode_2)), id(oq_chill_enabled_2).state,
                    id(oq_chill_commissioned_2).state, id(oq_chill_heat_assist_2).state,
                    id(oq_chill_setpoint_2).state,
@@ -498,7 +521,8 @@ interval:
                    id(oq_chill_flow_2).state, id(oq_chill_fault_2).state, id(oq_chill_running_2).state,
                    id(oq_chill_water_out_2).state, id(oq_chill_water_in_2).state,
                    id(oq_chill_reported_mode_2).state, id(oq_chill_command_2), id(oq_chill_command_setpoint_2),
-                   id(oq_chill_usable_2), id(oq_chill_blocked_2), id(oq_chill_cmd_mode_2));
+                   id(oq_chill_usable_2), id(oq_chill_blocked_2), id(oq_chill_cmd_mode_2),
+                   id(oq_chill_hookup_reversed_2));
 
           // Units waiting for commissioning are configured too (the web app shows the wizard
           // in the Chill tab); the coordination itself keeps them off.
