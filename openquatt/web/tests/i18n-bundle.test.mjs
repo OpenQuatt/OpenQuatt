@@ -35,7 +35,7 @@ async function buildCompactFixture() {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
       state.entities = { heatSourceAdvice: { value: code } };
       const status = { textContent: "" };
-      patchHeatSourceAdvice({ querySelector: () => status });
+      patchHeatSourceAdvice({ querySelector: (selector) => selector === "[data-oq-heat-source-advice]" ? status : null });
       return status.textContent;
     }
     export function readMeasurementArchive(locale, code) {

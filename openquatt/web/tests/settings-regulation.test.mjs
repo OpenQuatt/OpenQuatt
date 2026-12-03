@@ -95,8 +95,35 @@ test("Power House toont kostenadvies alleen als de firmware het ondersteunt", ()
   assert.ok(!SETTINGS_BACKUP_KEYS.includes("heatSourceAdvice"));
   const status = { textContent: "" };
   state.entities.heatSourceAdvice = { value: "boiler", state: "boiler" };
-  patchHeatSourceAdvice({ querySelector: () => status });
+  patchHeatSourceAdvice({ querySelector: (selector) => selector === "[data-oq-heat-source-advice]" ? status : null });
   assert.equal(status.textContent, "Gasketel");
+});
+
+test("Power House toont bij een dynamisch stroomtarief de opslag en de actuele prijs", () => {
+  setLocale("nl");
+  resetSettingsState({
+    heatSourceAdviceEnabled: { value: true },
+    heatSourceAdvice: { value: "waiting_tariff" },
+    heatSourceElectricitySource: { value: "Dynamic NL", options: ["Manual", "Dynamic NL"] },
+    heatSourceElectricityTariff: numberEntity(0.30, "EUR/kWh"),
+    heatSourceElectricityExtras: numberEntity(0.15, "EUR/kWh"),
+    heatSourceGasTariff: numberEntity(1.30, "EUR/m³"),
+  });
+  const markup = renderSettingsHeatingSection();
+  assert.match(markup, /Extra stroomkosten/);
+  assert.match(markup, /Huidig dynamisch stroomtarief/);
+  assert.match(markup, /Wacht op actueel stroomtarief/);
+  assert.doesNotMatch(markup, /Stroomtarief \(€\/kWh\)/);
+  const status = { textContent: "" };
+  const price = { textContent: "" };
+  const root = { querySelector: (selector) => selector === "[data-oq-heat-source-advice]" ? status : price };
+  patchHeatSourceAdvice(root);
+  assert.equal(price.textContent, "—");
+  state.entities.heatSourceDynamicElectricity = { value: -0.024 };
+  patchHeatSourceAdvice(root);
+  assert.equal(price.textContent, "-0,024 €/kWh");
+  assert.ok(SETTINGS_BACKUP_KEYS.includes("heatSourceElectricityExtras"));
+  assert.ok(!SETTINGS_BACKUP_KEYS.includes("heatSourceDynamicElectricity"));
 });
 
 test("Power House toont de instelbare koude referentie met Quatt-standaard", () => {

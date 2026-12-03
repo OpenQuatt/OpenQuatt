@@ -128,6 +128,7 @@ struct AdvisoryInputs {
   bool enabled, boiler_available, power_house, fresh, heat_demand;
   float requested_w, boiler_capacity_w;
   float electricity_eur_kwh, gas_eur_m3, expected_cop;
+  bool dynamic_electricity{false}, electricity_configured{true};
 };
 
 class Advisory {
@@ -136,9 +137,16 @@ class Advisory {
     if (!in.enabled) return clear_("disabled");
     if (!in.boiler_available) return clear_("no_boiler");
     if (!in.power_house) return clear_("power_house_required");
+    if (in.dynamic_electricity != dynamic_electricity_) {
+      dynamic_electricity_ = in.dynamic_electricity;
+      selector_.suspend();
+    }
     if (!in.fresh) return suspend_("waiting_prediction");
     if (!in.heat_demand) return suspend_("idle");
-    if (!(in.electricity_eur_kwh > 0) || !(in.gas_eur_m3 > 0)) return clear_("configure_tariffs");
+    if (!in.electricity_configured || !(in.gas_eur_m3 > 0) ||
+        (!in.dynamic_electricity && !(in.electricity_eur_kwh > 0)))
+      return clear_("configure_tariffs");
+    if (in.dynamic_electricity && !std::isfinite(in.electricity_eur_kwh)) return suspend_("waiting_tariff");
     if (!std::isfinite(in.expected_cop) || !std::isfinite(in.boiler_capacity_w) ||
         !(in.requested_w > 0 && in.requested_w <= in.boiler_capacity_w))
       return suspend_("waiting_prediction");
@@ -164,6 +172,7 @@ class Advisory {
   }
 
   Selector selector_;
+  bool dynamic_electricity_{false};
 };
 
 }  // namespace oq_heat_source_cost

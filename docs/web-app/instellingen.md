@@ -203,6 +203,19 @@ inclusief energiebelasting, btw en leveranciersopslag. Werk de bedragen bij als
 je contracttarief verandert. OpenQuatt rekent met 8,79 kWh nuttige ketelwarmte
 per m³ gas.
 
+Voor een Nederlands dynamisch stroomcontract kies je bij **Bron van het
+stroomtarief** de optie **Dynamisch (Nederland)**. Zolang kostenadvies aanstaat
+haalt OpenQuatt zelf de kwartierprijzen op. Vul bij **Extra stroomkosten** de
+energiebelasting en leveranciersopslag per kWh in, inclusief btw. OpenQuatt telt
+dit bedrag op bij de kale marktprijs inclusief 21% btw. Het gastarief voer je
+zelf in. Controleer het berekende stroomtarief aan de hand van je contract.
+
+Bij ontbrekende prijsgegevens wacht het advies tot er weer een tarief voor het
+huidige kwartier is. Bij een mislukte download kan een eerder opgehaald tarief
+nog meetellen zolang het kwartier loopt. De marktdata komen van Energy-Charts.info
+(Fraunhofer ISE) en Bundesnetzagentur | SMARD.de onder CC BY 4.0.
+[Energy-Charts API](https://api.energy-charts.info/) · [SMARD](https://www.smard.de/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
 OpenQuatt geeft advies zodra beide bronnen de actuele warmtevraag volgens de
 inschatting kunnen dekken. Het advies wacht bij onder meer ontdooien,
 ontbrekende meetgegevens of een nog niet ingevuld tarief. Een prijsvoordeel

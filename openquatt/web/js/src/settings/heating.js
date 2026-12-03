@@ -745,6 +745,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
     no_boiler: "heatSourceAdvice.states.no_boiler",
     power_house_required: "heatSourceAdvice.states.power_house_required",
     waiting_prediction: "heatSourceAdvice.states.waiting_prediction",
+    waiting_tariff: "heatSourceAdvice.states.waiting_tariff",
     idle: "heatSourceAdvice.states.idle",
     configure_tariffs: "heatSourceAdvice.states.configure_tariffs",
     checking: "heatSourceAdvice.states.checking",
@@ -758,15 +759,26 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
       ? heatSourceAdviceLabels[advice] : "common.unknown");
   }
 
+  function dynamicElectricityPrice() {
+    const price = parseLooseNumber(getEntityValue("heatSourceDynamicElectricity"));
+    return Number.isFinite(price) ? `${formatNumber(price, { maximumFractionDigits: 3 })} €/kWh` : "—";
+  }
+
   export function patchHeatSourceAdvice(root) {
     const status = root.querySelector("[data-oq-heat-source-advice]");
     if (!status) return;
     const label = heatSourceAdviceLabel();
     if (status.textContent !== label) status.textContent = label;
+    const price = root.querySelector("[data-oq-dynamic-electricity-price]");
+    if (price) {
+      const current = dynamicElectricityPrice();
+      if (price.textContent !== current) price.textContent = current;
+    }
   }
 
   function renderHeatSourceAdvice() {
     if (!hasEntity("heatSourceAdviceEnabled")) return "";
+    const dynamic = getEntityValue("heatSourceElectricitySource") === "Dynamic NL";
     return `
       <div class="oq-settings-subpanel">
         <div class="oq-settings-subpanel-head">
@@ -777,8 +789,12 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
           ${renderSettingsSwitchField("heatSourceAdviceEnabled", t("heatSourceAdvice.enable"), t("heatSourceAdvice.enableCopy"))}
           ${renderSettingsFieldCard("heatSourceAdvice", t("heatSourceAdvice.status"), "",
               `<div class="oq-settings-static-value" data-oq-heat-source-advice>${escapeHtml(heatSourceAdviceLabel())}</div>`)}
-          ${renderSettingsNumberField("heatSourceElectricityTariff", t("heatSourceAdvice.electricity"), t("heatSourceAdvice.tariffCopy"))}
+          ${renderSettingsSelectField("heatSourceElectricitySource", t("heatSourceAdvice.electricitySource"), t("heatSourceAdvice.electricitySourceCopy"))}
+          ${dynamic ? renderSettingsNumberField("heatSourceElectricityExtras", t("heatSourceAdvice.electricityExtras"), t("heatSourceAdvice.electricityExtrasCopy"))
+            : renderSettingsNumberField("heatSourceElectricityTariff", t("heatSourceAdvice.electricity"), t("heatSourceAdvice.tariffCopy"))}
           ${renderSettingsNumberField("heatSourceGasTariff", t("heatSourceAdvice.gas"), t("heatSourceAdvice.tariffCopy"))}
+          ${dynamic ? renderSettingsFieldCard("heatSourceDynamicElectricity", t("heatSourceAdvice.currentElectricity"), t("heatSourceAdvice.marketSource"),
+              `<div class="oq-settings-static-value" data-oq-dynamic-electricity-price>${escapeHtml(dynamicElectricityPrice())}</div>`) : ""}
         </div>
       </div>`;
   }

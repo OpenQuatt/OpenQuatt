@@ -72,4 +72,26 @@ int main() {
   in.enabled = true;
   in.heat_demand = false;
   assert(advisory.update(in) == "idle"sv);
+
+  Advisory dynamic;
+  in.heat_demand = true;
+  in.dynamic_electricity = true;
+  in.electricity_eur_kwh = NAN;
+  assert(dynamic.update(in) == "waiting_tariff"sv);
+  in.electricity_configured = false;
+  assert(dynamic.update(in) == "configure_tariffs"sv);
+  in.electricity_configured = true;
+  in.electricity_eur_kwh = 0;
+  assert(dynamic.update(in) == "heat_pump"sv);
+  in.electricity_eur_kwh = -0.02f;
+  assert(dynamic.update(in) == "heat_pump"sv);
+  in.electricity_eur_kwh = 1.0f;
+  assert(dynamic.update(in) == "checking"sv);
+  for (int tick = 0; tick < 95; ++tick) {
+    in.now_ms += 5000;
+    assert(dynamic.update(in) == "checking"sv);
+  }
+  in.now_ms += 5000;
+  in.dynamic_electricity = false;
+  assert(dynamic.update(in) == "checking"sv);  // Manual prices get a new confirmation window.
 }

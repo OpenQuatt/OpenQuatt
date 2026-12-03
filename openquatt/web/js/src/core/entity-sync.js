@@ -289,6 +289,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       ...WARMUP_STATE_KEYS,
       ...HEAT_SOURCE_ADVICE_SETTINGS,
       "heatSourceAdvice",
+      "heatSourceDynamicElectricity",
       "strategy",
       "maxWater",
       ...POWER_HOUSE_KEYS,
