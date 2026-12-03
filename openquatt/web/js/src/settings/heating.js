@@ -1,6 +1,6 @@
 import { renderFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
 import { renderTariffBackfill } from "../features/energy-history-backfill.js";
-import { getEntityNumericValue, hasEntity } from "../core/app-shared.js";
+import { getEntityNumericValue, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { STRATEGY_OPTION_CURVE, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
 import { isCurveMode, isDeltaTFlowMode, isManualFlowMode } from "../core/domain-helpers.js";
 import { getCurveFallbackSuggestion, getEntityValue, parseLooseNumber } from "../core/entity-store.js";
@@ -840,6 +840,11 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
       t("settingsHeating.sectionCopy"),
       `
         ${renderStrategySelectionFields()}
+        ${hasEntity("boilerOnlyEnabled") && isEntityActive("auxHeatSourcePresent") ? `
+          <div class="oq-settings-grid">
+            ${renderSettingsSwitchField("boilerOnlyEnabled", t("settingsHeating.boilerOnlyTitle"), t("settingsHeating.boilerOnlyCopy"))}
+          </div>
+        ` : ""}
         ${renderHeatingStrategyExplainCards()}
         ${renderHeatingEnableStrategyAdvice()}
         ${strategyContent}

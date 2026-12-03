@@ -77,6 +77,8 @@ Alleen op de Heatpump Controller Q-edition. Bij `Hulprelais (R2)` kies je wat R2
 
 ### Verwarmen
 
+Zet **Alleen cv-ketel** aan om bij warmtevraag tijdelijk de aangesloten cv-ketel te gebruiken. OpenQuatt wacht op bevestigde stilstand van alle warmtepompen en controleert flow, aanvoertemperatuur en ketelaansturing. Zet de keuze uit om de normale verwarmingsregeling te hervatten. Bij een herstart schakelt deze keuze uit. Voor een relaisgestuurde ketel is een lokale aanvoersensor achter de ketel vereist.
+
 Hier kies en verfijn je de verwarmingsstrategie:
 
 - `Power House`;

@@ -1406,6 +1406,8 @@ export default {
     },
   },
   settingsHeating: {
+    boilerOnlyTitle: "Alleen cv-ketel",
+    boilerOnlyCopy: "Verwarm bij warmtevraag tijdelijk met de cv-ketel. OpenQuatt wacht tot de warmtepompen stilstaan. Na een herstart is deze keuze uit.",
     simpleTitle: "Stooklijn instellen",
     simpleCopy: "Vorm met de schuiven een basislijn. Verfijn daarna de zes punten in dezelfde grafiek.",
     simpleSlope: "Helling",
@@ -3902,6 +3904,7 @@ export default {
     curCoolingCopy: "Er is koelvraag en dauwpuntbewaking geeft koeling vrij. Het systeem blijft marge en waterflow bewaken.",
     curCoolingExpect: "Koeling blijft actief tot de kamertemperatuur richting setpoint zakt of bescherming ingrijpt.",
     curCoolingSince: "Koelen",
+    curBoilerOnlyCopy: "OpenQuatt gebruikt de cv-ketel voor ruimteverwarming zolang er warmtevraag is.",
     curFallbackOnTitle: "Ketelfallback actief",
     curFallbackOffTitle: "Ketelfallbackrol niet actief",
     curFallbackOnCopy: "Geen warmtepomp is inzetbaar; de CV-ketel krijgt in CM4 de verwarmingsopdracht.",

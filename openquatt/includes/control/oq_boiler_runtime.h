@@ -96,29 +96,32 @@ class Runtime {
     if (transport_settled) id(oq_boiler_transport_settle_required) = false;
 
     auto command = command_();
+    const bool boiler_only_command = command.source == oq_boiler::COMMAND_SOURCE_BOILER_ONLY;
+    const bool heating_allowed = id(heating_enable_valid).has_state() && id(heating_enable_valid).state &&
+                                 id(heating_enable_selected).has_state() && id(heating_enable_selected).state;
+    if (boiler_only_command) command.demand_present &= heating_allowed && id(oq_strategy_heat_request_active);
     const bool fixed_power_r1 = config.relay_power_house_on_off && !opentherm_selected &&
                                 command.source == oq_boiler::COMMAND_SOURCE_POWER_HOUSE;
     if (fixed_power_r1) {
       // An earlier Power House request can outlive revocation of permission.
-      const bool heating_allowed = id(heating_enable_valid).has_state() && id(heating_enable_valid).state &&
-                                   id(heating_enable_selected).has_state() && id(heating_enable_selected).state;
       const auto relay_power =
           oq_boiler::evaluate_fixed_relay_power(command.requested_power_w, id(oq_cm3_deficit_on_w).state,
                                                 id(oq_cm3_deficit_off_w).state, id(oq_boiler_output_request));
       command.demand_present &= heating_allowed && relay_power.valid;
       command.heat_request &= relay_power.heat_requested;
     }
-    // The fixed-output heater needs a live measurement after the heater.
+    const bool needs_local_supply = fixed_power_r1 || (boiler_only_command && !opentherm_selected);
+    // Relay regulation needs a live measurement after the heater.
     // An outdoor-unit outlet fallback cannot measure the heat it adds.
     const bool supply_valid =
         isfinite(supply_c) &&
-        (!fixed_power_r1 ||
+        (!needs_local_supply ||
          (id(water_supply_source).current_option() == "Local" && id(oq_water_supply_temp_current_source_ready) &&
           !id(oq_water_supply_temp_selected_hold_active) && !id(oq_water_supply_temp_fallback_runtime_active)));
     // Also check the current sample: the independent temperature guard can
     // still reflect the previous sample when a local sensor recovers.
     const bool boiler_inhibit = id(oq_water_temp_boiler_inhibit_active) ||
-                                (fixed_power_r1 && supply_valid && supply_c >= maximum_water_temperature_());
+                                (needs_local_supply && supply_valid && supply_c >= maximum_water_temperature_());
     const float target_c = command.target_temperature_c;
     const float flow_lph = id(flow_rate_selected).state;
     const bool flow_valid = isfinite(flow_lph);
@@ -128,7 +131,9 @@ class Runtime {
     // STOP_UNCONFIRMED after a confirmed link-loss timeout passes. Both call
     // sites must stay in sync so CM4 selection and the physical boiler output
     // cannot disagree.
-    const bool fallback_outputs_safe = id(oq_incident_manager).all_fallback_output_gates_clear();
+    const bool fallback_outputs_safe = boiler_only_command
+                                           ? id(oq_incident_manager).all_confirmed_stopped_for_boiler_only(now_ms)
+                                           : id(oq_incident_manager).all_fallback_output_gates_clear();
     const auto thermal = start_thermal_decision_(command, opentherm_selected, supply_c, target_c, now_ms, config);
     publish_start_thermal_decision_(thermal, command, supply_c, target_c);
 
@@ -168,6 +173,7 @@ class Runtime {
         id(oq_boiler_output_last_change_ms),
         minimum_on_ms,
         minimum_off_ms,
+        id(oq_enabled).state && id(oq_boiler_only_enabled).state && id(oq_boiler_only_active),
     };
     auto decision = oq_boiler::evaluate(command, input);
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
@@ -316,6 +322,7 @@ class Runtime {
       if (decision.output_active) {
         const char* context = role == oq_boiler::BoilerRole::COMMISSIONING_CM100 ? "CM100 commissioning task"
                               : role == oq_boiler::BoilerRole::FALLBACK_CM4      ? "CM4 fallback"
+                              : role == oq_boiler::BoilerRole::SELECTED_CM4      ? "CM4 boiler only"
                                                                                  : "CM3";
         ESP_LOGI("quatt.boiler", "Boiler enabled: %s and safety guards clear", context);
       } else if (id(oq_water_temp_hard_trip_active)) {
@@ -342,6 +349,7 @@ class Runtime {
 
   static void emit_role_start_(oq_boiler::BoilerRole role, bool continuous, int control_mode, float supply_c,
                                bool supply_valid) {
+    if (role == oq_boiler::BoilerRole::SELECTED_CM4) return;
     const bool fallback = role == oq_boiler::BoilerRole::FALLBACK_CM4;
     id(oq_decision_log)
         .emit(fallback ? openquatt_decision_log::EVENT_BOILER_FALLBACK_START
@@ -356,6 +364,7 @@ class Runtime {
 
   static void emit_role_stop_(oq_boiler::BoilerRole role, bool continuous, int control_mode, float supply_c,
                               bool supply_valid, bool fallback_outputs_safe, oq_boiler::BoilerLogReason guard_reason) {
+    if (role == oq_boiler::BoilerRole::SELECTED_CM4) return;
     const bool fallback = role == oq_boiler::BoilerRole::FALLBACK_CM4;
     const auto stop_log = oq_boiler::classify_boiler_stop_log(
         {role, continuous, control_mode, id(oq_strategy_heat_request_active),

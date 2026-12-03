@@ -121,6 +121,7 @@
     ["heatSourceConfirmationTime", DOMAIN_NUMBER, "Heat source advice confirmation time"],
     ["heatSourceMinimumTime", DOMAIN_NUMBER, "Heat source advice minimum time"],
     ["heatSourceAdvice", DOMAIN_TEXT_SENSOR, "Heat source advice"],
+    ["boilerOnlyEnabled", DOMAIN_SWITCH, "Boiler only heating"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
     ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
     ["boilerFaultFallbackEnabled", DOMAIN_SWITCH, "Boiler fallback on heat-pump fault"],

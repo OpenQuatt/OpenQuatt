@@ -56,6 +56,7 @@ struct FallbackInputs {
   bool frost_active = false;
   bool commissioning_active = false;
   bool override_active = false;
+  bool boiler_only_selected = false;
 };
 
 struct FallbackDecision {
@@ -79,12 +80,10 @@ inline FallbackBlockReason first_cm4_block_reason(const FallbackInputs& inputs) 
   }
   if (!inputs.heating_demand) return FallbackBlockReason::NO_HEATING_DEMAND;
   if (!inputs.fallback_enabled) return FallbackBlockReason::FALLBACK_DISABLED;
-  if (inputs.available_hp_count > 0) return FallbackBlockReason::HP_AVAILABLE;
-  if (!inputs.hp_availability_complete) {
-    return FallbackBlockReason::HP_AVAILABILITY_UNKNOWN;
-  }
-  if (!inputs.confirmed_fallback_cause) {
-    return FallbackBlockReason::NO_CONFIRMED_FALLBACK_CAUSE;
+  if (!inputs.boiler_only_selected) {
+    if (inputs.available_hp_count > 0) return FallbackBlockReason::HP_AVAILABLE;
+    if (!inputs.hp_availability_complete) return FallbackBlockReason::HP_AVAILABILITY_UNKNOWN;
+    if (!inputs.confirmed_fallback_cause) return FallbackBlockReason::NO_CONFIRMED_FALLBACK_CAUSE;
   }
   if (!inputs.hp_output_state_safe) {
     return FallbackBlockReason::HP_OUTPUT_STATE_UNSAFE;

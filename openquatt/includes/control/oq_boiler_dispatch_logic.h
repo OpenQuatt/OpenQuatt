@@ -39,6 +39,7 @@ struct Inputs {
   bool commissioning_heat_request = false;
   uint32_t commissioning_updated_ms = 0;
   float commissioning_target_c = NAN;
+  bool boiler_only_active = false;
 };
 
 inline float bounded_maximum_water_temperature(float configured_c) {
@@ -124,7 +125,27 @@ inline oq_boiler::BoilerCommand dispatch(const Inputs& in, const Config& config 
     command.heat_request = in.heat_request;
     command.requested_power_w = in.rated_boiler_power_w;
     command.target_temperature_c = in.maximum_water_temperature_c;
-    command.source = oq_boiler::COMMAND_SOURCE_FALLBACK;
+    command.source = in.boiler_only_active ? oq_boiler::COMMAND_SOURCE_BOILER_ONLY : oq_boiler::COMMAND_SOURCE_FALLBACK;
+    if (in.boiler_only_active) {
+      command.updated_at_ms = in.strategy_updated_ms;
+      command.valid = isfinite(in.maximum_water_temperature_c) && in.strategy_updated_ms != 0U &&
+                      in.strategy_output_source == in.strategy && (in.strategy == 2 || in.strategy == 3);
+      if (in.strategy == 2) {
+        command.valid = command.valid &&
+                        oq_boiler::strategy_output_is_current(in.strategy_output_valid, in.strategy_output_source,
+                                                              in.strategy, in.strategy_updated_ms) &&
+                        isfinite(in.strategy_supply_target_c);
+        if (command.valid) {
+          command.target_temperature_c = fminf(in.strategy_supply_target_c, in.maximum_water_temperature_c);
+        }
+      } else if (command.valid && command.heat_request) {
+        const auto target = oq_boiler::target_from_power(in.strategy_requested_power_w, in.rated_boiler_power_w,
+                                                         in.boiler_inlet_c, in.flow_lph, config.water_cp_j_per_kgk,
+                                                         supply_hold_target_ceiling(in.maximum_water_temperature_c));
+        command.target_temperature_c = target.target_temperature_c;
+        command.requested_power_w = target.requested_power_w;
+      }
+    }
     return command;
   }
 

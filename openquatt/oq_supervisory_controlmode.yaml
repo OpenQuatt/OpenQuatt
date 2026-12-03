@@ -128,6 +128,10 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
+  - id: oq_boiler_only_active
+    type: bool
+    restore_value: false
+    initial_value: 'false'
   # Optional defrost assist: CM3 ownership and the supply reference to hold.
   - id: oq_defrost_assist_active
     type: bool
@@ -294,6 +298,7 @@ switch:
     on_turn_off:
       # Physical absence is the top-level fail-closed gate. Revoke every use
       # permissions and make the selected boiler transport dormant.
+      - switch.turn_off: oq_boiler_only_enabled
       - switch.turn_off: oq_boiler_assist_enabled
       - switch.turn_off: oq_defrost_boiler_support_enabled
       - switch.turn_off: oq_boiler_fault_fallback_enabled
@@ -302,6 +307,21 @@ switch:
     on_turn_on:
       - lambda: |-
           ${oq_aux_heat_source_presence_extra}
+
+  - platform: template
+    id: oq_boiler_only_enabled
+    name: "Boiler only heating"
+    icon: mdi:water-boiler
+    restore_mode: ALWAYS_OFF
+    optimistic: true
+    entity_category: config
+    on_turn_on:
+      - if:
+          condition:
+            lambda: |-
+              return !id(oq_aux_heat_source_present).state;
+          then:
+            - switch.turn_off: oq_boiler_only_enabled
 
   - platform: template
     id: oq_boiler_assist_enabled
