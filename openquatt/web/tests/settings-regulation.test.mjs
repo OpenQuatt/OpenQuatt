@@ -101,6 +101,24 @@ test("Power House toont kostenadvies alleen als de firmware het ondersteunt", ()
   assert.equal(status.textContent, "Gasketel");
 });
 
+test("ketelselectie vereist een aangesloten warmtebron en blijft buiten de back-up", () => {
+  setLocale("nl");
+  const controls = {
+    boilerOnlyEnabled: { value: false, state: "OFF" },
+    heatSourceAdviceEnabled: { value: true },
+    heatSourceOptimizationEnabled: { value: false },
+  };
+  resetSettingsState({ ...controls, auxHeatSourcePresent: { state: "OFF" } });
+  assert.doesNotMatch(renderSettingsHeatingSection(), /Alleen cv-ketel|Automatisch omschakelen op tarieven/);
+  resetSettingsState({ ...controls, auxHeatSourcePresent: { state: "ON" } });
+  const markup = renderSettingsHeatingSection();
+  assert.match(markup, /data-control-key="boilerOnlyEnabled"/);
+  assert.match(markup, /data-control-key="heatSourceOptimizationEnabled"/);
+  assert.ok(getSettingsGroupHydrationKeys("heating").includes("boilerOnlyEnabled"));
+  assert.ok(!SETTINGS_BACKUP_KEYS.includes("boilerOnlyEnabled"));
+  assert.ok(!SETTINGS_BACKUP_KEYS.includes("heatSourceOptimizationEnabled"));
+});
+
 test("Power House toont beide adviesduren in minuten en neemt ze op in de back-up", () => {
   setLocale("nl");
   const bounds = { min_value: 1, max_value: 120, step: 1 };

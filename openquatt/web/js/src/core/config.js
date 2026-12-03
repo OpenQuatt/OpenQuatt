@@ -112,6 +112,7 @@
     ["strategy", DOMAIN_SELECT, "Heating Control Mode", false],
     ["openquattEnabled", DOMAIN_SWITCH, "OpenQuatt Enabled"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
+    ["heatSourceOptimizationEnabled", DOMAIN_SWITCH, "Heating tariff optimization"],
     ["heatSourceAdviceEnabled", DOMAIN_SWITCH, "Heat source advice enabled"],
     ["heatSourceElectricitySource", DOMAIN_SELECT, "Heat source electricity tariff source"],
     ["heatSourceElectricityTariff", DOMAIN_NUMBER, "Heat source electricity tariff"],

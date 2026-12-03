@@ -186,4 +186,94 @@ class Advisory {
   bool dynamic_electricity_{false};
 };
 
+// Separate from advice: this timer follows an actual source handover.
+class AutomaticSelection {
+ public:
+  bool update(const AdvisoryInputs& in, bool allow_control, bool boiler_mode, bool boiler_output_active,
+              uint64_t model_grace_ms, uint64_t stop_grace_ms, const Config& config = {}) {
+    if (!allow_control || !in.enabled || !in.boiler_available || !in.power_house || !in.fresh || !in.heat_demand ||
+        !in.electricity_configured || !std::isfinite(in.electricity_eur_kwh) ||
+        (!in.dynamic_electricity && in.electricity_eur_kwh <= 0.0f) || !std::isfinite(in.gas_eur_m3) ||
+        in.gas_eur_m3 <= 0.0f || !std::isfinite(in.boiler_capacity_w) ||
+        !(in.requested_w > 0.0f && in.requested_w <= in.boiler_capacity_w)) {
+      return withdraw_(in.now_ms, config.residence_ms);
+    }
+    if (in.now_ms < last_update_ms_) {
+      *this = {};
+    } else if ((last_update_ms_ && in.now_ms - last_update_ms_ > config.maximum_sample_gap_ms) ||
+               in.dynamic_electricity != dynamic_electricity_) {
+      withdraw_(in.now_ms, config.residence_ms);
+    }
+    last_update_ms_ = in.now_ms;
+    dynamic_electricity_ = in.dynamic_electricity;
+
+    if (requested_boiler_ && boiler_mode) {
+      if (!boiler_mode_seen_) {
+        boiler_mode_entered_ms_ = in.now_ms;
+        last_handover_ms_ = in.now_ms;
+      }
+      boiler_mode_seen_ = true;
+      if (boiler_output_active) {
+        selector_.confirm_source(Source::BOILER, in.now_ms);
+        established_ = true;
+      }
+      if (established_) last_handover_ms_ = in.now_ms;
+    }
+    const uint64_t handover_grace_ms = boiler_mode_seen_ ? model_grace_ms : stop_grace_ms;
+    if (requested_boiler_ && in.now_ms - last_handover_ms_ >= handover_grace_ms) {
+      // A blocked handover must restore heat pump control and give it a full
+      // residence window before making another boiler request.
+      return withdraw_(in.now_ms, config.residence_ms);
+    }
+    if (!requested_boiler_) {
+      if (boiler_mode || in.now_ms < retry_after_ms_) return false;
+      boiler_mode_seen_ = established_ = false;
+      boiler_mode_entered_ms_ = 0;
+      selector_.confirm_source(Source::HEAT_PUMP, in.now_ms);
+    }
+
+    if (!std::isfinite(in.expected_cop) || in.expected_cop <= 0.0f) {
+      selector_.suspend();
+      // A voluntary stop briefly removes the compressor as a model candidate.
+      // Hold the selection through that gap while all other inputs stay valid.
+      if (requested_boiler_ && in.now_ms - std::max(last_model_ms_, boiler_mode_entered_ms_) >= handover_grace_ms) {
+        return withdraw_(in.now_ms, config.residence_ms);
+      }
+      return requested_boiler_;
+    }
+    last_model_ms_ = in.now_ms;
+    const auto decision =
+        selector_.evaluate({in.now_ms, in.electricity_eur_kwh, in.gas_eur_m3, in.expected_cop}, config);
+    if (decision.reason == Reason::PRICE) {
+      if (!requested_boiler_ && decision.preferred == Source::BOILER) last_handover_ms_ = in.now_ms;
+      requested_boiler_ = decision.preferred == Source::BOILER;
+    } else if (requested_boiler_ && decision.reason == Reason::HOLD && !established_ &&
+               decision.preferred == Source::HEAT_PUMP) {
+      return withdraw_(in.now_ms, config.residence_ms);
+    }
+    return requested_boiler_;
+  }
+
+ private:
+  bool withdraw_(uint64_t now_ms, uint64_t residence_ms) {
+    uint64_t retry_after = now_ms < last_update_ms_ ? 0 : retry_after_ms_;
+    if (requested_boiler_ || established_) retry_after = std::max(retry_after, now_ms + residence_ms);
+    *this = {};
+    retry_after_ms_ = retry_after;
+    last_update_ms_ = now_ms;
+    return false;
+  }
+
+  Selector selector_;
+  uint64_t last_update_ms_{0};
+  uint64_t last_model_ms_{0};
+  uint64_t last_handover_ms_{0};
+  uint64_t boiler_mode_entered_ms_{0};
+  uint64_t retry_after_ms_{0};
+  bool requested_boiler_{false};
+  bool boiler_mode_seen_{false};
+  bool established_{false};
+  bool dynamic_electricity_{false};
+};
+
 }  // namespace oq_heat_source_cost

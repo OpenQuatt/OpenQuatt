@@ -77,6 +77,8 @@ Alleen op de Heatpump Controller Q-edition. Bij `Hulprelais (R2)` kies je wat R2
 
 ### Verwarmen
 
+Met Power House kun je onder **Kostenadvies** ook **Automatisch omschakelen op tarieven** aanzetten. OpenQuatt vergelijkt de kosten per kWh warmte met de verwachte COP. De ingestelde bevestigingstijd en minimale tijd per bron voorkomen omschakelen bij korte prijs- of COP-schommelingen. Zonder bruikbaar tarief volgt OpenQuatt de normale verwarmingsregeling. **Alleen cv-ketel** heeft voorrang op tariefsturing. Automatisch omschakelen staat na een herstart uit.
+
 Zet **Alleen cv-ketel** aan om bij warmtevraag tijdelijk de aangesloten cv-ketel te gebruiken. OpenQuatt wacht op bevestigde stilstand van alle warmtepompen en controleert flow, aanvoertemperatuur en ketelaansturing. Zet de keuze uit om de normale verwarmingsregeling te hervatten. Bij een herstart schakelt deze keuze uit. Voor een relaisgestuurde ketel is een lokale aanvoersensor achter de ketel vereist.
 
 Hier kies en verfijn je de verwarmingsstrategie:

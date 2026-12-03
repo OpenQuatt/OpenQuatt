@@ -15,6 +15,7 @@
 #include "../sources/oq_source_receipt_runtime.h"
 #include "oq_boiler_defrost_assist_logic.h"
 #include "oq_boiler_dispatch_logic.h"
+#include "oq_boiler_only_runtime.h"
 #include "oq_cold_start_probe.h"
 #include "oq_compressor_frequency_runtime.h"
 #include "oq_control_mode_log_logic.h"
@@ -194,8 +195,7 @@ class Runtime {
     const char* cur_cm_state = id(oq_control_mode).state.c_str();
     const bool in_cm2 = strcmp(cur_cm_state, "CM2") == 0;
     const bool openquatt_enabled = id(oq_enabled).state;
-    const bool boiler_only_selected =
-        openquatt_enabled && id(oq_aux_heat_source_present).state && id(oq_boiler_only_enabled).state;
+    const bool boiler_only_selected = oq_boiler_only_runtime::requested(now_ms);
     const int strategy_active_code = id(oq_strategy_active_code);
     const bool heating_strategy_active = (strategy_active_code == 2 || strategy_active_code == 3);
     const bool heating_req_raw = heating_strategy_active && id(oq_strategy_heat_request_active);

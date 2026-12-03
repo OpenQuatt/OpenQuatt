@@ -1366,6 +1366,8 @@ export default {
     estimated: "Estimated using a fixed tariff",
   },
   heatSourceAdvice: {
+    optimize: "Switch automatically based on tariffs",
+    optimizeCopy: "Use tariffs and the expected COP to switch when heating is needed. Also enable cost advice. Automatic switching is off after restart.",
     title: "Heating cost advice",
     copy: "Compare the expected costs of heating with the heat pump or gas boiler.",
     enable: "Show cost advice",

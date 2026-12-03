@@ -789,6 +789,8 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
         </div>
         <div class="oq-settings-grid">
           ${renderSettingsSwitchField("heatSourceAdviceEnabled", t("heatSourceAdvice.enable"), t("heatSourceAdvice.enableCopy"))}
+          ${hasEntity("heatSourceOptimizationEnabled") && isEntityActive("auxHeatSourcePresent")
+            ? renderSettingsSwitchField("heatSourceOptimizationEnabled", t("heatSourceAdvice.optimize"), t("heatSourceAdvice.optimizeCopy")) : ""}
           ${renderSettingsFieldCard("heatSourceAdvice", t("heatSourceAdvice.status"), "",
               `<div class="oq-settings-static-value" data-oq-heat-source-advice>${escapeHtml(heatSourceAdviceLabel())}</div>`)}
           ${renderSettingsSelectField("heatSourceElectricitySource", t("heatSourceAdvice.electricitySource"), t("heatSourceAdvice.electricitySourceCopy"))}

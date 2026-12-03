@@ -1366,6 +1366,8 @@ export default {
     estimated: "Geschat met vast tarief",
   },
   heatSourceAdvice: {
+    optimize: "Automatisch omschakelen op tarieven",
+    optimizeCopy: "Laat OpenQuatt bij warmtevraag omschakelen op basis van de tarieven en verwachte COP. Zet ook kostenadvies aan. Na herstart staat automatisch omschakelen uit.",
     title: "Kostenadvies voor verwarmen",
     copy: "Vergelijk de verwachte kosten van verwarmen met de warmtepomp of gasketel.",
     enable: "Kostenadvies tonen",

@@ -144,8 +144,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // History cost cards and weighted electricity price: +794 B raw versus 134e0dd9.
     // Archive fixed tariffs action and displayed estimates: +7,199 B raw / +2,598 B gzip versus 1772ef53.
     // The full tariffs series reaches 466,830 B gzip, above the regular allowance from dev's 458,424 B.
-    raw: 1_630_445,
-    gzipBaselineCeiling: 466_930,
+    // Manual and tariff-based boiler selection add 459 B gzip (Node 24.14.1).
+    raw: 1_631_610,
+    gzipBaselineCeiling: 467_377,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "oq_boiler_control_logic.h"
+#include "oq_boiler_only_runtime.h"
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
 #include "../boiler/oq_otb_connection_state.h"
 #include "../boiler/oq_otb_telemetry.h"
@@ -173,7 +174,7 @@ class Runtime {
         id(oq_boiler_output_last_change_ms),
         minimum_on_ms,
         minimum_off_ms,
-        id(oq_enabled).state && id(oq_boiler_only_enabled).state && id(oq_boiler_only_active),
+        id(oq_boiler_only_active) && oq_boiler_only_runtime::requested(now_ms),
     };
     auto decision = oq_boiler::evaluate(command, input);
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q

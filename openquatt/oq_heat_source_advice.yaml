@@ -1,8 +1,8 @@
 # ==============================================================================
 # OpenQuatt – Heat Source Price Advice
 # ==============================================================================
-# Reads a steady Power House prediction and local contract rates. The result
-# is diagnostic only and never feeds the supervisory or actuator requests.
+# Reads the Power House prediction and contract rates. Opt-in tariff control
+# submits a source preference to the existing supervised boiler-only path.
 
 esphome:
   on_boot:
@@ -29,7 +29,26 @@ globals:
     restore_value: false
     initial_value: 'NAN'
 
+  - id: oq_heat_source_auto_boiler_request
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: oq_heat_source_auto_updated_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
 switch:
+  - platform: template
+    id: oq_heat_source_optimization_enabled
+    name: "Heating tariff optimization"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    entity_category: config
+    on_turn_off:
+      - lambda: |-
+          id(oq_heat_source_auto_boiler_request) = false;
+
   - platform: template
     id: oq_heat_source_advice_enabled
     name: "Heat source advice enabled"
@@ -149,6 +168,7 @@ interval:
     then:
       - lambda: |-
           static oq_heat_source_cost::Advisory advisory;
+          static oq_heat_source_cost::AutomaticSelection optimization;
           // Use only current data from the Power House strategy on the main loop.
           const uint32_t now_ms = millis();
           const bool enabled = id(oq_heat_source_advice_enabled).state;
@@ -167,18 +187,34 @@ interval:
             id(oq_heat_source_dynamic_electricity_price).publish_state(dynamic_price);
           const bool power_house = id(oq_strategy_active_code) == 3;
           const uint32_t updated_ms = id(oq_strategy_output_updated_ms);
-          const bool fresh = power_house && id(oq_strategy_output_valid) && !paused &&
-              id(oq_strategy_output_source_code) == 3 && updated_ms != 0 &&
+          const bool fresh = power_house && !paused && id(oq_strategy_output_source_code) == 3 && updated_ms != 0 &&
               now_ms - updated_ms <= (${oq_heat_loop_powerhouse_s} * 1000UL) + 15000U;
           const bool boiler_available = id(oq_aux_heat_source_present).state && id(oq_boiler_connection).has_state() &&
               !id(oq_boiler_connection_mismatch_state) &&
               (id(oq_boiler_connection).current_option() != "OpenTherm" || id(oq_otb_link_available_state));
           const auto timing = oq_heat_source_cost::timing_config(id(oq_heat_source_advice_confirmation_min).state,
                                                                   id(oq_heat_source_advice_residence_min).state);
-          const char* status = advisory.update(
-              {oq_sources::monotonic_ms(), enabled, boiler_available, power_house, fresh,
-               id(oq_strategy_heat_request_active), id(oq_strategy_requested_power_w), id(oq_boiler_rated_heat_power).state,
-               dynamic ? dynamic_price : id(oq_heat_source_electricity_eur_kwh).state,
-               id(oq_heat_source_gas_eur_m3).state, id(oq_heat_source_model_cop), dynamic, !dynamic || extras > 0.0f},
-              timing);
+          const bool local_supply = id(water_supply_source).current_option() == "Local" &&
+              id(oq_water_supply_temp_current_source_ready) && !id(oq_water_supply_temp_selected_hold_active) &&
+              !id(oq_water_supply_temp_fallback_runtime_active);
+          const bool open_therm = id(oq_boiler_connection).current_option() == "OpenTherm";
+          const bool allow_control = id(oq_heat_source_optimization_enabled).state &&
+              !id(oq_boiler_only_enabled).state && id(oq_enabled).state && !id(oq_boiler_runtime_pause_state) &&
+              (open_therm || local_supply) && !id(oq_water_temp_hard_trip_active) &&
+              !id(oq_lowflow_fault_active) && !id(oq_commissioning_active) && !id(oq_commissioning_request_pending);
+          oq_heat_source_cost::AdvisoryInputs inputs{
+              oq_sources::monotonic_ms(), enabled, boiler_available, power_house, fresh,
+              id(oq_strategy_heat_request_active), id(oq_strategy_requested_power_w), id(oq_boiler_rated_heat_power).state,
+              dynamic ? dynamic_price : id(oq_heat_source_electricity_eur_kwh).state,
+              id(oq_heat_source_gas_eur_m3).state, id(oq_heat_source_model_cop), dynamic, !dynamic || extras > 0.0f};
+          const uint64_t model_grace_ms = (${oq_hp_min_off_s} + 2UL * ${oq_heat_loop_powerhouse_s}) * 1000ULL;
+          const uint64_t stop_grace_ms = model_grace_ms + 1000ULL * oq_request::minimum_runtime_seconds(
+              id(oq_min_runtime_min).has_state(), id(oq_min_runtime_min).state, ${oq_hp_min_runtime_min_s});
+          const bool boiler_output_active = id(oq_boiler_output_request) && id(oq_boiler_transport_active) &&
+              id(oq_boiler_command_source_code) == oq_boiler::COMMAND_SOURCE_BOILER_ONLY;
+          id(oq_heat_source_auto_boiler_request) = optimization.update(
+              inputs, allow_control, id(oq_boiler_only_active), boiler_output_active, model_grace_ms, stop_grace_ms, timing);
+          id(oq_heat_source_auto_updated_ms) = now_ms;
+          inputs.fresh = inputs.fresh && id(oq_strategy_output_valid);
+          const char* status = advisory.update(inputs, timing);
           if (id(oq_heat_source_advice).state != status) id(oq_heat_source_advice).publish_state(status);

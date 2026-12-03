@@ -291,6 +291,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "boilerOnlyEnabled",
       ...WARMUP_SETTING_KEYS,
       ...WARMUP_STATE_KEYS,
+      "heatSourceOptimizationEnabled",
       ...HEAT_SOURCE_ADVICE_SETTINGS,
       "heatSourceAdvice",
       "heatSourceDynamicElectricity",
