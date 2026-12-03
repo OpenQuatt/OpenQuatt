@@ -6,6 +6,8 @@
 
 namespace oq_heat_source_cost {
 
+inline constexpr float kUsefulBoilerHeatKwhPerM3 = 8.79f;
+
 inline float feasible_cop(float requested_w, float heat_w, float electrical_w) {
   if (!std::isfinite(requested_w) || requested_w <= 0.0f || !std::isfinite(heat_w) || heat_w <= 0.0f ||
       !std::isfinite(electrical_w) || electrical_w <= 0.0f ||
@@ -21,7 +23,6 @@ struct Inputs {
   uint64_t now_ms;
   float electricity_eur_kwh;
   float gas_eur_m3;
-  float boiler_kwh_m3;
   float expected_cop;
 };
 
@@ -76,12 +77,12 @@ class Selector {
       out.preferred = preferred;
       return out;
     };
-    if (!std::isfinite(in.electricity_eur_kwh) || !positive(in.gas_eur_m3) || !positive(in.boiler_kwh_m3) ||
+    if (!std::isfinite(in.electricity_eur_kwh) || !positive(in.gas_eur_m3) ||
         !std::isfinite(config.minimum_difference_eur_kwh) || config.minimum_difference_eur_kwh < 0 ||
         !std::isfinite(config.minimum_fraction) || config.minimum_fraction < 0) {
       return stop_watching(Reason::NO_DATA, Source::HEAT_PUMP);
     }
-    out.boiler_eur_kwh = in.gas_eur_m3 / in.boiler_kwh_m3;
+    out.boiler_eur_kwh = in.gas_eur_m3 / kUsefulBoilerHeatKwhPerM3;
     if (!positive(out.boiler_eur_kwh)) return stop_watching(Reason::NO_DATA, Source::HEAT_PUMP);
     if (in.electricity_eur_kwh > 0) out.break_even_cop = in.electricity_eur_kwh / out.boiler_eur_kwh;
     if (!positive(in.expected_cop)) return stop_watching(Reason::NO_DATA, Source::HEAT_PUMP);
@@ -126,7 +127,7 @@ struct AdvisoryInputs {
   uint64_t now_ms;
   bool enabled, boiler_available, power_house, fresh, heat_demand;
   float requested_w, boiler_capacity_w;
-  float electricity_eur_kwh, gas_eur_m3, boiler_kwh_m3, expected_cop;
+  float electricity_eur_kwh, gas_eur_m3, expected_cop;
 };
 
 class Advisory {
@@ -143,8 +144,7 @@ class Advisory {
       return suspend_("waiting_prediction");
 
     // The timer holds the published recommendation. It cannot grant a heat request.
-    const auto decision =
-        selector_.evaluate({in.now_ms, in.electricity_eur_kwh, in.gas_eur_m3, in.boiler_kwh_m3, in.expected_cop});
+    const auto decision = selector_.evaluate({in.now_ms, in.electricity_eur_kwh, in.gas_eur_m3, in.expected_cop});
     if (decision.reason == Reason::NO_DATA) return clear_("configure_tariffs");
     selector_.confirm_source(decision.preferred, in.now_ms);
     if (decision.preferred == Source::BOILER) return "boiler";

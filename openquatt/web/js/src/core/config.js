@@ -115,7 +115,6 @@
     ["heatSourceAdviceEnabled", DOMAIN_SWITCH, "Heat source advice enabled"],
     ["heatSourceElectricityTariff", DOMAIN_NUMBER, "Heat source electricity tariff"],
     ["heatSourceGasTariff", DOMAIN_NUMBER, "Heat source gas tariff"],
-    ["heatSourceBoilerHeat", DOMAIN_NUMBER, "Heat source useful boiler heat"],
     ["heatSourceAdvice", DOMAIN_TEXT_SENSOR, "Heat source advice"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
     ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
@@ -1110,7 +1109,7 @@
     "phRunExtensionStatus",
   ];
   export const HEAT_SOURCE_ADVICE_SETTINGS = [
-    "heatSourceAdviceEnabled", "heatSourceElectricityTariff", "heatSourceGasTariff", "heatSourceBoilerHeat",
+    "heatSourceAdviceEnabled", "heatSourceElectricityTariff", "heatSourceGasTariff",
   ];
   export const WARMUP_SETTING_KEYS = ["warmupEnabled", "warmupTrigger", "warmupStep", "warmupStepTime"];
   export const WARMUP_STATE_KEYS = ["warmupActive", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "warmupStatus", "warmupElapsed"];

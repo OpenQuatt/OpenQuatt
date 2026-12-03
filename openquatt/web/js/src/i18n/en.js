@@ -1357,8 +1357,6 @@ export default {
     electricity: "Electricity tariff (€/kWh)",
     gas: "Gas tariff (€/m³)",
     tariffCopy: "Enter the price per unit including taxes, VAT and supplier charges.",
-    boilerHeat: "Useful heat per m³ of gas",
-    boilerHeatCopy: "Estimated heat delivered by your boiler. The initial estimate is 8.79 kWh/m³.",
     states: {
       disabled: "Disabled",
       no_boiler: "No boiler available",

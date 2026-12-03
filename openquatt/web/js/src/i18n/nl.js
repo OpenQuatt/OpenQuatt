@@ -1357,8 +1357,6 @@ export default {
     electricity: "Stroomtarief (€/kWh)",
     gas: "Gastarief (€/m³)",
     tariffCopy: "Vul de prijs per eenheid in inclusief belasting, btw en leveranciersopslag.",
-    boilerHeat: "Nuttige warmte per m³ gas",
-    boilerHeatCopy: "Geschatte warmteafgifte van je ketel. De startwaarde is 8,79 kWh/m³.",
     states: {
       disabled: "Uitgeschakeld",
       no_boiler: "Geen ketel beschikbaar",

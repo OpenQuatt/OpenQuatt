@@ -45,19 +45,6 @@ number:
     mode: box
     entity_category: config
 
-  - platform: template
-    id: oq_heat_source_boiler_kwh_m3
-    name: "Heat source useful boiler heat"
-    optimistic: true
-    restore_value: true
-    initial_value: 8.79
-    min_value: 1
-    max_value: 12
-    step: 0.01
-    unit_of_measurement: "kWh/m³"
-    mode: box
-    entity_category: config
-
 text_sensor:
   - platform: template
     name: "Heat source advice"
@@ -83,6 +70,5 @@ interval:
               {oq_sources::monotonic_ms(), id(oq_heat_source_advice_enabled).state, boiler_available,
                power_house, fresh,
                id(oq_strategy_heat_request_active), id(oq_strategy_requested_power_w), id(oq_boiler_rated_heat_power).state,
-               id(oq_heat_source_electricity_eur_kwh).state, id(oq_heat_source_gas_eur_m3).state,
-               id(oq_heat_source_boiler_kwh_m3).state, id(oq_heat_source_model_cop)});
+               id(oq_heat_source_electricity_eur_kwh).state, id(oq_heat_source_gas_eur_m3).state, id(oq_heat_source_model_cop)});
           if (id(oq_heat_source_advice).state != status) id(oq_heat_source_advice).publish_state(status);

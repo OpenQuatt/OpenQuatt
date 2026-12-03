@@ -779,7 +779,6 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
               `<div class="oq-settings-static-value" data-oq-heat-source-advice>${escapeHtml(heatSourceAdviceLabel())}</div>`)}
           ${renderSettingsNumberField("heatSourceElectricityTariff", t("heatSourceAdvice.electricity"), t("heatSourceAdvice.tariffCopy"))}
           ${renderSettingsNumberField("heatSourceGasTariff", t("heatSourceAdvice.gas"), t("heatSourceAdvice.tariffCopy"))}
-          ${renderSettingsNumberField("heatSourceBoilerHeat", t("heatSourceAdvice.boilerHeat"), t("heatSourceAdvice.boilerHeatCopy"))}
         </div>
       </div>`;
   }

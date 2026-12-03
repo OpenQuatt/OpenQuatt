@@ -200,8 +200,8 @@ laten vergelijken wat een kWh warmte naar verwachting kost met de warmtepomp en
 met je gasketel. Zet **Kostenadvies tonen** aan als je installatie een
 gasketel heeft. Vul het stroomtarief in €/kWh en het gastarief in €/m³ in,
 inclusief energiebelasting, btw en leveranciersopslag. Werk de bedragen bij als
-je contracttarief verandert. De schatting voor de ketel begint bij 8,79 kWh
-nuttige warmte per m³ gas en is aanpasbaar.
+je contracttarief verandert. OpenQuatt rekent met 8,79 kWh nuttige ketelwarmte
+per m³ gas.
 
 OpenQuatt geeft advies zodra beide bronnen de actuele warmtevraag volgens de
 inschatting kunnen dekken. Het advies wacht bij onder meer ontdooien,

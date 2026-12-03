@@ -14,7 +14,7 @@ int main() {
   assert(std::isnan(feasible_cop(4200, 4200, 0)));
 
   Selector ratio;
-  const Inputs example{0, 0.443f, 1.30f, 8.79f, 3.0f};
+  const Inputs example{0, 0.443f, 1.30f, 3.0f};
   const auto costs = ratio.evaluate(example);
   assert(std::fabs(costs.heat_pump_eur_kwh - 0.14766667f) < 0.00001f);
   assert(std::fabs(costs.boiler_eur_kwh - 0.14789534f) < 0.00001f);
@@ -25,7 +25,7 @@ int main() {
   assert(negative_price.heat_pump_eur_kwh < 0 && std::isnan(negative_price.break_even_cop));
 
   Advisory advisory;
-  AdvisoryInputs in{0, false, true, true, true, true, 4200, 6000, 0.0f, 1.30f, 8.79f, 3.0f};
+  AdvisoryInputs in{0, false, true, true, true, true, 4200, 6000, 0.0f, 1.30f, 3.0f};
   assert(advisory.update(in) == "disabled"sv);
   in.enabled = true;
   assert(advisory.update(in) == "configure_tariffs"sv);

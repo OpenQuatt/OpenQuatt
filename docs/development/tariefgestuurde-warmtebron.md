@@ -4,7 +4,7 @@ Power House kan op verzoek een bronadvies tonen op basis van handmatig ingevoerd
 
 ## Welk bedrag telt mee?
 
-Vergelijk de kosten van een kWh geleverde warmte. Deel de stroomprijs door de verwachte COP en de gasprijs door de nuttige ketelwarmte per m³. Bij €1,30/m³, 8,79 kWh/m³ en COP 3 ligt het omslagpunt bij circa €0,44/kWh stroom. De eerste versie gebruikt bij een Duo de verwachte warmte gedeeld door het verwachte elektrische vermogen van de gekozen buitenunitcombinatie. Een toekomstige vergelijking van alle broncombinaties moet ook verschillen in hulpverbruik en opstartgedrag meenemen. Het advies wacht als er geen vergelijkbare schatting is, bijvoorbeeld tijdens defrost of als de buitenunits stilstaan.
+Vergelijk de kosten van een kWh geleverde warmte. Deel de stroomprijs door de verwachte COP en de gasprijs door de standaardwaarde van 8,79 kWh nuttige ketelwarmte per m³. Bij €1,30/m³ en COP 3 ligt het omslagpunt bij circa €0,44/kWh stroom. De eerste versie gebruikt bij een Duo de verwachte warmte gedeeld door het verwachte elektrische vermogen van de gekozen buitenunitcombinatie. Een toekomstige vergelijking van alle broncombinaties moet ook verschillen in hulpverbruik en opstartgedrag meenemen. Het advies wacht als er geen vergelijkbare schatting is, bijvoorbeeld tijdens defrost of als de buitenunits stilstaan.
 
 Gebruik het marginale contracttarief inclusief btw, energiebelasting en leveranciersopslag. Vaste maandbedragen spelen bij bronkeuze geen rol. Kies de invoer per product. Vast en variabel kunnen met hetzelfde handmatige prijsveld werken. Dubbeltarief vraagt het schema uit het contract. Dynamisch stroom en handmatig gas moeten ook samen kunnen werken.
 

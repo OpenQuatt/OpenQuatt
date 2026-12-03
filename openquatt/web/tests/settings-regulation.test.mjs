@@ -85,11 +85,11 @@ test("Power House toont kostenadvies alleen als de firmware het ondersteunt", ()
     heatSourceAdvice: { value: "waiting_prediction", state: "waiting_prediction" },
     heatSourceElectricityTariff: numberEntity(0.30, "EUR/kWh"),
     heatSourceGasTariff: numberEntity(1.30, "EUR/m³"),
-    heatSourceBoilerHeat: numberEntity(8.79, "kWh/m³"),
   });
   const markup = renderSettingsHeatingSection();
   assert.match(markup, /Kostenadvies voor verwarmen/);
   assert.match(markup, /Wacht op vergelijkbare warmtevoorspelling/);
+  assert.doesNotMatch(markup, /Nuttige warmte per m³ gas/);
   assert.ok(getSettingsGroupHydrationKeys("heating").includes("heatSourceAdvice"));
   assert.ok(SETTINGS_BACKUP_KEYS.includes("heatSourceGasTariff"));
   assert.ok(!SETTINGS_BACKUP_KEYS.includes("heatSourceAdvice"));
