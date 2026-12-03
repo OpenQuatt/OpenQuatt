@@ -1367,11 +1367,11 @@ export default {
   },
   heatSourceAdvice: {
     optimize: "Automatisch omschakelen op tarieven",
-    optimizeCopy: "Laat OpenQuatt bij warmtevraag omschakelen op basis van de tarieven en verwachte COP. Zet ook kostenadvies aan. Na herstart staat automatisch omschakelen uit.",
+    optimizeCopy: "Schakelt bij warmtevraag op tarieven en verwachte COP. Vereist kostenadvies. Staat uit na herstart.",
     title: "Kostenadvies voor verwarmen",
     copy: "Vergelijk de verwachte verwarmingskosten van warmtepomp en gasketel.",
     enable: "Kostenadvies tonen",
-    enableCopy: "Voor Power House-installaties met een aangesloten gasketel. De uitkomst is een advies.",
+    enableCopy: "Toont advies voor Power House met een aangesloten gasketel.",
     status: "Advies",
     electricity: "Stroomtarief (€/kWh)",
     electricitySource: "Bron van het stroomtarief",
@@ -1409,7 +1409,7 @@ export default {
   },
   settingsHeating: {
     boilerOnlyTitle: "Alleen cv-ketel",
-    boilerOnlyCopy: "Verwarm bij warmtevraag tijdelijk met de cv-ketel. OpenQuatt wacht tot de warmtepompen stilstaan. Na een herstart is deze keuze uit.",
+    boilerOnlyCopy: "Verwarm bij warmtevraag met de cv-ketel zodra de warmtepompen stilstaan. Staat uit na herstart.",
     simpleTitle: "Stooklijn instellen",
     simpleCopy: "Vorm met de schuiven een basislijn. Verfijn daarna de zes punten in dezelfde grafiek.",
     simpleSlope: "Helling",

@@ -100,7 +100,8 @@ function mount({ selects = [], choices = [], switches = [], pills = [], inputs =
     : selector === "[data-oq-warmup-details-copy]" ? detailsCopy
     : selector === "[data-oq-warmup-progress]" ? progress
     : visibility[selector.match(/^\[data-oq-warmup-visible="([^"]+)"\]$/)?.[1]]
-    || readings[selector.match(/^\[data-oq-warmup-reading="([^"]+)"\]$/)?.[1]] || null;
+    || readings[selector.match(/^\[data-oq-warmup-reading="([^"]+)"\]$/)?.[1]]
+    || switches.find(button => selector === `[data-control-key="${button.dataset.controlKey}"]`) || null;
   const collections = {
     "[data-oq-settings-field]": [card],
     "[data-select-key]": choices,
@@ -111,6 +112,36 @@ function mount({ selects = [], choices = [], switches = [], pills = [], inputs =
   state.root = { querySelector: selector => selector === ".oq-settings-group-nav" ? nav : selector === ".oq-settings-group-stack" ? stack : null, querySelectorAll: () => [] };
   return { status, readings, visibility, detailsCopy, progress };
 }
+
+test("heating layout is refreshed when boiler switches arrive late or the auxiliary source disappears", () => {
+  state.settingsGroup = "heating";
+  state.entities = {
+    strategy: { value: "Power House" },
+    auxHeatSourcePresent: { value: true },
+    heatSourceAdviceEnabled: { value: true },
+  };
+  mount();
+  assert.equal(patchSettingsDom(), true);
+
+  const manual = node({ controlKey: "boilerOnlyEnabled" });
+  state.entities.boilerOnlyEnabled = { value: false };
+  assert.match(renderSettingsGroupContent(), /data-control-key="boilerOnlyEnabled"/);
+  assert.equal(patchSettingsDom(), false);
+  mount({ switches: [manual] });
+  assert.equal(patchSettingsDom(), true);
+
+  const automatic = node({ controlKey: "heatSourceOptimizationEnabled" });
+  state.entities.heatSourceOptimizationEnabled = { value: false };
+  assert.equal(patchSettingsDom(), false);
+  mount({ switches: [manual, automatic] });
+  assert.equal(patchSettingsDom(), true);
+
+  state.entities.auxHeatSourcePresent = { value: false };
+  assert.doesNotMatch(renderSettingsGroupContent(), /data-control-key="(?:boilerOnlyEnabled|heatSourceOptimizationEnabled)"/);
+  assert.equal(patchSettingsDom(), false);
+  mount();
+  assert.equal(patchSettingsDom(), true);
+});
 
 test("focused settings polls patch live warmup status and targets while preserving the input draft and cursor", async () => {
   const originalFetch = globalThis.fetch;

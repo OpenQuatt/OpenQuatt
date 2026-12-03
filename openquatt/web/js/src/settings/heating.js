@@ -778,6 +778,16 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
     }
   }
 
+  function showBoilerControl(key) {
+    return hasEntity(key) && isEntityActive("auxHeatSourcePresent")
+      && (key === "boilerOnlyEnabled" || (!isCurveMode() && hasEntity("heatSourceAdviceEnabled")));
+  }
+
+  export function boilerControlsMatch(root) {
+    return ["boilerOnlyEnabled", "heatSourceOptimizationEnabled"].every(key =>
+      Boolean(root.querySelector(`[data-control-key="${key}"]`)) === showBoilerControl(key));
+  }
+
   function renderHeatSourceAdvice() {
     if (!hasEntity("heatSourceAdviceEnabled")) return "";
     const dynamic = getEntityValue("heatSourceElectricitySource") === "Dynamic NL";
@@ -789,7 +799,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
         </div>
         <div class="oq-settings-grid">
           ${renderSettingsSwitchField("heatSourceAdviceEnabled", t("heatSourceAdvice.enable"), t("heatSourceAdvice.enableCopy"))}
-          ${hasEntity("heatSourceOptimizationEnabled") && isEntityActive("auxHeatSourcePresent")
+          ${showBoilerControl("heatSourceOptimizationEnabled")
             ? renderSettingsSwitchField("heatSourceOptimizationEnabled", t("heatSourceAdvice.optimize"), t("heatSourceAdvice.optimizeCopy")) : ""}
           ${renderSettingsFieldCard("heatSourceAdvice", t("heatSourceAdvice.status"), "",
               `<div class="oq-settings-static-value" data-oq-heat-source-advice>${escapeHtml(heatSourceAdviceLabel())}</div>`)}
@@ -842,7 +852,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
       t("settingsHeating.sectionCopy"),
       `
         ${renderStrategySelectionFields()}
-        ${hasEntity("boilerOnlyEnabled") && isEntityActive("auxHeatSourcePresent") ? `
+        ${showBoilerControl("boilerOnlyEnabled") ? `
           <div class="oq-settings-grid">
             ${renderSettingsSwitchField("boilerOnlyEnabled", t("settingsHeating.boilerOnlyTitle"), t("settingsHeating.boilerOnlyCopy"))}
           </div>

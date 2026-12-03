@@ -1367,11 +1367,11 @@ export default {
   },
   heatSourceAdvice: {
     optimize: "Switch automatically based on tariffs",
-    optimizeCopy: "Use tariffs and the expected COP to switch when heating is needed. Also enable cost advice. Automatic switching is off after restart.",
+    optimizeCopy: "Switches on demand using tariffs and expected COP. Requires cost advice. Off after restart.",
     title: "Heating cost advice",
     copy: "Compare expected heating costs for the heat pump and boiler.",
     enable: "Show cost advice",
-    enableCopy: "For Power House installations with a connected gas boiler. The result is a recommendation.",
+    enableCopy: "Shows advice for Power House with a connected gas boiler.",
     status: "Advice",
     electricity: "Electricity tariff (€/kWh)",
     electricitySource: "Electricity tariff source",
@@ -1409,7 +1409,7 @@ export default {
   },
   settingsHeating: {
     boilerOnlyTitle: "Boiler only",
-    boilerOnlyCopy: "Temporarily use the boiler for space heating. OpenQuatt waits for the heat pumps to stop. This setting switches off after a restart.",
+    boilerOnlyCopy: "Use the boiler for space heating once the heat pumps stop. Off after restart.",
     simpleTitle: "Set heating curve",
     simpleCopy: "Shape a baseline with the sliders, then fine-tune all six points in the same chart.",
     simpleSlope: "Slope",
