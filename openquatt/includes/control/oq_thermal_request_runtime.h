@@ -639,96 +639,96 @@ class Runtime {
     const int current = hp1 ? id(hp1_last_applied_level) : OQ_REQUEST_SECONDARY_ID(last_applied_level);
     return oq_heating_support::select_level(demand_w, thermal_w, max_level, current);
   }
-  }
+}
 
   void apply_minimum_runtime_(bool is_hp1, int& level, bool blocked, bool cooling, uint32_t now_ms,
                               uint32_t minimum_runtime_ms, int mode_code,
                               const oq_frequency_runtime::Context& frequency) {
-    const uint32_t last_start = is_hp1 ? id(hp1_last_real_heat_start_ms) : id(hp2_last_real_heat_start_ms);
-    const bool active = oq_request::min_runtime_window_active(now_ms, last_start, minimum_runtime_ms);
-    const bool hold =
-        oq_request::min_runtime_hold_required(level, blocked || this->dew_stop_blocks_retained_(is_hp1), active,
-                                              this->last_applied_(is_hp1), this->measured_thermal_(is_hp1));
-    if (hold) level = this->allowed_(is_hp1, mode_code, 1, frequency);
-    bool& last_hold = is_hp1 ? this->last_hp1_min_runtime_hold_ : this->last_hp2_min_runtime_hold_;
-    if (hold == last_hold) return;
-    if (hold) {
-      const uint32_t elapsed_ms = now_ms - last_start;
-      const uint32_t remaining_s =
-          minimum_runtime_ms > elapsed_ms ? (minimum_runtime_ms - elapsed_ms + 999UL) / 1000UL : 0;
-      ESP_LOGI("quatt.req",
-               cooling ? "HP%d cooling stop deferred by minimum runtime: requesting minimum level for %u s"
-                       : "HP%d minimum runtime hold active: keeping level 1 for %u s",
-               is_hp1 ? 1 : 2, static_cast<unsigned int>(remaining_s));
-    } else {
-      ESP_LOGI("quatt.req", "HP%d minimum runtime hold cleared", is_hp1 ? 1 : 2);
-    }
-    last_hold = hold;
+  const uint32_t last_start = is_hp1 ? id(hp1_last_real_heat_start_ms) : id(hp2_last_real_heat_start_ms);
+  const bool active = oq_request::min_runtime_window_active(now_ms, last_start, minimum_runtime_ms);
+  const bool hold =
+      oq_request::min_runtime_hold_required(level, blocked || this->dew_stop_blocks_retained_(is_hp1), active,
+                                            this->last_applied_(is_hp1), this->measured_thermal_(is_hp1));
+  if (hold) level = this->allowed_(is_hp1, mode_code, 1, frequency);
+  bool& last_hold = is_hp1 ? this->last_hp1_min_runtime_hold_ : this->last_hp2_min_runtime_hold_;
+  if (hold == last_hold) return;
+  if (hold) {
+    const uint32_t elapsed_ms = now_ms - last_start;
+    const uint32_t remaining_s =
+        minimum_runtime_ms > elapsed_ms ? (minimum_runtime_ms - elapsed_ms + 999UL) / 1000UL : 0;
+    ESP_LOGI("quatt.req",
+             cooling ? "HP%d cooling stop deferred by minimum runtime: requesting minimum level for %u s"
+                     : "HP%d minimum runtime hold active: keeping level 1 for %u s",
+             is_hp1 ? 1 : 2, static_cast<unsigned int>(remaining_s));
+  } else {
+    ESP_LOGI("quatt.req", "HP%d minimum runtime hold cleared", is_hp1 ? 1 : 2);
   }
+  last_hold = hold;
+}
 
-  void publish_lead_(bool lead_is_hp1) {
-    const int lead = lead_is_hp1 ? 1 : 2;
-    if (id(oq_last_lead_hp) == lead) return;
-    id(oq_last_lead_hp) = lead;
+void publish_lead_(bool lead_is_hp1) {
+  const int lead = lead_is_hp1 ? 1 : 2;
+  if (id(oq_last_lead_hp) == lead) return;
+  id(oq_last_lead_hp) = lead;
 #if OQ_TOPOLOGY_DUO
-    ESP_LOGI("quatt", "Runtime lead changed: %s (hp1_minutes=%d, hp2_minutes=%d)", lead_is_hp1 ? "HP1" : "HP2",
-             id(hp1_minutes), OQ_REQUEST_SECONDARY_ID(minutes));
+  ESP_LOGI("quatt", "Runtime lead changed: %s (hp1_minutes=%d, hp2_minutes=%d)", lead_is_hp1 ? "HP1" : "HP2",
+           id(hp1_minutes), OQ_REQUEST_SECONDARY_ID(minutes));
 #else
-    ESP_LOGI("quatt", "Runtime lead changed: HP1 (single topology)");
+  ESP_LOGI("quatt", "Runtime lead changed: HP1 (single topology)");
 #endif
-  }
+}
 
-  void publish_debug_(const oq_request::ModeContext& mode, uint32_t now_ms, int raw, int post_cap, int cap,
-                      int hp1_request, int hp2_request) {
-    const int strategy = id(oq_strategy_active_code);
-    const char* mode_name = strategy == 1 ? "COOL" : strategy == 2 ? "CURVE" : strategy == 3 ? "PH" : "INACTIVE";
-    const char* phase = id(oq_strategy_phase_text).has_state() ? id(oq_strategy_phase_text).state.c_str() : "idle";
-    const uint32_t off_since = id(oq_curve_off_since_ms);
-    const uint32_t off_age_s = off_since > 0 ? (now_ms - off_since) / 1000UL : 0;
-    int hp1_current = -1;
-    if (id(hp1_compressor_level).has_state()) {
-      hp1_current = static_cast<int>(id(hp1_compressor_level).active_index().value_or(-1));
-    }
-    int hp2_current = -1;
-    int hp2_runtime = 0;
-    float hp2_working_mode_value = 0.0f;
-    int hp2_applied = 0;
+void publish_debug_(const oq_request::ModeContext& mode, uint32_t now_ms, int raw, int post_cap, int cap,
+                    int hp1_request, int hp2_request) {
+  const int strategy = id(oq_strategy_active_code);
+  const char* mode_name = strategy == 1 ? "COOL" : strategy == 2 ? "CURVE" : strategy == 3 ? "PH" : "INACTIVE";
+  const char* phase = id(oq_strategy_phase_text).has_state() ? id(oq_strategy_phase_text).state.c_str() : "idle";
+  const uint32_t off_since = id(oq_curve_off_since_ms);
+  const uint32_t off_age_s = off_since > 0 ? (now_ms - off_since) / 1000UL : 0;
+  int hp1_current = -1;
+  if (id(hp1_compressor_level).has_state()) {
+    hp1_current = static_cast<int>(id(hp1_compressor_level).active_index().value_or(-1));
+  }
+  int hp2_current = -1;
+  int hp2_runtime = 0;
+  float hp2_working_mode_value = 0.0f;
+  int hp2_applied = 0;
 #if OQ_TOPOLOGY_DUO
-    if (OQ_REQUEST_SECONDARY_ID(compressor_level).has_state()) {
-      hp2_current = static_cast<int>(OQ_REQUEST_SECONDARY_ID(compressor_level).active_index().value_or(-1));
-    }
-    hp2_runtime = OQ_REQUEST_SECONDARY_ID(minutes);
-    hp2_working_mode_value = OQ_REQUEST_SECONDARY_ID(working_mode).state;
-    hp2_applied = OQ_REQUEST_SECONDARY_ID(last_applied_level);
-#endif
-    char buffer[768];
-    snprintf(buffer, sizeof(buffer),
-             "mode=%s cm=%d phase=%s raw=%d f=%d cap=%d pre=%d post=%d dual=%d on=%d off=%d em=%d lead=%d "
-             "owner=%d req=%d+%d app=%d+%d cur=%d+%d wm=%.0f/%.0f sp=%.2f pv=%.2f room=%.2f/%.2f rtgt=%.2f "
-             "phouse=%.0f preq=%.0f out=%.2f ri=%d off_age=%lus rt=%d/%d",
-             mode_name, id(oq_control_mode_code), phase, raw, post_cap, cap, id(oq_curve_demand_pre_guardrail),
-             id(oq_demand_curve), static_cast<int>(id(oq_dual_hp_enabled)),
-             oq_request::whole_minutes_floor(id(oq_dual_hp_enable_hold_elapsed_accum_min)),
-             oq_request::whole_minutes_floor(id(oq_dual_hp_disable_hold_elapsed_accum_min)),
-             oq_request::whole_minutes_floor(id(oq_dual_hp_emergency_hold_elapsed_accum_min)), id(oq_last_lead_hp),
-             id(oq_curve_single_owner_hp), hp1_request, hp2_request, id(hp1_last_applied_level), hp2_applied,
-             hp1_current, hp2_current, id(hp1_working_mode).state, hp2_working_mode_value,
-             id(oq_strategy_supply_target_temp), id(oq_system_supply_temp).state, id(room_temp_selected).state,
-             id(room_setpoint_selected).state, id(room_setpoint_selected).state,
-             mode.power_house ? id(oq_phouse_house_w).state : NAN, id(oq_strategy_requested_power_w),
-             id(outside_temp_selected).state, static_cast<int>(id(oq_curve_restart_inhibit_active)),
-             static_cast<unsigned long>(off_age_s), id(hp1_minutes), hp2_runtime);
-    const std::string value(buffer);
-    if (value == this->last_debug_) return;
-    ESP_LOGD("quatt.req", "%s", value.c_str());
-    this->last_debug_ = value;
+  if (OQ_REQUEST_SECONDARY_ID(compressor_level).has_state()) {
+    hp2_current = static_cast<int>(OQ_REQUEST_SECONDARY_ID(compressor_level).active_index().value_or(-1));
   }
+  hp2_runtime = OQ_REQUEST_SECONDARY_ID(minutes);
+  hp2_working_mode_value = OQ_REQUEST_SECONDARY_ID(working_mode).state;
+  hp2_applied = OQ_REQUEST_SECONDARY_ID(last_applied_level);
+#endif
+  char buffer[768];
+  snprintf(buffer, sizeof(buffer),
+           "mode=%s cm=%d phase=%s raw=%d f=%d cap=%d pre=%d post=%d dual=%d on=%d off=%d em=%d lead=%d "
+           "owner=%d req=%d+%d app=%d+%d cur=%d+%d wm=%.0f/%.0f sp=%.2f pv=%.2f room=%.2f/%.2f rtgt=%.2f "
+           "phouse=%.0f preq=%.0f out=%.2f ri=%d off_age=%lus rt=%d/%d",
+           mode_name, id(oq_control_mode_code), phase, raw, post_cap, cap, id(oq_curve_demand_pre_guardrail),
+           id(oq_demand_curve), static_cast<int>(id(oq_dual_hp_enabled)),
+           oq_request::whole_minutes_floor(id(oq_dual_hp_enable_hold_elapsed_accum_min)),
+           oq_request::whole_minutes_floor(id(oq_dual_hp_disable_hold_elapsed_accum_min)),
+           oq_request::whole_minutes_floor(id(oq_dual_hp_emergency_hold_elapsed_accum_min)), id(oq_last_lead_hp),
+           id(oq_curve_single_owner_hp), hp1_request, hp2_request, id(hp1_last_applied_level), hp2_applied, hp1_current,
+           hp2_current, id(hp1_working_mode).state, hp2_working_mode_value, id(oq_strategy_supply_target_temp),
+           id(oq_system_supply_temp).state, id(room_temp_selected).state, id(room_setpoint_selected).state,
+           id(room_setpoint_selected).state, mode.power_house ? id(oq_phouse_house_w).state : NAN,
+           id(oq_strategy_requested_power_w), id(outside_temp_selected).state,
+           static_cast<int>(id(oq_curve_restart_inhibit_active)), static_cast<unsigned long>(off_age_s),
+           id(hp1_minutes), hp2_runtime);
+  const std::string value(buffer);
+  if (value == this->last_debug_) return;
+  ESP_LOGD("quatt.req", "%s", value.c_str());
+  this->last_debug_ = value;
+}
 
-  std::string last_debug_;
-  std::string last_optimizer_reason_;
-  std::string last_request_reason_;
-  bool last_hp1_min_runtime_hold_{false};
-  bool last_hp2_min_runtime_hold_{false};
+std::string last_debug_;
+std::string last_optimizer_reason_;
+std::string last_request_reason_;
+bool last_hp1_min_runtime_hold_{false};
+bool last_hp2_min_runtime_hold_{false};
 };
 
 inline Runtime& runtime() {
