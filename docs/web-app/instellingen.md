@@ -81,7 +81,7 @@ Alleen op de Heatpump Controller Q-edition. Bij `Hulprelais (R2)` kies je wat R2
 
 ### Verwarmen
 
-Met **Alleen cv-ketel** volgt de aangesloten ketel tijdelijk de warmtevraag van **Power House** of het aanvoerdoel van de **Stooklijn**. OpenQuatt wacht tot het ontdooien is afgelopen en alle geconfigureerde buitenunits stilstand melden. Ook bij enkelvoudig Duo-bedrijf is bevestiging van beide units nodig. Tijdens tapwaterbedrijf via OpenTherm vervalt de vraag voor ruimteverwarming tijdelijk.
+Met **Alleen cv-ketel** volgt de aangesloten ketel tijdelijk de warmtevraag van **Power House** of het aanvoerdoel van de **Stooklijn**. Als je van verwarmingsstrategie wisselt, blijft **Alleen cv-ketel** aan. OpenQuatt wacht tot het ontdooien is afgelopen en alle geconfigureerde buitenunits stilstand melden. Ook bij enkelvoudig Duo-bedrijf is bevestiging van beide units nodig. Tijdens tapwaterbedrijf via OpenTherm vervalt de vraag voor ruimteverwarming tijdelijk.
 
 OpenQuatt bewaakt de flow en aanvoertemperatuur tijdens het verwarmen. Voor een relaisgestuurde ketel moet de lokale aanvoersensor achter de ketel meten. Zet de keuze uit om de normale regeling te hervatten. OpenQuatt trekt eerst de ketelvraag in en past de gebruikelijke beveiligingen voor de warmtepompstart toe. Na een herstart staat de keuze uit.
 

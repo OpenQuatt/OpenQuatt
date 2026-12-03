@@ -319,9 +319,18 @@ test("boiler-only control appears when available in both heating strategies and 
 
   state.entities.auxHeatSourcePresent = { state: "ON" };
   assert.equal(patchSettingsDom(), false);
+  state.entities.boilerOnlyEnabled = { value: true };
   for (const strategy of ["Power House", "Water Temperature Control (heating curve)"]) {
     state.entities.strategy = { value: strategy };
-    assert.match(renderSettingsGroupContent(), selector);
+    for (const [locale, copy] of [
+      ["nl", /blijft aan als je van verwarmingsstrategie wisselt/],
+      ["en", /stays on when you change heating strategy/],
+    ]) {
+      setLocale(locale, { persist: false });
+      const markup = renderSettingsGroupContent();
+      assert.match(markup, /data-control-key="boilerOnlyEnabled"[^>]*aria-checked="true"/);
+      assert.match(markup, copy);
+    }
   }
 
   state.entities.strategy = { value: "Power House" };

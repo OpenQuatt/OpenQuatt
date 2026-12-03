@@ -1367,7 +1367,7 @@ export default {
   },
   settingsHeating: {
     boilerOnlyTitle: "Boiler only",
-    boilerOnlyCopy: "Temporarily use the boiler for space heating. OpenQuatt waits for the heat pumps to stop. This setting switches off after a restart.",
+    boilerOnlyCopy: "Use the boiler for space heating once the heat pumps have stopped. This setting stays on when you change heating strategy and switches off after a restart.",
     simpleTitle: "Set heating curve",
     simpleCopy: "Shape a baseline with the sliders, then fine-tune all six points in the same chart.",
     simpleSlope: "Slope",

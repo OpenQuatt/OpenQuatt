@@ -1367,7 +1367,7 @@ export default {
   },
   settingsHeating: {
     boilerOnlyTitle: "Alleen cv-ketel",
-    boilerOnlyCopy: "Verwarm bij warmtevraag tijdelijk met de cv-ketel. OpenQuatt wacht tot de warmtepompen stilstaan. Na een herstart is deze keuze uit.",
+    boilerOnlyCopy: "Verwarm bij warmtevraag tijdelijk met de cv-ketel zodra de warmtepompen stilstaan. De keuze blijft aan als je van verwarmingsstrategie wisselt. Na een herstart staat de keuze uit.",
     simpleTitle: "Stooklijn instellen",
     simpleCopy: "Vorm met de schuiven een basislijn. Verfijn daarna de zes punten in dezelfde grafiek.",
     simpleSlope: "Helling",
