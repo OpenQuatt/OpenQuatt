@@ -1,5 +1,7 @@
 #pragma once
 
+#include "oq_hp_operation.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -153,7 +155,7 @@ class Runtime {
         this->minimum_off_ms_(config.minimum_off_floor_s));
     const bool stop_confirmation_pending = this->stop_confirmation_pending_();
 #if OQ_TOPOLOGY_DUO
-    const bool lead_is_hp1 = id(hp1_minutes) <= id(hp2_minutes);
+    const bool lead_is_hp1 = oq_hp_operation::prefer_hp1(id(hp1_minutes) <= id(hp2_minutes));
 #else
     const bool lead_is_hp1 = true;
 #endif
@@ -164,11 +166,11 @@ class Runtime {
         if (frequency.frequency_allowed(hp1, 1, level)) return true;
       return false;
     };
-    const auto hp1_candidate =
-        oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(1), id(hp1_last_applied_level));
+    const auto hp1_candidate = oq_hp_candidate::candidate_state(
+        id(oq_incident_manager).get_outputs(1), id(hp1_last_applied_level), oq_hp_operation::allows(1U));
 #if OQ_TOPOLOGY_DUO
-    const auto hp2_candidate =
-        oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(2), id(hp2_last_applied_level));
+    const auto hp2_candidate = oq_hp_candidate::candidate_state(
+        id(oq_incident_manager).get_outputs(2), id(hp2_last_applied_level), oq_hp_operation::allows(2U));
 #else
     const oq_hp_candidate::HpCandidateState hp2_candidate;
 #endif

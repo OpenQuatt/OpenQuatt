@@ -101,6 +101,7 @@
     ["houseLearningReset", DOMAIN_BUTTON, "Power House Learning Reset"],
     ["measurementArchiveEnabled", DOMAIN_SWITCH, "Measurement Archive enabled"],
     ["measurementArchiveStatus", DOMAIN_TEXT_SENSOR, "Meetarchief"],
+    ["measurementArchiveClear", DOMAIN_BUTTON, "Clear Measurement Archive"],
     ["weatherLocation", DOMAIN_TEXT, "Weather Location"],
     ["weatherEnabled", DOMAIN_SWITCH, "Weather Passive Experiment"],
     ["weatherStatus", DOMAIN_TEXT_SENSOR, "Weather Experiment Status"],
@@ -412,6 +413,8 @@
     ["openquattResumeAt", DOMAIN_DATETIME, "OpenQuatt resume at"],
     ["maxWater", DOMAIN_NUMBER, "Maximum water temperature", false],
     ["minRuntime", DOMAIN_NUMBER, "Minimum runtime", false],
+    ["hpOperationMode", DOMAIN_SELECT, "Heat pumps in operation"],
+    ["hpOperationStopStatus", DOMAIN_TEXT_SENSOR, "Single heat pump stop status"],
     ["totalPower", DOMAIN_SENSOR, "Total Power Input", false],
     ["heatingPowerInput", DOMAIN_SENSOR, "Heating Power Input"],
     ["coolingPowerInput", DOMAIN_SENSOR, "Cooling Power Input"],
@@ -2429,6 +2432,8 @@
     "heatSourceAdvice",
     "heatSourceDynamicElectricity",
     ...CURVE_SETTING_KEYS,
+    "hpOperationMode",
+    "hpOperationStopStatus",
     ...COMPRESSOR_SETTING_KEYS,
     ...FREQUENCY_EXCLUSION_STATE_KEYS,
     ...SILENT_SETTING_KEYS,
@@ -2438,6 +2443,8 @@
   export const SETTINGS_BACKUP_EXPECTED_EXTRA_KEYS = new Set(["setupComplete", "openquattResumeAt", "firmwareUpdateChannel"]);
   export const SETTINGS_BACKUP_EXCLUDED_KEYS = new Set([
     "installationTopology",
+    // The operator choice applies only to the physical units of this controller.
+    "hpOperationMode",
     "preferredConnection",
     // Passive learning always requires an explicit opt-in after boot.
     "houseLearningEnabled",

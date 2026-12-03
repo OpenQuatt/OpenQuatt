@@ -46,6 +46,7 @@ HARNESS = r'''
 #include "openquatt/includes/incidents/oq_hp_incident_engine.h"
 #include "openquatt/includes/odu/oq_odu_compressor_levels.h"
 #include "openquatt/includes/sources/oq_source_receipt_runtime.h"
+#include "openquatt/includes/control/oq_hp_operation.h"
 #include "components/openquatt_decision_log/OpenQuattHeatingStop.h"
 // CURVE_SUPPORT
 #define id(x) x
@@ -57,6 +58,12 @@ HARNESS = r'''
 uint32_t clock_ms=100000;
 uint32_t millis() { return clock_ms; }
 namespace oq_sources { uint64_t monotonic_ms() { return clock_ms; } }
+namespace oq_sensor_source {
+struct FixtureRuntime {
+  float circulation_flow_lph(uint64_t, float) const { return 800.0f; }
+};
+inline FixtureRuntime runtime() { return {}; }
+}
 struct Sensor { float state=0; };
 int oq_control_mode_code=2, oq_heat_mode_code=1;
 int oq_cooling_stop_reason_code=0, oq_request_strategy_code=0;
@@ -103,6 +110,7 @@ struct Incident {
   bool stop_confirmed=true, stop_confirmation_pending=false;
   oq_incidents::RunState run_state=oq_incidents::RunState::STOPPED;
   enum class Link { HEALTHY, SUSPECT } link_state=Link::HEALTHY;
+  bool stop_unconfirmed=false, confirmed_link_loss_active=false;
 };
 struct IncidentManager {
   Incident hp[2];
@@ -199,7 +207,10 @@ enum { REASON_UNKNOWN, REASON_HP_FAULT, REASON_CANDIDATE_UNAVAILABLE, REASON_CAN
        REASON_START_STOP_RATE_HIGH, REASON_NO_CANDIDATE, REASON_CANDIDATE_IN_DEFROST, REASON_PH_COMFORT_HOLD };
 }
 struct Cycle {
-  struct { uint32_t now_ms=clock_ms; } config;
+  struct {
+    uint32_t now_ms=clock_ms;
+    float minimum_flow_lph=400, flow_mismatch_threshold_lph=150;
+  } config;
   oq_frequency_runtime::Context frequency=oq_frequency_runtime::capture();
   int request_mode_code=2;
   bool manual_service_active=false,request_thermal_active=true;

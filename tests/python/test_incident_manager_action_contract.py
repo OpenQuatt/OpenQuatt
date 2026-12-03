@@ -42,6 +42,19 @@ class IncidentManagerActionContractTest(unittest.TestCase):
         self.assertNotIn("oq_confirm_odu_power_cycle_", HP_IO_YAML)
         self.assertNotIn("Confirm HP${hp_index} ODU power cycle", HP_IO_YAML)
 
+    def test_power_cycle_release_checks_the_offered_revision_on_execution(self) -> None:
+        handler = handler_source()
+        self.assertIn('parse_positive_request_id(request->arg("confirmation_revision"))', handler)
+        self.assertLess(handler.index("confirmation_revision == 0U"), handler.index("->defer_odu_power_cycle_confirmation"))
+        method = MANAGER_CPP.split("OpenQuattIncidentManager::defer_odu_power_cycle_confirmation(", 1)[1].split("\n}\n", 1)[0]
+        self.assertLess(method.index("confirmation_revision != unit->engine.power_cycle_confirmation_revision()"),
+                        method.index("this->confirm_odu_power_cycle("))
+        self.assertRegex(method, r'"incident_state_changed", false, now_ms,\s*request_id')
+        fault_word = MANAGER_CPP.split("OpenQuattIncidentManager::observe_fault_word(", 1)[1].split("\n}\n", 1)[0]
+        self.assertLess(fault_word.index("note_pending_power_cycle_fault_edge()"), fault_word.index("process_fault_snapshot_"))
+        confirmation = MANAGER_CPP.split("OpenQuattIncidentManager::confirm_odu_power_cycle(", 1)[1].split("\n}\n", 1)[0]
+        self.assertLess(confirmation.index("power_cycle_fault_known_clear_(*unit)"), confirmation.index("persist_manual_reset_mask_"))
+
     def test_successful_recovery_probe_reports_transport_online(self) -> None:
         # PR3: probe now uses shim queue_modbus_read; bind R2099 and is_online to the same callback block.
         probe_idx = HP_IO_YAML.index("2099, 1,")

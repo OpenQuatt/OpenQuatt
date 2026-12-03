@@ -1,0 +1,75 @@
+# ==============================================================================
+# OpenQuatt - Duo Heat Pump Operation
+# ==============================================================================
+# Persist the compressor permission independently of the installed topology.
+
+esphome:
+  on_boot:
+    priority: 750
+    then:
+      - lambda: |-
+          oq_hp_operation::load();
+          if (oq_hp_operation::mode() != oq_hp_operation::Mode::UNAVAILABLE)
+            id(oq_hp_operation_mode).publish_state(oq_hp_operation::option(oq_hp_operation::mode()));
+
+select:
+  - platform: template
+    id: oq_hp_operation_mode
+    name: "Heat pumps in operation"
+    entity_category: config
+    optimistic: false
+    options: ["Auto (Duo)", "HP1 only", "HP2 only"]
+    # The boot/readback path owns publication, including an uninitialized select.
+    update_interval: never
+    lambda: |-
+      return {};
+    set_action:
+      - lambda: |-
+          const auto old_mode = oq_hp_operation::mode();
+          const auto requested = oq_hp_operation::parse(x.str());
+          const bool committed = oq_hp_operation::commit(requested);
+          // Retire any commands queued before the operator changed the permission.
+          if (oq_hp_operation::mode() != old_mode) {
+            if (!oq_hp_operation::allows(1U)) {
+              id(mod_bus).clear_tx_queue_for_address(id(hp1).device_address());
+              id(hp1_compressor_command_revalidation_required) = true;
+            }
+            if (!oq_hp_operation::allows(2U)) {
+              id(mod_bus).clear_tx_queue_for_address(id(hp2).device_address());
+              id(hp2_compressor_command_revalidation_required) = true;
+            }
+            id(flow_rate_selected).update();
+            id(water_supply_temp_selected).update();
+          }
+          if (committed) {
+            id(oq_hp_operation_mode).publish_state(x);
+          } else {
+            ESP_LOGE("hp_operation", "Could not save heat pump operation mode");
+          }
+          id(oq_hp_operation_stop_status).update();
+
+text_sensor:
+  - platform: template
+    id: oq_hp_operation_stop_status
+    name: "Single heat pump stop status"
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      using oq_hp_operation::Mode;
+      if (oq_hp_operation::save_failed) return {"Save failed"};
+      const auto mode = oq_hp_operation::mode();
+      if (mode == Mode::UNAVAILABLE) return {"Storage error"};
+      if (mode == Mode::AUTO) return {"Auto"};
+      // A cached stop is not proof of standby while telemetry is unavailable.
+      const bool hp1_blocked = mode == Mode::HP2;
+      const auto blocked = id(oq_incident_manager).get_outputs(hp1_blocked ? 1U : 2U);
+      const auto& raw = hp1_blocked ? oq_sources::hp1 : oq_sources::hp2;
+      const uint64_t now = oq_sources::monotonic_ms();
+      constexpr uint32_t fresh_ms = oq_boot_resume::TELEMETRY_FRESH_MS;
+      const bool fresh = raw.working_mode.fresh(now, fresh_ms) && raw.compressor_frequency.fresh(now, fresh_ms);
+      if (!fresh || blocked.stop_unconfirmed || blocked.link_state != oq_incidents::LinkState::HEALTHY ||
+          id(oq_runtime_polling_paused).state)
+        return {hp1_blocked ? "HP1:unconfirmed" : "HP2:unconfirmed"};
+      if (blocked.stop_confirmed && raw.working_mode.value == 0.0f && raw.compressor_frequency.value <= 0.5f)
+        return {hp1_blocked ? "HP1:standby" : "HP2:standby"};
+      return {hp1_blocked ? "HP1:waiting" : "HP2:waiting"};

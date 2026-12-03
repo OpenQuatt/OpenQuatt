@@ -5,6 +5,7 @@ import { LOGO_MARKUP } from "../core/embedded-assets.js";
 import { getSettingsRenderSignature } from "../core/render-signatures.js";
 import { escapeHtml } from "../core/html.js";
 import { renderModalShell, syncModalFocus } from "../core/modal-shell.js";
+import { renderPendingConfirmation, syncPendingConfirmationFocus } from "../core/confirmation.js";
 import { captureModalContinuity, restoreModalContinuity } from "../core/modal-continuity.js";
 import { captureSettingsFocusContinuity, restoreSettingsFocusContinuity } from "../core/settings-focus-continuity.js";
 import { setRenderCallback } from "../core/render-scheduler.js";
@@ -250,6 +251,7 @@ export function renderSettingsView() {
     syncPerformanceTelemetryPrompt();
     const focusedSettingsField = captureFocusedSettingsField();
     const modalContinuity = captureModalContinuity(state.root);
+    const confirmationMarkup = renderPendingConfirmation();
     const oduEepromLauncher = state.root.querySelector('[data-oq-action="open-odu-eeprom-dump-modal"]');
     const oduEepromLauncherFocused = oduEepromLauncher === document.activeElement;
 
@@ -262,8 +264,10 @@ export function renderSettingsView() {
     const serviceTaskModalScrollState = String(state.systemModal || "").startsWith("service-task-")
       ? captureServiceTaskModalScrollState()
       : null;
-    const pendingHistoryImportFocus = state.settingsStorageImportLink === "pending";
-    const historyStorageModalScrollState = state.systemModal === "history-storage" && !pendingHistoryImportFocus
+    const pendingHistoryImportFocus = state.settingsStorageImportLink === "pending" || state.settingsStorageFileFocusPending;
+    const renderedStoragePage = state.root.querySelector("[data-oq-history-storage-scroller]")?.dataset.oqStoragePage;
+    const historyStorageModalScrollState = state.systemModal === "history-storage"
+      && renderedStoragePage === state.settingsStoragePage && !pendingHistoryImportFocus
       ? captureHistoryStorageModalScrollState()
       : null;
     const settingsBackupRestoreModalScrollState = state.systemModal === "settings-backup-restore"
@@ -329,6 +333,7 @@ export function renderSettingsView() {
       ${renderUpdateModal()}
       ${renderSystemModal()}
       ${renderDeviceReconnectModal()}
+      ${confirmationMarkup}
     `;
     const replacementOduEepromLauncher = state.root.querySelector('[data-oq-action="open-odu-eeprom-dump-modal"]');
     if (oduEepromLauncher && replacementOduEepromLauncher) {
@@ -338,6 +343,7 @@ export function renderSettingsView() {
     syncModalFocus(state.root);
     restoreModalContinuity(state.root, modalContinuity);
     restoreFocusedSettingsField(focusedSettingsField);
+    if (confirmationMarkup) syncPendingConfirmationFocus(state.root);
     state.renderedAppView = state.appView;
     state.renderedSettingsGroup = state.appView === "settings" ? state.settingsGroup : "";
     state.renderedLearningPanel = state.appView === "learning" ? state.learningPanel : "";
@@ -361,11 +367,12 @@ export function renderSettingsView() {
     queueCm100CommissioningScrollRestore(cm100CommissioningScrollState);
     queueServiceTaskModalScrollRestore(serviceTaskModalScrollState);
     queueHistoryStorageModalScrollRestore(historyStorageModalScrollState);
-    if (pendingHistoryImportFocus && !state.loadingEntities) {
+    if (pendingHistoryImportFocus && !confirmationMarkup && !state.loadingEntities) {
       const dialog = state.root.querySelector('[role="dialog"][aria-modal="true"]');
       const heading = dialog?.querySelector("#oq-energy-history-import-title");
       if (heading) {
-        state.settingsStorageImportLink = "active";
+        state.settingsStorageFileFocusPending = false;
+        if (state.settingsStorageImportLink === "pending") state.settingsStorageImportLink = "active";
         heading.focus({ preventScroll: true });
         heading.scrollIntoView({ block: "start" });
         queueHistoryStorageModalScrollRestore(captureHistoryStorageModalScrollState());
