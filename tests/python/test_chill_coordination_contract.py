@@ -227,7 +227,9 @@ class ChillCoordinationContractTest(unittest.TestCase):
         self.assertIn(joined, supervisory)
         self.assertLess(supervisory.index(joined), supervisory.index("oq_hp_supervisory::apply_heating_enable_gate("))
         self.assertIn("oq_heating_support::request_current(id(oq_heating_external_support_request),", supervisory)
-        self.assertIn("heating_strategy_active && openquatt_enabled && support_hp_present &&", supervisory)
+        # Boiler-only excludes heat-pump support as well as a normal heat-pump run.
+        self.assertIn("heating_strategy_active && openquatt_enabled && !boiler_only_selected && support_hp_present &&",
+                      supervisory)
         # A missed poll (SUSPECT) does not end support; a confirmed link loss or fault does.
         self.assertIn("!incident.confirmed_link_loss_active &&", supervisory)
         self.assertIn("if (external_support_only && desired_local == 3) desired_local = 2;", supervisory)
