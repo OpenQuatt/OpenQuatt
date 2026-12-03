@@ -284,8 +284,8 @@ in het onderste derde van het prijsbereik, neutraal in het middelste en oranje
 in het bovenste. Bij gelijke prijzen blijft de lijn neutraal. Een kwartier
 zonder prijs blijft leeg. Met de schuif lees je ook de prijsklasse als tekst.
 
-Boven de grafiek staan **Stroom nu** en **Gas**. De stroomprijs vermeldt of die
-vast ingesteld, geschat of gebaseerd op je eigen contractkosten is. Vul onder
+Boven de grafiek staan **Stroom nu** en **Gas**. De stroomprijs toont
+**Vast ingesteld**, **Met standaardopslag** of **Eigen tarief**. Vul onder
 **Eigen contractkosten → Vaste gasprijs** je prijs per m³ in inclusief belasting,
 leveranciersopslag en btw. Bij 0 verschijnt **Niet ingesteld**. De gasprijs dient
 als naslag in de instellingen.
@@ -293,7 +293,7 @@ als naslag in de instellingen.
 Vul voor dynamische stroom onder **Eigen contractkosten** de
 energiebelasting en leveranciersopslag samen in, in €/kWh inclusief btw.
 OpenQuatt telt deze waarde op bij de beursprijs inclusief 21% btw. Laat het veld
-op 0 staan voor een duidelijk gemarkeerde schatting. Een negatief afnametarief
+op 0 staan om de standaardopslag van OpenQuatt te gebruiken. Een negatief afnametarief
 kan voorkomen als de beursprijs laag genoeg is.
 
 Voor de schatting rekent OpenQuatt per kwartier 21% btw over de beursprijs en

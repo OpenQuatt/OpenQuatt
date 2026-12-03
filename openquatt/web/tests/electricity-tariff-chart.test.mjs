@@ -50,7 +50,7 @@ test("current tiles keep the real signed quarter price, source and unset gas sta
   assert.equal(tariffCurrentSlot(data, data.start + 3600), -1);
   state.entities = { electricityTariffSource: { value: "Dynamic NL" }, gasFixedTariff: { value: 0 } };
   assert.match(renderTariffPrices(data), /-0,092 €\/kWh[\s\S]*Eigen tarief[\s\S]*Gas[\s\S]*Niet ingesteld/);
-  assert.match(renderTariffPrices({ ...data, source: "dynamic_estimate" }), /Geschat/);
+  assert.match(renderTariffPrices({ ...data, source: "dynamic_estimate" }), /Met standaardopslag/);
   assert.match(renderTariffPrices({ ...data, start: data.start + 900 }), /Prijs niet beschikbaar/);
   state.entities.electricityTariffSource.value = "Manual";
   state.entities.electricityFixedTariff = { value: .27 };
@@ -105,7 +105,7 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
       source: "dynamic_estimate", contract_extras_eur_kwh: 0 });
     invalidateTariffChart();
     await refreshTariffChart();
-    assert.match(chart.innerHTML, /Geschatte all-in afnameprijs/);
+    assert.match(chart.innerHTML, /Je leverancier kan een andere opslag rekenen/);
     assert.match(chart.innerHTML, /<svg/);
   } finally {
     invalidateTariffChart();
