@@ -79,9 +79,9 @@ test("hour estimates use the tariffs that were stored for the selected daily rev
 test("trial backups retain exact electricity rates without restoring the advice switch", async () => {
   const { migrateLegacySettingsBackupSettings } = await import("../js/src/core/settings-backup-domain.js");
   const powerHouse = { heatSourceElectricitySource: "Dynamic NL", heatSourceElectricityTariff: .245,
-    heatSourceElectricityExtras: .132, heatSourceAdviceEnabled: true };
+    heatSourceElectricityExtras: .132, heatSourceGasTariff: 1.238, heatSourceAdviceEnabled: true };
   const migrated = migrateLegacySettingsBackupSettings({ powerHouse, tariffs: { electricityFixedTariff: .315 } });
   assert.deepEqual(migrated.tariffs, {
-    electricityTariffSource: "Dynamic NL", electricityFixedTariff: .315, electricityContractExtras: .132,
+    electricityTariffSource: "Dynamic NL", electricityFixedTariff: .315, electricityContractExtras: .132, gasFixedTariff: 1.238,
   });
 });

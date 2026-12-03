@@ -2,24 +2,72 @@
   grid-column: 1 / -1;
 }
 
-.oq-tariff-chart {
+.oq-tariff-prices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   max-width: 720px;
-  margin: 20px 0 4px;
-  padding: 14px 0 4px;
+  margin: 14px 0 0;
+}
+
+.oq-tariff-prices div {
+  padding: 8px 12px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 12px;
+  background: var(--oq-helper-card-muted);
+}
+
+.oq-tariff-prices dt, .oq-tariff-prices dd { color: var(--oq-helper-soft); font-size: .82rem; }
+.oq-tariff-prices dd { margin: 2px 0 0; }
+.oq-tariff-prices strong { color: var(--oq-helper-ink); font-size: 1rem; }
+.oq-tariff-prices small {
+  display: table;
+  margin-top: 3px;
+  padding: 1px 5px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 6px;
+  font-size: .72rem;
+}
+
+.oq-tariff-chart {
+  --oq-tariff-low: #117046;
+  --oq-tariff-mid: #566478;
+  --oq-tariff-high: #a44c14;
+  max-width: 720px;
+  margin: 16px 0 4px;
+  padding: 12px 0 4px;
   border-top: 1px solid var(--oq-helper-line);
 }
 
-.oq-tariff-chart h5 { margin: 0 0 8px; color: var(--oq-helper-ink); font-size: .9rem; }
-.oq-tariff-chart small, .oq-tariff-chart-note { color: var(--oq-helper-soft); font-weight: normal; }
+.oq-helper-shell--dark .oq-tariff-chart {
+  --oq-tariff-low: #74d3a2;
+  --oq-tariff-mid: #aeb9ca;
+  --oq-tariff-high: #ffaf72;
+}
+
+.oq-tariff-band-0 { --oq-tariff-band: var(--oq-tariff-low); }
+.oq-tariff-band-1 { --oq-tariff-band: var(--oq-tariff-mid); }
+.oq-tariff-band-2 { --oq-tariff-band: var(--oq-tariff-high); }
+.oq-tariff-chart h5 { margin: 0 0 6px; color: var(--oq-helper-ink); font-size: .9rem; }
+.oq-tariff-chart small, .oq-tariff-chart-note, .oq-tariff-bands { color: var(--oq-helper-soft); font-weight: normal; }
 .oq-tariff-chart-note { margin: 0; }
 .oq-tariff-figure { margin: 0; }
 .oq-tariff-figure svg { display: block; width: 100%; }
-.oq-tariff-figure svg text { fill: var(--oq-helper-soft); font-size: 11px; }
+.oq-tariff-figure svg text { fill: var(--oq-helper-soft); font-size: 12px; }
 .oq-tariff-figure svg line { stroke: var(--oq-helper-line); }
-.oq-tariff-figure svg path { fill: none; stroke: var(--oq-helper-accent-deep); stroke-width: 2; }
+.oq-tariff-figure svg path { fill: none; stroke: var(--oq-tariff-band); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .oq-tariff-figure svg .oq-tariff-cursor { stroke: var(--oq-helper-soft); stroke-dasharray: 4 3; }
+.oq-tariff-figure .oq-tariff-now line { stroke: var(--oq-helper-ink); stroke-width: 1.4; }
+.oq-tariff-figure .oq-tariff-now text { fill: var(--oq-helper-ink); font-weight: 700; }
+.oq-tariff-bands { display: flex; flex-wrap: wrap; gap: 3px 14px; margin: 4px 0; padding: 0; list-style: none; font-size: .8rem; }
+.oq-tariff-bands i { display: inline-block; width: 12px; border-top: 3px solid var(--oq-tariff-band); margin: 0 5px .18em 0; }
 .oq-tariff-figure figcaption { margin-top: 4px; color: var(--oq-helper-ink); font-size: .86rem; }
 .oq-tariff-figure input[type="range"] { display: block; width: min(100%, 460px); accent-color: var(--oq-helper-accent-deep); }
+
+@media (max-width: 600px) {
+  .oq-tariff-figure svg text { font-size: 15px; }
+  .oq-tariff-tick-optional { display: none; }
+}
 
 .oq-settings-choice-grid--response {
   grid-template-columns: repeat(2, minmax(0, 1fr));

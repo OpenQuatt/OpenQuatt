@@ -116,6 +116,7 @@
     ["electricityTariffSource", DOMAIN_SELECT, "Heat source electricity tariff source"],
     ["electricityFixedTariff", DOMAIN_NUMBER, "Heat source electricity tariff"],
     ["electricityContractExtras", DOMAIN_NUMBER, "Heat source electricity contract extras"],
+    ["gasFixedTariff", DOMAIN_NUMBER, "Heat source gas tariff"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
     ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
@@ -1112,8 +1113,8 @@
     "phRunExtensionRestartCooldown",
     "phRunExtensionStatus",
   ];
-  export const ELECTRICITY_TARIFF_SETTING_KEYS = [
-    "electricityFixedTariff", "electricityContractExtras", "electricityTariffSource", "electricityTariffsEnabled",
+  export const TARIFF_SETTING_KEYS = [
+    "electricityFixedTariff", "electricityContractExtras", "gasFixedTariff", "electricityTariffSource", "electricityTariffsEnabled",
   ];
   export const WARMUP_SETTING_KEYS = ["warmupEnabled", "warmupTrigger", "warmupStep", "warmupStepTime"];
   export const WARMUP_STATE_KEYS = ["warmupActive", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "warmupStatus", "warmupElapsed"];
@@ -2420,7 +2421,7 @@
     ...POWER_HOUSE_KEYS,
     ...WARMUP_SETTING_KEYS,
     ...WARMUP_STATE_KEYS,
-    ...ELECTRICITY_TARIFF_SETTING_KEYS,
+    ...TARIFF_SETTING_KEYS,
     ...CURVE_SETTING_KEYS,
     "hpOperationMode",
     "hpOperationStopStatus",
@@ -2577,7 +2578,7 @@
     {
       id: "tariffs",
       labelKey: "settingsGroups.tariffs",
-      keys: ELECTRICITY_TARIFF_SETTING_KEYS,
+      keys: TARIFF_SETTING_KEYS,
     },
     {
       id: "warmup",

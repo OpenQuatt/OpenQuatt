@@ -1,7 +1,7 @@
 import { invalidateWeatherForecast, refreshWeatherForecast, shouldRefreshWeatherForecast } from "../features/weather-forecast.js";
 import { refreshTariffChart } from "./electricity-tariff-forecast.js";
 import { syncPerformanceTelemetryPrompt } from "../features/performance-telemetry-prompt.js";
-import { AUTOMATIC_FREQUENCY_TABLE_KEYS, ELECTRICITY_TARIFF_SETTING_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
+import { AUTOMATIC_FREQUENCY_TABLE_KEYS, TARIFF_SETTING_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
 import { t } from "../i18n/index.js";
 import { getSetupCompleteState, isChillConfigured, isChillViewAllowed, isEntityActive, isTrendHistoryEnabled, renderAppSummary } from "./app-shared.js";
@@ -222,7 +222,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "cm100Active",
     ],
     heating: ["strategy", "maxWater"],
-    tariffs: ["electricityTariffsEnabled", "electricityTariffSource", "electricityContractExtras"],
+    tariffs: ["electricityTariffsEnabled", "electricityTariffSource"],
     cooling: [
       "manualCoolingEnable",
       "coolingWithoutDewPointMode",
@@ -287,7 +287,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "flowKi",
       ...SERVICE_CONTROL_KEYS,
     ],
-    tariffs: ELECTRICITY_TARIFF_SETTING_KEYS,
+    tariffs: TARIFF_SETTING_KEYS,
     heating: [
       "roomTemp",
       "roomSetpoint",

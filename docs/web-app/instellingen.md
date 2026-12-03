@@ -278,7 +278,19 @@ in. Laat de waarde op 0 staan als je je vaste tarief nog niet weet.
 
 Bij **Dynamisch (Nederland)** haalt de controller Nederlandse day-aheadprijzen op
 bij [Energy-Charts.info](https://api.energy-charts.info/). De grafiek toont
-kwartieren in Nederlandse tijd. Vul onder **Eigen contractkosten** de
+kwartieren in Nederlandse tijd en markeert het huidige kwartier met **Nu**.
+De kleuren vergelijken de kwartieren binnen elke getoonde dag. De lijn is groen
+in het onderste derde van het prijsbereik, neutraal in het middelste en oranje
+in het bovenste. Bij gelijke prijzen blijft de lijn neutraal. Een kwartier
+zonder prijs blijft leeg. Met de schuif lees je ook de prijsklasse als tekst.
+
+Boven de grafiek staan **Stroom nu** en **Gas**. De stroomprijs vermeldt of die
+vast ingesteld, geschat of gebaseerd op je eigen contractkosten is. Vul onder
+**Eigen contractkosten → Vaste gasprijs** je prijs per m³ in inclusief belasting,
+leveranciersopslag en btw. Bij 0 verschijnt **Niet ingesteld**. De gasprijs dient
+als naslag in de instellingen.
+
+Vul voor dynamische stroom onder **Eigen contractkosten** de
 energiebelasting en leveranciersopslag samen in, in €/kWh inclusief btw.
 OpenQuatt telt deze waarde op bij de beursprijs inclusief 21% btw. Laat het veld
 op 0 staan voor een duidelijk gemarkeerde schatting. Een negatief afnametarief
@@ -316,7 +328,7 @@ periode en een historisch stroomtarief. Controleer eerst de gevonden dagen.
 **Eenmalig opslaan in flash** vult geschikte dagrecords aan. OpenQuatt markeert
 die bedragen als schatting en slaat dagen met een opgeslagen tarief of bedrag
 over. De instellingenbackup bevat de ingestelde tarieven. Bij een overstap vanaf de
-tariefproef behoud je de gekozen bron en de opgeslagen stroomprijzen. Zet
+tariefproef behoud je de gekozen bron en de opgeslagen contractprijzen. Zet
 **Tarieven gebruiken** eenmalig aan om het ophalen weer te starten. Meer uitleg staat bij
 [Stroomkosten in Energiehistorie](energie.md#stroomkosten-in-energiehistorie).
 

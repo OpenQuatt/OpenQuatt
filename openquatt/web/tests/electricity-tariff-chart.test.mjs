@@ -15,7 +15,7 @@ const { setLocale } = await import("../js/src/i18n/index.js");
 const { invalidateTariffChart, normalizeTariffForecast, refreshTariffChart } =
   await import("../js/src/core/electricity-tariff-forecast.js");
 const { setSettingsRenderControls } = await import("../js/src/core/settings-render-controls.js");
-const { patchTariffChart, tariffStepPath } = await import("../js/src/settings/electricity-tariff-chart.js");
+const { patchTariffChart, renderTariffPrices, tariffCurrentSlot, tariffPriceBands, tariffStepPaths } = await import("../js/src/settings/electricity-tariff-chart.js");
 
 const frame = { start_epoch: 1796252400, contract_extras_eur_kwh: .15, source: "dynamic_contract", prices: [.392, null, -.092, 0] };
 
@@ -31,14 +31,37 @@ test("the forecast accepts aligned quarters, zero and negative rates and rejects
   }
 });
 
-test("each quarter is flat and missing prices break the line", () => {
-  assert.equal(tariffStepPath([3, null, -2, 0], n => n * 10, value => 10 - value), "M0 7H10M20 12H30V10H40");
+test("price bands are relative to each Amsterdam day and preserve gaps and flat series", () => {
+  // 23:00 on 3 December in the Netherlands, before the next UTC day.
+  const start = Date.parse("2026-12-03T22:00Z") / 1000;
+  assert.deepEqual(tariffPriceBands({ start, prices: [-.2, null, 0, .2, .5, .6, .7] }), [0, null, 1, 2, 0, 1, 2]);
+  assert.deepEqual(tariffPriceBands({ start, prices: [.2, null, .2, .2001] }), [1, null, 1, 1]);
+  assert.deepEqual(tariffStepPaths([3, null, -2, 0], [2, null, 0, 1], n => n * 10, value => 10 - value),
+    ["M20 12H30", "M30 12V10M30 10H40", "M0 7H10"]);
+});
+
+test("current tiles keep the real signed quarter price, source and unset gas state", t => {
+  setLocale("nl");
+  const data = normalizeTariffForecast(frame);
+  t.mock.method(Date, "now", () => (data.start + 1800) * 1000);
+  assert.equal(tariffCurrentSlot(data, data.start - 1), -1);
+  assert.equal(tariffCurrentSlot(data, data.start + 899), 0);
+  assert.equal(tariffCurrentSlot(data, data.start + 900), 1);
+  assert.equal(tariffCurrentSlot(data, data.start + 3600), -1);
+  state.entities = { electricityTariffSource: { value: "Dynamic NL" }, gasFixedTariff: { value: 0 } };
+  assert.match(renderTariffPrices(data), /-0,092 €\/kWh[\s\S]*Eigen tarief[\s\S]*Gas[\s\S]*Niet ingesteld/);
+  assert.match(renderTariffPrices({ ...data, source: "dynamic_estimate" }), /Geschat/);
+  assert.match(renderTariffPrices({ ...data, start: data.start + 900 }), /Prijs niet beschikbaar/);
+  state.entities.electricityTariffSource.value = "Manual";
+  state.entities.electricityFixedTariff = { value: .27 };
+  state.entities.gasFixedTariff.value = 1.275;
+  assert.match(renderTariffPrices(), /0,27 €\/kWh[\s\S]*Vast ingesteld[\s\S]*1,275 €\/m³[\s\S]*Vast ingesteld/);
 });
 
 test("the chart refreshes locally, ignores superseded responses and stops fetching when disabled", async () => {
   setLocale("nl");
   const chart = { innerHTML: "", querySelector: () => null };
-  state.root = { querySelector: () => chart };
+  state.root = { querySelector: selector => selector === "[data-oq-tariff-chart]" ? chart : null };
   state.appView = "settings";
   state.settingsGroup = "tariffs";
   state.entities = {
@@ -73,6 +96,8 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     assert.match(chart.innerHTML, /<svg/);
     assert.match(chart.innerHTML, /0,392 €/);
     assert.match(chart.innerHTML, /eigen extra stroomkosten/);
+    assert.match(chart.innerHTML, /Prijs binnen de getoonde dag/);
+    assert.match(chart.innerHTML, /Nu · .*Hoog/);
     state.entities.electricityContractExtras.value = 0;
     await refreshTariffChart();
     assert.doesNotMatch(chart.innerHTML, /<svg/);
@@ -91,7 +116,7 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
 
 test("the chart holds the current contract forecast during a brief failed refresh or tab switch", async t => {
   let chart = { innerHTML: "", querySelector: () => null };
-  state.root = { querySelector: () => chart };
+  state.root = { querySelector: selector => selector === "[data-oq-tariff-chart]" ? chart : null };
   state.appView = "settings";
   state.settingsGroup = "tariffs";
   state.entities = {

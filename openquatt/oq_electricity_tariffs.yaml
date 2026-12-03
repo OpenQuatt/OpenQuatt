@@ -31,7 +31,7 @@ switch:
       - lambda: |-
           oq_electricity_tariffs::runtime().invalidate();
 
-# Keep the preference keys of the tariff trial for the source and both prices.
+# Keep the tariff trial preference keys for the source and contract values.
 select:
   - platform: template
     id: oq_electricity_tariff_source
@@ -72,6 +72,19 @@ number:
     max_value: 3
     step: 0.001
     unit_of_measurement: "EUR/kWh"
+    mode: box
+    entity_category: config
+
+  - platform: template
+    id: oq_gas_fixed_tariff
+    name: "Heat source gas tariff"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 25
+    step: 0.001
+    unit_of_measurement: "EUR/m³"
     mode: box
     entity_category: config
 

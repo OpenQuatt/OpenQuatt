@@ -139,9 +139,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Chill hookup check (chip, status line, wizard point; both catalogues): +1,179 B raw / +446 B gzip
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
     // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
-    // Electricity tariffs and cost history, both locales, against dev 347b326a.
-    raw: 1_632_000,
-    gzipBaselineCeiling: 458_244,
+    // Electricity and gas rate cards, day bands and electricity cost history on dev 347b326a:
+    // 1,634,940 B raw / 470,424 B gzip (+8,865 B gzip, Node 24.14.1).
+    raw: 1_635_000,
+    gzipBaselineCeiling: 470_500,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

@@ -115,6 +115,7 @@ export function migrateLegacySettingsBackupSettings(settings) {
       ["heatSourceElectricitySource", "electricityTariffSource"],
       ["heatSourceElectricityTariff", "electricityFixedTariff"],
       ["heatSourceElectricityExtras", "electricityContractExtras"],
+      ["heatSourceGasTariff", "gasFixedTariff"],
     ]) {
       if (Object.hasOwn(settings.powerHouse, from)) migratedTariffs[to] = settings.powerHouse[from];
     }
