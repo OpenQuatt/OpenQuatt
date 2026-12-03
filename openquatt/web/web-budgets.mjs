@@ -136,8 +136,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Chill branch merged with dev 031387a8 (which brings that line): Chill ceiling +874 B gzip to 458,244 B.
     // Chill hookup check (chip, status line, wizard point; both catalogues): +1,179 B raw / +446 B gzip
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
-    raw: 1_605_144,
-    gzipBaselineCeiling: 458_244,
+    // BLE on dev 53fb0720: +23,692 B raw / +7,806 B gzip (Node 24.14.1).
+    // Use the measured migration ceiling; leave the regular relative limits unchanged.
+    raw: 1_628_835,
+    gzipBaselineCeiling: 466_400,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -185,5 +187,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Notes under an overview status row (the Chill line): +105 B raw.
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
-  { file: "css/openquatt-app.css", raw: 242_775, gzipBaselineCeiling: 48_750 },
+  // BLE adds 4,399 B raw and 901 B gzip versus dev 53fb0720 (Node 24.14.1).
+  { file: "css/openquatt-app.css", raw: 247_179, gzipBaselineCeiling: 48_750 },
 ];
