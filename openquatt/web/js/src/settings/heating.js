@@ -740,11 +740,22 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
     `;
   }
 
+  const heatSourceAdviceLabels = {
+    disabled: "heatSourceAdvice.states.disabled",
+    no_boiler: "heatSourceAdvice.states.no_boiler",
+    power_house_required: "heatSourceAdvice.states.power_house_required",
+    waiting_prediction: "heatSourceAdvice.states.waiting_prediction",
+    idle: "heatSourceAdvice.states.idle",
+    configure_tariffs: "heatSourceAdvice.states.configure_tariffs",
+    checking: "heatSourceAdvice.states.checking",
+    heat_pump: "heatSourceAdvice.states.heat_pump",
+    boiler: "heatSourceAdvice.states.boiler",
+  };
+
   function heatSourceAdviceLabel() {
     const advice = getEntityValue("heatSourceAdvice");
-    const states = ["disabled", "no_boiler", "power_house_required", "waiting_prediction", "idle",
-      "configure_tariffs", "checking", "heat_pump", "boiler"];
-    return t(states.includes(advice) ? `heatSourceAdvice.states.${advice}` : "common.unknown");
+    return t(Object.prototype.hasOwnProperty.call(heatSourceAdviceLabels, advice)
+      ? heatSourceAdviceLabels[advice] : "common.unknown");
   }
 
   export function patchHeatSourceAdvice(root) {

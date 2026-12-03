@@ -28,8 +28,16 @@ async function buildCompactFixture() {
     import { optionLabel, setLocale, t } from "./i18n/index.js";
     import { renderOduDefrostModal } from "./features/odu-defrost.js";
     import { state } from "./core/state.js";
+    import { patchHeatSourceAdvice } from "./settings/heating.js";
     import { renderMeasurementArchive } from "./settings/measurement-archive.js";
     import { renderLearningExplanation } from "./views/learning-explanation.js";
+    export function readHeatSourceAdvice(locale, code) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      state.entities = { heatSourceAdvice: { value: code } };
+      const status = { textContent: "" };
+      patchHeatSourceAdvice({ querySelector: () => status });
+      return status.textContent;
+    }
     export function readMeasurementArchive(locale, code) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
       state.entities = {
@@ -111,6 +119,16 @@ test("the compact production bundle resolves both learning guide translations", 
     const html = module.readLearningExplanation(locale);
     assert.doesNotMatch(html, /learningExplanation\./);
     for (const label of [intro, flowLabel, scenarioLabel, pauseCopy]) assert.ok(html.includes(label));
+  }
+});
+
+test("the compact production bundle localizes each heating cost advice status", async () => {
+  const { module } = await buildCompactFixture();
+  for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+    for (const [code, label] of Object.entries(catalogue.heatSourceAdvice.states)) {
+      assert.equal(module.readHeatSourceAdvice(locale, code), label);
+    }
+    assert.equal(module.readHeatSourceAdvice(locale, "toString"), catalogue.common.unknown);
   }
 });
 
