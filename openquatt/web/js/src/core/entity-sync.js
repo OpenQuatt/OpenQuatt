@@ -1,4 +1,5 @@
 import { invalidateWeatherForecast, refreshWeatherForecast, shouldRefreshWeatherForecast } from "../features/weather-forecast.js";
+import { refreshTariffChart } from "../settings/electricity-tariff-chart.js";
 import { syncPerformanceTelemetryPrompt } from "../features/performance-telemetry-prompt.js";
 import { AUTOMATIC_FREQUENCY_TABLE_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
@@ -169,6 +170,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
           : false,
       ]);
       if (shouldRefreshWeatherForecast()) void refreshWeatherForecast();
+      void refreshTariffChart();
       if (shouldRefreshHouseLearningStatusSurface()) {
         void refreshHouseLearningStatus({ force: true });
       }
@@ -1520,6 +1522,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         await refreshOduRuntimeFrequencyStatuses();
       }
       if (!shouldDeferSupplementary && shouldRefreshWeatherForecast()) void refreshWeatherForecast();
+      void refreshTariffChart();
       if (!shouldDeferSupplementary && shouldRefreshHouseLearningStatusSurface()) {
         await refreshHouseLearningStatus();
       }

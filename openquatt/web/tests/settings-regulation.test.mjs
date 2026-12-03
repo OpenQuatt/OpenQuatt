@@ -90,6 +90,7 @@ test("Power House toont kostenadvies alleen als de firmware het ondersteunt", ()
   assert.match(markup, /Kostenadvies voor verwarmen/);
   assert.match(markup, /Wacht op vergelijkbare warmtevoorspelling/);
   assert.doesNotMatch(markup, /Nuttige warmte per m³ gas/);
+  assert.doesNotMatch(markup, /Komende kwartierprijzen/);
   assert.doesNotMatch(markup, /Bevestigingstijd|Minimale adviesduur/);
   assert.ok(getSettingsGroupHydrationKeys("heating").includes("heatSourceAdvice"));
   assert.ok(SETTINGS_BACKUP_KEYS.includes("heatSourceGasTariff"));
@@ -130,6 +131,7 @@ test("Power House toont bij een dynamisch stroomtarief de opslag en de actuele p
   const markup = renderSettingsHeatingSection();
   assert.match(markup, /Extra stroomkosten/);
   assert.match(markup, /Huidig dynamisch stroomtarief/);
+  assert.match(markup, /Komende kwartierprijzen/);
   assert.match(markup, /Wacht op actueel stroomtarief/);
   assert.doesNotMatch(markup, /Stroomtarief \(€\/kWh\)/);
   const status = { textContent: "" };

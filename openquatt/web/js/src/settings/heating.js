@@ -3,6 +3,7 @@ import { getEntityNumericValue, hasEntity } from "../core/app-shared.js";
 import { STRATEGY_OPTION_CURVE, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
 import { isCurveMode, isDeltaTFlowMode, isManualFlowMode } from "../core/domain-helpers.js";
 import { getCurveFallbackSuggestion, getEntityValue, parseLooseNumber } from "../core/entity-store.js";
+import { renderTariffChartContainer } from "./electricity-tariff-chart.js";
 import { getHeatingEnableAdvice } from "../core/heating-strategy-matrix.js";
 import { state } from "../core/state.js";
 import { getInstallationTopology } from "../features/device-context.js";
@@ -798,6 +799,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
           ${renderSettingsNumberField("heatSourceConfirmationTime", t("heatSourceAdvice.confirmationTime"), t("heatSourceAdvice.confirmationTimeCopy"))}
           ${renderSettingsNumberField("heatSourceMinimumTime", t("heatSourceAdvice.minimumTime"), t("heatSourceAdvice.minimumTimeCopy"))}
         </div>
+        ${dynamic ? renderTariffChartContainer() : ""}
       </div>`;
   }
 

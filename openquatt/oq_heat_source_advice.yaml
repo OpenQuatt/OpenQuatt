@@ -4,6 +4,13 @@
 # Reads a steady Power House prediction and local contract rates. The result
 # is diagnostic only and never feeds the supervisory or actuator requests.
 
+esphome:
+  on_boot:
+    priority: 300
+    then:
+      - lambda: |-
+          oq_electricity_tariffs::setup_forecast_endpoint();
+
 globals:
   - id: oq_heat_source_model_cop
     type: float
@@ -138,9 +145,9 @@ interval:
           const auto clock = id(oq_time).now();
           const uint32_t epoch = clock.is_valid() ? static_cast<uint32_t>(clock.timestamp) : 0U;
           auto& prices = oq_electricity_tariffs::runtime();
-          prices.poll(enabled && dynamic && !paused, esphome::network::is_connected(),
-                      oq_electricity_tariffs::window_for(epoch), epoch);
           const float extras = id(oq_heat_source_electricity_extras_eur_kwh).state;
+          prices.poll(enabled && dynamic && !paused, esphome::network::is_connected(),
+                      oq_electricity_tariffs::window_for(epoch), epoch, extras);
           const float dynamic_price = oq_electricity_tariffs::dutch_import_eur_kwh(prices.market_eur_kwh(epoch), extras);
           const float old_price = id(oq_heat_source_dynamic_electricity_price).state;
           if (!id(oq_heat_source_dynamic_electricity_price).has_state() ||

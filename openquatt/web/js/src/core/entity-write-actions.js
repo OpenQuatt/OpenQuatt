@@ -1,5 +1,6 @@
 import { commitWeatherLocation } from "../features/weather.js";
 import { invalidateWeatherForecast, refreshWeatherForecast } from "../features/weather-forecast.js";
+import { invalidateTariffChart } from "../settings/electricity-tariff-chart.js";
 import { getFrequencyExclusionSaveWarning } from "../features/frequency-exclusion.js";
 import { getControlModeOverrideSummary } from "./control-mode-override.js";
 import { hasEntity } from "./app-shared.js";
@@ -235,6 +236,7 @@ export async function commitSelect(key, option) {
   const verify = verifySelection || verifyControlModeOverride;
   if (verifyControlModeOverride && state.controlModeOverrideBusy) return false;
   if (verifySelection && (state.busyAction || (state.savingFrequencyRange && /ExcludeScope$/.test(key)))) return false;
+  if (key === "heatSourceElectricitySource") invalidateTariffChart();
   const busyAction = `save-${key}`;
   const actionRevision = verifyControlModeOverride ? ++state.controlModeOverrideRevision : startEntityWriteAction(busyAction);
   const isCurrent = () => verifyControlModeOverride
@@ -446,6 +448,7 @@ export async function commitSwitch(key, enabled) {
     if (!enabled) state.weatherOptOutUnconfirmed = true;
   }
   if (isLearningSwitch || isWeatherSwitch) invalidateWeatherForecast();
+  if (key === "heatSourceAdviceEnabled") invalidateTariffChart();
 
   const busyAction = `switch-${key}`;
   const actionRevision = startEntityWriteAction(busyAction);
@@ -533,6 +536,7 @@ export async function commitNumber(key, value, successNotice = "") {
   }
   const previousValue = getEntityCurrentValue(key);
   const verify = ["houseColdTemp", "houseOutdoorMax", "housePower"].includes(key);
+  if (key === "heatSourceElectricityExtras") invalidateTariffChart();
   const busyAction = `save-${key}`;
   const actionRevision = startEntityWriteAction(busyAction);
   const isCurrent = () => isEntityWriteActionCurrent(actionRevision);

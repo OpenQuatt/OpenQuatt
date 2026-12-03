@@ -38,6 +38,8 @@ De optie **Dynamisch (Nederland)** haalt stroomprijzen uit `/price?bzn=NL` van E
 
 De opslag begrenst de HTTP-body op 8 KiB en de JSON-arena op 16 KiB, beide in PSRAM. DNS, TLS en HTTP delen een deadline van twaalf seconden. De taak geeft bij iedere uitkomst de gedeelde HTTPS-toegang vrij en respecteert bij een 429 de door de bron opgegeven wachttijd in seconden. Normale verversing gebeurt elk uur. Bij mislukking probeert de firmware het na ten minste tien minuten opnieuw. Het tarief vervalt aan het einde van zijn UTC-kwartier. Ontbrekende kwartieren, een ongeldige klok of een aanzienlijke kloksprong kunnen het advies tijdelijk laten wachten. De firmware haalt na reboot een verse reeks op.
 
+De grafiek leest de contractprijzen via `GET /openquatt/electricity/forecast` uit de lokale cache. De route volgt de webauthenticatie en bedient één aanvraag tegelijk vanuit een aparte kopie in PSRAM. De JSON bevat het begin van de reeks als UTC-epoch en een prijs of `null` per kwartier. Bij een ongeldige klok of uitgeschakeld dynamisch advies is de reeks leeg. Het openen van de grafiek start geen aanvraag aan de prijsbron.
+
 De Nederlandse contractprijs is de marktprijs in €/kWh maal 1,21 plus de door de gebruiker ingevulde heffing en leveranciersopslag per kWh inclusief btw. Stroomprijzen van nul en negatieve prijzen blijven geldig nadat deze omzetting is toegepast. Gas komt uit het handmatige contractveld. Nederlandse prijsdata worden geleverd via Energy-Charts.info (Fraunhofer ISE) en Bundesnetzagentur | SMARD.de onder CC BY 4.0. [Energy-Charts API](https://api.energy-charts.info/) · [SMARD](https://www.smard.de/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 ### Eerdere prijsbronproeven

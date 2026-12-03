@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <mutex>
 
 #include "PsramBuffer.h"
 #include "esphome/components/openquatt_weather/OpenQuattWeatherHttp.h"
@@ -14,6 +15,7 @@
 #include "lwip/dns.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/tcpip.h"
+#include "oq_electricity_tariff_forecast.h"
 #include "oq_electricity_tariff_json.h"
 
 namespace oq_electricity_tariffs {
@@ -25,10 +27,14 @@ class Runtime {
     ++generation_;
     epoch_ = 0;
     next_fetch_ms_ = 0;
-    if (storage_) storage_[0].published.reset();
+    if (storage_) {
+      const std::lock_guard lock(forecast_mutex_);
+      storage_[0].published.schedule.reset();
+      storage_[0].published.epoch = 0;
+    }
   }
 
-  void poll(bool enabled, bool online, Window window, uint32_t epoch) {
+  void poll(bool enabled, bool online, Window window, uint32_t epoch, float extras) {
     const uint64_t now_ms = monotonic_ms_();
     const bool usable_clock = enabled && window.first != 0;
     if (epoch_ != 0) {
@@ -41,24 +47,34 @@ class Runtime {
       observed_ms_ = now_ms;
     }
 
-    if (phase_.load(std::memory_order_acquire) == Phase::DONE) {
+    const bool completed = phase_.load(std::memory_order_acquire) == Phase::DONE;
+    if (storage_) {
       auto& state = storage_[0];
-      if (state.retry_after_seconds != 0) provider_retry_at_ms_ = now_ms + retry_delay_ms(state.retry_after_seconds);
-      if (usable_clock && state.generation == generation_) {
-        const bool current = state.valid && std::isfinite(state.candidate.market_eur_kwh(epoch));
-        // A gap from the provider does not erase a still-valid cached quarter.
-        if (state.valid && (current || !std::isfinite(state.published.market_eur_kwh(epoch))))
-          state.published = state.candidate;
-        next_fetch_ms_ = now_ms + (current ? kRefreshMs : kRetryMs);
+      const std::lock_guard lock(forecast_mutex_);
+      if (completed) {
+        if (state.retry_after_seconds != 0) provider_retry_at_ms_ = now_ms + retry_delay_ms(state.retry_after_seconds);
+        if (usable_clock && state.generation == generation_) {
+          const bool current = state.valid && std::isfinite(state.candidate.market_eur_kwh(epoch));
+          // A gap from the provider does not erase a still-valid cached quarter.
+          if (state.valid && (current || !std::isfinite(state.published.schedule.market_eur_kwh(epoch))))
+            state.published.schedule = state.candidate;
+          next_fetch_ms_ = now_ms + (current ? kRefreshMs : kRetryMs);
+        }
+        phase_.store(Phase::IDLE, std::memory_order_release);
       }
-      phase_.store(Phase::IDLE, std::memory_order_release);
+      state.published.epoch = usable_clock ? epoch : 0U;
+      state.published.observed_ms = now_ms;
+      state.published.extras = extras;
     }
     if (!usable_clock || !online || now_ms < next_fetch_ms_ || now_ms < provider_retry_at_ms_ ||
         now_ms < earliest_request_ms_ || phase_.load(std::memory_order_acquire) != Phase::IDLE)
       return;
-    if (!storage_ && !storage_.allocate()) {
-      next_fetch_ms_ = now_ms + kRetryMs;
-      return;
+    if (!storage_) {
+      if (!storage_.allocate()) {
+        next_fetch_ms_ = now_ms + kRetryMs;
+        return;
+      }
+      forecast_storage_.store(&storage_[0], std::memory_order_release);
     }
     if (!esphome::openquatt_weather::https_slot.try_acquire_weather()) return;
     if (!worker_ &&
@@ -79,7 +95,19 @@ class Runtime {
 
   float market_eur_kwh(uint32_t epoch) const {
     if (!epoch_ || !storage_) return NAN;
-    return storage_[0].published.market_eur_kwh(epoch);
+    return storage_[0].published.schedule.market_eur_kwh(epoch);
+  }
+
+  bool try_begin_forecast() { return !forecast_request_active_.test_and_set(std::memory_order_acquire); }
+  void end_forecast() { forecast_request_active_.clear(std::memory_order_release); }
+
+  // The HTTP copy lives in PSRAM and is used only while holding the request slot.
+  const ForecastSnapshot* copy_forecast() {
+    auto* storage = forecast_storage_.load(std::memory_order_acquire);
+    if (!storage) return nullptr;
+    const std::lock_guard lock(forecast_mutex_);
+    storage->request = storage->published;
+    return &storage->request;
   }
 
  private:
@@ -87,7 +115,8 @@ class Runtime {
   static constexpr const char* kHostname = "api.energy-charts.info";
 
   struct Storage {
-    Schedule published, candidate;
+    ForecastSnapshot published, request;
+    Schedule candidate;
     oq_weather::HttpResponse http;
     alignas(std::max_align_t) uint8_t arena[kJsonArenaBytes]{};
     char body[kResponseBytes]{}, buffer[512]{};
@@ -210,6 +239,9 @@ class Runtime {
   }
 
   esphome::openquatt_common::PsramObjectArray<Storage, 1> storage_;
+  std::atomic<Storage*> forecast_storage_{nullptr};
+  std::atomic_flag forecast_request_active_ = ATOMIC_FLAG_INIT;
+  std::mutex forecast_mutex_;
   TaskHandle_t worker_{nullptr};
   std::atomic<Phase> phase_{Phase::IDLE};
   std::atomic<bool> cancel_{true}, dns_done_{true};

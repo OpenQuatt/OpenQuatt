@@ -1,7 +1,9 @@
 #include <cassert>
 #include <cmath>
+#include <string>
 
-#include "includes/control/oq_electricity_tariff_schedule.h"
+#include "components/openquatt_weather/WeatherForecastJson.h"
+#include "includes/control/oq_electricity_tariff_forecast.h"
 
 using namespace oq_electricity_tariffs;
 
@@ -28,4 +30,29 @@ int main() {
   assert(std::isnan(dutch_import_eur_kwh(NAN, 0.15f)) && std::isnan(dutch_import_eur_kwh(0.20f, 0)));
   assert(retry_delay_ms(0) == 600000 && retry_delay_ms(90) == 600000 && retry_delay_ms(900) == 900000);
   assert(retry_delay_ms(UINT32_MAX) == static_cast<uint64_t>(UINT32_MAX) * 1000);
+
+  ForecastSnapshot forecast;
+  forecast.schedule.reset(window);
+  assert(forecast.schedule.append(first, 200));
+  assert(forecast.schedule.append(first + 1800, -250));
+  forecast.epoch = first + 895;
+  forecast.observed_ms = 1000;
+  forecast.extras = .15f;
+  const auto json = [&](uint64_t now_ms) {
+    std::string result;
+    esphome::openquatt_weather::ForecastJsonWriter out([&result](const char* bytes, size_t size) {
+      result.append(bytes, size);
+      return true;
+    });
+    assert(write_tariff_forecast(&forecast, now_ms, out));
+    return result;
+  };
+  assert(json(5999) == R"({"start_epoch":1796252400,"extras_eur_kwh":0.15,"prices":[0.392,null,-0.1525]})");
+  assert(json(6000) == R"({"start_epoch":1796253300,"extras_eur_kwh":0.15,"prices":[null,-0.1525]})");
+  assert(json(16001) == R"({"start_epoch":0,"extras_eur_kwh":null,"prices":[]})");
+  forecast.epoch = first + 2700;
+  assert(forecast.coverage(1000).first == 0);
+  forecast.epoch = first;
+  forecast.extras = 0;
+  assert(forecast.coverage(1000).first == 0);
 }

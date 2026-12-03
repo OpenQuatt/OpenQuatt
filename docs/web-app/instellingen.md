@@ -210,6 +210,12 @@ energiebelasting en leveranciersopslag per kWh in, inclusief btw. OpenQuatt telt
 dit bedrag op bij de kale marktprijs inclusief 21% btw. Het gastarief voer je
 zelf in. Controleer het berekende stroomtarief aan de hand van je contract.
 
+De grafiek **Komende kwartierprijzen** toont je stroomtarief inclusief btw en
+opslag vanaf het huidige kwartier, voor zover de prijzen al bekend zijn. Gebruik
+de schuif onder de grafiek om één kwartier te bekijken. Gaten in de grafiek
+betekenen dat voor die kwartieren nog geen prijs beschikbaar is. De tijdas
+volgt de Nederlandse zomer- en wintertijd.
+
 Bij ontbrekende prijsgegevens wacht het advies tot er weer een tarief voor het
 huidige kwartier is. Bij een mislukte download kan een eerder opgehaald tarief
 nog meetellen zolang het kwartier loopt. De marktdata komen van Energy-Charts.info

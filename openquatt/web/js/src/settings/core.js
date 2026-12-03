@@ -14,6 +14,7 @@ import { CHANGE_LOG_GROUP_ID, renderSettingsChangeLogSection } from "../features
 import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSelectControl } from "./controls.js";
 import { t } from "../i18n/index.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
+import { patchTariffChart } from "./electricity-tariff-chart.js";
 import { renderSettingsChillSection } from "./chill.js";
 import { patchControlledWarmupField, patchHeatSourceAdvice, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
 import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
@@ -295,6 +296,7 @@ function syncFrequencyRangeControl(control) {
     patchFrequencyExclusionDetails(stack);
     const warmupStructureMatches = patchControlledWarmupField(stack);
     patchHeatSourceAdvice(stack);
+    patchTariffChart();
     const runExtensionStructureMatches = patchRunExtensionThresholds();
     state.warmupSettingsRenderPending = !warmupStructureMatches || !runExtensionStructureMatches;
 
