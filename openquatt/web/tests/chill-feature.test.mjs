@@ -79,6 +79,7 @@ test("every Chill entity is optional and uses the byte-exact firmware name", () 
   assert.equal(ENTITY_DEFS.chillCoolingSetpoint1, undefined);  // one target, like the Quatt app
   assert.equal(ENTITY_DEFS.chillWaterOut2.name, "Chill 2 water-uit (gemeten)");
   assert.equal(ENTITY_DEFS.chillFleetFaulted.name, "Chills met storing");
+  assert.deepEqual(ENTITY_DEFS.chillHookupReversed2, { domain: "binary_sensor", name: "Chill 2 aansluiting omgedraaid", optional: true });
   // The whole per-slot/fleet entity set must be optional so the UI vanishes without the package.
   for (const panel of CHILL_SLOT_CONFIGS) {
     for (const key of Object.values(panel.keys)) {
@@ -489,6 +490,25 @@ test("power off, heating mode and a full water tank render accordingly", () => {
   assert.match(renderChillView(), /Waterbak<\/dt><dd>Onbekend/);
 });
 
+test("a Chill that looks hooked up the other way round says so beside its name and in its status", () => {
+  state.entities.chillSupportEnabled = on;
+  state.entities.chillFleetConfigured = num(1);
+  state.entities.chillEnabled1 = on;
+  state.entities.chillManualMode1 = text("verwarmen");
+  state.entities.chillCommand1 = text("heat");
+  state.entities.chillHookupReversed1 = off;
+  let markup = renderChillView();
+  assert.doesNotMatch(markup, /Aansluiting omgedraaid\?/);
+  assert.doesNotMatch(markup, /Aansluiting<\/dt>/);
+
+  state.entities.chillHookupReversed1 = on;
+  markup = renderChillView();
+  assert.match(markup, /oq-chill-link-badge--pending">Aansluiting omgedraaid\?</);
+  assert.match(markup, /Aansluiting<\/dt><dd>Inlaat en uitlaat lijken omgewisseld/);
+  delete state.entities.chillHookupReversed1;
+  assert.doesNotMatch(renderChillView(), /Aansluiting omgedraaid\?/);  // older firmware: nothing
+});
+
 test("the Chill uses the heat pumps' schematic with its real readings, four-way valve and EEV", () => {
   assert.deepEqual(ENTITY_DEFS.chillFanMode1, { domain: "select", name: "Chill 1 ventilatorstand", optional: true });
   assert.deepEqual(ENTITY_DEFS.chillTelemetry2, { domain: "text_sensor", name: "Chill 2 meetwaarden", optional: true });
@@ -611,11 +631,12 @@ test("a paired Chill waits for commissioning: question, checklist, flow test, th
   assert.match(renderChillView(), /Is deze Chill nieuw/);
   chooseChillCommissioningPath(1, "new");
   markup = renderChillView();
-  assert.equal(markup.match(/data-oq-action="chill-commission-check"/g).length, 3);
+  assert.equal(markup.match(/data-oq-action="chill-commission-check"/g).length, 4);
   assert.doesNotMatch(markup, /ontluchter/);  // a Chill has no air vent
   chooseChillCommissioningPath(1, "connected");
   markup = renderChillView();
-  assert.equal(markup.match(/data-oq-action="chill-commission-check"/g).length, 3);
+  assert.equal(markup.match(/data-oq-action="chill-commission-check"/g).length, 4);
+  assert.match(markup, /De inlaat van de Chill zit op de aanvoer/);
   assert.doesNotMatch(markup, /chill-flow-start/);  // the flow test comes after the checklist
   assert.match(markup, /data-oq-action="chill-commission-finish" data-chill-slot="1" disabled/);
 
@@ -631,6 +652,9 @@ test("a paired Chill waits for commissioning: question, checklist, flow test, th
     toggleChillCommissioningCheck(1, 1);
     toggleChillCommissioningCheck(1, 7);  // out of range: ignored
     toggleChillCommissioningCheck(1, 2);
+    markup = renderChillView();
+    assert.doesNotMatch(markup, /chill-flow-start/);  // one point still open
+    toggleChillCommissioningCheck(1, 3);
     markup = renderChillView();
     assert.match(markup, /Doorstroomtest/);
     assert.match(markup, /data-oq-action="chill-flow-start" data-chill-slot="1" >/);
@@ -687,7 +711,7 @@ test("a paired Chill waits for commissioning: question, checklist, flow test, th
 
     // An older controller without the flow test says so instead of offering it.
     chooseChillCommissioningPath(1, "connected");
-    for (const index of [0, 1, 2]) toggleChillCommissioningCheck(1, index);
+    for (const index of [0, 1, 2, 3]) toggleChillCommissioningCheck(1, index);
     state.entities.chillTelemetry1 = text('{"wi":21.0,"pr":0}');
     markup = renderChillView();
     assert.match(markup, /kent de doorstroomtest nog niet/);
@@ -738,7 +762,7 @@ test("a new Chill is bled: valve closed, then open, while OpenQuatt purges", asy
     commissioningStatus: text("IDLE"), airPurgeActive: off, airPurgeStatus: text("IDLE"),
   });
   chooseChillCommissioningPath(1, "new");
-  for (const index of [0, 1, 2]) toggleChillCommissioningCheck(1, index);
+  for (const index of [0, 1, 2, 3]) toggleChillCommissioningCheck(1, index);
   let markup = renderChillView();
   assert.match(markup, /Ontluchten<\/strong>/);
   assert.match(markup, /data-oq-action="chill-purge-start"/);
