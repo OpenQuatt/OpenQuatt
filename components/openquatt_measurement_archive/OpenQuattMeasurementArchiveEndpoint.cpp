@@ -326,7 +326,7 @@ void MeasurementArchive::download(httpd_req_t* request, const char* date, bool b
       export_error(request, "503 Service Unavailable", R"({"error":"archive_busy"})");
       return;
     }
-    if (!index_ready_ || (backup && !archive_linked_.load())) {
+    if (!index_ready_ || (backup && archive_preference_blocked_.load())) {
       lock.unlock();
       export_error(request, "503 Service Unavailable", R"({"error":"storage_unavailable"})");
       return;
@@ -376,7 +376,7 @@ void MeasurementArchive::download(httpd_req_t* request, const char* date, bool b
     {
       const std::unique_lock<std::mutex> lock(index_mutex_, std::try_to_lock);
       if (lock.owns_lock()) {
-        stable = index_ready_ && archive_linked_.load();
+        stable = index_ready_ && !archive_preference_blocked_.load();
         busy = state_[0].contexts.revision() != context_revision;
         changed = backup_revision_ != backup_revision || restore_epoch_for(*this, 0) != archive_epoch;
       }
@@ -507,8 +507,8 @@ void MeasurementArchive::backup_manifest(httpd_req_t* request) {
     export_error(request, "503 Service Unavailable", R"({"error":"archive_busy"})");
     return;
   }
-  if (!index_ready_ || !archive_linked_.load() || !state_[0].solar_opened || !state_[0].measurements.healthy() ||
-      !state_[0].weather.healthy() || !state_[0].solar.healthy()) {
+  if (!index_ready_ || archive_preference_blocked_.load() || !state_[0].solar_opened ||
+      !state_[0].measurements.healthy() || !state_[0].weather.healthy() || !state_[0].solar.healthy()) {
     lock.unlock();
     export_error(request, "503 Service Unavailable", R"({"error":"storage_unavailable"})");
     return;
@@ -579,7 +579,7 @@ void MeasurementArchive::restore_rows_(httpd_req_t* request, const uint8_t* byte
       failure = "archive_busy";
       break;
     }
-    if (!index_ready_ || !archive_linked_.load()) {
+    if (!index_ready_ || archive_preference_blocked_.load()) {
       failure = "storage_unavailable";
       break;
     }

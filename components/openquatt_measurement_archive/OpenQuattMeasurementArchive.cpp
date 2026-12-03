@@ -71,14 +71,17 @@ void MeasurementArchive::setup() {
     publish_(orphaned_ ? "archive_unlinked" : "storage_error");
     return;
   }
-  index_ready_ = state.healthy;
-  if (index_ready_ && loaded == ESP_ERR_NVS_NOT_FOUND) {
+  if (state.healthy && loaded == ESP_ERR_NVS_NOT_FOUND) {
     // A new archive starts recording only after its setting is durable.
     preference_error_ = !save_enabled(true);
     stored = preference_error_ ? 0 : 1;
   }
-  archive_linked_.store(index_ready_ && !preference_error_);
-  enabled_ = stored_enabled_ = archive_linked_.load() && stored == 1;
+  archive_preference_blocked_.store(preference_error_);
+  enabled_ = stored_enabled_ = state.healthy && !preference_error_ && stored == 1;
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    index_ready_ = state.healthy;
+  }
   enabled_switch_->publish_state(enabled_);
   publish_(!state.healthy ? "storage_error" : enabled_ ? "waiting" : "off");
 }
@@ -86,7 +89,7 @@ void MeasurementArchive::set_enabled(bool enabled) {
   if (!index_ready_ || (enabled && !healthy()) || (enabled == stored_enabled_ && !preference_error_)) return;
   {
     const std::lock_guard<std::mutex> guard(index_mutex_);
-    archive_linked_.store(false);
+    archive_preference_blocked_.store(true);
   }
   // Apply off in RAM even when the flash preference cannot be written.
   enabled_ = false;
@@ -96,7 +99,7 @@ void MeasurementArchive::set_enabled(bool enabled) {
   }
   preference_error_ = !save_enabled(enabled);
   if (!preference_error_) stored_enabled_ = enabled;
-  archive_linked_.store(!preference_error_);
+  archive_preference_blocked_.store(preference_error_);
   enabled_ = enabled && !preference_error_;
   publish_(healthy() ? (enabled_ ? "waiting" : "off") : "storage_error");
   // Keep the confirmed switch position on failure so the user can retry.

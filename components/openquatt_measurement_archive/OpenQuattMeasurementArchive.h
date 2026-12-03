@@ -107,7 +107,8 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   bool enabled_ = false, stored_enabled_ = false, preference_error_ = false;
   bool index_ready_ = false, orphaned_ = false;
   std::atomic<bool> downloads_ready_{false};
-  std::atomic<bool> archive_linked_{false};
+  // Back-up and restore wait for a recording preference write to be confirmed.
+  std::atomic<bool> archive_preference_blocked_{false};
   std::atomic<bool> restored_rows_{false};
   template <typename Row, typename Ring>
   void restore_rows_(httpd_req_t* request, const uint8_t* bytes, size_t size, uint16_t context_size, uint32_t now,

@@ -397,7 +397,7 @@ struct MeasurementArchive {
  uint32_t write_epoch=19;
  uint32_t archive_write_epoch()const{return write_epoch;}
  ArchiveMutex index_mutex_{0,2,0,&write_epoch};
- std::atomic_bool archive_linked_{true},restored_rows_{false},index_ready_{true};
+ std::atomic_bool archive_preference_blocked_{false},restored_rows_{false},index_ready_{true};
  State storage;
  State* state_=&storage;
  std::array<uint32_t, 4> download_args{};
@@ -474,6 +474,11 @@ int main(){
  assert(submit(rows,sizeof(rows),nullptr,false,"21").first=="503 Service Unavailable");
  assert(archive.state_[0].measurements.calls==2);
  archive.index_ready_=true;
+ archive.archive_preference_blocked_=true;
+ auto [preference_busy,preference_receipt]=submit(rows,sizeof(rows),nullptr,false,"21");
+ assert(preference_busy=="503 Service Unavailable"&&archive.state_[0].measurements.calls==2);
+ assert(preference_receipt==R"({"ok":false,"written":0,"existing":0,"skipped":0,"recovery_epoch":8,"error":"storage_unavailable"})");
+ archive.archive_preference_blocked_=false;
  archive.index_mutex_.change_on=archive.index_mutex_.call+2;
  auto [changed,changed_receipt]=submit(rows,sizeof(rows),nullptr,false,"21");
  assert(changed=="409 Conflict" && changed_receipt==kArchiveChanged && archive.state_[0].measurements.calls==3);
