@@ -30,7 +30,7 @@ WEB_CONFIG = (ROOT / "openquatt" / "web" / "js" / "src" / "core" / "config.js").
 class CompressorFrequencyPolicyContractTest(unittest.TestCase):
     def test_day_and_silent_caps_have_direct_persistent_defaults(self) -> None:
         defaults = {
-            "oq_day_max_frequency_hz": "90",
+            "oq_day_max_frequency_hz": "120",
             "oq_silent_max_frequency_hz": "67",
         }
         for entity_id, initial_value in defaults.items():
