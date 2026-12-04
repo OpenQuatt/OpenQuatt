@@ -6,7 +6,7 @@ globalThis.window = { localStorage: { getItem: () => null }, location: { pathnam
 
 const { parseEnergyHistoryLine, parseEnergyHistoryHourLine, getHistoricalRates, getFixedHistoryRate, applyArchivedFixedRate } =
   await import("../js/src/core/energy-history-domain.js");
-const { getCostSummary, renderCostChart, renderCostStats, renderHistoricalRates } =
+const { addGasCostBuckets, getCostSummary, getGasCostHistory, renderCostChart, renderCostStats, renderHistoricalRates } =
   await import("../js/src/views/energy-costs.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 const { parseTariffBackfillDraft, selectTariffBackfillTargets } = await import("../js/src/features/energy-history-backfill.js");
@@ -35,15 +35,52 @@ test("the newest rate series keeps missing quarters and negative prices distinct
 
 test("the cost view has a signed currency axis and a partial-coverage summary", () => {
   setLocale("nl");
-  const rows = [{ label: "2", electricityCostMilli: -100, electricityCostPartial: true }];
+  const rows = [{ label: "2", electricityCostMilli: -100, gasCostMilli: 400, electricityCostPartial: true }];
   const chart = renderCostChart(rows, { width: 400, height: 190, top: 20, bottom: 20, left: 60, right: 12,
     plotHeight: 150, barSlot: 130, barWidth: 30 }, "day");
   assert.match(chart, /class="oq-energy-history-axis-unit">€/);
   assert.match(chart, /oq-energy-history-grid-line--zero/);
   assert.match(chart, /<text[^>]+>-0,1<\/text>/);
+  assert.match(chart, /y="140\.0"[^>]+height="30\.0" class="oq-energy-history-bar oq-energy-history-bar--input"/);
+  assert.match(chart, /y="20\.0"[^>]+height="120\.0" class="oq-energy-history-bar oq-energy-history-bar--boiler"/);
+  assert.match(chart, /Stroom €\s-0,10[\s\S]*Gas \(geschat\) €\s0,40/);
   const cards = renderCostStats(getCostSummary(rows), 500);
   assert.match(cards, /Onvolledig/);
   assert.doesNotMatch(cards, /\/kWh/);
+});
+
+test("gas totals and buckets use saved daily gas only, preserve zero, and distinguish missing coverage", () => {
+  const archive = { gasWh: 8790, electricWh: 1000, active: 1 };
+  const gasDay = { dateKey: 20261125, heatWh: 8826, rate: 400, electric: false };
+  const electricDay = { dateKey: 20261126, heatWh: 8790, rate: 255, electric: true };
+  const noEstimate = { dateKey: 20261127, boilerHeatOutputWh: 700, electricityCostMilli: 0 };
+  const zeroGasDay = { ...gasDay, dateKey: 20261128, rate: 0 };
+  const days = [
+    { dateKey: gasDay.dateKey, electricityCostMilli: -100, boilerHeatOutputWh: gasDay.heatWh },
+    { dateKey: electricDay.dateKey, electricityCostMilli: 10, boilerHeatOutputWh: electricDay.heatWh },
+    noEstimate,
+    { dateKey: zeroGasDay.dateKey, electricityCostMilli: 0, boilerHeatOutputWh: zeroGasDay.heatWh },
+  ];
+  assert.equal(getGasCostHistory([electricDay], archive, [days[1]]), null);
+  const gas = getGasCostHistory([gasDay, electricDay, zeroGasDay], archive, days);
+  assert.equal(gas.costMilli, 402);
+  assert.match(renderCostStats(getCostSummary(days), 500, gas, archive), /Gaskosten[\s\S]*?€\s0,40[\s\S]*?2,01 m³/);
+  assert.match(renderCostStats(getCostSummary(days), 500, gas, archive), /Totaal[\s\S]*?€\s0,31[\s\S]*?Onvolledig/);
+  const [quoted, electric, unknown, free] = addGasCostBuckets(days, gas);
+  assert.equal(quoted.gasCostMilli, 402);
+  assert.equal(electric.gasApplicable, false);
+  assert.equal(unknown.gasCostMilli, undefined);
+  assert.equal(unknown.gasCostPartial, true);
+  assert.equal(free.gasCostMilli, 0);
+  const monthly = addGasCostBuckets([{ dateKey: 20261101, source: "month" }], gas)[0];
+  assert.equal(monthly.gasCostMilli, 402);
+  assert.equal(monthly.gasCostPartial, true);
+  const missingGas = getGasCostHistory([], archive, [noEstimate]);
+  assert.match(renderCostStats(getCostSummary([noEstimate]), 500, missingGas, archive),
+    /Gaskosten[\s\S]*?Geen schatting[\s\S]*?Totaal[\s\S]*?Onvolledig/);
+  const gasOnly = getGasCostHistory([gasDay], archive, []);
+  assert.equal(gasOnly.missingElectricity, true);
+  assert.match(renderCostStats({}, 0, gasOnly, archive), /Totaal[\s\S]*?Onvolledig/);
 });
 
 test("the yearly cost chart reserves room for complete localized positive and negative ticks", t => {
@@ -61,6 +98,12 @@ test("the yearly cost chart reserves room for complete localized positive and ne
     assert.ok(model.left - 10 - origin > positive.length * 9);
   }
   assert.match(renderCostChart([{ electricityCostMilli: 2000 }], { ...model, left: 60 }, "year"), /viewBox="0 0 720 190"/);
+  setLocale("nl");
+  const smallCredit = renderCostChart([{ electricityCostMilli: -100, gasCostMilli: 400 },
+    { electricityCostMilli: 2950, gasCostMilli: 3034 }], model, "week");
+  assert.match(smallCredit, />0<\/text>/);
+  assert.doesNotMatch(smallCredit, />-0,1<\/text>/);
+  assert.match(smallCredit, /Stroom €\s-0,10/);
 });
 
 test("the cost cards calculate a signed, consumption-weighted electricity price", () => {

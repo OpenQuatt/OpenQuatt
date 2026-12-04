@@ -11,6 +11,7 @@ const {
   getEnergyHistoryHeatingInputWh,
   getEnergyHistoryEfficiencyStat,
   getEnergyHistoryPeriodControlModel,
+  getEnergyHistoryPanelModel,
   getEnergyHistoryCalendarBuckets,
   getEnergyHistoryRecords,
   getEnergyHistoryRenderSignature,
@@ -25,6 +26,36 @@ const {
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 const { OVERVIEW_ENERGY_COLUMN_CONFIGS } = await import("../js/src/core/config.js");
 const { getEnergyViewEntityKeys } = await import("../js/src/core/entity-sync.js");
+
+test("the day cost chart keeps a gas day whole while kWh keeps its hourly breakdown", t => {
+  const previous = { energyHistoryRaw: state.energyHistoryRaw, energyHistoryView: state.energyHistoryView,
+    energyHistoryCostMode: state.energyHistoryCostMode, energyHistoryPeriodSelection: state.energyHistoryPeriodSelection };
+  t.after(() => Object.assign(state, previous));
+  state.energyHistoryRaw = [
+    "@costs|1", "@boiler_archive|1|2047|1|20261125|20261125|8790|1000|1",
+    "1|20261125|0|800|800|0|2000|0|8790|10790|-100|-2147483648|0",
+    "@hour|8|20261125|2|800|800|0|2000|0|8790|10790|0|-90|-2147483648|0",
+    "@boiler_day|20261125|8790|400",
+  ].join("\n");
+  state.energyHistoryView = "day";
+  state.energyHistoryPeriodSelection = { day: "20261125" };
+  state.energyHistoryCostMode = true;
+  const costDay = getEnergyHistoryPanelModel();
+  assert.equal(costDay.buckets.length, 1);
+  assert.equal(costDay.buckets[0].electricityCostMilli, -100);
+  assert.equal(costDay.buckets[0].gasCostMilli, 400);
+  state.energyHistoryCostMode = false;
+  const hourly = getEnergyHistoryPanelModel();
+  assert.equal(hourly.buckets.length, 24);
+  assert.equal(hourly.buckets[2].gasCostMilli, undefined);
+
+  state.energyHistoryCostMode = true;
+  state.energyHistoryView = "all";
+  state.energyHistoryRaw = state.energyHistoryRaw.split("\n").filter(line => !line.startsWith("1|") && !line.startsWith("@hour")).join("\n");
+  const restored = getEnergyHistoryPanelModel();
+  assert.equal(restored.buckets.find(bucket => bucket.year === 2026).gasCostMilli, 400);
+  assert.equal(restored.gas.missingElectricity, true);
+});
 
 test("next period is disabled at the latest period and enabled for earlier periods", () => {
   const previousSelection = state.energyHistoryPeriodSelection;

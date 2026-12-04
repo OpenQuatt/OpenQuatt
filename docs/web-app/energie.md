@@ -97,9 +97,14 @@ elektrische ketel is alleen het stroomprijsveld beschikbaar. De afzonderlijke
 e-cv-schatting gebruikt diezelfde prijs en rekent met 100% omzetting naar
 warmte. Zonder bruikbare ketelwarmte slaat OpenQuatt die dag over.
 
-Volg na bevestiging **Bekijk verbruik en kosten**. In **Energiehistorie** zie je
-het geschatte ketelverbruik en de bijbehorende kosten samen. Bij gas staat
-het geschatte volume in m³. Per dag bewaart OpenQuatt één keteltype.
+Volg na bevestiging **Bekijk verbruik en kosten** en kies **€** bij
+**Energiehistorie**. De kaart **Gaskosten** toont het geschatte bedrag en
+volume. De grafiek toont stroom in amber en **Gas (geschat)** in rood.
+Bij een dag met gaskosten gebruikt de grafiek het dagtotaal. Tik, wijs of
+gebruik Tab om de bedragen per bron af te lezen. Als een toepasselijk bedrag
+ontbreekt, meldt **Totaal** dat de kosten onvolledig zijn.
+
+Per dag bewaart OpenQuatt één keteltype.
 Omvat de gekozen periode een ketelwissel, dan kun je **Ketelhistorie bij
 ketelwissel** openen voor de afzonderlijke tijdvakken. De e-cv-schatting
 staat apart van de gewone stroomkosten. OpenQuatt meet het stroomverbruik

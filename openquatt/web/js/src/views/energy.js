@@ -15,7 +15,8 @@ import { render } from "../core/render-scheduler.js";
 import { formatDate, formatNumber, t } from "../i18n/index.js";
 import { replaceOuterHtmlIfSignatureChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
-import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats, renderFixedHistoricalRate, renderHistoricalRates } from "./energy-costs.js";
+import { addGasCostBuckets, getCostSummary, getGasCostHistory, renderBoilerCostStats, renderCostChart, renderCostStats,
+  renderFixedHistoricalRate, renderHistoricalRates } from "./energy-costs.js";
 
   export function renderOverviewEnergyRow([labelKey, key]) {
     const derived = getDerivedEfficiencyValue(key);
@@ -712,10 +713,11 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
     setEnergyHistoryPeriodValue(normalizedView, bounds.max);
   }
 
-  export function getEnergyHistoryCalendarBuckets(records, view, periodModel = getEnergyHistoryPeriodControlModel(records, view)) {
+  export function getEnergyHistoryCalendarBuckets(records, view, periodModel = getEnergyHistoryPeriodControlModel(records, view),
+    gasDates = []) {
     const normalizedView = normalizeEnergyHistoryView(view);
     const byDate = getEnergyHistoryRecordsByDate(records);
-    if (!records.length && normalizedView === "all") {
+    if (!records.length && !gasDates.length && normalizedView === "all") {
       return { buckets: [], title: t("energy.noData"), detail: t("energy.lifetimeHistory") };
     }
 
@@ -725,7 +727,7 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
         return { buckets: [], title: t("energy.noData"), detail: t("energy.lifetimeHistory") };
       }
       const hourRecords = getEnergyHistoryHourRecordsForDate(selected.key);
-      if (hourRecords.length) {
+      if (hourRecords.length && !gasDates.length) {
         const byHour = new Map(hourRecords.map((record) => [record.hour, record]));
         const fixedRates = getFixedHistoryRate(state.energyHistoryRaw, byDate.get(selected.key));
         const buckets = [];
@@ -770,6 +772,7 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
       });
       if (record) {
         mergeEnergyHistoryRecordIntoBucket(bucket, record);
+        if (gasDates.length && record.source === "hour-summary") bucket.electricityCostPartial = true;
       }
       return {
         buckets: [bucket],
@@ -871,20 +874,22 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
     }
 
     const years = new Map();
-    records.forEach((record) => {
-      if (!years.has(record.year)) {
-        years.set(record.year, createEnergyHistoryBucket({
-          dateKey: (record.year * 10000) + 101,
-          year: record.year,
+    const bucketForYear = year => {
+      if (!years.has(year)) {
+        years.set(year, createEnergyHistoryBucket({
+          dateKey: (year * 10000) + 101,
+          year,
           month: 1,
           day: 1,
-          label: String(record.year),
-          sortKey: record.year,
+          label: String(year),
+          sortKey: year,
           source: "year",
         }));
       }
-      mergeEnergyHistoryRecordIntoBucket(years.get(record.year), record);
-    });
+      return years.get(year);
+    };
+    gasDates.forEach(date => bucketForYear(Math.floor(date / 10000)));
+    records.forEach(record => mergeEnergyHistoryRecordIntoBucket(bucketForYear(record.year), record));
     const buckets = [...years.values()].sort((a, b) => a.sortKey - b.sortKey);
     return {
       buckets,
@@ -1246,9 +1251,12 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
     `;
   }
 
-  export function renderEnergyHistoryLegend(summary = null, showBoiler = true) {
+  export function renderEnergyHistoryLegend(summary = null, showBoiler = true, costMode = false, showGas = false) {
     const boilerTone = Number(summary?.boilerOutputWh || 0) > 0 ? "boiler" : "boiler-zero";
-    const items = [
+    const items = costMode ? [
+      ["input", t("energy.costElectricity")],
+      ...(showGas ? [["boiler", t("energy.costGasEstimated")]] : []),
+    ] : [
       ["input", t("energy.legendInput")],
       ["heat", t("energy.legendHeat")],
       ["cooling", t("energy.legendCooling")],
@@ -1275,9 +1283,16 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
     const records = getEnergyHistoryRecords();
     const activeView = normalizeEnergyHistoryView(state.energyHistoryView);
     const periodControl = getEnergyHistoryPeriodControlModel(records, activeView);
-    const viewModel = getEnergyHistoryCalendarBuckets(records, activeView, periodControl);
+    const costAvailable = /^@costs\|1$/m.test(state.energyHistoryRaw || "");
+    const costMode = costAvailable && state.energyHistoryCostMode;
+    const boilerArchive = getBoilerCostArchive(state.energyHistoryRaw);
+    const { from, to } = getEnergyHistoryRequestRange(records, activeView, periodControl);
+    const inPeriod = record => (!from || record.dateKey >= Number(from)) && (!to || record.dateKey <= Number(to));
+    const boilerRecords = boilerArchive ? [...getBoilerCostRecords(state.energyHistoryRaw).values()].filter(inPeriod) : [];
+    const gas = costMode ? getGasCostHistory(boilerRecords, boilerArchive, records.filter(inPeriod)) : null;
+    const viewModel = getEnergyHistoryCalendarBuckets(records, activeView, periodControl, gas ? [...gas.estimates.keys()] : []);
     // Hour buckets provide chart detail; day cards must keep using the authoritative day total.
-    const summaryRecords = getEnergyHistorySummaryRecords(
+    const summaryRecords = activeView === "day" && gas?.estimates.size ? viewModel.buckets : getEnergyHistorySummaryRecords(
       records,
       viewModel.buckets,
       activeView,
@@ -1285,14 +1300,8 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
     );
     const summary = getEnergyHistorySummary(summaryRecords);
     const showBoiler = shouldShowEnergyHistoryBoiler(summary);
-    const costAvailable = /^@costs\|1$/m.test(state.energyHistoryRaw || "");
-    const costMode = costAvailable && state.energyHistoryCostMode;
-    const boilerArchive = getBoilerCostArchive(state.energyHistoryRaw);
-    const { from, to } = getEnergyHistoryRequestRange(records, activeView, periodControl);
-    const boilerRecords = boilerArchive ? [...getBoilerCostRecords(state.energyHistoryRaw).values()]
-      .filter(record => (!from || record.dateKey >= Number(from)) && (!to || record.dateKey <= Number(to))) : [];
-    return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView,
-      costAvailable, costMode, costs: costMode ? getCostSummary(summaryRecords) : null, boilerArchive, boilerRecords };
+    return { records, buckets: addGasCostBuckets(viewModel.buckets, gas), viewModel, periodControl, summary, showBoiler, activeView,
+      costAvailable, costMode, costs: costMode ? getCostSummary(summaryRecords) : null, gas, boilerArchive, boilerRecords };
   }
 
   export function getEnergyHistoryRenderSignature(model = getEnergyHistoryPanelModel()) {
@@ -1312,6 +1321,8 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
       costAvailable: model.costAvailable,
       costMode: model.costMode,
       costs: model.costs,
+      gas: model.gas && [model.gas.quantity, model.gas.missingElectricity,
+        model.buckets.map(bucket => [bucket.gasApplicable, bucket.gasCostMilli, bucket.gasCostPartial])],
     });
   }
 
@@ -1320,6 +1331,7 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
     const efficiencyStat = getEnergyHistoryEfficiencyStat(summary);
     const oldest = model.buckets[0]?.dateKey ? formatEnergyHistoryDateLabel(model.buckets[0].dateKey) : t("common.notAvailable");
     const newest = model.buckets[model.buckets.length - 1]?.dateKey ? formatEnergyHistoryDateLabel(model.buckets[model.buckets.length - 1].dateKey) : t("common.notAvailable");
+    const infoOpen = state.root?.querySelector(".oq-boiler-estimate > [data-oq-boiler-estimate-info]")?.open;
     return `
       <section class="oq-energy-history" data-render-signature="${escapeHtml(getEnergyHistoryRenderSignature(model))}">
         <div class="oq-energy-history-head">
@@ -1338,8 +1350,8 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
           ${renderEnergyHistoryPeriodControl(model.periodControl)}
         </div>
         ${state.energyHistoryError ? `<p class="oq-energy-history-error">${escapeHtml(state.energyHistoryError)}</p>` : ""}
-        <div class="oq-energy-history-stats${model.costMode ? " oq-energy-history-stats--two" : model.showBoiler ? "" : " oq-energy-history-stats--three"}">
-          ${model.costMode ? renderCostStats(model.costs, summary.electricalInputWh) : `
+        <div class="oq-energy-history-stats${model.costMode ? (model.gas ? "" : " oq-energy-history-stats--two") : model.showBoiler ? "" : " oq-energy-history-stats--three"}">
+          ${model.costMode ? renderCostStats(model.costs, summary.electricalInputWh, model.gas, model.boilerArchive, infoOpen) : `
             ${renderEnergyHistoryStat(efficiencyStat.label, efficiencyStat.value, `${escapeHtml(oldest)} - ${escapeHtml(newest)}`)}
             ${renderEnergyHistoryStat(t("energy.statElectric"), formatEnergyAdaptiveWh(summary.electricalInputWh, 1), t("energy.statConsumed"))}
             ${renderEnergyHistoryStat(t("energy.statHeatpump"), formatEnergyAdaptiveWh(summary.heatOutputWh + summary.coolingOutputWh, 1), t("energy.statHeatCooling"))}
@@ -1348,7 +1360,8 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
         ${renderBoilerCostStats(model.boilerRecords, model.boilerArchive,
           {
             timelineOpen: state.root?.querySelector("[data-oq-boiler-timeline]")?.open,
-            infoOpen: state.root?.querySelector("[data-oq-boiler-estimate-info]")?.open,
+            timelineInfoOpen: state.root?.querySelector("[data-oq-boiler-timeline] [data-oq-boiler-estimate-info]")?.open,
+            infoOpen, gasInSummary: Boolean(model.gas),
           })}
         ${model.costMode ? "" : renderEnergyHistoryBalance(summary, model.showBoiler)}
         <div class="oq-energy-history-chart-head">
@@ -1360,7 +1373,7 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
             : renderEnergyHistoryChart(model.buckets, model.activeView, model.showBoiler)}
           <div class="oq-energy-history-tooltip" aria-hidden="true"></div>
         </div>
-        ${model.costMode ? "" : renderEnergyHistoryLegend(summary, model.showBoiler)}
+        ${renderEnergyHistoryLegend(summary, model.showBoiler, model.costMode, Boolean(model.gas))}
         ${model.costMode && model.activeView === "day" ? renderFixedHistoricalRate(getFixedHistoryRate(state.energyHistoryRaw,
           model.records.find(record => record.dateKey === Number(model.periodControl.selectedValue)))) ||
           renderHistoricalRates(state.energyHistoryRaw, model.periodControl.selectedValue,
@@ -1376,7 +1389,7 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
     const target = event.target.closest?.("[data-oq-energy-history-tip]");
     const panel = target?.closest?.(".oq-energy-history-chart-wrap") || state.root.querySelector(".oq-energy-history-chart-wrap");
     const tooltip = panel?.querySelector(".oq-energy-history-tooltip");
-    if (!target || !panel || !tooltip) {
+    if (!target || !panel || !tooltip || event.type === "focusout") {
       if (tooltip) {
         tooltip.classList.remove("is-visible");
       }
@@ -1395,9 +1408,12 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
     const rect = panel.getBoundingClientRect();
     tooltip.classList.add("is-visible");
     const tooltipRect = tooltip.getBoundingClientRect();
-    const left = Math.min(Math.max(8, event.clientX - rect.left + 14), Math.max(8, rect.width - tooltipRect.width - 8));
-    const top = Math.min(Math.max(8, event.clientY - rect.top - tooltipRect.height - 12), Math.max(8, rect.height - tooltipRect.height - 8));
-    tooltip.style.transform = `translate(${left.toFixed(0)}px, ${top.toFixed(0)}px)`;
+    const bar = target.getBoundingClientRect();
+    const x = event.clientX ?? bar.left + bar.width / 2;
+    const y = event.clientY ?? bar.top + bar.height / 2;
+    const left = Math.min(Math.max(8, x - rect.left + 14), Math.max(8, rect.width - tooltipRect.width - 8));
+    const top = Math.min(Math.max(8, y - rect.top - tooltipRect.height - 12), Math.max(8, rect.height - tooltipRect.height - 8));
+    tooltip.style.transform = `translate(${(panel.scrollLeft + left).toFixed(0)}px, ${top.toFixed(0)}px)`;
   }
 
   export function renderEnergyView() {
@@ -1466,8 +1482,8 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
     const history = board.querySelector(".oq-energy-history");
     if (!history) return false;
     const historyModel = getEnergyHistoryPanelModel();
-    const periodControlFocused = isEnergyHistoryPeriodControlFocused();
-    if (!periodControlFocused) {
+    const costBarFocused = document.activeElement?.closest?.("[data-oq-energy-history-cost]");
+    if (!isEnergyHistoryPeriodControlFocused() && !costBarFocused) {
       replaceOuterHtmlIfSignatureChanged(
         history,
         getEnergyHistoryRenderSignature(historyModel),
