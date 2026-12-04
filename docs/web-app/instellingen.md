@@ -278,7 +278,7 @@ vergelijken of de warmtepomp of de cv-ketel naar verwachting goedkoper is voor
 dezelfde hoeveelheid warmte. Bij een hogere COP gebruikt de warmtepomp daarvoor
 minder stroom.
 
-Zet **Tarieven gebruiken** aan en kies het soort stroomtarief. Vul bij
+Zet onder **Stroom** de optie **Tarieven gebruiken** aan en kies het soort stroomtarief. Vul bij
 **Vast** de prijs per kWh inclusief energiebelasting, leveranciersopslag en btw
 in. Laat de waarde op 0 staan als je je vaste tarief nog niet weet.
 
@@ -292,11 +292,10 @@ prijzen blijven de staafjes neutraal. Een negatieve prijs staat onder de nullijn
 Een prijs van nul krijgt een streepje op de nullijn. Een kwartier zonder prijs
 blijft leeg. Met de schuif lees je per kwartier de prijs en prijsklasse als tekst.
 
-Boven de grafiek staan **Stroom nu** en **Gas**. De stroomprijs toont
-**Vast ingesteld**, **Met standaardopslag** of **Eigen tarief**. Vul onder
-**Eigen contractkosten → Vaste gasprijs** je prijs per m³ in inclusief belasting,
-leveranciersopslag en btw. Bij 0 verschijnt **Niet ingesteld**. De gasprijs dient
-als naslag in de instellingen.
+De blokken **Stroom** en **Gas** tonen elk de prijs en de bijbehorende instellingen.
+De stroomprijs toont **Vast ingesteld**, **Met standaardopslag** of **Eigen tarief**.
+Vul onder **Gas → Vaste gasprijs** je prijs per m³ in inclusief belasting,
+leveranciersopslag en btw. Bij 0 verschijnt **Niet ingesteld**.
 
 Vul voor dynamische stroom onder **Eigen contractkosten** de
 energiebelasting en leveranciersopslag samen in, in €/kWh inclusief btw.
@@ -331,11 +330,15 @@ belastingvermindering en teruglevering vallen buiten de berekening.
 De [uitleg op Jeroen.nl](https://jeroen.nl/faq/stroomprijzen) beschrijft
 dezelfde prijsopbouw. De controller haalt marktprijzen op bij Energy-Charts.
 
-Onder **Vaste tarieven toevoegen aan oude historie** kies je een afgesloten
-periode en een historisch stroomtarief. Controleer eerst de gevonden dagen.
-**Eenmalig opslaan in flash** vult geschikte dagrecords aan. OpenQuatt markeert
-die bedragen als schatting en slaat dagen met een opgeslagen tarief of bedrag
-over. De instellingenbackup bevat de ingestelde tarieven. Bij een overstap vanaf de
+Helemaal onderaan staat **Vaste stroomprijs toevoegen aan oude historie**. Vul daar de
+vaste stroomprijs van die periode in, inclusief energiebelasting, leveranciersopslag
+en btw. OpenQuatt zoekt opgeslagen dagrecords tot en met gisteren met verbruik en
+zonder opgeslagen kosten. Controleer eerst de gevonden dagen en kies daarna
+**Eenmalig opslaan in flash**. Je behoudt je verbruiksgegevens, bestaande bedragen en
+huidige tarieven. Open **Bekijk verbruik en kosten** en kies **€** bij **Energiehistorie**
+om de schatting te zien.
+
+De instellingenbackup bevat de ingestelde tarieven. Bij een overstap vanaf de
 tariefproef behoud je de gekozen bron en de opgeslagen contractprijzen. Zet
 **Tarieven gebruiken** eenmalig aan om het ophalen weer te starten. Meer uitleg staat bij
 [Stroomkosten in Energiehistorie](energie.md#stroomkosten-in-energiehistorie).

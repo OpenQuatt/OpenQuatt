@@ -79,9 +79,9 @@ function priceText(data, bands, index) {
 
 function rateCard(label, value, unit, source, empty) {
   const known = Number.isFinite(value);
-  return `<div><dt>${escapeHtml(label)}</dt><dd>${known
+  return `<dt>${escapeHtml(label)}</dt><dd>${known
     ? `<strong>${escapeHtml(amount(value, unit))}</strong><small>${escapeHtml(source)}</small>`
-    : escapeHtml(empty)}</dd></div>`;
+    : escapeHtml(empty)}</dd>`;
 }
 
 export function renderTariffPrices(data = getTariffChartState()?.forecast) {
@@ -93,10 +93,10 @@ export function renderTariffPrices(data = getTariffChartState()?.forecast) {
   const price = dynamic ? data?.prices[tariffCurrentSlot(data)] : fixed > 0 ? fixed : null;
   const source = dynamic ? data?.source === "dynamic_contract" ? t("electricityTariffs.sourceContract")
     : t("electricityTariffs.sourceEstimate") : fixedSource;
-  return `<dl class="oq-tariff-prices">
-    ${rateCard(t("electricityTariffs.current"), price, "€/kWh", source, dynamic ? t("electricityTariffs.unavailable") : notSet)}
-    ${rateCard(t("electricityTariffs.gas"), gas > 0 ? gas : null, "€/m³", fixedSource, notSet)}
-  </dl>`;
+  return {
+    electricity: rateCard(t("electricityTariffs.current"), price, "€/kWh", source, dynamic ? t("electricityTariffs.unavailable") : notSet),
+    gas: rateCard(t("electricityTariffs.gas"), gas > 0 ? gas : null, "€/m³", fixedSource, notSet),
+  };
 }
 
 function renderChart(data, model, bands, index) {
@@ -145,12 +145,15 @@ export function patchTariffChart() {
   const root = state.root;
   const current = getTariffChartState();
   const data = current?.forecast;
-  const prices = root?.querySelector("[data-oq-tariff-prices]");
-  if (prices) {
-    const markup = renderTariffPrices(data);
-    if (rendered.get(prices) !== markup) {
-      prices.innerHTML = markup;
-      rendered.set(prices, markup);
+  const priceNodes = root?.querySelectorAll("[data-oq-tariff-price]");
+  if (priceNodes?.length) {
+    const prices = renderTariffPrices(data);
+    for (const node of priceNodes) {
+      const markup = prices[node.dataset.oqTariffPrice];
+      if (rendered.get(node) !== markup) {
+        node.innerHTML = markup;
+        rendered.set(node, markup);
+      }
     }
   }
 
