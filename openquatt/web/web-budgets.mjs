@@ -141,8 +141,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
     // Electricity and gas prices, quarter-hour bars and cost history on dev 347b326a:
     // Calendar day chart, keyboard and pointer tooltip: 1,643,645 B raw / 473,362 B gzip (+11,803 B gzip, Node 24.14.1).
-    raw: 1_641_779,
-    gzipBaselineCeiling: 473_391,
+    // Display-only market preview: +1,961 B raw / +621 B gzip, keeping the previous headroom.
+    raw: 1_643_740,
+    gzipBaselineCeiling: 474_012,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

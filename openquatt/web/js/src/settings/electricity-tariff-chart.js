@@ -1,4 +1,4 @@
-import { getTariffChartState, QUARTER_SECONDS } from "../core/electricity-tariff-forecast.js";
+import { getTariffChartState, QUARTER_SECONDS, retryMarketPreview } from "../core/electricity-tariff-forecast.js";
 import { getEntityValue, parseLooseNumber } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
@@ -91,8 +91,9 @@ export function renderTariffPrices(data = getTariffChartState()?.forecast) {
   const fixedSource = t("electricityTariffs.sourceFixed");
   const notSet = t("electricityTariffs.notSet");
   const price = dynamic ? data?.prices[tariffCurrentSlot(data)] : fixed > 0 ? fixed : null;
-  const source = dynamic ? data?.source === "dynamic_contract" ? t("electricityTariffs.sourceContract")
-    : t("electricityTariffs.sourceEstimate") : fixedSource;
+  const source = data?.source === "market_preview" ? t("electricityTariffs.marketPreviewSource")
+    : dynamic ? data?.source === "dynamic_contract" ? t("electricityTariffs.sourceContract")
+      : t("electricityTariffs.sourceEstimate") : fixedSource;
   return {
     electricity: rateCard(t("electricityTariffs.current"), price, "€/kWh", source, dynamic ? t("electricityTariffs.unavailable") : notSet),
     gas: rateCard(t("electricityTariffs.gas"), gas > 0 ? gas : null, "€/m³", fixedSource, notSet),
@@ -102,7 +103,8 @@ export function renderTariffPrices(data = getTariffChartState()?.forecast) {
 function renderChart(forecast, days, dayIndex, model, min, max, index) {
   const day = days[dayIndex], count = day.prices.length;
   const title = t(dayIndex ? "electricityTariffs.tomorrow" : "electricityTariffs.today");
-  const description = forecast.source === "dynamic_contract" ? t("electricityTariffs.contract") : t("electricityTariffs.estimate");
+  const description = t(forecast.source === "market_preview" ? "electricityTariffs.marketPreviewCopy"
+    : forecast.source === "dynamic_contract" ? "electricityTariffs.contract" : "electricityTariffs.estimate");
   const when = time(day.start + index * QUARTER_SECONDS), price = priceText(day, index);
   return `<p class="oq-tariff-chart-note">${escapeHtml(description)}</p>
   <div class="oq-tariff-day-nav">
@@ -147,11 +149,13 @@ export function renderTariffChartContainer() {
 }
 
 function chartNotice(error) {
-  if (getEntityValue("electricityTariffsEnabled") === false) return "electricityTariffs.chartDisabled";
-  return error || "electricityTariffs.chartWaiting";
+  return error || (getEntityValue("electricityTariffsEnabled") === false
+    ? "electricityTariffs.marketPreviewWaiting" : "electricityTariffs.chartWaiting");
 }
 
-const emptyChart = key => `<p class="oq-tariff-chart-note">${escapeHtml(t(key))}</p>`;
+const emptyChart = key => `<p class="oq-tariff-chart-note">${escapeHtml(t(key))}</p>${key === "electricityTariffs.marketPreviewUnavailable"
+  ? `<button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-retry-market-preview>${escapeHtml(t("electricityTariffs.marketPreviewRetry"))}</button>`
+  : ""}`;
 
 export function patchTariffChart() {
   const root = state.root;
@@ -177,6 +181,7 @@ export function patchTariffChart() {
   if (view?.content !== content || view.locale !== locale || view.date !== date) {
     if (!data) {
       target.innerHTML = emptyChart(content);
+      target.querySelector("[data-oq-retry-market-preview]")?.addEventListener("click", retryMarketPreview);
       rendered.set(target, { content, locale, date });
       return;
     }

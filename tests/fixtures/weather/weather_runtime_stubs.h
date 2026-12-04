@@ -30,6 +30,7 @@ struct Environment {
   int committed_consent = -1, staged_consent = -1;
   std::map<unsigned, int> handles;
   std::function<void()> on_write;
+  std::function<void()> run_worker;
   std::function<void(const char*)> observe_nvs;
 };
 inline Environment env;
@@ -188,11 +189,12 @@ using BaseType_t = int;
 using TickType_t = uint32_t;
 inline constexpr BaseType_t pdPASS = 1, pdTRUE = 1, tskIDLE_PRIORITY = 0;
 inline constexpr TickType_t portMAX_DELAY = UINT32_MAX;
-inline BaseType_t xTaskCreate(void (*)(void*), const char*, unsigned stack_bytes, void*, unsigned,
+inline BaseType_t xTaskCreate(void (*entry)(void*), const char*, unsigned stack_bytes, void* argument, unsigned,
                               TaskHandle_t* handle) {
   assert(stack_bytes == 6144);
   ++weather_fixture::env.task_creations;
   if (weather_fixture::env.fail_task_creation) return 0;
+  weather_fixture::env.run_worker = [entry, argument] { entry(argument); };
   *handle = reinterpret_cast<TaskHandle_t>(uintptr_t{1});
   return pdPASS;
 }

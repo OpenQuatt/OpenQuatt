@@ -17,6 +17,7 @@
 #include "lwip/tcpip.h"
 #include "oq_electricity_tariff_forecast.h"
 #include "oq_electricity_tariff_json.h"
+#include "oq_market_preview.h"
 
 namespace oq_electricity_tariffs {
 
@@ -27,14 +28,20 @@ class Runtime {
     ++generation_;
     epoch_ = 0;
     next_fetch_ms_ = 0;
+    const std::lock_guard lock(forecast_mutex_);
+    preview_.clear();
     if (storage_) {
-      const std::lock_guard lock(forecast_mutex_);
       storage_[0].published.schedule.reset();
       storage_[0].published.epoch = 0;
     }
   }
 
-  void poll(bool enabled, bool online, Window window, uint32_t epoch, float extras) {
+  void cancel_market_preview() {
+    const std::lock_guard lock(forecast_mutex_);
+    if (preview_.clear()) cancel_.store(true, std::memory_order_release);
+  }
+
+  void poll(bool enabled, bool preview_allowed, bool online, Window window, uint32_t epoch, float extras) {
     const uint64_t now_ms = monotonic_ms_();
     const bool usable_clock = enabled && window.first != 0;
     if (epoch_ != 0) {
@@ -48,30 +55,42 @@ class Runtime {
     }
 
     const bool completed = phase_.load(std::memory_order_acquire) == Phase::DONE;
-    if (storage_) {
-      auto& state = storage_[0];
+    bool preview_pending;
+    {
       const std::lock_guard lock(forecast_mutex_);
-      if (completed) {
-        if (state.retry_after_seconds != 0) provider_retry_at_ms_ = now_ms + retry_delay_ms(state.retry_after_seconds);
-        if (usable_clock && state.generation == generation_) {
-          const bool current = state.valid && std::isfinite(state.candidate.market_eur_kwh(epoch));
-          // A gap from the provider does not erase a still-valid cached quarter.
-          if (state.valid && (current || !std::isfinite(state.published.schedule.market_eur_kwh(epoch))))
-            state.published.schedule = state.candidate;
-          next_fetch_ms_ = now_ms + (current ? kRefreshMs : kRetryMs);
+      if (preview_.observe(preview_allowed && !enabled, online, window, epoch, now_ms))
+        cancel_.store(true, std::memory_order_release);
+      if (storage_) {
+        auto& state = storage_[0];
+        if (completed) {
+          if (state.retry_after_seconds != 0)
+            provider_retry_at_ms_ = now_ms + retry_delay_ms(state.retry_after_seconds);
+          if (state.market_request) {
+            if (preview_.finish(state.window.first, state.valid && state.generation == generation_, now_ms))
+              state.market = state.candidate;
+          } else if (usable_clock && state.generation == generation_) {
+            const bool current = state.valid && std::isfinite(state.candidate.market_eur_kwh(epoch));
+            // A gap from the provider does not erase a still-valid cached quarter.
+            if (state.valid && (current || !std::isfinite(state.published.schedule.market_eur_kwh(epoch))))
+              state.published.schedule = state.candidate;
+            next_fetch_ms_ = now_ms + (current ? kRefreshMs : kRetryMs);
+          }
+          phase_.store(Phase::IDLE, std::memory_order_release);
         }
-        phase_.store(Phase::IDLE, std::memory_order_release);
+        state.published.epoch = usable_clock ? epoch : 0U;
+        state.published.observed_ms = now_ms;
+        state.published.contract_extras = extras;
       }
-      state.published.epoch = usable_clock ? epoch : 0U;
-      state.published.observed_ms = now_ms;
-      state.published.contract_extras = extras;
+      preview_pending = preview_.queued(now_ms);
     }
-    if (!usable_clock || !online || now_ms < next_fetch_ms_ || now_ms < provider_retry_at_ms_ ||
+
+    const bool contract_due = usable_clock && now_ms >= next_fetch_ms_;
+    if ((!contract_due && !preview_pending) || !online || now_ms < provider_retry_at_ms_ ||
         now_ms < earliest_request_ms_ || phase_.load(std::memory_order_acquire) != Phase::IDLE)
       return;
     if (!storage_) {
       if (!storage_.allocate()) {
-        next_fetch_ms_ = now_ms + kRetryMs;
+        retry_allocation_(contract_due, now_ms);
         return;
       }
       forecast_storage_.store(&storage_[0], std::memory_order_release);
@@ -80,16 +99,25 @@ class Runtime {
     if (!worker_ &&
         xTaskCreate(&Runtime::worker_entry_, "oq_electricity", 6144, this, tskIDLE_PRIORITY + 1, &worker_) != pdPASS) {
       esphome::openquatt_weather::https_slot.release();
-      next_fetch_ms_ = now_ms + kRetryMs;
+      retry_allocation_(contract_due, now_ms);
       return;
     }
-    auto& state = storage_[0];
-    state.window = window;
-    state.generation = generation_;
-    state.deadline_ms = now_ms + 12000;
-    earliest_request_ms_ = now_ms + 60000;
-    cancel_.store(false, std::memory_order_release);
-    phase_.store(Phase::REQUESTED, std::memory_order_release);
+    {
+      const std::lock_guard lock(forecast_mutex_);
+      const auto started_ms = monotonic_ms_();
+      if (!contract_due && !preview_.start(started_ms)) {
+        esphome::openquatt_weather::https_slot.release();
+        return;
+      }
+      auto& state = storage_[0];
+      state.window = window;
+      state.generation = generation_;
+      state.market_request = !contract_due;
+      state.deadline_ms = started_ms + 12000;
+      earliest_request_ms_ = started_ms + 60000;
+      cancel_.store(false, std::memory_order_release);
+      phase_.store(Phase::REQUESTED, std::memory_order_release);
+    }
     xTaskNotifyGive(worker_);
   }
 
@@ -120,20 +148,51 @@ class Runtime {
     return &storage->request;
   }
 
+  PreviewStatus request_market_preview() {
+    const std::lock_guard lock(forecast_mutex_);
+    return preview_.request(monotonic_ms_());
+  }
+
+  struct PreviewRead {
+    PreviewStatus status{PreviewStatus::UNAVAILABLE};
+    const Schedule* schedule{nullptr};
+    uint32_t epoch{0}, valid_seconds{0};
+  };
+
+  PreviewRead copy_market_preview() {
+    const std::lock_guard lock(forecast_mutex_);
+    const auto now_ms = monotonic_ms_();
+    const auto status = preview_.status(now_ms);
+    if (status != PreviewStatus::READY) return {status};
+    auto* storage = forecast_storage_.load(std::memory_order_acquire);
+    if (!storage) return {};
+    storage->request.schedule = storage->market;
+    return {status, &storage->request.schedule, preview_.epoch(), preview_.valid_seconds(now_ms)};
+  }
+
  private:
+  void retry_allocation_(bool contract, uint64_t now_ms) {
+    if (contract) {
+      next_fetch_ms_ = now_ms + kRetryMs;
+    } else {
+      const std::lock_guard lock(forecast_mutex_);
+      preview_.fail_to_start(now_ms);
+    }
+  }
+
   enum class Phase : uint8_t { IDLE, REQUESTED, DONE };
   static constexpr const char* kHostname = "api.energy-charts.info";
 
   struct Storage {
     ForecastSnapshot published, request;
-    Schedule candidate;
+    Schedule candidate, market;
     oq_weather::HttpResponse http;
     alignas(std::max_align_t) uint8_t arena[kJsonArenaBytes]{};
     char body[kResponseBytes]{}, buffer[512]{};
     Window window;
     uint64_t deadline_ms{0};
     uint32_t generation{0}, retry_after_seconds{0};
-    bool valid{false};
+    bool valid{false}, market_request{false};
   };
 
   static uint64_t monotonic_ms_() { return static_cast<uint64_t>(esp_timer_get_time()) / 1000; }
@@ -252,6 +311,7 @@ class Runtime {
   std::atomic<Storage*> forecast_storage_{nullptr};
   std::atomic_flag forecast_request_active_ = ATOMIC_FLAG_INIT;
   std::mutex forecast_mutex_;
+  MarketPreview preview_;
   TaskHandle_t worker_{nullptr};
   std::atomic<Phase> phase_{Phase::IDLE};
   std::atomic<bool> cancel_{true}, dns_done_{true};

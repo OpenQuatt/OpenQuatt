@@ -12,7 +12,7 @@ globalThis.document = Object.assign(new EventTarget(), { hidden: false });
 
 const { state } = await import("../js/src/core/state.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
-const { invalidateTariffChart, normalizeTariffForecast, refreshTariffChart } =
+const { getTariffChartState, invalidateTariffChart, normalizeMarketPreview, normalizeTariffForecast, refreshTariffChart } =
   await import("../js/src/core/electricity-tariff-forecast.js");
 const { setSettingsRenderControls } = await import("../js/src/core/settings-render-controls.js");
 const { patchTariffChart, renderTariffPrices, tariffCurrentSlot, tariffDays, tariffBars } = await import("../js/src/settings/electricity-tariff-chart.js");
@@ -166,12 +166,14 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     const pending = refreshTariffChart();
     invalidateTariffChart();
     state.entities.electricityTariffsEnabled.value = false;
+    state.settingsGroup = "system";
     await refreshTariffChart();
     patchTariffChart();
     release(response());
     await pending;
     assert.equal(requests, 1);
-    assert.match(chart.innerHTML, /Zet Tarieven gebruiken aan/);
+    assert.match(chart.innerHTML, /Beursprijzen ophalen/);
+    state.settingsGroup = "tariffs";
     state.entities.electricityTariffsEnabled.value = true;
     await refreshTariffChart();
     await refreshTariffChart();
@@ -266,6 +268,83 @@ test("the chart holds the current contract forecast during a brief failed refres
     assert.match(chart.innerHTML, /Nog geen kwartierprijzen beschikbaar/);
   } finally {
     document.hidden = false;
+    invalidateTariffChart();
+    setSettingsRenderControls();
+  }
+});
+
+test("the market preview uses a separate same-origin request and never refreshes autonomously", async t => {
+  const ms = Date.now();
+  const start = Math.floor(ms / 900_000) * 900;
+  const market = { start_epoch: start, source: "market_preview", valid_seconds: 30, prices: [0, null, -.125] };
+  assert.deepEqual(normalizeMarketPreview(market), { start, source: "market_preview", validity: 30, prices: [0, null, -.125] });
+  assert.throws(() => normalizeTariffForecast(market));
+  assert.throws(() => normalizeMarketPreview({ ...market, source: "dynamic_contract" }));
+  assert.throws(() => normalizeMarketPreview({ ...market, valid_seconds: 3601 }));
+
+  let elapsed = 10;
+  t.mock.method(performance, "now", () => elapsed);
+  const responses = [];
+  let release;
+  let hold = true;
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    responses.push({ url, options });
+    if (url.endsWith("/forecast")) return Response.json({ ...frame, start_epoch: start });
+    if (options.method === "POST") {
+      if (hold) return new Promise(resolve => { release = resolve; });
+      return new Response(null, { status: 202 });
+    }
+    return Response.json(market);
+  });
+  const chart = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+  state.root = { querySelector: selector => selector === "[data-oq-tariff-chart]" ? chart : null, querySelectorAll: () => [] };
+  state.entities = {
+    electricityTariffSource: { value: "Dynamic NL" },
+    electricityTariffsEnabled: { value: false },
+    electricityContractExtras: { value: .15 },
+  };
+  state.appView = "settings";
+  state.settingsGroup = "system";
+  setLocale("nl");
+  invalidateTariffChart();
+  setSettingsRenderControls({ patch: patchTariffChart });
+  try {
+    await refreshTariffChart();
+    assert.equal(fetch.mock.callCount(), 0);
+
+    state.settingsGroup = "tariffs";
+    const pending = refreshTariffChart();
+    assert.equal(responses[0].url, "/openquatt/electricity/market-preview");
+    assert.equal(responses[0].options.method, "POST");
+    assert.equal(responses[0].options.headers["X-OpenQuatt-Market-Preview"], "1");
+    state.settingsGroup = "system";
+    await refreshTariffChart();
+    assert.equal(responses[0].options.signal.aborted, true);
+    release(new Response(null, { status: 202 }));
+    await pending;
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(getTariffChartState(), null);
+
+    hold = false;
+    state.settingsGroup = "tariffs";
+    await refreshTariffChart();
+    assert.equal(fetch.mock.callCount(), 3);
+    assert.equal(responses[2].url, responses[1].url);
+    assert.equal(responses[2].options.method, undefined);
+    assert.match(chart.innerHTML, /Kale beursprijs/);
+    assert.match(renderTariffPrices(getTariffChartState().forecast).electricity, /0 €\/kWh[\s\S]*Beursprijs/);
+    elapsed += 31000;
+    await refreshTariffChart();
+    assert.equal(fetch.mock.callCount(), 3);
+    assert.equal(getTariffChartState().forecast, undefined);
+
+    state.entities.electricityTariffsEnabled.value = true;
+    await refreshTariffChart();
+    assert.equal(responses.at(-1).url, "/openquatt/electricity/forecast");
+    assert.equal(responses.at(-1).options.method, undefined);
+    assert.equal(getTariffChartState().forecast.source, "dynamic_contract");
+    assert.match(chart.innerHTML, /eigen extra stroomkosten/);
+  } finally {
     invalidateTariffChart();
     setSettingsRenderControls();
   }

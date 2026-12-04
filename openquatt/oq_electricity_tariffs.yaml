@@ -30,6 +30,9 @@ switch:
     on_turn_off:
       - lambda: |-
           oq_electricity_tariffs::runtime().invalidate();
+    on_turn_on:
+      - lambda: |-
+          oq_electricity_tariffs::runtime().cancel_market_preview();
 
 # Keep the tariff trial preference keys for the source and contract values.
 select:
@@ -98,11 +101,11 @@ interval:
   - interval: 5s
     then:
       - lambda: |-
-          const bool enabled = id(oq_electricity_tariffs_enabled).state &&
-              id(oq_electricity_tariff_source).current_option() == "Dynamic NL" &&
+          const bool dynamic = id(oq_electricity_tariff_source).current_option() == "Dynamic NL" &&
               !id(oq_runtime_polling_paused).state;
+          const bool enabled = id(oq_electricity_tariffs_enabled).state;
           const auto clock = id(oq_time).now();
           const uint32_t epoch = clock.is_valid() ? static_cast<uint32_t>(clock.timestamp) : 0U;
           using namespace oq_electricity_tariffs;
-          runtime().poll(enabled, esphome::network::is_connected(), enabled ? window_for(epoch) : Window{}, epoch,
-                         id(oq_electricity_contract_extras).state);
+          runtime().poll(dynamic && enabled, dynamic && !enabled, esphome::network::is_connected(),
+                         dynamic ? window_for(epoch) : Window{}, epoch, id(oq_electricity_contract_extras).state);

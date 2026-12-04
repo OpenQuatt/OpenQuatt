@@ -283,7 +283,13 @@ Zet onder **Stroom** de optie **Tarieven gebruiken** aan en kies het soort stroo
 in. Laat de waarde op 0 staan als je je vaste tarief nog niet weet.
 
 Bij **Dynamisch (Nederland)** haalt de controller Nederlandse day-aheadprijzen op
-bij [Energy-Charts.info](https://api.energy-charts.info/). De grafiek toont **Vandaag**
+bij [Energy-Charts.info](https://api.energy-charts.info/). Met **Tarieven gebruiken**
+uit vraagt het geopende paneel eenmalig de kale **Beursprijs** op. De prijs is vóór
+energiebelasting, leveranciersopslag en btw. De controller kan een eerder opgehaald
+prijsvenster uit zijn tijdelijke cache tonen. Zet **Tarieven gebruiken** aan voor de
+all-in prijs en kostenregistratie bij een eigen tarief.
+
+De grafiek toont **Vandaag**
 van middernacht tot middernacht in Nederlandse tijd. Met **›** open je **Morgen**
 zodra er kwartierprijzen voor die dag zijn opgehaald. Beide dagen delen hetzelfde
 prijsbereik en kleurenverloop. Eerdere kwartieren van vandaag zijn gedempt en de
