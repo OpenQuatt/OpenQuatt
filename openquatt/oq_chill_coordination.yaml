@@ -34,6 +34,8 @@
 #   - Per-unit status (link, flow, fault, water-out/-in, reported mode) is read-only and
 #     published by the Chill link (oq_chill_transport.yaml); command outputs are
 #     published here for the link to deliver. No Chill Modbus semantics here.
+#   - Every entity starts disabled in Home Assistant (disabled_by_default): most
+#     installations have no Chill. The web app still sees them all.
 # ==============================================================================
 
 esphome:
@@ -56,17 +58,20 @@ switch:
     id: oq_chill_support_enabled
     name: "Chill-ondersteuning"
     icon: "mdi:snowflake-thermometer"
+    disabled_by_default: true
     restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
 
   - platform: template
     id: oq_chill_enabled_1
     name: "Chill 1 ingeschakeld"
+    disabled_by_default: true
     restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
   - platform: template
     id: oq_chill_heat_assist_1
     name: "Chill 1 verwarmen-assist"
+    disabled_by_default: true
     restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
   # Set by the commissioning wizard in the web app; pairing a controller clears it. Without
@@ -75,21 +80,25 @@ switch:
   - platform: template
     id: oq_chill_commissioned_1
     name: "Chill 1 in bedrijf gesteld"
+    disabled_by_default: true
     restore_mode: RESTORE_DEFAULT_ON
     optimistic: true
   - platform: template
     id: oq_chill_enabled_2
     name: "Chill 2 ingeschakeld"
+    disabled_by_default: true
     restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
   - platform: template
     id: oq_chill_heat_assist_2
     name: "Chill 2 verwarmen-assist"
+    disabled_by_default: true
     restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
   - platform: template
     id: oq_chill_commissioned_2
     name: "Chill 2 in bedrijf gesteld"
+    disabled_by_default: true
     restore_mode: RESTORE_DEFAULT_ON
     optimistic: true
 
@@ -100,6 +109,7 @@ select:
     id: oq_chill_manual_mode_1
     name: "Chill 1 handmatige modus"
     icon: "mdi:hand-back-right"
+    disabled_by_default: true
     optimistic: true
     restore_value: true
     options:
@@ -112,6 +122,7 @@ select:
     id: oq_chill_manual_mode_2
     name: "Chill 2 handmatige modus"
     icon: "mdi:hand-back-right"
+    disabled_by_default: true
     optimistic: true
     restore_value: true
     options:
@@ -126,6 +137,7 @@ select:
     id: oq_chill_fan_mode_1
     name: "Chill 1 ventilatorstand"
     icon: "mdi:fan"
+    disabled_by_default: true
     optimistic: true
     restore_value: true
     options:
@@ -137,6 +149,7 @@ select:
     id: oq_chill_fan_mode_2
     name: "Chill 2 ventilatorstand"
     icon: "mdi:fan"
+    disabled_by_default: true
     optimistic: true
     restore_value: true
     options:
@@ -152,6 +165,7 @@ number:
   - platform: template
     id: oq_chill_setpoint_1
     name: "Chill 1 doeltemperatuur"
+    disabled_by_default: true
     unit_of_measurement: "°C"
     min_value: 16
     max_value: 31
@@ -162,6 +176,7 @@ number:
   - platform: template
     id: oq_chill_water_min_1
     name: "Chill 1 watergrens verwarmen"
+    disabled_by_default: true
     unit_of_measurement: "°C"
     min_value: 5
     max_value: 25
@@ -172,6 +187,7 @@ number:
   - platform: template
     id: oq_chill_water_max_1
     name: "Chill 1 watergrens koelen"
+    disabled_by_default: true
     unit_of_measurement: "°C"
     min_value: 25
     max_value: 45
@@ -184,6 +200,7 @@ number:
   - platform: template
     id: oq_chill_setpoint_2
     name: "Chill 2 doeltemperatuur"
+    disabled_by_default: true
     unit_of_measurement: "°C"
     min_value: 16
     max_value: 31
@@ -194,6 +211,7 @@ number:
   - platform: template
     id: oq_chill_water_min_2
     name: "Chill 2 watergrens verwarmen"
+    disabled_by_default: true
     unit_of_measurement: "°C"
     min_value: 5
     max_value: 25
@@ -204,6 +222,7 @@ number:
   - platform: template
     id: oq_chill_water_max_2
     name: "Chill 2 watergrens koelen"
+    disabled_by_default: true
     unit_of_measurement: "°C"
     min_value: 25
     max_value: 45
@@ -219,6 +238,7 @@ text:
     name: "Chill 1 naam"
     icon: "mdi:label-outline"
     entity_category: config
+    disabled_by_default: true
     mode: text
     optimistic: true
     restore_value: true
@@ -230,6 +250,7 @@ text:
     name: "Chill 2 naam"
     icon: "mdi:label-outline"
     entity_category: config
+    disabled_by_default: true
     mode: text
     optimistic: true
     restore_value: true
@@ -241,40 +262,48 @@ text_sensor:
   - platform: template
     id: oq_chill_command_1
     name: "Chill 1 commando"
+    disabled_by_default: true
     update_interval: never
   - platform: template
     id: oq_chill_blocked_1
     name: "Chill 1 blokkade"
+    disabled_by_default: true
     update_interval: never
   - platform: template
     id: oq_chill_command_2
     name: "Chill 2 commando"
+    disabled_by_default: true
     update_interval: never
   - platform: template
     id: oq_chill_blocked_2
     name: "Chill 2 blokkade"
+    disabled_by_default: true
     update_interval: never
   - platform: template
     id: oq_chill_commissioning_status
     name: "Chill inbedrijfstelling"
+    disabled_by_default: true
     update_interval: never
   # Why the heat pump(s) run while Chills are active: "geen", "alleen chill" or "met huis"
   # (oq_chill::heat_pump_help). Status for the overview; it steers nothing.
   - platform: template
     id: oq_chill_heat_pump_help
     name: "Chill warmtepomphulp"
+    disabled_by_default: true
     update_interval: never
 
 sensor:
   - platform: template
     id: oq_chill_command_setpoint_1
     name: "Chill 1 commando-setpoint"
+    disabled_by_default: true
     unit_of_measurement: "°C"
     accuracy_decimals: 1
     update_interval: never
   - platform: template
     id: oq_chill_command_setpoint_2
     name: "Chill 2 commando-setpoint"
+    disabled_by_default: true
     unit_of_measurement: "°C"
     accuracy_decimals: 1
     update_interval: never
@@ -290,21 +319,25 @@ sensor:
   - platform: template
     id: oq_chill_fleet_configured
     name: "Chills geconfigureerd"
+    disabled_by_default: true
     accuracy_decimals: 0
     update_interval: never
   - platform: template
     id: oq_chill_fleet_usable
     name: "Chills bruikbaar"
+    disabled_by_default: true
     accuracy_decimals: 0
     update_interval: never
   - platform: template
     id: oq_chill_fleet_cooling
     name: "Chills koelend"
+    disabled_by_default: true
     accuracy_decimals: 0
     update_interval: never
   - platform: template
     id: oq_chill_fleet_faulted
     name: "Chills met storing"
+    disabled_by_default: true
     accuracy_decimals: 0
     update_interval: never
 
@@ -312,22 +345,27 @@ binary_sensor:
   - platform: template
     id: oq_chill_usable_1
     name: "Chill 1 bruikbaar"
+    disabled_by_default: true
   - platform: template
     id: oq_chill_usable_2
     name: "Chill 2 bruikbaar"
+    disabled_by_default: true
   - platform: template
     id: oq_chill_coordination_active
     name: "Chill-coördinatie actief"
+    disabled_by_default: true
   # The unit looks hooked up the other way round: its inlet on the return (oq_chill::update_hookup).
   # Status only; it steers nothing.
   - platform: template
     id: oq_chill_hookup_reversed_1
     name: "Chill 1 aansluiting omgedraaid"
+    disabled_by_default: true
     device_class: problem
     entity_category: diagnostic
   - platform: template
     id: oq_chill_hookup_reversed_2
     name: "Chill 2 aansluiting omgedraaid"
+    disabled_by_default: true
     device_class: problem
     entity_category: diagnostic
   # A cooling Chill asks the heat pump(s) to carry its heat away (fed into the cooling
@@ -335,11 +373,13 @@ binary_sensor:
   - platform: template
     id: oq_chill_cooling_support
     name: "Chill koelondersteuning gevraagd"
+    disabled_by_default: true
   # A heating Chill asks the heat pump(s) to keep the loop warm (heat pumps only,
   # never the boiler; see oq_heating_support_logic.h).
   - platform: template
     id: oq_chill_heating_support
     name: "Chill verwarmondersteuning gevraagd"
+    disabled_by_default: true
 
 interval:
   - interval: 5s

@@ -20,6 +20,8 @@
 #   - Flow test: "Chill N doorstroomtest" asks the controller (on an off command only)
 #     to circulate its water side with the compressor off; the controller reports the
 #     result in the telemetry and the switch turns itself off.
+#   - Every entity starts disabled in Home Assistant (disabled_by_default), as in
+#     oq_chill_coordination.yaml.
 #
 # Protocol and decisions: includes/control/oq_chill_link_logic.h.
 # Socket glue: components/openquatt_chill_link. No Chill Modbus semantics here.
@@ -39,6 +41,7 @@ text:
     name: "Chill 1 controller-id"
     icon: "mdi:identifier"
     entity_category: config
+    disabled_by_default: true
     mode: text
     optimistic: true
     restore_value: true
@@ -50,6 +53,7 @@ text:
     name: "Chill 2 controller-id"
     icon: "mdi:identifier"
     entity_category: config
+    disabled_by_default: true
     mode: text
     optimistic: true
     restore_value: true
@@ -63,12 +67,14 @@ switch:
     id: oq_chill_flow_test_1
     name: "Chill 1 doorstroomtest"
     icon: "mdi:water-pump"
+    disabled_by_default: true
     restore_mode: ALWAYS_OFF
     optimistic: true
   - platform: template
     id: oq_chill_flow_test_2
     name: "Chill 2 doorstroomtest"
     icon: "mdi:water-pump"
+    disabled_by_default: true
     restore_mode: ALWAYS_OFF
     optimistic: true
 
@@ -78,6 +84,7 @@ select:
     id: oq_chill_purge_1
     name: "Chill 1 ontluchten"
     icon: "mdi:air-filter"
+    disabled_by_default: true
     options: ["uit", "klep dicht", "klep open"]
     initial_option: "uit"
     optimistic: true
@@ -86,6 +93,7 @@ select:
     id: oq_chill_purge_2
     name: "Chill 2 ontluchten"
     icon: "mdi:air-filter"
+    disabled_by_default: true
     options: ["uit", "klep dicht", "klep open"]
     initial_option: "uit"
     optimistic: true
@@ -98,96 +106,123 @@ openquatt_chill_link:
     id: oq_chill_discovered
     name: "Chill gevonden controllers"
     icon: "mdi:radar"
+    disabled_by_default: true
   slots:
     - peer_id: oq_chill_peer_id_1
       pairing_code:
         id: oq_chill_pairing_code_1
         name: "Chill 1 koppelcode"
         icon: "mdi:key-variant"
+        disabled_by_default: true
       command_mode: oq_chill_cmd_mode_1
       command_setpoint: oq_chill_command_setpoint_1
       link:
         id: oq_chill_link_1
         name: "Chill 1 verbonden"
+        disabled_by_default: true
       flow:
         id: oq_chill_flow_1
         name: "Chill 1 flow ok"
+        disabled_by_default: true
       fault:
         id: oq_chill_fault_1
         name: "Chill 1 storing"
+        disabled_by_default: true
       running:
         id: oq_chill_running_1
         name: "Chill 1 draait"
+        disabled_by_default: true
       water_out:
         id: oq_chill_water_out_1
         name: "Chill 1 water-uit (gemeten)"
+        disabled_by_default: true
       water_in:
         id: oq_chill_water_in_1
         name: "Chill 1 water-in (gemeten)"
+        disabled_by_default: true
       room:
         id: oq_chill_room_1
         name: "Chill 1 ruimte (gemeten)"
+        disabled_by_default: true
       humidity:
         id: oq_chill_humidity_1
         name: "Chill 1 luchtvochtigheid"
+        disabled_by_default: true
       reported_mode:
         id: oq_chill_reported_mode_1
         name: "Chill 1 gerapporteerde modus"
+        disabled_by_default: true
       link_state:
         id: oq_chill_link_state_1
         name: "Chill 1 verbindingsstatus"
+        disabled_by_default: true
       water_tank:
         id: oq_chill_water_tank_1
         name: "Chill 1 waterbak"
+        disabled_by_default: true
       fan_mode: oq_chill_fan_mode_1
       flow_test: oq_chill_flow_test_1
       purge: oq_chill_purge_1
       telemetry:
         id: oq_chill_telemetry_1
         name: "Chill 1 meetwaarden"
+        disabled_by_default: true
     - peer_id: oq_chill_peer_id_2
       pairing_code:
         id: oq_chill_pairing_code_2
         name: "Chill 2 koppelcode"
         icon: "mdi:key-variant"
+        disabled_by_default: true
       command_mode: oq_chill_cmd_mode_2
       command_setpoint: oq_chill_command_setpoint_2
       link:
         id: oq_chill_link_2
         name: "Chill 2 verbonden"
+        disabled_by_default: true
       flow:
         id: oq_chill_flow_2
         name: "Chill 2 flow ok"
+        disabled_by_default: true
       fault:
         id: oq_chill_fault_2
         name: "Chill 2 storing"
+        disabled_by_default: true
       running:
         id: oq_chill_running_2
         name: "Chill 2 draait"
+        disabled_by_default: true
       water_out:
         id: oq_chill_water_out_2
         name: "Chill 2 water-uit (gemeten)"
+        disabled_by_default: true
       water_in:
         id: oq_chill_water_in_2
         name: "Chill 2 water-in (gemeten)"
+        disabled_by_default: true
       room:
         id: oq_chill_room_2
         name: "Chill 2 ruimte (gemeten)"
+        disabled_by_default: true
       humidity:
         id: oq_chill_humidity_2
         name: "Chill 2 luchtvochtigheid"
+        disabled_by_default: true
       reported_mode:
         id: oq_chill_reported_mode_2
         name: "Chill 2 gerapporteerde modus"
+        disabled_by_default: true
       link_state:
         id: oq_chill_link_state_2
         name: "Chill 2 verbindingsstatus"
+        disabled_by_default: true
       water_tank:
         id: oq_chill_water_tank_2
         name: "Chill 2 waterbak"
+        disabled_by_default: true
       fan_mode: oq_chill_fan_mode_2
       flow_test: oq_chill_flow_test_2
       purge: oq_chill_purge_2
       telemetry:
         id: oq_chill_telemetry_2
         name: "Chill 2 meetwaarden"
+        disabled_by_default: true
