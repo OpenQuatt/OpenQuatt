@@ -34,7 +34,14 @@ export function renderCostChart(records, model, view) {
   const low = Math.min(0, ...amounts);
   const high = Math.max(100, ...amounts);
   const y = amount => (model.top + (high - amount) / (high - low) * model.plotHeight).toFixed(1);
-  const ticks = [...new Set([high, high / 2, 0, low])];
+  const ticks = [...new Set([high, high / 2, 0, low])].map(amount => ({
+    amount,
+    label: formatNumber(amount / 1000, { maximumFractionDigits: 2 }),
+  }));
+  const labelX = model.left - 10;
+  // Allow up to 11 SVG units per formatted character at the 14.5 px axis font.
+  const gutter = Math.max(0, Math.max(...ticks.map(tick => tick.label.length)) * 11 + 8 - labelX);
+  const width = model.width + gutter;
   const bars = records.map((record, index) => {
     const center = model.left + model.barSlot * (index + .5);
     const left = (center - model.barWidth / 2).toFixed(1);
@@ -54,12 +61,12 @@ export function renderCostChart(records, model, view) {
         class="oq-energy-history-axis-label">${escapeHtml(label)}</text>` : ""}`;
   }).join("");
   return `<svg class="oq-energy-history-chart oq-energy-history-chart--${escapeHtml(view)}"
-      viewBox="0 0 ${model.width} ${model.height}" role="img" aria-label="${escapeHtml(t("energy.costChart"))}">
-    <rect width="${model.width}" height="${model.height}" rx="18" class="oq-energy-history-chart-bg"/>
+      viewBox="${-gutter} 0 ${width} ${model.height}" role="img" aria-label="${escapeHtml(t("energy.costChart"))}">
+    <rect x="${-gutter}" width="${width}" height="${model.height}" rx="18" class="oq-energy-history-chart-bg"/>
     <text x="${model.left}" y="18" class="oq-energy-history-axis-unit">€</text>
-    ${ticks.map(amount => `<line x1="${model.left}" y1="${y(amount)}" x2="${model.width - model.right}" y2="${y(amount)}"
-      class="oq-energy-history-grid-line${amount === 0 ? " oq-energy-history-grid-line--zero" : ""}"/><text x="${model.left - 10}" y="${y(amount)}" text-anchor="end"
-      dominant-baseline="middle" class="oq-energy-history-axis-label">${escapeHtml(formatNumber(amount / 1000, { maximumFractionDigits: 2 }))}</text>`).join("")}
+    ${ticks.map(({ amount, label }) => `<line x1="${model.left}" y1="${y(amount)}" x2="${model.width - model.right}" y2="${y(amount)}"
+      class="oq-energy-history-grid-line${amount === 0 ? " oq-energy-history-grid-line--zero" : ""}"/><text x="${labelX}" y="${y(amount)}" text-anchor="end"
+      dominant-baseline="middle" class="oq-energy-history-axis-label">${escapeHtml(label)}</text>`).join("")}
     ${bars}</svg>`;
 }
 

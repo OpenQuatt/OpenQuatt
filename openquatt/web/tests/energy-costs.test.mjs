@@ -46,6 +46,23 @@ test("the cost view has a signed currency axis and a partial-coverage summary", 
   assert.doesNotMatch(cards, /\/kWh/);
 });
 
+test("the yearly cost chart reserves room for complete localized positive and negative ticks", t => {
+  const model = { width: 720, height: 190, top: 20, bottom: 20, left: 44, right: 12,
+    plotHeight: 150, barSlot: 130, barWidth: 30 };
+  const rows = [{ label: "1", electricityCostMilli: 12345670 }, { label: "2", electricityCostMilli: -9876540 }];
+  t.after(() => setLocale("nl"));
+  for (const [locale, positive, negative] of [["nl", "12.345,67", "-9.876,54"], ["en", "12,345.67", "-9,876.54"]]) {
+    setLocale(locale);
+    const chart = renderCostChart(rows, model, "year");
+    assert.ok(chart.includes(`>${positive}</text>`));
+    assert.ok(chart.includes(`>${negative}</text>`));
+    const [, origin, width] = chart.match(/viewBox="(-\d+) 0 (\d+) 190"/).map(Number);
+    assert.equal(origin + width, model.width);
+    assert.ok(model.left - 10 - origin > positive.length * 9);
+  }
+  assert.match(renderCostChart([{ electricityCostMilli: 2000 }], { ...model, left: 60 }, "year"), /viewBox="0 0 720 190"/);
+});
+
 test("the cost cards calculate a signed, consumption-weighted electricity price", () => {
   setLocale("nl");
   const summary = getCostSummary([{ electricityCostMilli: -100 }]);
