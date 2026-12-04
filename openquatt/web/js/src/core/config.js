@@ -2243,6 +2243,8 @@
   export const OVERVIEW_METADATA_KEYS = [
     ...FREQUENCY_MINIMUM_KEYS,
     "hpGeneration",
+    "hp1Generation",
+    "hp2Generation",
     "boilerCvAssistEnabled",
     "boilerRatedHeatPower",
     ...BOILER_SETTING_KEYS,
