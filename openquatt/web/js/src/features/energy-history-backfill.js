@@ -56,7 +56,6 @@ export function renderTariffBackfill() {
         ${form.plan ? `<button type="button" class="oq-helper-button oq-helper-button--primary" data-oq-action="write-history-fixed-rates" ${form.busy ? "disabled" : ""}>${escapeHtml(t("tariffBackfill.apply"))}</button>
           <button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-action="edit-history-fixed-rates" ${form.busy ? "disabled" : ""}>${escapeHtml(t("tariffBackfill.edit"))}</button>`
           : `<button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-action="preview-history-fixed-rates" ${form.busy ? "disabled" : ""}>${escapeHtml(t("tariffBackfill.preview"))}</button>`}
-        <a class="oq-helper-button oq-helper-button--ghost" href="${escapeHtml(getBasePath())}/?view=results">${escapeHtml(t("tariffBackfill.viewResults"))}</a>
       </div>
     </div>
   </details>`;

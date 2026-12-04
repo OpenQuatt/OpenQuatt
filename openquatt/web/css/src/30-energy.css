@@ -820,3 +820,33 @@
     width: max(100%, 860px);
   }
 }
+
+.oq-boiler-estimate {
+  position: relative;
+}
+
+.oq-boiler-estimate .oq-stat-label {
+  padding-inline-end: 40px;
+}
+
+.oq-boiler-estimate-info > summary {
+  list-style: none;
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  cursor: pointer;
+}
+
+.oq-boiler-estimate-info > summary::-webkit-details-marker { display: none; }
+
+.oq-boiler-estimate > .oq-boiler-estimate-info > summary {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 12px;
+}
+
+.oq-boiler-estimate-info > div {
+  padding: 8px 12px;
+  color: var(--oq-helper-soft);
+}

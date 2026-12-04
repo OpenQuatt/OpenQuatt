@@ -272,13 +272,10 @@ Volg de dagmeting en het woningmodel op de pagina [Leren](leren.md).
 
 ### Tarieven en kosten
 
-Deze tarieven zijn ook de basis voor een latere vergelijking van de warmtekosten.
-Met de stroomprijs, gasprijs, verwachte COP en het ketelrendement kan OpenQuatt
-vergelijken of de warmtepomp of de cv-ketel naar verwachting goedkoper is voor
-dezelfde hoeveelheid warmte. Bij een hogere COP gebruikt de warmtepomp daarvoor
-minder stroom.
-
-Zet onder **Stroom** de optie **Tarieven gebruiken** aan en kies het soort stroomtarief. Vul bij
+Zet bovenaan **Tarieven gebruiken** aan voor de kostenregistratie met je eigen
+tarief en voor kostenadvies als je firmware dat ondersteunt. De schakelaar
+verandert de automatische ketelkeuze niet. Kies daarna onder **Stroom** het
+soort stroomtarief. Vul bij
 **Vast** de prijs per kWh inclusief energiebelasting, leveranciersopslag en btw
 in. Laat de waarde op 0 staan als je je vaste tarief nog niet weet.
 
@@ -287,7 +284,9 @@ bij [Energy-Charts.info](https://api.energy-charts.info/). Met **Tarieven gebrui
 uit vraagt het geopende paneel eenmalig de kale **Beursprijs** op. De prijs is vóór
 energiebelasting, leveranciersopslag en btw. De controller kan een eerder opgehaald
 prijsvenster uit zijn tijdelijke cache tonen. Zet **Tarieven gebruiken** aan voor de
-all-in prijs en kostenregistratie bij een eigen tarief.
+all-in prijs en kostenregistratie bij een eigen tarief. Zolang de schakelaar uit
+staat kun je de tarieven bewerken en de kale beursprijs bekijken. Die beursprijs
+blijft buiten de kostenregistratie en het kostenadvies.
 
 De grafiek toont **Vandaag**
 van middernacht tot middernacht in Nederlandse tijd. Met **›** open je **Morgen**
@@ -302,7 +301,9 @@ om de tijd en prijs te lezen. Via Tab krijgt de grafiek focus. De pijlen kiezen
 het vorige of volgende kwartier en Home en End gaan naar het begin of einde van
 de dag.
 
-De blokken **Stroom** en **Gas** tonen elk de prijs en de bijbehorende instellingen.
+De blokken **Stroom** en **Gas** tonen de instellingen en, als de tarieven aan
+staan, de beschikbare prijs. Onder de grafiek bij **Kostenadvies** kun je de
+uitleg over COP en de vergelijking met ketelwarmte openklappen.
 De stroomprijs toont **Vast ingesteld**, **Met standaardopslag** of **Eigen tarief**.
 Vul onder **Gas → Vaste gasprijs** je prijs per m³ in inclusief belasting,
 leveranciersopslag en btw. Bij 0 verschijnt **Niet ingesteld**.

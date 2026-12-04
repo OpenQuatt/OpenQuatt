@@ -47,7 +47,7 @@ test("electric boiler uses a source-specific estimate and electricity backfill s
   assert.equal(plan.targets[0].costMilli, 2241);
   const range = parseTariffBackfillDraft({ ...draft, electricity: "0.255" }, today);
   assert.deepEqual(selectTariffBackfillTargets(fixture(2), range).map(day => day.sequence), [2, 3, 4, 5]);
-  const rendered = renderBoilerCostStats([{ heatWh: 8790, electric: true, rate: 255 }], plan.archive, true);
+  const rendered = renderBoilerCostStats([{ heatWh: 8790, electric: true, rate: 255 }], plan.archive);
   assert.match(rendered, /e-cv|electric boiler/i);
   assert.match(rendered, /2[,.]24/);
   assert.match(rendered, /8[,.]79 kWh/);
@@ -101,11 +101,15 @@ test("gas shows rounded volume and cost together, while a boiler change shows da
   const gas = renderBoilerCostStats(rows.slice(0, 1), archive);
   assert.match(gas, /1[,.]00 m³/);
   assert.match(gas, /1[,.]52/);
+  const [visibleCard, info] = gas.split('<details class="oq-boiler-estimate-info"');
+  assert.doesNotMatch(visibleCard, /8[,.]79/);
+  assert.match(info, /8[,.]79/);
+  assert.doesNotMatch(info, /^.*data-oq-boiler-estimate-info open/);
   assert.doesNotMatch(gas, /oq-energy-history-rate-list/);
   const rounded = renderBoilerCostStats([{ ...rows[0], heatWh: 8750 }], archive);
   assert.match(rounded, /1[,.]00 m³/);
   assert.match(rounded, /1[,.]51/);
-  const timeline = renderBoilerCostStats(rows, archive, true);
+  const timeline = renderBoilerCostStats(rows, archive, { timelineOpen: true });
   assert.match(timeline, /data-oq-boiler-timeline open/);
   assert.doesNotMatch(timeline, /oq-stat-value/);
   assert.equal((timeline.match(/<tr>/g) ?? []).length, 3);

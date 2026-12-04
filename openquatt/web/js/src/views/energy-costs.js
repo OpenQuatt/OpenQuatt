@@ -32,7 +32,14 @@ function boilerModelNote(electric, archive) {
     { heat: formatNumber(archive.gasWh / 1000, { maximumFractionDigits: 3 }) });
 }
 
-export function renderBoilerCostStats(records = [], archive, timelineOpen = false) {
+function renderBoilerCostInfo(content, open) {
+  return `<details class="oq-boiler-estimate-info" data-oq-boiler-estimate-info${open ? " open" : ""}>
+    <summary class="oq-settings-info-button" aria-label="${escapeHtml(t("boilerHistory.estimateInfo"))}"><span aria-hidden="true">i</span></summary>
+    <div>${content}</div>
+  </details>`;
+}
+
+export function renderBoilerCostStats(records = [], archive, { timelineOpen = false, infoOpen = false } = {}) {
   if (!archive || !records.length) return "";
   const periods = [];
   for (const record of [...records].sort((a, b) => a.dateKey - b.dateKey)) {
@@ -51,24 +58,32 @@ export function renderBoilerCostStats(records = [], archive, timelineOpen = fals
   if (periods.length === 1) {
     const { electric, count, quantity, costMilli } = periods[0];
     const cost = t("boilerHistory.estimatedCost", { cost: currency(costMilli) });
-    return `<div class="oq-energy-history-stats oq-energy-history-stats--two">${renderStatCard({
-      label: t(electric ? "boilerHistory.recordedElectric" : "boilerHistory.recordedGas"),
-      value: formatBoilerQuantity(quantity, electric),
-      note: `${cost} ${t("boilerHistory.coverage", { count })} ${boilerModelNote(electric, archive)}`,
-    })}</div>`;
+    const info = t("boilerHistory.coverage", { count }) + " " + boilerModelNote(electric, archive);
+    return `<div class="oq-energy-history-stats oq-energy-history-stats--two">
+      <div class="oq-boiler-estimate">
+        ${renderStatCard({
+          label: t(electric ? "boilerHistory.recordedElectric" : "boilerHistory.recordedGas"),
+          value: formatBoilerQuantity(quantity, electric),
+          note: cost,
+        })}
+        ${renderBoilerCostInfo(`<p>${escapeHtml(info)}</p>`, infoOpen)}
+      </div>
+    </div>`;
   }
 
   const date = key => formatDate(parseEnergyHistoryDateKey(key).date, { day: "numeric", month: "short", year: "numeric" });
+  const dates = ({ from, to }) => from === to ? date(from) : `${date(from)} – ${date(to)}`;
+  const assumptions = [false, true].map(electric => `<p>${escapeHtml(boilerModelNote(electric, archive))}</p>`).join("");
+  const coverage = periods.map(period =>
+    `<li>${escapeHtml(dates(period))} · ${escapeHtml(t("boilerHistory.timelineDays", { count: period.count }))}</li>`).join("");
   return `<details class="oq-energy-history-rates" data-oq-boiler-timeline${timelineOpen ? " open" : ""}>
     <summary>${escapeHtml(t("boilerHistory.timeline"))}</summary>
-    <p>${escapeHtml(t("boilerHistory.timelineCopy"))}</p>
-    <div class="oq-energy-history-rate-list"><table><tbody>${periods.map(({ from, to, electric, count, quantity, costMilli }) => {
-      const dates = from === to ? date(from) : `${date(from)} – ${date(to)}`;
-      return `<tr><th scope="row">${escapeHtml(dates)} · ${escapeHtml(t(electric ? "boilerHistory.electric" : "boilerHistory.gas"))}</th>
-        <td>${escapeHtml(formatBoilerQuantity(quantity, electric))} · ${escapeHtml(currency(costMilli))}
-        <br><small>${escapeHtml(t("boilerHistory.timelineDays", { count }))}</small></td></tr>`;
+    <div class="oq-energy-history-rate-list"><table><tbody>${periods.map(period => {
+      const { electric, quantity, costMilli } = period;
+      return `<tr><th scope="row">${escapeHtml(dates(period))} · ${escapeHtml(t(electric ? "boilerHistory.electric" : "boilerHistory.gas"))}</th>
+        <td>${escapeHtml(formatBoilerQuantity(quantity, electric))} · ${escapeHtml(currency(costMilli))}</td></tr>`;
     }).join("")}</tbody></table></div>
-    <p>${escapeHtml(boilerModelNote(false, archive))}</p><p>${escapeHtml(boilerModelNote(true, archive))}</p>
+    ${renderBoilerCostInfo(`<p>${escapeHtml(t("boilerHistory.timelineCopy"))}</p><ul>${coverage}</ul>${assumptions}`, infoOpen)}
   </details>`;
 }
 

@@ -144,8 +144,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Display-only market preview: +1,961 B raw / +621 B gzip, keeping the previous headroom.
     // Historical boiler estimates, source setting and archive restore: +7,045 B raw / +2,155 B gzip.
     // Historical boiler timeline and cross-source conflict reporting: +2,567 B raw / +683 B gzip.
-    raw: 1_653_352,
-    gzipBaselineCeiling: 476_850,
+    // Tariff page hierarchy and boiler estimate details: +1,647 B raw / +637 B gzip.
+    raw: 1_654_999,
+    gzipBaselineCeiling: 477_459,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -194,5 +195,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
   // Calendar day chart and tooltip: +487 B raw against the preceding tariffs build.
-  { file: "css/openquatt-app.css", raw: 243_545, gzipBaselineCeiling: 48_750 },
+  // Tariff layout and accessible boiler details: +852 B raw.
+  { file: "css/openquatt-app.css", raw: 244_397, gzipBaselineCeiling: 48_750 },
 ];

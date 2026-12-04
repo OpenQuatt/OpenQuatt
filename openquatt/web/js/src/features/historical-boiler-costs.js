@@ -117,7 +117,6 @@ export function renderHistoricalBoilerCosts() {
             ${form.busy ? "disabled" : ""}>${escapeHtml(t("tariffBackfill.edit"))}</button>`
           : mode ? `<button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-action="preview-historical-boiler"
             ${form.busy ? "disabled" : ""}>${escapeHtml(t("tariffBackfill.preview"))}</button>` : ""}
-        <a class="oq-helper-button oq-helper-button--ghost" href="${escapeHtml(getBasePath())}/?view=results">${escapeHtml(t("tariffBackfill.viewResults"))}</a>
       </div>
     </div>
   </details>`;

@@ -86,7 +86,7 @@ test("current tiles keep the real signed quarter price, source and unset gas sta
   assert.equal(tariffCurrentSlot(data, data.start + 899), 0);
   assert.equal(tariffCurrentSlot(data, data.start + 900), 1);
   assert.equal(tariffCurrentSlot(data, data.start + 3600), -1);
-  state.entities = { electricityTariffSource: { value: "Dynamic NL" }, gasFixedTariff: { value: 0 } };
+  state.entities = { electricityTariffsEnabled: { value: true }, electricityTariffSource: { value: "Dynamic NL" }, gasFixedTariff: { value: 0 } };
   assert.match(renderTariffPrices(data).electricity, /-0,092 €\/kWh[\s\S]*Eigen tarief/);
   assert.match(renderTariffPrices(data).gas, /Gas[\s\S]*Niet ingesteld/);
   assert.match(renderTariffPrices({ ...data, source: "dynamic_estimate" }).electricity, /Met standaardopslag/);
@@ -96,6 +96,10 @@ test("current tiles keep the real signed quarter price, source and unset gas sta
   state.entities.gasFixedTariff.value = 1.275;
   assert.match(renderTariffPrices().electricity, /0,27 €\/kWh[\s\S]*Vast ingesteld/);
   assert.match(renderTariffPrices().gas, /1,275 €\/m³[\s\S]*Vast ingesteld/);
+  state.entities.electricityTariffsEnabled.value = false;
+  assert.match(renderTariffPrices().electricity, /Tarieven staan uit/);
+  assert.match(renderTariffPrices().gas, /Tarieven staan uit/);
+  assert.doesNotMatch(renderTariffPrices().gas, /€\/m³/);
 });
 
 test("tariff sections group editable prices and reserve the last disclosure for history", () => {
@@ -115,7 +119,12 @@ test("tariff sections group editable prices and reserve the last disclosure for 
     assert.match(electricity, /<legend>Stroom<\/legend>[\s\S]*Soort stroomtarief[\s\S]*data-oq-field="electricityFixedTariff"/);
     assert.match(gas, /<legend>Gas<\/legend>[\s\S]*Soort gastarief[\s\S]*>Vast<[\s\S]*data-oq-field="gasFixedTariff"/);
     assert.equal((fixed.match(/data-oq-field="gasFixedTariff"/g) || []).length, 1);
-    assert.doesNotMatch(gas, /<select|<details/);
+    assert.doesNotMatch(gas, /<select|<details|oq-settings-static-value/);
+    assert.equal((fixed.match(/data-control-key="electricityTariffsEnabled"/g) || []).length, 1);
+    assert.match(fixed, /Tarieven gebruiken[\s\S]*data-control-key="electricityTariffsEnabled"[\s\S]*<legend>Stroom/);
+    assert.match(fixed, /aria-describedby="oq-tariff-enable-copy"/);
+    assert.equal((fixed.match(/Bekijk verbruik en kosten/g) || []).length, 1);
+    assert.doesNotMatch(fixed, /data-oq-power-house-tariff-status|heatSourceOptimizationEnabled/);
     assert.doesNotMatch(fixed, /Eigen contractkosten|data-oq-tariff-chart/);
     assert.match(fixed, /<summary>Vaste stroomprijs toevoegen aan oude historie<\/summary>/);
     assert.match(fixed, /inclusief energiebelasting, leveranciersopslag en btw/);
@@ -130,6 +139,9 @@ test("tariff sections group editable prices and reserve the last disclosure for 
     const dynamic = renderSettingsTariffSection();
     assert.match(dynamic, /Eigen contractkosten[\s\S]*electricityContractExtras[\s\S]*data-oq-tariff-chart[\s\S]*data-oq-tariff-backfill/);
     assert.doesNotMatch(dynamic, /data-oq-field="electricityFixedTariff"/);
+    assert.match(dynamic, /data-oq-tariff-chart[\s\S]*Kostenadvies[\s\S]*Hoe werkt de vergelijking met COP[\s\S]*Historie/);
+    state.entities.electricityTariffsEnabled.value = false;
+    assert.match(renderSettingsTariffSection(), /data-oq-field="gasFixedTariff"/);
     delete state.entities.electricityContractExtras;
     assert.doesNotMatch(renderSettingsTariffSection(), /Eigen contractkosten/);
   } finally {
@@ -331,8 +343,9 @@ test("the market preview uses a separate same-origin request and never refreshes
     assert.equal(fetch.mock.callCount(), 3);
     assert.equal(responses[2].url, responses[1].url);
     assert.equal(responses[2].options.method, undefined);
-    assert.match(chart.innerHTML, /Kale beursprijs/);
-    assert.match(renderTariffPrices(getTariffChartState().forecast).electricity, /0 €\/kWh[\s\S]*Beursprijs/);
+    assert.match(chart.innerHTML, /Beursprijs · niet gebruikt voor kosten of advies/);
+    assert.match(renderTariffPrices(getTariffChartState().forecast).electricity, /Tarieven staan uit/);
+    assert.doesNotMatch(renderTariffPrices(getTariffChartState().forecast).electricity, /€\/kWh/);
     elapsed += 31000;
     await refreshTariffChart();
     assert.equal(fetch.mock.callCount(), 3);

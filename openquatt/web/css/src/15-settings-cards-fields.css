@@ -2,11 +2,46 @@
   grid-column: 1 / -1;
 }
 
+.oq-tariff-settings .oq-settings-section-head-meta:has(.oq-helper-label:empty),
+.oq-tariff-settings .oq-settings-section-head > p:empty {
+  display: none;
+}
+
+.oq-tariff-layout,
+.oq-tariff-section {
+  display: grid;
+  gap: 12px;
+}
+
+.oq-tariff-layout { gap: 20px; }
+
+.oq-tariff-master {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding: 14px 16px;
+  background: var(--oq-helper-card-muted);
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 12px;
+}
+
+.oq-tariff-master > :first-child { flex: 1 1 15rem; }
+.oq-tariff-master h4, .oq-tariff-section h4 {
+  margin: 0;
+  color: var(--oq-helper-ink);
+}
+.oq-tariff-master p, .oq-tariff-section > p {
+  margin: 4px 0 0;
+  color: var(--oq-helper-soft);
+}
+.oq-tariff-section > a { justify-self: start; }
+
 .oq-tariff-products {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
-  max-width: 720px;
 }
 
 .oq-tariff-product {
@@ -15,13 +50,14 @@
   gap: 8px;
   min-inline-size: 0;
   margin: 0;
-  padding: 0;
-  border: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 12px;
 }
 
 .oq-tariff-product legend {
   margin-bottom: 6px;
-  padding: 0;
+  padding: 0 4px;
   color: var(--oq-helper-ink);
   font-weight: 700;
 }
@@ -48,8 +84,7 @@
 
 .oq-tariff-chart {
   --oq-tariff-neutral: #64748b;
-  max-width: 720px;
-  margin: 16px 0 4px;
+  margin: 0;
   padding: 12px 0 4px;
   border-top: 1px solid var(--oq-helper-line);
 }

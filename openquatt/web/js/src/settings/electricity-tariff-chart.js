@@ -85,18 +85,26 @@ function rateCard(label, value, unit, source, empty) {
 }
 
 export function renderTariffPrices(data = getTariffChartState()?.forecast) {
-  const dynamic = getEntityValue("electricityTariffSource") === "Dynamic NL";
+  const electricityLabel = t("electricityTariffs.current"), gasLabel = t("electricityTariffs.gas");
+  const enabled = getEntityValue("electricityTariffsEnabled");
+  if (enabled !== true) {
+    const status = t(enabled === false ? "electricityTariffs.inactive" : "electricityTariffs.unavailable");
+    return { electricity: rateCard(electricityLabel, null, "", "", status), gas: rateCard(gasLabel, null, "", "", status) };
+  }
+
+  const option = getEntityValue("electricityTariffSource");
+  const dynamic = option === "Dynamic NL";
   const fixed = parseLooseNumber(getEntityValue("electricityFixedTariff"));
   const gas = parseLooseNumber(getEntityValue("gasFixedTariff"));
   const fixedSource = t("electricityTariffs.sourceFixed");
   const notSet = t("electricityTariffs.notSet");
-  const price = dynamic ? data?.prices[tariffCurrentSlot(data)] : fixed > 0 ? fixed : null;
-  const source = data?.source === "market_preview" ? t("electricityTariffs.marketPreviewSource")
-    : dynamic ? data?.source === "dynamic_contract" ? t("electricityTariffs.sourceContract")
-      : t("electricityTariffs.sourceEstimate") : fixedSource;
+  const forecast = data?.source === "market_preview" ? null : data;
+  const price = dynamic ? forecast?.prices[tariffCurrentSlot(forecast)] : option === "Manual" && fixed > 0 ? fixed : null;
+  const source = dynamic ? t(forecast?.source === "dynamic_contract" ? "electricityTariffs.sourceContract"
+    : "electricityTariffs.sourceEstimate") : fixedSource;
   return {
-    electricity: rateCard(t("electricityTariffs.current"), price, "€/kWh", source, dynamic ? t("electricityTariffs.unavailable") : notSet),
-    gas: rateCard(t("electricityTariffs.gas"), gas > 0 ? gas : null, "€/m³", fixedSource, notSet),
+    electricity: rateCard(electricityLabel, price, "€/kWh", source, dynamic ? t("electricityTariffs.unavailable") : notSet),
+    gas: rateCard(gasLabel, gas > 0 ? gas : null, "€/m³", fixedSource, notSet),
   };
 }
 
