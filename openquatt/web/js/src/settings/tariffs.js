@@ -1,7 +1,7 @@
 import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
 import { renderTariffBackfill } from "../features/energy-history-backfill.js";
-import { renderHistoricalGasCosts } from "../features/historical-gas-costs.js";
+import { renderHistoricalBoilerCosts } from "../features/historical-boiler-costs.js";
 import { t } from "../i18n/index.js";
 import { renderSettingsAdvancedDisclosure, renderSettingsNumberField, renderSettingsSection, renderSettingsSelectField, renderSettingsStaticField, renderSettingsSwitchField } from "./controls.js";
 import { renderTariffChartContainer, renderTariffPrices } from "./electricity-tariff-chart.js";
@@ -13,7 +13,7 @@ function tariffSettingsSignature() {
 
 function tariffFieldsSignature(mode) {
   const electricity = mode === "dynamic" ? "electricityContractExtras" : "electricityFixedTariff";
-  return `${mode}|${hasEntity("electricityTariffSource")}|${hasEntity(electricity)}|${hasEntity("gasFixedTariff")}`;
+  return `${mode}|${hasEntity("electricityTariffSource")}|${hasEntity(electricity)}|${hasEntity("gasFixedTariff")}|${getEntityValue("boilerHistoryFuel")}`;
 }
 
 export function tariffSettingsMatch(root) {
@@ -47,7 +47,7 @@ export function renderSettingsTariffSection() {
         </fieldset>
       </div>
       ${mode === "dynamic" ? renderTariffChartContainer() : ""}
-      ${renderHistoricalGasCosts()}
+      ${renderHistoricalBoilerCosts()}
       ${renderTariffBackfill()}
     `}</div>`);
 }

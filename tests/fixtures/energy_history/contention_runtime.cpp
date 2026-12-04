@@ -1,4 +1,5 @@
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <algorithm>
 #include <cassert>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "EnergyHistoryCosts.h"
+#include "EnergyHistoryBoilerCosts.h"
 
 using namespace esphome::openquatt_energy_history;
 
@@ -118,6 +120,7 @@ struct esp_partition_t {
   std::function<void(size_t)> after_erase;
   bool fail_writes{false};
   bool encrypted{false};
+  size_t size{0};
 };
 
 esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const void* src, size_t length) {
@@ -130,7 +133,7 @@ esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const voi
     assert((p->bytes[offset + i] & input[i]) == input[i]);  // Flash cannot set an erased bit back to one.
     p->bytes[offset + i] = input[i];
   }
-  if (length != sizeof(DailyCosts)) p->after_write(src);
+  if (length == 64U) p->after_write(src);
   return ESP_OK;
 }
 
@@ -176,6 +179,12 @@ struct Counter {
     this->on_state(value);
   }
   std::function<void(float)> on_state;
+};
+
+struct OpenQuattFlashLayout {
+  static constexpr size_t BOILER_COST_HISTORY_OFFSET = 256;
+  static constexpr size_t BOILER_COST_HISTORY_BYTES = 128;
+  static constexpr size_t BOILER_COST_HISTORY_END_OFFSET = BOILER_COST_HISTORY_OFFSET + BOILER_COST_HISTORY_BYTES;
 };
 
 class OpenQuattEnergyHistory {
@@ -225,6 +234,9 @@ class OpenQuattEnergyHistory {
   SemaphoreHandle_t hour_state_mutex_{&mutex};
   Clock* clock_{&clock};
   CostState* cost_storage_{nullptr};
+  BoilerJournal boiler_journal;
+  BoilerJournal* boiler_storage_{nullptr};
+  std::atomic<uint8_t> boiler_cost_mode_{1};
   std::function<CostRates(uint32_t)> cost_rates_reader_;
   std::array<Counter, DAILY_COUNTER_COUNT> sensor_states{};
   std::array<Counter*, DAILY_COUNTER_COUNT> daily_counters_{};
@@ -257,11 +269,13 @@ class OpenQuattEnergyHistory {
   uint32_t last_write_timestamp_s_{0};
   size_t flash_total_bytes_{256};
   size_t flash_slot_count_{4};
-  esp_partition_t flash{std::vector<uint8_t>(flash_total_bytes_, 0xFFU), &mutex, {}, {}};
+  esp_partition_t flash{
+      std::vector<uint8_t>(OpenQuattFlashLayout::BOILER_COST_HISTORY_END_OFFSET, 0xFFU), &mutex, {}, {}};
   const esp_partition_t* flash_partition_{&flash};
   std::function<void()> while_import_writes;
 
   OpenQuattEnergyHistory() {
+    flash.size = flash.bytes.size();
     for (size_t index = 0; index < daily_counters_.size(); ++index) {
       daily_counters_[index] = &sensor_states[index];
     }
@@ -375,7 +389,61 @@ bool consume_test_shutdown_marker() {
   return consume_clean_shutdown_marker(stale_marker);
 }
 
+void verify_boiler_history() {
+  OpenQuattEnergyHistory history;
+  history.boiler_storage_ = &history.boiler_journal;
+  {
+    const HourStateLock lock(history.hour_state_mutex_, 0);
+    assert(lock && history.load_boiler_archive_());
+  }
+  assert(history.import_days("day|20261111|900|3600|8790").find("\"written\":1") != std::string::npos);
+  assert(history.import_days("day|20261112|600|3200|0").find("\"written\":1") != std::string::npos);
+  {
+    const HourStateLock lock(history.hour_state_mutex_, 0);
+    assert(lock && history.write_record_(20261113, {600, 600, 0, 2000, 0, 3210, 5210}, true));
+  }
+  history.mutex.http_context = true;
+  assert(history.backfill_history_rates("0|20261111", "270", 0).find("\"written\":1") != std::string::npos);
+  history.mutex.http_context = false;
+  const auto before = history.flash.bytes;
+  const auto result = history.import_days(
+      "boilerprice|0|20261111|1517\nboilerprice|1|20261112|1517\n"
+      "boilerprice|2|20261113|1517\nboilerprice|9|20261111|1517\n"
+      "boilerprice|0|20261114|1517");
+  assert(result.find("\"boiler_written\":1") != std::string::npos);
+  assert(result.find("\"skipped\":3") != std::string::npos && result.find("\"invalid\":1") != std::string::npos);
+  assert(std::equal(before.begin(), before.begin() + 256, history.flash.bytes.begin()));
+  assert(history.import_days("boilerprice|0|20261111|1517").find("\"duplicates\":1") != std::string::npos);
+  assert(history.import_days("boilerprice|0|20261111|1000").find("\"boiler_conflicts\":1") != std::string::npos);
+  assert(history.import_days("boilerprice|0|20261111|2147484000").find("\"boiler_conflicts\":1") != std::string::npos);
+
+  OpenQuattEnergyHistory restarted;
+  restarted.flash.bytes = history.flash.bytes;
+  restarted.boiler_storage_ = &restarted.boiler_journal;
+  restarted.boiler_cost_mode_ = 2;  // A new installation setting never reinterprets an old estimate.
+  {
+    const HourStateLock lock(restarted.hour_state_mutex_, 0);
+    assert(lock && restarted.load_boiler_archive_());
+    const auto snapshot = restarted.boiler_archive_view_locked_();
+    assert(snapshot.count == 1 && snapshot.oldest == 20261111);
+  }
+  const BoilerCostDay original{20261111, 8790, 1517};
+  restarted.mutex.http_context = true;
+  BoilerCostDay copy{};
+  assert(restarted.copy_boiler_day_(0, 0, copy) && copy == original);
+  restarted.mutex.http_context = false;
+  assert(restarted.import_days("boilercost|20261111|8790|1517").find("\"duplicates\":1") != std::string::npos);
+  assert(restarted.import_days("boilercost|20261112|1200|2147484000").find("\"boiler_written\":1") !=
+         std::string::npos);
+  restarted.clear_history();
+  assert(restarted.boiler_storage_->count() == 0);
+  assert(restarted.import_days("boilercost|20261111|8790|1517", "test-secret.0").find("archive_cleared") !=
+         std::string::npos);
+  assert(restarted.import_days("boilercost|20261111|8790|1517").find("\"boiler_written\":1") != std::string::npos);
+}
+
 int main() {
+  verify_boiler_history();
   {
     OpenQuattEnergyHistory history;
     history.clock.sample.day_of_month = 15;

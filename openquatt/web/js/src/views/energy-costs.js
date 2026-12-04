@@ -1,3 +1,4 @@
+import { estimateBoilerCost } from "../core/boiler-cost-history.js";
 import { getHistoricalRates, mergeEnergyHistoryCosts } from "../core/energy-history-domain.js";
 import { escapeHtml } from "../core/html.js";
 import { formatNumber, getIntlLocale, t } from "../i18n/index.js";
@@ -24,6 +25,27 @@ export function renderCostStats(summary, electricalInputWh) {
       note: average === null ? "" : estimated ? fixedNote : t("energy.costWeighted"),
     }),
   ].join("");
+}
+
+export function renderBoilerCostStats(records = [], archive, costMode) {
+  if (!archive || !records.length) return "";
+  const cards = [false, true].flatMap(electric => {
+    const rows = records.filter(record => record.electric === electric);
+    if (!rows.length) return [];
+    const amounts = rows.map(record => estimateBoilerCost(record, archive));
+    const quantity = amounts.reduce((sum, row) => sum + row.quantity, 0);
+    const amount = amounts.reduce((sum, row) => sum + row.costMilli, 0);
+    const note = t(electric ? "boilerHistory.electricModel" : "boilerHistory.gasModel",
+      { heat: formatNumber(archive.gasWh / 1000, { maximumFractionDigits: 3 }) });
+    return [renderStatCard({
+      label: t(costMode ? (electric ? "boilerHistory.recordedElectricCost" : "boilerHistory.recordedGasCost")
+        : (electric ? "boilerHistory.recordedElectric" : "boilerHistory.recordedGas")),
+      value: costMode ? currency(amount) : formatNumber(quantity, { maximumFractionDigits: 3 }),
+      valueSuffix: costMode ? "" : electric ? "kWh" : "m³",
+      note: `${t("boilerHistory.coverage", { count: rows.length })} ${note}`,
+    })];
+  }).join("");
+  return `<div class="oq-energy-history-stats oq-energy-history-stats--two">${cards}</div>`;
 }
 
 export function renderCostChart(records, model, view) {

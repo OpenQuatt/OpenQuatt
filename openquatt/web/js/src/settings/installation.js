@@ -989,7 +989,8 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
       sourcePresent
         ? t("settingsInstallation.boilerSectionCopyOn")
         : t("settingsInstallation.boilerSectionCopyOff"),
-      renderBoilerCvFields("oq-settings-grid oq-settings-boiler-simple-grid", true),
+      renderBoilerCvFields("oq-settings-grid oq-settings-boiler-simple-grid", true) +
+        renderSettingsSelectField("boilerHistoryFuel", t("boilerHistory.fuel"), t("boilerHistory.fuelCopy")),
     );
   }
 

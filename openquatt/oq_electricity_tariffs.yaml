@@ -37,6 +37,18 @@ switch:
 # Keep the tariff trial preference keys for the source and contract values.
 select:
   - platform: template
+    id: oq_boiler_history_fuel
+    name: "Boiler history energy source"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    options: [Gas, Electric boiler]
+    initial_option: Gas
+    on_value:
+      - lambda: |-
+          id(oq_energy_history_endpoint).set_boiler_cost_mode(x == "Gas" ? 1U : x == "Electric boiler" ? 2U : 0U);
+
+  - platform: template
     id: oq_electricity_tariff_source
     name: "Heat source electricity tariff source"
     optimistic: true

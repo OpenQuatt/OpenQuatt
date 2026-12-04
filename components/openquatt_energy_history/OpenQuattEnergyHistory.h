@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "EnergyHistoryCosts.h"
+#include "EnergyHistoryBoilerCosts.h"
 #include "OpenQuattFlashLayout.h"
 #include "PsramBuffer.h"
 #include "esphome/components/select/select.h"
@@ -35,6 +37,7 @@ class OpenQuattEnergyHistory : public Component {
 
   void set_enabled_switch(switch_::Switch* enabled_switch) { this->enabled_switch_ = enabled_switch; }
   void set_clock(time::RealTimeClock* clock) { this->clock_ = clock; }
+  void set_boiler_cost_mode(uint8_t mode) { this->boiler_cost_mode_.store(mode, std::memory_order_relaxed); }
   void set_cost_rates_reader(CostRates (*reader)(uint32_t)) { this->cost_rates_reader_ = reader; }
   void set_hourly_retention_select(select::Select* hourly_retention_select) {
     this->hourly_retention_select_ = hourly_retention_select;
@@ -155,6 +158,13 @@ class OpenQuattEnergyHistory : public Component {
     bool cost_enabled{false};
   };
 
+  using BoilerJournal = BoilerCostJournal<OpenQuattFlashLayout::BOILER_COST_HISTORY_BYTES / 16U>;
+  struct BoilerArchiveView {
+    size_t count{0}, available{0};
+    uint32_t oldest{0}, newest{0}, generation{0};
+    bool ready{false};
+  };
+
   struct CostState {
     CostLedger ledger;
     CostReading previous;
@@ -234,6 +244,12 @@ class OpenQuattEnergyHistory : public Component {
   EnergyHistoryHourRecord copy_live_hour_record_(size_t slot_index, CostValue* cost = nullptr);
   bool hour_day_record_valid_(const EnergyHistoryHourDayRecord& record) const;
   bool scan_archive_();
+  bool boiler_cost_partition_ready_() const;
+  bool load_boiler_archive_();
+  void clear_boiler_archive_();
+  BoilerCostWrite append_boiler_day_locked_(BoilerCostDay row);
+  BoilerArchiveView boiler_archive_view_locked_() const;
+  bool copy_boiler_day_(size_t index, uint32_t generation, BoilerCostDay& row);
   bool scan_hour_archive_();
   bool write_record_(uint32_t date_key, const EnergyHistoryValues& values, bool partial, bool rescan = true,
                      bool require_enabled = true);
@@ -293,6 +309,8 @@ class OpenQuattEnergyHistory : public Component {
                                                UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH};
   PsramObjectArray<ExternalState, 1U> external_state_storage_{};
   PsramObjectArray<CostState, 1U> cost_storage_{};
+  PsramObjectArray<BoilerJournal, 1U> boiler_storage_{};
+  std::atomic<uint8_t> boiler_cost_mode_{0};
   CostRates (*cost_rates_reader_)(uint32_t){nullptr};
   StaticSemaphore_t hour_state_mutex_storage_{};
   SemaphoreHandle_t hour_state_mutex_{nullptr};

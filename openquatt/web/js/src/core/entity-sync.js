@@ -222,7 +222,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "cm100Active",
     ],
     heating: ["strategy", "maxWater"],
-    tariffs: ["electricityTariffsEnabled", "electricityTariffSource"],
+    tariffs: ["electricityTariffsEnabled", "electricityTariffSource", "boilerHistoryFuel"],
     cooling: [
       "manualCoolingEnable",
       "coolingWithoutDewPointMode",

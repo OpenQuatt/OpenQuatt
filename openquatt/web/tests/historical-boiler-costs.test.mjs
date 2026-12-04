@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+globalThis.__OQ_PREVIEW__ = false;
+globalThis.window = { location: { pathname: "/" } };
+
+const { parseBoilerCostPeriod, planHistoricalBoilerCosts } = await import("../js/src/features/historical-boiler-costs.js");
+const { renderBoilerCostStats } = await import("../js/src/views/energy-costs.js");
+const { parseTariffBackfillDraft, selectTariffBackfillTargets } = await import("../js/src/features/energy-history-backfill.js");
+const { parseEnergyHistoryImportPayload } = await import("../js/src/features/storage-history.js");
+
+const today = 20261204;
+const draft = { from: "2026-11-25", to: "2026-11-30", rate: "1.517" };
+const fixture = mode => [
+  "@csrf|test.0",
+  `@boiler_archive|1|2047|1|20261130|20261130|8790|1000|${mode}`,
+  "1|20261125|0|600|600|0|2000|0|8790|3600|130|-2147483648|0",
+  "2|20261126|0|540|540|0|1750|0|0|1750",
+  "3|20261127|1|540|540|0|1750|0|2100|1750",
+  "4|20261129|0|540|540|0|1750|0|-1|1750",
+  "5|20261130|0|540|540|0|1750|0|2620|1750",
+  "@boiler_day|20261130|2620|1517",
+].join("\n");
+
+test("preview derives gas from positive closed-day boiler heat and explains exactly which dates are skipped", () => {
+  const period = parseBoilerCostPeriod(draft, today);
+  const plan = planHistoricalBoilerCosts(fixture(1), period, 1);
+  assert.deepEqual(plan.targets, [{ dateKey: 20261125, sequence: 1, reason: "", quantity: 1, costMilli: 1517 }]);
+  assert.deepEqual(plan.days.map(day => day.reason), ["", "missing", "missing", "missing", "missing", "already"]);
+  assert.throws(() => planHistoricalBoilerCosts(fixture(1), period, 2));
+  assert.throws(() => planHistoricalBoilerCosts(fixture(0), period, 0));
+  assert.throws(() => parseBoilerCostPeriod({ ...draft, to: "2026-12-04" }, today));
+  assert.throws(() => parseBoilerCostPeriod({ ...draft, from: "2026-02-29" }, today));
+  assert.throws(() => parseBoilerCostPeriod({ ...draft, rate: "32,767" }, today));
+  assert.throws(() => parseBoilerCostPeriod({ ...draft, rate: "" }, today));
+  assert.equal(parseBoilerCostPeriod({ ...draft, rate: "0" }, today).rate, 0);
+});
+
+test("electric boiler uses a source-specific estimate and electricity backfill still selects independently", () => {
+  const period = parseBoilerCostPeriod({ ...draft, rate: "0.255" }, today);
+  const plan = planHistoricalBoilerCosts(fixture(2), period, 2);
+  assert.equal(plan.rateCode, 2 ** 31 + 255);
+  assert.equal(plan.targets[0].quantity, 8.79);
+  assert.equal(plan.targets[0].costMilli, 2241);
+  const range = parseTariffBackfillDraft({ ...draft, electricity: "0.255" }, today);
+  assert.deepEqual(selectTariffBackfillTargets(fixture(2), range).map(day => day.sequence), [2, 3, 4, 5]);
+  const rendered = renderBoilerCostStats([{ heatWh: 8790, electric: true, rate: 255 }], plan.archive, true);
+  assert.match(rendered, /e-cv|electric boiler/i);
+  assert.match(rendered, /2[,.]24/);
+});
+
+test("archive import understands separate versioned boiler snapshots and old electricity history", () => {
+  const gas = { date_key: 20261125, boiler_heat_wh: 8790, rate_code: 1517 };
+  const electric = { date_key: 20261130, boiler_heat_wh: 6000, rate_code: 2 ** 31 + 219 };
+  const old = { days: [{ date: "2026-11-25", electrical_input_wh: 1200, heatpump_heat_output_wh: 3600, boiler_heat_output_wh: 8790 }] };
+  const combined = parseEnergyHistoryImportPayload("backup.json", JSON.stringify({
+    ...old, boiler_cost_model: 1, boiler_cost_days: [gas, electric, gas],
+  }));
+  assert.equal(combined.records.length, 1);
+  assert.equal(combined.boilerRecords[0].heatWh, 8790);
+  assert.equal(combined.boilerRecords[1].electric, true);
+  assert.equal(combined.duplicates, 1);
+  assert.equal(parseEnergyHistoryImportPayload("old.json", JSON.stringify(old)).boilerRecords.length, 0);
+  assert.throws(() => parseEnergyHistoryImportPayload("unsupported.json", JSON.stringify({
+    boiler_cost_model: 2, boiler_cost_days: [gas],
+  })));
+  assert.throws(() => parseEnergyHistoryImportPayload("conflict.json", JSON.stringify({
+    boiler_cost_model: 1, boiler_cost_days: [gas, { ...gas, rate_code: 0 }],
+  })));
+});

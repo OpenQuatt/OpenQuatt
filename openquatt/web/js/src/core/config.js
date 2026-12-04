@@ -122,6 +122,7 @@
     ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
     ["boilerFaultFallbackEnabled", DOMAIN_SWITCH, "Boiler fallback on heat-pump fault"],
     ["boilerConnection", DOMAIN_SELECT, "Boiler connection"],
+    ["boilerHistoryFuel", DOMAIN_SELECT, "Boiler history energy source"],
     ["otbConnectionAutoSelected", DOMAIN_BINARY_SENSOR, "OTB - Boiler Connection Auto-selected"],
     ["otbConnectionMismatch", DOMAIN_BINARY_SENSOR, "OTB - Boiler Connection Mismatch"],
     ["otbConnectionState", DOMAIN_TEXT_SENSOR, "OTB - Boiler Connection State"],
@@ -1380,6 +1381,7 @@
   export const BOILER_SETTING_KEYS = [
     "auxHeatSourcePresent",
     "boilerConnection",
+    "boilerHistoryFuel",
     "defrostBoilerSupportEnabled",
     "boilerFaultFallbackEnabled",
   ];

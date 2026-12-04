@@ -2145,6 +2145,11 @@
       state: "OpenTherm",
       option: ["R1", "OpenTherm"],
     });
+    setEntity("select", "Boiler history energy source", {
+      value: "Gas",
+      state: "Gas",
+      option: ["Gas", "Electric boiler"],
+    });
     setEntity("switch", "Manual Cooling Enable", { value: false, state: false });
     setEntity("switch", "Cooling Room Request Required", { value: true, state: true });
     setEntity("switch", "Aux Relay Wait For Supply Temp", { value: false, state: false });

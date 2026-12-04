@@ -81,8 +81,24 @@ tariefgrafiek. Bedragen die je achteraf met een vast tarief hebt ingevuld,
 herken je aan **Geschat met vast tarief**.
 
 Stroomkosten horen bij de lokale energiehistorie in flash. De download en
-import van energiehistorie nemen de kWh-gegevens mee. Tarieven en bedragen
-staan buiten dat exportformaat.
+import nemen de kWh-metingen mee. De geregistreerde stroomtarieven en
+stroomkosten vallen buiten dit exportformaat.
+
+### Geschat ketelverbruik en ketelkosten
+
+Na bevestiging in **Tarieven en kosten** toont **Energiehistorie** voor de
+gekozen periode het geschatte gas- of e-cv-verbruik. Kies **€** voor de
+bijbehorende kosten. De kaart vermeldt het aantal dagen in de schatting en
+de omrekenaanname. De e-cv-schatting staat apart van de gewone stroomkosten.
+OpenQuatt meet het stroomverbruik van de warmtepompen in dit archief. Oudere
+geïmporteerde stroommetingen kunnen een andere herkomst hebben.
+
+De schatting bewaart per dag de gebruikte ketelwarmte, het tarief en het
+keteltype. Een wijziging van het keteltype geldt voor volgende
+berekeningen. Op ondersteunde Q-controllers heeft de afzonderlijke
+opslagruimte 2.048 plaatsen. De download van daghistorie neemt de
+ketelschattingen mee. Een controller met dezelfde opslagondersteuning kan
+ze terugzetten. **Energiehistorie wissen** wist ook deze schattingen.
 
 ## Verder
 

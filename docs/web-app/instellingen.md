@@ -340,13 +340,19 @@ belastingvermindering en teruglevering vallen buiten de berekening.
 De [uitleg op Jeroen.nl](https://jeroen.nl/faq/stroomprijzen) beschrijft
 dezelfde prijsopbouw. De controller haalt marktprijzen op bij Energy-Charts.
 
-Met **Historische gaskosten berekenen** maak je een aparte schatting voor een
-afgesloten periode. Gebruik het gemeten gasvolume voor die hele periode, zoals van
-je gasmeter of afrekening, en voer de toen geldende gasprijs in. De uitkomst geldt
-voor het door jou opgegeven metervolume. Controleer het bedrag en bewaar de
-berekening desgewenst in deze browser. Je ziet de bewaarde schatting bij hetzelfde
-onderdeel, met periode, volume en tarief. De energiegrafiek gebruikt de metingen
-van de controller.
+Kies **Gas** of **Elektrisch (e-cv)** bij **Installatie → Aanvullende
+warmtebron → Energiedrager ketel**. OpenQuatt gebruikt deze instelling
+voor nieuwe historische schattingen. De ketelaansluiting en aansturing
+hebben eigen instellingen.
+
+Open onder **Tarieven en kosten** het onderdeel **Historische ketelkosten
+schatten**. Vul een afgesloten periode en het toen geldende variabele tarief
+in, inclusief btw en heffingen. Voor gas deelt OpenQuatt de vastgelegde
+ketelwarmte door 8,79 kWh/m³. Voor een elektrische ketel rekent het met
+100% omzetting van stroom in warmte. Bekijk welke dagen in de schatting
+meedoen voordat je die op de controller bewaart. Dagen met ontbrekende,
+gedeeltelijke of nul ketelwarmte worden overgeslagen, net als dagen waarvoor
+al een ketelschatting bestaat. Oudere dagrecords kunnen meetgaten bevatten.
 
 Helemaal onderaan staat **Vaste stroomprijs toevoegen aan oude historie**. Vul daar de
 vaste stroomprijs van die periode in, inclusief energiebelasting, leveranciersopslag

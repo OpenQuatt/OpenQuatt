@@ -1,3 +1,4 @@
+import { getBoilerCostArchive, getBoilerCostRecords } from "../core/boiler-cost-history.js";
 import { formatOverviewStatValue, getDerivedEfficiencyValue, getEntityNumericValue, getEntityStateText, hasEntity, isAuxHeatSourcePresent, isEfficiencyKey } from "../core/app-shared.js";
 import { OVERVIEW_ENERGY_COLUMN_CONFIGS } from "../core/config.js";
 import { setEnergyHistoryRequestQueryProvider } from "../core/energy-history-query.js";
@@ -14,7 +15,7 @@ import { render } from "../core/render-scheduler.js";
 import { formatDate, formatNumber, t } from "../i18n/index.js";
 import { replaceOuterHtmlIfSignatureChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
-import { getCostSummary, renderCostChart, renderCostStats, renderFixedHistoricalRate, renderHistoricalRates } from "./energy-costs.js";
+import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats, renderFixedHistoricalRate, renderHistoricalRates } from "./energy-costs.js";
 
   export function renderOverviewEnergyRow([labelKey, key]) {
     const derived = getDerivedEfficiencyValue(key);
@@ -198,6 +199,9 @@ import { getCostSummary, renderCostChart, renderCostStats, renderFixedHistorical
     if (Number.isFinite(Number(metadata.newestDateKey))) {
       dateKeys.push(Number(metadata.newestDateKey));
     }
+
+    const boilerNewest = getBoilerCostArchive(state.energyHistoryRaw)?.newest;
+    if (boilerNewest) dateKeys.push(boilerNewest);
 
     if (Number.isFinite(Number(currentKey))) {
       dateKeys.push(Number(currentKey));
@@ -463,6 +467,8 @@ import { getCostSummary, renderCostChart, renderCostStats, renderFixedHistorical
     if (Number.isFinite(Number(metadata.newestDateKey))) {
       dateKeys.push(Number(metadata.newestDateKey));
     }
+    const boilerOldest = getBoilerCostArchive(state.energyHistoryRaw)?.oldest;
+    if (boilerOldest) dateKeys.push(boilerOldest);
     const oldestKey = dateKeys.length ? Math.min(...dateKeys.map(Number)) : reference?.key;
     const oldest = oldestKey ? parseEnergyHistoryDateKey(oldestKey) : reference;
     const oldestDate = oldest?.date || reference?.date || new Date();
@@ -587,13 +593,12 @@ import { getCostSummary, renderCostChart, renderCostStats, renderFixedHistorical
     };
   }
 
-  export function getEnergyHistoryRequestRange(records, view) {
+  export function getEnergyHistoryRequestRange(records, view, period = getEnergyHistoryPeriodControlModel(records, view)) {
     const normalizedView = normalizeEnergyHistoryView(view);
     if (!isEnergyHistoryPeriodView(normalizedView)) {
       return { from: "", to: "", hours: "0" };
     }
 
-    const period = getEnergyHistoryPeriodControlModel(records, normalizedView);
     if (normalizedView === "day") {
       return { from: period.selectedValue, to: period.selectedValue, hours: "1" };
     }
@@ -1282,8 +1287,12 @@ import { getCostSummary, renderCostChart, renderCostStats, renderFixedHistorical
     const showBoiler = shouldShowEnergyHistoryBoiler(summary);
     const costAvailable = /^@costs\|1$/m.test(state.energyHistoryRaw || "");
     const costMode = costAvailable && state.energyHistoryCostMode;
+    const boilerArchive = getBoilerCostArchive(state.energyHistoryRaw);
+    const { from, to } = getEnergyHistoryRequestRange(records, activeView, periodControl);
+    const boilerRecords = boilerArchive ? [...getBoilerCostRecords(state.energyHistoryRaw).values()]
+      .filter(record => (!from || record.dateKey >= Number(from)) && (!to || record.dateKey <= Number(to))) : [];
     return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView,
-      costAvailable, costMode, costs: costMode ? getCostSummary(summaryRecords) : null };
+      costAvailable, costMode, costs: costMode ? getCostSummary(summaryRecords) : null, boilerArchive, boilerRecords };
   }
 
   export function getEnergyHistoryRenderSignature(model = getEnergyHistoryPanelModel()) {
@@ -1336,6 +1345,7 @@ import { getCostSummary, renderCostChart, renderCostStats, renderFixedHistorical
             ${renderEnergyHistoryStat(t("energy.statHeatpump"), formatEnergyAdaptiveWh(summary.heatOutputWh + summary.coolingOutputWh, 1), t("energy.statHeatCooling"))}
             ${model.showBoiler ? renderEnergyHistoryStat(t("energy.statBoiler"), formatEnergyAdaptiveWh(summary.boilerOutputWh, 1), t("energy.statThermal")) : ""}`}
         </div>
+        ${renderBoilerCostStats(model.boilerRecords, model.boilerArchive, model.costMode)}
         ${model.costMode ? "" : renderEnergyHistoryBalance(summary, model.showBoiler)}
         <div class="oq-energy-history-chart-head">
           <h4>${escapeHtml(model.viewModel.title)}</h4>

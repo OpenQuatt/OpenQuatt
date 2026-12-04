@@ -47,12 +47,22 @@ struct OpenQuattFlashLayout {
   static constexpr size_t MEASUREMENT_ARCHIVE_SECTOR_COUNT = 16U + 359U + 207U + 87U;
   static constexpr uint32_t MEASUREMENT_ARCHIVE_END_OFFSET =
       MEASUREMENT_ARCHIVE_OFFSET + MEASUREMENT_ARCHIVE_SECTOR_COUNT * SECTOR_SIZE;
+
+  // Independent append-only boiler costs on Q. Older firmware has no writer for this range.
+  static constexpr uint32_t BOILER_COST_HISTORY_OFFSET = 0x47D000;
+  static constexpr size_t BOILER_COST_HISTORY_BYTES = 8U * SECTOR_SIZE;
+  static constexpr uint32_t BOILER_COST_HISTORY_END_OFFSET = BOILER_COST_HISTORY_OFFSET + BOILER_COST_HISTORY_BYTES;
 };
 
 static_assert(OpenQuattFlashLayout::CHANGE_LOG_END_OFFSET <= OpenQuattFlashLayout::MEASUREMENT_ARCHIVE_OFFSET,
               "Measurement archive must start after the existing persistent archives");
 static_assert(OpenQuattFlashLayout::MEASUREMENT_ARCHIVE_END_OFFSET <= 0x5E0000,
               "Measurement archive requires the 16 MiB Q data partition");
+
+static_assert(OpenQuattFlashLayout::MEASUREMENT_ARCHIVE_END_OFFSET <=
+                      OpenQuattFlashLayout::BOILER_COST_HISTORY_OFFSET &&
+                  OpenQuattFlashLayout::BOILER_COST_HISTORY_END_OFFSET <= 0x5E0000,
+              "Gas history must fit after the Q measurement archive");
 
 static_assert(OpenQuattFlashLayout::DECISION_LOG_OFFSET % OpenQuattFlashLayout::SECTOR_SIZE == 0,
               "Persistent archives must start on erase-sector boundaries");

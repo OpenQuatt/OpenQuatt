@@ -416,6 +416,10 @@ void OpenQuattEnergyHistory::setup() {
     }
   }
 
+  if (this->boiler_cost_partition_ready_() && (!this->boiler_storage_.allocate() || !this->load_boiler_archive_())) {
+    ESP_LOGW(TAG, "Boiler cost history unavailable: PSRAM allocation or flash read failed");
+  }
+
   this->setup_daily_counters_();
   web_server_base::global_web_server_base->add_handler(new OpenQuattEnergyHistoryRequestHandler(this));
 }
@@ -614,22 +618,7 @@ bool OpenQuattEnergyHistory::record_has_values_(const EnergyHistoryValues& value
          values.system_heat_output_wh != UNKNOWN_WH;
 }
 
-bool OpenQuattEnergyHistory::date_key_valid_(uint32_t date_key) {
-  const uint16_t year = static_cast<uint16_t>(date_key / 10000U);
-  const uint8_t month = static_cast<uint8_t>((date_key / 100U) % 100U);
-  const uint8_t day = static_cast<uint8_t>(date_key % 100U);
-  if (year < MIN_DATE_YEAR || year > MAX_DATE_YEAR || month < 1U || month > 12U || day < 1U) {
-    return false;
-  }
-
-  static constexpr uint8_t days_per_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  uint8_t max_day = days_per_month[month - 1U];
-  const bool leap_year = (year % 4U == 0U && year % 100U != 0U) || (year % 400U == 0U);
-  if (month == 2U && leap_year) {
-    max_day = 29U;
-  }
-  return day <= max_day;
-}
+bool OpenQuattEnergyHistory::date_key_valid_(uint32_t date_key) { return energy_history_date_valid(date_key); }
 
 bool OpenQuattEnergyHistory::date_bitmap_index_(uint32_t date_key, size_t* byte_index, uint8_t* bit_mask) {
   if (byte_index == nullptr || bit_mask == nullptr || !date_key_valid_(date_key)) {
@@ -1587,6 +1576,59 @@ void OpenQuattEnergyHistory::clear_history() {
   this->service_pending_history_();
 }
 
+bool OpenQuattEnergyHistory::boiler_cost_partition_ready_() const {
+  return this->flash_partition_ && !this->flash_partition_->encrypted &&
+         this->flash_partition_->size >= OpenQuattFlashLayout::BOILER_COST_HISTORY_END_OFFSET;
+}
+
+bool OpenQuattEnergyHistory::load_boiler_archive_() {
+  if (!this->boiler_storage_ || !this->boiler_cost_partition_ready_()) return false;
+  return this->boiler_storage_[0].load([this](size_t offset, void* data, size_t size) {
+    return esp_partition_read(this->flash_partition_, OpenQuattFlashLayout::BOILER_COST_HISTORY_OFFSET + offset, data,
+                              size) == ESP_OK;
+  });
+}
+
+void OpenQuattEnergyHistory::clear_boiler_archive_() {
+  if (!this->boiler_cost_partition_ready_()) return;
+  if (esp_partition_erase_range(this->flash_partition_, OpenQuattFlashLayout::BOILER_COST_HISTORY_OFFSET,
+                                OpenQuattFlashLayout::BOILER_COST_HISTORY_BYTES) != ESP_OK) {
+    ESP_LOGW(TAG, "Could not erase boiler cost history");
+  }
+  if (this->boiler_storage_ && !this->load_boiler_archive_())
+    ESP_LOGW(TAG, "Could not reload boiler cost history after clear");
+}
+
+BoilerCostWrite OpenQuattEnergyHistory::append_boiler_day_locked_(BoilerCostDay row) {
+  if (!this->boiler_storage_) return BoilerCostWrite::ERROR;
+  return this->boiler_storage_[0].append(
+      row,
+      [this](size_t offset, void* data, size_t size) {
+        return esp_partition_read(this->flash_partition_, OpenQuattFlashLayout::BOILER_COST_HISTORY_OFFSET + offset,
+                                  data, size) == ESP_OK;
+      },
+      [this](size_t offset, const void* data, size_t size) {
+        esp_partition_write(this->flash_partition_, OpenQuattFlashLayout::BOILER_COST_HISTORY_OFFSET + offset, data,
+                            size);
+      });
+}
+
+OpenQuattEnergyHistory::BoilerArchiveView OpenQuattEnergyHistory::boiler_archive_view_locked_() const {
+  if (!this->boiler_storage_ || !this->boiler_storage_[0].ready()) return {};
+  const auto& archive = this->boiler_storage_[0];
+  return {
+      archive.count(), archive.available(), archive.oldest(), archive.newest(), this->archive_clear_generation_, true};
+}
+
+bool OpenQuattEnergyHistory::copy_boiler_day_(size_t index, uint32_t generation, BoilerCostDay& row) {
+  const HourStateLock lock(this->hour_state_mutex_);
+  if (!lock || !this->boiler_storage_ || !this->boiler_storage_[0].ready() ||
+      this->archive_clear_generation_ != generation || index >= this->boiler_storage_[0].count())
+    return false;
+  row = this->boiler_storage_[0].row(index);
+  return true;
+}
+
 void OpenQuattEnergyHistory::clear_history_locked_() {
   ++this->archive_clear_generation_;
   const esp_err_t erase_result =
@@ -1602,6 +1644,7 @@ void OpenQuattEnergyHistory::clear_history_locked_() {
       ESP_LOGW(TAG, "Could not erase energy hour history: %s", esp_err_to_name(erase_hour_result));
     }
   }
+  this->clear_boiler_archive_();
   this->has_current_day_ = false;
   this->active_date_key_ = 0;
   this->current_values_ =
@@ -1741,6 +1784,7 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
 
   uint32_t written = 0;
   uint32_t hour_written = 0;
+  uint32_t boiler_written = 0, boiler_conflicts = 0, boiler_failed = 0, boiler_full = 0;
   uint32_t duplicates = 0;
   uint32_t skipped = 0;
   uint32_t invalid = 0;
@@ -1768,6 +1812,67 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
         continue;
       }
       ++unsupported;
+      continue;
+    }
+
+    const bool restore_boiler = line.compare(0, 11U, "boilercost|") == 0;
+    const bool estimate_boiler = line.compare(0, 12U, "boilerprice|") == 0;
+    if (restore_boiler || estimate_boiler) {
+      BoilerCostDay day{};
+      uint32_t sequence = 0;
+      const std::string_view input(line);
+      const bool valid = restore_boiler ? parse_boiler_cost_day(input.substr(11U), day)
+                                        : parse_boiler_cost_target(input.substr(12U), sequence, day);
+      if (!valid) {
+        ++invalid;
+        continue;
+      }
+
+      const HourStateLock lock(this->hour_state_mutex_);
+      if (!lock) return BUSY;
+      if (this->archive_clear_generation_ != clear_generation) return CLEARED;
+      const auto now = this->clock_->now();
+      const uint32_t today = static_cast<uint32_t>(now.year) * 10000U + now.month * 100U + now.day_of_month;
+      if (!now.is_valid() || day.date >= today) {
+        ++invalid;
+        continue;
+      }
+      if (estimate_boiler) {
+        const uint8_t expected_mode = (day.rate_code & BOILER_ELECTRIC_FLAG) == 0U ? 1U : 2U;
+        if (this->boiler_cost_mode_.load(std::memory_order_relaxed) != expected_mode) {
+          ++boiler_conflicts;
+          continue;
+        }
+        EnergyHistoryRecord record{};
+        if (sequence >= this->next_sequence_ || this->next_sequence_ - sequence > this->flash_slot_count_ ||
+            !this->read_record_(sequence % this->flash_slot_count_, &record) || !this->record_valid_(record) ||
+            record.sequence != sequence || record.date_key != day.date || (record.flags & FLAG_PARTIAL) != 0U) {
+          ++skipped;
+          continue;
+        }
+        day.heat_wh = record.values.boiler_heat_output_wh;
+        if (!boiler_cost_day_valid(day)) {
+          ++skipped;
+          continue;
+        }
+      }
+      switch (this->append_boiler_day_locked_(day)) {
+        case BoilerCostWrite::WRITTEN:
+          ++boiler_written;
+          break;
+        case BoilerCostWrite::DUPLICATE:
+          ++duplicates;
+          break;
+        case BoilerCostWrite::CONFLICT:
+          ++boiler_conflicts;
+          break;
+        case BoilerCostWrite::FULL:
+          ++boiler_full;
+          break;
+        case BoilerCostWrite::ERROR:
+          ++boiler_failed;
+          break;
+      }
       continue;
     }
 
@@ -1951,12 +2056,15 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
     }
   }
 
-  char response[192];
-  std::snprintf(response, sizeof(response),
-                "{\"ok\":true,\"written\":%u,\"hour_written\":%u,\"duplicates\":%u,\"skipped\":%u,\"invalid\":%u,"
-                "\"unsupported\":%u}",
-                static_cast<unsigned>(written), static_cast<unsigned>(hour_written), static_cast<unsigned>(duplicates),
-                static_cast<unsigned>(skipped), static_cast<unsigned>(invalid), static_cast<unsigned>(unsupported));
+  char response[352];
+  std::snprintf(
+      response, sizeof(response),
+      "{\"ok\":true,\"written\":%u,\"hour_written\":%u,\"duplicates\":%u,\"skipped\":%u,\"invalid\":%u,"
+      "\"unsupported\":%u,\"boiler_written\":%u,\"boiler_conflicts\":%u,\"boiler_failed\":%u,\"boiler_full\":%u}",
+      static_cast<unsigned>(written), static_cast<unsigned>(hour_written), static_cast<unsigned>(duplicates),
+      static_cast<unsigned>(skipped), static_cast<unsigned>(invalid), static_cast<unsigned>(unsupported),
+      static_cast<unsigned>(boiler_written), static_cast<unsigned>(boiler_conflicts),
+      static_cast<unsigned>(boiler_failed), static_cast<unsigned>(boiler_full));
   return response;
 }
 
@@ -2070,6 +2178,12 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
     return;
   }
 
+  BoilerArchiveView archive;
+  if (include_days) {
+    const HourStateLock lock(this->hour_state_mutex_);
+    if (lock) archive = this->boiler_archive_view_locked_();
+  }
+
   bool first_day = true;
   std::memset(this->state_()->export_date_bitmap, 0, sizeof(this->state_()->export_date_bitmap));
   if (include_days) {
@@ -2160,7 +2274,26 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
     }
   }
 
-  if (!writer.printf("\n  ]\n") || !writer.printf("}\n") || httpd_resp_send_chunk(req, nullptr, 0) != ESP_OK) {
+  if (!writer.printf("\n  ]")) return;
+  if (archive.ready) {
+    if (!writer.printf(",\n  \"boiler_cost_model\":1,\n  \"boiler_cost_days\":[\n")) return;
+    bool first = true;
+    for (size_t index = 0; index < archive.count; ++index) {
+      BoilerCostDay day{};
+      if (!this->copy_boiler_day_(index, archive.generation, day)) {
+        shutdown(httpd_req_to_sockfd(req), SHUT_RDWR);
+        return;
+      }
+      if (!date_key_in_range_(day.date, from_date_key, to_date_key)) continue;
+      if (!writer.printf("%s    {\"date_key\":%u,\"boiler_heat_wh\":%u,\"rate_code\":%u}", first ? "" : ",\n",
+                         static_cast<unsigned>(day.date), static_cast<unsigned>(day.heat_wh),
+                         static_cast<unsigned>(day.rate_code)))
+        return;
+      first = false;
+    }
+    if (!writer.printf("\n  ]")) return;
+  }
+  if (!writer.printf("\n}\n") || httpd_resp_send_chunk(req, nullptr, 0) != ESP_OK) {
     ESP_LOGW(TAG, "Failed to finish energy history export response");
   }
 }
@@ -2211,11 +2344,13 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
   }
   uint32_t hour_count = 0;
   uint32_t clear_generation = 0;
+  BoilerArchiveView boiler;
   {
     const HourStateLock lock(this->hour_state_mutex_);
     if (lock) {
       hour_count = this->get_hour_record_count_();
       clear_generation = this->archive_clear_generation_;
+      boiler = this->boiler_archive_view_locked_();
     }
   }
   if (!writer.printf("@schema|3\n") || (include_costs && !writer.printf("@costs|1\n")) ||
@@ -2246,6 +2381,25 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
           static_cast<unsigned>(this->hour_flash_last_write_timestamp_s_))) {
     ESP_LOGW(TAG, "Failed to start energy history response");
     return;
+  }
+
+  if (boiler.ready) {
+    if (!writer.printf("@boiler_archive|1|%u|%u|%u|%u|%u|%u|%u\n", static_cast<unsigned>(boiler.available),
+                       static_cast<unsigned>(boiler.count), static_cast<unsigned>(boiler.oldest),
+                       static_cast<unsigned>(boiler.newest), BOILER_GAS_HEAT_WH_PER_M3, BOILER_ELECTRIC_HEAT_WH_PER_KWH,
+                       static_cast<unsigned>(this->boiler_cost_mode_.load(std::memory_order_relaxed))))
+      return;
+    for (size_t index = 0; !meta_only && index < boiler.count; ++index) {
+      BoilerCostDay day{};
+      if (!this->copy_boiler_day_(index, boiler.generation, day)) {
+        shutdown(httpd_req_to_sockfd(req), SHUT_RDWR);
+        return;
+      }
+      if (date_key_in_range_(day.date, from_date_key, to_date_key) &&
+          !writer.printf("@boiler_day|%u|%u|%u\n", static_cast<unsigned>(day.date), static_cast<unsigned>(day.heat_wh),
+                         static_cast<unsigned>(day.rate_code)))
+        return;
+    }
   }
 
   if (!meta_only && this->flash_slot_count_ > 0U) {
