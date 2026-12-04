@@ -222,7 +222,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "cm100Active",
     ],
     heating: ["strategy", "maxWater"],
-    tariffs: ["electricityTariffsEnabled", "electricityTariffSource", "boilerHistoryFuel"],
+    tariffs: ["electricityTariffsEnabled", "electricityTariffSource"],
     cooling: [
       "manualCoolingEnable",
       "coolingWithoutDewPointMode",
@@ -287,7 +287,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "flowKi",
       ...SERVICE_CONTROL_KEYS,
     ],
-    tariffs: [...TARIFF_SETTING_KEYS, "boilerHistoryFuel"],
+    tariffs: TARIFF_SETTING_KEYS,
     heating: [
       "roomTemp",
       "roomSetpoint",
@@ -460,6 +460,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       return [...new Set([
         ...getPrimeBaseKeys(),
         ...(view === "energy" ? INITIAL_OVERVIEW_READY_KEYS : []),
+        ...(view === "results" ? ["boilerHistoryFuel"] : []),
         ...getEnergyViewEntityKeys(),
         ...ENERGY_HISTORY_VIEW_KEYS,
       ])];

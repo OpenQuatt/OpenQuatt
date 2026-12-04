@@ -9,6 +9,7 @@ import { applyArchivedFixedRate, getFixedHistoryRate, mergeEnergyHistoryCosts } 
 import { state } from "../core/state.js";
 import { setViewPatchControls } from "../core/view-patch-controls.js";
 import { refreshEnergyHistoryData } from "../features/storage-history.js";
+import { patchHistoricalPricesDom, renderHistoricalPrices } from "../features/energy-history-backfill.js";
 import { updateEnergyHistoryState } from "../core/feature-state.js";
 import { escapeHtml } from "../core/html.js";
 import { render } from "../core/render-scheduler.js";
@@ -1428,6 +1429,7 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
             </div>
           </div>
           ${renderEnergyHistoryPanel()}
+          <div data-oq-history-prices-mount>${renderHistoricalPrices()}</div>
         </div>
       </section>
     `;
@@ -1459,6 +1461,7 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
     const board = state.root.querySelector(".oq-overview-board");
     if (!board) return false;
     patchEnergyBoardTheme(board);
+    patchHistoricalPricesDom(board);
     return patchEnergyHistoryDom(board);
   }
 

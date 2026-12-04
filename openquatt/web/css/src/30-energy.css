@@ -293,6 +293,7 @@
 .oq-energy-history-rates summary { cursor: pointer; }
 .oq-energy-history-rate-list { max-height: 15rem; overflow: auto; margin-block-start: .5rem; }
 .oq-energy-history-rate-list th, .oq-energy-history-rate-list td { padding: .25rem .75rem; text-align: start; }
+[data-oq-history-prices-mount]:empty { display: none; }
 
 .oq-energy-history-controls {
   display: grid;

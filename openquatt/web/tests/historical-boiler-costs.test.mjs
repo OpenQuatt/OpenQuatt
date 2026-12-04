@@ -7,7 +7,8 @@ globalThis.window = { location: { pathname: "/" } };
 const { parseBoilerCostPeriod, planHistoricalBoilerCosts } = await import("../js/src/features/historical-boiler-costs.js");
 const { formatBoilerQuantity, getBoilerCostRecords } = await import("../js/src/core/boiler-cost-history.js");
 const { renderBoilerCostStats } = await import("../js/src/views/energy-costs.js");
-const { parseTariffBackfillDraft, selectTariffBackfillTargets } = await import("../js/src/features/energy-history-backfill.js");
+const { parseHistoricalPricesDraft, parseTariffBackfillDraft, planHistoricalPrices,
+  selectTariffBackfillTargets } = await import("../js/src/features/energy-history-backfill.js");
 const { parseEnergyHistoryImportPayload } = await import("../js/src/features/storage-history.js");
 
 const today = 20261204;
@@ -51,6 +52,38 @@ test("electric boiler uses a source-specific estimate and electricity backfill s
   assert.match(rendered, /e-cv|electric boiler/i);
   assert.match(rendered, /2[,.]24/);
   assert.match(rendered, /8[,.]79 kWh/);
+});
+
+test("one historical price range previews only the requested sources and preserves existing costs", () => {
+  const raw = "@fixed_backfill|1\n" + fixture(1);
+  const range = { from: draft.from, to: draft.to };
+  const options = { electricity: true, mode: 1 };
+  for (const [rates, sources] of [
+    [{ electricity: "0" }, ["electricityTariffs.electricity"]],
+    [{ gas: "1.517" }, ["boilerHistory.gas"]],
+    [{ electricity: "0.255", gas: "1.517" }, ["electricityTariffs.electricity", "boilerHistory.gas"]],
+  ]) {
+    const selected = planHistoricalPrices(raw, parseHistoricalPricesDraft({ ...range, ...rates }, today, options));
+    assert.deepEqual(selected.map(item => item.label), sources);
+    assert.deepEqual(selected.map(item => item.targets.map(row => row.dateKey)),
+      sources.map(source => source === "boilerHistory.gas" ? [20261125] : [20261126, 20261127, 20261129, 20261130]));
+  }
+  const both = parseHistoricalPricesDraft({ ...range, electricity: "0.255", gas: "1.517" }, today, options);
+  const switched = planHistoricalPrices("@fixed_backfill|1\n" + fixture(2), both);
+  assert.ok(switched[0].targets.length);
+  assert.ok(switched[1].error);
+  assert.throws(() => parseHistoricalPricesDraft(range, today, options));
+  assert.throws(() => parseHistoricalPricesDraft({ ...range, gas: "1.517" }, today, { ...options, mode: 2 }));
+  const electric = parseHistoricalPricesDraft({ ...range, electricity: "0.255" }, today, { ...options, mode: 2 });
+  const estimates = planHistoricalPrices("@fixed_backfill|1\n" + fixture(2), electric);
+  assert.equal(estimates[1].label, "boilerHistory.electric");
+  assert.equal(estimates[1].days.at(-1).reason, "sourceConflictDay");
+  assert.equal(estimates[1].rateCode, 2 ** 31 + 255);
+  const longRange = parseHistoricalPricesDraft({ ...range, from: "2025-11-24", electricity: "0.255" },
+    today, { ...options, mode: 2 });
+  const longEstimates = planHistoricalPrices(raw, longRange);
+  assert.equal(longEstimates[0].targets.length, 4);
+  assert.ok(longEstimates[1].error);
 });
 
 test("archive import understands separate versioned boiler snapshots and old electricity history", () => {

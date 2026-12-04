@@ -346,23 +346,9 @@ warmtebron → Energiedrager ketel**. OpenQuatt gebruikt deze instelling
 voor nieuwe historische schattingen. De ketelaansluiting en aansturing
 hebben eigen instellingen.
 
-Open onder **Tarieven en kosten** het onderdeel **Historische ketelkosten
-schatten**. Vul een afgesloten periode en het toen geldende variabele tarief
-in, inclusief btw en heffingen. Voor gas deelt OpenQuatt de vastgelegde
-ketelwarmte door 8,79 kWh/m³. Voor een elektrische ketel rekent het met
-100% omzetting van stroom in warmte. Bekijk welke dagen in de schatting
-meedoen voordat je die op de controller bewaart. Dagen met ontbrekende,
-gedeeltelijke of nul ketelwarmte worden overgeslagen, net als dagen waarvoor
-al een ketelschatting bestaat. Bij een ander opgeslagen keteltype zie je
-dat als reden. Oudere dagrecords kunnen meetgaten bevatten.
-
-Helemaal onderaan staat **Vaste stroomprijs toevoegen aan oude historie**. Vul daar de
-vaste stroomprijs van die periode in, inclusief energiebelasting, leveranciersopslag
-en btw. OpenQuatt zoekt opgeslagen dagrecords tot en met gisteren met verbruik en
-zonder opgeslagen kosten. Controleer eerst de gevonden dagen en kies daarna
-**Eenmalig opslaan in flash**. Je behoudt je verbruiksgegevens, bestaande bedragen en
-huidige tarieven. Open **Bekijk verbruik en kosten** en kies **€** bij **Energiehistorie**
-om de schatting te zien.
+Via **Bekijk verbruik en kosten** ga je naar **Historische prijzen toepassen**
+bij Energiehistorie. Daar vul je de oude stroomprijs, gasprijs of beide in
+voor dezelfde periode.
 
 De instellingenbackup bevat de ingestelde tarieven. Bij een overstap vanaf de
 tariefproef behoud je de gekozen bron en de opgeslagen contractprijzen. Zet

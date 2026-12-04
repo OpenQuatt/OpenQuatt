@@ -1,7 +1,5 @@
 import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
-import { renderTariffBackfill } from "../features/energy-history-backfill.js";
-import { renderHistoricalBoilerCosts } from "../features/historical-boiler-costs.js";
 import { t } from "../i18n/index.js";
 import { renderSettingsAdvancedDisclosure, renderSettingsNumberField, renderSettingsSection, renderSettingsSelectField } from "./controls.js";
 import { renderTariffChartContainer, renderTariffPrices } from "./electricity-tariff-chart.js";
@@ -14,7 +12,7 @@ function tariffSettingsSignature() {
 
 function tariffFieldsSignature(mode) {
   const electricity = mode === "dynamic" ? "electricityContractExtras" : "electricityFixedTariff";
-  return `${mode}|${hasEntity("electricityTariffSource")}|${hasEntity(electricity)}|${hasEntity("gasFixedTariff")}|${getEntityValue("boilerHistoryFuel")}`;
+  return `${mode}|${hasEntity("electricityTariffSource")}|${hasEntity(electricity)}|${hasEntity("gasFixedTariff")}`;
 }
 
 export function tariffSettingsMatch(root) {
@@ -40,7 +38,6 @@ export function renderSettingsTariffSection() {
       ${renderSettingsNumberField("gasFixedTariff", t("electricityTariffs.gasFixed"), t("electricityTariffs.gasCopy"))}
       <dl class="oq-tariff-price" data-oq-tariff-price="gas">${prices.gas}</dl>`,
     chart: mode === "dynamic" ? renderTariffChartContainer() : "",
-    history: renderHistoricalBoilerCosts() + renderTariffBackfill(),
   });
   return renderSettingsSection("", t("settingsGroups.tariffs"), copy,
     `<div data-oq-tariffs="${escapeHtml(tariffFieldsSignature(mode))}">${layout}</div>`, "", "oq-tariff-settings");

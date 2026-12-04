@@ -126,7 +126,7 @@ test("tariff sections group editable prices and reserve the last disclosure for 
     assert.equal((fixed.match(/Bekijk verbruik en kosten/g) || []).length, 1);
     assert.doesNotMatch(fixed, /data-oq-power-house-tariff-status|heatSourceOptimizationEnabled/);
     assert.doesNotMatch(fixed, /Eigen contractkosten|data-oq-tariff-chart/);
-    assert.match(fixed, /<summary>Vaste stroomprijs toevoegen aan oude historie<\/summary>/);
+    assert.doesNotMatch(fixed, /data-oq-history-prices|data-oq-tariff-backfill|data-oq-boiler-history/);
     assert.match(fixed, /inclusief energiebelasting, leveranciersopslag en btw/);
     const signature = { querySelector: () => ({ dataset: { oqTariffs: fixed.match(/data-oq-tariffs="([^"]+)"/)[1] } }) };
     assert.equal(tariffSettingsMatch(signature), true);
@@ -134,10 +134,10 @@ test("tariff sections group editable prices and reserve the last disclosure for 
     delete state.entities.electricityTariffSource;
     assert.equal(tariffSettingsMatch(signature), false);
     state.entities.electricityTariffSource = source;
-    assert.match(fixed, /data-oq-tariff-backfill[\s\S]*href="\/controller\/\?view=results">Bekijk verbruik en kosten/);
+    assert.match(fixed, /href="\/controller\/\?view=results">Bekijk verbruik en kosten/);
     state.entities.electricityTariffSource.value = "Dynamic NL";
     const dynamic = renderSettingsTariffSection();
-    assert.match(dynamic, /Eigen contractkosten[\s\S]*electricityContractExtras[\s\S]*data-oq-tariff-chart[\s\S]*data-oq-tariff-backfill/);
+    assert.match(dynamic, /Eigen contractkosten[\s\S]*electricityContractExtras[\s\S]*data-oq-tariff-chart[\s\S]*Bekijk verbruik en kosten/);
     assert.doesNotMatch(dynamic, /data-oq-field="electricityFixedTariff"/);
     assert.match(dynamic, /data-oq-tariff-chart[\s\S]*Kostenadvies[\s\S]*Hoe werkt de vergelijking met COP[\s\S]*Historie/);
     state.entities.electricityTariffsEnabled.value = false;

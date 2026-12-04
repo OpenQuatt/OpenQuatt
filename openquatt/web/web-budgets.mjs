@@ -145,8 +145,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Historical boiler estimates, source setting and archive restore: +7,045 B raw / +2,155 B gzip.
     // Historical boiler timeline and cross-source conflict reporting: +2,567 B raw / +683 B gzip.
     // Tariff page hierarchy and boiler estimate details: +1,647 B raw / +637 B gzip.
+    // Combined historical prices in Results: -671 B raw / +157 B gzip (Node 24.14.1).
     raw: 1_654_999,
-    gzipBaselineCeiling: 477_459,
+    gzipBaselineCeiling: 477_616,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

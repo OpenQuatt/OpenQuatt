@@ -9,7 +9,7 @@ export function renderFixedGasTariffType() {
   return renderSettingsFieldCard("gasFixedTariffType", t("electricityTariffs.gasSource"), "", `<strong>${label}</strong>`);
 }
 
-export function renderTariffLayout({ electricity, gas, chart, advice, powerHouse = "", history }) {
+export function renderTariffLayout({ electricity, gas, chart, advice, powerHouse = "" }) {
   const title = t("electricityTariffs.enable");
   const { enabled, busy } = getSettingsSwitchModel("electricityTariffsEnabled");
   return `<div class="oq-tariff-layout">
@@ -35,7 +35,6 @@ export function renderTariffLayout({ electricity, gas, chart, advice, powerHouse
     ${powerHouse}
     <section class="oq-tariff-section" aria-labelledby="oq-tariff-history-title">
       <h4 id="oq-tariff-history-title">${escapeHtml(t("electricityTariffs.history"))}</h4>
-      ${history}
       <a class="oq-helper-button oq-helper-button--ghost" href="${escapeHtml(getBasePath())}/?view=results">${escapeHtml(t("tariffBackfill.viewResults"))}</a>
     </section>
   </div>`;

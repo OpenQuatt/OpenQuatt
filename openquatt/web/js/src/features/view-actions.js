@@ -1,6 +1,5 @@
 import { refreshWeatherForecast, suspendWeatherForecast } from "./weather-forecast.js";
-import { editTariffBackfill, previewTariffBackfill, writeTariffBackfill } from "./energy-history-backfill.js";
-import { editHistoricalBoilerCosts, previewHistoricalBoilerCosts, saveHistoricalBoilerCosts } from "./historical-boiler-costs.js";
+import { applyHistoricalPrices, editHistoricalPrices, previewHistoricalPrices } from "./energy-history-backfill.js";
 import { isChillConfigured, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
 import { CHILL_FAN_OPTIONS, CHILL_MODE_AUTO, CHILL_MODE_COOL, CHILL_MODE_HEAT, CHILL_MODE_OFF, CHILL_SLOT_CONFIGS, SETTINGS_GROUPS } from "../core/config.js";
@@ -150,12 +149,9 @@ const viewActionHandlers = {
     }
   },
   "energy-history-unit": (button) => setEnergyHistoryCostMode(button.dataset.energyUnit === "eur"),
-  "preview-history-fixed-rates": (button) => void previewTariffBackfill(button),
-  "edit-history-fixed-rates": () => editTariffBackfill(),
-  "write-history-fixed-rates": () => void writeTariffBackfill(),
-  "preview-historical-boiler": (button) => previewHistoricalBoilerCosts(button),
-  "edit-historical-boiler": () => editHistoricalBoilerCosts(),
-  "save-historical-boiler": () => saveHistoricalBoilerCosts(),
+  "preview-history-prices": (button) => void previewHistoricalPrices(button),
+  "edit-history-prices": () => editHistoricalPrices(),
+  "apply-history-prices": () => void applyHistoricalPrices(),
   "shift-energy-history-period": (button) => {
     if (!button.disabled) {
       shiftEnergyHistoryPeriod(state.energyHistoryView || "day", button.dataset.energyHistoryDirection || "1");
