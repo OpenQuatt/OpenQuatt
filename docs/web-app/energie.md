@@ -71,7 +71,12 @@ De extra 140 W wordt niet achteraf aan opgeslagen energie toegevoegd.
 Open **Energie** of **Resultaten** en kies **€** bij **Energiehistorie** om stroomkosten over de gekozen periode te
 bekijken. Bij een eigen tarief berekent OpenQuatt bedragen uit het geregistreerde
 elektrische verbruik. Over een kwartiergrens verdeelt het een meetinterval naar
-verstreken tijd. De dagweergave toont waar beschikbaar ook de gebruikte tarieven.
+verstreken tijd. Als de historie voor de gekozen periode één eenduidig tarief laat zien,
+staat de prijs per kWh bij **Stroomkosten**. Bij verschillende tarieven zie je het
+verbruiksgewogen gemiddelde. Oudere dagrecords bevatten soms alleen het bedrag.
+OpenQuatt kan dan het gemiddelde berekenen bij volledige dekking en kan uit dat
+bedrag de oorspronkelijke tariefbron niet afleiden. De dagweergave toont waar
+beschikbaar ook de gebruikte tarieven.
 
 Ontbreekt een kwartierprijs of is het verbruik tijdens een onderbreking alleen
 achteraf uit een tellerstand te herstellen, dan blijft dat deel ongeprijsd. Bij
@@ -102,7 +107,8 @@ Volg na bevestiging **Bekijk verbruik en kosten** en kies **€** bij
 volume. De grafiek toont stroom in amber en **Gas (geschat)** in rood.
 Bij een dag met gaskosten gebruikt de grafiek het dagtotaal. Tik, wijs of
 gebruik Tab om de bedragen per bron af te lezen. Als een toepasselijk bedrag
-ontbreekt, meldt **Totaal** dat de kosten onvolledig zijn.
+ontbreekt, meldt **Totale kosten** dat de kosten onvolledig zijn. In de
+**kWh**-weergave staat het geschatte gasvolume bij de ketelwarmte.
 
 Per dag bewaart OpenQuatt één keteltype.
 Omvat de gekozen periode een ketelwissel, dan kun je **Ketelhistorie bij

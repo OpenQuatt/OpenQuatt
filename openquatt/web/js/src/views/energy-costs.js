@@ -1,5 +1,5 @@
 import { estimateBoilerCost, formatBoilerQuantity } from "../core/boiler-cost-history.js";
-import { getHistoricalRates, mergeEnergyHistoryCosts, parseEnergyHistoryDateKey } from "../core/energy-history-domain.js";
+import { getFixedHistoryRate, getHistoricalRates, mergeEnergyHistoryCosts, parseEnergyHistoryDateKey } from "../core/energy-history-domain.js";
 import { escapeHtml } from "../core/html.js";
 import { formatDate, formatNumber, getIntlLocale, t } from "../i18n/index.js";
 import { renderStatCard } from "./stat-card.js";
@@ -10,6 +10,36 @@ const currency = (milli, digits = 2) => Number.isFinite(milli)
 
 export function getCostSummary(records) {
   return records.reduce(mergeEnergyHistoryCosts, {});
+}
+
+function recoverEstimatedRate(wh, milli) {
+  // The range endpoint omits @fixedrates. Reverse the firmware's rounding only when one integer rate fits.
+  const min = Math.max(0, Math.ceil((milli * 1000 - 500) / wh));
+  const max = Math.min(32766, Math.floor((milli * 1000 + 499) / wh));
+  return min === max ? min : null;
+}
+
+export function getSingleHistoryRate(raw, days) {
+  let agreedRate = null;
+  for (const day of days) {
+    const { electricalInputWh: wh, electricityCostMilli: milli, electricityCostPartial: partial } = day;
+    if (wh === 0 && !milli) continue;
+    if (partial || !Number.isInteger(wh) || wh <= 0 || !Number.isInteger(milli)) return null;
+
+    let rate = null;
+    if (day.electricityCostEstimated) {
+      rate = (days.length === 1 ? getFixedHistoryRate(raw, day) : null) ?? recoverEstimatedRate(wh, milli);
+    } else if (days.length === 1) {
+      // A day can have a quarter series without a stored contract type. A gap or a mixed quarter is inconclusive.
+      const prices = getHistoricalRates(raw, day.dateKey)?.prices;
+      if (Number.isFinite(prices?.[0]) && prices[0] >= 0 && prices.every(price => price === prices[0])) {
+        rate = Math.round(prices[0] * 1000);
+      }
+    }
+    if (rate === null || Math.round(wh * rate / 1000) !== milli || (agreedRate !== null && rate !== agreedRate)) return null;
+    agreedRate = rate;
+  }
+  return agreedRate;
 }
 
 export function getGasCostHistory(boilerRecords, archive, days) {
@@ -55,23 +85,26 @@ export function addGasCostBuckets(buckets, gas) {
 }
 
 export function renderCostStats(summary, electricalInputWh, gas, archive, infoOpen = false) {
-  const { electricityCostMilli: milli, electricityCostPartial: partial, electricityCostEstimated: estimated } = summary;
+  const { electricityCostMilli: milli, electricityCostPartial: partial, electricityCostEstimated: estimated,
+    electricitySingleRate: singleRate } = summary;
   const average = !partial && Number.isFinite(milli) && electricalInputWh > 0
     ? milli * 1000 / electricalInputWh : null;
   const fixedNote = t("tariffBackfill.estimated");
-  const notes = [partial ? t("energy.costIncomplete") : "", estimated ? fixedNote : ""].filter(Boolean).join(" · ");
+  const hasSingleRate = !partial && Number.isFinite(singleRate);
+  const notes = [partial ? t("energy.costIncomplete") : "", estimated ? fixedNote : "",
+    hasSingleRate ? `${currency(singleRate, 3)}/kWh` : ""].filter(Boolean).join(" · ");
   const total = gas && Number.isFinite(milli) && Number.isFinite(gas.costMilli) ? milli + gas.costMilli : null;
   return [
-    renderStatCard({ label: t("energy.costElectricity"), value: currency(milli), note: notes }),
+    renderStatCard({ label: t("energy.costElectricityCard"), value: currency(milli), note: notes }),
     ...(gas ? [
       renderGasCostCard(gas, archive, infoOpen),
       renderStatCard({ label: t("energy.costTotal"), value: currency(total),
         note: total === null || partial || gas.missing.length || gas.missingElectricity ? t("energy.costIncomplete") : "" }),
     ] : []),
-    renderStatCard({
+    ...(hasSingleRate ? [] : [renderStatCard({
       label: t("energy.costAverageElectricity"), value: currency(average, 3), valueSuffix: average === null ? "" : "/kWh",
       note: average === null ? "" : estimated ? fixedNote : t("energy.costWeighted"),
-    }),
+    })]),
   ].join("");
 }
 

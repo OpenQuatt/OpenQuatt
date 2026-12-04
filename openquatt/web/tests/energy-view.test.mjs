@@ -27,6 +27,22 @@ const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 const { OVERVIEW_ENERGY_COLUMN_CONFIGS } = await import("../js/src/core/config.js");
 const { getEnergyViewEntityKeys } = await import("../js/src/core/entity-sync.js");
 
+test("cost cards use the selected period rather than the live tariff source", t => {
+  const previous = { entities: state.entities, energyHistoryRaw: state.energyHistoryRaw, energyHistoryView: state.energyHistoryView,
+    energyHistoryCostMode: state.energyHistoryCostMode, energyHistoryPeriodSelection: state.energyHistoryPeriodSelection };
+  t.after(() => Object.assign(state, previous));
+  state.energyHistoryView = "day";
+  state.energyHistoryCostMode = true;
+  state.energyHistoryPeriodSelection = { day: "20261125" };
+  state.entities = { electricityTariffSource: { value: "Dynamic NL" } };
+  const day = "@costs|1\n4|20261125|0|1300|1300|0|2000|0|0|2000|260|-2147483648|0";
+  state.energyHistoryRaw = `${day}\n@rates|20261125|8|1795561200|-32768|200|200`;
+  assert.equal(getEnergyHistoryPanelModel().costs.electricitySingleRate, 200);
+  state.entities.electricityTariffSource.value = "Manual";
+  state.energyHistoryRaw = `${day}\n@rates|20261125|8|1795561200|-32768|120|280`;
+  assert.equal(getEnergyHistoryPanelModel().costs.electricitySingleRate, null);
+});
+
 test("the day cost chart keeps a gas day whole while kWh keeps its hourly breakdown", t => {
   const previous = { energyHistoryRaw: state.energyHistoryRaw, energyHistoryView: state.energyHistoryView,
     energyHistoryCostMode: state.energyHistoryCostMode, energyHistoryPeriodSelection: state.energyHistoryPeriodSelection };

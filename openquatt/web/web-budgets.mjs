@@ -148,8 +148,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Combined historical prices in Results: -671 B raw / +157 B gzip (Node 24.14.1).
     // Historical prices under Settings with archive capabilities: +284 B raw / +430 B gzip.
     // Signed electricity and gas stacks, source coverage and accessible cost details: +3,266 B raw / +1,170 B gzip.
-    raw: 1_658_265,
-    gzipBaselineCeiling: 479_216,
+    // Historical single-rate display and gas volume beside boiler heat on dev 2645b186: +1,228 B raw / +441 B gzip.
+    raw: 1_659_493,
+    gzipBaselineCeiling: 479_657,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

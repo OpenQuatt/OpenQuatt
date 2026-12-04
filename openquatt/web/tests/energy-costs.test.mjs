@@ -6,7 +6,7 @@ globalThis.window = { localStorage: { getItem: () => null }, location: { pathnam
 
 const { parseEnergyHistoryLine, parseEnergyHistoryHourLine, getHistoricalRates, getFixedHistoryRate, applyArchivedFixedRate } =
   await import("../js/src/core/energy-history-domain.js");
-const { addGasCostBuckets, getCostSummary, getGasCostHistory, renderCostChart, renderCostStats, renderHistoricalRates } =
+const { addGasCostBuckets, getCostSummary, getGasCostHistory, getSingleHistoryRate, renderCostChart, renderCostStats, renderHistoricalRates } =
   await import("../js/src/views/energy-costs.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 const { parseTariffBackfillDraft, selectTariffBackfillTargets } = await import("../js/src/features/energy-history-backfill.js");
@@ -65,7 +65,7 @@ test("gas totals and buckets use saved daily gas only, preserve zero, and distin
   const gas = getGasCostHistory([gasDay, electricDay, zeroGasDay], archive, days);
   assert.equal(gas.costMilli, 402);
   assert.match(renderCostStats(getCostSummary(days), 500, gas, archive), /Gaskosten[\s\S]*?€\s0,40[\s\S]*?2,01 m³/);
-  assert.match(renderCostStats(getCostSummary(days), 500, gas, archive), /Totaal[\s\S]*?€\s0,31[\s\S]*?Onvolledig/);
+  assert.match(renderCostStats(getCostSummary(days), 500, gas, archive), /Totale kosten[\s\S]*?€\s0,31[\s\S]*?Onvolledig/);
   const [quoted, electric, unknown, free] = addGasCostBuckets(days, gas);
   assert.equal(quoted.gasCostMilli, 402);
   assert.equal(electric.gasApplicable, false);
@@ -76,11 +76,17 @@ test("gas totals and buckets use saved daily gas only, preserve zero, and distin
   assert.equal(monthly.gasCostMilli, 402);
   assert.equal(monthly.gasCostPartial, true);
   const missingGas = getGasCostHistory([], archive, [noEstimate]);
-  assert.match(renderCostStats(getCostSummary([noEstimate]), 500, missingGas, archive),
-    /Gaskosten[\s\S]*?Geen schatting[\s\S]*?Totaal[\s\S]*?Onvolledig/);
+  const electricityOnly = renderCostStats(getCostSummary([{ ...noEstimate, electricityCostMilli: 260 }]), 1300, missingGas, archive);
+  assert.match(electricityOnly, /Stroomkosten[\s\S]*?€\s0,26/);
+  assert.match(electricityOnly, /Gaskosten[\s\S]*?Geen schatting[\s\S]*?Totale kosten[\s\S]*?—[\s\S]*?Onvolledig/);
+  assert.equal((electricityOnly.match(/€\s0,26/g) ?? []).length, 1);
+  const freeGas = getGasCostHistory([zeroGasDay], archive, [days[3]]);
+  assert.match(renderCostStats(getCostSummary([days[3]]), 500, freeGas, archive),
+    /Gaskosten[\s\S]*?€\s0,00[\s\S]*?Totale kosten[\s\S]*?€\s0,00/);
+  assert.match(renderCostStats({}, 0, missingGas, archive), /Totale kosten[\s\S]*?—[\s\S]*?Onvolledig/);
   const gasOnly = getGasCostHistory([gasDay], archive, []);
   assert.equal(gasOnly.missingElectricity, true);
-  assert.match(renderCostStats({}, 0, gasOnly, archive), /Totaal[\s\S]*?Onvolledig/);
+  assert.match(renderCostStats({}, 0, gasOnly, archive), /Totale kosten[\s\S]*?—[\s\S]*?Onvolledig/);
 });
 
 test("the yearly cost chart reserves room for complete localized positive and negative ticks", t => {
@@ -113,6 +119,36 @@ test("the cost cards calculate a signed, consumption-weighted electricity price"
   assert.equal(cards.match(/<article\b/g)?.length, 2);
   assert.match(cards, /Gem\. stroomprijs[\s\S]*?€\s-0,200[\s\S]*?\/kWh/);
   assert.doesNotMatch(renderCostStats(summary, 0), /\/kWh/);
+});
+
+test("only a demonstrably single historical rate replaces the average card", () => {
+  setLocale("nl");
+  const recorded = { dateKey: 20261125, sequence: 4, electricalInputWh: 1300, electricityCostMilli: 260 };
+  const quarters = rates => `@rates|20261125|8|1795561200|-32768|${rates}`;
+  assert.equal(getSingleHistoryRate(quarters("200|200"), [recorded]), 200);
+  assert.equal(getSingleHistoryRate(quarters("200|32767"), [recorded]), null);
+  assert.equal(getSingleHistoryRate(quarters("200|-32768|200"), [recorded]), null);
+  assert.equal(getSingleHistoryRate(quarters("200|200"), [{ ...recorded, electricityCostMilli: 250 }]), null);
+  assert.equal(getSingleHistoryRate(quarters("-32768|-32768"), [{ ...recorded, electricityCostMilli: 0 }]), null);
+  assert.equal(getSingleHistoryRate("", [recorded]), null);
+
+  const estimated = { ...recorded, electricityCostEstimated: true };
+  const lowUsage = { ...estimated, dateKey: 20261120, electricalInputWh: 10, electricityCostMilli: 2 };
+  assert.equal(getSingleHistoryRate("@fixedrates|20261120|4|200|-32768", [lowUsage]), 200);
+  assert.equal(getSingleHistoryRate("@fixedrates|20261120|3|200|-32768", [lowUsage]), null);
+  assert.equal(getSingleHistoryRate("", [estimated, { ...estimated, electricalInputWh: 3000, electricityCostMilli: 600 }]), 200);
+  assert.equal(getSingleHistoryRate("", [estimated, lowUsage]), null);
+  assert.equal(getSingleHistoryRate("", [estimated, { ...estimated, electricalInputWh: 2000, electricityCostMilli: 800 }]), null);
+  assert.equal(getSingleHistoryRate("", [estimated, { ...estimated, electricityCostMilli: null }]), null);
+
+  const costs = renderCostStats({ ...getCostSummary([recorded]), electricitySingleRate: 200 }, 1300);
+  assert.match(costs, /Stroomkosten[\s\S]*?€\s0,26[\s\S]*?€\s0,200\/kWh/);
+  assert.doesNotMatch(costs, /Gem\. stroomprijs/);
+  const dynamic = { ...recorded, electricalInputWh: 2000, electricityCostMilli: 500 };
+  assert.equal(getSingleHistoryRate(quarters("200|400"), [dynamic]), null);
+  assert.match(renderCostStats(getCostSummary([dynamic]), 2000), /Gem\. stroomprijs[\s\S]*?€\s0,250/);
+  const incomplete = getCostSummary([dynamic, { ...dynamic, electricityCostMilli: null }]);
+  assert.doesNotMatch(renderCostStats(incomplete, 4000), /\/kWh/);
 });
 
 test("backfill previews only old, latest unpriced records with usable energy", () => {

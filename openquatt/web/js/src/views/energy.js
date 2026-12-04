@@ -15,7 +15,7 @@ import { render } from "../core/render-scheduler.js";
 import { formatDate, formatNumber, t } from "../i18n/index.js";
 import { replaceOuterHtmlIfSignatureChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
-import { addGasCostBuckets, getCostSummary, getGasCostHistory, renderBoilerCostStats, renderCostChart, renderCostStats,
+import { addGasCostBuckets, getCostSummary, getGasCostHistory, getSingleHistoryRate, renderBoilerCostStats, renderCostChart, renderCostStats,
   renderFixedHistoricalRate, renderHistoricalRates } from "./energy-costs.js";
 
   export function renderOverviewEnergyRow([labelKey, key]) {
@@ -942,8 +942,8 @@ import { addGasCostBuckets, getCostSummary, getGasCostHistory, renderBoilerCostS
     return { label: t("energy.avgCop"), value: cop };
   }
 
-  export function renderEnergyHistoryStat(label, value, note = "") {
-    return renderStatCard({ label, value, note });
+  export function renderEnergyHistoryStat(label, value, note = "", valueSuffix = "") {
+    return renderStatCard({ label, value, note, valueSuffix });
   }
 
   export function renderEnergyHistoryPeriodSelect(periodModel, label, options) {
@@ -1289,7 +1289,10 @@ import { addGasCostBuckets, getCostSummary, getGasCostHistory, renderBoilerCostS
     const { from, to } = getEnergyHistoryRequestRange(records, activeView, periodControl);
     const inPeriod = record => (!from || record.dateKey >= Number(from)) && (!to || record.dateKey <= Number(to));
     const boilerRecords = boilerArchive ? [...getBoilerCostRecords(state.energyHistoryRaw).values()].filter(inPeriod) : [];
-    const gas = costMode ? getGasCostHistory(boilerRecords, boilerArchive, records.filter(inPeriod)) : null;
+    const gasHeatWh = costMode ? 0 : boilerRecords.reduce((sum, record) => sum + (record.electric ? 0 : record.heatWh), 0);
+    const gasVolume = boilerArchive && gasHeatWh > 0 ? gasHeatWh / boilerArchive.gasWh : null;
+    const periodRecords = costMode ? records.filter(inPeriod) : [];
+    const gas = costMode ? getGasCostHistory(boilerRecords, boilerArchive, periodRecords) : null;
     const viewModel = getEnergyHistoryCalendarBuckets(records, activeView, periodControl, gas ? [...gas.estimates.keys()] : []);
     // Hour buckets provide chart detail; day cards must keep using the authoritative day total.
     const summaryRecords = activeView === "day" && gas?.estimates.size ? viewModel.buckets : getEnergyHistorySummaryRecords(
@@ -1300,8 +1303,10 @@ import { addGasCostBuckets, getCostSummary, getGasCostHistory, renderBoilerCostS
     );
     const summary = getEnergyHistorySummary(summaryRecords);
     const showBoiler = shouldShowEnergyHistoryBoiler(summary);
+    const costs = costMode ? getCostSummary(summaryRecords) : null;
+    if (costs && !costs.electricityCostPartial) costs.electricitySingleRate = getSingleHistoryRate(state.energyHistoryRaw, periodRecords);
     return { records, buckets: addGasCostBuckets(viewModel.buckets, gas), viewModel, periodControl, summary, showBoiler, activeView,
-      costAvailable, costMode, costs: costMode ? getCostSummary(summaryRecords) : null, gas, boilerArchive, boilerRecords };
+      costAvailable, costMode, costs, gas, gasVolume, boilerArchive, boilerRecords };
   }
 
   export function getEnergyHistoryRenderSignature(model = getEnergyHistoryPanelModel()) {
@@ -1321,6 +1326,7 @@ import { addGasCostBuckets, getCostSummary, getGasCostHistory, renderBoilerCostS
       costAvailable: model.costAvailable,
       costMode: model.costMode,
       costs: model.costs,
+      gasVolume: model.gasVolume,
       gas: model.gas && [model.gas.quantity, model.gas.missingElectricity,
         model.buckets.map(bucket => [bucket.gasApplicable, bucket.gasCostMilli, bucket.gasCostPartial])],
     });
@@ -1332,6 +1338,14 @@ import { addGasCostBuckets, getCostSummary, getGasCostHistory, renderBoilerCostS
     const oldest = model.buckets[0]?.dateKey ? formatEnergyHistoryDateLabel(model.buckets[0].dateKey) : t("common.notAvailable");
     const newest = model.buckets[model.buckets.length - 1]?.dateKey ? formatEnergyHistoryDateLabel(model.buckets[model.buckets.length - 1].dateKey) : t("common.notAvailable");
     const infoOpen = state.root?.querySelector(".oq-boiler-estimate > [data-oq-boiler-estimate-info]")?.open;
+    const singleRate = Number.isFinite(model.costs?.electricitySingleRate);
+    const gasVolumeSuffix = Number.isFinite(model.gasVolume)
+      ? t("energy.statEstimatedGasVolume", { amount: formatNumber(model.gasVolume, {
+          maximumFractionDigits: model.gasVolume >= 100 ? 0 : 2,
+        }) }) : "";
+    const statsSize = model.costMode
+      ? (model.gas ? (singleRate ? " oq-energy-history-stats--three" : "") : " oq-energy-history-stats--two")
+      : (model.showBoiler ? "" : " oq-energy-history-stats--three");
     return `
       <section class="oq-energy-history" data-render-signature="${escapeHtml(getEnergyHistoryRenderSignature(model))}">
         <div class="oq-energy-history-head">
@@ -1350,19 +1364,19 @@ import { addGasCostBuckets, getCostSummary, getGasCostHistory, renderBoilerCostS
           ${renderEnergyHistoryPeriodControl(model.periodControl)}
         </div>
         ${state.energyHistoryError ? `<p class="oq-energy-history-error">${escapeHtml(state.energyHistoryError)}</p>` : ""}
-        <div class="oq-energy-history-stats${model.costMode ? (model.gas ? "" : " oq-energy-history-stats--two") : model.showBoiler ? "" : " oq-energy-history-stats--three"}">
+        <div class="oq-energy-history-stats${statsSize}">
           ${model.costMode ? renderCostStats(model.costs, summary.electricalInputWh, model.gas, model.boilerArchive, infoOpen) : `
             ${renderEnergyHistoryStat(efficiencyStat.label, efficiencyStat.value, `${escapeHtml(oldest)} - ${escapeHtml(newest)}`)}
             ${renderEnergyHistoryStat(t("energy.statElectric"), formatEnergyAdaptiveWh(summary.electricalInputWh, 1), t("energy.statConsumed"))}
             ${renderEnergyHistoryStat(t("energy.statHeatpump"), formatEnergyAdaptiveWh(summary.heatOutputWh + summary.coolingOutputWh, 1), t("energy.statHeatCooling"))}
-            ${model.showBoiler ? renderEnergyHistoryStat(t("energy.statBoiler"), formatEnergyAdaptiveWh(summary.boilerOutputWh, 1), t("energy.statThermal")) : ""}`}
+            ${model.showBoiler ? renderEnergyHistoryStat(t("energy.statBoiler"), formatEnergyAdaptiveWh(summary.boilerOutputWh, 1), t("energy.statThermal"), gasVolumeSuffix) : ""}`}
         </div>
-        ${renderBoilerCostStats(model.boilerRecords, model.boilerArchive,
+        ${model.costMode ? renderBoilerCostStats(model.boilerRecords, model.boilerArchive,
           {
             timelineOpen: state.root?.querySelector("[data-oq-boiler-timeline]")?.open,
             timelineInfoOpen: state.root?.querySelector("[data-oq-boiler-timeline] [data-oq-boiler-estimate-info]")?.open,
             infoOpen, gasInSummary: Boolean(model.gas),
-          })}
+          }) : ""}
         ${model.costMode ? "" : renderEnergyHistoryBalance(summary, model.showBoiler)}
         <div class="oq-energy-history-chart-head">
           <h4>${escapeHtml(model.viewModel.title)}</h4>
@@ -1374,8 +1388,8 @@ import { addGasCostBuckets, getCostSummary, getGasCostHistory, renderBoilerCostS
           <div class="oq-energy-history-tooltip" aria-hidden="true"></div>
         </div>
         ${renderEnergyHistoryLegend(summary, model.showBoiler, model.costMode, Boolean(model.gas))}
-        ${model.costMode && model.activeView === "day" ? renderFixedHistoricalRate(getFixedHistoryRate(state.energyHistoryRaw,
-          model.records.find(record => record.dateKey === Number(model.periodControl.selectedValue)))) ||
+        ${model.costMode && model.activeView === "day" ? (singleRate ? "" : renderFixedHistoricalRate(getFixedHistoryRate(state.energyHistoryRaw,
+          model.records.find(record => record.dateKey === Number(model.periodControl.selectedValue))))) ||
           renderHistoricalRates(state.energyHistoryRaw, model.periodControl.selectedValue,
             state.root?.querySelector("[data-oq-energy-rate-details]")?.open) : ""}
       </section>
