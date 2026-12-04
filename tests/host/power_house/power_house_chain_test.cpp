@@ -114,10 +114,19 @@ enum : uint8_t {
 };
 }  // namespace openquatt_decision_log
 
+namespace oq_sensor_source {
+struct TestSource {
+  float circulation_flow_lph(uint64_t, float) const { return 800.0f; }
+};
+inline TestSource runtime() { return {}; }
+}  // namespace oq_sensor_source
+
 struct TestActuator {
   struct Cycle {
     struct {
       uint32_t now_ms;
+      float minimum_flow_lph{400.0f};
+      float flow_mismatch_threshold_lph{150.0f};
     } config;
     oq_frequency_runtime::Context frequency;
     int request_mode_code;

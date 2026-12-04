@@ -3,6 +3,7 @@ import { LOGIN_MODAL_AUTH_STATUS_REFRESH_INTERVAL_MS } from "../core/config.js";
 import { state } from "../core/state.js";
 import { shouldRefreshSupplementaryStatus } from "../core/supplementary-refresh.js";
 import { isSystemSettingsGroupActive } from "../core/surface-state.js";
+import { requestConfirmation } from "../core/confirmation.js";
 import { render } from "../core/render-scheduler.js";
 import { t } from "../i18n/index.js";
 
@@ -295,12 +296,15 @@ import { t } from "../i18n/index.js";
     }
   }
 
-  async function resetCredentials(wifi) {
-    if (state.apiSecurityBusy || state.wifiResetBusy || !state.authStatus?.enabled || !state.authStatus?.csrf_token) return;
-    if (wifi && !state.wifiResetAvailable) return;
-    if (!window.confirm(wifi
-      ? t("recoveryUi.wifiResetConfirm")
-      : t("recoveryUi.apiResetConfirm"))) return;
+  async function resetCredentials(wifi, launcher) {
+    const csrfToken = state.authStatus?.csrf_token;
+    const canProceed = () => !state.apiSecurityBusy && !state.wifiResetBusy && state.authStatus?.enabled
+      && csrfToken && state.authStatus.csrf_token === csrfToken && (!wifi || state.wifiResetAvailable);
+    if (!canProceed() || !await requestConfirmation({
+      title: wifi ? t("recoveryUi.wifiResetConfirm") : t("recoveryUi.apiResetConfirm"),
+      copy: wifi ? t("recoveryUi.wifiResetCopy") : t("recoveryUi.apiResetCopy"),
+      confirmLabel: wifi ? t("recoveryUi.wifiResetButton") : t("recoveryUi.apiResetButton"),
+    }, launcher) || !canProceed()) return;
     const prefix = wifi ? "wifiReset" : "apiSecurity";
     state[`${prefix}Busy`] = true;
     state[`${prefix}Error`] = "";
@@ -308,7 +312,7 @@ import { t } from "../i18n/index.js";
     state[`${prefix}Notice`] = t("recoveryUi.resetRequesting");
     render();
     try {
-      const body = new URLSearchParams({ csrf_token: state.authStatus.csrf_token, confirm: wifi ? "RESET_WIFI" : "RESET_API_SECURITY" });
+      const body = new URLSearchParams({ csrf_token: csrfToken, confirm: wifi ? "RESET_WIFI" : "RESET_API_SECURITY" });
       const response = await fetch(wifi ? "/wifi/reset" : "/api-security/reset", { method: "POST", body });
       if (response.status !== 202) {
         state[`${prefix}Busy`] = false;
@@ -335,8 +339,8 @@ import { t } from "../i18n/index.js";
     render();
   }
 
-  export function resetApiSecurity() { return resetCredentials(false); }
-  export function resetWifi() { return resetCredentials(true); }
+  export function resetApiSecurity(launcher) { return resetCredentials(false, launcher); }
+  export function resetWifi(launcher) { return resetCredentials(true, launcher); }
 
   const securityActionHandlers = {
     "open-login-modal": () => {
@@ -359,10 +363,10 @@ import { t } from "../i18n/index.js";
     },
     "save-web-auth": () => commitWebAuthChanges(),
     "disable-web-auth": () => commitDisableWebAuth(),
-    "reset-api-security": () => resetApiSecurity(),
-    "reset-wifi": () => resetWifi(),
+    "reset-api-security": resetApiSecurity,
+    "reset-wifi": resetWifi,
   };
 
-  export function handleSecurityAction(action) {
-    return invokeActionMap(securityActionHandlers, action);
+  export function handleSecurityAction(action, button) {
+    return invokeActionMap(securityActionHandlers, action, button);
   }

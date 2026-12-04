@@ -283,6 +283,25 @@ class ChillCoordinationContractTest(unittest.TestCase):
         for name in ("oq_heating_external_support_request", "oq_heating_external_support_w"):
             self.assertNotIn(name, power_house)
 
+    def test_every_chill_entity_starts_disabled_in_home_assistant(self) -> None:
+        # Most installations have no Chill (issue #1047): Home Assistant registers every Chill
+        # entity disabled, and an owner enables the ones they use. The web app ignores the flag.
+        transport = (ROOT / "openquatt/oq_chill_transport.yaml").read_text()
+        for path, text in (("oq_chill_coordination.yaml", YAML), ("oq_chill_transport.yaml", transport)):
+            lines = text.splitlines()
+            names = [i for i, line in enumerate(lines) if line.lstrip().startswith('name: "Chill')]
+            self.assertTrue(names, path)
+            for i in names:
+                indent = lines[i][: len(lines[i]) - len(lines[i].lstrip())]
+                block = []
+                for line in lines[i + 1 :]:
+                    if not line.strip() or line[len(indent) :].startswith(" "):
+                        continue
+                    if not line.startswith(indent) or line[len(indent) :].startswith("-"):
+                        break
+                    block.append(line.strip())
+                self.assertIn("disabled_by_default: true", block, f"{path}: {lines[i].strip()}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -332,51 +332,39 @@
   .oq-settings-strategy-grid,
   .oq-settings-choice-grid,
   .oq-settings-choice-inline-grid,
-  .oq-settings-storage-summary,
   .oq-settings-rule-groups,
   .oq-settings-hp-columns,
   .oq-settings-hp-group-grid {
     grid-template-columns: 1fr;
   }
 
-  .oq-settings-storage-summary-metrics {
-    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
-  }
-
-  .oq-settings-storage-summary-action {
-    width: 100%;
-  }
-
   .oq-settings-storage-modal {
+    --oq-storage-modal-padding: 18px;
+    padding-top: 0;
     width: calc(100vw - 18px);
     max-width: calc(100vw - 18px);
   }
 
-  .oq-settings-storage-hub-item {
-    grid-template-columns: 1fr;
-    gap: 10px;
+  .oq-settings-storage-link {
+    grid-template-columns: minmax(0, 1fr) 12px;
+    gap: 3px 12px;
+    padding-inline: 8px;
   }
 
-  .oq-settings-storage-hub-status {
-    justify-content: space-between;
+  .oq-settings-storage-link .oq-settings-storage-status {
+    grid-row: 2;
     text-align: left;
   }
 
-  .oq-settings-storage-hub-status strong {
-    max-width: none;
+  .oq-settings-storage-link::after {
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
 
-  .oq-settings-storage-row,
-  .oq-settings-storage-inline-action,
+  .oq-settings-storage-row--select,
   .oq-settings-storage-import-head,
   .oq-settings-storage-import-card {
     grid-template-columns: 1fr;
-  }
-
-  .oq-settings-storage-row,
-  .oq-settings-storage-inline-action,
-  .oq-settings-storage-import-head,
-  .oq-settings-storage-import-card {
     align-items: stretch;
   }
 
@@ -389,38 +377,6 @@
   .oq-settings-storage-export-controls .oq-helper-button,
   .oq-settings-storage-export-select {
     flex: 1 1 150px;
-  }
-
-  .oq-settings-storage-domain + .oq-settings-storage-domain {
-    border-top: 1px solid var(--oq-helper-line);
-    border-left: 0;
-  }
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  .oq-settings-storage-technical > summary {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .oq-settings-storage-technical-summary {
-    text-align: left;
-  }
-
-  .oq-settings-storage-technical-row {
-    grid-template-columns: 1fr;
-  }
-
-  .oq-settings-storage-technical-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .oq-settings-quickstart-status-row {
@@ -522,6 +478,10 @@
 }
 
 @media (max-width: 640px) {
+  .oq-settings-section--hp-operation {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   #oq-helper-root {
     margin: 8px auto 0;
   }

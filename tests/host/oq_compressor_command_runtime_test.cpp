@@ -463,9 +463,28 @@ void confirmed_dew_stop_revalidates_queued_cooling_without_changing_heating_or_m
   }
 }
 
+void operation_selection_revalidates_queued_commands_in_both_directions() {
+#if OQ_TOPOLOGY_DUO
+  using oq_hp_operation::Mode;
+  for (const bool hp1 : {true, false}) {
+    oq_hp_operation::active_mode = Mode::AUTO;
+    reset();
+    assert(queued(hp1, 1999, 17) && queued(hp1, 3999, 2));
+    oq_hp_operation::active_mode = hp1 ? Mode::HP2 : Mode::HP1;
+    assert(!queued(hp1, 1999, 17) && !queued(hp1, 3999, 2));
+    assert(!oq_command_runtime::guarded_write(hp1, 3999, 4));
+    assert(queued(hp1, 1999, 0) && queued(hp1, 3999, 0));
+    assert(queued(hp1, 2015, 800));  // Circulation is independently guarded.
+    assert(queued(!hp1, 1999, 17) && queued(!hp1, 3999, 2));
+  }
+  oq_hp_operation::active_mode = Mode::AUTO;
+#endif
+}
+
 }  // namespace
 
 int main() {
+  operation_selection_revalidates_queued_commands_in_both_directions();
   confirmed_dew_stop_revalidates_queued_cooling_without_changing_heating_or_manual();
   boot_reads_hold_all_writes_and_abort_on_safety_loss();
   boot_adoption_requires_live_safety_and_comfort();

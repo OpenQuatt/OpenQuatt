@@ -4,6 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 globalThis.__OQ_PREVIEW__ = false;
+const { renderPendingConfirmation, resolveConfirmation } = await import("../js/src/core/confirmation.js");
 globalThis.document = { hidden: false };
 globalThis.window = {
   location: { pathname: "/" },
@@ -611,8 +612,20 @@ test("wisbevestiging noemt model, pauze en behoud van het beschikbare Meetarchie
   state.busyAction = state.houseLearningReset = "";
   state.entities = { houseLearningEnabled: switchEntity(true) };
   const confirmations = [];
-  window.confirm = (message) => { confirmations.push(message); return false; };
-  t.after(() => { delete window.confirm; });
+  const root = state.root;
+  state.root = {};
+  setRenderCallback(() => {
+    const markup = renderPendingConfirmation();
+    if (markup) {
+      confirmations.push(markup);
+      resolveConfirmation(false);
+    }
+  });
+  t.after(() => {
+    setRenderCallback(null);
+    state.root = root;
+    setLocale("nl", { persist: false, applyDocument: false, notify: false });
+  });
   const press = async () => assert.fail("Annuleren mag geen wisopdracht versturen");
   assert.equal(await resetHouseLearningData(press), false);
   assert.doesNotMatch(confirmations.at(-1), /Meetarchief/);

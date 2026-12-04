@@ -1,5 +1,7 @@
 #pragma once
 
+#include "oq_hp_operation.h"
+
 #include "../performance/oq_water_performance_runtime.h"
 
 #include <algorithm>
@@ -271,13 +273,14 @@ class Runtime {
     if (!hold_allowed) this->reset_dual_holds_();
     const uint32_t now_ms = static_cast<uint32_t>(millis());
     const auto frequency = oq_frequency_runtime::capture();
-    bool any_resume_pending = id(oq_incident_manager).boot_resume_pending(1, now_ms);
+    bool any_resume_pending = oq_hp_operation::allows(1U) && id(oq_incident_manager).boot_resume_pending(1, now_ms);
 #if OQ_TOPOLOGY_DUO
-    any_resume_pending |= id(oq_incident_manager).boot_resume_pending(2, now_ms);
+    any_resume_pending |= oq_hp_operation::allows(2U) && id(oq_incident_manager).boot_resume_pending(2, now_ms);
 #endif
     const auto capture_candidate = [&](uint8_t hp, int previous) {
       return oq_hp_candidate::candidate_during_boot_resume(
-          oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(hp), previous),
+          oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(hp), previous,
+                                           oq_hp_operation::allows(hp)),
           id(oq_incident_manager).boot_resume_pending(hp, now_ms), id(oq_incident_manager).boot_resume_level(hp),
           any_resume_pending, oq_odu::EXTENDED_PHYSICAL_LEVEL_MAX);
     };
@@ -332,7 +335,7 @@ class Runtime {
     const int capped = std::min(raw, std::max(0, std::min(config.demand_max_f, static_cast<int>(id(oq_power_cap_f)))));
 
 #if OQ_TOPOLOGY_DUO
-    const bool lead_is_hp1 = id(hp1_minutes) <= id(hp2_minutes);
+    const bool lead_is_hp1 = oq_hp_operation::prefer_hp1(id(hp1_minutes) <= id(hp2_minutes));
 #else
     const bool lead_is_hp1 = true;
 #endif

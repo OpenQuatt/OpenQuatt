@@ -3,13 +3,22 @@ import test from "node:test";
 import { setLocale } from "../js/src/i18n/index.js";
 
 globalThis.__OQ_PREVIEW__ = false;
+const { renderPendingConfirmation, resolveConfirmation } = await import("../js/src/core/confirmation.js");
+const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
 const { state } = await import("../js/src/core/state.js");
 const { refreshApiSecurityStatus, resetApiSecurity, resetWifi } = await import("../js/src/features/security-actions.js");
 
 function setup(t, handler, confirm = true) {
   const originalWindow = globalThis.window;
   const originalFetch = globalThis.fetch;
-  t.after(() => { globalThis.window = originalWindow; globalThis.fetch = originalFetch; });
+  const originalRoot = state.root;
+  t.after(() => {
+    resolveConfirmation(false);
+    setRenderCallback(null);
+    state.root = originalRoot;
+    globalThis.window = originalWindow;
+    globalThis.fetch = originalFetch;
+  });
   state.authStatus = { enabled: true, csrf_token: "test-token" };
   state.apiSecurityBusy = false;
   state.wifiResetBusy = false;
@@ -20,23 +29,30 @@ function setup(t, handler, confirm = true) {
   state.apiSecurityNotice = "";
   state.apiSecurityError = "";
   state.apiSecurityActionError = "";
-  globalThis.window = { confirm: () => confirm, setTimeout: callback => callback() };
+  const dialog = { choice: confirm, opened: [] };
+  state.root = {};
+  globalThis.window = { setTimeout: callback => callback() };
   globalThis.fetch = handler;
+  setRenderCallback(() => {
+    const markup = renderPendingConfirmation();
+    if (!markup) return;
+    dialog.opened.push(markup);
+    if (dialog.choice !== null) resolveConfirmation(dialog.choice);
+  });
+  return dialog;
 }
 
 test("English reset confirmation and failure retain the firmware request contract", async t => {
-  let confirmation = "";
-  setup(t, async (url, options) => {
+  const confirmation = setup(t, async (url, options) => {
     assert.equal(url, "/wifi/reset");
     assert.equal(options.body.get("confirm"), "RESET_WIFI");
     assert.equal(options.body.get("csrf_token"), "test-token");
     return { status: 403 };
   });
-  window.confirm = text => { confirmation = text; return true; };
   setLocale("en", { persist: false });
   try {
     await resetWifi();
-    assert.match(confirmation, /Clear Wi-Fi credentials and restart/);
+    assert.match(confirmation.opened[0], /Clear Wi-Fi credentials and restart/);
     assert.equal(state.wifiResetActionError, "Reset was rejected. HTTP 403. You can try again.");
     assert.equal(state.wifiResetBusy, false);
   } finally {
@@ -45,11 +61,11 @@ test("English reset confirmation and failure retain the firmware request contrac
 });
 
 test("API reset requires configured auth and explicit confirmation", async t => {
-  setup(t, () => { throw Error("must not fetch"); }, false);
+  const dialog = setup(t, () => { throw Error("must not fetch"); }, false);
   await resetApiSecurity();
   assert.equal(state.apiSecurityBusy, false);
   state.authStatus.enabled = false;
-  window.confirm = () => true;
+  dialog.choice = true;
   await resetApiSecurity();
   assert.equal(state.apiSecurityBusy, false);
 });
@@ -81,14 +97,14 @@ test("API reset never retries an ambiguous accepted request", async t => {
 });
 
 test("Wi-Fi reset requires capability, login and confirmation", async t => {
-  setup(t, () => { throw Error("must not fetch"); });
+  const dialog = setup(t, () => { throw Error("must not fetch"); });
   state.wifiResetAvailable = false;
   await resetWifi();
   state.wifiResetAvailable = true;
   state.authStatus.enabled = false;
   await resetWifi();
   state.authStatus.enabled = true;
-  window.confirm = () => false;
+  dialog.choice = false;
   await resetWifi();
   assert.equal(state.wifiResetBusy, false);
 });
@@ -138,4 +154,16 @@ test("Wi-Fi reset never retries an ambiguous request or overlaps API reset", asy
   await resetApiSecurity();
   assert.equal(requests, 1);
   assert.match(state.wifiResetNotice, /niet automatisch herhaald/);
+});
+
+test("a pending reset requires the original authenticated session", async t => {
+  const dialog = setup(t, () => { throw Error("must not fetch"); }, null);
+  const first = resetApiSecurity();
+  assert.equal(dialog.opened.length, 1);
+  await resetWifi();
+  assert.equal(dialog.opened.length, 1);
+  state.authStatus = { enabled: true, csrf_token: "new-session" };
+  assert.equal(resolveConfirmation(true), true);
+  await first;
+  assert.equal(state.apiSecurityBusy, false);
 });

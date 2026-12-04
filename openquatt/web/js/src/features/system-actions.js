@@ -20,8 +20,11 @@ function closeSystemModal() {
   const wasElectricalLimitConfirm = state.systemModal === "electrical-limit-confirm";
   const wasSystemRecorder = state.systemModal === "debug-recording";
   const wasHistoryImport = Boolean(state.settingsStorageImportLink);
+  const returnToQuickStart = state.systemModal === "history-storage"
+    && state.settingsStorageHasOverview && state.quickStartModalOpen;
   state.systemModal = "";
   state.settingsStorageImportLink = "";
+  state.settingsStorageFileFocusPending = false;
   state.authDraftCurrentPassword = "";
   state.authDraftNewPassword = "";
   state.authDraftConfirmPassword = "";
@@ -45,6 +48,9 @@ function closeSystemModal() {
     syncUrlAppView("replace");
   }
   render();
+  if (returnToQuickStart) {
+    state.root?.querySelector('[data-oq-modal="quickstart-forced"] [data-oq-action="open-history-storage-modal"]')?.focus({ preventScroll: true });
+  }
   scheduleDebugRecordingDeviceStatusPoll();
 }
 

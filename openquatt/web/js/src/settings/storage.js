@@ -2,89 +2,76 @@ import { hasEntity, isEntityActive } from "../core/app-shared.js";
 import { ENTITY_DEFS, SETTINGS_BACKUP_KEYS, SETTINGS_BACKUP_SECTIONS } from "../core/config.js";
 import { parseEnergyHistoryDateKey, parseEnergyHistoryMetadata } from "../core/energy-history-domain.js";
 import { getEntityValue } from "../core/entity-store.js";
+import { getLearningPanelHref } from "../core/navigation.js";
 import { settingsBackupMqttNeedsPassword } from "../core/settings-backup-domain.js";
 import { state } from "../core/state.js";
 import { getInstallationLabel, getInstallationTopology } from "../features/device-context.js";
 import { getFirmwareCurrentVersion } from "../features/firmware-update.js";
-import { ENERGY_HISTORY_EXPORT_MODES, getSettingsBackupSelectionSummary, normalizeEnergyHistoryExportMode } from "../features/storage-history.js";
-import { getSettingsStatValue, renderSettingsCompactSwitchControl, renderSettingsSection, renderSettingsSelectControl, renderSettingsSwitchCopy } from "./controls.js";
+import { canClearDecisionLogHistory, canClearLifetimeEnergyHistory, ENERGY_HISTORY_EXPORT_MODES, getSettingsBackupSelectionSummary, normalizeEnergyHistoryExportMode } from "../features/storage-history.js";
+import { getSettingsStatValue, renderSettingsCompactSwitchControl, renderSettingsSection, renderSettingsSelectControl } from "./controls.js";
 import { getSettingsSelectModel } from "./field-models.js";
 import { getElectricalLimitBackupRestoreWarning } from "./electrical-limit.js";
+import { canClearMeasurementArchive, getMeasurementArchiveStorageSummary } from "./measurement-archive.js";
+import { renderHouseLearningStatusMarkup } from "./house-learning.js";
 import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
 import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
 
-  export function renderSettingsStorageSummaryMetric(label, value, meta = "", enabled = false) {
+  function formatSettingsStoredDaysLabel(value) {
+    const text = String(value || "").trim();
+    const match = text.match(/^(\d+(?:[.,]\d+)?)\s+(?:records?|dag(?:en)?|days?)$/i);
+    if (!match) {
+      return text;
+    }
+    return formatStorageDays(Number(match[1].replace(",", ".")));
+  }
+
+  function formatStorageDays(value) {
+    if (!Number.isFinite(value) || value <= 0) return t("settingsStorage.eventCountNone");
+    const count = formatNumber(value, { maximumFractionDigits: 1 });
+    return value === 1
+      ? t("settingsStorage.storedDaysOne", { count })
+      : t("settingsStorage.storedDaysOther", { count });
+  }
+
+  function renderStorageRow(title, copy, control, attributes = "", className = "", copyId = "") {
+    if (!control) return "";
     return `
-      <div class="oq-settings-storage-summary-metric${enabled ? " is-on" : ""}">
-        <span>${escapeHtml(label)}</span>
-        <strong>${escapeHtml(value)}</strong>
-        ${meta ? `<em>${escapeHtml(meta)}</em>` : ""}
+      <div class="oq-settings-storage-row${className ? ` ${className}` : ""}"${attributes}>
+        <div class="oq-settings-storage-row-copy">
+          <h4>${escapeHtml(title)}</h4>
+          ${copy ? `<p${copyId ? ` id="${escapeHtml(copyId)}"` : ""}>${escapeHtml(copy)}</p>` : ""}
+        </div>
+        ${control}
       </div>
     `;
   }
 
-  export function formatSettingsStoredDaysLabel(value) {
-    const text = String(value || "").trim();
-    const match = text.match(/^(\d+(?:[.,]\d+)?)\s+records?$/i);
-    if (!match) {
-      return text;
-    }
-    return Number(match[1]) === 1
-      ? t("settingsStorage.storedDaysOne", { count: match[1] })
-      : t("settingsStorage.storedDaysOther", { count: match[1] });
+  function renderSettingsStorageSwitchRow(key, title, copy, { waiting = false, blocked = false, offLabel = null } = {}) {
+    if (!hasEntity(key)) return "";
+    const enabled = !blocked && isEntityActive(key);
+    const busy = waiting || state.loadingEntities || state.busyAction === `switch-${key}`;
+    const describedBy = blocked ? `oq-storage-${key}-reason` : "";
+    return renderStorageRow(title, copy,
+      renderSettingsCompactSwitchControl(key, title, enabled, busy, null, offLabel, true, null, { blocked, describedBy }),
+      ` data-oq-settings-field="${escapeHtml(key)}"`, "", describedBy);
   }
 
-  export function renderSettingsStorageSwitchRow(key, title, copy, enabledCopy = "", disabledCopy = "", meta = "") {
-    if (!hasEntity(key)) {
-      return "";
-    }
-
-    const enabled = Boolean(getEntityValue(key));
-    const busy = state.loadingEntities || state.busyAction === `switch-${key}`;
-    return `
-      <article class="oq-settings-storage-row" data-oq-settings-field="${escapeHtml(key)}">
-        <div class="oq-settings-storage-row-copy">
-          <div class="oq-settings-storage-row-title">
-            <h4>${escapeHtml(title)}</h4>
-            ${meta ? `<span>${escapeHtml(meta)}</span>` : ""}
-          </div>
-          <p>${escapeHtml(copy)}</p>
-          ${renderSettingsSwitchCopy(key, enabled, enabledCopy, disabledCopy)}
-        </div>
-        ${renderSettingsCompactSwitchControl(key, title, enabled, busy)}
-      </article>
-    `;
-  }
-
-  export function renderSettingsStorageSelectRow(key, title, copy, meta = "") {
+  export function renderSettingsStorageSelectRow(key, title, copy) {
     const model = getSettingsSelectModel(key);
-    if (!model.available || !model.options.length) {
-      return "";
-    }
+    if (!model.available || !model.options.length) return "";
 
-    return `
-      <article class="oq-settings-storage-row oq-settings-storage-row--select" data-oq-settings-field="${escapeHtml(key)}">
-        <div class="oq-settings-storage-row-copy">
-          <div class="oq-settings-storage-row-title">
-            <h4>${escapeHtml(title)}</h4>
-            ${meta ? `<span>${escapeHtml(meta)}</span>` : ""}
-          </div>
-          <p>${escapeHtml(copy)}</p>
-        </div>
-        <label class="oq-settings-storage-select">
-          ${renderSettingsSelectControl(key, model)}
-          <span class="oq-settings-select-caret" aria-hidden="true"></span>
-        </label>
-      </article>
-    `;
+    const control = `<label class="oq-settings-storage-select">${renderSettingsSelectControl(key, model, title)}
+      <span class="oq-settings-select-caret" aria-hidden="true"></span>
+    </label>`;
+    return renderStorageRow(title, copy, control, ` data-oq-settings-field="${escapeHtml(key)}"`, "oq-settings-storage-row--select");
   }
 
-  export function shouldRenderSettingsStorageActionButton(key) {
+  function shouldRenderSettingsStorageActionButton(key) {
     return hasEntity(key) || (Boolean(ENTITY_DEFS[key]) && !state.optionalMissingEntities?.[key]);
   }
 
-  export function renderSettingsStorageActionButton(key, buttonLabel, action, options = {}) {
+  function renderSettingsStorageActionButton(key, buttonLabel, action, options = {}) {
     if (!shouldRenderSettingsStorageActionButton(key)) {
       return "";
     }
@@ -98,6 +85,7 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
         class="${escapeHtml(buttonClass)}"
         type="button"
         data-oq-action="${escapeHtml(action)}"
+        ${options.ariaLabel ? `aria-label="${escapeHtml(options.ariaLabel)}"` : ""}
         ${busy || disabled ? "disabled" : ""}
       >
         ${escapeHtml(busy ? (options.busyLabel || buttonLabel) : buttonLabel)}
@@ -105,284 +93,166 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
     `;
   }
 
-  export function getSettingsTrendHistoryMetadata() {
-    return state.trendHistoryMetadata && typeof state.trendHistoryMetadata === "object"
-      ? state.trendHistoryMetadata
-      : {};
-  }
-
-  export function hasSettingsTrendHistoryMetadata() {
-    return Boolean(state.trendHistoryMetadataSignature);
-  }
-
-  export function hasSettingsEnergyHistoryMetadata() {
-    return Boolean(state.energyHistoryRaw || state.energyHistorySignature);
-  }
-
-  export function getSettingsStorageLoadingLabel(error) {
+  function getSettingsStorageLoadingLabel(error) {
     return error ? t("settingsStorage.loadingError") : t("settingsStorage.loadingBusy");
   }
 
-  export function getSettingsStorageStatOrFallback(key, fallback = "—") {
-    if (hasEntity(key)) {
-      return getSettingsStatValue(key);
-    }
-    const metadataValue = getSettingsStorageMetadataStat(key);
-    return metadataValue === null || metadataValue === undefined || metadataValue === "" ? fallback : metadataValue;
-  }
-
-  export function getSettingsStorageMetadataStat(key) {
-    const trendMetadata = getSettingsTrendHistoryMetadata();
-    if (key === "trendHistoryFlashAvailable") {
-      if (!hasSettingsTrendHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.trendHistoryMetadataError);
-      }
-      return trendMetadata.available || t("settingsStorage.liveOnly");
-    }
-    if (key === "trendHistoryFlashOldest") {
-      if (!hasSettingsTrendHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.trendHistoryMetadataError);
-      }
-      return trendMetadata.oldest || t("settingsStorage.noData");
-    }
-    if (key === "trendHistoryFlashNewest") {
-      if (!hasSettingsTrendHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.trendHistoryMetadataError);
-      }
-      return trendMetadata.newest || t("settingsStorage.noData");
-    }
-    if (key === "trendHistoryFlashLastFlush") {
-      if (!hasSettingsTrendHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.trendHistoryMetadataError);
-      }
-      return trendMetadata.lastFlush || t("settingsStorage.noData");
-    }
-    if (key === "trendHistoryFlashSize") {
-      if (!hasSettingsTrendHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.trendHistoryMetadataError);
-      }
-      return formatSettingsStorageKb(trendMetadata.sizeKb);
-    }
-    if (key === "trendHistoryFlashWrites") {
-      if (!hasSettingsTrendHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.trendHistoryMetadataError);
-      }
-      return formatSettingsStorageCount(trendMetadata.writes);
-    }
-    if (key === "trendHistoryFlashErases") {
-      return formatSettingsStorageCount(trendMetadata.eraseCount);
-    }
-    if (key === "trendHistoryFlashMaxEraseDuration") {
-      return `${formatSettingsStorageCount(trendMetadata.maxEraseDurationMs)} ms`;
-    }
-    if (key === "trendHistoryFlashMaxWriteDuration") {
-      return `${formatSettingsStorageCount(trendMetadata.maxWriteDurationMs)} ms`;
-    }
-    if (key === "trendHistoryFlashMaxFlushDuration") {
-      return `${formatSettingsStorageCount(trendMetadata.maxFlushDurationMs)} ms`;
-    }
-    if (key === "trendHistoryFlashMaxIndexUpdateDuration") {
-      return `${formatSettingsStorageCount(trendMetadata.maxIndexUpdateDurationMs)} ms`;
-    }
-    if (key === "trendHistoryFlashFailures") {
-      return formatSettingsStorageCount(Number(trendMetadata.eraseFailures || 0) + Number(trendMetadata.writeFailures || 0));
-    }
-
-    const energyMetadata = getSettingsEnergyHistoryMetadata();
-    const energyRaw = String(state.energyHistoryRaw || "");
-    const hasDayRetentionMetadata = energyRaw.includes("@day_retention|");
-    if (key === "lifetimeEnergyHistoryAvailable") {
-      if (!hasSettingsEnergyHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.energyHistoryError);
-      }
-      if (hasDayRetentionMetadata && !energyMetadata.dayPartitionAvailable) {
-        return t("settingsStorage.notAvailable");
-      }
-      return formatSettingsStorageDayCount(energyMetadata.storedDayCount, t("settingsStorage.noData"));
-    }
-    if (key === "lifetimeEnergyHistoryOldest") {
-      if (!hasSettingsEnergyHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.energyHistoryError);
-      }
-      return formatSettingsStorageDateKey(energyMetadata.oldestDateKey);
-    }
-    if (key === "lifetimeEnergyHistoryNewest") {
-      if (!hasSettingsEnergyHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.energyHistoryError);
-      }
-      return formatSettingsStorageDateKey(energyMetadata.newestDateKey);
-    }
-    if (key === "lifetimeEnergyHistoryLastWrite") {
-      if (!hasSettingsEnergyHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.energyHistoryError);
-      }
-      return formatSettingsStorageTimestamp(energyMetadata.dayLastWriteTimestampS);
-    }
-    if (key === "lifetimeEnergyHistorySize") {
-      if (!hasSettingsEnergyHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.energyHistoryError);
-      }
-      return formatSettingsStorageKb(energyMetadata.dayStorageKb);
-    }
-    if (key === "lifetimeEnergyHistoryWrites") {
-      if (!hasSettingsEnergyHistoryMetadata()) {
-        return getSettingsStorageLoadingLabel(state.energyHistoryError);
-      }
-      return formatSettingsStorageCount(energyMetadata.dayWriteCount);
-    }
-    return null;
-  }
-
-  export function formatSettingsStorageDayCount(value, fallback = null) {
-    const resolvedFallback = fallback ?? t("settingsStorage.noData");
-    const count = Number(value);
-    if (!Number.isFinite(count) || count <= 0) {
-      return resolvedFallback;
-    }
-    const rounded = Math.round(count);
-    return rounded === 1
-      ? t("settingsStorage.dayCountOne", { count: formatNumber(rounded, { maximumFractionDigits: 0 }) })
-      : t("settingsStorage.dayCountOther", { count: formatNumber(rounded, { maximumFractionDigits: 0 }) });
-  }
-
-  export function formatSettingsStorageEventCount(value, fallback = null) {
-    const resolvedFallback = fallback ?? t("settingsStorage.eventCountNone");
+  function formatSettingsStorageEventCount(value) {
     const count = Math.max(0, Math.round(Number(value) || 0));
-    if (count <= 0) {
-      return resolvedFallback;
-    }
+    if (!count) return t("settingsStorage.eventCountNone");
+    const formattedCount = formatNumber(count, { maximumFractionDigits: 0 });
     return count === 1
-      ? t("settingsStorage.eventCountOne", { count: formatNumber(count, { maximumFractionDigits: 0 }) })
-      : t("settingsStorage.eventCountOther", { count: formatNumber(count, { maximumFractionDigits: 0 }) });
+      ? t("settingsStorage.eventCountOne", { count: formattedCount })
+      : t("settingsStorage.eventCountOther", { count: formattedCount });
   }
 
-  export function getSettingsDecisionLogStorageMetadata() {
-    return state.decisionLogStorageMetadata && typeof state.decisionLogStorageMetadata === "object"
-      ? state.decisionLogStorageMetadata
-      : {};
-  }
-
-  export function formatSettingsStorageKb(value, fallback = "—") {
-    const amount = Number(value);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return fallback;
-    }
-    return `${Math.round(amount)} kB`;
-  }
-
-  export function formatSettingsStorageCount(value, fallback = "0") {
-    const count = Number(value);
-    if (!Number.isFinite(count) || count <= 0) {
-      return fallback;
-    }
-    return String(Math.round(count));
-  }
-
-  export function formatSettingsStorageDateKey(dateKey) {
-    const parsed = parseEnergyHistoryDateKey(dateKey);
-    if (!parsed) {
-      return t("settingsStorage.noData");
-    }
-    return formatDate(parsed.date, { day: "2-digit", month: "2-digit", year: "numeric" });
-  }
-
-  export function formatSettingsStorageTimestamp(seconds, fallback = null) {
-    const resolvedFallback = fallback ?? t("settingsStorage.noData");
-    const timestamp = Number(seconds);
-    if (!Number.isFinite(timestamp) || timestamp <= 0) {
-      return resolvedFallback;
-    }
-    const date = new Date(timestamp * 1000);
+  function formatStorageDateTime(date) {
     const day = formatDate(date, { day: "2-digit", month: "2-digit" });
     const time = formatTime(date, { hour: "2-digit", minute: "2-digit" });
     return `${day} ${time}`;
   }
 
-  export function getSettingsEnergyHistoryMetadata() {
-    return parseEnergyHistoryMetadata(state.energyHistoryRaw);
+  function formatStorageTimestamp(seconds) {
+    return Number.isFinite(seconds) && seconds > 0 ? formatStorageDateTime(new Date(seconds * 1000)) : "—";
   }
 
-  export function renderSettingsStorageTechnicalRow(row) {
-    const items = Array.isArray(row.items) ? row.items : [];
-    return `
-      <article class="oq-settings-storage-technical-row">
-        <div class="oq-settings-storage-technical-row-head">
-          <span>${escapeHtml(row.meta || "")}</span>
-          <strong>${escapeHtml(row.title)}</strong>
-          ${row.note ? `<em>${escapeHtml(row.note)}</em>` : ""}
-        </div>
-        <div class="oq-settings-storage-technical-metrics">
-          ${items.map((item) => `
-            <div>
-              <span>${escapeHtml(item.label)}</span>
-              <strong>${escapeHtml(item.value)}</strong>
-            </div>
-          `).join("")}
-        </div>
-      </article>
-    `;
+  function formatLegacyStorageTimestamp(value) {
+    // Older firmware reports a local day and time without a year.
+    const match = /^(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(value ?? "");
+    if (!match) return "—";
+    const [, day, month, hour, minute] = match.map(Number);
+    const parsed = parseEnergyHistoryDateKey(2020 * 10000 + month * 100 + day);
+    if (!parsed || hour > 23 || minute > 59) return "—";
+    parsed.date.setHours(hour, minute);
+    return formatStorageDateTime(parsed.date);
   }
 
-  export function renderSettingsStorageTechnicalDetails(rows) {
-    const visibleRows = rows.filter(Boolean);
-    if (!visibleRows.length) {
-      return "";
+  function getDiagnosisStorageLabel() {
+    const value = hasEntity("trendHistoryFlashAvailable")
+      ? getSettingsStatValue("trendHistoryFlashAvailable")
+      : state.trendHistoryMetadataSignature
+        ? state.trendHistoryMetadata?.available || t("settingsStorage.liveOnly")
+        : getSettingsStorageLoadingLabel(state.trendHistoryMetadataError);
+    if (/^Opgeslagen in flash: leeg$/.test(value)) {
+      return t("settingsStorage.eventCountNone");
     }
+    const match = value.match(/^Opgeslagen in flash: (\d+(?:[.,]\d+)?) (dagen|uur|min)$/);
+    if (!match) {
+      return formatSettingsStoredDaysLabel(value);
+    }
+    const duration = Number(match[1].replace(",", "."));
+    const count = formatNumber(duration, { maximumFractionDigits: 1 });
+    if (match[2] === "uur") return t("settingsStorage.durationHours", { count });
+    if (match[2] === "min") return t("settingsStorage.durationMinutes", { count });
+    return duration === 1 ? t("settingsStorage.storedDaysOne", { count }) : t("settingsStorage.storedDaysOther", { count });
+  }
 
-    return `
-      <details class="oq-settings-storage-technical"${state.settingsStorageDetailsOpen ? " open" : ""}>
-        <summary data-oq-action="toggle-storage-technical-details">
-          <span>
-            <strong>${escapeHtml(t("settingsStorage.technicalTitle"))}</strong>
-            <em>${escapeHtml(t("settingsStorage.technicalCopy"))}</em>
-          </span>
-          <span class="oq-settings-storage-technical-summary">${escapeHtml(visibleRows.map((row) => `${row.shortLabel}: ${row.primary}`).join(" · "))}</span>
-        </summary>
-        <div class="oq-settings-storage-technical-list">
-          ${visibleRows.map(renderSettingsStorageTechnicalRow).join("")}
-        </div>
-      </details>
-    `;
+  function getDecisionStorageLabel(metadata) {
+    if (!state.decisionLogStorageMetadataSignature) {
+      return getSettingsStorageLoadingLabel(state.decisionLogStorageMetadataError);
+    }
+    if (!metadata.available) return t("settingsStorage.notAvailable");
+    return formatSettingsStorageEventCount(metadata.storedEvents);
+  }
+
+  function getEnergyStorageLabel(metadata) {
+    if (metadata.storedDayCount > 0) return formatStorageDays(metadata.storedDayCount);
+    const legacy = hasEntity("lifetimeEnergyHistoryAvailable") ? getSettingsStatValue("lifetimeEnergyHistoryAvailable") : "";
+    if (/^\d/.test(legacy)) return formatSettingsStoredDaysLabel(legacy);
+    if (metadata.hourStoredDayCount > 0) {
+      return t("settingsStorage.storedHourDays", { days: formatStorageDays(metadata.hourStoredDayCount) });
+    }
+    if (/^Niet beschikbaar$/.test(legacy) ||
+        (String(state.energyHistoryRaw).includes("@day_retention|") && !metadata.dayPartitionAvailable)) {
+      return t("settingsStorage.notAvailable");
+    }
+    if (state.energyHistoryRaw || state.energyHistorySignature || /^Geen data$/.test(legacy)) {
+      return t("settingsStorage.eventCountNone");
+    }
+    return legacy || getSettingsStorageLoadingLabel(state.energyHistoryError);
+  }
+
+  function getStorageSection(page) {
+    if (page === "diagnosis" && hasEntity("trendHistoryEnabled")) {
+      const recording = isEntityActive("trendHistoryEnabled");
+      const saving = recording && isEntityActive("trendHistoryFlashEnabled");
+      return {
+        title: t("settingsStorage.pageDiagnosisTitle"),
+        status: getDiagnosisStorageLabel(),
+        lastStored: formatLegacyStorageTimestamp(state.trendHistoryMetadata?.lastFlush ||
+          getSettingsStatValue("trendHistoryFlashLastFlush")),
+        detail: saving ? t("settingsStorage.metricKept") : t("settingsStorage.storagePaused"),
+      };
+    }
+    if (page === "decision-log" && hasEntity("decisionLogHistoryEnabled")) {
+      const metadata = state.decisionLogStorageMetadata ?? {};
+      const retentionDays = formatNumber(metadata.retentionDays || 7);
+      return {
+        title: t("settingsStorage.pageLogTitle"),
+        status: getDecisionStorageLabel(metadata),
+        lastStored: state.decisionLogStorageMetadataSignature ? formatStorageTimestamp(metadata.lastFlushEpochS) : "—",
+        retentionDays,
+        detail: isEntityActive("decisionLogHistoryEnabled")
+          ? t("settingsStorage.metricLogMax", { days: retentionDays })
+          : t("settingsStorage.storagePaused"),
+      };
+    }
+    if (page === "energy" && hasEntity("lifetimeEnergyHistoryEnabled")) {
+      const metadata = parseEnergyHistoryMetadata(state.energyHistoryRaw);
+      const lastStored = Math.max(metadata.dayLastWriteTimestampS, metadata.hourLastWriteTimestampS);
+      return {
+        title: t("settingsStorage.pageEnergyTitle"),
+        status: getEnergyStorageLabel(metadata),
+        lastStored: lastStored ? formatStorageTimestamp(lastStored)
+          : formatLegacyStorageTimestamp(getSettingsStatValue("lifetimeEnergyHistoryLastWrite")),
+        detail: isEntityActive("lifetimeEnergyHistoryEnabled") ? t("settingsStorage.metricKept") : t("settingsStorage.dailyStoragePaused"),
+      };
+    }
+    if (page === "learning-data") return getLearningStorageSummary();
+    if (page === "measurement-archive") return getMeasurementArchiveStorageSummary();
+    return null;
+  }
+
+  function renderStorageRowContent({ title, status, detail }) {
+    return `<strong>${escapeHtml(title)}</strong>
+      <span class="oq-settings-storage-status">
+        <strong>${escapeHtml(status)}</strong>${detail ? `<span>${escapeHtml(detail)}</span>` : ""}
+      </span>`;
+  }
+
+  function getLearningStorageSummary() {
+    if (!hasEntity("houseLearningEnabled")) return null;
+    const enabled = getEntityValue("houseLearningEnabled");
+    const status = enabled === true ? t("settingsStorage.learningOn")
+      : enabled === false ? t("settingsStorage.learningOff") : t("settingsStorage.loadingBusy");
+    return {
+      title: t("houseLearning.export.label"),
+      status,
+      detail: t("settingsStorage.learningDataDetail"),
+    };
+  }
+
+  function renderStorageRows({ includeLearning = false } = {}) {
+    const pages = ["diagnosis", "decision-log", "energy"];
+    if (includeLearning) pages.push("learning-data", "measurement-archive");
+    const items = pages.map((page) => {
+      const section = getStorageSection(page);
+      if (!section) return "";
+      return `<li><button class="oq-settings-storage-link" type="button" aria-haspopup="dialog" data-oq-action="open-storage-${page}">
+        ${renderStorageRowContent(section)}
+      </button></li>`;
+    });
+    return items.some(Boolean) ? `<ul class="oq-settings-storage-list">${items.join("")}</ul>` : "";
   }
 
   export function renderSettingsTrendSection() {
-    if (!hasEntity("trendHistoryEnabled") && !hasEntity("decisionLogHistoryEnabled") && !hasEntity("lifetimeEnergyHistoryEnabled")) {
-      return "";
-    }
-
-    const trendHistoryEnabled = isEntityActive("trendHistoryEnabled");
-    const trendHistoryFlashEnabled = trendHistoryEnabled && isEntityActive("trendHistoryFlashEnabled");
-    const lifetimeEnergyHistoryAvailable = hasEntity("lifetimeEnergyHistoryEnabled");
-    const lifetimeEnergyHistoryEnabled = lifetimeEnergyHistoryAvailable && isEntityActive("lifetimeEnergyHistoryEnabled");
-    const decisionLogHistoryAvailable = hasEntity("decisionLogHistoryEnabled");
-    const decisionLogHistoryEnabled = decisionLogHistoryAvailable && isEntityActive("decisionLogHistoryEnabled");
-    const decisionMetadata = getSettingsDecisionLogStorageMetadata();
-    const trendAvailableValue = trendHistoryFlashEnabled
-      ? getSettingsStorageStatOrFallback("trendHistoryFlashAvailable", t("settingsStorage.liveOnly"))
-      : t("settingsStorage.liveOnly");
-    const lifetimeAvailableValue = lifetimeEnergyHistoryAvailable
-      ? formatSettingsStoredDaysLabel(getSettingsStorageStatOrFallback("lifetimeEnergyHistoryAvailable", t("settingsStorage.noData")))
-      : t("settingsStorage.noData");
+    const rows = renderStorageRows({ includeLearning: true });
+    if (!rows) return "";
     return renderSettingsSection(
       t("settingsStorage.sectionGroup"),
       t("settingsStorage.sectionTitle"),
       t("settingsStorage.sectionCopy"),
-      `
-        <article class="oq-settings-storage-summary">
-          <div class="oq-settings-storage-summary-copy">
-            <h3>${escapeHtml(t("settingsStorage.summaryTitle"))}</h3>
-            <p>${escapeHtml(t("settingsStorage.summaryCopy"))}</p>
-          </div>
-          <div class="oq-settings-storage-summary-metrics" aria-label="${escapeHtml(t("settingsStorage.summaryStatusLabel"))}">
-            ${hasEntity("trendHistoryEnabled") ? renderSettingsStorageSummaryMetric(t("settingsStorage.metricDiagnosis"), trendHistoryFlashEnabled ? trendAvailableValue : (trendHistoryEnabled ? t("settingsStorage.liveOnly") : t("settingsStorage.offValue")), trendHistoryFlashEnabled ? t("settingsStorage.metricKept") : t("settingsStorage.metricTemporary"), trendHistoryEnabled) : ""}
-            ${decisionLogHistoryAvailable ? renderSettingsStorageSummaryMetric(t("settingsStorage.metricLog"), decisionLogHistoryEnabled ? formatSettingsStorageEventCount(decisionMetadata.storedEvents) : t("settingsStorage.metricLogLive"), decisionLogHistoryEnabled ? t("settingsStorage.metricLogMax") : t("settingsStorage.metricTemporary"), decisionLogHistoryEnabled) : ""}
-            ${lifetimeEnergyHistoryAvailable ? renderSettingsStorageSummaryMetric(t("settingsStorage.metricEnergy"), lifetimeAvailableValue, lifetimeEnergyHistoryEnabled ? t("settingsStorage.metricKept") : t("settingsStorage.offValue"), lifetimeEnergyHistoryEnabled) : ""}
-          </div>
-          <button class="oq-helper-button oq-helper-button--ghost oq-settings-storage-summary-action" type="button" data-oq-action="open-history-storage-modal">
-            ${escapeHtml(t("settingsStorage.manageAction"))}
-          </button>
-        </article>
-      `,
+      rows,
     );
   }
 
@@ -415,6 +285,7 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
 
     const hasFile = Boolean(state.energyHistoryImportFileName);
     const hasRecords = dailyCount > 0 || hourDayCount > 0;
+    const clearPending = state.busyAction === "lifetimeEnergyHistoryClear";
     const progress = Number(state.energyHistoryImportProgressPercent || 0);
     const importLabel = state.energyHistoryImportBusy
       ? progress > 0 ? t("settingsStorage.importBusyProgress", { progress }) : t("settingsStorage.importBusy")
@@ -439,21 +310,21 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
             <div class="oq-settings-storage-import-file">
               <strong>${escapeHtml(state.energyHistoryImportFileName)}</strong>
               ${recordParts.length ? `<p>${escapeHtml(recordParts.join(" · "))}</p>` : ""}
-              ${state.energyHistoryImportNotice ? `<p class="oq-settings-storage-import-notice">${escapeHtml(state.energyHistoryImportNotice)}</p>` : ""}
-              ${state.energyHistoryImportError ? `<p class="oq-settings-storage-import-error">${escapeHtml(state.energyHistoryImportError)}</p>` : ""}
+              ${state.energyHistoryImportNotice ? `<p class="oq-settings-storage-import-notice" role="status">${escapeHtml(state.energyHistoryImportNotice)}</p>` : ""}
+              ${state.energyHistoryImportError ? `<p class="oq-settings-storage-import-error" role="alert">${escapeHtml(state.energyHistoryImportError)}</p>` : ""}
             </div>
             <div class="oq-settings-storage-import-actions">
               <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="clear-energy-history-import-file" ${state.energyHistoryImportBusy ? "disabled" : ""}>
                 ${escapeHtml(t("settingsStorage.importClear"))}
               </button>
-              <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="import-energy-history-file" ${state.energyHistoryImportBusy || !hasRecords ? "disabled" : ""}>
+              <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="import-energy-history-file" ${state.energyHistoryImportBusy || clearPending || !hasRecords ? "disabled" : ""}>
                 ${escapeHtml(importLabel)}
               </button>
             </div>
           </div>
         ` : `
-          ${state.energyHistoryImportNotice ? `<p class="oq-settings-storage-import-notice">${escapeHtml(state.energyHistoryImportNotice)}</p>` : ""}
-          ${state.energyHistoryImportError ? `<p class="oq-settings-storage-import-error">${escapeHtml(state.energyHistoryImportError)}</p>` : ""}
+          ${state.energyHistoryImportNotice ? `<p class="oq-settings-storage-import-notice" role="status">${escapeHtml(state.energyHistoryImportNotice)}</p>` : ""}
+          ${state.energyHistoryImportError ? `<p class="oq-settings-storage-import-error" role="alert">${escapeHtml(state.energyHistoryImportError)}</p>` : ""}
         `}
       </div>
     `;
@@ -470,6 +341,7 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
         ${escapeHtml(option.labelKey ? t(option.labelKey) : option.label)}
       </option>
     `).join("");
+    const exportDisabled = state.energyHistoryExportBusy || state.busyAction === "lifetimeEnergyHistoryClear";
     const exportLabel = state.energyHistoryExportBusy ? t("settingsStorage.exportBusy") : t("settingsStorage.exportAction");
 
     return `
@@ -480,183 +352,160 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
             <p>${escapeHtml(t("settingsStorage.exportCopy"))}</p>
           </div>
           <div class="oq-settings-storage-export-controls">
-            <select class="oq-helper-select oq-settings-storage-export-select" data-oq-energy-history-export-mode="true" ${state.energyHistoryExportBusy ? "disabled" : ""}>
+            <select class="oq-helper-select oq-settings-storage-export-select" aria-label="${escapeHtml(t("settingsStorage.exportScope"))}" data-oq-energy-history-export-mode="true" ${exportDisabled ? "disabled" : ""}>
               ${options}
             </select>
-            <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="export-energy-history" ${state.energyHistoryExportBusy ? "disabled" : ""}>
+            <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="export-energy-history" ${exportDisabled ? "disabled" : ""}>
               ${escapeHtml(exportLabel)}
             </button>
           </div>
         </div>
-        ${state.energyHistoryExportNotice ? `<p class="oq-settings-storage-import-notice">${escapeHtml(state.energyHistoryExportNotice)}</p>` : ""}
-        ${state.energyHistoryExportError ? `<p class="oq-settings-storage-import-error">${escapeHtml(state.energyHistoryExportError)}</p>` : ""}
+        ${state.energyHistoryExportNotice ? `<p class="oq-settings-storage-import-notice" role="status">${escapeHtml(state.energyHistoryExportNotice)}</p>` : ""}
+        ${state.energyHistoryExportError ? `<p class="oq-settings-storage-import-error" role="alert">${escapeHtml(state.energyHistoryExportError)}</p>` : ""}
       </div>
     `;
   }
 
+  function renderStorageGroup(title, contents) {
+    return contents ? `<section class="oq-settings-storage-group"><h3>${escapeHtml(title)}</h3>${contents}</section>` : "";
+  }
+
+  function renderStorageFileActions() {
+    const importer = renderSettingsEnergyHistoryImportPanel();
+    if (!importer) return "";
+    return `<details class="oq-settings-storage-files"${state.settingsStorageFilesOpen ? " open" : ""}>
+      <summary data-oq-action="toggle-storage-files">${escapeHtml(t("settingsStorage.transferTitle"))}</summary>
+      <div class="oq-settings-storage-file-body">${importer}${renderSettingsEnergyHistoryExportPanel()}</div>
+    </details>`;
+  }
+
+  function renderStorageSaveAction(key, action, enabled, copy = t("settingsStorage.extraSaveCopy"), label = t("settingsStorage.flushNowAction")) {
+    return renderStorageRow(t("settingsStorage.extraSave"), copy,
+      renderSettingsStorageActionButton(key, label, action, {
+        disabled: !enabled,
+        busyLabel: t("settingsStorage.flushingBusy"),
+      }));
+  }
+
+  function renderStorageClearAction(key, action, enabled, copy, ariaLabel) {
+    if (!hasEntity(key)) return "";
+    return renderStorageRow(t("settingsStorage.clearHistoryAction"), copy,
+      renderSettingsStorageActionButton(key, t("settingsStorage.clearButton"), action, {
+        disabled: !enabled,
+        buttonClass: "oq-helper-button oq-helper-button--ghost oq-settings-storage-clear",
+        ariaLabel,
+        busyLabel: t("settingsStorage.clearingBusy"),
+      }));
+  }
+
+  function renderStorageDetailsAction(target, title, copy) {
+    const link = `<a class="oq-helper-button oq-helper-button--ghost oq-settings-storage-details-link"
+      href="${escapeHtml(getLearningPanelHref("diagnostics"))}" data-oq-action="select-learning-panel"
+      data-learning-panel="diagnostics" data-learning-target="${target}">${escapeHtml(t("settingsStorage.openLearningDetails"))}</a>`;
+    return renderStorageRow(title, copy, link);
+  }
+
+  function renderStorageStatistics(section, page) {
+    if (!section) return "";
+    let rows = [[t("settingsStorage.savedArchive"), section.status], [t("settingsStorage.lastStored"), section.lastStored]];
+    if (page === "learning-data") {
+      rows = [[t("settingsStorage.storageStatus"), section.status], [t("settingsStorage.learningContents"), section.detail]];
+    } else if (page === "measurement-archive") {
+      rows = section.period
+        ? [[t("settingsStorage.savedArchive"), section.status], [t("measurementArchive.periodLabel"), section.period]]
+        : [[t(section.detail ? "settingsStorage.savedArchive" : "settingsStorage.storageStatus"), section.status],
+          [t("settingsStorage.storageStatus"), section.detail]];
+    }
+    const metrics = rows.filter(([, value]) => value);
+    return `<dl class="oq-settings-storage-current${metrics.length === 1 ? " oq-settings-storage-current--single" : ""}">
+      ${metrics.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}
+    </dl>`;
+  }
+
   export function renderSettingsHistoryStorageModal() {
-    const page = ["diagnosis", "decision-log", "energy"].includes(state.settingsStoragePage)
-      ? state.settingsStoragePage
-      : "overview";
-    const trendHistoryEnabled = hasEntity("trendHistoryEnabled") && isEntityActive("trendHistoryEnabled");
-    const trendHistoryFlashEnabled = trendHistoryEnabled && hasEntity("trendHistoryFlashEnabled") && isEntityActive("trendHistoryFlashEnabled");
-    const decisionLogHistoryAvailable = hasEntity("decisionLogHistoryEnabled");
-    const decisionLogHistoryEnabled = decisionLogHistoryAvailable && isEntityActive("decisionLogHistoryEnabled");
-    const decisionMetadata = getSettingsDecisionLogStorageMetadata();
-    const decisionEventsLabel = formatSettingsStorageEventCount(decisionMetadata.storedEvents);
-    const lifetimeEnergyHistoryAvailable = hasEntity("lifetimeEnergyHistoryEnabled");
-    const lifetimeEnergyHistoryEnabled = lifetimeEnergyHistoryAvailable && isEntityActive("lifetimeEnergyHistoryEnabled");
-    const lifetimeAvailableLabel = lifetimeEnergyHistoryAvailable
-      ? getSettingsStorageStatOrFallback("lifetimeEnergyHistoryAvailable", t("settingsStorage.noData"))
-      : t("settingsStorage.noData");
-    const lifetimeAvailableDaysLabel = formatSettingsStoredDaysLabel(lifetimeAvailableLabel);
-    const canClearLifetime = hasEntity("lifetimeEnergyHistoryClear") && ![t("settingsStorage.noData"), "—"].includes(lifetimeAvailableLabel);
-    const canFlushTrend = trendHistoryEnabled && hasEntity("trendHistoryFlush");
-    const canFlushDecision = decisionLogHistoryEnabled && hasEntity("decisionLogHistoryFlush");
-    const canCaptureLifetime = hasEntity("lifetimeEnergyHistoryCapture");
-    const energyMetadata = getSettingsEnergyHistoryMetadata();
-    const hasHourMetadata = String(state.energyHistoryRaw || "").includes("@hour_retention|");
-    const hourFlashUnavailable = hasHourMetadata && !energyMetadata.hourPartitionAvailable;
-    const hourStoredLabel = hasHourMetadata
-      ? hourFlashUnavailable ? t("settingsStorage.liveOnly") : formatSettingsStorageDayCount(energyMetadata.hourStoredDayCount, t("settingsStorage.noHourData"))
-      : t("settingsStorage.loadingBusy");
-    const hourStorageLabel = hasHourMetadata && !hourFlashUnavailable ? formatSettingsStorageKb(energyMetadata.hourStorageKb) : "—";
-    const hourWriteLabel = hasHourMetadata && !hourFlashUnavailable ? formatSettingsStorageCount(energyMetadata.hourWriteCount) : "—";
-    const hourLastWriteLabel = hasHourMetadata && !hourFlashUnavailable ? formatSettingsStorageTimestamp(energyMetadata.hourLastWriteTimestampS) : t("settingsStorage.noData");
+    const currentPage = state.settingsStoragePage;
+    const page = ["diagnosis", "decision-log", "energy", "learning-data", "measurement-archive"].includes(currentPage)
+      ? currentPage : "overview";
+    const section = getStorageSection(page);
+    const overview = page === "overview";
+    const back = !overview && (state.settingsStorageHasOverview || state.settingsStorageImportLink)
+      ? `<button class="oq-settings-storage-back" type="button" data-oq-action="back-storage-overview"><span aria-hidden="true">←</span> ${escapeHtml(t("settingsStorage.backOverview"))}</button>`
+      : "";
+    const status = renderStorageStatistics(section, page);
+    let settings = "";
+    let actions = "";
 
-    const backButton = page === "overview" ? "" : `
-      <button class="oq-settings-storage-back" type="button" data-oq-action="back-storage-overview">
-        <span aria-hidden="true">←</span> ${escapeHtml(t("settingsStorage.backOverview"))}
-      </button>`;
-    const renderHubItem = (action, eyebrow, title, summary, status, enabled) => `
-      <button class="oq-settings-storage-hub-item${enabled ? " is-on" : ""}" type="button" data-oq-action="${escapeHtml(action)}">
-        <span class="oq-settings-storage-hub-copy">
-          <span>${escapeHtml(eyebrow)}</span>
-          <strong>${escapeHtml(title)}</strong>
-          <em>${escapeHtml(summary)}</em>
-        </span>
-        <span class="oq-settings-storage-hub-status">
-          <strong>${escapeHtml(status)}</strong>
-          <span aria-hidden="true">›</span>
-        </span>
-      </button>`;
-
-    const diagnosisDetails = {
-      title: t("settingsStorage.diagTitle"),
-      meta: t("settingsStorage.diagMeta"),
-      shortLabel: t("settingsStorage.diagShort"),
-      primary: getSettingsStorageStatOrFallback("trendHistoryFlashAvailable", t("settingsStorage.liveOnly")),
-      note: t("settingsStorage.diagNote", { value: getSettingsStorageStatOrFallback("trendHistoryFlashNewest", t("settingsStorage.noData")) }),
-      items: [
-        { label: t("settingsStorage.diagPeriod"), value: getSettingsStorageStatOrFallback("trendHistoryFlashAvailable", t("settingsStorage.liveOnly")) },
-        { label: t("settingsStorage.diagSpace"), value: getSettingsStorageStatOrFallback("trendHistoryFlashSize") },
-        { label: t("settingsStorage.diagActions"), value: getSettingsStorageStatOrFallback("trendHistoryFlashWrites", "0") },
-        { label: t("settingsStorage.diagLongestFlush"), value: getSettingsStorageStatOrFallback("trendHistoryFlashMaxFlushDuration", "0 ms") },
-        { label: t("settingsStorage.diagErases"), value: getSettingsStorageStatOrFallback("trendHistoryFlashErases", "0") },
-        { label: t("settingsStorage.diagLongestErase"), value: getSettingsStorageStatOrFallback("trendHistoryFlashMaxEraseDuration", "0 ms") },
-        { label: t("settingsStorage.diagLongestWrite"), value: getSettingsStorageStatOrFallback("trendHistoryFlashMaxWriteDuration", "0 ms") },
-        { label: t("settingsStorage.diagLongestIndex"), value: getSettingsStorageStatOrFallback("trendHistoryFlashMaxIndexUpdateDuration", "0 ms") },
-        { label: t("settingsStorage.diagFlashErrors"), value: getSettingsStorageStatOrFallback("trendHistoryFlashFailures", "0") },
-        { label: t("settingsStorage.diagLastStored"), value: getSettingsStorageStatOrFallback("trendHistoryFlashLastFlush", t("settingsStorage.noData")) },
-      ],
-    };
-    const decisionDetails = {
-      title: t("settingsStorage.logTitle"),
-      meta: t("settingsStorage.diagMeta"),
-      shortLabel: t("settingsStorage.logShort"),
-      primary: decisionLogHistoryEnabled ? decisionEventsLabel : t("settingsStorage.logLive"),
-      note: decisionMetadata.lastFlushEpochS ? t("settingsStorage.logLastStored", { value: formatSettingsStorageTimestamp(decisionMetadata.lastFlushEpochS) }) : t("settingsStorage.logNeverStored"),
-      items: [
-        { label: t("settingsStorage.logCount"), value: formatSettingsStorageCount(decisionMetadata.storedEvents) },
-        { label: t("settingsStorage.logSpace"), value: formatSettingsStorageKb(Number(decisionMetadata.storageBytes || 0) / 1024) },
-        { label: t("settingsStorage.logWrites"), value: formatSettingsStorageCount(decisionMetadata.writeCount) },
-        { label: t("settingsStorage.logLastWrite"), value: formatSettingsStorageTimestamp(decisionMetadata.lastFlushEpochS) },
-      ],
-    };
-    const energyDetails = [
-      {
-        title: t("settingsStorage.dayTitle"),
-        meta: t("settingsStorage.diagMeta"),
-        shortLabel: t("settingsStorage.dayShort"),
-        primary: lifetimeAvailableDaysLabel,
-        note: t("settingsStorage.dayRange", { oldest: getSettingsStorageStatOrFallback("lifetimeEnergyHistoryOldest", t("settingsStorage.noData")), newest: getSettingsStorageStatOrFallback("lifetimeEnergyHistoryNewest", t("settingsStorage.noData")) }),
-        items: [
-          { label: t("settingsStorage.dayKept"), value: lifetimeAvailableDaysLabel },
-          { label: t("settingsStorage.diagSpace"), value: getSettingsStorageStatOrFallback("lifetimeEnergyHistorySize") },
-          { label: t("settingsStorage.diagActions"), value: getSettingsStorageStatOrFallback("lifetimeEnergyHistoryWrites", "0") },
-          { label: t("settingsStorage.diagLastStored"), value: getSettingsStorageStatOrFallback("lifetimeEnergyHistoryLastWrite", t("settingsStorage.noData")) },
-        ],
-      },
-      hasEntity("lifetimeEnergyHourRetention") ? {
-        title: t("settingsStorage.hourTitle"),
-        meta: t("settingsStorage.diagMeta"),
-        shortLabel: t("settingsStorage.hourShort"),
-        primary: hourStoredLabel,
-        note: t("settingsStorage.hourNote"),
-        items: [
-          { label: t("settingsStorage.dayKept"), value: hourStoredLabel },
-          { label: t("settingsStorage.diagSpace"), value: hourStorageLabel },
-          { label: t("settingsStorage.diagActions"), value: hourWriteLabel },
-          { label: t("settingsStorage.diagLastStored"), value: hourLastWriteLabel },
-        ],
-      } : null,
-    ];
-
-    let title = t("settingsStorage.hubTitle");
-    let copy = t("settingsStorage.hubCopy");
-    let body = `
-      <div class="oq-settings-storage-hub">
-        ${renderHubItem("open-storage-diagnosis", t("settingsStorage.hubDiagEyebrow"), t("settingsStorage.hubDiagTitle"), t("settingsStorage.hubDiagCopy"), trendHistoryFlashEnabled ? getSettingsStorageStatOrFallback("trendHistoryFlashAvailable", t("settingsStorage.hubDiagActive")) : (trendHistoryEnabled ? t("settingsStorage.liveOnly") : t("settingsStorage.offValue")), trendHistoryEnabled)}
-        ${decisionLogHistoryAvailable ? renderHubItem("open-storage-decision-log", t("settingsStorage.hubLogEyebrow"), t("settingsStorage.hubLogTitle"), t("settingsStorage.hubLogCopy"), decisionLogHistoryEnabled ? t("settingsStorage.hubLogEnabled", { events: decisionEventsLabel }) : t("settingsStorage.logLive"), decisionLogHistoryEnabled) : ""}
-        ${lifetimeEnergyHistoryAvailable ? renderHubItem("open-storage-energy", t("settingsStorage.hubEnergyEyebrow"), t("settingsStorage.hubEnergyTitle"), t("settingsStorage.hubEnergyCopy"), lifetimeEnergyHistoryEnabled ? lifetimeAvailableDaysLabel : t("settingsStorage.offValue"), lifetimeEnergyHistoryEnabled) : ""}
-      </div>
-      <p class="oq-settings-storage-footnote"><strong>${escapeHtml(t("settingsStorage.hubFootnote"))}</strong> ${escapeHtml(t("settingsStorage.hubFootnoteCopy"))}</p>`;
-
-    if (page === "diagnosis") {
-      title = t("settingsStorage.pageDiagnosisTitle");
-      copy = t("settingsStorage.pageDiagnosisCopy");
-      body = `${backButton}<section class="oq-settings-storage-domain oq-settings-storage-domain--single">
-        <div class="oq-settings-storage-domain-rows">
-          ${renderSettingsStorageSwitchRow("trendHistoryEnabled", t("settingsStorage.rowRecentData"), t("settingsStorage.rowRecentDataCopy"), t("settingsStorage.rowRecentOn"), t("settingsStorage.rowRecentOff"), t("settingsStorage.rowRecentMeta"))}
-          ${renderSettingsStorageSwitchRow("trendHistoryFlashEnabled", t("settingsStorage.rowFlashData"), t("settingsStorage.rowFlashDataCopy"), t("settingsStorage.rowFlashOn"), t("settingsStorage.rowFlashOff"), t("settingsStorage.rowFlashMeta"))}
-          ${canFlushTrend ? `<div class="oq-settings-storage-inline-action"><div><h4>${escapeHtml(t("settingsStorage.flushNowTitle"))}</h4><p>${escapeHtml(t("settingsStorage.flushNowCopy"))}</p></div>${renderSettingsStorageActionButton("trendHistoryFlush", t("settingsStorage.flushNowAction"), "flush-trend-history", { disabled: !trendHistoryFlashEnabled, busyLabel: t("settingsStorage.flushingBusy") })}</div>` : ""}
-        </div>
-      </section>${renderSettingsStorageTechnicalDetails([diagnosisDetails])}`;
-    } else if (page === "decision-log") {
-      title = t("settingsStorage.pageLogTitle");
-      copy = t("settingsStorage.pageLogCopy");
-      body = `${backButton}<section class="oq-settings-storage-domain oq-settings-storage-domain--single">
-        <div class="oq-settings-storage-domain-rows">
-          ${renderSettingsStorageSwitchRow("decisionLogHistoryEnabled", t("settingsStorage.rowLogKeep"), t("settingsStorage.rowLogKeepCopy"), t("settingsStorage.rowLogOn"), t("settingsStorage.rowLogOff"), t("settingsStorage.rowFlashMeta"))}
-          ${canFlushDecision ? `<div class="oq-settings-storage-inline-action"><div><h4>${escapeHtml(t("settingsStorage.flushLogTitle"))}</h4><p>${escapeHtml(t("settingsStorage.flushLogCopy"))}</p></div>${renderSettingsStorageActionButton("decisionLogHistoryFlush", t("settingsStorage.flushNowAction"), "flush-decision-log-history", { disabled: !decisionLogHistoryEnabled, busyLabel: t("settingsStorage.flushingBusy") })}</div>` : ""}
-        </div>
-      </section>${renderSettingsStorageTechnicalDetails([decisionDetails])}
-      ${hasEntity("decisionLogHistoryClear") ? `<details class="oq-settings-storage-advanced"${state.settingsStorageAdvancedOpen ? " open" : ""}><summary data-oq-action="toggle-storage-advanced">${escapeHtml(t("settingsStorage.advancedTitle"))}</summary><div class="oq-settings-storage-inline-action oq-settings-storage-inline-action--danger"><div><h4>${escapeHtml(t("settingsStorage.clearLogTitle"))}</h4><p>${escapeHtml(t("settingsStorage.clearLogCopy"))}</p></div>${renderSettingsStorageActionButton("decisionLogHistoryClear", t("settingsStorage.clearHistoryAction"), "clear-decision-log-history", { disabled: Number(decisionMetadata.storedEvents || 0) <= 0, buttonClass: "oq-helper-button oq-helper-button--warning", busyLabel: t("settingsStorage.clearingBusy") })}</div></details>` : ""}`;
+    if (section && page === "diagnosis") {
+      settings = [
+        renderSettingsStorageSwitchRow("trendHistoryEnabled", t("settingsStorage.rowRecentData"), t("settingsStorage.rowRecentDataCopy")),
+        renderSettingsStorageSwitchRow("trendHistoryFlashEnabled", t("settingsStorage.rowFlashData"), t("settingsStorage.rowFlashDataCopy")),
+      ].join("");
+      const saving = isEntityActive("trendHistoryEnabled") && isEntityActive("trendHistoryFlashEnabled");
+      actions = renderStorageSaveAction("trendHistoryFlush", "flush-trend-history", saving);
+    } else if (section && page === "decision-log") {
+      settings = renderSettingsStorageSwitchRow("decisionLogHistoryEnabled", t("settingsStorage.rowLogKeep"),
+        t("settingsStorage.rowLogKeepCopy", { days: section.retentionDays }));
+      actions = [
+        renderStorageSaveAction("decisionLogHistoryFlush", "flush-decision-log-history", isEntityActive("decisionLogHistoryEnabled")),
+        renderStorageClearAction("decisionLogHistoryClear", "clear-decision-log-history", canClearDecisionLogHistory(),
+          t("settingsStorage.clearLogCopy"), t("settingsStorage.clearLogButtonLabel")),
+      ].join("");
     } else if (page === "energy") {
-      title = t("settingsStorage.pageEnergyTitle");
-      copy = t("settingsStorage.pageEnergyCopy");
-      body = `${backButton}<section class="oq-settings-storage-domain oq-settings-storage-domain--single">
-        <div class="oq-settings-storage-domain-rows">
-          ${renderSettingsStorageSwitchRow("lifetimeEnergyHistoryEnabled", t("settingsStorage.rowDayKeep"), t("settingsStorage.rowDayKeepCopy"), t("settingsStorage.rowDayOn"), t("settingsStorage.rowDayOff"), t("settingsStorage.rowFlashMeta"))}
-          ${renderSettingsStorageSelectRow("lifetimeEnergyHourRetention", t("settingsStorage.rowHourKeep"), t("settingsStorage.rowHourKeepCopy"), t("settingsStorage.rowHourMeta"))}
-          ${canCaptureLifetime ? `<div class="oq-settings-storage-inline-action"><div><h4>${escapeHtml(t("settingsStorage.captureTodayTitle"))}</h4><p>${escapeHtml(t("settingsStorage.captureTodayCopy"))}</p></div>${renderSettingsStorageActionButton("lifetimeEnergyHistoryCapture", t("settingsStorage.captureTodayAction"), "save-lifetime-energy-history", { disabled: !lifetimeEnergyHistoryEnabled, busyLabel: t("settingsStorage.flushingBusy") })}</div>` : ""}
-        </div>
-      </section>${renderSettingsStorageTechnicalDetails(energyDetails)}
-      <details class="oq-settings-storage-advanced"${state.settingsStorageAdvancedOpen ? " open" : ""}><summary data-oq-action="toggle-storage-advanced">${escapeHtml(t("settingsStorage.advancedTitle"))}</summary><div class="oq-settings-storage-advanced-body">${renderSettingsEnergyHistoryExportPanel()}${renderSettingsEnergyHistoryImportPanel()}${hasEntity("lifetimeEnergyHistoryClear") ? `<div class="oq-settings-storage-inline-action oq-settings-storage-inline-action--danger"><div><h4>${escapeHtml(t("settingsStorage.clearEnergyTitle"))}</h4><p>${escapeHtml(t("settingsStorage.clearEnergyCopy"))}</p></div>${renderSettingsStorageActionButton("lifetimeEnergyHistoryClear", t("settingsStorage.clearHistoryAction"), "clear-lifetime-energy-history", { disabled: !canClearLifetime, buttonClass: "oq-helper-button oq-helper-button--warning", busyLabel: t("settingsStorage.clearingBusy") })}</div>` : ""}</div></details>`;
+      const files = renderStorageFileActions();
+      if (section) {
+        settings = [
+          renderSettingsStorageSwitchRow("lifetimeEnergyHistoryEnabled", t("settingsStorage.rowDayKeep"), t("settingsStorage.rowDayKeepCopy")),
+          renderSettingsStorageSelectRow("lifetimeEnergyHourRetention", t("settingsStorage.rowHourKeep"), t("settingsStorage.rowHourKeepCopy")),
+        ].join("");
+        actions = [
+          renderStorageSaveAction("lifetimeEnergyHistoryCapture", "save-lifetime-energy-history", isEntityActive("lifetimeEnergyHistoryEnabled"),
+            t("settingsStorage.extraSaveEnergyCopy"), t("settingsStorage.captureTodayAction")),
+          files,
+          renderStorageClearAction("lifetimeEnergyHistoryClear", "clear-lifetime-energy-history", canClearLifetimeEnergyHistory(),
+            t("settingsStorage.clearEnergyCopy"), t("settingsStorage.clearEnergyButtonLabel")),
+        ].join("");
+      } else {
+        actions = files;
+      }
+    } else if (section && page === "learning-data") {
+      settings = renderSettingsStorageSwitchRow("houseLearningEnabled", t("houseLearning.switch.label"),
+        t("settingsStorage.learningSwitchCopy"), { waiting: Boolean(state.busyAction) || state.houseLearningReset === "pending" });
+      actions = [
+        renderStorageDetailsAction("learning-data",
+          t("settingsStorage.learningDetailsTitle"), t("settingsStorage.learningDetailsCopy")),
+        renderStorageClearAction("houseLearningReset", "clear-house-learning-data",
+          !state.busyAction && !state.settingsBackupBusy && state.houseLearningReset !== "pending",
+          t("houseLearning.reset.confirmCopy"), t("houseLearning.reset.button")),
+        state.houseLearningReset ? renderHouseLearningStatusMarkup() : "",
+      ].join("");
+    } else if (section && page === "measurement-archive") {
+      settings = renderSettingsStorageSwitchRow("measurementArchiveEnabled", t("measurementArchive.enable"),
+        section.message || (section.locked ? section.status : t("measurementArchive.settingsCopy")), {
+          waiting: Boolean(state.busyAction) || section.statusPending,
+          blocked: section.locked,
+          offLabel: section.locked ? t("measurementArchive.blocked") : null,
+        });
+      actions = [
+        renderStorageDetailsAction("measurement-archive-data",
+          t("settingsStorage.archiveDetailsTitle"), section.locked ? "" : t("settingsStorage.archiveDetailsCopy")),
+        renderStorageClearAction("measurementArchiveClear", "clear-measurement-archive", canClearMeasurementArchive(),
+          t("measurementArchive.clearCopy"), t("measurementArchive.clearButtonLabel")),
+      ].join("");
     }
 
     return renderModalShell({
       id: "system",
-      titleId: "oq-history-storage-modal-title",
-      kicker: page === "overview" ? t("settingsStorage.modalKicker") : t("settingsStorage.modalKickerSub"),
-      title,
-      copy,
+      titleId: `oq-history-storage-${page}-title`,
+      kicker: overview ? t("settingsStorage.sectionGroup") : t("settingsStorage.sectionTitle"),
+      title: section?.title || (page === "energy" ? t("settingsStorage.pageEnergyTitle") : t("settingsStorage.sectionTitle")),
+      copy: overview ? t("settingsStorage.sectionCopy") : "",
       className: "oq-helper-modal--scrollable oq-settings-storage-modal",
-      sectionAttributes: "data-oq-history-storage-scroller",
+      sectionAttributes: `data-oq-history-storage-scroller data-oq-storage-page="${escapeHtml(page)}"`,
       closeAction: "close-system-modal",
-      closeLabel: t("settingsStorage.modalClose"),
-      body,
-      actions: `<button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="close-system-modal">${escapeHtml(t("settingsStorage.modalDone"))}</button>`,
+      closeLabel: t("common.close"),
+      body: overview ? renderStorageRows() : `${back}${status}
+        ${renderStorageGroup(t("settingsStorage.settingsTitle"), settings)}
+        ${renderStorageGroup(t("settingsStorage.actionsTitle"), actions)}`,
     });
   }
 

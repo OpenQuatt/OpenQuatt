@@ -1,5 +1,7 @@
 #pragma once
 
+#include "oq_hp_operation.h"
+
 #include "oq_hp_boot_resume.h"
 #include "oq_hp_boot_resume_flow.h"
 #include "oq_compressor_frequency_runtime.h"
@@ -69,8 +71,9 @@ inline Safety capture(bool hp1) {
                                    (raw.water_out.received && !raw.water_out.valid) ||
                                    (raw.outside.received && !raw.outside.valid);
   const bool explicit_abort =
-      invalid_measurement || !id(oq_enabled).state || id(oq_commissioning_active) || oq_manual_hp::owns_control() ||
-      id(oq_control_mode_code) == 5 || id(oq_strategy_active_code) == 1 || (service.loaded() && !service.automatic()) ||
+      !oq_hp_operation::allows(hp1 ? 1U : 2U) || invalid_measurement || !id(oq_enabled).state ||
+      id(oq_commissioning_active) || oq_manual_hp::owns_control() || id(oq_control_mode_code) == 5 ||
+      id(oq_strategy_active_code) == 1 || (service.loaded() && !service.automatic()) ||
       (permission_valid && !permission_on) || id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) ||
       (flow_fresh && std::isfinite(minimum_flow_lph) && !flow_ok) ||
       (raw.defrost.fresh(now, fresh_ms) && raw.defrost.value != 0.0f) ||

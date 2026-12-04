@@ -73,11 +73,17 @@ const viewActionHandlers = {
     if (!isLearningPanel(panel)) return;
     if (event?.defaultPrevented || event?.button > 0 || event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
     event?.preventDefault();
-    if (panel === state.learningPanel) return;
+    const changingView = state.appView !== "learning";
+    if (!changingView && panel === state.learningPanel) return;
+    if (changingView && state.systemModal === "history-storage") {
+      state.systemModal = "";
+      state.settingsStorageImportLink = "";
+      state.settingsStorageFileFocusPending = false;
+    }
     invalidateHouseLearningShadow();
     suspendWeatherForecast();
     state.learningPanel = panel;
-    syncUrlAppView("push");
+    setAppView("learning", { syncMode: "push", forceSync: true });
     render();
     const target = button.dataset.learningTarget && state.root?.querySelector(`#${button.dataset.learningTarget}`);
     if (target) {
@@ -270,11 +276,8 @@ const viewActionHandlers = {
   "toggle-performance-telemetry-details": (button, event) => {
     toggleDetails(event, button, ".oq-usage-consent-details", "performanceTelemetryDetailsOpen");
   },
-  "toggle-storage-technical-details": (button, event) => {
-    toggleDetails(event, button, ".oq-settings-storage-technical", "settingsStorageDetailsOpen");
-  },
-  "toggle-storage-advanced": (button, event) => {
-    toggleDetails(event, button, ".oq-settings-storage-advanced", "settingsStorageAdvancedOpen");
+  "toggle-storage-files": (button, event) => {
+    toggleDetails(event, button, ".oq-settings-storage-files", "settingsStorageFilesOpen");
   },
   "toggle-settings-advanced": (button, event) => {
     toggleSettingsAdvanced(event, button);
