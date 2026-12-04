@@ -84,6 +84,8 @@ test("V1 Duo shows the same controller flow on both cards regardless of which un
 });
 
 test("a mixed V1 Duo preserves each unit's own flow, including a real measured zero", () => {
+  assert.ok(FAST_OVERVIEW_KEYS.includes("hp1Generation"));
+  assert.ok(FAST_OVERVIEW_KEYS.includes("hp2Generation"));
   const previousEntities = state.entities;
   const previousTopology = state.lastKnownInstallationTopology;
   try {
@@ -101,6 +103,16 @@ test("a mixed V1 Duo preserves each unit's own flow, including a real measured z
     assert.deepEqual(readings(), ["446 L/h", "0 L/h"]);
     state.entities.hp2Flow.value = 620;
     assert.deepEqual(readings(), ["446 L/h", "620 L/h"]);
+    for (const generation of ["V1.5", "V2"]) {
+      state.entities.hp2Generation.state = generation;
+      for (const missing of ["unavailable", NaN]) {
+        state.entities.hp2Flow.value = missing;
+        assert.deepEqual(readings(), ["446 L/h", "—"]);
+        const { title, keys, accent } = HP_PANEL_CONFIGS[1];
+        assert.equal(getHeatPumpRuntimeModel(title, keys, accent).schematic.waterFlowActive, false);
+      }
+    }
+    state.entities.hp2Flow.value = 620;
     delete state.entities.hp2Generation;
     assert.deepEqual(readings(), ["446 L/h", "620 L/h"]);
     state.entities.hp2Flow.value = "unavailable";

@@ -393,19 +393,18 @@ import { renderStatCard } from "./stat-card.js";
   export function getHeatPumpFlowReading(flowKey) {
     const v1 = getEntityValue("hpGeneration") === "V1";
     const sharedDuo = v1 && getInstallationTopology() === "duo";
+    const generation = sharedDuo ? getEntityValue(flowKey.slice(0, 3) + "Generation") : "";
+    const useShared = sharedDuo && generation !== "V1.5" && generation !== "V2";
     const shared = ["flowSelected", "controllerFlow", "flowLocal"];
-    const flowKeys = sharedDuo ? [flowKey, ...shared]
-      : v1 && flowKey === "hp1Flow" ? [...shared, flowKey] : [flowKey];
+    const flowKeys = useShared ? [flowKey, ...shared]
+      : v1 && !sharedDuo && flowKey === "hp1Flow" ? [...shared, flowKey] : [flowKey];
 
     for (const key of flowKeys) {
       const value = parseLooseNumber(getEntityValue(key));
       if (!Number.isFinite(value) || value < 0) continue;
-      if (sharedDuo && key === flowKey) {
-        const generation = getEntityValue(flowKey.slice(0, 3) + "Generation");
-        // V1 has no ODU flow meter. A detected V1.5/V2 in a mixed Duo
-        // does, so its measured zero must not be replaced by circuit flow.
-        if (generation === "V1" || (value === 0 && generation !== "V1.5" && generation !== "V2")) continue;
-      }
+      // V1 has no ODU flow meter. In an undetected unit, a zero alone
+      // does not prove a meter exists. Never substitute for a known meter.
+      if (useShared && key === flowKey && (generation === "V1" || value === 0)) continue;
       return { value, text: formatNumericState(value, 0, getEntityDisplayUnit(key, "L/h")) };
     }
 

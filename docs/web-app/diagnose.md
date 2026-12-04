@@ -11,7 +11,7 @@
 
 ## Diagnose
 
-Bij een Quatt V1 Duo met een centrale flowmeter kunnen de twee warmtepompkaarten hetzelfde systeemdebiet tonen. Dat zijn geen twee losse metingen: tel de waarden niet bij elkaar op. Heeft een buitenunit een eigen flowmeter, dan toont zijn kaart de eigen meting zodra die beschikbaar is.
+Bij een Quatt V1 Duo met een centrale flowmeter kunnen de twee warmtepompkaarten hetzelfde systeemdebiet tonen. Dat zijn geen twee losse metingen: tel de waarden niet bij elkaar op. Heeft een buitenunit een eigen flowmeter, dan toont zijn kaart de eigen meting. Ontbreekt die meting, dan staat er een streepje.
 
 `Diagnose`, onder `Verbruik`, combineert actuele waarden met korte historie. Dat helpt bij vragen zoals:
 
