@@ -312,9 +312,18 @@ de dag.
 De blokken **Stroom** en **Gas** tonen de instellingen en, als de tarieven aan
 staan, de beschikbare prijs. Onder de grafiek bij **Kostenadvies** kun je de
 uitleg over COP en de vergelijking met ketelwarmte openklappen.
+
+Op de Q-controller toont **Kostenadvies stooklijn** bij actieve stooklijnregeling
+de geschatte kosten van warmtepomp en gasgestookte cv-ketel per kWh afgegeven
+warmte. Het advies gebruikt het effectieve aanvoerdoel, ook als dat extern komt,
+en wacht op stabiele warmteafgifte en actuele meetwaarden. Bij ontbrekende of
+verouderde prijzen of COP-invoer staat er waarom er geen advies is. Als de
+kostenbanden overlappen, volgt geen voorkeur. De kaart geeft alleen advies.
+
 De stroomprijs toont **Vast ingesteld**, **Met standaardopslag** of **Eigen tarief**.
 Vul onder **Gas → Vaste gasprijs** je prijs per m³ in inclusief belasting,
 leveranciersopslag en btw. Bij 0 verschijnt **Niet ingesteld**.
+Het stooklijnadvies rekent voorlopig met 8,79 kWh nuttige warmte per m³.
 
 Vul voor dynamische stroom onder **Eigen contractkosten** de
 energiebelasting en leveranciersopslag samen in, in €/kWh inclusief btw.
@@ -351,7 +360,8 @@ dezelfde prijsopbouw. De controller haalt marktprijzen op bij Energy-Charts.
 
 Kies **Gas** of **Elektrisch (e-cv)** bij **Installatie → Aanvullende
 warmtebron → Energiedrager ketel**. OpenQuatt gebruikt deze instelling
-voor nieuwe historische schattingen. De ketelaansluiting en aansturing
+voor nieuwe historische schattingen. Het stooklijnadvies vergelijkt met een
+gasketel als **Gas** is gekozen. De ketelaansluiting en aansturing
 hebben eigen instellingen.
 
 Open onder **Historie** het formulier **Historische prijzen toepassen**. Daar

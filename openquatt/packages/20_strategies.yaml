@@ -11,3 +11,4 @@ packages:
   oq_heating_curve_strategy: !include ../oq_heating_curve_strategy.yaml
   oq_power_house_strategy: !include ../oq_power_house_strategy.yaml
   oq_heat_source_advice: !include ../oq_heat_source_advice.yaml
+  oq_stooklijn_cost_advice: !include ../oq_stooklijn_cost_advice.yaml

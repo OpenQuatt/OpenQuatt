@@ -14,6 +14,7 @@ import { CHANGE_LOG_GROUP_ID, renderSettingsChangeLogSection } from "../features
 import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSelectControl } from "./controls.js";
 import { t } from "../i18n/index.js";
 import { patchTariffChart } from "./electricity-tariff-chart.js";
+import { patchStooklijnCostAdvice } from "./stooklijn-cost.js";
 import { renderSettingsTariffSection, tariffSettingsMatch } from "./tariffs.js";
 import { patchHeatSourceCostAdvice } from "./heat-source-cost.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
@@ -36,6 +37,7 @@ export function patchTariffSettings() {
   if (state.appView === "settings" && state.settingsGroup === "tariffs") {
     patchTariffChart();
     if (state.root) patchHeatSourceCostAdvice(state.root);
+    patchStooklijnCostAdvice(state.root);
   }
   void refreshHistoricalPriceAvailability();
 }

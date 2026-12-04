@@ -291,7 +291,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
     ],
     tariffs: [
       ...TARIFF_SETTING_KEYS, "auxHeatSourcePresent", "boilerConnection", "boilerHistoryFuel",
-      "heatSourceOptimizationEnabled", "heatSourceAdvice",
+      "heatSourceOptimizationEnabled", "heatSourceAdvice", "strategy", "stooklijnCostAdvice",
     ],
     heating: [
       "roomTemp",

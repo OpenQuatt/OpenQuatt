@@ -5,6 +5,7 @@ import { renderSettingsAdvancedDisclosure, renderSettingsNumberField, renderSett
 import { renderTariffChartContainer, renderTariffPrices } from "./electricity-tariff-chart.js";
 import { renderFixedGasTariffType, renderTariffLayout } from "./tariff-layout.js";
 import { heatSourceCostSettingsMode, renderHeatSourceCostAdvice, renderHeatSourceCostSettings } from "./heat-source-cost.js";
+import { renderStooklijnCostAdvice, showStooklijnCostAdvice } from "./stooklijn-cost.js";
 
 function tariffSettingsSignature() {
   if (!hasEntity("electricityTariffsEnabled")) return "unsupported";
@@ -13,7 +14,7 @@ function tariffSettingsSignature() {
 
 function tariffFieldsSignature(mode) {
   const electricity = mode === "dynamic" ? "electricityContractExtras" : "electricityFixedTariff";
-  return `${mode}|${hasEntity("electricityTariffSource")}|${hasEntity(electricity)}|${hasEntity("gasFixedTariff")}`;
+  return `${mode}|${hasEntity("electricityTariffSource")}|${hasEntity(electricity)}|${hasEntity("gasFixedTariff")}|${showStooklijnCostAdvice()}`;
 }
 
 export function tariffSettingsMatch(root) {
@@ -42,7 +43,7 @@ export function renderSettingsTariffSection() {
       ${renderSettingsNumberField("gasFixedTariff", t("electricityTariffs.gasFixed"), t("electricityTariffs.gasCopy"))}
       <dl class="oq-tariff-price" data-oq-tariff-price="gas">${prices.gas}</dl>`,
     chart: mode === "dynamic" ? renderTariffChartContainer() : "",
-    advice: renderHeatSourceCostAdvice(),
+    advice: renderStooklijnCostAdvice() || renderHeatSourceCostAdvice(),
     powerHouse: renderHeatSourceCostSettings(),
   });
   const heatSourceMode = mode === "unsupported" ? "hidden" : heatSourceCostSettingsMode();

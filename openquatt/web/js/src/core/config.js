@@ -121,6 +121,7 @@
     ["heatSourceOptimizationEnabled", DOMAIN_SWITCH, "Heating tariff optimization"],
     ["heatSourceConfirmationTime", DOMAIN_NUMBER, "Heat source advice confirmation time"],
     ["heatSourceMinimumTime", DOMAIN_NUMBER, "Heat source advice minimum time"],
+    ["stooklijnCostAdvice", DOMAIN_TEXT_SENSOR, "Heating curve cost advice"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
     ["boilerOnlyEnabled", DOMAIN_SWITCH, "Boiler only heating"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],

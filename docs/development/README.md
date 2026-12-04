@@ -7,6 +7,7 @@ bijdragers. Ze zijn bewust geen onderdeel van de gebruikerssite.
 - [Testomgeving](../../tests/README.md): testindeling, gedeelde runner, vereisten en sanitizerchecks.
 - [System overview](system-overview.md): runtime-architectuur en subsystemownership.
 - [Verwarmingsregeling](verwarmingsregeling.md): Power House, stooklijn, dispatch en de start-/stopketen.
+- [Passief kostenadvies voor de stooklijn](stooklijn-kostenproef.md): firmwareadvies, offline replay en veldcriteria.
 - [Koelregeling](koelregeling.md): koelvraag, watermarge, limiter, HP-keuze en herstart.
 - [Heating strategy development](heating-strategy-development.md): strategy-grenzen en uitbreiding.
 - [Heating strategy template](heating-strategy-template.yaml): kopieerbaar YAML-startpunt.
