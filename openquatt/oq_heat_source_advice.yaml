@@ -1,0 +1,98 @@
+# ==============================================================================
+# OpenQuatt – Power House tariff advice and opt-in source preference
+# ==============================================================================
+
+switch:
+  - platform: template
+    id: oq_heat_source_optimization_enabled
+    name: "Heating tariff optimization"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    entity_category: config
+    on_turn_off:
+      - lambda: |-
+          oq_heat_source_cost_runtime::runtime().cancel();
+
+  - id: !extend oq_boiler_only_enabled
+    on_turn_on:
+      - lambda: |-
+          oq_heat_source_cost_runtime::runtime().cancel();
+
+  - id: !extend oq_electricity_tariffs_enabled
+    on_turn_off:
+      - lambda: |-
+          oq_heat_source_cost_runtime::runtime().cancel();
+
+select:
+  - id: !extend oq_electricity_tariff_source
+    on_value:
+      - lambda: |-
+          oq_heat_source_cost_runtime::runtime().cancel();
+
+number:
+  - platform: template
+    id: oq_heat_source_advice_confirmation_min
+    name: "Heat source advice confirmation time"
+    optimistic: true
+    restore_value: true
+    initial_value: 7
+    min_value: 1
+    max_value: 120
+    step: 1
+    unit_of_measurement: "min"
+    mode: box
+    entity_category: config
+
+  - platform: template
+    id: oq_heat_source_advice_residence_min
+    name: "Heat source advice minimum time"
+    optimistic: true
+    restore_value: true
+    initial_value: 30
+    min_value: 1
+    max_value: 120
+    step: 1
+    unit_of_measurement: "min"
+    mode: box
+    entity_category: config
+
+text_sensor:
+  - platform: template
+    id: oq_heat_source_advice
+    name: "Heat source advice"
+    entity_category: diagnostic
+    update_interval: never
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          // Feed the selector observations. The boiler-only path owns all output changes.
+          const uint32_t now_ms = millis();
+          const bool opentherm = id(oq_boiler_connection).current_option() == "OpenTherm";
+          const bool boiler_available = id(oq_aux_heat_source_present).state && id(oq_boiler_connection).has_state() &&
+              !id(oq_boiler_connection_mismatch_state) && (!opentherm || id(oq_otb_link_available_state));
+          const uint32_t status_timeout_ms = ${oq_otb_field_timeout_s} * 1000UL;
+          const bool shared_guards_clear = !id(oq_boiler_runtime_pause_state) && !id(oq_water_temp_hard_trip_active) &&
+              !oq_manual_hp::owns_control() && oq_boiler_only_runtime::supply_measurement_live(opentherm) &&
+              oq_boiler_only_runtime::boiler_status_allows_takeover(opentherm, now_ms, status_timeout_ms);
+          const bool hp1_heating = id(oq_incident_manager).get_outputs(1).running_confirmed;
+          #if OQ_TOPOLOGY_DUO
+          const bool hp2_heating = id(oq_incident_manager).get_outputs(2).running_confirmed;
+          #else
+          const bool hp2_heating = false;
+          #endif
+          #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+          const bool boiler_idle = opentherm && oq_otb::telemetry_state.cv_off_since_ms(oq_sources::monotonic_ms()) != 0;
+          #else
+          const bool boiler_idle = false;
+          #endif
+          const bool normal_heating = id(oq_control_mode_code) == 2 && (hp1_heating || hp2_heating) &&
+              boiler_idle && !id(oq_boiler_transport_active) && !oq_boiler_only_runtime::domestic_hot_water_active(opentherm);
+          const uint32_t hp_min_run_s = oq_request::minimum_runtime_seconds(
+              id(oq_min_runtime_min).has_state(), id(oq_min_runtime_min).state, ${oq_hp_min_runtime_min_s});
+          const char* status = oq_heat_source_cost_runtime::runtime().update(
+              ${oq_heat_loop_powerhouse_s} * 1000UL, ${oq_hp_min_off_s} * 1000UL, hp_min_run_s * 1000UL,
+              ${oq_boiler_otb_min_off_s} * 1000UL, status_timeout_ms, boiler_available, shared_guards_clear,
+              normal_heating);
+          if (id(oq_heat_source_advice).state != status) id(oq_heat_source_advice).publish_state(status);

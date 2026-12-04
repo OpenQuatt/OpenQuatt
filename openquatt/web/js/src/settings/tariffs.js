@@ -4,6 +4,7 @@ import { t } from "../i18n/index.js";
 import { renderSettingsAdvancedDisclosure, renderSettingsNumberField, renderSettingsSection, renderSettingsSelectField } from "./controls.js";
 import { renderTariffChartContainer, renderTariffPrices } from "./electricity-tariff-chart.js";
 import { renderFixedGasTariffType, renderTariffLayout } from "./tariff-layout.js";
+import { heatSourceCostSettingsMode, renderHeatSourceCostAdvice, renderHeatSourceCostSettings } from "./heat-source-cost.js";
 
 function tariffSettingsSignature() {
   if (!hasEntity("electricityTariffsEnabled")) return "unsupported";
@@ -16,7 +17,10 @@ function tariffFieldsSignature(mode) {
 }
 
 export function tariffSettingsMatch(root) {
-  return root.querySelector("[data-oq-tariffs]")?.dataset.oqTariffs === tariffFieldsSignature(tariffSettingsSignature());
+  const section = root.querySelector("[data-oq-tariffs]");
+  const mode = tariffSettingsSignature();
+  return section?.dataset.oqTariffs === tariffFieldsSignature(mode)
+    && section.dataset.oqHeatSourceCost === (mode === "unsupported" ? "hidden" : heatSourceCostSettingsMode());
 }
 
 export function renderSettingsTariffSection() {
@@ -38,7 +42,11 @@ export function renderSettingsTariffSection() {
       ${renderSettingsNumberField("gasFixedTariff", t("electricityTariffs.gasFixed"), t("electricityTariffs.gasCopy"))}
       <dl class="oq-tariff-price" data-oq-tariff-price="gas">${prices.gas}</dl>`,
     chart: mode === "dynamic" ? renderTariffChartContainer() : "",
+    advice: renderHeatSourceCostAdvice(),
+    powerHouse: renderHeatSourceCostSettings(),
   });
+  const heatSourceMode = mode === "unsupported" ? "hidden" : heatSourceCostSettingsMode();
   return renderSettingsSection("", t("settingsGroups.tariffs"), copy,
-    `<div data-oq-tariffs="${escapeHtml(tariffFieldsSignature(mode))}">${layout}</div>`, "", "oq-tariff-settings");
+    `<div data-oq-tariffs="${escapeHtml(tariffFieldsSignature(mode))}" data-oq-heat-source-cost="${heatSourceMode}">${layout}</div>`,
+    "", "oq-tariff-settings");
 }

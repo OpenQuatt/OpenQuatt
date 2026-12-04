@@ -117,6 +117,10 @@
     ["electricityFixedTariff", DOMAIN_NUMBER, "Heat source electricity tariff"],
     ["electricityContractExtras", DOMAIN_NUMBER, "Heat source electricity contract extras"],
     ["gasFixedTariff", DOMAIN_NUMBER, "Heat source gas tariff"],
+    ["heatSourceAdvice", DOMAIN_TEXT_SENSOR, "Heat source advice"],
+    ["heatSourceOptimizationEnabled", DOMAIN_SWITCH, "Heating tariff optimization"],
+    ["heatSourceConfirmationTime", DOMAIN_NUMBER, "Heat source advice confirmation time"],
+    ["heatSourceMinimumTime", DOMAIN_NUMBER, "Heat source advice minimum time"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
     ["boilerOnlyEnabled", DOMAIN_SWITCH, "Boiler only heating"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
@@ -1117,6 +1121,7 @@
   ];
   export const TARIFF_SETTING_KEYS = [
     "electricityFixedTariff", "electricityContractExtras", "gasFixedTariff", "electricityTariffSource", "electricityTariffsEnabled",
+    "heatSourceConfirmationTime", "heatSourceMinimumTime",
   ];
   export const WARMUP_SETTING_KEYS = ["warmupEnabled", "warmupTrigger", "warmupStep", "warmupStepTime"];
   export const WARMUP_STATE_KEYS = ["warmupActive", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "warmupStatus", "warmupElapsed"];
@@ -2442,6 +2447,8 @@
     "preferredConnection",
     // Passive learning always requires an explicit opt-in after boot.
     "houseLearningEnabled",
+    // Keep automatic heat-source consent local to the current session.
+    "heatSourceOptimizationEnabled",
     // Keep location and external weather consent local to this controller.
     "weatherLocation",
     "weatherEnabled",

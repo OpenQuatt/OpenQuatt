@@ -202,6 +202,7 @@ NESTED_KEY_ORDER_RULES = {
         "oq_cooling_strategy",
         "oq_heating_curve_strategy",
         "oq_power_house_strategy",
+        "oq_heat_source_advice",
     ),
     ("openquatt/packages/30_thermal_pipeline.yaml", "packages"): (
         "oq_thermal_request_control",

@@ -15,6 +15,7 @@ import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSe
 import { t } from "../i18n/index.js";
 import { patchTariffChart } from "./electricity-tariff-chart.js";
 import { renderSettingsTariffSection, tariffSettingsMatch } from "./tariffs.js";
+import { patchHeatSourceCostAdvice } from "./heat-source-cost.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
 import { renderSettingsChillSection } from "./chill.js";
 import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
@@ -32,7 +33,10 @@ import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.j
 import { refreshHistoricalPriceAvailability } from "../features/energy-history-backfill.js";
 
 export function patchTariffSettings() {
-  if (state.appView === "settings" && state.settingsGroup === "tariffs") patchTariffChart();
+  if (state.appView === "settings" && state.settingsGroup === "tariffs") {
+    patchTariffChart();
+    if (state.root) patchHeatSourceCostAdvice(state.root);
+  }
   void refreshHistoricalPriceAvailability();
 }
 

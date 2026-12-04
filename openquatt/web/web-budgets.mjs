@@ -152,7 +152,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Manual boiler selection and status: +1,142 B raw / +403 B gzip versus dev 347b326a (Node 24.14.1).
     // Shared operation card and bilingual resume copy: +643 B raw / +198 B gzip versus d99ad515 (Node 24.14.1).
     // Live heat-pump stop status in Installation: +318 B raw / +54 B gzip versus bb47022e (Node 24.14.1).
-    raw: 1_661_593,
+    // Power House tariff switching: +4,332 B raw / +1,230 B gzip versus 9f31a386 (Node 24.14.1).
+    raw: 1_665_925,
     gzipBaselineCeiling: 479_657,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

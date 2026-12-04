@@ -18,6 +18,10 @@ const { setSettingsRenderControls } = await import("../js/src/core/settings-rend
 const { patchTariffChart, renderTariffPrices, tariffCurrentSlot, tariffDays, tariffBars } = await import("../js/src/settings/electricity-tariff-chart.js");
 const { renderSettingsTariffSection, tariffSettingsMatch } = await import("../js/src/settings/tariffs.js");
 
+const { patchHeatSourceCostAdvice } = await import("../js/src/settings/heat-source-cost.js");
+const { STRATEGY_OPTION_CURVE, STRATEGY_OPTION_POWER_HOUSE } = await import("../js/src/core/config.js");
+const { getSettingsGroupHydrationKeys } = await import("../js/src/core/entity-sync.js");
+
 const frame = { start_epoch: 1796252400, contract_extras_eur_kwh: .15, source: "dynamic_contract", prices: [.392, null, -.092, 0] };
 
 test("the forecast accepts aligned quarters, zero and negative rates and rejects invalid wire data", () => {
@@ -128,7 +132,7 @@ test("tariff sections group editable prices and reserve the last disclosure for 
     assert.doesNotMatch(fixed, /Eigen contractkosten|data-oq-tariff-chart/);
     assert.doesNotMatch(fixed, /data-oq-tariff-backfill|data-oq-boiler-history/);
     assert.match(fixed, /inclusief energiebelasting, leveranciersopslag en btw/);
-    const signature = { querySelector: () => ({ dataset: { oqTariffs: fixed.match(/data-oq-tariffs="([^"]+)"/)[1] } }) };
+    const signature = { querySelector: () => ({ dataset: { oqTariffs: fixed.match(/data-oq-tariffs="([^"]+)"/)[1], oqHeatSourceCost: "hidden" } }) };
     assert.equal(tariffSettingsMatch(signature), true);
     const source = state.entities.electricityTariffSource;
     delete state.entities.electricityTariffSource;
@@ -147,6 +151,60 @@ test("tariff sections group editable prices and reserve the last disclosure for 
   } finally {
     window.location.pathname = path;
   }
+});
+
+test("Power House tariff controls follow connection and strategy and show the price basis", () => {
+  const keys = getSettingsGroupHydrationKeys("tariffs");
+  for (const key of ["strategy", "auxHeatSourcePresent", "boilerConnection", "boilerHistoryFuel", "heatSourceOptimizationEnabled", "heatSourceAdvice",
+    "gasFixedTariff", "heatSourceConfirmationTime", "heatSourceMinimumTime"]) {
+    assert.ok(keys.includes(key), key);
+  }
+  setLocale("nl");
+  state.entities = {
+    electricityTariffSource: { value: "Dynamic NL" },
+    electricityTariffsEnabled: { value: true },
+    auxHeatSourcePresent: { value: true },
+    boilerConnection: { value: "OpenTherm" },
+    boilerHistoryFuel: { value: "Gas" },
+    strategy: { value: STRATEGY_OPTION_POWER_HOUSE },
+    heatSourceAdvice: { value: "estimated_equal" },
+  };
+  const section = { dataset: { oqTariffs: "dynamic|true|false|false", oqHeatSourceCost: "hidden" } };
+  assert.equal(tariffSettingsMatch({ querySelector: () => section }), true);
+  assert.doesNotMatch(renderSettingsTariffSection(), /data-control-key="heatSourceOptimizationEnabled"/);
+
+  state.entities.heatSourceOptimizationEnabled = { value: false };
+  assert.equal(tariffSettingsMatch({ querySelector: () => section }), false);
+  const markup = renderSettingsTariffSection();
+  assert.match(markup, /Kostenadvies[\s\S]*Hoe werkt de vergelijking met COP[\s\S]*Automatisch omschakelen op tarieven[\s\S]*Historie/);
+  assert.match(markup, /data-control-key="heatSourceOptimizationEnabled"/);
+  assert.match(markup, /Geschatte prijsband: onvoldoende prijsvoordeel om te wisselen/);
+
+  section.dataset.oqHeatSourceCost = "automatic";
+  assert.equal(tariffSettingsMatch({ querySelector: () => section }), true);
+  state.entities.boilerConnection.value = "R1";
+  assert.equal(tariffSettingsMatch({ querySelector: () => section }), false);
+  const relayMarkup = renderSettingsTariffSection();
+  assert.match(relayMarkup, /Bij R1 blijft dit kostenadvies/);
+  assert.doesNotMatch(relayMarkup, /data-control-key="heatSourceOptimizationEnabled"/);
+
+  const status = { textContent: "" };
+  state.entities.heatSourceAdvice.value = "advice_boiler";
+  patchHeatSourceCostAdvice({ querySelector: () => status });
+  assert.match(status.textContent, /Alleen advies/);
+  state.entities.heatSourceAdvice.value = "boiler";
+  patchHeatSourceCostAdvice({ querySelector: () => status });
+  assert.match(status.textContent, /Eigen tarieven/);
+
+  state.entities.boilerConnection.value = "OpenTherm";
+  state.entities.boilerHistoryFuel.value = "Electric boiler";
+  assert.doesNotMatch(renderSettingsTariffSection(), /data-control-key="heatSourceOptimizationEnabled"/);
+  state.entities.boilerHistoryFuel.value = "Gas";
+  state.entities.strategy.value = STRATEGY_OPTION_CURVE;
+  assert.doesNotMatch(renderSettingsTariffSection(), /data-control-key="heatSourceOptimizationEnabled"/);
+  state.entities.strategy.value = STRATEGY_OPTION_POWER_HOUSE;
+  state.entities.auxHeatSourcePresent.value = false;
+  assert.doesNotMatch(renderSettingsTariffSection(), /data-control-key="heatSourceOptimizationEnabled"/);
 });
 
 test("the chart refreshes locally, ignores superseded responses and stops fetching when disabled", async () => {

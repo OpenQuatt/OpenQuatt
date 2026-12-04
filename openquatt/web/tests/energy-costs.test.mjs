@@ -190,7 +190,11 @@ test("hour estimates use the tariffs that were stored for the selected daily rev
   assert.match(renderCostStats(getCostSummary([day]), 10000), /Geschat met vast tarief/);
 });
 
-test("trial backups retain exact electricity rates without restoring the advice switch", async () => {
+test("tariff backups retain rates and timings without restoring automatic source selection", async () => {
+  const { SETTINGS_BACKUP_KEY_SET } = await import("../js/src/core/config.js");
+  assert.ok(SETTINGS_BACKUP_KEY_SET.has("heatSourceConfirmationTime"));
+  assert.ok(SETTINGS_BACKUP_KEY_SET.has("heatSourceMinimumTime"));
+  assert.ok(!SETTINGS_BACKUP_KEY_SET.has("heatSourceOptimizationEnabled"));
   const { migrateLegacySettingsBackupSettings } = await import("../js/src/core/settings-backup-domain.js");
   const powerHouse = { heatSourceElectricitySource: "Dynamic NL", heatSourceElectricityTariff: .245,
     heatSourceElectricityExtras: .132, heatSourceGasTariff: 1.238, heatSourceAdviceEnabled: true };

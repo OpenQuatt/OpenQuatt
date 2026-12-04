@@ -281,8 +281,8 @@ Volg de dagmeting en het woningmodel op de pagina [Leren](leren.md).
 ### Tarieven en kosten
 
 Zet bovenaan **Tarieven gebruiken** aan voor de kostenregistratie met je eigen
-tarief en voor kostenadvies als je firmware dat ondersteunt. De schakelaar
-verandert de automatische ketelkeuze niet. Kies daarna onder **Stroom** het
+tarief en voor kostenadvies als je firmware dat ondersteunt. **Automatisch
+omschakelen op tarieven** stel je apart in. Kies daarna onder **Stroom** het
 soort stroomtarief. Vul bij
 **Vast** de prijs per kWh inclusief energiebelasting, leveranciersopslag en btw
 in. Laat de waarde op 0 staan als je je vaste tarief nog niet weet.
@@ -336,13 +336,13 @@ en [het Zonneplan-tarief](https://www.zonneplan.nl/energie/informatie-over-energ
 Voor verdere prijsvergelijking geeft de firmware bij de schatting ook de
 onder- en bovengrens uit een momentopname van gepubliceerde inkoopopslagen.
 De band loopt van € 0,0100 tot € 0,0339/kWh inclusief btw. Een individueel
-contract kan afwijken. De band is gecontroleerd op 3 december 2026 en vervalt
-op 1 januari 2027, wanneer onder meer ANWB zijn tarieven wijzigt. De
-indicatieve prijs blijft in 2027 zichtbaar zonder deze band.
+contract kan afwijken. De band is gecontroleerd op 3 december 2026. OpenQuatt
+gebruikt dezelfde band totdat we de grenzen bij een wezenlijke wijziging van de
+leveranciersopslagen aanpassen. De geschatte afnameprijs wordt per kwartier
+berekend met de energiebelasting die op dat moment geldt.
 Zie de [Powerpeers-opslag](https://powerpeers.nl/tarieven/lage-inkoopvergoeding/),
 [de vergelijkingen van Zonneplan](https://www.zonneplan.nl/energie/vergelijken)
-en [Jeroen.nl](https://jeroen.nl/dynamische-energie/stroom/salderen-en-terugleveren),
-en [de aangekondigde ANWB-wijziging](https://www.anwb.nl/energie/wat-kost-1-kwh).
+en [Jeroen.nl](https://jeroen.nl/dynamische-energie/stroom/salderen-en-terugleveren).
 
 De prijs per kWh gaat over afname. Vaste levering, netbeheerkosten,
 belastingvermindering en teruglevering vallen buiten de berekening.
@@ -363,6 +363,22 @@ De instellingenbackup bevat de ingestelde tarieven. Bij een overstap vanaf de
 tariefproef behoud je de gekozen bron en de opgeslagen contractprijzen. Zet
 **Tarieven gebruiken** eenmalig aan om het ophalen weer te starten. Meer uitleg staat bij
 [Stroomkosten in Energiehistorie](energie.md#stroomkosten-in-energiehistorie).
+
+#### Automatisch omschakelen op tarieven
+
+Kies bij de aanvullende warmtebron **Gas** als energiedrager als je een
+gasketel hebt. Met **Power House** en **Tarieven gebruiken** aan vergelijkt
+**Kostenadvies** de stroomprijs en de geschatte COP met je eigen gastarief.
+Bij OpenTherm kun je **Automatisch omschakelen op tarieven** aanzetten. Bij R1
+toont OpenQuatt alleen advies. Een eigen stroomtarief of contractopslag heeft
+voorrang. Bij een geschatte kwartierprijs wisselt de regeling alleen als het
+voordeel over de hele geldige prijsband groot genoeg is. Zonder geldige
+prijsband is de schatting alleen voor advies.
+[Prijsband en geldigheid](../development/tariefgestuurde-warmtebron.md)
+
+OpenQuatt wacht standaard zeven minuten op aanhoudend prijsvoordeel. De minimumduur op een gekozen bron is standaard dertig minuten en begint pas na bevestiging dat die bron actief is. Voor de ketel moet eerst de compressorstop bevestigd zijn. Daarna moet OpenTherm cv-bedrijf met vlam bevestigen. Beide tijden zijn instelbaar.
+
+**Alleen cv-ketel** heeft voorrang. Bij een beveiliging of wegvallende prijs- of COP-gegevens gaat de regeling terug naar normaal bedrijf. Kort ontbrekende COP-gegevens tijdens de overdracht krijgen een begrensde wachttijd. Na een herstart staat automatisch omschakelen uit.
 
 ### Koelen
 

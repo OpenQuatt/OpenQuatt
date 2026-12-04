@@ -92,12 +92,10 @@ inline constexpr uint32_t kStart2026 = 1767222000;
 inline constexpr uint32_t kStart2027 = 1798758000;
 inline constexpr uint32_t kStart2028 = 1830294000;
 
-// Observed acquisition fees in a dated sample of Dutch household contracts, VAT included.
-// See the settings documentation for coverage and the next known change.
+// Observed acquisition fees for Dutch household contracts, VAT included.
+// Update these bounds when published fees change materially.
 inline constexpr float kObservedPurchaseFeeLow = 0.010f;
 inline constexpr float kObservedPurchaseFeeHigh = 0.0339f;
-inline constexpr uint32_t kPurchaseFeeSampleFrom = 1796252400;
-inline constexpr uint32_t kPurchaseFeeSampleUntil = kStart2027;
 
 enum class PriceSource : uint8_t { UNAVAILABLE, FIXED_CONTRACT, DYNAMIC_CONTRACT, DYNAMIC_ESTIMATE };
 
@@ -149,11 +147,11 @@ inline ResolvedPrice resolve_dynamic(float market_eur_kwh, uint32_t epoch, float
   if (!std::isfinite(price)) return {};
   if (contract) return {price, PriceSource::DYNAMIC_CONTRACT, first, until, {price, price}};
 
-  PriceRange observed;
-  if (first >= kPurchaseFeeSampleFrom && until <= kPurchaseFeeSampleUntil) {
-    observed = {base + kObservedPurchaseFeeLow, base + kObservedPurchaseFeeHigh};
-  }
-  return {price, PriceSource::DYNAMIC_ESTIMATE, first, until, observed};
+  return {price,
+          PriceSource::DYNAMIC_ESTIMATE,
+          first,
+          until,
+          {base + kObservedPurchaseFeeLow, base + kObservedPurchaseFeeHigh}};
 }
 
 }  // namespace oq_electricity_tariffs
