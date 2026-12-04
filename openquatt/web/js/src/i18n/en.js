@@ -1473,6 +1473,8 @@ export default {
     inactive: "Rates are off",
   },
   settingsHeating: {
+    boilerOnlyTitle: "Boiler only",
+    boilerOnlyCopy: "The boiler takes over on a heat call once the heat pumps stop. Your choice is kept when you change strategy or restart.",
     simpleTitle: "Set heating curve",
     simpleCopy: "Shape a baseline with the sliders, then fine-tune all six points in the same chart.",
     simpleSlope: "Slope",
@@ -1857,8 +1859,10 @@ export default {
     matrixOkPhCopy: "No additional heating enable signal is needed. Power House uses room and outdoor temperatures itself.",
   },
   settingsInstallation: {
+    operationTitle: "Heat pump and boiler",
     hpOperationTitle: "Heat pumps in operation",
     hpOperationCopy: "Your selection persists after a restart.",
+    hpOperationResumeCopy: "Your heat pump selection is saved and takes effect again when you turn Boiler only off.",
     hpOperationStandby: "{hp} is confirmed stopped.",
     hpOperationUnconfirmed: "Could not confirm {hp} has stopped.",
     hpOperationWaiting: "Waiting for confirmation that {hp} has stopped.",
@@ -3921,6 +3925,7 @@ export default {
     curCoolingCopy: "There is cooling demand and dew point monitoring releases cooling. The system keeps monitoring margin and water flow.",
     curCoolingExpect: "Cooling stays active until the room temperature drops towards setpoint or protection intervenes.",
     curCoolingSince: "Cooling",
+    curBoilerOnlyCopy: "OpenQuatt uses the boiler for space heating while there is a heat demand.",
     curFallbackOnTitle: "Boiler fallback active",
     curFallbackOffTitle: "Boiler fallback role not active",
     curFallbackOnCopy: "No heat pump can be deployed; the boiler gets the heating command in CM4.",

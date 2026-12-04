@@ -4317,7 +4317,8 @@
       return;
     }
     entity.value = Boolean(enabled);
-    entity.state = name === "Power House - Defrost recovery" ? (enabled ? "ON" : "OFF") : Boolean(enabled);
+    const reportsSwitchState = name === "Power House - Defrost recovery" || name === "Boiler only heating";
+    entity.state = reportsSwitchState ? (enabled ? "ON" : "OFF") : Boolean(enabled);
     if (name === "Usage statistics") {
       setEntity("binary_sensor", "Usage statistics choice configured", { value: true, state: true });
     }

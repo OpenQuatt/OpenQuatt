@@ -1473,6 +1473,8 @@ export default {
     inactive: "Tarieven staan uit",
   },
   settingsHeating: {
+    boilerOnlyTitle: "Alleen cv-ketel",
+    boilerOnlyCopy: "Bij warmtevraag neemt de cv-ketel over zodra de warmtepompen stilstaan. De keuze blijft bewaard bij een strategiewissel en na een herstart.",
     simpleTitle: "Stooklijn instellen",
     simpleCopy: "Vorm met de schuiven een basislijn. Verfijn daarna de zes punten in dezelfde grafiek.",
     simpleSlope: "Helling",
@@ -1857,8 +1859,10 @@ export default {
     matrixOkPhCopy: "Geen extra toestemming nodig. Power House kijkt zelf naar kamer en buitentemperatuur.",
   },
   settingsInstallation: {
+    operationTitle: "Warmtepomp en cv-ketel",
     hpOperationTitle: "Warmtepompen in bedrijf",
     hpOperationCopy: "Je keuze blijft actief na een herstart.",
+    hpOperationResumeCopy: "Je warmtepompkeuze blijft opgeslagen en geldt weer zodra je Alleen cv-ketel uitzet.",
     hpOperationStandby: "Stilstand van {hp} bevestigd.",
     hpOperationUnconfirmed: "Stilstand van {hp} kan niet worden bevestigd.",
     hpOperationWaiting: "Wachten op bevestiging van stilstand van {hp}.",
@@ -3921,6 +3925,7 @@ export default {
     curCoolingCopy: "Er is koelvraag en dauwpuntbewaking geeft koeling vrij. Het systeem blijft marge en waterflow bewaken.",
     curCoolingExpect: "Koeling blijft actief tot de kamertemperatuur richting setpoint zakt of bescherming ingrijpt.",
     curCoolingSince: "Koelen",
+    curBoilerOnlyCopy: "OpenQuatt gebruikt de cv-ketel voor ruimteverwarming zolang er warmtevraag is.",
     curFallbackOnTitle: "Ketelfallback actief",
     curFallbackOffTitle: "Ketelfallbackrol niet actief",
     curFallbackOnCopy: "Geen warmtepomp is inzetbaar; de CV-ketel krijgt in CM4 de verwarmingsopdracht.",

@@ -149,7 +149,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Historical prices under Settings with archive capabilities: +284 B raw / +430 B gzip.
     // Signed electricity and gas stacks, source coverage and accessible cost details: +3,266 B raw / +1,170 B gzip.
     // Historical single-rate display and gas volume beside boiler heat on dev 2645b186: +1,228 B raw / +441 B gzip.
-    raw: 1_659_493,
+    // Manual boiler selection and status: +1,142 B raw / +403 B gzip versus dev 347b326a (Node 24.14.1).
+    // Shared operation card and bilingual resume copy: +643 B raw / +198 B gzip versus d99ad515 (Node 24.14.1).
+    // Live heat-pump stop status in Installation: +318 B raw / +54 B gzip versus bb47022e (Node 24.14.1).
+    raw: 1_661_593,
     gzipBaselineCeiling: 479_657,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -200,5 +203,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
   // Calendar day chart and tooltip: +487 B raw against the preceding tariffs build.
   // Tariff layout and accessible boiler details: +852 B raw.
-  { file: "css/openquatt-app.css", raw: 244_397, gzipBaselineCeiling: 48_750 },
+  // Combined tariff and manual-boiler layout: 244,863 B raw on Node 24.14.1.
+  { file: "css/openquatt-app.css", raw: 244_944, gzipBaselineCeiling: 48_750 },
 ];

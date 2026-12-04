@@ -348,13 +348,16 @@ const char* boiler_role_name(uint8_t role) {
       return "fallback";
     case 3:
       return "commissioning";
+    case 4:
+      return "boiler_only";
     default:
       return "off";
   }
 }
 
 const char* system_action_name(uint8_t control_mode, bool fallback_requested, bool fallback_active,
-                               uint8_t block_reason, bool boiler_command_active) {
+                               uint8_t block_reason, bool boiler_command_active, uint8_t boiler_role) {
+  if (control_mode == 4U && boiler_role == 4U) return "none";
   if ((fallback_active || control_mode == 4U) && boiler_command_active) {
     return "boiler_fallback";
   }
@@ -884,6 +887,9 @@ void OpenQuattIncidentManager::observe_transport(uint8_t hp_index, bool online, 
   unit->transport_seen = true;
   unit->transport_online = online;
   if (!online) {
+    // Close the selected-boiler gate until both observations are seen again.
+    unit->boiler_stop_mode_seen_on_link = false;
+    unit->compressor_frequency_observed_ms = 0U;
     invalidate_restart_credit_(*unit);
     unit->pump_context = {};
     unit->engine.observe_link_round(now_ms, false);
@@ -924,6 +930,7 @@ void OpenQuattIncidentManager::observe_working_mode(uint8_t hp_index, float work
   unit->working_mode_valid = true;
   ++unit->working_mode_generation;
   unit->rest_mode_observed_ms = now_ms;
+  unit->boiler_stop_mode_seen_on_link = true;
 }
 
 void OpenQuattIncidentManager::observe_compressor_frequency(uint8_t hp_index, float frequency_hz, uint32_t now_ms) {
@@ -936,6 +943,7 @@ void OpenQuattIncidentManager::observe_compressor_frequency(uint8_t hp_index, fl
     return;
   }
   unit->compressor_frequency_hz = frequency_hz;
+  unit->compressor_frequency_observed_ms = now_ms;
   unit->compressor_frequency_valid = true;
   ++unit->compressor_frequency_generation;
 
@@ -1828,6 +1836,24 @@ bool OpenQuattIncidentManager::all_fallback_output_gates_clear() const {
   return all_hp_fallback_output_gates_clear(outputs.data(), configured_count);
 }
 
+bool OpenQuattIncidentManager::all_confirmed_stopped_for_boiler_only(uint32_t now_ms) const {
+  const uint8_t count = this->configured_hp_count();
+  for (uint8_t hp = 1U; hp <= count; ++hp) {
+    const UnitState* unit = this->unit_(hp);
+    if (unit == nullptr || !unit->transport_online || unit->last_link_round_ms == 0U ||
+        link_round_timeout_elapsed(now_ms, unit->last_link_round_ms, LINK_ROUND_TIMEOUT_MS) ||
+        !unit->boiler_stop_mode_seen_on_link || !unit->working_mode_valid || unit->working_mode != 0.0F ||
+        !unit->compressor_frequency_valid || unit->compressor_frequency_hz > 0.5F) {
+      return false;
+    }
+    if (!hp_confirmed_stopped_for_selected_boiler(this->get_outputs(hp), now_ms, unit->rest_mode_observed_ms,
+                                                  unit->compressor_frequency_observed_ms, LINK_ROUND_TIMEOUT_MS)) {
+      return false;
+    }
+  }
+  return count != 0U;
+}
+
 void OpenQuattIncidentManager::set_fallback_status(bool requested, bool active, uint8_t block_reason) {
   this->fallback_requested_ = requested;
   this->fallback_active_ = active;
@@ -2115,9 +2141,9 @@ void OpenQuattIncidentManager::write_snapshot(httpd_req_t* req) const {
             write_json_string(req, this->action_csrf_token_.data()) &&
             write_raw(req, R"(,"system":{"control_mode":)") && write_uint(req, snapshot.control_mode) &&
             write_raw(req, R"(,"action":)") &&
-            write_json_string(
-                req, system_action_name(snapshot.control_mode, snapshot.fallback_requested, snapshot.fallback_active,
-                                        snapshot.fallback_block_reason, snapshot.boiler_command_active)) &&
+            write_json_string(req, system_action_name(snapshot.control_mode, snapshot.fallback_requested,
+                                                      snapshot.fallback_active, snapshot.fallback_block_reason,
+                                                      snapshot.boiler_command_active, snapshot.boiler_role)) &&
             write_raw(req, R"(,"boiler_role":)") && write_json_string(req, boiler_role_name(snapshot.boiler_role)) &&
             write_raw(req, R"(,"previous_boiler_role":)") &&
             write_json_string(req, boiler_role_name(snapshot.previous_boiler_role)) &&

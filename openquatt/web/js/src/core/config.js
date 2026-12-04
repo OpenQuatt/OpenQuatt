@@ -118,6 +118,7 @@
     ["electricityContractExtras", DOMAIN_NUMBER, "Heat source electricity contract extras"],
     ["gasFixedTariff", DOMAIN_NUMBER, "Heat source gas tariff"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
+    ["boilerOnlyEnabled", DOMAIN_SWITCH, "Boiler only heating"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
     ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
     ["boilerFaultFallbackEnabled", DOMAIN_SWITCH, "Boiler fallback on heat-pump fault"],

@@ -76,30 +76,62 @@
   line-height: 1.6;
 }
 
-.oq-settings-section--hp-operation {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 12rem;
-  align-items: center;
-  gap: 12px 24px;
+.oq-settings-section--operation {
   padding-block: 16px;
 }
 
-.oq-settings-section--hp-operation .oq-settings-section-head {
-  gap: 4px;
-  margin: 0;
+.oq-settings-section--operation > h3 {
+  margin: 0 0 14px;
+  color: var(--oq-helper-ink);
+  font-size: 1.25rem;
 }
 
-.oq-settings-section--hp-operation h3 {
+.oq-settings-operation-row {
+  display: grid;
+  grid-template-areas: "title control" "copy control";
+  grid-template-columns: minmax(0, 1fr) 12rem;
+  align-items: center;
+  gap: 4px 24px;
+}
+
+.oq-settings-operation-row + .oq-settings-operation-row {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--oq-helper-line);
+}
+
+.oq-settings-operation-row :is(h3, h4) {
+  grid-area: title;
+  margin: 0;
+  color: var(--oq-helper-ink);
   font-size: 1.1rem;
   line-height: 1.3;
 }
 
-.oq-settings-section--hp-operation .oq-settings-section-head p {
+.oq-settings-operation-copy {
+  grid-area: copy;
+  color: var(--oq-helper-soft);
   font-size: 0.9rem;
   line-height: 1.4;
 }
 
-.oq-settings-section--hp-operation .oq-helper-select {
+.oq-settings-operation-copy p {
+  margin: 0;
+}
+
+.oq-settings-operation-copy p + p {
+  margin-top: 4px;
+}
+
+.oq-settings-operation-row > :last-child {
+  grid-area: control;
+}
+
+.oq-settings-operation-row .oq-settings-compact-switch-row {
+  justify-content: flex-end;
+}
+
+.oq-settings-section--operation .oq-helper-select {
   min-height: 44px;
 }
 

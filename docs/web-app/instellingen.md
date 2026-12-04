@@ -6,7 +6,7 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 
 | Wat wil je aanpassen? | Groep |
 | --- | --- |
-| Buitenunits, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
+| Buitenunits, alleen cv-ketel, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
 | Verwarmingsstrategie, comfort, stooklijn of huismodel | [Verwarmen](#verwarmen) |
 | Stroomtarief, kwartierprijzen en kostenhistorie | [Tarieven en kosten](#tarieven-en-kosten) |
 | Koelvenster, koelvraag of dauwpuntbeveiliging | [Koelen](#koelen) |
@@ -20,7 +20,7 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 
 Verander één instelling tegelijk en controleer het effect. Bij onverklaarbaar gedrag begin je bij [Problemen oplossen](../problemen-oplossen.md).
 
-Een wijziging wordt direct opgeslagen. Daarna toont een melding de oude en de nieuwe waarde, met de knop **Ongedaan maken** om de vorige waarde terug te zetten en **Bekijk in logboek** voor het [wijzigingslogboek](#wijzigingen). Meldingen stapelen tot drie. Houd de muis op de stapel om ze onder elkaar te zien; elke melding sluit je los met het kruisje. Wijzigingen op **Leren** krijgen dezelfde meldingen. Op een touchscreen verschuift een schuifregelaar alleen als je het bolletje versleept; een tik op de baan tijdens het scrollen verandert niets.
+De web-app past wijzigingen direct toe. Daarna toont een melding de oude en de nieuwe waarde, met de knop **Ongedaan maken** om de vorige waarde terug te zetten en **Bekijk in logboek** voor het [wijzigingslogboek](#wijzigingen). Meldingen stapelen tot drie. Houd de muis op de stapel om ze onder elkaar te zien; elke melding sluit je los met het kruisje. Wijzigingen op **Leren** krijgen dezelfde meldingen. Op een touchscreen verschuift een schuifregelaar alleen als je het bolletje versleept; een tik op de baan tijdens het scrollen verandert niets.
 
 ### Installatie
 
@@ -41,6 +41,14 @@ Bij **Stille uren** kies je voor **Uit**, **Aan** (altijd actief) of **Schema** 
 Onder de frequentiesliders zie je voor verwarmen en koelen de hoogste stand binnen de ingestelde Hz-limiet. De schuif voor stille uren toont ook de limiet van de buitenunit als OpenQuatt die kan afleiden uit de firmwareversie en de frequentietabel. De getoonde stand houdt rekening met beide limieten. Bij een Duo verschijnen de buitenunits apart als hun tabellen of limieten verschillen.
 
 Bij **Quatt Hybrid-versie** staat de ingestelde generatie boven de uitgelezen generatie en firmwareversie per buitenunit. Via **Aanpassen** kun je de buitenunits opnieuw laten detecteren.
+
+#### Alleen cv-ketel
+
+Bij een Duo met een aangesloten cv-ketel staan **Warmtepompen in bedrijf** en **Alleen cv-ketel** op de kaart **Warmtepomp en cv-ketel**. De warmtepompkeuze blijft opgeslagen en geldt weer zodra je **Alleen cv-ketel** uitzet. Bij een Single verschijnt alleen **Alleen cv-ketel** onder **Quatt Hybrid-versie**.
+
+De ketel volgt de warmtevraag van **Power House** of het aanvoerdoel van de **Stooklijn**. **Alleen cv-ketel** staat standaard uit. OpenQuatt bewaart de ingestelde stand bij een strategiewissel en na een herstart. OpenQuatt wacht tot het ontdooien is afgelopen en alle geconfigureerde buitenunits stilstand melden. Ook bij enkelvoudig Duo-bedrijf is bevestiging van beide units nodig. Tijdens tapwaterbedrijf via OpenTherm vervalt de vraag voor ruimteverwarming tijdelijk.
+
+OpenQuatt bewaakt de flow en aanvoertemperatuur tijdens het verwarmen. Voor een relaisgestuurde ketel moet de lokale aanvoersensor achter de ketel meten. Na een herstart beoordeelt de regeling warmtevraag, stilstand, flow en temperatuur opnieuw voordat ze de ketel vrijgeeft. Zet de keuze uit om de normale regeling te hervatten. OpenQuatt trekt eerst de ketelvraag in en past de gebruikelijke beveiligingen voor de warmtepompstart toe.
 
 #### Elektrische ingangsgrens
 
