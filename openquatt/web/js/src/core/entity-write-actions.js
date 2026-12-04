@@ -9,7 +9,7 @@ import { CHILL_SLOT_CONFIGS, CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FL
 import { armRestartRefresh, awaitRestartEvidence, beginDeviceReconnect, clearRestartRefresh } from "./device-reconnect.js";
 import { buildEntityPath, isCurveMode } from "./domain-helpers.js";
 import { formatOpenQuattResumeDateTime, formatValue, getEntityValue, getNumberMeta, normalizeDateTimeValue, normalizeNumber, normalizeTimeValue, parseLooseNumber, toDateTimeInputValue } from "./entity-store.js";
-import { beginEntityWriteAction, buildBulkEntityChunks, ENTITY_REQUEST_TIMEOUT_MS, fetchBulkEntityChunk, getEntityWriteRevision, getSettingsRefreshKeys, isEntityWriteActionCurrent, isLikelyDeviceConnectionError, mergeEntityPayload, ownsBusyAction, refreshEntities, refreshIncidentMonitoringData, startEntityWriteAction, syncEntities } from "./entity-sync.js";
+import { beginEntityWriteAction, buildBulkEntityChunks, ENTITY_REQUEST_TIMEOUT_MS, fetchBulkEntityChunk, getEntityWriteRevision, getSettingsRefreshKeys, isConfirmedOperationSwitch, isEntityWriteActionCurrent, isLikelyDeviceConnectionError, mergeEntityPayload, ownsBusyAction, refreshEntities, refreshIncidentMonitoringData, startEntityWriteAction, syncEntities } from "./entity-sync.js";
 import {
   createIncidentActionRequestId,
   postIncidentActionRequest,
@@ -435,7 +435,7 @@ export async function commitSwitch(key, enabled) {
   const isLearningSwitch = key === "houseLearningEnabled";
   const isWeatherSwitch = key === "weatherEnabled";
   const isArchiveSwitch = key === "measurementArchiveEnabled";
-  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch || key === "phDefrostRecoveryEnabled";
+  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch || isConfirmedOperationSwitch(key);
   const name = isArchiveSwitch ? t("measurementArchive.title") : isWeatherSwitch ? t("weather.enableLabel") : getEntityFeedbackName(key);
   if ((confirmedSwitch && state.busyAction) || (isLearningSwitch && state.houseLearningReset === "pending")) return;
   if (isLearningSwitch) {

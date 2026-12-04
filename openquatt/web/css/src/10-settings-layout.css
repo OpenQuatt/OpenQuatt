@@ -76,7 +76,7 @@
   line-height: 1.6;
 }
 
-.oq-settings-section--hp-operation {
+.oq-settings-section--operation {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 12rem;
   align-items: center;
@@ -84,22 +84,22 @@
   padding-block: 16px;
 }
 
-.oq-settings-section--hp-operation .oq-settings-section-head {
+.oq-settings-section--operation .oq-settings-section-head {
   gap: 4px;
   margin: 0;
 }
 
-.oq-settings-section--hp-operation h3 {
+.oq-settings-section--operation h3 {
   font-size: 1.1rem;
   line-height: 1.3;
 }
 
-.oq-settings-section--hp-operation .oq-settings-section-head p {
+.oq-settings-section--operation .oq-settings-section-head p {
   font-size: 0.9rem;
   line-height: 1.4;
 }
 
-.oq-settings-section--hp-operation .oq-helper-select {
+.oq-settings-section--operation .oq-helper-select {
   min-height: 44px;
 }
 

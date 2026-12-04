@@ -309,11 +309,17 @@ test("all shared field models retain draft precedence and switch labels", () => 
   });
 });
 
-test("boiler-only control appears when available in both heating strategies and disappears when disconnected", () => {
+test("Installation shows boiler-only below Duo operation and keeps it available on Single", () => {
   const selector = /data-control-key="boilerOnlyEnabled"/;
-  state.settingsGroup = "heating";
   mount();
   assert.ok(getSettingsGroupHydrationKeys().includes("boilerOnlyEnabled"));
+  assert.ok(getSettingsGroupHydrationKeys().includes("auxHeatSourcePresent"));
+  state.entities.installationTopology = { value: "duo" };
+  state.entities.hpOperationMode = { value: "Auto (Duo)", option: ["Auto (Duo)", "HP1 only", "HP2 only"] };
+
+  state.entities.auxHeatSourcePresent = { state: "ON" };
+  assert.doesNotMatch(renderSettingsGroupContent(), selector);
+  state.entities.auxHeatSourcePresent = { value: false };
   state.entities.boilerOnlyEnabled = { value: false };
   assert.doesNotMatch(renderSettingsGroupContent(), selector);
 
@@ -322,20 +328,40 @@ test("boiler-only control appears when available in both heating strategies and 
   state.entities.boilerOnlyEnabled = { value: true };
   for (const strategy of ["Power House", "Water Temperature Control (heating curve)"]) {
     state.entities.strategy = { value: strategy };
-    for (const [locale, copy] of [
-      ["nl", /blijft aan als je van verwarmingsstrategie wisselt/],
-      ["en", /stays on when you change heating strategy/],
+    for (const [locale, copy, restart] of [
+      ["nl", /blijft aan als je van verwarmingsstrategie wisselt/, /Na een herstart staat de keuze uit/],
+      ["en", /stays on when you change heating strategy/, /switches off after a restart/],
     ]) {
       setLocale(locale, { persist: false });
       const markup = renderSettingsGroupContent();
       assert.match(markup, /data-control-key="boilerOnlyEnabled"[^>]*aria-checked="true"/);
       assert.match(markup, copy);
+      assert.match(markup, restart);
+      assert.match(markup, /data-oq-field="hpOperationMode"[\s\S]*?<\/section>\s*<section[^>]*>(?:(?!<\/section>)[\s\S])*?data-control-key="boilerOnlyEnabled"/);
+      assert.doesNotMatch(markup, /<option[^>]*>[^<]*(?:Alleen cv-ketel|Boiler only)/);
+      state.settingsGroup = "heating";
+      assert.doesNotMatch(renderSettingsGroupContent(), selector);
+      assert.ok(!getSettingsGroupHydrationKeys().includes("boilerOnlyEnabled"));
+      state.settingsGroup = "installation";
     }
   }
 
-  state.entities.strategy = { value: "Power House" };
-  mount({ switches: [node({ controlKey: "boilerOnlyEnabled" })] });
+  state.entities.installationTopology = { value: "single" };
+  assert.doesNotMatch(renderSettingsGroupContent(), /data-oq-field="hpOperationMode"/);
+  assert.match(renderSettingsGroupContent(), selector);
+
+  const control = node({ controlKey: "boilerOnlyEnabled" });
+  mount({ switches: [control] });
   assert.equal(patchSettingsDom(), true);
+  assert.equal(control.getAttribute("aria-checked"), "true");
+  state.entities.boilerOnlyEnabled = { value: false };
+  assert.equal(patchSettingsDom(), true);
+  assert.equal(control.getAttribute("aria-checked"), "false");
+  state.entities.strategy = { value: "Power House" };
+  state.entities.phResponseProfile = { value: "Custom" };
+  state.entities.warmupEnabled = { value: true };
+  assert.equal(patchSettingsDom(), true);
+  assert.equal(state.warmupSettingsRenderPending, false);
   state.entities.auxHeatSourcePresent = { value: false };
   assert.equal(patchSettingsDom(), false);
   assert.doesNotMatch(renderSettingsGroupContent(), selector);

@@ -689,6 +689,18 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     );
   }
 
+  function renderOperationSection(title, copy, control, status = false) {
+    return `
+      <section class="oq-settings-section oq-settings-section--operation">
+        <div class="oq-settings-section-head">
+          <h3>${escapeHtml(title)}</h3>
+          <p${status ? ' role="status"' : ""}>${escapeHtml(copy)}</p>
+        </div>
+        ${control}
+      </section>
+    `;
+  }
+
   export function renderHeatPumpOperationSection() {
     const model = getSettingsSelectModel("hpOperationMode");
     if (getInstallationTopology() !== "duo" || !model.available) return "";
@@ -711,20 +723,28 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
       }
     }
     const title = t("settingsInstallation.hpOperationTitle");
-    return `
-      <section class="oq-settings-section oq-settings-section--hp-operation">
-        <div class="oq-settings-section-head">
-          <h3>${escapeHtml(title)}</h3>
-          ${statusLabel
-            ? `<p role="status">${escapeHtml(statusLabel)}</p>`
-            : `<p>${escapeHtml(t("settingsInstallation.hpOperationCopy"))}</p>`}
-        </div>
-        <label class="oq-settings-control oq-settings-control--select">
-          ${renderSettingsSelectControl("hpOperationMode", model, title)}
-          <span class="oq-settings-select-caret" aria-hidden="true"></span>
-        </label>
-      </section>
-    `;
+    return renderOperationSection(title, statusLabel || t("settingsInstallation.hpOperationCopy"), `
+      <label class="oq-settings-control oq-settings-control--select">
+        ${renderSettingsSelectControl("hpOperationMode", model, title)}
+        <span class="oq-settings-select-caret" aria-hidden="true"></span>
+      </label>
+    `, Boolean(statusLabel));
+  }
+
+  function showBoilerOnlyControl() {
+    return hasEntity("boilerOnlyEnabled") && isEntityActive("auxHeatSourcePresent")
+      && !state.optionalMissingEntities?.auxHeatSourcePresent;
+  }
+
+  export function boilerOnlyControlMatches(root) {
+    return Boolean(root.querySelector('[data-control-key="boilerOnlyEnabled"]')) === showBoilerOnlyControl();
+  }
+
+  export function renderSettingsBoilerOnlySection() {
+    if (!showBoilerOnlyControl()) return "";
+    const title = t("settingsHeating.boilerOnlyTitle");
+    return renderOperationSection(title, t("settingsHeating.boilerOnlyCopy"),
+      renderSettingsCompactSwitchControl("boilerOnlyEnabled", title));
   }
 
   export function renderBoilerCvFields(

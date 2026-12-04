@@ -15,9 +15,9 @@ import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSe
 import { t } from "../i18n/index.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
 import { renderSettingsChillSection } from "./chill.js";
-import { boilerOnlyControlMatches, patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
+import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
 import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
-import { renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
+import { boilerOnlyControlMatches, renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsBoilerOnlySection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
 import { renderSettingsMqttSection, renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } from "./integrations.js";
 import { renderSettingsPrivacySection, renderSettingsPrivacyUnavailable } from "./privacy.js";
 import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAccessSecuritySection } from "./security.js";
@@ -96,6 +96,7 @@ function syncFrequencyRangeControl(control) {
       ? [
           renderSettingsGenerationSection(),
           renderHeatPumpOperationSection(),
+          renderSettingsBoilerOnlySection(),
           renderSettingsBoilerCvSection(),
           renderSettingsAuxRelaySection(),
           renderSettingsFlowSection(),
@@ -155,7 +156,7 @@ function syncFrequencyRangeControl(control) {
 
     const activeGroup = SETTINGS_GROUP_IDS.has(state.settingsGroup) ? state.settingsGroup : SETTINGS_GROUPS[0].id;
     if (activeGroup === "service" || (activeGroup === "integrations" && state.focusedField)
-      || (activeGroup === "heating" && !boilerOnlyControlMatches(stack))) {
+      || (activeGroup === "installation" && !boilerOnlyControlMatches(stack))) {
       return false;
     }
 
@@ -295,9 +296,12 @@ function syncFrequencyRangeControl(control) {
     });
 
     patchFrequencyExclusionDetails(stack);
-    const warmupStructureMatches = patchControlledWarmupField(stack);
-    const runExtensionStructureMatches = patchRunExtensionThresholds();
-    state.warmupSettingsRenderPending = !warmupStructureMatches || !runExtensionStructureMatches;
+    state.warmupSettingsRenderPending = false;
+    if (activeGroup === "heating") {
+      const warmupStructureMatches = patchControlledWarmupField(stack);
+      const runExtensionStructureMatches = patchRunExtensionThresholds();
+      state.warmupSettingsRenderPending = !warmupStructureMatches || !runExtensionStructureMatches;
+    }
 
     const generationStatus = stack.querySelector('button[data-oq-action="open-generation-modal"]')?.closest(".oq-settings-quickstart-status");
     if (generationStatus) {
@@ -444,16 +448,10 @@ function syncFrequencyRangeControl(control) {
       }
     }
 
-    const curveShell = stack.querySelector(".oq-settings-curve-shell");
-    const currentCurveMode = isCurveMode();
-    if (Boolean(curveShell) !== currentCurveMode) {
-      return false;
-    }
-
-    const customCardExists = Boolean(customProfileCard);
-    const customProfileActive = String(getEntityValue("phResponseProfile") || "") === "Custom";
-    if (customCardExists !== customProfileActive) {
-      return false;
+    if (activeGroup === "heating") {
+      const curveShell = stack.querySelector(".oq-settings-curve-shell");
+      const customProfileActive = String(getEntityValue("phResponseProfile") || "") === "Custom";
+      return Boolean(curveShell) === isCurveMode() && Boolean(customProfileCard) === customProfileActive;
     }
 
     return true;

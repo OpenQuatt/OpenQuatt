@@ -6,7 +6,7 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 
 | Wat wil je aanpassen? | Groep |
 | --- | --- |
-| Buitenunits, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
+| Buitenunits, alleen cv-ketel, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
 | Verwarmingsstrategie, comfort, stooklijn of huismodel | [Verwarmen](#verwarmen) |
 | Koelvenster, koelvraag of dauwpuntbeveiliging | [Koelen](#koelen) |
 | Een Quatt Chill koppelen en instellen | [Chill](#chill) |
@@ -19,7 +19,7 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 
 Verander één instelling tegelijk en controleer het effect. Bij onverklaarbaar gedrag begin je bij [Problemen oplossen](../problemen-oplossen.md).
 
-Een wijziging wordt direct opgeslagen. Daarna toont een melding de oude en de nieuwe waarde, met de knop **Ongedaan maken** om de vorige waarde terug te zetten en **Bekijk in logboek** voor het [wijzigingslogboek](#wijzigingen). Meldingen stapelen tot drie. Houd de muis op de stapel om ze onder elkaar te zien; elke melding sluit je los met het kruisje. Wijzigingen op **Leren** krijgen dezelfde meldingen. Op een touchscreen verschuift een schuifregelaar alleen als je het bolletje versleept; een tik op de baan tijdens het scrollen verandert niets.
+De web-app past wijzigingen direct toe. Daarna toont een melding de oude en de nieuwe waarde, met de knop **Ongedaan maken** om de vorige waarde terug te zetten en **Bekijk in logboek** voor het [wijzigingslogboek](#wijzigingen). Meldingen stapelen tot drie. Houd de muis op de stapel om ze onder elkaar te zien; elke melding sluit je los met het kruisje. Wijzigingen op **Leren** krijgen dezelfde meldingen. Op een touchscreen verschuift een schuifregelaar alleen als je het bolletje versleept; een tik op de baan tijdens het scrollen verandert niets.
 
 ### Installatie
 
@@ -40,6 +40,14 @@ Bij **Stille uren** kies je voor **Uit**, **Aan** (altijd actief) of **Schema** 
 Onder de frequentiesliders zie je voor verwarmen en koelen de hoogste stand binnen de ingestelde Hz-limiet. De schuif voor stille uren toont ook de limiet van de buitenunit als OpenQuatt die kan afleiden uit de firmwareversie en de frequentietabel. De getoonde stand houdt rekening met beide limieten. Bij een Duo verschijnen de buitenunits apart als hun tabellen of limieten verschillen.
 
 Bij **Quatt Hybrid-versie** staat de ingestelde generatie boven de uitgelezen generatie en firmwareversie per buitenunit. Via **Aanpassen** kun je de buitenunits opnieuw laten detecteren.
+
+#### Alleen cv-ketel
+
+Met een aangesloten cv-ketel staat **Alleen cv-ketel** onder **Warmtepompen in bedrijf**. Bij een Single verschijnt de schakelaar onder **Quatt Hybrid-versie**.
+
+De ketel volgt tijdelijk de warmtevraag van **Power House** of het aanvoerdoel van de **Stooklijn**. Als je van verwarmingsstrategie wisselt, blijft **Alleen cv-ketel** aan. OpenQuatt wacht tot het ontdooien is afgelopen en alle geconfigureerde buitenunits stilstand melden. Ook bij enkelvoudig Duo-bedrijf is bevestiging van beide units nodig. Tijdens tapwaterbedrijf via OpenTherm vervalt de vraag voor ruimteverwarming tijdelijk.
+
+OpenQuatt bewaakt de flow en aanvoertemperatuur tijdens het verwarmen. Voor een relaisgestuurde ketel moet de lokale aanvoersensor achter de ketel meten. Zet de keuze uit om de normale regeling te hervatten. OpenQuatt trekt eerst de ketelvraag in en past de gebruikelijke beveiligingen voor de warmtepompstart toe. Na een herstart staat de keuze uit.
 
 #### Elektrische ingangsgrens
 
@@ -80,10 +88,6 @@ Gebruik dit deel vooral tijdens de eerste inrichting of als je installatie later
 Alleen op de Heatpump Controller Q-edition. Bij `Hulprelais (R2)` kies je wat R2 volgt: warmtevraag, koelvraag, beide of externe bediening. Optioneel wacht R2 op een geschikte aanvoertemperatuur. Met `Nadraaien` blijft R2 na afloop van de vraag nog even aan: een vaste tijd, of tot het aanvoerwater de uitschakelgrens van de startdrempel en hysterese passeert, uiterlijk na de maximale nadraaitijd. Zie [Hulprelais R2](../instellingen-en-meetwaarden.md#6-hulprelais-r2-alleen-heatpump-controller-q-edition) voor de details.
 
 ### Verwarmen
-
-Met **Alleen cv-ketel** volgt de aangesloten ketel tijdelijk de warmtevraag van **Power House** of het aanvoerdoel van de **Stooklijn**. Als je van verwarmingsstrategie wisselt, blijft **Alleen cv-ketel** aan. OpenQuatt wacht tot het ontdooien is afgelopen en alle geconfigureerde buitenunits stilstand melden. Ook bij enkelvoudig Duo-bedrijf is bevestiging van beide units nodig. Tijdens tapwaterbedrijf via OpenTherm vervalt de vraag voor ruimteverwarming tijdelijk.
-
-OpenQuatt bewaakt de flow en aanvoertemperatuur tijdens het verwarmen. Voor een relaisgestuurde ketel moet de lokale aanvoersensor achter de ketel meten. Zet de keuze uit om de normale regeling te hervatten. OpenQuatt trekt eerst de ketelvraag in en past de gebruikelijke beveiligingen voor de warmtepompstart toe. Na een herstart staat de keuze uit.
 
 Hier kies en verfijn je de verwarmingsstrategie:
 

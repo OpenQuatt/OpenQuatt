@@ -478,7 +478,7 @@
 }
 
 @media (max-width: 640px) {
-  .oq-settings-section--hp-operation {
+  .oq-settings-section--operation {
     grid-template-columns: minmax(0, 1fr);
   }
 

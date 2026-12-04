@@ -191,6 +191,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
   export const INITIAL_SETTINGS_READY_KEY_MAP = {
     installation: [
       "hpGeneration",
+      "boilerOnlyEnabled",
       "electricalCurrentLimit",
       "boilerCvAssistEnabled",
       "boilerRatedHeatPower",
@@ -219,7 +220,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "commissioningStatus",
       "cm100Active",
     ],
-    heating: ["strategy", "maxWater", "auxHeatSourcePresent", "boilerOnlyEnabled"],
+    heating: ["strategy", "maxWater"],
     cooling: [
       "manualCoolingEnable",
       "coolingWithoutDewPointMode",
@@ -243,6 +244,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "hpGeneration",
       "hpOperationMode",
       "hpOperationStopStatus",
+      "boilerOnlyEnabled",
       "electricalCurrentLimit",
       ...ODU_GENERATION_KEYS,
       ...ODU_FIRMWARE_KEYS,
@@ -287,8 +289,6 @@ import { fetchWithTimeout } from "./browser-utils.js";
     heating: [
       "roomTemp",
       "roomSetpoint",
-      "auxHeatSourcePresent",
-      "boilerOnlyEnabled",
       ...WARMUP_SETTING_KEYS,
       ...WARMUP_STATE_KEYS,
       "strategy",
@@ -1100,11 +1100,15 @@ import { fetchWithTimeout } from "./browser-utils.js";
       && state.controlError === previousControlError;
   }
 
+  export function isConfirmedOperationSwitch(key) {
+    return key === "phDefrostRecoveryEnabled" || key === "boilerOnlyEnabled";
+  }
+
   export async function refreshEntities(keys, detail = "state", options = {}) {
     const now = Date.now();
     const canUpdateControlError = controlErrorGuard();
     const writeRevision = entityWriteRevision;
-    const defrostRecoverySwitchBusy = state.busyAction === "switch-phDefrostRecoveryEnabled";
+    const busyActionAtStart = state.busyAction;
     const overrideWriteBusy = state.controlModeOverrideBusy;
     const overrideWriteRevision = state.controlModeOverrideRevision;
     const overrideRead = keys.includes("controlModeOverride") ? ++overrideReadSequence : 0;
@@ -1171,6 +1175,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       const missing = new Set(Array.isArray(payload?.missing) ? payload.missing : []);
 
       chunk.keys.forEach((key) => {
+        const confirmedOperationSwitch = isConfirmedOperationSwitch(key);
         // A poll started before/during a prompt write must not restore unhandled consent.
         if (["performanceTelemetryEnabled", "performanceTelemetryChoiceConfigured", "performanceTelemetryPromptHandled"].includes(key)
             && (state.performanceTelemetryPromptBusy || state.performanceTelemetryPromptWriteRevision !== performancePromptWriteRevision)) return;
@@ -1180,8 +1185,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
         if (["weatherEnabled", "weatherLocation", "weatherStatus"].includes(key)
             && (weatherWriteBusy || ["switch-weatherEnabled", "save-weatherLocation"].includes(state.busyAction)
               || weatherRevision !== state.weatherConfigRevision)) return;
-        if (key === "phDefrostRecoveryEnabled"
-            && (defrostRecoverySwitchBusy || state.busyAction === "switch-phDefrostRecoveryEnabled"
+        if (confirmedOperationSwitch
+            && (busyActionAtStart === `switch-${key}` || state.busyAction === `switch-${key}`
               || writeRevision !== entityWriteRevision)) return;
         if (key === "controlModeOverride"
             && (overrideWriteBusy || state.controlModeOverrideBusy
@@ -1210,7 +1215,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         const entity = ENTITY_DEFS[key];
         if (entity?.optional) {
           if (missing.has(key)) {
-            if (key === "phDefrostRecoveryEnabled") delete state.entities[key];
+            if (confirmedOperationSwitch) delete state.entities[key];
             markOptionalMissingEntity(key, now);
           }
         } else if (!firstError) {
