@@ -68,3 +68,20 @@ test("archive import understands separate versioned boiler snapshots and old ele
     boiler_cost_model: 1, boiler_cost_days: [gas, { ...gas, rate_code: 0 }],
   })));
 });
+
+test("boiler-only restored days remain selectable when the electricity archive has no records", async () => {
+  const { getEnergyHistoryPeriodBounds } = await import("../js/src/views/energy.js");
+  const { state } = await import("../js/src/core/state.js");
+  const old = state.energyHistoryRaw;
+  try {
+    state.energyHistoryRaw = [
+      "@bounds|0|0|0|0|0|0",
+      "@boiler_archive|1|2046|2|20261125|20261202|8790|1000|2",
+    ].join("\n");
+    const { min, max } = getEnergyHistoryPeriodBounds([], "month");
+    assert.equal(min, "202611");
+    assert.equal(max, "202612");
+  } finally {
+    state.energyHistoryRaw = old;
+  }
+});

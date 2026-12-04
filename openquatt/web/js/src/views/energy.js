@@ -196,14 +196,14 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
       .map((record) => Number(record?.dateKey))
       .filter(Number.isFinite);
 
-    if (Number.isFinite(Number(metadata.newestDateKey))) {
+    if (metadata.newestDateKey > 0) {
       dateKeys.push(Number(metadata.newestDateKey));
     }
 
     const boilerNewest = getBoilerCostArchive(state.energyHistoryRaw)?.newest;
     if (boilerNewest) dateKeys.push(boilerNewest);
 
-    if (Number.isFinite(Number(currentKey))) {
+    if (currentKey > 0) {
       dateKeys.push(Number(currentKey));
     }
 
@@ -461,10 +461,10 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
       ...records.map((record) => record.dateKey),
       ...hourRecords.map((record) => record.dateKey),
     ].filter((key) => Number.isFinite(Number(key)));
-    if (Number.isFinite(Number(metadata.oldestDateKey))) {
+    if (metadata.oldestDateKey > 0) {
       dateKeys.push(Number(metadata.oldestDateKey));
     }
-    if (Number.isFinite(Number(metadata.newestDateKey))) {
+    if (metadata.newestDateKey > 0) {
       dateKeys.push(Number(metadata.newestDateKey));
     }
     const boilerOldest = getBoilerCostArchive(state.energyHistoryRaw)?.oldest;
