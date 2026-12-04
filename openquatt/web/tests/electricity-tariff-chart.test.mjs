@@ -15,7 +15,7 @@ const { setLocale } = await import("../js/src/i18n/index.js");
 const { invalidateTariffChart, normalizeTariffForecast, refreshTariffChart } =
   await import("../js/src/core/electricity-tariff-forecast.js");
 const { setSettingsRenderControls } = await import("../js/src/core/settings-render-controls.js");
-const { patchTariffChart, renderTariffPrices, tariffCurrentSlot, tariffPriceBands, tariffStepPaths } = await import("../js/src/settings/electricity-tariff-chart.js");
+const { patchTariffChart, renderTariffPrices, tariffCurrentSlot, tariffPriceBands, tariffBars } = await import("../js/src/settings/electricity-tariff-chart.js");
 
 const frame = { start_epoch: 1796252400, contract_extras_eur_kwh: .15, source: "dynamic_contract", prices: [.392, null, -.092, 0] };
 
@@ -36,8 +36,18 @@ test("price bands are relative to each Amsterdam day and preserve gaps and flat 
   const start = Date.parse("2026-12-03T22:00Z") / 1000;
   assert.deepEqual(tariffPriceBands({ start, prices: [-.2, null, 0, .2, .5, .6, .7] }), [0, null, 1, 2, 0, 1, 2]);
   assert.deepEqual(tariffPriceBands({ start, prices: [.2, null, .2, .2001] }), [1, null, 1, 1]);
-  assert.deepEqual(tariffStepPaths([3, null, -2, 0], [2, null, 0, 1], n => n * 10, value => 10 - value),
-    ["M20 12H30", "M30 12V10M30 10H40", "M0 7H10"]);
+});
+
+test("quarter bars separate positive, negative, zero and missing prices at the zero line", () => {
+  const bars = tariffBars([3, null, -2, 0, -.00001], [2, null, 0, 1, 0], n => n * 10, value => 10 - value);
+  const coords = [...bars.matchAll(/oq-tariff-band-(\d)" x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"/g)]
+    .map(match => match.slice(1).map(Number));
+  assert.deepEqual(coords, [
+    [2, 1, 7, 8, 3],
+    [0, 21, 10, 8, 2],
+    [1, 31, 9, 8, 2],
+    [0, 41, 10, 8, .75],
+  ]);
 });
 
 test("current tiles keep the real signed quarter price, source and unset gas state", t => {
@@ -107,6 +117,18 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     await refreshTariffChart();
     assert.match(chart.innerHTML, /Je leverancier kan een andere opslag rekenen/);
     assert.match(chart.innerHTML, /<svg/);
+    const quotes = Array(192).fill(.1234567);
+    quotes[4] = null;
+    globalThis.fetch = async () => Response.json({
+      ...frame, start_epoch: Math.floor(Date.now() / 900_000) * 900,
+      source: "dynamic_estimate", contract_extras_eur_kwh: 0, prices: quotes,
+    });
+    invalidateTariffChart();
+    await refreshTariffChart();
+    assert.match(chart.innerHTML, /class="oq-tariff-zero"[^>]+ y1="144.00"/);
+    assert.equal((chart.innerHTML.match(/<rect class="oq-tariff-bar oq-tariff-band-1"/g) || []).length, 191);
+    assert.match(chart.innerHTML, /<input type="range" min="0" max="191"/);
+    assert.match(chart.innerHTML, /aria-valuetext="[^"]*0,1234567 €\/kWh · Gemiddeld/);
   } finally {
     invalidateTariffChart();
     setSettingsRenderControls();

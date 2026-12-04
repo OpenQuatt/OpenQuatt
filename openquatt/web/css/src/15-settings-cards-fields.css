@@ -30,9 +30,7 @@
 }
 
 .oq-tariff-chart {
-  --oq-tariff-low: #117046;
-  --oq-tariff-mid: #566478;
-  --oq-tariff-high: #a44c14;
+  --oq-tariff-mid: #64748b;
   max-width: 720px;
   margin: 16px 0 4px;
   padding: 12px 0 4px;
@@ -40,14 +38,13 @@
 }
 
 .oq-helper-shell--dark .oq-tariff-chart {
-  --oq-tariff-low: #74d3a2;
-  --oq-tariff-mid: #aeb9ca;
-  --oq-tariff-high: #ffaf72;
+  --oq-tariff-mid: #94a3b8;
 }
 
-.oq-tariff-band-0 { --oq-tariff-band: var(--oq-tariff-low); }
+/* Match the Heat and Boiler fills in the energy history. */
+.oq-tariff-band-0 { --oq-tariff-band: #10b981; --oq-tariff-edge: #087451; }
 .oq-tariff-band-1 { --oq-tariff-band: var(--oq-tariff-mid); }
-.oq-tariff-band-2 { --oq-tariff-band: var(--oq-tariff-high); }
+.oq-tariff-band-2 { --oq-tariff-band: #ef4444; --oq-tariff-edge: #b91c1c; }
 .oq-tariff-chart h5 { margin: 0 0 6px; color: var(--oq-helper-ink); font-size: .9rem; }
 .oq-tariff-chart small, .oq-tariff-chart-note, .oq-tariff-bands { color: var(--oq-helper-soft); font-weight: normal; }
 .oq-tariff-chart-note { margin: 0; }
@@ -55,12 +52,19 @@
 .oq-tariff-figure svg { display: block; width: 100%; }
 .oq-tariff-figure svg text { fill: var(--oq-helper-soft); font-size: 12px; }
 .oq-tariff-figure svg line { stroke: var(--oq-helper-line); }
-.oq-tariff-figure svg path { fill: none; stroke: var(--oq-tariff-band); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.oq-tariff-figure svg .oq-tariff-zero { stroke: var(--oq-helper-soft); }
+.oq-tariff-bar { fill: var(--oq-tariff-band); }
+.oq-helper-shell:not(.oq-helper-shell--dark) .oq-tariff-bar {
+  stroke: var(--oq-tariff-edge, none);
+  stroke-width: .5;
+  vector-effect: non-scaling-stroke;
+}
 .oq-tariff-figure svg .oq-tariff-cursor { stroke: var(--oq-helper-soft); stroke-dasharray: 4 3; }
 .oq-tariff-figure .oq-tariff-now line { stroke: var(--oq-helper-ink); stroke-width: 1.4; }
 .oq-tariff-figure .oq-tariff-now text { fill: var(--oq-helper-ink); font-weight: 700; }
 .oq-tariff-bands { display: flex; flex-wrap: wrap; gap: 3px 14px; margin: 4px 0; padding: 0; list-style: none; font-size: .8rem; }
-.oq-tariff-bands i { display: inline-block; width: 12px; border-top: 3px solid var(--oq-tariff-band); margin: 0 5px .18em 0; }
+.oq-tariff-bands i { display: inline-block; width: 8px; height: 8px; background: var(--oq-tariff-band); margin-inline-end: 5px; }
+.oq-tariff-bands li { color: var(--oq-helper-ink); font-weight: 600; }
 .oq-tariff-figure figcaption { margin-top: 4px; color: var(--oq-helper-ink); font-size: .86rem; }
 .oq-tariff-figure input[type="range"] { display: block; width: min(100%, 460px); accent-color: var(--oq-helper-accent-deep); }
 

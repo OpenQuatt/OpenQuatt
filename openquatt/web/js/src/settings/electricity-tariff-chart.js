@@ -29,23 +29,22 @@ export function tariffPriceBands({ start, prices }) {
   });
 }
 
-export function tariffStepPaths(prices, bands, x, y) {
-  const paths = ["", "", ""];
-  prices.forEach((price, index) => {
-    if (!Number.isFinite(price)) return;
-    const height = y(price);
-    const start = x(index);
-    const previous = prices[index - 1];
-    if (Number.isFinite(previous) && price !== previous) paths[1] += `M${start} ${y(previous)}V${height}`;
-    paths[bands[index]] += `M${start} ${height}H${x(index + 1)}`;
-  });
-  return paths;
+export function tariffBars(prices, bands, x, y) {
+  const zero = Number(y(0));
+  return prices.map((price, index) => {
+    if (!Number.isFinite(price)) return "";
+    const left = Number(x(index));
+    const width = Number(x(index + 1)) - left;
+    const height = price === 0 ? 2 : Math.max(0.75, Math.abs(Number(y(price)) - zero));
+    const top = price < 0 ? zero : zero - (price === 0 ? height / 2 : height);
+    return `<rect class="oq-tariff-bar ${BAND_CLASSES[bands[index]]}" x="${(left + width * .1).toFixed(2)}" y="${top.toFixed(2)}" width="${(width * .8).toFixed(2)}" height="${height.toFixed(2)}"/>`;
+  }).join("");
 }
 
 function chartModel(prices) {
   const known = prices.filter(Number.isFinite);
-  const minimum = Math.min(...known), maximum = Math.max(...known);
-  const target = Math.max(0.01, (maximum - minimum) / 3, Math.max(Math.abs(minimum), Math.abs(maximum)) / 1e6);
+  const minimum = Math.min(0, ...known), maximum = Math.max(0, ...known);
+  const target = Math.max(0.01, (maximum - minimum) / 4, Math.max(Math.abs(minimum), Math.abs(maximum)) / 1e6);
   const magnitude = 10 ** Math.floor(Math.log10(target));
   const step = magnitude * [1, 2, 5, 10].find(factor => factor * magnitude >= target);
   const low = Math.floor(minimum / step), high = Math.max(low + 1, Math.ceil(maximum / step));
@@ -72,7 +71,9 @@ const bandLabels = () => [t("electricityTariffs.bandLow"), t("electricityTariffs
 function priceText(data, bands, index) {
   const when = time(data.start + index * QUARTER_SECONDS, true);
   const price = data.prices[index];
-  const detail = Number.isFinite(price) ? `${amount(price, "€/kWh")} · ${bandLabels()[bands[index]]}` : t("electricityTariffs.chartGap");
+  const detail = Number.isFinite(price)
+    ? `${formatNumber(price, { maximumSignificantDigits: 7 })} €/kWh · ${bandLabels()[bands[index]]}`
+    : t("electricityTariffs.chartGap");
   return `${index === tariffCurrentSlot(data) ? `${t("electricityTariffs.now")} · ` : ""}${when} · ${detail}`;
 }
 
@@ -107,11 +108,10 @@ function renderChart(data, model, bands, index) {
   return `<p class="oq-tariff-chart-note">${escapeHtml(description)}</p>
   <figure class="oq-tariff-figure">
     <svg viewBox="0 0 480 168" aria-hidden="true">
-      ${model.ticks.map(value => `<line x1="${PLOT.left}" x2="${PLOT.right}" y1="${model.y(value)}" y2="${model.y(value)}"/>
+      ${model.ticks.map(value => `<line${value === 0 ? ' class="oq-tariff-zero"' : ""} x1="${PLOT.left}" x2="${PLOT.right}" y1="${model.y(value)}" y2="${model.y(value)}"/>
         <text x="45" y="${model.y(value)}" dominant-baseline="middle" text-anchor="end">${escapeHtml(formatNumber(value, { maximumFractionDigits: 2 }))}</text>`).join("")}
       ${ticks.map((tick, i) => `<text class="${i % 2 && i !== columns ? "oq-tariff-tick-optional" : ""}" x="${model.x(tick)}" y="163" text-anchor="${i === 0 ? "start" : i === columns ? "end" : "middle"}">${escapeHtml(time(data.start + tick * QUARTER_SECONDS))}</text>`).join("")}
-      ${tariffStepPaths(data.prices, bands, model.x, model.y).map((path, band) =>
-        `<path class="${BAND_CLASSES[band]}" d="${path}"/>`).join("")}
+      ${tariffBars(data.prices, bands, model.x, model.y)}
       <g class="oq-tariff-now" data-oq-tariff-now visibility="hidden">
         <line x1="0" x2="0" y1="${PLOT.top}" y2="${PLOT.bottom}"/>
         <text x="0" y="16" text-anchor="middle">${escapeHtml(t("electricityTariffs.now"))}</text>
@@ -179,7 +179,7 @@ export function patchTariffChart() {
   if (view.slot !== slot) {
     view.slot = slot;
     view.marker?.setAttribute("visibility", slot < 0 ? "hidden" : "visible");
-    if (slot >= 0) view.marker?.setAttribute("transform", `translate(${view.model.x(slot + 0.5)})`);
+    if (slot >= 0) view.marker?.setAttribute("transform", `translate(${view.model.x(slot)})`);
     updateReadout(view);
   }
 }

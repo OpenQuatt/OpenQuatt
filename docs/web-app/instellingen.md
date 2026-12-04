@@ -285,10 +285,12 @@ in. Laat de waarde op 0 staan als je je vaste tarief nog niet weet.
 Bij **Dynamisch (Nederland)** haalt de controller Nederlandse day-aheadprijzen op
 bij [Energy-Charts.info](https://api.energy-charts.info/). De grafiek toont
 kwartieren in Nederlandse tijd en markeert het huidige kwartier met **Nu**.
-De kleuren vergelijken de kwartieren binnen elke getoonde dag. De lijn is groen
-in het onderste derde van het prijsbereik, neutraal in het middelste en oranje
-in het bovenste. Bij gelijke prijzen blijft de lijn neutraal. Een kwartier
-zonder prijs blijft leeg. Met de schuif lees je ook de prijsklasse als tekst.
+Elk staafje geeft één kwartier weer. De kleuren vergelijken de prijzen binnen
+elke getoonde dag. Groen (laag) is het onderste derde van het prijsbereik,
+leisteen (gemiddeld) het middelste en rood (hoog) het bovenste. Bij gelijke
+prijzen blijven de staafjes neutraal. Een negatieve prijs staat onder de nullijn.
+Een prijs van nul krijgt een streepje op de nullijn. Een kwartier zonder prijs
+blijft leeg. Met de schuif lees je per kwartier de prijs en prijsklasse als tekst.
 
 Boven de grafiek staan **Stroom nu** en **Gas**. De stroomprijs toont
 **Vast ingesteld**, **Met standaardopslag** of **Eigen tarief**. Vul onder
