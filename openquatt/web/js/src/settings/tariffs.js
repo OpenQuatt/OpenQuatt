@@ -1,6 +1,7 @@
 import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
 import { renderTariffBackfill } from "../features/energy-history-backfill.js";
+import { renderHistoricalGasCosts } from "../features/historical-gas-costs.js";
 import { t } from "../i18n/index.js";
 import { renderSettingsAdvancedDisclosure, renderSettingsNumberField, renderSettingsSection, renderSettingsSelectField, renderSettingsStaticField, renderSettingsSwitchField } from "./controls.js";
 import { renderTariffChartContainer, renderTariffPrices } from "./electricity-tariff-chart.js";
@@ -46,6 +47,7 @@ export function renderSettingsTariffSection() {
         </fieldset>
       </div>
       ${mode === "dynamic" ? renderTariffChartContainer() : ""}
+      ${renderHistoricalGasCosts()}
       ${renderTariffBackfill()}
     `}</div>`);
 }

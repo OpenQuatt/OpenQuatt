@@ -1,5 +1,6 @@
 import { refreshWeatherForecast, suspendWeatherForecast } from "./weather-forecast.js";
 import { editTariffBackfill, previewTariffBackfill, writeTariffBackfill } from "./energy-history-backfill.js";
+import { editHistoricalGasCosts, prepareHistoricalGasCosts, saveHistoricalGasCosts } from "./historical-gas-costs.js";
 import { isChillConfigured, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
 import { CHILL_FAN_OPTIONS, CHILL_MODE_AUTO, CHILL_MODE_COOL, CHILL_MODE_HEAT, CHILL_MODE_OFF, CHILL_SLOT_CONFIGS, SETTINGS_GROUPS } from "../core/config.js";
@@ -152,6 +153,9 @@ const viewActionHandlers = {
   "preview-history-fixed-rates": (button) => void previewTariffBackfill(button),
   "edit-history-fixed-rates": () => editTariffBackfill(),
   "write-history-fixed-rates": () => void writeTariffBackfill(),
+  "preview-historical-gas": (button) => prepareHistoricalGasCosts(button),
+  "edit-historical-gas": () => editHistoricalGasCosts(),
+  "save-historical-gas": () => saveHistoricalGasCosts(),
   "shift-energy-history-period": (button) => {
     if (!button.disabled) {
       shiftEnergyHistoryPeriod(state.energyHistoryView || "day", button.dataset.energyHistoryDirection || "1");

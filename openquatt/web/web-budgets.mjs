@@ -140,9 +140,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
     // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
     // Electricity and gas prices, quarter-hour bars and cost history on dev 347b326a:
-    // Carrier groups and cost history including complete axis labels: 1,636,866 B raw / 471,121 B gzip (+9,562 B gzip, Node 24.14.1).
-    raw: 1_635_000,
-    gzipBaselineCeiling: 471_150,
+    // Carrier groups, cost history and browser-only gas estimates: 1,641,432 B raw / 472,536 B gzip (+10,977 B gzip, Node 24.14.1).
+    raw: 1_639_566,
+    gzipBaselineCeiling: 472_565,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

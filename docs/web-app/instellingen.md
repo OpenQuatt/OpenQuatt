@@ -330,6 +330,14 @@ belastingvermindering en teruglevering vallen buiten de berekening.
 De [uitleg op Jeroen.nl](https://jeroen.nl/faq/stroomprijzen) beschrijft
 dezelfde prijsopbouw. De controller haalt marktprijzen op bij Energy-Charts.
 
+Met **Historische gaskosten berekenen** maak je een aparte schatting voor een
+afgesloten periode. Gebruik het gemeten gasvolume voor die hele periode, zoals van
+je gasmeter of afrekening, en voer de toen geldende gasprijs in. De uitkomst geldt
+voor het door jou opgegeven metervolume. Controleer het bedrag en bewaar de
+berekening desgewenst in deze browser. Je ziet de bewaarde schatting bij hetzelfde
+onderdeel, met periode, volume en tarief. De energiegrafiek gebruikt de metingen
+van de controller.
+
 Helemaal onderaan staat **Vaste stroomprijs toevoegen aan oude historie**. Vul daar de
 vaste stroomprijs van die periode in, inclusief energiebelasting, leveranciersopslag
 en btw. OpenQuatt zoekt opgeslagen dagrecords tot en met gisteren met verbruik en
