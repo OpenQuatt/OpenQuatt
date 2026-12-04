@@ -478,7 +478,14 @@
 }
 
 @media (max-width: 640px) {
-  .oq-settings-section--operation {
+  .oq-settings-operation-row {
+    grid-template-areas: "title control" "copy copy";
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+  }
+
+  .oq-settings-operation-row:has(> label) {
+    grid-template-areas: "title" "copy" "control";
     grid-template-columns: minmax(0, 1fr);
   }
 

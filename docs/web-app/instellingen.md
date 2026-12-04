@@ -43,7 +43,7 @@ Bij **Quatt Hybrid-versie** staat de ingestelde generatie boven de uitgelezen ge
 
 #### Alleen cv-ketel
 
-Met een aangesloten cv-ketel staat **Alleen cv-ketel** onder **Warmtepompen in bedrijf**. Bij een Single verschijnt de schakelaar onder **Quatt Hybrid-versie**.
+Bij een Duo met een aangesloten cv-ketel staan **Warmtepompen in bedrijf** en **Alleen cv-ketel** op de kaart **Warmtepomp en cv-ketel**. De warmtepompkeuze blijft opgeslagen en geldt weer zodra je **Alleen cv-ketel** uitzet. Bij een Single verschijnt alleen **Alleen cv-ketel** onder **Quatt Hybrid-versie**.
 
 De ketel volgt tijdelijk de warmtevraag van **Power House** of het aanvoerdoel van de **Stooklijn**. Als je van verwarmingsstrategie wisselt, blijft **Alleen cv-ketel** aan. OpenQuatt wacht tot het ontdooien is afgelopen en alle geconfigureerde buitenunits stilstand melden. Ook bij enkelvoudig Duo-bedrijf is bevestiging van beide units nodig. Tijdens tapwaterbedrijf via OpenTherm vervalt de vraag voor ruimteverwarming tijdelijk.
 

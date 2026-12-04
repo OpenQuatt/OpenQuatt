@@ -140,7 +140,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
     // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
     // Manual boiler selection and status: +1,142 B raw / +403 B gzip versus dev 347b326a (Node 24.14.1).
-    raw: 1_608_085,
+    // Shared operation card and bilingual resume copy: +643 B raw / +198 B gzip versus d99ad515 (Node 24.14.1).
+    raw: 1_608_725,
     gzipBaselineCeiling: 458_244,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

@@ -689,21 +689,21 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     );
   }
 
-  function renderOperationSection(title, copy, control, status = false) {
+  function renderOperationRow(heading, title, copy, control) {
     return `
-      <section class="oq-settings-section oq-settings-section--operation">
-        <div class="oq-settings-section-head">
-          <h3>${escapeHtml(title)}</h3>
-          <p${status ? ' role="status"' : ""}>${escapeHtml(copy)}</p>
-        </div>
+      <div class="oq-settings-operation-row">
+        <${heading}>${escapeHtml(title)}</${heading}>
+        <div class="oq-settings-operation-copy">${copy}</div>
         ${control}
-      </section>
+      </div>
     `;
   }
 
-  export function renderHeatPumpOperationSection() {
-    const model = getSettingsSelectModel("hpOperationMode");
-    if (getInstallationTopology() !== "duo" || !model.available) return "";
+  function showHeatPumpOperationControl() {
+    return getInstallationTopology() === "duo" && hasEntity("hpOperationMode");
+  }
+
+  function renderHeatPumpOperationRow(heading) {
     const mode = getEntityValue("hpOperationMode");
     const status = getEntityValue("hpOperationStopStatus");
     const blockedHp = mode === "HP1 only" ? "HP2" : mode === "HP2 only" ? "HP1" : "";
@@ -723,12 +723,15 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
       }
     }
     const title = t("settingsInstallation.hpOperationTitle");
-    return renderOperationSection(title, statusLabel || t("settingsInstallation.hpOperationCopy"), `
+    const detail = statusLabel
+      ? `<p role="status">${escapeHtml(statusLabel)}</p>`
+      : `<p>${escapeHtml(t("settingsInstallation.hpOperationCopy"))}</p>`;
+    return renderOperationRow(heading, title, detail, `
       <label class="oq-settings-control oq-settings-control--select">
-        ${renderSettingsSelectControl("hpOperationMode", model, title)}
+        ${renderSettingsSelectControl("hpOperationMode", getSettingsSelectModel("hpOperationMode"), title)}
         <span class="oq-settings-select-caret" aria-hidden="true"></span>
       </label>
-    `, Boolean(statusLabel));
+    `);
   }
 
   function showBoilerOnlyControl() {
@@ -736,15 +739,31 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
       && !state.optionalMissingEntities?.auxHeatSourcePresent;
   }
 
-  export function boilerOnlyControlMatches(root) {
-    return Boolean(root.querySelector('[data-control-key="boilerOnlyEnabled"]')) === showBoilerOnlyControl();
+  export function patchOperationSection(root) {
+    const note = root.querySelector("[data-oq-boiler-only-note]");
+    if (note) note.hidden = !isEntityActive("boilerOnlyEnabled");
+    return Boolean(root.querySelector('[data-oq-field="hpOperationMode"]')) === showHeatPumpOperationControl()
+      && Boolean(root.querySelector('[data-control-key="boilerOnlyEnabled"]')) === showBoilerOnlyControl();
   }
 
-  export function renderSettingsBoilerOnlySection() {
-    if (!showBoilerOnlyControl()) return "";
+  function renderBoilerOnlyRow(heading, paired) {
     const title = t("settingsHeating.boilerOnlyTitle");
-    return renderOperationSection(title, t("settingsHeating.boilerOnlyCopy"),
+    const note = paired ? `<p data-oq-boiler-only-note${isEntityActive("boilerOnlyEnabled") ? "" : " hidden"}>${escapeHtml(t("settingsInstallation.hpOperationResumeCopy"))}</p>` : "";
+    return renderOperationRow(heading, title, `<p>${escapeHtml(t("settingsHeating.boilerOnlyCopy"))}</p>${note}`,
       renderSettingsCompactSwitchControl("boilerOnlyEnabled", title));
+  }
+
+  export function renderSettingsOperationSection() {
+    const heatPumps = showHeatPumpOperationControl();
+    const boilerOnly = showBoilerOnlyControl();
+    if (!heatPumps && !boilerOnly) return "";
+    const paired = heatPumps && boilerOnly;
+    const heading = paired ? "h4" : "h3";
+    return `<section class="oq-settings-section oq-settings-section--operation">
+      ${paired ? `<h3>${escapeHtml(t("settingsInstallation.operationTitle"))}</h3>` : ""}
+      ${heatPumps ? renderHeatPumpOperationRow(heading) : ""}
+      ${boilerOnly ? renderBoilerOnlyRow(heading, paired) : ""}
+    </section>`;
   }
 
   export function renderBoilerCvFields(

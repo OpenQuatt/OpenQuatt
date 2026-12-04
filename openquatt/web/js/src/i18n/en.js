@@ -1367,7 +1367,7 @@ export default {
   },
   settingsHeating: {
     boilerOnlyTitle: "Boiler only",
-    boilerOnlyCopy: "Use the boiler for space heating once the heat pumps have stopped. This setting stays on when you change heating strategy and switches off after a restart.",
+    boilerOnlyCopy: "The boiler takes over on a heat call once the heat pumps stop. This stays on when you change strategy and switches off after a restart.",
     simpleTitle: "Set heating curve",
     simpleCopy: "Shape a baseline with the sliders, then fine-tune all six points in the same chart.",
     simpleSlope: "Slope",
@@ -1752,8 +1752,10 @@ export default {
     matrixOkPhCopy: "No additional heating enable signal is needed. Power House uses room and outdoor temperatures itself.",
   },
   settingsInstallation: {
+    operationTitle: "Heat pump and boiler",
     hpOperationTitle: "Heat pumps in operation",
     hpOperationCopy: "Your selection persists after a restart.",
+    hpOperationResumeCopy: "Your heat pump selection is saved and takes effect again when you turn Boiler only off.",
     hpOperationStandby: "{hp} is confirmed stopped.",
     hpOperationUnconfirmed: "Could not confirm {hp} has stopped.",
     hpOperationWaiting: "Waiting for confirmation that {hp} has stopped.",

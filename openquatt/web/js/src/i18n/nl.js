@@ -1367,7 +1367,7 @@ export default {
   },
   settingsHeating: {
     boilerOnlyTitle: "Alleen cv-ketel",
-    boilerOnlyCopy: "Verwarm bij warmtevraag tijdelijk met de cv-ketel zodra de warmtepompen stilstaan. De keuze blijft aan als je van verwarmingsstrategie wisselt. Na een herstart staat de keuze uit.",
+    boilerOnlyCopy: "Bij warmtevraag neemt de cv-ketel over zodra de warmtepompen stilstaan. De keuze blijft aan bij een strategiewissel en gaat uit na een herstart.",
     simpleTitle: "Stooklijn instellen",
     simpleCopy: "Vorm met de schuiven een basislijn. Verfijn daarna de zes punten in dezelfde grafiek.",
     simpleSlope: "Helling",
@@ -1752,8 +1752,10 @@ export default {
     matrixOkPhCopy: "Geen extra toestemming nodig. Power House kijkt zelf naar kamer en buitentemperatuur.",
   },
   settingsInstallation: {
+    operationTitle: "Warmtepomp en cv-ketel",
     hpOperationTitle: "Warmtepompen in bedrijf",
     hpOperationCopy: "Je keuze blijft actief na een herstart.",
+    hpOperationResumeCopy: "Je warmtepompkeuze blijft opgeslagen en geldt weer zodra je Alleen cv-ketel uitzet.",
     hpOperationStandby: "Stilstand van {hp} bevestigd.",
     hpOperationUnconfirmed: "Stilstand van {hp} kan niet worden bevestigd.",
     hpOperationWaiting: "Wachten op bevestiging van stilstand van {hp}.",

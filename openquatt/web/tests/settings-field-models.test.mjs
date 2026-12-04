@@ -80,7 +80,7 @@ function node(dataset = {}) {
   };
 }
 
-function mount({ selects = [], choices = [], switches = [], pills = [], inputs = [], warmupMarkup = "" } = {}) {
+function mount({ selects = [], choices = [], switches = [], pills = [], inputs = [], warmupMarkup = "", boilerOnlyNote = null } = {}) {
   const card = node({ oqSettingsField: "strategy" });
   card.querySelectorAll = selector => selector === "select[data-oq-field]" ? selects : selector === "input[data-oq-field]" ? inputs : [];
   const groups = SETTINGS_GROUPS.map(({ id }) => node({ groupId: id }));
@@ -99,6 +99,8 @@ function mount({ selects = [], choices = [], switches = [], pills = [], inputs =
     : selector === "[data-oq-warmup-status]" && warmupMarkup ? status
     : selector === "[data-oq-warmup-details-copy]" ? detailsCopy
     : selector === "[data-oq-warmup-progress]" ? progress
+    : selector === "[data-oq-boiler-only-note]" ? boilerOnlyNote
+    : selector === '[data-oq-field="hpOperationMode"]' ? selects.find(({ dataset }) => dataset.oqField === "hpOperationMode") || null
     : selector === '[data-control-key="boilerOnlyEnabled"]' ? switches.find(({ dataset }) => dataset.controlKey === "boilerOnlyEnabled") || null
     : visibility[selector.match(/^\[data-oq-warmup-visible="([^"]+)"\]$/)?.[1]]
     || readings[selector.match(/^\[data-oq-warmup-reading="([^"]+)"\]$/)?.[1]] || null;
@@ -309,8 +311,10 @@ test("all shared field models retain draft precedence and switch labels", () => 
   });
 });
 
-test("Installation shows boiler-only below Duo operation and keeps it available on Single", () => {
+test("Installation combines Duo and boiler controls and keeps each row available on its own", () => {
   const selector = /data-control-key="boilerOnlyEnabled"/;
+  const operationMarkup = () => renderSettingsGroupContent().match(/<section class="oq-settings-section oq-settings-section--operation">([\s\S]*?)<\/section>/)?.[1];
+  const rows = /class="oq-settings-operation-row"/g;
   mount();
   assert.ok(getSettingsGroupHydrationKeys().includes("boilerOnlyEnabled"));
   assert.ok(getSettingsGroupHydrationKeys().includes("auxHeatSourcePresent"));
@@ -322,22 +326,28 @@ test("Installation shows boiler-only below Duo operation and keeps it available 
   state.entities.auxHeatSourcePresent = { value: false };
   state.entities.boilerOnlyEnabled = { value: false };
   assert.doesNotMatch(renderSettingsGroupContent(), selector);
+  assert.equal(operationMarkup().match(rows).length, 1);
 
   state.entities.auxHeatSourcePresent = { state: "ON" };
   assert.equal(patchSettingsDom(), false);
+  assert.match(operationMarkup(), /<p data-oq-boiler-only-note hidden>/);
   state.entities.boilerOnlyEnabled = { value: true };
   for (const strategy of ["Power House", "Water Temperature Control (heating curve)"]) {
     state.entities.strategy = { value: strategy };
-    for (const [locale, copy, restart] of [
-      ["nl", /blijft aan als je van verwarmingsstrategie wisselt/, /Na een herstart staat de keuze uit/],
-      ["en", /stays on when you change heating strategy/, /switches off after a restart/],
+    for (const [locale, title, copy, restart, resume] of [
+      ["nl", /Warmtepomp en cv-ketel/, /blijft aan bij een strategiewissel/, /gaat uit na een herstart/, /warmtepompkeuze blijft opgeslagen/],
+      ["en", /Heat pump and boiler/, /stays on when you change strategy/, /switches off after a restart/, /heat pump selection is saved/],
     ]) {
       setLocale(locale, { persist: false });
-      const markup = renderSettingsGroupContent();
+      const markup = operationMarkup();
+      assert.equal(markup.match(rows).length, 2);
+      assert.match(markup, title);
       assert.match(markup, /data-control-key="boilerOnlyEnabled"[^>]*aria-checked="true"/);
       assert.match(markup, copy);
       assert.match(markup, restart);
-      assert.match(markup, /data-oq-field="hpOperationMode"[\s\S]*?<\/section>\s*<section[^>]*>(?:(?!<\/section>)[\s\S])*?data-control-key="boilerOnlyEnabled"/);
+      assert.match(markup, /data-oq-field="hpOperationMode"[\s\S]*data-control-key="boilerOnlyEnabled"/);
+      assert.match(markup, /<p data-oq-boiler-only-note>/);
+      assert.match(markup, resume);
       assert.doesNotMatch(markup, /<option[^>]*>[^<]*(?:Alleen cv-ketel|Boiler only)/);
       state.settingsGroup = "heating";
       assert.doesNotMatch(renderSettingsGroupContent(), selector);
@@ -346,17 +356,24 @@ test("Installation shows boiler-only below Duo operation and keeps it available 
     }
   }
 
-  state.entities.installationTopology = { value: "single" };
-  assert.doesNotMatch(renderSettingsGroupContent(), /data-oq-field="hpOperationMode"/);
-  assert.match(renderSettingsGroupContent(), selector);
-
   const control = node({ controlKey: "boilerOnlyEnabled" });
-  mount({ switches: [control] });
+  const note = { hidden: true };
+  mount({ switches: [control], selects: [selectNode("hpOperationMode", state.entities.hpOperationMode.option)], boilerOnlyNote: note });
   assert.equal(patchSettingsDom(), true);
   assert.equal(control.getAttribute("aria-checked"), "true");
+  assert.equal(note.hidden, false);
   state.entities.boilerOnlyEnabled = { value: false };
   assert.equal(patchSettingsDom(), true);
   assert.equal(control.getAttribute("aria-checked"), "false");
+  assert.equal(note.hidden, true);
+
+  state.entities.installationTopology = { value: "single" };
+  assert.equal(patchSettingsDom(), false);
+  assert.doesNotMatch(operationMarkup(), /data-oq-field="hpOperationMode"|Heat pump and boiler|data-oq-boiler-only-note/);
+  assert.equal(operationMarkup().match(rows).length, 1);
+  assert.match(operationMarkup(), selector);
+
+  mount({ switches: [control] });
   state.entities.strategy = { value: "Power House" };
   state.entities.phResponseProfile = { value: "Custom" };
   state.entities.warmupEnabled = { value: true };
@@ -365,6 +382,7 @@ test("Installation shows boiler-only below Duo operation and keeps it available 
   state.entities.auxHeatSourcePresent = { value: false };
   assert.equal(patchSettingsDom(), false);
   assert.doesNotMatch(renderSettingsGroupContent(), selector);
+  assert.equal(operationMarkup(), undefined);
 });
 
 test("focused integrations and service retain their existing full-render fallback", () => {
