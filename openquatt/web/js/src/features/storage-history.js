@@ -382,6 +382,7 @@ import { t } from "../i18n/index.js";
       energyHistoryImportRecords: [],
       energyHistoryImportHourRecords: [],
       energyHistoryImportBoilerRecords: [],
+      energyHistoryImportBoilerSourceConflictCount: 0,
       energyHistoryImportDuplicateCount: 0,
       energyHistoryImportSkippedCount: 0,
       energyHistoryImportInvalidCount: 0,
@@ -746,6 +747,8 @@ import { t } from "../i18n/index.js";
     });
 
     const boilerByDate = new Map();
+    const boilerSourceConflicts = new Set();
+    const boilerValueConflicts = new Set();
     for (const row of boilerRows) {
       const record = normalizeBoilerCostRecord(row?.date_key, row?.boiler_heat_wh, row?.rate_code);
       if (!record) {
@@ -754,17 +757,22 @@ import { t } from "../i18n/index.js";
       }
       const previous = boilerByDate.get(record.dateKey);
       if (previous) {
-        if (record.rateCode !== previous.rateCode || record.heatWh !== previous.heatWh)
-          throw new Error(t("storageHistory.invalidResponse"));
-        duplicates += 1;
+        if (record.electric !== previous.electric) boilerSourceConflicts.add(record.dateKey);
+        else if (record.rateCode !== previous.rateCode || record.heatWh !== previous.heatWh) boilerValueConflicts.add(record.dateKey);
+        else duplicates += 1;
       } else {
         boilerByDate.set(record.dateKey, record);
       }
     }
     const records = [...recordsByDate.values()].sort((a, b) => a.dateKey - b.dateKey);
     const hourRecords = [...hourRecordsByKey.values()].sort((a, b) => (a.dateKey - b.dateKey) || (a.hour - b.hour));
+    for (const dateKey of boilerSourceConflicts) {
+      boilerByDate.delete(dateKey);
+      boilerValueConflicts.delete(dateKey);
+    }
+    if (boilerValueConflicts.size) throw new Error(t("storageHistory.invalidResponse"));
     const boilerRecords = [...boilerByDate.values()];
-    if (!records.length && !hourRecords.length && !boilerRecords.length) {
+    if (!records.length && !hourRecords.length && !boilerRecords.length && !boilerSourceConflicts.size) {
       throw new Error(t("storageHistory.noSupportedRecords"));
     }
 
@@ -777,6 +785,7 @@ import { t } from "../i18n/index.js";
       records,
       hourRecords,
       boilerRecords,
+      boilerSourceConflicts: boilerSourceConflicts.size,
       source,
       range,
       duplicates,
@@ -889,6 +898,8 @@ import { t } from "../i18n/index.js";
       ? t("storageHistory.importComplete", { records: parts.join(` ${t("common.and")} `) })
       : t("storageHistory.importNone");
     const details = [];
+    if (result.boilerSourceConflicts > 0)
+      details.push(t("boilerHistory.sourceConflictCount", { count: result.boilerSourceConflicts }));
     if (result.boilerFailed > 0) details.push(t("boilerHistory.restoreFailed", { count: result.boilerFailed }));
     if (result.duplicates > 0) {
       details.push(t("storageHistory.importAlreadyPresent", { count: result.duplicates }));
@@ -969,6 +980,7 @@ import { t } from "../i18n/index.js";
         energyHistoryImportRecords: parsed.records,
         energyHistoryImportHourRecords: parsed.hourRecords,
         energyHistoryImportBoilerRecords: parsed.boilerRecords,
+        energyHistoryImportBoilerSourceConflictCount: parsed.boilerSourceConflicts,
         energyHistoryImportSource: parsed.source,
         energyHistoryImportRange: parsed.range,
         energyHistoryImportDuplicateCount: parsed.duplicates,
@@ -1030,7 +1042,7 @@ import { t } from "../i18n/index.js";
     }
 
     const totals = { written: 0, hourWritten: 0, duplicates: 0, skipped: 0, invalid: 0, unsupported: 0,
-      boilerWritten: 0, boilerFailed: 0 };
+      boilerWritten: 0, boilerFailed: 0, boilerSourceConflicts: 0 };
     let processedLines = 0;
     try {
       const csrfToken = await refreshEnergyHistoryImportCsrfToken(state.energyHistoryImportBoilerRecords.length > 0);
@@ -1044,6 +1056,7 @@ import { t } from "../i18n/index.js";
         totals.invalid += Number(result.invalid || 0);
         totals.unsupported += Number(result.unsupported || 0);
         totals.boilerWritten += Number(result.boiler_written || 0);
+        totals.boilerSourceConflicts += Number(result.boiler_source_conflicts || 0);
         totals.boilerFailed += Number(result.boiler_conflicts || 0) + Number(result.boiler_full || 0) + Number(result.boiler_failed || 0);
         processedLines += batch.length;
         updateEnergyHistoryImportProgress(processedLines, lines.length);

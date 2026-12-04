@@ -287,7 +287,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "flowKi",
       ...SERVICE_CONTROL_KEYS,
     ],
-    tariffs: TARIFF_SETTING_KEYS,
+    tariffs: [...TARIFF_SETTING_KEYS, "boilerHistoryFuel"],
     heating: [
       "roomTemp",
       "roomSetpoint",

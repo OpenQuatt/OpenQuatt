@@ -275,6 +275,9 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
       recordParts.push(t("settingsStorage.importHourDays", { count: formatNumber(hourDayCount, { maximumFractionDigits: 0 }) }));
     }
     if (boilerCount > 0) recordParts.push(t("boilerHistory.restoreCount", { count: boilerCount }));
+    if (state.energyHistoryImportBoilerSourceConflictCount > 0) {
+      recordParts.push(t("boilerHistory.restoreSourceConflict", { count: state.energyHistoryImportBoilerSourceConflictCount }));
+    }
     if (state.energyHistoryImportRange) {
       recordParts.push(state.energyHistoryImportRange);
     }

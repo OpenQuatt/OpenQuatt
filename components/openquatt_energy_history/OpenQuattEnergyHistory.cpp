@@ -1784,7 +1784,7 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
 
   uint32_t written = 0;
   uint32_t hour_written = 0;
-  uint32_t boiler_written = 0, boiler_conflicts = 0, boiler_failed = 0, boiler_full = 0;
+  uint32_t boiler_written = 0, boiler_conflicts = 0, boiler_source_conflicts = 0, boiler_failed = 0, boiler_full = 0;
   uint32_t duplicates = 0;
   uint32_t skipped = 0;
   uint32_t invalid = 0;
@@ -1865,6 +1865,9 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
           break;
         case BoilerCostWrite::CONFLICT:
           ++boiler_conflicts;
+          break;
+        case BoilerCostWrite::SOURCE_CONFLICT:
+          ++boiler_source_conflicts;
           break;
         case BoilerCostWrite::FULL:
           ++boiler_full;
@@ -2057,14 +2060,15 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
   }
 
   char response[352];
-  std::snprintf(
-      response, sizeof(response),
-      "{\"ok\":true,\"written\":%u,\"hour_written\":%u,\"duplicates\":%u,\"skipped\":%u,\"invalid\":%u,"
-      "\"unsupported\":%u,\"boiler_written\":%u,\"boiler_conflicts\":%u,\"boiler_failed\":%u,\"boiler_full\":%u}",
-      static_cast<unsigned>(written), static_cast<unsigned>(hour_written), static_cast<unsigned>(duplicates),
-      static_cast<unsigned>(skipped), static_cast<unsigned>(invalid), static_cast<unsigned>(unsupported),
-      static_cast<unsigned>(boiler_written), static_cast<unsigned>(boiler_conflicts),
-      static_cast<unsigned>(boiler_failed), static_cast<unsigned>(boiler_full));
+  std::snprintf(response, sizeof(response),
+                "{\"ok\":true,\"written\":%u,\"hour_written\":%u,\"duplicates\":%u,\"skipped\":%u,\"invalid\":%u,"
+                "\"unsupported\":%u,\"boiler_written\":%u,\"boiler_conflicts\":%u,\"boiler_source_conflicts\":%u,"
+                "\"boiler_failed\":%u,\"boiler_full\":%u}",
+                static_cast<unsigned>(written), static_cast<unsigned>(hour_written), static_cast<unsigned>(duplicates),
+                static_cast<unsigned>(skipped), static_cast<unsigned>(invalid), static_cast<unsigned>(unsupported),
+                static_cast<unsigned>(boiler_written), static_cast<unsigned>(boiler_conflicts),
+                static_cast<unsigned>(boiler_source_conflicts), static_cast<unsigned>(boiler_failed),
+                static_cast<unsigned>(boiler_full));
   return response;
 }
 

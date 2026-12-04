@@ -1,4 +1,5 @@
 import { parseEnergyHistoryDateKey } from "./energy-history-domain.js";
+import { formatNumber } from "../i18n/index.js";
 
 const ELECTRIC_FLAG = 2 ** 31;
 export const MAX_BOILER_HEAT_WH = 8790000;
@@ -29,7 +30,8 @@ export function getBoilerCostRecords(raw) {
   const records = new Map();
   for (const match of String(raw || "").matchAll(/^@boiler_day\|(\d{8})\|(\d+)\|(\d+)\r?$/gm)) {
     const record = normalizeBoilerCostRecord(...match.slice(1).map(Number));
-    if (record) records.set(record.dateKey, record);
+    // The controller journal keeps the first valid estimate for each day.
+    if (record && !records.has(record.dateKey)) records.set(record.dateKey, record);
   }
   return records;
 }
@@ -37,4 +39,9 @@ export function getBoilerCostRecords(raw) {
 export function estimateBoilerCost(record, archive) {
   const quantity = record.heatWh / (record.electric ? archive.electricWh : archive.gasWh);
   return { quantity, costMilli: Math.round(quantity * record.rate) };
+}
+
+export function formatBoilerQuantity(quantity, electric) {
+  const decimals = electric ? { maximumFractionDigits: 3 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  return `${formatNumber(quantity, decimals)} ${electric ? "kWh" : "m³"}`;
 }

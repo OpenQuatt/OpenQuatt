@@ -40,8 +40,32 @@ int main() {
   assert(history.append(gas, read, store) == BoilerCostWrite::WRITTEN);
   assert(history.append(gas, read, store) == BoilerCostWrite::DUPLICATE);
   assert(history.append({gas.date, gas.heat_wh, 1250}, read, store) == BoilerCostWrite::CONFLICT);
-  assert(history.append({gas.date, gas.heat_wh, BOILER_ELECTRIC_FLAG + gas.rate_code}, read, store) ==
-         BoilerCostWrite::CONFLICT);
+  constexpr BoilerCostDay conflicting_electric{gas.date, gas.heat_wh, BOILER_ELECTRIC_FLAG + gas.rate_code};
+  assert(history.append(conflicting_electric, read, store) == BoilerCostWrite::SOURCE_CONFLICT);
+  assert(history.row(0) == gas && history.available() == 3);
+
+  // A second old slot with a valid checksum cannot replace a day's first estimate on boot.
+  auto legacy = flash;
+  Journal alternative;
+  assert(alternative.load([](size_t, void* dest, size_t size) {
+    std::memset(dest, 0xFF, size);
+    return true;
+  }));
+  assert(alternative.append(
+             conflicting_electric,
+             [&](size_t offset, void* dest, size_t size) {
+               std::memcpy(dest, legacy.data() + Journal::SLOT_BYTES + offset, size);
+               return true;
+             },
+             [&](size_t offset, const void* src, size_t size) {
+               std::memcpy(legacy.data() + Journal::SLOT_BYTES + offset, src, size);
+             }) == BoilerCostWrite::WRITTEN);
+  Journal legacy_boot;
+  assert(legacy_boot.load([&](size_t offset, void* dest, size_t size) {
+    std::memcpy(dest, legacy.data() + offset, size);
+    return true;
+  }));
+  assert(legacy_boot.count() == 1 && legacy_boot.row(0) == gas && legacy_boot.available() == 2);
 
   const auto torn = [&](size_t offset, const void* src, size_t size) { store(offset, src, size / 2); };
   assert(history.append(electric, read, torn) == BoilerCostWrite::ERROR);

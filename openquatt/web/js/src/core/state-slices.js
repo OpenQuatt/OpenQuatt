@@ -52,6 +52,7 @@ export function createHistoryState(trendWindowHours) {
     energyHistoryImportRecords: [],
     energyHistoryImportHourRecords: [],
     energyHistoryImportBoilerRecords: [],
+    energyHistoryImportBoilerSourceConflictCount: 0,
     energyHistoryImportDuplicateCount: 0,
     energyHistoryImportSkippedCount: 0,
     energyHistoryImportInvalidCount: 0,

@@ -69,7 +69,7 @@ inline bool parse_boiler_cost_target(std::string_view input, uint32_t& sequence,
          boiler_cost_rate_valid(row.rate_code);
 }
 
-enum class BoilerCostWrite { WRITTEN, DUPLICATE, CONFLICT, FULL, ERROR };
+enum class BoilerCostWrite { WRITTEN, DUPLICATE, CONFLICT, SOURCE_CONFLICT, FULL, ERROR };
 
 template <size_t Capacity>
 class BoilerCostJournal {
@@ -153,6 +153,8 @@ class BoilerCostJournal {
   BoilerCostWrite allowed_(const BoilerCostDay& incoming) const {
     const auto* current = find_(incoming.date);
     if (!current) return BoilerCostWrite::WRITTEN;
+    if (((current->rate_code ^ incoming.rate_code) & BOILER_ELECTRIC_FLAG) != 0U)
+      return BoilerCostWrite::SOURCE_CONFLICT;
     return *current == incoming ? BoilerCostWrite::DUPLICATE : BoilerCostWrite::CONFLICT;
   }
 

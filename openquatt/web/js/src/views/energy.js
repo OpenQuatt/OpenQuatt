@@ -1345,7 +1345,8 @@ import { getCostSummary, renderBoilerCostStats, renderCostChart, renderCostStats
             ${renderEnergyHistoryStat(t("energy.statHeatpump"), formatEnergyAdaptiveWh(summary.heatOutputWh + summary.coolingOutputWh, 1), t("energy.statHeatCooling"))}
             ${model.showBoiler ? renderEnergyHistoryStat(t("energy.statBoiler"), formatEnergyAdaptiveWh(summary.boilerOutputWh, 1), t("energy.statThermal")) : ""}`}
         </div>
-        ${renderBoilerCostStats(model.boilerRecords, model.boilerArchive, model.costMode)}
+        ${renderBoilerCostStats(model.boilerRecords, model.boilerArchive,
+          state.root?.querySelector("[data-oq-boiler-timeline]")?.open)}
         ${model.costMode ? "" : renderEnergyHistoryBalance(summary, model.showBoiler)}
         <div class="oq-energy-history-chart-head">
           <h4>${escapeHtml(model.viewModel.title)}</h4>

@@ -143,8 +143,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Calendar day chart, keyboard and pointer tooltip: 1,643,645 B raw / 473,362 B gzip (+11,803 B gzip, Node 24.14.1).
     // Display-only market preview: +1,961 B raw / +621 B gzip, keeping the previous headroom.
     // Historical boiler estimates, source setting and archive restore: +7,045 B raw / +2,155 B gzip.
-    raw: 1_650_785,
-    gzipBaselineCeiling: 476_167,
+    // Historical boiler timeline and cross-source conflict reporting: +2,567 B raw / +683 B gzip.
+    raw: 1_653_352,
+    gzipBaselineCeiling: 476_850,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

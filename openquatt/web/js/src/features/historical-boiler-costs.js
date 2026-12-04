@@ -1,4 +1,4 @@
-import { boilerCostRateCode, estimateBoilerCost, getBoilerCostArchive, getBoilerCostRecords,
+import { boilerCostRateCode, estimateBoilerCost, formatBoilerQuantity, getBoilerCostArchive, getBoilerCostRecords,
   MAX_BOILER_HEAT_WH, MAX_BOILER_RATE } from "../core/boiler-cost-history.js";
 import { addEnergyHistoryDays, formatEnergyHistoryDateLabel, getEnergyHistoryDateKeyFromDate,
   parseEnergyHistoryDateInputValue, parseEnergyHistoryLine } from "../core/energy-history-domain.js";
@@ -13,7 +13,6 @@ import { postEnergyHistoryImportLines, readEnergyHistoryCsrfToken, refreshEnergy
 let form = { draft: {}, plan: null, busy: false, message: "" };
 const fields = [["from", "tariffBackfill.from"], ["to", "tariffBackfill.to"]];
 const rateUnit = electric => electric ? "€/kWh" : "€/m³";
-const quantityUnit = electric => electric ? "kWh" : "m³";
 const quantity = value => formatNumber(value, { maximumFractionDigits: 3 });
 const money = milli => formatNumber(milli / 1000, { style: "currency", currency: "EUR", maximumFractionDigits: 2 });
 const currentMode = () => ({ Gas: 1, "Electric boiler": 2 }[getEntityValue("boilerHistoryFuel")] || 0);
@@ -48,7 +47,8 @@ export function planHistoricalBoilerCosts(raw, period, mode) {
     const dateKey = getEnergyHistoryDateKeyFromDate(date);
     const day = newest.get(dateKey);
     const heatWh = day?.boilerHeatOutputWh;
-    const reason = existing.has(dateKey) ? "already" :
+    const previous = existing.get(dateKey);
+    const reason = previous ? previous.electric === electric ? "already" : "sourceConflictDay" :
       !day || day.partial || !Number.isInteger(heatWh) || heatWh <= 0 || heatWh > MAX_BOILER_HEAT_WH ? "missing" : "";
     const details = reason ? {} : estimateBoilerCost({ heatWh, rate: period.rate, electric }, archive);
     days.push({ dateKey, sequence: day?.sequence, reason, ...details });
@@ -59,20 +59,30 @@ export function planHistoricalBoilerCosts(raw, period, mode) {
     costMilli: targets.reduce((sum, day) => sum + day.costMilli, 0) };
 }
 
+function previewDayText(day, electric) {
+  switch (day.reason) {
+    case "already": return t("boilerHistory.already");
+    case "sourceConflictDay": return t("boilerHistory.sourceConflictDay");
+    case "missing": return t("boilerHistory.missing");
+    default: return `${formatBoilerQuantity(day.quantity, electric)} · ${money(day.costMilli)}`;
+  }
+}
+
 function renderPreview(plan) {
   const total = plan.targets.length ? t("boilerHistory.previewTotal", {
     count: plan.targets.length, skipped: plan.days.length - plan.targets.length,
-    quantity: quantity(plan.quantity), unit: quantityUnit(plan.electric), cost: money(plan.costMilli),
+    quantity: formatBoilerQuantity(plan.quantity, plan.electric), cost: money(plan.costMilli),
   }) : t("boilerHistory.none", { skipped: plan.days.length });
+  const conflicts = plan.days.filter(day => day.reason === "sourceConflictDay").length;
   const assumption = t(plan.electric ? "boilerHistory.electricModel" : "boilerHistory.gasModel",
     { heat: quantity(plan.archive.gasWh / 1000) });
   return `<p>${escapeHtml(total)}</p><p>${escapeHtml(assumption)}</p>
+    ${conflicts ? `<p>${escapeHtml(t("boilerHistory.sourceConflictCount", { count: conflicts }))}</p>` : ""}
     <details class="oq-energy-history-rates">
       <summary>${escapeHtml(t("boilerHistory.days"))}</summary>
       <div class="oq-energy-history-rate-list"><table><tbody>${plan.days.map(day =>
         `<tr><th scope="row">${escapeHtml(formatEnergyHistoryDateLabel(day.dateKey))}</th>
-          <td>${escapeHtml(day.reason ? t("boilerHistory." + day.reason)
-            : `${quantity(day.quantity)} ${quantityUnit(plan.electric)} · ${money(day.costMilli)}`)}</td></tr>`).join("")}</tbody></table></div>
+          <td>${escapeHtml(previewDayText(day, plan.electric))}</td></tr>`).join("")}</tbody></table></div>
     </details>`;
 }
 
@@ -156,18 +166,20 @@ export async function saveHistoricalBoilerCosts() {
   form.busy = true;
   form.message = t("tariffBackfill.writing");
   render();
-  let written = 0, skipped = 0, failed = 0, interrupted = false;
+  let written = 0, skipped = 0, failed = 0, sourceConflicts = 0, interrupted = false;
   try {
     for (let index = 0; index < plan.targets.length; index += 24) {
       const lines = plan.targets.slice(index, index + 24).map(day => `boilerprice|${day.sequence}|${day.dateKey}|${plan.rateCode}`);
       const result = await postEnergyHistoryImportLines(lines, plan.csrf);
-      const counts = [result.boiler_written, result.duplicates, result.skipped, result.invalid, result.boiler_conflicts,
-        result.boiler_failed, result.boiler_full];
+      const { boiler_written: added, duplicates, skipped: unavailable, invalid, boiler_conflicts: changed,
+        boiler_failed: storageErrors, boiler_full: full, boiler_source_conflicts: otherType = 0 } = result;
+      const counts = [added, duplicates, unavailable, invalid, changed, storageErrors, full, otherType];
       if (!counts.every(n => Number.isInteger(n) && n >= 0) ||
         counts.reduce((total, n) => total + n, 0) !== lines.length) throw new Error(t("tariffBackfill.writeError"));
-      written += counts[0];
-      skipped += counts[1] + counts[2] + counts[3] + counts[4];
-      failed += counts[5] + counts[6];
+      written += added;
+      skipped += duplicates + unavailable + invalid + changed + otherType;
+      failed += storageErrors + full;
+      sourceConflicts += otherType;
     }
   } catch {
     interrupted = true;
@@ -175,6 +187,7 @@ export async function saveHistoricalBoilerCosts() {
     form.plan = null;
     form.busy = false;
     form.message = [t("tariffBackfill.result", { written, skipped, failed }),
+      sourceConflicts ? t("boilerHistory.sourceConflictCount", { count: sourceConflicts }) : "",
       interrupted ? t("tariffBackfill.writeError") : ""].filter(Boolean).join(" ");
     render();
     void refreshEnergyHistoryData({ force: true });

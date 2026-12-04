@@ -1,7 +1,7 @@
-import { estimateBoilerCost } from "../core/boiler-cost-history.js";
-import { getHistoricalRates, mergeEnergyHistoryCosts } from "../core/energy-history-domain.js";
+import { estimateBoilerCost, formatBoilerQuantity } from "../core/boiler-cost-history.js";
+import { getHistoricalRates, mergeEnergyHistoryCosts, parseEnergyHistoryDateKey } from "../core/energy-history-domain.js";
 import { escapeHtml } from "../core/html.js";
-import { formatNumber, getIntlLocale, t } from "../i18n/index.js";
+import { formatDate, formatNumber, getIntlLocale, t } from "../i18n/index.js";
 import { renderStatCard } from "./stat-card.js";
 
 const currency = (milli, digits = 2) => Number.isFinite(milli)
@@ -27,25 +27,49 @@ export function renderCostStats(summary, electricalInputWh) {
   ].join("");
 }
 
-export function renderBoilerCostStats(records = [], archive, costMode) {
+function boilerModelNote(electric, archive) {
+  return t(electric ? "boilerHistory.electricModel" : "boilerHistory.gasModel",
+    { heat: formatNumber(archive.gasWh / 1000, { maximumFractionDigits: 3 }) });
+}
+
+export function renderBoilerCostStats(records = [], archive, timelineOpen = false) {
   if (!archive || !records.length) return "";
-  const cards = [false, true].flatMap(electric => {
-    const rows = records.filter(record => record.electric === electric);
-    if (!rows.length) return [];
-    const amounts = rows.map(record => estimateBoilerCost(record, archive));
-    const quantity = amounts.reduce((sum, row) => sum + row.quantity, 0);
-    const amount = amounts.reduce((sum, row) => sum + row.costMilli, 0);
-    const note = t(electric ? "boilerHistory.electricModel" : "boilerHistory.gasModel",
-      { heat: formatNumber(archive.gasWh / 1000, { maximumFractionDigits: 3 }) });
-    return [renderStatCard({
-      label: t(costMode ? (electric ? "boilerHistory.recordedElectricCost" : "boilerHistory.recordedGasCost")
-        : (electric ? "boilerHistory.recordedElectric" : "boilerHistory.recordedGas")),
-      value: costMode ? currency(amount) : formatNumber(quantity, { maximumFractionDigits: 3 }),
-      valueSuffix: costMode ? "" : electric ? "kWh" : "m³",
-      note: `${t("boilerHistory.coverage", { count: rows.length })} ${note}`,
-    })];
-  }).join("");
-  return `<div class="oq-energy-history-stats oq-energy-history-stats--two">${cards}</div>`;
+  const periods = [];
+  for (const record of [...records].sort((a, b) => a.dateKey - b.dateKey)) {
+    let period = periods.at(-1);
+    if (!period || period.electric !== record.electric) {
+      period = { from: record.dateKey, electric: record.electric, count: 0, quantity: 0, costMilli: 0 };
+      periods.push(period);
+    }
+    const estimate = estimateBoilerCost(record, archive);
+    period.to = record.dateKey;
+    period.count += 1;
+    period.quantity += estimate.quantity;
+    period.costMilli += estimate.costMilli;
+  }
+
+  if (periods.length === 1) {
+    const { electric, count, quantity, costMilli } = periods[0];
+    const cost = t("boilerHistory.estimatedCost", { cost: currency(costMilli) });
+    return `<div class="oq-energy-history-stats oq-energy-history-stats--two">${renderStatCard({
+      label: t(electric ? "boilerHistory.recordedElectric" : "boilerHistory.recordedGas"),
+      value: formatBoilerQuantity(quantity, electric),
+      note: `${cost} ${t("boilerHistory.coverage", { count })} ${boilerModelNote(electric, archive)}`,
+    })}</div>`;
+  }
+
+  const date = key => formatDate(parseEnergyHistoryDateKey(key).date, { day: "numeric", month: "short", year: "numeric" });
+  return `<details class="oq-energy-history-rates" data-oq-boiler-timeline${timelineOpen ? " open" : ""}>
+    <summary>${escapeHtml(t("boilerHistory.timeline"))}</summary>
+    <p>${escapeHtml(t("boilerHistory.timelineCopy"))}</p>
+    <div class="oq-energy-history-rate-list"><table><tbody>${periods.map(({ from, to, electric, count, quantity, costMilli }) => {
+      const dates = from === to ? date(from) : `${date(from)} – ${date(to)}`;
+      return `<tr><th scope="row">${escapeHtml(dates)} · ${escapeHtml(t(electric ? "boilerHistory.electric" : "boilerHistory.gas"))}</th>
+        <td>${escapeHtml(formatBoilerQuantity(quantity, electric))} · ${escapeHtml(currency(costMilli))}
+        <br><small>${escapeHtml(t("boilerHistory.timelineDays", { count }))}</small></td></tr>`;
+    }).join("")}</tbody></table></div>
+    <p>${escapeHtml(boilerModelNote(false, archive))}</p><p>${escapeHtml(boilerModelNote(true, archive))}</p>
+  </details>`;
 }
 
 export function renderCostChart(records, model, view) {

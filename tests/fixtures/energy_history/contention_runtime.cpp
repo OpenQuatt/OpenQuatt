@@ -416,6 +416,15 @@ void verify_boiler_history() {
   assert(history.import_days("boilerprice|0|20261111|1517").find("\"duplicates\":1") != std::string::npos);
   assert(history.import_days("boilerprice|0|20261111|1000").find("\"boiler_conflicts\":1") != std::string::npos);
   assert(history.import_days("boilerprice|0|20261111|2147484000").find("\"boiler_conflicts\":1") != std::string::npos);
+  history.boiler_cost_mode_ = 2;
+  const auto archived = history.flash.bytes;
+  assert(history.import_days("boilerprice|0|20261111|2147484000").find("\"boiler_source_conflicts\":1") !=
+         std::string::npos);
+  const auto overlap = history.import_days("boilercost|20261111|8790|2147484000\nboilercost|20261111|8790|1517");
+  assert(overlap.find("\"boiler_source_conflicts\":1") != std::string::npos);
+  assert(overlap.find("\"duplicates\":1") != std::string::npos);
+  assert(overlap.find("\"boiler_written\":0") != std::string::npos);
+  assert(history.flash.bytes == archived);
 
   OpenQuattEnergyHistory restarted;
   restarted.flash.bytes = history.flash.bytes;
@@ -433,6 +442,8 @@ void verify_boiler_history() {
   assert(restarted.copy_boiler_day_(0, 0, copy) && copy == original);
   restarted.mutex.http_context = false;
   assert(restarted.import_days("boilercost|20261111|8790|1517").find("\"duplicates\":1") != std::string::npos);
+  assert(restarted.import_days("boilercost|20261111|8790|2147484000").find("\"boiler_source_conflicts\":1") !=
+         std::string::npos);
   assert(restarted.import_days("boilercost|20261112|1200|2147484000").find("\"boiler_written\":1") !=
          std::string::npos);
   restarted.clear_history();

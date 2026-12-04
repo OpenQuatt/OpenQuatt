@@ -86,19 +86,23 @@ stroomkosten vallen buiten dit exportformaat.
 
 ### Geschat ketelverbruik en ketelkosten
 
-Na bevestiging in **Tarieven en kosten** toont **Energiehistorie** voor de
-gekozen periode het geschatte gas- of e-cv-verbruik. Kies **€** voor de
-bijbehorende kosten. De kaart vermeldt het aantal dagen in de schatting en
-de omrekenaanname. De e-cv-schatting staat apart van de gewone stroomkosten.
-OpenQuatt meet het stroomverbruik van de warmtepompen in dit archief. Oudere
-geïmporteerde stroommetingen kunnen een andere herkomst hebben.
+Na bevestiging in **Tarieven en kosten** zie je in **Energiehistorie**
+het geschatte ketelverbruik en de bijbehorende kosten samen. Bij gas staat
+het geschatte volume in m³. Per dag bewaart OpenQuatt één keteltype.
+Omvat de gekozen periode een ketelwissel, dan kun je **Ketelhistorie bij
+ketelwissel** openen voor de afzonderlijke tijdvakken. De e-cv-schatting
+staat apart van de gewone stroomkosten. OpenQuatt meet het stroomverbruik
+van de warmtepompen in dit archief. Oudere geïmporteerde stroommetingen
+kunnen een andere herkomst hebben.
 
 De schatting bewaart per dag de gebruikte ketelwarmte, het tarief en het
 keteltype. Een wijziging van het keteltype geldt voor volgende
 berekeningen. Op ondersteunde Q-controllers heeft de afzonderlijke
 opslagruimte 2.048 plaatsen. De download van daghistorie neemt de
 ketelschattingen mee. Een controller met dezelfde opslagondersteuning kan
-ze terugzetten. **Energiehistorie wissen** wist ook deze schattingen.
+ze terugzetten. Dagen met een ander opgeslagen keteltype en dagen met beide
+keteltypes in het importbestand worden overgeslagen. **Energiehistorie
+wissen** wist ook deze schattingen.
 
 ## Verder
 

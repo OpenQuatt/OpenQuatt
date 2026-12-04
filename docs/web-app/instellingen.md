@@ -352,7 +352,8 @@ ketelwarmte door 8,79 kWh/m³. Voor een elektrische ketel rekent het met
 100% omzetting van stroom in warmte. Bekijk welke dagen in de schatting
 meedoen voordat je die op de controller bewaart. Dagen met ontbrekende,
 gedeeltelijke of nul ketelwarmte worden overgeslagen, net als dagen waarvoor
-al een ketelschatting bestaat. Oudere dagrecords kunnen meetgaten bevatten.
+al een ketelschatting bestaat. Bij een ander opgeslagen keteltype zie je
+dat als reden. Oudere dagrecords kunnen meetgaten bevatten.
 
 Helemaal onderaan staat **Vaste stroomprijs toevoegen aan oude historie**. Vul daar de
 vaste stroomprijs van die periode in, inclusief energiebelasting, leveranciersopslag
