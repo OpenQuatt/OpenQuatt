@@ -11,6 +11,12 @@ int main() {
   constexpr uint32_t first = 1796252400;
   const auto window = window_for(first + 815);
   assert(window.first == first && window.until == first + 48 * 3600 && window_for(UINT32_MAX).first == 0);
+  const auto spring = window_for(1774699200);
+  assert(spring.first == 1774652400 && spring.until == 1774821600);
+  const auto autumn = window_for(1792843200);
+  assert(autumn.first == 1792792800 && autumn.until == 1792969200);
+  const auto after_autumn_change = window_for(1792893600);
+  assert(after_autumn_change.first == 1792879200 && after_autumn_change.until == 1793055600);
   Schedule schedule;
   schedule.reset(window);
   assert(schedule.append(first, 200));
@@ -73,14 +79,23 @@ int main() {
       R"({"start_epoch":1796252400,"contract_extras_eur_kwh":0.15,"source":"dynamic_contract","prices":[0.392,null,-0.1525]})");
   assert(
       json(6000) ==
-      R"({"start_epoch":1796253300,"contract_extras_eur_kwh":0.15,"source":"dynamic_contract","prices":[null,-0.1525]})");
+      R"({"start_epoch":1796252400,"contract_extras_eur_kwh":0.15,"source":"dynamic_contract","prices":[0.392,null,-0.1525]})");
   assert(json(16001) == R"({"start_epoch":0,"contract_extras_eur_kwh":0.15,"source":"dynamic_contract","prices":[]})");
   forecast.epoch = first + 2700;
+  assert(forecast.coverage(1000).first == first);
+  assert(std::isnan(forecast.price(forecast.epoch)));
+  forecast.epoch = first + 24 * 3600;
   assert(forecast.coverage(1000).first == 0);
   forecast.epoch = first;
   forecast.contract_extras = 0;
   assert(forecast.coverage(1000).first == first);
   assert(json(1000).find(R"("source":"dynamic_estimate")") != std::string::npos);
+  forecast.schedule.reset(window);
+  assert(forecast.schedule.append(first, 200));
+  assert(forecast.schedule.append(first + 24 * 3600, -250));
+  assert(forecast.coverage(1000).until == first + 24 * 3600 + 900);
+  forecast.epoch = first + 24 * 3600;
+  assert(forecast.coverage(1000).first == first + 24 * 3600);
   forecast.schedule.reset(window_for(kStart2027 - 900));
   assert(forecast.schedule.append(kStart2027 - 900, 0));
   assert(forecast.schedule.append(kStart2027, 0));

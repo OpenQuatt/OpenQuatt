@@ -140,9 +140,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
     // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
     // Electricity and gas prices, quarter-hour bars and cost history on dev 347b326a:
-    // Carrier groups, cost history and browser-only gas estimates: 1,641,432 B raw / 472,536 B gzip (+10,977 B gzip, Node 24.14.1).
-    raw: 1_639_566,
-    gzipBaselineCeiling: 472_565,
+    // Calendar day chart, keyboard and pointer tooltip: 1,643,645 B raw / 473,362 B gzip (+11,803 B gzip, Node 24.14.1).
+    raw: 1_641_779,
+    gzipBaselineCeiling: 473_391,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -190,5 +190,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Notes under an overview status row (the Chill line): +105 B raw.
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
-  { file: "css/openquatt-app.css", raw: 243_082, gzipBaselineCeiling: 48_750 },
+  // Calendar day chart and tooltip: +487 B raw against the preceding tariffs build.
+  { file: "css/openquatt-app.css", raw: 243_545, gzipBaselineCeiling: 48_750 },
 ];

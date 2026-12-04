@@ -5,7 +5,7 @@ import { state } from "./state.js";
 import { getBasePath } from "./url-path.js";
 
 export const QUARTER_SECONDS = 900;
-const MAX_QUARTERS = 192;
+const MAX_QUARTERS = 196;
 const REFRESH_MS = 30_000;
 let requestState = null;
 

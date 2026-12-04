@@ -15,7 +15,7 @@ const { setLocale } = await import("../js/src/i18n/index.js");
 const { invalidateTariffChart, normalizeTariffForecast, refreshTariffChart } =
   await import("../js/src/core/electricity-tariff-forecast.js");
 const { setSettingsRenderControls } = await import("../js/src/core/settings-render-controls.js");
-const { patchTariffChart, renderTariffPrices, tariffCurrentSlot, tariffPriceBands, tariffBars } = await import("../js/src/settings/electricity-tariff-chart.js");
+const { patchTariffChart, renderTariffPrices, tariffCurrentSlot, tariffDays, tariffBars } = await import("../js/src/settings/electricity-tariff-chart.js");
 const { renderSettingsTariffSection, tariffSettingsMatch } = await import("../js/src/settings/tariffs.js");
 
 const frame = { start_epoch: 1796252400, contract_extras_eur_kwh: .15, source: "dynamic_contract", prices: [.392, null, -.092, 0] };
@@ -27,28 +27,55 @@ test("the forecast accepts aligned quarters, zero and negative rates and rejects
   assert.equal(normalizeTariffForecast(estimate).source, "dynamic_estimate");
   assert.throws(() => normalizeTariffForecast({ ...estimate, source: "dynamic_contract" }), /tariff-forecast-format/);
   assert.throws(() => normalizeTariffForecast({ ...frame, start_epoch: frame.start_epoch + 1 }), /tariff-forecast-format/);
-  for (const prices of [[], [null], ["0"], [Number.MAX_VALUE], Array(193).fill(0)]) {
+  for (const prices of [[], [null], ["0"], [Number.MAX_VALUE], Array(197).fill(0)]) {
     assert.throws(() => normalizeTariffForecast({ ...frame, prices }), /tariff-forecast-format/);
   }
 });
 
-test("price bands are relative to each Amsterdam day and preserve gaps and flat series", () => {
-  // 23:00 on 3 December in the Netherlands, before the next UTC day.
-  const start = Date.parse("2026-12-03T22:00Z") / 1000;
-  assert.deepEqual(tariffPriceBands({ start, prices: [-.2, null, 0, .2, .5, .6, .7] }), [0, null, 1, 2, 0, 1, 2]);
-  assert.deepEqual(tariffPriceBands({ start, prices: [.2, null, .2, .2001] }), [1, null, 1, 1]);
+test("calendar days include midnight, distinguish tomorrow publication and follow Amsterdam DST", () => {
+  const start = Date.parse("2026-12-03T23:00:00Z") / 1000;
+  const prices = [0, ...Array(95).fill(.25)];
+  const now = start + 3600;
+  const [today, tomorrow] = tariffDays({ start, prices }, now);
+  assert.equal(today.start, start);
+  assert.equal(today.prices.length, 96);
+  assert.equal(today.prices[0], 0);
+  assert.equal(tomorrow.start, start + 86400);
+  assert.equal(tomorrow.published, false);
+  assert.equal(tomorrow.prices[0], null);
+  const published = tariffDays({ start, prices: [...prices, null, 0] }, now)[1];
+  assert.equal(published.published, true);
+  assert.deepEqual(published.prices.slice(0, 3), [null, 0, null]);
+
+  for (const [iso, count] of [["2026-03-29T12:00Z", 92], ["2026-10-25T12:00Z", 100]]) {
+    const epoch = Date.parse(iso) / 1000;
+    const [day, next] = tariffDays({ start: epoch, prices: [.15] }, epoch);
+    assert.equal(day.prices.length, count);
+    assert.equal(next.start - day.start, count * 900);
+  }
+  const fallback = Date.parse("2026-10-24T22:00Z") / 1000;
+  const [day, other] = tariffDays({ start: fallback, prices: Array(196).fill(.1) }, fallback);
+  assert.equal(day.prices.length, 100);
+  assert.equal(other.prices.length, 96);
+  assert.equal(other.prices.at(-1), .1);
 });
 
-test("quarter bars separate positive, negative, zero and missing prices at the zero line", () => {
-  const bars = tariffBars([3, null, -2, 0, -.00001], [2, null, 0, 1, 0], n => n * 10, value => 10 - value);
-  const coords = [...bars.matchAll(/oq-tariff-band-(\d)" x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"/g)]
+test("quarter bars distinguish gaps, zero and negative prices and share a scale", () => {
+  const model = { x: n => n * 10, y: value => 10 - value };
+  const bars = tariffBars([3, null, -2, 0, -.00001], model, -2, 3);
+  const coords = [...bars.matchAll(/data-oq-quarter="(\d+)"[^>]* x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"/g)]
     .map(match => match.slice(1).map(Number));
   assert.deepEqual(coords, [
-    [2, 1, 7, 8, 3],
-    [0, 21, 10, 8, 2],
-    [1, 31, 9, 8, 2],
-    [0, 41, 10, 8, .75],
+    [0, 1.2, 7, 7.6, 3],
+    [2, 21.2, 10, 7.6, 2],
+    [3, 31.2, 9, 7.6, 2],
+    [4, 41.2, 10, 7.6, .75],
   ]);
+  assert.match(bars, /#10b981/);
+  assert.match(bars, /#ef4444/);
+  assert.match(tariffBars([.2], model, .2, .2), /var\(--oq-tariff-neutral\)/);
+  assert.equal(tariffBars([.2], model, 0, .8).match(/fill="([^"]+)"/)[1],
+    tariffBars([null, .2], model, 0, .8).match(/fill="([^"]+)"/)[1]);
 });
 
 test("current tiles keep the real signed quarter price, source and unset gas state", t => {
@@ -112,7 +139,7 @@ test("tariff sections group editable prices and reserve the last disclosure for 
 
 test("the chart refreshes locally, ignores superseded responses and stops fetching when disabled", async () => {
   setLocale("nl");
-  const chart = { innerHTML: "", querySelector: () => null };
+  const chart = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
   const priceNodes = ["electricity", "gas"].map(oqTariffPrice => ({ innerHTML: "", dataset: { oqTariffPrice } }));
   state.root = {
     querySelector: selector => selector === "[data-oq-tariff-chart]" ? chart : null,
@@ -154,8 +181,9 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     assert.match(priceNodes[0].innerHTML, /0,392 €\/kWh[\s\S]*Eigen tarief/);
     assert.match(priceNodes[1].innerHTML, /Niet ingesteld/);
     assert.match(chart.innerHTML, /eigen extra stroomkosten/);
-    assert.match(chart.innerHTML, /Prijs binnen de getoonde dag/);
-    assert.match(chart.innerHTML, /Nu · .*Hoog/);
+    assert.match(chart.innerHTML, /Laagste[\s\S]*Hoogste/);
+    assert.match(chart.innerHTML, /role="slider" tabindex="0"/);
+    assert.doesNotMatch(chart.innerHTML, /<input type="range"/);
     state.entities.electricityContractExtras.value = 0;
     await refreshTariffChart();
     assert.doesNotMatch(chart.innerHTML, /<svg/);
@@ -165,7 +193,7 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     await refreshTariffChart();
     assert.match(chart.innerHTML, /Je leverancier kan een andere opslag rekenen/);
     assert.match(chart.innerHTML, /<svg/);
-    const quotes = Array(192).fill(.1234567);
+    const quotes = Array(196).fill(.1234567);
     quotes[4] = null;
     globalThis.fetch = async () => Response.json({
       ...frame, start_epoch: Math.floor(Date.now() / 900_000) * 900,
@@ -173,10 +201,10 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
     });
     invalidateTariffChart();
     await refreshTariffChart();
-    assert.match(chart.innerHTML, /class="oq-tariff-zero"[^>]+ y1="144.00"/);
-    assert.equal((chart.innerHTML.match(/<rect class="oq-tariff-bar oq-tariff-band-1"/g) || []).length, 191);
-    assert.match(chart.innerHTML, /<input type="range" min="0" max="191"/);
-    assert.match(chart.innerHTML, /aria-valuetext="[^"]*0,1234567 €\/kWh · Gemiddeld/);
+    assert.match(chart.innerHTML, /class="oq-tariff-zero"[^>]+ y1="156.00"/);
+    assert.match(chart.innerHTML, /fill="var\(--oq-tariff-neutral\)"/);
+    assert.doesNotMatch(chart.innerHTML, /Prijzen voor morgen zijn nog niet beschikbaar/);
+    assert.match(chart.innerHTML, /aria-valuetext="[^"]*0,1234567 €\/kWh/);
   } finally {
     invalidateTariffChart();
     setSettingsRenderControls();
@@ -185,7 +213,7 @@ test("the chart refreshes locally, ignores superseded responses and stops fetchi
 });
 
 test("the chart holds the current contract forecast during a brief failed refresh or tab switch", async t => {
-  let chart = { innerHTML: "", querySelector: () => null };
+  let chart = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
   state.root = { querySelector: selector => selector === "[data-oq-tariff-chart]" ? chart : null, querySelectorAll: () => [] };
   state.appView = "settings";
   state.settingsGroup = "tariffs";
@@ -214,7 +242,7 @@ test("the chart holds the current contract forecast during a brief failed refres
     assert.equal(fetch.mock.callCount(), 1);
     assert.equal(chart.innerHTML, graph);
 
-    chart = { innerHTML: "", querySelector: () => null };
+    chart = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
     patchTariffChart();
     assert.equal(chart.innerHTML, graph);
     assert.equal(fetch.mock.callCount(), 1);

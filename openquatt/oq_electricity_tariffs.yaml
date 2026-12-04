@@ -104,5 +104,5 @@ interval:
           const auto clock = id(oq_time).now();
           const uint32_t epoch = clock.is_valid() ? static_cast<uint32_t>(clock.timestamp) : 0U;
           using namespace oq_electricity_tariffs;
-          runtime().poll(enabled, esphome::network::is_connected(), window_for(epoch), epoch,
+          runtime().poll(enabled, esphome::network::is_connected(), enabled ? window_for(epoch) : Window{}, epoch,
                          id(oq_electricity_contract_extras).state);

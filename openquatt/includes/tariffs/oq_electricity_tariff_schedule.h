@@ -4,12 +4,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 
 namespace oq_electricity_tariffs {
 
 inline constexpr uint32_t kQuarterSeconds = 15 * 60;
-inline constexpr size_t kSlots = 192;
-inline constexpr uint32_t kWindowSeconds = kSlots * kQuarterSeconds;
+inline constexpr size_t kSlots = 196;  // 48 hours plus the repeated autumn hour.
+inline constexpr uint32_t kDaySeconds = 24 * 60 * 60;
 inline constexpr uint64_t kRefreshMs = 60 * 60 * 1000;
 inline constexpr uint64_t kRetryMs = 10 * 60 * 1000;
 
@@ -18,10 +19,31 @@ struct Window {
   uint32_t until{0};
 };
 
+// Energy-Charts NL follows Amsterdam time, independently of the configured controller timezone.
+inline uint32_t amsterdam_offset(uint32_t epoch) {
+  const auto timestamp = static_cast<std::time_t>(epoch);
+  std::tm utc{};
+  if (!gmtime_r(&timestamp, &utc)) return 0;
+  constexpr uint32_t hour = 3600;
+  if (utc.tm_mon < 2 || utc.tm_mon > 9) return hour;
+  if (utc.tm_mon > 2 && utc.tm_mon < 9) return 2 * hour;
+  // The changeover in March and October is at 01:00 UTC on the last Sunday.
+  const int sunday = 31 - (utc.tm_wday + 31 - utc.tm_mday) % 7;
+  const bool after_change = utc.tm_mday > sunday || (utc.tm_mday == sunday && utc.tm_hour >= 1);
+  return (after_change == (utc.tm_mon == 2) ? 2 : 1) * hour;
+}
+
 inline Window window_for(uint32_t epoch) {
-  const uint32_t first = epoch - epoch % kQuarterSeconds;
-  if (first == 0 || first > UINT32_MAX - kWindowSeconds) return {};
-  return {first, first + kWindowSeconds};
+  if (epoch < kDaySeconds || epoch > UINT32_MAX - 3 * kDaySeconds) return {};
+  const auto offset = amsterdam_offset(epoch);
+  if (!offset) return {};
+  const auto local_midnight = (epoch + offset) / kDaySeconds * kDaySeconds;
+  // 23:00 UTC on the previous date is on the same side of any transition as this midnight.
+  const uint32_t last_midnight = local_midnight + 2 * kDaySeconds;
+  const auto first_offset = amsterdam_offset(local_midnight - 3600);
+  const auto last_offset = amsterdam_offset(last_midnight - 3600);
+  if (!first_offset || !last_offset) return {};
+  return {local_midnight - first_offset, last_midnight - last_offset};
 }
 
 inline uint64_t retry_delay_ms(uint32_t retry_after_seconds) {

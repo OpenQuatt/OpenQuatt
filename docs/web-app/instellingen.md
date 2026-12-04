@@ -283,14 +283,18 @@ Zet onder **Stroom** de optie **Tarieven gebruiken** aan en kies het soort stroo
 in. Laat de waarde op 0 staan als je je vaste tarief nog niet weet.
 
 Bij **Dynamisch (Nederland)** haalt de controller Nederlandse day-aheadprijzen op
-bij [Energy-Charts.info](https://api.energy-charts.info/). De grafiek toont
-kwartieren in Nederlandse tijd en markeert het huidige kwartier met **Nu**.
-Elk staafje geeft één kwartier weer. De kleuren vergelijken de prijzen binnen
-elke getoonde dag. Groen (laag) is het onderste derde van het prijsbereik,
-leisteen (gemiddeld) het middelste en rood (hoog) het bovenste. Bij gelijke
-prijzen blijven de staafjes neutraal. Een negatieve prijs staat onder de nullijn.
-Een prijs van nul krijgt een streepje op de nullijn. Een kwartier zonder prijs
-blijft leeg. Met de schuif lees je per kwartier de prijs en prijsklasse als tekst.
+bij [Energy-Charts.info](https://api.energy-charts.info/). De grafiek toont **Vandaag**
+van middernacht tot middernacht in Nederlandse tijd. Met **›** open je **Morgen**
+zodra er kwartierprijzen voor die dag zijn opgehaald. Beide dagen delen hetzelfde
+prijsbereik en kleurenverloop. Eerdere kwartieren van vandaag zijn gedempt en de
+markering **Nu** wijst het huidige kwartier aan.
+
+Elk staafje geeft één kwartier weer, ook op dagen met 23 of 25 uur. Een negatieve
+prijs staat onder de nullijn. Nul krijgt een streepje op de nullijn. Een
+kwartier zonder prijs blijft leeg. Beweeg over de grafiek of tik op een kwartier
+om de tijd en prijs te lezen. Via Tab krijgt de grafiek focus. De pijlen kiezen
+het vorige of volgende kwartier en Home en End gaan naar het begin of einde van
+de dag.
 
 De blokken **Stroom** en **Gas** tonen elk de prijs en de bijbehorende instellingen.
 De stroomprijs toont **Vast ingesteld**, **Met standaardopslag** of **Eigen tarief**.

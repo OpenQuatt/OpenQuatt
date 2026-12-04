@@ -27,18 +27,19 @@ int main() {
   assert(!parse(R"({"unit":"EUR / MWh","unix_seconds":[1796252400],"price":[null]})"));
   assert(!parse(R"({"unit":"EUR / MWh","unix_seconds":[1796252400],"price":[200]}")"));
 
+  const auto autumn = window_for(1792843200);
   std::string times, prices;
   for (size_t i = 0; i < kSlots; ++i) {
     if (i > 0) {
       times += ',';
       prices += ',';
     }
-    times += std::to_string(first + i * kQuarterSeconds);
+    times += std::to_string(autumn.first + i * kQuarterSeconds);
     prices += i == 96 ? "null" : "-100.25";
   }
   const auto full =
       R"({"license_info":"CC BY 4.0","unit":"EUR / MWh","unix_seconds":[)" + times + R"(],"price":[)" + prices + "]}";
-  assert(parse(full.c_str()));
-  assert(std::isnan(candidate.market_eur_kwh(first + 24 * 3600)));
-  assert(std::fabs(candidate.market_eur_kwh(window.until - 1) + .10025f) < 1e-6f);
+  assert(parse_price_series(full.data(), full.size(), arena.data(), arena.size(), autumn, candidate));
+  assert(std::isnan(candidate.market_eur_kwh(autumn.first + 24 * 3600)));
+  assert(std::fabs(candidate.market_eur_kwh(autumn.until - 1) + .10025f) < 1e-6f);
 }
