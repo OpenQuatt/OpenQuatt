@@ -93,13 +93,13 @@ export function renderCostStats(summary, electricalInputWh, gas, archive, infoOp
   const hasSingleRate = !partial && Number.isFinite(singleRate);
   const notes = [partial ? t("energy.costIncomplete") : "", estimated ? fixedNote : "",
     hasSingleRate ? `${currency(singleRate, 3)}/kWh` : ""].filter(Boolean).join(" · ");
-  const total = gas && Number.isFinite(milli) && Number.isFinite(gas.costMilli) ? milli + gas.costMilli : null;
+  const gasMilli = gas?.costMilli;
+  const total = Number.isFinite(milli) ? milli + (Number.isFinite(gasMilli) ? gasMilli : 0) : null;
   return [
     renderStatCard({ label: t("energy.costElectricityCard"), value: currency(milli), note: notes }),
     ...(gas ? [
       renderGasCostCard(gas, archive, infoOpen),
-      renderStatCard({ label: t("energy.costTotal"), value: currency(total),
-        note: total === null || partial || gas.missing.length || gas.missingElectricity ? t("energy.costIncomplete") : "" }),
+      renderStatCard({ label: t("energy.costTotal"), value: currency(total) }),
     ] : []),
     ...(hasSingleRate ? [] : [renderStatCard({
       label: t("energy.costAverageElectricity"), value: currency(average, 3), valueSuffix: average === null ? "" : "/kWh",
@@ -126,7 +126,7 @@ function renderGasCostCard(gas, archive, infoOpen) {
   const info = t("boilerHistory.coverage", { count }) + " " + boilerModelNote(false, archive);
   return `<div class="oq-boiler-estimate">
     ${renderStatCard({ label: t("energy.costGas"),
-      value: count ? currency(gas.costMilli) : t("energy.costNoGasEstimate"), note })}
+      value: currency(gas.costMilli), note })}
     ${renderBoilerCostInfo(`<p>${escapeHtml(info)}</p>`, infoOpen)}
   </div>`;
 }

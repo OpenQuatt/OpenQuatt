@@ -65,7 +65,7 @@ test("gas totals and buckets use saved daily gas only, preserve zero, and distin
   const gas = getGasCostHistory([gasDay, electricDay, zeroGasDay], archive, days);
   assert.equal(gas.costMilli, 402);
   assert.match(renderCostStats(getCostSummary(days), 500, gas, archive), /Gaskosten[\s\S]*?€\s0,40[\s\S]*?2,01 m³/);
-  assert.match(renderCostStats(getCostSummary(days), 500, gas, archive), /Totale kosten[\s\S]*?€\s0,31[\s\S]*?Onvolledig/);
+  assert.match(renderCostStats(getCostSummary(days), 500, gas, archive), /Totale kosten[\s\S]*?€\s0,31/);
   const [quoted, electric, unknown, free] = addGasCostBuckets(days, gas);
   assert.equal(quoted.gasCostMilli, 402);
   assert.equal(electric.gasApplicable, false);
@@ -75,18 +75,36 @@ test("gas totals and buckets use saved daily gas only, preserve zero, and distin
   const monthly = addGasCostBuckets([{ dateKey: 20261101, source: "month" }], gas)[0];
   assert.equal(monthly.gasCostMilli, 402);
   assert.equal(monthly.gasCostPartial, true);
-  const missingGas = getGasCostHistory([], archive, [noEstimate]);
-  const electricityOnly = renderCostStats(getCostSummary([{ ...noEstimate, electricityCostMilli: 260 }]), 1300, missingGas, archive);
-  assert.match(electricityOnly, /Stroomkosten[\s\S]*?€\s0,26/);
-  assert.match(electricityOnly, /Gaskosten[\s\S]*?Geen schatting[\s\S]*?Totale kosten[\s\S]*?—[\s\S]*?Onvolledig/);
-  assert.equal((electricityOnly.match(/€\s0,26/g) ?? []).length, 1);
-  const freeGas = getGasCostHistory([zeroGasDay], archive, [days[3]]);
-  assert.match(renderCostStats(getCostSummary([days[3]]), 500, freeGas, archive),
-    /Gaskosten[\s\S]*?€\s0,00[\s\S]*?Totale kosten[\s\S]*?€\s0,00/);
-  assert.match(renderCostStats({}, 0, missingGas, archive), /Totale kosten[\s\S]*?—[\s\S]*?Onvolledig/);
   const gasOnly = getGasCostHistory([gasDay], archive, []);
   assert.equal(gasOnly.missingElectricity, true);
-  assert.match(renderCostStats({}, 0, gasOnly, archive), /Totale kosten[\s\S]*?—[\s\S]*?Onvolledig/);
+  assert.match(renderCostStats({}, 0, gasOnly, archive), /Totale kosten[\s\S]*?—/);
+});
+
+test("the total card retains known electricity costs and the gas card distinguishes missing from zero", () => {
+  setLocale("nl");
+  const archive = { gasWh: 8790, electricWh: 1000, active: 1 };
+  const day = { dateKey: 20261127, electricalInputWh: 1300, electricityCostMilli: 260, boilerHeatOutputWh: 8790 };
+  const readCards = (electricity, gas) => {
+    const markup = renderCostStats(getCostSummary([electricity]), electricity.electricalInputWh, gas, archive);
+    return [...markup.matchAll(/<article\b[^>]*>[^]*?<\/article>/g)].map(([card]) => card);
+  };
+  const missingGas = getGasCostHistory([], archive, [day]);
+  const [electricity, gas, total] = readCards({ ...day, electricityCostPartial: true }, missingGas);
+  assert.match(electricity, /Stroomkosten[^]*?€\s0,26[^]*?Onvolledig/);
+  assert.match(gas, /Gaskosten[^]*?>—<\/strong>/);
+  assert.doesNotMatch(gas, /Geen schatting|€\s0,00/);
+  assert.match(total, /Totale kosten[^]*?€\s0,26/);
+  assert.doesNotMatch(total, /Onvolledig/);
+
+  const freeGas = getGasCostHistory([{ dateKey: day.dateKey, heatWh: 8790, rate: 0, electric: false }], archive, [day]);
+  const [, free, sameTotal] = readCards(day, freeGas);
+  assert.match(free, /Gaskosten[^]*?€\s0,00[^]*?1,00 m³/);
+  assert.match(sameTotal, /Totale kosten[^]*?€\s0,26/);
+  assert.doesNotMatch(sameTotal, /Onvolledig/);
+
+  const chartModel = { width: 400, height: 190, top: 20, left: 60, right: 12, plotHeight: 150, barSlot: 130, barWidth: 30 };
+  assert.match(renderCostChart(addGasCostBuckets([day], missingGas), chartModel, "day"), /Gas \(geschat\) Geen schatting/);
+  assert.match(renderCostChart(addGasCostBuckets([day], freeGas), chartModel, "day"), /Gas \(geschat\) €\s0,00/);
 });
 
 test("the yearly cost chart reserves room for complete localized positive and negative ticks", t => {

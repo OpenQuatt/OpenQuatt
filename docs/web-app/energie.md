@@ -106,8 +106,9 @@ Volg na bevestiging **Bekijk verbruik en kosten** en kies **€** bij
 **Energiehistorie**. De kaart **Gaskosten** toont het geschatte bedrag en
 volume. De grafiek toont stroom in amber en **Gas (geschat)** in rood.
 Bij een dag met gaskosten gebruikt de grafiek het dagtotaal. Tik, wijs of
-gebruik Tab om de bedragen per bron af te lezen. Als een toepasselijk bedrag
-ontbreekt, meldt **Totale kosten** dat de kosten onvolledig zijn. In de
+gebruik Tab om de bedragen per bron af te lezen. Zonder gasschatting staat
+er een streepje bij **Gaskosten** en toont **Totale kosten** de beschikbare
+stroomkosten. Een opgeslagen gasschatting van nul staat als € 0,00. In de
 **kWh**-weergave staat het geschatte gasvolume bij de ketelwarmte.
 
 Per dag bewaart OpenQuatt één keteltype.
