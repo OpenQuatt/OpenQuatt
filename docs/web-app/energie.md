@@ -86,7 +86,7 @@ stroomkosten vallen buiten dit exportformaat.
 
 ### Geschat ketelverbruik en ketelkosten
 
-Open in **Resultaten** bij Energiehistorie **Historische prijzen toepassen**.
+Open **Instellingen → Tarieven en kosten → Historie → Historische prijzen toepassen**.
 Kies een afgesloten periode en vul de oude stroomprijs, gasprijs of beide in,
 inclusief btw en heffingen. Bekijk het voorbeeld per energiebron en kies
 **Prijzen toepassen**. OpenQuatt vult alleen geschikte dagrecords aan
@@ -97,7 +97,7 @@ elektrische ketel is alleen het stroomprijsveld beschikbaar. De afzonderlijke
 e-cv-schatting gebruikt diezelfde prijs en rekent met 100% omzetting naar
 warmte. Zonder bruikbare ketelwarmte slaat OpenQuatt die dag over.
 
-Na bevestiging zie je in **Energiehistorie**
+Volg na bevestiging **Bekijk verbruik en kosten**. In **Energiehistorie** zie je
 het geschatte ketelverbruik en de bijbehorende kosten samen. Bij gas staat
 het geschatte volume in m³. Per dag bewaart OpenQuatt één keteltype.
 Omvat de gekozen periode een ketelwissel, dan kun je **Ketelhistorie bij

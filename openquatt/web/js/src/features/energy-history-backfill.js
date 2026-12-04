@@ -1,4 +1,6 @@
 import { formatBoilerQuantity, getBoilerCostArchive } from "../core/boiler-cost-history.js";
+import { fetchWithTimeout } from "../core/browser-utils.js";
+import { TREND_HISTORY_REFRESH_INTERVAL_MS } from "../core/config.js";
 import { addEnergyHistoryDays, formatEnergyHistoryDateLabel, getEnergyHistoryDateKeyFromDate,
   parseEnergyHistoryDateInputValue, parseEnergyHistoryDateKey, parseEnergyHistoryLine } from "../core/energy-history-domain.js";
 import { escapeHtml } from "../core/html.js";
@@ -6,7 +8,7 @@ import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
 import { getBasePath } from "../core/url-path.js";
 import { formatNumber, t } from "../i18n/index.js";
-import { getBoilerHistoryMode, parseBoilerCostPeriod, planHistoricalBoilerCosts, writeHistoricalBoilerPlan } from "./historical-boiler-costs.js";
+import { parseBoilerCostPeriod, planHistoricalBoilerCosts, writeHistoricalBoilerPlan } from "./historical-boiler-costs.js";
 import { readEnergyHistoryCsrfToken, refreshEnergyHistoryData } from "./storage-history.js";
 
 const BATCH_SIZE = 24;
@@ -64,12 +66,35 @@ function electricityPreviewRows(days, { from, to }) {
 
 const supportsElectricity = raw => /^@fixed_backfill\|1\r?$/m.test(raw);
 const selector = "[data-oq-history-prices]";
+let availability = { electricity: false, mode: 0 };
+let availabilityRequest, nextAvailabilityCheck = 0;
 
-function currentAvailability() {
-  const raw = state.energyHistoryRaw || "";
-  const archive = getBoilerCostArchive(raw);
-  const mode = getBoilerHistoryMode();
-  return { electricity: supportsElectricity(raw), mode: archive?.active === mode ? mode : 0 };
+const tariffsVisible = () => state.appView === "settings" && state.settingsGroup === "tariffs" && !state.nativeOpen;
+
+export async function refreshHistoricalPriceAvailability() {
+  if (!tariffsVisible()) {
+    nextAvailabilityCheck = 0;
+    return;
+  }
+  if (availabilityRequest || Date.now() < nextAvailabilityCheck) return;
+
+  // Keep the capability response separate from the date range used in Results.
+  availabilityRequest = fetchWithTimeout(`${getBasePath()}/energy/history?meta=1&costs=1`,
+    { cache: "no-store" }, 5000, "", response => {
+      if (!response.ok) throw new Error();
+      return response.text();
+    });
+  try {
+    const raw = await availabilityRequest;
+    if (!tariffsVisible()) return;
+    availability = { electricity: supportsElectricity(raw), mode: getBoilerCostArchive(raw)?.active ?? 0 };
+    nextAvailabilityCheck = Date.now() + TREND_HISTORY_REFRESH_INTERVAL_MS;
+    patchHistoricalPricesDom(state.root);
+  } catch {
+    if (tariffsVisible()) nextAvailabilityCheck = Date.now() + 5000;
+  } finally {
+    availabilityRequest = null;
+  }
 }
 
 export function parseHistoricalPricesDraft(draft, today, { electricity, mode }) {
@@ -114,7 +139,7 @@ export function planHistoricalPrices(raw, { fixed, boiler, boilerError, mode }) 
 }
 
 const isWritable = plan => plan.fixed ? plan.targets.length > 0
-  : plan.targets?.length > 0 && plan.targets.length <= plan.archive.available && plan.mode === getBoilerHistoryMode();
+  : plan.targets?.length > 0 && plan.targets.length <= plan.archive.available && plan.mode === availability.mode;
 
 function previewDayText(day, plan) {
   let quantity = day.quantity, costMilli = day.costMilli;
@@ -165,7 +190,8 @@ function readDraft(panel) {
     .map(input => [input.dataset.oqHistoryPriceField, input.value.trim()]));
 }
 
-export function renderHistoricalPrices({ electricity, mode } = currentAvailability()) {
+export function renderHistoricalPrices() {
+  const { electricity, mode } = availability;
   const existing = state.root?.querySelector(selector);
   const readonly = form.busy || form.plans;
   const draft = !readonly && existing ? { ...form.draft, ...readDraft(existing) } : form.draft;
@@ -198,14 +224,13 @@ export function renderHistoricalPrices({ electricity, mode } = currentAvailabili
   </details>`;
 }
 
-export function patchHistoricalPricesDom(root, force = false) {
+function patchHistoricalPricesDom(root, force = false) {
   const mount = root?.querySelector("[data-oq-history-prices-mount]");
   if (!mount) return;
-  const availability = currentAvailability();
   const signature = `${Number(availability.electricity)}|${availability.mode}`;
   if (!force && signature === mount.querySelector(selector)?.dataset.oqHistoryPrices) return;
   const focused = mount.querySelector(":focus");
-  mount.innerHTML = renderHistoricalPrices(availability);
+  mount.innerHTML = renderHistoricalPrices();
   if (focused) mount.querySelector("[role=status]")?.focus({ preventScroll: true });
 }
 
@@ -220,7 +245,7 @@ export async function previewHistoricalPrices(button) {
   try {
     const today = Number(new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Amsterdam",
       year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replaceAll("-", ""));
-    const inputs = parseHistoricalPricesDraft(draft, today, currentAvailability());
+    const inputs = parseHistoricalPricesDraft(draft, today, availability);
     const { from, to } = inputs.range;
     const response = await fetch(`${getBasePath()}/energy/history?from=${from}&to=${to}&hours=0&costs=1`, { cache: "no-store" });
     if (!response.ok) throw new Error(t("tariffBackfill.readError"));
@@ -274,11 +299,11 @@ export async function applyHistoricalPrices() {
     const label = `${t(plan.label)} · `;
     if (!isWritable(plan)) {
       const reason = plan.error || (plan.targets.length === 0 ? t("tariffBackfill.noDays")
-        : plan.mode !== getBoilerHistoryMode() ? t("boilerHistory.modeChanged") : t("boilerHistory.full"));
+        : plan.mode !== availability.mode ? t("boilerHistory.modeChanged") : t("boilerHistory.full"));
       messages.push(label + reason);
       continue;
     }
-    const outcome = await (plan.fixed ? writeElectricityPlan(plan) : writeHistoricalBoilerPlan(plan));
+    const outcome = await (plan.fixed ? writeElectricityPlan(plan) : writeHistoricalBoilerPlan(plan, () => availability.mode));
     messages.push(label + t(outcome.interrupted ? "tariffBackfill.confirmed" : "tariffBackfill.result", outcome));
     if (outcome.modeChanged) messages.push(label + t("boilerHistory.modeChanged"));
     if (outcome.sourceConflicts) messages.push(label + t("boilerHistory.sourceConflictCount", { count: outcome.sourceConflicts }));
@@ -288,5 +313,6 @@ export async function applyHistoricalPrices() {
   form.busy = false;
   form.messages = messages;
   refreshForm();
+  state.energyHistoryLastFetchAt = 0;
   if (state.appView === "results" && await refreshEnergyHistoryData({ force: true })) render();
 }

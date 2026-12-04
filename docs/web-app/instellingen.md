@@ -346,9 +346,10 @@ warmtebron → Energiedrager ketel**. OpenQuatt gebruikt deze instelling
 voor nieuwe historische schattingen. De ketelaansluiting en aansturing
 hebben eigen instellingen.
 
-Via **Bekijk verbruik en kosten** ga je naar **Historische prijzen toepassen**
-bij Energiehistorie. Daar vul je de oude stroomprijs, gasprijs of beide in
-voor dezelfde periode.
+Open onder **Historie** het formulier **Historische prijzen toepassen**. Daar
+vul je de oude stroomprijs, gasprijs of beide in voor dezelfde periode.
+Controleer het voorbeeld en kies **Prijzen toepassen**. Via **Bekijk verbruik
+en kosten** zie je de schattingen in Energiehistorie.
 
 De instellingenbackup bevat de ingestelde tarieven. Bij een overstap vanaf de
 tariefproef behoud je de gekozen bron en de opgeslagen contractprijzen. Zet

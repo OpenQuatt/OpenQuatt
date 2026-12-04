@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 globalThis.__OQ_PREVIEW__ = false;
-globalThis.window = { location: { pathname: "/" } };
+globalThis.window = { location: { pathname: "/" }, setTimeout, clearTimeout };
 
 const { parseBoilerCostPeriod, planHistoricalBoilerCosts } = await import("../js/src/features/historical-boiler-costs.js");
 const { formatBoilerQuantity, getBoilerCostRecords } = await import("../js/src/core/boiler-cost-history.js");
 const { renderBoilerCostStats } = await import("../js/src/views/energy-costs.js");
 const { parseHistoricalPricesDraft, parseTariffBackfillDraft, planHistoricalPrices,
-  selectTariffBackfillTargets } = await import("../js/src/features/energy-history-backfill.js");
+  refreshHistoricalPriceAvailability, renderHistoricalPrices, selectTariffBackfillTargets } =
+  await import("../js/src/features/energy-history-backfill.js");
 const { parseEnergyHistoryImportPayload } = await import("../js/src/features/storage-history.js");
+const { state } = await import("../js/src/core/state.js");
+const { renderResultsView } = await import("../js/src/views/energy.js");
 
 const today = 20261204;
 const draft = { from: "2026-11-25", to: "2026-11-30", rate: "1.517" };
@@ -86,6 +89,43 @@ test("one historical price range previews only the requested sources and preserv
   assert.ok(longEstimates[1].error);
 });
 
+test("tariffs load archive capabilities asynchronously and leave Resultaten history untouched", async (t) => {
+  const previous = { appView: state.appView, settingsGroup: state.settingsGroup,
+    root: state.root, energyHistoryRaw: state.energyHistoryRaw };
+  t.after(() => Object.assign(state, previous));
+  state.appView = "settings";
+  state.settingsGroup = "tariffs";
+  state.energyHistoryRaw = fixture(1);
+  const mount = { querySelector: () => null, innerHTML: "" };
+  state.root = { querySelector: selector => selector === "[data-oq-history-prices-mount]" ? mount : null };
+  const deferred = Promise.withResolvers();
+  const request = t.mock.method(globalThis, "fetch", () => deferred.promise);
+  assert.equal(renderHistoricalPrices(), "");
+  const loading = refreshHistoricalPriceAvailability();
+  await refreshHistoricalPriceAvailability();
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(request.mock.calls[0].arguments[0], "/energy/history?meta=1&costs=1");
+  state.appView = "results";
+  deferred.resolve(new Response("@fixed_backfill|1\n" + fixture(2)));
+  await loading;
+  assert.equal(mount.innerHTML, "");
+  assert.doesNotMatch(renderResultsView(), /data-oq-history-prices/);
+
+  state.appView = "settings";
+  request.mock.mockImplementation(async () => new Response("@fixed_backfill|1\n" + fixture(1)));
+  await refreshHistoricalPriceAvailability();
+  assert.match(mount.innerHTML, /data-oq-history-price-field="electricity"/);
+  assert.match(mount.innerHTML, /data-oq-history-price-field="gas"/);
+  state.settingsGroup = "installation";
+  await refreshHistoricalPriceAvailability();
+  state.settingsGroup = "tariffs";
+  request.mock.mockImplementation(async () => new Response("@fixed_backfill|1\n" + fixture(2)));
+  await refreshHistoricalPriceAvailability();
+  assert.match(mount.innerHTML, /data-oq-history-price-field="electricity"/);
+  assert.doesNotMatch(mount.innerHTML, /data-oq-history-price-field="gas"/);
+  assert.equal(state.energyHistoryRaw, fixture(1));
+});
+
 test("archive import understands separate versioned boiler snapshots and old electricity history", () => {
   const gas = { date_key: 20261125, boiler_heat_wh: 8790, rate_code: 1517 };
   const electric = { date_key: 20261130, boiler_heat_wh: 6000, rate_code: 2 ** 31 + 219 };
@@ -154,7 +194,6 @@ test("gas shows rounded volume and cost together, while a boiler change shows da
 
 test("boiler-only restored days remain selectable when the electricity archive has no records", async () => {
   const { getEnergyHistoryPeriodBounds } = await import("../js/src/views/energy.js");
-  const { state } = await import("../js/src/core/state.js");
   const old = state.energyHistoryRaw;
   try {
     state.energyHistoryRaw = [

@@ -3,6 +3,7 @@ import { getBasePath } from "../core/url-path.js";
 import { t } from "../i18n/index.js";
 import { renderSettingsAdvancedDisclosure, renderSettingsCompactSwitchControl, renderSettingsFieldCard } from "./controls.js";
 import { getSettingsSwitchModel } from "./field-models.js";
+import { renderHistoricalPrices } from "../features/energy-history-backfill.js";
 
 export function renderFixedGasTariffType() {
   const label = escapeHtml(t("electricityTariffs.fixedOption"));
@@ -35,6 +36,7 @@ export function renderTariffLayout({ electricity, gas, chart, advice, powerHouse
     ${powerHouse}
     <section class="oq-tariff-section" aria-labelledby="oq-tariff-history-title">
       <h4 id="oq-tariff-history-title">${escapeHtml(t("electricityTariffs.history"))}</h4>
+      <div data-oq-history-prices-mount>${renderHistoricalPrices()}</div>
       <a class="oq-helper-button oq-helper-button--ghost" href="${escapeHtml(getBasePath())}/?view=results">${escapeHtml(t("tariffBackfill.viewResults"))}</a>
     </section>
   </div>`;

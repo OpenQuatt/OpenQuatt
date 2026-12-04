@@ -460,7 +460,6 @@ import { fetchWithTimeout } from "./browser-utils.js";
       return [...new Set([
         ...getPrimeBaseKeys(),
         ...(view === "energy" ? INITIAL_OVERVIEW_READY_KEYS : []),
-        ...(view === "results" ? ["boilerHistoryFuel"] : []),
         ...getEnergyViewEntityKeys(),
         ...ENERGY_HISTORY_VIEW_KEYS,
       ])];

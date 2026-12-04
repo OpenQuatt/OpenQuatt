@@ -29,8 +29,12 @@ import { renderSettingsBackupSection, renderSettingsTrendSection } from "./stora
 import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
+import { refreshHistoricalPriceAvailability } from "../features/energy-history-backfill.js";
 
-export { patchTariffChart };
+export function patchTariffSettings() {
+  if (state.appView === "settings" && state.settingsGroup === "tariffs") patchTariffChart();
+  void refreshHistoricalPriceAvailability();
+}
 
 function renderLearningSettingsLink() {
   if (!hasEntity("houseLearningEnabled")) return "";
@@ -301,7 +305,7 @@ function syncFrequencyRangeControl(control) {
     });
 
     patchFrequencyExclusionDetails(stack);
-    if (activeGroup === "tariffs") patchTariffChart();
+    if (activeGroup === "tariffs") patchTariffSettings();
     const warmupStructureMatches = patchControlledWarmupField(stack);
     const runExtensionStructureMatches = patchRunExtensionThresholds();
     state.warmupSettingsRenderPending = !warmupStructureMatches || !runExtensionStructureMatches;

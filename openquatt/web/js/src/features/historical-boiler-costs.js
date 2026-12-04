@@ -2,11 +2,8 @@ import { boilerCostRateCode, estimateBoilerCost, getBoilerCostArchive, getBoiler
   MAX_BOILER_HEAT_WH, MAX_BOILER_RATE } from "../core/boiler-cost-history.js";
 import { addEnergyHistoryDays, getEnergyHistoryDateKeyFromDate,
   parseEnergyHistoryDateInputValue, parseEnergyHistoryLine } from "../core/energy-history-domain.js";
-import { getEntityValue } from "../core/entity-store.js";
 import { t } from "../i18n/index.js";
 import { postEnergyHistoryImportLines, readEnergyHistoryCsrfToken } from "./storage-history.js";
-
-export const getBoilerHistoryMode = () => ({ Gas: 1, "Electric boiler": 2 }[getEntityValue("boilerHistoryFuel")] || 0);
 
 export function parseBoilerCostPeriod(draft, today) {
   const from = parseEnergyHistoryDateInputValue(draft.from);
@@ -50,11 +47,11 @@ export function planHistoricalBoilerCosts(raw, period, mode) {
     costMilli: targets.reduce((sum, day) => sum + day.costMilli, 0) };
 }
 
-export async function writeHistoricalBoilerPlan(plan) {
+export async function writeHistoricalBoilerPlan(plan, getMode) {
   const outcome = { written: 0, skipped: 0, failed: 0, sourceConflicts: 0, interrupted: false };
   try {
     for (let index = 0; index < plan.targets.length; index += 24) {
-      if (getBoilerHistoryMode() !== plan.mode) {
+      if (getMode() !== plan.mode) {
         outcome.modeChanged = true;
         break;
       }
