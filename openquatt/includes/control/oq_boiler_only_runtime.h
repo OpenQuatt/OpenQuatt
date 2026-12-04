@@ -12,7 +12,8 @@ namespace oq_boiler_only_runtime {
 // The source selector supplies a request here. Supervisory control owns the
 // handover, and the boiler output controller rechecks permission and safety.
 inline bool requested(uint32_t /*now_ms*/) {
-  return id(oq_enabled).state && id(oq_aux_heat_source_present).state && id(oq_boiler_only_enabled).state;
+  return id(oq_enabled).state && id(oq_aux_heat_source_present).has_state() && id(oq_aux_heat_source_present).state &&
+         id(oq_boiler_only_enabled).has_state() && id(oq_boiler_only_enabled).state;
 }
 
 inline bool boiler_status_allows_takeover(bool opentherm_selected, uint32_t now_ms, uint32_t field_timeout_ms) {

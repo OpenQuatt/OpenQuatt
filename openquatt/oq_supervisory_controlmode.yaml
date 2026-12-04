@@ -312,14 +312,18 @@ switch:
     id: oq_boiler_only_enabled
     name: "Boiler only heating"
     icon: mdi:water-boiler
-    restore_mode: ALWAYS_OFF
+    # Restore the operator's choice only. Supervisory and the boiler output
+    # loop require fresh demand and safety inputs before granting ownership.
+    restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
     entity_category: config
     on_turn_on:
       - if:
           condition:
             lambda: |-
-              return !id(oq_aux_heat_source_present).state;
+              // If this switch restores first, let the presence switch revoke
+              // the choice when it publishes a confirmed absence.
+              return id(oq_aux_heat_source_present).has_state() && !id(oq_aux_heat_source_present).state;
           then:
             - switch.turn_off: oq_boiler_only_enabled
 

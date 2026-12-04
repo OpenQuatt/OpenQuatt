@@ -237,10 +237,12 @@ ketelvrijgave. Zie [de keten van ketelopdracht tot uitgang](system-overview.md#8
 ### Bronverzoek voor Alleen cv-ketel
 
 `oq_boiler_only_runtime::requested(now_ms)` is het gedeelde bronverzoek voor
-supervisory, Power House en de keteluitgang. De handmatige toestemming geldt
-tot uitschakeling of herstart. Een toekomstige automatische bronkeuze kan hier
-een eigen, actuele aanvraag toevoegen onder de handmatige keuze. De producent
-van dat verzoek laat het bij verlopen of ongeldige invoer vervallen.
+supervisory, Power House en de keteluitgang. ESPHome bewaart de stand van de
+handmatige schakelaar lokaal. Bij ontbrekende opgeslagen stand begint die uit.
+Na een herstart begint de regelketen met uitgeschakelde uitgangen en vraagt ze
+verse invoer en stopbevestiging. Een toekomstige automatische bronkeuze kan
+hier een eigen, actuele aanvraag toevoegen onder de handmatige keuze. De
+producent van dat verzoek laat het bij verlopen of ongeldige invoer vervallen.
 
 Supervisory bepaalt of en wanneer CM4 de overdracht krijgt. De ketelregelaar
 trekt de warmtevraag in zodra toestemming, stopbewijs, flow of een andere

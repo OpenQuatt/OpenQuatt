@@ -15,6 +15,8 @@ DISPATCH_LOGIC = (ROOT / "openquatt/includes/control/oq_boiler_dispatch_logic.h"
 DEFROST_ASSIST_LOGIC = (ROOT / "openquatt/includes/control/oq_boiler_defrost_assist_logic.h").read_text()
 SUPERVISORY_YAML = (ROOT / "openquatt/oq_supervisory_controlmode.yaml").read_text()
 SUPERVISORY_RUNTIME = (ROOT / "openquatt/includes/control/oq_supervisory_state_runtime.h").read_text()
+BOILER_ONLY_RUNTIME = (ROOT / "openquatt/includes/control/oq_boiler_only_runtime.h").read_text()
+STRATEGY_YAML = (ROOT / "openquatt/oq_strategy_manager.yaml").read_text()
 SUBSTITUTIONS = (ROOT / "openquatt/oq_substitutions_common.yaml").read_text()
 
 
@@ -39,10 +41,29 @@ class BoilerRuntimeContractTest(unittest.TestCase):
         self.assertIn("oq_boiler_transport::evaluate_command_adapter(", OTB_RUNTIME)
 
 
-    def test_selected_boiler_permission_is_ephemeral_and_ownership_changes_withdraw_output(self) -> None:
+    def test_restoring_the_boiler_choice_does_not_restore_an_output_or_heat_request(self) -> None:
         switch = SUPERVISORY_YAML.split("id: oq_boiler_only_enabled", 1)[1].split("- platform:", 1)[0]
-        self.assertIn("restore_mode: ALWAYS_OFF", switch)
-        self.assertIn("!id(oq_aux_heat_source_present).state", switch)
+        self.assertIn("restore_mode: RESTORE_DEFAULT_OFF", switch)
+        self.assertIn("id(oq_aux_heat_source_present).has_state() && !id(oq_aux_heat_source_present).state", switch)
+        self.assertEqual(switch.partition("on_turn_on:")[2].strip().splitlines()[-1].strip(),
+                         "- switch.turn_off: oq_boiler_only_enabled")
+        self.assertNotIn("turn_on_action:", switch)
+        self.assertNotIn("on_turn_off:", switch)
+        self.assertIn("id(oq_aux_heat_source_present).has_state()", BOILER_ONLY_RUNTIME)
+        self.assertIn("id(oq_boiler_only_enabled).has_state()", BOILER_ONLY_RUNTIME)
+        auxiliary = SUPERVISORY_YAML.split("id: oq_aux_heat_source_present", 1)[1].split("- platform:", 1)[0]
+        self.assertIn("- switch.turn_off: oq_boiler_only_enabled", auxiliary)
+        for yaml, field in (
+            (SUPERVISORY_YAML, "oq_boiler_only_active"),
+            (CONTROL_YAML, "oq_boiler_output_request"),
+            (STRATEGY_YAML, "oq_strategy_heat_request_active"),
+            (STRATEGY_YAML, "oq_strategy_output_updated_ms"),
+        ):
+            self.assertIn("restore_value: false", yaml.split(f"- id: {field}\n", 1)[1].split("- id:", 1)[0])
+        relay = CONTROL_YAML.split("id: boiler_relay\n", 1)[1].split("binary_sensor:", 1)[0]
+        self.assertIn("restore_mode: ALWAYS_OFF", relay)
+
+    def test_boiler_ownership_changes_withdraw_output(self) -> None:
         self.assertIn("boiler_only_owner_changed || !next_mode_owns_boiler", SUPERVISORY_RUNTIME)
         self.assertLess(SUPERVISORY_RUNTIME.index("shutdown_boiler_transport_();"),
                         SUPERVISORY_RUNTIME.index("id(oq_control_mode_code) = desired;"))

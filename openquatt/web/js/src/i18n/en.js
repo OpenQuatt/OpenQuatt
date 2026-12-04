@@ -1367,7 +1367,7 @@ export default {
   },
   settingsHeating: {
     boilerOnlyTitle: "Boiler only",
-    boilerOnlyCopy: "The boiler takes over on a heat call once the heat pumps stop. This stays on when you change strategy and switches off after a restart.",
+    boilerOnlyCopy: "The boiler takes over on a heat call once the heat pumps stop. Your choice is kept when you change strategy or restart.",
     simpleTitle: "Set heating curve",
     simpleCopy: "Shape a baseline with the sliders, then fine-tune all six points in the same chart.",
     simpleSlope: "Slope",

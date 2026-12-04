@@ -335,8 +335,8 @@ test("Installation combines Duo and boiler controls and keeps each row available
   for (const strategy of ["Power House", "Water Temperature Control (heating curve)"]) {
     state.entities.strategy = { value: strategy };
     for (const [locale, title, copy, restart, resume] of [
-      ["nl", /Warmtepomp en cv-ketel/, /blijft aan bij een strategiewissel/, /gaat uit na een herstart/, /warmtepompkeuze blijft opgeslagen/],
-      ["en", /Heat pump and boiler/, /stays on when you change strategy/, /switches off after a restart/, /heat pump selection is saved/],
+      ["nl", /Warmtepomp en cv-ketel/, /blijft bewaard bij een strategiewissel/, /na een herstart/, /warmtepompkeuze blijft opgeslagen/],
+      ["en", /Heat pump and boiler/, /choice is kept when you change strategy/, /or restart/, /heat pump selection is saved/],
     ]) {
       setLocale(locale, { persist: false });
       const markup = operationMarkup();

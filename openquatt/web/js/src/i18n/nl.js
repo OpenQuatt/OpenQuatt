@@ -1367,7 +1367,7 @@ export default {
   },
   settingsHeating: {
     boilerOnlyTitle: "Alleen cv-ketel",
-    boilerOnlyCopy: "Bij warmtevraag neemt de cv-ketel over zodra de warmtepompen stilstaan. De keuze blijft aan bij een strategiewissel en gaat uit na een herstart.",
+    boilerOnlyCopy: "Bij warmtevraag neemt de cv-ketel over zodra de warmtepompen stilstaan. De keuze blijft bewaard bij een strategiewissel en na een herstart.",
     simpleTitle: "Stooklijn instellen",
     simpleCopy: "Vorm met de schuiven een basislijn. Verfijn daarna de zes punten in dezelfde grafiek.",
     simpleSlope: "Helling",

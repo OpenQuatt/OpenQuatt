@@ -45,9 +45,9 @@ Bij **Quatt Hybrid-versie** staat de ingestelde generatie boven de uitgelezen ge
 
 Bij een Duo met een aangesloten cv-ketel staan **Warmtepompen in bedrijf** en **Alleen cv-ketel** op de kaart **Warmtepomp en cv-ketel**. De warmtepompkeuze blijft opgeslagen en geldt weer zodra je **Alleen cv-ketel** uitzet. Bij een Single verschijnt alleen **Alleen cv-ketel** onder **Quatt Hybrid-versie**.
 
-De ketel volgt tijdelijk de warmtevraag van **Power House** of het aanvoerdoel van de **Stooklijn**. Als je van verwarmingsstrategie wisselt, blijft **Alleen cv-ketel** aan. OpenQuatt wacht tot het ontdooien is afgelopen en alle geconfigureerde buitenunits stilstand melden. Ook bij enkelvoudig Duo-bedrijf is bevestiging van beide units nodig. Tijdens tapwaterbedrijf via OpenTherm vervalt de vraag voor ruimteverwarming tijdelijk.
+De ketel volgt de warmtevraag van **Power House** of het aanvoerdoel van de **Stooklijn**. **Alleen cv-ketel** staat standaard uit. OpenQuatt bewaart de ingestelde stand bij een strategiewissel en na een herstart. OpenQuatt wacht tot het ontdooien is afgelopen en alle geconfigureerde buitenunits stilstand melden. Ook bij enkelvoudig Duo-bedrijf is bevestiging van beide units nodig. Tijdens tapwaterbedrijf via OpenTherm vervalt de vraag voor ruimteverwarming tijdelijk.
 
-OpenQuatt bewaakt de flow en aanvoertemperatuur tijdens het verwarmen. Voor een relaisgestuurde ketel moet de lokale aanvoersensor achter de ketel meten. Zet de keuze uit om de normale regeling te hervatten. OpenQuatt trekt eerst de ketelvraag in en past de gebruikelijke beveiligingen voor de warmtepompstart toe. Na een herstart staat de keuze uit.
+OpenQuatt bewaakt de flow en aanvoertemperatuur tijdens het verwarmen. Voor een relaisgestuurde ketel moet de lokale aanvoersensor achter de ketel meten. Na een herstart beoordeelt de regeling warmtevraag, stilstand, flow en temperatuur opnieuw voordat ze de ketel vrijgeeft. Zet de keuze uit om de normale regeling te hervatten. OpenQuatt trekt eerst de ketelvraag in en past de gebruikelijke beveiligingen voor de warmtepompstart toe.
 
 #### Elektrische ingangsgrens
 
