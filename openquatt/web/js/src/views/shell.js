@@ -19,7 +19,7 @@ import { getMqttSensorsModalRenderSignature } from "../features/mqtt-actions.js"
 import { updateMqttState } from "../core/feature-state.js";
 import { captureQuickStartScrollState, queueQuickStartScrollRestore, renderQuickStartModal } from "../features/quickstart.js";
 import { captureCm100CommissioningScrollState, captureHistoryStorageModalScrollState, captureServiceTaskModalScrollState, captureSettingsBackupRestoreModalScrollState, captureWebServerLogScrollState, queueCm100CommissioningScrollRestore, queueHistoryStorageModalScrollRestore, queueServiceTaskModalScrollRestore, queueSettingsBackupRestoreModalScrollRestore, queueWebServerLogScrollRestore, syncWebServerLogStream } from "../features/webserver-logs.js";
-import { renderSettingsGroupContent, renderSettingsGroupNav } from "../settings/core.js";
+import { patchTariffSettings, renderSettingsGroupContent, renderSettingsGroupNav } from "../settings/core.js";
 import { renderSettingsFeedback, syncSettingsFeedback } from "../features/settings-feedback.js";
 import { renderEnergyView, renderResultsView } from "./energy.js";
 import { renderLearningView } from "./learning.js";
@@ -340,6 +340,7 @@ export function renderSettingsView() {
       replacementOduEepromLauncher.replaceWith(oduEepromLauncher);
       if (oduEepromLauncherFocused) oduEepromLauncher.focus({ preventScroll: true });
     }
+    patchTariffSettings();
     syncModalFocus(state.root);
     restoreModalContinuity(state.root, modalContinuity);
     restoreFocusedSettingsField(focusedSettingsField);

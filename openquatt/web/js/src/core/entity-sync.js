@@ -1,6 +1,7 @@
 import { invalidateWeatherForecast, refreshWeatherForecast, shouldRefreshWeatherForecast } from "../features/weather-forecast.js";
+import { refreshTariffChart } from "./electricity-tariff-forecast.js";
 import { syncPerformanceTelemetryPrompt } from "../features/performance-telemetry-prompt.js";
-import { AUTOMATIC_FREQUENCY_TABLE_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
+import { AUTOMATIC_FREQUENCY_TABLE_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS, TARIFF_SETTING_KEYS } from "./config.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
 import { t } from "../i18n/index.js";
 import { getSetupCompleteState, isChillConfigured, isChillViewAllowed, isEntityActive, isTrendHistoryEnabled, renderAppSummary } from "./app-shared.js";
@@ -169,6 +170,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
           : false,
       ]);
       if (shouldRefreshWeatherForecast()) void refreshWeatherForecast();
+      void refreshTariffChart();
       if (shouldRefreshHouseLearningStatusSurface()) {
         void refreshHouseLearningStatus({ force: true });
       }
@@ -284,6 +286,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "flowKi",
       ...SERVICE_CONTROL_KEYS,
     ],
+    tariffs: TARIFF_SETTING_KEYS,
     heating: [
       "roomTemp",
       "roomSetpoint",
@@ -457,7 +460,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         ...getPrimeBaseKeys(),
         ...(view === "energy" ? INITIAL_OVERVIEW_READY_KEYS : []),
         ...getEnergyViewEntityKeys(),
-        ...(view === "results" ? ENERGY_HISTORY_VIEW_KEYS : []),
+        ...(view === "results" ? [...ENERGY_HISTORY_VIEW_KEYS, "electricityFixedTariff"] : []),
       ])];
     }
     return [...new Set([
@@ -1525,6 +1528,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         await refreshOduRuntimeFrequencyStatuses();
       }
       if (!shouldDeferSupplementary && shouldRefreshWeatherForecast()) void refreshWeatherForecast();
+      void refreshTariffChart();
       if (!shouldDeferSupplementary && shouldRefreshHouseLearningStatusSurface()) {
         await refreshHouseLearningStatus();
       }

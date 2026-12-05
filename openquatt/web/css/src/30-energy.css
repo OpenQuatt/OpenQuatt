@@ -240,6 +240,20 @@
   align-items: start;
 }
 
+.oq-energy-history-head:has(.oq-energy-history-view-buttons) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.oq-energy-history-view-buttons {
+  display: flex;
+  gap: 4px;
+}
+
+.oq-energy-history-view-buttons [aria-pressed="true"] {
+  background: var(--oq-energy-history-tab-bg);
+  color: var(--oq-energy-history-tab-ink);
+}
+
 .oq-energy-history-head h3 {
   margin: 2px 0 4px;
   color: var(--oq-energy-history-text-main);

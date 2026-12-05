@@ -1,6 +1,7 @@
 import { formatOverviewStatValue, getDerivedEfficiencyValue, getEntityNumericValue, getEntityStateText, hasEntity, isAuxHeatSourcePresent, isEfficiencyKey } from "../core/app-shared.js";
 import { OVERVIEW_ENERGY_COLUMN_CONFIGS } from "../core/config.js";
 import { setEnergyHistoryRequestQueryProvider } from "../core/energy-history-query.js";
+import { getEntityValue } from "../core/entity-store.js";
 import { ENERGY_HISTORY_VALUE_KEYS, addEnergyHistoryDays, addEnergyHistoryMonths, formatEnergyHistoryDateLabel, formatEnergyHistoryWeekLabel, getEnergyHistoryDateFromParts, getEnergyHistoryDateInputValue, getEnergyHistoryDateKeyFromDate, getEnergyHistoryDaysInMonth, getEnergyHistoryIsoWeekInfo, getEnergyHistoryMonthKeyFromDate, getEnergyHistoryRecordWh, getEnergyHistoryWeekStart, getEnergyHistoryWeekStartKeyFromDate, parseEnergyHistoryCurrentLine, parseEnergyHistoryDateInputValue, parseEnergyHistoryDateKey, parseEnergyHistoryHourLine, parseEnergyHistoryLine, parseEnergyHistoryMetadata, parseEnergyHistoryMonthInputValue, parseEnergyHistoryMonthKey, parseEnergyHistoryWeekValue } from "../core/energy-history-domain.js";
 export * from "../core/energy-history-domain.js";
 import { getRenderSignature } from "../core/render-signatures.js";
@@ -140,6 +141,11 @@ import { renderStatCard } from "./stat-card.js";
     requestEnergyHistoryDataRefresh();
   }
 
+  export function setEnergyHistoryCostMode(enabled) {
+    updateEnergyHistoryState({ energyHistoryCostMode: enabled });
+    render();
+  }
+
   export function requestEnergyHistoryDataRefresh() {
     if (typeof refreshEnergyHistoryData !== "function") {
       return;
@@ -204,7 +210,8 @@ import { renderStatCard } from "./stat-card.js";
   }
 
   export function getEntityKwhAsWh(key) {
-    const value = getEntityNumericValue(key);
+    const raw = getEntityValue(key);
+    const value = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
     if (!Number.isFinite(value) || value < 0) {
       return null;
     }
@@ -375,6 +382,7 @@ import { renderStatCard } from "./stat-card.js";
       sortKey: sortKey ?? dateKey,
       partial: false,
       source,
+      hasElectricalInput: false,
       electricalInputWh: 0,
       heatingInputWh: 0,
       coolingInputWh: 0,
@@ -385,7 +393,12 @@ import { renderStatCard } from "./stat-card.js";
     };
   }
 
+  function hasRecordedElectricity(record) {
+    return record.hasElectricalInput ?? Number.isFinite(record.electricalInputWh);
+  }
+
   export function mergeEnergyHistoryRecordIntoBucket(bucket, record) {
+    bucket.hasElectricalInput ||= hasRecordedElectricity(record);
     bucket.heatingInputWh += getEnergyHistoryHeatingInputWh(record);
     bucket.coolingInputWh += getEnergyHistoryCoolingInputWh(record);
     ENERGY_HISTORY_VALUE_KEYS.forEach((key) => {
@@ -1102,17 +1115,19 @@ import { renderStatCard } from "./stat-card.js";
     return axisMaxWh >= 999500 ? "MWh" : "kWh";
   }
 
-  export function getEnergyHistoryChartModel(records) {
+  const formatEstimatedCost = milli => formatNumber(milli / 1000, { style: "currency", currency: "EUR" });
+
+  export function getEnergyHistoryChartModel(records, rate = null) {
     const width = 1280;
     const height = 260;
-    const left = 44;
+    const left = rate === null ? 44 : 80;
     const right = 18;
     const top = 26;
     const bottom = 38;
     const plotWidth = width - left - right;
     const plotHeight = height - top - bottom;
-    const maxWh = Math.max(1000, ...records.map(getEnergyHistoryStackWh));
-    const axisMax = getEnergyHistoryNiceAxisMax(maxWh);
+    const getStack = rate === null ? getEnergyHistoryStackWh : record => getEnergyHistoryRecordWh(record, "electricalInputWh") * rate;
+    const axisMax = getEnergyHistoryNiceAxisMax(Math.max(1000, ...records.map(getStack)));
     const barSlot = records.length ? plotWidth / records.length : plotWidth;
     const barWidth = Math.max(6, Math.min(38, barSlot * 0.68));
     const yOf = (wh) => top + ((1 - Math.min(1, Math.max(0, Number(wh || 0) / axisMax))) * plotHeight);
@@ -1138,7 +1153,7 @@ import { renderStatCard } from "./stat-card.js";
     ].filter(Boolean).join("\n");
   }
 
-  export function renderEnergyHistoryChart(records, activeView = "", showBoiler = true) {
+  export function renderEnergyHistoryChart(records, activeView = "", showBoiler = true, rate = null) {
     if (!records.length) {
       return `
         <div class="oq-energy-history-empty">
@@ -1148,8 +1163,9 @@ import { renderStatCard } from "./stat-card.js";
       `;
     }
 
-    const model = getEnergyHistoryChartModel(records);
-    const axisUnit = getEnergyHistoryAxisUnit(model.axisMax);
+    const costMode = rate !== null;
+    const model = getEnergyHistoryChartModel(records, rate);
+    const axisUnit = costMode ? "€" : getEnergyHistoryAxisUnit(model.axisMax);
     const gridValues = [0, 0.25, 0.5, 0.75, 1].map((fraction) => model.axisMax * fraction);
     const bars = records.map((record, index) => {
       const center = model.left + (model.barSlot * index) + (model.barSlot / 2);
@@ -1160,12 +1176,13 @@ import { renderStatCard } from "./stat-card.js";
         { key: "boilerHeatOutputWh", className: "boiler", label: t("energy.stackBoiler") },
       ];
       let stackCursor = model.height - model.bottom;
-      const stack = stackParts.map((part) => {
+      const stack = (costMode ? stackParts.slice(0, 1) : stackParts).map((part) => {
         const wh = getEnergyHistoryRecordWh(record, part.key);
-        if (wh <= 0) {
+        const amount = costMode ? wh * rate : wh;
+        if (amount <= 0) {
           return "";
         }
-        const partHeight = ((wh / model.axisMax) * model.plotHeight);
+        const partHeight = ((amount / model.axisMax) * model.plotHeight);
         stackCursor -= partHeight;
         return `
           <rect
@@ -1175,7 +1192,7 @@ import { renderStatCard } from "./stat-card.js";
             height="${Math.max(1.4, partHeight).toFixed(1)}"
             class="oq-energy-history-bar oq-energy-history-bar--${part.className}"
           >
-            <title>${escapeHtml(`${record.label} · ${part.label}: ${formatEnergyAdaptiveWh(wh, 1)}`)}</title>
+            <title>${escapeHtml(`${record.label} · ${part.label}: ${costMode ? formatEstimatedCost(amount) : formatEnergyAdaptiveWh(wh, 1)}`)}</title>
           </rect>
         `;
       }).join("");
@@ -1183,7 +1200,9 @@ import { renderStatCard } from "./stat-card.js";
       const label = showLabel
         ? `<text x="${center.toFixed(1)}" y="${model.height - 18}" text-anchor="middle" class="oq-energy-history-axis-label">${escapeHtml(record.label || formatEnergyHistoryDateLabel(record.dateKey))}</text>`
         : "";
-      const tooltip = getEnergyHistoryBucketTooltip(record, showBoiler);
+      const tooltip = costMode
+        ? `${record.tooltipLabel || record.label} · ${hasRecordedElectricity(record) ? formatEstimatedCost(record.electricalInputWh * rate) : t("common.notAvailable")}`
+        : getEnergyHistoryBucketTooltip(record, showBoiler);
       return `
         <g class="oq-energy-history-bar-group" data-oq-energy-history-tip="${escapeHtml(tooltip)}" tabindex="0">
           <title>${escapeHtml(tooltip)}</title>
@@ -1201,14 +1220,14 @@ import { renderStatCard } from "./stat-card.js";
     }).join("");
 
     return `
-      <svg class="oq-energy-history-chart oq-energy-history-chart--${escapeHtml(normalizeEnergyHistoryView(activeView))}" viewBox="0 0 ${model.width} ${model.height}" role="img" aria-label="${escapeHtml(t("energy.chartLabel"))}">
+      <svg class="oq-energy-history-chart oq-energy-history-chart--${escapeHtml(normalizeEnergyHistoryView(activeView))}" viewBox="0 0 ${model.width} ${model.height}" role="img" aria-label="${escapeHtml(costMode ? t("energy.costEstimate") : t("energy.chartLabel"))}">
         <rect x="0" y="0" width="${model.width}" height="${model.height}" rx="18" class="oq-energy-history-chart-bg"></rect>
         <text x="${model.left}" y="18" class="oq-energy-history-axis-unit">${escapeHtml(axisUnit)}</text>
         ${gridValues.map((value) => {
           const y = model.yOf(value);
           return `
             <line x1="${model.left}" y1="${y.toFixed(1)}" x2="${model.width - model.right}" y2="${y.toFixed(1)}" class="oq-energy-history-grid-line"></line>
-            <text x="${model.left - 10}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" class="oq-energy-history-axis-label">${escapeHtml(formatEnergyHistoryAxisValue(value))}</text>
+            <text x="${model.left - 10}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" class="oq-energy-history-axis-label">${escapeHtml(costMode ? formatNumber(value / 1000, { maximumFractionDigits: 2 }) : formatEnergyHistoryAxisValue(value))}</text>
           `;
         }).join("")}
         ${bars}
@@ -1255,7 +1274,12 @@ import { renderStatCard } from "./stat-card.js";
     );
     const summary = getEnergyHistorySummary(summaryRecords);
     const showBoiler = shouldShowEnergyHistoryBoiler(summary);
-    return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView };
+    const fixedRate = getEntityNumericValue("electricityFixedTariff");
+    const rate = fixedRate > 0 && fixedRate <= 10 ? fixedRate : null;
+    const costMode = rate !== null && state.energyHistoryCostMode;
+    const hasElectricity = costMode && summaryRecords.some(hasRecordedElectricity);
+    return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView,
+      rate, costMode, hasElectricity };
   }
 
   export function getEnergyHistoryRenderSignature(model = getEnergyHistoryPanelModel()) {
@@ -1272,6 +1296,7 @@ import { renderStatCard } from "./stat-card.js";
       latestDate: model.records[model.records.length - 1]?.dateKey || 0,
       summary: model.summary,
       showBoiler: model.showBoiler,
+      rate: model.rate, costMode: model.costMode, hasElectricity: model.hasElectricity,
     });
   }
 
@@ -1288,28 +1313,36 @@ import { renderStatCard } from "./stat-card.js";
             <h3>${escapeHtml(t("energy.panelTitle"))}</h3>
             <p>${escapeHtml(model.viewModel.title)} · ${escapeHtml(model.viewModel.detail)}</p>
           </div>
+          ${model.rate === null ? "" : `<div class="oq-energy-history-view-buttons" role="group" aria-label="${escapeHtml(t("energy.historyUnit"))}">
+            ${["kWh", "€"].map((unit, index) => `<button type="button" class="oq-helper-button oq-helper-button--ghost"
+              data-oq-action="energy-history-unit" data-energy-unit="${index ? "eur" : "kwh"}" aria-pressed="${Boolean(index) === model.costMode}">${unit}</button>`).join("")}
+          </div>`}
         </div>
         <div class="oq-energy-history-controls">
           ${renderEnergyHistoryViewButtons(model.activeView)}
           ${renderEnergyHistoryPeriodControl(model.periodControl)}
         </div>
         ${state.energyHistoryError ? `<p class="oq-energy-history-error">${escapeHtml(state.energyHistoryError)}</p>` : ""}
-        <div class="oq-energy-history-stats${model.showBoiler ? "" : " oq-energy-history-stats--three"}">
+        ${model.costMode ? `<div class="oq-energy-history-stats">
+          ${renderEnergyHistoryStat(t("energy.costEstimate"), model.hasElectricity
+            ? formatEstimatedCost(summary.electricalInputWh * model.rate) : t("common.notAvailable"),
+          t("energy.costEstimateBasis", { rate: formatNumber(model.rate, { maximumFractionDigits: 3 }) }))}
+        </div>` : `<div class="oq-energy-history-stats${model.showBoiler ? "" : " oq-energy-history-stats--three"}">
           ${renderEnergyHistoryStat(efficiencyStat.label, efficiencyStat.value, `${escapeHtml(oldest)} - ${escapeHtml(newest)}`)}
           ${renderEnergyHistoryStat(t("energy.statElectric"), formatEnergyAdaptiveWh(summary.electricalInputWh, 1), t("energy.statConsumed"))}
           ${renderEnergyHistoryStat(t("energy.statHeatpump"), formatEnergyAdaptiveWh(summary.heatOutputWh + summary.coolingOutputWh, 1), t("energy.statHeatCooling"))}
           ${model.showBoiler ? renderEnergyHistoryStat(t("energy.statBoiler"), formatEnergyAdaptiveWh(summary.boilerOutputWh, 1), t("energy.statThermal")) : ""}
         </div>
-        ${renderEnergyHistoryBalance(summary, model.showBoiler)}
+        ${renderEnergyHistoryBalance(summary, model.showBoiler)}`}
         <div class="oq-energy-history-chart-head">
           <h4>${escapeHtml(model.viewModel.title)}</h4>
           <span>${escapeHtml(model.viewModel.detail)}</span>
         </div>
         <div class="oq-energy-history-chart-wrap">
-          ${renderEnergyHistoryChart(model.buckets, model.activeView, model.showBoiler)}
+          ${renderEnergyHistoryChart(model.buckets, model.activeView, model.showBoiler, model.costMode ? model.rate : null)}
           <div class="oq-energy-history-tooltip" aria-hidden="true"></div>
         </div>
-        ${renderEnergyHistoryLegend(summary, model.showBoiler)}
+        ${model.costMode ? "" : renderEnergyHistoryLegend(summary, model.showBoiler)}
       </section>
     `;
   }

@@ -66,6 +66,14 @@ De correctie verhoogt het geschatte verbruik met 140 W per buitenunit zolang
 de heaters actief zijn; bij dezelfde warmteafgifte wordt de COP daardoor lager.
 De extra 140 W wordt niet achteraf aan opgeslagen energie toegevoegd.
 
+### Geschatte stroomkosten
+
+Vul je afnameprijs in bij [Tarieven en kosten](instellingen.md#tarieven-en-kosten).
+Kies **€** bij **Verbruik → Resultaten** om de geregistreerde stroom van de gekozen
+periode te vermenigvuldigen met je huidige vaste prijs. De schatting verandert mee
+als je de vaste prijs wijzigt. De beursprijzen en de gasprijs tellen niet mee.
+De energiemetingen in flash blijven ongewijzigd.
+
 ## Verder
 
 - [Overzicht van de web-app](../web-app.md)

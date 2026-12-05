@@ -1,0 +1,48 @@
+# Persist fixed prices and serve an on-demand Dutch market preview.
+esphome:
+  on_boot:
+    priority: 300
+    then:
+      - lambda: |-
+          oq_electricity_tariffs::setup_forecast_endpoint(*id(oq_web_auth_store));
+
+number:
+  - platform: template
+    id: oq_electricity_fixed_tariff
+    name: "Heat source electricity tariff"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 10
+    step: 0.001
+    unit_of_measurement: "EUR/kWh"
+    mode: box
+    entity_category: config
+
+  - platform: template
+    id: oq_gas_fixed_tariff
+    name: "Heat source gas tariff"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 25
+    step: 0.001
+    unit_of_measurement: "EUR/m³"
+    mode: box
+    entity_category: config
+
+binary_sensor:
+  - id: !extend oq_runtime_polling_paused
+    on_press:
+      - lambda: oq_electricity_tariffs::runtime().cancel_market_preview();
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          const auto clock = id(oq_time).now();
+          const uint32_t epoch = clock.is_valid() ? static_cast<uint32_t>(clock.timestamp) : 0U;
+          using namespace oq_electricity_tariffs;
+          runtime().poll(!id(oq_runtime_polling_paused).state, esphome::network::is_connected(), window_for(epoch), epoch);

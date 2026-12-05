@@ -13,6 +13,8 @@ import { getWebAuthStatusDetail, getWebAuthStatusLabel } from "../features/secur
 import { CHANGE_LOG_GROUP_ID, renderSettingsChangeLogSection } from "../features/settings-change-log.js";
 import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSelectControl } from "./controls.js";
 import { t } from "../i18n/index.js";
+import { patchTariffChart } from "./electricity-tariff-chart.js";
+import { renderSettingsTariffSection, tariffSettingsMatch } from "./tariffs.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
 import { renderSettingsChillSection } from "./chill.js";
 import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
@@ -27,6 +29,10 @@ import { renderSettingsBackupSection, renderSettingsTrendSection } from "./stora
 import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
+
+export function patchTariffSettings() {
+  if (state.appView === "settings" && state.settingsGroup === "tariffs") patchTariffChart();
+}
 
 function renderLearningSettingsLink() {
   if (!hasEntity("houseLearningEnabled")) return "";
@@ -113,6 +119,8 @@ function syncFrequencyRangeControl(control) {
           ]
       : activeGroup === "heating"
         ? [renderSettingsHeatingSection(), renderLearningSettingsLink()]
+      : activeGroup === "tariffs"
+        ? [renderSettingsTariffSection()]
       : activeGroup === "cooling"
         ? [renderSettingsCoolingSection()]
       : activeGroup === "chill"
@@ -154,7 +162,8 @@ function syncFrequencyRangeControl(control) {
     }
 
     const activeGroup = SETTINGS_GROUP_IDS.has(state.settingsGroup) ? state.settingsGroup : SETTINGS_GROUPS[0].id;
-    if (activeGroup === "service" || (activeGroup === "integrations" && state.focusedField)) {
+    if (activeGroup === "service" || (activeGroup === "integrations" && state.focusedField)
+      || (activeGroup === "tariffs" && !tariffSettingsMatch(stack))) {
       return false;
     }
 
@@ -294,6 +303,7 @@ function syncFrequencyRangeControl(control) {
     });
 
     patchFrequencyExclusionDetails(stack);
+    if (activeGroup === "tariffs") patchTariffSettings();
     const warmupStructureMatches = patchControlledWarmupField(stack);
     const runExtensionStructureMatches = patchRunExtensionThresholds();
     state.warmupSettingsRenderPending = !warmupStructureMatches || !runExtensionStructureMatches;

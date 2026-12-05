@@ -20,11 +20,47 @@ const {
   parseEnergyHistoryHourLine,
   renderOverviewEnergyColumn,
   renderOverviewEnergyRow,
+  renderEnergyHistoryPanel,
   renderEnergyHistoryPeriodControl,
 } = await import("../js/src/views/energy.js");
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 const { OVERVIEW_ENERGY_COLUMN_CONFIGS } = await import("../js/src/core/config.js");
 const { getEnergyViewEntityKeys } = await import("../js/src/core/entity-sync.js");
+
+test("euro view estimates recorded electricity at the current fixed rate", t => {
+  const previous = { entities: state.entities, energyHistoryRaw: state.energyHistoryRaw, energyHistoryView: state.energyHistoryView,
+    energyHistoryCostMode: state.energyHistoryCostMode, energyHistoryPeriodSelection: state.energyHistoryPeriodSelection };
+  t.after(() => Object.assign(state, previous));
+  state.energyHistoryView = "day";
+  state.energyHistoryPeriodSelection = { day: "20261125" };
+  state.energyHistoryCostMode = true;
+  const bounds = "@bounds|1|20261125|20261125|0|0|0\n";
+  state.energyHistoryRaw = bounds + "1|20261125|0|4000|4000|0|17000|0|8790|25790";
+  state.entities = { electricityFixedTariff: { value: .25 }, gasFixedTariff: { value: 1.5 } };
+  const html = renderEnergyHistoryPanel();
+  assert.match(html, /Geschatte stroomkosten[^]*?€\s1,00[^]*?huidig vast tarief/);
+  assert.match(html, /data-energy-unit="eur" aria-pressed="true"/);
+  assert.doesNotMatch(html, /bar--boiler|bar--heat/);
+  state.energyHistoryRaw = bounds + "1|20261125|0|0|0|0|0|0|8790|8790";
+  assert.match(renderEnergyHistoryPanel(), /Geschatte stroomkosten[^]*?€\s0,00/);
+  state.energyHistoryRaw = bounds + "1|20261125|0|-1|-1|0|0|0|8790|8790";
+  assert.match(renderEnergyHistoryPanel(), /Geschatte stroomkosten[^]*?>—<\/strong>/);
+  const hourBounds = "@bounds|0|0|0|1|20261125|20261125\n";
+  const hour = wh => `@hour|8|20261125|2|${wh}|${wh}|0|0|0|1000|1000|0`;
+  state.energyHistoryRaw = hourBounds + hour(-1);
+  assert.match(renderEnergyHistoryPanel(), /Geschatte stroomkosten[^]*?>—<\/strong>/);
+  state.energyHistoryRaw = hourBounds + hour(0);
+  const zeroHour = renderEnergyHistoryPanel();
+  assert.match(zeroHour, /Geschatte stroomkosten[^]*?€\s0,00/);
+  assert.match(zeroHour, /02:00 - 03:00 · €\s0,00/);
+  assert.match(zeroHour, /03:00 - 04:00 · —/);
+  state.energyHistoryView = "week";
+  state.energyHistoryPeriodSelection = { week: "20261123" };
+  state.energyHistoryRaw = hourBounds + hour(-1);
+  assert.match(renderEnergyHistoryPanel(), /Geschatte stroomkosten[^]*?>—<\/strong>/);
+  state.entities.electricityFixedTariff.value = 0;
+  assert.doesNotMatch(renderEnergyHistoryPanel(), /data-energy-unit="eur"|Geschatte stroomkosten/);
+});
 
 test("next period is disabled at the latest period and enabled for earlier periods", () => {
   const previousSelection = state.energyHistoryPeriodSelection;
