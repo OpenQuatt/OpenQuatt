@@ -232,6 +232,11 @@ water in en uit, **Chill N commando**, **Chill N draait**, **Chill N storing**, 
 **Chill N aansluiting omgedraaid**.
 De metingen uit de Chill zijn alleen bekend zolang OpenQuatt verbinding met hem heeft.
 
+In Home Assistant staan alle Chill-entiteiten standaard uit, ook als je een Chill hebt: de meeste
+installaties hebben er geen. Schakel de entiteiten die je wilt gebruiken zelf in op de apparaatpagina
+van OpenQuatt in Home Assistant. Entiteiten die Home Assistant al kende, houden hun stand. De web-app
+en Homey hebben deze stap niet nodig.
+
 ## Samenwerking met de warmtepomp
 
 Omdat de Chill en de warmtepomp dezelfde kring gebruiken, bewaakt OpenQuatt dat er nooit tegelijk

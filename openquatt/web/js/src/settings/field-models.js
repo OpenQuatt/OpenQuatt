@@ -15,10 +15,13 @@ export function getSelectEntityOptions(entity = {}) {
 }
 
 export function getSettingsSelectModel(key) {
+  const value = String(getEntityValue(key) || "");
+  const options = getSelectEntityOptions(state.entities[key] || {});
+  const unknownOperation = key === "hpOperationMode" && !options.includes(value);
   return {
     available: hasEntity(key),
-    value: String(getEntityValue(key) || ""),
-    options: getSelectEntityOptions(state.entities[key] || {}),
+    value: unknownOperation ? "" : value,
+    options: unknownOperation ? ["", ...options] : options,
     busy: getFieldBusy(key) || (Boolean(state.savingFrequencyRange) && /^hp[12]ExcludeScope$/.test(key)),
   };
 }

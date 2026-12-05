@@ -1,5 +1,7 @@
 #pragma once
 
+#include "oq_hp_operation.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -280,11 +282,11 @@ class Runtime {
     float live_minimum_power_w = NAN;
     if (power_house_active && std::isfinite(outside_c) && std::isfinite(supply_c)) {
       const auto frequency = oq_frequency_runtime::capture();
-      auto hp1_candidate = oq_hp_candidate::candidate_state(hp1_incidents, hp1_lvl);
+      auto hp1_candidate = oq_hp_candidate::candidate_state(hp1_incidents, hp1_lvl, oq_hp_operation::allows(1U));
       hp1_candidate.minimum_off_ready =
           oq_hp_candidate::minimum_off_ready(now_ms, id(hp1_last_stop_ms), minimum_off_ms, hp1_lvl);
 #if OQ_TOPOLOGY_DUO
-      auto hp2_candidate = oq_hp_candidate::candidate_state(hp2_incidents, hp2_lvl);
+      auto hp2_candidate = oq_hp_candidate::candidate_state(hp2_incidents, hp2_lvl, oq_hp_operation::allows(2U));
       hp2_candidate.minimum_off_ready =
           oq_hp_candidate::minimum_off_ready(now_ms, id(hp2_last_stop_ms), minimum_off_ms, hp2_lvl);
 #else
@@ -474,9 +476,9 @@ class Runtime {
     // compressor start re-arms sampling with a new freshness epoch, so a
     // recovered HP cannot release on a pre-recovery measurement.
     static oq_hp_supervisory::ColdStartRequiredSet previous_cold_start_required;
-    const bool hp1_cold_start_required = id(oq_incident_manager).get_outputs(1).available_for_start;
+    const bool hp1_cold_start_required = oq_hp_operation::allows(1U) && hp1_incidents.available_for_start;
 #if OQ_TOPOLOGY_DUO
-    const bool hp2_cold_start_required = id(oq_incident_manager).get_outputs(2).available_for_start;
+    const bool hp2_cold_start_required = oq_hp_operation::allows(2U) && hp2_incidents.available_for_start;
 #else
     const bool hp2_cold_start_required = false;
 #endif
@@ -693,9 +695,11 @@ class Runtime {
       // - When CM1 expires, move to oq_cm1_next_after (but recompute if heating/frost changed).
       const bool commissioning_in_progress = id(oq_commissioning_request_pending) || id(oq_commissioning_active);
       const int current_cm_code = cm_id_to_code(std::string(cur_cm));
-      const uint8_t available_hp_count = id(oq_incident_manager).available_hp_count();
-      const bool raw_availability_complete = id(oq_incident_manager).availability_complete();
-      const bool every_unavailable_hp_allows_fallback = id(oq_incident_manager).all_unavailable_hps_allow_fallback();
+      const uint8_t allowed_hp_mask = oq_hp_operation::allowed_mask();
+      const uint8_t available_hp_count = id(oq_incident_manager).available_hp_count(allowed_hp_mask);
+      const bool raw_availability_complete = id(oq_incident_manager).availability_complete(allowed_hp_mask);
+      const bool every_unavailable_hp_allows_fallback =
+          id(oq_incident_manager).all_unavailable_hps_allow_fallback(allowed_hp_mask);
       // Degraded gate (confirmed stops + timed-out link loss). Must match
       // the boiler output controller gate so CM4 selection cannot disagree.
       const bool fallback_outputs_safe = id(oq_incident_manager).all_fallback_output_gates_clear();

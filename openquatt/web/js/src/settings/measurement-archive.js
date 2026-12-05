@@ -3,13 +3,14 @@ import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
 import { getLearningPanelHref } from "../core/navigation.js";
 import { state } from "../core/state.js";
-import { archiveDate, archiveDownloadPath, assembleMeasurementArchive } from "../features/measurement-archive-export.js";
+import { archiveDate, archiveDownloadPath, assembleMeasurementArchive, readMeasurementArchivePeriod } from "../features/measurement-archive-export.js";
 import { formatDateTime, formatNumber, getIntlLocale, t } from "../i18n/index.js";
 import { renderSettingsCompactSwitchControl } from "./controls.js";
 import { getSettingsSwitchModel } from "./field-models.js";
 
 const switchKey = "measurementArchiveEnabled";
 const statusKey = "measurementArchiveStatus";
+const archiveLockId = "measurement-archive-lock";
 const statusTranslations = new Map([
   ["off", "measurementArchive.off"],
   ["waiting", "measurementArchive.waiting"],
@@ -22,6 +23,10 @@ const statusTranslations = new Map([
   ["storage_error", "measurementArchive.storage_error"],
   ["preference_error", "measurementArchive.preference_error"],
   ["archive_unlinked", "measurementArchive.archive_unlinked"],
+  ["clearing", "measurementArchive.clearing"],
+  ["cleared", "measurementArchive.cleared"],
+  ["clear_error", "measurementArchive.clear_error"],
+  ["clear_unavailable", "measurementArchive.clear_unavailable"],
 ]);
 
 let exportRequest = null;
@@ -30,19 +35,60 @@ let exportFeedback = null;
 const supported = () => hasEntity(switchKey) && hasEntity(statusKey);
 const label = (key) => escapeHtml(t(key));
 
-function archiveModel() {
-  const [code, ...values] = String(getEntityValue(statusKey) ?? "").split("|");
-  const [first, last, count] = values.map(Number);
-  const locked = code === "archive_unlinked" || code === "storage_unavailable";
-  const hasRecords = !locked && values.length === 3 && values.every((value) => /^\d+$/.test(value))
-    && first > 0 && last >= first && last <= 0xffffffff && Number.isSafeInteger(count) && count > 0;
-  const toggle = getSettingsSwitchModel(switchKey, { title: t("measurementArchive.enable") });
+function getArchiveStatusLabel(code) {
+  return t(statusTranslations.get(code) ?? "measurementArchive.loading");
+}
+
+function readArchiveStatus() {
+  const raw = getEntityValue(statusKey);
+  const [code] = String(raw ?? "").split("|");
   return {
-    status: t(statusTranslations.get(code) ?? "measurementArchive.loading"),
-    snapshot: hasRecords ? { first, last, count } : null,
-    firstDay: hasRecords ? archiveDate(first) : "",
-    lastDay: hasRecords ? archiveDate(last) : "",
-    toggle, locked, empty: code === "off" && !hasRecords,
+    code,
+    status: getArchiveStatusLabel(code),
+    locked: ["archive_unlinked", "storage_unavailable", "clearing", "clear_error"].includes(code),
+    snapshot: readMeasurementArchivePeriod(raw),
+  };
+}
+
+export function canClearMeasurementArchive() {
+  const { code, locked } = readArchiveStatus();
+  return supported() && hasEntity("measurementArchiveClear") && !exportRequest && !state.loadingEntities
+    && !state.busyAction && !state.settingsBackupBusy && statusTranslations.has(code)
+    && (code === "clear_error" || (!locked && !["cleared", "clear_unavailable", "storage_error", "preference_error"].includes(code)));
+}
+
+export function getMeasurementArchiveStorageSummary() {
+  if (!supported()) return null;
+  const { code, locked, snapshot, status } = readArchiveStatus();
+  const summary = { title: t("measurementArchive.title"), locked, statusPending: !statusTranslations.has(code) };
+  if (code === "archive_unlinked") {
+    return { ...summary, status: t("settingsStorage.archiveLocked"), message: status };
+  }
+
+  const detail = code === "recording_unregistered" ? t("measurementArchive.recording") : status;
+  const storageProblem = ["storage_unavailable", "storage_error", "preference_error", "clear_unavailable"].includes(code);
+  if (snapshot) {
+    const key = snapshot.count === 1 ? "settingsStorage.archiveCountOne" : "settingsStorage.archiveCountOther";
+    return { ...summary, status: t(key, { count: formatNumber(snapshot.count) }), detail,
+      period: periodText(snapshot), message: storageProblem ? status : "" };
+  }
+  if (locked || summary.statusPending || storageProblem) return { ...summary, status: detail };
+  return { ...summary, status: t("settingsStorage.archiveEmpty"), detail };
+}
+
+function archiveModel() {
+  const { code, locked, snapshot, status } = readArchiveStatus();
+  const offLabel = locked ? t("measurementArchive.blocked") : null;
+  const toggle = getSettingsSwitchModel(switchKey, {
+    title: t("measurementArchive.enable"), enabled: locked ? false : undefined, offLabel: offLabel ?? undefined,
+  });
+  toggle.offLabel = offLabel;
+  return {
+    status,
+    snapshot,
+    firstDay: snapshot ? archiveDate(snapshot.first) : "",
+    lastDay: snapshot ? archiveDate(snapshot.last) : "",
+    toggle, locked, empty: code === "off" && !snapshot,
   };
 }
 
@@ -75,14 +121,14 @@ export function renderMeasurementArchiveSettings() {
     <div class="oq-archive-heading">
       <div>
         <h4 class="oq-archive-setting-label" id="measurement-archive-switch-label">${label("measurementArchive.enable")}</h4>
-        <p>${label("measurementArchive.settingsCopy")}</p>
+        <p data-oq-archive-lock role="status" id="${archiveLockId}">${locked ? escapeHtml(status) : label("measurementArchive.settingsCopy")}</p>
       </div>
       <div data-oq-archive-switch>
-        ${renderSettingsCompactSwitchControl(switchKey, t("measurementArchive.enable"), toggle.enabled, toggle.busy || locked, null, null, true, "measurement-archive-switch-label")}
+        ${renderSettingsCompactSwitchControl(switchKey, t("measurementArchive.enable"), toggle.enabled, toggle.busy,
+          null, toggle.offLabel, true, "measurement-archive-switch-label", { blocked: locked, describedBy: locked ? archiveLockId : null })}
       </div>
     </div>
     ${archiveLink("diagnostics", "measurement-archive-data", "measurementArchive.viewArchive")}
-    <p class="oq-settings-action-note" data-oq-archive-lock role="status" ${locked ? "" : "hidden"}>${locked ? escapeHtml(status) : ""}</p>
   </section>`;
 }
 
@@ -92,7 +138,7 @@ export function renderMeasurementArchive() {
   const inProgress = Boolean(exportRequest);
   return `<section class="oq-settings-section oq-measurement-archive" data-oq-measurement-archive>
     <div class="oq-archive-heading">
-      <div><h4 class="oq-learning-diagnostic-title" id="measurement-archive-data" tabindex="-1">${label("measurementArchive.title")}</h4>
+      <div><h4 class="oq-learning-diagnostic-title" id="measurement-archive-data" data-oq-focus-key="measurement-archive-data" tabindex="-1">${label("measurementArchive.title")}</h4>
         <p data-oq-archive-status role="status">${escapeHtml(status)}</p></div>
       ${archiveLink("configuration", "measurement-archive-settings", "measurementArchive.configureRecording")}
     </div>
@@ -149,14 +195,16 @@ export function patchMeasurementArchive() {
     const pill = panel.querySelector("[data-oq-switch-pill]");
     if (!control || !pill) return false;
     control.disabled = toggle.busy || locked;
+    control.toggleAttribute("data-oq-switch-blocked", locked);
+    if (locked) control.setAttribute("aria-describedby", archiveLockId);
+    else control.removeAttribute("aria-describedby");
     control.setAttribute("aria-checked", String(toggle.enabled));
     control.setAttribute("aria-label", toggle.ariaLabel);
     control.dataset.controlState = toggle.nextState;
     control.classList.toggle("is-on", toggle.enabled);
-    const label = toggle.enabled ? t("common.on") : t("common.off");
-    if (pill.textContent !== label) pill.textContent = label;
+    if (pill.textContent !== toggle.label) pill.textContent = toggle.label;
     pill.classList.toggle("is-on", toggle.enabled);
-    patchText(panel, "[data-oq-archive-lock]", locked ? status : "").hidden = !locked;
+    patchText(panel, "[data-oq-archive-lock]", locked ? status : t("measurementArchive.settingsCopy"));
     return true;
   }
   const input = panel.querySelector("[name=date]");

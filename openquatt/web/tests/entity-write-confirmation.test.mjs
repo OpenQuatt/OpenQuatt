@@ -12,7 +12,10 @@ globalThis.window = {
 
 const { state } = await import("../js/src/core/state.js");
 const { refreshEntities, startEntityWriteAction } = await import("../js/src/core/entity-sync.js");
-const { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitSwitch, commitText } = await import("../js/src/core/entity-write-actions.js");
+const { renderPendingConfirmation, resolveConfirmation } = await import("../js/src/core/confirmation.js");
+const { handleNamedButtonAction } = await import("../js/src/core/named-button-actions.js");
+const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
+const { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitSwitch, commitText, confirmFrequencyExclusionChange } = await import("../js/src/core/entity-write-actions.js");
 const { patchLearningDom } = await import("../js/src/core/view-patch-controls.js");
 const { renderLearningView } = await import("../js/src/views/learning.js");
 const { dismissSettingsFeedback } = await import("../js/src/features/settings-feedback.js");
@@ -292,15 +295,47 @@ test("de waarschuwing voor de laatste compressorstand gebruikt de actuele daglim
   device.extra.hp1AutomaticFrequencies = { value: "45,50|45,50" };
   device.extra.dayMaxHz = { value: 45 };
   state.entities.dayMaxHz = { value: 90 };
-  const confirm = t.mock.fn(() => false);
-  window.confirm = confirm;
-  try {
-    assert.equal(await device.save(0, 45), false);
-    assert.match(confirm.mock.calls[0].arguments[0], /verwarmen \(overdag\)/);
-    assert.deepEqual(device.writes, []);
-  } finally {
-    delete window.confirm;
-  }
+  const root = state.root;
+  t.after(() => {
+    resolveConfirmation(false);
+    setRenderCallback(null);
+    state.root = root;
+  });
+  state.root = {};
+  let confirmation = "";
+  setRenderCallback(() => {
+    const markup = renderPendingConfirmation();
+    if (markup) {
+      confirmation = markup;
+      resolveConfirmation(false);
+    }
+  });
+  assert.equal(await device.save(0, 45), false);
+  assert.match(confirmation, /verwarmen \(overdag\)/);
+  assert.deepEqual(device.writes, []);
+});
+
+test("een gewijzigde frequentiegrens vervalt terwijl de bevestiging openstaat", async t => {
+  const values = [0, 45, "Always"];
+  const device = frequencyDevice(t, values);
+  device.extra.hp1AutomaticFrequencies = { value: "45,50|45,50" };
+  device.extra.dayMaxHz = { value: 45 };
+  const root = state.root;
+  t.after(() => {
+    resolveConfirmation(false);
+    setRenderCallback(null);
+    state.root = root;
+  });
+  state.root = {};
+  setRenderCallback(() => {
+    if (renderPendingConfirmation()) {
+      values[1] = 50;
+      resolveConfirmation(true);
+    }
+  });
+  assert.equal(await device.save(0, 45), false);
+  assert.deepEqual(device.writes, []);
+  assert.match(state.controlError, /ondertussen gewijzigd/);
 });
 
 test("leerschakelaar bevestigt een trage verse bulkbody en schrijft eenmaal", async t => {
@@ -712,4 +747,88 @@ test("achtergrondsync toont Leren-meldingen als toast zonder focus of de omringe
 test("ontbrekende lokale bannercontainer vraagt de bestaande volledige renderfallback", () => {
   state.root = { querySelector: () => null };
   assert.equal(patchLearningDom(), false);
+});
+
+for (const outcome of ["stale cache", "external change", "local write", "unchanged"]) {
+  test(`frequency exclusion scope confirmation checks live controller values: ${outcome}`, async (t) => {
+    state.root = {};
+    const values = {
+      hp1ExcludeScope: "Off", hp1ExcludeMinHz: 1, hp1ExcludeMaxHz: outcome === "stale cache" ? 20 : 110,
+      dayMaxHz: 90, silentMaxHz: 65, hp1AutomaticFrequencies: "25,30|25,30",
+    };
+    state.entities = Object.fromEntries(Object.entries(values).map(([field, value]) => [field, { value }]));
+    let reads = 0;
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+      assert.equal(url, "/openquatt/entities");
+      reads += 1;
+      const payload = await bulkResponse(options.body).json();
+      payload.entities.hp1ExcludeMaxHz.value = outcome === "external change" && reads === 2 ? 109 : 110;
+      return response(payload);
+    });
+    const action = confirmFrequencyExclusionChange("hp1", { Scope: "Always" }, {});
+    await new Promise(setImmediate);
+    assert.ok(renderPendingConfirmation());
+    if (outcome === "local write") {
+      startEntityWriteAction("test-local-write");
+      state.busyAction = "";
+    }
+    assert.equal(resolveConfirmation(outcome !== "stale cache"), true);
+    assert.equal(await action, outcome === "unchanged");
+    assert.equal(reads, outcome === "stale cache" ? 1 : 2);
+    if (outcome === "external change" || outcome === "local write") assert.match(state.controlError, /ondertussen gewijzigd/);
+  });
+}
+
+test("ODU power-cycle confirmation requires the same incident, firmware boot and a readable status", async (t) => {
+  const { incidentMonitoringSnapshot, incidentMonitoringError, incidentMonitoringFailureCount,
+    incidentAction, controlError, root, nativeOpen, deviceReconnectMode } = state;
+  t.after(() => {
+    resolveConfirmation(false);
+    Object.assign(state, { incidentMonitoringSnapshot, incidentMonitoringError, incidentMonitoringFailureCount,
+      incidentAction, controlError, root, nativeOpen, deviceReconnectMode });
+  });
+  state.root = {};
+  state.nativeOpen = false;
+  state.deviceReconnectMode = "";
+  state.incidentAction = null;
+  state.incidentMonitoringError = "";
+  state.incidentMonitoringFailureCount = 0;
+  const incident = {
+    id: "195", latched: true, recoveryCondition: "confirmed_odu_power_cycle",
+    occurrenceCount: 1, firstSeenMs: 2000, lastSeenMs: 4000,
+  };
+  const snapshot = {
+    actionCsrfToken: "same-boot", heatPumps: [{ index: 1, powerCycleConfirmationRevision: 7, incidents: [incident] }],
+  };
+  const launcher = { dataset: { oqHpIndex: "1" } };
+  state.incidentMonitoringSnapshot = snapshot;
+  const fetchRequest = t.mock.method(globalThis, "fetch", async () => { assert.fail("stale confirmation posted"); });
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.ok(renderPendingConfirmation());
+  state.incidentMonitoringSnapshot = {
+    ...snapshot, heatPumps: [{ ...snapshot.heatPumps[0], powerCycleConfirmationRevision: 8 }],
+  };
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  assert.ok(state.controlError.includes("HP1"));
+  state.incidentMonitoringSnapshot = snapshot;
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.ok(renderPendingConfirmation());
+  state.incidentMonitoringSnapshot = { ...snapshot, actionCsrfToken: "new-boot" };
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  assert.ok(state.controlError.includes("HP1"));
+  state.incidentMonitoringSnapshot = snapshot;
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.ok(renderPendingConfirmation());
+  state.incidentMonitoringFailureCount = 1;
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.equal(renderPendingConfirmation(), "");
+  state.incidentMonitoringFailureCount = 0;
+  state.incidentMonitoringSnapshot = { ...snapshot, heatPumps: [{ index: 1, incidents: [incident] }] };
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.equal(renderPendingConfirmation(), "");
+  assert.equal(fetchRequest.mock.callCount(), 0);
 });

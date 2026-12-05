@@ -904,7 +904,21 @@ void test_power_cycle_latch_requires_explicit_confirmation() {
   assert(engine.incident(2120U, 4U).latched);
   assert(!engine.incident(2120U, 4U).acknowledged);
 
+  const uint32_t first_confirmation = engine.power_cycle_confirmation_revision();
+  engine.observe_fault_words(words(120102U));
+  assert(engine.power_cycle_confirmation_revision() == first_confirmation);
+  engine.note_pending_power_cycle_fault_edge();
+  assert(engine.power_cycle_confirmation_revision() != first_confirmation);
+  const uint32_t after_pending_fault = engine.power_cycle_confirmation_revision();
+  engine.observe_fault_words(words(120103U, 0U, kPowerCycleFault));
+  assert(!engine.has_cleared_power_cycle_latch());
+  engine.observe_fault_words(words(120104U));
+  assert(engine.has_cleared_power_cycle_latch());
+  assert(engine.power_cycle_confirmation_revision() != after_pending_fault);
+
+  const uint32_t renewed_confirmation = engine.power_cycle_confirmation_revision();
   assert(engine.confirm_odu_power_cycle(130101U));
+  assert(engine.power_cycle_confirmation_revision() != renewed_confirmation);
   assert(!engine.incident(2120U, 4U).latched);
   assert(engine.incident(2120U, 4U).acknowledged);
   assert(!engine.has_cleared_power_cycle_latch());

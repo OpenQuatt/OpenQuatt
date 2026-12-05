@@ -1,5 +1,7 @@
 #pragma once
 
+#include "oq_hp_operation.h"
+
 #include <math.h>
 #include <stdint.h>
 #include <array>
@@ -705,6 +707,8 @@ class Runtime {
 
   static oq_input_source::OutdoorFlowMode outdoor_flow_mode_() {
 #if OQ_TOPOLOGY_DUO
+    if (oq_hp_operation::mode() == oq_hp_operation::Mode::HP1) return oq_input_source::OutdoorFlowMode::HP1;
+    if (oq_hp_operation::mode() == oq_hp_operation::Mode::HP2) return oq_input_source::OutdoorFlowMode::HP2;
     if (id(oq_duo_outdoor_flow_mode).has_state()) {
       const auto option = id(oq_duo_outdoor_flow_mode).current_option();
       if (option == "Flowmeter HP1") return oq_input_source::OutdoorFlowMode::HP1;
@@ -974,16 +978,17 @@ class Runtime {
 
   static SupplyFallback fallback_supply(uint32_t now_ms, uint32_t stale_ms) {
 #if OQ_TOPOLOGY_DUO
-    const uint32_t last_update_ms = id(hp2_water_out_temp_last_update_ms);
-    const bool valid = id(hp2_is_online) && last_update_ms > 0 && now_ms - last_update_ms <= stale_ms &&
-                       id(hp2_water_out_temp).has_state() && isfinite(id(hp2_water_out_temp).state);
-    return {valid, valid ? id(hp2_water_out_temp).state : NAN, "hp2 water out (fallback)"};
-#else
+    if (oq_hp_operation::mode() != oq_hp_operation::Mode::HP1) {
+      const uint32_t last_update_ms = id(hp2_water_out_temp_last_update_ms);
+      const bool valid = id(hp2_is_online) && last_update_ms > 0 && now_ms - last_update_ms <= stale_ms &&
+                         id(hp2_water_out_temp).has_state() && isfinite(id(hp2_water_out_temp).state);
+      return {valid, valid ? id(hp2_water_out_temp).state : NAN, "hp2 water out (fallback)"};
+    }
+#endif
     const uint32_t last_update_ms = id(hp1_water_out_temp_last_update_ms);
     const bool valid = id(hp1_is_online) && last_update_ms > 0 && now_ms - last_update_ms <= stale_ms &&
                        id(hp1_water_out_temp).has_state() && isfinite(id(hp1_water_out_temp).state);
     return {valid, valid ? id(hp1_water_out_temp).state : NAN, "hp1 water out (fallback)"};
-#endif
   }
 
   void clear_supply_hold() {

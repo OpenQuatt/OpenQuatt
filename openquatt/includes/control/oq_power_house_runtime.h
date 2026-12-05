@@ -1,5 +1,7 @@
 #pragma once
 
+#include "oq_hp_operation.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -229,7 +231,7 @@ class Runtime {
     id(oq_ph_fast_intent_code) = intent.fast_start ? static_cast<int>(intent.reason) : 0;
 
 #if OQ_TOPOLOGY_DUO
-    const bool lead_is_hp1 = id(hp1_minutes) <= id(hp2_minutes);
+    const bool lead_is_hp1 = oq_hp_operation::prefer_hp1(id(hp1_minutes) <= id(hp2_minutes));
     constexpr bool duo = true;
 #else
     const bool lead_is_hp1 = true;
@@ -245,13 +247,14 @@ class Runtime {
     const float system_supply_c =
         std::isfinite(post_dhw_hp_water_c) ? post_dhw_hp_water_c : id(oq_system_supply_temp).state;
     const bool allow_low_supply_boundary_estimate = id(oq_cold_start_session_active) && !id(oq_cold_start_hp_blocked);
-    bool any_resume_pending = id(oq_incident_manager).boot_resume_pending(1, now_ms);
+    bool any_resume_pending = oq_hp_operation::allows(1U) && id(oq_incident_manager).boot_resume_pending(1, now_ms);
 #if OQ_TOPOLOGY_DUO
-    any_resume_pending |= id(oq_incident_manager).boot_resume_pending(2, now_ms);
+    any_resume_pending |= oq_hp_operation::allows(2U) && id(oq_incident_manager).boot_resume_pending(2, now_ms);
 #endif
     const auto capture_candidate = [&](uint8_t hp, int previous) {
       return oq_hp_candidate::candidate_during_boot_resume(
-          oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(hp), previous),
+          oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(hp), previous,
+                                           oq_hp_operation::allows(hp)),
           id(oq_incident_manager).boot_resume_pending(hp, now_ms), id(oq_incident_manager).boot_resume_level(hp),
           any_resume_pending, oq_power_house_dispatch::kMaxLevel);
     };

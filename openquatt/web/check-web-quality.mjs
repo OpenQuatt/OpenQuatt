@@ -52,8 +52,9 @@ for (const budget of WEB_BUNDLE_BUDGETS) {
   const contents = await readFile(path.join(webDir, budget.file));
   const rawBytes = contents.byteLength;
   const gzipBytes = gzipSync(contents).byteLength;
-  if (rawBytes > budget.raw) {
-    budgetFailures.push(`${budget.file} raw: ${rawBytes} > ${budget.raw} bytes`);
+  const rawLimit = budget.raw + (budget.rawGrowthAllowance ?? 0);
+  if (rawBytes > rawLimit) {
+    budgetFailures.push(`${budget.file} raw: ${rawBytes} > ${rawLimit} bytes`);
   }
 
   if (!bundleBaseDir && !bundleBaseRef) {

@@ -33,6 +33,7 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
     return true;
   }
   if (address == 2006) return true;
+  if (value != 0 && !oq_hp_operation::allows(hp)) return false;
   const auto incident = id(oq_incident_manager).get_outputs(hp);
   const bool hard_stop = id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) || incident.must_stop ||
                          incident.run_state == oq_incidents::RunState::STOPPING ||

@@ -44,7 +44,7 @@ test("opt-in blijft zichtbaar als opname uit staat en oudere blokken zijn te dow
   const settings = renderLearningView();
   assert.match(settings, /data-control-key="measurementArchiveEnabled"[\s\S]*aria-checked="false"[\s\S]*aria-labelledby="measurement-archive-switch-label"/);
   assert.match(settings, /data-learning-panel="diagnostics" data-learning-target="measurement-archive-data">Bekijk meetarchief/);
-  assert.doesNotMatch(settings, /data-oq-action="download-measurement-archive"/);
+  assert.doesNotMatch(settings, /data-oq-action="download-measurement-archive"|data-oq-switch-blocked/);
   state.learningPanel = "forecast";
   assert.doesNotMatch(renderLearningView(), /data-oq-measurement-archive/);
 });
@@ -70,13 +70,16 @@ test("afgesloten archief biedt geen schakelaaractie of download", () => {
   state.entities.measurementArchiveEnabled = { value: false };
   state.entities.measurementArchiveStatus = { value: "archive_unlinked|0|0|0" };
   const markup = renderLearningView();
-  assert.match(markup, /Oude meetopname afgesloten/);
+  assert.match(markup, /De opname-instelling ontbreekt/);
   assert.match(markup, /data-oq-archive-data hidden/);
   assert.match(markup, /type="submit" disabled/);
   state.learningPanel = "configuration";
   const settings = renderLearningView();
   assert.match(settings, /data-control-key="measurementArchiveEnabled"[^>]+disabled/);
-  assert.match(settings, /data-oq-archive-lock role="status"[^>]*>Oude meetopname afgesloten/);
+  assert.match(settings, /data-oq-archive-lock role="status"[^>]*>De opname-instelling ontbreekt/);
+  assert.match(settings, /data-oq-switch-blocked\s+disabled/);
+  assert.match(settings, /aria-describedby="measurement-archive-lock"/);
+  assert.match(settings, />Geblokkeerd<\/span>/);
 });
 
 test("de webapp meldt een opslagfout wanneer uitschakelen alleen in RAM lukte", async (t) => {

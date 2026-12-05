@@ -101,6 +101,7 @@
     ["houseLearningReset", DOMAIN_BUTTON, "Power House Learning Reset"],
     ["measurementArchiveEnabled", DOMAIN_SWITCH, "Measurement Archive enabled"],
     ["measurementArchiveStatus", DOMAIN_TEXT_SENSOR, "Meetarchief"],
+    ["measurementArchiveClear", DOMAIN_BUTTON, "Clear Measurement Archive"],
     ["weatherLocation", DOMAIN_TEXT, "Weather Location"],
     ["weatherEnabled", DOMAIN_SWITCH, "Weather Passive Experiment"],
     ["weatherStatus", DOMAIN_TEXT_SENSOR, "Weather Experiment Status"],
@@ -402,6 +403,8 @@
     ["maxWater", DOMAIN_NUMBER, "Maximum water temperature", false],
     ["postDhwRunThrough", DOMAIN_SWITCH, "Continue heat pump after hot water"],
     ["minRuntime", DOMAIN_NUMBER, "Minimum runtime", false],
+    ["hpOperationMode", DOMAIN_SELECT, "Heat pumps in operation"],
+    ["hpOperationStopStatus", DOMAIN_TEXT_SENSOR, "Single heat pump stop status"],
     ["totalPower", DOMAIN_SENSOR, "Total Power Input", false],
     ["heatingPowerInput", DOMAIN_SENSOR, "Heating Power Input"],
     ["coolingPowerInput", DOMAIN_SENSOR, "Cooling Power Input"],
@@ -964,7 +967,7 @@
     },
   ];
 
-  export const HP_PANEL_ENTITY_KEYS = HP_PANEL_CONFIGS.flatMap((panel) => Object.values(panel.keys));
+  export const HP_PANEL_ENTITY_KEYS = [...HP_PANEL_CONFIGS.flatMap((panel) => Object.values(panel.keys)), "hp1Generation", "hp2Generation"];
   const HP_PANEL_METADATA_OMITTED_FIELDS = new Set(["cop", "compressor", "mode", "failures", "defrost", "bottomPlate", "crankcase", "eev", "fourWay"]);
   export const HP_PANEL_METADATA_KEYS = HP_PANEL_CONFIGS.flatMap((panel) => Object.entries(panel.keys)
     .filter(([field]) => !HP_PANEL_METADATA_OMITTED_FIELDS.has(field))
@@ -2412,6 +2415,8 @@
     ...WARMUP_SETTING_KEYS,
     ...WARMUP_STATE_KEYS,
     ...CURVE_SETTING_KEYS,
+    "hpOperationMode",
+    "hpOperationStopStatus",
     ...COMPRESSOR_SETTING_KEYS,
     ...FREQUENCY_EXCLUSION_STATE_KEYS,
     ...SILENT_SETTING_KEYS,
@@ -2421,6 +2426,8 @@
   export const SETTINGS_BACKUP_EXPECTED_EXTRA_KEYS = new Set(["setupComplete", "openquattResumeAt", "firmwareUpdateChannel"]);
   export const SETTINGS_BACKUP_EXCLUDED_KEYS = new Set([
     "installationTopology",
+    // The operator choice applies only to the physical units of this controller.
+    "hpOperationMode",
     "preferredConnection",
     // Passive learning always requires an explicit opt-in after boot.
     "houseLearningEnabled",
