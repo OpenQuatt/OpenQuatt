@@ -19,8 +19,8 @@ import { getSettingsRenderSignature } from "./render-signatures.js";
 import { isSystemSettingsGroupActive } from "./surface-state.js";
 import { getHeaderRenderSignature, patchHeaderDom } from "./header-render-controls.js";
 import { patchSettingsDom } from "./settings-render-controls.js";
-import { ENERGY_HISTORY_VIEW_KEYS, getSettingsStorageRefreshKeys, SETTINGS_STORAGE_KEYS, TREND_HISTORY_VIEW_KEYS } from "./storage-history-keys.js";
-import { refreshEnergyHistoryData, refreshSettingsStorageState, refreshTrendHistoryData, refreshTrendHistoryMetadata, shouldRefreshSettingsStorageForCurrentSurface } from "./storage-history-controls.js";
+import { ENERGY_HISTORY_VIEW_KEYS, getSettingsStorageRefreshKeys, LEARNING_STORAGE_KEYS, SETTINGS_STORAGE_KEYS, TREND_HISTORY_VIEW_KEYS } from "./storage-history-keys.js";
+import { refreshDecisionLogStorageMetadata, refreshEnergyHistoryData, refreshSettingsStorageState, refreshTrendHistoryData, refreshTrendHistoryMetadata, shouldRefreshSettingsStorageForCurrentSurface } from "./storage-history-controls.js";
 import { patchControlReplayDom, patchDiagnosisDom, patchEnergyDom, patchLearningDom, patchOverviewDom, patchResultsDom } from "./view-patch-controls.js";
 import { clearWebServerLogOutput, closeWebServerLogStream, resetWebServerLogRecoveryState } from "./webserver-log-controls.js";
 import { getMqttSensorsModalRenderSignature, refreshMqttStatus, shouldRefreshMqttStatusForCurrentSurface } from "../features/mqtt-actions.js";
@@ -241,6 +241,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "setupComplete",
       "installationTopology",
       "hpGeneration",
+      "hpOperationMode",
+      "hpOperationStopStatus",
       "electricalCurrentLimit",
       ...ODU_GENERATION_KEYS,
       ...ODU_FIRMWARE_KEYS,
@@ -344,6 +346,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "usageTelemetryInstallationId",
       "performanceTelemetryEnabled",
       ...SETTINGS_STORAGE_KEYS,
+      ...LEARNING_STORAGE_KEYS,
       "debugLevel",
     ],
     backup: [],
@@ -1056,6 +1059,10 @@ import { fetchWithTimeout } from "./browser-utils.js";
   let overrideReadSequence = 0;
   let appliedOverrideRead = 0;
 
+  export function getEntityWriteRevision() {
+    return entityWriteRevision;
+  }
+
   export function beginEntityWriteAction() {
     invalidateHouseLearningShadow();
     return ++entityWriteRevision;
@@ -1276,8 +1283,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
   }
 
   const LEARNING_VIEW_KEYS = [
-    "houseLearningEnabled", "houseLearningReset", "houseColdTemp", "houseOutdoorMax", "housePower",
-    "measurementArchiveEnabled", "measurementArchiveStatus",
+    ...LEARNING_STORAGE_KEYS,
+    "houseColdTemp", "houseOutdoorMax", "housePower",
     "outsideTempSelected",
     "hp1WaterIn", "hp1WaterOut", "hp2WaterIn", "hp2WaterOut", "weatherLocation", "weatherEnabled", "weatherStatus",
   ];
@@ -1499,6 +1506,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         : shouldRefreshSettingsStorageForCurrentSurface()
           ? (await Promise.all([
               refreshTrendHistoryMetadata(),
+              hasEntity("decisionLogHistoryEnabled") ? refreshDecisionLogStorageMetadata() : false,
               refreshEnergyHistoryData({ metaOnly: true }),
             ])).some(Boolean)
           : false;
@@ -1601,7 +1609,10 @@ import { fetchWithTimeout } from "./browser-utils.js";
       } else {
         patchHeaderDom();
       }
-      if (state.appView === "settings" && (String(state.systemModal || "").startsWith("service-task-") || state.systemModal === "water-sensor-corrections")) {
+      const hasLearningStorageDialog = state.systemModal === "history-storage"
+        && (state.settingsStoragePage === "learning-data" || state.settingsStoragePage === "measurement-archive");
+      if (state.appView === "settings" && (hasLearningStorageDialog
+        || String(state.systemModal || "").startsWith("service-task-") || state.systemModal === "water-sensor-corrections")) {
         const nextSettingsSignature = getSettingsRenderSignature();
         if (nextSettingsSignature !== state.settingsRenderSignature) {
           render();

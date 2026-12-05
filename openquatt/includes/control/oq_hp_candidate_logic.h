@@ -27,12 +27,13 @@ struct HpCandidateState {
 };
 
 template <typename IncidentOutputs>
-inline HpCandidateState candidate_state(const IncidentOutputs& outputs, int previous_applied_level) {
+inline HpCandidateState candidate_state(const IncidentOutputs& outputs, int previous_applied_level,
+                                        bool permitted = true) {
   using LinkState = decltype(outputs.link_state);
   return HpCandidateState{
       previous_applied_level,
-      outputs.available_for_start,
-      outputs.must_stop,
+      permitted && outputs.available_for_start,
+      !permitted || outputs.must_stop,
       outputs.link_state == LinkState::SUSPECT,
       true,
   };
