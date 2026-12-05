@@ -133,6 +133,8 @@ Bij automatisch verwarmen bekijkt OpenQuatt de frequenties uit de ingelezen stan
 
 Zo kunnen extra standen tussen de bestaande meetpunten worden gebruikt. Voor V2-new-modellen met de uitgebreide standentabel loopt automatisch verwarmen tot **110 Hz**; V1, V1.5 en de V2-legacy-tabel blijven begrensd op **90 Hz**. Je ingestelde dag-/stiltegrens en uitgesloten frequenties kunnen die keuze verder beperken. Standen zonder geldige tabel of bruikbare performancegegevens zijn geen nieuwe startkandidaten. Bij Water Temperature Control kan de regeling vanaf een stand boven 90 Hz direct terug naar een lagere stand die het watermodel ondersteunt als vasthouden of de tussenstap buiten de perfmap valt. Bij Duo stelt de regeling een gewone stap van de andere unit uit als één terugschakeling een geldig paar oplevert. De overige beveiligingen blijven actief.
 
+N.B. Voor V2-new-modellen staat de maximumfrequentie **standaard nog op 90 Hz**. Onder Instellingen → Installatie moet de "Maximale compressorfrequentie overdag" (en indien gewenst ook de limiet bij stille uren) handmatig omhoog worden gezet om de standen tot 110 Hz daadwerkelijk te laten gebruiken.
+
 ## `Single` en `Duo`
 
 Bij `Single` is er een warmtepomp. Bij `Duo` zijn het er twee.
