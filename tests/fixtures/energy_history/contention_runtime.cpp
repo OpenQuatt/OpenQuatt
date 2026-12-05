@@ -109,7 +109,8 @@ struct esp_partition_t {
   const Mutex* mutex;
   std::function<void(const void*)> after_write;
   std::function<void(size_t)> after_erase;
-  bool fail_writes{false};
+  bool fail_writes{false}, fail_reads{false}, pretend_write_succeeded{false};
+  mutable size_t fail_next_read_at{SIZE_MAX};
 };
 
 esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const void* src, size_t length) {
@@ -117,6 +118,7 @@ esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const voi
   if (p->fail_writes) {
     return 1;
   }
+  if (p->pretend_write_succeeded) return ESP_OK;
   const auto* input = static_cast<const uint8_t*>(src);
   for (size_t i = 0; i < length; ++i) {
     assert((p->bytes[offset + i] & input[i]) == input[i]);  // Flash cannot set an erased bit back to one.
@@ -128,6 +130,10 @@ esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const voi
 
 esp_err_t esp_partition_read(const esp_partition_t* p, size_t offset, void* dst, size_t length) {
   assert(p->mutex->acquired && offset + length <= p->bytes.size());
+  if (p->fail_reads || offset == p->fail_next_read_at) {
+    p->fail_next_read_at = SIZE_MAX;
+    return 1;
+  }
   std::memcpy(dst, p->bytes.data() + offset, length);
   return ESP_OK;
 }
@@ -239,6 +245,8 @@ class OpenQuattEnergyHistory {
   uint32_t archive_clear_generation_{0};
   std::string csrf_token_{"test-secret"};
   uint32_t next_sequence_{0};
+  bool day_archive_index_complete_{false}, hour_archive_index_complete_{false};
+  uint32_t next_hour_flash_sequence_{0};
   uint32_t record_count_{0};
   uint32_t stored_day_count_{0};
   uint32_t oldest_date_key_{0};
@@ -271,12 +279,12 @@ class OpenQuattEnergyHistory {
     };
   }
 
-  std::string import_days(const char* records, const std::string& token = "") {
+  std::string import_days(const char* records, const std::string& token = "", bool preserve = false) {
     mutex.http_context = true;
     uint32_t generation = 0;
     const auto effective_token = token.empty() ? csrf_token_ + "." + std::to_string(archive_clear_generation_) : token;
     assert(parse_import_csrf_token(effective_token, &generation));
-    const auto result = import_history_records(records, generation);
+    const auto result = import_history_records(records, generation, preserve);
     mutex.http_context = false;
     return result;
   }
@@ -300,7 +308,9 @@ class OpenQuattEnergyHistory {
   uint64_t current_time_ms_() const { return 1000U; }
   bool is_hour_partition_ready_() const { return false; }
   size_t max_hour_flash_total_bytes_() const { return 0; }
-  bool write_hour_day_import_record_locked_(uint32_t, uint32_t, const EnergyHistoryValues*, bool) { return false; }
+  bool write_hour_day_import_record_locked_(uint32_t, uint32_t, const EnergyHistoryValues*, bool, bool) {
+    return false;
+  }
 
   bool write_hour_day_record_(uint32_t date, bool partial) {
     assert(mutex.acquired);
@@ -319,7 +329,10 @@ class OpenQuattEnergyHistory {
     assert(mutex.acquired);
     ++refreshes;
   }
-  void scan_hour_archive_() { assert(mutex.acquired); }
+  bool scan_hour_archive_() {
+    assert(mutex.acquired);
+    return false;
+  }
 
   EnergyHistoryRecord flash_day(uint32_t slot_index) const {
     EnergyHistoryRecord record{};
@@ -547,6 +560,54 @@ int main() {
     assert(history.flash_day(1).values.electrical_input_wh == 560);
     assert(history.flash_day(2).sequence == 2 && history.flash_day(2).date_key == day - 2);
     assert(history.hour(day + 1, 0).values.electrical_input_wh == 12);
+  }
+
+  {
+    OpenQuattEnergyHistory history;
+    const char* full =
+        "day|20261111|100|250|0\nday|20261112|200|350|0\n"
+        "day|20261113|300|550|0\nday|20261114|400|650|0\n";
+    assert(history.import_days(full, "", true).find(R"("written":4)") != std::string::npos);
+    const auto snapshot = history.flash.bytes;
+    const auto result = history.import_days("day|20261110|50|100|0\nday|20261113|225|500|0\n", "", true);
+    assert(result.find(R"("skipped":1)") != std::string::npos && result.find(R"("duplicates":1)") != std::string::npos);
+    assert(history.flash.bytes == snapshot);
+  }
+
+  {
+    OpenQuattEnergyHistory history;
+    const char* input = "day|20261113|300|550|0\n";
+    const auto blank = history.flash.bytes;
+    auto verify_error = [&] {
+      const auto response = history.import_days(input, "", true);
+      assert(response == R"({"ok":false,"error":"archive_write_unconfirmed"})");
+      assert(history.flash.bytes == blank && history.next_sequence_ == 0);
+    };
+    history.flash.fail_reads = true;
+    verify_error();
+    history.flash.fail_reads = false;
+    history.flash.fail_writes = true;
+    verify_error();
+    history.flash.fail_writes = false;
+    history.flash.pretend_write_succeeded = true;
+    verify_error();
+    history.flash.pretend_write_succeeded = false;
+    assert(history.import_days(input, "", true).find(R"("written":1)") != std::string::npos);
+    assert(history.import_days(input, "", true).find(R"("duplicates":1)") != std::string::npos);
+  }
+
+  {
+    OpenQuattEnergyHistory history;
+    const char* existing = "day|20261113|300|550|0\n";
+    assert(history.import_days(existing, "", true).find(R"("written":1)") != std::string::npos);
+    history.while_import_writes = [&] { history.flash.fail_next_read_at = 0; };
+    const auto interrupted = history.import_days("day|20261112|200|350|0\n", "", true);
+    assert(interrupted == R"({"ok":false,"error":"archive_write_unconfirmed"})");
+    assert(!history.day_archive_index_complete_);
+    assert(history.import_days(existing, "", true).find(R"("duplicates":1)") != std::string::npos);
+    assert(history.day_archive_index_complete_ && history.next_sequence_ == 2);
+    assert(history.flash_day(0).date_key == day - 1);
+    assert(history.flash_day(1).date_key == day - 2);
   }
 
   for (const char* input : {"day|20261113|300|550|0\n", "day|20261113|300|550|0\nday|20261112|200|350|0\n"}) {

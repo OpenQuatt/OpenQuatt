@@ -633,13 +633,14 @@ import { render } from "../core/render-scheduler.js";
         className: "oq-helper-modal--wide oq-helper-modal--scrollable",
         bodyMarkup: `
           <p class="oq-helper-modal-copy">${escapeHtml(notice)}</p>
-          <div class="oq-settings-backup-result-summary">
+          ${result.settingsSelected !== false ? `<div class="oq-settings-backup-result-summary">
             <div><span>${escapeHtml(t("system.backupApplied"))}</span><strong>${escapeHtml(String(result.applied.length))}</strong></div>
-            <div><span>${escapeHtml(t("system.backupNotApplied"))}</span><strong>${escapeHtml(String(result.skipped.length))}</strong></div>
+            <div><span>${escapeHtml(t("system.backupNotApplied"))}</span><strong>${escapeHtml(String(result.settingsSkipped ?? result.skipped.length))}</strong></div>
             <div><span>${escapeHtml(t("system.backupUnknown"))}</span><strong>${escapeHtml(String(result.unknown.length))}</strong></div>
-          </div>
+          </div>` : ""}
+          ${(result.historyResults || []).map(({ label, detail }) => `<p class="oq-settings-action-note"><strong>${escapeHtml(label)}</strong> ${escapeHtml(detail)}</p>`).join("")}
           ${resultDetails}
-          ${result.mqttIncluded ? "" : `<p class="oq-settings-action-note oq-settings-action-note--warning">${escapeHtml(t("system.backupMqttMissing"))}</p>`}
+          ${result.settingsSelected === false || result.mqttIncluded ? "" : `<p class="oq-settings-action-note oq-settings-action-note--warning">${escapeHtml(t("system.backupMqttMissing"))}</p>`}
           <div class="oq-helper-modal-actions">
             <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="close-system-modal">${escapeHtml(t("header.done"))}</button>
           </div>

@@ -31,6 +31,7 @@ struct LearningJournalStore {
   uint8_t bytes[2][kLearningJournalMaxBytes]{};
   bool available = false;
   bool loaded = false;
+  bool known_empty = false;
   int active_slot = -1;
   uint32_t sequence = 0;
   size_t persisted_records = 0;
@@ -46,6 +47,19 @@ struct LearningJournalStore {
   void setup(bool storage_available) {
     available = storage_available;
     status = available ? "waiting_for_context" : "storage_unavailable";
+  }
+
+  // Check without a clock and without making an empty journal eligible for restore.
+  template <typename Read>
+  void probe_empty(Read read) {
+    known_empty = false;
+    if (!available) return;
+    for (size_t slot = 0; slot < 2; ++slot) {
+      if (!read(slot, bytes[slot], sizeof(bytes[slot]))) return;
+      for (uint8_t byte : bytes[slot])
+        if (byte != 0xffU) return;
+    }
+    known_empty = true;
   }
 
   void request_reset() { status = "reset_pending"; }
@@ -125,6 +139,8 @@ struct LearningJournalStore {
     if (encode_learning_journal(dataset, quality, sequence + 1, epoch, bytes[slot], sizeof(bytes[slot]), size, thermal,
                                 thermal_epoch, checkpoint) != LearningJournalStatus::OK)
       return fail("encode_failed");
+    // A write can be durable even if its acknowledgement or readback fails.
+    known_empty = false;
     // The previous flash slot is untouched. Reuse its RAM cache for readback.
     if (!erase(slot) || !write(slot, bytes[slot], size) || !read(slot, bytes[1 - slot], size) ||
         memcmp(bytes[slot], bytes[1 - slot], size) != 0)
@@ -146,7 +162,9 @@ struct LearningJournalStore {
   template <typename EraseAll, typename Read>
   bool reset(EraseAll erase_all, Read read) {
     loaded = true;
+    known_empty = false;
     if (!erase_learning_journal(erase_all, read)) return fail("reset_failed");
+    known_empty = true;
     available = true;
     active_slot = -1;
     sequence = 0;
