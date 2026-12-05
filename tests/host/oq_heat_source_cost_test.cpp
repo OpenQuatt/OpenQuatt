@@ -431,27 +431,42 @@ static void test_selected_external_prices() {
 }
 
 static void test_manual_owner_and_transport_boundary() {
-  assert(automatic_ownership_allowed(false, true, true));
-  assert(!automatic_ownership_allowed(false, true, false));  // Gas prices cannot control an electric boiler.
-  assert(!automatic_ownership_allowed(false, false, true));  // R1 has no verified OpenTherm feedback.
+  assert(automatic_ownership_allowed(false, true, true, true));
+  assert(!automatic_ownership_allowed(false, true, false, true));  // Gas prices cannot control an electric boiler.
+  assert(!automatic_ownership_allowed(false, false, true, true));  // R1 has no verified OpenTherm feedback.
   Replay changed_fuel;
   changed_fuel.request_boiler();
   assert(!changed_fuel.selector.requested(changed_fuel.sample.now_ms + 1000,
-                                          automatic_ownership_allowed(false, true, false), changed_fuel.sample.contract,
-                                          changed_fuel.timing.residence_ms));
+                                          automatic_ownership_allowed(false, true, false, true),
+                                          changed_fuel.sample.contract, changed_fuel.timing.residence_ms));
   assert(changed_fuel.selector.phase() == Phase::NORMAL);
   for (const bool open_therm : {false, true}) {
     Replay normal;
-    normal.sample.eligible = automatic_ownership_allowed(false, open_therm, true);
+    normal.sample.eligible = automatic_ownership_allowed(false, open_therm, true, true);
     if (open_therm) {
       normal.request_boiler();
-      assert(!normal.selector.requested(normal.sample.now_ms + 1000, automatic_ownership_allowed(true, true, true),
-                                        normal.sample.contract, normal.timing.residence_ms));
+      assert(!normal.selector.requested(normal.sample.now_ms + 1000,
+                                        automatic_ownership_allowed(true, true, true, true), normal.sample.contract,
+                                        normal.timing.residence_ms));
     } else {
       for (int i = 0; i < 15; ++i) assert(!normal.tick());
     }
     assert(!normal.selector.has_request());
   }
+}
+
+static void test_lost_heat_pump_blocks_automatic_takeover() {
+  constexpr bool one_heat_pump_unreachable = false;
+  const bool eligible = automatic_ownership_allowed(false, true, true, one_heat_pump_unreachable);
+  Replay run;
+  run.sample.eligible = eligible;
+  for (int i = 0; i < 16; ++i) assert(!run.tick());
+  assert(run.selector.phase() == Phase::NORMAL);
+
+  run.sample.eligible = true;
+  run.request_boiler();
+  assert(!run.selector.requested(run.sample.now_ms + 1000, eligible, run.sample.contract, run.timing.residence_ms));
+  assert(run.selector.phase() == Phase::NORMAL);
 }
 
 static void test_absolute_and_relative_savings() {
@@ -496,5 +511,6 @@ int main() {
   test_independent_price_sources_and_latched_request();
   test_selected_external_prices();
   test_manual_owner_and_transport_boundary();
+  test_lost_heat_pump_blocks_automatic_takeover();
   test_absolute_and_relative_savings();
 }

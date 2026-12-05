@@ -120,8 +120,9 @@ struct PurchasePrices {
   }
 };
 
-inline bool automatic_ownership_allowed(bool manual, bool verified_opentherm, bool gas_boiler) {
-  return !manual && verified_opentherm && gas_boiler;
+inline bool automatic_ownership_allowed(bool manual, bool verified_opentherm, bool gas_boiler,
+                                        bool all_heat_pumps_reachable) {
+  return !manual && verified_opentherm && gas_boiler && all_heat_pumps_reachable;
 }
 
 enum class BoilerFeedback : uint8_t { NONE, CV_FLAME };

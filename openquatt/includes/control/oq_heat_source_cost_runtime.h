@@ -55,14 +55,25 @@ inline bool gas_boiler_selected() {
   return id(oq_boiler_history_fuel).has_state() && id(oq_boiler_history_fuel).current_option() == "Gas";
 }
 
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+inline bool all_heat_pumps_reachable() {
+  const auto& manager = id(oq_incident_manager);
+  const auto count = manager.configured_hp_count();
+  for (uint8_t hp = 1; hp <= count; ++hp) {
+    if (manager.get_outputs(hp).link_state != oq_incidents::LinkState::HEALTHY) return false;
+  }
+  return count != 0;
+}
+#endif
+
 inline bool automatic_enabled() {
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
   const bool verified_opentherm = id(oq_boiler_connection).has_state() &&
                                   id(oq_boiler_connection).current_option() == "OpenTherm" &&
                                   !id(oq_boiler_connection_mismatch_state) && id(oq_otb_link_available_state);
   return id(oq_boiler_only_enabled).has_state() &&
-         cost::automatic_ownership_allowed(id(oq_boiler_only_enabled).state, verified_opentherm,
-                                           gas_boiler_selected()) &&
+         cost::automatic_ownership_allowed(id(oq_boiler_only_enabled).state, verified_opentherm, gas_boiler_selected(),
+                                           all_heat_pumps_reachable()) &&
          id(oq_heat_source_optimization_enabled).state && id(oq_electricity_tariffs_enabled).state &&
          id(oq_enabled).state && id(oq_aux_heat_source_present).state && power_house() &&
          id(oq_cm_override).current_option() == "Auto" && !id(oq_runtime_polling_paused).state &&
