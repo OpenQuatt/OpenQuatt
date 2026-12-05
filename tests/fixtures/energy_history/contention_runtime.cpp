@@ -1,3 +1,5 @@
+#include "EnergyHistoryCosts.h"
+
 #include <array>
 #include <bitset>
 #include <algorithm>
@@ -14,6 +16,16 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace costs = esphome::openquatt_energy_history::costs;
+
+struct OpenQuattFlashLayout {
+  static constexpr uint32_t ENERGY_COSTS_OFFSET = 256U;
+  static constexpr uint32_t ENERGY_COSTS_BYTES = 256U;
+  static constexpr uint32_t ENERGY_COSTS_END_OFFSET = ENERGY_COSTS_OFFSET + ENERGY_COSTS_BYTES;
+};
+
+uint32_t millis() { return 1000U; }
 
 struct Mutex {
   bool held_by_http{false};
@@ -83,7 +95,8 @@ int nvs_get_u8(nvs_handle_t, const char*, uint8_t* value) {
   *value = nvs_shutdown_version;
   return ESP_OK;
 }
-int nvs_erase_key(nvs_handle_t, const char*) {
+int nvs_erase_key(nvs_handle_t, const char* key) {
+  if (std::strcmp(key, "costs_v1") == 0) return ESP_ERR_NVS_NOT_FOUND;
   if (!has_shutdown_marker) {
     return ESP_ERR_NVS_NOT_FOUND;
   }
@@ -101,6 +114,7 @@ int nvs_set_u8(nvs_handle_t, const char*, uint8_t value) {
   has_shutdown_marker = true;
   return ESP_OK;
 }
+int nvs_set_blob(nvs_handle_t, const char*, const void*, size_t) { return ESP_OK; }
 int nvs_commit(nvs_handle_t) { return ESP_OK; }
 void nvs_close(nvs_handle_t) {}
 
@@ -111,6 +125,7 @@ struct esp_partition_t {
   std::function<void(size_t)> after_erase;
   bool fail_writes{false}, fail_reads{false}, pretend_write_succeeded{false};
   mutable size_t fail_next_read_at{SIZE_MAX};
+  size_t size{256};
 };
 
 esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const void* src, size_t length) {
@@ -124,7 +139,7 @@ esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const voi
     assert((p->bytes[offset + i] & input[i]) == input[i]);  // Flash cannot set an erased bit back to one.
     p->bytes[offset + i] = input[i];
   }
-  p->after_write(src);
+  if (offset < OpenQuattFlashLayout::ENERGY_COSTS_OFFSET) p->after_write(src);
   return ESP_OK;
 }
 
@@ -155,6 +170,7 @@ struct Clock {
     int month{11};
     int day_of_month{14};
     int hour{0};
+    uint32_t timestamp{1794614400U};
     bool is_valid() const { return true; }
   } sample;
   Time now() const { return sample; }
@@ -185,6 +201,7 @@ class OpenQuattEnergyHistory {
   static constexpr uint32_t RECORD_MAGIC = 0x3148454F;
   static constexpr uint16_t RECORD_VERSION = 1;
   static constexpr uint16_t FLAG_PARTIAL = 1;
+  static constexpr uint16_t FLAG_COSTS = 2;
   static constexpr size_t BASE_OFFSET = 0;
   static constexpr size_t HOUR_FLASH_BASE_OFFSET = 256;
   static constexpr size_t FLASH_SECTOR_SIZE = 128;
@@ -196,6 +213,9 @@ class OpenQuattEnergyHistory {
   // COMPONENT_DECLARATIONS
 
   struct State {
+    CostCheckpoint cost_checkpoint{};
+    PendingSample last_cost_sample{};
+    uint8_t stored_cost_day_bitmap[DATE_BITMAP_BYTES]{};
     PendingSample pending_samples[PENDING_SAMPLE_CAPACITY]{};
     EnergyHistoryHourRecord hour_records[HOURLY_SLOT_COUNT]{};
     EnergyHistoryValues hour_import_values[24]{};
@@ -234,6 +254,11 @@ class OpenQuattEnergyHistory {
   bool has_current_day_{false};
   uint32_t active_date_key_{0};
   EnergyHistoryValues current_values_{};
+  EnergyHistoryValues checkpoint_offset_{};
+  costs::Meter cost_meter_{};
+  costs::DayCosts current_costs_{};
+  uint32_t checkpoint_offset_date_{0}, cost_checkpoint_ms_{0};
+  bool current_costs_tracked_{false}, restore_costs_pending_{false}, track_costs_{false};
   bool has_last_hour_sample_{false};
   bool mark_boot_recovery_{true};
   bool stale_shutdown_marker_{false};
@@ -297,6 +322,7 @@ class OpenQuattEnergyHistory {
   }
 
   State* state_() { return &state; }
+  const State* state_() const { return &state; }
   bool runtime_storage_ready() const { return true; }
   bool enabled_() const { return history_enabled; }
   bool is_partition_ready_() const { return true; }
@@ -639,5 +665,29 @@ int main() {
     assert(history.record_count_ == 0 && history.next_sequence_ == 0);
     assert(history.import_days(second, "test-secret.1").find(R"("written":1)") != std::string::npos);
     assert(history.flash_day(0).date_key == day - 2);
+  }
+
+  {
+    OpenQuattEnergyHistory history;
+    history.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    history.flash.bytes.resize(history.flash.size, 0xFFU);
+    const char* input = "daycost|20261113|300|300|0|550|0|0|550|300000000|0|0|0|0|0|1\n";
+    const auto blank = history.flash.bytes;
+    history.flash.pretend_write_succeeded = true;
+    assert(history.import_days(input, "", true) == R"({"ok":false,"error":"archive_write_unconfirmed"})");
+    assert(history.flash.bytes == blank && history.next_sequence_ == 0);
+    history.flash.pretend_write_succeeded = false;
+    history.flash.bytes[OpenQuattFlashLayout::ENERGY_COSTS_OFFSET] = 0;
+    const auto occupied = history.flash.bytes;
+    assert(history.import_days(input, "", true) == R"({"ok":false,"error":"archive_write_unconfirmed"})");
+    assert(history.flash.bytes == occupied && history.next_sequence_ == 0);
+    history.flash.bytes = blank;
+    assert(history.import_days(input, "", true).find(R"("written":1)") != std::string::npos);
+    const auto record = history.flash_day(0);
+    costs::CostRecord packed{};
+    std::memcpy(&packed, history.flash.bytes.data() + OpenQuattFlashLayout::ENERGY_COSTS_OFFSET, sizeof(packed));
+    assert(costs::valid(packed, record.sequence, record.crc32, record.date_key));
+    assert(costs::unpack(packed).electricity_pico == 300000000);
+    assert(history.import_days(input, "", true).find(R"("duplicates":1)") != std::string::npos);
   }
 }

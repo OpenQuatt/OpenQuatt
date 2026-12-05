@@ -349,7 +349,7 @@ class OpenQuattEnergyHistory : public Component {
   uint32_t last_write_timestamp_s_{0};
 };
 
-static_assert(sizeof(OpenQuattEnergyHistory) <= 2560U,
+static_assert(sizeof(OpenQuattEnergyHistory) <= 2304U,
               "Large energy history state must remain outside the static internal-RAM component");
 
 }  // namespace openquatt_energy_history
