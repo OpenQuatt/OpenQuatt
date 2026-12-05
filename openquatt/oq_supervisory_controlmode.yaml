@@ -392,7 +392,7 @@ number:
     step: 1
     optimistic: true
     restore_value: true
-    initial_value: 120
+    initial_value: 90
     entity_category: config
 
   - platform: template
