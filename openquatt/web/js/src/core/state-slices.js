@@ -136,6 +136,7 @@ export function createSettingsState() {
     simpleCurveDraft: null,
     curvePointDraft: null,
     simpleCurveApplying: false,
+    weekDaysSaving: false,
     pendingControlModeOverride: "",
     pendingControlModeOverrideChoice: "",
     unconfirmedControlModeOverride: "",

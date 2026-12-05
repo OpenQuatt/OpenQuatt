@@ -1,6 +1,7 @@
-import { isEntityActive } from "../core/app-shared.js";
+import { hasEntity, isEntityActive } from "../core/app-shared.js";
 import { getEntityValue, parseLooseNumber, toTimeInputValue } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
+import { WEEK_SCHEDULE_KEYS, formatWeekMinute, getWeekDayIndex, readWeekSchedule, resolveWeekWindow } from "../core/week-schedule.js";
 import { state } from "../core/state.js";
 import { t } from "../i18n/index.js";
 import { getAutomaticFrequencyTables } from "./frequency-limits.js";
@@ -58,6 +59,14 @@ function periodLabel(label) {
   return label === "day" ? t("frequencyExclusion.day") : t("frequencyExclusion.quiet");
 }
 
+// Firmware without the weekly schedule entities keeps a single daily window.
+function getActiveSilentEndTime(now = new Date()) {
+  if (!hasEntity("silentDaysA") || !hasEntity("silentDaysB")) return toTimeInputValue(getEntityValue("silentEndTime"));
+  const window = resolveWeekWindow(getWeekDayIndex(now), now.getHours() * 60 + now.getMinutes(), readWeekSchedule(getEntityValue, WEEK_SCHEDULE_KEYS.silent));
+  if (!window.active) return "";
+  return formatWeekMinute(window.end);
+}
+
 export function formatFrequencyRangeLabel(min, max, unit = "Hz") {
   if (min === 0 && max === 0) return t("settingsControls.noExclusion");
   if (min === 0) return t("settingsControls.openLowerRange", { value: `${max} ${unit}` });
@@ -76,7 +85,7 @@ function getDetails(hp, edits) {
   else if (hasRange && scope === "Always") status = t("frequencyExclusion.alwaysActive");
   else if (hasRange) {
     const silentStatus = getEntityValue("silentStatus");
-    const endTime = toTimeInputValue(getEntityValue("silentEndTime"));
+    const endTime = getActiveSilentEndTime();
     if (silentStatus === "forced_on") status = t("frequencyExclusion.manualOn");
     else if (silentStatus === "forced_off") status = t("frequencyExclusion.manualOff");
     else if (!silentStatus || silentStatus === "time_invalid") status = t("frequencyExclusion.waiting");

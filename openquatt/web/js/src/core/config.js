@@ -123,6 +123,10 @@
     ["manualCoolingEnable", DOMAIN_SWITCH, "Manual Cooling Enable"],
     ["coolingScheduleStartTime", DOMAIN_TIME, "Cooling schedule start time"],
     ["coolingScheduleEndTime", DOMAIN_TIME, "Cooling schedule end time"],
+    ["coolingScheduleStartTimeB", DOMAIN_TIME, "Cooling schedule 2 start time"],
+    ["coolingScheduleEndTimeB", DOMAIN_TIME, "Cooling schedule 2 end time"],
+    ["coolingScheduleDaysA", DOMAIN_NUMBER, "Cooling schedule 1 days"],
+    ["coolingScheduleDaysB", DOMAIN_NUMBER, "Cooling schedule 2 days"],
     ["cicCompatibilityMode", DOMAIN_SWITCH, "CiC Compatibility Mode"],
     ["silentModeOverride", DOMAIN_SELECT, "Silent Mode Override"],
     ["controlModeOverride", DOMAIN_SELECT, "CM Override"],
@@ -399,6 +403,10 @@
     ["silentMaxHz", DOMAIN_NUMBER, "Silent max frequency"],
     ["silentStartTime", DOMAIN_TIME, "Silent start time", false],
     ["silentEndTime", DOMAIN_TIME, "Silent end time", false],
+    ["silentStartTimeB", DOMAIN_TIME, "Silent schedule 2 start time"],
+    ["silentEndTimeB", DOMAIN_TIME, "Silent schedule 2 end time"],
+    ["silentDaysA", DOMAIN_NUMBER, "Silent schedule 1 days"],
+    ["silentDaysB", DOMAIN_NUMBER, "Silent schedule 2 days"],
     ["openquattResumeAt", DOMAIN_DATETIME, "OpenQuatt resume at"],
     ["maxWater", DOMAIN_NUMBER, "Maximum water temperature", false],
     ["minRuntime", DOMAIN_NUMBER, "Minimum runtime", false],
@@ -805,6 +813,8 @@
   export const COOLING_SCHEDULE_VALID_KEY = "coolingEnableValid";
   export const COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY = "coolingEnableEffectiveSource";
   export const COOLING_SCHEDULE_TIME_KEYS = ["coolingScheduleStartTime", "coolingScheduleEndTime"];
+  // Weekly schedule (schedule 2 and day masks); optional, older firmware only has the daily window.
+  export const COOLING_SCHEDULE_WEEK_KEYS = ["coolingScheduleStartTimeB", "coolingScheduleEndTimeB", "coolingScheduleDaysA", "coolingScheduleDaysB"];
   // Views in a group share one top-level tab and switch through a side navigation inside it.
   export const APP_VIEW_GROUPS = {
     charts: { labelKey: "navigation.charts", icon: "bar-chart" },
@@ -1627,6 +1637,7 @@
   ];
   export const COOLING_SETTING_KEYS = [
     ...COOLING_SCHEDULE_TIME_KEYS,
+    ...COOLING_SCHEDULE_WEEK_KEYS,
     "coolingMinimumSupplyTemp",
     "coolingDemandMax",
     "coolingRestartMode",
@@ -1679,7 +1690,8 @@
   // restore cannot energize the relay with stale gate settings in between.
   export const AUX_RELAY_SETTING_KEYS = ["auxWaitForSupplyTemp", "auxHeatingStartTemp", "auxCoolingStartTemp", "auxTempHysteresis", "auxRunOnTime", "auxRunOnMode", "auxRelayFunction"];
   export const AUX_RELAY_STATE_KEYS = ["auxRelayActive", "auxRelayStatus"];
-  export const SILENT_SETTING_KEYS = ["silentStartTime", "silentEndTime", ...FREQUENCY_CAP_KEYS];
+  export const SILENT_SCHEDULE_KEYS = ["silentStartTime", "silentEndTime", "silentStartTimeB", "silentEndTimeB", "silentDaysA", "silentDaysB"];
+  export const SILENT_SETTING_KEYS = [...SILENT_SCHEDULE_KEYS, ...FREQUENCY_CAP_KEYS];
   export const BOILER_SUPPORT_SWITCHING_KEYS = ["boilerSupportStartThreshold", "boilerSupportStopThreshold"];
   export const SERVICE_CONTROL_KEYS = [
     "controlModeOverride",
@@ -2527,8 +2539,7 @@
       id: "comfort",
       labelKey: "backupSections.comfort",
       keys: [
-        "silentStartTime",
-        "silentEndTime",
+        ...SILENT_SCHEDULE_KEYS,
         ...FREQUENCY_CAP_KEYS,
         "maxWater",
       ],
@@ -2580,6 +2591,7 @@
       labelKey: "backupSections.cooling",
       keys: [
         ...COOLING_SCHEDULE_TIME_KEYS,
+        ...COOLING_SCHEDULE_WEEK_KEYS,
         "coolingMinimumSupplyTemp",
         "coolingDemandMax",
         "coolingRestartMode",

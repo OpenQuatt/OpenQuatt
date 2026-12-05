@@ -384,6 +384,48 @@ inline SilentWindowOutput silent_window(bool time_valid, int current_minute, int
   return output;
 }
 
+using SilentProfile = oq_daily_window::Profile;
+
+// Day masks use bit 0 = Monday ... bit 6 = Sunday; mask_a wins when a day is set in both.
+inline void silent_profiles_from_masks(uint8_t mask_a, uint8_t mask_b, SilentProfile (&out)[7]) {
+  oq_daily_window::profiles_from_masks(mask_a, mask_b, out);
+}
+
+using SilentMinuteWindow = oq_daily_window::MinuteWindow;
+
+struct SilentWeekWindowOutput {
+  bool active = false;
+  const char* status = "time_invalid";
+  int window_start = -1;
+  int window_end = -1;
+};
+
+// The week rules live in oq_daily_window::evaluate_week(); this adds the silent override on top.
+inline SilentWeekWindowOutput silent_week_window(bool time_valid, int day_index, int current_minute,
+                                                 const SilentProfile (&profiles)[7], SilentMinuteWindow window_a,
+                                                 SilentMinuteWindow window_b, SilentOverride override_mode) {
+  SilentWeekWindowOutput output;
+  if (override_mode == SilentOverride::ON) {
+    output.active = true;
+    output.status = "forced_on";
+  } else if (override_mode == SilentOverride::OFF) {
+    output.status = "forced_off";
+  }
+
+  const auto week = oq_daily_window::evaluate_week(time_valid, day_index, current_minute, profiles, window_a, window_b);
+  if (!week.valid) {
+    if (override_mode == SilentOverride::SCHEDULE) output.status = oq_daily_window::status_name(week.status);
+    return output;
+  }
+
+  output.window_start = week.window_start;
+  output.window_end = week.window_end;
+  if (override_mode != SilentOverride::SCHEDULE) return output;
+  output.active = week.active;
+  output.status = oq_daily_window::status_name(week.status);
+  return output;
+}
+
 struct StickyPumpState {
   bool cm0_timing = false;
   uint32_t cm0_since_ms = 0;

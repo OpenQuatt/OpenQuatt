@@ -141,7 +141,12 @@ export const WEB_BUNDLE_BUDGETS = [
     // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
     // Full backup and restore on dev 347b326a, including storage dialogs: +25,496 B raw / +8,712 B gzip.
     // Measured 1,635,749 B raw / 470,271 B gzip (Node 24.14.1); retain the existing 130 B / 44 B headroom.
-    raw: 1_635_879,
+    // Efficient hours with a weekly schedule (two day masks, day rows and NL/EN copy):
+    // +7,317 B raw / +2,664 B gzip versus dev 720f74b on Node 24.21.0; relative gzip limits unchanged.
+    // Weekly cooling schedule on the shared week-schedule fields (NL/EN status copy, backup guard):
+    // +3,904 B raw / +1,163 B gzip versus cfdf3f4 (Node 24.21.0); preserves the 252 B raw headroom.
+    // Merged with dev 4406500: measured 1,647,176 B raw / 474,080 B gzip (Node 24.21.0); keeps the 130 B raw headroom.
+    raw: 1_647_306,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -190,5 +195,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Notes under an overview status row (the Chill line): +105 B raw.
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
-  { file: "css/openquatt-app.css", raw: 243_082, gzipBaselineCeiling: 48_750 },
+  // Efficient-hours day rows and schedule headers: +1,395 B raw / +259 B gzip versus dev 720f74b (Node 24.21.0).
+  { file: "css/openquatt-app.css", raw: 244_477, gzipBaselineCeiling: 48_750 },
 ];

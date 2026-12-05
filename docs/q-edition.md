@@ -170,7 +170,7 @@ Volg de route die de web-app voor jouw installatie toont. De basisstappen zijn:
 7. **Werk de regeling uit:** stel Power House of de stooklijn verder in.
 8. **Flowregeling en afstelling:** leg vast hoe de pomp geregeld moet worden en welke waarden daarbij horen.
 9. **Watertemperatuur beveiligen:** controleer de normale bovengrens en de tripgrens.
-10. **Stille uren en niveaus:** stel het stille venster en de compressorlimieten voor dag en nacht in.
+10. **Zuinige uren en niveaus:** stel het weekschema voor zuinige uren en de compressorlimieten binnen en buiten die uren in.
 11. **Gebruiksstatistieken:** controleer of OpenQuatt beperkte technische systeemstatus, aan/uit-statussen van functies en configuratiekeuzes zoals Quatt Hybrid-versie, verwarmingsstrategie, flowbron en regelbronnen mag delen; tijdens een nieuwe Quick Start staat dit standaard aan en kan het hier worden uitgezet. Gemeten of ingestelde temperaturen, wifi-gegevens, gebruikersnamen en wachtwoorden worden nooit meegestuurd.
 12. **Prestatiemetingen:** kies of OpenQuatt stabiele verwarmingsmetingen mag delen voor validatie van het prestatiemodel; tijdens een nieuwe Quick Start staat dit standaard uit en kan het hier worden aangezet.
 13. **Bevestigen en afronden:** controleer je keuzes en markeer Quick Start als voltooid.

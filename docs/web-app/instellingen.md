@@ -23,21 +23,21 @@ Een wijziging wordt direct opgeslagen. Daarna toont een melding de oude en de ni
 
 ### Installatie
 
-Hier staan basiskeuzes zoals Quatt Hybrid-versie, flowregeling, een aanvullende warmtebron, stille uren, watergrenzen en compressorinstellingen.
+Hier staan basiskeuzes zoals Quatt Hybrid-versie, flowregeling, een aanvullende warmtebron, zuinige uren, watergrenzen en compressorinstellingen.
 
 Bij een Duo staat **Warmtepompen in bedrijf** direct onder **Quatt Hybrid-versie**. Hier kies je welke units OpenQuatt mag aansturen. In **Auto (Duo)** kiest OpenQuatt zelf welke warmtepompen nodig zijn. Met **Alleen HP1** of **Alleen HP2** kan uitsluitend die unit verwarmen of koelen. De andere compressor mag geen nieuwe cyclus starten. OpenQuatt laat een lopende ontdooi- of olieterugvoercyclus afronden zolang de beveiligingen dat toelaten. De status toont of OpenQuatt stilstand kan bevestigen.
 
 De keuze blijft na een herstart actief en wordt lokaal bewaard buiten de instellingenback-up. Als OpenQuatt de opgeslagen keuze niet kan vaststellen, blokkeert het beide warmtepompen en verschijnt een opslagmelding. Een ingestelde ketelterugval kan dan verwarmen zodra de bestaande beveiligingen dat toelaten. In enkelvoudig bedrijf gebruikt de bron **Buitenunit** de flowmeting van de gekozen unit, of de lokale controllermeting waar die de ingestelde route is. Als de primaire aanvoermeting wegvalt, gebruikt OpenQuatt waar mogelijk de wateruitlaat van de gekozen unit. Zet de keuze terug op **Auto (Duo)** zodra beide warmtepompen weer beschikbaar zijn.
 
-Onder **Compressorinstellingen** kies je per warmtepomp één frequentiebereik voor verwarmen en koelen. Bij **Altijd** geldt de uitsluiting doorlopend. **Alleen tijdens stille uren** volgt het ingestelde venster en het handmatig aan- of uitzetten van de stille modus. Bij een ongeldige klok wacht het venster op tijdsynchronisatie. Met **Uit** bewaar je het bereik voor later.
+Onder **Compressorinstellingen** kies je per warmtepomp één frequentiebereik voor verwarmen en koelen. Bij **Altijd** geldt de uitsluiting doorlopend. **Alleen tijdens zuinige uren** volgt het ingestelde weekschema en het handmatig aan- of uitzetten van de zuinige modus. Bij een ongeldige klok wacht het venster op tijdsynchronisatie. Met **Uit** bewaar je het bereik voor later.
 
 Sleep het bolletje vanaf **Uit** naar de bovengrens. Sleep daarna het bolletje dat bij **Uit** staat naar de ondergrens. De uitsluiting kan pas actief worden als beide grenzen zijn ingesteld. Sleep een grens terug naar **Uit** op de schuifregelaar om het hele bereik te wissen.
 
 De kaart toont welke frequenties OpenQuatt overslaat. Onder **Beschikbare standen** zie je per tijdvak hoeveel compressorstanden overblijven na toepassing van de frequentielimiet en het uitgesloten bereik. Als de uitsluiting de laatste bruikbare stand wegneemt, vraagt de web-app om bevestiging.
 
-Bij **Stille uren** kies je voor **Uit**, **Aan** (altijd actief) of **Schema** (volgt de ingestelde start- en eindtijd). Dezelfde keuze staat op het overzicht bij **Stille modus**. Met **Uit** of buiten het tijdvenster bij **Schema** vervalt de stille limiet van de buitenunit en gebruikt OpenQuatt de daglimiet.
+Bij **Zuinige uren** kies je voor **Uit**, **Aan** (altijd actief) of **Schema** (volgt het weekschema). Dezelfde keuze staat op het overzicht bij **Zuinige modus**. Met **Uit** of buiten het weekschema bij **Schema** vervalt de stille limiet van de buitenunit en gebruikt OpenQuatt de limiet buiten zuinige uren.
 
-Onder de frequentiesliders zie je voor verwarmen en koelen de hoogste stand binnen de ingestelde Hz-limiet. De schuif voor stille uren toont ook de limiet van de buitenunit als OpenQuatt die kan afleiden uit de firmwareversie en de frequentietabel. De getoonde stand houdt rekening met beide limieten. Bij een Duo verschijnen de buitenunits apart als hun tabellen of limieten verschillen.
+Onder de frequentiesliders zie je voor verwarmen en koelen de hoogste stand binnen de ingestelde Hz-limiet. De schuif voor zuinige uren toont ook de limiet van de buitenunit als OpenQuatt die kan afleiden uit de firmwareversie en de frequentietabel. De getoonde stand houdt rekening met beide limieten. Bij een Duo verschijnen de buitenunits apart als hun tabellen of limieten verschillen.
 
 Bij **Quatt Hybrid-versie** staat de ingestelde generatie boven de uitgelezen generatie en firmwareversie per buitenunit. Via **Aanpassen** kun je de buitenunits opnieuw laten detecteren.
 
@@ -273,11 +273,11 @@ Volg de dagmeting en het woningmodel op de pagina [Leren](leren.md).
 
 Hier staan de instellingen voor koeling en dauwpuntbeveiliging.
 
-#### Dagelijks koelvenster
+#### Weekschema koelen
 
-Het blok **Dagelijks koelvenster** onder **Instellingen → Koelen** combineert de aan/uit-schakelaar met de start- en eindtijd. Het tandwiel bij **Koeltoestemming** op het overzicht opent dezelfde bediening in een popup. Inschakelen komt technisch overeen met `Cooling Enable Source = Schedule`; uitschakelen kiest `Disabled`. De starttijd is inbegrepen en de eindtijd niet; een venster kan over middernacht lopen. Gelijke tijden betekenen uit, waardoor de standaard `00:00-00:00` na installatie of update geen koeltoestemming geeft.
+Het blok **Weekschema koelen** onder **Instellingen → Koelen** combineert de aan/uit-schakelaar met de start- en eindtijd en een rij dagknoppen, net als bij de zuinige uren. Met **Tweede schema** krijgen gekozen dagen eigen tijden; **Verwijderen** zet die dagen terug op schema 1. Onder de dagen staat welke dagen geen koeltoestemming krijgen, en de statusregel noemt het huidige of volgende venster. Op firmware zonder weekschema heet het blok **Dagelijks koelvenster** en zijn er alleen een start- en eindtijd. Het tandwiel bij **Koeltoestemming** op het overzicht opent dezelfde bediening in een popup. Inschakelen komt technisch overeen met `Cooling Enable Source = Schedule`; uitschakelen kiest `Disabled`. De starttijd is inbegrepen en de eindtijd niet; een venster kan over middernacht lopen. Gelijke tijden betekenen uit, waardoor de standaard `00:00-00:00` na installatie of update geen koeltoestemming geeft.
 
-Bij het koelvenster en stille uren kun je uren en minuten rustig na elkaar wijzigen. De tijd wordt opgeslagen zodra je het veld verlaat of op Enter drukt. Bij een schrijffout blijft je invoer staan om opnieuw te proberen.
+Bij het weekschema koelen en zuinige uren kun je uren en minuten rustig na elkaar wijzigen. De tijd wordt opgeslagen zodra je het veld verlaat of op Enter drukt. Bij een schrijffout blijft je invoer staan om opnieuw te proberen.
 
 #### Koelvraag en handmatige toestemming
 

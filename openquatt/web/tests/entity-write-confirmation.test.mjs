@@ -311,7 +311,7 @@ test("de waarschuwing voor de laatste compressorstand gebruikt de actuele daglim
     }
   });
   assert.equal(await device.save(0, 45), false);
-  assert.match(confirmation, /verwarmen \(overdag\)/);
+  assert.match(confirmation, /verwarmen \(buiten zuinige uren\)/);
   assert.deepEqual(device.writes, []);
 });
 
