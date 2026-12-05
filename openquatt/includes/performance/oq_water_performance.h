@@ -87,6 +87,15 @@ inline bool series_water_available(bool defrost, bool inlet_fresh, bool flow_fre
   return !defrost && inlet_fresh && flow_fresh && std::isfinite(inlet_c) && flow_lph >= 300 && flow_lph <= 3000;
 }
 
+// A V1 stand on the map's lowest anchor may read back 1-2 Hz below it (F1 = 30 Hz
+// reported as 29 Hz). Keep that stand modelled; larger deviations stay unmodelled.
+inline int on_map(oq_odu::Variant variant, int measured_hz, int nominal_hz) {
+  if (variant != oq_odu::Variant::V1 && variant != oq_odu::Variant::V1_5) return measured_hz;
+  const int minimum = static_cast<int>(oq_perf::V1_HEATING_FREQUENCIES_HZ.front());
+  return measured_hz > 0 && measured_hz < minimum && measured_hz >= minimum - 2 && nominal_hz >= minimum ? minimum
+                                                                                                         : measured_hz;
+}
+
 // One control-tick snapshot. Only HP1 rows are reused; no pair matrix or heap allocation.
 struct CandidateModel {
   std::array<oq_odu::Variant, 2> variants;
@@ -116,9 +125,11 @@ struct CandidateModel {
     for (int level = 0; level <= 20; ++level) {
       for (unsigned hp = 0; hp < 2; ++hp) {
         const int nominal = level == 0 ? 0 : frequency.automatic_frequency_hz(hp == 0, 2, level);
-        hz[hp][level] = level == 0 ? 0 : feedback[hp].frequency(level, nominal);
+        hz[hp][level] = level == 0 ? 0 : on_map(variants[hp], feedback[hp].frequency(level, nominal), nominal);
         confirmed_hz[hp][level] =
-            nominal > 0 ? static_cast<uint8_t>(feedback[hp].confirmed_frequency(level, nominal)) : 0;
+            nominal > 0
+                ? static_cast<uint8_t>(on_map(variants[hp], feedback[hp].confirmed_frequency(level, nominal), nominal))
+                : 0;
       }
       if (coupled) upstream[level] = solve(variants[0], hz[0][level], outside_c, inlet_c, flow_lph, boundary);
     }
