@@ -8,12 +8,14 @@
 
 #include "oq_compressor_frequency_runtime.h"
 #include "oq_cooling_limiter_logic.h"
+#include "oq_defrost_logic.h"
 #include "oq_heating_curve_logic.h"
 #include "oq_heating_support_logic.h"
 #include "oq_power_house_dispatch_logic.h"
 #include "oq_supervisory_state_runtime.h"
 #include "oq_thermal_request_logic.h"
 #include "../odu/oq_odu_compressor_levels.h"
+#include "../performance/oq_water_performance_runtime.h"
 #include "../service/tasks/oq_manual_hp_logic.h"
 
 #if defined(OQ_TOPOLOGY_DUO)
@@ -493,6 +495,7 @@ class Runtime {
 #else
     int hp2_level = 0;
 #endif
+    const std::array<int, 2> requested{hp1_level, hp2_level};
 
     if (!mode.power_house) {
       const auto tuning = oq_curve::control_profile(
@@ -514,6 +517,7 @@ class Runtime {
                                           OQ_REQUEST_SECONDARY_ID(last_applied_level), lead_is_hp1);
 #endif
     }
+    const std::array<int, 2> slewed{hp1_level, hp2_level};
 
     const bool hard_stop = id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) ||
                            oq_cooling::confirmed_dew_stop_requires_off(id(oq_cooling_stop_reason_code), mode.cooling) ||
@@ -544,9 +548,34 @@ class Runtime {
       id(oq_heating_external_support_run) = false;
     else if (support_levels || supervisory.external_support_only())
       id(oq_heating_external_support_run) = true;
+    if (mode.curve && !mode.cooling) this->correct_curve_downshift_(frequency, requested, slewed, hp1_level, hp2_level);
     id(oq_actuator_hp1_req) = hp1_level;
     id(oq_actuator_hp2_req) = hp2_level;
     this->publish_debug_(mode, config.now_ms, raw, post_cap, cap, hp1_level, hp2_level);
+  }
+
+  void correct_curve_downshift_(const oq_frequency_runtime::Context& frequency, const std::array<int, 2>& requested,
+                                const std::array<int, 2>& slewed, int& hp1_level, int& hp2_level) {
+    const std::array<int, 2> previous{id(hp1_last_applied_level),
+                                      OQ_TOPOLOGY_DUO ? OQ_REQUEST_SECONDARY_ID(last_applied_level) : 0};
+    const auto corrected = oq_frequency_runtime::correct_heating_downshift(
+        frequency, previous, requested, slewed, {hp1_level, hp2_level}, [&] {
+#if OQ_TOPOLOGY_DUO
+          const uint64_t now = oq_sources::monotonic_ms();
+          const bool defrost = oq_defrost::duo_staging_observation(id(hp1_is_online), oq_sources::hp1.status_2108,
+                                                                   oq_sources::hp1.defrost, now)
+                                   .active ||
+                               oq_defrost::duo_staging_observation(id(hp2_is_online), oq_sources::hp2.status_2108,
+                                                                   oq_sources::hp2.defrost, now)
+                                   .active;
+#else
+          const bool defrost = id(hp1_4_way_valve).state || id(hp1_defrost).state;
+#endif
+          // A fallback supply target is insufficient evidence to bypass the hold.
+          return oq_water_performance::capture(frequency, NAN, defrost);
+        });
+    hp1_level = corrected[0];
+    hp2_level = corrected[1];
   }
 
   // Heating support for an external unit (a heating Chill): while the house strategy asks
