@@ -11,6 +11,12 @@ inline constexpr uint64_t kMaximumSampleGapMs = 15000;
 
 inline bool positive(float value) { return std::isfinite(value) && value > 0.0f; }
 
+inline bool comparison_mode_allowed(int mode, bool boiler_only_requested, bool boiler_only_active,
+                                    bool manual_boiler_selected) {
+  return mode == 2 || mode == 3 ||
+         (!manual_boiler_selected && ((mode == 1 && boiler_only_requested) || (mode == 4 && boiler_only_active)));
+}
+
 inline float feasible_cop(float requested_w, float heat_w, float electrical_w) {
   if (!positive(requested_w) || !positive(heat_w) || !positive(electrical_w) ||
       std::fabs(heat_w - requested_w) > std::max(150.0f, 0.05f * requested_w))

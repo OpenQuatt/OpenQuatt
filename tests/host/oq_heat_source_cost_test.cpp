@@ -172,6 +172,44 @@ static void test_flame_does_not_take_priority_over_handover_guards() {
   assert(!stop_timed_out.tick());
 }
 
+static void test_fresh_comparison_during_boiler_preflow() {
+  constexpr bool auto_request = true;
+  assert(comparison_mode_allowed(2, false, false, false));
+  assert(comparison_mode_allowed(3, false, false, false));
+  assert(!comparison_mode_allowed(1, false, false, false));
+  assert(!comparison_mode_allowed(1, true, false, true));
+  assert(!comparison_mode_allowed(4, true, false, false));
+  assert(!comparison_mode_allowed(4, true, true, true));
+  assert(!comparison_mode_allowed(98, true, false, false));
+
+  for (const bool fresh_model_inputs : {true, false}) {
+    Replay run;
+    run.timing = {60000, 120000, 660000, 120000, 360000};
+    run.request_boiler();
+    const auto handover_start = run.sample.now_ms;
+    const auto update_model = [&](int mode, bool inputs_valid) {
+      const auto elapsed = run.sample.now_ms - handover_start;
+      if (elapsed % 60000 != 0) return;
+      const bool can_compare = comparison_mode_allowed(mode, auto_request, run.sample.boiler_only_active, false);
+      const float cop = can_compare && inputs_valid ? feasible_cop(2300, 2300, 500) : NAN;
+      run.sample.preference = preference({1.15f, 1.15f}, {1.30f, 1.30f}, cop);
+    };
+
+    while (run.sample.now_ms - handover_start < 350000) {
+      // The compressor can run out its minimum time before it reports a stop.
+      // Once stopped, its minimum-off time can temporarily prevent a new estimate.
+      update_model(1, fresh_model_inputs && run.sample.now_ms - handover_start <= 300000);
+      assert(run.tick());
+    }
+    run.accept_stop();
+    assert(run.tick() == fresh_model_inputs);
+    if (fresh_model_inputs)
+      run.establish_boiler();
+    else
+      assert(run.selector.phase() == Phase::NORMAL);
+  }
+}
+
 static void test_input_and_safety_loss() {
   for (const bool input_is_cop : {false, true}) {
     Replay run;
@@ -413,6 +451,7 @@ int main() {
   test_late_price_reversal_waits_for_confirmed_heat_then_residence();
   test_flame_and_new_quarter_in_same_cycle();
   test_flame_does_not_take_priority_over_handover_guards();
+  test_fresh_comparison_during_boiler_preflow();
   test_input_and_safety_loss();
   test_handover_timeout_and_price_revision();
   test_estimated_tariff_price_replay();

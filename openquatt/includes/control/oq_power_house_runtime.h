@@ -532,12 +532,12 @@ class Runtime {
         !oq_power_house_run_extension::water_floor_allowed(id(oq_water_temp_limit_factor)) && std::isfinite(room_c) &&
         std::isfinite(run_ext_decision.comfort_stop_c) && room_c < run_ext_decision.comfort_stop_c)
       this->run_ext_blocked_ = true;
+    const bool boiler_only_requested = oq_boiler_only_runtime::requested(now_ms);
     const float effective_requested_w =
-        oq_boiler_only_runtime::requested(now_ms)
-            ? oq_power_house_run_extension::apply_to_boiler_request(
-                  run_ext_decision, base_requested_w, demand.valid && room_inputs_valid && heating_allowed, room_c,
-                  setpoint_c)
-            : oq_power_house_run_extension::apply_to_request(run_ext_decision, base_requested_w);
+        boiler_only_requested ? oq_power_house_run_extension::apply_to_boiler_request(
+                                    run_ext_decision, base_requested_w,
+                                    demand.valid && room_inputs_valid && heating_allowed, room_c, setpoint_c)
+                              : oq_power_house_run_extension::apply_to_request(run_ext_decision, base_requested_w);
     this->run_ext_effective_w_ = effective_requested_w;
     requested_w = effective_requested_w;
     id(oq_phouse_req_w) = requested_w;
@@ -690,16 +690,18 @@ class Runtime {
         dispatch_input, dispatch_tuning, run_ext_decision.floor_active ? 0.0f : recovery_w, request_limit_w, dispatch);
     if (this->defrost_recovery_extra_w_ > 0.0f) this->defrost_recovery_.recovery_requested = true;
     float model_cop = NAN;
-    const int mode = id(oq_control_mode_code);
-    const bool estimating_for_boiler = mode == 4 && id(oq_boiler_only_active) && !id(oq_boiler_only_enabled).state;
-    if (id(oq_electricity_tariffs_enabled).state && (mode == 2 || mode == 3 || estimating_for_boiler) &&
-        dispatch.output_valid && dispatch_input.performance_valid && !warming && !protection_hold &&
-        water_guard_clear && heating_allowed && demand.valid && room_inputs_valid && !any_resume_pending &&
-        !id(oq_cold_start_hp_blocked) && !id(oq_runtime_polling_paused).state && !id(oq_lowflow_fault_active) &&
-        !oq_manual_hp::owns_control() && !id(oq_outside_temp_selected_hold_active) && !hp1_defrost_active &&
-        !hp2_defrost_active && !hp1_valve_defrost && !hp2_valve_defrost && !hp1_oil_return && !hp2_oil_return &&
-        !hp1_candidate.link_suspect && !hp2_candidate.link_suspect && !id(oq_cold_start_pending) &&
-        !id(oq_defrost_assist_active) && !id(oq_cold_start_assist_active)) {
+    // A tariff handover uses CM1 to stop the compressors. Continue to compare
+    // prices with a freshly computed model while the usual inputs remain valid.
+    const bool comparison_allowed = oq_heat_source_cost::comparison_mode_allowed(
+        id(oq_control_mode_code), boiler_only_requested, id(oq_boiler_only_active), id(oq_boiler_only_enabled).state);
+    if (id(oq_electricity_tariffs_enabled).state && comparison_allowed && dispatch.output_valid &&
+        dispatch_input.performance_valid && !warming && !protection_hold && water_guard_clear && heating_allowed &&
+        demand.valid && room_inputs_valid && !any_resume_pending && !id(oq_cold_start_hp_blocked) &&
+        !id(oq_runtime_polling_paused).state && !id(oq_lowflow_fault_active) && !oq_manual_hp::owns_control() &&
+        !id(oq_outside_temp_selected_hold_active) && !hp1_defrost_active && !hp2_defrost_active && !hp1_valve_defrost &&
+        !hp2_valve_defrost && !hp1_oil_return && !hp2_oil_return && !hp1_candidate.link_suspect &&
+        !hp2_candidate.link_suspect && !id(oq_cold_start_pending) && !id(oq_defrost_assist_active) &&
+        !id(oq_cold_start_assist_active)) {
       const auto predicted = oq_power_house_dispatch::make_candidate(
           dispatch_input, dispatch_tuning, dispatch.hp1_level, dispatch.hp2_level, house_requested_w);
       if (predicted.valid && predicted.over_soft_w == 0.0f)
