@@ -349,7 +349,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       ...LEARNING_STORAGE_KEYS,
       "debugLevel",
     ],
-    backup: [],
+    backup: ["lifetimeEnergyHistoryEnabled"],
     sharing: [
       "setupComplete",
       "usageTelemetryEnabled",
@@ -835,12 +835,13 @@ import { fetchWithTimeout } from "./browser-utils.js";
     return chunks;
   }
 
-  export async function fetchBulkEntityChunk(chunk, timeoutMs = getEntityRequestTimeoutMs()) {
+  export async function fetchBulkEntityChunk(chunk, timeoutMs = getEntityRequestTimeoutMs(), signal) {
     const fetchOptions = {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: chunk.body,
+      signal,
     };
 
     return fetchWithTimeout(
@@ -1099,6 +1100,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
   }
 
   export async function refreshEntities(keys, detail = "state", options = {}) {
+    const { signal } = options;
+    if (signal?.aborted) throw signal.reason;
     const now = Date.now();
     const canUpdateControlError = controlErrorGuard();
     const writeRevision = entityWriteRevision;
@@ -1143,10 +1146,12 @@ import { fetchWithTimeout } from "./browser-utils.js";
     const chunkConcurrency = Math.max(1, Math.min(concurrency, ENTITY_REFRESH_CONCURRENCY));
     const results = [];
     for (let index = 0; index < chunks.length; index += chunkConcurrency) {
+      if (signal?.aborted) throw signal.reason;
       const batch = chunks.slice(index, index + chunkConcurrency);
       const batchResults = await Promise.allSettled(
-        batch.map(async (chunk) => ({ chunk, payload: await fetchBulkEntityChunk(chunk) }))
+        batch.map(async (chunk) => ({ chunk, payload: await fetchBulkEntityChunk(chunk, undefined, signal) }))
       );
+      if (signal?.aborted) throw signal.reason;
       results.push(...batchResults);
     }
 
@@ -1221,9 +1226,9 @@ import { fetchWithTimeout } from "./browser-utils.js";
     syncInstallationMonitoringDetailsState(getInstallationMonitoringModel());
     if (firstError) {
       noteEntityRefreshFailure(firstError);
-      if (canUpdateControlError()) {
-        state.controlError = state.deviceReconnectMode ? "" : t("entitySync.refreshIncomplete", { error: firstError });
-      }
+      const message = t("entitySync.refreshIncomplete", { error: firstError });
+      if (canUpdateControlError()) state.controlError = state.deviceReconnectMode ? "" : message;
+      if (options.requireComplete) throw new Error(message);
     } else {
       if (!state.busyAction) noteEntityRefreshSuccess();
       if (canUpdateControlError()) state.controlError = "";

@@ -217,14 +217,14 @@ class OpenQuattWebAuthRequestHandler : public AsyncWebHandler {
   OpenQuattWebAuth* parent_;
 };
 
-bool OpenQuattWebAuth::request_allows_write(AsyncWebServerRequest* request) const {
+bool OpenQuattWebAuth::request_allows_write(AsyncWebServerRequest* request, bool csrf_in_header) const {
   const auto host = request->get_header("Host");
   if (!host.has_value() || host->empty()) return false;
   const auto origin = request->get_header("Origin");
   if (origin.has_value() && !header_matches_host_(origin.value(), host.value())) return false;
   const auto referer = request->get_header("Referer");
   if (referer.has_value() && !header_matches_host_(referer.value(), host.value())) return false;
-  const auto token = request->arg("csrf_token");
+  const auto token = csrf_in_header ? request->get_header("X-OpenQuatt-CSRF").value_or("") : request->arg("csrf_token");
   return !token.empty() && token == this->get_csrf_token();
 }
 

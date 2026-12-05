@@ -1,7 +1,24 @@
+import { fetchWithTimeout } from "./browser-utils.js";
 import { ENTITY_DEFS } from "./config.js";
 import { buildEntityPath } from "./domain-helpers.js";
 import { normalizeDateTimeValue, normalizeNumber, normalizeTimeValue } from "./entity-store.js";
 import { t } from "../i18n/index.js";
+
+async function writeBackupEntity(path) {
+  const response = await fetchWithTimeout(path, { method: "POST" }, 8000, t("installationBackup.writeUnconfirmed"),
+    null, { timerHost: globalThis });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+}
+
+function readBackupEntity(entity) {
+  return fetchWithTimeout(buildEntityPath(entity.domain, entity.name), {
+    cache: "no-store",
+    headers: { "Cache-Control": "no-store" },
+  }, 8000, t("installationBackup.writeUnconfirmed"), (response) => {
+    if (!response.ok) throw new Error(t("entityBackup.verifyHttp", { status: response.status }));
+    return response.json();
+  }, { timerHost: globalThis });
+}
 
 export async function setEntityBackupValue(key, value) {
   const entity = ENTITY_DEFS[key];
@@ -11,25 +28,13 @@ export async function setEntityBackupValue(key, value) {
 
   if (entity.domain === "select") {
     const option = String(value || "").trim();
-    const response = await fetch(
-      `${buildEntityPath(entity.domain, entity.name, "set")}?option=${encodeURIComponent(option)}`,
-      { method: "POST" }
-    );
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
+    await writeBackupEntity(`${buildEntityPath(entity.domain, entity.name, "set")}?option=${encodeURIComponent(option)}`);
     return option;
   }
 
   if (entity.domain === "number") {
     const normalized = normalizeNumber(key, value);
-    const response = await fetch(
-      `${buildEntityPath(entity.domain, entity.name, "set")}?value=${encodeURIComponent(normalized)}`,
-      { method: "POST" }
-    );
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
+    await writeBackupEntity(`${buildEntityPath(entity.domain, entity.name, "set")}?value=${encodeURIComponent(normalized)}`);
     return normalized;
   }
 
@@ -38,37 +43,19 @@ export async function setEntityBackupValue(key, value) {
     if (!normalized) {
       throw new Error(t("entityBackup.timeExpected", { name: entity.name }));
     }
-    const response = await fetch(
-      `${buildEntityPath(entity.domain, entity.name, "set")}?value=${encodeURIComponent(normalized)}`,
-      { method: "POST" }
-    );
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
+    await writeBackupEntity(`${buildEntityPath(entity.domain, entity.name, "set")}?value=${encodeURIComponent(normalized)}`);
     return normalized;
   }
 
   if (entity.domain === "datetime") {
     const normalized = normalizeDateTimeValue(value);
-    const response = await fetch(
-      `${buildEntityPath(entity.domain, entity.name, "set")}?value=${encodeURIComponent(normalized)}`,
-      { method: "POST" }
-    );
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
+    await writeBackupEntity(`${buildEntityPath(entity.domain, entity.name, "set")}?value=${encodeURIComponent(normalized)}`);
     return normalized;
   }
 
   if (entity.domain === "text") {
     const normalized = String(value || "").trim();
-    const response = await fetch(
-      `${buildEntityPath(entity.domain, entity.name, "set")}?value=${encodeURIComponent(normalized)}`,
-      { method: "POST" }
-    );
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
+    await writeBackupEntity(`${buildEntityPath(entity.domain, entity.name, "set")}?value=${encodeURIComponent(normalized)}`);
     return normalized;
   }
 
@@ -78,10 +65,7 @@ export async function setEntityBackupValue(key, value) {
     }
     const enabled = Boolean(value);
     const action = enabled ? "turn_on" : "turn_off";
-    const response = await fetch(buildEntityPath(entity.domain, entity.name, action), { method: "POST" });
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
+    await writeBackupEntity(buildEntityPath(entity.domain, entity.name, action));
     return enabled;
   }
 
@@ -109,14 +93,7 @@ export async function verifyEntityBackupValue(key, expected, normalize = (value)
   }
   const normalizedExpected = normalize(expected);
 
-  const response = await fetch(buildEntityPath(entity.domain, entity.name), {
-    cache: "no-store",
-    headers: { "Cache-Control": "no-store" },
-  });
-  if (!response.ok) {
-    throw new Error(t("entityBackup.verifyHttp", { status: response.status }));
-  }
-  const payload = await response.json();
+  const payload = await readBackupEntity(entity);
   const actual = normalize(payload?.value ?? payload?.state);
   if (!actual || !normalizedExpected) {
     throw new Error(t("entityBackup.invalidStatus", { name: entity.name }));
@@ -132,14 +109,8 @@ export async function verifyEntityBackupSwitchState(key, expected) {
     throw new Error(t("entityBackup.unknownSwitch", { key }));
   }
 
-  const response = await fetch(buildEntityPath(entity.domain, entity.name), {
-    cache: "no-store",
-    headers: { "Cache-Control": "no-store" },
-  });
-  if (!response.ok) {
-    throw new Error(t("entityBackup.verifyHttp", { status: response.status }));
-  }
-  const actual = getEntityBackupSwitchState(await response.json());
+  const payload = await readBackupEntity(entity);
+  const actual = getEntityBackupSwitchState(payload);
   if (actual === null) {
     throw new Error(t("entityBackup.invalidStatus", { name: entity.name }));
   }

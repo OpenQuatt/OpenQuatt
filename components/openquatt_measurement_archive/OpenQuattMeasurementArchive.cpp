@@ -57,7 +57,8 @@ void MeasurementArchive::setup() {
   }
   auto& state = state_[0];
   const uint32_t boot = esp_random();
-  state.contexts.open(*this, state.scratch);
+  backup_revision_ = boot ? boot : 1U;
+  state.contexts.open(*this, state.context_scratch, state.scratch);
   state.healthy = state.measurements.open(*this, state.measurement_index, state.scratch, boot) &&
                   state.weather.open(*this, state.weather_index, state.scratch, boot);
   state.solar_opened = state.healthy && state.solar.open(*this, state.solar_index, state.scratch, boot);
@@ -81,18 +82,26 @@ void MeasurementArchive::setup() {
     publish_(orphaned_ ? "archive_unlinked" : "storage_error");
     return;
   }
-  index_ready_ = state.healthy;
-  if (index_ready_ && loaded == ESP_ERR_NVS_NOT_FOUND) {
+  if (state.healthy && loaded == ESP_ERR_NVS_NOT_FOUND) {
     // A new archive starts recording only after its setting is durable.
     preference_error_ = !save_enabled(true);
     stored = preference_error_ ? 0 : 1;
   }
-  enabled_ = stored_enabled_ = index_ready_ && !preference_error_ && stored == 1;
+  archive_preference_blocked_.store(preference_error_);
+  enabled_ = stored_enabled_ = state.healthy && !preference_error_ && stored == 1;
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    index_ready_ = state.healthy;
+  }
   enabled_switch_->publish_state(enabled_);
   publish_(!state.healthy ? "storage_error" : enabled_ ? "waiting" : "off");
 }
 void MeasurementArchive::set_enabled(bool enabled) {
   if (!index_ready_ || (enabled && !healthy()) || (enabled == stored_enabled_ && !preference_error_)) return;
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    archive_preference_blocked_.store(true);
+  }
   // Apply off in RAM even when the flash preference cannot be written.
   enabled_ = false;
   if (state_) {
@@ -101,10 +110,20 @@ void MeasurementArchive::set_enabled(bool enabled) {
   }
   preference_error_ = !save_enabled(enabled);
   if (!preference_error_) stored_enabled_ = enabled;
+  archive_preference_blocked_.store(preference_error_);
   enabled_ = enabled && !preference_error_;
   publish_(healthy() ? (enabled_ ? "waiting" : "off") : "storage_error");
   // Keep the confirmed switch position on failure so the user can retry.
   enabled_switch_->publish_state(stored_enabled_);
+}
+
+void MeasurementArchive::loop() {
+  if (!restored_rows_.exchange(false) || !index_ready_) return;
+  if (!enabled_) {
+    publish_("off");
+  } else {
+    publish_(state_[0].source_unregistered ? "recording_unregistered" : "recording");
+  }
 }
 
 void MeasurementArchive::publish_(const char* code) {
@@ -146,8 +165,10 @@ bool MeasurementArchive::write(uint32_t offset, const void* data, size_t size) {
          esp_partition_write(partition_, offset, data, size) == ESP_OK;
 }
 bool MeasurementArchive::erase(uint32_t offset) {
-  return partition_ && offset >= kOffset && offset % kSectorBytes == 0 && offset <= kEndOffset - kSectorBytes &&
-         esp_partition_erase_range(partition_, offset, kSectorBytes) == ESP_OK;
+  if (!partition_ || offset < kOffset || offset % kSectorBytes != 0 || offset > kEndOffset - kSectorBytes) return false;
+  // Monotone appends can be trimmed to the manifest. An erase can alter rows the manifest already counted.
+  invalidate_backup_snapshot_();
+  return esp_partition_erase_range(partition_, offset, kSectorBytes) == ESP_OK;
 }
 
 uint64_t MeasurementArchive::live_contexts_() const {
@@ -175,6 +196,8 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     const bool registered = context_id != kUnregisteredContext;
     if (registered) state.context = context_id;
     if (state.new_session) row.flags |= NEW_SESSION;
+    // An import can advance the archive between the clock check and this write.
+    if (row.epoch <= state.measurements.last_epoch()) return true;
     const bool saved = state.measurements.append(row, context_id);
     if (saved) {
       state.new_session = false;
@@ -194,7 +217,12 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     publish_(state.healthy ? "waiting_sources" : "storage_error");
     return;
   }
-  if (!input.epoch_s || input.epoch_s <= state.measurements.last_epoch()) {
+  bool clock_forward;
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    clock_forward = input.epoch_s > state.measurements.last_epoch();
+  }
+  if (!clock_forward) {
     state.collector.reset();
     state.new_session = true;
     publish_("waiting_clock");
@@ -246,7 +274,10 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     std::memcpy(state.context_bytes, &route, sizeof(route));
     std::memcpy(state.context_bytes + sizeof(route), context.bytes, context.size);
     state.context_size = size;
-    state.context = 0;  // Bind a flash slot only when this context has a record.
+    {
+      const std::lock_guard<std::mutex> guard(index_mutex_);
+      state.context = 0;  // Bind a flash slot only when this context has a record.
+    }
     state.flow_generation = flow_generation;
     state.source_revision = context.context_revision;
     state.new_session = true;
@@ -325,6 +356,10 @@ void MeasurementArchive::weather(const oq_weather::Series& series) {
   bool solar_write_failed = false;
   {
     const std::lock_guard<std::mutex> guard(index_mutex_);
+    if (row.epoch <= state.weather.last_epoch()) {
+      state.last_weather_epoch = state.weather.last_epoch();
+      return;
+    }
     const auto context_id = state.contexts.bind(&context, sizeof(context), live_contexts_());
     state.healthy = context_id && state.weather.append(row, context_id);
     if (state.healthy) {

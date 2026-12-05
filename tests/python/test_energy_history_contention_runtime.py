@@ -23,7 +23,7 @@ class EnergyHistoryContentionRuntimeTest(unittest.TestCase):
             "observe_daily_date_", "capture_day_totals", "apply_sample_locked_",
             "clear_history", "clear_hour_records_", "pack_values_", "record_has_values_", "encode_kwh_", "delta_values_",
             "add_wh_", "delta_wh_", "capture_hour_delta_", "restore_current_day_hours_",
-            "import_history_records", "parse_import_csrf_token", "clear_history_locked_", "write_record_", "read_record_", "record_valid_",
+            "inspect_import_target_", "verify_import_write_", "import_history_records", "parse_import_csrf_token", "clear_history_locked_", "write_record_", "read_record_", "record_valid_",
             "scan_archive_", "fnv1a_hash_", "record_crc_", "date_key_valid_", "date_bitmap_index_",
             "date_bitmap_get_", "date_bitmap_set_", "split_import_fields_", "parse_import_uint32_",
         )
