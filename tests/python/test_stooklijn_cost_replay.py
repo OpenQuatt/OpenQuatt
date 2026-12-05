@@ -216,7 +216,7 @@ class StooklijnCostReplayTest(unittest.TestCase):
             self.assertEqual(report[case]["status"], "tariff_not_current")
             self.assertEqual(report[case]["lower_cost_source"], "-")
 
-    def test_tariff_band_is_preserved_and_point_only_estimate_is_withheld(self):
+    def test_tariff_band_is_preserved_and_unknown_tax_is_withheld(self):
         rates = {"source": "dynamic", "electricity_eur_kwh": "0.156324",
                  "price_epoch": str(QUARTER), "contract_extras_eur_kwh": "0", "gas_eur_m3": "0.64167"}
         bounded = self.one_case("a7w35", rates=rates, relative_cost_error="0.03")
@@ -226,11 +226,14 @@ class StooklijnCostReplayTest(unittest.TestCase):
         fixed = self.one_case("a7w35", rates={"gas_eur_m3": "0.64167"}, relative_cost_error="0.03")
         self.assertEqual(fixed["lower_cost_source"], "heat_pump")
 
-        # The 2026 tax is known, but January predates the dated provider-fee sample.
-        unbounded = self.one_case("a7w35", rates={**rates, "price_epoch": "1767222000"},
-                                  evaluated_at_epoch="1767222000")
-        self.assertEqual(unbounded["status"], "unbounded_tariff")
-        self.assertEqual(unbounded["lower_cost_source"], "-")
+        # Both known tax years can use the shared supplier fee range.
+        for year_start in ("1767222000", "1798758000"):
+            row = self.one_case("a7w35", rates={**rates, "price_epoch": year_start}, evaluated_at_epoch=year_start)
+            self.assertLess(float(row["hp_cost_low"]), float(row["hp_cost_high"]))
+        unknown = self.one_case("a7w35", rates={**rates, "price_epoch": "1830294000"},
+                                evaluated_at_epoch="1830294000")
+        self.assertEqual(unknown["status"], "missing_tariff")
+        self.assertEqual(unknown["lower_cost_source"], "-")
 
     def test_duplicate_tariff_profile_is_rejected_without_output(self):
         with tempfile.TemporaryDirectory() as work:

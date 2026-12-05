@@ -84,15 +84,18 @@ void check_model_costs() {
 }
 
 void check_tariff_availability() {
-  const uint32_t quarter = tariffs::kPurchaseFeeSampleFrom;
+  const uint32_t quarter = tariffs::kStart2027;
   const auto dynamic = tariffs::resolve_dynamic(0.10f, quarter, 0.199f);
   assert(price_status(dynamic, quarter, false) == Status::READY);
   assert(price_status(dynamic, quarter - 1, false) == Status::STALE_PRICE);
   assert(price_status(dynamic, quarter + tariffs::kQuarterSeconds, true) == Status::STALE_PRICE);
   assert(price_status({}, quarter, false) == Status::MISSING_PRICE);
   assert(price_status({}, quarter, true) == Status::STALE_PRICE);
-  assert(price_status(tariffs::resolve_dynamic(0.1f, tariffs::kStart2026, 0), tariffs::kStart2026, false) ==
-         Status::UNBOUNDED_PRICE);
+  for (const auto start : {tariffs::kStart2026, tariffs::kStart2027}) {
+    assert(price_status(tariffs::resolve_dynamic(0.1f, start, 0), start, false) == Status::READY);
+  }
+  assert(price_status(tariffs::resolve_dynamic(0.1f, tariffs::kStart2028, 0), tariffs::kStart2028, false) ==
+         Status::MISSING_PRICE);
   const auto negative = tariffs::resolve_dynamic(-0.2f, quarter, 0.03f);
   assert(negative.eur_kwh < 0 && price_status(negative, quarter, false) == Status::READY);
   assert(compare(3500, 1000, 0, negative, 0.09, 0.10).hp_eur_per_kwh_heat < 0);
