@@ -315,7 +315,8 @@ uitleg over COP en de vergelijking met ketelwarmte openklappen.
 
 Op de Q-controller toont **Kostenadvies stooklijn** bij actieve stooklijnregeling
 de geschatte kosten van warmtepomp en gasgestookte cv-ketel per kWh afgegeven
-warmte. Het advies gebruikt het effectieve aanvoerdoel, ook als dat extern komt,
+warmte. De kaart gebruikt een vast gastarief en een ingebouwd stroomtarief.
+Het advies gebruikt het effectieve aanvoerdoel, ook als dat extern komt,
 en wacht op stabiele warmteafgifte en actuele meetwaarden. Bij ontbrekende of
 verouderde prijzen of COP-invoer staat er waarom er geen advies is. Als de
 kostenbanden overlappen, volgt geen voorkeur. De kaart geeft alleen advies.
@@ -397,7 +398,8 @@ stroomkostenhistorie gaten tonen.
 Kies bij de aanvullende warmtebron **Gas** als energiedrager als je een
 gasketel hebt. Met **Power House** en **Tarieven gebruiken** aan vergelijkt
 **Kostenadvies** de stroomprijs en de geschatte COP met je eigen gastarief.
-Bij OpenTherm kun je **Automatisch omschakelen op tarieven** aanzetten. Bij R1
+Een geldige actuele prijs van Home Assistant of de Lokale API kan hier ook
+meetellen. Bij OpenTherm kun je **Automatisch omschakelen op tarieven** aanzetten. Bij R1
 toont OpenQuatt alleen advies. Een eigen stroomtarief of contractopslag heeft
 voorrang. Bij een geschatte kwartierprijs wisselt de regeling alleen als het
 voordeel over de hele geldige prijsband groot genoeg is. Zonder geldige

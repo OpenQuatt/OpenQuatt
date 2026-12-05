@@ -4,6 +4,7 @@
 #include "../service/tasks/oq_manual_hp_logic.h"
 #include "../sources/oq_source_receipt_runtime.h"
 #include "../tariffs/oq_electricity_tariff_runtime.h"
+#include "../tariffs/oq_external_tariff_runtime.h"
 #include "oq_heat_source_cost_tariff_adapter.h"
 
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
@@ -14,6 +15,7 @@ namespace oq_heat_source_cost_runtime {
 
 namespace cost = oq_heat_source_cost;
 namespace tariffs = oq_electricity_tariffs;
+namespace external = oq_external_tariffs;
 
 struct Rates {
   cost::PurchasePrices prices;
@@ -33,8 +35,16 @@ inline Rates rates() {
   } else if (source == "Manual") {
     const float fixed = id(oq_electricity_fixed_tariff).state;
     electricity = cost::electricity_price(tariffs::resolve_fixed(fixed), fixed);
+  } else {
+    electricity = cost::external_price<cost::ElectricityPriceRange>(
+        external::runtime().current(external::Commodity::ELECTRICITY), external::selected_source(source));
   }
-  return {{electricity, cost::fixed_gas_price(id(oq_gas_fixed_tariff).state)}, epoch};
+  const auto gas_source = id(oq_gas_tariff_source).current_option();
+  const auto gas = gas_source == "Manual" ? cost::fixed_gas_price(id(oq_gas_fixed_tariff).state)
+                                          : cost::external_price<cost::GasPriceRange>(
+                                                external::runtime().current(external::Commodity::GAS),
+                                                external::selected_source(gas_source));
+  return {{electricity, gas}, epoch};
 }
 
 inline bool power_house() {
@@ -134,7 +144,11 @@ class Runtime {
     if (!gas_boiler_selected()) return "gas_boiler_required";
     if (!fresh) return "waiting_prediction";
     if (!id(oq_strategy_heat_request_active)) return "idle";
-    if (!gas.available_at(sample.epoch) || !cost::positive(gas.point)) return "configure_gas";
+    const bool gas_available = gas.available_at(sample.epoch);
+    if (!gas_available || !cost::positive(gas.point)) {
+      if (id(oq_gas_tariff_source).current_option() == "Manual") return "configure_gas";
+      return gas_available ? "invalid_gas_tariff" : "waiting_gas_tariff";
+    }
     if (!electricity.available_at(sample.epoch)) return "waiting_tariff";
     const bool estimated = electricity.estimated || gas.estimated;
     const bool advice_only = estimated && !usable_prices;

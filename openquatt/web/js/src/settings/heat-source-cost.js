@@ -13,6 +13,8 @@ const adviceLabels = {
   waiting_prediction: "heatSourceAdvice.states.waiting_prediction",
   idle: "heatSourceAdvice.states.idle",
   configure_gas: "heatSourceAdvice.states.configure_gas",
+  waiting_gas_tariff: "heatSourceAdvice.states.waiting_gas_tariff",
+  invalid_gas_tariff: "heatSourceAdvice.states.invalid_gas_tariff",
   waiting_tariff: "heatSourceAdvice.states.waiting_tariff",
   heat_pump: "heatSourceAdvice.states.heat_pump",
   boiler: "heatSourceAdvice.states.boiler",
@@ -33,6 +35,7 @@ export function heatSourceCostSettingsMode() {
 }
 
 function adviceLabel() {
+  if (!isEntityActive("electricityTariffsEnabled")) return t("heatSourceAdvice.states.disabled");
   const advice = getEntityValue("heatSourceAdvice");
   return t(Object.hasOwn(adviceLabels, advice) ? adviceLabels[advice] : "common.unknown");
 }

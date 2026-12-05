@@ -90,6 +90,12 @@ class Runtime {
       return reset_(Status::IDLE);
     if (!id(oq_boiler_history_fuel).has_state() || id(oq_boiler_history_fuel).current_option() != "Gas")
       return reset_(Status::NO_BOILER);
+    const auto electricity_source = id(oq_electricity_tariff_source).current_option();
+    if ((electricity_source != "Manual" && electricity_source != "Dynamic NL") ||
+        id(oq_gas_tariff_source).current_option() != "Manual") {
+      had_dynamic_price_ = false;
+      return reset_(Status::UNSUPPORTED_TARIFF);
+    }
     const auto connection = id(oq_boiler_connection).current_option();
     const bool opentherm = connection == "OpenTherm";
     if (!id(oq_aux_heat_source_present).state || !id(oq_boiler_connection).has_state() ||

@@ -10,6 +10,7 @@ const labels = {
   disabled: "stooklijnCost.disabled",
   no_boiler: "stooklijnCost.no_boiler",
   idle: "stooklijnCost.idle",
+  unsupported_tariff: "stooklijnCost.unsupported_tariff",
   missing_gas: "stooklijnCost.missing_gas",
   missing_price: "stooklijnCost.missing_price",
   stale_price: "stooklijnCost.stale_price",
@@ -58,7 +59,13 @@ function adviceContent(advice) {
 }
 
 function currentAdvice() {
-  return isEntityActive("electricityTariffsEnabled") ? readStooklijnCostAdvice(getEntityValue(KEY)) : { status: "disabled" };
+  if (!isEntityActive("electricityTariffsEnabled")) return { status: "disabled" };
+  const electricity = getEntityValue("electricityTariffSource");
+  const gas = getEntityValue("gasTariffSource");
+  if ((electricity && electricity !== "Manual" && electricity !== "Dynamic NL") || (gas && gas !== "Manual")) {
+    return { status: "unsupported_tariff" };
+  }
+  return readStooklijnCostAdvice(getEntityValue(KEY));
 }
 
 export function renderStooklijnCostAdvice() {

@@ -23,6 +23,7 @@ enum class Status : uint8_t {
   DISABLED,
   NO_BOILER,
   IDLE,
+  UNSUPPORTED_TARIFF,
   MISSING_GAS,
   MISSING_PRICE,
   STALE_PRICE,
@@ -45,6 +46,8 @@ inline const char* status_code(Status status) {
       return "no_boiler";
     case Status::IDLE:
       return "idle";
+    case Status::UNSUPPORTED_TARIFF:
+      return "unsupported_tariff";
     case Status::MISSING_GAS:
       return "missing_gas";
     case Status::MISSING_PRICE:

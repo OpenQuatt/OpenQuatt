@@ -393,6 +393,43 @@ static void test_independent_price_sources_and_latched_request() {
                                      stalled.timing.residence_ms));
 }
 
+static void test_selected_external_prices() {
+  namespace external = oq_external_tariffs;
+  using external::Source;
+  constexpr uint32_t first = 1764583200;
+  external::Channel power;
+  external::Channel gas;
+  power.select(Source::API, first);
+  gas.select(Source::HA, first);
+  assert(power.ingest(Source::API, {0.70, first, first + 120}, first, 0) == external::Ingest::ACCEPTED);
+  assert(gas.ingest(Source::HA, {1.20, first, first + 60}, first, 0) == external::Ingest::ACCEPTED);
+
+  const auto electricity = external_price<ElectricityPriceRange>(power.current(first, 0), Source::API);
+  const auto gas_quote = gas.current(first, 0);
+  const PurchasePrices mixed{electricity, fixed_gas_price(1.30f)};
+  assert(mixed.usable_for_control(first));
+  assert(preference(mixed.electricity.range, mixed.gas.range, 3.0f) == Preference::BOILER);
+
+  const PurchasePrices both{electricity, external_price<GasPriceRange>(gas_quote, Source::HA)};
+  assert(both.usable_for_control(first + 59));
+  assert(!both.usable_for_control(first + 60));
+  assert(!external_price<GasPriceRange>(gas_quote, Source::API).available_at(first));
+  assert(!external_price<GasPriceRange>(gas_quote, Source::NONE).available_at(first));
+  assert(!external_price<GasPriceRange>(gas.current(first + 59, 60000), Source::HA).available_at(first + 59));
+
+  assert(gas.ingest(Source::HA, {0.0, first + 60, first + 150}, first + 60, 60000) == external::Ingest::ACCEPTED);
+  const auto zero_gas = external_price<GasPriceRange>(gas.current(first + 60, 60000), Source::HA);
+  assert(zero_gas.available_at(first + 60));
+  const PurchasePrices zero_gas_rates{electricity, zero_gas};
+  assert(!zero_gas_rates.usable_for_control(first + 60));
+
+  assert(power.ingest(Source::API, {-0.03, first + 60, first + 150}, first + 60, 60000) == external::Ingest::ACCEPTED);
+  const auto renewed = external_price<ElectricityPriceRange>(power.current(first + 60, 60000), Source::API);
+  assert(renewed.identity == electricity.identity);
+  assert(preference(renewed.range, mixed.gas.range, 3.0f) == Preference::HEAT_PUMP);
+  assert(renewed.identity.source != static_cast<uint8_t>(tariffs::PriceSource::DYNAMIC_CONTRACT));
+}
+
 static void test_manual_owner_and_transport_boundary() {
   assert(automatic_ownership_allowed(false, true, true));
   assert(!automatic_ownership_allowed(false, true, false));  // Gas prices cannot control an electric boiler.
@@ -457,6 +494,7 @@ int main() {
   test_estimated_tariff_price_replay();
   test_tariff_validity_boundaries();
   test_independent_price_sources_and_latched_request();
+  test_selected_external_prices();
   test_manual_owner_and_transport_boundary();
   test_absolute_and_relative_savings();
 }

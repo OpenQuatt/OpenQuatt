@@ -54,8 +54,7 @@ test("the tariff view shows both heat prices on the curve, with no advice contro
 });
 
 test("displayed prices are cleared on stale or missing firmware inputs and on browser expiry", t => {
-  let now = epoch * 1000;
-  t.mock.method(Date, "now", () => now);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: epoch * 1000 });
   setLocale("nl");
   state.entities = {
     strategy: { value: STRATEGY_OPTION_CURVE },
@@ -68,8 +67,19 @@ test("displayed prices are cleared on stale or missing firmware inputs and on br
   const root = { querySelector: () => card };
   patchStooklijnCostAdvice(root);
   assert.equal(detail.hidden, false);
-  now += 12000;
+  for (const [source, external] of [["gasTariffSource", "Home Assistant"], ["electricityTariffSource", "API input"]]) {
+    state.entities[source] = { value: external };
+    patchStooklijnCostAdvice(root);
+    assert.match(label.textContent, /Stooklijnadvies vereist een vast gastarief/);
+    assert.equal(detail.textContent, "");
+    assert.equal(detail.hidden, true);
+    delete state.entities[source];
+  }
   patchStooklijnCostAdvice(root);
+  assert.equal(detail.hidden, false);
+  t.mock.timers.tick(11999);
+  assert.equal(detail.hidden, false);
+  t.mock.timers.tick(1);
   assert.equal(label.textContent, "Advies verlopen");
   assert.equal(detail.textContent, "");
   assert.equal(detail.hidden, true);

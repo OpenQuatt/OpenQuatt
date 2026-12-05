@@ -36,6 +36,7 @@ async function buildCompactFixture() {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
       state.entities = {
         strategy: { value: STRATEGY_OPTION_POWER_HOUSE },
+        electricityTariffsEnabled: { value: true },
         auxHeatSourcePresent: { value: true },
         boilerConnection: { value: "OpenTherm" },
         boilerHistoryFuel: { value: "Gas" },
@@ -156,7 +157,7 @@ test("compiled tariff controls show the labels and price basis in both locales",
   const { module } = await buildCompactFixture();
   for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
     const copy = catalogue.heatSourceAdvice;
-    for (const advice of ["estimated_equal", "advice_boiler", "boiler"]) {
+    for (const advice of ["estimated_equal", "advice_boiler", "boiler", "waiting_gas_tariff", "invalid_gas_tariff"]) {
       const html = module.readHeatSourceCostSettings(locale, advice);
       for (const label of [copy.confirmationTime, copy.minimumTime, copy.states[advice]]) {
         assert.ok(html.includes(label), label);

@@ -154,8 +154,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Live heat-pump stop status in Installation: +318 B raw / +54 B gzip versus bb47022e (Node 24.14.1).
     // Power House tariff switching: +4,332 B raw / +1,230 B gzip versus 9f31a386 (Node 24.14.1).
     // Read-only heating curve advice, both locales: +3,098 B raw / +1,022 B gzip versus 05f1d918 (Node 25.8.2).
-    raw: 1_669_023,
-    gzipBaselineCeiling: 479_657,
+    // Test PR with both advice modes and external sources on dev bfa0eaf1 (Node 24.14.1):
+    // 1,672,925 B raw / 483,441 B gzip. Set a migration ceiling for this combined bundle.
+    raw: 1_669_618,
+    gzipBaselineCeiling: 483_600,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

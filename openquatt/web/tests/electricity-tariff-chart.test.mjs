@@ -169,7 +169,7 @@ test("Power House tariff controls follow connection and strategy and show the pr
     strategy: { value: STRATEGY_OPTION_POWER_HOUSE },
     heatSourceAdvice: { value: "estimated_equal" },
   };
-  const section = { dataset: { oqTariffs: "dynamic|true|false|false", oqHeatSourceCost: "hidden" } };
+  const section = { dataset: { oqTariffs: "dynamic|true|false|legacy|false|false", oqHeatSourceCost: "hidden" } };
   assert.equal(tariffSettingsMatch({ querySelector: () => section }), true);
   assert.doesNotMatch(renderSettingsTariffSection(), /data-control-key="heatSourceOptimizationEnabled"/);
 
@@ -195,6 +195,10 @@ test("Power House tariff controls follow connection and strategy and show the pr
   state.entities.heatSourceAdvice.value = "boiler";
   patchHeatSourceCostAdvice({ querySelector: () => status });
   assert.match(status.textContent, /Eigen tarieven/);
+  state.entities.electricityTariffsEnabled.value = false;
+  patchHeatSourceCostAdvice({ querySelector: () => status });
+  assert.equal(status.textContent, "Zet Tarieven gebruiken aan");
+  state.entities.electricityTariffsEnabled.value = true;
 
   state.entities.boilerConnection.value = "OpenTherm";
   state.entities.boilerHistoryFuel.value = "Electric boiler";
