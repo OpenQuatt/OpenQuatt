@@ -135,6 +135,18 @@ De stooklijneditor toont de zes opgeslagen punten in één grafiek. De schuiven 
 Voor beide strategieën blijft belangrijk:
 
 - `Maximum water temperature`
+- **Doorlopen bij restwarmte na tapwater** staat standaard uit. In Power House
+  kan een draaiende warmtepomp op Heatpump Controller Q zo kort doorlopen bij
+  een aanvoerpiek door ketelrestwarmte. Voor beide keteltypen volgt OpenQuatt
+  de geselecteerde aanvoermeting. Bij OpenTherm moet de ketel ook melden dat
+  het tapwaterbedrijf voorbij is en de vlam uit is. PT1000, DS18B20, CIC en
+  Home Assistant kunnen de aanvoermeting leveren. De warmtepomp kan tijdens
+  de vrijgave doorlopen als de systeemaanvoer kort boven de ingestelde maximale
+  watertemperatuur komt.
+  De beveiliging bewaakt dan het water in de buitenunit en de harde aanvoergrens.
+  Schakel dit alleen in als je cv-circuit korte aanvoerpieken veilig verdraagt.
+  De controller bewaart de keuze bij een herstart. Een instellingenbackup neemt
+  de keuze niet mee naar een andere installatie.
 
 Voor koeling zijn vooral belangrijk:
 
