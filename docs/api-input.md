@@ -136,6 +136,8 @@ laat negatieve all-in stroomprijzen toe bij een voldoende lage beursprijs.
 `EUR-m3` is de eenheid voor gas, van 0 tot en met 25 €/m³. De bovengrenzen
 komen overeen met de grenzen van de vaste prijsvelden. Ze helpen invoer in
 bijvoorbeeld centen per eenheid te onderscheppen.
+Een gastarief van 0 kan worden doorgegeven en getoond. Voor kostenadvies en
+automatisch omschakelen is een positief gastarief vereist.
 
 Stuur de **marginale all-in afnameprijs**. Dat is het variabele bedrag voor één
 extra kWh stroom of m³ gas, inclusief leverancierstoeslag, energiebelasting en

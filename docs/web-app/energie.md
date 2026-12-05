@@ -127,6 +127,12 @@ ze terugzetten. Dagen met een ander opgeslagen keteltype en dagen met beide
 keteltypes in het importbestand worden overgeslagen. **Energiehistorie
 wissen** wist ook deze schattingen.
 
+Bij een overstap vanaf de eerste #1048-testfirmware blijven de energiegegevens
+en opgeslagen stroomkosten leesbaar. Die testversie bewaarde gasbedragen in
+dezelfde records. Het nieuwe ketelarchief neemt die eerdere gasbedragen en
+gasprijzen niet over. Gebruik **Historische prijzen toepassen** om op basis
+van de opgeslagen ketelwarmte opnieuw een gasschatting te maken.
+
 ## Verder
 
 - [Overzicht van de web-app](../web-app.md)

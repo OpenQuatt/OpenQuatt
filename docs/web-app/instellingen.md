@@ -410,6 +410,11 @@ OpenQuatt wacht standaard zeven minuten op aanhoudend prijsvoordeel. De minimumd
 
 **Alleen cv-ketel** heeft voorrang. Bij een beveiliging of wegvallende prijs- of COP-gegevens gaat de regeling terug naar normaal bedrijf. Kort ontbrekende COP-gegevens tijdens de overdracht krijgen een begrensde wachttijd. Na een herstart staat automatisch omschakelen uit.
 
+Automatische overname vereist een werkende verbinding met alle geconfigureerde
+warmtepompen. Als je een andere stroom- of gasbron kiest, vervalt een lopende
+automatische ketelaanvraag. Een nieuwe prijs van de al gekozen bron wordt
+volgens de ingestelde tijden beoordeeld.
+
 ### Koelen
 
 Hier staan de instellingen voor koeling en dauwpuntbeveiliging.

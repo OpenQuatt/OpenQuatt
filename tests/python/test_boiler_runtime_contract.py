@@ -16,6 +16,7 @@ DEFROST_ASSIST_LOGIC = (ROOT / "openquatt/includes/control/oq_boiler_defrost_ass
 SUPERVISORY_YAML = (ROOT / "openquatt/oq_supervisory_controlmode.yaml").read_text()
 SUPERVISORY_RUNTIME = (ROOT / "openquatt/includes/control/oq_supervisory_state_runtime.h").read_text()
 BOILER_ONLY_RUNTIME = (ROOT / "openquatt/includes/control/oq_boiler_only_runtime.h").read_text()
+TARIFF_ADVICE_YAML = (ROOT / "openquatt/oq_heat_source_advice.yaml").read_text()
 STRATEGY_YAML = (ROOT / "openquatt/oq_strategy_manager.yaml").read_text()
 SUBSTITUTIONS = (ROOT / "openquatt/oq_substitutions_common.yaml").read_text()
 
@@ -69,6 +70,13 @@ class BoilerRuntimeContractTest(unittest.TestCase):
                         SUPERVISORY_RUNTIME.index("id(oq_control_mode_code) = desired;"))
         self.assertIn("id(oq_boiler_command_strategy_code) == id(oq_strategy_active_code)", CONTROL_RUNTIME)
         self.assertIn("command.source == oq_boiler::COMMAND_SOURCE_BOILER_ONLY ? in.strategy : 0U", DISPATCH_RUNTIME)
+
+    def test_selecting_a_new_tariff_source_cancels_the_automatic_request(self) -> None:
+        selects = TARIFF_ADVICE_YAML.split("\nselect:\n", 1)[1].split("\nnumber:\n", 1)[0].split("- id: !extend ")[1:]
+        for source in ("oq_electricity_tariff_source", "oq_gas_tariff_source"):
+            block = next(block for block in selects if block.startswith(f"{source}\n"))
+            self.assertIn("on_value:", block)
+            self.assertIn("oq_heat_source_cost_runtime::runtime().cancel();", block)
 
     def test_q_only_otb_binding_is_guarded(self) -> None:
         self.assertIn("#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q", OTB_RUNTIME)
