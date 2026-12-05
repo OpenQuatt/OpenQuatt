@@ -13,6 +13,7 @@ import { render } from "../core/render-scheduler.js";
 import { formatDate, formatNumber, t } from "../i18n/index.js";
 import { replaceOuterHtmlIfSignatureChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
+import { parseEnergyCostRecords, renderEnergyCosts, sumEnergyCosts } from "./energy-costs.js";
 
   export function renderOverviewEnergyRow([labelKey, key]) {
     const derived = getDerivedEfficiencyValue(key);
@@ -1255,7 +1256,19 @@ import { renderStatCard } from "./stat-card.js";
     );
     const summary = getEnergyHistorySummary(summaryRecords);
     const showBoiler = shouldShowEnergyHistoryBoiler(summary);
-    return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView };
+    const costsByDay = parseEnergyCostRecords(state.energyHistoryRaw);
+    const costSummary = costsByDay.size
+      ? sumEnergyCosts(summaryRecords.map((record) => costsByDay.get(record.dateKey)))
+      : null;
+    const costBuckets = activeView === "day" || !costSummary ? [] : viewModel.buckets.map((bucket) => {
+      const bucketRecords = summaryRecords.filter((record) => {
+        if (activeView === "year") return record.year === bucket.year && record.month === bucket.month;
+        if (activeView === "all") return record.year === bucket.year;
+        return record.dateKey === bucket.dateKey;
+      });
+      return { label: bucket.label, ...sumEnergyCosts(bucketRecords.map((record) => costsByDay.get(record.dateKey))) };
+    });
+    return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView, costSummary, costBuckets };
   }
 
   export function getEnergyHistoryRenderSignature(model = getEnergyHistoryPanelModel()) {
@@ -1272,6 +1285,8 @@ import { renderStatCard } from "./stat-card.js";
       latestDate: model.records[model.records.length - 1]?.dateKey || 0,
       summary: model.summary,
       showBoiler: model.showBoiler,
+      costSummary: model.costSummary,
+      costBuckets: model.costBuckets,
     });
   }
 
@@ -1310,6 +1325,7 @@ import { renderStatCard } from "./stat-card.js";
           <div class="oq-energy-history-tooltip" aria-hidden="true"></div>
         </div>
         ${renderEnergyHistoryLegend(summary, model.showBoiler)}
+        ${renderEnergyCosts(model.costSummary, model.costBuckets)}
       </section>
     `;
   }
