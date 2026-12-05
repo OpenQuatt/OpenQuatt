@@ -120,6 +120,79 @@ Bij `Stooklijn-offset` vervalt de API-correctie na 15 minuten zonder nieuwe invo
 
 Bij `Warmtetoestemming` en `Koeltoestemming` telt API-invoer alleen mee als de waarde geldig is. Handmatige koeltoestemming blijft daarnaast een override.
 
+## Stroom- en gasprijzen
+
+Kies in **Instellingen → Tarieven en kosten** voor stroom en gas afzonderlijk
+**Home Assistant** of **Lokale API**. Zet voor externe stroomprijzen ook
+**Tarieven gebruiken** aan. Beide routes gebruiken hetzelfde prijsbericht.
+
+```text
+prijs,eenheid,verzonden_op,geldig_tot
+```
+
+Gebruik voor `prijs` een decimale punt en maximaal zes cijfers achter de punt.
+`EUR-kWh` is de eenheid voor stroom, van −10 tot en met 10 €/kWh. De ondergrens
+laat negatieve all-in stroomprijzen toe bij een voldoende lage beursprijs.
+`EUR-m3` is de eenheid voor gas, van 0 tot en met 25 €/m³. De bovengrenzen
+komen overeen met de grenzen van de vaste prijsvelden. Ze helpen invoer in
+bijvoorbeeld centen per eenheid te onderscheppen.
+Een gastarief van 0 kan worden doorgegeven en getoond. Voor kostenadvies en
+automatisch omschakelen is een positief gastarief vereist.
+
+Stuur de **marginale all-in afnameprijs**. Dat is het variabele bedrag voor één
+extra kWh stroom of m³ gas, inclusief leverancierstoeslag, energiebelasting en
+btw. OpenQuatt neemt het aangeleverde bedrag ongewijzigd over. Vaste
+maandbedragen en terugleverprijzen vallen buiten dit bericht.
+
+Controleer welke kosten de aangeleverde sensorwaarde bevat. De standaard
+EnergyZero-gassensor in Home Assistant levert bijvoorbeeld een marktprijs
+inclusief btw, maar zonder energiebelasting en inkoopkosten. Bereken in je eigen
+proxy de all-in prijs voor jouw contract voordat je die aan OpenQuatt stuurt.
+[EnergyZero-documentatie van Home Assistant](https://www.home-assistant.io/integrations/energyzero/#known-limitations).
+
+Gebruik gehele Unix-seconden (UTC) voor beide tijdstippen. Stuur per brandstof bij
+elke wijziging en bijvoorbeeld elke minuut een bericht met een nieuw
+`verzonden_op`. Kies als `geldig_tot` het vroegste van het werkelijke einde van
+het prijsinterval en 15 minuten na `verzonden_op`. De controller heeft een
+gesynchroniseerde klok nodig. Een verlopen of ouder bericht vernieuwt de prijs
+nooit. Een exacte herhaling van het actuele bericht verlengt de eindtijd niet.
+Stuur bij een weggevallen prijs `unavailable` om de actuele prijs direct in te
+trekken. Prijsberichten staan alleen in werkgeheugen. De bronkeuze blijft behouden
+bij een herstart en staat in de instellingenbackup.
+
+### Home Assistant
+
+Lever het volledige bericht als **state** van de proxy `sensor.openquatt_electricity_tariff`
+of `sensor.openquatt_gas_tariff` aan via de bestaande versleutelde ESPHome-koppeling.
+Een template of automatisering kan de state bij een wijziging en periodiek
+opnieuw opbouwen. Laat `geldig_tot` afhangen van de geldigheid bij de leverancier.
+De algemene HA-heartbeat verlengt de geldigheid van een prijsbericht niet.
+
+### Lokale API
+
+Gebruik een `POST` met lege body naar `/openquatt/tariffs/electricity` of
+`/openquatt/tariffs/gas`, met het prijsbericht als `quote`-parameter en de header
+`X-OpenQuatt-Tariff: 1`. Op deze routes is een ingestelde web-login verplicht.
+Onderstaand voorbeeld stuurt een stroomprijs voor maximaal één minuut. Gebruik
+in je automatisering de tijdsgrens die de prijsbron zelf opgeeft.
+
+```sh
+verzonden_op=$(date +%s)
+geldig_tot=$((verzonden_op + 60))
+curl --digest -u gebruikersnaam -X POST -H 'Content-Length: 0' \
+  -H 'X-OpenQuatt-Tariff: 1' \
+  "http://openquatt.local/openquatt/tariffs/electricity?quote=-0.035,EUR-kWh,${verzonden_op},${geldig_tot}"
+```
+
+| HTTP | Betekenis |
+|---|---|
+| `200` | Prijsbericht geaccepteerd, actuele prijs ingetrokken of een exacte herhaling ontvangen |
+| `400` | Ongeldig bericht of onjuiste verzoekvorm |
+| `401` | Geldige Digest-authenticatie met een ingestelde web-login vereist |
+| `403` | Vereiste header ontbreekt of de controller staat in herstelmodus |
+| `409` | Lokale API is niet de gekozen bron, of het bericht is verlopen, ouder of conflicteert met hetzelfde verzendtijdstip |
+| `503` | De controllerklok is nog niet gesynchroniseerd |
+
 ## Verder lezen
 
 - [MQTT inputbronnen](mqtt.md)

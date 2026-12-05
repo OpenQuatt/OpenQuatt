@@ -6,8 +6,9 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 
 | Wat wil je aanpassen? | Groep |
 | --- | --- |
-| Buitenunits, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
+| Buitenunits, alleen cv-ketel, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
 | Verwarmingsstrategie, comfort, stooklijn of huismodel | [Verwarmen](#verwarmen) |
+| Stroomtarief, kwartierprijzen en kostenhistorie | [Tarieven en kosten](#tarieven-en-kosten) |
 | Koelvenster, koelvraag of dauwpuntbeveiliging | [Koelen](#koelen) |
 | Een Quatt Chill koppelen en instellen | [Chill](#chill) |
 | Sensoren en externe invoer | [Bronnen / integraties](#bronnen-integraties) |
@@ -19,7 +20,7 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 
 Verander één instelling tegelijk en controleer het effect. Bij onverklaarbaar gedrag begin je bij [Problemen oplossen](../problemen-oplossen.md).
 
-Een wijziging wordt direct opgeslagen. Daarna toont een melding de oude en de nieuwe waarde, met de knop **Ongedaan maken** om de vorige waarde terug te zetten en **Bekijk in logboek** voor het [wijzigingslogboek](#wijzigingen). Meldingen stapelen tot drie. Houd de muis op de stapel om ze onder elkaar te zien; elke melding sluit je los met het kruisje. Wijzigingen op **Leren** krijgen dezelfde meldingen. Op een touchscreen verschuift een schuifregelaar alleen als je het bolletje versleept; een tik op de baan tijdens het scrollen verandert niets.
+De web-app past wijzigingen direct toe. Daarna toont een melding de oude en de nieuwe waarde, met de knop **Ongedaan maken** om de vorige waarde terug te zetten en **Bekijk in logboek** voor het [wijzigingslogboek](#wijzigingen). Meldingen stapelen tot drie. Houd de muis op de stapel om ze onder elkaar te zien; elke melding sluit je los met het kruisje. Wijzigingen op **Leren** krijgen dezelfde meldingen. Op een touchscreen verschuift een schuifregelaar alleen als je het bolletje versleept; een tik op de baan tijdens het scrollen verandert niets.
 
 ### Installatie
 
@@ -40,6 +41,14 @@ Bij **Stille uren** kies je voor **Uit**, **Aan** (altijd actief) of **Schema** 
 Onder de frequentiesliders zie je voor verwarmen en koelen de hoogste stand binnen de ingestelde Hz-limiet. De schuif voor stille uren toont ook de limiet van de buitenunit als OpenQuatt die kan afleiden uit de firmwareversie en de frequentietabel. De getoonde stand houdt rekening met beide limieten. Bij een Duo verschijnen de buitenunits apart als hun tabellen of limieten verschillen.
 
 Bij **Quatt Hybrid-versie** staat de ingestelde generatie boven de uitgelezen generatie en firmwareversie per buitenunit. Via **Aanpassen** kun je de buitenunits opnieuw laten detecteren.
+
+#### Alleen cv-ketel
+
+Bij een Duo met een aangesloten cv-ketel staan **Warmtepompen in bedrijf** en **Alleen cv-ketel** op de kaart **Warmtepomp en cv-ketel**. De warmtepompkeuze blijft opgeslagen en geldt weer zodra je **Alleen cv-ketel** uitzet. Bij een Single verschijnt alleen **Alleen cv-ketel** onder **Quatt Hybrid-versie**.
+
+De ketel volgt de warmtevraag van **Power House** of het aanvoerdoel van de **Stooklijn**. **Alleen cv-ketel** staat standaard uit. OpenQuatt bewaart de ingestelde stand bij een strategiewissel en na een herstart. OpenQuatt wacht tot het ontdooien is afgelopen en alle geconfigureerde buitenunits stilstand melden. Ook bij enkelvoudig Duo-bedrijf is bevestiging van beide units nodig. Tijdens tapwaterbedrijf via OpenTherm vervalt de vraag voor ruimteverwarming tijdelijk.
+
+OpenQuatt bewaakt de flow en aanvoertemperatuur tijdens het verwarmen. Voor een relaisgestuurde ketel moet de lokale aanvoersensor achter de ketel meten. Na een herstart beoordeelt de regeling warmtevraag, stilstand, flow en temperatuur opnieuw voordat ze de ketel vrijgeeft. Zet de keuze uit om de normale regeling te hervatten. OpenQuatt trekt eerst de ketelvraag in en past de gebruikelijke beveiligingen voor de warmtepompstart toe.
 
 #### Elektrische ingangsgrens
 
@@ -268,6 +277,143 @@ De stooklijn gebruikt een gefilterde buitentemperatuur, die tijdelijk kan afwijk
 van de actuele buitenmeting.
 
 Volg de dagmeting en het woningmodel op de pagina [Leren](leren.md).
+
+### Tarieven en kosten
+
+Zet bovenaan **Tarieven gebruiken** aan voor de kostenregistratie met je eigen
+tarief en voor kostenadvies als je firmware dat ondersteunt. **Automatisch
+omschakelen op tarieven** stel je apart in. Kies daarna onder **Stroom** het
+soort stroomtarief. Vul bij
+**Vast** de prijs per kWh inclusief energiebelasting, leveranciersopslag en btw
+in. Laat de waarde op 0 staan als je je vaste tarief nog niet weet.
+
+Bij **Dynamisch (Nederland)** haalt de controller Nederlandse day-aheadprijzen op
+bij [Energy-Charts.info](https://api.energy-charts.info/). Met **Tarieven gebruiken**
+uit vraagt het geopende paneel eenmalig de kale **Beursprijs** op. De prijs is vóór
+energiebelasting, leveranciersopslag en btw. De controller kan een eerder opgehaald
+prijsvenster uit zijn tijdelijke cache tonen. Zet **Tarieven gebruiken** aan voor de
+all-in prijs en kostenregistratie bij een eigen tarief. Zolang de schakelaar uit
+staat kun je de tarieven bewerken en de kale beursprijs bekijken. Die beursprijs
+blijft buiten de kostenregistratie en het kostenadvies.
+
+De grafiek toont **Vandaag**
+van middernacht tot middernacht in Nederlandse tijd. Met **›** open je **Morgen**
+zodra er kwartierprijzen voor die dag zijn opgehaald. Beide dagen delen hetzelfde
+prijsbereik en kleurenverloop. Eerdere kwartieren van vandaag zijn gedempt en de
+markering **Nu** wijst het huidige kwartier aan.
+
+Elk staafje geeft één kwartier weer, ook op dagen met 23 of 25 uur. Een negatieve
+prijs staat onder de nullijn. Nul krijgt een streepje op de nullijn. Een
+kwartier zonder prijs blijft leeg. Beweeg over de grafiek of tik op een kwartier
+om de tijd en prijs te lezen. Via Tab krijgt de grafiek focus. De pijlen kiezen
+het vorige of volgende kwartier en Home en End gaan naar het begin of einde van
+de dag.
+
+De blokken **Stroom** en **Gas** tonen de instellingen en, als de tarieven aan
+staan, de beschikbare prijs. Onder de grafiek bij **Kostenadvies** kun je de
+uitleg over COP en de vergelijking met ketelwarmte openklappen.
+
+Op de Q-controller toont **Kostenadvies stooklijn** bij actieve stooklijnregeling
+de geschatte kosten van warmtepomp en gasgestookte cv-ketel per kWh afgegeven
+warmte. De kaart gebruikt een vast gastarief en een ingebouwd stroomtarief.
+Het advies gebruikt het effectieve aanvoerdoel, ook als dat extern komt,
+en wacht op stabiele warmteafgifte en actuele meetwaarden. Bij ontbrekende of
+verouderde prijzen of COP-invoer staat er waarom er geen advies is. Als de
+kostenbanden overlappen, volgt geen voorkeur. De kaart geeft alleen advies.
+
+De stroomprijs toont **Vast ingesteld**, **Met standaardopslag** of **Eigen tarief**.
+Een actuele externe prijs vermeldt **Home Assistant** of **Lokale API** en de vervaltijd.
+Kies voor een vaste gasprijs **Soort gastarief → Vast** en vul onder
+**Gas → Vaste gasprijs** je prijs per m³ in inclusief belasting,
+leveranciersopslag en btw. Bij 0 verschijnt **Niet ingesteld**.
+Het stooklijnadvies rekent voorlopig met 8,79 kWh nuttige warmte per m³.
+
+Vul voor dynamische stroom onder **Eigen contractkosten** de
+energiebelasting en leveranciersopslag samen in, in €/kWh inclusief btw.
+OpenQuatt telt deze waarde op bij de beursprijs inclusief 21% btw. Laat het veld
+op 0 staan om de standaardopslag van OpenQuatt te gebruiken. Een negatief afnametarief
+kan voorkomen als de beursprijs laag genoeg is.
+
+Voor de schatting rekent OpenQuatt per kwartier 21% btw over de beursprijs en
+de energiebelasting. Het rekent met de Nederlandse huishoudschijven tot
+10.000 kWh per jaar. De energiebelasting is € 0,09161/kWh exclusief btw in 2026.
+Voor 2027 gebruikt de indicatie € 0,08802/kWh, berekend uit € 0,08579 × 1,026.
+De indicatie geldt voor kwartieren in 2026 en 2027. De voorbeeldopslag van
+€ 0,020/kWh inclusief btw is gebaseerd op het openbare Zonneplan-tarief,
+geraadpleegd op 3 december 2026. Zie het [tarief voor 2026 bij de Belastingdienst](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/overige_belastingen/belastingen_op_milieugrondslag/energiebelasting/energiebelasting),
+het [basispad 2027 in de Voorjaarsnota](https://zoek.officielebekendmakingen.nl/kst-36915-3.html),
+[de wettelijke tabelcorrectiefactor](https://zoek.officielebekendmakingen.nl/kst-1278332.pdf#page=8)
+en [het Zonneplan-tarief](https://www.zonneplan.nl/energie/informatie-over-energiecontracten/terugleververgoeding-bij-zonnepanelen).
+
+Voor verdere prijsvergelijking geeft de firmware bij de schatting ook de
+onder- en bovengrens uit een momentopname van gepubliceerde inkoopopslagen.
+De band loopt van € 0,0100 tot € 0,0339/kWh inclusief btw. Een individueel
+contract kan afwijken. De band is gecontroleerd op 3 december 2026. OpenQuatt
+gebruikt dezelfde band totdat we de grenzen bij een wezenlijke wijziging van de
+leveranciersopslagen aanpassen. De geschatte afnameprijs wordt per kwartier
+berekend met de energiebelasting die op dat moment geldt.
+Zie de [Powerpeers-opslag](https://powerpeers.nl/tarieven/lage-inkoopvergoeding/),
+[de vergelijkingen van Zonneplan](https://www.zonneplan.nl/energie/vergelijken)
+en [Jeroen.nl](https://jeroen.nl/dynamische-energie/stroom/salderen-en-terugleveren).
+
+De prijs per kWh gaat over afname. Vaste levering, netbeheerkosten,
+belastingvermindering en teruglevering vallen buiten de berekening.
+De [uitleg op Jeroen.nl](https://jeroen.nl/faq/stroomprijzen) beschrijft
+dezelfde prijsopbouw. De controller haalt marktprijzen op bij Energy-Charts.
+
+Kies **Gas** of **Elektrisch (e-cv)** bij **Installatie → Aanvullende
+warmtebron → Energiedrager ketel**. OpenQuatt gebruikt deze instelling
+voor nieuwe historische schattingen. Het stooklijnadvies vergelijkt met een
+gasketel als **Gas** is gekozen. De ketelaansluiting en aansturing
+hebben eigen instellingen.
+
+Open onder **Historie** het formulier **Historische prijzen toepassen**. Daar
+vul je de oude stroomprijs, gasprijs of beide in voor dezelfde periode.
+Controleer het voorbeeld en kies **Prijzen toepassen**. Via **Bekijk verbruik
+en kosten** zie je de schattingen in Energiehistorie.
+
+De instellingenbackup bevat de ingestelde tarieven. Bij een overstap vanaf de
+tariefproef behoud je de gekozen bron en de opgeslagen contractprijzen. Zet
+**Tarieven gebruiken** eenmalig aan om het ophalen weer te starten. Meer uitleg staat bij
+[Stroomkosten in Energiehistorie](energie.md#stroomkosten-in-energiehistorie).
+
+#### Externe tarieven
+
+Kies bij **Soort stroomtarief** en **Soort gastarief** onafhankelijk een bron.
+Met **Home Assistant** of **Lokale API** levert die bron één actuele marginale
+all-in afnameprijs per kWh stroom of per m³ gas, inclusief leverancierstoeslag,
+energiebelasting en btw. OpenQuatt neemt de prijs over zoals aangeleverd. De
+ingestelde contractopslag geldt alleen voor de ingebouwde stroomprijsberekening.
+Zet voor externe stroom **Tarieven gebruiken** aan. Een externe gasprijs kan
+onafhankelijk van deze schakelaar binnenkomen en worden getoond.
+
+De app toont die prijs zolang het bericht geldig is. Na afloop, na een
+bronwissel of na een herstart wacht de controller op een geldig bericht van de
+geselecteerde bron. Voor perioden met een externe stroombron kan de
+stroomkostenhistorie gaten tonen.
+[Stroom- en gasprijzen aanleveren](../api-input.md#stroom--en-gasprijzen).
+
+#### Automatisch omschakelen op tarieven
+
+Kies bij de aanvullende warmtebron **Gas** als energiedrager als je een
+gasketel hebt. Met **Power House** en **Tarieven gebruiken** aan vergelijkt
+**Kostenadvies** de stroomprijs en de geschatte COP met je eigen gastarief.
+Een geldige actuele prijs van Home Assistant of de Lokale API kan hier ook
+meetellen. Bij OpenTherm kun je **Automatisch omschakelen op tarieven** aanzetten. Bij R1
+toont OpenQuatt alleen advies. Een eigen stroomtarief of contractopslag heeft
+voorrang. Bij een geschatte kwartierprijs wisselt de regeling alleen als het
+voordeel over de hele geldige prijsband groot genoeg is. Zonder geldige
+prijsband is de schatting alleen voor advies.
+[Prijsband en geldigheid](../development/tariefgestuurde-warmtebron.md)
+
+OpenQuatt wacht standaard zeven minuten op aanhoudend prijsvoordeel. De minimumduur op een gekozen bron is standaard dertig minuten en begint pas na bevestiging dat die bron actief is. Voor de ketel moet eerst de compressorstop bevestigd zijn. Daarna moet OpenTherm cv-bedrijf met vlam bevestigen. Beide tijden zijn instelbaar.
+
+**Alleen cv-ketel** heeft voorrang. Bij een beveiliging of wegvallende prijs- of COP-gegevens gaat de regeling terug naar normaal bedrijf. Kort ontbrekende COP-gegevens tijdens de overdracht krijgen een begrensde wachttijd. Na een herstart staat automatisch omschakelen uit.
+
+Automatische overname vereist een werkende verbinding met alle geconfigureerde
+warmtepompen. Als je een andere stroom- of gasbron kiest, vervalt een lopende
+automatische ketelaanvraag. Een nieuwe prijs van de al gekozen bron wordt
+volgens de ingestelde tijden beoordeeld.
 
 ### Koelen
 

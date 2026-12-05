@@ -689,42 +689,90 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     );
   }
 
-  export function renderHeatPumpOperationSection() {
-    const model = getSettingsSelectModel("hpOperationMode");
-    if (getInstallationTopology() !== "duo" || !model.available) return "";
+  function renderOperationRow(heading, title, copy, control) {
+    return `
+      <div class="oq-settings-operation-row">
+        <${heading}>${escapeHtml(title)}</${heading}>
+        <div class="oq-settings-operation-copy">${copy}</div>
+        ${control}
+      </div>
+    `;
+  }
+
+  function showHeatPumpOperationControl() {
+    return getInstallationTopology() === "duo" && hasEntity("hpOperationMode");
+  }
+
+  function getHeatPumpOperationStatusLabel() {
     const mode = getEntityValue("hpOperationMode");
     const status = getEntityValue("hpOperationStopStatus");
     const blockedHp = mode === "HP1 only" ? "HP2" : mode === "HP2 only" ? "HP1" : "";
-    let statusLabel = "";
     if (status === "Save failed" || status === "Storage error") {
-      statusLabel = t("settingsInstallation.hpOperationStorageError");
-    } else if (blockedHp) {
-      switch (status) {
-        case `${blockedHp}:standby`:
-          statusLabel = t("settingsInstallation.hpOperationStandby", { hp: blockedHp });
-          break;
-        case `${blockedHp}:unconfirmed`:
-          statusLabel = t("settingsInstallation.hpOperationUnconfirmed", { hp: blockedHp });
-          break;
-        default:
-          statusLabel = t("settingsInstallation.hpOperationWaiting", { hp: blockedHp });
-      }
+      return t("settingsInstallation.hpOperationStorageError");
     }
+    if (!blockedHp) return "";
+    switch (status) {
+      case `${blockedHp}:standby`:
+        return t("settingsInstallation.hpOperationStandby", { hp: blockedHp });
+      case `${blockedHp}:unconfirmed`:
+        return t("settingsInstallation.hpOperationUnconfirmed", { hp: blockedHp });
+      default:
+        return t("settingsInstallation.hpOperationWaiting", { hp: blockedHp });
+    }
+  }
+
+  function renderHeatPumpOperationRow(heading) {
     const title = t("settingsInstallation.hpOperationTitle");
-    return `
-      <section class="oq-settings-section oq-settings-section--hp-operation">
-        <div class="oq-settings-section-head">
-          <h3>${escapeHtml(title)}</h3>
-          ${statusLabel
-            ? `<p role="status">${escapeHtml(statusLabel)}</p>`
-            : `<p>${escapeHtml(t("settingsInstallation.hpOperationCopy"))}</p>`}
-        </div>
-        <label class="oq-settings-control oq-settings-control--select">
-          ${renderSettingsSelectControl("hpOperationMode", model, title)}
-          <span class="oq-settings-select-caret" aria-hidden="true"></span>
-        </label>
-      </section>
-    `;
+    const status = getHeatPumpOperationStatusLabel();
+    const detail = `<p data-oq-hp-operation-status${status ? ' role="status"' : ""}>${escapeHtml(status || t("settingsInstallation.hpOperationCopy"))}</p>`;
+    return renderOperationRow(heading, title, detail, `
+      <label class="oq-settings-control oq-settings-control--select" data-oq-settings-field="hpOperationMode">
+        ${renderSettingsSelectControl("hpOperationMode", getSettingsSelectModel("hpOperationMode"), title)}
+        <span class="oq-settings-select-caret" aria-hidden="true"></span>
+      </label>
+    `);
+  }
+
+  function showBoilerOnlyControl() {
+    return hasEntity("boilerOnlyEnabled") && isEntityActive("auxHeatSourcePresent")
+      && !state.optionalMissingEntities?.auxHeatSourcePresent;
+  }
+
+  export function patchOperationSection(root) {
+    const note = root.querySelector("[data-oq-boiler-only-note]");
+    if (note) note.hidden = !isEntityActive("boilerOnlyEnabled");
+    const detail = root.querySelector("[data-oq-hp-operation-status]");
+    if (detail) {
+      const status = getHeatPumpOperationStatusLabel();
+      const text = status || t("settingsInstallation.hpOperationCopy");
+      if (Boolean(status) !== (detail.getAttribute("role") === "status")) {
+        if (status) detail.setAttribute("role", "status");
+        else detail.removeAttribute("role");
+      }
+      if (detail.textContent !== text) detail.textContent = text;
+    }
+    return Boolean(root.querySelector('[data-oq-field="hpOperationMode"]')) === showHeatPumpOperationControl()
+      && Boolean(root.querySelector('[data-control-key="boilerOnlyEnabled"]')) === showBoilerOnlyControl();
+  }
+
+  function renderBoilerOnlyRow(heading, paired) {
+    const title = t("settingsHeating.boilerOnlyTitle");
+    const note = paired ? `<p data-oq-boiler-only-note${isEntityActive("boilerOnlyEnabled") ? "" : " hidden"}>${escapeHtml(t("settingsInstallation.hpOperationResumeCopy"))}</p>` : "";
+    return renderOperationRow(heading, title, `<p>${escapeHtml(t("settingsHeating.boilerOnlyCopy"))}</p>${note}`,
+      renderSettingsCompactSwitchControl("boilerOnlyEnabled", title));
+  }
+
+  export function renderSettingsOperationSection() {
+    const heatPumps = showHeatPumpOperationControl();
+    const boilerOnly = showBoilerOnlyControl();
+    if (!heatPumps && !boilerOnly) return "";
+    const paired = heatPumps && boilerOnly;
+    const heading = paired ? "h4" : "h3";
+    return `<section class="oq-settings-section oq-settings-section--operation">
+      ${paired ? `<h3>${escapeHtml(t("settingsInstallation.operationTitle"))}</h3>` : ""}
+      ${heatPumps ? renderHeatPumpOperationRow(heading) : ""}
+      ${boilerOnly ? renderBoilerOnlyRow(heading, paired) : ""}
+    </section>`;
   }
 
   export function renderBoilerCvFields(
@@ -989,7 +1037,8 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
       sourcePresent
         ? t("settingsInstallation.boilerSectionCopyOn")
         : t("settingsInstallation.boilerSectionCopyOff"),
-      renderBoilerCvFields("oq-settings-grid oq-settings-boiler-simple-grid", true),
+      renderBoilerCvFields("oq-settings-grid oq-settings-boiler-simple-grid", true) +
+        renderSettingsSelectField("boilerHistoryFuel", t("boilerHistory.fuel"), t("boilerHistory.fuelCopy")),
     );
   }
 

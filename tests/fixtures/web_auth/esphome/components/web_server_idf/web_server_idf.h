@@ -29,6 +29,13 @@ class AsyncResponseStream {
   }
 };
 
+class AsyncWebServerRequest;
+struct httpd_req_t {
+  AsyncWebServerRequest* owner;
+  const char* uri;
+  size_t content_len;
+};
+
 class AsyncWebServerRequest {
  public:
   std::string username;
@@ -37,6 +44,12 @@ class AsyncWebServerRequest {
   bool paired_only{false};
   static constexpr size_t URL_BUF_SIZE = 256;
   std::string url{"/auth/status"};
+  size_t content_length{0};
+  httpd_req_t raw{};
+  operator httpd_req_t*() {
+    raw = {this, url.c_str(), content_length};
+    return &raw;
+  }
   int verb{HTTP_GET};
   int response_code{0};
   int pending_status{200};

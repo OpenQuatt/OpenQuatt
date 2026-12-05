@@ -18,6 +18,8 @@ inline const char* command_source_text(uint8_t source) {
       return "Commissioning";
     case COMMAND_SOURCE_FALLBACK:
       return "Fallback";
+    case COMMAND_SOURCE_BOILER_ONLY:
+      return "Boiler only";
     case COMMAND_SOURCE_COLD_START:
       return "Cold start";
     case COMMAND_SOURCE_DEFROST_ASSIST:
@@ -43,6 +45,8 @@ inline BoilerRole boiler_role_for_source(uint8_t source) {
       return BoilerRole::ASSIST_CM3;
     case COMMAND_SOURCE_FALLBACK:
       return BoilerRole::FALLBACK_CM4;
+    case COMMAND_SOURCE_BOILER_ONLY:
+      return BoilerRole::SELECTED_CM4;
     case COMMAND_SOURCE_COMMISSIONING:
       return BoilerRole::COMMISSIONING_CM100;
     default:

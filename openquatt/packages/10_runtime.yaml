@@ -7,3 +7,4 @@ packages:
   oq_commissioning: !include ../oq_commissioning.yaml
   oq_thermal_limits: !include ../oq_thermal_limits.yaml
   oq_installation_monitoring: !include ../oq_installation_monitoring.yaml
+  oq_electricity_tariffs: !include ../oq_electricity_tariffs.yaml

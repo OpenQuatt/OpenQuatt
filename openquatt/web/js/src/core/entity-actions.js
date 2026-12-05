@@ -176,6 +176,7 @@ function updateFrequencyRangeControl(input) {
 
   export function handleFocusChange(event) {
     handleWeatherChartFocus(event);
+    if (event.target.closest?.("[data-oq-energy-history-cost]")) handleEnergyHistoryPointerMove(event);
     handleTimeInputFocus(event);
     handleHouseLearningChartPointerMove(event);
     window.setTimeout(() => {
@@ -646,6 +647,7 @@ function updateFrequencyRangeControl(input) {
 
   export function handleClick(event) {
     if (handleConfirmationClick(event)) return;
+    if (event.target.closest("[data-oq-energy-history-cost]")) handleEnergyHistoryPointerMove(event);
     const localeButton = event.target.closest("[data-oq-locale]");
     if (localeButton) {
       setLocale(localeButton.dataset.oqLocale);

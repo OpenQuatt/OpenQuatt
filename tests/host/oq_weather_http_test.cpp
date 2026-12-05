@@ -229,6 +229,21 @@ void unexpected_trailing_bytes() {
     fixture.guards();
   }
 }
+
+void optional_rate_limit_header() {
+  const std::string wire = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 601\r\nContent-Length: 9\r\n\r\nTry later";
+  rejected(wire);
+  Fixture fixture;
+  fixture.response.reset(fixture.bytes.data() + 1, fixture.capacity, true);
+  for (const char byte : wire) assert(fixture.response.feed(&byte, 1));
+  assert(fixture.response.finish());
+  assert(fixture.response.status() == 429 && fixture.response.retry_after_seconds() == 601 && fixture.body().empty());
+  fixture.guards();
+  fixture.response.reset(fixture.bytes.data() + 1, fixture.capacity, true);
+  const std::string too_large = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 9999999999999999\r\n\r\n";
+  assert(fixture.response.feed(too_large.data(), too_large.size()));
+  assert(fixture.response.finish() && fixture.response.retry_after_seconds() == UINT32_MAX);
+}
 }  // namespace
 
 int main() {
@@ -239,4 +254,5 @@ int main() {
   body_capacity_and_reset();
   header_and_trailer_budgets();
   unexpected_trailing_bytes();
+  optional_rate_limit_header();
 }

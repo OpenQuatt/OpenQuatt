@@ -220,6 +220,8 @@
   --oq-energy-history-boiler-zero: #b8c0cc;
   --oq-energy-history-boiler-zero-soft: #f2f4f7;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 16px;
   margin-top: 18px;
   padding: 16px;
@@ -235,7 +237,7 @@
 
 .oq-energy-history-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 16px;
   align-items: start;
 }
@@ -270,13 +272,32 @@
   gap: 10px;
 }
 
+.oq-energy-history-stats--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
 .oq-energy-history-stats--three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.oq-energy-history-units { display: flex; gap: .3rem; }
+.oq-energy-history-units button {
+  padding: .3rem .6rem;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.oq-energy-history-units button[aria-pressed="true"] { background: var(--oq-helper-accent-soft); color: var(--oq-helper-accent-deep); }
+.oq-energy-history-units button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.oq-energy-history-rates summary { cursor: pointer; }
+.oq-energy-history-rate-list { max-height: 15rem; overflow: auto; margin-block-start: .5rem; }
+.oq-energy-history-rate-list th, .oq-energy-history-rate-list td { padding: .25rem .75rem; text-align: start; }
+[data-oq-history-prices-mount]:empty { display: none; }
+
 .oq-energy-history-controls {
   display: grid;
-  grid-template-columns: minmax(520px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
   gap: 10px;
   align-items: center;
 }
@@ -322,7 +343,7 @@
 
 .oq-energy-history-period {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, auto) auto;
   gap: 8px;
   align-items: center;
   padding: 8px;
@@ -332,12 +353,14 @@
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   width: max-content;
   max-width: 100%;
+  box-sizing: border-box;
 }
 
 .oq-energy-history-period-field {
   position: relative;
   display: grid;
   min-width: 0;
+  max-width: 100%;
 }
 
 .oq-energy-history-period--day .oq-energy-history-period-field {
@@ -575,7 +598,7 @@
 .oq-energy-history-chart-head span {
   color: var(--oq-energy-history-text-muted);
   font-size: 0.82rem;
-  white-space: nowrap;
+  text-align: end;
 }
 
 .oq-energy-history-chart-wrap {
@@ -601,6 +624,11 @@
   stroke-dasharray: 7 9;
   stroke-linecap: round;
   stroke-width: 1;
+}
+
+.oq-energy-history-grid-line--zero {
+  stroke: color-mix(in srgb, var(--oq-energy-history-text-muted) 55%, var(--oq-energy-history-border));
+  stroke-dasharray: none;
 }
 
 .oq-energy-history-axis-unit {
@@ -738,10 +766,6 @@
     padding: 14px;
   }
 
-  .oq-energy-history-head {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .oq-energy-history-period {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -796,4 +820,34 @@
   .oq-energy-history-chart--month {
     width: max(100%, 860px);
   }
+}
+
+.oq-boiler-estimate {
+  position: relative;
+}
+
+.oq-boiler-estimate .oq-stat-label {
+  padding-inline-end: 40px;
+}
+
+.oq-boiler-estimate-info > summary {
+  list-style: none;
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  cursor: pointer;
+}
+
+.oq-boiler-estimate-info > summary::-webkit-details-marker { display: none; }
+
+.oq-boiler-estimate > .oq-boiler-estimate-info > summary {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 12px;
+}
+
+.oq-boiler-estimate-info > div {
+  padding: 8px 12px;
+  color: var(--oq-helper-soft);
 }

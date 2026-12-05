@@ -139,8 +139,25 @@ export const WEB_BUNDLE_BUDGETS = [
     // Chill hookup check (chip, status line, wizard point; both catalogues): +1,179 B raw / +446 B gzip
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
     // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
-    raw: 1_606_943,
-    gzipBaselineCeiling: 458_244,
+    // Electricity and gas prices, quarter-hour bars and cost history on dev 347b326a:
+    // Calendar day chart, keyboard and pointer tooltip: 1,643,645 B raw / 473,362 B gzip (+11,803 B gzip, Node 24.14.1).
+    // Display-only market preview: +1,961 B raw / +621 B gzip, keeping the previous headroom.
+    // Historical boiler estimates, source setting and archive restore: +7,045 B raw / +2,155 B gzip.
+    // Historical boiler timeline and cross-source conflict reporting: +2,567 B raw / +683 B gzip.
+    // Tariff page hierarchy and boiler estimate details: +1,647 B raw / +637 B gzip.
+    // Combined historical prices in Results: -671 B raw / +157 B gzip (Node 24.14.1).
+    // Historical prices under Settings with archive capabilities: +284 B raw / +430 B gzip.
+    // Signed electricity and gas stacks, source coverage and accessible cost details: +3,266 B raw / +1,170 B gzip.
+    // Historical single-rate display and gas volume beside boiler heat on dev 2645b186: +1,228 B raw / +441 B gzip.
+    // Manual boiler selection and status: +1,142 B raw / +403 B gzip versus dev 347b326a (Node 24.14.1).
+    // Shared operation card and bilingual resume copy: +643 B raw / +198 B gzip versus d99ad515 (Node 24.14.1).
+    // Live heat-pump stop status in Installation: +318 B raw / +54 B gzip versus bb47022e (Node 24.14.1).
+    // Power House tariff switching: +4,332 B raw / +1,230 B gzip versus 9f31a386 (Node 24.14.1).
+    // Read-only heating curve advice, both locales: +3,098 B raw / +1,022 B gzip versus 05f1d918 (Node 25.8.2).
+    // Test PR with both advice modes and external sources on dev bfa0eaf1 (Node 24.14.1):
+    // 1,672,925 B raw / 483,441 B gzip. Set a migration ceiling for this combined bundle.
+    raw: 1_669_618,
+    gzipBaselineCeiling: 483_600,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -188,5 +205,8 @@ export const WEB_BUNDLE_BUDGETS = [
   // Notes under an overview status row (the Chill line): +105 B raw.
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
-  { file: "css/openquatt-app.css", raw: 243_082, gzipBaselineCeiling: 48_750 },
+  // Calendar day chart and tooltip: +487 B raw against the preceding tariffs build.
+  // Tariff layout and accessible boiler details: +852 B raw.
+  // Combined tariff and manual-boiler layout: 244,863 B raw on Node 24.14.1.
+  { file: "css/openquatt-app.css", raw: 244_944, gzipBaselineCeiling: 48_750 },
 ];

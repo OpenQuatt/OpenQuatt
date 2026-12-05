@@ -92,6 +92,39 @@ test("energy history drops CV stat, balance, legend and tooltip without a source
   assert.doesNotMatch(connectedMarkup, /oq-energy-history-stats--three/);
 });
 
+test("the kWh view shows estimated gas next to boiler heat and keeps euros in the cost view", t => {
+  setup({ auxHeatSourcePresent: true });
+  const saved = [state.energyHistoryView, state.energyHistoryPeriodSelection, state.energyHistoryCostMode];
+  t.after(() => {
+    [state.energyHistoryView, state.energyHistoryPeriodSelection, state.energyHistoryCostMode] = saved;
+    state.energyHistoryRaw = "";
+  });
+  state.energyHistoryView = "year";
+  state.energyHistoryPeriodSelection = { year: "2025" };
+  state.energyHistoryCostMode = false;
+  const rows = [
+    "@costs|1",
+    "@boiler_archive|1|2045|3|20250111|20260110|8790|1000|2",
+    "1|20250111|0|1000|1000|0|4000|0|1082928|1086928|260|0|0",
+    "2|20251210|0|0|0|0|0|0|879|879|0|0|0",
+    "3|20260110|0|0|0|0|0|0|87900|87900|0|0|0",
+  ];
+  const gas = "@boiler_day|20250111|1082928|1275";
+  const electric = "@boiler_day|20251210|879|2147483908";
+  const otherYear = "@boiler_day|20260110|87900|1275";
+  state.energyHistoryRaw = [...rows, gas, electric, otherYear].join("\n");
+  const energy = getEnergyHistoryPanelModel();
+  assert.ok(Math.abs(energy.gasVolume - 123.2) < 1e-10);
+  assert.match(renderEnergyHistoryPanel(energy), /Cv-ketel[\s\S]*?1,08 MWh <small class="oq-stat-note">≈ 123 m³ gas<\/small>/);
+  assert.doesNotMatch(renderEnergyHistoryPanel(energy), /Gaskosten|oq-boiler-estimate/);
+  state.energyHistoryCostMode = true;
+  assert.match(renderEnergyHistoryPanel(), /Gaskosten/);
+  assert.match(renderEnergyHistoryPanel(), /123,20 m³/);
+  state.energyHistoryCostMode = false;
+  state.energyHistoryRaw = [...rows, electric, otherYear].join("\n");
+  assert.doesNotMatch(renderEnergyHistoryPanel(), /m³|Gaskosten/);
+});
+
 test("energy history keeps CV for periods with recorded CV heat", () => {
   setup({ auxHeatSourcePresent: false });
   assert.equal(shouldShowEnergyHistoryBoiler({ boilerOutputWh: 0 }), false);

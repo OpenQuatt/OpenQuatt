@@ -1,0 +1,20 @@
+# ==============================================================================
+# OpenQuatt – Read-only cost advice for water temperature control
+# ==============================================================================
+
+text_sensor:
+  - platform: template
+    id: oq_stooklijn_cost_advice
+    name: "Heating curve cost advice"
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
+      char result[96];
+      oq_stooklijn_cost::runtime().update(result, sizeof(result), (${oq_heat_loop_curve_s} + 10U) * 1000U,
+                                          ${oq_otb_field_timeout_s} * 1000U, ${oq_water_cp_j_per_kgk});
+      if (id(oq_stooklijn_cost_advice).has_state() && id(oq_stooklijn_cost_advice).state == result) return {};
+      return {result};
+      #else
+      return {"unsupported"};
+      #endif

@@ -66,6 +66,73 @@ De correctie verhoogt het geschatte verbruik met 140 W per buitenunit zolang
 de heaters actief zijn; bij dezelfde warmteafgifte wordt de COP daardoor lager.
 De extra 140 W wordt niet achteraf aan opgeslagen energie toegevoegd.
 
+### Stroomkosten in Energiehistorie
+
+Open **Energie** of **Resultaten** en kies **€** bij **Energiehistorie** om stroomkosten over de gekozen periode te
+bekijken. Bij een eigen tarief berekent OpenQuatt bedragen uit het geregistreerde
+elektrische verbruik. Over een kwartiergrens verdeelt het een meetinterval naar
+verstreken tijd. Als de historie voor de gekozen periode één eenduidig tarief laat zien,
+staat de prijs per kWh bij **Stroomkosten**. Bij verschillende tarieven zie je het
+verbruiksgewogen gemiddelde. Oudere dagrecords bevatten soms alleen het bedrag.
+OpenQuatt kan dan het gemiddelde berekenen bij volledige dekking en kan uit dat
+bedrag de oorspronkelijke tariefbron niet afleiden. De dagweergave toont waar
+beschikbaar ook de gebruikte tarieven.
+
+Ontbreekt een kwartierprijs of is het verbruik tijdens een onderbreking alleen
+achteraf uit een tellerstand te herstellen, dan blijft dat deel ongeprijsd. Bij
+onvolledige dekking toont OpenQuatt het bekende bedrag zonder gemiddelde
+stroomprijs. De indicatieve dynamische prijzen staan alleen in de
+tariefgrafiek. Bedragen die je achteraf met een vast tarief hebt ingevuld,
+herken je aan **Geschat met vast tarief**.
+
+Stroomkosten horen bij de lokale energiehistorie in flash. De download en
+import nemen de kWh-metingen mee. De geregistreerde stroomtarieven en
+stroomkosten vallen buiten dit exportformaat.
+
+### Geschat ketelverbruik en ketelkosten
+
+Open **Instellingen → Tarieven en kosten → Historie → Historische prijzen toepassen**.
+Kies een afgesloten periode en vul de oude stroomprijs, gasprijs of beide in,
+inclusief btw en heffingen. Bekijk het voorbeeld per energiebron en kies
+**Prijzen toepassen**. OpenQuatt vult alleen geschikte dagrecords aan
+waarvoor het betreffende bedrag ontbreekt.
+
+Voor gas deelt OpenQuatt opgeslagen ketelwarmte door 8,79 kWh/m³. Bij een
+elektrische ketel is alleen het stroomprijsveld beschikbaar. De afzonderlijke
+e-cv-schatting gebruikt diezelfde prijs en rekent met 100% omzetting naar
+warmte. Zonder bruikbare ketelwarmte slaat OpenQuatt die dag over.
+
+Volg na bevestiging **Bekijk verbruik en kosten** en kies **€** bij
+**Energiehistorie**. De kaart **Gaskosten** toont het geschatte bedrag en
+volume. De grafiek toont stroom in amber en **Gas (geschat)** in rood.
+Bij een dag met gaskosten gebruikt de grafiek het dagtotaal. Tik, wijs of
+gebruik Tab om de bedragen per bron af te lezen. Zonder gasschatting staat
+er een streepje bij **Gaskosten** en toont **Totale kosten** de beschikbare
+stroomkosten. Een opgeslagen gasschatting van nul staat als € 0,00. In de
+**kWh**-weergave staat het geschatte gasvolume bij de ketelwarmte.
+
+Per dag bewaart OpenQuatt één keteltype.
+Omvat de gekozen periode een ketelwissel, dan kun je **Ketelhistorie bij
+ketelwissel** openen voor de afzonderlijke tijdvakken. De e-cv-schatting
+staat apart van de gewone stroomkosten. OpenQuatt meet het stroomverbruik
+van de warmtepompen in dit archief. Oudere geïmporteerde stroommetingen
+kunnen een andere herkomst hebben.
+
+De schatting bewaart per dag de gebruikte ketelwarmte, het tarief en het
+keteltype. Een wijziging van het keteltype geldt voor volgende
+berekeningen. Op ondersteunde Q-controllers heeft de afzonderlijke
+opslagruimte 2.048 plaatsen. De download van daghistorie neemt de
+ketelschattingen mee. Een controller met dezelfde opslagondersteuning kan
+ze terugzetten. Dagen met een ander opgeslagen keteltype en dagen met beide
+keteltypes in het importbestand worden overgeslagen. **Energiehistorie
+wissen** wist ook deze schattingen.
+
+Bij een overstap vanaf de eerste #1048-testfirmware blijven de energiegegevens
+en opgeslagen stroomkosten leesbaar. Die testversie bewaarde gasbedragen in
+dezelfde records. Het nieuwe ketelarchief neemt die eerdere gasbedragen en
+gasprijzen niet over. Gebruik **Historische prijzen toepassen** om op basis
+van de opgeslagen ketelwarmte opnieuw een gasschatting te maken.
+
 ## Verder
 
 - [Overzicht van de web-app](../web-app.md)

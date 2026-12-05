@@ -1,0 +1,14 @@
+case	actual_source	regime	evidence	target_source	outside_c	effective_target_c	load_w	flow_lph	odu1	odu1_last_ref_level	odu2	odu2_last_ref_level	tariff_profile	evaluated_at_epoch	relative_cost_error
+a7w35	heat_pump	maintain	synthetic_ready	local	7	35	3500	-	V1	10	none	-	baseline	1796252440	0.10
+a7w55	heat_pump	maintain	synthetic_ready	local	7	55	3500	-	V1	10	none	-	baseline	1796252440	0.10
+boiler_w35	boiler	maintain	synthetic_ready	local	7	35	3500	-	V1	10	none	-	baseline	1796252440	0.10
+boiler_external_w55	boiler	maintain	synthetic_ready	external	7	55	3500	-	V1	10	none	-	baseline	1796252440	0.10
+boiler_recovery	boiler	recovery_steady	synthetic_ready	local	7	35	3500	-	V1	10	none	-	baseline	1796252440	0.10
+boiler_startup	boiler	startup	synthetic_ready	local	7	35	3500	-	V1	10	none	-	baseline	1796252440	0.10
+duo_v15	hybrid	maintain	synthetic_ready	local	7	35	7200	1000	V1.5	10	V1.5	10	baseline	1796252440	0.10
+duo_v2	boiler	recovery_steady	synthetic_ready	external	7	45	10000	1200	V2-old	7	V2-new	7	baseline	1796252440	0.10
+solo_v2	boiler	maintain	synthetic_ready	local	7	35	3500	-	V2-new	7	V2-old	7	baseline	1796252440	0.10
+out_of_domain	boiler	maintain	synthetic_ready	external	7	56	3500	-	V1	10	none	-	baseline	1796252440	0.10
+cold_low_supply	heat_pump	maintain	synthetic_ready	local	0	30	3500	-	V1	10	none	-	baseline	1796252440	0.10
+low_confidence	boiler	maintain	low	external	7	55	3500	-	V1	10	none	-	baseline	1796252440	0.10
+overlapping_costs	boiler	maintain	synthetic_ready	local	7	35	3500	-	V1	10	none	-	close	1796252440	0.10

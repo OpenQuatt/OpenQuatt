@@ -30,6 +30,23 @@ async function buildCompactFixture() {
     import { state } from "./core/state.js";
     import { renderMeasurementArchive } from "./settings/measurement-archive.js";
     import { renderLearningExplanation } from "./views/learning-explanation.js";
+    import { renderHeatSourceCostAdvice, renderHeatSourceCostSettings } from "./settings/heat-source-cost.js";
+    import { STRATEGY_OPTION_POWER_HOUSE } from "./core/config.js";
+    export function readHeatSourceCostSettings(locale, advice) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      state.entities = {
+        strategy: { value: STRATEGY_OPTION_POWER_HOUSE },
+        electricityTariffsEnabled: { value: true },
+        auxHeatSourcePresent: { value: true },
+        boilerConnection: { value: "OpenTherm" },
+        boilerHistoryFuel: { value: "Gas" },
+        heatSourceAdvice: { value: advice },
+        heatSourceOptimizationEnabled: { value: false },
+        heatSourceConfirmationTime: { value: 7 },
+        heatSourceMinimumTime: { value: 30 },
+      };
+      return renderHeatSourceCostAdvice() + renderHeatSourceCostSettings();
+    }
     export function readMeasurementArchive(locale, code) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
       state.entities = {
@@ -134,6 +151,20 @@ test("compact i18n build uses a bounded runtime key index", () => {
   assert.equal(COMPACT_I18N_STATS.keys, flattenCatalogue(nl).size);
   assert.equal(COMPACT_I18N_STATS.dynamicKeys, 195);
   assert.ok(COMPACT_I18N_STATS.optionKeys > 50);
+});
+
+test("compiled tariff controls show the labels and price basis in both locales", async () => {
+  const { module } = await buildCompactFixture();
+  for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+    const copy = catalogue.heatSourceAdvice;
+    for (const advice of ["estimated_equal", "advice_boiler", "boiler", "waiting_gas_tariff", "invalid_gas_tariff"]) {
+      const html = module.readHeatSourceCostSettings(locale, advice);
+      for (const label of [copy.confirmationTime, copy.minimumTime, copy.states[advice]]) {
+        assert.ok(html.includes(label), label);
+      }
+      assert.doesNotMatch(html, /heatSourceAdvice\./);
+    }
+  }
 });
 
 test("compiled defrost method help resolves NL/EN keys for supported variants", async () => {

@@ -194,6 +194,7 @@ NESTED_KEY_ORDER_RULES = {
         "oq_commissioning",
         "oq_thermal_limits",
         "oq_installation_monitoring",
+        "oq_electricity_tariffs",
     ),
     ("openquatt/packages/20_strategies.yaml", "packages"): (
         "oq_strategy_manager",
@@ -201,6 +202,8 @@ NESTED_KEY_ORDER_RULES = {
         "oq_cooling_strategy",
         "oq_heating_curve_strategy",
         "oq_power_house_strategy",
+        "oq_heat_source_advice",
+        "oq_stooklijn_cost_advice",
     ),
     ("openquatt/packages/30_thermal_pipeline.yaml", "packages"): (
         "oq_thermal_request_control",

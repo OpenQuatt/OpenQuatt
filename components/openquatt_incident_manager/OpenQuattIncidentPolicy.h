@@ -158,6 +158,14 @@ inline bool hp_fallback_output_gate_clear(const oq_incidents::DerivedOutputs& ou
   return degraded_link_loss;
 }
 
+inline bool hp_confirmed_stopped_for_selected_boiler(const oq_incidents::DerivedOutputs& output, uint32_t now_ms,
+                                                     uint32_t mode_ms, uint32_t frequency_ms, uint32_t timeout_ms) {
+  return output.link_state == oq_incidents::LinkState::HEALTHY && output.stop_confirmed &&
+         !output.stop_confirmation_pending && !output.stop_unconfirmed && hp_fallback_output_gate_clear(output) &&
+         mode_ms != 0U && !link_round_timeout_elapsed(now_ms, mode_ms, timeout_ms) && frequency_ms != 0U &&
+         !link_round_timeout_elapsed(now_ms, frequency_ms, timeout_ms);
+}
+
 inline bool all_hp_fallback_output_gates_clear(const oq_incidents::DerivedOutputs* outputs, size_t configured_count) {
   if (outputs == nullptr || configured_count == 0U) {
     return false;

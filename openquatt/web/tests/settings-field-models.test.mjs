@@ -73,6 +73,7 @@ function node(dataset = {}) {
     dataset, disabled: false, value: "", textContent: "",
     classList: { toggle: (name, active) => active ? classes.add(name) : classes.delete(name), contains: name => classes.has(name) },
     setAttribute: (name, value) => { attributes[name] = value; },
+    removeAttribute: name => { delete attributes[name]; },
     getAttribute: name => attributes[name],
     closest: () => null,
     querySelector: () => null,
@@ -80,7 +81,7 @@ function node(dataset = {}) {
   };
 }
 
-function mount({ selects = [], choices = [], switches = [], pills = [], inputs = [], warmupMarkup = "" } = {}) {
+function mount({ selects = [], choices = [], switches = [], pills = [], inputs = [], warmupMarkup = "", boilerOnlyNote = null, operationStatus = null } = {}) {
   const card = node({ oqSettingsField: "strategy" });
   card.querySelectorAll = selector => selector === "select[data-oq-field]" ? selects : selector === "input[data-oq-field]" ? inputs : [];
   const groups = SETTINGS_GROUPS.map(({ id }) => node({ groupId: id }));
@@ -99,6 +100,10 @@ function mount({ selects = [], choices = [], switches = [], pills = [], inputs =
     : selector === "[data-oq-warmup-status]" && warmupMarkup ? status
     : selector === "[data-oq-warmup-details-copy]" ? detailsCopy
     : selector === "[data-oq-warmup-progress]" ? progress
+    : selector === "[data-oq-boiler-only-note]" ? boilerOnlyNote
+    : selector === "[data-oq-hp-operation-status]" ? operationStatus
+    : selector === '[data-oq-field="hpOperationMode"]' ? selects.find(({ dataset }) => dataset.oqField === "hpOperationMode") || null
+    : selector === '[data-control-key="boilerOnlyEnabled"]' ? switches.find(({ dataset }) => dataset.controlKey === "boilerOnlyEnabled") || null
     : visibility[selector.match(/^\[data-oq-warmup-visible="([^"]+)"\]$/)?.[1]]
     || readings[selector.match(/^\[data-oq-warmup-reading="([^"]+)"\]$/)?.[1]] || null;
   const collections = {
@@ -306,6 +311,110 @@ test("all shared field models retain draft precedence and switch labels", () => 
   assert.deepEqual(getSettingsSwitchModel("enabled", { title: "Warmte", onLabel: "Actief", offLabel: "Gestopt" }), {
     enabled: false, busy: false, label: "Gestopt", nextState: "on", ariaLabel: "Warmte: Gestopt",
   });
+});
+
+test("Installation combines Duo and boiler controls and keeps each row available on its own", () => {
+  const selector = /data-control-key="boilerOnlyEnabled"/;
+  const operationMarkup = () => renderSettingsGroupContent().match(/<section class="oq-settings-section oq-settings-section--operation">([\s\S]*?)<\/section>/)?.[1];
+  const rows = /class="oq-settings-operation-row"/g;
+  mount();
+  assert.ok(getSettingsGroupHydrationKeys().includes("boilerOnlyEnabled"));
+  assert.ok(getSettingsGroupHydrationKeys().includes("auxHeatSourcePresent"));
+  state.entities.installationTopology = { value: "duo" };
+  state.entities.hpOperationMode = { value: "Auto (Duo)", option: ["Auto (Duo)", "HP1 only", "HP2 only"] };
+
+  state.entities.auxHeatSourcePresent = { state: "ON" };
+  assert.doesNotMatch(renderSettingsGroupContent(), selector);
+  state.entities.auxHeatSourcePresent = { value: false };
+  state.entities.boilerOnlyEnabled = { value: false };
+  assert.doesNotMatch(renderSettingsGroupContent(), selector);
+  assert.equal(operationMarkup().match(rows).length, 1);
+
+  state.entities.auxHeatSourcePresent = { state: "ON" };
+  assert.equal(patchSettingsDom(), false);
+  assert.match(operationMarkup(), /<p data-oq-boiler-only-note hidden>/);
+  state.entities.boilerOnlyEnabled = { value: true };
+  for (const strategy of ["Power House", "Water Temperature Control (heating curve)"]) {
+    state.entities.strategy = { value: strategy };
+    for (const [locale, title, copy, restart, resume] of [
+      ["nl", /Warmtepomp en cv-ketel/, /blijft bewaard bij een strategiewissel/, /na een herstart/, /warmtepompkeuze blijft opgeslagen/],
+      ["en", /Heat pump and boiler/, /choice is kept when you change strategy/, /or restart/, /heat pump selection is saved/],
+    ]) {
+      setLocale(locale, { persist: false });
+      const markup = operationMarkup();
+      assert.equal(markup.match(rows).length, 2);
+      assert.match(markup, title);
+      assert.match(markup, /data-control-key="boilerOnlyEnabled"[^>]*aria-checked="true"/);
+      assert.match(markup, copy);
+      assert.match(markup, restart);
+      assert.match(markup, /data-oq-field="hpOperationMode"[\s\S]*data-control-key="boilerOnlyEnabled"/);
+      assert.match(markup, /<p data-oq-boiler-only-note>/);
+      assert.match(markup, resume);
+      assert.doesNotMatch(markup, /<option[^>]*>[^<]*(?:Alleen cv-ketel|Boiler only)/);
+      state.settingsGroup = "heating";
+      assert.doesNotMatch(renderSettingsGroupContent(), selector);
+      assert.ok(!getSettingsGroupHydrationKeys().includes("boilerOnlyEnabled"));
+      state.settingsGroup = "installation";
+    }
+  }
+
+  const control = node({ controlKey: "boilerOnlyEnabled" });
+  const note = { hidden: true };
+  mount({ switches: [control], selects: [selectNode("hpOperationMode", state.entities.hpOperationMode.option)], boilerOnlyNote: note });
+  assert.equal(patchSettingsDom(), true);
+  assert.equal(control.getAttribute("aria-checked"), "true");
+  assert.equal(note.hidden, false);
+  state.entities.boilerOnlyEnabled = { value: false };
+  assert.equal(patchSettingsDom(), true);
+  assert.equal(control.getAttribute("aria-checked"), "false");
+  assert.equal(note.hidden, true);
+
+  state.entities.installationTopology = { value: "single" };
+  assert.equal(patchSettingsDom(), false);
+  assert.doesNotMatch(operationMarkup(), /data-oq-field="hpOperationMode"|Heat pump and boiler|data-oq-boiler-only-note/);
+  assert.equal(operationMarkup().match(rows).length, 1);
+  assert.match(operationMarkup(), selector);
+
+  mount({ switches: [control] });
+  state.entities.strategy = { value: "Power House" };
+  state.entities.phResponseProfile = { value: "Custom" };
+  state.entities.warmupEnabled = { value: true };
+  assert.equal(patchSettingsDom(), true);
+  assert.equal(state.warmupSettingsRenderPending, false);
+  state.entities.auxHeatSourcePresent = { value: false };
+  assert.equal(patchSettingsDom(), false);
+  assert.doesNotMatch(renderSettingsGroupContent(), selector);
+  assert.equal(operationMarkup(), undefined);
+});
+
+test("focused Installation polls revoke a previous stop confirmation in place", () => {
+  setLocale("nl", { persist: false });
+  state.focusedField = "boilerRatedHeatPower";
+  state.entities.installationTopology = { value: "duo" };
+  state.entities.hpOperationMode = { value: "HP1 only", option: ["Auto (Duo)", "HP1 only", "HP2 only"] };
+  state.entities.hpOperationStopStatus = { value: "HP2:standby" };
+  const select = selectNode("hpOperationMode", state.entities.hpOperationMode.option);
+  const operationStatus = node();
+  operationStatus.textContent = "Stilstand van HP2 bevestigd.";
+  operationStatus.setAttribute("role", "status");
+  mount({ selects: [select], operationStatus });
+
+  assert.equal(patchSettingsDom(), true);
+  assert.equal(operationStatus.textContent, "Stilstand van HP2 bevestigd.");
+  assert.equal(operationStatus.getAttribute("role"), "status");
+  assert.equal(select.value, "HP1 only");
+  const optionWrites = select.optionWrites;
+
+  state.entities.hpOperationStopStatus = { value: "HP2:unconfirmed" };
+  assert.equal(patchSettingsDom(), true);
+  assert.equal(operationStatus.textContent, "Stilstand van HP2 kan niet worden bevestigd.");
+  assert.equal(select.optionWrites, optionWrites);
+
+  state.entities.hpOperationMode.value = "Auto (Duo)";
+  assert.equal(patchSettingsDom(), true);
+  assert.equal(operationStatus.textContent, "Je keuze blijft actief na een herstart.");
+  assert.equal(operationStatus.getAttribute("role"), undefined);
+  assert.equal(select.value, "Auto (Duo)");
 });
 
 test("focused integrations and service retain their existing full-render fallback", () => {

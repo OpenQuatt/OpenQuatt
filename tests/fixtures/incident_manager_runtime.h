@@ -26,6 +26,8 @@ struct IncidentRuntime {
     uint32_t working_mode_generation{0}, compressor_frequency_generation{0};
     uint32_t command_mode_generation{0}, command_frequency_generation{0};
     uint32_t rest_mode_observed_ms{0}, rest_mode_generation{0}, last_link_round_ms{0};
+    uint32_t compressor_frequency_observed_ms{0};
+    bool boiler_stop_mode_seen_on_link{false};
     uint8_t expected_mode{0}, active_command_mode{0}, stop_confirmation_reason{0};
     bool start_feedback_armed{false}, stop_feedback_armed{false};
   };

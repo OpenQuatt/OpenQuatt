@@ -1,0 +1,3 @@
+profile	source	electricity_eur_kwh	price_epoch	contract_extras_eur_kwh	gas_eur_m3
+baseline	fixed	0.32	-	-	0.7911
+close	fixed	0.32	-	-	0.6153

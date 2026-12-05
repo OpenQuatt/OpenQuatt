@@ -6,10 +6,10 @@
 # CM3 commands are derived from the active heating strategy. Power House asks
 # for the remaining thermal power after the selected heat-pump levels; Heating
 # Curve forwards its supply target. A cold start can temporarily own CM3 with a
-# bounded preheat target. CM4 emits a dedicated boiler-only fallback command
-# after supervisory has confirmed heat-pump unavailability. CM100 remains an
-# explicit commissioning command. The selected transport is not considered
-# here and this package never writes R1 or OpenTherm outputs.
+# bounded preheat target. CM4 emits a fault fallback command or a selected
+# boiler-only command after supervisory clears the corresponding interlocks.
+# For selected boiler-only Power House, the target accounts for whether the
+# boiler can modulate over OpenTherm. This package never writes the outputs.
 # ==============================================================================
 
 globals:
@@ -39,6 +39,11 @@ globals:
     initial_value: 'NAN'
 
   - id: oq_boiler_command_source_code
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+
+  - id: oq_boiler_command_strategy_code
     type: uint8_t
     restore_value: false
     initial_value: '0'

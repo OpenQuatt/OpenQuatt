@@ -1,4 +1,5 @@
 import { refreshWeatherForecast, suspendWeatherForecast } from "./weather-forecast.js";
+import { applyHistoricalPrices, editHistoricalPrices, previewHistoricalPrices } from "./energy-history-backfill.js";
 import { isChillConfigured, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
 import { CHILL_FAN_OPTIONS, CHILL_MODE_AUTO, CHILL_MODE_COOL, CHILL_MODE_HEAT, CHILL_MODE_OFF, CHILL_SLOT_CONFIGS, SETTINGS_GROUPS } from "../core/config.js";
@@ -21,7 +22,7 @@ import { render } from "../core/render-scheduler.js";
 import { setFeedbackPosition, setHpLayoutMode, setHpVisualMode, setOverviewTheme, setSettingsGroup } from "../core/runtime.js";
 import { invalidateHouseLearningShadow, state } from "../core/state.js";
 import { setTrendWindowHours } from "../core/trend-window.js";
-import { setEnergyHistoryPeriodToNow, setEnergyHistoryView, shiftEnergyHistoryPeriod } from "../views/energy.js";
+import { setEnergyHistoryCostMode, setEnergyHistoryPeriodToNow, setEnergyHistoryView, shiftEnergyHistoryPeriod } from "../views/energy.js";
 import { refreshTrendHistoryData } from "./storage-history.js";
 import { refreshOduRuntimeFrequencyStatuses } from "./odu-runtime-frequency.js";
 import { refreshOduDefrostStatuses } from "./odu-defrost.js";
@@ -147,6 +148,10 @@ const viewActionHandlers = {
       setEnergyHistoryView(button.dataset.energyHistoryView || "day");
     }
   },
+  "energy-history-unit": (button) => setEnergyHistoryCostMode(button.dataset.energyUnit === "eur"),
+  "preview-history-prices": (button) => void previewHistoricalPrices(button),
+  "edit-history-prices": () => editHistoricalPrices(),
+  "apply-history-prices": () => void applyHistoricalPrices(),
   "shift-energy-history-period": (button) => {
     if (!button.disabled) {
       shiftEnergyHistoryPeriod(state.energyHistoryView || "day", button.dataset.energyHistoryDirection || "1");

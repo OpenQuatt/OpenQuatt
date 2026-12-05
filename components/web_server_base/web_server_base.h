@@ -73,11 +73,11 @@ struct Credentials {
 
 class AuthMiddlewareHandler : public MiddlewareHandler {
  public:
-  AuthMiddlewareHandler(AsyncWebHandler* next, Credentials* credentials)
-      : MiddlewareHandler(next), credentials_(credentials) {}
+  AuthMiddlewareHandler(AsyncWebHandler* next, Credentials* credentials, bool require_configured)
+      : MiddlewareHandler(next), credentials_(credentials), require_configured_(require_configured) {}
 
   bool check_auth(AsyncWebServerRequest* request) {
-    bool success = credentials_->authenticate(request);
+    bool success = credentials_->authenticate(request, this->require_configured_);
     if (!success) {
       request->requestAuthentication();
     }
@@ -100,6 +100,7 @@ class AuthMiddlewareHandler : public MiddlewareHandler {
 
  protected:
   Credentials* credentials_;
+  const bool require_configured_;
 };
 #endif
 
@@ -153,7 +154,7 @@ class WebServerBase final {
   }
 #endif
 
-  void add_handler(AsyncWebHandler* handler);
+  void add_handler(AsyncWebHandler* handler, bool require_configured_auth = false);
   /**
    * WARNING: Registers a handler that bypasses the USE_WEBSERVER_AUTH middleware.
    *

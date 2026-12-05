@@ -27,7 +27,7 @@ installationSource = installationSource.replace(
   /^import .* from "\.\.\/core\/embedded-assets.js";$/m,
   'const HP_GENERATION_IMAGE_V1 = "", HP_GENERATION_IMAGE_V2 = "";',
 ).replace(/(from\s+["'])(\.[^"']+)(["'])/g, (_, before, path, after) => `${before}${new URL(path, installationUrl).href}${after}`);
-const { renderHeatPumpOperationSection, renderSettingsCompressorSection, renderSettingsInstallationMonitoringSection } = await import(`data:text/javascript;base64,${Buffer.from(installationSource).toString("base64")}`);
+const { renderSettingsOperationSection, renderSettingsCompressorSection, renderSettingsInstallationMonitoringSection } = await import(`data:text/javascript;base64,${Buffer.from(installationSource).toString("base64")}`);
 const settingsCoreSource = await readFile(new URL("../js/src/settings/core.js", import.meta.url), "utf8");
 const replaySource = await readFile(new URL("../js/src/features/control-replay-view.js", import.meta.url), "utf8");
 const replay = await loadReplayHarness(`${replaySource}\nexport { getControlWorkingCurrent, getControlWorkingOptimizerModel, renderControlWorkingDetails };`);
@@ -85,22 +85,22 @@ test("Duo-bedrijfskeuze staat als basisinstelling naast de opstelling", () => {
   state.entities.hpOperationMode = operation;
   state.entities.hpOperationStopStatus = entity("HP2:standby");
 
-  assert.match(settingsCoreSource, /renderSettingsGenerationSection\(\),\s*renderHeatPumpOperationSection\(\),/);
-  const markup = renderHeatPumpOperationSection();
+  assert.match(settingsCoreSource, /renderSettingsGenerationSection\(\),\s*renderSettingsOperationSection\(\),/);
+  const markup = renderSettingsOperationSection();
   assert.match(markup, /<h3>Warmtepompen in bedrijf<\/h3>/);
   assert.match(markup, /aria-label="Warmtepompen in bedrijf"/);
-  assert.match(markup, /<p role="status">Stilstand van HP2 bevestigd\.<\/p>/);
+  assert.match(markup, /<p\b[^>]*\brole="status"[^>]*>Stilstand van HP2 bevestigd\.<\/p>/);
   assert.doesNotMatch(markup, /keuze blijft actief/);
   assert.doesNotMatch(renderSettingsCompressorSection(), /data-oq-field="hpOperationMode"/);
 
   state.entities.hpOperationMode = { ...operation, value: "Auto (Duo)" };
-  assert.match(renderHeatPumpOperationSection(), /Je keuze blijft actief na een herstart/);
+  assert.match(renderSettingsOperationSection(), /Je keuze blijft actief na een herstart/);
   state.entities.hpOperationStopStatus = entity("Storage error");
-  assert.match(renderHeatPumpOperationSection(), /<p role="status">De bedrijfskeuze kon niet worden opgeslagen/);
+  assert.match(renderSettingsOperationSection(), /<p\b[^>]*\brole="status"[^>]*>De bedrijfskeuze kon niet worden opgeslagen/);
 
   setup("single");
   state.entities.hpOperationMode = operation;
-  assert.equal(renderHeatPumpOperationSection(), "");
+  assert.equal(renderSettingsOperationSection(), "");
 });
 
 test("Single hides HP2 starts, incident peaks and Duo diagnostics despite available HP2 fields", () => {

@@ -105,81 +105,82 @@ function confirmationClock(t) {
   };
 }
 
-const defrostRecoveryKey = "phDefrostRecoveryEnabled";
-const defrostRecoveryPath = "/switch/Power%20House%20-%20Defrost%20recovery";
-const defrostRecoveryEntity = (value) => ({ value, state: value ? "ON" : "OFF" });
-const defrostRecoveryReadback = (value) => response({
-  entities: { [defrostRecoveryKey]: defrostRecoveryEntity(value) }, missing: [],
-});
+for (const [key, path] of [
+  ["phDefrostRecoveryEnabled", "/switch/Power%20House%20-%20Defrost%20recovery"],
+  ["boilerOnlyEnabled", "/switch/Boiler%20only%20heating"],
+]) {
+  const entity = (value) => ({ value, state: value ? "ON" : "OFF" });
+  const readback = (value) => response({ entities: { [key]: entity(value) }, missing: [] });
 
-test("the defrost recovery switch confirms both choices before reporting success", async (t) => {
-  confirmationClock(t);
-  for (const requested of [true, false]) {
-    state.entities[defrostRecoveryKey] = defrostRecoveryEntity(!requested);
-    const writes = [];
-    let reads = 0;
+  test(`${key} confirms both choices before reporting success`, async (t) => {
+    confirmationClock(t);
+    for (const requested of [true, false]) {
+      state.entities[key] = entity(!requested);
+      const writes = [];
+      let reads = 0;
+      t.mock.method(globalThis, "fetch", async (url, options) => {
+        if (url === "/auth/status") return response({});
+        if (url === "/openquatt/entities") {
+          assert.equal(state.entities[key].value, !requested);
+          return readback(++reads > 1 ? requested : !requested);
+        }
+        assert.equal(options.method, "POST");
+        writes.push(url);
+        return response({});
+      });
+      await commitSwitch(key, requested);
+      assert.deepEqual(writes, [path + (requested ? "/turn_on" : "/turn_off")]);
+      assert.equal(reads, 2);
+      assert.equal(state.entities[key].value, requested);
+      assert.equal(state.controlError, "");
+      assert.ok(state.controlNotice);
+    }
+  });
+
+  test(`${key} stays unconfirmed when the device acknowledges a write without changing state`, async (t) => {
+    confirmationClock(t);
+    state.entities[key] = entity(true);
+    let writes = 0;
     t.mock.method(globalThis, "fetch", async (url, options) => {
-      if (url === "/auth/status") return response({});
-      if (url === "/openquatt/entities") {
-        assert.equal(state.entities[defrostRecoveryKey].value, !requested);
-        return defrostRecoveryReadback(++reads > 1 ? requested : !requested);
-      }
+      if (url === "/openquatt/entities") return readback(true);
+      assert.equal(url, path + "/turn_off");
       assert.equal(options.method, "POST");
-      writes.push(url);
+      writes += 1;
       return response({});
     });
-    await commitSwitch(defrostRecoveryKey, requested);
-    assert.deepEqual(writes, [defrostRecoveryPath + (requested ? "/turn_on" : "/turn_off")]);
-    assert.equal(reads, 2);
-    assert.equal(state.entities[defrostRecoveryKey].value, requested);
-    assert.equal(state.controlError, "");
-    assert.ok(state.controlNotice);
-  }
-});
-
-test("a defrost recovery write acknowledged without a state change stays unconfirmed", async (t) => {
-  confirmationClock(t);
-  state.entities[defrostRecoveryKey] = defrostRecoveryEntity(true);
-  let writes = 0;
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === "/openquatt/entities") return defrostRecoveryReadback(true);
-    assert.equal(url, defrostRecoveryPath + "/turn_off");
-    assert.equal(options.method, "POST");
-    writes += 1;
-    return response({});
+    await commitSwitch(key, false);
+    assert.equal(writes, 1);
+    assert.equal(state.entities[key].value, true);
+    assert.match(state.controlError, /niet bevestigd/);
+    assert.equal(state.controlNotice, "");
   });
-  await commitSwitch(defrostRecoveryKey, false);
-  assert.equal(writes, 1);
-  assert.equal(state.entities[defrostRecoveryKey].value, true);
-  assert.match(state.controlError, /niet bevestigd/);
-  assert.equal(state.controlNotice, "");
-});
 
-test("an older entity refresh cannot overwrite confirmed defrost recovery", async (t) => {
-  confirmationClock(t);
-  state.entities[defrostRecoveryKey] = defrostRecoveryEntity(false);
-  let started;
-  const pollStarted = new Promise(resolve => { started = resolve; });
-  let finish;
-  const stale = new Promise(resolve => { finish = resolve; });
-  let reads = 0;
-  t.mock.method(globalThis, "fetch", async (url) => {
-    if (url === "/auth/status" || url === defrostRecoveryPath + "/turn_on") return response({});
-    assert.equal(url, "/openquatt/entities");
-    if (++reads === 1) {
-      started();
-      return stale;
-    }
-    return defrostRecoveryReadback(true);
+  test(`${key} ignores older entity refreshes after a confirmed write`, async (t) => {
+    confirmationClock(t);
+    state.entities[key] = entity(false);
+    let started;
+    const pollStarted = new Promise(resolve => { started = resolve; });
+    let finish;
+    const stale = new Promise(resolve => { finish = resolve; });
+    let reads = 0;
+    t.mock.method(globalThis, "fetch", async (url) => {
+      if (url === "/auth/status" || url === path + "/turn_on") return response({});
+      assert.equal(url, "/openquatt/entities");
+      if (++reads === 1) {
+        started();
+        return stale;
+      }
+      return readback(true);
+    });
+    const refresh = refreshEntities([key]);
+    await pollStarted;
+    await commitSwitch(key, true);
+    assert.equal(state.entities[key].value, true);
+    finish(readback(false));
+    await refresh;
+    assert.equal(state.entities[key].value, true);
   });
-  const refresh = refreshEntities([defrostRecoveryKey]);
-  await pollStarted;
-  await commitSwitch(defrostRecoveryKey, true);
-  assert.equal(state.entities[defrostRecoveryKey].value, true);
-  finish(defrostRecoveryReadback(false));
-  await refresh;
-  assert.equal(state.entities[defrostRecoveryKey].value, true);
-});
+}
 
 function frequencyDevice(t, values, hp = "hp1") {
   const keys = ["MinHz", "MaxHz", "Scope"].map(suffix => `${hp}Exclude${suffix}`);

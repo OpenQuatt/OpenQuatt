@@ -2145,6 +2145,11 @@
       state: "OpenTherm",
       option: ["R1", "OpenTherm"],
     });
+    setEntity("select", "Boiler history energy source", {
+      value: "Gas",
+      state: "Gas",
+      option: ["Gas", "Electric boiler"],
+    });
     setEntity("switch", "Manual Cooling Enable", { value: false, state: false });
     setEntity("switch", "Cooling Room Request Required", { value: true, state: true });
     setEntity("switch", "Aux Relay Wait For Supply Temp", { value: false, state: false });
@@ -4312,7 +4317,8 @@
       return;
     }
     entity.value = Boolean(enabled);
-    entity.state = name === "Power House - Defrost recovery" ? (enabled ? "ON" : "OFF") : Boolean(enabled);
+    const reportsSwitchState = name === "Power House - Defrost recovery" || name === "Boiler only heating";
+    entity.state = reportsSwitchState ? (enabled ? "ON" : "OFF") : Boolean(enabled);
     if (name === "Usage statistics") {
       setEntity("binary_sensor", "Usage statistics choice configured", { value: true, state: true });
     }

@@ -110,7 +110,14 @@ for (const [view, patch, signature] of [
   test(`${view}: unchanged and changed panels are handled without a full-render fallback`, () => {
     state.appView = view;
     const { panel, writes } = fakePanel(signature());
-    state.root = { querySelector: () => ({ className: "", querySelector: () => panel }) };
+    const historyPanel = view === "results" ? panel : fakePanel(energy.getEnergyHistoryRenderSignature()).panel;
+    state.root = { querySelector: () => ({
+      className: "", querySelector: selector => {
+        if (selector === ".oq-energy-history") return historyPanel;
+        if (selector === ".oq-overview-energy" && view === "energy") return panel;
+        return null;
+      },
+    }) };
     assert.equal(patch(), true);
     assert.equal(writes(), 0);
     panel.dataset.renderSignature = "stale";
@@ -126,7 +133,9 @@ for (const [view, patch, signature] of [
 test("focused history period input defers replacement until focus leaves", () => {
   state.appView = "results";
   const { panel, writes } = fakePanel("stale");
-  state.root = { querySelector: () => ({ className: "", querySelector: () => panel }) };
+  state.root = { querySelector: () => ({
+    className: "", querySelector: selector => selector === ".oq-energy-history" ? panel : null,
+  }) };
   document.activeElement = { closest: () => ({}) };
   assert.equal(energy.patchResultsDom(), true);
   assert.equal(writes(), 0);

@@ -1,0 +1,190 @@
+# ==============================================================================
+# OpenQuatt – Electricity Tariffs
+# ==============================================================================
+# Resolves purchase prices for the web app and energy history.
+
+esphome:
+  on_boot:
+    priority: 300
+    then:
+      - lambda: |-
+          oq_electricity_tariffs::setup_forecast_endpoint();
+          oq_external_tariffs::setup_endpoint();
+          id(oq_energy_history_endpoint).set_cost_rates_reader([](uint32_t epoch) {
+            using namespace oq_electricity_tariffs;
+            using esphome::openquatt_energy_history::CostRates;
+            if (!id(oq_electricity_tariffs_enabled).state) return CostRates{};
+            const auto source = id(oq_electricity_tariff_source).current_option();
+            // Live external prices are not quarter rates in the historical ledger.
+            if (source != "Manual" && source != "Dynamic NL") return CostRates{NAN, true};
+            const auto price = source == "Dynamic NL"
+                ? runtime().current_price(epoch, id(oq_electricity_contract_extras).state)
+                : resolve_fixed(id(oq_electricity_fixed_tariff).state);
+            return CostRates{price.contract_eur_kwh(), true};
+          });
+
+switch:
+  - platform: template
+    id: oq_electricity_tariffs_enabled
+    name: "Electricity tariffs enabled"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+    on_turn_off:
+      - lambda: |-
+          oq_electricity_tariffs::runtime().invalidate();
+          using namespace oq_external_tariffs;
+          runtime().select(Commodity::ELECTRICITY, Source::NONE);
+          publish_current(Commodity::ELECTRICITY, id(oq_external_electricity_price));
+    on_turn_on:
+      - lambda: |-
+          oq_electricity_tariffs::runtime().cancel_market_preview();
+          using namespace oq_external_tariffs;
+          const auto source = selected_source(id(oq_electricity_tariff_source).current_option());
+          runtime().select(Commodity::ELECTRICITY, source);
+          publish_current(Commodity::ELECTRICITY, id(oq_external_electricity_price));
+
+# Keep the tariff trial preference keys for the source and contract values.
+select:
+  - platform: template
+    id: oq_boiler_history_fuel
+    name: "Boiler history energy source"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    options: [Gas, Electric boiler]
+    initial_option: Gas
+    on_value:
+      - lambda: |-
+          id(oq_energy_history_endpoint).set_boiler_cost_mode(x == "Gas" ? 1U : x == "Electric boiler" ? 2U : 0U);
+
+  - platform: template
+    id: oq_electricity_tariff_source
+    name: "Heat source electricity tariff source"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    options: [Manual, Dynamic NL, Home Assistant, API input]
+    initial_option: Manual
+    on_value:
+      - lambda: |-
+          oq_electricity_tariffs::runtime().invalidate();
+          using namespace oq_external_tariffs;
+          runtime().select(Commodity::ELECTRICITY, id(oq_electricity_tariffs_enabled).state ? selected_source(x) : Source::NONE);
+          publish_current(Commodity::ELECTRICITY, id(oq_external_electricity_price));
+
+  - platform: template
+    id: oq_gas_tariff_source
+    name: "Heat source gas tariff source"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    options: [Manual, Home Assistant, API input]
+    initial_option: Manual
+    on_value:
+      - lambda: |-
+          using namespace oq_external_tariffs;
+          runtime().select(Commodity::GAS, selected_source(x));
+          publish_current(Commodity::GAS, id(oq_external_gas_price));
+
+number:
+  - platform: template
+    id: oq_electricity_fixed_tariff
+    name: "Heat source electricity tariff"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 10
+    step: 0.001
+    unit_of_measurement: "EUR/kWh"
+    mode: box
+    entity_category: config
+
+  - platform: template
+    id: oq_electricity_contract_extras
+    name: "Heat source electricity contract extras"
+    on_value:
+      - lambda: |-
+          oq_electricity_tariffs::runtime().set_contract_extras(x);
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 3
+    step: 0.001
+    unit_of_measurement: "EUR/kWh"
+    mode: box
+    entity_category: config
+
+  - platform: template
+    id: oq_gas_fixed_tariff
+    name: "Heat source gas tariff"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 25
+    step: 0.001
+    unit_of_measurement: "EUR/m³"
+    mode: box
+    entity_category: config
+
+binary_sensor:
+  - id: !extend oq_runtime_polling_paused
+    on_press:
+      - lambda: |-
+          oq_electricity_tariffs::runtime().invalidate();
+
+text_sensor:
+  - platform: homeassistant
+    id: oq_ha_electricity_tariff
+    entity_id: ${ha_electricity_tariff_entity_id}
+    internal: true
+    on_value:
+      - lambda: |-
+          using namespace oq_external_tariffs;
+          runtime().ingest(Commodity::ELECTRICITY, Source::HA, x);
+          publish_current(Commodity::ELECTRICITY, id(oq_external_electricity_price));
+
+  - platform: homeassistant
+    id: oq_ha_gas_tariff
+    entity_id: ${ha_gas_tariff_entity_id}
+    internal: true
+    on_value:
+      - lambda: |-
+          using namespace oq_external_tariffs;
+          runtime().ingest(Commodity::GAS, Source::HA, x);
+          publish_current(Commodity::GAS, id(oq_external_gas_price));
+
+  - platform: template
+    id: oq_external_electricity_price
+    name: "External electricity tariff status"
+    update_interval: never
+    disabled_by_default: true
+
+  - platform: template
+    id: oq_external_gas_price
+    name: "External gas tariff status"
+    update_interval: never
+    disabled_by_default: true
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          using namespace oq_external_tariffs;
+          publish_current(Commodity::ELECTRICITY, id(oq_external_electricity_price));
+          publish_current(Commodity::GAS, id(oq_external_gas_price));
+
+  - interval: 5s
+    then:
+      - lambda: |-
+          const bool dynamic = id(oq_electricity_tariff_source).current_option() == "Dynamic NL" &&
+              !id(oq_runtime_polling_paused).state;
+          const bool enabled = id(oq_electricity_tariffs_enabled).state;
+          const auto clock = id(oq_time).now();
+          const uint32_t epoch = clock.is_valid() ? static_cast<uint32_t>(clock.timestamp) : 0U;
+          using namespace oq_electricity_tariffs;
+          runtime().poll(dynamic && enabled, dynamic && !enabled, esphome::network::is_connected(),
+                         dynamic ? window_for(epoch) : Window{}, epoch, id(oq_electricity_contract_extras).state);

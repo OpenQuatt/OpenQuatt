@@ -247,6 +247,67 @@ export function getEnergyHistoryRecordValuesFromParts(parts, offset = 0) {
   ]));
 }
 
+export function getEnergyHistoryCostValuesFromParts(parts, offset) {
+  if (parts.length < offset + 3) return {};
+  const cost = part => {
+    const value = Number(part);
+    return part !== "" && Number.isInteger(value) && value >= -1073741823 && value <= 1073741823 ? value : null;
+  };
+  const flags = Number(parts[offset + 2]);
+  return {
+    electricityCostMilli: cost(parts[offset]),
+    electricityCostPartial: (flags & 1) !== 0,
+    ...((flags & 4) ? { electricityCostEstimated: true } : {}),
+  };
+}
+
+export function mergeEnergyHistoryCosts(bucket, record) {
+  const { electricityCostMilli, electricityCostPartial, electricityCostEstimated } = record;
+  if (Number.isFinite(electricityCostMilli))
+    bucket.electricityCostMilli = (bucket.electricityCostMilli ?? 0) + electricityCostMilli;
+  bucket.electricityCostPartial = Boolean(bucket.electricityCostPartial || electricityCostPartial ||
+    (!Number.isFinite(electricityCostMilli) && record.electricalInputWh > 0));
+  if (electricityCostEstimated) bucket.electricityCostEstimated = true;
+  return bucket;
+}
+
+export function getFixedHistoryRate(raw, day) {
+  if (!day?.electricityCostEstimated) return null;
+  const prefix = `@fixedrates|${day.dateKey}|${day.sequence}|`;
+  const line = String(raw || "").split("\n").find(row => row.startsWith(prefix));
+  const value = line?.slice(prefix.length).split("|")[0];
+  const rate = /^\d+$/.test(value) ? Number(value) : NaN;
+  return Number.isInteger(rate) && rate >= 0 && rate <= 32766 ? rate : null;
+}
+
+export function applyArchivedFixedRate(hour, rate) {
+  if (!Number.isFinite(rate) || Number.isFinite(hour.electricityCostMilli) || !Number.isFinite(hour.electricalInputWh))
+    return hour;
+  return {
+    ...hour,
+    electricityCostMilli: Math.round(hour.electricalInputWh * rate / 1000),
+    electricityCostEstimated: true,
+  };
+}
+
+export function getHistoricalRates(raw, dateKey) {
+  let latest = null;
+  for (const line of String(raw || "").split("\n")) {
+    if (!line.startsWith(`@rates|${dateKey}|`)) continue;
+    const [, , sequence, start, , ...prices] = line.trim().split("|");
+    const epoch = Number(start), seq = Number(sequence);
+    if (!Number.isInteger(epoch) || epoch <= 0 || epoch % 900 || epoch + 90000 > 0xffffffff
+      || !Number.isInteger(seq) || seq < 0 || seq < (latest?.sequence ?? -1) || prices.length > 100) continue;
+    const rate = value => {
+      if (!/^-?\d+$/.test(value)) return null;
+      const milli = Number(value);
+      return Number.isInteger(milli) && milli >= -32767 && milli <= 32766 ? milli / 1000 : null;
+    };
+    latest = { sequence: seq, epoch, prices: prices.map(rate) };
+  }
+  return latest;
+}
+
 export function parseEnergyHistoryLine(line) {
   const value = String(line || "").trim();
   if (!value || value.startsWith("@")) return null;
@@ -266,6 +327,7 @@ export function parseEnergyHistoryLine(line) {
     partial: Boolean(flags & 1),
     source: "flash",
     ...getEnergyHistoryRecordValuesFromParts(parts, 3),
+    ...getEnergyHistoryCostValuesFromParts(parts, 10),
   };
 }
 
@@ -286,6 +348,7 @@ export function parseEnergyHistoryCurrentLine(line) {
     partial: true,
     source: "current",
     ...getEnergyHistoryRecordValuesFromParts(parts, 2),
+    ...getEnergyHistoryCostValuesFromParts(parts, 9),
   };
 }
 
@@ -313,6 +376,7 @@ export function parseEnergyHistoryHourLine(line) {
     tooltipLabel: `${String(hour).padStart(2, "0")}:00 - ${String((hour + 1) % 24).padStart(2, "0")}:00`,
     sortKey: (dateKey * 100) + hour,
     ...getEnergyHistoryRecordValuesFromParts(parts, 4),
+    ...getEnergyHistoryCostValuesFromParts(parts, 12),
   };
 }
 
