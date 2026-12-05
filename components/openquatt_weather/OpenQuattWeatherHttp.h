@@ -25,17 +25,20 @@ class HttpResponse {
     ERROR
   };
 
-  void reset(char* body, size_t capacity) {
+  void reset(char* body, size_t capacity, bool read_retry_after = false) {
     body_ = body;
     capacity_ = capacity;
     size_ = line_size_ = metadata_size_ = remaining_ = crlf_size_ = 0;
     status_ = 0;
+    retry_after_seconds_ = 0;
+    read_retry_after_ = read_retry_after;
     content_length_ = chunked_ = line_cr_ = false;
     phase_ = body && capacity > 1 ? Phase::STATUS : Phase::ERROR;
   }
   bool feed(const char* data, size_t size) {
     if (!data && size != 0) return fail_();
     for (size_t i = 0; i < size; ++i) {
+      if (phase_ == Phase::DONE && status_ == 429) return true;
       const char ch = data[i];
       switch (phase_) {
         case Phase::STATUS:
@@ -80,6 +83,7 @@ class HttpResponse {
   }
   bool finish() {
     if (phase_ == Phase::CLOSE_BODY) phase_ = Phase::DONE;
+    if (phase_ == Phase::DONE && status_ == 429) return true;
     if (phase_ != Phase::DONE || size_ == 0 || !body_) return fail_();
     body_[size_] = '\0';
     return true;
@@ -88,6 +92,7 @@ class HttpResponse {
   bool failed() const { return phase_ == Phase::ERROR; }
   size_t size() const { return size_; }
   int status() const { return status_; }
+  uint32_t retry_after_seconds() const { return retry_after_seconds_; }
 
  private:
   // Keep this scratch in the owner's PSRAM storage, never on a task stack.
@@ -95,6 +100,8 @@ class HttpResponse {
   char* body_ = nullptr;
   size_t capacity_ = 0, size_ = 0, line_size_ = 0, metadata_size_ = 0, remaining_ = 0, crlf_size_ = 0;
   int status_ = 0;
+  uint32_t retry_after_seconds_ = 0;
+  bool read_retry_after_ = false;
   bool content_length_ = false, chunked_ = false, line_cr_ = false;
   Phase phase_ = Phase::ERROR;
 
@@ -107,6 +114,15 @@ class HttpResponse {
     while (*a && *b)
       if (lower_(*a++) != *b++) return false;
     return *a == *b;
+  }
+  static uint32_t retry_after_(const char* value) {
+    uint32_t seconds = 0;
+    for (; *value; ++value) {
+      if (*value < '0' || *value > '9') return 0;
+      const uint32_t digit = *value - '0';
+      seconds = seconds > (UINT32_MAX - digit) / 10 ? UINT32_MAX : seconds * 10 + digit;
+    }
+    return seconds;
   }
   bool number_(const char* value, unsigned base, size_t& result) {
     result = 0;
@@ -128,7 +144,7 @@ class HttpResponse {
           line_[11] > '9' || (line_size_ > 12 && line_[12] != ' '))
         return false;
       status_ = (line_[9] - '0') * 100 + (line_[10] - '0') * 10 + line_[11] - '0';
-      if (status_ != 200) return false;
+      if (status_ != 200 && !(status_ == 429 && read_retry_after_)) return false;
       phase_ = Phase::HEADERS;
       return true;
     }
@@ -138,7 +154,7 @@ class HttpResponse {
       return true;
     }
     if (line_size_ == 0) {
-      if (phase_ == Phase::TRAILERS) {
+      if (phase_ == Phase::TRAILERS || status_ == 429) {
         phase_ = Phase::DONE;
         return true;
       }
@@ -156,6 +172,13 @@ class HttpResponse {
     char* end = line_ + line_size_;
     while (end > value && (end[-1] == ' ' || end[-1] == '\t')) *--end = '\0';
     if (phase_ == Phase::TRAILERS) return true;
+    if (status_ == 429) {
+      if (equal_(line_, "retry-after")) {
+        const uint32_t seconds = retry_after_(value);
+        if (seconds > retry_after_seconds_) retry_after_seconds_ = seconds;
+      }
+      return true;
+    }
     if (equal_(line_, "content-length")) {
       if (content_length_ || !number_(value, 10, remaining_)) return false;
       content_length_ = true;

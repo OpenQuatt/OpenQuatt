@@ -269,6 +269,19 @@ van de actuele buitenmeting.
 
 Volg de dagmeting en het woningmodel op de pagina [Leren](leren.md).
 
+### Tarieven en kosten
+
+Vul de vaste stroomprijs per kWh en gasprijs per m³ in, inclusief energiebelasting,
+leveranciersopslag en btw. Laat een onbekend tarief op 0 staan. Een ingevulde
+stroomprijs maakt in **Verbruik → Resultaten** een [schatting in euro’s](energie.md#geschatte-stroomkosten)
+beschikbaar.
+
+Open **Nederlandse kwartierprijzen** om de Nederlandse beursprijzen via de controller
+op te halen bij [Energy-Charts.info](https://api.energy-charts.info/). De grafiek toont
+vandaag en morgen zodra de prijzen beschikbaar zijn. Elke balk staat voor één
+kwartier in Nederlandse tijd. Met de pijltjestoetsen of door een balk aan te wijzen
+lees je tijd en prijs af. De beursprijs is vóór belasting, leveranciersopslag en btw.
+
 ### Koelen
 
 Hier staan de instellingen voor koeling en dauwpuntbeveiliging.
