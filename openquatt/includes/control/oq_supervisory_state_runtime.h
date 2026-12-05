@@ -572,10 +572,7 @@ class Runtime {
     // its own permission: it neither needs nor grants normal boiler assist.
     // The observation stays here: the boiler chain only receives CM3 ownership
     // and the supply reference to hold, as it does for a cold water start.
-    bool any_hp_defrost_reported = id(hp1_4_way_valve).state || id(hp1_defrost).state;
-#if OQ_TOPOLOGY_DUO
-    any_hp_defrost_reported = any_hp_defrost_reported || id(hp2_4_way_valve).state || id(hp2_defrost).state;
-#endif
+    const bool any_hp_defrost_reported = oq_supervisory_safety_runtime::heat_pump_defrost_reported();
     const bool heat_pump_heating_mode = strcmp(cur_cm, "CM2") == 0 || strcmp(cur_cm, "CM3") == 0;
     // Boiler heat in the water must not become the pre-defrost reference. After
     // a restart the water may still hold boiler heat from before it.
