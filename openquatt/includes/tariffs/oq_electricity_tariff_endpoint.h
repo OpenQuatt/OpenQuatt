@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "OpenQuattHttpStatus.h"
+#include "esphome/components/openquatt_web_auth/OpenQuattWebAuth.h"
 #include "esphome/components/openquatt_weather/WeatherForecastJson.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "oq_electricity_tariff_runtime.h"
@@ -11,7 +12,8 @@ namespace oq_electricity_tariffs {
 
 class ForecastHandler : public AsyncWebHandler {
  public:
-  explicit ForecastHandler(Runtime& tariffs) : tariffs_(tariffs) {}
+  ForecastHandler(Runtime& tariffs, esphome::openquatt_web_auth::OpenQuattWebAuth& auth)
+      : tariffs_(tariffs), auth_(auth) {}
 
   bool canHandle(AsyncWebServerRequest* request) const override {
     const httpd_req_t* raw = *request;
@@ -21,6 +23,10 @@ class ForecastHandler : public AsyncWebHandler {
   }
 
   void handleRequest(AsyncWebServerRequest* request) override {
+    if (!auth_.request_is_authenticated(request)) {
+      request->requestAuthentication();
+      return;
+    }
     httpd_req_t* req = *request;
     if (request->method() == HTTP_POST) {
       request_preview_(request, req);
@@ -76,11 +82,12 @@ class ForecastHandler : public AsyncWebHandler {
   }
 
   Runtime& tariffs_;
+  esphome::openquatt_web_auth::OpenQuattWebAuth& auth_;
 };
 
-inline void setup_forecast_endpoint() {
+inline void setup_forecast_endpoint(esphome::openquatt_web_auth::OpenQuattWebAuth& auth) {
   if (auto* server = esphome::web_server_base::global_web_server_base) {
-    static ForecastHandler endpoint(runtime());
+    static ForecastHandler endpoint(runtime(), auth);
     server->add_handler(&endpoint);
   }
 }

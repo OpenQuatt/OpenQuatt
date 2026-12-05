@@ -1,6 +1,8 @@
 #pragma once
 #include "weather_runtime_stubs.h"
 
+#include <optional>
+
 struct httpd_req_t {
   const char* uri = nullptr;
   int status = 0;
@@ -52,8 +54,14 @@ class AsyncWebServerRequest {
   std::string url = "/openquatt/weather/forecast";
   bool authenticated = true;
   int method_value = HTTP_GET;
+  std::map<std::string, std::string> request_headers;
   mutable unsigned url_copies = 0;
   int method() const { return method_value; }
+  std::optional<std::string> get_header(const char* key) const {
+    const auto found = request_headers.find(key);
+    if (found == request_headers.end()) return {};
+    return found->second;
+  }
   void url_to(char* bytes) const {
     ++url_copies;
     std::strncpy(bytes, url.c_str(), URL_BUF_SIZE - 1);
@@ -90,7 +98,8 @@ inline WebServerBase endpoint_server;
 inline WebServerBase* global_web_server_base = &endpoint_server;
 }  // namespace web_server_base
 namespace openquatt_common {
-enum class HttpStatus { SERVICE_UNAVAILABLE = 503, TOO_MANY_REQUESTS = 429 };
+enum class HttpStatus { ACCEPTED = 202, FORBIDDEN = 403, TOO_MANY_REQUESTS = 429, SERVICE_UNAVAILABLE = 503 };
+inline void send_http_status(httpd_req_t* request, HttpStatus status) { request->status = static_cast<int>(status); }
 inline void send_http_status(AsyncWebServerRequest& request, HttpStatus status, const char* body) {
   request.response.status = static_cast<int>(status);
   request.response.body = body;

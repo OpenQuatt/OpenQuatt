@@ -21,10 +21,19 @@ class MarketPreviewRuntimeTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('#pragma once\n#include "weather_transport_stubs.h"\n')
 
-            for name in ("OpenQuattWeatherHttp.h", "WeatherHttpsSlot.h"):
+            for name in ("OpenQuattWeatherHttp.h", "WeatherForecastJson.h", "WeatherHttpsSlot.h"):
                 path = temporary / "esphome/components/openquatt_weather" / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(f'#pragma once\n#include "components/openquatt_weather/{name}"\n')
+
+            for name in (
+                "OpenQuattHttpStatus.h",
+                "esphome/components/openquatt_web_auth/OpenQuattWebAuth.h",
+                "esphome/components/web_server_base/web_server_base.h",
+            ):
+                path = temporary / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('#pragma once\n#include "weather_endpoint_stubs.h"\n')
 
             binary = temporary / "market-preview"
             compile_result = run_process(

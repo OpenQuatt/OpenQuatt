@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <mutex>
@@ -8,8 +9,10 @@
 #include "esphome/components/openquatt_weather/OpenQuattWeatherHttp.h"
 #include "esphome/components/openquatt_weather/WeatherHttpsSlot.h"
 #include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
+#include "esphome/core/log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/dns.h"
@@ -30,6 +33,8 @@ class Runtime {
 
   void poll(bool allowed, bool online, Window window, uint32_t epoch) {
     const uint64_t now_ms = monotonic_ms_();
+    const Storage* finished = nullptr;
+    bool queued;
     {
       const std::lock_guard lock(forecast_mutex_);
       if (preview_.observe(allowed, online, window, epoch, now_ms)) cancel_.store(true, std::memory_order_release);
@@ -37,12 +42,14 @@ class Runtime {
         auto& state = storage_[0];
         if (state.retry_after_seconds != 0) provider_retry_at_ms_ = now_ms + retry_delay_ms(state.retry_after_seconds);
         if (preview_.finish(state.window.first, state.valid, now_ms)) state.published = state.candidate;
+        finished = &state;
         phase_.store(Phase::IDLE, std::memory_order_release);
       }
-      if (!preview_.queued(now_ms) || now_ms < provider_retry_at_ms_ ||
-          phase_.load(std::memory_order_acquire) != Phase::IDLE)
-        return;
+      queued = preview_.queued(now_ms) && now_ms >= provider_retry_at_ms_ &&
+               phase_.load(std::memory_order_acquire) == Phase::IDLE;
     }
+    if (finished) log_memory_(*finished);
+    if (!queued) return;
 
     if (!storage_) {
       if (!storage_.allocate()) {
@@ -107,6 +114,11 @@ class Runtime {
 
   enum class Phase : uint8_t { IDLE, REQUESTED, DONE };
   static constexpr const char* kHostname = "api.energy-charts.info";
+  static constexpr uint32_t kInternalHeap = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+
+  struct HeapSample {
+    unsigned free{0}, largest{0};
+  };
 
   struct Storage {
     Schedule published, request, candidate;
@@ -116,8 +128,28 @@ class Runtime {
     Window window;
     uint64_t deadline_ms{0};
     uint32_t retry_after_seconds{0};
+    HeapSample before, after, lowest;
+    unsigned boot_min{0}, stack_free{0}, elapsed_ms{0};
     bool valid{false};
   };
+
+  static HeapSample sample_heap_() {
+    return {static_cast<unsigned>(heap_caps_get_free_size(kInternalHeap)),
+            static_cast<unsigned>(heap_caps_get_largest_free_block(kInternalHeap))};
+  }
+
+  static void record_lowest_(Storage& state, HeapSample sample) {
+    state.lowest.free = std::min(state.lowest.free, sample.free);
+    state.lowest.largest = std::min(state.lowest.largest, sample.largest);
+  }
+
+  static void log_memory_(const Storage& state) {
+    ESP_LOGI("oq_electricity",
+             "Fetch ok=%d ms=%u internal_heap_B free/largest before=%u/%u after=%u/%u low=%u/%u boot_min=%u "
+             "stack_hwm_B=%u",
+             state.valid, state.elapsed_ms, state.before.free, state.before.largest, state.after.free,
+             state.after.largest, state.lowest.free, state.lowest.largest, state.boot_min, state.stack_free);
+  }
 
   static uint64_t monotonic_ms_() { return static_cast<uint64_t>(esp_timer_get_time()) / 1000; }
   bool cancelled_() const {
@@ -165,6 +197,7 @@ class Runtime {
     int connected = 0;
     while (!cancelled_() && connected == 0) {
       connected = esp_tls_conn_new_async(address, std::strlen(address), 443, &config, tls);
+      record_lowest_(state, sample_heap_());
       if (connected == 0) vTaskDelay(pdMS_TO_TICKS(10));
     }
     if (connected != 1 || cancelled_()) return false;
@@ -172,6 +205,7 @@ class Runtime {
     size_t sent = 0;
     while (!cancelled_() && sent < length) {
       const auto count = esp_tls_conn_write(tls, request + sent, length - sent);
+      record_lowest_(state, sample_heap_());
       if (count == ESP_TLS_ERR_SSL_WANT_READ || count == ESP_TLS_ERR_SSL_WANT_WRITE) {
         vTaskDelay(pdMS_TO_TICKS(10));
         continue;
@@ -182,6 +216,7 @@ class Runtime {
     state.http.reset(state.body, sizeof(state.body), true);
     while (!cancelled_() && !state.http.done()) {
       const auto count = esp_tls_conn_read(tls, state.buffer, sizeof(state.buffer));
+      record_lowest_(state, sample_heap_());
       if (count == ESP_TLS_ERR_SSL_WANT_READ || count == ESP_TLS_ERR_SSL_WANT_WRITE) {
         vTaskDelay(pdMS_TO_TICKS(10));
         continue;
@@ -204,6 +239,7 @@ class Runtime {
         static_cast<unsigned long>(state.window.first), static_cast<unsigned long>(state.window.until - 1), kHostname);
     if (length <= 0 || static_cast<size_t>(length) >= sizeof(request)) return false;
     esp_tls_t* tls = esp_tls_init();
+    record_lowest_(state, sample_heap_());
     if (!tls) return false;
     const bool received = transfer_(tls, address, request, length, state);
     esp_tls_conn_destroy(tls);
@@ -224,7 +260,15 @@ class Runtime {
       ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
       if (self->phase_.load(std::memory_order_acquire) != Phase::REQUESTED) continue;
       auto& state = self->storage_[0];
+      const auto started = monotonic_ms_();
+      state.before = state.lowest = sample_heap_();
       state.valid = self->fetch_(state);
+      state.after = sample_heap_();
+      record_lowest_(state, state.after);
+      state.boot_min = heap_caps_get_minimum_free_size(kInternalHeap);
+      // The ESP-IDF Xtensa port uses a byte-sized StackType_t.
+      state.stack_free = uxTaskGetStackHighWaterMark(nullptr);
+      state.elapsed_ms = static_cast<unsigned>(monotonic_ms_() - started);
       // The worker has closed the socket before giving the slot back to OTA/weather.
       esphome::openquatt_weather::https_slot.release();
       self->phase_.store(Phase::DONE, std::memory_order_release);
