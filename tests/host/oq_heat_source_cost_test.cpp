@@ -79,6 +79,99 @@ static void test_late_price_reversal_waits_for_confirmed_heat_then_residence() {
   assert(!run.tick());
 }
 
+static void test_flame_and_new_quarter_in_same_cycle() {
+  constexpr auto boundary = tariffs::kStart2027;
+  constexpr float extras = 0.12f;
+  const PurchasePrices previous{electricity_price(tariffs::resolve_dynamic(0.66f, boundary - 1, extras), extras),
+                                fixed_gas_price(1.30f)};
+  const PurchasePrices next{electricity_price(tariffs::resolve_dynamic(0.10f, boundary, extras), extras), previous.gas};
+  constexpr float cop = 4.85f;
+  assert(previous.usable_for_control(boundary - 1) && next.usable_for_control(boundary));
+  assert(previous.contract() == next.contract());
+  assert(preference(previous.electricity.range, previous.gas.range, cop) == Preference::BOILER);
+  const auto reversal = preference(next.electricity.range, next.gas.range, cop);
+  assert(reversal == Preference::HEAT_PUMP);
+  const auto flame = opentherm_feedback(true, true, 0x030a);
+
+  for (const bool stop_already_observed : {true, false}) {
+    Replay run;
+    run.timing.residence_ms = 120000;
+    run.sample.contract = previous.contract();
+    run.request_boiler();
+    if (stop_already_observed) run.accept_stop();
+    run.sample.heat_pump_heating = false;
+    run.sample.boiler_only_active = true;
+    run.sample.contract = next.contract();
+    run.sample.preference = reversal;
+    run.establish_boiler(flame);
+
+    const auto accepted_at = run.sample.now_ms;
+    while (run.sample.now_ms < accepted_at + 115000) assert(run.tick());
+    assert(!run.tick() && run.sample.now_ms == accepted_at + run.timing.residence_ms);
+  }
+
+  for (const auto preference_without_advantage : {reversal, Preference::EQUAL}) {
+    Replay run;
+    run.sample.contract = previous.contract();
+    run.request_boiler();
+    run.accept_stop();
+    run.sample.preference = preference_without_advantage;
+    run.sample.boiler_feedback = opentherm_feedback(true, false, 0x030a);
+    assert(!run.tick() && run.selector.phase() == Phase::NORMAL);
+  }
+
+  Replay stop_not_confirmed;
+  stop_not_confirmed.request_boiler();
+  stop_not_confirmed.sample.preference = reversal;
+  stop_not_confirmed.sample.boiler_feedback = flame;
+  assert(!stop_not_confirmed.tick());
+
+  Replay missing_quarter;
+  missing_quarter.sample.contract = previous.contract();
+  missing_quarter.request_boiler();
+  missing_quarter.accept_stop();
+  missing_quarter.sample.eligible = previous.usable_for_control(boundary);
+  missing_quarter.sample.boiler_feedback = flame;
+  assert(!missing_quarter.tick());
+}
+
+static void test_flame_does_not_take_priority_over_handover_guards() {
+  const auto pending_ignition = []() {
+    Replay run;
+    run.request_boiler();
+    run.accept_stop();
+    run.sample.preference = Preference::HEAT_PUMP;
+    run.sample.boiler_feedback = BoilerFeedback::CV_FLAME;
+    return run;
+  };
+
+  auto lost_eligibility = pending_ignition();
+  lost_eligibility.sample.eligible = false;
+  assert(!lost_eligibility.tick());
+
+  auto changed_policy = pending_ignition();
+  changed_policy.sample.contract.electricity.setting = 0.20f;
+  assert(!changed_policy.tick());
+
+  auto no_longer_owns_boiler = pending_ignition();
+  no_longer_owns_boiler.sample.boiler_only_active = false;
+  assert(!no_longer_owns_boiler.tick());
+
+  auto ignition_timed_out = pending_ignition();
+  ignition_timed_out.timing.start_timeout_ms = 5000;
+  assert(!ignition_timed_out.tick());
+
+  auto late_sample = pending_ignition();
+  assert(!late_sample.tick(kMaximumSampleGapMs / 1000 + 1));
+
+  Replay stop_timed_out;
+  stop_timed_out.request_boiler();
+  stop_timed_out.timing.stop_timeout_ms = 5000;
+  stop_timed_out.sample.boiler_only_active = true;
+  stop_timed_out.sample.boiler_feedback = BoilerFeedback::CV_FLAME;
+  assert(!stop_timed_out.tick());
+}
+
 static void test_input_and_safety_loss() {
   for (const bool input_is_cop : {false, true}) {
     Replay run;
@@ -318,6 +411,8 @@ int main() {
   assert(opentherm_feedback(false, true, 0x030a) == BoilerFeedback::NONE);
   test_price_and_residence();
   test_late_price_reversal_waits_for_confirmed_heat_then_residence();
+  test_flame_and_new_quarter_in_same_cycle();
+  test_flame_does_not_take_priority_over_handover_guards();
   test_input_and_safety_loss();
   test_handover_timeout_and_price_revision();
   test_estimated_tariff_price_replay();

@@ -202,16 +202,22 @@ class AutomaticSelection {
         break;
 
       case Phase::WAITING_FOR_STOP:
-        if (in.now_ms - phase_since_ms_ >= timing.stop_timeout_ms || price_reversal_(in.preference))
-          return withdraw_(in.now_ms, timing);
-        if (in.boiler_only_active) enter_(Phase::WAITING_FOR_HEAT, in.now_ms);
-        break;
+        if (in.now_ms - phase_since_ms_ >= timing.stop_timeout_ms) return withdraw_(in.now_ms, timing);
+        if (!in.boiler_only_active) {
+          if (price_reversal_(in.preference)) return withdraw_(in.now_ms, timing);
+          break;
+        }
+        enter_(Phase::WAITING_FOR_HEAT, in.now_ms);
+        [[fallthrough]];
 
       case Phase::WAITING_FOR_HEAT:
-        if (!in.boiler_only_active || in.now_ms - phase_since_ms_ >= timing.start_timeout_ms ||
-            price_reversal_(in.preference))
+        if (!in.boiler_only_active || in.now_ms - phase_since_ms_ >= timing.start_timeout_ms)
           return withdraw_(in.now_ms, timing);
-        if (in.boiler_feedback != BoilerFeedback::NONE) enter_(Phase::BOILER, in.now_ms);
+        // A fresh flame starts residence even when the economic preference changes in this sample.
+        if (in.boiler_feedback == BoilerFeedback::CV_FLAME)
+          enter_(Phase::BOILER, in.now_ms);
+        else if (price_reversal_(in.preference))
+          return withdraw_(in.now_ms, timing);
         break;
 
       case Phase::BOILER:
