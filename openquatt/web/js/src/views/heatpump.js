@@ -390,38 +390,25 @@ import { renderStatCard } from "./stat-card.js";
     return formatNumericState(numeric, decimals, getEntityDisplayUnit(key, fallbackUnit));
   }
 
-  export function getHeatPumpFlowKeys(flowKey) {
-    const hpGeneration = String(getEntityValue("hpGeneration") || "").trim();
-    const keys = hpGeneration === "V1" && flowKey === "hp1Flow"
-      ? ["flowSelected", "controllerFlow", "flowLocal", flowKey]
-      : [flowKey];
-    return keys.filter((key, index) => key && keys.indexOf(key) === index);
-  }
-
   export function getHeatPumpFlowReading(flowKey) {
-    const flowKeys = getHeatPumpFlowKeys(flowKey);
-    const fallbackKey = flowKeys.find((key) => hasEntity(key)) || flowKey;
+    const v1 = getEntityValue("hpGeneration") === "V1";
+    const sharedDuo = v1 && getInstallationTopology() === "duo";
+    const generation = sharedDuo ? getEntityValue(flowKey.slice(0, 3) + "Generation") : "";
+    const useShared = sharedDuo && generation !== "V1.5" && generation !== "V2";
+    const shared = ["flowSelected", "controllerFlow", "flowLocal"];
+    const flowKeys = useShared ? [flowKey, ...shared]
+      : v1 && !sharedDuo && flowKey === "hp1Flow" ? [...shared, flowKey] : [flowKey];
 
-    for (const candidateKey of flowKeys) {
-      if (!hasEntity(candidateKey)) {
-        continue;
-      }
-
-      const flowValue = getEntityNumericValue(candidateKey);
-      if (!Number.isNaN(flowValue)) {
-        return {
-          key: candidateKey,
-          value: flowValue,
-          text: formatNumericState(flowValue, 0, getEntityDisplayUnit(candidateKey, "L/h")),
-        };
-      }
+    for (const key of flowKeys) {
+      const value = parseLooseNumber(getEntityValue(key));
+      if (!Number.isFinite(value) || value < 0) continue;
+      // V1 has no ODU flow meter. In an undetected unit, a zero alone
+      // does not prove a meter exists. Never substitute for a known meter.
+      if (useShared && key === flowKey && (generation === "V1" || value === 0)) continue;
+      return { value, text: formatNumericState(value, 0, getEntityDisplayUnit(key, "L/h")) };
     }
 
-    return {
-      key: fallbackKey,
-      value: Number.NaN,
-      text: getEntityStateText(fallbackKey),
-    };
+    return { value: NaN, text: sharedDuo ? "—" : getEntityStateText(flowKeys.find(hasEntity) || flowKey) };
   }
 
   export function buildHeatPumpSchematicModel(title, keys, accent, mode, defrostActive, failures, running) {

@@ -966,7 +966,7 @@
     },
   ];
 
-  export const HP_PANEL_ENTITY_KEYS = HP_PANEL_CONFIGS.flatMap((panel) => Object.values(panel.keys));
+  export const HP_PANEL_ENTITY_KEYS = [...HP_PANEL_CONFIGS.flatMap((panel) => Object.values(panel.keys)), "hp1Generation", "hp2Generation"];
   const HP_PANEL_METADATA_OMITTED_FIELDS = new Set(["cop", "compressor", "mode", "failures", "defrost", "bottomPlate", "crankcase", "eev", "fourWay"]);
   export const HP_PANEL_METADATA_KEYS = HP_PANEL_CONFIGS.flatMap((panel) => Object.entries(panel.keys)
     .filter(([field]) => !HP_PANEL_METADATA_OMITTED_FIELDS.has(field))
