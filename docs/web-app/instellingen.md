@@ -9,6 +9,7 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 | Buitenunits, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
 | Verwarmingsstrategie, comfort, stooklijn of huismodel | [Verwarmen](#verwarmen) |
 | Koelvenster, koelvraag of dauwpuntbeveiliging | [Koelen](#koelen) |
+| Een Quatt Chill koppelen en instellen | [Chill](#chill) |
 | Sensoren en externe invoer | [Bronnen / integraties](#bronnen-integraties) |
 | Ontluchten, testen, kalibreren of buitenunitinstellingen | [Service](#service) |
 | Updates, opslag of toegang | [Systeem](#systeem) |
@@ -24,7 +25,13 @@ Een wijziging wordt direct opgeslagen. Daarna toont een melding de oude en de ni
 
 Hier staan basiskeuzes zoals Quatt Hybrid-versie, flowregeling, een aanvullende warmtebron, zuinige uren, watergrenzen en compressorinstellingen.
 
+Bij een Duo staat **Warmtepompen in bedrijf** direct onder **Quatt Hybrid-versie**. Hier kies je welke units OpenQuatt mag aansturen. In **Auto (Duo)** kiest OpenQuatt zelf welke warmtepompen nodig zijn. Met **Alleen HP1** of **Alleen HP2** kan uitsluitend die unit verwarmen of koelen. De andere compressor mag geen nieuwe cyclus starten. OpenQuatt laat een lopende ontdooi- of olieterugvoercyclus afronden zolang de beveiligingen dat toelaten. De status toont of OpenQuatt stilstand kan bevestigen.
+
+De keuze blijft na een herstart actief en wordt lokaal bewaard buiten de instellingenback-up. Als OpenQuatt de opgeslagen keuze niet kan vaststellen, blokkeert het beide warmtepompen en verschijnt een opslagmelding. Een ingestelde ketelterugval kan dan verwarmen zodra de bestaande beveiligingen dat toelaten. In enkelvoudig bedrijf gebruikt de bron **Buitenunit** de flowmeting van de gekozen unit, of de lokale controllermeting waar die de ingestelde route is. Als de primaire aanvoermeting wegvalt, gebruikt OpenQuatt waar mogelijk de wateruitlaat van de gekozen unit. Zet de keuze terug op **Auto (Duo)** zodra beide warmtepompen weer beschikbaar zijn.
+
 Onder **Compressorinstellingen** kies je per warmtepomp één frequentiebereik voor verwarmen en koelen. Bij **Altijd** geldt de uitsluiting doorlopend. **Alleen tijdens zuinige uren** volgt het ingestelde weekschema en het handmatig aan- of uitzetten van de zuinige modus. Bij een ongeldige klok wacht het venster op tijdsynchronisatie. Met **Uit** bewaar je het bereik voor later.
+
+Sleep het bolletje vanaf **Uit** naar de bovengrens. Sleep daarna het bolletje dat bij **Uit** staat naar de ondergrens. De uitsluiting kan pas actief worden als beide grenzen zijn ingesteld. Sleep een grens terug naar **Uit** op de schuifregelaar om het hele bereik te wissen.
 
 De kaart toont welke frequenties OpenQuatt overslaat. Onder **Beschikbare standen** zie je per tijdvak hoeveel compressorstanden overblijven na toepassing van de frequentielimiet en het uitgesloten bereik. Als de uitsluiting de laatste bruikbare stand wegneemt, vraagt de web-app om bevestiging.
 
@@ -43,6 +50,24 @@ Bij `Elektrische ingangsgrens` stel je met `Maximale gezamenlijke netstroom` de 
 Bij `Aanvullende warmtebron` leg je eerst vast of OpenQuatt een warmtebron fysiek kan aansturen. Daarna kies je afzonderlijk voor `Hybride verwarmen bij vermogenstekort` en `Overnemen wanneer de warmtepomp niet beschikbaar is`. Overname staat standaard uit. OpenQuatt schakelt pas over nadat de warmtepompen veilig zijn gestopt en flow, aanvoertemperatuur en aansturing geldig zijn. Een korte communicatiedip telt niet als uitval.
 
 Tijdens Quick Start kan een gedetecteerde OpenTherm-ketel automatisch als **OpenTherm (OTB)** worden ingesteld. Na afronden blijft een onverwachte OpenTherm-ketel geblokkeerd totdat je de aansluiting corrigeert. Controleer daarom de getoonde aansluiting voordat je afrondt.
+
+#### Meeverwarmen tijdens ontdooien
+
+Tijdens een ontdooicyclus levert de buitenunit tijdelijk geen warmte en zakt de aanvoertemperatuur. Met `Meeverwarmen tijdens ontdooien` start OpenQuatt de aanvullende warmtebron zodra een buitenunit ontdooien meldt. Die melding komt meestal enkele minuten voordat de buitenunit werkelijk warmte gaat onttrekken, zodat de warmtebron al brandt als de dip begint.
+
+De optie belooft dat de warmtebron op tijd brandt, niet dat de aanvoertemperatuur gelijk blijft. Hoeveel de dip kleiner wordt, hangt af van het vermogen van de warmtebron. Een kleine elektrische cv-ketel van enkele kilowatts tilt de aanvoer een paar graden op en vangt de dip maar deels op; een grotere ketel kan meer.
+
+OpenQuatt vraagt eerst de aanvoertemperatuur van vlak vóór het ontdooien plus 3 °C. Elke ketel bepaalt zelf onder welke watertemperatuur hij start, en dat verschilt per type. Meldt de warmtebron via OpenTherm dat hij na 45 seconden nog niet brandt, dan verhoogt OpenQuatt het doel elke 30 seconden met 2 °C tot hij start. Daarna blijft het doel staan. Valt de vlam later weg terwijl het ketelwater nog onder het doel ligt, dan volgt hooguit één extra stap. Je hoeft hiervoor niets in te stellen. Het doel gaat in totaal hooguit 8 °C omhoog en blijft altijd minstens 3 °C onder de ingestelde maximale watertemperatuur; start de warmtebron daarbinnen niet, dan blijft het doel op die grens staan tot de hulp voor die ontdooiing eindigt en staat dat in de firmwarelog. Mag de warmtebron later in dezelfde ontdooiing alsnog starten, dan verwarmt hij tot dat doel. Door de grens onder de maximale watertemperatuur grijpt de watertemperatuurbeveiliging niet in en wordt de warmtepomp niet teruggeregeld.
+
+Dit zoeken werkt alleen met een warmtebron op OpenTherm. Een warmtebron op het relais meldt niet of hij brandt; daar schakelt OpenQuatt het relais op de aanvoertemperatuur en blijft het doel de waarde van vóór het ontdooien plus 3 °C. Tapwater gaat voor: zolang de ketel tapwater maakt, telt zijn vlam niet mee en wordt het doel niet verhoogd. Een ketel die door de bestaande startbeveiliging nog niet mag starten, bijvoorbeeld omdat hij na tapwater te heet is, krijgt geen hoger doel. Na het ontdooien loopt de hulp nog 2 minuten door. Zo krijgt ook een tweede buitenunit die kort daarna ontdooit hulp. Daarna beslist de normale hybride regeling weer zelf, volgens haar eigen voorwaarden. Per ontdooimelding is er één hulpsessie van maximaal 15 minuten. Om pendelen te voorkomen start de hulp pas als de melding 10 seconden aanhoudt, duurt een gestarte sessie minimaal 1 minuut en begint een volgende sessie op zijn vroegst 2 minuten na de vorige.
+
+Terwijl de warmtebron zelf verwarmt, en tot 5 minuten daarna, bevat de aanvoer warmte van die bron. Die temperatuur telt dan niet als waarde van vlak vóór het ontdooien. Een ontdooiing in die periode krijgt geen hulp.
+
+De hulp vereist een echte aanvoersensor na de warmtebron. Valt de aanvoermeting terug op de uitgaande temperatuur van de warmtepomp, dan blijft de hulp uit: die waarde zakt tijdens het ontdooien en ziet de warmte van de warmtebron niet.
+
+De optie staat standaard uit en werkt los van `Hybride verwarmen bij vermogenstekort`: je kunt alleen tijdens het ontdooien laten meeverwarmen terwijl hybride verwarmen uit blijft. Ze wijzigt geen andere instellingen en kost extra gas of stroom, ook in de minuten vóór het ontdooien waarin de warmtebron al brandt. Zonder de optie verandert een ontdooicyclus niets aan de aansturing van de warmtebron. De buitenunit blijft zelf eigenaar van de ontdooicyclus.
+
+Houd er rekening mee dat warmte van de aanvullende warmtebron de dagmeting van [Leren](leren.md) onderbreekt, tenzij er een aanvoersensor na de warmtebron is waargenomen. Op dagen met veel ontdooicycli kan deze optie daardoor minder bruikbare leerdagen opleveren.
 
 #### Opstarten met koud water
 
@@ -163,6 +188,15 @@ warmtetoestemming geeft. De stap- en totaaltijd lopen ook gedurende die wachttij
 De functie garandeert daarom geen lager verbruik of hogere COP; vergelijk comfort,
 opwarmduur en energiegebruik in je eigen installatie.
 
+#### Warmte inhalen na ontdooien
+
+Met **Instellingen → Verwarmen → Power House → Warmte inhalen na ontdooien**
+houdt Power House bij hoeveel warmte er tijdens het ontdooien ontbreekt,
+ook als de kamer al op temperatuur is. Na het ontdooien kunnen al draaiende
+warmtepompen tijdelijk extra warmte leveren zodra de kamer onder de gewenste
+temperatuur zakt. De schakelaar staat standaard uit en bewaart je keuze bij
+een herstart.
+
 #### Power House comfortregeling
 
 Bij **Instellingen → Verwarmen → Power House — comfort** staan twee onderdelen: **Op temperatuur houden** en **Langer doorverwarmen**. De gewone regeling bepaalt hoeveel warmte je woning nodig heeft; langer doorverwarmen staat standaard aan voor een lopende verwarmingsperiode. De bediening is hetzelfde voor radiatoren, LT-radiatoren en vloerverwarming.
@@ -271,6 +305,12 @@ dauwpuntwaarde.
 
 Wil je externe bronwaarden of toestemmingssignalen via MQTT aanleveren, configureer dan eerst de broker bij **Bronnen / integraties -> MQTT inputbronnen**. In **MQTT sensoren** kun je per topic zien wat OpenQuatt verwacht en ongebruikte topics uitzetten. Zie [MQTT inputbronnen](../mqtt.md) voor topics, payload en geldigheid. Zonder MQTT-broker kan hetzelfde via [API inputbronnen](../api-input.md).
 
+### Chill
+
+Hier koppel je een Quatt Chill aan OpenQuatt. Zet eerst **Chill-ondersteuning** aan; OpenQuatt zoekt dan naar Chill-controllers op je netwerk en toont ze onder **Chill toevoegen**. Kies een controller, geef hem een naam en voer de koppelcode in die op de webpagina van die controller staat. Per gekoppelde Chill stel je daarna de doeltemperaturen en de watergrenzen in, en zie je de verbindingsstatus. Met **Ontkoppelen** haal je een Chill weer weg.
+
+Zie [Chill](../chill.md) voor de werking, de veiligheidsregels en wat je doet als de verbinding niet lukt.
+
 ### Bronnen / integraties
 
 Zie [Bronnen en integraties](bronnen.md) voor sensorselectie, actieve bronnen en fallback.
@@ -278,6 +318,12 @@ Zie [Bronnen en integraties](bronnen.md) voor sensorselectie, actieve bronnen en
 ### Service
 
 Hier staan commissioning, tests, kalibratie en andere servicetaken. Gebruik deze groep alleen voor een gerichte controle of afstelling en volg de aanwijzingen in de web-app.
+
+#### Regelmodus forceren
+
+Kies CM0 (stand-by), CM1 (alleen circulatie) of CM98 (vorstcirculatie) en stel de duur in. De standaard is 30 minuten. Je kunt ook 10 minuten, 2 uur of **Zonder eindtijd** kiezen.
+
+Een test zonder eindtijd stopt zodra je **Terug naar automatisch** kiest of zodra de controller opnieuw opstart. Met die knop kun je ook een test met een ingestelde duur eerder beëindigen. Ook als je de web-app sluit, loopt de test door. Bij een test van 2 uur of zonder eindtijd heeft vorstbescherming voorrang.
 
 #### Ontluchten
 
@@ -341,7 +387,7 @@ Zie [Updates en backups](onderhoud.md) voor systeembeheer en gegevensopslag, en 
 
 ### Backup
 
-Onder **Backup** sla je een JSON-backup op van de instellingen die de web-app beheert, en zet je die later terug. Zie [Backup en restore](onderhoud.md#backup-en-restore) voor wat er wel en niet in een backup zit.
+Onder **Backup** download je een volledige of losse back-up van je instellingen, energiehistorie, leerdata en het Meetarchief. Bij herstel vink je aan welke onderdelen je wilt terugzetten. Zie [Back-up en herstel](onderhoud.md#backup-en-restore) voor de inhoud en de herstelstappen.
 
 ### Wijzigingen
 

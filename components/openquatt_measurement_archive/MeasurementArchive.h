@@ -19,7 +19,19 @@ constexpr size_t kWeatherSectors = 207;
 constexpr uint32_t kSolarOffset = kWeatherOffset + kWeatherSectors * kSectorBytes;
 constexpr size_t kSolarSectors = 87;
 constexpr uint32_t kEndOffset = kSolarOffset + kSolarSectors * kSectorBytes;
+// Keep old firmware fail-closed during an interrupted erase. It already rejects
+// recording preferences above 1 when archived data are present.
+constexpr uint8_t kClearPending = 2;
+inline bool clear_pending(uint8_t preference) { return preference == kClearPending || preference == kClearPending + 1; }
+template <typename Save, typename Read>
+bool save_archive_preference(uint8_t preference, Save save, Read read) {
+  uint8_t verified = UINT8_MAX;
+  return save(preference) && read(verified) && verified == preference;
+}
+
 constexpr uint16_t kSchema = 1;
+// Older firmware stops when it encounters a newer ring sector schema.
+constexpr uint16_t kImportedSectorSchema = 2;
 constexpr uint32_t kRetentionS = 180U * 86400U;
 constexpr int16_t kMissingTemperature = INT16_MIN;
 constexpr int32_t kMissingHeat = INT32_MIN;
@@ -140,12 +152,30 @@ struct Flash {
   virtual bool erase(uint32_t offset) = 0;
 };
 
+inline bool clear_archive_sector(Flash& flash, uint32_t offset, uint8_t* scratch) {
+  if (offset < kOffset || offset >= kEndOffset || offset % kSectorBytes != 0) return false;
+  const auto erased = [&] {
+    return std::all_of(scratch, scratch + kSectorBytes, [](uint8_t byte) { return byte == 0xFF; });
+  };
+  if (!flash.read(offset, scratch, kSectorBytes)) return false;
+  return erased() || (flash.erase(offset) && flash.read(offset, scratch, kSectorBytes) && erased());
+}
+
 struct SectorIndex {
-  uint32_t sequence = 0, first_epoch = 0;
+  uint32_t sequence = 0, first_epoch = 0, last_epoch = 0;
   uint8_t used = 0, valid = 0;
-  uint16_t context = 0;
+  uint16_t context = 0, schema = 0;
 };
-static_assert(sizeof(SectorIndex) == 12);
+static_assert(sizeof(SectorIndex) == 20);
+
+struct SnapshotCursor {
+  uint32_t epoch;
+  uint16_t sector;
+  uint8_t row;
+};
+static_assert(sizeof(SnapshotCursor) == 8);
+
+enum class ImportResult { MISSING, EXISTING, STORED, FULL, INVALID, IO_ERROR };
 
 struct ArchivePeriod {
   uint32_t first_epoch = 0, last_epoch = 0;
@@ -164,22 +194,22 @@ class Ring {
     boot_ = boot;
     healthy_ = false;
     sequence_ = last_epoch_ = 0;
-    active_ = Sectors;
+    active_ = import_active_ = Sectors;
+    imported_ = false;
     for (size_t i = 0; i < Sectors; ++i) {
       if (!flash.read(Offset + i * kSectorBytes, scratch, kSectorBytes)) return false;
       index[i] = {};
       Header header;
       std::memcpy(&header, scratch, sizeof(header));
-      if (header.magic != Magic || header.schema != kSchema || header.row_size != sizeof(Row) || !verified(header)) {
-        // A future schema or non-erased unknown sector must never be erased by an older reader.
-        if (header.magic == Magic && header.schema != kSchema && verified(header)) return false;
-        continue;
-      }
+      if (header.magic != Magic || !verified(header)) continue;
+      if ((header.schema != kSchema && header.schema != kImportedSectorSchema) || header.row_size != sizeof(Row))
+        return false;
       auto& entry = index[i];
       if (!header.context || header.context > kUnregisteredContext) return false;
       entry.sequence = header.sequence;
       entry.first_epoch = header.first_epoch;
       entry.context = static_cast<uint16_t>(header.context);
+      entry.schema = header.schema;
       for (size_t row = 0; row < rows_per_sector<Row>(); ++row) {
         Row value;
         std::memcpy(&value, scratch + sizeof(Header) + row * sizeof(Row), sizeof(value));
@@ -189,14 +219,15 @@ class Ring {
         if (verified(value) && value.epoch >= header.first_epoch) {
           if (entry.valid == 0) entry.first_epoch = value.epoch;
           ++entry.valid;
+          entry.last_epoch = std::max(entry.last_epoch, value.epoch);
           last_epoch_ = std::max(last_epoch_, value.epoch);
         }
       }
-      if (header.sequence >= sequence_) {
-        sequence_ = header.sequence;
-        context_ = header.context;
-        active_ = i;
-      }
+      sequence_ = std::max(sequence_, header.sequence);
+      if (header.reserved > (header.schema == kImportedSectorSchema ? 1U : 0U)) return false;
+      auto& cursor = header.schema == kImportedSectorSchema && header.reserved == 0 ? import_active_ : active_;
+      if (cursor == Sectors || header.sequence > index[cursor].sequence) cursor = i;
+      imported_ |= header.schema == kImportedSectorSchema;
     }
     // Resume unused slots after reboot. The collector marks its first new
     // observation window, avoiding a wasted sector for every restart.
@@ -205,37 +236,80 @@ class Ring {
     return true;
   }
 
+  void open_empty(Flash& flash, SectorIndex* index, uint8_t* scratch, uint32_t boot) {
+    *this = {};
+    flash_ = &flash;
+    index_ = index;
+    scratch_ = scratch;
+    boot_ = boot;
+    std::fill_n(index, Sectors, SectorIndex{});
+    healthy_ = true;
+  }
+
   bool append(Row row, uint32_t context) {
-    if (!healthy_ || !context || context > kUnregisteredContext || !row.epoch || row.epoch <= last_epoch_) return false;
-    if (active_ == Sectors || index_[active_].used == rows_per_sector<Row>() || context != context_) {
-      if (sequence_ == UINT32_MAX) return fail_();
-      const size_t next = next_sector_;
-      if (!flash_->erase(Offset + next * kSectorBytes)) return fail_();
-      Header header{Magic, kSchema, sizeof(Row), sequence_ + 1, context, boot_, row.epoch, 0, 0};
-      seal(header);
-      if (!flash_->write(Offset + next * kSectorBytes, &header, sizeof(header)) ||
-          !flash_->read(Offset + next * kSectorBytes, scratch_, sizeof(header)) ||
-          std::memcmp(scratch_, &header, sizeof(header)) != 0)
+    if (!healthy_ || !valid_context_(context) || !row.epoch || row.epoch <= last_epoch_) return false;
+    if (!can_append_(active_, row.epoch, context)) {
+      const auto target = imported_ ? select_live_sector_() : next_sector_;
+      if (sequence_ == UINT32_MAX || !flash_->erase(Offset + target * kSectorBytes) ||
+          !start_sector_(target, imported_ ? kImportedSectorSchema : kSchema, row.epoch, context, imported_))
         return fail_();
-      active_ = next;
-      next_sector_ = (next + 1) % Sectors;
-      context_ = context;
-      sequence_ = header.sequence;
-      index_[active_] = {sequence_, row.epoch, 0, 0, static_cast<uint16_t>(context)};
+      if (target == import_active_) import_active_ = Sectors;
+      active_ = target;
+      next_sector_ = (active_ + 1) % Sectors;
     }
-    if (row.epoch < index_[active_].first_epoch) return false;
-    seal(row);
-    auto& entry = index_[active_];
-    const uint32_t offset = Offset + active_ * kSectorBytes + sizeof(Header) + entry.used * sizeof(Row);
-    // A slot is consumed even when its write or acknowledgement fails.
-    ++entry.used;
-    if (!flash_->write(offset, &row, sizeof(row)) || !flash_->read(offset, scratch_, sizeof(row)) ||
-        std::memcmp(scratch_, &row, sizeof(row)) != 0)
-      return fail_();
-    if (entry.valid == 0) entry.first_epoch = row.epoch;
-    ++entry.valid;
-    last_epoch_ = row.epoch;
-    return true;
+    return write_row_(active_, row);
+  }
+
+  ImportResult find_import_epoch(uint32_t epoch) {
+    if (!healthy_) return ImportResult::IO_ERROR;
+    if (!epoch) return ImportResult::INVALID;
+    for (size_t sector = 0; sector < Sectors; ++sector) {
+      const auto& entry = index_[sector];
+      if (!entry.valid || epoch < entry.first_epoch || epoch > entry.last_epoch) continue;
+      if (!flash_->read(Offset + sector * kSectorBytes, scratch_, kSectorBytes)) return ImportResult::IO_ERROR;
+      Header header;
+      std::memcpy(&header, scratch_, sizeof(header));
+      if (!matches_(header, entry)) return ImportResult::IO_ERROR;
+      for (size_t row = 0; row < entry.used; ++row) {
+        Row value;
+        std::memcpy(&value, scratch_ + sizeof(Header) + row * sizeof(Row), sizeof(value));
+        if (value.epoch == epoch && verified(value)) return ImportResult::EXISTING;
+      }
+    }
+    return ImportResult::MISSING;
+  }
+
+  ImportResult import(Row row, uint32_t context) {
+    return import_with_context(row, [&]() { return context; });
+  }
+
+  template <typename Resolve>
+  ImportResult import_with_context(Row row, Resolve resolve, bool require_registered_context = false) {
+    const auto existing = find_import_epoch(row.epoch);
+    if (existing != ImportResult::MISSING) return existing;
+    const auto context = resolve();
+    if (!context) return ImportResult::IO_ERROR;
+    if (!valid_context_(context) || (require_registered_context && context == kUnregisteredContext))
+      return ImportResult::FULL;
+    if (!can_append_(import_active_, row.epoch, context)) {
+      size_t blank = Sectors;
+      for (size_t sector = 0; sector < Sectors; ++sector) {
+        if (index_[sector].sequence) continue;
+        if (!flash_->read(Offset + sector * kSectorBytes, scratch_, kSectorBytes)) return ImportResult::IO_ERROR;
+        if (std::all_of(scratch_, scratch_ + kSectorBytes, [](uint8_t byte) { return byte == 0xFF; })) {
+          blank = sector;
+          break;
+        }
+      }
+      if (blank == Sectors) return ImportResult::FULL;
+      if (!start_sector_(blank, kImportedSectorSchema, row.epoch, context)) {
+        fail_();
+        return ImportResult::IO_ERROR;
+      }
+      imported_ = true;
+      import_active_ = blank;
+    }
+    return write_row_(import_active_, row) ? ImportResult::STORED : ImportResult::IO_ERROR;
   }
 
   template <typename Consumer>
@@ -249,7 +323,7 @@ class Ring {
       if (!flash_->read(Offset + i * kSectorBytes, scratch_, kSectorBytes)) return fail_();
       Header header;
       std::memcpy(&header, scratch_, sizeof(header));
-      if (!verified(header) || header.sequence != index_[i].sequence) return fail_();
+      if (!matches_(header, index_[i])) return fail_();
       for (size_t j = 0; j < index_[i].used; ++j) {
         Row row;
         std::memcpy(&row, scratch_ + sizeof(Header) + j * sizeof(Row), sizeof(row));
@@ -294,7 +368,11 @@ class Ring {
 
   template <typename Consumer>
   static bool visit_snapshot(Flash& flash, const SectorIndex (&index)[Sectors], size_t oldest, uint32_t from,
-                             uint32_t until, uint8_t* scratch, Consumer consume) {
+                             uint32_t until, uint8_t* scratch, Consumer consume, SnapshotCursor* heap = nullptr) {
+    for (const auto& entry : index) {
+      if (entry.valid && entry.schema == kImportedSectorSchema)
+        return heap && visit_merged_(flash, index, from, until, consume, heap);
+    }
     // Only the final sector that starts before the requested day can overlap
     // that day. The copied index is in chronological ring order.
     size_t start = 0;
@@ -310,9 +388,7 @@ class Ring {
         return false;
       Header header;
       std::memcpy(&header, scratch, sizeof(header));
-      if (!verified(header) || header.magic != Magic || header.schema != kSchema || header.row_size != sizeof(Row) ||
-          header.sequence != entry.sequence)
-        return false;
+      if (!matches_(header, entry)) return false;
       for (size_t j = 0; j < entry.used; ++j) {
         Row row;
         std::memcpy(&row, scratch + sizeof(Header) + j * sizeof(Row), sizeof(row));
@@ -325,6 +401,118 @@ class Ring {
   }
 
  private:
+  static bool valid_context_(uint32_t context) { return context > 0 && context <= kUnregisteredContext; }
+
+  bool can_append_(size_t cursor, uint32_t epoch, uint32_t context) const {
+    return cursor < Sectors && index_[cursor].context == context && index_[cursor].used < rows_per_sector<Row>() &&
+           epoch >= index_[cursor].first_epoch && epoch > index_[cursor].last_epoch;
+  }
+
+  size_t select_live_sector_() const {
+    size_t oldest = next_sector_;
+    for (size_t sector = 0; sector < Sectors; ++sector) {
+      if (!index_[sector].sequence) return sector;
+      if (sector != active_ && index_[sector].last_epoch < index_[oldest].last_epoch) oldest = sector;
+    }
+    return oldest;
+  }
+
+  bool start_sector_(size_t sector, uint16_t schema, uint32_t epoch, uint32_t context, bool live = false) {
+    if (sequence_ == UINT32_MAX) return false;
+    Header header{Magic, schema, sizeof(Row), sequence_ + 1, context, boot_, epoch, live ? 1U : 0U, 0};
+    seal(header);
+    const auto offset = Offset + sector * kSectorBytes;
+    if (!flash_->write(offset, &header, sizeof(header)) || !flash_->read(offset, scratch_, sizeof(header)) ||
+        std::memcmp(scratch_, &header, sizeof(header)) != 0)
+      return false;
+    sequence_ = header.sequence;
+    index_[sector] = {sequence_, epoch, 0, 0, 0, static_cast<uint16_t>(context), schema};
+    return true;
+  }
+
+  bool write_row_(size_t sector, Row row) {
+    auto& entry = index_[sector];
+    seal(row);
+    const auto offset = Offset + sector * kSectorBytes + sizeof(Header) + entry.used * sizeof(Row);
+    // Even an ambiguous write consumes the slot. Reopening reconciles flash.
+    ++entry.used;
+    if (!flash_->write(offset, &row, sizeof(row)) || !flash_->read(offset, scratch_, sizeof(row)) ||
+        std::memcmp(scratch_, &row, sizeof(row)) != 0)
+      return fail_();
+    if (!entry.valid) entry.first_epoch = row.epoch;
+    ++entry.valid;
+    entry.last_epoch = row.epoch;
+    last_epoch_ = std::max(last_epoch_, row.epoch);
+    return true;
+  }
+
+  static bool matches_(const Header& header, const SectorIndex& entry) {
+    return verified(header) && header.magic == Magic && header.schema == entry.schema &&
+           header.row_size == sizeof(Row) && header.sequence == entry.sequence && header.context == entry.context;
+  }
+
+  static bool read_snapshot_header_(Flash& flash, size_t sector, const SectorIndex& entry, Header& header) {
+    return flash.read(Offset + sector * kSectorBytes, &header, sizeof(header)) && matches_(header, entry);
+  }
+
+  static bool find_snapshot_row_(Flash& flash, const SectorIndex& entry, uint32_t from, uint32_t until,
+                                 SnapshotCursor& cursor, Row& row) {
+    cursor.epoch = 0;
+    while (cursor.row < entry.used) {
+      const auto offset = Offset + cursor.sector * kSectorBytes + sizeof(Header) + cursor.row * sizeof(Row);
+      if (!flash.read(offset, &row, sizeof(row))) return false;
+      if (verified(row) && row.epoch >= entry.first_epoch && row.epoch >= from) {
+        if (row.epoch < until) cursor.epoch = row.epoch;
+        return true;
+      }
+      ++cursor.row;
+    }
+    return true;
+  }
+
+  template <typename Consumer>
+  static bool visit_merged_(Flash& flash, const SectorIndex (&index)[Sectors], uint32_t from, uint32_t until,
+                            Consumer consume, SnapshotCursor* heap) {
+    const auto later = [](const SnapshotCursor& a, const SnapshotCursor& b) { return a.epoch > b.epoch; };
+    size_t count = 0;
+    Header header;
+    Row row;
+    for (size_t sector = 0; sector < Sectors; ++sector) {
+      const auto& entry = index[sector];
+      if (!entry.valid || entry.first_epoch >= until || entry.last_epoch < from) continue;
+      if (!read_snapshot_header_(flash, sector, entry, header)) return false;
+      SnapshotCursor cursor{0, static_cast<uint16_t>(sector), 0};
+      if (!find_snapshot_row_(flash, entry, from, until, cursor, row)) return false;
+      if (cursor.epoch) heap[count++] = cursor;
+    }
+    std::make_heap(heap, heap + count, later);
+    uint32_t previous = 0;
+    while (count) {
+      std::pop_heap(heap, heap + count, later);
+      auto cursor = heap[--count];
+      const auto& entry = index[cursor.sector];
+      const auto epoch = cursor.epoch;
+      if (!read_snapshot_header_(flash, cursor.sector, entry, header) ||
+          !find_snapshot_row_(flash, entry, epoch, until, cursor, row) || cursor.epoch != epoch || epoch <= previous ||
+          !consume(row, header))
+        return false;
+      previous = epoch;
+      ++cursor.row;
+      if (!find_snapshot_row_(flash, entry, from, until, cursor, row)) return false;
+      if (cursor.epoch) {
+        heap[count++] = cursor;
+        std::push_heap(heap, heap + count, later);
+      }
+    }
+    for (size_t sector = 0; sector < Sectors; ++sector) {
+      const auto& entry = index[sector];
+      if (entry.valid && entry.first_epoch < until && entry.last_epoch >= from &&
+          !read_snapshot_header_(flash, sector, entry, header))
+        return false;
+    }
+    return true;
+  }
+
   bool fail_() {
     healthy_ = false;
     return false;
@@ -332,9 +520,9 @@ class Ring {
   Flash* flash_ = nullptr;
   SectorIndex* index_ = nullptr;
   uint8_t* scratch_ = nullptr;
-  uint32_t boot_ = 0, context_ = 0, sequence_ = 0, last_epoch_ = 0;
-  size_t active_ = Sectors, next_sector_ = 0;
-  bool healthy_ = false;
+  uint32_t boot_ = 0, sequence_ = 0, last_epoch_ = 0;
+  size_t active_ = Sectors, import_active_ = Sectors, next_sector_ = 0;
+  bool healthy_ = false, imported_ = false;
 };
 
 using Measurements = Ring<Measurement, kMeasurementSectors, kMeasurementOffset, 0x314D514F>;
@@ -345,19 +533,20 @@ using SolarHistory = Ring<SolarRadiation, kSolarSectors, kSolarOffset, 0x3153514
 // entire unreferenced sectors. The fallback ID has no flash slot.
 class Contexts {
  public:
-  bool open(Flash& flash, uint8_t* scratch) {
+  bool open(Flash& flash, Context& record, uint8_t* readback) {
     flash_ = &flash;
-    scratch_ = scratch;
+    record_ = &record;
+    readback_ = readback;
     return true;
   }
   uint32_t revision() const { return revision_; }
+  void invalidate() { ++revision_; }
   uint32_t bind(const void* bytes, size_t size, uint64_t live) {
     if (!size || size > sizeof(Context::bytes)) return 0;
+    auto& value = *record_;
     size_t empty = kContextCapacity;
     for (size_t i = 0; i < kContextCapacity; ++i) {
-      if (!flash_->read(offset_(i), scratch_, sizeof(Context))) return 0;
-      Context value;
-      std::memcpy(&value, scratch_, sizeof(value));
+      if (!flash_->read(offset_(i), &value, sizeof(value))) return 0;
       if (value.magic == 0xFFFFFFFF && empty == kContextCapacity && !(live & context_bit(i + 1))) {
         const auto* raw = reinterpret_cast<const uint8_t*>(&value);
         if (std::all_of(raw, raw + sizeof(value), [](uint8_t byte) { return byte == 0xFF; })) empty = i;
@@ -379,14 +568,14 @@ class Contexts {
       }
       if (empty == kContextCapacity) return kUnregisteredContext;
     }
-    Context value{};
+    std::memset(&value, 0, sizeof(value));
     value.magic = kMagic;
     value.schema = kSchema;
     value.size = size;
     std::memcpy(value.bytes, bytes, size);
     seal(value);
     if (!flash_->write(offset_(empty), &value, sizeof(value)) ||
-        !flash_->read(offset_(empty), scratch_, sizeof(value)) || std::memcmp(scratch_, &value, sizeof(value)))
+        !flash_->read(offset_(empty), readback_, sizeof(value)) || std::memcmp(readback_, &value, sizeof(value)))
       return 0;
     return empty + 1;
   }
@@ -395,13 +584,16 @@ class Contexts {
     route = {};
     route.magic = 0;  // Legacy or temporarily unregistered context.
     if (id == kUnregisteredContext) return true;
-    if (id == 0 || id > kContextCapacity || !flash.read(offset_(id - 1), &scratch, sizeof(scratch)) ||
-        scratch.magic != kMagic || scratch.schema != kSchema || scratch.size == 0 ||
-        scratch.size > sizeof(scratch.bytes) || !verified(scratch))
-      return false;
+    if (!read_context(flash, id, scratch)) return false;
     if (scratch.size >= sizeof(HeatRoute)) std::memcpy(&route, scratch.bytes, sizeof(route));
     if (route.magic != HeatRoute{}.magic) route.magic = 0;
     return true;
+  }
+
+  static bool read_context(Flash& flash, uint32_t id, Context& result) {
+    return id > 0 && id <= kContextCapacity && flash.read(offset_(id - 1), &result, sizeof(result)) &&
+           result.magic == kMagic && result.schema == kSchema && result.size > 0 &&
+           result.size <= sizeof(result.bytes) && verified(result);
   }
 
  private:
@@ -410,7 +602,8 @@ class Contexts {
     return kOffset + (i / kContextsPerSector) * kSectorBytes + (i % kContextsPerSector) * sizeof(Context);
   }
   Flash* flash_ = nullptr;
-  uint8_t* scratch_ = nullptr;
+  Context* record_ = nullptr;
+  uint8_t* readback_ = nullptr;
   uint32_t revision_ = 0;
 };
 

@@ -54,7 +54,7 @@ class OpenQuattEnergyHistory : public Component {
   void refresh_hourly_retention();
   void write_history(httpd_req_t* req);
   void write_history_export(httpd_req_t* req);
-  std::string import_history_records(const std::string& records, uint32_t clear_generation);
+  std::string import_history_records(const std::string& records, uint32_t clear_generation, bool preserve = false);
   bool parse_import_csrf_token(const std::string& token, uint32_t* clear_generation) const;
   std::string get_available_label() const;
   std::string get_oldest_day_label() const;
@@ -149,6 +149,8 @@ class OpenQuattEnergyHistory : public Component {
     EnergyHistoryValues values;
   };
 
+  enum class ImportTarget { EMPTY, OCCUPIED, READ_ERROR };
+
   struct ExternalState {
     PendingSample pending_samples[PENDING_SAMPLE_CAPACITY];
     EnergyHistoryHourRecord hour_records[HOURLY_SLOT_COUNT];
@@ -210,17 +212,19 @@ class OpenQuattEnergyHistory : public Component {
   bool read_record_(uint32_t slot_index, EnergyHistoryRecord* record) const;
   bool record_valid_(const EnergyHistoryRecord& record) const;
   bool read_hour_day_record_(uint32_t slot_index, EnergyHistoryHourDayRecord* record) const;
-  // The shared HTTP server runs its handlers serially. Only those handlers use the PSRAM snapshot.
+  // Only the serial HTTP handlers use this PSRAM snapshot. A successful read can return an empty slot.
   bool read_http_hour_day_record_(uint32_t slot_index);
   EnergyHistoryHourRecord copy_live_hour_record_(size_t slot_index);
   bool hour_day_record_valid_(const EnergyHistoryHourDayRecord& record) const;
+  ImportTarget inspect_import_target_(uint32_t sequence, size_t slot_count, size_t base, size_t slot_size) const;
+  bool verify_import_write_(size_t offset, const uint8_t* expected, size_t size) const;
   bool scan_archive_();
   bool scan_hour_archive_();
   bool write_record_(uint32_t date_key, const EnergyHistoryValues& values, bool partial, bool rescan = true,
-                     bool require_enabled = true);
+                     bool require_enabled = true, bool preserve = false);
   bool write_hour_day_record_(uint32_t date_key, bool partial);
   bool write_hour_day_import_record_locked_(uint32_t date_key, uint32_t hour_mask, const EnergyHistoryValues hours[24],
-                                            bool rescan = true);
+                                            bool rescan = true, bool preserve = false);
   EnergyHistoryValues delta_values_(const EnergyHistoryValues& current, const EnergyHistoryValues& previous) const;
   void restore_current_day_hours_(uint32_t date_key, uint8_t current_hour, const EnergyHistoryValues& current_values,
                                   bool mark_recovered);
@@ -293,6 +297,7 @@ class OpenQuattEnergyHistory : public Component {
   // Protected by hour_state_mutex_. Cancels an in-flight import after a clear.
   uint32_t archive_clear_generation_{0};
   uint32_t next_sequence_{0};
+  bool day_archive_index_complete_{false}, hour_archive_index_complete_{false};
   uint32_t record_count_{0};
   uint32_t stored_day_count_{0};
   uint32_t oldest_date_key_{0};

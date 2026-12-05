@@ -232,6 +232,7 @@ async function runCoolingScheduleRestore(fetchImpl, {
   includeStartTime = true,
   extraSensorSources = {},
   extraCooling = {},
+  powerHouseSettings = {},
   mqtt = null,
 } = {}) {
   const originalFetch = globalThis.fetch;
@@ -249,6 +250,7 @@ async function runCoolingScheduleRestore(fetchImpl, {
     state.settingsBackupDraft = {
       schema_version: 2,
       settings: {
+        powerHouse: powerHouseSettings,
         sensor_sources: { ...(includeSource ? { coolingEnableSource: backupSource } : {}), ...extraSensorSources },
         cooling: {
           ...(includeStartTime ? { coolingScheduleStartTime: "08:00:00" } : {}),
@@ -269,6 +271,39 @@ async function runCoolingScheduleRestore(fetchImpl, {
     state.settingsBackupBusy = false;
   }
 }
+
+test("backup marks defrost recovery restored only after a confirmed boolean write", async () => {
+  const name = "Power House - Defrost recovery";
+  const key = "phDefrostRecoveryEnabled";
+  for (const [value, changesOnWrite, expectedWrites, applied] of [
+    [true, true, ["/turn_on"], true],
+    [true, false, ["/turn_on"], false],
+    ["false", true, [], false],
+  ]) {
+    const harness = createCoolingScheduleRestoreFetch();
+    const writes = [];
+    let reads = 0;
+    const result = await runCoolingScheduleRestore(async (rawUrl, options = {}) => {
+      const url = new URL(String(rawUrl), "http://openquatt.local");
+      const switchPath = "/switch/" + encodeURIComponent(name);
+      if (options.method === "POST" && url.pathname.startsWith(switchPath + "/")) {
+        const action = url.pathname.slice(switchPath.length);
+        writes.push(action);
+        if (changesOnWrite) harness.values.set(name, action === "/turn_on");
+        return { ok: true };
+      }
+      if (url.pathname === switchPath) reads += 1;
+      return harness.fetch(rawUrl, options);
+    }, {
+      includeSource: false, includeStartTime: false, includeEndTime: false,
+      powerHouseSettings: { [key]: value },
+    });
+    assert.deepEqual(writes, expectedWrites);
+    assert.equal(result.applied.includes(key), applied);
+    assert.equal(result.skipped.some((item) => item.key === key && item.severity === "error"), !applied);
+    if (writes.length) assert.ok(reads > 0);
+  }
+});
 
 test("Schedule restore confirms Disabled and both times before reactivation", async () => {
   const harness = createCoolingScheduleRestoreFetch();

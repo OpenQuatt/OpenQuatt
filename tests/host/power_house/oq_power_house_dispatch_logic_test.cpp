@@ -10,6 +10,7 @@
 #include "openquatt/includes/control/oq_power_house_dispatch_logic.h"
 #include "openquatt/includes/control/oq_power_house_run_extension_logic.h"
 #include "openquatt/includes/control/oq_thermal_request_logic.h"
+#include "openquatt/includes/diagnostics/oq_pump_ipwm_feedback.h"
 
 #include "openquatt/includes/control/oq_compressor_frequency_runtime.h"
 #include "tests/fixtures/hp_generation_select.h"
@@ -1088,7 +1089,8 @@ void test_duo_holds_and_boost() {
   assert(strcmp(request_reason_name(0), "ph_idle") == 0);
   assert(strcmp(request_reason_name(14), "ph_single_topology") == 0);
   assert(strcmp(request_reason_name(15), "oil_return_hold") == 0);
-  assert(strcmp(request_reason_name(16), "ph_idle") == 0);
+  assert(strcmp(request_reason_name(16), "defrost_recovery") == 0);
+  assert(strcmp(request_reason_name(17), "ph_idle") == 0);
 }
 oq_odu::RuntimeFrequencySnapshot heating_snapshot(oq_odu::Variant variant, const std::array<float, 10>& frequencies) {
   oq_odu::RuntimeFrequencySnapshot snapshot;
@@ -1183,6 +1185,16 @@ void test_voluntary_start_compares_heat_equivalent_power() {
   // A 19 W saving on a 1,000 W compressor-and-pump input keeps Solo, using
   // the running compressor at a different level.
   assert(check(3, 0).reason == Reason::HOLD_ACTIVE);
+
+  // Two 4 W pump readings make an 18.1 W saving less than 2% of total input.
+  const auto low_pump = oq_pump_ipwm::decode(40U);
+  assert(low_pump.power_valid);
+  offers.duo[1] = 881.9f;
+  check(1, 1, NAN);
+  check(1, 1, 0.0f);
+  assert(check(3, 0, 2.0f * low_pump.power_w).reason == Reason::HOLD_ACTIVE);
+  offers.duo[1] = 881.0f;
+
   // Incident policy would clamp the retained HP1 upshift to F2.
   in.hp1.candidate.available_for_start = false;
   check(1, 1);

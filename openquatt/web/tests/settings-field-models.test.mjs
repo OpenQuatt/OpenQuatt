@@ -703,6 +703,7 @@ function mockSupplySelection(t, key, previous, read) {
 for (const [key, previous, selected] of [
   ["waterSupplySource", "CIC", "Local"],
   ["localWaterSupplyTempSource", "DS18B20", "PT1000"],
+  ["hpOperationMode", "HP1 only", "HP2 only"],
 ]) {
   test(`${key}: HTTP 200 without the requested controller state is not success`, async (t) => {
     const requests = mockSupplySelection(t, key, previous, () => ({

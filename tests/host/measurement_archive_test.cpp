@@ -9,8 +9,9 @@ using namespace oq_measurement_archive;
 
 struct MemoryFlash : Flash {
   std::vector<uint8_t> data = std::vector<uint8_t>(kEndOffset, 0xFF);
-  bool fail_read = false, fail_erase = false, fail_write = false, lose_ack = false;
+  bool fail_read = false, fail_erase = false, fail_write = false, lose_ack = false, corrupt_write = false;
   size_t cut_after = SIZE_MAX;
+  bool acknowledge_without_erase = false;
   bool read(uint32_t at, void* out, size_t n) override {
     if (fail_read || at < kOffset || at + n > data.size()) return false;
     std::memcpy(out, data.data() + at, n);
@@ -24,12 +25,13 @@ struct MemoryFlash : Flash {
       assert((data[at + i] & source[i]) == source[i]);
       data[at + i] &= source[i];
     }
+    if (corrupt_write && size) data[at + size - 1] ^= 0x80;
     return !fail_write && !lose_ack;
   }
   bool erase(uint32_t at) override {
     assert(at >= kOffset && at + kSectorBytes <= data.size() && at % kSectorBytes == 0);
     if (fail_erase) return false;
-    std::fill_n(data.data() + at, kSectorBytes, 0xFF);
+    if (!acknowledge_without_erase) std::fill_n(data.data() + at, kSectorBytes, 0xFF);
     return true;
   }
 };
@@ -157,7 +159,7 @@ void every_powercut_boundary() {
     assert(restart.ring.count() == 2);
   }
   MemoryFlash future;
-  Header header{0x314D514F, 2, sizeof(Measurement), 1, 1, 1, 1800000000, 0, 0};
+  Header header{0x314D514F, kImportedSectorSchema + 1, sizeof(Measurement), 1, 1, 1, 1800000000, 0, 0};
   seal(header);
   assert(future.write(kMeasurementOffset, &header, sizeof(header)));
   SectorIndex ix[3]{};
@@ -170,8 +172,9 @@ void every_powercut_boundary() {
 void registry() {
   MemoryFlash flash;
   Contexts registry;
+  Context record;
   uint8_t scratch[kSectorBytes];
-  registry.open(flash, scratch);
+  registry.open(flash, record, scratch);
   const char key[] = "physical-profile-a";
   constexpr uint64_t all_live = ~uint64_t{0};
   assert(registry.bind(key, sizeof(key), 0) == 1);
@@ -210,7 +213,8 @@ void recycle_contexts() {
   uint8_t scratch[kSectorBytes];
   std::fill(flash.data.begin() + kOffset, flash.data.begin() + kMeasurementOffset, 0xA5);
   Contexts registry;
-  assert(registry.open(flash, scratch));
+  Context record;
+  assert(registry.open(flash, record, scratch));
   const char weather_key[] = "weather-only context";
   const auto weather_context = registry.bind(weather_key, sizeof(weather_key), 0);
   assert(weather_context == 1);
@@ -249,7 +253,8 @@ void source_switch_with_legacy_record() {
   MemoryFlash flash;
   uint8_t scratch[kSectorBytes];
   Contexts contexts;
-  assert(contexts.open(flash, scratch));
+  Context record;
+  assert(contexts.open(flash, record, scratch));
   const uint8_t legacy_key[] = {3, 0, 0, 0};
   const auto legacy = contexts.bind(legacy_key, sizeof(legacy_key), 0);
   HeatRoute pumps{};
@@ -342,6 +347,79 @@ void read_only_day_snapshot() {
   exported.clear();
   assert(!Small::visit_snapshot(flash, snapshot, first, start, start + kDaySeconds, scratch, collect));
   assert(exported.empty());
+}
+
+void restore_merges_earlier_blocks_without_erasing_current_data() {
+  MemoryFlash flash;
+  Open<Small, 3> archive(flash);
+  Measurement row{};
+  row.epoch = 400;
+  assert(archive.ring.append(row, 1));
+  row.epoch = 600;
+  assert(archive.ring.append(row, 1));
+  row.epoch = 200;
+  assert(archive.ring.import(row, 2) == ImportResult::STORED);
+  row.epoch = 500;
+  assert(archive.ring.import(row, 2) == ImportResult::STORED);
+  row.epoch = 400;
+  assert(archive.ring.import(row, 2) == ImportResult::EXISTING);
+  row.epoch = 300;
+  assert(archive.ring.import(row, 2) == ImportResult::STORED);
+  row.epoch = 100;
+  assert(archive.ring.import(row, 3) == ImportResult::FULL);
+
+  Open<Small, 3> rebooted(flash);
+  row.epoch = 500;
+  assert(rebooted.ring.import(row, 2) == ImportResult::EXISTING);
+  row.epoch = 700;
+  assert(rebooted.ring.append(row, 1));
+  SectorIndex snapshot[3]{};
+  SnapshotCursor heap[3]{};
+  uint8_t scratch[kSectorBytes];
+  const auto oldest = rebooted.ring.copy_index(snapshot);
+  std::vector<uint32_t> epochs;
+  const auto collect = [&](const Measurement& sample, const Header&) {
+    epochs.push_back(sample.epoch);
+    return true;
+  };
+  assert(Small::visit_snapshot(flash, snapshot, oldest, 1, 1000, scratch, collect, heap));
+  assert((epochs == std::vector<uint32_t>{200, 300, 400, 500, 600, 700}));
+}
+
+void restore_distinguishes_context_storage_failure_and_capacity() {
+  MemoryFlash flash;
+  Open<Small, 3> archive(flash);
+  Contexts contexts;
+  Context record;
+  uint8_t scratch[kSectorBytes];
+  assert(contexts.open(flash, record, scratch));
+  const uint32_t source = 1;
+  const auto bind = [&]() { return contexts.bind(&source, sizeof(source), 0); };
+  flash.fail_read = true;
+  assert(archive.ring.import_with_context(make_row(1), bind, true) == ImportResult::IO_ERROR);
+  flash.fail_read = false;
+  assert(
+      archive.ring.import_with_context(make_row(1), []() { return kUnregisteredContext; }, true) == ImportResult::FULL);
+  flash.corrupt_write = true;
+  assert(archive.ring.import_with_context(make_row(1), bind, true) == ImportResult::IO_ERROR);
+  flash.corrupt_write = false;
+  assert(archive.ring.count() == 0);
+  assert(archive.ring.import_with_context(make_row(1), bind, true) == ImportResult::STORED);
+  assert(archive.ring.import(make_row(2), kUnregisteredContext) == ImportResult::STORED);
+}
+
+void restore_reconciles_a_lost_receipt_after_reboot() {
+  MemoryFlash flash;
+  Open<Small, 3> archive(flash);
+  assert(archive.ring.append(make_row(4), 1));
+  assert(archive.ring.import(make_row(2), 1) == ImportResult::STORED);
+  flash.lose_ack = true;
+  // The target did program the row even though its write acknowledgement was lost.
+  assert(archive.ring.import(make_row(3), 1) == ImportResult::IO_ERROR);
+  flash.lose_ack = false;
+  Open<Small, 3> reopened(flash);
+  assert(reopened.ring.import(make_row(3), 1) == ImportResult::EXISTING);
+  assert(reopened.ring.count() == 3);
 }
 
 void solar_after_upgrade_and_interrupted_write() {
@@ -439,7 +517,66 @@ void full_retention() {
   std::printf("PASS retention: 194 days, %u measurements, %u forecasts, %zu bytes reserved\n", count, n_weather,
               static_cast<size_t>(kEndOffset - kOffset));
 }
+void clear_recording_preference_is_verified() {
+  uint8_t durable = 1;
+  auto save = [&](uint8_t value) {
+    durable = value;
+    return true;
+  };
+  auto read = [&](uint8_t& value) {
+    value = durable;
+    return true;
+  };
+  for (uint8_t preference = 0; preference <= 3; ++preference) {
+    assert(save_archive_preference(preference, save, read));
+    assert(durable == preference);
+  }
+  assert(!save_archive_preference(2, [](uint8_t) { return false; }, read));
+  assert(!save_archive_preference(2, [](uint8_t) { return true; }, read));
+  assert(!save_archive_preference(2, save, [](uint8_t&) { return false; }));
+}
+
+void clear_resumes_in_reserved_flash() {
+  MemoryFlash flash;
+  auto open = Open<Small, 3>(flash);
+  assert(open.ring.append(make_row(1), 1));
+  flash.data[kOffset - 1] = 0x34;
+  flash.data[kOffset] = 0x12;
+  flash.data[kWeatherOffset] = 0x56;
+  flash.data[kEndOffset - 1] = 0x78;
+  flash.data.push_back(0x9A);
+  assert(clear_pending(2) && clear_pending(3) && !clear_pending(0) && !clear_pending(1) && !clear_pending(4));
+  assert(!clear_archive_sector(flash, kOffset - kSectorBytes, open.scratch));
+  assert(!clear_archive_sector(flash, kOffset + 1, open.scratch));
+  assert(!clear_archive_sector(flash, kEndOffset, open.scratch));
+  assert(clear_archive_sector(flash, kOffset, open.scratch));
+  flash.fail_erase = true;
+  assert(!clear_archive_sector(flash, kMeasurementOffset, open.scratch));
+  assert(flash.data[kMeasurementOffset] != 0xFF);
+  // An erased sector can be skipped when an interrupted job starts from the beginning.
+  assert(clear_archive_sector(flash, kOffset, open.scratch));
+  flash.fail_erase = false;
+  flash.acknowledge_without_erase = true;
+  assert(!clear_archive_sector(flash, kMeasurementOffset, open.scratch));
+  flash.acknowledge_without_erase = false;
+  flash.fail_read = true;
+  assert(!clear_archive_sector(flash, kMeasurementOffset, open.scratch));
+  flash.fail_read = false;
+  for (uint32_t offset = kOffset; offset < kEndOffset; offset += kSectorBytes)
+    assert(clear_archive_sector(flash, offset, open.scratch));
+  assert(flash.data[kOffset - 1] == 0x34 && flash.data[kEndOffset] == 0x9A);
+  assert(std::all_of(flash.data.begin() + kOffset, flash.data.begin() + kEndOffset,
+                     [](uint8_t byte) { return byte == 0xFF; }));
+  open.ring.open_empty(flash, open.index, open.scratch, 2);
+  assert(open.ring.count() == 0 && open.ring.last_epoch() == 0 && open.ring.live_contexts() == 0);
+  assert(open.ring.append(make_row(1), 1));
+  auto rebooted = Open<Small, 3>(flash, 3);
+  assert(rebooted.ring.count() == 1);
+}
+
 int main() {
+  clear_recording_preference_is_verified();
+  clear_resumes_in_reserved_flash();
   collector();
   failures();
   every_powercut_boundary();
@@ -447,6 +584,9 @@ int main() {
   recycle_contexts();
   source_switch_with_legacy_record();
   read_only_day_snapshot();
+  restore_merges_earlier_blocks_without_erasing_current_data();
+  restore_distinguishes_context_storage_failure_and_capacity();
+  restore_reconciles_a_lost_receipt_after_reboot();
   solar_after_upgrade_and_interrupted_write();
   full_retention();
 }

@@ -13,7 +13,7 @@
 device_name: "openquatt"                              # Internal ESPHome device ID / hostname base.
 friendly_name: OpenQuatt                              # Display name in Home Assistant / UI.
 project_name: "openquatt.openquatt"                   # ESPHome project identifier shown in firmware metadata.
-project_version: "v0.62.0"                            # ESPHome project version shown in firmware metadata.
+project_version: "v0.63.0"                            # ESPHome project version shown in firmware metadata.
 release_channel: "main"                               # Firmware release channel shown in diagnostics (`main` or `dev`).
 oq_firmware_initial_check_delay_s: "300"              # Stable-network delay before the first automatic manifest check [s].
 oq_firmware_periodic_check_interval: "4h"              # Automatic manifest-check cadence after the initial boot window.
@@ -32,6 +32,7 @@ openquatt_root: "../../openquatt"                    # OpenQuatt package root re
 components_root: "../../components"                  # Custom component root relative to the active config file.
 oq_cpp_headers_dir: "${openquatt_root}/includes"     # Copy and include the grouped OpenQuatt C++ runtime headers.
 oq_component_psram_buffer_header: "${components_root}/openquatt_common/PsramBuffer.h" # Shared PSRAM-backed buffer helper for custom components.
+oq_component_backup_request_header: "${components_root}/openquatt_common/BackupRequestBody.h" # Bounded binary backup requests.
 oq_component_external_telemetry_transport_header: "${components_root}/openquatt_common/OpenQuattExternalTelemetryTransport.h" # Shared outbound-only telemetry transport interface.
 oq_component_odu_firmware_header: "${components_root}/openquatt_common/OpenQuattOduFirmware.h" # Shared ODU firmware version encoding.
 oq_component_flash_layout_header: "${components_root}/openquatt_common/OpenQuattFlashLayout.h" # Shared openquatt_data archive layout.
@@ -157,7 +158,7 @@ oq_ph_start_confirm_s: "30"                           # Power House start confir
 oq_cm_frost_on_c: "5.0"                               # Frost protection enable threshold [°C].
 oq_cm_frost_off_c: "6.0"                              # Frost protection disable threshold (hysteresis) [°C].
 oq_cm_frost_nan_grace_s: "30"                         # Startup grace before NaN outside temp triggers frost fail-safe [s].
-oq_cm_override_max_s: "1800"                          # Maximum duration of each forced control-mode override [s].
+oq_cm_override_max_s: "1800"                          # Default duration of a forced control-mode override [s].
 oq_cm3_promote_s: "300"                               # Required deficit duration for CM2 -> CM3 promotion [s].
 oq_cm3_demote_s: "120"                                # Required low-deficit duration for CM3 -> CM2 demotion [s].
 oq_cm3_min_run_s: "300"                               # Minimum dwell time in CM3 before demotion [s].
@@ -253,6 +254,18 @@ oq_boiler_relay_min_off_s: "0"                        # R1 minimum off-time [s];
 oq_boiler_relay_power_house_on_off: "false"            # Fixed-output R1 heater follows the Power House heat request in CM3.
 oq_boiler_relay_target_start_delta_c: "2.0"           # R1 energises once supply is this far below the requested boiler target [K]; deliberately not tied to the Heating Curve CM margins.
 oq_boiler_relay_target_stop_delta_c: "0.5"            # R1 releases once supply recovered to within this of the requested boiler target [K]; must stay below the start delta.
+oq_boiler_defrost_assist_max_s: "900"                 # Hard bound on one optional defrost-assist boiler session [s].
+oq_boiler_defrost_assist_margin_c: "3.0"              # Defrost-assist boiler target above the pre-defrost supply [K]; kept below the water-limit soft band.
+oq_boiler_defrost_assist_confirm_s: "10"              # A defrost report must persist this long before an assist session starts [s].
+oq_boiler_defrost_assist_min_run_s: "60"              # Minimum run of a started assist session, also if the report clears earlier [s].
+oq_boiler_defrost_assist_rearm_s: "120"               # Clear time after a session before a new assist session may start [s].
+oq_boiler_defrost_assist_release_s: "120"             # A started session ends only after the report has been clear this long [s].
+oq_boiler_defrost_assist_reference_settle_s: "300"    # Settle time after boiler heat before the supply is a defrost reference again [s].
+oq_boiler_defrost_assist_ignition_wait_s: "45"        # Time an applied defrost-assist command gets before its target is first raised [s].
+oq_boiler_defrost_assist_raise_step_c: "2.0"          # One raise of the defrost-assist target while the heat source does not fire [K].
+oq_boiler_defrost_assist_raise_interval_s: "30"       # Time between two raises while the heat source does not fire [s].
+oq_boiler_defrost_assist_flame_loss_confirm_s: "20"   # Flame must be gone this long before the single extra raise after a confirmed flame [s].
+oq_boiler_defrost_assist_raise_max_c: "8.0"           # Bound on the whole raise above the base defrost-assist target [K].
 oq_boiler_otb_min_on_s: "30"                          # OpenTherm minimum requested on-time [s]; safety trips override it.
 oq_boiler_otb_min_off_s: "120"                        # OpenTherm minimum requested off-time [s].
 oq_otb_supported: "false"                             # Compile-time availability of the boiler OpenTherm master transport.

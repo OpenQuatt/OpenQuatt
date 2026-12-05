@@ -11,8 +11,11 @@ globalThis.window = {
 };
 
 const { state } = await import("../js/src/core/state.js");
-const { refreshEntities } = await import("../js/src/core/entity-sync.js");
-const { commitDateTime, commitNumber, commitSelect, commitSwitch, commitText } = await import("../js/src/core/entity-write-actions.js");
+const { refreshEntities, startEntityWriteAction } = await import("../js/src/core/entity-sync.js");
+const { renderPendingConfirmation, resolveConfirmation } = await import("../js/src/core/confirmation.js");
+const { handleNamedButtonAction } = await import("../js/src/core/named-button-actions.js");
+const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
+const { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitSwitch, commitText, confirmFrequencyExclusionChange } = await import("../js/src/core/entity-write-actions.js");
 const { patchLearningDom } = await import("../js/src/core/view-patch-controls.js");
 const { renderLearningView } = await import("../js/src/views/learning.js");
 const { dismissSettingsFeedback } = await import("../js/src/features/settings-feedback.js");
@@ -101,6 +104,239 @@ function confirmationClock(t) {
     },
   };
 }
+
+const defrostRecoveryKey = "phDefrostRecoveryEnabled";
+const defrostRecoveryPath = "/switch/Power%20House%20-%20Defrost%20recovery";
+const defrostRecoveryEntity = (value) => ({ value, state: value ? "ON" : "OFF" });
+const defrostRecoveryReadback = (value) => response({
+  entities: { [defrostRecoveryKey]: defrostRecoveryEntity(value) }, missing: [],
+});
+
+test("the defrost recovery switch confirms both choices before reporting success", async (t) => {
+  confirmationClock(t);
+  for (const requested of [true, false]) {
+    state.entities[defrostRecoveryKey] = defrostRecoveryEntity(!requested);
+    const writes = [];
+    let reads = 0;
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+      if (url === "/auth/status") return response({});
+      if (url === "/openquatt/entities") {
+        assert.equal(state.entities[defrostRecoveryKey].value, !requested);
+        return defrostRecoveryReadback(++reads > 1 ? requested : !requested);
+      }
+      assert.equal(options.method, "POST");
+      writes.push(url);
+      return response({});
+    });
+    await commitSwitch(defrostRecoveryKey, requested);
+    assert.deepEqual(writes, [defrostRecoveryPath + (requested ? "/turn_on" : "/turn_off")]);
+    assert.equal(reads, 2);
+    assert.equal(state.entities[defrostRecoveryKey].value, requested);
+    assert.equal(state.controlError, "");
+    assert.ok(state.controlNotice);
+  }
+});
+
+test("a defrost recovery write acknowledged without a state change stays unconfirmed", async (t) => {
+  confirmationClock(t);
+  state.entities[defrostRecoveryKey] = defrostRecoveryEntity(true);
+  let writes = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "/openquatt/entities") return defrostRecoveryReadback(true);
+    assert.equal(url, defrostRecoveryPath + "/turn_off");
+    assert.equal(options.method, "POST");
+    writes += 1;
+    return response({});
+  });
+  await commitSwitch(defrostRecoveryKey, false);
+  assert.equal(writes, 1);
+  assert.equal(state.entities[defrostRecoveryKey].value, true);
+  assert.match(state.controlError, /niet bevestigd/);
+  assert.equal(state.controlNotice, "");
+});
+
+test("an older entity refresh cannot overwrite confirmed defrost recovery", async (t) => {
+  confirmationClock(t);
+  state.entities[defrostRecoveryKey] = defrostRecoveryEntity(false);
+  let started;
+  const pollStarted = new Promise(resolve => { started = resolve; });
+  let finish;
+  const stale = new Promise(resolve => { finish = resolve; });
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url === "/auth/status" || url === defrostRecoveryPath + "/turn_on") return response({});
+    assert.equal(url, "/openquatt/entities");
+    if (++reads === 1) {
+      started();
+      return stale;
+    }
+    return defrostRecoveryReadback(true);
+  });
+  const refresh = refreshEntities([defrostRecoveryKey]);
+  await pollStarted;
+  await commitSwitch(defrostRecoveryKey, true);
+  assert.equal(state.entities[defrostRecoveryKey].value, true);
+  finish(defrostRecoveryReadback(false));
+  await refresh;
+  assert.equal(state.entities[defrostRecoveryKey].value, true);
+});
+
+function frequencyDevice(t, values, hp = "hp1") {
+  const keys = ["MinHz", "MaxHz", "Scope"].map(suffix => `${hp}Exclude${suffix}`);
+  const snapshot = () => Object.fromEntries(keys.map((key, index) => [key, { value: values[index] }]));
+  state.entities = snapshot();
+  const device = {
+    keys,
+    writes: [],
+    extra: {},
+    beforeRead: () => {},
+    write(index, value) {
+      values[index] = value;
+      return 200;
+    },
+    save: (index, value) => commitFrequencyRangeBoundary(keys[index], value),
+  };
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url === "/auth/status") return response({});
+    if (url === "/openquatt/entities") {
+      const entities = { ...snapshot(), ...device.extra };
+      await device.beforeRead();
+      return response({ entities, missing: [] });
+    }
+    const match = decodeURIComponent(url).match(/^\/number\/HP[12] - Excluded frequency (minimum|maximum)\/set\?value=(\d+)$/);
+    assert.ok(match, url);
+    const index = match[1] === "minimum" ? 0 : 1;
+    const value = Number(match[2]);
+    device.writes.push([index, value]);
+    return response({}, await device.write(index, value));
+  });
+  return device;
+}
+
+for (const [hp, first] of [["hp1", 1], ["hp2", 0]]) {
+  test(`${hp} schrijft één frequentiegrens per handeling in beide invoervolgordes`, async t => {
+    const values = [0, 0, "Quiet hours"];
+    const desired = [42, 60];
+    const device = frequencyDevice(t, values, hp);
+    assert.equal(await device.save(first, desired[first]), true);
+    assert.deepEqual(device.writes, [[first, desired[first]]]);
+    assert.equal(values[1 - first], 0);
+    assert.equal(await device.save(1 - first, desired[1 - first]), true);
+    assert.deepEqual(device.writes, [[first, desired[first]], [1 - first, desired[1 - first]]]);
+    assert.deepEqual(device.keys.map(key => state.entities[key].value), [42, 60, "Quiet hours"]);
+  });
+}
+
+test("een schrijfactie en een verlate poll verstoren de bevestiging van een frequentiegrens niet", async t => {
+  const values = [0, 0, "Always"];
+  const device = frequencyDevice(t, values);
+  const pollStarted = Promise.withResolvers();
+  const releasePoll = Promise.withResolvers();
+  device.beforeRead = () => {
+    device.beforeRead = () => {};
+    pollStarted.resolve();
+    return releasePoll.promise;
+  };
+  const poll = refreshEntities(device.keys);
+  await pollStarted.promise;
+  device.write = async (index, value) => {
+    assert.equal(await device.save(0, 40), false);
+    startEntityWriteAction("save-silentMaxHz");
+    values[index] = value;
+    return 200;
+  };
+  try {
+    assert.equal(await device.save(1, 60), true);
+  } finally {
+    releasePoll.resolve();
+    await poll;
+  }
+  assert.deepEqual(device.writes, [[1, 60]]);
+  assert.equal(state.entities[device.keys[1]].value, 60);
+  assert.equal(state.busyAction, "save-silentMaxHz");
+  assert.equal(state.savingFrequencyRange, "");
+});
+
+for (const external of [false, true]) {
+  test(`een ${external ? "externe" : "lokale"} wijziging tijdens de preflight voorkomt een frequentiewrite`, async t => {
+    const values = [0, 60, "Off"];
+    const device = frequencyDevice(t, values);
+    if (external) {
+      values[1] = 70;
+      values[2] = "Always";
+    } else {
+      device.beforeRead = () => { startEntityWriteAction("save-dayMaxHz"); };
+    }
+    assert.equal(await device.save(0, 42), false);
+    assert.match(state.controlError, /ondertussen gewijzigd/);
+    assert.deepEqual(device.writes, []);
+  });
+}
+
+for (const stored of [false, true]) {
+  test(`de opgeslagen grens beslist bij ${stored ? "een verloren HTTP-antwoord" : "een ongevolgde HTTP-bevestiging"}`, async t => {
+    confirmationClock(t);
+    const values = [0, 0, "Always"];
+    const device = frequencyDevice(t, values);
+    device.write = (index, value) => {
+      if (stored) values[index] = value;
+      return stored ? 500 : 200;
+    };
+    assert.equal(await device.save(1, 45), stored);
+    assert.equal(state.entities[device.keys[1]].value, stored ? 45 : 0);
+    assert.equal(Boolean(state.controlNotice), stored);
+    assert.equal(Boolean(state.controlError), !stored);
+    assert.equal(device.writes.length, 1);
+  });
+}
+
+test("de waarschuwing voor de laatste compressorstand gebruikt de actuele daglimiet", async t => {
+  const device = frequencyDevice(t, [0, 45, "Always"]);
+  device.extra.hp1AutomaticFrequencies = { value: "45,50|45,50" };
+  device.extra.dayMaxHz = { value: 45 };
+  state.entities.dayMaxHz = { value: 90 };
+  const root = state.root;
+  t.after(() => {
+    resolveConfirmation(false);
+    setRenderCallback(null);
+    state.root = root;
+  });
+  state.root = {};
+  let confirmation = "";
+  setRenderCallback(() => {
+    const markup = renderPendingConfirmation();
+    if (markup) {
+      confirmation = markup;
+      resolveConfirmation(false);
+    }
+  });
+  assert.equal(await device.save(0, 45), false);
+  assert.match(confirmation, /verwarmen \(buiten zuinige uren\)/);
+  assert.deepEqual(device.writes, []);
+});
+
+test("een gewijzigde frequentiegrens vervalt terwijl de bevestiging openstaat", async t => {
+  const values = [0, 45, "Always"];
+  const device = frequencyDevice(t, values);
+  device.extra.hp1AutomaticFrequencies = { value: "45,50|45,50" };
+  device.extra.dayMaxHz = { value: 45 };
+  const root = state.root;
+  t.after(() => {
+    resolveConfirmation(false);
+    setRenderCallback(null);
+    state.root = root;
+  });
+  state.root = {};
+  setRenderCallback(() => {
+    if (renderPendingConfirmation()) {
+      values[1] = 50;
+      resolveConfirmation(true);
+    }
+  });
+  assert.equal(await device.save(0, 45), false);
+  assert.deepEqual(device.writes, []);
+  assert.match(state.controlError, /ondertussen gewijzigd/);
+});
 
 test("leerschakelaar bevestigt een trage verse bulkbody en schrijft eenmaal", async t => {
   const clock = confirmationClock(t);
@@ -511,4 +747,88 @@ test("achtergrondsync toont Leren-meldingen als toast zonder focus of de omringe
 test("ontbrekende lokale bannercontainer vraagt de bestaande volledige renderfallback", () => {
   state.root = { querySelector: () => null };
   assert.equal(patchLearningDom(), false);
+});
+
+for (const outcome of ["stale cache", "external change", "local write", "unchanged"]) {
+  test(`frequency exclusion scope confirmation checks live controller values: ${outcome}`, async (t) => {
+    state.root = {};
+    const values = {
+      hp1ExcludeScope: "Off", hp1ExcludeMinHz: 1, hp1ExcludeMaxHz: outcome === "stale cache" ? 20 : 110,
+      dayMaxHz: 90, silentMaxHz: 65, hp1AutomaticFrequencies: "25,30|25,30",
+    };
+    state.entities = Object.fromEntries(Object.entries(values).map(([field, value]) => [field, { value }]));
+    let reads = 0;
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+      assert.equal(url, "/openquatt/entities");
+      reads += 1;
+      const payload = await bulkResponse(options.body).json();
+      payload.entities.hp1ExcludeMaxHz.value = outcome === "external change" && reads === 2 ? 109 : 110;
+      return response(payload);
+    });
+    const action = confirmFrequencyExclusionChange("hp1", { Scope: "Always" }, {});
+    await new Promise(setImmediate);
+    assert.ok(renderPendingConfirmation());
+    if (outcome === "local write") {
+      startEntityWriteAction("test-local-write");
+      state.busyAction = "";
+    }
+    assert.equal(resolveConfirmation(outcome !== "stale cache"), true);
+    assert.equal(await action, outcome === "unchanged");
+    assert.equal(reads, outcome === "stale cache" ? 1 : 2);
+    if (outcome === "external change" || outcome === "local write") assert.match(state.controlError, /ondertussen gewijzigd/);
+  });
+}
+
+test("ODU power-cycle confirmation requires the same incident, firmware boot and a readable status", async (t) => {
+  const { incidentMonitoringSnapshot, incidentMonitoringError, incidentMonitoringFailureCount,
+    incidentAction, controlError, root, nativeOpen, deviceReconnectMode } = state;
+  t.after(() => {
+    resolveConfirmation(false);
+    Object.assign(state, { incidentMonitoringSnapshot, incidentMonitoringError, incidentMonitoringFailureCount,
+      incidentAction, controlError, root, nativeOpen, deviceReconnectMode });
+  });
+  state.root = {};
+  state.nativeOpen = false;
+  state.deviceReconnectMode = "";
+  state.incidentAction = null;
+  state.incidentMonitoringError = "";
+  state.incidentMonitoringFailureCount = 0;
+  const incident = {
+    id: "195", latched: true, recoveryCondition: "confirmed_odu_power_cycle",
+    occurrenceCount: 1, firstSeenMs: 2000, lastSeenMs: 4000,
+  };
+  const snapshot = {
+    actionCsrfToken: "same-boot", heatPumps: [{ index: 1, powerCycleConfirmationRevision: 7, incidents: [incident] }],
+  };
+  const launcher = { dataset: { oqHpIndex: "1" } };
+  state.incidentMonitoringSnapshot = snapshot;
+  const fetchRequest = t.mock.method(globalThis, "fetch", async () => { assert.fail("stale confirmation posted"); });
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.ok(renderPendingConfirmation());
+  state.incidentMonitoringSnapshot = {
+    ...snapshot, heatPumps: [{ ...snapshot.heatPumps[0], powerCycleConfirmationRevision: 8 }],
+  };
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  assert.ok(state.controlError.includes("HP1"));
+  state.incidentMonitoringSnapshot = snapshot;
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.ok(renderPendingConfirmation());
+  state.incidentMonitoringSnapshot = { ...snapshot, actionCsrfToken: "new-boot" };
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  assert.ok(state.controlError.includes("HP1"));
+  state.incidentMonitoringSnapshot = snapshot;
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.ok(renderPendingConfirmation());
+  state.incidentMonitoringFailureCount = 1;
+  assert.equal(resolveConfirmation(true), true);
+  await Promise.resolve();
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.equal(renderPendingConfirmation(), "");
+  state.incidentMonitoringFailureCount = 0;
+  state.incidentMonitoringSnapshot = { ...snapshot, heatPumps: [{ index: 1, incidents: [incident] }] };
+  assert.equal(handleNamedButtonAction("confirm-hp-power-cycle", launcher), true);
+  assert.equal(renderPendingConfirmation(), "");
+  assert.equal(fetchRequest.mock.callCount(), 0);
 });

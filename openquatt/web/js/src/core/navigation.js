@@ -1,4 +1,4 @@
-import { isTrendHistoryEnabled } from "./app-shared.js";
+import { isChillViewAllowed, isTrendHistoryEnabled } from "./app-shared.js";
 import { APP_VIEW_IDS, APP_VIEWS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "./config.js";
 import { invalidateHouseLearningShadow, state } from "./state.js";
 
@@ -14,6 +14,9 @@ export function normalizeAppView(view) {
     return "";
   }
   if (view === "diagnosis" && !isTrendHistoryEnabled()) {
+    return "";
+  }
+  if (view === "chill" && !isChillViewAllowed()) {
     return "";
   }
   return view;
@@ -192,6 +195,7 @@ export function getUrlSettingsGroup() {
 }
 
 export const SYSTEM_RECORDER_MODAL_ID = "debug-recording";
+export const ENERGY_HISTORY_IMPORT_MODAL_TOKEN = "history-import";
 export const SYSTEM_RECORDER_MODAL_PARAM = "modal";
 export const SYSTEM_RECORDER_DEEP_LINK_TOKEN = "systeemrecorder";
 const SYSTEM_RECORDER_MODAL_TOKENS = new Set([
@@ -203,6 +207,9 @@ const SYSTEM_RECORDER_MODAL_TOKENS = new Set([
 
 export function normalizeSystemModalToken(value) {
   const token = normalizeUrlToken(value);
+  if (token === ENERGY_HISTORY_IMPORT_MODAL_TOKEN) {
+    return token;
+  }
   if (!token) {
     return "";
   }
@@ -283,7 +290,9 @@ export function syncUrlAppView(mode = "replace") {
     }
     if (state.systemModal === SYSTEM_RECORDER_MODAL_ID) {
       url.searchParams.set(SYSTEM_RECORDER_MODAL_PARAM, SYSTEM_RECORDER_DEEP_LINK_TOKEN);
-    } else if (!state.systemModal) {
+    } else if (state.systemModal === "history-storage" && state.settingsStorageImportLink) {
+      url.searchParams.set("modal", ENERGY_HISTORY_IMPORT_MODAL_TOKEN);
+    } else if (!state.systemModal || normalizeSystemModalToken(url.searchParams.get("modal")) === ENERGY_HISTORY_IMPORT_MODAL_TOKEN) {
       if (normalizeSystemModalToken(url.searchParams.get(SYSTEM_RECORDER_MODAL_PARAM) || "")) {
         url.searchParams.delete(SYSTEM_RECORDER_MODAL_PARAM);
       }

@@ -1,4 +1,4 @@
-import { APP_NAV_ITEMS, APP_VIEWS, HP_PANEL_CONFIGS, renderOqIcon } from "./config.js";
+import { APP_NAV_ITEMS, APP_VIEWS, CHILL_MASTER_KEY, CHILL_SLOT_CONFIGS, HP_PANEL_CONFIGS, renderOqIcon } from "./config.js";
 import { isCurveMode } from "./domain-helpers.js";
 import { getInstallationTopology } from "../features/device-context.js";
 import { formatValue, getEntityValue, hasEntity } from "./entity-store.js";
@@ -123,8 +123,7 @@ export { hasEntity } from "./entity-store.js";
     }
     if (!total || defrostReported) return Number.NaN;
     const output = getEntityNumericValue("totalHeat");
-    const inputKey = hasEntity("heatingPowerInput") ? "heatingPowerInput" : "totalPower";
-    const input = hasEntity(inputKey) ? getEntityNumericValue(inputKey) : Number.NaN;
+    const input = getEntityNumericValue("heatingPowerInput");
     return Number.isFinite(output) && output > 0 && Number.isFinite(input) && input >= 10.0
       ? output / input
       : Number.NaN;
@@ -133,11 +132,11 @@ export { hasEntity } from "./entity-store.js";
   export function getDerivedEfficiencyValue(key) {
     const normalized = String(key || "");
     if (normalized === "totalEer") {
+      if (hasEntity(normalized)) return getEntityNumericValue(normalized);
       const output = getEntityNumericValue("totalCoolingPower");
       const input = getEntityNumericValue("coolingPowerInput");
-      const fallbackInput = Number.isNaN(input) ? getEntityNumericValue("totalPower") : input;
-      return (!Number.isNaN(output) && !Number.isNaN(fallbackInput) && fallbackInput >= 5.0)
-        ? output / fallbackInput
+      return (!Number.isNaN(output) && !Number.isNaN(input) && input >= 5.0)
+        ? output / input
         : NaN;
     }
     if (normalized === "totalCop") {
@@ -255,6 +254,25 @@ export { hasEntity } from "./entity-store.js";
     return !hasEntity("trendHistoryEnabled") || isEntityActive("trendHistoryEnabled");
   }
 
+  // The Chill package is present once its master switch exists; the monitoring tab
+  // only appears once at least one Chill is configured (fleet count >= 1).
+  export function isChillSupported() {
+    return hasEntity(CHILL_MASTER_KEY);
+  }
+
+  export function isChillConfigured() {
+    if (!isChillSupported()) return false;
+    if (getEntityNumericValue("chillFleetConfigured") >= 1) return true;
+    // Right after pairing the firmware's count lags a moment; a paired, enabled slot counts too.
+    return CHILL_SLOT_CONFIGS.some((panel) => isEntityActive(panel.keys.enabled) && String(getEntityValue(panel.keys.peerId) ?? "").trim() !== "");
+  }
+
+  // A Chill deep link stays valid until the first sync can tell; applyDerivedState
+  // leaves the view once the data shows no configured Chill.
+  export function isChillViewAllowed() {
+    return isChillConfigured() || (state.loadingEntities && !isChillSupported());
+  }
+
   export function getSetupCompleteState() {
     const entity = state.entities.setupComplete;
     if (!entity) {
@@ -274,9 +292,14 @@ export { hasEntity } from "./entity-store.js";
     return null;
   }
 
-  // Diagnose only exists while trend history is on; the open view always stays reachable.
+  // Diagnose only exists while trend history is on and Chill only once a unit is
+  // configured; the open view always stays reachable.
   export function getNavItemViews(item) {
-    return item.views.filter((id) => id !== "diagnosis" || isTrendHistoryEnabled() || id === state.appView);
+    return item.views.filter((id) => {
+      if (id === "diagnosis" && !isTrendHistoryEnabled() && id !== state.appView) return false;
+      if (id === "chill" && !isChillConfigured() && id !== state.appView) return false;
+      return true;
+    });
   }
 
   export function getAppNavItem(view = state.appView) {

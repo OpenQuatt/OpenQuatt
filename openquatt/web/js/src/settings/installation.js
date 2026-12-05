@@ -3,7 +3,7 @@ import { HP_GENERATION_IMAGE_V1, HP_GENERATION_IMAGE_V2 } from "../core/embedded
 import { getInputDraftValue } from "../core/control-drafts.js";
 import { isCurveMode } from "../core/domain-helpers.js";
 import { getEntityValue, getNumberMeta } from "../core/entity-store.js";
-import { formatIncidentOccurrenceTime, getFallbackBlockReasonLabel, getHeatPumpStatusPresentation, getIncidentActionPresentation, getIncidentCategoryLabel, getIncidentDisplayLabel, getIncidentEffectLabels, getIncidentLifecyclePresentation, getIncidentRecoveryLabel, getIncidentTechnicalCode, getIncidentUserActionLabel, getLinkLossConsequenceForHeatPump, getPumpIncidentContextRows, getSystemActionPresentation } from "../core/incident-monitoring.js";
+import { formatIncidentOccurrenceTime, getFallbackBlockReasonLabel, getHeatPumpStatusPresentation, getIncidentActionPresentation, getIncidentCategoryLabel, getIncidentDisplayLabel, getIncidentEffectLabels, getIncidentLifecyclePresentation, getIncidentRecoveryLabel, getIncidentTechnicalCode, getIncidentUserActionLabel, getLinkLossConsequenceForHeatPump, getOduPowerCycleConfirmationKey, getPumpIncidentContextRows, getSystemActionPresentation } from "../core/incident-monitoring.js";
 import { getInstallationMonitoringFailureText, getInstallationMonitoringModel, isInstallationMonitoringBinaryActive, isInstallationMonitoringFailureActive, isInstallationMonitoringIntegrationEnabled, syncInstallationMonitoringDetailsState } from "../core/installation-monitoring.js";
 import { renderLowFlowDiagnosis } from "../core/lowflow-diagnosis.js";
 import { renderNumberInputControl } from "../core/number-controls.js";
@@ -16,7 +16,7 @@ import { getOduGenerationChoiceMeta, getOduGenerationDetectionModel, renderOduFi
 import { getOduRuntimeFrequencyHpIndexes } from "../features/odu-runtime-frequency.js";
 import { getWebServerLogStatusLabel } from "../features/webserver-logs.js";
 import { BOILER_OPENTHERM_CAPABILITY, getBoilerOpenThermCapability, getSupportedBoilerConnectionOptions } from "./boiler.js";
-import { getSelectEntityOptions, renderNamedActionButton, renderSettingsAdvancedDisclosure, renderSettingsChoiceOption, renderSettingsCompactSwitchControl, renderSettingsFieldCard, renderSettingsMiniNumberField, renderSettingsNumberField, renderSettingsSection, renderSettingsSelectField, renderSettingsSwitchField, renderSettingsSystemRow } from "./controls.js";
+import { getSelectEntityOptions, renderNamedActionButton, renderSettingsAdvancedDisclosure, renderSettingsChoiceOption, renderSettingsCompactSwitchControl, renderSettingsFieldCard, renderSettingsMiniNumberField, renderSettingsNumberField, renderSettingsSection, renderSettingsSelectControl, renderSettingsSelectField, renderSettingsSwitchField, renderSettingsSystemRow } from "./controls.js";
 import { getSettingsSelectModel } from "./field-models.js";
 import { renderSettingsHeatPumpLimiterCard } from "./heating.js";
 import { escapeHtml } from "../core/html.js";
@@ -142,13 +142,7 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     const retryStartRequired = incidents.some((incident) => (
       incident.id === "1002" && incident.active
     ));
-    const powerCycleRequired = incidents.some((incident) => (
-      !incident.active
-      && !incident.recovering
-      && incident.latched
-      && !incident.acknowledged
-      && incident.recoveryCondition === "confirmed_odu_power_cycle"
-    ));
+    const powerCycleRequired = Boolean(getOduPowerCycleConfirmationKey(heatPump));
     const incidentAction = getIncidentActionPresentation(state.incidentAction, heatPump.index);
     const actionPending = state.incidentAction?.pending === true;
     return `
@@ -695,6 +689,44 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     );
   }
 
+  export function renderHeatPumpOperationSection() {
+    const model = getSettingsSelectModel("hpOperationMode");
+    if (getInstallationTopology() !== "duo" || !model.available) return "";
+    const mode = getEntityValue("hpOperationMode");
+    const status = getEntityValue("hpOperationStopStatus");
+    const blockedHp = mode === "HP1 only" ? "HP2" : mode === "HP2 only" ? "HP1" : "";
+    let statusLabel = "";
+    if (status === "Save failed" || status === "Storage error") {
+      statusLabel = t("settingsInstallation.hpOperationStorageError");
+    } else if (blockedHp) {
+      switch (status) {
+        case `${blockedHp}:standby`:
+          statusLabel = t("settingsInstallation.hpOperationStandby", { hp: blockedHp });
+          break;
+        case `${blockedHp}:unconfirmed`:
+          statusLabel = t("settingsInstallation.hpOperationUnconfirmed", { hp: blockedHp });
+          break;
+        default:
+          statusLabel = t("settingsInstallation.hpOperationWaiting", { hp: blockedHp });
+      }
+    }
+    const title = t("settingsInstallation.hpOperationTitle");
+    return `
+      <section class="oq-settings-section oq-settings-section--hp-operation">
+        <div class="oq-settings-section-head">
+          <h3>${escapeHtml(title)}</h3>
+          ${statusLabel
+            ? `<p role="status">${escapeHtml(statusLabel)}</p>`
+            : `<p>${escapeHtml(t("settingsInstallation.hpOperationCopy"))}</p>`}
+        </div>
+        <label class="oq-settings-control oq-settings-control--select">
+          ${renderSettingsSelectControl("hpOperationMode", model, title)}
+          <span class="oq-settings-select-caret" aria-hidden="true"></span>
+        </label>
+      </section>
+    `;
+  }
+
   export function renderBoilerCvFields(
     className = "oq-settings-grid oq-settings-boiler-simple-grid",
     includeFaultFallback = false,
@@ -717,6 +749,9 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     const boilerPowerEntityAvailable = hasEntity("boilerRatedHeatPower");
     const boilerMeta = getNumberMeta("boilerRatedHeatPower");
     const boilerValue = getInputDraftValue("boilerRatedHeatPower");
+    const defrostAssistSettingAvailable = hasEntity("defrostBoilerSupportEnabled");
+    const defrostAssistEnabled = defrostAssistSettingAvailable && isEntityActive("defrostBoilerSupportEnabled");
+    const defrostAssistBusy = state.loadingEntities || state.busyAction === "switch-defrostBoilerSupportEnabled";
     const fallbackSettingAvailable = hasEntity("boilerFaultFallbackEnabled");
     const fallbackEnabled = fallbackSettingAvailable && isEntityActive("boilerFaultFallbackEnabled");
     const fallbackBusy = state.loadingEntities || state.busyAction === "switch-boilerFaultFallbackEnabled";
@@ -897,6 +932,22 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
                   t("settingsInstallation.assistTitle"),
                   assistEnabled,
                   assistBusy,
+                )}
+              </div>
+            `,
+            "oq-settings-field--compact",
+          ) : ""}
+          ${sourcePresent && defrostAssistSettingAvailable ? renderSettingsFieldCard(
+            "defrostBoilerSupportEnabled",
+            t("settingsInstallation.defrostAssistTitle"),
+            t("settingsInstallation.defrostAssistCopy"),
+            `
+              <div class="oq-settings-compact-switch-field">
+                ${renderSettingsCompactSwitchControl(
+                  "defrostBoilerSupportEnabled",
+                  t("settingsInstallation.defrostAssistTitle"),
+                  defrostAssistEnabled,
+                  defrostAssistBusy,
                 )}
               </div>
             `,

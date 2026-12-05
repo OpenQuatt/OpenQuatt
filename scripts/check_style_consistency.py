@@ -83,6 +83,7 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
     "configs/heatpump_controller_q/duo.yaml": (
         "substitutions",
         "esphome",
+        "esp32",
         "packages",
     ),
     "openquatt/base/common.yaml": (
@@ -185,6 +186,7 @@ NESTED_KEY_ORDER_RULES = {
     ("openquatt/topology/duo.yaml", "packages"): (
         "heatpump2",
         "hp2_odu_runtime_frequency_table",
+        "heat_pump_operation",
     ),
     ("openquatt/packages/10_runtime.yaml", "packages"): (
         "oq_common",
@@ -226,6 +228,8 @@ NESTED_KEY_ORDER_RULES = {
         "oq_performance_telemetry",
         "oq_local_sensors",
         "oq_sensor_sources",
+        "oq_chill_coordination",
+        "oq_chill_transport",
     ),
     ("openquatt/packages/60_ui_runtime.yaml", "packages"): (
         "oq_setup_status",

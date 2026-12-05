@@ -757,7 +757,7 @@ test("incident action retries one 403 with a refreshed token and validates the 2
       json: async () => ({
         accepted: true,
         hp: 2,
-        action: "confirm_odu_power_cycle",
+        action: "start_failure_retry",
         action_id: 91,
       }),
     };
@@ -765,7 +765,7 @@ test("incident action retries one 403 with a refreshed token and validates the 2
 
   const accepted = await postIncidentActionRequest(
     fetcher,
-    "/openquatt/incidents/confirm-odu-power-cycle",
+    "/openquatt/incidents/retry-start",
     2,
     91,
     "stale-token",
@@ -776,7 +776,24 @@ test("incident action retries one 403 with a refreshed token and validates the 2
     { csrf: "fresh-token", requestId: "91" },
   ]);
   assert.equal(accepted.actionId, 91);
-  assert.equal(accepted.action, "confirm_odu_power_cycle");
+  assert.equal(accepted.action, "start_failure_retry");
+});
+
+test("power-cycle consent survives a lost HTTP response but cannot move to another boot", async () => {
+  const requests = [];
+  const path = "/openquatt/incidents/confirm-odu-power-cycle";
+  const fetcher = async (_url, init) => {
+    requests.push(Object.fromEntries(new URLSearchParams(init.body)));
+    if (requests.length === 1) throw new TypeError("response lost");
+    return { status: 403, json: async () => ({ accepted: false, result: "forbidden" }) };
+  };
+  const refresh = () => assert.fail("consent carried to a fresh boot");
+  await assert.rejects(postIncidentActionRequest(fetcher, path, 1, 83, "original-boot", refresh, 42),
+    (error) => error.incidentActionDefinitive === true);
+  assert.deepEqual(requests, Array(2).fill({ hp: "1", request_id: "83", csrf_token: "original-boot", confirmation_revision: "42" }));
+  await assert.rejects(postIncidentActionRequest(fetcher, path, 1, 84, "original-boot", refresh),
+    (error) => error.incidentActionDefinitive === true);
+  assert.equal(requests.length, 2);
 });
 
 test("incident action retries a lost response with the same idempotency id", async () => {

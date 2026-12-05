@@ -1,4 +1,5 @@
 import { describeFrequencyLimit } from "./frequency-limits.js";
+import { getControlModeOverrideMode } from "../core/control-mode-override.js";
 import { groupControlReplayStarts } from "./control-replay-starts.js";
 import { groupControlReplayStops } from "./control-replay-stops.js";
 import { groupControlReplayCycles } from "./control-replay-cycles.js";
@@ -819,7 +820,9 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
     const reasons = [];
     if (getControlWorkingBlockingFlag("openquattEnabled") === false) reasons.push(t("blocking.disabled"));
     const override = state.entities.controlModeOverride;
-    if ((override?.value ?? override?.state) === "Force CM0") reasons.push(t("blocking.forcedOff"));
+    if (current.primaryReason !== "frost_protection" && getControlModeOverrideMode(override?.value ?? override?.state) === "Force CM0") {
+      reasons.push(t("blocking.forcedOff"));
+    }
 
     if (current.startupInhibit) {
       const seconds = current.startupInhibit.remainingS;

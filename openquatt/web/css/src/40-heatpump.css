@@ -297,6 +297,15 @@
   stroke-linejoin: round;
 }
 
+/* Small label above a reading that the drawing alone does not explain (a Chill's room air). */
+.oq-hp-tech-water-reading-caption {
+  fill: rgba(203, 213, 225, 0.72);
+  font-size: 8.4px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .oq-hp-tech-water-reading:focus .oq-hp-tech-water-reading-value,
 .oq-hp-tech-water-reading:focus-visible .oq-hp-tech-water-reading-value {
   fill: #ffffff;
@@ -1085,6 +1094,30 @@
   border-color: rgba(56, 189, 248, 0.36);
   background: rgba(3, 105, 161, 0.2);
   color: #bae6fd;
+}
+
+.oq-overview-board--light .oq-overview-chip--danger {
+  border-color: rgba(220, 38, 38, 0.32);
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.oq-overview-board--light .oq-overview-chip--offline {
+  border-color: rgba(100, 116, 139, 0.32);
+  background: #f8fafc;
+  color: #475569;
+}
+
+.oq-overview-board--light .oq-overview-chip--waiting {
+  border-color: rgba(217, 119, 6, 0.36);
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.oq-overview-board--light .oq-overview-chip--dhw {
+  border-color: rgba(2, 132, 199, 0.32);
+  background: #f0f9ff;
+  color: #075985;
 }
 
 .oq-boiler-card {

@@ -1,5 +1,6 @@
 #include "OpenQuattMeasurementArchive.h"
 #include "esphome/core/log.h"
+#include "esphome/components/web_server_base/web_server_base.h"
 #include "esp_random.h"
 #include "OpenQuattFlashLayout.h"
 #include "includes/sources/oq_resolved_learning_source.h"
@@ -27,13 +28,17 @@ static esp_err_t read_enabled(uint8_t& value) {
   return result;
 }
 
-static bool save_enabled(bool enabled) {
-  nvs_handle_t nvs;
-  if (nvs_open(kPreferences, NVS_READWRITE, &nvs) != ESP_OK) return false;
-  const bool saved = nvs_set_u8(nvs, kEnabledKey, enabled ? 1 : 0) == ESP_OK && nvs_commit(nvs) == ESP_OK;
-  nvs_close(nvs);
-  uint8_t verified = 0xFF;
-  return saved && read_enabled(verified) == ESP_OK && verified == (enabled ? 1 : 0);
+static bool save_enabled(uint8_t enabled) {
+  return save_archive_preference(
+      enabled,
+      [](uint8_t value) {
+        nvs_handle_t nvs;
+        if (nvs_open(kPreferences, NVS_READWRITE, &nvs) != ESP_OK) return false;
+        const bool saved = nvs_set_u8(nvs, kEnabledKey, value) == ESP_OK && nvs_commit(nvs) == ESP_OK;
+        nvs_close(nvs);
+        return saved;
+      },
+      [](uint8_t& value) { return read_enabled(value) == ESP_OK; });
 }
 
 void ArchiveEnabledSwitch::write_state(bool enabled) {
@@ -52,7 +57,8 @@ void MeasurementArchive::setup() {
   }
   auto& state = state_[0];
   const uint32_t boot = esp_random();
-  state.contexts.open(*this, state.scratch);
+  backup_revision_ = boot ? boot : 1U;
+  state.contexts.open(*this, state.context_scratch, state.scratch);
   state.healthy = state.measurements.open(*this, state.measurement_index, state.scratch, boot) &&
                   state.weather.open(*this, state.weather_index, state.scratch, boot);
   state.solar_opened = state.healthy && state.solar.open(*this, state.solar_index, state.scratch, boot);
@@ -60,6 +66,12 @@ void MeasurementArchive::setup() {
   state.last_weather_epoch = state.weather.last_epoch();
   uint8_t stored = 0;
   const auto loaded = read_enabled(stored);
+  archive_write_epoch_.store(boot);
+  if (loaded == ESP_OK && clear_pending(stored)) {
+    stored_enabled_ = (stored & 1) != 0;
+    begin_clear_(false);
+    return;
+  }
   preference_error_ = (loaded != ESP_OK && loaded != ESP_ERR_NVS_NOT_FOUND) || stored > 1;
   const bool has_saved_data = state.measurements.last_epoch() || state.weather.last_epoch() || state.solar.last_epoch();
   // Factory reset clears NVS, but leaves the data partition in place. An
@@ -70,18 +82,26 @@ void MeasurementArchive::setup() {
     publish_(orphaned_ ? "archive_unlinked" : "storage_error");
     return;
   }
-  index_ready_ = state.healthy;
-  if (index_ready_ && loaded == ESP_ERR_NVS_NOT_FOUND) {
+  if (state.healthy && loaded == ESP_ERR_NVS_NOT_FOUND) {
     // A new archive starts recording only after its setting is durable.
     preference_error_ = !save_enabled(true);
     stored = preference_error_ ? 0 : 1;
   }
-  enabled_ = stored_enabled_ = index_ready_ && !preference_error_ && stored == 1;
+  archive_preference_blocked_.store(preference_error_);
+  enabled_ = stored_enabled_ = state.healthy && !preference_error_ && stored == 1;
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    index_ready_ = state.healthy;
+  }
   enabled_switch_->publish_state(enabled_);
   publish_(!state.healthy ? "storage_error" : enabled_ ? "waiting" : "off");
 }
 void MeasurementArchive::set_enabled(bool enabled) {
   if (!index_ready_ || (enabled && !healthy()) || (enabled == stored_enabled_ && !preference_error_)) return;
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    archive_preference_blocked_.store(true);
+  }
   // Apply off in RAM even when the flash preference cannot be written.
   enabled_ = false;
   if (state_) {
@@ -90,17 +110,44 @@ void MeasurementArchive::set_enabled(bool enabled) {
   }
   preference_error_ = !save_enabled(enabled);
   if (!preference_error_) stored_enabled_ = enabled;
+  archive_preference_blocked_.store(preference_error_);
   enabled_ = enabled && !preference_error_;
   publish_(healthy() ? (enabled_ ? "waiting" : "off") : "storage_error");
   // Keep the confirmed switch position on failure so the user can retry.
   enabled_switch_->publish_state(stored_enabled_);
 }
 
+void MeasurementArchive::loop() {
+  if (!restored_rows_.exchange(false) || !index_ready_) return;
+  if (!enabled_) {
+    publish_("off");
+  } else {
+    publish_(state_[0].source_unregistered ? "recording_unregistered" : "recording");
+  }
+}
+
 void MeasurementArchive::publish_(const char* code) {
   if (!status_) return;
-  const auto period = index_ready_ ? state_[0].measurements.period() : ArchivePeriod{};
+  ArchivePeriod period;
+  if (index_ready_) {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    period = state_[0].measurements.period();
+  }
   char value[112];
-  std::snprintf(value, sizeof(value), "%s|%u|%u|%zu", preference_error_ ? "preference_error" : code,
+  if (clear_blocks_archive_) {
+    code = clear_running_ ? "clearing" : "clear_error";
+  } else if (index_ready_ && healthy()) {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    const auto& archive = state_[0];
+    if (!archive.solar_opened || !archive.solar.healthy()) {
+      code = "clear_unavailable";
+    } else if (clear_completed_) {
+      clear_completed_ = !period.count && !archive.weather.last_epoch() && !archive.solar.last_epoch();
+      if (clear_completed_) code = "cleared";
+    }
+  }
+  std::snprintf(value, sizeof(value), "%s|%u|%u|%zu",
+                preference_error_ && !clear_blocks_archive_ ? "preference_error" : code,
                 static_cast<unsigned>(period.first_epoch), static_cast<unsigned>(period.last_epoch), period.count);
   if (status_->state != value) status_->publish_state(value);
 }
@@ -118,8 +165,10 @@ bool MeasurementArchive::write(uint32_t offset, const void* data, size_t size) {
          esp_partition_write(partition_, offset, data, size) == ESP_OK;
 }
 bool MeasurementArchive::erase(uint32_t offset) {
-  return partition_ && offset >= kOffset && offset % kSectorBytes == 0 && offset <= kEndOffset - kSectorBytes &&
-         esp_partition_erase_range(partition_, offset, kSectorBytes) == ESP_OK;
+  if (!partition_ || offset < kOffset || offset % kSectorBytes != 0 || offset > kEndOffset - kSectorBytes) return false;
+  // Monotone appends can be trimmed to the manifest. An erase can alter rows the manifest already counted.
+  invalidate_backup_snapshot_();
+  return esp_partition_erase_range(partition_, offset, kSectorBytes) == ESP_OK;
 }
 
 uint64_t MeasurementArchive::live_contexts_() const {
@@ -147,6 +196,8 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     const bool registered = context_id != kUnregisteredContext;
     if (registered) state.context = context_id;
     if (state.new_session) row.flags |= NEW_SESSION;
+    // An import can advance the archive between the clock check and this write.
+    if (row.epoch <= state.measurements.last_epoch()) return true;
     const bool saved = state.measurements.append(row, context_id);
     if (saved) {
       state.new_session = false;
@@ -166,7 +217,12 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     publish_(state.healthy ? "waiting_sources" : "storage_error");
     return;
   }
-  if (!input.epoch_s || input.epoch_s <= state.measurements.last_epoch()) {
+  bool clock_forward;
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    clock_forward = input.epoch_s > state.measurements.last_epoch();
+  }
+  if (!clock_forward) {
     state.collector.reset();
     state.new_session = true;
     publish_("waiting_clock");
@@ -218,7 +274,10 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     std::memcpy(state.context_bytes, &route, sizeof(route));
     std::memcpy(state.context_bytes + sizeof(route), context.bytes, context.size);
     state.context_size = size;
-    state.context = 0;  // Bind a flash slot only when this context has a record.
+    {
+      const std::lock_guard<std::mutex> guard(index_mutex_);
+      state.context = 0;  // Bind a flash slot only when this context has a record.
+    }
     state.flow_generation = flow_generation;
     state.source_revision = context.context_revision;
     state.new_session = true;
@@ -245,7 +304,7 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
   if (input.hp2.present) add_unit_operation(input.hp2, HP2_RUNNING);
   const bool boiler_valid = fresh(input.boiler_heat, input.monotonic_ms);
   if (boiler_valid && input.boiler_heat.value == BoilerHeatState::HEAT_ACTIVE) sample.flags |= BOILER;
-  if (input.operation.active_limit) sample.flags |= LIMITED;
+  if (input.operation.limit_reported()) sample.flags |= LIMITED;
   if (input.operation.service_or_ota) sample.flags |= SERVICE;
   if (!input.operation.control_mode_valid || !input.operation.active_limit_valid ||
       !input.operation.service_or_ota_valid || !boiler_valid)
@@ -294,18 +353,113 @@ void MeasurementArchive::weather(const oq_weather::Series& series) {
         direction_valid ? std::lround(series.wind_direction_deg[first + i] / 2) % 180 : UINT8_MAX;
     if (direction_valid) row.valid_mask |= 1U << i;
   }
+  bool solar_write_failed = false;
   {
     const std::lock_guard<std::mutex> guard(index_mutex_);
+    if (row.epoch <= state.weather.last_epoch()) {
+      state.last_weather_epoch = state.weather.last_epoch();
+      return;
+    }
     const auto context_id = state.contexts.bind(&context, sizeof(context), live_contexts_());
     state.healthy = context_id && state.weather.append(row, context_id);
     if (state.healthy) {
       state.last_weather_epoch = row.epoch;
       if (has_solar && state.solar.healthy() && radiation.epoch > state.solar.last_epoch() &&
-          !state.solar.append(radiation, kUnregisteredContext))
+          !state.solar.append(radiation, kUnregisteredContext)) {
+        solar_write_failed = true;
         ESP_LOGW(TAG, "Solar radiation storage unavailable until restart");
+      }
     }
   }
   if (!state.healthy) publish_("storage_error");
+  if (solar_write_failed) publish_("clear_unavailable");
+}
+
+static bool archive_recovery_active() {
+  const auto* base = web_server_base::global_web_server_base;
+  return base && base->is_recovery_active();
+}
+
+void MeasurementArchive::clear_history() {
+  if (!state_ || orphaned_ || clear_running_ || archive_recovery_active()) return;
+  begin_clear_(true);
+}
+
+void MeasurementArchive::begin_clear_(bool save_marker) {
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    if (save_marker && !clear_blocks_archive_ &&
+        (!index_ready_ || preference_error_ || !healthy() || !state_[0].solar_opened || !state_[0].solar.healthy()))
+      return;
+    clear_blocks_archive_ = true;
+    // Reject a restore body admitted before this erase, including one whose
+    // next HTTP request is sent only after the archive becomes available again.
+    archive_write_epoch_.fetch_add(1);
+    index_ready_.store(false);
+    state_[0].contexts.invalidate();
+  }
+  enabled_ = false;
+  clear_completed_ = false;
+  enabled_switch_->publish_state(false);
+  if (save_marker && !save_enabled(kClearPending | static_cast<uint8_t>(stored_enabled_))) {
+    fail_clear_();
+    return;
+  }
+  clear_offset_ = kOffset;
+  clear_running_ = true;
+  publish_("clearing");
+  set_interval("archive-clear", 50, [this] { clear_next_sector_(); });
+}
+
+void MeasurementArchive::fail_clear_() {
+  ESP_LOGW(TAG, "Meetarchief wissen onderbroken op sector 0x%08x (opslag geblokkeerd)",
+           static_cast<unsigned>(clear_offset_));
+  cancel_interval("archive-clear");
+  clear_running_ = false;
+  publish_("clear_error");
+}
+
+void MeasurementArchive::clear_next_sector_() {
+  if (archive_recovery_active()) return;
+  auto& state = state_[0];
+  bool cleared;
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    cleared = clear_archive_sector(*this, clear_offset_, state.scratch);
+  }
+  if (!cleared) {
+    fail_clear_();
+    return;
+  }
+  clear_offset_ += kSectorBytes;
+  if (clear_offset_ < kEndOffset) return;
+  if (!save_enabled(stored_enabled_)) {
+    fail_clear_();
+    return;
+  }
+  {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    const uint32_t boot = esp_random();
+    state.measurements.open_empty(*this, state.measurement_index, state.scratch, boot);
+    state.weather.open_empty(*this, state.weather_index, state.scratch, boot);
+    state.solar.open_empty(*this, state.solar_index, state.scratch, boot);
+    state.collector.reset();
+    state.context_size = state.context = state.last_weather_epoch = 0;
+    state.new_session = state.healthy = state.solar_opened = true;
+    state.source_unregistered = false;
+    enabled_ = stored_enabled_;
+    preference_error_ = false;
+    // Bodies received while clearing must not become eligible after relinking.
+    archive_write_epoch_.fetch_add(1);
+    state.contexts.invalidate();
+    index_ready_.store(true);
+    clear_blocks_archive_ = false;
+  }
+  cancel_interval("archive-clear");
+  clear_running_ = false;
+  clear_completed_ = true;
+  enabled_switch_->publish_state(enabled_);
+  publish_("cleared");
 }
 
 }  // namespace esphome::openquatt_measurement_archive

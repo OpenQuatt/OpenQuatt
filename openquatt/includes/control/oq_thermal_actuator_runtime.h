@@ -43,6 +43,7 @@ struct TickConfig {
   int minimum_off_s;
   int cooling_minimum_off_min_s;
   float minimum_flow_lph;
+  float flow_mismatch_threshold_lph;
   bool room_temperature_fresh;
   bool room_setpoint_fresh;
   uint32_t ha_room_temperature_stale_s;
@@ -68,6 +69,20 @@ class Runtime {
   };
 
  public:
+  void request_manual_defrost(bool is_hp1, uint32_t now) const {
+    auto& service = is_hp1 ? id(hp1_odu_defrost) : OQ_ACTUATOR_SECONDARY_ID(odu_defrost);
+    const auto guard = this->defrost_guard_(is_hp1, service, now, this->defrost_compressor_hz_(is_hp1));
+    // The queued trigger reads the settings before the final check.
+    const char* refusal = oq_defrost::refusal(guard, false);
+    if (std::strcmp(refusal, "READY") != 0) {
+      ESP_LOGW("quatt.defrost", "HP%u button request: %s", is_hp1 ? 1U : 2U, refusal);
+      return;
+    }
+    if (!service.enqueue(openquatt_odu_defrost::OpenQuattOduDefrost::Action::TRIGGER)) {
+      ESP_LOGW("quatt.defrost", "HP%u button request: BUSY", is_hp1 ? 1U : 2U);
+    }
+  }
+
   void tick(const TickConfig& config) {
     for (auto& limit : this->start_limits_) limit.expire(config.now_ms);
     this->last_minimum_flow_lph_ = config.minimum_flow_lph;
@@ -128,12 +143,14 @@ class Runtime {
 #else
     constexpr bool hp2_was_cooling = false;
 #endif
-    cycle.cooling_stop_planned = oq_cooling::cooling_stop_is_planned(hp1_was_cooling, id(hp1_last_applied_level),
-                                                                     id(oq_cooling_request_hp1_level));
+    cycle.cooling_stop_planned =
+        oq_cooling::cooling_stop_is_planned(hp1_was_cooling, id(hp1_last_applied_level),
+                                            oq_hp_operation::allows(1U) ? id(oq_cooling_request_hp1_level) : 0);
 #if OQ_TOPOLOGY_DUO
     cycle.cooling_stop_planned =
-        cycle.cooling_stop_planned || oq_cooling::cooling_stop_is_planned(hp2_was_cooling, id(hp2_last_applied_level),
-                                                                          id(oq_cooling_request_hp2_level));
+        cycle.cooling_stop_planned ||
+        oq_cooling::cooling_stop_is_planned(hp2_was_cooling, id(hp2_last_applied_level),
+                                            oq_hp_operation::allows(2U) ? id(oq_cooling_request_hp2_level) : 0);
 #endif
     int hp1_applied = 0;
     int hp2_applied = 0;
@@ -503,6 +520,8 @@ class Runtime {
     int level = std::max(0, std::min(maximum, requested));
     requested = level;
     const int previous = this->previous_applied_(is_hp1);
+    const bool permitted = oq_hp_operation::allows(hp_index);
+    if (!permitted) level = 0;
     if (oq_boot_resume_runtime::ota_hold(is_hp1)) return previous;
     const auto incident = id(oq_incident_manager).get_outputs(hp_index);
     // A stale hold must never start a compressor or undo a stop.
@@ -540,7 +559,9 @@ class Runtime {
     // Preserve the current command while the ODU owns the cycle. Hard safety
     // stops remain authoritative; ordinary demand changes wait for completion.
     if (!safety_stop &&
-        (!defrost->cycle.fresh(cycle.config.now_ms) || defrost->holding() || defrost->cycle.observed_active()))
+        (!defrost->cycle.fresh(cycle.config.now_ms) || defrost->holding() || defrost->cycle.observed_active() ||
+         (!permitted && previous > 0 && oil_return &&
+          raw.status_2119.fresh(oq_sources::monotonic_ms(), oq_boot_resume::TELEMETRY_FRESH_MS))))
       return previous;
     uint32_t& last_safe_write_ms = this->last_safe_stop_write_ms(is_hp1);
     const bool force_safe_write =
@@ -552,7 +573,7 @@ class Runtime {
         oq_incident_actuator::decide({level, previous, incident.available_for_start,
                                       safety_stop || id(oq_incident_manager).startup_inhibited(hp_index)});
     const bool may_retain =
-        oq_thermal_actuator::may_retain_command(previous, incident_guard.bypass_runtime_and_defrost_holds);
+        permitted && oq_thermal_actuator::may_retain_command(previous, incident_guard.bypass_runtime_and_defrost_holds);
     if (!may_retain) this->clear_retained_level(is_hp1);
     const uint32_t start_limit_remaining_ms = this->start_limits_[is_hp1 ? 0 : 1].remaining_ms(cycle.config.now_ms);
     // Neither retained-level early return may re-arm a zero command, including
@@ -578,6 +599,12 @@ class Runtime {
     uint8_t candidate_reason = openquatt_decision_log::REASON_UNKNOWN;
     uint16_t candidate_aux_s = 0;
     bool register_incident_stop = false;
+    if (!permitted && requested > 0) {
+      block_reason = "heat pump excluded by operating selection";
+      candidate_reason = openquatt_decision_log::REASON_CANDIDATE_UNAVAILABLE;
+      this->service_guard_(cycle, is_hp1) = "warmtepomp uitgesloten door bedrijfskeuze";
+      this->log_block_change(is_hp1, block_reason);
+    }
     if (incident_guard.action == oq_incident_actuator::Action::FORCE_STOP) {
       block_reason = "incident manager requires compressor stop";
       candidate_reason = openquatt_decision_log::REASON_HP_FAULT;
@@ -648,6 +675,38 @@ class Runtime {
       this->log_block_change(is_hp1, block_reason);
     }
 
+    bool cap_to_previous = false;
+    if (applied > previous && oq_hp_operation::mode() != oq_hp_operation::Mode::AUTO) {
+      // A newly selected unit must not start on the previous unit's cached flow.
+      const uint64_t now = oq_sources::monotonic_ms();
+#if OQ_TOPOLOGY_DUO
+      const auto peer = id(oq_incident_manager).get_outputs(is_hp1 ? 2U : 1U);
+      const auto& peer_raw = is_hp1 ? oq_sources::hp2 : oq_sources::hp1;
+      constexpr uint32_t fresh_ms = oq_boot_resume::TELEMETRY_FRESH_MS;
+      const bool peer_activity =
+          (peer_raw.working_mode.fresh(now, fresh_ms) && peer_raw.working_mode.value > 0.0f) ||
+          (peer_raw.compressor_frequency.fresh(now, fresh_ms) && peer_raw.compressor_frequency.value > 0.5f);
+      if (oq_hp_operation::peer_blocks_start(this->previous_applied_(!is_hp1) > 0, peer_activity, peer)) {
+        applied = previous;
+        cap_to_previous = true;
+        block_reason = "waiting for peer heat pump to stop";
+        candidate_reason = openquatt_decision_log::REASON_CANDIDATE_UNAVAILABLE;
+        this->service_guard_(cycle, is_hp1) = "wachten op stilstand van de andere warmtepomp";
+        this->log_block_change(is_hp1, block_reason);
+      }
+#endif
+      if (applied > 0 && previous == 0 &&
+          !oq_defrost::minimum_flow_ready(
+              oq_sensor_source::runtime().circulation_flow_lph(now, cycle.config.flow_mismatch_threshold_lph),
+              cycle.config.minimum_flow_lph)) {
+        applied = 0;
+        block_reason = "waiting for valid flow after heat pump selection";
+        candidate_reason = openquatt_decision_log::REASON_CANDIDATE_UNAVAILABLE;
+        this->service_guard_(cycle, is_hp1) = "wachten op geldige flow na bedrijfskeuze";
+        this->log_block_change(is_hp1, block_reason);
+      }
+    }
+
     if (applied > 0 && cycle.ph_restart_blocked) {
       applied = 0;
       block_reason = "Power House comfort restart blocked by current room input";
@@ -678,7 +737,8 @@ class Runtime {
       cap_hz = cycle.frequency.cap_hz;
       // A policy fallback may not undo bounded continuation's no-increase
       // verdict when the incident manager has withdrawn the HP's availability.
-      const int policy_maximum = incident.available_for_start ? MAX_LEVEL : std::min(MAX_LEVEL, previous);
+      const int policy_maximum =
+          incident.available_for_start && !cap_to_previous ? MAX_LEVEL : std::min(MAX_LEVEL, previous);
       applied = cycle.frequency.pick_allowed_level(is_hp1, expected_mode, applied, 1, policy_maximum);
     }
 
@@ -885,8 +945,12 @@ class Runtime {
            incident.run_state == oq_incidents::RunState::STOPPING ||
            incident.run_state == oq_incidents::RunState::STOP_UNCONFIRMED || cycle.telemetry_fault(millis());
   }
-  void update_defrost_(bool is_hp1, uint32_t now) {
-    auto* service = is_hp1 ? &id(hp1_odu_defrost) : &OQ_ACTUATOR_SECONDARY_ID(odu_defrost);
+  float defrost_compressor_hz_(bool is_hp1) const {
+    return is_hp1 ? id(hp1_compressor_frequency).state : OQ_ACTUATOR_SECONDARY_ID(compressor_frequency).state;
+  }
+
+  oq_defrost::Guard defrost_guard_(bool is_hp1, const openquatt_odu_defrost::OpenQuattOduDefrost& service, uint32_t now,
+                                   float measured_hz) const {
     const uint8_t hp = is_hp1 ? 1U : 2U;
     const auto incident = id(oq_incident_manager).get_outputs(hp);
     const bool peer =
@@ -897,29 +961,33 @@ class Runtime {
 #else
         false;
 #endif
+    const float flow_lph = id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
+    const bool start_block = !oq_hp_operation::allows(hp) || this->defrost_safety_stop_(is_hp1) ||
+                             !oq_defrost::minimum_flow_ready(flow_lph, this->last_minimum_flow_lph_);
+    return {is_hp1 ? id(hp1_is_online) : OQ_ACTUATOR_SECONDARY_ID(is_online),
+            service.cycle.fresh(now) && service.sample_fresh(0, now),
+            is_hp1 ? id(hp1_odu_generation_detection_complete) && !id(hp1_odu_generation_revalidation_required)
+                   : OQ_ACTUATOR_SECONDARY_ID(odu_generation_detection_complete) &&
+                         !OQ_ACTUATOR_SECONDARY_ID(odu_generation_revalidation_required),
+            service.automatic(),
+            start_block,
+            id(oq_commissioning_active),
+            peer,
+            service.busy(),
+            service.cycle.mode,
+            incident.running_confirmed && !id(oq_incident_manager).startup_inhibited(hp) ? measured_hz : NAN,
+            service.cycle.observed_active()};
+  }
+
+  void update_defrost_(bool is_hp1, uint32_t now) {
+    auto* service = is_hp1 ? &id(hp1_odu_defrost) : &OQ_ACTUATOR_SECONDARY_ID(odu_defrost);
+    const uint8_t hp = is_hp1 ? 1U : 2U;
     service->cycle.step(now);
     const bool trigger = service->take_trigger();
     int save_desired = -1, save_expected = -2;
     const bool save = service->take_save(save_desired, save_expected);
-    const float measured_hz =
-        is_hp1 ? id(hp1_compressor_frequency).state : OQ_ACTUATOR_SECONDARY_ID(compressor_frequency).state;
-    const float flow_lph = id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
-    const bool start_block =
-        this->defrost_safety_stop_(is_hp1) || !oq_defrost::minimum_flow_ready(flow_lph, this->last_minimum_flow_lph_);
-    oq_defrost::Guard guard{
-        is_hp1 ? id(hp1_is_online) : OQ_ACTUATOR_SECONDARY_ID(is_online),
-        service->cycle.fresh(now) && service->sample_fresh(0, now),
-        is_hp1 ? id(hp1_odu_generation_detection_complete) && !id(hp1_odu_generation_revalidation_required)
-               : OQ_ACTUATOR_SECONDARY_ID(odu_generation_detection_complete) &&
-                     !OQ_ACTUATOR_SECONDARY_ID(odu_generation_revalidation_required),
-        service->automatic(),
-        start_block,
-        id(oq_commissioning_active),
-        peer,
-        service->busy(),
-        service->cycle.mode,
-        incident.running_confirmed && !id(oq_incident_manager).startup_inhibited(hp) ? measured_hz : NAN,
-        service->cycle.observed_active()};
+    const float measured_hz = this->defrost_compressor_hz_(is_hp1);
+    const auto guard = this->defrost_guard_(is_hp1, *service, now, measured_hz);
     const char* refusal = oq_defrost::refusal(guard);
     if (trigger) {
       if (std::strcmp(refusal, "READY") == 0) {
@@ -929,6 +997,7 @@ class Runtime {
         service->reject(refusal);
     }
     if (save) {
+      const auto incident = id(oq_incident_manager).get_outputs(hp);
       oq_defrost::Guard save_guard = guard;
       save_guard.incident = this->defrost_safety_stop_(is_hp1);
       save_guard.hz = !incident.running_confirmed && service->sample_fresh(0, now) ? measured_hz : NAN;
@@ -1150,7 +1219,7 @@ class Runtime {
   }
 
   std::string last_optimizer_reason_;
-  float last_minimum_flow_lph_{0};
+  float last_minimum_flow_lph_{NAN};
   oq_thermal_actuator::CompressorStartLimit start_limits_[OQ_TOPOLOGY_DUO ? 2 : 1]{};
   oq_cooling_start_status::Status cooling_a_refuse_[OQ_TOPOLOGY_DUO ? 2 : 1]{};
   std::string last_block_reasons_[2];

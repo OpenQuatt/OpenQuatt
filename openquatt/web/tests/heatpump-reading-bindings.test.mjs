@@ -53,6 +53,83 @@ test("schematic readings and live patches agree without replacing the board", ()
   }
 });
 
+test("V1 Duo shows the same controller flow on both cards regardless of which unit runs", () => {
+  const previousEntities = state.entities;
+  const previousTopology = state.lastKnownInstallationTopology;
+  try {
+    state.entities = {
+      installationTopology: { state: "duo" },
+      hpGeneration: { state: "V1" },
+      flowSelected: { value: 446, uom: "L/h" },
+      hp1Flow: { value: 0 },
+      hp2Flow: { value: 0 },
+      hp1Freq: { value: 0 },
+      hp2Freq: { value: 30 },
+    };
+    const models = () => HP_PANEL_CONFIGS.map(({ title, keys, accent }) => getHeatPumpRuntimeModel(title, keys, accent).schematic);
+    assert.deepEqual(models().map(model => model.flowText), ["446 L/h", "446 L/h"]);
+    assert.ok(models().every(model => model.waterFlowActive));
+    for (const model of models()) assert.match(renderHeatPumpSchematic(model), /aria-label="Flow 446 L\/h"/);
+    delete state.entities.flowSelected;
+    state.entities.controllerFlow = { value: 410, uom: "L/h" };
+    assert.deepEqual(models().map(model => model.flowText), ["410 L/h", "410 L/h"]);
+    state.entities.controllerFlow.value = 0;
+    assert.deepEqual(models().map(model => model.flowText), ["0 L/h", "0 L/h"]);
+    state.entities.controllerFlow.value = "";
+    assert.deepEqual(models().map(model => model.flowText), ["—", "—"]);
+  } finally {
+    state.entities = previousEntities;
+    state.lastKnownInstallationTopology = previousTopology;
+  }
+});
+
+test("a mixed V1 Duo preserves each unit's own flow, including a real measured zero", () => {
+  assert.ok(FAST_OVERVIEW_KEYS.includes("hp1Generation"));
+  assert.ok(FAST_OVERVIEW_KEYS.includes("hp2Generation"));
+  const previousEntities = state.entities;
+  const previousTopology = state.lastKnownInstallationTopology;
+  try {
+    state.entities = {
+      installationTopology: { state: "duo" },
+      hpGeneration: { state: "V1" },
+      hp1Generation: { state: "V1" },
+      hp2Generation: { state: "V1.5" },
+      flowSelected: { value: 446, uom: "L/h" },
+      hp1Flow: { value: 0 },
+      hp2Flow: { value: 0, uom: "L/h" },
+    };
+    const readings = () => HP_PANEL_CONFIGS.map(({ title, keys, accent }) =>
+      getHeatPumpRuntimeModel(title, keys, accent).schematic.flowText);
+    assert.deepEqual(readings(), ["446 L/h", "0 L/h"]);
+    state.entities.hp2Flow.value = 620;
+    assert.deepEqual(readings(), ["446 L/h", "620 L/h"]);
+    for (const generation of ["V1.5", "V2"]) {
+      state.entities.hp2Generation.state = generation;
+      for (const missing of ["unavailable", NaN]) {
+        state.entities.hp2Flow.value = missing;
+        assert.deepEqual(readings(), ["446 L/h", "—"]);
+        const { title, keys, accent } = HP_PANEL_CONFIGS[1];
+        assert.equal(getHeatPumpRuntimeModel(title, keys, accent).schematic.waterFlowActive, false);
+      }
+    }
+    state.entities.hp2Flow.value = 620;
+    delete state.entities.hp2Generation;
+    assert.deepEqual(readings(), ["446 L/h", "620 L/h"]);
+    state.entities.hp2Flow.value = "unavailable";
+    assert.deepEqual(readings(), ["446 L/h", "446 L/h"]);
+    state.entities.hpGeneration.state = "V1.5";
+    state.entities.hp1Flow.value = 440;
+    state.entities.hp2Flow.value = 0;
+    assert.deepEqual(readings(), ["440 L/h", "0 L/h"]);
+    state.entities.hpGeneration.state = "V1";
+    state.entities.installationTopology.state = "single";
+    assert.equal(readings()[0], "446 L/h");
+  } finally {
+    state.entities = previousEntities;
+    state.lastKnownInstallationTopology = previousTopology;
+  }
+});
+
 test("compressor demand is distinct from measured frequency and updates in the schematic", () => {
   const { title, keys, accent } = HP_PANEL_CONFIGS[0];
   state.entities = {
@@ -136,6 +213,25 @@ test("both layouts estimate current from each unit's power and the schematic upd
     state.entities = previousEntities;
     state.hpVisualMode = previousVisualMode;
     setLocale("nl");
+  }
+});
+
+test("heat pump EER follows the firmware when reported power is available", () => {
+  const previousEntities = state.entities;
+  const { title, keys, accent } = HP_PANEL_CONFIGS[0];
+  try {
+    state.entities = {
+      [keys.mode]: { value: "Cooling" },
+      [keys.power]: { value: 5.93 },
+      [keys.cooling]: { value: 500 },
+      [keys.eer]: { state: "NA" },
+    };
+    const efficiency = () => getHeatPumpRuntimeModel(title, keys, accent).schematic.efficiencyText;
+    assert.equal(efficiency(), "—");
+    state.entities[keys.eer] = { value: 4.1 };
+    assert.match(efficiency(), /^4[,.]1$/);
+  } finally {
+    state.entities = previousEntities;
   }
 });
 

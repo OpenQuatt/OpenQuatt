@@ -5,6 +5,7 @@ import { LOGO_MARKUP } from "../core/embedded-assets.js";
 import { getSettingsRenderSignature } from "../core/render-signatures.js";
 import { escapeHtml } from "../core/html.js";
 import { renderModalShell, syncModalFocus } from "../core/modal-shell.js";
+import { renderPendingConfirmation, syncPendingConfirmationFocus } from "../core/confirmation.js";
 import { captureModalContinuity, restoreModalContinuity } from "../core/modal-continuity.js";
 import { captureSettingsFocusContinuity, restoreSettingsFocusContinuity } from "../core/settings-focus-continuity.js";
 import { setRenderCallback } from "../core/render-scheduler.js";
@@ -25,6 +26,7 @@ import { renderLearningView } from "./learning.js";
 import { renderControlReplayView } from "../features/control-replay-view.js";
 import { renderOverviewView, syncTechTooltipLayers } from "./heatpump.js";
 import { renderDiagnosisView, syncOverviewTrendInteractions } from "./overview.js";
+import { renderChillView } from "./chill.js";
 import { t } from "../i18n/index.js";
 
 const captureFocusedSettingsField = () => captureSettingsFocusContinuity(state.root, state.appView);
@@ -97,6 +99,8 @@ export function renderSettingsView() {
       ? renderChartsView()
       : state.appView === "learning"
       ? renderLearningView()
+      : state.appView === "chill"
+      ? renderChillView()
       : renderSettingsView();
   }
 
@@ -120,24 +124,29 @@ export function renderSettingsView() {
     `;
   }
 
-  export function getActiveDevControlSelect() {
+  let deferredProtectedSelect = null;
+
+  export function getActiveProtectedSelect() {
     const active = typeof document !== "undefined" ? document.activeElement : null;
     if (!active || typeof active.matches !== "function") {
       return null;
     }
-    return active.matches('select[data-oq-dev-control]') ? active : null;
+    const isOverrideDuration = state.systemModal === "control-mode-override-confirm"
+      && active.matches("select[data-oq-control-mode-duration]");
+    return isOverrideDuration || active.matches("select[data-oq-dev-control]") ? active : null;
   }
 
-  export function deferRenderUntilDevControlSelectSettles(select) {
-    if (!select || state.deferDevControlSelectRender) {
+  export function deferRenderUntilProtectedSelectSettles(select) {
+    if (!select || deferredProtectedSelect === select) {
       return;
     }
 
-    state.deferDevControlSelectRender = true;
+    deferredProtectedSelect = select;
     const flush = () => {
       select.removeEventListener("blur", flush);
       select.removeEventListener("change", flush);
-      state.deferDevControlSelectRender = false;
+      if (deferredProtectedSelect !== select) return;
+      deferredProtectedSelect = null;
       window.setTimeout(() => render(), 0);
     };
     select.addEventListener("blur", flush, { once: true });
@@ -232,15 +241,17 @@ export function renderSettingsView() {
       return;
     }
 
-    const activeDevControlSelect = getActiveDevControlSelect();
-    if (activeDevControlSelect) {
-      deferRenderUntilDevControlSelectSettles(activeDevControlSelect);
+    const activeProtectedSelect = getActiveProtectedSelect();
+    if (activeProtectedSelect) {
+      deferRenderUntilProtectedSelectSettles(activeProtectedSelect);
       return;
     }
 
+    deferredProtectedSelect = null;
     syncPerformanceTelemetryPrompt();
     const focusedSettingsField = captureFocusedSettingsField();
     const modalContinuity = captureModalContinuity(state.root);
+    const confirmationMarkup = renderPendingConfirmation();
     const oduEepromLauncher = state.root.querySelector('[data-oq-action="open-odu-eeprom-dump-modal"]');
     const oduEepromLauncherFocused = oduEepromLauncher === document.activeElement;
 
@@ -253,7 +264,10 @@ export function renderSettingsView() {
     const serviceTaskModalScrollState = String(state.systemModal || "").startsWith("service-task-")
       ? captureServiceTaskModalScrollState()
       : null;
+    const pendingHistoryImportFocus = state.settingsStorageImportLink === "pending" || state.settingsStorageFileFocusPending;
+    const renderedStoragePage = state.root.querySelector("[data-oq-history-storage-scroller]")?.dataset.oqStoragePage;
     const historyStorageModalScrollState = state.systemModal === "history-storage"
+      && renderedStoragePage === state.settingsStoragePage && !pendingHistoryImportFocus
       ? captureHistoryStorageModalScrollState()
       : null;
     const settingsBackupRestoreModalScrollState = state.systemModal === "settings-backup-restore"
@@ -319,6 +333,7 @@ export function renderSettingsView() {
       ${renderUpdateModal()}
       ${renderSystemModal()}
       ${renderDeviceReconnectModal()}
+      ${confirmationMarkup}
     `;
     const replacementOduEepromLauncher = state.root.querySelector('[data-oq-action="open-odu-eeprom-dump-modal"]');
     if (oduEepromLauncher && replacementOduEepromLauncher) {
@@ -328,6 +343,7 @@ export function renderSettingsView() {
     syncModalFocus(state.root);
     restoreModalContinuity(state.root, modalContinuity);
     restoreFocusedSettingsField(focusedSettingsField);
+    if (confirmationMarkup) syncPendingConfirmationFocus(state.root);
     state.renderedAppView = state.appView;
     state.renderedSettingsGroup = state.appView === "settings" ? state.settingsGroup : "";
     state.renderedLearningPanel = state.appView === "learning" ? state.learningPanel : "";
@@ -351,6 +367,17 @@ export function renderSettingsView() {
     queueCm100CommissioningScrollRestore(cm100CommissioningScrollState);
     queueServiceTaskModalScrollRestore(serviceTaskModalScrollState);
     queueHistoryStorageModalScrollRestore(historyStorageModalScrollState);
+    if (pendingHistoryImportFocus && !confirmationMarkup && !state.loadingEntities) {
+      const dialog = state.root.querySelector('[role="dialog"][aria-modal="true"]');
+      const heading = dialog?.querySelector("#oq-energy-history-import-title");
+      if (heading) {
+        state.settingsStorageFileFocusPending = false;
+        if (state.settingsStorageImportLink === "pending") state.settingsStorageImportLink = "active";
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: "start" });
+        queueHistoryStorageModalScrollRestore(captureHistoryStorageModalScrollState());
+      }
+    }
     queueSettingsBackupRestoreModalScrollRestore(settingsBackupRestoreModalScrollState);
     queueQuickStartScrollRestore(quickStartScrollState);
     queueSettingsPageScrollRestore(settingsPageScrollState);

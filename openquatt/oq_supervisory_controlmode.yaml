@@ -11,7 +11,7 @@
 # What this package DOES do:
 #   - Determines base mode (idle / heating / cooling / frost) based on demand and conditions
 #   - Applies flow override: with insufficient flow -> CM1 (holding)
-#   - Supports test overrides: Force CM0/CM1/CM98 (auto-expire)
+#   - Supports test overrides: Force CM0/CM1/CM98 (timed or until Auto)
 #   - Exposes CM100 commissioning when a service task is explicitly requested
 #   - Automatically switches CM2 <-> CM3 based on thermal deficit (`oq_P_deficit_w`) with timers/hysteresis
 #   - Publishes current CM as text_sensor (for example 'CM2', 'CM3', 'CM5', 'CM100')
@@ -128,6 +128,15 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
+  # Optional defrost assist: CM3 ownership and the supply reference to hold.
+  - id: oq_defrost_assist_active
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: oq_defrost_assist_target_c
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
 
   # Sticky Pump Protection (CM0-only)
   - id: oq_cm0_since_ms
@@ -156,11 +165,6 @@ globals:
 
   # ----------------------------
   # Supervisory override (test/commissioning)
-  # AUTO / FORCE_CM0 / FORCE_CM1 / FORCE_CM98 (auto-expire)
-  - id: oq_override_last_mode
-    type: int
-    restore_value: false
-    initial_value: '0'  # 0=AUTO,1=CM0,2=CM1,3=CM98
   - id: oq_override_since_ms
     type: uint32_t
     restore_value: false
@@ -241,15 +245,30 @@ select:
     id: oq_cm_override
     name: "CM Override"
     icon: mdi:state-machine
+    # Keep the option groups aligned with control_mode_override().
     options:
       - Auto
       - Force CM0
       - Force CM1
       - Force CM98
+      - Force CM0 (10 min)
+      - Force CM1 (10 min)
+      - Force CM98 (10 min)
+      - Force CM0 (2 h)
+      - Force CM1 (2 h)
+      - Force CM98 (2 h)
+      - Force CM0 (until Auto)
+      - Force CM1 (until Auto)
+      - Force CM98 (until Auto)
     initial_option: Auto
     restore_value: false
     optimistic: true
     entity_category: config
+    set_action:
+      - lambda: |-
+          if (x != id(oq_cm_override).current_option()) {
+            id(oq_override_since_ms) = millis();
+          }
 
   - platform: template
     id: oq_silent_mode_override
@@ -273,9 +292,10 @@ switch:
     optimistic: true
     entity_category: config
     on_turn_off:
-      # Physical absence is the top-level fail-closed gate. Revoke both use
+      # Physical absence is the top-level fail-closed gate. Revoke every use
       # permissions and make the selected boiler transport dormant.
       - switch.turn_off: oq_boiler_assist_enabled
+      - switch.turn_off: oq_defrost_boiler_support_enabled
       - switch.turn_off: oq_boiler_fault_fallback_enabled
       - lambda: |-
           ${oq_aux_heat_source_presence_extra}
@@ -297,6 +317,23 @@ switch:
               return !id(oq_aux_heat_source_present).state;
           then:
             - switch.turn_off: oq_boiler_assist_enabled
+
+  - platform: template
+    id: oq_defrost_boiler_support_enabled
+    name: "Boiler support during defrost"
+    icon: mdi:snowflake-melt
+    # Opt-in and independent of `oq_boiler_assist_enabled`: with this off a
+    # defrost changes nothing in the boiler chain, exactly as before.
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+    entity_category: config
+    on_turn_on:
+      - if:
+          condition:
+            lambda: |-
+              return !id(oq_aux_heat_source_present).state;
+          then:
+            - switch.turn_off: oq_defrost_boiler_support_enabled
 
   - platform: template
     id: oq_boiler_fault_fallback_enabled
@@ -731,4 +768,17 @@ interval:
               ${oq_cm0_sticky_run_s},
               ${oq_cm0_pump_stop_ipwm},
               ${oq_sticky_pwm},
+              ${oq_boiler_defrost_assist_max_s},
+              ${oq_boiler_defrost_assist_margin_c},
+              ${oq_boiler_defrost_assist_confirm_s},
+              ${oq_boiler_defrost_assist_min_run_s},
+              ${oq_boiler_defrost_assist_rearm_s},
+              ${oq_boiler_defrost_assist_release_s},
+              ${oq_boiler_defrost_assist_reference_settle_s},
+              ${oq_boiler_defrost_assist_ignition_wait_s},
+              ${oq_boiler_defrost_assist_raise_step_c},
+              ${oq_boiler_defrost_assist_raise_interval_s},
+              ${oq_boiler_defrost_assist_flame_loss_confirm_s},
+              ${oq_boiler_defrost_assist_raise_max_c},
+              ${oq_otb_field_timeout_s},
           });

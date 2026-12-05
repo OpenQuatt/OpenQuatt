@@ -7,6 +7,14 @@
 using namespace oq_compressor_feedback;
 namespace {
 std::array<uint8_t, kLevels> table() { return {0, 20, 26, 30, 48, 55, 61, 72, 80, 85, 90}; }
+std::array<uint8_t, kLevels> extended_table() {
+  std::array<uint8_t, kLevels> result{};
+  result[1] = 20, result[2] = 26, result[3] = 30, result[4] = 36, result[5] = 40;
+  result[6] = 45, result[7] = 48, result[8] = 52, result[9] = 55, result[10] = 60;
+  result[11] = 65, result[12] = 68, result[13] = 72, result[14] = 76, result[15] = 82;
+  result[16] = 85, result[17] = 90, result[18] = 95, result[19] = 102, result[20] = 110;
+  return result;
+}
 Observation reading(uint32_t now, int level = 2, float actual = 48) {
   return {now, level, 2, actual, 2, 35, true, false, true, now, 0};
 }
@@ -66,6 +74,18 @@ void test_transients_and_missing_receipts() {
   defrost.defrost = true;
   const auto out = observer.observe(table(), 3, defrost);
   assert(!out.missing && out.frequency(2, 26) == 26);
+}
+void test_extended_table_feedback_accepts_f20() {
+  const auto extended = extended_table();
+  Observer observer;
+  Snapshot out;
+  for (uint32_t elapsed = 0; elapsed <= kStartupMs + kSettlingMs + 10000; elapsed += 10000)
+    out = observer.observe(extended, 4, reading(1000 + elapsed, 20, 110));
+  assert(!out.missing && !out.settling && out.qualified_run && out.current_level_stable);
+  assert(out.frequency(20, 110) == 110 && out.confirmed_frequency(20, 110) == 110);
+  assert(out.frequency(18, extended[18]) == extended[18]);
+  Observer legacy;
+  assert(legacy.observe(table(), 3, reading(1000, 10, 110)).missing);
 }
 void test_physical_run_age_resets_without_an_applied_level_or_mode_change() {
   constexpr uint32_t required_run_ms = 400000;
@@ -359,6 +379,7 @@ void test_response_to_higher_command_has_a_bounded_wait() {
 int main() {
   test_live_feedback_and_nonmonotonic_response();
   test_transients_and_missing_receipts();
+  test_extended_table_feedback_accepts_f20();
   test_physical_run_age_resets_without_an_applied_level_or_mode_change();
   test_expiry_context_identity_and_recovery();
   test_receipt_after_response_window();

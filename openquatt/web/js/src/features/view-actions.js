@@ -1,9 +1,21 @@
 import { refreshWeatherForecast, suspendWeatherForecast } from "./weather-forecast.js";
-import { isTrendHistoryEnabled } from "../core/app-shared.js";
+import { isChillConfigured, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
-import { SETTINGS_GROUPS } from "../core/config.js";
+import { CHILL_FAN_OPTIONS, CHILL_MODE_AUTO, CHILL_MODE_COOL, CHILL_MODE_HEAT, CHILL_MODE_OFF, CHILL_SLOT_CONFIGS, SETTINGS_GROUPS } from "../core/config.js";
 import { syncEntities } from "../core/entity-sync.js";
-import { undoSettingsChange } from "../core/entity-write-actions.js";
+import { commitSelect, undoSettingsChange } from "../core/entity-write-actions.js";
+import { cancelChillPairing, cancelChillUnpair, confirmChillPairing, confirmChillUnpair, getChillManualMode, requestChillUnpair, startChillPairing } from "./chill-pairing.js";
+import {
+  chooseChillCommissioningPath,
+  finishChillCommissioning,
+  resetChillCommissioningPath,
+  restartChillCommissioning,
+  startChillFlowTest,
+  startChillPurge,
+  stopChillFlowTest,
+  stopChillPurge,
+  toggleChillCommissioningCheck,
+} from "./chill-commissioning.js";
 import { isLearningPanel, setAppView, syncUrlAppView } from "../core/navigation.js";
 import { render } from "../core/render-scheduler.js";
 import { setFeedbackPosition, setHpLayoutMode, setHpVisualMode, setOverviewTheme, setSettingsGroup } from "../core/runtime.js";
@@ -61,11 +73,17 @@ const viewActionHandlers = {
     if (!isLearningPanel(panel)) return;
     if (event?.defaultPrevented || event?.button > 0 || event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
     event?.preventDefault();
-    if (panel === state.learningPanel) return;
+    const changingView = state.appView !== "learning";
+    if (!changingView && panel === state.learningPanel) return;
+    if (changingView && state.systemModal === "history-storage") {
+      state.systemModal = "";
+      state.settingsStorageImportLink = "";
+      state.settingsStorageFileFocusPending = false;
+    }
     invalidateHouseLearningShadow();
     suspendWeatherForecast();
     state.learningPanel = panel;
-    syncUrlAppView("push");
+    setAppView("learning", { syncMode: "push", forceSync: true });
     render();
     const target = button.dataset.learningTarget && state.root?.querySelector(`#${button.dataset.learningTarget}`);
     if (target) {
@@ -83,7 +101,11 @@ const viewActionHandlers = {
     state.weatherForecastHourlyOpen = details.open;
   },
   "select-view": (button) => {
-    if ((button.dataset.viewId || "") === "diagnosis" && !isTrendHistoryEnabled()) {
+    const viewId = button.dataset.viewId || "";
+    if (viewId === "diagnosis" && !isTrendHistoryEnabled()) {
+      return;
+    }
+    if (viewId === "chill" && !isChillConfigured()) {
       return;
     }
     const nextView = button.dataset.viewId || "overview";
@@ -254,11 +276,8 @@ const viewActionHandlers = {
   "toggle-performance-telemetry-details": (button, event) => {
     toggleDetails(event, button, ".oq-usage-consent-details", "performanceTelemetryDetailsOpen");
   },
-  "toggle-storage-technical-details": (button, event) => {
-    toggleDetails(event, button, ".oq-settings-storage-technical", "settingsStorageDetailsOpen");
-  },
-  "toggle-storage-advanced": (button, event) => {
-    toggleDetails(event, button, ".oq-settings-storage-advanced", "settingsStorageAdvancedOpen");
+  "toggle-storage-files": (button, event) => {
+    toggleDetails(event, button, ".oq-settings-storage-files", "settingsStorageFilesOpen");
   },
   "toggle-settings-advanced": (button, event) => {
     toggleSettingsAdvanced(event, button);
@@ -266,6 +285,85 @@ const viewActionHandlers = {
   "open-cm100-commissioning-modal": () => openServiceSettings(),
   "open-installation-monitoring": () => openServiceSettings(),
   "open-service-task-modal": (button) => openServiceTask(button),
+  "chill-power": (button) => {
+    // Off is the manual mode "uit"; on restores the unit's last mode (auto by default).
+    const panel = CHILL_SLOT_CONFIGS.find((candidate) => candidate.slot === Number(button.dataset.chillSlot));
+    if (!panel) return;
+    const current = getChillManualMode(panel) || CHILL_MODE_AUTO;
+    if (current !== CHILL_MODE_OFF) state.chillLastMode = { ...state.chillLastMode, [panel.slot]: current };
+    const next = current === CHILL_MODE_OFF ? state.chillLastMode?.[panel.slot] || CHILL_MODE_AUTO : CHILL_MODE_OFF;
+    void commitSelect(panel.keys.manualMode, next);
+  },
+  "toggle-chill-card": (button) => {
+    const slot = Number(button.dataset.chillSlot);
+    if (!CHILL_SLOT_CONFIGS.some((panel) => panel.slot === slot)) return;
+    state.chillCardOpen = { ...state.chillCardOpen, [slot]: !state.chillCardOpen?.[slot] };
+    render();
+  },
+  "chill-mode": (button) => {
+    const panel = CHILL_SLOT_CONFIGS.find((candidate) => candidate.slot === Number(button.dataset.chillSlot));
+    const mode = String(button.dataset.chillMode || "");
+    if (!panel || ![CHILL_MODE_AUTO, CHILL_MODE_COOL, CHILL_MODE_HEAT].includes(mode)) return;
+    void commitSelect(panel.keys.manualMode, mode);
+  },
+  "chill-fan": (button) => {
+    const panel = CHILL_SLOT_CONFIGS.find((candidate) => candidate.slot === Number(button.dataset.chillSlot));
+    const fan = String(button.dataset.chillFan || "");
+    if (!panel || !CHILL_FAN_OPTIONS.includes(fan)) return;
+    void commitSelect(panel.keys.fanMode, fan);
+  },
+  "chill-commission-path": (button) => {
+    chooseChillCommissioningPath(button.dataset.chillSlot, String(button.dataset.chillCommissionPath || ""));
+    render();
+  },
+  "chill-commission-check": (button) => {
+    toggleChillCommissioningCheck(button.dataset.chillSlot, button.dataset.chillCommissionCheck, button.dataset.chillCommissionGroup || "");
+    render();
+  },
+  "chill-purge-start": (button) => {
+    void startChillPurge(button.dataset.chillSlot);
+  },
+  "chill-purge-stop": (button) => {
+    void stopChillPurge(button.dataset.chillSlot);
+  },
+  "chill-commission-back": (button) => {
+    resetChillCommissioningPath(button.dataset.chillSlot);
+    render();
+  },
+  "chill-commission-finish": (button) => {
+    void finishChillCommissioning(button.dataset.chillSlot);
+  },
+  "chill-commission-restart": (button) => {
+    void restartChillCommissioning(button.dataset.chillSlot);
+  },
+  "chill-flow-start": (button) => {
+    void startChillFlowTest(button.dataset.chillSlot);
+  },
+  "chill-flow-stop": (button) => {
+    void stopChillFlowTest(button.dataset.chillSlot);
+  },
+  "start-chill-pairing": (button) => {
+    startChillPairing(button.dataset.chillPeerId, button.dataset.chillPeerName);
+    render();
+  },
+  "cancel-chill-pairing": () => {
+    cancelChillPairing();
+    render();
+  },
+  "confirm-chill-pairing": () => {
+    void confirmChillPairing();
+  },
+  "unpair-chill": (button) => {
+    requestChillUnpair(button.dataset.chillSlot);
+    render();
+  },
+  "cancel-unpair-chill": () => {
+    cancelChillUnpair();
+    render();
+  },
+  "confirm-unpair-chill": (button) => {
+    void confirmChillUnpair(button.dataset.chillSlot);
+  },
   "dismiss-settings-feedback": (button) => {
     if (dismissSettingsFeedback(button?.dataset.toastId)) render();
   },

@@ -1,16 +1,18 @@
-import { getFrequencyExclusionModel, getFrequencyExclusionSaveWarning, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
+import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
 import { handleWeatherChartFocus, handleWeatherChartKeyDown, handleWeatherChartPointer } from "../settings/weather-forecast.js";
 import { handlePerformanceTelemetryPromptAction, handlePerformanceTelemetryPromptKeyDown } from "../features/performance-telemetry-prompt.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
+import { getControlModeOverrideChoices } from "./control-mode-override.js";
 import { hasEntity } from "./app-shared.js";
 import { ENTITY_DEFS } from "./config.js";
 import { refreshEntities } from "./entity-sync.js";
+import { handleConfirmationClick, handleConfirmationKeyDown } from "./confirmation.js";
 import { getInputDraftValue } from "./control-drafts.js";
 import { reportUnknownAction } from "./action-router.js";
 import { commitQuickStartStrategySelection, handleControlAction } from "./control-actions.js";
 import { isCurveMode } from "./domain-helpers.js";
 import { formatValue, getEntityValue, getNumberMeta, normalizeDateTimeValue, normalizeNumber, parseLooseNumber } from "./entity-store.js";
-import { commitDateTime, commitNumber, commitSelect, commitText, disableRange, getNumberRangeError, triggerNamedButton, updateCurveDraftFromPointer } from "./entity-write-actions.js";
+import { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelect, commitText, confirmFrequencyExclusionChange, disableRange, getNumberRangeError, triggerNamedButton, updateCurveDraftFromPointer } from "./entity-write-actions.js";
 import { finishTimeInput, handleTimeInputFocus } from "./time-input.js";
 import { handleNamedButtonAction } from "./named-button-actions.js";
 import { state } from "./state.js";
@@ -25,15 +27,17 @@ import { updateFirmwareState, updateEnergyHistoryState } from "./feature-state.j
 import { getFirmwareLatestVersion, getFirmwareTestAssetUrls, getFirmwareTestPrNumber, getFirmwareTestTargetModel, resetFirmwareManualUploadSelection, resetFirmwareTestSelection } from "../features/firmware-update.js";
 import { handleMqttAction, syncMqttDraftFromInput } from "../features/mqtt-actions.js";
 import { setLocale, t } from "../i18n/index.js";
+import { updateChillPairingDraft } from "../features/chill-pairing.js";
 import { handleOduEepromDumpAction } from "../features/odu-eeprom-dump.js";
 import { handleOduDefrostAction, updateOduDefrostDraft } from "../features/odu-defrost.js";
 import { handleOduRuntimeFrequencyAction, handleOduRuntimeFrequencyInputKeyDown, updateOduRuntimeFrequencyDraft } from "../features/odu-runtime-frequency.js";
 import { handleOduSettingsAction, updateOduSettingsDraft } from "../features/odu-settings.js";
 import { confirmQuickStartSetup, handleQuickStartAction } from "../features/quickstart-ui-actions.js";
 import { handleSecurityAction, stopLoginAuthStatusPolling } from "../features/security-actions.js";
-import { clearSettingsBackupDraft, handleSettingsBackupFileSelection, handleStorageHistoryAction, normalizeEnergyHistoryExportMode } from "../features/storage-history.js";
+import { clearSettingsBackupDraft, handleStorageHistoryAction, isSettingsBackupDialog, normalizeEnergyHistoryExportMode, setSettingsBackupRestoreSection } from "../features/storage-history.js";
 import { handleSystemAction } from "../features/system-actions.js";
 import { syncUrlAppView } from "./navigation.js";
+import { handleModalKeyNavigation } from "./modal-shell.js";
 import { handleShellAction } from "../features/shell-actions.js";
 import { handleViewAction } from "../features/view-actions.js";
 import { handleWebServerLogAction } from "../features/webserver-logs.js";
@@ -58,7 +62,7 @@ const actionDelegates = [
   handleOduSettingsAction,
   handleSecurityAction,
   handleMqttAction,
-  (action) => handleStorageHistoryAction(action, { triggerNamedButton }),
+  (action, launcher) => handleStorageHistoryAction(action, { triggerNamedButton, launcher }),
   handleFirmwareAction,
   handleControlAction,
   handleWebServerLogAction,
@@ -98,12 +102,13 @@ function updateFrequencyRangeControl(input) {
   const span = Math.max(1, scaleMax - scaleMin);
   const disabled = minValue === 0 || maxValue === 0;
   control.classList.toggle("is-disabled", disabled);
-  control.classList.remove("is-invalid");
+  control.classList.toggle("is-invalid", !disabled && minValue > maxValue);
+  control.classList.toggle("is-collapsed", minValue === maxValue);
   control.style.setProperty("--oq-range-start", `${((minValue - scaleMin) / span) * 100}%`);
   control.style.setProperty("--oq-range-end", `${((maxValue - scaleMin) / span) * 100}%`);
   const value = control.querySelector("[data-oq-range-value]");
   if (value) {
-    value.textContent = disabled ? t("settings.noExclusion") : `${minValue}–${maxValue} Hz`;
+    value.textContent = formatFrequencyRangeLabel(minValue, maxValue);
   }
   patchFrequencyExclusionDetails(input.closest(".oq-settings-hp-group"), { MinHz: minValue, MaxHz: maxValue });
 }
@@ -213,6 +218,11 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleInput(event) {
+    if (event.target.dataset.oqChillPairingField) {
+      // Pairing drafts live in state so a live re-render keeps what was typed.
+      updateChillPairingDraft(event.target.dataset.oqChillPairingField, event.target.value);
+      return;
+    }
     if (event.target.dataset.oqCurvePointInput) {
       updateCurvePointDraft(event.target.dataset.oqCurvePointInput, event.target.value);
       return;
@@ -320,8 +330,8 @@ function updateFrequencyRangeControl(input) {
       state.settingsBackupError = "";
       const restoreButton = event.target.closest(".oq-helper-modal")?.querySelector('[data-oq-action="confirm-settings-backup-restore"]');
       if (restoreButton) {
-        restoreButton.disabled = !state.settingsBackupMqttPassword;
-        restoreButton.textContent = state.settingsBackupMqttPassword ? t("settingsStorage.restoreConfirm") : t("settingsStorage.restoreNeedPass");
+        restoreButton.disabled = state.settingsBackupBusy || !state.settingsBackupMqttPassword;
+        restoreButton.textContent = state.settingsBackupMqttPassword ? t("installationBackup.restoreSelected") : t("settingsStorage.restoreNeedPass");
       }
       event.target.closest(".oq-helper-modal")?.querySelector(".oq-settings-backup-error")?.remove();
       return;
@@ -369,6 +379,10 @@ function updateFrequencyRangeControl(input) {
 
     if (event.target.type === "range" || event.target.type === "number") {
       if (event.target.dataset.oqRangeRole) {
+        if (state.savingFrequencyRange) {
+          event.target.value = event.target.defaultValue;
+          return;
+        }
         updateFrequencyRangeControl(event.target);
       }
       if (event.target.type === "number") {
@@ -405,7 +419,12 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleKeyDown(event) {
+    if (handleConfirmationKeyDown(event)) return;
+    if (handleModalKeyNavigation(event, "[data-oq-history-storage-scroller]",
+      () => handleSystemAction("close-system-modal"))) return;
     if (handleWeatherChartKeyDown(event)) return;
+    if (handleModalKeyNavigation(event, "[data-oq-settings-backup-file-dialog], [data-oq-settings-backup-restore-scroller]",
+      () => handleSystemAction("close-system-modal"))) return;
     if (handlePerformanceTelemetryPromptKeyDown(event)) return;
     if (event.key === "Enter" && event.target.type === "time") {
       event.preventDefault();
@@ -460,7 +479,19 @@ function updateFrequencyRangeControl(input) {
     }
   }
 
-  export function handleChange(event) {
+  export async function handleChange(event) {
+    if (event.target.dataset.oqControlModeDuration !== undefined) {
+      const choice = event.target.value;
+      state.pendingControlModeOverrideChoice = choice;
+      const button = event.target.closest("[data-oq-modal]")?.querySelector('[data-oq-action="confirm-control-mode-override"]');
+      if (button) {
+        const choices = getControlModeOverrideChoices(state.pendingControlModeOverride, state.entities.controlModeOverride);
+        button.disabled = state.controlModeOverrideBusy || Boolean(state.unconfirmedControlModeOverride)
+          || choice === getEntityValue("controlModeOverride")
+          || !choices.some(({ value }) => value === choice);
+      }
+      return;
+    }
     if (event.target.matches?.("[data-oq-house-capacity-supply]")) {
       changeHouseCapacitySupply(event.target);
       return;
@@ -485,13 +516,13 @@ function updateFrequencyRangeControl(input) {
       return;
     }
 
-    if (event.target.dataset.oqBackupFileInput) {
-      const file = event.target.files && event.target.files[0] ? event.target.files[0] : null;
-      event.target.value = "";
-      void handleSettingsBackupFileSelection(file);
+    const backupSection = event.target.dataset.oqBackupSection;
+    if (backupSection) {
+      setSettingsBackupRestoreSection(backupSection, event.target.checked);
+      const passwordInput = state.root?.querySelector("[data-oq-backup-mqtt-password]");
+      if (passwordInput) passwordInput.value = state.settingsBackupMqttPassword;
       return;
     }
-
     if (event.target.dataset.oqFirmwareUploadFileInput) {
       const file = event.target.files && event.target.files[0] ? event.target.files[0] : null;
       event.target.value = "";
@@ -541,10 +572,11 @@ function updateFrequencyRangeControl(input) {
     if (exclusion) {
       const [, hp, setting] = exclusion;
       const value = event.target.value;
-      const invalid = setting === "Scope" && value !== "Off" && getFrequencyExclusionModel(hp).invalidRange;
-      const warning = getFrequencyExclusionSaveWarning(hp, { [setting]: value });
-      if (invalid || (warning && !window.confirm(warning))) {
-        if (invalid) state.controlError = t("settingsControls.invalidRange");
+      if (state.savingFrequencyRange) return;
+      if (event.target.dataset.oqRangeRole && Number(value) > 0) {
+        return commitFrequencyRangeBoundary(field, value);
+      }
+      if (!await confirmFrequencyExclusionChange(hp, { [setting]: value }, event.target)) {
         delete state.drafts[field];
         delete state.inputDrafts[field];
         event.target.value = String(getEntityValue(field));
@@ -615,6 +647,7 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleClick(event) {
+    if (handleConfirmationClick(event)) return;
     const localeButton = event.target.closest("[data-oq-locale]");
     if (localeButton) {
       setLocale(localeButton.dataset.oqLocale);
@@ -663,7 +696,15 @@ function updateFrequencyRangeControl(input) {
         state.controlReplayCustomPeriodOpen = false;
         shouldRender = true;
       }
+      if (modalBackdrop?.dataset.oqModal === "system" && event.target === modalBackdrop && isSettingsBackupDialog()) {
+        handleSystemAction("close-system-modal");
+        return;
+      }
       if (modalBackdrop && event.target === modalBackdrop) {
+        if (modalBackdrop.querySelector("[data-oq-history-storage-scroller]")) {
+          handleSystemAction("close-system-modal");
+          return;
+        }
         if (state.systemModal === "performance-telemetry-prompt") {
           handlePerformanceTelemetryPromptAction("defer-performance-telemetry-prompt");
           return;
@@ -783,7 +824,13 @@ function updateFrequencyRangeControl(input) {
     updateCurveDraftFromPointer(event.clientY);
   }
 
-  export function handlePointerUp() {
+  export function handlePointerUp(event) {
+    const field = event?.type === "pointercancel" && event.target.dataset?.oqRangeRole && event.target.dataset.oqField;
+    if (field && !state.savingFrequencyRange && Object.hasOwn(state.drafts, field)) {
+      delete state.drafts[field];
+      delete state.inputDrafts[field];
+      render();
+    }
     if (state.warmupSettingsPointerActive) {
       state.warmupSettingsPointerActive = false;
       // The click following pointerup must finish before replacing the root.

@@ -42,6 +42,7 @@ uint32_t oq_ph_request_last_loop_ms{}, oq_curve_request_last_loop_ms{};
 int oq_request_strategy_code{oq_request::STRATEGY_POWER_HOUSE};
 int oq_request_hp1_level{}, oq_request_hp2_level{};
 int oq_actuator_hp1_req{}, oq_actuator_hp2_req{};
+bool oq_heating_external_support_run{};
 int oq_request_mode_code{}, oq_request_owner_hp{}, oq_request_topology_code{};
 FakeSelect oq_request_reason{};
 int oq_heat_mode_code{}, oq_heat_last_mode_code{};
@@ -85,6 +86,11 @@ struct TestRequestRuntime {
   void publish_debug_(T...) {}
   void publish_lead_(bool) {}
   void publish_optimizer_reason_(const char*) {}
+  void correct_curve_downshift_(const oq_frequency_runtime::Context&, const std::array<int, 2>&,
+                                const std::array<int, 2>&, int&, int&) {}
+  // No external heating support in these Power House chains; covered by its own tests.
+  template <class... T>
+  void apply_external_heating_support_(T...) const {}
 
 #define id(value) value
 #define OQ_REQUEST_SECONDARY_ID(suffix) id(hp2_##suffix)
@@ -108,10 +114,19 @@ enum : uint8_t {
 };
 }  // namespace openquatt_decision_log
 
+namespace oq_sensor_source {
+struct TestSource {
+  float circulation_flow_lph(uint64_t, float) const { return 800.0f; }
+};
+inline TestSource runtime() { return {}; }
+}  // namespace oq_sensor_source
+
 struct TestActuator {
   struct Cycle {
     struct {
       uint32_t now_ms;
+      float minimum_flow_lph{400.0f};
+      float flow_mismatch_threshold_lph{150.0f};
     } config;
     oq_frequency_runtime::Context frequency;
     int request_mode_code;

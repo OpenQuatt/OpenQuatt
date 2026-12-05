@@ -32,6 +32,8 @@ const boundaryAllowedEdges = new Set([
   // The entity event/sync owners drive invitation actions and reconcile its live controller status.
   "core/entity-actions.js -> features/performance-telemetry-prompt.js",
   "core/entity-sync.js -> features/performance-telemetry-prompt.js",
+  // The input owner keeps the Chill pairing draft (label, code) in state across live re-renders.
+  "core/entity-actions.js -> features/chill-pairing.js",
   "core/entity-actions.js -> features/debug-recording.js",
   "core/entity-actions.js -> features/control-replay-actions.js",
   "core/entity-actions.js -> features/firmware-actions.js",
@@ -64,6 +66,8 @@ const boundaryAllowedEdges = new Set([
   "core/entity-sync.js -> features/frequency-limits.js",
   "core/entity-actions.js -> features/frequency-exclusion.js",
   "core/entity-actions.js -> features/frequency-limits.js",
+  // Range writes and undo use the warning already shown by the frequency settings.
+  "core/entity-write-actions.js -> features/frequency-exclusion.js",
   "core/entity-write-actions.js -> features/firmware-update.js",
   "core/entity-write-actions.js -> features/house-learning.js",
   "core/entity-write-actions.js -> features/settings-change-log.js",

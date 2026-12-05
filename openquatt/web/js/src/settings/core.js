@@ -1,4 +1,4 @@
-import { patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
+import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
 import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { renderOqIcon, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "../core/config.js";
 import { isCurveMode } from "../core/domain-helpers.js";
@@ -14,9 +14,10 @@ import { CHANGE_LOG_GROUP_ID, renderSettingsChangeLogSection } from "../features
 import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSelectControl } from "./controls.js";
 import { t } from "../i18n/index.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
+import { renderSettingsChillSection } from "./chill.js";
 import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
 import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
-import { renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
+import { renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
 import { renderSettingsMqttSection, renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } from "./integrations.js";
 import { renderSettingsPrivacySection, renderSettingsPrivacyUnavailable } from "./privacy.js";
 import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAccessSecuritySection } from "./security.js";
@@ -41,24 +42,28 @@ function syncFrequencyRangeControl(control) {
   if (!minInput || !maxInput) {
     return;
   }
-  let minValue = Number(minInput.value);
-  let maxValue = Number(maxInput.value);
+  const minValue = Number(minInput.value);
+  const maxValue = Number(maxInput.value);
   const scaleMin = Number(minInput.min);
   const scaleMax = Number(minInput.max);
   const span = Math.max(1, scaleMax - scaleMin);
   const disabled = minValue === 0 || maxValue === 0;
-  if (disabled) {
-    minValue = maxValue = 0;
-    minInput.value = maxInput.value = "0";
-  }
   const invalid = !disabled && minValue > maxValue;
   control.classList.toggle("is-disabled", disabled);
   control.classList.toggle("is-invalid", invalid);
+  control.classList.toggle("is-collapsed", minValue === maxValue);
+  for (const input of [minInput, maxInput]) {
+    input.disabled = state.loadingEntities;
+    input.setAttribute("aria-disabled", String(Boolean(state.savingFrequencyRange)));
+  }
+  const disableButton = control.closest("[data-oq-settings-field]")?.querySelector('[data-oq-action="disable-range"]');
+  if (disableButton) disableButton.disabled = (minValue === 0 && maxValue === 0) || state.loadingEntities || state.savingFrequencyRange;
   control.style.setProperty("--oq-range-start", `${((minValue - scaleMin) / span) * 100}%`);
   control.style.setProperty("--oq-range-end", `${((maxValue - scaleMin) / span) * 100}%`);
   const value = control.querySelector("[data-oq-range-value]");
   if (value) {
-    value.textContent = disabled ? t("settings.noExclusion") : invalid ? t("settings.invalidRange") : `${minValue}–${maxValue} Hz`;
+    const savingThisRange = state.savingFrequencyRange === minInput.dataset.oqField || state.savingFrequencyRange === maxInput.dataset.oqField;
+    value.textContent = savingThisRange ? t("settingsControls.savingRange") : formatFrequencyRangeLabel(minValue, maxValue);
   }
 }
 
@@ -90,6 +95,7 @@ function syncFrequencyRangeControl(control) {
     const sections = activeGroup === "installation"
       ? [
           renderSettingsGenerationSection(),
+          renderHeatPumpOperationSection(),
           renderSettingsBoilerCvSection(),
           renderSettingsAuxRelaySection(),
           renderSettingsFlowSection(),
@@ -109,6 +115,8 @@ function syncFrequencyRangeControl(control) {
         ? [renderSettingsHeatingSection(), renderLearningSettingsLink()]
       : activeGroup === "cooling"
         ? [renderSettingsCoolingSection()]
+      : activeGroup === "chill"
+        ? [renderSettingsChillSection()]
       : activeGroup === CHANGE_LOG_GROUP_ID
         ? [renderSettingsChangeLogSection()]
       : activeGroup === "sharing"

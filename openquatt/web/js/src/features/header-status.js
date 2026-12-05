@@ -4,7 +4,7 @@ import { renderOqIcon } from "../core/config.js";
 import { formatOpenQuattResumeDateTime, getEntityValue, getOpenQuattPauseDraftValue, hasOpenQuattResumeSchedule } from "../core/entity-store.js";
 import { isDeviceReconnectRecovering } from "../core/device-reconnect.js";
 import { setHeaderRenderControls } from "../core/header-render-controls.js";
-import { renderModalShell } from "../core/modal-shell.js";
+import { renderConfirmationModal, renderModalShell } from "../core/modal-shell.js";
 import { getEntitySignatureFragment, getRenderSignature } from "../core/render-signatures.js";
 import { getInstallationMonitoringModel } from "../core/installation-monitoring.js";
 import { state } from "../core/state.js";
@@ -18,7 +18,8 @@ import { renderOduRuntimeFrequencyModal } from "./odu-runtime-frequency.js";
 import { renderOduSettingsModal } from "./odu-settings.js";
 import { renderApiSecurityModal, renderLoginModal } from "./security-access.js";
 import { getWebServerLogStatusLabel, renderWebServerLogsModal } from "./webserver-logs.js";
-import { getControlModeOverrideLabel, renderSettingsServiceTaskModal } from "../settings/service.js";
+import { getControlModeOverrideChoices, getControlModeOverrideLabel, getControlModeOverrideSummary } from "../core/control-mode-override.js";
+import { renderSettingsServiceTaskModal } from "../settings/service.js";
 import { renderCoolingScheduleSettingsFields } from "../settings/cooling.js";
 import { renderSilentSettingsFields } from "../settings/silent.js";
 import { renderSettingsBackupImportModal, renderSettingsBackupRestoreModal, renderSettingsHistoryStorageModal } from "../settings/storage.js";
@@ -55,27 +56,24 @@ import { render } from "../core/render-scheduler.js";
       getEntitySignatureFragment("projectVersionText"),
       getEntitySignatureFragment("releaseChannelText"),
       getEntitySignatureFragment("controlModeOverride"),
+      state.unconfirmedControlModeOverride,
       getConnectivityStatus(),
     ].join("|");
   }
 
   export function renderControlModeOverrideBanner() {
-    if (!hasEntity("controlModeOverride")) {
-      return "";
-    }
-    const value = String(getEntityValue("controlModeOverride") || "Auto");
-    if (value === "Auto") {
-      return "";
-    }
-    const busy = state.busyAction === "save-controlModeOverride";
+    const unconfirmed = state.unconfirmedControlModeOverride;
+    const value = getEntityValue("controlModeOverride") || "Auto";
+    if (!unconfirmed && (!hasEntity("controlModeOverride") || value === "Auto")) return "";
+    const busy = state.controlModeOverrideBusy;
     const feedbackMarkup = String(state.controlError || "").startsWith("CM Override")
       ? `<p class="oq-helper-error" role="alert">${escapeHtml(state.controlError)}</p>`
       : "";
     return `
       <aside class="oq-control-mode-override-banner" role="status" aria-live="polite">
         <div>
-          <span>${escapeHtml(t("header.testModeActive"))}</span>
-          <strong>${escapeHtml(getControlModeOverrideLabel(value))}</strong>
+          <span>${escapeHtml(t(unconfirmed ? "header.testModeUnconfirmed" : "header.testModeActive"))}</span>
+          <strong>${escapeHtml(getControlModeOverrideSummary(unconfirmed && unconfirmed !== "Auto" ? unconfirmed : value))}</strong>
           <p>${escapeHtml(t("header.overrideCopy"))}</p>
           ${feedbackMarkup}
         </div>
@@ -635,13 +633,14 @@ import { render } from "../core/render-scheduler.js";
         className: "oq-helper-modal--wide oq-helper-modal--scrollable",
         bodyMarkup: `
           <p class="oq-helper-modal-copy">${escapeHtml(notice)}</p>
-          <div class="oq-settings-backup-result-summary">
+          ${result.settingsSelected !== false ? `<div class="oq-settings-backup-result-summary">
             <div><span>${escapeHtml(t("system.backupApplied"))}</span><strong>${escapeHtml(String(result.applied.length))}</strong></div>
-            <div><span>${escapeHtml(t("system.backupNotApplied"))}</span><strong>${escapeHtml(String(result.skipped.length))}</strong></div>
+            <div><span>${escapeHtml(t("system.backupNotApplied"))}</span><strong>${escapeHtml(String(result.settingsSkipped ?? result.skipped.length))}</strong></div>
             <div><span>${escapeHtml(t("system.backupUnknown"))}</span><strong>${escapeHtml(String(result.unknown.length))}</strong></div>
-          </div>
+          </div>` : ""}
+          ${(result.historyResults || []).map(({ label, detail }) => `<p class="oq-settings-action-note"><strong>${escapeHtml(label)}</strong> ${escapeHtml(detail)}</p>`).join("")}
           ${resultDetails}
-          ${result.mqttIncluded ? "" : `<p class="oq-settings-action-note oq-settings-action-note--warning">${escapeHtml(t("system.backupMqttMissing"))}</p>`}
+          ${result.settingsSelected === false || result.mqttIncluded ? "" : `<p class="oq-settings-action-note oq-settings-action-note--warning">${escapeHtml(t("system.backupMqttMissing"))}</p>`}
           <div class="oq-helper-modal-actions">
             <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="close-system-modal">${escapeHtml(t("header.done"))}</button>
           </div>
@@ -651,7 +650,11 @@ import { render } from "../core/render-scheduler.js";
 
     if (state.systemModal === "control-mode-override-confirm") {
       const option = String(state.pendingControlModeOverride || "");
-      const busy = state.busyAction === "save-controlModeOverride";
+      const choices = getControlModeOverrideChoices(option, state.entities.controlModeOverride);
+      const selected = state.pendingControlModeOverrideChoice;
+      const busy = state.controlModeOverrideBusy;
+      const canConfirm = !busy && !state.unconfirmedControlModeOverride && selected !== getEntityValue("controlModeOverride")
+        && choices.some(({ value }) => value === selected);
       return renderModalShell({
         modalId: "system",
         titleId: "oq-control-mode-override-modal-title",
@@ -661,10 +664,19 @@ import { render } from "../core/render-scheduler.js";
         closeLabel: t("system.overrideCloseLabel"),
         bodyMarkup: `
           <p class="oq-helper-modal-copy">${escapeHtml(t("system.overrideCopy"))}</p>
-          <p class="oq-settings-action-note oq-settings-action-note--warning">${escapeHtml(t("system.overrideWarnCopy"))}</p>
+          ${choices.length > 1 ? `
+            <label for="oq-control-mode-duration">${escapeHtml(t("system.overrideDurationLabel"))}</label>
+            <div class="oq-settings-control--select">
+              <select id="oq-control-mode-duration" class="oq-helper-select" data-oq-control-mode-duration ${busy ? "disabled" : ""}>
+                ${choices.some(({ value }) => value === selected) ? "" : `<option value="" selected disabled>${escapeHtml(t("common.unknown"))}</option>`}
+                ${choices.map(({ value, label }) => `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+              </select>
+              <span class="oq-settings-select-caret" aria-hidden="true"></span>
+            </div>` : ""}
+          <p class="oq-settings-action-note oq-settings-action-note--warning">${escapeHtml(t(choices.length > 1 ? "system.overrideWarnDuration" : "system.overrideWarnCopy"))}</p>
           <div class="oq-helper-modal-actions">
             <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal" ${busy ? "disabled" : ""}>${escapeHtml(t("common.cancel"))}</button>
-            <button class="oq-helper-button oq-helper-button--warning" type="button" data-oq-action="confirm-control-mode-override" ${busy ? "disabled" : ""}>${busy ? escapeHtml(t("system.overrideBusy")) : escapeHtml(t("system.overrideConfirm"))}</button>
+            <button class="oq-helper-button oq-helper-button--warning" type="button" data-oq-action="confirm-control-mode-override" ${canConfirm ? "" : "disabled"}>${busy ? escapeHtml(t("system.overrideBusy")) : escapeHtml(t("system.overrideConfirm"))}</button>
           </div>
         `,
       });
@@ -674,82 +686,68 @@ import { render } from "../core/render-scheduler.js";
       const key = getRuntimeCounterResetKey();
       const duo = key === "resetRuntimeCountersHp1Hp2";
       const busy = Boolean(key) && state.busyAction === key;
-      return renderModalShell({
-        modalId: "system",
+      return renderConfirmationModal({
         titleId: "oq-runtime-reset-modal-title",
         kicker: t("system.runtimeKicker"),
         title: duo ? t("system.runtimeTitleBoth") : t("system.runtimeTitleSingle"),
-        closeAction: "close-system-modal",
+        copy: t("system.runtimeCopy", { duoSuffix: duo ? t("system.runtimeDuoSuffix") : "" }),
         closeLabel: t("system.runtimeCloseLabel"),
-        bodyMarkup: `
-          <p class="oq-helper-modal-copy">${escapeHtml(t("system.runtimeCopy", { duoSuffix: duo ? t("system.runtimeDuoSuffix") : "" }))}</p>
-          <p class="oq-settings-action-note oq-settings-action-note--warning">${escapeHtml(t("system.runtimeWarnCopy"))}</p>
-          ${state.controlError ? `<p class="oq-helper-error" role="alert">${escapeHtml(state.controlError)}</p>` : ""}
-          <div class="oq-helper-modal-actions">
-            <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal" ${busy ? "disabled" : ""}>${escapeHtml(t("common.cancel"))}</button>
-            <button class="oq-helper-button oq-helper-button--warning" type="button" data-oq-action="confirm-runtime-reset" ${busy || !key ? "disabled" : ""}>${busy ? escapeHtml(t("system.runtimeBusy")) : escapeHtml(t("system.runtimeConfirm"))}</button>
-          </div>
-        `,
+        confirmAction: "confirm-runtime-reset",
+        confirmLabel: t("system.runtimeConfirm"),
+        busyLabel: t("system.runtimeBusy"),
+        busy,
+        warning: t("system.runtimeWarnCopy"),
+        error: state.controlError,
+        disabled: !key,
       });
     }
 
     if (state.systemModal === "energy-counter-reset-confirm") {
       const busy = state.busyAction === "resetCumulativeEnergyCounters";
-      return renderModalShell({
-        modalId: "system",
+      return renderConfirmationModal({
         titleId: "oq-energy-counter-reset-modal-title",
         kicker: t("system.energyKicker"),
         title: t("system.energyTitle"),
-        closeAction: "close-system-modal",
+        copy: t("system.energyCopy"),
         closeLabel: t("system.energyCloseLabel"),
-        bodyMarkup: `
-          <p class="oq-helper-modal-copy">${escapeHtml(t("system.energyCopy"))}</p>
-          <p class="oq-settings-action-note oq-settings-action-note--warning">${escapeHtml(t("system.energyWarnCopy"))}</p>
-          ${state.controlError ? `<p class="oq-helper-error" role="alert">${escapeHtml(state.controlError)}</p>` : ""}
-          <div class="oq-helper-modal-actions">
-            <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal" ${busy ? "disabled" : ""}>${escapeHtml(t("common.cancel"))}</button>
-            <button class="oq-helper-button oq-helper-button--warning" type="button" data-oq-action="confirm-energy-counter-reset" ${busy ? "disabled" : ""}>${busy ? escapeHtml(t("system.energyBusy")) : escapeHtml(t("system.energyConfirm"))}</button>
-          </div>
-        `,
+        confirmAction: "confirm-energy-counter-reset",
+        confirmLabel: t("system.energyConfirm"),
+        busyLabel: t("system.energyBusy"),
+        busy,
+        warning: t("system.energyWarnCopy"),
+        error: state.controlError,
       });
     }
 
     if (state.systemModal === "restart-confirm") {
       const busy = state.busyAction === "restartAction";
-      return renderModalShell({
-        modalId: "system",
+      return renderConfirmationModal({
         titleId: "oq-restart-modal-title",
         kicker: t("system.restartKicker"),
         title: t("system.restartTitle"),
-        closeAction: "close-system-modal",
+        copy: t("system.restartCopy"),
         closeLabel: t("system.restartCloseLabel"),
-        bodyMarkup: `
-          <p class="oq-helper-modal-copy">${escapeHtml(t("system.restartCopy"))}</p>
-          <div class="oq-helper-modal-actions">
-            <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal" ${busy ? "disabled" : ""}>${escapeHtml(t("common.cancel"))}</button>
-            <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="confirm-restart" ${busy ? "disabled" : ""}>${busy ? escapeHtml(t("system.restartBusy")) : escapeHtml(t("system.restartConfirm"))}</button>
-          </div>
-        `,
+        confirmAction: "confirm-restart",
+        confirmLabel: t("system.restartConfirm"),
+        busyLabel: t("system.restartBusy"),
+        busy,
+        destructive: false,
       });
     }
 
     if (state.systemModal === "factory-reset-confirm") {
       const busy = state.busyAction === "factoryResetButton";
-      return renderModalShell({
-        modalId: "system",
+      return renderConfirmationModal({
         titleId: "oq-factory-reset-modal-title",
         kicker: t("system.factoryKicker"),
         title: t("system.factoryTitle"),
-        closeAction: "close-system-modal",
+        copy: t("system.factoryCopy"),
         closeLabel: t("system.factoryCloseLabel"),
-        bodyMarkup: `
-          <p class="oq-helper-modal-copy">${escapeHtml(t("system.factoryCopy"))}</p>
-          ${state.controlError ? `<p class="oq-helper-error" role="alert">${escapeHtml(state.controlError)}</p>` : ""}
-          <div class="oq-helper-modal-actions">
-            <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal" ${busy ? "disabled" : ""}>${escapeHtml(t("common.cancel"))}</button>
-            <button class="oq-helper-button oq-helper-button--warning" type="button" data-oq-action="confirm-factory-reset" ${busy ? "disabled" : ""}>${busy ? escapeHtml(t("system.factoryBusy")) : escapeHtml(t("system.factoryConfirm"))}</button>
-          </div>
-        `,
+        confirmAction: "confirm-factory-reset",
+        confirmLabel: t("system.factoryConfirm"),
+        busyLabel: t("system.factoryBusy"),
+        busy,
+        error: state.controlError,
       });
     }
 

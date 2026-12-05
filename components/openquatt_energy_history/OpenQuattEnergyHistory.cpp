@@ -223,7 +223,8 @@ class ChunkedTextWriter {
   explicit ChunkedTextWriter(httpd_req_t* req) : req_(req) {}
 
   bool begin_response(const char* content_type, bool download = false) {
-    if (!this->scratch_.allocate_external(192U)) {
+    // Merge the tiny per-field writes of a JSON download into bounded PSRAM chunks.
+    if (!this->scratch_.allocate_external(download ? kDownloadBufferBytes : kFormatBytes)) {
       httpd_resp_set_status(this->req_, "503 Service Unavailable");
       httpd_resp_set_type(this->req_, "application/json");
       httpd_resp_set_hdr(this->req_, "Cache-Control", "no-store");
@@ -243,29 +244,45 @@ class ChunkedTextWriter {
     if (!this->scratch_ || this->failed_) {
       return false;
     }
+    if (this->scratch_.size() - this->used_ < kFormatBytes && !this->flush_()) return false;
     va_list args;
     va_start(args, format);
-    const int written = std::vsnprintf(this->scratch_.data(), this->scratch_.size(), format, args);
+    const int written = std::vsnprintf(this->scratch_.data() + this->used_, kFormatBytes, format, args);
     va_end(args);
-    if (written < 0 || static_cast<size_t>(written) >= this->scratch_.size()) {
-      return this->fail_();
+    if (written < 0 || static_cast<size_t>(written) >= kFormatBytes) {
+      return this->abort();
     }
-    if (httpd_resp_send_chunk(this->req_, this->scratch_.data(), static_cast<ssize_t>(written)) != ESP_OK) {
-      return this->fail_();
-    }
-    return true;
+    this->used_ += static_cast<size_t>(written);
+    return this->scratch_.size() > kFormatBytes || this->flush_();
   }
 
- private:
-  bool fail_() {
+  bool finish() {
+    if (!this->flush_()) return false;
+    return httpd_resp_send_chunk(this->req_, nullptr, 0) == ESP_OK || this->abort();
+  }
+
+  bool abort() {
     this->failed_ = true;
     // Abort this active request synchronously; HTTPD retains descriptor ownership.
     shutdown(httpd_req_to_sockfd(this->req_), SHUT_RDWR);
     return false;
   }
 
+ private:
+  bool flush_() {
+    if (this->failed_) return false;
+    if (this->used_ && httpd_resp_send_chunk(this->req_, this->scratch_.data(), this->used_) != ESP_OK) {
+      return this->abort();
+    }
+    this->used_ = 0;
+    return true;
+  }
+
+  static constexpr size_t kFormatBytes = 192U;
+  static constexpr size_t kDownloadBufferBytes = 2048U;
   httpd_req_t* req_;
   openquatt_common::PsramBuffer<char> scratch_;
+  size_t used_{0};
   bool failed_{false};
 };
 
@@ -341,7 +358,8 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
       request->send(409, "application/json", R"({"ok":false,"error":"forbidden"})");
       return;
     }
-    const std::string response = this->parent_->import_history_records(request->arg("records"), clear_generation);
+    const std::string response = this->parent_->import_history_records(request->arg("records"), clear_generation,
+                                                                       request->arg("preserve") == "1");
     request->send(200, "application/json", response.c_str());
   }
 
@@ -848,7 +866,7 @@ bool OpenQuattEnergyHistory::read_http_hour_day_record_(uint32_t slot_index) {
     return false;
   }
   auto& buffer = this->hour_flash_record_buffer_;
-  if (!this->read_hour_day_record_(slot_index, &buffer) || !this->hour_day_record_valid_(buffer)) {
+  if (!this->read_hour_day_record_(slot_index, &buffer)) {
     return false;
   }
   this->state_()->http_hour_record = buffer;
@@ -866,6 +884,7 @@ bool OpenQuattEnergyHistory::hour_day_record_valid_(const EnergyHistoryHourDayRe
 }
 
 bool OpenQuattEnergyHistory::scan_archive_() {
+  this->day_archive_index_complete_ = false;
   if (!this->runtime_storage_ready()) {
     return false;
   }
@@ -889,11 +908,14 @@ bool OpenQuattEnergyHistory::scan_archive_() {
   uint32_t newest_date = 0;
   uint32_t newest_write_ts = 0;
 
+  bool scan_complete = true;
   for (uint32_t slot_index = 0; slot_index < this->flash_slot_count_; ++slot_index) {
     EnergyHistoryRecord record{};
-    if (!this->read_record_(slot_index, &record) || !this->record_valid_(record)) {
+    if (!this->read_record_(slot_index, &record)) {
+      scan_complete = false;
       continue;
     }
+    if (!this->record_valid_(record)) continue;
     if (!date_bitmap_get_(this->state_()->stored_day_bitmap, record.date_key)) {
       date_bitmap_set_(this->state_()->stored_day_bitmap, record.date_key);
       ++stored_day_count;
@@ -921,10 +943,12 @@ bool OpenQuattEnergyHistory::scan_archive_() {
   this->oldest_date_key_ = oldest_date;
   this->newest_date_key_ = newest_date;
   this->last_write_timestamp_s_ = newest_write_ts;
-  return true;
+  this->day_archive_index_complete_ = scan_complete;
+  return scan_complete;
 }
 
 bool OpenQuattEnergyHistory::scan_hour_archive_() {
+  this->hour_archive_index_complete_ = false;
   if (!this->runtime_storage_ready()) {
     return false;
   }
@@ -947,11 +971,14 @@ bool OpenQuattEnergyHistory::scan_hour_archive_() {
   uint32_t newest_date = 0;
   uint32_t newest_write_ts = 0;
 
+  bool scan_complete = true;
   for (uint32_t slot_index = 0; slot_index < this->hour_flash_slot_count_; ++slot_index) {
     auto& record = this->hour_flash_record_buffer_;
-    if (!this->read_hour_day_record_(slot_index, &record) || !this->hour_day_record_valid_(record)) {
+    if (!this->read_hour_day_record_(slot_index, &record)) {
+      scan_complete = false;
       continue;
     }
+    if (!this->hour_day_record_valid_(record)) continue;
     if (!date_bitmap_get_(this->state_()->stored_hour_day_bitmap, record.date_key)) {
       date_bitmap_set_(this->state_()->stored_hour_day_bitmap, record.date_key);
       ++stored_day_count;
@@ -976,21 +1003,24 @@ bool OpenQuattEnergyHistory::scan_hour_archive_() {
   this->hour_flash_oldest_date_key_ = oldest_date;
   this->hour_flash_newest_date_key_ = newest_date;
   this->hour_flash_last_write_timestamp_s_ = newest_write_ts;
-  return true;
+  this->hour_archive_index_complete_ = scan_complete;
+  return scan_complete;
 }
 
 bool OpenQuattEnergyHistory::write_record_(uint32_t date_key, const EnergyHistoryValues& values, bool partial,
-                                           bool rescan, bool require_enabled) {
+                                           bool rescan, bool require_enabled, bool preserve) {
   if ((require_enabled && !this->enabled_()) || !this->is_partition_ready_() || this->flash_slot_count_ == 0U ||
       !this->time_is_valid_() || !date_key_valid_(date_key) || !record_has_values_(values)) {
     return false;
   }
 
+  if (!this->day_archive_index_complete_ && !this->scan_archive_()) return false;
+
   const uint32_t sequence = this->next_sequence_;
   const uint32_t slot_index = sequence % static_cast<uint32_t>(this->flash_slot_count_);
   const uint32_t slot_offset = BASE_OFFSET + (slot_index * FLASH_SLOT_SIZE);
   bool sector_erased = false;
-  if ((slot_offset - BASE_OFFSET) % FLASH_SECTOR_SIZE == 0) {
+  if (!preserve && (slot_offset - BASE_OFFSET) % FLASH_SECTOR_SIZE == 0) {
     const esp_err_t erase_result = esp_partition_erase_range(this->flash_partition_, slot_offset, FLASH_SECTOR_SIZE);
     if (erase_result != ESP_OK) {
       ESP_LOGW(TAG, "Could not erase energy history sector %u: %s",
@@ -1015,10 +1045,10 @@ bool OpenQuattEnergyHistory::write_record_(uint32_t date_key, const EnergyHistor
   std::memcpy(slot_buffer, &record, sizeof(record));
   const esp_err_t write_result =
       esp_partition_write(this->flash_partition_, slot_offset, slot_buffer, sizeof(slot_buffer));
-  if (write_result != ESP_OK) {
-    ESP_LOGW(TAG, "Could not write energy history slot %u: %s", static_cast<unsigned>(slot_index),
-             esp_err_to_name(write_result));
-    if (sector_erased && !rescan) {
+  if (write_result != ESP_OK ||
+      (preserve && !this->verify_import_write_(slot_offset, slot_buffer, sizeof(slot_buffer)))) {
+    ESP_LOGW(TAG, "Could not confirm energy history write to slot %u", static_cast<unsigned>(slot_index));
+    if (preserve || (sector_erased && !rescan)) {
       this->scan_archive_();
     }
     return false;
@@ -1076,6 +1106,8 @@ bool OpenQuattEnergyHistory::write_hour_day_record_(uint32_t date_key, bool part
     return false;
   }
 
+  if (!this->hour_archive_index_complete_ && !this->scan_hour_archive_()) return false;
+
   const uint32_t sequence = this->next_hour_flash_sequence_;
   const uint32_t slot_index = sequence % static_cast<uint32_t>(this->hour_flash_slot_count_);
   const uint32_t slot_offset = HOUR_FLASH_BASE_OFFSET + (slot_index * HOUR_FLASH_SLOT_SIZE);
@@ -1119,7 +1151,8 @@ bool OpenQuattEnergyHistory::write_hour_day_record_(uint32_t date_key, bool part
 }
 
 bool OpenQuattEnergyHistory::write_hour_day_import_record_locked_(uint32_t date_key, uint32_t hour_mask,
-                                                                  const EnergyHistoryValues hours[24], bool rescan) {
+                                                                  const EnergyHistoryValues hours[24], bool rescan,
+                                                                  bool preserve) {
   if (!this->runtime_storage_ready()) {
     return false;
   }
@@ -1139,11 +1172,13 @@ bool OpenQuattEnergyHistory::write_hour_day_import_record_locked_(uint32_t date_
     return false;
   }
 
+  if (!this->hour_archive_index_complete_ && !this->scan_hour_archive_()) return false;
+
   const uint32_t sequence = this->next_hour_flash_sequence_;
   const uint32_t slot_index = sequence % static_cast<uint32_t>(this->hour_flash_slot_count_);
   const uint32_t slot_offset = HOUR_FLASH_BASE_OFFSET + (slot_index * HOUR_FLASH_SLOT_SIZE);
   bool sector_erased = false;
-  if ((slot_offset - HOUR_FLASH_BASE_OFFSET) % FLASH_SECTOR_SIZE == 0) {
+  if (!preserve && (slot_offset - HOUR_FLASH_BASE_OFFSET) % FLASH_SECTOR_SIZE == 0) {
     const esp_err_t erase_result = esp_partition_erase_range(this->flash_partition_, slot_offset, FLASH_SECTOR_SIZE);
     if (erase_result != ESP_OK) {
       ESP_LOGW(TAG, "Could not erase imported energy hour history sector %u: %s",
@@ -1171,10 +1206,10 @@ bool OpenQuattEnergyHistory::write_hour_day_import_record_locked_(uint32_t date_
   std::memcpy(slot_buffer, &record, sizeof(record));
   const esp_err_t write_result =
       esp_partition_write(this->flash_partition_, slot_offset, slot_buffer, HOUR_FLASH_SLOT_SIZE);
-  if (write_result != ESP_OK) {
-    ESP_LOGW(TAG, "Could not write imported energy hour history slot %u: %s", static_cast<unsigned>(slot_index),
-             esp_err_to_name(write_result));
-    if (sector_erased && !rescan) {
+  if (write_result != ESP_OK ||
+      (preserve && !this->verify_import_write_(slot_offset, slot_buffer, HOUR_FLASH_SLOT_SIZE))) {
+    ESP_LOGW(TAG, "Could not confirm imported energy hour history write to slot %u", static_cast<unsigned>(slot_index));
+    if (preserve || (sector_erased && !rescan)) {
       this->scan_hour_archive_();
     }
     return false;
@@ -1464,7 +1499,39 @@ bool OpenQuattEnergyHistory::parse_import_csrf_token(const std::string& token, u
          parse_import_uint32_(token.substr(prefix_size + 1U), clear_generation);
 }
 
-std::string OpenQuattEnergyHistory::import_history_records(const std::string& records, uint32_t clear_generation) {
+OpenQuattEnergyHistory::ImportTarget OpenQuattEnergyHistory::inspect_import_target_(uint32_t sequence,
+                                                                                    size_t slot_count, size_t base,
+                                                                                    size_t slot_size) const {
+  if (!slot_count) return ImportTarget::READ_ERROR;
+  const auto local_offset = (sequence % slot_count) * slot_size;
+  const auto offset = base + local_offset;
+  // A normal write erases the sector at its first slot. Restore only uses an
+  // erased sector at that boundary, and never erases it itself.
+  const auto size = local_offset % FLASH_SECTOR_SIZE == 0 ? FLASH_SECTOR_SIZE : slot_size;
+  uint8_t bytes[64];
+  for (size_t read = 0; read < size; read += sizeof(bytes)) {
+    const auto length = std::min(sizeof(bytes), size - read);
+    if (esp_partition_read(this->flash_partition_, offset + read, bytes, length) != ESP_OK)
+      return ImportTarget::READ_ERROR;
+    for (size_t i = 0; i < length; ++i)
+      if (bytes[i] != 0xffU) return ImportTarget::OCCUPIED;
+  }
+  return ImportTarget::EMPTY;
+}
+
+bool OpenQuattEnergyHistory::verify_import_write_(size_t offset, const uint8_t* expected, size_t size) const {
+  uint8_t bytes[64];
+  for (size_t read = 0; read < size; read += sizeof(bytes)) {
+    const auto length = std::min(sizeof(bytes), size - read);
+    if (esp_partition_read(this->flash_partition_, offset + read, bytes, length) != ESP_OK ||
+        std::memcmp(bytes, expected + read, length) != 0)
+      return false;
+  }
+  return true;
+}
+
+std::string OpenQuattEnergyHistory::import_history_records(const std::string& records, uint32_t clear_generation,
+                                                           bool preserve) {
   if (!this->is_partition_ready_()) {
     return R"({"ok":false,"error":"partition_unavailable"})";
   }
@@ -1480,6 +1547,7 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
 
   static constexpr char BUSY[] = R"({"ok":false,"error":"archive_busy"})";
   static constexpr char CLEARED[] = R"({"ok":false,"error":"archive_cleared"})";
+  static constexpr char UNCONFIRMED[] = R"({"ok":false,"error":"archive_write_unconfirmed"})";
   {
     const HourStateLock lock(this->hour_state_mutex_);
     if (!lock) {
@@ -1580,13 +1648,27 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
       if (this->archive_clear_generation_ != clear_generation) {
         return CLEARED;
       }
-      if (date_bitmap_get_(this->state_()->stored_day_bitmap, date_key)) {
+      if (preserve && !this->day_archive_index_complete_ && !this->scan_archive_()) return UNCONFIRMED;
+      if (date_bitmap_get_(this->state_()->stored_day_bitmap, date_key) ||
+          (preserve && this->has_current_day_ && date_key == this->active_date_key_ &&
+           record_has_values_(this->current_values_))) {
         ++duplicates;
         continue;
       }
+      if (preserve) {
+        const auto target =
+            this->inspect_import_target_(this->next_sequence_, this->flash_slot_count_, BASE_OFFSET, FLASH_SLOT_SIZE);
+        if (target == ImportTarget::READ_ERROR) return UNCONFIRMED;
+        if (target == ImportTarget::OCCUPIED) {
+          ++skipped;
+          continue;
+        }
+      }
 
-      if (this->write_record_(date_key, values, false, false, false)) {
+      if (this->write_record_(date_key, values, false, false, false, preserve)) {
         ++written;
+      } else if (preserve) {
+        return UNCONFIRMED;
       } else {
         ++skipped;
       }
@@ -1670,13 +1752,30 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
         ++skipped;
         continue;
       }
-      if (date_bitmap_get_(this->state_()->stored_hour_day_bitmap, date_key)) {
+      if (preserve && !this->hour_archive_index_complete_ && !this->scan_hour_archive_()) return UNCONFIRMED;
+      const auto& live_hours = this->state_()->hour_records;
+      const bool live_hours_exist =
+          preserve && std::any_of(std::begin(live_hours), std::end(live_hours),
+                                  [date_key](const auto& hour) { return hour.valid && hour.date_key == date_key; });
+      if (date_bitmap_get_(this->state_()->stored_hour_day_bitmap, date_key) || live_hours_exist) {
         ++duplicates;
         continue;
       }
+      if (preserve) {
+        const auto target = this->inspect_import_target_(this->next_hour_flash_sequence_, this->hour_flash_slot_count_,
+                                                         HOUR_FLASH_BASE_OFFSET, HOUR_FLASH_SLOT_SIZE);
+        if (target == ImportTarget::READ_ERROR) return UNCONFIRMED;
+        if (target == ImportTarget::OCCUPIED) {
+          ++skipped;
+          continue;
+        }
+      }
 
-      if (this->write_hour_day_import_record_locked_(date_key, hour_mask, this->state_()->hour_import_values, false)) {
+      if (this->write_hour_day_import_record_locked_(date_key, hour_mask, this->state_()->hour_import_values, false,
+                                                     preserve)) {
         ++hour_written;
+      } else if (preserve) {
+        return UNCONFIRMED;
       } else {
         ++skipped;
       }
@@ -1694,12 +1793,9 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
     if (this->archive_clear_generation_ != clear_generation) {
       return CLEARED;
     }
-    if (written > 0U) {
-      this->scan_archive_();
-    }
-    if (hour_written > 0U) {
-      this->scan_hour_archive_();
-    }
+    const bool days_confirmed = written == 0U || this->scan_archive_();
+    const bool hours_confirmed = hour_written == 0U || this->scan_hour_archive_();
+    if (preserve && (!days_confirmed || !hours_confirmed)) return UNCONFIRMED;
   }
 
   char response[192];
@@ -1840,8 +1936,13 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
         const uint32_t record_sequence = sequence - 1U;
         const uint32_t slot_index = record_sequence % slot_count;
         EnergyHistoryRecord record{};
-        if (!this->read_record_(slot_index, &record) || !this->record_valid_(record) ||
-            record.sequence != record_sequence || !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
+        if (!this->read_record_(slot_index, &record)) {
+          ESP_LOGW(TAG, "Failed to read energy history export day record");
+          writer.abort();
+          return;
+        }
+        if (!this->record_valid_(record) || record.sequence != record_sequence ||
+            !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
           continue;
         }
         if (date_bitmap_get_(this->state_()->export_date_bitmap, record.date_key)) {
@@ -1890,7 +1991,12 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
         const uint32_t record_sequence = sequence - 1U;
         const uint32_t slot_index = record_sequence % slot_count;
         const auto& record = this->state_()->http_hour_record;
-        if (!this->read_http_hour_day_record_(slot_index) || record.sequence != record_sequence ||
+        if (!this->read_http_hour_day_record_(slot_index)) {
+          ESP_LOGW(TAG, "Failed to read energy history export hour record");
+          writer.abort();
+          return;
+        }
+        if (!this->hour_day_record_valid_(record) || record.sequence != record_sequence ||
             !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
           continue;
         }
@@ -1911,7 +2017,7 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
     }
   }
 
-  if (!writer.printf("\n  ]\n") || !writer.printf("}\n") || httpd_resp_send_chunk(req, nullptr, 0) != ESP_OK) {
+  if (!writer.printf("\n  ]\n") || !writer.printf("}\n") || !writer.finish()) {
     ESP_LOGW(TAG, "Failed to finish energy history export response");
   }
 }
@@ -1945,6 +2051,7 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
   }
   if (!writer.printf("@schema|3\n") || !writer.printf("@enabled|%u\n", this->enabled_() ? 1U : 0U) ||
       !writer.printf("@csrf|%s.%u\n", this->csrf_token_.c_str(), static_cast<unsigned>(clear_generation)) ||
+      !writer.printf("@restore_preserve|1\n") ||
       !writer.printf("@now|%llu\n", static_cast<unsigned long long>(this->current_time_ms_())) ||
       !writer.printf("@records|%u\n", static_cast<unsigned>(this->record_count_)) ||
       !writer.printf("@hours|%u|%u\n", static_cast<unsigned>(hour_count),
@@ -2008,7 +2115,7 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
   if (include_hours && !meta_only) {
     for (uint32_t slot_index = 0; slot_index < this->hour_flash_slot_count_; ++slot_index) {
       const auto& record = this->state_()->http_hour_record;
-      if (!this->read_http_hour_day_record_(slot_index) ||
+      if (!this->read_http_hour_day_record_(slot_index) || !this->hour_day_record_valid_(record) ||
           !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
         continue;
       }
@@ -2053,7 +2160,7 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
     }
   }
 
-  if (httpd_resp_send_chunk(req, nullptr, 0) != ESP_OK) {
+  if (!writer.finish()) {
     ESP_LOGW(TAG, "Failed to terminate energy history response");
   }
 }

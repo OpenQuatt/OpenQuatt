@@ -121,18 +121,18 @@ function hydrateDraft(status, force = false) {
   };
 }
 
-async function fetchStatus(hp) {
-  const response = await fetchWithTimeout(
+async function fetchStatus(hp, signal) {
+  return fetchWithTimeout(
     getOduSettingsEndpoint(hp, "status"),
-    { cache: "no-store", headers: { "Cache-Control": "no-store" } },
+    { cache: "no-store", headers: { "Cache-Control": "no-store" }, signal },
     8000,
     t("oduSettings.fetchTimeout", { hp }),
+    async (response) => {
+      if (response.status === 404) return normalizeOduSettingsStatus({ available: false, unsupported: true, hp }, hp);
+      if (!response.ok) throw new Error(t("oduSettings.fetchHttp", { hp, status: response.status }));
+      return normalizeOduSettingsStatus(await response.json(), hp);
+    },
   );
-  if (response.status === 404) {
-    return normalizeOduSettingsStatus({ available: false, unsupported: true, hp }, hp);
-  }
-  if (!response.ok) throw new Error(t("oduSettings.fetchHttp", { hp, status: response.status }));
-  return normalizeOduSettingsStatus(await response.json(), hp);
 }
 
 function storeStatus(status, forceDraft = false) {
@@ -161,7 +161,7 @@ export async function refreshOduSettingsStatuses(options = {}) {
   const hadError = Boolean(state.oduSettingsError);
   state.oduSettingsFetchPromise = (async () => {
     try {
-      const statuses = await Promise.all(getOduSettingsHpIndexes().map(fetchStatus));
+      const statuses = await Promise.all(getOduSettingsHpIndexes().map((hp) => fetchStatus(hp)));
       statuses.forEach((status) => storeStatus(status));
       state.oduSettingsLastFetchAt = Date.now();
       state.oduSettingsError = "";
@@ -196,7 +196,7 @@ async function postAction(hp, action, values = {}) {
   }
   const body = new URLSearchParams({ csrf_token: status.csrfToken });
   Object.entries(values).forEach(([key, value]) => body.set(key, String(value)));
-  const response = await fetchWithTimeout(
+  const next = await fetchWithTimeout(
     getOduSettingsEndpoint(hp, action),
     {
       method: "POST",
@@ -206,10 +206,13 @@ async function postAction(hp, action, values = {}) {
     },
     8000,
     t("oduSettings.actionTimeout", { hp }),
+    async (response) => {
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(errorMessage(payload?.error || `HTTP ${response.status}`));
+      if (!payload) throw new Error(t("oduSettings.errDefault"));
+      return normalizeOduSettingsStatus(payload, hp);
+    },
   );
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(errorMessage(payload.error || `HTTP ${response.status}`));
-  const next = normalizeOduSettingsStatus(payload, hp);
   storeStatus(next);
   return next;
 }
@@ -413,9 +416,9 @@ export function handleOduSettingsAction(action, button) {
   return invokeActionMap(actionHandlers, action, button);
 }
 
-export async function getOduSettingsBackupProfiles() {
+export async function getOduSettingsBackupProfiles(signal) {
   const profiles = {};
-  const statuses = await Promise.all(getOduSettingsHpIndexes().map(fetchStatus));
+  const statuses = await Promise.all(getOduSettingsHpIndexes().map((hp) => fetchStatus(hp, signal)));
   statuses.forEach((status) => {
     if (!status.profileAvailable || !status.identityMatches
         || !isOduSettingsModeSupported(status.desired.mode, status.variant)) return;

@@ -35,8 +35,16 @@ class CoolingSafetyRuntime {
                                  id(room_setpoint_selected).state,
                                  id(cooling_request_on_delta).state,
                                  id(cooling_request_off_delta).state};
-    return update_room_request(input, request_latched_);
+    const bool room_request = update_room_request(input, request_latched_);
+    room_request_ = room_request;
+    // External support (a cooling Chill) adds a request only while cooling is enabled;
+    // permissions, dew-point guard and flow protection stay with the callers.
+    const bool external_support = id(oq_cooling_external_support_request) && id(cooling_enable_selected).has_state() &&
+                                  id(cooling_enable_selected).state;
+    return room_request || external_support;
   }
+  // The house's own part of the last request_active(), without external support. Status only.
+  bool room_request() const { return room_request_; }
   bool permitted(float min_flow_lph) {
     return flow_permitted(id(cooling_permitted_core).has_state() && id(cooling_permitted_core).state, flow_valid(),
                           id(flow_rate_selected).state, min_flow_lph, id(oq_lowflow_fault_active));
@@ -141,6 +149,7 @@ class CoolingSafetyRuntime {
 
  private:
   bool request_latched_ = false;
+  bool room_request_ = false;
   float fallback_night_min_current_c_ = NAN;
   int fallback_night_window_day_key_ = -1;
   DewPointSelectionState dew_selection_;
