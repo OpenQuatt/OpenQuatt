@@ -843,7 +843,7 @@ int main() {
     if (hz[0] == 0) assert(pair[0].thermal_w == 0 && pair[0].outlet_c == 30);
     if (hz[1] == 0) assert(pair[1].thermal_w == 0 && pair[1].outlet_c == pair[0].outlet_c);
   }
-  assert(!observed(variants[0], 90.1f, -7, 35).valid());
+  assert(!observed(variants[0], 110.1f, -7, 35).valid());
   assert(!observed(variants[0], 90, NAN, 35).valid());
   assert(!observed(variants[0], 20, -7, 30).valid());  // Existing masked map point.
   assert(!solve(variants[0], 90, -7, 30, 299).valid());
@@ -878,6 +878,20 @@ int main() {
   assert(std::fabs(500 * 4186.0f / 3600 * (hot_return.outlet_c - 65) - hot_return.thermal_w) <= 1);
   assert(solve(variants[0], 90, -7, 10, flow, true).valid());  // Existing cold-start boundary remains usable.
   const Frequency frequency;
+  const CandidateModel cold_duo(frequency, -7, 20, flow, {NAN, NAN}, true, false);
+  const CandidateModel warm_duo(frequency, -7, 24, flow, {NAN, NAN}, true, false);
+  const CandidateModel uncoupled(frequency, -7, NAN, NAN, {32.77f, 34.75f}, false, false);
+  for (int level : {18, 19, 20}) {
+    assert(cold_duo.unit(false, level).valid());
+    const auto pair = cold_duo.pair(10, level);
+    assert(pair.valid() && pair.thermal_w > 0 && pair.electrical_w > 0);
+    assert(uncoupled.unit(false, level).valid());
+    assert(uncoupled.pair(10, level).valid());
+    // HP1 raises the inlet of HP2 beyond the series boundary for F19/F20.
+    assert(warm_duo.unit(false, level).valid());
+    assert(warm_duo.pair(10, level).valid() == (level == 18));
+  }
+
   const CandidateModel model(frequency, -7, 30, flow, {35.77f, 40.75f}, true, false);
   oq_power_house_dispatch::DispatchInput in;
   in.duo = in.performance_valid = true;

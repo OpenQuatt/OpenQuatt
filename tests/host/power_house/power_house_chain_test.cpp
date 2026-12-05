@@ -86,6 +86,8 @@ struct TestRequestRuntime {
   void publish_debug_(T...) {}
   void publish_lead_(bool) {}
   void publish_optimizer_reason_(const char*) {}
+  void correct_curve_downshift_(const oq_frequency_runtime::Context&, const std::array<int, 2>&,
+                                const std::array<int, 2>&, int&, int&) {}
   // No external heating support in these Power House chains; covered by its own tests.
   template <class... T>
   void apply_external_heating_support_(T...) const {}
