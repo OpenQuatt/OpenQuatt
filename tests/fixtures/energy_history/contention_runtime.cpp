@@ -727,5 +727,4 @@ int main() {
     assert(costs::valid(packed, restored.sequence, restored.crc32, restored.date_key));
     assert(costs::unpack(packed).electricity_pico == 300000000);
   }
-
 }

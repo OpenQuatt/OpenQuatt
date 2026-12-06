@@ -951,8 +951,8 @@ bool OpenQuattEnergyHistory::write_cost_record_(EnergyHistoryRecord& energy, con
     // the same energy fingerprint after an interruption. This fits the existing slot.
     static_assert(sizeof(record) + sizeof(energy.write_timestamp_s) <= FLASH_SLOT_SIZE);
     uint32_t previous_time;
-    if (esp_partition_read(this->flash_partition_, offset + sizeof(record), &previous_time,
-                           sizeof(previous_time)) != ESP_OK) {
+    if (esp_partition_read(this->flash_partition_, offset + sizeof(record), &previous_time, sizeof(previous_time)) !=
+        ESP_OK) {
       return false;
     }
     if (std::memcmp(&existing, &record, sizeof(record)) == 0) return true;
