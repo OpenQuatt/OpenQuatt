@@ -5,6 +5,9 @@ globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
 const { normalizeTariffForecast } = await import("../js/src/core/electricity-tariff-forecast.js");
 const { tariffBars, tariffCurrentSlot, tariffDays } = await import("../js/src/settings/electricity-tariff-chart.js");
+const { renderSettingsTariffsSection } = await import("../js/src/settings/tariffs.js");
+const { syncUrlAppView } = await import("../js/src/core/navigation.js");
+const { state } = await import("../js/src/core/state.js");
 const epoch = iso => Date.parse(iso) / 1000;
 
 function payload(rows = [], gas = []) {
@@ -46,4 +49,33 @@ test("negative and zero tariffs render, missing tariffs get no bars", () => {
   assert.match(bars, /data-oq-quarter="1"/);
   assert.match(bars, /data-oq-quarter="2"/);
   assert.match(bars, /data-oq-quarter="3"/);
+});
+
+test("tariff results navigation stays within the current OpenQuatt base path", () => {
+  const priorEntities = state.entities;
+  const priorView = state.appView;
+  const priorWindow = globalThis.window;
+  const page = "https://example.test/heat-pump/dev.html?view=settings&section=tariffs";
+  const urls = [];
+  globalThis.window = {
+    location: { href: page },
+    history: { pushState: (_state, _title, url) => urls.push(url) },
+  };
+  try {
+    for (const dynamic of [false, true]) {
+      state.entities = { electricityFixedTariff: { value: 0.30 } };
+      if (dynamic) state.entities.dynamicElectricityEnabled = { value: false };
+      const html = renderSettingsTariffsSection();
+      const buttons = [...html.matchAll(/<button[^>]*data-oq-action="select-view" data-view-id="([^"]+)"/g)];
+      assert.equal(buttons.length, 1);
+      state.appView = buttons[0][1];
+      syncUrlAppView("push");
+    }
+    const expected = "https://example.test/heat-pump/dev.html?view=results";
+    assert.deepEqual(urls, [expected, expected]);
+  } finally {
+    state.entities = priorEntities;
+    state.appView = priorView;
+    globalThis.window = priorWindow;
+  }
 });
