@@ -192,7 +192,7 @@ class OpenQuattEnergyHistory : public Component {
       sizeof(PendingSample) * PENDING_SAMPLE_CAPACITY + sizeof(EnergyHistoryHourDayRecord) +
       (sizeof(EnergyHistoryHourRecord) * HOURLY_SLOT_COUNT) + (sizeof(EnergyHistoryValues) * 24U * 2U) +
       (DATE_BITMAP_BYTES * 4U) + (sizeof(uint32_t) * EXPORT_HOUR_DATE_COUNT * 2U) + sizeof(CostCheckpoint) +
-      sizeof(PendingSample);
+      sizeof(PendingSample) + sizeof(uint32_t) * 3U + sizeof(uint8_t);
   static_assert(sizeof(ExternalState) >= EXTERNAL_STATE_BYTES &&
                     sizeof(ExternalState) < EXTERNAL_STATE_BYTES + alignof(ExternalState),
                 "External energy history state must stay compact");
