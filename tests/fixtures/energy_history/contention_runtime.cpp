@@ -125,12 +125,14 @@ struct esp_partition_t {
   std::function<void(size_t)> after_erase;
   bool fail_writes{false}, fail_reads{false}, pretend_write_succeeded{false};
   mutable size_t fail_next_read_at{SIZE_MAX};
+  mutable size_t fail_next_write_at{SIZE_MAX};
   size_t size{256};
 };
 
 esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const void* src, size_t length) {
   assert(p->mutex->acquired && offset + length <= p->bytes.size());
-  if (p->fail_writes) {
+  if (p->fail_writes || offset == p->fail_next_write_at) {
+    p->fail_next_write_at = SIZE_MAX;
     return 1;
   }
   if (p->pretend_write_succeeded) return ESP_OK;
@@ -331,7 +333,8 @@ class OpenQuattEnergyHistory {
   uint32_t recovered_hour_mask_(const EnergyHistoryHourDayRecord&) const { return 0; }
 
   bool time_is_valid_() const { return true; }
-  uint64_t current_time_ms_() const { return 1000U; }
+  uint64_t test_time_ms{1000U};
+  uint64_t current_time_ms_() const { return test_time_ms; }
   bool is_hour_partition_ready_() const { return false; }
   size_t max_hour_flash_total_bytes_() const { return 0; }
   bool write_hour_day_import_record_locked_(uint32_t, uint32_t, const EnergyHistoryValues*, bool, bool) {
@@ -690,4 +693,39 @@ int main() {
     assert(costs::unpack(packed).electricity_pico == 300000000);
     assert(history.import_days(input, "", true).find(R"("duplicates":1)") != std::string::npos);
   }
+  {
+    OpenQuattEnergyHistory history;
+    history.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    history.flash.bytes.resize(history.flash.size, 0xFFU);
+    const char* existing = "daycost|20261112|200|200|0|350|0|0|350|200000000|0|0|0|0|0|1\n";
+    const char* retry = "daycost|20261113|300|300|0|550|0|0|550|300000000|0|0|0|0|0|1\n";
+    const char* changed = "daycost|20261113|301|301|0|550|0|0|550|300000000|0|0|0|0|0|1\n";
+    assert(history.import_days(existing, "", true).find(R"("written":1)") != std::string::npos);
+    const auto prior = history.flash.bytes;
+    const auto slot = OpenQuattFlashLayout::ENERGY_COSTS_OFFSET + 64;
+    history.flash.fail_next_write_at = 64;
+    assert(history.import_days(retry, "", true) == R"({"ok":false,"error":"archive_write_unconfirmed"})");
+    assert(history.next_sequence_ == 1);
+    assert(std::equal(prior.begin(), prior.begin() + 128, history.flash.bytes.begin()));
+    assert(history.flash.bytes[slot] != 0xffU);
+    history.test_time_ms += 1000;
+    const auto interrupted = history.flash.bytes;
+    assert(history.import_days(changed, "", true) == R"({"ok":false,"error":"archive_write_unconfirmed"})");
+    assert(history.flash.bytes == interrupted);
+    OpenQuattEnergyHistory recovered;
+    recovered.flash.size = history.flash.size;
+    recovered.flash.bytes = interrupted;
+    recovered.test_time_ms = history.test_time_ms + 1000;
+    assert(recovered.import_days(retry, "", true).find(R"("written":1)") != std::string::npos);
+    assert(recovered.import_days(retry, "", true).find(R"("duplicates":1)") != std::string::npos);
+    assert(std::equal(prior.begin(), prior.begin() + 64, recovered.flash.bytes.begin()));
+    assert(std::equal(prior.begin() + slot - 64, prior.begin() + slot, recovered.flash.bytes.begin() + slot - 64));
+    costs::CostRecord packed{};
+    std::memcpy(&packed, recovered.flash.bytes.data() + slot, sizeof(packed));
+    const auto restored = recovered.flash_day(1);
+    assert(restored.write_timestamp_s == 1);
+    assert(costs::valid(packed, restored.sequence, restored.crc32, restored.date_key));
+    assert(costs::unpack(packed).electricity_pico == 300000000);
+  }
+
 }

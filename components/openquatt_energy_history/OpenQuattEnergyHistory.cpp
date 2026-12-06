@@ -936,7 +936,7 @@ void OpenQuattEnergyHistory::restore_costs_(uint32_t date_key, uint32_t raw_elec
                             use_checkpoint ? checkpoint.raw_electricity : archived_electricity, raw_electricity);
 }
 
-bool OpenQuattEnergyHistory::write_cost_record_(const EnergyHistoryRecord& energy, const costs::DayCosts& day,
+bool OpenQuattEnergyHistory::write_cost_record_(EnergyHistoryRecord& energy, const costs::DayCosts& day,
                                                 bool preserve) {
   const uint32_t index = energy.sequence % this->flash_slot_count_;
   const uint32_t offset = OpenQuattFlashLayout::ENERGY_COSTS_OFFSET + index * FLASH_SLOT_SIZE;
@@ -946,7 +946,26 @@ bool OpenQuattEnergyHistory::write_cost_record_(const EnergyHistoryRecord& energ
   if (esp_partition_read(this->flash_partition_, offset, &existing, sizeof(existing)) != ESP_OK) {
     return false;
   }
-  if (preserve && std::memcmp(&existing, &record, sizeof(record)) == 0) return true;
+  if (preserve) {
+    // Keep the original write time beside the companion so a retry can reproduce
+    // the same energy fingerprint after an interruption. This fits the existing slot.
+    static_assert(sizeof(record) + sizeof(energy.write_timestamp_s) <= FLASH_SLOT_SIZE);
+    uint32_t previous_time;
+    if (esp_partition_read(this->flash_partition_, offset + sizeof(record), &previous_time,
+                           sizeof(previous_time)) != ESP_OK) {
+      return false;
+    }
+    if (std::memcmp(&existing, &record, sizeof(record)) == 0) return true;
+    if (previous_time != UINT32_MAX) {
+      auto retry_energy = energy;
+      retry_energy.write_timestamp_s = previous_time;
+      retry_energy.crc32 = record_crc_(retry_energy);
+      const auto retry_cost = costs::pack(day, retry_energy.sequence, retry_energy.crc32, retry_energy.date_key);
+      if (std::memcmp(&existing, &retry_cost, sizeof(existing)) != 0) return false;
+      energy = retry_energy;
+      return true;
+    }
+  }
   const auto* bytes = reinterpret_cast<const uint8_t*>(&existing);
   if (!std::all_of(bytes, bytes + sizeof(existing), [](uint8_t b) { return b == 0xffU; })) {
     if (preserve) return false;  // A preserve import must never erase the paired sector.
@@ -969,8 +988,12 @@ bool OpenQuattEnergyHistory::write_cost_record_(const EnergyHistoryRecord& energ
     const uint32_t first_offset = OpenQuattFlashLayout::ENERGY_COSTS_OFFSET + first * FLASH_SLOT_SIZE;
     if (esp_partition_erase_range(this->flash_partition_, first_offset, FLASH_SECTOR_SIZE) != ESP_OK) return false;
   }
-  return esp_partition_write(this->flash_partition_, offset, &record, sizeof(record)) == ESP_OK &&
-         (!preserve || this->verify_import_write_(offset, reinterpret_cast<const uint8_t*>(&record), sizeof(record)));
+  if (!preserve) return esp_partition_write(this->flash_partition_, offset, &record, sizeof(record)) == ESP_OK;
+  uint8_t payload[sizeof(record) + sizeof(energy.write_timestamp_s)];
+  std::memcpy(payload, &record, sizeof(record));
+  std::memcpy(payload + sizeof(record), &energy.write_timestamp_s, sizeof(energy.write_timestamp_s));
+  return esp_partition_write(this->flash_partition_, offset, payload, sizeof(payload)) == ESP_OK &&
+         this->verify_import_write_(offset, payload, sizeof(payload));
 }
 
 uint16_t OpenQuattEnergyHistory::requested_flash_hourly_retention_days_() const {

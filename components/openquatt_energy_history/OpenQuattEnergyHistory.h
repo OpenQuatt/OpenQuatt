@@ -244,7 +244,7 @@ class OpenQuattEnergyHistory : public Component {
   void restore_costs_(uint32_t date_key, uint32_t raw_electricity, const EnergyHistoryValues& raw);
   EnergyHistoryValues apply_checkpoint_offset_(const EnergyHistoryValues& raw) const;
   bool read_cost_record_(const EnergyHistoryRecord& energy, costs::CostRecord* out) const;
-  bool write_cost_record_(const EnergyHistoryRecord& energy, const costs::DayCosts& day, bool preserve = false);
+  bool write_cost_record_(EnergyHistoryRecord& energy, const costs::DayCosts& day, bool preserve = false);
   bool write_cost_line_(ChunkedTextWriter& writer, uint32_t sequence, uint32_t date_key,
                         const costs::DayCosts& day) const;
   bool read_hour_day_record_(uint32_t slot_index, EnergyHistoryHourDayRecord* record) const;
