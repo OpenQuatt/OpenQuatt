@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "../../openquatt/includes/learning/oq_ph_learning_persistence_logic.h"
+#include "../../openquatt/includes/learning/oq_ph_learning_backup.h"
 
 using namespace oq_power_house::learning;
 
@@ -66,6 +67,34 @@ bool save(LearningJournalStore& store, Flash& flash, const SegmentRecord& record
 bool reset(LearningJournalStore& store, Flash& flash) {
   return store.reset([&]() { return flash.erase(0) && flash.erase(1); },
                      [&](size_t slot, uint8_t* data, size_t size) { return flash.read(slot, data, size); });
+}
+
+void test_portable_history_merges_by_time_without_replacing_current_records() {
+  auto current = sample();
+  SegmentRecord incoming[] = {current, current};
+  incoming[0].start_epoch_s -= 86400;
+  incoming[0].end_epoch_s -= 86400;
+  incoming[1].mean_heat_w = 5100;
+  uint8_t bytes[kLearningJournalMaxBytes];
+  size_t size = 0;
+  const QualityConfig quality;
+  assert(encode_learning_journal({incoming, 2, context()}, quality, 1, kEpoch, bytes, sizeof(bytes), size) ==
+         LearningJournalStatus::OK);
+  const LearningJournalSlotView slot{bytes, size};
+  const auto metadata = inspect_learning_journal(slot, kContext, sizeof(kContext), kEpoch, quality);
+  assert(metadata.status == LearningJournalStatus::OK &&
+         learning_backup_installation_matches(slot, metadata, context()));
+  const uint8_t different[] = {2, 1, 9};
+  assert(!learning_backup_installation_matches(slot, metadata, {different, sizeof(different), 1}));
+  const LearningJournalRecords backup{slot, metadata.context_size, metadata.record_count};
+  LearningBackupMerge candidate;
+  assert(candidate.prepare({&current, 1, context()}, backup, kEpoch, 0));
+  assert(candidate.count == 2 && candidate.added == 1 && candidate.existing == 1 && candidate.skipped == 0);
+  assert(candidate.records[0].end_epoch_s == incoming[0].end_epoch_s);
+  assert(candidate.records[1].mean_heat_w == current.mean_heat_w);
+  const SegmentRecord merged[] = {candidate.records[0], candidate.records[1]};
+  assert(candidate.prepare({merged, 2, context()}, backup, kEpoch, 0));
+  assert(candidate.count == 2 && candidate.added == 0 && candidate.existing == 2);
 }
 
 void test_full_capacity_journal_survives_torn_write_and_reboot() {
@@ -670,8 +699,24 @@ void test_ota_retry_rearms_only_the_verified_checkpoint() {
 
 }  // namespace
 
+void test_empty_learning_backup_requires_readable_erased_flash() {
+  Flash flash;
+  LearningJournalStore store;
+  store.setup(true);
+  const auto read = [&](size_t slot, uint8_t* data, size_t size) { return flash.read(slot, data, size); };
+  store.probe_empty(read);
+  assert(store.known_empty && !store.loaded);
+  flash.bytes[1][kLearningJournalMaxBytes - 1] = 0;
+  store.probe_empty(read);
+  assert(!store.known_empty && !store.loaded);
+  flash.fault = Fault::READ;
+  store.probe_empty(read);
+  assert(!store.known_empty && store.available);
+}
+
 int main() {
   test_ota_retry_rearms_only_the_verified_checkpoint();
+  test_empty_learning_backup_requires_readable_erased_flash();
   test_restart_ticket_is_one_use_and_bound_to_verified_day();
   test_failed_day_invalidation_cannot_reuse_previous_restart_ticket();
   test_discard_and_reseed_same_epoch_clears_old_day_once_before_periodic_checkpoint();
@@ -682,6 +727,7 @@ int main() {
   test_daily_crc_corruption_and_failed_clear_restore_the_previous_checkpoint();
   test_full_daily_buffer_append_checkpoints_without_revision_or_thermal_progress();
   test_daily_record_checkpoint_survives_torn_write_and_reboot();
+  test_portable_history_merges_by_time_without_replacing_current_records();
   test_full_capacity_journal_survives_torn_write_and_reboot();
   test_thermal_only_checkpoint_survives_reboot_and_torn_write();
   test_save_restore_and_write_rate();

@@ -96,6 +96,8 @@ struct Runtime {
   void update_startup_event_(T...) {}
   template <class... T>
   void publish_debug_(T...) {}
+  void correct_curve_downshift_(const oq_frequency_runtime::Context&, const std::array<int, 2>&,
+                                const std::array<int, 2>&, int&, int&) {}
   // External heating support never runs in cooling; covered by its own tests.
   template <class... T>
   void apply_external_heating_support_(T...) const {}

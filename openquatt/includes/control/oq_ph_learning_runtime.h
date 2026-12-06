@@ -22,6 +22,7 @@
 #include "../learning/oq_ph_learning_journal.h"
 #include "../learning/oq_ph_learning_live_logic.h"
 #include "../learning/oq_ph_learning_persistence_logic.h"
+#include "../learning/oq_ph_learning_backup.h"
 #include "oq_ph_learning_json.h"
 #include "oq_ph_manual_line_settings.h"
 #include "oq_ph_shadow_demand_logic.h"
@@ -233,9 +234,11 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
   }
 
   void request_reset() {
+    id(oq_ph_learning_status_endpoint).begin_backup_reset();
     id(oq_ph_learning_enabled).turn_off();
     if (!storage_) {
       reset_without_storage_();
+      id(oq_ph_learning_status_endpoint).finish_backup_reset();
       return;
     }
     auto& state = storage_[0];
@@ -250,6 +253,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     if (!storage_) return;
     auto& state = storage_[0];
     state.measurement_context_changed = true;
+    id(oq_ph_learning_status_endpoint).publish_backup(nullptr, 0);
     // Invalidate source caches on every setting event, including A->B->A before
     // the next periodic selection. This does not republish or change controls.
     oq_sensor_source::runtime().source_configuration_changed();
@@ -476,6 +480,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
       state.thermal_epoch = 0;
       state.row_count = state.row_next = 0;
       reset_diagnostic_capture(state.diagnostic_capture);
+      id(oq_ph_learning_status_endpoint).finish_backup_reset();
     }
     if (state.context_size > 0 && !state.learner.initialized)
       initialize_passive_runtime(state.learner, context, state.config, enabled);
@@ -685,8 +690,12 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
       capture_diagnostics_(state, dynamic, calorimetry, epoch, diagnostic_capture.use_previous);
     const bool persistence_window_safe = input.operation.service_or_ota_valid && !input.operation.service_or_ota;
     if (state.learner.initialized && !state.learner.blocked && epoch != 0 && persistence_window_safe &&
-        !state.daily_restore_pending)
+        !state.daily_restore_pending) {
+      if (!reset_processed && !state.restart_prepared && state.journal.available && state.journal.loaded) {
+        process_backup_restore_(state, epoch, now_ms);
+      }
       save_checkpoint_(state, epoch, now_ms, false);
+    }
     state.summary = passive_runtime_summary(state.learner, now_ms);
     publish_(state, enabled, epoch);
     const uint64_t elapsed = static_cast<uint64_t>(esp_timer_get_time()) - started_us;
@@ -891,6 +900,67 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     oq_power_house_runtime::runtime().invalidate_demand_evaluation(reason);
   }
 
+  using BackupEndpoint = esphome::openquatt_house_learning_status::OpenQuattHouseLearningStatus;
+
+  void process_backup_restore_(RuntimeStorage& state, uint32_t epoch, uint64_t now_ms) {
+    auto& endpoint = id(oq_ph_learning_status_endpoint);
+    esphome::openquatt_common::PsramBuffer<uint8_t> incoming;
+    uint32_t ticket = 0;
+    if (!endpoint.take_backup_restore(incoming, ticket)) return;
+    endpoint.finish_backup_restore(ticket, restore_backup_(state, {incoming.data(), incoming.size()}, epoch, now_ms));
+  }
+
+  __attribute__((noinline)) BackupEndpoint::BackupReport restore_backup_(RuntimeStorage& state,
+                                                                         const LearningJournalSlotView& slot,
+                                                                         uint32_t epoch, uint64_t now_ms) {
+    using Result = BackupEndpoint::BackupState;
+    const auto current = passive_runtime_dataset(state.learner);
+    const auto& context = current.context;
+    const auto& config = state.config;
+    const auto metadata = inspect_learning_journal(slot, context.bytes, context.size, epoch, config.quality);
+    if (metadata.status != LearningJournalStatus::OK || !learning_backup_installation_matches(slot, metadata, context))
+      return {Result::REFUSED};
+    const LearningJournalRecords backup{slot, metadata.context_size, metadata.record_count};
+    if (backup.has_daily_checkpoint()) return {Result::REFUSED};
+    esphome::openquatt_common::PsramObjectArray<LearningBackupMerge, 1> merge;
+    if (!merge.allocate()) return {Result::REFUSED};
+    const auto& daily = state.learner.batch_accumulator;
+    if (!merge[0].prepare(current, backup, epoch, daily.active ? daily.start_epoch_s : 0)) return {Result::REFUSED};
+    ThermalModelState imported_thermal;
+    uint32_t imported_epoch = 0;
+    const bool take_thermal = !state.learner.thermal_state.accepted_samples &&
+                              backup.restore_thermal(imported_thermal, config.thermal_model, now_ms,
+                                                     context.context_revision, imported_epoch);
+    auto& merged = merge[0];
+    if (merged.added || take_thermal) {
+      if (daily.active && !valid_daily_checkpoint(daily, config.quality)) return {Result::REFUSED};
+      const auto* thermal = take_thermal ? &imported_thermal : &state.learner.thermal_state;
+      if (!state.journal.save(
+              {merged.records, merged.count, context}, config.quality, epoch, now_ms,
+              state.learner.diagnostics.accepted_batch_records,
+              [&state](size_t slot) { return erase_slot_(state.partition, slot); },
+              [&state](size_t slot, const uint8_t* data, size_t size) {
+                return esp_partition_write(state.partition, slot_offset_(slot), data, size) == ESP_OK;
+              },
+              [&state](size_t slot, uint8_t* data, size_t size) {
+                return read_slot_(state.partition, slot, data, size);
+              },
+              thermal, take_thermal ? imported_epoch : state.thermal_epoch, &daily, true))
+        return {Result::UNCERTAIN, 0, merged.existing, merged.skipped};
+      std::copy_n(merged.records, merged.count, state.learner.records);
+      state.learner.record_count = merged.count;
+      state.learner.restored_records = merged.count > 0;
+      if (take_thermal) {
+        state.learner.thermal_state = imported_thermal;
+        state.learner.diagnostics.accepted_thermal_intervals = imported_thermal.accepted_samples;
+        state.thermal_epoch = imported_epoch;
+      }
+      refresh_passive_evaluation(state.learner, config);
+      invalidate_shadow_(oq_power_house::ShadowDemandReason::INACTIVE);
+    }
+    return {Result::STORED, merged.added, merged.existing, merged.skipped, take_thermal};
+  }
+
   bool save_checkpoint_(RuntimeStorage& state, uint32_t epoch, uint64_t now_ms, bool force) {
     if (state.learner.batch_accumulator.active &&
         !valid_daily_checkpoint(state.learner.batch_accumulator, state.config.quality))
@@ -968,6 +1038,8 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     state.partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "openquatt_data");
     state.journal.setup(state.partition != nullptr &&
                         OpenQuattFlashLayout::HOUSE_LEARNING_END_OFFSET <= state.partition->size);
+    state.journal.probe_empty(
+        [&state](size_t slot, uint8_t* data, size_t size) { return read_slot_(state.partition, slot, data, size); });
     // Source choices use the normal selected-sensor refresh. Do not clear their
     // live caches between a select event and that refresh: it would invent a gap.
     watch_measurement_select_(id(hp_generation));
@@ -1666,6 +1738,26 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     publish_status_(state, enabled, epoch, manual_line_restorable_(),
                     manual_line_proposal_(state.summary.batch, manual_settings_().cold_c));
     publish_export_(state, enabled, epoch);
+    publish_backup_(state, epoch);
+  }
+
+  static void publish_backup_(RuntimeStorage& state, uint32_t epoch) {
+    auto& endpoint = id(oq_ph_learning_status_endpoint);
+    auto* bytes = reinterpret_cast<uint8_t*>(state.json);
+    size_t size = 0;
+    const auto* thermal = state.learner.thermal_state.accepted_samples ? &state.learner.thermal_state : nullptr;
+    const bool unresolved_flash = state.journal.active_slot < 0 && !state.journal.known_empty;
+    if (state.reset_requested || state.measurement_context_changed || !state.learner.initialized ||
+        state.learner.blocked || !state.journal.loaded || !state.journal.available || unresolved_flash) {
+      const bool empty = state.journal.available && state.journal.known_empty && !state.reset_requested &&
+                         !state.measurement_context_changed && !state.learner.record_count && !thermal;
+      endpoint.publish_backup(nullptr, 0, empty);
+      return;
+    }
+    if (encode_learning_journal(passive_runtime_dataset(state.learner), state.config.quality, 1, epoch, bytes,
+                                sizeof(state.json), size, thermal, state.thermal_epoch) != LearningJournalStatus::OK ||
+        !endpoint.publish_backup(bytes, size))
+      endpoint.publish_backup(nullptr, 0);
   }
 
   static void publish_export_(RuntimeStorage& state, bool enabled, uint32_t epoch) {

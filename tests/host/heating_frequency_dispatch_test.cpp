@@ -20,7 +20,7 @@ struct GenerationSelect {
   std::string current_option() const { return "V1"; }
 } hp_generation;
 #define id(value) value
-#include "includes/performance/hp_perf_frequency.h"
+#include "includes/performance/oq_water_performance.h"
 #undef id
 
 namespace {
@@ -84,13 +84,18 @@ void test_fixture_chain() {
   for (const auto& table : tables) {
     const auto frequency = context(table, table);
     const int maximum = frequency.automatic_level_limit(true, 2);
-    assert(maximum == (table.variant == oq_odu::Variant::V2_NEW_MODEL ? 17 : 10));
+    assert(maximum == (table.variant == oq_odu::Variant::V2_NEW_MODEL ? 20 : 10));
     for (int level = 1; level <= maximum; ++level) {
       DispatchInput input;
       input.performance_valid = true;
       for (float ambient : {-15.0f, -7.0f, 0.0f, 2.0f, 7.0f, 12.0f}) {
         input.hp1 = modeled_hp(frequency, true, level, 35, ambient);
         if (input.hp1.levels[level].thermal_valid) break;
+      }
+      // The highest V2-new entries are only covered at colder supply points.
+      for (float ambient : {-15.0f, -7.0f, 0.0f, 2.0f, 7.0f, 12.0f}) {
+        if (input.hp1.levels[level].thermal_valid) break;
+        input.hp1 = modeled_hp(frequency, true, level, 30, ambient);
       }
       assert(input.hp1.levels[level].thermal_valid);
       input.requested_w = input.hp1.levels[level].thermal_w;
@@ -103,7 +108,7 @@ void test_fixture_chain() {
       assert(command.physical_level == level && command.control_level == level);
       assert(oq_thermal_actuator::valid_level_command(command.control_level, command.physical_level));
       assert(frequency.automatic_frequency_hz(true, 2, command.physical_level) == table.heating.hz[level]);
-      assert(table.heating.hz[level] <= 90);
+      assert(table.heating.hz[level] <= (table.variant == oq_odu::Variant::V2_NEW_MODEL ? 110 : 90));
     }
   }
 }
@@ -123,8 +128,10 @@ void test_extra_points_and_limits() {
     assert(decide_dispatch(input, limits(), {}).hp1_level == level);
   }
   for (int level : {18, 19, 20}) {
-    assert(!oq_perf::predict_candidate(frequency, table.variant, true, level, 7, 35).usable_for_running_optimization());
-    assert(oq_odu::resolve_automatic_level(false, table, 2, level).physical_level == 0);
+    assert(frequency.automatic_level_limit(true, 2) == 20);
+    assert(oq_odu::resolve_automatic_level(false, table, 2, level).physical_level == level);
+    // Above 90 Hz the map only covers colder operating points.
+    assert(oq_perf::predict_candidate(frequency, table.variant, true, level, -7, 30).usable_for_running_optimization());
   }
   frequency.cap_hz = 40;
   frequency.hp1_excluded = {30, 36};
@@ -177,6 +184,73 @@ void test_future_v1_and_asymmetric_duo() {
   assert(suspect.hp1_level == 7 && suspect.hp2_level == 0);
 }
 
+void test_high_frequency_warm_temperature_limitation() {
+  const auto table = snapshot(oq_test::v2_new_amh6::EEPROM_WORDS, oq_odu::Variant::V2_NEW_MODEL);
+  auto frequency = context(table, table);
+  // Level 20 is the highest for V2 new.
+  int level = 20;
+  // Above 90 Hz the map only covers colder operating points.
+  // We verify that at a warm ambient temperature (e.g. 7.0), it is no longer usable.
+  assert(!oq_perf::predict_candidate(frequency, table.variant, true, level, 7.0f, 35.0f)
+              .usable_for_running_optimization());
+}
+
+void test_high_frequency_downshift_after_duo_arbitration() {
+  const auto hp1 = snapshot(oq_test::v2_old_amh6::EEPROM_WORDS, oq_odu::Variant::V2_OLD_MODEL);
+  const auto hp2 = snapshot(oq_test::v2_new_amh6::EEPROM_WORDS, oq_odu::Variant::V2_NEW_MODEL);
+  auto frequency = context(hp1, hp2);
+  const std::array<int, 2> previous{10, 20};
+  const std::array<int, 2> requested{10, 18};
+  const auto apply = [&](uint32_t now, float inlet, const std::array<int, 2>& request, uint32_t hp1_changed = 100,
+                         uint32_t hp2_changed = 100) {
+    std::array<int, 2> command{frequency.limit_heating_slew(true, request[0], previous[0], now, hp1_changed, 30, 30),
+                               frequency.limit_heating_slew(false, request[1], previous[1], now, hp2_changed, 30, 30)};
+    oq_request::limit_duo_to_one_change(command[0], command[1], previous[0], previous[1], true);
+    return oq_frequency_runtime::correct_heating_downshift(frequency, previous, request, command, command, [&] {
+      return oq_water_performance::CandidateModel(frequency, -7, inlet, 870.144f, {NAN, NAN}, true, false);
+    });
+  };
+  assert(apply(101, 24, requested) == requested);  // F20 would be held.
+  assert(apply(130, 24, requested) == requested);  // F19 would be the next step.
+  assert(apply(101, 20, requested) == previous);   // Valid F20 keeps the normal hold.
+  assert((apply(130, 20, requested) == std::array<int, 2>{10, 19}));
+  assert(apply(101, NAN, requested) == previous);  // Missing data cannot authorize a bypass.
+  const std::array<int, 2> both_lower{8, 18};
+  // Both single reductions are usable here; the high-frequency HP2 must go first.
+  assert((apply(101, 22, both_lower) == std::array<int, 2>{10, 18}));
+  // HP1 can already move to F9; defer it while HP2 alone restores a valid pair.
+  assert((apply(131, 24, both_lower, 100, 130) == std::array<int, 2>{10, 18}));
+  assert(apply(101, 39, both_lower) == both_lower);  // Only the two reductions together give a valid pair.
+  frequency.hp1_excluded = {90, 90};
+  assert((apply(131, 24, both_lower, 100, 130) == std::array<int, 2>{9, 18}));
+  frequency.hp1_excluded = {};
+
+  // An admitted F1 from the minimum-runtime guard survives even with stale applied-level bookkeeping.
+  const auto v1 = snapshot(oq_test::v1::EEPROM_WORDS, oq_odu::Variant::V1);
+  const auto mixed = context(v1, hp2);
+  const auto model = [&] { return oq_water_performance::CandidateModel(mixed, -7, NAN, NAN, {35, 36}, false, false); };
+  const auto retained_peer =
+      oq_frequency_runtime::correct_heating_downshift(mixed, {0, 20}, {0, 18}, {0, 20}, {1, 20}, model);
+  assert((retained_peer == std::array<int, 2>{1, 18}));
+  const auto stopped_peer =
+      oq_frequency_runtime::correct_heating_downshift(mixed, {10, 20}, {0, 18}, {0, 20}, {0, 20}, model);
+  assert((stopped_peer == std::array<int, 2>{0, 18}));
+
+  frequency.hp2_excluded = {95, 95};
+  assert(apply(101, 24, requested) == previous);
+}
+
+void test_downshift_through_invalid_legacy_ceiling_step() {
+  const auto extended = snapshot(oq_test::v2_new_amh6::EEPROM_WORDS, oq_odu::Variant::V2_NEW_MODEL);
+  const auto frequency = context(extended, extended);
+  const std::array<int, 2> previous{18, 0}, requested{15, 0}, command{17, 0};
+  assert(frequency.limit_heating_slew(true, requested[0], previous[0], 131, 100, 30, 30) == command[0]);
+  const oq_water_performance::CandidateModel model(frequency, 0, 15, 870.144f, {NAN, NAN}, true, false);
+  assert(!model.pair(17, 0).valid() && model.pair(15, 0).valid());
+  assert(oq_frequency_runtime::correct_heating_downshift(frequency, previous, requested, command, command,
+                                                         [&] { return model; }) == requested);
+}
+
 void test_high_stand_guards() {
   using namespace oq_thermal_actuator;
   assert(!may_retain_command(0, false) && may_retain_command(17, false) && !may_retain_command(17, true));
@@ -222,4 +296,7 @@ int main() {
   test_future_v1_and_asymmetric_duo();
   test_high_stand_guards();
   test_allowed_entry_slew_and_suspect_filter();
+  test_high_frequency_warm_temperature_limitation();
+  test_high_frequency_downshift_after_duo_arbitration();
+  test_downshift_through_invalid_legacy_ceiling_step();
 }
