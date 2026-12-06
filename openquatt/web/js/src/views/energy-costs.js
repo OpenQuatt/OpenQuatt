@@ -51,48 +51,73 @@ function euros(value) {
   });
 }
 
-function renderCostChart(rows) {
-  if (rows.length < 2) return "";
-  const height = 140;
-  const width = 720;
-  const step = (width - 72) / rows.length;
-  const values = rows.map(({ electricity, gas }) => [electricity || 0, gas || 0]);
-  const max = Math.max(0, ...values.map((pair) => pair.reduce((a, x) => a + Math.max(x, 0), 0)));
-  const min = Math.min(0, ...values.map((pair) => pair.reduce((a, x) => a + Math.min(x, 0), 0)));
-  const y = (v) => 12 + (max - v) / Math.max(0.01, max - min) * (height - 42);
-  const bars = rows.map(({ label, electricity, gas }, i) => {
-    let high = 0;
-    let low = 0;
-    const x = 56 + i * step + step / 6;
-    const segments = values[i].map((amount, j) => {
+export function renderCostChart(records, model, view) {
+  if (!records.some(record => Number.isFinite(record.electricity) || Number.isFinite(record.gas))) {
+    return `<div class="oq-energy-history-empty"><span>${escapeHtml(t("costs.noBookedCosts"))}</span></div>`;
+  }
+  const amounts = records.map(record => [record.electricity ?? 0, record.gas ?? 0]);
+  const low = Math.min(0, ...amounts.map(([power, gas]) => Math.min(0, power) + Math.min(0, gas)));
+  const high = Math.max(0.01, ...amounts.map(([power, gas]) => Math.max(0, power) + Math.max(0, gas)));
+  const y = amount => (model.top + (high - amount) / (high - low) * model.plotHeight).toFixed(1);
+  const yZero = Number(y(0));
+  const tickLabelFits = amount => amount === 0 || Math.abs(Number(y(amount)) - yZero) >= 16;
+  const ticks = [...new Set([high, high / 2, 0, low])].map(amount => {
+    const show = tickLabelFits(amount) && (amount !== high / 2 || Number(y(amount)) - Number(y(high)) >= 16);
+    return { amount, label: show ? formatNumber(amount, { maximumFractionDigits: 2 }) : "" };
+  });
+  const labelX = model.left - 10;
+  // Allow up to 11 SVG units per formatted character at the 14.5 px axis font.
+  const gutter = Math.max(0, Math.max(...ticks.map(tick => tick.label.length)) * 11 + 8 - labelX);
+  const width = model.width + gutter;
+  const bars = records.map((record, index) => {
+    const center = model.left + model.barSlot * (index + .5);
+    const left = (center - model.barWidth / 2).toFixed(1);
+    let positive = 0, negative = 0;
+    const stack = amounts[index].map((amount, part) => {
       if (!amount) return "";
-      const start = amount < 0 ? low : high;
-      if (amount < 0) low += amount; else high += amount;
-      return `<rect x="${x}" y="${Math.min(y(start), y(start + amount))}" width="${step * 2 / 3}" height="${Math.abs(y(start) - y(start + amount))}" class="oq-energy-history-bar oq-energy-history-bar--${j ? "boiler" : "input"}"/>`;
+      const start = amount > 0 ? positive : negative;
+      const end = start + amount;
+      if (amount > 0) positive = end;
+      else negative = end;
+      const tone = part ? "oq-energy-history-bar--boiler" : "oq-energy-history-bar--input";
+      return `<rect x="${left}" y="${y(Math.max(start, end))}" width="${model.barWidth.toFixed(1)}"
+        height="${Math.abs(Number(y(start)) - Number(y(end))).toFixed(1)}" class="oq-energy-history-bar ${tone}"/>`;
     }).join("");
-    const description = `${label}: ${t("costs.electricityCosts")} ${euros(electricity)}, ${t("costs.gasCosts")} ${euros(gas)}`;
-    const tick = i % Math.ceil(rows.length / 12) === 0;
-    return `<g tabindex="0" role="img" aria-label="${escapeHtml(description)}"><title>${escapeHtml(description)}</title>${segments}</g>
-      ${tick ? `<text x="${x + step / 3}" y="${height - 10}" text-anchor="middle" class="oq-energy-history-axis-label">${escapeHtml(label)}</text>` : ""}`;
+    const label = record.label || "";
+    const detail = [record.tooltipLabel || label, `${t("costs.electricityCosts")} ${euros(record.electricity)}`];
+    if (Number.isFinite(record.gas)) {
+      const gas = Number.isFinite(record.gas) ? euros(record.gas) : "–";
+      detail.push(`${t("costs.gasCosts")} ${gas}`);
+    }
+    if (record.gap) detail.push(t("costs.coverage"));
+    const tooltip = escapeHtml(detail.join("\n"));
+    const showLabel = records.length <= 12 || index === 0 || index === records.length - 1 || index % 3 === 0;
+    return `<g class="oq-energy-history-bar-group" data-oq-energy-history-cost data-oq-energy-history-tip="${tooltip}"
+      role="img" aria-label="${escapeHtml(detail.join(". "))}" tabindex="0">
+      <title>${tooltip}</title><rect x="${left}" y="${model.top}" width="${model.barWidth.toFixed(1)}"
+        height="${model.plotHeight}" class="oq-energy-history-hit"/>${stack}
+      </g>${showLabel ? `<text x="${center.toFixed(1)}" y="${model.height - 18}" text-anchor="middle"
+        class="oq-energy-history-axis-label">${escapeHtml(label)}</text>` : ""}`;
   }).join("");
-  const ticks = [...new Set([max, max / 2, 0, min])].map((amount) =>
-    `<line x1="52" x2="${width - 12}" y1="${y(amount)}" y2="${y(amount)}" class="oq-energy-history-grid-line"/>
-     <text x="46" y="${y(amount)}" text-anchor="end" dominant-baseline="middle" class="oq-energy-history-axis-label">${escapeHtml(formatNumber(amount, { notation: "compact", maximumFractionDigits: 2 }))}</text>`).join("");
-  return `<svg class="oq-energy-history-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(t("costs.title"))}">
-    <text x="8" y="12" class="oq-energy-history-axis-label">€</text>${ticks}${bars}</svg>`;
+  return `<svg class="oq-energy-history-chart oq-energy-history-chart--${escapeHtml(view)}"
+      viewBox="${-gutter} 0 ${width} ${model.height}" role="img" aria-label="${escapeHtml(t("costs.chartTitle"))}">
+    <rect x="${-gutter}" width="${width}" height="${model.height}" rx="18" class="oq-energy-history-chart-bg"/>
+    <text x="${model.left}" y="18" class="oq-energy-history-axis-unit">€</text>
+    ${ticks.map(({ amount, label }) => `<line x1="${model.left}" y1="${y(amount)}" x2="${model.width - model.right}" y2="${y(amount)}"
+      class="oq-energy-history-grid-line${amount === 0 ? " oq-energy-history-grid-line--zero" : ""}"/>${label ? `<text x="${labelX}" y="${y(amount)}"
+      text-anchor="end" dominant-baseline="middle" class="oq-energy-history-axis-label">${escapeHtml(label)}</text>` : ""}`).join("")}
+    ${bars}</svg>`;
 }
 
-export function renderEnergyCosts(summary, buckets = []) {
+export function renderEnergyCosts(summary) {
   if (!summary) return "";
   const { electricity, gas, gasM3, gap } = summary;
   const total = electricity === null && gas === null ? null : (electricity || 0) + (gas || 0);
   const gasNote = gasM3 === null ? "" : `≈ ${formatNumber(gasM3, { maximumFractionDigits: 2 })} m³ gas`;
-  return `<div class="oq-energy-history-chart-head"><h4>${escapeHtml(t("costs.title"))}</h4></div>
-    <div class="oq-energy-history-stats oq-energy-history-stats--three">
+  return `<div class="oq-energy-history-stats oq-energy-history-stats--three">
       ${renderStatCard({ label: t("costs.electricityCosts"), value: euros(electricity) })}
       ${renderStatCard({ label: t("costs.gasCosts"), value: euros(gas), note: gasNote })}
       ${renderStatCard({ label: t("costs.totalCosts"), value: euros(total) })}
     </div>
-    ${gap ? `<p>${escapeHtml(t("costs.coverage"))}</p>` : ""}
-    ${renderCostChart(buckets)}`;
+    ${gap ? `<p>${escapeHtml(t("costs.coverage"))}</p>` : ""}`;
 }

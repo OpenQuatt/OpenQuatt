@@ -36,6 +36,8 @@ Kies onder **Installatie → Aanvullende warmtebron** of je ketel op gas of elek
 
 **Resultaten** toont stroom, gas en het totaal van de geregistreerde kosten. Een streepje betekent dat er voor die bron geen bedrag bekend is. De energie-export neemt geregistreerde bedragen en het bekende ongeprijsde verbruik mee. Bewaar zo'n export vóór een terugrol: oudere firmware kan de energiedata lezen, maar registreert en exporteert geen kosten.
 
+Kies bovenaan **Resultaten → Energiehistorie** tussen **kWh** en **€**. De kostenweergave toont de geboekte bedragen en stapelt stroom en gas per periode. Bij **Dag** zie je het dagbedrag, geen geschatte uurkosten.
+
 ## Energie
 
 `Energie` geeft inzicht in vermogen en rendement. Gebruik dit vooral om richting te krijgen, niet als gecertificeerde energiemeter.

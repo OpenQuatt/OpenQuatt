@@ -750,6 +750,10 @@ export default {
   },
   costs: {
     title: "Rates and costs",
+    historyUnit: "Energy history display",
+    chartTitle: "Historical energy costs in euros",
+    noBookedCosts: "No costs were recorded for this period.",
+    dailyTotalOnly: "Only the daily cost total is stored. Switch to Week to compare daily amounts.",
     fixed: "Fixed rates",
     intro: "Enter rates including taxes and VAT. Costs start accruing when you enable the rate.",
     enableElectricity: "Use electricity rate",

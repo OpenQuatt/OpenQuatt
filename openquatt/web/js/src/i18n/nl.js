@@ -751,6 +751,10 @@ export default {
   },
   costs: {
     title: "Tarieven en kosten",
+    historyUnit: "Weergave energiehistorie",
+    chartTitle: "Historische energiekosten in euro’s",
+    noBookedCosts: "Er zijn geen geboekte kosten voor deze periode.",
+    dailyTotalOnly: "Voor deze dag zijn alleen de totale kosten opgeslagen. Bekijk Week om de dagbedragen te vergelijken.",
     fixed: "Vaste tarieven",
     intro: "Vul het tarief inclusief belastingen en btw in. Kosten starten zodra je het tarief inschakelt.",
     enableElectricity: "Stroomtarief gebruiken",
