@@ -520,6 +520,9 @@ class Runtime {
     int level = std::max(0, std::min(maximum, requested));
     requested = level;
     const int previous = this->previous_applied_(is_hp1);
+    // During the handover, only retain or reduce an already applied level.
+    const bool post_dhw = isfinite(id(oq_post_dhw_hp_water_c));
+    if (post_dhw) requested = level = std::min(level, std::max(0, previous));
     const bool permitted = oq_hp_operation::allows(hp_index);
     if (!permitted) level = 0;
     if (oq_boot_resume_runtime::ota_hold(is_hp1)) return previous;
@@ -735,10 +738,9 @@ class Runtime {
     const bool use_frequency_policy = !cycle.manual_service_active;
     if (applied > 0 && use_frequency_policy) {
       cap_hz = cycle.frequency.cap_hz;
-      // A policy fallback may not undo bounded continuation's no-increase
-      // verdict when the incident manager has withdrawn the HP's availability.
+      // A frequency fallback must respect the post-DHW, peer-stop and incident limits.
       const int policy_maximum =
-          incident.available_for_start && !cap_to_previous ? MAX_LEVEL : std::min(MAX_LEVEL, previous);
+          incident.available_for_start && !post_dhw && !cap_to_previous ? MAX_LEVEL : std::min(MAX_LEVEL, previous);
       applied = cycle.frequency.pick_allowed_level(is_hp1, expected_mode, applied, 1, policy_maximum);
     }
 
