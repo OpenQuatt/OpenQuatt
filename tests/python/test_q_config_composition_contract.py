@@ -58,6 +58,7 @@ class QConfigCompositionContractTest(unittest.TestCase):
                     str(action.get("script.execute", {}).get("id")) == "oq_update_dynamic_tariffs"
                     for action in startup_actions
                 ), 1, "The merged configuration must apply restored tariffs after component setup")
+                self.assertIn("openquatt_duo_build", config, "Q main.cpp needs its Xtensa literal pools nearby")
                 archive = config["openquatt_measurement_archive"]
                 self.assertEqual(str(archive["id"]), "oq_measurement_archive_store")
                 self.assertEqual(archive["enabled_switch"]["name"], "Measurement Archive enabled")
