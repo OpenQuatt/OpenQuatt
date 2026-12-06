@@ -94,7 +94,8 @@ class PriceWindow {
   void reset(uint32_t now, int32_t price) {
     this->last_ms_ = this->start_ms_ = now;
     this->price_ = price;
-    this->span_ = {};
+    this->price_ms_ = 0;
+    this->priced_ms_ = 0;
   }
 
   void change(uint32_t now, int32_t price) {
@@ -106,7 +107,7 @@ class PriceWindow {
 
   PriceSpan take(uint32_t now) {
     this->advance_(now);
-    const auto span = this->span_;
+    const PriceSpan span{this->price_ms_, this->priced_ms_, now - this->start_ms_};
     this->reset(now, this->price_);
     return span;
   }
@@ -115,20 +116,21 @@ class PriceWindow {
   void advance_(uint32_t now) {
     const uint32_t elapsed_ms = now - this->start_ms_;
     if (elapsed_ms > MAX_SAMPLE_MS) {
-      this->span_ = {};
+      this->price_ms_ = 0;
+      this->priced_ms_ = 0;
     } else if (this->price_ >= -MAX_PRICE && this->price_ <= MAX_PRICE) {
       const uint32_t duration = now - this->last_ms_;
-      this->span_.priced_ms += duration;
-      this->span_.price_ms += static_cast<int64_t>(this->price_) * duration;
+      this->priced_ms_ += duration;
+      this->price_ms_ += static_cast<int64_t>(this->price_) * duration;
     }
-    this->span_.elapsed_ms = elapsed_ms;
     this->last_ms_ = now;
   }
 
+  int64_t price_ms_{};
+  uint32_t priced_ms_{};
   int32_t price_{NO_PRICE};
   uint32_t start_ms_{};
   uint32_t last_ms_{};
-  PriceSpan span_{};
 };
 
 enum class Auxiliary : uint8_t { NONE, GAS, ELECTRIC };
