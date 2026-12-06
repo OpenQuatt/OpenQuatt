@@ -206,10 +206,10 @@ class Meter {
     const auto prior_electric = this->prior_electricity_;
     const auto prior_heat = this->prior_heat_;
     if (new_day) {
-      // The first coherent counter that followed a witnessed midnight reset
-      // is today's total. The first after boot is only a baseline, never billed.
-      if (sampled && !this->electricity_invalid_ && electricity != UNKNOWN_QUANTITY) {
-        this->day.add(electricity, known_time ? electric_price : unpriced);
+      // The first counter after boot is known, but must never be retroactively
+      // billed. Only the compressor input is identified for that earlier period.
+      if (!this->electricity_invalid_ && electricity != UNKNOWN_QUANTITY) {
+        this->day.add(electricity, sampled && known_time ? electric_price : unpriced);
       } else if (electricity != 0U) {
         this->day.flags |= ELECTRICITY_GAP;
       }

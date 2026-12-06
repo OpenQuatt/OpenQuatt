@@ -63,6 +63,16 @@ int main() {
   assert(split.unpriced_electricity == 200);
   assert(split.electricity_pico == 60'000'000LL);
 
+  // First valid sample after enabling costs midday: keep known compressor input
+  // available for backfill, but do not assume the previous auxiliary fuel.
+  Meter midday;
+  midday.configure(9000, price_micros(0.30), price_micros(1), Auxiliary::GAS);
+  midday.capture(20261205, 10000, 100, 8'000'000, 8'790'000);
+  assert(midday.day.unpriced_electricity == 8'000'000 && midday.day.electricity_pico == 0);
+  assert(midday.day.gas == 0 && (midday.day.flags & GAS_GAP) != 0U);
+  midday.capture(20261205, 20000, 110, 20'000'000, 8'790'000);
+  assert(midday.day.unpriced_electricity == 8'000'000 && midday.day.electricity_pico == 3'600'000'000'000LL);
+
   Meter meter;
   meter.configure(9000, NO_PRICE, price_micros(1), Auxiliary::GAS);
   meter.capture(20261205, 10000, 100, 0, 0);
