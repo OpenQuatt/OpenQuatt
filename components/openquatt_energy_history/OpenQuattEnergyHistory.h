@@ -195,13 +195,15 @@ class OpenQuattEnergyHistory : public Component {
     uint32_t last_tariff_poll_ms;
 #endif
     CostCheckpoint cost_checkpoint;
+    uint32_t day_close_failed_ms{}, day_close_retry_date{}, cost_checkpoint_ms{};
+    uint8_t day_close_failures{};
   };
 
   static constexpr size_t EXTERNAL_STATE_BYTES =
       sizeof(PendingSample) * PENDING_SAMPLE_CAPACITY + sizeof(EnergyHistoryHourDayRecord) +
       (sizeof(EnergyHistoryHourRecord) * HOURLY_SLOT_COUNT) + (sizeof(EnergyHistoryValues) * 24U * 2U) +
       (DATE_BITMAP_BYTES * 4U) + (sizeof(uint32_t) * EXPORT_HOUR_DATE_COUNT * 2U) + sizeof(CostCheckpoint) +
-      sizeof(PendingSample)
+      sizeof(PendingSample) + sizeof(uint32_t) * 3U + sizeof(uint8_t)
 #ifdef USE_OPENQUATT_WEATHER
       + sizeof(costs::energyzero::Runtime) + sizeof(uint32_t)
 #endif
@@ -318,10 +320,6 @@ class OpenQuattEnergyHistory : public Component {
   costs::Meter cost_meter_{};
   EnergyHistoryValues checkpoint_offset_{};
   uint32_t checkpoint_offset_date_{};
-  uint32_t day_close_failed_ms_{0};
-  uint32_t day_close_retry_date_{0};
-  uint8_t day_close_failures_{0};
-  uint32_t cost_checkpoint_ms_{};
   bool restore_costs_pending_{true};
   costs::DayCosts current_costs_{};
   bool track_costs_{false};

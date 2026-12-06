@@ -241,6 +241,8 @@ class OpenQuattEnergyHistory {
 
   struct State {
     CostCheckpoint cost_checkpoint{};
+    uint32_t day_close_failed_ms{}, day_close_retry_date{}, cost_checkpoint_ms{};
+    uint8_t day_close_failures{};
     PendingSample last_cost_sample{};
     uint8_t stored_cost_day_bitmap[DATE_BITMAP_BYTES]{};
     PendingSample pending_samples[PENDING_SAMPLE_CAPACITY]{};
@@ -284,9 +286,7 @@ class OpenQuattEnergyHistory {
   EnergyHistoryValues checkpoint_offset_{};
   costs::Meter cost_meter_{};
   costs::DayCosts current_costs_{};
-  uint32_t checkpoint_offset_date_{0}, cost_checkpoint_ms_{0}, day_close_failed_ms_{0};
-  uint32_t day_close_retry_date_{0};
-  uint8_t day_close_failures_{0};
+  uint32_t checkpoint_offset_date_{0};
   bool current_costs_tracked_{false}, restore_costs_pending_{false}, track_costs_{false};
   bool has_last_hour_sample_{false};
   bool mark_boot_recovery_{true};
@@ -846,7 +846,7 @@ int main() {
     assert(nvs_failure == (protected_checkpoint == old_checkpoint));
     assert(history.active_date_key_ == day && history.pending_sample_count_ == 1);
     history.loop();  // Cooldown: a busy main loop must not exhaust the budget.
-    assert(history.day_close_failures_ == 1 && cost_checkpoint_blob == protected_checkpoint);
+    assert(history.state.day_close_failures == 1 && cost_checkpoint_blob == protected_checkpoint);
     monotonic_ms += 5000U;
     history.loop();
     assert(history.active_date_key_ == day && cost_checkpoint_blob == protected_checkpoint);

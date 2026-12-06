@@ -872,7 +872,7 @@ bool OpenQuattEnergyHistory::checkpoint_costs_(const PendingSample& sample, bool
   if (!sample.track_costs) return true;
   const uint32_t now_ms = millis();
   auto& last = this->state_()->cost_checkpoint;
-  if (!force && now_ms - this->cost_checkpoint_ms_ < COST_CHECKPOINT_MS) return true;
+  if (!force && now_ms - this->state_()->cost_checkpoint_ms < COST_CHECKPOINT_MS) return true;
   const uint32_t before = static_cast<uint32_t>(this->current_time_ms_() / 1000ULL);
   CostCheckpoint checkpoint{costs::pack(sample.daily_costs, 0U, 0U, sample.date_key),
                             sample.values,
@@ -881,7 +881,7 @@ bool OpenQuattEnergyHistory::checkpoint_costs_(const PendingSample& sample, bool
                             sample.raw_electricity,
                             0U};
   checkpoint.checksum = fnv1a_hash_(reinterpret_cast<const uint8_t*>(&checkpoint), offsetof(CostCheckpoint, checksum));
-  this->cost_checkpoint_ms_ = now_ms;
+  this->state_()->cost_checkpoint_ms = now_ms;
   if (checkpoint.costs.checksum == last.costs.checksum &&
       std::memcmp(&checkpoint.values, &last.values, sizeof(checkpoint.values)) == 0 &&
       std::memcmp(&checkpoint.raw_values, &last.raw_values, sizeof(checkpoint.raw_values)) == 0 &&
@@ -1783,14 +1783,14 @@ bool OpenQuattEnergyHistory::apply_sample_locked_(const PendingSample& sample) {
   const uint8_t hour = sample.hour;
   const auto& values = sample.values;
   const auto& checkpoint = this->state_()->cost_checkpoint;
-  if (this->day_close_retry_date_ != date_key) {
-    this->day_close_retry_date_ = date_key;
-    this->day_close_failures_ = 0;
+  if (this->state_()->day_close_retry_date != date_key) {
+    this->state_()->day_close_retry_date = date_key;
+    this->state_()->day_close_failures = 0;
   }
-  if (this->day_close_failures_ != 0 && millis() - this->day_close_failed_ms_ < 5000U) return false;
+  if (this->state_()->day_close_failures != 0 && millis() - this->state_()->day_close_failed_ms < 5000U) return false;
   const auto retry_close = [this](uint32_t closing_date) {
-    if (++this->day_close_failures_ < 3U) {
-      this->day_close_failed_ms_ = millis();
+    if (++this->state_()->day_close_failures < 3U) {
+      this->state_()->day_close_failed_ms = millis();
       return true;
     }
     ESP_LOGW(TAG, "Leaving energy history available without new cost data for day %u after repeated writes failed",
@@ -1857,7 +1857,7 @@ bool OpenQuattEnergyHistory::apply_sample_locked_(const PendingSample& sample) {
     }
     this->write_hour_day_record_(this->active_date_key_, false);
   }
-  this->day_close_failures_ = 0;
+  this->state_()->day_close_failures = 0;
   const bool starts_new_day_or_boot = !this->has_last_hour_sample_ || this->last_hour_sample_date_key_ != date_key;
   if (starts_new_day_or_boot) {
     this->restore_current_day_hours_(date_key, hour, values, this->mark_boot_recovery_);
