@@ -1,3 +1,4 @@
+import { renderTariffChartContainer, renderTariffPrices } from "./electricity-tariff-chart.js";
 import { hasEntity } from "../core/app-shared.js";
 import { escapeHtml } from "../core/html.js";
 import { t } from "../i18n/index.js";
@@ -11,6 +12,21 @@ export function renderSettingsTariffsSection() {
     renderSettingsSwitchField("fixedGasEnabled", t("costs.enableGas"), ""),
     renderSettingsNumberField("gasFixedTariff", t("costs.gas"), ""),
   ].join("");
-  return renderSettingsSection(t("costs.title"), t("costs.fixed"), t("costs.intro"),
-    `<div class="oq-settings-grid">${form}</div><a href="/?view=results">${escapeHtml(t("costs.results"))}</a>`);
+  const dynamic = hasEntity("dynamicElectricityEnabled") ? [
+    renderSettingsSwitchField("dynamicElectricityEnabled", t("costs.enableDynamicElectricity"), ""),
+    renderSettingsNumberField("electricityPurchaseFee", t("costs.electricityFee"), ""),
+    renderSettingsSwitchField("dynamicGasEnabled", t("costs.enableDynamicGas"), ""),
+    renderSettingsNumberField("gasPurchaseFee", t("costs.gasFee"), ""),
+  ].join("") : "";
+  const prices = dynamic ? renderTariffPrices() : null;
+  const results = `<a href="/?view=results">${escapeHtml(t("costs.results"))}</a>`;
+  const fixedSection = renderSettingsSection(t("costs.title"), t("costs.fixed"), t("costs.intro"),
+    `<div class="oq-settings-grid">${form}</div>${dynamic ? "" : results}`);
+  return fixedSection + (dynamic ? renderSettingsSection(t("costs.title"), t("costs.dynamic"), t("costs.dynamicIntro"),
+    `<div class="oq-settings-grid">${dynamic}</div>
+      <div class="oq-tariff-products">
+        <dl class="oq-tariff-price" data-oq-tariff-price="electricity">${prices.electricity}</dl>
+        <dl class="oq-tariff-price" data-oq-tariff-price="gas">${prices.gas}</dl>
+      </div>
+      ${renderTariffChartContainer()}${results}`) : "");
 }

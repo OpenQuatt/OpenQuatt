@@ -30,6 +30,61 @@ struct PriceSpan {
   uint32_t elapsed_ms{};
 };
 
+// A provider publishes bounded, half-open UTC periods in billing units.
+// This is an input to DayCosts, not a second counter or archive.
+struct TariffPeriod {
+  uint32_t starts_at{};
+  uint32_t ends_at{};
+  int32_t price{NO_PRICE};
+};
+
+inline bool valid_tariff_periods(const TariffPeriod* periods, size_t count) {
+  if (count != 0U && periods == nullptr) return false;
+  uint32_t previous_end = 0;
+  for (size_t i = 0; i < count; ++i) {
+    const auto& period = periods[i];
+    if (period.starts_at < previous_end || period.ends_at <= period.starts_at || period.price < -MAX_PRICE ||
+        period.price > MAX_PRICE) {
+      return false;
+    }
+    previous_end = period.ends_at;
+  }
+  return true;
+}
+
+// Call only with periods validated on ingestion. Do not extrapolate into a
+// missing quarter/day, or price an interval whose clock/sample is unusable.
+inline PriceSpan tariff_span(const TariffPeriod* periods, size_t count, uint64_t end_ms, uint32_t elapsed_ms) {
+  PriceSpan span{0, 0, elapsed_ms};
+  if (elapsed_ms == 0U || elapsed_ms > MAX_SAMPLE_MS || end_ms < elapsed_ms) return span;
+  const uint64_t start_ms = end_ms - elapsed_ms;
+  const auto milliseconds = [](uint32_t seconds) { return static_cast<uint64_t>(seconds) * 1000U; };
+  size_t first = 0;
+  for (size_t last = count; first < last;) {
+    const size_t middle = first + (last - first) / 2U;
+    if (milliseconds(periods[middle].ends_at) <= start_ms) {
+      first = middle + 1U;
+    } else {
+      last = middle;
+    }
+  }
+  for (size_t i = first; i < count; ++i) {
+    const auto& period = periods[i];
+    const uint64_t begin = milliseconds(period.starts_at);
+    if (begin >= end_ms) break;
+    const uint64_t end = milliseconds(period.ends_at);
+    const auto overlap = static_cast<uint32_t>((end < end_ms ? end : end_ms) - (begin > start_ms ? begin : start_ms));
+    span.priced_ms += overlap;
+    span.price_ms += static_cast<int64_t>(period.price) * overlap;
+  }
+  return span;
+}
+
+struct TariffSchedule {
+  const TariffPeriod* periods{};
+  size_t count{};
+};
+
 class PriceWindow {
  public:
   void reset(uint32_t now, int32_t price) {
@@ -190,9 +245,20 @@ class Meter {
     this->prior_heat_ = UNKNOWN_QUANTITY;
   }
 
-  void capture(uint32_t sample_date, uint32_t now, uint32_t epoch, uint32_t electricity, uint32_t heat) {
-    const auto electric_price = this->electricity_window_.take(now);
-    const auto gas_price = this->gas_window_.take(now);
+  void capture(uint32_t sample_date, uint32_t now, uint32_t epoch, uint32_t electricity, uint32_t heat,
+               uint64_t utc_ms = 0, const TariffSchedule* electric_schedule = nullptr,
+               const TariffSchedule* gas_schedule = nullptr) {
+    auto electric_price = this->electricity_window_.take(now);
+    auto gas_price = this->gas_window_.take(now);
+    // Null means fixed-rate mode. An empty selected schedule means the rate
+    // is unknown; never fall back to a stale or unrelated fixed rate.
+    const bool schedule_clock_valid = epoch != 0U && utc_ms / 1000U == epoch;
+    const auto scheduled_price = [schedule_clock_valid, utc_ms](const TariffSchedule& forecast, uint32_t elapsed) {
+      return schedule_clock_valid ? tariff_span(forecast.periods, forecast.count, utc_ms, elapsed)
+                                  : PriceSpan{0, 0, elapsed};
+    };
+    if (electric_schedule != nullptr) electric_price = scheduled_price(*electric_schedule, electric_price.elapsed_ms);
+    if (gas_schedule != nullptr) gas_price = scheduled_price(*gas_schedule, gas_price.elapsed_ms);
     const bool new_day = sample_date != this->date;
     const bool sampled = this->date != 0U;
     if (new_day) {

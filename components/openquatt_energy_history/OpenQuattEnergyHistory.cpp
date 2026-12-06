@@ -16,6 +16,10 @@
 #include "lwip/sockets.h"
 #include "nvs.h"
 #include "esphome/core/log.h"
+#ifdef USE_OPENQUATT_WEATHER
+#include <sys/time.h>
+#include "esphome/components/network/util.h"
+#endif
 
 namespace esphome {
 namespace openquatt_energy_history {
@@ -226,9 +230,9 @@ class ChunkedTextWriter {
  public:
   explicit ChunkedTextWriter(httpd_req_t* req) : req_(req) {}
 
-  bool begin_response(const char* content_type, bool download = false) {
+  bool begin_response(const char* content_type, bool download = false, bool buffered = false) {
     // Merge the tiny per-field writes of a JSON download into bounded PSRAM chunks.
-    if (!this->scratch_.allocate_external(download ? kDownloadBufferBytes : kFormatBytes)) {
+    if (!this->scratch_.allocate_external((download || buffered) ? kDownloadBufferBytes : kFormatBytes)) {
       httpd_resp_set_status(this->req_, "503 Service Unavailable");
       httpd_resp_set_type(this->req_, "application/json");
       httpd_resp_set_hdr(this->req_, "Cache-Control", "no-store");
@@ -331,6 +335,13 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
       case Route::HISTORY:
         this->parent_->write_history(*request);
         return;
+      case Route::TARIFFS:
+#ifdef USE_OPENQUATT_WEATHER
+        this->parent_->write_tariff_forecast(*request);
+#else
+        request->send(404);
+#endif
+        return;
       case Route::NOT_FOUND:
         request->send(404);
         return;
@@ -338,7 +349,7 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
   }
 
  protected:
-  enum class Route : uint8_t { NOT_FOUND, IMPORT, EXPORT, HISTORY };
+  enum class Route : uint8_t { NOT_FOUND, IMPORT, EXPORT, HISTORY, TARIFFS };
 
   __attribute__((noinline)) static Route route_(AsyncWebServerRequest* request) {
     char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
@@ -349,6 +360,9 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
     if (url_path_matches(url_buf, "/energy/history/export") && request->method() == HTTP_GET) {
       return Route::EXPORT;
     }
+#ifdef USE_OPENQUATT_WEATHER
+    if (url_path_matches(url_buf, "/energy/tariffs") && request->method() == HTTP_GET) return Route::TARIFFS;
+#endif
     if (url_path_matches(url_buf, "/energy/history") && request->method() == HTTP_GET) {
       return Route::HISTORY;
     }
@@ -422,7 +436,23 @@ void OpenQuattEnergyHistory::setup() {
   web_server_base::global_web_server_base->add_handler(new OpenQuattEnergyHistoryRequestHandler(this));
 }
 
-void OpenQuattEnergyHistory::loop() { this->service_pending_history_(); }
+void OpenQuattEnergyHistory::loop() {
+  this->service_pending_history_();
+#ifdef USE_OPENQUATT_WEATHER
+  const auto ms = millis();
+  if (this->state_() != nullptr &&
+      (this->state_()->dynamic_tariffs.active() || this->state_()->dynamic_tariffs.busy()) && this->clock_ != nullptr &&
+      ms - this->state_()->last_tariff_poll_ms >= 1000U) {
+    this->state_()->last_tariff_poll_ms = ms;
+    const auto now = this->clock_->now();
+    char date[11];
+    const auto size = std::snprintf(date, sizeof(date), "%02u-%02u-%04u", static_cast<unsigned>(now.day_of_month),
+                                    static_cast<unsigned>(now.month), static_cast<unsigned>(now.year));
+    const bool ready = now.is_valid() && size == 10 && network::is_connected();
+    this->state_()->dynamic_tariffs.poll(ready ? date : nullptr, ms, static_cast<uint32_t>(now.timestamp), ready);
+  }
+#endif
+}
 
 void OpenQuattEnergyHistory::rotate_csrf_token_() {
   std::array<uint8_t, 32> token_bytes{};
@@ -1645,6 +1675,19 @@ void OpenQuattEnergyHistory::set_cost_rates(double electricity, double gas, cost
   this->cost_meter_.configure(millis(), costs::price_micros(electricity), costs::price_micros(gas), source);
 }
 
+#ifdef USE_OPENQUATT_WEATHER
+void OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee,
+                                                    double gas_fee) {
+  if (this->state_() == nullptr) return;
+  const auto electric_fee = costs::price_micros(electricity_fee);
+  const auto gas_fee_micros = costs::price_micros(gas_fee);
+  if (!this->state_()->dynamic_tariffs.config_changed(electricity, gas, electric_fee, gas_fee_micros)) return;
+  // Settle already measured usage before changing the selected source or fee.
+  this->capture_day_totals();
+  this->state_()->dynamic_tariffs.configure(electricity, gas, electric_fee, gas_fee_micros);
+}
+#endif
+
 void OpenQuattEnergyHistory::set_cost_auxiliary_quality(bool valid) { this->cost_meter_.auxiliary_quality(valid); }
 
 void OpenQuattEnergyHistory::set_cost_electricity_quality(bool valid) { this->cost_meter_.electricity_quality(valid); }
@@ -1677,9 +1720,28 @@ void OpenQuattEnergyHistory::capture_day_totals() {
     this->restore_costs_(date_key, raw_electricity, raw);
   }
   const auto values = this->checkpoint_offset_date_ == date_key ? this->apply_checkpoint_offset_(raw) : raw;
-  this->cost_meter_.capture(date_key, millis(), static_cast<uint32_t>(now.timestamp), raw_electricity,
-                            costs::daily_units(kwh[5]));
-  this->track_costs_ |= this->cost_meter_.configured();
+  const auto sample_ms = millis();
+  const auto epoch = static_cast<uint32_t>(now.timestamp);
+  const auto raw_heat = costs::daily_units(kwh[5]);
+#ifdef USE_OPENQUATT_WEATHER
+  if (this->state_()->dynamic_tariffs.active()) {
+    struct timeval wall{};
+    const auto utc_ms = gettimeofday(&wall, nullptr) == 0 && wall.tv_sec > 0
+                            ? static_cast<uint64_t>(wall.tv_sec) * 1000U + static_cast<uint64_t>(wall.tv_usec) / 1000U
+                            : 0U;
+    costs::TariffSchedule electricity_schedule, gas_schedule;
+    this->cost_meter_.capture(
+        date_key, sample_ms, epoch, raw_electricity, raw_heat, utc_ms,
+        this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms,
+                                                 electricity_schedule),
+        this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule));
+    this->track_costs_ = true;
+  } else
+#endif
+  {
+    this->cost_meter_.capture(date_key, sample_ms, epoch, raw_electricity, raw_heat);
+    this->track_costs_ |= this->cost_meter_.configured();
+  }
   auto* pending = this->state_()->pending_samples;
   if (this->pending_sample_count_ == PENDING_SAMPLE_CAPACITY) {
     // A prolonged import must not create an unbounded queue in the control loop.
@@ -2439,6 +2501,39 @@ bool OpenQuattEnergyHistory::write_cost_line_(ChunkedTextWriter& writer, uint32_
                        static_cast<unsigned>(day.unpriced_gas), static_cast<unsigned>(day.electric_aux),
                        static_cast<unsigned>(day.gas), static_cast<unsigned>(day.flags));
 }
+
+#ifdef USE_OPENQUATT_WEATHER
+void OpenQuattEnergyHistory::write_tariff_forecast(httpd_req_t* req) {
+  using namespace costs::energyzero;
+  openquatt_common::PsramBuffer<costs::TariffPeriod> snapshot;
+  if (!snapshot.allocate_external(MAX_QUARTERS + MAX_GAS_PERIODS)) {
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    httpd_resp_sendstr(req, "tariff_snapshot_unavailable");
+    return;
+  }
+  auto* const electricity = snapshot.data();
+  auto* const gas = electricity + MAX_QUARTERS;
+  const auto counts = this->state_()->dynamic_tariffs.copy_forecast(electricity, gas);
+  ChunkedTextWriter writer(req);
+  if (!writer.begin_response("application/json", false, true)) return;
+  if (!writer.printf("{\"dynamicElectricity\":%s,\"dynamicGas\":%s", counts.dynamic_electricity ? "true" : "false",
+                     counts.dynamic_gas ? "true" : "false"))
+    return;
+  const auto series = [&](const char* key, const costs::TariffPeriod* values, size_t count) {
+    if (!writer.printf(",\"%s\":[", key)) return false;
+    for (size_t i = 0; i < count; ++i) {
+      const auto& item = values[i];
+      if (!writer.printf("%s[%u,%u,%d]", i == 0 ? "" : ",", static_cast<unsigned>(item.starts_at),
+                         static_cast<unsigned>(item.ends_at), static_cast<int>(item.price)))
+        return false;
+    }
+    return writer.printf("]");
+  };
+  if (series("electricity", electricity, counts.electricity) && series("gas", gas, counts.gas) && writer.printf("}")) {
+    writer.finish();
+  }
+}
+#endif
 
 void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
   if (req == nullptr || !this->runtime_storage_ready()) {

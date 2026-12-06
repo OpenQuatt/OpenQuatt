@@ -11,6 +11,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "EnergyHistoryCosts.h"
+#ifdef USE_OPENQUATT_WEATHER
+#include "EnergyZeroRuntime.h"
+#endif
 #include "OpenQuattFlashLayout.h"
 #include "PsramBuffer.h"
 #include "esphome/components/select/select.h"
@@ -50,6 +53,10 @@ class OpenQuattEnergyHistory : public Component {
   float get_setup_priority() const override;
 
   void set_cost_rates(double electricity, double gas, costs::Auxiliary source);
+#ifdef USE_OPENQUATT_WEATHER
+  void set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee, double gas_fee);
+  void write_tariff_forecast(httpd_req_t* req);
+#endif
   void set_cost_auxiliary_quality(bool valid);
   void set_cost_electricity_quality(bool valid);
   void capture_day_totals();
@@ -183,6 +190,10 @@ class OpenQuattEnergyHistory : public Component {
     uint8_t export_date_bitmap[DATE_BITMAP_BYTES];
     uint32_t export_hour_date_keys[EXPORT_HOUR_DATE_COUNT];
     uint32_t export_hour_masks[EXPORT_HOUR_DATE_COUNT];
+#ifdef USE_OPENQUATT_WEATHER
+    costs::energyzero::Runtime dynamic_tariffs;
+    uint32_t last_tariff_poll_ms;
+#endif
     CostCheckpoint cost_checkpoint;
   };
 
@@ -190,7 +201,11 @@ class OpenQuattEnergyHistory : public Component {
       sizeof(PendingSample) * PENDING_SAMPLE_CAPACITY + sizeof(EnergyHistoryHourDayRecord) +
       (sizeof(EnergyHistoryHourRecord) * HOURLY_SLOT_COUNT) + (sizeof(EnergyHistoryValues) * 24U * 2U) +
       (DATE_BITMAP_BYTES * 4U) + (sizeof(uint32_t) * EXPORT_HOUR_DATE_COUNT * 2U) + sizeof(CostCheckpoint) +
-      sizeof(PendingSample);
+      sizeof(PendingSample)
+#ifdef USE_OPENQUATT_WEATHER
+      + sizeof(costs::energyzero::Runtime) + sizeof(uint32_t)
+#endif
+      ;
   static_assert(sizeof(ExternalState) >= EXTERNAL_STATE_BYTES &&
                     sizeof(ExternalState) < EXTERNAL_STATE_BYTES + alignof(ExternalState),
                 "External energy history state must stay compact");

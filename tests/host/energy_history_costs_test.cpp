@@ -72,6 +72,42 @@ int main() {
   assert(midday.day.gas == 0 && (midday.day.flags & GAS_GAP) != 0U);
   midday.capture(20261205, 20000, 110, 20'000'000, 8'790'000);
   assert(midday.day.unpriced_electricity == 8'000'000 && midday.day.electricity_pico == 3'600'000'000'000LL);
+  // Ten Wh straddle the quarter: five Wh at each real price.
+  const TariffPeriod quarters[] = {{0, 900, 200'000}, {900, 1800, 400'000}};
+  assert(valid_tariff_periods(quarters, 2));
+  DayCosts dynamic;
+  assert(dynamic.add(10'000, tariff_span(quarters, 2, 905'000, 10'000)));
+  assert(dynamic.electricity_pico == 3'000'000'000LL && dynamic.unpriced_electricity == 0);
+  DayCosts missing;
+  assert(missing.add(10'000, tariff_span(quarters, 1, 905'000, 10'000)));
+  assert(missing.electricity_pico == 1'000'000'000LL && missing.unpriced_electricity == 5000);
+  assert(missing.add(1000, tariff_span(quarters, 2, 905'000, MAX_SAMPLE_MS + 1U)));
+  assert(missing.unpriced_electricity == 6000);
+
+  const TariffPeriod gas_days[] = {{0, 21'600, 1'000'000}, {21'600, 108'000, 2'000'000}};
+  assert(valid_tariff_periods(gas_days, 2));
+  assert(dynamic.add(1'000'000, tariff_span(gas_days, 2, 21'600'000, 1000), Auxiliary::GAS));
+  assert(dynamic.add(2'000'000, tariff_span(gas_days, 2, 21'601'000, 1000), Auxiliary::GAS));
+  assert(dynamic.gas_pico == 5'000'000'000'000LL);
+  const TariffPeriod overlaps[] = {{0, 900, 0}, {899, 1800, 1}};
+  assert(!valid_tariff_periods(overlaps, 2));
+  const TariffPeriod negative[] = {{0, 900, -20'000}, {1800, 2700, 0}};
+  assert(valid_tariff_periods(negative, 2));
+  assert(tariff_span(negative, 2, 1800'500, 1000).priced_ms == 500);
+  assert(tariff_span(negative, 2, 899'500, 1000).price_ms == -20'000'000);
+
+  // The actual meter accounts for schedule overlap through the same totals.
+  const TariffSchedule electricity_schedule{quarters, 2};
+  const TariffSchedule no_gas_yet{};
+  Meter timeline;
+  timeline.configure(10'000, price_micros(0.90), price_micros(3), Auxiliary::GAS);
+  timeline.capture(20261206, 10'000, 895, 0, 0, 895'000, &electricity_schedule, &no_gas_yet);
+  timeline.capture(20261206, 20'000, 905, 10'000, 8'790'000, 905'000, &electricity_schedule, &no_gas_yet);
+  assert(timeline.day.electricity_pico == 3'000'000'000LL);
+  assert(timeline.day.gas_pico == 0 && timeline.day.unpriced_gas == 1'000'000);
+  // A stale realtime reading must not get combined with a fresh monotonic span.
+  timeline.capture(20261206, 30'000, 915, 20'000, 8'790'000, 913'999, &electricity_schedule, &no_gas_yet);
+  assert(timeline.day.electricity_pico == 3'000'000'000LL && timeline.day.unpriced_electricity == 10'000);
 
   Meter meter;
   meter.configure(9000, NO_PRICE, price_micros(1), Auxiliary::GAS);

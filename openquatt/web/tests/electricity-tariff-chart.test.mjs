@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+globalThis.__OQ_PREVIEW__ = false;
+globalThis.localStorage = { getItem: () => null };
+const { normalizeTariffForecast } = await import("../js/src/core/electricity-tariff-forecast.js");
+const { tariffBars, tariffCurrentSlot, tariffDays } = await import("../js/src/settings/electricity-tariff-chart.js");
+const epoch = iso => Date.parse(iso) / 1000;
+
+function payload(rows = [], gas = []) {
+  return { dynamicElectricity: true, dynamicGas: true, electricity: rows, gas };
+}
+
+test("new endpoint preserves missing quarters, signed prices and exact gas boundaries", () => {
+  const start = epoch("2026-01-01T04:30:00Z"), gasStart = epoch("2025-12-31T23:00:00Z");
+  const data = normalizeTariffForecast(payload([[start, start + 900, -20_000], [start + 1800, start + 2700, 0]],
+    [[gasStart, start + 1800, 1_130_000], [start + 1800, start + 88200, 1_230_000]]));
+  assert.deepEqual(data.forecast.prices, [-0.02, null, 0]);
+  assert.equal(data.gas[0][1], start + 1800);
+  assert.equal(data.gas[1][2], 1.23);
+  assert.equal(tariffCurrentSlot(data.forecast, start + 1799), 1);
+  assert.equal(tariffCurrentSlot(data.forecast, start + 1800), 2);
+  assert.throws(() => normalizeTariffForecast(payload([[start, start + 900, 0], [start, start + 900, 1]])));
+  assert.throws(() => normalizeTariffForecast(payload([[start, start + 900, 25_000_001]])));
+  assert.throws(() => normalizeTariffForecast(payload([[start + 1, start + 901, 0]])));
+});
+
+test("approved chart fills civil days with 92 or 100 slots, not a 24-hour guess", () => {
+  for (const [noon, startIso, count] of [
+    ["2026-03-29T12:00:00Z", "2026-03-28T23:00:00Z", 92],
+    ["2026-10-25T12:00:00Z", "2026-10-24T22:00:00Z", 100],
+  ]) {
+    const start = epoch(startIso);
+    const rows = Array.from({ length: count }, (_, i) => [start + i * 900, start + (i + 1) * 900, i * 1000]);
+    const [day, tomorrow] = tariffDays(normalizeTariffForecast(payload(rows)).forecast, epoch(noon));
+    assert.equal(day.prices.length, count);
+    assert.equal(day.prices.at(-1), (count - 1) / 1000);
+    assert.equal(tomorrow.start, start + count * 900);
+    assert.equal(tomorrow.published, false);
+  }
+});
+
+test("negative and zero tariffs render, missing tariffs get no bars", () => {
+  const bars = tariffBars([null, -0.02, 0, 0.4], { x: i => i * 12, y: v => 40 - v * 50 }, -.02, .4);
+  assert.doesNotMatch(bars, /data-oq-quarter="0"/);
+  assert.match(bars, /data-oq-quarter="1"/);
+  assert.match(bars, /data-oq-quarter="2"/);
+  assert.match(bars, /data-oq-quarter="3"/);
+});
