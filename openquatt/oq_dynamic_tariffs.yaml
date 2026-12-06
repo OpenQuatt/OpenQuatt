@@ -1,9 +1,10 @@
 # Dynamic NL tariffs are opt-in per carrier. Fees are already inclusive of VAT.
 esphome:
+  # Match base/common.yaml's mapping so package merging appends the action.
   on_boot:
-    - priority: -100
-      then:
-        - script.execute: oq_update_dynamic_tariffs
+    priority: -100
+    then:
+      - script.execute: oq_update_dynamic_tariffs
 number:
   - platform: template
     id: oq_dynamic_electricity_fee

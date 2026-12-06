@@ -46,6 +46,18 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 CORE.config_path = ROOT / "configs/heatpump_controller_q" / target
                 config = read_config({})
                 self.assertIsNotNone(config)
+                startup_actions = [
+                    action for trigger in config["esphome"]["on_boot"] if trigger["priority"] == -100
+                    for action in trigger["then"]
+                ]
+                self.assertTrue(any(
+                    str(action.get("text_sensor.template.publish", {}).get("id")) == "oq_project_version_text"
+                    for action in startup_actions
+                ))
+                self.assertEqual(sum(
+                    str(action.get("script.execute", {}).get("id")) == "oq_update_dynamic_tariffs"
+                    for action in startup_actions
+                ), 1, "The merged configuration must apply restored tariffs after component setup")
                 archive = config["openquatt_measurement_archive"]
                 self.assertEqual(str(archive["id"]), "oq_measurement_archive_store")
                 self.assertEqual(archive["enabled_switch"]["name"], "Measurement Archive enabled")
