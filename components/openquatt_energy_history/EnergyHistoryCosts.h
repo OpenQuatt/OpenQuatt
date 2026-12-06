@@ -28,6 +28,7 @@ struct PriceSpan {
   int64_t price_ms{};
   uint32_t priced_ms{};
   uint32_t elapsed_ms{};
+  bool mixed_rates{};
 };
 
 // A provider publishes bounded, half-open UTC periods in billing units.
@@ -68,12 +69,15 @@ inline PriceSpan tariff_span(const TariffPeriod* periods, size_t count, uint64_t
       last = middle;
     }
   }
+  int32_t first_price = NO_PRICE;
   for (size_t i = first; i < count; ++i) {
     const auto& period = periods[i];
     const uint64_t begin = milliseconds(period.starts_at);
     if (begin >= end_ms) break;
     const uint64_t end = milliseconds(period.ends_at);
     const auto overlap = static_cast<uint32_t>((end < end_ms ? end : end_ms) - (begin > start_ms ? begin : start_ms));
+    if (first_price == NO_PRICE) first_price = period.price;
+    span.mixed_rates |= period.price != first_price;
     span.priced_ms += overlap;
     span.price_ms += static_cast<int64_t>(period.price) * overlap;
   }
@@ -183,7 +187,7 @@ struct DayCosts {
         return false;
       }
       this->flags |= uses_gas ? GAS_SEEN : ELECTRICITY_SEEN;
-      if (price.priced_ms != elapsed && quantity != 0U) {
+      if ((price.priced_ms != elapsed || price.mixed_rates) && quantity != 0U) {
         this->flags |= SPLIT_ESTIMATE;
       }
     }
@@ -247,27 +251,33 @@ class Meter {
 
   void capture(uint32_t sample_date, uint32_t now, uint32_t epoch, uint32_t electricity, uint32_t heat,
                uint64_t utc_ms = 0, const TariffSchedule* electric_schedule = nullptr,
-               const TariffSchedule* gas_schedule = nullptr) {
+               const TariffSchedule* gas_schedule = nullptr, uint32_t local_day_ms = 0) {
     auto electric_price = this->electricity_window_.take(now);
     auto gas_price = this->gas_window_.take(now);
+    const bool new_day = sample_date != this->date;
+    const bool sampled = this->date != 0U;
+    const auto shift = static_cast<int64_t>(epoch) - this->epoch_;
+    const int64_t clock_skew = shift * 1000 - electric_price.elapsed_ms;
+    const bool known_time = sampled && clock_skew >= -2000 && clock_skew <= 2000;
     // Null means fixed-rate mode. An empty selected schedule means the rate
     // is unknown; never fall back to a stale or unrelated fixed rate.
     const bool schedule_clock_valid = epoch != 0U && utc_ms / 1000U == epoch;
-    const auto scheduled_price = [schedule_clock_valid, utc_ms](const TariffSchedule& forecast, uint32_t elapsed) {
-      return schedule_clock_valid ? tariff_span(forecast.periods, forecast.count, utc_ms, elapsed)
-                                  : PriceSpan{0, 0, elapsed};
+    const auto scheduled_price = [schedule_clock_valid, utc_ms, new_day, local_day_ms](const TariffSchedule& forecast,
+                                                                                       uint32_t elapsed) {
+      // After a witnessed daily reset the counter contains only today's use.
+      // Never include yesterday's prices, or price a rollover we did not sample.
+      if (!schedule_clock_valid || elapsed > MAX_SAMPLE_MS ||
+          (new_day && (local_day_ms == 0U || local_day_ms > elapsed + 2000U))) {
+        return PriceSpan{0, 0, elapsed == 0U ? 1U : elapsed};
+      }
+      return tariff_span(forecast.periods, forecast.count, utc_ms, new_day ? local_day_ms : elapsed);
     };
     if (electric_schedule != nullptr) electric_price = scheduled_price(*electric_schedule, electric_price.elapsed_ms);
     if (gas_schedule != nullptr) gas_price = scheduled_price(*gas_schedule, gas_price.elapsed_ms);
-    const bool new_day = sample_date != this->date;
-    const bool sampled = this->date != 0U;
     if (new_day) {
       this->day = {};
       this->date = sample_date;
     }
-    const auto shift = static_cast<int64_t>(epoch) - this->epoch_;
-    const int64_t clock_skew = shift * 1000 - electric_price.elapsed_ms;
-    const bool known_time = sampled && clock_skew >= -2000 && clock_skew <= 2000;
     const auto unpriced = PriceSpan{0, 0, electric_price.elapsed_ms == 0U ? 1U : electric_price.elapsed_ms};
     const auto prior_electric = this->prior_electricity_;
     const auto prior_heat = this->prior_heat_;

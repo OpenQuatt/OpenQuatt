@@ -78,6 +78,11 @@ int main() {
   DayCosts dynamic;
   assert(dynamic.add(10'000, tariff_span(quarters, 2, 905'000, 10'000)));
   assert(dynamic.electricity_pico == 3'000'000'000LL && dynamic.unpriced_electricity == 0);
+  assert(dynamic.flags & SPLIT_ESTIMATE);
+  const TariffPeriod unchanged[] = {{0, 900, 200'000}, {900, 1800, 200'000}};
+  DayCosts flat;
+  assert(flat.add(10'000, tariff_span(unchanged, 2, 905'000, 10'000)));
+  assert(!(flat.flags & SPLIT_ESTIMATE));
   DayCosts missing;
   assert(missing.add(10'000, tariff_span(quarters, 1, 905'000, 10'000)));
   assert(missing.electricity_pico == 1'000'000'000LL && missing.unpriced_electricity == 5000);
@@ -108,6 +113,33 @@ int main() {
   // A stale realtime reading must not get combined with a fresh monotonic span.
   timeline.capture(20261206, 30'000, 915, 20'000, 8'790'000, 913'999, &electricity_schedule, &no_gas_yet);
   assert(timeline.day.electricity_pico == 3'000'000'000LL && timeline.day.unpriced_electricity == 10'000);
+
+  // Dutch winter midnight is 23:00 UTC. New counters contain only the
+  // 20 seconds after midnight, even with 30 elapsed seconds between reads.
+  constexpr uint32_t midnight = 23U * 3600U;
+  const TariffPeriod midnight_rates[] = {{midnight - 900, midnight, 100'000}, {midnight, midnight + 900, 400'000}};
+  const TariffSchedule rollover_electricity{midnight_rates, 2};
+  const TariffPeriod midnight_gas[] = {{midnight - 900, midnight, 1'000'000}, {midnight, midnight + 900, 2'000'000}};
+  const TariffSchedule rollover_gas{midnight_gas, 2};
+  Meter rollover;
+  rollover.configure(10'000, NO_PRICE, NO_PRICE, Auxiliary::GAS);
+  rollover.capture(20261206, 10'000, midnight - 10, 0, 0, (midnight - 10ULL) * 1000, &rollover_electricity,
+                   &rollover_gas);
+  rollover.capture(20261207, 40'000, midnight + 20, 100'000, 8'790'000, (midnight + 20ULL) * 1000,
+                   &rollover_electricity, &rollover_gas, 20'000);
+  assert(rollover.day.electricity_pico == 40'000'000'000LL && rollover.day.unpriced_electricity == 0);
+  assert(rollover.day.gas_pico == 2'000'000'000'000LL && rollover.day.unpriced_gas == 0);
+  assert(!(rollover.day.flags & SPLIT_ESTIMATE));
+
+  // If the previous day has no forecast, it still cannot mark a genuinely
+  // covered new-day interval as partially unpriced.
+  const TariffSchedule today_only{midnight_rates + 1, 1};
+  Meter late;
+  late.capture(20261206, 10'000, midnight - 10, 0, 0, (midnight - 10ULL) * 1000, &today_only);
+  late.capture(20261207, 40'000, midnight + 20, 100'000, 0, (midnight + 20ULL) * 1000, &today_only, nullptr, 20'000);
+  assert(late.day.electricity_pico == 40'000'000'000LL && late.day.unpriced_electricity == 0);
+  late.capture(20261208, 70'000, midnight + 50, 100'000, 0, (midnight + 50ULL) * 1000, &today_only, nullptr, 60'000);
+  assert(late.day.electricity_pico == 0 && late.day.unpriced_electricity == 100'000);
 
   Meter meter;
   meter.configure(9000, NO_PRICE, price_micros(1), Auxiliary::GAS);

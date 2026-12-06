@@ -1696,7 +1696,19 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   if (!this->runtime_storage_ready() || !this->enabled_() || this->clock_ == nullptr) {
     return;
   }
-  const auto now = this->clock_->now();
+  auto now = this->clock_->now();
+#ifdef USE_OPENQUATT_WEATHER
+  const bool dynamic_tariffs = this->state_()->dynamic_tariffs.active();
+  uint64_t utc_ms = 0;
+  if (dynamic_tariffs && now.is_valid()) {
+    struct timeval wall{};
+    if (gettimeofday(&wall, nullptr) == 0 && wall.tv_sec > 0) {
+      // Use one wall-clock sample for the local date, UTC seconds and fraction.
+      now = ESPTime::from_epoch_local(wall.tv_sec);
+      utc_ms = static_cast<uint64_t>(wall.tv_sec) * 1000U + static_cast<uint64_t>(wall.tv_usec) / 1000U;
+    }
+  }
+#endif
   const uint32_t date_key = this->observe_daily_date_(now);
   if (date_key == 0U || !this->daily_counters_ready_.all()) {
     return;
@@ -1724,17 +1736,16 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   const auto epoch = static_cast<uint32_t>(now.timestamp);
   const auto raw_heat = costs::daily_units(kwh[5]);
 #ifdef USE_OPENQUATT_WEATHER
-  if (this->state_()->dynamic_tariffs.active()) {
-    struct timeval wall{};
-    const auto utc_ms = gettimeofday(&wall, nullptr) == 0 && wall.tv_sec > 0
-                            ? static_cast<uint64_t>(wall.tv_sec) * 1000U + static_cast<uint64_t>(wall.tv_usec) / 1000U
-                            : 0U;
+  if (dynamic_tariffs) {
+    const auto local_day_ms =
+        (now.hour * 3600U + now.minute * 60U + now.second) * 1000U + static_cast<uint32_t>(utc_ms % 1000U);
     costs::TariffSchedule electricity_schedule, gas_schedule;
     this->cost_meter_.capture(
         date_key, sample_ms, epoch, raw_electricity, raw_heat, utc_ms,
         this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms,
                                                  electricity_schedule),
-        this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule));
+        this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule),
+        local_day_ms);
     this->track_costs_ = true;
   } else
 #endif
