@@ -1725,33 +1725,40 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   }
 
   const auto raw_electricity = costs::daily_units(kwh[0]);
-  if (this->cost_meter_.date > date_key) return;
+  const bool cost_clock_regressed = this->cost_meter_.date > date_key;
   if (this->restore_costs_pending_) {
     const HourStateLock lock(this->hour_state_mutex_, 0);
     if (!lock) return;
     this->restore_costs_(date_key, raw_electricity, raw);
   }
   const auto values = this->checkpoint_offset_date_ == date_key ? this->apply_checkpoint_offset_(raw) : raw;
-  const auto sample_ms = millis();
-  const auto epoch = static_cast<uint32_t>(now.timestamp);
-  const auto raw_heat = costs::daily_units(kwh[5]);
+  if (cost_clock_regressed) {
+    // Don't settle the uncertain interval or attach a future day's costs to
+    // this sample. The existing energy/hour history still receives it.
+    this->cost_meter_.electricity_quality(false);
+    this->cost_meter_.auxiliary_quality(false);
+  } else {
+    const auto sample_ms = millis();
+    const auto epoch = static_cast<uint32_t>(now.timestamp);
+    const auto raw_heat = costs::daily_units(kwh[5]);
 #ifdef USE_OPENQUATT_WEATHER
-  if (dynamic_tariffs) {
-    const auto local_day_ms =
-        (now.hour * 3600U + now.minute * 60U + now.second) * 1000U + static_cast<uint32_t>(utc_ms % 1000U);
-    costs::TariffSchedule electricity_schedule, gas_schedule;
-    this->cost_meter_.capture(
-        date_key, sample_ms, epoch, raw_electricity, raw_heat, utc_ms,
-        this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms,
-                                                 electricity_schedule),
-        this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule),
-        local_day_ms);
-    this->track_costs_ = true;
-  } else
+    if (dynamic_tariffs) {
+      const auto local_day_ms =
+          (now.hour * 3600U + now.minute * 60U + now.second) * 1000U + static_cast<uint32_t>(utc_ms % 1000U);
+      costs::TariffSchedule electricity_schedule, gas_schedule;
+      this->cost_meter_.capture(
+          date_key, sample_ms, epoch, raw_electricity, raw_heat, utc_ms,
+          this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms,
+                                                   electricity_schedule),
+          this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule),
+          local_day_ms);
+      this->track_costs_ = true;
+    } else
 #endif
-  {
-    this->cost_meter_.capture(date_key, sample_ms, epoch, raw_electricity, raw_heat);
-    this->track_costs_ |= this->cost_meter_.configured();
+    {
+      this->cost_meter_.capture(date_key, sample_ms, epoch, raw_electricity, raw_heat);
+      this->track_costs_ |= this->cost_meter_.configured();
+    }
   }
   auto* pending = this->state_()->pending_samples;
   if (this->pending_sample_count_ == PENDING_SAMPLE_CAPACITY) {
@@ -1760,13 +1767,14 @@ void OpenQuattEnergyHistory::capture_day_totals() {
     std::memmove(pending, pending + 1, (PENDING_SAMPLE_CAPACITY - 1) * sizeof(*pending));
     --this->pending_sample_count_;
   }
-  pending[this->pending_sample_count_++] = PendingSample{date_key,
-                                                         static_cast<uint8_t>(now.hour),
-                                                         values,
-                                                         this->cost_meter_.day,
-                                                         this->track_costs_ && this->cost_storage_ready_(),
-                                                         raw,
-                                                         raw_electricity};
+  pending[this->pending_sample_count_++] =
+      PendingSample{date_key,
+                    static_cast<uint8_t>(now.hour),
+                    values,
+                    cost_clock_regressed ? costs::DayCosts{} : this->cost_meter_.day,
+                    !cost_clock_regressed && this->track_costs_ && this->cost_storage_ready_(),
+                    raw,
+                    raw_electricity};
   this->service_pending_history_();
 }
 
@@ -1775,11 +1783,18 @@ bool OpenQuattEnergyHistory::apply_sample_locked_(const PendingSample& sample) {
   const uint8_t hour = sample.hour;
   const auto& values = sample.values;
   const auto& checkpoint = this->state_()->cost_checkpoint;
-  if (this->day_close_retry_ && millis() - this->day_close_failed_ms_ < 5000U) return false;
-  this->day_close_retry_ = false;
-  const auto retry_close = [this]() {
-    this->day_close_retry_ = true;
-    this->day_close_failed_ms_ = millis();
+  if (this->day_close_retry_date_ != date_key) {
+    this->day_close_retry_date_ = date_key;
+    this->day_close_failures_ = 0;
+  }
+  if (this->day_close_failures_ != 0 && millis() - this->day_close_failed_ms_ < 5000U) return false;
+  const auto retry_close = [this](uint32_t closing_date) {
+    if (++this->day_close_failures_ < 3U) {
+      this->day_close_failed_ms_ = millis();
+      return true;
+    }
+    ESP_LOGW(TAG, "Leaving energy history available without new cost data for day %u after repeated writes failed",
+             static_cast<unsigned>(closing_date));
     return false;
   };
   if (!this->has_current_day_ && checkpoint.costs.date_key != 0U && checkpoint.costs.date_key < date_key) {
@@ -1804,31 +1819,45 @@ bool OpenQuattEnergyHistory::apply_sample_locked_(const PendingSample& sample) {
       }
       const bool exact_checkpoint_energy =
           has_durable_energy && std::memcmp(&energy.values, &checkpoint.values, sizeof(energy.values)) == 0;
-      if (exact_checkpoint_energy && (energy.flags & FLAG_COSTS) != 0U) {
-        // Finish the torn close in its original slot instead of adding ring entries on each retry.
-        if (!this->write_cost_record_(energy, costs::unpack(checkpoint.costs), false)) return retry_close();
-      } else if (!this->write_record_(checkpoint.costs.date_key, recovered_values, true, true, true, false,
-                                      &recovered)) {
-        return retry_close();
+      // Finish the torn close in its original slot instead of adding ring entries on each retry.
+      const bool saved =
+          exact_checkpoint_energy && (energy.flags & FLAG_COSTS) != 0U
+              ? this->write_cost_record_(energy, costs::unpack(checkpoint.costs), false)
+              : this->write_record_(checkpoint.costs.date_key, recovered_values, true, true, true, false, &recovered);
+      if (!saved) {
+        if (retry_close(checkpoint.costs.date_key)) return false;
+        if (!this->find_day_costs_(checkpoint.costs.date_key, &energy, nullptr)) {
+          this->write_record_(checkpoint.costs.date_key, recovered_values, true, true, true, false);
+        }
       }
     }
   }
   if (this->has_current_day_ && this->active_date_key_ != date_key) {
-    const auto* day_costs = this->current_costs_tracked_ ? &this->current_costs_ : nullptr;
-    if (day_costs != nullptr && !this->checkpoint_costs_(this->state_()->last_cost_sample, true)) return retry_close();
+    const auto* day_costs =
+        this->current_costs_tracked_ && this->active_date_key_ < date_key ? &this->current_costs_ : nullptr;
     EnergyHistoryRecord energy{};
     const auto& close = this->state_()->cost_checkpoint;
-    if (day_costs != nullptr && this->find_day_costs_(this->active_date_key_, &energy, nullptr) &&
-        (energy.flags & (FLAG_COSTS | FLAG_PARTIAL)) == FLAG_COSTS && energy.write_timestamp_s >= close.saved_at &&
-        std::memcmp(&energy.values, &this->current_values_, sizeof(energy.values)) == 0) {
-      if (!this->write_cost_record_(energy, *day_costs, false)) return retry_close();
-    } else {
-      const bool saved =
-          this->write_record_(this->active_date_key_, this->current_values_, false, true, true, false, day_costs);
-      if (day_costs != nullptr && !saved) return retry_close();
+    bool saved = false;
+    if (day_costs == nullptr || this->checkpoint_costs_(this->state_()->last_cost_sample, true)) {
+      if (day_costs != nullptr && this->find_day_costs_(this->active_date_key_, &energy, nullptr) &&
+          (energy.flags & (FLAG_COSTS | FLAG_PARTIAL)) == FLAG_COSTS && energy.write_timestamp_s >= close.saved_at &&
+          std::memcmp(&energy.values, &this->current_values_, sizeof(energy.values)) == 0) {
+        saved = this->write_cost_record_(energy, *day_costs, false);
+      } else {
+        saved = this->write_record_(this->active_date_key_, this->current_values_, false, true, true, false, day_costs);
+      }
+    }
+    if (day_costs != nullptr && !saved) {
+      if (retry_close(this->active_date_key_)) return false;
+      if (!this->find_day_costs_(this->active_date_key_, &energy, nullptr) ||
+          ((energy.flags & FLAG_PARTIAL) != 0U ||
+           std::memcmp(&energy.values, &this->current_values_, sizeof(energy.values)) != 0)) {
+        this->write_record_(this->active_date_key_, this->current_values_, false, true, true, false);
+      }
     }
     this->write_hour_day_record_(this->active_date_key_, false);
   }
+  this->day_close_failures_ = 0;
   const bool starts_new_day_or_boot = !this->has_last_hour_sample_ || this->last_hour_sample_date_key_ != date_key;
   if (starts_new_day_or_boot) {
     this->restore_current_day_hours_(date_key, hour, values, this->mark_boot_recovery_);

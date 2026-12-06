@@ -25,7 +25,8 @@ struct OpenQuattFlashLayout {
   static constexpr uint32_t ENERGY_COSTS_END_OFFSET = ENERGY_COSTS_OFFSET + ENERGY_COSTS_BYTES;
 };
 
-uint32_t millis() { return 1000U; }
+uint32_t monotonic_ms = 1000U;
+uint32_t millis() { return monotonic_ms; }
 
 struct Mutex {
   bool held_by_http{false};
@@ -116,8 +117,10 @@ int nvs_set_u8(nvs_handle_t, const char*, uint8_t value) {
   return ESP_OK;
 }
 std::vector<uint8_t> cost_checkpoint_blob;
+bool fail_cost_checkpoint = false;
 int nvs_set_blob(nvs_handle_t, const char* key, const void* src, size_t size) {
   assert(std::strcmp(key, "costs_v1") == 0);
+  if (fail_cost_checkpoint) return 1;
   const auto* bytes = static_cast<const uint8_t*>(src);
   cost_checkpoint_blob.assign(bytes, bytes + size);
   return ESP_OK;
@@ -141,12 +144,14 @@ struct esp_partition_t {
   mutable size_t fail_next_write_at{SIZE_MAX};
   size_t size{256};
   size_t torn_write_bytes{0};
+  bool fail_cost_writes{false};
 };
 
 esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const void* src, size_t length) {
   assert(p->mutex->acquired && offset + length <= p->bytes.size());
   if (p->pretend_write_succeeded) return ESP_OK;
-  const bool fails = p->fail_writes || offset == p->fail_next_write_at;
+  const bool fails = p->fail_writes || offset == p->fail_next_write_at ||
+                     (p->fail_cost_writes && offset >= OpenQuattFlashLayout::ENERGY_COSTS_OFFSET);
   if (fails) {
     p->fail_next_write_at = SIZE_MAX;
     length = std::min(length, p->torn_write_bytes);
@@ -178,7 +183,11 @@ esp_err_t esp_partition_erase_range(const esp_partition_t* p, size_t offset, siz
   return ESP_OK;
 }
 
-#define ESP_LOGW(...) ((void)0)
+constexpr const char* TAG = "test";
+const char* esp_err_to_name(int) { return ""; }
+
+template <typename... T>
+void ESP_LOGW(T&&...) {}
 
 // COMPONENT_LOCK
 
@@ -276,7 +285,8 @@ class OpenQuattEnergyHistory {
   costs::Meter cost_meter_{};
   costs::DayCosts current_costs_{};
   uint32_t checkpoint_offset_date_{0}, cost_checkpoint_ms_{0}, day_close_failed_ms_{0};
-  bool day_close_retry_{false};
+  uint32_t day_close_retry_date_{0};
+  uint8_t day_close_failures_{0};
   bool current_costs_tracked_{false}, restore_costs_pending_{false}, track_costs_{false};
   bool has_last_hour_sample_{false};
   bool mark_boot_recovery_{true};
@@ -800,6 +810,59 @@ int main() {
       assert(recovered_cost.electricity_pico == 168'000'000'000);
       assert(rebooted.state.cost_checkpoint.costs.date_key == day + 1U);
     }
+    cost_checkpoint_blob.clear();
+  }
+
+  {
+    OpenQuattEnergyHistory history;
+    history.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    history.flash.bytes.resize(history.flash.size, 0xFFU);
+    history.cost_meter_.configure(millis(), 300'000, costs::NO_PRICE, costs::Auxiliary::NONE);
+    history.capture(14, 17, 0.050f);
+    history.capture(15, 17, 0.020f);
+    assert(history.cost_meter_.date == day + 1U);
+    history.capture(14, 18, 0.060f);
+    history.capture(14, 18, 0.070f);
+    assert(history.active_date_key_ == day && !history.current_costs_tracked_);
+    assert(history.current_values_.electrical_input_wh == 70);
+    assert(history.hour(day, 18).values.electrical_input_wh == 70);
+    history.capture(15, 18, 0.030f);
+    assert(history.current_costs_tracked_ && history.current_costs_.electricity_pico == 0);
+  }
+
+  for (const bool nvs_failure : {false, true}) {
+    cost_checkpoint_blob.clear();
+    OpenQuattEnergyHistory history;
+    history.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    history.flash.bytes.resize(history.flash.size, 0xFFU);
+    history.cost_meter_.configure(millis(), 300'000, costs::NO_PRICE, costs::Auxiliary::NONE);
+    history.capture(14, 23, 0.560f);
+    history.capture(14, 23, 0.570f);
+    const auto old_checkpoint = cost_checkpoint_blob;
+    fail_cost_checkpoint = nvs_failure;
+    history.flash.fail_cost_writes = !nvs_failure;
+    history.capture(15, 0, 0.010f);
+    const auto protected_checkpoint = cost_checkpoint_blob;
+    assert(nvs_failure == (protected_checkpoint == old_checkpoint));
+    assert(history.active_date_key_ == day && history.pending_sample_count_ == 1);
+    history.loop();  // Cooldown: a busy main loop must not exhaust the budget.
+    assert(history.day_close_failures_ == 1 && cost_checkpoint_blob == protected_checkpoint);
+    monotonic_ms += 5000U;
+    history.loop();
+    assert(history.active_date_key_ == day && cost_checkpoint_blob == protected_checkpoint);
+    monotonic_ms += 5000U;
+    history.loop();
+    assert(history.active_date_key_ == day + 1U && history.pending_sample_count_ == 0);
+    assert(history.flash_day(0).values.electrical_input_wh == 570);
+    assert(history.next_sequence_ == 1);
+    {
+      const HourStateLock lock(&history.mutex, 0);
+      OpenQuattEnergyHistory::EnergyHistoryRecord energy{};
+      costs::CostRecord costs_record{};
+      assert(!history.find_day_costs_(day, &energy, &costs_record));
+    }
+    assert(history.hour(day + 1U, 0).values.electrical_input_wh == 10);
+    fail_cost_checkpoint = false;
     cost_checkpoint_blob.clear();
   }
 }

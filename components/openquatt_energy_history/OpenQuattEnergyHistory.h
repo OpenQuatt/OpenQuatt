@@ -319,7 +319,8 @@ class OpenQuattEnergyHistory : public Component {
   EnergyHistoryValues checkpoint_offset_{};
   uint32_t checkpoint_offset_date_{};
   uint32_t day_close_failed_ms_{0};
-  bool day_close_retry_{false};
+  uint32_t day_close_retry_date_{0};
+  uint8_t day_close_failures_{0};
   uint32_t cost_checkpoint_ms_{};
   bool restore_costs_pending_{true};
   costs::DayCosts current_costs_{};
