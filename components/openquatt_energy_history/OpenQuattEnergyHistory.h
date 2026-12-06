@@ -184,6 +184,8 @@ class OpenQuattEnergyHistory : public Component {
     uint32_t export_hour_date_keys[EXPORT_HOUR_DATE_COUNT];
     uint32_t export_hour_masks[EXPORT_HOUR_DATE_COUNT];
     CostCheckpoint cost_checkpoint;
+    uint32_t day_close_failed_ms{}, day_close_retry_date{}, cost_checkpoint_ms{};
+    uint8_t day_close_failures{};
   };
 
   static constexpr size_t EXTERNAL_STATE_BYTES =
@@ -303,10 +305,6 @@ class OpenQuattEnergyHistory : public Component {
   costs::Meter cost_meter_{};
   EnergyHistoryValues checkpoint_offset_{};
   uint32_t checkpoint_offset_date_{};
-  uint32_t day_close_failed_ms_{0};
-  uint32_t day_close_retry_date_{0};
-  uint8_t day_close_failures_{0};
-  uint32_t cost_checkpoint_ms_{};
   bool restore_costs_pending_{true};
   costs::DayCosts current_costs_{};
   bool track_costs_{false};
