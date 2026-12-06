@@ -239,7 +239,7 @@ class OpenQuattEnergyHistory : public Component {
   bool record_valid_(const EnergyHistoryRecord& record) const;
   bool cost_storage_ready_() const;
   void load_cost_checkpoint_();
-  void checkpoint_costs_(const PendingSample& sample, bool force);
+  bool checkpoint_costs_(const PendingSample& sample, bool force);
   bool find_day_costs_(uint32_t date_key, EnergyHistoryRecord* energy, costs::CostRecord* cost) const;
   void restore_costs_(uint32_t date_key, uint32_t raw_electricity, const EnergyHistoryValues& raw);
   EnergyHistoryValues apply_checkpoint_offset_(const EnergyHistoryValues& raw) const;
@@ -278,7 +278,7 @@ class OpenQuattEnergyHistory : public Component {
   bool process_pending_history_locked_(bool require_complete_flush = false);
   bool flush_current_day_locked_(bool require_complete_flush);
   void clear_history_locked_();
-  void apply_sample_locked_(const PendingSample& sample);
+  bool apply_sample_locked_(const PendingSample& sample);
   uint32_t get_hour_record_count_() const;
   void clear_hour_records_();
 
@@ -303,6 +303,8 @@ class OpenQuattEnergyHistory : public Component {
   costs::Meter cost_meter_{};
   EnergyHistoryValues checkpoint_offset_{};
   uint32_t checkpoint_offset_date_{};
+  uint32_t day_close_failed_ms_{0};
+  bool day_close_retry_{false};
   uint32_t cost_checkpoint_ms_{};
   bool restore_costs_pending_{true};
   costs::DayCosts current_costs_{};

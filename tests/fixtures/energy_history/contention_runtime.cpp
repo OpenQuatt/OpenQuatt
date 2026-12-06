@@ -80,6 +80,7 @@ using esp_err_t = int;
 constexpr esp_err_t ESP_OK = 0;
 using nvs_handle_t = int;
 constexpr int NVS_READWRITE = 1;
+constexpr int NVS_READONLY = 0;
 constexpr int ESP_ERR_NVS_NOT_FOUND = 2;
 bool has_shutdown_marker = false;
 bool nvs_readonly_failure = false;
@@ -114,7 +115,19 @@ int nvs_set_u8(nvs_handle_t, const char*, uint8_t value) {
   has_shutdown_marker = true;
   return ESP_OK;
 }
-int nvs_set_blob(nvs_handle_t, const char*, const void*, size_t) { return ESP_OK; }
+std::vector<uint8_t> cost_checkpoint_blob;
+int nvs_set_blob(nvs_handle_t, const char* key, const void* src, size_t size) {
+  assert(std::strcmp(key, "costs_v1") == 0);
+  const auto* bytes = static_cast<const uint8_t*>(src);
+  cost_checkpoint_blob.assign(bytes, bytes + size);
+  return ESP_OK;
+}
+int nvs_get_blob(nvs_handle_t, const char* key, void* dst, size_t* size) {
+  assert(std::strcmp(key, "costs_v1") == 0);
+  if (cost_checkpoint_blob.empty() || *size != cost_checkpoint_blob.size()) return ESP_ERR_NVS_NOT_FOUND;
+  std::memcpy(dst, cost_checkpoint_blob.data(), *size);
+  return ESP_OK;
+}
 int nvs_commit(nvs_handle_t) { return ESP_OK; }
 void nvs_close(nvs_handle_t) {}
 
@@ -127,20 +140,23 @@ struct esp_partition_t {
   mutable size_t fail_next_read_at{SIZE_MAX};
   mutable size_t fail_next_write_at{SIZE_MAX};
   size_t size{256};
+  size_t torn_write_bytes{0};
 };
 
 esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const void* src, size_t length) {
   assert(p->mutex->acquired && offset + length <= p->bytes.size());
-  if (p->fail_writes || offset == p->fail_next_write_at) {
-    p->fail_next_write_at = SIZE_MAX;
-    return 1;
-  }
   if (p->pretend_write_succeeded) return ESP_OK;
+  const bool fails = p->fail_writes || offset == p->fail_next_write_at;
+  if (fails) {
+    p->fail_next_write_at = SIZE_MAX;
+    length = std::min(length, p->torn_write_bytes);
+  }
   const auto* input = static_cast<const uint8_t*>(src);
   for (size_t i = 0; i < length; ++i) {
     assert((p->bytes[offset + i] & input[i]) == input[i]);  // Flash cannot set an erased bit back to one.
     p->bytes[offset + i] = input[i];
   }
+  if (fails) return 1;
   if (offset < OpenQuattFlashLayout::ENERGY_COSTS_OFFSET) p->after_write(src);
   return ESP_OK;
 }
@@ -259,7 +275,8 @@ class OpenQuattEnergyHistory {
   EnergyHistoryValues checkpoint_offset_{};
   costs::Meter cost_meter_{};
   costs::DayCosts current_costs_{};
-  uint32_t checkpoint_offset_date_{0}, cost_checkpoint_ms_{0};
+  uint32_t checkpoint_offset_date_{0}, cost_checkpoint_ms_{0}, day_close_failed_ms_{0};
+  bool day_close_retry_{false};
   bool current_costs_tracked_{false}, restore_costs_pending_{false}, track_costs_{false};
   bool has_last_hour_sample_{false};
   bool mark_boot_recovery_{true};
@@ -726,5 +743,63 @@ int main() {
     assert(restored.write_timestamp_s == 1);
     assert(costs::valid(packed, restored.sequence, restored.crc32, restored.date_key));
     assert(costs::unpack(packed).electricity_pico == 300000000);
+  }
+
+  {
+    cost_checkpoint_blob.clear();
+    OpenQuattEnergyHistory running;
+    running.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    running.flash.bytes.resize(running.flash.size, 0xFFU);
+    OpenQuattEnergyHistory::PendingSample outgoing{};
+    outgoing.date_key = day;
+    outgoing.hour = 23;
+    outgoing.values.electrical_input_wh = 500;
+    outgoing.track_costs = true;
+    outgoing.daily_costs.electricity_pico = 150'000'000'000;
+    outgoing.daily_costs.flags = costs::ELECTRICITY_SEEN;
+    OpenQuattEnergyHistory::PendingSample incoming = outgoing;
+    incoming.date_key = day + 1U;
+    incoming.hour = 0;
+    incoming.values.electrical_input_wh = 12;
+    incoming.daily_costs.electricity_pico = 3'600'000'000;
+    {
+      const HourStateLock lock(&running.mutex, 0);
+      assert(running.apply_sample_locked_(outgoing));
+      // The periodic checkpoint has not run since the final measurement.
+      running.test_time_ms += 1000;
+      outgoing.values.electrical_input_wh = 560;
+      outgoing.daily_costs.electricity_pico = 168'000'000'000;
+      assert(running.apply_sample_locked_(outgoing));
+    }
+    assert(running.state.cost_checkpoint.values.electrical_input_wh == 500);
+    running.flash.fail_next_write_at = OpenQuattFlashLayout::ENERGY_COSTS_OFFSET;
+    running.flash.torn_write_bytes = 17;
+    running.state.pending_samples[0] = incoming;
+    running.pending_sample_count_ = 1;
+    running.loop();
+    assert(running.flash_day(0).values.electrical_input_wh == 560);
+    assert(running.flash.bytes[OpenQuattFlashLayout::ENERGY_COSTS_OFFSET] != 0xffU);
+    assert(running.flash.bytes[OpenQuattFlashLayout::ENERGY_COSTS_OFFSET + 17] == 0xffU);
+    assert(running.pending_sample_count_ == 1 && running.active_date_key_ == day);
+    assert(running.state.cost_checkpoint.values.electrical_input_wh == 560);
+
+    OpenQuattEnergyHistory rebooted;
+    rebooted.flash.size = running.flash.size;
+    rebooted.flash.bytes = running.flash.bytes;
+    rebooted.test_time_ms = running.test_time_ms + 1000;
+    {
+      const HourStateLock lock(&rebooted.mutex, 0);
+      assert(rebooted.scan_archive_());
+      rebooted.load_cost_checkpoint_();
+      assert(rebooted.apply_sample_locked_(incoming));
+      OpenQuattEnergyHistory::EnergyHistoryRecord recovered{};
+      costs::CostRecord recovered_cost{};
+      assert(rebooted.find_day_costs_(day, &recovered, &recovered_cost));
+      assert(recovered.values.electrical_input_wh == 560);
+      assert(rebooted.next_sequence_ == 1);  // The torn companion was completed in place.
+      assert(recovered_cost.electricity_pico == 168'000'000'000);
+      assert(rebooted.state.cost_checkpoint.costs.date_key == day + 1U);
+    }
+    cost_checkpoint_blob.clear();
   }
 }

@@ -504,10 +504,11 @@ bool OpenQuattEnergyHistory::process_pending_history_locked_(bool require_comple
   // Keep queued samples while disabled: rollover would otherwise advance the
   // active date while flash writers reject the old day's snapshot.
   if (this->enabled_()) {
-    for (size_t i = 0; i < this->pending_sample_count_; ++i) {
-      this->apply_sample_locked_(this->state_()->pending_samples[i]);
-    }
-    this->pending_sample_count_ = 0;
+    auto* pending = this->state_()->pending_samples;
+    size_t applied = 0;
+    while (applied < this->pending_sample_count_ && this->apply_sample_locked_(pending[applied])) ++applied;
+    this->pending_sample_count_ -= applied;
+    if (applied > 0) std::memmove(pending, pending + applied, this->pending_sample_count_ * sizeof(*pending));
   }
   if (!this->flush_requested_) {
     return false;
@@ -837,11 +838,11 @@ void OpenQuattEnergyHistory::load_cost_checkpoint_() {
   }
 }
 
-void OpenQuattEnergyHistory::checkpoint_costs_(const PendingSample& sample, bool force) {
-  if (!sample.track_costs) return;
+bool OpenQuattEnergyHistory::checkpoint_costs_(const PendingSample& sample, bool force) {
+  if (!sample.track_costs) return true;
   const uint32_t now_ms = millis();
   auto& last = this->state_()->cost_checkpoint;
-  if (!force && now_ms - this->cost_checkpoint_ms_ < COST_CHECKPOINT_MS) return;
+  if (!force && now_ms - this->cost_checkpoint_ms_ < COST_CHECKPOINT_MS) return true;
   const uint32_t before = static_cast<uint32_t>(this->current_time_ms_() / 1000ULL);
   CostCheckpoint checkpoint{costs::pack(sample.daily_costs, 0U, 0U, sample.date_key),
                             sample.values,
@@ -855,7 +856,7 @@ void OpenQuattEnergyHistory::checkpoint_costs_(const PendingSample& sample, bool
       std::memcmp(&checkpoint.values, &last.values, sizeof(checkpoint.values)) == 0 &&
       std::memcmp(&checkpoint.raw_values, &last.raw_values, sizeof(checkpoint.raw_values)) == 0 &&
       checkpoint.raw_electricity == last.raw_electricity) {
-    return;  // Avoid a flash update while the measured values have not moved.
+    return true;  // Avoid a flash update while the measured values have not moved.
   }
   nvs_handle_t handle;
   if (nvs_open(SHUTDOWN_NAMESPACE, NVS_READWRITE, &handle) == ESP_OK) {
@@ -864,21 +865,23 @@ void OpenQuattEnergyHistory::checkpoint_costs_(const PendingSample& sample, bool
     nvs_close(handle);
     if (saved) {
       last = checkpoint;
-      return;
+      return true;
     }
   }
   ESP_LOGW(TAG, "Could not checkpoint energy costs");
+  return false;
 }
 
 bool OpenQuattEnergyHistory::find_day_costs_(uint32_t date_key, EnergyHistoryRecord* energy,
                                              costs::CostRecord* cost) const {
-  if (!this->cost_storage_ready_() || !date_bitmap_get_(this->state_()->stored_cost_day_bitmap, date_key)) return false;
+  const auto* days = cost == nullptr ? this->state_()->stored_day_bitmap : this->state_()->stored_cost_day_bitmap;
+  if (!this->cost_storage_ready_() || !date_bitmap_get_(days, date_key)) return false;
   const uint32_t count = this->flash_slot_count_;
   const uint32_t lo = this->next_sequence_ > count ? this->next_sequence_ - count : 0U;
   for (uint32_t next = this->next_sequence_; next > lo; --next) {
     const uint32_t sequence = next - 1U;
     if (this->read_record_(sequence % count, energy) && energy->sequence == sequence && energy->date_key == date_key &&
-        this->record_valid_(*energy) && this->read_cost_record_(*energy, cost))
+        this->record_valid_(*energy) && (cost == nullptr || this->read_cost_record_(*energy, cost)))
       return true;
   }
   return false;
@@ -967,6 +970,16 @@ bool OpenQuattEnergyHistory::write_cost_record_(EnergyHistoryRecord& energy, con
     }
   }
   const auto* bytes = reinterpret_cast<const uint8_t*>(&existing);
+  if (!preserve) {
+    const auto* wanted = reinterpret_cast<const uint8_t*>(&record);
+    // Retry an interrupted write only if all previously programmed bits agree.
+    bool compatible = true;
+    for (size_t i = 0; i < sizeof(record); ++i) compatible &= (bytes[i] & wanted[i]) == wanted[i];
+    if (compatible) {
+      return std::memcmp(&existing, &record, sizeof(record)) == 0 ||
+             esp_partition_write(this->flash_partition_, offset, &record, sizeof(record)) == ESP_OK;
+    }
+  }
   if (!std::all_of(bytes, bytes + sizeof(existing), [](uint8_t b) { return b == 0xffU; })) {
     if (preserve) return false;  // A preserve import must never erase the paired sector.
     // Older firmware may already have reused part of this energy sector.
@@ -1237,8 +1250,12 @@ bool OpenQuattEnergyHistory::write_record_(uint32_t date_key, const EnergyHistor
     // At this point no legacy slot in the paired sector is still live.
     const uint32_t offset = OpenQuattFlashLayout::ENERGY_COSTS_OFFSET + slot_index * FLASH_SLOT_SIZE;
     if (esp_partition_erase_range(this->flash_partition_, offset, FLASH_SECTOR_SIZE) != ESP_OK) {
-      write_costs = false;
       ESP_LOGW(TAG, "Could not erase paired energy costs sector");
+      if (day_costs != nullptr) {
+        this->scan_archive_();
+        return false;
+      }
+      write_costs = false;
     }
   }
 
@@ -1680,11 +1697,18 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   this->service_pending_history_();
 }
 
-void OpenQuattEnergyHistory::apply_sample_locked_(const PendingSample& sample) {
+bool OpenQuattEnergyHistory::apply_sample_locked_(const PendingSample& sample) {
   const uint32_t date_key = sample.date_key;
   const uint8_t hour = sample.hour;
   const auto& values = sample.values;
   const auto& checkpoint = this->state_()->cost_checkpoint;
+  if (this->day_close_retry_ && millis() - this->day_close_failed_ms_ < 5000U) return false;
+  this->day_close_retry_ = false;
+  const auto retry_close = [this]() {
+    this->day_close_retry_ = true;
+    this->day_close_failed_ms_ = millis();
+    return false;
+  };
   if (!this->has_current_day_ && checkpoint.costs.date_key != 0U && checkpoint.costs.date_key < date_key) {
     EnergyHistoryRecord energy{};
     costs::CostRecord cost{};
@@ -1693,8 +1717,44 @@ void OpenQuattEnergyHistory::apply_sample_locked_(const PendingSample& sample) {
       auto recovered = costs::unpack(checkpoint.costs);
       recovered.flags |= costs::ELECTRICITY_GAP;
       if ((recovered.flags & costs::GAS_ESTIMATE) != 0U) recovered.flags |= costs::GAS_GAP;
-      this->write_record_(checkpoint.costs.date_key, checkpoint.values, true, true, true, false, &recovered);
+      auto recovered_values = checkpoint.values;
+      // Preserve a newer durable energy snapshot even if its companion write was interrupted.
+      const bool has_durable_energy = this->find_day_costs_(checkpoint.costs.date_key, &energy, nullptr) &&
+                                      energy.write_timestamp_s >= checkpoint.saved_at;
+      if (has_durable_energy) {
+        const uint32_t delta = delta_wh_(energy.values.electrical_input_wh, checkpoint.values.electrical_input_wh);
+        if (delta < costs::UNKNOWN_QUANTITY / 1000U) recovered.add(delta * 1000U, costs::PriceSpan{0, 0, 1});
+        if (energy.values.boiler_heat_output_wh != checkpoint.values.boiler_heat_output_wh) {
+          recovered.flags |= costs::GAS_GAP;
+        }
+        recovered_values = energy.values;
+      }
+      const bool exact_checkpoint_energy =
+          has_durable_energy && std::memcmp(&energy.values, &checkpoint.values, sizeof(energy.values)) == 0;
+      if (exact_checkpoint_energy && (energy.flags & FLAG_COSTS) != 0U) {
+        // Finish the torn close in its original slot instead of adding ring entries on each retry.
+        if (!this->write_cost_record_(energy, costs::unpack(checkpoint.costs), false)) return retry_close();
+      } else if (!this->write_record_(checkpoint.costs.date_key, recovered_values, true, true, true, false,
+                                      &recovered)) {
+        return retry_close();
+      }
     }
+  }
+  if (this->has_current_day_ && this->active_date_key_ != date_key) {
+    const auto* day_costs = this->current_costs_tracked_ ? &this->current_costs_ : nullptr;
+    if (day_costs != nullptr && !this->checkpoint_costs_(this->state_()->last_cost_sample, true)) return retry_close();
+    EnergyHistoryRecord energy{};
+    const auto& close = this->state_()->cost_checkpoint;
+    if (day_costs != nullptr && this->find_day_costs_(this->active_date_key_, &energy, nullptr) &&
+        (energy.flags & (FLAG_COSTS | FLAG_PARTIAL)) == FLAG_COSTS && energy.write_timestamp_s >= close.saved_at &&
+        std::memcmp(&energy.values, &this->current_values_, sizeof(energy.values)) == 0) {
+      if (!this->write_cost_record_(energy, *day_costs, false)) return retry_close();
+    } else {
+      const bool saved =
+          this->write_record_(this->active_date_key_, this->current_values_, false, true, true, false, day_costs);
+      if (day_costs != nullptr && !saved) return retry_close();
+    }
+    this->write_hour_day_record_(this->active_date_key_, false);
   }
   const bool starts_new_day_or_boot = !this->has_last_hour_sample_ || this->last_hour_sample_date_key_ != date_key;
   if (starts_new_day_or_boot) {
@@ -1702,12 +1762,6 @@ void OpenQuattEnergyHistory::apply_sample_locked_(const PendingSample& sample) {
     this->mark_boot_recovery_ = false;
   } else {
     this->capture_hour_delta_(date_key, hour, this->delta_values_(values, this->last_hour_sample_values_));
-  }
-
-  if (this->has_current_day_ && this->active_date_key_ != date_key) {
-    this->write_hour_day_record_(this->active_date_key_, false);
-    const auto* day_costs = this->current_costs_tracked_ ? &this->current_costs_ : nullptr;
-    this->write_record_(this->active_date_key_, this->current_values_, false, true, true, false, day_costs);
   }
 
   this->active_date_key_ = date_key;
@@ -1722,6 +1776,7 @@ void OpenQuattEnergyHistory::apply_sample_locked_(const PendingSample& sample) {
     this->state_()->last_cost_sample = sample;
     this->checkpoint_costs_(sample, starts_new_day_or_boot);
   }
+  return true;
 }
 
 void OpenQuattEnergyHistory::clear_history() {
