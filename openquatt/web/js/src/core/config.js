@@ -117,6 +117,8 @@
     ["gasFixedTariff", DOMAIN_NUMBER, "Heat source gas tariff"],
     ["fixedElectricityEnabled", DOMAIN_SWITCH, "Use fixed electricity tariff"],
     ["fixedGasEnabled", DOMAIN_SWITCH, "Use fixed gas tariff"],
+    ["electricityTariffSource", DOMAIN_SELECT, "Electricity tariff source"],
+    ["gasTariffSource", DOMAIN_SELECT, "Gas tariff source"],
     ["electricityPurchaseFee", DOMAIN_NUMBER, "Electricity purchase fee"],
     ["gasPurchaseFee", DOMAIN_NUMBER, "Gas purchase fee"],
     ["dynamicElectricityEnabled", DOMAIN_SWITCH, "Use dynamic electricity tariff"],
@@ -2368,7 +2370,7 @@
   ];
   export const TARIFF_SETTING_KEYS = [
     "electricityFixedTariff", "gasFixedTariff", "fixedElectricityEnabled", "fixedGasEnabled",
-    "electricityPurchaseFee", "gasPurchaseFee", "dynamicElectricityEnabled", "dynamicGasEnabled",
+    "electricityTariffSource", "gasTariffSource", "electricityPurchaseFee", "gasPurchaseFee", "dynamicElectricityEnabled", "dynamicGasEnabled",
   ];
   export const SETTINGS_KEYS = [
     ...TARIFF_SETTING_KEYS,

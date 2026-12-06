@@ -1,5 +1,5 @@
 import { getTariffChartState, QUARTER_SECONDS } from "../core/electricity-tariff-forecast.js";
-import { getEntityValue, parseLooseNumber } from "../core/entity-store.js";
+import { tariffSource } from "../core/tariff-source.js";
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
 import { formatDateTime, formatNumber, getLocale, t } from "../i18n/index.js";
@@ -92,16 +92,8 @@ export function renderTariffPrices(data = getTariffChartState(), now = Date.now(
   const unavailable = t("electricityTariffs.unavailable");
   const gasPeriod = data?.gas?.find(([start, end]) => start <= now && now < end);
   return {
-    electricity: getEntityValue("dynamicElectricityEnabled") === true
-      ? rateCard(electricityLabel, electricity, "€/kWh", source, unavailable, 6)
-      : rateCard(electricityLabel, getEntityValue("fixedElectricityEnabled") === true
-          ? parseLooseNumber(getEntityValue("electricityFixedTariff")) : null, "€/kWh",
-        t("electricityTariffs.sourceFixed"), t("electricityTariffs.inactive"), 6),
-    gas: getEntityValue("dynamicGasEnabled") === true
-      ? rateCard(gasLabel, gas, "€/m³", gasPeriod ? `${source} · ${time(gasPeriod[1])}` : source, unavailable, 6)
-      : rateCard(gasLabel, getEntityValue("fixedGasEnabled") === true
-          ? parseLooseNumber(getEntityValue("gasFixedTariff")) : null, "€/m³",
-        t("electricityTariffs.sourceFixed"), t("electricityTariffs.inactive"), 6),
+    electricity: rateCard(electricityLabel, electricity, "€/kWh", source, unavailable, 6),
+    gas: rateCard(gasLabel, gas, "€/m³", gasPeriod ? `${source} · ${time(gasPeriod[1])}` : source, unavailable, 6),
   };
 }
 
@@ -153,7 +145,7 @@ export function renderTariffChartContainer() {
 }
 
 function chartNotice(error) {
-  return getEntityValue("dynamicElectricityEnabled") === true
+  return tariffSource("electricity") === "Dynamic"
     ? error || "electricityTariffs.chartWaiting" : "electricityTariffs.inactive";
 }
 
@@ -162,7 +154,7 @@ const emptyChart = key => `<p class="oq-tariff-chart-note">${escapeHtml(t(key))}
 export function patchTariffChart() {
   const root = state.root;
   const current = getTariffChartState();
-  const data = getEntityValue("dynamicElectricityEnabled") === true ? current?.forecast : null;
+  const data = tariffSource("electricity") === "Dynamic" ? current?.forecast : null;
   const priceNodes = root?.querySelectorAll("[data-oq-tariff-price]");
   if (priceNodes?.length) {
     const prices = renderTariffPrices(current);

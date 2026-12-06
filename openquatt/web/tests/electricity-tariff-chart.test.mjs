@@ -5,8 +5,9 @@ globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
 const { normalizeTariffForecast } = await import("../js/src/core/electricity-tariff-forecast.js");
 const { renderTariffPrices, tariffBars, tariffCurrentSlot, tariffDays } = await import("../js/src/settings/electricity-tariff-chart.js");
-const { renderSettingsTariffsSection } = await import("../js/src/settings/tariffs.js");
+const { patchTariffSourceFields, renderSettingsTariffsSection } = await import("../js/src/settings/tariffs.js");
 const { syncUrlAppView } = await import("../js/src/core/navigation.js");
+const { tariffSource } = await import("../js/src/core/tariff-source.js");
 const { state } = await import("../js/src/core/state.js");
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 const epoch = iso => Date.parse(iso) / 1000;
@@ -102,6 +103,49 @@ test("dynamic carrier prices describe configured fees in Dutch and English", () 
       assert.ok(electricity.includes(label));
       assert.ok(gas.includes(label));
     }
+  } finally {
+    state.entities = priorEntities;
+    setLocale(priorLocale, { persist: false });
+  }
+});
+
+test("the approved tariff layout offers one exclusive dropdown per carrier and keeps mixed modes", () => {
+  const priorEntities = state.entities;
+  const priorLocale = getLocale();
+  const options = ["Off", "Fixed", "Dynamic"];
+  const modes = { electricity: { value: "Dynamic", options }, gas: { value: "Fixed", options } };
+  const sections = [
+    { dataset: { oqTariffCarrier: "electricity", oqTariffMode: "Dynamic" }, hidden: true },
+    { dataset: { oqTariffCarrier: "gas", oqTariffMode: "Fixed" }, hidden: true },
+    { dataset: { oqTariffCarrier: "gas", oqTariffMode: "Dynamic" }, hidden: false },
+  ];
+  try {
+    setLocale("nl", { persist: false });
+    state.entities = {
+      electricityTariffSource: modes.electricity, gasTariffSource: modes.gas,
+      electricityFixedTariff: { value: .30 }, gasFixedTariff: { value: 1.30 },
+      electricityPurchaseFee: { value: .03 }, gasPurchaseFee: { value: .08 },
+      fixedElectricityEnabled: { value: true }, dynamicGasEnabled: { value: true },
+    };
+    const html = renderSettingsTariffsSection();
+    assert.match(html, /<legend>Stroom<\/legend>[\s\S]*aria-label="Tariefbron stroom"/);
+    assert.match(html, /<legend>Gas<\/legend>[\s\S]*aria-label="Tariefbron gas"/);
+    assert.equal((html.match(/<select /g) || []).length, 2);
+    assert.doesNotMatch(html, /data-oq-field="(?:fixed|dynamic)\w+Enabled"/);
+    assert.match(html, /data-oq-tariff-carrier="electricity" data-oq-tariff-mode="Fixed" hidden/);
+    assert.match(html, /data-oq-tariff-carrier="gas" data-oq-tariff-mode="Dynamic" hidden/);
+    assert.match(html, /data-oq-tariff-mode="Dynamic">\s*<section class="oq-tariff-chart"/);
+    assert.doesNotMatch(renderTariffPrices(null).electricity, /0,3\s*€/);
+    const root = { querySelectorAll: () => sections };
+    patchTariffSourceFields(root);
+    assert.deepEqual(sections.map(field => field.hidden), [false, false, true]);
+    modes.electricity.value = "Fixed";
+    modes.gas.value = "Dynamic";
+    patchTariffSourceFields(root);
+    assert.deepEqual(sections.map(field => field.hidden), [true, true, false]);
+    modes.gas.value = "Off";
+    assert.equal(tariffSource("gas"), "Off");
+    assert.equal(state.entities.gasFixedTariff.value, 1.30);
   } finally {
     state.entities = priorEntities;
     setLocale(priorLocale, { persist: false });

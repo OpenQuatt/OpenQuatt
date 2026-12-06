@@ -2,6 +2,7 @@ import { createCancellationController, fetchWithTimeout } from "./browser-utils.
 import { getEntityValue } from "./entity-store.js";
 import { patchSettingsDom } from "./settings-render-controls.js";
 import { state } from "./state.js";
+import { tariffSource } from "./tariff-source.js";
 import { getBasePath } from "./url-path.js";
 
 export const QUARTER_SECONDS = 900;
@@ -42,8 +43,8 @@ export function normalizeTariffForecast(payload) {
 function requestKey() {
   if (__OQ_PREVIEW__ || state.appView !== "settings" || state.settingsGroup !== "tariffs" || state.nativeOpen || globalThis.document?.hidden)
     return null;
-  const electricity = getEntityValue("dynamicElectricityEnabled") === true;
-  const gas = getEntityValue("dynamicGasEnabled") === true;
+  const electricity = tariffSource("electricity") === "Dynamic";
+  const gas = tariffSource("gas") === "Dynamic";
   if (!electricity && !gas) return null;
   return JSON.stringify([electricity, gas, getEntityValue("electricityPurchaseFee"), getEntityValue("gasPurchaseFee")]);
 }

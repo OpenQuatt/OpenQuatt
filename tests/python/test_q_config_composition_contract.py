@@ -71,6 +71,17 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 for key in ("temperature_30m", "temperature_1h", "temperature_3h"):
                     self.assertIn(key, weather)
                 selects = {str(item["id"]): item for item in config["select"]}
+                for tariff in ("oq_electricity_tariff_source", "oq_gas_tariff_source"):
+                    self.assertEqual(selects[tariff]["options"], ["Off", "Fixed", "Dynamic"])
+                    self.assertTrue(selects[tariff]["restore_value"])
+                legacy = {str(item["id"]): item for item in config["switch"] if "id" in item}
+                for carrier in ("electricity", "gas"):
+                    for mode in ("fixed", "dynamic"):
+                        self.assertTrue(legacy[f"oq_{mode}_{carrier}_enabled"]["internal"])
+                scripts = {str(item["id"]): item for item in config["script"]}
+                fixed = str(scripts["oq_update_fixed_cost_rates"]["then"][0]["lambda"])
+                self.assertIn('id(oq_electricity_tariff_source).current_option() == "Fixed"', fixed)
+                self.assertIn('id(oq_gas_tariff_source).current_option() == "Fixed"', fixed)
                 self.assertEqual(selects["outside_temp_source"]["options"],
                                  ["Auto", "Outdoor unit", "HA input", "API input", "MQTT", "Open-Meteo"])
                 self.assertEqual(selects["outside_temp_source"]["initial_option"], "Auto")

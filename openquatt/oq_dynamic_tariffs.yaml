@@ -1,10 +1,30 @@
 # Dynamic NL tariffs are opt-in per carrier. Fees are already inclusive of VAT.
+substitutions:
+  oq_fixed_electricity_selected: 'id(oq_electricity_tariff_source).current_option() == "Fixed"'
+  oq_fixed_gas_selected: 'id(oq_gas_tariff_source).current_option() == "Fixed"'
+
 esphome:
   # Match base/common.yaml's mapping so package merging appends the action.
   on_boot:
     priority: -100
     then:
+      - lambda: |-
+          if (!id(oq_tariff_sources_migrated)) {
+            const auto select_source = [](bool fixed, bool dynamic) {
+              return dynamic ? "Dynamic" : fixed ? "Fixed" : "Off";
+            };
+            id(oq_electricity_tariff_source).make_call().set_option(select_source(
+                id(oq_fixed_electricity_enabled).state, id(oq_dynamic_electricity_enabled).state)).perform();
+            id(oq_gas_tariff_source).make_call().set_option(select_source(
+                id(oq_fixed_gas_enabled).state, id(oq_dynamic_gas_enabled).state)).perform();
+            id(oq_tariff_sources_migrated) = true;
+          }
       - script.execute: oq_update_dynamic_tariffs
+globals:
+  - id: oq_tariff_sources_migrated
+    type: bool
+    restore_value: true
+    initial_value: 'false'
 number:
   - platform: template
     id: oq_dynamic_electricity_fee
@@ -34,27 +54,54 @@ number:
     entity_category: config
     on_value:
       - script.execute: oq_update_dynamic_tariffs
+# Keep the old entities' preference keys readable for one-time OTA migration.
 switch:
+  - id: !extend oq_fixed_electricity_enabled
+    internal: true
+  - id: !extend oq_fixed_gas_enabled
+    internal: true
   - platform: template
     id: oq_dynamic_electricity_enabled
     name: Use dynamic electricity tariff
+    internal: true
     restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
     entity_category: config
-    on_state:
-      - script.execute: oq_update_dynamic_tariffs
   - platform: template
     id: oq_dynamic_gas_enabled
     name: Use dynamic gas tariff
+    internal: true
     restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
     entity_category: config
-    on_state:
+select:
+  - platform: template
+    id: oq_electricity_tariff_source
+    name: Electricity tariff source
+    options: ["Off", "Fixed", "Dynamic"]
+    initial_option: "Off"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_dynamic_tariffs
+  - platform: template
+    id: oq_gas_tariff_source
+    name: Gas tariff source
+    options: ["Off", "Fixed", "Dynamic"]
+    initial_option: "Off"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    on_value:
       - script.execute: oq_update_dynamic_tariffs
 script:
   - id: oq_update_dynamic_tariffs
     then:
       - lambda: |-
           id(oq_energy_history_endpoint).set_dynamic_cost_rates(
-              id(oq_dynamic_electricity_enabled).state, id(oq_dynamic_gas_enabled).state,
+              id(oq_electricity_tariff_source).current_option() == "Dynamic",
+              id(oq_gas_tariff_source).current_option() == "Dynamic",
               id(oq_dynamic_electricity_fee).state, id(oq_dynamic_gas_fee).state);
+      # The dynamic update settles the previous source before we change the fixed rates.
+      - script.execute: oq_update_fixed_cost_rates

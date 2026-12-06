@@ -2,6 +2,22 @@
   grid-column: 1 / -1;
 }
 
+.oq-tariff-layout, .oq-tariff-products, .oq-tariff-product {
+  display: grid;
+  gap: 12px;
+}
+.oq-tariff-layout > button { justify-self: start; }
+.oq-tariff-products { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.oq-tariff-product {
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 12px;
+}
+.oq-tariff-product legend { padding-inline: 5px; font-weight: 600; }
+.oq-tariff-product .oq-tariff-price { margin-top: 8px; }
+
 .oq-tariff-price {
   margin: 0;
   padding: 8px 12px;
