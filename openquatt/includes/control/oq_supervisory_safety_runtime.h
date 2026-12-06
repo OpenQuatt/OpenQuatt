@@ -10,6 +10,24 @@
 #if defined(OQ_TOPOLOGY_DUO)
 namespace oq_supervisory_safety_runtime {
 
+inline bool heat_pump_defrost_reported() {
+  const bool hp1_reported = id(hp1_4_way_valve).state || id(hp1_defrost).state;
+#if OQ_TOPOLOGY_DUO
+  return hp1_reported || id(hp2_4_way_valve).state || id(hp2_defrost).state;
+#else
+  return hp1_reported;
+#endif
+}
+
+inline bool heat_pump_defrost_observed() {
+  const bool defrost = heat_pump_defrost_reported() || id(hp1_odu_defrost).cycle.observed_active();
+#if OQ_TOPOLOGY_DUO
+  return defrost || id(hp2_odu_defrost).cycle.observed_active();
+#else
+  return defrost;
+#endif
+}
+
 struct TickConfig {
   uint32_t now_ms;
   bool flow_guard_required;
