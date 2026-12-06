@@ -1,3 +1,5 @@
+import { refreshTariffChart } from "../core/electricity-tariff-forecast.js";
+import { patchTariffChart } from "./electricity-tariff-chart.js";
 import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
 import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { renderOqIcon, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "../core/config.js";
@@ -11,7 +13,7 @@ import { getUpdateStatus } from "../features/firmware-update.js";
 import { getEspTemperatureLabel } from "../features/header-status.js";
 import { getWebAuthStatusDetail, getWebAuthStatusLabel } from "../features/security-access.js";
 import { CHANGE_LOG_GROUP_ID, renderSettingsChangeLogSection } from "../features/settings-change-log.js";
-import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSelectControl } from "./controls.js";
+import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSelectControl, renderSettingsSelectField } from "./controls.js";
 import { t } from "../i18n/index.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
 import { renderSettingsChillSection } from "./chill.js";
@@ -24,9 +26,15 @@ import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAc
 import { renderSettingsCounterServiceSection, renderSettingsServiceSection } from "./service.js";
 import { renderSettingsSilentSection } from "./silent.js";
 import { renderSettingsBackupSection, renderSettingsTrendSection } from "./storage.js";
+import { renderSettingsTariffsSection } from "./tariffs.js";
 import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
+
+export function patchTariffSettings() {
+  if (state.appView === "settings" && state.settingsGroup === "tariffs") patchTariffChart();
+  void refreshTariffChart();
+}
 
 function renderLearningSettingsLink() {
   if (!hasEntity("houseLearningEnabled")) return "";
@@ -97,6 +105,7 @@ function syncFrequencyRangeControl(control) {
           renderSettingsGenerationSection(),
           renderHeatPumpOperationSection(),
           renderSettingsBoilerCvSection(),
+          renderSettingsSelectField("costAuxiliarySource", t("costs.auxiliary"), t("costs.auxiliaryCopy")),
           renderSettingsAuxRelaySection(),
           renderSettingsFlowSection(),
           renderSettingsSilentSection(),
@@ -105,6 +114,8 @@ function syncFrequencyRangeControl(control) {
           renderSettingsElectricalCurrentLimitSection(),
           renderSettingsOduRuntimeFrequencySection(),
         ]
+      : activeGroup === "tariffs"
+        ? [renderSettingsTariffsSection()]
       : activeGroup === "service"
         ? [
             renderSettingsInstallationMonitoringSection(),
@@ -143,6 +154,7 @@ function syncFrequencyRangeControl(control) {
   }
 
   export function patchSettingsDom() {
+    patchTariffSettings();
     if (!state.root || state.appView !== "settings") {
       return false;
     }

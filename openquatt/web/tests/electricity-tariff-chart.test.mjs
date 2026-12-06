@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+globalThis.__OQ_PREVIEW__ = false;
+globalThis.localStorage = { getItem: () => null };
+const { normalizeTariffForecast } = await import("../js/src/core/electricity-tariff-forecast.js");
+const { renderTariffPrices, tariffBars, tariffCurrentSlot, tariffDays } = await import("../js/src/settings/electricity-tariff-chart.js");
+const { renderSettingsTariffsSection } = await import("../js/src/settings/tariffs.js");
+const { syncUrlAppView } = await import("../js/src/core/navigation.js");
+const { state } = await import("../js/src/core/state.js");
+const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
+const epoch = iso => Date.parse(iso) / 1000;
+
+function payload(rows = [], gas = []) {
+  return { dynamicElectricity: true, dynamicGas: true, electricity: rows, gas };
+}
+
+test("new endpoint preserves missing quarters, signed prices and exact gas boundaries", () => {
+  const start = epoch("2026-01-01T04:30:00Z"), gasStart = epoch("2025-12-31T23:00:00Z");
+  const data = normalizeTariffForecast(payload([[start, start + 900, -20_000], [start + 1800, start + 2700, 0]],
+    [[gasStart, start + 1800, 1_130_000], [start + 1800, start + 88200, 1_230_000]]));
+  assert.deepEqual(data.forecast.prices, [-0.02, null, 0]);
+  assert.equal(data.gas[0][1], start + 1800);
+  assert.equal(data.gas[1][2], 1.23);
+  assert.equal(tariffCurrentSlot(data.forecast, start + 1799), 1);
+  assert.equal(tariffCurrentSlot(data.forecast, start + 1800), 2);
+  assert.throws(() => normalizeTariffForecast(payload([[start, start + 900, 0], [start, start + 900, 1]])));
+  assert.throws(() => normalizeTariffForecast(payload([[start, start + 900, 25_000_001]])));
+  assert.throws(() => normalizeTariffForecast(payload([[start + 1, start + 901, 0]])));
+});
+
+test("approved chart fills civil days with 92 or 100 slots, not a 24-hour guess", () => {
+  for (const [noon, startIso, count] of [
+    ["2026-03-29T12:00:00Z", "2026-03-28T23:00:00Z", 92],
+    ["2026-10-25T12:00:00Z", "2026-10-24T22:00:00Z", 100],
+  ]) {
+    const start = epoch(startIso);
+    const rows = Array.from({ length: count }, (_, i) => [start + i * 900, start + (i + 1) * 900, i * 1000]);
+    const [day, tomorrow] = tariffDays(normalizeTariffForecast(payload(rows)).forecast, epoch(noon));
+    assert.equal(day.prices.length, count);
+    assert.equal(day.prices.at(-1), (count - 1) / 1000);
+    assert.equal(tomorrow.start, start + count * 900);
+    assert.equal(tomorrow.published, false);
+  }
+});
+
+test("negative and zero tariffs render, missing tariffs get no bars", () => {
+  const bars = tariffBars([null, -0.02, 0, 0.4], { x: i => i * 12, y: v => 40 - v * 50 }, -.02, .4);
+  assert.doesNotMatch(bars, /data-oq-quarter="0"/);
+  assert.match(bars, /data-oq-quarter="1"/);
+  assert.match(bars, /data-oq-quarter="2"/);
+  assert.match(bars, /data-oq-quarter="3"/);
+});
+
+test("tariff results navigation stays within the current OpenQuatt base path", () => {
+  const priorEntities = state.entities;
+  const priorView = state.appView;
+  const priorWindow = globalThis.window;
+  const page = "https://example.test/heat-pump/dev.html?view=settings&section=tariffs";
+  const urls = [];
+  globalThis.window = {
+    location: { href: page },
+    history: { pushState: (_state, _title, url) => urls.push(url) },
+  };
+  try {
+    for (const dynamic of [false, true]) {
+      state.entities = { electricityFixedTariff: { value: 0.30 } };
+      if (dynamic) state.entities.dynamicElectricityEnabled = { value: false };
+      const html = renderSettingsTariffsSection();
+      const buttons = [...html.matchAll(/<button[^>]*data-oq-action="select-view" data-view-id="([^"]+)"/g)];
+      assert.equal(buttons.length, 1);
+      state.appView = buttons[0][1];
+      syncUrlAppView("push");
+    }
+    const expected = "https://example.test/heat-pump/dev.html?view=results";
+    assert.deepEqual(urls, [expected, expected]);
+  } finally {
+    state.entities = priorEntities;
+    state.appView = priorView;
+    globalThis.window = priorWindow;
+  }
+});
+
+test("dynamic carrier prices describe configured fees in Dutch and English", () => {
+  const priorEntities = state.entities;
+  const priorLocale = getLocale();
+  const start = epoch("2026-01-01T04:30:00Z");
+  const forecast = normalizeTariffForecast(payload([[start, start + 900, 345_000]], [[start, start + 900, 1_234_000]]));
+  state.entities = {
+    dynamicElectricityEnabled: { value: true },
+    dynamicGasEnabled: { value: true },
+    electricityPurchaseFee: { value: 0.12 },
+    gasPurchaseFee: { value: 0.34 },
+  };
+  try {
+    for (const [locale, label] of [
+      ["nl", "Met ingestelde inkoopvergoeding"],
+      ["en", "With configured purchase fee"],
+    ]) {
+      setLocale(locale, { persist: false });
+      const { electricity, gas } = renderTariffPrices(forecast, start + 30);
+      assert.ok(electricity.includes(label));
+      assert.ok(gas.includes(label));
+    }
+  } finally {
+    state.entities = priorEntities;
+    setLocale(priorLocale, { persist: false });
+  }
+});

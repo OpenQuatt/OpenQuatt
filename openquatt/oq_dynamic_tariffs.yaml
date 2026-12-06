@@ -1,0 +1,59 @@
+# Dynamic NL tariffs are opt-in per carrier. Fees are already inclusive of VAT.
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        - script.execute: oq_update_dynamic_tariffs
+number:
+  - platform: template
+    id: oq_dynamic_electricity_fee
+    name: Electricity purchase fee
+    optimistic: true
+    restore_value: true
+    initial_value: 0.03388
+    min_value: 0
+    max_value: 1
+    step: 0.000001
+    mode: box
+    unit_of_measurement: EUR/kWh
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_dynamic_tariffs
+  - platform: template
+    id: oq_dynamic_gas_fee
+    name: Gas purchase fee
+    optimistic: true
+    restore_value: true
+    initial_value: 0.088354
+    min_value: 0
+    max_value: 2
+    step: 0.000001
+    mode: box
+    unit_of_measurement: EUR/m³
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_dynamic_tariffs
+switch:
+  - platform: template
+    id: oq_dynamic_electricity_enabled
+    name: Use dynamic electricity tariff
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+    entity_category: config
+    on_state:
+      - script.execute: oq_update_dynamic_tariffs
+  - platform: template
+    id: oq_dynamic_gas_enabled
+    name: Use dynamic gas tariff
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+    entity_category: config
+    on_state:
+      - script.execute: oq_update_dynamic_tariffs
+script:
+  - id: oq_update_dynamic_tariffs
+    then:
+      - lambda: |-
+          id(oq_energy_history_endpoint).set_dynamic_cost_rates(
+              id(oq_dynamic_electricity_enabled).state, id(oq_dynamic_gas_enabled).state,
+              id(oq_dynamic_electricity_fee).state, id(oq_dynamic_gas_fee).state);

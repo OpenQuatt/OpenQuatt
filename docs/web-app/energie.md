@@ -28,6 +28,22 @@ Voor COP in Resultaten wordt elektrisch verwarmen berekend als totaal min koelen
 
 Wil je eerdere dagtotalen uit de Quatt-app meenemen? Zie [CiC-historie overzetten](cic-historie.md) voor de download en importstappen.
 
+### Vaste tarieven gebruiken
+
+Ga naar **Instellingen → Tarieven en kosten**. Vul je variabele prijs per kWh en, indien van toepassing, per m³ in, inclusief btw en belastingen. Schakel in welke tarieven je wilt gebruiken. Een tarief van nul is ook geldig. Kostenregistratie gebruikt de bestaande energiehistorie; prijzen wijzigen geen eerder geboekte kosten en veranderen de warmteregeling niet.
+
+Kies onder **Installatie → Aanvullende warmtebron** of je ketel op gas of elektriciteit werkt. OpenQuatt schat gas op basis van ongeveer 8,79 kWh nuttige warmte per m³. Bij elektrische bijverwarming zonder eigen ingangsmeting gebruikt OpenQuatt 1 kWh elektriciteit per kWh nuttige warmte. Daarvoor moet de warmte van die bron in het cv-circuit meetbaar zijn. Het gaat om gebruikskosten van de verwarming en koeling die OpenQuatt meet, niet om de volledige energierekening of apart tapwaterverbruik.
+
+**Resultaten** toont stroom, gas en het totaal van de geregistreerde kosten. Een streepje betekent dat er voor die bron geen bedrag bekend is. De energie-export neemt geregistreerde bedragen en het bekende ongeprijsde verbruik mee. Bewaar zo'n export vóór een terugrol: oudere firmware kan de energiedata lezen, maar registreert en exporteert geen kosten.
+
+### Dynamische tarieven gebruiken
+
+Op een Q-controller kun je onder **Instellingen → Tarieven en kosten** dynamisch per energiedrager inschakelen. OpenQuatt gebruikt de Nederlandse EnergyZero-prijsreeks voor stroom per kwartier en voor gas per dag. Vul de inkoopvergoeding van je eigen contract in, inclusief btw. De getoonde bedragen zijn een schatting van de variabele kosten, niet je volledige energierekening.
+
+Dynamisch gaat bij dezelfde energiedrager voor op vast. Bij een ontbrekend prijstijdvak blijft het verbruik ongeprijsd; OpenQuatt gebruikt dan niet stilzwijgend het vorige of vaste tarief. Een nieuw tarief wijzigt geen eerder geboekte kosten. Rond de jaarwisseling kunnen de Nederlandse energiebelasting (middernacht) en de gasmarktprijs (06:00) op verschillende momenten wijzigen.
+
+Kies bovenaan **Resultaten → Energiehistorie** tussen **kWh** en **€**. De kostenweergave toont de geboekte bedragen en stapelt stroom en gas per periode. Bij **Dag** zie je het dagbedrag, geen geschatte uurkosten. Onder **Instellingen → Tarieven en kosten** toont de kwartiergrafiek juist de stroomprijs per kWh, vandaag en voor morgen zodra die bekend is.
+
 ## Energie
 
 `Energie` geeft inzicht in vermogen en rendement. Gebruik dit vooral om richting te krijgen, niet als gecertificeerde energiemeter.
