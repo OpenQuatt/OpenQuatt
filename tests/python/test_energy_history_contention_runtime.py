@@ -23,6 +23,8 @@ class EnergyHistoryContentionRuntimeTest(unittest.TestCase):
             "observe_daily_date_", "capture_day_totals", "apply_sample_locked_",
             "clear_history", "clear_hour_records_", "pack_values_", "record_has_values_", "encode_kwh_", "delta_values_",
             "add_wh_", "delta_wh_", "capture_hour_delta_", "restore_current_day_hours_",
+            "cost_storage_ready_", "read_cost_record_", "load_cost_checkpoint_", "checkpoint_costs_", "find_day_costs_",
+            "apply_checkpoint_offset_", "restore_costs_", "write_cost_record_",
             "inspect_import_target_", "verify_import_write_", "import_history_records", "parse_import_csrf_token", "clear_history_locked_", "write_record_", "read_record_", "record_valid_",
             "scan_archive_", "fnv1a_hash_", "record_crc_", "date_key_valid_", "date_bitmap_index_",
             "date_bitmap_get_", "date_bitmap_set_", "split_import_fields_", "parse_import_uint32_",
@@ -44,7 +46,7 @@ class EnergyHistoryContentionRuntimeTest(unittest.TestCase):
                    .replace("// COMPONENT_DEFINITIONS", "\n".join(definitions)))
         with tempfile.TemporaryDirectory() as temp:
             binary = Path(temp) / "energy_history_contention"
-            result = run_process(compiler_command("-x", "c++", "-", "-o", str(binary)), input=program,
+            result = run_process(compiler_command("-I", str(COMPONENT.parent), "-x", "c++", "-", "-o", str(binary)), input=program,
                                  text=True, capture_output=True, timeout=COMPILE_TIMEOUT_SECONDS)
             self.assertEqual(result.returncode, 0, result.stderr[-6000:])
             result = run_process([str(binary)], text=True, capture_output=True, timeout=RUN_TIMEOUT_SECONDS)

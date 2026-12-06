@@ -352,6 +352,7 @@ sensor:
     on_value:
       then:
         - lambda: |-
+            id(oq_energy_history_endpoint).set_cost_electricity_quality(std::isfinite(x));
             const bool cooling = id(oq_cooling_energy_session_active);
             id(oq_heating_power_input).publish_state(oq_energy::attributed_input_power(x, cooling, false));
             id(oq_cooling_power_input).publish_state(oq_energy::attributed_input_power(x, cooling, true));

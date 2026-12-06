@@ -1,0 +1,117 @@
+#include <cassert>
+#include <cstring>
+
+#include "../../components/openquatt_energy_history/EnergyHistoryCosts.h"
+
+using namespace esphome::openquatt_energy_history::costs;
+
+int main() {
+  assert(price_micros(-0.012345) == -12345);
+  assert(price_micros(0) == 0);
+  assert(price_micros(INFINITY) == NO_PRICE);
+  assert(price_micros(26) == NO_PRICE);
+
+  PriceWindow tariff;
+  DayCosts day;
+  tariff.reset(100, NO_PRICE);
+  assert(day.add(8'000'000, tariff.take(1'100)));
+  tariff.change(1'100, price_micros(0.30));
+  assert(day.add(12'000'000, tariff.take(2'100)));
+  assert(day.unpriced_electricity == 8'000'000);
+  assert(day.electricity_pico == 3'600'000'000'000LL);
+  assert(day.electricity_pico + static_cast<int64_t>(day.unpriced_electricity) * price_micros(0.25) ==
+         5'600'000'000'000LL);
+
+  // The same day can accumulate an electric auxiliary and gas without
+  // interpreting one as the other when the installation setting changes.
+  tariff.reset(0, price_micros(0.20));
+  assert(day.add(1'000'000, tariff.take(1000), Auxiliary::ELECTRIC));
+  assert(day.electric_aux == 1'000'000);
+  assert(day.electricity_pico == 3'800'000'000'000LL);
+  tariff.change(1000, price_micros(1));
+  assert(day.add(1'000'000, tariff.take(2000), Auxiliary::GAS));
+  tariff.change(2000, price_micros(2));
+  assert(day.add(2'000'000, tariff.take(3000), Auxiliary::GAS));
+  assert(day.gas == 3'000'000);
+  assert(day.gas_pico == 5'000'000'000'000LL);
+
+  // Real zero and negative prices, with no sample-level cent rounding.
+  DayCosts zeros;
+  tariff.reset(0, 0);
+  assert(zeros.add(42, tariff.take(1)));
+  assert(zeros.electricity_pico == 0 && zeros.unpriced_electricity == 0);
+  assert(zeros.flags & ELECTRICITY_SEEN);
+  tariff.change(1, -12345);
+  for (uint32_t ms = 2; ms <= 1001; ++ms) {
+    assert(zeros.add(1'000, tariff.take(ms)));
+  }
+  assert(zeros.electricity_pico == -12'345'000'000LL);
+
+  // Changing twice between counter readings freezes the correct weighted exposure.
+  DayCosts split;
+  tariff.reset(UINT32_MAX - 100, NO_PRICE);
+  tariff.change(UINT32_MAX, price_micros(0.2));
+  tariff.change(99, price_micros(0.4));
+  assert(split.add(300, tariff.take(199)));
+  assert(split.unpriced_electricity == 100);
+  assert(split.electricity_pico == 60'000'000LL);
+  assert(split.flags & SPLIT_ESTIMATE);
+
+  // A stale price interval can leave known quantity for later backfill, but
+  // never book that quantity to whatever rate is active when sampling resumes.
+  assert(split.add(100, tariff.take(199 + MAX_SAMPLE_MS + 1U)));
+  assert(split.unpriced_electricity == 200);
+  assert(split.electricity_pico == 60'000'000LL);
+
+  // First valid sample after enabling costs midday: keep known compressor input
+  // available for backfill, but do not assume the previous auxiliary fuel.
+  Meter midday;
+  midday.configure(9000, price_micros(0.30), price_micros(1), Auxiliary::GAS);
+  midday.capture(20261205, 10000, 100, 8'000'000, 8'790'000);
+  assert(midday.day.unpriced_electricity == 8'000'000 && midday.day.electricity_pico == 0);
+  assert(midday.day.gas == 0 && (midday.day.flags & GAS_GAP) != 0U);
+  midday.capture(20261205, 20000, 110, 20'000'000, 8'790'000);
+  assert(midday.day.unpriced_electricity == 8'000'000 && midday.day.electricity_pico == 3'600'000'000'000LL);
+
+  Meter meter;
+  meter.configure(9000, NO_PRICE, price_micros(1), Auxiliary::GAS);
+  meter.capture(20261205, 10000, 100, 0, 0);
+  meter.capture(20261205, 20000, 110, 8'000'000, 8'790'000);
+  meter.configure(20000, price_micros(0.30), price_micros(2), Auxiliary::GAS);
+  meter.capture(20261205, 30000, 120, 20'000'000, 26'370'000);
+  assert(meter.day.unpriced_electricity == 8'000'000 && meter.day.electricity_pico == 3'600'000'000'000LL);
+  assert(meter.day.gas == 3'000'000 && meter.day.gas_pico == 5'000'000'000'000LL);
+
+  meter.auxiliary_quality(false);
+  meter.capture(20261205, 40000, 130, 20'000'000, 35'160'000);
+  assert(meter.day.flags & GAS_GAP);
+  assert(meter.day.gas == 3'000'000 && meter.day.gas_pico == 5'000'000'000'000LL);
+  meter.electricity_quality(false);
+  meter.capture(20261205, 50000, 140, 21'000'000, 35'160'000);
+  assert(meter.day.flags & ELECTRICITY_GAP);
+  assert(meter.day.electricity_pico == 3'600'000'000'000LL);
+
+  Meter restored;
+  restored.configure(100, price_micros(0.10), NO_PRICE, Auxiliary::ELECTRIC);
+  restored.restore(20261205, meter.day, 21'000'000, 22'000'000);
+  restored.capture(20261205, 1000, 101, 22'000'000, 34'000'000);
+  restored.capture(20261205, 11000, 111, 23'000'000, 35'000'000);
+  assert(restored.day.unpriced_electricity == 9'000'000);
+  assert(restored.day.electric_aux == 1'000'000);
+  assert(restored.day.electricity_pico == 3'800'000'000'000LL);
+  restored.capture(20261206, 21000, 121, 500'000, 1'000'000);
+  assert(restored.day.gas_pico == 0 && restored.day.electricity_pico == 150'000'000'000LL);
+
+  const auto record = pack(day, 65, 123, 20261205);
+  assert(valid(record, 65, 123, 20261205));
+  assert(!valid(record, 65, 124, 20261205));
+  assert(!valid(record, 66, 123, 20261205));
+  assert(!valid(record, 65, 123, 20261206));
+  assert(unpack(record).gas_pico == day.gas_pico);
+  assert(unpack(record).electric_aux == day.electric_aux);
+  for (size_t i = 0; i < offsetof(CostRecord, checksum); ++i) {
+    auto torn = record;
+    reinterpret_cast<uint8_t*>(&torn)[i] ^= 0x20;
+    assert(!valid(torn, 65, 123, 20261205));
+  }
+}

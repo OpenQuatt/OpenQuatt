@@ -113,6 +113,11 @@
     ["strategy", DOMAIN_SELECT, "Heating Control Mode", false],
     ["openquattEnabled", DOMAIN_SWITCH, "OpenQuatt Enabled"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
+    ["electricityFixedTariff", DOMAIN_NUMBER, "Heat source electricity tariff"],
+    ["gasFixedTariff", DOMAIN_NUMBER, "Heat source gas tariff"],
+    ["fixedElectricityEnabled", DOMAIN_SWITCH, "Use fixed electricity tariff"],
+    ["fixedGasEnabled", DOMAIN_SWITCH, "Use fixed gas tariff"],
+    ["costAuxiliarySource", DOMAIN_SELECT, "Auxiliary heat energy source"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
     ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
     ["boilerFaultFallbackEnabled", DOMAIN_SWITCH, "Boiler fallback on heat-pump fault"],
@@ -888,6 +893,7 @@
   }
   export const SETTINGS_GROUPS = [
     { id: "installation", labelKey: "settingsGroups.installation", icon: "home-cog" },
+    { id: "tariffs", labelKey: "settingsGroups.tariffs", icon: "calculator" },
     { id: "heating", labelKey: "settingsGroups.heating", icon: "flame" },
     { id: "cooling", labelKey: "settingsGroups.cooling", icon: "snowflake" },
     { id: "chill", labelKey: "settingsGroups.chill", icon: "chill" },
@@ -2356,7 +2362,12 @@
       ],
     },
   ];
+  export const TARIFF_SETTING_KEYS = [
+    "electricityFixedTariff", "gasFixedTariff", "fixedElectricityEnabled", "fixedGasEnabled",
+  ];
   export const SETTINGS_KEYS = [
+    ...TARIFF_SETTING_KEYS,
+    "costAuxiliarySource",
     "strategy",
     "installationTopology",
     "connectionText",
@@ -2468,6 +2479,8 @@
       id: "installation",
       labelKey: "backupSections.installation",
       keys: [
+        ...TARIFF_SETTING_KEYS,
+        "costAuxiliarySource",
         "setupComplete",
         "hpGeneration",
         "electricalCurrentLimit",
