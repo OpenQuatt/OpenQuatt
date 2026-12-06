@@ -4,10 +4,11 @@ import { test } from "node:test";
 globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
 const { normalizeTariffForecast } = await import("../js/src/core/electricity-tariff-forecast.js");
-const { tariffBars, tariffCurrentSlot, tariffDays } = await import("../js/src/settings/electricity-tariff-chart.js");
+const { renderTariffPrices, tariffBars, tariffCurrentSlot, tariffDays } = await import("../js/src/settings/electricity-tariff-chart.js");
 const { renderSettingsTariffsSection } = await import("../js/src/settings/tariffs.js");
 const { syncUrlAppView } = await import("../js/src/core/navigation.js");
 const { state } = await import("../js/src/core/state.js");
+const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 const epoch = iso => Date.parse(iso) / 1000;
 
 function payload(rows = [], gas = []) {
@@ -77,5 +78,32 @@ test("tariff results navigation stays within the current OpenQuatt base path", (
     state.entities = priorEntities;
     state.appView = priorView;
     globalThis.window = priorWindow;
+  }
+});
+
+test("dynamic carrier prices describe configured fees in Dutch and English", () => {
+  const priorEntities = state.entities;
+  const priorLocale = getLocale();
+  const start = epoch("2026-01-01T04:30:00Z");
+  const forecast = normalizeTariffForecast(payload([[start, start + 900, 345_000]], [[start, start + 900, 1_234_000]]));
+  state.entities = {
+    dynamicElectricityEnabled: { value: true },
+    dynamicGasEnabled: { value: true },
+    electricityPurchaseFee: { value: 0.12 },
+    gasPurchaseFee: { value: 0.34 },
+  };
+  try {
+    for (const [locale, label] of [
+      ["nl", "Met ingestelde inkoopvergoeding"],
+      ["en", "With configured purchase fee"],
+    ]) {
+      setLocale(locale, { persist: false });
+      const { electricity, gas } = renderTariffPrices(forecast, start + 30);
+      assert.ok(electricity.includes(label));
+      assert.ok(gas.includes(label));
+    }
+  } finally {
+    state.entities = priorEntities;
+    setLocale(priorLocale, { persist: false });
   }
 });

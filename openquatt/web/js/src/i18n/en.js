@@ -752,7 +752,7 @@ export default {
     current: "Electricity now",
     gas: "Gas",
     sourceFixed: "Fixed rate",
-    sourceEstimate: "With default fee",
+    sourceEstimate: "With configured purchase fee",
     unavailable: "Price unavailable",
     now: "Now",
     today: "Today",

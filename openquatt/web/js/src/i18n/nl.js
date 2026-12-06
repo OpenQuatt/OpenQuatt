@@ -753,7 +753,7 @@ export default {
     current: "Stroom nu",
     gas: "Gas",
     sourceFixed: "Vast ingesteld",
-    sourceEstimate: "Met standaardopslag",
+    sourceEstimate: "Met ingestelde inkoopvergoeding",
     unavailable: "Prijs niet beschikbaar",
     now: "Nu",
     today: "Vandaag",
