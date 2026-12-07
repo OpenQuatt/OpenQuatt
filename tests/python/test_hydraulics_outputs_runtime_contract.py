@@ -41,6 +41,16 @@ class HydraulicsOutputsRuntimeContractTest(unittest.TestCase):
         self.assertIn("oq_thermal_limits::update", THERMAL_RUNTIME)
         self.assertIn("oq_aux_relay::update", AUX_RUNTIME)
 
+    def test_pending_handoff_preserves_the_physical_pump_command(self) -> None:
+        pending = FLOW_RUNTIME.index("waiting_for_boot_pump_ = true")
+        resumed = FLOW_RUNTIME.index("resumed_pump_(millis(), 0)", pending)
+        self.assertIn("return;", FLOW_RUNTIME[pending:resumed])
+        self.assertLess(resumed, FLOW_RUNTIME.index("postflow_recovery_.update"))
+        pv = FLOW_RUNTIME.index("flow_lph = boot_pump.flow_lph", resumed)
+        self.assertLess(FLOW_RUNTIME.index("id(flow_rate_selected).state", resumed), pv)
+        self.assertLess(pv, FLOW_RUNTIME.index("oq_flow_control::update_pi"))
+        self.assertIn('start_auto_(config, "boot handoff", resumed.pwm)', FLOW_RUNTIME)
+
     def test_hidden_flow_pwm_entities_are_fixed_build_contracts(self) -> None:
         for retired_id in ("oq_flow_frost_pwm", "oq_flow_auto_start_pwm"):
             self.assertNotIn(f"id: {retired_id}", FLOW_YAML)

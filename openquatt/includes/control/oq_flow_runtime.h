@@ -164,6 +164,24 @@ class Runtime {
         id(oq_manual_flow_active) && cm_code == 100 && task_code == oq_commissioning::TASK_MANUAL_FLOW;
     const bool hp_water_calibration_pi = id(oq_hp_water_calibration_active) && cm_code == 100 &&
                                          task_code == oq_commissioning::TASK_HP_WATER_CALIBRATION;
+    // The write guard preserves the actual circulation during acquisition. Do
+    // not advance AUTO from a command that neither ODU could have received.
+    if (!want_manual && !frost && !auto_after_frost_ && pump_boot_resume_pending_(millis())) {
+      waiting_for_boot_pump_ = true;
+      publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
+      return;
+    }
+    PumpResume boot_pump{};
+    if (waiting_for_boot_pump_) {
+      waiting_for_boot_pump_ = false;
+      if (!want_manual && !frost) {
+        const auto resumed = resumed_pump_(millis(), 0);
+        if (resumed.pwm && resumed.flow_lph >= std::max(500.0f, config.minimum_flow_lph)) {
+          boot_pump = resumed;
+          start_auto_(config, "boot handoff", resumed.pwm);
+        }
+      }
+    }
     int pwm = oq_flow_control::clamp_ipwm((int)id(oq_flow_last_pwm));
     oq_flow_control::PostflowSample circulation{};
     int postflow_limit = 0;
@@ -200,6 +218,7 @@ class Runtime {
           cm_code, oq_manual_hp::owns_control(), id(oq_manual_hp1_mode_code), id(oq_manual_hp2_mode_code));
       float flow_lph =
           postflow ? (circulation.flow.valid ? circulation.flow.value : NAN) : id(flow_rate_selected).state;
+      if (boot_pump.pwm) flow_lph = boot_pump.flow_lph;
       if (auto_after_frost_) {
         const uint32_t now_ms = millis();
         // Leave the physical pump commands in place until the boot handoff resolves.
@@ -370,6 +389,7 @@ class Runtime {
   int last_cm_code_ = 0;
   int last_task_code_ = 0;
   int last_fixed_mode_ = 0;
+  bool waiting_for_boot_pump_{false};
   oq_flow_control::PostflowRecovery postflow_recovery_{};
   bool have_published_mode_ = false;
   oq_flow_control::ExecutionMode published_mode_ = oq_flow_control::ExecutionMode::CM0;
