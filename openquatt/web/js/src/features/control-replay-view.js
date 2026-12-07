@@ -2837,7 +2837,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
           <h2>${escapeHtml(current.title)}${renderControlWorkingModeBadge(current)}</h2>
           <p>${escapeHtml(current.copy)}</p>
           <div class="oq-working-pill-row">
-            ${renderControlWorkingPill(status.label, status.tone, "shield")}
+            ${renderControlWorkingPill(status.label, status.tone === "frost" ? "info" : status.tone, "shield")}
             ${renderControlWorkingPill(current.reasonLabel, "info", "target")}
             ${renderControlWorkingPill(current.sinceLabel, "context")}
           </div>

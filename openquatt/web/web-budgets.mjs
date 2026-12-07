@@ -147,8 +147,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Continuous costs on dev 4406500b: +5,285 B raw / +1,930 B gzip (Node 24.14.1).
     // Dynamic tariffs and quarter chart on dev 12a59674 (Node 24.14.1).
     // Blue frost-protection tone, styled "show more" button and settings menu order:
-    // +307 B raw / +100 B gzip versus dev b6595b03 (Node 24.4.1); dev's 198 B raw headroom is used first.
-    raw: 1_665_239,
+    // +331 B raw / +110 B gzip versus dev b6595b03 (Node 24.4.1); dev's 198 B raw headroom is used first.
+    raw: 1_665_263,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
