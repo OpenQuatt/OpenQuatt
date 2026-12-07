@@ -4854,6 +4854,8 @@ export default {
     launcherAction: "Correcties openen",
     maxWaterTitle: "Maximale watertemperatuur",
     maxWaterCopy: "Normale bovengrens voor de watertemperatuur tijdens bedrijf. OpenQuatt begint enkele graden eerder al terug te regelen en bewaakt een harde trip op 5°C boven deze grens.",
+    postDhwTitle: "Doorlopen bij restwarmte na tapwater",
+    postDhwCopy: "Na tapwater kan de warmtepomp in Power House doorlopen als de systeemaanvoer kort boven de maximale watertemperatuur komt. Het water in de buitenunit en de harde aanvoergrens blijven bewaakt. Zet alleen aan als je cv-circuit de piek aankan.",
     rowActiveSuffix: "{value} actief",
     rowCorrectionAria: "{label} correctie",
     rawLabel: "Raw",
