@@ -412,6 +412,7 @@
     ["silentEndTime", DOMAIN_TIME, "Silent end time", false],
     ["openquattResumeAt", DOMAIN_DATETIME, "OpenQuatt resume at"],
     ["maxWater", DOMAIN_NUMBER, "Maximum water temperature", false],
+    ["postDhwRunThrough", DOMAIN_SWITCH, "Continue heat pump after hot water"],
     ["minRuntime", DOMAIN_NUMBER, "Minimum runtime", false],
     ["hpOperationMode", DOMAIN_SELECT, "Heat pumps in operation"],
     ["hpOperationStopStatus", DOMAIN_TEXT_SENSOR, "Single heat pump stop status"],
@@ -2427,6 +2428,7 @@
     ...INSTALLATION_MONITORING_STATE_KEYS,
     ...COOLING_SETTING_KEYS,
     ...LIMIT_KEYS,
+    "postDhwRunThrough",
     ...POWER_HOUSE_KEYS,
     ...WARMUP_SETTING_KEYS,
     ...WARMUP_STATE_KEYS,
@@ -2447,6 +2449,8 @@
     "preferredConnection",
     // Passive learning always requires an explicit opt-in after boot.
     "houseLearningEnabled",
+    // Reassess the hydraulic circuit before enabling this on another installation.
+    "postDhwRunThrough",
     // Keep location and external weather consent local to this controller.
     "weatherLocation",
     "weatherEnabled",

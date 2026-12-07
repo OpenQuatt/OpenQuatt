@@ -821,3 +821,18 @@ test("pending supply-source writes do not submit a second source selection", asy
   assert.equal(await pending, true);
   assert.equal(requests.filter(({ url }) => url.includes("/set?")).length, 1);
 });
+
+test("auxiliary heat source type belongs inside the installed heat source and localizes display only", () => {
+  const carrier = { value: "Electric", option: ["Not set", "Gas", "Electric"] };
+  state.entities = { auxHeatSourcePresent: { value: true }, costAuxiliarySource: carrier };
+  setLocale("nl");
+  const nl = renderSettingsGroupContent();
+  assert.equal((nl.match(/data-oq-field="costAuxiliarySource"/g) ?? []).length, 1);
+  assert.match(nl, /Aanvullende warmtebron(?:(?!<\/section>)[\s\S])*aria-label="Type warmtebron"/);
+  assert.match(nl, /<option value="Electric" selected>Elektrisch \(e-cv\)<\/option>/);
+  assert.match(nl, /<option value="Not set"[^>]*>Niet ingesteld<\/option>/);
+  setLocale("en");
+  assert.match(renderSettingsGroupContent(), /<option value="Electric" selected>Electric \(e-boiler\)<\/option>/);
+  state.entities.auxHeatSourcePresent.value = false;
+  assert.doesNotMatch(renderSettingsGroupContent(), /data-oq-field="costAuxiliarySource"/);
+});

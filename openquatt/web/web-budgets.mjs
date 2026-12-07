@@ -141,13 +141,13 @@ export const WEB_BUNDLE_BUDGETS = [
     // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
     // Full backup and restore on dev 347b326a, including storage dialogs: +25,496 B raw / +8,712 B gzip.
     // Measured 1,635,749 B raw / 470,271 B gzip (Node 24.14.1); retain the existing 130 B / 44 B headroom.
+    // DHW residual heat on dev 4406500b: +749 B raw / +303 B gzip (Node 24.14.1).
+    // Chill trouble block (reason, since when, steps; both catalogues): +8,659 B raw / +2,397 B gzip versus dev bd6beb58
+    // (Node 24.4.1), gzip inside the regular relative limit; the existing headroom stays.
     // Continuous costs on dev 4406500b: +5,285 B raw / +1,930 B gzip (Node 24.14.1).
-    // Restored kWh/€ results, original quarter chart and the dynamic form:
-    // +14,558 B raw / +5,215 B gzip versus #1052 (Node 24.14.1).
-    raw: 1_655_722,
-    // Quarter tooltip (interval, EnergyZero price and purchase fee): +605 B raw / +251 B gzip vs c44195df.
-    // Combined tariff series on dev 4406500b: measured 478,161 B gzip on Node 24.14.1; 89 B build margin.
-    gzipBaselineCeiling: 478_250,
+    // Dynamic tariffs and quarter chart on dev 12a59674 (Node 24.14.1).
+    raw: 1_665_130,
+    gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -195,6 +195,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Notes under an overview status row (the Chill line): +105 B raw.
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
-  // Compact quarter labels and tooltip: +467 B raw / +155 B gzip; relative limit unchanged.
-  { file: "css/openquatt-app.css", raw: 243_449, gzipBaselineCeiling: 48_750 },
+  // Dynamic tariff form and quarter chart on dev 12a59674: 243,693 B raw, +773 B gzip.
+  { file: "css/openquatt-app.css", raw: 243_693, gzipBaselineCeiling: 48_750 },
 ];

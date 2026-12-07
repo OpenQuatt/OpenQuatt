@@ -2,7 +2,52 @@
 
 #include "../../openquatt/includes/boiler/oq_otb_telemetry.h"
 
+void test_residual_heat_requires_recent_dhw_and_current_inactive_status() {
+  oq_otb::TelemetryState state;
+  const auto status = [&](uint64_t ms, uint16_t payload, uint8_t type = oq_otb::MESSAGE_TYPE_READ_ACK) {
+    state.record_request(0, oq_otb::MESSAGE_TYPE_READ_DATA);
+    state.record_response(static_cast<uint32_t>(ms), ms, 0, type, payload);
+  };
+  const auto allows = [&](uint64_t now, uint64_t pulse, bool continuing = false) {
+    return state.allows_residual_heat_run_through(now, pulse, continuing);
+  };
+
+  status(1000, 0);
+  assert(!allows(1000, 1000));
+  status(2000, 0x000cU);
+  assert(!allows(2000, 2000));
+  status(5000, 0x000aU);
+  assert(!allows(5000, 3000));  // Flame still active after tap water.
+  status(9000, 0x0002U);
+  assert(!allows(9000, 1999));  // The pulse must belong to this tap cycle.
+  assert(allows(9000, 3000));   // CH can stay on.
+  status(10000, 0x0041U);
+  assert(!allows(10000, 3000, true));
+  for (uint64_t ms = 16000; ms <= 32000; ms += 8000) status(ms, 0);
+  assert(!allows(32000, 3000));
+  assert(allows(32000, 3000, true));
+  assert(!allows(42001, 3000, true));
+
+  status(44000, 0x0004U);
+  status(54001, 0);  // Gap occurred between thermal ticks.
+  assert(!allows(54002, 54001, true));
+  status(55000, 0x0004U);
+  status(56000, 0, oq_otb::MESSAGE_TYPE_DATA_INVALID);
+  status(57000, 0);
+  assert(!allows(57000, 57000, true));
+  status(58000, 0x0004U);
+  state.record_request(0, oq_otb::MESSAGE_TYPE_READ_DATA);
+  state.record_missing_response();
+  status(60000, 0);
+  assert(!allows(60000, 60000, true));
+  status(61000, 0x0004U);
+  state.reset_link_session();
+  status(62000, 0);
+  assert(!allows(62000, 62000, true));
+}
+
 int main() {
+  test_residual_heat_requires_recent_dhw_and_current_inactive_status();
   oq_otb::TelemetryState state;
   const auto initial = state.field_receipt(oq_otb::FIELD_STATUS);
   assert(!initial.received && !initial.valid);

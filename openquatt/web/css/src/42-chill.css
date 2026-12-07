@@ -500,6 +500,44 @@
   overflow-wrap: anywhere;
 }
 
+/* --- Trouble: what is wrong and what to do (Chill card) --- */
+.oq-chill-trouble {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  border-radius: 14px;
+  background: rgba(248, 113, 113, 0.08);
+}
+
+.oq-chill-trouble--warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.oq-chill-trouble p {
+  margin: 0;
+}
+
+.oq-chill-trouble-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.oq-chill-trouble-since {
+  color: var(--oq-helper-muted);
+  font-size: 0.85rem;
+}
+
+.oq-chill-trouble-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.3rem;
+}
+
 /* --- Commissioning wizard (Chill card and settings slot) --- */
 .oq-chill-commission {
   display: grid;
