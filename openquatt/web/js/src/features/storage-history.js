@@ -1,3 +1,4 @@
+import { validHourCosts } from "../core/energy-history-domain.js";
 import { getSetupCompleteState, hasEntity, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
 import { createCancellationController, downloadBlobFile, downloadJsonFile, fetchWithTimeout } from "../core/browser-utils.js";
@@ -582,7 +583,9 @@ import { formatNumber, t } from "../i18n/index.js";
     if (!normalized || hour < 0 || hour > 23) {
       return null;
     }
-    return { ...normalized, hour };
+    const cost = record.hour_cost_v1;
+    if (cost !== undefined && !validHourCosts(cost)) return null;
+    return { ...normalized, hour, hourCost: cost };
   }
 
   export function parseEnergyHistoryImportCsv(text) {
@@ -833,6 +836,10 @@ import { formatNumber, t } from "../i18n/index.js";
               record?.boilerHeatOutputWh ?? 0,
             );
           }
+        }
+        if ([...recordsByHour.values()].some(record => record.hourCost)) {
+          const costs = Array.from({ length: 24 }, (_, hour) => recordsByHour.get(hour)?.hourCost || [0, 0, 0]);
+          return ["hourdaycost", dateKey, hourMask, ...values, ...costs.flat()].join("|");
         }
         return ["hourday", dateKey, hourMask, ...values].join("|");
       });

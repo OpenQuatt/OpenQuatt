@@ -777,6 +777,8 @@ export default {
     historyUnit: "Weergave energiehistorie",
     chartTitle: "Historische energiekosten in euro’s",
     noBookedCosts: "Er zijn geen geboekte kosten voor deze periode.",
+    untimedHours: "Een deel van het geboekte dagbedrag heeft geen betrouwbaar uur.",
+    hourEstimate: "Bevat geschatte kosten",
     dailyTotalOnly: "Voor deze dag zijn alleen de totale kosten opgeslagen. Bekijk Week om de dagbedragen te vergelijken.",
     intro: "Kies per energiedrager één bron. Vul vaste tarieven inclusief belastingen en btw in. Zonder beschikbare prijs wordt er geen bedrag geboekt.",
     electricityProduct: "Stroom",

@@ -42,7 +42,7 @@ Op een Q-controller kun je onder **Instellingen → Tarieven en kosten** voor st
 
 Stroom kan dynamisch zijn terwijl gas vast staat, of omgekeerd. Bij een ontbrekend prijstijdvak blijft het verbruik ongeprijsd; OpenQuatt gebruikt dan niet stilzwijgend het vorige of vaste tarief. Een nieuw tarief wijzigt geen eerder geboekte kosten. Rond de jaarwisseling kunnen de Nederlandse energiebelasting (middernacht) en de gasmarktprijs (06:00) op verschillende momenten wijzigen.
 
-Kies bovenaan **Resultaten → Energiehistorie** tussen **kWh** en **€**. De kostenweergave toont de geboekte bedragen en stapelt stroom en gas per periode. Bij **Dag** zie je het dagbedrag, geen geschatte uurkosten. Onder **Instellingen → Tarieven en kosten** toont de kwartiergrafiek juist de stroomprijs per kWh, vandaag en voor morgen zodra die bekend is.
+Kies bovenaan **Resultaten → Energiehistorie** tussen **kWh** en **€**. De kostenweergave toont de geboekte bedragen en stapelt stroom en gas per periode. Bij **Dag** zie je het dagbedrag en de geboekte kosten per uur. Een streepje betekent dat voor dat uur geen bedrag beschikbaar is. Een gemeten nulbedrag verschijnt als € 0,00. Als een deel van het dagbedrag geen betrouwbaar uur heeft, vermeldt de grafiek dat afzonderlijk. Onder **Instellingen → Tarieven en kosten** toont de kwartiergrafiek juist de stroomprijs per kWh, vandaag en voor morgen zodra die bekend is.
 
 ## Energie
 
@@ -86,3 +86,5 @@ De extra 140 W wordt niet achteraf aan opgeslagen energie toegevoegd.
 
 - [Overzicht van de web-app](../web-app.md)
 - [Problemen oplossen](../problemen-oplossen.md)
+
+![Geboekte stroomkosten per uur op de Q Duo-testcontroller](images/energiehistorie-uurkosten.png)

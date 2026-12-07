@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstring>
+#include <initializer_list>
 
 #include "../../components/openquatt_energy_history/EnergyHistoryCosts.h"
 
@@ -10,6 +11,65 @@ int main() {
   assert(price_micros(0) == 0);
   assert(price_micros(INFINITY) == NO_PRICE);
   assert(price_micros(26) == NO_PRICE);
+
+  // Settle the same 1 kWh and estimated 1 m3 over four quarter-hour
+  // windows. Hour detail must be the sum of the actual signed bookings.
+  for (const bool dynamic : {false, true}) {
+    constexpr uint32_t start = 1800000000U;
+    const TariffPeriod rates[] = {{start, start + 900, -200000},
+                                  {start + 900, start + 1800, 0},
+                                  {start + 1800, start + 2700, 400000},
+                                  {start + 2700, start + 3600, 800000}};
+    const TariffSchedule schedule{rates, 4};
+    Meter meter;
+    meter.configure(0, 300000, 1000000, Auxiliary::GAS);
+    HourBooking sample{}, hour{};
+    for (unsigned n = 0; n <= 120; ++n) {
+      meter.capture(20261207, 30000 * n, start + 30 * n, 10000 * n, 87900 * n, (start + 30ULL * n) * 1000,
+                    dynamic ? &schedule : nullptr, nullptr, 0, &sample);
+      if (n) hour.accumulate(sample);
+      if (dynamic && n == 30) assert(hour.electricity == -60000000000LL);
+    }
+    assert(hour.electricity == (dynamic ? 300000000000LL : 360000000000LL));
+    assert(hour.gas == 1200000000000LL);
+    assert(hour.gas == meter.day.gas_pico && hour.electricity == meter.day.electricity_pico);
+    auto packed = StoredHour::pack(hour);
+    assert(packed.gas == 1200 && packed.flags & GAS_ESTIMATE);
+    HourCostExtension tail{};
+    assert(!tail.valid(123));
+    tail.hours[1] = packed;
+    tail.seal(123);
+    assert(tail.valid(123) && !tail.valid(124));
+    tail.hours[1].gas ^= 1;
+    assert(!tail.valid(123));
+    meter.restore(20261207, meter.day, 1200000, 2200000);
+    Meter rebooted;
+    rebooted.restore(20261207, meter.day, 2200000, 2200000);
+    rebooted.capture(20261207, 9, start + 3610, 2200000, 0, 0, nullptr, nullptr, 0, &sample);
+    assert(sample.electricity == 0 && !(sample.flags & ELECTRICITY_SEEN));
+    assert(rebooted.day.electricity_pico == hour.electricity);
+  }
+  // A 20 s interval straddles a real clock-hour and tariff change. Each
+  // side receives 5 Wh, settled against its own actual price.
+  for (bool dynamic : {false, true}) {
+    Meter meter;
+    constexpr uint32_t boundary = 1800000000;
+    TariffPeriod periods[] = {{boundary - 900, boundary, 200000}, {boundary, boundary + 900, 600000}};
+    TariffSchedule prices{periods, 2};
+    HourBooking current{}, previous{};
+    meter.configure(0, 200000, 200000, Auxiliary::GAS);
+    meter.capture(20261207, 0, boundary - 10, 0, 0);
+    if (!dynamic) meter.configure(10000, 600000, 600000, Auxiliary::GAS);
+    meter.capture(20261207, 20000, boundary + 10, 10000, 87900, (boundary + 10ULL) * 1000, dynamic ? &prices : nullptr,
+                  dynamic ? &prices : nullptr, 6 * 3600000 + 10000, &current, &previous);
+    assert(previous.electricity == 1000000000 && current.electricity == 3000000000);
+    assert(previous.gas == 1000000000 && current.gas == 3000000000);
+    assert(meter.day.electricity_pico == 4000000000 && meter.day.gas_pico == 4000000000);
+    assert((previous.flags & SPLIT_ESTIMATE) && (current.flags & SPLIT_ESTIMATE));
+  }
+  HourBooking tiny{};
+  for (unsigned n = 0; n < 100; ++n) tiny.accumulate({-6000000, 0, ELECTRICITY_SEEN});
+  assert(StoredHour::pack(tiny).electricity == -1);
 
   PriceWindow tariff;
   DayCosts day;
@@ -34,6 +94,14 @@ int main() {
   assert(day.add(2'000'000, tariff.take(3000), Auxiliary::GAS));
   assert(day.gas == 3'000'000);
   assert(day.gas_pico == 5'000'000'000'000LL);
+
+  DayCosts fixed_change;
+  tariff.reset(0, price_micros(0.20));
+  tariff.change(10000, price_micros(0.60));
+  assert(fixed_change.add(10000, tariff.take(20000)));
+  assert(fixed_change.electricity_pico == 4000000000LL && (fixed_change.flags & SPLIT_ESTIMATE));
+  tariff.change(20000, price_micros(0.80));
+  assert(!tariff.take(30000).mixed_rates);
 
   // Real zero and negative prices, with no sample-level cent rounding.
   DayCosts zeros;
@@ -163,7 +231,10 @@ int main() {
   restored.configure(100, price_micros(0.10), NO_PRICE, Auxiliary::ELECTRIC);
   restored.restore(20261205, meter.day, 21'000'000, 22'000'000);
   restored.capture(20261205, 1000, 101, 22'000'000, 34'000'000);
-  restored.capture(20261205, 11000, 111, 23'000'000, 35'000'000);
+  HourBooking electric_aux_hour{};
+  restored.capture(20261205, 11000, 111, 23'000'000, 35'000'000, 0, nullptr, nullptr, 11000, &electric_aux_hour);
+  assert(electric_aux_hour.electricity == 200000000000LL && electric_aux_hour.gas == 0);
+  assert(electric_aux_hour.flags & ELECTRIC_AUX_ESTIMATE);
   assert(restored.day.unpriced_electricity == 9'000'000);
   assert(restored.day.electric_aux == 1'000'000);
   assert(restored.day.electricity_pico == 3'800'000'000'000LL);

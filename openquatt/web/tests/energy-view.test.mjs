@@ -294,8 +294,17 @@ test("calendar buckets sum real daily costs before rendering the restored euro v
     state.energyHistoryView = "day";
     const day = getEnergyHistoryPanelModel();
     assert.equal(day.costSummary.electricity, 2);
-    assert.deepEqual(day.costBuckets, []);
+    assert.ok(day.costBuckets.every(row => row.electricity === null && row.gas === null));
     assert.doesNotMatch(renderEnergyHistoryPanel(day), /data-oq-energy-history-cost/);
+    state.energyHistoryRaw += "\n@hour|5|20260107|2|10|10|0|20|0|0|20|0|-325|0|3";
+    const detailed = getEnergyHistoryPanelModel();
+    assert.equal(detailed.costBuckets.length, 24);
+    assert.equal(detailed.costBuckets[2].electricity, -0.325);
+    assert.equal(detailed.costBuckets[2].gas, 0);
+    assert.equal(detailed.costBuckets[3].gas, null);
+    assert.equal(detailed.costSummary.electricity, 2);
+    assert.match(renderEnergyHistoryPanel(detailed), /data-oq-energy-history-cost/);
+
   } finally {
     state.energyHistoryRaw = previous.raw;
     state.energyHistoryView = previous.view;

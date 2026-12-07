@@ -727,6 +727,7 @@ import { parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCo
           const record = byHour.get(hour);
           if (record) {
             mergeEnergyHistoryRecordIntoBucket(bucket, record);
+            bucket.cost = record.cost;
             bucket.includesRecoveredEnergy = record.includesRecoveredEnergy;
           }
           buckets.push(bucket);
@@ -1276,10 +1277,11 @@ import { parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCo
       bookedCosts.get(bucketKey(record))?.push(costsByDay.get(record.dateKey));
     }
     const costSummary = costsByDay.size ? sumEnergyCosts([...bookedCosts.values()].flat()) : null;
-    const costBuckets = activeView === "day" || !costSummary ? [] : viewModel.buckets.map((bucket) => ({
+    const costBuckets = !costSummary ? [] : viewModel.buckets.map((bucket) => ({
       label: bucket.label,
       tooltipLabel: bucket.tooltipLabel,
-      ...sumEnergyCosts(bookedCosts.get(bucketKey(bucket)) || []),
+      ...(activeView === "day" ? (bucket.cost || { electricity: null, gas: null, gap: true })
+        : sumEnergyCosts(bookedCosts.get(bucketKey(bucket)) || [])),
     }));
     const costAvailable = costsByDay.size > 0;
     return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView, costSummary, costBuckets,
@@ -1312,7 +1314,13 @@ import { parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCo
     const efficiencyStat = getEnergyHistoryEfficiencyStat(summary);
     const oldest = model.buckets[0]?.dateKey ? formatEnergyHistoryDateLabel(model.buckets[0].dateKey) : t("common.notAvailable");
     const newest = model.buckets[model.buckets.length - 1]?.dateKey ? formatEnergyHistoryDateLabel(model.buckets[model.buckets.length - 1].dateKey) : t("common.notAvailable");
-    const detail = model.costMode && model.activeView === "day"
+    const hasHourCosts = model.costBuckets.some(row => row.electricity != null || row.gas != null);
+    const unassigned = model.costMode && model.activeView === "day" && hasHourCosts && ["electricity", "gas"].some(key => {
+      const amounts = model.costBuckets.map(row => row[key]).filter(Number.isFinite);
+      const total = model.costSummary?.[key];
+      return Number.isFinite(total) && Math.abs(total - amounts.reduce((sum, value) => sum + value, 0)) > amounts.length * 0.0005 + 1e-9;
+    });
+    const detail = model.costMode && model.activeView === "day" && !hasHourCosts
       ? `${model.viewModel.detail.split(" · ")[0]} · ${t("energy.dayTotal")}` : model.viewModel.detail;
     return `
       <section class="oq-energy-history" data-render-signature="${escapeHtml(getEnergyHistoryRenderSignature(model))}">
@@ -1343,9 +1351,10 @@ import { parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCo
           <h4>${escapeHtml(model.viewModel.title)}</h4>
           <span>${escapeHtml(detail)}</span>
         </div>
+        ${unassigned ? `<p>${escapeHtml(t("costs.untimedHours"))}</p>` : ""}
         <div class="oq-energy-history-chart-wrap">
           ${model.costMode
-            ? (model.activeView === "day"
+            ? (model.activeView === "day" && !hasHourCosts
               ? `<div class="oq-energy-history-empty"><span>${escapeHtml(t("costs.dailyTotalOnly"))}</span></div>`
               : renderCostChart(model.costBuckets, getEnergyHistoryChartModel(model.buckets), model.activeView))
             : renderEnergyHistoryChart(model.buckets, model.activeView, model.showBoiler)}

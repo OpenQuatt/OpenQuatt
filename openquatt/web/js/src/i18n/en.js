@@ -776,6 +776,8 @@ export default {
     historyUnit: "Energy history display",
     chartTitle: "Historical energy costs in euros",
     noBookedCosts: "No costs were recorded for this period.",
+    untimedHours: "Some booked daily costs have no reliable hour.",
+    hourEstimate: "Includes estimated costs",
     dailyTotalOnly: "Only the daily cost total is stored. Switch to Week to compare daily amounts.",
     intro: "Choose one source per carrier. Enter fixed rates including tax and VAT. No cost is recorded when the chosen rate is unavailable.",
     electricityProduct: "Electricity",

@@ -1,3 +1,5 @@
+#include <ctime>
+#include <sys/time.h>
 #include "EnergyHistoryCosts.h"
 
 #include <array>
@@ -197,6 +199,7 @@ struct Clock {
     int month{11};
     int day_of_month{14};
     int hour{0};
+    int minute{}, second{};
     uint32_t timestamp{1794614400U};
     bool is_valid() const { return true; }
   } sample;
@@ -224,6 +227,8 @@ class OpenQuattEnergyHistory {
   static constexpr size_t DAILY_COUNTER_COUNT = 7;
   static constexpr size_t HOURLY_SLOT_COUNT = 168;
   static constexpr size_t FLASH_SLOT_SIZE = 64;
+  static constexpr uint32_t HOUR_DAY_RECORD_MAGIC = 0x3248454F;
+  static constexpr uint16_t HOUR_DAY_RECORD_VERSION = 1;
   static constexpr size_t HOUR_FLASH_SLOT_SIZE = 1024;
   static constexpr uint32_t RECORD_MAGIC = 0x3148454F;
   static constexpr uint16_t RECORD_VERSION = 1;
@@ -247,7 +252,7 @@ class OpenQuattEnergyHistory {
     uint8_t stored_cost_day_bitmap[DATE_BITMAP_BYTES]{};
     PendingSample pending_samples[PENDING_SAMPLE_CAPACITY]{};
     EnergyHistoryHourRecord hour_records[HOURLY_SLOT_COUNT]{};
-    EnergyHistoryValues hour_import_values[24]{};
+    EnergyHistoryValues hour_import_values[24]{}, hour_snapshot_values[24]{};
     uint8_t stored_day_bitmap[DATE_BITMAP_BYTES]{};
     uint8_t stored_hour_day_bitmap[DATE_BITMAP_BYTES]{};
   } state;
@@ -294,7 +299,7 @@ class OpenQuattEnergyHistory {
   bool fail_hour_writes{false};
   uint32_t last_hour_sample_date_key_{0};
   EnergyHistoryValues last_hour_sample_values_{};
-  EnergyHistoryHourDayRecord hour_flash_record_buffer_{};
+  HourFlashSlot hour_flash_slot_buffer_{};
   uint32_t next_hour_sequence_{0};
   uint32_t archive_clear_generation_{0};
   std::string csrf_token_{"test-secret"};
@@ -355,21 +360,14 @@ class OpenQuattEnergyHistory {
   bool runtime_storage_ready() const { return true; }
   bool enabled_() const { return history_enabled; }
   bool is_partition_ready_() const { return true; }
-  bool read_hour_day_record_(uint32_t, EnergyHistoryHourDayRecord*) const { return false; }
-  bool hour_day_record_valid_(const EnergyHistoryHourDayRecord&) const { return false; }
-  uint32_t recovered_hour_mask_(const EnergyHistoryHourDayRecord&) const { return 0; }
-
   bool time_is_valid_() const { return true; }
   uint64_t test_time_ms{1000U};
   uint64_t current_time_ms_() const { return test_time_ms; }
-  bool is_hour_partition_ready_() const { return false; }
+  bool is_hour_partition_ready_() const { return hour_flash_slot_count_ > 0; }
   size_t max_hour_flash_total_bytes_() const { return 0; }
-  bool write_hour_day_import_record_locked_(uint32_t, uint32_t, const EnergyHistoryValues*, bool, bool) {
-    return false;
-  }
-
   bool write_hour_day_record_(uint32_t date, bool partial) {
     assert(mutex.acquired);
+    if (is_hour_partition_ready_()) return write_hour_slot(date, partial);
     if (fail_hour_writes) {
       return false;
     }
@@ -387,7 +385,7 @@ class OpenQuattEnergyHistory {
   }
   bool scan_hour_archive_() {
     assert(mutex.acquired);
-    return false;
+    return hour_flash_slot_count_ > 0;
   }
 
   EnergyHistoryRecord flash_day(uint32_t slot_index) const {
@@ -864,5 +862,132 @@ int main() {
     assert(history.hour(day + 1U, 0).values.electrical_input_wh == 10);
     fail_cost_checkpoint = false;
     cost_checkpoint_blob.clear();
+  }
+  {
+    // Use the production slot writer and restore reader on simulated NOR.
+    // Erase/write layout and the daily checkpoint are independent.
+    OpenQuattEnergyHistory history;
+    auto prepare = [](OpenQuattEnergyHistory& h) {
+      h.hour_flash_slot_count_ = 1;
+      h.hour_archive_index_complete_ = true;
+      h.flash.bytes.resize(h.HOUR_FLASH_BASE_OFFSET + h.HOUR_FLASH_SLOT_SIZE, 0xff);
+      h.flash.size = h.flash.bytes.size();
+      h.flash.after_write = [](const void*) {};
+    };
+    prepare(history);
+    constexpr uint32_t date = 20261114;
+    const OpenQuattEnergyHistory::EnergyHistoryValues energy{10, 10, 0, 20, 0, 0, 20};
+    const HourStateLock lock(&history.mutex, 0);
+    history.capture_hour_delta_(date, 4, energy, false, {-1000000000LL, 0, costs::ELECTRICITY_SEEN});
+    assert(history.write_hour_slot(date, true));
+    OpenQuattEnergyHistory::EnergyHistoryHourDayRecord record{};
+    assert(history.read_hour_day_record_(0, &record) && history.hour_day_record_valid_(record));
+    assert(record.costs.valid(record.crc32) && record.costs.hours[4].electricity == -1);
+    const auto snapshot = history.flash.bytes;
+    // A graceful OTA flush has an intact tail. Never distribute the energy
+    // recovered from a newer counter to the reboot hour as money.
+    history.clear_hour_records_();
+    history.restore_current_day_hours_(date, 6, energy, true, {});
+    assert(history.hour(date, 4).booking.electricity == -1000000000LL);
+    assert(history.hour(date, 6).booking.flags == 0);
+    history.restore_current_day_hours_(date, 6, energy, true, {});
+    assert(history.hour(date, 4).booking.electricity == -1000000000LL);
+    assert(history.hour(date, 4).values.electrical_input_wh == 10);
+    // One downgrade/upgrade check: the old reader verifies the first 696
+    // bytes and may erase all new metadata when it rewrites its 708 bytes.
+    assert(history.fnv1a_hash_(snapshot.data() + history.HOUR_FLASH_BASE_OFFSET, 696) == record.crc32);
+    std::fill(history.flash.bytes.begin() + history.HOUR_FLASH_BASE_OFFSET + 708, history.flash.bytes.end(), 0xff);
+    history.clear_hour_records_();
+    history.restore_current_day_hours_(date, 6, energy, true, {});
+    assert(history.hour(date, 4).values.electrical_input_wh == 10 && !history.hour(date, 4).booking.flags);
+    // Simulated power cut after legacy kWh and part of the extension.
+    std::fill(history.flash.bytes.begin() + history.HOUR_FLASH_BASE_OFFSET, history.flash.bytes.end(), 0xff);
+    history.capture_hour_delta_(date, 4, {}, false, {2000000000LL, 0, costs::ELECTRICITY_SEEN});
+    history.flash.fail_next_write_at = history.HOUR_FLASH_BASE_OFFSET;
+    history.flash.torn_write_bytes = 810;
+    assert(!history.write_hour_slot(date, true));
+    assert(history.read_hour_day_record_(0, &record) && history.hour_day_record_valid_(record));
+    assert(!record.costs.valid(record.crc32));
+
+    OpenQuattEnergyHistory imported;
+    prepare(imported);
+    std::string line = "hourdaycost|20261114|16";
+    for (int hour = 0; hour < 24; ++hour) line += "|10|20|0";
+    for (int hour = 0; hour < 24; ++hour) line += hour == 4 ? "|-1|0|3" : "|0|0|0";
+    assert(imported.import_days(line.c_str(), "", true).find(R"("hour_written":1)") != std::string::npos);
+    const HourStateLock imported_lock(&imported.mutex, 0);
+    assert(imported.read_hour_day_record_(0, &record) && imported.hour_day_record_valid_(record));
+    assert(record.costs.valid(record.crc32) && record.costs.hours[4].gas == 0 && record.costs.hours[4].flags == 3);
+  }
+
+  {
+    cost_checkpoint_blob.clear();
+    OpenQuattEnergyHistory running;
+    OpenQuattEnergyHistory::PendingSample snapshot{};
+    snapshot.date_key = 20261114;
+    snapshot.track_costs = true;
+    snapshot.raw_electricity = 1000000;
+    snapshot.values.electrical_input_wh = snapshot.raw_values.electrical_input_wh = 1000;
+    snapshot.daily_costs.flags = costs::ELECTRICITY_SEEN;
+    snapshot.daily_costs.electricity_pico = 300000000000LL;
+    assert(running.checkpoint_costs_(snapshot, true));
+
+    OpenQuattEnergyHistory reboot;
+    reboot.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    reboot.flash.bytes.resize(reboot.flash.size, 0xff);
+    reboot.load_cost_checkpoint_();
+    reboot.restore_costs_pending_ = true;
+    reboot.cost_meter_.configure(millis(), 300000, costs::NO_PRICE, costs::Auxiliary::NONE);
+    reboot.capture(14, 12, 1.0f);
+    assert(reboot.current_costs_.electricity_pico == 300000000000LL);
+    auto midday = reboot.hour(20261114, 12);
+    assert(midday.booking.electricity == 0 && !(midday.booking.flags & costs::ELECTRICITY_SEEN));
+    assert(midday.booking.flags & costs::ELECTRICITY_GAP);
+    reboot.clock.sample.timestamp += 10;
+    reboot.clock.sample.second = 10;
+    monotonic_ms += 10000;
+    reboot.capture(14, 12, 1.1f);
+    assert(reboot.hour(20261114, 12).booking.electricity == 30000000000LL);
+    assert(reboot.current_costs_.electricity_pico == 330000000000LL);
+    cost_checkpoint_blob.clear();
+  }
+
+  // Europe/Amsterdam changes offset at 01:00 UTC. Run the same 10 Wh
+  // interval through the actual capture/queue path on both transitions.
+  setenv("TZ", "Europe/Amsterdam", 1);
+  tzset();
+  for (bool autumn : {false, true}) {
+    struct tm boundary{};
+    boundary.tm_year = 126;
+    boundary.tm_mon = autumn ? 9 : 2;
+    boundary.tm_mday = autumn ? 25 : 29;
+    boundary.tm_hour = 1;
+    const auto epoch = timegm(&boundary);
+    OpenQuattEnergyHistory h;
+    h.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    auto capture = [&](time_t time, float kwh) {
+      struct tm local{};
+      localtime_r(&time, &local);
+      h.clock.sample.month = local.tm_mon + 1;
+      h.clock.sample.minute = local.tm_min;
+      h.clock.sample.second = local.tm_sec;
+      h.clock.sample.timestamp = time;
+      h.capture(local.tm_mday, local.tm_hour, kwh);
+    };
+    h.cost_meter_.configure(millis(), 200000, costs::NO_PRICE, costs::Auxiliary::NONE);
+    capture(epoch - 10, 0);
+    monotonic_ms += 10000;
+    h.cost_meter_.configure(millis(), 600000, costs::NO_PRICE, costs::Auxiliary::NONE);
+    monotonic_ms += 10000;
+    capture(epoch + 10, 0.01f);
+    assert(h.current_costs_.electricity_pico == 4000000000LL);
+    if (autumn) {
+      assert(h.hour(20261025, 2).booking.electricity == 4000000000LL);
+    } else {
+      assert(h.hour(20260329, 1).booking.electricity == 1000000000LL);
+      assert(h.hour(20260329, 3).booking.electricity == 3000000000LL);
+      for (const auto& row : h.state.hour_records) assert(!row.valid || row.hour != 2);
+    }
   }
 }

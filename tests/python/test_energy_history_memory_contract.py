@@ -55,8 +55,9 @@ class EnergyHistoryMemoryContractTest(unittest.TestCase):
         external_state = section(HEADER, "struct ExternalState {", "  };")
         self.assertNotIn("hour_flash_record_buffer", external_state)
         self.assertNotIn("hour_flash_slot_buffer", external_state)
-        self.assertIn("EnergyHistoryHourDayRecord hour_flash_record_buffer_{}", HEADER)
-        self.assertIn("uint8_t hour_flash_slot_buffer_[HOUR_FLASH_SLOT_SIZE]{}", HEADER)
+        self.assertIn("struct alignas(4) HourFlashSlot", HEADER)
+        self.assertIn("HourFlashSlot hour_flash_slot_buffer_{}", HEADER)
+        self.assertIn("sizeof(HourFlashSlot) == HOUR_FLASH_SLOT_SIZE", HEADER)
         self.assertIn(
             "esp_partition_read(this->flash_partition_, slot_offset, record, sizeof(*record))",
             SOURCE,

@@ -45,9 +45,9 @@ export function sumEnergyCosts(rows) {
   return sum;
 }
 
-function euros(value) {
+function euros(value, precision = 2) {
   return value === null ? "–" : formatNumber(value, {
-    style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2,
+    style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: precision,
   });
 }
 
@@ -84,18 +84,25 @@ export function renderCostChart(records, model, view) {
         height="${Math.abs(Number(y(start)) - Number(y(end))).toFixed(1)}" class="oq-energy-history-bar ${tone}"/>`;
     }).join("");
     const label = record.label || "";
-    const detail = [record.tooltipLabel || label, `${t("costs.electricityCosts")} ${euros(record.electricity)}`];
+    const precision = view === "day" ? 3 : 2;
+    const detail = [record.tooltipLabel || label, `${t("costs.electricityCosts")} ${euros(record.electricity, precision)}`];
     if (Number.isFinite(record.gas)) {
-      const gas = Number.isFinite(record.gas) ? euros(record.gas) : "–";
+      const gas = Number.isFinite(record.gas) ? euros(record.gas, precision) : "–";
       detail.push(`${t("costs.gasCosts")} ${gas}`);
     }
+    if (record.estimate) detail.push(t("costs.hourEstimate"));
     if (record.gap) detail.push(t("costs.coverage"));
+    const mark = view === "day" && !stack
+      ? (Number.isFinite(record.electricity) || Number.isFinite(record.gas)
+        ? `<circle cx="${center.toFixed(1)}" cy="${yZero}" r="2" class="oq-energy-history-bar--input"/>`
+        : `<text x="${center.toFixed(1)}" y="${yZero-3}" text-anchor="middle" class="oq-energy-history-axis-label">–</text>`)
+      : "";
     const tooltip = escapeHtml(detail.join("\n"));
     const showLabel = records.length <= 12 || index === 0 || index === records.length - 1 || index % 3 === 0;
     return `<g class="oq-energy-history-bar-group" data-oq-energy-history-cost data-oq-energy-history-tip="${tooltip}"
       role="img" aria-label="${escapeHtml(detail.join(". "))}" tabindex="0">
       <title>${tooltip}</title><rect x="${left}" y="${model.top}" width="${model.barWidth.toFixed(1)}"
-        height="${model.plotHeight}" class="oq-energy-history-hit"/>${stack}
+        height="${model.plotHeight}" class="oq-energy-history-hit"/>${stack}${mark}
       </g>${showLabel ? `<text x="${center.toFixed(1)}" y="${model.height - 18}" text-anchor="middle"
         class="oq-energy-history-axis-label">${escapeHtml(label)}</text>` : ""}`;
   }).join("");
