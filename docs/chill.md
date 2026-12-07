@@ -200,6 +200,26 @@ Klik op de naam om de kaart uit te klappen:
 Bovenaan staat in één zin wat de volgende stap is, bijvoorbeeld "Wacht op verbinding met de Chill(s)".
 Een volle of ontbrekende waterbak zie je ook als rode melding naast de naam.
 
+### Als er iets mis is
+
+Heeft een Chill een probleem, dan staat op zijn kaart, ook als die ingeklapt is, wat er aan de hand
+is, sinds wanneer en wat je kunt doen. Een link brengt je naar de pagina van de controller.
+
+| Melding | Wat je kunt doen |
+|---|---|
+| **Geen contact met de Chill-controller** | Controleer of de Chill en de controller stroom hebben en of de controller op je wifi zit. |
+| **De koppeling klopt niet meer** | Koppel de Chill opnieuw onder **Instellingen → Chill**, met de koppelcode van de controllerpagina. |
+| **De controller krijgt geen antwoord van de Chill** | Controleer de kabel tussen controller en Chill (B / A / G / 12V) en haal 30 seconden de stroom van de Chill. |
+| **De Chill meldt een storing** | Kijk op de controllerpagina bij *Laatste stop* wat het board meldt en haal 30 seconden de stroom van de Chill. Komt de storing terug, doe dan de doorstroomtest en controleer de waterbak. |
+| **De Chill heeft zichzelf vergrendeld** | Na herhaalde vorstbeveiliging. Zet eerst de pompsnelheid op de controllerpagina hoger en controleer of de inlaat op de aanvoer zit. Haal daarna 30 seconden de stroom van de Chill; alleen dat haalt het board van het slot. |
+| **Vorstbeveiliging bij verwarmen** | Niets. De Chill start vanzelf weer zodra hij 3 minuten heeft stilgestaan en de waterkant warm is. Duurt het langer dan 15 minuten, dan warmt de waterkant niet op: controleer de flow (pompsnelheid, inlaat op de aanvoer, doorstroomtest). Haal de stroom er dan niet af, want dan start de Chill meteen weer met een koude waterkant. |
+| **Herhaalde vorstbeveiliging** | De Chill blijft uit tot 30 minuten na de eerste keer; de melding noemt het tijdstip. Zet de pompsnelheid op de controllerpagina hoger en controleer of de inlaat op de aanvoer zit. |
+| **De Chill wacht op een beveiliging** | Dit is geen storing: de Chill staat aan, maar het board start nog niet, vaak door te weinig flow. Duurt het langer dan 15 minuten, doe dan de doorstroomtest en zet de pompsnelheid hoger. Helpt dat niet, haal dan 30 seconden de stroom van de Chill. |
+
+De reden komt van de controller, vanaf OpenChill 0.4.8. Een oudere controller meldt alleen dat er een
+storing is. Dan staan er algemene stappen. Geeft een nieuwere controller een reden die deze versie van
+OpenQuatt nog niet kent, dan staat er dat je OpenQuatt kunt bijwerken.
+
 Lijkt de Chill omgekeerd aangesloten, dan staat naast de naam **Aansluiting omgedraaid?** en in de
 status de uitleg. OpenQuatt kijkt daarvoor naar het water dat de Chill binnenkomt, terwijl zijn eigen
 pomp rondpompt, er minstens 2 K verschil zit tussen aanvoer en retour (de retour is het water dat de
@@ -338,6 +358,10 @@ via UDP op het lokale netwerk (poort `18530`). Het protocol draagt alleen het ab
   bericht maakt de controller ook vindbaar.
 - **Commando** (OpenQuatt → controller, elke 2 seconden): modus, inschakelen en doeltemperatuur,
   gericht aan het controller-id (het MAC-adres van de controller).
+- **Meetwaarden** (controller → broadcast, zolang OpenQuatt hem aanstuurt): alleen voor weergave,
+  zoals temperaturen, toerentallen, de stand van doorstroomtest en ontluchten, en waarom de Chill uit
+  staat of wacht, met hoe lang dat al duurt. Nieuwe velden komen achteraan; een ontvanger slaat velden
+  over die hij niet kent.
 - **Authenticatie:** elk bericht draagt een SipHash-2-4-handtekening met een sleutel die beide kanten
   uit de koppelcode afleiden. OpenQuatt bewaart alleen die afgeleide sleutel, nooit de code zelf.
 - **Tegen afspelen:** elke kant start per opstart een sessie. Een nieuwe sessie van de andere kant telt
