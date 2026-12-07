@@ -142,8 +142,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Full backup and restore on dev 347b326a, including storage dialogs: +25,496 B raw / +8,712 B gzip.
     // Measured 1,635,749 B raw / 470,271 B gzip (Node 24.14.1); retain the existing 130 B / 44 B headroom.
     // DHW residual heat on dev 4406500b: +749 B raw / +303 B gzip (Node 24.14.1).
+    // Chill trouble block (reason, since when, steps; both catalogues): +8,659 B raw / +2,397 B gzip versus dev bd6beb58
+    // (Node 24.4.1), gzip inside the regular relative limit; the existing headroom stays.
     // Continuous costs on dev 4406500b: +5,285 B raw / +1,930 B gzip (Node 24.14.1).
-    raw: 1_641_913,
+    raw: 1_650_572,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

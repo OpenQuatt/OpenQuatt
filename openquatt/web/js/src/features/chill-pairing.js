@@ -184,6 +184,8 @@ const TELEMETRY_FAN_MODES = ["low", "normal", "high"];
 export const CHILL_FLOW_TEST_STATES = ["idle", "running", "passed", "no_flow", "no_pump", "aborted"];
 // Purge states as the firmware numbers them (oq_chill_link::PurgeState).
 export const CHILL_PURGE_STATES = ["none", "stopping", "valve_closed", "valve_open"];
+// Why the controller holds the unit off or the unit waits (Attention in oq_chill_link_logic.h).
+export const CHILL_ATTENTION_STATES = ["none", "unit_silent", "unit_fault", "unit_locked", "frost_wait", "frost_pause", "unit_protection"];
 
 // Display telemetry the controller reports (temperatures, speeds, humidity, valve states).
 // Unknown or malformed values read as null; nothing is guessed.
@@ -211,6 +213,11 @@ export function getChillTelemetry(panel) {
   telemetry.flowTest = Number.isInteger(raw.xt) ? CHILL_FLOW_TEST_STATES[raw.xt] || "" : "";
   telemetry.flowTestSeconds = telemetry.flowTest && Number.isInteger(raw.xs) && raw.xs >= 0 ? raw.xs : null;
   telemetry.purge = Number.isInteger(raw.pg) ? CHILL_PURGE_STATES[raw.pg] || "" : "";
+  // Attention: "" when the controller does not report it (older firmware).
+  // A value this version does not know comes from newer firmware: "other".
+  telemetry.attention = Number.isInteger(raw.at) && raw.at >= 0 ? CHILL_ATTENTION_STATES[raw.at] || "other" : "";
+  telemetry.attentionMinutes = telemetry.attention && Number.isInteger(raw.am) && raw.am >= 0 ? raw.am : null;
+  telemetry.releaseMinutes = telemetry.attention && Number.isInteger(raw.aw) && raw.aw >= 0 ? raw.aw : null;
   telemetry.known = Object.keys(raw).length > 0;
   return telemetry;
 }
