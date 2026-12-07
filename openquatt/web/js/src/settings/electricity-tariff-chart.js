@@ -5,6 +5,7 @@ import { state } from "../core/state.js";
 import { formatDateTime, formatNumber, getLocale, t } from "../i18n/index.js";
 
 const TIME_ZONE = "Europe/Amsterdam";
+const RATE_UNIT = "€/kWh";
 const localDay = new Intl.DateTimeFormat("en", { timeZone: TIME_ZONE, year: "numeric", month: "numeric", day: "numeric" });
 const localHour = new Intl.DateTimeFormat("en", { timeZone: TIME_ZONE, hour: "numeric", hourCycle: "h23" });
 const WIDTH = 480;
@@ -79,9 +80,9 @@ export function tariffTooltip(day, index) {
   const when = `${time(start, zone)}–${time(end, zone)}`;
   const price = day.prices[index];
   const known = Number.isFinite(price), split = known && Number.isFinite(day.fee);
-  const cents = value => formatNumber(value * 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return { when, known, split, total: known ? cents(price) : t("electricityTariffs.chartGap"),
-    base: split ? cents(price - day.fee) : "", fee: split ? cents(day.fee) : "" };
+  const euros = value => formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return { when, known, split, total: known ? euros(price) : t("electricityTariffs.chartGap"),
+    base: split ? euros(price - day.fee) : "", fee: split ? euros(day.fee) : "" };
 }
 
 function tooltipMarkup(tip, prefix = "") {
@@ -89,7 +90,7 @@ function tooltipMarkup(tip, prefix = "") {
   if (!tip.known) return `${head}<span>${escapeHtml(tip.total)}</span>`;
   const item = (label, value) => `<dt>${escapeHtml(t(label))}</dt><dd>${escapeHtml(value)}</dd>`;
   return `${head}<dl>${tip.split ? item("electricityTariffs.basePrice", tip.base) + item("electricityTariffs.fee", tip.fee) : ""}
-    ${item("electricityTariffs.total", tip.total)}</dl><small>${escapeHtml(t("electricityTariffs.cents"))}</small>`;
+    ${item("electricityTariffs.total", tip.total)}</dl><small>${escapeHtml(RATE_UNIT)}</small>`;
 }
 
 function rateCard(label, value, unit, source, empty, precision) {
@@ -116,8 +117,8 @@ function renderChart(days, dayIndex, model, min, max, index) {
   const day = days[dayIndex], count = day.prices.length;
   const title = t(dayIndex ? "electricityTariffs.tomorrow" : "electricityTariffs.today");
   const description = t("electricityTariffs.estimate");
-  const tip = tariffTooltip(day, index), unit = t("electricityTariffs.cents");
-  const price = tip.known ? `${tip.total} ${unit}` : tip.total;
+  const tip = tariffTooltip(day, index);
+  const price = tip.known ? `${tip.total} ${RATE_UNIT}` : tip.total;
   return `<p class="oq-tariff-chart-note">${escapeHtml(description)}</p>
   <div class="oq-tariff-day-nav">
     <button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-tariff-day="0" aria-label="${escapeHtml(t("electricityTariffs.today"))}" ${dayIndex ? "" : "disabled"}>‹</button>
@@ -269,7 +270,7 @@ function updateReadout(view, index) {
   view.index = index;
   if (!view.surface) return;
   const tip = tariffTooltip(view.day, index);
-  const price = tip.known ? `${tip.total} ${t("electricityTariffs.cents")}` : tip.total;
+  const price = tip.known ? `${tip.total} ${RATE_UNIT}` : tip.total;
   const prefix = index === view.slot ? `${t("electricityTariffs.now")} · ` : "";
   view.tip.innerHTML = tooltipMarkup(tip, prefix);
   view.surface.setAttribute("aria-valuenow", index);

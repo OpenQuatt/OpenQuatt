@@ -53,7 +53,7 @@ test("negative and zero tariffs render, missing tariffs get no bars", () => {
   assert.match(bars, /data-oq-quarter="3"/);
 });
 
-test("quarter tooltip shows interval, actual configured fee and EnergyZero basis in cents", () => {
+test("quarter tooltip shows interval, actual configured fee and EnergyZero basis in euros", () => {
   const priorLocale = getLocale(), start = epoch("2026-01-01T07:45:00Z");
   const source = payload([[start, start + 900, 962600], [start + 1800, start + 2700, -7500]]);
   try {
@@ -61,11 +61,11 @@ test("quarter tooltip shows interval, actual configured fee and EnergyZero basis
     const data = normalizeTariffForecast(source, .0226).forecast;
     const day = { ...data, prices: [...data.prices, ...Array(93).fill(null)] };
     assert.deepEqual(tariffTooltip(day, 0), {
-      when: "08:45–09:00", known: true, split: true, total: "96,26", base: "94,00", fee: "2,26",
+      when: "08:45–09:00", known: true, split: true, total: "0,96", base: "0,94", fee: "0,02",
     });
     assert.equal(tariffTooltip(day, 1).known, false);
     assert.equal(tariffTooltip(day, 1).split, false);
-    assert.equal(tariffTooltip(day, 2).total, "-0,75");
+    assert.equal(tariffTooltip(day, 2).total, "-0,01");
     assert.equal(tariffTooltip(normalizeTariffForecast(source).forecast, 0).split, false);
     assert.equal(tariffTooltip(normalizeTariffForecast(source, 0).forecast, 0).split, true);
   } finally { setLocale(priorLocale, { persist: false }); }

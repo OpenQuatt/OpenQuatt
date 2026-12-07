@@ -145,9 +145,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Restored kWh/€ results, original quarter chart and the dynamic form:
     // +14,558 B raw / +5,215 B gzip versus #1052 (Node 24.14.1).
     raw: 1_655_722,
-    // Quarter tooltip (interval, EnergyZero price and purchase fee): +653 B raw / +302 B gzip vs c44195df.
-    // Combined tariff series on dev 4406500b: 478,209–478,212 B gzip on Node 24.14.1; leave at most 91 B build margin.
-    gzipBaselineCeiling: 478_300,
+    // Quarter tooltip (interval, EnergyZero price and purchase fee): +605 B raw / +251 B gzip vs c44195df.
+    // Combined tariff series on dev 4406500b: measured 478,161 B gzip on Node 24.14.1; 89 B build margin.
+    gzipBaselineCeiling: 478_250,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
