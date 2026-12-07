@@ -15,6 +15,12 @@ _HOOK_MARKER = "_openquatt_http_request_update_source"
 _PATCHES = {
     "http_request_update.h": (
         (
+            "  static void update_task(void *params);\n",
+            "  static void update_task(void *params);\n"
+            "  static void run_check_(void *params);\n",
+            1,
+        ),
+        (
             "  void update() override;\n",
             "  void update() override;\n"
             "  uint32_t manifest_check_timeout_ms() const;\n"
@@ -54,6 +60,9 @@ _PATCHES = {
             "#ifdef USE_OPENQUATT_WEATHER\n"
             '#include "esphome/components/openquatt_weather/OpenQuattWeatherPolicy.h"\n'
             '#include "esphome/components/openquatt_weather/WeatherHttpsSlot.h"\n'
+            "#ifdef USE_ESP32\n"
+            '#include "esphome/components/openquatt_weather/TariffManifestWorker.h"\n'
+            "#endif\n"
             "#endif\n",
             1,
         ),
@@ -107,7 +116,9 @@ _PATCHES = {
         (
             '  if (xTaskCreate(HttpRequestUpdate::update_task, "update_task", 8192, result, 1, nullptr) != pdPASS) {\n',
             "#ifdef USE_OPENQUATT_WEATHER\n"
-            "  constexpr uint32_t stack_size = 6144;\n"
+            "  if (openquatt_weather::tariff_manifest_worker.submit_if_started(HttpRequestUpdate::run_check_, result))\n"
+            "    return;\n"
+            "  constexpr uint32_t stack_size = openquatt_weather::TariffManifestWorker::STACK_BYTES;\n"
             "#else\n"
             "  constexpr uint32_t stack_size = 8192;\n"
             "#endif\n"
@@ -128,7 +139,17 @@ _PATCHES = {
             "#endif\n"
             "  return result_timeout_ms;\n"
             "}\n\n"
-            "void HttpRequestUpdate::update_task(void *params) {\n",
+            "void HttpRequestUpdate::update_task(void *params) {\n"
+            "  run_check_(params);\n"
+            "  UPDATE_RETURN;\n"
+            "}\n"
+            "\n"
+            "void HttpRequestUpdate::run_check_(void *params) {\n",
+            1,
+        ),
+        (
+            "  UPDATE_RETURN;\n}\n\nvoid HttpRequestUpdate::perform(bool force) {\n",
+            "  return;\n}\n\nvoid HttpRequestUpdate::perform(bool force) {\n",
             1,
         ),
         (

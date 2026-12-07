@@ -1,3 +1,5 @@
+import { refreshTariffChart } from "../core/electricity-tariff-forecast.js";
+import { patchTariffChart } from "./electricity-tariff-chart.js";
 import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
 import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { renderOqIcon, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "../core/config.js";
@@ -24,10 +26,18 @@ import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAc
 import { renderSettingsCounterServiceSection, renderSettingsServiceSection } from "./service.js";
 import { renderSettingsSilentSection } from "./silent.js";
 import { renderSettingsBackupSection, renderSettingsTrendSection } from "./storage.js";
-import { renderSettingsTariffsSection } from "./tariffs.js";
+import { patchTariffSourceFields, renderSettingsTariffsSection } from "./tariffs.js";
 import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
+
+export function patchTariffSettings() {
+  if (state.appView === "settings" && state.settingsGroup === "tariffs") {
+    patchTariffSourceFields(state.root);
+    patchTariffChart();
+  }
+  void refreshTariffChart();
+}
 
 function renderLearningSettingsLink() {
   if (!hasEntity("houseLearningEnabled")) return "";
@@ -146,6 +156,7 @@ function syncFrequencyRangeControl(control) {
   }
 
   export function patchSettingsDom() {
+    patchTariffSettings();
     if (!state.root || state.appView !== "settings") {
       return false;
     }

@@ -4,7 +4,7 @@ import { test } from "node:test";
 globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
 const { parseEnergyCostRecords, renderEnergyCosts, sumEnergyCosts } = await import("../js/src/views/energy-costs.js");
-const { formatEnergyHistoryImportRecordLine, parseEnergyHistoryImportPayload } = await import("../js/src/features/storage-history.js");
+const { formatEnergyHistoryImportHourDayLines, formatEnergyHistoryImportRecordLine, parseEnergyHistoryImportPayload } = await import("../js/src/features/storage-history.js");
 
 test("zero, negative and missing costs are different; newest valid cost wins", () => {
   const records = parseEnergyCostRecords(`
@@ -34,4 +34,15 @@ test("energy backup round-trips exact signed cost fields and rejects ambiguous l
     /^daycost\|20261205\|.*\|-250000000000\|900000000000\|1000000\|0\|5000\|1000000\|51$/);
   const invalid = JSON.stringify({ days: [{ ...row, cost_v1: ["0|1", ...row.cost_v1.slice(1)] }] });
   assert.throws(() => parseEnergyHistoryImportPayload("openquatt-energy.json", invalid));
+});
+
+test("hourly backup keeps signed milli-euros, genuine zero and missing hours", () => {
+  const row = { date: "2026-12-07", hour: 2, energy_hp_electric: 125, energy_hp_heat: 500 };
+  const parse = item => parseEnergyHistoryImportPayload("backup.json", JSON.stringify({ hourly: [item] }));
+  const [legacy] = formatEnergyHistoryImportHourDayLines(parse(row).hourRecords);
+  assert.match(legacy, /^hourday\|20261207\|4\|/);
+  const [priced] = formatEnergyHistoryImportHourDayLines(parse({ ...row, hour_cost_v1: [-125, 0, 3] }).hourRecords);
+  assert.match(priced, /^hourdaycost\|20261207\|4\|/);
+  assert.deepEqual(priced.split("|").slice(-72).slice(3, 9), ["0","0","0","-125","0","3"]);
+  assert.throws(() => parse({ ...row, hour_cost_v1: [-125,0,2] }));
 });

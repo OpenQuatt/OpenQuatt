@@ -6,6 +6,10 @@
 # - Keep control packages focused on control logic.
 # ==============================================================================
 
+substitutions:
+  oq_fixed_electricity_selected: 'id(oq_fixed_electricity_enabled).state'
+  oq_fixed_gas_selected: 'id(oq_fixed_gas_enabled).state'
+
 button:
   - platform: template
     id: oq_reset_cumulative_energy_counters
@@ -94,8 +98,8 @@ script:
           using esphome::openquatt_energy_history::costs::Auxiliary;
           const auto source = id(oq_cost_auxiliary_source).current_option();
           id(oq_energy_history_endpoint).set_cost_rates(
-              id(oq_fixed_electricity_enabled).state ? id(oq_electricity_fixed_tariff).state : NAN,
-              id(oq_fixed_gas_enabled).state ? id(oq_gas_fixed_tariff).state : NAN,
+              ${oq_fixed_electricity_selected} ? id(oq_electricity_fixed_tariff).state : NAN,
+              ${oq_fixed_gas_selected} ? id(oq_gas_fixed_tariff).state : NAN,
               source == "Gas" ? Auxiliary::GAS : source == "Electric" ? Auxiliary::ELECTRIC : Auxiliary::NONE);
 
 sensor:

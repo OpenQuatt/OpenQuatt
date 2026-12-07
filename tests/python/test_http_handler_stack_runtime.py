@@ -250,8 +250,8 @@ struct EnergyHistoryValues {
  EnergyHistoryValues(int v):electrical_input_wh(v){}
 };
 struct EnergyHistoryRecord {uint32_t sequence,date_key;EnergyHistoryValues values;};
-struct HourDay {uint32_t sequence=0,date_key=20261129,hour_mask=1;int hours[24]={1};};
-struct LiveHour {bool valid=false;int values=0;uint32_t sequence=0,date_key=0;uint8_t hour=0;};
+struct HourDay {costs::HourCostExtension costs{}; uint32_t crc32{}; uint32_t sequence=0,date_key=20261129,hour_mask=1;int hours[24]={1};};
+struct LiveHour {costs::HourBooking booking{}; bool valid=false;int values=0;uint32_t sequence=0,date_key=0;uint8_t hour=0;};
 class OpenQuattEnergyHistory {
  public:
  bool ready=true,has_current_day_=false,fail_day=false,fail_hour=false;
@@ -283,7 +283,7 @@ class OpenQuattEnergyHistory {
  LiveHour copy_live_hour_record_(size_t){return {};}
  bool read_http_hour_day_record_(uint32_t){return !fail_hour;}
  bool hour_day_record_valid_(const HourDay&){return true;}
- bool write_export_record_(class ChunkedTextWriter*,uint32_t,int16_t,const EnergyHistoryValues&,bool*,const costs::DayCosts* = nullptr) const;
+ bool write_export_record_(class ChunkedTextWriter*,uint32_t,int16_t,const EnergyHistoryValues&,bool*,const costs::DayCosts* = nullptr,costs::StoredHour = {}) const;
  bool runtime_storage_ready(){return ready;}
  bool parse_import_csrf_token(const std::string& token,uint32_t* generation){*generation=1;return token=="valid";}
  void write_history(httpd_req_t*){++histories;}
@@ -292,7 +292,7 @@ class OpenQuattEnergyHistory {
  std::string import_history_records(const std::string&,uint32_t generation,bool){assert(generation==1);++imports;return "{}";}
 };
 """ + origin + path_match + writer + route + export + r"""
-bool OpenQuattEnergyHistory::write_export_record_(ChunkedTextWriter* writer,uint32_t,int16_t,const EnergyHistoryValues&,bool* first,const costs::DayCosts*) const {
+bool OpenQuattEnergyHistory::write_export_record_(ChunkedTextWriter* writer,uint32_t,int16_t,const EnergyHistoryValues&,bool* first,const costs::DayCosts*,costs::StoredHour) const {
  const bool ok=writer->printf("%s{\"energy_hp_electric\":123456789}",*first?"":",");
  *first=false;
  return ok;

@@ -289,6 +289,13 @@ export function parseEnergyHistoryCurrentLine(line) {
   };
 }
 
+export function validHourCosts(values) {
+  if (!Array.isArray(values) || values.length !== 3) return false;
+  const [power, gas, flags] = values;
+  return values.every(Number.isInteger) && [power, gas].every(value => value >= -2147483648 && value <= 2147483647)
+    && flags >= 0 && flags <= 127 && ((flags & 1) || power === 0) && ((flags & 2) || gas === 0);
+}
+
 export function parseEnergyHistoryHourLine(line) {
   const value = String(line || "").trim();
   if (!value.startsWith("@hour|")) return null;
@@ -299,6 +306,14 @@ export function parseEnergyHistoryHourLine(line) {
   const hour = Number(parts[3]);
   const parsed = parseEnergyHistoryDateKey(dateKey);
   if (!Number.isFinite(sequence) || !parsed || !Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+  const stored = parts.slice(12);
+  const values = stored.map(Number);
+  const cost = stored.every(field => /^-?\d+$/.test(field)) && validHourCosts(values) && values[2] ? {
+    electricity: values[2] & 1 ? values[0] / 1000 : null,
+    gas: values[2] & 2 ? values[1] / 1000 : null,
+    gap: Boolean(values[2] & 12),
+    estimate: Boolean(values[2] & 112),
+  } : null;
   return {
     sequence,
     dateKey,
@@ -306,6 +321,7 @@ export function parseEnergyHistoryHourLine(line) {
     month: parsed.month,
     day: parsed.day,
     hour,
+    cost,
     includesRecoveredEnergy: parts[11] === "1",
     partial: true,
     source: "hour",

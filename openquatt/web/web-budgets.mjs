@@ -145,7 +145,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Chill trouble block (reason, since when, steps; both catalogues): +8,659 B raw / +2,397 B gzip versus dev bd6beb58
     // (Node 24.4.1), gzip inside the regular relative limit; the existing headroom stays.
     // Continuous costs on dev 4406500b: +5,285 B raw / +1,930 B gzip (Node 24.14.1).
-    raw: 1_650_572,
+    // Dynamic tariffs and quarter chart on dev 12a59674 (Node 24.14.1).
+    raw: 1_665_130,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -194,5 +195,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Notes under an overview status row (the Chill line): +105 B raw.
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
-  { file: "css/openquatt-app.css", raw: 243_082, gzipBaselineCeiling: 48_750 },
+  // Dynamic tariff form and quarter chart on dev 12a59674: 243,693 B raw, +773 B gzip.
+  { file: "css/openquatt-app.css", raw: 243_693, gzipBaselineCeiling: 48_750 },
 ];

@@ -16,6 +16,11 @@
 #include "lwip/sockets.h"
 #include "nvs.h"
 #include "esphome/core/log.h"
+#include <sys/time.h>
+#include <ctime>
+#ifdef USE_OPENQUATT_WEATHER
+#include "esphome/components/network/util.h"
+#endif
 
 namespace esphome {
 namespace openquatt_energy_history {
@@ -226,9 +231,9 @@ class ChunkedTextWriter {
  public:
   explicit ChunkedTextWriter(httpd_req_t* req) : req_(req) {}
 
-  bool begin_response(const char* content_type, bool download = false) {
+  bool begin_response(const char* content_type, bool download = false, bool buffered = false) {
     // Merge the tiny per-field writes of a JSON download into bounded PSRAM chunks.
-    if (!this->scratch_.allocate_external(download ? kDownloadBufferBytes : kFormatBytes)) {
+    if (!this->scratch_.allocate_external((download || buffered) ? kDownloadBufferBytes : kFormatBytes)) {
       httpd_resp_set_status(this->req_, "503 Service Unavailable");
       httpd_resp_set_type(this->req_, "application/json");
       httpd_resp_set_hdr(this->req_, "Cache-Control", "no-store");
@@ -331,6 +336,13 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
       case Route::HISTORY:
         this->parent_->write_history(*request);
         return;
+      case Route::TARIFFS:
+#ifdef USE_OPENQUATT_WEATHER
+        this->parent_->write_tariff_forecast(*request);
+#else
+        request->send(404);
+#endif
+        return;
       case Route::NOT_FOUND:
         request->send(404);
         return;
@@ -338,7 +350,7 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
   }
 
  protected:
-  enum class Route : uint8_t { NOT_FOUND, IMPORT, EXPORT, HISTORY };
+  enum class Route : uint8_t { NOT_FOUND, IMPORT, EXPORT, HISTORY, TARIFFS };
 
   __attribute__((noinline)) static Route route_(AsyncWebServerRequest* request) {
     char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
@@ -349,6 +361,9 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
     if (url_path_matches(url_buf, "/energy/history/export") && request->method() == HTTP_GET) {
       return Route::EXPORT;
     }
+#ifdef USE_OPENQUATT_WEATHER
+    if (url_path_matches(url_buf, "/energy/tariffs") && request->method() == HTTP_GET) return Route::TARIFFS;
+#endif
     if (url_path_matches(url_buf, "/energy/history") && request->method() == HTTP_GET) {
       return Route::HISTORY;
     }
@@ -417,12 +432,35 @@ void OpenQuattEnergyHistory::setup() {
     }
   }
 
+#ifdef USE_OPENQUATT_WEATHER
+  if (this->tariff_pause_sensor_ != nullptr) {
+    this->state_()->dynamic_tariffs.set_ota_paused(this->tariff_pause_sensor_->state);
+    this->tariff_pause_sensor_->add_on_state_callback(
+        [this](bool paused) { this->state_()->dynamic_tariffs.set_ota_paused(paused); });
+  }
+#endif
   this->setup_daily_counters_();
   this->load_cost_checkpoint_();
   web_server_base::global_web_server_base->add_handler(new OpenQuattEnergyHistoryRequestHandler(this));
 }
 
-void OpenQuattEnergyHistory::loop() { this->service_pending_history_(); }
+void OpenQuattEnergyHistory::loop() {
+  this->service_pending_history_();
+#ifdef USE_OPENQUATT_WEATHER
+  const auto ms = millis();
+  if (this->state_() != nullptr &&
+      (this->state_()->dynamic_tariffs.active() || this->state_()->dynamic_tariffs.busy()) && this->clock_ != nullptr &&
+      ms - this->state_()->last_tariff_poll_ms >= 1000U) {
+    this->state_()->last_tariff_poll_ms = ms;
+    const auto now = this->clock_->now();
+    char date[11];
+    const auto size = std::snprintf(date, sizeof(date), "%02u-%02u-%04u", static_cast<unsigned>(now.day_of_month),
+                                    static_cast<unsigned>(now.month), static_cast<unsigned>(now.year));
+    const bool ready = now.is_valid() && size == 10 && network::is_connected();
+    this->state_()->dynamic_tariffs.poll(ready ? date : nullptr, ms, static_cast<uint32_t>(now.timestamp), ready);
+  }
+#endif
+}
 
 void OpenQuattEnergyHistory::rotate_csrf_token_() {
   std::array<uint8_t, 32> token_bytes{};
@@ -1077,7 +1115,7 @@ bool OpenQuattEnergyHistory::read_http_hour_day_record_(uint32_t slot_index) {
   if (!lock) {
     return false;
   }
-  auto& buffer = this->hour_flash_record_buffer_;
+  auto& buffer = this->hour_flash_slot_buffer_.record;
   if (!this->read_hour_day_record_(slot_index, &buffer)) {
     return false;
   }
@@ -1187,7 +1225,7 @@ bool OpenQuattEnergyHistory::scan_hour_archive_() {
 
   bool scan_complete = true;
   for (uint32_t slot_index = 0; slot_index < this->hour_flash_slot_count_; ++slot_index) {
-    auto& record = this->hour_flash_record_buffer_;
+    auto& record = this->hour_flash_slot_buffer_.record;
     if (!this->read_hour_day_record_(slot_index, &record)) {
       scan_complete = false;
       continue;
@@ -1361,7 +1399,7 @@ bool OpenQuattEnergyHistory::write_hour_day_record_(uint32_t date_key, bool part
     }
   }
 
-  auto& record = this->hour_flash_record_buffer_;
+  auto& record = this->hour_flash_slot_buffer_.record;
   record = EnergyHistoryHourDayRecord{};
   record.magic = HOUR_DAY_RECORD_MAGIC;
   record.version = HOUR_DAY_RECORD_VERSION;
@@ -1374,10 +1412,20 @@ bool OpenQuattEnergyHistory::write_hour_day_record_(uint32_t date_key, bool part
   record.crc32 = hour_day_record_crc_(record);
   record.recovered_hour_mask = recovered_hour_mask;
   record.recovery_crc32 = hour_day_recovery_crc_(record);
+  bool has_hour_costs = false;
+  const auto& last = this->state_()->last_cost_sample;
+  const costs::HourBooking* open_booking = nullptr;
+  for (const auto& live : this->state_()->hour_records) {
+    if (live.valid && live.date_key == date_key && live.hour < 24 && live.booking.flags) {
+      record.costs.hours[live.hour] = costs::StoredHour::pack(live.booking);
+      has_hour_costs = true;
+      if (partial && last.date_key == date_key && last.hour == live.hour) open_booking = &live.booking;
+    }
+  }
+  if (has_hour_costs) record.costs.seal(record.crc32);
+  if (open_booking) record.open_hour.store(last.hour, *open_booking, record.costs.checksum);
 
-  auto* slot_buffer = this->hour_flash_slot_buffer_;
-  std::memset(slot_buffer, 0xFF, HOUR_FLASH_SLOT_SIZE);
-  std::memcpy(slot_buffer, &record, sizeof(record));
+  auto* slot_buffer = this->hour_flash_slot_buffer_.prepare_write();
   const esp_err_t write_result =
       esp_partition_write(this->flash_partition_, slot_offset, slot_buffer, HOUR_FLASH_SLOT_SIZE);
   if (write_result != ESP_OK) {
@@ -1392,7 +1440,8 @@ bool OpenQuattEnergyHistory::write_hour_day_record_(uint32_t date_key, bool part
 
 bool OpenQuattEnergyHistory::write_hour_day_import_record_locked_(uint32_t date_key, uint32_t hour_mask,
                                                                   const EnergyHistoryValues hours[24], bool rescan,
-                                                                  bool preserve) {
+                                                                  bool preserve,
+                                                                  const costs::HourCostExtension* hour_costs) {
   if (!this->runtime_storage_ready()) {
     return false;
   }
@@ -1429,7 +1478,7 @@ bool OpenQuattEnergyHistory::write_hour_day_import_record_locked_(uint32_t date_
     sector_erased = true;
   }
 
-  auto& record = this->hour_flash_record_buffer_;
+  auto& record = this->hour_flash_slot_buffer_.record;
   record = EnergyHistoryHourDayRecord{};
   record.magic = HOUR_DAY_RECORD_MAGIC;
   record.version = HOUR_DAY_RECORD_VERSION;
@@ -1440,10 +1489,12 @@ bool OpenQuattEnergyHistory::write_hour_day_import_record_locked_(uint32_t date_
   record.hour_mask = hour_mask;
   std::memcpy(record.hours, hours, sizeof(record.hours));
   record.crc32 = hour_day_record_crc_(record);
+  if (hour_costs != nullptr) {
+    record.costs = *hour_costs;
+    record.costs.seal(record.crc32);
+  }
 
-  auto* slot_buffer = this->hour_flash_slot_buffer_;
-  std::memset(slot_buffer, 0xFF, HOUR_FLASH_SLOT_SIZE);
-  std::memcpy(slot_buffer, &record, sizeof(record));
+  auto* slot_buffer = this->hour_flash_slot_buffer_.prepare_write();
   const esp_err_t write_result =
       esp_partition_write(this->flash_partition_, slot_offset, slot_buffer, HOUR_FLASH_SLOT_SIZE);
   if (write_result != ESP_OK ||
@@ -1478,13 +1529,15 @@ OpenQuattEnergyHistory::EnergyHistoryValues OpenQuattEnergyHistory::delta_values
 }
 
 void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8_t current_hour,
-                                                        const EnergyHistoryValues& current_values,
-                                                        bool mark_recovered) {
+                                                        const EnergyHistoryValues& current_values, bool mark_recovered,
+                                                        costs::HourBooking booking) {
   if (!this->runtime_storage_ready() || date_key == 0U || current_hour > 23U) {
     return;
   }
 
   EnergyHistoryValues restored[24];
+  costs::StoredHour restored_costs[24]{};
+  costs::HourBooking open_booking{};
   uint32_t restored_sequences[24]{};
   bool restored_hours[24]{};
   uint32_t restored_recovered_mask = 0U;
@@ -1493,11 +1546,12 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
   }
 
   for (uint32_t slot_index = 0; slot_index < this->hour_flash_slot_count_; ++slot_index) {
-    auto& record = this->hour_flash_record_buffer_;
+    auto& record = this->hour_flash_slot_buffer_.record;
     if (!this->read_hour_day_record_(slot_index, &record) || !this->hour_day_record_valid_(record) ||
         record.date_key != date_key) {
       continue;
     }
+    const bool has_costs = record.costs.valid(record.crc32);
     const uint32_t recovered_mask = recovered_hour_mask_(record);
     for (uint8_t hour = 0; hour < 24U; ++hour) {
       if ((record.hour_mask & (1UL << hour)) == 0U || !record_has_values_(record.hours[hour]) ||
@@ -1505,6 +1559,14 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
         continue;
       }
       restored[hour] = record.hours[hour];
+      restored_costs[hour] = has_costs ? record.costs.hours[hour] : costs::StoredHour{};
+      if (hour == current_hour) {
+        open_booking = restored_costs[hour].unpack();
+        if (has_costs && record.open_hour.matches(hour, record.costs.checksum)) {
+          open_booking.electricity = record.open_hour.electricity;
+          open_booking.gas = record.open_hour.gas;
+        }
+      }
       restored_sequences[hour] = record.sequence;
       restored_hours[hour] = true;
       const uint32_t hour_bit = 1UL << hour;
@@ -1512,12 +1574,24 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
     }
   }
 
+  // A date can recur after a clock correction. Its live buckets already
+  // include the durable snapshot and may carry newer, sub-milli-euro costs.
+  uint32_t live_mask = 0;
+  for (const auto& live : this->state_()->hour_records) {
+    if (live.valid && live.date_key == date_key && restored_hours[live.hour]) {
+      live_mask |= 1UL << live.hour;
+      restored[live.hour] = live.values;
+    }
+  }
   EnergyHistoryValues restored_totals{0U, 0U, 0U, 0U, 0U, 0U, 0U};
   for (uint8_t hour = 0; hour < 24U; ++hour) {
     if (!restored_hours[hour]) {
       continue;
     }
-    this->capture_hour_delta_(date_key, hour, restored[hour], (restored_recovered_mask & (1UL << hour)) != 0U);
+    if ((live_mask & (1UL << hour)) == 0U) {
+      this->capture_hour_delta_(date_key, hour, restored[hour], (restored_recovered_mask & (1UL << hour)) != 0U,
+                                hour == current_hour ? open_booking : restored_costs[hour].unpack());
+    }
     restored_totals.electrical_input_wh =
         add_wh_(restored_totals.electrical_input_wh, restored[hour].electrical_input_wh);
     restored_totals.heating_input_wh = add_wh_(restored_totals.heating_input_wh, restored[hour].heating_input_wh);
@@ -1546,11 +1620,11 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
       }
     }
   }
-  this->capture_hour_delta_(date_key, current_hour, delta, includes_recovered_energy);
+  this->capture_hour_delta_(date_key, current_hour, delta, includes_recovered_energy, booking);
 }
 
 void OpenQuattEnergyHistory::capture_hour_delta_(uint32_t date_key, uint8_t hour, const EnergyHistoryValues& values,
-                                                 bool includes_recovered_energy) {
+                                                 bool includes_recovered_energy, costs::HourBooking booking) {
   if (!this->runtime_storage_ready() || date_key == 0 || hour > 23 || !record_has_values_(values)) {
     return;
   }
@@ -1570,10 +1644,12 @@ void OpenQuattEnergyHistory::capture_hour_delta_(uint32_t date_key, uint8_t hour
     record->hour = hour;
     record->valid = true;
     record->includes_recovered_energy = false;
+    record->booking = {};
     record->values =
         EnergyHistoryValues{UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH, UNKNOWN_WH};
   }
 
+  record->booking.accumulate(booking);
   record->includes_recovered_energy |= includes_recovered_energy;
   record->values.electrical_input_wh = add_wh_(record->values.electrical_input_wh, values.electrical_input_wh);
   record->values.heating_input_wh = add_wh_(record->values.heating_input_wh, values.heating_input_wh);
@@ -1603,7 +1679,7 @@ void OpenQuattEnergyHistory::clear_hour_records_() {
   if (!this->runtime_storage_ready()) {
     return;
   }
-  std::memset(this->state_()->hour_records, 0, sizeof(this->state_()->hour_records));
+  for (auto& record : this->state_()->hour_records) record = {};
   this->next_hour_sequence_ = 0;
   this->has_last_hour_sample_ = false;
   this->last_hour_sample_date_key_ = 0;
@@ -1645,6 +1721,19 @@ void OpenQuattEnergyHistory::set_cost_rates(double electricity, double gas, cost
   this->cost_meter_.configure(millis(), costs::price_micros(electricity), costs::price_micros(gas), source);
 }
 
+#ifdef USE_OPENQUATT_WEATHER
+void OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee,
+                                                    double gas_fee) {
+  if (this->state_() == nullptr) return;
+  const auto electric_fee = costs::price_micros(electricity_fee);
+  const auto gas_fee_micros = costs::price_micros(gas_fee);
+  if (!this->state_()->dynamic_tariffs.config_changed(electricity, gas, electric_fee, gas_fee_micros)) return;
+  // Settle already measured usage before changing the selected source or fee.
+  this->capture_day_totals();
+  this->state_()->dynamic_tariffs.configure(electricity, gas, electric_fee, gas_fee_micros);
+}
+#endif
+
 void OpenQuattEnergyHistory::set_cost_auxiliary_quality(bool valid) { this->cost_meter_.auxiliary_quality(valid); }
 
 void OpenQuattEnergyHistory::set_cost_electricity_quality(bool valid) { this->cost_meter_.electricity_quality(valid); }
@@ -1653,7 +1742,14 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   if (!this->runtime_storage_ready() || !this->enabled_() || this->clock_ == nullptr) {
     return;
   }
-  const auto now = this->clock_->now();
+  struct timeval wall{};
+  if (gettimeofday(&wall, nullptr) != 0) return;
+  const auto now = ESPTime::from_epoch_local(wall.tv_sec);
+  if (!now.is_valid()) return;
+  const uint64_t utc_ms = static_cast<uint64_t>(wall.tv_sec) * 1000U + static_cast<uint32_t>(wall.tv_usec) / 1000U;
+#ifdef USE_OPENQUATT_WEATHER
+  const bool dynamic_tariffs = this->state_()->dynamic_tariffs.active();
+#endif
   const uint32_t date_key = this->observe_daily_date_(now);
   if (date_key == 0U || !this->daily_counters_ready_.all()) {
     return;
@@ -1677,31 +1773,61 @@ void OpenQuattEnergyHistory::capture_day_totals() {
     this->restore_costs_(date_key, raw_electricity, raw);
   }
   const auto values = this->checkpoint_offset_date_ == date_key ? this->apply_checkpoint_offset_(raw) : raw;
+  costs::HourBooking booking{}, previous_booking{};
+  uint8_t previous_hour = 24;
+  const uint32_t local_day_ms =
+      (now.hour * 3600U + now.minute * 60U + now.second) * 1000U + static_cast<uint32_t>(utc_ms % 1000U);
   if (cost_clock_regressed) {
     // Don't settle the uncertain interval or attach a future day's costs to
     // this sample. The existing energy/hour history still receives it.
     this->cost_meter_.electricity_quality(false);
     this->cost_meter_.auxiliary_quality(false);
   } else {
-    this->cost_meter_.capture(date_key, millis(), static_cast<uint32_t>(now.timestamp), raw_electricity,
-                              costs::daily_units(kwh[5]));
+    const auto sample_ms = millis();
+    const auto epoch = static_cast<uint32_t>(now.timestamp);
+    const auto raw_heat = costs::daily_units(kwh[5]);
+#ifdef USE_OPENQUATT_WEATHER
+    if (dynamic_tariffs) {
+      costs::TariffSchedule electricity_schedule, gas_schedule;
+      this->cost_meter_.capture(
+          date_key, sample_ms, epoch, raw_electricity, raw_heat, utc_ms,
+          this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms,
+                                                   electricity_schedule),
+          this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule),
+          local_day_ms, &booking, &previous_booking);
+      this->track_costs_ = true;
+    } else
+#endif
+    {
+      this->cost_meter_.capture(date_key, sample_ms, epoch, raw_electricity, raw_heat, 0, nullptr, nullptr,
+                                local_day_ms, &booking, &previous_booking);
+      this->track_costs_ |= this->cost_meter_.configured();
+    }
   }
-  this->track_costs_ |= this->cost_meter_.configured();
+  if (previous_booking.flags) {
+    const time_t before = now.timestamp - (now.minute * 60 + now.second) - 1;
+    const auto previous = ESPTime::from_epoch_local(before);
+    if (previous.is_valid()) previous_hour = previous.hour;
+  }
   auto* pending = this->state_()->pending_samples;
   if (this->pending_sample_count_ == PENDING_SAMPLE_CAPACITY) {
     // A prolonged import must not create an unbounded queue in the control loop.
     ESP_LOGW(TAG, "Energy history queue full; dropping oldest pending sample");
     std::memmove(pending, pending + 1, (PENDING_SAMPLE_CAPACITY - 1) * sizeof(*pending));
     --this->pending_sample_count_;
+    pending[0].booking.flags |= costs::ELECTRICITY_GAP | costs::GAS_GAP;
   }
   pending[this->pending_sample_count_++] =
       PendingSample{date_key,
                     static_cast<uint8_t>(now.hour),
+                    previous_hour,
                     values,
                     cost_clock_regressed ? costs::DayCosts{} : this->cost_meter_.day,
                     !cost_clock_regressed && this->track_costs_ && this->cost_storage_ready_(),
                     raw,
-                    raw_electricity};
+                    raw_electricity,
+                    booking,
+                    previous_booking};
   this->service_pending_history_();
 }
 
@@ -1786,11 +1912,22 @@ bool OpenQuattEnergyHistory::apply_sample_locked_(const PendingSample& sample) {
   }
   this->state_()->day_close_failures = 0;
   const bool starts_new_day_or_boot = !this->has_last_hour_sample_ || this->last_hour_sample_date_key_ != date_key;
+  const auto booking = sample.track_costs ? sample.booking : costs::HourBooking{};
   if (starts_new_day_or_boot) {
-    this->restore_current_day_hours_(date_key, hour, values, this->mark_boot_recovery_);
+    this->restore_current_day_hours_(date_key, hour, values, this->mark_boot_recovery_, booking);
     this->mark_boot_recovery_ = false;
   } else {
-    this->capture_hour_delta_(date_key, hour, this->delta_values_(values, this->last_hour_sample_values_));
+    this->capture_hour_delta_(date_key, hour, this->delta_values_(values, this->last_hour_sample_values_), false,
+                              booking);
+  }
+
+  if (sample.track_costs && sample.previous_booking.flags) {
+    for (auto& row : this->state_()->hour_records) {
+      if (row.valid && row.date_key == date_key && row.hour == sample.previous_hour) {
+        row.booking.accumulate(sample.previous_booking);
+        break;
+      }
+    }
   }
 
   this->active_date_key_ = date_key;
@@ -1961,6 +2098,14 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
       continue;
     }
 
+    const auto parse_cost = [](const std::string& field, int64_t* out) {
+      char* end = nullptr;
+      errno = 0;
+      const int64_t value = std::strtoll(field.c_str(), &end, 10);
+      if (errno != 0 || end == field.c_str() || *end != '\0') return false;
+      *out = value;
+      return true;
+    };
     if (fields[0] == "day" || fields[0] == "daycost") {
       const bool includes_costs = fields[0] == "daycost";
       if (includes_costs && fields.size() != 16U) {
@@ -2008,14 +2153,7 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
       values = EnergyHistoryValues{parsed_values[0], parsed_values[1], parsed_values[2], parsed_values[3],
                                    parsed_values[4], parsed_values[5], parsed_values[6]};
       costs::DayCosts imported_costs{};
-      const auto parse_cost = [](const std::string& field, int64_t* out) {
-        char* end = nullptr;
-        errno = 0;
-        const int64_t value = std::strtoll(field.c_str(), &end, 10);
-        if (errno != 0 || end == field.c_str() || *end != '\0') return false;
-        *out = value;
-        return true;
-      };
+
       uint32_t flags = 0;
       if (!record_has_values_(values) ||
           (includes_costs &&
@@ -2072,10 +2210,12 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
       continue;
     }
 
-    if (fields[0] == "hourday") {
-      const bool compact_quatt_hour_day = fields.size() == 75U;
-      const bool compact_hour_day = fields.size() == 99U;
-      if (!compact_quatt_hour_day && !compact_hour_day && fields.size() != 171U) {
+    if (fields[0] == "hourday" || fields[0] == "hourdaycost") {
+      const bool includes_costs = fields[0] == "hourdaycost";
+      const size_t energy_fields = fields.size() - (includes_costs ? 72U : 0U);
+      const bool compact_quatt_hour_day = energy_fields == 75U;
+      const bool compact_hour_day = energy_fields == 99U;
+      if (!compact_quatt_hour_day && !compact_hour_day && energy_fields != 171U) {
         ++invalid;
         continue;
       }
@@ -2133,6 +2273,22 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
           valid = record_has_values_(values);
         }
       }
+      costs::HourCostExtension extension{};
+      if (includes_costs) {
+        for (unsigned hour = 0; hour < 24 && valid; ++hour) {
+          const auto offset = energy_fields + 3 * hour;
+          int64_t power, gas;
+          uint32_t flags;
+          valid = parse_cost(fields[offset], &power) && power >= INT32_MIN && power <= INT32_MAX &&
+                  parse_cost(fields[offset + 1], &gas) && gas >= INT32_MIN && gas <= INT32_MAX &&
+                  parse_import_uint32_(fields[offset + 2], &flags) && flags <= costs::ALL_FLAGS &&
+                  (!power || (flags & costs::ELECTRICITY_SEEN)) && (!gas || (flags & costs::GAS_SEEN)) &&
+                  (!flags || (hour_mask & (1U << hour)));
+          if (valid)
+            extension.hours[hour] = {static_cast<int32_t>(power), static_cast<int32_t>(gas),
+                                     static_cast<uint8_t>(flags)};
+        }
+      }
       if (!valid) {
         ++invalid;
         continue;
@@ -2169,7 +2325,7 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
       }
 
       if (this->write_hour_day_import_record_locked_(date_key, hour_mask, this->state_()->hour_import_values, false,
-                                                     preserve)) {
+                                                     preserve, includes_costs ? &extension : nullptr)) {
         ++hour_written;
       } else if (preserve) {
         return UNCONFIRMED;
@@ -2206,7 +2362,7 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
 
 bool OpenQuattEnergyHistory::write_export_record_(ChunkedTextWriter* writer, uint32_t date_key, int16_t hour,
                                                   const EnergyHistoryValues& values, bool* first,
-                                                  const costs::DayCosts* day_costs) const {
+                                                  const costs::DayCosts* day_costs, costs::StoredHour hour_cost) const {
   if (writer == nullptr || first == nullptr || !date_key_valid_(date_key) || !record_has_values_(values)) {
     return false;
   }
@@ -2222,6 +2378,10 @@ bool OpenQuattEnergyHistory::write_export_record_(ChunkedTextWriter* writer, uin
   if (hour >= 0 && !writer->printf(",\"hour\":%u", static_cast<unsigned>(hour))) {
     return false;
   }
+  if (hour >= 0 && hour_cost.flags &&
+      !writer->printf(",\"hour_cost_v1\":[%d,%d,%u]", static_cast<int>(hour_cost.electricity),
+                      static_cast<int>(hour_cost.gas), static_cast<unsigned>(hour_cost.flags)))
+    return false;
   if (day_costs != nullptr &&
       !writer->printf(",\"cost_v1\":[\"%lld\",\"%lld\",%u,%u,%u,%u,%u]",
                       static_cast<long long>(day_costs->electricity_pico), static_cast<long long>(day_costs->gas_pico),
@@ -2414,7 +2574,8 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
           this->export_hour_marked_(record.date_key, record.hour)) {
         continue;
       }
-      if (!this->write_export_record_(&writer, record.date_key, record.hour, record.values, &first_hour)) {
+      if (!this->write_export_record_(&writer, record.date_key, record.hour, record.values, &first_hour, nullptr,
+                                      costs::StoredHour::pack(record.booking))) {
         ESP_LOGW(TAG, "Failed to write live energy hour export record");
         return;
       }
@@ -2438,6 +2599,7 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
             !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
           continue;
         }
+        const bool has_costs = record.costs.valid(record.crc32);
         for (uint8_t hour = 0; hour < 24U; ++hour) {
           if ((record.hour_mask & (1UL << hour)) == 0U || !record_has_values_(record.hours[hour])) {
             continue;
@@ -2445,7 +2607,8 @@ void OpenQuattEnergyHistory::write_history_export(httpd_req_t* req) {
           if (this->export_hour_marked_(record.date_key, hour)) {
             continue;
           }
-          if (!this->write_export_record_(&writer, record.date_key, hour, record.hours[hour], &first_hour)) {
+          if (!this->write_export_record_(&writer, record.date_key, hour, record.hours[hour], &first_hour, nullptr,
+                                          has_costs ? record.costs.hours[hour] : costs::StoredHour{})) {
             ESP_LOGW(TAG, "Failed to write persisted energy hour export record");
             return;
           }
@@ -2468,6 +2631,39 @@ bool OpenQuattEnergyHistory::write_cost_line_(ChunkedTextWriter& writer, uint32_
                        static_cast<unsigned>(day.unpriced_gas), static_cast<unsigned>(day.electric_aux),
                        static_cast<unsigned>(day.gas), static_cast<unsigned>(day.flags));
 }
+
+#ifdef USE_OPENQUATT_WEATHER
+void OpenQuattEnergyHistory::write_tariff_forecast(httpd_req_t* req) {
+  using namespace costs::energyzero;
+  openquatt_common::PsramBuffer<costs::TariffPeriod> snapshot;
+  if (!snapshot.allocate_external(MAX_QUARTERS + MAX_GAS_PERIODS)) {
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    httpd_resp_sendstr(req, "tariff_snapshot_unavailable");
+    return;
+  }
+  auto* const electricity = snapshot.data();
+  auto* const gas = electricity + MAX_QUARTERS;
+  const auto counts = this->state_()->dynamic_tariffs.copy_forecast(electricity, gas);
+  ChunkedTextWriter writer(req);
+  if (!writer.begin_response("application/json", false, true)) return;
+  if (!writer.printf("{\"dynamicElectricity\":%s,\"dynamicGas\":%s", counts.dynamic_electricity ? "true" : "false",
+                     counts.dynamic_gas ? "true" : "false"))
+    return;
+  const auto series = [&](const char* key, const costs::TariffPeriod* values, size_t count) {
+    if (!writer.printf(",\"%s\":[", key)) return false;
+    for (size_t i = 0; i < count; ++i) {
+      const auto& item = values[i];
+      if (!writer.printf("%s[%u,%u,%d]", i == 0 ? "" : ",", static_cast<unsigned>(item.starts_at),
+                         static_cast<unsigned>(item.ends_at), static_cast<int>(item.price)))
+        return false;
+    }
+    return writer.printf("]");
+  };
+  if (series("electricity", electricity, counts.electricity) && series("gas", gas, counts.gas) && writer.printf("}")) {
+    writer.finish();
+  }
+}
+#endif
 
 void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
   if (req == nullptr || !this->runtime_storage_ready()) {
@@ -2584,12 +2780,14 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
           !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
         continue;
       }
+      const bool has_costs = record.costs.valid(record.crc32);
       const uint32_t recovered_mask = recovered_hour_mask_(record);
       for (uint8_t hour = 0; hour < 24U; ++hour) {
         if ((record.hour_mask & (1UL << hour)) == 0U || !record_has_values_(record.hours[hour])) {
           continue;
         }
-        if (!writer.printf("@hour|%u|%u|%u|%d|%d|%d|%d|%d|%d|%d|%u\n", static_cast<unsigned>(record.sequence),
+        const auto cost = has_costs ? record.costs.hours[hour] : costs::StoredHour{};
+        if (!writer.printf("@hour|%u|%u|%u|%d|%d|%d|%d|%d|%d|%d|%u|%d|%d|%u\n", static_cast<unsigned>(record.sequence),
                            static_cast<unsigned>(record.date_key), static_cast<unsigned>(hour),
                            printable_wh_(record.hours[hour].electrical_input_wh),
                            printable_wh_(record.hours[hour].heating_input_wh),
@@ -2598,7 +2796,8 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
                            printable_wh_(record.hours[hour].heatpump_cooling_output_wh),
                            printable_wh_(record.hours[hour].boiler_heat_output_wh),
                            printable_wh_(record.hours[hour].system_heat_output_wh),
-                           (recovered_mask & (1UL << hour)) != 0U ? 1U : 0U)) {
+                           (recovered_mask & (1UL << hour)) != 0U ? 1U : 0U, static_cast<int>(cost.electricity),
+                           static_cast<int>(cost.gas), static_cast<unsigned>(cost.flags))) {
           ESP_LOGW(TAG, "Failed to write energy persisted hour history response");
           return;
         }
@@ -2611,14 +2810,17 @@ void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
           !date_key_in_range_(record.date_key, from_date_key, to_date_key)) {
         continue;
       }
-      if (!writer.printf(
-              "@hour|%u|%u|%u|%d|%d|%d|%d|%d|%d|%d|%u\n", static_cast<unsigned>(0x80000000UL + record.sequence),
-              static_cast<unsigned>(record.date_key), static_cast<unsigned>(record.hour),
-              printable_wh_(record.values.electrical_input_wh), printable_wh_(record.values.heating_input_wh),
-              printable_wh_(record.values.cooling_input_wh), printable_wh_(record.values.heatpump_heat_output_wh),
-              printable_wh_(record.values.heatpump_cooling_output_wh),
-              printable_wh_(record.values.boiler_heat_output_wh), printable_wh_(record.values.system_heat_output_wh),
-              record.includes_recovered_energy ? 1U : 0U)) {
+      const auto cost = costs::StoredHour::pack(record.booking);
+      if (!writer.printf("@hour|%u|%u|%u|%d|%d|%d|%d|%d|%d|%d|%u|%d|%d|%u\n",
+                         static_cast<unsigned>(0x80000000UL + record.sequence), static_cast<unsigned>(record.date_key),
+                         static_cast<unsigned>(record.hour), printable_wh_(record.values.electrical_input_wh),
+                         printable_wh_(record.values.heating_input_wh), printable_wh_(record.values.cooling_input_wh),
+                         printable_wh_(record.values.heatpump_heat_output_wh),
+                         printable_wh_(record.values.heatpump_cooling_output_wh),
+                         printable_wh_(record.values.boiler_heat_output_wh),
+                         printable_wh_(record.values.system_heat_output_wh), record.includes_recovered_energy ? 1U : 0U,
+                         static_cast<int>(cost.electricity), static_cast<int>(cost.gas),
+                         static_cast<unsigned>(cost.flags))) {
         ESP_LOGW(TAG, "Failed to write energy hour history response");
         return;
       }

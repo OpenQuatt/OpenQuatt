@@ -1,5 +1,6 @@
 import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { state } from "../core/state.js";
+import { isTariffSourceField } from "../core/tariff-source.js";
 import { t } from "../i18n/index.js";
 
 function getFieldBusy(key, action = "save") {
@@ -22,7 +23,7 @@ export function getSettingsSelectModel(key) {
     available: hasEntity(key),
     value: unknownOperation ? "" : value,
     options: unknownOperation ? ["", ...options] : options,
-    busy: getFieldBusy(key) || (Boolean(state.savingFrequencyRange) && /^hp[12]ExcludeScope$/.test(key)),
+    busy: getFieldBusy(key) || (isTariffSourceField(key) && Boolean(state.busyAction)) || (Boolean(state.savingFrequencyRange) && /^hp[12]ExcludeScope$/.test(key)),
   };
 }
 
