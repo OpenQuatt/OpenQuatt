@@ -34,6 +34,7 @@ struct IncidentRuntime {
   oq_incidents::ManualResetLatchPersistencePolicy manual_reset_persistence_{};
   uint32_t minimum_off_ms_{0};
   bool restarting_{false};
+  uint8_t odu_water_stop_mask_{0};
 
   static size_t hp_slot_(uint8_t hp) { return hp - 1U; }
   UnitState* unit_(uint8_t hp) { return units[hp_slot_(hp)].configured ? &units[hp_slot_(hp)] : nullptr; }
@@ -41,6 +42,9 @@ struct IncidentRuntime {
   const auto& units_() const { return units; }
   bool storage_ready_() const { return true; }
   bool restart_handoff_storage_ready() const { return true; }
+  bool odu_water_stop_required_(uint8_t hp_index) const {
+    return (odu_water_stop_mask_ & (1U << (hp_index - 1U))) != 0;
+  }
   static uint8_t reason_for_incident_id_(oq_incidents::IncidentId) { return openquatt_decision_log::REASON_UNKNOWN; }
   static uint8_t incident_reason_(const oq_incidents::IncidentDefinition&) {
     return openquatt_decision_log::REASON_UNKNOWN;

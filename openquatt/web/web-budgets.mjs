@@ -141,7 +141,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
     // Full backup and restore on dev 347b326a, including storage dialogs: +25,496 B raw / +8,712 B gzip.
     // Measured 1,635,749 B raw / 470,271 B gzip (Node 24.14.1); retain the existing 130 B / 44 B headroom.
-    raw: 1_635_879,
+    // DHW residual heat on dev 4406500b: +749 B raw / +303 B gzip (Node 24.14.1).
+    raw: 1_636_628,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

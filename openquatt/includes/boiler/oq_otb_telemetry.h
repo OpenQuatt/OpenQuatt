@@ -96,10 +96,11 @@ inline bool field_is_session_scoped(Field field) {
 }
 
 constexpr uint64_t kBoilerStatusFreshMs = 10000;
+constexpr uint16_t kDhwActiveStatus = 0x0004U;
 
 inline bool status_may_deliver_cv_heat(uint16_t status) {
   const bool ch_active = (status & 0x0022U) != 0U;  // CH or CH2.
-  const bool dhw_only = (status & 0x0004U) != 0U && !ch_active && (status & 0x0010U) == 0U;
+  const bool dhw_only = (status & kDhwActiveStatus) != 0U && !ch_active && (status & 0x0010U) == 0U;
   return ch_active || ((status & 0x0008U) != 0U && !dhw_only);
 }
 
@@ -107,6 +108,7 @@ class TelemetryState {
  public:
   void reset_link_session() {
     this->cv_off_since_ms_ = 0;
+    this->last_dhw_active_ms_ = 0;
     this->session_has_response_ = false;
     this->last_response_ms_ = 0;
     this->pending_request_ = false;
@@ -128,8 +130,10 @@ class TelemetryState {
 
   void record_missing_response() {
     if (this->pending_request_ && this->last_request_id_ >= 0 &&
-        field_index_for_message_id(this->last_request_id_) == FIELD_STATUS)
+        field_index_for_message_id(this->last_request_id_) == FIELD_STATUS) {
       this->cv_off_since_ms_ = 0;
+      this->last_dhw_active_ms_ = 0;
+    }
     this->pending_request_ = false;
   }
 
@@ -216,6 +220,13 @@ class TelemetryState {
       field.valid = false;
     }
     if (field_index == FIELD_STATUS) {
+      if (!field.valid || !field.payload_valid || received_ms <= previous_received_ms) {
+        this->last_dhw_active_ms_ = 0;
+      } else if ((field.value & kDhwActiveStatus) != 0U) {
+        this->last_dhw_active_ms_ = received_ms;
+      } else if (received_ms - previous_received_ms > kBoilerStatusFreshMs) {
+        this->last_dhw_active_ms_ = 0;
+      }
       if (!field.valid || !field.payload_valid || status_may_deliver_cv_heat(field.value)) {
         this->cv_off_since_ms_ = 0;
       } else if (this->cv_off_since_ms_ == 0 || received_ms < previous_received_ms ||
@@ -240,6 +251,15 @@ class TelemetryState {
                : 0;
   }
 
+  bool allows_residual_heat_run_through(uint64_t now_ms, uint64_t pulse_ms, bool continuing) const {
+    const auto status = this->field_receipt(FIELD_STATUS);
+    // No DHW, flame, fault or diagnostic indication.
+    return status.valid && (status.value & (0x0049U | kDhwActiveStatus)) == 0U && this->last_dhw_active_ms_ != 0 &&
+           pulse_ms >= this->last_dhw_active_ms_ && now_ms >= status.received_ms &&
+           now_ms - status.received_ms <= kBoilerStatusFreshMs &&
+           (continuing || now_ms - this->last_dhw_active_ms_ < 30000);
+  }
+
   bool field_is_fresh(Field field, uint32_t now_ms, uint32_t max_age_ms) const {
     const auto& state = this->fields_[field];
     if (!state.valid) return false;
@@ -262,6 +282,7 @@ class TelemetryState {
     this->session_has_response_ = false;
     this->last_response_ms_ = 0;
     this->cv_off_since_ms_ = 0;
+    this->last_dhw_active_ms_ = 0;
     for (auto& field : this->fields_) {
       field.valid = false;
     }
@@ -429,6 +450,7 @@ class TelemetryState {
 
   FieldState fields_[FIELD_COUNT]{};
   uint64_t cv_off_since_ms_{0};
+  uint64_t last_dhw_active_ms_{0};
 
   bool session_has_response_{false};
   uint32_t last_response_ms_{0};
