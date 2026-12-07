@@ -176,7 +176,7 @@ class Runtime {
       waiting_for_boot_pump_ = false;
       if (!want_manual && !frost) {
         const auto resumed = resumed_pump_(millis(), 0);
-        if (resumed.pwm && resumed.flow_lph >= std::max(500.0f, config.minimum_flow_lph)) {
+        if (resumed.pwm) {
           boot_pump = resumed;
           start_auto_(config, "boot handoff", resumed.pwm);
         }
