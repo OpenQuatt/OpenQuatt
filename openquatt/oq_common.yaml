@@ -17,6 +17,17 @@ esphome:
     priority: -100
     then:
       - lambda: |-
+          esphome::openquatt_incident_manager::set_pump_evidence_reader([]() {
+            using esphome::openquatt_incident_manager::PumpEvidence;
+            const auto now = oq_sources::monotonic_ms();
+            const auto sample = oq_sensor_source::runtime().postflow_sample(now);
+            if (sample.route == static_cast<uint8_t>(oq_input_source::FlowRoute::CIC) ||
+                sample.invalid || !sample.flow.fresh(now, 10000U) ||
+                sample.flow.value < std::max(500.0f, (float) ${oq_cm_min_flow_lph}) ||
+                sample.confirmed_pwm < 300 || sample.confirmed_pwm > 850 ||
+                sample.confirmed_pwm != id(oq_flow_last_pwm) || id(oq_lowflow_fault_active)) return PumpEvidence{};
+            return PumpEvidence{sample.route, sample.pumps, static_cast<uint32_t>(now - sample.flow.received_ms)};
+          });
           esphome::openquatt_incident_manager::set_power_house_resume_reader([]() {
             return oq_power_house_runtime::runtime().restart_state();
           });

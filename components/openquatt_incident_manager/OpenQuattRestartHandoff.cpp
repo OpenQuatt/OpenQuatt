@@ -6,6 +6,7 @@
 #include "OpenQuattRestartHandoffPolicy.h"
 #include "esp_app_desc.h"
 #include "esp_attr.h"
+#include "esp_rtc_time.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "nvs.h"
@@ -21,6 +22,13 @@ using restart_handoff::Record;
 constexpr const char* TAG = "openquatt.restart";
 constexpr const char* NVS_NAMESPACE = "openquatt";
 constexpr const char* NVS_KEY = "oq_restart_v1";
+
+// The legacy restart blob stays byte-compatible in both update directions.
+constexpr const char* PUMP_KEY = "oq_pump_grace";
+using restart_handoff::pump_marker;
+using restart_handoff::StoredPumpEvidence;
+StoredPumpEvidence restored_pump{};
+PumpEvidenceReader pump_reader{nullptr};
 
 bool storage_ready{false};
 RTC_NOINIT_ATTR volatile uint32_t consume_incomplete;
@@ -91,11 +99,29 @@ class NvsStorage {
   }
 
   bool write_commit_and_verify(const Record& record) const {
+    StoredPumpEvidence proof{};
+    if (record.resume_mask && pump_reader) {
+      const auto sample = pump_reader();
+      const uint64_t now = esp_rtc_get_time_us();
+      const uint64_t age_us = static_cast<uint64_t>(sample.age_ms) * 1000U;
+      if (sample.route && sample.pumps && now > age_us)
+        proof = {now - age_us, record.checksum, sample.route, sample.pumps, 0U};
+    }
+    consume_incomplete = 0U;
     if (nvs_set_blob(this->handle_, NVS_KEY, &record, sizeof(record)) != ESP_OK) return false;
     if (nvs_commit(this->handle_) != ESP_OK) return false;
     Record verified{};
-    return this->read(&verified) == restart_handoff::StorageReadResult::PRESENT &&
-           std::memcmp(&record, &verified, sizeof(record)) == 0;
+    const bool saved = this->read(&verified) == restart_handoff::StorageReadResult::PRESENT &&
+                       std::memcmp(&record, &verified, sizeof(record)) == 0;
+    if (saved && proof.route && nvs_set_blob(this->handle_, PUMP_KEY, &proof, sizeof(proof)) == ESP_OK &&
+        nvs_commit(this->handle_) == ESP_OK) {
+      StoredPumpEvidence checked{};
+      size_t size = sizeof(checked);
+      if (nvs_get_blob(this->handle_, PUMP_KEY, &checked, &size) == ESP_OK && size == sizeof(checked) &&
+          std::memcmp(&proof, &checked, sizeof(proof)) == 0)
+        consume_incomplete = pump_marker(proof);
+    }
+    return saved;
   }
 
  private:
@@ -218,10 +244,12 @@ bool persist_target_handoff(uint32_t hp1_credit_ms, uint32_t hp2_credit_ms, uint
 bool initialize_restart_handoff(uint32_t minimum_off_ms) {
   storage_ready = false;
   restored_resume = {};
+  restored_pump = {};
   restored_credit_ms[0] = 0U;
   restored_credit_ms[1] = 0U;
   configured_minimum_off_ms = 0U;
 
+  const uint32_t previous_marker = consume_incomplete;
   const bool previous_consume_complete = restart_handoff::begin_boot_consume(consume_incomplete);
   __sync_synchronize();
   BootContext context{};
@@ -234,8 +262,19 @@ bool initialize_restart_handoff(uint32_t minimum_off_ms) {
     nvs_handle_t handle{};
     if (!open_storage(&handle)) continue;
     NvsStorage storage(handle);
+    StoredPumpEvidence proof{};
+    size_t proof_size = sizeof(proof);
+    Record record{};
+    const bool proof_matches = nvs_get_blob(handle, PUMP_KEY, &proof, &proof_size) == ESP_OK &&
+                               proof_size == sizeof(proof) && pump_marker(proof) == previous_marker &&
+                               storage.read(&record) == restart_handoff::StorageReadResult::PRESENT &&
+                               proof.handoff_checksum == record.checksum;
+    // Consume before use even when a previous firmware ignored the optional key.
+    const bool proof_consumed =
+        proof_matches && nvs_erase_key(handle, PUMP_KEY) == ESP_OK && nvs_commit(handle) == ESP_OK;
     consumed = restart_handoff::consume_record(storage, context, &restored_credit_ms[0], &restored_credit_ms[1],
                                                &restored_resume);
+    if (consumed && proof_consumed && restored_resume.hp_mask) restored_pump = proof;
     nvs_close(handle);
   }
   if (!consumed) {
@@ -267,6 +306,13 @@ bool boot_resume_image_confirmed() {
   BootContext context{};
   return capture_boot_context(configured_minimum_off_ms, &context) &&
          restart_handoff::may_adopt_running_image(restored_resume, context);
+}
+
+void set_pump_evidence_reader(PumpEvidenceReader reader) { pump_reader = reader; }
+
+bool take_pump_grace(uint8_t route, uint8_t pumps) {
+  if (!restored_pump.receipt_us) return false;
+  return restart_handoff::take_pump_grace(restored_pump, route, pumps, esp_rtc_get_time_us());
 }
 
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader) { ota_guard_reader = reader; }

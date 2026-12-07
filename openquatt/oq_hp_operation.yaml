@@ -8,7 +8,6 @@ esphome:
     priority: 750
     then:
       - lambda: |-
-          oq_hp_operation::load();
           if (oq_hp_operation::mode() != oq_hp_operation::Mode::UNAVAILABLE)
             id(oq_hp_operation_mode).publish_state(oq_hp_operation::option(oq_hp_operation::mode()));
 

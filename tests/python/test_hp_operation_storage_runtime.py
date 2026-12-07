@@ -74,7 +74,9 @@ void boot() {
 }
 
 int main() {
+  assert(!initialized() && !allows(1) && !allows(2));
   boot();
+  assert(initialized());
   assert(mode() == Mode::AUTO);
   assert(commit(Mode::HP1));
 
@@ -104,6 +106,7 @@ int main() {
   boot();
   assert(mode() == Mode::UNAVAILABLE && allowed_mask() == 0U);
   read_fails = false;
+  assert(initialized() && !allows(1) && !allows(2));
   stored = 3;
   boot();
   assert(mode() == Mode::UNAVAILABLE && allowed_mask() == 0U);

@@ -14,7 +14,7 @@ constexpr uint8_t kRecordCompletedOta = 2U;
 constexpr uint32_t kMaximumMinimumOffMs = 3600UL * 1000UL;
 constexpr size_t kImageHashSize = 32U;
 constexpr uint32_t kConsumeIncomplete = 0x4F514943UL;  // OQIC
-// This RTC word can only deny restoration. It never carries positive intent.
+// Only an interrupted consume denies the main handoff. Optional pump evidence also needs its matching RTC tag.
 inline bool begin_boot_consume(volatile uint32_t& marker) {
   const bool previous_incomplete = marker == kConsumeIncomplete;
   marker = kConsumeIncomplete;
@@ -113,6 +113,25 @@ inline uint32_t checksum(const void* data, size_t length) {
     hash *= 16777619UL;
   }
   return hash;
+}
+
+struct StoredPumpEvidence {
+  uint64_t receipt_us;
+  uint32_t handoff_checksum;
+  uint8_t route, pumps;
+  uint16_t reserved;
+};
+// A legacy writer leaves the consume marker at zero. Bind the optional blob to
+// this write so a failed overwrite or downgrade cannot revive an older proof.
+inline uint32_t pump_marker(const StoredPumpEvidence& proof) {
+  const uint32_t tag = checksum(&proof, sizeof(proof));
+  return tag == 0U || tag == kConsumeIncomplete ? 1U : tag;
+}
+inline bool take_pump_grace(StoredPumpEvidence& stored, uint8_t route, uint8_t pumps, uint64_t now_us) {
+  const auto proof = stored;
+  stored = {};
+  return route && pumps && proof.receipt_us && proof.route == route && proof.pumps == pumps &&
+         now_us >= proof.receipt_us && now_us - proof.receipt_us <= 20000000ULL;
 }
 
 inline uint32_t configuration_hash(uint32_t minimum_off_ms, bool duo_topology, bool controller_q = false) {

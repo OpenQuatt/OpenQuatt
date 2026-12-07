@@ -13,6 +13,7 @@
 #include "esphome/core/log.h"
 #include "esphome/core/application.h"
 #include "includes/incidents/oq_hp_incident_sources.h"
+#include "includes/control/oq_hp_operation.h"
 
 namespace esphome {
 namespace openquatt_incident_manager {
@@ -512,6 +513,11 @@ class IncidentManagerRequestHandler : public AsyncWebHandler {
 float OpenQuattIncidentManager::get_setup_priority() const { return setup_priority::WIFI; }
 
 void OpenQuattIncidentManager::setup() {
+#if defined(ESP_PLATFORM) && OQ_TOPOLOGY_DUO
+  // Load before arming acquisition: the merged YAML boot action can yield.
+  oq_hp_operation::load();
+#endif
+
   const auto register_handler = [this]() {
     if (web_server_base::global_web_server_base == nullptr) {
       ESP_LOGW(TAG, "web_server_base is unavailable; incident endpoint disabled");

@@ -95,7 +95,7 @@ class Runtime {
     const bool want_manual = id(oq_flow_control_mode).active_index().value_or(0) == 1;
     const bool frost = cm_code == 98;
     const bool postflow = cm_code == 1 && config.compressor_postflow_active;
-    if (!postflow) postflow_ipwm_limit_ = oq_flow_control::kMaximumIpwm;
+    if (!postflow) postflow_recovery_ = {};
     const bool cm100_idle = cm_code == 100 && task_code == oq_commissioning::TASK_NONE;
     const bool flow_idle = cm_code == 0 || cm100_idle;
     const bool cm100_task_started =
@@ -165,6 +165,21 @@ class Runtime {
     const bool hp_water_calibration_pi = id(oq_hp_water_calibration_active) && cm_code == 100 &&
                                          task_code == oq_commissioning::TASK_HP_WATER_CALIBRATION;
     int pwm = oq_flow_control::clamp_ipwm((int)id(oq_flow_last_pwm));
+    oq_flow_control::PostflowSample circulation{};
+    int postflow_limit = 0;
+    if (postflow) {
+      circulation = oq_sensor_source::runtime().postflow_sample(oq_sources::monotonic_ms());
+      circulation.invalid |= id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active);
+      const bool proof = esphome::openquatt_incident_manager::take_pump_grace(circulation.route, circulation.pumps);
+      const bool grace = proof && !want_manual && !id(oq_lowflow_fault_active) && !id(oq_water_temp_hard_trip_active) &&
+                         circulation.confirmed_pwm >= 300 && circulation.confirmed_pwm <= 850;
+      const int old_limit = postflow_recovery_.limit;
+      postflow_limit = postflow_recovery_.update(circulation, config.minimum_flow_lph, grace, !want_manual);
+      if (old_limit && !postflow_limit) {
+        pi_ = {};
+        pwm = circulation.confirmed_pwm;
+      }
+    }
     oq_flow_control::ExecutionMode mode = oq_flow_control::ExecutionMode::AUTO;
 
     if (want_manual && !manual_flow_pi && !hp_water_calibration_pi && !frost) {
@@ -183,7 +198,8 @@ class Runtime {
     } else {
       const bool cooling_target = oq_flow_control::uses_cooling_setpoint(
           cm_code, oq_manual_hp::owns_control(), id(oq_manual_hp1_mode_code), id(oq_manual_hp2_mode_code));
-      float flow_lph = id(flow_rate_selected).state;
+      float flow_lph =
+          postflow ? (circulation.flow.valid ? circulation.flow.value : NAN) : id(flow_rate_selected).state;
       if (auto_after_frost_) {
         const uint32_t now_ms = millis();
         // Leave the physical pump commands in place until the boot handoff resolves.
@@ -211,7 +227,7 @@ class Runtime {
         ESP_LOGW("flow", "Flow PI failsafe engaged: sp=%0.1f pv=%0.1f -> forcing iPWM=%d", setpoint_lph, inputs.pv,
                  pwm);
       }
-      track_last_good_(cooling_target, pwm, result.stable_ready);
+      if (!postflow_limit) track_last_good_(cooling_target, pwm, result.stable_ready);
       if (pi_.pi_failsafe) {
         mode = oq_flow_control::ExecutionMode::AUTO_FAILSAFE;
       } else if (pi_.startup_hold > 0) {
@@ -223,16 +239,14 @@ class Runtime {
       }
     }
 
-    if (postflow) {
-      const float flow_lph =
-          oq_sensor_source::runtime().circulation_flow_lph(oq_sources::monotonic_ms(), config.mismatch_threshold_lph);
-      postflow_ipwm_limit_ =
-          oq_flow_control::update_postflow_ipwm_limit(postflow_ipwm_limit_, flow_lph, config.minimum_flow_lph);
-      if (pwm > postflow_ipwm_limit_) pwm = postflow_ipwm_limit_;
+    if (postflow_limit) {
+      pwm = std::min(pwm, postflow_limit);
+      postflow_recovery_.applied = pwm;
+      pi_.integral = 0.0f;
     }
     pwm = oq_flow_control::clamp_ipwm(pwm);
     set_output_pwm_(pwm);
-    write_pumps_(pwm);
+    write_pumps_(pwm, postflow_limit == oq_flow_control::kMinimumIpwm);
     publish_mode_(mode, true, cm_code, want_manual, pi_.pi_failsafe, pi_.startup_hold, pwm);
   }
 
@@ -315,18 +329,22 @@ class Runtime {
   }
 
   template <typename T>
-  static void write_pump_if_changed_(T& number, int pwm) {
+  static void write_pump_if_changed_(T& number, int pwm, bool retry = false) {
     const float current = number.state;
-    if (!isnan(current) && fabsf(current - pwm) <= 1.0f) return;
+    if (!retry && !isnan(current) && fabsf(current - pwm) <= 1.0f) return;
     auto call = number.make_call();
     call.set_value(pwm);
     call.perform();
   }
 
-  static void write_pumps_(int pwm) {
-    write_pump_if_changed_(id(hp1_pump_speed), pwm);
+  static void write_pumps_(int pwm, bool confirm_fallback = false) {
+    const uint64_t now = oq_sources::monotonic_ms();
+    const auto retry = [&](bool online, const oq_sources::RawFloatReceipt& readback) {
+      return confirm_fallback && online && (!readback.fresh(now, 45000U) || readback.value != pwm);
+    };
+    write_pump_if_changed_(id(hp1_pump_speed), pwm, retry(id(hp1_is_online), oq_sources::hp1.pump_pwm));
 #if OQ_TOPOLOGY_DUO
-    write_pump_if_changed_(id(hp2_pump_speed), pwm);
+    write_pump_if_changed_(id(hp2_pump_speed), pwm, retry(id(hp2_is_online), oq_sources::hp2.pump_pwm));
 #endif
   }
 
@@ -352,7 +370,7 @@ class Runtime {
   int last_cm_code_ = 0;
   int last_task_code_ = 0;
   int last_fixed_mode_ = 0;
-  int postflow_ipwm_limit_ = oq_flow_control::kMaximumIpwm;
+  oq_flow_control::PostflowRecovery postflow_recovery_{};
   bool have_published_mode_ = false;
   oq_flow_control::ExecutionMode published_mode_ = oq_flow_control::ExecutionMode::CM0;
 };

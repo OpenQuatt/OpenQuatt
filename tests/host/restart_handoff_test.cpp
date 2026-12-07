@@ -720,6 +720,20 @@ void test_power_house_memory_roundtrip_and_current_inputs() {
 }  // namespace
 
 int main() {
+  const handoff::StoredPumpEvidence proof{1000000U, 0x1234U, 4U, 3U, 0U};
+  auto copy = proof;
+  assert(handoff::pump_marker(proof) != 0 && handoff::pump_marker(proof) != handoff::kConsumeIncomplete);
+  assert(handoff::take_pump_grace(copy, 4U, 3U, 21000000U));
+  assert(!handoff::take_pump_grace(copy, 4U, 3U, 21000000U));
+  for (const auto now : {999999U, 21000001U}) {
+    copy = proof;
+    assert(!handoff::take_pump_grace(copy, 4U, 3U, now));
+  }
+  copy = proof;
+  assert(!handoff::take_pump_grace(copy, 4U, 1U, 2000000U));
+  copy = proof;
+  assert(!handoff::take_pump_grace(copy, 3U, 3U, 2000000U));
+
   test_power_house_memory_roundtrip_and_current_inputs();
   test_journal_resume_is_per_hp_durable_and_one_shot();
   test_resume_requires_exact_current_boot_context();

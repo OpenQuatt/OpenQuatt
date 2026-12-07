@@ -28,6 +28,56 @@ class Runtime {
   oq_sources::ResolvedLearningSource resolved_outside_temperature() const { return this->resolved_outside_; }
   oq_sources::ResolvedLearningSource resolved_flow_rate() const { return this->resolved_flow_; }
 
+  oq_flow_control::PostflowSample postflow_sample(uint64_t now) const {
+    using Route = oq_input_source::FlowRoute;
+    const auto selected = flow_selection();
+    oq_flow_control::PostflowSample result{};
+    result.invalid = selected.invalid_received;
+    if (selected.route == Route::NONE || selected.route == Route::PUMPS_STOPPED) return result;
+    result.route = static_cast<uint8_t>(selected.route);
+    const auto inspect = [&](const oq_sources::HeatPumpReceipts& hp, bool online, uint8_t bit) {
+      if (!online || !hp.status_2108.fresh(now, 15000U)) return false;
+      if (!(static_cast<uint16_t>(hp.status_2108.value) & 0x0800U)) return true;
+      result.pumps |= bit;
+      const int pwm = hp.pump_pwm.fresh(now, 45000U) ? static_cast<int>(hp.pump_pwm.value) : 0;
+      if (result.pumps == bit)
+        result.confirmed_pwm = pwm;
+      else if (pwm != result.confirmed_pwm)
+        result.confirmed_pwm = 0;
+      return true;
+    };
+    if (!inspect(oq_sources::hp1, id(hp1_is_online), 1U)) return {};
+#if OQ_TOPOLOGY_DUO
+    if (!inspect(oq_sources::hp2, id(hp2_is_online), 2U)) return {};
+#endif
+    if (selected.route == Route::AGGREGATE) {
+      auto primary = primary_local_flow_receipt_();
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+      if (!id(hp_generation).has_state()) return {};
+      if (id(hp_generation).current_option() == "V1") result.route |= 0x80U;
+#endif
+#if OQ_TOPOLOGY_DUO
+      const auto& secondary = oq_sources::hp2.flow;
+      if (primary.fresh(now, 15000U) && secondary.fresh(now, 15000U)) {
+        // Both devices measure the same series circuit. The lower reading
+        // supplies the conservative circulation evidence for pump relaxation.
+        result.newest_ms = std::max(primary.received_ms, secondary.received_ms);
+        result.flow.observe(fminf(primary.value, secondary.value), std::min(primary.received_ms, secondary.received_ms),
+                            true);
+      } else if (primary.received || secondary.received) {
+        result.invalid = true;
+      }
+#else
+      result.flow = primary;
+#endif
+    } else {
+      result.flow = selected_flow_receipt_(selected.route);
+    }
+    if (!result.newest_ms) result.newest_ms = result.flow.received_ms;
+    if (!result.flow.fresh(now, 15000U)) result.flow.valid = false;
+    return result;
+  }
+
   float circulation_flow_lph(uint64_t now_ms, float mismatch_threshold_lph) const {
     const auto selected = flow_selection();
     constexpr uint64_t max_age_ms = 30000;

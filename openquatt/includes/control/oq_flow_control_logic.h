@@ -22,11 +22,55 @@ inline int clamp_ipwm(int value) {
   return value;
 }
 
-inline int update_postflow_ipwm_limit(int limit, float flow_lph, float minimum_flow_lph) {
-  if (isfinite(flow_lph) && flow_lph >= minimum_flow_lph) return limit;
-  // Keep the strongest pump setting until compressor postflow ends.
-  return kMinimumIpwm;
-}
+struct PostflowSample {
+  oq_sources::RawFloatReceipt flow{};
+  uint8_t route{0}, pumps{0};
+  int confirmed_pwm{0};
+  bool invalid{false};
+  uint64_t newest_ms{0};
+};
+
+// A zero limit releases the normal controller. Distinct producer timestamps are
+// required: polling the same cached measurement twice cannot demonstrate recovery.
+struct PostflowRecovery {
+  int limit{0};
+  uint8_t route{0}, pumps{0};
+  oq_sources::RawFloatReceipt previous{};
+  uint64_t previous_newest_ms{0};
+  int applied{0};
+
+  int update(const PostflowSample& sample, float minimum, bool grace, bool auto_mode = true) {
+    const bool same = route == sample.route && pumps == sample.pumps;
+    if (!same) {
+      previous = {};
+      if (route) limit = kMinimumIpwm;
+    }
+    if (!auto_mode && limit) limit = kMinimumIpwm;
+    route = sample.route;
+    pumps = sample.pumps;
+    if (sample.invalid || !route || !pumps || !sample.flow.valid || sample.flow.value < minimum) {
+      previous = {};
+      limit = !limit && grace && !sample.invalid && route && pumps && !sample.flow.received ? 300 : kMinimumIpwm;
+    } else if (limit) {
+      const float release = fmaxf(500.0f, minimum);
+      if (sample.flow.value < release) {
+        limit = kMinimumIpwm;
+        previous = {};
+      } else if (previous.valid && auto_mode && sample.flow.received_ms > previous_newest_ms &&
+                 sample.flow.received_ms - previous.received_ms <= 15000U &&
+                 fabsf(sample.flow.value - previous.value) <= 80.0f && applied >= kMinimumIpwm &&
+                 sample.confirmed_pwm == applied) {
+        limit = 0;
+        previous = {};
+      } else {
+        if (!same) limit = kMinimumIpwm;
+        previous = sample.flow;
+        previous_newest_ms = sample.newest_ms;
+      }
+    }
+    return limit;
+  }
+};
 
 inline int compute_start_pwm(bool commissioning_start, int commissioning_start_pwm, int last_good_pwm,
                              bool cooling_target, int last_good_pwm_cooling, int ignored_pwm = 0) {

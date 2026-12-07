@@ -20,6 +20,17 @@ def function_body(source: str, signature: str) -> str:
 
 
 class RestartHandoffBootContractTest(unittest.TestCase):
+    def test_permission_load_precedes_all_setup_exits_and_queued_writes(self):
+        setup = function_body(MANAGER, "void OpenQuattIncidentManager::setup()")
+        self.assertLess(setup.index("oq_hp_operation::load()"), setup.index("external_state_.allocate()"))
+        self.assertLess(setup.index("oq_hp_operation::load()"), setup.index("unit.boot_resume.begin"))
+        control = ROOT / "openquatt/includes/control"
+        write = function_body((control / "oq_compressor_command_runtime.h").read_text(), "inline bool guarded_write")
+        self.assertLess(write.index("!oq_hp_operation::initialized()"), write.index("oq_boot_resume_runtime::update"))
+        acquire = function_body((control / "oq_boot_resume_runtime.h").read_text(), "inline int update")
+        self.assertLess(acquire.index("!oq_hp_operation::initialized()"), acquire.index("capture(hp1)"))
+
+
     def test_failed_consume_cannot_manufacture_a_software_reset(self) -> None:
         codegen = CODEGEN[CODEGEN.index("async def to_code("):CODEGEN.index("async def _runtime_to_code(")]
         initialize = function_body(HANDOFF, "bool initialize_restart_handoff(")

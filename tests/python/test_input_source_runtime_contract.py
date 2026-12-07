@@ -31,7 +31,7 @@ class InputSourceRuntimeContractTest(unittest.TestCase):
         self.assertIn("fresh_flow_lph(primary_local_flow_receipt_()", flow_check)
         self.assertIn("fresh_flow_lph(oq_sources::hp2.flow", flow_check)
         self.assertIn("select_local_flow(OQ_TOPOLOGY_DUO, primary, secondary, mismatch_threshold_lph)", flow_check)
-        self.assertIn("oq_sensor_source::runtime().circulation_flow_lph(", FLOW_RUNTIME)
+        self.assertIn("oq_sensor_source::runtime().postflow_sample(", FLOW_RUNTIME)
         self.assertNotIn("odu_poll_fresh", FLOW_RUNTIME)
         route_reader = SOURCE_RUNTIME.split("static oq_sources::RawFloatReceipt selected_flow_receipt_(", 1)[1]
         route_reader = route_reader.split("\n  }", 1)[0]
@@ -47,11 +47,11 @@ class InputSourceRuntimeContractTest(unittest.TestCase):
     def test_frost_uses_fixed_pwm_and_only_compressor_postflow_can_boost(self) -> None:
         self.assertRegex(SUBSTITUTIONS_YAML, r'(?m)^oq_cm98_pump_ipwm: "800"\s')
         self.assertIn("const bool postflow = cm_code == 1 && config.compressor_postflow_active;", FLOW_RUNTIME)
-        self.assertIn("if (!postflow) postflow_ipwm_limit_ = oq_flow_control::kMaximumIpwm;", FLOW_RUNTIME)
+        self.assertIn("if (!postflow) postflow_recovery_ = {};", FLOW_RUNTIME)
         frost_branch = FLOW_RUNTIME.split("} else if (frost) {", 1)[1].split("} else {", 1)[0]
         self.assertIn("pwm = oq_flow_control::clamp_ipwm(config.frost_ipwm);", frost_branch)
-        self.assertRegex(FLOW_RUNTIME, r"if \(postflow\) \{\s+const float flow_lph =\s+"
-                         r"oq_sensor_source::runtime\(\)\.circulation_flow_lph\(")
+        self.assertIn("postflow_recovery_.update(circulation, config.minimum_flow_lph", FLOW_RUNTIME)
+
 
     def test_entity_options_defaults_and_ranges_are_preserved(self) -> None:
         source_contracts = {
