@@ -89,6 +89,18 @@ struct TariffSchedule {
   size_t count{};
 };
 
+// A newly available tariff must cover a full sample before it can price
+// consumption. Once settled, a millis() wrap must not close the window again.
+struct TariffWarmup {
+  uint32_t first_ready_ms{};
+  bool settled{};
+
+  bool ready(uint32_t now_ms) {
+    settled |= now_ms - first_ready_ms >= MAX_SAMPLE_MS;
+    return settled;
+  }
+};
+
 class PriceWindow {
  public:
   void reset(uint32_t now, int32_t price) {

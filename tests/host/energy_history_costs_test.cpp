@@ -7,6 +7,14 @@
 using namespace esphome::openquatt_energy_history::costs;
 
 int main() {
+  TariffWarmup warmup{UINT32_MAX - MAX_SAMPLE_MS / 2, false};
+  const uint32_t start_ms = warmup.first_ready_ms;
+  assert(!warmup.ready(start_ms + MAX_SAMPLE_MS - 1));
+  assert(warmup.ready(start_ms + MAX_SAMPLE_MS));
+  assert(warmup.ready(start_ms));  // The same millis() value one full wrap later.
+  warmup = {42, false};            // First fetch of a newly configured contract.
+  assert(!warmup.ready(42) && warmup.ready(42 + MAX_SAMPLE_MS));
+
   assert(price_micros(-0.012345) == -12345);
   assert(price_micros(0) == 0);
   assert(price_micros(INFINITY) == NO_PRICE);

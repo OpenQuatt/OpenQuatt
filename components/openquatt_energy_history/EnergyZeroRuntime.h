@@ -29,13 +29,13 @@ class Runtime {
            options_[1].fee != gas_fee;
   }
 
-  const TariffSchedule* schedule(Carrier carrier, uint32_t now_ms, TariffSchedule& view) const {
+  const TariffSchedule* schedule(Carrier carrier, uint32_t now_ms, TariffSchedule& view) {
     const size_t id = carrier == Carrier::ELECTRICITY ? 0U : 1U;
     if (!options_[id].enabled) return nullptr;
     view = {};
     // On a first fetch or changed contract, wait one sampling window instead
     // of applying the newly received rate backwards to an earlier sample.
-    if (storage_ && options_[id].count && now_ms - options_[id].first_ready_ms >= MAX_SAMPLE_MS) {
+    if (storage_ && options_[id].count && options_[id].warmup.ready(now_ms)) {
       view = {periods_(id), options_[id].count};
     }
     return &view;
@@ -62,7 +62,7 @@ class Runtime {
           options.generation == state.generation) {
         if (state.result.count) {
           const std::lock_guard lock(snapshot_mutex_);
-          if (!options.count) options.first_ready_ms = now_ms;
+          if (!options.count) options.warmup = {now_ms, false};
           std::copy_n(state.scratch_periods.data(), state.result.count, periods_(state.id));
           options.count = state.result.count;
         }
@@ -114,7 +114,8 @@ class Runtime {
     bool enabled{};
     int32_t fee{NO_PRICE};
     size_t count{};
-    uint32_t generation{}, next_attempt_ms{}, first_ready_ms{};
+    uint32_t generation{}, next_attempt_ms{};
+    TariffWarmup warmup{};
   };
   struct Storage {
     std::array<TariffPeriod, MAX_QUARTERS> electricity{}, scratch_periods{};
