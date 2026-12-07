@@ -1413,13 +1413,17 @@ bool OpenQuattEnergyHistory::write_hour_day_record_(uint32_t date_key, bool part
   record.recovered_hour_mask = recovered_hour_mask;
   record.recovery_crc32 = hour_day_recovery_crc_(record);
   bool has_hour_costs = false;
+  const auto& last = this->state_()->last_cost_sample;
+  const costs::HourBooking* open_booking = nullptr;
   for (const auto& live : this->state_()->hour_records) {
     if (live.valid && live.date_key == date_key && live.hour < 24 && live.booking.flags) {
       record.costs.hours[live.hour] = costs::StoredHour::pack(live.booking);
       has_hour_costs = true;
+      if (partial && last.date_key == date_key && last.hour == live.hour) open_booking = &live.booking;
     }
   }
   if (has_hour_costs) record.costs.seal(record.crc32);
+  if (open_booking) record.open_hour.store(last.hour, *open_booking, record.costs.checksum);
 
   auto* slot_buffer = this->hour_flash_slot_buffer_.prepare_write();
   const esp_err_t write_result =
@@ -1533,6 +1537,7 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
 
   EnergyHistoryValues restored[24];
   costs::StoredHour restored_costs[24]{};
+  costs::HourBooking open_booking{};
   uint32_t restored_sequences[24]{};
   bool restored_hours[24]{};
   uint32_t restored_recovered_mask = 0U;
@@ -1555,6 +1560,13 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
       }
       restored[hour] = record.hours[hour];
       restored_costs[hour] = has_costs ? record.costs.hours[hour] : costs::StoredHour{};
+      if (hour == current_hour) {
+        open_booking = restored_costs[hour].unpack();
+        if (has_costs && record.open_hour.matches(hour, record.costs.checksum)) {
+          open_booking.electricity = record.open_hour.electricity;
+          open_booking.gas = record.open_hour.gas;
+        }
+      }
       restored_sequences[hour] = record.sequence;
       restored_hours[hour] = true;
       const uint32_t hour_bit = 1UL << hour;
@@ -1578,7 +1590,7 @@ void OpenQuattEnergyHistory::restore_current_day_hours_(uint32_t date_key, uint8
     }
     if ((live_mask & (1UL << hour)) == 0U) {
       this->capture_hour_delta_(date_key, hour, restored[hour], (restored_recovered_mask & (1UL << hour)) != 0U,
-                                restored_costs[hour].unpack());
+                                hour == current_hour ? open_booking : restored_costs[hour].unpack());
     }
     restored_totals.electrical_input_wh =
         add_wh_(restored_totals.electrical_input_wh, restored[hour].electrical_input_wh);

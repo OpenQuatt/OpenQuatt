@@ -254,6 +254,32 @@ struct __attribute__((packed)) HourCostExtension {
 };
 static_assert(sizeof(HourCostExtension) == 224);
 
+// Optional precision for the open hour. OCH1 and its milli-euro amounts
+// remain readable independently, including when this tail is absent or torn.
+struct __attribute__((packed)) OpenHourPrecision {
+  static constexpr uint32_t TAG = 0x31504800;  // Version 1, low byte = hour.
+  uint32_t tag{};
+  int64_t electricity{}, gas{};
+  uint32_t checksum{};
+
+  uint32_t fingerprint(uint32_t parent_checksum) const {
+    auto hash = parent_checksum;
+    const auto* bytes = reinterpret_cast<const uint8_t*>(this);
+    for (size_t i = 0; i < offsetof(OpenHourPrecision, checksum); ++i) hash = (hash ^ bytes[i]) * 16777619U;
+    return hash;
+  }
+  void store(uint8_t hour, const HourBooking& booking, uint32_t parent_checksum) {
+    tag = TAG | hour;
+    electricity = booking.electricity;
+    gas = booking.gas;
+    checksum = fingerprint(parent_checksum);
+  }
+  bool matches(uint8_t hour, uint32_t parent_checksum) const {
+    return tag == (TAG | hour) && checksum == fingerprint(parent_checksum);
+  }
+};
+static_assert(sizeof(OpenHourPrecision) == 24);
+
 // Both auxiliaries can occur on one day after a *change of configuration*.
 // Keep their quantities separate even though electric auxiliary cost goes into
 // the same electricity total; a later selection cannot reinterpret old heat.

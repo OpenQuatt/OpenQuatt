@@ -150,6 +150,7 @@ class OpenQuattEnergyHistory : public Component {
     uint32_t recovered_hour_mask;
     uint32_t recovery_crc32;
     costs::HourCostExtension costs;
+    costs::OpenHourPrecision open_hour;
   };
 
   static_assert(offsetof(EnergyHistoryHourDayRecord, costs) == 708);

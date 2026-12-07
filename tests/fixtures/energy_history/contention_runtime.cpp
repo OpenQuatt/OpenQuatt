@@ -874,6 +874,64 @@ int main() {
       h.flash.size = h.flash.bytes.size();
       h.flash.after_write = [](const void*) {};
     };
+    // Two 2 Wh readings at 0.20 EUR/kWh straddle a graceful restart.
+    // The exported field is in milli-euros, so the control is exactly 1.
+    {
+      cost_checkpoint_blob.clear();
+      OpenQuattEnergyHistory first, resumed, continuous;
+      auto start = [&](OpenQuattEnergyHistory& h, float kwh) {
+        prepare(h);
+        h.cost_meter_.configure(millis(), 200000, costs::NO_PRICE, costs::Auxiliary::NONE);
+        h.capture(14, 4, kwh);
+      };
+      auto next = [&](OpenQuattEnergyHistory& h, float kwh) {
+        monotonic_ms += 10000U;
+        h.clock.sample.timestamp += 10;
+        h.clock.sample.second += 10;
+        h.capture(14, 4, kwh);
+      };
+      start(continuous, 0);
+      next(continuous, 0.002f);
+      next(continuous, 0.004f);
+      const auto expected = continuous.hour(day, 4).booking;
+      assert(expected.electricity == 800000000 && costs::StoredHour::pack(expected).electricity == 1);
+      cost_checkpoint_blob.clear();
+      start(first, 0);
+      next(first, 0.002f);
+      assert(first.hour(day, 4).booking.electricity == 400000000);
+      first.on_shutdown();
+      // Existing OCH1 lab slots have no precision tail. A torn or unrelated
+      // tail also leaves the independently checked milli-euro hours intact.
+      for (bool legacy : {false, true}) {
+        OpenQuattEnergyHistory fallback;
+        prepare(fallback);
+        fallback.flash.bytes = first.flash.bytes;
+        auto* tail = fallback.flash.bytes.data() + fallback.HOUR_FLASH_BASE_OFFSET +
+                     offsetof(OpenQuattEnergyHistory::EnergyHistoryHourDayRecord, open_hour);
+        if (legacy)
+          std::fill_n(tail, sizeof(costs::OpenHourPrecision), 0xff);
+        else
+          tail[sizeof(costs::OpenHourPrecision) - 1] ^= 1;
+        const HourStateLock guard(&fallback.mutex, 0);
+        fallback.restore_current_day_hours_(day, 4, first.current_values_, true, {});
+        assert(fallback.hour(day, 4).booking.electricity == 0);
+        assert(fallback.hour(day, 4).booking.flags & costs::ELECTRICITY_SEEN);
+      }
+      prepare(resumed);
+      resumed.flash.bytes = first.flash.bytes;
+      resumed.restore_costs_pending_ = true;
+      resumed.cost_meter_.configure(millis(), 200000, costs::NO_PRICE, costs::Auxiliary::NONE);
+      {
+        const HourStateLock guard(&resumed.mutex, 0);
+        resumed.scan_archive_();
+        resumed.load_cost_checkpoint_();
+      }
+      resumed.capture(14, 4, 0.002f);
+      next(resumed, 0.004f);
+      const auto actual = resumed.hour(day, 4).booking;
+      assert(actual.electricity == expected.electricity && costs::StoredHour::pack(actual).electricity == 1);
+      cost_checkpoint_blob.clear();
+    }
     prepare(history);
     constexpr uint32_t date = 20261114;
     const OpenQuattEnergyHistory::EnergyHistoryValues energy{10, 10, 0, 20, 0, 0, 20};
