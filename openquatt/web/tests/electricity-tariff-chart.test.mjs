@@ -4,7 +4,7 @@ import { test } from "node:test";
 globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
 const { normalizeTariffForecast } = await import("../js/src/core/electricity-tariff-forecast.js");
-const { renderTariffPrices, tariffBars, tariffCurrentSlot, tariffDays } = await import("../js/src/settings/electricity-tariff-chart.js");
+const { renderTariffPrices, tariffBars, tariffCurrentSlot, tariffDays, tariffTooltip } = await import("../js/src/settings/electricity-tariff-chart.js");
 const { patchTariffSourceFields, renderSettingsTariffsSection } = await import("../js/src/settings/tariffs.js");
 const { syncUrlAppView } = await import("../js/src/core/navigation.js");
 const { tariffSource } = await import("../js/src/core/tariff-source.js");
@@ -51,6 +51,24 @@ test("negative and zero tariffs render, missing tariffs get no bars", () => {
   assert.match(bars, /data-oq-quarter="1"/);
   assert.match(bars, /data-oq-quarter="2"/);
   assert.match(bars, /data-oq-quarter="3"/);
+});
+
+test("quarter tooltip shows interval, actual configured fee and EnergyZero basis in cents", () => {
+  const priorLocale = getLocale(), start = epoch("2026-01-01T07:45:00Z");
+  const source = payload([[start, start + 900, 962600], [start + 1800, start + 2700, -7500]]);
+  try {
+    setLocale("nl", { persist: false });
+    const data = normalizeTariffForecast(source, .0226).forecast;
+    const day = { ...data, prices: [...data.prices, ...Array(93).fill(null)] };
+    assert.deepEqual(tariffTooltip(day, 0), {
+      when: "08:45–09:00", known: true, split: true, total: "96,26", base: "94,00", fee: "2,26",
+    });
+    assert.equal(tariffTooltip(day, 1).known, false);
+    assert.equal(tariffTooltip(day, 1).split, false);
+    assert.equal(tariffTooltip(day, 2).total, "-0,75");
+    assert.equal(tariffTooltip(normalizeTariffForecast(source).forecast, 0).split, false);
+    assert.equal(tariffTooltip(normalizeTariffForecast(source, 0).forecast, 0).split, true);
+  } finally { setLocale(priorLocale, { persist: false }); }
 });
 
 test("tariff results navigation stays within the current OpenQuatt base path", () => {

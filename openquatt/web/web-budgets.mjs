@@ -145,7 +145,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Restored kWh/€ results, original quarter chart and the dynamic form:
     // +14,558 B raw / +5,215 B gzip versus #1052 (Node 24.14.1).
     raw: 1_655_722,
-    gzipBaselineCeiling: 470_315,
+    // Quarter tooltip (interval, EnergyZero price and purchase fee): +653 B raw / +302 B gzip vs c44195df.
+    // Combined tariff series on dev 4406500b: 478,209–478,212 B gzip on Node 24.14.1; leave at most 91 B build margin.
+    gzipBaselineCeiling: 478_300,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -193,5 +195,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Notes under an overview status row (the Chill line): +105 B raw.
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
-  { file: "css/openquatt-app.css", raw: 243_082, gzipBaselineCeiling: 48_750 },
+  // Compact quarter labels and tooltip: +467 B raw / +155 B gzip; relative limit unchanged.
+  { file: "css/openquatt-app.css", raw: 243_449, gzipBaselineCeiling: 48_750 },
 ];

@@ -22,7 +22,7 @@ function periods(values, max, electricity) {
   });
 }
 
-export function normalizeTariffForecast(payload) {
+export function normalizeTariffForecast(payload, configuredFee) {
   if (typeof payload?.dynamicElectricity !== "boolean" || typeof payload?.dynamicGas !== "boolean")
     throw new Error("tariff-forecast-format");
   const quarters = periods(payload.electricity, 292, true);
@@ -35,7 +35,8 @@ export function normalizeTariffForecast(payload) {
     if (slots > 300) throw new Error("tariff-forecast-format");
     const prices = Array(slots).fill(null);
     for (const [timestamp, , price] of quarters) prices[(timestamp - start) / QUARTER_SECONDS] = price;
-    forecast = { start, prices };
+    const fee = configuredFee == null || configuredFee === "" ? NaN : Number(configuredFee);
+    forecast = { start, prices, fee: Number.isFinite(fee) && fee >= 0 && fee <= 1 ? fee : null };
   }
   return { forecast, gas: payload.dynamicGas ? gas : [] };
 }
@@ -73,7 +74,7 @@ export async function refreshTariffChart() {
       cache: "no-store", signal: request.controller.signal,
     }, 5000);
     if (!response.ok) throw new Error("tariff-forecast-response");
-    const next = normalizeTariffForecast(await response.json());
+    const next = normalizeTariffForecast(await response.json(), JSON.parse(request.key)[2]);
     if (JSON.stringify(request.snapshot) !== JSON.stringify(next)) request.snapshot = next;
   } catch {
     request.snapshot = { forecast: null, gas: [], error: "electricityTariffs.unavailable" };
