@@ -24,6 +24,7 @@ import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAc
 import { renderSettingsCounterServiceSection, renderSettingsServiceSection } from "./service.js";
 import { renderSettingsSilentSection } from "./silent.js";
 import { renderSettingsBackupSection, renderSettingsTrendSection } from "./storage.js";
+import { renderSettingsTariffsSection } from "./tariffs.js";
 import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
@@ -105,6 +106,8 @@ function syncFrequencyRangeControl(control) {
           renderSettingsElectricalCurrentLimitSection(),
           renderSettingsOduRuntimeFrequencySection(),
         ]
+      : activeGroup === "tariffs"
+        ? [renderSettingsTariffsSection()]
       : activeGroup === "service"
         ? [
             renderSettingsInstallationMonitoringSection(),

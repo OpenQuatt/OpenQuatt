@@ -188,6 +188,11 @@ export function renderSettingsChoiceOption({ key, option, model = getSettingsSel
 }
 
 function getSettingsSelectOptionLabel(key, option) {
+  if (key === "costAuxiliarySource") {
+    if (option === "Not set") return t("costs.auxiliaryUnset");
+    if (option === "Gas") return t("costs.auxiliaryGas");
+    if (option === "Electric") return t("costs.auxiliaryElectric");
+  }
   if (key === "hpOperationMode" && option === "") return t("common.unknown");
   if (key === "silentModeOverride") {
     if (option === "Off") return t("common.off");

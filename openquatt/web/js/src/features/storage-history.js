@@ -529,7 +529,14 @@ import { formatNumber, t } from "../i18n/index.js";
       return null;
     }
 
+    const costFields = record.cost_v1;
+    const costValid = Array.isArray(costFields) && costFields.length === 7 &&
+      costFields.every((value, i) => i < 2
+        ? typeof value === "string" && /^-?\d{1,19}$/.test(value)
+        : Number.isInteger(value) && value >= 0 && value <= 0xffffffff);
+    if (costFields !== undefined && !costValid) return null;
     return {
+      ...(costValid ? { costFields } : {}),
       dateKey,
       electricalInputWh,
       heatingInputWh,
@@ -766,9 +773,9 @@ import { formatNumber, t } from "../i18n/index.js";
   }
 
   export function formatEnergyHistoryImportRecordLine(record) {
-    if (record.hasFullImportFields) {
+    if (record.hasFullImportFields || record.costFields) {
       return [
-        "day",
+        record.costFields ? "daycost" : "day",
         record.dateKey,
         record.electricalInputWh,
         record.heatingInputWh,
@@ -777,6 +784,7 @@ import { formatNumber, t } from "../i18n/index.js";
         record.heatpumpCoolingOutputWh,
         record.boilerHeatOutputWh,
         record.systemHeatOutputWh,
+        ...(record.costFields || []),
       ].join("|");
     }
     return [
