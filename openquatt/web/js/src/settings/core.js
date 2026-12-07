@@ -11,7 +11,7 @@ import { getUpdateStatus } from "../features/firmware-update.js";
 import { getEspTemperatureLabel } from "../features/header-status.js";
 import { getWebAuthStatusDetail, getWebAuthStatusLabel } from "../features/security-access.js";
 import { CHANGE_LOG_GROUP_ID, renderSettingsChangeLogSection } from "../features/settings-change-log.js";
-import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSelectControl, renderSettingsSelectField } from "./controls.js";
+import { getCommissioningStatusValue, patchSettingsChoiceOption, patchSettingsSelectControl } from "./controls.js";
 import { t } from "../i18n/index.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
 import { renderSettingsChillSection } from "./chill.js";
@@ -98,7 +98,6 @@ function syncFrequencyRangeControl(control) {
           renderSettingsGenerationSection(),
           renderHeatPumpOperationSection(),
           renderSettingsBoilerCvSection(),
-          renderSettingsSelectField("costAuxiliarySource", t("costs.auxiliary"), t("costs.auxiliaryCopy")),
           renderSettingsAuxRelaySection(),
           renderSettingsFlowSection(),
           renderSettingsSilentSection(),
