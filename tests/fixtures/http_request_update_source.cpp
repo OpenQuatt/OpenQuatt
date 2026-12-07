@@ -22,16 +22,47 @@ using TaskHandle_t = void*;
 static constexpr int pdPASS = 1;
 static bool task_create_ok = true;
 static unsigned task_starts = 0;
-int xTaskCreate(void (*)(void*), const char*, unsigned stack_bytes, void*, unsigned, TaskHandle_t* handle) {
+#ifdef USE_OPENQUATT_WEATHER
+static void (*shared_entry)(void*);
+static void* shared_argument;
+static unsigned notifications = 0;
+static constexpr unsigned pdTRUE = 1, portMAX_DELAY = 0, tskIDLE_PRIORITY = 0;
+struct NoNotification {};
+unsigned ulTaskNotifyTake(unsigned clear, unsigned) {
+  assert(clear == pdTRUE);
+  if (!notifications) throw NoNotification{};
+  return std::exchange(notifications, 0);
+}
+void xTaskNotifyGive(TaskHandle_t handle) {
+  assert(handle == &shared_argument);
+  ++notifications;
+}
+#endif
+int xTaskCreate([[maybe_unused]] void (*entry)(void*), const char*, unsigned stack_bytes,
+                [[maybe_unused]] void* arg, unsigned, TaskHandle_t* handle) {
 #ifdef USE_OPENQUATT_WEATHER
   assert(stack_bytes == 6144);
+  if (handle != nullptr && task_create_ok) {
+    shared_entry = entry;
+    shared_argument = arg;
+    *handle = &shared_argument;
+  }
 #else
   assert(stack_bytes == 8192);
+  assert(handle == nullptr);
 #endif
   ++task_starts;
-  assert(handle == nullptr);
   return task_create_ok ? pdPASS : 0;
 }
+
+#ifdef USE_OPENQUATT_WEATHER
+#include "TariffManifestWorker.h"
+void dispatch_shared_job() {
+  assert(shared_entry && notifications == 1);
+  try { shared_entry(shared_argument); }
+  catch (const NoNotification&) {}
+}
+#endif
 
 namespace esphome {
 namespace network {
@@ -103,6 +134,8 @@ void HttpRequestUpdate::setup() {}
 void HttpRequestUpdate::perform(bool) {}
 void HttpRequestUpdate::on_ota_state(ota::OTAState, float, uint8_t) {}
 void HttpRequestUpdate::update_task(void*) {}
+static void* shared_manifest{};
+void HttpRequestUpdate::run_check_(void* params) { shared_manifest = params; }
 
 // GENERATED_UPDATE
 
@@ -224,5 +257,40 @@ int main() {
   component.fire_timeout();
   assert(task_starts == starts_before_weather + 1 && !component.timeout);
   assert(component.manifest_check_timeout_ms() == 20000);
+
+  using esphome::openquatt_weather::tariff_manifest_worker;
+  task_create_ok = false;
+  assert(!tariff_manifest_worker.start());
+  assert(!tariff_manifest_worker.submit_if_started(+[](void*) {}, nullptr));
+  task_create_ok = true;
+  const auto before_start = task_starts;
+  assert(tariff_manifest_worker.start() && tariff_manifest_worker.start());
+  assert(task_starts == before_start + 1);
+  const auto shared_starts = task_starts;
+  assert(https_slot.try_acquire_weather());
+  bool tariff_ran = false;
+  assert(tariff_manifest_worker.submit_if_started(+[](void* arg) {
+    *static_cast<bool*>(arg) = true;
+    esphome::openquatt_weather::https_slot.release();
+  }, &tariff_ran));
+  component.set_manifest_check_paused(nullptr);
+  component.check();
+  assert(component.timeout && !tariff_ran && task_starts == shared_starts);
+  dispatch_shared_job();
+  assert(tariff_ran);
+  assert(!https_slot.try_acquire_weather());
+  component.fire_timeout();
+  assert(component.task_result_ != nullptr && task_starts == shared_starts);
+  dispatch_shared_job();
+  assert(esphome::http_request::shared_manifest == component.task_result_);
+  assert(!https_slot.try_acquire_weather());
+  complete_manifest(&component);
+  component.check();
+  assert(component.task_result_ != nullptr && task_starts == shared_starts);
+  dispatch_shared_job();
+  assert(esphome::http_request::shared_manifest == component.task_result_);
+  complete_manifest(&component);
+  assert(https_slot.try_acquire_weather());
+  https_slot.release();
 #endif
 }

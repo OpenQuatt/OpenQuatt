@@ -3,11 +3,10 @@
 #include <array>
 #include <atomic>
 #include <mutex>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
 
 #include "EnergyZeroClient.h"
 #include "PsramBuffer.h"
+#include "esphome/components/openquatt_weather/TariffManifestWorker.h"
 #include "esphome/components/openquatt_weather/WeatherHttpsSlot.h"
 
 namespace esphome::openquatt_energy_history::costs::energyzero {
@@ -84,8 +83,8 @@ class Runtime {
       return;
     }
     if (!esphome::openquatt_weather::https_slot.try_acquire_weather()) return;
-    if (worker_ == nullptr &&
-        xTaskCreate(worker_entry_, "oq_tariffs", 6144, this, tskIDLE_PRIORITY + 1, &worker_) != pdPASS) {
+    auto& worker = esphome::openquatt_weather::tariff_manifest_worker;
+    if (!worker.start()) {
       esphome::openquatt_weather::https_slot.release();
       next_request_ms_ = now_ms + RETRY_MS;
       return;
@@ -97,7 +96,7 @@ class Runtime {
     state.fee = options_[id].fee;
     next_carrier_ = 1U - id;
     phase_.store(Phase::REQUESTED, std::memory_order_release);
-    xTaskNotifyGive(worker_);
+    worker.submit_if_started(fetch_job_, this);
   }
 
  private:
@@ -141,24 +140,19 @@ class Runtime {
   }
   TariffPeriod* periods_(size_t id) { return id == 0U ? storage_[0].electricity.data() : storage_[0].gas.data(); }
 
-  static void worker_entry_(void* context) {
+  static void fetch_job_(void* context) {
     auto& runtime = *static_cast<Runtime*>(context);
-    for (;;) {
-      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-      if (runtime.phase_.load(std::memory_order_acquire) != Phase::REQUESTED) continue;
-      auto& state = runtime.storage_[0];
-      state.result = fetch(state.id == 0U ? Carrier::ELECTRICITY : Carrier::GAS, state.date, state.fee,
-                           state.parser_arena, sizeof(state.parser_arena), state.scratch_periods.data(),
-                           state.id == 0U ? MAX_QUARTERS : MAX_GAS_PERIODS);
-      esphome::openquatt_weather::https_slot.release();
-      runtime.phase_.store(Phase::DONE, std::memory_order_release);
-    }
+    auto& state = runtime.storage_[0];
+    state.result = fetch(state.id == 0U ? Carrier::ELECTRICITY : Carrier::GAS, state.date, state.fee,
+                         state.parser_arena, sizeof(state.parser_arena), state.scratch_periods.data(),
+                         state.id == 0U ? MAX_QUARTERS : MAX_GAS_PERIODS);
+    esphome::openquatt_weather::https_slot.release();
+    runtime.phase_.store(Phase::DONE, std::memory_order_release);
   }
 
   esphome::openquatt_common::PsramObjectArray<Storage, 1> storage_;
   Option options_[2]{};
   mutable std::mutex snapshot_mutex_;
-  TaskHandle_t worker_{};
   std::atomic<Phase> phase_{Phase::IDLE};
   uint32_t next_request_ms_{};
   size_t next_carrier_{};
