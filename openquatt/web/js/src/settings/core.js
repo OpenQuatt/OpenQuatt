@@ -82,9 +82,14 @@ function syncFrequencyRangeControl(control) {
 
   export function renderSettingsGroupNav() {
     const activeGroup = SETTINGS_GROUP_IDS.has(state.settingsGroup) ? state.settingsGroup : SETTINGS_GROUPS[0].id;
+    // Installation, heating and cooling lead; the rest follows shortest label first, per locale.
+    // SETTINGS_GROUPS keeps its order because its first entry is the default group.
+    const leading = ["installation", "heating", "cooling"];
+    const rank = (group) => (leading.includes(group.id) ? leading.indexOf(group.id) : leading.length);
+    const groups = [...SETTINGS_GROUPS].sort((a, b) => rank(a) - rank(b) || t(a.labelKey).length - t(b.labelKey).length);
     return `
       <nav class="oq-settings-group-nav" aria-label="${escapeHtml(t("settingsGroups.navLabel"))}">
-        ${SETTINGS_GROUPS.map((group) => `
+        ${groups.map((group) => `
           <button
             class="oq-settings-group-button${group.id === activeGroup ? " is-active" : ""}"
             type="button"

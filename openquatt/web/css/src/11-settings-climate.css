@@ -110,7 +110,7 @@
 
 .oq-house-learning-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .oq-house-learning-heading h3 { margin: 0; }
-.oq-house-learning-current { padding: 18px; border: 1px solid var(--oq-helper-line); border-radius: 12px; background: var(--oq-helper-card); }
+.oq-house-learning-current { padding: 24px; border: 1px solid var(--oq-helper-line); border-radius: var(--oq-helper-radius-lg); background: var(--oq-settings-section-background); }
 .oq-house-learning-current-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
 .oq-house-learning-current-head > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .oq-house-learning-current-head h4 { margin: 0; color: var(--oq-helper-ink); font-size: 0.94rem; }

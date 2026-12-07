@@ -447,7 +447,8 @@
     padding: 0;
   }
 
-  .oq-settings-section {
+  .oq-settings-section,
+  .oq-house-learning-current {
     padding: 18px;
   }
 
