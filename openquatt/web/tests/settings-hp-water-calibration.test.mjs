@@ -9,6 +9,8 @@ globalThis.window = {
 };
 
 const { state } = await import("../js/src/core/state.js");
+const { getSettingsGroupHydrationKeys } = await import("../js/src/core/entity-sync.js");
+const { getSettingsRenderSignature } = await import("../js/src/core/render-signatures.js");
 const { getSettingsServiceModel, renderHpWaterCalibrationWizard } = await import("../js/src/settings/service.js");
 const { handleSystemAction } = await import("../js/src/features/system-actions.js");
 const { getWaterSupplyCorrectionView, renderHpWaterSensorOffsetSettings, renderHpWaterSensorOffsetsModal, renderWaterSettingsFields } = await import("../js/src/settings/water.js");
@@ -211,4 +213,20 @@ test("waterinstellingen openen sensorcorrecties in een modal", () => {
   assert.equal(handleSystemAction("open-water-sensor-corrections-modal", {}), true);
   assert.equal(state.systemModal, "water-sensor-corrections");
   state.systemModal = "";
+});
+
+test("de optie voor doorlopen na tapwater verschijnt alleen bij ondersteunende firmware", () => {
+  assert.ok(getSettingsGroupHydrationKeys("installation").includes("postDhwRunThrough"));
+  state.loadingEntities = false;
+  state.entities = {};
+  const unsupportedSignature = getSettingsRenderSignature();
+  assert.doesNotMatch(renderWaterSettingsFields(), /Doorlopen bij restwarmte na tapwater/);
+
+  state.entities.postDhwRunThrough = { value: false, state: "OFF" };
+  assert.notEqual(getSettingsRenderSignature(), unsupportedSignature);
+  const markup = renderWaterSettingsFields();
+  assert.match(markup, /Doorlopen bij restwarmte na tapwater/);
+  assert.match(markup, /systeemaanvoer kort boven de maximale watertemperatuur komt/);
+  assert.match(markup, /Het water in de buitenunit en de harde aanvoergrens blijven bewaakt/);
+  assert.match(markup, /cv-circuit de piek aankan/);
 });

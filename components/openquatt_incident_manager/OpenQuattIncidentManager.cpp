@@ -1098,10 +1098,11 @@ void OpenQuattIncidentManager::observe_complete_link_round_(UnitState& unit, uin
 
 bool OpenQuattIncidentManager::request_start(uint8_t hp_index, uint8_t expected_mode, uint32_t now_ms) {
   UnitState* unit = this->unit_(hp_index);
-  const bool newly_armed = unit != nullptr && unit->engine.outputs().run_state == oq_incidents::RunState::STOPPED;
+  if (unit == nullptr || this->odu_water_stop_required_(hp_index)) return false;
+  const bool newly_armed = unit->engine.outputs().run_state == oq_incidents::RunState::STOPPED;
   if (this->restarting_ || !restart_handoff_storage_ready() || (newly_armed && !unit->restart_guard.can_start(now_ms)))
     return false;
-  if (unit == nullptr || !unit->engine.request_start(now_ms)) return false;
+  if (!unit->engine.request_start(now_ms)) return false;
   if (newly_armed) invalidate_restart_credit_(*unit);
   unit->expected_mode = expected_mode;
   unit->active_command_mode = expected_mode;
@@ -1772,6 +1773,10 @@ oq_incidents::DerivedOutputs OpenQuattIncidentManager::get_outputs(uint8_t hp_in
   }
   outputs = this->published_snapshot_().units[slot].outputs;
   xSemaphoreGive(this->snapshot_mutex_);
+  if (this->odu_water_stop_required_(hp_index)) {
+    outputs.available_for_start = false;
+    outputs.must_stop = true;
+  }
   return outputs;
 }
 
