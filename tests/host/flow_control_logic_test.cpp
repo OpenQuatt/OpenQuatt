@@ -290,7 +290,7 @@ void test_postflow_recovery() {
       sample.newest_ms = newest;
       sample.confirmed_pwm = applied;
       recovery.applied = applied;
-      return recovery.update(sample, 400, false, automatic);
+      return recovery.update(sample, 400, automatic);
     };
     assert(recovery.update(sample, 400, false) == 50);
     assert(update(1000, 2000, 610, 50) == 50);
@@ -308,13 +308,9 @@ void test_postflow_recovery() {
     recovery = {};
     sample.route = 4;
     sample.pumps = pumps;
-    assert(recovery.update(sample, 400, true) == 300);
-    assert(recovery.update(sample, 400, false) == 50);  // no renewal
-    recovery = {};
-    assert(recovery.update(sample, 400, true) == 300);
-    assert(update(1000, 1000, 650, 280) == 300);
-    assert(update(11000, 11000, 660, 280) == 0);  // actual command was stronger than cap
-    sample.pumps = 0;                             // link or relay status unknown
+    assert(recovery.update(sample, 400) == 50);
+    assert(recovery.update(sample, 400) == 50);  // persistent measurement gap
+    sample.pumps = 0;                            // link or relay status unknown
     assert(recovery.update(sample, 400, true) == 50);
     sample.pumps = pumps;
     sample.invalid = true;

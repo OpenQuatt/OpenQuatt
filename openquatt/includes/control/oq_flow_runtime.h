@@ -188,11 +188,8 @@ class Runtime {
     if (postflow) {
       circulation = oq_sensor_source::runtime().postflow_sample(oq_sources::monotonic_ms());
       circulation.invalid |= id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active);
-      const bool proof = esphome::openquatt_incident_manager::take_pump_grace(circulation.route, circulation.pumps);
-      const bool grace = proof && !want_manual && !id(oq_lowflow_fault_active) && !id(oq_water_temp_hard_trip_active) &&
-                         circulation.confirmed_pwm >= 300 && circulation.confirmed_pwm <= 850;
       const int old_limit = postflow_recovery_.limit;
-      postflow_limit = postflow_recovery_.update(circulation, config.minimum_flow_lph, grace, !want_manual);
+      postflow_limit = postflow_recovery_.update(circulation, config.minimum_flow_lph, !want_manual);
       if (old_limit && !postflow_limit) {
         pi_ = {};
         pwm = circulation.confirmed_pwm;

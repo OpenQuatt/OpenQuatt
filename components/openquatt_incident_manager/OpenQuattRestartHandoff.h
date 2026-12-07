@@ -18,13 +18,6 @@ bool initialize_restart_handoff(uint32_t minimum_off_ms);
 bool restart_handoff_storage_ready();
 bool boot_resume_eligible(uint8_t hp_index = 0U);
 bool boot_resume_image_confirmed();
-struct PumpEvidence {
-  uint8_t route{0}, pumps{0};
-  uint32_t age_ms{0};
-};
-using PumpEvidenceReader = PumpEvidence (*)();
-void set_pump_evidence_reader(PumpEvidenceReader reader);
-bool take_pump_grace(uint8_t route, uint8_t pumps);
 using OtaResumeGuardReader = uint8_t (*)();
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader);
 uint8_t current_running_resume_mask();

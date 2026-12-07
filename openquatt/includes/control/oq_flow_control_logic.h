@@ -39,18 +39,17 @@ struct PostflowRecovery {
   uint64_t previous_newest_ms{0};
   int applied{0};
 
-  int update(const PostflowSample& sample, float minimum, bool grace, bool auto_mode = true) {
+  int update(const PostflowSample& sample, float minimum, bool auto_mode = true) {
     const bool same = route == sample.route && pumps == sample.pumps;
     if (!same) {
       previous = {};
       if (route) limit = kMinimumIpwm;
     }
-    if (!auto_mode && limit) limit = kMinimumIpwm;
     route = sample.route;
     pumps = sample.pumps;
     if (sample.invalid || !route || !pumps || !sample.flow.valid || sample.flow.value < minimum) {
       previous = {};
-      limit = !limit && grace && !sample.invalid && route && pumps && !sample.flow.received ? 300 : kMinimumIpwm;
+      limit = kMinimumIpwm;
     } else if (limit) {
       const float release = fmaxf(500.0f, minimum);
       if (sample.flow.value < release) {
@@ -63,7 +62,6 @@ struct PostflowRecovery {
         limit = 0;
         previous = {};
       } else {
-        if (!same) limit = kMinimumIpwm;
         previous = sample.flow;
         previous_newest_ms = sample.newest_ms;
       }
