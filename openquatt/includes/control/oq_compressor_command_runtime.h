@@ -20,7 +20,7 @@ inline float minimum_defrost_flow_lph = NAN;
 inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = false, bool* safety_stop = nullptr) {
   if (safety_stop != nullptr) *safety_stop = false;
   const unsigned hp = hp1 ? 1U : 2U;
-  if (oq_boot_resume_runtime::ota_hold(hp1)) return false;
+  if (!oq_hp_operation::initialized() || oq_boot_resume_runtime::ota_hold(hp1)) return false;
   oq_boot_resume_runtime::update(hp1);
   if (id(oq_incident_manager).boot_resume_pending(hp, millis())) return false;
   if (address == 2010 || address == 2015) {

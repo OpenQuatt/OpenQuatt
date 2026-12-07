@@ -87,6 +87,7 @@ inline Safety capture(bool hp1) {
 // the acquisition window. Only the actuator can commit adoption and seed state.
 inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false) {
   const unsigned hp = hp1 ? 1U : 2U;
+  if (!oq_hp_operation::initialized()) return 0;
   if (!id(oq_incident_manager).boot_resume_pending(hp, millis())) return 0;
   const auto safety = capture(hp1);
   return id(oq_incident_manager)
