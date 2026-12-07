@@ -38,8 +38,8 @@ void xTaskNotifyGive(TaskHandle_t handle) {
   ++notifications;
 }
 #endif
-int xTaskCreate([[maybe_unused]] void (*entry)(void*), const char*, unsigned stack_bytes,
-                [[maybe_unused]] void* arg, unsigned, TaskHandle_t* handle) {
+int xTaskCreate([[maybe_unused]] void (*entry)(void*), const char*, unsigned stack_bytes, [[maybe_unused]] void* arg,
+                unsigned, TaskHandle_t* handle) {
 #ifdef USE_OPENQUATT_WEATHER
   assert(stack_bytes == 6144);
   if (handle != nullptr && task_create_ok) {
@@ -59,8 +59,10 @@ int xTaskCreate([[maybe_unused]] void (*entry)(void*), const char*, unsigned sta
 #include "TariffManifestWorker.h"
 void dispatch_shared_job() {
   assert(shared_entry && notifications == 1);
-  try { shared_entry(shared_argument); }
-  catch (const NoNotification&) {}
+  try {
+    shared_entry(shared_argument);
+  } catch (const NoNotification&) {
+  }
 }
 #endif
 
@@ -269,10 +271,12 @@ int main() {
   const auto shared_starts = task_starts;
   assert(https_slot.try_acquire_weather());
   bool tariff_ran = false;
-  assert(tariff_manifest_worker.submit_if_started(+[](void* arg) {
-    *static_cast<bool*>(arg) = true;
-    esphome::openquatt_weather::https_slot.release();
-  }, &tariff_ran));
+  assert(tariff_manifest_worker.submit_if_started(
+      +[](void* arg) {
+        *static_cast<bool*>(arg) = true;
+        esphome::openquatt_weather::https_slot.release();
+      },
+      &tariff_ran));
   component.set_manifest_check_paused(nullptr);
   component.check();
   assert(component.timeout && !tariff_ran && task_starts == shared_starts);
