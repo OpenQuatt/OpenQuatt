@@ -5,7 +5,8 @@
 
 esphome:
   on_boot:
-    priority: 750
+    # Publish after the incident manager loads permissions at WIFI priority (250).
+    priority: 200
     then:
       - lambda: |-
           if (oq_hp_operation::mode() != oq_hp_operation::Mode::UNAVAILABLE)
