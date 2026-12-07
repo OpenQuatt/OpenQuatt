@@ -19,7 +19,7 @@ packages:
   openquatt_dynamic_tariffs: !include ../../openquatt/oq_dynamic_tariffs.yaml
   openquatt_measurement_archive: !include ../../openquatt/experimental/measurement_archive.yaml
 
-# Use the same main.cpp literal-pool workaround as Q Duo.
+# The generated Single main.cpp also exceeds Xtensa L32R literal range.
 external_components:
   - source:
       type: local
