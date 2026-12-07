@@ -44,6 +44,8 @@ class EnergyHistoryContentionRuntimeTest(unittest.TestCase):
                 # persistence scenarios call the actual slot writer through it.
                 declarations[-1] = declarations[-1].replace(name, "write_hour_slot")
                 implementation = implementation.replace("::" + name, "::write_hour_slot", 1)
+            if name == "capture_day_totals":
+                implementation = "#define USE_OPENQUATT_WEATHER\n" + implementation + "\n#undef USE_OPENQUATT_WEATHER"
             definitions.append(implementation)
         start = source.index("static std::string trim_copy(")
         definitions.insert(0, source[start:source.index("\n}", start) + 2])

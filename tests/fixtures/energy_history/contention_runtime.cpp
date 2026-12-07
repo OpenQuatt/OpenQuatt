@@ -19,6 +19,10 @@
 #include <utility>
 #include <vector>
 
+namespace esphome::openquatt_energy_history::costs::energyzero {
+enum class Carrier { ELECTRICITY, GAS };
+}
+
 namespace costs = esphome::openquatt_energy_history::costs;
 
 struct OpenQuattFlashLayout {
@@ -201,7 +205,13 @@ struct Clock {
     int hour{0};
     int minute{}, second{};
     uint32_t timestamp{1794614400U};
-    bool is_valid() const { return true; }
+    bool is_valid() const { return year >= 2019; }
+    static Time from_epoch_local(time_t seconds) {
+      struct tm local{};
+      localtime_r(&seconds, &local);
+      return {local.tm_year + 1900,          local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec,
+              static_cast<uint32_t>(seconds)};
+    }
   } sample;
   Time now() const { return sample; }
   void add_on_time_sync_callback(std::function<void()> callback) { this->on_sync = std::move(callback); }
@@ -244,7 +254,38 @@ class OpenQuattEnergyHistory {
   // COMPONENT_RECORDS
   // COMPONENT_DECLARATIONS
 
+  struct Forecast {
+    costs::TariffPeriod period{};
+    bool active() const { return period.ends_at != 0; }
+    const costs::TariffSchedule* schedule(costs::energyzero::Carrier, uint32_t, costs::TariffSchedule& out) const {
+      out = {&period, 1};
+      return &out;
+    }
+  };
+  // The normal fixtures drive local calendar fields directly. An explicit
+  // wall sample lets the regression advance past the previous RTC reading.
+  uint64_t wall_override_ms{};
+  int gettimeofday(struct timeval* wall, void*) const {
+    const auto& s = clock.sample;
+    struct tm tm{};
+    tm.tm_year = s.year - 1900;
+    tm.tm_mon = s.month - 1;
+    tm.tm_mday = s.day_of_month;
+    tm.tm_hour = s.hour;
+    tm.tm_min = s.minute;
+    tm.tm_sec = s.second;
+    tm.tm_isdst = -1;
+    const auto local = Clock::Time::from_epoch_local(s.timestamp);
+    const auto epoch = local.month == s.month && local.day_of_month == s.day_of_month && local.hour == s.hour &&
+                               local.minute == s.minute && local.second == s.second
+                           ? s.timestamp
+                           : mktime(&tm);
+    wall->tv_sec = wall_override_ms ? wall_override_ms / 1000 : epoch;
+    wall->tv_usec = (wall_override_ms % 1000) * 1000;
+    return 0;
+  }
   struct State {
+    Forecast dynamic_tariffs;
     CostCheckpoint cost_checkpoint{};
     uint32_t day_close_failed_ms{}, day_close_retry_date{}, cost_checkpoint_ms{};
     uint8_t day_close_failures{};
@@ -1010,6 +1051,33 @@ int main() {
     cost_checkpoint_blob.clear();
   }
 
+  // The system clock ticks between an older RTC observation and the sample.
+  // The complete interval still has a dynamic tariff at the newer instant.
+  {
+    setenv("TZ", "UTC", 1);
+    tzset();
+    OpenQuattEnergyHistory h;
+    h.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    const uint32_t epoch = 1794614400U;
+    h.clock.sample = Clock::Time::from_epoch_local(epoch);
+    h.state.dynamic_tariffs.period = {epoch - 100, epoch + 100, 200000};
+    h.wall_override_ms = static_cast<uint64_t>(epoch) * 1000 + 999;
+    h.capture(14, 0, 0);
+    monotonic_ms += 10000;
+    h.clock.sample.second = 9;
+    h.clock.sample.timestamp = epoch + 9;
+    h.wall_override_ms += 10000;
+    h.capture(14, 0, 0.010f);
+    assert(h.current_costs_.electricity_pico == 2000000000LL && h.current_costs_.unpriced_electricity == 0);
+    assert(h.hour(day, 0).booking.electricity == 2000000000LL);
+    // A genuine backward step has no reliable pricing interval.
+    monotonic_ms += 10000;
+    h.wall_override_ms -= 5000;
+    h.capture(14, 0, 0.020f);
+    assert(h.current_costs_.electricity_pico == 2000000000LL && h.current_costs_.unpriced_electricity == 10000);
+    assert(h.hour(day, 0).booking.flags & costs::ELECTRICITY_GAP);
+  }
   // Europe/Amsterdam changes offset at 01:00 UTC. Run the same 10 Wh
   // interval through the actual capture/queue path on both transitions.
   setenv("TZ", "Europe/Amsterdam", 1);

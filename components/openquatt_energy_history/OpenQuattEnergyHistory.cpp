@@ -1742,15 +1742,14 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   if (!this->runtime_storage_ready() || !this->enabled_() || this->clock_ == nullptr) {
     return;
   }
-  auto now = this->clock_->now();
+  struct timeval wall{};
+  if (gettimeofday(&wall, nullptr) != 0) return;
+  const auto now = ESPTime::from_epoch_local(wall.tv_sec);
+  if (!now.is_valid()) return;
+  const uint64_t utc_ms = static_cast<uint64_t>(wall.tv_sec) * 1000U + static_cast<uint32_t>(wall.tv_usec) / 1000U;
 #ifdef USE_OPENQUATT_WEATHER
   const bool dynamic_tariffs = this->state_()->dynamic_tariffs.active();
 #endif
-  uint64_t utc_ms = 0;
-  struct timeval wall{};
-  if (now.is_valid() && gettimeofday(&wall, nullptr) == 0 && wall.tv_sec == now.timestamp) {
-    utc_ms = static_cast<uint64_t>(wall.tv_sec) * 1000U + static_cast<uint32_t>(wall.tv_usec) / 1000U;
-  }
   const uint32_t date_key = this->observe_daily_date_(now);
   if (date_key == 0U || !this->daily_counters_ready_.all()) {
     return;
@@ -1807,8 +1806,8 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   }
   if (previous_booking.flags) {
     const time_t before = now.timestamp - (now.minute * 60 + now.second) - 1;
-    struct tm local{};
-    if (localtime_r(&before, &local)) previous_hour = static_cast<uint8_t>(local.tm_hour);
+    const auto previous = ESPTime::from_epoch_local(before);
+    if (previous.is_valid()) previous_hour = previous.hour;
   }
   auto* pending = this->state_()->pending_samples;
   if (this->pending_sample_count_ == PENDING_SAMPLE_CAPACITY) {
