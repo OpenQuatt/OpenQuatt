@@ -3,6 +3,7 @@
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
 #include <esp_timer.h>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -19,8 +20,9 @@ struct FetchResult {
 // Run in a worker while holding the existing shared HTTPS slot, never in the
 // control loop. Scratch is provided from PSRAM; the TLS task stays internal.
 inline FetchResult fetch(Carrier carrier, const char* date, int32_t fee_micros, uint8_t* scratch, size_t scratch_bytes,
-                         TariffPeriod* output, size_t capacity) {
-  if (date == nullptr || std::strlen(date) != 10 || scratch == nullptr) return {};
+                         TariffPeriod* output, size_t capacity, const std::atomic<bool>& cancel) {
+  if (cancel.load(std::memory_order_acquire) || date == nullptr || std::strlen(date) != 10 || scratch == nullptr)
+    return {};
   for (size_t i = 0; i < 10; ++i) {
     if (i == 2 || i == 5) {
       if (date[i] != '-') return {};
@@ -49,18 +51,19 @@ inline FetchResult fetch(Carrier carrier, const char* date, int32_t fee_micros, 
   const auto deadline = esp_timer_get_time() + 15'000'000;
   esp_http_client_set_header(client, "Accept", "application/json");
   esp_http_client_set_header(client, "Accept-Encoding", "identity");
-  if (esp_http_client_open(client, 0) == ESP_OK) {
-    const auto content_length = esp_http_client_fetch_headers(client);
+  if (!cancel.load(std::memory_order_acquire) && esp_http_client_open(client, 0) == ESP_OK) {
+    const auto content_length = cancel.load(std::memory_order_acquire) ? -1 : esp_http_client_fetch_headers(client);
     result.status = esp_http_client_get_status_code(client);
     if (result.status == 200 && content_length >= 0 && static_cast<uint64_t>(content_length) <= MAX_RESPONSE_BYTES) {
       struct Stream {
         esp_http_client_handle_t client;
         int64_t deadline;
-      } stream{client, deadline};
+        const std::atomic<bool>& cancel;
+      } stream{client, deadline, cancel};
       BodyReader reader(
           [](void* context, char* buffer, size_t capacity) {
             const auto& stream = *static_cast<const Stream*>(context);
-            if (esp_timer_get_time() >= stream.deadline) return -1;
+            if (stream.cancel.load(std::memory_order_acquire) || esp_timer_get_time() >= stream.deadline) return -1;
             const int bytes = esp_http_client_read(stream.client, buffer, static_cast<int>(capacity));
             if (bytes == 0 && !esp_http_client_is_complete_data_received(stream.client)) return -1;
             return bytes;
@@ -72,7 +75,7 @@ inline FetchResult fetch(Carrier carrier, const char* date, int32_t fee_micros, 
     esp_http_client_close(client);
   }
   esp_http_client_cleanup(client);
-  return result;
+  return cancel.load(std::memory_order_acquire) ? FetchResult{} : result;
 }
 
 }  // namespace esphome::openquatt_energy_history::costs::energyzero

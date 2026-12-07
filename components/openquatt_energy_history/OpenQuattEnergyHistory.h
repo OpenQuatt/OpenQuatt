@@ -13,6 +13,7 @@
 #include "EnergyHistoryCosts.h"
 #ifdef USE_OPENQUATT_WEATHER
 #include "EnergyZeroRuntime.h"
+#include "esphome/components/binary_sensor/binary_sensor.h"
 #endif
 #include "OpenQuattFlashLayout.h"
 #include "PsramBuffer.h"
@@ -54,6 +55,7 @@ class OpenQuattEnergyHistory : public Component {
 
   void set_cost_rates(double electricity, double gas, costs::Auxiliary source);
 #ifdef USE_OPENQUATT_WEATHER
+  void set_tariff_pause_sensor(binary_sensor::BinarySensor* sensor) { this->tariff_pause_sensor_ = sensor; }
   void set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee, double gas_fee);
   void write_tariff_forecast(httpd_req_t* req);
 #endif
@@ -212,6 +214,9 @@ class OpenQuattEnergyHistory : public Component {
                     sizeof(ExternalState) < EXTERNAL_STATE_BYTES + alignof(ExternalState),
                 "External energy history state must stay compact");
 
+#ifdef USE_OPENQUATT_WEATHER
+  binary_sensor::BinarySensor* tariff_pause_sensor_{nullptr};
+#endif
   ExternalState* state_() { return this->external_state_storage_.data(); }
   const ExternalState* state_() const { return this->external_state_storage_.data(); }
   void setup_daily_counters_();

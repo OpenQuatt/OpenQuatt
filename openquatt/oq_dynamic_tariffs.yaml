@@ -1,3 +1,6 @@
+openquatt_energy_history:
+  tariff_pause_sensor: oq_runtime_polling_paused
+
 # Dynamic NL tariffs are opt-in per carrier. Fees are already inclusive of VAT.
 substitutions:
   oq_fixed_electricity_selected: 'id(oq_electricity_tariff_source).current_option() == "Fixed"'

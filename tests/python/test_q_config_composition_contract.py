@@ -69,6 +69,8 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 self.assertEqual(str(weather["enabled_switch"]["id"]), "oq_weather_experiment_enabled")
                 self.assertEqual(weather["enabled_switch"]["restore_mode"], "DISABLED")
                 self.assertEqual(str(weather["pause_sensor"]), "oq_runtime_polling_paused")
+                self.assertEqual(str(config["openquatt_energy_history"]["tariff_pause_sensor"]),
+                                 str(weather["pause_sensor"]))
                 for key in ("temperature_30m", "temperature_1h", "temperature_3h"):
                     self.assertIn(key, weather)
                 selects = {str(item["id"]): item for item in config["select"]}

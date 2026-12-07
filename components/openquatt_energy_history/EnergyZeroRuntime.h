@@ -18,6 +18,10 @@ class Runtime {
     configure_(0, electricity, electricity_fee);
     configure_(1, gas, gas_fee);
   }
+  void set_ota_paused(bool paused) {
+    ota_paused_ = paused;
+    if (paused) cancel_.store(true, std::memory_order_release);
+  }
   bool active() const { return options_[0].enabled || options_[1].enabled; }
   bool busy() const { return phase_.load(std::memory_order_acquire) != Phase::IDLE; }
   bool config_changed(bool electricity, bool gas, int32_t electricity_fee, int32_t gas_fee) const {
@@ -54,7 +58,8 @@ class Runtime {
     if (phase_.load(std::memory_order_acquire) == Phase::DONE) {
       auto& state = storage_[0];
       auto& options = options_[state.id];
-      if (options.enabled && date != nullptr && options.generation == state.generation) {
+      if (!cancel_.load(std::memory_order_acquire) && options.enabled && date != nullptr &&
+          options.generation == state.generation) {
         if (state.result.count) {
           const std::lock_guard lock(snapshot_mutex_);
           if (!options.count) options.first_ready_ms = now_ms;
@@ -69,7 +74,7 @@ class Runtime {
       next_request_ms_ = now_ms + BETWEEN_REQUESTS_MS;
       phase_.store(Phase::IDLE, std::memory_order_release);
     }
-    if (!online || date == nullptr || phase_.load(std::memory_order_acquire) != Phase::IDLE ||
+    if (ota_paused_ || !online || date == nullptr || phase_.load(std::memory_order_acquire) != Phase::IDLE ||
         !due_(now_ms, next_request_ms_))
       return;
     const auto candidate = [&](size_t id) {
@@ -95,6 +100,7 @@ class Runtime {
     state.generation = options_[id].generation;
     state.fee = options_[id].fee;
     next_carrier_ = 1U - id;
+    cancel_.store(false, std::memory_order_release);
     phase_.store(Phase::REQUESTED, std::memory_order_release);
     worker.submit_if_started(fetch_job_, this);
   }
@@ -145,7 +151,7 @@ class Runtime {
     auto& state = runtime.storage_[0];
     state.result = fetch(state.id == 0U ? Carrier::ELECTRICITY : Carrier::GAS, state.date, state.fee,
                          state.parser_arena, sizeof(state.parser_arena), state.scratch_periods.data(),
-                         state.id == 0U ? MAX_QUARTERS : MAX_GAS_PERIODS);
+                         state.id == 0U ? MAX_QUARTERS : MAX_GAS_PERIODS, runtime.cancel_);
     esphome::openquatt_weather::https_slot.release();
     runtime.phase_.store(Phase::DONE, std::memory_order_release);
   }
@@ -153,6 +159,8 @@ class Runtime {
   esphome::openquatt_common::PsramObjectArray<Storage, 1> storage_;
   Option options_[2]{};
   mutable std::mutex snapshot_mutex_;
+  bool ota_paused_{};  // Written by the same ESPHome loop as poll().
+  std::atomic<bool> cancel_{false};
   std::atomic<Phase> phase_{Phase::IDLE};
   uint32_t next_request_ms_{};
   size_t next_carrier_{};

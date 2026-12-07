@@ -431,6 +431,13 @@ void OpenQuattEnergyHistory::setup() {
     }
   }
 
+#ifdef USE_OPENQUATT_WEATHER
+  if (this->tariff_pause_sensor_ != nullptr) {
+    this->state_()->dynamic_tariffs.set_ota_paused(this->tariff_pause_sensor_->state);
+    this->tariff_pause_sensor_->add_on_state_callback(
+        [this](bool paused) { this->state_()->dynamic_tariffs.set_ota_paused(paused); });
+  }
+#endif
   this->setup_daily_counters_();
   this->load_cost_checkpoint_();
   web_server_base::global_web_server_base->add_handler(new OpenQuattEnergyHistoryRequestHandler(this));
