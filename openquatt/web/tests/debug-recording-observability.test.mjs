@@ -578,7 +578,8 @@ test("flowOutputIpwm publiceert de bestaande actuatoruitgang zonder tweede regel
   assert.doesNotMatch(flowOutputSensor, /update_interval: 1s/);
   assert.equal((flowRuntime.match(/id\(oq_flow_last_pwm\) = pwm;/g) || []).length, 1);
   assert.equal((flowRuntime.match(/id\(oq_flow_output_ipwm\)\.publish_state\(\(float\)pwm\);/g) || []).length, 1);
-  assert.equal((flowRuntime.match(/set_output_pwm_\(/g) || []).length, 7);
+  // De OTA-proefstart gebruikt ook de gedeelde iPWM-uitgang.
+  assert.equal((flowRuntime.match(/set_output_pwm_\(/g) || []).length, 8);
   assert.doesNotMatch(flowPackage, /id\(oq_flow_last_pwm\)\s*=/);
   assert.doesNotMatch(flowPackage, /id\(oq_flow_output_ipwm\)\.publish_state/);
   assert.equal(ENTITY_DEFS.flowOutputIpwm.domain, "sensor");
