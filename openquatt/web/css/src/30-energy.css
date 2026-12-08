@@ -274,6 +274,19 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.oq-energy-history-units { display: flex; gap: .3rem; }
+.oq-energy-history-units button {
+  padding: .3rem .6rem;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.oq-energy-history-units button[aria-pressed="true"] { background: var(--oq-helper-accent-soft); color: var(--oq-helper-accent-deep); }
+.oq-energy-history-units button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
 .oq-energy-history-controls {
   display: grid;
   grid-template-columns: minmax(520px, 1fr) auto;

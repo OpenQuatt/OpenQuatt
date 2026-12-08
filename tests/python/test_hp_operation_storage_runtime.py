@@ -29,6 +29,8 @@ HARNESS = """
 #include <vector>
 
 #include "openquatt/includes/control/oq_hp_operation.h"
+#undef ESP_PLATFORM  // The command fixture supplies the other peripherals.
+#include "tests/fixtures/compressor_command_runtime.h"
 
 using namespace oq_hp_operation;
 
@@ -74,7 +76,9 @@ void boot() {
 }
 
 int main() {
+  assert(!initialized() && !allows(1) && !allows(2));
   boot();
+  assert(initialized());
   assert(mode() == Mode::AUTO);
   assert(commit(Mode::HP1));
 
@@ -104,9 +108,34 @@ int main() {
   boot();
   assert(mode() == Mode::UNAVAILABLE && allowed_mask() == 0U);
   read_fails = false;
+  assert(initialized() && !allows(1) && !allows(2));
   stored = 3;
   boot();
   assert(mode() == Mode::UNAVAILABLE && allowed_mask() == 0U);
+
+  for (const bool hp1 : {true, false}) {
+    for (int saved : {0, 1, 2, 3, -1}) {
+      active_mode = Mode::AUTO;
+      compressor_command_fixture::prepare_running_boot(hp1);
+      active_mode = Mode::UNAVAILABLE;
+      load_complete = false;
+      auto& policy = oq_incident_manager.boot[hp1 ? 0 : 1];
+      assert(oq_boot_resume_runtime::update(hp1, true, true) == 0);
+      for (int reg : {1999, 3999, 2010, 2015}) {
+        assert(!compressor_command_fixture::queued(hp1, reg, 0));
+      }
+      assert(policy.pending(test_now_ms));
+      stored = static_cast<uint8_t>(saved);
+      read_fails = saved < 0;
+      load();
+      const bool allowed = saved == 0 || saved == (hp1 ? 1 : 2);
+      assert(oq_boot_resume_runtime::update(hp1, true, true) == (allowed ? 17 : 0));
+      if (!allowed) {
+        assert(policy.stop_required(test_now_ms));
+        assert(!compressor_command_fixture::queued(hp1, 3999, 2));
+      }
+    }
+  }
 }
 """
 
@@ -119,7 +148,7 @@ class HeatPumpOperationStorageRuntimeTest(unittest.TestCase):
             source, binary = temp / "test.cpp", temp / "test"
             source.write_text(HARNESS)
             args = compiler_command(
-                "-std=c++20", "-DESP_PLATFORM", "-DOQ_TOPOLOGY_DUO=1", "-I", str(temp), "-I", str(ROOT),
+                "-std=c++20", "-DESP_PLATFORM", "-DOQ_TOPOLOGY_DUO=1", "-I", str(temp), "-I", str(ROOT), "-I", str(ROOT / "openquatt"),
             )
             compiled = run_process(
                 args + [str(source), "-o", str(binary)],

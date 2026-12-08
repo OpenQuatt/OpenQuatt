@@ -55,7 +55,9 @@ inline constexpr char NVS_KEY[] = "mode";
 inline Mode active_mode = Mode::UNAVAILABLE;
 inline bool save_failed = false;
 
-inline void load() {
+inline bool load_complete = false;
+inline void read_mode_() {
+  active_mode = Mode::UNAVAILABLE;
   nvs_handle_t handle;
   const auto opened = nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle);
   if (opened == ESP_ERR_NVS_NOT_FOUND) {
@@ -72,6 +74,11 @@ inline void load() {
   if (read == ESP_OK && stored <= static_cast<uint8_t>(Mode::HP2)) active_mode = static_cast<Mode>(stored);
 }
 
+inline void load() {
+  load_complete = false;
+  read_mode_();
+  load_complete = true;
+}
 inline bool write_mode(nvs_handle_t handle, Mode requested) {
   // UNAVAILABLE describes lost trust in the stored choice; it is never a stored choice itself.
   if (mask(requested) == 0U) return false;
@@ -108,6 +115,14 @@ inline Mode mode() { return active_mode; }
 #else
 inline constexpr Mode mode() { return Mode::AUTO; }
 #endif
+
+inline bool initialized() {
+#if defined(ESP_PLATFORM) && defined(OQ_TOPOLOGY_DUO) && OQ_TOPOLOGY_DUO
+  return load_complete;
+#else
+  return true;
+#endif
+}
 
 inline uint8_t allowed_mask() {
 #if defined(OQ_TOPOLOGY_DUO) && OQ_TOPOLOGY_DUO

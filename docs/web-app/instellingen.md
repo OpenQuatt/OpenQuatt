@@ -7,6 +7,7 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 | Wat wil je aanpassen? | Groep |
 | --- | --- |
 | Buitenunits, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
+| Vaste stroom- en gastarieven | [Tarieven en kosten](#tarieven-en-kosten) |
 | Verwarmingsstrategie, comfort, stooklijn of huismodel | [Verwarmen](#verwarmen) |
 | Koelvenster, koelvraag of dauwpuntbeveiliging | [Koelen](#koelen) |
 | Een Quatt Chill koppelen en instellen | [Chill](#chill) |
@@ -78,6 +79,10 @@ Gebruik dit deel vooral tijdens de eerste inrichting of als je installatie later
 #### Hulprelais (R2)
 
 Alleen op de Heatpump Controller Q-edition. Bij `Hulprelais (R2)` kies je wat R2 volgt: warmtevraag, koelvraag, beide of externe bediening. Optioneel wacht R2 op een geschikte aanvoertemperatuur. Met `Nadraaien` blijft R2 na afloop van de vraag nog even aan: een vaste tijd, of tot het aanvoerwater de uitschakelgrens van de startdrempel en hysterese passeert, uiterlijk na de maximale nadraaitijd. Zie [Hulprelais R2](../instellingen-en-meetwaarden.md#6-hulprelais-r2-alleen-heatpump-controller-q-edition) voor de details.
+
+### Tarieven en kosten
+
+Vul op ondersteunde controllers je vaste prijs voor stroom (€/kWh) en gas (€/m³) in. Schakel in welke tarieven OpenQuatt mag gebruiken. Kies voor aanvullende warmte gas of elektrisch, passend bij je installatie. De instellingen veranderen de aansturing niet: OpenQuatt gebruikt ze alleen om nieuwe kosten te registreren. Bekijk de bedragen onder [Verbruik en energie](energie.md).
 
 ### Verwarmen
 

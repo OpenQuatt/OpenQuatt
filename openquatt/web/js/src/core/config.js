@@ -113,6 +113,17 @@
     ["strategy", DOMAIN_SELECT, "Heating Control Mode", false],
     ["openquattEnabled", DOMAIN_SWITCH, "OpenQuatt Enabled"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
+    ["electricityFixedTariff", DOMAIN_NUMBER, "Heat source electricity tariff"],
+    ["gasFixedTariff", DOMAIN_NUMBER, "Heat source gas tariff"],
+    ["fixedElectricityEnabled", DOMAIN_SWITCH, "Use fixed electricity tariff"],
+    ["fixedGasEnabled", DOMAIN_SWITCH, "Use fixed gas tariff"],
+    ["electricityTariffSource", DOMAIN_SELECT, "Electricity tariff source"],
+    ["gasTariffSource", DOMAIN_SELECT, "Gas tariff source"],
+    ["electricityPurchaseFee", DOMAIN_NUMBER, "Electricity purchase fee"],
+    ["gasPurchaseFee", DOMAIN_NUMBER, "Gas purchase fee"],
+    ["dynamicElectricityEnabled", DOMAIN_SWITCH, "Use dynamic electricity tariff"],
+    ["dynamicGasEnabled", DOMAIN_SWITCH, "Use dynamic gas tariff"],
+    ["costAuxiliarySource", DOMAIN_SELECT, "Auxiliary heat energy source"],
     ["boilerCvAssistEnabled", DOMAIN_SWITCH, "Boiler assist enabled"],
     ["defrostBoilerSupportEnabled", DOMAIN_SWITCH, "Boiler support during defrost"],
     ["boilerFaultFallbackEnabled", DOMAIN_SWITCH, "Boiler fallback on heat-pump fault"],
@@ -409,6 +420,7 @@
     ["silentDaysB", DOMAIN_NUMBER, "Silent schedule 2 days"],
     ["openquattResumeAt", DOMAIN_DATETIME, "OpenQuatt resume at"],
     ["maxWater", DOMAIN_NUMBER, "Maximum water temperature", false],
+    ["postDhwRunThrough", DOMAIN_SWITCH, "Continue heat pump after hot water"],
     ["minRuntime", DOMAIN_NUMBER, "Minimum runtime", false],
     ["hpOperationMode", DOMAIN_SELECT, "Heat pumps in operation"],
     ["hpOperationStopStatus", DOMAIN_TEXT_SENSOR, "Single heat pump stop status"],
@@ -898,6 +910,7 @@
   }
   export const SETTINGS_GROUPS = [
     { id: "installation", labelKey: "settingsGroups.installation", icon: "home-cog" },
+    { id: "tariffs", labelKey: "settingsGroups.tariffs", icon: "calculator" },
     { id: "heating", labelKey: "settingsGroups.heating", icon: "flame" },
     { id: "cooling", labelKey: "settingsGroups.cooling", icon: "snowflake" },
     { id: "chill", labelKey: "settingsGroups.chill", icon: "chill" },
@@ -2368,7 +2381,13 @@
       ],
     },
   ];
+  export const TARIFF_SETTING_KEYS = [
+    "electricityFixedTariff", "gasFixedTariff", "fixedElectricityEnabled", "fixedGasEnabled",
+    "electricityTariffSource", "gasTariffSource", "electricityPurchaseFee", "gasPurchaseFee", "dynamicElectricityEnabled", "dynamicGasEnabled",
+  ];
   export const SETTINGS_KEYS = [
+    ...TARIFF_SETTING_KEYS,
+    "costAuxiliarySource",
     "strategy",
     "installationTopology",
     "connectionText",
@@ -2421,6 +2440,7 @@
     ...INSTALLATION_MONITORING_STATE_KEYS,
     ...COOLING_SETTING_KEYS,
     ...LIMIT_KEYS,
+    "postDhwRunThrough",
     ...POWER_HOUSE_KEYS,
     ...WARMUP_SETTING_KEYS,
     ...WARMUP_STATE_KEYS,
@@ -2441,6 +2461,8 @@
     "preferredConnection",
     // Passive learning always requires an explicit opt-in after boot.
     "houseLearningEnabled",
+    // Reassess the hydraulic circuit before enabling this on another installation.
+    "postDhwRunThrough",
     // Keep location and external weather consent local to this controller.
     "weatherLocation",
     "weatherEnabled",
@@ -2480,6 +2502,8 @@
       id: "installation",
       labelKey: "backupSections.installation",
       keys: [
+        ...TARIFF_SETTING_KEYS,
+        "costAuxiliarySource",
         "setupComplete",
         "hpGeneration",
         "electricalCurrentLimit",

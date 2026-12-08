@@ -6,6 +6,10 @@
 # - Keep control packages focused on control logic.
 # ==============================================================================
 
+substitutions:
+  oq_fixed_electricity_selected: 'id(oq_fixed_electricity_enabled).state'
+  oq_fixed_gas_selected: 'id(oq_fixed_gas_enabled).state'
+
 button:
   - platform: template
     id: oq_reset_cumulative_energy_counters
@@ -23,6 +27,80 @@ button:
           id(oq_boiler_thermal_energy_cumulative).reset();
           id(oq_system_thermal_energy_cumulative).reset();
           ESP_LOGI("quatt", "Cumulative energy counters reset by user action.");
+
+# Fixed rates only. Opt-in is per energy carrier; a genuine zero is valid.
+number:
+  - platform: template
+    id: oq_electricity_fixed_tariff
+    name: Heat source electricity tariff
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: -25
+    max_value: 25
+    step: 0.000001
+    unit_of_measurement: EUR/kWh
+    mode: box
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_fixed_cost_rates
+
+  - platform: template
+    id: oq_gas_fixed_tariff
+    name: Heat source gas tariff
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: -25
+    max_value: 25
+    step: 0.000001
+    unit_of_measurement: EUR/m³
+    mode: box
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_fixed_cost_rates
+
+switch:
+  - platform: template
+    id: oq_fixed_electricity_enabled
+    name: Use fixed electricity tariff
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+    entity_category: config
+    on_state:
+      - script.execute: oq_update_fixed_cost_rates
+
+  - platform: template
+    id: oq_fixed_gas_enabled
+    name: Use fixed gas tariff
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+    entity_category: config
+    on_state:
+      - script.execute: oq_update_fixed_cost_rates
+
+select:
+  - platform: template
+    id: oq_cost_auxiliary_source
+    name: Auxiliary heat energy source
+    options: ["Not set", "Gas", "Electric"]
+    initial_option: "Not set"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_fixed_cost_rates
+
+script:
+  - id: oq_update_fixed_cost_rates
+    then:
+      - lambda: |-
+          using esphome::openquatt_energy_history::costs::Auxiliary;
+          const auto source = id(oq_cost_auxiliary_source).current_option();
+          id(oq_energy_history_endpoint).set_cost_rates(
+              ${oq_fixed_electricity_selected} ? id(oq_electricity_fixed_tariff).state : NAN,
+              ${oq_fixed_gas_selected} ? id(oq_gas_fixed_tariff).state : NAN,
+              source == "Gas" ? Auxiliary::GAS : source == "Electric" ? Auxiliary::ELECTRIC : Auxiliary::NONE);
 
 sensor:
   # Electrical input energy (daily, kWh).

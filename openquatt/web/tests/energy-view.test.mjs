@@ -13,6 +13,8 @@ const {
   getEnergyHistoryPeriodControlModel,
   getEnergyHistoryCalendarBuckets,
   getEnergyHistoryRecords,
+  getEnergyHistoryPanelModel,
+  renderEnergyHistoryPanel,
   getEnergyHistoryRenderSignature,
   getEnergyHistorySummary,
   getEnergyHistorySummaryRecords,
@@ -261,4 +263,52 @@ test("energy history render signature tracks day summary changes", () => {
   });
 
   assert.notEqual(before, after);
+});
+
+
+test("calendar buckets sum real daily costs before rendering the restored euro view", () => {
+  const previous = { raw: state.energyHistoryRaw, view: state.energyHistoryView, mode: state.energyHistoryCostMode,
+    selection: state.energyHistoryPeriodSelection };
+  try {
+    state.energyHistoryRaw = [20260101, 20260107, 20260108].map((date, index) => {
+      const sequence = index + 1;
+      return `${sequence}|${date}|0|1000|1000|0|2000|0|0|2000\n@cost|${sequence}|${date}|${sequence * 1e12}|0|0|0|0|0|1`;
+    }).concat("@bounds|3|20260101|20260108").join("\n");
+    state.energyHistoryPeriodSelection = { year: "2026", day: "20260107" };
+    state.energyHistoryCostMode = true;
+    for (const view of ["year", "all"]) {
+      state.energyHistoryView = view;
+      const model = getEnergyHistoryPanelModel();
+      assert.equal(model.costSummary.electricity, 6);
+      assert.equal(model.costBuckets[0].electricity, 6);
+      const html = renderEnergyHistoryPanel(model);
+      assert.match(html, /data-energy-unit="eur" aria-pressed="true"/);
+      assert.match(html, /data-oq-energy-history-cost/);
+      assert.match(html, /€[^0-9]*6[,.]00/);
+    }
+    state.energyHistoryCostMode = false;
+    const kwh = renderEnergyHistoryPanel();
+    assert.match(kwh, /data-energy-unit="kwh" aria-pressed="true"/);
+    assert.doesNotMatch(kwh, /data-oq-energy-history-cost/);
+    state.energyHistoryCostMode = true;
+    state.energyHistoryView = "day";
+    const day = getEnergyHistoryPanelModel();
+    assert.equal(day.costSummary.electricity, 2);
+    assert.ok(day.costBuckets.every(row => row.electricity === null && row.gas === null));
+    assert.doesNotMatch(renderEnergyHistoryPanel(day), /data-oq-energy-history-cost/);
+    state.energyHistoryRaw += "\n@hour|5|20260107|2|10|10|0|20|0|0|20|0|-325|0|3";
+    const detailed = getEnergyHistoryPanelModel();
+    assert.equal(detailed.costBuckets.length, 24);
+    assert.equal(detailed.costBuckets[2].electricity, -0.325);
+    assert.equal(detailed.costBuckets[2].gas, 0);
+    assert.equal(detailed.costBuckets[3].gas, null);
+    assert.equal(detailed.costSummary.electricity, 2);
+    assert.match(renderEnergyHistoryPanel(detailed), /data-oq-energy-history-cost/);
+
+  } finally {
+    state.energyHistoryRaw = previous.raw;
+    state.energyHistoryView = previous.view;
+    state.energyHistoryCostMode = previous.mode;
+    state.energyHistoryPeriodSelection = previous.selection;
+  }
 });

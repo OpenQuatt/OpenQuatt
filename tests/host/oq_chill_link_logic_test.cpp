@@ -662,7 +662,7 @@ void test_telemetry_round_trip_and_unknowns() {
   h.seq = 9;
   uint8_t frame[kMaxFrameLen + 4];
   const size_t len = encode_telemetry(h, heating_telemetry(), key, frame, kMaxFrameLen);
-  assert(len == kMinTelemetryFrameLen + 4 && verify_tag(frame, len, key));
+  assert(len == kMinTelemetryFrameLen + 9 && verify_tag(frame, len, key));
   Header ph;
   assert(parse_header(frame, len, ph) == Parse::OK && ph.type == FrameType::TELEMETRY);
   Telemetry t;
@@ -676,11 +676,12 @@ void test_telemetry_round_trip_and_unknowns() {
 
   // Unknown values stay unknown instead of becoming 0.
   Telemetry unknown;
-  assert(encode_telemetry(h, unknown, key, frame, kMaxFrameLen) == kMinTelemetryFrameLen + 4);
+  assert(encode_telemetry(h, unknown, key, frame, kMaxFrameLen) == kMinTelemetryFrameLen + 9);
   Telemetry u;
-  assert(parse_telemetry(frame, kMinTelemetryFrameLen + 4, u) == Parse::OK);
+  assert(parse_telemetry(frame, kMinTelemetryFrameLen + 9, u) == Parse::OK);
   assert(u.eev_pct == -1 && u.flow_test == FlowTest::UNSUPPORTED && u.flow_test_s == -1);
-  assert(u.purge == PurgeState::UNSUPPORTED);
+  assert(u.purge == PurgeState::UNSUPPORTED && u.attention == Attention::UNSUPPORTED);
+  assert(u.attention_min == -1 && u.release_min == -1);
   assert(std::isnan(u.water_in_c) && std::isnan(u.room_c) && std::isnan(u.suction_bar));
   assert(u.fan_rpm == -1 && u.pump_rpm == -1 && u.humidity_pct == -1 && u.fan_mode == FanMode::DEFAULT);
   assert(!u.flags_valid && !u.compressor);
@@ -689,11 +690,12 @@ void test_telemetry_round_trip_and_unknowns() {
 
   // A controller without the appended fields (base length) still parses, with them unknown.
   uint8_t base[kMaxFrameLen];
-  assert(encode_telemetry(h, heating_telemetry(), key, base, kMaxFrameLen) == kMinTelemetryFrameLen + 4);
+  assert(encode_telemetry(h, heating_telemetry(), key, base, kMaxFrameLen) == kMinTelemetryFrameLen + 9);
   append_tag(base, kMinTelemetryFrameLen - kTagLen, key);
   Telemetry b;
   assert(parse_telemetry(base, kMinTelemetryFrameLen, b) == Parse::OK && b.eev_pct == -1 && b.fan_rpm == 812);
   assert(b.flow_test == FlowTest::UNSUPPORTED && b.flow_test_s == -1 && b.purge == PurgeState::UNSUPPORTED);
+  assert(b.attention == Attention::UNSUPPORTED && b.attention_min == -1 && b.release_min == -1);
   // Fields appended by a newer controller are skipped; too short is malformed.
   uint8_t longer[kMaxFrameLen];
   memcpy(longer, frame, kMinTelemetryFrameLen - kTagLen);
@@ -904,7 +906,65 @@ void test_flow_test_command_and_report() {
   worst.fan_mode = FanMode::NORMAL;
   worst.flow_test_s = 255;
   worst.purge = PurgeState::VALVE_OPEN;
+  worst.attention = Attention::UNIT_PROTECTION;
+  worst.attention_min = worst.release_min = 65534;
   assert(telemetry_json(worst, json, sizeof(json)) > 0);
+}
+
+void test_attention_report() {
+  const Key key = code_key("7KQ2-M9XD-4TPA-W1HC");
+  Header h;
+  h.sender = make_id(0x42);
+  uint8_t frame[kMaxFrameLen];
+  Telemetry t = heating_telemetry();
+  t.purge = PurgeState::NONE;
+  t.attention = Attention::FROST_PAUSE;
+  t.attention_min = 12;
+  t.release_min = 18;
+  size_t len = encode_telemetry(h, t, key, frame, sizeof(frame));
+  assert(len == kMinTelemetryFrameLen + 9 && verify_tag(frame, len, key));
+  Telemetry pt;
+  assert(parse_telemetry(frame, len, pt) == Parse::OK);
+  assert(pt.attention == Attention::FROST_PAUSE && pt.attention_min == 12 && pt.release_min == 18);
+  char json[kTelemetryJsonBudget + 1];
+  assert(telemetry_json(t, json, sizeof(json)) > 0);
+  assert(std::string(json).find(",\"pg\":0,\"at\":5,\"am\":12,\"aw\":18}") != std::string::npos);
+
+  // Nothing to report is reported as such; unknown minutes are left out.
+  t.attention = Attention::NONE;
+  t.attention_min = t.release_min = -1;
+  len = encode_telemetry(h, t, key, frame, sizeof(frame));
+  assert(parse_telemetry(frame, len, pt) == Parse::OK);
+  assert(pt.attention == Attention::NONE && pt.attention_min == -1 && pt.release_min == -1);
+  assert(telemetry_json(t, json, sizeof(json)) > 0);
+  assert(std::string(json).find(",\"at\":0}") != std::string::npos);
+
+  // Minutes clamp below the unknown marker.
+  t.attention = Attention::UNIT_PROTECTION;
+  t.attention_min = 100000;
+  len = encode_telemetry(h, t, key, frame, sizeof(frame));
+  assert(parse_telemetry(frame, len, pt) == Parse::OK && pt.attention_min == 65534);
+
+  // An attention a receiver does not know yet (newer firmware) is kept, with its minutes; only
+  // 0xff means a controller without the field.
+  frame[kMinTelemetryFrameLen + 4 - kTagLen] = 0x40;
+  append_tag(frame, len - kTagLen, key);
+  assert(parse_telemetry(frame, len, pt) == Parse::OK);
+  assert(static_cast<uint8_t>(pt.attention) == 0x40 && pt.attention_min == 65534);
+  assert(telemetry_json(pt, json, sizeof(json)) > 0);
+  assert(std::string(json).find("\"at\":64,\"am\":65534") != std::string::npos);
+  frame[kMinTelemetryFrameLen + 4 - kTagLen] = 0xff;
+  append_tag(frame, len - kTagLen, key);
+  assert(parse_telemetry(frame, len, pt) == Parse::OK);
+  assert(pt.attention == Attention::UNSUPPORTED && pt.attention_min == -1 && pt.release_min == -1);
+
+  // A frame cut after the attention byte keeps the attention, without minutes.
+  t.attention = Attention::UNIT_SILENT;
+  len = encode_telemetry(h, t, key, frame, sizeof(frame));
+  append_tag(frame, kMinTelemetryFrameLen + 5 - kTagLen, key);
+  Telemetry cut;
+  assert(parse_telemetry(frame, kMinTelemetryFrameLen + 5, cut) == Parse::OK);
+  assert(cut.attention == Attention::UNIT_SILENT && cut.attention_min == -1 && cut.release_min == -1);
 }
 
 void test_purge_command_and_report() {
@@ -1041,6 +1101,7 @@ int main() {
   test_flow_test_command_and_report();
   test_flow_test_request_stays_on_for_the_run();
   test_purge_command_and_report();
+  test_attention_report();
   test_telemetry_only_from_the_bound_session();
   test_telemetry_json();
   return 0;

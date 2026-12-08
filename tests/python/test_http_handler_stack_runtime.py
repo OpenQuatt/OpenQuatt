@@ -111,7 +111,8 @@ class HttpHandlerStackRuntimeTest(unittest.TestCase):
     def compile_run(self, source):
         with tempfile.TemporaryDirectory(prefix="oq-http-stack-") as directory:
             binary = Path(directory) / "fixture"
-            command = compiler_command("-x", "c++", "-", "-o", str(binary))
+            command = compiler_command("-I", str(ROOT / "components/openquatt_energy_history"),
+                                       "-x", "c++", "-", "-o", str(binary))
             compiled = run_process(command, input=source, capture_output=True, text=True,
                                    timeout=COMPILE_TIMEOUT_SECONDS)
             self.assertEqual(compiled.returncode, 0, compiled.stderr[-8000:])
@@ -216,6 +217,12 @@ int main(){
         path_match = section(ENERGY_CPP, "static bool url_path_matches", "static bool read_query_value")
         origin = section(MQTT_CPP, "bool header_matches_host_", "const char* skip_spaces_")
         source = HTTP_STUBS + r"""
+#include "EnergyHistoryCosts.h"
+namespace costs = esphome::openquatt_energy_history::costs;
+struct HourStateLock {
+ explicit HourStateLock(void*) {}
+ explicit operator bool() const { return true; }
+};
 bool fail_alloc=false;int live_buffers=0;
 namespace esphome::openquatt_common {
  template<class T>class PsramBuffer{
@@ -237,42 +244,55 @@ const char* export_mode_id(EnergyHistoryExportMode){return "days_and_hours";}
 bool export_mode_includes_days(EnergyHistoryExportMode){return true;}
 bool export_mode_includes_hours(EnergyHistoryExportMode){return true;}
 struct Clock {Clock now(){return {};}std::string strftime(const char*){return {};}};
-struct EnergyHistoryRecord {uint32_t sequence,date_key;int values;};
-struct HourDay {uint32_t sequence=0,date_key=20261129,hour_mask=1;int hours[24]={1};};
-struct LiveHour {bool valid=false;int values=0;uint32_t sequence=0,date_key=0;uint8_t hour=0;};
+struct EnergyHistoryValues {
+ uint32_t electrical_input_wh=0, boiler_heat_output_wh=0;
+ EnergyHistoryValues()=default;
+ EnergyHistoryValues(int v):electrical_input_wh(v){}
+};
+struct EnergyHistoryRecord {uint32_t sequence,date_key;EnergyHistoryValues values;};
+struct HourDay {costs::HourCostExtension costs{}; uint32_t crc32{}; uint32_t sequence=0,date_key=20261129,hour_mask=1;int hours[24]={1};};
+struct LiveHour {costs::HourBooking booking{}; bool valid=false;int values=0;uint32_t sequence=0,date_key=0;uint8_t hour=0;};
 class OpenQuattEnergyHistory {
  public:
  bool ready=true,has_current_day_=false,fail_day=false,fail_hour=false;
- int histories=0,imports=0,current_values_=0;
+ int histories=0,imports=0;
+ void* hour_state_mutex_=nullptr;
+ EnergyHistoryValues current_values_{};
+ costs::DayCosts current_costs_{};
+ bool current_costs_tracked_=false;
+ static uint32_t delta_wh_(uint32_t now,uint32_t before){return now>=before?now-before:0;}
+ bool read_cost_record_(const EnergyHistoryRecord&,costs::CostRecord*){return false;}
+ bool find_day_costs_(uint32_t,EnergyHistoryRecord*,costs::CostRecord*){return false;}
  uint32_t active_date_key_=0,flash_slot_count_=0,next_sequence_=0,next_hour_sequence_=0;
  uint32_t hour_flash_slot_count_=0,next_hour_flash_sequence_=0;
  struct State {uint8_t export_date_bitmap[8]{};HourDay http_hour_record;} state;
  State* state_(){return &state;}
  Clock* clock_=nullptr;
  bool time_is_valid_(){return false;}
- bool record_has_values_(int values){return values!=0;}
+ bool record_has_values_(EnergyHistoryValues values){return values.electrical_input_wh!=0;}
  bool date_key_in_range_(uint32_t,uint32_t,uint32_t){return true;}
  bool date_bitmap_get_(uint8_t*,uint32_t){return false;}
  void date_bitmap_set_(uint8_t*,uint32_t){}
  bool read_record_(uint32_t slot,EnergyHistoryRecord* row){
   if(fail_day&&slot==0)return false;*row={slot,20261129,slot!=1};return true;
  }
- bool record_valid_(const EnergyHistoryRecord& row){return row.values!=0;}
+ bool record_valid_(const EnergyHistoryRecord& row){return record_has_values_(row.values);}
  void clear_export_hour_marks_(){}
  bool export_hour_marked_(uint32_t,uint8_t){return false;}
  void mark_export_hour_(uint32_t,uint8_t){}
  LiveHour copy_live_hour_record_(size_t){return {};}
  bool read_http_hour_day_record_(uint32_t){return !fail_hour;}
  bool hour_day_record_valid_(const HourDay&){return true;}
- bool write_export_record_(class ChunkedTextWriter*,uint32_t,int16_t,int,bool*) const;
+ bool write_export_record_(class ChunkedTextWriter*,uint32_t,int16_t,const EnergyHistoryValues&,bool*,const costs::DayCosts* = nullptr,costs::StoredHour = {}) const;
  bool runtime_storage_ready(){return ready;}
  bool parse_import_csrf_token(const std::string& token,uint32_t* generation){*generation=1;return token=="valid";}
  void write_history(httpd_req_t*){++histories;}
  void write_history_export(httpd_req_t*);
+ bool write_cost_line_(class ChunkedTextWriter&,uint32_t,uint32_t,const costs::DayCosts&) const;
  std::string import_history_records(const std::string&,uint32_t generation,bool){assert(generation==1);++imports;return "{}";}
 };
 """ + origin + path_match + writer + route + export + r"""
-bool OpenQuattEnergyHistory::write_export_record_(ChunkedTextWriter* writer,uint32_t,int16_t,int,bool* first) const {
+bool OpenQuattEnergyHistory::write_export_record_(ChunkedTextWriter* writer,uint32_t,int16_t,const EnergyHistoryValues&,bool* first,const costs::DayCosts*,costs::StoredHour) const {
  const bool ok=writer->printf("%s{\"energy_hp_electric\":123456789}",*first?"":",");
  *first=false;
  return ok;

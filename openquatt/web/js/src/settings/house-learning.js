@@ -565,7 +565,7 @@ export function renderHouseLearningSettings(section = "measurements") {
       </div>
     </section>`;
   }
-  return `<section class="oq-settings-section" data-oq-house-learning>
+  return `<section data-oq-house-learning>
       <div class="oq-settings-section-body"><div data-oq-house-learning-status>${renderCurrentLearningStatus()}</div></div>
     </section>
     <section class="oq-settings-section" data-oq-house-learning-chart-panel data-oq-chart-signature="${escapeHtml(houseLearningChartSignature(busy))}">${renderHouseLearningChartPanel(busy)}</section>`;

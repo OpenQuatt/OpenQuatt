@@ -16,6 +16,7 @@ import {
   renderChillLinkBadge,
 } from "../features/chill-pairing.js";
 import { chillNeedsCommissioning, renderChillCommissioning } from "../features/chill-commissioning.js";
+import { renderChillTrouble } from "../features/chill-trouble.js";
 import { formatNumericState } from "../core/formatting.js";
 import { t } from "../i18n/index.js";
 import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } from "./heatpump.js";
@@ -409,6 +410,7 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
           </h3>
           <div class="oq-chill-card-badges">${renderChillStatusChip(panel)}${renderChillTankChip(panel)}${renderChillHookupChip(panel)}${renderChillLinkBadge(getChillLinkState(panel))}</div>
         </header>
+        ${renderChillTrouble(panel)}
         ${commissioning ? renderChillCommissioning(panel) : renderChillQuickControls(panel)}
         ${body}
       </article>
