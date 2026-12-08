@@ -627,8 +627,11 @@ bool OpenQuattIncidentManager::startup_inhibited(uint8_t hp_index) const {
 
 void OpenQuattIncidentManager::observe_boot_readback(uint8_t hp_index, uint16_t address, float value, uint32_t now_ms) {
   UnitState* unit = this->unit_(hp_index);
-  if (unit != nullptr && unit->boot_resume.observe(address, value, now_ms))
+  if (unit != nullptr && unit->boot_resume.observe(address, value, now_ms)) {
+#ifdef ESP_LOGI
     ESP_LOGI(TAG, "HP%u boot acquisition ended: incompatible R%u readback %.1f", hp_index, address, value);
+#endif
+  }
 }
 
 bool OpenQuattIncidentManager::boot_resume_pending(uint8_t hp_index, uint32_t now_ms) const {
