@@ -72,6 +72,11 @@ test("dagknoppen van het koelschema schrijven alleen de koelmaskers", async () =
   assert.equal(state.weekDaysSaving, false);
 });
 
+test("een dag die al in schema 1 staat kan ook in schema 2", async () => {
+  const { writes } = await runWeekAction("toggle-week-day", { oqWeek: "cooling", oqWeekSchedule: "b", oqWeekDay: "0" }, { a: 127, b: 96 });
+  assert.deepEqual(writes, ["Cooling schedule 2 days=97"]);
+});
+
 test("tweede koelschema toevoegen en verwijderen houdt elke dag gedekt", async () => {
   let run = await runWeekAction("add-week-schedule", { oqWeek: "cooling" }, { a: 127, b: 0 });
   // The mask that gains days goes first.

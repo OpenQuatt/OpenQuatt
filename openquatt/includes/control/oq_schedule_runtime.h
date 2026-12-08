@@ -14,8 +14,8 @@ inline oq_daily_window::Output cooling_window() {
   // Missing or invalid day masks fall back to the defaults: every day on schedule 1.
   const uint8_t days_a = oq_daily_window::day_mask(id(oq_cooling_schedule_days_a).state, 127);
   const uint8_t days_b = oq_daily_window::day_mask(id(oq_cooling_schedule_days_b).state, 0);
-  // Schedule 2 times only matter when schedule 2 governs at least one day.
-  const bool uses_b = (days_b & ~days_a & 0x7F) != 0;
+  // Schedule 2 times only matter when schedule 2 has at least one day.
+  const bool uses_b = (days_b & 0x7F) != 0;
   const bool has_b = id(oq_cooling_schedule_b_start_time).has_state() && id(oq_cooling_schedule_b_end_time).has_state();
   if (uses_b && !has_b) return oq_daily_window::evaluate(true, false, false, now_minute, 0, 0);
 

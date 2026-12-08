@@ -69,19 +69,30 @@ test("ongeldige tijd of dag is nooit actief", () => {
   assert.equal(resolveWeekWindow(TUE, 22 * 60, schedule(127, 0, { start: null, end: 7 * 60 })).active, false);
 });
 
-test("bij overlap wint schema 1", () => {
-  const conflict = schedule(0x03, 0x06);
-  assert.deepEqual(resolveWeekWindow(TUE, 23 * 60 + 30, conflict), { active: true, start: 19 * 60, end: 7 * 60 });
-  assert.deepEqual(resolveWeekWindow(2, 23 * 60 + 30, conflict), { active: true, start: 23 * 60, end: 9 * 60 });
+test("een dag in beide schema's gebruikt beide vensters", () => {
+  // Tuesday is in both schedules: evening (19:00-07:00) and weekend (23:00-09:00).
+  const both = schedule(0x03, 0x06);
+  assert.deepEqual(resolveWeekWindow(TUE, 23 * 60 + 30, both), { active: true, start: 19 * 60, end: 7 * 60 });
+  assert.deepEqual(resolveWeekWindow(2, 23 * 60 + 30, both), { active: true, start: 23 * 60, end: 9 * 60 });
+  // Wednesday morning: schedule 1's tail has ended, schedule 2's tail from Tuesday still runs.
+  assert.deepEqual(resolveWeekWindow(2, 8 * 60, both), { active: true, start: 23 * 60, end: 9 * 60 });
+  // Two daytime windows on one day: the gap between them is inactive and names the next one.
+  const morning = { start: 6 * 60, end: 8 * 60 };
+  const afternoon = { start: 14 * 60, end: 16 * 60 };
+  const split = schedule(1 << SAT, 1 << SAT, afternoon, morning);
+  assert.deepEqual(resolveWeekWindow(SAT, 7 * 60, split), { active: true, start: 6 * 60, end: 8 * 60 });
+  assert.deepEqual(resolveWeekWindow(SAT, 10 * 60, split), { active: false, start: 14 * 60, end: 16 * 60 });
+  assert.deepEqual(resolveWeekWindow(SAT, 15 * 60, split), { active: true, start: 14 * 60, end: 16 * 60 });
+  assert.deepEqual(getNextWeekWindow(SAT, 5 * 60, split), { dayIndex: SAT, daysAhead: 0, start: 6 * 60, end: 8 * 60 });
+  assert.deepEqual(getNextWeekWindow(SAT, 9 * 60, split), { dayIndex: SAT, daysAhead: 0, start: 14 * 60, end: 16 * 60 });
 });
 
-test("dagen wisselen tussen schema's zonder dubbele dagen", () => {
+test("dagen kiezen per schema laat het andere schema ongemoeid", () => {
   assert.deepEqual(toggleWeekDay({ maskA: 127, maskB: 0 }, "a", SUN), { maskA: 63, maskB: 0 });
-  assert.deepEqual(toggleWeekDay({ maskA: 31, maskB: 96 }, "a", SAT), { maskA: 63, maskB: 64 });
-  assert.deepEqual(toggleWeekDay({ maskA: 31, maskB: 96 }, "b", MON), { maskA: 30, maskB: 97 });
+  assert.deepEqual(toggleWeekDay({ maskA: 31, maskB: 96 }, "a", SAT), { maskA: 63, maskB: 96 });
+  assert.deepEqual(toggleWeekDay({ maskA: 31, maskB: 96 }, "b", MON), { maskA: 31, maskB: 97 });
   assert.deepEqual(toggleWeekDay({ maskA: 31, maskB: 96 }, "b", SUN), { maskA: 31, maskB: 32 });
-  // A day hidden in schedule 2 by schedule 1 is moved, not removed.
-  assert.deepEqual(toggleWeekDay({ maskA: 3, maskB: 2 }, "b", TUE), { maskA: 1, maskB: 2 });
+  assert.deepEqual(toggleWeekDay({ maskA: 127, maskB: 96 }, "b", SAT), { maskA: 127, maskB: 64 });
   assert.deepEqual(addSecondWeekSchedule({ maskA: 127, maskB: 0 }), { maskA: 31, maskB: 96 });
   assert.deepEqual(removeSecondWeekSchedule({ maskA: 31, maskB: 96 }), { maskA: 127, maskB: 0 });
 });

@@ -52,17 +52,29 @@ static void test_week() {
   output = evaluate_week(true, kMon, 90, profiles, evening, off);
   assert(output.active && output.window_end == 2 * 60);
 
-  // Conflict: a day in both masks follows schedule 1.
+  // A day in both masks uses both windows.
   const MinuteWindow morning{8 * 60, 11 * 60};
   profiles_from_masks(0x03, 0x06, profiles);
-  assert(profiles[kMon] == Profile::WINDOW_A && profiles[kTue] == Profile::WINDOW_A);
+  assert(profiles[kMon] == Profile::WINDOW_A && profiles[kTue] == Profile::BOTH);
   assert(profiles[2] == Profile::WINDOW_B && profiles[3] == Profile::NONE);
   output = evaluate_week(true, kTue, 13 * 60, profiles, day, morning);
   assert(output.active && output.window_start == 12 * 60);
   output = evaluate_week(true, kTue, 9 * 60, profiles, day, morning);
-  assert(!output.active && output.status == Status::OUT_OF_WINDOW);
+  assert(output.active && output.window_start == 8 * 60 && output.window_end == 11 * 60);
+  output = evaluate_week(true, kTue, 11 * 60 + 30, profiles, day, morning);
+  assert(!output.active && output.status == Status::OUT_OF_WINDOW && output.window_start == 12 * 60);
+  output = evaluate_week(true, kTue, 19 * 60, profiles, day, morning);
+  assert(!output.active && output.status == Status::OUT_OF_WINDOW && output.window_start == 12 * 60);
+  output = evaluate_week(true, kTue, 7 * 60, profiles, day, morning);
+  assert(!output.active && output.window_start == 8 * 60);
   output = evaluate_week(true, 2, 9 * 60, profiles, day, morning);
   assert(output.active && output.window_start == 8 * 60 && output.window_end == 11 * 60);
+  // Schedule 2's tail from a shared day runs on after schedule 1's tail has ended.
+  profiles_from_masks(0x20, 0x20, profiles);
+  output = evaluate_week(true, kSun, 3 * 60, profiles, evening, {23 * 60, 4 * 60});
+  assert(output.active && output.window_start == 23 * 60 && output.window_end == 4 * 60);
+  output = evaluate_week(true, kSun, 60, profiles, evening, {23 * 60, 4 * 60});
+  assert(output.active && output.window_start == 21 * 60);
 
   // Invalid time and invalid configuration.
   output = evaluate_week(false, kTue, 13 * 60, profiles, day, morning);

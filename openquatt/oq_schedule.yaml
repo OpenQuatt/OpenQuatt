@@ -44,7 +44,7 @@ datetime:
     entity_category: config
 
 number:
-  # Day masks: bit 0 = Monday ... bit 6 = Sunday; schedule 1 wins on overlap.
+  # Day masks: bit 0 = Monday ... bit 6 = Sunday; a day in both masks uses both windows.
   - platform: template
     id: oq_cooling_schedule_days_a
     name: "Cooling schedule 1 days"

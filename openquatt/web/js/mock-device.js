@@ -462,8 +462,8 @@
       : Number.NaN;
   }
 
-  // Mirrors oq_daily_window::evaluate_week(): bit 0 = Monday ... bit 6 = Sunday, schedule 1 wins
-  // on overlap, and a window that crosses midnight belongs to the day it starts.
+  // Mirrors oq_daily_window::evaluate_week(): bit 0 = Monday ... bit 6 = Sunday, a day in both
+  // masks uses both windows, and a window that crosses midnight belongs to the day it starts.
   function evaluateMockCoolingSchedule(now = new Date()) {
     const windows = {
       a: [parseMockClockMinute(getEntity("time", "Cooling schedule start time")?.value), parseMockClockMinute(getEntity("time", "Cooling schedule end time")?.value)],
@@ -478,22 +478,20 @@
     };
     const maskA = dayMask("Cooling schedule 1 days", 127);
     const maskB = dayMask("Cooling schedule 2 days", 0);
-    if ((maskB & ~maskA & 127) && !windows.b.every(Number.isFinite)) {
+    if ((maskB & 127) && !windows.b.every(Number.isFinite)) {
       return { active: false, valid: false };
     }
-    const windowFor = (day) => {
+    const windowsFor = (day) => {
       const bit = 1 << day;
-      const window = (maskA & bit) ? windows.a : (maskB & bit) ? windows.b : null;
-      return window && window[0] !== window[1] ? window : null;
+      return [(maskA & bit) ? windows.a : null, (maskB & bit) ? windows.b : null]
+        .filter((window) => window && window[0] !== window[1]);
     };
     const day = (now.getDay() + 6) % 7;
     const current = (now.getHours() * 60) + now.getMinutes();
-    const today = windowFor(day);
-    const yesterday = windowFor((day + 6) % 7);
-    const active = Boolean(today && (today[0] < today[1]
+    const active = windowsFor(day).some((today) => (today[0] < today[1]
       ? current >= today[0] && current < today[1]
       : current >= today[0]))
-      || Boolean(yesterday && yesterday[0] > yesterday[1] && current < yesterday[1]);
+      || windowsFor((day + 6) % 7).some((yesterday) => yesterday[0] > yesterday[1] && current < yesterday[1]);
     return { active, valid: true };
   }
 

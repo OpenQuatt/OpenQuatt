@@ -58,9 +58,7 @@ import { renderSettingsFieldCard, renderSettingsTimeField } from "./controls.js"
 
   function renderDaysField(id, slot, keys, schedule, busy) {
     const { number, daysKey, maskKey, windowKey } = SLOTS[slot];
-    const mask = schedule[maskKey];
-    // Schedule 1 wins on overlap, so schedule 2 only owns the days schedule 1 does not have.
-    const owned = slot === "a" ? mask : mask & ~schedule.maskA;
+    const owned = schedule[maskKey];
     const buttons = DAY_SHORT_KEYS.map((key, day) => {
       const pressed = (owned & (1 << day)) !== 0;
       return `<button class="oq-week-day" type="button" data-oq-action="toggle-week-day" data-oq-week="${escapeHtml(id)}" data-oq-week-schedule="${slot}" data-oq-week-day="${day}" aria-pressed="${pressed ? "true" : "false"}" aria-label="${escapeHtml(t(DAY_LONG_KEYS[day]))}" ${busy ? "disabled" : ""}>${escapeHtml(t(key))}</button>`;
@@ -94,8 +92,8 @@ import { renderSettingsFieldCard, renderSettingsTimeField } from "./controls.js"
     if (!keys) return "";
     const schedule = readWeekSchedule(getInputDraftValue, keys);
     const busy = state.loadingEntities || state.weekDaysSaving;
-    // Schedule 1 wins on overlap, so schedule 2 only counts when it owns at least one day.
-    const twoSchedules = (schedule.maskB & ~schedule.maskA) !== 0;
+    // Schedule 2 is shown while it has at least one day.
+    const twoSchedules = schedule.maskB !== 0;
     const freeDays = getWeekDayIndexes(WEEK_ALL_DAYS_MASK & ~(schedule.maskA | schedule.maskB));
     const add = twoSchedules
       ? ""

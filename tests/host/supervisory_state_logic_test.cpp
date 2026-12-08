@@ -513,12 +513,15 @@ void test_silent_week_window() {
   output = silent_week_window(true, 7, 22 * 60, profiles, evening, weekend, SilentOverride::SCHEDULE);
   assert(!output.active && std::string(output.status) == "configuration_invalid");
 
-  // Mask conflict: schedule 1 wins.
+  // A day in both masks uses both windows.
   silent_profiles_from_masks(0x03, 0x06, profiles);
-  assert(profiles[0] == SilentProfile::WINDOW_A && profiles[1] == SilentProfile::WINDOW_A);
+  assert(profiles[0] == SilentProfile::WINDOW_A && profiles[1] == SilentProfile::BOTH);
   assert(profiles[2] == SilentProfile::WINDOW_B && profiles[3] == SilentProfile::NONE);
   output = silent_week_window(true, kTue, 20 * 60, profiles, evening, weekend, SilentOverride::SCHEDULE);
   assert(output.active && output.window_start == 19 * 60);
+  // Wednesday 08:30: schedule 1's tail ended at 07:00, schedule 2's tail from Tuesday runs until 09:00.
+  output = silent_week_window(true, 2, 8 * 60 + 30, profiles, evening, weekend, SilentOverride::SCHEDULE);
+  assert(output.active && output.window_start == 23 * 60 && output.window_end == 9 * 60);
 }
 
 void test_flow_guard_and_cm1_idle_hold() {

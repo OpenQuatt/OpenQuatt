@@ -739,7 +739,7 @@ test("mock bewaart bronindexen en evalueert het koelvenster grensvast", () => {
     mockDeviceSource,
     /option: \["CIC", "HA input", "API input", "MQTT", "CIC or HA input", "Disabled", "OT thermostat", "Schedule"\]/,
   );
-  assert.match(mockDeviceSource, /return window && window\[0\] !== window\[1\] \? window : null/);
+  assert.match(mockDeviceSource, /\.filter\(\(window\) => window && window\[0\] !== window\[1\]\)/);
   assert.match(mockDeviceSource, /current >= today\[0\] && current < today\[1\]/);
   assert.match(mockDeviceSource, /yesterday\[0\] > yesterday\[1\] && current < yesterday\[1\]/);
   assert.match(mockDeviceSource, /return \{ active: false, valid: false \}/);
@@ -881,12 +881,13 @@ test("zuinige uren tonen een dagenrij per schema", () => {
   assert.match(markup, /<strong>Za en zo<\/strong> van 23:00 tot 09:00 de volgende ochtend\./);
   assert.doesNotMatch(markup, /add-week-schedule|Zonder zuinige uren/);
 
-  // Schedule 1 wins on overlap: a schedule 2 that owns no day is not shown.
+  // A day can be in both schedules: both rows show it as selected.
   resetSettingsState(silentScheduleEntities(127, 96));
   markup = renderSettingsSilentSection();
-  assert.equal(markup.match(/<button class="oq-week-day"[^>]*>/g).length, 7);
-  assert.doesNotMatch(markup, /Schema 2/);
-  assert.match(markup, /data-oq-action="add-week-schedule"/);
+  assert.equal(markup.match(/<button class="oq-week-day"[^>]*>/g).length, 14);
+  assert.equal(markup.match(/data-oq-week-schedule="a" data-oq-week-day="[56]" aria-pressed="true"/g).length, 2);
+  assert.equal(markup.match(/data-oq-week-schedule="b" data-oq-week-day="[56]" aria-pressed="true"/g).length, 2);
+  assert.match(markup, /<p>Schema 2<\/p>/);
 
   resetSettingsState(silentScheduleEntities(0, 0, "On"));
   markup = renderSettingsSilentSection();

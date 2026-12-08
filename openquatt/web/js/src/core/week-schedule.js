@@ -1,6 +1,6 @@
 // Weekly schedule helpers shared by efficient hours and the cooling schedule. Mirrors
-// oq_daily_window::evaluate_week(): day masks use bit 0 = Monday ... bit 6 = Sunday, schedule 1
-// (mask A) wins on overlap, and a window that crosses midnight belongs to the day it starts.
+// oq_daily_window::evaluate_week(): day masks use bit 0 = Monday ... bit 6 = Sunday, a day in both
+// masks uses both windows, and a window that crosses midnight belongs to the day it starts.
 
 export const WEEK_ALL_DAYS_MASK = 0x7f;
 export const WEEK_WEEKEND_MASK = 0x60;
@@ -69,31 +69,31 @@ function isValidMinute(value) {
   return Number.isInteger(value) && value >= 0 && value < 1440;
 }
 
-function getDayWindow(day, { maskA, maskB, a, b }) {
+// Enabled windows of a day, schedule 1 first.
+function getDayWindows(day, { maskA, maskB, a, b }) {
   const bit = 1 << day;
-  const window = (maskA & bit) ? a : (maskB & bit) ? b : null;
-  if (!window || !isValidMinute(window.start) || !isValidMinute(window.end) || window.start === window.end) return null;
-  return window;
+  return [(maskA & bit) ? a : null, (maskB & bit) ? b : null]
+    .filter((window) => window && isValidMinute(window.start) && isValidMinute(window.end) && window.start !== window.end);
 }
 
 export function hasAnyWeekWindow(schedule) {
-  return [0, 1, 2, 3, 4, 5, 6].some((day) => getDayWindow(day, schedule) !== null);
+  return [0, 1, 2, 3, 4, 5, 6].some((day) => getDayWindows(day, schedule).length > 0);
 }
 
+// When no window is active, `start`/`end` name today's next window, or its first one once all have started.
 export function resolveWeekWindow(dayIndex, minute, schedule) {
   if (!Number.isInteger(dayIndex) || dayIndex < 0 || dayIndex > 6 || !isValidMinute(minute)) {
     return { active: false, start: null, end: null };
   }
-  const today = getDayWindow(dayIndex, schedule);
-  const yesterday = getDayWindow((dayIndex + 6) % 7, schedule);
-  if (today) {
-    const active = today.start < today.end ? minute >= today.start && minute < today.end : minute >= today.start;
-    if (active) return { active: true, start: today.start, end: today.end };
-  }
-  if (yesterday && yesterday.start > yesterday.end && minute < yesterday.end) {
-    return { active: true, start: yesterday.start, end: yesterday.end };
-  }
-  return today ? { active: false, start: today.start, end: today.end } : { active: false, start: null, end: null };
+  const today = getDayWindows(dayIndex, schedule);
+  const yesterday = getDayWindows((dayIndex + 6) % 7, schedule);
+  const current = today.find((window) => (window.start < window.end ? minute >= window.start && minute < window.end : minute >= window.start))
+    ?? yesterday.find((window) => window.start > window.end && minute < window.end);
+  if (current) return { active: true, start: current.start, end: current.end };
+  if (!today.length) return { active: false, start: null, end: null };
+  const upcoming = today.filter((window) => window.start > minute).sort((left, right) => left.start - right.start)[0];
+  const shown = upcoming ?? today[0];
+  return { active: false, start: shown.start, end: shown.end };
 }
 
 // The next window that starts after `minute` on `dayIndex`, looking at most one week ahead.
@@ -102,23 +102,18 @@ export function getNextWeekWindow(dayIndex, minute, schedule) {
   if (!Number.isInteger(dayIndex) || dayIndex < 0 || dayIndex > 6 || !isValidMinute(minute)) return null;
   for (let daysAhead = 0; daysAhead <= 7; daysAhead += 1) {
     const day = (dayIndex + daysAhead) % 7;
-    const window = getDayWindow(day, schedule);
-    if (window && (daysAhead > 0 || window.start > minute)) {
-      return { dayIndex: day, daysAhead, start: window.start, end: window.end };
-    }
+    const window = getDayWindows(day, schedule)
+      .filter((candidate) => daysAhead > 0 || candidate.start > minute)
+      .sort((left, right) => left.start - right.start)[0];
+    if (window) return { dayIndex: day, daysAhead, start: window.start, end: window.end };
   }
   return null;
 }
 
-// Toggling a day in one schedule also removes it from the other schedule. Schedule 2 only
-// owns a day when schedule 1 does not have it, matching the firmware precedence.
+// The schedules are independent: a day can be in schedule 1, schedule 2 or both.
 export function toggleWeekDay({ maskA, maskB }, schedule, dayIndex) {
   const bit = 1 << dayIndex;
-  if (schedule === "b") {
-    const ownedByB = (maskB & bit) !== 0 && (maskA & bit) === 0;
-    return ownedByB ? { maskA, maskB: maskB & ~bit } : { maskA: maskA & ~bit, maskB: maskB | bit };
-  }
-  return { maskA: maskA ^ bit, maskB: maskB & ~bit };
+  return schedule === "b" ? { maskA, maskB: maskB ^ bit } : { maskA: maskA ^ bit, maskB };
 }
 
 export function addSecondWeekSchedule({ maskA }) {

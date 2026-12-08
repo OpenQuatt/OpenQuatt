@@ -41,19 +41,14 @@ inline const char* status_name(Status status) {
   }
 }
 
-enum class Profile : uint8_t { WINDOW_A, WINDOW_B, NONE };
+// Bit flags per day: a day can use schedule 1, schedule 2 or both.
+enum class Profile : uint8_t { NONE = 0, WINDOW_A = 1, WINDOW_B = 2, BOTH = 3 };
 
-// Day masks use bit 0 = Monday ... bit 6 = Sunday; mask_a wins when a day is set in both.
+// Day masks use bit 0 = Monday ... bit 6 = Sunday; a day set in both masks uses both windows.
 inline void profiles_from_masks(uint8_t mask_a, uint8_t mask_b, Profile (&out)[7]) {
   for (int day = 0; day < 7; day++) {
     const uint8_t bit = static_cast<uint8_t>(1u << day);
-    if (mask_a & bit) {
-      out[day] = Profile::WINDOW_A;
-    } else if (mask_b & bit) {
-      out[day] = Profile::WINDOW_B;
-    } else {
-      out[day] = Profile::NONE;
-    }
+    out[day] = static_cast<Profile>(((mask_a & bit) ? 1u : 0u) | ((mask_b & bit) ? 2u : 0u));
   }
 }
 
@@ -80,7 +75,9 @@ struct WeekOutput {
 
 // day_index: 0 = Monday ... 6 = Sunday. A window with start > end crosses midnight and belongs to the
 // day it starts: its tail after midnight stays active until its end, regardless of the next day's
-// profile. window_start/window_end name the window that applies now (today's, or yesterday's tail).
+// profile. A day with both schedules is active when either window is. window_start/window_end name
+// the window that applies now (today's, or yesterday's tail); otherwise today's next window, or its
+// first one once both have started.
 inline WeekOutput evaluate_week(bool time_valid, int day_index, int current_minute, const Profile (&profiles)[7],
                                 MinuteWindow window_a, MinuteWindow window_b) {
   WeekOutput output;
@@ -94,38 +91,50 @@ inline WeekOutput evaluate_week(bool time_valid, int day_index, int current_minu
   }
   output.valid = true;
 
-  auto window_for = [&](Profile profile, MinuteWindow& window) {
-    if (profile == Profile::WINDOW_A) {
-      window = window_a;
-    } else if (profile == Profile::WINDOW_B) {
-      window = window_b;
-    } else {
-      return false;
-    }
-    return window.start != window.end;
+  // Enabled windows for a day, schedule 1 first.
+  auto windows_for = [&](Profile profile, MinuteWindow(&out)[2]) {
+    int count = 0;
+    const auto bits = static_cast<uint8_t>(profile);
+    if ((bits & 1u) && window_a.start != window_a.end) out[count++] = window_a;
+    if ((bits & 2u) && window_b.start != window_b.end) out[count++] = window_b;
+    return count;
   };
 
-  MinuteWindow today{-1, -1};
-  MinuteWindow yesterday{-1, -1};
-  const bool has_today = window_for(profiles[day_index], today);
-  const bool has_yesterday = window_for(profiles[(day_index + 6) % 7], yesterday);
+  MinuteWindow today[2];
+  MinuteWindow yesterday[2];
+  const int today_count = windows_for(profiles[day_index], today);
+  const int yesterday_count = windows_for(profiles[(day_index + 6) % 7], yesterday);
 
   MinuteWindow shown{-1, -1};
-  if (has_today) {
-    shown = today;
-    output.active = today.start < today.end ? current_minute >= today.start && current_minute < today.end
-                                            : current_minute >= today.start;
+  for (int i = 0; i < today_count && !output.active; i++) {
+    const auto& window = today[i];
+    if (window.start < window.end ? current_minute >= window.start && current_minute < window.end
+                                  : current_minute >= window.start) {
+      output.active = true;
+      shown = window;
+    }
   }
-  if (!output.active && has_yesterday && yesterday.start > yesterday.end && current_minute < yesterday.end) {
-    output.active = true;
-    shown = yesterday;
+  for (int i = 0; i < yesterday_count && !output.active; i++) {
+    const auto& window = yesterday[i];
+    if (window.start > window.end && current_minute < window.end) {
+      output.active = true;
+      shown = window;
+    }
+  }
+  if (!output.active && today_count > 0) {
+    shown = today[0];
+    for (int i = 0; i < today_count; i++) {
+      if (today[i].start > current_minute && (shown.start <= current_minute || today[i].start < shown.start)) {
+        shown = today[i];
+      }
+    }
   }
 
   output.window_start = shown.start;
   output.window_end = shown.end;
   if (output.active) {
     output.status = Status::IN_WINDOW;
-  } else if (!has_today) {
+  } else if (today_count == 0) {
     output.status = Status::WINDOW_DISABLED;
   } else {
     output.status = Status::OUT_OF_WINDOW;

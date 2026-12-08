@@ -102,7 +102,7 @@ export async function submitSimpleCurveBatch(points) {
 }
 
 // Writes both day masks; the mask that gains days goes first so a moved day never
-// passes through "no schedule" (schedule 1 wins while a day is briefly in both).
+// briefly passes through "no schedule".
 async function commitWeekDayMasks(keys, next) {
   if (state.weekDaysSaving) return false;
   const current = readWeekSchedule(getEntityValue, keys);
