@@ -114,6 +114,10 @@
     ["openquattEnabled", DOMAIN_SWITCH, "OpenQuatt Enabled"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
     ["electricityFixedTariff", DOMAIN_NUMBER, "Heat source electricity tariff"],
+    ["electricityFixedPlan", DOMAIN_SELECT, "Fixed electricity plan"],
+    ["electricityOffPeakTariff", DOMAIN_NUMBER, "Electricity off-peak tariff"],
+    ["electricityOffPeakStart", DOMAIN_NUMBER, "Electricity off-peak start hour"],
+    ["electricityOffPeakEnd", DOMAIN_NUMBER, "Electricity off-peak end hour"],
     ["gasFixedTariff", DOMAIN_NUMBER, "Heat source gas tariff"],
     ["fixedElectricityEnabled", DOMAIN_SWITCH, "Use fixed electricity tariff"],
     ["fixedGasEnabled", DOMAIN_SWITCH, "Use fixed gas tariff"],
@@ -2370,7 +2374,8 @@
     },
   ];
   export const TARIFF_SETTING_KEYS = [
-    "electricityFixedTariff", "gasFixedTariff", "fixedElectricityEnabled", "fixedGasEnabled",
+    "electricityFixedTariff", "electricityFixedPlan", "electricityOffPeakTariff", "electricityOffPeakStart", "electricityOffPeakEnd",
+    "gasFixedTariff", "fixedElectricityEnabled", "fixedGasEnabled",
     "electricityTariffSource", "gasTariffSource", "electricityPurchaseFee", "gasPurchaseFee", "dynamicElectricityEnabled", "dynamicGasEnabled",
   ];
   export const SETTINGS_KEYS = [

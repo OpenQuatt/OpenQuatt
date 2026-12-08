@@ -10,6 +10,13 @@ substitutions:
   oq_fixed_electricity_selected: 'id(oq_fixed_electricity_enabled).state'
   oq_fixed_gas_selected: 'id(oq_fixed_gas_enabled).state'
 
+# An unset off-peak price is different from an explicitly saved zero.
+globals:
+  - id: oq_electricity_off_peak_rate
+    type: float
+    restore_value: true
+    initial_value: 'NAN'
+
 button:
   - platform: template
     id: oq_reset_cumulative_energy_counters
@@ -40,6 +47,52 @@ number:
     max_value: 25
     step: 0.000001
     unit_of_measurement: EUR/kWh
+    mode: box
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_fixed_cost_rates
+
+  - platform: template
+    id: oq_electricity_off_peak_tariff
+    name: Electricity off-peak tariff
+    lambda: |-
+      return id(oq_electricity_off_peak_rate);
+    min_value: -25
+    max_value: 25
+    step: 0.000001
+    unit_of_measurement: EUR/kWh
+    mode: box
+    entity_category: config
+    set_action:
+      - lambda: |-
+          id(oq_electricity_off_peak_rate) = x;
+          id(oq_electricity_off_peak_tariff).publish_state(x);
+    on_value:
+      - script.execute: oq_update_fixed_cost_rates
+
+  - platform: template
+    id: oq_electricity_off_peak_start
+    name: Electricity off-peak start hour
+    optimistic: true
+    restore_value: true
+    initial_value: 23
+    min_value: 0
+    max_value: 23
+    step: 1
+    mode: box
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_fixed_cost_rates
+
+  - platform: template
+    id: oq_electricity_off_peak_end
+    name: Electricity off-peak end hour
+    optimistic: true
+    restore_value: true
+    initial_value: 7
+    min_value: 0
+    max_value: 23
+    step: 1
     mode: box
     entity_category: config
     on_value:
@@ -81,6 +134,17 @@ switch:
 
 select:
   - platform: template
+    id: oq_fixed_electricity_plan
+    name: Fixed electricity plan
+    options: ["Single rate", "Dual rate daily", "Dual rate NL"]
+    initial_option: "Single rate"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_fixed_cost_rates
+
+  - platform: template
     id: oq_cost_auxiliary_source
     name: Auxiliary heat energy source
     options: ["Not set", "Gas", "Electric"]
@@ -96,11 +160,24 @@ script:
     then:
       - lambda: |-
           using esphome::openquatt_energy_history::costs::Auxiliary;
+          using esphome::openquatt_energy_history::costs::FixedElectricityPlan;
+          // The schedule is only active under the fixed electricity source.
+          const bool electricity_fixed = ${oq_fixed_electricity_selected};
+          const auto option = id(oq_fixed_electricity_plan).current_option();
+          const auto plan = !electricity_fixed ? FixedElectricityPlan::SINGLE :
+                            option == "Dual rate daily" ? FixedElectricityPlan::DUAL_DAILY :
+                            option == "Dual rate NL" ? FixedElectricityPlan::DUAL_NL : FixedElectricityPlan::SINGLE;
+          const auto hour = [](float value) -> uint8_t {
+            return std::isfinite(value) && value >= 0 && value <= 23 && std::floor(value) == value
+                ? static_cast<uint8_t>(value) : 255;
+          };
           const auto source = id(oq_cost_auxiliary_source).current_option();
           id(oq_energy_history_endpoint).set_cost_rates(
-              ${oq_fixed_electricity_selected} ? id(oq_electricity_fixed_tariff).state : NAN,
+              electricity_fixed ? id(oq_electricity_fixed_tariff).state : NAN,
               ${oq_fixed_gas_selected} ? id(oq_gas_fixed_tariff).state : NAN,
-              source == "Gas" ? Auxiliary::GAS : source == "Electric" ? Auxiliary::ELECTRIC : Auxiliary::NONE);
+              source == "Gas" ? Auxiliary::GAS : source == "Electric" ? Auxiliary::ELECTRIC : Auxiliary::NONE,
+              plan, id(oq_electricity_off_peak_rate), hour(id(oq_electricity_off_peak_start).state),
+              hour(id(oq_electricity_off_peak_end).state));
 
 sensor:
   # Electrical input energy (daily, kWh).

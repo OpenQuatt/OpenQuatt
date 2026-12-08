@@ -1,9 +1,25 @@
 import { renderTariffChartContainer, renderTariffPrices } from "./electricity-tariff-chart.js";
-import { hasEntity } from "../core/entity-store.js";
+import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
 import { tariffSource } from "../core/tariff-source.js";
 import { t } from "../i18n/index.js";
 import { renderSettingsNumberField, renderSettingsSection, renderSettingsSelectField, renderSettingsSwitchField } from "./controls.js";
+
+function usesDualRate() {
+  const plan = getEntityValue("electricityFixedPlan");
+  return plan === "Dual rate daily" || plan === "Dual rate NL";
+}
+
+function renderFixedElectricity() {
+  const dual = usesDualRate();
+  return `${renderSettingsSelectField("electricityFixedPlan", t("costs.fixedPlan"), "")}
+    ${renderSettingsNumberField("electricityFixedTariff", t(dual ? "costs.normalTariff" : "costs.electricity"), "")}
+    ${hasEntity("electricityFixedPlan") ? `<div data-oq-dual-tariff${dual ? "" : " hidden"}>
+      ${renderSettingsNumberField("electricityOffPeakTariff", t("costs.offPeakTariff"), "")}
+      ${renderSettingsNumberField("electricityOffPeakStart", t("costs.offPeakStart"), t("costs.offPeakHoursHelp"))}
+      ${renderSettingsNumberField("electricityOffPeakEnd", t("costs.offPeakEnd"), "")}
+    </div>` : ""}`;
+}
 
 function renderTariffProduct(carrier, legend, label, fixedLabel, feeLabel, price) {
   const electricity = carrier === "electricity";
@@ -15,7 +31,7 @@ function renderTariffProduct(carrier, legend, label, fixedLabel, feeLabel, price
     ${hasEntity(select) ? renderSettingsSelectField(select, label, "")
       : renderSettingsSwitchField(legacySwitch, electricity ? t("costs.enableElectricity") : t("costs.enableGas"), "")}
     <div data-oq-tariff-carrier="${carrier}" data-oq-tariff-mode="Fixed"${visible("Fixed")}>
-      ${renderSettingsNumberField(`${carrier}FixedTariff`, fixedLabel, "")}
+      ${electricity ? renderFixedElectricity() : renderSettingsNumberField("gasFixedTariff", fixedLabel, "")}
     </div>
     ${hasEntity(`${carrier}PurchaseFee`) ? `<div data-oq-tariff-carrier="${carrier}" data-oq-tariff-mode="Dynamic"${visible("Dynamic")}>
       ${renderSettingsNumberField(`${carrier}PurchaseFee`, feeLabel, "")}
@@ -44,5 +60,13 @@ export function patchTariffSourceFields(root) {
   for (const field of root?.querySelectorAll("[data-oq-tariff-mode]") || []) {
     const hidden = tariffSource(field.dataset.oqTariffCarrier) !== field.dataset.oqTariffMode;
     if (field.hidden !== hidden) field.hidden = hidden;
+  }
+  const dualFields = root?.querySelector("[data-oq-dual-tariff]");
+  if (dualFields) {
+    const dual = usesDualRate();
+    dualFields.hidden = !dual;
+    const title = root.querySelector('[data-oq-settings-field="electricityFixedTariff"] h3');
+    const label = t(dual ? "costs.normalTariff" : "costs.electricity");
+    if (title && title.textContent !== label) title.textContent = label;
   }
 }

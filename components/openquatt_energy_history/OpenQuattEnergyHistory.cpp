@@ -1717,8 +1717,17 @@ uint32_t OpenQuattEnergyHistory::observe_daily_date_(const ESPTime& now) {
   return date_key;
 }
 
-void OpenQuattEnergyHistory::set_cost_rates(double electricity, double gas, costs::Auxiliary source) {
-  this->cost_meter_.configure(millis(), costs::price_micros(electricity), costs::price_micros(gas), source);
+void OpenQuattEnergyHistory::set_cost_rates(double electricity, double gas, costs::Auxiliary source,
+                                            costs::FixedElectricityPlan plan, double off_peak, uint8_t off_peak_start,
+                                            uint8_t off_peak_end) {
+  const costs::FixedElectricityRates rates{costs::price_micros(electricity), costs::price_micros(off_peak), plan,
+                                           off_peak_start, off_peak_end};
+  if (this->fixed_electricity_.differs(rates)) {
+    if (this->fixed_electricity_.active() || rates.dual()) this->capture_day_totals();
+    this->fixed_electricity_.configure(rates, millis());
+  }
+  this->cost_meter_.configure(millis(), rates.dual() ? costs::NO_PRICE : rates.normal, costs::price_micros(gas),
+                              source);
 }
 
 #ifdef USE_OPENQUATT_WEATHER
@@ -1747,9 +1756,6 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   const auto now = ESPTime::from_epoch_local(wall.tv_sec);
   if (!now.is_valid()) return;
   const uint64_t utc_ms = static_cast<uint64_t>(wall.tv_sec) * 1000U + static_cast<uint32_t>(wall.tv_usec) / 1000U;
-#ifdef USE_OPENQUATT_WEATHER
-  const bool dynamic_tariffs = this->state_()->dynamic_tariffs.active();
-#endif
   const uint32_t date_key = this->observe_daily_date_(now);
   if (date_key == 0U || !this->daily_counters_ready_.all()) {
     return;
@@ -1786,23 +1792,24 @@ void OpenQuattEnergyHistory::capture_day_totals() {
     const auto sample_ms = millis();
     const auto epoch = static_cast<uint32_t>(now.timestamp);
     const auto raw_heat = costs::daily_units(kwh[5]);
+    costs::TariffSchedule electricity_schedule{}, gas_schedule{};
+    const costs::TariffSchedule *electricity = nullptr, *gas = nullptr;
 #ifdef USE_OPENQUATT_WEATHER
-    if (dynamic_tariffs) {
-      costs::TariffSchedule electricity_schedule, gas_schedule;
-      this->cost_meter_.capture(
-          date_key, sample_ms, epoch, raw_electricity, raw_heat, utc_ms,
-          this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms,
-                                                   electricity_schedule),
-          this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule),
-          local_day_ms, &booking, &previous_booking);
+    if (this->state_()->dynamic_tariffs.active()) {
+      electricity = this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms,
+                                                             electricity_schedule);
+      gas = this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule);
       this->track_costs_ = true;
-    } else
-#endif
-    {
-      this->cost_meter_.capture(date_key, sample_ms, epoch, raw_electricity, raw_heat, 0, nullptr, nullptr,
-                                local_day_ms, &booking, &previous_booking);
-      this->track_costs_ |= this->cost_meter_.configured();
     }
+#endif
+    costs::TariffPeriod fixed_periods[2];
+    if (electricity == nullptr && this->fixed_electricity_.active()) {
+      electricity_schedule = {fixed_periods, this->fixed_electricity_.periods(utc_ms, sample_ms, fixed_periods)};
+      electricity = &electricity_schedule;
+    }
+    this->cost_meter_.capture(date_key, sample_ms, epoch, raw_electricity, raw_heat, utc_ms, electricity, gas,
+                              local_day_ms, &booking, &previous_booking);
+    this->track_costs_ |= electricity != nullptr || this->cost_meter_.configured();
   }
   if (previous_booking.flags) {
     const time_t before = now.timestamp - (now.minute * 60 + now.second) - 1;

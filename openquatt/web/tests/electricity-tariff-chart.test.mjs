@@ -154,7 +154,7 @@ test("the approved tariff layout offers one exclusive dropdown per carrier and k
     assert.match(html, /data-oq-tariff-carrier="gas" data-oq-tariff-mode="Dynamic" hidden/);
     assert.match(html, /data-oq-tariff-mode="Dynamic">\s*<section class="oq-tariff-chart"/);
     assert.doesNotMatch(renderTariffPrices(null).electricity, /0,3\s*€/);
-    const root = { querySelectorAll: () => sections };
+    const root = { querySelectorAll: () => sections, querySelector: () => null };
     patchTariffSourceFields(root);
     assert.deepEqual(sections.map(field => field.hidden), [false, false, true]);
     modes.electricity.value = "Fixed";
@@ -164,6 +164,50 @@ test("the approved tariff layout offers one exclusive dropdown per carrier and k
     modes.gas.value = "Off";
     assert.equal(tariffSource("gas"), "Off");
     assert.equal(state.entities.gasFixedTariff.value, 1.30);
+  } finally {
+    state.entities = priorEntities;
+    setLocale(priorLocale, { persist: false });
+  }
+});
+
+test("fixed electricity reveals dual-rate fields without altering the selected source or gas", () => {
+  const priorEntities = state.entities;
+  const priorLocale = getLocale();
+  const plan = { value: "Single rate", options: ["Single rate", "Dual rate daily", "Dual rate NL"] };
+  const dualFields = { hidden: false };
+  const title = { textContent: "" };
+  const root = {
+    querySelectorAll: () => [],
+    querySelector: selector => selector === "[data-oq-dual-tariff]" ? dualFields : title,
+  };
+  try {
+    setLocale("nl", { persist: false });
+    state.entities = {
+      electricityTariffSource: { value: "Fixed" },
+      electricityFixedTariff: { value: .30 },
+      electricityFixedPlan: plan,
+      electricityOffPeakTariff: { value: .20 },
+      electricityOffPeakStart: { value: 23 },
+      electricityOffPeakEnd: { value: 7 },
+      gasTariffSource: { value: "Fixed" },
+      gasFixedTariff: { value: 1.30 },
+    };
+    assert.match(renderSettingsTariffsSection(), /data-oq-dual-tariff hidden/);
+    patchTariffSourceFields(root);
+    assert.deepEqual([dualFields.hidden, title.textContent], [true, "Stroomtarief"]);
+    plan.value = "Dual rate NL";
+    const html = renderSettingsTariffsSection();
+    assert.match(html, /data-oq-dual-tariff>/);
+    assert.match(html, /Normaaltarief/);
+    assert.match(html, /Daltarief/);
+    assert.match(html, /Dubbeltarief \(Nederland\)/);
+    assert.equal((html.match(/data-oq-field="electricityFixedTariff"/g) || []).length, 1);
+    patchTariffSourceFields(root);
+    assert.deepEqual([dualFields.hidden, title.textContent], [false, "Normaaltarief"]);
+    assert.equal(tariffSource("electricity"), "Fixed");
+    assert.equal(state.entities.gasFixedTariff.value, 1.30);
+    setLocale("en", { persist: false });
+    assert.match(renderSettingsTariffsSection(), /Off-peak rate/);
   } finally {
     state.entities = priorEntities;
     setLocale(priorLocale, { persist: false });

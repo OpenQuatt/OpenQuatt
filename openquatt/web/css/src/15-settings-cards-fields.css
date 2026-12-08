@@ -15,6 +15,11 @@
   border: 1px solid var(--oq-helper-line);
   border-radius: 12px;
 }
+.oq-tariff-product [data-oq-tariff-mode="Fixed"]:not([hidden]),
+.oq-tariff-product [data-oq-dual-tariff]:not([hidden]) {
+  display: grid;
+  gap: 8px;
+}
 .oq-tariff-product legend { padding-inline: 5px; font-weight: 600; }
 .oq-tariff-product .oq-tariff-price { margin-top: 8px; }
 
