@@ -94,7 +94,8 @@ class Runtime {
     const auto sample = oq_sensor_source::runtime().postflow_sample(oq_sources::monotonic_ms());
     const int last_good = id(oq_flow_last_good_pwm);
     if (sample.invalid || !sample.flow.valid ||
-        sample.flow.value < std::max(500.0f, oq_boot_resume_runtime::minimum_flow_lph) || sample.pumps != 3U ||
+        sample.flow.value < std::max(500.0f, oq_boot_resume_runtime::minimum_flow_lph) ||
+        sample.route != static_cast<uint8_t>(oq_input_source::FlowRoute::AGGREGATE) || sample.pumps != 3U ||
         sample.confirmed_pwm != last_good || last_good <= oq_flow_control::kMinimumIpwm ||
         last_good > oq_flow_control::kMaximumIpwm)
       return {};
@@ -326,8 +327,7 @@ class Runtime {
 
   static bool try_ota_pump_trial_(const oq_flow_control::PostflowSample& sample, float minimum) {
     if (!pump_trial_route_() || !id(hp1_is_online) || !id(hp2_is_online) || sample.invalid ||
-        (sample.flow.valid && sample.flow.value < minimum) || id(oq_lowflow_fault_active) ||
-        id(oq_water_temp_hard_trip_active))
+        id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active))
       return false;
     const auto& manager = id(oq_incident_manager);
     const auto hp1 = manager.get_outputs(1U);
@@ -345,9 +345,16 @@ class Runtime {
     };
     const auto& first = oq_sources::hp1;
     const auto& second = oq_sources::hp2;
+    const auto stopped = [now](const oq_sources::HeatPumpReceipts& hp) {
+      return hp.pump_pwm.fresh(now, 15000U) && hp.pump_pwm.value == 1000.0f;
+    };
+    const bool stopped_by_pwm =
+        stopped(first) && stopped(second) && id(hp1_pump_speed).state == 1000.0f && id(hp2_pump_speed).state == 1000.0f;
+    ESP_LOGI("flow", "Web timeout pump evidence: flow=%.1f/%.1f R2015=%.0f/%.0f stopped=%u", first.flow.value,
+             second.flow.value, first.pump_pwm.value, second.pump_pwm.value, stopped_by_pwm);
     return !special_operation(first) && !special_operation(second) &&
            oq_flow_control::paired_pumps_ready_for_web_trial(first.status_2108, first.flow, second.status_2108,
-                                                             second.flow, now, minimum);
+                                                             second.flow, now, minimum, stopped_by_pwm);
   }
 #endif
 
