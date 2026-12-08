@@ -339,16 +339,15 @@ class Runtime {
     if (route != oq_input_source::FlowRoute::AGGREGATE && route != oq_input_source::FlowRoute::PUMPS_STOPPED)
       return false;
     const auto now = oq_sources::monotonic_ms();
-    const auto safe_before_start = [now, minimum](const oq_sources::HeatPumpReceipts& hp) {
-      if (hp.defrost.fresh(now, 15000U) && hp.defrost.value != 0.0f) return false;
-      if (hp.status_2119.fresh(now, 15000U) && (static_cast<uint16_t>(hp.status_2119.value) & 0x0008U)) return false;
-      if (!hp.flow.fresh(now, 15000U) || hp.flow.value >= minimum) return true;
-      // Zero with a confirmed stopped pump is the previous state. A running
-      // pump with inadequate flow is a hard fallback.
-      return hp.flow.value == 0.0f && hp.status_2108.fresh(now, 15000U) &&
-             !(static_cast<uint16_t>(hp.status_2108.value) & 0x0800U);
+    const auto special_operation = [now](const oq_sources::HeatPumpReceipts& hp) {
+      return (hp.defrost.fresh(now, 15000U) && hp.defrost.value != 0.0f) ||
+             (hp.status_2119.fresh(now, 15000U) && (static_cast<uint16_t>(hp.status_2119.value) & 0x0008U));
     };
-    return safe_before_start(oq_sources::hp1) && safe_before_start(oq_sources::hp2);
+    const auto& first = oq_sources::hp1;
+    const auto& second = oq_sources::hp2;
+    return !special_operation(first) && !special_operation(second) &&
+           oq_flow_control::paired_pumps_ready_for_web_trial(first.status_2108, first.flow, second.status_2108,
+                                                             second.flow, now, minimum);
   }
 #endif
 

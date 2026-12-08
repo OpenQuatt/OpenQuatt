@@ -416,6 +416,33 @@ void test_resume_requires_exact_current_boot_context() {
   }
 }
 
+void test_pump_trial_is_bound_to_consumed_target_and_never_resumes_heat() {
+  auto record = make_resume_record(0U, handoff::kRecordCompletedOta);
+  handoff::encode_pump_trial(record, {10U, 440U, 5U, 3U});
+  finalize_record(&record);
+  assert(valid_record(record));
+  for (int scenario = 0; scenario < 4; ++scenario) {
+    auto context = matching_context(record);
+    FakeStorage storage{};
+    storage.present = true;
+    storage.record = record;
+    if (scenario == 1) context.software_reset = false;
+    if (scenario == 2) context.image_hash[0] ^= 1U;
+    if (scenario == 3) storage.erase_error = true;
+    uint32_t hp1 = 1U, hp2 = 1U;
+    ResumeState resume{};
+    const bool consumed = consume_record(storage, context, &hp1, &hp2, &resume);
+    assert(consumed == (scenario != 3));
+    assert(!resume.hp_mask && hp1 == 0U && hp2 == 0U);
+    assert(resume.pump_trial.valid() == (scenario == 0));
+    if (scenario == 0) {
+      assert(resume.pump_trial.pwm == 440U);
+      assert(consume_record(storage, context, &hp1, &hp2, &resume));
+      assert(!resume.pump_trial.valid());
+    }
+  }
+}
+
 void test_only_completed_ota_can_resume_pending_first_boot() {
   for (uint8_t state : {handoff::kRecordArmed, handoff::kRecordCompletedOta}) {
     const Record record = make_resume_record(3U, state);
@@ -724,6 +751,7 @@ int main() {
   test_journal_resume_is_per_hp_durable_and_one_shot();
   test_resume_requires_exact_current_boot_context();
   test_only_completed_ota_can_resume_pending_first_boot();
+  test_pump_trial_is_bound_to_consumed_target_and_never_resumes_heat();
   test_resume_legacy_partial_corrupt_and_conflicting_records_fail_closed();
   test_resume_consume_failure_injection_exposes_no_state();
   test_cold_and_crash_consume_retries_keep_the_original_reset_context();

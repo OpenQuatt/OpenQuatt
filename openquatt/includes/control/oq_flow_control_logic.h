@@ -30,6 +30,28 @@ struct PostflowSample {
   uint64_t newest_ms{0};
 };
 
+inline bool paired_pumps_ready_for_web_trial(const oq_sources::RawFloatReceipt& first_status,
+                                             const oq_sources::RawFloatReceipt& first_flow,
+                                             const oq_sources::RawFloatReceipt& second_status,
+                                             const oq_sources::RawFloatReceipt& second_flow, uint64_t now,
+                                             float minimum) {
+  constexpr uint64_t freshness_ms = 15000U;
+  if (!first_status.fresh(now, freshness_ms) || !second_status.fresh(now, freshness_ms)) return false;
+  const auto running = [](const oq_sources::RawFloatReceipt& status) {
+    return (static_cast<uint16_t>(status.value) & 0x0800U) != 0U;
+  };
+  const bool both_running = running(first_status);
+  if (both_running != running(second_status)) return false;
+  const auto flow_ready = [=](const auto& status, const auto& flow) {
+    if (!flow.received) return true;
+    if (!flow.fresh(now, freshness_ms)) return false;
+    // A physical zero can be the starting condition only if that pump was
+    // confirmed stopped at or after the measurement.
+    return flow.value >= minimum || (!both_running && flow.value == 0.0f && status.received_ms >= flow.received_ms);
+  };
+  return flow_ready(first_status, first_flow) && flow_ready(second_status, second_flow);
+}
+
 // A zero limit releases the normal controller. Distinct producer timestamps are
 // required: polling the same cached measurement twice cannot demonstrate recovery.
 struct PostflowRecovery {
