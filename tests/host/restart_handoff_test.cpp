@@ -418,6 +418,8 @@ void test_resume_requires_exact_current_boot_context() {
 
 void test_pump_trial_is_bound_to_consumed_target_and_never_resumes_heat() {
   auto record = make_resume_record(0U, handoff::kRecordCompletedOta);
+  record.hp1_credit_ms = 0U;
+  record.hp2_credit_ms = 0U;
   handoff::encode_pump_trial(record, {10U, 440U, 5U, 3U});
   finalize_record(&record);
   assert(valid_record(record));
