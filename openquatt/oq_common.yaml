@@ -20,6 +20,11 @@ esphome:
           esphome::openquatt_incident_manager::set_power_house_resume_reader([]() {
             return oq_power_house_runtime::runtime().restart_state();
           });
+          #if OQ_TOPOLOGY_DUO
+          esphome::openquatt_incident_manager::set_pump_trial_reader([]() {
+            return oq_flow_runtime::runtime().capture_ota_pump_trial();
+          });
+          #endif
           oq_boot_resume_runtime::ota_hold_reader = esphome::openquatt_incident_manager::ota_cycle_hold;
           esphome::openquatt_incident_manager::set_ota_resume_guard_reader([]() {
             const uint32_t now = millis();

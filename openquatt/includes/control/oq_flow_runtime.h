@@ -88,6 +88,20 @@ class Runtime {
     write_pumps_(pwm);
   }
 
+#if OQ_TOPOLOGY_DUO
+  esphome::openquatt_incident_manager::restart_handoff::PumpTrial capture_ota_pump_trial() const {
+    if (!pump_trial_route_()) return {};
+    const auto sample = oq_sensor_source::runtime().postflow_sample(oq_sources::monotonic_ms());
+    const int last_good = id(oq_flow_last_good_pwm);
+    if (sample.invalid || !sample.flow.valid ||
+        sample.flow.value < std::max(500.0f, oq_boot_resume_runtime::minimum_flow_lph) || sample.pumps != 3U ||
+        sample.confirmed_pwm != last_good || last_good <= oq_flow_control::kMinimumIpwm ||
+        last_good > oq_flow_control::kMaximumIpwm)
+      return {};
+    return {0U, static_cast<uint16_t>(last_good), sample.route, sample.pumps};
+  }
+#endif
+
   void tick(const TickConfig& config) {
     oq_flow_delta_t_runtime::TickScope delta_t_scope;  // ends the Delta T cycle on paths that skip apply()
     const int cm_code = id(oq_control_mode_code);
@@ -95,7 +109,12 @@ class Runtime {
     const bool want_manual = id(oq_flow_control_mode).active_index().value_or(0) == 1;
     const bool frost = cm_code == 98;
     const bool postflow = cm_code == 1 && config.compressor_postflow_active;
-    if (!postflow) postflow_recovery_ = {};
+    if (!postflow) {
+      postflow_recovery_ = {};
+#if OQ_TOPOLOGY_DUO
+      pump_trial_started_ms_ = 0;
+#endif
+    }
     const bool cm100_idle = cm_code == 100 && task_code == oq_commissioning::TASK_NONE;
     const bool flow_idle = cm_code == 0 || cm100_idle;
     const bool cm100_task_started =
@@ -189,10 +208,40 @@ class Runtime {
     if (postflow) {
       circulation = oq_sensor_source::runtime().postflow_sample(oq_sources::monotonic_ms());
       circulation.invalid |= id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active);
+#if OQ_TOPOLOGY_DUO
+      if (pump_trial_started_ms_) {
+        if (!circulation.flow.valid || circulation.flow.received_ms <= pump_trial_started_ms_) {
+          postflow_recovery_.limit = oq_flow_control::kMinimumIpwm;
+          postflow_recovery_.previous = {};
+        }
+        pump_trial_started_ms_ = 0;
+      }
+#endif
       const int old_limit = postflow_recovery_.limit;
       postflow_limit = postflow_recovery_.update(circulation, config.minimum_flow_lph, !want_manual);
       postflow_released = old_limit && !postflow_limit;
       if (postflow_released) pwm = circulation.confirmed_pwm;
+#if OQ_TOPOLOGY_DUO
+      const auto trial = esphome::openquatt_incident_manager::take_pump_trial();
+      if (trial.valid()) {
+        const bool start_trial = !want_manual && postflow_limit == oq_flow_control::kMinimumIpwm &&
+                                 try_ota_pump_trial_(circulation, config.minimum_flow_lph);
+        ESP_LOGI("flow", "Web timeout pump trial: %s iPWM=%u", start_trial ? "start" : "ineligible", trial.pwm);
+        if (start_trial) {
+          postflow_recovery_ = {};
+          postflow_recovery_.route = trial.route;
+          postflow_recovery_.pumps = trial.pumps;
+          postflow_recovery_.limit = trial.pwm;
+          postflow_limit = pwm = trial.pwm;
+          publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
+          postflow_recovery_.applied = pwm;
+          pump_trial_started_ms_ = oq_sources::monotonic_ms();
+          set_output_pwm_(pwm);
+          write_pumps_(pwm, true);
+          return;
+        }
+      }
+#endif
     }
     oq_flow_control::ExecutionMode mode = oq_flow_control::ExecutionMode::AUTO;
 
@@ -267,6 +316,42 @@ class Runtime {
   }
 
  private:
+#if OQ_TOPOLOGY_DUO
+  static bool pump_trial_route_() {
+    return oq_hp_operation::mode() == oq_hp_operation::Mode::AUTO &&
+           id(flow_source).current_option() == "Outdoor unit" &&
+           id(oq_duo_outdoor_flow_mode).current_option() == "Local aggregate HP1/HP2" &&
+           id(hp_generation).current_option() == "V1.5";
+  }
+
+  static bool try_ota_pump_trial_(const oq_flow_control::PostflowSample& sample, float minimum) {
+    if (!pump_trial_route_() || !id(hp1_is_online) || !id(hp2_is_online) || sample.invalid ||
+        (sample.flow.valid && sample.flow.value < minimum) || id(oq_lowflow_fault_active) ||
+        id(oq_water_temp_hard_trip_active))
+      return false;
+    const auto& manager = id(oq_incident_manager);
+    const auto hp1 = manager.get_outputs(1U);
+    const auto hp2 = manager.get_outputs(2U);
+    if (hp1.fault_active || hp1.protection_active || hp1.confirmed_link_loss_active || hp2.fault_active ||
+        hp2.protection_active || hp2.confirmed_link_loss_active)
+      return false;
+    const auto route = oq_sensor_source::runtime().flow_selection().route;
+    if (route != oq_input_source::FlowRoute::AGGREGATE && route != oq_input_source::FlowRoute::PUMPS_STOPPED)
+      return false;
+    const auto now = oq_sources::monotonic_ms();
+    const auto safe_before_start = [now, minimum](const oq_sources::HeatPumpReceipts& hp) {
+      if (hp.defrost.fresh(now, 15000U) && hp.defrost.value != 0.0f) return false;
+      if (hp.status_2119.fresh(now, 15000U) && (static_cast<uint16_t>(hp.status_2119.value) & 0x0008U)) return false;
+      if (!hp.flow.fresh(now, 15000U) || hp.flow.value >= minimum) return true;
+      // Zero with a confirmed stopped pump is the previous state. A running
+      // pump with inadequate flow is a hard fallback.
+      return hp.flow.value == 0.0f && hp.status_2108.fresh(now, 15000U) &&
+             !(static_cast<uint16_t>(hp.status_2108.value) & 0x0800U);
+    };
+    return safe_before_start(oq_sources::hp1) && safe_before_start(oq_sources::hp2);
+  }
+#endif
+
   static bool pump_boot_resume_pending_(uint32_t now_ms) {
     const auto& incidents = id(oq_incident_manager);
 #if OQ_TOPOLOGY_DUO
@@ -387,6 +472,9 @@ class Runtime {
   int last_task_code_ = 0;
   int last_fixed_mode_ = 0;
   bool waiting_for_boot_pump_{false};
+#if OQ_TOPOLOGY_DUO
+  uint64_t pump_trial_started_ms_{0};
+#endif
   oq_flow_control::PostflowRecovery postflow_recovery_{};
   bool have_published_mode_ = false;
   oq_flow_control::ExecutionMode published_mode_ = oq_flow_control::ExecutionMode::CM0;

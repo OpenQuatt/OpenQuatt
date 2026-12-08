@@ -7,6 +7,7 @@
 #include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_ota_ops.h"
+#include "esp_rtc_time.h"
 #include "esp_system.h"
 #include "nvs.h"
 #include "esphome/core/hal.h"
@@ -26,6 +27,9 @@ bool storage_ready{false};
 RTC_NOINIT_ATTR volatile uint32_t consume_incomplete;
 restart_handoff::ResumeState restored_resume{};
 PowerHouseResumeReader power_house_reader{nullptr};
+PumpTrialReader pump_trial_reader{nullptr};
+
+uint32_t pump_trial_clock_s() { return static_cast<uint32_t>(esp_rtc_get_time_us() / 1000000ULL); }
 OtaResumeGuardReader ota_guard_reader{nullptr};
 OpenQuattOtaHandoff* ota_handoff{nullptr};
 uint32_t restored_credit_ms[2]{0U, 0U};
@@ -194,7 +198,8 @@ bool persist_handoff_record(const Record& record) {
 
 bool persist_target_handoff(uint32_t hp1_credit_ms, uint32_t hp2_credit_ms, uint32_t boot_partition_address,
                             const uint8_t* image_hash, uint8_t resume_mask,
-                            const restart_handoff::PowerHouseResumeState& power_house, bool completed_ota) {
+                            const restart_handoff::PowerHouseResumeState& power_house, bool completed_ota,
+                            const restart_handoff::PumpTrial& pump_trial = {}) {
   if (!valid_handoff_credit(hp1_credit_ms, hp2_credit_ms) || image_hash == nullptr) return false;
 
   Record record{};
@@ -209,6 +214,7 @@ bool persist_target_handoff(uint32_t hp1_credit_ms, uint32_t hp2_credit_ms, uint
   record.hp2_credit_ms = hp2_credit_ms;
   std::memcpy(record.image_hash, image_hash, sizeof(record.image_hash));
   if (restart_handoff::valid_power_house_resume(power_house)) record.power_house = power_house;
+  if (pump_trial.valid()) restart_handoff::encode_pump_trial(record, pump_trial);
   restart_handoff::finalize_record(&record);
   return persist_handoff_record(record);
 }
@@ -279,6 +285,15 @@ bool ota_cycle_hold(uint8_t hp_index, uint32_t now_ms) {
 
 void set_power_house_resume_reader(PowerHouseResumeReader reader) { power_house_reader = reader; }
 
+void set_pump_trial_reader(PumpTrialReader reader) { pump_trial_reader = reader; }
+
+restart_handoff::PumpTrial take_pump_trial() {
+  const auto trial = restored_resume.pump_trial;
+  restored_resume.pump_trial = {};
+  // A probe never turns into a running-cycle handoff.
+  return storage_ready && trial.recent(pump_trial_clock_s()) ? trial : restart_handoff::PumpTrial{};
+}
+
 bool take_power_house_resume(restart_handoff::PowerHouseResumeState* state) {
   const auto saved = restored_resume.power_house;
   restored_resume.power_house = {};
@@ -315,7 +330,8 @@ bool arm_restart_handoff(uint32_t hp1_credit_ms, uint32_t hp2_credit_ms, uint8_t
 }
 
 bool arm_completed_ota_handoff(uint32_t hp1_credit_ms, uint32_t hp2_credit_ms, uint8_t resume_mask,
-                               const restart_handoff::PowerHouseResumeState& power_house) {
+                               const restart_handoff::PowerHouseResumeState& power_house,
+                               const restart_handoff::PumpTrial& pump_trial) {
   if (!valid_handoff_credit(hp1_credit_ms, hp2_credit_ms)) return false;
 
   const esp_partition_t* running = esp_ota_get_running_partition();
@@ -332,8 +348,9 @@ bool arm_completed_ota_handoff(uint32_t hp1_credit_ms, uint32_t hp2_credit_ms, u
     return false;
   }
 
-  const bool persisted = persist_target_handoff(hp1_credit_ms, hp2_credit_ms, target->address,
-                                                target_description.app_elf_sha256, resume_mask, power_house, true);
+  const bool persisted =
+      persist_target_handoff(hp1_credit_ms, hp2_credit_ms, target->address, target_description.app_elf_sha256,
+                             resume_mask, power_house, true, pump_trial);
   if (!persisted) {
     ESP_LOGE(TAG, "Completed OTA handoff was not durably verified");
     return false;
@@ -445,8 +462,16 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
     if (this->background_ota_ != nullptr && component == this->background_ota_) this->loop();
     const uint32_t finished_ms = millis();
     const uint8_t resume_mask = this->ota_resume_.complete(reinterpret_cast<uintptr_t>(component), finished_ms);
+    restart_handoff::PumpTrial trial{};
+    if (!resume_mask && this->ota_resume_.pump_trial_mask() == 3U && pump_trial_reader != nullptr) {
+      trial = pump_trial_reader();
+      trial.rtc_seconds = pump_trial_clock_s();
+    }
     const bool saved = arm_completed_ota_handoff(this->ota_hp1_credit_ms_, this->ota_hp2_credit_ms_, resume_mask,
-                                                 this->ota_power_house_);
+                                                 this->ota_power_house_, trial);
+    if (trial.valid())
+      ESP_LOGI(TAG, "Web timeout pump trial: iPWM=%u route=%u pumps=%u stored=%u", trial.pwm, trial.route, trial.pumps,
+               saved);
     ESP_LOGI(TAG, "Controlled OTA completed: running mask=%u (%s), transfer=%ums, max guard gap=%ums, reason=%s",
              resume_mask, saved ? "saved" : "conservative fallback",
              static_cast<unsigned>(this->ota_resume_.elapsed_ms(finished_ms)),

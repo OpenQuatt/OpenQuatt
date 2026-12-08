@@ -11,6 +11,7 @@ constexpr uint32_t kRecordMagic = 0x4F515248UL;  // OQRH
 constexpr uint16_t kRecordVersion = 2U;
 constexpr uint8_t kRecordArmed = 1U;
 constexpr uint8_t kRecordCompletedOta = 2U;
+constexpr uint8_t kRecordPumpTrial = 3U;
 constexpr uint32_t kMaximumMinimumOffMs = 3600UL * 1000UL;
 constexpr size_t kImageHashSize = 32U;
 constexpr uint32_t kConsumeIncomplete = 0x4F514943UL;  // OQIC
@@ -38,10 +39,22 @@ inline bool may_restore_power_house(const PowerHouseResumeState& state, bool run
   return running_acquisition && valid_power_house_resume(state) && std::isfinite(room_c) && std::isfinite(setpoint_c) &&
          std::fabs(setpoint_c - state.setpoint_c) <= 0.01f;
 }
+// Experimental pump-only record for a supervised web upload that timed out.
+struct PumpTrial {
+  uint32_t rtc_seconds{0};
+  uint16_t pwm{0};
+  uint8_t route{0};
+  uint8_t pumps{0};
+
+  bool valid() const { return rtc_seconds && pwm > 50U && pwm <= 850U && route && pumps == 3U; }
+  bool recent(uint32_t now_s) const { return valid() && now_s - rtc_seconds <= 45U; }
+};
+
 struct ResumeState {
   uint8_t hp_mask{0U};
   bool completed_ota{false};
   PowerHouseResumeState power_house{};
+  PumpTrial pump_trial{};
 };
 
 // Main-loop-owned OTA session. A blocked transfer cannot service live guards;
@@ -67,6 +80,7 @@ class OtaResumePolicy {
   }
 
   void cancel(const char* reason = "cancelled") {
+    pump_trial_mask_ = 0U;
     if (phase_ == Phase::CANCELLED) return;
     mask_ = 0U;
     reason_ = reason;
@@ -77,20 +91,29 @@ class OtaResumePolicy {
   void reset() { *this = {}; }
   uint32_t elapsed_ms(uint32_t now) const { return now - started_ms_; }
   uint32_t max_web_guard_gap_ms() const { return max_web_guard_gap_ms_; }
+  uint8_t pump_trial_mask() const { return pump_trial_mask_; }
   const char* reason() const { return reason_ != nullptr ? reason_ : mask_ ? "eligible" : "no eligible compressor"; }
 
   bool holding(uint8_t hp, uint32_t now, uint8_t live_mask) {
+    if (phase_ == Phase::CANCELLED && pump_trial_mask_) {
+      if (!observe_web_guard_(now) || (live_mask & pump_trial_mask_) != pump_trial_mask_) pump_trial_mask_ = 0U;
+      return false;
+    }
     if (phase_ != Phase::UPLOADING && phase_ != Phase::COMPLETED) return false;
-    if (expired_(now))
-      cancel("transfer timeout");
-    else if (!observe_web_guard_(now))
+    if (!observe_web_guard_(now))
       cancel("live guard gap");
     else if ((live_mask & mask_) != mask_)
       cancel("live guard lost");
+    else if (expired_(now)) {
+      const auto timed_out_mask = mask_;
+      cancel("transfer timeout");
+      if (web_upload_) pump_trial_mask_ = timed_out_mask;
+    }
     return hp >= 1U && hp <= 2U && (mask_ & (1U << (hp - 1U))) != 0U;
   }
 
   uint8_t complete(uintptr_t transaction, uint32_t now) {
+    if (phase_ == Phase::CANCELLED && transaction == transaction_) return 0U;
     if (phase_ != Phase::UPLOADING || transaction != transaction_) {
       cancel();
       return 0U;
@@ -126,6 +149,7 @@ class OtaResumePolicy {
   uint32_t last_web_guard_ms_{0U};
   uint32_t max_web_guard_gap_ms_{0U};
   uint8_t mask_{0U};
+  uint8_t pump_trial_mask_{0U};
   bool web_upload_{false};
 };
 
@@ -145,6 +169,21 @@ struct Record {
 };
 
 static_assert(sizeof(Record) == 76U, "Restart handoff NVS record size changed");
+
+// The pump-only record owns these payload bytes. Its distinct state is
+// rejected by old firmware and never restores a running compressor.
+inline PumpTrial decode_pump_trial(const Record& record) {
+  PumpTrial trial{};
+  if (record.state == kRecordPumpTrial) std::memcpy(static_cast<void*>(&trial), &record.power_house, sizeof(trial));
+  return trial;
+}
+
+inline void encode_pump_trial(Record& record, const PumpTrial& trial) {
+  static_assert(sizeof(PumpTrial) <= sizeof(PowerHouseResumeState));
+  record.power_house = {};
+  std::memcpy(static_cast<void*>(&record.power_house), &trial, sizeof(trial));
+  record.state = kRecordPumpTrial;
+}
 
 inline uint32_t checksum(const void* data, size_t length) {
   const auto* bytes = static_cast<const uint8_t*>(data);
@@ -181,11 +220,14 @@ inline bool has_image_hash(const uint8_t (&image_hash)[kImageHashSize]) {
 }
 
 inline bool valid_record(const Record& record) {
+  const bool pump_trial = record.state == kRecordPumpTrial;
   return record.magic == kRecordMagic && record.version == kRecordVersion &&
-         (record.state == kRecordArmed || record.state == kRecordCompletedOta) && (record.resume_mask & ~3U) == 0U &&
-         valid_minimum_off_ms(record.minimum_off_ms) && record.hp1_credit_ms <= record.minimum_off_ms &&
-         record.hp2_credit_ms <= record.minimum_off_ms &&
-         (record.hp1_credit_ms != 0U || record.hp2_credit_ms != 0U || record.resume_mask != 0U) &&
+         (record.state == kRecordArmed || record.state == kRecordCompletedOta ||
+          (pump_trial && !record.resume_mask && !record.hp1_credit_ms && !record.hp2_credit_ms &&
+           decode_pump_trial(record).valid())) &&
+         (record.resume_mask & ~3U) == 0U && valid_minimum_off_ms(record.minimum_off_ms) &&
+         record.hp1_credit_ms <= record.minimum_off_ms && record.hp2_credit_ms <= record.minimum_off_ms &&
+         (pump_trial || record.hp1_credit_ms != 0U || record.hp2_credit_ms != 0U || record.resume_mask != 0U) &&
          ((record.resume_mask & 1U) == 0U || record.hp1_credit_ms == 0U) &&
          ((record.resume_mask & 2U) == 0U || record.hp2_credit_ms == 0U) && has_image_hash(record.image_hash) &&
          record.checksum == checksum(&record, offsetof(Record, checksum));
@@ -257,6 +299,7 @@ inline bool consume_record(Storage& storage, const BootContext& context, uint32_
 
   *hp1_credit_ms = record.hp1_credit_ms;
   *hp2_credit_ms = record.hp2_credit_ms;
+  if (resume != nullptr) resume->pump_trial = decode_pump_trial(record);
   if (resume != nullptr && may_restore_running(record, context)) {
     resume->hp_mask = record.resume_mask;
     resume->completed_ota = record.state == kRecordCompletedOta;

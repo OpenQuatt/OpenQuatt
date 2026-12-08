@@ -24,11 +24,15 @@ uint8_t current_running_resume_mask();
 bool ota_cycle_hold(uint8_t hp_index, uint32_t now_ms);
 using PowerHouseResumeReader = restart_handoff::PowerHouseResumeState (*)();
 void set_power_house_resume_reader(PowerHouseResumeReader reader);
+using PumpTrialReader = restart_handoff::PumpTrial (*)();
+void set_pump_trial_reader(PumpTrialReader reader);
+restart_handoff::PumpTrial take_pump_trial();
 bool take_power_house_resume(restart_handoff::PowerHouseResumeState* state);
 uint32_t restored_off_credit_ms(uint8_t hp_index);
 bool arm_restart_handoff(uint32_t hp1_credit_ms, uint32_t hp2_credit_ms, uint8_t resume_mask);
 bool arm_completed_ota_handoff(uint32_t hp1_credit_ms, uint32_t hp2_credit_ms, uint8_t resume_mask = 0U,
-                               const restart_handoff::PowerHouseResumeState& power_house = {});
+                               const restart_handoff::PowerHouseResumeState& power_house = {},
+                               const restart_handoff::PumpTrial& pump_trial = {});
 
 class OpenQuattOtaHandoff : public Component
 #ifdef USE_OTA_STATE_LISTENER
