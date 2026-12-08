@@ -35,21 +35,22 @@ class Policy {
     phase_ = eligible ? Phase::ACQUIRING : Phase::DISABLED;
     started_ms_ = now;
   }
-  void observe(uint16_t address, float value, uint32_t now) {
+  bool observe(uint16_t address, float value, uint32_t now) {
     Sample* sample = address == 3999   ? &requested_mode_
                      : address == 1999 ? &requested_level_
                      : address == 2099 ? &actual_mode_
                      : address == 2103 ? &frequency_
                                        : nullptr;
-    if (sample == nullptr) return;
+    if (sample == nullptr) return false;
     sample->observe(value, now);
-    if (phase_ != Phase::ACQUIRING) return;
+    if (phase_ != Phase::ACQUIRING) return false;
     const bool valid =
         std::isfinite(value) && ((address == 3999 || address == 2099) ? value == 2.0f
                                  : address == 1999 ? value >= 1.0f && value <= 20.0f && std::floor(value) == value
                                                    : value > 0.5f);
     // A stopping/stopped ODU must never be restarted by acquiring more inputs.
     if (!valid) cancel();
+    return !valid;
   }
   void cancel() {
     if (phase_ == Phase::ACQUIRING) phase_ = Phase::STOP_REQUIRED;
@@ -57,6 +58,12 @@ class Policy {
   bool pending(uint32_t now) const {
     return phase_ == Phase::ACQUIRING && static_cast<uint32_t>(now - started_ms_) < INPUT_ACQUISITION_MS;
   }
+  bool expire(uint32_t now) {
+    if (phase_ != Phase::ACQUIRING || pending(now)) return false;
+    cancel();
+    return true;
+  }
+  bool safety_seen() const { return safety_seen_; }
   bool stop_required(uint32_t now) const {
     return phase_ == Phase::STOP_REQUIRED || (phase_ == Phase::ACQUIRING && !pending(now));
   }

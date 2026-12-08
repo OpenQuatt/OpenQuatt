@@ -589,6 +589,9 @@ void OpenQuattIncidentManager::loop() {
     UnitState& unit = this->units_()[slot];
     if (!unit.configured) continue;
 
+    if (unit.boot_resume.expire(now_ms))
+      ESP_LOGI(TAG, "HP%u boot acquisition ended: input deadline", static_cast<unsigned>(slot + 1U));
+
     bool has_pending_fault_word = false;
     for (bool pending : unit.fault_pending) {
       has_pending_fault_word = has_pending_fault_word || pending;
@@ -624,7 +627,8 @@ bool OpenQuattIncidentManager::startup_inhibited(uint8_t hp_index) const {
 
 void OpenQuattIncidentManager::observe_boot_readback(uint8_t hp_index, uint16_t address, float value, uint32_t now_ms) {
   UnitState* unit = this->unit_(hp_index);
-  if (unit != nullptr) unit->boot_resume.observe(address, value, now_ms);
+  if (unit != nullptr && unit->boot_resume.observe(address, value, now_ms))
+    ESP_LOGI(TAG, "HP%u boot acquisition ended: incompatible R%u readback %.1f", hp_index, address, value);
 }
 
 bool OpenQuattIncidentManager::boot_resume_pending(uint8_t hp_index, uint32_t now_ms) const {
@@ -693,11 +697,15 @@ int OpenQuattIncidentManager::update_boot_resume(uint8_t hp_index, bool abort, b
     ESP_LOGI(TAG, "HP%u resumed existing heating cycle at F%d", hp_index, level);
   } else if (was_pending && !unit->boot_resume.pending(now_ms)) {
     ESP_LOGI(TAG,
-             "HP%u boot acquisition ended: abort=%u sources=%u readback=%u mapping=%u online=%u available=%u "
+             "HP%u boot acquisition ended: reason=%s abort=%u sources=%u readback=%u mapping=%u online=%u available=%u "
              "running=%u snapshots=%u inputs=%u; normal safe stop/start guards apply",
-             hp_index, abort, sources_ready, unit->boot_resume.readback_ready(now_ms),
-             unit->runtime_frequency_mapping_valid, unit->transport_online, technical.available_for_start,
-             technical.running_confirmed, unit->initialization_fault_snapshot_count, inputs_ready);
+             hp_index,
+             abort                             ? "safety veto"
+             : unit->boot_resume.safety_seen() ? "safety lost"
+                                               : "safety deadline",
+             abort, sources_ready, unit->boot_resume.readback_ready(now_ms), unit->runtime_frequency_mapping_valid,
+             unit->transport_online, technical.available_for_start, technical.running_confirmed,
+             unit->initialization_fault_snapshot_count, inputs_ready);
   }
   return level;
 }
@@ -919,7 +927,7 @@ void OpenQuattIncidentManager::observe_runtime_frequency_mapping(uint8_t hp_inde
 void OpenQuattIncidentManager::observe_working_mode(uint8_t hp_index, float working_mode, uint32_t now_ms) {
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr) return;
-  unit->boot_resume.observe(2099U, working_mode, now_ms);
+  this->observe_boot_readback(hp_index, 2099U, working_mode, now_ms);
   if (!std::isfinite(working_mode)) {
     unit->working_mode_valid = false;
     invalidate_restart_credit_(*unit);
@@ -935,7 +943,7 @@ void OpenQuattIncidentManager::observe_working_mode(uint8_t hp_index, float work
 void OpenQuattIncidentManager::observe_compressor_frequency(uint8_t hp_index, float frequency_hz, uint32_t now_ms) {
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr) return;
-  unit->boot_resume.observe(2103U, frequency_hz, now_ms);
+  this->observe_boot_readback(hp_index, 2103U, frequency_hz, now_ms);
   if (!std::isfinite(frequency_hz) || frequency_hz < 0.0F) {
     unit->compressor_frequency_valid = false;
     invalidate_restart_credit_(*unit);

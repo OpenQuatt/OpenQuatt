@@ -243,24 +243,29 @@ using namespace esphome::openquatt_incident_manager;
 int main() {
  ota::OTAComponent web, native;
  ota_guard_reader = live_guard;
- for (int scenario = 0; scenario < 5; ++scenario) {
+ for (int scenario = 0; scenario < 9; ++scenario) {
    OpenQuattOtaHandoff handoff;
    handoff.set_background_ota(&web);
-   auto* source = scenario == 3 ? &native : &web;
+   auto* source = scenario == 3 || scenario == 7 ? &native : &web;
    now_ms = 1000; live_mask = 3;
    handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, source);
    if (scenario == 0) live_mask = 0;  // Guard loss after last loop, before deferred completion.
    if (scenario == 1) live_mask = 1;  // Losing only the peer also cancels the captured session.
    if (scenario == 2) { live_mask = 0; handoff.loop(); live_mask = 3; }  // Recovery cannot re-arm.
    if (scenario == 3) { now_ms += 20000; live_mask = 0; }  // Blocked native transfer has no live loop.
-   if (scenario == 4) now_ms += 45000;  // The exclusive transfer deadline still applies.
+   if (scenario == 4) now_ms += 95000;  // Web timeout.
+   if (scenario == 5) now_ms += 55000;
+   if (scenario == 6) now_ms += 85000;
+   if (scenario == 7) now_ms += 45000;  // Native/download keep the existing boundary.
+   if (scenario == 8) { now_ms += 55000; live_mask = 1; handoff.loop(); live_mask = 3; }
+   const bool eligible = scenario == 3 || scenario == 5 || scenario == 6;
    const unsigned before = write_calls;
    handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, source);
    assert(write_calls == before + 1);
-   assert(written.resume_mask == (scenario == 3 ? 3 : 0));
-   assert(saved == (scenario == 3));
+   assert(written.resume_mask == (eligible ? 3 : 0));
+   assert(saved == eligible);
    live_mask = 3;
-   if (scenario != 3) assert(!handoff.cycle_hold(1, now_ms));
+   if (!eligible) assert(!handoff.cycle_hold(1, now_ms));
  }
  OpenQuattOtaHandoff handoff;
  handoff.set_background_ota(&web);

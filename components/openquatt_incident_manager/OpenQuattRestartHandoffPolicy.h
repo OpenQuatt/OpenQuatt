@@ -49,31 +49,48 @@ struct ResumeState {
 class OtaResumePolicy {
  public:
   static constexpr uint32_t MAX_TRANSFER_MS = 45000U;
-  void begin(uintptr_t transaction, uint32_t now, uint8_t hp_mask) {
+  static constexpr uint32_t MAX_WEB_TRANSFER_MS = 90000U;
+
+  void begin(uintptr_t transaction, uint32_t now, uint8_t hp_mask, bool web_upload = false) {
     if (phase_ != Phase::IDLE) {
       cancel();
       return;
     }
     transaction_ = transaction;
     started_ms_ = now;
+    web_upload_ = web_upload;
     mask_ = hp_mask & 3U;
     phase_ = Phase::UPLOADING;
   }
-  void cancel() {
+
+  void cancel(const char* reason = "cancelled") {
+    if (phase_ == Phase::CANCELLED) return;
     mask_ = 0U;
+    reason_ = reason;
     phase_ = Phase::CANCELLED;
   }
+
   bool owns(uintptr_t transaction) const { return phase_ != Phase::IDLE && transaction_ == transaction; }
   void reset() { *this = {}; }
+  uint32_t elapsed_ms(uint32_t now) const { return now - started_ms_; }
+  const char* reason() const { return reason_ != nullptr ? reason_ : mask_ ? "eligible" : "no eligible compressor"; }
+
   bool holding(uint8_t hp, uint32_t now, uint8_t live_mask) {
     if (phase_ != Phase::UPLOADING && phase_ != Phase::COMPLETED) return false;
-    if (static_cast<uint32_t>(now - started_ms_) >= MAX_TRANSFER_MS || (live_mask & mask_) != mask_) cancel();
+    if (expired_(now))
+      cancel("transfer timeout");
+    else if ((live_mask & mask_) != mask_)
+      cancel("live guard lost");
     return hp >= 1U && hp <= 2U && (mask_ & (1U << (hp - 1U))) != 0U;
   }
+
   uint8_t complete(uintptr_t transaction, uint32_t now) {
-    if (phase_ != Phase::UPLOADING || transaction != transaction_ ||
-        static_cast<uint32_t>(now - started_ms_) >= MAX_TRANSFER_MS) {
+    if (phase_ != Phase::UPLOADING || transaction != transaction_) {
       cancel();
+      return 0U;
+    }
+    if (expired_(now)) {
+      cancel("transfer timeout");
       return 0U;
     }
     phase_ = Phase::COMPLETED;
@@ -82,10 +99,14 @@ class OtaResumePolicy {
 
  private:
   enum class Phase : uint8_t { IDLE, UPLOADING, COMPLETED, CANCELLED };
+  bool expired_(uint32_t now) const { return elapsed_ms(now) >= (web_upload_ ? MAX_WEB_TRANSFER_MS : MAX_TRANSFER_MS); }
+
   Phase phase_{Phase::IDLE};
   uintptr_t transaction_{0U};
+  const char* reason_{nullptr};
   uint32_t started_ms_{0U};
   uint8_t mask_{0U};
+  bool web_upload_{false};
 };
 
 struct Record {

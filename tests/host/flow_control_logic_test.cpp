@@ -319,6 +319,23 @@ void test_postflow_recovery() {
   }
 }
 
+void test_postflow_release_uses_effective_target_for_excess_flow() {
+  const PiInputs measured{1502.358f, 850, 50, 0.03f, 0.0008f, 10.0f};
+  State normal{};
+  assert(update_pi(normal, measured).pwm == 55);
+
+  State recovered{};
+  begin_postflow_pi(recovered, measured.pv, measured.sp_target, 400);
+  const auto step = update_pi(recovered, measured);
+  assert(step.sp_f == 850);
+  assert(step.pwm == 70);
+
+  for (const float invalid_target : {NAN, 350.0f, 900.0f}) {
+    begin_postflow_pi(recovered, 850, invalid_target, 400);
+    assert(std::isnan(recovered.sp_f));
+  }
+}
+
 void test_execution_mode_labels_are_stable() {
   assert(strcmp(execution_mode_text(ExecutionMode::AUTO), "AUTO") == 0);
   assert(strcmp(execution_mode_text(ExecutionMode::AUTO_FAILSAFE), "AUTO (failsafe)") == 0);
@@ -344,6 +361,7 @@ int main() {
   test_flow_mismatch_hold_hysteresis_and_pump_gate();
   test_flow_mismatch_hold_is_rollover_safe();
   test_postflow_recovery();
+  test_postflow_release_uses_effective_target_for_excess_flow();
   test_execution_mode_labels_are_stable();
   return 0;
 }

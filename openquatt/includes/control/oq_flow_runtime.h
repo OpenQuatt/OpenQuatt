@@ -185,15 +185,14 @@ class Runtime {
     int pwm = oq_flow_control::clamp_ipwm((int)id(oq_flow_last_pwm));
     oq_flow_control::PostflowSample circulation{};
     int postflow_limit = 0;
+    bool postflow_released = false;
     if (postflow) {
       circulation = oq_sensor_source::runtime().postflow_sample(oq_sources::monotonic_ms());
       circulation.invalid |= id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active);
       const int old_limit = postflow_recovery_.limit;
       postflow_limit = postflow_recovery_.update(circulation, config.minimum_flow_lph, !want_manual);
-      if (old_limit && !postflow_limit) {
-        pi_ = {};
-        pwm = circulation.confirmed_pwm;
-      }
+      postflow_released = old_limit && !postflow_limit;
+      if (postflow_released) pwm = circulation.confirmed_pwm;
     }
     oq_flow_control::ExecutionMode mode = oq_flow_control::ExecutionMode::AUTO;
 
@@ -235,6 +234,7 @@ class Runtime {
           oq_flow_control::select_flow_setpoint(manual_flow_pi, id(oq_manual_flow_setpoint_lph).state, cooling_target,
                                                 id(oq_cooling_flow_setpoint_lph).state, id(oq_flow_setpoint_lph).state);
       setpoint_lph = oq_flow_delta_t_runtime::apply(setpoint_lph, cm_code);
+      if (postflow_released) oq_flow_control::begin_postflow_pi(pi_, flow_lph, setpoint_lph, config.minimum_flow_lph);
       oq_flow_control::PiInputs inputs{flow_lph,   setpoint_lph, pwm, id(oq_flow_kp).state, id(oq_flow_ki).state,
                                        config.dt_s};
       const auto result = oq_flow_control::update_pi(pi_, inputs);

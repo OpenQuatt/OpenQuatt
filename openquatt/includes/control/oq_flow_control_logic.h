@@ -249,6 +249,13 @@ struct State {
   bool pi_failsafe = false;
 };
 
+// A confirmed recovery can begin reducing excess flow against the effective
+// target. Other AUTO starts keep the ordinary setpoint ramp.
+inline void begin_postflow_pi(State& state, float flow, float setpoint, float minimum) {
+  state = {};
+  if (std::isfinite(setpoint) && setpoint >= minimum && flow > setpoint) state.sp_f = setpoint;
+}
+
 struct PiInputs {
   float pv = NAN;
   float sp_target = NAN;

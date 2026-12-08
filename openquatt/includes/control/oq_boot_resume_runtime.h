@@ -30,6 +30,7 @@ inline Sources (*read_sources)(uint64_t now) = nullptr;
 struct Safety {
   bool abort;
   bool ready;
+  const char* cause;
 };
 
 inline Safety capture(bool hp1) {
@@ -70,17 +71,29 @@ inline Safety capture(bool hp1) {
   const bool invalid_measurement = (raw.water_in.received && !raw.water_in.valid) ||
                                    (raw.water_out.received && !raw.water_out.valid) ||
                                    (raw.outside.received && !raw.outside.valid);
-  const bool explicit_abort =
-      !oq_hp_operation::allows(hp1 ? 1U : 2U) || invalid_measurement || !id(oq_enabled).state ||
-      id(oq_commissioning_active) || oq_manual_hp::owns_control() || id(oq_control_mode_code) == 5 ||
-      id(oq_strategy_active_code) == 1 || (service.loaded() && !service.automatic()) ||
-      (permission_valid && !permission_on) || id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) ||
-      (flow_fresh && std::isfinite(minimum_flow_lph) && !flow_ok) ||
-      (raw.defrost.fresh(now, fresh_ms) && raw.defrost.value != 0.0f) ||
-      (raw.status_2119.fresh(now, fresh_ms) && (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) != 0U) ||
-      (identity && measurements && level > 0 && !level_allowed);
-  return {explicit_abort, controls && permission_valid && permission_on && identity && measurements && normal_heating &&
-                              flow_ok && level_allowed};
+  const char* cause = nullptr;
+  if (!oq_hp_operation::allows(hp1 ? 1U : 2U))
+    cause = "unit permission";
+  else if (invalid_measurement)
+    cause = "invalid temperature receipt";
+  else if (!enabled || id(oq_commissioning_active) || oq_manual_hp::owns_control() || id(oq_control_mode_code) == 5 ||
+           id(oq_strategy_active_code) == 1 || (service.loaded() && !service.automatic()))
+    cause = "controller not in automatic heating";
+  else if (permission_valid && !permission_on)
+    cause = "heating permission withdrawn";
+  else if (id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active))
+    cause = "water or flow protection";
+  else if (flow_fresh && std::isfinite(minimum_flow_lph) && !flow_ok)
+    cause = "confirmed flow below minimum";
+  else if ((raw.defrost.fresh(now, fresh_ms) && raw.defrost.value != 0.0f) ||
+           (raw.status_2119.fresh(now, fresh_ms) && (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) != 0U))
+    cause = "defrost or oil return";
+  else if (identity && measurements && level > 0 && !level_allowed)
+    cause = "frequency outside configured range";
+  return {cause != nullptr,
+          controls && permission_valid && permission_on && identity && measurements && normal_heating && flow_ok &&
+              level_allowed,
+          cause};
 }
 
 // Called before enqueue AND dispatch, so an old queued command cannot escape
@@ -90,6 +103,7 @@ inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false
   if (!oq_hp_operation::initialized()) return 0;
   if (!id(oq_incident_manager).boot_resume_pending(hp, millis())) return 0;
   const auto safety = capture(hp1);
+  if (safety.cause) ESP_LOGI("openquatt.restart", "HP%u boot acquisition veto: %s", hp, safety.cause);
   return id(oq_incident_manager)
       .update_boot_resume(hp, safety.abort, safety.ready, inputs_ready, allow_resume, millis());
 }
