@@ -42,16 +42,27 @@ inline bool paired_pumps_ready_for_web_trial(const oq_sources::RawFloatReceipt& 
   };
   const bool both_relays_on = running(first_status);
   if (both_relays_on != running(second_status)) return false;
-  const auto flow_ready = [=](const auto& status, const auto& flow) {
-    if (!flow.received) return true;
-    if (!flow.fresh(now, freshness_ms)) return false;
-    if (flow.value >= minimum) return true;
-    // A readback of the normal stop command on both ODUs also identifies
-    // startup, even if the relay has already been enabled.
-    if (stopped_by_pwm) return flow.value >= 0.0f && flow.value <= 10.0f;
-    return !both_relays_on && flow.value == 0.0f && status.received_ms >= flow.received_ms;
+  const auto usable = [now](const oq_sources::RawFloatReceipt& flow) {
+    return !flow.received || flow.fresh(now, freshness_ms);
   };
-  return flow_ready(first_status, first_flow) && flow_ready(second_status, second_flow);
+  if (!usable(first_flow) || !usable(second_flow)) return false;
+  const auto sufficient = [minimum](const oq_sources::RawFloatReceipt& flow) {
+    return !flow.received || flow.value >= minimum;
+  };
+  if (sufficient(first_flow) && sufficient(second_flow)) return true;
+
+  // Allow the startup exception only when all received flows agree that
+  // circulation is stopped. One high and one low meter must fall back.
+  if (stopped_by_pwm) {
+    const auto residual = [](const oq_sources::RawFloatReceipt& flow) {
+      return !flow.received || (flow.value >= 0.0f && flow.value <= 10.0f);
+    };
+    return residual(first_flow) && residual(second_flow);
+  }
+  const auto stopped = [](const auto& status, const auto& flow) {
+    return !flow.received || (flow.value == 0.0f && status.received_ms >= flow.received_ms);
+  };
+  return !both_relays_on && stopped(first_status, first_flow) && stopped(second_status, second_flow);
 }
 
 // A zero limit releases the normal controller. Distinct producer timestamps are

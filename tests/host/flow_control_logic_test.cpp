@@ -336,6 +336,11 @@ void test_web_trial_rejects_split_pump_occupancy_and_current_underflow() {
   residual.observe(2.5f, 1000, true);
   assert(!paired_pumps_ready_for_web_trial(on, residual, on, same_zero, 1200, 400));
   assert(paired_pumps_ready_for_web_trial(on, residual, on, same_zero, 1200, 400, true));
+  oq_sources::RawFloatReceipt high{};
+  high.observe(800, 1000, true);
+  assert(!paired_pumps_ready_for_web_trial(on, high, on, residual, 1200, 400, true));
+  assert(!paired_pumps_ready_for_web_trial(on, residual, on, high, 1200, 400, true));
+  assert(!paired_pumps_ready_for_web_trial(off, high, off, same_zero, 1200, 400));
   assert(!paired_pumps_ready_for_web_trial(on, low, on, same_zero, 1200, 400, true));
   assert(!paired_pumps_ready_for_web_trial(off, low, off, same_zero, 1200, 400));
 }
