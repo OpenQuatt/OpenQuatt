@@ -21,6 +21,11 @@
   display: grid;
   gap: 8px;
 }
+/* Reserve the height of the info button even on source labels without one. */
+.oq-tariff-source-row .oq-settings-field-head {
+  min-height: 24px;
+  align-items: center;
+}
 @container (min-width: 400px) {
   .oq-tariff-source-row:has(> [data-oq-tariff-mode="Fixed"]:not([hidden])) {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
