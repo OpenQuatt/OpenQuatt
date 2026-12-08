@@ -154,7 +154,7 @@ test("the approved tariff layout offers one exclusive dropdown per carrier and k
     assert.match(html, /data-oq-tariff-carrier="gas" data-oq-tariff-mode="Dynamic" hidden/);
     assert.match(html, /data-oq-tariff-mode="Dynamic">\s*<section class="oq-tariff-chart"/);
     assert.doesNotMatch(renderTariffPrices(null).electricity, /0,3\s*€/);
-    const root = { querySelectorAll: () => sections, querySelector: () => null };
+    const root = { querySelectorAll: selector => selector === "[data-oq-tariff-mode]" ? sections : [] };
     patchTariffSourceFields(root);
     assert.deepEqual(sections.map(field => field.hidden), [false, false, true]);
     modes.electricity.value = "Fixed";
@@ -177,8 +177,8 @@ test("fixed electricity reveals dual-rate fields without altering the selected s
   const dualFields = { hidden: false };
   const title = { textContent: "" };
   const root = {
-    querySelectorAll: () => [],
-    querySelector: selector => selector === "[data-oq-dual-tariff]" ? dualFields : title,
+    querySelectorAll: selector => selector === "[data-oq-dual-tariff]" ? [dualFields] : [],
+    querySelector: selector => selector.includes(" h3") ? title : null,
   };
   try {
     setLocale("nl", { persist: false });
@@ -200,6 +200,9 @@ test("fixed electricity reveals dual-rate fields without altering the selected s
     assert.match(html, /data-oq-dual-tariff>/);
     assert.match(html, /Normaaltarief/);
     assert.match(html, /Daltarief/);
+    assert.match(html, /weekenden en gebruikelijke feestdagen de hele dag dal/);
+    assert.match(html, /value="23" selected>23:00/);
+    assert.match(html, /value="7" selected>07:00/);
     assert.match(html, /Dubbeltarief \(Nederland\)/);
     assert.equal((html.match(/data-oq-field="electricityFixedTariff"/g) || []).length, 1);
     patchTariffSourceFields(root);
