@@ -103,7 +103,9 @@ inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false
   if (!oq_hp_operation::initialized()) return 0;
   if (!id(oq_incident_manager).boot_resume_pending(hp, millis())) return 0;
   const auto safety = capture(hp1);
+#ifdef ESP_LOGI
   if (safety.cause) ESP_LOGI("openquatt.restart", "HP%u boot acquisition veto: %s", hp, safety.cause);
+#endif
   return id(oq_incident_manager)
       .update_boot_resume(hp, safety.abort, safety.ready, inputs_ready, allow_resume, millis());
 }
