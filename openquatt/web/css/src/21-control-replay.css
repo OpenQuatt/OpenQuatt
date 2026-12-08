@@ -354,6 +354,11 @@
   border-left-color: #d48913;
 }
 
+.oq-working-now--frost {
+  border-color: rgba(37, 99, 235, 0.24);
+  border-left-color: #3b82f6;
+}
+
 .oq-working-now--attention,
 .oq-working-now--fault {
   border-color: rgba(220, 38, 38, 0.24);
@@ -451,7 +456,8 @@
   color: #a32929;
 }
 
-.oq-working-pill--info {
+.oq-working-pill--info,
+.oq-working-entry--frost .oq-working-entry-status {
   border-color: rgba(37, 99, 235, 0.2);
   background: rgba(59, 130, 246, 0.1);
   color: #1f559f;
@@ -626,6 +632,10 @@
 
 .oq-working-entry--limited .oq-working-entry-rail::after {
   border-color: #d48913;
+}
+
+.oq-working-entry--frost .oq-working-entry-rail::after {
+  border-color: #3b82f6;
 }
 
 .oq-working-entry--attention .oq-working-entry-rail::after,
@@ -1231,6 +1241,10 @@
   background: #d48913;
 }
 
+.oq-working-chart-segment--frost {
+  background: #60a5fa;
+}
+
 .oq-working-chart-segment--assist {
   background: #b45309;
 }
@@ -1342,6 +1356,7 @@
 }
 
 .oq-overview-board:not(.oq-overview-board--light) .oq-working-pill--info,
+.oq-overview-board:not(.oq-overview-board--light) .oq-working-entry--frost .oq-working-entry-status,
 .oq-overview-board:not(.oq-overview-board--light) .oq-working-entry-title em {
   border-color: rgba(96, 165, 250, 0.28);
   background: rgba(59, 130, 246, 0.16);

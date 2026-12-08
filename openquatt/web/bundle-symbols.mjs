@@ -53,9 +53,9 @@ export const DYNAMIC_CSS_CLASS_FAMILIES = Object.freeze([
   ["oq-settings-mqtt-sensor-status--", ["disabled", "invalid", "valid"]],
   ["oq-settings-source-info--", ["circle", "error", "invalid", "valid"]],
   ["oq-webserver-log-entry--", ["debug", "error", "info", "plain", "verbose", "warning"]],
-  ["oq-working-chart-segment--", ["assist", "cooling", "defrost", "demand", "dewpoint", "limited", "running", "safe", "standby"]],
-  ["oq-working-entry--", ["aggregate", "attention", "fault", "limited", "normal", "span"]],
-  ["oq-working-now--", ["attention", "fault", "limited"]],
+  ["oq-working-chart-segment--", ["assist", "cooling", "defrost", "demand", "dewpoint", "frost", "limited", "running", "safe", "standby"]],
+  ["oq-working-entry--", ["aggregate", "attention", "fault", "frost", "limited", "normal", "span"]],
+  ["oq-working-now--", ["attention", "fault", "frost", "limited"]],
   ["oq-working-optimizer-option--", ["limited", "selected"]],
   ["oq-working-pill--", ["attention", "context", "fault", "info", "limited", "normal"]],
 ].map(([prefix, values]) => Object.freeze([prefix, Object.freeze(values)])));
