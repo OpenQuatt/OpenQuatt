@@ -199,6 +199,7 @@ export const WEB_BUNDLE_BUDGETS = [
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
   // Dynamic tariff form and quarter chart on dev 12a59674: 243,693 B raw, +773 B gzip.
   // Single heat pump readings beside the drawing, tab bar without vertical overflow, standalone learning cards
-  // and a blue frost-protection tone in the decision log: +512 B raw / +76 B gzip versus dev b6595b03 (Node 24.4.1).
-  { file: "css/openquatt-app.css", raw: 244_205, gzipBaselineCeiling: 48_750 },
+  // with their status notes in cards of their own, and a blue frost-protection tone in the decision log:
+  // +665 B raw / +142 B gzip versus dev b6595b03 (Node 24.4.1).
+  { file: "css/openquatt-app.css", raw: 244_358, gzipBaselineCeiling: 48_750 },
 ];

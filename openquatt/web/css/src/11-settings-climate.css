@@ -110,7 +110,10 @@
 
 .oq-house-learning-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .oq-house-learning-heading h3 { margin: 0; }
-.oq-house-learning-current { padding: 24px; border: 1px solid var(--oq-helper-line); border-radius: var(--oq-helper-radius-lg); background: var(--oq-settings-section-background); }
+/* Status notes beside the model cards (waiting, reset, errors, activity) get a card of their own. */
+[data-oq-house-learning-status] { display: grid; gap: 16px; }
+.oq-house-learning-current,
+[data-oq-house-learning-status] > :not(.oq-learning-models) { margin: 0; padding: 24px; border: 1px solid var(--oq-helper-line); border-radius: var(--oq-helper-radius-lg); background: var(--oq-settings-section-background); }
 .oq-house-learning-current-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
 .oq-house-learning-current-head > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .oq-house-learning-current-head h4 { margin: 0; color: var(--oq-helper-ink); font-size: 0.94rem; }

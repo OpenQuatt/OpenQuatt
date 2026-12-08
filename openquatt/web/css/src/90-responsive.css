@@ -448,7 +448,8 @@
   }
 
   .oq-settings-section,
-  .oq-house-learning-current {
+  .oq-house-learning-current,
+  [data-oq-house-learning-status] > :not(.oq-learning-models) {
     padding: 18px;
   }
 
