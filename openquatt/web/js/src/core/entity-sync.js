@@ -23,6 +23,7 @@ import { ENERGY_HISTORY_VIEW_KEYS, getSettingsStorageRefreshKeys, LEARNING_STORA
 import { refreshDecisionLogStorageMetadata, refreshEnergyHistoryData, refreshSettingsStorageState, refreshTrendHistoryData, refreshTrendHistoryMetadata, shouldRefreshSettingsStorageForCurrentSurface } from "./storage-history-controls.js";
 import { patchControlReplayDom, patchDiagnosisDom, patchEnergyDom, patchLearningDom, patchOverviewDom, patchResultsDom } from "./view-patch-controls.js";
 import { clearWebServerLogOutput, closeWebServerLogStream, resetWebServerLogRecoveryState } from "./webserver-log-controls.js";
+import { refreshCloudStatus, shouldRefreshCloudStatusForCurrentSurface } from "../features/cloud-actions.js";
 import { getMqttSensorsModalRenderSignature, refreshMqttStatus, shouldRefreshMqttStatusForCurrentSurface } from "../features/mqtt-actions.js";
 import { refreshApiSecurityStatus, refreshAuthStatus, shouldRefreshApiSecurityStatusForCurrentSurface, shouldRefreshAuthStatusForCurrentSurface } from "../features/security-actions.js";
 import { refreshOduEepromDumpStatuses, shouldRefreshOduEepromDumpSurface } from "../features/odu-eeprom-dump.js";
@@ -1523,6 +1524,9 @@ import { fetchWithTimeout } from "./browser-utils.js";
       const mqttChanged = shouldDeferSupplementary || !shouldRefreshMqttStatusForCurrentSurface()
         ? false
         : await refreshMqttStatus({ force: state.systemModal === "mqtt-sensors" });
+      const cloudChanged = shouldDeferSupplementary || !shouldRefreshCloudStatusForCurrentSurface()
+        ? false
+        : await refreshCloudStatus();
       if (!shouldDeferSupplementary && shouldRefreshOduEepromDumpSurface()) {
         await refreshOduEepromDumpStatuses();
       }
@@ -1602,7 +1606,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         }
         return;
       }
-      if (mqttChanged && state.appView === "settings") {
+      if ((mqttChanged || cloudChanged) && state.appView === "settings") {
         render();
         return;
       }

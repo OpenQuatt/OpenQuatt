@@ -20,6 +20,7 @@ import { renderSettingsChillSection } from "./chill.js";
 import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
 import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
 import { renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
+import { renderSettingsCloudSection } from "./cloud.js";
 import { renderSettingsMqttSection, renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } from "./integrations.js";
 import { renderSettingsPrivacySection, renderSettingsPrivacyUnavailable } from "./privacy.js";
 import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAccessSecuritySection } from "./security.js";
@@ -145,6 +146,7 @@ function syncFrequencyRangeControl(control) {
             ? [
                 renderSettingsOpenThermCicSection(),
                 renderSettingsMqttSection(),
+                renderSettingsCloudSection(),
                 renderSettingsSensorSelectionSection(),
               ]
             : [

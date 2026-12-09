@@ -318,7 +318,7 @@ Zie [Chill](../chill.md) voor de werking, de veiligheidsregels en wat je doet al
 
 ### Bronnen / integraties
 
-Zie [Bronnen en integraties](bronnen.md) voor sensorselectie, actieve bronnen en fallback.
+Zie [Bronnen en integraties](bronnen.md) voor sensorselectie, actieve bronnen en fallback. Hier staat ook de optionele **OpenQuatt Cloud**: aanzetten, en een koppelcode met QR-code tonen om de OpenQuatt-app te koppelen.
 
 ### Service
 

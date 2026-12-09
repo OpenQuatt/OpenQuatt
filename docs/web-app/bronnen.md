@@ -43,6 +43,7 @@ Hier beheer je de directe gegevensbronnen en integraties:
 - `CiC JSON-feed inlezen`: haalt gegevens uit de CiC op via je lokale netwerk; open `Adres aanpassen` onder deze schakelaar om het feed-adres in te stellen;
 - `MQTT inputbronnen`: configureer een broker voor externe MQTT-bronwaarden zoals dauwpunt, buiten- en kamerwaarden, het aanvoertarget en toestemmingssignalen, en zet ongebruikte topics uit;
 - `API inputbronnen`: lever dezelfde externe bronwaarden via lokale HTTP-endpoints aan;
+- `OpenQuatt Cloud`: zet de optionele cloudkoppeling voor de OpenQuatt-app aan of uit en toon een koppelcode met QR-code om de app te koppelen. Staat standaard uit; de regeling werkt altijd zonder cloud. Instellen kan alleen als je de web-app via het IP-adres of `openquatt.local` opent;
 - `Quatt-app via CiC`: geeft alleen buitenunitgegevens via de Modbusverbinding op M2 door aan de CiC, zodat de Quatt-app kan meekijken.
 
 ## CiC: kies de functie die je echt nodig hebt

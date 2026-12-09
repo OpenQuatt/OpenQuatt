@@ -92,6 +92,7 @@ export const state = {
   loginAuthStatusPollTimer: null,
   lastApiSecurityStatusRefreshAt: 0,
   lastMqttStatusRefreshAt: 0,
+  lastCloudStatusRefreshAt: 0,
   summary: "",
   stage: "",
   interfacePanelOpen: getStoredInterfacePanelOpen(),
