@@ -1,0 +1,22 @@
+# ==============================================================================
+# OpenQuatt - Cloud
+# ==============================================================================
+# Optional link to OpenQuatt Cloud for the mobile app (docs/development/cloud.md).
+# Off by default: nothing happens until it is switched on in the web app
+# (/openquatt/cloud/*). Uses its own NVS record and the shared HTTPS slot; it
+# never writes control state.
+# ==============================================================================
+
+external_components:
+  - source:
+      type: local
+      path: ${external_components_path}
+    components: [openquatt_cloud]
+
+openquatt_cloud:
+  id: oq_cloud
+  web_auth: oq_web_auth_store
+  clock: oq_time
+  pause_sensor: oq_runtime_polling_paused
+  firmware_version: "${project_version}"
+  hardware_profile: "${oq_hardware_profile}"

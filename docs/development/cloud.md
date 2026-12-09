@@ -1,6 +1,6 @@
 # OpenQuatt Cloud: ontwerp firmwarekant
 
-Status: **ontwerp, nog niet gebouwd**. Dit beschrijft hoe de controller de optionele OpenQuatt Cloud gebruikt. Het protocol zelf staat in de cloudrepo (`docs/protocol.md`, contract v1); dit document legt vast hoe de firmware dat invult, wat er in de firmware al is en wat er nog moet komen.
+Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten en de lokale endpoints (`components/openquatt_cloud`). Nog niet: web-app-sectie, MQTT, status, meldingen en historie. Dit beschrijft hoe de controller de optionele OpenQuatt Cloud gebruikt. Het protocol zelf staat in de cloudrepo (`docs/protocol.md`, contract v1); dit document legt vast hoe de firmware dat invult, wat er in de firmware al is en wat er nog moet komen.
 
 ## Uitgangspunten
 
@@ -53,11 +53,13 @@ Zonder web-authenticatie kan iedereen in het lokale netwerk een koppelcode opvra
 
 Via `web_server_base::add_handler` (dus achter web-auth als die aanstaat), met de bekende volgorde: authenticatie, beschikbaarheid (503), voor schrijfacties same-origin en CSRF, een lease tegen gelijktijdige verzoeken (429). Statuscodes 202/403/429/503 via `send_http_status()`.
 
+Schrijfacties en de koppelcode vragen bovendien dat de `Host`-header het IP-adres, een `.local`-naam of een naam zonder punt is (`host_header_allowed`). Een pagina van een ander domein die zijn DNS naar het adres van de controller laat wijzen (DNS rebinding), houdt zijn eigen domein in `Host` en komt daardoor niet bij de code, ook niet als web-authenticatie uitstaat. Wie de web-app via een eigen domeinnaam opent, krijgt de melding de controller via het IP-adres of `openquatt.local` te openen.
+
 | Route | Doel |
 |---|---|
-| `GET /openquatt/cloud/status` | `enabled`, `state` (`off`, `registering`, `connecting`, `connected`, `waiting`, `error`), reden, `registered`, `csrf_token`. Geen secret, geen koppelcode. |
+| `GET /openquatt/cloud/status` | `enabled`, `state` (`off`, `registering`, `registered`, `unregistering`), `error`, `switching`, `pair_pending`, `auth_enabled`, `host_allowed`, `csrf_token`. Geen secret, geen koppelcode. |
 | `POST /openquatt/cloud/save` | `enabled=0/1` |
-| `POST /openquatt/cloud/pair` | geeft `code` en `expires_in_s` |
+| `POST /openquatt/cloud/pair` | `fresh=0/1`; geeft `200` met `code` en `expires_in_s`, of `202` zolang de code nog opgehaald wordt (opnieuw posten), of `409` met een foutcode |
 
 ## Verbinding met de cloud
 

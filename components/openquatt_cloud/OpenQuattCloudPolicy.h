@@ -1,0 +1,711 @@
+#pragma once
+
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+// Header-only policy for the OpenQuatt Cloud client: persisted record layout, input validation,
+// HTTP request building and response parsing, and a bounded JSON reader. No ESPHome or IDF
+// dependencies, so host tests can include it.
+namespace esphome::openquatt_cloud::policy {
+
+constexpr size_t kDeviceIdLength = 36;  // Canonical UUID.
+constexpr size_t kSecretMin = 32;
+constexpr size_t kSecretMax = 64;
+constexpr size_t kHostMax = 64;
+constexpr size_t kPairCodeLength = 9;           // XXXX-XXXX.
+constexpr uint32_t kRecordMagic = 0x4F51434CU;  // "OQCL"
+constexpr uint16_t kRecordVersion = 1;
+// The cloud issues codes for ten minutes; the device stops offering one a little earlier.
+constexpr uint32_t kPairCodeLifetimeMs = 600000U;
+constexpr uint32_t kPairCodeMarginMs = 30000U;
+
+// Persisted in NVS namespace "oq_cloud". Fixed layout: changing it needs a new version.
+struct Record {
+  uint32_t magic;
+  uint16_t version;
+  uint8_t enabled;
+  uint8_t reserved0;
+  char device_id[40];
+  char secret[68];
+  char mqtt_host[68];
+  uint16_t mqtt_port;
+  uint16_t reserved1;
+};
+static_assert(sizeof(Record) == 188, "cloud record layout is persisted");
+
+// ---------------------------------------------------------------------------
+// Bounded text buffer
+// ---------------------------------------------------------------------------
+
+class Buffer {
+ public:
+  Buffer(char* data, size_t capacity) : data_(data), capacity_(capacity) {
+    if (capacity_ > 0) data_[0] = '\0';
+  }
+
+  void append(const char* text) { append(text, std::strlen(text)); }
+
+  void append(const char* text, size_t length) {
+    if (!ok_ || length >= capacity_ - length_) {
+      ok_ = false;
+      return;
+    }
+    std::memcpy(data_ + length_, text, length);
+    length_ += length;
+    data_[length_] = '\0';
+  }
+
+  void append_char(char value) { append(&value, 1); }
+
+  void fail() { ok_ = false; }
+
+  void appendf(const char* format, ...) __attribute__((format(printf, 2, 3))) {
+    if (!ok_) return;
+    va_list args;
+    va_start(args, format);
+    const int written = std::vsnprintf(data_ + length_, capacity_ - length_, format, args);
+    va_end(args);
+    if (written < 0 || static_cast<size_t>(written) >= capacity_ - length_) {
+      ok_ = false;
+      data_[length_] = '\0';
+      return;
+    }
+    length_ += static_cast<size_t>(written);
+  }
+
+  bool ok() const { return ok_; }
+  size_t length() const { return length_; }
+  const char* c_str() const { return data_; }
+
+ private:
+  char* data_;
+  size_t capacity_;
+  size_t length_{0};
+  bool ok_{true};
+};
+
+inline void append_json_string(Buffer& out, const char* value) {
+  out.append_char('"');
+  for (const char* cursor = value; *cursor != '\0'; ++cursor) {
+    const auto c = static_cast<unsigned char>(*cursor);
+    if (c == '"' || c == '\\') {
+      out.append_char('\\');
+      out.append_char(static_cast<char>(c));
+    } else if (c < 0x20) {
+      out.appendf("\\u%04x", c);
+    } else {
+      out.append_char(static_cast<char>(c));
+    }
+  }
+  out.append_char('"');
+}
+
+// ---------------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------------
+
+inline bool is_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+
+// The cloud only accepts its canonical, lower-case UUID form.
+inline bool valid_device_id(const char* value) {
+  if (std::strlen(value) != kDeviceIdLength) return false;
+  for (size_t index = 0; index < kDeviceIdLength; ++index) {
+    const char c = value[index];
+    if (index == 8 || index == 13 || index == 18 || index == 23) {
+      if (c != '-') return false;
+    } else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Printable ASCII without characters that would need escaping in JSON or Basic auth.
+inline bool valid_secret(const char* value) {
+  const size_t length = std::strlen(value);
+  if (length < kSecretMin || length > kSecretMax) return false;
+  for (size_t index = 0; index < length; ++index) {
+    const char c = value[index];
+    if (c <= ' ' || c > '~' || c == '"' || c == '\\' || c == ':') return false;
+  }
+  return true;
+}
+
+inline bool in_pair_alphabet(char c) {
+  return (c >= '2' && c <= '9') || (c >= 'A' && c <= 'Z' && c != 'I' && c != 'O');
+}
+
+inline bool valid_pair_code(const char* value) {
+  if (std::strlen(value) != kPairCodeLength || value[4] != '-') return false;
+  for (size_t index = 0; index < kPairCodeLength; ++index) {
+    if (index != 4 && !in_pair_alphabet(value[index])) return false;
+  }
+  return true;
+}
+
+inline bool valid_hostname(const char* value) {
+  const size_t length = std::strlen(value);
+  if (length == 0 || length > kHostMax || value[0] == '.' || value[0] == '-' || value[length - 1] == '.') return false;
+  for (size_t index = 0; index < length; ++index) {
+    const char c = value[index];
+    const bool allowed =
+        (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.';
+    if (!allowed) return false;
+  }
+  return true;
+}
+
+inline bool valid_record(const Record& record) {
+  if (record.magic != kRecordMagic || record.version != kRecordVersion) return false;
+  if (record.device_id[sizeof(record.device_id) - 1] != '\0' || record.secret[sizeof(record.secret) - 1] != '\0' ||
+      record.mqtt_host[sizeof(record.mqtt_host) - 1] != '\0') {
+    return false;
+  }
+  return record.enabled <= 1U && valid_device_id(record.device_id) && valid_secret(record.secret) &&
+         valid_hostname(record.mqtt_host) && record.mqtt_port != 0U;
+}
+
+// Local web requests that change cloud state must name the controller by IP address, an mDNS
+// name (*.local) or a single-label name. A browser page served from another domain that rebinds
+// its DNS to the controller's address keeps that domain in the Host header, so it cannot read a
+// pairing code or switch the cloud on, even while web authentication is off.
+inline bool host_header_allowed(const char* host, size_t length) {
+  if (length == 0 || length > 255) return false;
+  if (host[0] == '[') {
+    // IPv6 literal, optionally with a port.
+    const char* end = static_cast<const char*>(std::memchr(host, ']', length));
+    if (end == nullptr || end == host + 1) return false;
+    for (const char* cursor = host + 1; cursor < end; ++cursor) {
+      if (!is_hex(*cursor) && *cursor != ':' && *cursor != '.') return false;
+    }
+    const size_t rest = length - static_cast<size_t>(end - host) - 1;
+    if (rest == 0) return true;
+    if (end[1] != ':' || rest < 2) return false;
+    for (size_t index = 2; index <= rest; ++index) {
+      if (end[index] < '0' || end[index] > '9') return false;
+    }
+    return true;
+  }
+  size_t name_length = length;
+  const char* colon = static_cast<const char*>(std::memchr(host, ':', length));
+  if (colon != nullptr) {
+    name_length = static_cast<size_t>(colon - host);
+    if (name_length == 0 || name_length + 1 == length) return false;
+    for (const char* cursor = colon + 1; cursor < host + length; ++cursor) {
+      if (*cursor < '0' || *cursor > '9') return false;
+    }
+  }
+  bool digits_and_dots = true;
+  size_t dots = 0;
+  for (size_t index = 0; index < name_length; ++index) {
+    const char c = host[index];
+    const bool label = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
+    if (c == '.') {
+      ++dots;
+      if (index == 0 || index + 1 == name_length || host[index - 1] == '.') return false;
+    } else if (!label) {
+      return false;
+    }
+    if (c != '.' && (c < '0' || c > '9')) digits_and_dots = false;
+  }
+  if (digits_and_dots) return dots == 3;  // IPv4 literal.
+  if (dots == 0) return true;             // Single-label name, e.g. via the router's DNS.
+  constexpr const char kLocal[] = ".local";
+  constexpr size_t kLocalLength = sizeof(kLocal) - 1;
+  if (name_length <= kLocalLength) return false;
+  for (size_t index = 0; index < kLocalLength; ++index) {
+    char c = host[name_length - kLocalLength + index];
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c != kLocal[index]) return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// HTTP
+// ---------------------------------------------------------------------------
+
+inline void append_base64(Buffer& out, const uint8_t* data, size_t length) {
+  static constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  for (size_t index = 0; index < length; index += 3) {
+    const uint32_t a = data[index];
+    const uint32_t b = index + 1 < length ? data[index + 1] : 0U;
+    const uint32_t c = index + 2 < length ? data[index + 2] : 0U;
+    const uint32_t triple = (a << 16) | (b << 8) | c;
+    out.append_char(kAlphabet[(triple >> 18) & 0x3F]);
+    out.append_char(kAlphabet[(triple >> 12) & 0x3F]);
+    out.append_char(index + 1 < length ? kAlphabet[(triple >> 6) & 0x3F] : '=');
+    out.append_char(index + 2 < length ? kAlphabet[triple & 0x3F] : '=');
+  }
+}
+
+struct RequestTarget {
+  const char* method;
+  const char* path;
+};
+
+constexpr RequestTarget kRegister{"POST", "/api/v1/device/registration"};
+constexpr RequestTarget kUnregister{"DELETE", "/api/v1/device/registration"};
+constexpr RequestTarget kPairingCode{"POST", "/api/v1/device/pairing-code"};
+
+// One HTTP/1.1 request with Connection: close. With a device ID and secret it adds HTTP Basic
+// authentication; the caller wipes the buffer afterwards.
+inline bool build_request(Buffer& out, const RequestTarget& target, const char* host, const char* firmware_version,
+                          const char* body, const char* device_id = nullptr, const char* secret = nullptr) {
+  out.appendf("%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: OpenQuatt/%s\r\nAccept: application/json\r\n", target.method,
+              target.path, host, firmware_version);
+  if (device_id != nullptr && secret != nullptr) {
+    char credentials[kDeviceIdLength + 1 + kSecretMax + 1];
+    const int length = std::snprintf(credentials, sizeof(credentials), "%s:%s", device_id, secret);
+    out.append("Authorization: Basic ");
+    if (length > 0 && static_cast<size_t>(length) < sizeof(credentials)) {
+      append_base64(out, reinterpret_cast<const uint8_t*>(credentials), static_cast<size_t>(length));
+    } else {
+      out.fail();
+    }
+    // Wipe through a volatile pointer so the compiler keeps the stores.
+    volatile char* wipe = credentials;
+    for (size_t index = 0; index < sizeof(credentials); ++index) wipe[index] = 0;
+    out.append("\r\n");
+  }
+  const size_t body_length = body != nullptr ? std::strlen(body) : 0;
+  if (body_length > 0) out.append("Content-Type: application/json\r\n");
+  out.appendf("Content-Length: %u\r\nConnection: close\r\n\r\n", static_cast<unsigned>(body_length));
+  if (body_length > 0) out.append(body, body_length);
+  return out.ok();
+}
+
+// The body of a JSON response, after headers and any chunked transfer encoding.
+struct HttpResponse {
+  int status{0};
+  const char* body{nullptr};
+  size_t body_length{0};
+};
+
+inline bool header_name_is(const char* line, size_t length, const char* name) {
+  const size_t name_length = std::strlen(name);
+  if (length <= name_length || line[name_length] != ':') return false;
+  for (size_t index = 0; index < name_length; ++index) {
+    char c = line[index];
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c != name[index]) return false;
+  }
+  return true;
+}
+
+inline bool header_value_contains(const char* line, size_t length, const char* needle) {
+  const size_t needle_length = std::strlen(needle);
+  for (size_t start = 0; start + needle_length <= length; ++start) {
+    bool match = true;
+    for (size_t index = 0; index < needle_length && match; ++index) {
+      char c = line[start + index];
+      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+      match = c == needle[index];
+    }
+    if (match) return true;
+  }
+  return false;
+}
+
+// True once `data` holds a whole response: headers plus Content-Length bytes, or the last
+// chunk of a chunked body. Without either, only the server closing the connection ends it.
+inline bool response_complete(const char* data, size_t length) {
+  size_t header_end = 0;
+  for (size_t index = 0; index + 3 < length; ++index) {
+    if (data[index] == '\r' && data[index + 1] == '\n' && data[index + 2] == '\r' && data[index + 3] == '\n') {
+      header_end = index + 4;
+      break;
+    }
+  }
+  if (header_end == 0) return false;
+  size_t cursor = 0;
+  while (cursor + 1 < header_end && !(data[cursor] == '\r' && data[cursor + 1] == '\n')) ++cursor;
+  cursor += 2;
+  while (cursor + 2 < header_end) {
+    size_t end = cursor;
+    while (end + 1 < header_end && !(data[end] == '\r' && data[end + 1] == '\n')) ++end;
+    const char* line = data + cursor;
+    const size_t line_length = end - cursor;
+    if (header_name_is(line, line_length, "transfer-encoding") && header_value_contains(line, line_length, "chunked")) {
+      return length - header_end >= 5 && std::memcmp(data + length - 5, "0\r\n\r\n", 5) == 0 &&
+             (length - header_end == 5 || data[length - 6] == '\n');
+    }
+    if (header_name_is(line, line_length, "content-length")) {
+      size_t value = 0;
+      for (size_t index = 15; index < line_length; ++index) {
+        const char c = line[index];
+        if (c >= '0' && c <= '9') value = value * 10 + static_cast<size_t>(c - '0');
+        if (value > 1000000U) return false;
+      }
+      return length - header_end >= value;
+    }
+    cursor = end + 2;
+  }
+  // 204 and 304 never carry a body.
+  return length >= 12 && (std::memcmp(data + 9, "204", 3) == 0 || std::memcmp(data + 9, "304", 3) == 0);
+}
+
+// Parses a complete response held in `data` (read until the server closed the connection).
+// Chunked bodies are decoded in place. Returns false for anything malformed or truncated.
+inline bool parse_response(char* data, size_t length, HttpResponse& response) {
+  response = HttpResponse{};
+  if (length < 12 || std::memcmp(data, "HTTP/1.", 7) != 0 || data[8] != ' ') return false;
+  int status = 0;
+  for (size_t index = 9; index < 12; ++index) {
+    if (data[index] < '0' || data[index] > '9') return false;
+    status = status * 10 + (data[index] - '0');
+  }
+  bool chunked = false;
+  bool has_length = false;
+  size_t content_length = 0;
+  size_t cursor = 0;
+  // Skip the status line.
+  while (cursor + 1 < length && !(data[cursor] == '\r' && data[cursor + 1] == '\n')) ++cursor;
+  if (cursor + 1 >= length) return false;
+  cursor += 2;
+  for (;;) {
+    size_t end = cursor;
+    while (end + 1 < length && !(data[end] == '\r' && data[end + 1] == '\n')) ++end;
+    if (end + 1 >= length) return false;  // Headers never finished.
+    if (end == cursor) {
+      cursor += 2;
+      break;
+    }
+    const char* line = data + cursor;
+    const size_t line_length = end - cursor;
+    if (header_name_is(line, line_length, "transfer-encoding") && header_value_contains(line, line_length, "chunked")) {
+      chunked = true;
+    } else if (header_name_is(line, line_length, "content-length")) {
+      size_t value = 0;
+      bool digits = false;
+      for (size_t index = 15; index < line_length; ++index) {
+        const char c = line[index];
+        if (c == ' ' || c == '\t') continue;
+        if (c < '0' || c > '9' || value > 1000000U) return false;
+        value = value * 10 + static_cast<size_t>(c - '0');
+        digits = true;
+      }
+      if (!digits) return false;
+      has_length = true;
+      content_length = value;
+    }
+    cursor = end + 2;
+  }
+  char* body = data + cursor;
+  size_t available = length - cursor;
+  if (chunked) {
+    size_t read = 0;
+    size_t written = 0;
+    for (;;) {
+      size_t size = 0;
+      bool digits = false;
+      while (read < available && is_hex(body[read])) {
+        const char c = body[read++];
+        const size_t digit = c <= '9' ? static_cast<size_t>(c - '0') : static_cast<size_t>((c | 0x20) - 'a' + 10);
+        if (size > 0xFFFFFU) return false;
+        size = size * 16 + digit;
+        digits = true;
+      }
+      if (!digits) return false;
+      while (read + 1 < available && !(body[read] == '\r' && body[read + 1] == '\n')) ++read;  // Extensions.
+      if (read + 1 >= available) return false;
+      read += 2;
+      if (size == 0) break;
+      if (size > available - read || available - read - size < 2) return false;
+      std::memmove(body + written, body + read, size);
+      written += size;
+      read += size;
+      if (body[read] != '\r' || body[read + 1] != '\n') return false;
+      read += 2;
+    }
+    available = written;
+  } else if (has_length) {
+    if (content_length > available) return false;
+    available = content_length;
+  }
+  response.status = status;
+  response.body = body;
+  response.body_length = available;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Bounded JSON reader
+// ---------------------------------------------------------------------------
+
+struct JsonValue {
+  enum class Type : uint8_t { NONE, STRING, NUMBER, LITERAL, OBJECT, ARRAY };
+  Type type{Type::NONE};
+  const char* start{nullptr};  // Strings: without quotes, escapes kept.
+  size_t length{0};
+};
+
+class JsonReader {
+ public:
+  JsonReader(const char* data, size_t length) : data_(data), length_(length) {}
+
+  // Finds a value by a dotted object path such as "mqtt.host". Arrays are skipped.
+  bool find(const char* path, JsonValue& out) {
+    pos_ = 0;
+    path_ = path;
+    found_ = false;
+    out_ = &out;
+    std::memset(path_depth_ok_, 0, sizeof(path_depth_ok_));
+    skip_ws_();
+    if (!value_(0, path_matches_root_())) return false;
+    skip_ws_();
+    return pos_ == length_ && found_;
+  }
+
+ private:
+  static constexpr int kMaxDepth = 8;
+
+  bool path_matches_root_() const { return path_[0] == '\0'; }
+
+  void skip_ws_() {
+    while (pos_ < length_ && (data_[pos_] == ' ' || data_[pos_] == '\t' || data_[pos_] == '\r' || data_[pos_] == '\n'))
+      ++pos_;
+  }
+
+  // Parses one value. `target` is true when this value sits at the requested path.
+  bool value_(int depth, bool target) {
+    if (depth > kMaxDepth || pos_ >= length_) return false;
+    const size_t start = pos_;
+    const char c = data_[pos_];
+    JsonValue value;
+    if (c == '{') {
+      if (!object_(depth)) return false;
+      value.type = JsonValue::Type::OBJECT;
+    } else if (c == '[') {
+      if (!array_(depth)) return false;
+      value.type = JsonValue::Type::ARRAY;
+    } else if (c == '"') {
+      size_t string_start = 0;
+      size_t string_length = 0;
+      if (!string_(string_start, string_length)) return false;
+      value.type = JsonValue::Type::STRING;
+      value.start = data_ + string_start;
+      value.length = string_length;
+    } else if (c == '-' || (c >= '0' && c <= '9')) {
+      while (pos_ < length_ && (data_[pos_] == '-' || data_[pos_] == '+' || data_[pos_] == '.' || data_[pos_] == 'e' ||
+                                data_[pos_] == 'E' || (data_[pos_] >= '0' && data_[pos_] <= '9')))
+        ++pos_;
+      value.type = JsonValue::Type::NUMBER;
+    } else if (literal_("true") || literal_("false") || literal_("null")) {
+      value.type = JsonValue::Type::LITERAL;
+    } else {
+      return false;
+    }
+    if (value.type != JsonValue::Type::STRING) {
+      value.start = data_ + start;
+      value.length = pos_ - start;
+    }
+    if (target && !found_) {
+      *out_ = value;
+      found_ = true;
+    }
+    return true;
+  }
+
+  bool literal_(const char* word) {
+    const size_t length = std::strlen(word);
+    if (length_ - pos_ < length || std::memcmp(data_ + pos_, word, length) != 0) return false;
+    pos_ += length;
+    return true;
+  }
+
+  bool string_(size_t& start, size_t& length) {
+    ++pos_;  // Opening quote.
+    start = pos_;
+    while (pos_ < length_) {
+      const char c = data_[pos_];
+      if (c == '"') {
+        length = pos_ - start;
+        ++pos_;
+        return true;
+      }
+      if (static_cast<unsigned char>(c) < 0x20) return false;
+      if (c == '\\') {
+        if (pos_ + 1 >= length_) return false;
+        pos_ += 2;
+        continue;
+      }
+      ++pos_;
+    }
+    return false;
+  }
+
+  // The path segment this object's members are compared with, or null when off the path.
+  bool object_(int depth) {
+    ++pos_;  // '{'
+    skip_ws_();
+    if (pos_ < length_ && data_[pos_] == '}') {
+      ++pos_;
+      return true;
+    }
+    const char* segment = segment_for_depth_(depth);
+    for (;;) {
+      skip_ws_();
+      if (pos_ >= length_ || data_[pos_] != '"') return false;
+      size_t key_start = 0;
+      size_t key_length = 0;
+      if (!string_(key_start, key_length)) return false;
+      skip_ws_();
+      if (pos_ >= length_ || data_[pos_] != ':') return false;
+      ++pos_;
+      skip_ws_();
+      bool on_path = false;
+      bool target = false;
+      if (segment != nullptr) {
+        const size_t segment_length = segment_length_(segment);
+        on_path = key_length == segment_length && std::memcmp(data_ + key_start, segment, key_length) == 0;
+        target = on_path && segment[segment_length] == '\0';
+      }
+      if (on_path && !target) path_depth_ok_[depth + 1] = true;
+      if (!value_(depth + 1, target)) return false;
+      path_depth_ok_[depth + 1] = false;
+      skip_ws_();
+      if (pos_ >= length_) return false;
+      if (data_[pos_] == ',') {
+        ++pos_;
+        continue;
+      }
+      if (data_[pos_] == '}') {
+        ++pos_;
+        return true;
+      }
+      return false;
+    }
+  }
+
+  bool array_(int depth) {
+    ++pos_;  // '['
+    skip_ws_();
+    if (pos_ < length_ && data_[pos_] == ']') {
+      ++pos_;
+      return true;
+    }
+    for (;;) {
+      skip_ws_();
+      if (!value_(depth + 1, false)) return false;
+      skip_ws_();
+      if (pos_ >= length_) return false;
+      if (data_[pos_] == ',') {
+        ++pos_;
+        continue;
+      }
+      if (data_[pos_] == ']') {
+        ++pos_;
+        return true;
+      }
+      return false;
+    }
+  }
+
+  // Segment `depth` of the dotted path, valid only while every parent object was on the path.
+  const char* segment_for_depth_(int depth) const {
+    if (depth > 0 && !path_depth_ok_[depth]) return nullptr;
+    const char* segment = path_;
+    for (int index = 0; index < depth; ++index) {
+      const char* dot = std::strchr(segment, '.');
+      if (dot == nullptr) return nullptr;
+      segment = dot + 1;
+    }
+    return segment;
+  }
+
+  static size_t segment_length_(const char* segment) {
+    const char* dot = std::strchr(segment, '.');
+    return dot == nullptr ? std::strlen(segment) : static_cast<size_t>(dot - segment);
+  }
+
+  const char* data_;
+  size_t length_;
+  size_t pos_{0};
+  const char* path_{""};
+  bool found_{false};
+  JsonValue* out_{nullptr};
+  bool path_depth_ok_[kMaxDepth + 2]{};
+};
+
+// Copies a JSON string value without escapes. Returns false for escapes, empty or too long
+// values: every string this client reads is plain ASCII.
+inline bool copy_plain_string(const JsonValue& value, char* out, size_t size) {
+  if (value.type != JsonValue::Type::STRING || value.length == 0 || value.length >= size) return false;
+  for (size_t index = 0; index < value.length; ++index) {
+    if (value.start[index] == '\\') return false;
+  }
+  std::memcpy(out, value.start, value.length);
+  out[value.length] = '\0';
+  return true;
+}
+
+inline bool read_port(const JsonValue& value, uint16_t& port) {
+  if (value.type != JsonValue::Type::NUMBER || value.length == 0 || value.length > 5) return false;
+  uint32_t result = 0;
+  for (size_t index = 0; index < value.length; ++index) {
+    const char c = value.start[index];
+    if (c < '0' || c > '9') return false;
+    result = result * 10 + static_cast<uint32_t>(c - '0');
+  }
+  if (result == 0 || result > 65535U) return false;
+  port = static_cast<uint16_t>(result);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Cloud responses
+// ---------------------------------------------------------------------------
+
+struct Registration {
+  char device_id[40];
+  char secret[68];
+  char mqtt_host[68];
+  uint16_t mqtt_port;
+  char pairing_code[12];
+};
+
+// POST /api/v1/device/registration → 201 with credentials, broker and a first pairing code.
+inline bool parse_registration(const char* body, size_t length, Registration& out) {
+  std::memset(&out, 0, sizeof(out));
+  JsonReader reader(body, length);
+  JsonValue value;
+  bool ok = reader.find("device_id", value) && copy_plain_string(value, out.device_id, sizeof(out.device_id)) &&
+            valid_device_id(out.device_id) && reader.find("secret", value) &&
+            copy_plain_string(value, out.secret, sizeof(out.secret)) && valid_secret(out.secret) &&
+            reader.find("mqtt.host", value) && copy_plain_string(value, out.mqtt_host, sizeof(out.mqtt_host)) &&
+            valid_hostname(out.mqtt_host) && reader.find("mqtt.port", value) && read_port(value, out.mqtt_port);
+  // The first code is optional: a new one can always be requested.
+  if (ok && reader.find("pairing_code.code", value) &&
+      !(copy_plain_string(value, out.pairing_code, sizeof(out.pairing_code)) && valid_pair_code(out.pairing_code))) {
+    out.pairing_code[0] = '\0';
+  }
+  if (!ok) {
+    volatile char* wipe = reinterpret_cast<char*>(&out);
+    for (size_t index = 0; index < sizeof(out); ++index) wipe[index] = 0;
+  }
+  return ok;
+}
+
+// POST /api/v1/device/pairing-code → 201 {"code": "...", "expires_at": "..."}.
+inline bool parse_pairing_code(const char* body, size_t length, char* code, size_t size) {
+  JsonReader reader(body, length);
+  JsonValue value;
+  if (!reader.find("code", value) || !copy_plain_string(value, code, size) || !valid_pair_code(code)) {
+    if (size > 0) code[0] = '\0';
+    return false;
+  }
+  return true;
+}
+
+// Seconds a code is still offered; zero once it is too close to expiry to type it in.
+inline uint32_t pair_code_remaining_s(uint32_t issued_ms, uint32_t now_ms) {
+  const uint32_t age = now_ms - issued_ms;
+  constexpr uint32_t usable = kPairCodeLifetimeMs - kPairCodeMarginMs;
+  return age >= usable ? 0U : (usable - age) / 1000U;
+}
+
+}  // namespace esphome::openquatt_cloud::policy
