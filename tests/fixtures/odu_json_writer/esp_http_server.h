@@ -1,0 +1,37 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstring>
+#include <sys/types.h>
+
+using esp_err_t = int;
+constexpr esp_err_t ESP_OK = 0;
+constexpr esp_err_t ESP_FAIL = -1;
+
+struct httpd_req_t {
+  std::array<char, 8192> body{};
+  std::size_t size{0};
+  std::array<std::size_t, 64> chunk_sizes{};
+  std::size_t chunk_count{0};
+  int fail_chunk_at{0};
+  int chunk_calls{0};
+  int terminators{0};
+};
+
+inline esp_err_t httpd_resp_send_chunk(httpd_req_t* req, const char* data, ssize_t length) {
+  ++req->chunk_calls;
+  if (req->fail_chunk_at == req->chunk_calls) return ESP_FAIL;
+  if (data == nullptr) {
+    ++req->terminators;
+    return ESP_OK;
+  }
+  if (length < 0 || req->chunk_count == req->chunk_sizes.size() ||
+      req->size + static_cast<std::size_t>(length) > req->body.size()) {
+    return ESP_FAIL;
+  }
+  std::memcpy(req->body.data() + req->size, data, static_cast<std::size_t>(length));
+  req->size += static_cast<std::size_t>(length);
+  req->chunk_sizes[req->chunk_count++] = static_cast<std::size_t>(length);
+  return ESP_OK;
+}
