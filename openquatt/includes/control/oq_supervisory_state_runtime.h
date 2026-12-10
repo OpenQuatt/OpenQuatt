@@ -96,6 +96,8 @@ class Runtime {
  public:
   uint8_t heating_gate_reason() const { return this->heating_gate_reason_; }
   bool preserve_boot_pump() const { return preserve_boot_pump_; }
+  bool boot_pump_was_held() const { return boot_pump_was_held_; }
+  void clear_boot_pump_hold() { boot_pump_was_held_ = false; }
   bool compressor_postflow_active() const { return this->compressor_postflow_active_; }
   uint8_t power_house_low_load_hold_hp() const { return this->power_house_low_load_hold_hp_; }
   // The heat pump(s) may heat for external heating support only: the house request itself
@@ -1486,7 +1488,11 @@ class Runtime {
                            sticky_active || (in_cm0 ? circulation_hp_active : any_hp_active_guard);
       // Leave both pump registers untouched in standby or pending postflow.
       // Compressor commands and frost/service paths keep their normal owners.
-      if (preserve_boot_pump_ && (in_cm0 || desired == 1)) return;
+      if (preserve_boot_pump_ && (in_cm0 || desired == 1)) {
+        boot_pump_was_held_ = true;
+        return;
+      }
+      if (desired != 1 || !compressor_postflow_active_) clear_boot_pump_hold();
       set_select_option(id(hp1_set_pump_mode), pump_on ? "On" : "Off");
 #if OQ_TOPOLOGY_DUO
       set_select_option(id(hp2_set_pump_mode), pump_on ? "On" : "Off");
@@ -1516,6 +1522,7 @@ class Runtime {
   const bool software_restart_{esp_reset_reason() == ESP_RST_SW};
   oq_supervisory_state::BootCirculationGuard boot_circulation_;
   bool preserve_boot_pump_{false};
+  bool boot_pump_was_held_{false};
   bool compressor_postflow_active_{false};
   oq_supervisory_state::CompressorPostflowGuard hp1_postflow_guard_;
 #if OQ_TOPOLOGY_DUO

@@ -279,6 +279,52 @@ void test_flow_mismatch_hold_is_rollover_safe() {
   assert(update_mismatch(state, inputs));
 }
 
+void test_boot_postflow_starts_from_proven_circulation() {
+  constexpr int last_good_pwm = 440;
+  constexpr int live_pwm = 300;
+  constexpr float minimum = 400;
+  PostflowSample sample{};
+  sample.route = 5;
+  sample.pumps = 3;
+  sample.confirmed_pwm = live_pwm;
+  sample.flow.observe(850, 1000, true);
+
+  assert(compute_start_pwm(false, 400, last_good_pwm, false, 0) == last_good_pwm);
+  assert(boot_postflow_pwm(sample, minimum) == live_pwm);
+  State pi{};
+  pi.startup_hold = 2;
+  assert(update_pi(pi, {sample.flow.value, 850, boot_postflow_pwm(sample, minimum), 0.03f, 0.0008f, 10}).pwm ==
+         live_pwm);
+  PostflowRecovery postflow{};
+  assert(postflow.update(sample, minimum) == 0);
+
+  sample.flow.observe(399, 2000, true);
+  assert(boot_postflow_pwm(sample, minimum) == 0);
+  assert(!can_wait_for_boot_postflow_pwm(sample, minimum, 2100));
+  assert(postflow.update(sample, minimum) == kMinimumIpwm);
+
+  sample.flow.invalidate();
+  assert(boot_postflow_pwm(sample, minimum) == 0);
+  assert(!can_wait_for_boot_postflow_pwm(sample, minimum, 3100));
+  assert(postflow.update(sample, minimum) == kMinimumIpwm);
+
+  sample.flow.observe(900, 3000, true);
+  sample.invalid = true;
+  assert(boot_postflow_pwm(sample, minimum) == 0);
+  assert(postflow.update(sample, minimum) == kMinimumIpwm);
+
+  sample.invalid = false;
+  for (const int unusable_pwm : {0, 1000}) {
+    sample.confirmed_pwm = unusable_pwm;
+    assert(boot_postflow_pwm(sample, minimum) == 0);
+    assert(can_wait_for_boot_postflow_pwm(sample, minimum, 44999));
+    assert(!can_wait_for_boot_postflow_pwm(sample, minimum, 45000));
+  }
+
+  sample.invalid = true;
+  assert(!can_wait_for_boot_postflow_pwm(sample, minimum, 40000));
+}
+
 void test_postflow_recovery() {
   for (uint8_t pumps : {1, 2, 3}) {
     PostflowSample sample{};
@@ -360,6 +406,7 @@ int main() {
   test_normal_cooling_and_manual_flow_setpoint_selection();
   test_flow_mismatch_hold_hysteresis_and_pump_gate();
   test_flow_mismatch_hold_is_rollover_safe();
+  test_boot_postflow_starts_from_proven_circulation();
   test_postflow_recovery();
   test_postflow_release_uses_effective_target_for_excess_flow();
   test_execution_mode_labels_are_stable();

@@ -9,6 +9,7 @@
 #include "oq_flow_control_logic.h"
 #include "oq_flow_delta_t_runtime.h"
 #include "oq_sensor_source_runtime.h"
+#include "oq_supervisory_state_runtime.h"
 #include "../service/oq_service_logic.h"
 #include "../service/tasks/oq_manual_hp_logic.h"
 
@@ -101,13 +102,16 @@ class Runtime {
     }
     const bool postflow = cm_code == 1 && config.compressor_postflow_active;
     if (!postflow) postflow_recovery_ = {};
+    auto& supervisory = oq_supervisory_state_runtime::runtime();
+    const bool held_boot_postflow = postflow && supervisory.boot_pump_was_held();
+    const bool boot_postflow_start = held_boot_postflow && !want_manual;
     const bool cm100_idle = cm_code == 100 && task_code == oq_commissioning::TASK_NONE;
     const bool flow_idle = cm_code == 0 || cm100_idle;
     const bool cm100_task_started =
         cm_code == 100 && task_code != oq_commissioning::TASK_NONE &&
         (last_cm_code_ != 100 || last_task_code_ == oq_commissioning::TASK_NONE || last_task_code_ != task_code);
 
-    if ((was_flow_idle_ && !flow_idle) || cm100_task_started) {
+    if (!boot_postflow_start && ((was_flow_idle_ && !flow_idle) || cm100_task_started)) {
       auto_after_frost_ = false;
       start_auto_(config, cm100_task_started ? "CM100-task" : "idle->*");
     }
@@ -162,7 +166,7 @@ class Runtime {
       return;
     }
 
-    if (was_manual_ && !want_manual) start_auto_(config, "MANUAL->AUTO");
+    if (was_manual_ && !want_manual && !boot_postflow_start) start_auto_(config, "MANUAL->AUTO");
     was_manual_ = want_manual;
 
     const bool manual_flow_pi =
@@ -187,18 +191,31 @@ class Runtime {
         }
       }
     }
-    int pwm = oq_flow_control::clamp_ipwm((int)id(oq_flow_last_pwm));
     oq_flow_control::PostflowSample circulation{};
     int postflow_limit = 0;
     bool postflow_released = false;
     if (postflow) {
-      circulation = oq_sensor_source::runtime().postflow_sample(oq_sources::monotonic_ms());
+      const uint64_t now = oq_sources::monotonic_ms();
+      circulation = oq_sensor_source::runtime().postflow_sample(now);
       circulation.invalid |= id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active);
+      const bool need_live_pwm = boot_postflow_start && !boot_pump.pwm;
+      const int live_pwm = need_live_pwm ? oq_flow_control::boot_postflow_pwm(circulation, config.minimum_flow_lph) : 0;
+      if (need_live_pwm && !live_pwm) {
+        if (!postflow_recovery_.limit &&
+            oq_flow_control::can_wait_for_boot_postflow_pwm(circulation, config.minimum_flow_lph, now)) {
+          publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
+          return;
+        }
+        // Without live proof of the retained command, use the existing safe fallback.
+        circulation.invalid = true;
+      }
       const int old_limit = postflow_recovery_.limit;
       postflow_limit = postflow_recovery_.update(circulation, config.minimum_flow_lph, !want_manual);
       postflow_released = old_limit && !postflow_limit;
-      if (postflow_released) pwm = circulation.confirmed_pwm;
+      if (held_boot_postflow) supervisory.clear_boot_pump_hold();
+      if (live_pwm) start_auto_(config, "boot postflow", live_pwm);
     }
+    int pwm = postflow_released ? circulation.confirmed_pwm : oq_flow_control::clamp_ipwm((int)id(oq_flow_last_pwm));
     oq_flow_control::ExecutionMode mode = oq_flow_control::ExecutionMode::AUTO;
 
     if (want_manual && !manual_flow_pi && !hp_water_calibration_pi && !frost) {
