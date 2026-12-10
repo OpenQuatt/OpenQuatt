@@ -14,6 +14,7 @@ class EntityJsonScratchRuntimeTest(unittest.TestCase):
     def test_fit_overflow_and_allocation_failure_boundaries(self):
         cpp = CPP.read_text()
         writer = cpp[cpp.index("// Match JsonBuilder::serialize()") : cpp.index("struct RequestedEntity")]
+        requested = cpp[cpp.index("struct RequestedEntity") : cpp.index("struct EntityPayload")]
         parser = cpp[cpp.index("bool parse_entity_line(") : cpp.index("class OpenQuattEntitiesRequestHandler")]
         method = cpp[cpp.index("void OpenQuattEntities::write_entities(") : cpp.rindex("}  // namespace openquatt_entities")]
         source = r"""
@@ -23,6 +24,7 @@ class EntityJsonScratchRuntimeTest(unittest.TestCase):
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 using ssize_t = long;
 constexpr int ESP_OK = 0;
@@ -55,7 +57,7 @@ class JsonBuilder {
  }
 };
 }
-struct RequestedEntity {std::string key,domain,name;};
+""" + requested + r"""
 struct Payload {std::string value;};
 Payload small{R"({"value":1})"};
 Payload fit{std::string("{\"value\":\"")+std::string(5107,'a')+"\"}"};
@@ -74,8 +76,8 @@ class OpenQuattEntities {
  void write_entities(httpd_req_t*,const std::string&,const std::string&)const;
 };
 """ + writer + parser + method + r"""
-void run(const char* label,const std::string& entities) {
- httpd_req_t r; OpenQuattEntities c; c.write_entities(&r,"all",entities);
+void run(const char* label,const std::string& entities,const char* detail="all") {
+ httpd_req_t r; OpenQuattEntities c; c.write_entities(&r,detail,entities);
  assert(live_buffers==0);
  std::cout<<label<<'\t'<<r.status<<'\t'<<r.chunks<<'\t'<<r.ended<<'\t'<<r.body<<'\n';
 }
@@ -85,6 +87,9 @@ int main() {
  run("equal","equal\tsensor\tequal");
  run("large","large\tsensor\tlarge");
  run("mixed","bad\"\\key\tsensor\tlarge\nsmall\tsensor\tsmall\nabsent\tsensor\tabsent\nlast\tsensor\tequal");
+ run("rows","\nmalformed\n\tsensor\tsmall\nno_domain\t\tsmall\nno_name\tsensor\t\n"
+            "repeat\tsensor\tsmall\nrepeat\tsensor\tsmall\nmiss\tsensor\tsmall\textra\n"
+            "miss\tsensor\tabsent\nnaïef\tsensor\tsmall\n", "state");
  fail_json=true; run("json_fail","small\tsensor\tsmall"); fail_json=false;
  fail_writer=true; run("writer_fail","small\tsensor\tsmall"); fail_writer=false;
  run("retry","small\tsensor\tsmall");
@@ -99,10 +104,12 @@ int main() {
             result = run_process([str(binary)], check=True, text=True, capture_output=True,
                                  timeout=RUN_TIMEOUT_SECONDS)
         rows = {}
+        raw_bodies = {}
         for line in result.stdout.splitlines():
             name, status, chunks, ended, body = line.split("\t", 4)
             rows[name] = (status, int(chunks), ended, json.loads(body))
-        self.assertEqual(set(rows), {"fit", "equal", "large", "mixed", "json_fail", "writer_fail", "retry"})
+            raw_bodies[name] = body
+        self.assertEqual(set(rows), {"fit", "equal", "large", "mixed", "rows", "json_fail", "writer_fail", "retry"})
         self.assertEqual(len(rows["fit"][3]["entities"]["fit"]["value"]), 5107)
         for name in ["equal", "large"]:
             self.assertEqual(rows[name][3]["entities"], {})
@@ -111,6 +118,11 @@ int main() {
         self.assertEqual(mixed["entities"], {"small": {"value": 1}})
         self.assertEqual(mixed["missing"], ["absent"])
         self.assertEqual(mixed["errors"], ['bad"\\key', "last"])
+        self.assertEqual(
+            raw_bodies["rows"],
+            '{"ok":true,"detail":"state","entities":{"repeat":{"value":1},"repeat":{"value":1},'
+            '"naïef":{"value":1}},"missing":["miss","miss"],"errors":[]}',
+        )
         for name in ["json_fail", "writer_fail"]:
             status, chunks, ended, body = rows[name]
             self.assertEqual(status, "503 Service Unavailable")
