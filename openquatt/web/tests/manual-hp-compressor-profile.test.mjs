@@ -8,6 +8,7 @@ globalThis.window = {
   localStorage: { getItem: () => null },
 };
 
+const { COMMISSIONING_STATE_KEYS } = await import("../js/src/core/config.js");
 const { state } = await import("../js/src/core/state.js");
 const { getManualHpActualValue, getManualHpMaximumLevel } = await import("../js/src/settings/service.js");
 
@@ -46,13 +47,10 @@ test("CM100 geeft F20 alleen vrij voor een bevestigd uitgebreid V2-profiel", () 
 });
 
 test("service hydrateert zowel de selectie als de gedetecteerde profielen", async () => {
-  const [configSource, syncSource] = await Promise.all([
-    readFile(new URL("../js/src/core/config.js", import.meta.url), "utf8"),
-    readFile(new URL("../js/src/core/entity-sync.js", import.meta.url), "utf8"),
-  ]);
+  const syncSource = await readFile(new URL("../js/src/core/entity-sync.js", import.meta.url), "utf8");
 
-  assert.match(configSource, /COMMISSIONING_STATE_KEYS[\s\S]*"hp1CompressorLevelProfile"/);
-  assert.match(configSource, /COMMISSIONING_STATE_KEYS[\s\S]*"hp2CompressorLevelProfile"/);
+  assert.ok(COMMISSIONING_STATE_KEYS.includes("hp1CompressorLevelProfile"));
+  assert.ok(COMMISSIONING_STATE_KEYS.includes("hp2CompressorLevelProfile"));
   assert.match(syncSource, /service: \[[\s\S]*"hpGeneration"/);
 });
 
