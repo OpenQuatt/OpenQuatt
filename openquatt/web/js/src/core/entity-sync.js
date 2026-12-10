@@ -16,7 +16,7 @@ import { getIncidentMonitoringFailureUpdate, getIncidentMonitoringSuccessUpdate,
 import { ODU_FIRMWARE_KEYS, ODU_GENERATION_DETECT_KEYS, ODU_GENERATION_KEYS, ODU_GENERATION_VARIANT_KEYS } from "./odu-generation.js";
 import { beginDeviceReconnect, clearDeviceReconnect, isRestartRefreshActive, markDeviceReconnectRecovered, reconcileOtaEvidence, reconcileRestartEvidence } from "./device-reconnect.js";
 import { getSettingsRenderSignature } from "./render-signatures.js";
-import { isSystemSettingsGroupActive } from "./surface-state.js";
+import { isAccessSettingsGroupActive, isSystemSettingsGroupActive } from "./surface-state.js";
 import { getHeaderRenderSignature, patchHeaderDom } from "./header-render-controls.js";
 import { patchSettingsDom } from "./settings-render-controls.js";
 import { ENERGY_HISTORY_VIEW_KEYS, getSettingsStorageRefreshKeys, LEARNING_STORAGE_KEYS, SETTINGS_STORAGE_KEYS, TREND_HISTORY_VIEW_KEYS } from "./storage-history-keys.js";
@@ -133,11 +133,11 @@ import { fetchWithTimeout } from "./browser-utils.js";
         await refreshEnergyHistoryData({ force: true });
       }
       await refreshAuthStatus({ force: true });
+      if (isAccessSettingsGroupActive()) {
+        await refreshApiSecurityStatus({ force: true });
+      }
       if (isSystemSettingsGroupActive()) {
-        await Promise.all([
-          refreshApiSecurityStatus({ force: true }),
-          refreshSettingsStorageState({ forceTrendHistory: true, forceEnergyHistory: true }),
-        ]);
+        await refreshSettingsStorageState({ forceTrendHistory: true, forceEnergyHistory: true });
       }
     } finally {
       if (state.mounted && !state.nativeOpen) {
@@ -1591,7 +1591,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         render();
         return;
       }
-      if (authChanged && (state.systemModal === "login" || isSystemSettingsGroupActive())) {
+      if (authChanged && (state.systemModal === "login" || isAccessSettingsGroupActive())) {
         render();
         return;
       }

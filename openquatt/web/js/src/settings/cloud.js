@@ -48,36 +48,34 @@ function renderPairPanel(status) {
   const code = state.cloudPairCode;
   if (!code) {
     return `
-      <section class="oq-settings-cloud-panel">
-        <div class="oq-settings-field-head"><h3>${escapeHtml(t("cloud.pairTitle"))}</h3></div>
-        <p class="oq-settings-cloud-copy">${escapeHtml(t("cloud.pairCopy"))}</p>
-        ${renderNote(state.cloudPairError, "error")}
-        <div class="oq-settings-cloud-actions">
-          <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="cloud-pair-show"${state.cloudPairBusy || !status.hostAllowed ? " disabled" : ""}>
-            ${escapeHtml(state.cloudPairBusy ? t("cloud.pairLoading") : t("cloud.pairShow"))}
-          </button>
+      <div class="oq-settings-flat-row">
+        <div>
+          <p class="oq-settings-quickstart-status-label">${escapeHtml(t("cloud.pairTitle"))}</p>
+          <p class="oq-settings-quickstart-status-copy">${escapeHtml(t("cloud.pairCopy"))}</p>
+          ${renderNote(state.cloudPairError, "error")}
         </div>
-      </section>
+        <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="cloud-pair-show"${state.cloudPairBusy || !status.hostAllowed ? " disabled" : ""}>
+          ${escapeHtml(state.cloudPairBusy ? t("cloud.pairLoading") : t("cloud.pairShow"))}
+        </button>
+      </div>
     `;
   }
   const remaining = state.cloudPairExpiresAt - Date.now();
   return `
-    <section class="oq-settings-cloud-panel oq-settings-cloud-panel--pair">
-      <div class="oq-settings-field-head"><h3>${escapeHtml(t("cloud.pairTitle"))}</h3></div>
-      <div class="oq-settings-cloud-pair">
-        <div class="oq-settings-cloud-qr">${renderQrCodeSvg(cloudPairLink(code), t("cloud.pairQrLabel", { code }))}</div>
-        <div class="oq-settings-cloud-pair-copy">
-          <p class="oq-settings-cloud-copy">${escapeHtml(t("cloud.pairScan"))}</p>
-          <p class="oq-settings-cloud-code" aria-label="${escapeHtml(t("cloud.pairCodeLabel"))}">${escapeHtml(code)}</p>
-          <p class="oq-settings-cloud-countdown" data-oq-cloud-countdown aria-live="off">${escapeHtml(t("cloud.pairValidFor", { time: formatCloudCountdown(remaining) }))}</p>
-          ${renderNote(state.cloudPairError, "error")}
-          <div class="oq-settings-cloud-actions">
-            <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="cloud-pair-new"${state.cloudPairBusy ? " disabled" : ""}>${escapeHtml(t("cloud.pairNew"))}</button>
-            <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="cloud-pair-hide">${escapeHtml(t("cloud.pairHide"))}</button>
-          </div>
+    <div class="oq-settings-flat-row oq-settings-cloud-pair">
+      <div class="oq-settings-cloud-qr">${renderQrCodeSvg(cloudPairLink(code), t("cloud.pairQrLabel", { code }))}</div>
+      <div class="oq-settings-cloud-pair-copy">
+        <p class="oq-settings-quickstart-status-label">${escapeHtml(t("cloud.pairTitle"))}</p>
+        <p class="oq-settings-quickstart-status-copy">${escapeHtml(t("cloud.pairScan"))}</p>
+        <p class="oq-settings-cloud-code" aria-label="${escapeHtml(t("cloud.pairCodeLabel"))}">${escapeHtml(code)}</p>
+        <p class="oq-settings-cloud-countdown" data-oq-cloud-countdown aria-live="off">${escapeHtml(t("cloud.pairValidFor", { time: formatCloudCountdown(remaining) }))}</p>
+        ${renderNote(state.cloudPairError, "error")}
+        <div class="oq-settings-cloud-actions">
+          <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="cloud-pair-new"${state.cloudPairBusy ? " disabled" : ""}>${escapeHtml(t("cloud.pairNew"))}</button>
+          <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="cloud-pair-hide">${escapeHtml(t("cloud.pairHide"))}</button>
         </div>
       </div>
-    </section>
+    </div>
   `;
 }
 
@@ -89,27 +87,25 @@ export function renderSettingsCloudSection() {
   const body = !status
     ? `<p class="oq-settings-cloud-copy">${escapeHtml(state.cloudLoadError || t("cloud.detailLoading"))}</p>`
     : `
-      <div class="oq-settings-cloud-shell">
-        <section class="oq-settings-cloud-panel">
-          <div class="oq-settings-quickstart-status-row">
-            <div>
-              <p class="oq-settings-quickstart-status-label">${escapeHtml(t("cloud.statusLabel"))}</p>
-              <strong class="oq-settings-quickstart-status-value">${escapeHtml(getCloudStateLabel(status))}</strong>
-              <p class="oq-settings-quickstart-status-copy">${escapeHtml(getCloudStateDetail(status))}</p>
-            </div>
-            ${renderSwitchActions(status)}
+      <div class="oq-settings-flat-list">
+        <div class="oq-settings-flat-row">
+          <div>
+            <p class="oq-settings-quickstart-status-label">${escapeHtml(t("cloud.statusLabel"))}</p>
+            <strong class="oq-settings-quickstart-status-value">${escapeHtml(getCloudStateLabel(status))}</strong>
+            <p class="oq-settings-quickstart-status-copy">${escapeHtml(getCloudStateDetail(status))}</p>
+            ${renderNote(state.cloudError, "error")}
+            ${status.hostAllowed ? "" : renderNote(t("cloud.hostNotAllowed"), "warning")}
+            ${status.authEnabled ? "" : renderNote(t("cloud.authAdvice"), "warning")}
+            ${renderNote(state.cloudLoadError, "error")}
           </div>
-          ${renderNote(state.cloudError, "error")}
-          ${status.hostAllowed ? "" : renderNote(t("cloud.hostNotAllowed"), "warning")}
-          ${status.authEnabled ? "" : renderNote(t("cloud.authAdvice"), "warning")}
-          ${renderNote(state.cloudLoadError, "error")}
-        </section>
+          ${renderSwitchActions(status)}
+        </div>
         ${renderPairPanel(status)}
-        <p class="oq-settings-cloud-privacy">
-          ${escapeHtml(t("cloud.privacy"))}
-          <a href="${CLOUD_PRIVACY_URL}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("cloud.privacyLink"))}</a>
-        </p>
       </div>
+      <p class="oq-settings-cloud-privacy">
+        ${escapeHtml(t("cloud.privacy"))}
+        <a href="${CLOUD_PRIVACY_URL}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("cloud.privacyLink"))}</a>
+      </p>
     `;
   return renderSettingsSection(t("cloud.group"), t("cloud.title"), t("cloud.copy"), body);
 }

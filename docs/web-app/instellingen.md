@@ -12,8 +12,9 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 | Koelvenster, koelvraag of dauwpuntbeveiliging | [Koelen](#koelen) |
 | Een Quatt Chill koppelen en instellen | [Chill](#chill) |
 | Sensoren en externe invoer | [Bronnen / integraties](#bronnen-integraties) |
+| Web-login, Home Assistant-beveiliging of de OpenQuatt Cloud | [Toegang & Cloud](#toegang-cloud) |
 | Ontluchten, testen, kalibreren of buitenunitinstellingen | [Service](#service) |
-| Updates, opslag of toegang | [Systeem](#systeem) |
+| Updates of opslag | [Systeem](#systeem) |
 | Een backup maken of terugzetten | [Backup](#backup) |
 | Terugzien welke instellingen zijn gewijzigd | [Wijzigingen](#wijzigingen) |
 | Kiezen welke gegevens je vrijwillig deelt | [Gegevens delen](#gegevens-delen) |
@@ -318,7 +319,21 @@ Zie [Chill](../chill.md) voor de werking, de veiligheidsregels en wat je doet al
 
 ### Bronnen / integraties
 
-Zie [Bronnen en integraties](bronnen.md) voor sensorselectie, actieve bronnen en fallback. Hier staat ook de optionele **OpenQuatt Cloud**: aanzetten, en een koppelcode met QR-code tonen om de OpenQuatt-app te koppelen.
+Zie [Bronnen en integraties](bronnen.md) voor sensorselectie, actieve bronnen en fallback.
+
+### Toegang & Cloud
+
+#### Toegang en beveiliging
+
+Onder **Instellingen → Toegang & Cloud → Toegang & Beveiliging** beheer je de gebruikersnaam en het wachtwoord van de OpenQuatt-webinterface en controleer je de beveiliging van de ESPHome-verbinding met Home Assistant.
+
+Home Assistant stelt de API-encryptie bij de eerste koppeling automatisch in; je hoeft geen sleutel te kopiëren. Volg [OpenQuatt koppelen aan Home Assistant](../dashboard/koppelen.md) voor de koppelprocedure.
+
+Ben je het wachtwoord vergeten of werkt de bestaande Home Assistant-koppeling niet meer door een onbekende sleutel? Gebruik [Herstelpagina gebruiken](herstel.md). Voor authenticatie van eigen HTTP-clients zie [API inputbronnen](../api-input.md#authenticatie).
+
+#### OpenQuatt Cloud
+
+Met de optionele **OpenQuatt Cloud** volg je je warmtepomp in de OpenQuatt-app en op [cloud.openquatt.nl](https://cloud.openquatt.nl), ook als je niet thuis bent. De cloud staat standaard uit en de regeling werkt altijd zonder cloud. Zet hem hier aan en toon een koppelcode, als tekst en als QR-code, om de controller aan je account te koppelen. Instellen kan alleen als je de web-app via het IP-adres of `openquatt.local` opent. De cloud bewaart alleen de laatste status en open meldingen; de historie blijft op je controller.
 
 ### Service
 
@@ -377,16 +392,6 @@ De taak `Temperatuursensoren kalibreren` bepaalt naast de relatieve offsets van 
 Onder `Installatiebewaking` zie je per warmtepomp actieve en herstellende incidenten, wat daarvan het effect op de regeling is en hoe OpenQuatt erop reageert. Herstelde gelatchte incidenten blijven zichtbaar totdat je de melding als gezien markeert. Als een storing volgens de warmtepomp een echte uit- en inschakeling van de buitenunit vereist, verschijnt een aparte knop waarmee je na uitvoering bevestigt dat de powercycle werkelijk is uitgevoerd. Het paneel toont daarnaast compressorstarts, hydraulische aandachtspunten en verbindingsstatussen. De alarmgrenzen voor compressorstarts zijn uitklapbaar en bedoeld voor incidentele aanpassing.
 
 ### Systeem
-
-#### Toegang en beveiliging
-
-Onder **Instellingen → Systeem → Toegang & Beveiliging** beheer je de gebruikersnaam en het wachtwoord van de OpenQuatt-webinterface en controleer je de beveiliging van de ESPHome-verbinding met Home Assistant.
-
-Home Assistant stelt de API-encryptie bij de eerste koppeling automatisch in; je hoeft geen sleutel te kopiëren. Volg [OpenQuatt koppelen aan Home Assistant](../dashboard/koppelen.md) voor de koppelprocedure.
-
-Ben je het wachtwoord vergeten of werkt de bestaande Home Assistant-koppeling niet meer door een onbekende sleutel? Gebruik [Herstelpagina gebruiken](herstel.md). Voor authenticatie van eigen HTTP-clients zie [API inputbronnen](../api-input.md#authenticatie).
-
-#### Overig systeembeheer
 
 Zie [Updates en backups](onderhoud.md) voor systeembeheer en gegevensopslag, en [Herstelpagina gebruiken](herstel.md) voor toegang en herstel.
 

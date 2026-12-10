@@ -151,7 +151,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // OpenQuatt Cloud section (status, pairing code, own QR encoder, both catalogues):
     // +18,913 B raw / +6,361 B gzip versus dev b9810543 (Node 24.4.1), inside the regular relative gzip limit.
     // Cloud "connected" state, its copy and two more error keys (Node 24.4.1); 40 B raw headroom.
-    raw: 1_684_622,
+    // Settings group "Toegang & Cloud" with access and cloud in flat rows: +21 B raw (Node 24.4.1); 40 B raw headroom.
+    raw: 1_684_683,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -205,5 +206,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // with their status notes in cards of their own, and a blue frost-protection tone in the decision log:
   // +665 B raw / +142 B gzip versus dev b6595b03 (Node 24.4.1).
   // OpenQuatt Cloud section and its QR code: +1,102 B CSS raw / +141 B gzip versus dev b9810543 (Node 24.4.1).
-  { file: "css/openquatt-app.css", raw: 245_460, gzipBaselineCeiling: 48_750 },
+  // Flat rows instead of cards in cards for access and cloud: +73 B raw (Node 24.4.1); 40 B raw headroom.
+  { file: "css/openquatt-app.css", raw: 245_573, gzipBaselineCeiling: 48_750 },
 ];

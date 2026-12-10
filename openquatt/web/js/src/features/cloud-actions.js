@@ -3,7 +3,7 @@ import { updateCloudState } from "../core/feature-state.js";
 import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
 import { shouldRefreshSupplementaryStatus } from "../core/supplementary-refresh.js";
-import { isIntegrationsSettingsGroupActive } from "../core/surface-state.js";
+import { isAccessSettingsGroupActive } from "../core/surface-state.js";
 import { t } from "../i18n/index.js";
 import {
   formatCloudCountdown,
@@ -19,7 +19,7 @@ const PAIR_POLL_MS = 1500;
 const PAIR_POLL_LIMIT = 20;
 
 export function shouldRefreshCloudStatusForCurrentSurface() {
-  return isIntegrationsSettingsGroupActive();
+  return isAccessSettingsGroupActive();
 }
 
 export async function refreshCloudStatus(options = {}) {

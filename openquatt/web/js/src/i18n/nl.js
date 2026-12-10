@@ -812,6 +812,7 @@ export default {
     cooling: "Koelen",
     chill: "Chill",
     integrations: "Bronnen / integraties",
+    access: "Toegang & Cloud",
     service: "Service",
     system: "Systeem",
     backup: "Backup",

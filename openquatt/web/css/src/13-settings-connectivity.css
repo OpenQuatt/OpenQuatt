@@ -717,15 +717,6 @@
   background: rgba(66, 32, 14, 0.62);
 }
 
-.oq-settings-access-security-shell {
-  display: grid;
-  gap: 12px;
-}
-
-.oq-settings-access-security-shell .oq-settings-quickstart-status-row {
-  align-items: flex-start;
-}
-
 .oq-settings-api-security-shell {
   display: grid;
   gap: 14px;
@@ -778,20 +769,34 @@
   }
 }
 
-/* OpenQuatt Cloud */
-.oq-settings-cloud-shell {
+/* Rows straight on the section card, a thin line between them: no cards inside the card. */
+.oq-settings-flat-list {
   display: grid;
-  gap: 14px;
 }
 
-.oq-settings-cloud-panel {
-  display: grid;
-  gap: 12px;
-  padding: 16px 18px;
-  border-radius: var(--oq-helper-radius-lg);
-  border: 1px solid var(--oq-helper-line);
-  background: var(--oq-theme-surface-aedd, linear-gradient(180deg, rgba(255, 247, 237, 0.7), rgba(255, 255, 255, 0.96)));
+.oq-settings-flat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--oq-helper-line);
 }
+
+.oq-settings-flat-row:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.oq-settings-flat-row:last-child {
+  padding-bottom: 2px;
+}
+
+.oq-settings-flat-row > div:first-child {
+  min-width: 0;
+}
+
+/* OpenQuatt Cloud */
 
 .oq-settings-cloud-copy,
 .oq-settings-cloud-privacy {
@@ -801,12 +806,16 @@
   line-height: 1.5;
 }
 
+.oq-settings-flat-list + .oq-settings-cloud-privacy {
+  margin-top: 14px;
+}
+
 .oq-settings-cloud-privacy a {
   color: var(--oq-helper-accent);
 }
 
 .oq-settings-cloud-note {
-  margin: 0;
+  margin: 8px 0 0;
   color: var(--oq-helper-soft);
   font-size: 0.86rem;
   line-height: 1.5;
@@ -840,10 +849,9 @@
   line-height: 1.45;
 }
 
-.oq-settings-cloud-pair {
-  display: flex;
+.oq-settings-flat-row.oq-settings-cloud-pair {
   flex-wrap: wrap;
-  align-items: center;
+  justify-content: flex-start;
   gap: 18px;
 }
 

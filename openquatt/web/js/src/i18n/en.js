@@ -811,6 +811,7 @@ export default {
     cooling: "Cooling",
     chill: "Chill",
     integrations: "Sources / integrations",
+    access: "Access & Cloud",
     service: "Service",
     system: "System",
     backup: "Backup",

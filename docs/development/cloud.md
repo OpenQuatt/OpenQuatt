@@ -18,7 +18,7 @@ Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten, de lokale e
 | `openquatt/packages/60_ui_runtime.yaml` | aanpassen | package opnemen |
 | `OpenQuattIncidentManager` | kleine uitbreiding | luisteraar voor start/einde van een incident met key en ernst |
 | `OpenQuattEnergyHistory`, `OpenQuattTrends` | kleine uitbreiding | publieke leesfuncties voor de historie |
-| web-app: `features/cloud*.js`, `features/qr-code.js` | nieuw | sectie onder Instellingen › Integraties |
+| web-app: `features/cloud*.js`, `features/qr-code.js` | nieuw | sectie onder Instellingen › Toegang & Cloud |
 
 Sjabloon is de e-mailfunctie (`feature/mail-meldingen`): eigen NVS-namespace, geen Home Assistant-entiteiten, eigen endpoints met authenticatie, same-origin en CSRF, een worker voor netwerkwerk, de gedeelde HTTPS-slot en pauze bij OTA. Voor TLS volgt de component de telemetrieclients (`crt_bundle_attach`, diagnose zonder credentials).
 
@@ -144,7 +144,7 @@ Gemeten op Q Duo: minimaal ~40 KB vrij intern sinds de start, grootste blok ~32 
 
 ## Web-app
 
-Sectie **OpenQuatt Cloud** onder Instellingen › Integraties (na MQTT), volgens het patroon van de MQTT- en e-mailsectie:
+Sectie **OpenQuatt Cloud** onder Instellingen › Toegang & Cloud (na Toegang & Beveiliging), als platte rijen in de sectiekaart, zonder kaarten in de kaart:
 
 - schakelaar met uitleg wat er gedeeld wordt en een link naar de privacyverklaring;
 - statusregel (uit, registreren, verbonden, geen verbinding met reden);
