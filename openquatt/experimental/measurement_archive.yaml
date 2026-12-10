@@ -14,7 +14,7 @@ openquatt_measurement_archive:
     entity_category: config
   status:
     name: "Meetarchief"
-    entity_category: diagnostic
+    internal: true
 
 esphome:
   on_boot:
