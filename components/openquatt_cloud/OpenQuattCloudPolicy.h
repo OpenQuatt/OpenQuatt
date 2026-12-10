@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 // Header-only policy for the OpenQuatt Cloud client: persisted record layout, input validation,
 // HTTP request building and response parsing, and a bounded JSON reader. No ESPHome or IDF
@@ -878,21 +879,242 @@ inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
   out.append(R"(],"incidents_active":null})");
 }
 
-// The check-in body: the state when given, plus answers to requests this client cannot serve.
+// ---------------------------------------------------------------------------
+// History (req type "history")
+// ---------------------------------------------------------------------------
+
+enum class RequestKind : uint8_t { UNSUPPORTED, HISTORY_DAY, HISTORY_WEEK };
+
+constexpr size_t kHistoryPowerMax = 96;          // Day: 15 min blocks; week: 84 blocks of 2 h.
+constexpr size_t kHistoryEnergyMax = 24;         // Day: hours; week: 7 days.
+constexpr size_t kHistoryCopMax = 28;            // Day: hours; week: 6 h blocks.
+constexpr size_t kHistoryHoursMax = 7 * 24 + 2;  // Six full days, today and a DST hour.
+constexpr uint32_t kCopMinInputWh = 10;
+
+// The answer to one history request, built on the main loop. The controller decides the blocks
+// in its own time zone; the cloud only adds totals. Hours are kept per UTC hour first, so a
+// value read twice (persisted and live) counts once.
+struct HistorySnapshot {
+  bool week;
+  int64_t from;
+  int64_t to;
+  uint32_t first_date_key;  // Oldest local date (YYYYMMDD) in the window, for the energy reader.
+  int64_t power_start;
+  uint32_t power_step;
+  uint16_t power_count;
+  int64_t energy_start;
+  uint32_t energy_step;
+  uint16_t energy_count;
+  int64_t cop_start;
+  uint32_t cop_step;
+  uint16_t cop_count;
+  int64_t hours_start;
+  uint16_t hours_count;
+  float power_el[kHistoryPowerMax];  // Filled by the trends reader; NaN for a block without samples.
+  float power_th[kHistoryPowerMax];
+  uint32_t hour_el_wh[kHistoryHoursMax];
+  uint32_t hour_cooling_input_wh[kHistoryHoursMax];
+  uint32_t hour_heat_wh[kHistoryHoursMax];
+  uint32_t hour_boiler_wh[kHistoryHoursMax];
+  bool hour_known[kHistoryHoursMax];
+  float energy_el[kHistoryEnergyMax];  // kWh.
+  float energy_th[kHistoryEnergyMax];
+  float energy_boiler[kHistoryEnergyMax];
+  float cop[kHistoryCopMax];  // NaN without enough input.
+};
+
+inline uint32_t local_date_key(int64_t at) {
+  const time_t when = static_cast<time_t>(at);
+  struct tm local{};
+  localtime_r(&when, &local);
+  return static_cast<uint32_t>(local.tm_year + 1900) * 10000U + static_cast<uint32_t>(local.tm_mon + 1) * 100U +
+         static_cast<uint32_t>(local.tm_mday);
+}
+
+// Day: the last 23 full hours plus the current one. Week: six full days plus today, from local
+// midnight. Dutch offsets are whole hours, so UTC hours are local hours.
+inline void begin_history(HistorySnapshot& history, bool week, int64_t now) {
+  std::memset(&history, 0, sizeof(history));
+  history.week = week;
+  history.to = now;
+  if (!week) {
+    const int64_t first_hour = now - now % 3600 - 23 * 3600;
+    history.from = first_hour;
+    history.power_start = first_hour;
+    history.power_step = 900;
+    history.power_count = 96;
+    history.energy_start = first_hour;
+    history.energy_step = 3600;
+    history.energy_count = 24;
+    history.cop_start = first_hour;
+    history.cop_step = 3600;
+    history.cop_count = 24;
+    history.hours_start = first_hour;
+    history.hours_count = 24;
+  } else {
+    const time_t when = static_cast<time_t>(now);
+    struct tm local{};
+    localtime_r(&when, &local);
+    local.tm_mday -= 6;
+    local.tm_hour = 0;
+    local.tm_min = 0;
+    local.tm_sec = 0;
+    local.tm_isdst = -1;
+    const int64_t midnight = static_cast<int64_t>(mktime(&local));
+    history.from = midnight;
+    history.power_start = midnight;
+    history.power_step = 7200;
+    history.power_count = 84;
+    history.energy_start = midnight;
+    history.energy_step = 86400;
+    history.energy_count = 7;
+    history.cop_start = midnight;
+    history.cop_step = 21600;
+    history.cop_count = 28;
+    history.hours_start = midnight;
+    const int64_t hours = (now - midnight) / 3600 + 1;
+    history.hours_count = static_cast<uint16_t>(hours < 1                                        ? 1
+                                                : hours > static_cast<int64_t>(kHistoryHoursMax) ? kHistoryHoursMax
+                                                                                                 : hours);
+  }
+  history.first_date_key = local_date_key(history.from);
+  for (size_t index = 0; index < kHistoryPowerMax; ++index) {
+    history.power_el[index] = NAN;
+    history.power_th[index] = NAN;
+  }
+}
+
+// One hour of energy, keyed by local date and hour. A later call for the same hour replaces it.
+// In the autumn the repeated local hour holds both hours and lands on one of them.
+inline void add_history_hour(HistorySnapshot& history, uint32_t date_key, uint8_t hour, uint32_t electrical_wh,
+                             uint32_t cooling_input_wh, uint32_t heat_wh, uint32_t boiler_wh) {
+  if (hour > 23U || date_key < history.first_date_key) return;
+  struct tm local{};
+  local.tm_year = static_cast<int>(date_key / 10000U) - 1900;
+  local.tm_mon = static_cast<int>((date_key / 100U) % 100U) - 1;
+  local.tm_mday = static_cast<int>(date_key % 100U);
+  local.tm_hour = hour;
+  local.tm_isdst = -1;
+  const int64_t at = static_cast<int64_t>(mktime(&local));
+  if (at < history.hours_start) return;
+  const int64_t index = (at - history.hours_start) / 3600;
+  if (index >= history.hours_count) return;
+  history.hour_el_wh[index] = electrical_wh;
+  history.hour_cooling_input_wh[index] = cooling_input_wh;
+  history.hour_heat_wh[index] = heat_wh;
+  history.hour_boiler_wh[index] = boiler_wh;
+  history.hour_known[index] = true;
+}
+
+// Sums the hours into energy blocks (hours or local days) and COP blocks (hours or 6 h).
+// COP is heat over the electricity for heating, like the web app.
+inline void finish_history(HistorySnapshot& history) {
+  uint32_t cop_heat[kHistoryCopMax] = {};
+  uint32_t cop_input[kHistoryCopMax] = {};
+  uint32_t day_key = history.first_date_key;
+  size_t day = 0;
+  for (size_t index = 0; index < history.hours_count; ++index) {
+    size_t energy_block = index;
+    size_t cop_block = index;
+    if (history.week) {
+      const uint32_t key = local_date_key(history.hours_start + static_cast<int64_t>(index) * 3600);
+      if (key != day_key) {
+        day_key = key;
+        ++day;
+      }
+      energy_block = day;
+      cop_block = index / 6;
+    }
+    if (!history.hour_known[index] || energy_block >= history.energy_count || cop_block >= history.cop_count) continue;
+    history.energy_el[energy_block] += static_cast<float>(history.hour_el_wh[index]) / 1000.0F;
+    history.energy_th[energy_block] += static_cast<float>(history.hour_heat_wh[index]) / 1000.0F;
+    history.energy_boiler[energy_block] += static_cast<float>(history.hour_boiler_wh[index]) / 1000.0F;
+    const uint32_t electrical = history.hour_el_wh[index];
+    const uint32_t cooling = history.hour_cooling_input_wh[index];
+    cop_heat[cop_block] += history.hour_heat_wh[index];
+    cop_input[cop_block] += electrical > cooling ? electrical - cooling : 0U;
+  }
+  for (size_t index = 0; index < history.cop_count; ++index) {
+    history.cop[index] = cop_input[index] >= kCopMinInputWh
+                             ? static_cast<float>(cop_heat[index]) / static_cast<float>(cop_input[index])
+                             : NAN;
+  }
+}
+
+inline void append_series(Buffer& out, const float* values, size_t count, int decimals, bool nullable) {
+  out.append_char('[');
+  for (size_t index = 0; index < count; ++index) {
+    if (index > 0) out.append_char(',');
+    const float value = values[index];
+    if (!std::isfinite(value)) {
+      out.append(nullable ? "null" : "0");
+    } else {
+      append_number(out, value < 0.0F ? 0.0F : value, decimals);
+    }
+  }
+  out.append_char(']');
+}
+
+// {"v":1,"id":...,"status":"ok","data":{range, from, to, power, energy, cop}} in the protocol's
+// compact form: every series has a start and a step in seconds.
+inline void append_history_response(Buffer& out, const char* id, const HistorySnapshot& history) {
+  out.append(R"({"v":1,"id":)");
+  append_json_string(out, id);
+  out.appendf(R"(,"status":"ok","data":{"range":"%s","from":%lld,"to":%lld,)", history.week ? "week" : "day",
+              static_cast<long long>(history.from), static_cast<long long>(history.to));
+  out.appendf(R"("power":{"start":%lld,"step":%u,"el":)", static_cast<long long>(history.power_start),
+              static_cast<unsigned>(history.power_step));
+  append_series(out, history.power_el, history.power_count, 0, true);
+  out.append(R"(,"th":)");
+  append_series(out, history.power_th, history.power_count, 0, true);
+  out.appendf(R"(},"energy":{"start":%lld,"step":%u,"el":)", static_cast<long long>(history.energy_start),
+              static_cast<unsigned>(history.energy_step));
+  append_series(out, history.energy_el, history.energy_count, 3, false);
+  out.append(R"(,"th":)");
+  append_series(out, history.energy_th, history.energy_count, 3, false);
+  out.append(R"(,"boiler":)");
+  append_series(out, history.energy_boiler, history.energy_count, 3, false);
+  out.appendf(R"(},"cop":{"start":%lld,"step":%u,"values":)", static_cast<long long>(history.cop_start),
+              static_cast<unsigned>(history.cop_step));
+  append_series(out, history.cop, history.cop_count, 2, true);
+  out.append("}}}");
+}
+
+// One answer in a check-in. A history answer uses `history` when given, else reports an error.
+struct Answer {
+  const char* id;
+  RequestKind kind;
+};
+
+inline void append_error_response(Buffer& out, const char* id, const char* reason) {
+  out.append(R"({"v":1,"id":)");
+  append_json_string(out, id);
+  out.append(R"(,"status":"error","reason":)");
+  append_json_string(out, reason);
+  out.append_char('}');
+}
+
+// The check-in body: the state when given, plus answers.
 inline bool build_check_in_body(Buffer& out, const char* firmware_version, const StateSnapshot* state, int64_t ts,
-                                const char (*unsupported)[40], size_t unsupported_count) {
+                                const Answer* answers, size_t answer_count, const HistorySnapshot* history) {
   out.append(R"({"v":1,"fw":)");
   append_json_string(out, firmware_version);
   if (state != nullptr) {
     out.append(R"(,"state":)");
     append_state(out, *state, ts);
   }
-  if (unsupported_count > 0) {
+  if (answer_count > 0) {
     out.append(R"(,"responses":[)");
-    for (size_t index = 0; index < unsupported_count && index < kAnswersPerCheckIn; ++index) {
-      out.append(index == 0 ? R"({"v":1,"id":)" : R"(,{"v":1,"id":)");
-      append_json_string(out, unsupported[index]);
-      out.append(R"(,"status":"error","reason":"unsupported"})");
+    for (size_t index = 0; index < answer_count && index < kAnswersPerCheckIn; ++index) {
+      if (index > 0) out.append_char(',');
+      const Answer& answer = answers[index];
+      if (answer.kind == RequestKind::UNSUPPORTED) {
+        append_error_response(out, answer.id, "unsupported");
+      } else if (history != nullptr && history->week == (answer.kind == RequestKind::HISTORY_WEEK)) {
+        append_history_response(out, answer.id, *history);
+      } else {
+        append_error_response(out, answer.id, "history_unavailable");
+      }
     }
     out.append_char(']');
   }
@@ -900,11 +1122,16 @@ inline bool build_check_in_body(Buffer& out, const char* firmware_version, const
   return out.ok();
 }
 
+struct ReplyRequest {
+  char id[40];
+  RequestKind kind;
+};
+
 struct CheckInReply {
   uint16_t next_check_in_s{kCheckInDefaultS};
   char new_secret[68]{};  // Empty when the reply carries no rotate_secret.
-  char unsupported[kMaxAnswers][40]{};
-  uint8_t unsupported_count{0};
+  ReplyRequest requests[kMaxAnswers]{};
+  uint8_t request_count{0};
 };
 
 inline void wipe_reply(CheckInReply& reply) {
@@ -913,8 +1140,20 @@ inline void wipe_reply(CheckInReply& reply) {
   reply.next_check_in_s = kCheckInDefaultS;
 }
 
+inline RequestKind request_kind(JsonReader& request, const char* type) {
+  if (std::strcmp(type, "history") != 0) return RequestKind::UNSUPPORTED;
+  JsonValue value;
+  char range[8];
+  if (!request.find("params.range", value) || !copy_plain_string(value, range, sizeof(range))) {
+    return RequestKind::UNSUPPORTED;
+  }
+  if (std::strcmp(range, "day") == 0) return RequestKind::HISTORY_DAY;
+  if (std::strcmp(range, "week") == 0) return RequestKind::HISTORY_WEEK;
+  return RequestKind::UNSUPPORTED;
+}
+
 // 200 {"v":1,"requests":[...],"next_check_in_s":30}. A new secret is taken only when valid;
-// other requests are remembered by ID so the next check-in can answer them.
+// other requests are remembered by ID and kind so the next check-ins can answer them.
 inline bool parse_check_in_reply(const char* body, size_t length, CheckInReply& out) {
   wipe_reply(out);
   JsonReader reader(body, length);
@@ -953,9 +1192,11 @@ inline bool parse_check_in_reply(const char* body, size_t length, CheckInReply& 
       continue;
     }
     char id[40] = {};
-    if (out.unsupported_count < kMaxAnswers && request.find("id", value) && copy_plain_string(value, id, sizeof(id)) &&
+    if (out.request_count < kMaxAnswers && request.find("id", value) && copy_plain_string(value, id, sizeof(id)) &&
         valid_device_id(id)) {
-      std::memcpy(out.unsupported[out.unsupported_count++], id, sizeof(id));
+      auto& entry = out.requests[out.request_count++];
+      std::memcpy(entry.id, id, sizeof(id));
+      entry.kind = request_kind(request, type);
     }
   }
   return true;

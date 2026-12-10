@@ -1,4 +1,6 @@
 #include <cassert>
+#include <cstdlib>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -271,10 +273,13 @@ int main() {
   snapshot.heat_pumps[0].defrost = 0;
   snapshot.heat_pumps[0].power_el_w = 820.0F;
   snapshot.heat_pumps[0].power_th_w = 3550.0F;
-  const char unsupported[2][40] = {"019b0c61-0000-7000-8000-000000000001", "019b0c61-0000-7000-8000-000000000002"};
+  const policy::Answer answers[2] = {
+      {"019b0c61-0000-7000-8000-000000000001", policy::RequestKind::UNSUPPORTED},
+      {"019b0c61-0000-7000-8000-000000000002", policy::RequestKind::HISTORY_DAY},
+  };
   char check_in_data[1536];
   policy::Buffer check_in(check_in_data, sizeof(check_in_data));
-  assert(policy::build_check_in_body(check_in, "v0.64.0", &snapshot, 1765292645, unsupported, 2));
+  assert(policy::build_check_in_body(check_in, "v0.64.0", &snapshot, 1765292645, answers, 2, nullptr));
   assert(
       std::string(check_in.c_str()) ==
       R"({"v":1,"fw":"v0.64.0","state":{"v":1,"ts":1765292645,"mode":"heating","room_temp":20.4,)"
@@ -284,22 +289,22 @@ int main() {
       R"({"id":2,"running":null,"compressor_hz":null,"defrost":null,"power_el_w":null,"power_th_w":null}],)"
       R"("incidents_active":null},"responses":[)"
       R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000001","status":"error","reason":"unsupported"},)"
-      R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000002","status":"error","reason":"unsupported"}]})");
+      R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000002","status":"error","reason":"history_unavailable"}]})");
 
   char small_data[64];
   policy::Buffer small(small_data, sizeof(small_data));
-  assert(!policy::build_check_in_body(small, "v0.64.0", &snapshot, 1765292645, nullptr, 0));
+  assert(!policy::build_check_in_body(small, "v0.64.0", &snapshot, 1765292645, nullptr, 0, nullptr));
 
   char heartbeat_data[64];
   policy::Buffer heartbeat(heartbeat_data, sizeof(heartbeat_data));
-  assert(policy::build_check_in_body(heartbeat, "v0.64.0", nullptr, 0, nullptr, 0));
+  assert(policy::build_check_in_body(heartbeat, "v0.64.0", nullptr, 0, nullptr, 0, nullptr));
   assert(std::string(heartbeat.c_str()) == R"({"v":1,"fw":"v0.64.0"})");
 
   // --- Check-in reply -----------------------------------------------------------
   policy::CheckInReply reply;
   const std::string quiet = R"({"v":1,"requests":[],"next_check_in_s":30})";
   assert(policy::parse_check_in_reply(quiet.data(), quiet.size(), reply));
-  assert(reply.next_check_in_s == 30 && reply.new_secret[0] == '\0' && reply.unsupported_count == 0);
+  assert(reply.next_check_in_s == 30 && reply.new_secret[0] == '\0' && reply.request_count == 0);
 
   const std::string busy =
       R"({"v":1,"requests":[)"
@@ -317,8 +322,19 @@ int main() {
   policy::Record rotated = valid_record();
   std::memcpy(rotated.secret, reply.new_secret, sizeof(rotated.secret));
   assert(policy::valid_record(rotated));
-  assert(reply.unsupported_count == 1);
-  assert(std::string(reply.unsupported[0]) == "019b0c61-0000-7000-8000-00000000000b");
+  assert(reply.request_count == 1);
+  assert(std::string(reply.requests[0].id) == "019b0c61-0000-7000-8000-00000000000b");
+  assert(reply.requests[0].kind == policy::RequestKind::HISTORY_DAY);
+
+  const std::string kinds =
+      R"({"requests":[{"id":"019b0c61-0000-7000-8000-00000000000c","type":"history","params":{"range":"week"}},)"
+      R"({"id":"019b0c61-0000-7000-8000-00000000000d","type":"history","params":{"range":"year"}},)"
+      R"({"id":"019b0c61-0000-7000-8000-00000000000e","type":"diagnostics"}]})";
+  assert(policy::parse_check_in_reply(kinds.data(), kinds.size(), reply));
+  assert(reply.request_count == 3);
+  assert(reply.requests[0].kind == policy::RequestKind::HISTORY_WEEK);
+  assert(reply.requests[1].kind == policy::RequestKind::UNSUPPORTED);
+  assert(reply.requests[2].kind == policy::RequestKind::UNSUPPORTED);
 
   const std::string bad_secret =
       R"({"requests":[{"type":"rotate_secret","params":{"secret":"has space in it which is not allowed at all"}}],)"
@@ -343,8 +359,90 @@ int main() {
   }
   many += "]}";
   assert(policy::parse_check_in_reply(many.data(), many.size(), reply));
-  assert(reply.unsupported_count == policy::kMaxAnswers);
+  assert(reply.request_count == policy::kMaxAnswers);
   assert(reply.next_check_in_s == policy::kCheckInDefaultS);
+
+  // --- History --------------------------------------------------------------------
+  setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+  tzset();
+  static policy::HistorySnapshot history;
+
+  // 2026-12-10 14:20 local (13:20 UTC): hours from 14:00 local yesterday up to 13:00 UTC today.
+  const int64_t midnight_utc = 1796860800;  // 2026-12-10 00:00 UTC.
+  const int64_t now = midnight_utc + 13 * 3600 + 20 * 60;
+  const int64_t first_hour = midnight_utc + 13 * 3600 - 23 * 3600;  // 2026-12-09 15:00 local.
+  assert(policy::local_date_key(now) == 20261210);
+  policy::begin_history(history, false, now);
+  assert(history.from == first_hour && history.to == now);
+  assert(history.first_date_key == 20261209);
+  assert(history.energy_count == 24 && history.power_count == 96 && history.cop_count == 24);
+  policy::add_history_hour(history, 20261209, 15, 500, 0, 2000, 0);    // First block.
+  policy::add_history_hour(history, 20261210, 14, 400, 0, 1600, 100);  // Current hour, last block.
+  policy::add_history_hour(history, 20261210, 14, 450, 0, 1800, 100);  // A newer read replaces it.
+  policy::add_history_hour(history, 20261209, 14, 999, 0, 999, 0);     // Before the window.
+  policy::add_history_hour(history, 20261210, 12, 100, 100, 0, 0);     // Cooling only: no COP.
+  policy::finish_history(history);
+  assert(std::fabs(history.energy_el[0] - 0.5F) < 1e-6F && std::fabs(history.energy_th[0] - 2.0F) < 1e-6F);
+  assert(std::fabs(history.energy_el[23] - 0.45F) < 1e-6F && std::fabs(history.energy_boiler[23] - 0.1F) < 1e-6F);
+  assert(std::fabs(history.cop[0] - 4.0F) < 1e-6F);
+  assert(std::isnan(history.cop[1]) && std::isnan(history.cop[21]));
+  history.power_el[0] = 820.4F;
+  history.power_th[0] = 3550.0F;
+
+  char history_data[4096];
+  policy::Buffer history_json(history_data, sizeof(history_data));
+  const policy::Answer day_answer[1] = {{"019b0c61-0000-7000-8000-00000000000f", policy::RequestKind::HISTORY_DAY}};
+  assert(policy::build_check_in_body(history_json, "v0.64.0", nullptr, 0, day_answer, 1, &history));
+  const std::string history_text(history_json.c_str());
+  char expected[160];
+  std::snprintf(expected, sizeof(expected), R"("status":"ok","data":{"range":"day","from":%lld,"to":%lld,)",
+                static_cast<long long>(first_hour), static_cast<long long>(now));
+  assert(history_text.find(expected) != std::string::npos);
+  std::snprintf(expected, sizeof(expected), R"("power":{"start":%lld,"step":900,"el":[820,null,)",
+                static_cast<long long>(first_hour));
+  assert(history_text.find(expected) != std::string::npos);
+  std::snprintf(expected, sizeof(expected), R"("energy":{"start":%lld,"step":3600,"el":[0.500,0.000,)",
+                static_cast<long long>(first_hour));
+  assert(history_text.find(expected) != std::string::npos);
+  assert(history_text.find(R"(,"boiler":[0.000,)") != std::string::npos);
+  std::snprintf(expected, sizeof(expected), R"("cop":{"start":%lld,"step":3600,"values":[4.00,null,)",
+                static_cast<long long>(first_hour));
+  assert(history_text.find(expected) != std::string::npos);
+  assert(history_text.size() < 2600);  // Fits one message (4 KB) with room for the state.
+
+  // Week: six full days plus today from local midnight; energy per day, COP per 6 h.
+  policy::begin_history(history, true, now);
+  assert(history.first_date_key == 20261204);
+  assert(history.from == 1796338800);  // 2026-12-04 00:00 local (23:00 UTC the day before).
+  assert(history.energy_count == 7 && history.power_count == 84 && history.cop_count == 28);
+  policy::add_history_hour(history, 20261204, 0, 1000, 0, 3000, 0);
+  policy::add_history_hour(history, 20261204, 5, 1000, 0, 5000, 0);
+  policy::add_history_hour(history, 20261210, 13, 200, 0, 800, 0);
+  policy::finish_history(history);
+  assert(std::fabs(history.energy_el[0] - 2.0F) < 1e-6F && std::fabs(history.energy_th[0] - 8.0F) < 1e-6F);
+  assert(std::fabs(history.cop[0] - 4.0F) < 1e-6F);  // Both hours fall in the first 6 h block.
+  assert(std::fabs(history.energy_el[6] - 0.2F) < 1e-6F);
+  char week_data[4096];
+  policy::Buffer week_json(week_data, sizeof(week_data));
+  const policy::Answer week_answer[1] = {{"019b0c61-0000-7000-8000-00000000000f", policy::RequestKind::HISTORY_WEEK}};
+  assert(policy::build_check_in_body(week_json, "v0.64.0", nullptr, 0, week_answer, 1, &history));
+  assert(std::string(week_json.c_str()).find(R"("range":"week")") != std::string::npos);
+  // A week history answering a day request is not mixed up.
+  char mixed_data[512];
+  policy::Buffer mixed(mixed_data, sizeof(mixed_data));
+  assert(policy::build_check_in_body(mixed, "v0.64.0", nullptr, 0, day_answer, 1, &history));
+  assert(std::string(mixed.c_str()).find("history_unavailable") != std::string::npos);
+
+  // Autumn DST: 25 October 2026 has 25 hours and still counts as one day.
+  const int64_t after_autumn = 1792972800;  // 2026-10-26 01:00 local (00:00 UTC).
+  policy::begin_history(history, true, after_autumn);
+  assert(history.first_date_key == 20261020);
+  assert(history.hours_count == 147);
+  policy::add_history_hour(history, 20261025, 2, 100, 0, 300, 0);
+  policy::add_history_hour(history, 20261025, 23, 100, 0, 300, 0);
+  policy::add_history_hour(history, 20261026, 0, 100, 0, 300, 0);
+  policy::finish_history(history);
+  assert(std::fabs(history.energy_el[5] - 0.2F) < 1e-6F && std::fabs(history.energy_el[6] - 0.1F) < 1e-6F);
 
   return 0;
 }

@@ -59,6 +59,10 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   void set_hardware_profile(const char* value) { hardware_profile_ = value; }
   // Called on the main loop for every check-in.
   void set_state_provider(std::function<policy::StateSnapshot()> value) { state_provider_ = std::move(value); }
+  // Fills the hours and power of a history window; false when the energy history is busy. Main loop.
+  void set_history_provider(std::function<bool(policy::HistorySnapshot&)> value) {
+    history_provider_ = std::move(value);
+  }
 
   void setup() override;
   void loop() override;
@@ -84,7 +88,7 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   static constexpr const char* kNvsKey = "record";
   static constexpr size_t kRequestMax = 1024;
   static constexpr size_t kResponseMax = 4096;
-  static constexpr size_t kBodyMax = 2048;
+  static constexpr size_t kBodyMax = 4096;
   static constexpr size_t kStatusJsonMax = 512;
 
   enum class Phase : uint8_t { IDLE, REQUESTED, READY };
@@ -100,6 +104,7 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
     char tls_chunk[512];                // Worker scratch.
     char status_json[kStatusJsonMax];   // HTTPD scratch under the HTTP lease.
     char body[kBodyMax];                // CHECK_IN: written by the main loop before the job.
+    policy::HistorySnapshot history;    // Main-loop scratch for a history answer.
     policy::CheckInReply reply;         // CHECK_IN result; the worker wipes a new secret itself.
     policy::Record rotated;             // Worker scratch for a new secret; wiped after use.
     Job job;
@@ -113,7 +118,7 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
     uint32_t internal_largest_low;
     uint64_t request_ms;
   };
-  static_assert(sizeof(Storage) <= 12U * 1024U, "cloud data must fit its strict PSRAM budget");
+  static_assert(sizeof(Storage) <= 20U * 1024U, "cloud data must fit its strict PSRAM budget");
 
   // Published under lock_ for the HTTPD task.
   struct Published {
@@ -150,6 +155,8 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   void schedule_check_in_(uint32_t delay_ms);
   bool check_in_due_() const;
   void build_check_in_();
+  bool build_history_(bool week, int64_t now);
+  void drop_answered_();
   void set_connected_(bool connected);
   static bool acquire_https_slot_();
   static void release_https_slot_();
@@ -188,6 +195,7 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   const char* firmware_version_{"unknown"};
   const char* hardware_profile_{"unknown"};
   std::function<policy::StateSnapshot()> state_provider_;
+  std::function<bool(policy::HistorySnapshot&)> history_provider_;
 
   StaticSemaphore_t lock_storage_{};
   SemaphoreHandle_t lock_{nullptr};
@@ -222,10 +230,11 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   uint8_t check_in_failures_{0};
   uint32_t last_check_in_ok_ms_{0};
   bool connected_{false};
-  // Requests this firmware cannot serve yet; answered with "unsupported" in the next check-ins.
-  char unsupported_[policy::kMaxAnswers][40]{};
-  uint8_t unsupported_count_{0};
-  uint8_t unsupported_sent_{0};
+  // Requests from the cloud waiting for an answer, oldest first; answered_mask_ marks the ones the
+  // check-in in flight carries.
+  policy::ReplyRequest requests_[policy::kMaxAnswers]{};
+  uint8_t request_count_{0};
+  uint8_t answered_mask_{0};
   uint32_t worker_stack_min_{0};
   uint32_t worker_largest_low_{0};
 };

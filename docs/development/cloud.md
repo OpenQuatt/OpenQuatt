@@ -1,6 +1,6 @@
 # OpenQuatt Cloud: ontwerp firmwarekant
 
-Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten, de lokale endpoints en de web-app-sectie (`components/openquatt_cloud`), en inchecken over HTTPS met de status en een nieuw secret na koppelen. Nog niet: meldingen en historie (verzoeken daarom krijgen voorlopig `unsupported`). Dit beschrijft hoe de controller de optionele OpenQuatt Cloud gebruikt. Het protocol zelf staat in de cloudrepo (`docs/protocol.md`, contract v1); dit document legt vast hoe de firmware dat invult, wat er in de firmware al is en wat er nog moet komen.
+Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten, de lokale endpoints en de web-app-sectie (`components/openquatt_cloud`), en inchecken over HTTPS met de status, een nieuw secret na koppelen en de historie op aanvraag. Nog niet: meldingen. Dit beschrijft hoe de controller de optionele OpenQuatt Cloud gebruikt. Het protocol zelf staat in de cloudrepo (`docs/protocol.md`, contract v1); dit document legt vast hoe de firmware dat invult, wat er in de firmware al is en wat er nog moet komen.
 
 ## Uitgangspunten
 
@@ -75,7 +75,7 @@ Alles loopt over HTTPS naar `cloud.openquatt.nl`, op dezelfde vaste worker met i
 - Mislukt een check-in, dan volgt de volgende na 5 s, oplopend tot 5 minuten, met ±25 % spreiding. Bij `401` direct 5 minuten; de koppelknop registreert dan opnieuw.
 - De TLS-sessie blijft open tussen check-ins (`Connection: keep-alive`), zodat er niet elke keer een handshake nodig is, en houdt zolang de HTTPS-slot vast. Alleen de worker heeft de sessie. Hij sluit hem en geeft de slot vrij bij OTA, servicepauze en afsluiten (die zetten `cancel_` en wekken de worker direct), zodra iemand anders de slot wil (een mislukte poging zet de vlag `wanted` op de slot; de worker kijkt elke 250 ms), vóór registreren, code of verwijderen, en na 90 s zonder check-in. Weer en tarieven krijgen de slot dus bij hun volgende poging; de check-in daarna maakt een nieuwe verbinding.
 - Heeft de server een stille sessie gesloten, of komt er op een hergebruikte sessie binnen 8 s geen byte terug (een NAT die hem vergat), dan probeert de worker het één keer op een nieuwe verbinding. Na een gedeeltelijk antwoord niet: dan kan de cloud de check-in al verwerkt hebben.
-- `rotate_secret`: zie hierboven. Andere verzoeken (nu `history`) krijgen `{"status":"error","reason":"unsupported"}` tot de historie gebouwd is.
+- `rotate_secret`: zie hierboven. `history` krijgt de historie (zie hieronder); onbekende verzoeken krijgen `{"status":"error","reason":"unsupported"}`. Per check-in gaat hooguit één historie mee (ongeveer 2 KB); een volgende volgt in de check-in direct daarna.
 - De web-app toont **Verbonden** zolang de laatste check-in gelukt is en niet ouder is dan 150 s (de cloud zegt na 120 s offline).
 
 **MQTT** is niet nodig. Komt er later een broker, dan blijven de berichten dezelfde en verandert alleen het transport.
@@ -113,16 +113,18 @@ De incidentmanager heeft geen callbacks; overgangen ontstaan door elke seconde t
 
 ## Historie (`req` type `history`)
 
-| Weergave | Bron op de controller |
-|---|---|
-| Energie per uur, laatste 24 uur (elektrisch, warmte, ketel) | `openquatt_energy_history`: uurrecords in de PSRAM-ring (168 uur) |
-| Energie per dag, laatste 7 dagen | `openquatt_energy_history`: dagrecords plus vandaag |
-| COP per uur / per 6 uur | berekend uit de uurrecords: warmte ÷ (elektrisch − koelen), zoals de web-app |
-| Vermogen per 15 min (dag) en per 2 uur (week) | `openquatt_trends`: 5-minutenwaarden `input_w`/`output_w`, gemiddeld per blok |
+De cloud bewaart geen historie; de controller bouwt hem bij een verzoek op de mainloop, in de tijdzone van de firmware (Europe/Amsterdam). De parameter `tz` van het verzoek telt niet mee.
 
-Beide componenten hebben nu alleen een HTTP-endpoint. Nodig: publieke leesfuncties die op de mainloop draaien. Het antwoord volgt het compacte formaat uit het protocol (`start`, `step`, reeksen) en blijft rond 2 KB. De uurrecords zijn op lokale datum en uur gesleuteld (Europe/Amsterdam, vast in de firmware); de omzetting naar Unix-tijd volgt die tijdzone. Bij de wintertijdovergang zijn twee uren samengevoegd, bij de zomertijdovergang ontbreekt er een; het antwoord laat dat blok leeg.
+| Weergave | Blokken | Bron op de controller |
+|---|---|---|
+| Dag | vermogen per 15 min, energie en COP per uur, de laatste 23 volle uren plus het lopende uur | uren: `openquatt_energy_history`; vermogen: `openquatt_trends` |
+| Week | vermogen per 2 uur, energie per dag, COP per 6 uur, zes volle dagen plus vandaag vanaf lokale middernacht | idem |
 
-Onbekende `req`-types krijgen `{"status":"error","reason":"unsupported"}`.
+- **Uren:** `OpenQuattEnergyHistory::visit_recent_hours` geeft eerst de nieuwste 32 dagrecords met uren uit flash (na een herstart staat alleen vandaag in de live uren), daarna de live uren uit de PSRAM-ring, die nieuwer zijn. Het beleid (`add_history_hour`) zet elk uur op zijn UTC-uur; een uur dat twee keer langskomt, telt één keer. Het slot op de uurstatus wordt niet afgewacht: is het bezet (import of wissen), dan krijgt het verzoek `history_unavailable`.
+- **Vermogen:** `OpenQuattTrends::average_power` middelt de 5-minutenwaarden `input_w`/`output_w` per blok; een blok zonder metingen wordt `null`.
+- **Energie:** elektrisch, warmte (warmtepomp) en ketel in kWh per blok; een uur zonder record telt als 0, want het protocol kent daar geen `null`. **COP:** warmte ÷ (elektrisch − koelen), `null` onder 10 Wh invoer.
+- **Zomer- en wintertijd:** het herhaalde uur in oktober valt op één van de twee UTC-uren (het andere blijft leeg), het overgeslagen uur in maart bestaat niet. Een dag met 23 of 25 uur blijft één dag.
+- Het antwoord volgt het compacte formaat uit het protocol (`start`, `step`, reeksen) en is voor een dag ongeveer 2 KB.
 
 ## Geheugen
 
@@ -169,7 +171,7 @@ De QR-code komt van een kleine, eigen encoder in de bron (`features/qr-code.js`,
 4. Inchecken over HTTPS met open sessie, backoff, OTA-pauze en nieuw secret.
 5. Status.
 6. Meldingen via de luisteraar in de incidentmanager.
-7. Historie via leesfuncties in energiehistorie en trends.
+7. Historie via leesfuncties in energiehistorie en trends (gebouwd).
 8. Gebruikersdocumentatie (`docs/cloud.md`, instellingen, privacy).
 
 Daarna HIL-meting en onafhankelijke review.

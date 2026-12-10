@@ -5,6 +5,7 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -76,6 +77,19 @@ class OpenQuattEnergyHistory : public Component {
   std::string get_last_write_label() const;
   float get_storage_kib() const;
   uint32_t get_write_count() const;
+  // One hour of energy for the cloud history, in Wh; unknown values are 0.
+  struct HourEnergy {
+    uint32_t date_key;
+    uint8_t hour;
+    uint32_t electrical_wh;
+    uint32_t cooling_input_wh;
+    uint32_t heat_wh;
+    uint32_t boiler_wh;
+  };
+  // Calls `visit` for the hours of `from_date_key` and later: the newest persisted hour-day records
+  // first, then the live hours, which are newer; a later visit of the same hour wins. Returns false
+  // when the hour state is busy (an import or clear). Main loop only.
+  bool visit_recent_hours(uint32_t from_date_key, const std::function<void(const HourEnergy&)>& visit);
   bool runtime_storage_ready() const {
     return this->hour_state_mutex_ != nullptr && static_cast<bool>(this->external_state_storage_);
   }

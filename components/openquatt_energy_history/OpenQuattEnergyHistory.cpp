@@ -1123,6 +1123,51 @@ bool OpenQuattEnergyHistory::read_http_hour_day_record_(uint32_t slot_index) {
   return true;
 }
 
+bool OpenQuattEnergyHistory::visit_recent_hours(uint32_t from_date_key,
+                                                const std::function<void(const HourEnergy&)>& visit) {
+  if (!visit || !this->runtime_storage_ready()) {
+    return false;
+  }
+  // Never wait: HTTP imports can hold the mutex across a flash erase and archive scan.
+  const HourStateLock lock(this->hour_state_mutex_, 0);
+  if (!lock) {
+    return false;
+  }
+  const auto known = [](uint32_t wh) { return wh == UNKNOWN_WH ? 0U : wh; };
+  const auto emit = [&](uint32_t date_key, uint8_t hour, const EnergyHistoryValues& values) {
+    visit(HourEnergy{date_key, hour, known(values.electrical_input_wh), known(values.cooling_input_wh),
+                     known(values.heatpump_heat_output_wh), known(values.boiler_heat_output_wh)});
+  };
+
+  // After a restart only today is restored into the live hours; earlier days come from flash. A day
+  // can be stored several times (partial flushes), so read oldest first and let newer records win.
+  static constexpr uint32_t RECENT_HOUR_DAY_RECORDS = 32;
+  if (this->is_hour_partition_ready_() && this->next_hour_flash_sequence_ > 0U) {
+    const uint32_t slots = static_cast<uint32_t>(this->hour_flash_slot_count_);
+    const uint32_t newest = this->next_hour_flash_sequence_;
+    const uint32_t scan = std::min({slots, newest, RECENT_HOUR_DAY_RECORDS});
+    auto& record = this->hour_flash_slot_buffer_.record;
+    for (uint32_t sequence = newest - scan; sequence < newest; ++sequence) {
+      if (!this->read_hour_day_record_(sequence % slots, &record) || !this->hour_day_record_valid_(record) ||
+          record.sequence != sequence || record.date_key < from_date_key) {
+        continue;
+      }
+      for (uint8_t hour = 0; hour < 24U; ++hour) {
+        if ((record.hour_mask & (1UL << hour)) != 0U && record_has_values_(record.hours[hour])) {
+          emit(record.date_key, hour, record.hours[hour]);
+        }
+      }
+    }
+  }
+
+  for (const auto& record : this->state_()->hour_records) {
+    if (record.valid && record.date_key >= from_date_key && record.hour <= 23U && record_has_values_(record.values)) {
+      emit(record.date_key, record.hour, record.values);
+    }
+  }
+  return true;
+}
+
 OpenQuattEnergyHistory::EnergyHistoryHourRecord OpenQuattEnergyHistory::copy_live_hour_record_(size_t slot_index) {
   const HourStateLock lock(this->hour_state_mutex_);
   return lock ? this->state_()->hour_records[slot_index] : EnergyHistoryHourRecord{};

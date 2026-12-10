@@ -24,6 +24,7 @@ CONF_PAUSE_SENSOR = "pause_sensor"
 CONF_HOST = "host"
 CONF_FIRMWARE_VERSION = "firmware_version"
 CONF_HARDWARE_PROFILE = "hardware_profile"
+CONF_HISTORY = "history"
 
 HOSTNAME_RE = re.compile(r"^(?=.{1,64}$)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$")
 
@@ -38,6 +39,7 @@ def cloud_host(value):
 ns = cg.esphome_ns.namespace("openquatt_cloud")
 OpenQuattCloud = ns.class_("OpenQuattCloud", cg.Component)
 StateSnapshot = ns.namespace("policy").struct("StateSnapshot")
+HistorySnapshot = ns.namespace("policy").struct("HistorySnapshot")
 WebAuth = cg.esphome_ns.namespace("openquatt_web_auth").class_("OpenQuattWebAuth", cg.Component)
 
 CONFIG_SCHEMA = cv.All(
@@ -52,6 +54,8 @@ CONFIG_SCHEMA = cv.All(
             cv.Required(CONF_HARDWARE_PROFILE): cv.string_strict,
             # Returns the values of one `state` message; runs on the main loop at every check-in.
             cv.Optional(CONF_STATE): cv.returning_lambda,
+            # Fills the hours and power of a history window (`history`); returns false when busy.
+            cv.Optional(CONF_HISTORY): cv.returning_lambda,
         }
     ).extend(cv.COMPONENT_SCHEMA),
     socket.consume_sockets(1, "openquatt_cloud"),
@@ -77,3 +81,8 @@ async def to_code(config):
     if CONF_STATE in config:
         provider = await cg.process_lambda(config[CONF_STATE], [], return_type=StateSnapshot)
         cg.add(var.set_state_provider(provider))
+    if CONF_HISTORY in config:
+        provider = await cg.process_lambda(
+            config[CONF_HISTORY], [(HistorySnapshot.operator("ref"), "history")], return_type=cg.bool_
+        )
+        cg.add(var.set_history_provider(provider))

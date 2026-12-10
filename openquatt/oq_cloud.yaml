@@ -5,7 +5,8 @@
 # Off by default: nothing happens until it is switched on in the web app
 # (/openquatt/cloud/*). Uses its own NVS record and the shared HTTPS slot; it
 # never writes control state. `state` gathers the status for each check-in,
-# with the same sources as the web app.
+# with the same sources as the web app; `history` reads the hours from the
+# energy history and the power from the trends when the app asks for it.
 # ==============================================================================
 
 external_components:
@@ -69,3 +70,13 @@ openquatt_cloud:
     s.boiler_active = flag(id(boiler_active));
     s.silent_active = flag(id(oq_silent_active));
     return s;
+  history: |-
+    const bool hours = id(oq_energy_history_endpoint).visit_recent_hours(
+        history.first_date_key, [&history](const openquatt_energy_history::OpenQuattEnergyHistory::HourEnergy &hour) {
+          openquatt_cloud::policy::add_history_hour(history, hour.date_key, hour.hour, hour.electrical_wh,
+                                                    hour.cooling_input_wh, hour.heat_wh, hour.boiler_wh);
+        });
+    id(oq_trends_endpoint).average_power(static_cast<uint64_t>(history.power_start) * 1000ULL,
+                                         history.power_step * 1000U, history.power_count, history.power_el,
+                                         history.power_th);
+    return hours;

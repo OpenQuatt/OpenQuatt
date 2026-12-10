@@ -222,22 +222,63 @@ bool OpenQuattCloud::check_in_due_() const {
   return check_in_scheduled_ && millis() - check_in_from_ms_ >= check_in_delay_ms_;
 }
 
-// The body of the next check-in: the status from the YAML provider plus answers to requests this
-// firmware cannot serve yet. Without room for the status it still checks in.
+// The body of the next check-in: the status from the YAML provider plus answers, at most one of
+// them a history (about 2 KB); the next follows in the check-in right after. Without room for the
+// status it still checks in.
 void OpenQuattCloud::build_check_in_() {
   auto& state = storage_[0];
   const int64_t ts = static_cast<int64_t>(clock_->now().timestamp);
-  const size_t answers = std::min<size_t>(unsupported_count_, policy::kAnswersPerCheckIn);
-  unsupported_sent_ = static_cast<uint8_t>(answers);
+  policy::Answer answers[policy::kAnswersPerCheckIn];
+  size_t answer_count = 0;
+  bool history_taken = false;
+  bool history_ready = false;
+  answered_mask_ = 0;
+  for (uint8_t index = 0; index < request_count_ && answer_count < policy::kAnswersPerCheckIn; ++index) {
+    const auto& request = requests_[index];
+    if (request.kind != policy::RequestKind::UNSUPPORTED) {
+      if (history_taken) continue;
+      history_taken = true;
+      history_ready = build_history_(request.kind == policy::RequestKind::HISTORY_WEEK, ts);
+    }
+    answers[answer_count++] = policy::Answer{request.id, request.kind};
+    answered_mask_ = static_cast<uint8_t>(answered_mask_ | (1U << index));
+  }
+  const policy::HistorySnapshot* history = history_ready ? &state.history : nullptr;
   policy::StateSnapshot snapshot;
   const bool has_state = static_cast<bool>(state_provider_);
   if (has_state) snapshot = state_provider_();
   policy::Buffer body(state.body, sizeof(state.body));
-  if (policy::build_check_in_body(body, firmware_version_, has_state ? &snapshot : nullptr, ts, unsupported_, answers))
+  if (policy::build_check_in_body(body, firmware_version_, has_state ? &snapshot : nullptr, ts, answers, answer_count,
+                                  history))
     return;
-  ESP_LOGW(TAG, "Check-in status too large; checking in without it");
-  policy::Buffer fallback(state.body, sizeof(state.body));
-  policy::build_check_in_body(fallback, firmware_version_, nullptr, ts, unsupported_, answers);
+  ESP_LOGW(TAG, "Check-in too large; sending it without the status");
+  policy::Buffer smaller(state.body, sizeof(state.body));
+  if (policy::build_check_in_body(smaller, firmware_version_, nullptr, ts, answers, answer_count, history)) return;
+  policy::Buffer minimal(state.body, sizeof(state.body));
+  policy::build_check_in_body(minimal, firmware_version_, nullptr, ts, answers, answer_count, nullptr);
+}
+
+bool OpenQuattCloud::build_history_(bool week, int64_t now) {
+  if (!history_provider_) return false;
+  auto& history = storage_[0].history;
+  policy::begin_history(history, week, now);
+  if (!history_provider_(history)) {
+    ESP_LOGW(TAG, "Energy history busy; the history request gets an error");
+    return false;
+  }
+  policy::finish_history(history);
+  return true;
+}
+
+void OpenQuattCloud::drop_answered_() {
+  uint8_t kept = 0;
+  for (uint8_t index = 0; index < request_count_; ++index) {
+    if ((answered_mask_ & (1U << index)) != 0U) continue;
+    if (kept != index) requests_[kept] = requests_[index];
+    ++kept;
+  }
+  request_count_ = kept;
+  answered_mask_ = 0;
 }
 
 void OpenQuattCloud::update_ota_hold_() {
@@ -465,7 +506,7 @@ void OpenQuattCloud::handle_result_() {
         record_loaded_ = true;
         set_state_(State::REGISTERED, "none");
         check_in_failures_ = 0;
-        unsupported_count_ = 0;
+        request_count_ = 0;
         schedule_check_in_(REGISTERED_CHECK_IN_MS);
         Locked locked(lock_);
         if (state.job_code[0] != '\0') {
@@ -507,7 +548,7 @@ void OpenQuattCloud::handle_result_() {
         mbedtls_platform_zeroize(&state.active, sizeof(state.active));
         record_loaded_ = false;
         check_in_scheduled_ = false;
-        unsupported_count_ = 0;
+        request_count_ = 0;
         set_connected_(false);
         // Removed here even when the cloud could not be reached; the app can still unpair it.
         set_state_(State::OFF, state.remote_removed ? "none" : "cloud_unreachable");
@@ -536,11 +577,8 @@ void OpenQuattCloud::handle_check_in_result_() {
   }
   if (!state.result_ok) {
     // A rejected check-in must not keep carrying the same answers forever: drop the ones it sent.
-    if (state.http_status >= 400 && state.http_status < 500 && state.http_status != 401 && state.http_status != 429) {
-      const uint8_t sent = std::min(unsupported_sent_, unsupported_count_);
-      std::memmove(unsupported_[0], unsupported_[sent], (unsupported_count_ - sent) * sizeof(unsupported_[0]));
-      unsupported_count_ = static_cast<uint8_t>(unsupported_count_ - sent);
-    }
+    if (state.http_status >= 400 && state.http_status < 500 && state.http_status != 401 && state.http_status != 429)
+      drop_answered_();
     if (check_in_failures_ < 16) ++check_in_failures_;
     uint32_t delay = RETRY_MIN_MS << std::min<uint8_t>(check_in_failures_ - 1U, 6U);
     if (delay > RETRY_MAX_MS || state.http_status == 401) delay = RETRY_MAX_MS;
@@ -557,13 +595,12 @@ void OpenQuattCloud::handle_check_in_result_() {
     state.active = state.job_record;
     ESP_LOGI(TAG, "Stored the new cloud secret");
   }
-  const uint8_t sent = std::min(unsupported_sent_, unsupported_count_);
-  std::memmove(unsupported_[0], unsupported_[sent], (unsupported_count_ - sent) * sizeof(unsupported_[0]));
-  unsupported_count_ = static_cast<uint8_t>(unsupported_count_ - sent);
-  for (uint8_t index = 0; index < state.reply.unsupported_count && unsupported_count_ < policy::kMaxAnswers; ++index) {
-    std::memcpy(unsupported_[unsupported_count_++], state.reply.unsupported[index], sizeof(unsupported_[0]));
+  drop_answered_();
+  for (uint8_t index = 0; index < state.reply.request_count && request_count_ < policy::kMaxAnswers; ++index) {
+    requests_[request_count_++] = state.reply.requests[index];
   }
-  schedule_check_in_(unsupported_count_ > 0 ? 0U : static_cast<uint32_t>(state.reply.next_check_in_s) * 1000U);
+  // Answers go out right away; the cloud waits for a history for 15 s.
+  schedule_check_in_(request_count_ > 0 ? 0U : static_cast<uint32_t>(state.reply.next_check_in_s) * 1000U);
   set_connected_(true);
   set_state_(State::REGISTERED, "none");
 }
