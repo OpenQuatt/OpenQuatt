@@ -173,6 +173,6 @@ De QR-code komt van een kleine, eigen encoder in de bron (`features/qr-code.js`,
 5. Status.
 6. Meldingen via de luisteraar in de incidentmanager.
 7. Historie via leesfuncties in energiehistorie en trends (gebouwd).
-8. Gebruikersdocumentatie (`docs/cloud.md`, instellingen, privacy).
+8. Gebruikersdocumentatie (`docs/cloud.md`, instellingen, privacy) (gebouwd).
 
 Daarna HIL-meting en onafhankelijke review.

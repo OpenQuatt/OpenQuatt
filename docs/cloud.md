@@ -1,0 +1,88 @@
+# OpenQuatt Cloud
+
+Met OpenQuatt Cloud volg je je warmtepomp in de OpenQuatt-app en op [cloud.openquatt.nl](https://cloud.openquatt.nl), ook als je niet thuis bent. De cloud staat standaard uit. Je zet hem zelf aan in de web-app van je controller.
+
+De regeling blijft op de controller. Valt de cloud of je internet weg, dan merkt je warmtepomp daar niets van. De cloud kan je installatie niet bedienen: je kijkt mee, de temperatuur regel je zoals je gewend bent.
+
+OpenQuatt Cloud wordt gehost en gesponsord door [Ploi Cloud](https://ploi.cloud).
+
+> [!NOTE]
+> OpenQuatt Cloud is in ontwikkeling. Status en historie werken; meldingen volgen. De OpenQuatt-app staat nog niet in de App Store of Play Store, het webpaneel op cloud.openquatt.nl wel al te gebruiken.
+
+## Wat je nodig hebt
+
+- Een OpenQuatt-firmware met cloudondersteuning.
+- Internet op de controller. Hij maakt zelf een versleutelde verbinding met `cloud.openquatt.nl`; je hoeft niets open te zetten in je router.
+- Een account. Maak er een aan op [cloud.openquatt.nl/registreren](https://cloud.openquatt.nl/registreren) of in de app.
+- De web-app van je controller, geopend op je eigen netwerk.
+
+## Aanzetten en koppelen
+
+1. Open de web-app via het IP-adres van de controller of via `openquatt.local`.
+2. Ga naar **Instellingen → Toegang & Cloud → OpenQuatt Cloud** en kies **Cloud aanzetten**. De status gaat via `Aanzetten...` naar `Verbonden`.
+3. Kies **Koppelcode tonen**. Je krijgt een code zoals `AB23-CD45`, ook als QR-code. De code is 10 minuten geldig en werkt één keer.
+4. Koppel de controller aan je account:
+   - in de app: **Woning toevoegen**, en dan **Code scannen** of **Code handmatig invoeren**;
+   - op het webpaneel: **Koppelen**, en vul de code in.
+5. Geef de woning een naam. Binnen een halve minuut verschijnt de status.
+
+> [!IMPORTANT]
+> Zet een wachtwoord op de web-app, onder [Toegang en beveiliging](web-app/instellingen.md#toegang-en-beveiliging). Zonder wachtwoord kan iedereen in je netwerk een koppelcode opvragen en je controller aan een eigen account koppelen.
+
+Instellen kan alleen als je de web-app opent via het IP-adres, `openquatt.local` of een naam zonder punt. Via een eigen domeinnaam of een reverse proxy kan het niet. Zo kan een andere website je controller niet stiekem aanzetten of een code uitlezen.
+
+Koppel je met een geldige code, dan gaat de controller naar het account van wie de code invoert, ook als hij al aan een ander account hing. Dat is handig als je je huis verkoopt. De controller krijgt bij elk koppelen een nieuw geheim, zodat een vorige eigenaar er daarna niets meer mee kan.
+
+## Wat je ziet
+
+- **Status**: modus, vermogen, temperaturen, flow, COP en per warmtepomp of hij draait of ontdooit. De status ververst elke 30 seconden, en elke 5 seconden zolang iemand de app of het webpaneel open heeft.
+- **Energie**: per uur voor de laatste 24 uur en per dag voor de laatste week, met warmte, stroom en COP. De cloud vraagt dit op het moment zelf op bij je controller.
+- **Online of offline**: hoort de cloud 2 minuten niets van de controller, dan staat de woning op offline.
+
+Heb je meer woningen met elk een eigen controller, dan wissel je linksboven in de app of rechtsboven op het webpaneel.
+
+## Wat er naar de cloud gaat
+
+| Wanneer | Wat |
+|---|---|
+| Bij aanzetten | De firmwareversie en het hardwareprofiel. |
+| Elke 30 seconden (elke 5 seconden als iemand kijkt) | De status: modus, kamertemperatuur en setpoint, buiten-, aanvoer- en retourtemperatuur, flow, elektrisch en thermisch vermogen, COP, of de cv-ketel en de stille modus aan staan, en per warmtepomp of hij draait, de compressorfrequentie, ontdooien en het vermogen. |
+| Alleen als je erom vraagt | De energiehistorie van de dag of de week. De cloud geeft die door aan de app en houdt hem hooguit een minuut vast. |
+
+Je instellingen, je wifigegevens, je tarieven en de logboeken van de controller gaan niet naar de cloud.
+
+De cloud bewaart je account, je gekoppelde controllers met hun laatste status, en opgeloste meldingen 90 dagen. De historie blijft op je controller. Zie de [privacyverklaring](https://cloud.openquatt.nl/privacy) voor alles wat de cloud bewaart en hoe lang.
+
+## Veiligheid
+
+- De verbinding is versleuteld met HTTPS, en de controller controleert het certificaat van de cloud.
+- De controller maakt zelf verbinding. De cloud kan je netwerk niet in.
+- Elke controller heeft eigen inloggegevens. De cloud bewaart het geheim alleen als hash.
+- De controller voert vanuit de cloud alleen twee dingen uit: de historie sturen en een nieuw geheim opslaan. Al het andere weigert hij.
+- Het geheim staat in het geheugen van de controller. Wie fysiek bij de controller kan, kan namens die controller een status sturen, maar niets bedienen.
+
+## Ontkoppelen en uitzetten
+
+- **Ontkoppelen** in de app of op het webpaneel haalt de woning van je account. De cloud blijft aan op de controller, en je kunt hem opnieuw koppelen met een nieuwe code.
+- **Cloud uitzetten** in de web-app: de controller meldt zich af en wist zijn inloggegevens. De cloud verwijdert de controller met zijn status en meldingen. Zet je de cloud later weer aan, dan meldt de controller zich opnieuw aan en koppel je hem opnieuw.
+- Je **account verwijderen** kan in de app en op het webpaneel, onder Account.
+
+Was de cloud niet bereikbaar toen je hem uitzette, dan is hij alleen op de controller uit. Ontkoppel de woning dan zo nodig nog in de app of op het webpaneel.
+
+## Als het niet werkt
+
+| Wat je ziet | Wat je kunt doen |
+|---|---|
+| Melding dat je de web-app via het IP-adres of `openquatt.local` moet openen | Open de web-app zo, niet via een eigen domeinnaam of reverse proxy. |
+| `De cloud is niet bereikbaar` | Controleer of de controller internet heeft. De controller probeert het zelf opnieuw, eerst na enkele seconden en daarna steeds iets later, tot hooguit 5 minuten. |
+| `Wacht tot de klok gesynchroniseerd is` | Net na een herstart heeft de controller de tijd nog niet. Dat lost zichzelf op zodra hij online is. |
+| `Wacht tot de update of het onderhoud klaar is` | Tijdens een update staat de cloud even stil. Daarna gaat hij vanzelf verder. |
+| De code werkt niet in de app | Een code is 10 minuten geldig en werkt één keer. Kies **Nieuwe code** en probeer het opnieuw. |
+| De woning staat op offline | De controller heeft 2 minuten niets gestuurd. Kijk in de web-app of de cloud op `Verbonden` staat. |
+| De energiehistorie laadt niet | De cloud wacht hooguit 15 seconden op de controller. Probeer het even later opnieuw, zeker net na een herstart. |
+
+## Verder lezen
+
+- [Instellingen aanpassen](web-app/instellingen.md#toegang-cloud)
+- [Gegevens delen en privacy](web-app/privacy.md)
+- [Privacyverklaring van OpenQuatt Cloud](https://cloud.openquatt.nl/privacy)
