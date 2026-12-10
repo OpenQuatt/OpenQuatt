@@ -97,7 +97,8 @@ class ChunkedJsonWriter : private BeforeCopy {
     const bool full = short_escapes || escape == JsonStringEscape::FULL;
     for (const unsigned char c : value) {
       if (c == '"' || c == '\\') {
-        if (!this->write_char('\\') || !this->write_char(static_cast<char>(c))) return false;
+        // The recorder checks its work budget before each copy.
+        if (!this->write_literal(c == '"' ? "\\\"" : "\\\\")) return false;
       } else if (c == '\n') {
         if (escape != JsonStringEscape::OMIT_CONTROLS && !this->write_literal("\\n")) return false;
       } else if (c == '\r') {

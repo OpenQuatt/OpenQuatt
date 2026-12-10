@@ -421,18 +421,17 @@ void test_eeprom_buffer_boundaries() {
 
 void test_string_crosses_chunk_boundary() {
   httpd_req_t request;
-  std::array<char, 255> prefix{};
-  std::memset(prefix.data(), 'x', 254U);
-  prefix[254U] = '\0';
+  std::array<char, 254> prefix{};
+  std::memset(prefix.data(), 'x', 253U);
   ChunkedJsonWriter writer(&request);
   assert(writer.write_literal(prefix.data()));
   assert(writer.write_string("A\"B", JsonStringEscape::OMIT_CONTROLS));
   assert(writer.finish());
-  std::array<char, 261> expected{};
-  std::memset(expected.data(), 'x', 254U);
-  std::memcpy(expected.data() + 254U, "\"A\\\"B\"", 6U);
+  std::array<char, 260> expected{};
+  std::memset(expected.data(), 'x', 253U);
+  std::memcpy(expected.data() + 253U, "\"A\\\"B\"", 6U);
   expect_body(request, expected.data());
-  expect_chunks(request, {256U, 4U});
+  expect_chunks(request, {256U, 3U});
   assert(request.terminators == 1);
 }
 
@@ -496,6 +495,17 @@ void test_inline_384_leaves_termination_to_caller() {
   assert(request.terminators == 1);
 }
 
+void test_budget_checks_each_escaped_pair_once() {
+  unsigned checks = 0;
+  const auto checkpoint = [&]() { ++checks; };
+  httpd_req_t request;
+  ChunkedJsonWriter<16, std::array<char, 16>, decltype(checkpoint)> writer(&request, checkpoint);
+  assert(writer.write_json_string("\"\\", 2));
+  assert(writer.flush());
+  expect_body(request, "\"\\\"\\\\\"");
+  assert(checks == 4);
+}
+
 void test_numeric_boundaries() {
   httpd_req_t request;
   ChunkedJsonWriter writer(&request);
@@ -536,6 +546,7 @@ int main() {
   test_terminating_chunk_failure_keeps_payload();
   test_length_delimited_strings_and_psram_fallback();
   test_inline_384_leaves_termination_to_caller();
+  test_budget_checks_each_escaped_pair_once();
   test_numeric_boundaries();
   std::puts("odu json writer tests passed");
 }
