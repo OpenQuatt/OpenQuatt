@@ -965,7 +965,11 @@ inline void begin_history(HistorySnapshot& history, bool week, int64_t now) {
     history.power_start = midnight;
     history.power_step = 7200;
     history.power_count = 84;
-    history.energy_start = midnight;
+    // Day blocks are labelled start + i * 86400. Starting at noon keeps every label on its own
+    // date when a 23- or 25-hour day falls in the week.
+    local.tm_hour = 12;
+    local.tm_isdst = -1;
+    history.energy_start = static_cast<int64_t>(mktime(&local));
     history.energy_step = 86400;
     history.energy_count = 7;
     history.cop_start = midnight;
@@ -1025,14 +1029,19 @@ inline void finish_history(HistorySnapshot& history) {
       energy_block = day;
       cop_block = index / 6;
     }
-    if (!history.hour_known[index] || energy_block >= history.energy_count || cop_block >= history.cop_count) continue;
-    history.energy_el[energy_block] += static_cast<float>(history.hour_el_wh[index]) / 1000.0F;
-    history.energy_th[energy_block] += static_cast<float>(history.hour_heat_wh[index]) / 1000.0F;
-    history.energy_boiler[energy_block] += static_cast<float>(history.hour_boiler_wh[index]) / 1000.0F;
-    const uint32_t electrical = history.hour_el_wh[index];
-    const uint32_t cooling = history.hour_cooling_input_wh[index];
-    cop_heat[cop_block] += history.hour_heat_wh[index];
-    cop_input[cop_block] += electrical > cooling ? electrical - cooling : 0U;
+    if (!history.hour_known[index]) continue;
+    // A 25-hour day in the week has one hour past the last COP block; it still counts for energy.
+    if (energy_block < history.energy_count) {
+      history.energy_el[energy_block] += static_cast<float>(history.hour_el_wh[index]) / 1000.0F;
+      history.energy_th[energy_block] += static_cast<float>(history.hour_heat_wh[index]) / 1000.0F;
+      history.energy_boiler[energy_block] += static_cast<float>(history.hour_boiler_wh[index]) / 1000.0F;
+    }
+    if (cop_block < history.cop_count) {
+      const uint32_t electrical = history.hour_el_wh[index];
+      const uint32_t cooling = history.hour_cooling_input_wh[index];
+      cop_heat[cop_block] += history.hour_heat_wh[index];
+      cop_input[cop_block] += electrical > cooling ? electrical - cooling : 0U;
+    }
   }
   for (size_t index = 0; index < history.cop_count; ++index) {
     history.cop[index] = cop_input[index] >= kCopMinInputWh

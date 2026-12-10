@@ -162,6 +162,7 @@ De QR-code komt van een kleine, eigen encoder in de bron (`features/qr-code.js`,
 ## Open punten
 
 - Of de check-insessie later ook de gebruiksstatistiek kan meenemen, zodat er maar één TLS-sessie is.
+- Na een herstart komen de vorige dagen uit de 32 flashrecords met het hoogste volgnummer, niet de 32 recentste datums. Veel tussentijdse schrijfacties (OTA, nette herstart, handmatig opslaan) of een import van oude dagen kunnen recente dagen buiten dat venster duwen. Die dagen staan dan op 0 kWh tot er nieuwe dagen zijn geschreven. Oplossing: records op datum kiezen in `visit_recent_hours`.
 
 ## Stappen
 

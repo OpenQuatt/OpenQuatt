@@ -413,7 +413,8 @@ int main() {
   // Week: six full days plus today from local midnight; energy per day, COP per 6 h.
   policy::begin_history(history, true, now);
   assert(history.first_date_key == 20261204);
-  assert(history.from == 1796338800);  // 2026-12-04 00:00 local (23:00 UTC the day before).
+  assert(history.from == 1796338800);          // 2026-12-04 00:00 local (23:00 UTC the day before).
+  assert(history.energy_start == 1796382000);  // 2026-12-04 12:00 local: day labels stay on their date.
   assert(history.energy_count == 7 && history.power_count == 84 && history.cop_count == 28);
   policy::add_history_hour(history, 20261204, 0, 1000, 0, 3000, 0);
   policy::add_history_hour(history, 20261204, 5, 1000, 0, 5000, 0);
@@ -443,6 +444,20 @@ int main() {
   policy::add_history_hour(history, 20261026, 0, 100, 0, 300, 0);
   policy::finish_history(history);
   assert(std::fabs(history.energy_el[5] - 0.2F) < 1e-6F && std::fabs(history.energy_el[6] - 0.1F) < 1e-6F);
+  // The day labels (start + i * 86400) still name the right date after the change.
+  for (int day = 0; day < 7; ++day) {
+    assert(policy::local_date_key(history.energy_start + static_cast<int64_t>(day) * 86400) ==
+           static_cast<uint32_t>(20261020 + day));
+  }
+
+  // The last hour of a week ending on the 25-hour day is past the last COP block, but counts for energy.
+  const int64_t autumn_late = 1792967400;  // 2026-10-25 23:30 local (22:30 UTC).
+  policy::begin_history(history, true, autumn_late);
+  assert(history.first_date_key == 20261019);
+  assert(history.hours_count == 169);
+  policy::add_history_hour(history, 20261025, 23, 1000, 0, 3000, 0);
+  policy::finish_history(history);
+  assert(std::fabs(history.energy_el[6] - 1.0F) < 1e-6F && std::fabs(history.energy_th[6] - 3.0F) < 1e-6F);
 
   return 0;
 }
