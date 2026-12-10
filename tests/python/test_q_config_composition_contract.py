@@ -55,7 +55,7 @@ class QConfigCompositionContractTest(unittest.TestCase):
                     for action in startup_actions
                 ))
                 self.assertEqual(sum(
-                    str(action.get("script.execute", {}).get("id")) == "oq_update_dynamic_tariffs"
+                    str(action.get("script.execute", {}).get("id")) == "oq_update_cost_rates"
                     for action in startup_actions
                 ), 1, "The merged configuration must apply restored tariffs after component setup")
                 self.assertIn("openquatt_duo_build", config, "Q main.cpp needs its Xtensa literal pools nearby")
@@ -75,6 +75,8 @@ class QConfigCompositionContractTest(unittest.TestCase):
                     self.assertIn(key, weather)
                 selects = {str(item["id"]): item for item in config["select"]}
                 for tariff in ("oq_electricity_tariff_source", "oq_gas_tariff_source"):
+                    actions = selects[tariff]["on_value"][0]["then"]
+                    self.assertEqual([str(a["script.execute"]["id"]) for a in actions], ["oq_update_cost_rates"])
                     self.assertEqual(selects[tariff]["options"], ["Off", "Fixed", "Dynamic"])
                     self.assertTrue(selects[tariff]["restore_value"])
                 legacy = {str(item["id"]): item for item in config["switch"] if "id" in item}
@@ -82,9 +84,12 @@ class QConfigCompositionContractTest(unittest.TestCase):
                     for mode in ("fixed", "dynamic"):
                         self.assertTrue(legacy[f"oq_{mode}_{carrier}_enabled"]["internal"])
                 scripts = {str(item["id"]): item for item in config["script"]}
-                fixed = str(scripts["oq_update_fixed_cost_rates"]["then"][0]["lambda"])
+                fixed = str(scripts["oq_update_cost_rates"]["then"][0]["lambda"])
                 self.assertIn('id(oq_electricity_tariff_source).current_option() == "Fixed"', fixed)
                 self.assertIn('id(oq_gas_tariff_source).current_option() == "Fixed"', fixed)
+                self.assertIn('id(oq_electricity_tariff_source).current_option() == "Dynamic"', fixed)
+                self.assertIn('id(oq_gas_tariff_source).current_option() == "Dynamic"', fixed)
+                self.assertLess(fixed.index(".set_dynamic_cost_rates("), fixed.index(".set_cost_rates("))
                 self.assertEqual(selects["outside_temp_source"]["options"],
                                  ["Auto", "Outdoor unit", "HA input", "API input", "MQTT", "Open-Meteo"])
                 self.assertEqual(selects["outside_temp_source"]["initial_option"], "Auto")

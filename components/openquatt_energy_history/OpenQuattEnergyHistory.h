@@ -55,10 +55,10 @@ class OpenQuattEnergyHistory : public Component {
   float get_setup_priority() const override;
 
   void set_cost_rates(double electricity, double gas, costs::Auxiliary source, costs::FixedElectricityPlan plan,
-                      double off_peak, uint8_t off_peak_start, uint8_t off_peak_end);
+                      double off_peak, uint8_t off_peak_start, uint8_t off_peak_end, bool already_settled);
 #ifdef USE_OPENQUATT_WEATHER
   void set_tariff_pause_sensor(binary_sensor::BinarySensor* sensor) { this->tariff_pause_sensor_ = sensor; }
-  void set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee, double gas_fee);
+  bool set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee, double gas_fee);
   void write_tariff_forecast(httpd_req_t* req);
 #endif
   void set_cost_auxiliary_quality(bool valid);

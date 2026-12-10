@@ -9,6 +9,7 @@
 substitutions:
   oq_fixed_electricity_selected: 'id(oq_fixed_electricity_enabled).state'
   oq_fixed_gas_selected: 'id(oq_fixed_gas_enabled).state'
+  oq_set_dynamic_cost_rates: 'false'
 
 # An unset off-peak price is different from an explicitly saved zero.
 globals:
@@ -50,7 +51,7 @@ number:
     mode: box
     entity_category: config
     on_value:
-      - script.execute: oq_update_fixed_cost_rates
+      - script.execute: oq_update_cost_rates
 
   - platform: template
     id: oq_electricity_off_peak_tariff
@@ -68,7 +69,7 @@ number:
           id(oq_electricity_off_peak_rate) = x;
           id(oq_electricity_off_peak_tariff).publish_state(x);
     on_value:
-      - script.execute: oq_update_fixed_cost_rates
+      - script.execute: oq_update_cost_rates
 
   - platform: template
     id: oq_electricity_off_peak_start
@@ -82,7 +83,7 @@ number:
     mode: box
     entity_category: config
     on_value:
-      - script.execute: oq_update_fixed_cost_rates
+      - script.execute: oq_update_cost_rates
 
   - platform: template
     id: oq_electricity_off_peak_end
@@ -96,7 +97,7 @@ number:
     mode: box
     entity_category: config
     on_value:
-      - script.execute: oq_update_fixed_cost_rates
+      - script.execute: oq_update_cost_rates
 
   - platform: template
     id: oq_gas_fixed_tariff
@@ -111,7 +112,7 @@ number:
     mode: box
     entity_category: config
     on_value:
-      - script.execute: oq_update_fixed_cost_rates
+      - script.execute: oq_update_cost_rates
 
 switch:
   - platform: template
@@ -121,7 +122,7 @@ switch:
     optimistic: true
     entity_category: config
     on_state:
-      - script.execute: oq_update_fixed_cost_rates
+      - script.execute: oq_update_cost_rates
 
   - platform: template
     id: oq_fixed_gas_enabled
@@ -130,7 +131,7 @@ switch:
     optimistic: true
     entity_category: config
     on_state:
-      - script.execute: oq_update_fixed_cost_rates
+      - script.execute: oq_update_cost_rates
 
 select:
   - platform: template
@@ -142,7 +143,7 @@ select:
     restore_value: true
     entity_category: config
     on_value:
-      - script.execute: oq_update_fixed_cost_rates
+      - script.execute: oq_update_cost_rates
 
   - platform: template
     id: oq_cost_auxiliary_source
@@ -153,10 +154,10 @@ select:
     restore_value: true
     entity_category: config
     on_value:
-      - script.execute: oq_update_fixed_cost_rates
+      - script.execute: oq_update_cost_rates
 
 script:
-  - id: oq_update_fixed_cost_rates
+  - id: oq_update_cost_rates
     then:
       - lambda: |-
           using esphome::openquatt_energy_history::costs::Auxiliary;
@@ -172,12 +173,14 @@ script:
                 ? static_cast<uint8_t>(value) : 255;
           };
           const auto source = id(oq_cost_auxiliary_source).current_option();
+          // A dynamic source or fee change already took a sample under the old rates.
+          const bool already_settled = ${oq_set_dynamic_cost_rates};
           id(oq_energy_history_endpoint).set_cost_rates(
               electricity_fixed ? id(oq_electricity_fixed_tariff).state : NAN,
               ${oq_fixed_gas_selected} ? id(oq_gas_fixed_tariff).state : NAN,
               source == "Gas" ? Auxiliary::GAS : source == "Electric" ? Auxiliary::ELECTRIC : Auxiliary::NONE,
               plan, id(oq_electricity_off_peak_rate), hour(id(oq_electricity_off_peak_start).state),
-              hour(id(oq_electricity_off_peak_end).state));
+              hour(id(oq_electricity_off_peak_end).state), already_settled);
 
 sensor:
   # Electrical input energy (daily, kWh).

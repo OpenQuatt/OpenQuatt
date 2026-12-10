@@ -1719,11 +1719,11 @@ uint32_t OpenQuattEnergyHistory::observe_daily_date_(const ESPTime& now) {
 
 void OpenQuattEnergyHistory::set_cost_rates(double electricity, double gas, costs::Auxiliary source,
                                             costs::FixedElectricityPlan plan, double off_peak, uint8_t off_peak_start,
-                                            uint8_t off_peak_end) {
+                                            uint8_t off_peak_end, bool already_settled) {
   const costs::FixedElectricityRates rates{costs::price_micros(electricity), costs::price_micros(off_peak), plan,
                                            off_peak_start, off_peak_end};
   if (this->fixed_electricity_.differs(rates)) {
-    if (this->fixed_electricity_.active() || rates.dual()) this->capture_day_totals();
+    if (!already_settled && (this->fixed_electricity_.active() || rates.dual())) this->capture_day_totals();
     this->fixed_electricity_.configure(rates, millis());
   }
   this->cost_meter_.configure(millis(), rates.dual() ? costs::NO_PRICE : rates.normal, costs::price_micros(gas),
@@ -1731,15 +1731,16 @@ void OpenQuattEnergyHistory::set_cost_rates(double electricity, double gas, cost
 }
 
 #ifdef USE_OPENQUATT_WEATHER
-void OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee,
+bool OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee,
                                                     double gas_fee) {
-  if (this->state_() == nullptr) return;
+  if (this->state_() == nullptr) return false;
   const auto electric_fee = costs::price_micros(electricity_fee);
   const auto gas_fee_micros = costs::price_micros(gas_fee);
-  if (!this->state_()->dynamic_tariffs.config_changed(electricity, gas, electric_fee, gas_fee_micros)) return;
+  if (!this->state_()->dynamic_tariffs.config_changed(electricity, gas, electric_fee, gas_fee_micros)) return false;
   // Settle already measured usage before changing the selected source or fee.
   this->capture_day_totals();
   this->state_()->dynamic_tariffs.configure(electricity, gas, electric_fee, gas_fee_micros);
+  return true;
 }
 #endif
 
