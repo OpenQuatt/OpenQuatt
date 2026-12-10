@@ -9,6 +9,7 @@
 
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
+#include <freertos/task.h>
 
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -1414,6 +1415,14 @@ const char* OpenQuattDecisionLog::state_to_string_(uint8_t value) {
 
 void OpenQuattDecisionLog::write_decision_log(httpd_req_t* req) const {
   ChunkedJsonWriter writer(req);
+  // Copy each record under its existing guard. Only yield between records, when the
+  // HTTP task holds no decision-log lock and the lower-priority loop task can run.
+  auto pause_if_needed = [last_pause_us = esp_timer_get_time()]() mutable {
+    constexpr int64_t WORK_BUDGET_US = 5000;
+    if (esp_timer_get_time() - last_pause_us < WORK_BUDGET_US) return;
+    vTaskDelay(1);
+    last_pause_us = esp_timer_get_time();
+  };
   const uint64_t boot_epoch_s = this->boot_epoch_s_();
   const uint64_t uptime_s = this->monotonic_uptime_s_();
   const uint32_t internal_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
@@ -1430,6 +1439,7 @@ void OpenQuattDecisionLog::write_decision_log(httpd_req_t* req) const {
   const uint32_t cutoff_epoch_s = now_epoch_s > RETENTION_SECONDS ? now_epoch_s - RETENTION_SECONDS : 0;
   size_t visible_event_count = 0;
   for (size_t index = 0; index < event_count; ++index) {
+    pause_if_needed();
     DecisionEvent event{};
     if (!this->copy_event_(index, &event)) {
       continue;
@@ -1475,6 +1485,7 @@ void OpenQuattDecisionLog::write_decision_log(httpd_req_t* req) const {
 
   bool first_event = true;
   for (size_t index = 0; ok && index < event_count; ++index) {
+    pause_if_needed();
     DecisionEvent event{};
     if (!this->copy_event_(index, &event)) {
       continue;
@@ -1539,6 +1550,7 @@ void OpenQuattDecisionLog::write_decision_log(httpd_req_t* req) const {
     return bucket_ok;
   };
   for (size_t index = 0; ok && index < this->bucket_capacity_; ++index) {
+    pause_if_needed();
     HourBucket bucket{};
     if (!this->copy_bucket_(index, &bucket) || !bucket.valid) {
       continue;
