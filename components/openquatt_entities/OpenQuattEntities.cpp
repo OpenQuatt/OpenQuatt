@@ -1,5 +1,6 @@
 #include "OpenQuattEntities.h"
 
+#include "OpenQuattChunkedJsonWriter.h"
 #include "OpenQuattHttpStatus.h"
 #include <algorithm>
 #include <cerrno>
@@ -64,125 +65,6 @@ bool parse_curve_value(const std::string& raw, float* value) {
 
 // Match JsonBuilder::serialize()'s maximum supported document size.
 constexpr size_t ENTITY_JSON_BUFFER_SIZE = 5120;
-
-class ChunkedJsonWriter {
- public:
-  explicit ChunkedJsonWriter(httpd_req_t* req) : req_(req) { this->buffer_.allocate(BUFFER_SIZE); }
-
-  bool ready() const { return static_cast<bool>(this->buffer_); }
-
-  bool write_char(char c) { return this->write_bytes_(&c, 1); }
-
-  bool write_literal(const char* text) {
-    if (text == nullptr) {
-      return true;
-    }
-    return this->write_bytes_(text, std::strlen(text));
-  }
-
-  bool write_json_string(const char* value, size_t len) {
-    if (!this->write_char('"')) {
-      return false;
-    }
-    for (size_t index = 0; index < len; ++index) {
-      const unsigned char c = static_cast<unsigned char>(value[index]);
-      switch (c) {
-        case '\\':
-          if (!this->write_literal("\\\\")) {
-            return false;
-          }
-          break;
-        case '"':
-          if (!this->write_literal("\\\"")) {
-            return false;
-          }
-          break;
-        case '\b':
-          if (!this->write_literal("\\b")) {
-            return false;
-          }
-          break;
-        case '\f':
-          if (!this->write_literal("\\f")) {
-            return false;
-          }
-          break;
-        case '\n':
-          if (!this->write_literal("\\n")) {
-            return false;
-          }
-          break;
-        case '\r':
-          if (!this->write_literal("\\r")) {
-            return false;
-          }
-          break;
-        case '\t':
-          if (!this->write_literal("\\t")) {
-            return false;
-          }
-          break;
-        default:
-          if (c < 0x20) {
-            char buffer[7];
-            const int written = std::snprintf(buffer, sizeof(buffer), "\\u%04X", c);
-            if (written < 0 || !this->write_bytes_(buffer, static_cast<size_t>(written))) {
-              return false;
-            }
-          } else if (!this->write_char(static_cast<char>(c))) {
-            return false;
-          }
-          break;
-      }
-    }
-    return this->write_char('"');
-  }
-
-  bool flush() {
-    if (this->used_ == 0) {
-      return true;
-    }
-    if (!this->buffer_ ||
-        httpd_resp_send_chunk(this->req_, this->buffer_.data(), static_cast<ssize_t>(this->used_)) != ESP_OK) {
-      return false;
-    }
-    this->used_ = 0;
-    return true;
-  }
-
- private:
-  static constexpr size_t BUFFER_SIZE = 512;
-
-  bool write_bytes_(const char* data, size_t len) {
-    if (!this->buffer_) {
-      return false;
-    }
-    if (data == nullptr || len == 0) {
-      return true;
-    }
-
-    size_t remaining = len;
-    const char* cursor = data;
-    while (remaining > 0) {
-      if (this->used_ == BUFFER_SIZE && !this->flush()) {
-        return false;
-      }
-
-      const size_t space = BUFFER_SIZE - this->used_;
-      const size_t to_copy = std::min(space, remaining);
-      std::memcpy(this->buffer_.data() + this->used_, cursor, to_copy);
-      this->used_ += to_copy;
-      cursor += to_copy;
-      remaining -= to_copy;
-    }
-
-    return true;
-  }
-
-  httpd_req_t* req_;
-  PsramBuffer<char> buffer_{};
-  size_t used_{0};
-};
 
 struct RequestedEntity {
   std::string_view key;
@@ -441,8 +323,9 @@ bool OpenQuattEntities::queue_curve_batch(const std::array<float, 6>& values) {
 
 void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& detail, const std::string& entities) const {
   PsramBuffer<char> serialized;
-  ChunkedJsonWriter writer(req);
-  if (!serialized.allocate_external(ENTITY_JSON_BUFFER_SIZE) || !writer.ready()) {
+  openquatt_common::ChunkedJsonWriter<512, PsramBuffer<char>> writer(req);
+  const bool writer_ready = writer.allocate_buffer();
+  if (!serialized.allocate_external(ENTITY_JSON_BUFFER_SIZE) || !writer_ready) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_send(req, R"({"ok":false,"error":"serialization_unavailable"})", HTTPD_RESP_USE_STRLEN);
     return;
