@@ -16,12 +16,32 @@ class OduJsonWriterRuntimeTest(unittest.TestCase):
     def test_golden_output_chunks_failures_and_numeric_boundaries(self):
         with tempfile.TemporaryDirectory(prefix="openquatt-odu-json-writer-") as directory:
             binary = Path(directory) / "odu-json-writer"
-            command = compiler_command()
-            command.extend(["-I", str(FIXTURES), "-I", str(ROOT / "components/openquatt_common"),
-                            str(FIXTURES / "odu_json_writer.cpp"), "-o", str(binary)])
+            command = compiler_command("-Wno-unused-parameter")
+            command.extend([
+                "-std=c++20",
+                "-I", str(FIXTURES),
+                "-I", str(ROOT),
+                "-I", str(ROOT / "components/openquatt_common"),
+                "-I", str(ROOT / "openquatt"),
+                str(FIXTURES / "odu_json_writer.cpp"),
+                str(SETTINGS_CPP),
+                str(RUNTIME_CPP),
+                "-o", str(binary),
+            ])
             result = run_process(command, capture_output=True, text=True, timeout=COMPILE_TIMEOUT_SECONDS)
             self.assertEqual(result.returncode, 0, result.stderr)
             run_process([str(binary)], check=True, timeout=15)
+
+    def test_golden_fixture_calls_real_write_status_without_copied_serializers(self):
+        fixture = (FIXTURES / "odu_json_writer.cpp").read_text()
+        self.assertIn('#include "components/openquatt_odu_settings/OpenQuattOduSettings.h"', fixture)
+        self.assertIn('#include "components/openquatt_odu_runtime_frequency/OpenQuattOduRuntimeFrequency.h"', fixture)
+        self.assertIn("settings.write_status(&request);", fixture)
+        self.assertEqual(fixture.count(".write_status(&"), 4)
+        self.assertNotIn("Mirrors OpenQuattOduSettings::write_status", fixture)
+        self.assertNotIn("Mirrors OpenQuattOduRuntimeFrequency::write_status", fixture)
+        self.assertNotIn("void write_frequency_values", fixture)
+        self.assertNotIn("void write_settings_row", fixture)
 
     def test_components_use_the_shared_writer_with_explicit_newline_policy(self):
         header = HEADER.read_text()

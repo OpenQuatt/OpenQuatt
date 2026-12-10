@@ -8,6 +8,7 @@
 using esp_err_t = int;
 constexpr esp_err_t ESP_OK = 0;
 constexpr esp_err_t ESP_FAIL = -1;
+constexpr const char* HTTPD_200 = "200 OK";
 
 struct httpd_req_t {
   std::array<char, 8192> body{};
@@ -18,6 +19,10 @@ struct httpd_req_t {
   int chunk_calls{0};
   int terminators{0};
 };
+
+inline esp_err_t httpd_resp_set_status(httpd_req_t*, const char*) { return ESP_OK; }
+inline esp_err_t httpd_resp_set_type(httpd_req_t*, const char*) { return ESP_OK; }
+inline esp_err_t httpd_resp_set_hdr(httpd_req_t*, const char*, const char*) { return ESP_OK; }
 
 inline esp_err_t httpd_resp_send_chunk(httpd_req_t* req, const char* data, ssize_t length) {
   ++req->chunk_calls;

@@ -1,4 +1,5 @@
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <climits>
 #include <cstdint>
@@ -9,6 +10,8 @@
 #include <new>
 
 #include "OpenQuattChunkedJsonWriter.h"
+#include "components/openquatt_odu_runtime_frequency/OpenQuattOduRuntimeFrequency.h"
+#include "components/openquatt_odu_settings/OpenQuattOduSettings.h"
 
 // No heap allocation is allowed in the writer or these fixtures.
 void* operator new(std::size_t) { std::abort(); }
@@ -20,13 +23,37 @@ void operator delete[](void* pointer, std::size_t) noexcept { std::free(pointer)
 
 using esphome::openquatt_common::ChunkedJsonWriter;
 using esphome::openquatt_common::JsonNewline;
+using esphome::openquatt_odu_runtime_frequency::OpenQuattOduRuntimeFrequency;
+using esphome::openquatt_odu_settings::OpenQuattOduSettings;
+using esphome::openquatt_web_auth::OpenQuattWebAuth;
 
 namespace {
 
-struct Settings {
-  uint8_t mode;
-  int8_t start_temperature_c;
-  uint8_t stop_delta_c;
+// Exposes the protected state that the real write_status() snapshots.
+class SettingsFixture : public OpenQuattOduSettings {
+ public:
+  using OpenQuattOduSettings::actual_;
+  using OpenQuattOduSettings::auto_reapply_;
+  using OpenQuattOduSettings::available_;
+  using OpenQuattOduSettings::control_board_item_;
+  using OpenQuattOduSettings::desired_;
+  using OpenQuattOduSettings::identity_ready_;
+  using OpenQuattOduSettings::loaded_;
+  using OpenQuattOduSettings::online_;
+  using OpenQuattOduSettings::profile_available_;
+  using OpenQuattOduSettings::set_status_locked_;
+  using OpenQuattOduSettings::stored_profile_;
+  using OpenQuattOduSettings::variant_;
+};
+
+// Exposes the protected state that the real write_status() snapshots.
+class RuntimeFixture : public OpenQuattOduRuntimeFrequency {
+ public:
+  using OpenQuattOduRuntimeFrequency::available_;
+  using OpenQuattOduRuntimeFrequency::extended_layout_;
+  using OpenQuattOduRuntimeFrequency::loaded_;
+  using OpenQuattOduRuntimeFrequency::set_status_locked_;
+  using OpenQuattOduRuntimeFrequency::tables_;
 };
 
 void expect_body(const httpd_req_t& request, const char* expected) {
@@ -40,103 +67,40 @@ void expect_chunks(const httpd_req_t& request, std::initializer_list<size_t> exp
   for (const size_t size : expected) assert(request.chunk_sizes[index++] == size);
 }
 
-void write_settings_row(ChunkedJsonWriter& writer, const Settings& settings) {
-  writer.write_literal("{\"mode\":");
-  writer.write_int(settings.mode);
-  writer.write_literal(",\"start_temperature_c\":");
-  writer.write_int(settings.start_temperature_c);
-  writer.write_literal(",\"stop_delta_c\":");
-  writer.write_int(settings.stop_delta_c);
-  writer.write_char('}');
-}
-
-// Mirrors OpenQuattOduSettings::write_status with fixed representative state.
-void settings_status(httpd_req_t& request) {
-  ChunkedJsonWriter writer(&request);
-  const Settings actual{2, -5, 3};
-  const Settings desired{1, 20, 2};
-  const Settings defaults{1, 4, 3};
-  writer.write_literal("{\"available\":");
-  writer.write_bool(true);
-  writer.write_literal(",\"hp\":");
-  writer.write_int(1);
-  writer.write_literal(",\"busy\":");
-  writer.write_bool(false);
-  writer.write_literal(",\"loaded\":");
-  writer.write_bool(true);
-  writer.write_literal(",\"profile_available\":");
-  writer.write_bool(true);
-  writer.write_literal(",\"auto_reapply\":");
-  writer.write_bool(true);
-  writer.write_literal(",\"identity_ready\":");
-  writer.write_bool(true);
-  writer.write_literal(",\"identity_matches\":");
-  writer.write_bool(true);
-  writer.write_literal(",\"write_uncertain\":");
-  writer.write_bool(false);
-  writer.write_literal(",\"variant\":");
-  writer.write_int(1);
-  writer.write_literal(",\"control_board_item\":");
-  writer.write_int(65535);
-  writer.write_literal(",\"status\":");
-  writer.write_string("Klaar \"\xC2\xB0\x43\"\\\n\x01", JsonNewline::OMIT);
-  writer.write_literal(",\"csrf_token\":");
-  writer.write_string("token-abc", JsonNewline::OMIT);
-  writer.write_literal(",\"actual\":");
-  write_settings_row(writer, actual);
-  writer.write_literal(",\"desired\":");
-  write_settings_row(writer, desired);
-  writer.write_literal(",\"defaults\":");
-  write_settings_row(writer, defaults);
-  writer.write_char('}');
-  writer.finish();
-}
-
-void write_frequency_values(ChunkedJsonWriter& writer, const std::array<uint8_t, 21>& values, size_t count) {
-  writer.write_char('[');
-  for (size_t index = 0U; index < count; ++index) {
-    if (index > 0U) writer.write_char(',');
-    writer.write_uint(values[index]);
-  }
-  writer.write_char(']');
-}
-
-// Mirrors OpenQuattOduRuntimeFrequency::write_status with fixed state.
-void runtime_status(httpd_req_t& request, bool loaded, bool extended, const std::array<uint8_t, 21>& cooling,
-                    const std::array<uint8_t, 21>& heating, const char* status) {
-  ChunkedJsonWriter writer(&request);
-  const size_t level_count = extended ? 21U : 11U;
-  writer.write_literal(R"({"ok":true,"available":)");
-  writer.write_bool(true);
-  writer.write_literal(R"(,"hp":)");
-  writer.write_uint(1U);
-  writer.write_literal(R"(,"busy":)");
-  writer.write_bool(false);
-  writer.write_literal(R"(,"loaded":)");
-  writer.write_bool(loaded);
-  writer.write_literal(R"(,"armed":)");
-  writer.write_bool(false);
-  writer.write_literal(R"(,"write_tainted":)");
-  writer.write_bool(false);
-  writer.write_literal(R"(,"extended_layout":)");
-  writer.write_bool(extended);
-  writer.write_literal(R"(,"level_count":)");
-  writer.write_uint(level_count);
-  writer.write_literal(R"(,"status":)");
-  writer.write_string(status, JsonNewline::ESCAPE);
-  writer.write_literal(R"(,"csrf_token":)");
-  writer.write_string("token-abc", JsonNewline::ESCAPE);
-  writer.write_literal(R"(,"cooling":)");
-  write_frequency_values(writer, cooling, loaded ? level_count : 0U);
-  writer.write_literal(R"(,"heating":)");
-  write_frequency_values(writer, heating, loaded ? level_count : 0U);
-  writer.write_literal("}");
-  writer.finish();
+void configure_runtime(RuntimeFixture& runtime, OpenQuattWebAuth& web_auth, bool loaded, bool extended,
+                       const std::array<uint8_t, 21>& cooling, const std::array<uint8_t, 21>& heating) {
+  runtime.set_web_auth(&web_auth);
+  runtime.set_hp_index(1);
+  runtime.available_.store(true, std::memory_order_release);
+  runtime.loaded_.store(loaded, std::memory_order_release);
+  runtime.extended_layout_.store(extended, std::memory_order_release);
+  runtime.tables_.cooling = cooling;
+  runtime.tables_.heating = heating;
+  runtime.tables_.level_count = static_cast<uint8_t>(extended ? 21U : 11U);
+  runtime.set_status_locked_("Klaar\n");
 }
 
 void test_settings_golden_output() {
+  OpenQuattWebAuth web_auth;
+  web_auth.token_ = "token-abc";
+  SettingsFixture settings;
+  settings.set_web_auth(&web_auth);
+  settings.set_hp_index(1);
+  settings.available_.store(true, std::memory_order_release);
+  settings.online_.store(true, std::memory_order_release);
+  settings.loaded_.store(true, std::memory_order_release);
+  settings.profile_available_.store(true, std::memory_order_release);
+  settings.auto_reapply_.store(true, std::memory_order_release);
+  settings.identity_ready_.store(true, std::memory_order_release);
+  settings.actual_ = {2, -5, 3};
+  settings.desired_ = {1, 20, 2};
+  settings.variant_ = oq_odu::Variant::V1;
+  settings.control_board_item_ = 65535;
+  settings.stored_profile_ =
+      oq_odu::make_bottom_plate_profile(settings.desired_, settings.variant_, settings.control_board_item_, true);
+  settings.set_status_locked_("Klaar \"\xC2\xB0\x43\"\\\n\x01");
   httpd_req_t request;
-  settings_status(request);
+  settings.write_status(&request);
   expect_body(
       request,
       R"OQ({"available":true,"hp":1,"busy":false,"loaded":true,"profile_available":true,"auto_reapply":true,"identity_ready":true,"identity_matches":true,"write_uncertain":false,"variant":1,"control_board_item":65535,"status":"Klaar \"°C\"\\","csrf_token":"token-abc","actual":{"mode":2,"start_temperature_c":-5,"stop_delta_c":3},"desired":{"mode":1,"start_temperature_c":20,"stop_delta_c":2},"defaults":{"mode":1,"start_temperature_c":4,"stop_delta_c":3}})OQ");
@@ -149,32 +113,50 @@ void test_runtime_golden_output() {
   normal[0] = 0;
   for (size_t index = 1U; index < 11U; ++index) normal[index] = static_cast<uint8_t>(25U + index * 5U);
 
-  httpd_req_t empty;
-  runtime_status(empty, false, false, normal, normal, "Klaar\n");
-  expect_body(
-      empty,
-      R"OQ({"ok":true,"available":true,"hp":1,"busy":false,"loaded":false,"armed":false,"write_tainted":false,"extended_layout":false,"level_count":11,"status":"Klaar\n","csrf_token":"token-abc","cooling":[],"heating":[]})OQ");
-  expect_chunks(empty, {210U});
-  assert(empty.terminators == 1);
+  {
+    OpenQuattWebAuth web_auth;
+    web_auth.token_ = "token-abc";
+    RuntimeFixture runtime;
+    configure_runtime(runtime, web_auth, false, false, normal, normal);
+    httpd_req_t empty;
+    runtime.write_status(&empty);
+    expect_body(
+        empty,
+        R"OQ({"ok":true,"available":true,"hp":1,"busy":false,"loaded":false,"armed":false,"write_tainted":false,"extended_layout":false,"level_count":11,"status":"Klaar\n","csrf_token":"token-abc","cooling":[],"heating":[]})OQ");
+    expect_chunks(empty, {210U});
+    assert(empty.terminators == 1);
+  }
 
-  httpd_req_t regular;
-  runtime_status(regular, true, false, normal, normal, "Klaar\n");
-  expect_body(
-      regular,
-      R"OQ({"ok":true,"available":true,"hp":1,"busy":false,"loaded":true,"armed":false,"write_tainted":false,"extended_layout":false,"level_count":11,"status":"Klaar\n","csrf_token":"token-abc","cooling":[0,30,35,40,45,50,55,60,65,70,75],"heating":[0,30,35,40,45,50,55,60,65,70,75]})OQ");
-  expect_chunks(regular, {256U, 15U});
-  assert(regular.terminators == 1);
+  {
+    OpenQuattWebAuth web_auth;
+    web_auth.token_ = "token-abc";
+    RuntimeFixture runtime;
+    configure_runtime(runtime, web_auth, true, false, normal, normal);
+    httpd_req_t regular;
+    runtime.write_status(&regular);
+    expect_body(
+        regular,
+        R"OQ({"ok":true,"available":true,"hp":1,"busy":false,"loaded":true,"armed":false,"write_tainted":false,"extended_layout":false,"level_count":11,"status":"Klaar\n","csrf_token":"token-abc","cooling":[0,30,35,40,45,50,55,60,65,70,75],"heating":[0,30,35,40,45,50,55,60,65,70,75]})OQ");
+    expect_chunks(regular, {256U, 15U});
+    assert(regular.terminators == 1);
+  }
 
   std::array<uint8_t, 21> extended{};
   for (size_t index = 1U; index < 21U; ++index) extended[index] = static_cast<uint8_t>(index * 6U);
 
-  httpd_req_t extended_request;
-  runtime_status(extended_request, true, true, extended, extended, "Klaar\n");
-  expect_body(
-      extended_request,
-      R"OQ({"ok":true,"available":true,"hp":1,"busy":false,"loaded":true,"armed":false,"write_tainted":false,"extended_layout":true,"level_count":21,"status":"Klaar\n","csrf_token":"token-abc","cooling":[0,6,12,18,24,30,36,42,48,54,60,66,72,78,84,90,96,102,108,114,120],"heating":[0,6,12,18,24,30,36,42,48,54,60,66,72,78,84,90,96,102,108,114,120]})OQ");
-  expect_chunks(extended_request, {256U, 80U});
-  assert(extended_request.terminators == 1);
+  {
+    OpenQuattWebAuth web_auth;
+    web_auth.token_ = "token-abc";
+    RuntimeFixture runtime;
+    configure_runtime(runtime, web_auth, true, true, extended, extended);
+    httpd_req_t extended_request;
+    runtime.write_status(&extended_request);
+    expect_body(
+        extended_request,
+        R"OQ({"ok":true,"available":true,"hp":1,"busy":false,"loaded":true,"armed":false,"write_tainted":false,"extended_layout":true,"level_count":21,"status":"Klaar\n","csrf_token":"token-abc","cooling":[0,6,12,18,24,30,36,42,48,54,60,66,72,78,84,90,96,102,108,114,120],"heating":[0,6,12,18,24,30,36,42,48,54,60,66,72,78,84,90,96,102,108,114,120]})OQ");
+    expect_chunks(extended_request, {256U, 80U});
+    assert(extended_request.terminators == 1);
+  }
 }
 
 void test_string_variants() {
