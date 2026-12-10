@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include <esp_http_server.h>
@@ -27,9 +28,9 @@ class OpenQuattWebAuth;
 
 namespace esphome::openquatt_cloud {
 
-// Optional link to OpenQuatt Cloud. Off by default. This step registers the controller,
-// fetches pairing codes for the app and removes the registration again; the MQTT connection
-// follows later (docs/development/cloud.md).
+// Optional link to OpenQuatt Cloud. Off by default. It registers the controller, fetches
+// pairing codes for the app, checks in over HTTPS with the status and removes the registration
+// again (docs/development/cloud.md).
 //
 // Ownership:
 // - Main loop: the active record, the state machine and job dispatch. It publishes a copy of
@@ -37,7 +38,12 @@ namespace esphome::openquatt_cloud {
 // - HTTPD task: reads the published state and leaves requests in the locked inbox. It never
 //   touches NVS or TLS and never sees the secret.
 // - Worker task: while a job is REQUESTED it owns the job fields (NVS, DNS, TLS, the HTTP
-//   exchange) and releases the HTTPS slot.
+//   exchange). It alone owns the check-in TLS session, which stays open between check-ins.
+// - HTTPS slot: a TLS connection of this component only exists while it holds the shared slot
+//   (slot_owned_). The main loop takes the slot for a job unless the session already holds it;
+//   the worker takes it before any connect if needed and releases it once no connection is left.
+//   An idle session closes, releasing the slot, on OTA, pause or shutdown (cancel_), when someone
+//   else wants the slot, or after a quiet period.
 // The component never writes control state.
 class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
  public:
@@ -51,6 +57,8 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   void set_host(const char* value) { host_ = value; }
   void set_firmware_version(const char* value) { firmware_version_ = value; }
   void set_hardware_profile(const char* value) { hardware_profile_ = value; }
+  // Called on the main loop for every check-in.
+  void set_state_provider(std::function<policy::StateSnapshot()> value) { state_provider_ = std::move(value); }
 
   void setup() override;
   void loop() override;
@@ -75,11 +83,12 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   static constexpr const char* kNvsNamespace = "oq_cloud";
   static constexpr const char* kNvsKey = "record";
   static constexpr size_t kRequestMax = 1024;
-  static constexpr size_t kResponseMax = 2048;
+  static constexpr size_t kResponseMax = 4096;
+  static constexpr size_t kBodyMax = 2048;
   static constexpr size_t kStatusJsonMax = 512;
 
   enum class Phase : uint8_t { IDLE, REQUESTED, READY };
-  enum class Job : uint8_t { REGISTER, PAIR_CODE, UNREGISTER };
+  enum class Job : uint8_t { REGISTER, PAIR_CODE, UNREGISTER, CHECK_IN };
 
   struct Storage {
     policy::Record active;              // Main loop only.
@@ -90,17 +99,21 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
     char response[kResponseMax];        // Worker scratch; may hold the secret, wiped after use.
     char tls_chunk[512];                // Worker scratch.
     char status_json[kStatusJsonMax];   // HTTPD scratch under the HTTP lease.
+    char body[kBodyMax];                // CHECK_IN: written by the main loop before the job.
+    policy::CheckInReply reply;         // CHECK_IN result; the worker wipes a new secret itself.
+    policy::Record rotated;             // Worker scratch for a new secret; wiped after use.
     Job job;
     bool result_ok;
     const char* error;
     int http_status;
     bool remote_removed;  // UNREGISTER: the cloud confirmed the removal.
+    bool secret_rotated;  // CHECK_IN: job_record holds the new secret, already in NVS.
     uint32_t duration_ms;
     uint32_t stack_free;
     uint32_t internal_largest_low;
     uint64_t request_ms;
   };
-  static_assert(sizeof(Storage) <= 6U * 1024U, "cloud data must fit its strict PSRAM budget");
+  static_assert(sizeof(Storage) <= 12U * 1024U, "cloud data must fit its strict PSRAM budget");
 
   // Published under lock_ for the HTTPD task.
   struct Published {
@@ -111,6 +124,7 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
     uint32_t code_issued_ms{0};
     bool pair_pending{false};
     const char* pair_error{nullptr};  // Set by a failed code request until the web app reads it.
+    bool connected{false};            // The last check-in reached the cloud, recently.
   };
 
   // Requests from the HTTPD task, guarded by lock_.
@@ -132,6 +146,11 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   void dispatch_();
   bool start_job_(Job job);
   void handle_result_();
+  void handle_check_in_result_();
+  void schedule_check_in_(uint32_t delay_ms);
+  bool check_in_due_() const;
+  void build_check_in_();
+  void set_connected_(bool connected);
   static bool acquire_https_slot_();
   static void release_https_slot_();
 
@@ -139,11 +158,22 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   bool register_job_();
   bool pair_code_job_();
   bool unregister_job_();
+  bool check_in_job_();
+  bool apply_check_in_reply_(const policy::HttpResponse& response);
   bool https_exchange_(size_t request_length, policy::HttpResponse& response);
+  bool connect_(::esp_tls*& tls);
+  bool exchange_(::esp_tls* tls, size_t head_length, const char* body, size_t body_length, bool keep_alive,
+                 uint32_t first_byte_ms, policy::HttpResponse& response, bool& closes, bool& answered);
+  bool ensure_slot_();
+  void release_slot_();
+  void close_session_();
+  void close_idle_session_();
+  void wake_worker_();
+  static bool slot_wanted_();
   bool save_record_(const policy::Record& record);
   bool erase_record_();
   bool tls_write_(::esp_tls* tls, const char* data, size_t length);
-  int tls_read_(::esp_tls* tls, char* data, size_t size);
+  int tls_read_(::esp_tls* tls, char* data, size_t size, uint64_t give_up_ms = 0);
   bool cancelled_() const;
   bool resolve_dns_(const char* hostname, uint32_t& address);
   void sample_transport_memory_();
@@ -157,6 +187,7 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   const char* host_{"cloud.openquatt.nl"};
   const char* firmware_version_{"unknown"};
   const char* hardware_profile_{"unknown"};
+  std::function<policy::StateSnapshot()> state_provider_;
 
   StaticSemaphore_t lock_storage_{};
   SemaphoreHandle_t lock_{nullptr};
@@ -167,6 +198,7 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   std::atomic<bool> cancel_{false};
   std::atomic<bool> http_busy_{false};
   std::atomic<bool> ota_hold_{false};
+  std::atomic<bool> slot_owned_{false};
   std::atomic<uint32_t> ota_progress_ms_{0};
 
   TaskHandle_t worker_{nullptr};
@@ -176,12 +208,24 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   std::atomic<bool> dns_done_{false};
   std::atomic<uint32_t> dns_address_{0};
   bool dns_outstanding_{false};  // Worker only.
+  ::esp_tls* session_{nullptr};  // Worker only: the kept-open check-in connection.
+  uint64_t session_used_ms_{0};  // Worker only.
 
   // Main-loop state.
   State state_{State::OFF};
   bool record_loaded_{false};  // `active` holds a valid registration.
   bool reregister_after_pair_{false};
   uint32_t last_fresh_ms_{0};
+  uint32_t check_in_from_ms_{0};
+  uint32_t check_in_delay_ms_{0};
+  bool check_in_scheduled_{false};
+  uint8_t check_in_failures_{0};
+  uint32_t last_check_in_ok_ms_{0};
+  bool connected_{false};
+  // Requests this firmware cannot serve yet; answered with "unsupported" in the next check-ins.
+  char unsupported_[policy::kMaxAnswers][40]{};
+  uint8_t unsupported_count_{0};
+  uint8_t unsupported_sent_{0};
   uint32_t worker_stack_min_{0};
   uint32_t worker_largest_low_{0};
 };

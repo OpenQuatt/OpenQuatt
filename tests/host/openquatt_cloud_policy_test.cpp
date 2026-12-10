@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -224,6 +225,126 @@ int main() {
   policy::Buffer json(json_data, sizeof(json_data));
   policy::append_json_string(json, "a\"b\\c\n");
   assert(std::string(json.c_str()) == R"("a\"b\\c\u000a")");
+
+  // --- Check-in request -------------------------------------------------------
+  char head_data[512];
+  policy::Buffer head(head_data, sizeof(head_data));
+  assert(policy::build_request_head(head, policy::kCheckIn, "cloud.openquatt.nl", "v0.64.0", 42,
+                                    "019b0c5e-7c1a-7d3e-9f00-2b6f1c0d4e5a",
+                                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUV", true));
+  const std::string head_text(head.c_str());
+  assert(head_text.rfind("POST /api/v1/device/check-in HTTP/1.1\r\n", 0) == 0);
+  assert(head_text.find("Authorization: Basic ") != std::string::npos);
+  assert(head_text.find("Content-Type: application/json\r\n") != std::string::npos);
+  assert(head_text.find("Content-Length: 42\r\nConnection: keep-alive\r\n\r\n") != std::string::npos);
+  assert(head_text.substr(head_text.size() - 4) == "\r\n\r\n");
+
+  std::string keep = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+  assert(!policy::response_closes(keep.data(), keep.size()));
+  std::string closing = "HTTP/1.1 200 OK\r\nConnection: Close\r\nContent-Length: 2\r\n\r\n{}";
+  assert(policy::response_closes(closing.data(), closing.size()));
+
+  // --- State ------------------------------------------------------------------
+  assert(policy::heat_pump_defrosting(true, "Heating", false));
+  assert(policy::heat_pump_defrosting(true, "Standby", true));
+  assert(!policy::heat_pump_defrosting(true, "Cooling", true));
+  assert(!policy::heat_pump_defrosting(false, "Defrost", true));
+
+  assert(std::string(policy::mode_name(false, 2, false)) == "standby");
+  assert(std::string(policy::mode_name(true, 1, false)) == "idle");
+  assert(std::string(policy::mode_name(true, 3, false)) == "heating");
+  assert(std::string(policy::mode_name(true, 4, true)) == "defrost");
+  assert(std::string(policy::mode_name(true, 5, true)) == "cooling");
+  assert(std::string(policy::mode_name(true, 98, false)) == "frost_protection");
+  assert(std::string(policy::mode_name(true, 100, false)) == "standby");
+  assert(policy::mode_name(true, 7, false) == nullptr);
+
+  policy::StateSnapshot snapshot;
+  snapshot.mode = "heating";
+  snapshot.room_temp = 20.44F;
+  snapshot.flow_lph = 780.4F;
+  snapshot.cop = 4.256F;
+  snapshot.boiler_active = 0;
+  snapshot.heat_pump_count = 2;
+  snapshot.heat_pumps[0].running = 1;
+  snapshot.heat_pumps[0].compressor_hz = 48.2F;
+  snapshot.heat_pumps[0].defrost = 0;
+  snapshot.heat_pumps[0].power_el_w = 820.0F;
+  snapshot.heat_pumps[0].power_th_w = 3550.0F;
+  const char unsupported[2][40] = {"019b0c61-0000-7000-8000-000000000001", "019b0c61-0000-7000-8000-000000000002"};
+  char check_in_data[1536];
+  policy::Buffer check_in(check_in_data, sizeof(check_in_data));
+  assert(policy::build_check_in_body(check_in, "v0.64.0", &snapshot, 1765292645, unsupported, 2));
+  assert(
+      std::string(check_in.c_str()) ==
+      R"({"v":1,"fw":"v0.64.0","state":{"v":1,"ts":1765292645,"mode":"heating","room_temp":20.4,)"
+      R"("room_setpoint":null,"outside_temp":null,"supply_temp":null,"return_temp":null,"flow_lph":780,)"
+      R"("power_el_w":null,"power_th_w":null,"cop":4.26,"boiler_active":false,"silent_active":null,)"
+      R"("heat_pumps":[{"id":1,"running":true,"compressor_hz":48,"defrost":false,"power_el_w":820,"power_th_w":3550},)"
+      R"({"id":2,"running":null,"compressor_hz":null,"defrost":null,"power_el_w":null,"power_th_w":null}],)"
+      R"("incidents_active":null},"responses":[)"
+      R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000001","status":"error","reason":"unsupported"},)"
+      R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000002","status":"error","reason":"unsupported"}]})");
+
+  char small_data[64];
+  policy::Buffer small(small_data, sizeof(small_data));
+  assert(!policy::build_check_in_body(small, "v0.64.0", &snapshot, 1765292645, nullptr, 0));
+
+  char heartbeat_data[64];
+  policy::Buffer heartbeat(heartbeat_data, sizeof(heartbeat_data));
+  assert(policy::build_check_in_body(heartbeat, "v0.64.0", nullptr, 0, nullptr, 0));
+  assert(std::string(heartbeat.c_str()) == R"({"v":1,"fw":"v0.64.0"})");
+
+  // --- Check-in reply -----------------------------------------------------------
+  policy::CheckInReply reply;
+  const std::string quiet = R"({"v":1,"requests":[],"next_check_in_s":30})";
+  assert(policy::parse_check_in_reply(quiet.data(), quiet.size(), reply));
+  assert(reply.next_check_in_s == 30 && reply.new_secret[0] == '\0' && reply.unsupported_count == 0);
+
+  const std::string busy =
+      R"({"v":1,"requests":[)"
+      R"({"v":1,"ts":1,"exp":2,"id":"019b0c61-0000-7000-8000-00000000000a","type":"rotate_secret",)"
+      R"("params":{"secret":"ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvutsrqponmlkjihgfe"}},)"
+      R"({"v":1,"ts":1,"exp":2,"id":"019b0c61-0000-7000-8000-00000000000b","type":"history",)"
+      R"("params":{"range":"day","tz":"Europe/Amsterdam"}},)"
+      R"({"v":1,"id":"NOT-A-UUID","type":"history"},"junk"],"next_check_in_s":5})";
+  assert(policy::parse_check_in_reply(busy.data(), busy.size(), reply));
+  assert(reply.next_check_in_s == 5);
+  assert(std::string(reply.new_secret) == "ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvutsrqponmlkjihgfe");
+  for (size_t index = std::strlen(reply.new_secret); index < sizeof(reply.new_secret); ++index) {
+    assert(reply.new_secret[index] == '\0');  // A copied record must pass valid_record.
+  }
+  policy::Record rotated = valid_record();
+  std::memcpy(rotated.secret, reply.new_secret, sizeof(rotated.secret));
+  assert(policy::valid_record(rotated));
+  assert(reply.unsupported_count == 1);
+  assert(std::string(reply.unsupported[0]) == "019b0c61-0000-7000-8000-00000000000b");
+
+  const std::string bad_secret =
+      R"({"requests":[{"type":"rotate_secret","params":{"secret":"has space in it which is not allowed at all"}}],)"
+      R"("next_check_in_s":1})";
+  assert(policy::parse_check_in_reply(bad_secret.data(), bad_secret.size(), reply));
+  assert(reply.new_secret[0] == '\0');
+  assert(reply.next_check_in_s == policy::kCheckInMinS);
+
+  const std::string slow = R"({"requests":[],"next_check_in_s":99999})";
+  assert(policy::parse_check_in_reply(slow.data(), slow.size(), reply));
+  assert(reply.next_check_in_s == policy::kCheckInMaxS);
+
+  const std::string no_requests = R"({"next_check_in_s":30})";
+  assert(!policy::parse_check_in_reply(no_requests.data(), no_requests.size(), reply));
+
+  std::string many = R"({"requests":[)";
+  for (int index = 0; index < 12; ++index) {
+    char item[96];
+    std::snprintf(item, sizeof(item), R"(%s{"id":"019b0c61-0000-7000-8000-%012d","type":"history"})",
+                  index == 0 ? "" : ",", index);
+    many += item;
+  }
+  many += "]}";
+  assert(policy::parse_check_in_reply(many.data(), many.size(), reply));
+  assert(reply.unsupported_count == policy::kMaxAnswers);
+  assert(reply.next_check_in_s == policy::kCheckInDefaultS);
 
   return 0;
 }

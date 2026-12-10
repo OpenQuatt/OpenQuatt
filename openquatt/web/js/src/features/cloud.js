@@ -12,6 +12,9 @@ const CLOUD_ERROR_KEYS = {
   tls_connect_failed: "cloud.errorUnreachable",
   tls_write_failed: "cloud.errorUnreachable",
   tls_read_failed: "cloud.errorUnreachable",
+  connection_closed: "cloud.errorUnreachable",
+  connection_stale: "cloud.errorUnreachable",
+  https_busy: "cloud.errorBusy",
   deadline: "cloud.errorUnreachable",
   rate_limited: "cloud.errorRateLimited",
   http_rejected: "cloud.errorRejected",
@@ -46,6 +49,7 @@ export function normalizeCloudStatus(payload = {}) {
     supported: true,
     enabled: payload.enabled === true,
     state: stateName,
+    connected: payload.connected === true,
     error: String(payload.error || "none"),
     switching: payload.switching === true,
     pairPending: payload.pair_pending === true,
@@ -66,6 +70,7 @@ export function getCloudStatusSignature(status) {
   return [
     status.enabled ? "on" : "off",
     status.state,
+    status.connected ? "connected" : "",
     status.error,
     status.switching ? "switching" : "",
     status.pairPending ? "pair" : "",
@@ -90,7 +95,10 @@ export function getCloudStateLabel(status) {
   if (status.state === "unregistering" || (status.switching && !status.enabled)) {
     return t("cloud.stateUnregistering");
   }
-  return status.state === "registered" ? t("cloud.stateOn") : t("cloud.stateOff");
+  if (status.state === "registered") {
+    return status.connected ? t("cloud.stateConnected") : t("cloud.stateOn");
+  }
+  return t("cloud.stateOff");
 }
 
 export function getCloudStateDetail(status) {
@@ -102,7 +110,7 @@ export function getCloudStateDetail(status) {
     return error;
   }
   if (status.state === "registered") {
-    return t("cloud.detailOn");
+    return status.connected ? t("cloud.detailConnected") : t("cloud.detailOn");
   }
   if (status.state === "registering" || status.switching) {
     return t("cloud.detailBusy");

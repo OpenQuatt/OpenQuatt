@@ -7,6 +7,7 @@
 #include "esphome/components/openquatt_web_auth/OpenQuattWebAuth.h"
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include "esp_timer.h"
 #include "mbedtls/platform_util.h"
@@ -24,6 +25,16 @@ static constexpr uint32_t CLOUD_TASK_STACK_SIZE = 6144;
 static constexpr uint32_t OTA_QUIET_TIMEOUT_MS = 180000;
 // The web app may ask for a fresh code at most this often; the cloud allows 5 per minute.
 static constexpr uint32_t FRESH_CODE_INTERVAL_MS = 15000;
+// The first check-in after boot is spread out, so controllers that restart together (after a
+// power cut) do not all arrive at once.
+static constexpr uint32_t BOOT_CHECK_IN_MIN_MS = 20000;
+static constexpr uint32_t BOOT_CHECK_IN_SPREAD_MS = 40000;
+static constexpr uint32_t REGISTERED_CHECK_IN_MS = 2000;
+static constexpr uint32_t RETRY_MIN_MS = 5000;
+static constexpr uint32_t RETRY_MAX_MS = 300000;
+static constexpr uint32_t BUSY_RETRY_MS = 2000;
+// Connected while the last successful check-in is this recent; the cloud says offline after 120 s.
+static constexpr uint32_t CONNECTED_STALE_MS = 150000;
 
 namespace {
 class Locked {
@@ -69,7 +80,9 @@ void OpenQuattCloud::setup() {
   load_record_();
   if (pause_ != nullptr) {
     pause_->add_on_state_callback([this](bool paused) {
-      if (paused) cancel_.store(true, std::memory_order_release);
+      if (!paused) return;
+      cancel_.store(true, std::memory_order_release);
+      wake_worker_();
     });
   }
   ota::get_global_ota_callback()->add_global_state_listener(this);
@@ -89,6 +102,7 @@ void OpenQuattCloud::load_record_() {
         state.active.enabled == 1U) {
       record_loaded_ = true;
       set_state_(State::REGISTERED, "none");
+      schedule_check_in_(BOOT_CHECK_IN_MIN_MS + random_uint32() % BOOT_CHECK_IN_SPREAD_MS);
       return;
     }
     if (result != ESP_ERR_NVS_NOT_FOUND) {
@@ -174,6 +188,7 @@ OpenQuattCloud::PairResult OpenQuattCloud::request_pair_code(bool fresh, char* c
 void OpenQuattCloud::loop() {
   if (!storage_) return;
   update_ota_hold_();
+  if (connected_ && millis() - last_check_in_ok_ms_ >= CONNECTED_STALE_MS) set_connected_(false);
   if (phase_.load(std::memory_order_acquire) == Phase::READY) handle_result_();
   if (phase_.load(std::memory_order_acquire) == Phase::IDLE) dispatch_();
 }
@@ -187,6 +202,42 @@ void OpenQuattCloud::set_state_(State state, const char* error) {
   published_.state = state;
   published_.error = error;
   published_.registered = state == State::REGISTERED;
+}
+
+void OpenQuattCloud::set_connected_(bool connected) {
+  if (connected == connected_) return;
+  connected_ = connected;
+  ESP_LOGI(TAG, "Check-ins %s", connected ? "reach the cloud" : "stopped reaching the cloud");
+  Locked locked(lock_);
+  published_.connected = connected;
+}
+
+void OpenQuattCloud::schedule_check_in_(uint32_t delay_ms) {
+  check_in_from_ms_ = millis();
+  check_in_delay_ms_ = delay_ms;
+  check_in_scheduled_ = true;
+}
+
+bool OpenQuattCloud::check_in_due_() const {
+  return check_in_scheduled_ && millis() - check_in_from_ms_ >= check_in_delay_ms_;
+}
+
+// The body of the next check-in: the status from the YAML provider plus answers to requests this
+// firmware cannot serve yet. Without room for the status it still checks in.
+void OpenQuattCloud::build_check_in_() {
+  auto& state = storage_[0];
+  const int64_t ts = static_cast<int64_t>(clock_->now().timestamp);
+  const size_t answers = std::min<size_t>(unsupported_count_, policy::kAnswersPerCheckIn);
+  unsupported_sent_ = static_cast<uint8_t>(answers);
+  policy::StateSnapshot snapshot;
+  const bool has_state = static_cast<bool>(state_provider_);
+  if (has_state) snapshot = state_provider_();
+  policy::Buffer body(state.body, sizeof(state.body));
+  if (policy::build_check_in_body(body, firmware_version_, has_state ? &snapshot : nullptr, ts, unsupported_, answers))
+    return;
+  ESP_LOGW(TAG, "Check-in status too large; checking in without it");
+  policy::Buffer fallback(state.body, sizeof(state.body));
+  policy::build_check_in_body(fallback, firmware_version_, nullptr, ts, unsupported_, answers);
 }
 
 void OpenQuattCloud::update_ota_hold_() {
@@ -207,14 +258,24 @@ void OpenQuattCloud::on_ota_global_state(ota::OTAState state, float, uint8_t, ot
   if (state == ota::OTA_STARTED || state == ota::OTA_IN_PROGRESS) {
     ota_progress_ms_.store(millis(), std::memory_order_relaxed);
     ota_hold_.store(true, std::memory_order_release);
-    // HTTP OTA waits briefly for the shared HTTPS slot: abort the exchange now.
+    // HTTP OTA waits briefly for the shared HTTPS slot: abort the exchange and close the
+    // session now.
     cancel_.store(true, std::memory_order_release);
+    wake_worker_();
   } else if (state == ota::OTA_ERROR || state == ota::OTA_ABORT) {
     ota_hold_.store(false, std::memory_order_release);
   }
 }
 
-void OpenQuattCloud::on_shutdown() { cancel_.store(true, std::memory_order_release); }
+void OpenQuattCloud::on_shutdown() {
+  cancel_.store(true, std::memory_order_release);
+  wake_worker_();
+}
+
+void OpenQuattCloud::wake_worker_() {
+  TaskHandle_t worker = worker_;
+  if (worker != nullptr) xTaskNotifyGive(worker);
+}
 
 bool OpenQuattCloud::acquire_https_slot_() {
 #ifdef USE_OPENQUATT_WEATHER
@@ -229,6 +290,18 @@ void OpenQuattCloud::release_https_slot_() {
 #ifdef USE_OPENQUATT_WEATHER
   openquatt_weather::https_slot.release();
 #endif
+}
+
+bool OpenQuattCloud::slot_wanted_() {
+#ifdef USE_OPENQUATT_WEATHER
+  return openquatt_weather::https_slot.wanted();
+#else
+  return false;
+#endif
+}
+
+void OpenQuattCloud::release_slot_() {
+  if (slot_owned_.exchange(false, std::memory_order_acq_rel)) release_https_slot_();
 }
 
 // Picks the next job. Switching on or off wins over a code request; requests wait while the
@@ -263,6 +336,8 @@ void OpenQuattCloud::dispatch_() {
     job = Job::REGISTER;
   } else if (pair_requested && record_loaded_) {
     job = Job::PAIR_CODE;
+  } else if (record_loaded_ && state_ == State::REGISTERED && check_in_due_()) {
+    job = Job::CHECK_IN;
   } else {
     if (pair_requested && !record_loaded_ && state_ != State::REGISTERING) {
       Locked locked(lock_);
@@ -288,7 +363,11 @@ void OpenQuattCloud::dispatch_() {
     }
     return;
   }
-  if (!acquire_https_slot_()) return;  // Retry on a later loop.
+  // An open check-in session already holds the slot; the worker closes it for one-shot jobs.
+  if (!slot_owned_.load(std::memory_order_acquire)) {
+    if (!acquire_https_slot_()) return;  // Retry on a later loop.
+    slot_owned_.store(true, std::memory_order_release);
+  }
 
   auto& state = storage_[0];
   if (job == Job::REGISTER) {
@@ -296,10 +375,15 @@ void OpenQuattCloud::dispatch_() {
   } else {
     state.job_record = state.active;
   }
+  if (job == Job::CHECK_IN) build_check_in_();
   if (!start_job_(job)) {
-    release_https_slot_();
+    release_slot_();
     mbedtls_platform_zeroize(&state.job_record, sizeof(state.job_record));
-    if (job == Job::PAIR_CODE) {
+    if (job == Job::CHECK_IN) {
+      schedule_check_in_(RETRY_MAX_MS);
+      Locked locked(lock_);
+      published_.error = "worker_unavailable";
+    } else if (job == Job::PAIR_CODE) {
       Locked locked(lock_);
       inbox_.pair_requested = false;
       published_.pair_pending = false;
@@ -311,6 +395,7 @@ void OpenQuattCloud::dispatch_() {
     }
     return;
   }
+  if (job == Job::CHECK_IN) check_in_scheduled_ = false;
   Locked locked(lock_);
   if (job == Job::PAIR_CODE) {
     inbox_.pair_requested = false;
@@ -344,6 +429,7 @@ bool OpenQuattCloud::start_job_(Job job) {
   state.error = "none";
   state.http_status = 0;
   state.remote_removed = false;
+  state.secret_rotated = false;
   state.job_code[0] = '\0';
   state.request_ms = static_cast<uint64_t>(esp_timer_get_time()) / 1000ULL;
   if (job == Job::REGISTER) {
@@ -378,6 +464,9 @@ void OpenQuattCloud::handle_result_() {
         state.active = state.job_record;
         record_loaded_ = true;
         set_state_(State::REGISTERED, "none");
+        check_in_failures_ = 0;
+        unsupported_count_ = 0;
+        schedule_check_in_(REGISTERED_CHECK_IN_MS);
         Locked locked(lock_);
         if (state.job_code[0] != '\0') {
           std::memcpy(published_.code, state.job_code, sizeof(published_.code));
@@ -417,16 +506,66 @@ void OpenQuattCloud::handle_result_() {
       if (state.result_ok) {
         mbedtls_platform_zeroize(&state.active, sizeof(state.active));
         record_loaded_ = false;
+        check_in_scheduled_ = false;
+        unsupported_count_ = 0;
+        set_connected_(false);
         // Removed here even when the cloud could not be reached; the app can still unpair it.
         set_state_(State::OFF, state.remote_removed ? "none" : "cloud_unreachable");
       } else {
         set_state_(State::REGISTERED, state.error);
       }
       break;
+
+    case Job::CHECK_IN:
+      handle_check_in_result_();
+      break;
   }
   mbedtls_platform_zeroize(&state.job_record, sizeof(state.job_record));
   state.job_code[0] = '\0';
   phase_.store(Phase::IDLE, std::memory_order_release);
+}
+
+// Schedules the next check-in: when the cloud asks, right away while answers are waiting, or
+// with backoff and jitter after a failure.
+void OpenQuattCloud::handle_check_in_result_() {
+  auto& state = storage_[0];
+  if (!state.result_ok && std::strcmp(state.error, "https_busy") == 0) {
+    // Another HTTPS user holds the slot right now: try again shortly, without counting a failure.
+    schedule_check_in_(BUSY_RETRY_MS);
+    return;
+  }
+  if (!state.result_ok) {
+    // A rejected check-in must not keep carrying the same answers forever: drop the ones it sent.
+    if (state.http_status >= 400 && state.http_status < 500 && state.http_status != 401 && state.http_status != 429) {
+      const uint8_t sent = std::min(unsupported_sent_, unsupported_count_);
+      std::memmove(unsupported_[0], unsupported_[sent], (unsupported_count_ - sent) * sizeof(unsupported_[0]));
+      unsupported_count_ = static_cast<uint8_t>(unsupported_count_ - sent);
+    }
+    if (check_in_failures_ < 16) ++check_in_failures_;
+    uint32_t delay = RETRY_MIN_MS << std::min<uint8_t>(check_in_failures_ - 1U, 6U);
+    if (delay > RETRY_MAX_MS || state.http_status == 401) delay = RETRY_MAX_MS;
+    delay = delay - delay / 4U + random_uint32() % (delay / 2U + 1U);
+    schedule_check_in_(delay);
+    set_connected_(false);
+    // An OTA or service hold cancels a check-in; that is not a problem worth showing.
+    if (std::strcmp(state.error, "cancelled") != 0) set_state_(State::REGISTERED, state.error);
+    return;
+  }
+  check_in_failures_ = 0;
+  last_check_in_ok_ms_ = millis();
+  if (state.secret_rotated) {
+    state.active = state.job_record;
+    ESP_LOGI(TAG, "Stored the new cloud secret");
+  }
+  const uint8_t sent = std::min(unsupported_sent_, unsupported_count_);
+  std::memmove(unsupported_[0], unsupported_[sent], (unsupported_count_ - sent) * sizeof(unsupported_[0]));
+  unsupported_count_ = static_cast<uint8_t>(unsupported_count_ - sent);
+  for (uint8_t index = 0; index < state.reply.unsupported_count && unsupported_count_ < policy::kMaxAnswers; ++index) {
+    std::memcpy(unsupported_[unsupported_count_++], state.reply.unsupported[index], sizeof(unsupported_[0]));
+  }
+  schedule_check_in_(unsupported_count_ > 0 ? 0U : static_cast<uint32_t>(state.reply.next_check_in_s) * 1000U);
+  set_connected_(true);
+  set_state_(State::REGISTERED, "none");
 }
 
 }  // namespace esphome::openquatt_cloud

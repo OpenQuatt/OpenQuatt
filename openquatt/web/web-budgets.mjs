@@ -150,7 +150,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // +331 B raw / +110 B gzip versus dev b6595b03 (Node 24.4.1); dev's 198 B raw headroom is used first.
     // OpenQuatt Cloud section (status, pairing code, own QR encoder, both catalogues):
     // +18,913 B raw / +6,361 B gzip versus dev b9810543 (Node 24.4.1), inside the regular relative gzip limit.
-    raw: 1_684_176,
+    // Cloud "connected" state, its copy and two more error keys (Node 24.4.1); 40 B raw headroom.
+    raw: 1_684_622,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

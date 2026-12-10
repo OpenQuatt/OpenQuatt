@@ -89,6 +89,8 @@ test("cloud status, errors and countdown are presented safely", () => {
   assert.equal(formatCloudCountdown(-5), "0:00");
   assert.equal(cloudPairLink("AB23-CD45"), "openquatt://pair?code=AB23-CD45");
   assert.equal(getCloudStateLabel(status({ state: "registered", enabled: true })), "Aan");
+  assert.equal(getCloudStateLabel(status({ state: "registered", enabled: true, connected: true })), "Verbonden");
+  assert.match(getCloudErrorText("connection_closed"), /niet bereikbaar/);
   assert.equal(isCloudStatusSettling(status({ state: "registering" })), true);
   assert.equal(isCloudStatusSettling(status({ state: "registered" })), false);
 });

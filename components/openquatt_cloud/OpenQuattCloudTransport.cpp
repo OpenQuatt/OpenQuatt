@@ -18,17 +18,33 @@ namespace esphome::openquatt_cloud {
 
 // One request, from DNS lookup to the last response byte.
 static constexpr uint64_t REQUEST_DEADLINE_MS = 20000;
+// The check-in session closes after this long without a check-in (the cloud asks every 5-30 s).
+static constexpr uint64_t SESSION_IDLE_MS = 90000;
+// Between jobs the worker wakes this often to close an idle session or give up the slot. OTA,
+// pause and shutdown wake it at once.
+static constexpr uint32_t IDLE_POLL_MS = 250;
+// A kept-open session that sends nothing back this long is treated as dropped (a NAT that forgot
+// it) and replaced within the same request deadline.
+static constexpr uint32_t STALE_FIRST_BYTE_MS = 8000;
+// How long a check-in waits for the shared HTTPS slot; the main loop retries it soon after.
+// Other jobs wait up to their request deadline, so switching off never skips the cloud.
+static constexpr uint64_t CHECK_IN_SLOT_WAIT_MS = 2000;
 
 static uint64_t transport_ms() { return static_cast<uint64_t>(esp_timer_get_time()) / 1000ULL; }
 
 void OpenQuattCloud::worker_entry_(void* argument) {
   auto* self = static_cast<OpenQuattCloud*>(argument);
   for (;;) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    if (self->phase_.load(std::memory_order_acquire) != Phase::REQUESTED) continue;
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(IDLE_POLL_MS));
+    if (self->phase_.load(std::memory_order_acquire) != Phase::REQUESTED) {
+      self->close_idle_session_();
+      continue;
+    }
     auto& state = self->storage_[0];
     const uint64_t started = transport_ms();
     state.internal_largest_low = 0;
+    // At most one TLS session at a time: the one-shot jobs open their own connection.
+    if (state.job != Job::CHECK_IN) self->close_session_();
     switch (state.job) {
       case Job::REGISTER:
         state.result_ok = self->register_job_();
@@ -39,11 +55,16 @@ void OpenQuattCloud::worker_entry_(void* argument) {
       case Job::UNREGISTER:
         state.result_ok = self->unregister_job_();
         break;
+      case Job::CHECK_IN:
+        state.result_ok = self->check_in_job_();
+        break;
     }
     self->wipe_scratch_();
-    // The jobs destroyed TLS and the socket on every path. Release here, not in the main
-    // loop: HTTP OTA may block the main loop while waiting for the slot.
-    release_https_slot_();
+    // One-shot jobs destroyed TLS and the socket on every path; a check-in may keep its session
+    // for the next one, together with the slot. Release here, not in the main loop: HTTP OTA may
+    // block the main loop while waiting for the slot.
+    if (self->cancel_.load(std::memory_order_acquire)) self->close_session_();
+    if (self->session_ == nullptr) self->release_slot_();
     state.duration_ms = static_cast<uint32_t>(transport_ms() - started);
     state.stack_free = uxTaskGetStackHighWaterMark(nullptr);
     self->phase_.store(Phase::READY, std::memory_order_release);
@@ -63,6 +84,7 @@ void OpenQuattCloud::wipe_scratch_() {
   mbedtls_platform_zeroize(state.response, sizeof(state.response));
   mbedtls_platform_zeroize(state.tls_chunk, sizeof(state.tls_chunk));
   mbedtls_platform_zeroize(&state.registration, sizeof(state.registration));
+  mbedtls_platform_zeroize(&state.rotated, sizeof(state.rotated));
 }
 
 bool OpenQuattCloud::cancelled_() const {
@@ -153,6 +175,71 @@ bool OpenQuattCloud::unregister_job_() {
     }
   }
   return erase_record_();
+}
+
+// Sends the status and answers on the kept-open session. A session that fails before any reply
+// byte arrived (closed or dropped while idle) is replaced once; after a partial reply the cloud
+// may already have handled the check-in, so it is not sent again.
+bool OpenQuattCloud::check_in_job_() {
+  auto& state = storage_[0];
+  const auto& record = state.job_record;
+  const size_t body_length = std::strlen(state.body);
+  policy::Buffer head(state.request, sizeof(state.request));
+  if (!policy::build_request_head(head, policy::kCheckIn, host_, firmware_version_, body_length, record.device_id,
+                                  record.secret, true)) {
+    return fail_("request_too_large");
+  }
+  policy::HttpResponse response;
+  bool closes = false;
+  bool exchanged = false;
+  for (int attempt = 0; attempt < 2 && !exchanged; ++attempt) {
+    const bool reused = session_ != nullptr;
+    if (!reused && !connect_(session_)) break;
+    bool answered = false;
+    exchanged = exchange_(session_, head.length(), state.body, body_length, true, reused ? STALE_FIRST_BYTE_MS : 0,
+                          response, closes, answered);
+    if (!exchanged) {
+      close_session_();
+      if (!reused || answered || cancelled_()) break;
+    }
+  }
+  mbedtls_platform_zeroize(state.request, sizeof(state.request));
+  if (!exchanged) {
+    if (cancelled_()) return fail_(cancel_.load(std::memory_order_acquire) ? "cancelled" : "deadline");
+    return false;
+  }
+  session_used_ms_ = transport_ms();
+  if (closes) close_session_();
+  if (response.status == 401) return fail_("unauthorized", response.status);
+  if (response.status == 429) return fail_("rate_limited", response.status);
+  if (response.status != 200) return fail_("http_rejected", response.status);
+  return apply_check_in_reply_(response);
+}
+
+// Kept out of check_in_job_ so its locals are not on the stack during the TLS handshake. A new
+// secret is durable before the main loop uses it; the cloud keeps sending it until then.
+__attribute__((noinline)) bool OpenQuattCloud::apply_check_in_reply_(const policy::HttpResponse& response) {
+  auto& state = storage_[0];
+  if (!policy::parse_check_in_reply(response.body, response.body_length, state.reply)) {
+    return fail_("response_invalid", response.status);
+  }
+  const char* secret = state.reply.new_secret;
+  if (secret[0] == '\0' || std::strcmp(secret, state.job_record.secret) == 0) {
+    mbedtls_platform_zeroize(state.reply.new_secret, sizeof(state.reply.new_secret));
+    return true;
+  }
+  auto& rotated = state.rotated;
+  rotated = state.job_record;
+  std::memset(rotated.secret, 0, sizeof(rotated.secret));
+  std::memcpy(rotated.secret, secret, std::strlen(secret));
+  mbedtls_platform_zeroize(state.reply.new_secret, sizeof(state.reply.new_secret));
+  const bool saved = policy::valid_record(rotated) ? save_record_(rotated) : fail_("response_invalid", response.status);
+  if (saved) {
+    state.job_record = rotated;
+    state.secret_rotated = true;
+  }
+  mbedtls_platform_zeroize(&rotated, sizeof(rotated));
+  return saved;
 }
 
 // ---------------------------------------------------------------------------
@@ -258,10 +345,12 @@ bool OpenQuattCloud::tls_write_(::esp_tls* tls, const char* data, size_t length)
   return true;
 }
 
-// Returns >0 bytes read, 0 when the peer closed and <0 on error or cancel.
-int OpenQuattCloud::tls_read_(::esp_tls* tls, char* data, size_t size) {
+// Returns >0 bytes read, 0 when the peer closed, -1 on error or cancel and -2 once
+// `give_up_ms` (when set) has passed without data.
+int OpenQuattCloud::tls_read_(::esp_tls* tls, char* data, size_t size, uint64_t give_up_ms) {
   for (;;) {
     if (cancelled_()) return -1;
+    if (give_up_ms != 0 && transport_ms() >= give_up_ms) return -2;
     const ssize_t count = esp_tls_conn_read(tls, data, size);
     sample_transport_memory_();
     if (count == ESP_TLS_ERR_SSL_WANT_READ || count == ESP_TLS_ERR_SSL_WANT_WRITE) {
@@ -272,82 +361,119 @@ int OpenQuattCloud::tls_read_(::esp_tls* tls, char* data, size_t size) {
   }
 }
 
-// Sends state.request and reads the whole response into state.response.
-bool OpenQuattCloud::https_exchange_(size_t request_length, policy::HttpResponse& response) {
-  auto& state = storage_[0];
-  bool ok = false;
-  esp_tls_t* tls = nullptr;
-  size_t received = 0;
-  do {
-    uint32_t address = 0;
-    if (!resolve_dns_(host_, address)) break;
-    ip4_addr_t ipv4{};
-    ipv4.addr = address;
-    char numeric_address[16];
-    if (!ip4addr_ntoa_r(&ipv4, numeric_address, sizeof(numeric_address))) {
-      fail_("dns_failed");
-      break;
-    }
-    // Numeric connect avoids the synchronous getaddrinfo inside esp-tls. The configured
-    // hostname remains both SNI and certificate identity.
-    esp_tls_cfg_t tls_config{};
-    tls_config.non_block = true;
-    tls_config.timeout_ms = 50;
-    tls_config.common_name = host_;
-    tls_config.crt_bundle_attach = esp_crt_bundle_attach;
-    tls = esp_tls_init();
+// Takes the shared HTTPS slot unless this component already holds it.
+bool OpenQuattCloud::ensure_slot_() {
+  if (slot_owned_.load(std::memory_order_acquire)) return true;
+  const uint64_t started = transport_ms();
+  const bool check_in = storage_[0].job == Job::CHECK_IN;
+  while (!acquire_https_slot_()) {
+    if (cancelled_() || (check_in && transport_ms() - started >= CHECK_IN_SLOT_WAIT_MS)) return fail_("https_busy");
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+  slot_owned_.store(true, std::memory_order_release);
+  return true;
+}
+
+// Resolves the host and opens a TLS connection, under the HTTPS slot. On failure `tls` stays null.
+bool OpenQuattCloud::connect_(::esp_tls*& tls) {
+  tls = nullptr;
+  if (!ensure_slot_()) return false;
+  uint32_t address = 0;
+  if (!resolve_dns_(host_, address)) return false;
+  ip4_addr_t ipv4{};
+  ipv4.addr = address;
+  char numeric_address[16];
+  if (!ip4addr_ntoa_r(&ipv4, numeric_address, sizeof(numeric_address))) return fail_("dns_failed");
+  // Numeric connect avoids the synchronous getaddrinfo inside esp-tls. The configured
+  // hostname remains both SNI and certificate identity.
+  esp_tls_cfg_t tls_config{};
+  tls_config.non_block = true;
+  tls_config.timeout_ms = 50;
+  tls_config.common_name = host_;
+  tls_config.crt_bundle_attach = esp_crt_bundle_attach;
+  esp_tls_t* connection = esp_tls_init();
+  sample_transport_memory_();
+  if (connection == nullptr) return fail_("tls_allocation_failed");
+  int connected = 0;
+  while (!cancelled_() && connected == 0) {
+    connected = esp_tls_conn_new_async(numeric_address, std::strlen(numeric_address), 443, &tls_config, connection);
     sample_transport_memory_();
-    if (tls == nullptr) {
-      fail_("tls_allocation_failed");
+    if (connected == 0) vTaskDelay(pdMS_TO_TICKS(10));
+  }
+  if (connected != 1) {
+    esp_tls_conn_destroy(connection);
+    return fail_("tls_connect_failed");
+  }
+  tls = connection;
+  return true;
+}
+
+// Writes state.request[0..head_length) and the body, then reads one response into
+// state.response. With keep_alive the response must end by its length; otherwise the server
+// closing the connection also ends it. `answered` turns true with the first response byte;
+// `first_byte_ms` (when set) limits the wait for it.
+bool OpenQuattCloud::exchange_(::esp_tls* tls, size_t head_length, const char* body, size_t body_length,
+                               bool keep_alive, uint32_t first_byte_ms, policy::HttpResponse& response, bool& closes,
+                               bool& answered) {
+  auto& state = storage_[0];
+  closes = !keep_alive;
+  answered = false;
+  if (!tls_write_(tls, state.request, head_length) || (body_length > 0 && !tls_write_(tls, body, body_length))) {
+    return fail_("tls_write_failed");
+  }
+  size_t received = 0;
+  state.response[0] = '\0';
+  const uint64_t give_up_ms = first_byte_ms != 0 ? transport_ms() + first_byte_ms : 0;
+  while (!policy::response_complete(state.response, received)) {
+    const int count = tls_read_(tls, state.tls_chunk, sizeof(state.tls_chunk), received == 0 ? give_up_ms : 0);
+    if (count == -2) return fail_("connection_stale");
+    if (count < 0) return fail_("tls_read_failed");
+    if (count == 0) {
+      if (keep_alive) return fail_("connection_closed");
+      closes = true;
       break;
     }
-    int connected = 0;
-    while (!cancelled_() && connected == 0) {
-      connected = esp_tls_conn_new_async(numeric_address, std::strlen(numeric_address), 443, &tls_config, tls);
-      sample_transport_memory_();
-      if (connected == 0) vTaskDelay(pdMS_TO_TICKS(10));
-    }
-    if (connected != 1) {
-      fail_("tls_connect_failed");
-      break;
-    }
-    if (!tls_write_(tls, state.request, request_length)) {
-      fail_("tls_write_failed");
-      break;
-    }
-    // Read until the response is complete or the server closes the connection.
-    bool failed = false;
-    while (!policy::response_complete(state.response, received)) {
-      const int count = tls_read_(tls, state.tls_chunk, sizeof(state.tls_chunk));
-      if (count < 0) {
-        failed = true;
-        fail_("tls_read_failed");
-        break;
-      }
-      if (count == 0) break;
-      if (static_cast<size_t>(count) > sizeof(state.response) - 1 - received) {
-        failed = true;
-        fail_("response_too_large");
-        break;
-      }
-      std::memcpy(state.response + received, state.tls_chunk, static_cast<size_t>(count));
-      received += static_cast<size_t>(count);
-      state.response[received] = '\0';
-    }
-    if (failed) break;
-    if (!policy::parse_response(state.response, received, response)) {
-      fail_("response_invalid");
-      break;
-    }
-    ok = true;
-  } while (false);
+    answered = true;
+    if (static_cast<size_t>(count) > sizeof(state.response) - 1 - received) return fail_("response_too_large");
+    std::memcpy(state.response + received, state.tls_chunk, static_cast<size_t>(count));
+    received += static_cast<size_t>(count);
+    state.response[received] = '\0';
+  }
+  if (keep_alive && policy::response_closes(state.response, received)) closes = true;
+  if (!policy::parse_response(state.response, received, response)) return fail_("response_invalid");
+  return true;
+}
+
+// Sends state.request on a new connection and reads the whole response into state.response.
+bool OpenQuattCloud::https_exchange_(size_t request_length, policy::HttpResponse& response) {
+  esp_tls_t* tls = nullptr;
+  bool closes = true;
+  bool answered = false;
+  const bool ok = connect_(tls) && exchange_(tls, request_length, nullptr, 0, false, 0, response, closes, answered);
   // Only this worker owns and destroys TLS and the socket, including after cancel.
   if (tls != nullptr) esp_tls_conn_destroy(tls);
-  mbedtls_platform_zeroize(state.request, sizeof(state.request));
+  mbedtls_platform_zeroize(storage_[0].request, sizeof(storage_[0].request));
   if (!ok && cancelled_()) {
     return fail_(cancel_.load(std::memory_order_acquire) ? "cancelled" : "deadline");
   }
   return ok;
+}
+
+void OpenQuattCloud::close_session_() {
+  if (session_ == nullptr) return;
+  esp_tls_conn_destroy(session_);
+  session_ = nullptr;
+}
+
+// Between jobs: an OTA, a service hold or shutdown (all set cancel_), another HTTPS user
+// waiting for the slot, or a quiet period closes the session and frees the slot.
+void OpenQuattCloud::close_idle_session_() {
+  if (session_ == nullptr) return;
+  if (cancel_.load(std::memory_order_acquire) || slot_wanted_() ||
+      transport_ms() - session_used_ms_ >= SESSION_IDLE_MS) {
+    close_session_();
+    release_slot_();
+  }
 }
 
 }  // namespace esphome::openquatt_cloud

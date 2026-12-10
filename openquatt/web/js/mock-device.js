@@ -1652,6 +1652,7 @@
     return {
       enabled: mockCloud.registered || registering,
       state: registering ? "registering" : mockCloud.registered ? "registered" : "off",
+      connected: mockCloud.registered && !registering,
       error: "none",
       switching: false,
       pair_pending: mockCloud.pairReadyAt > Date.now(),

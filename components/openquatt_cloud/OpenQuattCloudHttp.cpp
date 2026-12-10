@@ -184,6 +184,8 @@ bool OpenQuattCloud::write_status(httpd_req_t* req, bool host_allowed) {
   out.append(enabled ? "true" : "false");
   out.append(R"(,"state":)");
   policy::append_json_string(out, state_key(snapshot.state));
+  out.append(R"(,"connected":)");
+  out.append(snapshot.connected ? "true" : "false");
   out.append(R"(,"error":)");
   policy::append_json_string(out, snapshot.error);
   out.append(R"(,"switching":)");

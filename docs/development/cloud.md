@@ -1,6 +1,6 @@
 # OpenQuatt Cloud: ontwerp firmwarekant
 
-Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten en de lokale endpoints (`components/openquatt_cloud`). Nog niet: web-app-sectie, MQTT, status, meldingen en historie. Dit beschrijft hoe de controller de optionele OpenQuatt Cloud gebruikt. Het protocol zelf staat in de cloudrepo (`docs/protocol.md`, contract v1); dit document legt vast hoe de firmware dat invult, wat er in de firmware al is en wat er nog moet komen.
+Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten, de lokale endpoints en de web-app-sectie (`components/openquatt_cloud`), en inchecken over HTTPS met de status en een nieuw secret na koppelen. Nog niet: meldingen en historie (verzoeken daarom krijgen voorlopig `unsupported`). Dit beschrijft hoe de controller de optionele OpenQuatt Cloud gebruikt. Het protocol zelf staat in de cloudrepo (`docs/protocol.md`, contract v1); dit document legt vast hoe de firmware dat invult, wat er in de firmware al is en wat er nog moet komen.
 
 ## Uitgangspunten
 
@@ -13,14 +13,14 @@ Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten en de lokale
 
 | Onderdeel | Waar | Rol |
 |---|---|---|
-| `components/openquatt_cloud/` | nieuw | registratie, koppelcode, MQTT-verbinding, status, meldingen, historie; eigen HTTP-endpoints |
+| `components/openquatt_cloud/` | nieuw | registratie, koppelcode, inchecken, status, meldingen, historie; eigen HTTP-endpoints |
 | `openquatt/oq_cloud.yaml` | nieuw | wiring: web-auth, klok, pauzesensor, entiteiten die de status leveren, versie en profiel |
-| `openquatt/packages/50_integrations.yaml` | aanpassen | package opnemen |
+| `openquatt/packages/60_ui_runtime.yaml` | aanpassen | package opnemen |
 | `OpenQuattIncidentManager` | kleine uitbreiding | luisteraar voor start/einde van een incident met key en ernst |
 | `OpenQuattEnergyHistory`, `OpenQuattTrends` | kleine uitbreiding | publieke leesfuncties voor de historie |
 | web-app: `features/cloud*.js`, `features/qr-code.js` | nieuw | sectie onder Instellingen › Integraties |
 
-Sjabloon is de e-mailfunctie (`feature/mail-meldingen`): eigen NVS-namespace, geen Home Assistant-entiteiten, eigen endpoints met authenticatie, same-origin en CSRF, een worker voor netwerkwerk, de gedeelde HTTPS-slot en pauze bij OTA. Voor de blijvende MQTT-verbinding volgt de component `openquatt_mqtt_config` (worker met generatieteller, abonneren vanuit de worker, binnenkomende data in vaste slots die de mainloop leest) en voor TLS de telemetrieclients (`crt_bundle_attach`, diagnose zonder credentials).
+Sjabloon is de e-mailfunctie (`feature/mail-meldingen`): eigen NVS-namespace, geen Home Assistant-entiteiten, eigen endpoints met authenticatie, same-origin en CSRF, een worker voor netwerkwerk, de gedeelde HTTPS-slot en pauze bij OTA. Voor TLS volgt de component de telemetrieclients (`crt_bundle_attach`, diagnose zonder credentials).
 
 ## Opslag
 
@@ -32,7 +32,7 @@ Eigen NVS-namespace `oq_cloud`, één record met vaste opbouw en `static_assert`
 | `enabled` | cloud aan of uit |
 | `device_id` | UUID van de cloud (36 tekens) |
 | `secret` | 48 tekens; nooit in status, log of back-up |
-| `mqtt_host`, `mqtt_port` | uit de registratie |
+| `mqtt_host`, `mqtt_port` | uit de registratie; voor een eventuele latere MQTT-verbinding |
 
 - Alleen de worker schrijft, met controle na het schrijven (zoals weer en mail). Kopieën van het secret worden gewist met `mbedtls_platform_zeroize`.
 - Het record komt in `scripts/check_nvs_budget.py` en de back-up van instellingen slaat het over.
@@ -44,7 +44,7 @@ Eigen NVS-namespace `oq_cloud`, één record met vaste opbouw en `static_assert`
 1. De gebruiker zet de cloud aan in de web-app (`POST`, same-origin en CSRF). De worker registreert met `POST /api/v1/device/registration` (`firmware_version`, `hardware_profile`) en bewaart ID, secret en brokergegevens.
 2. **Koppelcode.** De web-app vraagt een code met `POST /openquatt/cloud/pair`; de firmware haalt die bij de cloud (`POST /api/v1/device/pairing-code`, Basic) of geeft de code uit de registratie zolang die geldig is. **De code staat alleen in het antwoord op die POST, nooit in een GET.** De webserver stuurt op elk antwoord `Access-Control-Allow-Origin: *` en web-authenticatie staat standaard uit; een GET met de code zou elke website die de gebruiker bezoekt de code laten lezen, en daarmee de controller aan een vreemd account laten koppelen.
 3. De web-app toont de code als tekst en als QR-code (`openquatt://pair?code=XXXX-XXXX`) met een aftelling, en een knop voor een nieuwe code.
-4. **Nieuw secret na koppelen.** De cloud stuurt `req` met `type: rotate_secret`. De worker bewaart het nieuwe secret en verbindt opnieuw; vanaf dan werkt alleen het nieuwe.
+4. **Nieuw secret na koppelen.** De cloud stuurt bij elke check-in `req` met `type: rotate_secret` tot de controller het nieuwe secret gebruikt. De worker schrijft het eerst naar NVS (met controle) en pas daarna gebruikt de mainloop het; vanaf de eerste check-in met het nieuwe secret werkt het oude niet meer.
 5. **Uitzetten** wist de registratie: `DELETE /api/v1/device/registration` (Basic), daarna het record. Lukt het verwijderen bij de cloud niet (offline), dan wist de controller lokaal toch en meldt dat; de gebruiker kan de woning in de app ontkoppelen.
 
 Zonder web-authenticatie kan iedereen in het lokale netwerk een koppelcode opvragen. Dat hoort bij "koppelen alleen met lokale toegang"; de sectie raadt aan web-authenticatie aan te zetten.
@@ -63,24 +63,26 @@ Schrijfacties en de koppelcode vragen bovendien dat de `Host`-header het IP-adre
 
 ## Verbinding met de cloud
 
-**HTTPS** (registreren, code, verwijderen) gebeurt zelden. Op een vaste worker met interne stack (de TLS-handshake blijft intern), met de gedeelde HTTPS-slot zodat het niet samenvalt met OTA, manifestcontrole, weer of tarieven. Alleen met een geldige klok.
+Alles loopt over HTTPS naar `cloud.openquatt.nl`, op dezelfde vaste worker met interne stack (de TLS-handshake blijft intern). Een TLS-verbinding van de component bestaat alleen zolang hij de gedeelde HTTPS-slot heeft, zodat hij nooit samenvalt met OTA, manifestcontrole, weer of tarieven. Alleen met netwerk, een geldige klok en zonder OTA- of servicepauze.
 
-**MQTT** loopt over één blijvende verbinding:
+**Registreren, code, verwijderen** gebeuren zelden, elk op een eigen verbinding met `Connection: close`.
 
-- MQTT 3.1.1 over TLS op poort 8883, met de volledige certificaatbundel (Let's Encrypt zit erin). MQTT 5 is niet nodig: het protocol gebruikt eigen `req`/`res`-topics. Zo blijft `CONFIG_MQTT_PROTOCOL_5` uit, dat ook de drie bestaande MQTT-clients zou raken.
-- Client-ID en gebruikersnaam zijn het device-ID, wachtwoord het secret. Keepalive 60 s.
-- Last Will op `online`: `{"v":1,"status":"offline"}`, QoS 1, retained. Na verbinden `{"v":1,"ts":…,"status":"online","fw":"…"}`, retained.
-- Abonnement: alleen `oq/v1/{id}/req`, vanuit de worker na `CONNECTED`.
-- Opnieuw verbinden met eigen backoff (`disable_auto_reconnect`): 5 s oplopend tot 5 minuten, met willekeurige spreiding. De eerste verbinding na het opstarten pas na stabiel netwerk, een geldige klok en 20–60 s willekeurige wachttijd.
-- Bij OTA of `oq_runtime_polling_paused` sluit de worker de sessie, zodat de OTA-download het geheugen heeft. Daarna verbindt hij opnieuw.
-- Levenscyclus volgens `openquatt_mqtt_config`: een vaste worker met PSRAM-stack, generatieteller op callbacks, nooit `init/start/stop/destroy` vanuit de mainloop, het stopbeleid zonder doorvallen naar `destroy`.
-- Binnenkomende `req`-berichten gaan naar een vast PSRAM-slot; de mainloop verwerkt ze.
+**Inchecken** (`POST /api/v1/device/check-in`, protocol in de cloudrepo):
 
-**Broker:** de cloud geeft host en poort mee bij de registratie. Het telemetrie-adres is al `mqtt.openquatt.nl` (nu poort 1883 zonder TLS, gedeeld account). Welke broker de cloud gebruikt, staat nog open (zie open punten).
+- De mainloop bouwt de body in PSRAM: `fw`, de status (`state`) en antwoorden op verzoeken. De worker stuurt die met Basic-authenticatie en leest het antwoord: verzoeken en `next_check_in_s`.
+- Elke 30 seconden, en elke 5 seconden zolang iemand in de app kijkt; de cloud bepaalt dat met `next_check_in_s` (begrensd op 5–300 s). Antwoorden op verzoeken gaan direct in een nieuwe check-in.
+- De eerste check-in na het opstarten volgt na 20–60 s willekeurige wachttijd, zodat controllers die samen herstarten (stroomstoring) niet tegelijk komen. Na registreren na 2 s.
+- Mislukt een check-in, dan volgt de volgende na 5 s, oplopend tot 5 minuten, met ±25 % spreiding. Bij `401` direct 5 minuten; de koppelknop registreert dan opnieuw.
+- De TLS-sessie blijft open tussen check-ins (`Connection: keep-alive`), zodat er niet elke keer een handshake nodig is, en houdt zolang de HTTPS-slot vast. Alleen de worker heeft de sessie. Hij sluit hem en geeft de slot vrij bij OTA, servicepauze en afsluiten (die zetten `cancel_` en wekken de worker direct), zodra iemand anders de slot wil (een mislukte poging zet de vlag `wanted` op de slot; de worker kijkt elke 250 ms), vóór registreren, code of verwijderen, en na 90 s zonder check-in. Weer en tarieven krijgen de slot dus bij hun volgende poging; de check-in daarna maakt een nieuwe verbinding.
+- Heeft de server een stille sessie gesloten, of komt er op een hergebruikte sessie binnen 8 s geen byte terug (een NAT die hem vergat), dan probeert de worker het één keer op een nieuwe verbinding. Na een gedeeltelijk antwoord niet: dan kan de cloud de check-in al verwerkt hebben.
+- `rotate_secret`: zie hierboven. Andere verzoeken (nu `history`) krijgen `{"status":"error","reason":"unsupported"}` tot de historie gebouwd is.
+- De web-app toont **Verbonden** zolang de laatste check-in gelukt is en niet ouder is dan 150 s (de cloud zegt na 120 s offline).
+
+**MQTT** is niet nodig. Komt er later een broker, dan blijven de berichten dezelfde en verandert alleen het transport.
 
 ## Status (`state`)
 
-De mainloop bouwt het bericht in een PSRAM-buffer: bij een relevante wijziging, hooguit eens per 10 s, en minstens eens per 5 minuten. Bronnen:
+De mainloop bouwt het bericht bij elke check-in in een PSRAM-buffer, met een lambda in `openquatt/oq_cloud.yaml` (`state`). Bronnen:
 
 | Veld | Bron |
 |---|---|
@@ -96,14 +98,14 @@ De mainloop bouwt het bericht in een PSRAM-buffer: bij een relevante wijziging, 
 | `boiler_active` | `boiler_active` |
 | `silent_active` | `oq_silent_active` (nieuw veld in het protocol) |
 | `heat_pumps[]` | per HP: `running` (`get_outputs(i).running_confirmed`), `compressor_hz`, `defrost` (zoals de web-app), `power_el_w`, `power_th_w` / koelvermogen |
-| `incidents_active` | aantal meldingen dat de controller als actief aan de cloud gemeld heeft |
-| `installation` (nieuw) | `topology`, `boiler` (`opentherm`, `relay` of `null` volgens `oq_aux_heat_source_present` en `oq_boiler_connection`), `cooling`, `strategy`, `connection` (`wifi`/`ethernet`), `rssi`. Geen IP-adres. |
+| `incidents_active` | aantal meldingen dat de controller als actief aan de cloud gemeld heeft; `null` tot de meldingen gebouwd zijn |
+| `installation` (nieuw, nog niet gebouwd) | `topology`, `boiler` (`opentherm`, `relay` of `null` volgens `oq_aux_heat_source_present` en `oq_boiler_connection`), `cooling`, `strategy`, `connection` (`wifi`/`ethernet`), `rssi`. Geen IP-adres. |
 
 Een onbekende of ongeldige waarde wordt `null`. Het bericht blijft onder 1 KB.
 
 ## Meldingen (`event`)
 
-De incidentmanager heeft geen callbacks; overgangen ontstaan door elke seconde te vergelijken. Nodig: een luisteraar in `OpenQuattIncidentManager` die vanuit `publish_incident_transition_` en `publish_synthetic_transition_` de key (`definition.key`, bijvoorbeeld `ambient_temperature_frequency_limit` of `hp_link_loss`), de ernst, de warmtepomp en actief/opgelost doorgeeft. Alleen een extra aanroep; de bestaande logica verandert niet. De cloudcomponent zet overgangen in een begrensde wachtrij en verstuurt ze met QoS 1.
+De incidentmanager heeft geen callbacks; overgangen ontstaan door elke seconde te vergelijken. Nodig: een luisteraar in `OpenQuattIncidentManager` die vanuit `publish_incident_transition_` en `publish_synthetic_transition_` de key (`definition.key`, bijvoorbeeld `ambient_temperature_frequency_limit` of `hp_link_loss`), de ernst, de warmtepomp en actief/opgelost doorgeeft. Alleen een extra aanroep; de bestaande logica verandert niet. De cloudcomponent zet overgangen in een begrensde wachtrij en verstuurt ze met de volgende check-in; pas na een `200` zijn ze afgeleverd.
 
 - Ernst: INFO → `info`, WARNING → `warning`, FAULT → `critical`. De synthetische meldingen (1001–1005) zijn FAULT, dus `critical` (pushmelding in de app).
 - Bericht: `{"v":1,"ts":…,"type":"incident","id":"<key>","state":"active|resolved","severity":"…","hp":1}`. `hp` is nieuw in het protocol.
@@ -124,18 +126,18 @@ Onbekende `req`-types krijgen `{"status":"error","reason":"unsupported"}`.
 
 ## Geheugen
 
-Dit is de eerste blijvende TLS-verbinding in de firmware. mbedTLS-buffers staan al in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`), maar dit blijft intern zolang de cloud aanstaat:
+De check-insessie is de eerste blijvende TLS-verbinding in de firmware. mbedTLS-buffers staan al in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`), maar dit blijft intern zolang de cloud aanstaat:
 
-- de stack van de esp-mqtt-taak (de telemetrie gebruikt 12 KB voor TLS; de kleinste werkende waarde meten);
-- esp-mqtt-buffers en outbox (`malloc` tot 8 KB gaat intern); buffers klein houden, alleen het historieantwoord heeft meer nodig;
-- de socket en lwIP-buffers.
+- de stack van de worker (6 KB, intern, want de handshake draait erop);
+- de socket en lwIP-buffers van de open sessie;
+- de mbedTLS-context zelf, voor zover die niet via de externe allocator loopt.
 
 Gemeten op Q Duo: minimaal ~40 KB vrij intern sinds de start, grootste blok ~32 KB. Er is nog geen afgesproken budget. Daarom:
 
 - Zonder cloud: geen taak, geen buffer, geen socket. De workers starten bij de eerste keer aanzetten en blijven daarna bestaan.
-- `socket.consume_sockets(2, "openquatt_cloud")` (HTTPS en MQTT kunnen samenvallen).
+- `socket.consume_sockets(1, "openquatt_cloud")`: hooguit één TLS-sessie tegelijk.
 - Toestand en buffers in strikt PSRAM met een fail-closed pad: lukt de allocatie niet, dan blijft de cloud uit met een duidelijke reden.
-- HIL-meting volgens CONTRIBUTING.md vóór een release: basislijn en kandidaat met dezelfde configuratie, cloud uit en aan, na een volledige herstart. Scenario's: opstarten en eerste verbinding, herverbinden, OTA met actieve verbinding, historieverzoek tegelijk met gebruik van de web-app en Home Assistant. Zonder marge voor de zwaarste gelijktijdige allocatie gaat het niet mee in een release.
+- HIL-meting volgens CONTRIBUTING.md vóór een release: basislijn en kandidaat met dezelfde configuratie, cloud uit en aan, na een volledige herstart. Scenario's: opstarten en eerste check-in (stack-watermerk van de worker), een gesloten sessie vervangen, OTA met open sessie, weer of tarieven terwijl de sessie open is, check-ins elke 5 s (app open) tegelijk met gebruik van de web-app en Home Assistant, en later historieverzoeken. Zonder marge voor de zwaarste gelijktijdige allocatie gaat het niet mee in een release.
 - Onafhankelijke review vóór publicatie (geheugen, gelijktijdigheid, levenscyclus).
 
 ## Web-app
@@ -151,23 +153,20 @@ De QR-code komt van een kleine, eigen encoder in de bron (`features/qr-code.js`,
 
 ## Wijzigingen aan het protocol (cloudrepo)
 
-- `state`: `silent_active` en `installation` toevoegen.
+- `state`: `silent_active` (verstuurd, nog niet in het protocol) en `installation` toevoegen.
 - `event`: veld `hp`, en een bericht met de lijst actieve meldingen na verbinden.
-- Hooks: als de broker gedeeld wordt met de telemetrie, antwoorden de hooks `ignore` voor het telemetrieaccount, zodat dat account alleen zijn eigen topics kan gebruiken en nooit bij `oq/v1/…`.
 - App: installatiegegevens uit `state.installation` tonen.
 
 ## Open punten
 
-- **Broker:** het bestaande `mqtt.openquatt.nl` hergebruiken (TLS op 8883 en per-controller-authenticatie via de cloudhooks toevoegen), of een EMQX-service op Ploi Cloud. De firmware maakt geen verschil: hij gebruikt host en poort uit de registratie.
-- Kleinste werkende stack voor de esp-mqtt-taak met TLS.
-- Of de MQTT-verbinding later ook de gebruiksstatistiek kan meenemen, zodat er maar één TLS-sessie is.
+- Of de check-insessie later ook de gebruiksstatistiek kan meenemen, zodat er maar één TLS-sessie is.
 
 ## Stappen
 
 1. Dit ontwerp.
 2. Component met opslag, endpoints, registreren, code en uitzetten; YAML-wiring; NVS-budget; hosttests voor het beleid.
 3. Web-app-sectie met QR-code, teksten, mock en tests.
-4. MQTT-verbinding met Last Will, backoff, OTA-pauze en nieuw secret.
+4. Inchecken over HTTPS met open sessie, backoff, OTA-pauze en nieuw secret.
 5. Status.
 6. Meldingen via de luisteraar in de incidentmanager.
 7. Historie via leesfuncties in energiehistorie en trends.

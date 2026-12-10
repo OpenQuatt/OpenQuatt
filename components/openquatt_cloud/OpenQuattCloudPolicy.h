@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -250,11 +251,12 @@ struct RequestTarget {
 constexpr RequestTarget kRegister{"POST", "/api/v1/device/registration"};
 constexpr RequestTarget kUnregister{"DELETE", "/api/v1/device/registration"};
 constexpr RequestTarget kPairingCode{"POST", "/api/v1/device/pairing-code"};
+constexpr RequestTarget kCheckIn{"POST", "/api/v1/device/check-in"};
 
-// One HTTP/1.1 request with Connection: close. With a device ID and secret it adds HTTP Basic
-// authentication; the caller wipes the buffer afterwards.
-inline bool build_request(Buffer& out, const RequestTarget& target, const char* host, const char* firmware_version,
-                          const char* body, const char* device_id = nullptr, const char* secret = nullptr) {
+// The request line and headers of one HTTP/1.1 request; the body follows separately. With a
+// device ID and secret it adds HTTP Basic authentication; the caller wipes the buffer afterwards.
+inline bool build_request_head(Buffer& out, const RequestTarget& target, const char* host, const char* firmware_version,
+                               size_t body_length, const char* device_id, const char* secret, bool keep_alive) {
   out.appendf("%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: OpenQuatt/%s\r\nAccept: application/json\r\n", target.method,
               target.path, host, firmware_version);
   if (device_id != nullptr && secret != nullptr) {
@@ -271,9 +273,17 @@ inline bool build_request(Buffer& out, const RequestTarget& target, const char* 
     for (size_t index = 0; index < sizeof(credentials); ++index) wipe[index] = 0;
     out.append("\r\n");
   }
-  const size_t body_length = body != nullptr ? std::strlen(body) : 0;
   if (body_length > 0) out.append("Content-Type: application/json\r\n");
-  out.appendf("Content-Length: %u\r\nConnection: close\r\n\r\n", static_cast<unsigned>(body_length));
+  out.appendf("Content-Length: %u\r\nConnection: %s\r\n\r\n", static_cast<unsigned>(body_length),
+              keep_alive ? "keep-alive" : "close");
+  return out.ok();
+}
+
+// One HTTP/1.1 request with Connection: close, body included.
+inline bool build_request(Buffer& out, const RequestTarget& target, const char* host, const char* firmware_version,
+                          const char* body, const char* device_id = nullptr, const char* secret = nullptr) {
+  const size_t body_length = body != nullptr ? std::strlen(body) : 0;
+  if (!build_request_head(out, target, host, firmware_version, body_length, device_id, secret, false)) return false;
   if (body_length > 0) out.append(body, body_length);
   return out.ok();
 }
@@ -306,6 +316,24 @@ inline bool header_value_contains(const char* line, size_t length, const char* n
       match = c == needle[index];
     }
     if (match) return true;
+  }
+  return false;
+}
+
+// The server asked to close the connection after this response.
+inline bool response_closes(const char* data, size_t length) {
+  size_t cursor = 0;
+  while (cursor + 1 < length && !(data[cursor] == '\r' && data[cursor + 1] == '\n')) ++cursor;
+  cursor += 2;
+  while (cursor + 1 < length) {
+    size_t end = cursor;
+    while (end + 1 < length && !(data[end] == '\r' && data[end + 1] == '\n')) ++end;
+    if (end == cursor || end + 1 >= length) return false;
+    if (header_name_is(data + cursor, end - cursor, "connection") &&
+        header_value_contains(data + cursor, end - cursor, "close")) {
+      return true;
+    }
+    cursor = end + 2;
   }
   return false;
 }
@@ -446,6 +474,26 @@ struct JsonValue {
 class JsonReader {
  public:
   JsonReader(const char* data, size_t length) : data_(data), length_(length) {}
+
+  // Finds item `index` of the array at a dotted object path. Values inside the item stay opaque:
+  // read them with a reader over the item.
+  bool find_item(const char* path, size_t index, JsonValue& out) {
+    JsonValue array;
+    if (!find(path, array) || array.type != JsonValue::Type::ARRAY) return false;
+    pos_ = static_cast<size_t>(array.start - data_) + 1;
+    found_ = false;
+    out_ = &out;
+    std::memset(path_depth_ok_, 0, sizeof(path_depth_ok_));
+    for (size_t item = 0;; ++item) {
+      skip_ws_();
+      if (pos_ >= length_ || data_[pos_] == ']') return false;
+      if (!value_(1, item == index)) return false;
+      if (found_) return true;
+      skip_ws_();
+      if (pos_ >= length_ || data_[pos_] != ',') return false;
+      ++pos_;
+    }
+  }
 
   // Finds a value by a dotted object path such as "mqtt.host". Arrays are skipped.
   bool find(const char* path, JsonValue& out) {
@@ -697,6 +745,218 @@ inline bool parse_pairing_code(const char* body, size_t length, char* code, size
   if (!reader.find("code", value) || !copy_plain_string(value, code, size) || !valid_pair_code(code)) {
     if (size > 0) code[0] = '\0';
     return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Check-in (POST /api/v1/device/check-in)
+// ---------------------------------------------------------------------------
+
+constexpr uint16_t kCheckInMinS = 5;
+constexpr uint16_t kCheckInMaxS = 300;
+constexpr uint16_t kCheckInDefaultS = 30;
+constexpr size_t kMaxAnswers = 8;         // Requests the client remembers until it has answered them.
+constexpr size_t kAnswersPerCheckIn = 4;  // The cloud accepts at most this many per check-in.
+constexpr size_t kMaxRequestsScanned = 16;
+
+// -1 means unknown and becomes null.
+struct HeatPumpSnapshot {
+  int8_t running{-1};
+  float compressor_hz{NAN};
+  int8_t defrost{-1};
+  float power_el_w{NAN};
+  float power_th_w{NAN};
+};
+
+// The values of one `state` message, gathered on the main loop.
+struct StateSnapshot {
+  const char* mode{nullptr};
+  float room_temp{NAN};
+  float room_setpoint{NAN};
+  float outside_temp{NAN};
+  float supply_temp{NAN};
+  float return_temp{NAN};
+  float flow_lph{NAN};
+  float power_el_w{NAN};
+  float power_th_w{NAN};
+  float cop{NAN};
+  int8_t boiler_active{-1};
+  int8_t silent_active{-1};
+  uint8_t heat_pump_count{0};
+  HeatPumpSnapshot heat_pumps[2];
+};
+
+// Like the web app: the 4-way valve reverses during a defrost while the unit reports heating.
+inline bool heat_pump_defrosting(bool four_way, const char* working_mode, bool defrost) {
+  if (!four_way) return false;
+  const bool heating = std::strcmp(working_mode, "Heating") == 0;
+  const bool defrosting = std::strcmp(working_mode, "Defrost") == 0;
+  const bool cooling = std::strcmp(working_mode, "Cooling") == 0;
+  return heating || defrosting || (!cooling && defrost);
+}
+
+// Protocol mode from the supervisory control mode code (0..5, 98 frost protection, 100 standby).
+inline const char* mode_name(bool enabled, int control_mode, bool any_defrost) {
+  if (!enabled) return "standby";
+  switch (control_mode) {
+    case 0:
+    case 1:
+      return "idle";
+    case 2:
+    case 3:
+    case 4:
+      return any_defrost ? "defrost" : "heating";
+    case 5:
+      return "cooling";
+    case 98:
+      return "frost_protection";
+    case 100:
+      return "standby";
+    default:
+      return nullptr;
+  }
+}
+
+inline void append_number(Buffer& out, float value, int decimals) {
+  if (!std::isfinite(value)) {
+    out.append("null");
+    return;
+  }
+  out.appendf("%.*f", decimals, static_cast<double>(value));
+}
+
+inline void append_flag(Buffer& out, int8_t value) { out.append(value < 0 ? "null" : (value != 0 ? "true" : "false")); }
+
+inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
+  out.appendf(R"({"v":1,"ts":%lld,"mode":)", static_cast<long long>(ts));
+  if (state.mode != nullptr) {
+    append_json_string(out, state.mode);
+  } else {
+    out.append("null");
+  }
+  const struct {
+    const char* name;
+    float value;
+    int decimals;
+  } numbers[] = {
+      {"room_temp", state.room_temp, 1},
+      {"room_setpoint", state.room_setpoint, 1},
+      {"outside_temp", state.outside_temp, 1},
+      {"supply_temp", state.supply_temp, 1},
+      {"return_temp", state.return_temp, 1},
+      {"flow_lph", state.flow_lph, 0},
+      {"power_el_w", state.power_el_w, 0},
+      {"power_th_w", state.power_th_w, 0},
+      {"cop", state.cop, 2},
+  };
+  for (const auto& number : numbers) {
+    out.appendf(R"(,"%s":)", number.name);
+    append_number(out, number.value, number.decimals);
+  }
+  out.append(R"(,"boiler_active":)");
+  append_flag(out, state.boiler_active);
+  out.append(R"(,"silent_active":)");
+  append_flag(out, state.silent_active);
+  out.append(R"(,"heat_pumps":[)");
+  const uint8_t count = state.heat_pump_count > 2 ? 2 : state.heat_pump_count;
+  for (uint8_t index = 0; index < count; ++index) {
+    const auto& pump = state.heat_pumps[index];
+    out.appendf(R"(%s{"id":%u,"running":)", index == 0 ? "" : ",", static_cast<unsigned>(index + 1));
+    append_flag(out, pump.running);
+    out.append(R"(,"compressor_hz":)");
+    append_number(out, pump.compressor_hz, 0);
+    out.append(R"(,"defrost":)");
+    append_flag(out, pump.defrost);
+    out.append(R"(,"power_el_w":)");
+    append_number(out, pump.power_el_w, 0);
+    out.append(R"(,"power_th_w":)");
+    append_number(out, pump.power_th_w, 0);
+    out.append_char('}');
+  }
+  // Incident events follow in a later step; until then the count is unknown.
+  out.append(R"(],"incidents_active":null})");
+}
+
+// The check-in body: the state when given, plus answers to requests this client cannot serve.
+inline bool build_check_in_body(Buffer& out, const char* firmware_version, const StateSnapshot* state, int64_t ts,
+                                const char (*unsupported)[40], size_t unsupported_count) {
+  out.append(R"({"v":1,"fw":)");
+  append_json_string(out, firmware_version);
+  if (state != nullptr) {
+    out.append(R"(,"state":)");
+    append_state(out, *state, ts);
+  }
+  if (unsupported_count > 0) {
+    out.append(R"(,"responses":[)");
+    for (size_t index = 0; index < unsupported_count && index < kAnswersPerCheckIn; ++index) {
+      out.append(index == 0 ? R"({"v":1,"id":)" : R"(,{"v":1,"id":)");
+      append_json_string(out, unsupported[index]);
+      out.append(R"(,"status":"error","reason":"unsupported"})");
+    }
+    out.append_char(']');
+  }
+  out.append_char('}');
+  return out.ok();
+}
+
+struct CheckInReply {
+  uint16_t next_check_in_s{kCheckInDefaultS};
+  char new_secret[68]{};  // Empty when the reply carries no rotate_secret.
+  char unsupported[kMaxAnswers][40]{};
+  uint8_t unsupported_count{0};
+};
+
+inline void wipe_reply(CheckInReply& reply) {
+  volatile char* wipe = reinterpret_cast<char*>(&reply);
+  for (size_t index = 0; index < sizeof(reply); ++index) wipe[index] = 0;
+  reply.next_check_in_s = kCheckInDefaultS;
+}
+
+// 200 {"v":1,"requests":[...],"next_check_in_s":30}. A new secret is taken only when valid;
+// other requests are remembered by ID so the next check-in can answer them.
+inline bool parse_check_in_reply(const char* body, size_t length, CheckInReply& out) {
+  wipe_reply(out);
+  JsonReader reader(body, length);
+  JsonValue value;
+  if (!reader.find("requests", value) || value.type != JsonValue::Type::ARRAY) return false;
+  if (reader.find("next_check_in_s", value) && value.type == JsonValue::Type::NUMBER && value.length <= 5) {
+    uint32_t seconds = 0;
+    bool digits = true;
+    for (size_t index = 0; index < value.length; ++index) {
+      const char c = value.start[index];
+      if (c < '0' || c > '9') digits = false;
+      if (digits) seconds = seconds * 10 + static_cast<uint32_t>(c - '0');
+    }
+    if (digits) {
+      out.next_check_in_s = static_cast<uint16_t>(seconds < kCheckInMinS   ? kCheckInMinS
+                                                  : seconds > kCheckInMaxS ? kCheckInMaxS
+                                                                           : seconds);
+    }
+  }
+  for (size_t index = 0; index < kMaxRequestsScanned; ++index) {
+    JsonValue item;
+    if (!reader.find_item("requests", index, item)) break;
+    if (item.type != JsonValue::Type::OBJECT) continue;
+    JsonReader request(item.start, item.length);
+    char type[24];
+    if (!request.find("type", value) || !copy_plain_string(value, type, sizeof(type))) continue;
+    if (std::strcmp(type, "rotate_secret") == 0) {
+      // Zeroed: the whole array is copied, and the record check wants the bytes after the NUL zero.
+      char secret[sizeof(out.new_secret)] = {};
+      if (request.find("params.secret", value) && copy_plain_string(value, secret, sizeof(secret)) &&
+          valid_secret(secret)) {
+        std::memcpy(out.new_secret, secret, sizeof(secret));
+      }
+      volatile char* wipe = secret;
+      for (size_t at = 0; at < sizeof(secret); ++at) wipe[at] = 0;
+      continue;
+    }
+    char id[40] = {};
+    if (out.unsupported_count < kMaxAnswers && request.find("id", value) && copy_plain_string(value, id, sizeof(id)) &&
+        valid_device_id(id)) {
+      std::memcpy(out.unsupported[out.unsupported_count++], id, sizeof(id));
+    }
   }
   return true;
 }
