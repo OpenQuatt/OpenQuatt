@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 #include "esp_http_server.h"
 
@@ -14,18 +15,17 @@ namespace esphome::openquatt_common {
 // String escaping differs per status route. Quotes and backslashes are always
 // escaped. OMIT_CONTROLS drops newlines and every other control character
 // below 0x20. ESCAPE_NEWLINE writes \n for a newline and drops the other
-// control characters. FULL also writes \r and \t short escapes and \u%04X
-// for the remaining control characters.
-enum class JsonStringEscape { OMIT_CONTROLS, ESCAPE_NEWLINE, FULL };
+// control characters. FULL uses \u%04X for backspace and form feed.
+enum class JsonStringEscape { OMIT_CONTROLS, ESCAPE_NEWLINE, FULL, FULL_SHORT_ESCAPES };
 
-// Small allocation-free JSON writer for chunked HTTP responses. The buffer is
-// per request on the stack; no mutable state is shared between requests. The
-// buffer size is the chunk size: 256 bytes for the ODU status routes, 512
-// bytes for the EEPROM dump responses.
-template <size_t BufferSize = 256U>
+// Each request owns its buffer. By default it is inline. Routes using
+// PsramBuffer choose their existing allocation policy before writing.
+template <size_t BufferSize = 256U, typename Buffer = std::array<char, BufferSize>>
 class ChunkedJsonWriter {
  public:
   explicit ChunkedJsonWriter(httpd_req_t* req) : req_(req) {}
+  bool allocate_buffer() { return this->buffer_.allocate(BufferSize); }
+  bool ready() const { return this->buffer_.data() != nullptr; }
   bool write_char(char value) { return this->write_bytes_(&value, 1U); }
   bool write_literal(const char* value) { return value == nullptr || this->write_bytes_(value, std::strlen(value)); }
   bool write_int(int32_t value) {
@@ -49,51 +49,13 @@ class ChunkedJsonWriter {
     return written > 0 && this->write_string(buffer, JsonStringEscape::FULL);
   }
   bool write_bool(bool value) { return this->write_literal(value ? "true" : "false"); }
-  bool write_string(const char* value, JsonStringEscape escape) {
-    if (!this->write_char('"')) return false;
-    if (value != nullptr) {
-      for (const unsigned char* cursor = reinterpret_cast<const unsigned char*>(value); *cursor != '\0'; ++cursor) {
-        if (*cursor == '"' || *cursor == '\\') {
-          if (!this->write_char('\\') || !this->write_char(static_cast<char>(*cursor))) return false;
-        } else if (*cursor == '\n') {
-          if (escape != JsonStringEscape::OMIT_CONTROLS && !this->write_literal("\\n")) return false;
-        } else if (*cursor == '\r') {
-          if (escape == JsonStringEscape::FULL && !this->write_literal("\\r")) return false;
-        } else if (*cursor == '\t') {
-          if (escape == JsonStringEscape::FULL && !this->write_literal("\\t")) return false;
-        } else if (*cursor < 0x20U) {
-          if (escape == JsonStringEscape::FULL) {
-            char escaped[7];
-            const int written = std::snprintf(escaped, sizeof(escaped), "\\u%04X", *cursor);
-            if (written <= 0 || !this->write_bytes_(escaped, static_cast<size_t>(written))) return false;
-          }
-        } else if (!this->write_char(static_cast<char>(*cursor))) {
-          return false;
-        }
-      }
-    }
-    return this->write_char('"');
+  bool write_string(const char* value, JsonStringEscape escape = JsonStringEscape::FULL_SHORT_ESCAPES) {
+    return this->write_string_(value == nullptr ? std::string_view{} : std::string_view(value), escape);
   }
-  bool finish() {
-    const bool flushed = this->flush_();
-    if (!this->failed_) httpd_resp_send_chunk(this->req_, nullptr, 0);
-    return flushed;
+  bool write_json_string(const char* value, size_t length) {
+    return this->write_string_(std::string_view(value, length), JsonStringEscape::FULL_SHORT_ESCAPES);
   }
-
- private:
-  static constexpr size_t BUFFER_SIZE = BufferSize;
-  bool write_bytes_(const char* data, size_t length) {
-    while (!this->failed_ && length > 0U) {
-      if (this->used_ == BUFFER_SIZE && !this->flush_()) return false;
-      const size_t count = std::min(BUFFER_SIZE - this->used_, length);
-      std::memcpy(this->buffer_.data() + this->used_, data, count);
-      this->used_ += count;
-      data += count;
-      length -= count;
-    }
-    return !this->failed_;
-  }
-  bool flush_() {
+  bool flush() {
     if (this->failed_) return false;
     if (this->used_ == 0U) return true;
     if (httpd_resp_send_chunk(this->req_, this->buffer_.data(), static_cast<ssize_t>(this->used_)) != ESP_OK) {
@@ -104,9 +66,56 @@ class ChunkedJsonWriter {
     this->used_ = 0U;
     return true;
   }
+  bool finish() {
+    const bool flushed = this->flush();
+    if (!this->failed_) httpd_resp_send_chunk(this->req_, nullptr, 0);
+    return flushed;
+  }
 
+ private:
+  bool write_string_(std::string_view value, JsonStringEscape escape) {
+    if (!this->write_char('"')) return false;
+    const bool short_escapes = escape == JsonStringEscape::FULL_SHORT_ESCAPES;
+    const bool full = short_escapes || escape == JsonStringEscape::FULL;
+    for (const unsigned char c : value) {
+      if (c == '"' || c == '\\') {
+        if (!this->write_char('\\') || !this->write_char(static_cast<char>(c))) return false;
+      } else if (c == '\n') {
+        if (escape != JsonStringEscape::OMIT_CONTROLS && !this->write_literal("\\n")) return false;
+      } else if (c == '\r') {
+        if (full && !this->write_literal("\\r")) return false;
+      } else if (c == '\t') {
+        if (full && !this->write_literal("\\t")) return false;
+      } else if (short_escapes && (c == '\b' || c == '\f')) {
+        if (!this->write_literal(c == '\b' ? "\\b" : "\\f")) return false;
+      } else if (c < 0x20U) {
+        if (full) {
+          char escaped[7];
+          const int written = std::snprintf(escaped, sizeof(escaped), "\\u%04X", static_cast<unsigned>(c));
+          if (written <= 0 || !this->write_bytes_(escaped, static_cast<size_t>(written))) return false;
+        }
+      } else if (!this->write_char(static_cast<char>(c))) {
+        return false;
+      }
+    }
+    return this->write_char('"');
+  }
+
+  static_assert(BufferSize > 0U, "A chunk must hold at least one byte");
+  bool write_bytes_(const char* data, size_t length) {
+    if (!this->ready()) return false;
+    while (!this->failed_ && length > 0U) {
+      if (this->used_ == BufferSize && !this->flush()) return false;
+      const size_t count = std::min(BufferSize - this->used_, length);
+      std::memcpy(this->buffer_.data() + this->used_, data, count);
+      this->used_ += count;
+      data += count;
+      length -= count;
+    }
+    return !this->failed_;
+  }
   httpd_req_t* req_;
-  std::array<char, BUFFER_SIZE> buffer_{};
+  Buffer buffer_{};
   size_t used_{0U};
   bool failed_{false};
 };

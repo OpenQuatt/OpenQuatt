@@ -1,6 +1,7 @@
 #include "OpenQuattLogHistory.h"
 #include "OpenQuattCrashTimeBreadcrumb.h"
 
+#include "OpenQuattChunkedJsonWriter.h"
 #include "OpenQuattHttpStatus.h"
 #include <algorithm>
 #include <array>
@@ -229,137 +230,6 @@ static bool sse_buffer_append_json_string_(char* out, size_t out_size, size_t* p
   }
   return sse_buffer_append_(out, out_size, pos, "\"", 1);
 }
-
-class ChunkedJsonWriter {
- public:
-  explicit ChunkedJsonWriter(httpd_req_t* req) : req_(req) { this->buffer_.allocate(BUFFER_SIZE); }
-
-  bool write_char(char c) { return this->write_bytes_(&c, 1); }
-
-  bool write_literal(const char* text) {
-    if (text == nullptr) {
-      return true;
-    }
-    return this->write_bytes_(text, std::strlen(text));
-  }
-
-  bool write_uint64(uint64_t value) {
-    char buffer[32];
-    const int len = std::snprintf(buffer, sizeof(buffer), "%" PRIu64, value);
-    return len >= 0 && this->write_bytes_(buffer, static_cast<size_t>(len));
-  }
-
-  bool write_uint32(uint32_t value) {
-    char buffer[24];
-    const int len = std::snprintf(buffer, sizeof(buffer), "%" PRIu32, value);
-    return len >= 0 && this->write_bytes_(buffer, static_cast<size_t>(len));
-  }
-
-  bool write_json_string(const char* value, size_t len) {
-    if (!this->write_char('"')) {
-      return false;
-    }
-    for (size_t index = 0; index < len; ++index) {
-      const unsigned char c = static_cast<unsigned char>(value[index]);
-      switch (c) {
-        case '\\':
-          if (!this->write_literal("\\\\")) {
-            return false;
-          }
-          break;
-        case '"':
-          if (!this->write_literal("\\\"")) {
-            return false;
-          }
-          break;
-        case '\b':
-          if (!this->write_literal("\\b")) {
-            return false;
-          }
-          break;
-        case '\f':
-          if (!this->write_literal("\\f")) {
-            return false;
-          }
-          break;
-        case '\n':
-          if (!this->write_literal("\\n")) {
-            return false;
-          }
-          break;
-        case '\r':
-          if (!this->write_literal("\\r")) {
-            return false;
-          }
-          break;
-        case '\t':
-          if (!this->write_literal("\\t")) {
-            return false;
-          }
-          break;
-        default:
-          if (c < 0x20) {
-            char buffer[7];
-            const int written = std::snprintf(buffer, sizeof(buffer), "\\u%04X", c);
-            if (written < 0 || !this->write_bytes_(buffer, static_cast<size_t>(written))) {
-              return false;
-            }
-          } else {
-            if (!this->write_char(static_cast<char>(c))) {
-              return false;
-            }
-          }
-          break;
-      }
-    }
-    return this->write_char('"');
-  }
-
-  bool flush() {
-    if (this->used_ == 0) {
-      return true;
-    }
-    if (!this->buffer_ ||
-        httpd_resp_send_chunk(this->req_, this->buffer_.data(), static_cast<ssize_t>(this->used_)) != ESP_OK) {
-      return false;
-    }
-    this->used_ = 0;
-    return true;
-  }
-
- private:
-  static constexpr size_t BUFFER_SIZE = 512;
-
-  bool write_bytes_(const char* data, size_t len) {
-    if (!this->buffer_) {
-      return false;
-    }
-    if (data == nullptr || len == 0) {
-      return true;
-    }
-
-    size_t remaining = len;
-    const char* cursor = data;
-    while (remaining > 0) {
-      if (this->used_ == BUFFER_SIZE && !this->flush()) {
-        return false;
-      }
-
-      const size_t space = BUFFER_SIZE - this->used_;
-      const size_t to_copy = std::min(space, remaining);
-      std::memcpy(this->buffer_.data() + this->used_, cursor, to_copy);
-      this->used_ += to_copy;
-      cursor += to_copy;
-      remaining -= to_copy;
-    }
-
-    return true;
-  }
-
-  httpd_req_t* req_;
-  PsramBuffer<char> buffer_{};
-  size_t used_{0};
-};
 
 class OpenQuattLogHistoryRequestHandler : public AsyncWebHandler {
  public:
@@ -911,7 +781,8 @@ void OpenQuattLogHistory::write_recent_logs(httpd_req_t* req) const {
   }
   this->unlock_history_();
 
-  ChunkedJsonWriter writer(req);
+  openquatt_common::ChunkedJsonWriter<512, PsramBuffer<char>> writer(req);
+  writer.allocate_buffer();
   if (!writer.write_literal("{\"enabled\":true") || !writer.write_literal(",\"csrf_token\":") ||
       !writer.write_json_string(this->csrf_token_.c_str(), this->csrf_token_.size()) ||
       !writer.write_literal(",\"entries\":[")) {
@@ -932,7 +803,7 @@ void OpenQuattLogHistory::write_recent_logs(httpd_req_t* req) const {
       return false;
     }
     if (!writer.write_literal("\"ts\":") || !writer.write_uint64(static_cast<uint64_t>(entry.timestamp_s) * 1000ULL) ||
-        !writer.write_literal(",\"seq\":") || !writer.write_uint32(static_cast<uint32_t>(entry.seq)) ||
+        !writer.write_literal(",\"seq\":") || !writer.write_uint(static_cast<uint32_t>(entry.seq)) ||
         !writer.write_literal(",\"level\":") || !writer.write_json_string(level, std::strlen(level)) ||
         !writer.write_literal(",\"tag\":") || !writer.write_json_string(tag_start, tag_len) ||
         !writer.write_literal(",\"message\":") || !writer.write_json_string(message_start, message_len) ||

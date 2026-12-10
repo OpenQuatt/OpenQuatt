@@ -10,11 +10,12 @@
 #include <new>
 
 #include "OpenQuattChunkedJsonWriter.h"
+#include "PsramBuffer.h"
 #include "components/openquatt_odu_eeprom_dump/OpenQuattOduEepromDump.h"
 #include "components/openquatt_odu_runtime_frequency/OpenQuattOduRuntimeFrequency.h"
 #include "components/openquatt_odu_settings/OpenQuattOduSettings.h"
 
-// No heap allocation is allowed in the writer or these fixtures.
+// Catch unintended C++ heap allocations. The PSRAM fixture uses explicit malloc.
 void* operator new(std::size_t) { std::abort(); }
 void* operator new[](std::size_t) { std::abort(); }
 void operator delete(void* pointer) noexcept { std::free(pointer); }
@@ -462,6 +463,24 @@ void test_terminating_chunk_failure_keeps_payload() {
   assert(request.terminators == 0);
 }
 
+void test_length_delimited_strings_and_psram_fallback() {
+  for (const bool psram_available : {true, false}) {
+    esphome::fixture_external_available = psram_available;
+    const size_t internal_before = esphome::fixture_internal_allocations;
+    httpd_req_t request;
+    ChunkedJsonWriter<512, esphome::openquatt_common::PsramBuffer<char>> writer(&request);
+    assert(writer.allocate_buffer());
+    const char field[] = {'A', '\0', '\b', '\f', '\t', '\r', '\n', '\x01', 'B', 'X'};
+    assert(writer.write_json_string(field, sizeof(field) - 1));
+    assert(writer.flush());
+    expect_body(request, "\"A\\u0000\\b\\f\\t\\r\\n\\u0001B\"");
+    expect_chunks(request, {26});
+    assert(request.terminators == 0);
+    assert(esphome::fixture_internal_allocations - internal_before == (psram_available ? 0U : 1U));
+  }
+  esphome::fixture_external_available = true;
+}
+
 void test_numeric_boundaries() {
   httpd_req_t request;
   ChunkedJsonWriter writer(&request);
@@ -500,6 +519,7 @@ int main() {
   test_string_crosses_chunk_boundary();
   test_data_chunk_failure_stops_writing();
   test_terminating_chunk_failure_keeps_payload();
+  test_length_delimited_strings_and_psram_fallback();
   test_numeric_boundaries();
   std::puts("odu json writer tests passed");
 }

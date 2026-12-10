@@ -48,8 +48,7 @@ class OduJsonWriterRuntimeTest(unittest.TestCase):
 
     def test_components_use_the_shared_writer_with_explicit_newline_policy(self):
         header = HEADER.read_text()
-        self.assertIn("template <size_t BufferSize = 256U>", header)
-        self.assertIn("static constexpr size_t BUFFER_SIZE = BufferSize;", header)
+        self.assertIn("BufferSize = 256U, typename Buffer = std::array<char, BufferSize>", header)
         self.assertIn("enum class JsonStringEscape", header)
         self.assertIn("OMIT_CONTROLS", header)
         self.assertIn("ESCAPE_NEWLINE", header)
