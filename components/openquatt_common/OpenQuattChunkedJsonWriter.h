@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -18,13 +19,19 @@ namespace esphome::openquatt_common {
 // control characters. FULL uses \u%04X for backspace and form feed.
 enum class JsonStringEscape { OMIT_CONTROLS, ESCAPE_NEWLINE, FULL, FULL_SHORT_ESCAPES };
 
+struct UnbudgetedJsonChunkCopy {
+  void operator()() const {}
+};
+
 // Each request owns its buffer. By default it is inline. Routes using
 // PsramBuffer choose their existing allocation policy before writing.
-template <size_t BufferSize = 256U, typename Buffer = std::array<char, BufferSize>>
-class ChunkedJsonWriter {
+template <size_t BufferSize = 256U, typename Buffer = std::array<char, BufferSize>,
+          typename BeforeCopy = UnbudgetedJsonChunkCopy>
+class ChunkedJsonWriter : private BeforeCopy {
  public:
-  explicit ChunkedJsonWriter(httpd_req_t* req) : req_(req) {}
+  explicit ChunkedJsonWriter(httpd_req_t* req, BeforeCopy before_copy = {}) : BeforeCopy(before_copy), req_(req) {}
   bool allocate_buffer() { return this->buffer_.allocate(BufferSize); }
+  bool allocate_external_buffer() { return this->buffer_.allocate_external(BufferSize); }
   bool ready() const { return this->buffer_.data() != nullptr; }
   bool write_char(char value) { return this->write_bytes_(&value, 1U); }
   bool write_literal(const char* value) { return value == nullptr || this->write_bytes_(value, std::strlen(value)); }
@@ -46,6 +53,12 @@ class ChunkedJsonWriter {
   bool write_size(size_t value) {
     char buffer[3U * sizeof(size_t) + 1U];
     const int written = std::snprintf(buffer, sizeof(buffer), "%zu", value);
+    return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
+  }
+  bool write_float(float value) {
+    if (!std::isfinite(value)) return this->write_literal("null");
+    char buffer[24];
+    const int written = std::snprintf(buffer, sizeof(buffer), "%.7g", static_cast<double>(value));
     return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
   }
   bool write_hex16(uint16_t value) {
@@ -110,6 +123,7 @@ class ChunkedJsonWriter {
   bool write_bytes_(const char* data, size_t length) {
     if (!this->ready()) return false;
     while (!this->failed_ && length > 0U) {
+      static_cast<BeforeCopy&>(*this)();
       if (this->used_ == BufferSize && !this->flush()) return false;
       const size_t count = std::min(BufferSize - this->used_, length);
       std::memcpy(this->buffer_.data() + this->used_, data, count);
