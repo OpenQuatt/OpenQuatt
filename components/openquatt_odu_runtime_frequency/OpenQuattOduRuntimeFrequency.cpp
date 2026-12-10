@@ -66,7 +66,7 @@ bool parse_frequency_values(const std::string& raw, oq_odu_runtime_frequency::Fr
   return start == raw.size();
 }
 
-bool write_frequency_values(openquatt_common::ChunkedJsonWriter& writer,
+bool write_frequency_values(openquatt_common::ChunkedJsonWriter<256>& writer,
                             const oq_odu_runtime_frequency::FrequencyValues& values, size_t count) {
   if (!writer.write_char('[')) return false;
   for (size_t index = 0U; index < count; ++index) {
@@ -789,9 +789,9 @@ void OpenQuattOduRuntimeFrequency::write_status(httpd_req_t* req) const {
   writer.write_literal(R"(,"level_count":)");
   writer.write_uint(level_count);
   writer.write_literal(R"(,"status":)");
-  writer.write_string(status, openquatt_common::JsonNewline::ESCAPE);
+  writer.write_string(status, openquatt_common::JsonStringEscape::ESCAPE_NEWLINE);
   writer.write_literal(R"(,"csrf_token":)");
-  writer.write_string(this->get_csrf_token().c_str(), openquatt_common::JsonNewline::ESCAPE);
+  writer.write_string(this->get_csrf_token().c_str(), openquatt_common::JsonStringEscape::ESCAPE_NEWLINE);
   writer.write_literal(R"(,"cooling":)");
   write_frequency_values(writer, tables.cooling, loaded ? level_count : 0U);
   writer.write_literal(R"(,"heating":)");

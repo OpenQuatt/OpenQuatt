@@ -10,6 +10,7 @@
 #include <new>
 
 #include "OpenQuattChunkedJsonWriter.h"
+#include "components/openquatt_odu_eeprom_dump/OpenQuattOduEepromDump.h"
 #include "components/openquatt_odu_runtime_frequency/OpenQuattOduRuntimeFrequency.h"
 #include "components/openquatt_odu_settings/OpenQuattOduSettings.h"
 
@@ -22,7 +23,8 @@ void operator delete(void* pointer, std::size_t) noexcept { std::free(pointer); 
 void operator delete[](void* pointer, std::size_t) noexcept { std::free(pointer); }
 
 using esphome::openquatt_common::ChunkedJsonWriter;
-using esphome::openquatt_common::JsonNewline;
+using esphome::openquatt_common::JsonStringEscape;
+using esphome::openquatt_odu_eeprom_dump::OpenQuattOduEepromDump;
 using esphome::openquatt_odu_runtime_frequency::OpenQuattOduRuntimeFrequency;
 using esphome::openquatt_odu_settings::OpenQuattOduSettings;
 using esphome::openquatt_web_auth::OpenQuattWebAuth;
@@ -56,6 +58,34 @@ class RuntimeFixture : public OpenQuattOduRuntimeFrequency {
   using OpenQuattOduRuntimeFrequency::tables_;
 };
 
+// Exposes the protected state that the real EEPROM writers snapshot or read.
+class EepromFixture : public OpenQuattOduEepromDump {
+ public:
+  using OpenQuattOduEepromDump::available_;
+  using OpenQuattOduEepromDump::calculated_crc_;
+  using OpenQuattOduEepromDump::captured_at_epoch_;
+  using OpenQuattOduEepromDump::completed_ms_;
+  using OpenQuattOduEepromDump::core_;
+  using OpenQuattOduEepromDump::core_available_;
+  using OpenQuattOduEepromDump::crc_matches_stored_eeprom_;
+  using OpenQuattOduEepromDump::crc_retry_count_;
+  using OpenQuattOduEepromDump::customer_model_;
+  using OpenQuattOduEepromDump::dump_ready_;
+  using OpenQuattOduEepromDump::eeprom_;
+  using OpenQuattOduEepromDump::extended_;
+  using OpenQuattOduEepromDump::extended_supported_;
+  using OpenQuattOduEepromDump::job_id_;
+  using OpenQuattOduEepromDump::model_;
+  using OpenQuattOduEepromDump::progress_;
+  using OpenQuattOduEepromDump::registers_read_;
+  using OpenQuattOduEepromDump::serial_;
+  using OpenQuattOduEepromDump::set_error_;
+  using OpenQuattOduEepromDump::set_phase_;
+  using OpenQuattOduEepromDump::started_ms_;
+  using OpenQuattOduEepromDump::stored_crc_;
+  using OpenQuattOduEepromDump::warning_flags_;
+};
+
 void expect_body(const httpd_req_t& request, const char* expected) {
   assert(request.size == std::strlen(expected));
   assert(std::memcmp(request.body.data(), expected, request.size) == 0);
@@ -78,6 +108,173 @@ void configure_runtime(RuntimeFixture& runtime, OpenQuattWebAuth& web_auth, bool
   runtime.tables_.heating = heating;
   runtime.tables_.level_count = static_cast<uint8_t>(extended ? 21U : 11U);
   runtime.set_status_locked_("Klaar\n");
+}
+
+std::array<uint16_t, 20> text_words(const char* text) {
+  std::array<uint16_t, 20> words{};
+  for (size_t index = 0; index < words.size() && text[2 * index] != '\0'; ++index) {
+    const uint16_t high = static_cast<uint16_t>(static_cast<unsigned char>(text[2 * index]));
+    const uint16_t low =
+        text[2 * index + 1] != '\0' ? static_cast<uint16_t>(static_cast<unsigned char>(text[2 * index + 1])) : 0;
+    words[index] = static_cast<uint16_t>((high << 8U) | low);
+  }
+  return words;
+}
+
+std::array<uint16_t, 512> eeprom_words() {
+  std::array<uint16_t, 512> words{};
+  for (size_t index = 0; index < words.size(); ++index) words[index] = static_cast<uint16_t>(index);
+  words[0] = 0xABCD;
+  words[1] = 0x00FF;
+  words[310] = 0xBEEF;
+  words[317] = 0x1234;
+  words[456] = 77;
+  words[459] = 9;
+  words[498] = 0x0A0B;
+  for (size_t index = 0; index < 6; ++index) words[502 + index] = static_cast<uint16_t>(1000 + index);
+  words[511] = 0xFFFF;
+  return words;
+}
+
+void configure_eeprom(EepromFixture& dump, const std::array<uint16_t, 512>& words) {
+  assert(dump.eeprom_.allocate_external(512));
+  for (size_t index = 0; index < words.size(); ++index) dump.eeprom_[index] = words[index];
+  dump.set_hp_index(1);
+  dump.set_device_address(7);
+  dump.model_ = text_words("OH\"Duo-1");
+  dump.customer_model_ = text_words("CU\\ST-H6");
+  dump.serial_ = text_words("SER-9001");
+  dump.extended_ = {1, 0x4836, 2, 0x0104, 5, 2};
+  dump.core_ = {};
+  dump.core_[0] = 111;
+  dump.core_[1] = 3;
+  dump.core_[7] = 0x0085;
+  dump.core_[8] = 0x0203;
+  dump.core_[9] = 0x0A0B;
+  dump.core_[13] = 0x1234;
+  dump.available_.store(true, std::memory_order_release);
+  dump.dump_ready_.store(true, std::memory_order_release);
+  dump.job_id_.store(42, std::memory_order_release);
+  dump.progress_.store(57, std::memory_order_release);
+  dump.registers_read_.store(300, std::memory_order_release);
+  dump.warning_flags_.store(5, std::memory_order_release);
+  dump.calculated_crc_.store(0xABCD, std::memory_order_release);
+  dump.stored_crc_.store(0x1234, std::memory_order_release);
+  dump.crc_matches_stored_eeprom_.store(true, std::memory_order_release);
+  dump.crc_retry_count_.store(3, std::memory_order_release);
+  dump.extended_supported_.store(true, std::memory_order_release);
+  dump.core_available_.store(true, std::memory_order_release);
+  dump.started_ms_ = 1000;
+  dump.completed_ms_ = 1750;
+  dump.captured_at_epoch_ = 1768474320123ULL;
+  dump.set_phase_(
+      "own\"er\\\n\t\r\x01\x1f\x7f\xC3\xA9"
+      "end");
+  dump.set_error_("crc\r\tbad");
+}
+
+// Captured from the pre-migration EEPROM writer; ends at the opening bracket
+// of the registers array, which the download test verifies entry by entry.
+const char kEepromDownloadPrefix[] =
+    R"OQ({"format":"openquatt-odu-eeprom-v1","schema_version":1,"captured_at_epoch":1768474320123,"source":{"device":"OpenQuatt","hp":1,"modbus_device_address":7,"snapshot":"runtime_eeprom_shadow"},"job":{"id":42,"duration_ms":750,"warning_flags":5,"warnings":["extended_metadata_unavailable","runtime_shadow_differs_from_stored_eeprom"]},"identity":{"core_available":true,"compressor_code":111,"odu_dip_switch":3,"failures_raw":133,"eeprom_failure":true,"pcb_program":{"raw":515,"hex":"0x0203","main":2,"sub":3,"label":"V002_T03"},"eeprom_program":{"raw":2571,"hex":"0x0A0B"},"control_board_item":{"raw":4660,"hex":"0x1234"},"extended_supported":true,"odu_address":1,"project_code":18486,"hardware_version":2,"official_firmware":{"raw":260,"label":"1.4"},"beta_version":5,"extended_eeprom_version":2,"model":"OH\"Duo-1","customer_model":"CU\\ST-H6","serial":"SER-9001","raw_blocks":{"core":{"modbus_start":2114,"values":[111,3,0,0,0,0,0,133,515,2571,0,0,0,4660]},"extended":{"modbus_start":11004,"values":[1,18486,2,260,5,2]},"model":{"modbus_start":11120,"values":[20296,8772,30063,11569,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"customer_model":{"modbus_start":11160,"values":[17237,23635,21549,18486,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"serial":{"modbus_start":11219,"values":[21317,21037,14640,12337,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}}},"eeprom":{"complete":true,"sheet_start":3000,"modbus_start":2999,"register_count":512,"crc":{"algorithm":"CRC16/Modbus","data":"low byte of sheet 3000..3509","init":65535,"polynomial":40961,"calculated":"0xABCD","stored":"0x1234","matches_stored_eeprom":true,"retry_count":3},"fingerprints":{"fan_count":48879,"model_main_pcb_address":4660,"minimum_flow":77,"flow_sensor_type":9,"refrigerant":2571,"pump_fan_power_words":[1000,1001,1002,1003,1004,1005]},"registers":[)OQ";
+
+size_t register_segment_length(const std::array<uint16_t, 512>& words) {
+  size_t total = words.size() - 1;
+  char entry[128];
+  for (size_t index = 0; index < words.size(); ++index) {
+    const uint16_t word = words[index];
+    const int written = std::snprintf(
+        entry, sizeof(entry),
+        R"({"sheet_address":%u,"modbus_address":%u,"word":%u,"hex":"0x%04X","high_byte":%u,"low_byte":%u})",
+        static_cast<unsigned>(3000U + index), static_cast<unsigned>(2999U + index), static_cast<unsigned>(word),
+        static_cast<unsigned>(word), static_cast<unsigned>((word >> 8U) & 0xFFU), static_cast<unsigned>(word & 0xFFU));
+    assert(written > 0 && static_cast<size_t>(written) < sizeof(entry));
+    total += static_cast<size_t>(written);
+  }
+  return total;
+}
+
+size_t expected_download_length(const std::array<uint16_t, 512>& words) {
+  return std::strlen(kEepromDownloadPrefix) + register_segment_length(words) + 3;
+}
+
+void expect_eeprom_chunks(const httpd_req_t& request) {
+  assert(request.terminators == 1);
+  assert(request.chunk_count > 0);
+  assert(request.chunk_count == (request.size + 511U) / 512U);
+  for (size_t index = 0; index + 1 < request.chunk_count; ++index) assert(request.chunk_sizes[index] == 512U);
+  assert(request.chunk_sizes[request.chunk_count - 1] == request.size - 512U * (request.chunk_count - 1));
+}
+
+void test_eeprom_status_golden_output() {
+  EepromFixture dump;
+  configure_eeprom(dump, eeprom_words());
+  httpd_req_t request;
+  dump.write_status(&request);
+  const char expected[] =
+      R"OQ({"ok":true,"available":true,"hp":1,"modbus_device_address":7,"active":false,"dump_ready":true,"job_id":42,"phase":"own\"er\\\n\t\r\u0001\u001F)OQ"
+      "\x7F\xC3\xA9"
+      R"OQ(end","progress_percent":57,"registers_read":300,"register_count":512,"warning_flags":5,"error":"crc\r\tbad","crc":{"calculated":"0xABCD","stored":"0x1234","matches_stored_eeprom":true,"retry_count":3},"identity":{"extended_supported":true,"model":"OH\"Duo-1","core_available":true,"pcb_program_raw":515,"pcb_program":"V002_T03","eeprom_program_raw":2571}})OQ";
+  expect_body(request, expected);
+  expect_chunks(request, {500U});
+  assert(request.terminators == 1);
+}
+
+void test_eeprom_download_golden_output() {
+  const std::array<uint16_t, 512> words = eeprom_words();
+  EepromFixture dump;
+  configure_eeprom(dump, words);
+  assert(dump.begin_download());
+  httpd_req_t request;
+  dump.write_download(&request);
+  dump.end_download();
+  assert(request.size == expected_download_length(words));
+  expect_eeprom_chunks(request);
+  size_t offset = std::strlen(kEepromDownloadPrefix);
+  assert(std::memcmp(request.body.data(), kEepromDownloadPrefix, offset) == 0);
+  char entry[128];
+  for (size_t index = 0; index < words.size(); ++index) {
+    if (index > 0U) {
+      assert(request.body[offset] == ',');
+      ++offset;
+    }
+    const uint16_t word = words[index];
+    const int written = std::snprintf(
+        entry, sizeof(entry),
+        R"({"sheet_address":%u,"modbus_address":%u,"word":%u,"hex":"0x%04X","high_byte":%u,"low_byte":%u})",
+        static_cast<unsigned>(3000U + index), static_cast<unsigned>(2999U + index), static_cast<unsigned>(word),
+        static_cast<unsigned>(word), static_cast<unsigned>((word >> 8U) & 0xFFU), static_cast<unsigned>(word & 0xFFU));
+    assert(written > 0 && static_cast<size_t>(written) < sizeof(entry));
+    assert(std::memcmp(request.body.data() + offset, entry, static_cast<size_t>(written)) == 0);
+    offset += static_cast<size_t>(written);
+  }
+  assert(std::memcmp(request.body.data() + offset, "]}}", 3) == 0);
+  assert(offset + 3 == request.size);
+}
+
+void test_eeprom_download_failure_releases_ownership() {
+  const std::array<uint16_t, 512> words = eeprom_words();
+  EepromFixture dump;
+  configure_eeprom(dump, words);
+  dump.dump_ready_.store(false, std::memory_order_release);
+  assert(!dump.begin_download());
+  dump.dump_ready_.store(true, std::memory_order_release);
+  assert(dump.begin_download());
+  assert(!dump.begin_download());
+  httpd_req_t failed;
+  failed.fail_chunk_at = 1;
+  dump.write_download(&failed);
+  assert(failed.chunk_calls == 1);
+  assert(failed.chunk_count == 0 && failed.size == 0);
+  assert(failed.terminators == 0);
+  assert(!dump.begin_download());
+  dump.end_download();
+  assert(dump.begin_download());
+  httpd_req_t recovered;
+  dump.write_download(&recovered);
+  dump.end_download();
+  assert(recovered.size == expected_download_length(words));
+  expect_eeprom_chunks(recovered);
 }
 
 void test_settings_golden_output() {
@@ -163,17 +360,19 @@ void test_string_variants() {
   {
     httpd_req_t request;
     ChunkedJsonWriter writer(&request);
-    writer.write_string("a\nb", JsonNewline::OMIT);
+    writer.write_string("a\nb", JsonStringEscape::OMIT_CONTROLS);
     writer.write_char(',');
-    writer.write_string("a\nb", JsonNewline::ESCAPE);
+    writer.write_string("a\nb", JsonStringEscape::ESCAPE_NEWLINE);
     writer.write_char(',');
-    writer.write_string("q\"b\\s\x01\x1f", JsonNewline::OMIT);
+    writer.write_string("q\"b\\s\x01\x1f", JsonStringEscape::OMIT_CONTROLS);
     writer.write_char(',');
-    writer.write_string("", JsonNewline::OMIT);
+    writer.write_string("", JsonStringEscape::OMIT_CONTROLS);
     writer.write_char(',');
-    writer.write_string(nullptr, JsonNewline::OMIT);
+    writer.write_string(nullptr, JsonStringEscape::OMIT_CONTROLS);
+    writer.write_char(',');
+    writer.write_string("a\r\nb\t\x01\x1f\"\\", JsonStringEscape::FULL);
     writer.finish();
-    expect_body(request, "\"ab\",\"a\\nb\",\"q\\\"b\\\\s\",\"\",\"\"");
+    expect_body(request, R"OQ("ab","a\nb","q\"b\\s","","","a\r\nb\t\u0001\u001F\"\\")OQ");
   }
 }
 
@@ -198,6 +397,27 @@ void test_buffer_boundaries() {
   }
 }
 
+void test_eeprom_buffer_boundaries() {
+  for (const size_t length : {511U, 512U, 513U}) {
+    httpd_req_t request;
+    std::array<char, 514> payload{};
+    std::memset(payload.data(), 'b', length);
+    ChunkedJsonWriter<512> writer(&request);
+    assert(writer.write_literal(payload.data()));
+    assert(writer.finish());
+    assert(request.size == length);
+    for (size_t index = 0; index < length; ++index) assert(request.body[index] == 'b');
+    if (length == 511U) {
+      expect_chunks(request, {511U});
+    } else if (length == 512U) {
+      expect_chunks(request, {512U});
+    } else {
+      expect_chunks(request, {512U, 1U});
+    }
+    assert(request.terminators == 1);
+  }
+}
+
 void test_string_crosses_chunk_boundary() {
   httpd_req_t request;
   std::array<char, 255> prefix{};
@@ -205,7 +425,7 @@ void test_string_crosses_chunk_boundary() {
   prefix[254U] = '\0';
   ChunkedJsonWriter writer(&request);
   assert(writer.write_literal(prefix.data()));
-  assert(writer.write_string("A\"B", JsonNewline::OMIT));
+  assert(writer.write_string("A\"B", JsonStringEscape::OMIT_CONTROLS));
   assert(writer.finish());
   std::array<char, 261> expected{};
   std::memset(expected.data(), 'x', 254U);
@@ -256,17 +476,27 @@ void test_numeric_boundaries() {
   assert(writer.write_uint(0U));
   assert(writer.write_char(','));
   assert(writer.write_uint(UINT32_MAX));
+  assert(writer.write_char(','));
+  assert(writer.write_uint64(UINT64_MAX));
+  assert(writer.write_char(','));
+  assert(writer.write_hex16(0));
+  assert(writer.write_char(','));
+  assert(writer.write_hex16(0xFFFF));
   assert(writer.finish());
-  expect_body(request, "-2147483648,2147483647,-1,0,0,4294967295");
+  expect_body(request, "-2147483648,2147483647,-1,0,0,4294967295,18446744073709551615,\"0x0000\",\"0xFFFF\"");
 }
 
 }  // namespace
 
 int main() {
+  test_eeprom_status_golden_output();
+  test_eeprom_download_golden_output();
+  test_eeprom_download_failure_releases_ownership();
   test_settings_golden_output();
   test_runtime_golden_output();
   test_string_variants();
   test_buffer_boundaries();
+  test_eeprom_buffer_boundaries();
   test_string_crosses_chunk_boundary();
   test_data_chunk_failure_stops_writing();
   test_terminating_chunk_failure_keeps_payload();

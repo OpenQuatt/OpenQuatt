@@ -678,9 +678,9 @@ void OpenQuattOduSettings::write_status(httpd_req_t* req) const {
   writer.write_literal(",\"control_board_item\":");
   writer.write_int(control_board_item);
   writer.write_literal(",\"status\":");
-  writer.write_string(status, openquatt_common::JsonNewline::OMIT);
+  writer.write_string(status, openquatt_common::JsonStringEscape::OMIT_CONTROLS);
   writer.write_literal(",\"csrf_token\":");
-  writer.write_string(this->get_csrf_token().c_str(), openquatt_common::JsonNewline::OMIT);
+  writer.write_string(this->get_csrf_token().c_str(), openquatt_common::JsonStringEscape::OMIT_CONTROLS);
   const auto write_settings = [&writer](const oq_odu::BottomPlateSettings& settings) {
     writer.write_literal("{\"mode\":");
     writer.write_int(settings.mode);

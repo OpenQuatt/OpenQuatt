@@ -9,7 +9,13 @@ namespace esphome::modbus {
 enum class EntityType : uint8_t { HOLDING = 3 };
 enum class ExceptionCode : uint8_t { ILLEGAL_FUNCTION = 1 };
 
-class ModbusHub {};
+inline constexpr uint16_t MAX_NUM_OF_REGISTERS_TO_READ = 125;
+
+class ModbusHub {
+ public:
+  bool tx_buffer_empty() const { return true; }
+  bool tx_blocked() const { return false; }
+};
 
 class ModbusClientDevice {
  public:
