@@ -149,16 +149,10 @@ bool persist_target_handoff(uint32_t a, uint32_t b, uint32_t address, const uint
  return saved;
 }
 bool arm_completed_ota_handoff(uint32_t a, uint32_t b, uint8_t mask,
-                               const restart_handoff::PowerHouseResumeState& power, const restart_handoff::PumpTrial& trial) {
- bool result = persist_target_handoff(a, b, partition.address, description.app_elf_sha256, mask, power, true);
- if (!trial.valid()) return result;
- restart_handoff::encode_pump_trial(written, trial);
- restart_handoff::finalize_record(&written);
- saved = restart_handoff::valid_record(written);
- return saved;
+                               const restart_handoff::PowerHouseResumeState& power) {
+ written = {};
+ return persist_target_handoff(a, b, partition.address, description.app_elf_sha256, mask, power, true);
 }
-PumpTrialReader pump_trial_reader{nullptr};
-uint32_t pump_trial_clock_s() { return now_ms / 1000U; }
 bool discard_ota_handoff() { written = {}; saved = false; return true; }
 bool select_running_after_storage_failure() { return false; }
 void OpenQuattOtaHandoff::setup() {}
@@ -243,40 +237,6 @@ int main() {
 }
 """
         compile_run(self, fixture() + main)
-
-    def test_pump_trial_requires_live_web_timeout_and_stays_pump_only(self):
-        main = r"""
-using namespace esphome::openquatt_incident_manager;
-int main() {
- ota_guard_reader = live_guard;
- pump_trial_reader = []() { return restart_handoff::PumpTrial{0, 440, 5, 3}; };
- for (int scenario = 0; scenario < 4; ++scenario) {
-   ota::OTAComponent web, native;
-   auto* source = scenario == 3 ? &native : &web;
-   OpenQuattOtaHandoff handoff;
-   handoff.set_background_ota(&web);
-   now_ms = 1000;
-   live_mask = 3;
-   handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, source);
-   for (unsigned t = 1000; t <= 95000; t += 1000) {
-     now_ms = 1000 + t;
-     if (scenario == 1 && t == 93000) live_mask = 1;
-     if (scenario != 2 || t < 91000) handoff.loop();
-     live_mask = 3;
-   }
-   handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, source);
-   const auto trial = restart_handoff::decode_pump_trial(written);
-   assert(written.resume_mask == 0);
-   assert(trial.valid() == (scenario == 0));
-   if (scenario == 0) {
-     assert(written.state == restart_handoff::kRecordPumpTrial && trial.pwm == 440);
-     assert(trial.recent(now_ms / 1000U + 45U));
-     assert(!trial.recent(now_ms / 1000U + 46U));
-   }
- }
-}
-"""
-        compile_run(self, fixture() + "namespace ota = esphome::ota;\n" + main)
 
     def test_web_completion_rechecks_without_an_intervening_loop(self):
         main = r"""

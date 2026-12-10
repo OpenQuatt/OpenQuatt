@@ -8,6 +8,8 @@
 #include <cstring>
 #include <string>
 
+#include "esp_system.h"
+
 #include "../boiler/oq_boiler_logic.h"
 #include "../boiler/oq_otb_telemetry.h"
 #include "../performance/hp_perf_frequency.h"
@@ -87,11 +89,13 @@ struct TickConfig {
   uint32_t boiler_defrost_assist_flame_loss_confirm_s;
   float boiler_defrost_assist_raise_max_c;
   uint32_t otb_field_timeout_s;
+  float flow_mismatch_threshold_lph;
 };
 
 class Runtime {
  public:
   uint8_t heating_gate_reason() const { return this->heating_gate_reason_; }
+  bool preserve_boot_pump() const { return preserve_boot_pump_; }
   bool compressor_postflow_active() const { return this->compressor_postflow_active_; }
   uint8_t power_house_low_load_hold_hp() const { return this->power_house_low_load_hold_hp_; }
   // The heat pump(s) may heat for external heating support only: the house request itself
@@ -279,6 +283,40 @@ class Runtime {
         minimum_off_active || oq_supervisory_state::low_load_minimum_off_active(
                                   hp2_incidents, hp2_lvl, id(oq_incident_manager).minimum_off_remaining_ms(2, now_ms));
 #endif
+    const bool held_boot_pump = preserve_boot_pump_;
+    preserve_boot_pump_ = false;
+    if (software_restart_ && boot_circulation_.pending(telemetry_now_ms)) {
+      const auto stopped = [telemetry_now_ms](const auto& incidents, const auto& receipts) {
+        constexpr auto max_age_ms = oq_supervisory_state::kPostflowFrequencyMaxAgeMs;
+        return incidents.run_state == oq_incidents::RunState::STOPPED &&
+               receipts.working_mode.fresh(telemetry_now_ms, max_age_ms) && receipts.working_mode.value == 0.0f &&
+               receipts.compressor_frequency.fresh(telemetry_now_ms, max_age_ms) &&
+               receipts.compressor_frequency.value >= 0.0f && receipts.compressor_frequency.value <= 0.5f;
+      };
+      bool all_stopped = stopped(hp1_incidents, oq_sources::hp1);
+#if OQ_TOPOLOGY_DUO
+      all_stopped = all_stopped && stopped(hp2_incidents, oq_sources::hp2);
+#endif
+      const auto& flow = oq_sensor_source::runtime();
+      const auto sample = flow.postflow_sample(telemetry_now_ms);
+      const auto selected = flow.flow_selection();
+      const float live_flow = flow.circulation_flow_lph(telemetry_now_ms, tick.flow_mismatch_threshold_lph);
+      const bool reported_pumps_stopped =
+          compressor_postflow_active_ && selected.route == oq_input_source::FlowRoute::PUMPS_STOPPED;
+      const bool unsafe = id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active) ||
+                          selected.invalid_received || reported_pumps_stopped ||
+                          (std::isfinite(live_flow) && live_flow < min_flow_lph) ||
+                          (sample.flow.valid && sample.flow.value < min_flow_lph);
+      const bool postflow_ready =
+          compressor_postflow_active_ && !unsafe && !sample.invalid && sample.flow.valid && sample.pumps;
+      const auto boot = boot_circulation_.update(telemetry_now_ms, all_stopped, postflow_ready, unsafe);
+      preserve_boot_pump_ = boot.preserve_pump;
+      compressor_postflow_active_ |= boot.require_postflow;
+      if (preserve_boot_pump_ != held_boot_pump) {
+        ESP_LOGI("supervisory", "Boot pump output hold: %s (stop confirmed=%u, fresh postflow=%u, unsafe=%u)",
+                 preserve_boot_pump_ ? "waiting for readback" : "released", all_stopped, postflow_ready, unsafe);
+      }
+    }
     float live_minimum_power_w = NAN;
     if (power_house_active && std::isfinite(outside_c) && std::isfinite(supply_c)) {
       const auto frequency = oq_frequency_runtime::capture();
@@ -1446,6 +1484,9 @@ class Runtime {
       // CM100 idle is a service stand, not an active circulation mode.
       const bool pump_on = (strcmp(desired_cm, "CM0") != 0 && strcmp(desired_cm, "CM100") != 0) || cm100_task_active ||
                            sticky_active || (in_cm0 ? circulation_hp_active : any_hp_active_guard);
+      // Leave both pump registers untouched in standby or pending postflow.
+      // Compressor commands and frost/service paths keep their normal owners.
+      if (preserve_boot_pump_ && (in_cm0 || desired == 1)) return;
       set_select_option(id(hp1_set_pump_mode), pump_on ? "On" : "Off");
 #if OQ_TOPOLOGY_DUO
       set_select_option(id(hp2_set_pump_mode), pump_on ? "On" : "Off");
@@ -1472,6 +1513,9 @@ class Runtime {
   uint8_t heating_gate_reason_{0};
   oq_boiler_defrost_assist::State defrost_assist_state_;
   bool defrost_assist_first_tick_{true};
+  const bool software_restart_{esp_reset_reason() == ESP_RST_SW};
+  oq_supervisory_state::BootCirculationGuard boot_circulation_;
+  bool preserve_boot_pump_{false};
   bool compressor_postflow_active_{false};
   oq_supervisory_state::CompressorPostflowGuard hp1_postflow_guard_;
 #if OQ_TOPOLOGY_DUO

@@ -324,6 +324,32 @@ inline bool hold_cm1_until_hp_idle(bool in_cm1, int desired_mode, bool hp_active
 constexpr uint64_t kPostflowFrequencyMaxAgeMs = 30000;
 constexpr uint64_t kPostflowLinkLossHoldMs = 60000;
 
+// A software restart briefly leaves the pump commands in the ODUs alone.
+constexpr uint64_t kBootPumpReadbackMs = 20000U;
+
+struct BootCirculation {
+  bool preserve_pump{false};
+  bool require_postflow{false};
+};
+
+class BootCirculationGuard {
+ public:
+  bool pending(uint64_t uptime_ms) const { return pending_ && uptime_ms < kPostflowLinkLossHoldMs; }
+
+  BootCirculation update(uint64_t uptime_ms, bool stopped, bool postflow_ready, bool unsafe) {
+    if (!pending(uptime_ms) || stopped || postflow_ready) {
+      pending_ = false;
+      return {};
+    }
+    if (unsafe || uptime_ms >= kBootPumpReadbackMs) preserve_pump_ = false;
+    return {preserve_pump_, !preserve_pump_};
+  }
+
+ private:
+  bool pending_{true};
+  bool preserve_pump_{true};
+};
+
 struct CompressorPostflowStatus {
   bool required;
   bool link_loss_hold_expired;

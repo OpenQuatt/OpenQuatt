@@ -455,6 +455,40 @@ void test_flow_guard_and_cm1_idle_hold() {
   assert(hold_cm1_until_hp_idle(true, 0, true));
 }
 
+void test_boot_circulation_waits_for_live_postflow_or_confirmed_stop() {
+  using namespace oq_supervisory_state;
+  for (const bool stopped : {false, true}) {
+    BootCirculationGuard guard;
+    const auto awaiting_feedback = guard.update(1U, false, false, false);
+    assert(awaiting_feedback.preserve_pump && !awaiting_feedback.require_postflow);
+    const auto feedback = guard.update(10000U, stopped, !stopped, false);
+    assert(!feedback.preserve_pump && !feedback.require_postflow);
+    assert(!guard.update(10001U, false, false, false).preserve_pump);
+  }
+}
+
+void test_boot_circulation_releases_for_unsafe_flow_or_deadline() {
+  using namespace oq_supervisory_state;
+  for (const bool confirmed_unsafe : {false, true}) {
+    BootCirculationGuard guard;
+    const auto before_deadline = guard.update(kBootPumpReadbackMs - 1U, false, false, false);
+    assert(before_deadline.preserve_pump && !before_deadline.require_postflow);
+    const auto fallback =
+        guard.update(kBootPumpReadbackMs - (confirmed_unsafe ? 1U : 0U), false, false, confirmed_unsafe);
+    assert(!fallback.preserve_pump && fallback.require_postflow);
+    assert(standby_requires_postflow(0, fallback.require_postflow));
+    assert(flow_guard_required(false, fallback.require_postflow, false));
+    // A transient fault clearing without confirmed flow does not rearm the hold.
+    assert(!guard.update(kBootPumpReadbackMs, false, false, false).preserve_pump);
+    assert(guard.update(kPostflowLinkLossHoldMs - 1U, false, false, false).require_postflow);
+    assert(!guard.update(kPostflowLinkLossHoldMs, false, false, false).require_postflow);
+  }
+
+  BootCirculationGuard fresh_stop;
+  assert(fresh_stop.update(kBootPumpReadbackMs, false, false, false).require_postflow);
+  assert(!fresh_stop.update(kBootPumpReadbackMs + 1U, true, false, true).require_postflow);
+}
+
 void test_postflow_waits_for_both_fresh_stop_reads_after_watchdog_timeout() {
   using namespace oq_supervisory_state;
   oq_incidents::HpIncidentEngine hp;
@@ -598,6 +632,8 @@ int main() {
   test_override_timeout();
   test_silent_window();
   test_flow_guard_and_cm1_idle_hold();
+  test_boot_circulation_waits_for_live_postflow_or_confirmed_stop();
+  test_boot_circulation_releases_for_unsafe_flow_or_deadline();
   test_postflow_waits_for_both_fresh_stop_reads_after_watchdog_timeout();
   test_postflow_releases_an_offline_unit_without_clearing_incident_stop();
   test_postflow_link_recovery_requires_new_motion_to_extend_hold();

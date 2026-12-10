@@ -30,41 +30,6 @@ struct PostflowSample {
   uint64_t newest_ms{0};
 };
 
-inline bool paired_pumps_ready_for_web_trial(const oq_sources::RawFloatReceipt& first_status,
-                                             const oq_sources::RawFloatReceipt& first_flow,
-                                             const oq_sources::RawFloatReceipt& second_status,
-                                             const oq_sources::RawFloatReceipt& second_flow, uint64_t now,
-                                             float minimum, bool stopped_by_pwm = false) {
-  constexpr uint64_t freshness_ms = 15000U;
-  if (!first_status.fresh(now, freshness_ms) || !second_status.fresh(now, freshness_ms)) return false;
-  const auto running = [](const oq_sources::RawFloatReceipt& status) {
-    return (static_cast<uint16_t>(status.value) & 0x0800U) != 0U;
-  };
-  const bool both_relays_on = running(first_status);
-  if (both_relays_on != running(second_status)) return false;
-  const auto usable = [now](const oq_sources::RawFloatReceipt& flow) {
-    return !flow.received || flow.fresh(now, freshness_ms);
-  };
-  if (!usable(first_flow) || !usable(second_flow)) return false;
-  const auto sufficient = [minimum](const oq_sources::RawFloatReceipt& flow) {
-    return !flow.received || flow.value >= minimum;
-  };
-  if (sufficient(first_flow) && sufficient(second_flow)) return true;
-
-  // Allow the startup exception only when all received flows agree that
-  // circulation is stopped. One high and one low meter must fall back.
-  if (stopped_by_pwm) {
-    const auto residual = [](const oq_sources::RawFloatReceipt& flow) {
-      return !flow.received || (flow.value >= 0.0f && flow.value <= 10.0f);
-    };
-    return residual(first_flow) && residual(second_flow);
-  }
-  const auto stopped = [](const auto& status, const auto& flow) {
-    return !flow.received || (flow.value == 0.0f && status.received_ms >= flow.received_ms);
-  };
-  return !both_relays_on && stopped(first_status, first_flow) && stopped(second_status, second_flow);
-}
-
 // A zero limit releases the normal controller. Distinct producer timestamps are
 // required: polling the same cached measurement twice cannot demonstrate recovery.
 struct PostflowRecovery {

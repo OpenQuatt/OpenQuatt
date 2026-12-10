@@ -319,32 +319,6 @@ void test_postflow_recovery() {
   }
 }
 
-void test_web_trial_rejects_split_pump_occupancy_and_current_underflow() {
-  oq_sources::RawFloatReceipt off{}, on{}, newer_zero{}, same_zero{}, low{}, missing{};
-  off.observe(0, 1000, true);
-  on.observe(0x0800, 1000, true);
-  same_zero.observe(0, 1000, true);
-  newer_zero.observe(0, 1001, true);
-  low.observe(350, 1000, true);
-  assert(paired_pumps_ready_for_web_trial(off, same_zero, off, same_zero, 1200, 400));
-  assert(paired_pumps_ready_for_web_trial(on, missing, on, missing, 1200, 400));
-  assert(!paired_pumps_ready_for_web_trial(off, same_zero, on, missing, 1200, 400));
-  assert(!paired_pumps_ready_for_web_trial(off, same_zero, missing, missing, 1200, 400));
-  assert(!paired_pumps_ready_for_web_trial(off, newer_zero, off, same_zero, 1200, 400));
-  assert(!paired_pumps_ready_for_web_trial(on, missing, on, same_zero, 1200, 400));
-  oq_sources::RawFloatReceipt residual{};
-  residual.observe(2.5f, 1000, true);
-  assert(!paired_pumps_ready_for_web_trial(on, residual, on, same_zero, 1200, 400));
-  assert(paired_pumps_ready_for_web_trial(on, residual, on, same_zero, 1200, 400, true));
-  oq_sources::RawFloatReceipt high{};
-  high.observe(800, 1000, true);
-  assert(!paired_pumps_ready_for_web_trial(on, high, on, residual, 1200, 400, true));
-  assert(!paired_pumps_ready_for_web_trial(on, residual, on, high, 1200, 400, true));
-  assert(!paired_pumps_ready_for_web_trial(off, high, off, same_zero, 1200, 400));
-  assert(!paired_pumps_ready_for_web_trial(on, low, on, same_zero, 1200, 400, true));
-  assert(!paired_pumps_ready_for_web_trial(off, low, off, same_zero, 1200, 400));
-}
-
 void test_postflow_release_uses_effective_target_for_excess_flow() {
   const PiInputs measured{1502.358f, 850, 50, 0.03f, 0.0008f, 10.0f};
   State normal{};
@@ -388,7 +362,6 @@ int main() {
   test_flow_mismatch_hold_is_rollover_safe();
   test_postflow_recovery();
   test_postflow_release_uses_effective_target_for_excess_flow();
-  test_web_trial_rejects_split_pump_occupancy_and_current_underflow();
   test_execution_mode_labels_are_stable();
   return 0;
 }
