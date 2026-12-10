@@ -14,6 +14,10 @@ The firmware resolves each entry against the ESPHome entities at boot, so a
 cold boot without an open web app still builds recording history. Entries
 whose entity does not exist on the running topology are skipped as missing.
 
+The config module is evaluated with Node so generated JavaScript definitions
+and list spreads stay part of the same source instead of being re-parsed by
+hand.
+
 Usage:
     python3 scripts/generate_debug_recorder_default_fields.py [--check]
 
@@ -23,7 +27,8 @@ out of sync (used by the contract test).
 
 from __future__ import annotations
 
-import re
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -40,46 +45,42 @@ SUPPORTED_DOMAINS = {
     "select",
 }
 
-
-def parse_domain_constants(source: str) -> dict[str, str]:
-    """Resolve DOMAIN_* identifiers to their string value."""
-    mapping = {}
-    for match in re.finditer(r'const\s+(DOMAIN_[A-Z_]+)\s*=\s*"([^"]+)"\s*;', source):
-        mapping[match.group(1)] = match.group(2)
-    return mapping
-
-
-def parse_entity_defs(source: str, domain_constants: dict[str, str]) -> dict[str, tuple[str, str]]:
-    """Parse createEntityDefinitions entries: [key, domain, name, optional?]."""
-    block_match = re.search(
-        r"export const ENTITY_DEFS = createEntityDefinitions\(\[(.*?)\]\);",
-        source,
-        re.S,
-    )
-    if block_match is None:
-        raise ValueError("ENTITY_DEFS block not found in config.js")
-    block = block_match.group(1)
-    entries: dict[str, tuple[str, str]] = {}
-    pattern = re.compile(
-        r'\[\s*"((?:[^"\\]|\\.)+)"\s*,\s*(DOMAIN_[A-Z_]+|"[^"]+")\s*,\s*"((?:[^"\\]|\\.)+)"'
-    )
-    for match in pattern.finditer(block):
-        key = match.group(1)
-        domain_token = match.group(2)
-        name = match.group(3)
-        if domain_token.startswith('"'):
-            domain = domain_token.strip('"')
-        else:
-            domain = domain_constants.get(domain_token, "")
-        entries[key] = (domain, name)
-    return entries
+CONFIG_LOADER = """
+const { pathToFileURL } = await import("node:url");
+const config = await import(pathToFileURL(process.argv[1]).href);
+const entityDefs = Object.entries(config.ENTITY_DEFS).map(([key, value]) => [
+  key,
+  value.domain,
+  value.name,
+]);
+process.stdout.write(JSON.stringify({
+  entityDefs,
+  recordingKeys: config.DEBUG_RECORDING_KEYS,
+  configurationKeys: config.DEBUG_CONFIGURATION_KEYS,
+}));
+"""
 
 
-def parse_recording_keys(source: str) -> list[str]:
-    match = re.search(r"export const DEBUG_RECORDING_KEYS = \[(.*?)\];", source, re.S)
-    if match is None:
-        raise ValueError("DEBUG_RECORDING_KEYS not found in config.js")
-    return re.findall(r'"([^"]+)"', match.group(1))
+def load_config() -> tuple[dict[str, tuple[str, str]], list[str], list[str]]:
+    """Evaluate config.js so generated definitions resolve exactly as in the web app."""
+    try:
+        result = subprocess.run(
+            ["node", "--input-type=module", "-e", CONFIG_LOADER, str(CONFIG_JS)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError("Node.js is required to evaluate config.js") from exc
+    if result.returncode != 0:
+        raise ValueError(f"Could not evaluate {CONFIG_JS}: {result.stderr.strip()}")
+    data = json.loads(result.stdout)
+    entity_defs = {
+        key: (domain, name)
+        for key, domain, name in data["entityDefs"]
+    }
+    return entity_defs, data["recordingKeys"], data["configurationKeys"]
 
 
 def c_escape(value: str) -> str:
@@ -113,10 +114,7 @@ def render(entries: list[tuple[str, str, str]], configuration: list[tuple[str, s
 
 
 def build() -> str:
-    source = CONFIG_JS.read_text(encoding="utf-8")
-    domain_constants = parse_domain_constants(source)
-    entity_defs = parse_entity_defs(source, domain_constants)
-    keys = parse_recording_keys(source)
+    entity_defs, keys, configuration_keys = load_config()
     entries: list[tuple[str, str, str]] = []
     for key in keys:
         if key not in entity_defs:
@@ -125,10 +123,6 @@ def build() -> str:
         if domain not in SUPPORTED_DOMAINS:
             raise ValueError(f"Unsupported recorder domain {domain!r} for key {key!r}")
         entries.append((key, domain, name))
-    match = re.search(r"export const DEBUG_CONFIGURATION_KEYS = \[(.*?)\];", source, re.S)
-    if match is None:
-        raise ValueError("DEBUG_CONFIGURATION_KEYS not found in config.js")
-    configuration_keys = re.findall(r'"([^"]+)"', match.group(1))
     if len(configuration_keys) != len(set(configuration_keys)):
         raise ValueError("Duplicate configuration snapshot key")
     configuration = []

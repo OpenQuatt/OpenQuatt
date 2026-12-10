@@ -148,11 +148,13 @@ export const WEB_BUNDLE_BUDGETS = [
     // Dynamic tariffs and quarter chart on dev 12a59674 (Node 24.14.1).
     // Blue frost-protection tone, styled "show more" button and settings menu order:
     // +331 B raw / +110 B gzip versus dev b6595b03 (Node 24.4.1); dev's 198 B raw headroom is used first.
+    // Fixed dual-rate form and both locales: +3,159 B raw / +893 B gzip versus dev b9810543 (Node 24.14.1).
     // OpenQuatt Cloud section (status, pairing code, own QR encoder, both catalogues):
     // +18,913 B raw / +6,361 B gzip versus dev b9810543 (Node 24.4.1), inside the regular relative gzip limit.
     // Cloud "connected" state, its copy and two more error keys (Node 24.4.1); 40 B raw headroom.
     // Settings group "Toegang & Cloud" with access and cloud in flat rows: +21 B raw (Node 24.4.1); 40 B raw headroom.
-    raw: 1_684_683,
+    // Merged: dev's dual-rate budget plus the cloud's +19,420 B raw.
+    raw: 1_687_842,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -205,7 +207,9 @@ export const WEB_BUNDLE_BUDGETS = [
   // Single heat pump readings beside the drawing, tab bar without vertical overflow, standalone learning cards
   // with their status notes in cards of their own, and a blue frost-protection tone in the decision log:
   // +665 B raw / +142 B gzip versus dev b6595b03 (Node 24.4.1).
+  // Fixed dual-rate form layout and aligned controls: +615 B raw / +145 B gzip versus dev b9810543.
   // OpenQuatt Cloud section and its QR code: +1,102 B CSS raw / +141 B gzip versus dev b9810543 (Node 24.4.1).
   // Flat rows instead of cards in cards for access and cloud: +73 B raw (Node 24.4.1); 40 B raw headroom.
-  { file: "css/openquatt-app.css", raw: 245_573, gzipBaselineCeiling: 48_750 },
+  // Merged: dev's dual-rate budget plus the cloud's +1,215 B raw.
+  { file: "css/openquatt-app.css", raw: 246_188, gzipBaselineCeiling: 48_750 },
 ];
