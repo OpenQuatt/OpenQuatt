@@ -481,6 +481,21 @@ void test_length_delimited_strings_and_psram_fallback() {
   esphome::fixture_external_available = true;
 }
 
+void test_inline_384_leaves_termination_to_caller() {
+  std::array<char, 385> prefix{};
+  std::memset(prefix.data(), 'x', 384U);
+  httpd_req_t request;
+  ChunkedJsonWriter<384> writer(&request);
+  assert(writer.write_literal(prefix.data()));
+  assert(writer.write_size(123U));
+  assert(writer.flush());
+  expect_chunks(request, {384, 3});
+  assert(std::memcmp(request.body.data() + 384U, "123", 3U) == 0);
+  assert(request.terminators == 0);
+  assert(httpd_resp_send_chunk(&request, nullptr, 0) == ESP_OK);
+  assert(request.terminators == 1);
+}
+
 void test_numeric_boundaries() {
   httpd_req_t request;
   ChunkedJsonWriter writer(&request);
@@ -520,6 +535,7 @@ int main() {
   test_data_chunk_failure_stops_writing();
   test_terminating_chunk_failure_keeps_payload();
   test_length_delimited_strings_and_psram_fallback();
+  test_inline_384_leaves_termination_to_caller();
   test_numeric_boundaries();
   std::puts("odu json writer tests passed");
 }

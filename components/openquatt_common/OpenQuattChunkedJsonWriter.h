@@ -43,6 +43,11 @@ class ChunkedJsonWriter {
     const int written = std::snprintf(buffer, sizeof(buffer), "%llu", static_cast<unsigned long long>(value));
     return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
   }
+  bool write_size(size_t value) {
+    char buffer[3U * sizeof(size_t) + 1U];
+    const int written = std::snprintf(buffer, sizeof(buffer), "%zu", value);
+    return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
+  }
   bool write_hex16(uint16_t value) {
     char buffer[7];
     const int written = std::snprintf(buffer, sizeof(buffer), "0x%04X", static_cast<unsigned>(value));
