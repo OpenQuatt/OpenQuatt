@@ -155,8 +155,8 @@ oq_low_load_fallback_off_w: "900"                     # Internal fallback OFF th
 oq_low_load_fallback_on_w: "1300"                     # Internal fallback ON threshold when no dynamic low-load input is available [W].
 oq_low_load_dyn_cache_max_s: "60"                     # Maximum age for reusing last-known-good dynamic low-load thresholds [s].
 oq_ph_start_confirm_s: "30"                           # Power House start confirmation: demand must stay active for this time before CM1/CM2 startup [s].
-oq_cm_frost_on_c: "5.0"                               # Frost protection enable threshold [°C].
-oq_cm_frost_off_c: "6.0"                              # Frost protection disable threshold (hysteresis) [°C].
+oq_cm_frost_on_c: "12.0"                               # Frost protection enable threshold [°C].
+oq_cm_frost_off_c: "13.0"                              # Frost protection disable threshold (hysteresis) [°C].
 oq_cm_frost_nan_grace_s: "30"                         # Startup grace before NaN outside temp triggers frost fail-safe [s].
 oq_cm_override_max_s: "1800"                          # Default duration of a forced control-mode override [s].
 oq_cm3_promote_s: "300"                               # Required deficit duration for CM2 -> CM3 promotion [s].
