@@ -300,6 +300,96 @@ int main() {
   assert(policy::build_check_in_body(heartbeat, "v0.64.0", nullptr, 0, nullptr, 0, nullptr));
   assert(std::string(heartbeat.c_str()) == R"({"v":1,"fw":"v0.64.0"})");
 
+  // --- Incidents ------------------------------------------------------------------
+  policy::IncidentList before{};
+  policy::IncidentList after{};
+  policy::IncidentQueue queue{};
+  policy::clear_incidents(before);
+  policy::clear_incidents(after);
+  policy::add_incident(before, "low_flow", 1, policy::IncidentSeverity::WARNING);
+  policy::add_incident(before, "hp_link_loss", 2, policy::IncidentSeverity::CRITICAL);
+  // The same key on the same heat pump counts once; empty keys and unknown heat pumps are skipped.
+  policy::add_incident(before, "low_flow", 1, policy::IncidentSeverity::WARNING);
+  policy::add_incident(before, "", 1, policy::IncidentSeverity::INFO);
+  policy::add_incident(before, "eeprom", 3, policy::IncidentSeverity::CRITICAL);
+  assert(before.count == 2 && before.complete);
+  policy::add_incident(after, "low_flow", 1, policy::IncidentSeverity::WARNING);
+  policy::add_incident(after, "low_flow", 2, policy::IncidentSeverity::WARNING);
+  // What cleared goes first, then what started.
+  assert(policy::queue_incident_changes(before, after, 1765292645, queue) == 2);
+  assert(queue.count == 2);
+  assert(std::strcmp(queue.items[0].incident.key, "hp_link_loss") == 0 && !queue.items[0].active);
+  assert(queue.items[1].incident.hp == 2 && queue.items[1].active && queue.items[1].sequence == 2);
+  assert(policy::queue_incident_changes(after, after, 1765292650, queue) == 0);
+
+  // An incomplete list resolves nothing: what is missing may only not have fit.
+  policy::IncidentList full{};
+  policy::clear_incidents(full);
+  static const char* const keys[] = {"k00", "k01", "k02", "k03", "k04", "k05", "k06", "k07", "k08",
+                                     "k09", "k10", "k11", "k12", "k13", "k14", "k15", "k16", "k17",
+                                     "k18", "k19", "k20", "k21", "k22", "k23", "k24"};
+  for (const char* key : keys) policy::add_incident(full, key, 1, policy::IncidentSeverity::INFO);
+  assert(full.count == policy::kIncidentsMax && !full.complete);
+  policy::IncidentQueue incomplete_queue{};
+  assert(policy::queue_incident_changes(after, full, 0, incomplete_queue) == policy::kIncidentsMax);
+  for (uint8_t index = 0; index < incomplete_queue.count; ++index) assert(incomplete_queue.items[index].active);
+
+  // A full queue keeps the newest changes; delivered ones are dropped by sequence.
+  policy::IncidentQueue overflow{};
+  for (int round = 0; round < 20; ++round) {
+    policy::push_incident_change(overflow, before.items[0], round % 2 == 0, 1765292645 + round);
+  }
+  assert(overflow.count == policy::kIncidentQueueMax);
+  assert(overflow.items[0].sequence == 5 && overflow.items[policy::kIncidentQueueMax - 1].sequence == 20);
+  policy::drop_incident_changes(overflow, 8);
+  assert(overflow.count == 12 && overflow.items[0].sequence == 9);
+  policy::drop_incident_changes(overflow, 0);
+  assert(overflow.count == 12);
+  policy::drop_incident_changes(overflow, 20);
+  assert(overflow.count == 0);
+
+  // Changes and the current list ride along as events; a change without a clock has no ts.
+  queue.items[1].ts = 0;
+  const policy::IncidentReport report{queue.items, queue.count, &after};
+  char incidents_data[1024];
+  policy::Buffer incidents_json(incidents_data, sizeof(incidents_data));
+  assert(policy::build_check_in_body(incidents_json, "v0.64.0", nullptr, 1765292660, nullptr, 0, nullptr, &report));
+  assert(
+      std::string(incidents_json.c_str()) ==
+      R"({"v":1,"fw":"v0.64.0","events":[)"
+      R"({"v":1,"ts":1765292645,"type":"incident","id":"hp_link_loss","severity":"critical","hp":2,"state":"resolved"},)"
+      R"({"v":1,"type":"incident","id":"low_flow","severity":"warning","hp":2,"state":"active"},)"
+      R"({"v":1,"ts":1765292660,"type":"incidents","active":[)"
+      R"({"id":"low_flow","severity":"warning","hp":1},{"id":"low_flow","severity":"warning","hp":2}]}]})");
+  // Without changes the list still goes; an empty report adds nothing.
+  policy::IncidentList none{};
+  policy::clear_incidents(none);
+  const policy::IncidentReport list_only{queue.items, 0, &none};
+  policy::Buffer list_json(incidents_data, sizeof(incidents_data));
+  assert(policy::build_check_in_body(list_json, "v0.64.0", nullptr, 1765292660, nullptr, 0, nullptr, &list_only));
+  assert(std::string(list_json.c_str()) ==
+         R"({"v":1,"fw":"v0.64.0","events":[{"v":1,"ts":1765292660,"type":"incidents","active":[]}]})");
+  const policy::IncidentReport empty{queue.items, 0, nullptr};
+  policy::Buffer empty_json(incidents_data, sizeof(incidents_data));
+  assert(policy::build_check_in_body(empty_json, "v0.64.0", nullptr, 0, nullptr, 0, nullptr, &empty));
+  assert(std::string(empty_json.c_str()) == R"({"v":1,"fw":"v0.64.0"})");
+  // At most four changes per check-in.
+  policy::IncidentQueue six{};
+  for (int round = 0; round < 6; ++round) policy::push_incident_change(six, before.items[0], true, 0);
+  const policy::IncidentReport capped{six.items, six.count, nullptr};
+  policy::Buffer capped_json(incidents_data, sizeof(incidents_data));
+  assert(policy::build_check_in_body(capped_json, "v0.64.0", nullptr, 0, nullptr, 0, nullptr, &capped));
+  size_t change_events = 0;
+  for (const char* cursor = capped_json.c_str(); (cursor = std::strstr(cursor, R"("type":"incident",)")) != nullptr;
+       ++cursor)
+    ++change_events;
+  assert(change_events == policy::kIncidentChangesPerCheckIn);
+  // The state reports the count of current incidents.
+  snapshot.incidents_active = 2;
+  policy::Buffer counted(check_in_data, sizeof(check_in_data));
+  assert(policy::build_check_in_body(counted, "v0.64.0", &snapshot, 1765292645, nullptr, 0, nullptr));
+  assert(std::strstr(counted.c_str(), R"("incidents_active":2})") != nullptr);
+
   // --- Check-in reply -----------------------------------------------------------
   policy::CheckInReply reply;
   const std::string quiet = R"({"v":1,"requests":[],"next_check_in_s":30})";

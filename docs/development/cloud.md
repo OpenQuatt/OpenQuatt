@@ -16,7 +16,7 @@ Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten, de lokale e
 | `components/openquatt_cloud/` | nieuw | registratie, koppelcode, inchecken, status, meldingen, historie; eigen HTTP-endpoints |
 | `openquatt/oq_cloud.yaml` | nieuw | wiring: web-auth, klok, pauzesensor, entiteiten die de status leveren, versie en profiel |
 | `openquatt/packages/60_ui_runtime.yaml` | aanpassen | package opnemen |
-| `OpenQuattIncidentManager` | kleine uitbreiding | luisteraar voor start/einde van een incident met key en ernst |
+| `OpenQuattIncidentManager` | kleine uitbreiding | alleen-lezen `current_incidents()`: de actuele meldingen met key, ernst en warmtepomp |
 | `OpenQuattEnergyHistory`, `OpenQuattTrends` | kleine uitbreiding | publieke leesfuncties voor de historie |
 | web-app: `features/cloud*.js`, `features/qr-code.js` | nieuw | sectie onder Instellingen › Toegang & Cloud |
 
@@ -98,18 +98,23 @@ De mainloop bouwt het bericht bij elke check-in in een PSRAM-buffer, met een lam
 | `boiler_active` | `boiler_active` |
 | `silent_active` | `oq_silent_active` (nieuw veld in het protocol) |
 | `heat_pumps[]` | per HP: `running` (`get_outputs(i).running_confirmed`), `compressor_hz`, `defrost` (zoals de web-app), `power_el_w`, `power_th_w` / koelvermogen |
-| `incidents_active` | aantal meldingen dat de controller als actief aan de cloud gemeld heeft; `null` tot de meldingen gebouwd zijn |
+| `incidents_active` | aantal actieve meldingen in de lijst die dezelfde check-in meestuurt; `null` zolang de controller ze nog niet kent |
 | `installation` (nieuw, nog niet gebouwd) | `topology`, `boiler` (`opentherm`, `relay` of `null` volgens `oq_aux_heat_source_present` en `oq_boiler_connection`), `cooling`, `strategy`, `connection` (`wifi`/`ethernet`), `rssi`. Geen IP-adres. |
 
 Een onbekende of ongeldige waarde wordt `null`. Het bericht blijft onder 1 KB.
 
 ## Meldingen (`event`)
 
-De incidentmanager heeft geen callbacks; overgangen ontstaan door elke seconde te vergelijken. Nodig: een luisteraar in `OpenQuattIncidentManager` die vanuit `publish_incident_transition_` en `publish_synthetic_transition_` de key (`definition.key`, bijvoorbeeld `ambient_temperature_frequency_limit` of `hp_link_loss`), de ernst, de warmtepomp en actief/opgelost doorgeeft. Alleen een extra aanroep; de bestaande logica verandert niet. De cloudcomponent zet overgangen in een begrensde wachtrij en verstuurt ze met de volgende check-in; pas na een `200` zijn ze afgeleverd.
+Gebouwd. De incidentmanager blijft ongemoeid op één alleen-lezen functie na: `current_incidents()` kopieert onder de bestaande snapshot-lock de actuele meldingen met key, ernst en warmtepomp. Actueel is bevestigd actief, of vergrendeld tot een bevestigde stroomcyclus van de buitenunit; statusmeldingen (zoals olie-retour) gaan niet mee, net als in de web-app. Een automatisch herstelde melding met alleen een historievergrendeling telt niet als actief. Zolang niet elke geconfigureerde warmtepomp zijn eerste twee volledige foutsnapshots heeft geleverd (of zijn verbinding kwijt is), geeft de functie `false`: een lege lijst zou dan alleen 'nog niet gelezen' betekenen, en de cloud zou na een herstart meldingen sluiten die nog actief zijn. De `incidents`-lambda in `openquatt/oq_cloud.yaml` zet ze om naar de lijst van de cloudcomponent.
 
+- De cloudcomponent vergelijkt die lijst elke seconde op de hoofdlus, zolang de controller geregistreerd is. Wat erbij komt of verdwijnt, gaat als overgang in een wachtrij van 16 in de PSRAM-opslag; is die vol, dan vervalt de oudste. De eerste vergelijking na een herstart legt alleen de beginstand vast.
+- Elke check-in stuurt de oudste vier overgangen als `incident`-event, met daarna de lijst van actuele meldingen als `incidents`-event. Met de lijst sluit en opent de cloud wat er tijdens een herstart, storing of volle wachtrij gemist is. Een lijst die niet volledig past (meer dan 24 meldingen) gaat niet mee. Is de check-in te groot, dan vallen achtereenvolgens de status, de lijst en de historie weg.
+- Overgangen verdwijnen pas uit de wachtrij na een `200` op de check-in die ze droeg (op volgnummer, zodat nieuwe overgangen blijven staan), of na een andere `4xx` dan `401`/`429`, zodat een geweigerd bericht niet blijft terugkomen.
+- Na een nieuwe overgang volgt de check-in binnen 3 seconden in plaats van na het normale interval, maar alleen als check-ins de cloud al bereiken: de gespreide eerste check-in na een herstart en de backoff na een mislukte check-in blijven staan. Staan er nog overgangen in de wachtrij, dan volgt de volgende check-in ook binnen 3 seconden.
 - Ernst: INFO → `info`, WARNING → `warning`, FAULT → `critical`. De synthetische meldingen (1001–1005) zijn FAULT, dus `critical` (pushmelding in de app).
-- Bericht: `{"v":1,"ts":…,"type":"incident","id":"<key>","state":"active|resolved","severity":"…","hp":1}`. `hp` is nieuw in het protocol.
-- Na elke (her)verbinding stuurt de controller de lijst actieve meldingen, zodat de cloud meldingen kan sluiten die tijdens een onderbreking voorbij zijn gegaan (nieuw berichttype in het protocol).
+- `hp` is `1` of `2`. Dezelfde key op dezelfde warmtepomp telt één keer (niet-geclassificeerde ODU-bits delen `unclassified_odu_fault`).
+- `incidents_active` in de status is het aantal meldingen in de lijst.
+- Bericht: `{"v":1,"ts":…,"type":"incident","id":"<key>","severity":"…","hp":1,"state":"active|resolved"}` en `{"v":1,"ts":…,"type":"incidents","active":[{"id":"<key>","severity":"…","hp":1}]}`. Zonder geldige klok ontbreekt `ts`; de cloud gebruikt dan het ontvangstmoment.
 
 ## Historie (`req` type `history`)
 
@@ -171,7 +176,7 @@ De QR-code komt van een kleine, eigen encoder in de bron (`features/qr-code.js`,
 3. Web-app-sectie met QR-code, teksten, mock en tests.
 4. Inchecken over HTTPS met open sessie, backoff, OTA-pauze en nieuw secret.
 5. Status.
-6. Meldingen via de luisteraar in de incidentmanager.
+6. Meldingen: elke seconde vergelijken via `current_incidents()`, overgangen en de actuele lijst bij elke check-in (gebouwd).
 7. Historie via leesfuncties in energiehistorie en trends (gebouwd).
 8. Gebruikersdocumentatie (`docs/cloud.md`, instellingen, privacy) (gebouwd).
 

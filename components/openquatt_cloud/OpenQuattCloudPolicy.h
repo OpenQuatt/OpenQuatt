@@ -786,6 +786,7 @@ struct StateSnapshot {
   int8_t silent_active{-1};
   uint8_t heat_pump_count{0};
   HeatPumpSnapshot heat_pumps[2];
+  int16_t incidents_active{-1};  // Current incidents; -1 while unknown.
 };
 
 // Like the web app: the 4-way valve reverses during a defrost while the unit reports heating.
@@ -875,8 +876,13 @@ inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
     append_number(out, pump.power_th_w, 0);
     out.append_char('}');
   }
-  // Incident events follow in a later step; until then the count is unknown.
-  out.append(R"(],"incidents_active":null})");
+  out.append(R"(],"incidents_active":)");
+  if (state.incidents_active < 0) {
+    out.append("null");
+  } else {
+    out.appendf("%d", static_cast<int>(state.incidents_active));
+  }
+  out.append_char('}');
 }
 
 // ---------------------------------------------------------------------------
@@ -1090,6 +1096,158 @@ inline void append_history_response(Buffer& out, const char* id, const HistorySn
 }
 
 // One answer in a check-in. A history answer uses `history` when given, else reports an error.
+// ---------------------------------------------------------------------------
+// Incidents
+// ---------------------------------------------------------------------------
+
+constexpr size_t kIncidentsMax = 24;  // The cloud keeps at most 25 open incidents per controller.
+constexpr size_t kIncidentQueueMax = 16;
+constexpr size_t kIncidentChangesPerCheckIn = 4;
+
+enum class IncidentSeverity : uint8_t { INFO, WARNING, CRITICAL };
+
+struct Incident {
+  const char* key;  // Static storage: a catalogue key of the incident manager.
+  uint8_t hp;       // 1 or 2.
+  IncidentSeverity severity;
+};
+
+// The incidents that are current, as the web app lists them.
+struct IncidentList {
+  Incident items[kIncidentsMax];
+  uint8_t count;
+  bool complete;  // False when more were current than fit: such a list must not resolve anything.
+};
+
+struct IncidentChange {
+  Incident incident;
+  int64_t ts;  // 0 without a valid clock; the cloud then uses the arrival time.
+  uint32_t sequence;
+  bool active;
+};
+
+// Changes waiting for a check-in, oldest first.
+struct IncidentQueue {
+  IncidentChange items[kIncidentQueueMax];
+  uint8_t count;
+  uint32_t last_sequence;
+};
+
+// What a check-in reports: the oldest changes and the current list, when it is known and complete.
+struct IncidentReport {
+  const IncidentChange* changes;
+  size_t change_count;
+  const IncidentList* list;
+};
+
+inline const char* severity_name(IncidentSeverity severity) {
+  switch (severity) {
+    case IncidentSeverity::INFO:
+      return "info";
+    case IncidentSeverity::WARNING:
+      return "warning";
+    case IncidentSeverity::CRITICAL:
+      return "critical";
+  }
+  return "warning";
+}
+
+inline bool same_incident(const Incident& a, const Incident& b) {
+  return a.hp == b.hp && std::strcmp(a.key, b.key) == 0;
+}
+
+inline bool contains_incident(const IncidentList& list, const Incident& incident) {
+  for (uint8_t index = 0; index < list.count; ++index) {
+    if (same_incident(list.items[index], incident)) return true;
+  }
+  return false;
+}
+
+inline void clear_incidents(IncidentList& list) {
+  list.count = 0;
+  list.complete = true;
+}
+
+// Adds a current incident. The same key on the same heat pump counts once (unclassified fault bits
+// share a key); an empty key or another heat pump than 1 or 2 is skipped.
+inline void add_incident(IncidentList& list, const char* key, uint8_t hp, IncidentSeverity severity) {
+  if (key == nullptr || key[0] == '\0' || hp < 1 || hp > 2) return;
+  const Incident incident{key, hp, severity};
+  if (contains_incident(list, incident)) return;
+  if (list.count >= kIncidentsMax) {
+    list.complete = false;
+    return;
+  }
+  list.items[list.count++] = incident;
+}
+
+// A full queue drops its oldest change: the list in every check-in still brings the cloud up to date.
+inline void push_incident_change(IncidentQueue& queue, const Incident& incident, bool active, int64_t ts) {
+  if (queue.count >= kIncidentQueueMax) {
+    std::memmove(&queue.items[0], &queue.items[1], sizeof(queue.items[0]) * (kIncidentQueueMax - 1));
+    queue.count = kIncidentQueueMax - 1;
+  }
+  queue.items[queue.count++] = IncidentChange{incident, ts, ++queue.last_sequence, active};
+}
+
+// Queues what changed between two samples: what cleared first, then what started. Returns the
+// number of changes queued.
+inline size_t queue_incident_changes(const IncidentList& before, const IncidentList& after, int64_t ts,
+                                     IncidentQueue& queue) {
+  size_t queued = 0;
+  if (after.complete) {
+    for (uint8_t index = 0; index < before.count; ++index) {
+      if (contains_incident(after, before.items[index])) continue;
+      push_incident_change(queue, before.items[index], false, ts);
+      ++queued;
+    }
+  }
+  for (uint8_t index = 0; index < after.count; ++index) {
+    if (contains_incident(before, after.items[index])) continue;
+    push_incident_change(queue, after.items[index], true, ts);
+    ++queued;
+  }
+  return queued;
+}
+
+// Removes the changes up to and including `sequence`, once the cloud has them.
+inline void drop_incident_changes(IncidentQueue& queue, uint32_t sequence) {
+  uint8_t kept = 0;
+  for (uint8_t index = 0; index < queue.count; ++index) {
+    if (queue.items[index].sequence <= sequence) continue;
+    if (kept != index) queue.items[kept] = queue.items[index];
+    ++kept;
+  }
+  queue.count = kept;
+}
+
+inline void append_incident_fields(Buffer& out, const Incident& incident) {
+  out.append(R"("id":)");
+  append_json_string(out, incident.key);
+  out.appendf(R"(,"severity":"%s","hp":%u)", severity_name(incident.severity), static_cast<unsigned>(incident.hp));
+}
+
+inline void append_incident_change(Buffer& out, const IncidentChange& change) {
+  out.append(R"({"v":1,)");
+  if (change.ts > 0) out.appendf(R"("ts":%lld,)", static_cast<long long>(change.ts));
+  out.append(R"("type":"incident",)");
+  append_incident_fields(out, change.incident);
+  out.append(change.active ? R"(,"state":"active"})" : R"(,"state":"resolved"})");
+}
+
+inline void append_incident_list(Buffer& out, const IncidentList& list, int64_t ts) {
+  out.append(R"({"v":1,)");
+  if (ts > 0) out.appendf(R"("ts":%lld,)", static_cast<long long>(ts));
+  out.append(R"("type":"incidents","active":[)");
+  for (uint8_t index = 0; index < list.count; ++index) {
+    if (index > 0) out.append_char(',');
+    out.append_char('{');
+    append_incident_fields(out, list.items[index]);
+    out.append_char('}');
+  }
+  out.append("]}");
+}
+
 struct Answer {
   const char* id;
   RequestKind kind;
@@ -1103,14 +1261,28 @@ inline void append_error_response(Buffer& out, const char* id, const char* reaso
   out.append_char('}');
 }
 
-// The check-in body: the state when given, plus answers.
+// The check-in body: the state when given, incident events, plus answers.
 inline bool build_check_in_body(Buffer& out, const char* firmware_version, const StateSnapshot* state, int64_t ts,
-                                const Answer* answers, size_t answer_count, const HistorySnapshot* history) {
+                                const Answer* answers, size_t answer_count, const HistorySnapshot* history,
+                                const IncidentReport* incidents = nullptr) {
   out.append(R"({"v":1,"fw":)");
   append_json_string(out, firmware_version);
   if (state != nullptr) {
     out.append(R"(,"state":)");
     append_state(out, *state, ts);
+  }
+  if (incidents != nullptr && (incidents->change_count > 0 || incidents->list != nullptr)) {
+    out.append(R"(,"events":[)");
+    size_t written = 0;
+    for (size_t index = 0; index < incidents->change_count && index < kIncidentChangesPerCheckIn; ++index) {
+      if (written++ > 0) out.append_char(',');
+      append_incident_change(out, incidents->changes[index]);
+    }
+    if (incidents->list != nullptr) {
+      if (written > 0) out.append_char(',');
+      append_incident_list(out, *incidents->list, ts);
+    }
+    out.append_char(']');
   }
   if (answer_count > 0) {
     out.append(R"(,"responses":[)");

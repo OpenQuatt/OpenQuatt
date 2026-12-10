@@ -35,6 +35,9 @@ static constexpr uint32_t RETRY_MAX_MS = 300000;
 static constexpr uint32_t BUSY_RETRY_MS = 2000;
 // Connected while the last successful check-in is this recent; the cloud says offline after 120 s.
 static constexpr uint32_t CONNECTED_STALE_MS = 150000;
+static constexpr uint32_t INCIDENT_SAMPLE_MS = 1000;
+// A changed incident goes out this soon instead of after the normal check-in interval.
+static constexpr uint32_t INCIDENT_CHECK_IN_MS = 3000;
 
 namespace {
 class Locked {
@@ -77,6 +80,7 @@ void OpenQuattCloud::setup() {
     return;
   }
   storage_[0].error = "none";
+  reset_incidents_();
   load_record_();
   if (pause_ != nullptr) {
     pause_->add_on_state_callback([this](bool paused) {
@@ -188,6 +192,7 @@ OpenQuattCloud::PairResult OpenQuattCloud::request_pair_code(bool fresh, char* c
 void OpenQuattCloud::loop() {
   if (!storage_) return;
   update_ota_hold_();
+  sample_incidents_();
   if (connected_ && millis() - last_check_in_ok_ms_ >= CONNECTED_STALE_MS) set_connected_(false);
   if (phase_.load(std::memory_order_acquire) == Phase::READY) handle_result_();
   if (phase_.load(std::memory_order_acquire) == Phase::IDLE) dispatch_();
@@ -247,13 +252,32 @@ void OpenQuattCloud::build_check_in_() {
   policy::StateSnapshot snapshot;
   const bool has_state = static_cast<bool>(state_provider_);
   if (has_state) snapshot = state_provider_();
+  // Incident changes go oldest first, a few per check-in; the list of current incidents comes last.
+  const auto& queue = state.incident_queue;
+  const size_t change_count = std::min<size_t>(queue.count, policy::kIncidentChangesPerCheckIn);
+  const bool list_known = incidents_known_ && state.incidents.complete;
+  const policy::IncidentReport incidents{queue.items, change_count, list_known ? &state.incidents : nullptr};
+  if (list_known) snapshot.incidents_active = state.incidents.count;
+  incident_sent_through_ = change_count > 0 ? queue.items[change_count - 1].sequence : 0;
   policy::Buffer body(state.body, sizeof(state.body));
   if (policy::build_check_in_body(body, firmware_version_, has_state ? &snapshot : nullptr, ts, answers, answer_count,
-                                  history))
+                                  history, &incidents))
     return;
   ESP_LOGW(TAG, "Check-in too large; sending it without the status");
   policy::Buffer smaller(state.body, sizeof(state.body));
-  if (policy::build_check_in_body(smaller, firmware_version_, nullptr, ts, answers, answer_count, history)) return;
+  if (policy::build_check_in_body(smaller, firmware_version_, nullptr, ts, answers, answer_count, history, &incidents))
+    return;
+  // The list goes with every check-in, so it is the cheapest part to leave out next.
+  const policy::IncidentReport changes_only{queue.items, change_count, nullptr};
+  policy::Buffer without_list(state.body, sizeof(state.body));
+  if (policy::build_check_in_body(without_list, firmware_version_, nullptr, ts, answers, answer_count, history,
+                                  &changes_only))
+    return;
+  policy::Buffer without_history(state.body, sizeof(state.body));
+  if (policy::build_check_in_body(without_history, firmware_version_, nullptr, ts, answers, answer_count, nullptr,
+                                  &incidents))
+    return;
+  incident_sent_through_ = 0;
   policy::Buffer minimal(state.body, sizeof(state.body));
   policy::build_check_in_body(minimal, firmware_version_, nullptr, ts, answers, answer_count, nullptr);
 }
@@ -268,6 +292,40 @@ bool OpenQuattCloud::build_history_(bool week, int64_t now) {
   }
   policy::finish_history(history);
   return true;
+}
+
+// Compares the current incidents once a second while the controller has a registration. The first
+// sample only sets the baseline: the list in every check-in reports what is current.
+void OpenQuattCloud::sample_incidents_() {
+  if (!incidents_provider_ || !record_loaded_) return;
+  const uint32_t now = millis();
+  if (now - incidents_sampled_ms_ < INCIDENT_SAMPLE_MS) return;
+  incidents_sampled_ms_ = now;
+  auto& state = storage_[0];
+  policy::clear_incidents(state.incidents_next);
+  if (!incidents_provider_(state.incidents_next)) return;
+  if (incidents_known_) {
+    const int64_t ts = clock_valid_() ? static_cast<int64_t>(clock_->now().timestamp) : 0;
+    const size_t queued =
+        policy::queue_incident_changes(state.incidents, state.incidents_next, ts, state.incident_queue);
+    // Report a change soon rather than after the normal interval. Only once check-ins reach the cloud:
+    // the spread of the first check-in after boot and the backoff after a failure stay.
+    if (queued > 0 && connected_ && check_in_scheduled_ && check_in_failures_ == 0 &&
+        check_in_delay_ms_ > now - check_in_from_ms_ + INCIDENT_CHECK_IN_MS) {
+      schedule_check_in_(INCIDENT_CHECK_IN_MS);
+    }
+  }
+  state.incidents = state.incidents_next;
+  incidents_known_ = true;
+}
+
+void OpenQuattCloud::reset_incidents_() {
+  auto& state = storage_[0];
+  policy::clear_incidents(state.incidents);
+  policy::clear_incidents(state.incidents_next);
+  state.incident_queue.count = 0;
+  incidents_known_ = false;
+  incident_sent_through_ = 0;
 }
 
 void OpenQuattCloud::drop_answered_() {
@@ -549,6 +607,7 @@ void OpenQuattCloud::handle_result_() {
         record_loaded_ = false;
         check_in_scheduled_ = false;
         request_count_ = 0;
+        reset_incidents_();
         set_connected_(false);
         // Removed here even when the cloud could not be reached; the app can still unpair it.
         set_state_(State::OFF, state.remote_removed ? "none" : "cloud_unreachable");
@@ -577,8 +636,11 @@ void OpenQuattCloud::handle_check_in_result_() {
   }
   if (!state.result_ok) {
     // A rejected check-in must not keep carrying the same answers forever: drop the ones it sent.
-    if (state.http_status >= 400 && state.http_status < 500 && state.http_status != 401 && state.http_status != 429)
+    if (state.http_status >= 400 && state.http_status < 500 && state.http_status != 401 && state.http_status != 429) {
       drop_answered_();
+      policy::drop_incident_changes(state.incident_queue, incident_sent_through_);
+    }
+    incident_sent_through_ = 0;
     if (check_in_failures_ < 16) ++check_in_failures_;
     uint32_t delay = RETRY_MIN_MS << std::min<uint8_t>(check_in_failures_ - 1U, 6U);
     if (delay > RETRY_MAX_MS || state.http_status == 401) delay = RETRY_MAX_MS;
@@ -596,11 +658,15 @@ void OpenQuattCloud::handle_check_in_result_() {
     ESP_LOGI(TAG, "Stored the new cloud secret");
   }
   drop_answered_();
+  policy::drop_incident_changes(state.incident_queue, incident_sent_through_);
+  incident_sent_through_ = 0;
   for (uint8_t index = 0; index < state.reply.request_count && request_count_ < policy::kMaxAnswers; ++index) {
     requests_[request_count_++] = state.reply.requests[index];
   }
-  // Answers go out right away; the cloud waits for a history for 15 s.
-  schedule_check_in_(request_count_ > 0 ? 0U : static_cast<uint32_t>(state.reply.next_check_in_s) * 1000U);
+  // Answers go out right away (the cloud waits for a history for 15 s); incident changes soon.
+  uint32_t next_ms = static_cast<uint32_t>(state.reply.next_check_in_s) * 1000U;
+  if (state.incident_queue.count > 0) next_ms = std::min(next_ms, INCIDENT_CHECK_IN_MS);
+  schedule_check_in_(request_count_ > 0 ? 0U : next_ms);
   set_connected_(true);
   set_state_(State::REGISTERED, "none");
 }

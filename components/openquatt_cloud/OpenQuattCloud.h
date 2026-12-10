@@ -63,6 +63,10 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   void set_history_provider(std::function<bool(policy::HistorySnapshot&)> value) {
     history_provider_ = std::move(value);
   }
+  // Fills the current incidents; false while they are unknown. Main loop, once a second.
+  void set_incidents_provider(std::function<bool(policy::IncidentList&)> value) {
+    incidents_provider_ = std::move(value);
+  }
 
   void setup() override;
   void loop() override;
@@ -95,18 +99,21 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   enum class Job : uint8_t { REGISTER, PAIR_CODE, UNREGISTER, CHECK_IN };
 
   struct Storage {
-    policy::Record active;              // Main loop only.
-    policy::Record job_record;          // Worker-owned while REQUESTED; wiped afterwards.
-    policy::Registration registration;  // Worker scratch.
-    char job_code[12];                  // Worker result: a pairing code.
-    char request[kRequestMax];          // Worker scratch; may hold credentials, wiped after use.
-    char response[kResponseMax];        // Worker scratch; may hold the secret, wiped after use.
-    char tls_chunk[512];                // Worker scratch.
-    char status_json[kStatusJsonMax];   // HTTPD scratch under the HTTP lease.
-    char body[kBodyMax];                // CHECK_IN: written by the main loop before the job.
-    policy::HistorySnapshot history;    // Main-loop scratch for a history answer.
-    policy::CheckInReply reply;         // CHECK_IN result; the worker wipes a new secret itself.
-    policy::Record rotated;             // Worker scratch for a new secret; wiped after use.
+    policy::Record active;                 // Main loop only.
+    policy::Record job_record;             // Worker-owned while REQUESTED; wiped afterwards.
+    policy::Registration registration;     // Worker scratch.
+    char job_code[12];                     // Worker result: a pairing code.
+    char request[kRequestMax];             // Worker scratch; may hold credentials, wiped after use.
+    char response[kResponseMax];           // Worker scratch; may hold the secret, wiped after use.
+    char tls_chunk[512];                   // Worker scratch.
+    char status_json[kStatusJsonMax];      // HTTPD scratch under the HTTP lease.
+    char body[kBodyMax];                   // CHECK_IN: written by the main loop before the job.
+    policy::HistorySnapshot history;       // Main-loop scratch for a history answer.
+    policy::CheckInReply reply;            // CHECK_IN result; the worker wipes a new secret itself.
+    policy::Record rotated;                // Worker scratch for a new secret; wiped after use.
+    policy::IncidentList incidents;        // Main loop: the current incidents at the last sample.
+    policy::IncidentList incidents_next;   // Main-loop scratch for a new sample.
+    policy::IncidentQueue incident_queue;  // Main loop: changes waiting for a check-in.
     Job job;
     bool result_ok;
     const char* error;
@@ -157,6 +164,8 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   void build_check_in_();
   bool build_history_(bool week, int64_t now);
   void drop_answered_();
+  void sample_incidents_();
+  void reset_incidents_();
   void set_connected_(bool connected);
   static bool acquire_https_slot_();
   static void release_https_slot_();
@@ -196,6 +205,7 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   const char* hardware_profile_{"unknown"};
   std::function<policy::StateSnapshot()> state_provider_;
   std::function<bool(policy::HistorySnapshot&)> history_provider_;
+  std::function<bool(policy::IncidentList&)> incidents_provider_;
 
   StaticSemaphore_t lock_storage_{};
   SemaphoreHandle_t lock_{nullptr};
@@ -235,6 +245,11 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   policy::ReplyRequest requests_[policy::kMaxAnswers]{};
   uint8_t request_count_{0};
   uint8_t answered_mask_{0};
+  // Incidents: `incidents` holds a sample once known; the check-in in flight carries the queued
+  // changes up to incident_sent_through_ (0: none).
+  bool incidents_known_{false};
+  uint32_t incidents_sampled_ms_{0};
+  uint32_t incident_sent_through_{0};
   uint32_t worker_stack_min_{0};
   uint32_t worker_largest_low_{0};
 };

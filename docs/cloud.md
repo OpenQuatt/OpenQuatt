@@ -7,7 +7,7 @@ De regeling blijft op de controller. Valt de cloud of je internet weg, dan merkt
 OpenQuatt Cloud wordt gehost en gesponsord door [Ploi Cloud](https://ploi.cloud).
 
 > [!NOTE]
-> OpenQuatt Cloud is in ontwikkeling. Status en historie werken; meldingen volgen. De OpenQuatt-app staat nog niet in de App Store of Play Store, het webpaneel op cloud.openquatt.nl wel al te gebruiken.
+> OpenQuatt Cloud is in ontwikkeling. Status, historie en meldingen werken. De OpenQuatt-app staat nog niet in de App Store of Play Store, het webpaneel op cloud.openquatt.nl wel al te gebruiken.
 
 ## Wat je nodig hebt
 
@@ -37,6 +37,7 @@ Koppel je met een geldige code, dan gaat de controller naar het account van wie 
 
 - **Status**: modus, vermogen, temperaturen, flow, COP en per warmtepomp of hij draait of ontdooit. De status ververst elke 30 seconden, en elke 5 seconden zolang iemand de app of het webpaneel open heeft.
 - **Energie**: per uur voor de laatste 24 uur en per dag voor de laatste week, met warmte, stroom en COP. De cloud vraagt dit op het moment zelf op bij je controller.
+- **Meldingen**: dezelfde actuele meldingen als in de [web-app](web-app.md#hoofdschermen), bij een Duo met de warmtepomp erbij, en opgeloste meldingen van de afgelopen 90 dagen. Bij een kritieke melding stuurt de app een pushmelding, hooguit één per melding per 10 minuten.
 - **Online of offline**: hoort de cloud 2 minuten niets van de controller, dan staat de woning op offline.
 
 Heb je meer woningen met elk een eigen controller, dan wissel je linksboven in de app of rechtsboven op het webpaneel.
@@ -47,6 +48,7 @@ Heb je meer woningen met elk een eigen controller, dan wissel je linksboven in d
 |---|---|
 | Bij aanzetten | De firmwareversie en het hardwareprofiel. |
 | Elke 30 seconden (elke 5 seconden als iemand kijkt) | De status: modus, kamertemperatuur en setpoint, buiten-, aanvoer- en retourtemperatuur, flow, elektrisch en thermisch vermogen, COP, of de cv-ketel en de stille modus aan staan, en per warmtepomp of hij draait, de compressorfrequentie, ontdooien en het vermogen. |
+| Bij elke check-in | Welke meldingen actief zijn, en welke er sinds de vorige check-in begonnen of verdwenen: de code, de ernst en de warmtepomp. Een nieuwe melding gaat binnen een paar seconden mee. |
 | Alleen als je erom vraagt | De energiehistorie van de dag of de week. De cloud geeft die door aan de app en houdt hem hooguit een minuut vast. |
 
 Je instellingen, je wifigegevens, je tarieven en de logboeken van de controller gaan niet naar de cloud.
