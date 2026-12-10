@@ -706,6 +706,7 @@ for (const [key, previous, selected] of [
   ["hpOperationMode", "HP1 only", "HP2 only"],
   ["electricityTariffSource", "Fixed", "Dynamic"],
   ["gasTariffSource", "Dynamic", "Off"],
+  ["electricityFixedPlan", "Single rate", "Dual rate NL"],
 ]) {
   test(`${key}: HTTP 200 without the requested controller state is not success`, async (t) => {
     const requests = mockSupplySelection(t, key, previous, () => ({

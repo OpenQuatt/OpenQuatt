@@ -1,6 +1,6 @@
 #include <ctime>
 #include <sys/time.h>
-#include "EnergyHistoryCosts.h"
+#include "FixedElectricityTariff.h"
 
 #include <array>
 #include <bitset>
@@ -256,8 +256,22 @@ class OpenQuattEnergyHistory {
 
   struct Forecast {
     costs::TariffPeriod period{};
-    bool active() const { return period.ends_at != 0; }
-    const costs::TariffSchedule* schedule(costs::energyzero::Carrier, uint32_t, costs::TariffSchedule& out) const {
+    bool electricity_enabled{true}, gas_enabled{true};
+    int32_t electricity_fee{costs::NO_PRICE}, gas_fee{costs::NO_PRICE};
+    bool active() const { return period.ends_at != 0 && (electricity_enabled || gas_enabled); }
+    bool config_changed(bool electricity, bool gas, int32_t new_electricity_fee, int32_t new_gas_fee) const {
+      return electricity != electricity_enabled || gas != gas_enabled || new_electricity_fee != electricity_fee ||
+             new_gas_fee != gas_fee;
+    }
+    void configure(bool electricity, bool gas, int32_t new_electricity_fee, int32_t new_gas_fee) {
+      electricity_enabled = electricity;
+      gas_enabled = gas;
+      electricity_fee = new_electricity_fee;
+      gas_fee = new_gas_fee;
+    }
+    const costs::TariffSchedule* schedule(costs::energyzero::Carrier carrier, uint32_t,
+                                          costs::TariffSchedule& out) const {
+      if (carrier == costs::energyzero::Carrier::ELECTRICITY ? !electricity_enabled : !gas_enabled) return nullptr;
       out = {&period, 1};
       return &out;
     }
@@ -331,6 +345,7 @@ class OpenQuattEnergyHistory {
   EnergyHistoryValues current_values_{};
   EnergyHistoryValues checkpoint_offset_{};
   costs::Meter cost_meter_{};
+  costs::FixedElectricityTariff fixed_electricity_{};
   costs::DayCosts current_costs_{};
   uint32_t checkpoint_offset_date_{0};
   bool current_costs_tracked_{false}, restore_costs_pending_{false}, track_costs_{false};
@@ -1077,6 +1092,77 @@ int main() {
     h.capture(14, 0, 0.020f);
     assert(h.current_costs_.electricity_pico == 2000000000LL && h.current_costs_.unpriced_electricity == 10000);
     assert(h.hour(day, 0).booking.flags & costs::ELECTRICITY_GAP);
+  }
+  // A fixed dual electricity plan remains active alongside dynamic gas.
+  {
+    setenv("TZ", "UTC", 1);
+    tzset();
+    OpenQuattEnergyHistory h;
+    h.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    const uint32_t boundary = 1794614400U + 7 * 3600U;
+    h.clock.sample = Clock::Time::from_epoch_local(boundary - 10);
+    h.state.dynamic_tariffs.period = {boundary - 100, boundary + 100, 1200000};
+    h.state.dynamic_tariffs.electricity_enabled = false;
+    h.fixed_electricity_.configure({300000, 200000, costs::FixedElectricityPlan::DUAL_DAILY, 23, 7},
+                                   monotonic_ms - costs::MAX_SAMPLE_MS);
+    h.cost_meter_.configure(millis(), costs::NO_PRICE, costs::NO_PRICE, costs::Auxiliary::NONE);
+    h.wall_override_ms = (boundary - 10ULL) * 1000;
+    h.capture(14, 6, 0);
+    monotonic_ms += 20000;
+    h.wall_override_ms += 20000;
+    h.capture(14, 7, 0.010f);
+    assert(h.hour(day, 6).booking.electricity == 1000000000LL);
+    assert(h.hour(day, 7).booking.electricity == 1500000000LL);
+    assert(h.current_costs_.electricity_pico == 2500000000LL);
+  }
+  // Settling a source change must not take a second, zero-length sample
+  // under the new source. Keep real coverage gaps, but don't create one here.
+  for (const bool was_dynamic : {false, true}) {
+    OpenQuattEnergyHistory h;
+    h.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    constexpr uint32_t epoch = 1794614400U + 17 * 3600U;
+    const auto set_rates = [&](bool dynamic) {
+      const bool already_settled = h.set_dynamic_cost_rates(dynamic, false, 0.0, NAN);
+      h.set_cost_rates(dynamic ? NAN : 0.30, NAN, costs::Auxiliary::NONE,
+                       dynamic ? costs::FixedElectricityPlan::SINGLE : costs::FixedElectricityPlan::DUAL_DAILY, 0.20,
+                       23, 7, already_settled);
+    };
+    h.state.dynamic_tariffs.configure(was_dynamic, false, 0, costs::NO_PRICE);
+    h.state.dynamic_tariffs.period = {epoch - 60U, epoch + 60U, 250000};
+    if (!was_dynamic) {
+      h.fixed_electricity_.configure({300000, 200000, costs::FixedElectricityPlan::DUAL_DAILY, 23, 7},
+                                     millis() - costs::MAX_SAMPLE_MS);
+    }
+    h.wall_override_ms = 1000ULL * (epoch - 10U);
+    h.capture(14, 16, 0);
+    monotonic_ms += 20000;
+    h.wall_override_ms += 20000;
+    h.capture(14, 17, 0);
+    monotonic_ms += 10000;
+    h.wall_override_ms += 10000;
+    h.sensor_states[0].publish(0.010f);
+    h.sensor_states[1].publish(0.010f);
+    const auto expected = was_dynamic ? 2500000000LL : 3000000000LL;
+    set_rates(!was_dynamic);
+    assert(h.current_costs_.electricity_pico == expected);
+    assert(h.current_costs_.unpriced_electricity == 0);
+    assert(!(h.current_costs_.flags & costs::ELECTRICITY_GAP));
+    const auto hour = h.hour(day, 17).booking;
+    assert(hour.electricity == expected && !(hour.flags & costs::ELECTRICITY_GAP));
+    monotonic_ms += 20000;
+    h.wall_override_ms += 20000;
+    h.capture(14, 17, 0.020f);
+    assert(h.current_costs_.electricity_pico == 5500000000LL);
+    assert(!(h.hour(day, 17).booking.flags & costs::ELECTRICITY_GAP));
+    // A genuinely unpriced interval must still appear in the coverage.
+    monotonic_ms += 45000;
+    h.wall_override_ms += 45000;
+    h.capture(14, 17, 0.030f);
+    assert(h.current_costs_.electricity_pico == 5500000000LL);
+    assert(h.current_costs_.unpriced_electricity == 10000);
+    assert(h.hour(day, 17).booking.flags & costs::ELECTRICITY_GAP);
   }
   // Europe/Amsterdam changes offset at 01:00 UTC. Run the same 10 Wh
   // interval through the actual capture/queue path on both transitions.

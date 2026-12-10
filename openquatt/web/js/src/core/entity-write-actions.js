@@ -1,4 +1,4 @@
-import { isTariffSourceField } from "./tariff-source.js";
+import { isTariffSelectionField } from "./tariff-source.js";
 import { commitWeatherLocation } from "../features/weather.js";
 import { invalidateWeatherForecast, refreshWeatherForecast } from "../features/weather-forecast.js";
 import { requestConfirmation } from "./confirmation.js";
@@ -232,12 +232,12 @@ export async function commitSelect(key, option) {
   const previousEntity = state.entities[key] ? { ...state.entities[key] } : null;
   const verifyControlModeOverride = key === "controlModeOverride";
   const previousUnconfirmedOverride = state.unconfirmedControlModeOverride;
-  const tariffSource = isTariffSourceField(key);
+  const tariffSelection = isTariffSelectionField(key);
   const controlRoot = state.root?.getRootNode?.() ?? globalThis.document;
-  const restoreTariffFocus = tariffSource && controlRoot?.activeElement?.dataset?.oqField === key;
+  const restoreTariffFocus = tariffSelection && controlRoot?.activeElement?.dataset?.oqField === key;
   const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
     || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode"
-    || tariffSource;
+    || tariffSelection;
   const verify = verifySelection || verifyControlModeOverride;
   if (verifyControlModeOverride && state.controlModeOverrideBusy) return false;
   if (verifySelection && (state.busyAction || (state.savingFrequencyRange && /ExcludeScope$/.test(key)))) return false;
