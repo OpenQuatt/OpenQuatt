@@ -1,3 +1,4 @@
+import { isTariffSelectionField } from "./tariff-source.js";
 import { commitWeatherLocation } from "../features/weather.js";
 import { invalidateWeatherForecast, refreshWeatherForecast } from "../features/weather-forecast.js";
 import { requestConfirmation } from "./confirmation.js";
@@ -231,8 +232,12 @@ export async function commitSelect(key, option) {
   const previousEntity = state.entities[key] ? { ...state.entities[key] } : null;
   const verifyControlModeOverride = key === "controlModeOverride";
   const previousUnconfirmedOverride = state.unconfirmedControlModeOverride;
+  const tariffSelection = isTariffSelectionField(key);
+  const controlRoot = state.root?.getRootNode?.() ?? globalThis.document;
+  const restoreTariffFocus = tariffSelection && controlRoot?.activeElement?.dataset?.oqField === key;
   const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
-    || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode";
+    || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode"
+    || tariffSelection;
   const verify = verifySelection || verifyControlModeOverride;
   if (verifyControlModeOverride && state.controlModeOverrideBusy) return false;
   if (verifySelection && (state.busyAction || (state.savingFrequencyRange && /ExcludeScope$/.test(key)))) return false;
@@ -327,6 +332,11 @@ export async function commitSelect(key, option) {
     if (verifyControlModeOverride) state.controlModeOverrideBusy = false;
     else if (!verify || ownsBusyAction(actionRevision, busyAction)) state.busyAction = "";
     render();
+    const active = controlRoot?.activeElement;
+    if (restoreTariffFocus && isCurrent() && state.appView === "settings" && state.settingsGroup === "tariffs"
+        && (!active || active === globalThis.document?.body)) {
+      state.root?.querySelector(`select[data-oq-field="${key}"]`)?.focus({ preventScroll: true });
+    }
   }
 }
 

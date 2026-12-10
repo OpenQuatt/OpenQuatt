@@ -1,3 +1,5 @@
+#include <cmath>
+#include <initializer_list>
 #include <assert.h>
 #include <math.h>
 #include <string.h>
@@ -222,12 +224,10 @@ void test_circulation_aggregate_uses_only_fresh_producers() {
   assert(selected_flow() == 525.0f);
   hp2.invalidate();
   assert(selected_flow() == 550.0f);
-  assert(update_postflow_ipwm_limit(kMaximumIpwm, selected_flow(), 400.0f) == kMaximumIpwm);
   hp2.observe(500.0f, now_ms - max_age_ms - 1U, true);
   assert(selected_flow() == 550.0f);
   controller.invalidate();
   assert(isnan(selected_flow()));
-  assert(update_postflow_ipwm_limit(kMaximumIpwm, selected_flow(), 400.0f) == kMinimumIpwm);
   hp2.observe(500.0f, now_ms - max_age_ms, true);
   assert(selected_flow() == 500.0f);
 }
@@ -279,14 +279,44 @@ void test_flow_mismatch_hold_is_rollover_safe() {
   assert(update_mismatch(state, inputs));
 }
 
-void test_postflow_recovery_keeps_strongest_pump_drive() {
-  constexpr float minimum_flow_lph = 400.0f;
-  int limit = update_postflow_ipwm_limit(kMaximumIpwm, minimum_flow_lph, minimum_flow_lph);
-  assert(limit == kMaximumIpwm);
-  limit = update_postflow_ipwm_limit(limit, 399.0f, minimum_flow_lph);
-  assert(limit == kMinimumIpwm);
-  assert(update_postflow_ipwm_limit(limit, 700.0f, minimum_flow_lph) == kMinimumIpwm);
-  assert(update_postflow_ipwm_limit(kMaximumIpwm, NAN, minimum_flow_lph) == kMinimumIpwm);
+void test_postflow_recovery() {
+  for (uint8_t pumps : {1, 2, 3}) {
+    PostflowSample sample{};
+    sample.route = 4;
+    sample.pumps = pumps;
+    PostflowRecovery recovery{};
+    auto update = [&](uint64_t oldest, uint64_t newest, float flow, int applied, bool automatic = true) {
+      sample.flow.observe(flow, oldest, std::isfinite(flow));
+      sample.newest_ms = newest;
+      sample.confirmed_pwm = applied;
+      recovery.applied = applied;
+      return recovery.update(sample, 400, automatic);
+    };
+    assert(recovery.update(sample, 400, false) == 50);
+    assert(update(1000, 2000, 610, 50) == 50);
+    assert(update(1000, 2000, 610, 50) == 50);  // same physical receipts
+    assert(update(2000, 3000, 610, 50) == 50);  // only one ODU advanced
+    assert(update(4000, 5000, 610, 50) == 0);
+    assert(update(6000, 6000, 399, 50) == 50);
+    assert(update(7000, 7000, 499, 50) == 50);
+    assert(update(8000, 8000, 500, 50) == 50);
+    assert(update(9000, 9000, 650, 50) == 50);           // unstable
+    assert(update(10000, 10000, 650, 50, false) == 50);  // manual cannot release
+    sample.invalid = true;
+    assert(update(11000, 11000, 650, 50) == 50);
+    sample = {};
+    recovery = {};
+    sample.route = 4;
+    sample.pumps = pumps;
+    assert(recovery.update(sample, 400) == 50);
+    assert(recovery.update(sample, 400) == 50);  // persistent measurement gap
+    sample.pumps = 0;                            // link or relay status unknown
+    assert(recovery.update(sample, 400, true) == 50);
+    sample.pumps = pumps;
+    sample.invalid = true;
+    recovery = {};
+    assert(recovery.update(sample, 400, true) == 50);
+  }
 }
 
 void test_execution_mode_labels_are_stable() {
@@ -313,7 +343,7 @@ int main() {
   test_normal_cooling_and_manual_flow_setpoint_selection();
   test_flow_mismatch_hold_hysteresis_and_pump_gate();
   test_flow_mismatch_hold_is_rollover_safe();
-  test_postflow_recovery_keeps_strongest_pump_drive();
+  test_postflow_recovery();
   test_execution_mode_labels_are_stable();
   return 0;
 }

@@ -13,7 +13,7 @@
 device_name: "openquatt"                              # Internal ESPHome device ID / hostname base.
 friendly_name: OpenQuatt                              # Display name in Home Assistant / UI.
 project_name: "openquatt.openquatt"                   # ESPHome project identifier shown in firmware metadata.
-project_version: "v0.63.0"                            # ESPHome project version shown in firmware metadata.
+project_version: "v0.64.0"                            # ESPHome project version shown in firmware metadata.
 release_channel: "main"                               # Firmware release channel shown in diagnostics (`main` or `dev`).
 oq_firmware_initial_check_delay_s: "300"              # Stable-network delay before the first automatic manifest check [s].
 oq_firmware_periodic_check_interval: "4h"              # Automatic manifest-check cadence after the initial boot window.
@@ -32,6 +32,7 @@ openquatt_root: "../../openquatt"                    # OpenQuatt package root re
 components_root: "../../components"                  # Custom component root relative to the active config file.
 oq_cpp_headers_dir: "${openquatt_root}/includes"     # Copy and include the grouped OpenQuatt C++ runtime headers.
 oq_component_psram_buffer_header: "${components_root}/openquatt_common/PsramBuffer.h" # Shared PSRAM-backed buffer helper for custom components.
+oq_component_backup_request_header: "${components_root}/openquatt_common/BackupRequestBody.h" # Bounded binary backup requests.
 oq_component_external_telemetry_transport_header: "${components_root}/openquatt_common/OpenQuattExternalTelemetryTransport.h" # Shared outbound-only telemetry transport interface.
 oq_component_odu_firmware_header: "${components_root}/openquatt_common/OpenQuattOduFirmware.h" # Shared ODU firmware version encoding.
 oq_component_flash_layout_header: "${components_root}/openquatt_common/OpenQuattFlashLayout.h" # Shared openquatt_data archive layout.

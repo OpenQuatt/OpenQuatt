@@ -46,6 +46,19 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 CORE.config_path = ROOT / "configs/heatpump_controller_q" / target
                 config = read_config({})
                 self.assertIsNotNone(config)
+                startup_actions = [
+                    action for trigger in config["esphome"]["on_boot"] if trigger["priority"] == -100
+                    for action in trigger["then"]
+                ]
+                self.assertTrue(any(
+                    str(action.get("text_sensor.template.publish", {}).get("id")) == "oq_project_version_text"
+                    for action in startup_actions
+                ))
+                self.assertEqual(sum(
+                    str(action.get("script.execute", {}).get("id")) == "oq_update_cost_rates"
+                    for action in startup_actions
+                ), 1, "The merged configuration must apply restored tariffs after component setup")
+                self.assertIn("openquatt_duo_build", config, "Q main.cpp needs its Xtensa literal pools nearby")
                 archive = config["openquatt_measurement_archive"]
                 self.assertEqual(str(archive["id"]), "oq_measurement_archive_store")
                 self.assertEqual(archive["enabled_switch"]["name"], "Measurement Archive enabled")
@@ -56,9 +69,27 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 self.assertEqual(str(weather["enabled_switch"]["id"]), "oq_weather_experiment_enabled")
                 self.assertEqual(weather["enabled_switch"]["restore_mode"], "DISABLED")
                 self.assertEqual(str(weather["pause_sensor"]), "oq_runtime_polling_paused")
+                self.assertEqual(str(config["openquatt_energy_history"]["tariff_pause_sensor"]),
+                                 str(weather["pause_sensor"]))
                 for key in ("temperature_30m", "temperature_1h", "temperature_3h"):
                     self.assertIn(key, weather)
                 selects = {str(item["id"]): item for item in config["select"]}
+                for tariff in ("oq_electricity_tariff_source", "oq_gas_tariff_source"):
+                    actions = selects[tariff]["on_value"][0]["then"]
+                    self.assertEqual([str(a["script.execute"]["id"]) for a in actions], ["oq_update_cost_rates"])
+                    self.assertEqual(selects[tariff]["options"], ["Off", "Fixed", "Dynamic"])
+                    self.assertTrue(selects[tariff]["restore_value"])
+                legacy = {str(item["id"]): item for item in config["switch"] if "id" in item}
+                for carrier in ("electricity", "gas"):
+                    for mode in ("fixed", "dynamic"):
+                        self.assertTrue(legacy[f"oq_{mode}_{carrier}_enabled"]["internal"])
+                scripts = {str(item["id"]): item for item in config["script"]}
+                fixed = str(scripts["oq_update_cost_rates"]["then"][0]["lambda"])
+                self.assertIn('id(oq_electricity_tariff_source).current_option() == "Fixed"', fixed)
+                self.assertIn('id(oq_gas_tariff_source).current_option() == "Fixed"', fixed)
+                self.assertIn('id(oq_electricity_tariff_source).current_option() == "Dynamic"', fixed)
+                self.assertIn('id(oq_gas_tariff_source).current_option() == "Dynamic"', fixed)
+                self.assertLess(fixed.index(".set_dynamic_cost_rates("), fixed.index(".set_cost_rates("))
                 self.assertEqual(selects["outside_temp_source"]["options"],
                                  ["Auto", "Outdoor unit", "HA input", "API input", "MQTT", "Open-Meteo"])
                 self.assertEqual(selects["outside_temp_source"]["initial_option"], "Auto")

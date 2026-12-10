@@ -288,10 +288,34 @@ sensor:
     accuracy_decimals: 0
     update_interval: 5s
     lambda: |-
-      return oq_boiler::estimate_boiler_heat_power(
-          id(oq_boiler_transport_active), id(${heatpump_outlet_temp_id}).state,
-          id(water_supply_temp_selected).state, id(flow_rate_selected).state,
-          ${oq_water_cp_j_per_kgk});
+      // Keep the existing energy sensor; only report separate cost-measurement quality.
+      const bool active = id(oq_boiler_transport_active);
+      const float outlet = id(${heatpump_outlet_temp_id}).state;
+      const float supply = id(water_supply_temp_selected).state;
+      const float flow = id(flow_rate_selected).state;
+      const auto now = oq_sources::monotonic_ms();
+      const uint32_t outlet_stamp = id(${secondary_hp_id}_water_out_temp_last_update_ms);
+      bool sample_valid = false;
+      #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
+      const auto& sources = oq_sensor_source::runtime();
+      bool zero_flow = false;
+      const auto flow_receipt = sources.system_flow_receipt(now, 30000U, zero_flow);
+      const auto supply_receipt = sources.system_supply_receipt();
+      const bool calorimetry = id(${secondary_hp_id}_is_online) && outlet_stamp != 0U &&
+          uint32_t(millis() - outlet_stamp) <= 30000U && supply_receipt.fresh(now, 30000U) &&
+          flow_receipt.fresh(now, 30000U) && std::isfinite(outlet) && std::isfinite(supply) &&
+          std::isfinite(flow) && flow > 0.0f && std::abs(supply - supply_receipt.value) < 0.1f &&
+          std::abs(flow - flow_receipt.value) < 1.0f;
+      sample_valid = calorimetry && (active || supply <= outlet);
+      #endif
+      #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+      if (!active && id(oq_boiler_connection).has_state() && id(oq_boiler_connection).current_option() == "OpenTherm") {
+        const auto off_since = oq_otb::telemetry_state.cv_off_since_ms(now);
+        sample_valid = off_since != 0U && now - off_since >= 5000U;
+      }
+      #endif
+      id(oq_energy_history_endpoint).set_cost_auxiliary_quality(sample_valid);
+      return oq_boiler::estimate_boiler_heat_power(active, outlet, supply, flow, ${oq_water_cp_j_per_kgk});
 
 text_sensor:
   - platform: template

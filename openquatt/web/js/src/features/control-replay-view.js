@@ -399,6 +399,14 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
     return { label: t(meta.labelKey), tone: meta.tone };
   }
 
+  // Frost protection is routine protection, not a problem: it keeps its severity but shows blue instead of orange.
+  function getControlWorkingItemSeverityMeta(item) {
+    const meta = getControlWorkingSeverityMeta(item?.severity);
+    return meta.tone === "limited" && (item?.reasonCode || item?.primaryReason) === "frost_protection"
+      ? { ...meta, tone: "frost" }
+      : meta;
+  }
+
   function createControlWorkingReasonMetas(definitions) {
     return Object.freeze(Object.fromEntries(definitions.map(([code, labelKey, summaryKey]) => [
       code,
@@ -2814,7 +2822,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
   }
 
   function renderControlWorkingNowCard(current) {
-    const status = getControlWorkingSeverityMeta(current.severity);
+    const status = getControlWorkingItemSeverityMeta(current);
     const heatPumpsOff = !current.hp1Running && !current.hp2Running;
     const blockingReasons = heatPumpsOff ? getControlWorkingBlockingReasons(current) : [];
     const blockingSection = blockingReasons.length > 0 ? `
@@ -2829,7 +2837,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
           <h2>${escapeHtml(current.title)}${renderControlWorkingModeBadge(current)}</h2>
           <p>${escapeHtml(current.copy)}</p>
           <div class="oq-working-pill-row">
-            ${renderControlWorkingPill(status.label, status.tone, "shield")}
+            ${renderControlWorkingPill(status.label, status.tone === "frost" ? "info" : status.tone, "shield")}
             ${renderControlWorkingPill(current.reasonLabel, "info", "target")}
             ${renderControlWorkingPill(current.sinceLabel, "context")}
           </div>
@@ -2860,7 +2868,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
   }
 
   function renderControlWorkingTimelineItem(item, selectedItem) {
-    const status = getControlWorkingSeverityMeta(item.severity);
+    const status = getControlWorkingItemSeverityMeta(item);
     const selected = selectedItem && selectedItem.id === item.id;
     const kindLabel = getControlWorkingKindLabel(item.kind);
     return `
@@ -2900,7 +2908,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
     }
     if (item.startSteps) return renderControlWorkingStartDetails(item);
     if (item.periodSteps) return renderControlWorkingPeriodDetails(item);
-    const status = getControlWorkingSeverityMeta(item.severity);
+    const status = getControlWorkingItemSeverityMeta(item);
     const reason = getControlWorkingReasonMeta(item.reasonCode);
     const optimizer = getControlWorkingOptimizerModel(item);
     const modeMetaLabel = getControlWorkingModeMetaLabel(item);
@@ -2993,7 +3001,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
             ? renderControlWorkingEmptyState(t("controlReplay.emptyLogLoading"), t("controlReplay.emptyLogLoadingCopy"))
             : renderControlWorkingEmptyState(t("controlReplay.emptyLogEmpty"), t("controlReplay.emptyLogEmptyCopy"))}
           ${visibleItems.length > limit ? `<p>${escapeHtml(t("controlReplay.timelineCount", { shown: timelineItems.length, total: visibleItems.length }))}</p>
-            <button class="oq-ghost-button" type="button" data-oq-action="more-control-replay-events">${t("controlReplay.timelineMore")}</button>` : ""}
+            <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="more-control-replay-events">${t("controlReplay.timelineMore")}</button>` : ""}
         </section>
         ${selectedItem ? renderControlWorkingDetails(selectedItem) : ""}
       </div>
@@ -3277,7 +3285,9 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
       }
       const protectionAlreadyMapped = eventType === "candidate_blocked" ||
         eventType === "flow_hold_start" ||
-        eventType === "flow_hold_clear";
+        eventType === "flow_hold_clear" ||
+        eventType === "frost_protection_start" ||
+        eventType === "frost_protection_clear";
       if (!protectionAlreadyMapped &&
           (item.severity === "limited" || item.severity === "attention" || eventType === "decision_blocked" || eventType === "decision_hold")) {
         addEventSegment("Bescherming", item, item.severity === "attention" ? "assist" : "limited", 0.7);
@@ -3286,10 +3296,10 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
         addEventSegment("Bescherming", item, "safe", 0.6);
       }
       if (eventType === "frost_protection_start") {
-        addEventSegment("Bescherming", item, "limited", 0.8);
+        addEventSegment("Bescherming", item, "frost", 0.8);
       } else if (eventType === "frost_protection_clear") {
         const durationMinutes = Math.max(1, getControlWorkingEventDurationChartMinutes(item.rawDecisionEvent));
-        addMinuteSegment("Bescherming", Math.max(0, range.start - durationMinutes), range.start, "limited", 0.8);
+        addMinuteSegment("Bescherming", Math.max(0, range.start - durationMinutes), range.start, "frost", 0.8);
       }
     });
     const openEndMinute = getControlWorkingOpenEndMinute();

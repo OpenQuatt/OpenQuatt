@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MQTT_CPP = (ROOT / "components/openquatt_mqtt_config/OpenQuattMqttConfig.cpp").read_text()
 MQTT_H = (ROOT / "components/openquatt_mqtt_config/OpenQuattMqttConfig.h").read_text()
 ENERGY_CPP = (ROOT / "components/openquatt_energy_history/OpenQuattEnergyHistory.cpp").read_text()
+ARCHIVE_CPP = (ROOT / "components/openquatt_measurement_archive/OpenQuattMeasurementArchiveEndpoint.cpp").read_text()
 HTTP_STATUS_HEADER = (ROOT / "components/openquatt_common/OpenQuattHttpStatus.h").read_text()
 # Execute the real helper with the IDF adapters below; only its includes are supplied by the fixture.
 HTTP_STATUS_HELPER = HTTP_STATUS_HEADER[HTTP_STATUS_HEADER.index("namespace esphome::openquatt_common {"):]
@@ -23,7 +24,9 @@ def section(text, start, end):
 HTTP_STUBS = r"""
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
+#include <charconv>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -32,6 +35,7 @@ HTTP_STUBS = r"""
 #include <iostream>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -44,6 +48,7 @@ constexpr esp_err_t ESP_ERR_INVALID_ARG=0x102;
 [[maybe_unused]] constexpr const char* HTTPD_200="200 OK";
 struct httpd_req_t {
   void* handle=this; std::string body,status="200 OK",type;
+  const char* uri=nullptr; size_t content_len=0;
   std::map<std::string,std::string> headers;
   int chunks=0; bool ended=false,closed=false,fail_send=false;
 };
@@ -80,7 +85,7 @@ struct AsyncWebServerRequest {
  static constexpr size_t URL_BUF_SIZE=513;
  std::string path;int verb=HTTP_GET,status=0;httpd_req_t raw;
  std::map<std::string,std::string> args,headers{{"Host","lab"}};
- explicit AsyncWebServerRequest(std::string p,int v=HTTP_GET):path(std::move(p)),verb(v){}
+ explicit AsyncWebServerRequest(std::string p,int v=HTTP_GET):path(std::move(p)),verb(v){raw.uri=path.c_str();}
  StringRef url_to(char* p){assert(path.size()<URL_BUF_SIZE);std::strcpy(p,path.c_str());return p;}
  int method()const{return verb;}
  std::string arg(const char* k){auto i=args.find(k);return i==args.end()?std::string():i->second;}
@@ -88,11 +93,13 @@ struct AsyncWebServerRequest {
  AsyncResponseStream* beginResponseStream(const char*){return new AsyncResponseStream;}
  void send(AsyncResponseStream* p){status=200;raw.status="200 OK";raw.body=p->body;raw.ended=true;delete p;}
  void send(int code,const char* =nullptr,const char* body=""){status=code;raw.status=upstream_wire_status(code);raw.body=body;raw.ended=true;}
+ void requestAuthentication(){send(401);}
  operator httpd_req_t*(){return &raw;}
 };
 struct AsyncWebHandler {
  virtual ~AsyncWebHandler()=default;
  virtual bool canHandle(AsyncWebServerRequest*)const=0;
+ virtual void handleBody(AsyncWebServerRequest*,uint8_t*,size_t,size_t,size_t){}
  virtual void handleRequest(AsyncWebServerRequest*)=0;
  };
 """ + HTTP_STATUS_HELPER + r"""
@@ -104,7 +111,8 @@ class HttpHandlerStackRuntimeTest(unittest.TestCase):
     def compile_run(self, source):
         with tempfile.TemporaryDirectory(prefix="oq-http-stack-") as directory:
             binary = Path(directory) / "fixture"
-            command = compiler_command("-x", "c++", "-", "-o", str(binary))
+            command = compiler_command("-I", str(ROOT / "components/openquatt_energy_history"),
+                                       "-x", "c++", "-", "-o", str(binary))
             compiled = run_process(command, input=source, capture_output=True, text=True,
                                    timeout=COMPILE_TIMEOUT_SECONDS)
             self.assertEqual(compiled.returncode, 0, compiled.stderr[-8000:])
@@ -205,30 +213,90 @@ int main(){
     def test_energy_private_scratch_bounds_failure_retry_and_routes(self):
         writer = section(ENERGY_CPP, "class ChunkedTextWriter {", "class OpenQuattEnergyHistoryRequestHandler")
         route = section(ENERGY_CPP, "class OpenQuattEnergyHistoryRequestHandler", "void OpenQuattEnergyHistory::setup()")
+        export = section(ENERGY_CPP, "void OpenQuattEnergyHistory::write_history_export(", "void OpenQuattEnergyHistory::write_history(")
         path_match = section(ENERGY_CPP, "static bool url_path_matches", "static bool read_query_value")
         origin = section(MQTT_CPP, "bool header_matches_host_", "const char* skip_spaces_")
         source = HTTP_STUBS + r"""
+#include "EnergyHistoryCosts.h"
+namespace costs = esphome::openquatt_energy_history::costs;
+struct HourStateLock {
+ explicit HourStateLock(void*) {}
+ explicit operator bool() const { return true; }
+};
 bool fail_alloc=false;int live_buffers=0;
 namespace esphome::openquatt_common {
  template<class T>class PsramBuffer{
   std::unique_ptr<T[]> data_;size_t size_=0;
   public:
   ~PsramBuffer(){if(data_)--live_buffers;}
-  bool allocate_external(size_t n){assert(n==192);if(fail_alloc)return false;data_.reset(new T[n]);size_=n;++live_buffers;return true;}
+  bool allocate_external(size_t n){assert(n==192||n==2048);if(fail_alloc)return false;data_.reset(new T[n]);size_=n;++live_buffers;return true;}
   explicit operator bool()const{return bool(data_);}
   T* data(){return data_.get();}size_t size()const{return size_;}
  };
 }
+constexpr size_t HOURLY_SLOT_COUNT=1;
+constexpr const char* TAG="energy";
+#define ESP_LOGW(tag,...) (void)(tag)
+enum class EnergyHistoryExportMode { BOTH };
+uint32_t read_query_date_key(httpd_req_t*,const char*){return 0;}
+EnergyHistoryExportMode read_export_mode(httpd_req_t*){return EnergyHistoryExportMode::BOTH;}
+const char* export_mode_id(EnergyHistoryExportMode){return "days_and_hours";}
+bool export_mode_includes_days(EnergyHistoryExportMode){return true;}
+bool export_mode_includes_hours(EnergyHistoryExportMode){return true;}
+struct Clock {Clock now(){return {};}std::string strftime(const char*){return {};}};
+struct EnergyHistoryValues {
+ uint32_t electrical_input_wh=0, boiler_heat_output_wh=0;
+ EnergyHistoryValues()=default;
+ EnergyHistoryValues(int v):electrical_input_wh(v){}
+};
+struct EnergyHistoryRecord {uint32_t sequence,date_key;EnergyHistoryValues values;};
+struct HourDay {costs::HourCostExtension costs{}; uint32_t crc32{}; uint32_t sequence=0,date_key=20261129,hour_mask=1;int hours[24]={1};};
+struct LiveHour {costs::HourBooking booking{}; bool valid=false;int values=0;uint32_t sequence=0,date_key=0;uint8_t hour=0;};
 class OpenQuattEnergyHistory {
  public:
- bool ready=true;int histories=0,exports=0,imports=0;
+ bool ready=true,has_current_day_=false,fail_day=false,fail_hour=false;
+ int histories=0,imports=0;
+ void* hour_state_mutex_=nullptr;
+ EnergyHistoryValues current_values_{};
+ costs::DayCosts current_costs_{};
+ bool current_costs_tracked_=false;
+ static uint32_t delta_wh_(uint32_t now,uint32_t before){return now>=before?now-before:0;}
+ bool read_cost_record_(const EnergyHistoryRecord&,costs::CostRecord*){return false;}
+ bool find_day_costs_(uint32_t,EnergyHistoryRecord*,costs::CostRecord*){return false;}
+ uint32_t active_date_key_=0,flash_slot_count_=0,next_sequence_=0,next_hour_sequence_=0;
+ uint32_t hour_flash_slot_count_=0,next_hour_flash_sequence_=0;
+ struct State {uint8_t export_date_bitmap[8]{};HourDay http_hour_record;} state;
+ State* state_(){return &state;}
+ Clock* clock_=nullptr;
+ bool time_is_valid_(){return false;}
+ bool record_has_values_(EnergyHistoryValues values){return values.electrical_input_wh!=0;}
+ bool date_key_in_range_(uint32_t,uint32_t,uint32_t){return true;}
+ bool date_bitmap_get_(uint8_t*,uint32_t){return false;}
+ void date_bitmap_set_(uint8_t*,uint32_t){}
+ bool read_record_(uint32_t slot,EnergyHistoryRecord* row){
+  if(fail_day&&slot==0)return false;*row={slot,20261129,slot!=1};return true;
+ }
+ bool record_valid_(const EnergyHistoryRecord& row){return record_has_values_(row.values);}
+ void clear_export_hour_marks_(){}
+ bool export_hour_marked_(uint32_t,uint8_t){return false;}
+ void mark_export_hour_(uint32_t,uint8_t){}
+ LiveHour copy_live_hour_record_(size_t){return {};}
+ bool read_http_hour_day_record_(uint32_t){return !fail_hour;}
+ bool hour_day_record_valid_(const HourDay&){return true;}
+ bool write_export_record_(class ChunkedTextWriter*,uint32_t,int16_t,const EnergyHistoryValues&,bool*,const costs::DayCosts* = nullptr,costs::StoredHour = {}) const;
  bool runtime_storage_ready(){return ready;}
  bool parse_import_csrf_token(const std::string& token,uint32_t* generation){*generation=1;return token=="valid";}
  void write_history(httpd_req_t*){++histories;}
- void write_history_export(httpd_req_t*){++exports;}
- std::string import_history_records(const std::string&,uint32_t generation){assert(generation==1);++imports;return "{}";}
+ void write_history_export(httpd_req_t*);
+ bool write_cost_line_(class ChunkedTextWriter&,uint32_t,uint32_t,const costs::DayCosts&) const;
+ std::string import_history_records(const std::string&,uint32_t generation,bool){assert(generation==1);++imports;return "{}";}
 };
-""" + origin + path_match + writer + route + r"""
+""" + origin + path_match + writer + route + export + r"""
+bool OpenQuattEnergyHistory::write_export_record_(ChunkedTextWriter* writer,uint32_t,int16_t,const EnergyHistoryValues&,bool* first,const costs::DayCosts*,costs::StoredHour) const {
+ const bool ok=writer->printf("%s{\"energy_hp_electric\":123456789}",*first?"":",");
+ *first=false;
+ return ok;
+}
 int main(){
  for(bool download:{false,true}){
   httpd_req_t r;{ChunkedTextWriter w(&r);fail_alloc=true;assert(!w.begin_response("text/plain",download));fail_alloc=false;}
@@ -239,18 +307,39 @@ int main(){
   httpd_req_t a,b;ChunkedTextWriter x(&a),y(&b);
   assert(x.begin_response("text/plain")&&y.begin_response("application/json",true));assert(live_buffers==2);
   assert(x.printf("%s",std::string(191,'a').c_str()));assert(a.body.size()==191);
-  assert(y.printf("%s","other"));assert(b.body=="other"&&b.headers.count("Content-Disposition"));
+  assert(y.printf("%s","other"));assert(b.body.empty()&&b.headers.count("Content-Disposition"));
   assert(!x.printf("%s",std::string(192,'b').c_str()));assert(a.body.size()==191&&a.closed&&!a.ended);
   assert(!x.printf("%s","after overflow")&&a.body.size()==191&&!a.ended);
-  b.fail_send=true;assert(!y.printf("%s","unsent"));assert(b.body=="other"&&b.closed&&!b.ended);
-  b.fail_send=false;assert(!y.printf("%s","after failure")&&b.body=="other"&&!b.ended);
+  b.fail_send=true;assert(!y.finish());assert(b.body.empty()&&b.closed&&!b.ended);
+  b.fail_send=false;assert(!y.printf("%s","after failure")&&b.body.empty()&&!b.ended);
+ }
+ {
+  httpd_req_t r;ChunkedTextWriter writer(&r);
+  assert(writer.begin_response("application/json",true));
+  std::string expected;
+  for(int row=0;row<1100;++row){
+    assert(writer.printf("%d,",row));expected+=std::to_string(row)+",";
+  }
+  assert(writer.finish()&&r.ended&&!r.closed&&r.body==expected&&r.chunks==3);
  }
  assert(live_buffers==0);
  OpenQuattEnergyHistory p;OpenQuattEnergyHistoryRequestHandler h(&p);
  for(const char* path:{"/energy/history","/energy/history?meta=1","/energy/history/export?mode=hours"}){
   AsyncWebServerRequest r(path);assert(h.canHandle(&r));h.handleRequest(&r);
+  if(std::strstr(path,"export"))assert(r.raw.ended&&r.raw.headers.count("Content-Disposition"));
  }
- assert(p.histories==2&&p.exports==1);
+ assert(p.histories==2);
+ p.flash_slot_count_=p.next_sequence_=128;
+ p.hour_flash_slot_count_=p.next_hour_flash_sequence_=1;
+ for(bool day:{true,false}){
+  p.fail_day=day;p.fail_hour=!day;
+  httpd_req_t failed;p.write_history_export(&failed);
+  assert(failed.chunks>0&&failed.closed&&!failed.ended);
+ }
+ p.fail_day=p.fail_hour=false;
+ httpd_req_t healthy;p.write_history_export(&healthy);
+ assert(healthy.ended&&!healthy.closed);
+ assert(healthy.body.find("\"hourly\":[")!=std::string::npos);
  AsyncWebServerRequest import("/energy/history/import",HTTP_POST);assert(h.canHandle(&import));
  h.handleRequest(&import);assert(import.raw.status=="409 Conflict"&&p.imports==0);
  import.args["csrf_token"]="valid";import.headers["Origin"]="http://foreign";
@@ -261,6 +350,202 @@ int main(){
  p.ready=false;AsyncWebServerRequest unavailable("/energy/history");h.handleRequest(&unavailable);
  assert(unavailable.raw.status=="503 Service Unavailable"&&p.histories==2);
  assert(unavailable.raw.body==R"({"ok":false,"error":"psram_unavailable"})");
+}
+"""
+        self.compile_run(source)
+
+    def test_archive_restore_binds_confirmed_packets_to_the_recovery_epoch(self):
+        route = section(ARCHIVE_CPP, "constexpr char kDownloadPath", "struct Export")
+        restore = section(ARCHIVE_CPP, "template <typename Row, typename Ring>", "}  // namespace esphome::openquatt_measurement_archive")
+        restore = restore.replace("std::unique_lock<std::mutex>", "std::unique_lock<ArchiveMutex>")
+        source = HTTP_STUBS + r"""
+#include <ctime>
+constexpr const char* HTTPD_400="400 Bad Request";
+constexpr uint32_t kDaySeconds=86400;
+uint32_t esp_random(){return 123;}
+namespace web_server_base {
+ struct Base {
+  uint32_t epoch=7; bool active=false;
+  uint32_t recovery_epoch()const{return epoch;}
+  bool is_recovery_active()const{return active;}
+ } server;
+ Base* global_web_server_base=&server;
+}
+namespace esphome::openquatt_common {
+ class BackupRequestBody {
+  uint8_t* bytes_=nullptr;
+  size_t received_=0;
+  public:
+  void append(uint8_t* bytes,size_t length,size_t index,size_t total,size_t limit,bool allowed){
+   assert(total<=limit);
+   if(index==0){bytes_=allowed?bytes:nullptr;received_=0;}
+   if(bytes_&&index==received_)received_+=length;
+  }
+  bool complete(size_t length)const{return bytes_&&received_==length;}
+  uint8_t* data()const{return bytes_;}
+  void reset(){bytes_=nullptr;received_=0;}
+ };
+}
+struct Auth {
+ bool request_is_authenticated(AsyncWebServerRequest*)const{return true;}
+ bool request_allows_write(AsyncWebServerRequest*,bool)const{return true;}
+};
+struct Row { uint32_t epoch; };
+using Measurement=Row;using Weather=Row;using SolarRadiation=Row;
+struct Context{uint8_t bytes[1024];};
+bool verified(const Row&){return true;}
+struct Ring {
+ enum class Result{STORED,EXISTING,FULL,IO_ERROR};
+ unsigned calls=0;
+ template<class Resolve> Result import_with_context(Row,Resolve,bool){++calls;return Result::STORED;}
+};
+using ImportResult=Ring::Result;
+constexpr uint32_t kUnregisteredContext=49;
+struct State {
+ struct {uint32_t revision()const{return 0;}uint32_t bind(const uint8_t*,uint16_t,int){return 1;}} contexts;
+ Ring measurements,weather,solar;
+ char restore_receipt[144]{};
+};
+struct ArchiveMutex {
+ unsigned call=0, busy_on=2, change_on=0;
+ uint32_t* epoch=nullptr;
+ std::atomic_bool* publication_pending=nullptr;
+ bool try_lock(){
+  ++call;
+  if(call==change_on)++*epoch;
+  // Model the main loop taking the index mutex to publish a pending status between rows.
+  return call!=busy_on && !(publication_pending && publication_pending->exchange(false));
+ }
+ void unlock(){}
+};
+struct MeasurementArchive {
+ Auth auth;
+ uint32_t write_epoch=19;
+ uint32_t archive_write_epoch()const{return write_epoch;}
+ ArchiveMutex index_mutex_{0,2,0,&write_epoch};
+ std::atomic_bool archive_preference_blocked_{false},restored_rows_{false},index_ready_{true};
+ State storage;
+ State* state_=&storage;
+ std::array<uint32_t, 4> download_args{};
+ unsigned backup_revision=1;
+ void invalidate_backup_snapshot_(){++backup_revision;}
+ int live_contexts_(){return 0;}
+ bool downloads_ready(){return true;}
+ Auth* web_auth(){return &auth;}
+ void backup_manifest(AsyncWebServerRequest&){}
+ void download(AsyncWebServerRequest&,const char*,bool backup,uint32_t from,uint32_t until,uint32_t snapshot){
+  download_args={backup,from,until,snapshot};
+ }
+ template<class T,class R> void restore_rows_(httpd_req_t*,const uint8_t*,size_t,uint16_t,uint32_t,uint32_t,uint32_t,R State::*);
+ void restore_backup(httpd_req_t*,const uint8_t*,size_t,uint32_t,uint32_t);
+};
+""" + route + restore + r"""
+void export_error(httpd_req_t* request,const char* status,const char* body){
+ httpd_resp_set_status(request,status);httpd_resp_send(request,body,-1);
+}
+int main(){
+ MeasurementArchive archive;DownloadHandler handler(archive);
+ assert(std::string_view(kArchiveChanged)==R"({"error":"archive_changed"})");
+ Row rows[]={{1700000000U},{1700000001U}};
+ auto submit=[&](Row* payload,size_t bytes,const char* expected_epoch,bool reset_after_body=false,
+                 const char* archive_epoch="19",bool wipe_after_body=false){
+  AsyncWebServerRequest r("/openquatt/measurement-archive/restore",HTTP_POST);
+  r.headers["Content-Type"]="application/octet-stream";
+  if(expected_epoch)r.headers["X-OpenQuatt-Recovery-Epoch"]=expected_epoch;
+  if(archive_epoch)r.headers["X-OpenQuatt-Archive-Write-Epoch"]=archive_epoch;
+  uint8_t packet[sizeof(rows)+4]{2,0,0,0};
+  std::memcpy(packet+4,payload,bytes);
+  r.raw.content_len=bytes+4;
+  handler.handleBody(&r,packet,bytes+4,0,bytes+4);
+  if(reset_after_body)++web_server_base::server.epoch;
+  if(wipe_after_body)++archive.write_epoch;
+  handler.handleRequest(&r);
+  return std::pair{r.raw.status,r.raw.body};
+ };
+ archive.state_=nullptr;
+ assert(submit(rows,sizeof(rows),nullptr).first=="503 Service Unavailable");
+ archive.state_=&archive.storage;
+ auto [busy,busy_receipt]=submit(rows,sizeof(rows),nullptr);
+ assert(busy=="503 Service Unavailable"&&archive.state_[0].measurements.calls==1&&archive.restored_rows_);
+ assert(archive.backup_revision==2);
+ assert(busy_receipt==R"({"ok":false,"written":1,"existing":0,"skipped":0,"recovery_epoch":7,"error":"archive_busy"})");
+ auto [ok,receipt]=submit(rows+1,sizeof(Row),"7");
+ assert(ok=="200 OK"&&archive.state_[0].measurements.calls==2);
+ assert(receipt==R"({"ok":true,"written":1,"existing":0,"skipped":0,"recovery_epoch":7})");
+ assert(submit(rows,sizeof(rows),"7",true).first=="403 Forbidden");
+ for(const char* token:{"7","8x","","-8","4294967296"})
+  assert(submit(rows,sizeof(rows),token).first=="403 Forbidden");
+ assert(archive.state_[0].measurements.calls==2);
+ assert(archive.backup_revision==3);
+ struct NoWipeMember {} fallback;
+ assert(restore_epoch_for(fallback,0)==123 && restore_epoch_for(archive,0)==19);
+ for(const char* token:{static_cast<const char*>(nullptr),"","18","19x","-19","4294967296"})
+  assert(submit(rows,sizeof(rows),nullptr,false,token).first=="409 Conflict");
+ assert(submit(rows,sizeof(rows),nullptr,false,"19",true).first=="409 Conflict");
+ assert(submit(rows,sizeof(rows),nullptr,false,"19").first=="409 Conflict");
+ assert(archive.state_[0].measurements.calls==2);
+ AsyncWebServerRequest chunks("/openquatt/measurement-archive/restore",HTTP_POST);
+ chunks.headers["Content-Type"]="application/octet-stream";
+ chunks.headers["X-OpenQuatt-Archive-Write-Epoch"]="20";
+ uint8_t packet[sizeof(rows)+4]{2,0,0,0};
+ std::memcpy(packet+4,rows,sizeof(rows));
+ constexpr size_t first_chunk=sizeof(Row)+4;
+ chunks.raw.content_len=sizeof(packet);
+ handler.handleBody(&chunks,packet,first_chunk,0,sizeof(packet));
+ ++archive.write_epoch;
+ handler.handleBody(&chunks,packet+first_chunk,sizeof(Row),first_chunk,sizeof(packet));
+ handler.handleRequest(&chunks);
+ assert(chunks.raw.status=="409 Conflict" && archive.state_[0].measurements.calls==2);
+ archive.index_ready_=false;
+ assert(submit(rows,sizeof(rows),nullptr,false,"21").first=="503 Service Unavailable");
+ assert(archive.state_[0].measurements.calls==2);
+ archive.index_ready_=true;
+ archive.archive_preference_blocked_=true;
+ auto [preference_busy,preference_receipt]=submit(rows,sizeof(rows),nullptr,false,"21");
+ assert(preference_busy=="503 Service Unavailable"&&archive.state_[0].measurements.calls==2);
+ assert(preference_receipt==R"({"ok":false,"written":0,"existing":0,"skipped":0,"recovery_epoch":8,"error":"storage_unavailable"})");
+ archive.archive_preference_blocked_=false;
+ archive.restored_rows_=false;
+ archive.index_mutex_.change_on=archive.index_mutex_.call+2;
+ auto [changed,changed_receipt]=submit(rows,sizeof(rows),nullptr,false,"21");
+ assert(changed=="409 Conflict" && changed_receipt==kArchiveChanged && archive.state_[0].measurements.calls==3);
+ assert(!archive.restored_rows_);
+ archive.write_epoch=0;
+ assert(submit(rows,sizeof(Row),nullptr,false,"22").first=="409 Conflict");
+ assert(submit(rows,sizeof(Row),nullptr,false,"0").first=="200 OK");
+ assert(archive.state_[0].measurements.calls==4);
+ archive.restored_rows_=false;
+ archive.index_mutex_.publication_pending=&archive.restored_rows_;
+ auto [batch,batch_receipt]=submit(rows,sizeof(rows),nullptr,false,"0");
+ assert(batch=="200 OK" && archive.state_[0].measurements.calls==6);
+ assert(batch_receipt==R"({"ok":true,"written":2,"existing":0,"skipped":0,"recovery_epoch":8})");
+ assert(archive.restored_rows_);
+ httpd_req_t maximum;
+ char json[144];
+ send_restore_receipt(&maximum,json,sizeof(json),"503 Service Unavailable","storage_unavailable",
+                      UINT32_MAX,UINT32_MAX,UINT32_MAX,UINT32_MAX);
+ assert(maximum.status=="503 Service Unavailable");
+ assert(maximum.body==R"({"ok":false,"written":4294967295,"existing":4294967295,"skipped":4294967295,"recovery_epoch":4294967295,"error":"storage_unavailable"})");
+ httpd_req_t too_small;
+ char tiny[12];
+ send_restore_receipt(&too_small,tiny,sizeof(tiny),HTTPD_200,nullptr,1,0,0,1);
+ assert(too_small.status=="500 Internal Server Error");
+ assert(too_small.body==R"({"error":"serialization_unavailable"})");
+ AsyncWebServerRequest day("/openquatt/measurement-archive/download");
+ day.args["backup"]="1";day.args["from_s"]="5";day.args["until_s"]="86400";day.args["snapshot"]="4294967295";
+ handler.handleRequest(&day);
+ assert((archive.download_args==std::array<uint32_t,4>{1,5,86400,UINT32_MAX}));
+ for(const char* limit:{"5","86401","+7","7x","4294967296"}){
+  day.args["until_s"]=limit;
+  handler.handleRequest(&day);
+  assert(day.raw.status=="400 Bad Request"&&day.raw.body==R"({"error":"invalid_backup_range"})");
+ }
+ day.args["until_s"]="86400";day.args["snapshot"]="4294967296";
+ handler.handleRequest(&day);
+ assert(day.raw.status=="400 Bad Request");
+ day.args["backup"]="0";
+ handler.handleRequest(&day);
+ assert((archive.download_args==std::array<uint32_t,4>{0,0,86400,0}));
 }
 """
         self.compile_run(source)

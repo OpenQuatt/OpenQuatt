@@ -1,0 +1,105 @@
+openquatt_energy_history:
+  tariff_pause_sensor: oq_runtime_polling_paused
+
+# Dynamic NL tariffs are opt-in per carrier. Fees are already inclusive of VAT.
+substitutions:
+  oq_fixed_electricity_selected: 'id(oq_electricity_tariff_source).current_option() == "Fixed"'
+  oq_fixed_gas_selected: 'id(oq_gas_tariff_source).current_option() == "Fixed"'
+  oq_set_dynamic_cost_rates: >-
+    id(oq_energy_history_endpoint).set_dynamic_cost_rates(
+    id(oq_electricity_tariff_source).current_option() == "Dynamic",
+    id(oq_gas_tariff_source).current_option() == "Dynamic",
+    id(oq_dynamic_electricity_fee).state, id(oq_dynamic_gas_fee).state)
+
+esphome:
+  # Match base/common.yaml's mapping so package merging appends the action.
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          if (!id(oq_tariff_sources_migrated)) {
+            const auto select_source = [](bool fixed, bool dynamic) {
+              return dynamic ? "Dynamic" : fixed ? "Fixed" : "Off";
+            };
+            id(oq_electricity_tariff_source).make_call().set_option(select_source(
+                id(oq_fixed_electricity_enabled).state, id(oq_dynamic_electricity_enabled).state)).perform();
+            id(oq_gas_tariff_source).make_call().set_option(select_source(
+                id(oq_fixed_gas_enabled).state, id(oq_dynamic_gas_enabled).state)).perform();
+            id(oq_tariff_sources_migrated) = true;
+          }
+      - script.execute: oq_update_cost_rates
+globals:
+  - id: oq_tariff_sources_migrated
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+number:
+  - platform: template
+    id: oq_dynamic_electricity_fee
+    name: Electricity purchase fee
+    optimistic: true
+    restore_value: true
+    initial_value: 0.03388
+    min_value: 0
+    max_value: 1
+    step: 0.000001
+    mode: box
+    unit_of_measurement: EUR/kWh
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_cost_rates
+  - platform: template
+    id: oq_dynamic_gas_fee
+    name: Gas purchase fee
+    optimistic: true
+    restore_value: true
+    initial_value: 0.088354
+    min_value: 0
+    max_value: 2
+    step: 0.000001
+    mode: box
+    unit_of_measurement: EUR/m³
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_cost_rates
+# Keep the old entities' preference keys readable for one-time OTA migration.
+switch:
+  - id: !extend oq_fixed_electricity_enabled
+    internal: true
+  - id: !extend oq_fixed_gas_enabled
+    internal: true
+  - platform: template
+    id: oq_dynamic_electricity_enabled
+    name: Use dynamic electricity tariff
+    internal: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+    entity_category: config
+  - platform: template
+    id: oq_dynamic_gas_enabled
+    name: Use dynamic gas tariff
+    internal: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+    entity_category: config
+select:
+  - platform: template
+    id: oq_electricity_tariff_source
+    name: Electricity tariff source
+    options: ["Off", "Fixed", "Dynamic"]
+    initial_option: "Off"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_cost_rates
+  - platform: template
+    id: oq_gas_tariff_source
+    name: Gas tariff source
+    options: ["Off", "Fixed", "Dynamic"]
+    initial_option: "Off"
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    on_value:
+      - script.execute: oq_update_cost_rates

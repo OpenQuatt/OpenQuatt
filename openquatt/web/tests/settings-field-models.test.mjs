@@ -704,6 +704,9 @@ for (const [key, previous, selected] of [
   ["waterSupplySource", "CIC", "Local"],
   ["localWaterSupplyTempSource", "DS18B20", "PT1000"],
   ["hpOperationMode", "HP1 only", "HP2 only"],
+  ["electricityTariffSource", "Fixed", "Dynamic"],
+  ["gasTariffSource", "Dynamic", "Off"],
+  ["electricityFixedPlan", "Single rate", "Dual rate NL"],
 ]) {
   test(`${key}: HTTP 200 without the requested controller state is not success`, async (t) => {
     const requests = mockSupplySelection(t, key, previous, () => ({
@@ -736,6 +739,22 @@ for (const [key, previous, selected] of [
     assert.equal(state.busyAction, "");
   });
 }
+
+test("both tariff selects remain busy until the controller confirms the first write", async (t) => {
+  let finish;
+  const readback = new Promise(resolve => { finish = resolve; });
+  const requests = mockSupplySelection(t, "electricityTariffSource", "Fixed", () => readback);
+  state.entities.gasTariffSource = { value: "Fixed" };
+  const writing = commitSelect("electricityTariffSource", "Dynamic");
+  assert.equal(getSettingsSelectModel("electricityTariffSource").busy, true);
+  assert.equal(getSettingsSelectModel("gasTariffSource").busy, true);
+  assert.equal(await commitSelect("gasTariffSource", "Off"), false);
+  assert.equal(state.entities.gasTariffSource.value, "Fixed");
+  finish({ ok: true, json: async () => ({ value: "Dynamic" }) });
+  assert.equal(await writing, true);
+  assert.equal(requests.filter(({ url }) => url.includes("/set?")).length, 1);
+  assert.equal(getSettingsSelectModel("gasTariffSource").busy, false);
+});
 
 test("an unavailable supply-source readback keeps the previous selection without success", async (t) => {
   mockSupplySelection(t, "waterSupplySource", "CIC", () => ({ ok: false, status: 503 }));
@@ -802,4 +821,19 @@ test("pending supply-source writes do not submit a second source selection", asy
   completeRead({ ok: true, json: async () => ({ value: "Local" }) });
   assert.equal(await pending, true);
   assert.equal(requests.filter(({ url }) => url.includes("/set?")).length, 1);
+});
+
+test("auxiliary heat source type belongs inside the installed heat source and localizes display only", () => {
+  const carrier = { value: "Electric", option: ["Not set", "Gas", "Electric"] };
+  state.entities = { auxHeatSourcePresent: { value: true }, costAuxiliarySource: carrier };
+  setLocale("nl");
+  const nl = renderSettingsGroupContent();
+  assert.equal((nl.match(/data-oq-field="costAuxiliarySource"/g) ?? []).length, 1);
+  assert.match(nl, /Aanvullende warmtebron(?:(?!<\/section>)[\s\S])*aria-label="Type warmtebron"/);
+  assert.match(nl, /<option value="Electric" selected>Elektrisch \(e-cv\)<\/option>/);
+  assert.match(nl, /<option value="Not set"[^>]*>Niet ingesteld<\/option>/);
+  setLocale("en");
+  assert.match(renderSettingsGroupContent(), /<option value="Electric" selected>Electric \(e-boiler\)<\/option>/);
+  state.entities.auxHeatSourcePresent.value = false;
+  assert.doesNotMatch(renderSettingsGroupContent(), /data-oq-field="costAuxiliarySource"/);
 });

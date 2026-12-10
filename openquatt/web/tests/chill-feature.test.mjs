@@ -24,6 +24,7 @@ const bundle = await build({
       export { normalizeAppView } from "../js/src/core/navigation.js";
       export { renderSettingsChillSection } from "../js/src/settings/chill.js";
       export { renderChillView } from "../js/src/views/chill.js";
+      export { getChillTrouble } from "../js/src/features/chill-trouble.js";
       export { setLocale } from "../js/src/i18n/index.js";
       export { getOverviewChillKeys, isChillNumberMetadataMissing } from "../js/src/core/entity-sync.js";
       export { commitSelect, commitSwitch } from "../js/src/core/entity-write-actions.js";
@@ -47,7 +48,7 @@ const bundle = await build({
 const {
   state, ENTITY_DEFS, CHILL_SLOT_CONFIGS, HP_PANEL_CONFIGS, getOverviewStatusModel, renderHeatPumpSummary, getOverviewChillKeys,
   isChillConfigured, isChillSupported,
-  renderAppNav, normalizeAppView, renderSettingsChillSection, renderChillView, setLocale,
+  renderAppNav, normalizeAppView, renderSettingsChillSection, renderChillView, getChillTrouble, setLocale,
   confirmChillPairing, getChillDiscovered, normalizeChillPairingCode, startChillPairing, updateChillPairingDraft,
   isChillNumberMetadataMissing, commitSelect, commitSwitch, handleViewAction,
   chillNeedsCommissioning, chooseChillCommissioningPath, finishChillCommissioning, restartChillCommissioning,
@@ -507,6 +508,106 @@ test("a Chill that looks hooked up the other way round says so beside its name a
   assert.match(markup, /Aansluiting<\/dt><dd>Inlaat en uitlaat lijken omgewisseld/);
   delete state.entities.chillHookupReversed1;
   assert.doesNotMatch(renderChillView(), /Aansluiting omgedraaid\?/);  // older firmware: nothing
+});
+
+test("a Chill in trouble says what is wrong, since when and what to do", () => {
+  const panel = CHILL_SLOT_CONFIGS[0];
+  const now = new Date(2026, 11, 7, 13, 28).getTime();
+  state.entities.chillSupportEnabled = on;
+  state.entities.chillFleetConfigured = num(1);
+  state.entities.chillEnabled1 = on;
+  state.entities.chillManualMode1 = text("verwarmen");
+  state.entities.chillCommand1 = text("heat");
+  state.entities.chillLinkState1 = text("connected");
+  state.entities.chillPeerId1 = text("a0b1c2d3e4f5");
+  state.entities.chillDiscovered = text('[{"id":"a0b1c2d3e4f5","name":"Chill d3e4f5","fw":"openchill-0.4.8","slot":1,"ip":"192.168.1.20"}]');
+  state.entities.chillFault1 = off;
+  state.entities.chillTelemetry1 = text('{"wi":28.9,"at":0}');
+  assert.equal(getChillTrouble(panel, now), null);
+  assert.doesNotMatch(renderChillView(), /oq-chill-trouble/);
+
+  // Frost protection: it clears by itself, so nothing to do yet; the card says since when.
+  state.entities.chillFault1 = on;
+  state.entities.chillTelemetry1 = text('{"wi":28.9,"at":4,"am":5}');
+  let trouble = getChillTrouble(panel, now);
+  assert.equal(trouble.kind, "frost_wait");
+  assert.equal(trouble.since, "13:23");
+  assert.deepEqual(trouble.steps, []);
+  let markup = renderChillView();
+  assert.match(markup, /data-oq-chill-trouble="frost_wait"/);
+  assert.match(markup, /<strong>Vorstbeveiliging bij verwarmen<\/strong><span class="oq-chill-trouble-since">sinds \d\d:\d\d<\/span>/);
+  assert.match(markup, /Je hoeft nu niets te doen\./);
+  assert.match(markup, /<a href="http:\/\/192\.168\.1\.20\/" target="_blank" rel="noopener noreferrer">Controllerpagina openen<\/a>/);
+  // Lasting long: the water side stays cold, so check the flow; a restart would start it cold.
+  state.entities.chillTelemetry1 = text('{"at":4,"am":20}');
+  trouble = getChillTrouble(panel, now);
+  assert.match(trouble.note, /^Dit duurt al langer dan 15 minuten: de waterkant warmt niet op\..*Haal de stroom er nu niet af/);
+  assert.match(trouble.steps.join(" "), /pompsnelheid .* hoger.*inlaat.*doorstroomtest/);
+  assert.doesNotMatch(trouble.steps.join(" "), /Haal 30 seconden de stroom/);
+
+  // Repeated frost protection: off until a fixed time, and how to prevent it.
+  state.entities.chillTelemetry1 = text('{"at":5,"am":12,"aw":18}');
+  trouble = getChillTrouble(panel, now);
+  assert.equal(trouble.kind, "frost_pause");
+  assert.match(trouble.body, /uit tot 13:46\.$/);
+  assert.match(trouble.steps.join(" "), /pompsnelheid .* hoger.*inlaat van de Chill op de aanvoer/);
+
+  state.entities.chillTelemetry1 = text('{"at":1,"am":0}');
+  assert.match(getChillTrouble(panel, now).steps[0], /kabel tussen de controller en de Chill \(B \/ A \/ G \/ 12V\)/);
+  state.entities.chillTelemetry1 = text('{"at":3}');
+  trouble = getChillTrouble(panel, now);
+  assert.equal(trouble.kind, "unit_locked");
+  assert.equal(trouble.since, "");
+  // The cause first, then the restart that unlocks the board.
+  assert.match(trouble.steps[0], /pompsnelheid/);
+  assert.match(trouble.steps.at(-1), /^Haal daarna 30 seconden de stroom van de Chill/);
+  state.entities.chillTelemetry1 = text('{"at":2,"am":3}');
+  assert.equal(getChillTrouble(panel, now).kind, "unit_fault");
+
+  // An older controller gives no reason: general steps and a nudge to update.
+  state.entities.chillTelemetry1 = text('{"wi":28.9}');
+  trouble = getChillTrouble(panel, now);
+  assert.equal(trouble.kind, "legacy");
+  assert.match(trouble.body, /Na een update van OpenChill staat de reden hier/);
+  state.entities.chillTelemetry1 = text('{"at":0}');
+  assert.equal(getChillTrouble(panel, now).kind, "unknown");
+  // A reason from newer controller firmware: OpenQuatt is the side to update.
+  state.entities.chillTelemetry1 = text('{"at":9,"am":4}');
+  trouble = getChillTrouble(panel, now);
+  assert.equal(trouble.kind, "other");
+  assert.match(trouble.body, /Werk OpenQuatt bij/);
+
+  // A unit asked to run that holds a protection is no fault, but still worth a line.
+  state.entities.chillFault1 = off;
+  state.entities.chillTelemetry1 = text('{"at":6,"am":2}');
+  trouble = getChillTrouble(panel, now);
+  assert.equal(trouble.kind, "unit_protection");
+  assert.equal(trouble.tone, "warn");
+  assert.match(renderChillView(), /oq-chill-trouble oq-chill-trouble--warn/);
+  assert.match(trouble.body, /te weinig water door de Chill/);
+  state.entities.chillTelemetry1 = text('{"at":6,"am":16}');
+  trouble = getChillTrouble(panel, now);
+  assert.match(trouble.steps[0], /doorstroomtest/);
+  assert.match(trouble.steps.at(-1), /^Helpt dat niet, haal dan 30 seconden de stroom/);
+  state.entities.chillCommand1 = text("off");
+  assert.equal(getChillTrouble(panel, now), null);
+
+  // A broken link comes first: nothing else the card shows is current then.
+  state.entities.chillFault1 = on;
+  state.entities.chillLinkState1 = text("waiting");
+  trouble = getChillTrouble(panel, now);
+  assert.equal(trouble.kind, "waiting");
+  assert.match(trouble.steps.join(" "), /stroom hebben.*wifi/);
+  state.entities.chillLinkState1 = text("auth_failed");
+  assert.match(getChillTrouble(panel, now).steps[0], /Koppel de Chill opnieuw onder Instellingen → Chill/);
+  state.entities.chillLinkState1 = text("unpaired");
+  assert.equal(getChillTrouble(panel, now), null);
+
+  setLocale("en");
+  state.entities.chillLinkState1 = text("connected");
+  state.entities.chillTelemetry1 = text('{"at":4,"am":5}');
+  assert.match(renderChillView(), /<strong>Frost protection while heating<\/strong>/);
+  setLocale("nl");
 });
 
 test("the Chill uses the heat pumps' schematic with its real readings, four-way valve and EEV", () => {

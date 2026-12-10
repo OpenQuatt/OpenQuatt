@@ -909,6 +909,13 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
             boilerConnectionFooter,
           ) : ""}
 
+          ${sourcePresent ? renderSettingsSelectField(
+            "costAuxiliarySource",
+            t("costs.auxiliary"),
+            t("costs.auxiliaryCopy"),
+            "oq-settings-field--compact",
+          ) : ""}
+
           ${sourcePresent ? renderSettingsFieldCard(
             "boilerRatedHeatPower",
             t("settingsInstallation.powerTitle"),

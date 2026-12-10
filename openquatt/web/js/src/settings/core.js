@@ -1,3 +1,5 @@
+import { refreshTariffChart } from "../core/electricity-tariff-forecast.js";
+import { patchTariffChart } from "./electricity-tariff-chart.js";
 import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
 import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { renderOqIcon, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "../core/config.js";
@@ -24,9 +26,18 @@ import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAc
 import { renderSettingsCounterServiceSection, renderSettingsServiceSection } from "./service.js";
 import { renderSettingsSilentSection } from "./silent.js";
 import { renderSettingsBackupSection, renderSettingsTrendSection } from "./storage.js";
+import { patchTariffSourceFields, renderSettingsTariffsSection } from "./tariffs.js";
 import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
+
+export function patchTariffSettings() {
+  if (state.appView === "settings" && state.settingsGroup === "tariffs") {
+    patchTariffSourceFields(state.root);
+    patchTariffChart();
+  }
+  void refreshTariffChart();
+}
 
 function renderLearningSettingsLink() {
   if (!hasEntity("houseLearningEnabled")) return "";
@@ -71,9 +82,14 @@ function syncFrequencyRangeControl(control) {
 
   export function renderSettingsGroupNav() {
     const activeGroup = SETTINGS_GROUP_IDS.has(state.settingsGroup) ? state.settingsGroup : SETTINGS_GROUPS[0].id;
+    // Installation, heating and cooling lead; the rest follows shortest label first, per locale.
+    // SETTINGS_GROUPS keeps its order because its first entry is the default group.
+    const leading = ["installation", "heating", "cooling"];
+    const rank = (group) => (leading.includes(group.id) ? leading.indexOf(group.id) : leading.length);
+    const groups = [...SETTINGS_GROUPS].sort((a, b) => rank(a) - rank(b) || t(a.labelKey).length - t(b.labelKey).length);
     return `
       <nav class="oq-settings-group-nav" aria-label="${escapeHtml(t("settingsGroups.navLabel"))}">
-        ${SETTINGS_GROUPS.map((group) => `
+        ${groups.map((group) => `
           <button
             class="oq-settings-group-button${group.id === activeGroup ? " is-active" : ""}"
             type="button"
@@ -105,6 +121,8 @@ function syncFrequencyRangeControl(control) {
           renderSettingsElectricalCurrentLimitSection(),
           renderSettingsOduRuntimeFrequencySection(),
         ]
+      : activeGroup === "tariffs"
+        ? [renderSettingsTariffsSection()]
       : activeGroup === "service"
         ? [
             renderSettingsInstallationMonitoringSection(),
@@ -143,6 +161,7 @@ function syncFrequencyRangeControl(control) {
   }
 
   export function patchSettingsDom() {
+    patchTariffSettings();
     if (!state.root || state.appView !== "settings") {
       return false;
     }

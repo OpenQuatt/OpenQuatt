@@ -68,6 +68,53 @@ struct Context {
   }
 };
 
+// Correct a rejected downstep or hold from a stand above 90 Hz. The curve has
+// already selected a lower target. Preserve guarded commands and prefer a
+// correction that moves only one compressor.
+template <typename CaptureModel>
+inline std::array<int, 2> correct_heating_downshift(const Context& frequency, const std::array<int, 2>& previous,
+                                                    const std::array<int, 2>& requested,
+                                                    const std::array<int, 2>& slewed, const std::array<int, 2>& command,
+                                                    CaptureModel capture_model) {
+  auto target = command;
+  std::array<bool, 2> high_downshift{};
+  for (size_t hp = 0; hp < target.size(); ++hp) {
+    if (requested[hp] > 0 && requested[hp] < command[hp] && command[hp] <= previous[hp] &&
+        frequency.frequency_allowed(hp == 0, 2, requested[hp])) {
+      target[hp] = requested[hp];
+      high_downshift[hp] = frequency.automatic_frequency_hz(hp == 0, 2, previous[hp]) >
+                           oq_odu::MAX_LEGACY_AUTOMATIC_HEATING_FREQUENCY_HZ;
+    }
+  }
+  if (!high_downshift[0] && !high_downshift[1]) return command;
+
+  const auto model = capture_model();
+  const auto valid = [&](const std::array<int, 2>& pair) { return model.pair(pair[0], pair[1]).valid(); };
+  if (valid(command)) return command;
+
+  const std::array<size_t, 2> order =
+      high_downshift[1] && !high_downshift[0] ? std::array<size_t, 2>{1, 0} : std::array<size_t, 2>{0, 1};
+  std::array<bool, 2> can_defer{};
+  for (size_t hp = 0; hp < can_defer.size(); ++hp) {
+    // Only defer ordinary motion. A stop, minimum-runtime hold or change
+    // away from a now disallowed frequency must still go through.
+    can_defer[hp] = command[hp] > 0 && command[hp] == slewed[hp] && command[hp] != previous[hp] &&
+                    (previous[hp] == 0 || frequency.frequency_allowed(hp == 0, 2, previous[hp]));
+  }
+  for (bool defer_peer : {true, false}) {
+    for (size_t hp : order) {
+      const size_t peer = 1 - hp;
+      if (target[hp] == command[hp] || (!defer_peer && !can_defer[peer])) continue;
+      auto pair = command;
+      pair[hp] = target[hp];
+      if (defer_peer && can_defer[peer]) pair[peer] = previous[peer];
+      if (valid(pair)) return pair;
+    }
+  }
+  if (target[0] != command[0] && target[1] != command[1] && valid(target)) return target;
+  return command;
+}
+
 #if defined(OQ_TOPOLOGY_DUO)
 template <typename Number>
 inline int read_hz(const Number& number) {

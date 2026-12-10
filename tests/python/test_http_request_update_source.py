@@ -121,11 +121,13 @@ class HttpRequestUpdateSourceTest(unittest.TestCase):
 
     def test_worker_uses_only_frozen_source_until_deferred_completion(self) -> None:
         cpp = PATCH._transform("http_request_update.cpp", upstream_sources()["http_request_update.cpp"])[0]
-        worker = cpp.split("void HttpRequestUpdate::update_task(void *params) {", 1)[1].split(
+        worker = cpp.split("void HttpRequestUpdate::run_check_(void *params) {", 1)[1].split(
             "void HttpRequestUpdate::perform", 1
         )[0]
         background, completion = worker.split("this_update->defer(", 1)
         self.assertNotIn("this_update->source_url_", background)
+        self.assertNotIn("UPDATE_RETURN", worker)  # Only the one-shot task wrapper self-deletes.
+        self.assertIn("run_check_(params);\n  UPDATE_RETURN;", cpp)
         self.assertIn("const char *source_url = result->source_url;", background)
         self.assertIn("this_update->task_result_ = nullptr;", completion)
         self.assertLess(completion.index("strcmp("), completion.index("end_check_("))
@@ -154,10 +156,14 @@ class HttpRequestUpdateSourceTest(unittest.TestCase):
             path = Path(temporary) / "test.cpp"
             executable = Path(temporary) / "test"
             path.write_text(source)
+            stub_dir = path.parent / "freertos"
+            stub_dir.mkdir()
+            for header_name in ("FreeRTOS.h", "task.h"):
+                (stub_dir / header_name).write_text("#pragma once\n")
             for target_flags in (("-DUSE_ESP32",), ("-DUSE_ESP32", "-DUSE_OPENQUATT_WEATHER")):
                 run_process(
                     [*compiler_command(*target_flags), "-I", str(ROOT / "components/openquatt_weather"),
-                     str(path), "-o", str(executable)],
+                     "-I", str(path.parent), str(path), "-o", str(executable)],
                     check=True, timeout=COMPILE_TIMEOUT_SECONDS,
                 )
                 run_process([str(executable)], check=True, timeout=RUN_TIMEOUT_SECONDS)

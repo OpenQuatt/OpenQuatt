@@ -7,6 +7,7 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 | Wat wil je aanpassen? | Groep |
 | --- | --- |
 | Buitenunits, flowregeling of aanvullende warmtebron | [Installatie](#installatie) |
+| Vaste stroom- en gastarieven | [Tarieven en kosten](#tarieven-en-kosten) |
 | Verwarmingsstrategie, comfort, stooklijn of huismodel | [Verwarmen](#verwarmen) |
 | Koelvenster, koelvraag of dauwpuntbeveiliging | [Koelen](#koelen) |
 | Een Quatt Chill koppelen en instellen | [Chill](#chill) |
@@ -27,7 +28,7 @@ Hier staan basiskeuzes zoals Quatt Hybrid-versie, flowregeling, een aanvullende 
 
 Bij een Duo staat **Warmtepompen in bedrijf** direct onder **Quatt Hybrid-versie**. Hier kies je welke units OpenQuatt mag aansturen. In **Auto (Duo)** kiest OpenQuatt zelf welke warmtepompen nodig zijn. Met **Alleen HP1** of **Alleen HP2** kan uitsluitend die unit verwarmen of koelen. De andere compressor mag geen nieuwe cyclus starten. OpenQuatt laat een lopende ontdooi- of olieterugvoercyclus afronden zolang de beveiligingen dat toelaten. De status toont of OpenQuatt stilstand kan bevestigen.
 
-De keuze blijft na een herstart actief en wordt lokaal bewaard buiten de instellingenback-up. Als OpenQuatt de opgeslagen keuze niet kan vaststellen, blokkeert het beide warmtepompen en verschijnt een opslagmelding. Een ingestelde ketelterugval kan dan verwarmen zodra de bestaande beveiligingen dat toelaten. In enkelvoudig bedrijf gebruikt de bron **Buitenunit** de flowmeting van de gekozen unit, of de lokale controllermeting waar die de ingestelde route is. Als de primaire aanvoermeting wegvalt, gebruikt OpenQuatt waar mogelijk de wateruitlaat van de gekozen unit. Zet de keuze terug op **Auto (Duo)** zodra beide warmtepompen weer beschikbaar zijn.
+De keuze blijft na een herstart actief en wordt lokaal bewaard buiten de instellingenback-up. Als OpenQuatt de opgeslagen keuze niet kan vaststellen, blokkeert het beide warmtepompen en verschijnt een opslagmelding. Een ingestelde ketelterugval kan dan verwarmen zodra de bestaande beveiligingen dat toelaten. De ingestelde flowbron blijft in alle bedrijfsmodi leidend. Is de gekozen flowmeter niet beschikbaar, selecteer dan een beschikbare flowbron; de bedrijfskeuze wisselt deze niet automatisch. Als de primaire aanvoermeting wegvalt, gebruikt OpenQuatt waar mogelijk de wateruitlaat van de gekozen unit. Zet de keuze terug op **Auto (Duo)** zodra beide warmtepompen weer beschikbaar zijn.
 
 Onder **Compressorinstellingen** kies je per warmtepomp één frequentiebereik voor verwarmen en koelen. Bij **Altijd** geldt de uitsluiting doorlopend. **Alleen tijdens stille uren** volgt het ingestelde venster en het handmatig aan- of uitzetten van de stille modus. Bij een ongeldige klok wacht het venster op tijdsynchronisatie. Met **Uit** bewaar je het bereik voor later.
 
@@ -78,6 +79,10 @@ Gebruik dit deel vooral tijdens de eerste inrichting of als je installatie later
 #### Hulprelais (R2)
 
 Alleen op de Heatpump Controller Q-edition. Bij `Hulprelais (R2)` kies je wat R2 volgt: warmtevraag, koelvraag, beide of externe bediening. Optioneel wacht R2 op een geschikte aanvoertemperatuur. Met `Nadraaien` blijft R2 na afloop van de vraag nog even aan: een vaste tijd, of tot het aanvoerwater de uitschakelgrens van de startdrempel en hysterese passeert, uiterlijk na de maximale nadraaitijd. Zie [Hulprelais R2](../instellingen-en-meetwaarden.md#6-hulprelais-r2-alleen-heatpump-controller-q-edition) voor de details.
+
+### Tarieven en kosten
+
+Vul op ondersteunde controllers je vaste prijs voor stroom (€/kWh) en gas (€/m³) in. Schakel in welke tarieven OpenQuatt mag gebruiken. Kies voor aanvullende warmte gas of elektrisch, passend bij je installatie. De instellingen veranderen de aansturing niet: OpenQuatt gebruikt ze alleen om nieuwe kosten te registreren. Bekijk de bedragen onder [Verbruik en energie](energie.md).
 
 ### Verwarmen
 
@@ -387,7 +392,7 @@ Zie [Updates en backups](onderhoud.md) voor systeembeheer en gegevensopslag, en 
 
 ### Backup
 
-Onder **Backup** sla je een JSON-backup op van de instellingen die de web-app beheert, en zet je die later terug. Zie [Backup en restore](onderhoud.md#backup-en-restore) voor wat er wel en niet in een backup zit.
+Onder **Backup** download je een volledige of losse back-up van je instellingen, energiehistorie, leerdata en het Meetarchief. Bij herstel vink je aan welke onderdelen je wilt terugzetten. Zie [Back-up en herstel](onderhoud.md#backup-en-restore) voor de inhoud en de herstelstappen.
 
 ### Wijzigingen
 

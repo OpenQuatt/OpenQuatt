@@ -1,4 +1,4 @@
-"""Build options for the generated Q Duo application source."""
+"""Build options for the generated Q application source."""
 
 import esphome.config_validation as cv
 from esphome.components import esp32

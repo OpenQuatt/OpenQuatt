@@ -139,8 +139,18 @@ export const WEB_BUNDLE_BUDGETS = [
     // Chill hookup check (chip, status line, wizard point; both catalogues): +1,179 B raw / +446 B gzip
     // versus dev 509c35fa (Node 24.4.1), inside the regular relative gzip limit; 81 B raw headroom kept.
     // Single-Duo on dev 53fb0720: +1,799 B raw / +536 B gzip (Node 24.14.1).
-    raw: 1_606_943,
-    gzipBaselineCeiling: 458_244,
+    // Full backup and restore on dev 347b326a, including storage dialogs: +25,496 B raw / +8,712 B gzip.
+    // Measured 1,635,749 B raw / 470,271 B gzip (Node 24.14.1); retain the existing 130 B / 44 B headroom.
+    // DHW residual heat on dev 4406500b: +749 B raw / +303 B gzip (Node 24.14.1).
+    // Chill trouble block (reason, since when, steps; both catalogues): +8,659 B raw / +2,397 B gzip versus dev bd6beb58
+    // (Node 24.4.1), gzip inside the regular relative limit; the existing headroom stays.
+    // Continuous costs on dev 4406500b: +5,285 B raw / +1,930 B gzip (Node 24.14.1).
+    // Dynamic tariffs and quarter chart on dev 12a59674 (Node 24.14.1).
+    // Blue frost-protection tone, styled "show more" button and settings menu order:
+    // +331 B raw / +110 B gzip versus dev b6595b03 (Node 24.4.1); dev's 198 B raw headroom is used first.
+    // Fixed dual-rate form and both locales: +3,159 B raw / +893 B gzip versus dev b9810543 (Node 24.14.1).
+    raw: 1_668_422,
+    gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -188,5 +198,10 @@ export const WEB_BUNDLE_BUDGETS = [
   // Notes under an overview status row (the Chill line): +105 B raw.
   // Chill branch merged with dev 4446e139: raw 242,700 B, gzip 48,452 B versus dev 46,959 B (+1,493 B,
   // +3.18%; Node 24.4.1). One-time Chill migration ceiling of 48,750 B gzip, as for the JS bundle.
-  { file: "css/openquatt-app.css", raw: 243_082, gzipBaselineCeiling: 48_750 },
+  // Dynamic tariff form and quarter chart on dev 12a59674: 243,693 B raw, +773 B gzip.
+  // Single heat pump readings beside the drawing, tab bar without vertical overflow, standalone learning cards
+  // with their status notes in cards of their own, and a blue frost-protection tone in the decision log:
+  // +665 B raw / +142 B gzip versus dev b6595b03 (Node 24.4.1).
+  // Fixed dual-rate form layout and aligned controls: +615 B raw / +145 B gzip versus dev b9810543.
+  { file: "css/openquatt-app.css", raw: 244_973, gzipBaselineCeiling: 48_750 },
 ];

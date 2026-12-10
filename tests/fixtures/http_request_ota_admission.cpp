@@ -168,6 +168,24 @@ int main() {
           esphome::openquatt_weather::https_slot.release();
         }
       }
+
+      // An EnergyZero TLS call can still be in the SDK after OTA_STARTED.
+      // Reject without opening the image. Only the worker may free its lease,
+      // and the usual delayed retry must succeed once that cleanup completes.
+      assert(esphome::openquatt_weather::https_slot.try_acquire_weather());
+      weather_live = true;
+      wait_started = clock_ms;
+      released_after = 3500;
+      get_calls = writes = feeds = 0;
+      dispatch(update_path, ota);
+      assert(clock_ms - wait_started == 2000 && feeds == 2000 && get_calls == 0 && writes == 0);
+      assert(weather_live && !esphome::openquatt_weather::https_slot.try_acquire());
+      delay(5000);
+      assert(!weather_live);
+      dispatch(update_path, ota);
+      assert(get_calls == 1 && writes == 1 && !image_tls_live);
+      assert(esphome::openquatt_weather::https_slot.try_acquire());
+      esphome::openquatt_weather::https_slot.release();
 #else
       assert(clock_ms == wait_started && feeds == 0);
 #endif

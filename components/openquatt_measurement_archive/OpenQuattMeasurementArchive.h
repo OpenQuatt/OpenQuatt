@@ -47,7 +47,12 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   float get_setup_priority() const override { return setup_priority::DATA; }
   void enable_downloads();
   bool downloads_ready() const { return downloads_ready_.load(); }
-  void download(httpd_req_t* request, const char* date);
+  void download(httpd_req_t* request, const char* date, bool backup, uint32_t from_s, uint32_t until_s,
+                uint32_t snapshot_revision);
+  void backup_manifest(httpd_req_t* request);
+  void restore_backup(httpd_req_t* request, const uint8_t* bytes, size_t size, uint32_t recovery_epoch,
+                      uint32_t archive_epoch);
+  void loop() override;
   openquatt_web_auth::OpenQuattWebAuth* web_auth() const { return web_auth_; }
   void dump_config() override;
   void observe(const oq_power_house::learning::LearningSourceInput& input,
@@ -56,8 +61,14 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
                float supply_offset_c);
   void weather(const oq_weather::Series& series);
   bool healthy() const { return state_ && state_[0].healthy; }
-  size_t measurements() const { return index_ready_ ? state_[0].measurements.count() : 0; }
-  size_t forecasts() const { return index_ready_ ? state_[0].weather.count() : 0; }
+  size_t measurements() const {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    return index_ready_ ? state_[0].measurements.count() : 0;
+  }
+  size_t forecasts() const {
+    const std::lock_guard<std::mutex> guard(index_mutex_);
+    return index_ready_ ? state_[0].weather.count() : 0;
+  }
   bool read(uint32_t offset, void* data, size_t size) override;
   bool write(uint32_t offset, const void* data, size_t size) override;
   bool erase(uint32_t offset) override;
@@ -73,6 +84,8 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
     oq_measurement_archive::SectorIndex weather_index[oq_measurement_archive::kWeatherSectors];
     oq_measurement_archive::SectorIndex solar_index[oq_measurement_archive::kSolarSectors];
     uint8_t scratch[oq_measurement_archive::kSectorBytes];
+    oq_measurement_archive::Context context_scratch;  // Context writes and scratch reads share index_mutex_.
+    char restore_receipt[144];                        // Only the serial HTTPD restore handler uses this buffer.
     uint8_t context_bytes[sizeof(oq_measurement_archive::Context::bytes)]{};
     size_t context_size = 0;
     uint32_t flow_generation = 0, context = 0, source_revision = 0;
@@ -86,13 +99,23 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   ArchiveEnabledSwitch* enabled_switch_ = nullptr;
   openquatt_web_auth::OpenQuattWebAuth* web_auth_ = nullptr;
   openquatt_house_learning_status::OpenQuattHouseLearningStatus* learning_endpoint_ = nullptr;
-  // Readers copy indexes and validate the context revision under this mutex.
-  // Flash reads and HTTP transmission on HTTPD do not hold the mutex.
-  std::mutex index_mutex_;
+  // Readers copy indexes and validate archive and context revisions under this mutex.
+  // HTTP downloads use private scratch. Live and import writes share the state scratch under this mutex.
+  mutable std::mutex index_mutex_;
+  uint32_t backup_revision_ = 1U;
+  void invalidate_backup_snapshot_() {
+    if (++backup_revision_ == 0U) backup_revision_ = 1U;
+  }
   bool enabled_ = false, stored_enabled_ = false, preference_error_ = false;
   std::atomic<bool> index_ready_{false};
   bool orphaned_ = false;
   std::atomic<bool> downloads_ready_{false};
+  // Back-up and restore wait for a recording preference write to be confirmed.
+  std::atomic<bool> archive_preference_blocked_{false};
+  std::atomic<bool> restored_rows_{false};
+  template <typename Row, typename Ring>
+  void restore_rows_(httpd_req_t* request, const uint8_t* bytes, size_t size, uint16_t context_size, uint32_t now,
+                     uint32_t recovery_epoch, uint32_t archive_epoch, Ring State::* ring);
   uint64_t live_contexts_() const;
   void setup_endpoint();
   void publish_(const char* code);

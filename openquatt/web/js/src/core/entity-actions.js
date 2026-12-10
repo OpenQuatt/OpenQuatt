@@ -34,7 +34,7 @@ import { handleOduRuntimeFrequencyAction, handleOduRuntimeFrequencyInputKeyDown,
 import { handleOduSettingsAction, updateOduSettingsDraft } from "../features/odu-settings.js";
 import { confirmQuickStartSetup, handleQuickStartAction } from "../features/quickstart-ui-actions.js";
 import { handleSecurityAction, stopLoginAuthStatusPolling } from "../features/security-actions.js";
-import { clearSettingsBackupDraft, handleSettingsBackupFileSelection, handleStorageHistoryAction, normalizeEnergyHistoryExportMode } from "../features/storage-history.js";
+import { clearSettingsBackupDraft, handleStorageHistoryAction, isSettingsBackupDialog, normalizeEnergyHistoryExportMode, setSettingsBackupRestoreSection } from "../features/storage-history.js";
 import { handleSystemAction } from "../features/system-actions.js";
 import { syncUrlAppView } from "./navigation.js";
 import { handleModalKeyNavigation } from "./modal-shell.js";
@@ -330,8 +330,8 @@ function updateFrequencyRangeControl(input) {
       state.settingsBackupError = "";
       const restoreButton = event.target.closest(".oq-helper-modal")?.querySelector('[data-oq-action="confirm-settings-backup-restore"]');
       if (restoreButton) {
-        restoreButton.disabled = !state.settingsBackupMqttPassword;
-        restoreButton.textContent = state.settingsBackupMqttPassword ? t("settingsStorage.restoreConfirm") : t("settingsStorage.restoreNeedPass");
+        restoreButton.disabled = state.settingsBackupBusy || !state.settingsBackupMqttPassword;
+        restoreButton.textContent = state.settingsBackupMqttPassword ? t("installationBackup.restoreSelected") : t("settingsStorage.restoreNeedPass");
       }
       event.target.closest(".oq-helper-modal")?.querySelector(".oq-settings-backup-error")?.remove();
       return;
@@ -423,6 +423,8 @@ function updateFrequencyRangeControl(input) {
     if (handleModalKeyNavigation(event, "[data-oq-history-storage-scroller]",
       () => handleSystemAction("close-system-modal"))) return;
     if (handleWeatherChartKeyDown(event)) return;
+    if (handleModalKeyNavigation(event, "[data-oq-settings-backup-file-dialog], [data-oq-settings-backup-restore-scroller]",
+      () => handleSystemAction("close-system-modal"))) return;
     if (handlePerformanceTelemetryPromptKeyDown(event)) return;
     if (event.key === "Enter" && event.target.type === "time") {
       event.preventDefault();
@@ -514,13 +516,13 @@ function updateFrequencyRangeControl(input) {
       return;
     }
 
-    if (event.target.dataset.oqBackupFileInput) {
-      const file = event.target.files && event.target.files[0] ? event.target.files[0] : null;
-      event.target.value = "";
-      void handleSettingsBackupFileSelection(file);
+    const backupSection = event.target.dataset.oqBackupSection;
+    if (backupSection) {
+      setSettingsBackupRestoreSection(backupSection, event.target.checked);
+      const passwordInput = state.root?.querySelector("[data-oq-backup-mqtt-password]");
+      if (passwordInput) passwordInput.value = state.settingsBackupMqttPassword;
       return;
     }
-
     if (event.target.dataset.oqFirmwareUploadFileInput) {
       const file = event.target.files && event.target.files[0] ? event.target.files[0] : null;
       event.target.value = "";
@@ -693,6 +695,10 @@ function updateFrequencyRangeControl(input) {
         state.controlReplayPeriodMenuOpen = false;
         state.controlReplayCustomPeriodOpen = false;
         shouldRender = true;
+      }
+      if (modalBackdrop?.dataset.oqModal === "system" && event.target === modalBackdrop && isSettingsBackupDialog()) {
+        handleSystemAction("close-system-modal");
+        return;
       }
       if (modalBackdrop && event.target === modalBackdrop) {
         if (modalBackdrop.querySelector("[data-oq-history-storage-scroller]")) {

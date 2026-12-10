@@ -88,6 +88,19 @@
   grid-template-columns: 1fr;
 }
 
+/* A lone heat pump keeps the full row; its readings sit beside the drawing so the drawing stays at duo size. */
+@media (min-width: 861px) {
+  .oq-overview-hp-grid--single .oq-hp-tech-shell {
+    grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
+    align-items: center;
+    gap: 20px;
+  }
+
+  .oq-overview-hp-grid--single .oq-hp-tech-footer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .oq-overview-hp-grid--equal {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }

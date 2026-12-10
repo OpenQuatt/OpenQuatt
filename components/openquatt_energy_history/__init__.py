@@ -1,6 +1,6 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.components import select, sensor, switch, time
+from esphome.components import binary_sensor, select, sensor, switch, time
 from esphome.const import CONF_ID
 
 AUTO_LOAD = ["select", "sensor", "switch", "time", "web_server_base"]
@@ -8,6 +8,7 @@ AUTO_LOAD = ["select", "sensor", "switch", "time", "web_server_base"]
 CONF_ENABLED_SWITCH = "enabled_switch"
 CONF_CLOCK = "clock"
 CONF_HOURLY_RETENTION_SELECT = "hourly_retention_select"
+CONF_TARIFF_PAUSE_SENSOR = "tariff_pause_sensor"
 CONF_DAILY_COUNTERS = "daily_counters"
 DAILY_COUNTER_CHANNELS = (
     "electrical_input",
@@ -34,6 +35,7 @@ CONFIG_SCHEMA = cv.Schema(
             {cv.Required(channel): cv.use_id(sensor.Sensor) for channel in DAILY_COUNTER_CHANNELS}
         ),
         cv.Optional(CONF_HOURLY_RETENTION_SELECT): cv.use_id(select.Select),
+        cv.Optional(CONF_TARIFF_PAUSE_SENSOR): cv.use_id(binary_sensor.BinarySensor),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -48,6 +50,10 @@ async def to_code(config):
 
     clock = await cg.get_variable(config[CONF_CLOCK])
     cg.add(var.set_clock(clock))
+
+    if CONF_TARIFF_PAUSE_SENSOR in config:
+        pause_sensor = await cg.get_variable(config[CONF_TARIFF_PAUSE_SENSOR])
+        cg.add(var.set_tariff_pause_sensor(pause_sensor))
 
     counters = config[CONF_DAILY_COUNTERS]
     daily_counters = [await cg.get_variable(counters[channel]) for channel in DAILY_COUNTER_CHANNELS]

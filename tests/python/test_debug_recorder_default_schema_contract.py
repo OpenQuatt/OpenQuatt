@@ -1,13 +1,13 @@
 from pathlib import Path
 import re
 
+from scripts import generate_debug_recorder_default_fields as default_fields
 from tests.support.process import run_process
 import sys
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CONFIG_JS = (ROOT / "openquatt" / "web" / "js" / "src" / "core" / "config.js").read_text()
 RECORDER_SOURCE = (
     ROOT / "components" / "openquatt_debug_recorder" / "OpenQuattDebugRecorder.cpp"
 ).read_text()
@@ -27,9 +27,7 @@ SUPPORTED_DOMAINS = {
 
 
 def debug_recording_keys() -> list[str]:
-    match = re.search(r"export const DEBUG_RECORDING_KEYS = \[(.*?)\];", CONFIG_JS, re.S)
-    assert match is not None
-    return re.findall(r'"([^"]+)"', match.group(1))
+    return default_fields.load_config()[1]
 
 
 class DebugRecorderDefaultSchemaContractTest(unittest.TestCase):
