@@ -15,6 +15,7 @@ bijdragers. Ze zijn bewust geen onderdeel van de gebruikerssite.
 - [Defrostprofielen testen](hil-defrost-profiles.md): herbruikbaar HIL-testplan.
 - [HTTP-status en geweigerde mutaties](hil-http-responses.md): HIL-plan voor responsecodes, authenticatie en framing.
 - [NVS capaciteit en persistentie](nvs-persistence.md): opslagbudget, migratie en herstel.
+- [Geheugenbelasting van bulkentity-requests](geheugenoptimalisatie/bulkentities.md): meetmethode en resultaten voor `POST /openquatt/entities`.
 - [Netwerkdiagnostiek](netwerkdiagnostiek.md): DNS-herstel en socketbegroting.
 - [Power House Auto-Tuning](power-house-autotuning-development.md): implementatie en Adaptive-roadmap.
 - [Power House-learningbronnen](power-house-learning-sources.md): meetbroncontract.

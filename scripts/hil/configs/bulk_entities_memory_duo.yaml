@@ -1,0 +1,18 @@
+# HCQ lab firmware for the /openquatt/entities memory investigation.
+# The trace endpoint and phase marks only exist in this build.
+substitutions:
+  oq_bulk_entities_hil_profile: "bulk-entities-trace"
+
+packages:
+  hil_base: !include base_duo.yaml
+
+esphome:
+  build_flags:
+    - -DOPENQUATT_ENTITY_MEMORY_TRACE=1
+
+text_sensor:
+  - platform: template
+    name: "HIL Test Profile"
+    internal: true
+    update_interval: 5s
+    lambda: return {"${oq_bulk_entities_hil_profile}"};

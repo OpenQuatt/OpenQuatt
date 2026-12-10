@@ -35,6 +35,20 @@ void httpd_resp_set_status(httpd_req_t* r,const char* s) {r->status=s;}
 int httpd_resp_send(httpd_req_t* r,const char* s,int) {r->body=s; r->ended=true; return ESP_OK;}
 bool fail_json=false, fail_writer=false;
 int live_buffers=0;
+// The component compiles these calls to no-ops when OPENQUATT_ENTITY_MEMORY_TRACE
+// is not defined. The host test compiles the production method without that macro.
+namespace hil {
+inline void begin_request(size_t, bool) {}
+inline void finish_request() {}
+inline void set_detail(bool) {}
+inline void mark(const char*) {}
+inline void begin_entity() {}
+inline void found_entity() {}
+inline void built_entity(size_t) {}
+inline void end_entity() {}
+inline void missing_entity() {}
+inline void error_entity() {}
+}
 template<class T> class PsramBuffer {
  std::unique_ptr<T[]> data_; size_t size_=0;
  public:

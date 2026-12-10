@@ -1,5 +1,6 @@
 #include "OpenQuattEntities.h"
 
+#include "OpenQuattEntityMemoryTrace.h"
 #include "OpenQuattHttpStatus.h"
 #include <algorithm>
 #include <cerrno>
@@ -337,8 +338,18 @@ class OpenQuattEntitiesRequestHandler : public AsyncWebHandler {
   }
 
   void handleRequest(AsyncWebServerRequest* request) override {
+    const bool trace = request->arg("oq_trace") == "1";
+    if (trace) {
+      hil::begin_request(0, request->arg("detail") == "all");
+      hil::mark("handler_entry_post_body");
+    }
     const std::string entities = request->arg("entities");
+    if (trace) {
+      hil::set_body_chars(entities.size());
+      hil::mark("handler_after_arg");
+    }
     if (entities.empty()) {
+      if (trace) hil::finish_request();
       request->send(409, "application/json", R"({"ok":false,"error":"missing_entities"})");
       return;
     }
@@ -414,6 +425,7 @@ void OpenQuattEntities::setup() {
     return;
   }
   web_server_base::global_web_server_base->add_handler(new OpenQuattEntitiesRequestHandler(this));
+  hil::register_handler();
   if (this->curve_batch_available()) {
     web_server_base::global_web_server_base->add_handler(new CurveBatchRequestHandler(this));
   }
@@ -460,14 +472,18 @@ bool OpenQuattEntities::queue_curve_batch(const std::array<float, 6>& values) {
 }
 
 void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& detail, const std::string& entities) const {
+  hil::mark("write_entry");
   PsramBuffer<char> serialized;
   ChunkedJsonWriter writer(req);
   if (!serialized.allocate_external(ENTITY_JSON_BUFFER_SIZE) || !writer.ready()) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_send(req, R"({"ok":false,"error":"serialization_unavailable"})", HTTPD_RESP_USE_STRLEN);
+    hil::finish_request();
     return;
   }
   const bool detail_all = detail == "all";
+  hil::set_detail(detail_all);
+  hil::mark("write_alloc_done");
   // Mirror ESPHome's direct entity endpoints: an explicitly requested internal entity is returned,
   // even when internal entities are not listed in the web UI.
   const bool include_internal = true;
@@ -478,44 +494,61 @@ void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& deta
       !writer.write_json_string(detail_all ? "all" : "state", detail_all ? 3 : 5) ||
       !writer.write_literal(R"(,"entities":{)")) {
     httpd_resp_send_chunk(req, nullptr, 0);
+    hil::finish_request();
     return;
   }
 
-  bool first_entity = true;
-  for (const auto& entity : parse_entities(entities)) {
-    const EntityPayload payload = find_entity_payload(entity, include_internal);
-    if (payload.source == nullptr || payload.all_generator == nullptr) {
-      missing.push_back(entity.key);
-      continue;
-    }
+  {
+    const auto parsed_entities = parse_entities(entities);
+    hil::mark("parse_done");
+    bool first_entity = true;
+    for (const auto& entity : parsed_entities) {
+      hil::begin_entity();
+      const EntityPayload payload = find_entity_payload(entity, include_internal);
+      if (payload.source == nullptr || payload.all_generator == nullptr) {
+        hil::missing_entity();
+        missing.push_back(entity.key);
+        hil::end_entity();
+        continue;
+      }
 
-    const EntityJsonGenerator generator =
-        detail_all || payload.state_generator == nullptr ? payload.all_generator : payload.state_generator;
-    size_t serialized_size;
-    {
-      json::JsonBuilder builder;
-      generator(this->web_server_, payload.source, builder);
-      serialized_size = builder.serialize_to(serialized.data(), serialized.size());
-    }
-    // serialize_to() returns the buffer capacity on truncation. Do not emit
-    // an entity key or any of its JSON until the complete document fits.
-    if (serialized_size >= serialized.size()) {
-      errors.push_back(entity.key);
-      continue;
-    }
+      hil::found_entity();
+      const EntityJsonGenerator generator =
+          detail_all || payload.state_generator == nullptr ? payload.all_generator : payload.state_generator;
+      size_t serialized_size;
+      {
+        json::JsonBuilder builder;
+        generator(this->web_server_, payload.source, builder);
+        serialized_size = builder.serialize_to(serialized.data(), serialized.size());
+        hil::built_entity(serialized_size);
+      }
+      // serialize_to() returns the buffer capacity on truncation. Do not emit
+      // an entity key or any of its JSON until the complete document fits.
+      if (serialized_size >= serialized.size()) {
+        hil::error_entity();
+        errors.push_back(entity.key);
+        hil::end_entity();
+        continue;
+      }
 
-    if (!first_entity && !writer.write_char(',')) {
-      break;
+      if (!first_entity && !writer.write_char(',')) {
+        hil::end_entity();
+        break;
+      }
+      first_entity = false;
+      if (!writer.write_json_string(entity.key.c_str(), entity.key.size()) || !writer.write_char(':') ||
+          !writer.write_literal(serialized.data())) {
+        hil::end_entity();
+        break;
+      }
+      hil::end_entity();
     }
-    first_entity = false;
-    if (!writer.write_json_string(entity.key.c_str(), entity.key.size()) || !writer.write_char(':') ||
-        !writer.write_literal(serialized.data())) {
-      break;
-    }
+    hil::mark("payloads_done");
   }
 
   if (!writer.write_literal(R"(},"missing":[)")) {
     httpd_resp_send_chunk(req, nullptr, 0);
+    hil::finish_request();
     return;
   }
   for (size_t index = 0; index < missing.size(); ++index) {
@@ -524,9 +557,11 @@ void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& deta
       break;
     }
   }
+  hil::mark("missing_done");
 
   if (!writer.write_literal(R"(],"errors":[)")) {
     httpd_resp_send_chunk(req, nullptr, 0);
+    hil::finish_request();
     return;
   }
   for (size_t index = 0; index < errors.size(); ++index) {
@@ -535,10 +570,14 @@ void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& deta
       break;
     }
   }
+  hil::mark("errors_done");
 
   writer.write_literal("]}");
+  hil::mark("response_flush_begin");
   writer.flush();
   httpd_resp_send_chunk(req, nullptr, 0);
+  hil::mark("response_done");
+  hil::finish_request();
 }
 
 }  // namespace openquatt_entities
