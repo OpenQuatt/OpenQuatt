@@ -43,7 +43,7 @@ test("silent/day sliders warn below the actual minimum and keep equality/default
   state.systemModal = "silent-settings";
   const modal = renderSystemModal();
   assert.match(modal, /oq-helper-modal--wide oq-helper-modal--scrollable/);
-  assert.match(modal, /Met Stille modus op Uit of buiten het tijdvenster bij Schema vervalt de stille limiet/);
+  assert.match(modal, /Met Zuinige modus op Uit of buiten het weekschema bij Schema vervalt de stille limiet/);
   assert.equal(getFrequencyLimitWarning("dayMaxHz").text, "");
   for (const cap of [30, 67, 90]) {
     state.drafts.silentMaxHz = cap;
@@ -189,8 +189,8 @@ test("decision log preserves historical cap, minimum, mode and day/silent select
   const event = { event_type: "candidate_blocked", reason: "frequency_cap_below_minimum", subject: "HP1", cm: 2, value_a: 20, value_b: 30, flags: 1 };
   const copy = getDecisionEventCopy(event);
   assert.match(copy.summary, /20 Hz.*verwarmen: 30 Hz/);
-  assert.match(copy.detail, /tijdens stille uren/);
+  assert.match(copy.detail, /tijdens zuinige uren/);
   const cooling = getDecisionEventCopy({ ...event, subject: "HP2", cm: 5, flags: 0, _oq_context_cm: 2 });
   assert.match(cooling.summary, /HP2 bij koelen: 30 Hz/);
-  assert.match(cooling.detail, /overdag/);
+  assert.match(cooling.detail, /buiten zuinige uren/);
 });

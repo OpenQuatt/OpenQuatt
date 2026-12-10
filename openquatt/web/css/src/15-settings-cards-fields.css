@@ -1174,3 +1174,130 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* Weekly schedule (efficient hours, cooling schedule): one segmented day row per schedule. */
+.oq-week-schedules,
+.oq-settings-view .oq-week-schedules {
+  margin-top: 0;
+}
+
+.oq-silent-grid--paused > .oq-week-schedules {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.oq-silent-mode-note {
+  color: var(--oq-helper-accent-deep);
+  font-size: 0.9rem;
+}
+
+.oq-week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: var(--oq-helper-radius-md);
+  background: var(--oq-helper-card);
+}
+
+.oq-week-day {
+  appearance: none;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--oq-helper-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.oq-week-day:hover:not(:disabled) {
+  background: var(--oq-helper-card-muted);
+  color: var(--oq-helper-ink);
+}
+
+.oq-week-day[aria-pressed="true"] {
+  background: var(--oq-helper-accent);
+  color: #fff;
+}
+
+.oq-week-day[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--oq-helper-accent-deep);
+  color: #fff;
+}
+
+.oq-week-day:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.oq-week-summary,
+.oq-week-free {
+  margin: 0;
+  color: var(--oq-helper-soft);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.oq-week-summary strong {
+  color: var(--oq-helper-ink);
+  font-weight: 600;
+}
+
+.oq-week-free {
+  color: var(--oq-helper-faint);
+}
+
+.oq-week-schedule-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.oq-week-schedule-head p {
+  margin: 0;
+  color: var(--oq-helper-soft);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.oq-week-schedule-remove {
+  min-height: 32px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--oq-helper-soft);
+}
+
+.oq-week-divider {
+  margin: 4px 0 0;
+  border: 0;
+  border-top: 1px solid var(--oq-helper-line);
+}
+
+.oq-week-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .oq-week-day {
+    height: 40px;
+    font-size: 0.86rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oq-week-day {
+    transition: none;
+  }
+}

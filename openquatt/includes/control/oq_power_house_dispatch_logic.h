@@ -536,7 +536,12 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
   if (!in.performance_valid || (in.pair_power != nullptr && !model_available)) {
     auto retained = [&](const HpInput& hp) {
       const int level = applied_level(hp);
-      return level > 0 && level <= kMaxLevel && !hp.candidate.must_stop && hp.levels[level].allowed ? level : 0;
+      if (level <= 0 || level > kMaxLevel || hp.candidate.must_stop) return 0;
+      // A lower frequency cap (quiet hours) steps a running HP down, like the
+      // actuator's frequency fallback, instead of stopping it.
+      for (int allowed = level; allowed > 0; --allowed)
+        if (hp.levels[allowed].allowed) return allowed;
+      return 0;
     };
     out.hp1_level = retained(in.hp1);
     out.hp2_level = in.duo ? retained(in.hp2) : 0;

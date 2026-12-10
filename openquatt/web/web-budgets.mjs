@@ -148,7 +148,12 @@ export const WEB_BUNDLE_BUDGETS = [
     // Dynamic tariffs and quarter chart on dev 12a59674 (Node 24.14.1).
     // Blue frost-protection tone, styled "show more" button and settings menu order:
     // +331 B raw / +110 B gzip versus dev b6595b03 (Node 24.4.1); dev's 198 B raw headroom is used first.
-    raw: 1_665_263,
+    // Efficient hours with a weekly schedule (two day masks, day rows and NL/EN copy):
+    // +7,317 B raw / +2,664 B gzip versus dev 720f74b on Node 24.21.0; relative gzip limits unchanged.
+    // Weekly cooling schedule on the shared week-schedule fields (NL/EN status copy, backup guard):
+    // +3,904 B raw / +1,163 B gzip versus cfdf3f4 (Node 24.21.0); preserves the 252 B raw headroom.
+    // Merged with dev b981054: measured 1,680,065 B raw (Node 24.21.0); 130 B raw headroom above the growth allowance.
+    raw: 1_676_805,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -201,5 +206,7 @@ export const WEB_BUNDLE_BUDGETS = [
   // Single heat pump readings beside the drawing, tab bar without vertical overflow, standalone learning cards
   // with their status notes in cards of their own, and a blue frost-protection tone in the decision log:
   // +665 B raw / +142 B gzip versus dev b6595b03 (Node 24.4.1).
-  { file: "css/openquatt-app.css", raw: 244_358, gzipBaselineCeiling: 48_750 },
+  // Efficient-hours day rows and schedule headers: +1,395 B raw / +259 B gzip versus dev 720f74b (Node 24.21.0).
+  // Merged with dev b981054: measured 245,753 B raw (Node 24.21.0), dev's 244,358 B plus the 1,395 B above.
+  { file: "css/openquatt-app.css", raw: 245_753, gzipBaselineCeiling: 48_750 },
 ];

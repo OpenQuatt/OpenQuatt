@@ -794,6 +794,40 @@ void test_v15_early_handoff_with_zero_hz_on_successor() {
   }
 }
 
+struct V1Frequency {
+  oq_odu::Variant performance_variant(bool) const { return oq_odu::Variant::V1; }
+  int automatic_frequency_hz(bool, int, int level) const {
+    constexpr int table[] = {0, 30, 39, 49, 55, 61, 67, 72, 79, 85, 90};
+    return level >= 0 && level <= 10 ? table[level] : -1;
+  }
+};
+// Field report: V1 F1 (30 Hz) read back as 29 Hz left the lowest stand without
+// a model point, so a 30 Hz quiet-hours cap stopped the HP instead of stepping down.
+void test_v1_f1_read_back_below_map_stays_modelled() {
+  using namespace oq_water_performance;
+  const V1Frequency frequency;
+  std::array<uint8_t, oq_compressor_feedback::kLevels> nominal{};
+  for (int level = 1; level <= 10; ++level)
+    nominal[level] = static_cast<uint8_t>(frequency.automatic_frequency_hz(true, 2, level));
+  const auto learn = [&](float actual_hz) {
+    oq_compressor_feedback::Observer observer;
+    std::array<oq_compressor_feedback::Snapshot, 2> feedback{};
+    for (uint32_t now = 1000; now <= 161000; now += 10000)
+      feedback[0] = observer.observe(nominal, static_cast<uint8_t>(oq_odu::Variant::V1),
+                                     {now, 1, 2, actual_hz, 5, 29, true, false, true, now, 0});
+    return feedback;
+  };
+  const CandidateModel reference(frequency, 5, 27, 1000, {29, NAN}, false, false);
+  assert(reference.unit(true, 1).valid());
+  const auto near = learn(29);
+  assert(near[0].hz[1] == 29);
+  const CandidateModel model(frequency, 5, 27, 1000, {29, NAN}, false, false, near);
+  assert(model.hz[0][1] == 30 && model.confirmed_hz[0][1] == 30 && model.unit(true, 1).valid());
+  assert(std::fabs(model.unit(true, 1).thermal_w - reference.unit(true, 1).thermal_w) < 0.1f);
+  // A real low-frequency override is not stretched onto the map.
+  const CandidateModel low(frequency, 5, 27, 1000, {29, NAN}, false, false, learn(24));
+  assert(low.hz[0][1] == 24 && !low.unit(true, 1).valid());
+}
 int main() {
   test_v15_early_handoff_with_zero_hz_on_successor();
   using oq_water_performance::series_water_available;
@@ -810,6 +844,7 @@ int main() {
   test_mixed_response_selects_duo_or_single_for_actual_capacity();
   test_inactive_outlet_is_not_required();
   test_frequency_feedback_changes_duo_selection();
+  test_v1_f1_read_back_below_map_stays_modelled();
   test_water_limit_allows_modulation_during_feedback_hold();
   test_peer_defrost_allows_modulation_during_feedback_hold();
   test_model_boundary_allows_lower_duo_levels();

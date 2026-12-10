@@ -131,6 +131,7 @@ test("cooling backup contains both Schedule boundaries in restore order", () => 
 function createCoolingScheduleRestoreFetch({
   currentSource = "Schedule",
   failEndTimeWrite = false,
+  failWriteName = "",
   failInitialSourceRead = false,
   omitSourceFromBulk = false,
   reactivateAfterStartTimeWrite = false,
@@ -201,7 +202,7 @@ function createCoolingScheduleRestoreFetch({
     if (options.method === "POST" && action === "set") {
       const value = domain === "select" ? url.searchParams.get("option") : url.searchParams.get("value");
       calls.push(`POST ${name}=${value}`);
-      if (failEndTimeWrite && name === "Cooling schedule end time") {
+      if ((failEndTimeWrite && name === "Cooling schedule end time") || name === failWriteName) {
         return response({}, false, 500);
       }
       values.set(name, value);
@@ -230,6 +231,7 @@ async function runCoolingScheduleRestore(fetchImpl, {
   includeSource = true,
   includeStartTime = true,
   extraSensorSources = {},
+  extraCooling = {},
   powerHouseSettings = {},
   mqtt = null,
 } = {}) {
@@ -253,6 +255,7 @@ async function runCoolingScheduleRestore(fetchImpl, {
         cooling: {
           ...(includeStartTime ? { coolingScheduleStartTime: "08:00:00" } : {}),
           ...(includeEndTime ? { coolingScheduleEndTime: "18:00:00" } : {}),
+          ...extraCooling,
         },
       },
       mqtt,
@@ -320,6 +323,40 @@ test("Schedule restore confirms Disabled and both times before reactivation", as
   assert.ok(result.applied.includes("coolingScheduleStartTime"));
   assert.ok(result.applied.includes("coolingScheduleEndTime"));
   assert.ok(result.applied.includes("coolingEnableSource"));
+});
+
+const WEEKLY_COOLING_BACKUP = {
+  coolingScheduleStartTimeB: "10:00:00",
+  coolingScheduleEndTimeB: "16:00:00",
+  coolingScheduleDaysA: 31,
+  coolingScheduleDaysB: 96,
+};
+
+test("cooling backup keeps the weekly schedule keys after both boundaries", () => {
+  const keys = SETTINGS_BACKUP_SECTIONS.find(({ id }) => id === "cooling").keys;
+  assert.deepEqual(keys.slice(2, 6), Object.keys(WEEKLY_COOLING_BACKUP));
+});
+
+test("Schedule restore confirms the weekly schedule before reactivation", async () => {
+  const harness = createCoolingScheduleRestoreFetch();
+  const result = await runCoolingScheduleRestore(harness.fetch, { extraCooling: WEEKLY_COOLING_BACKUP });
+
+  const daysWrite = harness.calls.indexOf("POST Cooling schedule 2 days=96");
+  const daysRead = harness.calls.indexOf("GET Cooling schedule 2 days=96");
+  const scheduleWrite = harness.calls.lastIndexOf("POST Cooling Enable Source=Schedule");
+  assert.ok(daysWrite >= 0 && daysWrite < daysRead && daysRead < scheduleWrite);
+  assert.ok(harness.calls.includes("GET Cooling schedule 2 start time=10:00:00"));
+  assert.equal(harness.values.get("Cooling Enable Source"), "Schedule");
+  for (const key of Object.keys(WEEKLY_COOLING_BACKUP)) assert.ok(result.applied.includes(key), key);
+});
+
+test("Schedule restore stays Disabled when a day mask cannot be confirmed", async () => {
+  const harness = createCoolingScheduleRestoreFetch({ failWriteName: "Cooling schedule 1 days" });
+  const result = await runCoolingScheduleRestore(harness.fetch, { extraCooling: WEEKLY_COOLING_BACKUP });
+
+  assert.equal(harness.values.get("Cooling Enable Source"), "Disabled");
+  assert.equal(result.applied.includes("coolingEnableSource"), false);
+  assert.ok(result.skipped.some(({ key }) => key === "coolingScheduleDaysA"));
 });
 
 test("Schedule restore stays Disabled when one time cannot be confirmed", async () => {

@@ -547,6 +547,23 @@ void test_performance_supply_fallback() {
   assert(!select_performance_supply({NAN, 31.0f, 32.0f, false, false}).valid);
 }
 
+void test_fallback_steps_down_when_cap_excludes_running_level() {
+  // A lower frequency cap (e.g. quiet hours at 30 Hz) while the model is
+  // unavailable must step the running HP down, not stop it.
+  auto cfg = tuning();
+  auto in = input(false);
+  in.performance_valid = false;
+  in.hp1.candidate.previous_applied_level = 3;
+  for (int level = 2; level <= 10; ++level) in.hp1.levels[level].allowed = false;
+  auto out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 1 && out.hp2_level == 0 && out.reason == Reason::FALLBACK_HP1);
+  in.hp1.levels[1].allowed = false;
+  out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 0 && out.reason == Reason::FALLBACK_IDLE);
+  in.hp1.levels[1].allowed = true;
+  in.hp1.candidate.must_stop = true;
+  assert(decide_dispatch(in, cfg, {}).reason == Reason::FALLBACK_IDLE);
+}
 void test_single_and_failures() {
   auto cfg = tuning();
   auto in = input(true);
@@ -1283,6 +1300,7 @@ int main() {
   test_timing_and_matrix();
   test_performance_supply_fallback();
   test_single_and_failures();
+  test_fallback_steps_down_when_cap_excludes_running_level();
   test_mixed_generations_dispatch_with_individual_frequency_limits();
   test_duo_daily_demand_profile();
   test_runtime_lead_changes_between_heating_cycles();

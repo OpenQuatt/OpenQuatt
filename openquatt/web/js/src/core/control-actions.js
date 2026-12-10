@@ -11,6 +11,7 @@ import { getHeatingEnableRecommendation } from "./heating-strategy-matrix.js";
 import { t } from "../i18n/index.js";
 import { state } from "./state.js";
 import { applySimpleCurveBatch, applySimpleCurvePoints, getCurvePointDraft } from "./simple-curve.js";
+import { addSecondWeekSchedule, getWeekScheduleKeys, readWeekSchedule, removeSecondWeekSchedule, toggleWeekDay } from "./week-schedule.js";
 import { render } from "./render-scheduler.js";
 
 async function commitConfirmedSelection(key, value, commit, confirm) {
@@ -100,6 +101,45 @@ export async function submitSimpleCurveBatch(points) {
   return result.ok === true && result.queued === true ? "accepted" : "rejected";
 }
 
+// Writes both day masks; the mask that gains days goes first so a moved day never
+// briefly passes through "no schedule".
+async function commitWeekDayMasks(keys, next) {
+  if (state.weekDaysSaving) return false;
+  const current = readWeekSchedule(getEntityValue, keys);
+  const writes = [[keys.daysA, next.maskA, current.maskA], [keys.daysB, next.maskB, current.maskB]]
+    .filter(([, value, previous]) => value !== previous)
+    .sort((left, right) => Number((right[1] & ~right[2]) !== 0) - Number((left[1] & ~left[2]) !== 0));
+  if (!writes.length) return true;
+  state.weekDaysSaving = true;
+  try {
+    const written = [];
+    for (const [key, value, previous] of writes) {
+      if (!(await commitNumber(key, value))) {
+        // Show the stored mask again instead of the rejected value, and undo the mask that was
+        // already written so a move or removal never stays half applied.
+        delete state.drafts[key];
+        delete state.inputDrafts[key];
+        for (const [doneKey, donePrevious] of written) {
+          await commitNumber(doneKey, donePrevious);
+        }
+        return false;
+      }
+      written.push([key, previous]);
+    }
+    return true;
+  } finally {
+    state.weekDaysSaving = false;
+    render();
+  }
+}
+
+// `data-oq-week` names the weekly schedule (silent or cooling) a day button or action belongs to.
+function updateWeekDayMasks(button, update) {
+  const keys = getWeekScheduleKeys(button?.dataset?.oqWeek);
+  if (!keys) return false;
+  return commitWeekDayMasks(keys, update(readWeekSchedule(getEntityValue, keys)));
+}
+
 const controlActionHandlers = {
   "apply-simple-curve": async () => {
     if (state.simpleCurveApplying) return false;
@@ -171,6 +211,14 @@ const controlActionHandlers = {
       commitNumber("curveFallbackSupply", suggestion.value, t("controlActions.curveFallbackApplied"));
     }
   },
+  "toggle-week-day": (button) => {
+    const day = Number(button.dataset.oqWeekDay);
+    const schedule = button.dataset.oqWeekSchedule === "b" ? "b" : "a";
+    if (!Number.isInteger(day) || day < 0 || day > 6) return false;
+    return updateWeekDayMasks(button, (current) => toggleWeekDay(current, schedule, day));
+  },
+  "add-week-schedule": (button) => updateWeekDayMasks(button, addSecondWeekSchedule),
+  "remove-week-schedule": (button) => updateWeekDayMasks(button, removeSecondWeekSchedule),
   apply: () => triggerButton("apply"),
   reset: () => triggerButton("reset"),
 };

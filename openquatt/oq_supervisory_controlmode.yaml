@@ -395,6 +395,31 @@ number:
     initial_value: 90
     entity_category: config
 
+  # Day masks: bit 0 = Monday ... bit 6 = Sunday; a day in both masks uses both windows.
+  - platform: template
+    id: oq_silent_days_a
+    name: "Silent schedule 1 days"
+    icon: mdi:calendar-week
+    min_value: 0
+    max_value: 127
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 127
+    entity_category: config
+
+  - platform: template
+    id: oq_silent_days_b
+    name: "Silent schedule 2 days"
+    icon: mdi:calendar-week
+    min_value: 0
+    max_value: 127
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    entity_category: config
+
   - platform: template
     id: oq_electrical_current_limit_a
     name: "Electrical current limit"
@@ -522,6 +547,24 @@ datetime:
     optimistic: true
     restore_value: true
     initial_value: "07:00:00"
+    entity_category: config
+
+  - platform: template
+    id: oq_silent_b_start_time
+    name: "Silent schedule 2 start time"
+    type: time
+    optimistic: true
+    restore_value: true
+    initial_value: "23:00:00"
+    entity_category: config
+
+  - platform: template
+    id: oq_silent_b_end_time
+    name: "Silent schedule 2 end time"
+    type: time
+    optimistic: true
+    restore_value: true
+    initial_value: "09:00:00"
     entity_category: config
 
   - platform: template
