@@ -503,6 +503,40 @@ void OpenQuattTrends::push_ram_sample_(const TrendSample& sample) {
   }
 }
 
+void OpenQuattTrends::average_power(uint64_t start_ms, uint32_t step_ms, size_t count, float* input_w,
+                                    float* output_w) const {
+  if (input_w == nullptr || output_w == nullptr || step_ms == 0U) return;
+  // A day has 96 blocks and a week 84; samples before the clock synced keep uptime stamps and fall outside.
+  constexpr size_t MAX_BLOCKS = 128;
+  count = std::min(count, MAX_BLOCKS);
+  uint16_t input_samples[MAX_BLOCKS] = {};
+  uint16_t output_samples[MAX_BLOCKS] = {};
+  for (size_t block = 0; block < count; ++block) {
+    input_w[block] = 0.0f;
+    output_w[block] = 0.0f;
+  }
+  TrendSample sample{};
+  for (size_t index = 0; index < this->ram_count_; ++index) {
+    if (!this->get_ram_sample_at_(index, &sample) || sample.timestamp_ms < start_ms) continue;
+    const uint64_t block = (sample.timestamp_ms - start_ms) / step_ms;
+    if (block >= count) continue;
+    const float input = decode_unsigned_(sample.values.input_w);
+    const float output = decode_unsigned_(sample.values.output_w);
+    if (std::isfinite(input)) {
+      input_w[block] += input;
+      ++input_samples[block];
+    }
+    if (std::isfinite(output)) {
+      output_w[block] += output;
+      ++output_samples[block];
+    }
+  }
+  for (size_t block = 0; block < count; ++block) {
+    input_w[block] = input_samples[block] > 0U ? input_w[block] / input_samples[block] : NAN;
+    output_w[block] = output_samples[block] > 0U ? output_w[block] / output_samples[block] : NAN;
+  }
+}
+
 bool OpenQuattTrends::get_ram_sample_at_(size_t ordered_index, TrendSample* sample) const {
   if (sample == nullptr || !this->ram_history_ || ordered_index >= this->ram_count_) {
     return false;

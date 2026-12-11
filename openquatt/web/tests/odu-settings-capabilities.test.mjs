@@ -2,18 +2,20 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
+import { createCsrfForm } from "../js/src/core/browser-utils.js";
 
 // Exercise the actual feature with isolated browser/transport dependencies.
 // This does not replace the integrated odu-settings tests or a hardware test.
-const feature = await readFile(new URL("../js/src/features/odu-settings.js", import.meta.url), "utf8");
-const source = feature.replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
+const modules = await Promise.all(["odu-requests.js", "odu-settings.js"].map((file) =>
+  readFile(new URL(`../js/src/features/${file}`, import.meta.url), "utf8")));
+const source = modules.join("\n").replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
 
 function harness() {
   const state = { busyAction: "", oduSettingsDrafts: {}, oduSettingsStatuses: {}, oduSettingsError: "" };
   const requests = [];
   const responses = [];
   const context = vm.createContext({
-    state, URLSearchParams, Date, Promise, Set, console,
+    state, createCsrfForm, Date, Promise, Set, console,
     window: { setTimeout: (callback) => setTimeout(callback, 0) },
     hasEntity: () => false,
     getInstallationTopology: () => state.topology || "single",

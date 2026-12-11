@@ -95,6 +95,16 @@ class OpenQuattIncidentManager : public Component {
                                                                uint32_t confirmation_revision);
 
   oq_incidents::DerivedOutputs get_outputs(uint8_t hp_index) const;
+  struct CurrentIncident {
+    const char* key;  // Static catalogue string.
+    oq_incidents::IncidentSeverity severity;
+    uint8_t hp_index;
+  };
+  // Copies the current incidents from the published snapshot: confirmed active, or latched until a
+  // confirmed ODU power cycle; status incidents are left out, like in the web app. Read-only; main loop.
+  // False while incident storage is unavailable, and until every configured heat pump has delivered its
+  // initial fault snapshots or lost its link, because an empty list would only mean "not read yet".
+  bool current_incidents(CurrentIncident* out, size_t capacity, size_t& count, bool& truncated) const;
   void set_odu_water_stop_mask(uint8_t mask) { this->odu_water_stop_mask_.store(mask, std::memory_order_relaxed); }
   bool hp_configured(uint8_t hp_index) const;
   uint8_t configured_hp_count() const;

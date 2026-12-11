@@ -1,12 +1,10 @@
 import { invokeActionMap } from "../core/action-router.js";
-import { fetchWithTimeout } from "../core/browser-utils.js";
 import { escapeHtml } from "../core/html.js";
 import { renderNumberInputControl } from "../core/number-controls.js";
 import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
-import { getBasePath } from "../core/url-path.js";
-import { getInstallationTopology } from "./device-context.js";
 import { renderOduEditorAction, renderOduEditorModal, renderOduEditorPanel } from "./odu-editor-ui.js";
+import { fetchOduStatus, getOduEndpoint, getOduHpIndexes, postOduAction, waitForOduOperation } from "./odu-requests.js";
 import { formatNumber, t } from "../i18n/index.js";
 
 const MODE_OPTIONS = [
@@ -48,12 +46,10 @@ function settingsSummary(settings, variant) {
 }
 
 export function getOduSettingsEndpoint(hp, action) {
-  return `${getBasePath()}/openquatt/odu-settings/hp${Number(hp) === 2 ? 2 : 1}/${action}`;
+  return getOduEndpoint("odu-settings", hp, action);
 }
 
-export function getOduSettingsHpIndexes() {
-  return getInstallationTopology() === "duo" ? [1, 2] : [1];
-}
+export const getOduSettingsHpIndexes = getOduHpIndexes;
 
 function normalizeSettings(values = {}) {
   const mode = Number(values.mode);
@@ -122,17 +118,13 @@ function hydrateDraft(status, force = false) {
 }
 
 async function fetchStatus(hp, signal) {
-  return fetchWithTimeout(
-    getOduSettingsEndpoint(hp, "status"),
-    { cache: "no-store", headers: { "Cache-Control": "no-store" }, signal },
-    8000,
-    t("oduSettings.fetchTimeout", { hp }),
-    async (response) => {
-      if (response.status === 404) return normalizeOduSettingsStatus({ available: false, unsupported: true, hp }, hp);
-      if (!response.ok) throw new Error(t("oduSettings.fetchHttp", { hp, status: response.status }));
-      return normalizeOduSettingsStatus(await response.json(), hp);
-    },
-  );
+  const payload = await fetchOduStatus(getOduSettingsEndpoint(hp, "status"), hp, {
+    signal,
+    timeoutMessage: t("oduSettings.fetchTimeout", { hp }),
+    httpError: (status) => t("oduSettings.fetchHttp", { hp, status }),
+    consumeBodyWithinTimeout: true,
+  });
+  return normalizeOduSettingsStatus(payload, hp);
 }
 
 function storeStatus(status, forceDraft = false) {
@@ -194,39 +186,24 @@ async function postAction(hp, action, values = {}) {
     status = await fetchStatus(hp);
     storeStatus(status);
   }
-  const body = new URLSearchParams({ csrf_token: status.csrfToken });
-  Object.entries(values).forEach(([key, value]) => body.set(key, String(value)));
-  const next = await fetchWithTimeout(
-    getOduSettingsEndpoint(hp, action),
-    {
-      method: "POST",
-      cache: "no-store",
-      headers: { "Cache-Control": "no-store", "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-      body: body.toString(),
-    },
-    8000,
-    t("oduSettings.actionTimeout", { hp }),
-    async (response) => {
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(errorMessage(payload?.error || `HTTP ${response.status}`));
-      if (!payload) throw new Error(t("oduSettings.errDefault"));
-      return normalizeOduSettingsStatus(payload, hp);
-    },
-  );
+  const payload = await postOduAction(getOduSettingsEndpoint(hp, action), status.csrfToken, values, {
+    timeoutMessage: t("oduSettings.actionTimeout", { hp }),
+    httpError: errorMessage,
+    invalidResponse: () => t("oduSettings.errDefault"),
+    consumeBodyWithinTimeout: true,
+  });
+  const next = normalizeOduSettingsStatus(payload, hp);
   storeStatus(next);
   return next;
 }
 
-async function waitForOperation(hp) {
-  const deadline = Date.now() + 35000;
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => window.setTimeout(resolve, 500));
+function waitForOperation(hp) {
+  return waitForOduOperation(async () => {
     const status = await fetchStatus(hp);
     storeStatus(status);
     render();
-    if (!status.busy) return status;
-  }
-  throw new Error(t("oduSettings.waitLong"));
+    return status;
+  }, 35000, () => t("oduSettings.waitLong"));
 }
 
 function parseDraftInteger(value) {

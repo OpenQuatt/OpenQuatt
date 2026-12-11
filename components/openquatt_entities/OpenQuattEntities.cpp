@@ -1,5 +1,6 @@
 #include "OpenQuattEntities.h"
 
+#include "OpenQuattChunkedJsonWriter.h"
 #include "OpenQuattHttpStatus.h"
 #include <algorithm>
 #include <cerrno>
@@ -7,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "esphome/core/application.h"
@@ -64,129 +66,10 @@ bool parse_curve_value(const std::string& raw, float* value) {
 // Match JsonBuilder::serialize()'s maximum supported document size.
 constexpr size_t ENTITY_JSON_BUFFER_SIZE = 5120;
 
-class ChunkedJsonWriter {
- public:
-  explicit ChunkedJsonWriter(httpd_req_t* req) : req_(req) { this->buffer_.allocate(BUFFER_SIZE); }
-
-  bool ready() const { return static_cast<bool>(this->buffer_); }
-
-  bool write_char(char c) { return this->write_bytes_(&c, 1); }
-
-  bool write_literal(const char* text) {
-    if (text == nullptr) {
-      return true;
-    }
-    return this->write_bytes_(text, std::strlen(text));
-  }
-
-  bool write_json_string(const char* value, size_t len) {
-    if (!this->write_char('"')) {
-      return false;
-    }
-    for (size_t index = 0; index < len; ++index) {
-      const unsigned char c = static_cast<unsigned char>(value[index]);
-      switch (c) {
-        case '\\':
-          if (!this->write_literal("\\\\")) {
-            return false;
-          }
-          break;
-        case '"':
-          if (!this->write_literal("\\\"")) {
-            return false;
-          }
-          break;
-        case '\b':
-          if (!this->write_literal("\\b")) {
-            return false;
-          }
-          break;
-        case '\f':
-          if (!this->write_literal("\\f")) {
-            return false;
-          }
-          break;
-        case '\n':
-          if (!this->write_literal("\\n")) {
-            return false;
-          }
-          break;
-        case '\r':
-          if (!this->write_literal("\\r")) {
-            return false;
-          }
-          break;
-        case '\t':
-          if (!this->write_literal("\\t")) {
-            return false;
-          }
-          break;
-        default:
-          if (c < 0x20) {
-            char buffer[7];
-            const int written = std::snprintf(buffer, sizeof(buffer), "\\u%04X", c);
-            if (written < 0 || !this->write_bytes_(buffer, static_cast<size_t>(written))) {
-              return false;
-            }
-          } else if (!this->write_char(static_cast<char>(c))) {
-            return false;
-          }
-          break;
-      }
-    }
-    return this->write_char('"');
-  }
-
-  bool flush() {
-    if (this->used_ == 0) {
-      return true;
-    }
-    if (!this->buffer_ ||
-        httpd_resp_send_chunk(this->req_, this->buffer_.data(), static_cast<ssize_t>(this->used_)) != ESP_OK) {
-      return false;
-    }
-    this->used_ = 0;
-    return true;
-  }
-
- private:
-  static constexpr size_t BUFFER_SIZE = 512;
-
-  bool write_bytes_(const char* data, size_t len) {
-    if (!this->buffer_) {
-      return false;
-    }
-    if (data == nullptr || len == 0) {
-      return true;
-    }
-
-    size_t remaining = len;
-    const char* cursor = data;
-    while (remaining > 0) {
-      if (this->used_ == BUFFER_SIZE && !this->flush()) {
-        return false;
-      }
-
-      const size_t space = BUFFER_SIZE - this->used_;
-      const size_t to_copy = std::min(space, remaining);
-      std::memcpy(this->buffer_.data() + this->used_, cursor, to_copy);
-      this->used_ += to_copy;
-      cursor += to_copy;
-      remaining -= to_copy;
-    }
-
-    return true;
-  }
-
-  httpd_req_t* req_;
-  PsramBuffer<char> buffer_{};
-  size_t used_{0};
-};
-
 struct RequestedEntity {
-  std::string key;
-  std::string domain;
-  std::string name;
+  std::string_view key;
+  std::string_view domain;
+  std::string_view name;
 };
 
 struct EntityPayload {
@@ -195,15 +78,12 @@ struct EntityPayload {
   EntityJsonGenerator all_generator{nullptr};
 };
 
-bool entity_name_matches(EntityBase* entity, const std::string& name) {
-  return entity != nullptr && entity->get_name() == name;
-}
-
 template <typename EntitiesT>
-EntityPayload find_entity_in(const EntitiesT& entities, const std::string& name, EntityJsonGenerator state_generator,
+EntityPayload find_entity_in(const EntitiesT& entities, std::string_view name, EntityJsonGenerator state_generator,
                              EntityJsonGenerator all_generator, bool include_internal) {
   for (auto* entity : entities) {
-    if (entity == nullptr || (!include_internal && entity->is_internal()) || !entity_name_matches(entity, name)) {
+    if (entity == nullptr || (!include_internal && entity->is_internal()) ||
+        entity->get_name() != StringRef(name.data(), name.size())) {
       continue;
     }
     return EntityPayload{entity, state_generator, all_generator};
@@ -288,17 +168,17 @@ EntityPayload find_entity_payload(const RequestedEntity& entity, bool include_in
   return EntityPayload{};
 }
 
-bool parse_entity_line(const std::string& line, RequestedEntity* entity) {
+bool parse_entity_line(std::string_view line, RequestedEntity* entity) {
   if (entity == nullptr || line.empty()) {
     return false;
   }
 
   const size_t first_tab = line.find('\t');
-  if (first_tab == std::string::npos) {
+  if (first_tab == std::string_view::npos) {
     return false;
   }
   const size_t second_tab = line.find('\t', first_tab + 1);
-  if (second_tab == std::string::npos) {
+  if (second_tab == std::string_view::npos) {
     return false;
   }
 
@@ -306,24 +186,6 @@ bool parse_entity_line(const std::string& line, RequestedEntity* entity) {
   entity->domain = line.substr(first_tab + 1, second_tab - first_tab - 1);
   entity->name = line.substr(second_tab + 1);
   return !entity->key.empty() && !entity->domain.empty() && !entity->name.empty();
-}
-
-std::vector<RequestedEntity> parse_entities(const std::string& raw) {
-  std::vector<RequestedEntity> entities;
-  size_t start = 0;
-  while (start < raw.size()) {
-    const size_t end = raw.find('\n', start);
-    const size_t length = (end == std::string::npos ? raw.size() : end) - start;
-    RequestedEntity entity;
-    if (parse_entity_line(raw.substr(start, length), &entity)) {
-      entities.push_back(std::move(entity));
-    }
-    if (end == std::string::npos) {
-      break;
-    }
-    start = end + 1;
-  }
-  return entities;
 }
 
 class OpenQuattEntitiesRequestHandler : public AsyncWebHandler {
@@ -461,8 +323,9 @@ bool OpenQuattEntities::queue_curve_batch(const std::array<float, 6>& values) {
 
 void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& detail, const std::string& entities) const {
   PsramBuffer<char> serialized;
-  ChunkedJsonWriter writer(req);
-  if (!serialized.allocate_external(ENTITY_JSON_BUFFER_SIZE) || !writer.ready()) {
+  openquatt_common::ChunkedJsonWriter<512, PsramBuffer<char>> writer(req);
+  const bool writer_ready = writer.allocate_buffer();
+  if (!serialized.allocate_external(ENTITY_JSON_BUFFER_SIZE) || !writer_ready) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_send(req, R"({"ok":false,"error":"serialization_unavailable"})", HTTPD_RESP_USE_STRLEN);
     return;
@@ -471,8 +334,10 @@ void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& deta
   // Mirror ESPHome's direct entity endpoints: an explicitly requested internal entity is returned,
   // even when internal entities are not listed in the web UI.
   const bool include_internal = true;
-  std::vector<std::string> missing;
-  std::vector<std::string> errors;
+  // The handler owns the decoded string until this response has been sent.
+  const std::string_view raw(entities);
+  std::vector<std::string_view> missing;
+  std::vector<std::string_view> errors;
 
   if (!writer.write_literal(R"({"ok":true,"detail":)") ||
       !writer.write_json_string(detail_all ? "all" : "state", detail_all ? 3 : 5) ||
@@ -482,7 +347,14 @@ void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& deta
   }
 
   bool first_entity = true;
-  for (const auto& entity : parse_entities(entities)) {
+  for (size_t start = 0; start < raw.size();) {
+    const size_t end = raw.find('\n', start);
+    const std::string_view line = raw.substr(start, end == std::string_view::npos ? end : end - start);
+    start = end == std::string_view::npos ? raw.size() : end + 1;
+    RequestedEntity entity;
+    if (!parse_entity_line(line, &entity)) {
+      continue;
+    }
     const EntityPayload payload = find_entity_payload(entity, include_internal);
     if (payload.source == nullptr || payload.all_generator == nullptr) {
       missing.push_back(entity.key);
@@ -508,7 +380,7 @@ void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& deta
       break;
     }
     first_entity = false;
-    if (!writer.write_json_string(entity.key.c_str(), entity.key.size()) || !writer.write_char(':') ||
+    if (!writer.write_json_string(entity.key.data(), entity.key.size()) || !writer.write_char(':') ||
         !writer.write_literal(serialized.data())) {
       break;
     }
@@ -520,7 +392,7 @@ void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& deta
   }
   for (size_t index = 0; index < missing.size(); ++index) {
     if ((index > 0 && !writer.write_char(',')) ||
-        !writer.write_json_string(missing[index].c_str(), missing[index].size())) {
+        !writer.write_json_string(missing[index].data(), missing[index].size())) {
       break;
     }
   }
@@ -531,7 +403,7 @@ void OpenQuattEntities::write_entities(httpd_req_t* req, const std::string& deta
   }
   for (size_t index = 0; index < errors.size(); ++index) {
     if ((index > 0 && !writer.write_char(',')) ||
-        !writer.write_json_string(errors[index].c_str(), errors[index].size())) {
+        !writer.write_json_string(errors[index].data(), errors[index].size())) {
       break;
     }
   }

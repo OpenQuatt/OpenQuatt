@@ -13,7 +13,8 @@ CPP = ROOT / "components/openquatt_entities/OpenQuattEntities.cpp"
 class EntityJsonScratchRuntimeTest(unittest.TestCase):
     def test_fit_overflow_and_allocation_failure_boundaries(self):
         cpp = CPP.read_text()
-        writer = cpp[cpp.index("// Match JsonBuilder::serialize()") : cpp.index("struct RequestedEntity")]
+        constants = cpp[cpp.index("// Match JsonBuilder::serialize()") : cpp.index("struct RequestedEntity")]
+        requested = cpp[cpp.index("struct RequestedEntity") : cpp.index("struct EntityPayload")]
         parser = cpp[cpp.index("bool parse_entity_line(") : cpp.index("class OpenQuattEntitiesRequestHandler")]
         method = cpp[cpp.index("void OpenQuattEntities::write_entities(") : cpp.rindex("}  // namespace openquatt_entities")]
         source = r"""
@@ -23,16 +24,10 @@ class EntityJsonScratchRuntimeTest(unittest.TestCase):
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
-using ssize_t = long;
-constexpr int ESP_OK = 0;
-constexpr int HTTPD_RESP_USE_STRLEN = -1;
-struct httpd_req_t { std::string body, status="200 OK"; int chunks=0; bool ended=false; };
-int httpd_resp_send_chunk(httpd_req_t* r,const char* p,ssize_t n) {
-  if (!p) r->ended=true; else {r->body.append(p,n); ++r->chunks;} return ESP_OK;
-}
-void httpd_resp_set_status(httpd_req_t* r,const char* s) {r->status=s;}
-int httpd_resp_send(httpd_req_t* r,const char* s,int) {r->body=s; r->ended=true; return ESP_OK;}
+#include "OpenQuattChunkedJsonWriter.h"
+namespace openquatt_common = esphome::openquatt_common;
 bool fail_json=false, fail_writer=false;
 int live_buffers=0;
 template<class T> class PsramBuffer {
@@ -43,7 +38,7 @@ template<class T> class PsramBuffer {
  bool allocate_external(size_t n) {assert(n==5120); if(fail_json)return false; return reserve(n);}
  bool reserve(size_t n) {data_.reset(new T[n]); size_=n; ++live_buffers; return true;}
  explicit operator bool()const{return bool(data_);}
- T* data(){return data_.get();} size_t size()const{return size_;}
+ T* data(){return data_.get();} const T* data()const{return data_.get();} size_t size()const{return size_;}
 };
 namespace json {
 class JsonBuilder {
@@ -55,7 +50,7 @@ class JsonBuilder {
  }
 };
 }
-struct RequestedEntity {std::string key,domain,name;};
+""" + requested + r"""
 struct Payload {std::string value;};
 Payload small{R"({"value":1})"};
 Payload fit{std::string("{\"value\":\"")+std::string(5107,'a')+"\"}"};
@@ -73,11 +68,12 @@ class OpenQuattEntities {
  void* web_server_=nullptr;
  void write_entities(httpd_req_t*,const std::string&,const std::string&)const;
 };
-""" + writer + parser + method + r"""
-void run(const char* label,const std::string& entities) {
- httpd_req_t r; OpenQuattEntities c; c.write_entities(&r,"all",entities);
+""" + constants + parser + method + r"""
+void run(const char* label,const std::string& entities,const char* detail="all") {
+ httpd_req_t r; OpenQuattEntities c; c.write_entities(&r,detail,entities);
  assert(live_buffers==0);
- std::cout<<label<<'\t'<<r.status<<'\t'<<r.chunks<<'\t'<<r.ended<<'\t'<<r.body<<'\n';
+ std::cout<<label<<'\t'<<r.status<<'\t'<<r.chunk_count<<'\t'<<(r.sent || r.terminators==1)
+          <<'\t'<<std::string_view(r.body.data(),r.size)<<'\n';
 }
 int main() {
  assert(fit.value.size()==5119 && equal.value.size()==5120 && large.value.size()==5121);
@@ -85,25 +81,38 @@ int main() {
  run("equal","equal\tsensor\tequal");
  run("large","large\tsensor\tlarge");
  run("mixed","bad\"\\key\tsensor\tlarge\nsmall\tsensor\tsmall\nabsent\tsensor\tabsent\nlast\tsensor\tequal");
+ run("rows","\nmalformed\n\tsensor\tsmall\nno_domain\t\tsmall\nno_name\tsensor\t\n"
+            "repeat\tsensor\tsmall\nrepeat\tsensor\tsmall\nmiss\tsensor\tsmall\textra\n"
+            "miss\tsensor\tabsent\nnaïef\tsensor\tsmall\n", "state");
  fail_json=true; run("json_fail","small\tsensor\tsmall"); fail_json=false;
  fail_writer=true; run("writer_fail","small\tsensor\tsmall"); fail_writer=false;
+ httpd_req_t aborted; aborted.fail_chunk_at=1;
+ OpenQuattEntities c; c.write_entities(&aborted,"all","fit\tsensor\tfit");
+ assert(aborted.chunk_count==0 && aborted.chunk_calls==2 && aborted.terminators==1 && live_buffers==0);
  run("retry","small\tsensor\tsmall");
 }
 """
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "entity_json_scratch"
-            command = compiler_command("-x", "c++", "-", "-o", str(binary))
+            command = compiler_command(
+                "-I", str(ROOT / "tests/fixtures/odu_json_writer"),
+                "-I", str(ROOT / "components/openquatt_common"),
+                "-x", "c++", "-", "-o", str(binary),
+            )
             compiled = run_process(command, input=source, text=True, capture_output=True,
                                    timeout=COMPILE_TIMEOUT_SECONDS)
             self.assertEqual(compiled.returncode, 0, compiled.stderr[-6000:])
             result = run_process([str(binary)], check=True, text=True, capture_output=True,
                                  timeout=RUN_TIMEOUT_SECONDS)
         rows = {}
+        raw_bodies = {}
         for line in result.stdout.splitlines():
             name, status, chunks, ended, body = line.split("\t", 4)
             rows[name] = (status, int(chunks), ended, json.loads(body))
-        self.assertEqual(set(rows), {"fit", "equal", "large", "mixed", "json_fail", "writer_fail", "retry"})
+            raw_bodies[name] = body
+        self.assertEqual(set(rows), {"fit", "equal", "large", "mixed", "rows", "json_fail", "writer_fail", "retry"})
         self.assertEqual(len(rows["fit"][3]["entities"]["fit"]["value"]), 5107)
+        self.assertEqual(rows["fit"][1], 11)
         for name in ["equal", "large"]:
             self.assertEqual(rows[name][3]["entities"], {})
             self.assertEqual(rows[name][3]["errors"], [name])
@@ -111,6 +120,11 @@ int main() {
         self.assertEqual(mixed["entities"], {"small": {"value": 1}})
         self.assertEqual(mixed["missing"], ["absent"])
         self.assertEqual(mixed["errors"], ['bad"\\key', "last"])
+        self.assertEqual(
+            raw_bodies["rows"],
+            '{"ok":true,"detail":"state","entities":{"repeat":{"value":1},"repeat":{"value":1},'
+            '"naïef":{"value":1}},"missing":["miss","miss"],"errors":[]}',
+        )
         for name in ["json_fail", "writer_fail"]:
             status, chunks, ended, body = rows[name]
             self.assertEqual(status, "503 Service Unavailable")

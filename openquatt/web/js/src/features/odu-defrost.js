@@ -1,13 +1,11 @@
 import { invokeActionMap } from "../core/action-router.js";
-import { fetchWithTimeout } from "../core/browser-utils.js";
 import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
 import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
-import { getBasePath } from "../core/url-path.js";
 import { formatNumber, t } from "../i18n/index.js";
-import { getInstallationTopology } from "./device-context.js";
 import { renderOduEditorAction, renderOduEditorModal, renderOduEditorPanel } from "./odu-editor-ui.js";
+import { fetchOduStatus, getOduEndpoint, getOduHpIndexes, postOduAction } from "./odu-requests.js";
 
 const STATE_KEYS = {
   IDLE: "oduDefrost.stateIdle", QUEUED: "oduDefrost.stateQueued", LOADING: "oduDefrost.stateLoading", LOADED: "oduDefrost.stateLoaded",
@@ -47,12 +45,10 @@ function operationLabel(mode) {
 }
 
 export function getOduDefrostEndpoint(hp, action) {
-  return `${getBasePath()}/openquatt/odu-defrost/hp${Number(hp) === 2 ? 2 : 1}/${action}`;
+  return getOduEndpoint("odu-defrost", hp, action);
 }
 
-export function getOduDefrostHpIndexes() {
-  return getInstallationTopology() === "duo" ? [1, 2] : [1];
-}
+export const getOduDefrostHpIndexes = getOduHpIndexes;
 
 function integer(value) {
   if (value === null || value === undefined || value === "") return -1;
@@ -96,11 +92,13 @@ export function getOduDefrostStatus(hp) {
 }
 
 async function fetchStatus(hp) {
-  const response = await fetchWithTimeout(getOduDefrostEndpoint(hp, "status"), {
-    cache: "no-store", headers: { "Cache-Control": "no-store" },
-  }, 8000, t("oduDefrost.statusTimeout", { hp: formatNumber(hp, { maximumFractionDigits: 0 }) }));
-  if (!response.ok) throw new Error(t("oduDefrost.statusHttp", { hp: formatNumber(hp, { maximumFractionDigits: 0 }), status: formatNumber(response.status, { maximumFractionDigits: 0 }) }));
-  return normalizeOduDefrostStatus(await response.json(), hp);
+  const displayHp = formatNumber(hp, { maximumFractionDigits: 0 });
+  const payload = await fetchOduStatus(getOduDefrostEndpoint(hp, "status"), hp, {
+    allowUnsupported: false,
+    timeoutMessage: t("oduDefrost.statusTimeout", { hp: displayHp }),
+    httpError: (status) => t("oduDefrost.statusHttp", { hp: displayHp, status: formatNumber(status, { maximumFractionDigits: 0 }) }),
+  });
+  return normalizeOduDefrostStatus(payload, hp);
 }
 
 function storeStatus(status) {
@@ -171,14 +169,11 @@ async function postAction(hp, action, extra = {}) {
   let status = getOduDefrostStatus(hp);
   if (!status?.csrfToken) status = await fetchStatus(hp);
   if (!status.csrfToken) throw new Error(t("oduDefrost.errorCsrfMissing"));
-  const body = new URLSearchParams({ csrf_token: status.csrfToken, ...extra });
-  const response = await fetchWithTimeout(getOduDefrostEndpoint(hp, action), {
-    method: "POST", cache: "no-store",
-    headers: { "Cache-Control": "no-store", "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-    body: body.toString(),
-  }, 8000, t("oduDefrost.actionTimeout", { hp: formatNumber(hp, { maximumFractionDigits: 0 }) }));
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(actionError(payload.error || `HTTP ${response.status}`));
+  const payload = await postOduAction(getOduDefrostEndpoint(hp, action), status.csrfToken, extra, {
+    timeoutMessage: t("oduDefrost.actionTimeout", { hp: formatNumber(hp, { maximumFractionDigits: 0 }) }),
+    httpError: actionError,
+    invalidResponse: () => t("oduDefrost.errorRejected"),
+  });
   const next = normalizeOduDefrostStatus(payload, hp);
   if (operationEpoch === Number(state.oduDefrostEpoch || 0)) storeStatus(next);
   return next;

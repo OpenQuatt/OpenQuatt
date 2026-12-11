@@ -6,7 +6,15 @@ bool successful_weather_fetch = false;
 
 // Compile the actual component implementation and its actual PSRAM helper.
 // Only platform APIs and the separately tested network transport are replaced.
+#include <new>
 #include "components/openquatt_weather/OpenQuattWeather.cpp"
+
+namespace weather_fixture {
+// Each harness device stands for a fresh boot: forget the shared HTTPS worker and its clients.
+inline void reset_shared_worker() {
+  new (&esphome::openquatt_common::https_worker) esphome::openquatt_common::HttpsWorker();
+}
+}  // namespace weather_fixture
 
 namespace esphome::openquatt_weather {
 bool OpenQuattWeather::fetch_() {
@@ -48,14 +56,11 @@ class LocationText : public openquatt_weather::WeatherLocationText {
 
 class Device : public openquatt_weather::OpenQuattWeather {
  public:
+  // One pass of the shared HTTPS worker after its wake-up.
   void run_notified_worker() {
     assert(env.notifications == 1);
-    try {
-      worker_entry_(this);
-      assert(false && "persistent worker must park rather than return");
-    } catch (const weather_fixture::WorkerParked&) {
-      assert(env.notifications == 0);
-    }
+    env.notifications = 0;
+    https_worker_service();
     assert(phase_.load(std::memory_order_acquire) == oq_weather::MailboxPhase::READY);
   }
   bool pending() const { return pending_save_; }
@@ -99,6 +104,7 @@ struct Harness {
   ota::OTAComponent ota_owner;
 
   explicit Harness(bool restored_enabled = false, bool legacy_enabled = false) {
+    weather_fixture::reset_shared_worker();
     if (restored_enabled) {
       env.committed_consent = 1;
       env.namespace_exists = true;
@@ -160,6 +166,36 @@ void weather_waits_for_manifest(bool cancel) {
   h.enabled.turn_off();
   h.finish_job();
   assert(!h.enabled.state && !https_slot.try_acquire());
+  https_slot.release();
+}
+
+// A cloud session that checks in every few seconds takes the slot back soon after giving it up, so
+// a due fetch that found the slot busy retries on the next loop instead of the next poll.
+void busy_slot_retries_on_the_next_loop(bool paused) {
+  using openquatt_weather::https_slot;
+  reset_environment("52.09000, 6.15556");
+  env.network_connected = true;
+  Harness h(true);
+  assert(https_slot.try_acquire());  // Held by an open cloud session.
+  h.device.update();
+  assert(h.device.idle() && env.fetch_calls == 0 && https_slot.wanted());
+  https_slot.release();  // The cloud gives the slot up and takes it back before the next poll.
+  assert(https_slot.try_acquire() && !https_slot.wanted());
+  h.device.loop();
+  assert(h.device.idle() && https_slot.wanted());  // The loop tried again.
+  if (paused) h.paused.publish_state(true);
+  https_slot.release();
+  h.device.loop();
+  if (paused) {
+    assert(h.device.idle() && https_slot.try_acquire());
+    https_slot.release();
+    return;
+  }
+  assert(h.device.queued() && !https_slot.try_acquire());
+  h.finish_job();
+  assert(https_slot.try_acquire());
+  h.device.loop();
+  assert(h.device.idle());
   https_slot.release();
 }
 
@@ -762,6 +798,10 @@ int main(int argc, char** argv) {
     weather_waits_for_manifest(false);
   else if (scenario == "manifest_slot_cancel")
     weather_waits_for_manifest(true);
+  else if (scenario == "busy_slot_retry")
+    busy_slot_retries_on_the_next_loop(false);
+  else if (scenario == "busy_slot_retry_paused")
+    busy_slot_retries_on_the_next_loop(true);
   else
     assert(false && "unknown scenario");
 }

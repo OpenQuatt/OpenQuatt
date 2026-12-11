@@ -1,5 +1,7 @@
 #include "OpenQuattDecisionLog.h"
 
+#include "OpenQuattChunkedJsonWriter.h"
+
 #include <algorithm>
 #include <array>
 #include <cinttypes>
@@ -56,125 +58,6 @@ T* allocate_internal(size_t count) {
   }
   return data;
 }
-
-class ChunkedJsonWriter {
- public:
-  explicit ChunkedJsonWriter(httpd_req_t* req) : req_(req) {}
-
-  bool write_char(char c) { return this->write_bytes_(&c, 1); }
-
-  bool write_literal(const char* text) {
-    if (text == nullptr) {
-      return true;
-    }
-    return this->write_bytes_(text, std::strlen(text));
-  }
-
-  bool write_string(const char* value) {
-    if (!this->write_char('"')) {
-      return false;
-    }
-    const char* cursor = value != nullptr ? value : "";
-    while (*cursor != '\0') {
-      const unsigned char c = static_cast<unsigned char>(*cursor++);
-      switch (c) {
-        case '\\':
-          if (!this->write_literal("\\\\")) return false;
-          break;
-        case '"':
-          if (!this->write_literal("\\\"")) return false;
-          break;
-        case '\b':
-          if (!this->write_literal("\\b")) return false;
-          break;
-        case '\f':
-          if (!this->write_literal("\\f")) return false;
-          break;
-        case '\n':
-          if (!this->write_literal("\\n")) return false;
-          break;
-        case '\r':
-          if (!this->write_literal("\\r")) return false;
-          break;
-        case '\t':
-          if (!this->write_literal("\\t")) return false;
-          break;
-        default:
-          if (c < 0x20) {
-            char escaped[7];
-            const int len = std::snprintf(escaped, sizeof(escaped), "\\u%04X", c);
-            if (len < 0 || !this->write_bytes_(escaped, static_cast<size_t>(len))) return false;
-          } else if (!this->write_char(static_cast<char>(c))) {
-            return false;
-          }
-          break;
-      }
-    }
-    return this->write_char('"');
-  }
-
-  bool write_uint32(uint32_t value) {
-    char buffer[24];
-    const int len = std::snprintf(buffer, sizeof(buffer), "%" PRIu32, value);
-    return len >= 0 && this->write_bytes_(buffer, static_cast<size_t>(len));
-  }
-
-  bool write_uint64(uint64_t value) {
-    char buffer[32];
-    const int len = std::snprintf(buffer, sizeof(buffer), "%" PRIu64, value);
-    return len >= 0 && this->write_bytes_(buffer, static_cast<size_t>(len));
-  }
-
-  bool write_int32(int32_t value) {
-    char buffer[24];
-    const int len = std::snprintf(buffer, sizeof(buffer), "%" PRId32, value);
-    return len >= 0 && this->write_bytes_(buffer, static_cast<size_t>(len));
-  }
-
-  bool write_size(size_t value) {
-    char buffer[24];
-    const int len = std::snprintf(buffer, sizeof(buffer), "%zu", value);
-    return len >= 0 && this->write_bytes_(buffer, static_cast<size_t>(len));
-  }
-
-  bool flush() {
-    if (this->used_ == 0) {
-      return true;
-    }
-    if (httpd_resp_send_chunk(this->req_, this->buffer_, static_cast<ssize_t>(this->used_)) != ESP_OK) {
-      return false;
-    }
-    this->used_ = 0;
-    return true;
-  }
-
- private:
-  static constexpr size_t BUFFER_SIZE = 384;
-
-  bool write_bytes_(const char* data, size_t len) {
-    if (data == nullptr || len == 0) {
-      return true;
-    }
-    size_t remaining = len;
-    const char* cursor = data;
-    while (remaining > 0) {
-      if (this->used_ == BUFFER_SIZE && !this->flush()) {
-        return false;
-      }
-      const size_t space = BUFFER_SIZE - this->used_;
-      const size_t to_copy = std::min(space, remaining);
-      std::memcpy(this->buffer_ + this->used_, cursor, to_copy);
-      this->used_ += to_copy;
-      cursor += to_copy;
-      remaining -= to_copy;
-    }
-    return true;
-  }
-
-  httpd_req_t* req_;
-  char buffer_[BUFFER_SIZE]{};
-  size_t used_{0};
-};
 
 class OpenQuattDecisionLogRequestHandler : public AsyncWebHandler {
  public:
@@ -1413,7 +1296,7 @@ const char* OpenQuattDecisionLog::state_to_string_(uint8_t value) {
 }
 
 void OpenQuattDecisionLog::write_decision_log(httpd_req_t* req) const {
-  ChunkedJsonWriter writer(req);
+  openquatt_common::ChunkedJsonWriter<384> writer(req);
   const uint64_t boot_epoch_s = this->boot_epoch_s_();
   const uint64_t uptime_s = this->monotonic_uptime_s_();
   const uint32_t internal_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
@@ -1459,18 +1342,18 @@ void OpenQuattDecisionLog::write_decision_log(httpd_req_t* req) const {
       writer.write_literal(R"(,"event_record_size":)") && writer.write_size(sizeof(DecisionEvent)) &&
       writer.write_literal(R"(,"bucket_record_size":)") && writer.write_size(sizeof(HourBucket)) &&
       writer.write_literal(R"(,"event_count":)") && writer.write_size(visible_event_count) &&
-      writer.write_literal(R"(,"dropped_count":)") && writer.write_uint32(dropped_count) &&
+      writer.write_literal(R"(,"dropped_count":)") && writer.write_uint(dropped_count) &&
       writer.write_literal(R"(,"boot_epoch_s":)") && writer.write_uint64(boot_epoch_s) &&
       writer.write_literal(R"(,"uptime_s":)") && writer.write_uint64(uptime_s) &&
-      writer.write_literal(R"(,"internal_heap_free":)") && writer.write_uint32(internal_free) &&
-      writer.write_literal(R"(,"internal_heap_min":)") && writer.write_uint32(internal_min) &&
-      writer.write_literal(R"(,"psram_free":)") && writer.write_uint32(psram_free) &&
-      writer.write_literal(R"(,"flash_stored_events":)") && writer.write_uint32(this->flash_stored_event_count_) &&
-      writer.write_literal(R"(,"flash_oldest_epoch_s":)") && writer.write_uint32(this->flash_oldest_epoch_s_) &&
-      writer.write_literal(R"(,"flash_newest_epoch_s":)") && writer.write_uint32(this->flash_newest_epoch_s_) &&
-      writer.write_literal(R"(,"flash_last_flush_epoch_s":)") && writer.write_uint32(this->flash_last_flush_epoch_s_) &&
+      writer.write_literal(R"(,"internal_heap_free":)") && writer.write_uint(internal_free) &&
+      writer.write_literal(R"(,"internal_heap_min":)") && writer.write_uint(internal_min) &&
+      writer.write_literal(R"(,"psram_free":)") && writer.write_uint(psram_free) &&
+      writer.write_literal(R"(,"flash_stored_events":)") && writer.write_uint(this->flash_stored_event_count_) &&
+      writer.write_literal(R"(,"flash_oldest_epoch_s":)") && writer.write_uint(this->flash_oldest_epoch_s_) &&
+      writer.write_literal(R"(,"flash_newest_epoch_s":)") && writer.write_uint(this->flash_newest_epoch_s_) &&
+      writer.write_literal(R"(,"flash_last_flush_epoch_s":)") && writer.write_uint(this->flash_last_flush_epoch_s_) &&
       writer.write_literal(R"(,"flash_storage_bytes":)") && writer.write_size(FLASH_TOTAL_BYTES) &&
-      writer.write_literal(R"(,"flash_write_count":)") && writer.write_uint32(this->next_flash_sequence_) &&
+      writer.write_literal(R"(,"flash_write_count":)") && writer.write_uint(this->next_flash_sequence_) &&
       writer.write_literal(R"(},"events":[)");
 
   bool first_event = true;
@@ -1485,21 +1368,20 @@ void OpenQuattDecisionLog::write_decision_log(httpd_req_t* req) const {
       continue;
     }
     ok = (first_event || writer.write_char(',')) && writer.write_literal(R"({"seq":)") &&
-         writer.write_uint32(event.seq) && writer.write_literal(R"(,"uptime_s":)") &&
+         writer.write_uint(event.seq) && writer.write_literal(R"(,"uptime_s":)") &&
          writer.write_uint64(event.uptime_s) && writer.write_literal(R"(,"epoch_s":)") &&
          writer.write_uint64(epoch_s) && writer.write_literal(R"(,"event_type":)") &&
          writer.write_string(event_type_to_string_(event.event_type)) && writer.write_literal(R"(,"subject":)") &&
          writer.write_string(subject_to_string_(event.subject)) && writer.write_literal(R"(,"reason":)") &&
          writer.write_string(reason_to_string_(event.reason_code)) && writer.write_literal(R"(,"severity":)") &&
          writer.write_string(severity_to_string_(event.severity)) && writer.write_literal(R"(,"cm":)") &&
-         writer.write_uint32(event.control_mode_code) && writer.write_literal(R"(,"from":)") &&
+         writer.write_uint(event.control_mode_code) && writer.write_literal(R"(,"from":)") &&
          writer.write_string(state_to_string_(event.from_state)) && writer.write_literal(R"(,"to":)") &&
          writer.write_string(state_to_string_(event.to_state)) && writer.write_literal(R"(,"value_a":)") &&
-         writer.write_int32(event.value_a) && writer.write_literal(R"(,"value_b":)") &&
-         writer.write_int32(event.value_b) && writer.write_literal(R"(,"threshold_a":)") &&
-         writer.write_int32(event.threshold_a) && writer.write_literal(R"(,"duration_s":)") &&
-         writer.write_uint32(event.duration_s) && writer.write_literal(R"(,"flags":)") &&
-         writer.write_uint32(event.flags) && writer.write_char('}');
+         writer.write_int(event.value_a) && writer.write_literal(R"(,"value_b":)") && writer.write_int(event.value_b) &&
+         writer.write_literal(R"(,"threshold_a":)") && writer.write_int(event.threshold_a) &&
+         writer.write_literal(R"(,"duration_s":)") && writer.write_uint(event.duration_s) &&
+         writer.write_literal(R"(,"flags":)") && writer.write_uint(event.flags) && writer.write_char('}');
     if (ok) {
       first_event = false;
     }
@@ -1512,27 +1394,27 @@ void OpenQuattDecisionLog::write_decision_log(httpd_req_t* req) const {
     const bool bucket_ok =
         prefix_ok && writer.write_literal(R"({"hour_start_uptime_s":)") &&
         writer.write_uint64(bucket.hour_start_uptime_s) && writer.write_literal(R"(,"hour_start_epoch_s":)") &&
-        writer.write_uint32(bucket.hour_start_epoch_s) && writer.write_literal(R"(,"source":)") &&
+        writer.write_uint(bucket.hour_start_epoch_s) && writer.write_literal(R"(,"source":)") &&
         writer.write_string(source) && writer.write_literal(R"(,"starts_hp1":)") &&
-        writer.write_uint32(bucket.starts_hp1) && writer.write_literal(R"(,"starts_hp2":)") &&
-        writer.write_uint32(bucket.starts_hp2) && writer.write_literal(R"(,"stops_hp1":)") &&
-        writer.write_uint32(bucket.stops_hp1) && writer.write_literal(R"(,"stops_hp2":)") &&
-        writer.write_uint32(bucket.stops_hp2) && writer.write_literal(R"(,"topology_single_count":)") &&
-        writer.write_uint32(bucket.topology_single_count) && writer.write_literal(R"(,"topology_duo_count":)") &&
-        writer.write_uint32(bucket.topology_duo_count) && writer.write_literal(R"(,"cv_assist_start_count":)") &&
-        writer.write_uint32(bucket.cv_assist_start_count) && writer.write_literal(R"(,"cv_assist_stop_count":)") &&
-        writer.write_uint32(bucket.cv_assist_stop_count) && writer.write_literal(R"(,"cooling_limited_count":)") &&
-        writer.write_uint32(bucket.cooling_limited_count) && writer.write_literal(R"(,"cooling_released_count":)") &&
-        writer.write_uint32(bucket.cooling_released_count) && writer.write_literal(R"(,"dewpoint_stop_count":)") &&
-        writer.write_uint32(bucket.dewpoint_stop_count) && writer.write_literal(R"(,"sticky_run_count":)") &&
-        writer.write_uint32(bucket.sticky_run_count) && writer.write_literal(R"(,"defrost_seen_count_hp1":)") &&
-        writer.write_uint32(bucket.defrost_seen_count_hp1) && writer.write_literal(R"(,"defrost_seen_count_hp2":)") &&
-        writer.write_uint32(bucket.defrost_seen_count_hp2) && writer.write_literal(R"(,"defrost_hold_count_hp1":)") &&
-        writer.write_uint32(bucket.defrost_hold_count_hp1) && writer.write_literal(R"(,"defrost_hold_count_hp2":)") &&
-        writer.write_uint32(bucket.defrost_hold_count_hp2) && writer.write_literal(R"(,"defrost_boost_count_hp1":)") &&
-        writer.write_uint32(bucket.defrost_boost_count_hp1) && writer.write_literal(R"(,"defrost_boost_count_hp2":)") &&
-        writer.write_uint32(bucket.defrost_boost_count_hp2) && writer.write_literal(R"(,"attention_count":)") &&
-        writer.write_uint32(bucket.attention_count) && writer.write_char('}');
+        writer.write_uint(bucket.starts_hp1) && writer.write_literal(R"(,"starts_hp2":)") &&
+        writer.write_uint(bucket.starts_hp2) && writer.write_literal(R"(,"stops_hp1":)") &&
+        writer.write_uint(bucket.stops_hp1) && writer.write_literal(R"(,"stops_hp2":)") &&
+        writer.write_uint(bucket.stops_hp2) && writer.write_literal(R"(,"topology_single_count":)") &&
+        writer.write_uint(bucket.topology_single_count) && writer.write_literal(R"(,"topology_duo_count":)") &&
+        writer.write_uint(bucket.topology_duo_count) && writer.write_literal(R"(,"cv_assist_start_count":)") &&
+        writer.write_uint(bucket.cv_assist_start_count) && writer.write_literal(R"(,"cv_assist_stop_count":)") &&
+        writer.write_uint(bucket.cv_assist_stop_count) && writer.write_literal(R"(,"cooling_limited_count":)") &&
+        writer.write_uint(bucket.cooling_limited_count) && writer.write_literal(R"(,"cooling_released_count":)") &&
+        writer.write_uint(bucket.cooling_released_count) && writer.write_literal(R"(,"dewpoint_stop_count":)") &&
+        writer.write_uint(bucket.dewpoint_stop_count) && writer.write_literal(R"(,"sticky_run_count":)") &&
+        writer.write_uint(bucket.sticky_run_count) && writer.write_literal(R"(,"defrost_seen_count_hp1":)") &&
+        writer.write_uint(bucket.defrost_seen_count_hp1) && writer.write_literal(R"(,"defrost_seen_count_hp2":)") &&
+        writer.write_uint(bucket.defrost_seen_count_hp2) && writer.write_literal(R"(,"defrost_hold_count_hp1":)") &&
+        writer.write_uint(bucket.defrost_hold_count_hp1) && writer.write_literal(R"(,"defrost_hold_count_hp2":)") &&
+        writer.write_uint(bucket.defrost_hold_count_hp2) && writer.write_literal(R"(,"defrost_boost_count_hp1":)") &&
+        writer.write_uint(bucket.defrost_boost_count_hp1) && writer.write_literal(R"(,"defrost_boost_count_hp2":)") &&
+        writer.write_uint(bucket.defrost_boost_count_hp2) && writer.write_literal(R"(,"attention_count":)") &&
+        writer.write_uint(bucket.attention_count) && writer.write_char('}');
     if (bucket_ok) {
       first_bucket = false;
     }
@@ -1554,19 +1436,19 @@ void OpenQuattDecisionLog::write_decision_log(httpd_req_t* req) const {
 }
 
 void OpenQuattDecisionLog::write_metadata(httpd_req_t* req) const {
-  ChunkedJsonWriter writer(req);
+  openquatt_common::ChunkedJsonWriter<384> writer(req);
   bool ok = writer.write_literal(R"({"ok":true,"enabled":)") &&
             writer.write_literal(this->flash_switch_enabled_() ? "true" : "false") &&
             writer.write_literal(R"(,"available":)") &&
             writer.write_literal(this->flash_archive_available_() ? "true" : "false") &&
-            writer.write_literal(R"(,"stored_events":)") && writer.write_uint32(this->flash_stored_event_count_) &&
+            writer.write_literal(R"(,"stored_events":)") && writer.write_uint(this->flash_stored_event_count_) &&
             writer.write_literal(R"(,"capacity_events":)") && writer.write_size(FLASH_EVENT_CAPACITY) &&
             writer.write_literal(R"(,"retention_days":7)") && writer.write_literal(R"(,"oldest_epoch_s":)") &&
-            writer.write_uint32(this->flash_oldest_epoch_s_) && writer.write_literal(R"(,"newest_epoch_s":)") &&
-            writer.write_uint32(this->flash_newest_epoch_s_) && writer.write_literal(R"(,"last_flush_epoch_s":)") &&
-            writer.write_uint32(this->flash_last_flush_epoch_s_) && writer.write_literal(R"(,"storage_bytes":)") &&
+            writer.write_uint(this->flash_oldest_epoch_s_) && writer.write_literal(R"(,"newest_epoch_s":)") &&
+            writer.write_uint(this->flash_newest_epoch_s_) && writer.write_literal(R"(,"last_flush_epoch_s":)") &&
+            writer.write_uint(this->flash_last_flush_epoch_s_) && writer.write_literal(R"(,"storage_bytes":)") &&
             writer.write_size(FLASH_TOTAL_BYTES) && writer.write_literal(R"(,"write_count":)") &&
-            writer.write_uint32(this->next_flash_sequence_) && writer.write_literal(R"(})") && writer.flush();
+            writer.write_uint(this->next_flash_sequence_) && writer.write_literal(R"(})") && writer.flush();
   if (!ok) {
     ESP_LOGW(TAG, "Failed to write decision-log metadata response");
   }

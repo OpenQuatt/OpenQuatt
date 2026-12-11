@@ -1,6 +1,7 @@
 import { state } from "./state.js";
 
 const stateDomains = {
+  cloud: (key) => key.startsWith("cloud"),
   debugRecording: (key) => key.startsWith("debugRecording"),
   energyHistory: (key) => key.startsWith("energyHistory"),
   firmware: (key) => key === "updateModalOpen" || key.startsWith("update") || key.startsWith("firmware"),
@@ -17,6 +18,7 @@ function updateFeatureState(domain, patch) {
   Object.assign(state, patch);
 }
 
+export const updateCloudState = (patch) => updateFeatureState("cloud", patch);
 export const updateDebugRecordingState = (patch) => updateFeatureState("debugRecording", patch);
 export const updateEnergyHistoryState = (patch) => updateFeatureState("energyHistory", patch);
 export const updateFirmwareState = (patch) => updateFeatureState("firmware", patch);

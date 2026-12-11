@@ -2,7 +2,7 @@ import { invokeActionMap } from "../core/action-router.js";
 import { LOGIN_MODAL_AUTH_STATUS_REFRESH_INTERVAL_MS } from "../core/config.js";
 import { state } from "../core/state.js";
 import { shouldRefreshSupplementaryStatus } from "../core/supplementary-refresh.js";
-import { isSystemSettingsGroupActive } from "../core/surface-state.js";
+import { isAccessSettingsGroupActive } from "../core/surface-state.js";
 import { requestConfirmation } from "../core/confirmation.js";
 import { render } from "../core/render-scheduler.js";
 import { t } from "../i18n/index.js";
@@ -35,11 +35,11 @@ import { t } from "../i18n/index.js";
   }
 
   export function shouldRefreshAuthStatusForCurrentSurface() {
-    return state.systemModal === "login" || state.systemModal === "api-security" || isSystemSettingsGroupActive();
+    return state.systemModal === "login" || state.systemModal === "api-security" || isAccessSettingsGroupActive();
   }
 
   export function shouldRefreshApiSecurityStatusForCurrentSurface() {
-    return state.systemModal === "api-security" || isSystemSettingsGroupActive();
+    return state.systemModal === "api-security" || isAccessSettingsGroupActive();
   }
 
   export async function refreshAuthStatus(options = {}) {

@@ -16,6 +16,7 @@ bijdragers. Ze zijn bewust geen onderdeel van de gebruikerssite.
 - [HTTP-status en geweigerde mutaties](hil-http-responses.md): HIL-plan voor responsecodes, authenticatie en framing.
 - [NVS capaciteit en persistentie](nvs-persistence.md): opslagbudget, migratie en herstel.
 - [Netwerkdiagnostiek](netwerkdiagnostiek.md): DNS-herstel en socketbegroting.
+- [OpenQuatt Cloud](cloud.md): ontwerp van de optionele cloudkoppeling aan firmwarekant.
 - [Power House Auto-Tuning](power-house-autotuning-development.md): implementatie en Adaptive-roadmap.
 - [Power House-learningbronnen](power-house-learning-sources.md): meetbroncontract.
 - [Release process](releaseproces.md): checklist, veilige branchpromotie, vrijgave en uitzonderingen.

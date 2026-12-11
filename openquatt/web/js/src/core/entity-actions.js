@@ -25,6 +25,7 @@ import { handleControlReplayAction } from "../features/control-replay-actions.js
 import { handleFirmwareAction } from "../features/firmware-actions.js";
 import { updateFirmwareState, updateEnergyHistoryState } from "./feature-state.js";
 import { getFirmwareLatestVersion, getFirmwareTestAssetUrls, getFirmwareTestPrNumber, getFirmwareTestTargetModel, resetFirmwareManualUploadSelection, resetFirmwareTestSelection } from "../features/firmware-update.js";
+import { handleCloudAction } from "../features/cloud-actions.js";
 import { handleMqttAction, syncMqttDraftFromInput } from "../features/mqtt-actions.js";
 import { setLocale, t } from "../i18n/index.js";
 import { updateChillPairingDraft } from "../features/chill-pairing.js";
@@ -62,6 +63,7 @@ const actionDelegates = [
   handleOduSettingsAction,
   handleSecurityAction,
   handleMqttAction,
+  handleCloudAction,
   (action, launcher) => handleStorageHistoryAction(action, { triggerNamedButton, launcher }),
   handleFirmwareAction,
   handleControlAction,

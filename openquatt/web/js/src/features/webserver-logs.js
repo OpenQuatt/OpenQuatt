@@ -1,4 +1,4 @@
-import { copyTextToClipboard, fetchWithTimeout } from "../core/browser-utils.js";
+import { copyTextToClipboard, createCsrfForm, fetchWithTimeout, retryWithFreshCsrfToken } from "../core/browser-utils.js";
 import { refreshEntities } from "../core/entity-sync.js";
 import { state } from "../core/state.js";
 import { getBasePath } from "../core/url-path.js";
@@ -442,31 +442,21 @@ export async function clearWebServerLogHistory() {
 
   let cleared = false;
   try {
-    let activeCsrfToken = csrfToken;
-    let csrfRefreshed = false;
-    while (true) {
-      const body = new URLSearchParams();
-      body.set("csrf_token", activeCsrfToken);
-      const response = await window.fetch(getWebServerLogClearUrl(), { method: "POST", body });
-
-      if (response.status === 403 && !csrfRefreshed) {
-        csrfRefreshed = true;
+    const response = await retryWithFreshCsrfToken(
+      csrfToken,
+      (token) => window.fetch(getWebServerLogClearUrl(), { method: "POST", body: createCsrfForm(token) }),
+      async () => {
         updateWebServerLogState({
           webServerLogCsrfToken: "",
           webServerLogHistoryLoaded: false,
           webServerLogHistoryRequestToken: state.webServerLogHistoryRequestToken + 1,
         });
         await refreshWebServerLogHistory();
-        activeCsrfToken = String(state.webServerLogCsrfToken || "");
-        if (activeCsrfToken) {
-          continue;
-        }
-      }
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      break;
+        return String(state.webServerLogCsrfToken || "");
+      },
+    );
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
     }
     clearWebServerLogOutput();
     cleared = true;

@@ -1,5 +1,7 @@
 import { invokeActionMap } from "../core/action-router.js";
-import { copyTextToClipboard, createCancellationController, downloadTextFile, fetchWithTimeout } from "../core/browser-utils.js";
+import {
+  copyTextToClipboard, createCancellationController, createCsrfForm, downloadTextFile, fetchWithTimeout, retryWithFreshCsrfToken,
+} from "../core/browser-utils.js";
 import {
   DEBUG_RECORDING_DOWNLOAD_RANGE_OPTIONS,
   SYSTEM_RECORDER_ANALYSER_URL,
@@ -488,25 +490,20 @@ export async function ensureDebugRecordingCsrfToken() {
 }
 
 export async function postDebugRecordingDevice(path, parameters = {}) {
-  let csrfToken = await ensureDebugRecordingCsrfToken();
-  let response = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const body = new URLSearchParams(parameters);
-    body.set("csrf_token", csrfToken);
-    response = await window.fetch(getDebugRecordingEndpoint(path), {
+  const csrfToken = await ensureDebugRecordingCsrfToken();
+  const response = await retryWithFreshCsrfToken(
+    csrfToken,
+    (token) => window.fetch(getDebugRecordingEndpoint(path), {
       method: "POST",
       cache: "no-store",
       headers: {
         "Cache-Control": "no-store",
         "Content-Type": "application/x-www-form-urlencoded",
       },
-      body: body.toString(),
-    });
-    if (response.status !== 403 || attempt > 0) break;
-    const status = await fetchDebugRecordingDeviceStatus();
-    csrfToken = String(status?.csrf_token || "");
-    if (!csrfToken) break;
-  }
+      body: createCsrfForm(token, parameters).toString(),
+    }),
+    async () => String((await fetchDebugRecordingDeviceStatus())?.csrf_token || ""),
+  );
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
