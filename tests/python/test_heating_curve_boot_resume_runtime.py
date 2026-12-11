@@ -87,7 +87,7 @@ Sensor hp2_4_way_valve, hp2_defrost, hp2_prot_oil_return;
 uint32_t hp2_last_real_heat_start_ms=0, hp2_last_level_change_ms=0;
 bool hp2_prev_heating_mode_active=false;
 #endif
-bool oq_curve_heat_request_active=true, oq_dual_hp_enabled=false;
+bool oq_curve_heat_request_active=true, oq_dual_hp_enabled=false, oq_strategy_heat_request_active=true;
 bool oq_cold_start_session_active=false, oq_cold_start_hp_blocked=false;
 bool oq_water_temp_hard_trip_active=false, oq_lowflow_fault_active=false;
 float oq_post_dhw_hp_water_c=NAN;
@@ -126,9 +126,12 @@ struct IncidentManager {
     assert(OQ_TOPOLOGY_DUO || unit==1); return boot[unit-1].level();
   }
   bool boot_protection_hold(unsigned unit,uint32_t now) const { return boot[unit-1].protection_hold(now); }
-  int update_boot_resume(unsigned unit,bool abort,bool safety,bool inputs,bool adopt,uint32_t now) {
+  bool live_boot_resume_pending(unsigned unit, uint32_t now) const {
+    return boot[unit-1].live() && boot[unit-1].pending(now);
+  }
+  int update_boot_resume(unsigned unit,bool abort,bool safety,bool inputs,bool adopt,uint32_t now, bool awaiting_ot = false) {
     return boot[unit-1].update(now,abort || hp[unit-1].must_stop,safety,inputs,
-                               adopt && hp[unit-1].available_for_start);
+                               adopt && hp[unit-1].available_for_start, awaiting_ot);
   }
   bool startup_inhibited(unsigned unit) const { return boot[unit-1].stop_required(clock_ms); }
   uint32_t minimum_off_remaining_ms(unsigned,uint32_t) const { return 0; }
@@ -136,7 +139,7 @@ struct IncidentManager {
   void request_stop(unsigned unit,uint32_t) { hp[unit-1].run_state=oq_incidents::RunState::STOPPING; }
 } oq_incident_manager;
 namespace oq_boot_resume_runtime {
-struct Safety { bool abort=false, ready=true; } safety[2];
+struct Safety { bool abort=false, ready=true; const char* cause{}; bool ready_while_awaiting_ot{}, awaiting_ot{}; } safety[2];
 inline bool ota_hold(bool) { return false; }
 inline Safety capture(bool hp1) { return safety[hp1?0:1]; }
 // BOOT_UPDATE

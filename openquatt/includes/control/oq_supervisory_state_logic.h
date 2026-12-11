@@ -388,8 +388,25 @@ class CompressorPostflowGuard {
  public:
   template <typename IncidentOutputs>
   CompressorPostflowStatus update(const IncidentOutputs& outputs, const oq_sources::RawFloatReceipt& frequency,
-                                  uint64_t now_ms) {
+                                  uint64_t now_ms, const oq_sources::RawFloatReceipt& mode = {},
+                                  bool power_on = false) {
+    using RunState = decltype(outputs.run_state);
     const bool moving = frequency.fresh(now_ms, kPostflowFrequencyMaxAgeMs) && frequency.value > 0.5f;
+    if (power_on && initial_stop_) {
+      constexpr uint64_t standby_max_age_ms = 15000U;
+      const bool mode_fresh = mode.fresh(now_ms, standby_max_age_ms);
+      initial_stop_ = !moving && !outputs.running_confirmed && !outputs.stop_confirmed &&
+                      !outputs.stop_confirmation_pending && !outputs.stop_unconfirmed &&
+                      !outputs.confirmed_link_loss_active && outputs.run_state != RunState::START_REQUESTED &&
+                      outputs.run_state != RunState::WAIT_MODE && outputs.run_state != RunState::WAIT_COMPRESSOR &&
+                      outputs.run_state != RunState::RUNNING && !(mode_fresh && mode.value != 0.0f);
+      // The first standby read can precede stop confirmation without an actual stop to run out.
+      // Keep the existing confirmation and restart gates; only suppress circulation on fresh idle telemetry.
+      if (initial_stop_ && outputs.run_state == RunState::STOPPING && mode_fresh &&
+          frequency.fresh(now_ms, standby_max_age_ms) && frequency.value >= 0.0f && frequency.value <= 0.5f) {
+        return {false, false};
+      }
+    }
     if (outputs.confirmed_link_loss_active) {
       if (!link_loss_active_) link_loss_hold_since_ms_ = now_ms;
       if (moving) link_loss_hold_since_ms_ = std::max(link_loss_hold_since_ms_, frequency.received_ms);
@@ -400,7 +417,6 @@ class CompressorPostflowGuard {
     if (link_loss_active_ && !moving && now_ms - link_loss_hold_since_ms_ >= kPostflowLinkLossHoldMs)
       return {false, true};
 
-    using RunState = decltype(outputs.run_state);
     const bool required = moving || outputs.running_confirmed || outputs.stop_confirmation_pending ||
                           outputs.stop_unconfirmed ||
                           (outputs.run_state != RunState::UNKNOWN && outputs.run_state != RunState::STOPPED);
@@ -409,6 +425,7 @@ class CompressorPostflowGuard {
 
  private:
   uint64_t link_loss_hold_since_ms_{0};
+  bool initial_stop_{true};
   bool link_loss_active_{false};
 };
 

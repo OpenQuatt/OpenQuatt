@@ -555,10 +555,12 @@ void OpenQuattIncidentManager::setup() {
   this->units_()[1].configured = OQ_TOPOLOGY_DUO != 0;
   const uint32_t now_ms = millis();
   this->rotate_action_csrf_token_();
+  const bool live_resume = live_boot_resume_eligible();
   for (size_t slot = 0U; slot < this->units_().size(); ++slot) {
     UnitState& unit = this->units_()[slot];
     unit.last_link_round_ms = now_ms;
-    unit.boot_resume.begin(unit.configured && boot_resume_eligible(static_cast<uint8_t>(slot + 1U)), now_ms);
+    unit.boot_resume.begin(unit.configured && (live_resume || boot_resume_eligible(static_cast<uint8_t>(slot + 1U))),
+                           live_resume ? 0U : now_ms, live_resume);
     unit.restart_guard.configure(this->minimum_off_ms_, LINK_ROUND_TIMEOUT_MS);
     const uint32_t restored_credit_ms = restored_off_credit_ms(static_cast<uint8_t>(slot + 1U));
     unit.restart_guard.restore_credit(restored_credit_ms, true);
@@ -639,6 +641,11 @@ bool OpenQuattIncidentManager::boot_resume_pending(uint8_t hp_index, uint32_t no
   return unit != nullptr && unit->boot_resume.pending(now_ms);
 }
 
+bool OpenQuattIncidentManager::live_boot_resume_pending(uint8_t hp_index, uint32_t now_ms) const {
+  const UnitState* unit = this->unit_(hp_index);
+  return unit != nullptr && unit->boot_resume.live() && unit->boot_resume.pending(now_ms);
+}
+
 int OpenQuattIncidentManager::boot_resume_level(uint8_t hp_index) const {
   const UnitState* unit = this->unit_(hp_index);
   return unit == nullptr ? 0 : unit->boot_resume.level();
@@ -674,7 +681,7 @@ bool OpenQuattIncidentManager::boot_protection_hold(uint8_t hp_index, uint32_t n
 }
 
 int OpenQuattIncidentManager::update_boot_resume(uint8_t hp_index, bool abort, bool safety_ready, bool inputs_ready,
-                                                 bool allow_resume, uint32_t now_ms) {
+                                                 bool allow_resume, uint32_t now_ms, bool awaiting_ot) {
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr) return 0;
   const auto technical = unit->engine.outputs();
@@ -690,9 +697,11 @@ int OpenQuattIncidentManager::update_boot_resume(uint8_t hp_index, bool abort, b
   // Bootstrap link recovery deliberately takes at least 60 s. Live safety
   // must be complete within 45 s, but adoption still waits for that existing
   // recovery gate. A recovery after link loss remains a must-stop above.
-  const int level =
-      unit->boot_resume.update(now_ms, abort, safety_ready, inputs_ready,
-                               allow_resume && technical.available_for_start && boot_resume_image_confirmed());
+  const int level = unit->boot_resume.update(
+      now_ms, abort, safety_ready, inputs_ready,
+      allow_resume && technical.available_for_start &&
+          (unit->boot_resume.live() ? live_boot_resume_eligible() : boot_resume_image_confirmed()),
+      awaiting_ot);
   if (level > 0) {
     unit->startup_released = true;
     unit->expected_mode = unit->active_command_mode = 2U;

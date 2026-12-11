@@ -262,8 +262,8 @@ class Runtime {
     const uint32_t minimum_off_ms = oq_supervisory_state::seconds_to_ms(tick.hp_min_off_s);
     const auto hp1_incidents = id(oq_incident_manager).get_outputs(1);
     const uint64_t telemetry_now_ms = oq_sources::monotonic_ms();
-    const auto hp1_postflow =
-        hp1_postflow_guard_.update(hp1_incidents, oq_sources::hp1.compressor_frequency, telemetry_now_ms);
+    const auto hp1_postflow = hp1_postflow_guard_.update(hp1_incidents, oq_sources::hp1.compressor_frequency,
+                                                         telemetry_now_ms, oq_sources::hp1.working_mode, power_on_);
     const bool hp1_circulation_evidence = !hp1_postflow.link_loss_hold_expired;
     this->compressor_postflow_active_ = hp1_postflow.required;
     bool circulation_hp_active = hp1_circulation_evidence && hp1_circulation_active;
@@ -273,8 +273,8 @@ class Runtime {
         hp1_incidents, hp1_lvl, id(oq_incident_manager).minimum_off_remaining_ms(1, now_ms));
 #if OQ_TOPOLOGY_DUO
     const auto hp2_incidents = id(oq_incident_manager).get_outputs(2);
-    const auto hp2_postflow =
-        hp2_postflow_guard_.update(hp2_incidents, oq_sources::hp2.compressor_frequency, telemetry_now_ms);
+    const auto hp2_postflow = hp2_postflow_guard_.update(hp2_incidents, oq_sources::hp2.compressor_frequency,
+                                                         telemetry_now_ms, oq_sources::hp2.working_mode, power_on_);
     const bool hp2_circulation_evidence = !hp2_postflow.link_loss_hold_expired;
     this->compressor_postflow_active_ = this->compressor_postflow_active_ || hp2_postflow.required;
     circulation_hp_active = circulation_hp_active || (hp2_circulation_evidence && hp2_circulation_active);
@@ -1534,6 +1534,7 @@ class Runtime {
   oq_supervisory_state::BootCirculationGuard boot_circulation_;
   bool preserve_boot_pump_{false};
   bool boot_pump_was_held_{false};
+  const bool power_on_{esp_reset_reason() == ESP_RST_POWERON || esp_reset_reason() == ESP_RST_BROWNOUT};
   bool compressor_postflow_active_{false};
   oq_supervisory_state::CompressorPostflowGuard hp1_postflow_guard_;
 #if OQ_TOPOLOGY_DUO

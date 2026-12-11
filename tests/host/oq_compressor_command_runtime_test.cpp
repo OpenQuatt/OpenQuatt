@@ -140,6 +140,29 @@ void boot_adoption_requires_live_safety_and_comfort() {
   }
 }
 
+void live_dip_wait_never_writes_or_ignores_no_demand() {
+  for (const int outcome : {0, 1, 2}) {
+    prepare_running_boot(true, true);
+    oq_boot_resume_runtime::read_sources = [](uint64_t) {
+      return oq_boot_resume_runtime::Sources{false, false, true, 1000, true, true};
+    };
+    assert(oq_boot_resume_runtime::update(true, true, true) == 0);
+    for (const auto address : {1999, 3999, 2010, 2015}) assert(!queued(true, address, 0));
+    // Missing permission from a different source is not an OT timeout.
+    if (outcome == 0) {
+      oq_boot_resume_runtime::read_sources = [](uint64_t) {
+        return oq_boot_resume_runtime::Sources{false, false, true, 1000, false, true};
+      };
+    } else {
+      oq_boot_resume_runtime::read_sources = [](uint64_t) {
+        return oq_boot_resume_runtime::Sources{true, true, true, 1000};
+      };
+    }
+    assert(oq_boot_resume_runtime::update(true, true, true, outcome == 2) == (outcome == 2 ? 17 : 0));
+    assert(oq_incident_manager.boot[0].stop_required(test_now_ms) == (outcome != 2));
+  }
+}
+
 void forced_defrost_requires_live_ownership_and_gates() {
   reset();
   assert(queued(true, 3999, 4));
@@ -488,6 +511,7 @@ int main() {
   confirmed_dew_stop_revalidates_queued_cooling_without_changing_heating_or_manual();
   boot_reads_hold_all_writes_and_abort_on_safety_loss();
   boot_adoption_requires_live_safety_and_comfort();
+  live_dip_wait_never_writes_or_ignores_no_demand();
   ota_hold_blocks_writes_but_keeps_reads_and_releases_for_safety();
   shared_pump_hold_expires_and_releases_on_permission_loss();
   forced_defrost_requires_live_ownership_and_gates();

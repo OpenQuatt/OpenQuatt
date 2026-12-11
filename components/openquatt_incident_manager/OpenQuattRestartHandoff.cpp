@@ -269,6 +269,14 @@ bool boot_resume_image_confirmed() {
          restart_handoff::may_adopt_running_image(restored_resume, context);
 }
 
+bool live_boot_resume_eligible() {
+  const auto reset = esp_reset_reason();
+  if (!storage_ready || (reset != ESP_RST_POWERON && reset != ESP_RST_BROWNOUT)) return false;
+  BootContext context{};
+  return capture_boot_context(configured_minimum_off_ms, &context) && context.running_partition_matches_boot &&
+         context.image_valid;
+}
+
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader) { ota_guard_reader = reader; }
 
 uint8_t current_running_resume_mask() { return ota_guard_reader == nullptr ? 0U : ota_guard_reader() & 3U; }

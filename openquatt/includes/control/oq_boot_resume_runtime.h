@@ -17,6 +17,7 @@ inline bool ota_hold(bool hp1) { return ota_hold_reader != nullptr && ota_hold_r
 struct Sources {
   bool permission_valid{false}, permission_on{false}, flow_fresh{false};
   float flow_lph{NAN};
+  bool ot_permission_selected{false}, awaiting_ot{false};
 };
 // Installed at boot, called synchronously on the main loop at every write.
 // Keep source resolution out of the Modbus guard's dependency graph.
@@ -31,6 +32,8 @@ struct Safety {
   bool abort;
   bool ready;
   const char* cause;
+  bool ready_while_awaiting_ot;
+  bool awaiting_ot;
 };
 
 inline Safety capture(bool hp1) {
@@ -90,24 +93,29 @@ inline Safety capture(bool hp1) {
     cause = "defrost or oil return";
   else if (identity && measurements && level > 0 && !level_allowed)
     cause = "frequency outside configured range";
-  return {cause != nullptr,
-          controls && permission_valid && permission_on && identity && measurements && normal_heating && flow_ok &&
-              level_allowed,
-          cause};
+  const bool physical_ready = controls && identity && measurements && normal_heating && flow_ok && level_allowed;
+  const bool permitted = permission_valid && permission_on;
+  return {cause != nullptr, physical_ready && permitted, cause,
+          physical_ready && sources.awaiting_ot && (permitted || (!permission_valid && sources.ot_permission_selected)),
+          sources.awaiting_ot};
 }
 
 // Called before enqueue AND dispatch, so an old queued command cannot escape
 // the acquisition window. Only the actuator can commit adoption and seed state.
-inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false) {
+inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false, bool demand_on = true) {
   const unsigned hp = hp1 ? 1U : 2U;
   if (!oq_hp_operation::initialized()) return 0;
   if (!id(oq_incident_manager).boot_resume_pending(hp, millis())) return 0;
   const auto safety = capture(hp1);
+  const bool live = id(oq_incident_manager).live_boot_resume_pending(hp, millis());
+  // Only an actuator tick with fresh strategy inputs can resolve live demand.
+  const bool demand_ended = live && allow_resume && inputs_ready && !safety.awaiting_ot && !demand_on;
 #ifdef ESP_LOGI
   if (safety.cause) ESP_LOGI("openquatt.restart", "HP%u boot acquisition veto: %s", hp, safety.cause);
 #endif
   return id(oq_incident_manager)
-      .update_boot_resume(hp, safety.abort, safety.ready, inputs_ready, allow_resume, millis());
+      .update_boot_resume(hp, safety.abort || demand_ended, safety.ready || (live && safety.ready_while_awaiting_ot),
+                          inputs_ready, allow_resume, millis(), live && safety.awaiting_ot);
 }
 #undef OQ_RESUME_SECONDARY_ID
 }  // namespace oq_boot_resume_runtime

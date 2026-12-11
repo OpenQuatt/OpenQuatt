@@ -8,6 +8,7 @@ namespace oq_boot_resume {
 // watchdog: successful Modbus reads also feed that watchdog.
 constexpr uint32_t SAFETY_ACQUISITION_MS = 45000U;
 constexpr uint32_t INPUT_ACQUISITION_MS = 120000U;
+constexpr uint32_t OT_RECOVERY_LIMIT_MS = 300000U;
 constexpr uint32_t TELEMETRY_FRESH_MS = 15000U;
 constexpr uint32_t COMMAND_FRESH_MS = 45000U;  // Existing slow polling: 30 s.
 constexpr uint32_t PROTECTION_HOLD_MS = 180000U;
@@ -31,9 +32,10 @@ struct Sample {
 // One-shot, main-loop-owned acquisition. No persistence, allocation or task.
 class Policy {
  public:
-  void begin(bool eligible, uint32_t now) {
+  void begin(bool eligible, uint32_t now, bool live = false) {
     phase_ = eligible ? Phase::ACQUIRING : Phase::DISABLED;
     started_ms_ = now;
+    live_ = live;
   }
   bool observe(uint16_t address, float value, uint32_t now) {
     Sample* sample = address == 3999   ? &requested_mode_
@@ -56,7 +58,8 @@ class Policy {
     if (phase_ == Phase::ACQUIRING) phase_ = Phase::STOP_REQUIRED;
   }
   bool pending(uint32_t now) const {
-    return phase_ == Phase::ACQUIRING && static_cast<uint32_t>(now - started_ms_) < INPUT_ACQUISITION_MS;
+    const uint32_t limit = waiting_for_ot_ ? OT_RECOVERY_LIMIT_MS : INPUT_ACQUISITION_MS;
+    return phase_ == Phase::ACQUIRING && static_cast<uint32_t>(now - started_ms_) < limit;
   }
   bool expire(uint32_t now) {
     if (phase_ != Phase::ACQUIRING || pending(now)) return false;
@@ -64,6 +67,7 @@ class Policy {
     return true;
   }
   bool safety_seen() const { return safety_seen_; }
+  bool live() const { return live_; }
   bool stop_required(uint32_t now) const {
     return phase_ == Phase::STOP_REQUIRED || (phase_ == Phase::ACQUIRING && !pending(now));
   }
@@ -79,7 +83,8 @@ class Policy {
                ? static_cast<int>(requested_level_.value)
                : 0;
   }
-  int update(uint32_t now, bool abort, bool safety_ready, bool inputs_ready, bool allow_resume) {
+  int update(uint32_t now, bool abort, bool safety_ready, bool inputs_ready, bool allow_resume,
+             bool awaiting_ot = false) {
     if (!pending(now)) {
       cancel();
       return 0;
@@ -91,7 +96,9 @@ class Policy {
       return 0;
     }
     safety_seen_ = safety_seen_ || safety_ready;
-    if (!safety_ready || !inputs_ready || !allow_resume) return 0;
+    // Extend only from the same boot, after positive running and safety proof.
+    if (live_ && safety_ready && awaiting_ot) waiting_for_ot_ = true;
+    if (!safety_ready || !inputs_ready || !allow_resume || (live_ && awaiting_ot)) return 0;
     phase_ = Phase::RESUMED;
     resumed_ms_ = now;
     return level();
@@ -103,6 +110,7 @@ class Policy {
  private:
   Phase phase_{Phase::DISABLED};
   bool safety_seen_{false};
+  bool live_{false}, waiting_for_ot_{false};
   uint32_t started_ms_{0}, resumed_ms_{0};
   Sample requested_mode_, requested_level_, actual_mode_, frequency_;
 };

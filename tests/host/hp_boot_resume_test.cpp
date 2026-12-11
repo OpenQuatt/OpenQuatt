@@ -52,8 +52,47 @@ static void bootstrap_safety_precedes_existing_link_release() {
   assert(interrupted.stop_required(130000));
 }
 
+static void live_dip_wait_is_bounded_and_needs_continuous_safety() {
+  for (const bool recover : {false, true}) {
+    Policy boot;
+    boot.begin(true, 0, true);
+    observe_running(boot, 20000);
+    assert(boot.update(20000, false, true, false, true, true) == 0);
+    for (uint32_t now = 30000; now <= 290000; now += 10000) {
+      observe_running(boot, now);
+      assert(boot.update(now, false, true, false, true, true) == 0);
+      assert(boot.pending(now));
+    }
+    observe_running(boot, 299999);
+    assert(boot.update(299999, false, true, true, true, !recover) == (recover ? 7 : 0));
+    if (!recover) {
+      assert(boot.pending(299999));
+      assert(boot.expire(300000));
+      assert(boot.stop_required(300000));
+      assert(boot.update(300001, false, true, true, true) == 0);
+    }
+  }
+  Policy lost;
+  lost.begin(true, 0, true);
+  observe_running(lost, 10000);
+  assert(lost.update(10000, false, true, false, true, true) == 0);
+  assert(lost.update(10001, false, false, false, true, true) == 0);
+  assert(lost.stop_required(10001));
+
+  Policy blind;
+  blind.begin(true, 0, true);
+  assert(blind.update(oq_boot_resume::SAFETY_ACQUISITION_MS, false, false, false, true, true) == 0);
+  assert(blind.stop_required(oq_boot_resume::SAFETY_ACQUISITION_MS));
+  Policy planned;
+  planned.begin(true, 0);
+  observe_running(planned, 10000);
+  assert(planned.update(10000, false, true, false, true, true) == 0);
+  assert(!planned.pending(oq_boot_resume::INPUT_ACQUISITION_MS));
+}
+
 int main() {
   bootstrap_safety_precedes_existing_link_release();
+  live_dip_wait_is_bounded_and_needs_continuous_safety();
   Policy cold;
   cold.begin(false, 0);
   observe_running(cold, 10000);
