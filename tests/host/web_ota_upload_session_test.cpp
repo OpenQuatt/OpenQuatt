@@ -89,13 +89,22 @@ struct BackendState {
 inline std::vector<std::shared_ptr<BackendState>> backends;
 inline bool fail_backend_allocation = false;
 inline bool other_writer_reserved = false;
+inline bool upload_writer_reserved = false;
 inline OTAResponseTypes begin_result = OTA_RESPONSE_OK;
 inline OTAResponseTypes write_result = OTA_RESPONSE_OK;
 inline OTAResponseTypes end_result = OTA_RESPONSE_OK;
 class Backend {
  public:
   std::shared_ptr<BackendState> state = std::make_shared<BackendState>();
-  bool reserve() { return !other_writer_reserved; }
+  bool owns_writer = false;
+  bool reserve() {
+    if (other_writer_reserved || upload_writer_reserved) return false;
+    owns_writer = upload_writer_reserved = true;
+    return true;
+  }
+  ~Backend() {
+    if (owns_writer) upload_writer_reserved = false;
+  }
   OTAResponseTypes begin(size_t) { return begin_result; }
   OTAResponseTypes write(uint8_t*, size_t) {
     ++state->writes;
@@ -120,7 +129,27 @@ class WebServerOTAComponent {
  public:
   std::vector<ota::OTAState> events;
   int reboots = 0;
-  void notify_state_deferred_(ota::OTAState state, float, uint8_t) { events.push_back(state); }
+  bool pause_deferred = false;
+  std::vector<std::function<void()>> queued;
+  std::function<void(ota::OTAState)> observer;
+  void notify_state_(ota::OTAState state, float, uint8_t) {
+    events.push_back(state);
+    if (observer) observer(state);
+  }
+  void defer(std::function<void()> callback) {
+    if (pause_deferred)
+      queued.push_back(std::move(callback));
+    else
+      callback();
+  }
+  void notify_state_deferred_(ota::OTAState state, float progress, uint8_t error) {
+    this->defer([this, state, progress, error] { this->notify_state_(state, progress, error); });
+  }
+  void dispatch() {
+    auto callbacks = std::move(queued);
+    queued.clear();
+    for (auto& callback : callbacks) callback();
+  }
   void set_timeout(int, std::function<void()>) { ++reboots; }
   void mark_failed() {}
   void setup();
@@ -150,6 +179,7 @@ using namespace esphome;
 using namespace esphome::web_server;
 
 void reset() {
+  assert(!ota::upload_writer_reserved);
   ota::backends.clear();
   fail_session_allocation = ota::fail_backend_allocation = ota::other_writer_reserved = false;
   ota::begin_result = ota::write_result = ota::end_result = ota::OTA_RESPONSE_OK;
@@ -281,6 +311,34 @@ void test_busy_writer_refuses_without_global_event_or_write() {
   assert(component.reboots == 1 && ota::backends[1]->writes == 1);
 }
 
+void test_upload_terminal_holds_writer_until_delivered() {
+  for (int failure = 0; failure < 4; ++failure) {
+    reset();
+    WebServerOTAComponent component;
+    component.pause_deferred = true;
+    OTARequestHandler handler(&component);
+    AsyncWebServerRequest interrupted;
+    if (failure == 1) ota::begin_result = ota::OTA_RESPONSE_ERROR_UNKNOWN;
+    if (failure == 2) ota::write_result = ota::OTA_RESPONSE_ERROR_UNKNOWN;
+    if (failure == 3) ota::end_result = ota::OTA_RESPONSE_ERROR_UNKNOWN;
+    upload(handler, interrupted, 0, failure != 0);
+    interrupted.close();
+    assert(component.events.empty() && ota::upload_writer_reserved);
+
+    // Independent transport's writer must be refused after HTTPD cleanup, both
+    // before the terminal event and while the application dispatches it.
+    auto contender = ota::make_ota_backend();
+    assert(!contender->reserve());
+    component.observer = [&contender](ota::OTAState state) {
+      if (state == ota::OTA_ERROR || state == ota::OTA_ABORT) assert(!contender->reserve());
+    };
+    component.dispatch();
+    assert(events(component, ota::OTA_STARTED) == 1);
+    assert(events(component, failure == 0 ? ota::OTA_ABORT : ota::OTA_ERROR) == 1);
+    assert(!ota::upload_writer_reserved && contender->reserve());
+  }
+}
+
 void unrelated_cleanup(void*) {}
 void test_unknown_context_and_allocation_failure_refuse_before_start() {
   for (bool allocation_failure : {false, true}) {
@@ -337,6 +395,7 @@ int main() {
   test_complete_body_without_multipart_final_aborts();
   test_terminal_errors_do_not_gain_an_extra_abort_on_close();
   test_busy_writer_refuses_without_global_event_or_write();
+  test_upload_terminal_holds_writer_until_delivered();
   test_unknown_context_and_allocation_failure_refuse_before_start();
   test_unknown_context_does_not_terminate_an_existing_upload();
 }

@@ -8,6 +8,7 @@
 
 #include "esp_http_server.h"
 #include "esp_random.h"
+#include "esphome/components/ota/ota_backend.h"
 #include "esphome/components/web_server/web_server.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/core/log.h"
@@ -731,6 +732,11 @@ void OpenQuattIncidentManager::invalidate_restart_credit_(UnitState& unit) {
 }
 
 void OpenQuattIncidentManager::perform_restart_(uint32_t now_ms) {
+  ota::UpdateLock reboot_guard;
+  if (!reboot_guard.try_acquire()) {
+    ESP_LOGW(TAG, "Restart refused while a firmware update is active");
+    return;
+  }
   if (!restart_handoff_storage_ready()) {
     ESP_LOGE(TAG, "Restart refused while handoff storage is unavailable");
     return;

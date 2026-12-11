@@ -197,7 +197,7 @@ _OTA_PATCHES = {
             "  bool http_get_md5_();\n",
             "  uint8_t do_ota_(Request &request, ota::OTABackendPtr &backend, std::atomic<int> *progress = nullptr);\n"
             "  static std::string get_url_with_auth_(const Request &request, const std::string &url);\n"
-            "  bool http_get_md5_(Request &request);\n"
+            "  bool http_get_md5_(Request &request, bool feed_loop_watchdog);\n"
             "  void finish_(uint8_t result);\n"
             "  void reject_(uint8_t result);\n"
             "#ifdef USE_ESP32\n"
@@ -361,7 +361,7 @@ void OtaHttpRequestComponent::finish_(uint8_t ota_status) {
         ),
         (
             "this->request_->md5_expected.empty() && !this->http_get_md5_()",
-            "request.md5_expected.empty() && !this->http_get_md5_(request)",
+            "request.md5_expected.empty() && !this->http_get_md5_(request, progress == nullptr)",
             1,
         ),
         ('ESP_LOGD(TAG, "MD5 expected: %s", this->request_->md5_expected.c_str());',
@@ -409,7 +409,8 @@ void OtaHttpRequestComponent::finish_(uint8_t ota_status) {
         ),
         (
             "bool OtaHttpRequestComponent::http_get_md5_() {\n  if (this->request_->md5_url.empty())",
-            "bool OtaHttpRequestComponent::http_get_md5_(Request &request) {\n  if (request.md5_url.empty())",
+            "bool OtaHttpRequestComponent::http_get_md5_(Request &request, bool feed_loop_watchdog) {\n"
+            "  if (request.md5_url.empty())",
             1,
         ),
         (
@@ -428,6 +429,11 @@ void OtaHttpRequestComponent::finish_(uint8_t ota_status) {
             1,
         ),
         ("this->request_->md5_expected.data()", "request.md5_expected.data()", 1),
+        (
+            "                                this->parent_->get_timeout());\n  container->end();",
+            "                                this->parent_->get_timeout(), feed_loop_watchdog);\n  container->end();",
+            1,
+        ),
     ),
     "ota_backend_esp_idf.h": (
         (
@@ -463,8 +469,52 @@ void OtaHttpRequestComponent::finish_(uint8_t ota_status) {
             1,
         ),
         (
+            "  this->cleanup_connection_();\n\n  this->status_momentary_error(5000);",
+            "#ifdef USE_ESP32\n"
+            "  // Release the writer only after the terminal listeners see this failure.\n"
+            "  auto failed_backend = std::move(this->backend_);\n"
+            "#endif\n"
+            "  this->cleanup_connection_();\n\n  this->status_momentary_error(5000);",
+            1,
+        ),
+        (
             "  this->notify_state_(ota::OTA_ERROR, 0.0f, static_cast<uint8_t>(error_code));",
             "  if (ota_started) this->notify_state_(ota::OTA_ERROR, 0.0f, static_cast<uint8_t>(error_code));",
+            1,
+        ),
+    ),
+    "http_request.h": (
+        (
+            "                                      uint32_t timeout_ms) {\n  size_t read_index = 0;",
+            "                                      uint32_t timeout_ms, bool feed_loop_watchdog = true) {\n"
+            "  size_t read_index = 0;",
+            1,
+        ),
+        (
+            "    App.feed_wdt();\n    yield();\n\n    auto result = http_read_loop_result(",
+            "    if (feed_loop_watchdog) App.feed_wdt();\n    yield();\n\n    auto result = http_read_loop_result(",
+            1,
+        ),
+    ),
+    "safe_mode.cpp": (
+        (
+            '#include "safe_mode.h"\n',
+            '#include "safe_mode.h"\n'
+            '#ifdef USE_ESP32\n'
+            '#include "esphome/components/ota/ota_backend.h"\n'
+            '#endif\n',
+            1,
+        ),
+        (
+            "void SafeModeComponent::restart_in_safe_mode() {",
+            """void SafeModeComponent::restart_in_safe_mode() {
+#ifdef USE_ESP32
+  ota::UpdateLock reboot_guard;
+  if (!reboot_guard.try_acquire()) {
+    ESP_LOGW(TAG, "Safe mode restart refused while a firmware update is active");
+    return;
+  }
+#endif""",
             1,
         ),
     ),
@@ -520,8 +570,10 @@ def _ota_source_path(name: str) -> tuple[str, ...]:
         return ("ota", name)
     if name == "ota_esphome.cpp":
         return ("esphome", "ota", name)
-    if name == "http_request_idf.cpp":
+    if name in ("http_request.h", "http_request_idf.cpp"):
         return ("http_request", name)
+    if name == "safe_mode.cpp":
+        return ("safe_mode", name)
     return ("http_request", "ota", name)
 
 def _patch_generated_sources(core: Any) -> None:

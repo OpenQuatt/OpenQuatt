@@ -1247,7 +1247,9 @@ button:
     on_press:
       - lambda: |-
           if (id(oq_incident_manager).is_failed()) {
-            App.safe_reboot();
+            esphome::ota::UpdateLock reboot_guard;
+            if (reboot_guard.try_acquire()) App.safe_reboot();
+            else ESP_LOGW("oq_fw", "Restart refused while a firmware update is active");
           } else {
             id(oq_incident_manager).request_restart();
           }

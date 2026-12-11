@@ -40,6 +40,10 @@ namespace esphome {
 class Component { public: virtual ~Component() = default; virtual void setup() {} virtual void loop() {} };
 namespace ota {
 class OTAComponent {};
+struct UpdateLock {
+ inline static bool firmware_owned = false;
+ bool try_acquire() const { return !firmware_owned; }
+};
 enum OTAState { OTA_COMPLETED, OTA_STARTED, OTA_IN_PROGRESS, OTA_ABORT, OTA_ERROR };
 class OTAGlobalStateListener {
  public: virtual ~OTAGlobalStateListener() = default;
@@ -301,6 +305,21 @@ int main() {
      }
    }
  }
+}
+"""
+        compile_run(self, fixture() + main)
+
+    def test_manual_restart_does_not_interrupt_owned_firmware_transfer(self):
+        main = r"""
+using namespace esphome::openquatt_incident_manager;
+int main() {
+ OpenQuattIncidentManager manager;
+ esphome::ota::UpdateLock::firmware_owned = true;
+ manager.perform_restart_(1000);
+ assert(App.reboots == 0 && !manager.restarting_);
+ esphome::ota::UpdateLock::firmware_owned = false;
+ manager.perform_restart_(2000);
+ assert(App.reboots == 1 && manager.restarting_);
 }
 """
         compile_run(self, fixture() + main)
