@@ -288,32 +288,43 @@ class Runtime {
     const bool held_boot_pump = preserve_boot_pump_;
     preserve_boot_pump_ = false;
     if (software_restart_ && boot_circulation_.pending(telemetry_now_ms)) {
-      const auto stopped = [telemetry_now_ms](const auto& incidents, const auto& receipts) {
-        constexpr auto max_age_ms = oq_supervisory_state::kPostflowFrequencyMaxAgeMs;
-        return incidents.run_state == oq_incidents::RunState::STOPPED &&
-               receipts.working_mode.fresh(telemetry_now_ms, max_age_ms) && receipts.working_mode.value == 0.0f &&
-               receipts.compressor_frequency.fresh(telemetry_now_ms, max_age_ms) &&
-               receipts.compressor_frequency.value >= 0.0f && receipts.compressor_frequency.value <= 0.5f;
+      const auto idle = [telemetry_now_ms](const auto& receipts) {
+        return oq_supervisory_state::boot_standby_observed(receipts.working_mode, receipts.compressor_frequency,
+                                                           telemetry_now_ms);
       };
-      bool all_stopped = stopped(hp1_incidents, oq_sources::hp1);
+      const auto active = [telemetry_now_ms](const auto& incidents, const auto& receipts) {
+        return oq_supervisory_state::boot_compressor_activity(incidents, receipts.working_mode,
+                                                              receipts.compressor_frequency, telemetry_now_ms);
+      };
+      bool idle_observed = idle(oq_sources::hp1);
+      bool stop_confirmed = hp1_incidents.stop_confirmed;
+      bool activity = circulation_hp_active || circulation_compressor_active || actuator_request_active ||
+                      active(hp1_incidents, oq_sources::hp1);
 #if OQ_TOPOLOGY_DUO
-      all_stopped = all_stopped && stopped(hp2_incidents, oq_sources::hp2);
+      idle_observed = idle_observed && idle(oq_sources::hp2);
+      stop_confirmed = stop_confirmed && hp2_incidents.stop_confirmed;
+      activity = activity || active(hp2_incidents, oq_sources::hp2);
 #endif
+      const bool all_stopped = idle_observed && stop_confirmed;
       const auto& flow = oq_sensor_source::runtime();
       const auto sample = flow.postflow_sample(telemetry_now_ms);
       const auto selected = flow.flow_selection();
       const float live_flow = flow.circulation_flow_lph(telemetry_now_ms, tick.flow_mismatch_threshold_lph);
-      const bool reported_pumps_stopped =
-          compressor_postflow_active_ && selected.route == oq_input_source::FlowRoute::PUMPS_STOPPED;
+      const bool may_need_circulation = activity || boot_circulation_.activity_seen();
+      const bool unsuitable_flow = selected.invalid_received ||
+                                   selected.route == oq_input_source::FlowRoute::PUMPS_STOPPED ||
+                                   (std::isfinite(live_flow) && live_flow < min_flow_lph) ||
+                                   (sample.flow.valid && sample.flow.value < min_flow_lph);
+      // Zero flow is expected in standby. Only use it to release the hold
+      // early if the boot has evidence that circulation might be needed.
       const bool unsafe = id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active) ||
-                          selected.invalid_received || reported_pumps_stopped ||
-                          (std::isfinite(live_flow) && live_flow < min_flow_lph) ||
-                          (sample.flow.valid && sample.flow.value < min_flow_lph);
-      const bool postflow_ready =
-          compressor_postflow_active_ && !unsafe && !sample.invalid && sample.flow.valid && sample.pumps;
-      const auto boot = boot_circulation_.update(telemetry_now_ms, all_stopped, postflow_ready, unsafe);
+                          (may_need_circulation && unsuitable_flow);
+      const bool postflow_ready = may_need_circulation && compressor_postflow_active_ && !unsafe && !sample.invalid &&
+                                  sample.flow.valid && sample.pumps;
+      const auto boot =
+          boot_circulation_.update(telemetry_now_ms, all_stopped, postflow_ready, unsafe, activity, idle_observed);
       preserve_boot_pump_ = boot.preserve_pump;
-      compressor_postflow_active_ |= boot.require_postflow;
+      compressor_postflow_active_ = (compressor_postflow_active_ && !boot.standby_pending) || boot.require_postflow;
       if (preserve_boot_pump_ != held_boot_pump) {
         ESP_LOGI("supervisory", "Boot pump output hold: %s (stop confirmed=%u, fresh postflow=%u, unsafe=%u)",
                  preserve_boot_pump_ ? "waiting for readback" : "released", all_stopped, postflow_ready, unsafe);
