@@ -33,7 +33,7 @@ constexpr float kDoseTargetBelowOutletC = 2.0f;
 void Control::withdraw_output(bool retain_management) {
   // Withdrawing CH drops the command, not the history of the failed ignition.
   // Temporary handovers must not restart either the rest or the margin check.
-  const bool managed = retain_management && managed_;
+  const bool managed = managed_ && (retain_management || retry_ != Retry::Ready || start_retry_needs_margin_);
   const auto retry = retry_;
   const auto failed_at_ms = failed_at_ms_;
   const bool needs_margin = start_retry_needs_margin_;

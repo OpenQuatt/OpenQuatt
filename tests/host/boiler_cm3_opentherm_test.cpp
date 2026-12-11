@@ -718,6 +718,12 @@ void test_failed_start_rest_survives_withdrawal_and_temporary_handover() {
       } else {
         control.withdraw_output();
       }
+      if (offset_ms == 120000) {
+        in.status_valid = false;
+        const auto unavailable = control.tick(in);
+        assert(unavailable.managed && unavailable.block_reason == oq_boiler::BLOCK_CM3_OPENTHERM_TELEMETRY_UNAVAILABLE);
+        in.status_valid = true;
+      }
       assert(!control.running() && isnan(control.tick(in).target_c));
     }
     in.now_ms = failed_at_ms + 360000;
