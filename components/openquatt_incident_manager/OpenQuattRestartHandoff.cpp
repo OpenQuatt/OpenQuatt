@@ -483,7 +483,7 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
       select_running_after_storage_failure();
       return;
     }
-    if (!this->ota_active_) return;
+    if (!this->ota_active_ || !this->ota_resume_.owns(reinterpret_cast<uintptr_t>(component))) return;
     // A background transfer can complete before the next main-loop guard check.
     // Native OTA still blocks the loop and retains its short-transfer bound.
     if (this->ota_supervised_(component)) this->loop();
@@ -494,7 +494,7 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
     ESP_LOGI(TAG, "Controlled OTA completed: running mask=%u (%s), transfer=%ums, max guard gap=%ums, reason=%s",
              resume_mask, saved ? "saved" : "conservative fallback",
              static_cast<unsigned>(this->ota_resume_.elapsed_ms(finished_ms)),
-             static_cast<unsigned>(this->ota_resume_.max_web_guard_gap_ms()), this->ota_resume_.reason());
+             static_cast<unsigned>(this->ota_resume_.max_guard_gap_ms()), this->ota_resume_.reason());
     this->ota_hp1_credit_ms_ = this->ota_hp2_credit_ms_ = 0U;
     this->ota_power_house_ = {};
     // Keep the write hold through the short success-to-reboot interval.

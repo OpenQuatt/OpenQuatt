@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstdint>
+#include <initializer_list>
 #include "components/openquatt_incident_manager/OpenQuattRestartHandoffPolicy.h"
 using esphome::openquatt_incident_manager::restart_handoff::OtaResumePolicy;
 int main() {
@@ -57,12 +58,32 @@ int main() {
   p.begin(42, 100, 3, true);
   assert(p.holding(1, 200, 3));
   assert(!p.holding(1, 5200, 3));
-  assert(p.max_web_guard_gap_ms() == 5000);
+  assert(p.max_guard_gap_ms() == 5000);
   assert(p.complete(42, 5300) == 0);
+
+  // A long download may preserve a cycle only on the actively supervised
+  // route. While the control loop is healthy both units remain eligible.
+  for (const uint32_t elapsed : {70'000U, 89'999U, 90'000U, 95'000U}) {
+    p.reset();
+    p.begin(42, 100, 3, true);
+    for (uint32_t t = 4'000U; t < elapsed && t < 90'000U; t += 4'000U) assert(p.holding(1, 100 + t, 3));
+    assert(p.complete(42, 100 + elapsed) == (elapsed < 90'000U ? 3U : 0U));
+  }
+
+  p.reset();
+  p.begin(42, 100, 3, true);
+  for (uint32_t t = 4'000U; t <= 60'000U; t += 4'000U) assert(p.holding(2, 100 + t, 3));
+  assert(!p.holding(2, 61'100, 1));  // Losing one unit vetoes both.
+  assert(!p.holding(1, 62'100, 3));  // Fresh data does not re-arm this download.
+  assert(p.complete(42, 70'100) == 0);
+
+  p.reset();
+  p.begin(42, 100, 3);
+  assert(p.complete(42, 70'100) == 0);  // Blocking transport stays at 45 s.
 
   p.reset();
   p.begin(42, UINT32_MAX - 100, 3, true);
   assert(p.holding(1, 99, 3));
-  assert(p.max_web_guard_gap_ms() == 200);
+  assert(p.max_guard_gap_ms() == 200);
   assert(p.complete(42, 300) == 3);
 }

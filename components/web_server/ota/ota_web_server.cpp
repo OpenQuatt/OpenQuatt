@@ -225,14 +225,10 @@ void OTARequestHandler::handleUpload(AsyncWebServerRequest* request, const Platf
       this->active_session_ = nullptr;
 #endif
       ESP_LOGE(TAG, "Failed to create OTA backend");
-#ifdef USE_OTA_STATE_LISTENER
-      this->parent_->notify_state_deferred_(ota::OTA_ERROR, 0.0f,
-                                            static_cast<uint8_t>(ota::OTA_RESPONSE_ERROR_UNKNOWN));
-#endif
       return;
     }
 
-#if defined(USE_ESP32) && !defined(OQ_WEB_OTA_HOST_TEST)
+#ifdef USE_ESP32
     if (!this->ota_backend_->reserve()) {
       // The active transport already owns the writer. Do not send global
       // START/ERROR which would reset the real owner's control state.

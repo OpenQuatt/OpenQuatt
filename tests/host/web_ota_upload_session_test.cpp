@@ -88,12 +88,14 @@ struct BackendState {
 };
 inline std::vector<std::shared_ptr<BackendState>> backends;
 inline bool fail_backend_allocation = false;
+inline bool other_writer_reserved = false;
 inline OTAResponseTypes begin_result = OTA_RESPONSE_OK;
 inline OTAResponseTypes write_result = OTA_RESPONSE_OK;
 inline OTAResponseTypes end_result = OTA_RESPONSE_OK;
 class Backend {
  public:
   std::shared_ptr<BackendState> state = std::make_shared<BackendState>();
+  bool reserve() { return !other_writer_reserved; }
   OTAResponseTypes begin(size_t) { return begin_result; }
   OTAResponseTypes write(uint8_t*, size_t) {
     ++state->writes;
@@ -149,7 +151,7 @@ using namespace esphome::web_server;
 
 void reset() {
   ota::backends.clear();
-  fail_session_allocation = ota::fail_backend_allocation = false;
+  fail_session_allocation = ota::fail_backend_allocation = ota::other_writer_reserved = false;
   ota::begin_result = ota::write_result = ota::end_result = ota::OTA_RESPONSE_OK;
 }
 void upload(OTARequestHandler& handler, AsyncWebServerRequest& request, size_t index = 0, bool final = false) {
@@ -251,10 +253,32 @@ void test_terminal_errors_do_not_gain_an_extra_abort_on_close() {
     if (failure == 3) ota::end_result = ota::OTA_RESPONSE_ERROR_UNKNOWN;
     upload(handler, request, 0, true);
     request.close();
-    assert(events(component, ota::OTA_STARTED) == 1 && events(component, ota::OTA_ERROR) == 1);
+    const int announced = failure == 0 ? 0 : 1;
+    assert(events(component, ota::OTA_STARTED) == announced && events(component, ota::OTA_ERROR) == announced);
     assert(events(component, ota::OTA_ABORT) == 0 && component.reboots == 0);
     if (failure == 2) assert(ota::backends[0]->aborts == 1);
   }
+}
+
+void test_busy_writer_refuses_without_global_event_or_write() {
+  reset();
+  WebServerOTAComponent component;
+  OTARequestHandler handler(&component);
+  AsyncWebServerRequest busy, retry;
+  ota::other_writer_reserved = true;
+  upload(handler, busy);
+  upload(handler, busy, 2, true);
+  handler.handleRequest(&busy);
+  busy.close();
+  assert(component.events.empty() && component.reboots == 0);
+  assert(ota::backends[0]->writes == 0 && ota::backends[0]->aborts == 0 && ota::backends[0]->ends == 0);
+  assert(busy.response == "Update Failed!");
+
+  ota::other_writer_reserved = false;
+  upload(handler, retry, 0, true);
+  retry.close();
+  assert(events(component, ota::OTA_STARTED) == 1 && events(component, ota::OTA_COMPLETED) == 1);
+  assert(component.reboots == 1 && ota::backends[1]->writes == 1);
 }
 
 void unrelated_cleanup(void*) {}
@@ -312,6 +336,7 @@ int main() {
   test_keep_alive_session_can_own_a_later_upload();
   test_complete_body_without_multipart_final_aborts();
   test_terminal_errors_do_not_gain_an_extra_abort_on_close();
+  test_busy_writer_refuses_without_global_event_or_write();
   test_unknown_context_and_allocation_failure_refuse_before_start();
   test_unknown_context_does_not_terminate_an_existing_upload();
 }

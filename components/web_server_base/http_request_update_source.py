@@ -215,6 +215,12 @@ _OTA_PATCHES = {
     ),
     "ota_http_request.cpp": (
         (
+            '    ESP_LOGE(TAG, "URL not set; cannot start update");\n    return;',
+            '    ESP_LOGE(TAG, "URL not set; cannot start update");\n'
+            '    this->reject_(OTA_BAD_URL);\n    return;',
+            1,
+        ),
+        (
             '#include "ota_http_request.h"\n',
             '#include "ota_http_request.h"\n'
             "#ifdef USE_ESP32\n"
@@ -262,7 +268,7 @@ _OTA_PATCHES = {
 void OtaHttpRequestComponent::run_download_(void *context) {
   auto *self = static_cast<OtaHttpRequestComponent *>(context);
   const uint8_t result = self->do_ota_(*self->download_, self->download_backend_, &self->download_progress_);
-  ESP_LOGD(TAG, "OTA HTTPS task minimum stack reserve: %u bytes",
+  ESP_LOGI(TAG, "OTA HTTPS task minimum stack reserve: %u bytes",
            static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   self->download_result_.store(result, std::memory_order_release);
 }
@@ -321,6 +327,19 @@ void OtaHttpRequestComponent::reject_(uint8_t result) {
 
 void OtaHttpRequestComponent::finish_(uint8_t ota_status) {
   switch (ota_status) {""",
+            1,
+        ),
+        (
+            "#ifdef USE_OTA_STATE_LISTENER\n"
+            "      this->notify_state_(ota::OTA_ERROR, 0.0f, ota_status);\n"
+            "#endif\n"
+            "      this->request_->md5_computed.clear();  // will be reset at next attempt\n"
+            "      this->request_->md5_expected.clear();  // will be reset at next attempt",
+            "      this->request_->md5_computed.clear();\n"
+            "      this->request_->md5_expected.clear();\n"
+            "#ifdef USE_OTA_STATE_LISTENER\n"
+            "      this->notify_state_(ota::OTA_ERROR, 0.0f, ota_status);\n"
+            "#endif",
             1,
         ),
         (
@@ -424,20 +443,28 @@ void OtaHttpRequestComponent::finish_(uint8_t ota_status) {
     ),
     "ota_esphome.cpp": (
         (
-            '  this->log_start_(LOG_STR("update"));',
-            """#ifdef USE_ESP32
+            "  // Set socket timeouts and blocking mode (see strategy table above)",
+            """  [[maybe_unused]] bool ota_started = false;
+#ifdef USE_ESP32
+  // The handshake is authenticated here but has not started an OTA.
+  // Never block the application loop on data of a refused contender.
   if (!this->backend_->reserve()) {
-    // Reply in the existing protocol without firing START/ERROR for the
-    // other transport's OTA transaction.
-    this->data_write_byte_(ota::OTA_RESPONSE_ERROR_UPDATE_BUSY);
-#ifdef ESPHOME_OTA_UDP
-    this->udp_linger_();
-#endif
-    this->cleanup_connection_();
+    this->send_error_and_cleanup_(ota::OTA_RESPONSE_ERROR_UPDATE_BUSY);
     return;
   }
 #endif
-  this->log_start_(LOG_STR("update"));""",
+
+  // Set socket timeouts and blocking mode (see strategy table above)""",
+            1,
+        ),
+        (
+            "  this->notify_state_(ota::OTA_STARTED, 0.0f, 0);",
+            "  ota_started = true;\n  this->notify_state_(ota::OTA_STARTED, 0.0f, 0);",
+            1,
+        ),
+        (
+            "  this->notify_state_(ota::OTA_ERROR, 0.0f, static_cast<uint8_t>(error_code));",
+            "  if (ota_started) this->notify_state_(ota::OTA_ERROR, 0.0f, static_cast<uint8_t>(error_code));",
             1,
         ),
     ),

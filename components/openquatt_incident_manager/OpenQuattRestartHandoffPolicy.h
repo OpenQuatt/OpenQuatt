@@ -49,11 +49,11 @@ struct ResumeState {
 class OtaResumePolicy {
  public:
   static constexpr uint32_t MAX_TRANSFER_MS = 45000U;
-  static constexpr uint32_t MAX_WEB_TRANSFER_MS = 90000U;
+  static constexpr uint32_t MAX_SUPERVISED_TRANSFER_MS = 90000U;
   // A fresh completion check cannot cover an earlier gap in live supervision.
-  static constexpr uint32_t MAX_WEB_GUARD_GAP_MS = 5000U;
+  static constexpr uint32_t MAX_GUARD_GAP_MS = 5000U;
 
-  void begin(uintptr_t transaction, uint32_t now, uint8_t hp_mask, bool web_upload = false) {
+  void begin(uintptr_t transaction, uint32_t now, uint8_t hp_mask, bool supervised = false) {
     if (phase_ != Phase::IDLE) {
       cancel();
       return;
@@ -61,7 +61,7 @@ class OtaResumePolicy {
     transaction_ = transaction;
     started_ms_ = now;
     last_web_guard_ms_ = now;
-    web_upload_ = web_upload;
+    supervised_ = supervised;
     mask_ = hp_mask & 3U;
     phase_ = Phase::UPLOADING;
   }
@@ -76,12 +76,12 @@ class OtaResumePolicy {
   bool owns(uintptr_t transaction) const { return phase_ != Phase::IDLE && transaction_ == transaction; }
   void reset() { *this = {}; }
   uint32_t elapsed_ms(uint32_t now) const { return now - started_ms_; }
-  uint32_t max_web_guard_gap_ms() const { return max_web_guard_gap_ms_; }
+  uint32_t max_guard_gap_ms() const { return max_guard_gap_ms_; }
   const char* reason() const { return reason_ != nullptr ? reason_ : mask_ ? "eligible" : "no eligible compressor"; }
 
   bool holding(uint8_t hp, uint32_t now, uint8_t live_mask) {
     if (phase_ != Phase::UPLOADING && phase_ != Phase::COMPLETED) return false;
-    if (!observe_web_guard_(now))
+    if (!observe_guard_(now))
       cancel("live guard gap");
     else if ((live_mask & mask_) != mask_)
       cancel("live guard lost");
@@ -100,7 +100,7 @@ class OtaResumePolicy {
       cancel("transfer timeout");
       return 0U;
     }
-    if (!observe_web_guard_(now)) {
+    if (!observe_guard_(now)) {
       cancel("live guard gap");
       return 0U;
     }
@@ -110,14 +110,14 @@ class OtaResumePolicy {
 
  private:
   enum class Phase : uint8_t { IDLE, UPLOADING, COMPLETED, CANCELLED };
-  bool expired_(uint32_t now) const { return elapsed_ms(now) >= (web_upload_ ? MAX_WEB_TRANSFER_MS : MAX_TRANSFER_MS); }
+  bool expired_(uint32_t now) const { return elapsed_ms(now) >= (supervised_ ? MAX_SUPERVISED_TRANSFER_MS : MAX_TRANSFER_MS); }
 
-  bool observe_web_guard_(uint32_t now) {
-    if (!web_upload_) return true;
+  bool observe_guard_(uint32_t now) {
+    if (!supervised_) return true;
     const uint32_t gap = now - last_web_guard_ms_;
-    if (gap > max_web_guard_gap_ms_) max_web_guard_gap_ms_ = gap;
+    if (gap > max_guard_gap_ms_) max_guard_gap_ms_ = gap;
     last_web_guard_ms_ = now;
-    return gap < MAX_WEB_GUARD_GAP_MS;
+    return gap < MAX_GUARD_GAP_MS;
   }
 
   Phase phase_{Phase::IDLE};
@@ -125,9 +125,9 @@ class OtaResumePolicy {
   const char* reason_{nullptr};
   uint32_t started_ms_{0U};
   uint32_t last_web_guard_ms_{0U};
-  uint32_t max_web_guard_gap_ms_{0U};
+  uint32_t max_guard_gap_ms_{0U};
   uint8_t mask_{0U};
-  bool web_upload_{false};
+  bool supervised_{false};
 };
 
 struct Record {
