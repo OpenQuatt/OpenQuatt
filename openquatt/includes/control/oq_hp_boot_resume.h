@@ -120,7 +120,12 @@ class Policy {
     return phase_ == Phase::RESUMED &&
            static_cast<uint32_t>(now - resumed_ms_) < (live_ ? TELEMETRY_FRESH_MS : PROTECTION_HOLD_MS);
   }
-  bool protection_hold(uint32_t now) const { return !live_ && pump_handoff_ready(now); }
+  bool protection_hold(uint32_t now) const {
+    // Live recovery bridges only the cached request/strategy tick; planned
+    // handoff retains the existing defrost/oil-return protection tail.
+    return phase_ == Phase::RESUMED &&
+           static_cast<uint32_t>(now - resumed_ms_) < (live_ ? OT_HANDOVER_SETTLE_MS : PROTECTION_HOLD_MS);
+  }
 
  private:
   Phase phase_{Phase::DISABLED};

@@ -46,9 +46,7 @@ struct FakeIncidentManager {
   bool startup_inhibited(unsigned hp) const { return inhibited[hp-1]; }
   bool boot_resume_pending(unsigned hp,uint32_t now) const { return units[hp-1].boot_resume.pending(now); }
   int boot_resume_level(unsigned hp) const { return units[hp-1].boot_resume.level(); }
-  bool live_boot_resume_pending(unsigned hp, uint32_t now) const {
-    return units[hp-1].boot_resume.live() && units[hp-1].boot_resume.pending(now);
-  }
+  bool boot_resume_live(unsigned hp) const { return units[hp-1].boot_resume.live(); }
   int update_boot_resume(unsigned hp,bool abort,bool ready,bool inputs,bool adopt,uint32_t now, bool awaiting_ot = false) {
     return units[hp-1].boot_resume.update(now,abort,ready,inputs,adopt, awaiting_ot);
   }

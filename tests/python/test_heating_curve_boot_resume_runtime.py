@@ -97,7 +97,7 @@ int oq_heating_demand_filtered=0, oq_last_lead_hp=0;
 float oq_P_hp_cap_w=0, oq_P_deficit_w=0, oq_curve_demand_continuous=5;
 float oq_dual_hp_enable_hold_elapsed_accum_min=0, oq_dual_hp_disable_hold_elapsed_accum_min=0;
 float oq_dual_hp_emergency_hold_elapsed_accum_min=0;
-uint32_t oq_curve_request_last_loop_ms=0, oq_ph_request_last_loop_ms=555;
+uint32_t oq_curve_request_last_loop_ms=0, oq_ph_request_last_loop_ms=555, oq_heat_last_loop_ms=0;
 uint32_t oq_duo_request_hold_until_ms=0;
 int oq_curve_request_total_level=0, oq_curve_request_owner_hp=0;
 int oq_curve_dispatch_hp1_level=0, oq_curve_dispatch_hp2_level=0, oq_curve_capacity_mode_code=0;
@@ -126,9 +126,7 @@ struct IncidentManager {
     assert(OQ_TOPOLOGY_DUO || unit==1); return boot[unit-1].level();
   }
   bool boot_protection_hold(unsigned unit,uint32_t now) const { return boot[unit-1].protection_hold(now); }
-  bool live_boot_resume_pending(unsigned unit, uint32_t now) const {
-    return boot[unit-1].live() && boot[unit-1].pending(now);
-  }
+  bool boot_resume_live(unsigned unit) const { return boot[unit-1].live(); }
   int update_boot_resume(unsigned unit,bool abort,bool safety,bool inputs,bool adopt,uint32_t now, bool awaiting_ot = false) {
     return boot[unit-1].update(now,abort || hp[unit-1].must_stop,safety,inputs,
                                adopt && hp[unit-1].available_for_start, awaiting_ot);

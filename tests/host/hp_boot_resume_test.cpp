@@ -67,7 +67,8 @@ static void live_dip_wait_is_bounded_and_needs_continuous_safety() {
     assert(boot.update(299999, false, true, true, true, !recover) == (recover ? 7 : 0));
     if (recover) {
       assert(boot.pump_handoff_ready(300000));
-      assert(!boot.protection_hold(300000));  // Live control can change the level immediately after adoption.
+      assert(boot.protection_hold(300000));  // Briefly drain the pre-adoption request.
+      assert(!boot.protection_hold(299999 + oq_boot_resume::OT_HANDOVER_SETTLE_MS));
     } else {
       assert(boot.pending(299999));
       assert(boot.expire(300000));

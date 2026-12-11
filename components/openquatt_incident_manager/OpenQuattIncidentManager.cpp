@@ -641,9 +641,9 @@ bool OpenQuattIncidentManager::boot_resume_pending(uint8_t hp_index, uint32_t no
   return unit != nullptr && unit->boot_resume.pending(now_ms);
 }
 
-bool OpenQuattIncidentManager::live_boot_resume_pending(uint8_t hp_index, uint32_t now_ms) const {
+bool OpenQuattIncidentManager::boot_resume_live(uint8_t hp_index) const {
   const UnitState* unit = this->unit_(hp_index);
-  return unit != nullptr && unit->boot_resume.live() && unit->boot_resume.pending(now_ms);
+  return unit != nullptr && unit->boot_resume.live();
 }
 
 int OpenQuattIncidentManager::boot_resume_level(uint8_t hp_index) const {

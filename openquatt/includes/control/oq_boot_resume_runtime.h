@@ -113,7 +113,7 @@ inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false
   if (!oq_hp_operation::initialized()) return 0;
   if (!id(oq_incident_manager).boot_resume_pending(hp, millis())) return 0;
   const auto safety = capture(hp1);
-  const bool live = id(oq_incident_manager).live_boot_resume_pending(hp, millis());
+  const bool live = id(oq_incident_manager).boot_resume_live(hp);
   // Only an actuator tick with fresh strategy inputs can resolve live demand.
   const bool demand_ended = live && allow_resume && inputs_ready && !safety.awaiting_ot && !demand_on;
   const bool ready = live ? (safety.ready || safety.ready_while_awaiting_ot) && safety.live_supply_ready : safety.ready;
