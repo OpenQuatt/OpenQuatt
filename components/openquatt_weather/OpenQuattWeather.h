@@ -163,6 +163,7 @@ class OpenQuattWeather : public PollingComponent,
   uint32_t request_count_ = 0, failure_count_ = 0, worker_stack_min_ = 0, last_duration_ms_ = 0;
   uint32_t cancelled_requests_ = 0, worker_largest_low_ = 0;
   bool active_ = false, ota_paused_ = false, worker_attempted_ = false;
+  bool slot_retry_ = false;  // A due fetch found the HTTPS slot busy; retry on the next loop.
   bool pending_save_ = false, location_resolved_ = false, configuration_error_ = false;
   uint32_t consent_revision_ = 0;
   ConsentState consent_state_ = ConsentState::NONE;
@@ -171,6 +172,7 @@ class OpenQuattWeather : public PollingComponent,
   bool allowed_() const;
   void invalidate_();
   void request_(Job job);
+  void request_due_fetch_();
   void request_pending_save_();
   void publish_();
   void publish_forecast_();

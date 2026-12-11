@@ -141,6 +141,7 @@ void OpenQuattWeather::invalidate_() {
   oq_weather::cancel_queued_work(work_gate_);
   if (++generation_ == 0) generation_ = 1;
   active_ = false;
+  slot_retry_ = false;
   next_fetch_ms_ = monotonic_ms();
   backoff_ms_ = 60000;
   if (storage_) {
@@ -227,11 +228,15 @@ void OpenQuattWeather::update() {
     next_fetch_ms_ = monotonic_ms();
     backoff_ms_ = 60000;
   }
+  request_due_fetch_();
+  publish_();
+}
+
+void OpenQuattWeather::request_due_fetch_() {
   const auto& location = storage_[0].location;
   if (location.kind != oq_weather::LocationKind::EMPTY && clock_->now().is_valid() && network::is_connected() &&
       monotonic_ms() >= next_fetch_ms_)
     request_(location_resolved_ ? Job::FETCH : Job::RESOLVE_LOCATION);
-  publish_();
 }
 
 void OpenQuattWeather::request_pending_save_() {
@@ -245,7 +250,12 @@ void OpenQuattWeather::request_(Job job) {
   const bool saving = job == Job::SAVE_CONSENT || job == Job::SAVE_LOCATION;
   if (saving ? ota_paused_ || (pause_ && pause_->state) : !allowed_()) return;
   if (phase_.load(std::memory_order_acquire) != oq_weather::MailboxPhase::IDLE) return;
-  if (!saving && !https_slot.try_acquire_weather()) return;  // Keep the request due for the next poll.
+  if (!saving && !https_slot.try_acquire_weather()) {
+    // Retry on the next loop rather than the next poll: a cloud session that checks in every few
+    // seconds would otherwise take the slot back before every poll.
+    slot_retry_ = true;
+    return;
+  }
   auto& state = storage_[0];
   if (!worker_ready_ && !worker_attempted_) {
     worker_attempted_ = true;
@@ -350,6 +360,10 @@ void OpenQuattWeather::loop() {
   if (ota_paused_ && !was_paused) invalidate_();
   if (phase_.load(std::memory_order_acquire) != oq_weather::MailboxPhase::READY) {
     request_pending_save_();
+    if (slot_retry_) {
+      slot_retry_ = false;
+      request_due_fetch_();
+    }
     return;
   }
   auto& state = storage_[0];

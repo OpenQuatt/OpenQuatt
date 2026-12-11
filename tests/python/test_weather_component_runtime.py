@@ -78,6 +78,11 @@ class WeatherComponentRuntimeTest(unittest.TestCase):
             with self.subTest(result=result):
                 self.scenario(f"manifest_slot_{result}")
 
+    def test_busy_slot_retries_on_the_next_loop_unless_paused(self):
+        for scenario in ("busy_slot_retry", "busy_slot_retry_paused"):
+            with self.subTest(scenario=scenario):
+                self.scenario(scenario)
+
     def test_enable_across_signed_and_unsigned_32bit_uptime_rearms_fetch_and_reuses_worker(self):
         self.scenario("long_disabled")
 

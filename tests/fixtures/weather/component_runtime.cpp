@@ -169,6 +169,36 @@ void weather_waits_for_manifest(bool cancel) {
   https_slot.release();
 }
 
+// A cloud session that checks in every few seconds takes the slot back soon after giving it up, so
+// a due fetch that found the slot busy retries on the next loop instead of the next poll.
+void busy_slot_retries_on_the_next_loop(bool paused) {
+  using openquatt_weather::https_slot;
+  reset_environment("52.09000, 6.15556");
+  env.network_connected = true;
+  Harness h(true);
+  assert(https_slot.try_acquire());  // Held by an open cloud session.
+  h.device.update();
+  assert(h.device.idle() && env.fetch_calls == 0 && https_slot.wanted());
+  https_slot.release();  // The cloud gives the slot up and takes it back before the next poll.
+  assert(https_slot.try_acquire() && !https_slot.wanted());
+  h.device.loop();
+  assert(h.device.idle() && https_slot.wanted());  // The loop tried again.
+  if (paused) h.paused.publish_state(true);
+  https_slot.release();
+  h.device.loop();
+  if (paused) {
+    assert(h.device.idle() && https_slot.try_acquire());
+    https_slot.release();
+    return;
+  }
+  assert(h.device.queued() && !https_slot.try_acquire());
+  h.finish_job();
+  assert(https_slot.try_acquire());
+  h.device.loop();
+  assert(h.device.idle());
+  https_slot.release();
+}
+
 void restored_switch_never_restores_weather(bool enabled_at_boot, bool cancel_with_ota) {
   reset_environment("52.09000, 6.15556");
   weather_fixture::successful_weather_fetch = true;
@@ -768,6 +798,10 @@ int main(int argc, char** argv) {
     weather_waits_for_manifest(false);
   else if (scenario == "manifest_slot_cancel")
     weather_waits_for_manifest(true);
+  else if (scenario == "busy_slot_retry")
+    busy_slot_retries_on_the_next_loop(false);
+  else if (scenario == "busy_slot_retry_paused")
+    busy_slot_retries_on_the_next_loop(true);
   else
     assert(false && "unknown scenario");
 }
