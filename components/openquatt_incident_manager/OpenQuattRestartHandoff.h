@@ -18,6 +18,7 @@ bool initialize_restart_handoff(uint32_t minimum_off_ms);
 bool restart_handoff_storage_ready();
 bool boot_resume_eligible(uint8_t hp_index = 0U);
 bool boot_resume_image_confirmed();
+bool live_boot_resume_eligible();
 using OtaResumeGuardReader = uint8_t (*)();
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader);
 uint8_t current_running_resume_mask();

@@ -324,6 +324,61 @@ inline bool hold_cm1_until_hp_idle(bool in_cm1, int desired_mode, bool hp_active
 constexpr uint64_t kPostflowFrequencyMaxAgeMs = 30000;
 constexpr uint64_t kPostflowLinkLossHoldMs = 60000;
 
+// A software restart briefly leaves the pump commands in the ODUs alone.
+constexpr uint64_t kBootPumpReadbackMs = 20000U;
+constexpr uint64_t kBootStandbyConfirmationMs = 30000U;
+
+struct BootCirculation {
+  bool preserve_pump{false};
+  bool require_postflow{false};
+  bool standby_pending{false};
+};
+
+class BootCirculationGuard {
+ public:
+  bool pending(uint64_t uptime_ms) const { return pending_ && uptime_ms < kPostflowLinkLossHoldMs; }
+  bool activity_seen() const { return activity_seen_; }
+
+  BootCirculation update(uint64_t uptime_ms, bool stopped, bool postflow_ready, bool unsafe, bool activity = false,
+                         bool idle_observed = false) {
+    activity_seen_ |= activity;
+    if (!pending(uptime_ms) || stopped || postflow_ready) {
+      pending_ = false;
+      return {};
+    }
+    // Both ODUs can already report standby/0 Hz before the second poll
+    // confirms compressor stop. Permit that poll without starting the pumps.
+    const uint64_t deadline = !activity_seen_ && idle_observed ? kBootStandbyConfirmationMs : kBootPumpReadbackMs;
+    if (unsafe || uptime_ms >= deadline) preserve_pump_ = false;
+    return {preserve_pump_, !preserve_pump_, preserve_pump_ && !activity_seen_};
+  }
+
+ private:
+  bool pending_{true};
+  bool preserve_pump_{true};
+  bool activity_seen_{false};
+};
+
+inline bool boot_standby_observed(const oq_sources::RawFloatReceipt& mode, const oq_sources::RawFloatReceipt& frequency,
+                                  uint64_t now_ms) {
+  constexpr uint64_t max_age_ms = 15000U;
+  return mode.fresh(now_ms, max_age_ms) && mode.value == 0.0f && frequency.fresh(now_ms, max_age_ms) &&
+         frequency.value >= 0.0f && frequency.value <= 0.5f;
+}
+
+template <typename IncidentOutputs>
+bool boot_compressor_activity(const IncidentOutputs& incidents, const oq_sources::RawFloatReceipt& mode,
+                              const oq_sources::RawFloatReceipt& frequency, uint64_t now_ms) {
+  using RunState = decltype(incidents.run_state);
+  // The startup mapping gate can set must_stop before the first bus read.
+  // That blocks compressor starts but says nothing about actual motion.
+  return incidents.running_confirmed || incidents.stop_confirmation_pending || incidents.stop_unconfirmed ||
+         incidents.run_state == RunState::START_REQUESTED || incidents.run_state == RunState::WAIT_MODE ||
+         incidents.run_state == RunState::WAIT_COMPRESSOR ||
+         (mode.fresh(now_ms, kPostflowFrequencyMaxAgeMs) && mode.value != 0.0f) ||
+         (frequency.fresh(now_ms, kPostflowFrequencyMaxAgeMs) && frequency.value > 0.5f);
+}
+
 struct CompressorPostflowStatus {
   bool required;
   bool link_loss_hold_expired;
@@ -333,8 +388,25 @@ class CompressorPostflowGuard {
  public:
   template <typename IncidentOutputs>
   CompressorPostflowStatus update(const IncidentOutputs& outputs, const oq_sources::RawFloatReceipt& frequency,
-                                  uint64_t now_ms) {
+                                  uint64_t now_ms, const oq_sources::RawFloatReceipt& mode = {},
+                                  bool power_on = false) {
+    using RunState = decltype(outputs.run_state);
     const bool moving = frequency.fresh(now_ms, kPostflowFrequencyMaxAgeMs) && frequency.value > 0.5f;
+    if (power_on && initial_stop_) {
+      constexpr uint64_t standby_max_age_ms = 15000U;
+      const bool mode_fresh = mode.fresh(now_ms, standby_max_age_ms);
+      initial_stop_ = !moving && !outputs.running_confirmed && !outputs.stop_confirmed &&
+                      !outputs.stop_confirmation_pending && !outputs.stop_unconfirmed &&
+                      !outputs.confirmed_link_loss_active && outputs.run_state != RunState::START_REQUESTED &&
+                      outputs.run_state != RunState::WAIT_MODE && outputs.run_state != RunState::WAIT_COMPRESSOR &&
+                      outputs.run_state != RunState::RUNNING && !(mode_fresh && mode.value != 0.0f);
+      // The first standby read can precede stop confirmation without an actual stop to run out.
+      // Keep the existing confirmation and restart gates; only suppress circulation on fresh idle telemetry.
+      if (initial_stop_ && outputs.run_state == RunState::STOPPING && mode_fresh &&
+          frequency.fresh(now_ms, standby_max_age_ms) && frequency.value >= 0.0f && frequency.value <= 0.5f) {
+        return {false, false};
+      }
+    }
     if (outputs.confirmed_link_loss_active) {
       if (!link_loss_active_) link_loss_hold_since_ms_ = now_ms;
       if (moving) link_loss_hold_since_ms_ = std::max(link_loss_hold_since_ms_, frequency.received_ms);
@@ -345,7 +417,6 @@ class CompressorPostflowGuard {
     if (link_loss_active_ && !moving && now_ms - link_loss_hold_since_ms_ >= kPostflowLinkLossHoldMs)
       return {false, true};
 
-    using RunState = decltype(outputs.run_state);
     const bool required = moving || outputs.running_confirmed || outputs.stop_confirmation_pending ||
                           outputs.stop_unconfirmed ||
                           (outputs.run_state != RunState::UNKNOWN && outputs.run_state != RunState::STOPPED);
@@ -354,6 +425,7 @@ class CompressorPostflowGuard {
 
  private:
   uint64_t link_loss_hold_since_ms_{0};
+  bool initial_stop_{true};
   bool link_loss_active_{false};
 };
 

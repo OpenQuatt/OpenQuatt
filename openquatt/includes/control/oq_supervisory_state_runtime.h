@@ -8,6 +8,8 @@
 #include <cstring>
 #include <string>
 
+#include "esp_system.h"
+
 #include "../boiler/oq_boiler_logic.h"
 #include "../boiler/oq_otb_telemetry.h"
 #include "../performance/hp_perf_frequency.h"
@@ -87,11 +89,15 @@ struct TickConfig {
   uint32_t boiler_defrost_assist_flame_loss_confirm_s;
   float boiler_defrost_assist_raise_max_c;
   uint32_t otb_field_timeout_s;
+  float flow_mismatch_threshold_lph;
 };
 
 class Runtime {
  public:
   uint8_t heating_gate_reason() const { return this->heating_gate_reason_; }
+  bool preserve_boot_pump() const { return preserve_boot_pump_; }
+  bool boot_pump_was_held() const { return boot_pump_was_held_; }
+  void clear_boot_pump_hold() { boot_pump_was_held_ = false; }
   bool compressor_postflow_active() const { return this->compressor_postflow_active_; }
   uint8_t power_house_low_load_hold_hp() const { return this->power_house_low_load_hold_hp_; }
   // The heat pump(s) may heat for external heating support only: the house request itself
@@ -256,8 +262,8 @@ class Runtime {
     const uint32_t minimum_off_ms = oq_supervisory_state::seconds_to_ms(tick.hp_min_off_s);
     const auto hp1_incidents = id(oq_incident_manager).get_outputs(1);
     const uint64_t telemetry_now_ms = oq_sources::monotonic_ms();
-    const auto hp1_postflow =
-        hp1_postflow_guard_.update(hp1_incidents, oq_sources::hp1.compressor_frequency, telemetry_now_ms);
+    const auto hp1_postflow = hp1_postflow_guard_.update(hp1_incidents, oq_sources::hp1.compressor_frequency,
+                                                         telemetry_now_ms, oq_sources::hp1.working_mode, power_on_);
     const bool hp1_circulation_evidence = !hp1_postflow.link_loss_hold_expired;
     this->compressor_postflow_active_ = hp1_postflow.required;
     bool circulation_hp_active = hp1_circulation_evidence && hp1_circulation_active;
@@ -267,8 +273,8 @@ class Runtime {
         hp1_incidents, hp1_lvl, id(oq_incident_manager).minimum_off_remaining_ms(1, now_ms));
 #if OQ_TOPOLOGY_DUO
     const auto hp2_incidents = id(oq_incident_manager).get_outputs(2);
-    const auto hp2_postflow =
-        hp2_postflow_guard_.update(hp2_incidents, oq_sources::hp2.compressor_frequency, telemetry_now_ms);
+    const auto hp2_postflow = hp2_postflow_guard_.update(hp2_incidents, oq_sources::hp2.compressor_frequency,
+                                                         telemetry_now_ms, oq_sources::hp2.working_mode, power_on_);
     const bool hp2_circulation_evidence = !hp2_postflow.link_loss_hold_expired;
     this->compressor_postflow_active_ = this->compressor_postflow_active_ || hp2_postflow.required;
     circulation_hp_active = circulation_hp_active || (hp2_circulation_evidence && hp2_circulation_active);
@@ -279,6 +285,51 @@ class Runtime {
         minimum_off_active || oq_supervisory_state::low_load_minimum_off_active(
                                   hp2_incidents, hp2_lvl, id(oq_incident_manager).minimum_off_remaining_ms(2, now_ms));
 #endif
+    const bool held_boot_pump = preserve_boot_pump_;
+    preserve_boot_pump_ = false;
+    if (software_restart_ && boot_circulation_.pending(telemetry_now_ms)) {
+      const auto idle = [telemetry_now_ms](const auto& receipts) {
+        return oq_supervisory_state::boot_standby_observed(receipts.working_mode, receipts.compressor_frequency,
+                                                           telemetry_now_ms);
+      };
+      const auto active = [telemetry_now_ms](const auto& incidents, const auto& receipts) {
+        return oq_supervisory_state::boot_compressor_activity(incidents, receipts.working_mode,
+                                                              receipts.compressor_frequency, telemetry_now_ms);
+      };
+      bool idle_observed = idle(oq_sources::hp1);
+      bool stop_confirmed = hp1_incidents.stop_confirmed;
+      bool activity = circulation_hp_active || circulation_compressor_active || actuator_request_active ||
+                      active(hp1_incidents, oq_sources::hp1);
+#if OQ_TOPOLOGY_DUO
+      idle_observed = idle_observed && idle(oq_sources::hp2);
+      stop_confirmed = stop_confirmed && hp2_incidents.stop_confirmed;
+      activity = activity || active(hp2_incidents, oq_sources::hp2);
+#endif
+      const bool all_stopped = idle_observed && stop_confirmed;
+      const auto& flow = oq_sensor_source::runtime();
+      const auto sample = flow.postflow_sample(telemetry_now_ms);
+      const auto selected = flow.flow_selection();
+      const float live_flow = flow.circulation_flow_lph(telemetry_now_ms, tick.flow_mismatch_threshold_lph);
+      const bool may_need_circulation = activity || boot_circulation_.activity_seen();
+      const bool unsuitable_flow = selected.invalid_received ||
+                                   selected.route == oq_input_source::FlowRoute::PUMPS_STOPPED ||
+                                   (std::isfinite(live_flow) && live_flow < min_flow_lph) ||
+                                   (sample.flow.valid && sample.flow.value < min_flow_lph);
+      // Zero flow is expected in standby. Only use it to release the hold
+      // early if the boot has evidence that circulation might be needed.
+      const bool unsafe = id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active) ||
+                          (may_need_circulation && unsuitable_flow);
+      const bool postflow_ready = may_need_circulation && compressor_postflow_active_ && !unsafe && !sample.invalid &&
+                                  sample.flow.valid && sample.pumps;
+      const auto boot =
+          boot_circulation_.update(telemetry_now_ms, all_stopped, postflow_ready, unsafe, activity, idle_observed);
+      preserve_boot_pump_ = boot.preserve_pump;
+      compressor_postflow_active_ = (compressor_postflow_active_ && !boot.standby_pending) || boot.require_postflow;
+      if (preserve_boot_pump_ != held_boot_pump) {
+        ESP_LOGI("supervisory", "Boot pump output hold: %s (stop confirmed=%u, fresh postflow=%u, unsafe=%u)",
+                 preserve_boot_pump_ ? "waiting for readback" : "released", all_stopped, postflow_ready, unsafe);
+      }
+    }
     float live_minimum_power_w = NAN;
     if (power_house_active && std::isfinite(outside_c) && std::isfinite(supply_c)) {
       const auto frequency = oq_frequency_runtime::capture();
@@ -1446,6 +1497,13 @@ class Runtime {
       // CM100 idle is a service stand, not an active circulation mode.
       const bool pump_on = (strcmp(desired_cm, "CM0") != 0 && strcmp(desired_cm, "CM100") != 0) || cm100_task_active ||
                            sticky_active || (in_cm0 ? circulation_hp_active : any_hp_active_guard);
+      // Leave both pump registers untouched in standby or pending postflow.
+      // Compressor commands and frost/service paths keep their normal owners.
+      if (preserve_boot_pump_ && (in_cm0 || desired == 1)) {
+        boot_pump_was_held_ = true;
+        return;
+      }
+      if (desired != 1 || !compressor_postflow_active_) clear_boot_pump_hold();
       set_select_option(id(hp1_set_pump_mode), pump_on ? "On" : "Off");
 #if OQ_TOPOLOGY_DUO
       set_select_option(id(hp2_set_pump_mode), pump_on ? "On" : "Off");
@@ -1472,6 +1530,11 @@ class Runtime {
   uint8_t heating_gate_reason_{0};
   oq_boiler_defrost_assist::State defrost_assist_state_;
   bool defrost_assist_first_tick_{true};
+  const bool software_restart_{esp_reset_reason() == ESP_RST_SW};
+  oq_supervisory_state::BootCirculationGuard boot_circulation_;
+  bool preserve_boot_pump_{false};
+  bool boot_pump_was_held_{false};
+  const bool power_on_{esp_reset_reason() == ESP_RST_POWERON || esp_reset_reason() == ESP_RST_BROWNOUT};
   bool compressor_postflow_active_{false};
   oq_supervisory_state::CompressorPostflowGuard hp1_postflow_guard_;
 #if OQ_TOPOLOGY_DUO

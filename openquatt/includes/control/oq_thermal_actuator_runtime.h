@@ -460,7 +460,7 @@ class Runtime {
 
  private:
   void resume_boot_cycle_(bool hp1, bool inputs_ready, uint32_t now) {
-    const int level = oq_boot_resume_runtime::update(hp1, true, inputs_ready);
+    const int level = oq_boot_resume_runtime::update(hp1, true, inputs_ready, id(oq_strategy_heat_request_active));
     if (level <= 0) return;
     // This is continuation, not a new start or a new quota entry. Start the
     // minimum-runtime clock conservatively now; pre-reboot runtime is unknown.
@@ -472,6 +472,7 @@ class Runtime {
     // Re-score the adopted topology on the next tick of either strategy.
     id(oq_ph_request_last_loop_ms) = 0;
     id(oq_curve_request_last_loop_ms) = 0;
+    if (id(oq_incident_manager).boot_resume_live(hp1 ? 1U : 2U)) id(oq_heat_last_loop_ms) = 0;
   }
 
   void publish_frequency_limit_block_(bool is_hp1, const Cycle& cycle) {
@@ -548,14 +549,17 @@ class Runtime {
     const bool boot_hold = id(oq_incident_manager).boot_protection_hold(hp_index, millis()) &&
                            !defrost->cycle.observed_active() && !defrost->holding() && !oil_return;
     const auto boot_safety = boot_hold ? oq_boot_resume_runtime::capture(is_hp1) : oq_boot_resume_runtime::Safety{};
+    const bool live_handoff_stop =
+        boot_hold && id(oq_incident_manager).boot_resume_live(hp_index) &&
+        (!id(oq_strategy_heat_request_active) || !boot_safety.live_supply_ready || boot_safety.awaiting_ot);
     const bool safety_stop =
         stop_pending || this->defrost_safety_stop_(is_hp1) ||
         (!(cycle.manual_service_active && requested > 0 && oq_manual_hp::positive_cooling_request(is_hp1)) &&
          oq_cooling::confirmed_dew_stop_requires_off(id(oq_cooling_stop_reason_code),
                                                      cycle.request_mode_code == 1 || was_cooling)) ||
-        (boot_hold && (boot_safety.abort || !boot_safety.ready));
-    // Unknown defrost/oil-return tails are reconstructed as a conservative
-    // three-minute hold. Safety/permission loss always ends this hold.
+        (boot_hold && (boot_safety.abort || !boot_safety.ready)) || live_handoff_stop;
+    // Briefly bridge cached requests at live adoption; the longer protection
+    // tail is only for a planned handoff. Safety and explicit vetoes win.
     if (boot_hold && previous > 0 && !safety_stop && cycle.frequency.frequency_allowed(is_hp1, 2, previous))
       return previous;
     if (defrost->cycle.telemetry_fault(cycle.config.now_ms)) requested = level = 0;

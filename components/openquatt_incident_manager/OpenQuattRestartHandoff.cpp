@@ -269,6 +269,18 @@ bool boot_resume_image_confirmed() {
          restart_handoff::may_adopt_running_image(restored_resume, context);
 }
 
+bool live_boot_resume_eligible() {
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+  const auto reset = esp_reset_reason();
+  if (!storage_ready || (reset != ESP_RST_POWERON && reset != ESP_RST_BROWNOUT)) return false;
+  BootContext context{};
+  return capture_boot_context(configured_minimum_off_ms, &context) && context.running_partition_matches_boot &&
+         context.image_valid;
+#else
+  return false;
+#endif
+}
+
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader) { ota_guard_reader = reader; }
 
 uint8_t current_running_resume_mask() { return ota_guard_reader == nullptr ? 0U : ota_guard_reader() & 3U; }
@@ -411,7 +423,8 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
     const uint32_t now_ms = millis();
     this->ota_active_ = true;
     this->ota_resume_.begin(reinterpret_cast<uintptr_t>(component), now_ms,
-                            ota_guard_reader == nullptr ? 0U : ota_guard_reader());
+                            ota_guard_reader == nullptr ? 0U : ota_guard_reader(),
+                            this->background_ota_ != nullptr && component == this->background_ota_);
     this->ota_power_house_ =
         power_house_reader == nullptr ? restart_handoff::PowerHouseResumeState{} : power_house_reader();
     this->ota_hp1_credit_ms_ = this->full_credit_if_confirmed_(1U, now_ms);
@@ -442,11 +455,14 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
     // Deferred web completion can precede the next main-loop guard check.
     // Native/download OTA blocks the loop and retains its short-transfer bound.
     if (this->background_ota_ != nullptr && component == this->background_ota_) this->loop();
-    const uint8_t resume_mask = this->ota_resume_.complete(reinterpret_cast<uintptr_t>(component), millis());
+    const uint32_t finished_ms = millis();
+    const uint8_t resume_mask = this->ota_resume_.complete(reinterpret_cast<uintptr_t>(component), finished_ms);
     const bool saved = arm_completed_ota_handoff(this->ota_hp1_credit_ms_, this->ota_hp2_credit_ms_, resume_mask,
                                                  this->ota_power_house_);
-    ESP_LOGI(TAG, "Controlled OTA completed: running mask=%u (%s)", resume_mask,
-             saved ? "saved" : "conservative fallback");
+    ESP_LOGI(TAG, "Controlled OTA completed: running mask=%u (%s), transfer=%ums, max guard gap=%ums, reason=%s",
+             resume_mask, saved ? "saved" : "conservative fallback",
+             static_cast<unsigned>(this->ota_resume_.elapsed_ms(finished_ms)),
+             static_cast<unsigned>(this->ota_resume_.max_web_guard_gap_ms()), this->ota_resume_.reason());
     this->ota_hp1_credit_ms_ = this->ota_hp2_credit_ms_ = 0U;
     this->ota_power_house_ = {};
     // Keep the write hold through the short success-to-reboot interval.

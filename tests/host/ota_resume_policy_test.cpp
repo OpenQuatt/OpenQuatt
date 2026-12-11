@@ -52,4 +52,17 @@ int main() {
   p.reset();
   p.begin(42, 100, 0);
   assert(p.complete(42, 101) == 0);
+
+  p.reset();
+  p.begin(42, 100, 3, true);
+  assert(p.holding(1, 200, 3));
+  assert(!p.holding(1, 5200, 3));
+  assert(p.max_web_guard_gap_ms() == 5000);
+  assert(p.complete(42, 5300) == 0);
+
+  p.reset();
+  p.begin(42, UINT32_MAX - 100, 3, true);
+  assert(p.holding(1, 99, 3));
+  assert(p.max_web_guard_gap_ms() == 200);
+  assert(p.complete(42, 300) == 3);
 }

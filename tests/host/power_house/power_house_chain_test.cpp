@@ -44,6 +44,7 @@ int oq_request_hp1_level{}, oq_request_hp2_level{};
 int oq_actuator_hp1_req{}, oq_actuator_hp2_req{};
 bool oq_heating_external_support_run{};
 int oq_request_mode_code{}, oq_request_owner_hp{}, oq_request_topology_code{};
+bool oq_strategy_heat_request_active{true};
 FakeSelect oq_request_reason{};
 int oq_heat_mode_code{}, oq_heat_last_mode_code{};
 uint32_t oq_heat_last_loop_ms{};

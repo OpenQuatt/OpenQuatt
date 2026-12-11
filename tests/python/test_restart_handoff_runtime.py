@@ -31,6 +31,7 @@ def fixture():
 #include <cstring>
 #include <initializer_list>
 #define USE_OTA_STATE_LISTENER
+#define OQ_HARDWARE_HEATPUMP_CONTROLLER_Q 1
 template<typename... Args> void log_stub(const Args&...) {}
 #define ESP_LOGI(...) log_stub(__VA_ARGS__)
 #define ESP_LOGW(...) log_stub(__VA_ARGS__)
@@ -54,7 +55,7 @@ uint32_t now_ms = 1000;
 uint32_t millis() { return now_ms; }
 struct AppStub { unsigned reboots{}; void safe_reboot() { ++reboots; } } App;
 using esp_err_t = int;
-enum { ESP_OK = 0, ESP_ERR_NOT_FOUND = 1, ESP_FAIL = 2, ESP_RST_SW = 3 };
+enum { ESP_OK = 0, ESP_ERR_NOT_FOUND = 1, ESP_FAIL = 2, ESP_RST_SW = 3, ESP_RST_POWERON, ESP_RST_BROWNOUT, ESP_RST_PANIC, ESP_RST_WDT };
 enum esp_ota_img_states_t { ESP_OTA_IMG_UNDEFINED, ESP_OTA_IMG_VALID, ESP_OTA_IMG_NEW,
                           ESP_OTA_IMG_PENDING_VERIFY, ESP_OTA_IMG_INVALID, ESP_OTA_IMG_ABORTED };
 struct esp_partition_t { uint32_t address = 0x210000; } partition;
@@ -62,9 +63,12 @@ struct esp_app_desc_t { uint8_t app_elf_sha256[32]{1}; } description;
 esp_err_t state_result = ESP_OK;
 esp_ota_img_states_t image_state = ESP_OTA_IMG_VALID;
 const esp_partition_t* esp_ota_get_running_partition() { return &partition; }
-const esp_partition_t* esp_ota_get_boot_partition() { return &partition; }
+esp_partition_t alternate_partition{0x520000};
+bool boot_matches = true;
+const esp_partition_t* esp_ota_get_boot_partition() { return boot_matches ? &partition : &alternate_partition; }
 const esp_app_desc_t* esp_app_get_description() { return &description; }
-int esp_reset_reason() { return ESP_RST_SW; }
+int reset_reason = ESP_RST_SW;
+int esp_reset_reason() { return reset_reason; }
 esp_err_t esp_ota_get_state_partition(const esp_partition_t*, esp_ota_img_states_t* out) {
  *out = image_state; return state_result;
 }
@@ -150,6 +154,7 @@ bool persist_target_handoff(uint32_t a, uint32_t b, uint32_t address, const uint
 }
 bool arm_completed_ota_handoff(uint32_t a, uint32_t b, uint8_t mask,
                                const restart_handoff::PowerHouseResumeState& power) {
+ written = {};
  return persist_target_handoff(a, b, partition.address, description.app_elf_sha256, mask, power, true);
 }
 bool discard_ota_handoff() { written = {}; saved = false; return true; }
@@ -157,7 +162,7 @@ bool select_running_after_storage_failure() { return false; }
 void OpenQuattOtaHandoff::setup() {}
 """
     production = []
-    for signature in ("bool capture_boot_context(", "bool boot_resume_image_confirmed(",
+    for signature in ("bool capture_boot_context(", "bool boot_resume_image_confirmed(", "bool live_boot_resume_eligible(",
                       "uint8_t current_running_resume_mask(", "bool arm_restart_handoff(",
                       "void OpenQuattOtaHandoff::loop(", "bool OpenQuattOtaHandoff::cycle_hold(",
                       "uint32_t OpenQuattOtaHandoff::full_credit_if_confirmed_(",
@@ -217,6 +222,28 @@ int main() {
             with self.subTest(duo=duo):
                 compile_run(self, fixture() + main, duo=duo)
 
+    def test_live_cold_resume_needs_current_valid_image_and_no_crash_reset(self):
+        main = r"""
+using namespace esphome::openquatt_incident_manager;
+int main() {
+ for (const int reset : {ESP_RST_POWERON, ESP_RST_BROWNOUT, ESP_RST_SW, ESP_RST_PANIC, ESP_RST_WDT}) {
+   reset_reason = reset;
+   for (auto state : {ESP_OTA_IMG_VALID, ESP_OTA_IMG_PENDING_VERIFY, ESP_OTA_IMG_NEW, ESP_OTA_IMG_INVALID}) {
+      image_state = state;
+      for (bool match : {false, true}) {
+        boot_matches = match;
+        for (bool ready : {false, true}) {
+          storage_ready = ready;
+          assert(live_boot_resume_eligible() == (ready && match && state == ESP_OTA_IMG_VALID &&
+              (reset == ESP_RST_POWERON || reset == ESP_RST_BROWNOUT)));
+        }
+      }
+   }
+ }
+}
+"""
+        compile_run(self, fixture() + main)
+
     def test_image_statuses_keep_planned_restart_separate_from_completed_ota(self):
         main = r"""
 using namespace esphome::openquatt_incident_manager;
@@ -243,24 +270,36 @@ using namespace esphome::openquatt_incident_manager;
 int main() {
  ota::OTAComponent web, native;
  ota_guard_reader = live_guard;
- for (int scenario = 0; scenario < 5; ++scenario) {
+ for (int scenario = 0; scenario < 10; ++scenario) {
    OpenQuattOtaHandoff handoff;
    handoff.set_background_ota(&web);
-   auto* source = scenario == 3 ? &native : &web;
+   auto* source = scenario == 3 || scenario == 7 ? &native : &web;
    now_ms = 1000; live_mask = 3;
    handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, source);
    if (scenario == 0) live_mask = 0;  // Guard loss after last loop, before deferred completion.
    if (scenario == 1) live_mask = 1;  // Losing only the peer also cancels the captured session.
    if (scenario == 2) { live_mask = 0; handoff.loop(); live_mask = 3; }  // Recovery cannot re-arm.
    if (scenario == 3) { now_ms += 20000; live_mask = 0; }  // Blocked native transfer has no live loop.
-   if (scenario == 4) now_ms += 45000;  // The exclusive transfer deadline still applies.
+   if (scenario == 4 || scenario == 5 || scenario == 6 || scenario == 8) {
+     const auto elapsed = scenario == 4 ? 95000U : scenario == 6 ? 85000U : 55000U;
+     for (unsigned t = 1000; t < elapsed; t += 1000) {
+       now_ms = 1000 + t;
+       if (scenario == 8 && t == 15000) live_mask = 1;
+       handoff.loop();
+       live_mask = 3;
+     }
+     now_ms = 1000 + elapsed;
+   }
+   if (scenario == 7) now_ms += 45000;  // Native/download keep the existing boundary.
+   if (scenario == 9) now_ms += 85000;  // Fresh completion after a long guard gap cannot arm.
+   const bool eligible = scenario == 3 || scenario == 5 || scenario == 6;
    const unsigned before = write_calls;
    handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, source);
    assert(write_calls == before + 1);
-   assert(written.resume_mask == (scenario == 3 ? 3 : 0));
-   assert(saved == (scenario == 3));
+   assert(written.resume_mask == (eligible ? 3 : 0));
+   assert(saved == eligible);
    live_mask = 3;
-   if (scenario != 3) assert(!handoff.cycle_hold(1, now_ms));
+   if (!eligible) assert(!handoff.cycle_hold(1, now_ms));
  }
  OpenQuattOtaHandoff handoff;
  handoff.set_background_ota(&web);
