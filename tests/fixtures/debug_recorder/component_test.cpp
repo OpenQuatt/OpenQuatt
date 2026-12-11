@@ -539,6 +539,13 @@ void retention() {
   assert(!recorder.capture_snapshot_(&racing, 0));
   recorder_test::allocation_hook = {};
   assert(recorder_test::held_mutexes == 0 && hooks < 20 && !racing.available);
+  recorder_test::reset_allocation_faults();
+  recorder_test::fail_allocation_at = 1;
+  auto no_status_buffer = env.request("status", HTTP_GET);
+  env.dispatch(no_status_buffer);
+  assert(no_status_buffer.response.status == "503 Service Unavailable");
+  assert(no_status_buffer.response.response.find("response_buffer_unavailable") != std::string::npos);
+  assert(recorder_test::allocation_calls == 1 && recorder_test::internal_allocations == 0);
   // Every snapshot allocation plus the JSON writer can fail independently.
   for (size_t failure = 1; failure <= 5; ++failure) {
     recorder_test::reset_allocation_faults();
@@ -546,6 +553,9 @@ void retention() {
     httpd_req_t failed;
     recorder.write_recording(&failed, 0);
     assert(failed.status == "503 Service Unavailable" && !recorder.export_in_progress_);
+    assert(recorder_test::internal_allocations == 0);
+    const char* expected = failure == 5 ? "response_buffer_unavailable" : "snapshot_unavailable";
+    assert(failed.response.find(expected) != std::string::npos);
   }
   recorder_test::reset_allocation_faults();
   for (uint32_t seconds = recorder_test::now_ms / 1000 + 10; seconds < 18 * 3600; seconds += 10) {
