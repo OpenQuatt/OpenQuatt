@@ -158,6 +158,11 @@ inline bool hp_fallback_output_gate_clear(const oq_incidents::DerivedOutputs& ou
   return degraded_link_loss;
 }
 
+inline bool hp_confirmed_stopped_for_selected_boiler(const oq_incidents::DerivedOutputs& output) {
+  return output.link_state == oq_incidents::LinkState::HEALTHY && output.stop_confirmed &&
+         !output.stop_confirmation_pending && hp_fallback_output_gate_clear(output);
+}
+
 inline bool all_hp_fallback_output_gates_clear(const oq_incidents::DerivedOutputs* outputs, size_t configured_count) {
   if (outputs == nullptr || configured_count == 0U) {
     return false;

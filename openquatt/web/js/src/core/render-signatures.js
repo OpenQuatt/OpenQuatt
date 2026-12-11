@@ -47,6 +47,7 @@ export function getSettingsRenderSignature() {
     getApiSecurityStatusSignature(),
     getEntitySignatureFragment("setupComplete"),
     ...SETTINGS_KEYS.map((key) => getEntitySignatureFragment(key)),
+    ...(state.settingsGroup === "installation" ? ["heatingSourceChoice", "controlModeLabel"].map(getEntitySignatureFragment) : []),
     ...(state.settingsGroup === "system" ? LEARNING_STORAGE_KEYS.map(getEntitySignatureFragment) : []),
     // Chill structure keys drive the slot reveal and the add affordance.
     ...CHILL_STRUCTURE_KEYS.map((key) => getEntitySignatureFragment(key)),

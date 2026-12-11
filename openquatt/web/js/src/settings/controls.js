@@ -194,6 +194,9 @@ function getSettingsSelectOptionLabel(key, option) {
     if (option === "Fixed") return t("costs.sourceFixed");
     if (option === "Dynamic") return t("costs.sourceDynamic");
   }
+  if (key === "heatingSourceChoice" && option === "Auxiliary only") {
+    return t("settingsInstallation.sourceChoiceAuxiliary");
+  }
   if (key === "costAuxiliarySource") {
     if (option === "Not set") return t("costs.auxiliaryUnset");
     if (option === "Gas") return t("costs.auxiliaryGas");

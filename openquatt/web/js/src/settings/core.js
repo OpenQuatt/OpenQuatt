@@ -19,7 +19,7 @@ import { renderSettingsCoolingSection } from "./cooling.js";
 import { renderSettingsChillSection } from "./chill.js";
 import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
 import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
-import { renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
+import { getHeatingSourceChoiceStatus, renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
 import { renderSettingsCloudSection } from "./cloud.js";
 import { renderSettingsMqttSection, renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } from "./integrations.js";
 import { renderSettingsPrivacySection, renderSettingsPrivacyUnavailable } from "./privacy.js";
@@ -317,6 +317,13 @@ function syncFrequencyRangeControl(control) {
         copyNode.textContent = copy;
       }
     });
+
+    const sourceChoiceStatus = stack.querySelector("[data-oq-heating-source-status]");
+    if (sourceChoiceStatus) {
+      const status = getHeatingSourceChoiceStatus();
+      sourceChoiceStatus.hidden = !status;
+      if (sourceChoiceStatus.textContent !== status) sourceChoiceStatus.textContent = status;
+    }
 
     patchFrequencyExclusionDetails(stack);
     const warmupStructureMatches = patchControlledWarmupField(stack);

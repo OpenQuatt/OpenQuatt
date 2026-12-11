@@ -17,6 +17,7 @@
 #include "../sources/oq_source_receipt_runtime.h"
 #include "oq_boiler_defrost_assist_logic.h"
 #include "oq_boiler_dispatch_logic.h"
+#include "oq_boiler_only_runtime.h"
 #include "oq_cold_start_probe.h"
 #include "oq_compressor_frequency_runtime.h"
 #include "oq_control_mode_log_logic.h"
@@ -25,6 +26,7 @@
 #include "oq_hp_supervisory_logic.h"
 #include "oq_heating_support_logic.h"
 #include "oq_power_house_runtime.h"
+#include "oq_sensor_source_runtime.h"
 #include "oq_supervisory_power_limiter_runtime.h"
 #include "oq_supervisory_safety_runtime.h"
 #include "oq_supervisory_state_logic.h"
@@ -87,6 +89,7 @@ struct TickConfig {
   uint32_t boiler_defrost_assist_flame_loss_confirm_s;
   float boiler_defrost_assist_raise_max_c;
   uint32_t otb_field_timeout_s;
+  float flow_mismatch_threshold_lph;
 };
 
 class Runtime {
@@ -196,6 +199,7 @@ class Runtime {
     const char* cur_cm_state = id(oq_control_mode).state.c_str();
     const bool in_cm2 = strcmp(cur_cm_state, "CM2") == 0;
     const bool openquatt_enabled = id(oq_enabled).state;
+    const bool boiler_only_selected = oq_boiler_only_runtime::requested();
     const int strategy_active_code = id(oq_strategy_active_code);
     const bool heating_strategy_active = (strategy_active_code == 2 || strategy_active_code == 3);
     const bool heating_req_raw = heating_strategy_active && id(oq_strategy_heat_request_active);
@@ -369,15 +373,17 @@ class Runtime {
     const bool support_hp_present = hp_can_support(hp1_incidents);
 #endif
     const bool external_heating_support =
-        heating_strategy_active && openquatt_enabled && support_hp_present &&
+        heating_strategy_active && openquatt_enabled && !boiler_only_selected && support_hp_present &&
         oq_heating_support::request_current(id(oq_heating_external_support_request),
                                             id(oq_heating_external_support_updated_ms), now_ms);
     // Support alone (no house heat request) never enters a boiler mode: no boiler fallback,
     // no cold-start boiler assist and no CM3 (see below).
-    const bool external_support_only = external_heating_support && !low_load.heating_request;
+    // The heat-pump minimum power is irrelevant when the boiler is selected.
+    const bool house_heating_request = boiler_only_selected ? heating_req_raw : low_load.heating_request;
+    const bool external_support_only = external_heating_support && !house_heating_request;
     this->external_support_only_ = external_support_only;
-    this->house_heating_request_ = low_load.heating_request;
-    bool heating_req = low_load.heating_request || external_heating_support;
+    this->house_heating_request_ = house_heating_request;
+    bool heating_req = house_heating_request || external_heating_support;
     bool heating_preflow_req = false;
     const float low_load_off_w = low_load.off_threshold_w;
     bool reentry_block_active = low_load.reentry_block_active;
@@ -425,7 +431,7 @@ class Runtime {
         {id(oq_cm2_idle_since_ms) != 0, id(oq_cm2_idle_since_ms)});
     id(oq_cm2_idle_since_ms) = idle_exit.state.timing ? idle_exit.state.since_ms : 0;
     const bool cm2_idle_exit_trip = idle_exit.trip;
-    if (cm2_idle_exit_trip) heating_req = false;
+    if (cm2_idle_exit_trip && !boiler_only_selected) heating_req = false;
     if (power_house_active) {
       const uint32_t reentry_block_ms = (uint32_t)lroundf(id(oq_low_load_reentry_block_s).state) * 1000UL;
       // Pad A behavior: set block only when CM2 idle-exit trips.
@@ -434,7 +440,7 @@ class Runtime {
         reentry_block_active = true;
       }
       // During active block, CM2 may not be re-entered from non-CM2 states.
-      if (!in_cm2 && reentry_block_active) {
+      if (!boiler_only_selected && !in_cm2 && reentry_block_active) {
         heating_req = false;
         heating_preflow_req = false;
       }
@@ -654,6 +660,9 @@ class Runtime {
     bool fallback_requested = false;
     bool no_hp_available_confirmed = false;
     bool cm3_fallback_handover_wait = false;
+    const bool boiler_only_heating = boiler_only_selected && heating_req && !cooling_req;
+    const bool was_boiler_only = id(oq_boiler_only_active);
+    const bool leaving_boiler_only = was_boiler_only && !boiler_only_heating;
     static oq_hp_supervisory::Cm4ResumeTracker cm4_resume_tracker;
     bool stop_override_active = false;
     uint8_t power_house_low_load_hold_hp = 0;
@@ -729,8 +738,30 @@ class Runtime {
       fallback_inputs.frost_active = frost;
       fallback_inputs.commissioning_active = commissioning_in_progress;
       fallback_inputs.override_active = override_active;
+      fallback_inputs.boiler_only_selected = boiler_only_heating;
+      if (boiler_only_heating) {
+        fallback_inputs.supply_temperature_valid &=
+            oq_boiler_only_runtime::supply_measurement_live(fallback_opentherm_selected);
+        const float live_flow =
+            oq_sensor_source::runtime().circulation_flow_lph(telemetry_now_ms, tick.flow_mismatch_threshold_lph);
+        fallback_inputs.flow_valid &= std::isfinite(live_flow);
+        fallback_inputs.flow_sufficient &= live_flow >= min_flow_lph;
+        fallback_inputs.boiler_guards_clear &=
+            id(oq_boiler_connection).has_state() &&
+            oq_boiler_only_runtime::boiler_status_allows_takeover(
+                fallback_opentherm_selected, now_ms, oq_supervisory_state::seconds_to_ms(tick.otb_field_timeout_s));
+        fallback_inputs.boiler_only_outputs_safe =
+            !any_hp_active_guard && oq_boiler_only_runtime::heat_pumps_confirmed_stopped();
+      }
       const auto fallback_evaluation = oq_hp_supervisory::evaluate_fallback(fallback_inputs);
       fallback_decision = fallback_evaluation.decision;
+      using oq_hp_fallback::FallbackBlockReason;
+      const auto boiler_only_block = boiler_only_heating ? fallback_decision.block_reason : FallbackBlockReason::NONE;
+      if (boiler_only_block != this->boiler_only_block_) {
+        ESP_LOGI("supervisory", "Boiler-only request: %s",
+                 oq_hp_fallback::fallback_block_reason_name(boiler_only_block));
+        this->boiler_only_block_ = boiler_only_block;
+      }
       no_hp_available_confirmed = fallback_evaluation.no_hp_available_confirmed;
       fallback_requested = fallback_evaluation.fallback_requested;
       cm3_fallback_handover_wait = fallback_evaluation.cm3_handover_wait;
@@ -742,7 +773,7 @@ class Runtime {
       if (!cooling_req && heating_req) {
         if (fallback_decision.cm4_allowed) {
           base_target = 4;
-        } else if (no_hp_available_confirmed) {
+        } else if (boiler_only_heating || no_hp_available_confirmed) {
           // Includes temporary protections without an allowed fallback
           // cause: keep circulation but do not pretend CM2 is available.
           base_target = 1;
@@ -797,7 +828,7 @@ class Runtime {
           } else if (cm1_timer_expired && strcmp(cur_cm, "CM1") == 0) {
             if (heating_req && base_target == 4 && fallback_decision.cm4_allowed) {
               desired_local = 4;
-            } else if (heating_req && no_hp_available_confirmed && base_target == 1) {
+            } else if (heating_req && (boiler_only_heating || no_hp_available_confirmed) && base_target == 1) {
               desired_local = 1;
             } else if (cm1_next_after == 2) {
               if (heating_req && base_target == 2)
@@ -884,6 +915,10 @@ class Runtime {
               if (strcmp(cur_cm, "CM1") != 0) start_cm1(2);
               desired_local = 1;
               cm_transition_reason = "Power House demand confirmation overlaps heating preflow";
+            } else if (leaving_boiler_only && heating_req && base_target == 2) {
+              start_cm1(2);
+              desired_local = 1;
+              cm_transition_reason = "preflow after leaving boiler-only heating";
             } else if (heating_req) {
               const auto heating_mode = oq_hp_supervisory::decide_heating_mode({
                   current_cm_code,
@@ -1013,7 +1048,8 @@ class Runtime {
           // CM3 that this tick still holds for the defrost assist only.
           const bool defrost_assist_owned = id(oq_defrost_assist_active) && cm_now == 3;
           if (heating_strategy_active && (boiler_assist_available || defrost_assist_available) && !fallback_requested &&
-              !no_hp_available_confirmed && power_house_low_load_hold_hp == 0 && !external_support_only) {
+              !boiler_only_heating && !leaving_boiler_only && !no_hp_available_confirmed &&
+              power_house_low_load_hold_hp == 0 && !external_support_only) {
             bool need_on = false;
             bool ok_off = true;
             const char* promote_reason = "boiler assist promoted to CM3";
@@ -1195,7 +1231,10 @@ class Runtime {
         (strcmp(cur_cm, "CM100") == 0 &&
          (id(oq_boiler_command_source_code) == oq_boiler::COMMAND_SOURCE_COMMISSIONING ||
           id(oq_boiler_output_request)));
-    if (!next_mode_owns_boiler && (current_mode_owns_boiler || id(oq_boiler_output_request))) {
+    const bool boiler_only_active = desired == 4 && boiler_only_heating;
+    const bool boiler_only_owner_changed = was_boiler_only != boiler_only_active;
+    if ((boiler_only_owner_changed || !next_mode_owns_boiler) &&
+        (current_mode_owns_boiler || id(oq_boiler_output_request))) {
       // Withdraw at the ownership edge itself. The staggered dispatcher
       // must not leave R1 or OpenTherm honoring the previous mode for up
       // to another boiler-control cadence.
@@ -1205,6 +1244,7 @@ class Runtime {
       id(oq_boiler_command_requested_power_w) = NAN;
       id(oq_boiler_command_target_temperature_c) = NAN;
       id(oq_boiler_command_source_code) = oq_boiler::COMMAND_SOURCE_NONE;
+      id(oq_boiler_command_strategy_code) = 0;
       id(oq_boiler_command_updated_ms) = now_ms;
       if (id(oq_boiler_output_request)) {
         id(oq_boiler_output_last_change_ms) = now_ms;
@@ -1216,9 +1256,10 @@ class Runtime {
       id(boiler_relay).turn_off();
       shutdown_boiler_transport_();
     }
+    id(oq_boiler_only_active) = boiler_only_active;
     id(oq_control_mode_code) = desired;
     id(oq_incident_manager)
-        .set_fallback_status(fallback_requested, desired == 4,
+        .set_fallback_status(fallback_requested, desired == 4 && !id(oq_boiler_only_active),
                              fallback_requested ? static_cast<uint8_t>(fallback_decision.block_reason)
                                                 : static_cast<uint8_t>(oq_hp_fallback::FallbackBlockReason::NONE));
     const bool manual_energy_purpose = desired == 100 && oq_manual_hp::owns_control();
@@ -1285,6 +1326,8 @@ class Runtime {
                 fallback_requested,
                 cm_transition_reason.rfind("supervisory override", 0) == 0,
                 cm1_event_reason,
+                was_boiler_only,
+                id(oq_boiler_only_active),
             },
             log_codes);
         id(oq_decision_log)
@@ -1353,7 +1396,9 @@ class Runtime {
     }
     cm_event_baseline_ready = true;
     static std::string last_control_mode_label;
-    publish_text_if_changed(id(oq_control_mode_label), cm_code_to_label(desired), last_control_mode_label);
+    publish_text_if_changed(id(oq_control_mode_label),
+                            id(oq_boiler_only_active) ? "CM4 - Heating - Boiler only" : cm_code_to_label(desired),
+                            last_control_mode_label);
 
     auto apply_silent_window = [&]() -> void {
       // Silent window + diagnostics + low-noise mode selection.
@@ -1475,6 +1520,7 @@ class Runtime {
   oq_supervisory_state::CompressorPostflowGuard hp2_postflow_guard_;
 #endif
   uint8_t power_house_low_load_hold_hp_{0};
+  oq_hp_fallback::FallbackBlockReason boiler_only_block_{oq_hp_fallback::FallbackBlockReason::NONE};
   bool external_support_only_{false};
   bool house_heating_request_{false};
   oq_cold_start::WaterProbe hp1_water_probe_;

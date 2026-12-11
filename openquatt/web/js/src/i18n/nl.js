@@ -1820,6 +1820,11 @@ export default {
     matrixOkPhCopy: "Geen extra toestemming nodig. Power House kijkt zelf naar kamer en buitentemperatuur.",
   },
   settingsInstallation: {
+    sourceChoiceTitle: "Warmtebron voor verwarming",
+    sourceChoiceCopy: "Kies Automatisch voor de normale regeling. Alleen aanvullend schakelt de warmtepompen pas uit zodra hun lopende cyclus veilig kan stoppen.",
+    sourceChoiceAuxiliary: "Alleen aanvullend",
+    sourceChoiceActive: "Aanvullende warmtebron heeft de verwarming overgenomen.",
+    sourceChoiceWaiting: "Wacht op warmtevraag of veilige overdracht.",
     hpOperationTitle: "Warmtepompen in bedrijf",
     hpOperationCopy: "Je keuze blijft actief na een herstart.",
     hpOperationStandby: "Stilstand van {hp} bevestigd.",

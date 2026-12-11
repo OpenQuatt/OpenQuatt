@@ -280,6 +280,20 @@ void test_fallback_output_gate_degraded_link_loss_route() {
   assert(!all_hp_fallback_output_gates_clear(failed_single.data(), 0U));
 }
 
+void test_selected_boiler_requires_live_stop_evidence() {
+  using esphome::openquatt_incident_manager::hp_confirmed_stopped_for_selected_boiler;
+  oq_incidents::DerivedOutputs output{};
+  output.link_state = oq_incidents::LinkState::HEALTHY;
+  output.stop_confirmed = true;
+  assert(hp_confirmed_stopped_for_selected_boiler(output));
+  output.stop_confirmation_pending = true;
+  assert(!hp_confirmed_stopped_for_selected_boiler(output));
+  output.stop_confirmation_pending = false;
+  output.link_state = oq_incidents::LinkState::LOST;
+  assert(hp_fallback_output_gate_clear(output));
+  assert(!hp_confirmed_stopped_for_selected_boiler(output));
+}
+
 void test_fallback_output_gate_duo_coverage() {
   // One HP degraded after link loss while the other is still available:
   // no full CM4 gate.
@@ -652,6 +666,7 @@ int main() {
   test_fallback_output_confirmation();
   test_fallback_output_gate_normal_route();
   test_fallback_output_gate_degraded_link_loss_route();
+  test_selected_boiler_requires_live_stop_evidence();
   test_fallback_output_gate_duo_coverage();
   test_degraded_gate_drives_supervisor_and_boiler_together();
   test_persistence_overlay_is_fail_closed_and_causally_consistent();

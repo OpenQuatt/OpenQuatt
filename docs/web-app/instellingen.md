@@ -49,6 +49,10 @@ Bij `Elektrische ingangsgrens` stel je met `Maximale gezamenlijke netstroom` de 
 
 #### Aanvullende warmtebron
 
+Bij een aangesloten bron kun je onder **Warmtebron voor verwarming** kiezen tussen **Automatisch** en **Alleen aanvullend**. Automatisch laat de normale regeling beslissen. Alleen aanvullend gebruikt bij warmtevraag de ketel of e-cv, onafhankelijk van het tarief. OpenQuatt wacht op bevestigde stilstand van alle buitenunits; lopende ontdooiing en beveiligingen behouden voorrang. Voor R1 is een actuele aanvoermeting na de aanvullende bron nodig; OpenTherm moet de ketel kunnen bereiken.
+
+De keuze blijft opgeslagen na herstart, maar zonder verse metingen wordt er niet overgenomen. Bij een onbeschikbare bron start de warmtepomp in deze stand niet alsnog voor verwarming. Kies **Automatisch** om de warmtepomp weer vrij te geven. Koelen en vorstbeveiliging veranderen niet.
+
 Bij `Aanvullende warmtebron` leg je eerst vast of OpenQuatt een warmtebron fysiek kan aansturen. Daarna kies je afzonderlijk voor `Hybride verwarmen bij vermogenstekort` en `Overnemen wanneer de warmtepomp niet beschikbaar is`. Overname staat standaard uit. OpenQuatt schakelt pas over nadat de warmtepompen veilig zijn gestopt en flow, aanvoertemperatuur en aansturing geldig zijn. Een korte communicatiedip telt niet als uitval.
 
 Tijdens Quick Start kan een gedetecteerde OpenTherm-ketel automatisch als **OpenTherm (OTB)** worden ingesteld. Na afronden blijft een onverwachte OpenTherm-ketel geblokkeerd totdat je de aansluiting corrigeert. Controleer daarom de getoonde aansluiting voordat je afrondt.

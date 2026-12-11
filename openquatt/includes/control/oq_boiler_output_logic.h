@@ -12,6 +12,7 @@ enum class BoilerRole : uint8_t {
   ASSIST_CM3 = 1,
   FALLBACK_CM4 = 2,
   COMMISSIONING_CM100 = 3,
+  SELECTED_CM4 = 4,
 };
 
 enum class BoilerOutputAction : uint8_t {

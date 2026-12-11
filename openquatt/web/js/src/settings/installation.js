@@ -727,6 +727,13 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     `;
   }
 
+  export function getHeatingSourceChoiceStatus() {
+    if (getEntityValue("heatingSourceChoice") !== "Auxiliary only") return "";
+    return t(getEntityStateText("controlModeLabel") === "CM4 - Heating - Boiler only"
+      ? "settingsInstallation.sourceChoiceActive"
+      : "settingsInstallation.sourceChoiceWaiting");
+  }
+
   export function renderBoilerCvFields(
     className = "oq-settings-grid oq-settings-boiler-simple-grid",
     includeFaultFallback = false,
@@ -742,6 +749,9 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     const sourcePresent = separateSourcePolicyAvailable
       ? isEntityActive("auxHeatSourcePresent")
       : isEntityActive("boilerCvAssistEnabled");
+    const sourceChoice = getSettingsSelectModel("heatingSourceChoice");
+    const sourceChoiceTitle = t("settingsInstallation.sourceChoiceTitle");
+    const sourceChoiceStatus = getHeatingSourceChoiceStatus();
     const sourcePresentBusy = state.loadingEntities || state.busyAction === `switch-${sourcePresenceKey}`;
     const assistSettingAvailable = hasEntity("boilerCvAssistEnabled");
     const assistEnabled = assistSettingAvailable && isEntityActive("boilerCvAssistEnabled");
@@ -907,6 +917,18 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
             boilerConnectionControl,
             "oq-settings-field--compact",
             boilerConnectionFooter,
+          ) : ""}
+
+          ${sourcePresent && includeFaultFallback && sourceChoice.available ? renderSettingsFieldCard(
+            "heatingSourceChoice",
+            sourceChoiceTitle,
+            t("settingsInstallation.sourceChoiceCopy"),
+            `<label class="oq-settings-control oq-settings-control--select">
+              ${renderSettingsSelectControl("heatingSourceChoice", sourceChoice, sourceChoiceTitle)}
+              <span class="oq-settings-select-caret" aria-hidden="true"></span>
+            </label>`,
+            "oq-settings-field--compact",
+            `<p class="oq-settings-boiler-power-note" data-oq-heating-source-status role="status"${sourceChoiceStatus ? "" : " hidden"}>${escapeHtml(sourceChoiceStatus)}</p>`,
           ) : ""}
 
           ${sourcePresent ? renderSettingsSelectField(

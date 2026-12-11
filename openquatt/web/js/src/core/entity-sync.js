@@ -247,6 +247,8 @@ import { fetchWithTimeout } from "./browser-utils.js";
       "hpGeneration",
       "hpOperationMode",
       "hpOperationStopStatus",
+      "heatingSourceChoice",
+      "controlModeLabel",
       "electricalCurrentLimit",
       ...ODU_GENERATION_KEYS,
       ...ODU_FIRMWARE_KEYS,

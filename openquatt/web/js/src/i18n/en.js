@@ -1820,6 +1820,11 @@ export default {
     matrixOkPhCopy: "No additional heating enable signal is needed. Power House uses room and outdoor temperatures itself.",
   },
   settingsInstallation: {
+    sourceChoiceTitle: "Heat source for heating",
+    sourceChoiceCopy: "Choose Automatic for normal operation. Auxiliary only stops the heat pumps once their current cycle can stop safely.",
+    sourceChoiceAuxiliary: "Auxiliary only",
+    sourceChoiceActive: "The auxiliary heat source has taken over heating.",
+    sourceChoiceWaiting: "Waiting for heat demand or a safe handover.",
     hpOperationTitle: "Heat pumps in operation",
     hpOperationCopy: "Your selection persists after a restart.",
     hpOperationStandby: "{hp} is confirmed stopped.",

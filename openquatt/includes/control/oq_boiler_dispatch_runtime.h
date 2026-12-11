@@ -9,6 +9,8 @@ namespace oq_boiler_dispatch_runtime {
 inline void tick(const oq_boiler_dispatch::Config& config, float boiler_inlet_c) {
   oq_boiler_dispatch::Inputs in;
   in.control_mode = id(oq_control_mode_code);
+  in.boiler_only_active = id(oq_boiler_only_active);
+  in.opentherm_selected = id(oq_boiler_connection).current_option() == "OpenTherm";
   in.now_ms = (uint32_t)millis();
   in.cold_start_assist = id(oq_cold_start_assist_active);
   in.supply_hold_assist = id(oq_defrost_assist_active);
@@ -39,6 +41,7 @@ inline void tick(const oq_boiler_dispatch::Config& config, float boiler_inlet_c)
   id(oq_boiler_command_requested_power_w) = command.requested_power_w;
   id(oq_boiler_command_target_temperature_c) = command.target_temperature_c;
   id(oq_boiler_command_source_code) = command.source;
+  id(oq_boiler_command_strategy_code) = command.source == oq_boiler::COMMAND_SOURCE_BOILER_ONLY ? in.strategy : 0U;
   id(oq_boiler_command_updated_ms) = command.updated_at_ms;
 }
 
