@@ -370,8 +370,11 @@ template <typename IncidentOutputs>
 bool boot_compressor_activity(const IncidentOutputs& incidents, const oq_sources::RawFloatReceipt& mode,
                               const oq_sources::RawFloatReceipt& frequency, uint64_t now_ms) {
   using RunState = decltype(incidents.run_state);
-  return incidents.running_confirmed || incidents.must_stop || incidents.run_state == RunState::START_REQUESTED ||
-         incidents.run_state == RunState::WAIT_MODE || incidents.run_state == RunState::WAIT_COMPRESSOR ||
+  // The startup mapping gate can set must_stop before the first bus read.
+  // That blocks compressor starts but says nothing about actual motion.
+  return incidents.running_confirmed || incidents.stop_confirmation_pending || incidents.stop_unconfirmed ||
+         incidents.run_state == RunState::START_REQUESTED || incidents.run_state == RunState::WAIT_MODE ||
+         incidents.run_state == RunState::WAIT_COMPRESSOR ||
          (mode.fresh(now_ms, kPostflowFrequencyMaxAgeMs) && mode.value != 0.0f) ||
          (frequency.fresh(now_ms, kPostflowFrequencyMaxAgeMs) && frequency.value > 0.5f);
 }

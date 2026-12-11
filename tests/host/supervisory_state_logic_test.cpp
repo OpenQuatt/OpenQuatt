@@ -521,6 +521,8 @@ void test_boot_standby_does_not_mask_activity_or_missing_feedback() {
   assert(boot_compressor_activity(out, mode, frequency, 2000U));
   frequency.observe(0.0f, 3000U, true);
   out.must_stop = true;
+  assert(!boot_compressor_activity(out, mode, frequency, 3000U));
+  out.stop_confirmation_pending = true;
   assert(boot_compressor_activity(out, mode, frequency, 3000U));
   assert(!boot_standby_observed(mode, frequency, 20000U));
 
