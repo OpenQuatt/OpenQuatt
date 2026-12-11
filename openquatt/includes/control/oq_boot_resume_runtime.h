@@ -14,6 +14,9 @@ namespace oq_boot_resume_runtime {
 inline float minimum_flow_lph = NAN;
 inline bool (*ota_hold_reader)(uint8_t hp, uint32_t now) = nullptr;
 inline bool ota_hold(bool hp1) { return ota_hold_reader != nullptr && ota_hold_reader(hp1 ? 1U : 2U, millis()); }
+// Every non-Auto CM override requests no compressor heat. Treat it as a
+// veto before the next supervisory tick can apply or expire the selection.
+inline bool stop_override_selected() { return id(oq_cm_override).active_index().value_or(0) != 0; }
 struct Sources {
   bool permission_valid{false}, permission_on{false}, flow_fresh{false};
   float flow_lph{NAN};
@@ -71,7 +74,8 @@ inline Safety capture(bool hp1) {
   const bool level_allowed = frequency.frequency_allowed(hp1, 2, level);
   // ESPHome Switch::publish_state() does not set EntityBase::has_state().
   const bool enabled = id(oq_enabled).state;
-  const bool controls = enabled && !id(oq_commissioning_active) && !oq_manual_hp::owns_control() &&
+  const bool stop_override = stop_override_selected();
+  const bool controls = enabled && !stop_override && !id(oq_commissioning_active) && !oq_manual_hp::owns_control() &&
                         id(oq_control_mode_code) != 5 && id(oq_strategy_active_code) != 1;
   const bool invalid_measurement = (raw.water_in.received && !raw.water_in.valid) ||
                                    (raw.water_out.received && !raw.water_out.valid) ||
@@ -81,8 +85,9 @@ inline Safety capture(bool hp1) {
     cause = "unit permission";
   else if (invalid_measurement)
     cause = "invalid temperature receipt";
-  else if (!enabled || id(oq_commissioning_active) || oq_manual_hp::owns_control() || id(oq_control_mode_code) == 5 ||
-           id(oq_strategy_active_code) == 1 || (service.loaded() && !service.automatic()))
+  else if (stop_override)
+    cause = "supervisory stop override";
+  else if (!controls || (service.loaded() && !service.automatic()))
     cause = "controller not in automatic heating";
   else if (permission_valid && !permission_on)
     cause = "heating permission withdrawn";

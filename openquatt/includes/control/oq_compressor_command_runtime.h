@@ -22,7 +22,8 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
   const unsigned hp = hp1 ? 1U : 2U;
   if (!oq_hp_operation::initialized() || oq_boot_resume_runtime::ota_hold(hp1)) return false;
   oq_boot_resume_runtime::update(hp1);
-  if (id(oq_incident_manager).boot_resume_decision(hp, millis()).pending()) return false;
+  const auto boot = id(oq_incident_manager).boot_resume_decision(hp, millis());
+  if (boot.pending()) return false;
   if (address == 2010 || address == 2015) {
 #if OQ_TOPOLOGY_DUO
     // A stopped peer can own the shared circulation during running acquisition.
@@ -33,7 +34,12 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
     return true;
   }
   if (address == 2006) return true;
-  if (value != 0 && !oq_hp_operation::allows(hp)) return false;
+  // A requested stop can cancel acquisition during dispatch. Drop any
+  // stale positive frame from that handoff, but leave stop writes available.
+  if (value != 0 &&
+      (!oq_hp_operation::allows(hp) || ((boot.phase == oq_boot_resume::Phase::STOP_REQUIRED || boot.hold) &&
+                                        oq_boot_resume_runtime::stop_override_selected())))
+    return false;
   const auto incident = id(oq_incident_manager).get_outputs(hp);
   const bool hard_stop = id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) || incident.must_stop ||
                          incident.run_state == oq_incidents::RunState::STOPPING ||

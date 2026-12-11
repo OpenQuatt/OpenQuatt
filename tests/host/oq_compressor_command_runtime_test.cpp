@@ -179,6 +179,34 @@ void live_dip_wait_never_writes_or_ignores_no_demand() {
   }
 }
 
+void supervisory_stop_override_ends_boot_acquisition() {
+  // Check immediate, timed and indefinite choices for all three stop modes.
+  for (const bool live : {false, true}) {
+    for (size_t option = 1; option <= 12; ++option) {
+      prepare_running_boot(true, live);
+      if (live) {
+        oq_boot_resume_runtime::read_sources = [](uint64_t) {
+          return oq_boot_resume_runtime::Sources{false, false, true, 1000, true, oq_boot_resume::OtInput::MISSING,
+                                                 true};
+        };
+        assert(oq_boot_resume_runtime::update(true, true, true) == 0);
+      }
+      assert(oq_incident_manager.boot[0].pending(test_now_ms));
+      assert(!queued(true, 3999, 0));
+      oq_cm_override.selected = option;
+      assert(!queued(true, 3999, 2));
+      assert(!queued(true, 1999, 17));
+      assert(queued(true, 3999, 0));
+      assert(queued(true, 1999, 0));
+      assert(oq_incident_manager.boot[0].stop_required(test_now_ms));
+      // Going back to Auto never re-arms a cancelled handoff.
+      oq_cm_override.selected = 0;
+      assert(oq_boot_resume_runtime::update(true, true, true) == 0);
+      assert(oq_incident_manager.boot[0].stop_required(test_now_ms));
+    }
+  }
+}
+
 void forced_defrost_requires_live_ownership_and_gates() {
   reset();
   assert(queued(true, 3999, 4));
@@ -528,6 +556,7 @@ int main() {
   boot_reads_hold_all_writes_and_abort_on_safety_loss();
   boot_adoption_requires_live_safety_and_comfort();
   live_dip_wait_never_writes_or_ignores_no_demand();
+  supervisory_stop_override_ends_boot_acquisition();
   ota_hold_blocks_writes_but_keeps_reads_and_releases_for_safety();
   shared_pump_hold_expires_and_releases_on_permission_loss();
   forced_defrost_requires_live_ownership_and_gates();
