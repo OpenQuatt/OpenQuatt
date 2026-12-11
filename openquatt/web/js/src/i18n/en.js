@@ -1212,6 +1212,7 @@ export default {
     "180 dagen": "180 days",
     "365 dagen": "365 days",
     Automatic: "Automatic",
+    "Auxiliary only": "Auxiliary only",
     None: "None",
     Manual: "Manual",
     Schedule: "Daily time window",
