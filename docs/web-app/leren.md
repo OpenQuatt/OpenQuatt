@@ -151,6 +151,8 @@ archief standaard aan. De controller bewaart de blokken lokaal, ook als de
 browser dicht is. Onder **Instellingen → Meetarchief** kun je de opname uitzetten.
 Eerder bewaarde blokken blijven beschikbaar. Je keuze blijft bewaard bij een
 herstart of update.
+De opnamestatus staat in de OpenQuatt-webapp en wordt niet als losse sensor
+naar Home Assistant gepubliceerd.
 
 Onder **Diagnose en data → Meetarchief** staan de opnamestatus en de bewaarde meetperiode. Met **Hele archief
 downloaden** krijg je één JSON-bestand met alle bewaarde meetblokken en de
