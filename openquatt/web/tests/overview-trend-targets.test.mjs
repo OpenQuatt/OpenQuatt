@@ -46,14 +46,14 @@ function resetTrendFetch() {
 }
 
 for (const failed of [false, true]) {
-  test(`een ${failed ? "mislukte" : "lege"} grafiekread wacht 60 seconden en bij een ander venster volgt meteen een read`, async t => {
+  test(`een ${failed ? "mislukte" : "gevulde"} grafiekread wacht 60 seconden en bij een ander venster volgt meteen een read`, async t => {
     resetTrendFetch();
     let now = 120_000;
     t.mock.method(Date, "now", () => now);
     const urls = [];
     t.mock.method(globalThis, "fetch", async url => {
       urls.push(url);
-      return failed ? new Response("", { status: 503 }) : new Response("@now|120000\n");
+      return failed ? new Response("", { status: 503 }) : new Response("@now|120000\n2000|8.1|32.4");
     });
 
     await refreshTrendHistoryData();
@@ -68,6 +68,22 @@ for (const failed of [false, true]) {
     resetTrendFetch();
   });
 }
+
+test("een lege grafiek toont het eerste datapunt bij de volgende poll", async t => {
+  resetTrendFetch();
+  let now = 120_000;
+  t.mock.method(Date, "now", () => now);
+  const responses = ["@now|120000\n", "@now|126000\n126000|8.1|32.4"];
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(responses.shift()));
+
+  await refreshTrendHistoryData();
+  assert.equal(state.trendHistoryRaw, "");
+  now += 6_000;
+  assert.equal(await refreshTrendHistoryData(), true);
+  assert.equal(state.trendHistoryRaw, "126000|8.1|32.4");
+  assert.equal(fetch.mock.callCount(), 2);
+  resetTrendFetch();
+});
 
 test("een late oude grafiekread overschrijft een korter venster niet en start geen dubbele read", async t => {
   resetTrendFetch();

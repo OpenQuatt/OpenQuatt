@@ -2260,7 +2260,7 @@ import { formatNumber, t } from "../i18n/index.js";
     }
     if (!force && state.trendHistoryRequestHours === windowHours) {
       if (state.trendHistoryFetchPromise) return state.trendHistoryFetchPromise;
-      if (state.trendHistoryLastFetchAt > 0 &&
+      if ((state.trendHistoryRaw || state.trendHistoryError) && state.trendHistoryLastFetchAt > 0 &&
           now - state.trendHistoryLastFetchAt < TREND_HISTORY_REFRESH_INTERVAL_MS) {
         return false;
       }
