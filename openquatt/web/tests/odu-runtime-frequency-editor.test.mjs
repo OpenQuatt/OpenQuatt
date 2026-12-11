@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
 
 globalThis.__OQ_PREVIEW__ = false;
-globalThis.window = { localStorage: { getItem: () => null } };
+globalThis.window = {
+  localStorage: { getItem: () => null },
+  location: { pathname: "/proxy/dev.html" },
+  setTimeout,
+  clearTimeout,
+};
 const { state } = await import("../js/src/core/state.js");
-const { renderOduRuntimeFrequencyModal } = await import("../js/src/features/odu-runtime-frequency.js");
+const { t: translate } = await import("../js/src/i18n/index.js");
+const { getOduRuntimeFrequencyEndpoint, handleOduRuntimeFrequencyAction, renderOduRuntimeFrequencyModal } =
+  await import("../js/src/features/odu-runtime-frequency.js");
 
 const [
   configSource,
@@ -61,12 +69,30 @@ test("runtime-editor gebruikt de native per-HP service zonder ESPHome-entitydefi
   assert.doesNotMatch(configSource, /ODU_RUNTIME_FREQUENCY_KEYS/);
   assert.doesNotMatch(configSource, /oduRuntimeCoolingF\d/);
   assert.match(featureSource, /ODU_RUNTIME_FREQUENCY_LEVELS = Array\.from\(\{ length: 21 \}/);
-  assert.match(featureSource, /\/openquatt\/odu-runtime\/hp\$\{hpIndex\}\/\$\{action\}/);
+  assert.equal(getOduRuntimeFrequencyEndpoint(2, "apply"), "/proxy/openquatt/odu-runtime/hp2/apply");
   assert.match(featureSource, /if \(!status\?\.loaded\) return/);
-  assert.match(featureSource, /body\.set\("csrf_token", status\.csrfToken\)/);
   assert.match(featureSource, /state\.systemModal === "odu-frequency-settings"/);
   assert.match(featureSource, /renderOduRuntimeFrequencyModal/);
   assert.doesNotMatch(installationSource, /Runtime only/);
+});
+
+test("runtime arm stuurt het token voor de juiste buitenunit en meldt een onleesbaar antwoord als fout", async (t) => {
+  const request = t.mock.method(globalThis, "fetch", async () => new Response("onvolledige JSON", { status: 200 }));
+  state.oduRuntimeFrequencyStatuses = { 2: { loaded: true, armed: false, csrfToken: "hp2+/token" } };
+  assert.equal(handleOduRuntimeFrequencyAction("odu-runtime-arm", { dataset: { hp: "2" } }), true);
+  await setImmediate();
+  assert.equal(request.mock.callCount(), 1);
+  const [url, options] = request.mock.calls[0].arguments;
+  assert.equal(url, "/proxy/openquatt/odu-runtime/hp2/arm");
+  assert.equal(options.method, "POST");
+  assert.equal(options.headers["Content-Type"], "application/x-www-form-urlencoded;charset=UTF-8");
+  const body = new URLSearchParams(options.body);
+  assert.equal(body.get("csrf_token"), "hp2+/token");
+  assert.equal(body.get("enabled"), "true");
+  assert.equal(state.controlError, translate("oduFrequency.armFailed", { hp: 2, error: translate("oduFrequency.reqDefault") }));
+  assert.equal(state.controlNotice, "");
+  assert.equal(state.oduRuntimeFrequencyStatuses[2].armed, false);
+  assert.equal(state.busyAction, "");
 });
 
 test("runtime-editor hydrateert F0-F20 maar toont de uitbreiding alleen na native detectie", () => {

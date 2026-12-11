@@ -1,26 +1,21 @@
 import { invokeActionMap } from "../core/action-router.js";
-import { fetchWithTimeout } from "../core/browser-utils.js";
 import { getEntityValue, parseLooseNumber } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
 import { renderNumberInputControl } from "../core/number-controls.js";
 import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
-import { getBasePath } from "../core/url-path.js";
-import { getInstallationTopology } from "./device-context.js";
 import { renderOduEditorAction, renderOduEditorModal, renderOduEditorPanel } from "./odu-editor-ui.js";
+import { fetchOduStatus, getOduEndpoint, getOduHpIndexes, postOduAction, waitForOduOperation } from "./odu-requests.js";
 import { formatNumber, t } from "../i18n/index.js";
 
 export const ODU_RUNTIME_FREQUENCY_LEVELS = Array.from({ length: 21 }, (_item, index) => index);
 export const ODU_RUNTIME_FREQUENCY_MODES = ["cooling", "heating"];
 
 export function getOduRuntimeFrequencyEndpoint(hp, action) {
-  const hpIndex = Number(hp) === 2 ? 2 : 1;
-  return `${getBasePath()}/openquatt/odu-runtime/hp${hpIndex}/${action}`;
+  return getOduEndpoint("odu-runtime", hp, action);
 }
 
-export function getOduRuntimeFrequencyHpIndexes() {
-  return getInstallationTopology() === "duo" ? [1, 2] : [1];
-}
+export const getOduRuntimeFrequencyHpIndexes = getOduHpIndexes;
 
 export function normalizeOduRuntimeFrequencyStatus(payload = {}, hp = 1) {
   const levelCount = Number(payload.level_count) === 21 ? 21 : 11;
@@ -89,17 +84,10 @@ function hydrateDrafts(status) {
 }
 
 async function fetchStatus(hp) {
-  const response = await fetchWithTimeout(
-    getOduRuntimeFrequencyEndpoint(hp, "status"),
-    { cache: "no-store", headers: { "Cache-Control": "no-store" } },
-    8000,
-    t("oduFrequency.statusTimeout", { hp }),
-  );
-  if (response.status === 404) {
-    return normalizeOduRuntimeFrequencyStatus({ available: false, unsupported: true, hp }, hp);
-  }
-  if (!response.ok) throw new Error(`HP${hp} status HTTP ${response.status}`);
-  return normalizeOduRuntimeFrequencyStatus(await response.json(), hp);
+  const payload = await fetchOduStatus(getOduRuntimeFrequencyEndpoint(hp, "status"), hp, {
+    timeoutMessage: t("oduFrequency.statusTimeout", { hp }),
+  });
+  return normalizeOduRuntimeFrequencyStatus(payload, hp);
 }
 
 export function shouldRefreshOduRuntimeFrequencySurface() {
@@ -151,40 +139,23 @@ async function postAction(hp, action, values = {}) {
   }
   if (!status.csrfToken) throw new Error(t("oduFrequency.reqNoCsrf"));
 
-  const body = new URLSearchParams();
-  body.set("csrf_token", status.csrfToken);
-  Object.entries(values).forEach(([key, value]) => body.set(key, String(value)));
-  const response = await fetchWithTimeout(
-    getOduRuntimeFrequencyEndpoint(hp, action),
-    {
-      method: "POST",
-      cache: "no-store",
-      headers: {
-        "Cache-Control": "no-store",
-        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-      },
-      body: body.toString(),
-    },
-    8000,
-    t("oduFrequency.reqTimeout", { hp }),
-  );
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(getRequestErrorMessage(payload.error || `HTTP ${response.status}`));
+  const payload = await postOduAction(getOduRuntimeFrequencyEndpoint(hp, action), status.csrfToken, values, {
+    timeoutMessage: t("oduFrequency.reqTimeout", { hp }),
+    httpError: getRequestErrorMessage,
+    invalidResponse: () => t("oduFrequency.reqDefault"),
+  });
   const next = normalizeOduRuntimeFrequencyStatus(payload, hp);
   storeStatus(hp, next);
   return next;
 }
 
-async function waitForOperation(hp) {
-  const deadline = Date.now() + 65000;
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => window.setTimeout(resolve, 500));
+function waitForOperation(hp) {
+  return waitForOduOperation(async () => {
     const status = await fetchStatus(hp);
     storeStatus(hp, status);
     render();
-    if (!status.busy) return status;
-  }
-  throw new Error(t("oduFrequency.reqLongBusy"));
+    return status;
+  }, 65000, () => t("oduFrequency.reqLongBusy"));
 }
 
 function collectDraftTable(hp) {
