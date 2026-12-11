@@ -457,13 +457,11 @@ import { fetchWithTimeout } from "./browser-utils.js";
   export function getOverviewLikeHydrationKeys(view, options = {}) {
     const forceFast = options.forceFast === true;
     const includeBulk = options.includeBulk === true;
-    if (view === "energy" || view === "results") {
-      return [...new Set([
-        ...getPrimeBaseKeys(),
-        ...(view === "energy" ? INITIAL_OVERVIEW_READY_KEYS : []),
-        ...getEnergyViewEntityKeys(),
-        ...(view === "results" ? ENERGY_HISTORY_VIEW_KEYS : []),
-      ])];
+    if (view === "results") {
+      return [...new Set([...getPrimeBaseKeys(), "trendHistoryEnabled", ...ENERGY_HISTORY_VIEW_KEYS])];
+    }
+    if (view === "energy") {
+      return [...new Set([...getPrimeBaseKeys(), ...INITIAL_OVERVIEW_READY_KEYS, ...getEnergyViewEntityKeys()])];
     }
     return [...new Set([
       ...getPrimeBaseKeys(),
