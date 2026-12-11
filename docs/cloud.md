@@ -81,7 +81,7 @@ Was de cloud niet bereikbaar toen je hem uitzette, dan is hij alleen op de contr
 | `Wacht tot de update of het onderhoud klaar is` | Tijdens een update staat de cloud even stil. Daarna gaat hij vanzelf verder. |
 | De code werkt niet in de app | Een code is 10 minuten geldig en werkt één keer. Kies **Nieuwe code** en probeer het opnieuw. |
 | De woning staat op offline | De controller heeft 2 minuten niets gestuurd. Kijk in de web-app of de cloud op `Verbonden` staat. |
-| De energiehistorie laadt niet | De cloud wacht hooguit 15 seconden op de controller. Probeer het even later opnieuw, zeker net na een herstart. |
+| De energiehistorie laadt niet | De cloud wacht tot de volgende check-in van de controller, hooguit 45 seconden. Probeer het even later opnieuw, zeker net na een herstart. |
 
 ## Verder lezen
 
