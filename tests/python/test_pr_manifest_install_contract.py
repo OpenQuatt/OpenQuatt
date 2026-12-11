@@ -72,24 +72,14 @@ class PrManifestInstallContractTest(unittest.TestCase):
             install_script.index("- update.perform:"),
         )
 
-    def test_failed_pre_perform_check_resumes_runtime_polling(self) -> None:
+    def test_install_does_not_suspend_or_resume_protected_polling(self) -> None:
+        for name in ("oq_install_firmware_test_manifest_deferred",
+                     "oq_install_firmware_update_target_deferred", "oq_watch_http_ota_start"):
+            with self.subTest(script=name):
+                self.assertNotIn("id(oq_runtime_polling_paused).publish_state(", _script_block(name))
         install_script = _script_block("oq_install_firmware_test_manifest_deferred")
-        pause_index = install_script.index(
-            "Runtime polling paused before deferred PR test OTA."
-        )
-        resume_index = install_script.index(
-            "PR test install blocked before OTA start; runtime polling resumed."
-        )
-        self.assertLess(pause_index, resume_index)
-        tail = install_script[resume_index:]
-        self.assertIn(
-            "id(oq_runtime_polling_paused).publish_state(false);",
-            tail,
-        )
-        self.assertIn(
-            "id(oq_firmware_target_install_active) = false;",
-            tail,
-        )
+        stopped = install_script.split("PR test install blocked before OTA start.", 1)[1]
+        self.assertIn("id(oq_firmware_target_install_active) = false;", stopped)
 
     def test_update_lifecycle_is_exclusive_during_install(self) -> None:
         self.assertIn(
@@ -105,7 +95,7 @@ class PrManifestInstallContractTest(unittest.TestCase):
             COMMON_PACKAGE,
         )
         self.assertIn(
-            "PR test install blocked before OTA start; runtime polling resumed.",
+            "PR test install blocked before OTA start.",
             COMMON_PACKAGE,
         )
 

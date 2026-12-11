@@ -305,16 +305,17 @@ int main() {
 """
         compile_run(self, fixture() + main)
 
-    def test_web_completion_rechecks_without_an_intervening_loop(self):
+    def test_supervised_ota_rechecks_without_an_intervening_loop(self):
         main = r"""
 using namespace esphome::openquatt_incident_manager;
 int main() {
- ota::OTAComponent web, native;
+ ota::OTAComponent web, download, native;
  ota_guard_reader = live_guard;
  for (int scenario = 0; scenario < 10; ++scenario) {
    OpenQuattOtaHandoff handoff;
    handoff.set_background_ota(&web);
-   auto* source = scenario == 3 || scenario == 7 ? &native : &web;
+   handoff.set_download_ota(&download);
+   auto* source = scenario == 3 || scenario == 7 ? &native : (scenario % 2 == 0 ? &download : &web);
    now_ms = 1000; live_mask = 3;
    handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, source);
    if (scenario == 0) live_mask = 0;  // Guard loss after last loop, before deferred completion.
@@ -331,7 +332,7 @@ int main() {
      }
      now_ms = 1000 + elapsed;
    }
-   if (scenario == 7) now_ms += 45000;  // Native/download keep the existing boundary.
+   if (scenario == 7) now_ms += 45000;  // Native upload alone keeps its shorter boundary.
    if (scenario == 9) now_ms += 85000;  // Fresh completion after a long guard gap cannot arm.
    const bool eligible = scenario == 3 || scenario == 5 || scenario == 6;
    const unsigned before = write_calls;
@@ -344,10 +345,16 @@ int main() {
  }
  OpenQuattOtaHandoff handoff;
  handoff.set_background_ota(&web);
+ handoff.set_download_ota(&download);
  now_ms = 1000; live_mask = 3;
- handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, &web);
+ handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, &download);
+ const auto before = write_calls;
+ handoff.on_ota_global_state(ota::OTA_ERROR, 0, 1, &native);
+ handoff.on_ota_global_state(ota::OTA_ABORT, 0, 1, &web);
  handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, &web);
- assert(saved && written.resume_mask == 3);
+ assert(write_calls == before && handoff.cycle_hold(1, now_ms));
+ handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, &download);
+ assert(saved && written.resume_mask == 3 && write_calls == before + 1);
 }
 """
         compile_run(self, fixture() +
