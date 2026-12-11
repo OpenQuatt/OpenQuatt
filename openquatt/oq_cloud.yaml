@@ -1,0 +1,104 @@
+# ==============================================================================
+# OpenQuatt - Cloud
+# ==============================================================================
+# Optional link to OpenQuatt Cloud for the mobile app (docs/development/cloud.md).
+# Off by default: nothing happens until it is switched on in the web app
+# (/openquatt/cloud/*). Uses its own NVS record and the shared HTTPS slot; it
+# never writes control state. `state` gathers the status for each check-in,
+# with the same sources as the web app; `history` reads the hours from the
+# energy history and the power from the trends when the app asks for it;
+# `incidents` lists the current incidents of the incident manager (active, or
+# waiting for a confirmed ODU power cycle; no status incidents), so check-ins
+# can report what started and cleared.
+# ==============================================================================
+
+external_components:
+  - source:
+      type: local
+      path: ${external_components_path}
+    components: [openquatt_cloud]
+
+openquatt_cloud:
+  id: oq_cloud
+  web_auth: oq_web_auth_store
+  clock: oq_time
+  pause_sensor: oq_runtime_polling_paused
+  firmware_version: "${project_version}"
+  hardware_profile: "${oq_hardware_profile}"
+  state: |-
+    using openquatt_cloud::policy::StateSnapshot;
+    StateSnapshot s{};
+    auto number = [](sensor::Sensor *source) { return source->has_state() ? source->state : NAN; };
+    auto flag = [](binary_sensor::BinarySensor *source) -> int8_t {
+      return source->has_state() ? (source->state ? 1 : 0) : -1;
+    };
+    const int control_mode = id(oq_control_mode_code);
+    const bool cooling = control_mode == 5;
+    auto pump = [&](uint8_t index, sensor::Sensor *hz, binary_sensor::BinarySensor *four_way,
+                    text_sensor::TextSensor *working_mode, binary_sensor::BinarySensor *defrost,
+                    sensor::Sensor *power, sensor::Sensor *heat, sensor::Sensor *cool) {
+      auto &out = s.heat_pumps[index];
+      out.running = id(oq_incident_manager).get_outputs(index + 1).running_confirmed ? 1 : 0;
+      out.compressor_hz = number(hz);
+      const bool known = four_way->has_state() && working_mode->has_state();
+      out.defrost = known ? (openquatt_cloud::policy::heat_pump_defrosting(
+                                 four_way->state, working_mode->state.c_str(),
+                                 defrost->has_state() && defrost->state) ? 1 : 0)
+                          : -1;
+      out.power_el_w = number(power);
+      out.power_th_w = number(cooling ? cool : heat);
+    };
+    pump(0, id(hp1_compressor_frequency), id(hp1_4_way_valve), id(hp1_working_mode_label), id(hp1_defrost),
+         id(hp1_power_input), id(hp1_heat_power), id(hp1_cooling_power));
+    s.heat_pump_count = 1;
+    #if OQ_TOPOLOGY_DUO
+    pump(1, id(${secondary_hp_id}_compressor_frequency), id(${secondary_hp_id}_4_way_valve),
+         id(${secondary_hp_id}_working_mode_label), id(${secondary_hp_id}_defrost),
+         id(${secondary_hp_id}_power_input), id(${secondary_hp_id}_heat_power),
+         id(${secondary_hp_id}_cooling_power));
+    s.heat_pump_count = 2;
+    #endif
+    bool any_defrost = false;
+    for (uint8_t index = 0; index < s.heat_pump_count; ++index) any_defrost |= s.heat_pumps[index].defrost == 1;
+    s.mode = openquatt_cloud::policy::mode_name(id(oq_enabled).state, control_mode, any_defrost);
+    s.room_temp = number(id(room_temp_selected));
+    s.room_setpoint = number(id(room_setpoint_selected));
+    s.outside_temp = number(id(outside_temp_selected));
+    s.supply_temp = number(id(water_supply_temp_selected));
+    s.return_temp = number(id(hp1_water_in_temp));
+    s.flow_lph = number(id(flow_rate_selected));
+    s.power_el_w = number(id(oq_total_power_input));
+    s.power_th_w = number(cooling ? id(oq_total_cooling_power) : id(oq_total_heat_power));
+    s.cop = number(cooling ? id(oq_total_eer) : id(oq_total_cop));
+    s.boiler_active = flag(id(boiler_active));
+    s.silent_active = flag(id(oq_silent_active));
+    return s;
+  history: |-
+    const bool hours = id(oq_energy_history_endpoint).visit_recent_hours(
+        history.first_date_key, [&history](const openquatt_energy_history::OpenQuattEnergyHistory::HourEnergy &hour) {
+          openquatt_cloud::policy::add_history_hour(history, hour.date_key, hour.hour, hour.electrical_wh,
+                                                    hour.cooling_input_wh, hour.heat_wh, hour.boiler_wh);
+        });
+    id(oq_trends_endpoint).average_power(static_cast<uint64_t>(history.power_start) * 1000ULL,
+                                         history.power_step * 1000U, history.power_count, history.power_el,
+                                         history.power_th);
+    return hours;
+  incidents: |-
+    using openquatt_cloud::policy::IncidentSeverity;
+    using Current = openquatt_incident_manager::OpenQuattIncidentManager::CurrentIncident;
+    Current current[openquatt_cloud::policy::kIncidentsMax];
+    size_t count = 0;
+    bool truncated = false;
+    if (!id(oq_incident_manager).current_incidents(current, openquatt_cloud::policy::kIncidentsMax, count, truncated))
+      return false;
+    for (size_t index = 0; index < count; ++index) {
+      IncidentSeverity severity = IncidentSeverity::INFO;
+      if (current[index].severity == oq_incidents::IncidentSeverity::FAULT) {
+        severity = IncidentSeverity::CRITICAL;
+      } else if (current[index].severity == oq_incidents::IncidentSeverity::WARNING) {
+        severity = IncidentSeverity::WARNING;
+      }
+      openquatt_cloud::policy::add_incident(incidents, current[index].key, current[index].hp_index, severity);
+    }
+    if (truncated) incidents.complete = false;
+    return true;

@@ -42,6 +42,9 @@ class OpenQuattTrends : public Component {
   bool force_flush();
   void clear_history();
   void write_history(httpd_req_t* req, uint32_t window_hours);
+  // Averages the stored 5-minute input and output power into `count` blocks of `step_ms` from
+  // `start_ms` (Unix ms); a block without samples becomes NaN. Main loop only, like capture_sample.
+  void average_power(uint64_t start_ms, uint32_t step_ms, size_t count, float* input_w, float* output_w) const;
   void write_metadata(httpd_req_t* req);
   std::string get_flash_available_label() const;
   std::string get_flash_oldest_point_label() const;

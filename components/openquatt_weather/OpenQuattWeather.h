@@ -12,6 +12,7 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/time/real_time_clock.h"
 #include "esphome/components/ota/ota_backend.h"
+#include "HttpsWorker.h"
 #include "PsramBuffer.h"
 #include "OpenQuattWeatherLogic.h"
 #include "OpenQuattWeatherLocation.h"
@@ -49,7 +50,9 @@ class WeatherLocationText : public text::Text {
   OpenQuattWeather* parent_ = nullptr;
 };
 
-class OpenQuattWeather : public PollingComponent, public ota::OTAGlobalStateListener {
+class OpenQuattWeather : public PollingComponent,
+                         public ota::OTAGlobalStateListener,
+                         public openquatt_common::HttpsWorkerClient {
  public:
   void set_clock(time::RealTimeClock* clock) { clock_ = clock; }
   void set_web_auth(openquatt_web_auth::OpenQuattWebAuth* auth) { web_auth_ = auth; }
@@ -127,7 +130,7 @@ class OpenQuattWeather : public PollingComponent, public ota::OTAGlobalStateList
   std::atomic<oq_weather::MailboxPhase> phase_{oq_weather::MailboxPhase::IDLE};
   std::atomic<bool> cancel_{false};
   std::atomic<oq_weather::WorkGate> work_gate_{oq_weather::WorkGate::CANCELLED};
-  TaskHandle_t worker_ = nullptr;
+  bool worker_ready_ = false;  // Attached to the shared HTTPS worker.
   // DNS callbacks target this permanent component, never request-local memory.
   // An abandoned lookup keeps its one slot until its callback completes.
   std::atomic<const char*> dns_hostname_{nullptr};
@@ -160,6 +163,7 @@ class OpenQuattWeather : public PollingComponent, public ota::OTAGlobalStateList
   uint32_t request_count_ = 0, failure_count_ = 0, worker_stack_min_ = 0, last_duration_ms_ = 0;
   uint32_t cancelled_requests_ = 0, worker_largest_low_ = 0;
   bool active_ = false, ota_paused_ = false, worker_attempted_ = false;
+  bool slot_retry_ = false;  // A due fetch found the HTTPS slot busy; retry on the next loop.
   bool pending_save_ = false, location_resolved_ = false, configuration_error_ = false;
   uint32_t consent_revision_ = 0;
   ConsentState consent_state_ = ConsentState::NONE;
@@ -168,6 +172,7 @@ class OpenQuattWeather : public PollingComponent, public ota::OTAGlobalStateList
   bool allowed_() const;
   void invalidate_();
   void request_(Job job);
+  void request_due_fetch_();
   void request_pending_save_();
   void publish_();
   void publish_forecast_();
@@ -184,7 +189,7 @@ class OpenQuattWeather : public PollingComponent, public ota::OTAGlobalStateList
   void sample_transport_memory_();
   static void dns_start_(void* argument);
   static void dns_complete_(const char*, const ip_addr_t* address, void* argument);
-  static void worker_entry_(void* argument);
+  void https_worker_service() override;
 };
 
 }  // namespace esphome::openquatt_weather

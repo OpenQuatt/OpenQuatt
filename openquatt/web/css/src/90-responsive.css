@@ -382,6 +382,15 @@
     align-items: stretch;
   }
 
+  .oq-settings-flat-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .oq-settings-flat-row.oq-settings-cloud-pair {
+    align-items: flex-start;
+  }
+
   .oq-house-learning-chart-axis {
     font-size: 18px;
   }

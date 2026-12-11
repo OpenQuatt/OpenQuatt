@@ -918,6 +918,7 @@
     { id: "cooling", labelKey: "settingsGroups.cooling", icon: "snowflake" },
     { id: "chill", labelKey: "settingsGroups.chill", icon: "chill" },
     { id: "integrations", labelKey: "settingsGroups.integrations", icon: "link" },
+    { id: "access", labelKey: "settingsGroups.access", icon: "lock" },
     { id: "service", labelKey: "settingsGroups.service", icon: "tool" },
     { id: "system", labelKey: "settingsGroups.system", icon: "server" },
     { id: "backup", labelKey: "settingsGroups.backup", icon: "clipboard" },

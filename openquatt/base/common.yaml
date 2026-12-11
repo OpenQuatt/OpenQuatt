@@ -22,6 +22,7 @@ esphome:
     - ${oq_component_flash_layout_header}
     - ${oq_component_http_status_header}
     - ${oq_component_chunked_json_writer_header}
+    - ${oq_component_https_worker_header}
   build_flags:
     # Hard-pinned by the topology entrypoint to prevent accidental topology drift.
     - ${oq_topology_build_flag}

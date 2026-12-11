@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test, { beforeEach } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+globalThis.__OQ_PREVIEW__ = false;
+globalThis.window = {
+  location: { pathname: "/", search: "", hash: "" },
+  history: { replaceState() {}, pushState() {} },
+  setTimeout, clearTimeout, setInterval, clearInterval, localStorage: { getItem: () => null, setItem() {} },
+};
+globalThis.document = { activeElement: null };
+
+const bundle = await build({
+  bundle: true, write: false, format: "esm", platform: "node", define: { __OQ_PREVIEW__: "false" },
+  stdin: {
+    resolveDir: fileURLToPath(new URL(".", import.meta.url)),
+    contents: `
+      export { state } from "../js/src/core/state.js";
+      export { setLocale } from "../js/src/i18n/index.js";
+      export { encodeQrCode, renderQrCodeSvg } from "../js/src/features/qr-code.js";
+      export {
+        cloudPairLink, formatCloudCountdown, getCloudErrorText, getCloudStateLabel, isCloudStatusSettling, normalizeCloudStatus,
+      } from "../js/src/features/cloud.js";
+      export { renderSettingsCloudSection } from "../js/src/settings/cloud.js";
+    `,
+  },
+  plugins: [{ name: "test-assets", setup(plugin) {
+    plugin.onResolve({ filter: /^virtual:embedded-assets$/ }, () => ({ path: "assets", namespace: "test-assets" }));
+    plugin.onLoad({ filter: /.*/, namespace: "test-assets" }, () => ({
+      contents: 'export const HP_GENERATION_IMAGE_V1 = "", HP_GENERATION_IMAGE_V2 = "", LOGO_MARKUP = "";',
+    }));
+  } }],
+});
+const {
+  state, setLocale, encodeQrCode, renderQrCodeSvg,
+  cloudPairLink, formatCloudCountdown, getCloudErrorText, getCloudStateLabel, isCloudStatusSettling, normalizeCloudStatus,
+  renderSettingsCloudSection,
+} = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
+
+const status = (overrides = {}) => normalizeCloudStatus({
+  enabled: false, state: "off", error: "none", switching: false, pair_pending: false,
+  auth_enabled: true, host_allowed: true, host: "cloud.openquatt.nl", csrf_token: "token", ...overrides,
+});
+
+beforeEach(() => {
+  setLocale("nl");
+  Object.assign(state, {
+    cloudStatus: null, cloudLoadError: "", cloudBusy: false, cloudError: "", cloudConfirmOff: false,
+    cloudPairCode: "", cloudPairExpiresAt: 0, cloudPairBusy: false, cloudPairError: "",
+  });
+});
+
+test("the QR encoder produces the decoder-verified matrix for a pairing link", () => {
+  // Verified once against an independent decoder (zxing-cpp); this pins the exact output.
+  const code = encodeQrCode("openquatt://pair?code=AB23-CD45");
+  assert.equal(code.version, 3);
+  assert.equal(code.size, 29);
+  assert.equal(code.mask, 3);
+  const flat = code.modules.map((row) => row.map((dark) => (dark ? 1 : 0)).join("")).join("\n");
+  assert.equal(createHash("sha256").update(flat).digest("hex"), "57628388aeb44bdb0b3d6afed40fd5f5fee09a545165520a15df3bf37ba9dbd2");
+  // Finder patterns in three corners, light separator inside.
+  for (const [x, y] of [[0, 0], [code.size - 7, 0], [0, code.size - 7]]) {
+    assert.equal(code.modules[y][x], true);
+    assert.equal(code.modules[y + 1][x + 1], false);
+    assert.equal(code.modules[y + 3][x + 3], true);
+  }
+});
+
+test("the QR encoder picks the smallest version and refuses oversized input", () => {
+  assert.equal(encodeQrCode("A").version, 1);
+  assert.equal(encodeQrCode("x".repeat(150)).version, 8);
+  assert.equal(encodeQrCode("x".repeat(400)), null);
+  const svg = renderQrCodeSvg("openquatt://pair?code=AB23-CD45", 'Code "AB23-CD45"');
+  assert.match(svg, /^<svg class="oq-cloud-qr" viewBox="0 0 37 37"/);
+  assert.match(svg, /aria-label="Code &quot;AB23-CD45&quot;"/);
+  assert.match(svg, /<rect width="37" height="37" fill="#fff"\/><path d="M4 4h7v1h-7z/);
+});
+
+test("cloud status, errors and countdown are presented safely", () => {
+  assert.equal(normalizeCloudStatus({ state: "bogus" }).state, "off");
+  assert.equal(normalizeCloudStatus({}).hostAllowed, true);
+  assert.equal(getCloudErrorText("none"), "");
+  assert.match(getCloudErrorText("tls_connect_failed"), /niet bereikbaar/);
+  assert.match(getCloudErrorText("something_new"), /something_new/);
+  assert.equal(formatCloudCountdown(570000), "9:30");
+  assert.equal(formatCloudCountdown(999), "0:01");
+  assert.equal(formatCloudCountdown(-5), "0:00");
+  assert.equal(cloudPairLink("AB23-CD45"), "openquatt://pair?code=AB23-CD45");
+  assert.equal(getCloudStateLabel(status({ state: "registered", enabled: true })), "Aan");
+  assert.equal(getCloudStateLabel(status({ state: "registered", enabled: true, connected: true })), "Verbonden");
+  assert.match(getCloudErrorText("connection_closed"), /niet bereikbaar/);
+  assert.equal(isCloudStatusSettling(status({ state: "registering" })), true);
+  assert.equal(isCloudStatusSettling(status({ state: "registered" })), false);
+});
+
+test("the section is hidden on firmware without the cloud and offers switching on when off", () => {
+  state.cloudStatus = { supported: false };
+  assert.equal(renderSettingsCloudSection(), "");
+
+  state.cloudStatus = status();
+  const html = renderSettingsCloudSection();
+  assert.match(html, /OpenQuatt Cloud/);
+  assert.match(html, /data-oq-action="cloud-enable"/);
+  assert.doesNotMatch(html, /cloud-pair-show/);
+  assert.doesNotMatch(html, /oq-cloud-qr/);
+});
+
+test("a registered controller offers a pairing code and shows it with a QR code", () => {
+  state.cloudStatus = status({ enabled: true, state: "registered" });
+  let html = renderSettingsCloudSection();
+  assert.match(html, /data-oq-action="cloud-disable"/);
+  assert.match(html, /data-oq-action="cloud-pair-show"/);
+
+  state.cloudPairCode = "AB23-CD45";
+  state.cloudPairExpiresAt = Date.now() + 570000;
+  html = renderSettingsCloudSection();
+  assert.match(html, /oq-settings-cloud-code[^>]*>AB23-CD45</);
+  assert.match(html, /<svg class="oq-cloud-qr"/);
+  assert.match(html, /data-oq-cloud-countdown/);
+  assert.match(html, /Nog 9:(29|30) geldig/);
+});
+
+test("switching off asks for confirmation first", () => {
+  state.cloudStatus = status({ enabled: true, state: "registered" });
+  state.cloudConfirmOff = true;
+  const html = renderSettingsCloudSection();
+  assert.match(html, /data-oq-action="cloud-disable-confirm"/);
+  assert.match(html, /data-oq-action="cloud-disable-cancel"/);
+});
+
+test("a foreign host name and open web access are pointed out", () => {
+  state.cloudStatus = status({ host_allowed: false, auth_enabled: false });
+  const html = renderSettingsCloudSection();
+  assert.match(html, /IP-adres of openquatt\.local/);
+  assert.match(html, /wachtwoord op de web-app/);
+  assert.match(html, /data-oq-action="cloud-enable"\s+disabled/);
+});
