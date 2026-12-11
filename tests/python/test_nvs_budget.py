@@ -30,6 +30,12 @@ class NvsBudgetTest(unittest.TestCase):
         self.assertEqual(sum(budget.estimate_custom_preferences(config).values()), 74)
         self.assertEqual(budget.estimate_custom_preferences({"openquatt_odu_defrost": []}), {})
 
+    def test_live_restart_guard_is_one_native_entry_only_on_q(self) -> None:
+        config = q_config()
+        self.assertNotIn("live restart guard", budget.estimate_custom_preferences(config))
+        config["substitutions"] = {"oq_hardware_profile": "heatpump_controller_q"}
+        self.assertEqual(budget.estimate_custom_preferences(config)["live restart guard"], 1)
+
     def test_phy_noise_factory_reset_and_namespaces_are_not_hidden_in_margin(self) -> None:
         entries = budget.estimate_system_preferences(q_config())
         self.assertEqual(entries["PHY calibration"], 63)
