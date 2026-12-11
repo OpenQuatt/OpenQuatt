@@ -1,20 +1,30 @@
+import { fetchWithTimeout } from "./browser-utils.js";
+
 function fail(reason) {
   throw new Error(`decision log ${reason}`);
 }
 
 export async function downloadDecisionLog(endpoint, { signal, fetchPage = fetch, shouldContinue } = {}) {
-  const options = { cache: "no-store", signal: signal ?? AbortSignal.timeout(60_000) };
+  const options = { cache: "no-store", signal };
+  const deadline = performance.now() + 60_000;
   const seen = new Set();
   let bytes = 0;
   let cursor = "start";
   let result;
   while (seen.size < 128) {
     if (shouldContinue?.() === false) throw new DOMException("", "AbortError");
-    const response = await fetchPage(`${endpoint}?page=${cursor}`, options);
-    if (!response.ok) fail(response.status === 409 ? "snapshot changed" : `HTTP ${response.status}`);
-    const body = await response.blob();
-    if ((bytes += body.size) > 8 * 1024 * 1024) fail("too large");
-    const payload = JSON.parse(await body.text());
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) fail("request timed out");
+    const payload = await fetchWithTimeout(
+      `${endpoint}?page=${cursor}`, options, remaining, "decision log request timed out",
+      async (response) => {
+        if (!response.ok) fail(response.status === 409 ? "snapshot changed" : `HTTP ${response.status}`);
+        const body = await response.blob();
+        if ((bytes += body.size) > 8 * 1024 * 1024) fail("too large");
+        return JSON.parse(await body.text());
+      },
+      { fetch: fetchPage, timerHost: globalThis },
+    );
     const page = payload.page;
     if (!result && !page) return payload; // Legacy firmware ignores the page parameter.
     if (page?.gap) fail("snapshot changed");

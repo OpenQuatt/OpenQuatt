@@ -87,3 +87,21 @@ test("unique continuation cursors cannot exceed the request budget", async () =>
   await assert.rejects(useFetch(async () => json(part(`4.${++requests}.8000.1.1`))), /too many pages/);
   assert.equal(requests, 128);
 });
+
+test("can load the Beslislog without the newer AbortSignal.timeout API", async (t) => {
+  t.mock.method(AbortSignal, "timeout", () => assert.fail("newer browser-only API used"));
+  const payload = await useFetch(async () => json(part(null, { meta: {} })));
+  assert.equal(payload.meta.event_count, 0);
+});
+
+test("the download deadline is shared across all pages", async (t) => {
+  let now = 0;
+  let requests = 0;
+  t.mock.method(performance, "now", () => now);
+  await assert.rejects(useFetch(async () => {
+    requests++;
+    now = 60_001;
+    return json(part(cursor, { meta: {} }));
+  }), /decision log request timed out/);
+  assert.equal(requests, 1);
+});
