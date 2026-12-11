@@ -6,6 +6,7 @@ globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
 
 const { state } = await import("../js/src/core/state.js");
+const { getLocale, setLocale, translateFirmwareText } = await import("../js/src/i18n/index.js");
 const {
   getBoilerPanelModel,
   getBoilerStatusModel,
@@ -106,6 +107,56 @@ test("een bereikt keteldoel is geen blokkade in de UI", () => {
   assert.equal(status({ requestedPower: 1400, commandValid: true, blockReason: "water temperature hard trip active" }).code, "blocked");
   // Ook zonder requested power blijft een bereikt doel inactief.
   assert.equal(status({ blockReason: "requested boiler target temperature satisfied" }).code, "idle");
+});
+
+test("Dutch translations cover the block reasons emitted by the boiler controller", async () => {
+  const firmware = await readFile(new URL("../../includes/boiler/oq_boiler_logic.h", import.meta.url), "utf8");
+  const blockReasons = firmware.split("inline const char* block_reason_text", 2)[1]
+    .split("inline const char* commissioning_start_failure_reason", 1)[0];
+  const wireReasons = [...blockReasons.matchAll(/return "([^"]+)";/g)].map(([, reason]) => reason);
+  assert.ok(wireReasons.length > 0);
+  const oldLocale = getLocale();
+  try {
+    setLocale("nl", { persist: false, notify: false });
+    for (const reason of wireReasons) {
+      assert.notEqual(translateFirmwareText(reason), reason, reason);
+    }
+  } finally {
+    setLocale(oldLocale, { persist: false, notify: false });
+  }
+});
+
+test("boiler cards translate blocked detail without changing the raw reason", () => {
+  const previous = { entities: state.entities, hpVisualMode: state.hpVisualMode, locale: getLocale() };
+  state.entities = {
+    boilerCvAssistEnabled: { value: true },
+    boilerConnection: { value: "OpenTherm" },
+    boilerHeatPower: { value: 0 },
+    boilerCommandRequestedPower: { value: 1800 },
+    boilerBlockReason: { value: "flow too low" },
+    otbLinkAvailable: { value: true },
+  };
+  try {
+    for (const [locale, detail] of [["nl", "Flow te laag"], ["en", "Flow too low"]]) {
+      setLocale(locale, { persist: false, notify: false });
+      for (const mode of ["schematic", "compact"]) {
+        state.hpVisualMode = mode;
+        const model = getBoilerPanelModel();
+        assert.equal(model.statusCode, "blocked");
+        assert.equal(model.blockReason, "flow too low");
+        assert.equal(model.statusDetail, detail);
+        assert.ok(renderBoilerPanel().includes(`data-oq-boiler-status-detail>${detail}<`));
+      }
+    }
+    state.entities.boilerBlockReason = { value: "new firmware reason" };
+    assert.equal(getBoilerPanelModel().statusDetail, "new firmware reason");
+    state.entities.boilerBlockReason = { value: "no boiler heat request" };
+    assert.equal(getBoilerPanelModel().statusDetail, "");
+  } finally {
+    state.entities = previous.entities;
+    state.hpVisualMode = previous.hpVisualMode;
+    setLocale(previous.locale, { persist: false, notify: false });
+  }
 });
 
 test("OpenTherm boiler model uses actual fresh boiler telemetry and actual flame state", () => {
