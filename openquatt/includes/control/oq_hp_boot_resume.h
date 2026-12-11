@@ -17,6 +17,24 @@ constexpr uint32_t PROTECTION_HOLD_MS = 180000U;
 enum class Phase : uint8_t { DISABLED, ACQUIRING, RESUMED, STOP_REQUIRED };
 enum class OtInput : uint8_t { READY, MISSING, BLOCKED };
 
+// The strategy and actuator run separately. A value published while OT was
+// unavailable does not establish heating demand (or the lack of it).
+class LiveDemandGate {
+ public:
+  bool current(OtInput ot, uint32_t strategy_ms, bool valid) {
+    if (!ready_seen_ || ot != OtInput::READY) {
+      ready_seen_ = ot == OtInput::READY;
+      previous_strategy_ms_ = strategy_ms;
+      return false;
+    }
+    return valid && strategy_ms != previous_strategy_ms_;
+  }
+
+ private:
+  uint32_t previous_strategy_ms_{0};
+  bool ready_seen_{false};
+};
+
 struct Decision {
   Phase phase{Phase::DISABLED};
   int level{};

@@ -141,7 +141,7 @@ void boot_adoption_requires_live_safety_and_comfort() {
 }
 
 void live_dip_wait_never_writes_or_ignores_no_demand() {
-  for (const int outcome : {0, 1, 2, 3}) {
+  for (const int outcome : {0, 1, 2, 3, 4}) {
     prepare_running_boot(true, true);
     oq_boot_resume_runtime::read_sources = [](uint64_t) {
       return oq_boot_resume_runtime::Sources{false, false, true, 1000, true, oq_boot_resume::OtInput::MISSING, true};
@@ -157,12 +157,24 @@ void live_dip_wait_never_writes_or_ignores_no_demand() {
       oq_boot_resume_runtime::read_sources = [](uint64_t) {
         return oq_boot_resume_runtime::Sources{false, false, true, 1000, true, oq_boot_resume::OtInput::MISSING, false};
       };
+    } else if (outcome == 4) {
+      oq_boot_resume_runtime::read_sources = [](uint64_t) {
+        return oq_boot_resume_runtime::Sources{true, false, true, 1000, true, oq_boot_resume::OtInput::READY, true};
+      };
     } else {
       oq_boot_resume_runtime::read_sources = [](uint64_t) {
         return oq_boot_resume_runtime::Sources{true, true, true, 1000, false, oq_boot_resume::OtInput::READY, true};
       };
     }
-    assert(oq_boot_resume_runtime::update(true, true, true, outcome == 2) == (outcome == 2 ? 17 : 0));
+    if (outcome == 1 || outcome == 2) {
+      // OT just came back. A cached true or false cannot settle the decision.
+      assert(oq_boot_resume_runtime::update(true, true, true, outcome != 2, 100, true) == 0);
+      assert(oq_incident_manager.boot[0].pending(test_now_ms));
+      // The curve strategy can publish finite targets before it has a valid demand decision.
+      assert(oq_boot_resume_runtime::update(true, true, true, outcome != 2, 101, false) == 0);
+      assert(oq_incident_manager.boot[0].pending(test_now_ms));
+    }
+    assert(oq_boot_resume_runtime::update(true, true, true, outcome == 2, 102, true) == (outcome == 2 ? 17 : 0));
     assert(oq_incident_manager.boot[0].stop_required(test_now_ms) == (outcome != 2));
   }
 }

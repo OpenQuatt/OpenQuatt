@@ -109,16 +109,20 @@ inline Safety capture(bool hp1) {
 
 // Called before enqueue AND dispatch, so an old queued command cannot escape
 // the acquisition window. Only the actuator can commit adoption and seed state.
-inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false, bool demand_on = true) {
+inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false, bool demand_on = true,
+                  uint32_t strategy_ms = 0, bool demand_valid = false) {
   const unsigned hp = hp1 ? 1U : 2U;
   if (!oq_hp_operation::initialized()) return 0;
   const auto boot = id(oq_incident_manager).boot_resume_decision(hp, millis());
   if (!boot.pending()) return 0;
   const auto safety = capture(hp1);
   const bool live = boot.live;
-  // Only an actuator tick with fresh strategy inputs can resolve live demand.
-  const bool demand_ended =
-      live && allow_resume && inputs_ready && safety.ot == oq_boot_resume::OtInput::READY && !demand_on;
+  if (live && allow_resume) {
+    static oq_boot_resume::LiveDemandGate strategy_gate[OQ_TOPOLOGY_DUO ? 2 : 1];
+    inputs_ready =
+        strategy_gate[hp1 || !OQ_TOPOLOGY_DUO ? 0 : 1].current(safety.ot, strategy_ms, inputs_ready && demand_valid);
+  }
+  const bool demand_ended = live && allow_resume && inputs_ready && !demand_on;
   const bool ready = live ? (safety.ready || safety.ready_while_awaiting_ot) && safety.live_supply_ready : safety.ready;
 #ifdef ESP_LOGI
   if (safety.cause) ESP_LOGI("openquatt.restart", "HP%u boot acquisition veto: %s", hp, safety.cause);

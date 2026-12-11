@@ -101,6 +101,7 @@ class Runtime {
         oq_curve::decide_demand({now_ms, pid_output, target_c, supply_c, room_c, room_setpoint_c, room_data_fresh,
                                  oil_return.mask_active, applied_total, demand_max_f, duo_running},
                                 tuning, previous);
+    this->demand_valid_ = demand.valid;
     namespace stop = esphome::openquatt_decision_log::heating_stop;
     if (stop::begin_capture(this->stop_snapshot_, now_ms,
                             stop::curve_demand_reason(demand.valid, static_cast<uint8_t>(demand.stop_reason)),
@@ -187,6 +188,7 @@ class Runtime {
 
   const esphome::openquatt_decision_log::heating_stop::Snapshot& stop_snapshot() const { return this->stop_snapshot_; }
   uint8_t dispatch_stop_reason() const { return this->dispatch_stop_reason_; }
+  bool demand_valid() const { return this->demand_valid_; }
 
   void strategy_tick(int demand_max_f, bool ot_room_temperature_fresh, bool ot_room_setpoint_fresh) {
     const bool active = id(oq_control_mode_code) != 5 && id(oq_heat_mode_code) == 1;
@@ -685,6 +687,7 @@ class Runtime {
   static bool working_mode_heating_(float mode) { return std::isfinite(mode) && std::lround(mode) == 2; }
   void reset_control_() {
     this->last_pid_output_ = NAN;
+    this->demand_valid_ = false;
     this->intent_state_ = {};
     this->setpoint_started_request_ = false;
     id(oq_curve_fast_intent_code) = 0;
@@ -749,6 +752,7 @@ class Runtime {
   }
 
   bool last_oil_return_mask_active_{false};
+  bool demand_valid_{false};
   float last_pid_output_{NAN};
   oq_heat_intent::State intent_state_;
   bool setpoint_started_request_{false};

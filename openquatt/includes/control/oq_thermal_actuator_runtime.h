@@ -460,7 +460,9 @@ class Runtime {
 
  private:
   void resume_boot_cycle_(bool hp1, bool inputs_ready, uint32_t now) {
-    const int level = oq_boot_resume_runtime::update(hp1, true, inputs_ready, id(oq_strategy_heat_request_active));
+    const bool demand_valid = id(oq_strategy_active_code) == 3 || oq_heating_curve_runtime::runtime().demand_valid();
+    const int level = oq_boot_resume_runtime::update(hp1, true, inputs_ready, id(oq_strategy_heat_request_active),
+                                                     id(oq_strategy_output_updated_ms), demand_valid);
     if (level <= 0) return;
     // This is continuation, not a new start or a new quota entry. Start the
     // minimum-runtime clock conservatively now; pre-reboot runtime is unknown.
