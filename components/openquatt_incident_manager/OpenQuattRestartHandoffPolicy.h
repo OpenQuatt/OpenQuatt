@@ -110,7 +110,9 @@ class OtaResumePolicy {
 
  private:
   enum class Phase : uint8_t { IDLE, UPLOADING, COMPLETED, CANCELLED };
-  bool expired_(uint32_t now) const { return elapsed_ms(now) >= (supervised_ ? MAX_SUPERVISED_TRANSFER_MS : MAX_TRANSFER_MS); }
+  bool expired_(uint32_t now) const {
+    return elapsed_ms(now) >= (supervised_ ? MAX_SUPERVISED_TRANSFER_MS : MAX_TRANSFER_MS);
+  }
 
   bool observe_guard_(uint32_t now) {
     if (!supervised_) return true;

@@ -396,7 +396,7 @@ void OpenQuattOtaHandoff::setup() {
 
 void OpenQuattOtaHandoff::loop() {
   if (!this->ota_active_) return;
-  // Native/download OTA blocks the loop. Background web uploads do not: keep
+  // Native OTA blocks the loop. Background uploads and downloads keep
   // checking permission, live telemetry and the existing incident guards.
   this->cycle_hold(1U, millis());
   for (uint8_t hp = 1U; hp <= 2U; ++hp) {
@@ -455,8 +455,7 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
     const uint32_t now_ms = millis();
     this->ota_active_ = true;
     this->ota_resume_.begin(reinterpret_cast<uintptr_t>(component), now_ms,
-                            ota_guard_reader == nullptr ? 0U : ota_guard_reader(),
-                            this->ota_supervised_(component));
+                            ota_guard_reader == nullptr ? 0U : ota_guard_reader(), this->ota_supervised_(component));
     this->ota_power_house_ =
         power_house_reader == nullptr ? restart_handoff::PowerHouseResumeState{} : power_house_reader();
     this->ota_hp1_credit_ms_ = this->full_credit_if_confirmed_(1U, now_ms);
