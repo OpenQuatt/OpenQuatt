@@ -628,6 +628,7 @@
     ["phRunExtensionFloorPower", DOMAIN_SENSOR, "Power House run extension floor power"],
     ["phRunExtensionState", DOMAIN_SENSOR, "Power House run extension state"],
     ["phComfortMemory", DOMAIN_SENSOR, "Power House – comfort memory"],
+    ["phIntegratorPower", DOMAIN_SENSOR, "Power House – integrerende bijsturing"],
     ["phRunExtensionComfortStop", DOMAIN_SENSOR, "Power House run extension comfort stop"],
     ["phRunExtensionWarmRestart", DOMAIN_SENSOR, "Power House run extension warm restart"],
     ["warmupEnabled", DOMAIN_SWITCH, "Controlled warmup enabled"],

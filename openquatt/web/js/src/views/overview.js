@@ -529,6 +529,8 @@ import { renderStatCard } from "./stat-card.js";
       focusLabel: t("overview.strategyPhFocus"),
       focusValue: model.requestedText,
       focusCopy: t("overview.strategyPhFocusCopy"),
+      focusAction: "open-power-house-request-modal",
+      focusActionLabel: t("overview.phRequestDetailAction"),
       metrics: [
         { label: t("overview.strategyPhHouseLabel"), value: model.houseText, tone: "blue", note: t("overview.strategyPhHouseNote") },
         { label: t("overview.strategyPhCorrectionLabel"), value: model.correctionText, tone: "orange", note: t("overview.strategyPhCorrectionNote") },
@@ -547,7 +549,9 @@ import { renderStatCard } from "./stat-card.js";
         <div class="oq-overview-hero">
           <div class="oq-overview-hero-main">
             <span class="oq-overview-focus-label">${escapeHtml(model.focusLabel)}</span>
-            <strong>${escapeHtml(model.focusValue)}</strong>
+            ${model.focusAction
+              ? `<button type="button" class="oq-overview-focus-value" data-oq-action="${escapeHtml(model.focusAction)}" aria-label="${escapeHtml(model.focusActionLabel || model.focusLabel)}"><strong>${escapeHtml(model.focusValue)}</strong><span class="oq-overview-focus-chevron" aria-hidden="true">›</span></button>`
+              : `<strong>${escapeHtml(model.focusValue)}</strong>`}
             <p>${escapeHtml(model.focusCopy)}</p>
           </div>
         </div>

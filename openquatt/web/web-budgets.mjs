@@ -154,7 +154,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Cloud "connected" state, its copy and two more error keys (Node 24.4.1); 40 B raw headroom.
     // Settings group "Toegang & Cloud" with access and cloud in flat rows: +21 B raw (Node 24.4.1); 40 B raw headroom.
     // Merged: dev's dual-rate budget plus the cloud's +19,420 B raw.
-    raw: 1_687_842,
+    // Power House requested-power breakdown modal (clickable focus, live breakdown, NL/EN copy): +10,232 B raw.
+    raw: 1_698_074,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
