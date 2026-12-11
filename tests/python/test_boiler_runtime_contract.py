@@ -139,6 +139,8 @@ class BoilerRuntimeContractTest(unittest.TestCase):
         # De defrostwaarneming blijft in de supervisory. De ketelketen krijgt
         # alleen CM3-eigenaarschap en de vast te houden aanvoertemperatuur.
         self.assertIn("oq_boiler_defrost_assist::update(", SUPERVISORY_RUNTIME)
+        self.assertIn("oq_supervisory_safety_runtime::heat_pump_defrost_reported()", SUPERVISORY_RUNTIME)
+        self.assertIn("oq_supervisory_safety_runtime::heat_pump_defrost_observed()", CONTROL_RUNTIME)
         self.assertIn("bool supply_hold_assist = false;", DISPATCH_LOGIC)
         self.assertIn("float supply_hold_target_c = NAN;", DISPATCH_LOGIC)
         self.assertIn("in.supply_hold_assist = id(oq_defrost_assist_active);", DISPATCH_RUNTIME)
@@ -193,6 +195,13 @@ class BoilerRuntimeContractTest(unittest.TestCase):
             self.assertIn("${" + substitution.split(":")[0] + "},", SUPERVISORY_YAML)
         # De eigenaarsvlag overleeft CM3 nooit.
         self.assertIn("if (desired != 3) id(oq_defrost_assist_active) = false;", SUPERVISORY_RUNTIME)
+
+    def test_power_house_cm3_yields_to_defrost_before_dispatch_refresh(self) -> None:
+        self.assertRegex(
+            CONTROL_RUNTIME,
+            r"const bool cm3_context = power_house_command && control_mode == 3 && id\(oq_strategy_active_code\) == 3 &&"
+            r"\s*!id\(oq_cold_start_assist_active\) && !id\(oq_defrost_assist_active\);",
+        )
 
     def test_defrost_assist_confirms_the_flame_in_supervisory(self) -> None:
         # Een doel alleen laat een warmtebron niet branden. De sessie hoogt het
