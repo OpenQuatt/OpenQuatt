@@ -3202,6 +3202,7 @@ export default {
   },
   usage: {
     previewMqttTimeout: "MQTT-status ophalen duurde te lang.",
+    previewCloudTimeout: "Cloudstatus ophalen duurde te lang.",
     consentTitle: "Technische statistieken delen",
     consentSettingsCopy: "Help OpenQuatt stabieler en betrouwbaarder te maken door beperkte technische systeeminformatie te delen.",
     consentWizardCopy: "Na het afronden verstuurt OpenQuatt vrijwel direct en daarna ongeveer elk uur technische gegevens naar de OpenQuatt-loggingserver. Na een echte firmwarecrash kan daarnaast het laatste technische crashrapport worden verstuurd.",

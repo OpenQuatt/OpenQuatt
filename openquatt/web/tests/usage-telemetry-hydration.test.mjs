@@ -17,6 +17,7 @@ const {
   createUsageTelemetryPreview,
   configuredSourceWireValue,
   flowSourceConfigWireValue,
+  loadUsageTelemetryPreviewCloudEnabled,
   loadUsageTelemetryPreviewMqttEnabled,
   USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS,
   waterSupplySourceWireValue,
@@ -80,6 +81,7 @@ test("usage telemetry preview maps live entity values to the wire contract", () 
   }, {
     messageId: "preview-message-id",
     mqttEnabled: false,
+    cloudEnabled: true,
     nowMs: 1784527200123,
   });
 
@@ -128,6 +130,7 @@ test("usage telemetry preview maps live entity values to the wire contract", () 
     boiler_assist_enabled: true,
     boiler_connection: "opentherm",
     mqtt_inputs_enabled: false,
+    cloud_enabled: true,
     trend_ram_enabled: true,
     trend_flash_enabled: false,
     decision_log_flash_enabled: false,
@@ -258,6 +261,26 @@ test("usage telemetry preview bounds MQTT status and fails closed", async () => 
   assert.equal(timeoutMs, 3000);
   assert.equal(await loadUsageTelemetryPreviewMqttEnabled(async () => ({ enabled: "true" })), null);
   assert.equal(await loadUsageTelemetryPreviewMqttEnabled(async () => { throw new Error("offline"); }), null);
+});
+
+test("usage telemetry preview reports the cloud registration, not the requested state", async () => {
+  for (const [status, expected] of [
+    [{ state: "registered", enabled: false, switching: true }, true],
+    [{ state: "unregistering", enabled: false }, true],
+    [{ state: "off", enabled: true, switching: true }, false],
+    [{ state: "registering", enabled: true }, null],
+    [{ state: "unknown" }, null],
+    [{}, null],
+  ]) {
+    assert.equal(await loadUsageTelemetryPreviewCloudEnabled(async (url, options, timeoutMs) => {
+      assert.equal(url, "/openquatt/cloud/status");
+      assert.equal(options.cache, "no-store");
+      assert.equal(timeoutMs, 3000);
+      return status;
+    }), expected);
+    assert.equal(createUsageTelemetryPreview({}, { cloudEnabled: expected }).cloud_enabled, expected);
+  }
+  assert.equal(await loadUsageTelemetryPreviewCloudEnabled(async () => { throw new Error("offline"); }), null);
 });
 
 test("telemetry choice confirmation requires persisted state and the expected value", () => {

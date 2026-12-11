@@ -33,6 +33,7 @@ import { refreshHouseLearningStatus, shouldRefreshHouseLearningStatusSurface } f
 import { refreshOduSettingsStatuses, shouldRefreshOduSettingsSurface } from "../features/odu-settings.js";
 import {
   captureUsageTelemetryPreview,
+  loadUsageTelemetryPreviewCloudEnabled,
   loadUsageTelemetryPreviewMqttEnabled,
   USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS,
 } from "./usage-telemetry-preview.js";
@@ -1480,12 +1481,15 @@ import { fetchWithTimeout } from "./browser-utils.js";
         && state.appView === "settings"
         && state.settingsGroup === "sharing"
         && !quickStartModalVisible) {
-        const mqttEnabled = await loadUsageTelemetryPreviewMqttEnabled();
+        const [mqttEnabled, cloudEnabled] = await Promise.all([
+          loadUsageTelemetryPreviewMqttEnabled(),
+          loadUsageTelemetryPreviewCloudEnabled(),
+        ]);
         if (state.appView === "settings"
           && state.settingsGroup === "sharing"
           && !(state.quickStartModalOpen
             && (state.complete !== true || state.quickStartModalMode === "generation"))) {
-          captureUsageTelemetryPreview(usageTelemetryPreviewSurface, { mqttEnabled });
+          captureUsageTelemetryPreview(usageTelemetryPreviewSurface, { mqttEnabled, cloudEnabled });
           usageTelemetryPreviewChanged = true;
         }
       }
