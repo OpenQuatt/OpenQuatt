@@ -210,11 +210,6 @@ void OTARequestHandler::handleUpload(AsyncWebServerRequest* request, const Platf
     // Initialize OTA on first call
     this->ota_init_(filename.c_str());
 
-#ifdef USE_OTA_STATE_LISTENER
-    // Notify OTA started - use notify_state_deferred_ since we're in web server task
-    this->parent_->notify_state_deferred_(ota::OTA_STARTED, 0.0f, 0);
-#endif
-
     // Platform-specific pre-initialization
 #ifdef USE_ARDUINO
 #if defined(USE_LIBRETINY)
@@ -236,6 +231,22 @@ void OTARequestHandler::handleUpload(AsyncWebServerRequest* request, const Platf
 #endif
       return;
     }
+
+#if defined(USE_ESP32) && !defined(OQ_WEB_OTA_HOST_TEST)
+    if (!this->ota_backend_->reserve()) {
+      // The active transport already owns the writer. Do not send global
+      // START/ERROR which would reset the real owner's control state.
+      this->ota_backend_.reset();
+      this->active_session_ = nullptr;
+      ESP_LOGW(TAG, "OTA upload refused: another firmware update is active");
+      return;
+    }
+#endif
+
+#ifdef USE_OTA_STATE_LISTENER
+    // Notify OTA started - use notify_state_deferred_ since we're in web server task
+    this->parent_->notify_state_deferred_(ota::OTA_STARTED, 0.0f, 0);
+#endif
 
     // Web server OTA uses multipart uploads where the actual firmware size
     // is unknown (contentLength includes multipart overhead)

@@ -139,6 +139,7 @@ class OpenQuattOTSlave : public PollingComponent
   void loop() override;
   void update() override;
 #ifdef USE_OTA_STATE_LISTENER
+  void set_supervised_download_ota(ota::OTAComponent* component) { this->supervised_download_ota_ = component; }
   void on_ota_global_state(ota::OTAState state, float progress, uint8_t error, ota::OTAComponent* component) override;
 #endif
 
@@ -240,6 +241,9 @@ class OpenQuattOTSlave : public PollingComponent
   int8_t m_lastPublishedEnabled = -1;
   bool m_otStarted = false;
   bool m_otStartPending = false;
+#ifdef USE_OTA_STATE_LISTENER
+  ota::OTAComponent* supervised_download_ota_{nullptr};
+#endif
   bool m_otaActive = false;
   OpenTherm* m_ot_thermostat_ = nullptr;
 

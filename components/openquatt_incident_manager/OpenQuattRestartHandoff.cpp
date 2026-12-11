@@ -456,7 +456,7 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
     this->ota_active_ = true;
     this->ota_resume_.begin(reinterpret_cast<uintptr_t>(component), now_ms,
                             ota_guard_reader == nullptr ? 0U : ota_guard_reader(),
-                            this->background_ota_ != nullptr && component == this->background_ota_);
+                            this->ota_supervised_(component));
     this->ota_power_house_ =
         power_house_reader == nullptr ? restart_handoff::PowerHouseResumeState{} : power_house_reader();
     this->ota_hp1_credit_ms_ = this->full_credit_if_confirmed_(1U, now_ms);
@@ -484,9 +484,9 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
       return;
     }
     if (!this->ota_active_) return;
-    // Deferred web completion can precede the next main-loop guard check.
-    // Native/download OTA blocks the loop and retains its short-transfer bound.
-    if (this->background_ota_ != nullptr && component == this->background_ota_) this->loop();
+    // A background transfer can complete before the next main-loop guard check.
+    // Native OTA still blocks the loop and retains its short-transfer bound.
+    if (this->ota_supervised_(component)) this->loop();
     const uint32_t finished_ms = millis();
     const uint8_t resume_mask = this->ota_resume_.complete(reinterpret_cast<uintptr_t>(component), finished_ms);
     const bool saved = arm_completed_ota_handoff(this->ota_hp1_credit_ms_, this->ota_hp2_credit_ms_, resume_mask,

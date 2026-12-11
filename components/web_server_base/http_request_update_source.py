@@ -181,37 +181,285 @@ _PATCHES = {
 }
 
 
+# Keep ESPHome's TLS, checksum and flash backend. On ESP32 the shared HTTPS task
+# performs only the transfer; the application loop owns callbacks and reboot.
 _OTA_PATCHES = {
+    "ota_http_request.h": (
+        (
+            "  void cleanup_(ota::OTABackendPtr backend,",
+            "  void cleanup_(const ota::OTABackendPtr &backend,",
+            1,
+        ),
+        ("#include <memory>\n", "#include <atomic>\n#include <memory>\n", 1),
+        (
+            "  uint8_t do_ota_();\n"
+            "  std::string get_url_with_auth_(const std::string &url);\n"
+            "  bool http_get_md5_();\n",
+            "  uint8_t do_ota_(Request &request, ota::OTABackendPtr &backend, std::atomic<int> *progress = nullptr);\n"
+            "  static std::string get_url_with_auth_(const Request &request, const std::string &url);\n"
+            "  bool http_get_md5_(Request &request);\n"
+            "  void finish_(uint8_t result);\n"
+            "  void reject_(uint8_t result);\n"
+            "#ifdef USE_ESP32\n"
+            "  static void run_download_(void *context);\n"
+            "  void service_download_();\n"
+            "  std::unique_ptr<Request> download_;\n"
+            "  ota::OTABackendPtr download_backend_;\n"
+            "  std::atomic<int> download_result_{-1};\n"
+            "  std::atomic<int> download_progress_{-1};\n"
+            "  uint32_t admission_started_{0};\n"
+            "  bool download_submitted_{false};\n"
+            "#endif\n",
+            1,
+        ),
+    ),
     "ota_http_request.cpp": (
         (
             '#include "ota_http_request.h"\n',
             '#include "ota_http_request.h"\n'
-            "#ifdef USE_OPENQUATT_WEATHER\n"
+            "#ifdef USE_ESP32\n"
+            "#include <new>\n"
+            '#include "esphome/components/openquatt_weather/TariffManifestWorker.h"\n'
             '#include "esphome/components/openquatt_weather/WeatherHttpsSlot.h"\n'
             "#endif\n",
             1,
         ),
         (
-            "uint8_t OtaHttpRequestComponent::do_ota_() {\n",
-            "uint8_t OtaHttpRequestComponent::do_ota_() {\n"
-            "#ifdef USE_OPENQUATT_WEATHER\n"
-            "  // OTA_STARTED has cancelled weather. Its worker releases only after TLS cleanup.\n"
-            "  const uint32_t admission_started = millis();\n"
-            "  bool acquired = openquatt_weather::https_slot.try_acquire();\n"
-            "  while (!acquired && static_cast<uint32_t>(millis() - admission_started) < 2000U) {\n"
-            "    App.feed_wdt();\n"
-            "    delay(1);\n"
-            "    if (static_cast<uint32_t>(millis() - admission_started) < 2000U)\n"
-            "      acquired = openquatt_weather::https_slot.try_acquire();\n"
+            "  ESP_LOGI(TAG, \"Starting update\");\n",
+            "#ifdef USE_ESP32\n"
+            "  if (this->download_ != nullptr) return;\n"
+            "  this->download_.reset(new (std::nothrow) Request(*this->request_));\n"
+            "  this->download_result_.store(-1, std::memory_order_relaxed);\n"
+            "  this->download_progress_.store(-1, std::memory_order_relaxed);\n"
+            "  if (this->download_ == nullptr) {\n"
+            "    this->reject_(ota::OTA_RESPONSE_ERROR_UNKNOWN);\n"
+            "    return;\n"
             "  }\n"
-            "  if (!acquired) {\n"
-            '    ESP_LOGW(TAG, "HTTPS still busy; OTA download not started");\n'
-            "    return OTA_CONNECTION_ERROR;\n"
+            "  this->download_backend_ = ota::make_ota_backend();\n"
+            "  if (!this->download_backend_->reserve()) {\n"
+            "    this->download_.reset();\n"
+            "    this->download_backend_.reset();\n"
+            "    this->reject_(ota::OTA_RESPONSE_ERROR_UPDATE_BUSY);\n"
+            "    return;\n"
             "  }\n"
-            "  struct HttpsLease {\n"
-            "    ~HttpsLease() { openquatt_weather::https_slot.release(); }\n"
-            "  } https_lease;\n"
-            "#endif\n",
+            "#endif\n"
+            '  ESP_LOGI(TAG, "Starting update");\n',
+            1,
+        ),
+        (
+            "  auto ota_status = this->do_ota_();\n\n  switch (ota_status) {",
+            """#ifdef USE_ESP32
+  this->admission_started_ = millis();
+  this->set_interval("oq_download", 100, [this]() { this->service_download_(); });
+  this->service_download_();
+#else
+  auto backend = ota::make_ota_backend();
+  this->finish_(this->do_ota_(*this->request_, backend));
+#endif
+}
+
+#ifdef USE_ESP32
+void OtaHttpRequestComponent::run_download_(void *context) {
+  auto *self = static_cast<OtaHttpRequestComponent *>(context);
+  const uint8_t result = self->do_ota_(*self->download_, self->download_backend_, &self->download_progress_);
+  ESP_LOGD(TAG, "OTA HTTPS task minimum stack reserve: %u bytes",
+           static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+  self->download_result_.store(result, std::memory_order_release);
+}
+
+void OtaHttpRequestComponent::service_download_() {
+  if (!this->download_submitted_) {
+    // OTA_STARTED requests weather/cloud to relinquish TLS. Never wait for
+    // either client inside the very task that must run its cleanup.
+    if (!openquatt_weather::https_slot.try_acquire()) {
+      if (millis() - this->admission_started_ < 2000U) return;
+      this->cancel_interval("oq_download");
+      this->finish_(OTA_CONNECTION_ERROR);
+      this->download_backend_.reset();
+      this->download_.reset();
+      return;
+    }
+    auto &worker = openquatt_weather::tariff_manifest_worker;
+    if (!worker.start() || !worker.submit_if_started(run_download_, this)) {
+      openquatt_weather::https_slot.release();
+      this->cancel_interval("oq_download");
+      this->finish_(OTA_CONNECTION_ERROR);
+      this->download_backend_.reset();
+      this->download_.reset();
+      return;
+    }
+    this->download_submitted_ = true;
+  }
+  const int result = this->download_result_.load(std::memory_order_acquire);
+  int progress = this->download_progress_.exchange(-1, std::memory_order_relaxed);
+#ifdef USE_OTA_STATE_LISTENER
+  if (progress >= 0) this->notify_state_(ota::OTA_IN_PROGRESS, progress / 10.0f, 0);
+#endif
+  if (result < 0) return;
+
+  // Acquire above joins the worker's request writes/cleanup. Release only
+  // on this loop, before callbacks are allowed to schedule the next request.
+  this->request_->md5_computed = std::move(this->download_->md5_computed);
+  this->cancel_interval("oq_download");
+  openquatt_weather::https_slot.release();
+  this->finish_(static_cast<uint8_t>(result));
+  this->download_backend_.reset();
+  this->download_.reset();
+  this->download_submitted_ = false;
+}
+#endif
+
+void OtaHttpRequestComponent::reject_(uint8_t result) {
+  ESP_LOGW(TAG, "OTA download not admitted: %u", result);
+#ifdef USE_OTA_STATE_LISTENER
+  // A refused start has no global terminal event; it must not cancel the
+  // real owner's holds. Restore only this updater's own state.
+  for (auto *listener : this->state_listeners_)
+    listener->on_ota_state(ota::OTA_ERROR, 0.0f, result);
+#endif
+}
+
+void OtaHttpRequestComponent::finish_(uint8_t ota_status) {
+  switch (ota_status) {""",
+            1,
+        ),
+        (
+            "void OtaHttpRequestComponent::cleanup_(ota::OTABackendPtr backend,",
+            "void OtaHttpRequestComponent::cleanup_(const ota::OTABackendPtr &backend,",
+            1,
+        ),
+        (
+            "  auto backend = ota::make_ota_backend();\n  auto error_code = backend->begin(",
+            "  // The transport already owns this backend and its writer reservation.\n"
+            "  auto error_code = backend->begin(",
+            1,
+        ),
+        ("this->cleanup_(std::move(backend),", "this->cleanup_(backend,", 5),
+        (
+            "uint8_t OtaHttpRequestComponent::do_ota_() {",
+            "uint8_t OtaHttpRequestComponent::do_ota_(Request &request, ota::OTABackendPtr &backend, std::atomic<int> *progress) {",
+            1,
+        ),
+        (
+            "this->request_->md5_expected.empty() && !this->http_get_md5_()",
+            "request.md5_expected.empty() && !this->http_get_md5_(request)",
+            1,
+        ),
+        ('ESP_LOGD(TAG, "MD5 expected: %s", this->request_->md5_expected.c_str());',
+         'ESP_LOGD(TAG, "MD5 expected: %s", request.md5_expected.c_str());', 1),
+        (
+            "this->get_url_with_auth_(this->request_->url)",
+            "get_url_with_auth_(request, request.url)",
+            1,
+        ),
+        (
+            'ESP_LOGI(TAG, "Connecting to: %s", this->request_->url.c_str());',
+            'ESP_LOGI(TAG, "Connecting to: %s", request.url.c_str());',
+            1,
+        ),
+        ("    App.feed_wdt();\n    yield();", "    if (progress == nullptr) App.feed_wdt();\n    yield();", 1),
+        ("\n  App.feed_wdt();\n  yield();", "\n  if (progress == nullptr) App.feed_wdt();\n  yield();", 1),
+        (
+            "#ifdef USE_OTA_STATE_LISTENER\n      this->notify_state_(ota::OTA_IN_PROGRESS, percentage, 0);\n#endif",
+            "      if (progress != nullptr) {\n"
+            "        progress->store(static_cast<int>(percentage * 10.0f), std::memory_order_relaxed);\n"
+            "      }\n"
+            "#ifdef USE_OTA_STATE_LISTENER\n"
+            "      else { this->notify_state_(ota::OTA_IN_PROGRESS, percentage, 0); }\n"
+            "#endif",
+            1,
+        ),
+        (
+            "this->request_->md5_computed = md5_receive_str;\n"
+            "  if (strncmp(this->request_->md5_computed.c_str(), this->request_->md5_expected.c_str(), MD5_SIZE) != 0)",
+            "request.md5_computed = md5_receive_str;\n"
+            "  if (strncmp(request.md5_computed.c_str(), request.md5_expected.c_str(), MD5_SIZE) != 0)",
+            1,
+        ),
+        (
+            "OtaHttpRequestComponent::get_url_with_auth_(const std::string &url) {\n"
+            "  if (this->request_->username.empty() || this->request_->password.empty())",
+            "OtaHttpRequestComponent::get_url_with_auth_(const Request &request, const std::string &url) {\n"
+            "  if (request.username.empty() || request.password.empty())",
+            1,
+        ),
+        (
+            "this->request_->username + \":\" + this->request_->password",
+            "request.username + \":\" + request.password",
+            1,
+        ),
+        (
+            "bool OtaHttpRequestComponent::http_get_md5_() {\n  if (this->request_->md5_url.empty())",
+            "bool OtaHttpRequestComponent::http_get_md5_(Request &request) {\n  if (request.md5_url.empty())",
+            1,
+        ),
+        (
+            "this->get_url_with_auth_(this->request_->md5_url)",
+            "get_url_with_auth_(request, request.md5_url)",
+            1,
+        ),
+        (
+            'ESP_LOGI(TAG, "Connecting to: %s", this->request_->md5_url.c_str());',
+            'ESP_LOGI(TAG, "Connecting to: %s", request.md5_url.c_str());',
+            1,
+        ),
+        (
+            "this->request_->md5_expected.resize(MD5_SIZE);",
+            "request.md5_expected.resize(MD5_SIZE);",
+            1,
+        ),
+        ("this->request_->md5_expected.data()", "request.md5_expected.data()", 1),
+    ),
+    "ota_backend_esp_idf.h": (
+        (
+            "  OTAResponseTypes begin(size_t image_size, ota::OTAType ota_type = ota::OTA_TYPE_UPDATE_APP);",
+            "  // Reserve the existing writer before signalling OTA_STARTED. begin() uses the same lock.\n"
+            "  bool reserve() { return this->lock_.is_held() || this->lock_.try_acquire(); }\n"
+            "  OTAResponseTypes begin(size_t image_size, ota::OTAType ota_type = ota::OTA_TYPE_UPDATE_APP);",
+            1,
+        ),
+    ),
+    "ota_backend_esp_idf.cpp": (
+        ("  if (!this->lock_.try_acquire())", "  if (!this->reserve())", 1),
+    ),
+    "ota_esphome.cpp": (
+        (
+            '  this->log_start_(LOG_STR("update"));',
+            """#ifdef USE_ESP32
+  if (!this->backend_->reserve()) {
+    // Reply in the existing protocol without firing START/ERROR for the
+    // other transport's OTA transaction.
+    this->data_write_byte_(ota::OTA_RESPONSE_ERROR_UPDATE_BUSY);
+#ifdef ESPHOME_OTA_UDP
+    this->udp_linger_();
+#endif
+    this->cleanup_connection_();
+    return;
+  }
+#endif
+  this->log_start_(LOG_STR("update"));""",
+            1,
+        ),
+    ),
+    "http_request_idf.cpp": (
+        (
+            "#ifdef USE_ESP32\n",
+            "#ifdef USE_ESP32\n#include \"esphome/components/esp32/hal.h\"\n",
+            1,
+        ),
+        (
+            "this->status_momentary_error(ERROR_DURATION_MS);",
+            "if (is_main_loop_thread()) this->status_momentary_error(ERROR_DURATION_MS);",
+            3,
+        ),
+        (
+            "this->parent_->status_momentary_error(ERROR_DURATION_MS);",
+            "if (is_main_loop_thread()) this->parent_->status_momentary_error(ERROR_DURATION_MS);",
+            2,
+        ),
+        (
+            "if (esp_task_wdt_status(nullptr) == ESP_OK) {",
+            "if (is_main_loop_thread() && esp_task_wdt_status(nullptr) == ESP_OK) {",
             1,
         ),
     ),
@@ -239,6 +487,16 @@ def _transform(name: str, source: str) -> tuple[str, bool]:
     return source, True
 
 
+
+def _ota_source_path(name: str) -> tuple[str, ...]:
+    if name.startswith("ota_backend_"):
+        return ("ota", name)
+    if name == "ota_esphome.cpp":
+        return ("esphome", "ota", name)
+    if name == "http_request_idf.cpp":
+        return ("http_request", name)
+    return ("http_request", "ota", name)
+
 def _patch_generated_sources(core: Any) -> None:
     prepared = []
     for name in _PATCHES:
@@ -251,7 +509,7 @@ def _patch_generated_sources(core: Any) -> None:
     # Validate all sources before replacing any. OTA is a separate patch group:
     # an existing generated update pair may already have the ownership fix.
     for name in _OTA_PATCHES:
-        path = Path(core.relative_src_path("esphome", "components", "http_request", "ota", name))
+        path = Path(core.relative_src_path("esphome", "components", *_ota_source_path(name)))
         patched, changed = _transform(name, path.read_bytes().decode("utf-8"))
         prepared.append((path, patched, changed))
     for path, source, changed in prepared:

@@ -319,6 +319,9 @@ void OpenQuattOTSlave::on_shutdown() {
 #ifdef USE_OTA_STATE_LISTENER
 void OpenQuattOTSlave::on_ota_global_state(ota::OTAState state, float progress, uint8_t error,
                                            ota::OTAComponent* component) {
+  // The download runs on the HTTPS task; keep fresh thermostat frames on
+  // the normal main loop so an OTA cannot mask a genuine demand change.
+  if (component != nullptr && component == this->supervised_download_ota_) return;
   if (state == ota::OTA_STARTED) {
     if (!m_otaActive) {
       ESP_LOGI(TAG, "OpenTherm runtime paused for OTA.");

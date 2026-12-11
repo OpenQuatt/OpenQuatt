@@ -90,3 +90,6 @@ async def _runtime_to_code(config):
         if ota_config[CONF_PLATFORM] == "web_server":
             web_ota = await cg.get_variable(ota_config[CONF_ID])
             cg.add(ota_handoff.set_background_ota(web_ota))
+        elif ota_config[CONF_PLATFORM] == "http_request":
+            download_ota = await cg.get_variable(ota_config[CONF_ID])
+            cg.add(ota_handoff.set_download_ota(download_ota))

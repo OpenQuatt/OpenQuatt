@@ -98,6 +98,9 @@ esphome:
           oq_nvs_cleanup::retire_openquatt_preferences(id(oq_air_purge_return_to_auto));
           // Always start from a clean paused state after reboot or OTA.
           id(oq_runtime_polling_paused).publish_state(false);
+          #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+          id(oq_ot_slave_hub).set_supervised_download_ota(id(oq_download_ota));
+          #endif
           id(oq_http_ota_begin_observed) = false;
           id(oq_ota_phase_code) = 0;
           id(oq_ota_progress_pct) = 0.0f;
@@ -234,6 +237,7 @@ ota:
             id(oq_ota_phase_code) = 6;
             id(oq_firmware_update_status).publish_state("Aborted");
   - platform: http_request
+    id: oq_download_ota
     on_begin:
       then:
         - lambda: |-
@@ -241,8 +245,7 @@ ota:
             #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
             oq_ph_learning::runtime().prepare_restart();
             #endif
-            id(oq_runtime_polling_paused).publish_state(true);
-            ESP_LOGI("oq_fw", "Runtime polling paused for OTA.");
+            ESP_LOGI("oq_fw", "Firmware download started; local regulation remains active.");
             id(oq_ota_phase_code) = 1;
             id(oq_ota_progress_pct) = 0.0f;
             id(oq_firmware_update_status).publish_state("Starting");
@@ -258,9 +261,7 @@ ota:
       then:
         - lambda: |-
             id(oq_firmware_target_install_active) = false;
-            // http_request OTA also reboots immediately after this success
-            // callback. Only error and abort paths may resume the old image.
-            ESP_LOGI("oq_fw", "OTA complete; runtime polling remains paused until reboot.");
+            ESP_LOGI("oq_fw", "Firmware download complete; rebooting.");
             id(oq_ota_phase_code) = 3;
             id(oq_ota_progress_pct) = 100.0f;
             id(oq_firmware_update_status).publish_state("Rebooting");
@@ -276,7 +277,6 @@ ota:
             then:
               - lambda: |-
                   id(oq_http_ota_begin_observed) = false;
-                  id(oq_runtime_polling_paused).publish_state(true);
                   id(oq_firmware_target_install_attempt) += 1;
                   id(oq_ota_phase_code) = 7;
                   id(oq_ota_progress_pct) = 0.0f;
@@ -297,16 +297,12 @@ ota:
             else:
               - lambda: |-
                   id(oq_firmware_target_install_active) = false;
-                  id(oq_runtime_polling_paused).publish_state(false);
-                  ESP_LOGI("oq_fw", "Runtime polling resumed after OTA error.");
                   id(oq_ota_phase_code) = 5;
                   id(oq_firmware_update_status).publish_state("Error");
     on_abort:
       then:
         - lambda: |-
             id(oq_firmware_target_install_active) = false;
-            id(oq_runtime_polling_paused).publish_state(false);
-            ESP_LOGI("oq_fw", "Runtime polling resumed after OTA abort.");
             id(oq_ota_phase_code) = 6;
             id(oq_firmware_update_status).publish_state("Aborted");
 
@@ -546,10 +542,9 @@ script:
           then:
             - lambda: |-
                 id(oq_firmware_target_install_active) = false;
-                id(oq_runtime_polling_paused).publish_state(false);
                 id(oq_ota_phase_code) = 5;
                 id(oq_firmware_update_status).publish_state("Error");
-                ESP_LOGE("oq_fw", "Firmware install did not reach the OTA start callback; polling resumed.");
+                ESP_LOGE("oq_fw", "Firmware install did not reach the OTA start callback.");
 
   - id: oq_install_firmware_update_target_deferred
     mode: single
@@ -619,8 +614,6 @@ script:
                 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
                 oq_ph_learning::runtime().prepare_restart();
                 #endif
-                id(oq_runtime_polling_paused).publish_state(true);
-                ESP_LOGI("oq_fw", "Runtime polling paused before deferred OTA.");
                 id(oq_firmware_update_status).publish_state("Starting");
                 id(oq_firmware_update_progress).publish_state(0.0f);
             - delay: 1500ms
@@ -630,9 +623,7 @@ script:
                 force_update: true
           else:
             - lambda: |-
-                // This script has not acquired the polling pause yet. Preserve
-                // any pause and status owned by an OTA that started while the
-                // manifest checks were running.
+                // Preserve status owned by a different OTA that started during the manifest checks.
                 if (id(oq_runtime_polling_paused).state) {
                   ESP_LOGW("oq_fw", "Firmware install request cancelled because another OTA became active.");
                 } else {
@@ -858,8 +849,6 @@ script:
                 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
                 oq_ph_learning::runtime().prepare_restart();
                 #endif
-                id(oq_runtime_polling_paused).publish_state(true);
-                ESP_LOGI("oq_fw", "Runtime polling paused before deferred PR test OTA.");
                 id(oq_firmware_update_status).publish_state("Starting");
                 id(oq_firmware_update_progress).publish_state(0.0f);
             - delay: 1500ms
@@ -897,9 +886,8 @@ script:
                   }
                 }
                 if (!valid) {
-                  ESP_LOGE("oq_fw", "PR test install blocked before OTA start; runtime polling resumed.");
+                  ESP_LOGE("oq_fw", "PR test install blocked before OTA start.");
                   id(oq_firmware_target_install_active) = false;
-                  id(oq_runtime_polling_paused).publish_state(false);
                   id(oq_ota_phase_code) = 5;
                   id(oq_firmware_update_status).publish_state("Error");
                   return;

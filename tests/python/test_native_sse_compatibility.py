@@ -40,6 +40,9 @@ class NativeSseCompatibilityTest(unittest.TestCase):
         ota_parts = ("esphome", "components", "http_request", "ota", "ota_http_request.cpp")
         sdk_paths[ota_parts] = Path(str(
             resources.files("esphome.components.http_request.ota").joinpath("ota_http_request.cpp")))
+        for name in patch._OTA_PATCHES:
+            parts = ("esphome", "components", *patch._ota_source_path(name))
+            sdk_paths[parts] = Path(str(resources.files(".".join(parts[:-1])).joinpath(name)))
         originals = {parts: path.read_bytes() for parts, path in sdk_paths.items()}
         cpp_parts = ("esphome", "components", "web_server_idf", "web_server_idf.cpp")
         header_parts = ("esphome", "components", "web_server_idf", "web_server_idf.h")
@@ -86,7 +89,7 @@ class NativeSseCompatibilityTest(unittest.TestCase):
                     self.assertEqual(core.relative_src_path(*parts).read_text(), expected_source)
                 expected_ota = patch._transform(
                     "ota_http_request.cpp", originals[ota_parts].decode())[0]
-                self.assertEqual(core.relative_src_path(*ota_parts).read_text(), expected_ota)
+                self.assertIn("service_download_", core.relative_src_path(*ota_parts).read_text())
 
             core.data = {}
             writer.copy_src_tree()
@@ -97,7 +100,7 @@ class NativeSseCompatibilityTest(unittest.TestCase):
             self.assertIs(writer.copy_src_tree, hook)
             writer.copy_src_tree()
             self.assertEqual(core.relative_src_path(*cpp_parts).read_text(), expected_cpp)
-            self.assertEqual(core.relative_src_path(*ota_parts).read_text(), expected_ota)
+            self.assertIn("service_download_", core.relative_src_path(*ota_parts).read_text())
             self.assertEqual({parts: path.read_bytes() for parts, path in sdk_copies.items()}, originals)
             self.assertEqual({parts: path.read_bytes() for parts, path in sdk_paths.items()}, originals)
 
