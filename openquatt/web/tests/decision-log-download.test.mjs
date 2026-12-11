@@ -105,3 +105,30 @@ test("the download deadline is shared across all pages", async (t) => {
   }), /decision log request timed out/);
   assert.equal(requests, 1);
 });
+
+test("a stalled continuation page keeps the existing request timeout", async (t) => {
+  const timers = [];
+  t.mock.method(globalThis, "setTimeout", (callback, delay) => {
+    timers.push({ callback, delay });
+    return timers.length;
+  });
+  t.mock.method(globalThis, "clearTimeout", () => {});
+  let markSecondRequest;
+  const secondRequest = new Promise((resolve) => { markSecondRequest = resolve; });
+  let requests = 0;
+  const pending = downloadDecisionLog(endpoint, {
+    requestTimeoutMs: 3_000,
+    fetchPage: async (_url, { signal }) => {
+      if (++requests === 1) return json(part(cursor, { meta: {} }));
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        markSecondRequest();
+      });
+    },
+  });
+  await secondRequest;
+  assert.deepEqual(timers.map(({ delay }) => delay), [3_000, 3_000]);
+  timers[1].callback();
+  await assert.rejects(pending, /decision log request timed out/);
+  assert.equal(requests, 2);
+});

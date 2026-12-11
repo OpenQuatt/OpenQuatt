@@ -981,7 +981,10 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     }
 
     state.decisionLogFetchPromise = (async () => {
-      const payload = await downloadDecisionLog(DECISION_LOG_ENDPOINT, { shouldContinue: () => state.appView === "control" });
+      const payload = await downloadDecisionLog(DECISION_LOG_ENDPOINT, {
+        requestTimeoutMs: getEntityRequestTimeoutMs(),
+        shouldContinue: () => state.appView === "control",
+      });
       const events = Array.isArray(payload?.events) ? payload.events : [];
       if (!payload?.ok || !Array.isArray(payload?.events)) {
         throw new Error("decision log response mist events");

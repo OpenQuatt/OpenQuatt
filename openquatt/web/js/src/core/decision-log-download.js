@@ -4,7 +4,7 @@ function fail(reason) {
   throw new Error(`decision log ${reason}`);
 }
 
-export async function downloadDecisionLog(endpoint, { signal, fetchPage = fetch, shouldContinue } = {}) {
+export async function downloadDecisionLog(endpoint, { signal, fetchPage = fetch, shouldContinue, requestTimeoutMs = 8_000 } = {}) {
   const options = { cache: "no-store", signal };
   const deadline = performance.now() + 60_000;
   const seen = new Set();
@@ -16,7 +16,7 @@ export async function downloadDecisionLog(endpoint, { signal, fetchPage = fetch,
     const remaining = deadline - performance.now();
     if (remaining <= 0) fail("request timed out");
     const payload = await fetchWithTimeout(
-      `${endpoint}?page=${cursor}`, options, remaining, "decision log request timed out",
+      `${endpoint}?page=${cursor}`, options, Math.min(remaining, requestTimeoutMs), "decision log request timed out",
       async (response) => {
         if (!response.ok) fail(response.status === 409 ? "snapshot changed" : `HTTP ${response.status}`);
         const body = await response.blob();
