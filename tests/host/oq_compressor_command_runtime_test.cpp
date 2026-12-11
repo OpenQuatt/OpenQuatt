@@ -141,21 +141,25 @@ void boot_adoption_requires_live_safety_and_comfort() {
 }
 
 void live_dip_wait_never_writes_or_ignores_no_demand() {
-  for (const int outcome : {0, 1, 2}) {
+  for (const int outcome : {0, 1, 2, 3}) {
     prepare_running_boot(true, true);
     oq_boot_resume_runtime::read_sources = [](uint64_t) {
-      return oq_boot_resume_runtime::Sources{false, false, true, 1000, true, true};
+      return oq_boot_resume_runtime::Sources{false, false, true, 1000, true, true, true};
     };
     assert(oq_boot_resume_runtime::update(true, true, true) == 0);
     for (const auto address : {1999, 3999, 2010, 2015}) assert(!queued(true, address, 0));
     // Missing permission from a different source is not an OT timeout.
     if (outcome == 0) {
       oq_boot_resume_runtime::read_sources = [](uint64_t) {
-        return oq_boot_resume_runtime::Sources{false, false, true, 1000, false, true};
+        return oq_boot_resume_runtime::Sources{false, false, true, 1000, false, true, true};
+      };
+    } else if (outcome == 3) {
+      oq_boot_resume_runtime::read_sources = [](uint64_t) {
+        return oq_boot_resume_runtime::Sources{false, false, true, 1000, true, true, false};
       };
     } else {
       oq_boot_resume_runtime::read_sources = [](uint64_t) {
-        return oq_boot_resume_runtime::Sources{true, true, true, 1000};
+        return oq_boot_resume_runtime::Sources{true, true, true, 1000, false, false, true};
       };
     }
     assert(oq_boot_resume_runtime::update(true, true, true, outcome == 2) == (outcome == 2 ? 17 : 0));

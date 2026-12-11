@@ -680,6 +680,11 @@ bool OpenQuattIncidentManager::boot_protection_hold(uint8_t hp_index, uint32_t n
   return unit != nullptr && unit->boot_resume.protection_hold(now_ms);
 }
 
+bool OpenQuattIncidentManager::boot_pump_handoff_ready(uint8_t hp_index, uint32_t now_ms) const {
+  const UnitState* unit = this->unit_(hp_index);
+  return unit != nullptr && unit->boot_resume.pump_handoff_ready(now_ms);
+}
+
 int OpenQuattIncidentManager::update_boot_resume(uint8_t hp_index, bool abort, bool safety_ready, bool inputs_ready,
                                                  bool allow_resume, uint32_t now_ms, bool awaiting_ot) {
   UnitState* unit = this->unit_(hp_index);

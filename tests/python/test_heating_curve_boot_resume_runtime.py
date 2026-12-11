@@ -139,7 +139,7 @@ struct IncidentManager {
   void request_stop(unsigned unit,uint32_t) { hp[unit-1].run_state=oq_incidents::RunState::STOPPING; }
 } oq_incident_manager;
 namespace oq_boot_resume_runtime {
-struct Safety { bool abort=false, ready=true; const char* cause{}; bool ready_while_awaiting_ot{}, awaiting_ot{}; } safety[2];
+struct Safety { bool abort=false, ready=true; const char* cause{}; bool ready_while_awaiting_ot{}, awaiting_ot{}, live_supply_ready{}, live_supply_unsafe{}; } safety[2];
 inline bool ota_hold(bool) { return false; }
 inline Safety capture(bool hp1) { return safety[hp1?0:1]; }
 // BOOT_UPDATE

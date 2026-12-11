@@ -31,6 +31,7 @@ def fixture():
 #include <cstring>
 #include <initializer_list>
 #define USE_OTA_STATE_LISTENER
+#define OQ_HARDWARE_HEATPUMP_CONTROLLER_Q 1
 template<typename... Args> void log_stub(const Args&...) {}
 #define ESP_LOGI(...) log_stub(__VA_ARGS__)
 #define ESP_LOGW(...) log_stub(__VA_ARGS__)

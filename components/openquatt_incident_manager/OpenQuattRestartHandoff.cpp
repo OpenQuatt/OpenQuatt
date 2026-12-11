@@ -270,11 +270,15 @@ bool boot_resume_image_confirmed() {
 }
 
 bool live_boot_resume_eligible() {
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
   const auto reset = esp_reset_reason();
   if (!storage_ready || (reset != ESP_RST_POWERON && reset != ESP_RST_BROWNOUT)) return false;
   BootContext context{};
   return capture_boot_context(configured_minimum_off_ms, &context) && context.running_partition_matches_boot &&
          context.image_valid;
+#else
+  return false;
+#endif
 }
 
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader) { ota_guard_reader = reader; }

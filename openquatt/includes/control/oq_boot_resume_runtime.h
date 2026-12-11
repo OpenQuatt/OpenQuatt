@@ -18,6 +18,7 @@ struct Sources {
   bool permission_valid{false}, permission_on{false}, flow_fresh{false};
   float flow_lph{NAN};
   bool ot_permission_selected{false}, awaiting_ot{false};
+  bool live_supply_ready{false}, live_supply_unsafe{false};
 };
 // Installed at boot, called synchronously on the main loop at every write.
 // Keep source resolution out of the Modbus guard's dependency graph.
@@ -34,6 +35,7 @@ struct Safety {
   const char* cause;
   bool ready_while_awaiting_ot;
   bool awaiting_ot;
+  bool live_supply_ready, live_supply_unsafe;
 };
 
 inline Safety capture(bool hp1) {
@@ -95,9 +97,13 @@ inline Safety capture(bool hp1) {
     cause = "frequency outside configured range";
   const bool physical_ready = controls && identity && measurements && normal_heating && flow_ok && level_allowed;
   const bool permitted = permission_valid && permission_on;
-  return {cause != nullptr, physical_ready && permitted, cause,
+  return {cause != nullptr,
+          physical_ready && permitted,
+          cause,
           physical_ready && sources.awaiting_ot && (permitted || (!permission_valid && sources.ot_permission_selected)),
-          sources.awaiting_ot};
+          sources.awaiting_ot,
+          sources.live_supply_ready,
+          sources.live_supply_unsafe};
 }
 
 // Called before enqueue AND dispatch, so an old queued command cannot escape
@@ -110,12 +116,13 @@ inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false
   const bool live = id(oq_incident_manager).live_boot_resume_pending(hp, millis());
   // Only an actuator tick with fresh strategy inputs can resolve live demand.
   const bool demand_ended = live && allow_resume && inputs_ready && !safety.awaiting_ot && !demand_on;
+  const bool ready = live ? (safety.ready || safety.ready_while_awaiting_ot) && safety.live_supply_ready : safety.ready;
 #ifdef ESP_LOGI
   if (safety.cause) ESP_LOGI("openquatt.restart", "HP%u boot acquisition veto: %s", hp, safety.cause);
 #endif
   return id(oq_incident_manager)
-      .update_boot_resume(hp, safety.abort || demand_ended, safety.ready || (live && safety.ready_while_awaiting_ot),
-                          inputs_ready, allow_resume, millis(), live && safety.awaiting_ot);
+      .update_boot_resume(hp, safety.abort || demand_ended || (live && safety.live_supply_unsafe), ready, inputs_ready,
+                          allow_resume, millis(), live && safety.awaiting_ot);
 }
 #undef OQ_RESUME_SECONDARY_ID
 }  // namespace oq_boot_resume_runtime

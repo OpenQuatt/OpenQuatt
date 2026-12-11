@@ -304,10 +304,10 @@ class Runtime {
 
   PumpResume resumed_pump_(uint32_t now_ms, int frost_pwm) {
     const auto& incidents = id(oq_incident_manager);
-    bool resumed = incidents.boot_protection_hold(1U, now_ms);
+    bool resumed = incidents.boot_pump_handoff_ready(1U, now_ms);
     const oq_sources::RawFloatReceipt* peer = nullptr;
 #if OQ_TOPOLOGY_DUO
-    resumed = resumed || incidents.boot_protection_hold(2U, now_ms);
+    resumed = resumed || incidents.boot_pump_handoff_ready(2U, now_ms);
     if (!id(hp2_is_online)) return {};
     peer = &oq_sources::hp2.pump_pwm;
 #endif

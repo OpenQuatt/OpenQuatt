@@ -9,6 +9,7 @@ namespace oq_boot_resume {
 constexpr uint32_t SAFETY_ACQUISITION_MS = 45000U;
 constexpr uint32_t INPUT_ACQUISITION_MS = 120000U;
 constexpr uint32_t OT_RECOVERY_LIMIT_MS = 300000U;
+constexpr uint32_t OT_HANDOVER_SETTLE_MS = 10000U;  // Two 5 s strategy/actuator ticks.
 constexpr uint32_t TELEMETRY_FRESH_MS = 15000U;
 constexpr uint32_t COMMAND_FRESH_MS = 45000U;  // Existing slow polling: 30 s.
 constexpr uint32_t PROTECTION_HOLD_MS = 180000U;
@@ -58,8 +59,11 @@ class Policy {
     if (phase_ == Phase::ACQUIRING) phase_ = Phase::STOP_REQUIRED;
   }
   bool pending(uint32_t now) const {
-    const uint32_t limit = waiting_for_ot_ ? OT_RECOVERY_LIMIT_MS : INPUT_ACQUISITION_MS;
-    return phase_ == Phase::ACQUIRING && static_cast<uint32_t>(now - started_ms_) < limit;
+    if (phase_ != Phase::ACQUIRING) return false;
+    const uint32_t elapsed = now - started_ms_;
+    if (elapsed < INPUT_ACQUISITION_MS) return true;
+    return waiting_for_ot_ && elapsed < OT_RECOVERY_LIMIT_MS &&
+           (!ot_recovered_ || static_cast<uint32_t>(now - ot_recovered_ms_) < OT_HANDOVER_SETTLE_MS);
   }
   bool expire(uint32_t now) {
     if (phase_ != Phase::ACQUIRING || pending(now)) return false;
@@ -91,27 +95,38 @@ class Policy {
     }
     safety_ready = safety_ready && readback_ready(now);
     if (abort || (safety_seen_ && !safety_ready) ||
-        (!safety_ready && static_cast<uint32_t>(now - started_ms_) >= SAFETY_ACQUISITION_MS)) {
+        ((!safety_ready || (live_ && !safety_seen_)) &&
+         static_cast<uint32_t>(now - started_ms_) >= SAFETY_ACQUISITION_MS)) {
       cancel();
       return 0;
     }
     safety_seen_ = safety_seen_ || safety_ready;
     // Extend only from the same boot, after positive running and safety proof.
-    if (live_ && safety_ready && awaiting_ot) waiting_for_ot_ = true;
+    if (live_ && safety_ready && awaiting_ot && !ot_recovered_) waiting_for_ot_ = true;
+    if (waiting_for_ot_ && !awaiting_ot && !ot_recovered_) {
+      ot_recovered_ = true;
+      ot_recovered_ms_ = now;
+    }
+    if (ot_recovered_ && awaiting_ot) {
+      cancel();  // A second source outage must not renew this boot window.
+      return 0;
+    }
     if (!safety_ready || !inputs_ready || !allow_resume || (live_ && awaiting_ot)) return 0;
     phase_ = Phase::RESUMED;
     resumed_ms_ = now;
     return level();
   }
-  bool protection_hold(uint32_t now) const {
-    return phase_ == Phase::RESUMED && static_cast<uint32_t>(now - resumed_ms_) < PROTECTION_HOLD_MS;
+  bool pump_handoff_ready(uint32_t now) const {
+    return phase_ == Phase::RESUMED &&
+           static_cast<uint32_t>(now - resumed_ms_) < (live_ ? TELEMETRY_FRESH_MS : PROTECTION_HOLD_MS);
   }
+  bool protection_hold(uint32_t now) const { return !live_ && pump_handoff_ready(now); }
 
  private:
   Phase phase_{Phase::DISABLED};
   bool safety_seen_{false};
-  bool live_{false}, waiting_for_ot_{false};
-  uint32_t started_ms_{0}, resumed_ms_{0};
+  bool live_{false}, waiting_for_ot_{false}, ot_recovered_{false};
+  uint32_t started_ms_{0}, resumed_ms_{0}, ot_recovered_ms_{0};
   Sample requested_mode_, requested_level_, actual_mode_, frequency_;
 };
 }  // namespace oq_boot_resume
