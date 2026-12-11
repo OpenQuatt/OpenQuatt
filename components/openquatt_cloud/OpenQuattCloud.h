@@ -91,6 +91,8 @@ class OpenQuattCloud : public Component,
   void request_enabled(bool enabled);
   // Returns the current code, or asks the worker for one. `fresh` replaces a valid code.
   PairResult request_pair_code(bool fresh, char* code, size_t size, uint32_t& remaining_s, const char*& error);
+  // Telemetry: cloud is enabled and registered (persists after restart). Main loop only.
+  bool is_enabled() const { return record_loaded_; }
 
  protected:
   static constexpr const char* kNvsNamespace = "oq_cloud";

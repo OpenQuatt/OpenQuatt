@@ -32,9 +32,12 @@ Het bericht bevat uitsluitend:
 - `boiler_assist_enabled`: of CV-ketel-/boilerondersteuning aanstaat;
 - `boiler_connection`: `on_off` voor de `R1`-aansluiting en `opentherm` voor OTB; firmware zonder OTB-keuze rapporteert automatisch `on_off`;
 - of MQTT inputbronnen als geheel aanstaan;
+- `cloud_enabled`: of OpenQuatt Cloud is ingeschakeld en geregistreerd (true), uitgeschakeld (false), of onbekend (null);
 - of RAM-trends, flashtrends, beslisloghistorie en lifetime-energiehistorie aanstaan; RAM-loghistorie wordt altijd als `true` gerapporteerd omdat die permanent actief is.
 
 Een niet-ondersteunde functie, tijdelijk nog niet geïnitialiseerde keuze, onbekende keuze of niet-beschikbare sensor krijgt de waarde `null`; `false` betekent dat de functie beschikbaar maar uitgeschakeld is. Dit geldt ook afzonderlijk voor de nieuwe configuratievelden. `water_supply_source` is `null` zolang de bronkeuze (of op Q de lokale sensorselectie) nog geen bekende geldige toestand heeft. `flow_source_config` is `null` zolang de benodigde flowselectie nog geen bekende toestand heeft. Zo is de Wi-Fi-signaalsterkte bij Ethernet `null`. `boiler_connection` is alleen `null` wanneer de OTB-select bestaat maar tijdelijk nog geen geldige toestand heeft, of een onbekende optie bevat.
+
+In de lokale preview is `cloud_enabled` ook `null` als de cloudstatus niet kan worden opgehaald of tijdens registratie nog niet kan worden vastgesteld of er al een registratie bestaat.
 
 `odu_fw` volgt altijd de volgorde HP1, HP2. Single bevat één element, Duo twee,
 ook wanneer een warmtepomp niet draait. Elke waarde komt uit Modbus-register

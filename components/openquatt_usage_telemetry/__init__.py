@@ -2,6 +2,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import (
     binary_sensor,
+    openquatt_cloud,
     openquatt_modbus,
     openquatt_mqtt_config,
     psram,
@@ -68,6 +69,7 @@ CONF_OT_THERMOSTAT_SWITCH = "ot_thermostat_switch"
 CONF_BOILER_ASSIST_SWITCH = "boiler_assist_switch"
 CONF_BOILER_CONNECTION_SELECT = "boiler_connection_select"
 CONF_MQTT_CONFIG = "mqtt_config"
+CONF_CLOUD = "cloud"
 CONF_TREND_RAM_SWITCH = "trend_ram_switch"
 CONF_TREND_FLASH_SWITCH = "trend_flash_switch"
 CONF_DECISION_LOG_FLASH_SWITCH = "decision_log_flash_switch"
@@ -142,6 +144,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Required(CONF_BOILER_ASSIST_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_BOILER_CONNECTION_SELECT): cv.use_id(select.Select),
             cv.Required(CONF_MQTT_CONFIG): cv.use_id(openquatt_mqtt_config.OpenQuattMqttConfig),
+            cv.Optional(CONF_CLOUD): cv.use_id(openquatt_cloud.OpenQuattCloud),
             cv.Required(CONF_TREND_RAM_SWITCH): cv.use_id(switch.Switch),
             cv.Required(CONF_TREND_FLASH_SWITCH): cv.use_id(switch.Switch),
             cv.Required(CONF_DECISION_LOG_FLASH_SWITCH): cv.use_id(switch.Switch),
@@ -281,6 +284,10 @@ async def to_code(config):
         cg.add(var.set_boiler_connection_select(boiler_connection_select))
     mqtt_config = await cg.get_variable(config[CONF_MQTT_CONFIG])
     cg.add(var.set_mqtt_config(mqtt_config))
+    if cloud_id := config.get(CONF_CLOUD):
+        cg.add_define("USE_OPENQUATT_USAGE_TELEMETRY_CLOUD")
+        cloud = await cg.get_variable(cloud_id)
+        cg.add(var.set_cloud(cloud))
     trend_ram_switch = await cg.get_variable(config[CONF_TREND_RAM_SWITCH])
     cg.add(var.set_trend_ram_switch(trend_ram_switch))
     trend_flash_switch = await cg.get_variable(config[CONF_TREND_FLASH_SWITCH])

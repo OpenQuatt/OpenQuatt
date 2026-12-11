@@ -46,6 +46,7 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 CORE.config_path = ROOT / "configs/heatpump_controller_q" / target
                 config = read_config({})
                 self.assertIsNotNone(config)
+                self.assertEqual(str(config["openquatt_usage_telemetry"]["cloud"]), "oq_cloud")
                 startup_actions = [
                     action for trigger in config["esphome"]["on_boot"] if trigger["priority"] == -100
                     for action in trigger["then"]

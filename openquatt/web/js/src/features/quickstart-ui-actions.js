@@ -19,6 +19,7 @@ import { installQuickStartSetupSwitch, keepCurrentQuickStartSetup } from "./firm
 import { getFirmwareBuildConnection, getInstallationTopology } from "./device-context.js";
 import {
   captureUsageTelemetryPreview,
+  loadUsageTelemetryPreviewCloudEnabled,
   loadUsageTelemetryPreviewMqttEnabled,
 } from "../core/usage-telemetry-preview.js";
 
@@ -60,11 +61,14 @@ async function prepareQuickStartStep(stepId) {
       if (preparationId !== quickStartPreparationId || state.currentStep !== stepId) {
         return;
       }
-      const mqttEnabled = await loadUsageTelemetryPreviewMqttEnabled();
+      const [mqttEnabled, cloudEnabled] = await Promise.all([
+        loadUsageTelemetryPreviewMqttEnabled(),
+        loadUsageTelemetryPreviewCloudEnabled(),
+      ]);
       if (preparationId !== quickStartPreparationId || state.currentStep !== stepId) {
         return;
       }
-      captureUsageTelemetryPreview("quickstart", { mqttEnabled });
+      captureUsageTelemetryPreview("quickstart", { mqttEnabled, cloudEnabled });
     }
     if (preparesPerformanceTelemetry) {
       await initializeQuickStartPerformanceTelemetryChoice();
