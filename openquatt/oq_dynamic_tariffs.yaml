@@ -1,3 +1,6 @@
+# ==============================================================================
+# OpenQuatt - Dynamic tariffs
+# ==============================================================================
 openquatt_energy_history:
   tariff_pause_sensor: oq_runtime_polling_paused
 
@@ -74,14 +77,12 @@ switch:
     internal: true
     restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
-    entity_category: config
   - platform: template
     id: oq_dynamic_gas_enabled
     name: Use dynamic gas tariff
     internal: true
     restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
-    entity_category: config
 select:
   - platform: template
     id: oq_electricity_tariff_source
