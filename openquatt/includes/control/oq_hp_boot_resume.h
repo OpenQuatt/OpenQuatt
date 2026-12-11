@@ -15,6 +15,14 @@ constexpr uint32_t COMMAND_FRESH_MS = 45000U;  // Existing slow polling: 30 s.
 constexpr uint32_t PROTECTION_HOLD_MS = 180000U;
 
 enum class Phase : uint8_t { DISABLED, ACQUIRING, RESUMED, STOP_REQUIRED };
+enum class OtInput : uint8_t { READY, MISSING, BLOCKED };
+
+struct Decision {
+  Phase phase{Phase::DISABLED};
+  int level{};
+  bool heating{}, live{}, hold{};
+  bool pending() const { return phase == Phase::ACQUIRING; }
+};
 
 struct Sample {
   float value{NAN};
@@ -62,16 +70,25 @@ class Policy {
     if (phase_ != Phase::ACQUIRING) return false;
     const uint32_t elapsed = now - started_ms_;
     if (elapsed < INPUT_ACQUISITION_MS) return true;
-    return waiting_for_ot_ && elapsed < OT_RECOVERY_LIMIT_MS &&
-           (!ot_recovered_ || static_cast<uint32_t>(now - ot_recovered_ms_) < OT_HANDOVER_SETTLE_MS);
+    return ot_phase_ != OtPhase::NONE && elapsed < OT_RECOVERY_LIMIT_MS &&
+           (ot_phase_ == OtPhase::WAIT || static_cast<uint32_t>(now - ot_recovered_ms_) < OT_HANDOVER_SETTLE_MS);
   }
   bool expire(uint32_t now) {
     if (phase_ != Phase::ACQUIRING || pending(now)) return false;
     cancel();
     return true;
   }
+  Decision decision(uint32_t now) const {
+    return {stop_required(now) ? Phase::STOP_REQUIRED : phase_, level(), readback_ready(now), live_,
+            protection_hold(now)};
+  }
   bool safety_seen() const { return safety_seen_; }
   bool live() const { return live_; }
+  bool resumed() const { return phase_ == Phase::RESUMED; }
+  bool observed_standby(uint32_t now) const {
+    return actual_mode_.fresh(now, TELEMETRY_FRESH_MS) && actual_mode_.value == 0.0f &&
+           frequency_.fresh(now, TELEMETRY_FRESH_MS) && frequency_.value >= 0.0f && frequency_.value <= 0.5f;
+  }
   bool stop_required(uint32_t now) const {
     return phase_ == Phase::STOP_REQUIRED || (phase_ == Phase::ACQUIRING && !pending(now));
   }
@@ -88,7 +105,7 @@ class Policy {
                : 0;
   }
   int update(uint32_t now, bool abort, bool safety_ready, bool inputs_ready, bool allow_resume,
-             bool awaiting_ot = false) {
+             OtInput ot = OtInput::READY) {
     if (!pending(now)) {
       cancel();
       return 0;
@@ -101,24 +118,24 @@ class Policy {
       return 0;
     }
     safety_seen_ = safety_seen_ || safety_ready;
-    // Extend only from the same boot, after positive running and safety proof.
-    if (live_ && safety_ready && awaiting_ot && !ot_recovered_) waiting_for_ot_ = true;
-    if (waiting_for_ot_ && !awaiting_ot && !ot_recovered_) {
-      ot_recovered_ = true;
-      ot_recovered_ms_ = now;
+    if (live_) {
+      // A closed window or missing non-OT input is never an OT recovery.
+      if ((ot_phase_ != OtPhase::NONE && ot == OtInput::BLOCKED) ||
+          (ot_phase_ == OtPhase::SETTLE && ot == OtInput::MISSING)) {
+        cancel();
+        return 0;
+      }
+      if (safety_ready && ot == OtInput::MISSING) ot_phase_ = OtPhase::WAIT;
+      if (ot_phase_ == OtPhase::WAIT && ot == OtInput::READY) {
+        ot_phase_ = OtPhase::SETTLE;
+        ot_recovered_ms_ = now;
+      }
+      if (ot != OtInput::READY) return 0;
     }
-    if (ot_recovered_ && awaiting_ot) {
-      cancel();  // A second source outage must not renew this boot window.
-      return 0;
-    }
-    if (!safety_ready || !inputs_ready || !allow_resume || (live_ && awaiting_ot)) return 0;
+    if (!safety_ready || !inputs_ready || !allow_resume) return 0;
     phase_ = Phase::RESUMED;
     resumed_ms_ = now;
     return level();
-  }
-  bool pump_handoff_ready(uint32_t now) const {
-    return phase_ == Phase::RESUMED &&
-           static_cast<uint32_t>(now - resumed_ms_) < (live_ ? TELEMETRY_FRESH_MS : PROTECTION_HOLD_MS);
   }
   bool protection_hold(uint32_t now) const {
     // Live recovery bridges only the cached request/strategy tick; planned
@@ -130,7 +147,9 @@ class Policy {
  private:
   Phase phase_{Phase::DISABLED};
   bool safety_seen_{false};
-  bool live_{false}, waiting_for_ot_{false}, ot_recovered_{false};
+  bool live_{false};
+  enum class OtPhase : uint8_t { NONE, WAIT, SETTLE };
+  OtPhase ot_phase_{OtPhase::NONE};
   uint32_t started_ms_{0}, resumed_ms_{0}, ot_recovered_ms_{0};
   Sample requested_mode_, requested_level_, actual_mode_, frequency_;
 };

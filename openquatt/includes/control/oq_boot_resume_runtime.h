@@ -17,7 +17,8 @@ inline bool ota_hold(bool hp1) { return ota_hold_reader != nullptr && ota_hold_r
 struct Sources {
   bool permission_valid{false}, permission_on{false}, flow_fresh{false};
   float flow_lph{NAN};
-  bool ot_permission_selected{false}, awaiting_ot{false};
+  bool ot_permission_selected{false};
+  oq_boot_resume::OtInput ot{oq_boot_resume::OtInput::BLOCKED};
   bool live_supply_ready{false}, live_supply_unsafe{false};
 };
 // Installed at boot, called synchronously on the main loop at every write.
@@ -34,7 +35,7 @@ struct Safety {
   bool ready;
   const char* cause;
   bool ready_while_awaiting_ot;
-  bool awaiting_ot;
+  oq_boot_resume::OtInput ot;
   bool live_supply_ready, live_supply_unsafe;
 };
 
@@ -61,12 +62,11 @@ inline Safety capture(bool hp1) {
   const auto& service = hp1 ? id(hp1_odu_defrost) : OQ_RESUME_SECONDARY_ID(odu_defrost);
   const bool measurements =
       raw.water_in.fresh(now, fresh_ms) && raw.water_out.fresh(now, fresh_ms) && raw.outside.fresh(now, fresh_ms);
-  const bool cycle_fresh = raw.working_mode.fresh(now, fresh_ms) && raw.compressor_frequency.fresh(now, fresh_ms) &&
-                           raw.defrost.fresh(now, fresh_ms) && raw.status_2119.fresh(now, fresh_ms);
-  const bool normal_heating = cycle_fresh && raw.working_mode.value == 2.0f && raw.compressor_frequency.value > 0.5f &&
-                              raw.defrost.value == 0.0f &&
+  const auto boot = id(oq_incident_manager).boot_resume_decision(hp1 ? 1U : 2U, millis());
+  const bool normal_heating = boot.heating && raw.defrost.fresh(now, fresh_ms) &&
+                              raw.status_2119.fresh(now, fresh_ms) && raw.defrost.value == 0.0f &&
                               (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) == 0U;
-  const int level = id(oq_incident_manager).boot_resume_level(hp1 ? 1U : 2U);
+  const int level = boot.level;
   const auto frequency = oq_frequency_runtime::capture();
   const bool level_allowed = frequency.frequency_allowed(hp1, 2, level);
   // ESPHome Switch::publish_state() does not set EntityBase::has_state().
@@ -100,8 +100,9 @@ inline Safety capture(bool hp1) {
   return {cause != nullptr,
           physical_ready && permitted,
           cause,
-          physical_ready && sources.awaiting_ot && (permitted || (!permission_valid && sources.ot_permission_selected)),
-          sources.awaiting_ot,
+          physical_ready && sources.ot == oq_boot_resume::OtInput::MISSING &&
+              (permitted || (!permission_valid && sources.ot_permission_selected)),
+          sources.ot,
           sources.live_supply_ready,
           sources.live_supply_unsafe};
 }
@@ -111,18 +112,20 @@ inline Safety capture(bool hp1) {
 inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false, bool demand_on = true) {
   const unsigned hp = hp1 ? 1U : 2U;
   if (!oq_hp_operation::initialized()) return 0;
-  if (!id(oq_incident_manager).boot_resume_pending(hp, millis())) return 0;
+  const auto boot = id(oq_incident_manager).boot_resume_decision(hp, millis());
+  if (!boot.pending()) return 0;
   const auto safety = capture(hp1);
-  const bool live = id(oq_incident_manager).boot_resume_live(hp);
+  const bool live = boot.live;
   // Only an actuator tick with fresh strategy inputs can resolve live demand.
-  const bool demand_ended = live && allow_resume && inputs_ready && !safety.awaiting_ot && !demand_on;
+  const bool demand_ended =
+      live && allow_resume && inputs_ready && safety.ot == oq_boot_resume::OtInput::READY && !demand_on;
   const bool ready = live ? (safety.ready || safety.ready_while_awaiting_ot) && safety.live_supply_ready : safety.ready;
 #ifdef ESP_LOGI
   if (safety.cause) ESP_LOGI("openquatt.restart", "HP%u boot acquisition veto: %s", hp, safety.cause);
 #endif
   return id(oq_incident_manager)
       .update_boot_resume(hp, safety.abort || demand_ended || (live && safety.live_supply_unsafe), ready, inputs_ready,
-                          allow_resume, millis(), live && safety.awaiting_ot);
+                          allow_resume, millis(), safety.ot);
 }
 #undef OQ_RESUME_SECONDARY_ID
 }  // namespace oq_boot_resume_runtime

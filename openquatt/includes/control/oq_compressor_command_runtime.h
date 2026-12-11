@@ -22,12 +22,12 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
   const unsigned hp = hp1 ? 1U : 2U;
   if (!oq_hp_operation::initialized() || oq_boot_resume_runtime::ota_hold(hp1)) return false;
   oq_boot_resume_runtime::update(hp1);
-  if (id(oq_incident_manager).boot_resume_pending(hp, millis())) return false;
+  if (id(oq_incident_manager).boot_resume_decision(hp, millis()).pending()) return false;
   if (address == 2010 || address == 2015) {
 #if OQ_TOPOLOGY_DUO
     // A stopped peer can own the shared circulation during running acquisition.
     oq_boot_resume_runtime::update(!hp1);
-    if (id(oq_incident_manager).boot_resume_pending(hp1 ? 2U : 1U, millis())) return false;
+    if (id(oq_incident_manager).boot_resume_decision(hp1 ? 2U : 1U, millis()).pending()) return false;
 #endif
     if (oq_boot_resume_runtime::ota_hold(!hp1)) return false;
     return true;

@@ -52,7 +52,7 @@ class LowflowDefrostRuntimeTest(unittest.TestCase):
 // This regression exercises the established safety chain after ordinary boot.
 // Active boot acquisition is executed in oq_compressor_command_runtime_test.
 namespace oq_boot_resume_runtime {
-struct Safety { bool abort=false, ready=false, live_supply_ready=true, awaiting_ot=false; };
+struct Safety { bool abort=false, ready=false, live_supply_ready=true; oq_boot_resume::OtInput ot{}; };
 inline void update(bool) {}
 inline bool ota_hold(bool) { return false; }
 inline Safety capture(bool) { return {false, true}; }
@@ -148,10 +148,8 @@ struct IncidentManager {
   Incident get_outputs(int i) const { return hp[i-1]; }
   bool startup_inhibited(int i) const { return startup[i-1]; }
   oq_boot_resume::Policy boot[2];
-  bool boot_resume_pending(int i, uint32_t now) const { return boot[i-1].pending(now); }
+  oq_boot_resume::Decision boot_resume_decision(int i, uint32_t now) const { return boot[i-1].decision(now); }
   uint32_t rest_ms[2]={240000,240000};
-  bool boot_protection_hold(int i, uint32_t now) const { return boot[i-1].protection_hold(now); }
-  bool boot_resume_live(int) const { return false; }
   uint32_t minimum_off_remaining_ms(int i, uint32_t) const { return rest_ms[i-1]; }
   bool request_start(int, uint8_t, uint32_t) { events.push_back("start"); return true; }
   void request_stop(int i, uint32_t) {

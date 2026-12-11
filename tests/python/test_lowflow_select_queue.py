@@ -221,7 +221,7 @@ int main() {
         assert(engine.outputs().run_state==(fault==2?oq_incidents::RunState::STOPPING:oq_incidents::RunState::STOP_UNCONFIRMED));
       }
       service.cycle.observe_mode(2,fault==4?1000:test_now_ms); service.cycle.observe_bit(false,fault==4?1000:test_now_ms);
-      assert(!oq_incident_manager.boot_resume_pending(hp+1,test_now_ms));
+      assert(!oq_incident_manager.boot_resume_decision(hp+1,test_now_ms).pending());
       assert(!oq_boot_resume_runtime::ota_hold(hp==0));
       auto select=select_for(hp,address,gates[hp][which]);
       select.control(0);

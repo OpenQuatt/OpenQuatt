@@ -56,13 +56,10 @@ struct FakeIncidentManager {
   std::array<oq_hp_restart_guard::Policy, 2> restart_guards{};
   std::array<bool, 2> inhibited{};
   std::array<oq_boot_resume::Policy, 2> boot{};
-  bool boot_resume_pending(unsigned hp, uint32_t now) const { return boot[hp - 1].pending(now); }
-  bool boot_protection_hold(unsigned hp, uint32_t now) const { return boot[hp - 1].protection_hold(now); }
-  int boot_resume_level(unsigned hp) const { return boot[hp - 1].level(); }
-  bool boot_resume_live(unsigned hp) const { return boot[hp - 1].live(); }
+  oq_boot_resume::Decision boot_resume_decision(int hp, uint32_t now) const { return boot[hp - 1].decision(now); }
   int update_boot_resume(unsigned hp, bool abort, bool safety, bool inputs, bool adopt, uint32_t now,
-                         bool awaiting_ot = false) {
-    return boot[hp - 1].update(now, abort || get_outputs(hp).must_stop, safety, inputs, adopt, awaiting_ot);
+                         oq_boot_resume::OtInput ot = oq_boot_resume::OtInput::READY) {
+    return boot[hp - 1].update(now, abort || get_outputs(hp).must_stop, safety, inputs, adopt, ot);
   }
   oq_incidents::DerivedOutputs get_outputs(unsigned hp) const {
     const unsigned slot = hp - 1;

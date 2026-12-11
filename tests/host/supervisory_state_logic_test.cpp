@@ -455,6 +455,23 @@ void test_flow_guard_and_cm1_idle_hold() {
   assert(hold_cm1_until_hp_idle(true, 0, true));
 }
 
+void test_boot_pump_consumes_one_readback_after_release() {
+  oq_supervisory_state::BootPumpHandoff pump;
+  pump.update(false);
+  assert(!pump.holding() && !pump.needs_seed());
+  pump.update(true);
+  assert(pump.holding() && !pump.needs_seed());
+  pump.seeded();  // A standby tick cannot lose a retention decision.
+  assert(pump.holding());
+  pump.update(false);
+  assert(!pump.holding() && pump.needs_seed());
+  pump.update(false);
+  assert(pump.needs_seed());
+  pump.seeded();
+  pump.update(false);
+  assert(!pump.holding() && !pump.needs_seed());
+}
+
 void test_boot_circulation_waits_for_live_postflow_or_confirmed_stop() {
   using namespace oq_supervisory_state;
   for (const bool stopped : {false, true}) {
@@ -745,6 +762,7 @@ int main() {
   test_override_timeout();
   test_silent_window();
   test_flow_guard_and_cm1_idle_hold();
+  test_boot_pump_consumes_one_readback_after_release();
   test_boot_circulation_waits_for_live_postflow_or_confirmed_stop();
   test_boot_circulation_releases_for_unsafe_flow_or_deadline();
   test_boot_standby_waits_for_second_stop_poll_without_postflow();

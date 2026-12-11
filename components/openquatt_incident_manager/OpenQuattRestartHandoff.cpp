@@ -21,6 +21,8 @@ using restart_handoff::Record;
 constexpr const char* TAG = "openquatt.restart";
 constexpr const char* NVS_NAMESPACE = "openquatt";
 constexpr const char* NVS_KEY = "oq_restart_v1";
+constexpr const char* LIVE_ATTEMPT_KEY = "oq_live_pending";
+bool live_attempt_marked{false};
 
 bool storage_ready{false};
 RTC_NOINIT_ATTR volatile uint32_t consume_incomplete;
@@ -279,6 +281,36 @@ bool live_boot_resume_eligible() {
 #else
   return false;
 #endif
+}
+
+// Fail closed if power is interrupted again before the retained cycle was
+// resolved. This persists no command, clock or right to restart.
+bool begin_live_boot_resume() {
+  if (!live_boot_resume_eligible()) return false;
+  nvs_handle_t handle{};
+  if (!open_storage(&handle)) return false;
+  uint8_t mark = 0;
+  const auto read = nvs_get_u8(handle, LIVE_ATTEMPT_KEY, &mark);
+  const bool claimed = read == ESP_ERR_NVS_NOT_FOUND && nvs_set_u8(handle, LIVE_ATTEMPT_KEY, 1U) == ESP_OK &&
+                       nvs_commit(handle) == ESP_OK && nvs_get_u8(handle, LIVE_ATTEMPT_KEY, &mark) == ESP_OK &&
+                       mark == 1U;
+  live_attempt_marked = claimed || read == ESP_OK;
+  nvs_close(handle);
+  if (!claimed) ESP_LOGI(TAG, "Live boot handoff withheld: previous attempt unresolved or marker unavailable");
+  return claimed;
+}
+
+bool live_boot_attempt_marked() { return live_attempt_marked; }
+
+void resolve_live_boot_attempt() {
+  if (!live_attempt_marked) return;
+  // If clearing fails, leave the durable guard in effect on the next boot.
+  live_attempt_marked = false;
+  nvs_handle_t handle{};
+  if (!open_storage(&handle)) return;
+  if (nvs_erase_key(handle, LIVE_ATTEMPT_KEY) == ESP_OK && nvs_commit(handle) != ESP_OK)
+    ESP_LOGW(TAG, "Could not commit live boot handoff marker removal");
+  nvs_close(handle);
 }
 
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader) { ota_guard_reader = reader; }

@@ -472,7 +472,7 @@ class Runtime {
     // Re-score the adopted topology on the next tick of either strategy.
     id(oq_ph_request_last_loop_ms) = 0;
     id(oq_curve_request_last_loop_ms) = 0;
-    if (id(oq_incident_manager).boot_resume_live(hp1 ? 1U : 2U)) id(oq_heat_last_loop_ms) = 0;
+    if (id(oq_incident_manager).boot_resume_decision(hp1 ? 1U : 2U, millis()).live) id(oq_heat_last_loop_ms) = 0;
   }
 
   void publish_frequency_limit_block_(bool is_hp1, const Cycle& cycle) {
@@ -535,7 +535,8 @@ class Runtime {
                               incident.run_state == oq_incidents::RunState::STOP_UNCONFIRMED;
     // STOPPING may outlive its global cause without must_stop; finish the physical stop before defrost.
     oq_boot_resume_runtime::update(is_hp1);
-    if (id(oq_incident_manager).boot_resume_pending(hp_index, cycle.config.now_ms)) return previous;
+    const auto boot = id(oq_incident_manager).boot_resume_decision(hp_index, millis());
+    if (boot.pending()) return previous;
     // A protection cycle starting AFTER adoption retains the existing ODU
     // ownership path below. The extra boot hold only covers normal heating.
     const auto& raw = is_hp1 ? oq_sources::hp1
@@ -546,12 +547,11 @@ class Runtime {
 #endif
     const bool oil_return = raw.status_2119.valid && (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) != 0U;
     // Use live time: the tick snapshot can predate adoption and underflow this hold's unsigned elapsed time.
-    const bool boot_hold = id(oq_incident_manager).boot_protection_hold(hp_index, millis()) &&
-                           !defrost->cycle.observed_active() && !defrost->holding() && !oil_return;
+    const bool boot_hold = boot.hold && !defrost->cycle.observed_active() && !defrost->holding() && !oil_return;
     const auto boot_safety = boot_hold ? oq_boot_resume_runtime::capture(is_hp1) : oq_boot_resume_runtime::Safety{};
-    const bool live_handoff_stop =
-        boot_hold && id(oq_incident_manager).boot_resume_live(hp_index) &&
-        (!id(oq_strategy_heat_request_active) || !boot_safety.live_supply_ready || boot_safety.awaiting_ot);
+    const bool live_handoff_stop = boot_hold && boot.live &&
+                                   (!id(oq_strategy_heat_request_active) || !boot_safety.live_supply_ready ||
+                                    boot_safety.ot != oq_boot_resume::OtInput::READY);
     const bool safety_stop =
         stop_pending || this->defrost_safety_stop_(is_hp1) ||
         (!(cycle.manual_service_active && requested > 0 && oq_manual_hp::positive_cooling_request(is_hp1)) &&

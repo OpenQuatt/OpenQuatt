@@ -379,6 +379,27 @@ bool boot_compressor_activity(const IncidentOutputs& incidents, const oq_sources
          (frequency.fresh(now_ms, kPostflowFrequencyMaxAgeMs) && frequency.value > 0.5f);
 }
 
+// Single handoff state for the shared hydraulic circuit. The supervisor decides
+// when to leave outputs alone; AUTO consumes one fresh readback at release.
+class BootPumpHandoff {
+ public:
+  void update(bool hold) {
+    if (hold)
+      phase_ = Phase::HOLD;
+    else if (phase_ == Phase::HOLD)
+      phase_ = Phase::SEED;
+  }
+  bool holding() const { return phase_ == Phase::HOLD; }
+  bool needs_seed() const { return phase_ == Phase::SEED; }
+  void seeded() {
+    if (needs_seed()) phase_ = Phase::NORMAL;
+  }
+
+ private:
+  enum class Phase : uint8_t { NORMAL, HOLD, SEED };
+  Phase phase_{Phase::NORMAL};
+};
+
 struct CompressorPostflowStatus {
   bool required;
   bool link_loss_hold_expired;

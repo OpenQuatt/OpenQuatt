@@ -273,16 +273,19 @@ class Runtime {
     if (!hold_allowed) this->reset_dual_holds_();
     const uint32_t now_ms = static_cast<uint32_t>(millis());
     const auto frequency = oq_frequency_runtime::capture();
-    bool any_resume_pending = oq_hp_operation::allows(1U) && id(oq_incident_manager).boot_resume_pending(1, now_ms);
+    bool any_resume_pending =
+        oq_hp_operation::allows(1U) && id(oq_incident_manager).boot_resume_decision(1, now_ms).pending();
 #if OQ_TOPOLOGY_DUO
-    any_resume_pending |= oq_hp_operation::allows(2U) && id(oq_incident_manager).boot_resume_pending(2, now_ms);
+    any_resume_pending |=
+        oq_hp_operation::allows(2U) && id(oq_incident_manager).boot_resume_decision(2, now_ms).pending();
 #endif
     const auto capture_candidate = [&](uint8_t hp, int previous) {
       return oq_hp_candidate::candidate_during_boot_resume(
           oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(hp), previous,
                                            oq_hp_operation::allows(hp)),
-          id(oq_incident_manager).boot_resume_pending(hp, now_ms), id(oq_incident_manager).boot_resume_level(hp),
-          any_resume_pending, oq_odu::EXTENDED_PHYSICAL_LEVEL_MAX);
+          id(oq_incident_manager).boot_resume_decision(hp, now_ms).pending(),
+          id(oq_incident_manager).boot_resume_decision(hp, now_ms).level, any_resume_pending,
+          oq_odu::EXTENDED_PHYSICAL_LEVEL_MAX);
     };
     auto hp1_candidate = capture_candidate(1, id(hp1_last_applied_level));
     hp1_candidate.minimum_off_ready = oq_hp_candidate::minimum_off_ready(
@@ -295,8 +298,9 @@ class Runtime {
     const oq_hp_candidate::HpCandidateState hp2_candidate;
 #endif
     const auto fixed_boot_level = [&](uint8_t hp, oq_hp_candidate::HpCandidateState& candidate, bool protection_cycle) {
-      const bool pending = id(oq_incident_manager).boot_resume_pending(hp, now_ms);
-      const bool boot_hold = id(oq_incident_manager).boot_protection_hold(hp, now_ms) && !protection_cycle;
+      const auto boot = id(oq_incident_manager).boot_resume_decision(hp, now_ms);
+      const bool pending = boot.pending();
+      const bool boot_hold = boot.hold && !protection_cycle;
       if (candidate.must_stop || (!pending && !boot_hold)) return 0;
       // Availability, fixed constraints and model/suspect retention must all
       // observe the same frequency veto before selecting the surviving owner.

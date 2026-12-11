@@ -113,6 +113,22 @@ class OpenQuattIncidentManager {
  void perform_restart_(uint32_t);
 };
 bool storage_ready = true;
+using nvs_handle_t = int;
+constexpr const char* LIVE_ATTEMPT_KEY = "test_live";
+constexpr int ESP_ERR_NVS_NOT_FOUND = 42;
+bool live_attempt_marked = false;
+int durable_mark = 0, pending_mark = 0;
+bool commit_works = true;
+bool open_storage(nvs_handle_t* handle) { *handle = 1; pending_mark = durable_mark; return true; }
+int nvs_get_u8(nvs_handle_t, const char*, uint8_t* value) {
+ if (!durable_mark) return ESP_ERR_NVS_NOT_FOUND;
+ *value = durable_mark;
+ return ESP_OK;
+}
+int nvs_set_u8(nvs_handle_t, const char*, uint8_t value) { pending_mark = value; return ESP_OK; }
+int nvs_erase_key(nvs_handle_t, const char*) { pending_mark = 0; return ESP_OK; }
+int nvs_commit(nvs_handle_t) { if (!commit_works) return ESP_FAIL; durable_mark = pending_mark; return ESP_OK; }
+void nvs_close(nvs_handle_t) {}
 uint32_t configured_minimum_off_ms = 240000;
 ResumeState restored_resume{};
 PowerHouseResumeReader power_house_reader = nullptr;
@@ -163,7 +179,8 @@ void OpenQuattOtaHandoff::setup() {}
 """
     production = []
     for signature in ("bool capture_boot_context(", "bool boot_resume_image_confirmed(", "bool live_boot_resume_eligible(",
-                      "uint8_t current_running_resume_mask(", "bool arm_restart_handoff(",
+                      "bool begin_live_boot_resume(", "bool live_boot_attempt_marked(",
+                      "void resolve_live_boot_attempt(", "uint8_t current_running_resume_mask(", "bool arm_restart_handoff(",
                       "void OpenQuattOtaHandoff::loop(", "bool OpenQuattOtaHandoff::cycle_hold(",
                       "uint32_t OpenQuattOtaHandoff::full_credit_if_confirmed_(",
                       "void OpenQuattOtaHandoff::clear_ota_snapshot_(",
@@ -240,6 +257,30 @@ int main() {
       }
    }
  }
+}
+"""
+        compile_run(self, fixture() + main)
+
+    def test_second_cold_restart_cannot_renew_unresolved_handoff(self):
+        main = r"""
+using namespace esphome::openquatt_incident_manager;
+int main() {
+ reset_reason = ESP_RST_POWERON;
+ assert(begin_live_boot_resume() && durable_mark == 1);
+ live_attempt_marked = false;  // Volatile state is erased by the second power loss.
+ reset_reason = ESP_RST_BROWNOUT;
+ assert(!begin_live_boot_resume() && live_boot_attempt_marked());
+ commit_works = false;
+ resolve_live_boot_attempt();
+ live_attempt_marked = false;
+ assert(!begin_live_boot_resume() && durable_mark == 1);
+ commit_works = true;
+ resolve_live_boot_attempt();
+ assert(durable_mark == 0);
+ commit_works = false;
+ assert(!begin_live_boot_resume() && !live_boot_attempt_marked());
+ commit_works = true;
+ assert(begin_live_boot_resume());
 }
 """
         compile_run(self, fixture() + main)

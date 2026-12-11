@@ -61,7 +61,8 @@ esphome:
             };
             const bool permission_valid = sources.heating_enable_valid();
             const bool ot_permission = select_ot(id(heating_enable_source));
-            bool awaiting_ot = false, live_supply_ready = false, live_supply_unsafe = false;
+            auto ot = oq_boot_resume::OtInput::BLOCKED;
+            bool live_supply_ready = false, live_supply_unsafe = false;
             #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
             const bool room_ot = select_ot(id(room_temp_source));
             const bool target_ot = select_ot(id(room_setpoint_source));
@@ -77,9 +78,11 @@ esphome:
                   !id(oq_heating_supply_target_selected_hold_active))));
             const bool outside_ok = id(outside_temp_selected).has_state() &&
                 std::isfinite(id(outside_temp_selected).state) && !id(oq_outside_temp_selected_hold_active);
-            awaiting_ot = outside_ok && curve_target_ok && (permission_valid || ot_permission) &&
-                (room_fresh || room_ot) && (target_fresh || target_ot) &&
-                (!permission_valid || !room_fresh || !target_fresh || curve_ot_wait);
+            if (outside_ok && curve_target_ok && (permission_valid || ot_permission) &&
+                (room_fresh || room_ot) && (target_fresh || target_ot)) {
+              ot = (!permission_valid || !room_fresh || !target_fresh || curve_ot_wait)
+                ? oq_boot_resume::OtInput::MISSING : oq_boot_resume::OtInput::READY;
+            }
             const auto supply = sources.system_supply_receipt();
             const float limit = id(max_water_temp_limit_c).state;
             const bool supply_fresh = supply.fresh(now, oq_boot_resume::TELEMETRY_FRESH_MS) && std::isfinite(limit);
@@ -87,7 +90,7 @@ esphome:
             live_supply_ready = supply_fresh && supply.value >= -20.0f && !live_supply_unsafe;
             #endif
             return oq_boot_resume_runtime::Sources{permission_valid, sources.heating_enable_value(), fresh, flow.value,
-                                                   ot_permission, awaiting_ot, live_supply_ready, live_supply_unsafe};
+                                                   ot_permission, ot, live_supply_ready, live_supply_unsafe};
           };
           // Keep technical-stop and defrost gates live for queued control writes/retries.
           id(mod_bus).set_command_guard(oq_command_runtime::queued_address);
