@@ -19,7 +19,9 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esphome/components/network/util.h"
+#ifdef USE_OPENQUATT_USAGE_TELEMETRY_CLOUD
 #include "esphome/components/openquatt_cloud/OpenQuattCloud.h"
+#endif
 #include "esphome/components/openquatt_mqtt_config/OpenQuattMqttConfig.h"
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
@@ -1157,8 +1159,12 @@ bool OpenQuattUsageTelemetry::build_payload_() {
   append_json_boiler_connection_(payload, this->boiler_connection_select_);
   append_json_optional_bool_(payload, "mqtt_inputs_enabled", this->mqtt_config_ != nullptr,
                              this->mqtt_config_ != nullptr && this->mqtt_config_->is_enabled());
+#ifdef USE_OPENQUATT_USAGE_TELEMETRY_CLOUD
   append_json_optional_bool_(payload, "cloud_enabled", this->cloud_ != nullptr,
                              this->cloud_ != nullptr && this->cloud_->is_enabled());
+#else
+  append_json_optional_bool_(payload, "cloud_enabled", false, false);
+#endif
   append_json_optional_bool_(payload, "trend_ram_enabled", this->trend_ram_switch_);
   append_json_optional_bool_(payload, "trend_flash_enabled", this->trend_flash_switch_);
   append_json_optional_bool_(payload, "decision_log_flash_enabled", this->decision_log_flash_switch_);

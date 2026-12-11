@@ -285,6 +285,7 @@ async def to_code(config):
     mqtt_config = await cg.get_variable(config[CONF_MQTT_CONFIG])
     cg.add(var.set_mqtt_config(mqtt_config))
     if cloud_id := config.get(CONF_CLOUD):
+        cg.add_define("USE_OPENQUATT_USAGE_TELEMETRY_CLOUD")
         cloud = await cg.get_variable(cloud_id)
         cg.add(var.set_cloud(cloud))
     trend_ram_switch = await cg.get_variable(config[CONF_TREND_RAM_SWITCH])
