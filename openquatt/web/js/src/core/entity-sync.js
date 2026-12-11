@@ -534,7 +534,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
   }
 
   export function getOverviewMetadataHydrationKeys() {
-    return OVERVIEW_METADATA_KEYS.filter((key) => {
+    return [...new Set(OVERVIEW_METADATA_KEYS)].filter((key) => {
       const entity = state.entities[key];
       if (!entity) {
         return !ENTITY_DEFS[key]?.optional;
@@ -666,6 +666,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       state.trendHistorySignature = "";
       state.trendHistoryNowMs = Number.NaN;
       state.trendHistoryLastFetchAt = 0;
+      state.trendHistoryFetchPromise = null;
       state.decisionLog = null;
       state.decisionLogError = "";
       state.decisionLogSignature = "";
@@ -1391,16 +1392,16 @@ import { fetchWithTimeout } from "./browser-utils.js";
     const staticKeys = isStaticDue || state.updateInstallBusy || state.updateInstallPhaseHint
       ? FIRMWARE_ENTITY_KEYS
       : [];
-    const quickStartFlowSourceKeys = state.quickStartModalOpen && state.currentStep === "flow-source"
+    const quickStartFlowSourceKeys = quickStartModalVisible && state.currentStep === "flow-source"
       ? QUICK_START_FLOW_SOURCE_KEYS
       : [];
-    const quickStartSetupKeys = state.quickStartModalOpen && state.currentStep === "setup"
+    const quickStartSetupKeys = quickStartModalVisible && state.currentStep === "setup"
       ? FIRMWARE_MODAL_KEYS
       : [];
-    const quickStartThermostatSourceKeys = state.quickStartModalOpen && state.currentStep === "thermostat-source"
+    const quickStartThermostatSourceKeys = quickStartModalVisible && state.currentStep === "thermostat-source"
       ? QUICK_START_THERMOSTAT_SOURCE_KEYS
       : [];
-    const quickStartGenerationKeys = state.quickStartModalOpen
+    const quickStartGenerationKeys = quickStartModalVisible
       && (state.currentStep === "generation" || state.currentStep === "confirm")
       ? ODU_GENERATION_STATUS_KEYS
       : [];
