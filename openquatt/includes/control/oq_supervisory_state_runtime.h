@@ -1177,7 +1177,7 @@ class Runtime {
             }
           }
 
-          if (cold_start_released_now && id(oq_cold_start_assist_active) && cm_now == 3) {
+          if (!boiler_only_heating && cold_start_released_now && id(oq_cold_start_assist_active) && cm_now == 3) {
             desired_local = 2;
             id(oq_cm3_need_since_ms) = 0;
             id(oq_cm3_demote_since_ms) = 0;

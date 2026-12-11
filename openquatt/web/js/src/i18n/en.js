@@ -1823,7 +1823,7 @@ export default {
     sourceChoiceTitle: "Heat source for heating",
     sourceChoiceCopy: "Choose Automatic for normal operation. Auxiliary only stops the heat pumps once their current cycle can stop safely.",
     sourceChoiceAuxiliary: "Auxiliary only",
-    sourceChoiceActive: "The auxiliary heat source has taken over heating.",
+    sourceChoiceActive: "Control mode: auxiliary only.",
     sourceChoiceWaiting: "Waiting for heat demand or a safe handover.",
     hpOperationTitle: "Heat pumps in operation",
     hpOperationCopy: "Your selection persists after a restart.",

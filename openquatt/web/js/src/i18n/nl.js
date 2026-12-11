@@ -1823,7 +1823,7 @@ export default {
     sourceChoiceTitle: "Warmtebron voor verwarming",
     sourceChoiceCopy: "Kies Automatisch voor de normale regeling. Alleen aanvullend schakelt de warmtepompen pas uit zodra hun lopende cyclus veilig kan stoppen.",
     sourceChoiceAuxiliary: "Alleen aanvullend",
-    sourceChoiceActive: "Aanvullende warmtebron heeft de verwarming overgenomen.",
+    sourceChoiceActive: "Regelmodus: alleen aanvullend.",
     sourceChoiceWaiting: "Wacht op warmtevraag of veilige overdracht.",
     hpOperationTitle: "Warmtepompen in bedrijf",
     hpOperationCopy: "Je keuze blijft actief na een herstart.",

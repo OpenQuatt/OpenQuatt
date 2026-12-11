@@ -852,7 +852,7 @@ test("manual heat source choice uses the Installation selector, with separate wa
 
   state.entities.controlModeLabel.state = "CM4 - Heating - Boiler only";
   assert.notEqual(getSettingsRenderSignature(), waitingSignature);
-  assert.match(renderSettingsGroupContent(), /Aanvullende warmtebron heeft de verwarming overgenomen/);
+  assert.match(renderSettingsGroupContent(), /Regelmodus: alleen aanvullend/);
 
   state.entities.auxHeatSourcePresent = { value: false, state: false };
   assert.doesNotMatch(renderSettingsGroupContent(), /data-oq-field="heatingSourceChoice"/);

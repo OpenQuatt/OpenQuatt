@@ -19,3 +19,8 @@ import { getBasePath } from "./url-path.js";
     return String(value || "").trim() === "Delta T";
   }
 
+
+// CM4 is shared by fault fallback and deliberate auxiliary heating.
+export function isManualAuxiliaryMode(label) {
+  return label === "CM4 - Heating - Boiler only";
+}
