@@ -1793,6 +1793,57 @@ oq_incidents::DerivedOutputs OpenQuattIncidentManager::get_outputs(uint8_t hp_in
   return outputs;
 }
 
+bool OpenQuattIncidentManager::current_incidents(CurrentIncident* out, size_t capacity, size_t& count,
+                                                 bool& truncated) const {
+  count = 0U;
+  truncated = false;
+  if (!this->storage_ready_()) {
+    return false;
+  }
+  const size_t hp_count = this->configured_hp_count();
+  if (xSemaphoreTake(this->snapshot_mutex_, portMAX_DELAY) != pdTRUE) {
+    return false;
+  }
+  const PublishedSnapshot& snapshot = this->published_snapshot_();
+  for (size_t slot = 0U; slot < hp_count; ++slot) {
+    if (this->units_()[slot].initialization_fault_snapshot_count < INITIALIZATION_FAULT_SNAPSHOT_COUNT &&
+        snapshot.units[slot].outputs.link_state != oq_incidents::LinkState::LOST) {
+      xSemaphoreGive(this->snapshot_mutex_);
+      return false;
+    }
+  }
+  const auto add = [&](size_t slot, const oq_incidents::IncidentDefinition& definition,
+                       const oq_incidents::IncidentRuntime& runtime) {
+    const bool power_cycle_latch =
+        runtime.latched && definition.clear_policy == oq_incidents::ClearPolicy::AFTER_CONFIRMED_ODU_POWER_CYCLE;
+    if ((!runtime.confirmed_active && !power_cycle_latch) ||
+        definition.category == oq_incidents::IncidentCategory::STATUS) {
+      return;
+    }
+    if (count >= capacity) {
+      truncated = true;
+      return;
+    }
+    out[count++] = CurrentIncident{definition.key, definition.severity, static_cast<uint8_t>(slot + 1U)};
+  };
+  for (size_t slot = 0U; slot < hp_count; ++slot) {
+    for (size_t incident_slot = 0U; incident_slot < oq_incidents::kRawIncidentSlotCount; ++incident_slot) {
+      const oq_incidents::IncidentRuntime& runtime = snapshot.units[slot].incidents[incident_slot];
+      if (runtime.confirmed_active || runtime.latched) {
+        add(slot, oq_incidents::definition_for_id(static_cast<oq_incidents::IncidentId>(incident_slot + 1U)), runtime);
+      }
+    }
+    for (size_t synthetic_slot = 0U; synthetic_slot < SYNTHETIC_INCIDENT_COUNT; ++synthetic_slot) {
+      const oq_incidents::IncidentRuntime& runtime = snapshot.units[slot].synthetic_incidents[synthetic_slot];
+      if (runtime.confirmed_active || runtime.latched) {
+        add(slot, synthetic_definition_(synthetic_slot), runtime);
+      }
+    }
+  }
+  xSemaphoreGive(this->snapshot_mutex_);
+  return true;
+}
+
 bool OpenQuattIncidentManager::hp_configured(uint8_t hp_index) const { return this->unit_(hp_index) != nullptr; }
 
 uint8_t OpenQuattIncidentManager::configured_hp_count() const { return OQ_TOPOLOGY_DUO != 0 ? 2U : 1U; }

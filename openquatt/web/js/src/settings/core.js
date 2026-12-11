@@ -20,6 +20,7 @@ import { renderSettingsChillSection } from "./chill.js";
 import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
 import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
 import { renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
+import { renderSettingsCloudSection } from "./cloud.js";
 import { renderSettingsMqttSection, renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } from "./integrations.js";
 import { renderSettingsPrivacySection, renderSettingsPrivacyUnavailable } from "./privacy.js";
 import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAccessSecuritySection } from "./security.js";
@@ -82,10 +83,14 @@ function syncFrequencyRangeControl(control) {
 
   export function renderSettingsGroupNav() {
     const activeGroup = SETTINGS_GROUP_IDS.has(state.settingsGroup) ? state.settingsGroup : SETTINGS_GROUPS[0].id;
-    // Installation, heating and cooling lead; the rest follows shortest label first, per locale.
+    // Installation, heating and cooling lead; sources and then access close the list; the rest
+    // follows shortest label first, per locale.
     // SETTINGS_GROUPS keeps its order because its first entry is the default group.
     const leading = ["installation", "heating", "cooling"];
-    const rank = (group) => (leading.includes(group.id) ? leading.indexOf(group.id) : leading.length);
+    const trailing = ["integrations", "access"];
+    const rank = (group) => (leading.includes(group.id)
+      ? leading.indexOf(group.id)
+      : trailing.includes(group.id) ? leading.length + 1 + trailing.indexOf(group.id) : leading.length);
     const groups = [...SETTINGS_GROUPS].sort((a, b) => rank(a) - rank(b) || t(a.labelKey).length - t(b.labelKey).length);
     return `
       <nav class="oq-settings-group-nav" aria-label="${escapeHtml(t("settingsGroups.navLabel"))}">
@@ -147,9 +152,10 @@ function syncFrequencyRangeControl(control) {
                 renderSettingsMqttSection(),
                 renderSettingsSensorSelectionSection(),
               ]
+        : activeGroup === "access"
+            ? [renderSettingsAccessSecuritySection(), renderSettingsCloudSection()]
             : [
                 renderSettingsTrendSection(),
-                renderSettingsAccessSecuritySection(),
                 renderSettingsDiagnosticsSection(),
               ];
 

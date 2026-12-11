@@ -16,13 +16,14 @@ import { getIncidentMonitoringFailureUpdate, getIncidentMonitoringSuccessUpdate,
 import { ODU_FIRMWARE_KEYS, ODU_GENERATION_DETECT_KEYS, ODU_GENERATION_KEYS, ODU_GENERATION_VARIANT_KEYS } from "./odu-generation.js";
 import { beginDeviceReconnect, clearDeviceReconnect, isRestartRefreshActive, markDeviceReconnectRecovered, reconcileOtaEvidence, reconcileRestartEvidence } from "./device-reconnect.js";
 import { getSettingsRenderSignature } from "./render-signatures.js";
-import { isSystemSettingsGroupActive } from "./surface-state.js";
+import { isAccessSettingsGroupActive, isSystemSettingsGroupActive } from "./surface-state.js";
 import { getHeaderRenderSignature, patchHeaderDom } from "./header-render-controls.js";
 import { patchSettingsDom } from "./settings-render-controls.js";
 import { ENERGY_HISTORY_VIEW_KEYS, getSettingsStorageRefreshKeys, LEARNING_STORAGE_KEYS, SETTINGS_STORAGE_KEYS, TREND_HISTORY_VIEW_KEYS } from "./storage-history-keys.js";
 import { refreshDecisionLogStorageMetadata, refreshEnergyHistoryData, refreshSettingsStorageState, refreshTrendHistoryData, refreshTrendHistoryMetadata, shouldRefreshSettingsStorageForCurrentSurface } from "./storage-history-controls.js";
 import { patchControlReplayDom, patchDiagnosisDom, patchEnergyDom, patchLearningDom, patchOverviewDom, patchResultsDom } from "./view-patch-controls.js";
 import { clearWebServerLogOutput, closeWebServerLogStream, resetWebServerLogRecoveryState } from "./webserver-log-controls.js";
+import { refreshCloudStatus, shouldRefreshCloudStatusForCurrentSurface } from "../features/cloud-actions.js";
 import { getMqttSensorsModalRenderSignature, refreshMqttStatus, shouldRefreshMqttStatusForCurrentSurface } from "../features/mqtt-actions.js";
 import { refreshApiSecurityStatus, refreshAuthStatus, shouldRefreshApiSecurityStatusForCurrentSurface, shouldRefreshAuthStatusForCurrentSurface } from "../features/security-actions.js";
 import { refreshOduEepromDumpStatuses, shouldRefreshOduEepromDumpSurface } from "../features/odu-eeprom-dump.js";
@@ -32,6 +33,7 @@ import { refreshHouseLearningStatus, shouldRefreshHouseLearningStatusSurface } f
 import { refreshOduSettingsStatuses, shouldRefreshOduSettingsSurface } from "../features/odu-settings.js";
 import {
   captureUsageTelemetryPreview,
+  loadUsageTelemetryPreviewCloudEnabled,
   loadUsageTelemetryPreviewMqttEnabled,
   USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS,
 } from "./usage-telemetry-preview.js";
@@ -132,11 +134,11 @@ import { fetchWithTimeout } from "./browser-utils.js";
         await refreshEnergyHistoryData({ force: true });
       }
       await refreshAuthStatus({ force: true });
+      if (isAccessSettingsGroupActive()) {
+        await refreshApiSecurityStatus({ force: true });
+      }
       if (isSystemSettingsGroupActive()) {
-        await Promise.all([
-          refreshApiSecurityStatus({ force: true }),
-          refreshSettingsStorageState({ forceTrendHistory: true, forceEnergyHistory: true }),
-        ]);
+        await refreshSettingsStorageState({ forceTrendHistory: true, forceEnergyHistory: true });
       }
     } finally {
       if (state.mounted && !state.nativeOpen) {
@@ -1479,12 +1481,15 @@ import { fetchWithTimeout } from "./browser-utils.js";
         && state.appView === "settings"
         && state.settingsGroup === "sharing"
         && !quickStartModalVisible) {
-        const mqttEnabled = await loadUsageTelemetryPreviewMqttEnabled();
+        const [mqttEnabled, cloudEnabled] = await Promise.all([
+          loadUsageTelemetryPreviewMqttEnabled(),
+          loadUsageTelemetryPreviewCloudEnabled(),
+        ]);
         if (state.appView === "settings"
           && state.settingsGroup === "sharing"
           && !(state.quickStartModalOpen
             && (state.complete !== true || state.quickStartModalMode === "generation"))) {
-          captureUsageTelemetryPreview(usageTelemetryPreviewSurface, { mqttEnabled });
+          captureUsageTelemetryPreview(usageTelemetryPreviewSurface, { mqttEnabled, cloudEnabled });
           usageTelemetryPreviewChanged = true;
         }
       }
@@ -1523,6 +1528,9 @@ import { fetchWithTimeout } from "./browser-utils.js";
       const mqttChanged = shouldDeferSupplementary || !shouldRefreshMqttStatusForCurrentSurface()
         ? false
         : await refreshMqttStatus({ force: state.systemModal === "mqtt-sensors" });
+      const cloudChanged = shouldDeferSupplementary || !shouldRefreshCloudStatusForCurrentSurface()
+        ? false
+        : await refreshCloudStatus();
       if (!shouldDeferSupplementary && shouldRefreshOduEepromDumpSurface()) {
         await refreshOduEepromDumpStatuses();
       }
@@ -1587,7 +1595,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         render();
         return;
       }
-      if (authChanged && (state.systemModal === "login" || isSystemSettingsGroupActive())) {
+      if (authChanged && (state.systemModal === "login" || isAccessSettingsGroupActive())) {
         render();
         return;
       }
@@ -1602,7 +1610,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
         }
         return;
       }
-      if (mqttChanged && state.appView === "settings") {
+      if ((mqttChanged || cloudChanged) && state.appView === "settings") {
         render();
         return;
       }

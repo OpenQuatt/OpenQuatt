@@ -4,6 +4,19 @@ export function createCancellationController() {
 
 export class FetchTimeoutError extends Error {}
 
+export function createCsrfForm(csrfToken, fields) {
+  const form = new URLSearchParams(fields);
+  form.set("csrf_token", csrfToken);
+  return form;
+}
+
+export async function retryWithFreshCsrfToken(csrfToken, send, refreshToken) {
+  const response = await send(csrfToken);
+  if (response.status !== 403) return response;
+  const freshToken = await refreshToken();
+  return freshToken ? send(freshToken) : response;
+}
+
 export async function fetchWithTimeout(input, options = {}, timeoutMs = 0, timeoutMessage = "", consumeResponse = null, runtime = {}) {
   const fetchImplementation = typeof runtime.fetch === "function" ? runtime.fetch : fetch;
   const timerHost = runtime.timerHost || window;

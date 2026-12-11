@@ -37,6 +37,7 @@ CUSTOM_PREFERENCE_LAYOUTS = (
     ("openquatt_odu_settings", 16, 1),
     ("openquatt_odu_defrost", 16, 2),
     ("openquatt_chill_link", 24, 4),  # derived link key per slot (up to kMaxSlots)
+    ("openquatt_cloud", 188, 1),  # registration record in its own namespace "oq_cloud"
 )
 PHY_CALIBRATION_BYTES = 1904  # esp_phy_calibration_data_t, ESP-IDF 5.5.5.
 
@@ -149,6 +150,8 @@ def estimate_system_preferences(config: Any) -> dict[str, int]:
     entries = {"namespace esphome": 1}
     if component_instances(config, "openquatt_incident_manager"):
         entries["namespace openquatt"] = 1
+    if component_instances(config, "openquatt_cloud"):
+        entries["namespace oq_cloud"] = 1
     if "wifi" in config:
         entries["WiFi settings"] = blob_entries(98)
         entries["WiFi fast connect"] = blob_entries(8)

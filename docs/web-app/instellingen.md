@@ -12,8 +12,9 @@ Open **Instellingen** in de web-app en kies de groep die bij je vraag past. Voor
 | Koelvenster, koelvraag of dauwpuntbeveiliging | [Koelen](#koelen) |
 | Een Quatt Chill koppelen en instellen | [Chill](#chill) |
 | Sensoren en externe invoer | [Bronnen / integraties](#bronnen-integraties) |
+| Web-login, Home Assistant-beveiliging of de OpenQuatt Cloud | [Toegang & Cloud](#toegang-cloud) |
 | Ontluchten, testen, kalibreren of buitenunitinstellingen | [Service](#service) |
-| Updates, opslag of toegang | [Systeem](#systeem) |
+| Updates of opslag | [Systeem](#systeem) |
 | Een backup maken of terugzetten | [Backup](#backup) |
 | Terugzien welke instellingen zijn gewijzigd | [Wijzigingen](#wijzigingen) |
 | Kiezen welke gegevens je vrijwillig deelt | [Gegevens delen](#gegevens-delen) |
@@ -51,6 +52,8 @@ Bij `Elektrische ingangsgrens` stel je met `Maximale gezamenlijke netstroom` de 
 Bij `Aanvullende warmtebron` leg je eerst vast of OpenQuatt een warmtebron fysiek kan aansturen. Daarna kies je afzonderlijk voor `Hybride verwarmen bij vermogenstekort` en `Overnemen wanneer de warmtepomp niet beschikbaar is`. Overname staat standaard uit. OpenQuatt schakelt pas over nadat de warmtepompen veilig zijn gestopt en flow, aanvoertemperatuur en aansturing geldig zijn. Een korte communicatiedip telt niet als uitval.
 
 Tijdens Quick Start kan een gedetecteerde OpenTherm-ketel automatisch als **OpenTherm (OTB)** worden ingesteld. Na afronden blijft een onverwachte OpenTherm-ketel geblokkeerd totdat je de aansluiting corrigeert. Controleer daarom de getoonde aansluiting voordat je afrondt.
+
+Bij gewone OpenTherm-bijstook in Power House (CM3) geeft OpenQuatt pas een nieuwe ontstekingsopdracht als er genoeg ruimte is onder de maximale watertemperatuur. Dat geldt ook bij een hoge warmtevraag. Een ketel die al brandt, kan binnen de gewone begrenzingen doordraaien. Na een mislukte ontsteking blijft de wachttijd gelden als de verbinding kort wegvalt of de regeling tijdelijk pauzeert.
 
 #### Meeverwarmen tijdens ontdooien
 
@@ -320,6 +323,20 @@ Zie [Chill](../chill.md) voor de werking, de veiligheidsregels en wat je doet al
 
 Zie [Bronnen en integraties](bronnen.md) voor sensorselectie, actieve bronnen en fallback.
 
+### Toegang & Cloud
+
+#### Toegang en beveiliging
+
+Onder **Instellingen → Toegang & Cloud → Toegang & Beveiliging** beheer je de gebruikersnaam en het wachtwoord van de OpenQuatt-webinterface en controleer je de beveiliging van de ESPHome-verbinding met Home Assistant.
+
+Home Assistant stelt de API-encryptie bij de eerste koppeling automatisch in; je hoeft geen sleutel te kopiëren. Volg [OpenQuatt koppelen aan Home Assistant](../dashboard/koppelen.md) voor de koppelprocedure.
+
+Ben je het wachtwoord vergeten of werkt de bestaande Home Assistant-koppeling niet meer door een onbekende sleutel? Gebruik [Herstelpagina gebruiken](herstel.md). Voor authenticatie van eigen HTTP-clients zie [API inputbronnen](../api-input.md#authenticatie).
+
+#### OpenQuatt Cloud
+
+Met de optionele **OpenQuatt Cloud** volg je je warmtepomp in de OpenQuatt-app en op [cloud.openquatt.nl](https://cloud.openquatt.nl), ook als je niet thuis bent. De cloud staat standaard uit en de regeling werkt altijd zonder cloud. Zet hem hier aan en toon een koppelcode, als tekst en als QR-code, om de controller aan je account te koppelen. Instellen kan alleen als je de web-app via het IP-adres of `openquatt.local` opent. De cloud bewaart alleen de laatste status en de meldingen (opgeloste 90 dagen); de historie blijft op je controller. Zie [OpenQuatt Cloud](../cloud.md) voor koppelen, wat er naar de cloud gaat en veiligheid.
+
 ### Service
 
 Hier staan commissioning, tests, kalibratie en andere servicetaken. Gebruik deze groep alleen voor een gerichte controle of afstelling en volg de aanwijzingen in de web-app.
@@ -377,16 +394,6 @@ De taak `Temperatuursensoren kalibreren` bepaalt naast de relatieve offsets van 
 Onder `Installatiebewaking` zie je per warmtepomp actieve en herstellende incidenten, wat daarvan het effect op de regeling is en hoe OpenQuatt erop reageert. Herstelde gelatchte incidenten blijven zichtbaar totdat je de melding als gezien markeert. Als een storing volgens de warmtepomp een echte uit- en inschakeling van de buitenunit vereist, verschijnt een aparte knop waarmee je na uitvoering bevestigt dat de powercycle werkelijk is uitgevoerd. Het paneel toont daarnaast compressorstarts, hydraulische aandachtspunten en verbindingsstatussen. De alarmgrenzen voor compressorstarts zijn uitklapbaar en bedoeld voor incidentele aanpassing.
 
 ### Systeem
-
-#### Toegang en beveiliging
-
-Onder **Instellingen → Systeem → Toegang & Beveiliging** beheer je de gebruikersnaam en het wachtwoord van de OpenQuatt-webinterface en controleer je de beveiliging van de ESPHome-verbinding met Home Assistant.
-
-Home Assistant stelt de API-encryptie bij de eerste koppeling automatisch in; je hoeft geen sleutel te kopiëren. Volg [OpenQuatt koppelen aan Home Assistant](../dashboard/koppelen.md) voor de koppelprocedure.
-
-Ben je het wachtwoord vergeten of werkt de bestaande Home Assistant-koppeling niet meer door een onbekende sleutel? Gebruik [Herstelpagina gebruiken](herstel.md). Voor authenticatie van eigen HTTP-clients zie [API inputbronnen](../api-input.md#authenticatie).
-
-#### Overig systeembeheer
 
 Zie [Updates en backups](onderhoud.md) voor systeembeheer en gegevensopslag, en [Herstelpagina gebruiken](herstel.md) voor toegang en herstel.
 

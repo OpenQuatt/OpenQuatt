@@ -163,7 +163,8 @@ class HttpRequestUpdateSourceTest(unittest.TestCase):
             for target_flags in (("-DUSE_ESP32",), ("-DUSE_ESP32", "-DUSE_OPENQUATT_WEATHER")):
                 run_process(
                     [*compiler_command(*target_flags), "-I", str(ROOT / "components/openquatt_weather"),
-                     "-I", str(path.parent), str(path), "-o", str(executable)],
+                     "-I", str(ROOT / "components/openquatt_common"), "-I", str(path.parent), str(path), "-o",
+                     str(executable)],
                     check=True, timeout=COMPILE_TIMEOUT_SECONDS,
                 )
                 run_process([str(executable)], check=True, timeout=RUN_TIMEOUT_SECONDS)

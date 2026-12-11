@@ -1,6 +1,7 @@
 """Run the production JSON builder for retry snapshots and maximum Q payloads."""
 
 import json
+from itertools import product
 from pathlib import Path
 import re
 import tempfile
@@ -22,6 +23,11 @@ class UsageTelemetryCounterPayloadTest(unittest.TestCase):
         helpers = source[source.index("void append_json_key_("):source.index("const char* reset_reason_name_(")]
         builder = source[source.index("bool OpenQuattUsageTelemetry::build_payload_()"):source.index(
             "std::string OpenQuattUsageTelemetry::read_hardware_revision_(")]
+        cloud_include = source[source.index("#ifdef USE_OPENQUATT_USAGE_TELEMETRY_CLOUD"):source.index(
+            '#include "esphome/components/openquatt_mqtt_config/OpenQuattMqttConfig.h"')]
+        codegen = (COMPONENT / "__init__.py").read_text()
+        self.assertIn('if cloud_id := config.get(CONF_CLOUD):\n'
+                      '        cg.add_define("USE_OPENQUATT_USAGE_TELEMETRY_CLOUD")', codegen)
         capacity = re.search(r"static constexpr size_t TELEMETRY_PAYLOAD_CAPACITY = \d+U;", source).group()
         select_inputs = "\n".join(
             f"  value.{name} = &selection;" for name in re.findall(r"select::Select\* (\w+)", fields))
@@ -38,6 +44,7 @@ class UsageTelemetryCounterPayloadTest(unittest.TestCase):
 #include <string>
 #include "components/openquatt_common/OpenQuattOduFirmware.h"
 #include "components/openquatt_usage_telemetry/OpenQuattUsageTelemetryPolicy.h"
+// CLOUD INCLUDE
 #define ESP_LOGE(...)
 constexpr uint32_t MALLOC_CAP_INTERNAL = 1, MALLOC_CAP_SPIRAM = 2;
 uint32_t heap_caps_get_free_size(uint32_t) { return UINT32_MAX; }
@@ -47,6 +54,7 @@ int64_t esp_timer_get_time() { return INT64_MAX; }
 int esp_reset_reason() { return 0; }
 using ESPPreferenceObject = int;
 namespace esphome {
+namespace openquatt_cloud { struct OpenQuattCloud; }
 namespace openquatt_common {
 template<class T> class PsramBuffer {
   std::unique_ptr<T[]> storage_;
@@ -149,10 +157,17 @@ int main() {
   std::cout << value.payload_.data() << '\n';
   value.counter_snapshot_.commit();
   value.payload_message_id_.clear();
+#ifdef USE_OPENQUATT_USAGE_TELEMETRY_CLOUD
+  openquatt_cloud::OpenQuattCloud cloud;
+  value.cloud_ = &cloud;
+#endif
   assert(value.build_payload_());
   std::cout << value.payload_.data() << '\n';
   value.counter_snapshot_.commit();
   value.payload_message_id_.clear();
+#ifdef USE_OPENQUATT_USAGE_TELEMETRY_CLOUD
+  cloud.enabled = true;
+#endif
 #ifdef USE_OPENQUATT_MAX31865_COUNTERS
   max_sensor.refin = UINT32_MAX; max_sensor.rtdin = UINT32_MAX;
 #endif
@@ -168,16 +183,28 @@ int main() {
         replacements = {
             "// CAPACITY": capacity, "// HELPERS": helpers, "// FIELDS": fields,
             "// BUILDER": builder, "// INPUTS": "\n".join((select_inputs, sensor_inputs, switch_inputs)),
+            "// CLOUD INCLUDE": cloud_include,
         }
         for marker, production in replacements.items():
             fixture = fixture.replace(marker, production)
         with tempfile.TemporaryDirectory() as directory:
             cpp = Path(directory) / "payload.cpp"
             cpp.write_text(fixture)
-            for optional in (False, True):
-                with self.subTest(max31865=optional):
-                    executable = Path(directory) / f"payload_{optional}"
+            cloud_dir = Path(directory) / "cloud"
+            cloud_header = cloud_dir / "esphome/components/openquatt_cloud/OpenQuattCloud.h"
+            cloud_header.parent.mkdir(parents=True)
+            cloud_header.write_text('''
+namespace esphome { namespace openquatt_cloud { struct OpenQuattCloud {
+  bool enabled = false;
+  bool is_enabled() const { return enabled; }
+}; } }
+''')
+            for optional, cloud in product((False, True), repeat=2):
+                with self.subTest(max31865=optional, cloud=cloud):
+                    executable = Path(directory) / f"payload_{optional}_{cloud}"
                     flags = ["-DUSE_OPENQUATT_MAX31865_COUNTERS"] if optional else []
+                    if cloud:
+                        flags.extend(("-DUSE_OPENQUATT_USAGE_TELEMETRY_CLOUD", f"-I{cloud_dir}"))
                     run_process(
                         [*compiler_command(*flags), f"-I{ROOT}", str(cpp), "-o", str(executable)],
                         check=True, timeout=COMPILE_TIMEOUT_SECONDS,
@@ -193,6 +220,9 @@ int main() {
                         self.assertLessEqual(len(line), 2048)
                     for payload in payloads:
                         self.assertEqual(payload["odu_fw"], ["255.254", "255.254"])
+                    self.assertIsNone(payloads[0]["cloud_enabled"])
+                    self.assertIs(payloads[2]["cloud_enabled"], False if cloud else None)
+                    self.assertIs(payloads[3]["cloud_enabled"], True if cloud else None)
                     for key in ("max31865_refin_low_fault_count", "max31865_rtdin_low_fault_count"):
                         if optional:
                             self.assertEqual(payloads[0][key], 7 if "refin" in key else 9)

@@ -40,6 +40,7 @@ const boundaryAllowedEdges = new Set([
   "core/entity-actions.js -> features/firmware-update.js",
   "core/entity-actions.js -> features/house-learning.js",
   "core/entity-actions.js -> features/mqtt-actions.js",
+  "core/entity-actions.js -> features/cloud-actions.js",
   "core/entity-actions.js -> features/odu-eeprom-dump.js",
   "core/entity-actions.js -> features/odu-defrost.js",
   "core/entity-actions.js -> features/odu-runtime-frequency.js",
@@ -57,6 +58,7 @@ const boundaryAllowedEdges = new Set([
   "core/entity-actions.js -> settings/heating.js",
   "core/entity-actions.js -> views/energy.js",
   "core/entity-sync.js -> features/mqtt-actions.js",
+  "core/entity-sync.js -> features/cloud-actions.js",
   "core/entity-sync.js -> features/house-learning.js",
   "core/entity-sync.js -> features/odu-eeprom-dump.js",
   "core/entity-sync.js -> features/odu-defrost.js",
@@ -345,6 +347,8 @@ async function checkWriteActionContracts() {
   const firmwareActions = await source("js/src/features/firmware-actions.js");
   const debugRecording = await source("js/src/features/debug-recording.js");
   const oduRuntimeFrequency = await source("js/src/features/odu-runtime-frequency.js");
+  const oduRequests = await source("js/src/features/odu-requests.js");
+  const browserUtils = await source("js/src/core/browser-utils.js");
   const systemActions = await source("js/src/features/system-actions.js");
   const webServerLogs = await source("js/src/features/webserver-logs.js");
 
@@ -366,9 +370,10 @@ async function checkWriteActionContracts() {
     throw new Error("Mock still references the removed API security token lifecycle");
   }
   assertContains(mqttActions, 'fetch("/mqtt/save"', "MQTT config save");
-  assertContains(mqttActions, 'fetch("/mqtt/input/save"', "MQTT input save");
+  assertContains(mqttActions, 'endpoint: "/mqtt/input/save"', "MQTT input save");
+  assertContains(mqttActions, 'endpoint: "/mqtt/input/retained/save"', "MQTT retained input save");
   assertContains(firmwareActions, 'buildEntityPath(installButtonEntity.domain, installButtonEntity.name, "press")', "Firmware install button endpoint");
-  assertContains(debugRecording, 'body.set("csrf_token", csrfToken)', "Debug recording CSRF protection");
+  assertContains(debugRecording, "createCsrfForm(token, parameters)", "Debug recording CSRF protection");
   assertContains(debugRecording, 'postDebugRecordingDevice("restart")', "Systeemrecorder restart");
   assertContains(debugRecording, 'postDebugRecordingDevice("enabled"', "Systeemrecorder opt-out");
   assertContains(debugRecording, "download-range?last_minutes=", "Systeemrecorder range download");
@@ -377,7 +382,10 @@ async function checkWriteActionContracts() {
   assertContains(entityWriteActions, "export async function commitOpenQuattRegulationPause", "OpenQuatt pause write helper");
   assertContains(entityWriteActions, "export async function commitOpenQuattRegulationResumeNow", "OpenQuatt resume write helper");
   assertContains(oduRuntimeFrequency, "getOduRuntimeFrequencyEndpoint", "ODU runtime native endpoint");
-  assertContains(oduRuntimeFrequency, 'body.set("csrf_token", status.csrfToken)', "ODU runtime CSRF write guard");
+  assertContains(oduRuntimeFrequency, "status.csrfToken, values", "ODU runtime passes its per-HP CSRF token");
+  assertContains(oduRequests, "createCsrfForm(csrfToken, values)", "ODU uses the CSRF form");
+  assertContains(browserUtils, 'form.set("csrf_token", csrfToken)', "Native forms include CSRF token");
+  assertContains(webServerLogs, "createCsrfForm(token)", "Web server log CSRF protection");
   assertContains(webServerLogs, 't("weblog.levelInfo")', "Debug logger safety warning translation");
   assertContains(nl.weblog.levelInfo, "kan DEBUG zoveel logging produceren", "Dutch debug logger safety warning");
   assertContains(en.weblog.levelInfo, "DEBUG can produce so much logging", "English debug logger safety warning");

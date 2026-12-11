@@ -7,3 +7,7 @@ export function isSystemSettingsGroupActive() {
 export function isIntegrationsSettingsGroupActive() {
   return state.appView === "settings" && state.settingsGroup === "integrations";
 }
+
+export function isAccessSettingsGroupActive() {
+  return state.appView === "settings" && state.settingsGroup === "access";
+}

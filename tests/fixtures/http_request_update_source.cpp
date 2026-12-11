@@ -26,7 +26,8 @@ static unsigned task_starts = 0;
 static void (*shared_entry)(void*);
 static void* shared_argument;
 static unsigned notifications = 0;
-static constexpr unsigned pdTRUE = 1, portMAX_DELAY = 0, tskIDLE_PRIORITY = 0;
+static constexpr unsigned pdTRUE = 1, tskIDLE_PRIORITY = 0;
+#define pdMS_TO_TICKS(ms) (ms)
 struct NoNotification {};
 unsigned ulTaskNotifyTake(unsigned clear, unsigned) {
   assert(clear == pdTRUE);
@@ -266,6 +267,8 @@ int main() {
   assert(!tariff_manifest_worker.submit_if_started(+[](void*) {}, nullptr));
   task_create_ok = true;
   const auto before_start = task_starts;
+  // Another client (weather or cloud) started the shared worker: tariffs and manifest checks join it.
+  assert(esphome::openquatt_common::https_worker.start());
   assert(tariff_manifest_worker.start() && tariff_manifest_worker.start());
   assert(task_starts == before_start + 1);
   const auto shared_starts = task_starts;

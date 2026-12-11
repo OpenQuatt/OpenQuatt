@@ -238,6 +238,7 @@ export function createUsageTelemetryPreview(values = {}, options = {}) {
     boiler_assist_enabled: optionalBoolean(values.boilerCvAssistEnabled),
     boiler_connection: boilerConnectionWireValue(values),
     mqtt_inputs_enabled: optionalBoolean(options.mqttEnabled),
+    cloud_enabled: optionalBoolean(options.cloudEnabled),
     trend_ram_enabled: optionalBoolean(values.trendHistoryEnabled),
     trend_flash_enabled: optionalBoolean(values.trendHistoryFlashEnabled),
     decision_log_flash_enabled: optionalBoolean(values.decisionLogHistoryEnabled),
@@ -282,6 +283,28 @@ export async function loadUsageTelemetryPreviewMqttEnabled(request = fetchWithTi
   }
 }
 
+export async function loadUsageTelemetryPreviewCloudEnabled(request = fetchWithTimeout) {
+  try {
+    const payload = await request(
+      "/openquatt/cloud/status",
+      { cache: "no-store" },
+      MQTT_STATUS_TIMEOUT_MS,
+      t("usage.previewCloudTimeout"),
+      async (response) => {
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        return response.json();
+      },
+    );
+    if (payload?.state === "registered" || payload?.state === "unregistering") return true;
+    if (payload?.state === "off") return false;
+    return null;
+  } catch (_error) {
+    return null;
+  }
+}
+
 export function captureUsageTelemetryPreview(surface, options = {}) {
   const values = {};
   USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS.forEach((key) => {
@@ -292,6 +315,7 @@ export function captureUsageTelemetryPreview(surface, options = {}) {
   state.usageTelemetryPreviewPayload = createUsageTelemetryPreview(values, {
     messageId: createUsageTelemetryPreviewMessageId(),
     mqttEnabled: options.mqttEnabled,
+    cloudEnabled: options.cloudEnabled,
   });
   state.usageTelemetryPreviewSurface = surface;
 }

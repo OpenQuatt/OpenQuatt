@@ -13,7 +13,6 @@
 namespace esphome::openquatt_weather {
 
 static const char* const TAG = "openquatt.weather";
-static constexpr uint32_t WEATHER_TASK_STACK_SIZE = 6144;
 static uint64_t monotonic_ms() { return static_cast<uint64_t>(esp_timer_get_time()) / 1000ULL; }
 
 static const char* const CONSENT_PENDING = "consent_persistence_pending";
@@ -142,6 +141,7 @@ void OpenQuattWeather::invalidate_() {
   oq_weather::cancel_queued_work(work_gate_);
   if (++generation_ == 0) generation_ = 1;
   active_ = false;
+  slot_retry_ = false;
   next_fetch_ms_ = monotonic_ms();
   backoff_ms_ = 60000;
   if (storage_) {
@@ -163,7 +163,7 @@ void OpenQuattWeather::set_consent(bool enabled) {
   // verified value so a failed revocation can be retried with another OFF.
   invalidate_();
   publish_text_(status_, CONSENT_PENDING);
-  if (!worker_) worker_attempted_ = false;  // One new attempt per explicit action.
+  if (!worker_ready_) worker_attempted_ = false;  // One new attempt per explicit action.
   request_pending_save_();
   publish_();
 }
@@ -228,11 +228,15 @@ void OpenQuattWeather::update() {
     next_fetch_ms_ = monotonic_ms();
     backoff_ms_ = 60000;
   }
+  request_due_fetch_();
+  publish_();
+}
+
+void OpenQuattWeather::request_due_fetch_() {
   const auto& location = storage_[0].location;
   if (location.kind != oq_weather::LocationKind::EMPTY && clock_->now().is_valid() && network::is_connected() &&
       monotonic_ms() >= next_fetch_ms_)
     request_(location_resolved_ ? Job::FETCH : Job::RESOLVE_LOCATION);
-  publish_();
 }
 
 void OpenQuattWeather::request_pending_save_() {
@@ -246,15 +250,18 @@ void OpenQuattWeather::request_(Job job) {
   const bool saving = job == Job::SAVE_CONSENT || job == Job::SAVE_LOCATION;
   if (saving ? ota_paused_ || (pause_ && pause_->state) : !allowed_()) return;
   if (phase_.load(std::memory_order_acquire) != oq_weather::MailboxPhase::IDLE) return;
-  if (!saving && !https_slot.try_acquire_weather()) return;  // Keep the request due for the next poll.
-  auto& state = storage_[0];
-  if (!worker_ && !worker_attempted_) {
-    worker_attempted_ = true;
-    if (xTaskCreate(worker_entry_, "oq_weather", WEATHER_TASK_STACK_SIZE, this, tskIDLE_PRIORITY + 1, &worker_) !=
-        pdPASS)
-      worker_ = nullptr;
+  if (!saving && !https_slot.try_acquire_weather()) {
+    // Retry on the next loop rather than the next poll: a cloud session that checks in every few
+    // seconds would otherwise take the slot back before every poll.
+    slot_retry_ = true;
+    return;
   }
-  if (!worker_) {
+  auto& state = storage_[0];
+  if (!worker_ready_ && !worker_attempted_) {
+    worker_attempted_ = true;
+    worker_ready_ = openquatt_common::https_worker.attach(this);
+  }
+  if (!worker_ready_) {
     if (!saving) https_slot.release();
     if (job == Job::SAVE_CONSENT) {
       consent_state_ = ConsentState::FAILED;
@@ -279,35 +286,32 @@ void OpenQuattWeather::request_(Job job) {
   cancel_.store(false, std::memory_order_release);
   work_gate_.store(oq_weather::WorkGate::QUEUED, std::memory_order_release);
   phase_.store(oq_weather::MailboxPhase::REQUESTED, std::memory_order_release);
-  xTaskNotifyGive(worker_);
+  openquatt_common::https_worker.wake();
 }
 
-void OpenQuattWeather::worker_entry_(void* argument) {
-  auto* self = static_cast<OpenQuattWeather*>(argument);
-  for (;;) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    if (self->phase_.load(std::memory_order_acquire) != oq_weather::MailboxPhase::REQUESTED) continue;
-    auto& state = self->storage_[0];
-    const uint64_t started = monotonic_ms();
-    if (state.job == Job::SAVE_CONSENT || state.job == Job::SAVE_LOCATION) {
-      // A queued flash job can be cancelled by OTA or a newer action.
-      // After the CAS, finish the transaction and verify its durable bytes.
-      if (!oq_weather::begin_flash_work(self->work_gate_)) {
-        state.error = "save_deferred";
-        state.result_ok = false;
-      } else {
-        state.result_ok = state.job == Job::SAVE_CONSENT ? self->save_consent_() : self->save_location_();
-      }
+// Shared HTTPS worker.
+void OpenQuattWeather::https_worker_service() {
+  if (phase_.load(std::memory_order_acquire) != oq_weather::MailboxPhase::REQUESTED) return;
+  auto& state = storage_[0];
+  const uint64_t started = monotonic_ms();
+  if (state.job == Job::SAVE_CONSENT || state.job == Job::SAVE_LOCATION) {
+    // A queued flash job can be cancelled by OTA or a newer action.
+    // After the CAS, finish the transaction and verify its durable bytes.
+    if (!oq_weather::begin_flash_work(work_gate_)) {
+      state.error = "save_deferred";
+      state.result_ok = false;
     } else {
-      state.result_ok = self->fetch_();
-      // fetch_ has destroyed its TLS/socket on every return path. Release here:
-      // HTTP OTA may be waiting on the main loop, before it can consume READY.
-      https_slot.release();
+      state.result_ok = state.job == Job::SAVE_CONSENT ? save_consent_() : save_location_();
     }
-    state.duration_ms = static_cast<uint32_t>(monotonic_ms() - started);
-    state.stack_free = uxTaskGetStackHighWaterMark(nullptr);
-    self->phase_.store(oq_weather::MailboxPhase::READY, std::memory_order_release);
+  } else {
+    state.result_ok = fetch_();
+    // fetch_ has destroyed its TLS/socket on every return path. Release here:
+    // HTTP OTA may be waiting on the main loop, before it can consume READY.
+    https_slot.release();
   }
+  state.duration_ms = static_cast<uint32_t>(monotonic_ms() - started);
+  state.stack_free = uxTaskGetStackHighWaterMark(nullptr);
+  phase_.store(oq_weather::MailboxPhase::READY, std::memory_order_release);
 }
 
 bool OpenQuattWeather::save_consent_() {
@@ -356,6 +360,10 @@ void OpenQuattWeather::loop() {
   if (ota_paused_ && !was_paused) invalidate_();
   if (phase_.load(std::memory_order_acquire) != oq_weather::MailboxPhase::READY) {
     request_pending_save_();
+    if (slot_retry_) {
+      slot_retry_ = false;
+      request_due_fetch_();
+    }
     return;
   }
   auto& state = storage_[0];
@@ -639,8 +647,9 @@ void OpenQuattWeather::dump_config() {
   ESP_LOGCONFIG(TAG, "Experimental passive forecast; no control outputs");
   ESP_LOGCONFIG(TAG, "  Model: %s, hourly temperatures: %u", oq_weather::kModel,
                 static_cast<unsigned>(oq_weather::kHours));
-  ESP_LOGCONFIG(TAG, "  Strict PSRAM: %u B; internal worker stack: %u B (created on first job)",
-                static_cast<unsigned>(sizeof(Storage)), static_cast<unsigned>(WEATHER_TASK_STACK_SIZE));
+  ESP_LOGCONFIG(TAG, "  Strict PSRAM: %u B; jobs run on the shared HTTPS worker (%u B internal stack)",
+                static_cast<unsigned>(sizeof(Storage)),
+                static_cast<unsigned>(openquatt_common::HttpsWorker::STACK_BYTES));
 }
 
 }  // namespace esphome::openquatt_weather

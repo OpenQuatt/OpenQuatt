@@ -4,8 +4,7 @@ import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
 import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
-import { getBasePath } from "../core/url-path.js";
-import { getInstallationTopology } from "./device-context.js";
+import { fetchOduStatus, getOduEndpoint, getOduHpIndexes } from "./odu-requests.js";
 import { formatNumber, t } from "../i18n/index.js";
 
 const STATUS_REFRESH_INTERVAL_MS = 5000;
@@ -13,8 +12,7 @@ const ACTIVE_POLL_INTERVAL_MS = 1000;
 const REQUEST_TIMEOUT_MS = 8000;
 
 export function getOduEepromDumpEndpoint(hp, action) {
-  const hpIndex = Number(hp) === 2 ? 2 : 1;
-  return `${getBasePath()}/openquatt/odu-eeprom/hp${hpIndex}/${action}`;
+  return getOduEndpoint("odu-eeprom", hp, action);
 }
 
 export function normalizeOduEepromDumpStatus(payload = {}, hp = 1) {
@@ -50,9 +48,7 @@ export function normalizeOduEepromDumpStatus(payload = {}, hp = 1) {
   };
 }
 
-export function getOduEepromDumpHpIndexes() {
-  return getInstallationTopology() === "duo" ? [1, 2] : [1];
-}
+export const getOduEepromDumpHpIndexes = getOduHpIndexes;
 
 export function getOduEepromCrcLabel(status) {
   if (!status?.dumpReady) return "";
@@ -84,19 +80,11 @@ function schedulePoll() {
 }
 
 async function fetchStatus(hp) {
-  const response = await fetchWithTimeout(
-    getOduEepromDumpEndpoint(hp, "status"),
-    { cache: "no-store", headers: { "Cache-Control": "no-store" } },
-    REQUEST_TIMEOUT_MS,
-    t("oduEeprom.statusTimeout", { hp }),
-  );
-  if (response.status === 404) {
-    return normalizeOduEepromDumpStatus({ available: false, unsupported: true, hp }, hp);
-  }
-  if (!response.ok) {
-    throw new Error(`HP${hp} status HTTP ${response.status}`);
-  }
-  return normalizeOduEepromDumpStatus(await response.json(), hp);
+  const payload = await fetchOduStatus(getOduEepromDumpEndpoint(hp, "status"), hp, {
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    timeoutMessage: t("oduEeprom.statusTimeout", { hp }),
+  });
+  return normalizeOduEepromDumpStatus(payload, hp);
 }
 
 export function shouldRefreshOduEepromDumpSurface() {

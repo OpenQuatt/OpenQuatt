@@ -26,7 +26,7 @@ OpenQuatt draait al op ESPHome-firmware. Je hebt alleen de ingebouwde **ESPHome-
 6. Laat Home Assistant de beveiligde verbinding automatisch instellen. Vraagt Home Assistant toch om een API-encryptiesleutel? Ga naar [problemen met koppelen](#problemen-met-koppelen); de sleutel is niet uit de web-app te kopiëren.
 7. Rond de configuratie af zonder een area te selecteren.
 8. Controleer bij het OpenQuatt-apparaat of de entiteiten verschijnen en waarden ontvangen. Wijs daarna eventueel een area toe.
-9. Controleer in de OpenQuatt web-app bij **Instellingen -> Systeem -> Toegang & Beveiliging** dat API-encryptie actief is.
+9. Controleer in de OpenQuatt web-app bij **Instellingen -> Toegang & Cloud -> Toegang & Beveiliging** dat API-encryptie actief is.
 
 ## Problemen met koppelen
 

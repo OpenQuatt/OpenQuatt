@@ -68,6 +68,7 @@ openquatt_usage_telemetry:
   cic_polling_switch: cic_enable
   boiler_assist_switch: oq_boiler_assist_enabled
   mqtt_config: oq_mqtt_config
+  cloud: oq_cloud
   trend_ram_switch: oq_trend_history_enabled_switch
   trend_flash_switch: oq_trend_history_flash_switch
   decision_log_flash_switch: oq_decision_log_flash_switch

@@ -2,8 +2,16 @@
 #include <atomic>
 #include <thread>
 #include <cstdio>
+#include <new>
 #include "components/openquatt_weather/OpenQuattWeather.cpp"
 #include "components/openquatt_weather/OpenQuattWeatherEndpoint.cpp"
+
+namespace weather_fixture {
+// Each harness device stands for a fresh boot: forget the shared HTTPS worker and its clients.
+inline void reset_shared_worker() {
+  new (&esphome::openquatt_common::https_worker) esphome::openquatt_common::HttpsWorker();
+}
+}  // namespace weather_fixture
 
 #define OQ_PH_LEARNING_HOST_TEST 1
 #include "tests/host/oq_ph_daily_source_fixture.h"
@@ -97,10 +105,7 @@ class Device : public openquatt_weather::OpenQuattWeather {
     observe(make_observation(ready, room, heat));
   }
   void finish_job() {
-    try {
-      worker_entry_(this);
-    } catch (const weather_fixture::WorkerParked&) {
-    }
+    https_worker_service();
     loop();
   }
 };
@@ -115,6 +120,7 @@ struct Harness {
   openquatt_web_auth::OpenQuattWebAuth auth;
   explicit Harness(bool psram_failure = false) {
     env = {};
+    weather_fixture::reset_shared_worker();
     env.fail_external_allocation = psram_failure;
     web_server_base::endpoint_server.clear();
     device.set_clock(&clock);

@@ -717,15 +717,6 @@
   background: rgba(66, 32, 14, 0.62);
 }
 
-.oq-settings-access-security-shell {
-  display: grid;
-  gap: 12px;
-}
-
-.oq-settings-access-security-shell .oq-settings-quickstart-status-row {
-  align-items: flex-start;
-}
-
 .oq-settings-api-security-shell {
   display: grid;
   gap: 14px;
@@ -776,4 +767,127 @@
   .oq-settings-mqtt-field:not(.oq-settings-mqtt-field--port) {
     grid-column: auto;
   }
+}
+
+/* Rows straight on the section card, a thin line between them: no cards inside the card. */
+.oq-settings-flat-list {
+  display: grid;
+}
+
+.oq-settings-flat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--oq-helper-line);
+}
+
+.oq-settings-flat-row:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.oq-settings-flat-row:last-child {
+  padding-bottom: 2px;
+}
+
+.oq-settings-flat-row > div:first-child {
+  min-width: 0;
+}
+
+/* OpenQuatt Cloud */
+
+.oq-settings-cloud-copy,
+.oq-settings-cloud-privacy {
+  margin: 0;
+  color: var(--oq-helper-soft);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.oq-settings-flat-list + .oq-settings-cloud-privacy {
+  margin-top: 14px;
+}
+
+.oq-settings-cloud-privacy a {
+  color: var(--oq-helper-accent);
+}
+
+.oq-settings-cloud-note {
+  margin: 8px 0 0;
+  color: var(--oq-helper-soft);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.oq-settings-cloud-note.is-warning {
+  color: var(--oq-helper-ink);
+}
+
+.oq-settings-cloud-note.is-error {
+  color: var(--oq-helper-modal-error);
+  font-weight: 600;
+}
+
+.oq-settings-cloud-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.oq-settings-cloud-confirm {
+  display: grid;
+  gap: 8px;
+  max-width: 320px;
+}
+
+.oq-settings-cloud-confirm p {
+  margin: 0;
+  color: var(--oq-helper-ink);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.oq-settings-flat-row.oq-settings-cloud-pair {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 18px;
+}
+
+/* The QR code stays black on white in both themes so every camera reads it. */
+.oq-settings-cloud-qr {
+  flex: 0 0 auto;
+  width: 168px;
+  padding: 6px;
+  border-radius: var(--oq-helper-radius-md);
+  background: #fff;
+}
+
+.oq-cloud-qr {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.oq-settings-cloud-pair-copy {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 8px;
+}
+
+.oq-settings-cloud-code {
+  margin: 0;
+  color: var(--oq-helper-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.9rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.oq-settings-cloud-countdown {
+  margin: 0;
+  color: var(--oq-helper-soft);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
 }
