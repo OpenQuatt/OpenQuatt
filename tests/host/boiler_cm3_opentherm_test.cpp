@@ -250,12 +250,41 @@ void test_in_target_band_keeps_continuous_heat_but_clears_dose() {
   assert(isnan(control.tick(in).target_c));
 }
 
-void test_preferred_boost_is_capped_for_warm_inlet() {
+void test_continuous_start_waits_for_headroom_and_caps_the_boost() {
   Control control;
   auto in = field_inputs();
+  in.requested_power_w = 5000.0f;
+  in.inlet_c = in.outlet_c = in.supply_c = 44.0f;
+  const auto blocked = control.tick(in);
+  assert(!control.running() && isnan(blocked.target_c));
+  assert(blocked.block_reason == oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM);
+
   in.inlet_c = 37.0f;
   in.outlet_c = 40.0f;
-  assert(control.tick(in).target_c == 53.0f);
+  in.supply_c = NAN;
+  assert(isnan(next_target(control, in)));
+  in.supply_c = 43.0f;
+  assert(next_target(control, in) == 49.0f);
+
+  // The same limits remain in force while the next flame is still unconfirmed.
+  in.ch_applied = in.minimum_on_active = true;
+  in.supply_c = 43.1f;
+  in.now_ms += kTickMs;
+  const auto cut = control.tick(in);
+  assert(!control.running() && isnan(cut.target_c));
+  assert(cut.block_reason == oq_boiler::BLOCK_CM3_OPENTHERM_START_HEADROOM);
+  in.ch_applied = in.minimum_on_active = false;
+  in.supply_c = 41.1f;
+  expect_targets_for(control, in, 35000, false);
+  in.supply_c = 41.0f;
+  expect_targets_for(control, in, 30000, false);
+  assert(next_target(control, in) == 49.0f);
+
+  // A verified, inherited flame is not a new ignition.
+  Control inherited;
+  in.ch_applied = in.flame_on = true;
+  in.inlet_c = in.outlet_c = in.supply_c = 44.0f;
+  assert(inherited.tick(in).target_c > 49.0f);
 }
 
 void test_low_power_dose_waits_for_ignition_headroom() {
@@ -321,9 +350,10 @@ void test_dose_limits_apply_if_demand_drops_before_ignition() {
     auto in = field_inputs();
     in.inlet_c = 37.0f;
     in.outlet_c = 40.0f;
-    in.supply_c = supply_c;
-    assert(control.tick(in).target_c == 53.0f);
+    in.supply_c = 33.1f;
+    assert(control.tick(in).target_c == 49.0f);
     in.ch_applied = true;
+    in.supply_c = supply_c;
     in.requested_power_w = 2500.0f;
     in.now_ms += kTickMs;
     const auto adjusted = control.tick(in);
@@ -378,7 +408,7 @@ void test_aborted_dose_waits_for_more_ignition_headroom() {
   auto continuous = control;
   auto high_load = in;
   high_load.requested_power_w = 4800.0f;
-  assert(next_target(continuous, high_load) > 49.0f);
+  expect_targets_for(continuous, high_load, 60000, false);
 
   auto link_recovered = control;
   link_recovered.withdraw_output();
@@ -666,6 +696,35 @@ void test_failed_ignition_observes_retry_rest() {
   assert(isnan(next_target(control, in)));
 }
 
+void test_failed_start_rest_survives_withdrawal_and_temporary_handover() {
+  for (const bool through_context_exit : {false, true}) {
+    Control control;
+    auto in = field_inputs();
+    assert(isfinite(control.tick(in).target_c));
+    in.ch_applied = true;
+    expect_targets_for(control, in, 150000 - kTickMs, true);
+    in.now_ms += kTickMs;
+    const auto fail = control.tick(in);
+    assert(isnan(fail.target_c) && std::string_view(fail.stop_reason) == "ignition timeout");
+    const auto failed_at_ms = in.now_ms;
+    in.ch_applied = false;
+
+    for (const auto offset_ms : {30000U, 120000U, 359999U}) {
+      in.now_ms = failed_at_ms + offset_ms;
+      if (through_context_exit) {
+        auto decision = kChRequested;
+        float output_c = NAN;
+        apply(control, false, {}, decision, output_c);
+      } else {
+        control.withdraw_output();
+      }
+      assert(!control.running() && isnan(control.tick(in).target_c));
+    }
+    in.now_ms = failed_at_ms + 360000;
+    assert(isfinite(control.tick(in).target_c));  // Original deadline; not extended by the interruptions.
+  }
+}
+
 void test_flow_confirmation_after_flame_loss() {
   struct FlowCase {
     uint32_t firing_ms, flow_loss_ms, flow_recovery_ms, expected_restart_ms;
@@ -708,7 +767,7 @@ int main() {
   test_start_holds_then_ramps_to_the_hydraulic_target();
   test_missing_data_water_margin_and_baseline_permission();
   test_in_target_band_keeps_continuous_heat_but_clears_dose();
-  test_preferred_boost_is_capped_for_warm_inlet();
+  test_continuous_start_waits_for_headroom_and_caps_the_boost();
   test_low_power_dose_waits_for_ignition_headroom();
   test_dose_limits_apply_if_demand_drops_before_ignition();
   test_aborted_dose_waits_for_more_ignition_headroom();
@@ -721,5 +780,6 @@ int main() {
   test_cm3_link_recovery_requires_thermal_feedback();
   test_staggered_cm4_handover_and_force_off();
   test_failed_ignition_observes_retry_rest();
+  test_failed_start_rest_survives_withdrawal_and_temporary_handover();
   test_flow_confirmation_after_flame_loss();
 }

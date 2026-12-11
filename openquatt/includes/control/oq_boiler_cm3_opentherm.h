@@ -45,7 +45,7 @@ class Control {
  public:
   bool running() const { return running_; }
 
-  void withdraw_output();
+  void withdraw_output(bool retain_management = true);
   Decision tick(const Inputs& in);
 
  private:
@@ -66,7 +66,7 @@ class Control {
     running_ = false;
     flame_seen_ = false;
     dose_active_ = false;
-    dose_start_ready_since_ms_.reset();
+    start_headroom_since_ms_.reset();
     dose_entry_since_ms_.reset();
     residual_heat_active_ = account_residual_heat;
     return {true, NAN, block_reason, reason};
@@ -87,7 +87,7 @@ class Control {
   bool running_ = false;
   bool flame_seen_ = false;
   bool dose_active_ = false;
-  bool dose_retry_needs_margin_ = false;
+  bool start_retry_needs_margin_ = false;
   Retry retry_ = Retry::Ready;
   bool waiting_for_setpoint_command_ = false;
   bool residual_heat_active_ = false;
@@ -97,7 +97,7 @@ class Control {
   uint32_t failed_at_ms_ = 0;
   uint32_t setpoint_reduced_at_ms_ = 0;
   uint32_t residual_heat_started_ms_ = 0;
-  std::optional<uint32_t> dose_start_ready_since_ms_;
+  std::optional<uint32_t> start_headroom_since_ms_;
   std::optional<uint32_t> dose_entry_since_ms_;
   float energy_ws_ = 0.0f;
   float setpoint_c_ = NAN;

@@ -53,6 +53,8 @@ Bij `Aanvullende warmtebron` leg je eerst vast of OpenQuatt een warmtebron fysie
 
 Tijdens Quick Start kan een gedetecteerde OpenTherm-ketel automatisch als **OpenTherm (OTB)** worden ingesteld. Na afronden blijft een onverwachte OpenTherm-ketel geblokkeerd totdat je de aansluiting corrigeert. Controleer daarom de getoonde aansluiting voordat je afrondt.
 
+Bij gewone OpenTherm-bijstook in Power House (CM3) geeft OpenQuatt pas een nieuwe ontstekingsopdracht als er genoeg ruimte is onder de maximale watertemperatuur. Dat geldt ook bij een hoge warmtevraag. Een ketel die al brandt, kan binnen de gewone begrenzingen doordraaien. Na een mislukte ontsteking blijft de wachttijd gelden als de verbinding kort wegvalt of de regeling tijdelijk pauzeert.
+
 #### Meeverwarmen tijdens ontdooien
 
 Tijdens een ontdooicyclus levert de buitenunit tijdelijk geen warmte en zakt de aanvoertemperatuur. Met `Meeverwarmen tijdens ontdooien` start OpenQuatt de aanvullende warmtebron zodra een buitenunit ontdooien meldt. Die melding komt meestal enkele minuten voordat de buitenunit werkelijk warmte gaat onttrekken, zodat de warmtebron al brandt als de dip begint.
