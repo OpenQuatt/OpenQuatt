@@ -345,6 +345,7 @@ async function checkWriteActionContracts() {
   const firmwareActions = await source("js/src/features/firmware-actions.js");
   const debugRecording = await source("js/src/features/debug-recording.js");
   const oduRuntimeFrequency = await source("js/src/features/odu-runtime-frequency.js");
+  const oduRequests = await source("js/src/features/odu-requests.js");
   const systemActions = await source("js/src/features/system-actions.js");
   const webServerLogs = await source("js/src/features/webserver-logs.js");
 
@@ -377,7 +378,8 @@ async function checkWriteActionContracts() {
   assertContains(entityWriteActions, "export async function commitOpenQuattRegulationPause", "OpenQuatt pause write helper");
   assertContains(entityWriteActions, "export async function commitOpenQuattRegulationResumeNow", "OpenQuatt resume write helper");
   assertContains(oduRuntimeFrequency, "getOduRuntimeFrequencyEndpoint", "ODU runtime native endpoint");
-  assertContains(oduRuntimeFrequency, 'body.set("csrf_token", status.csrfToken)', "ODU runtime CSRF write guard");
+  assertContains(oduRuntimeFrequency, "status.csrfToken, values", "ODU runtime passes its per-HP CSRF token");
+  assertContains(oduRequests, "new URLSearchParams({ csrf_token: csrfToken })", "ODU forms include CSRF token");
   assertContains(webServerLogs, 't("weblog.levelInfo")', "Debug logger safety warning translation");
   assertContains(nl.weblog.levelInfo, "kan DEBUG zoveel logging produceren", "Dutch debug logger safety warning");
   assertContains(en.weblog.levelInfo, "DEBUG can produce so much logging", "English debug logger safety warning");
