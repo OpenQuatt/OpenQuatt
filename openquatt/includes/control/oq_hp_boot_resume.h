@@ -9,7 +9,7 @@ namespace oq_boot_resume {
 constexpr uint32_t SAFETY_ACQUISITION_MS = 45000U;
 constexpr uint32_t INPUT_ACQUISITION_MS = 120000U;
 constexpr uint32_t OT_RECOVERY_LIMIT_MS = 300000U;
-constexpr uint32_t OT_HANDOVER_SETTLE_MS = 10000U;  // Two 5 s strategy/actuator ticks.
+constexpr uint32_t LIVE_REQUEST_BRIDGE_MS = 10000U;  // After adoption, not a second acquisition deadline.
 constexpr uint32_t TELEMETRY_FRESH_MS = 15000U;
 constexpr uint32_t COMMAND_FRESH_MS = 45000U;  // Existing slow polling: 30 s.
 constexpr uint32_t PROTECTION_HOLD_MS = 180000U;
@@ -70,8 +70,9 @@ class Policy {
     if (phase_ != Phase::ACQUIRING) return false;
     const uint32_t elapsed = now - started_ms_;
     if (elapsed < INPUT_ACQUISITION_MS) return true;
-    return ot_phase_ != OtPhase::NONE && elapsed < OT_RECOVERY_LIMIT_MS &&
-           (ot_phase_ == OtPhase::WAIT || static_cast<uint32_t>(now - ot_recovered_ms_) < OT_HANDOVER_SETTLE_MS);
+    // Once we have held a safely running unit for missing OT, use one boot
+    // deadline. OT can become valid before the strategy publishes its first decision.
+    return ot_phase_ != OtPhase::NONE && elapsed < OT_RECOVERY_LIMIT_MS;
   }
   bool expire(uint32_t now) {
     if (phase_ != Phase::ACQUIRING || pending(now)) return false;
@@ -121,15 +122,12 @@ class Policy {
     if (live_) {
       // A closed window or missing non-OT input is never an OT recovery.
       if ((ot_phase_ != OtPhase::NONE && ot == OtInput::BLOCKED) ||
-          (ot_phase_ == OtPhase::SETTLE && ot == OtInput::MISSING)) {
+          (ot_phase_ == OtPhase::RECOVERED && ot == OtInput::MISSING)) {
         cancel();
         return 0;
       }
       if (safety_ready && ot == OtInput::MISSING) ot_phase_ = OtPhase::WAIT;
-      if (ot_phase_ == OtPhase::WAIT && ot == OtInput::READY) {
-        ot_phase_ = OtPhase::SETTLE;
-        ot_recovered_ms_ = now;
-      }
+      if (ot_phase_ == OtPhase::WAIT && ot == OtInput::READY) ot_phase_ = OtPhase::RECOVERED;
       if (ot != OtInput::READY) return 0;
     }
     if (!safety_ready || !inputs_ready || !allow_resume) return 0;
@@ -141,16 +139,16 @@ class Policy {
     // Live recovery bridges only the cached request/strategy tick; planned
     // handoff retains the existing defrost/oil-return protection tail.
     return phase_ == Phase::RESUMED &&
-           static_cast<uint32_t>(now - resumed_ms_) < (live_ ? OT_HANDOVER_SETTLE_MS : PROTECTION_HOLD_MS);
+           static_cast<uint32_t>(now - resumed_ms_) < (live_ ? LIVE_REQUEST_BRIDGE_MS : PROTECTION_HOLD_MS);
   }
 
  private:
   Phase phase_{Phase::DISABLED};
   bool safety_seen_{false};
   bool live_{false};
-  enum class OtPhase : uint8_t { NONE, WAIT, SETTLE };
+  enum class OtPhase : uint8_t { NONE, WAIT, RECOVERED };
   OtPhase ot_phase_{OtPhase::NONE};
-  uint32_t started_ms_{0}, resumed_ms_{0}, ot_recovered_ms_{0};
+  uint32_t started_ms_{0}, resumed_ms_{0};
   Sample requested_mode_, requested_level_, actual_mode_, frequency_;
 };
 }  // namespace oq_boot_resume

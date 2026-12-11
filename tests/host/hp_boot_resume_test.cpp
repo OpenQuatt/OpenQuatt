@@ -69,7 +69,7 @@ static void live_dip_wait_is_bounded_and_needs_continuous_safety() {
            (recover ? 7 : 0));
     if (recover) {
       assert(boot.protection_hold(300000));  // Briefly drain the pre-adoption request.
-      assert(!boot.protection_hold(299999 + oq_boot_resume::OT_HANDOVER_SETTLE_MS));
+      assert(!boot.protection_hold(299999 + oq_boot_resume::LIVE_REQUEST_BRIDGE_MS));
     } else {
       assert(boot.pending(299999));
       assert(boot.expire(300000));
@@ -101,8 +101,31 @@ static void live_dip_wait_is_bounded_and_needs_continuous_safety() {
   assert(recovered_without_strategy.update(10000, false, true, false, true, OtInput::MISSING) == 0);
   observe_running(recovered_without_strategy, 200000);
   assert(recovered_without_strategy.update(200000, false, true, false, true, OtInput::READY) == 0);
-  assert(recovered_without_strategy.pending(209999));
-  assert(recovered_without_strategy.expire(210000));
+  assert(recovered_without_strategy.pending(210000));
+  assert(recovered_without_strategy.pending(299999));
+  assert(recovered_without_strategy.expire(300000));
+
+  Policy late_dispatch;
+  late_dispatch.begin(true, 0, true);
+  observe_running(late_dispatch, 10000);
+  assert(late_dispatch.update(10000, false, true, false, true, OtInput::MISSING) == 0);
+  for (uint32_t now : {155327U, 160327U, 165327U}) {
+    observe_running(late_dispatch, now);
+    assert(late_dispatch.update(now, false, true, false, true, OtInput::READY) == 0);
+    assert(late_dispatch.pending(now));
+  }
+  observe_running(late_dispatch, 170327);
+  assert(late_dispatch.update(170327, false, true, true, true, OtInput::READY) == 7);
+
+  Policy missing_again;
+  missing_again.begin(true, 0, true);
+  observe_running(missing_again, 10000);
+  assert(missing_again.update(10000, false, true, false, true, OtInput::MISSING) == 0);
+  observe_running(missing_again, 155327);
+  assert(missing_again.update(155327, false, true, false, true, OtInput::READY) == 0);
+  observe_running(missing_again, 160327);
+  assert(missing_again.update(160327, false, true, false, true, OtInput::MISSING) == 0);
+  assert(missing_again.stop_required(160327));
 
   Policy lost_other_input;
   lost_other_input.begin(true, 0, true);
