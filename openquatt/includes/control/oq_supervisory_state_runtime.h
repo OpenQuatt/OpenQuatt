@@ -310,7 +310,10 @@ class Runtime {
       stop_confirmed = stop_confirmed && hp2_incidents.stop_confirmed;
       activity = activity || active(hp2_incidents, oq_sources::hp2);
 #endif
-      const bool all_stopped = idle_observed && stop_confirmed;
+      const bool all_stopped =
+          oq_supervisory_state::boot_pump_can_release(idle_observed, stop_confirmed, power_on_,
+                                                      compressor_postflow_active_ || circulation_hp_active ||
+                                                          circulation_compressor_active || actuator_request_active);
       const auto& flow = oq_sensor_source::runtime();
       const auto sample = flow.postflow_sample(telemetry_now_ms);
       const auto selected = flow.flow_selection();

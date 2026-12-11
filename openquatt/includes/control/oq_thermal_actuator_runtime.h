@@ -94,9 +94,11 @@ class Runtime {
                               (id(oq_strategy_active_code) == 2 || id(oq_strategy_active_code) == 3) &&
                               id(oq_strategy_output_source_code) == id(oq_strategy_active_code) &&
                               static_cast<uint32_t>(config.now_ms - id(oq_strategy_output_updated_ms)) <= 30000U;
-    this->resume_boot_cycle_(true, inputs_ready, config.now_ms);
+    const bool demand_valid = id(oq_strategy_active_code) == 3 || oq_heating_curve_runtime::runtime().demand_valid();
+    const uint32_t strategy_ms = id(oq_strategy_output_updated_ms);
+    this->resume_boot_cycle_(true, inputs_ready, config.now_ms, strategy_ms, demand_valid);
 #if OQ_TOPOLOGY_DUO
-    this->resume_boot_cycle_(false, inputs_ready, config.now_ms);
+    this->resume_boot_cycle_(false, inputs_ready, config.now_ms, strategy_ms, demand_valid);
 #endif
     const float cooling_off_state = id(cooling_minimum_off_time).state;
     int cooling_off_s = !isfinite(cooling_off_state) ? 600 : static_cast<int>(lroundf(cooling_off_state));
@@ -459,10 +461,10 @@ class Runtime {
   }
 
  private:
-  void resume_boot_cycle_(bool hp1, bool inputs_ready, uint32_t now) {
-    const bool demand_valid = id(oq_strategy_active_code) == 3 || oq_heating_curve_runtime::runtime().demand_valid();
+  void resume_boot_cycle_(bool hp1, bool inputs_ready, uint32_t now, uint32_t strategy_ms = 0,
+                          bool demand_valid = false) {
     const int level = oq_boot_resume_runtime::update(hp1, true, inputs_ready, id(oq_strategy_heat_request_active),
-                                                     id(oq_strategy_output_updated_ms), demand_valid);
+                                                     strategy_ms, demand_valid);
     if (level <= 0) return;
     // This is continuation, not a new start or a new quota entry. Start the
     // minimum-runtime clock conservatively now; pre-reboot runtime is unknown.

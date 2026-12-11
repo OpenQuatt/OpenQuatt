@@ -416,15 +416,14 @@ class CompressorPostflowGuard {
     if (power_on && initial_stop_) {
       constexpr uint64_t standby_max_age_ms = 15000U;
       const bool mode_fresh = mode.fresh(now_ms, standby_max_age_ms);
-      initial_stop_ = !moving && !outputs.running_confirmed && !outputs.stop_confirmed &&
-                      !outputs.stop_confirmation_pending && !outputs.stop_unconfirmed &&
+      initial_stop_ = !moving && !outputs.running_confirmed && !outputs.stop_confirmed && !outputs.stop_unconfirmed &&
                       !outputs.confirmed_link_loss_active && outputs.run_state != RunState::START_REQUESTED &&
                       outputs.run_state != RunState::WAIT_MODE && outputs.run_state != RunState::WAIT_COMPRESSOR &&
                       outputs.run_state != RunState::RUNNING && !(mode_fresh && mode.value != 0.0f);
-      // The first standby read can precede stop confirmation without an actual stop to run out.
-      // Keep the existing confirmation and restart gates; only suppress circulation on fresh idle telemetry.
-      if (initial_stop_ && outputs.run_state == RunState::STOPPING && mode_fresh &&
-          frequency.fresh(now_ms, standby_max_age_ms) && frequency.value >= 0.0f && frequency.value <= 0.5f) {
+      // A redundant startup stop request can await confirmation even though
+      // the ODU has only reported standby. It does not create heat to run out.
+      if (initial_stop_ && (outputs.run_state == RunState::STOPPING || outputs.stop_confirmation_pending) &&
+          boot_standby_observed(mode, frequency, now_ms)) {
         return {false, false};
       }
     }
@@ -449,6 +448,12 @@ class CompressorPostflowGuard {
   bool initial_stop_{true};
   bool link_loss_active_{false};
 };
+
+inline bool boot_pump_can_release(bool idle_observed, bool stopped, bool power_on, bool circulation_needed) {
+  // When fresh standby has never needed postflow, expiry of the boot pump
+  // hold must not manufacture a circulation request. Stop gates are separate.
+  return idle_observed && (stopped || (power_on && !circulation_needed));
+}
 
 inline bool standby_requires_postflow(int desired_mode, bool hp_active) {
   return (desired_mode == 0 || desired_mode == 98) && hp_active;

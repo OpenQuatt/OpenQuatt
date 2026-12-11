@@ -594,8 +594,7 @@ void test_power_on_preserves_postflow_evidence_and_safety_waits() {
   mode.observe(0.0f, 10000U, true);
   frequency.observe(0.0f, 10000U, true);
 
-  for (const auto block : {&DerivedOutputs::stop_confirmation_pending, &DerivedOutputs::stop_unconfirmed,
-                           &DerivedOutputs::confirmed_link_loss_active}) {
+  for (const auto block : {&DerivedOutputs::stop_unconfirmed, &DerivedOutputs::confirmed_link_loss_active}) {
     CompressorPostflowGuard guard;
     outputs.*block = true;
     assert(guard.update(outputs, frequency, 10000U, mode, true).required);
@@ -617,6 +616,35 @@ void test_power_on_preserves_postflow_evidence_and_safety_waits() {
   assert(start_guard.update(outputs, frequency, 10000U, mode, true).required);
   outputs.run_state = RunState::STOPPING;
   assert(start_guard.update(outputs, frequency, 10000U, mode, true).required);
+}
+
+void test_cold_standby_does_not_invent_postflow_when_startup_stop_confirmation_is_slow() {
+  using namespace oq_supervisory_state;
+  using namespace oq_incidents;
+  DerivedOutputs outputs;
+  outputs.run_state = RunState::STOPPING;
+  outputs.stop_confirmation_pending = true;
+  oq_sources::RawFloatReceipt mode, frequency;
+  CompressorPostflowGuard actual;
+  BootCirculationGuard boot;
+  assert(boot.update(1000U, false, false, false).preserve_pump);
+
+  // A slow startup still needs current measurements, not merely a pending stop.
+  assert(actual.update(outputs, frequency, 41000U, mode, true).required);
+  assert(!boot_pump_can_release(false, false, true, true));
+  mode.observe(0.0f, 41000U, true);
+  frequency.observe(0.0f, 41000U, true);
+  const bool needed = actual.update(outputs, frequency, 42000U, mode, true).required;
+  assert(!needed && outputs.stop_confirmation_pending && !outputs.stop_confirmed);
+  assert(boot_pump_can_release(true, false, true, needed));
+  const auto release = boot.update(42000U, boot_pump_can_release(true, false, true, needed), false, false, true, true);
+  assert(!release.preserve_pump && !release.require_postflow);
+  assert(!boot_pump_can_release(true, false, false, false));  // Software restart unchanged.
+  assert(!boot_pump_can_release(true, false, true, true));    // Real activity still needs circulation.
+  frequency.observe(30.0f, 43000U, true);
+  assert(actual.update(outputs, frequency, 43000U, mode, true).required);
+  frequency.observe(0.0f, 44000U, true);
+  assert(actual.update(outputs, frequency, 44000U, mode, true).required);
 }
 
 void test_postflow_waits_for_both_fresh_stop_reads_after_watchdog_timeout() {
@@ -769,6 +797,7 @@ int main() {
   test_boot_standby_does_not_mask_activity_or_missing_feedback();
   test_power_on_idle_stop_does_not_require_postflow();
   test_power_on_preserves_postflow_evidence_and_safety_waits();
+  test_cold_standby_does_not_invent_postflow_when_startup_stop_confirmation_is_slow();
   test_postflow_waits_for_both_fresh_stop_reads_after_watchdog_timeout();
   test_postflow_releases_an_offline_unit_without_clearing_incident_stop();
   test_postflow_link_recovery_requires_new_motion_to_extend_hold();
