@@ -1,12 +1,12 @@
 #include "OpenQuattOduRuntimeFrequency.h"
 
-#include <algorithm>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <utility>
 
+#include "OpenQuattChunkedJsonWriter.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/core/log.h"
 
@@ -43,70 +43,6 @@ bool passes_same_origin(AsyncWebServerRequest* request) {
   return !referer.has_value() || header_matches_host(referer.value(), host.value());
 }
 
-class ChunkedJsonWriter {
- public:
-  explicit ChunkedJsonWriter(httpd_req_t* req) : req_(req) {}
-
-  bool write_char(char value) { return this->write_bytes_(&value, 1U); }
-  bool write_literal(const char* value) { return value == nullptr || this->write_bytes_(value, std::strlen(value)); }
-  bool write_uint(uint32_t value) {
-    char buffer[16];
-    const int written = std::snprintf(buffer, sizeof(buffer), "%u", static_cast<unsigned>(value));
-    return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
-  }
-  bool write_bool(bool value) { return this->write_literal(value ? "true" : "false"); }
-  bool write_string(const char* value) {
-    if (!this->write_char('"')) return false;
-    if (value != nullptr) {
-      for (const unsigned char* cursor = reinterpret_cast<const unsigned char*>(value); *cursor != '\0'; ++cursor) {
-        if (*cursor == '"' || *cursor == '\\') {
-          if (!this->write_char('\\') || !this->write_char(static_cast<char>(*cursor))) return false;
-        } else if (*cursor == '\n') {
-          if (!this->write_literal("\\n")) return false;
-        } else if (*cursor >= 0x20U && !this->write_char(static_cast<char>(*cursor))) {
-          return false;
-        }
-      }
-    }
-    return this->write_char('"');
-  }
-  bool finish() {
-    const bool flushed = this->flush_();
-    if (!this->failed_) httpd_resp_send_chunk(this->req_, nullptr, 0);
-    return flushed;
-  }
-
- private:
-  static constexpr size_t BUFFER_SIZE = 256U;
-  bool write_bytes_(const char* data, size_t length) {
-    while (!this->failed_ && length > 0U) {
-      if (this->used_ == BUFFER_SIZE && !this->flush_()) return false;
-      const size_t count = std::min(BUFFER_SIZE - this->used_, length);
-      std::memcpy(this->buffer_.data() + this->used_, data, count);
-      this->used_ += count;
-      data += count;
-      length -= count;
-    }
-    return !this->failed_;
-  }
-  bool flush_() {
-    if (this->failed_) return false;
-    if (this->used_ == 0U) return true;
-    if (httpd_resp_send_chunk(this->req_, this->buffer_.data(), static_cast<ssize_t>(this->used_)) != ESP_OK) {
-      this->failed_ = true;
-      this->used_ = 0U;
-      return false;
-    }
-    this->used_ = 0U;
-    return true;
-  }
-
-  httpd_req_t* req_;
-  std::array<char, BUFFER_SIZE> buffer_{};
-  size_t used_{0U};
-  bool failed_{false};
-};
-
 bool parse_frequency_values(const std::string& raw, oq_odu_runtime_frequency::FrequencyValues& values, size_t& count) {
   count = 0U;
   if (raw.empty()) return false;
@@ -130,8 +66,8 @@ bool parse_frequency_values(const std::string& raw, oq_odu_runtime_frequency::Fr
   return start == raw.size();
 }
 
-bool write_frequency_values(ChunkedJsonWriter& writer, const oq_odu_runtime_frequency::FrequencyValues& values,
-                            size_t count) {
+bool write_frequency_values(openquatt_common::ChunkedJsonWriter<256>& writer,
+                            const oq_odu_runtime_frequency::FrequencyValues& values, size_t count) {
   if (!writer.write_char('[')) return false;
   for (size_t index = 0U; index < count; ++index) {
     if ((index > 0U && !writer.write_char(',')) || !writer.write_uint(values[index])) return false;
@@ -835,7 +771,7 @@ void OpenQuattOduRuntimeFrequency::write_status(httpd_req_t* req) const {
   status[sizeof(status) - 1U] = '\0';
 
   const size_t level_count = oq_odu_runtime_frequency::normalized_level_count(extended_layout);
-  ChunkedJsonWriter writer(req);
+  openquatt_common::ChunkedJsonWriter writer(req);
   writer.write_literal(R"({"ok":true,"available":)");
   writer.write_bool(this->available_.load(std::memory_order_acquire));
   writer.write_literal(R"(,"hp":)");
@@ -853,9 +789,9 @@ void OpenQuattOduRuntimeFrequency::write_status(httpd_req_t* req) const {
   writer.write_literal(R"(,"level_count":)");
   writer.write_uint(level_count);
   writer.write_literal(R"(,"status":)");
-  writer.write_string(status);
+  writer.write_string(status, openquatt_common::JsonStringEscape::ESCAPE_NEWLINE);
   writer.write_literal(R"(,"csrf_token":)");
-  writer.write_string(this->get_csrf_token().c_str());
+  writer.write_string(this->get_csrf_token().c_str(), openquatt_common::JsonStringEscape::ESCAPE_NEWLINE);
   writer.write_literal(R"(,"cooling":)");
   write_frequency_values(writer, tables.cooling, loaded ? level_count : 0U);
   writer.write_literal(R"(,"heating":)");

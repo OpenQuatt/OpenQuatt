@@ -87,8 +87,8 @@ class DebugRecorderDefaultSchemaContractTest(unittest.TestCase):
     def test_export_duration_describes_window_not_runtime(self) -> None:
         # Ook bij Alles (export_start_index == 0) is duration_s het venster.
         self.assertIn("window_duration_s", RECORDER_SOURCE)
-        self.assertIn('writer.write_uint32(export_duration_s)', RECORDER_SOURCE)
-        self.assertNotIn('writer.write_uint32(snapshot.duration_s)', RECORDER_SOURCE)
+        self.assertIn('writer.write_uint(export_duration_s)', RECORDER_SOURCE)
+        self.assertNotIn('writer.write_uint(snapshot.duration_s)', RECORDER_SOURCE)
 
     def test_partial_event_count_skips_window_initial(self) -> None:
         self.assertIn("if (index > 0) snapshot->event_count += sample_event_count_(sample);", RECORDER_SOURCE)

@@ -1,5 +1,6 @@
 #include "OpenQuattOduEepromDump.h"
 
+#include "OpenQuattChunkedJsonWriter.h"
 #include "OpenQuattHttpStatus.h"
 #include <algorithm>
 #include <cstdio>
@@ -23,118 +24,6 @@ bool url_path_matches(const char* url, const char* path) {
   const size_t path_length = std::strlen(path);
   return std::strncmp(url, path, path_length) == 0 && (url[path_length] == '\0' || url[path_length] == '?');
 }
-
-class ChunkedJsonWriter {
- public:
-  explicit ChunkedJsonWriter(httpd_req_t* req) : req_(req) {}
-
-  bool write_char(char value) { return this->write_bytes_(&value, 1U); }
-
-  bool write_literal(const char* value) { return value == nullptr || this->write_bytes_(value, std::strlen(value)); }
-
-  bool write_string(const char* value) {
-    if (!this->write_char('"')) {
-      return false;
-    }
-    if (value != nullptr) {
-      for (const unsigned char* cursor = reinterpret_cast<const unsigned char*>(value); *cursor != '\0'; ++cursor) {
-        switch (*cursor) {
-          case '\\':
-            if (!this->write_literal("\\\\")) return false;
-            break;
-          case '"':
-            if (!this->write_literal("\\\"")) return false;
-            break;
-          case '\n':
-            if (!this->write_literal("\\n")) return false;
-            break;
-          case '\r':
-            if (!this->write_literal("\\r")) return false;
-            break;
-          case '\t':
-            if (!this->write_literal("\\t")) return false;
-            break;
-          default:
-            if (*cursor < 0x20U) {
-              char escaped[7];
-              const int written = std::snprintf(escaped, sizeof(escaped), "\\u%04X", *cursor);
-              if (written <= 0 || !this->write_bytes_(escaped, static_cast<size_t>(written))) return false;
-            } else if (!this->write_char(static_cast<char>(*cursor))) {
-              return false;
-            }
-            break;
-        }
-      }
-    }
-    return this->write_char('"');
-  }
-
-  bool write_bool(bool value) { return this->write_literal(value ? "true" : "false"); }
-
-  bool write_uint(uint32_t value) {
-    char buffer[16];
-    const int written = std::snprintf(buffer, sizeof(buffer), "%u", static_cast<unsigned>(value));
-    return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
-  }
-
-  bool write_uint64(uint64_t value) {
-    char buffer[24];
-    const int written = std::snprintf(buffer, sizeof(buffer), "%llu", static_cast<unsigned long long>(value));
-    return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
-  }
-
-  bool write_hex16(uint16_t value) {
-    char buffer[7];
-    const int written = std::snprintf(buffer, sizeof(buffer), "0x%04X", static_cast<unsigned>(value));
-    return written > 0 && this->write_string(buffer);
-  }
-
-  bool finish() {
-    const bool flushed = this->flush_();
-    if (!this->failed_) httpd_resp_send_chunk(this->req_, nullptr, 0);
-    return flushed;
-  }
-
- private:
-  static constexpr size_t BUFFER_SIZE = 512;
-
-  bool write_bytes_(const char* data, size_t length) {
-    if (this->failed_) return false;
-
-    size_t remaining = length;
-    const char* cursor = data;
-    while (remaining > 0U) {
-      if (this->used_ == BUFFER_SIZE && !this->flush_()) {
-        return false;
-      }
-      const size_t count = std::min(BUFFER_SIZE - this->used_, remaining);
-      std::memcpy(this->buffer_.data() + this->used_, cursor, count);
-      this->used_ += count;
-      cursor += count;
-      remaining -= count;
-    }
-    return true;
-  }
-
-  bool flush_() {
-    if (this->failed_) return false;
-    if (this->used_ == 0U) {
-      return true;
-    }
-    if (httpd_resp_send_chunk(this->req_, this->buffer_.data(), static_cast<ssize_t>(this->used_)) != ESP_OK) {
-      this->used_ = 0U;
-      this->failed_ = true;
-      return false;
-    }
-    this->used_ = 0U;
-    return true;
-  }
-
-  httpd_req_t* req_;
-  std::array<char, BUFFER_SIZE> buffer_{};
-  size_t used_{0};
-  bool failed_{false};
-};
 
 class OpenQuattOduEepromDumpRequestHandler : public AsyncWebHandler {
  public:
@@ -221,7 +110,7 @@ class OpenQuattOduEepromDumpRequestHandler : public AsyncWebHandler {
 };
 
 template <size_t Count>
-bool write_word_array(ChunkedJsonWriter& writer, const std::array<uint16_t, Count>& values) {
+bool write_word_array(openquatt_common::ChunkedJsonWriter<512>& writer, const std::array<uint16_t, Count>& values) {
   if (!writer.write_char('[')) return false;
   for (size_t index = 0; index < Count; ++index) {
     if ((index > 0U && !writer.write_char(',')) || !writer.write_uint(values[index])) return false;
@@ -740,7 +629,7 @@ void OpenQuattOduEepromDump::write_status(httpd_req_t* req) const {
   std::snprintf(pcb_label, sizeof(pcb_label), "V%03u_T%02u", static_cast<unsigned>((pcb_program >> 8U) & 0xFFU),
                 static_cast<unsigned>(pcb_program & 0xFFU));
 
-  ChunkedJsonWriter writer(req);
+  openquatt_common::ChunkedJsonWriter<512> writer(req);
   writer.write_literal(R"({"ok":true,"available":)");
   writer.write_bool(this->available_.load(std::memory_order_acquire));
   writer.write_literal(R"(,"hp":)");
@@ -754,7 +643,7 @@ void OpenQuattOduEepromDump::write_status(httpd_req_t* req) const {
   writer.write_literal(R"(,"job_id":)");
   writer.write_uint(this->job_id_.load(std::memory_order_acquire));
   writer.write_literal(R"(,"phase":)");
-  writer.write_string(phase);
+  writer.write_string(phase, openquatt_common::JsonStringEscape::FULL);
   writer.write_literal(R"(,"progress_percent":)");
   writer.write_uint(this->progress_.load(std::memory_order_acquire));
   writer.write_literal(R"(,"registers_read":)");
@@ -762,7 +651,7 @@ void OpenQuattOduEepromDump::write_status(httpd_req_t* req) const {
   writer.write_literal(R"(,"register_count":512,"warning_flags":)");
   writer.write_uint(this->warning_flags_.load(std::memory_order_acquire));
   writer.write_literal(R"(,"error":)");
-  writer.write_string(error);
+  writer.write_string(error, openquatt_common::JsonStringEscape::FULL);
   writer.write_literal(R"(,"crc":{"calculated":)");
   writer.write_hex16(this->calculated_crc_.load(std::memory_order_acquire));
   writer.write_literal(R"(,"stored":)");
@@ -774,13 +663,13 @@ void OpenQuattOduEepromDump::write_status(httpd_req_t* req) const {
   writer.write_literal(R"(},"identity":{"extended_supported":)");
   writer.write_bool(this->extended_supported_.load(std::memory_order_acquire));
   writer.write_literal(R"(,"model":)");
-  writer.write_string(model);
+  writer.write_string(model, openquatt_common::JsonStringEscape::FULL);
   writer.write_literal(R"(,"core_available":)");
   writer.write_bool(core_available);
   writer.write_literal(R"(,"pcb_program_raw":)");
   writer.write_uint(pcb_program);
   writer.write_literal(R"(,"pcb_program":)");
-  writer.write_string(core_available ? pcb_label : "");
+  writer.write_string(core_available ? pcb_label : "", openquatt_common::JsonStringEscape::FULL);
   writer.write_literal(R"(,"eeprom_program_raw":)");
   writer.write_uint(core_available ? core_words[9] : 0U);
   writer.write_literal("}}");
@@ -819,7 +708,7 @@ void OpenQuattOduEepromDump::write_download(httpd_req_t* req) const {
                 static_cast<unsigned>(official_firmware & 0xFFU));
   const uint8_t warning_flags = this->warning_flags_.load(std::memory_order_acquire);
 
-  ChunkedJsonWriter writer(req);
+  openquatt_common::ChunkedJsonWriter<512> writer(req);
   writer.write_literal(R"({"format":"openquatt-odu-eeprom-v1","schema_version":1,"captured_at_epoch":)");
   writer.write_uint64(this->captured_at_epoch_);
   writer.write_literal(R"(,"source":{"device":"OpenQuatt","hp":)");
@@ -836,7 +725,7 @@ void OpenQuattOduEepromDump::write_download(httpd_req_t* req) const {
   bool first_warning = true;
   auto write_warning = [&](const char* value) {
     if (!first_warning) writer.write_char(',');
-    writer.write_string(value);
+    writer.write_string(value, openquatt_common::JsonStringEscape::FULL);
     first_warning = false;
   };
   if ((warning_flags & WARNING_EXTENDED_UNAVAILABLE) != 0U) write_warning("extended_metadata_unavailable");
@@ -861,7 +750,7 @@ void OpenQuattOduEepromDump::write_download(httpd_req_t* req) const {
   writer.write_literal(R"(,"sub":)");
   writer.write_uint(pcb_program & 0xFFU);
   writer.write_literal(R"(,"label":)");
-  writer.write_string(pcb_label);
+  writer.write_string(pcb_label, openquatt_common::JsonStringEscape::FULL);
   writer.write_literal(R"(},"eeprom_program":{"raw":)");
   writer.write_uint(this->core_[9]);
   writer.write_literal(R"(,"hex":)");
@@ -881,17 +770,17 @@ void OpenQuattOduEepromDump::write_download(httpd_req_t* req) const {
   writer.write_literal(R"(,"official_firmware":{"raw":)");
   writer.write_uint(official_firmware);
   writer.write_literal(R"(,"label":)");
-  writer.write_string(official_label);
+  writer.write_string(official_label, openquatt_common::JsonStringEscape::FULL);
   writer.write_literal(R"(},"beta_version":)");
   writer.write_uint(this->extended_[4]);
   writer.write_literal(R"(,"extended_eeprom_version":)");
   writer.write_uint(this->extended_[5]);
   writer.write_literal(R"(,"model":)");
-  writer.write_string(model);
+  writer.write_string(model, openquatt_common::JsonStringEscape::FULL);
   writer.write_literal(R"(,"customer_model":)");
-  writer.write_string(customer_model);
+  writer.write_string(customer_model, openquatt_common::JsonStringEscape::FULL);
   writer.write_literal(R"(,"serial":)");
-  writer.write_string(serial);
+  writer.write_string(serial, openquatt_common::JsonStringEscape::FULL);
   writer.write_literal(R"(,"raw_blocks":{"core":{"modbus_start":2114,"values":)");
   write_word_array(writer, this->core_);
   writer.write_literal(R"(},"extended":{"modbus_start":11004,"values":)");

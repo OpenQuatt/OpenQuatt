@@ -1,12 +1,12 @@
 #include "OpenQuattOduSettings.h"
 
-#include <algorithm>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <utility>
 
+#include "OpenQuattChunkedJsonWriter.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -55,68 +55,6 @@ bool parse_integer(const std::string& raw, T& value) {
   value = static_cast<T>(parsed_value);
   return static_cast<int>(value) == parsed_value;
 }
-
-class ChunkedJsonWriter {
- public:
-  explicit ChunkedJsonWriter(httpd_req_t* req) : req_(req) {}
-
-  bool write_char(char value) { return this->write_bytes_(&value, 1U); }
-  bool write_literal(const char* value) { return value == nullptr || this->write_bytes_(value, std::strlen(value)); }
-  bool write_int(int32_t value) {
-    char buffer[16];
-    const int written = std::snprintf(buffer, sizeof(buffer), "%ld", static_cast<long>(value));
-    return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
-  }
-  bool write_bool(bool value) { return this->write_literal(value ? "true" : "false"); }
-  bool write_string(const char* value) {
-    if (!this->write_char('"')) return false;
-    if (value != nullptr) {
-      for (const unsigned char* cursor = reinterpret_cast<const unsigned char*>(value); *cursor != '\0'; ++cursor) {
-        if (*cursor == '"' || *cursor == '\\') {
-          if (!this->write_char('\\') || !this->write_char(static_cast<char>(*cursor))) return false;
-        } else if (*cursor >= 0x20U && !this->write_char(static_cast<char>(*cursor))) {
-          return false;
-        }
-      }
-    }
-    return this->write_char('"');
-  }
-  bool finish() {
-    const bool flushed = this->flush_();
-    if (!this->failed_) httpd_resp_send_chunk(this->req_, nullptr, 0);
-    return flushed;
-  }
-
- private:
-  static constexpr size_t BUFFER_SIZE = 256U;
-  bool write_bytes_(const char* data, size_t length) {
-    while (!this->failed_ && length > 0U) {
-      if (this->used_ == BUFFER_SIZE && !this->flush_()) return false;
-      const size_t count = std::min(BUFFER_SIZE - this->used_, length);
-      std::memcpy(this->buffer_.data() + this->used_, data, count);
-      this->used_ += count;
-      data += count;
-      length -= count;
-    }
-    return !this->failed_;
-  }
-  bool flush_() {
-    if (this->failed_) return false;
-    if (this->used_ == 0U) return true;
-    if (httpd_resp_send_chunk(this->req_, this->buffer_.data(), static_cast<ssize_t>(this->used_)) != ESP_OK) {
-      this->failed_ = true;
-      this->used_ = 0U;
-      return false;
-    }
-    this->used_ = 0U;
-    return true;
-  }
-
-  httpd_req_t* req_;
-  std::array<char, BUFFER_SIZE> buffer_{};
-  size_t used_{0U};
-  bool failed_{false};
-};
 
 const char* request_error(OpenQuattOduSettings::RequestResult result) {
   switch (result) {
@@ -716,7 +654,7 @@ void OpenQuattOduSettings::write_status(httpd_req_t* req) const {
   std::memcpy(status, this->status_, sizeof(status));
   portEXIT_CRITICAL(&this->state_mux_);
 
-  ChunkedJsonWriter writer(req);
+  openquatt_common::ChunkedJsonWriter writer(req);
   writer.write_literal("{\"available\":");
   writer.write_bool(this->available_.load(std::memory_order_acquire) && this->online_.load(std::memory_order_acquire));
   writer.write_literal(",\"hp\":");
@@ -740,9 +678,9 @@ void OpenQuattOduSettings::write_status(httpd_req_t* req) const {
   writer.write_literal(",\"control_board_item\":");
   writer.write_int(control_board_item);
   writer.write_literal(",\"status\":");
-  writer.write_string(status);
+  writer.write_string(status, openquatt_common::JsonStringEscape::OMIT_CONTROLS);
   writer.write_literal(",\"csrf_token\":");
-  writer.write_string(this->get_csrf_token().c_str());
+  writer.write_string(this->get_csrf_token().c_str(), openquatt_common::JsonStringEscape::OMIT_CONTROLS);
   const auto write_settings = [&writer](const oq_odu::BottomPlateSettings& settings) {
     writer.write_literal("{\"mode\":");
     writer.write_int(settings.mode);

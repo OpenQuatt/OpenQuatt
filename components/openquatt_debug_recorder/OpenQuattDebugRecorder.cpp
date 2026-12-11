@@ -1,6 +1,7 @@
 #include "OpenQuattDebugRecorder.h"
 #include "debug_configuration_json.h"
 
+#include "OpenQuattChunkedJsonWriter.h"
 #include "OpenQuattHttpStatus.h"
 #include <algorithm>
 #include <array>
@@ -183,124 +184,6 @@ class ExportWorkBudget {
  private:
   static constexpr uint32_t MAX_WORK_MS = 5;
   uint32_t last_pause_ms_{millis()};
-};
-
-class ChunkedJsonWriter {
- public:
-  explicit ChunkedJsonWriter(httpd_req_t* req, ExportWorkBudget* work_budget = nullptr)
-      : req_(req), work_budget_(work_budget) {
-    this->buffer_.allocate_external(BUFFER_SIZE);
-  }
-
-  bool ready() const { return static_cast<bool>(this->buffer_); }
-  bool write_char(char c) { return this->write_bytes_(&c, 1); }
-
-  bool write_literal(const char* text) { return text == nullptr || this->write_bytes_(text, std::strlen(text)); }
-
-  bool write_json_string(const char* value, size_t length) {
-    if (!this->write_char('"')) {
-      return false;
-    }
-    for (size_t index = 0; index < length; ++index) {
-      const unsigned char c = static_cast<unsigned char>(value[index]);
-      switch (c) {
-        case '\\':
-          if (!this->write_literal("\\\\")) return false;
-          break;
-        case '"':
-          if (!this->write_literal("\\\"")) return false;
-          break;
-        case '\b':
-          if (!this->write_literal("\\b")) return false;
-          break;
-        case '\f':
-          if (!this->write_literal("\\f")) return false;
-          break;
-        case '\n':
-          if (!this->write_literal("\\n")) return false;
-          break;
-        case '\r':
-          if (!this->write_literal("\\r")) return false;
-          break;
-        case '\t':
-          if (!this->write_literal("\\t")) return false;
-          break;
-        default:
-          if (c < 0x20) {
-            char buffer[7];
-            const int written = std::snprintf(buffer, sizeof(buffer), "\\u%04X", c);
-            if (written < 0 || !this->write_bytes_(buffer, static_cast<size_t>(written))) return false;
-          } else if (!this->write_char(static_cast<char>(c))) {
-            return false;
-          }
-          break;
-      }
-    }
-    return this->write_char('"');
-  }
-
-  bool write_uint32(uint32_t value) {
-    char buffer[16];
-    const int written = std::snprintf(buffer, sizeof(buffer), "%u", static_cast<unsigned>(value));
-    return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
-  }
-
-  bool write_uint64(uint64_t value) {
-    char buffer[24];
-    const int written = std::snprintf(buffer, sizeof(buffer), "%llu", static_cast<unsigned long long>(value));
-    return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
-  }
-
-  bool write_float(float value) {
-    if (!std::isfinite(value)) {
-      return this->write_literal("null");
-    }
-    char buffer[24];
-    const int written = std::snprintf(buffer, sizeof(buffer), "%.7g", static_cast<double>(value));
-    return written > 0 && this->write_bytes_(buffer, static_cast<size_t>(written));
-  }
-
-  bool write_bool(bool value) { return this->write_literal(value ? "true" : "false"); }
-
-  bool flush() {
-    if (this->used_ == 0) {
-      return true;
-    }
-    if (!this->buffer_ ||
-        httpd_resp_send_chunk(this->req_, this->buffer_.data(), static_cast<ssize_t>(this->used_)) != ESP_OK) {
-      return false;
-    }
-    this->used_ = 0;
-    return true;
-  }
-
- private:
-  static constexpr size_t BUFFER_SIZE = 512;
-
-  bool write_bytes_(const char* data, size_t length) {
-    if (!this->buffer_) {
-      return false;
-    }
-    size_t remaining = length;
-    const char* cursor = data;
-    while (remaining > 0) {
-      if (this->work_budget_ != nullptr) this->work_budget_->pause_if_needed();
-      if (this->used_ == BUFFER_SIZE && !this->flush()) {
-        return false;
-      }
-      const size_t to_copy = std::min(BUFFER_SIZE - this->used_, remaining);
-      std::memcpy(this->buffer_.data() + this->used_, cursor, to_copy);
-      this->used_ += to_copy;
-      cursor += to_copy;
-      remaining -= to_copy;
-    }
-    return true;
-  }
-
-  httpd_req_t* req_;
-  ExportWorkBudget* work_budget_;
-  PsramBuffer<char> buffer_{};
-  size_t used_{0};
 };
 
 class OpenQuattDebugRecorderRequestHandler : public AsyncWebHandler {
@@ -1802,8 +1685,8 @@ void OpenQuattDebugRecorder::write_status(httpd_req_t* req) const {
   status.string_count = this->string_count_;
   this->unlock_state_();
 
-  ChunkedJsonWriter writer(req);
-  if (!writer.ready()) {
+  openquatt_common::ChunkedJsonWriter<512, PsramBuffer<char>> writer(req);
+  if (!writer.allocate_external_buffer()) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_sendstr(req, R"({"ok":false,"available":false,"error":"response_buffer_unavailable"})");
@@ -1824,37 +1707,37 @@ void OpenQuattDebugRecorder::write_status(httpd_req_t* req) const {
       writer.write_literal(R"(","rolling":)") && writer.write_bool(true) &&
       writer.write_literal(R"(,"recording_id":)") && writer.write_uint64(status.recording_id) &&
       writer.write_literal(R"(,"storage":")") && writer.write_literal(status.available ? "psram" : "unavailable") &&
-      writer.write_literal(R"(","interval_s":)") && writer.write_uint32(SAMPLE_INTERVAL_MS / 1000U) &&
-      writer.write_literal(R"(,"elapsed_s":)") && writer.write_uint32(status.elapsed_s) &&
-      writer.write_literal(R"(,"retained_duration_s":)") && writer.write_uint32(status.retained_duration_s) &&
-      writer.write_literal(R"(,"retention_capacity_s":)") && writer.write_uint32(status.retention_capacity_s) &&
-      writer.write_literal(R"(,"sample_count":)") && writer.write_uint32(static_cast<uint32_t>(status.count)) &&
+      writer.write_literal(R"(","interval_s":)") && writer.write_uint(SAMPLE_INTERVAL_MS / 1000U) &&
+      writer.write_literal(R"(,"elapsed_s":)") && writer.write_uint(status.elapsed_s) &&
+      writer.write_literal(R"(,"retained_duration_s":)") && writer.write_uint(status.retained_duration_s) &&
+      writer.write_literal(R"(,"retention_capacity_s":)") && writer.write_uint(status.retention_capacity_s) &&
+      writer.write_literal(R"(,"sample_count":)") && writer.write_uint(static_cast<uint32_t>(status.count)) &&
       writer.write_literal(R"(,"sample_capacity":)") &&
-      writer.write_uint32(static_cast<uint32_t>(status.sample_capacity)) &&
+      writer.write_uint(static_cast<uint32_t>(status.sample_capacity)) &&
       writer.write_literal(R"(,"sample_row_bytes":)") &&
-      writer.write_uint32(static_cast<uint32_t>(status.sample_stride)) && writer.write_literal(R"(,"field_count":)") &&
-      writer.write_uint32(static_cast<uint32_t>(status.field_count)) &&
+      writer.write_uint(static_cast<uint32_t>(status.sample_stride)) && writer.write_literal(R"(,"field_count":)") &&
+      writer.write_uint(static_cast<uint32_t>(status.field_count)) &&
       writer.write_literal(R"(,"entity_field_count":)") &&
-      writer.write_uint32(static_cast<uint32_t>(
+      writer.write_uint(static_cast<uint32_t>(
           status.field_count > SYSTEM_FIELD_COUNT ? status.field_count - SYSTEM_FIELD_COUNT : 0)) &&
       writer.write_literal(R"(,"missing_field_count":)") &&
-      writer.write_uint32(static_cast<uint32_t>(status.missing_field_count)) &&
+      writer.write_uint(static_cast<uint32_t>(status.missing_field_count)) &&
       writer.write_literal(R"(,"configuration_pending":)") && writer.write_bool(status.configuration_pending) &&
       writer.write_literal(R"(,"pending_entity_field_count":)") &&
-      writer.write_uint32(static_cast<uint32_t>(
+      writer.write_uint(static_cast<uint32_t>(
           status.pending_field_count > SYSTEM_FIELD_COUNT ? status.pending_field_count - SYSTEM_FIELD_COUNT : 0)) &&
       writer.write_literal(R"(,"pending_requested_field_count":)") &&
-      writer.write_uint32(static_cast<uint32_t>(status.pending_requested_field_count)) &&
+      writer.write_uint(static_cast<uint32_t>(status.pending_requested_field_count)) &&
       writer.write_literal(R"(,"pending_missing_field_count":)") &&
-      writer.write_uint32(static_cast<uint32_t>(status.pending_missing_field_count)) &&
-      writer.write_literal(R"(,"string_count":)") && writer.write_uint32(static_cast<uint32_t>(status.string_count)) &&
+      writer.write_uint(static_cast<uint32_t>(status.pending_missing_field_count)) &&
+      writer.write_literal(R"(,"string_count":)") && writer.write_uint(static_cast<uint32_t>(status.string_count)) &&
       writer.write_literal(R"(,"string_overflow":)") && writer.write_bool(status.string_overflow) &&
       writer.write_literal(R"(,"configuration_snapshot_overflow":)") &&
       writer.write_bool(status.configuration_snapshot_overflow) && writer.write_literal(R"(,"event_count":)") &&
-      writer.write_uint32(status.event_count) && writer.write_literal(R"(,"buffer_size":)") &&
-      writer.write_uint32(static_cast<uint32_t>(BUFFER_BYTES)) && writer.write_literal(R"(,"storage_size":)") &&
-      writer.write_uint32(static_cast<uint32_t>(persistent_storage_bytes)) &&
-      writer.write_literal(R"(,"estimated_size":)") && writer.write_uint32(status.estimated_size) &&
+      writer.write_uint(status.event_count) && writer.write_literal(R"(,"buffer_size":)") &&
+      writer.write_uint(static_cast<uint32_t>(BUFFER_BYTES)) && writer.write_literal(R"(,"storage_size":)") &&
+      writer.write_uint(static_cast<uint32_t>(persistent_storage_bytes)) &&
+      writer.write_literal(R"(,"estimated_size":)") && writer.write_uint(status.estimated_size) &&
       writer.write_literal(R"(,"buffer":")") && writer.write_literal(status.available ? "psram" : "unavailable") &&
       writer.write_literal(R"(","csrf_token":)") &&
       writer.write_json_string(this->csrf_token_.c_str(), this->csrf_token_.size()) && writer.write_literal("}") &&
@@ -1886,8 +1769,10 @@ void OpenQuattDebugRecorder::write_recording_export_(httpd_req_t* req, uint32_t 
     return;
   }
   ExportWorkBudget work_budget;
-  ChunkedJsonWriter writer(req, &work_budget);
-  if (!writer.ready()) {
+  auto pause_before_copy = [&work_budget]() { work_budget.pause_if_needed(); };
+  openquatt_common::ChunkedJsonWriter<512, PsramBuffer<char>, decltype(pause_before_copy)> writer(req,
+                                                                                                  pause_before_copy);
+  if (!writer.allocate_external_buffer()) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_sendstr(req, R"({"ok":false,"error":"response_buffer_unavailable"})");
@@ -1945,7 +1830,7 @@ void OpenQuattDebugRecorder::write_recording_export_(httpd_req_t* req, uint32_t 
         return entry != nullptr && writer.write_json_string(snapshot.string_data.data() + entry->offset, entry->length);
       }
       default:
-        return writer.write_uint32(value);
+        return writer.write_uint(value);
     }
   };
 
@@ -1960,19 +1845,19 @@ void OpenQuattDebugRecorder::write_recording_export_(httpd_req_t* req, uint32_t 
       writer.write_literal(R"(,"active":)") && writer.write_bool(snapshot.active) &&
       writer.write_literal(R"(,"mode":")") && writer.write_literal("rolling") &&
       writer.write_literal(R"(","rolling":)") && writer.write_bool(true) && writer.write_literal(R"(,"duration_s":)") &&
-      writer.write_uint32(export_duration_s) && writer.write_literal(R"(,"retained_duration_s":)") &&
-      writer.write_uint32(export_retained_s) && writer.write_literal(R"(,"retention_capacity_s":)") &&
-      writer.write_uint32(snapshot.retention_capacity_s) && writer.write_literal(R"(,"interval_s":)") &&
-      writer.write_uint32(SAMPLE_INTERVAL_MS / 1000U) && writer.write_literal(R"(,"sample_count":)") &&
-      writer.write_uint32(static_cast<uint32_t>(export_count)) && writer.write_literal(R"(,"sample_capacity":)") &&
-      writer.write_uint32(static_cast<uint32_t>(snapshot.sample_capacity)) &&
+      writer.write_uint(export_duration_s) && writer.write_literal(R"(,"retained_duration_s":)") &&
+      writer.write_uint(export_retained_s) && writer.write_literal(R"(,"retention_capacity_s":)") &&
+      writer.write_uint(snapshot.retention_capacity_s) && writer.write_literal(R"(,"interval_s":)") &&
+      writer.write_uint(SAMPLE_INTERVAL_MS / 1000U) && writer.write_literal(R"(,"sample_count":)") &&
+      writer.write_uint(static_cast<uint32_t>(export_count)) && writer.write_literal(R"(,"sample_capacity":)") &&
+      writer.write_uint(static_cast<uint32_t>(snapshot.sample_capacity)) &&
       writer.write_literal(R"(,"sample_row_bytes":)") &&
-      writer.write_uint32(static_cast<uint32_t>(snapshot.sample_stride)) &&
-      writer.write_literal(R"(,"buffer_size":)") && writer.write_uint32(static_cast<uint32_t>(BUFFER_BYTES)) &&
-      writer.write_literal(R"(,"column_count":)") && writer.write_uint32(static_cast<uint32_t>(snapshot.field_count)) &&
+      writer.write_uint(static_cast<uint32_t>(snapshot.sample_stride)) && writer.write_literal(R"(,"buffer_size":)") &&
+      writer.write_uint(static_cast<uint32_t>(BUFFER_BYTES)) && writer.write_literal(R"(,"column_count":)") &&
+      writer.write_uint(static_cast<uint32_t>(snapshot.field_count)) &&
       writer.write_literal(R"(,"missing_field_count":)") &&
-      writer.write_uint32(static_cast<uint32_t>(snapshot.missing_field_count)) &&
-      writer.write_literal(R"(,"event_count":)") && writer.write_uint32(export_event_count) &&
+      writer.write_uint(static_cast<uint32_t>(snapshot.missing_field_count)) &&
+      writer.write_literal(R"(,"event_count":)") && writer.write_uint(export_event_count) &&
       writer.write_literal(R"(,"string_overflow":)") && writer.write_bool(snapshot.string_overflow) &&
       writer.write_literal(R"(,"configuration_snapshot_overflow":)") &&
       writer.write_bool(snapshot.configuration_snapshot_overflow) &&
@@ -1998,7 +1883,7 @@ void OpenQuattDebugRecorder::write_recording_export_(httpd_req_t* req, uint32_t 
     const DebugField& field = snapshot.fields[index];
     if (field.unit[0] == '\0') continue;
     ok = (first_unit || writer.write_char(',')) && writer.write_char('[') &&
-         writer.write_uint32(static_cast<uint32_t>(index)) && writer.write_char(',') &&
+         writer.write_uint(static_cast<uint32_t>(index)) && writer.write_char(',') &&
          writer.write_json_string(field.unit, std::strlen(field.unit)) && writer.write_char(']');
     first_unit = false;
   }
@@ -2011,7 +1896,7 @@ void OpenQuattDebugRecorder::write_recording_export_(httpd_req_t* req, uint32_t 
       const uint32_t value = read_value_(initial, snapshot.fields[index]);
       if (value == MISSING_VALUE) continue;
       ok = (first_initial || writer.write_char(',')) && writer.write_char('[') &&
-           writer.write_uint32(static_cast<uint32_t>(index)) && writer.write_char(',') &&
+           writer.write_uint(static_cast<uint32_t>(index)) && writer.write_char(',') &&
            write_field_value(snapshot.fields[index], value) && writer.write_char(']');
       first_initial = false;
     }
@@ -2026,7 +1911,7 @@ void OpenQuattDebugRecorder::write_recording_export_(httpd_req_t* req, uint32_t 
     // new initial above. Later samples delta against their window predecessor.
     const uint8_t* previous = sample_index > 0 ? snapshot.sample_at(absolute_index - 1) : nullptr;
     ok = (sample_index == 0 || writer.write_char(',')) && writer.write_char('[') &&
-         writer.write_uint32(sample_offset_(sample) - first_offset) && writer.write_literal(",[");
+         writer.write_uint(sample_offset_(sample) - first_offset) && writer.write_literal(",[");
     bool first_delta = true;
     for (size_t field_index = 0; ok && previous != nullptr && field_index < snapshot.field_count; ++field_index) {
       work_budget.pause_if_needed();
@@ -2034,7 +1919,7 @@ void OpenQuattDebugRecorder::write_recording_export_(httpd_req_t* req, uint32_t 
       const uint32_t value = read_value_(sample, field);
       if (value == read_value_(previous, field)) continue;
       ok = (first_delta || writer.write_char(',')) && writer.write_char('[') &&
-           writer.write_uint32(static_cast<uint32_t>(field_index)) && writer.write_char(',') &&
+           writer.write_uint(static_cast<uint32_t>(field_index)) && writer.write_char(',') &&
            write_field_value(field, value) && writer.write_char(']');
       first_delta = false;
     }

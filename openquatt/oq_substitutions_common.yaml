@@ -37,6 +37,7 @@ oq_component_external_telemetry_transport_header: "${components_root}/openquatt_
 oq_component_odu_firmware_header: "${components_root}/openquatt_common/OpenQuattOduFirmware.h" # Shared ODU firmware version encoding.
 oq_component_flash_layout_header: "${components_root}/openquatt_common/OpenQuattFlashLayout.h" # Shared openquatt_data archive layout.
 oq_component_http_status_header: "${components_root}/openquatt_common/OpenQuattHttpStatus.h" # Shared IDF response-status compatibility helper.
+oq_component_chunked_json_writer_header: "${components_root}/openquatt_common/OpenQuattChunkedJsonWriter.h" # Shared allocation-free chunked JSON writer.
 oq_component_https_worker_header: "${components_root}/openquatt_common/HttpsWorker.h" # Shared HTTPS worker task for weather, tariffs, manifest checks and cloud.
 external_components_path: "${components_root}"      # Local custom component directory.
 oq_timezone: "Europe/Amsterdam"                         # SNTP timezone used by runtime timestamps.
