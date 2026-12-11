@@ -2,6 +2,8 @@ from pathlib import Path
 import re
 import unittest
 
+from scripts import generate_debug_recorder_default_fields as default_fields
+
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUEST_CONTROL = (ROOT / "openquatt" / "oq_thermal_request_control.yaml").read_text()
@@ -151,9 +153,9 @@ class DebugRecorderV2ChainContractTest(unittest.TestCase):
     def test_debug_keys_are_additive_compact_and_within_budget(self) -> None:
         for key in CHAIN_KEYS + REGISTER_KEYS + POWER_INPUT_KEYS + FLOW_746_KEYS:
             self.assertIn(f'"{key}"', CONFIG_JS)
-        debug_section = CONFIG_JS[CONFIG_JS.index("export const DEBUG_RECORDING_KEYS"):]
-        tail = debug_section[debug_section.index('"boilerPowerTestResultQuality"'):]
-        positions = [tail.index(f'"{key}"') for key in CHAIN_KEYS + REGISTER_KEYS + POWER_INPUT_KEYS + FLOW_746_KEYS]
+        debug_keys = default_fields.load_config()[1]
+        tail = debug_keys[debug_keys.index("boilerPowerTestResultQuality"):]
+        positions = [tail.index(key) for key in CHAIN_KEYS + REGISTER_KEYS + POWER_INPUT_KEYS + FLOW_746_KEYS]
         self.assertEqual(positions, sorted(positions))
         for key in CHAIN_KEYS + REGISTER_KEYS + POWER_INPUT_KEYS + FLOW_746_KEYS:
             self.assertLess(len(key), 40)

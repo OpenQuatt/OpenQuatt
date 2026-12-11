@@ -1,4 +1,4 @@
-import { isTariffSourceField } from "../core/tariff-source.js";
+import { isTariffSelectionField } from "../core/tariff-source.js";
 import { hasEntity, isEntityActive } from "../core/app-shared.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
 import { formatValue, getEntityValue, getNumberMeta, normalizeNumber, parseLooseNumber, toTimeInputValue } from "../core/entity-store.js";
@@ -189,7 +189,7 @@ export function renderSettingsChoiceOption({ key, option, model = getSettingsSel
 }
 
 function getSettingsSelectOptionLabel(key, option) {
-  if (isTariffSourceField(key)) {
+  if (isTariffSelectionField(key)) {
     if (option === "Off") return t("common.off");
     if (option === "Fixed") return t("costs.sourceFixed");
     if (option === "Dynamic") return t("costs.sourceDynamic");

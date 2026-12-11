@@ -757,8 +757,7 @@ class Runtime {
 
   static oq_input_source::OutdoorFlowMode outdoor_flow_mode_() {
 #if OQ_TOPOLOGY_DUO
-    if (oq_hp_operation::mode() == oq_hp_operation::Mode::HP1) return oq_input_source::OutdoorFlowMode::HP1;
-    if (oq_hp_operation::mode() == oq_hp_operation::Mode::HP2) return oq_input_source::OutdoorFlowMode::HP2;
+    // Compressor permission does not change the configured flowmeter.
     if (id(oq_duo_outdoor_flow_mode).has_state()) {
       const auto option = id(oq_duo_outdoor_flow_mode).current_option();
       if (option == "Flowmeter HP1") return oq_input_source::OutdoorFlowMode::HP1;

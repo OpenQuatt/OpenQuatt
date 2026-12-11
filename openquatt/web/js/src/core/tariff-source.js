@@ -1,7 +1,7 @@
 import { getEntityValue, hasEntity } from "./entity-store.js";
 
-export function isTariffSourceField(key) {
-  return key === "electricityTariffSource" || key === "gasTariffSource";
+export function isTariffSelectionField(key) {
+  return key === "electricityTariffSource" || key === "gasTariffSource" || key === "electricityFixedPlan";
 }
 
 export function tariffSource(carrier) {
