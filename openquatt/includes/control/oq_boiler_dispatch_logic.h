@@ -40,7 +40,6 @@ struct Inputs {
   uint32_t commissioning_updated_ms = 0;
   float commissioning_target_c = NAN;
   bool boiler_only_active = false;
-  bool opentherm_selected = false;
 };
 
 inline float bounded_maximum_water_temperature(float configured_c) {
@@ -140,22 +139,17 @@ inline oq_boiler::BoilerCommand dispatch(const Inputs& in, const Config& config 
           command.target_temperature_c = fminf(in.strategy_supply_target_c, in.maximum_water_temperature_c);
         }
       } else if (command.valid && command.heat_request) {
-        command.valid = isfinite(in.strategy_requested_power_w) && in.strategy_requested_power_w > 0.0f;
-        const float ceiling_c = supply_hold_target_ceiling(in.maximum_water_temperature_c);
-        if (!in.opentherm_selected) {
-          // A relay cannot modulate to a small requested water lift. Use the
-          // bounded target with the downstream sensor and relay dead band.
-          command.target_temperature_c = ceiling_c;
-        } else {
-          command.valid = command.valid && isfinite(in.boiler_inlet_c) && isfinite(in.flow_lph) &&
-                          in.flow_lph >= config.minimum_flow_lph && isfinite(in.rated_boiler_power_w);
-          const auto target =
-              oq_boiler::target_from_power(in.strategy_requested_power_w, in.rated_boiler_power_w, in.boiler_inlet_c,
-                                           in.flow_lph, config.water_cp_j_per_kgk, ceiling_c);
-          command.valid = command.valid && target.valid;
-          command.target_temperature_c = target.target_temperature_c;
-          command.requested_power_w = target.requested_power_w;
-        }
+        // R1 cannot modulate its power, but can regulate around the same
+        // water target as OpenTherm. The limit is a ceiling, not the setpoint.
+        command.valid = isfinite(in.strategy_requested_power_w) && in.strategy_requested_power_w > 0.0f &&
+                        isfinite(in.boiler_inlet_c) && isfinite(in.flow_lph) &&
+                        in.flow_lph >= config.minimum_flow_lph && isfinite(in.rated_boiler_power_w);
+        const auto target = oq_boiler::target_from_power(in.strategy_requested_power_w, in.rated_boiler_power_w,
+                                                         in.boiler_inlet_c, in.flow_lph, config.water_cp_j_per_kgk,
+                                                         supply_hold_target_ceiling(in.maximum_water_temperature_c));
+        command.valid = command.valid && target.valid;
+        command.target_temperature_c = target.target_temperature_c;
+        command.requested_power_w = target.requested_power_w;
       }
     }
     return command;

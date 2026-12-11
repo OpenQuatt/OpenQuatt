@@ -8,8 +8,8 @@
 # Curve forwards its supply target. A cold start can temporarily own CM3 with a
 # bounded preheat target. CM4 emits a fault fallback command or a selected
 # boiler-only command after supervisory clears the corresponding interlocks.
-# For selected boiler-only Power House, the target accounts for whether the
-# boiler can modulate over OpenTherm. This package never writes the outputs.
+# Selected boiler-only Power House derives the target from demand with a
+# fresh inlet temperature for either transport. This package never writes outputs.
 # ==============================================================================
 
 globals:
@@ -58,6 +58,11 @@ interval:
     startup_delay: 4500ms
     then:
       - lambda: |-
+          const uint32_t inlet_updated_ms = id(${secondary_water_out_last_update_ms_id});
+          const bool inlet_fresh = id(${secondary_hp_id}_is_online) && inlet_updated_ms != 0 &&
+                                   (uint32_t)(millis() - inlet_updated_ms) <=
+                                       (uint32_t)(${oq_hp_water_temp_stale_s} * 1000UL);
+          const bool needs_fresh_inlet = id(oq_boiler_only_active) && id(oq_strategy_active_code) == 3;
           oq_boiler_dispatch_runtime::tick(
               {${oq_hp_cold_start_boiler_target_c}, ${oq_cm_min_flow_lph}, ${oq_water_cp_j_per_kgk}},
-              id(${secondary_water_out_temp_id}).state);
+              !needs_fresh_inlet || inlet_fresh ? id(${secondary_water_out_temp_id}).state : NAN);

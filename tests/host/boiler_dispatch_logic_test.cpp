@@ -228,15 +228,24 @@ void test_boiler_only_selection() {
   in.strategy_requested_power_w = 2500.0f;
   in.flow_lph = 1200.0f;
   in.boiler_inlet_c = 30.0f;
-  in.maximum_water_temperature_c = 50.0f;
-  command = oq_boiler_dispatch::dispatch(in);
-  assert(command.valid && command.target_temperature_c == oq_boiler_dispatch::supply_hold_target_ceiling(50.0f));
-  in.opentherm_selected = true;
-  command = oq_boiler_dispatch::dispatch(in);
-  assert(command.valid && command.target_temperature_c > 31.7f && command.target_temperature_c < 31.9f);
+  const auto normal = oq_boiler_dispatch::dispatch(in);
+  assert(normal.valid && normal.target_temperature_c > 31.7f && normal.target_temperature_c < 31.9f);
+  assert(normal.target_temperature_c < oq_boiler_dispatch::supply_hold_target_ceiling(in.maximum_water_temperature_c));
+  in.maximum_water_temperature_c = 34.0f;
+  const auto bounded = oq_boiler_dispatch::dispatch(in);
+  assert(bounded.valid && fabsf(bounded.target_temperature_c - 31.0f) < 0.001f);
+  in.maximum_water_temperature_c = 33.0f;
+  assert(!oq_boiler_dispatch::dispatch(in).valid);  // Do not heat if inlet has already reached the ceiling.
+  in.maximum_water_temperature_c = 60.0f;
+  in.boiler_inlet_c = NAN;
+  assert(!oq_boiler_dispatch::dispatch(in).valid);  // Missing/stale inlet fails closed.
+  in.boiler_inlet_c = 30.0f;
   in.flow_lph = 100.0f;
   assert(!oq_boiler_dispatch::dispatch(in).valid);
   in.flow_lph = 1200.0f;
+  in.heat_request = false;
+  assert(!oq_boiler_dispatch::dispatch(in).heat_request);
+  in.heat_request = true;
   in.strategy_requested_power_w = NAN;
   assert(!oq_boiler_dispatch::dispatch(in).valid);
   in.strategy_requested_power_w = 2500.0f;

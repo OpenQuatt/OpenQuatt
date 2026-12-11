@@ -1239,6 +1239,7 @@ class Runtime {
          (id(oq_boiler_command_source_code) == oq_boiler::COMMAND_SOURCE_COMMISSIONING ||
           id(oq_boiler_output_request)));
     const bool boiler_only_active = desired == 4 && boiler_only_heating;
+    if (boiler_only_active) cm_transition_reason = "auxiliary-only heating permitted";
     const bool boiler_only_owner_changed = was_boiler_only != boiler_only_active;
     if ((boiler_only_owner_changed || !next_mode_owns_boiler) &&
         (current_mode_owns_boiler || id(oq_boiler_output_request))) {
