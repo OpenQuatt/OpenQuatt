@@ -78,6 +78,31 @@ test("een definitieve 403 ververst het CSRF-token en herhaalt de mutatie eenmaal
   assert.deepEqual(postedTokens, ["test-debug-csrf-token", "rotated-debug-csrf-token"]);
 });
 
+test("recorder stopt na een tweede 403 of als status geen token oplevert", async (t) => {
+  const originalFetch = window.fetch;
+  t.after(() => {
+    window.fetch = originalFetch;
+  });
+
+  for (const token of ["rotated-token", ""]) {
+    seedRecorderStatus();
+    const calls = [];
+    window.fetch = async (_url, options = {}) => {
+      if (options.method === "POST") {
+        calls.push(new URLSearchParams(options.body).get("csrf_token"));
+        return { ok: false, status: 403 };
+      }
+      calls.push("status");
+      return Response.json({ ok: true, available: true, csrf_token: token });
+    };
+
+    await assert.rejects(postDebugRecordingDevice("stop"), { message: "HTTP 403" });
+    const expected = ["test-debug-csrf-token", "status"];
+    if (token) expected.push(token);
+    assert.deepEqual(calls, expected);
+  }
+});
+
 test("een tijdelijke statusfout bewaart de laatst bekende opname en plant een retry", async (t) => {
   const originalFetch = window.fetch;
   const originalSetTimeout = window.setTimeout;

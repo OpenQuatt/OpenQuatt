@@ -371,7 +371,7 @@ async function checkWriteActionContracts() {
   assertContains(mqttActions, 'endpoint: "/mqtt/input/save"', "MQTT input save");
   assertContains(mqttActions, 'endpoint: "/mqtt/input/retained/save"', "MQTT retained input save");
   assertContains(firmwareActions, 'buildEntityPath(installButtonEntity.domain, installButtonEntity.name, "press")', "Firmware install button endpoint");
-  assertContains(debugRecording, 'body.set("csrf_token", csrfToken)', "Debug recording CSRF protection");
+  assertContains(debugRecording, "createCsrfForm(token, parameters)", "Debug recording CSRF protection");
   assertContains(debugRecording, 'postDebugRecordingDevice("restart")', "Systeemrecorder restart");
   assertContains(debugRecording, 'postDebugRecordingDevice("enabled"', "Systeemrecorder opt-out");
   assertContains(debugRecording, "download-range?last_minutes=", "Systeemrecorder range download");
@@ -382,7 +382,8 @@ async function checkWriteActionContracts() {
   assertContains(oduRuntimeFrequency, "getOduRuntimeFrequencyEndpoint", "ODU runtime native endpoint");
   assertContains(oduRuntimeFrequency, "status.csrfToken, values", "ODU runtime passes its per-HP CSRF token");
   assertContains(oduRequests, "createCsrfForm(csrfToken, values)", "ODU uses the CSRF form");
-  assertContains(browserUtils, "new URLSearchParams({ ...fields, csrf_token: csrfToken })", "Native forms include CSRF token");
+  assertContains(browserUtils, 'form.set("csrf_token", csrfToken)', "Native forms include CSRF token");
+  assertContains(webServerLogs, "createCsrfForm(token)", "Web server log CSRF protection");
   assertContains(webServerLogs, 't("weblog.levelInfo")', "Debug logger safety warning translation");
   assertContains(nl.weblog.levelInfo, "kan DEBUG zoveel logging produceren", "Dutch debug logger safety warning");
   assertContains(en.weblog.levelInfo, "DEBUG can produce so much logging", "English debug logger safety warning");
