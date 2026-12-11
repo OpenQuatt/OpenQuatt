@@ -936,7 +936,14 @@ class Runtime {
               // Support alone never resumes into CM3 (boiler assist), also not from CM4.
               if (external_support_only && desired_local == 3) desired_local = 2;
               cm_transition_reason = heating_mode.transition_reason;
-              if (heating_mode.flow_interlock_hold) {
+              if (boiler_only_heating && heating_mode.flow_interlock_hold &&
+                  boiler_only_block != FallbackBlockReason::FLOW_UNAVAILABLE &&
+                  boiler_only_block != FallbackBlockReason::FLOW_INSUFFICIENT) {
+                cm_transition_reason = "waiting for auxiliary-only handover";
+                cm1_event_reason = boiler_only_block == FallbackBlockReason::HP_OUTPUT_STATE_UNSAFE
+                                       ? openquatt_decision_log::REASON_HP_STOP_UNCONFIRMED
+                                       : openquatt_decision_log::REASON_HEATING_REQUEST;
+              } else if (heating_mode.flow_interlock_hold) {
                 cm1_event_reason = id(oq_lowflow_fault_active) ? openquatt_decision_log::REASON_FLOW_TOO_LOW
                                                                : openquatt_decision_log::REASON_FLOW_PREFLOW;
               }
