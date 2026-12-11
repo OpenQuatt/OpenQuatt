@@ -310,7 +310,7 @@ struct Entity {
   virtual ~Entity() = default;
   std::string name, unit;
   bool valid{true};
-  const std::string& get_name() const { return name; }
+  bool name_equals(const StringRef& other) const { return name == other; }
   StringRef get_unit_of_measurement_ref() const { return unit; }
   bool has_state() const {
     recorder_test::entity_read();
