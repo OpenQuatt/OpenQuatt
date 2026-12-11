@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
+import { createCsrfForm } from "../js/src/core/browser-utils.js";
 
 // Exercise the actual feature with isolated browser/transport dependencies.
 // This does not replace the integrated odu-settings tests or a hardware test.
@@ -14,7 +15,7 @@ function harness() {
   const requests = [];
   const responses = [];
   const context = vm.createContext({
-    state, URLSearchParams, Date, Promise, Set, console,
+    state, createCsrfForm, Date, Promise, Set, console,
     window: { setTimeout: (callback) => setTimeout(callback, 0) },
     hasEntity: () => false,
     getInstallationTopology: () => state.topology || "single",

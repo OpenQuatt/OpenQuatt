@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from "../core/browser-utils.js";
+import { createCsrfForm, fetchWithTimeout } from "../core/browser-utils.js";
 import { getBasePath } from "../core/url-path.js";
 import { getInstallationTopology } from "./device-context.js";
 
@@ -27,13 +27,11 @@ export function fetchOduStatus(endpoint, hp, options) {
 }
 
 export function postOduAction(endpoint, csrfToken, values, options) {
-  const body = new URLSearchParams({ csrf_token: csrfToken });
-  Object.entries(values).forEach(([key, value]) => body.set(key, String(value)));
   const request = {
     method: "POST",
     cache: "no-store",
     headers: { ...NO_CACHE_HEADERS, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-    body: body.toString(),
+    body: createCsrfForm(csrfToken, values).toString(),
   };
   return requestOdu(endpoint, request, options, async (response) => {
     const payload = await response.json().catch(() => null);

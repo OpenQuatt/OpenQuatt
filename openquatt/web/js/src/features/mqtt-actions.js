@@ -1,4 +1,4 @@
-import { copyTextToClipboard } from "../core/browser-utils.js";
+import { copyTextToClipboard, createCsrfForm } from "../core/browser-utils.js";
 import { invokeActionMap } from "../core/action-router.js";
 import { updateMqttState } from "../core/feature-state.js";
 import { getEntitySignatureFragment } from "../core/render-signatures.js";
@@ -237,7 +237,7 @@ import { t } from "../i18n/index.js";
     render();
   }
 
-  export async function commitMqttInputEnabled(topicKey, enabled) {
+  async function commitMqttInputOption(topicKey, fields, { endpoint, busyKey, saveError }) {
     const status = state.mqttStatus || {};
     if (!status.csrf_token) {
       state.mqttError = t("mqtt.statusStillLoading");
@@ -245,23 +245,18 @@ import { t } from "../i18n/index.js";
       return;
     }
 
-    state.mqttInputToggleBusyKey = topicKey;
+    state[busyKey] = topicKey;
     state.mqttNotice = "";
     state.mqttError = "";
     render();
 
     try {
-      const params = new URLSearchParams();
-      params.set("csrf_token", status.csrf_token);
-      params.set("input", topicKey);
-      params.set("enabled", enabled ? "true" : "false");
-
-      const response = await fetch("/mqtt/input/save", {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
         },
-        body: params,
+        body: createCsrfForm(status.csrf_token, { input: topicKey, ...fields }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload?.ok === false) {
@@ -270,55 +265,29 @@ import { t } from "../i18n/index.js";
       state.lastMqttStatusRefreshAt = 0;
       await refreshMqttStatus({ force: true });
     } catch (error) {
-      state.mqttError = t("mqtt.topicSaveFailed", { error: error.message });
+      state.mqttError = saveError(error.message);
     } finally {
-      if (state.mqttInputToggleBusyKey === topicKey) {
-        state.mqttInputToggleBusyKey = "";
+      if (state[busyKey] === topicKey) {
+        state[busyKey] = "";
       }
       render();
     }
   }
 
-  export async function commitMqttInputAcceptRetained(topicKey, acceptRetained) {
-    const status = state.mqttStatus || {};
-    if (!status.csrf_token) {
-      state.mqttError = t("mqtt.statusStillLoading");
-      render();
-      return;
-    }
+  export function commitMqttInputEnabled(topicKey, enabled) {
+    return commitMqttInputOption(topicKey, { enabled: Boolean(enabled) }, {
+      endpoint: "/mqtt/input/save",
+      busyKey: "mqttInputToggleBusyKey",
+      saveError: (error) => t("mqtt.topicSaveFailed", { error }),
+    });
+  }
 
-    state.mqttRetainedToggleBusyKey = topicKey;
-    state.mqttNotice = "";
-    state.mqttError = "";
-    render();
-
-    try {
-      const params = new URLSearchParams();
-      params.set("csrf_token", status.csrf_token);
-      params.set("input", topicKey);
-      params.set("accept_retained", acceptRetained ? "true" : "false");
-
-      const response = await fetch("/mqtt/input/retained/save", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: params,
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || payload?.ok === false) {
-        throw new Error(payload?.error || `HTTP ${response.status}`);
-      }
-      state.lastMqttStatusRefreshAt = 0;
-      await refreshMqttStatus({ force: true });
-    } catch (error) {
-      state.mqttError = t("mqtt.retainedSaveFailed", { error: error.message });
-    } finally {
-      if (state.mqttRetainedToggleBusyKey === topicKey) {
-        state.mqttRetainedToggleBusyKey = "";
-      }
-      render();
-    }
+  export function commitMqttInputAcceptRetained(topicKey, acceptRetained) {
+    return commitMqttInputOption(topicKey, { accept_retained: Boolean(acceptRetained) }, {
+      endpoint: "/mqtt/input/retained/save",
+      busyKey: "mqttRetainedToggleBusyKey",
+      saveError: (error) => t("mqtt.retainedSaveFailed", { error }),
+    });
   }
 
   export async function commitMqttConfig() {
@@ -354,19 +323,10 @@ import { t } from "../i18n/index.js";
     render();
 
     try {
-      const params = new URLSearchParams();
-      params.set("csrf_token", status.csrf_token);
-      params.set("enabled", enabled ? "true" : "false");
-      params.set("broker", broker);
-      params.set("port", String(port));
-      params.set("username", username);
-      params.set("password", password);
-      params.set("clear_password", clearPassword ? "true" : "false");
-
       const response = await fetch("/mqtt/save", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-        body: params.toString(),
+        body: createCsrfForm(status.csrf_token, { enabled, broker, port, username, password, clear_password: clearPassword }).toString(),
       });
       const payload = await response.json().catch(() => ({ ok: false, error: "invalid_response" }));
       if (!response.ok || !payload.ok) {
