@@ -20,8 +20,6 @@
 namespace esphome::openquatt_cloud {
 
 static const char* const TAG = "openquatt.cloud";
-// The TLS handshake runs on this stack, so it stays in internal RAM like the weather worker.
-static constexpr uint32_t CLOUD_TASK_STACK_SIZE = 6144;
 static constexpr uint32_t OTA_QUIET_TIMEOUT_MS = 180000;
 // The web app may ask for a fresh code at most this often; the cloud allows 5 per minute.
 static constexpr uint32_t FRESH_CODE_INTERVAL_MS = 15000;
@@ -371,10 +369,7 @@ void OpenQuattCloud::on_shutdown() {
   wake_worker_();
 }
 
-void OpenQuattCloud::wake_worker_() {
-  TaskHandle_t worker = worker_;
-  if (worker != nullptr) xTaskNotifyGive(worker);
-}
+void OpenQuattCloud::wake_worker_() { openquatt_common::https_worker.wake(); }
 
 bool OpenQuattCloud::acquire_https_slot_() {
 #ifdef USE_OPENQUATT_WEATHER
@@ -462,6 +457,12 @@ void OpenQuattCloud::dispatch_() {
     }
     return;
   }
+  // The worker may be closing an idle session right now: retry on a later loop.
+  if (slot_gate_.exchange(true, std::memory_order_acquire)) return;
+  struct GateRelease {
+    std::atomic<bool>& gate;
+    ~GateRelease() { gate.store(false, std::memory_order_release); }
+  } gate_release{slot_gate_};
   // An open check-in session already holds the slot; the worker closes it for one-shot jobs.
   if (!slot_owned_.load(std::memory_order_acquire)) {
     if (!acquire_https_slot_()) return;  // Retry on a later loop.
@@ -514,15 +515,12 @@ void OpenQuattCloud::dispatch_() {
 
 bool OpenQuattCloud::start_job_(Job job) {
   auto& state = storage_[0];
-  if (worker_ == nullptr && !worker_attempted_) {
+  if (!worker_ready_ && !worker_attempted_) {
     worker_attempted_ = true;
-    if (xTaskCreate(&OpenQuattCloud::worker_entry_, "oq_cloud", CLOUD_TASK_STACK_SIZE, this, tskIDLE_PRIORITY + 1,
-                    &worker_) != pdPASS) {
-      worker_ = nullptr;
-      ESP_LOGE(TAG, "Cloud worker task allocation failed");
-    }
+    worker_ready_ = openquatt_common::https_worker.attach(this);
+    if (!worker_ready_) ESP_LOGE(TAG, "Shared HTTPS worker unavailable");
   }
-  if (worker_ == nullptr) return false;
+  if (!worker_ready_) return false;
   state.job = job;
   state.result_ok = false;
   state.error = "none";
@@ -540,7 +538,7 @@ bool OpenQuattCloud::start_job_(Job job) {
   // An OTA or pause that started before the reset above must still cancel this job.
   if (paused_()) cancel_.store(true, std::memory_order_release);
   phase_.store(Phase::REQUESTED, std::memory_order_release);
-  xTaskNotifyGive(worker_);
+  wake_worker_();
   return true;
 }
 
@@ -550,6 +548,11 @@ void OpenQuattCloud::handle_result_() {
   if (state.internal_largest_low != 0) {
     worker_largest_low_ = worker_largest_low_ == 0 ? state.internal_largest_low
                                                    : std::min(worker_largest_low_, state.internal_largest_low);
+  }
+  {
+    Locked locked(lock_);
+    published_.worker_stack_min = worker_stack_min_;
+    published_.internal_block_min = worker_largest_low_;
   }
   ESP_LOGD(TAG, "Job %u done in %u ms: %s (stack free %u B, internal largest block %u B)",
            static_cast<unsigned>(state.job), static_cast<unsigned>(state.duration_ms),

@@ -17,6 +17,7 @@
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/core/component.h"
 #include "lwip/ip_addr.h"
+#include "HttpsWorker.h"
 #include "OpenQuattCloudPolicy.h"
 #include "PsramBuffer.h"
 
@@ -37,15 +38,19 @@ namespace esphome::openquatt_cloud {
 //   the state under lock_.
 // - HTTPD task: reads the published state and leaves requests in the locked inbox. It never
 //   touches NVS or TLS and never sees the secret.
-// - Worker task: while a job is REQUESTED it owns the job fields (NVS, DNS, TLS, the HTTP
-//   exchange). It alone owns the check-in TLS session, which stays open between check-ins.
+// - Worker (the shared HTTPS worker, openquatt_common::HttpsWorker): while a job is REQUESTED it
+//   owns the job fields (NVS, DNS, TLS, the HTTP exchange). It alone owns the check-in TLS
+//   session, which stays open between check-ins.
 // - HTTPS slot: a TLS connection of this component only exists while it holds the shared slot
-//   (slot_owned_). The main loop takes the slot for a job unless the session already holds it;
-//   the worker takes it before any connect if needed and releases it once no connection is left.
-//   An idle session closes, releasing the slot, on OTA, pause or shutdown (cancel_), when someone
-//   else wants the slot, or after a quiet period.
+//   (slot_owned_). The main loop takes the slot for a job unless the session already holds it,
+//   so a job never waits for it on the shared worker; the worker releases it once no connection
+//   is left. An idle session closes, releasing the slot, on OTA, pause or shutdown (cancel_), when
+//   someone else wants the slot, or after a quiet period. slot_gate_ keeps that close apart from
+//   the main loop between its look at slot_owned_ and the job it starts.
 // The component never writes control state.
-class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
+class OpenQuattCloud : public Component,
+                       public ota::OTAGlobalStateListener,
+                       public openquatt_common::HttpsWorkerClient {
  public:
   enum class State : uint8_t { OFF, REGISTERING, REGISTERED, UNREGISTERING };
   enum class PairResult : uint8_t { READY, PENDING, NOT_REGISTERED, FAILED, UNAVAILABLE };
@@ -137,6 +142,8 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
     bool pair_pending{false};
     const char* pair_error{nullptr};  // Set by a failed code request until the web app reads it.
     bool connected{false};            // The last check-in reached the cloud, recently.
+    uint32_t worker_stack_min{0};     // Lowest free stack of the shared worker after a job (B).
+    uint32_t internal_block_min{0};   // Smallest largest internal free block during a job (B).
   };
 
   // Requests from the HTTPD task, guarded by lock_.
@@ -146,7 +153,7 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
     bool pair_requested{false};
   };
 
-  static void worker_entry_(void* argument);
+  void https_worker_service() override;
   static void dns_start_(void* argument);
   static void dns_complete_(const char*, const ip_addr_t* address, void* argument);
 
@@ -217,9 +224,10 @@ class OpenQuattCloud : public Component, public ota::OTAGlobalStateListener {
   std::atomic<bool> http_busy_{false};
   std::atomic<bool> ota_hold_{false};
   std::atomic<bool> slot_owned_{false};
+  std::atomic<bool> slot_gate_{false};  // Try-lock, see the ownership notes above.
   std::atomic<uint32_t> ota_progress_ms_{0};
 
-  TaskHandle_t worker_{nullptr};
+  bool worker_ready_{false};  // Main loop: attached to the shared HTTPS worker.
   bool worker_attempted_{false};
   // DNS callbacks target this permanent component, never request-local memory.
   char dns_host_[policy::kHostMax + 1]{};

@@ -20,55 +20,48 @@ namespace esphome::openquatt_cloud {
 static constexpr uint64_t REQUEST_DEADLINE_MS = 20000;
 // The check-in session closes after this long without a check-in (the cloud asks every 5-30 s).
 static constexpr uint64_t SESSION_IDLE_MS = 90000;
-// Between jobs the worker wakes this often to close an idle session or give up the slot. OTA,
-// pause and shutdown wake it at once.
-static constexpr uint32_t IDLE_POLL_MS = 250;
 // A kept-open session that sends nothing back this long is treated as dropped (a NAT that forgot
 // it) and replaced within the same request deadline.
 static constexpr uint32_t STALE_FIRST_BYTE_MS = 8000;
-// How long a check-in waits for the shared HTTPS slot; the main loop retries it soon after.
-// Other jobs wait up to their request deadline, so switching off never skips the cloud.
-static constexpr uint64_t CHECK_IN_SLOT_WAIT_MS = 2000;
 
 static uint64_t transport_ms() { return static_cast<uint64_t>(esp_timer_get_time()) / 1000ULL; }
 
-void OpenQuattCloud::worker_entry_(void* argument) {
-  auto* self = static_cast<OpenQuattCloud*>(argument);
-  for (;;) {
-    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(IDLE_POLL_MS));
-    if (self->phase_.load(std::memory_order_acquire) != Phase::REQUESTED) {
-      self->close_idle_session_();
-      continue;
-    }
-    auto& state = self->storage_[0];
-    const uint64_t started = transport_ms();
-    state.internal_largest_low = 0;
-    // At most one TLS session at a time: the one-shot jobs open their own connection.
-    if (state.job != Job::CHECK_IN) self->close_session_();
-    switch (state.job) {
-      case Job::REGISTER:
-        state.result_ok = self->register_job_();
-        break;
-      case Job::PAIR_CODE:
-        state.result_ok = self->pair_code_job_();
-        break;
-      case Job::UNREGISTER:
-        state.result_ok = self->unregister_job_();
-        break;
-      case Job::CHECK_IN:
-        state.result_ok = self->check_in_job_();
-        break;
-    }
-    self->wipe_scratch_();
-    // One-shot jobs destroyed TLS and the socket on every path; a check-in may keep its session
-    // for the next one, together with the slot. Release here, not in the main loop: HTTP OTA may
-    // block the main loop while waiting for the slot.
-    if (self->cancel_.load(std::memory_order_acquire)) self->close_session_();
-    if (self->session_ == nullptr) self->release_slot_();
-    state.duration_ms = static_cast<uint32_t>(transport_ms() - started);
-    state.stack_free = uxTaskGetStackHighWaterMark(nullptr);
-    self->phase_.store(Phase::READY, std::memory_order_release);
+// Shared HTTPS worker: runs a requested job, otherwise checks whether the idle session should
+// close. It is called after every wake-up (OTA, pause and shutdown wake it at once) and at least
+// every HttpsWorker::IDLE_POLL_MS.
+void OpenQuattCloud::https_worker_service() {
+  if (phase_.load(std::memory_order_acquire) != Phase::REQUESTED) {
+    close_idle_session_();
+    return;
   }
+  auto& state = storage_[0];
+  const uint64_t started = transport_ms();
+  state.internal_largest_low = 0;
+  // At most one TLS session at a time: the one-shot jobs open their own connection.
+  if (state.job != Job::CHECK_IN) close_session_();
+  switch (state.job) {
+    case Job::REGISTER:
+      state.result_ok = register_job_();
+      break;
+    case Job::PAIR_CODE:
+      state.result_ok = pair_code_job_();
+      break;
+    case Job::UNREGISTER:
+      state.result_ok = unregister_job_();
+      break;
+    case Job::CHECK_IN:
+      state.result_ok = check_in_job_();
+      break;
+  }
+  wipe_scratch_();
+  // One-shot jobs destroyed TLS and the socket on every path; a check-in may keep its session
+  // for the next one, together with the slot. Release here, not in the main loop: HTTP OTA may
+  // block the main loop while waiting for the slot.
+  if (cancel_.load(std::memory_order_acquire)) close_session_();
+  if (session_ == nullptr) release_slot_();
+  state.duration_ms = static_cast<uint32_t>(transport_ms() - started);
+  state.stack_free = uxTaskGetStackHighWaterMark(nullptr);
+  phase_.store(Phase::READY, std::memory_order_release);
 }
 
 bool OpenQuattCloud::fail_(const char* error, int http_status) {
@@ -361,18 +354,10 @@ int OpenQuattCloud::tls_read_(::esp_tls* tls, char* data, size_t size, uint64_t 
   }
 }
 
-// Takes the shared HTTPS slot unless this component already holds it.
-bool OpenQuattCloud::ensure_slot_() {
-  if (slot_owned_.load(std::memory_order_acquire)) return true;
-  const uint64_t started = transport_ms();
-  const bool check_in = storage_[0].job == Job::CHECK_IN;
-  while (!acquire_https_slot_()) {
-    if (cancelled_() || (check_in && transport_ms() - started >= CHECK_IN_SLOT_WAIT_MS)) return fail_("https_busy");
-    vTaskDelay(pdMS_TO_TICKS(20));
-  }
-  slot_owned_.store(true, std::memory_order_release);
-  return true;
-}
+// The main loop takes the slot before it starts a job and only the job's own end or the idle
+// close (never during a job) gives it back, so it is held here. Never wait for it: the holder's
+// job may be queued behind this one on the shared worker.
+bool OpenQuattCloud::ensure_slot_() { return slot_owned_.load(std::memory_order_acquire) ? true : fail_("https_busy"); }
 
 // Resolves the host and opens a TLS connection, under the HTTPS slot. On failure `tls` stays null.
 bool OpenQuattCloud::connect_(::esp_tls*& tls) {
@@ -466,14 +451,20 @@ void OpenQuattCloud::close_session_() {
 }
 
 // Between jobs: an OTA, a service hold or shutdown (all set cancel_), another HTTPS user
-// waiting for the slot, or a quiet period closes the session and frees the slot.
+// waiting for the slot, or a quiet period closes the session and frees the slot. Not while the
+// main loop is between its look at slot_owned_ and the job it starts: that job relies on the slot.
 void OpenQuattCloud::close_idle_session_() {
   if (session_ == nullptr) return;
-  if (cancel_.load(std::memory_order_acquire) || slot_wanted_() ||
-      transport_ms() - session_used_ms_ >= SESSION_IDLE_MS) {
+  if (!cancel_.load(std::memory_order_acquire) && !slot_wanted_() &&
+      transport_ms() - session_used_ms_ < SESSION_IDLE_MS) {
+    return;
+  }
+  if (slot_gate_.exchange(true, std::memory_order_acquire)) return;  // Next poll.
+  if (phase_.load(std::memory_order_acquire) != Phase::REQUESTED) {
     close_session_();
     release_slot_();
   }
+  slot_gate_.store(false, std::memory_order_release);
 }
 
 }  // namespace esphome::openquatt_cloud

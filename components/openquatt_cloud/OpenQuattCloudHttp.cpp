@@ -200,6 +200,9 @@ bool OpenQuattCloud::write_status(httpd_req_t* req, bool host_allowed) {
   policy::append_json_string(out, host_);
   out.append(R"(,"csrf_token":)");
   policy::append_json_string(out, csrf.c_str());
+  // Memory watermarks of the shared HTTPS worker for diagnostics; 0 until the first job.
+  out.appendf(R"(,"worker_stack_min":%u,"internal_block_min":%u)", static_cast<unsigned>(snapshot.worker_stack_min),
+              static_cast<unsigned>(snapshot.internal_block_min));
   out.append_char('}');
   if (!out.ok()) {
     send_http_status(req, HttpStatus::SERVICE_UNAVAILABLE, R"({"ok":false,"error":"status_too_large"})");

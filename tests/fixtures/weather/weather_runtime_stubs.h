@@ -188,6 +188,7 @@ using BaseType_t = int;
 using TickType_t = uint32_t;
 inline constexpr BaseType_t pdPASS = 1, pdTRUE = 1, tskIDLE_PRIORITY = 0;
 inline constexpr TickType_t portMAX_DELAY = UINT32_MAX;
+#define pdMS_TO_TICKS(value) static_cast<TickType_t>(value)  // Same as weather_transport_stubs.h.
 inline BaseType_t xTaskCreate(void (*)(void*), const char*, unsigned stack_bytes, void*, unsigned,
                               TaskHandle_t* handle) {
   assert(stack_bytes == 6144);
@@ -201,7 +202,8 @@ inline void xTaskNotifyGive(TaskHandle_t handle) {
   ++weather_fixture::env.notifications;
 }
 inline uint32_t ulTaskNotifyTake(BaseType_t clear_on_exit, TickType_t wait) {
-  assert(clear_on_exit == pdTRUE && wait == portMAX_DELAY);
+  assert(clear_on_exit == pdTRUE);
+  (void)wait;
   if (weather_fixture::env.notifications == 0) throw weather_fixture::WorkerParked{};
   return std::exchange(weather_fixture::env.notifications, 0);
 }

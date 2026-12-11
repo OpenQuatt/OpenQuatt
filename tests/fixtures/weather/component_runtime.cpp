@@ -6,7 +6,15 @@ bool successful_weather_fetch = false;
 
 // Compile the actual component implementation and its actual PSRAM helper.
 // Only platform APIs and the separately tested network transport are replaced.
+#include <new>
 #include "components/openquatt_weather/OpenQuattWeather.cpp"
+
+namespace weather_fixture {
+// Each harness device stands for a fresh boot: forget the shared HTTPS worker and its clients.
+inline void reset_shared_worker() {
+  new (&esphome::openquatt_common::https_worker) esphome::openquatt_common::HttpsWorker();
+}
+}  // namespace weather_fixture
 
 namespace esphome::openquatt_weather {
 bool OpenQuattWeather::fetch_() {
@@ -48,14 +56,11 @@ class LocationText : public openquatt_weather::WeatherLocationText {
 
 class Device : public openquatt_weather::OpenQuattWeather {
  public:
+  // One pass of the shared HTTPS worker after its wake-up.
   void run_notified_worker() {
     assert(env.notifications == 1);
-    try {
-      worker_entry_(this);
-      assert(false && "persistent worker must park rather than return");
-    } catch (const weather_fixture::WorkerParked&) {
-      assert(env.notifications == 0);
-    }
+    env.notifications = 0;
+    https_worker_service();
     assert(phase_.load(std::memory_order_acquire) == oq_weather::MailboxPhase::READY);
   }
   bool pending() const { return pending_save_; }
@@ -99,6 +104,7 @@ struct Harness {
   ota::OTAComponent ota_owner;
 
   explicit Harness(bool restored_enabled = false, bool legacy_enabled = false) {
+    weather_fixture::reset_shared_worker();
     if (restored_enabled) {
       env.committed_consent = 1;
       env.namespace_exists = true;

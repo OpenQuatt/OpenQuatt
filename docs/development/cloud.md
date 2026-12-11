@@ -57,13 +57,13 @@ Schrijfacties en de koppelcode vragen bovendien dat de `Host`-header het IP-adre
 
 | Route | Doel |
 |---|---|
-| `GET /openquatt/cloud/status` | `enabled`, `state` (`off`, `registering`, `registered`, `unregistering`), `error`, `switching`, `pair_pending`, `auth_enabled`, `host_allowed`, `csrf_token`. Geen secret, geen koppelcode. |
+| `GET /openquatt/cloud/status` | `enabled`, `state` (`off`, `registering`, `registered`, `unregistering`), `error`, `switching`, `pair_pending`, `auth_enabled`, `host_allowed`, `csrf_token`, en ter diagnose `worker_stack_min` en `internal_block_min` (bytes, 0 tot de eerste job). Geen secret, geen koppelcode. |
 | `POST /openquatt/cloud/save` | `enabled=0/1` |
 | `POST /openquatt/cloud/pair` | `fresh=0/1`; geeft `200` met `code` en `expires_in_s`, of `202` zolang de code nog opgehaald wordt (opnieuw posten), of `409` met een foutcode |
 
 ## Verbinding met de cloud
 
-Alles loopt over HTTPS naar `cloud.openquatt.nl`, op dezelfde vaste worker met interne stack (de TLS-handshake blijft intern). Een TLS-verbinding van de component bestaat alleen zolang hij de gedeelde HTTPS-slot heeft, zodat hij nooit samenvalt met OTA, manifestcontrole, weer of tarieven. Alleen met netwerk, een geldige klok en zonder OTA- of servicepauze.
+Alles loopt over HTTPS naar `cloud.openquatt.nl`, op de gedeelde HTTPS-taak (`components/openquatt_common/HttpsWorker.h`). Die taak heeft een interne stack van 6 KB, want de TLS-handshake draait erop, en voert ook het werk van weer, tarieven en de manifestcontrole uit. Een TLS-verbinding van de component bestaat alleen zolang hij de gedeelde HTTPS-slot heeft, zodat hij nooit samenvalt met OTA, manifestcontrole, weer of tarieven. De mainloop neemt de slot voordat hij een job start. Een job wacht nooit op de slot, want de houder ervan kan achter hem op dezelfde taak wachten. Alleen met netwerk, een geldige klok en zonder OTA- of servicepauze.
 
 **Registreren, code, verwijderen** gebeuren zelden, elk op een eigen verbinding met `Connection: close`.
 
@@ -73,7 +73,7 @@ Alles loopt over HTTPS naar `cloud.openquatt.nl`, op dezelfde vaste worker met i
 - Elke 30 seconden, en elke 5 seconden zolang iemand in de app kijkt; de cloud bepaalt dat met `next_check_in_s` (begrensd op 5–300 s). Antwoorden op verzoeken gaan direct in een nieuwe check-in.
 - De eerste check-in na het opstarten volgt na 20–60 s willekeurige wachttijd, zodat controllers die samen herstarten (stroomstoring) niet tegelijk komen. Na registreren na 2 s.
 - Mislukt een check-in, dan volgt de volgende na 5 s, oplopend tot 5 minuten, met ±25 % spreiding. Bij `401` direct 5 minuten; de koppelknop registreert dan opnieuw.
-- De TLS-sessie blijft open tussen check-ins (`Connection: keep-alive`), zodat er niet elke keer een handshake nodig is, en houdt zolang de HTTPS-slot vast. Alleen de worker heeft de sessie. Hij sluit hem en geeft de slot vrij bij OTA, servicepauze en afsluiten (die zetten `cancel_` en wekken de worker direct), zodra iemand anders de slot wil (een mislukte poging zet de vlag `wanted` op de slot; de worker kijkt elke 250 ms), vóór registreren, code of verwijderen, en na 90 s zonder check-in. Weer en tarieven krijgen de slot dus bij hun volgende poging; de check-in daarna maakt een nieuwe verbinding.
+- De TLS-sessie blijft open tussen check-ins (`Connection: keep-alive`), zodat er niet elke keer een handshake nodig is, en houdt zolang de HTTPS-slot vast. Alleen de worker heeft de sessie. Hij sluit hem en geeft de slot vrij bij OTA, servicepauze en afsluiten (die zetten `cancel_` en wekken de worker direct), zodra iemand anders de slot wil (een mislukte poging zet de vlag `wanted` op de slot; de worker kijkt elke 250 ms), vóór registreren, code of verwijderen, en na 90 s zonder check-in. Dat sluiten gebeurt nooit terwijl de mainloop een job klaarzet: beide nemen eerst `slot_gate_`, en wie die niet krijgt, probeert het later opnieuw. Weer en tarieven krijgen de slot dus bij hun volgende poging; de check-in daarna maakt een nieuwe verbinding.
 - Heeft de server een stille sessie gesloten, of komt er op een hergebruikte sessie binnen 8 s geen byte terug (een NAT die hem vergat), dan probeert de worker het één keer op een nieuwe verbinding. Na een gedeeltelijk antwoord niet: dan kan de cloud de check-in al verwerkt hebben.
 - `rotate_secret`: zie hierboven. `history` krijgt de historie (zie hieronder); onbekende verzoeken krijgen `{"status":"error","reason":"unsupported"}`. Per check-in gaat hooguit één historie mee (ongeveer 2 KB); een volgende volgt in de check-in direct daarna.
 - De web-app toont **Verbonden** zolang de laatste check-in gelukt is en niet ouder is dan 150 s (de cloud zegt na 120 s offline).
@@ -133,18 +133,18 @@ De cloud bewaart geen historie; de controller bouwt hem bij een verzoek op de ma
 
 ## Geheugen
 
-De check-insessie is de eerste blijvende TLS-verbinding in de firmware. mbedTLS-buffers staan al in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`), maar dit blijft intern zolang de cloud aanstaat:
+De check-insessie is de eerste blijvende TLS-verbinding in de firmware. mbedTLS-buffers staan al in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`). Intern blijft:
 
-- de stack van de worker (6 KB, intern, want de handshake draait erop);
-- de socket en lwIP-buffers van de open sessie;
-- de mbedTLS-context zelf, voor zover die niet via de externe allocator loopt.
+- de stack van de gedeelde HTTPS-taak (6 KB plus taakbeheer, samen ~6,5 KB). Weer, tarieven en de manifestcontrole gebruiken dezelfde taak, dus de cloud voegt die alleen toe als geen van die al draait. Tot december 2026 had de cloud een eigen taak, net als het weer en de tarieven;
+- de open sessie tussen check-ins: de esp-tls-context (`calloc`, 1,7 KB) en de socket met lwIP-buffers;
+- het componentobject (~0,7 KB, statisch).
 
-Gemeten op Q Duo: minimaal ~40 KB vrij intern sinds de start, grootste blok ~32 KB. Er is nog geen afgesproken budget. Daarom:
+Met een eigen taak kostte de cloud op een Q Duo ~9,7 KB vrij intern geheugen (van 85,7 naar 76 KB). Minimaal vrij sinds de start was ~38–40 KB, grootste blok ~32 KB. Er is nog geen afgesproken budget. Daarom:
 
-- Zonder cloud: geen taak, geen buffer, geen socket. De workers starten bij de eerste keer aanzetten en blijven daarna bestaan.
+- Zonder cloud: geen sessie, geen socket, en de cloud start de gedeelde taak niet. Eenmaal gestart blijft de taak bestaan, ook na uitschakelen, tot een herstart.
 - `socket.consume_sockets(1, "openquatt_cloud")`: hooguit één TLS-sessie tegelijk.
 - Toestand en buffers in strikt PSRAM met een fail-closed pad: lukt de allocatie niet, dan blijft de cloud uit met een duidelijke reden.
-- HIL-meting volgens CONTRIBUTING.md vóór een release: basislijn en kandidaat met dezelfde configuratie, cloud uit en aan, na een volledige herstart. Scenario's: opstarten en eerste check-in (stack-watermerk van de worker), een gesloten sessie vervangen, OTA met open sessie, weer of tarieven terwijl de sessie open is, check-ins elke 5 s (app open) tegelijk met gebruik van de web-app en Home Assistant, en later historieverzoeken. Zonder marge voor de zwaarste gelijktijdige allocatie gaat het niet mee in een release.
+- HIL-meting volgens CONTRIBUTING.md vóór een release: basislijn en kandidaat met dezelfde configuratie, cloud uit en aan, na een volledige herstart. Scenario's: opstarten en eerste check-in (stack-watermerk van de gedeelde taak, `worker_stack_min` in de status), een gesloten sessie vervangen, OTA met open sessie, weer of tarieven terwijl de sessie open is, check-ins elke 5 s (app open) tegelijk met gebruik van de web-app en Home Assistant, en later historieverzoeken. Zonder marge voor de zwaarste gelijktijdige allocatie gaat het niet mee in een release.
 - Onafhankelijke review vóór publicatie (geheugen, gelijktijdigheid, levenscyclus).
 
 ## Web-app
