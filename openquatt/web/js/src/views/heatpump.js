@@ -1233,10 +1233,10 @@ import { renderStatCard } from "./stat-card.js";
                 <div class="oq-boiler-summary-box oq-boiler-summary-box--support ${model.active ? "is-active" : "is-idle"}" data-status="${escapeHtml(model.statusCode)}">
                   <span>${escapeHtml(t("heatpump.boilerSupport"))}</span>
                   <strong data-oq-boiler-status-value>${escapeHtml(model.statusCopy)}</strong>
+                  <p class="oq-boiler-status-detail" data-oq-boiler-status-detail${model.statusDetail ? "" : " hidden"}>${escapeHtml(model.statusDetail)}</p>
                 </div>
               </div>
               ${model.opentherm ? renderBoilerTelemetry(model) : ""}
-              <p class="oq-boiler-status-detail" data-oq-boiler-status-detail${model.statusDetail ? "" : " hidden"}>${escapeHtml(model.statusDetail)}</p>
             </div>
           </div>
         </div>

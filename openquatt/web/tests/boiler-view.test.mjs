@@ -145,7 +145,13 @@ test("boiler cards translate blocked detail without changing the raw reason", ()
         assert.equal(model.statusCode, "blocked");
         assert.equal(model.blockReason, "flow too low");
         assert.equal(model.statusDetail, detail);
-        assert.ok(renderBoilerPanel().includes(`data-oq-boiler-status-detail>${detail}<`));
+        const panel = renderBoilerPanel();
+        const detailMarkup = `data-oq-boiler-status-detail>${detail}<`;
+        assert.ok(panel.includes(detailMarkup));
+        if (mode === "schematic") {
+          const support = panel.match(/<div class="oq-boiler-summary-box oq-boiler-summary-box--support[^>]*>[\s\S]*?<\/div>/)?.[0];
+          assert.ok(support?.includes(detailMarkup));
+        }
       }
     }
     state.entities.boilerBlockReason = { value: "new firmware reason" };
