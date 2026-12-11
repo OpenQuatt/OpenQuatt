@@ -19,6 +19,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esphome/components/network/util.h"
+#include "esphome/components/openquatt_cloud/OpenQuattCloud.h"
 #include "esphome/components/openquatt_mqtt_config/OpenQuattMqttConfig.h"
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"

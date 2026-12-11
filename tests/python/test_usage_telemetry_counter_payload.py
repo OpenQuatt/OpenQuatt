@@ -72,6 +72,10 @@ namespace time { struct RealTimeClock {
   struct Now { uint32_t timestamp = UINT32_MAX; bool is_valid() const { return true; } };
   Now now() { return {}; }
 }; }
+namespace openquatt_cloud { struct OpenQuattCloud {
+  bool enabled = false;
+  bool is_enabled() const { return enabled; }
+}; }
 namespace openquatt_mqtt_config { struct OpenQuattMqttConfig { bool is_enabled() const { return false; } }; }
 namespace openquatt_modbus { struct OpenQuattModbusClientHub {
   uint32_t partial_response_count() const { return UINT32_MAX; }
@@ -149,10 +153,13 @@ int main() {
   std::cout << value.payload_.data() << '\n';
   value.counter_snapshot_.commit();
   value.payload_message_id_.clear();
+  openquatt_cloud::OpenQuattCloud cloud;
+  value.cloud_ = &cloud;
   assert(value.build_payload_());
   std::cout << value.payload_.data() << '\n';
   value.counter_snapshot_.commit();
   value.payload_message_id_.clear();
+  cloud.enabled = true;
 #ifdef USE_OPENQUATT_MAX31865_COUNTERS
   max_sensor.refin = UINT32_MAX; max_sensor.rtdin = UINT32_MAX;
 #endif
@@ -193,6 +200,9 @@ int main() {
                         self.assertLessEqual(len(line), 2048)
                     for payload in payloads:
                         self.assertEqual(payload["odu_fw"], ["255.254", "255.254"])
+                    self.assertIsNone(payloads[0]["cloud_enabled"])
+                    self.assertIs(payloads[2]["cloud_enabled"], False)
+                    self.assertIs(payloads[3]["cloud_enabled"], True)
                     for key in ("max31865_refin_low_fault_count", "max31865_rtdin_low_fault_count"):
                         if optional:
                             self.assertEqual(payloads[0][key], 7 if "refin" in key else 9)
