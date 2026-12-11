@@ -19,3 +19,12 @@ preferences:
 
 packages:
   openquatt_q_duo: !include duo.yaml
+
+# Temporary shutdown stack fix for ESPHome 2026.11.1, never included by release targets.
+external_components:
+  - source:
+      type: local
+      path: ${components_root}/../scripts/hil/components
+    components: [oq_hil_teardown]
+
+oq_hil_teardown:

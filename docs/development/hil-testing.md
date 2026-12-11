@@ -102,6 +102,14 @@ bronpaden en het buildpad aan deze mapdiepte aan. De overlays mogen nooit
 rechtstreeks `duo.yaml` includen: dat draagt de productie-identiteit en zou
 een mDNS-conflict met een echte productiecontroller veroorzaken.
 
+De Q Duo-HIL-config past tijdelijk een versiegebonden stackpatch toe op de
+gegenereerde afsluitcode van ESPHome 2026.11.1. Dit geldt ook voor de
+scenario-overlays, niet voor releasefirmware of voor de geïnstalleerde
+ESPHome-code. Bij een afwijkende versie of bron stopt de HIL-build. Zodra
+een uitgebrachte ESPHome-versie de fix bevat, verwijder je de
+`oq_hil_teardown`-component uit `duo_hil.yaml` en ruim je de bijbehorende
+HIL-code en tests op.
+
 Voor de geheugenproef van Meetarchief bouw je op dezelfde bronrevisie
 `measurement_archive_baseline_duo.yaml` zonder Meetarchief en
 `measurement_archive_duo.yaml` met Meetarchief. Beide bestanden staan in
