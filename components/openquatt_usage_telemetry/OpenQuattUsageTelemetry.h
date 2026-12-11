@@ -31,6 +31,9 @@ namespace esphome {
 namespace openquatt_mqtt_config {
 class OpenQuattMqttConfig;
 }
+namespace openquatt_cloud {
+class OpenQuattCloud;
+}
 namespace openquatt_usage_telemetry {
 
 class OpenQuattUsageTelemetry : public switch_::Switch,
@@ -94,6 +97,7 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
     this->boiler_connection_select_ = connection_select;
   }
   void set_mqtt_config(openquatt_mqtt_config::OpenQuattMqttConfig* config) { this->mqtt_config_ = config; }
+  void set_cloud(openquatt_cloud::OpenQuattCloud* cloud) { this->cloud_ = cloud; }
   void set_trend_ram_switch(switch_::Switch* feature_switch) { this->trend_ram_switch_ = feature_switch; }
   void set_trend_flash_switch(switch_::Switch* feature_switch) { this->trend_flash_switch_ = feature_switch; }
   void set_decision_log_flash_switch(switch_::Switch* feature_switch) {
@@ -248,6 +252,7 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
   switch_::Switch* boiler_assist_switch_{nullptr};
   select::Select* boiler_connection_select_{nullptr};
   openquatt_mqtt_config::OpenQuattMqttConfig* mqtt_config_{nullptr};
+  openquatt_cloud::OpenQuattCloud* cloud_{nullptr};
   switch_::Switch* trend_ram_switch_{nullptr};
   switch_::Switch* trend_flash_switch_{nullptr};
   switch_::Switch* decision_log_flash_switch_{nullptr};
