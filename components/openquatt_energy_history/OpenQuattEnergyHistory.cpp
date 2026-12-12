@@ -1792,18 +1792,20 @@ bool OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, 
 OpenQuattEnergyHistory::HeatingRates OpenQuattEnergyHistory::current_heating_rates() {
   if (this->clock_ == nullptr || !this->cost_meter_.has_gas_boiler()) return {};
   const auto now = this->clock_->now();
-  if (!now.is_valid()) return {};
+  const bool timed_rate_available = now.is_valid();
   const auto epoch = static_cast<uint32_t>(now.timestamp);
-  HeatingRates rates{this->fixed_electricity_.at(epoch), this->cost_meter_.fixed_gas_rate()};
+  HeatingRates rates{
+      timed_rate_available || !this->fixed_electricity_.active() ? this->fixed_electricity_.at(epoch) : costs::NO_PRICE,
+      this->cost_meter_.fixed_gas_rate()};
 #ifdef USE_OPENQUATT_WEATHER
   if (this->state_() != nullptr && this->state_()->dynamic_tariffs.active()) {
     auto& dynamic = this->state_()->dynamic_tariffs;
     const auto sample_ms = millis();
     costs::TariffSchedule view;
     if (dynamic.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms, view) != nullptr)
-      rates.electricity = costs::tariff_at(view, epoch);
+      rates.electricity = timed_rate_available ? costs::tariff_at(view, epoch) : costs::NO_PRICE;
     if (dynamic.schedule(costs::energyzero::Carrier::GAS, sample_ms, view) != nullptr)
-      rates.gas = costs::tariff_at(view, epoch);
+      rates.gas = timed_rate_available ? costs::tariff_at(view, epoch) : costs::NO_PRICE;
   }
 #endif
   return rates;

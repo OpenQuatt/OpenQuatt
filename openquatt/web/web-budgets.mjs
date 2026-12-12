@@ -157,7 +157,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Boiler block reasons in both locales (#1072): +5,271 B raw versus dev 01f62c97 (Node 24.14.1).
     // Links to the cloud web panel, Google Play and the App Store: +838 B raw / +227 B gzip
     // versus dev 886b1e14 (Node 24.4.1); preserves the existing 655 B raw headroom.
-    raw: 1_693_951,
+    // Dependent PR3 merged with dev: 1,698,760 B raw. Economic choice and both locales add
+    // 371 B raw / 142 B gzip (Node 24.14.1); retain 100 B raw headroom and the gzip growth limit.
+    raw: 1_695_841,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
