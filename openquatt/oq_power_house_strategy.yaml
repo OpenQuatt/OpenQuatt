@@ -27,6 +27,24 @@ globals:
     restore_value: false
     initial_value: '0.0'
 
+  # Power House demand contributions for detailed diagnostics
+  - id: oq_phouse_modelled_base_w
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: oq_phouse_selected_feedforward_w
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: oq_phouse_room_feedback_w
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: oq_phouse_adaptive_w
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+
   - id: oq_ph_request_last_loop_ms
     type: uint32_t
     restore_value: false
@@ -450,13 +468,63 @@ sensor:
     lambda: |-
       return id(oq_phouse_req_w);
 
+  # Power House demand contributions for detailed diagnostics
+  - platform: template
+    id: oq_phouse_modelled_base_w_sensor
+    name: "Power House – modelled base"
+    icon: mdi:home
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return id(oq_phouse_modelled_base_w);
+
+  - platform: template
+    id: oq_phouse_selected_feedforward_w_sensor
+    name: "Power House – selected feedforward"
+    icon: mdi:home-lightning-bolt
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return id(oq_phouse_selected_feedforward_w);
+
+  - platform: template
+    id: oq_phouse_room_feedback_w_sensor
+    name: "Power House – room feedback"
+    icon: mdi:thermostat
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return id(oq_phouse_room_feedback_w);
+
+  - platform: template
+    id: oq_phouse_adaptive_w_sensor
+    name: "Power House – adaptive"
+    icon: mdi:cog
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return id(oq_phouse_adaptive_w);
+
   - platform: template
     id: oq_phouse_comfort_memory_c_sensor
     name: "Power House – comfort memory"
-    internal: true
+    icon: mdi:memory
     unit_of_measurement: "°C"
     state_class: measurement
     accuracy_decimals: 3
+    entity_category: diagnostic
     update_interval: 5s
     lambda: |-
       return id(oq_phouse_comfort_memory_c);
@@ -464,13 +532,31 @@ sensor:
   - platform: template
     id: oq_phouse_effective_room_target_c_sensor
     name: "Power House – effective room target"
-    internal: true
+    icon: mdi:thermometer-auto
     unit_of_measurement: "°C"
+    device_class: temperature
     state_class: measurement
     accuracy_decimals: 2
+    entity_category: diagnostic
     update_interval: 5s
     lambda: |-
       return id(room_setpoint_selected).state + id(oq_phouse_comfort_memory_c);
+
+  - platform: template
+    id: oq_phouse_integrator_power_w_sensor
+    name: "Power House – integrerende bijsturing"
+    icon: mdi:chart-line-variant
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      const float kp = id(ph_kp_w_per_k).state;
+      const float memory_c = id(oq_phouse_comfort_memory_c);
+      if (isnan(kp) || isnan(memory_c)) return NAN;
+      return kp * memory_c;
 
   # Numeric fast first-start intent for the debug recorder (no behavior change).
   # 0=none, 1=room demand, 2=setpoint raise. The existing

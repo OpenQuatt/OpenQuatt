@@ -438,6 +438,11 @@ class Runtime {
     id(oq_phouse_last_ms) = demand.next.last_ms;
     id(oq_phouse_comfort_memory_c) = demand.next.comfort_memory_c;
     id(oq_phouse_demand_external) = demand.external;
+    // Expose individual demand contributions for detailed diagnostics
+    id(oq_phouse_modelled_base_w) = demand.contributions.modelled_base_w;
+    id(oq_phouse_selected_feedforward_w) = demand.contributions.selected_feedforward_w;
+    id(oq_phouse_room_feedback_w) = demand.contributions.room_feedback_w;
+    id(oq_phouse_adaptive_w) = demand.contributions.adaptive_w;
     // Ordinary room recovery retains a room-demand start until the full setpoint.
     // Controlled warmup also retains an existing run through intermediate steps,
     // until real comfort or session cancellation. Releasing this floor lets normal
@@ -807,6 +812,10 @@ class Runtime {
     id(oq_phouse_last_w) = 0.0f;
     id(oq_phouse_comfort_memory_c) = 0.0f;
     id(oq_phouse_demand_external) = false;
+    id(oq_phouse_modelled_base_w) = 0.0f;
+    id(oq_phouse_selected_feedforward_w) = 0.0f;
+    id(oq_phouse_room_feedback_w) = 0.0f;
+    id(oq_phouse_adaptive_w) = 0.0f;
     id(oq_P_hp_cap_w) = 0.0f;
     id(oq_P_deficit_w) = 0.0f;
   }

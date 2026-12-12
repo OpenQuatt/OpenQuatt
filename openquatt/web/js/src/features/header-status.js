@@ -27,6 +27,7 @@ import { renderHpWaterSensorOffsetsModal } from "../settings/water.js";
 import { renderSettingsSelectField } from "../settings/controls.js";
 import { formatDutchAmps } from "../settings/electrical-limit.js";
 import { renderHeatingStrategyAdviceModal } from "./heating-strategy-advice.js";
+import { renderPowerHouseRequestModal } from "./power-house-request.js";
 import { formatNumericState } from "../core/formatting.js";
 import { escapeHtml } from "../core/html.js";
 import { getIntlLocale, getLocale, t } from "../i18n/index.js";
@@ -805,6 +806,10 @@ import { render } from "../core/render-scheduler.js";
 
     if (state.systemModal === "heating-strategy-advice") {
       return renderHeatingStrategyAdviceModal();
+    }
+
+    if (state.systemModal === "power-house-request") {
+      return renderPowerHouseRequestModal();
     }
 
     if (state.systemModal === "electrical-limit-confirm") {

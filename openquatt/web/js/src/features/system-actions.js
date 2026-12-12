@@ -179,6 +179,10 @@ const systemActionHandlers = {
     state.systemModal = "heating-strategy-advice";
     render();
   },
+  "open-power-house-request-modal": () => {
+    state.systemModal = "power-house-request";
+    render();
+  },
   "apply-heating-strategy-advice": async (button) => {
     const target = String(button.dataset.heatingEnableTarget || "").trim() || "Disabled";
     state.busyAction = "quickstart-heating-enable";
