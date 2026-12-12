@@ -312,3 +312,33 @@ test("calendar buckets sum real daily costs before rendering the restored euro v
     state.energyHistoryPeriodSelection = previous.selection;
   }
 });
+
+test("1.6 kWh of booked boiler heat shows a €0.27 day total and the gas bar at 06:00", () => {
+  const keys = ["energyHistoryRaw", "energyHistoryView", "energyHistoryCostMode", "energyHistoryPeriodSelection"];
+  const previous = Object.fromEntries(keys.map(key => [key, state[key]]));
+  const previousLocale = getLocale();
+  try {
+    setLocale("nl", { persist: false, notify: false });
+    Object.assign(state, {
+      energyHistoryRaw: [
+        "@current|20261114|0|0|0|0|0|1600|1600",
+        "@hour|1|20261114|6|0|0|0|0|0|1600|1600|0|0|273|43",
+        "@cost|1|20261114|0|273037500000|0|0|0|182025|43",
+      ].join("\n"),
+      energyHistoryView: "day",
+      energyHistoryCostMode: true,
+      energyHistoryPeriodSelection: { day: "20261114" },
+    });
+    const panel = getEnergyHistoryPanelModel();
+    assert.equal(panel.costSummary.gas, 0.2730375);
+    assert.equal(panel.costBuckets[6].gas, 0.273);
+    assert.ok(panel.costBuckets.every((row, i) => i === 6 || row.gas === null));
+    const rendered = renderEnergyHistoryPanel(panel);
+    assert.match(rendered, /Gaskosten<\/p>\s*<strong class="oq-stat-value">€\s*0,27<\/strong>/);
+    assert.match(rendered, /06:00 - 07:00[^"]*Gaskosten €\s*0,273/);
+    assert.match(rendered, /class="oq-energy-history-bar oq-energy-history-bar--boiler"/);
+  } finally {
+    Object.assign(state, previous);
+    setLocale(previousLocale, { persist: false, notify: false });
+  }
+});
