@@ -87,7 +87,7 @@ Sensor hp2_4_way_valve, hp2_defrost, hp2_prot_oil_return;
 uint32_t hp2_last_real_heat_start_ms=0, hp2_last_level_change_ms=0;
 bool hp2_prev_heating_mode_active=false;
 #endif
-bool oq_curve_heat_request_active=true, oq_dual_hp_enabled=false;
+bool oq_curve_heat_request_active=true, oq_dual_hp_enabled=false, oq_strategy_heat_request_active=true;
 bool oq_cold_start_session_active=false, oq_cold_start_hp_blocked=false;
 bool oq_water_temp_hard_trip_active=false, oq_lowflow_fault_active=false;
 float oq_post_dhw_hp_water_c=NAN;
@@ -97,7 +97,7 @@ int oq_heating_demand_filtered=0, oq_last_lead_hp=0;
 float oq_P_hp_cap_w=0, oq_P_deficit_w=0, oq_curve_demand_continuous=5;
 float oq_dual_hp_enable_hold_elapsed_accum_min=0, oq_dual_hp_disable_hold_elapsed_accum_min=0;
 float oq_dual_hp_emergency_hold_elapsed_accum_min=0;
-uint32_t oq_curve_request_last_loop_ms=0, oq_ph_request_last_loop_ms=555;
+uint32_t oq_curve_request_last_loop_ms=0, oq_ph_request_last_loop_ms=555, oq_heat_last_loop_ms=0;
 uint32_t oq_duo_request_hold_until_ms=0;
 int oq_curve_request_total_level=0, oq_curve_request_owner_hp=0;
 int oq_curve_dispatch_hp1_level=0, oq_curve_dispatch_hp2_level=0, oq_curve_capacity_mode_code=0;
@@ -119,16 +119,10 @@ struct IncidentManager {
   Incident get_outputs(unsigned unit) const {
     assert(OQ_TOPOLOGY_DUO || unit==1); return hp[unit-1];
   }
-  bool boot_resume_pending(unsigned unit,uint32_t now) const {
-    assert(OQ_TOPOLOGY_DUO || unit==1); return boot[unit-1].pending(now);
-  }
-  int boot_resume_level(unsigned unit) const {
-    assert(OQ_TOPOLOGY_DUO || unit==1); return boot[unit-1].level();
-  }
-  bool boot_protection_hold(unsigned unit,uint32_t now) const { return boot[unit-1].protection_hold(now); }
-  int update_boot_resume(unsigned unit,bool abort,bool safety,bool inputs,bool adopt,uint32_t now) {
+  oq_boot_resume::Decision boot_resume_decision(int unit, uint32_t now) const { return boot[unit-1].decision(now); }
+  int update_boot_resume(unsigned unit,bool abort,bool safety,bool inputs,bool adopt,uint32_t now, oq_boot_resume::OtInput ot = oq_boot_resume::OtInput::READY) {
     return boot[unit-1].update(now,abort || hp[unit-1].must_stop,safety,inputs,
-                               adopt && hp[unit-1].available_for_start);
+                               adopt && hp[unit-1].available_for_start, ot);
   }
   bool startup_inhibited(unsigned unit) const { return boot[unit-1].stop_required(clock_ms); }
   uint32_t minimum_off_remaining_ms(unsigned,uint32_t) const { return 0; }
@@ -136,7 +130,7 @@ struct IncidentManager {
   void request_stop(unsigned unit,uint32_t) { hp[unit-1].run_state=oq_incidents::RunState::STOPPING; }
 } oq_incident_manager;
 namespace oq_boot_resume_runtime {
-struct Safety { bool abort=false, ready=true; } safety[2];
+struct Safety { bool abort=false, ready=true; const char* cause{}; bool ready_while_awaiting_ot{}; oq_boot_resume::OtInput ot{}; bool live_supply_ready{}, live_supply_unsafe{}; } safety[2];
 inline bool ota_hold(bool) { return false; }
 inline Safety capture(bool hp1) { return safety[hp1?0:1]; }
 // BOOT_UPDATE

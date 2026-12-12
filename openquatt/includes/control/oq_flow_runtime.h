@@ -4,11 +4,11 @@
 #include <stdint.h>
 
 #include "../sources/oq_source_receipt_runtime.h"
-#include "oq_boot_resume_runtime.h"
-#include "oq_defrost_logic.h"
 #include "oq_flow_control_logic.h"
 #include "oq_flow_delta_t_runtime.h"
+#include "oq_hp_boot_resume.h"
 #include "oq_sensor_source_runtime.h"
+#include "oq_supervisory_state_runtime.h"
 #include "../service/oq_service_logic.h"
 #include "../service/tasks/oq_manual_hp_logic.h"
 
@@ -94,15 +94,21 @@ class Runtime {
     const int task_code = id(oq_commissioning_task_code);
     const bool want_manual = id(oq_flow_control_mode).active_index().value_or(0) == 1;
     const bool frost = cm_code == 98;
-    const bool postflow = cm_code == 1 && config.compressor_postflow_active;
-    if (!postflow) postflow_recovery_ = {};
+    auto& boot = oq_supervisory_state_runtime::runtime().boot_pump();
     const bool cm100_idle = cm_code == 100 && task_code == oq_commissioning::TASK_NONE;
     const bool flow_idle = cm_code == 0 || cm100_idle;
+    if (boot.holding() && !flow_idle && !frost && cm_code != 100 && (!want_manual || cm_code == 1)) {
+      publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
+      return;
+    }
+    const bool postflow = cm_code == 1 && config.compressor_postflow_active;
+    if (!postflow) postflow_recovery_ = {};
+    const bool boot_seed = boot.needs_seed() && !want_manual && !frost && !flow_idle && cm_code != 100;
     const bool cm100_task_started =
         cm_code == 100 && task_code != oq_commissioning::TASK_NONE &&
         (last_cm_code_ != 100 || last_task_code_ == oq_commissioning::TASK_NONE || last_task_code_ != task_code);
 
-    if ((was_flow_idle_ && !flow_idle) || cm100_task_started) {
+    if (!boot_seed && ((was_flow_idle_ && !flow_idle) || cm100_task_started)) {
       auto_after_frost_ = false;
       start_auto_(config, cm100_task_started ? "CM100-task" : "idle->*");
     }
@@ -112,6 +118,7 @@ class Runtime {
 
     const bool auto_target_is_cooling = cm_code == 5;
     if (flow_idle) {
+      boot.seeded();
       was_manual_ = want_manual;
       last_auto_target_is_cooling_ = auto_target_is_cooling;
       pi_.stable_cnt = 0;
@@ -157,44 +164,37 @@ class Runtime {
       return;
     }
 
-    if (was_manual_ && !want_manual) start_auto_(config, "MANUAL->AUTO");
+    if (was_manual_ && !want_manual && !boot_seed) start_auto_(config, "MANUAL->AUTO");
     was_manual_ = want_manual;
 
     const bool manual_flow_pi =
         id(oq_manual_flow_active) && cm_code == 100 && task_code == oq_commissioning::TASK_MANUAL_FLOW;
     const bool hp_water_calibration_pi = id(oq_hp_water_calibration_active) && cm_code == 100 &&
                                          task_code == oq_commissioning::TASK_HP_WATER_CALIBRATION;
-    // The write guard preserves the actual circulation during acquisition. Do
-    // not advance AUTO from a command that neither ODU could have received.
-    if (!want_manual && !frost && !auto_after_frost_ && pump_boot_resume_pending_(millis())) {
-      waiting_for_boot_pump_ = true;
+    oq_flow_control::PostflowSample circulation{};
+    const uint64_t now = oq_sources::monotonic_ms();
+    if (postflow || boot_seed) {
+      circulation = oq_sensor_source::runtime().postflow_sample(now);
+      circulation.invalid |= id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active);
+    }
+    const int frost_pwm = auto_after_frost_ ? oq_flow_control::clamp_ipwm(config.frost_ipwm) : 0;
+    const int boot_pwm = boot_seed ? boot_seed_pwm_(circulation, config.minimum_flow_lph, now, frost_pwm) : 0;
+    if (postflow && boot_seed && !boot_pwm && frost_pwm == 0 && !postflow_recovery_.limit &&
+        oq_flow_control::can_wait_for_boot_postflow_pwm(circulation, config.minimum_flow_lph, now)) {
       publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
       return;
     }
-    PumpResume boot_pump{};
-    if (waiting_for_boot_pump_) {
-      waiting_for_boot_pump_ = false;
-      if (!want_manual && !frost) {
-        const auto resumed = resumed_pump_(millis(), 0);
-        if (resumed.pwm) {
-          boot_pump = resumed;
-          start_auto_(config, "boot handoff", resumed.pwm);
-        }
-      }
-    }
-    int pwm = oq_flow_control::clamp_ipwm((int)id(oq_flow_last_pwm));
-    oq_flow_control::PostflowSample circulation{};
+    if (boot_seed || want_manual || cm_code == 100) boot.seeded();
+    if (boot_seed && !frost_pwm) start_auto_(config, "boot handoff", boot_pwm);
     int postflow_limit = 0;
+    bool postflow_released = false;
     if (postflow) {
-      circulation = oq_sensor_source::runtime().postflow_sample(oq_sources::monotonic_ms());
-      circulation.invalid |= id(oq_lowflow_fault_active) || id(oq_water_temp_hard_trip_active);
+      circulation.invalid |= boot_seed && !boot_pwm;
       const int old_limit = postflow_recovery_.limit;
       postflow_limit = postflow_recovery_.update(circulation, config.minimum_flow_lph, !want_manual);
-      if (old_limit && !postflow_limit) {
-        pi_ = {};
-        pwm = circulation.confirmed_pwm;
-      }
+      postflow_released = old_limit && !postflow_limit;
     }
+    int pwm = postflow_released ? circulation.confirmed_pwm : oq_flow_control::clamp_ipwm((int)id(oq_flow_last_pwm));
     oq_flow_control::ExecutionMode mode = oq_flow_control::ExecutionMode::AUTO;
 
     if (want_manual && !manual_flow_pi && !hp_water_calibration_pi && !frost) {
@@ -215,19 +215,10 @@ class Runtime {
           cm_code, oq_manual_hp::owns_control(), id(oq_manual_hp1_mode_code), id(oq_manual_hp2_mode_code));
       float flow_lph =
           postflow ? (circulation.flow.valid ? circulation.flow.value : NAN) : id(flow_rate_selected).state;
-      if (boot_pump.pwm) flow_lph = boot_pump.flow_lph;
+      if (boot_seed && oq_flow_control::postflow_proven(circulation, config.minimum_flow_lph))
+        flow_lph = circulation.flow.value;
       if (auto_after_frost_) {
-        const uint32_t now_ms = millis();
-        // Leave the physical pump commands in place until the boot handoff resolves.
-        if (pump_boot_resume_pending_(now_ms)) {
-          publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
-          return;
-        }
-        const int frost_pwm = oq_flow_control::clamp_ipwm(config.frost_ipwm);
-        const auto resumed = cooling_target ? PumpResume{} : resumed_pump_(now_ms, frost_pwm);
-        // Use the checked flow sample even when a rejected readback falls back to a saved seed.
-        if (std::isfinite(resumed.flow_lph)) flow_lph = resumed.flow_lph;
-        start_auto_(config, "CM98->AUTO", resumed.pwm);
+        start_auto_(config, "CM98->AUTO", cooling_target ? 0 : boot_pwm);
         pwm = id(oq_flow_last_pwm);
         auto_after_frost_ = false;
       }
@@ -235,6 +226,7 @@ class Runtime {
           oq_flow_control::select_flow_setpoint(manual_flow_pi, id(oq_manual_flow_setpoint_lph).state, cooling_target,
                                                 id(oq_cooling_flow_setpoint_lph).state, id(oq_flow_setpoint_lph).state);
       setpoint_lph = oq_flow_delta_t_runtime::apply(setpoint_lph, cm_code);
+      if (postflow_released) oq_flow_control::begin_postflow_pi(pi_, flow_lph, setpoint_lph, config.minimum_flow_lph);
       oq_flow_control::PiInputs inputs{flow_lph,   setpoint_lph, pwm, id(oq_flow_kp).state, id(oq_flow_ki).state,
                                        config.dt_s};
       const auto result = oq_flow_control::update_pi(pi_, inputs);
@@ -267,42 +259,14 @@ class Runtime {
   }
 
  private:
-  static bool pump_boot_resume_pending_(uint32_t now_ms) {
-    const auto& incidents = id(oq_incident_manager);
-#if OQ_TOPOLOGY_DUO
-    if (incidents.boot_resume_pending(2U, now_ms)) return true;
-#endif
-    return incidents.boot_resume_pending(1U, now_ms);
-  }
-
-  struct PumpResume {
-    int pwm{0};
-    float flow_lph{NAN};
-  };
-
-  PumpResume resumed_pump_(uint32_t now_ms, int frost_pwm) {
-    const auto& incidents = id(oq_incident_manager);
-    bool resumed = incidents.boot_protection_hold(1U, now_ms);
+  static int boot_seed_pwm_(const oq_flow_control::PostflowSample& sample, float minimum, uint64_t now, int frost) {
+    if (!oq_flow_control::boot_postflow_pwm(sample, minimum)) return 0;
     const oq_sources::RawFloatReceipt* peer = nullptr;
 #if OQ_TOPOLOGY_DUO
-    resumed = resumed || incidents.boot_protection_hold(2U, now_ms);
-    if (!id(hp2_is_online)) return {};
     peer = &oq_sources::hp2.pump_pwm;
 #endif
-    if (!resumed || !id(hp1_is_online) || id(oq_lowflow_fault_active) ||
-        oq_boot_resume_runtime::read_sources == nullptr)
-      return {};
-
-    const uint64_t now_monotonic_ms = oq_sources::monotonic_ms();
-    const auto sources = oq_boot_resume_runtime::read_sources(now_monotonic_ms);
-    if (!sources.flow_fresh ||
-        !oq_defrost::minimum_flow_ready(sources.flow_lph, oq_boot_resume_runtime::minimum_flow_lph))
-      return {};
-
-    // A fresh read can contain a frost command queued after boot acquisition ended.
-    const int pwm = oq_flow_control::confirmed_common_pump_pwm(oq_sources::hp1.pump_pwm, peer, now_monotonic_ms,
-                                                               oq_boot_resume::COMMAND_FRESH_MS, frost_pwm);
-    return {pwm, sources.flow_lph};
+    return oq_flow_control::confirmed_common_pump_pwm(oq_sources::hp1.pump_pwm, peer, now,
+                                                      oq_boot_resume::COMMAND_FRESH_MS, frost);
   }
 
   void start_auto_(const TickConfig& config, const char* reason, int resumed_pwm = 0) {
@@ -386,7 +350,6 @@ class Runtime {
   int last_cm_code_ = 0;
   int last_task_code_ = 0;
   int last_fixed_mode_ = 0;
-  bool waiting_for_boot_pump_{false};
   oq_flow_control::PostflowRecovery postflow_recovery_{};
   bool have_published_mode_ = false;
   oq_flow_control::ExecutionMode published_mode_ = oq_flow_control::ExecutionMode::CM0;

@@ -94,9 +94,11 @@ class Runtime {
                               (id(oq_strategy_active_code) == 2 || id(oq_strategy_active_code) == 3) &&
                               id(oq_strategy_output_source_code) == id(oq_strategy_active_code) &&
                               static_cast<uint32_t>(config.now_ms - id(oq_strategy_output_updated_ms)) <= 30000U;
-    this->resume_boot_cycle_(true, inputs_ready, config.now_ms);
+    const bool demand_valid = id(oq_strategy_active_code) == 3 || oq_heating_curve_runtime::runtime().demand_valid();
+    const uint32_t strategy_ms = id(oq_strategy_output_updated_ms);
+    this->resume_boot_cycle_(true, inputs_ready, config.now_ms, strategy_ms, demand_valid);
 #if OQ_TOPOLOGY_DUO
-    this->resume_boot_cycle_(false, inputs_ready, config.now_ms);
+    this->resume_boot_cycle_(false, inputs_ready, config.now_ms, strategy_ms, demand_valid);
 #endif
     const float cooling_off_state = id(cooling_minimum_off_time).state;
     int cooling_off_s = !isfinite(cooling_off_state) ? 600 : static_cast<int>(lroundf(cooling_off_state));
@@ -459,8 +461,10 @@ class Runtime {
   }
 
  private:
-  void resume_boot_cycle_(bool hp1, bool inputs_ready, uint32_t now) {
-    const int level = oq_boot_resume_runtime::update(hp1, true, inputs_ready);
+  void resume_boot_cycle_(bool hp1, bool inputs_ready, uint32_t now, uint32_t strategy_ms = 0,
+                          bool demand_valid = false) {
+    const int level = oq_boot_resume_runtime::update(hp1, true, inputs_ready, id(oq_strategy_heat_request_active),
+                                                     strategy_ms, demand_valid);
     if (level <= 0) return;
     // This is continuation, not a new start or a new quota entry. Start the
     // minimum-runtime clock conservatively now; pre-reboot runtime is unknown.
@@ -472,6 +476,7 @@ class Runtime {
     // Re-score the adopted topology on the next tick of either strategy.
     id(oq_ph_request_last_loop_ms) = 0;
     id(oq_curve_request_last_loop_ms) = 0;
+    if (id(oq_incident_manager).boot_resume_decision(hp1 ? 1U : 2U, millis()).live) id(oq_heat_last_loop_ms) = 0;
   }
 
   void publish_frequency_limit_block_(bool is_hp1, const Cycle& cycle) {
@@ -534,7 +539,8 @@ class Runtime {
                               incident.run_state == oq_incidents::RunState::STOP_UNCONFIRMED;
     // STOPPING may outlive its global cause without must_stop; finish the physical stop before defrost.
     oq_boot_resume_runtime::update(is_hp1);
-    if (id(oq_incident_manager).boot_resume_pending(hp_index, cycle.config.now_ms)) return previous;
+    const auto boot = id(oq_incident_manager).boot_resume_decision(hp_index, millis());
+    if (boot.pending()) return previous;
     // A protection cycle starting AFTER adoption retains the existing ODU
     // ownership path below. The extra boot hold only covers normal heating.
     const auto& raw = is_hp1 ? oq_sources::hp1
@@ -545,17 +551,19 @@ class Runtime {
 #endif
     const bool oil_return = raw.status_2119.valid && (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) != 0U;
     // Use live time: the tick snapshot can predate adoption and underflow this hold's unsigned elapsed time.
-    const bool boot_hold = id(oq_incident_manager).boot_protection_hold(hp_index, millis()) &&
-                           !defrost->cycle.observed_active() && !defrost->holding() && !oil_return;
+    const bool boot_hold = boot.hold && !defrost->cycle.observed_active() && !defrost->holding() && !oil_return;
     const auto boot_safety = boot_hold ? oq_boot_resume_runtime::capture(is_hp1) : oq_boot_resume_runtime::Safety{};
+    const bool live_handoff_stop = boot_hold && boot.live &&
+                                   (!id(oq_strategy_heat_request_active) || !boot_safety.live_supply_ready ||
+                                    boot_safety.ot != oq_boot_resume::OtInput::READY);
     const bool safety_stop =
         stop_pending || this->defrost_safety_stop_(is_hp1) ||
         (!(cycle.manual_service_active && requested > 0 && oq_manual_hp::positive_cooling_request(is_hp1)) &&
          oq_cooling::confirmed_dew_stop_requires_off(id(oq_cooling_stop_reason_code),
                                                      cycle.request_mode_code == 1 || was_cooling)) ||
-        (boot_hold && (boot_safety.abort || !boot_safety.ready));
-    // Unknown defrost/oil-return tails are reconstructed as a conservative
-    // three-minute hold. Safety/permission loss always ends this hold.
+        (boot_hold && (boot_safety.abort || !boot_safety.ready)) || live_handoff_stop;
+    // Briefly bridge cached requests at live adoption; the longer protection
+    // tail is only for a planned handoff. Safety and explicit vetoes win.
     if (boot_hold && previous > 0 && !safety_stop && cycle.frequency.frequency_allowed(is_hp1, 2, previous))
       return previous;
     if (defrost->cycle.telemetry_fault(cycle.config.now_ms)) requested = level = 0;

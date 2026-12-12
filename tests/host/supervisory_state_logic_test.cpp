@@ -455,6 +455,198 @@ void test_flow_guard_and_cm1_idle_hold() {
   assert(hold_cm1_until_hp_idle(true, 0, true));
 }
 
+void test_boot_pump_consumes_one_readback_after_release() {
+  oq_supervisory_state::BootPumpHandoff pump;
+  pump.update(false);
+  assert(!pump.holding() && !pump.needs_seed());
+  pump.update(true);
+  assert(pump.holding() && !pump.needs_seed());
+  pump.seeded();  // A standby tick cannot lose a retention decision.
+  assert(pump.holding());
+  pump.update(false);
+  assert(!pump.holding() && pump.needs_seed());
+  pump.update(false);
+  assert(pump.needs_seed());
+  pump.seeded();
+  pump.update(false);
+  assert(!pump.holding() && !pump.needs_seed());
+}
+
+void test_boot_circulation_waits_for_live_postflow_or_confirmed_stop() {
+  using namespace oq_supervisory_state;
+  for (const bool stopped : {false, true}) {
+    BootCirculationGuard guard;
+    const auto awaiting_feedback = guard.update(1U, false, false, false);
+    assert(awaiting_feedback.preserve_pump && !awaiting_feedback.require_postflow);
+    const auto feedback = guard.update(10000U, stopped, !stopped, false);
+    assert(!feedback.preserve_pump && !feedback.require_postflow);
+    assert(!guard.update(10001U, false, false, false).preserve_pump);
+  }
+}
+
+void test_boot_circulation_releases_for_unsafe_flow_or_deadline() {
+  using namespace oq_supervisory_state;
+  for (const bool confirmed_unsafe : {false, true}) {
+    BootCirculationGuard guard;
+    const auto before_deadline = guard.update(kBootPumpReadbackMs - 1U, false, false, false);
+    assert(before_deadline.preserve_pump && !before_deadline.require_postflow);
+    const auto fallback =
+        guard.update(kBootPumpReadbackMs - (confirmed_unsafe ? 1U : 0U), false, false, confirmed_unsafe);
+    assert(!fallback.preserve_pump && fallback.require_postflow);
+    assert(standby_requires_postflow(0, fallback.require_postflow));
+    assert(flow_guard_required(false, fallback.require_postflow, false));
+    // A transient fault clearing without confirmed flow does not rearm the hold.
+    assert(!guard.update(kBootPumpReadbackMs, false, false, false).preserve_pump);
+    assert(guard.update(kPostflowLinkLossHoldMs - 1U, false, false, false).require_postflow);
+    assert(!guard.update(kPostflowLinkLossHoldMs, false, false, false).require_postflow);
+  }
+
+  BootCirculationGuard fresh_stop;
+  assert(fresh_stop.update(kBootPumpReadbackMs, false, false, false).require_postflow);
+  assert(!fresh_stop.update(kBootPumpReadbackMs + 1U, true, false, true).require_postflow);
+}
+
+void test_boot_standby_waits_for_second_stop_poll_without_postflow() {
+  using namespace oq_supervisory_state;
+  oq_incidents::HpIncidentEngine hp;
+  oq_sources::RawFloatReceipt mode, frequency;
+  BootCirculationGuard guard;
+  assert(guard.update(15000U, false, false, false).standby_pending);
+  mode.observe(0.0f, 16000U, true);
+  frequency.observe(0.0f, 16000U, true);
+  hp.observe_run({16000U, true, false, true, true, 0.0f});
+  assert(hp.outputs().run_state == oq_incidents::RunState::STOPPING);
+  assert(!boot_compressor_activity(hp.outputs(), mode, frequency, 20000U));
+  assert(boot_standby_observed(mode, frequency, 20000U));
+  const auto pending = guard.update(20000U, false, false, false, false, true);
+  assert(pending.standby_pending && pending.preserve_pump && !pending.require_postflow);
+  hp.observe_run({26500U, true, false, true, true, 0.0f});
+  assert(hp.outputs().stop_confirmed);
+  const auto stopped = guard.update(27000U, true, false, false, false, true);
+  assert(!stopped.preserve_pump && !stopped.require_postflow);
+}
+
+void test_boot_standby_does_not_mask_activity_or_missing_feedback() {
+  using namespace oq_supervisory_state;
+  oq_incidents::DerivedOutputs out;
+  oq_sources::RawFloatReceipt mode, frequency;
+  assert(!boot_standby_observed(mode, frequency, 1000U));
+  mode.observe(2.0f, 1000U, true);
+  assert(boot_compressor_activity(out, mode, frequency, 1000U));
+  mode.observe(0.0f, 2000U, true);
+  frequency.observe(42.0f, 2000U, true);
+  assert(boot_compressor_activity(out, mode, frequency, 2000U));
+  frequency.observe(0.0f, 3000U, true);
+  out.must_stop = true;
+  assert(!boot_compressor_activity(out, mode, frequency, 3000U));
+  out.stop_confirmation_pending = true;
+  assert(boot_compressor_activity(out, mode, frequency, 3000U));
+  assert(!boot_standby_observed(mode, frequency, 20000U));
+
+  BootCirculationGuard earlier_activity;
+  const auto running = earlier_activity.update(2000U, false, false, false, true);
+  assert(running.preserve_pump && !running.standby_pending);
+  assert(earlier_activity.update(20000U, false, false, false, false, true).require_postflow);
+  BootCirculationGuard failed_read, hard_trip, bounded;
+  assert(failed_read.update(19999U, false, false, false, false, true).standby_pending);
+  assert(failed_read.update(20000U, false, false, false).require_postflow);
+  assert(hard_trip.update(10000U, false, false, true, false, true).require_postflow);
+  assert(bounded.update(kBootStandbyConfirmationMs - 1U, false, false, false, false, true).standby_pending);
+  assert(bounded.update(kBootStandbyConfirmationMs, false, false, false, false, true).require_postflow);
+}
+
+void test_power_on_idle_stop_does_not_require_postflow() {
+  using namespace oq_supervisory_state;
+  using namespace oq_incidents;
+  HpIncidentEngine hp;
+  CompressorPostflowGuard guard;
+  oq_sources::RawFloatReceipt mode, frequency;
+  const auto observe_idle = [&](uint32_t t) {
+    mode.observe(0.0f, t, true);
+    frequency.observe(0.0f, t, true);
+  };
+
+  assert(hp.request_stop(1000U));
+  assert(guard.update(hp.outputs(), frequency, 1000U, mode, true).required);
+  hp.observe_run({10000U, true, false, true, true, 0.0f});
+  observe_idle(10000U);
+  assert(hp.outputs().run_state == RunState::STOPPING && !hp.outputs().stop_confirmed);
+  assert(!guard.update(hp.outputs(), frequency, 10000U, mode, true).required);
+  assert(guard.update(hp.outputs(), frequency, 10000U, mode, false).required);
+  assert(guard.update(hp.outputs(), frequency, 25001U, mode, true).required);
+
+  hp.observe_run({26000U, true, false, true, true, 0.0f});
+  observe_idle(26000U);
+  assert(hp.outputs().stop_confirmed);
+  assert(!guard.update(hp.outputs(), frequency, 26000U, mode, true).required);
+  auto later_stop = hp.outputs();
+  later_stop.run_state = RunState::STOPPING;
+  later_stop.stop_confirmed = false;
+  assert(guard.update(later_stop, frequency, 26000U, mode, true).required);
+}
+
+void test_power_on_preserves_postflow_evidence_and_safety_waits() {
+  using namespace oq_supervisory_state;
+  using namespace oq_incidents;
+  DerivedOutputs outputs;
+  outputs.run_state = RunState::STOPPING;
+  oq_sources::RawFloatReceipt mode, frequency;
+  mode.observe(0.0f, 10000U, true);
+  frequency.observe(0.0f, 10000U, true);
+
+  for (const auto block : {&DerivedOutputs::stop_unconfirmed, &DerivedOutputs::confirmed_link_loss_active}) {
+    CompressorPostflowGuard guard;
+    outputs.*block = true;
+    assert(guard.update(outputs, frequency, 10000U, mode, true).required);
+    outputs.*block = false;
+    assert(guard.update(outputs, frequency, 10000U, mode, true).required);
+  }
+
+  CompressorPostflowGuard moving_guard, mode_guard, start_guard, invalid_guard;
+  auto active = frequency;
+  active.observe(1.0f, 10000U, true);
+  auto heating = mode;
+  heating.observe(2.0f, 10000U, true);
+  assert(moving_guard.update(outputs, active, 10000U, mode, true).required);
+  assert(moving_guard.update(outputs, frequency, 10000U, mode, true).required);
+  assert(mode_guard.update(outputs, frequency, 10000U, heating, true).required);
+  assert(mode_guard.update(outputs, frequency, 10000U, mode, true).required);
+  assert(invalid_guard.update(outputs, frequency, 10000U, {}, true).required);
+  outputs.run_state = RunState::WAIT_COMPRESSOR;
+  assert(start_guard.update(outputs, frequency, 10000U, mode, true).required);
+  outputs.run_state = RunState::STOPPING;
+  assert(start_guard.update(outputs, frequency, 10000U, mode, true).required);
+}
+
+void test_cold_standby_does_not_invent_postflow_when_startup_stop_confirmation_is_slow() {
+  using namespace oq_supervisory_state;
+  using namespace oq_incidents;
+  DerivedOutputs outputs;
+  outputs.run_state = RunState::STOPPING;
+  outputs.stop_confirmation_pending = true;
+  oq_sources::RawFloatReceipt mode, frequency;
+  CompressorPostflowGuard actual;
+  BootCirculationGuard boot;
+  assert(boot.update(1000U, false, false, false).preserve_pump);
+
+  // A slow startup still needs current measurements, not merely a pending stop.
+  assert(actual.update(outputs, frequency, 41000U, mode, true).required);
+  assert(!boot_pump_can_release(false, false, true, true));
+  mode.observe(0.0f, 41000U, true);
+  frequency.observe(0.0f, 41000U, true);
+  const bool needed = actual.update(outputs, frequency, 42000U, mode, true).required;
+  assert(!needed && outputs.stop_confirmation_pending && !outputs.stop_confirmed);
+  assert(boot_pump_can_release(true, false, true, needed));
+  const auto release = boot.update(42000U, boot_pump_can_release(true, false, true, needed), false, false, true, true);
+  assert(!release.preserve_pump && !release.require_postflow);
+  assert(!boot_pump_can_release(true, false, false, false));  // Software restart unchanged.
+  assert(!boot_pump_can_release(true, false, true, true));    // Real activity still needs circulation.
+  frequency.observe(30.0f, 43000U, true);
+  assert(actual.update(outputs, frequency, 43000U, mode, true).required);
+  frequency.observe(0.0f, 44000U, true);
+  assert(actual.update(outputs, frequency, 44000U, mode, true).required);
+}
+
 void test_postflow_waits_for_both_fresh_stop_reads_after_watchdog_timeout() {
   using namespace oq_supervisory_state;
   oq_incidents::HpIncidentEngine hp;
@@ -598,6 +790,14 @@ int main() {
   test_override_timeout();
   test_silent_window();
   test_flow_guard_and_cm1_idle_hold();
+  test_boot_pump_consumes_one_readback_after_release();
+  test_boot_circulation_waits_for_live_postflow_or_confirmed_stop();
+  test_boot_circulation_releases_for_unsafe_flow_or_deadline();
+  test_boot_standby_waits_for_second_stop_poll_without_postflow();
+  test_boot_standby_does_not_mask_activity_or_missing_feedback();
+  test_power_on_idle_stop_does_not_require_postflow();
+  test_power_on_preserves_postflow_evidence_and_safety_waits();
+  test_cold_standby_does_not_invent_postflow_when_startup_stop_confirmation_is_slow();
   test_postflow_waits_for_both_fresh_stop_reads_after_watchdog_timeout();
   test_postflow_releases_an_offline_unit_without_clearing_incident_stop();
   test_postflow_link_recovery_requires_new_motion_to_extend_hold();

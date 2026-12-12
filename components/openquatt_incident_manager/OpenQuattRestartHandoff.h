@@ -18,6 +18,10 @@ bool initialize_restart_handoff(uint32_t minimum_off_ms);
 bool restart_handoff_storage_ready();
 bool boot_resume_eligible(uint8_t hp_index = 0U);
 bool boot_resume_image_confirmed();
+bool live_boot_resume_eligible();
+bool begin_live_boot_resume();
+bool live_boot_attempt_marked();
+void resolve_live_boot_attempt();
 using OtaResumeGuardReader = uint8_t (*)();
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader);
 uint8_t current_running_resume_mask();
@@ -45,6 +49,7 @@ class OpenQuattOtaHandoff : public Component
   bool cycle_hold(uint8_t hp_index, uint32_t now_ms);
 #ifdef USE_OTA_STATE_LISTENER
   void set_background_ota(ota::OTAComponent* component) { this->background_ota_ = component; }
+  void set_download_ota(ota::OTAComponent* component) { this->download_ota_ = component; }
   void on_ota_global_state(ota::OTAState state, float progress, uint8_t error, ota::OTAComponent* component) override;
 #endif
 
@@ -59,7 +64,11 @@ class OpenQuattOtaHandoff : public Component
   bool ota_handoff_attempted_{false};
   bool ota_active_{false};
 #ifdef USE_OTA_STATE_LISTENER
+  bool ota_supervised_(ota::OTAComponent* component) const {
+    return component != nullptr && (component == this->background_ota_ || component == this->download_ota_);
+  }
   ota::OTAComponent* background_ota_{nullptr};
+  ota::OTAComponent* download_ota_{nullptr};
 #endif
   restart_handoff::OtaResumePolicy ota_resume_;
   restart_handoff::PowerHouseResumeState ota_power_house_{};

@@ -30,6 +30,21 @@ struct PostflowSample {
   uint64_t newest_ms{0};
 };
 
+inline bool postflow_proven(const PostflowSample& sample, float minimum) {
+  return !sample.invalid && sample.route && sample.pumps && sample.flow.valid && sample.flow.value >= minimum;
+}
+
+inline int boot_postflow_pwm(const PostflowSample& sample, float minimum) {
+  if (!postflow_proven(sample, minimum) || sample.confirmed_pwm < kMinimumIpwm || sample.confirmed_pwm > kMaximumIpwm)
+    return 0;
+  return sample.confirmed_pwm;
+}
+
+// The slow R2015 poll can lag the first flow and compressor readbacks.
+inline bool can_wait_for_boot_postflow_pwm(const PostflowSample& sample, float minimum, uint64_t uptime_ms) {
+  return uptime_ms < 45000U && postflow_proven(sample, minimum);
+}
+
 // A zero limit releases the normal controller. Distinct producer timestamps are
 // required: polling the same cached measurement twice cannot demonstrate recovery.
 struct PostflowRecovery {
@@ -47,7 +62,7 @@ struct PostflowRecovery {
     }
     route = sample.route;
     pumps = sample.pumps;
-    if (sample.invalid || !route || !pumps || !sample.flow.valid || sample.flow.value < minimum) {
+    if (!postflow_proven(sample, minimum)) {
       previous = {};
       limit = kMinimumIpwm;
     } else if (limit) {
@@ -248,6 +263,13 @@ struct State {
   int stable_cnt = 0;
   bool pi_failsafe = false;
 };
+
+// A confirmed recovery can begin reducing excess flow against the effective
+// target. Other AUTO starts keep the ordinary setpoint ramp.
+inline void begin_postflow_pi(State& state, float flow, float setpoint, float minimum) {
+  state = {};
+  if (std::isfinite(setpoint) && setpoint >= minimum && flow > setpoint) state.sp_f = setpoint;
+}
 
 struct PiInputs {
   float pv = NAN;

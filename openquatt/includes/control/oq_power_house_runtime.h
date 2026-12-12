@@ -247,16 +247,19 @@ class Runtime {
     const float system_supply_c =
         std::isfinite(post_dhw_hp_water_c) ? post_dhw_hp_water_c : id(oq_system_supply_temp).state;
     const bool allow_low_supply_boundary_estimate = id(oq_cold_start_session_active) && !id(oq_cold_start_hp_blocked);
-    bool any_resume_pending = oq_hp_operation::allows(1U) && id(oq_incident_manager).boot_resume_pending(1, now_ms);
+    bool any_resume_pending =
+        oq_hp_operation::allows(1U) && id(oq_incident_manager).boot_resume_decision(1, now_ms).pending();
 #if OQ_TOPOLOGY_DUO
-    any_resume_pending |= oq_hp_operation::allows(2U) && id(oq_incident_manager).boot_resume_pending(2, now_ms);
+    any_resume_pending |=
+        oq_hp_operation::allows(2U) && id(oq_incident_manager).boot_resume_decision(2, now_ms).pending();
 #endif
     const auto capture_candidate = [&](uint8_t hp, int previous) {
       return oq_hp_candidate::candidate_during_boot_resume(
           oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(hp), previous,
                                            oq_hp_operation::allows(hp)),
-          id(oq_incident_manager).boot_resume_pending(hp, now_ms), id(oq_incident_manager).boot_resume_level(hp),
-          any_resume_pending, oq_power_house_dispatch::kMaxLevel);
+          id(oq_incident_manager).boot_resume_decision(hp, now_ms).pending(),
+          id(oq_incident_manager).boot_resume_decision(hp, now_ms).level, any_resume_pending,
+          oq_power_house_dispatch::kMaxLevel);
     };
     auto hp1_candidate = capture_candidate(1, id(hp1_last_applied_level));
     hp1_candidate.minimum_off_ready = oq_hp_candidate::minimum_off_ready(
@@ -318,9 +321,9 @@ class Runtime {
       if (!hp1) last_start_ms = id(hp2_last_real_heat_start_ms);
 #endif
       const uint8_t hp_index = hp1 ? 1U : 2U;
-      const bool pending = id(oq_incident_manager).boot_resume_pending(hp_index, now_ms);
-      const bool boot_hold = id(oq_incident_manager).boot_protection_hold(hp_index, now_ms) && !defrost &&
-                             !valve_defrost && !(hp1 ? hp1_oil_return : hp2_oil_return);
+      const auto boot = id(oq_incident_manager).boot_resume_decision(hp_index, now_ms);
+      const bool pending = boot.pending();
+      const bool boot_hold = boot.hold && !defrost && !valve_defrost && !(hp1 ? hp1_oil_return : hp2_oil_return);
       result.fixed_level = pending || boot_hold ? candidate.previous_applied_level : 0;
       const bool peer_valve_defrost = duo && (hp1 ? hp2_valve_defrost : hp1_valve_defrost);
       result.feedback_hold_level = feedback[hp1 ? 0 : 1].hold_level(
@@ -972,8 +975,8 @@ class Runtime {
 #endif
       const bool may_learn = raw.status_2108.fresh(receipt_now, 30000) && raw.status_2119.fresh(receipt_now, 30000) &&
                              (static_cast<uint16_t>(std::lround(raw.status_2119.value)) & 0x0048U) == 0 && !transient &&
-                             !id(oq_incident_manager).boot_resume_pending(hp, now_ms) &&
-                             !id(oq_incident_manager).boot_protection_hold(hp, now_ms) &&
+                             !id(oq_incident_manager).boot_resume_decision(hp, now_ms).pending() &&
+                             !id(oq_incident_manager).boot_resume_decision(hp, now_ms).hold &&
                              // session_active spans the entire heating request, including normal running.
                              !id(oq_cold_start_pending) && !id(oq_cold_start_hp_blocked) &&
                              !id(oq_cold_start_assist_active) && started_ms > 0 &&
@@ -1001,9 +1004,9 @@ class Runtime {
   void restore_boot_demand_(const oq_power_house::DemandInput& input, const oq_power_house::DemandTuning& tuning,
                             const TickConfig& config) {
     if (this->boot_demand_checked_) return;
-    const bool pending = id(oq_incident_manager).boot_resume_pending(1U, input.now_ms)
+    const bool pending = id(oq_incident_manager).boot_resume_decision(1U, input.now_ms).pending()
 #if OQ_TOPOLOGY_DUO
-                         || id(oq_incident_manager).boot_resume_pending(2U, input.now_ms)
+                         || id(oq_incident_manager).boot_resume_decision(2U, input.now_ms).pending()
 #endif
         ;
     if (pending && (!oq_power_house::decide_demand(input, tuning, this->demand_state_).valid ||

@@ -44,10 +44,9 @@ struct FakeIncidentManager {
   const UnitState* unit_(uint8_t hp) const { return hp>=1 && hp<=2 ? &units[hp-1] : nullptr; }
   FakeIncidentOutput get_outputs(unsigned hp) const { return outputs[hp-1]; }
   bool startup_inhibited(unsigned hp) const { return inhibited[hp-1]; }
-  bool boot_resume_pending(unsigned hp,uint32_t now) const { return units[hp-1].boot_resume.pending(now); }
-  int boot_resume_level(unsigned hp) const { return units[hp-1].boot_resume.level(); }
-  int update_boot_resume(unsigned hp,bool abort,bool ready,bool inputs,bool adopt,uint32_t now) {
-    return units[hp-1].boot_resume.update(now,abort,ready,inputs,adopt);
+  oq_boot_resume::Decision boot_resume_decision(int hp, uint32_t now) const { return units[hp-1].boot_resume.decision(now); }
+  int update_boot_resume(unsigned hp,bool abort,bool ready,bool inputs,bool adopt,uint32_t now, oq_boot_resume::OtInput ot = oq_boot_resume::OtInput::READY) {
+    return units[hp-1].boot_resume.update(now,abort,ready,inputs,adopt, ot);
   }
 ''' + candidate + "\n};"
     prefix = prefix.replace(old_manager.group(), replacement)

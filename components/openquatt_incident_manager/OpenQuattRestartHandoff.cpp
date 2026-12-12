@@ -21,6 +21,8 @@ using restart_handoff::Record;
 constexpr const char* TAG = "openquatt.restart";
 constexpr const char* NVS_NAMESPACE = "openquatt";
 constexpr const char* NVS_KEY = "oq_restart_v1";
+constexpr const char* LIVE_ATTEMPT_KEY = "oq_live_pending";
+bool live_attempt_marked{false};
 
 bool storage_ready{false};
 RTC_NOINIT_ATTR volatile uint32_t consume_incomplete;
@@ -269,6 +271,48 @@ bool boot_resume_image_confirmed() {
          restart_handoff::may_adopt_running_image(restored_resume, context);
 }
 
+bool live_boot_resume_eligible() {
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+  const auto reset = esp_reset_reason();
+  if (!storage_ready || (reset != ESP_RST_POWERON && reset != ESP_RST_BROWNOUT)) return false;
+  BootContext context{};
+  return capture_boot_context(configured_minimum_off_ms, &context) && context.running_partition_matches_boot &&
+         context.image_valid;
+#else
+  return false;
+#endif
+}
+
+// Fail closed if power is interrupted again before the retained cycle was
+// resolved. This persists no command, clock or right to restart.
+bool begin_live_boot_resume() {
+  if (!live_boot_resume_eligible()) return false;
+  nvs_handle_t handle{};
+  if (!open_storage(&handle)) return false;
+  uint8_t mark = 0;
+  const auto read = nvs_get_u8(handle, LIVE_ATTEMPT_KEY, &mark);
+  const bool claimed = read == ESP_ERR_NVS_NOT_FOUND && nvs_set_u8(handle, LIVE_ATTEMPT_KEY, 1U) == ESP_OK &&
+                       nvs_commit(handle) == ESP_OK && nvs_get_u8(handle, LIVE_ATTEMPT_KEY, &mark) == ESP_OK &&
+                       mark == 1U;
+  live_attempt_marked = claimed || read == ESP_OK;
+  nvs_close(handle);
+  if (!claimed) ESP_LOGI(TAG, "Live boot handoff withheld: previous attempt unresolved or marker unavailable");
+  return claimed;
+}
+
+bool live_boot_attempt_marked() { return live_attempt_marked; }
+
+void resolve_live_boot_attempt() {
+  if (!live_attempt_marked) return;
+  // If clearing fails, leave the durable guard in effect on the next boot.
+  live_attempt_marked = false;
+  nvs_handle_t handle{};
+  if (!open_storage(&handle)) return;
+  if (nvs_erase_key(handle, LIVE_ATTEMPT_KEY) == ESP_OK && nvs_commit(handle) != ESP_OK)
+    ESP_LOGW(TAG, "Could not commit live boot handoff marker removal");
+  nvs_close(handle);
+}
+
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader) { ota_guard_reader = reader; }
 
 uint8_t current_running_resume_mask() { return ota_guard_reader == nullptr ? 0U : ota_guard_reader() & 3U; }
@@ -352,7 +396,7 @@ void OpenQuattOtaHandoff::setup() {
 
 void OpenQuattOtaHandoff::loop() {
   if (!this->ota_active_) return;
-  // Native/download OTA blocks the loop. Background web uploads do not: keep
+  // Native OTA blocks the loop. Background uploads and downloads keep
   // checking permission, live telemetry and the existing incident guards.
   this->cycle_hold(1U, millis());
   for (uint8_t hp = 1U; hp <= 2U; ++hp) {
@@ -411,7 +455,7 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
     const uint32_t now_ms = millis();
     this->ota_active_ = true;
     this->ota_resume_.begin(reinterpret_cast<uintptr_t>(component), now_ms,
-                            ota_guard_reader == nullptr ? 0U : ota_guard_reader());
+                            ota_guard_reader == nullptr ? 0U : ota_guard_reader(), this->ota_supervised_(component));
     this->ota_power_house_ =
         power_house_reader == nullptr ? restart_handoff::PowerHouseResumeState{} : power_house_reader();
     this->ota_hp1_credit_ms_ = this->full_credit_if_confirmed_(1U, now_ms);
@@ -438,15 +482,18 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
       select_running_after_storage_failure();
       return;
     }
-    if (!this->ota_active_) return;
-    // Deferred web completion can precede the next main-loop guard check.
-    // Native/download OTA blocks the loop and retains its short-transfer bound.
-    if (this->background_ota_ != nullptr && component == this->background_ota_) this->loop();
-    const uint8_t resume_mask = this->ota_resume_.complete(reinterpret_cast<uintptr_t>(component), millis());
+    if (!this->ota_active_ || !this->ota_resume_.owns(reinterpret_cast<uintptr_t>(component))) return;
+    // A background transfer can complete before the next main-loop guard check.
+    // Native OTA still blocks the loop and retains its short-transfer bound.
+    if (this->ota_supervised_(component)) this->loop();
+    const uint32_t finished_ms = millis();
+    const uint8_t resume_mask = this->ota_resume_.complete(reinterpret_cast<uintptr_t>(component), finished_ms);
     const bool saved = arm_completed_ota_handoff(this->ota_hp1_credit_ms_, this->ota_hp2_credit_ms_, resume_mask,
                                                  this->ota_power_house_);
-    ESP_LOGI(TAG, "Controlled OTA completed: running mask=%u (%s)", resume_mask,
-             saved ? "saved" : "conservative fallback");
+    ESP_LOGI(TAG, "Controlled OTA completed: running mask=%u (%s), transfer=%ums, max guard gap=%ums, reason=%s",
+             resume_mask, saved ? "saved" : "conservative fallback",
+             static_cast<unsigned>(this->ota_resume_.elapsed_ms(finished_ms)),
+             static_cast<unsigned>(this->ota_resume_.max_guard_gap_ms()), this->ota_resume_.reason());
     this->ota_hp1_credit_ms_ = this->ota_hp2_credit_ms_ = 0U;
     this->ota_power_house_ = {};
     // Keep the write hold through the short success-to-reboot interval.

@@ -35,18 +35,16 @@ class HttpRequestUpdateSourceTest(unittest.TestCase):
         self.assertEqual(PATCH._transform("ota_http_request.cpp", patched), (patched, False))
         with self.assertRaisesRegex(RuntimeError, "unexpected"):
             PATCH._transform("ota_http_request.cpp", source.replace("uint8_t OtaHttpRequestComponent::do_ota_() {", "changed"))
-        self.assertLess(patched.index("bool acquired ="), patched.index("uint8_t buf["))
-        self.assertLess(patched.index("bool acquired ="), patched.index("!this->http_get_md5_()"))
+        self.assertLess(patched.index("download_backend_->reserve()"), patched.index("this->notify_state_(ota::OTA_STARTED"))
+        self.assertIn("std::memory_order_release", patched)
+        self.assertIn("std::memory_order_acquire", patched)
 
-    def test_actual_manual_and_update_ota_admission_waits_or_fails_without_io(self) -> None:
+    def test_generated_ota_admission_and_completion_share_one_writer(self) -> None:
         ota = resources.files("esphome.components.http_request.ota").joinpath("ota_http_request.cpp").read_text()
         ota = PATCH._transform("ota_http_request.cpp", ota)[0]
         flash = "void OtaHttpRequestComponent::flash() {" + ota.split("void OtaHttpRequestComponent::flash() {", 1)[1].split(
             "void OtaHttpRequestComponent::cleanup_", 1
         )[0]
-        admission = ota.split(
-            "uint8_t OtaHttpRequestComponent::do_ota_() {", 1
-        )[1].split("  uint8_t buf[", 1)[0]
         image_error = "  if (container == nullptr || container->status_code != HTTP_STATUS_OK) {" + ota.split(
             "  if (container == nullptr || container->status_code != HTTP_STATUS_OK) {", 1
         )[1].split("  // we will compute MD5", 1)[0]
@@ -55,43 +53,49 @@ class HttpRequestUpdateSourceTest(unittest.TestCase):
             "void HttpRequestUpdate::perform(bool force) {", 1
         )[1].split("\n}  // namespace", 1)[0]
         fixture = (ROOT / "tests/fixtures/http_request_ota_admission.cpp").read_text()
-        source = fixture.replace("// GENERATED_FLASH", flash).replace("// GENERATED_ADMISSION", admission).replace(
+        source = fixture.replace("// GENERATED_FLASH", flash).replace(
             "// GENERATED_PERFORM", perform).replace("// GENERATED_IMAGE_ERROR", image_error)
         with tempfile.TemporaryDirectory(prefix="openquatt-ota-admission-") as temporary:
             path = Path(temporary) / "test.cpp"
             executable = Path(temporary) / "test"
             path.write_text(source)
-            for flags in ((), ("-DUSE_OPENQUATT_WEATHER",)):
-                run_process([*compiler_command("-DUSE_OTA_STATE_LISTENER", *flags), "-I",
-                             str(ROOT / "components/openquatt_weather"), str(path), "-o", str(executable)],
-                            check=True, timeout=COMPILE_TIMEOUT_SECONDS)
-                run_process([str(executable)], check=True, timeout=RUN_TIMEOUT_SECONDS)
+            run_process([*compiler_command("-DUSE_OTA_STATE_LISTENER", "-DUSE_ESP32"), "-I",
+                         str(ROOT / "components/openquatt_weather"), str(path), "-o", str(executable)],
+                        check=True, timeout=COMPILE_TIMEOUT_SECONDS)
+            run_process([str(executable)], check=True, timeout=RUN_TIMEOUT_SECONDS)
 
     def test_generated_ota_group_is_validated_before_writes_and_upgrades_existing_update_patch(self) -> None:
-        ota = resources.files("esphome.components.http_request.ota").joinpath("ota_http_request.cpp").read_text()
         originals = upstream_sources()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             core = SimpleNamespace(relative_src_path=lambda *parts: root.joinpath(*parts))
             paths = {}
+            ota_sources = {}
+            for name in PATCH._OTA_PATCHES:
+                parts = ("esphome", "components", *PATCH._ota_source_path(name))
+                source = resources.files(".".join(parts[:-1])).joinpath(name).read_text()
+                path = core.relative_src_path(*parts)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source)
+                ota_sources[name] = (path, source)
             for name, source in originals.items():
                 path = core.relative_src_path("esphome", "components", "http_request", "update", name)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(source)
                 paths[name] = path
-            path = core.relative_src_path("esphome", "components", "http_request", "ota", "ota_http_request.cpp")
-            path.parent.mkdir(parents=True, exist_ok=True)
+            path, ota = ota_sources["ota_http_request.cpp"]
             path.write_text("changed upstream")
             with self.assertRaisesRegex(RuntimeError, "unexpected"):
                 PATCH._patch_generated_sources(core)
             for name, source in originals.items():
                 self.assertEqual(paths[name].read_text(), source)
                 paths[name].write_text(PATCH._transform(name, source)[0])
+            self.assertEqual(ota_sources["ota_http_request.h"][0].read_text(), ota_sources["ota_http_request.h"][1])
             path.write_text(ota)
-            PATCH._patch_generated_sources(core)
-            self.assertEqual(path.read_text(), PATCH._transform("ota_http_request.cpp", ota)[0])
-            PATCH._patch_generated_sources(core)
-            self.assertEqual(path.read_text(), PATCH._transform("ota_http_request.cpp", ota)[0])
+            for _ in range(2):
+                PATCH._patch_generated_sources(core)
+                for name, (path, source) in ota_sources.items():
+                    self.assertEqual(path.read_text(), PATCH._transform(name, source)[0])
 
     def test_patch_rejects_changed_or_partially_patched_sources(self) -> None:
         originals = upstream_sources()

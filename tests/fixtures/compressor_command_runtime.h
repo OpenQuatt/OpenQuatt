@@ -56,11 +56,10 @@ struct FakeIncidentManager {
   std::array<oq_hp_restart_guard::Policy, 2> restart_guards{};
   std::array<bool, 2> inhibited{};
   std::array<oq_boot_resume::Policy, 2> boot{};
-  bool boot_resume_pending(unsigned hp, uint32_t now) const { return boot[hp - 1].pending(now); }
-  bool boot_protection_hold(unsigned hp, uint32_t now) const { return boot[hp - 1].protection_hold(now); }
-  int boot_resume_level(unsigned hp) const { return boot[hp - 1].level(); }
-  int update_boot_resume(unsigned hp, bool abort, bool safety, bool inputs, bool adopt, uint32_t now) {
-    return boot[hp - 1].update(now, abort || get_outputs(hp).must_stop, safety, inputs, adopt);
+  oq_boot_resume::Decision boot_resume_decision(int hp, uint32_t now) const { return boot[hp - 1].decision(now); }
+  int update_boot_resume(unsigned hp, bool abort, bool safety, bool inputs, bool adopt, uint32_t now,
+                         oq_boot_resume::OtInput ot = oq_boot_resume::OtInput::READY) {
+    return boot[hp - 1].update(now, abort || get_outputs(hp).must_stop, safety, inputs, adopt, ot);
   }
   oq_incidents::DerivedOutputs get_outputs(unsigned hp) const {
     const unsigned slot = hp - 1;
@@ -145,6 +144,7 @@ oq_odu::RuntimeFrequencySnapshotStorage hp2_runtime_frequency_snapshot_storage{}
 FakeSelect hp2_set_working_mode{};
 FakeSensor hp2_water_in_temp_offset{};
 FakeSelect hp_generation{};
+FakeSelect oq_cm_override{"Auto", 0, true, {}};
 bool oq_air_purge_abort{};
 bool oq_air_purge_active{};
 int oq_air_purge_phase{};
@@ -252,6 +252,7 @@ inline bool queued(bool is_hp1, uint16_t address, uint16_t value) {
 }
 
 inline void reset() {
+  oq_cm_override.selected = 0;
   oq_enabled.state = true;
   test_now_ms = 1000;
   oq_water_temp_hard_trip_active = oq_lowflow_fault_active = false;
@@ -317,10 +318,10 @@ inline void reset() {
   assert(queued(true, 3999, 4));  // Every gate test starts from a currently authorized pending request.
 }
 
-inline void prepare_running_boot(bool hp1_running = true) {
+inline void prepare_running_boot(bool hp1_running = true, bool live = false) {
   reset();
   auto& boot = oq_incident_manager.boot[hp1_running ? 0 : 1];
-  boot.begin(true, test_now_ms);
+  boot.begin(true, test_now_ms, live);
   for (auto command : {std::pair<uint16_t, float>{3999, 2}, {1999, 17}, {2099, 2}, {2103, 60}})
     boot.observe(command.first, command.second, test_now_ms);
 #if OQ_TOPOLOGY_DUO

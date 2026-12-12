@@ -101,6 +101,7 @@ class Runtime {
         oq_curve::decide_demand({now_ms, pid_output, target_c, supply_c, room_c, room_setpoint_c, room_data_fresh,
                                  oil_return.mask_active, applied_total, demand_max_f, duo_running},
                                 tuning, previous);
+    this->demand_valid_ = demand.valid;
     namespace stop = esphome::openquatt_decision_log::heating_stop;
     if (stop::begin_capture(this->stop_snapshot_, now_ms,
                             stop::curve_demand_reason(demand.valid, static_cast<uint8_t>(demand.stop_reason)),
@@ -187,6 +188,7 @@ class Runtime {
 
   const esphome::openquatt_decision_log::heating_stop::Snapshot& stop_snapshot() const { return this->stop_snapshot_; }
   uint8_t dispatch_stop_reason() const { return this->dispatch_stop_reason_; }
+  bool demand_valid() const { return this->demand_valid_; }
 
   void strategy_tick(int demand_max_f, bool ot_room_temperature_fresh, bool ot_room_setpoint_fresh) {
     const bool active = id(oq_control_mode_code) != 5 && id(oq_heat_mode_code) == 1;
@@ -273,16 +275,19 @@ class Runtime {
     if (!hold_allowed) this->reset_dual_holds_();
     const uint32_t now_ms = static_cast<uint32_t>(millis());
     const auto frequency = oq_frequency_runtime::capture();
-    bool any_resume_pending = oq_hp_operation::allows(1U) && id(oq_incident_manager).boot_resume_pending(1, now_ms);
+    bool any_resume_pending =
+        oq_hp_operation::allows(1U) && id(oq_incident_manager).boot_resume_decision(1, now_ms).pending();
 #if OQ_TOPOLOGY_DUO
-    any_resume_pending |= oq_hp_operation::allows(2U) && id(oq_incident_manager).boot_resume_pending(2, now_ms);
+    any_resume_pending |=
+        oq_hp_operation::allows(2U) && id(oq_incident_manager).boot_resume_decision(2, now_ms).pending();
 #endif
     const auto capture_candidate = [&](uint8_t hp, int previous) {
       return oq_hp_candidate::candidate_during_boot_resume(
           oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(hp), previous,
                                            oq_hp_operation::allows(hp)),
-          id(oq_incident_manager).boot_resume_pending(hp, now_ms), id(oq_incident_manager).boot_resume_level(hp),
-          any_resume_pending, oq_odu::EXTENDED_PHYSICAL_LEVEL_MAX);
+          id(oq_incident_manager).boot_resume_decision(hp, now_ms).pending(),
+          id(oq_incident_manager).boot_resume_decision(hp, now_ms).level, any_resume_pending,
+          oq_odu::EXTENDED_PHYSICAL_LEVEL_MAX);
     };
     auto hp1_candidate = capture_candidate(1, id(hp1_last_applied_level));
     hp1_candidate.minimum_off_ready = oq_hp_candidate::minimum_off_ready(
@@ -295,8 +300,9 @@ class Runtime {
     const oq_hp_candidate::HpCandidateState hp2_candidate;
 #endif
     const auto fixed_boot_level = [&](uint8_t hp, oq_hp_candidate::HpCandidateState& candidate, bool protection_cycle) {
-      const bool pending = id(oq_incident_manager).boot_resume_pending(hp, now_ms);
-      const bool boot_hold = id(oq_incident_manager).boot_protection_hold(hp, now_ms) && !protection_cycle;
+      const auto boot = id(oq_incident_manager).boot_resume_decision(hp, now_ms);
+      const bool pending = boot.pending();
+      const bool boot_hold = boot.hold && !protection_cycle;
       if (candidate.must_stop || (!pending && !boot_hold)) return 0;
       // Availability, fixed constraints and model/suspect retention must all
       // observe the same frequency veto before selecting the surviving owner.
@@ -681,6 +687,7 @@ class Runtime {
   static bool working_mode_heating_(float mode) { return std::isfinite(mode) && std::lround(mode) == 2; }
   void reset_control_() {
     this->last_pid_output_ = NAN;
+    this->demand_valid_ = false;
     this->intent_state_ = {};
     this->setpoint_started_request_ = false;
     id(oq_curve_fast_intent_code) = 0;
@@ -745,6 +752,7 @@ class Runtime {
   }
 
   bool last_oil_return_mask_active_{false};
+  bool demand_valid_{false};
   float last_pid_output_{NAN};
   oq_heat_intent::State intent_state_;
   bool setpoint_started_request_{false};

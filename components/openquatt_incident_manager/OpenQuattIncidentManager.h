@@ -58,13 +58,11 @@ class OpenQuattIncidentManager : public Component {
   void invalidate_restart_credit(uint8_t hp_index);
   bool startup_inhibited(uint8_t hp_index) const;
   void observe_boot_readback(uint8_t hp_index, uint16_t address, float value, uint32_t now_ms);
-  bool boot_resume_pending(uint8_t hp_index, uint32_t now_ms) const;
-  int boot_resume_level(uint8_t hp_index) const;
+  oq_boot_resume::Decision boot_resume_decision(uint8_t hp_index, uint32_t now_ms) const;
   bool boot_resume_safety_ready(uint8_t hp_index, uint32_t now_ms) const;
   bool ota_resume_candidate(uint8_t hp_index, uint32_t now_ms) const;
-  bool boot_protection_hold(uint8_t hp_index, uint32_t now_ms) const;
   int update_boot_resume(uint8_t hp_index, bool abort, bool safety_ready, bool inputs_ready, bool allow_resume,
-                         uint32_t now_ms);
+                         uint32_t now_ms, oq_boot_resume::OtInput ot = oq_boot_resume::OtInput::READY);
   uint32_t minimum_off_remaining_ms(uint8_t hp_index, uint32_t now_ms) const;
 
   void setup() override;

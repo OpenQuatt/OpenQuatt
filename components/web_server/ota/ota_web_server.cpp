@@ -90,6 +90,7 @@ class OTARequestHandler : public AsyncWebHandler {
   UploadSession* active_session_{nullptr};
 #endif
   void abort_upload_();
+  void fail_upload_(ota::OTAResponseTypes error, bool abort_backend = false);
   ota::OTABackendPtr ota_backend_{nullptr};
 };
 
@@ -127,16 +128,33 @@ void OTARequestHandler::close_upload_session_(void* context) {
 }
 #endif
 
-void OTARequestHandler::abort_upload_() {
+void OTARequestHandler::abort_upload_() { this->fail_upload_(ota::OTA_RESPONSE_OK, true); }
+
+void OTARequestHandler::fail_upload_(ota::OTAResponseTypes error, bool abort_backend) {
 #ifdef USE_ESP32
   this->active_session_ = nullptr;
 #endif
   if (!this->ota_backend_) return;
-  this->ota_backend_->abort();
-  this->ota_backend_.reset();
+  if (abort_backend) this->ota_backend_->abort();
   this->ota_success_ = false;
 #ifdef USE_OTA_STATE_LISTENER
-  this->parent_->notify_state_deferred_(ota::OTA_ABORT, 0.0f, 0);
+  const auto state = error == ota::OTA_RESPONSE_OK ? ota::OTA_ABORT : ota::OTA_ERROR;
+#ifdef USE_ESP32
+  // Only HTTPD touches the backend while flash is open. It hands off the
+  // closed backend (and its writer reservation) to the main-loop terminal
+  // event, so a new transport cannot start while listeners see the old owner.
+  auto* parent = this->parent_;
+  std::shared_ptr<ota::OTABackendPtr::element_type> backend(std::move(this->ota_backend_));
+  parent->defer([parent, state, error, backend = std::move(backend)]() mutable {
+    parent->notify_state_(state, 0.0f, static_cast<uint8_t>(error));
+    backend.reset();
+  });
+#else
+  this->ota_backend_.reset();
+  this->parent_->notify_state_deferred_(state, 0.0f, static_cast<uint8_t>(error));
+#endif
+#else
+  this->ota_backend_.reset();
 #endif
 }
 
@@ -204,16 +222,12 @@ void OTARequestHandler::handleUpload(AsyncWebServerRequest* request, const Platf
       this->abort_upload_();
     }
 #ifdef USE_ESP32
+    // A replacement may need to retry after the previous main-loop event.
     this->active_session_ = session;
 #endif
 
     // Initialize OTA on first call
     this->ota_init_(filename.c_str());
-
-#ifdef USE_OTA_STATE_LISTENER
-    // Notify OTA started - use notify_state_deferred_ since we're in web server task
-    this->parent_->notify_state_deferred_(ota::OTA_STARTED, 0.0f, 0);
-#endif
 
     // Platform-specific pre-initialization
 #ifdef USE_ARDUINO
@@ -230,12 +244,24 @@ void OTARequestHandler::handleUpload(AsyncWebServerRequest* request, const Platf
       this->active_session_ = nullptr;
 #endif
       ESP_LOGE(TAG, "Failed to create OTA backend");
-#ifdef USE_OTA_STATE_LISTENER
-      this->parent_->notify_state_deferred_(ota::OTA_ERROR, 0.0f,
-                                            static_cast<uint8_t>(ota::OTA_RESPONSE_ERROR_UNKNOWN));
-#endif
       return;
     }
+
+#ifdef USE_ESP32
+    if (!this->ota_backend_->reserve()) {
+      // The active transport already owns the writer. Do not send global
+      // START/ERROR which would reset the real owner's control state.
+      this->ota_backend_.reset();
+      this->active_session_ = nullptr;
+      ESP_LOGW(TAG, "OTA upload refused: another firmware update is active");
+      return;
+    }
+#endif
+
+#ifdef USE_OTA_STATE_LISTENER
+    // Notify OTA started - use notify_state_deferred_ since we're in web server task
+    this->parent_->notify_state_deferred_(ota::OTA_STARTED, 0.0f, 0);
+#endif
 
     // Web server OTA uses multipart uploads where the actual firmware size
     // is unknown (contentLength includes multipart overhead)
@@ -243,13 +269,7 @@ void OTARequestHandler::handleUpload(AsyncWebServerRequest* request, const Platf
     error_code = this->ota_backend_->begin(0);
     if (error_code != ota::OTA_RESPONSE_OK) {
       ESP_LOGE(TAG, "OTA begin failed: %d", error_code);
-      this->ota_backend_.reset();
-#ifdef USE_ESP32
-      this->active_session_ = nullptr;
-#endif
-#ifdef USE_OTA_STATE_LISTENER
-      this->parent_->notify_state_deferred_(ota::OTA_ERROR, 0.0f, static_cast<uint8_t>(error_code));
-#endif
+      this->fail_upload_(error_code);
       return;
     }
   }
@@ -266,14 +286,7 @@ void OTARequestHandler::handleUpload(AsyncWebServerRequest* request, const Platf
     error_code = this->ota_backend_->write(data, len);
     if (error_code != ota::OTA_RESPONSE_OK) {
       ESP_LOGE(TAG, "OTA write failed: %d", error_code);
-      this->ota_backend_->abort();
-      this->ota_backend_.reset();
-#ifdef USE_ESP32
-      this->active_session_ = nullptr;
-#endif
-#ifdef USE_OTA_STATE_LISTENER
-      this->parent_->notify_state_deferred_(ota::OTA_ERROR, 0.0f, static_cast<uint8_t>(error_code));
-#endif
+      this->fail_upload_(error_code, true);
       return;
     }
     this->ota_read_length_ += len;
@@ -303,9 +316,8 @@ void OTARequestHandler::handleUpload(AsyncWebServerRequest* request, const Platf
       this->schedule_ota_reboot_();
     } else {
       ESP_LOGE(TAG, "OTA end failed: %d", error_code);
-#ifdef USE_OTA_STATE_LISTENER
-      this->parent_->notify_state_deferred_(ota::OTA_ERROR, 0.0f, static_cast<uint8_t>(error_code));
-#endif
+      this->fail_upload_(error_code);
+      return;
     }
     this->ota_backend_.reset();
 #ifdef USE_ESP32
