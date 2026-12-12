@@ -387,7 +387,7 @@ import { renderStatCard } from "./stat-card.js";
     if (Number.isNaN(numeric)) {
       return getEntityStateText(key);
     }
-    return formatNumericState(numeric, decimals, getEntityDisplayUnit(key, fallbackUnit));
+    return formatOverviewReading(formatNumericState(numeric, decimals, getEntityDisplayUnit(key, fallbackUnit)));
   }
 
   export function getHeatPumpFlowReading(flowKey) {
@@ -973,7 +973,7 @@ import { renderStatCard } from "./stat-card.js";
       blockReason,
     });
     const flowActive = !Number.isNaN(flowValue) && flowValue > 0;
-    const heatText = formatNumericState(heatValue, 0, "W");
+    const heatText = formatOverviewReading(formatNumericState(heatValue, 0, "W"));
     const flowText = formatNumericState(flowValue, 0, "L/h");
     const getFreshOtbValue = (key) => linkAvailable ? getEntityNumericValue(key) : Number.NaN;
     const returnTempText = formatNumericState(
