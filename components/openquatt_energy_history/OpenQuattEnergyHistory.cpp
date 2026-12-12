@@ -1789,7 +1789,9 @@ bool OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, 
 }
 #endif
 
-void OpenQuattEnergyHistory::set_cost_auxiliary_quality(bool valid) { this->cost_meter_.auxiliary_quality(valid); }
+void OpenQuattEnergyHistory::set_cost_auxiliary_quality(bool valid, float power_w) {
+  this->cost_meter_.auxiliary_quality(valid, power_w);
+}
 
 void OpenQuattEnergyHistory::set_cost_electricity_quality(bool valid) { this->cost_meter_.electricity_quality(valid); }
 

@@ -62,7 +62,7 @@ class OpenQuattEnergyHistory : public Component {
   bool set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee, double gas_fee);
   void write_tariff_forecast(httpd_req_t* req);
 #endif
-  void set_cost_auxiliary_quality(bool valid);
+  void set_cost_auxiliary_quality(bool valid, float power_w);
   void set_cost_electricity_quality(bool valid);
   void capture_day_totals();
   bool force_flush();

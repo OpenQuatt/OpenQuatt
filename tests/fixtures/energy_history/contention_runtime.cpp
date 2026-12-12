@@ -1066,6 +1066,34 @@ int main() {
     cost_checkpoint_blob.clear();
   }
 
+  // The day card and hour bar use the same measured boiler-energy delta.
+  {
+    setenv("TZ", "UTC", 1);
+    tzset();
+    cost_checkpoint_blob.clear();
+    OpenQuattEnergyHistory h;
+    h.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    constexpr uint32_t epoch = 1794614400U + 6 * 3600;
+    h.clock.sample = Clock::Time::from_epoch_local(epoch);
+    h.set_cost_rates(0.30, 1.50, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    h.capture(14, 6, 0);
+
+    monotonic_ms += 30000;
+    h.clock.sample = Clock::Time::from_epoch_local(epoch + 30);
+    h.set_cost_auxiliary_quality(true, 4000.0f);
+    h.sensor_states[5].publish(1.6f);
+    h.set_cost_auxiliary_quality(false, 0.0f);
+    h.capture_day_totals();
+
+    const auto hour = h.hour(day, 6);
+    const auto unit = costs::StoredHour::pack(hour.booking);
+    assert(hour.values.boiler_heat_output_wh == 1600);
+    assert(h.current_costs_.gas == 182025U && h.current_costs_.gas_pico == 273037500000LL);
+    assert(unit.gas == 273 && (unit.flags & costs::GAS_SEEN) && (unit.flags & costs::GAS_GAP));
+    cost_checkpoint_blob.clear();
+  }
+
   // The system clock ticks between an older RTC observation and the sample.
   // The complete interval still has a dynamic tariff at the newer instant.
   {

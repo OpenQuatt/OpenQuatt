@@ -392,7 +392,13 @@ class Meter {
 
   void electricity_quality(bool valid) { this->electricity_invalid_ |= !valid; }
 
-  void auxiliary_quality(bool valid) { this->auxiliary_invalid_ |= !valid; }
+  void auxiliary_quality(bool valid, float power_w = NAN) {
+    if (valid) return;
+    this->auxiliary_gap_ = true;
+    // The daily boiler counter integrates the current (right-hand) power sample.
+    // An unverified zero cannot invalidate heat added by other samples.
+    this->auxiliary_invalid_ |= power_w != 0.0f;
+  }
 
   void restore(uint32_t date_key, const DayCosts& snapshot, uint32_t previous_electricity,
                uint32_t current_electricity) {
@@ -468,8 +474,10 @@ class Meter {
                                     : PriceSpan{0, 0, within_hour};
       else if (split)
         timed &= gas ? gas_tail_known : electric_tail_known;
+      const bool auxiliary_gap = source != Auxiliary::NONE && this->auxiliary_gap_;
+      if (auxiliary_gap) gap(missing_flag);
       if (!timed && booking) booking->flags |= missing_flag;
-      if (!timed && split) previous->flags |= missing_flag;
+      if ((!timed || auxiliary_gap) && split) previous->flags |= missing_flag;
       if (!this->day.add(quantity, price, source, timed ? booking : nullptr, timed && split ? previous : nullptr,
                          split ? &tail : nullptr))
         gap(missing_flag);
@@ -507,8 +515,12 @@ class Meter {
           return source == Auxiliary::GAS ? static_cast<uint32_t>(std::llround(useful_heat / GAS_HEAT_KWH_PER_M3))
                                           : useful_heat;
         };
-        const auto span = source == Auxiliary::GAS ? gas_price : electric_price;
-        settle(to_billing_units(heat) - to_billing_units(start), known_time ? span : unpriced, source);
+        if (this->auxiliary_gap_ && heat == start) {
+          gap(source_gap);
+        } else {
+          const auto span = source == Auxiliary::GAS ? gas_price : electric_price;
+          settle(to_billing_units(heat) - to_billing_units(start), known_time ? span : unpriced, source);
+        }
       } else if (heat != 0U) {
         gap(source_gap);
       }
@@ -521,6 +533,7 @@ class Meter {
     this->epoch_ = epoch;
     this->source_changed_ = false;
     this->auxiliary_invalid_ = false;
+    this->auxiliary_gap_ = false;
     this->electricity_invalid_ = false;
   }
 
@@ -535,6 +548,7 @@ class Meter {
   Auxiliary source_{Auxiliary::NONE};
   bool source_changed_{};
   bool auxiliary_invalid_{};
+  bool auxiliary_gap_{};
   bool electricity_invalid_{};
 };
 
