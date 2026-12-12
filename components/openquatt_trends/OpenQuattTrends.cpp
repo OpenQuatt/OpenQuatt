@@ -18,6 +18,13 @@ static const char* const TAG = "openquatt.trends";
 namespace {
 
 constexpr uint32_t kDefaultWindowHours = 24;
+constexpr uint64_t kSeriesHashSeed = 14695981039346656037ULL;
+constexpr uint64_t kSeriesHashPrime = 1099511628211ULL;
+constexpr size_t kSeriesTokenSize = sizeof("v1-0123456789abcdef");
+
+void format_series_token(uint64_t signature, char (&token)[kSeriesTokenSize]) {
+  std::snprintf(token, sizeof(token), "v1-%016llx", static_cast<unsigned long long>(signature));
+}
 
 uint32_t elapsed_operation_ms(int64_t started_us) {
   const int64_t elapsed_us = esp_timer_get_time() - started_us;
@@ -199,7 +206,7 @@ class OpenQuattTrendsRequestHandler : public AsyncWebHandler {
       this->parent_->write_metadata(req);
       return;
     }
-    this->parent_->write_history(req, window_hours);
+    this->parent_->write_history(req, window_hours, request->arg("series"));
   }
 
  protected:
@@ -1068,12 +1075,6 @@ void OpenQuattTrends::clear_history() {
   this->reset_flash_builder_();
 }
 
-uint64_t OpenQuattTrends::get_window_cutoff_ms_(uint32_t window_hours) const {
-  const uint64_t window_ms = static_cast<uint64_t>(std::max<uint32_t>(1, window_hours)) * 60ULL * 60ULL * 1000ULL;
-  const uint64_t now_ms = this->current_time_ms_();
-  return now_ms > window_ms ? (now_ms - window_ms) : 0ULL;
-}
-
 uint32_t OpenQuattTrends::get_window_stride_(uint32_t window_hours) const {
   if (window_hours <= 24) {
     return 1;
@@ -1220,8 +1221,8 @@ bool OpenQuattTrends::write_sample_line_(ChunkedTextWriter* writer, const TrendS
                         outside, supply, room, setpoint, flow, input, output, supply_target, phouse_request);
 }
 
-void OpenQuattTrends::write_samples_for_history_(ChunkedTextWriter* writer, uint32_t window_hours) {
-  const uint64_t cutoff_ms = this->get_window_cutoff_ms_(window_hours);
+bool OpenQuattTrends::write_samples_for_history_(ChunkedTextWriter* writer, uint32_t window_hours, uint64_t cutoff_ms,
+                                                 uint64_t* signature) {
   const uint32_t stride = this->get_window_stride_(window_hours);
   if (this->flash_archive_available_() && !this->flash_archive_scanned_) {
     this->scan_flash_archive_();
@@ -1230,24 +1231,24 @@ void OpenQuattTrends::write_samples_for_history_(ChunkedTextWriter* writer, uint
   uint64_t emitted_flash_latest = 0;
 
   uint64_t window_index = 0;
-  bool has_last_sample = false;
-  bool last_sample_emitted = false;
+  bool last_sample_emitted = true;
   TrendSample last_sample{};
 
-  auto emit_sample = [&](const TrendSample& sample, bool count_only) {
-    if (sample.timestamp_ms < cutoff_ms) {
-      return false;
+  const auto emit_sample = [&](const TrendSample& sample) {
+    if (signature != nullptr) {
+      // TrendSample is packed. Its fields determine the entire exported row.
+      const auto* bytes = reinterpret_cast<const unsigned char*>(&sample);
+      for (size_t i = 0; i < sizeof(sample); ++i) {
+        *signature = (*signature ^ bytes[i]) * kSeriesHashPrime;
+      }
     }
+    return writer == nullptr || this->write_sample_line_(writer, sample);
+  };
 
+  const auto accept_sample = [&](const TrendSample& sample) {
     last_sample = sample;
-    has_last_sample = true;
-    const bool should_emit = (window_index % stride) == 0;
-    ++window_index;
-    if (should_emit && !count_only) {
-      this->write_sample_line_(writer, sample);
-      last_sample_emitted = true;
-    }
-    return should_emit;
+    last_sample_emitted = (window_index++ % stride) == 0;
+    return !last_sample_emitted || emit_sample(sample);
   };
 
   const bool ram_covers_window = oldest_ram_timestamp_ms != 0 && oldest_ram_timestamp_ms <= cutoff_ms;
@@ -1266,8 +1267,13 @@ void OpenQuattTrends::write_samples_for_history_(ChunkedTextWriter* writer, uint
       }
       for (size_t index = 0; index < info.sample_count; ++index) {
         const TrendSample& sample = block_samples[index];
-        emit_sample(sample, false);
-        if (sample.timestamp_ms >= cutoff_ms && sample.timestamp_ms > emitted_flash_latest) {
+        if (sample.timestamp_ms < cutoff_ms) {
+          continue;
+        }
+        if (!accept_sample(sample)) {
+          return false;
+        }
+        if (sample.timestamp_ms > emitted_flash_latest) {
           emitted_flash_latest = sample.timestamp_ms;
         }
       }
@@ -1277,32 +1283,58 @@ void OpenQuattTrends::write_samples_for_history_(ChunkedTextWriter* writer, uint
   const uint64_t ram_cutoff = emitted_flash_latest > 0 ? std::max(cutoff_ms, emitted_flash_latest + 1ULL) : cutoff_ms;
   for (size_t index = 0; index < this->ram_count_; ++index) {
     TrendSample sample{};
-    if (!this->get_ram_sample_at_(index, &sample)) {
-      continue;
+    if (this->get_ram_sample_at_(index, &sample) && sample.timestamp_ms >= ram_cutoff && !accept_sample(sample)) {
+      return false;
     }
-    if (sample.timestamp_ms < ram_cutoff) {
-      continue;
-    }
-    emit_sample(sample, false);
   }
 
-  if (has_last_sample && !last_sample_emitted) {
-    this->write_sample_line_(writer, last_sample);
-  }
+  // Include the freshest point even when it falls between downsampled rows.
+  return last_sample_emitted || emit_sample(last_sample);
 }
 
-void OpenQuattTrends::write_history(httpd_req_t* req, uint32_t window_hours) {
+void OpenQuattTrends::write_history(httpd_req_t* req, uint32_t window_hours, const std::string& series) {
   if (req == nullptr) {
     return;
   }
 
   const uint64_t now_ms = this->current_time_ms_();
+  const uint64_t window_ms = static_cast<uint64_t>(std::max<uint32_t>(1, window_hours)) * 60ULL * 60ULL * 1000ULL;
+  const uint64_t cutoff_ms = now_ms > window_ms ? now_ms - window_ms : 0ULL;
+  char token[kSeriesTokenSize];
+  if (series.size() == sizeof(token) - 1 && series.compare(0, 3, "v1-") == 0) {
+    uint64_t signature = kSeriesHashSeed;
+    this->write_samples_for_history_(nullptr, window_hours, cutoff_ms, &signature);
+    format_series_token(signature, token);
+    if (series == token) {
+      char response[64];
+      const int length = std::snprintf(response, sizeof(response), "@now|%llu\n@unchanged|%s\n",
+                                       static_cast<unsigned long long>(now_ms), token);
+      if (httpd_resp_send(req, response, length) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to send unchanged trend history response");
+      }
+      return;
+    }
+  }
+
+  // Calculate the token from the rows actually streamed. A sample can arrive between the two passes.
+  const bool include_token = !series.empty();
+  uint64_t signature = kSeriesHashSeed;
   ChunkedTextWriter writer(req);
   if (!writer.printf("@now|%llu\n", static_cast<unsigned long long>(now_ms)) || !writer.flush()) {
     ESP_LOGW(TAG, "Failed to start trend history response");
     return;
   }
-  this->write_samples_for_history_(&writer, window_hours);
+  if (!this->write_samples_for_history_(&writer, window_hours, cutoff_ms, include_token ? &signature : nullptr)) {
+    ESP_LOGW(TAG, "Failed to write trend history samples");
+    return;
+  }
+  if (include_token) {
+    format_series_token(signature, token);
+    if (!writer.printf("@series|%s\n", token)) {
+      ESP_LOGW(TAG, "Failed to write trend history token");
+      return;
+    }
+  }
   if (!writer.flush() || httpd_resp_send_chunk(req, nullptr, 0) != ESP_OK) {
     ESP_LOGW(TAG, "Failed to terminate trend history response");
   }

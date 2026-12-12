@@ -665,6 +665,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       state.trendHistoryRaw = "";
       state.trendHistoryError = "";
       state.trendHistorySignature = "";
+      state.trendHistorySeries = null;
       state.trendHistoryNowMs = Number.NaN;
       state.trendHistoryLastFetchAt = 0;
       state.trendHistoryFetchPromise = null;

@@ -2243,6 +2243,7 @@ import { formatNumber, t } from "../i18n/index.js";
       state.trendHistoryRaw = "";
       state.trendHistoryError = "";
       state.trendHistorySignature = "";
+      state.trendHistorySeries = null;
       state.trendHistoryNowMs = Number.NaN;
       state.trendHistoryLastFetchAt = 0;
       state.trendHistoryFetchPromise = null;
@@ -2266,17 +2267,32 @@ import { formatNumber, t } from "../i18n/index.js";
       }
     }
 
+    const conditional = state.appView === "diagnosis";
+    const previous = conditional && !force && state.trendHistorySeries?.hours === windowHours && state.trendHistoryRaw
+      ? state.trendHistorySeries.token
+      : "";
+    const path = `/trends/history?hours=${windowHours}`;
+    const load = async () => {
+      let raw = await fetchHistoryResource(conditional ? `${path}&series=${previous || "0"}` : path);
+      if (raw.includes("\n@unchanged|") && isCurrent()) {
+        const match = raw.match(/^@now\|(\d+)\r?\n@unchanged\|(v1-[0-9a-f]{16})\r?\n?$/);
+        if (previous && match?.[2] === previous) {
+          return { nowMs: Number(match[1]), body: state.trendHistoryRaw, token: previous };
+        }
+        raw = await fetchHistoryResource(`${path}&series=0`);
+        if (raw.includes("\n@unchanged|")) throw new Error("Invalid trend history response");
+      }
+      const lines = raw.split(/\r?\n/);
+      const nowMs = lines[0]?.startsWith("@now|") ? Number(lines.shift().slice(5)) : Number.NaN;
+      const footer = lines.at(-1) === "" ? -2 : -1;
+      const token = lines.at(footer)?.match(/^@series\|(v1-[0-9a-f]{16})$/)?.[1];
+      if (token) lines.splice(footer, 1);
+      return { nowMs, body: lines.join("\n"), token };
+    };
     const isCurrent = () => state.trendHistoryFetchPromise === pending &&
       state.trendWindowHours === windowHours && isTrendHistoryEnabled();
-    const pending = fetchHistoryResource(`/trends/history?hours=${encodeURIComponent(String(windowHours))}`).then((raw) => {
+    const pending = load().then(({ nowMs, body, token }) => {
       if (!isCurrent()) return false;
-      const lines = raw.split(/\r?\n/);
-      let nowMs = Number.NaN;
-      let body = raw;
-      if (lines.length && lines[0].startsWith("@now|")) {
-        nowMs = Number(lines[0].slice(5));
-        body = lines.slice(1).join("\n");
-      }
       const signature = `${windowHours}|${body.length}|${body.slice(0, 120)}|${body.slice(-120)}`;
       const currentNowValid = Number.isFinite(state.trendHistoryNowMs);
       const nextNowValid = Number.isFinite(nowMs);
@@ -2288,6 +2304,7 @@ import { formatNumber, t } from "../i18n/index.js";
       state.trendHistoryRaw = body;
       state.trendHistoryError = "";
       state.trendHistorySignature = signature;
+      state.trendHistorySeries = token && body ? { hours: windowHours, token } : null;
       state.trendHistoryNowMs = Number.isFinite(nowMs) ? nowMs : Number.NaN;
       state.trendHistoryLastFetchAt = Date.now();
       return changed;
@@ -2298,6 +2315,7 @@ import { formatNumber, t } from "../i18n/index.js";
       state.trendHistoryError = nextError;
       state.trendHistoryRaw = "";
       state.trendHistorySignature = "";
+      state.trendHistorySeries = null;
       state.trendHistoryNowMs = Number.NaN;
       state.trendHistoryLastFetchAt = Date.now();
       return changed;
