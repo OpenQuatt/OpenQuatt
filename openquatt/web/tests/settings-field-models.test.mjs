@@ -847,7 +847,7 @@ test("manual heat source choice uses the Installation selector, with separate wa
 
   assert.match(renderSettingsGroupContent(), /data-oq-field="heatingSourceChoice"/);
   assert.match(renderSettingsGroupContent(), /<option value="Auxiliary only" selected>Alleen aanvullend<\/option>/);
-  assert.match(renderSettingsGroupContent(), /<option value="Lowest cost">Laagste kosten<\/option>/);
+  assert.match(renderSettingsGroupContent(), /<option value="Lowest cost"\s*>Laagste kosten<\/option>/);
   assert.match(renderSettingsGroupContent(), /Wacht op warmtevraag of veilige overdracht/);
   const waitingSignature = getSettingsRenderSignature();
 
