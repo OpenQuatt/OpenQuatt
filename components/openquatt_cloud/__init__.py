@@ -54,7 +54,8 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_HOST, default="cloud.openquatt.nl"): cloud_host,
             cv.Required(CONF_FIRMWARE_VERSION): cv.string_strict,
             cv.Required(CONF_HARDWARE_PROFILE): cv.string_strict,
-            # Returns the values of one `state` message; runs on the main loop at every check-in.
+            # Fills `s` with the values of one `state` message and returns true; runs on the main
+            # loop at every check-in.
             cv.Optional(CONF_STATE): cv.returning_lambda,
             # Fills the hours and power of a history window (`history`); returns false when busy.
             cv.Optional(CONF_HISTORY): cv.returning_lambda,
@@ -83,7 +84,9 @@ async def to_code(config):
     cg.add(var.set_firmware_version(config[CONF_FIRMWARE_VERSION]))
     cg.add(var.set_hardware_profile(config[CONF_HARDWARE_PROFILE]))
     if CONF_STATE in config:
-        provider = await cg.process_lambda(config[CONF_STATE], [], return_type=StateSnapshot)
+        provider = await cg.process_lambda(
+            config[CONF_STATE], [(StateSnapshot.operator("ref"), "s")], return_type=cg.bool_
+        )
         cg.add(var.set_state_provider(provider))
     if CONF_HISTORY in config:
         provider = await cg.process_lambda(

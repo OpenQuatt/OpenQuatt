@@ -5,7 +5,8 @@
 # Off by default: nothing happens until it is switched on in the web app
 # (/openquatt/cloud/*). Uses its own NVS record and the shared HTTPS slot; it
 # never writes control state. `state` gathers the status for each check-in,
-# with the same sources as the web app; `history` reads the hours from the
+# with the same sources as the web app, plus the technical details of each
+# outdoor unit and whether a boiler is connected; `history` reads the hours from the
 # energy history and the power from the trends when the app asks for it;
 # `incidents` lists the current incidents of the incident manager (active, or
 # waiting for a confirmed ODU power cycle; no status incidents), so check-ins
@@ -26,8 +27,7 @@ openquatt_cloud:
   firmware_version: "${project_version}"
   hardware_profile: "${oq_hardware_profile}"
   state: |-
-    using openquatt_cloud::policy::StateSnapshot;
-    StateSnapshot s{};
+    namespace policy = openquatt_cloud::policy;
     auto number = [](sensor::Sensor *source) { return source->has_state() ? source->state : NAN; };
     auto flag = [](binary_sensor::BinarySensor *source) -> int8_t {
       return source->has_state() ? (source->state ? 1 : 0) : -1;
@@ -41,26 +41,59 @@ openquatt_cloud:
       out.running = id(oq_incident_manager).get_outputs(index + 1).running_confirmed ? 1 : 0;
       out.compressor_hz = number(hz);
       const bool known = four_way->has_state() && working_mode->has_state();
-      out.defrost = known ? (openquatt_cloud::policy::heat_pump_defrosting(
-                                 four_way->state, working_mode->state.c_str(),
-                                 defrost->has_state() && defrost->state) ? 1 : 0)
+      out.defrost = known ? (policy::heat_pump_defrosting(four_way->state, working_mode->state.c_str(),
+                                                          defrost->has_state() && defrost->state) ? 1 : 0)
                           : -1;
       out.power_el_w = number(power);
       out.power_th_w = number(cooling ? cool : heat);
+      out.four_way_valve = flag(four_way);
     };
     pump(0, id(hp1_compressor_frequency), id(hp1_4_way_valve), id(hp1_working_mode_label), id(hp1_defrost),
          id(hp1_power_input), id(hp1_heat_power), id(hp1_cooling_power));
+    // The technical details per outdoor unit, as the web app's schematic shows them.
+    auto &hp1 = s.heat_pumps[0];
+    hp1.compressor_hz_demand = number(id(hp1_compressor_frequency_demand));
+    hp1.water_in_temp = number(id(hp1_water_in_temp));
+    hp1.water_out_temp = number(id(hp1_water_out_temp));
+    hp1.flow_lph = number(id(hp1_flow));
+    hp1.outside_temp = number(id(hp1_outside_temp));
+    hp1.fan_rpm = number(id(hp1_fan_speed));
+    hp1.condenser_pressure_bar = number(id(hp1_condenser_pressure));
+    hp1.evaporator_pressure_bar = number(id(hp1_evaporator_pressure));
+    hp1.discharge_temp = number(id(hp1_gas_discharge_temp));
+    hp1.suction_temp = number(id(hp1_gas_return_temp));
+    hp1.inner_coil_temp = number(id(hp1_inner_coil_temp));
+    hp1.evaporator_coil_temp = number(id(hp1_evaporator_coil_temp));
+    hp1.eev_steps = number(id(hp1_eev_steps));
+    hp1.crankcase_heater = flag(id(hp1_crankcase_heater));
+    hp1.bottom_plate_heater = flag(id(hp1_bottom_plate_heater));
     s.heat_pump_count = 1;
     #if OQ_TOPOLOGY_DUO
     pump(1, id(${secondary_hp_id}_compressor_frequency), id(${secondary_hp_id}_4_way_valve),
          id(${secondary_hp_id}_working_mode_label), id(${secondary_hp_id}_defrost),
          id(${secondary_hp_id}_power_input), id(${secondary_hp_id}_heat_power),
          id(${secondary_hp_id}_cooling_power));
+    auto &hp2 = s.heat_pumps[1];
+    hp2.compressor_hz_demand = number(id(${secondary_hp_id}_compressor_frequency_demand));
+    hp2.water_in_temp = number(id(${secondary_hp_id}_water_in_temp));
+    hp2.water_out_temp = number(id(${secondary_hp_id}_water_out_temp));
+    hp2.flow_lph = number(id(${secondary_hp_id}_flow));
+    hp2.outside_temp = number(id(${secondary_hp_id}_outside_temp));
+    hp2.fan_rpm = number(id(${secondary_hp_id}_fan_speed));
+    hp2.condenser_pressure_bar = number(id(${secondary_hp_id}_condenser_pressure));
+    hp2.evaporator_pressure_bar = number(id(${secondary_hp_id}_evaporator_pressure));
+    hp2.discharge_temp = number(id(${secondary_hp_id}_gas_discharge_temp));
+    hp2.suction_temp = number(id(${secondary_hp_id}_gas_return_temp));
+    hp2.inner_coil_temp = number(id(${secondary_hp_id}_inner_coil_temp));
+    hp2.evaporator_coil_temp = number(id(${secondary_hp_id}_evaporator_coil_temp));
+    hp2.eev_steps = number(id(${secondary_hp_id}_eev_steps));
+    hp2.crankcase_heater = flag(id(${secondary_hp_id}_crankcase_heater));
+    hp2.bottom_plate_heater = flag(id(${secondary_hp_id}_bottom_plate_heater));
     s.heat_pump_count = 2;
     #endif
     bool any_defrost = false;
     for (uint8_t index = 0; index < s.heat_pump_count; ++index) any_defrost |= s.heat_pumps[index].defrost == 1;
-    s.mode = openquatt_cloud::policy::mode_name(id(oq_enabled).state, control_mode, any_defrost);
+    s.mode = policy::mode_name(id(oq_enabled).state, control_mode, any_defrost);
     s.room_temp = number(id(room_temp_selected));
     s.room_setpoint = number(id(room_setpoint_selected));
     s.outside_temp = number(id(outside_temp_selected));
@@ -72,7 +105,18 @@ openquatt_cloud:
     s.cop = number(cooling ? id(oq_total_eer) : id(oq_total_cop));
     s.boiler_active = flag(id(boiler_active));
     s.silent_active = flag(id(oq_silent_active));
-    return s;
+    // Control and installation, so the app knows e.g. whether there is a boiler at all.
+    s.strategy = policy::strategy_name(id(oq_heat_control_mode).current_option().c_str());
+    s.supply_target = number(id(oq_strategy_supply_target_temp_sensor));
+    s.power_demand_w = number(id(oq_strategy_requested_power_w_sensor));
+    s.boiler = policy::boiler_name(id(oq_aux_heat_source_present).state ? 1 : 0,
+                                   id(oq_boiler_connection).current_option().c_str());
+    s.cooling_enabled = flag(id(cooling_enable_selected));
+    text_sensor::TextSensor *active_connection = id(oq_connection_text);
+    s.connection = active_connection->has_state() ? policy::connection_name(active_connection->state.c_str()) : nullptr;
+    const bool on_wifi = s.connection != nullptr && std::strcmp(s.connection, "wifi") == 0;
+    s.wifi_rssi_dbm = on_wifi ? number(id(oq_wifi_signal)) : NAN;
+    return true;
   history: |-
     const bool hours = id(oq_energy_history_endpoint).visit_recent_hours(
         history.first_date_key, [&history](const openquatt_energy_history::OpenQuattEnergyHistory::HourEnergy &hour) {

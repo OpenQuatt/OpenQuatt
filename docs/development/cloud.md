@@ -1,6 +1,6 @@
 # OpenQuatt Cloud: ontwerp firmwarekant
 
-Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten, de lokale endpoints en de web-app-sectie (`components/openquatt_cloud`), en inchecken over HTTPS met de status, een nieuw secret na koppelen en de historie op aanvraag. Nog niet: meldingen. Dit beschrijft hoe de controller de optionele OpenQuatt Cloud gebruikt. Het protocol zelf staat in de cloudrepo (`docs/protocol.md`, contract v1); dit document legt vast hoe de firmware dat invult, wat er in de firmware al is en wat er nog moet komen.
+Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten, de lokale endpoints en de web-app-sectie (`components/openquatt_cloud`), en inchecken over HTTPS met de status (met installatie en details per warmtepomp), meldingen, een nieuw secret na koppelen en de historie op aanvraag. Dit beschrijft hoe de controller de optionele OpenQuatt Cloud gebruikt. Het protocol zelf staat in de cloudrepo (`docs/protocol.md`, contract v1); dit document legt vast hoe de firmware dat invult, wat er in de firmware al is en wat er nog moet komen.
 
 ## Uitgangspunten
 
@@ -82,7 +82,7 @@ Alles loopt over HTTPS naar `cloud.openquatt.nl`, op de gedeelde HTTPS-taak (`co
 
 ## Status (`state`)
 
-De mainloop bouwt het bericht bij elke check-in in een PSRAM-buffer, met een lambda in `openquatt/oq_cloud.yaml` (`state`). Bronnen:
+De mainloop vult de status bij elke check-in in de PSRAM-opslag, met een lambda in `openquatt/oq_cloud.yaml` (`state`) die de velden invult en `true` teruggeeft. De status staat dus niet op de stack van de mainloop. Bronnen:
 
 | Veld | Bron |
 |---|---|
@@ -97,11 +97,13 @@ De mainloop bouwt het bericht bij elke check-in in een PSRAM-buffer, met een lam
 | `cop` | `oq_total_cop`, bij koelen `oq_total_eer`; NaN wordt `null` |
 | `boiler_active` | `boiler_active` |
 | `silent_active` | `oq_silent_active` (nieuw veld in het protocol) |
-| `heat_pumps[]` | per HP: `running` (`get_outputs(i).running_confirmed`), `compressor_hz`, `defrost` (zoals de web-app), `power_el_w`, `power_th_w` / koelvermogen |
+| `supply_target` | `oq_strategy_supply_target_temp_sensor` (aanvoerdoel van de strategie) |
+| `power_demand_w` | `oq_strategy_requested_power_w_sensor` (gevraagd vermogen van de strategie) |
+| `installation` | `topology` (`single`/`duo`, uit het aantal warmtepompen), `boiler` (`none` zonder `oq_aux_heat_source_present`, anders `relay` of `opentherm` volgens `oq_boiler_connection`), `cooling_enabled` (`cooling_enable_selected`), `strategy` (`power_house`/`heating_curve` uit `oq_heat_control_mode`), `connection` (`wifi`/`ethernet` uit `oq_connection_text`), `wifi_rssi_dbm` (`oq_wifi_signal`, alleen op wifi). Geen IP-adres. |
+| `heat_pumps[]` | per HP: `running` (`get_outputs(i).running_confirmed`), `compressor_hz`, `defrost` (zoals de web-app), `power_el_w`, `power_th_w` / koelvermogen, en wat het technische schema in de web-app toont: `compressor_hz_demand`, `water_in_temp`, `water_out_temp`, `flow_lph`, `outside_temp`, `fan_rpm`, `condenser_pressure_bar` (persdruk), `evaporator_pressure_bar` (zuigdruk), `discharge_temp` (`gas_discharge_temp`), `suction_temp` (`gas_return_temp`), `inner_coil_temp`, `evaporator_coil_temp`, `eev_steps`, `four_way_valve`, `crankcase_heater`, `bottom_plate_heater` |
 | `incidents_active` | aantal actieve meldingen in de lijst die dezelfde check-in meestuurt; `null` zolang de controller ze nog niet kent |
-| `installation` (nieuw, nog niet gebouwd) | `topology`, `boiler` (`opentherm`, `relay` of `null` volgens `oq_aux_heat_source_present` en `oq_boiler_connection`), `cooling`, `strategy`, `connection` (`wifi`/`ethernet`), `rssi`. Geen IP-adres. |
 
-Een onbekende of ongeldige waarde wordt `null`. Het bericht blijft onder 1 KB.
+Een onbekende of ongeldige waarde wordt `null`. Een check-in met alleen de status is ongeveer 0,9 KB (Single) of 1,4 KB (Duo). De body-buffer is 6 KB, genoeg voor een Duo-status met een historie en een handvol meldingen (hosttest); past het niet, dan vallen achtereenvolgens de status, de lijst en de historie weg.
 
 ## Meldingen (`event`)
 
@@ -160,9 +162,9 @@ De QR-code komt van een kleine, eigen encoder in de bron (`features/qr-code.js`,
 
 ## Wijzigingen aan het protocol (cloudrepo)
 
-- `state`: `silent_active` (verstuurd, nog niet in het protocol) en `installation` toevoegen.
+- `state`: `silent_active`, `supply_target`, `power_demand_w`, `installation` en de details per warmtepomp toevoegen. Alleen nieuwe velden, dus contract v1 blijft gelden; de cloud bewaart en geeft de status ongewijzigd door.
 - `event`: veld `hp`, en een bericht met de lijst actieve meldingen na verbinden.
-- App: installatiegegevens uit `state.installation` tonen.
+- App: installatiegegevens uit `state.installation` en de details per warmtepomp tonen.
 
 ## Open punten
 
@@ -177,6 +179,7 @@ De QR-code komt van een kleine, eigen encoder in de bron (`features/qr-code.js`,
 4. Inchecken over HTTPS met open sessie, backoff, OTA-pauze en nieuw secret.
 5. Status.
 6. Meldingen: elke seconde vergelijken via `current_incidents()`, overgangen en de actuele lijst bij elke check-in (gebouwd).
+7. Meer status: installatie, aanvoerdoel, gevraagd vermogen en de technische details per warmtepomp (gebouwd).
 7. Historie via leesfuncties in energiehistorie en trends (gebouwd).
 8. Gebruikersdocumentatie (`docs/cloud.md`, instellingen, privacy) (gebouwd).
 

@@ -261,6 +261,19 @@ int main() {
   assert(std::string(policy::mode_name(true, 100, false)) == "standby");
   assert(policy::mode_name(true, 7, false) == nullptr);
 
+  // Protocol names for control and installation; anything unexpected becomes null.
+  assert(std::string(policy::strategy_name("Power House")) == "power_house");
+  assert(std::string(policy::strategy_name("Water Temperature Control (heating curve)")) == "heating_curve");
+  assert(policy::strategy_name("Something else") == nullptr && policy::strategy_name(nullptr) == nullptr);
+  assert(std::string(policy::boiler_name(0, "OpenTherm")) == "none");
+  assert(std::string(policy::boiler_name(1, "OpenTherm")) == "opentherm");
+  assert(std::string(policy::boiler_name(1, "R1")) == "relay");
+  assert(policy::boiler_name(1, nullptr) == nullptr && policy::boiler_name(1, "R2") == nullptr);
+  assert(policy::boiler_name(-1, "R1") == nullptr);
+  assert(std::string(policy::connection_name("WiFi")) == "wifi");
+  assert(std::string(policy::connection_name("Ethernet")) == "ethernet");
+  assert(policy::connection_name("auto") == nullptr && policy::connection_name(nullptr) == nullptr);
+
   policy::StateSnapshot snapshot;
   snapshot.mode = "heating";
   snapshot.room_temp = 20.44F;
@@ -273,11 +286,33 @@ int main() {
   snapshot.heat_pumps[0].defrost = 0;
   snapshot.heat_pumps[0].power_el_w = 820.0F;
   snapshot.heat_pumps[0].power_th_w = 3550.0F;
+  snapshot.heat_pumps[0].compressor_hz_demand = 50.4F;
+  snapshot.heat_pumps[0].water_in_temp = 30.04F;
+  snapshot.heat_pumps[0].water_out_temp = 35.06F;
+  snapshot.heat_pumps[0].flow_lph = 780.4F;
+  snapshot.heat_pumps[0].outside_temp = 4.94F;
+  snapshot.heat_pumps[0].fan_rpm = 512.4F;
+  snapshot.heat_pumps[0].condenser_pressure_bar = 24.567F;
+  snapshot.heat_pumps[0].evaporator_pressure_bar = 7.891F;
+  snapshot.heat_pumps[0].discharge_temp = 70.04F;
+  snapshot.heat_pumps[0].suction_temp = 2.36F;
+  snapshot.heat_pumps[0].inner_coil_temp = 36.24F;
+  snapshot.heat_pumps[0].evaporator_coil_temp = -1.26F;
+  snapshot.heat_pumps[0].eev_steps = 312.0F;
+  snapshot.heat_pumps[0].four_way_valve = 0;
+  snapshot.heat_pumps[0].crankcase_heater = 0;
+  snapshot.heat_pumps[0].bottom_plate_heater = 1;
+  snapshot.strategy = policy::strategy_name("Power House");
+  snapshot.supply_target = 34.56F;
+  snapshot.boiler = policy::boiler_name(1, "OpenTherm");
+  snapshot.cooling_enabled = 0;
+  snapshot.connection = policy::connection_name("WiFi");
+  snapshot.wifi_rssi_dbm = -61.4F;
   const policy::Answer answers[2] = {
       {"019b0c61-0000-7000-8000-000000000001", policy::RequestKind::UNSUPPORTED},
       {"019b0c61-0000-7000-8000-000000000002", policy::RequestKind::HISTORY_DAY},
   };
-  char check_in_data[1536];
+  char check_in_data[4096];
   policy::Buffer check_in(check_in_data, sizeof(check_in_data));
   assert(policy::build_check_in_body(check_in, "v0.64.0", &snapshot, 1765292645, answers, 2, nullptr));
   assert(
@@ -285,8 +320,18 @@ int main() {
       R"({"v":1,"fw":"v0.64.0","state":{"v":1,"ts":1765292645,"mode":"heating","room_temp":20.4,)"
       R"("room_setpoint":null,"outside_temp":null,"supply_temp":null,"return_temp":null,"flow_lph":780,)"
       R"("power_el_w":null,"power_th_w":null,"cop":4.26,"boiler_active":false,"silent_active":null,)"
-      R"("heat_pumps":[{"id":1,"running":true,"compressor_hz":48,"defrost":false,"power_el_w":820,"power_th_w":3550},)"
-      R"({"id":2,"running":null,"compressor_hz":null,"defrost":null,"power_el_w":null,"power_th_w":null}],)"
+      R"("supply_target":34.6,"power_demand_w":null,"installation":{"topology":"duo","boiler":"opentherm",)"
+      R"("cooling_enabled":false,"strategy":"power_house","connection":"wifi","wifi_rssi_dbm":-61},)"
+      R"("heat_pumps":[{"id":1,"running":true,"compressor_hz":48,"defrost":false,"power_el_w":820,"power_th_w":3550,)"
+      R"("compressor_hz_demand":50,"water_in_temp":30.0,"water_out_temp":35.1,"flow_lph":780,"outside_temp":4.9,)"
+      R"("fan_rpm":512,"condenser_pressure_bar":24.57,"evaporator_pressure_bar":7.89,"discharge_temp":70.0,)"
+      R"("suction_temp":2.4,"inner_coil_temp":36.2,"evaporator_coil_temp":-1.3,"eev_steps":312,)"
+      R"("four_way_valve":false,"crankcase_heater":false,"bottom_plate_heater":true},)"
+      R"({"id":2,"running":null,"compressor_hz":null,"defrost":null,"power_el_w":null,"power_th_w":null,)"
+      R"("compressor_hz_demand":null,"water_in_temp":null,"water_out_temp":null,"flow_lph":null,)"
+      R"("outside_temp":null,"fan_rpm":null,"condenser_pressure_bar":null,"evaporator_pressure_bar":null,)"
+      R"("discharge_temp":null,"suction_temp":null,"inner_coil_temp":null,"evaporator_coil_temp":null,)"
+      R"("eev_steps":null,"four_way_valve":null,"crankcase_heater":null,"bottom_plate_heater":null}],)"
       R"("incidents_active":null},"responses":[)"
       R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000001","status":"error","reason":"unsupported"},)"
       R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000002","status":"error","reason":"history_unavailable"}]})");
@@ -498,7 +543,7 @@ int main() {
   std::snprintf(expected, sizeof(expected), R"("cop":{"start":%lld,"step":3600,"values":[4.00,null,)",
                 static_cast<long long>(first_hour));
   assert(history_text.find(expected) != std::string::npos);
-  assert(history_text.size() < 2600);  // Fits one message (4 KB) with room for the state.
+  assert(history_text.size() < 2600);  // Leaves room for the state in one check-in body.
 
   // Week: six full days plus today from local midnight; energy per day, COP per 6 h.
   policy::begin_history(history, true, now);
@@ -523,6 +568,71 @@ int main() {
   policy::Buffer mixed(mixed_data, sizeof(mixed_data));
   assert(policy::build_check_in_body(mixed, "v0.64.0", nullptr, 0, day_answer, 1, &history));
   assert(std::string(mixed.c_str()).find("history_unavailable") != std::string::npos);
+
+  // A busy check-in fits the body buffer: a Duo status with every detail at a wide value, a full day
+  // history, eight current incidents, four changes and four answers.
+  {
+    policy::begin_history(history, false, now);
+    for (size_t index = 0; index < history.power_count; ++index) {
+      history.power_el[index] = 12345.0F;
+      history.power_th[index] = 23456.0F;
+    }
+    policy::finish_history(history);
+    for (size_t index = 0; index < history.energy_count; ++index) {
+      history.energy_el[index] = 12.345F;
+      history.energy_th[index] = 23.456F;
+      history.energy_boiler[index] = 34.567F;
+    }
+    for (size_t index = 0; index < history.cop_count; ++index) history.cop[index] = 4.56F;
+    policy::StateSnapshot busy_state;
+    busy_state.mode = "frost_protection";
+    busy_state.room_temp = busy_state.room_setpoint = busy_state.outside_temp = -12.3F;
+    busy_state.supply_temp = busy_state.return_temp = busy_state.supply_target = 55.5F;
+    busy_state.flow_lph = 12345.0F;
+    busy_state.power_el_w = busy_state.power_th_w = busy_state.power_demand_w = -12345.0F;
+    busy_state.cop = 12.34F;
+    busy_state.boiler_active = busy_state.silent_active = busy_state.cooling_enabled = 1;
+    busy_state.strategy = "heating_curve";
+    busy_state.boiler = "opentherm";
+    busy_state.connection = "ethernet";
+    busy_state.wifi_rssi_dbm = -100.0F;
+    busy_state.incidents_active = 8;
+    busy_state.heat_pump_count = 2;
+    for (auto& pump : busy_state.heat_pumps) {
+      pump.running = pump.defrost = pump.four_way_valve = pump.crankcase_heater = pump.bottom_plate_heater = 1;
+      pump.compressor_hz = pump.compressor_hz_demand = 123.0F;
+      pump.power_el_w = pump.power_th_w = -12345.0F;
+      pump.water_in_temp = pump.water_out_temp = pump.outside_temp = pump.inner_coil_temp = -12.3F;
+      pump.discharge_temp = pump.suction_temp = pump.evaporator_coil_temp = 104.5F;
+      pump.flow_lph = pump.fan_rpm = pump.eev_steps = 12345.0F;
+      pump.condenser_pressure_bar = pump.evaporator_pressure_bar = 42.35F;
+    }
+    policy::IncidentList current{};
+    policy::clear_incidents(current);
+    static const char* const busy_keys[] = {"unclassified_odu_fault_a", "unclassified_odu_fault_b",
+                                            "unclassified_odu_fault_c", "unclassified_odu_fault_d"};
+    for (const char* key : busy_keys) {
+      policy::add_incident(current, key, 1, policy::IncidentSeverity::CRITICAL);
+      policy::add_incident(current, key, 2, policy::IncidentSeverity::CRITICAL);
+    }
+    policy::IncidentQueue changes{};
+    for (int round = 0; round < 4; ++round) {
+      policy::push_incident_change(changes, current.items[round], true, 1765292645 + round);
+    }
+    const policy::IncidentReport busy_report{changes.items, changes.count, &current};
+    const policy::Answer busy_answers[4] = {
+        {"019b0c61-0000-7000-8000-000000000011", policy::RequestKind::HISTORY_DAY},
+        {"019b0c61-0000-7000-8000-000000000012", policy::RequestKind::UNSUPPORTED},
+        {"019b0c61-0000-7000-8000-000000000013", policy::RequestKind::UNSUPPORTED},
+        {"019b0c61-0000-7000-8000-000000000014", policy::RequestKind::UNSUPPORTED},
+    };
+    static char busy_data[policy::kCheckInBodyMax];
+    policy::Buffer busy(busy_data, sizeof(busy_data));
+    assert(policy::build_check_in_body(busy, "v0.65.0-dev.20261212", &busy_state, now, busy_answers, 4, &history,
+                                       &busy_report));
+    assert(std::strstr(busy.c_str(), R"("status":"ok")") != nullptr);
+    assert(std::strlen(busy.c_str()) + 256 < policy::kCheckInBodyMax);  // With some room to spare.
+  }
 
   // Autumn DST: 25 October 2026 has 25 hours and still counts as one day.
   const int64_t after_autumn = 1792972800;  // 2026-10-26 01:00 local (00:00 UTC).
