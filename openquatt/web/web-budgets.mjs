@@ -155,7 +155,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Settings group "Toegang & Cloud" with access and cloud in flat rows: +21 B raw (Node 24.4.1); 40 B raw headroom.
     // Merged: dev's dual-rate budget plus the cloud's +19,420 B raw.
     // Boiler block reasons in both locales (#1072): +5,271 B raw versus dev 01f62c97 (Node 24.14.1).
-    raw: 1_693_113,
+    // Links to the cloud web panel, Google Play and the App Store: +838 B raw / +227 B gzip
+    // versus dev 886b1e14 (Node 24.4.1); preserves the existing 655 B raw headroom.
+    raw: 1_693_951,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -212,5 +214,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // OpenQuatt Cloud section and its QR code: +1,102 B CSS raw / +141 B gzip versus dev b9810543 (Node 24.4.1).
   // Flat rows instead of cards in cards for access and cloud: +73 B raw (Node 24.4.1); 40 B raw headroom.
   // Merged: dev's dual-rate budget plus the cloud's +1,215 B raw.
-  { file: "css/openquatt-app.css", raw: 246_188, gzipBaselineCeiling: 48_750 },
+  // Cloud app links on one line without underline: +47 B raw versus dev 886b1e14 (Node 24.4.1); 40 B raw headroom.
+  { file: "css/openquatt-app.css", raw: 246_235, gzipBaselineCeiling: 48_750 },
 ];

@@ -836,6 +836,14 @@
   gap: 8px;
 }
 
+.oq-settings-cloud-links {
+  flex: 0 0 auto;
+}
+
+.oq-settings-cloud-links a {
+  text-decoration: none;
+}
+
 .oq-settings-cloud-confirm {
   display: grid;
   gap: 8px;

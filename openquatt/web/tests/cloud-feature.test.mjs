@@ -107,6 +107,18 @@ test("the section is hidden on firmware without the cloud and offers switching o
   assert.doesNotMatch(html, /oq-cloud-qr/);
 });
 
+test("the web panel and both app stores are linked, also while the cloud is off", () => {
+  state.cloudStatus = status();
+  const html = renderSettingsCloudSection();
+  for (const href of [
+    "https://cloud.openquatt.nl/paneel",
+    "https://play.google.com/store/apps/details?id=nl.openquatt.app",
+    "https://apps.apple.com/nl/app/openquatt/id6845551711",
+  ]) {
+    assert.match(html, new RegExp(`<a [^>]*href="${href.replace(/[.?]/g, "\\$&")}" target="_blank" rel="noopener noreferrer"`));
+  }
+});
+
 test("a registered controller offers a pairing code and shows it with a QR code", () => {
   state.cloudStatus = status({ enabled: true, state: "registered" });
   let html = renderSettingsCloudSection();
