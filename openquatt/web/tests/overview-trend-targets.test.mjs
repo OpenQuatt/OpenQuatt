@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 globalThis.__OQ_PREVIEW__ = false;
+globalThis.document = { hidden: false };
 globalThis.window = {
   location: { pathname: "/" },
   requestAnimationFrame: (callback) => callback(),
+  setTimeout, clearTimeout,
   localStorage: { getItem: () => null },
 };
 
 const { state } = await import("../js/src/core/state.js");
-const { getOverviewLikeHydrationKeys } = await import("../js/src/core/entity-sync.js");
+const { getInitialPrimeKeys, getOverviewLikeHydrationKeys, isInitialOverviewReady, OVERVIEW_BULK_FOLLOWUP_DELAY_MS, syncEntities } = await import("../js/src/core/entity-sync.js");
+const { getInstallationMonitoringModel } = await import("../js/src/core/installation-monitoring.js");
 const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
 const { handleViewAction } = await import("../js/src/features/view-actions.js");
 const { refreshTrendHistoryData } = await import("../js/src/features/storage-history.js");
@@ -119,12 +122,26 @@ test("een uitgeschakelde grafiek neemt geen laat antwoord over", async t => {
   resetTrendFetch();
 });
 
-test("diagnosis hydrates the entities needed for current trend values", () => {
-  for (const options of [{ forceFast: true }, { includeBulk: true }]) {
-    const keys = getOverviewLikeHydrationKeys("diagnosis", options);
-    for (const key of ["strategyActiveCode", "strategySupplyTarget", "strategyRequestedPower", "phouseReq"]) {
-      assert.ok(keys.includes(key), `${key} missing from ${JSON.stringify(options)}`);
+test("Diagnosis primes its own live fields without waiting for Overview readiness", () => {
+  resetTrendFetch();
+  const previousView = state.appView;
+  state.appView = "diagnosis";
+  try {
+    assert.ok(isInitialOverviewReady());
+    const initial = getInitialPrimeKeys();
+    assert.deepEqual(initial, getOverviewLikeHydrationKeys("diagnosis", { includeBulk: true }));
+    for (const key of [
+      "strategyActiveCode", "strategySupplyTarget", "strategyRequestedPower", "phouseReq",
+      "trendHistoryEnabled", "trendHistoryFlashEnabled", "installationTopology",
+      "hp1Defrost", "hp2FourWay", "hp2WaterOut", "otbConnectionState",
+    ]) {
+      assert.ok(initial.includes(key), key);
     }
+    for (const key of ["warmupStatus", "curveSupplyTarget", "hp1EvaporatorPressure", "lifetimeEnergyHistoryEnabled"]) {
+      assert.ok(!initial.includes(key), key);
+    }
+  } finally {
+    state.appView = previousView;
   }
 });
 
@@ -326,4 +343,49 @@ test("trend axis labels stay inside the drawn range and never overlap", () => {
   for (const label of labels.slice(2)) {
     assert.ok(Math.abs((labels[0].y - label.y) / (label.value - labels[0].value) - pixelsPerUnit) < 0.001, `label ${label.value} is not on the axis scale`);
   }
+});
+
+test("Diagnosis polls live chart values and header warnings without marking Overview's bulk poll complete", async t => {
+  resetTrendFetch();
+  const now = 1_800_000_000_000;
+  t.mock.method(Date, "now", () => now);
+  Object.assign(state, {
+    appView: "diagnosis", nativeOpen: false, loadingEntities: false, systemModal: "",
+    lastBulkEntitySyncAt: 0, lastStaticEntitySyncAt: now, lastEntitySyncSuccessAt: now,
+    overviewMetadataHydrated: false, entitySyncFailureCount: 0,
+  });
+  const readings = {
+    setupComplete: true, trendHistoryEnabled: true, installationTopology: "duo",
+    controlModeLabel: "CM2", strategyActiveCode: 2, strategySupplyTarget: 36,
+    totalCop: 4.5, hp1Mode: "Heating", hp1Freq: 34, hp1Defrost: false, hp1FourWay: false,
+    hp2Mode: "Standby", hp2Freq: 0, hp2Defrost: false, hp2FourWay: false,
+    lowflowFaultActive: true,
+  };
+  const routes = new Set();
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    routes.add(url);
+    if (url === "/trends/history?hours=24") return new Response(`@now|${now}\n${now - 1000}|8|32|19|20|500|700|2100`);
+    assert.equal(url, "/openquatt/entities");
+    const keys = new URLSearchParams(options.body).get("entities").split("\n").map(row => row.split("\t")[0]);
+    return Response.json({ ok: true, entities: Object.fromEntries(keys.map(key => [key, entity(readings[key] ?? 0)])) });
+  });
+
+  await syncEntities({ forceBulk: true });
+
+  assert.deepEqual([...routes], ["/openquatt/entities", "/trends/history?hours=24"]);
+  assert.equal(state.overviewMetadataHydrated, false);
+  assert.equal(state.lastBulkEntitySyncAt, 0);
+  assert.equal(state.entitySyncFailureCount, 0);
+  const cards = getOverviewTrendCardsModel();
+  const cop = cards.find(card => card.id === "rendement");
+  const temperatures = cards.find(card => card.id === "temperatures");
+  assert.equal(getOverviewTrendSeriesCurrentValue(cop.series[0], cop.samples[0]), 4.5);
+  assert.equal(getOverviewTrendSeriesCurrentValue(temperatures.series.find(series => series.id === "supplyTarget")), 36);
+  assert.ok(getInstallationMonitoringModel().problems.some(problem => problem.key === "lowflowFaultActive"));
+
+  const delays = [];
+  t.mock.method(window, "setTimeout", (_, delay) => delays.push(delay));
+  await syncEntities({ forceFast: true });
+  assert.ok(delays.includes(0), "the fast navigation path still schedules history");
+  assert.ok(!delays.includes(OVERVIEW_BULK_FOLLOWUP_DELAY_MS), "no second entity poll is scheduled");
 });
