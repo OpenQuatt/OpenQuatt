@@ -7,6 +7,7 @@ CONTROL_YAML = (ROOT / "openquatt/oq_boiler_control.yaml").read_text()
 DISPATCH_YAML = (ROOT / "openquatt/oq_boiler_dispatch.yaml").read_text()
 OTB_YAML = (ROOT / "openquatt/oq_boiler_opentherm.yaml").read_text()
 CONTROL_RUNTIME = (ROOT / "openquatt/includes/control/oq_boiler_runtime.h").read_text()
+BOILER_ONLY_RUNTIME = (ROOT / "openquatt/includes/control/oq_boiler_only_runtime.h").read_text()
 SUPERVISORY_RUNTIME = (ROOT / "openquatt/includes/control/oq_supervisory_state_runtime.h").read_text()
 DISPATCH_RUNTIME = (ROOT / "openquatt/includes/control/oq_boiler_dispatch_runtime.h").read_text()
 OTB_RUNTIME = (ROOT / "openquatt/includes/boiler/oq_boiler_otb_runtime.h").read_text()
@@ -49,11 +50,21 @@ class BoilerRuntimeContractTest(unittest.TestCase):
         self.assertIn("!id(oq_system_water_temp_hard_trip_active)", selection_guard)
         self.assertIn("id(oq_system_water_temp_hard_trip_active)", output_settings)
 
-    def test_manual_power_house_uses_fresh_raw_boiler_inlet(self) -> None:
+    def test_selected_power_house_uses_fresh_raw_boiler_inlet(self) -> None:
         self.assertIn("id(oq_boiler_only_active) && id(oq_strategy_active_code) == 3", DISPATCH_YAML)
-        self.assertIn("oq_sources::${secondary_hp_id}.water_out", DISPATCH_YAML)
-        self.assertIn("inlet.fresh(oq_sources::monotonic_ms()", DISPATCH_YAML)
-        self.assertIn("inlet.value + id(${secondary_hp_id}_water_out_temp_offset).state", DISPATCH_YAML)
+        self.assertIn(
+            "inlet_c = oq_boiler_only_runtime::power_house_inlet_c(${oq_hp_water_temp_stale_s} * 1000ULL);",
+            DISPATCH_YAML,
+        )
+        self.assertIn("!std::isfinite(oq_boiler_only_runtime::power_house_inlet_c(inlet_timeout_ms))", SUPERVISORY_RUNTIME)
+        inlet = BOILER_ONLY_RUNTIME.split("inline float power_house_inlet_c(uint64_t stale_ms) {", 1)[1].split("}", 1)[0]
+        duo, remaining = inlet.split("#if OQ_TOPOLOGY_DUO", 1)[1].split("#else", 1)
+        single, validation = remaining.split("#endif", 1)
+        for variant, hp in ((duo, "hp2"), (single, "hp1")):
+            self.assertIn(f"oq_sources::{hp}.water_out", variant)
+            self.assertIn(f"id({hp}_is_online)", variant)
+            self.assertIn(f"id({hp}_water_out_temp_offset).state", variant)
+        self.assertIn("online && inlet.fresh(oq_sources::monotonic_ms(), stale_ms) ? inlet.value + offset : NAN", validation)
 
     def test_cold_start_release_cannot_reenable_heat_pump_after_manual_source_choice(self) -> None:
         self.assertIn(
