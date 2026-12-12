@@ -68,6 +68,7 @@ struct TickConfig {
   uint32_t cm_override_max_s;
   bool otb_supported;
   uint32_t boiler_transport_settle_s;
+  uint32_t boiler_inlet_timeout_s;
   float cm3_curve_on_delta_c;
   float cm3_curve_off_delta_c;
   uint32_t cm3_promote_s;
@@ -286,7 +287,8 @@ class Runtime {
     // Economic preference uses the same boiler-only request as the manual
     // selector. All handover, timing and actuator permissions remain below.
     update_economic_request_(now_ms, tick.loop_s, oq_supervisory_state::seconds_to_ms(tick.otb_field_timeout_s),
-                             strategy_active_code, heating_req_raw, cooling_req || override_active, hp1_incidents
+                             tick.boiler_inlet_timeout_s * 1000ULL, strategy_active_code, heating_req_raw,
+                             cooling_req || override_active, hp1_incidents
 #if OQ_TOPOLOGY_DUO
                              ,
                              hp2_incidents
@@ -1530,8 +1532,8 @@ class Runtime {
 
  private:
   template <typename Incident>
-  static void update_economic_request_(uint32_t now_ms, uint32_t loop_s, uint32_t otb_timeout_ms, int strategy,
-                                       bool heat_request, bool other_mode, const Incident& hp1
+  static void update_economic_request_(uint32_t now_ms, uint32_t loop_s, uint32_t otb_timeout_ms, uint64_t inlet_timeout_ms,
+                                       int strategy, bool heat_request, bool other_mode, const Incident& hp1
 #if OQ_TOPOLOGY_DUO
                                        ,
                                        const Incident& hp2
@@ -1566,7 +1568,8 @@ class Runtime {
     const float supply = strategy == 2 ? id(oq_strategy_supply_target_temp) : id(oq_system_supply_temp).state;
     const float demand = strategy == 3 ? id(oq_strategy_requested_power_w) : 0.0f;
     if (!std::isfinite(outside) || !std::isfinite(supply) || !std::isfinite(demand) ||
-        (strategy == 3 && (demand <= 0.0f || !(demand <= id(oq_boiler_rated_heat_power).state))))
+        (strategy == 3 && (demand <= 0.0f || !(demand <= id(oq_boiler_rated_heat_power).state) ||
+                           !std::isfinite(oq_boiler_only_runtime::power_house_inlet_c(inlet_timeout_ms)))))
       return;
 
     const auto frequency = oq_frequency_runtime::capture();

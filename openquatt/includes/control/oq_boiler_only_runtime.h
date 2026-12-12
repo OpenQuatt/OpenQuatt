@@ -73,6 +73,21 @@ inline bool heat_pumps_confirmed_stopped() {
 #endif
 }
 
+// Water between the last outdoor unit and the supplemental heat source.
+// Reject invalid raw readings even when the displayed sensor holds a last value.
+inline float power_house_inlet_c(uint64_t stale_ms) {
+#if OQ_TOPOLOGY_DUO
+  const auto& inlet = oq_sources::hp2.water_out;
+  const bool online = id(hp2_is_online);
+  const float offset = id(hp2_water_out_temp_offset).state;
+#else
+  const auto& inlet = oq_sources::hp1.water_out;
+  const bool online = id(hp1_is_online);
+  const float offset = id(hp1_water_out_temp_offset).state;
+#endif
+  return online && inlet.fresh(oq_sources::monotonic_ms(), stale_ms) ? inlet.value + offset : NAN;
+}
+
 inline bool supply_measurement_live(bool opentherm_selected) {
   return !id(oq_water_supply_temp_selected_hold_active) &&
          (opentherm_selected ||

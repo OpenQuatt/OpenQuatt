@@ -755,6 +755,7 @@ interval:
               ${oq_cm_override_max_s},
               ${oq_otb_supported},
               ${oq_boiler_transport_settle_s},
+              ${oq_hp_water_temp_stale_s},
               ${oq_cm3_curve_on_delta_c},
               ${oq_cm3_curve_off_delta_c},
               ${oq_cm3_promote_s},
