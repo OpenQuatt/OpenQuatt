@@ -1212,6 +1212,7 @@ export default {
     "180 dagen": "180 dagen",
     "365 dagen": "365 dagen",
     Automatic: "Automatisch",
+    "Lowest cost": "Laagste kosten",
     "Auxiliary only": "Alleen aanvullend",
     None: "Geen",
     Manual: "Handmatig",
@@ -1851,7 +1852,7 @@ export default {
   },
   settingsInstallation: {
     sourceChoiceTitle: "Warmtebron voor verwarming",
-    sourceChoiceCopy: "Kies Automatisch voor de normale regeling. Alleen aanvullend schakelt de warmtepompen pas uit zodra hun lopende cyclus veilig kan stoppen.",
+    sourceChoiceCopy: "Kies Automatisch voor de normale regeling, Laagste kosten om met geldige tarieven tussen warmtepomp en gas te kiezen, of Alleen aanvullend. Omschakelen wacht op een veilige overdracht.",
     sourceChoiceAuxiliary: "Alleen aanvullend",
     sourceChoiceActive: "Regelmodus: alleen aanvullend.",
     sourceChoiceWaiting: "Wacht op warmtevraag of veilige overdracht.",

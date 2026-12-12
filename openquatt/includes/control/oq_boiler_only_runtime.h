@@ -11,11 +11,19 @@
 
 namespace oq_boiler_only_runtime {
 
+inline bool economic_request = false;
+
+inline bool economic_selected() {
+  return id(oq_heating_source_choice).has_state() && id(oq_heating_source_choice).current_option() == "Lowest cost";
+}
+
 // The source selector supplies a request here. Supervisory control owns the
 // handover, and the boiler output controller rechecks permission and safety.
 inline bool requested() {
   return id(oq_enabled).state && id(oq_aux_heat_source_present).has_state() && id(oq_aux_heat_source_present).state &&
-         id(oq_heating_source_choice).has_state() && id(oq_heating_source_choice).current_option() == "Auxiliary only";
+         id(oq_heating_source_choice).has_state() &&
+         (id(oq_heating_source_choice).current_option() == "Auxiliary only" ||
+          (economic_selected() && economic_request));
 }
 
 inline bool boiler_status_allows_takeover(bool opentherm_selected, uint32_t now_ms, uint32_t field_timeout_ms) {

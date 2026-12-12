@@ -295,6 +295,7 @@ select:
     options:
       - Automatic
       - Auxiliary only
+      - Lowest cost
     initial_option: Automatic
     restore_value: true
     # Restore the choice, not a burner command. Both control loops require
@@ -304,7 +305,7 @@ select:
       - if:
           condition:
             lambda: |-
-              return x == "Auxiliary only" && id(oq_aux_heat_source_present).has_state() &&
+              return x != "Automatic" && id(oq_aux_heat_source_present).has_state() &&
                      !id(oq_aux_heat_source_present).state;
           then:
             # The template select saves its choice after publishing it. Do not
@@ -327,7 +328,7 @@ switch:
       # permissions and make the selected boiler transport dormant.
       - if:
           condition:
-            lambda: return id(oq_heating_source_choice).has_state() && id(oq_heating_source_choice).current_option() == "Auxiliary only";
+            lambda: return id(oq_heating_source_choice).has_state() && id(oq_heating_source_choice).current_option() != "Automatic";
           then:
             - select.set:
                 id: oq_heating_source_choice

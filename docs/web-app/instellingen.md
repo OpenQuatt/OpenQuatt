@@ -49,7 +49,10 @@ Bij `Elektrische ingangsgrens` stel je met `Maximale gezamenlijke netstroom` de 
 
 #### Aanvullende warmtebron
 
-Bij een aangesloten bron kun je onder **Warmtebron voor verwarming** kiezen tussen **Automatisch** en **Alleen aanvullend**. Automatisch laat de normale regeling beslissen. Alleen aanvullend gebruikt bij warmtevraag de ketel of e-cv, onafhankelijk van het tarief. OpenQuatt wacht op bevestigde stilstand van alle buitenunits; lopende ontdooiing en beveiligingen behouden voorrang. Voor R1 is een actuele aanvoermeting na de aanvullende bron nodig; OpenTherm moet de ketel kunnen bereiken. Power House gebruikt de warmtevraag, flow en een actuele temperatuur vóór de aanvullende bron om het waterdoel te bepalen; de ingestelde temperatuurlimiet is geen streefwaarde.
+Bij een aangesloten bron kun je onder **Warmtebron voor verwarming** kiezen tussen **Automatisch**, **Alleen aanvullend** en **Laagste kosten**. Automatisch laat de normale regeling beslissen. Alleen aanvullend gebruikt bij warmtevraag de ketel of e-cv, onafhankelijk van het tarief. OpenQuatt wacht op bevestigde stilstand van alle buitenunits; lopende ontdooiing en beveiligingen behouden voorrang. Voor R1 is een actuele aanvoermeting na de aanvullende bron nodig; OpenTherm moet de ketel kunnen bereiken. Power House gebruikt de warmtevraag, flow en een actuele temperatuur vóór de aanvullende bron om het waterdoel te bepalen; de ingestelde temperatuurlimiet is geen streefwaarde.
+
+**Laagste kosten** (Power House en Stooklijn): kiest tussen de warmtepompen en een aangesloten gasbron, met de huidige all-in tarieven uit **Tarieven en kosten**. De vergelijking gebruikt geschatte kosten per kWh nuttige warmte. Een klein verschil houdt de gekozen bron vast; zonder geldig tarief of een bruikbare warmtepompschatting geldt de normale regeling. Een elektrische hulpbron wordt niet automatisch gekozen. Warmtevraag, bestaande minimale looptijden en beveiligingen blijven leidend. Eerder geboekte kosten veranderen niet.
+
 
 De keuze blijft opgeslagen na herstart, maar zonder verse metingen wordt er niet overgenomen. Bij een onbeschikbare bron start de warmtepomp in deze stand niet alsnog voor verwarming. Kies **Automatisch** om de warmtepomp weer vrij te geven. Koelen en vorstbeveiliging veranderen niet.
 

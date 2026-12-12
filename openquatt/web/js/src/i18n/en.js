@@ -1212,6 +1212,7 @@ export default {
     "180 dagen": "180 days",
     "365 dagen": "365 days",
     Automatic: "Automatic",
+    "Lowest cost": "Lowest cost",
     "Auxiliary only": "Auxiliary only",
     None: "None",
     Manual: "Manual",
@@ -1851,7 +1852,7 @@ export default {
   },
   settingsInstallation: {
     sourceChoiceTitle: "Heat source for heating",
-    sourceChoiceCopy: "Choose Automatic for normal operation. Auxiliary only stops the heat pumps once their current cycle can stop safely.",
+    sourceChoiceCopy: "Choose Automatic for normal operation, Lowest cost to choose between heat pumps and gas when tariffs are valid, or Auxiliary only. Switching waits for a safe handover.",
     sourceChoiceAuxiliary: "Auxiliary only",
     sourceChoiceActive: "Control mode: auxiliary only.",
     sourceChoiceWaiting: "Waiting for heat demand or a safe handover.",

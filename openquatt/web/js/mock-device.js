@@ -2220,7 +2220,7 @@
     setEntity("select", "Heating source choice", {
       value: "Automatic",
       state: "Automatic",
-      option: ["Automatic", "Auxiliary only"],
+      option: ["Automatic", "Auxiliary only", "Lowest cost"],
     });
     setEntity("switch", "Boiler support during defrost", { value: false, state: false });
     setEntity("switch", "Boiler fallback on heat-pump fault", { value: false, state: false });
