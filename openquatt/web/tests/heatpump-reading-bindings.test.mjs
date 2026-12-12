@@ -190,12 +190,12 @@ test("both layouts estimate current from each unit's power and the schematic upd
     for (const mode of ["compact", "schematic"]) {
       state.hpVisualMode = mode;
       const [hp1, hp2] = HP_PANEL_CONFIGS.map(({ title, keys, accent }) => renderHeatPumpPanel(title, keys, accent));
-      assert.match(hp1, /1588 W <small[^>]*>\(~6,9A\)<\/small>/);
-      assert.match(hp2, /1372 W <small[^>]*>\(~6,0A\)<\/small>/);
+      assert.match(hp1, /1\.588 W <small[^>]*>\(~6,9A\)<\/small>/);
+      assert.match(hp2, /1\.372 W <small[^>]*>\(~6,0A\)<\/small>/);
     }
 
     const { title, keys, accent } = HP_PANEL_CONFIGS[1];
-    const power = { innerHTML: "1372 W <small>(~6,0A)</small>" };
+    const power = { innerHTML: "1.372 W <small>(~6,0A)</small>" };
     const board = { className: "", querySelector: selector => selector === '[data-oq-bind="footer-power"]' ? power : null };
     const panel = { querySelector: selector => selector === "[data-oq-hp-board]" ? board : null };
 
@@ -208,7 +208,7 @@ test("both layouts estimate current from each unit's power and the schematic upd
     setLocale("en");
     state.entities.hp2Power.value = 1372;
     patchHeatPumpPanel(panel, title, keys, accent);
-    assert.equal(power.innerHTML, "1372 W <small>(~6.0A)</small>");
+    assert.equal(power.innerHTML, "1,372 W <small>(~6.0A)</small>");
   } finally {
     state.entities = previousEntities;
     state.hpVisualMode = previousVisualMode;
