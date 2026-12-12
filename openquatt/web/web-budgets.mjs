@@ -156,7 +156,7 @@ export const WEB_BUNDLE_BUDGETS = [
     // Merged: dev's dual-rate budget plus the cloud's +19,420 B raw.
     // Power House requested-power breakdown modal (clickable focus, live breakdown, NL/EN copy): +10,232 B raw.
     raw: 1_698_074,
-    gzipBaselineCeiling: 491_579,
+    gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
