@@ -11,7 +11,7 @@ import { getWarmupProgressText } from "../features/warmup-progress.js";
 import { setViewPatchControls } from "../core/view-patch-controls.js";
 import { getInstallationTopology } from "../features/device-context.js";
 import { formatNumericState } from "../core/formatting.js";
-import { formatEstimatedCurrent, getHeatPumpPanelStatusLabel, getOverviewStatusModel, getOverviewStrategyLabel, getOverviewStrategySectionModel, getOverviewTempsModel, getOverviewTempsRenderSignature, getOverviewTopCards, getOverviewTrendRenderSignature, patchHpPanelStatusRow, patchOverviewTrendCurrentValues, renderHpPanelStatusRow, renderOverviewControlPanels, renderOverviewInstallationMonitoringNotice, renderOverviewNarrativePanel, renderOverviewStatCards, renderOverviewStatusPanel, renderOverviewSummaryShell, renderOverviewTempsPanel, renderOverviewTrendsPanel, renderTempRow, syncOverviewTrendInteractions } from "./overview.js";
+import { formatEstimatedCurrent, formatOverviewReading, getHeatPumpPanelStatusLabel, getOverviewStatusModel, getOverviewStrategyLabel, getOverviewStrategySectionModel, getOverviewTempsModel, getOverviewTempsRenderSignature, getOverviewTopCards, getOverviewTrendRenderSignature, patchHpPanelStatusRow, patchOverviewTrendCurrentValues, renderHpPanelStatusRow, renderOverviewControlPanels, renderOverviewInstallationMonitoringNotice, renderOverviewNarrativePanel, renderOverviewStatCards, renderOverviewStatusPanel, renderOverviewSummaryShell, renderOverviewTempsPanel, renderOverviewTrendsPanel, renderTempRow, syncOverviewTrendInteractions } from "./overview.js";
 import { escapeHtml } from "../core/html.js";
 import { render } from "../core/render-scheduler.js";
 import { formatNumber, t, translateFirmwareText } from "../i18n/index.js";
@@ -387,7 +387,7 @@ import { renderStatCard } from "./stat-card.js";
     if (Number.isNaN(numeric)) {
       return getEntityStateText(key);
     }
-    return formatNumericState(numeric, decimals, getEntityDisplayUnit(key, fallbackUnit));
+    return formatOverviewReading(formatNumericState(numeric, decimals, getEntityDisplayUnit(key, fallbackUnit)));
   }
 
   export function getHeatPumpFlowReading(flowKey) {
@@ -442,8 +442,8 @@ import { renderStatCard } from "./stat-card.js";
     const crankcaseActive = isEntityActive(keys.crankcase);
     const eevPositionText = formatComponentPositionLabel(keys.eev);
     const fourWayPositionText = formatFourWayPositionLabel(keys.fourWay);
-    const powerText = formatNumericState(powerValue, 0, "W");
-    const heatText = formatNumericState(thermalValue, 0, "W");
+    const powerText = formatOverviewReading(formatNumericState(powerValue, 0, "W"));
+    const heatText = formatOverviewReading(formatNumericState(thermalValue, 0, "W"));
     const efficiencyValue = mode === t("heatpump.modeCooling")
       ? parseLooseNumber(getEntityValue(keys.eer))
       : getLiveHeatingCopValue(keys.cop);
@@ -973,7 +973,7 @@ import { renderStatCard } from "./stat-card.js";
       blockReason,
     });
     const flowActive = !Number.isNaN(flowValue) && flowValue > 0;
-    const heatText = formatNumericState(heatValue, 0, "W");
+    const heatText = formatOverviewReading(formatNumericState(heatValue, 0, "W"));
     const flowText = formatNumericState(flowValue, 0, "L/h");
     const getFreshOtbValue = (key) => linkAvailable ? getEntityNumericValue(key) : Number.NaN;
     const returnTempText = formatNumericState(
