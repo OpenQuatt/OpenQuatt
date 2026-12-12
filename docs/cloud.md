@@ -47,11 +47,11 @@ Heb je meer woningen met elk een eigen controller, dan wissel je linksboven in d
 | Wanneer | Wat |
 |---|---|
 | Bij aanzetten | De firmwareversie en het hardwareprofiel. |
-| Elke 30 seconden (elke 5 seconden als iemand kijkt) | De status: modus, kamertemperatuur en setpoint, buiten-, aanvoer- en retourtemperatuur, flow, elektrisch en thermisch vermogen, COP, of de cv-ketel en de stille modus aan staan, en per warmtepomp of hij draait, de compressorfrequentie, ontdooien en het vermogen. |
+| Elke 30 seconden (elke 5 seconden als iemand kijkt) | De status: modus, kamertemperatuur en setpoint, buiten-, aanvoer- en retourtemperatuur, flow, elektrisch en thermisch vermogen, COP, of de cv-ketel en de stille modus aan staan, het aanvoerdoel en het gevraagde vermogen. Per warmtepomp of hij draait, de compressorfrequentie, ontdooien, het vermogen en de meetwaarden uit het technische schema in de web-app: water in en uit, flow, buitentemperatuur, ventilatortoerental, drukken en temperaturen van het koudemiddel, expansieventiel, 4-wegklep en carter- en bodemplaatverwarming. En de installatie: Single of Duo, of er een cv-ketel is aangesloten en hoe, of koelen aan staat, de regelstrategie, wifi of ethernet en de wifisignaalsterkte. |
 | Bij elke check-in | Welke meldingen actief zijn, en welke er sinds de vorige check-in begonnen of verdwenen: de code, de ernst en de warmtepomp. Een nieuwe melding gaat binnen een paar seconden mee. |
 | Alleen als je erom vraagt | De energiehistorie van de dag of de week. De cloud geeft die door aan de app en houdt hem hooguit een minuut vast. |
 
-Je instellingen, je wifigegevens, je tarieven en de logboeken van de controller gaan niet naar de cloud.
+Je overige instellingen, je wifinaam en -wachtwoord, je lokale IP-adres, je tarieven en de logboeken van de controller gaan niet naar de cloud.
 
 De cloud bewaart je account, je gekoppelde controllers met hun laatste status, en opgeloste meldingen 90 dagen. De historie blijft op je controller. Zie de [privacyverklaring](https://cloud.openquatt.nl/privacy) voor alles wat de cloud bewaart en hoe lang.
 

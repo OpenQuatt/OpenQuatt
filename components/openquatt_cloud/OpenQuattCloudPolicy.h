@@ -757,17 +757,37 @@ inline bool parse_pairing_code(const char* body, size_t length, char* code, size
 constexpr uint16_t kCheckInMinS = 5;
 constexpr uint16_t kCheckInMaxS = 300;
 constexpr uint16_t kCheckInDefaultS = 30;
+// Room for a Duo status, a history answer and a few incidents in one check-in. When the incident
+// list is long as well, the check-in falls back to leaving parts out (see build_check_in_).
+constexpr size_t kCheckInBodyMax = 6144;
 constexpr size_t kMaxAnswers = 8;         // Requests the client remembers until it has answered them.
 constexpr size_t kAnswersPerCheckIn = 4;  // The cloud accepts at most this many per check-in.
 constexpr size_t kMaxRequestsScanned = 16;
 
-// -1 means unknown and becomes null.
+// -1 means unknown and becomes null. The details after power_th_w are what the web app's
+// technical schematic of an outdoor unit shows.
 struct HeatPumpSnapshot {
   int8_t running{-1};
   float compressor_hz{NAN};
   int8_t defrost{-1};
   float power_el_w{NAN};
   float power_th_w{NAN};
+  float compressor_hz_demand{NAN};
+  float water_in_temp{NAN};
+  float water_out_temp{NAN};
+  float flow_lph{NAN};
+  float outside_temp{NAN};
+  float fan_rpm{NAN};
+  float condenser_pressure_bar{NAN};
+  float evaporator_pressure_bar{NAN};
+  float discharge_temp{NAN};
+  float suction_temp{NAN};
+  float inner_coil_temp{NAN};
+  float evaporator_coil_temp{NAN};
+  float eev_steps{NAN};
+  int8_t four_way_valve{-1};
+  int8_t crankcase_heater{-1};
+  int8_t bottom_plate_heater{-1};
 };
 
 // The values of one `state` message, gathered on the main loop.
@@ -787,7 +807,42 @@ struct StateSnapshot {
   uint8_t heat_pump_count{0};
   HeatPumpSnapshot heat_pumps[2];
   int16_t incidents_active{-1};  // Current incidents; -1 while unknown.
+  // What the controller aims for now.
+  float supply_target{NAN};
+  float power_demand_w{NAN};
+  // `installation`; strings are static protocol names from the mappers below.
+  const char* strategy{nullptr};
+  const char* boiler{nullptr};
+  int8_t cooling_enabled{-1};
+  const char* connection{nullptr};
+  float wifi_rssi_dbm{NAN};
 };
+
+// Protocol strategy from the "Heating Control Mode" option.
+inline const char* strategy_name(const char* option) {
+  if (option == nullptr) return nullptr;
+  if (std::strcmp(option, "Power House") == 0) return "power_house";
+  if (std::strcmp(option, "Water Temperature Control (heating curve)") == 0) return "heating_curve";
+  return nullptr;
+}
+
+// "none" without an auxiliary heat source, else how the boiler is driven ("Boiler connection").
+inline const char* boiler_name(int8_t present, const char* connection_option) {
+  if (present < 0) return nullptr;
+  if (present == 0) return "none";
+  if (connection_option == nullptr) return nullptr;
+  if (std::strcmp(connection_option, "OpenTherm") == 0) return "opentherm";
+  if (std::strcmp(connection_option, "R1") == 0) return "relay";
+  return nullptr;
+}
+
+// The active network link as the connection manager reports it.
+inline const char* connection_name(const char* active) {
+  if (active == nullptr) return nullptr;
+  if (std::strcmp(active, "WiFi") == 0) return "wifi";
+  if (std::strcmp(active, "Ethernet") == 0) return "ethernet";
+  return nullptr;
+}
 
 // Like the web app: the 4-way valve reverses during a defrost while the unit reports heating.
 inline bool heat_pump_defrosting(bool four_way, const char* working_mode, bool defrost) {
@@ -830,50 +885,79 @@ inline void append_number(Buffer& out, float value, int decimals) {
 
 inline void append_flag(Buffer& out, int8_t value) { out.append(value < 0 ? "null" : (value != 0 ? "true" : "false")); }
 
-inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
-  out.appendf(R"({"v":1,"ts":%lld,"mode":)", static_cast<long long>(ts));
-  if (state.mode != nullptr) {
-    append_json_string(out, state.mode);
+inline void append_name(Buffer& out, const char* value) {
+  if (value != nullptr) {
+    append_json_string(out, value);
   } else {
     out.append("null");
   }
-  const struct {
-    const char* name;
-    float value;
-    int decimals;
-  } numbers[] = {
-      {"room_temp", state.room_temp, 1},
-      {"room_setpoint", state.room_setpoint, 1},
-      {"outside_temp", state.outside_temp, 1},
-      {"supply_temp", state.supply_temp, 1},
-      {"return_temp", state.return_temp, 1},
-      {"flow_lph", state.flow_lph, 0},
-      {"power_el_w", state.power_el_w, 0},
-      {"power_th_w", state.power_th_w, 0},
-      {"cop", state.cop, 2},
-  };
-  for (const auto& number : numbers) {
-    out.appendf(R"(,"%s":)", number.name);
-    append_number(out, number.value, number.decimals);
-  }
-  out.append(R"(,"boiler_active":)");
-  append_flag(out, state.boiler_active);
-  out.append(R"(,"silent_active":)");
-  append_flag(out, state.silent_active);
-  out.append(R"(,"heat_pumps":[)");
+}
+
+// `,"name":value` after the first member of an object.
+inline void append_number_field(Buffer& out, const char* name, float value, int decimals) {
+  out.appendf(R"(,"%s":)", name);
+  append_number(out, value, decimals);
+}
+
+inline void append_flag_field(Buffer& out, const char* name, int8_t value) {
+  out.appendf(R"(,"%s":)", name);
+  append_flag(out, value);
+}
+
+inline void append_name_field(Buffer& out, const char* name, const char* value) {
+  out.appendf(R"(,"%s":)", name);
+  append_name(out, value);
+}
+
+inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
+  out.appendf(R"({"v":1,"ts":%lld,"mode":)", static_cast<long long>(ts));
+  append_name(out, state.mode);
+  append_number_field(out, "room_temp", state.room_temp, 1);
+  append_number_field(out, "room_setpoint", state.room_setpoint, 1);
+  append_number_field(out, "outside_temp", state.outside_temp, 1);
+  append_number_field(out, "supply_temp", state.supply_temp, 1);
+  append_number_field(out, "return_temp", state.return_temp, 1);
+  append_number_field(out, "flow_lph", state.flow_lph, 0);
+  append_number_field(out, "power_el_w", state.power_el_w, 0);
+  append_number_field(out, "power_th_w", state.power_th_w, 0);
+  append_number_field(out, "cop", state.cop, 2);
+  append_flag_field(out, "boiler_active", state.boiler_active);
+  append_flag_field(out, "silent_active", state.silent_active);
+  append_number_field(out, "supply_target", state.supply_target, 1);
+  append_number_field(out, "power_demand_w", state.power_demand_w, 0);
   const uint8_t count = state.heat_pump_count > 2 ? 2 : state.heat_pump_count;
+  out.append(R"(,"installation":{"topology":)");
+  append_name(out, count == 2 ? "duo" : (count == 1 ? "single" : nullptr));
+  append_name_field(out, "boiler", state.boiler);
+  append_flag_field(out, "cooling_enabled", state.cooling_enabled);
+  append_name_field(out, "strategy", state.strategy);
+  append_name_field(out, "connection", state.connection);
+  append_number_field(out, "wifi_rssi_dbm", state.wifi_rssi_dbm, 0);
+  out.append(R"(},"heat_pumps":[)");
   for (uint8_t index = 0; index < count; ++index) {
     const auto& pump = state.heat_pumps[index];
     out.appendf(R"(%s{"id":%u,"running":)", index == 0 ? "" : ",", static_cast<unsigned>(index + 1));
     append_flag(out, pump.running);
-    out.append(R"(,"compressor_hz":)");
-    append_number(out, pump.compressor_hz, 0);
-    out.append(R"(,"defrost":)");
-    append_flag(out, pump.defrost);
-    out.append(R"(,"power_el_w":)");
-    append_number(out, pump.power_el_w, 0);
-    out.append(R"(,"power_th_w":)");
-    append_number(out, pump.power_th_w, 0);
+    append_number_field(out, "compressor_hz", pump.compressor_hz, 0);
+    append_flag_field(out, "defrost", pump.defrost);
+    append_number_field(out, "power_el_w", pump.power_el_w, 0);
+    append_number_field(out, "power_th_w", pump.power_th_w, 0);
+    append_number_field(out, "compressor_hz_demand", pump.compressor_hz_demand, 0);
+    append_number_field(out, "water_in_temp", pump.water_in_temp, 1);
+    append_number_field(out, "water_out_temp", pump.water_out_temp, 1);
+    append_number_field(out, "flow_lph", pump.flow_lph, 0);
+    append_number_field(out, "outside_temp", pump.outside_temp, 1);
+    append_number_field(out, "fan_rpm", pump.fan_rpm, 0);
+    append_number_field(out, "condenser_pressure_bar", pump.condenser_pressure_bar, 2);
+    append_number_field(out, "evaporator_pressure_bar", pump.evaporator_pressure_bar, 2);
+    append_number_field(out, "discharge_temp", pump.discharge_temp, 1);
+    append_number_field(out, "suction_temp", pump.suction_temp, 1);
+    append_number_field(out, "inner_coil_temp", pump.inner_coil_temp, 1);
+    append_number_field(out, "evaporator_coil_temp", pump.evaporator_coil_temp, 1);
+    append_number_field(out, "eev_steps", pump.eev_steps, 0);
+    append_flag_field(out, "four_way_valve", pump.four_way_valve);
+    append_flag_field(out, "crankcase_heater", pump.crankcase_heater);
+    append_flag_field(out, "bottom_plate_heater", pump.bottom_plate_heater);
     out.append_char('}');
   }
   out.append(R"(],"incidents_active":)");
