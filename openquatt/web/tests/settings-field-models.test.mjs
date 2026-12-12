@@ -26,6 +26,8 @@ const bundle = await build({
       export { commitSelect } from "../js/src/core/entity-write-actions.js";
       export { handleFocusChange, handlePointerDown, handlePointerUp, handleClick } from "../js/src/core/entity-actions.js";
       export { renderSettingsGroupContent } from "../js/src/settings/core.js";
+      export { getOverviewStatusModel } from "../js/src/views/overview.js";
+      export { renderControlReplayView } from "../js/src/features/control-replay-view.js";
       export { setRenderCallback } from "../js/src/core/render-scheduler.js";
     `,
     resolveDir: fileURLToPath(new URL(".", import.meta.url)),
@@ -41,7 +43,7 @@ const bundle = await build({
   }],
   write: false,
 });
-const { state, ENTITY_DEFS, SETTINGS_GROUPS, getSelectEntityOptions, getSettingsChoiceModel, getSettingsSelectModel, getSettingsSwitchModel, renderSettingsChoiceOption, renderSettingsCompactSwitchControl, renderSettingsSelectField, renderSettingsSwitchField, renderSettingsOptionCardsField, patchSettingsSelectControl, renderSettingsStorageSelectRow, renderControlledWarmupField, renderHeatingStrategyExplainCards, patchSettingsDom, getSettingsGroupHydrationKeys, syncEntities, getHeaderRenderSignature, getSettingsRenderSignature, setLocale, commitSelect, handleFocusChange, handlePointerDown, handlePointerUp, handleClick, renderSettingsGroupContent, setRenderCallback } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
+const { state, ENTITY_DEFS, SETTINGS_GROUPS, getSelectEntityOptions, getSettingsChoiceModel, getSettingsSelectModel, getSettingsSwitchModel, renderSettingsChoiceOption, renderSettingsCompactSwitchControl, renderSettingsSelectField, renderSettingsSwitchField, renderSettingsOptionCardsField, patchSettingsSelectControl, renderSettingsStorageSelectRow, renderControlledWarmupField, renderHeatingStrategyExplainCards, patchSettingsDom, getSettingsGroupHydrationKeys, syncEntities, getHeaderRenderSignature, getSettingsRenderSignature, setLocale, commitSelect, handleFocusChange, handlePointerDown, handlePointerUp, handleClick, renderSettingsGroupContent, setRenderCallback, getOverviewStatusModel, renderControlReplayView } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
 const initial = structuredClone(state);
 
 test.beforeEach(() => {
@@ -80,7 +82,7 @@ function node(dataset = {}) {
   };
 }
 
-function mount({ selects = [], choices = [], switches = [], pills = [], inputs = [], warmupMarkup = "" } = {}) {
+function mount({ selects = [], choices = [], switches = [], pills = [], inputs = [], warmupMarkup = "", sourceChoiceStatus = null } = {}) {
   const card = node({ oqSettingsField: "strategy" });
   card.querySelectorAll = selector => selector === "select[data-oq-field]" ? selects : selector === "input[data-oq-field]" ? inputs : [];
   const groups = SETTINGS_GROUPS.map(({ id }) => node({ groupId: id }));
@@ -95,7 +97,8 @@ function mount({ selects = [], choices = [], switches = [], pills = [], inputs =
   const progress = node();
   const readings = Object.fromEntries([...warmupMarkup.matchAll(/data-oq-warmup-reading="([^"]+)">([^<]*)<\/strong>/g)]
     .map(([, key, text]) => [key, { ...node(), textContent: text }]));
-  stack.querySelector = selector => selector === "[data-oq-warmup-enabled]" && warmupMarkup ? section
+  stack.querySelector = selector => selector === "[data-oq-heating-source-status]" ? sourceChoiceStatus
+    : selector === "[data-oq-warmup-enabled]" && warmupMarkup ? section
     : selector === "[data-oq-warmup-status]" && warmupMarkup ? status
     : selector === "[data-oq-warmup-details-copy]" ? detailsCopy
     : selector === "[data-oq-warmup-progress]" ? progress
@@ -839,21 +842,47 @@ test("auxiliary heat source type belongs inside the installed heat source and lo
   assert.doesNotMatch(renderSettingsGroupContent(), /data-oq-field="costAuxiliarySource"/);
 });
 
-test("manual heat source choice uses the Installation selector, with separate waiting and ownership states", () => {
+test("auxiliary-only status follows the live mode across Installation, Overview and Decision Log", () => {
   setLocale("nl");
+  const waiting = "Wacht op warmtevraag of veilige overdracht";
+  const active = "Regelmodus: alleen aanvullend.";
+  const selectedMode = "CM4 - Heating - Boiler only";
+  const fallbackMode = "CM4 - Heating - Boiler Fallback";
   state.entities.heatingSourceChoice = { state: "Auxiliary only", option: ["Automatic", "Auxiliary only"] };
   state.entities.auxHeatSourcePresent = { value: true, state: true };
+  state.entities.openquattEnabled = { value: true };
   state.entities.controlModeLabel = { state: "CM1 - Circulation" };
 
   assert.match(renderSettingsGroupContent(), /data-oq-field="heatingSourceChoice"/);
   assert.match(renderSettingsGroupContent(), /<option value="Auxiliary only" selected>Alleen aanvullend<\/option>/);
-  assert.match(renderSettingsGroupContent(), /Wacht op warmtevraag of veilige overdracht/);
-  const waitingSignature = getSettingsRenderSignature();
+  assert.ok(renderSettingsGroupContent().includes(waiting));
+  const status = node();
+  mount({ sourceChoiceStatus: status });
+  patchSettingsDom();
+  assert.equal(status.textContent, waiting + ".");
 
-  state.entities.controlModeLabel.state = "CM4 - Heating - Boiler only";
-  assert.notEqual(getSettingsRenderSignature(), waitingSignature);
-  assert.match(renderSettingsGroupContent(), /Regelmodus: alleen aanvullend/);
+  // The installation and control views do not poll incidents. An older fallback
+  // snapshot must never hide current deliberate auxiliary-only operation.
+  state.incidentMonitoringSnapshot = { valid: true, system: { controlMode: 4, boilerRole: "fallback" }, heatPumps: [] };
+  state.entities.controlModeLabel.state = selectedMode;
+  assert.equal(getSettingsRenderSignature().split("|").filter((part) => part.startsWith("controlModeLabel:")).length, 1);
+  patchSettingsDom();
+  assert.equal(status.textContent, active);
+  assert.equal(status.hidden, false);
+  assert.equal(getOverviewStatusModel("Power House", selectedMode).title, "Alleen aanvullend");
+  assert.ok(renderControlReplayView().includes(active));
 
+  // Also reject the converse: a stale selected role must not mask a real fault.
+  state.incidentMonitoringSnapshot.system.boilerRole = "boiler_only";
+  state.entities.controlModeLabel.state = fallbackMode;
+  patchSettingsDom();
+  assert.equal(status.textContent, waiting + ".");
+  assert.equal(getOverviewStatusModel("Power House", fallbackMode).tone, "orange");
+  assert.ok(!renderControlReplayView().includes(active));
+
+  state.entities.heatingSourceChoice.state = "Automatic";
+  patchSettingsDom();
+  assert.equal(status.hidden, true);
   state.entities.auxHeatSourcePresent = { value: false, state: false };
   assert.doesNotMatch(renderSettingsGroupContent(), /data-oq-field="heatingSourceChoice"/);
 

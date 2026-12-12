@@ -1,6 +1,7 @@
 import { formatOverviewStatValue, getEntityNumericValue, getEntityStateText, getLiveHeatingCopValue, getTotalCopDefrostNote, hasEntity, isChillConfigured, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { CHILL_HELP_CHILL_ONLY, CHILL_HELP_WITH_HOUSE, CHILL_SLOT_CONFIGS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, renderOqIcon, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
-import { isCurveMode, isManualAuxiliaryMode } from "../core/domain-helpers.js";
+import { isCurveMode } from "../core/domain-helpers.js";
+import { isAuxiliaryOnlyMode } from "../core/incident-monitoring.js";
 import { formatOpenQuattResumeDateTime, getEntityValue, hasOpenQuattResumeSchedule, parseDeviceClockMinutes, parseLooseNumber } from "../core/entity-store.js";
 import { getOverviewControlsRenderSignature, getRenderSignature } from "../core/render-signatures.js";
 import { formatDurationFromMinutes, formatNumericState } from "../core/formatting.js";
@@ -685,8 +686,8 @@ import { renderStatCard } from "./stat-card.js";
   export function getOverviewStatusModel(strategyLabel, controlModeLabel) {
     const primary = getOverviewPrimarySignal();
     const modeCode = /^CM\d+/i.exec(String(controlModeLabel || "").trim())?.[0].toUpperCase() || "";
-    const manualAuxiliary = isManualAuxiliaryMode(controlModeLabel);
-    const modeKey = manualAuxiliary ? "settingsInstallation.sourceChoiceAuxiliary" : OVERVIEW_MODE_LABEL_KEYS[modeCode];
+    const auxiliaryOnly = isAuxiliaryOnlyMode(controlModeLabel);
+    const modeKey = auxiliaryOnly ? "settingsInstallation.sourceChoiceAuxiliary" : OVERVIEW_MODE_LABEL_KEYS[modeCode];
     const enabled = isEntityActive("openquattEnabled");
     const title = enabled && modeKey ? t(modeKey) : primary.value;
     const detail = enabled && modeKey && primary.value !== title ? primary.value : "";
@@ -694,7 +695,7 @@ import { renderStatCard } from "./stat-card.js";
       title,
       detail,
       comparison: primary.comparison || "",
-      tone: (modeCode === "CM4" && !manualAuxiliary) || modeCode === "CM98" ? "orange" : primary.tone,
+      tone: (modeCode === "CM4" && !auxiliaryOnly) || modeCode === "CM98" ? "orange" : primary.tone,
       rows: [
         { label: t("overview.cardStrategy"), value: strategyLabel },
         { label: t("overview.cardControlMode"), value: modeCode || controlModeLabel },

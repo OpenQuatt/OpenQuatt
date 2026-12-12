@@ -1,7 +1,8 @@
 import { getEntityNumericValue, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { HP_GENERATION_IMAGE_V1, HP_GENERATION_IMAGE_V2 } from "../core/embedded-assets.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
-import { isCurveMode, isManualAuxiliaryMode } from "../core/domain-helpers.js";
+import { isCurveMode } from "../core/domain-helpers.js";
+import { isAuxiliaryOnlyMode } from "../core/incident-monitoring.js";
 import { getEntityValue, getNumberMeta } from "../core/entity-store.js";
 import { formatIncidentOccurrenceTime, getFallbackBlockReasonLabel, getHeatPumpStatusPresentation, getIncidentActionPresentation, getIncidentCategoryLabel, getIncidentDisplayLabel, getIncidentEffectLabels, getIncidentLifecyclePresentation, getIncidentRecoveryLabel, getIncidentTechnicalCode, getIncidentUserActionLabel, getLinkLossConsequenceForHeatPump, getOduPowerCycleConfirmationKey, getPumpIncidentContextRows, getSystemActionPresentation } from "../core/incident-monitoring.js";
 import { getInstallationMonitoringFailureText, getInstallationMonitoringModel, isInstallationMonitoringBinaryActive, isInstallationMonitoringFailureActive, isInstallationMonitoringIntegrationEnabled, syncInstallationMonitoringDetailsState } from "../core/installation-monitoring.js";
@@ -729,7 +730,7 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
 
   export function getHeatingSourceChoiceStatus() {
     if (getEntityValue("heatingSourceChoice") !== "Auxiliary only") return "";
-    return t(isManualAuxiliaryMode(getEntityStateText("controlModeLabel"))
+    return t(isAuxiliaryOnlyMode(getEntityStateText("controlModeLabel"))
       ? "settingsInstallation.sourceChoiceActive"
       : "settingsInstallation.sourceChoiceWaiting");
   }

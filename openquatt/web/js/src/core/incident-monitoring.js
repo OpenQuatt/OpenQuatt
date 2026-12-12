@@ -1,5 +1,10 @@
 import { formatDateTime, formatNumber, hasTranslation, t } from "../i18n/index.js";
 
+// Use the role when delivered by incidents; the live views already read the mode label.
+export function isAuxiliaryOnlyMode(value) {
+  return value === "boiler_only" || value === "CM4 - Heating - Boiler only";
+}
+
 export const INCIDENT_MONITORING_SCHEMA_VERSION = 1;
 export const INCIDENT_MONITORING_FAILURE_THRESHOLD = 3;
 
@@ -443,7 +448,7 @@ function normalizeSystem(raw) {
   const controlMode = normalizeInteger(system.control_mode, 0);
   const rawAction = isKnownSystemAction(system.action) ? system.action : "none";
   const rawRole = String(system.boiler_role || "off");
-  const cm4Fallback = controlMode === 4 && rawRole !== "boiler_only";
+  const cm4Fallback = controlMode === 4 && !isAuxiliaryOnlyMode(rawRole);
   const boilerRole = controlMode === 3 ? "assist" : cm4Fallback ? "fallback" : rawRole;
   const previousBoilerRole = String(system.previous_boiler_role || "off");
   const boilerCommandActive = normalizeBoolean(system.boiler_command_active);
