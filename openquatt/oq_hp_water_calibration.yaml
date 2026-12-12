@@ -198,6 +198,7 @@ number:
               oq_supply_calibration::fingerprint(
                   oq_supply_calibration::SOURCE_LOCAL_PT1000, "local:pt1000"),
               true};
+          // Restore the PT1000 offset before publishing the updated calibration.
           bool offset_changed = false;
           if (!oq_supply_calibration::restore_record(
                   id(oq_water_supply_temp_calibration_pt1000_record), source, x, offset_changed)) return;
@@ -234,6 +235,7 @@ number:
               oq_supply_calibration::fingerprint(
                   oq_supply_calibration::SOURCE_LOCAL_DS18B20, "local:ds18b20"),
               true};
+          // Restore the DS18B20 offset before publishing the updated calibration.
           bool offset_changed = false;
           if (!oq_supply_calibration::restore_record(
                   id(oq_water_supply_temp_calibration_ds18b20_record), source, x, offset_changed)) return;

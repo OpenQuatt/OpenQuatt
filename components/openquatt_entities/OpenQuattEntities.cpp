@@ -83,7 +83,7 @@ EntityPayload find_entity_in(const EntitiesT& entities, std::string_view name, E
                              EntityJsonGenerator all_generator, bool include_internal) {
   for (auto* entity : entities) {
     if (entity == nullptr || (!include_internal && entity->is_internal()) ||
-        entity->get_name() != StringRef(name.data(), name.size())) {
+        !entity->name_equals(StringRef(name.data(), name.size()))) {
       continue;
     }
     return EntityPayload{entity, state_generator, all_generator};
