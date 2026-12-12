@@ -254,7 +254,7 @@ bool OpenQuattCrashTelemetry::start_client_() {
   config.network.timeout_ms = 10000;
   config.network.disable_auto_reconnect = true;
   config.task.stack_size = MQTT_TASK_STACK_SIZE;
-  config.buffer.size = 4096;
+  config.buffer.size = 2048;
   config.buffer.out_size = 4096;
   config.outbox.limit = 8192;
   if (!this->username_.empty()) config.credentials.username = this->username_.c_str();

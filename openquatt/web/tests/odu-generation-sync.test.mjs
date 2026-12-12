@@ -11,7 +11,7 @@ globalThis.window = {
 };
 
 const originalFetch = globalThis.fetch;
-const { syncEntities } = await import("../js/src/core/entity-sync.js");
+const { getOverviewMetadataHydrationKeys, syncEntities } = await import("../js/src/core/entity-sync.js");
 const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
 const { setViewPatchControls } = await import("../js/src/core/view-patch-controls.js");
 const { state } = await import("../js/src/core/state.js");
@@ -25,6 +25,44 @@ test.afterEach(() => {
   setRenderCallback(null);
   globalThis.fetch = originalFetch;
 });
+
+test("Overzicht vraagt elk metadata-veld eenmaal op", () => {
+  state.entities = {};
+  const keys = getOverviewMetadataHydrationKeys();
+  assert.ok(keys.includes("roomSetpoint"));
+  assert.equal(keys.length, new Set(keys).size);
+});
+
+for (const [complete, expectedDetail] of [[true, "state"], [false, "all"]]) {
+  test(`de setup-stap bij setupComplete=${complete} leest met detail=${expectedDetail}`, async () => {
+    const now = Date.now();
+    Object.assign(state, {
+      appView: "energy", nativeOpen: false, loadingEntities: false, busyAction: "",
+      entitySyncInFlight: false, pendingEntitySyncOptions: null, deviceReconnectMode: "",
+      overviewMetadataHydrated: true, lastEntityResponseAt: now, lastBulkEntitySyncAt: now,
+      lastStaticEntitySyncAt: now, lastConnectivityProbeAt: now, complete,
+      quickStartModalOpen: true, quickStartModalMode: "wizard", currentStep: "setup",
+      entities: { setupComplete: textEntity(complete) },
+    });
+    const requested = [];
+    globalThis.fetch = async (url, options = {}) => {
+      assert.equal(String(url), "/openquatt/entities");
+      const params = new URLSearchParams(options.body);
+      assert.equal(params.get("detail"), expectedDetail);
+      const keys = params.get("entities").split("\n").map(line => line.split("\t")[0]);
+      requested.push(...keys);
+      return new Response(JSON.stringify({
+        entities: Object.fromEntries(keys.map(key => [key, state.entities[key] || textEntity(1)])),
+        missing: [],
+      }));
+    };
+
+    await syncEntities({ forceFast: true });
+
+    assert.ok(requested.includes("setupComplete"));
+    assert.equal(requested.includes("firmwareTestManifestUrl"), !complete);
+  });
+}
 
 test("late ODU-generatie- en firmwarewaarden hertekenen onboarding alleen bij een wijziging", async () => {
   const now = Date.now();

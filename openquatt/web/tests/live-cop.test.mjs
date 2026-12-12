@@ -160,12 +160,10 @@ test("total COP names the defrosting units and clears the explanation after defr
   }
 });
 
-test("direct energy/results navigation keeps live COP operating telemetry hydrated", () => {
-  for (const view of ["energy", "results"]) {
-    const keys = getOverviewLikeHydrationKeys(view);
-    for (const key of ["controlModeLabel", "hp1Mode", "hp1Freq", "hp1Defrost", "hp1FourWay", "hp2Mode", "hp2Freq", "hp2Defrost", "hp2FourWay"]) {
-      assert.ok(keys.includes(key), `${view} must hydrate ${key}`);
-    }
+test("direct Energy navigation keeps live COP operating telemetry hydrated", () => {
+  const keys = getOverviewLikeHydrationKeys("energy");
+  for (const key of ["controlModeLabel", "hp1Mode", "hp1Freq", "hp1Defrost", "hp1FourWay", "hp2Mode", "hp2Freq", "hp2Defrost", "hp2FourWay"]) {
+    assert.ok(keys.includes(key), key);
   }
 });
 

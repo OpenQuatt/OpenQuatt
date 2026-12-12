@@ -2079,6 +2079,31 @@
     "curveRestartBlockedByRoom",
     ...hpEntityKeyPairs(["CompressorStarts24h", "RuntimeHours"]),
   ];
+  export const DIAGNOSIS_VIEW_KEYS = [
+    "controlModeLabel",
+    "outsideTempSelected",
+    "supplyTemp",
+    "roomTemp",
+    "roomSetpoint",
+    "flowSelected",
+    "strategyActiveCode",
+    "strategySupplyTarget",
+    "strategyRequestedPower",
+    "phouseReq",
+    "totalPower",
+    "totalHeat",
+    "totalCoolingPower",
+    "totalCop",
+    "totalEer",
+    // The COP display checks pump state and supports legacy firmware.
+    "heatingPowerInput",
+    ...HP_PANEL_CONFIGS.flatMap(({ keys }) => [keys.mode, keys.freq, keys.defrost, keys.fourWay]),
+    ...TOPOLOGY_HINT_KEYS,
+    // Installation warnings stay live in the header.
+    "auxHeatSourcePresent",
+    "otbConnectionState",
+    ...INSTALLATION_MONITORING_OVERVIEW_KEYS,
+  ];
   export const FAST_OVERVIEW_KEYS = [
     "warmupStatus",
     "warmupElapsed",

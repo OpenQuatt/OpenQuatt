@@ -1,6 +1,9 @@
 import { t } from "../i18n/index.js";
 
 export const CLOUD_PRIVACY_URL = "https://cloud.openquatt.nl/privacy";
+export const CLOUD_WEB_APP_URL = "https://cloud.openquatt.nl/paneel";
+export const CLOUD_ANDROID_APP_URL = "https://play.google.com/store/apps/details?id=nl.openquatt.app";
+export const CLOUD_IOS_APP_URL = "https://apps.apple.com/nl/app/openquatt/id6845551711";
 
 // Firmware error keys from /openquatt/cloud/* mapped to the copy that explains them.
 const CLOUD_ERROR_KEYS = {

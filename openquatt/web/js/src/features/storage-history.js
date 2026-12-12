@@ -2245,6 +2245,7 @@ import { formatNumber, t } from "../i18n/index.js";
       state.trendHistorySignature = "";
       state.trendHistoryNowMs = Number.NaN;
       state.trendHistoryLastFetchAt = 0;
+      state.trendHistoryFetchPromise = null;
       return changed;
     }
     if (isDevPreviewEnvironmentForFetches()) {
@@ -2253,20 +2254,22 @@ import { formatNumber, t } from "../i18n/index.js";
 
     const force = options.force === true;
     const now = Date.now();
-    if (!force && state.trendHistoryFetchPromise) {
-      return state.trendHistoryFetchPromise;
+    const windowHours = normalizeTrendWindowHours(state.trendWindowHours || DEFAULT_TREND_WINDOW_HOURS);
+    if (windowHours !== state.trendWindowHours) {
+      setTrendWindowHours(windowHours);
     }
-    if (!force && (state.trendHistoryRaw || state.trendHistoryError) &&
-        (now - Number(state.trendHistoryLastFetchAt || 0)) < TREND_HISTORY_REFRESH_INTERVAL_MS) {
-      return false;
+    if (!force && state.trendHistoryRequestHours === windowHours) {
+      if (state.trendHistoryFetchPromise) return state.trendHistoryFetchPromise;
+      if ((state.trendHistoryRaw || state.trendHistoryError) && state.trendHistoryLastFetchAt > 0 &&
+          now - state.trendHistoryLastFetchAt < TREND_HISTORY_REFRESH_INTERVAL_MS) {
+        return false;
+      }
     }
 
-    state.trendHistoryFetchPromise = (async () => {
-      const windowHours = normalizeTrendWindowHours(state.trendWindowHours || DEFAULT_TREND_WINDOW_HOURS);
-      if (windowHours !== state.trendWindowHours) {
-        setTrendWindowHours(windowHours);
-      }
-      const raw = await fetchHistoryResource(`/trends/history?hours=${encodeURIComponent(String(windowHours))}`);
+    const isCurrent = () => state.trendHistoryFetchPromise === pending &&
+      state.trendWindowHours === windowHours && isTrendHistoryEnabled();
+    const pending = fetchHistoryResource(`/trends/history?hours=${encodeURIComponent(String(windowHours))}`).then((raw) => {
+      if (!isCurrent()) return false;
       const lines = raw.split(/\r?\n/);
       let nowMs = Number.NaN;
       let body = raw;
@@ -2288,11 +2291,8 @@ import { formatNumber, t } from "../i18n/index.js";
       state.trendHistoryNowMs = Number.isFinite(nowMs) ? nowMs : Number.NaN;
       state.trendHistoryLastFetchAt = Date.now();
       return changed;
-    })();
-
-    try {
-      return await state.trendHistoryFetchPromise;
-    } catch (error) {
+    }, (error) => {
+      if (!isCurrent()) return false;
       const nextError = t("storageHistory.trendLoadFailed", { error: error.message });
       const changed = state.trendHistoryError !== nextError;
       state.trendHistoryError = nextError;
@@ -2301,9 +2301,13 @@ import { formatNumber, t } from "../i18n/index.js";
       state.trendHistoryNowMs = Number.NaN;
       state.trendHistoryLastFetchAt = Date.now();
       return changed;
-    } finally {
-      state.trendHistoryFetchPromise = null;
-    }
+    }).finally(() => {
+      if (state.trendHistoryFetchPromise === pending) state.trendHistoryFetchPromise = null;
+    });
+    state.trendHistoryRequestHours = windowHours;
+    state.trendHistoryLastFetchAt = 0;
+    state.trendHistoryFetchPromise = pending;
+    return pending;
   }
 
   export async function refreshEnergyHistoryData(options = {}) {

@@ -339,7 +339,7 @@ Ben je het wachtwoord vergeten of werkt de bestaande Home Assistant-koppeling ni
 
 #### OpenQuatt Cloud
 
-Met de optionele **OpenQuatt Cloud** volg je je warmtepomp in de OpenQuatt-app en op [cloud.openquatt.nl](https://cloud.openquatt.nl), ook als je niet thuis bent. De cloud staat standaard uit en de regeling werkt altijd zonder cloud. Zet hem hier aan en toon een koppelcode, als tekst en als QR-code, om de controller aan je account te koppelen. Instellen kan alleen als je de web-app via het IP-adres of `openquatt.local` opent. De cloud bewaart alleen de laatste status en de meldingen (opgeloste 90 dagen); de historie blijft op je controller. Zie [OpenQuatt Cloud](../cloud.md) voor koppelen, wat er naar de cloud gaat en veiligheid.
+Met de optionele **OpenQuatt Cloud** volg je je warmtepomp in de OpenQuatt-app en op [cloud.openquatt.nl](https://cloud.openquatt.nl), ook als je niet thuis bent. De cloud staat standaard uit en de regeling werkt altijd zonder cloud. Zet hem hier aan en toon een koppelcode, als tekst en als QR-code, om de controller aan je account te koppelen. Onderaan staan links naar het webpaneel en naar de app in Google Play en de App Store. Instellen kan alleen als je de web-app via het IP-adres of `openquatt.local` opent. De cloud bewaart alleen de laatste status en de meldingen (opgeloste 90 dagen); de historie blijft op je controller. Zie [OpenQuatt Cloud](../cloud.md) voor koppelen, wat er naar de cloud gaat en veiligheid.
 
 ### Service
 
