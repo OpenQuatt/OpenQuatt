@@ -1267,9 +1267,10 @@ class Runtime {
     id(oq_boiler_only_active) = boiler_only_active;
     id(oq_control_mode_code) = desired;
     id(oq_incident_manager)
-        .set_fallback_status(fallback_requested, desired == 4 && !id(oq_boiler_only_active),
+        .set_fallback_status(fallback_requested, desired == 4 && !boiler_only_active,
                              fallback_requested ? static_cast<uint8_t>(fallback_decision.block_reason)
-                                                : static_cast<uint8_t>(oq_hp_fallback::FallbackBlockReason::NONE));
+                                                : static_cast<uint8_t>(oq_hp_fallback::FallbackBlockReason::NONE),
+                             boiler_only_active);
     const bool manual_energy_purpose = desired == 100 && oq_manual_hp::owns_control();
     const int manual_hp1_energy_mode = manual_energy_purpose ? id(oq_manual_hp1_mode_code) : 0;
 #if OQ_TOPOLOGY_DUO

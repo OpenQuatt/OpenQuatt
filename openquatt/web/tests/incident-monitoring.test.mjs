@@ -321,20 +321,40 @@ test("CM3 assist and CM4 fallback have separate machine actions and presentation
   assert.doesNotMatch(unknownContinuity.copy, /bleef tijdens de rolwisseling actief/);
 });
 
-test("manual auxiliary heat is not reported as a heat-pump fault fallback", () => {
+test("selected CM4 keeps a neutral incident overview before the first boiler command and while heating", () => {
   for (const active of [false, true]) {
-    const summary = summarizeIncidentMonitoring(snapshot({
+    const data = snapshot({
       system: {
         control_mode: 4,
         action: "none",
         boiler_role: "boiler_only",
+        previous_boiler_role: "assist",
         boiler_command_active: active,
       },
-    }));
+    });
+    const parsed = normalizeIncidentMonitoringSnapshot(data);
+    assert.equal(parsed.system.boilerCommandActive, active);
+    const summary = summarizeIncidentMonitoring(data);
     assert.equal(summary.systemAction, "none");
     assert.equal(summary.boilerRole, "boiler_only");
+    assert.equal(summary.boilerTransition, "none");
     assert.equal(summary.active, false);
   }
+});
+
+test("CM4 with no command still reports a blocked fault fallback when it is not selected CM4", () => {
+  const summary = summarizeIncidentMonitoring(snapshot({
+    system: {
+      control_mode: 4,
+      action: "none",
+      boiler_role: "off",
+      previous_boiler_role: "boiler_only",
+      boiler_command_active: false,
+    },
+  }));
+  assert.equal(summary.systemAction, "fallback_blocked");
+  assert.equal(summary.boilerRole, "fallback");
+  assert.equal(summary.severity, "fault");
 });
 
 test("fallback blocked remains separate from inactive CM4 and explains the system action", () => {
