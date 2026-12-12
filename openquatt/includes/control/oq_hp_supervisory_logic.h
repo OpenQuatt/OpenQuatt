@@ -157,6 +157,7 @@ struct FallbackEvaluation {
   bool no_hp_available_confirmed = false;
   bool fallback_requested = false;
   bool cm3_handover_wait = false;
+  bool boiler_only_allowed = false;
 };
 
 inline FallbackEvaluation evaluate_fallback(const FallbackEvaluationInputs& inputs) {
@@ -188,17 +189,25 @@ inline FallbackEvaluation evaluate_fallback(const FallbackEvaluationInputs& inpu
   fallback_inputs.frost_active = inputs.frost_active;
   fallback_inputs.commissioning_active = inputs.commissioning_active;
   fallback_inputs.override_active = inputs.override_active;
-  if (inputs.boiler_only_selected) {
-    fallback_inputs.boiler_only_selected = true;
-    fallback_inputs.fallback_enabled = true;
-    fallback_inputs.hp_output_state_safe = inputs.boiler_only_outputs_safe;
-    evaluation.decision = oq_hp_fallback::decide_cm4(fallback_inputs);
-    // Fault fallback and its degraded link-loss route cannot grant this request.
-    evaluation.no_hp_available_confirmed = false;
-    evaluation.fallback_requested = false;
-    return evaluation;
-  }
   evaluation.decision = oq_hp_fallback::decide_cm4(fallback_inputs);
+  if (inputs.boiler_only_selected) {
+    auto selected_inputs = fallback_inputs;
+    selected_inputs.boiler_only_selected = true;
+    selected_inputs.fallback_enabled = true;
+    selected_inputs.hp_output_state_safe = inputs.boiler_only_outputs_safe;
+    const auto selected = oq_hp_fallback::decide_cm4(selected_inputs);
+    // Preserve user-enabled fault fallback when fresh stop proof is the
+    // selected route's blocker. Its separate stop gate is never authority
+    // for the selected command, and all other safeguards still apply.
+    if (selected.block_reason != oq_hp_fallback::FallbackBlockReason::HP_OUTPUT_STATE_UNSAFE ||
+        !evaluation.decision.cm4_allowed) {
+      evaluation.decision = selected;
+      evaluation.boiler_only_allowed = selected.cm4_allowed;
+      evaluation.no_hp_available_confirmed = false;
+      evaluation.fallback_requested = false;
+      return evaluation;
+    }
+  }
 
   if (evaluation.fallback_requested && inputs.current_mode == 3) {
     // CM3 already owns the boiler. Keep that output enabled while only the

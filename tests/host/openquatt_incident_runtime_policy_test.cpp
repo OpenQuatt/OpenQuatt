@@ -1,6 +1,7 @@
 #include "components/openquatt_decision_log/OpenQuattUrgentFlushPolicy.h"
 #include "components/openquatt_incident_manager/OpenQuattIncidentPolicy.h"
 #include "openquatt/includes/boiler/oq_boiler_logic.h"
+#include "openquatt/includes/control/oq_boiler_dispatch_logic.h"
 #include "openquatt/includes/control/oq_hp_supervisory_logic.h"
 #include "openquatt/includes/incidents/oq_manual_reset_latch_policy.h"
 
@@ -336,7 +337,7 @@ void test_degraded_gate_drives_supervisor_and_boiler_together() {
   degraded.fallback_cause_present = true;
   degraded.stop_unconfirmed = true;
   degraded.stop_unconfirmed_due_to_link_loss = true;
-  const std::array<oq_incidents::DerivedOutputs, 1U> single{degraded};
+  std::array<oq_incidents::DerivedOutputs, 1U> single{degraded};
   const bool gate = all_hp_fallback_output_gates_clear(single.data(), single.size());
   assert(gate);
   assert(!all_hp_outputs_safe_for_fallback(single.data(), single.size()));
@@ -352,16 +353,34 @@ void test_degraded_gate_drives_supervisor_and_boiler_together() {
   fallback_inputs.flow_sufficient = true;
   fallback_inputs.supply_temperature_valid = true;
   fallback_inputs.boiler_guards_clear = true;
+  fallback_inputs.boiler_only_selected = true;
+
+  // Explicit selection does not override the setting or any fault-fallback guard.
+  for (auto guard : {&decltype(fallback_inputs)::fallback_enabled, &decltype(fallback_inputs)::flow_sufficient,
+                     &decltype(fallback_inputs)::supply_temperature_valid,
+                     &decltype(fallback_inputs)::boiler_guards_clear, &decltype(fallback_inputs)::heating_demand}) {
+    fallback_inputs.*guard = false;
+    assert(!oq_hp_supervisory::evaluate_fallback(fallback_inputs).decision.cm4_allowed);
+    fallback_inputs.*guard = true;
+  }
+  single[0].stop_confirmation_pending = true;
+  fallback_inputs.all_hp_outputs_safe = all_hp_fallback_output_gates_clear(single.data(), single.size());
+  assert(!oq_hp_supervisory::evaluate_fallback(fallback_inputs).decision.cm4_allowed);
+  single[0].stop_confirmation_pending = false;
+  fallback_inputs.all_hp_outputs_safe = all_hp_fallback_output_gates_clear(single.data(), single.size());
+
   const auto evaluation = oq_hp_supervisory::evaluate_fallback(fallback_inputs);
   assert(evaluation.fallback_requested);
-  assert(evaluation.decision.cm4_allowed);
+  assert(evaluation.decision.cm4_allowed && !evaluation.boiler_only_allowed);
 
-  oq_boiler::BoilerCommand command{};
-  command.valid = true;
-  command.demand_present = true;
-  command.heat_request = true;
-  command.source = oq_boiler::COMMAND_SOURCE_FALLBACK;
-  command.updated_at_ms = 1000;
+  oq_boiler_dispatch::Inputs dispatch_inputs{};
+  dispatch_inputs.control_mode = 4;
+  dispatch_inputs.now_ms = 1000;
+  dispatch_inputs.heat_request = true;
+  dispatch_inputs.maximum_water_temperature_c = 45.0f;
+  dispatch_inputs.boiler_only_active = evaluation.boiler_only_allowed;
+  const auto command = oq_boiler_dispatch::dispatch(dispatch_inputs);
+  assert(command.source == oq_boiler::COMMAND_SOURCE_FALLBACK);
   oq_boiler::ControllerInput boiler_input{};
   boiler_input.source_present = true;
   boiler_input.fallback_enabled = true;

@@ -658,6 +658,7 @@ class Runtime {
     uint8_t cm1_event_reason = openquatt_decision_log::REASON_UNKNOWN;
     oq_hp_fallback::FallbackDecision fallback_decision;
     bool fallback_requested = false;
+    bool boiler_only_allowed = false;
     bool no_hp_available_confirmed = false;
     bool cm3_fallback_handover_wait = false;
     const bool boiler_only_heating = boiler_only_selected && heating_req && !cooling_req;
@@ -755,6 +756,7 @@ class Runtime {
       }
       const auto fallback_evaluation = oq_hp_supervisory::evaluate_fallback(fallback_inputs);
       fallback_decision = fallback_evaluation.decision;
+      boiler_only_allowed = fallback_evaluation.boiler_only_allowed;
       using oq_hp_fallback::FallbackBlockReason;
       const auto boiler_only_block = boiler_only_heating ? fallback_decision.block_reason : FallbackBlockReason::NONE;
       if (boiler_only_block != this->boiler_only_block_) {
@@ -1238,7 +1240,7 @@ class Runtime {
         (strcmp(cur_cm, "CM100") == 0 &&
          (id(oq_boiler_command_source_code) == oq_boiler::COMMAND_SOURCE_COMMISSIONING ||
           id(oq_boiler_output_request)));
-    const bool boiler_only_active = desired == 4 && boiler_only_heating;
+    const bool boiler_only_active = desired == 4 && boiler_only_allowed;
     if (boiler_only_active) cm_transition_reason = "auxiliary-only heating permitted";
     const bool boiler_only_owner_changed = was_boiler_only != boiler_only_active;
     if ((boiler_only_owner_changed || !next_mode_owns_boiler) &&
