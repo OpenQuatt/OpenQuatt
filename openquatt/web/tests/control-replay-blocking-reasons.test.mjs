@@ -6,11 +6,11 @@ import { loadReplayHarness } from "./helpers/replay-render-harness.mjs";
 globalThis.__OQ_PREVIEW__ = false;
 globalThis.window = { location: { pathname: "/" }, localStorage: { getItem: () => null } };
 const { state } = await import("../js/src/core/state.js");
-const { setLocale } = await import("../js/src/i18n/index.js");
+const { setLocale, t } = await import("../js/src/i18n/index.js");
 const { getOverviewLikeHydrationKeys } = await import("../js/src/core/entity-sync.js");
 const source = await readFile(new URL("../js/src/features/control-replay-view.js", import.meta.url), "utf8");
 const { getControlWorkingBlockingReasons: reasons, getControlWorkingCurrent: current,
-  getControlWorkingSignature: signature, renderControlWorkingNowCard: card } =
+  getControlWorkingSignature: signature, renderControlWorkingNowCard: card, patchControlReplayDom, renderControlReplayView } =
   await loadReplayHarness(source + "\nexport { getControlWorkingBlockingReasons, getControlWorkingCurrent, getControlWorkingSignature, renderControlWorkingNowCard };");
 const value = (value) => ({ value, state: String(value) });
 function setup(values = {}) {
@@ -30,7 +30,7 @@ test("missing or active request never claims no heat demand", () => {
   setup({ strategyRequestActive: false });
   assert.match(reasons(off)[0], /vraagt momenteel geen warmte/);
   setup({ strategyRequestActive: false, coolingRequestActive: true });
-  assert.doesNotMatch(reasons(off).join(" "), /geen warmte\b/);
+  assert.doesNotMatch(reasons(current([])).join(" "), /geen warmte\b/);
 });
 
 test("actual CM4 and cooling buffer models preserve their live explanations", () => {
@@ -104,18 +104,19 @@ test("control view hydrates every additional live blocking input", () => {
   for (const key of ["strategyRequestActive", "strategyWaterTripActive", "strategyWaterHardTripActive",
     "heatingBlockedByThermostat", "controlModeOverride", "lowLoadLatch", "lowLoadOnW",
     "lowLoadOffW", "curveRestartInhibit", "curveRestartBlockedByRoom",
-    "coolingStartBlockReason", "coolingStartBlockRemaining"]) assert.ok(keys.includes(key), key);
+    "coolingStartBlockReason", "coolingStartBlockRemaining", "coolingEnableSelected",
+    "manualCoolingEnable", "coolingBlockReason"]) assert.ok(keys.includes(key), key);
 });
 
 test("cooling start protection uses published countdown and clears after release", () => {
   setup({ coolingRequestActive: true, coolingStartBlockReason: "Compressor restart protection",
     coolingStartBlockRemaining: 190 });
-  assert.match(reasons(off).join(" "), /3:10/);
-  const before = signature(off);
+  assert.match(reasons(current([])).join(" "), /3:10/);
+  const before = signature(current([]));
   state.entities.coolingStartBlockRemaining = value(180);
-  assert.notEqual(signature(off), before);
+  assert.notEqual(signature(current([])), before);
   state.entities.coolingStartBlockReason = value("Ready");
-  assert.doesNotMatch(reasons(off).join(" "), /herstartbeveiliging/);
+  assert.doesNotMatch(reasons(current([])).join(" "), /herstartbeveiliging/);
 });
 
 test("single and duo current explanations follow available panels in both locales", () => {
@@ -212,3 +213,104 @@ test("run extension preserves duo operation and resumes for the remaining heatin
     }
   }
 });
+
+const allCooling = {
+  controlModeLabel: "CM5", hp1Mode: "Cooling", hp1Power: 1200, hp1Freq: 38, strategyActiveCode: 1,
+  coolingEnableSelected: true, manualCoolingEnable: false, coolingRequestActive: true, coolingPermitted: true,
+  coolingBlockReason: "Ready", coolingLimiterReasonCode: "full",
+};
+const activeHeating = {
+  ...allCooling, controlModeLabel: "CM2", hp1Mode: "Heating", strategyActiveCode: 3,
+  coolingEnableSelected: false, coolingPermitted: false, coolingBlockReason: "Cooling disabled",
+};
+const hp = [{ title: "HP1", keys: { mode: "hp1Mode", freq: "hp1Freq", defrost: "hp1Defrost" } }];
+
+function checkCurrentTitle(title) {
+  const page = renderControlReplayView();
+  assert.ok(page.includes(`<h2>${t(`controlReplay.${title}`)}</h2>`), title);
+  assert.doesNotMatch(page, /\{(?:level|max)\}/);
+  return page;
+}
+
+for (const locale of ["nl", "en"]) {
+  test(`Actueel (${locale}): CM2 and cooling disabled suppress room demand and stale limiter`, () => {
+    for (const limiter of ["inactive", 5, "dew_stop", "capacity_cap"]) {
+      setup({ ...activeHeating, coolingLimiterReasonCode: limiter });
+      setLocale(locale);
+      const page = checkCurrentTitle("curOneHp");
+      assert.ok(!page.includes(t("controlReplay.curCoolDemandSince")));
+      assert.ok(!page.includes(`<dt>${t("controlReplay.telDewPoint")}</dt>`));
+      assert.equal(current(hp).hp1Running, true);
+    }
+    state.entities.coolingEnableSelected = value(true);
+    checkCurrentTitle("curOneHp"); // Live CM2 remains authoritative.
+    state.entities.controlModeLabel = value("CM0");
+    state.entities.hp1Mode = value("Standby");
+    state.entities.coolingEnableSelected = value(false);
+    checkCurrentTitle("curNoneTitle");
+  });
+
+  test(`Actueel (${locale}): active cooling, cap, protection and blocked cooling retain real explanations`, () => {
+    setup(allCooling);
+    setLocale(locale);
+    checkCurrentTitle("curCoolingTitle"); // Selected=true wins over Manual=false.
+    state.entities.coolingLimiterReasonCode = value("capacity_cap");
+    state.entities.coolingLimiterAllowedMax = value(4);
+    assert.ok(checkCurrentTitle("curCappedTitle").includes(t("controlReplay.curCappedLevel", { max: 4 })));
+    delete state.entities.coolingLimiterAllowedMax;
+    assert.ok(checkCurrentTitle("curCappedTitle").includes(t("controlReplay.curCappedMax")));
+    state.entities.coolingLimiterReasonCode = value("falling_gap");
+    assert.ok(checkCurrentTitle("curLimitedTitle").includes(t("controlReplay.reasonFallingGapCopy")));
+
+    state.entities.controlModeLabel = value("CM1");
+    state.entities.hp1Mode = value("Standby");
+    state.entities.coolingLimiterReasonCode = value("buffer_stop");
+    checkCurrentTitle("curBufferTitle");
+    state.entities.coolingPermitted = value(false);
+    state.entities.coolingBlockReason = value("Flow too low");
+    for (const limiter of ["buffer_stop", "restart_wait"]) {
+      state.entities.coolingLimiterReasonCode = value(limiter);
+      assert.ok(checkCurrentTitle("curPausedTitle").includes(t("settingsCooling.blockFlowLow")));
+    }
+
+    state.entities.coolingBlockReason = value("Ready");
+    state.entities.coolingLimiterReasonCode = value("capacity_cap");
+    assert.ok(checkCurrentTitle("curPausedTitle").includes(t("controlReplay.reasonSoftGuardCopy")));
+    state.entities.coolingLimiterReasonCode = value("dew_stop");
+    assert.ok(checkCurrentTitle("curPausedTitle").includes(t("controlReplay.reasonDewStopCopy")));
+  });
+
+  test(`Actueel (${locale}): live patch follows effective selection and legacy CM5 without flags`, () => {
+    setup(activeHeating);
+    setLocale(locale);
+    checkCurrentTitle("curOneHp");
+    const panel = { dataset: { renderSignature: signature(current(hp)) }, outerHTML: "unmodified" };
+    const board = { querySelector: () => panel };
+    const before = [state.root, state.appView, globalThis.document];
+    try {
+      state.root = { querySelector: () => board };
+      state.appView = "control";
+      globalThis.document = { activeElement: null };
+      patchControlReplayDom();
+      assert.equal(panel.outerHTML, "unmodified");
+
+      for (const key of ["coolingEnableSelected", "manualCoolingEnable", "coolingRequestActive", "coolingPermitted"]) {
+        delete state.entities[key];
+      }
+      state.entities.controlModeLabel = value("CM5");
+      state.entities.hp1Mode = value("Cooling");
+      patchControlReplayDom();
+      assert.ok(panel.outerHTML.includes(`<h2>${t("controlReplay.curCoolingTitle")}</h2>`));
+      assert.ok(!panel.outerHTML.includes(t("controlReplay.curPausedTitle")));
+
+      panel.dataset.renderSignature = signature(current(hp));
+      setup({ ...activeHeating, coolingLimiterReasonCode: "buffer_stop" });
+      setLocale(locale);
+      patchControlReplayDom();
+      assert.ok(panel.outerHTML.includes(`<h2>${t("controlReplay.curOneHp")}</h2>`));
+      assert.ok(!panel.outerHTML.includes(t("controlReplay.curBufferTitle")));
+    } finally {
+      [state.root, state.appView, globalThis.document] = before;
+    }
+  });
+}
