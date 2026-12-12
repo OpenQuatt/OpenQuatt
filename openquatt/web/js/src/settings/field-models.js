@@ -23,7 +23,7 @@ export function getSettingsSelectModel(key) {
     available: hasEntity(key),
     value: unknownOperation ? "" : value,
     options: unknownOperation ? ["", ...options] : options,
-    busy: getFieldBusy(key) || (isTariffSelectionField(key) && Boolean(state.busyAction)) || (Boolean(state.savingFrequencyRange) && /^hp[12]ExcludeScope$/.test(key)),
+    busy: getFieldBusy(key) || ((isTariffSelectionField(key) || key === "heatingSourceChoice") && Boolean(state.busyAction)) || (Boolean(state.savingFrequencyRange) && /^hp[12]ExcludeScope$/.test(key)),
   };
 }
 

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <string_view>
 
 using esphome::openquatt_decision_log::UrgentFlushPolicy;
 using esphome::openquatt_incident_manager::all_hp_fallback_output_gates_clear;
@@ -278,6 +279,20 @@ void test_fallback_output_gate_degraded_link_loss_route() {
   assert(!all_hp_fallback_output_gates_clear(failed_single.data(), failed_single.size()));
   assert(!all_hp_fallback_output_gates_clear(nullptr, failed_single.size()));
   assert(!all_hp_fallback_output_gates_clear(failed_single.data(), 0U));
+}
+
+void test_selected_boiler_requires_live_stop_evidence() {
+  using esphome::openquatt_incident_manager::hp_confirmed_stopped_for_selected_boiler;
+  oq_incidents::DerivedOutputs output{};
+  output.link_state = oq_incidents::LinkState::HEALTHY;
+  output.stop_confirmed = true;
+  assert(hp_confirmed_stopped_for_selected_boiler(output));
+  output.stop_confirmation_pending = true;
+  assert(!hp_confirmed_stopped_for_selected_boiler(output));
+  output.stop_confirmation_pending = false;
+  output.link_state = oq_incidents::LinkState::LOST;
+  assert(hp_fallback_output_gate_clear(output));
+  assert(!hp_confirmed_stopped_for_selected_boiler(output));
 }
 
 void test_fallback_output_gate_duo_coverage() {
@@ -641,7 +656,35 @@ void test_restart_wait_logging_does_not_mask_safety_gates() {
 
 }  // namespace
 
+void test_selected_cm4_diagnosis_before_the_boiler_loop() {
+  using esphome::openquatt_incident_manager::diagnostic_boiler_role;
+  using esphome::openquatt_incident_manager::system_action_name;
+  using oq_boiler::BoilerRole;
+  constexpr auto off = static_cast<uint8_t>(BoilerRole::OFF);
+  constexpr auto assist = static_cast<uint8_t>(BoilerRole::ASSIST_CM3);
+  constexpr auto fallback = static_cast<uint8_t>(BoilerRole::FALLBACK_CM4);
+  constexpr auto selected = static_cast<uint8_t>(BoilerRole::SELECTED_CM4);
+
+  // The supervisor grants ownership, but the previous boiler tick was OFF or
+  // still represented an old owner. Either way the new source is not heating.
+  for (const auto previous : {off, assist, fallback}) {
+    const auto role = diagnostic_boiler_role(true, previous);
+    assert(role == selected);
+    assert(std::string_view(system_action_name(4U, false, false, 0U, false, role)) == "none");
+  }
+  assert(diagnostic_boiler_role(true, selected) == selected);
+  assert(std::string_view(system_action_name(4U, false, false, 0U, true, selected)) == "none");
+
+  // A stale selected-boiler command is not owned by real fault fallback.
+  const auto relinquished = diagnostic_boiler_role(false, selected);
+  assert(relinquished == off);
+  assert(std::string_view(system_action_name(4U, true, true, 0U, false, relinquished)) == "fallback_blocked");
+  assert(diagnostic_boiler_role(false, fallback) == fallback);
+  assert(std::string_view(system_action_name(4U, true, true, 0U, true, fallback)) == "boiler_fallback");
+}
+
 int main() {
+  test_selected_cm4_diagnosis_before_the_boiler_loop();
   test_restart_wait_logging_does_not_mask_safety_gates();
   test_confirmation_audit_policy();
   test_start_failure_retry_production_policy();
@@ -652,6 +695,7 @@ int main() {
   test_fallback_output_confirmation();
   test_fallback_output_gate_normal_route();
   test_fallback_output_gate_degraded_link_loss_route();
+  test_selected_boiler_requires_live_stop_evidence();
   test_fallback_output_gate_duo_coverage();
   test_degraded_gate_drives_supervisor_and_boiler_together();
   test_persistence_overlay_is_fail_closed_and_causally_consistent();

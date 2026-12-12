@@ -530,6 +530,34 @@ void test_commissioning_start_failure_reason() {
                 "boiler active state not confirmed") == 0);
 }
 
+void test_boiler_only_selection() {
+  oq_boiler::BoilerCommand command{true, true, true, 6000.0f, 42.0f, oq_boiler::COMMAND_SOURCE_BOILER_ONLY, 1000};
+  auto input = safe_input(1000);
+  input.fallback_enabled = false;
+  input.fallback_outputs_safe = true;
+  const auto inactive = oq_boiler::evaluate(command, input);
+  assert(inactive.force_off && inactive.block_reason == oq_boiler::BLOCK_BOILER_ONLY_INACTIVE);
+
+  input.boiler_only_active = true;
+  assert(oq_boiler::evaluate(command, input).output_active);
+  input.output_active = true;
+  input.min_on_ms = 30000;
+  input.output_last_change_ms = 999;
+  input.fallback_outputs_safe = false;
+  const auto lost_confirmation = oq_boiler::evaluate(command, input);
+  assert(lost_confirmation.force_off && !lost_confirmation.output_active);
+  assert(lost_confirmation.block_reason == oq_boiler::BLOCK_HP_STOP_UNCONFIRMED);
+  input.fallback_outputs_safe = true;
+  input.domestic_hot_water_active = true;
+  assert_decision(oq_boiler::evaluate(command, input), false, true, oq_boiler::BLOCK_DOMESTIC_HOT_WATER_ACTIVE);
+  input.domestic_hot_water_active = false;
+  input.output_active = false;
+  input.output_last_change_ms = input.now_ms;
+  assert_decision(oq_boiler::evaluate(command, input), false, false, oq_boiler::BLOCK_MIN_OFF_TIME);
+  input.boiler_only_active = false;
+  assert_decision(oq_boiler::evaluate(command, input), false, true, oq_boiler::BLOCK_BOILER_ONLY_INACTIVE);
+}
+
 }  // namespace
 
 int main() {
@@ -542,6 +570,7 @@ int main() {
   test_warm_start_controller_interlock();
   test_fail_safe_priority();
   test_transport_selection_guard();
+  test_boiler_only_selection();
   test_fallback_and_flow_guards();
   test_fallback_degraded_link_loss_gate();
   test_cold_start_requires_assist_permission();

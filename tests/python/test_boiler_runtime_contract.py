@@ -49,6 +49,18 @@ class BoilerRuntimeContractTest(unittest.TestCase):
         self.assertIn("!id(oq_system_water_temp_hard_trip_active)", selection_guard)
         self.assertIn("id(oq_system_water_temp_hard_trip_active)", output_settings)
 
+    def test_manual_power_house_uses_fresh_raw_boiler_inlet(self) -> None:
+        self.assertIn("id(oq_boiler_only_active) && id(oq_strategy_active_code) == 3", DISPATCH_YAML)
+        self.assertIn("oq_sources::${secondary_hp_id}.water_out", DISPATCH_YAML)
+        self.assertIn("inlet.fresh(oq_sources::monotonic_ms()", DISPATCH_YAML)
+        self.assertIn("inlet.value + id(${secondary_hp_id}_water_out_temp_offset).state", DISPATCH_YAML)
+
+    def test_cold_start_release_cannot_reenable_heat_pump_after_manual_source_choice(self) -> None:
+        self.assertIn(
+            "if (!boiler_only_heating && cold_start_released_now && id(oq_cold_start_assist_active) && cm_now == 3)",
+            SUPERVISORY_RUNTIME,
+        )
+
     def test_relay_target_control_is_isolated_policy(self) -> None:
         # De hysterese is boiler-specifiek beleid en staat niet als losse
         # constanten verspreid over de keten.

@@ -1,3 +1,4 @@
+import { isAuxiliaryOnlyMode } from "../core/incident-monitoring.js";
 import { describeFrequencyLimit } from "./frequency-limits.js";
 import { getControlModeOverrideMode } from "../core/control-mode-override.js";
 import { groupControlReplayStarts } from "./control-replay-starts.js";
@@ -875,6 +876,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
 
   function getControlWorkingCurrent(heatPumpPanels) {
     const rawControlModeLabel = getEntityStateText("controlModeLabel", "—");
+    const auxiliaryOnly = isAuxiliaryOnlyMode(rawControlModeLabel);
     const currentModeId = normalizeControlReplayModeId(rawControlModeLabel);
     const currentModeLabel = currentModeId ? currentModeId.toUpperCase() : rawControlModeLabel;
     const hp1Panel = heatPumpPanels.find((panel) => panel.title === "HP1") || heatPumpPanels[0];
@@ -974,6 +976,10 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
       expectation = t("controlReplay.curCoolingExpect");
       primaryReason = "keep_current";
       sinceLabel = t("controlReplay.curCoolingSince");
+    } else if (auxiliaryOnly) {
+      title = t("settingsInstallation.sourceChoiceAuxiliary");
+      copy = t("settingsInstallation.sourceChoiceActive");
+      primaryReason = "keep_current";
     } else if (currentModeId === "cm4") {
       title = boilerActive ? t("controlReplay.curFallbackOnTitle") : t("controlReplay.curFallbackOffTitle");
       copy = boilerActive
@@ -1042,7 +1048,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
       hp1Status: hp1Running ? t("controlReplay.curHpActive") : hp1Waiting ? t("controlReplay.curHpWait") : t("controlReplay.curHpAvailable"),
       hp2Status: hp2Panel ? (hp2Running ? t("controlReplay.curHpActive") : hp2Waiting ? t("controlReplay.curHpWait") : t("controlReplay.curHpAvailable")) : t("controlReplay.curHpMissing"),
       cvAvailable: boilerActive || isAuxHeatSourcePresent(),
-      cvStatus: boilerActive ? (currentModeId === "cm4" ? t("controlReplay.curCvFallback") : t("controlReplay.curCvActive")) : t("controlReplay.curCvOff"),
+      cvStatus: boilerActive ? (currentModeId === "cm4" && !auxiliaryOnly ? t("controlReplay.curCvFallback") : t("controlReplay.curCvActive")) : t("controlReplay.curCvOff"),
       outsideTemp: formatControlReplayNumber("outsideTempSelected", 1, "°C", "—"),
       supplyTemp: formatControlReplayNumber("supplyTemp", 1, "°C", "—"),
       flow: formatControlReplayNumber("flowSelected", 0, "L/h", "—"),

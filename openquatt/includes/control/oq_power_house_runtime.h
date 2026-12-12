@@ -13,6 +13,7 @@
 #include "../performance/hp_perf_frequency.h"
 #include "../performance/oq_energy_logic.h"
 #include "../performance/oq_water_performance_runtime.h"
+#include "oq_boiler_only_runtime.h"
 #include "oq_compressor_frequency_runtime.h"
 #include "oq_heat_intent_runtime.h"
 #include "oq_boot_resume_runtime.h"
@@ -531,7 +532,11 @@ class Runtime {
         std::isfinite(run_ext_decision.comfort_stop_c) && room_c < run_ext_decision.comfort_stop_c)
       this->run_ext_blocked_ = true;
     const float effective_requested_w =
-        oq_power_house_run_extension::apply_to_request(run_ext_decision, base_requested_w);
+        oq_boiler_only_runtime::requested()
+            ? oq_power_house_run_extension::apply_to_boiler_request(
+                  run_ext_decision, base_requested_w, demand.valid && room_inputs_valid && heating_allowed, room_c,
+                  setpoint_c)
+            : oq_power_house_run_extension::apply_to_request(run_ext_decision, base_requested_w);
     this->run_ext_effective_w_ = effective_requested_w;
     requested_w = effective_requested_w;
     id(oq_phouse_req_w) = requested_w;

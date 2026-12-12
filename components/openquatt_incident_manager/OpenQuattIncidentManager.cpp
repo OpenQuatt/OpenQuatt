@@ -349,21 +349,11 @@ const char* boiler_role_name(uint8_t role) {
       return "fallback";
     case 3:
       return "commissioning";
+    case 4:
+      return "boiler_only";
     default:
       return "off";
   }
-}
-
-const char* system_action_name(uint8_t control_mode, bool fallback_requested, bool fallback_active,
-                               uint8_t block_reason, bool boiler_command_active) {
-  if ((fallback_active || control_mode == 4U) && boiler_command_active) {
-    return "boiler_fallback";
-  }
-  if ((fallback_requested || control_mode == 4U) && (!boiler_command_active || block_reason != 0U)) {
-    return "fallback_blocked";
-  }
-  if (control_mode == 3U && boiler_command_active) return "boiler_assist";
-  return "none";
 }
 
 bool write_effects(httpd_req_t* req, oq_incidents::EffectMask effects) {
@@ -1890,7 +1880,14 @@ bool OpenQuattIncidentManager::all_fallback_output_gates_clear() const {
   return all_hp_fallback_output_gates_clear(outputs.data(), configured_count);
 }
 
-void OpenQuattIncidentManager::set_fallback_status(bool requested, bool active, uint8_t block_reason) {
+void OpenQuattIncidentManager::set_fallback_status(bool requested, bool active, uint8_t block_reason,
+                                                   bool selected_cm4) {
+  // At this edge the supervisor has revoked the previous owner's heat command.
+  if (selected_cm4 != this->selected_cm4_) {
+    this->boiler_command_active_ = false;
+    this->boiler_output_continuous_ = false;
+    this->selected_cm4_ = selected_cm4;
+  }
   this->fallback_requested_ = requested;
   this->fallback_active_ = active;
   this->fallback_block_reason_ = block_reason;
@@ -2092,13 +2089,14 @@ void OpenQuattIncidentManager::publish_snapshot_(uint32_t now_ms) {
   next = {};
   next.control_mode =
       this->control_mode_code_ != nullptr ? static_cast<uint8_t>(this->control_mode_code_->value()) : 0U;
-  next.boiler_role = this->boiler_role_;
+  next.boiler_role = diagnostic_boiler_role(this->selected_cm4_, this->boiler_role_);
   next.previous_boiler_role = this->previous_boiler_role_;
   next.fallback_block_reason = this->fallback_block_reason_;
   next.fallback_requested = this->fallback_requested_;
   next.fallback_active = this->fallback_active_;
-  next.boiler_command_active = this->boiler_command_active_;
-  next.boiler_output_continuous = this->boiler_output_continuous_;
+  const bool matching_boiler_role = next.boiler_role == this->boiler_role_;
+  next.boiler_command_active = matching_boiler_role && this->boiler_command_active_;
+  next.boiler_output_continuous = matching_boiler_role && this->boiler_output_continuous_;
   next.generated_at_ms = now_ms;
   next.generated_at_epoch_s = this->current_epoch_s_();
   for (size_t slot = 0U; slot < this->units_().size(); ++slot) {
@@ -2177,9 +2175,9 @@ void OpenQuattIncidentManager::write_snapshot(httpd_req_t* req) const {
             write_json_string(req, this->action_csrf_token_.data()) &&
             write_raw(req, R"(,"system":{"control_mode":)") && write_uint(req, snapshot.control_mode) &&
             write_raw(req, R"(,"action":)") &&
-            write_json_string(
-                req, system_action_name(snapshot.control_mode, snapshot.fallback_requested, snapshot.fallback_active,
-                                        snapshot.fallback_block_reason, snapshot.boiler_command_active)) &&
+            write_json_string(req, system_action_name(snapshot.control_mode, snapshot.fallback_requested,
+                                                      snapshot.fallback_active, snapshot.fallback_block_reason,
+                                                      snapshot.boiler_command_active, snapshot.boiler_role)) &&
             write_raw(req, R"(,"boiler_role":)") && write_json_string(req, boiler_role_name(snapshot.boiler_role)) &&
             write_raw(req, R"(,"previous_boiler_role":)") &&
             write_json_string(req, boiler_role_name(snapshot.previous_boiler_role)) &&
