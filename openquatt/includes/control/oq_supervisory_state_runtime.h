@@ -1532,8 +1532,9 @@ class Runtime {
 
  private:
   template <typename Incident>
-  static void update_economic_request_(uint32_t now_ms, uint32_t loop_s, uint32_t otb_timeout_ms, uint64_t inlet_timeout_ms,
-                                       int strategy, bool heat_request, bool other_mode, const Incident& hp1
+  static void update_economic_request_(uint32_t now_ms, uint32_t loop_s, uint32_t otb_timeout_ms,
+                                       uint64_t inlet_timeout_ms, int strategy, bool heat_request, bool other_mode,
+                                       const Incident& hp1
 #if OQ_TOPOLOGY_DUO
                                        ,
                                        const Incident& hp2
