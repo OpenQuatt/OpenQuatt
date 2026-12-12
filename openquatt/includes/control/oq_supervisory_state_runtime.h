@@ -285,8 +285,8 @@ class Runtime {
 #endif
     // Economic preference uses the same boiler-only request as the manual
     // selector. All handover, timing and actuator permissions remain below.
-    update_economic_request_(now_ms, tick.loop_s, strategy_active_code, heating_req_raw, cooling_req || override_active,
-                             hp1_incidents
+    update_economic_request_(now_ms, tick.loop_s, oq_supervisory_state::seconds_to_ms(tick.otb_field_timeout_s),
+                             strategy_active_code, heating_req_raw, cooling_req || override_active, hp1_incidents
 #if OQ_TOPOLOGY_DUO
                              ,
                              hp2_incidents
@@ -1530,8 +1530,8 @@ class Runtime {
 
  private:
   template <typename Incident>
-  static void update_economic_request_(uint32_t now_ms, uint32_t loop_s, int strategy, bool heat_request,
-                                       bool other_mode, const Incident& hp1
+  static void update_economic_request_(uint32_t now_ms, uint32_t loop_s, uint32_t otb_timeout_ms, int strategy,
+                                       bool heat_request, bool other_mode, const Incident& hp1
 #if OQ_TOPOLOGY_DUO
                                        ,
                                        const Incident& hp2
@@ -1554,7 +1554,8 @@ class Runtime {
                                             id(oq_heating_external_support_updated_ms), now_ms) ||
         (strategy == 2 && !id(oq_strategy_output_valid)) || id(oq_strategy_output_source_code) != strategy ||
         now_ms - id(oq_strategy_output_updated_ms) > (loop_s + 30U) * 1000U ||
-        id(oq_outside_temp_selected_hold_active) || id(oq_water_supply_temp_selected_hold_active))
+        id(oq_outside_temp_selected_hold_active) || !oq_boiler_only_runtime::supply_measurement_live(opentherm) ||
+        !oq_boiler_only_runtime::boiler_status_allows_takeover(opentherm, now_ms, otb_timeout_ms))
       return;
 
     const auto rates = id(oq_energy_history_endpoint).current_heating_rates();
