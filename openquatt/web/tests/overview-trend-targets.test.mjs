@@ -44,7 +44,6 @@ function resetTrendFetch() {
     trendHistoryRaw: "",
     trendHistoryError: "",
     trendHistorySignature: "",
-    trendHistorySeries: null,
     trendHistoryNowMs: Number.NaN,
   });
 }
@@ -100,7 +99,7 @@ test("Diagnose vraagt dezelfde grafiek voorwaardelijk op en toont gewijzigde dat
     const second = "v1-fedcba9876543210";
     const responses = [
       `@now|120000\n2000|8.1|32.4\n@series|${first}\n`,
-      `@now|180000\n@unchanged|${first}\n`,
+      `@now|180000\n@series|${first}\n`,
       `@now|240000\n240000|16.4|32.4\n@series|${second}\n`,
       "@now|240000\n",
       "@now|246000\n246000|16.4|32.5\n",

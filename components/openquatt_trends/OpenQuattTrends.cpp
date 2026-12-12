@@ -1307,7 +1307,7 @@ void OpenQuattTrends::write_history(httpd_req_t* req, uint32_t window_hours, con
     format_series_token(signature, token);
     if (series == token) {
       char response[64];
-      const int length = std::snprintf(response, sizeof(response), "@now|%llu\n@unchanged|%s\n",
+      const int length = std::snprintf(response, sizeof(response), "@now|%llu\n@series|%s\n",
                                        static_cast<unsigned long long>(now_ms), token);
       if (httpd_resp_send(req, response, length) != ESP_OK) {
         ESP_LOGW(TAG, "Failed to send unchanged trend history response");

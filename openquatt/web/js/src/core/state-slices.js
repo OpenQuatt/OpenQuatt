@@ -27,7 +27,6 @@ export function createHistoryState(trendWindowHours) {
     trendHistoryRaw: "",
     trendHistoryError: "",
     trendHistorySignature: "",
-    trendHistorySeries: null,
     trendHistoryNowMs: Number.NaN,
     trendHistoryLastFetchAt: 0,
     trendHistoryRequestHours: null,
