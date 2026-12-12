@@ -7,7 +7,7 @@ De regeling blijft op de controller. Valt de cloud of je internet weg, dan merkt
 OpenQuatt Cloud wordt gehost en gesponsord door [Ploi Cloud](https://ploi.cloud).
 
 > [!NOTE]
-> OpenQuatt Cloud is in ontwikkeling. Status, historie en meldingen werken. De OpenQuatt-app staat nog niet in de App Store of Play Store, het webpaneel op cloud.openquatt.nl wel al te gebruiken.
+> OpenQuatt Cloud is in ontwikkeling. Status, historie en meldingen werken. De OpenQuatt-app voor Android staat in [Google Play](https://play.google.com/store/apps/details?id=nl.openquatt.app); de iPhone-app komt in de [App Store](https://apps.apple.com/nl/app/openquatt/id6845551711). Het webpaneel op [cloud.openquatt.nl](https://cloud.openquatt.nl/paneel) is ook te gebruiken.
 
 ## Wat je nodig hebt
 
@@ -47,11 +47,11 @@ Heb je meer woningen met elk een eigen controller, dan wissel je linksboven in d
 | Wanneer | Wat |
 |---|---|
 | Bij aanzetten | De firmwareversie en het hardwareprofiel. |
-| Elke 30 seconden (elke 5 seconden als iemand kijkt) | De status: modus, kamertemperatuur en setpoint, buiten-, aanvoer- en retourtemperatuur, flow, elektrisch en thermisch vermogen, COP, of de cv-ketel en de stille modus aan staan, en per warmtepomp of hij draait, de compressorfrequentie, ontdooien en het vermogen. |
+| Elke 30 seconden (elke 5 seconden als iemand kijkt) | De status: modus, kamertemperatuur en setpoint, buiten-, aanvoer- en retourtemperatuur, flow, elektrisch en thermisch vermogen, COP, of de cv-ketel en de stille modus aan staan, het aanvoerdoel en het gevraagde vermogen. Per warmtepomp of hij draait, de compressorfrequentie, ontdooien, het vermogen en de meetwaarden uit het technische schema in de web-app: water in en uit, flow, buitentemperatuur, ventilatortoerental, drukken en temperaturen van het koudemiddel, expansieventiel, 4-wegklep en carter- en bodemplaatverwarming. En de installatie: Single of Duo, of er een cv-ketel is aangesloten en hoe, of koelen aan staat, de regelstrategie, wifi of ethernet en de wifisignaalsterkte. |
 | Bij elke check-in | Welke meldingen actief zijn, en welke er sinds de vorige check-in begonnen of verdwenen: de code, de ernst en de warmtepomp. Een nieuwe melding gaat binnen een paar seconden mee. |
 | Alleen als je erom vraagt | De energiehistorie van de dag of de week. De cloud geeft die door aan de app en houdt hem hooguit een minuut vast. |
 
-Je instellingen, je wifigegevens, je tarieven en de logboeken van de controller gaan niet naar de cloud.
+Je overige instellingen, je wifinaam en -wachtwoord, je lokale IP-adres, je tarieven en de logboeken van de controller gaan niet naar de cloud.
 
 De cloud bewaart je account, je gekoppelde controllers met hun laatste status, en opgeloste meldingen 90 dagen. De historie blijft op je controller. Zie de [privacyverklaring](https://cloud.openquatt.nl/privacy) voor alles wat de cloud bewaart en hoe lang.
 

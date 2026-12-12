@@ -1,7 +1,10 @@
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
 import {
+  CLOUD_ANDROID_APP_URL,
+  CLOUD_IOS_APP_URL,
   CLOUD_PRIVACY_URL,
+  CLOUD_WEB_APP_URL,
   cloudPairLink,
   formatCloudCountdown,
   getCloudStateDetail,
@@ -79,6 +82,25 @@ function renderPairPanel(status) {
   `;
 }
 
+function renderAppLinks() {
+  const links = [
+    [CLOUD_WEB_APP_URL, t("cloud.appsWeb")],
+    [CLOUD_ANDROID_APP_URL, t("cloud.appsAndroid")],
+    [CLOUD_IOS_APP_URL, t("cloud.appsIos")],
+  ];
+  return `
+    <div class="oq-settings-flat-row">
+      <div>
+        <p class="oq-settings-quickstart-status-label">${escapeHtml(t("cloud.appsTitle"))}</p>
+        <p class="oq-settings-quickstart-status-copy">${escapeHtml(t("cloud.appsCopy"))}</p>
+      </div>
+      <div class="oq-settings-cloud-actions oq-settings-cloud-links">
+        ${links.map(([href, label]) => `<a class="oq-helper-button oq-helper-button--ghost" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`).join("")}
+      </div>
+    </div>
+  `;
+}
+
 export function renderSettingsCloudSection() {
   const status = state.cloudStatus;
   if (status && status.supported === false) {
@@ -101,6 +123,7 @@ export function renderSettingsCloudSection() {
           ${renderSwitchActions(status)}
         </div>
         ${renderPairPanel(status)}
+        ${renderAppLinks()}
       </div>
       <p class="oq-settings-cloud-privacy">
         ${escapeHtml(t("cloud.privacy"))}

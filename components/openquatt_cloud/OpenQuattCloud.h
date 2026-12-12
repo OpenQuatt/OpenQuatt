@@ -62,8 +62,8 @@ class OpenQuattCloud : public Component,
   void set_host(const char* value) { host_ = value; }
   void set_firmware_version(const char* value) { firmware_version_ = value; }
   void set_hardware_profile(const char* value) { hardware_profile_ = value; }
-  // Called on the main loop for every check-in.
-  void set_state_provider(std::function<policy::StateSnapshot()> value) { state_provider_ = std::move(value); }
+  // Fills the status for every check-in; false sends the check-in without it. Main loop.
+  void set_state_provider(std::function<bool(policy::StateSnapshot&)> value) { state_provider_ = std::move(value); }
   // Fills the hours and power of a history window; false when the energy history is busy. Main loop.
   void set_history_provider(std::function<bool(policy::HistorySnapshot&)> value) {
     history_provider_ = std::move(value);
@@ -91,13 +91,15 @@ class OpenQuattCloud : public Component,
   void request_enabled(bool enabled);
   // Returns the current code, or asks the worker for one. `fresh` replaces a valid code.
   PairResult request_pair_code(bool fresh, char* code, size_t size, uint32_t& remaining_s, const char*& error);
+  // Telemetry: cloud is enabled and registered (persists after restart). Main loop only.
+  bool is_enabled() const { return record_loaded_; }
 
  protected:
   static constexpr const char* kNvsNamespace = "oq_cloud";
   static constexpr const char* kNvsKey = "record";
   static constexpr size_t kRequestMax = 1024;
   static constexpr size_t kResponseMax = 4096;
-  static constexpr size_t kBodyMax = 4096;
+  static constexpr size_t kBodyMax = policy::kCheckInBodyMax;
   static constexpr size_t kStatusJsonMax = 512;
 
   enum class Phase : uint8_t { IDLE, REQUESTED, READY };
@@ -114,6 +116,7 @@ class OpenQuattCloud : public Component,
     char status_json[kStatusJsonMax];      // HTTPD scratch under the HTTP lease.
     char body[kBodyMax];                   // CHECK_IN: written by the main loop before the job.
     policy::HistorySnapshot history;       // Main-loop scratch for a history answer.
+    policy::StateSnapshot snapshot;        // Main-loop scratch for the status of a check-in.
     policy::CheckInReply reply;            // CHECK_IN result; the worker wipes a new secret itself.
     policy::Record rotated;                // Worker scratch for a new secret; wiped after use.
     policy::IncidentList incidents;        // Main loop: the current incidents at the last sample.
@@ -210,7 +213,7 @@ class OpenQuattCloud : public Component,
   const char* host_{"cloud.openquatt.nl"};
   const char* firmware_version_{"unknown"};
   const char* hardware_profile_{"unknown"};
-  std::function<policy::StateSnapshot()> state_provider_;
+  std::function<bool(policy::StateSnapshot&)> state_provider_;
   std::function<bool(policy::HistorySnapshot&)> history_provider_;
   std::function<bool(policy::IncidentList&)> incidents_provider_;
 

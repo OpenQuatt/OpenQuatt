@@ -5,7 +5,7 @@ globalThis.__OQ_PREVIEW__ = false;
 globalThis.window = { localStorage: { getItem: () => null } };
 const { state } = await import("../js/src/core/state.js");
 const { FAST_OVERVIEW_KEYS, HP_PANEL_CONFIGS } = await import("../js/src/core/config.js");
-const { getHeatPumpRuntimeModel, patchHeatPumpPanel, renderHeatPumpPanel, renderHeatPumpSchematic } = await import("../js/src/views/heatpump.js");
+const { getHeatPumpRuntimeModel, patchBoilerPanelRuntime, patchHeatPumpPanel, renderBoilerPanel, renderHeatPumpPanel, renderHeatPumpSchematic } = await import("../js/src/views/heatpump.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 
 test("schematic readings and live patches agree without replacing the board", () => {
@@ -190,12 +190,12 @@ test("both layouts estimate current from each unit's power and the schematic upd
     for (const mode of ["compact", "schematic"]) {
       state.hpVisualMode = mode;
       const [hp1, hp2] = HP_PANEL_CONFIGS.map(({ title, keys, accent }) => renderHeatPumpPanel(title, keys, accent));
-      assert.match(hp1, /1588 W <small[^>]*>\(~6,9A\)<\/small>/);
-      assert.match(hp2, /1372 W <small[^>]*>\(~6,0A\)<\/small>/);
+      assert.match(hp1, /1\.588 W <small[^>]*>\(~6,9A\)<\/small>/);
+      assert.match(hp2, /1\.372 W <small[^>]*>\(~6,0A\)<\/small>/);
     }
 
     const { title, keys, accent } = HP_PANEL_CONFIGS[1];
-    const power = { innerHTML: "1372 W <small>(~6,0A)</small>" };
+    const power = { innerHTML: "1.372 W <small>(~6,0A)</small>" };
     const board = { className: "", querySelector: selector => selector === '[data-oq-bind="footer-power"]' ? power : null };
     const panel = { querySelector: selector => selector === "[data-oq-hp-board]" ? board : null };
 
@@ -208,7 +208,7 @@ test("both layouts estimate current from each unit's power and the schematic upd
     setLocale("en");
     state.entities.hp2Power.value = 1372;
     patchHeatPumpPanel(panel, title, keys, accent);
-    assert.equal(power.innerHTML, "1372 W <small>(~6.0A)</small>");
+    assert.equal(power.innerHTML, "1,372 W <small>(~6.0A)</small>");
   } finally {
     state.entities = previousEntities;
     state.hpVisualMode = previousVisualMode;
@@ -271,4 +271,51 @@ test("defrost takes priority over heating in both layouts and clears in the live
   assert.equal(mode.textContent, "Verwarmen");
   assert.equal(cop.textContent, "2.9");
   assert.doesNotMatch(board.className, /is-defrost|is-reversed/);
+});
+
+test("water temperatures and boiler power use the web language in both layouts", () => {
+  const { title, keys, accent } = HP_PANEL_CONFIGS[0];
+  const previousEntities = state.entities;
+  const previousVisualMode = state.hpVisualMode;
+  try {
+    for (const [locale, waterIn, waterOut, power, liveWaterIn, livePower] of [
+      ["nl", "22,3 °C", "31,2 °C", "3.000 W", "24,6 °C", "4.200 W"],
+      ["en", "22.3 °C", "31.2 °C", "3,000 W", "24.6 °C", "4,200 W"],
+    ]) {
+      setLocale(locale);
+      state.entities = {
+        [keys.power]: { value: 1234, uom: "W" },
+        [keys.waterIn]: { value: 22.3, state: "22.3 °C", uom: "°C" },
+        [keys.waterOut]: { value: 31.2, state: "31.2 °C", uom: "°C" },
+        auxHeatSourcePresent: { value: true },
+        boilerHeatPower: { value: 3000, state: "3000 W", uom: "W" },
+      };
+      for (const layout of ["compact", "schematic"]) {
+        state.hpVisualMode = layout;
+        const pump = renderHeatPumpPanel(title, keys, accent);
+        assert.ok(pump.includes(`>${waterIn}<`), `${locale} ${layout}: retour`);
+        assert.ok(pump.includes(`>${waterOut}<`), `${locale} ${layout}: aanvoer`);
+        assert.ok(renderBoilerPanel().includes(`>${power}<`), `${locale} ${layout}: ketelvermogen`);
+      }
+      state.entities[keys.waterIn] = { value: 24.6, state: "24.6 °C", uom: "°C" };
+      state.entities.boilerHeatPower = { value: 4200, state: "4200 W", uom: "W" };
+      const returnReading = { textContent: waterIn };
+      const board = { querySelector: (selector) => selector === '[data-oq-bind="return-value"]' ? returnReading : null };
+      patchHeatPumpPanel({ querySelector: (selector) => selector === "[data-oq-hp-board]" ? board : null }, title, keys, accent);
+      assert.equal(returnReading.textContent, liveWaterIn);
+
+      const boilerPower = { textContent: power };
+      patchBoilerPanelRuntime({
+        querySelector: (selector) => selector === "[data-oq-boiler-heat-value]" ? boilerPower : null,
+        querySelectorAll: () => [],
+      });
+      assert.equal(boilerPower.textContent, livePower);
+      assert.equal(state.entities[keys.waterIn].value, 24.6);
+      assert.equal(state.entities.boilerHeatPower.state, "4200 W");
+    }
+  } finally {
+    state.entities = previousEntities;
+    state.hpVisualMode = previousVisualMode;
+    setLocale("nl");
+  }
 });

@@ -32,9 +32,16 @@ export const DECISION_LOG_HISTORY_VIEW_KEYS = [
 
 export const ENERGY_HISTORY_VIEW_KEYS = [
   "lifetimeEnergyHistoryEnabled",
-  "lifetimeEnergyHourRetention",
-  "lifetimeEnergyHistoryCapture",
-  "lifetimeEnergyHistoryClear",
+  "auxHeatSourcePresent",
+  "boilerCvAssistEnabled",
+  // The graph uses the daily counters if the history has no total for today.
+  "electricalEnergyDaily",
+  "heatingElectricalEnergyDaily",
+  "coolingElectricalEnergyDaily",
+  "heatpumpThermalEnergyDaily",
+  "heatpumpCoolingEnergyDaily",
+  "boilerThermalEnergyDaily",
+  "systemThermalEnergyDaily",
 ];
 
 export function getSettingsStorageRefreshKeys() {

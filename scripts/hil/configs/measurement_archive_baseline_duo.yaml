@@ -1,3 +1,6 @@
+# ==============================================================================
+# OpenQuatt - HIL TEST ONLY: Q Duo measurement archive baseline
+# ==============================================================================
 # Shared instrumented baseline for the physical archive memory test.
 substitutions:
   oq_archive_hil_profile: "archive-baseline"
@@ -12,11 +15,13 @@ esphome:
   on_boot:
     priority: 251 # Register before WiFi and the web server start.
     then:
-      - lambda: oq_archive_hil::setup(*id(oq_web_auth_store));
+      - lambda: |-
+          oq_archive_hil::setup(*id(oq_web_auth_store));
 
 text_sensor:
   - platform: template
     name: "HIL Test Profile"
     internal: true
     update_interval: 5s
-    lambda: return {"${oq_archive_hil_profile}"};
+    lambda: |-
+      return {"${oq_archive_hil_profile}"};

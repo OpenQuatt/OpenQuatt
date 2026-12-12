@@ -79,12 +79,16 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
         "substitutions",
         "esphome",
         "packages",
+        "external_components",
+        "openquatt_duo_build",
     ),
     "configs/heatpump_controller_q/duo.yaml": (
         "substitutions",
         "esphome",
         "esp32",
         "packages",
+        "external_components",
+        "openquatt_duo_build",
     ),
     "openquatt/base/common.yaml": (
         "esphome",
@@ -137,6 +141,8 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
     "openquatt/profiles/heatpump_controller_q.yaml": (
         "substitutions",
         "esphome",
+        "external_components",
+        "openquatt_xtensa_literals",
         "packages",
         "openquatt_usage_telemetry",
         "psram",
@@ -144,6 +150,7 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
     ),
     "openquatt/profiles/heatpump_controller_q/local_sensors.yaml": (
         "external_components",
+        "switch",
         "select",
         "number",
         "spi",
@@ -161,6 +168,7 @@ NESTED_KEY_ORDER_RULES = {
         "openquatt_connection_wifi_eth",
         "openquatt_packages_common",
         "openquatt_weather",
+        "openquatt_dynamic_tariffs",
         "openquatt_measurement_archive",
     ),
     ("configs/heatpump_controller_q/duo.yaml", "packages"): (
@@ -172,6 +180,7 @@ NESTED_KEY_ORDER_RULES = {
         "openquatt_packages_common",
         "openquatt_topology_duo",
         "openquatt_weather",
+        "openquatt_dynamic_tariffs",
         "openquatt_measurement_archive",
     ),
     ("openquatt/oq_packages_common.yaml", "packages"): (

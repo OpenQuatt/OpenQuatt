@@ -26,7 +26,7 @@ import { renderStatCard } from "./stat-card.js";
   export function renderOverviewStatCards(cards, status = false) {
     return cards.map((card) => renderOverviewStatCardMarkup({
       ...card,
-      value: Object.prototype.hasOwnProperty.call(card, "key") ? formatOverviewStatValue(card.key) : card.value,
+      value: Object.prototype.hasOwnProperty.call(card, "key") ? formatOverviewReading(formatOverviewStatValue(card.key)) : card.value,
       status,
     })).join("");
   }
@@ -144,11 +144,18 @@ import { renderStatCard } from "./stat-card.js";
     }
   }
 
+  // The string already carries the display precision from the controller.
+  export const formatOverviewReading = (text) =>
+    text.replace(/^-?\d+(?:\.(\d+))?(?= (°C|W|L\/h)$)/, (value, fraction) =>
+      formatNumber(value, { minimumFractionDigits: fraction?.length }));
+
+  const getOverviewReading = (key) => formatOverviewReading(getEntityStateText(key));
+
   export function renderTempRow(label, key, explicitValue = "") {
     return `
       <div class="oq-overview-row">
         <span>${escapeHtml(label)}</span>
-        <strong>${escapeHtml(explicitValue || getEntityStateText(key))}</strong>
+        <strong>${escapeHtml(explicitValue || getOverviewReading(key))}</strong>
       </div>
     `;
   }
@@ -985,13 +992,13 @@ import { renderStatCard } from "./stat-card.js";
   }
 
   export function getOverviewRoomDetail(roomKey, setpointKey) {
-    const setpoint = getEntityStateText(setpointKey);
-    const delta = getEntityNumericValue(roomKey) - getEntityNumericValue(setpointKey);
+    const setpoint = getOverviewReading(setpointKey);
+    const delta = parseLooseNumber(getEntityValue(roomKey)) - parseLooseNumber(getEntityValue(setpointKey));
     const detail = t("overview.tempHeroDetail", { setpoint });
     if (!Number.isFinite(delta) || Math.abs(delta) < 0.05) {
       return detail;
     }
-    const deltaText = formatNumericState(Math.abs(delta), 1, "°C");
+    const deltaText = formatOverviewReading(formatNumericState(Math.abs(delta), 1, "°C"));
     return `${detail} · ${t(delta < 0 ? "overview.tempHeroBelow" : "overview.tempHeroAbove", { value: deltaText })}`;
   }
 
@@ -1003,7 +1010,7 @@ import { renderStatCard } from "./stat-card.js";
       title: model.title,
       signature: getOverviewTempsRenderSignature(model),
       body: `
-        ${renderOverviewCardHero(getEntityStateText(room.key), getOverviewRoomDetail(room.key, setpoint.key))}
+        ${renderOverviewCardHero(getOverviewReading(room.key), getOverviewRoomDetail(room.key, setpoint.key))}
         <div class="oq-overview-cardrows">
           ${rows.map((row) => renderTempRow(row.label, row.key, row.value || "")).join("")}
         </div>

@@ -11,10 +11,10 @@ import { getWarmupProgressText } from "../features/warmup-progress.js";
 import { setViewPatchControls } from "../core/view-patch-controls.js";
 import { getInstallationTopology } from "../features/device-context.js";
 import { formatNumericState } from "../core/formatting.js";
-import { formatEstimatedCurrent, getHeatPumpPanelStatusLabel, getOverviewStatusModel, getOverviewStrategyLabel, getOverviewStrategySectionModel, getOverviewTempsModel, getOverviewTempsRenderSignature, getOverviewTopCards, getOverviewTrendRenderSignature, patchHpPanelStatusRow, patchOverviewTrendCurrentValues, renderHpPanelStatusRow, renderOverviewControlPanels, renderOverviewInstallationMonitoringNotice, renderOverviewNarrativePanel, renderOverviewStatCards, renderOverviewStatusPanel, renderOverviewSummaryShell, renderOverviewTempsPanel, renderOverviewTrendsPanel, renderTempRow, syncOverviewTrendInteractions } from "./overview.js";
+import { formatEstimatedCurrent, formatOverviewReading, getHeatPumpPanelStatusLabel, getOverviewStatusModel, getOverviewStrategyLabel, getOverviewStrategySectionModel, getOverviewTempsModel, getOverviewTempsRenderSignature, getOverviewTopCards, getOverviewTrendRenderSignature, patchHpPanelStatusRow, patchOverviewTrendCurrentValues, renderHpPanelStatusRow, renderOverviewControlPanels, renderOverviewInstallationMonitoringNotice, renderOverviewNarrativePanel, renderOverviewStatCards, renderOverviewStatusPanel, renderOverviewSummaryShell, renderOverviewTempsPanel, renderOverviewTrendsPanel, renderTempRow, syncOverviewTrendInteractions } from "./overview.js";
 import { escapeHtml } from "../core/html.js";
 import { render } from "../core/render-scheduler.js";
-import { formatNumber, t } from "../i18n/index.js";
+import { formatNumber, t, translateFirmwareText } from "../i18n/index.js";
 import { replaceOuterHtmlIfSignatureChanged, setInnerHtmlIfChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
 
@@ -387,7 +387,7 @@ import { renderStatCard } from "./stat-card.js";
     if (Number.isNaN(numeric)) {
       return getEntityStateText(key);
     }
-    return formatNumericState(numeric, decimals, getEntityDisplayUnit(key, fallbackUnit));
+    return formatOverviewReading(formatNumericState(numeric, decimals, getEntityDisplayUnit(key, fallbackUnit)));
   }
 
   export function getHeatPumpFlowReading(flowKey) {
@@ -442,8 +442,8 @@ import { renderStatCard } from "./stat-card.js";
     const crankcaseActive = isEntityActive(keys.crankcase);
     const eevPositionText = formatComponentPositionLabel(keys.eev);
     const fourWayPositionText = formatFourWayPositionLabel(keys.fourWay);
-    const powerText = formatNumericState(powerValue, 0, "W");
-    const heatText = formatNumericState(thermalValue, 0, "W");
+    const powerText = formatOverviewReading(formatNumericState(powerValue, 0, "W"));
+    const heatText = formatOverviewReading(formatNumericState(thermalValue, 0, "W"));
     const efficiencyValue = mode === t("heatpump.modeCooling")
       ? parseLooseNumber(getEntityValue(keys.eer))
       : getLiveHeatingCopValue(keys.cop);
@@ -973,7 +973,7 @@ import { renderStatCard } from "./stat-card.js";
       blockReason,
     });
     const flowActive = !Number.isNaN(flowValue) && flowValue > 0;
-    const heatText = formatNumericState(heatValue, 0, "W");
+    const heatText = formatOverviewReading(formatNumericState(heatValue, 0, "W"));
     const flowText = formatNumericState(flowValue, 0, "L/h");
     const getFreshOtbValue = (key) => linkAvailable ? getEntityNumericValue(key) : Number.NaN;
     const returnTempText = formatNumericState(
@@ -1030,7 +1030,7 @@ import { renderStatCard } from "./stat-card.js";
       statusCopy: status.copy,
       statusCode: status.code,
       statusTone: status.tone,
-      statusDetail: diagnosticCopy || (status.code === "blocked" && blockReason ? blockReason : ""),
+      statusDetail: diagnosticCopy || (status.code === "blocked" ? translateFirmwareText(blockReason) : ""),
       boardClass,
       flowPathClass: flowActive ? "is-flowing" : "is-static",
     };
@@ -1233,10 +1233,10 @@ import { renderStatCard } from "./stat-card.js";
                 <div class="oq-boiler-summary-box oq-boiler-summary-box--support ${model.active ? "is-active" : "is-idle"}" data-status="${escapeHtml(model.statusCode)}">
                   <span>${escapeHtml(t("heatpump.boilerSupport"))}</span>
                   <strong data-oq-boiler-status-value>${escapeHtml(model.statusCopy)}</strong>
+                  <p class="oq-boiler-status-detail" data-oq-boiler-status-detail${model.statusDetail ? "" : " hidden"}>${escapeHtml(model.statusDetail)}</p>
                 </div>
               </div>
               ${model.opentherm ? renderBoilerTelemetry(model) : ""}
-              <p class="oq-boiler-status-detail" data-oq-boiler-status-detail${model.statusDetail ? "" : " hidden"}>${escapeHtml(model.statusDetail)}</p>
             </div>
           </div>
         </div>
