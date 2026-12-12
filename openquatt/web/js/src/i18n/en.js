@@ -1294,6 +1294,8 @@ export default {
     boilerConnectionMismatch: "OpenTherm boiler detected while R1 is selected",
     boilerOpenThermUnverified: "OpenTherm connection not yet verified",
     boilerOpenThermLost: "OpenTherm connection lost",
+    boilerOnlyNotPermitted: "Auxiliary-only heating not yet permitted",
+    boilerDomesticHotWater: "Domestic hot water has priority",
     boilerFallbackDisabled: "Boiler fallback is disabled",
     boilerFlowUnavailable: "Flow measurement unavailable",
     boilerFlowLow: "Flow too low",

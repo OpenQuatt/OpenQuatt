@@ -1294,6 +1294,8 @@ export default {
     boilerConnectionMismatch: "OpenTherm-ketel gedetecteerd terwijl R1 is gekozen",
     boilerOpenThermUnverified: "OpenTherm-verbinding nog niet bevestigd",
     boilerOpenThermLost: "OpenTherm-verbinding weggevallen",
+    boilerOnlyNotPermitted: "Alleen aanvullend nog niet vrijgegeven",
+    boilerDomesticHotWater: "Tapwater heeft voorrang",
     boilerFallbackDisabled: "Terugval op de ketel staat uit",
     boilerFlowUnavailable: "Flowmeting niet beschikbaar",
     boilerFlowLow: "Flow te laag",
