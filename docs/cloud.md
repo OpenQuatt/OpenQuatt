@@ -7,7 +7,7 @@ De regeling blijft op de controller. Valt de cloud of je internet weg, dan merkt
 OpenQuatt Cloud wordt gehost en gesponsord door [Ploi Cloud](https://ploi.cloud).
 
 > [!NOTE]
-> OpenQuatt Cloud is in ontwikkeling. Status, historie en meldingen werken. De OpenQuatt-app staat nog niet in de App Store of Play Store, het webpaneel op cloud.openquatt.nl wel al te gebruiken.
+> OpenQuatt Cloud is in ontwikkeling. Status, historie en meldingen werken. De OpenQuatt-app voor Android staat in [Google Play](https://play.google.com/store/apps/details?id=nl.openquatt.app); de iPhone-app komt in de [App Store](https://apps.apple.com/nl/app/openquatt/id6845551711). Het webpaneel op [cloud.openquatt.nl](https://cloud.openquatt.nl/paneel) is ook te gebruiken.
 
 ## Wat je nodig hebt
 

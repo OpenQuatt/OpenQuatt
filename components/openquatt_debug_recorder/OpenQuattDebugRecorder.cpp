@@ -131,8 +131,9 @@ uint32_t hash_string(const char* value, size_t length) {
 
 template <typename EntitiesT>
 void* find_entity_in(const EntitiesT& entities, const char* name) {
+  const StringRef wanted_name(name);
   for (auto* entity : entities) {
-    if (entity != nullptr && entity->get_name() == name) {
+    if (entity != nullptr && entity->name_equals(wanted_name)) {
       return entity;
     }
   }

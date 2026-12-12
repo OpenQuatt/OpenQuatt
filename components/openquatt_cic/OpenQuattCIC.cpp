@@ -225,7 +225,9 @@ void OpenQuattCIC::finalize_fetch_() {
     this->mark_success_(result.completed_at_ms);
   } else {
     if (result.error_status != nullptr) {
-      this->status_momentary_error(result.error_status, 1000);
+      // Keep a separate timeout for each error reason.
+      this->status_set_error();
+      this->set_timeout(result.error_status, 1000, [this]() { this->status_clear_error(); });
     }
     this->mark_failure_(result.completed_at_ms);
   }

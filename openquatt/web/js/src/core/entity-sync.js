@@ -4,7 +4,7 @@ import { AUTOMATIC_FREQUENCY_TABLE_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIG
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
 import { t } from "../i18n/index.js";
 import { getSetupCompleteState, isChillConfigured, isChillViewAllowed, isEntityActive, isTrendHistoryEnabled, renderAppSummary } from "./app-shared.js";
-import { AUX_RELAY_SETTING_KEYS, AUX_RELAY_STATE_KEYS, BOILER_DIAGNOSTIC_KEYS, BOILER_SETTING_KEYS, BOILER_SUPPORT_SWITCHING_KEYS, BULK_POLL_INTERVAL_MS, CHILL_MASTER_KEY, CHILL_PRIME_KEYS, CHILL_SETTINGS_KEYS, CHILL_SLOT_CONFIGS, CHILL_VIEW_KEYS, CIC_COMPATIBILITY_KEYS, CIC_POLLING_DIAGNOSTIC_KEYS, CIC_POLLING_SETTING_KEYS, COMMISSIONING_STATE_KEYS, COMPRESSOR_SETTING_KEYS, CONNECTIVITY_PROBE_SUCCESS_TTL_MS, CONNECTIVITY_PROBE_TIMEOUT_MS, CONTROL_REPLAY_STATE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, COOLING_SCHEDULE_VALID_KEY, COOLING_SETTING_KEYS, CURVE_POINTS, CURVE_SETTING_KEYS, ENTITY_DEFS, ENTITY_REFRESH_CONCURRENCY, FAST_OVERVIEW_KEYS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, FIRMWARE_ENTITY_KEYS, FIRMWARE_MODAL_KEYS, FLOW_SETTING_KEYS, FLOW_TUNING_KEYS, FREQUENCY_CAP_KEYS, FREQUENCY_EXCLUSION_STATE_KEYS, HEADER_ENTITY_KEYS, HIDDEN_POLL_INTERVAL_MS, INSTALLATION_MONITORING_STATE_KEYS, LIMIT_KEYS, OPENTHERM_DIAGNOSTIC_KEYS, OPENTHERM_SETTING_KEYS, OTB_DIAGNOSTIC_KEYS, OVERVIEW_ENERGY_COLUMN_CONFIGS, OVERVIEW_KEYS, OVERVIEW_METADATA_KEYS, POWER_HOUSE_KEYS, QUICK_START_FLOW_SOURCE_KEYS, QUICK_START_THERMOSTAT_SOURCE_KEYS, SENSOR_CALIBRATION_KEYS, SENSOR_CALIBRATION_STATE_KEYS, SENSOR_SELECTION_KEYS, SENSOR_SELECTION_STATE_KEYS, SERVICE_CONTROL_KEYS, SERVICE_STATUS_ENTITY_KEYS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS, SETTINGS_KEYS, TARIFF_SETTING_KEYS, SILENT_SETTING_KEYS, STATIC_POLL_INTERVAL_MS, WARMUP_SETTING_KEYS, WARMUP_STATE_KEYS } from "./config.js";
+import { AUX_RELAY_SETTING_KEYS, AUX_RELAY_STATE_KEYS, BOILER_DIAGNOSTIC_KEYS, BOILER_SETTING_KEYS, BOILER_SUPPORT_SWITCHING_KEYS, BULK_POLL_INTERVAL_MS, CHILL_MASTER_KEY, CHILL_PRIME_KEYS, CHILL_SETTINGS_KEYS, CHILL_SLOT_CONFIGS, CHILL_VIEW_KEYS, CIC_COMPATIBILITY_KEYS, CIC_POLLING_DIAGNOSTIC_KEYS, CIC_POLLING_SETTING_KEYS, COMMISSIONING_STATE_KEYS, COMPRESSOR_SETTING_KEYS, CONNECTIVITY_PROBE_SUCCESS_TTL_MS, CONNECTIVITY_PROBE_TIMEOUT_MS, CONTROL_REPLAY_STATE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, COOLING_SCHEDULE_VALID_KEY, COOLING_SETTING_KEYS, CURVE_POINTS, CURVE_SETTING_KEYS, DIAGNOSIS_VIEW_KEYS, ENTITY_DEFS, ENTITY_REFRESH_CONCURRENCY, FAST_OVERVIEW_KEYS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, FIRMWARE_ENTITY_KEYS, FIRMWARE_MODAL_KEYS, FLOW_SETTING_KEYS, FLOW_TUNING_KEYS, FREQUENCY_CAP_KEYS, FREQUENCY_EXCLUSION_STATE_KEYS, HEADER_ENTITY_KEYS, HIDDEN_POLL_INTERVAL_MS, INSTALLATION_MONITORING_STATE_KEYS, LIMIT_KEYS, OPENTHERM_DIAGNOSTIC_KEYS, OPENTHERM_SETTING_KEYS, OTB_DIAGNOSTIC_KEYS, OVERVIEW_ENERGY_COLUMN_CONFIGS, OVERVIEW_KEYS, OVERVIEW_METADATA_KEYS, POWER_HOUSE_KEYS, QUICK_START_FLOW_SOURCE_KEYS, QUICK_START_THERMOSTAT_SOURCE_KEYS, SENSOR_CALIBRATION_KEYS, SENSOR_CALIBRATION_STATE_KEYS, SENSOR_SELECTION_KEYS, SENSOR_SELECTION_STATE_KEYS, SERVICE_CONTROL_KEYS, SERVICE_STATUS_ENTITY_KEYS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS, SETTINGS_KEYS, TARIFF_SETTING_KEYS, SILENT_SETTING_KEYS, STATIC_POLL_INTERVAL_MS, WARMUP_SETTING_KEYS, WARMUP_STATE_KEYS } from "./config.js";
 import { buildEntityPath, isCurveMode } from "./domain-helpers.js";
 import { getEntityValue, hasEntity, parseLooseNumber } from "./entity-store.js";
 import { invalidateHouseLearningShadow, state } from "./state.js";
@@ -39,6 +39,7 @@ import {
 } from "./usage-telemetry-preview.js";
 import { render } from "./render-scheduler.js";
 import { fetchWithTimeout } from "./browser-utils.js";
+import { downloadDecisionLog } from "./decision-log-download.js";
 
   const ODU_GENERATION_STATUS_KEYS = [...ODU_GENERATION_KEYS, ...ODU_FIRMWARE_KEYS];
 
@@ -459,19 +460,19 @@ import { fetchWithTimeout } from "./browser-utils.js";
   export function getOverviewLikeHydrationKeys(view, options = {}) {
     const forceFast = options.forceFast === true;
     const includeBulk = options.includeBulk === true;
-    if (view === "energy" || view === "results") {
-      return [...new Set([
-        ...getPrimeBaseKeys(),
-        ...(view === "energy" ? INITIAL_OVERVIEW_READY_KEYS : []),
-        ...getEnergyViewEntityKeys(),
-        ...(view === "results" ? ENERGY_HISTORY_VIEW_KEYS : []),
-      ])];
+    if (view === "results") {
+      return [...new Set([...getPrimeBaseKeys(), "trendHistoryEnabled", ...ENERGY_HISTORY_VIEW_KEYS])];
+    }
+    if (view === "energy") {
+      return [...new Set([...getPrimeBaseKeys(), ...INITIAL_OVERVIEW_READY_KEYS, ...getEnergyViewEntityKeys()])];
+    }
+    if (view === "diagnosis") {
+      return [...new Set([...getPrimeBaseKeys(), ...TREND_HISTORY_VIEW_KEYS, ...DIAGNOSIS_VIEW_KEYS])];
     }
     return [...new Set([
       ...getPrimeBaseKeys(),
       ...(forceFast || !includeBulk ? FAST_OVERVIEW_KEYS : OVERVIEW_KEYS),
       ...(view === "control" ? CONTROL_REPLAY_STATE_KEYS : []),
-      ...(view === "diagnosis" ? TREND_HISTORY_VIEW_KEYS : []),
       ...(view === "overview" ? getOverviewChillKeys(includeBulk) : []),
     ])];
   }
@@ -532,11 +533,11 @@ import { fetchWithTimeout } from "./browser-utils.js";
   }
 
   export function isInitialOverviewView() {
-    return state.appView === "overview" || state.appView === "diagnosis" || state.appView === "energy";
+    return state.appView === "overview" || state.appView === "energy";
   }
 
   export function getOverviewMetadataHydrationKeys() {
-    return OVERVIEW_METADATA_KEYS.filter((key) => {
+    return [...new Set(OVERVIEW_METADATA_KEYS)].filter((key) => {
       const entity = state.entities[key];
       if (!entity) {
         return !ENTITY_DEFS[key]?.optional;
@@ -668,6 +669,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       state.trendHistorySignature = "";
       state.trendHistoryNowMs = Number.NaN;
       state.trendHistoryLastFetchAt = 0;
+      state.trendHistoryFetchPromise = null;
       state.decisionLog = null;
       state.decisionLogError = "";
       state.decisionLogSignature = "";
@@ -879,22 +881,6 @@ import { fetchWithTimeout } from "./browser-utils.js";
     return response.json();
   }
 
-  export async function fetchDecisionLogPayload() {
-    const timeoutMs = getEntityRequestTimeoutMs();
-    const fetchOptions = { cache: "no-store", headers: { "Cache-Control": "no-store" } };
-
-    const response = await fetchWithTimeout(
-      DECISION_LOG_ENDPOINT,
-      fetchOptions,
-      timeoutMs,
-      `decision log request timed out after ${timeoutMs}ms`,
-    );
-    if (!response.ok) {
-      throw new Error(`decision log HTTP ${response.status}`);
-    }
-    return response.json();
-  }
-
   async function fetchIncidentMonitoringPayload() {
     const timeoutMs = getEntityRequestTimeoutMs();
     const response = await fetchWithTimeout(
@@ -989,7 +975,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
     }
     const force = options.force === true;
     const now = Date.now();
-    if (!force && state.decisionLogFetchPromise) {
+    if (state.decisionLogFetchPromise) {
       return state.decisionLogFetchPromise;
     }
     if (!force && (state.decisionLog || state.decisionLogError) &&
@@ -998,7 +984,10 @@ import { fetchWithTimeout } from "./browser-utils.js";
     }
 
     state.decisionLogFetchPromise = (async () => {
-      const payload = await fetchDecisionLogPayload();
+      const payload = await downloadDecisionLog(DECISION_LOG_ENDPOINT, {
+        requestTimeoutMs: getEntityRequestTimeoutMs(),
+        shouldContinue: () => state.appView === "control",
+      });
       const events = Array.isArray(payload?.events) ? payload.events : [];
       if (!payload?.ok || !Array.isArray(payload?.events)) {
         throw new Error("decision log response mist events");
@@ -1019,6 +1008,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
     try {
       return await state.decisionLogFetchPromise;
     } catch (error) {
+      if (error.name === "AbortError") return false;
       const nextError = error.message || String(error);
       const changed = Boolean(state.decisionLog) || state.decisionLogError !== nextError;
       state.decisionLog = null;
@@ -1387,22 +1377,23 @@ import { fetchWithTimeout } from "./browser-utils.js";
       : [];
     const isOverviewLike = syncView === "overview" || syncView === "control" || syncView === "diagnosis" ||
       syncView === "energy" || syncView === "results";
+    const usesOverviewBulkSync = syncView === "overview" || syncView === "control";
     const forceFast = options.forceFast === true && !options.forceBulk;
     const isBulkDue = !forceFast && !isPrefetchOverview && isBulkEntitySyncDue(now, options);
     const isStaticDue = (now - Number(state.lastStaticEntitySyncAt || 0)) >= STATIC_POLL_INTERVAL_MS;
     const staticKeys = isStaticDue || state.updateInstallBusy || state.updateInstallPhaseHint
       ? FIRMWARE_ENTITY_KEYS
       : [];
-    const quickStartFlowSourceKeys = state.quickStartModalOpen && state.currentStep === "flow-source"
+    const quickStartFlowSourceKeys = quickStartModalVisible && state.currentStep === "flow-source"
       ? QUICK_START_FLOW_SOURCE_KEYS
       : [];
-    const quickStartSetupKeys = state.quickStartModalOpen && state.currentStep === "setup"
+    const quickStartSetupKeys = quickStartModalVisible && state.currentStep === "setup"
       ? FIRMWARE_MODAL_KEYS
       : [];
-    const quickStartThermostatSourceKeys = state.quickStartModalOpen && state.currentStep === "thermostat-source"
+    const quickStartThermostatSourceKeys = quickStartModalVisible && state.currentStep === "thermostat-source"
       ? QUICK_START_THERMOSTAT_SOURCE_KEYS
       : [];
-    const quickStartGenerationKeys = state.quickStartModalOpen
+    const quickStartGenerationKeys = quickStartModalVisible
       && (state.currentStep === "generation" || state.currentStep === "confirm")
       ? ODU_GENERATION_STATUS_KEYS
       : [];
@@ -1469,7 +1460,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
       });
       state.lastFastEntitySyncAt = Date.now();
       patchFrequencyLimitWarnings();
-      if (isBulkDue && (syncView === "overview" || syncView === "control" || syncView === "diagnosis") && !isPrefetchOverview) {
+      if (isBulkDue && usesOverviewBulkSync && !isPrefetchOverview) {
         state.lastBulkEntitySyncAt = state.lastFastEntitySyncAt;
       }
       if (staticKeys.length) {
@@ -1710,7 +1701,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
           void syncEntities(pendingOptions);
         }, 0);
       }
-      if (forceFast && (syncView === "overview" || syncView === "control" || syncView === "diagnosis") && !isPrefetchOverview && !state.nativeOpen && !pendingOptions && isBulkEntitySyncDue(Date.now())) {
+      if (forceFast && usesOverviewBulkSync && !isPrefetchOverview && !state.nativeOpen && !pendingOptions && isBulkEntitySyncDue(Date.now())) {
         window.setTimeout(() => {
           void syncEntities({ forceBulk: true });
         }, OVERVIEW_BULK_FOLLOWUP_DELAY_MS);

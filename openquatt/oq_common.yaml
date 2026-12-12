@@ -949,7 +949,8 @@ script:
   - id: oq_capture_energy_history_sample
     mode: single
     then:
-      - lambda: id(oq_energy_history_endpoint).capture_day_totals();
+      - lambda: |-
+          id(oq_energy_history_endpoint).capture_day_totals();
 
 openquatt_trends:
   id: oq_trends_endpoint
