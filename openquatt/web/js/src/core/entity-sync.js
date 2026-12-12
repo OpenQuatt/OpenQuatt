@@ -39,6 +39,7 @@ import {
 } from "./usage-telemetry-preview.js";
 import { render } from "./render-scheduler.js";
 import { fetchWithTimeout } from "./browser-utils.js";
+import { downloadDecisionLog } from "./decision-log-download.js";
 
   const ODU_GENERATION_STATUS_KEYS = [...ODU_GENERATION_KEYS, ...ODU_FIRMWARE_KEYS];
 
@@ -878,22 +879,6 @@ import { fetchWithTimeout } from "./browser-utils.js";
     return response.json();
   }
 
-  export async function fetchDecisionLogPayload() {
-    const timeoutMs = getEntityRequestTimeoutMs();
-    const fetchOptions = { cache: "no-store", headers: { "Cache-Control": "no-store" } };
-
-    const response = await fetchWithTimeout(
-      DECISION_LOG_ENDPOINT,
-      fetchOptions,
-      timeoutMs,
-      `decision log request timed out after ${timeoutMs}ms`,
-    );
-    if (!response.ok) {
-      throw new Error(`decision log HTTP ${response.status}`);
-    }
-    return response.json();
-  }
-
   async function fetchIncidentMonitoringPayload() {
     const timeoutMs = getEntityRequestTimeoutMs();
     const response = await fetchWithTimeout(
@@ -988,7 +973,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
     }
     const force = options.force === true;
     const now = Date.now();
-    if (!force && state.decisionLogFetchPromise) {
+    if (state.decisionLogFetchPromise) {
       return state.decisionLogFetchPromise;
     }
     if (!force && (state.decisionLog || state.decisionLogError) &&
@@ -997,7 +982,10 @@ import { fetchWithTimeout } from "./browser-utils.js";
     }
 
     state.decisionLogFetchPromise = (async () => {
-      const payload = await fetchDecisionLogPayload();
+      const payload = await downloadDecisionLog(DECISION_LOG_ENDPOINT, {
+        requestTimeoutMs: getEntityRequestTimeoutMs(),
+        shouldContinue: () => state.appView === "control",
+      });
       const events = Array.isArray(payload?.events) ? payload.events : [];
       if (!payload?.ok || !Array.isArray(payload?.events)) {
         throw new Error("decision log response mist events");
@@ -1018,6 +1006,7 @@ import { fetchWithTimeout } from "./browser-utils.js";
     try {
       return await state.decisionLogFetchPromise;
     } catch (error) {
+      if (error.name === "AbortError") return false;
       const nextError = error.message || String(error);
       const changed = Boolean(state.decisionLog) || state.decisionLogError !== nextError;
       state.decisionLog = null;

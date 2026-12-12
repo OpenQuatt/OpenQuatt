@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include <esp_http_server.h>
 #include "OpenQuattFlashLayout.h"
@@ -234,7 +235,7 @@ class OpenQuattDecisionLog : public Component {
             uint8_t from_state, uint8_t to_state, int16_t value_a = 0, int16_t value_b = 0, int16_t threshold_a = 0,
             uint16_t duration_s = 0, uint8_t flags = 0);
 
-  void write_decision_log(httpd_req_t* req) const;
+  void write_decision_log(httpd_req_t* req, std::string_view cursor = {}) const;
   void write_metadata(httpd_req_t* req) const;
   void set_flash_enabled(bool enabled);
   bool force_flush();
@@ -325,6 +326,9 @@ class OpenQuattDecisionLog : public Component {
   size_t event_head_{0};
   size_t event_count_{0};
   uint32_t next_seq_{1};
+  uint32_t export_boot_id_{0};
+  uint32_t export_bucket_revision_{0};
+  uint64_t export_events_written_{0};
   uint32_t dropped_count_{0};
   bool events_external_{false};
   bool buckets_external_{false};
@@ -351,6 +355,7 @@ class OpenQuattDecisionLog : public Component {
   void update_bucket_locked_(const DecisionEvent& event);
   HourBucket* current_bucket_locked_(uint64_t uptime_s, uint32_t epoch_s, bool* created = nullptr);
   bool copy_event_(size_t index, DecisionEvent* out) const;
+  bool copy_export_event_(uint64_t position, DecisionEvent* out) const;
   bool copy_bucket_(size_t index, HourBucket* out) const;
   bool copy_flash_info_(size_t index, FlashBlockInfo* out) const;
   bool flash_switch_enabled_() const;

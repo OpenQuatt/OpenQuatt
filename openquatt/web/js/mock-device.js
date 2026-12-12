@@ -1450,7 +1450,7 @@
       });
     }
 
-    return mockResponse(200, {
+    const payload = {
       ok: true,
       storage: {
         events: "psram",
@@ -1481,6 +1481,18 @@
       },
       events,
       buckets: buckets.sort((left, right) => left.hour_start_uptime_s - right.hour_start_uptime_s),
+    };
+    const cursor = url?.searchParams?.get("page");
+    if (!cursor) return mockResponse(200, payload);
+    // Small demo pages exercise the same web path even with the sample dataset.
+    const start = cursor === "start" ? 0 : Number(cursor.split(".")[1]);
+    const total = payload.events.length + payload.buckets.length;
+    const end = Math.min(start + 8, total);
+    return mockResponse(200, {
+      ...payload,
+      events: payload.events.slice(start, end),
+      buckets: payload.buckets.slice(Math.max(start - payload.events.length, 0), Math.max(end - payload.events.length, 0)),
+      page: { gap: false, next: end < total ? `1.${end}.${total}.0.0` : null },
     });
   }
 
