@@ -3,6 +3,7 @@ import test from "node:test";
 
 globalThis.__OQ_PREVIEW__ = false;
 globalThis.window = {
+  location: { pathname: "/" },
   requestAnimationFrame: (callback) => callback(),
   localStorage: { getItem: () => null },
 };
@@ -11,6 +12,8 @@ const { state } = await import("../js/src/core/state.js");
 const { getOverviewLikeHydrationKeys } = await import("../js/src/core/entity-sync.js");
 const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
 const { handleViewAction } = await import("../js/src/features/view-actions.js");
+const { refreshTrendHistoryData } = await import("../js/src/features/storage-history.js");
+const { setTrendWindowHours } = await import("../js/src/core/trend-window.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 const {
   getOverviewTrendCardsModel,
@@ -27,6 +30,94 @@ const {
 function entity(value) {
   return { value, state: String(value) };
 }
+
+function resetTrendFetch() {
+  Object.assign(state, {
+    entities: { trendHistoryEnabled: entity(true) },
+    trendWindowHours: 24,
+    trendHistoryFetchPromise: null,
+    trendHistoryRequestHours: null,
+    trendHistoryLastFetchAt: 0,
+    trendHistoryRaw: "",
+    trendHistoryError: "",
+    trendHistorySignature: "",
+    trendHistoryNowMs: Number.NaN,
+  });
+}
+
+for (const failed of [false, true]) {
+  test(`een ${failed ? "mislukte" : "gevulde"} grafiekread wacht 60 seconden en bij een ander venster volgt meteen een read`, async t => {
+    resetTrendFetch();
+    let now = 120_000;
+    t.mock.method(Date, "now", () => now);
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async url => {
+      urls.push(url);
+      return failed ? new Response("", { status: 503 }) : new Response("@now|120000\n2000|8.1|32.4");
+    });
+
+    await refreshTrendHistoryData();
+    now += 59_999;
+    assert.equal(await refreshTrendHistoryData(), false);
+    assert.deepEqual(urls, ["/trends/history?hours=24"]);
+    now += 1;
+    await refreshTrendHistoryData();
+    setTrendWindowHours(3);
+    await refreshTrendHistoryData();
+    assert.deepEqual(urls, ["/trends/history?hours=24", "/trends/history?hours=24", "/trends/history?hours=3"]);
+    resetTrendFetch();
+  });
+}
+
+test("een lege grafiek toont het eerste datapunt bij de volgende poll", async t => {
+  resetTrendFetch();
+  let now = 120_000;
+  t.mock.method(Date, "now", () => now);
+  const responses = ["@now|120000\n", "@now|126000\n126000|8.1|32.4"];
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(responses.shift()));
+
+  await refreshTrendHistoryData();
+  assert.equal(state.trendHistoryRaw, "");
+  now += 6_000;
+  assert.equal(await refreshTrendHistoryData(), true);
+  assert.equal(state.trendHistoryRaw, "126000|8.1|32.4");
+  assert.equal(fetch.mock.callCount(), 2);
+  resetTrendFetch();
+});
+
+test("een late oude grafiekread overschrijft een korter venster niet en start geen dubbele read", async t => {
+  resetTrendFetch();
+  const requests = [];
+  t.mock.method(globalThis, "fetch", url => new Promise(resolve => requests.push({ url, resolve })));
+  const original = refreshTrendHistoryData();
+  setTrendWindowHours(3);
+  const current = refreshTrendHistoryData({ force: true });
+  const shared = refreshTrendHistoryData();
+  assert.deepEqual(requests.map(({ url }) => url), ["/trends/history?hours=24", "/trends/history?hours=3"]);
+  requests[1].resolve(new Response("@now|120000\n2000|8.1|32.4"));
+  assert.equal(await current, true);
+  assert.equal(await shared, true);
+  requests[0].resolve(new Response("@now|90000\n1000|2.1|31.4"));
+  assert.equal(await original, false);
+  assert.equal(state.trendHistoryRaw, "2000|8.1|32.4");
+  assert.equal(await refreshTrendHistoryData(), false);
+  assert.equal(requests.length, 2);
+  resetTrendFetch();
+});
+
+test("een uitgeschakelde grafiek neemt geen laat antwoord over", async t => {
+  resetTrendFetch();
+  let sendResponse;
+  t.mock.method(globalThis, "fetch", () => new Promise(resolve => { sendResponse = resolve; }));
+  const pending = refreshTrendHistoryData();
+  state.entities.trendHistoryEnabled = entity(false);
+  await refreshTrendHistoryData();
+  sendResponse(new Response("@now|120000\n2000|8.1|32.4"));
+  assert.equal(await pending, false);
+  assert.equal(state.trendHistoryRaw, "");
+  assert.equal(state.trendHistoryLastFetchAt, 0);
+  resetTrendFetch();
+});
 
 test("diagnosis hydrates the entities needed for current trend values", () => {
   for (const options of [{ forceFast: true }, { includeBulk: true }]) {
