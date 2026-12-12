@@ -443,13 +443,14 @@ function normalizeSystem(raw) {
   const controlMode = normalizeInteger(system.control_mode, 0);
   const rawAction = isKnownSystemAction(system.action) ? system.action : "none";
   const rawRole = String(system.boiler_role || "off");
-  const boilerRole = controlMode === 3 ? "assist" : controlMode === 4 ? "fallback" : rawRole;
+  const cm4Fallback = controlMode === 4 && rawRole !== "boiler_only";
+  const boilerRole = controlMode === 3 ? "assist" : cm4Fallback ? "fallback" : rawRole;
   const previousBoilerRole = String(system.previous_boiler_role || "off");
   const boilerCommandActive = normalizeBoolean(system.boiler_command_active);
   const fallbackBlockReason = normalizeInteger(system.fallback_block_reason, 0);
   const roleAction = rawAction !== "none"
     ? rawAction
-    : controlMode === 3 ? "boiler_assist" : controlMode === 4 ? "boiler_fallback" : "none";
+    : controlMode === 3 ? "boiler_assist" : cm4Fallback ? "boiler_fallback" : "none";
   const action = roleAction === "boiler_fallback" && !boilerCommandActive
     ? "fallback_blocked"
     : roleAction === "boiler_assist" && !boilerCommandActive ? "none" : roleAction;

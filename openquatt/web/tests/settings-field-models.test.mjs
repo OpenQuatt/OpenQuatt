@@ -704,6 +704,7 @@ for (const [key, previous, selected] of [
   ["waterSupplySource", "CIC", "Local"],
   ["localWaterSupplyTempSource", "DS18B20", "PT1000"],
   ["hpOperationMode", "HP1 only", "HP2 only"],
+  ["heatingSourceChoice", "Automatic", "Auxiliary only"],
   ["electricityTariffSource", "Fixed", "Dynamic"],
   ["gasTariffSource", "Dynamic", "Off"],
   ["electricityFixedPlan", "Single rate", "Dual rate NL"],
@@ -836,4 +837,28 @@ test("auxiliary heat source type belongs inside the installed heat source and lo
   assert.match(renderSettingsGroupContent(), /<option value="Electric" selected>Electric \(e-boiler\)<\/option>/);
   state.entities.auxHeatSourcePresent.value = false;
   assert.doesNotMatch(renderSettingsGroupContent(), /data-oq-field="costAuxiliarySource"/);
+});
+
+test("manual heat source choice uses the Installation selector, with separate waiting and ownership states", () => {
+  setLocale("nl");
+  state.entities.heatingSourceChoice = { state: "Auxiliary only", option: ["Automatic", "Auxiliary only", "Lowest cost"] };
+  state.entities.auxHeatSourcePresent = { value: true, state: true };
+  state.entities.controlModeLabel = { state: "CM1 - Circulation" };
+
+  assert.match(renderSettingsGroupContent(), /data-oq-field="heatingSourceChoice"/);
+  assert.match(renderSettingsGroupContent(), /<option value="Auxiliary only" selected>Alleen aanvullend<\/option>/);
+  assert.match(renderSettingsGroupContent(), /<option value="Lowest cost"\s*>Laagste kosten<\/option>/);
+  assert.match(renderSettingsGroupContent(), /Wacht op warmtevraag of veilige overdracht/);
+  const waitingSignature = getSettingsRenderSignature();
+
+  state.entities.controlModeLabel.state = "CM4 - Heating - Boiler only";
+  assert.notEqual(getSettingsRenderSignature(), waitingSignature);
+  assert.match(renderSettingsGroupContent(), /Regelmodus: alleen aanvullend/);
+
+  state.entities.auxHeatSourcePresent = { value: false, state: false };
+  assert.doesNotMatch(renderSettingsGroupContent(), /data-oq-field="heatingSourceChoice"/);
+
+  state.entities.auxHeatSourcePresent = { value: true, state: true };
+  delete state.entities.heatingSourceChoice;
+  assert.doesNotMatch(renderSettingsGroupContent(), /data-oq-field="heatingSourceChoice"/);
 });

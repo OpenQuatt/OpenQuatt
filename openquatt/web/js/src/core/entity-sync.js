@@ -248,6 +248,8 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       "hpGeneration",
       "hpOperationMode",
       "hpOperationStopStatus",
+      "heatingSourceChoice",
+      "controlModeLabel",
       "electricalCurrentLimit",
       ...ODU_GENERATION_KEYS,
       ...ODU_FIRMWARE_KEYS,

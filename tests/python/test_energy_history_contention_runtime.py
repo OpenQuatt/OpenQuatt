@@ -20,7 +20,7 @@ class EnergyHistoryContentionRuntimeTest(unittest.TestCase):
         methods = (
             "loop", "on_shutdown", "force_flush", "refresh_hourly_retention", "service_pending_history_",
             "process_pending_history_locked_", "flush_current_day_locked_", "setup_daily_counters_",
-            "observe_daily_date_", "capture_day_totals", "set_cost_rates", "set_dynamic_cost_rates", "apply_sample_locked_",
+            "observe_daily_date_", "capture_day_totals", "set_cost_rates", "set_dynamic_cost_rates", "current_heating_rates", "apply_sample_locked_",
             "clear_history", "clear_hour_records_", "pack_values_", "record_has_values_", "encode_kwh_", "delta_values_",
             "hour_day_record_crc_", "hour_day_recovery_crc_", "recovered_hour_mask_", "read_hour_day_record_",
             "hour_day_record_valid_", "write_hour_day_import_record_locked_", "snapshot_hour_day_values_",
@@ -44,7 +44,7 @@ class EnergyHistoryContentionRuntimeTest(unittest.TestCase):
                 # persistence scenarios call the actual slot writer through it.
                 declarations[-1] = declarations[-1].replace(name, "write_hour_slot")
                 implementation = implementation.replace("::" + name, "::write_hour_slot", 1)
-            if name == "capture_day_totals":
+            if name in ("capture_day_totals", "current_heating_rates"):
                 implementation = "#define USE_OPENQUATT_WEATHER\n" + implementation + "\n#undef USE_OPENQUATT_WEATHER"
             definitions.append(implementation)
         start = source.index("static std::string trim_copy(")

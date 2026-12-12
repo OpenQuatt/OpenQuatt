@@ -147,6 +147,8 @@ struct FallbackEvaluationInputs {
   bool frost_active = false;
   bool commissioning_active = false;
   bool override_active = false;
+  bool boiler_only_selected = false;
+  bool boiler_only_outputs_safe = false;
 };
 
 struct FallbackEvaluation {
@@ -186,6 +188,16 @@ inline FallbackEvaluation evaluate_fallback(const FallbackEvaluationInputs& inpu
   fallback_inputs.frost_active = inputs.frost_active;
   fallback_inputs.commissioning_active = inputs.commissioning_active;
   fallback_inputs.override_active = inputs.override_active;
+  if (inputs.boiler_only_selected) {
+    fallback_inputs.boiler_only_selected = true;
+    fallback_inputs.fallback_enabled = true;
+    fallback_inputs.hp_output_state_safe = inputs.boiler_only_outputs_safe;
+    evaluation.decision = oq_hp_fallback::decide_cm4(fallback_inputs);
+    // Fault fallback and its degraded link-loss route cannot grant this request.
+    evaluation.no_hp_available_confirmed = false;
+    evaluation.fallback_requested = false;
+    return evaluation;
+  }
   evaluation.decision = oq_hp_fallback::decide_cm4(fallback_inputs);
 
   if (evaluation.fallback_requested && inputs.current_mode == 3) {

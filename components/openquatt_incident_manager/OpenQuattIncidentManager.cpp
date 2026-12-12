@@ -349,13 +349,16 @@ const char* boiler_role_name(uint8_t role) {
       return "fallback";
     case 3:
       return "commissioning";
+    case 4:
+      return "boiler_only";
     default:
       return "off";
   }
 }
 
 const char* system_action_name(uint8_t control_mode, bool fallback_requested, bool fallback_active,
-                               uint8_t block_reason, bool boiler_command_active) {
+                               uint8_t block_reason, bool boiler_command_active, uint8_t boiler_role) {
+  if (control_mode == 4U && boiler_role == 4U) return "none";
   if ((fallback_active || control_mode == 4U) && boiler_command_active) {
     return "boiler_fallback";
   }
@@ -2177,9 +2180,9 @@ void OpenQuattIncidentManager::write_snapshot(httpd_req_t* req) const {
             write_json_string(req, this->action_csrf_token_.data()) &&
             write_raw(req, R"(,"system":{"control_mode":)") && write_uint(req, snapshot.control_mode) &&
             write_raw(req, R"(,"action":)") &&
-            write_json_string(
-                req, system_action_name(snapshot.control_mode, snapshot.fallback_requested, snapshot.fallback_active,
-                                        snapshot.fallback_block_reason, snapshot.boiler_command_active)) &&
+            write_json_string(req, system_action_name(snapshot.control_mode, snapshot.fallback_requested,
+                                                      snapshot.fallback_active, snapshot.fallback_block_reason,
+                                                      snapshot.boiler_command_active, snapshot.boiler_role)) &&
             write_raw(req, R"(,"boiler_role":)") && write_json_string(req, boiler_role_name(snapshot.boiler_role)) &&
             write_raw(req, R"(,"previous_boiler_role":)") &&
             write_json_string(req, boiler_role_name(snapshot.previous_boiler_role)) &&

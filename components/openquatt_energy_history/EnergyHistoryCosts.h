@@ -89,6 +89,21 @@ struct TariffSchedule {
   size_t count{};
 };
 
+// Instantaneous purchase price for control. Unlike tariff_span, this never
+// averages back into an earlier booking window.
+inline int32_t tariff_at(const TariffSchedule& schedule, uint32_t epoch) {
+  size_t first = 0;
+  for (size_t last = schedule.count; first < last;) {
+    const size_t middle = first + (last - first) / 2U;
+    if (schedule.periods[middle].ends_at <= epoch)
+      first = middle + 1U;
+    else
+      last = middle;
+  }
+  return first < schedule.count && schedule.periods[first].starts_at <= epoch ? schedule.periods[first].price
+                                                                              : NO_PRICE;
+}
+
 // A newly available tariff must cover a full sample before it can price
 // consumption. Once settled, a millis() wrap must not close the window again.
 struct TariffWarmup {
@@ -380,6 +395,8 @@ class Meter {
   DayCosts day{};
   uint32_t date{};
   bool configured() const { return electricity_ != NO_PRICE || gas_ != NO_PRICE; }
+  int32_t fixed_gas_rate() const { return gas_; }
+  bool has_gas_boiler() const { return source_ == Auxiliary::GAS; }
 
   void configure(uint32_t now, int32_t electricity, int32_t gas, Auxiliary source) {
     this->electricity_ = electricity;

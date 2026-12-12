@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <initializer_list>
 
 #include "../../openquatt/includes/control/oq_control_mode_log_logic.h"
 #include "../../openquatt/includes/control/oq_hp_supervisory_logic.h"
@@ -496,6 +497,44 @@ void test_control_mode_log_classification() {
   assert(decision.to_state == 40);
 }
 
+void test_boiler_only_selection() {
+  using oq_hp_fallback::FallbackBlockReason;
+  using oq_hp_supervisory::evaluate_fallback;
+  oq_hp_supervisory::FallbackEvaluationInputs in;
+  in.heating_demand = true;
+  in.boiler_only_selected = true;
+  in.boiler_only_outputs_safe = true;
+  in.available_hp_count = 2;
+  in.raw_availability_complete = true;
+  in.flow_valid = in.flow_sufficient = in.supply_temperature_valid = in.boiler_guards_clear = true;
+  auto selected = evaluate_fallback(in);
+  assert(selected.decision.cm4_allowed && !selected.fallback_requested && !selected.cm3_handover_wait);
+
+  // The degraded link-loss condition is only allowed in fault fallback.
+  in.all_hp_outputs_safe = true;
+  in.boiler_only_outputs_safe = false;
+  in.current_mode = 3;
+  selected = evaluate_fallback(in);
+  assert(selected.decision.block_reason == FallbackBlockReason::HP_OUTPUT_STATE_UNSAFE);
+  assert(!selected.cm3_handover_wait);
+  in.boiler_only_outputs_safe = true;
+
+  for (auto gate : {&decltype(in)::flow_valid, &decltype(in)::flow_sufficient, &decltype(in)::supply_temperature_valid,
+                    &decltype(in)::boiler_guards_clear, &decltype(in)::heating_demand}) {
+    in.*gate = false;
+    assert(!evaluate_fallback(in).decision.cm4_allowed);
+    in.*gate = true;
+  }
+  for (auto owner : {&decltype(in)::cooling_active, &decltype(in)::commissioning_active, &decltype(in)::override_active,
+                     &decltype(in)::frost_active}) {
+    in.*owner = true;
+    assert(!evaluate_fallback(in).decision.cm4_allowed);
+    in.*owner = false;
+  }
+  in.boiler_only_selected = false;
+  assert(!evaluate_fallback(in).decision.cm4_allowed);
+}
+
 }  // namespace
 
 int main() {
@@ -550,6 +589,7 @@ int main() {
 
   test_fallback_evaluation_and_recovering_handover();
   test_post_dhw_odu_failure_keeps_the_compressor_stopped_and_releases_safe_boiler_fallback();
+  test_boiler_only_selection();
   test_degraded_link_loss_cm4_evaluation();
   test_heating_mode_decisions();
   test_control_mode_log_classification();

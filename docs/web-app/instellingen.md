@@ -49,6 +49,12 @@ Bij `Elektrische ingangsgrens` stel je met `Maximale gezamenlijke netstroom` de 
 
 #### Aanvullende warmtebron
 
+Bij een aangesloten bron kun je onder **Warmtebron voor verwarming** kiezen tussen **Automatisch**, **Alleen aanvullend** en **Laagste kosten**. Automatisch laat de normale regeling beslissen. Alleen aanvullend gebruikt bij warmtevraag de ketel of e-cv, onafhankelijk van het tarief. OpenQuatt wacht op bevestigde stilstand van alle buitenunits; lopende ontdooiing en beveiligingen behouden voorrang. Voor R1 is een actuele aanvoermeting na de aanvullende bron nodig; OpenTherm moet de ketel kunnen bereiken. Power House gebruikt de warmtevraag, flow en een actuele temperatuur vóór de aanvullende bron om het waterdoel te bepalen; de ingestelde temperatuurlimiet is geen streefwaarde.
+
+**Laagste kosten** (Power House en Stooklijn): kiest tussen de warmtepompen en een aangesloten gasbron, met de huidige all-in tarieven uit **Tarieven en kosten**. De vergelijking gebruikt geschatte kosten per kWh nuttige warmte. Een klein verschil houdt de gekozen bron vast; zonder geldig tarief, een bruikbare warmtepompschatting of een beschikbare gasbron geldt de normale regeling. Een elektrische hulpbron wordt niet automatisch gekozen. Warmtevraag, bestaande minimale looptijden en beveiligingen blijven leidend. Eerder geboekte kosten veranderen niet.
+
+De keuze blijft opgeslagen na herstart, maar zonder verse metingen wordt er niet overgenomen. Bij **Alleen aanvullend** start de warmtepomp niet alsnog voor verwarming als de aanvullende bron niet beschikbaar is. Kies **Automatisch** om de warmtepomp weer vrij te geven. Koelen en vorstbeveiliging veranderen niet.
+
 Bij `Aanvullende warmtebron` leg je eerst vast of OpenQuatt een warmtebron fysiek kan aansturen. Daarna kies je afzonderlijk voor `Hybride verwarmen bij vermogenstekort` en `Overnemen wanneer de warmtepomp niet beschikbaar is`. Overname staat standaard uit. OpenQuatt schakelt pas over nadat de warmtepompen veilig zijn gestopt en flow, aanvoertemperatuur en aansturing geldig zijn. Een korte communicatiedip telt niet als uitval.
 
 Tijdens Quick Start kan een gedetecteerde OpenTherm-ketel automatisch als **OpenTherm (OTB)** worden ingesteld. Na afronden blijft een onverwachte OpenTherm-ketel geblokkeerd totdat je de aansluiting corrigeert. Controleer daarom de getoonde aansluiting voordat je afrondt.

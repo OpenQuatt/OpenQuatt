@@ -2217,6 +2217,11 @@
     setEntity("sensor", "Controlled warmup elapsed", { value: 0, uom: "s" });
     setEntity("text_sensor", "Power House run extension status", { value: "inactive", state: "inactive" });
     setEntity("switch", "Boiler assist enabled", { value: true, state: true });
+    setEntity("select", "Heating source choice", {
+      value: "Automatic",
+      state: "Automatic",
+      option: ["Automatic", "Auxiliary only", "Lowest cost"],
+    });
     setEntity("switch", "Boiler support during defrost", { value: false, state: false });
     setEntity("switch", "Boiler fallback on heat-pump fault", { value: false, state: false });
     setEntity("select", "Boiler connection", {
@@ -4415,6 +4420,7 @@
       setEntity("binary_sensor", "Performance model validation choice configured", { value: true, state: true });
     }
     if (name === "Auxiliary heat source connected" && !enabled) {
+      setEntity("select", "Heating source choice", { value: "Automatic", state: "Automatic" });
       setSwitch("Boiler support during defrost", false);
     }
     if (name === "Boiler assist enabled" && !enabled) {

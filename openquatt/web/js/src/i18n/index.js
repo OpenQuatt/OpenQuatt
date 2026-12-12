@@ -274,6 +274,8 @@ const FIRMWARE_EXACT_KEYS = {
   "OpenTherm boiler detected while R1 is selected": "firmwareStatus.boilerConnectionMismatch",
   "OpenTherm connection not verified": "firmwareStatus.boilerOpenThermUnverified",
   "OpenTherm link lost after verified connection": "firmwareStatus.boilerOpenThermLost",
+  "boiler-only heating not permitted": "firmwareStatus.boilerOnlyNotPermitted",
+  "domestic hot water has priority": "firmwareStatus.boilerDomesticHotWater",
   "boiler fallback disabled": "firmwareStatus.boilerFallbackDisabled",
   "flow unavailable": "firmwareStatus.boilerFlowUnavailable",
   "flow too low": "firmwareStatus.boilerFlowLow",

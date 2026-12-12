@@ -204,6 +204,64 @@ void test_power_house_without_flow_keeps_r1_power_but_no_ot_target() {
   assert(isnan(command.target_temperature_c));
 }
 
+void test_boiler_only_selection() {
+  auto in = base_inputs();
+  in.boiler_only_active = true;
+  in.control_mode = 1;
+  assert(oq_boiler_dispatch::dispatch(in).source == oq_boiler::COMMAND_SOURCE_NONE);
+
+  in.control_mode = 4;
+  in.strategy = 2;
+  in.strategy_output_valid = true;
+  in.strategy_output_source = 2;
+  in.strategy_updated_ms = in.now_ms;
+  in.strategy_supply_target_c = 42.0f;
+  auto command = oq_boiler_dispatch::dispatch(in);
+  assert(command.valid && command.heat_request);
+  assert(command.source == oq_boiler::COMMAND_SOURCE_BOILER_ONLY);
+  assert(command.target_temperature_c == 42.0f);
+  in.maximum_water_temperature_c = 40.0f;
+  assert(oq_boiler_dispatch::dispatch(in).target_temperature_c == 40.0f);
+
+  in.strategy = in.strategy_output_source = 3;
+  in.strategy_output_valid = false;  // HP dispatch readiness is not house demand.
+  in.strategy_requested_power_w = 2500.0f;
+  in.flow_lph = 1200.0f;
+  in.boiler_inlet_c = 30.0f;
+  const auto normal = oq_boiler_dispatch::dispatch(in);
+  assert(normal.valid && normal.target_temperature_c > 31.7f && normal.target_temperature_c < 31.9f);
+  assert(normal.target_temperature_c < oq_boiler_dispatch::supply_hold_target_ceiling(in.maximum_water_temperature_c));
+  in.maximum_water_temperature_c = 34.0f;
+  const auto bounded = oq_boiler_dispatch::dispatch(in);
+  assert(bounded.valid && fabsf(bounded.target_temperature_c - 31.0f) < 0.001f);
+  in.maximum_water_temperature_c = 33.0f;
+  assert(!oq_boiler_dispatch::dispatch(in).valid);  // Do not heat if inlet has already reached the ceiling.
+  in.maximum_water_temperature_c = 60.0f;
+  in.boiler_inlet_c = NAN;
+  assert(!oq_boiler_dispatch::dispatch(in).valid);  // Missing/stale inlet fails closed.
+  in.boiler_inlet_c = 30.0f;
+  in.flow_lph = 100.0f;
+  assert(!oq_boiler_dispatch::dispatch(in).valid);
+  in.flow_lph = 1200.0f;
+  in.heat_request = false;
+  assert(!oq_boiler_dispatch::dispatch(in).heat_request);
+  in.heat_request = true;
+  in.strategy_requested_power_w = NAN;
+  assert(!oq_boiler_dispatch::dispatch(in).valid);
+  in.strategy_requested_power_w = 2500.0f;
+  in.strategy_updated_ms = in.now_ms - 1000;
+  assert(!oq_boiler::command_is_fresh(oq_boiler_dispatch::dispatch(in), in.now_ms, 999));
+  in.strategy = 2;
+  assert(!oq_boiler_dispatch::dispatch(in).valid);
+  in.strategy_output_source = 2;
+
+  in.strategy_output_valid = false;
+  assert(!oq_boiler_dispatch::dispatch(in).valid);
+  in.boiler_only_active = false;
+  command = oq_boiler_dispatch::dispatch(in);
+  assert(command.valid && command.source == oq_boiler::COMMAND_SOURCE_FALLBACK);
+}
+
 }  // namespace
 
 int main() {
@@ -215,6 +273,7 @@ int main() {
   test_power_house_uses_strategy_timestamp_and_hydraulic_target();
   test_power_house_rejects_stale_or_wrong_strategy_output();
   test_heating_curve_forwards_request_and_target();
+  test_boiler_only_selection();
   test_fallback_and_commissioning_keep_authorization_provenance();
   test_power_house_without_flow_keeps_r1_power_but_no_ot_target();
   return 0;

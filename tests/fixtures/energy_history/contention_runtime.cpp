@@ -1,6 +1,7 @@
 #include <ctime>
 #include <sys/time.h>
 #include "FixedElectricityTariff.h"
+#include "EconomicHeat.h"
 
 #include <array>
 #include <bitset>
@@ -252,13 +253,21 @@ class OpenQuattEnergyHistory {
   static constexpr size_t DATE_BITMAP_BYTES = ((MAX_DATE_YEAR - MIN_DATE_YEAR + 1) * 12 * 31 + 7) / 8;
 
   // COMPONENT_RECORDS
+  struct HeatingRates {
+    int32_t electricity{costs::NO_PRICE};
+    int32_t gas{costs::NO_PRICE};
+  };
   // COMPONENT_DECLARATIONS
 
   struct Forecast {
-    costs::TariffPeriod period{};
+    costs::TariffPeriod period{}, gas_period{};
+    bool dynamic_enabled_without_forecast{};
     bool electricity_enabled{true}, gas_enabled{true};
     int32_t electricity_fee{costs::NO_PRICE}, gas_fee{costs::NO_PRICE};
-    bool active() const { return period.ends_at != 0 && (electricity_enabled || gas_enabled); }
+    bool active() const {
+      return (period.ends_at != 0 || gas_period.ends_at != 0 || dynamic_enabled_without_forecast) &&
+             (electricity_enabled || gas_enabled);
+    }
     bool config_changed(bool electricity, bool gas, int32_t new_electricity_fee, int32_t new_gas_fee) const {
       return electricity != electricity_enabled || gas != gas_enabled || new_electricity_fee != electricity_fee ||
              new_gas_fee != gas_fee;
@@ -272,7 +281,8 @@ class OpenQuattEnergyHistory {
     const costs::TariffSchedule* schedule(costs::energyzero::Carrier carrier, uint32_t,
                                           costs::TariffSchedule& out) const {
       if (carrier == costs::energyzero::Carrier::ELECTRICITY ? !electricity_enabled : !gas_enabled) return nullptr;
-      out = {&period, 1};
+      const auto* selected = carrier == costs::energyzero::Carrier::GAS && gas_period.ends_at ? &gas_period : &period;
+      out = selected->ends_at == 0 ? costs::TariffSchedule{} : costs::TariffSchedule{selected, 1};
       return &out;
     }
   };
@@ -1092,6 +1102,45 @@ int main() {
     h.capture(14, 0, 0.020f);
     assert(h.current_costs_.electricity_pico == 2000000000LL && h.current_costs_.unpriced_electricity == 10000);
     assert(h.hour(day, 0).booking.flags & costs::ELECTRICITY_GAP);
+  }
+  // The actual production quote accessor is read-only and uses the current
+  // quarter alongside the gas day. Empty selected Dynamic is not Fixed.
+  {
+    setenv("TZ", "UTC", 1);
+    tzset();
+    OpenQuattEnergyHistory h;
+    constexpr uint32_t day_start = 1794614400U, boundary = day_start + 7 * 3600U;
+    using Auxiliary = costs::Auxiliary;
+    using Plan = costs::FixedElectricityPlan;
+    h.clock.sample = Clock::Time::from_epoch_local(boundary - 1);
+    h.set_cost_rates(0.30, 1.20, Auxiliary::GAS, Plan::DUAL_DAILY, 0.20, 23, 7, true);
+    assert(h.current_heating_rates().electricity == 200000 && h.current_heating_rates().gas == 1200000);
+    h.clock.sample = Clock::Time::from_epoch_local(boundary);
+    assert(h.current_heating_rates().electricity == 300000);
+
+    auto& forecast = h.state.dynamic_tariffs;
+    forecast.configure(true, true, 0, 0);
+    forecast.dynamic_enabled_without_forecast = true;
+    forecast.period = {boundary, boundary + 900, -20000};
+    forecast.gas_period = {day_start, day_start + 86400, 1750000};
+    const auto now = h.current_heating_rates();
+    assert(now.electricity == -20000 && now.gas == 1750000);
+    assert(!oq_economic_heat::prefer_gas(true, now.electricity, now.gas, 3.0f));
+    h.clock.sample = Clock::Time::from_epoch_local(boundary + 900);
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE && h.current_heating_rates().gas == 1750000);
+    forecast.period = {};
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE);
+    forecast.configure(false, true, 0, 0);
+    assert(h.current_heating_rates().electricity == 300000 && h.current_heating_rates().gas == 1750000);
+    assert(h.current_costs_.electricity_pico == 0 && h.current_costs_.gas_pico == 0);
+
+    h.set_cost_rates(0.30, 1.20, Auxiliary::ELECTRIC, Plan::SINGLE, 0.20, 23, 7, true);
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE &&
+           h.current_heating_rates().gas == costs::NO_PRICE);
+    forecast.configure(false, false, 0, 0);
+    h.set_cost_rates(0.30, 1.20, Auxiliary::GAS, Plan::SINGLE, 0.20, 23, 7, true);
+    h.clock.sample = {};
+    assert(h.current_heating_rates().electricity == 300000 && h.current_heating_rates().gas == 1200000);
   }
   // A fixed dual electricity plan remains active alongside dynamic gas.
   {
