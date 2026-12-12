@@ -1,4 +1,6 @@
-# HCQ lab firmware for measurement archive tests.
+# ==============================================================================
+# OpenQuatt - HIL TEST ONLY: Q Duo measurement archive candidate
+# ==============================================================================
 substitutions:
   oq_archive_hil_profile: "archive-candidate"
   oq_include_measurement_archive: "true"
