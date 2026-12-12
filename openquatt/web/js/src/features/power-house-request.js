@@ -53,6 +53,11 @@ export function renderPowerHouseRequestModal() {
   const effectiveRequestW = Number.isFinite(requestW) ? requestW : strategyRequestW;
   const correctionW = Number.isFinite(effectiveRequestW) && Number.isFinite(houseW) ? effectiveRequestW - houseW : Number.NaN;
 
+  const modelledBaseW = getEntityNumericValue("phouseModelledBase");
+  const selectedFeedforwardW = getEntityNumericValue("phouseSelectedFeedforward");
+  const roomFeedbackW = getEntityNumericValue("phouseRoomFeedback");
+  const adaptiveW = getEntityNumericValue("phouseAdaptive");
+
   const comfortMemory = getEntityNumericValue("phComfortMemory");
   const effectiveTarget = Number.isFinite(setpoint) && Number.isFinite(comfortMemory) ? setpoint + comfortMemory : Number.NaN;
   const roomError = Number.isFinite(effectiveTarget) && Number.isFinite(room) ? effectiveTarget - room : Number.NaN;
@@ -84,6 +89,7 @@ export function renderPowerHouseRequestModal() {
   const hasMemory = hasEntity("phComfortMemory");
   const hasWarmup = hasEntity("warmupActive") || hasEntity("warmupBoost") || hasEntity("warmupEffectiveTarget");
   const hasTuning = hasEntity("phKp") || hasEntity("phMemoryMaxC") || hasEntity("phComfortBelow") || hasEntity("phComfortAbove");
+  const hasContributions = hasEntity("phouseModelledBase") || hasEntity("phouseSelectedFeedforward") || hasEntity("phouseRoomFeedback") || hasEntity("phouseAdaptive");
 
   const summaryRows = [
     row(t("overview.phRequestHouseNeed"), formatNumericState(houseW, 0, "W"), t("overview.phRequestHouseNeedNote")),
@@ -124,6 +130,13 @@ export function renderPowerHouseRequestModal() {
     row(t("overview.phRequestWarmupBoost"), formatNumericState(warmupBoost, 2, "°C"), t("overview.phRequestWarmupBoostNote")),
   ].join("");
 
+  const contributionRows = [
+    row(t("overview.phRequestModelledBase"), formatNumericState(modelledBaseW, 0, "W"), t("overview.phRequestModelledBaseNote")),
+    row(t("overview.phRequestSelectedFeedforward"), formatNumericState(selectedFeedforwardW, 0, "W"), t("overview.phRequestSelectedFeedforwardNote")),
+    row(t("overview.phRequestRoomFeedbackPower"), formatSignedWatts(roomFeedbackW), t("overview.phRequestRoomFeedbackPowerNote"), Number.isFinite(roomFeedbackW) && Math.abs(roomFeedbackW) >= 1 ? (roomFeedbackW > 0 ? "warm" : "cool") : ""),
+    row(t("overview.phRequestAdaptivePower"), formatSignedWatts(adaptiveW), t("overview.phRequestAdaptivePowerNote")),
+  ].join("");
+
   const contextRows = [
     row(t("overview.tempOutside"), formatTemp(outside), t("overview.phRequestOutsideNote")),
   ].join("");
@@ -136,7 +149,10 @@ export function renderPowerHouseRequestModal() {
     copy: t("overview.phRequestDetailCopy"),
     closeAction: "close-system-modal",
     closeLabel: t("overview.phRequestDetailClose"),
-    className: "oq-helper-modal--wide",
+    className: "oq-helper-modal--wide oq-helper-modal--scrollable oq-phreq-modal",
+    actions: `
+      <button class="oq-helper-button oq-helper-button--secondary" type="button" data-oq-action="close-system-modal">${escapeHtml(t("overview.phRequestDetailClose"))}</button>
+    `,
     bodyMarkup: `
       <div class="oq-phreq">
         <div class="oq-phreq-equation" aria-label="${escapeHtml(t("overview.phRequestEquationAria"))}">
@@ -159,6 +175,7 @@ export function renderPowerHouseRequestModal() {
         ${section(t("overview.phRequestSummaryTitle"), t("overview.phRequestSummaryCopy"), summaryRows)}
         ${section(t("overview.phRequestRoomTitle"), t("overview.phRequestRoomCopy"), roomRowsFixed)}
         ${hasTuning ? section(t("overview.phRequestTuningTitle"), t("overview.phRequestTuningCopy"), tuningRows) : ""}
+        ${hasContributions ? section(t("overview.phRequestContributionsTitle"), t("overview.phRequestContributionsCopy"), contributionRows) : ""}
         ${hasWarmup ? section(t("overview.phRequestWarmupTitle"), t("overview.phRequestWarmupCopy"), warmupRows) : ""}
         ${section(t("overview.phRequestContextTitle"), "", contextRows)}
 

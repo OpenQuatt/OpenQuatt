@@ -23,6 +23,10 @@ function setupPowerHouse() {
     phComfortBelow: { value: 0.2, state: "0.2", uom: "°C" },
     phComfortAbove: { value: 0.1, state: "0.1", uom: "°C" },
     phIntegratorPower: { value: 375, state: "375", uom: "W" },
+    phouseModelledBase: { value: 2400, state: "2400", uom: "W" },
+    phouseSelectedFeedforward: { value: 2400, state: "2400", uom: "W" },
+    phouseRoomFeedback: { value: 685, state: "685", uom: "W" },
+    phouseAdaptive: { value: 0, state: "0", uom: "W" },
     warmupActive: { value: "ON", state: "ON" },
     warmupBoost: { value: 0.5, state: "0.5", uom: "°C" },
     warmupIntermediateTarget: { value: 19.5, state: "19.5", uom: "°C" },
@@ -56,6 +60,11 @@ test("Power House detailuitleg toont opbouw inclusief integrerende bijsturing en
     assert.match(html, /Integrerende bijsturing/);
     assert.match(html, /Opgebouwd integrerend bijregelen/);
     assert.match(html, /Temperatuurreactie/);
+    assert.match(html, /Vermogensbijdragen/);
+    assert.match(html, /Gemodelleerde huisbasis/);
+    assert.match(html, /Gekozen basisvermogen/);
+    assert.match(html, /Kamercorrectie \(vermogen\)/);
+    assert.match(html, /Adaptieve bijsturing/);
     assert.match(html, /Geleidelijk opwarmen/);
     assert.match(html, /Warmup-extra vermogen/);
     assert.match(html, /2500 W/);
@@ -76,6 +85,11 @@ test("Power House detailuitleg wisselt mee naar Engels", () => {
     assert.match(html, /How this requested power was calculated/);
     assert.match(html, /Integrating adjustment power/);
     assert.match(html, /Accumulated integrating adjustment/);
+    assert.match(html, /Power contributions/);
+    assert.match(html, /Modelled house base/);
+    assert.match(html, /Selected feedforward/);
+    assert.match(html, /Room correction \(power\)/);
+    assert.match(html, /Adaptive adjustment/);
     assert.match(html, /Gradual warmup/);
   } finally {
     setLocale("nl");

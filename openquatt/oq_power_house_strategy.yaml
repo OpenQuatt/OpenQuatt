@@ -27,6 +27,24 @@ globals:
     restore_value: false
     initial_value: '0.0'
 
+  # Power House demand contributions for detailed diagnostics
+  - id: oq_phouse_modelled_base_w
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: oq_phouse_selected_feedforward_w
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: oq_phouse_room_feedback_w
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: oq_phouse_adaptive_w
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+
   - id: oq_ph_request_last_loop_ms
     type: uint32_t
     restore_value: false
@@ -449,6 +467,55 @@ sensor:
     update_interval: ${oq_diagnostic_update_interval_s}s
     lambda: |-
       return id(oq_phouse_req_w);
+
+  # Power House demand contributions for detailed diagnostics
+  - platform: template
+    id: oq_phouse_modelled_base_w_sensor
+    name: "Power House – modelled base"
+    icon: mdi:home
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return id(oq_phouse_modelled_base_w);
+
+  - platform: template
+    id: oq_phouse_selected_feedforward_w_sensor
+    name: "Power House – selected feedforward"
+    icon: mdi:home-lightning-bolt
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return id(oq_phouse_selected_feedforward_w);
+
+  - platform: template
+    id: oq_phouse_room_feedback_w_sensor
+    name: "Power House – room feedback"
+    icon: mdi:thermostat
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return id(oq_phouse_room_feedback_w);
+
+  - platform: template
+    id: oq_phouse_adaptive_w_sensor
+    name: "Power House – adaptive"
+    icon: mdi:cog
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return id(oq_phouse_adaptive_w);
 
   - platform: template
     id: oq_phouse_comfort_memory_c_sensor
