@@ -9,7 +9,7 @@ import { attachHeatingStopSnapshots, getHeatingStopCopy, getHeatingStopReasonMet
 import { getEntityNumericValue, getEntityStateText, hasEntity, isAuxHeatSourcePresent, isEntityActive } from "../core/app-shared.js";
 import { renderOqIcon } from "../core/config.js";
 import { parseLooseNumber } from "../core/entity-store.js";
-import { getCoolingStartBlockModel } from "../settings/cooling.js";
+import { formatCoolingBlockReason, getCoolingStartBlockModel } from "../settings/cooling.js";
 import { escapeHtml } from "../core/html.js";
 import { getRenderSignature } from "../core/render-signatures.js";
 import { state } from "../core/state.js";
@@ -118,38 +118,6 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
       "oil_return_recovery",
       "level1_hold",
     ].includes(normalizeControlWorkingCoolingReason(reasonCode));
-  }
-
-  function getControlReplayModeModel(heatPumpPanels) {
-    const coolingRequest = isEntityActive("coolingRequestActive");
-    const limiterReason = getEntityStateText("coolingLimiterReasonCode", "");
-    const normalizedLimiterReason = normalizeControlWorkingCoolingReason(limiterReason);
-    const coolingLimitedByLimiter = coolingRequest
-      && normalizedLimiterReason
-      && !isControlWorkingCoolingReasonInactive(normalizedLimiterReason);
-    const coolingBlocked = coolingRequest && hasEntity("coolingPermitted") && !isEntityActive("coolingPermitted");
-    const coolingProtection = coolingBlocked || (coolingLimitedByLimiter && isControlWorkingCoolingProtectionReason(normalizedLimiterReason));
-    const coolingCapped = coolingLimitedByLimiter && !coolingProtection;
-    const coolingMode = isCoolingOverviewActive() || coolingRequest;
-    const hpRunningCount = heatPumpPanels.filter(isControlReplayHpRunning).length;
-    const hp2Available = heatPumpPanels.some((panel) => panel.title === "HP2");
-    const defrostActive = heatPumpPanels.some((panel) => isEntityActive(panel.keys.defrost));
-    const boilerActive = hasEntity("boilerActive") && isEntityActive("boilerActive");
-    return {
-      title: t("controlReplay.modeTitle"),
-      copy: t("controlReplay.modeCopy"),
-      hpRunningCount,
-      hp2Available,
-      defrostActive,
-      boilerActive,
-      coolingMode,
-      coolingRequest,
-      coolingBlocked,
-      coolingLimited: coolingProtection || coolingCapped,
-      coolingProtection,
-      coolingCapped,
-      coolingLimiterReason: normalizedLimiterReason || "inactive",
-    };
   }
 
   function normalizeControlReplayModeId(value) {
@@ -556,7 +524,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
     const reasonCode = normalizeControlWorkingCoolingReason(getEntityStateText("coolingLimiterReasonCode", ""));
     return {
       requestActive: isEntityActive("coolingRequestActive"),
-      permitted: hasEntity("coolingPermitted") ? isEntityActive("coolingPermitted") : true,
+      permitted: getControlWorkingBlockingFlag("coolingPermitted") !== false,
       reasonCode: reasonCode || "inactive",
       rawDemand: formatControlReplayNumber("coolingDemandRaw", 0, "", "—"),
       limitedDemand: formatControlReplayNumber("coolingLimitedDemand", 0, "", "—"),
@@ -846,8 +814,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
     if (copyReasons.includes(current.primaryReason) && current.copy) reasons.push(current.copy);
     else if (current.coolingProtection && current.copy) reasons.push(current.copy);
 
-    const cooling = getControlWorkingBlockingNumber("strategyActiveCode") === 1
-      || getControlWorkingBlockingFlag("coolingRequestActive") === true;
+    const cooling = current.cooling?.active;
     if (cooling) {
       const block = getCoolingStartBlockModel();
       if (block.blocked) reasons.push(block.display);
@@ -907,7 +874,6 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
   }
 
   function getControlWorkingCurrent(heatPumpPanels) {
-    const modeModel = getControlReplayModeModel(heatPumpPanels);
     const rawControlModeLabel = getEntityStateText("controlModeLabel", "—");
     const currentModeId = normalizeControlReplayModeId(rawControlModeLabel);
     const currentModeLabel = currentModeId ? currentModeId.toUpperCase() : rawControlModeLabel;
@@ -916,13 +882,24 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
     const hp1Running = isControlReplayHpRunning(hp1Panel);
     const hp2Running = hp2Panel ? isControlReplayHpRunning(hp2Panel) : false;
     const duoActive = hp1Running && hp2Running;
-    const defrostActive = modeModel.defrostActive;
+    const defrostActive = heatPumpPanels.some((panel) => isEntityActive(panel.keys.defrost));
     const coolingContext = getControlWorkingCoolingContext();
-    const coolingProtection = modeModel.coolingProtection;
-    const coolingCapped = modeModel.coolingCapped;
-    const coolingActive = modeModel.coolingMode || modeModel.coolingRequest;
+    const coolingMode = currentModeId ? currentModeId === "cm5" : isCoolingOverviewActive();
+    const coolingEnabled = getControlWorkingBlockingFlag("coolingEnableSelected")
+      ?? getControlWorkingBlockingFlag("manualCoolingEnable")
+      ?? (coolingContext.blockReason !== "Cooling disabled");
+    // Room demand can remain active without cooling being selected, even during heating.
+    coolingContext.requestActive &&= coolingEnabled
+      && (!currentModeId || currentModeId === "cm0" || currentModeId === "cm1" || coolingMode);
+    coolingContext.active = coolingMode || coolingContext.requestActive;
+    const coolingBlocked = coolingContext.requestActive && !coolingContext.permitted;
+    const limiterReason = coolingContext.reasonCode;
+    const coolingLimited = coolingContext.requestActive && !isControlWorkingCoolingReasonInactive(limiterReason);
+    const guardedByLimiter = coolingLimited && isControlWorkingCoolingProtectionReason(limiterReason);
+    const coolingProtection = coolingBlocked || guardedByLimiter;
+    const coolingCapped = coolingLimited && !coolingProtection && limiterReason !== "buffer_stop";
     const stickyActive = hasEntity("stickyActive") && isEntityActive("stickyActive");
-    const boilerActive = modeModel.boilerActive;
+    const boilerActive = isEntityActive("boilerActive");
     const startupInhibit = getControlWorkingActiveStartupInhibit();
     let title = t("controlReplay.curOneHp");
     let copy = hp2Panel ? t("controlReplay.curOneHpCopy") : t("controlReplay.curSingleHpCopy");
@@ -955,26 +932,29 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
         : t("controlReplay.curHeatWaitExpect");
       primaryReason = "startup_inhibit";
       sinceLabel = startupInhibit.remainingLabel || t("controlReplay.curWaitActive");
-    } else if (coolingContext.reasonCode === "buffer_stop") {
+    } else if (coolingLimited && !coolingBlocked && limiterReason === "buffer_stop") {
       title = t("controlReplay.curBufferTitle");
       copy = t("controlReplay.curBufferCopy");
       expectation = t("controlReplay.curBufferExpect");
       primaryReason = "buffer_stop";
       sinceLabel = t("controlReplay.curCoolDemandSince");
     } else if (coolingProtection) {
-      const limiterReason = coolingContext.reasonCode && coolingContext.reasonCode !== "inactive" ? coolingContext.reasonCode : "soft_guard";
-      const waitingForRestart = limiterReason === "restart_wait";
+      const hasBlockReason = coolingBlocked && coolingContext.blockReason !== "Ready";
+      const reason = !hasBlockReason && guardedByLimiter ? limiterReason : "soft_guard";
+      const waitingForRestart = reason === "restart_wait";
       title = waitingForRestart
         ? t("controlReplay.curRestartWaitTitle")
         : coolingContext.permitted ? t("controlReplay.curLimitedTitle") : t("controlReplay.curPausedTitle");
       copy = waitingForRestart
         ? t("controlReplay.curRestartWaitCopy")
-        : t("controlReplay.curCappedCopy", { max: coolingContext.allowedMax });
+        : hasBlockReason
+        ? formatCoolingBlockReason(coolingContext.blockReason)
+        : getControlWorkingReasonMeta(reason).summary;
       expectation = waitingForRestart
         ? t("controlReplay.curRestartExpect")
-        : t("controlReplay.curRampExpect");
+        : t(hasBlockReason ? "controlReplay.curFallbackOffExpect" : "controlReplay.curRampExpect");
       severity = "limited";
-      primaryReason = limiterReason;
+      primaryReason = reason;
       sinceLabel = t("controlReplay.curCoolDemandSince");
     } else if (coolingCapped) {
       const coolingMaxLabel = coolingContext.allowedMax && coolingContext.allowedMax !== "—"
@@ -988,7 +968,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
       expectation = t("controlReplay.curCappedExpect");
       primaryReason = cappedReason;
       sinceLabel = t("controlReplay.curCoolDemandSince");
-    } else if (coolingActive) {
+    } else if (coolingContext.active) {
       title = t("controlReplay.curCoolingTitle");
       copy = t("controlReplay.curCoolingCopy");
       expectation = t("controlReplay.curCoolingExpect");
@@ -3055,7 +3035,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
       : isCoolingGuard
       ? isCoolingRestartWait
         ? t("controlReplay.guardRestartWaitCopy")
-        : t("controlReplay.guardCoolLimitedCopy")
+        : current.cooling.permitted ? t("controlReplay.guardCoolLimitedCopy") : current.copy
       : isCoolingCap
       ? t("controlReplay.guardCoolCappedCopy")
       : isSticky
@@ -3075,7 +3055,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
       ]
       : isCoolingGuard
       ? [
-        [t("controlReplay.pillDewMonitored"), "limited", "droplet"],
+        [t(current.cooling.permitted ? "controlReplay.pillDewMonitored" : "controlReplay.pillCoolDemand"), "limited", "droplet"],
         [t("controlReplay.pillMaxLevel", { value: current.cooling.allowedMax }), "info", "target"],
         [t("controlReplay.pillNowLevel", { value: current.cooling.limitedDemand }), "context", "bar-chart"],
       ]
@@ -3096,7 +3076,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
         [t("controlReplay.pillRestFree"), "normal", "activity"],
         [t("controlReplay.pillFlowMonitored"), "info", "waves"],
       ];
-    const coolingContextActive = current.cooling.requestActive || isCoolingGuard || isCoolingCap || current.strategyLabel === t("overview.strategyCooling");
+    const coolingContextActive = current.cooling.active;
     const sourceCardCount = 1 + Number(Boolean(current.hp2Available)) + Number(Boolean(current.cvAvailable));
     const sourceGridModifier = sourceCardCount === 1 ? " oq-working-source-grid--single" : sourceCardCount === 2 ? " oq-working-source-grid--two" : "";
     const telemetryRows = [
