@@ -841,12 +841,13 @@ test("auxiliary heat source type belongs inside the installed heat source and lo
 
 test("manual heat source choice uses the Installation selector, with separate waiting and ownership states", () => {
   setLocale("nl");
-  state.entities.heatingSourceChoice = { state: "Auxiliary only", option: ["Automatic", "Auxiliary only"] };
+  state.entities.heatingSourceChoice = { state: "Auxiliary only", option: ["Automatic", "Auxiliary only", "Lowest cost"] };
   state.entities.auxHeatSourcePresent = { value: true, state: true };
   state.entities.controlModeLabel = { state: "CM1 - Circulation" };
 
   assert.match(renderSettingsGroupContent(), /data-oq-field="heatingSourceChoice"/);
   assert.match(renderSettingsGroupContent(), /<option value="Auxiliary only" selected>Alleen aanvullend<\/option>/);
+  assert.match(renderSettingsGroupContent(), /<option value="Lowest cost">Laagste kosten<\/option>/);
   assert.match(renderSettingsGroupContent(), /Wacht op warmtevraag of veilige overdracht/);
   const waitingSignature = getSettingsRenderSignature();
 

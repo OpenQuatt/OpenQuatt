@@ -1528,6 +1528,7 @@ class Runtime {
     apply_sticky_pump_policy();
   }
 
+ private:
   template <typename Incident>
   static void update_economic_request_(uint32_t now_ms, uint32_t loop_s, int strategy, bool heat_request,
                                        bool other_mode, const Incident& hp1
@@ -1549,6 +1550,8 @@ class Runtime {
         oq_boiler_only_runtime::domestic_hot_water_active(opentherm) || id(oq_lowflow_fault_active) ||
         id(oq_water_temp_boiler_inhibit_active) || id(oq_system_water_temp_hard_trip_active) ||
         oq_supervisory_safety_runtime::heat_pump_defrost_reported() ||
+        oq_heating_support::request_current(id(oq_heating_external_support_request),
+                                            id(oq_heating_external_support_updated_ms), now_ms) ||
         (strategy == 2 && !id(oq_strategy_output_valid)) || id(oq_strategy_output_source_code) != strategy ||
         now_ms - id(oq_strategy_output_updated_ms) > (loop_s + 30U) * 1000U ||
         id(oq_outside_temp_selected_hold_active) || id(oq_water_supply_temp_selected_hold_active))
@@ -1604,7 +1607,6 @@ class Runtime {
     request = oq_economic_heat::prefer_gas(was_requested, rates.electricity, rates.gas, reference_cop);
   }
 
- private:
   uint8_t heating_gate_reason_{0};
   oq_boiler_defrost_assist::State defrost_assist_state_;
   bool defrost_assist_first_tick_{true};
