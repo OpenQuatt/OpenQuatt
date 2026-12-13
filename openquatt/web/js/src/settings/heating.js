@@ -206,6 +206,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
 
   export function renderFlowTuningFields(className = "oq-settings-grid") {
     const fields = [
+      renderSettingsNumberField("frostStart", t("settingsHeating.frostStartTitle"), t("settingsHeating.frostStartCopy")),
       renderSettingsNumberField("flowKp", t("settingsHeating.flowKpTitle"), t("settingsHeating.flowKpCopy")),
       renderSettingsNumberField("flowKi", t("settingsHeating.flowKiTitle"), t("settingsHeating.flowKiCopy")),
     ].filter(Boolean);
