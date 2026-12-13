@@ -321,8 +321,8 @@ int main() {
       R"("room_setpoint":null,"outside_temp":null,"supply_temp":null,"return_temp":null,"flow_lph":780,)"
       R"("power_el_w":null,"power_th_w":null,"cop":4.26,"boiler_active":false,"silent_active":null,)"
       R"("supply_target":34.6,"power_demand_w":null,"installation":{"topology":"duo","boiler":"opentherm",)"
-      R"("cooling_enabled":false,"strategy":"power_house","connection":"wifi","wifi_rssi_dbm":-61},)"
-      R"("heat_pumps":[{"id":1,"running":true,"compressor_hz":48,"defrost":false,"power_el_w":820,"power_th_w":3550,)"
+      R"("cooling_enabled":false,"strategy":"power_house","connection":"wifi","wifi_rssi_dbm":-61,)"
+      R"("chill_support":null},"chill_help":null,"heat_pumps":[{"id":1,"running":true,"compressor_hz":48,"defrost":false,"power_el_w":820,"power_th_w":3550,)"
       R"("compressor_hz_demand":50,"water_in_temp":30.0,"water_out_temp":35.1,"flow_lph":780,"outside_temp":4.9,)"
       R"("fan_rpm":512,"condenser_pressure_bar":24.57,"evaporator_pressure_bar":7.89,"discharge_temp":70.0,)"
       R"("suction_temp":2.4,"inner_coil_temp":36.2,"evaporator_coil_temp":-1.3,"eev_steps":312,)"
@@ -332,9 +332,114 @@ int main() {
       R"("outside_temp":null,"fan_rpm":null,"condenser_pressure_bar":null,"evaporator_pressure_bar":null,)"
       R"("discharge_temp":null,"suction_temp":null,"inner_coil_temp":null,"evaporator_coil_temp":null,)"
       R"("eev_steps":null,"four_way_valve":null,"crankcase_heater":null,"bottom_plate_heater":null}],)"
-      R"("incidents_active":null},"responses":[)"
+      R"("chills":[],"incidents_active":null},"responses":[)"
       R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000001","status":"error","reason":"unsupported"},)"
       R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000002","status":"error","reason":"history_unavailable"}]})");
+
+  // Chills: protocol names for what the firmware publishes; anything unexpected becomes null.
+  assert(std::string(policy::chill_help_name("alleen chill")) == "chill_only");
+  assert(std::string(policy::chill_help_name("met huis")) == "with_house");
+  assert(std::string(policy::chill_help_name("geen")) == "none");
+  assert(policy::chill_help_name("iets") == nullptr && policy::chill_help_name(nullptr) == nullptr);
+  assert(std::string(policy::chill_mode_name(0.0F)) == "off");
+  assert(std::string(policy::chill_mode_name(1.0F)) == "cooling");
+  assert(std::string(policy::chill_mode_name(2.0F)) == "heating");
+  assert(policy::chill_mode_name(3.0F) == nullptr && policy::chill_mode_name(NAN) == nullptr);
+  assert(std::string(policy::chill_manual_mode_name("uit")) == "off");
+  assert(std::string(policy::chill_manual_mode_name("koelen")) == "cool");
+  assert(std::string(policy::chill_manual_mode_name("verwarmen")) == "heat");
+  assert(std::string(policy::chill_manual_mode_name("auto")) == "auto");
+  assert(policy::chill_manual_mode_name("Auto") == nullptr);
+  assert(std::string(policy::chill_fan_name("hoog")) == "high" && policy::chill_fan_name("max") == nullptr);
+  assert(std::string(policy::chill_link_name("connected")) == "connected");
+  assert(policy::chill_link_name("verbonden") == nullptr && policy::chill_link_name(nullptr) == nullptr);
+  assert(std::string(policy::chill_water_tank_name("full")) == "full" && policy::chill_water_tank_name("") == nullptr);
+  assert(std::string(policy::chill_attention_name(0)) == "none");
+  assert(std::string(policy::chill_attention_name(4)) == "frost_wait");
+  assert(std::string(policy::chill_attention_name(6)) == "unit_protection");
+  assert(std::string(policy::chill_attention_name(7)) == "other");
+  // The label: whole UTF-8 characters only, cut to the room there is.
+  char chill_name[policy::kChillNameMax + 1];
+  policy::copy_chill_name(chill_name, sizeof(chill_name), "Zolder \xc3\xa9\xc3\xa9n");
+  assert(std::string(chill_name) == "Zolder \xc3\xa9\xc3\xa9n");
+  policy::copy_chill_name(chill_name, sizeof(chill_name), "123456789012345678901234567");
+  assert(std::strlen(chill_name) == policy::kChillNameMax);
+  policy::copy_chill_name(chill_name, sizeof(chill_name), "12345678901234567890123\xc3\xa9");
+  assert(std::string(chill_name) == "12345678901234567890123");  // The two-byte é no longer fits.
+  policy::copy_chill_name(chill_name, sizeof(chill_name),
+                          "ab\xff"
+                          "cd");
+  assert(std::string(chill_name) == "ab");
+  policy::copy_chill_name(chill_name, sizeof(chill_name),
+                          "ab\xc3"
+                          "cd");
+  assert(std::string(chill_name) == "ab");
+  // Overlong forms, surrogates and code points above U+10FFFF end the name too.
+  policy::copy_chill_name(chill_name, sizeof(chill_name),
+                          "ab\xed\xa0\x80"
+                          "cd");  // Surrogate U+D800.
+  assert(std::string(chill_name) == "ab");
+  policy::copy_chill_name(chill_name, sizeof(chill_name),
+                          "ab\xe0\x80\xaf"
+                          "cd");  // Overlong "/".
+  assert(std::string(chill_name) == "ab");
+  policy::copy_chill_name(chill_name, sizeof(chill_name),
+                          "ab\xf0\x80\x80\xaf"
+                          "cd");
+  assert(std::string(chill_name) == "ab");
+  policy::copy_chill_name(chill_name, sizeof(chill_name),
+                          "ab\xf4\x90\x80\x80"
+                          "cd");  // Above U+10FFFF.
+  assert(std::string(chill_name) == "ab");
+  policy::copy_chill_name(chill_name, sizeof(chill_name), "\xe2\x82\xac \xf0\x9f\x8f\xa0");  // € and a house.
+  assert(std::string(chill_name) == "\xe2\x82\xac \xf0\x9f\x8f\xa0");
+  policy::copy_chill_name(chill_name, sizeof(chill_name), nullptr);
+  assert(chill_name[0] == '\0');
+
+  policy::StateSnapshot chill_state;
+  chill_state.mode = "heating";
+  chill_state.heat_pump_count = 1;
+  chill_state.chill_support = 1;
+  chill_state.chill_help = policy::chill_help_name("alleen chill");
+  chill_state.chill_count = 2;
+  auto& zolder = chill_state.chills[0];
+  zolder.slot = 1;
+  policy::copy_chill_name(zolder.name, sizeof(zolder.name), "Zolder \"boven\"");
+  zolder.enabled = zolder.commissioned = zolder.running = zolder.flow_ok = 1;
+  zolder.fault = zolder.hookup_reversed = 0;
+  zolder.link = policy::chill_link_name("connected");
+  zolder.mode = policy::chill_mode_name(2.0F);
+  zolder.manual_mode = policy::chill_manual_mode_name("auto");
+  zolder.setpoint = 22.0F;
+  zolder.fan = policy::chill_fan_name("normaal");
+  zolder.room_temp = 16.34F;
+  zolder.humidity = 54.6F;
+  zolder.water_in_temp = 29.04F;
+  zolder.water_out_temp = 24.96F;
+  zolder.attention = policy::chill_attention_name(0);
+  zolder.attention_min = 3;
+  zolder.water_tank = policy::chill_water_tank_name("ok");
+  // A paired unit without a label or any reading yet.
+  chill_state.chills[1].slot = 2;
+  chill_state.chills[1].enabled = 0;
+  chill_state.chills[1].commissioned = 0;
+  chill_state.chills[1].link = policy::chill_link_name("disabled");
+  char chill_data[4096];
+  policy::Buffer chill_json(chill_data, sizeof(chill_data));
+  policy::append_state(chill_json, chill_state, 1765292645);
+  const std::string chill_text(chill_json.c_str());
+  assert(chill_text.find(R"("chill_support":true},"chill_help":"chill_only","heat_pumps":[)") != std::string::npos);
+  assert(chill_text.find(
+             R"("chills":[{"slot":1,"name":"Zolder \"boven\"","enabled":true,"commissioned":true,)"
+             R"("link":"connected","mode":"heating","running":true,"manual_mode":"auto","setpoint":22.0,)"
+             R"("fan":"normal","room_temp":16.3,"humidity":55,"water_in_temp":29.0,"water_out_temp":25.0,)"
+             R"("flow_ok":true,"fault":false,"attention":"none","attention_min":3,"water_tank":"ok",)"
+             R"("hookup_reversed":false},)"
+             R"({"slot":2,"name":null,"enabled":false,"commissioned":false,"link":"disabled","mode":null,)"
+             R"("running":null,"manual_mode":null,"setpoint":null,"fan":null,"room_temp":null,"humidity":null,)"
+             R"("water_in_temp":null,"water_out_temp":null,"flow_ok":null,"fault":null,"attention":null,)"
+             R"("attention_min":null,"water_tank":null,"hookup_reversed":null}],"incidents_active":null})") !=
+         std::string::npos);
 
   char small_data[64];
   policy::Buffer small(small_data, sizeof(small_data));
@@ -628,6 +733,31 @@ int main() {
       pump.flow_lph = pump.fan_rpm = pump.eev_steps = 12345.0F;
       pump.condenser_pressure_bar = pump.evaporator_pressure_bar = 42.35F;
     }
+    // Two Chills (the slots the firmware has), each with a full label of quotes and every field set.
+    busy_state.chill_support = 1;
+    busy_state.chill_help = "with_house";
+    busy_state.chill_count = 2;
+    for (uint8_t index = 0; index < busy_state.chill_count; ++index) {
+      auto& unit = busy_state.chills[index];
+      unit.slot = static_cast<uint8_t>(index + 1);
+      std::memset(unit.name, '"', policy::kChillNameMax);
+      unit.name[policy::kChillNameMax] = '\0';
+      unit.enabled = unit.commissioned = unit.running = unit.flow_ok = unit.fault = unit.hookup_reversed = 1;
+      unit.link = "auth_failed";
+      unit.mode = "cooling";
+      unit.manual_mode = "heat";
+      unit.setpoint = unit.room_temp = unit.water_in_temp = unit.water_out_temp = -12.3F;
+      unit.fan = "normal";
+      unit.humidity = 100.0F;
+      unit.attention = "unit_protection";
+      unit.attention_min = 65535;
+      unit.water_tank = "missing";
+    }
+    // The cloud takes a status of at most 4096 bytes (MAX_PAYLOAD_BYTES), with room to spare.
+    char busy_state_data[4096];
+    policy::Buffer busy_state_json(busy_state_data, sizeof(busy_state_data));
+    policy::append_state(busy_state_json, busy_state, now);
+    assert(busy_state_json.ok() && std::strlen(busy_state_json.c_str()) + 512 < sizeof(busy_state_data));
     policy::IncidentList current{};
     policy::clear_incidents(current);
     static const char* const busy_keys[] = {"unclassified_odu_fault_a", "unclassified_odu_fault_b",

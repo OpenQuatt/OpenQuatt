@@ -6,7 +6,8 @@
 # (/openquatt/cloud/*). Uses its own NVS record and the shared HTTPS slot; it
 # never writes control state. `state` gathers the status for each check-in,
 # with the same sources as the web app, plus the technical details of each
-# outdoor unit and whether a boiler is connected; `history` reads the hours from the
+# outdoor unit, whether a boiler is connected and every paired Chill (read-only:
+# nothing here commands a Chill); `history` reads the hours from the
 # energy history and the power from the trends when the app asks for it;
 # `incidents` lists the current incidents of the incident manager (active, or
 # waiting for a confirmed ODU power cycle; no status incidents) plus the
@@ -117,6 +118,58 @@ openquatt_cloud:
     s.connection = active_connection->has_state() ? policy::connection_name(active_connection->state.c_str()) : nullptr;
     const bool on_wifi = s.connection != nullptr && std::strcmp(s.connection, "wifi") == 0;
     s.wifi_rssi_dbm = on_wifi ? number(id(oq_wifi_signal)) : NAN;
+    // Chills: why the heat pumps run for them, and every slot with a paired controller with what
+    // the web app's Chill card shows. The slot number stays the unit's address for later commands.
+    s.chill_support = id(oq_chill_support_enabled).state ? 1 : 0;
+    text_sensor::TextSensor *chill_help = id(oq_chill_heat_pump_help);
+    s.chill_help = chill_help->has_state() ? policy::chill_help_name(chill_help->state.c_str()) : nullptr;
+    auto text_of = [](text_sensor::TextSensor *source) -> const char * {
+      return source->has_state() ? source->state.c_str() : nullptr;
+    };
+    auto chill = [&](uint8_t slot, text::Text *peer, text::Text *label, switch_::Switch *enabled,
+                     switch_::Switch *commissioned, text_sensor::TextSensor *link, sensor::Sensor *command_mode,
+                     binary_sensor::BinarySensor *running, select::Select *manual_mode, number::Number *setpoint,
+                     select::Select *fan, sensor::Sensor *room, sensor::Sensor *humidity, sensor::Sensor *water_in,
+                     sensor::Sensor *water_out, binary_sensor::BinarySensor *flow, binary_sensor::BinarySensor *fault,
+                     text_sensor::TextSensor *water_tank, binary_sensor::BinarySensor *hookup_reversed) {
+      if (peer->state.empty() || s.chill_count >= policy::kChillsMax) return;
+      auto &out = s.chills[s.chill_count++];
+      out.slot = slot;
+      policy::copy_chill_name(out.name, sizeof(out.name), label->state.c_str());
+      out.enabled = enabled->state ? 1 : 0;
+      out.commissioned = commissioned->state ? 1 : 0;
+      out.link = policy::chill_link_name(text_of(link));
+      out.mode = policy::chill_mode_name(number(command_mode));
+      out.running = flag(running);
+      out.manual_mode = manual_mode->has_state() ? policy::chill_manual_mode_name(manual_mode->current_option().c_str())
+                                                 : nullptr;
+      out.setpoint = setpoint->has_state() ? setpoint->state : NAN;
+      out.fan = fan->has_state() ? policy::chill_fan_name(fan->current_option().c_str()) : nullptr;
+      out.room_temp = number(room);
+      out.humidity = number(humidity);
+      out.water_in_temp = number(water_in);
+      out.water_out_temp = number(water_out);
+      out.flow_ok = flag(flow);
+      out.fault = flag(fault);
+      oq_chill_link::Attention attention;
+      int32_t minutes = -1;
+      if (id(oq_chill_link_transport)->slot_attention(slot - 1, attention, minutes)) {
+        out.attention = policy::chill_attention_name(static_cast<uint8_t>(attention));
+        out.attention_min = minutes;
+      }
+      out.water_tank = policy::chill_water_tank_name(text_of(water_tank));
+      out.hookup_reversed = flag(hookup_reversed);
+    };
+    chill(1, id(oq_chill_peer_id_1), id(oq_chill_label_1), id(oq_chill_enabled_1), id(oq_chill_commissioned_1),
+          id(oq_chill_link_state_1), id(oq_chill_cmd_mode_1), id(oq_chill_running_1), id(oq_chill_manual_mode_1),
+          id(oq_chill_setpoint_1), id(oq_chill_fan_mode_1), id(oq_chill_room_1), id(oq_chill_humidity_1),
+          id(oq_chill_water_in_1), id(oq_chill_water_out_1), id(oq_chill_flow_1), id(oq_chill_fault_1),
+          id(oq_chill_water_tank_1), id(oq_chill_hookup_reversed_1));
+    chill(2, id(oq_chill_peer_id_2), id(oq_chill_label_2), id(oq_chill_enabled_2), id(oq_chill_commissioned_2),
+          id(oq_chill_link_state_2), id(oq_chill_cmd_mode_2), id(oq_chill_running_2), id(oq_chill_manual_mode_2),
+          id(oq_chill_setpoint_2), id(oq_chill_fan_mode_2), id(oq_chill_room_2), id(oq_chill_humidity_2),
+          id(oq_chill_water_in_2), id(oq_chill_water_out_2), id(oq_chill_flow_2), id(oq_chill_fault_2),
+          id(oq_chill_water_tank_2), id(oq_chill_hookup_reversed_2));
     return true;
   history: |-
     const bool hours = id(oq_energy_history_endpoint).visit_recent_hours(
