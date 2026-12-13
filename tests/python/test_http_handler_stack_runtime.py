@@ -213,7 +213,11 @@ int main(){
     def test_energy_private_scratch_bounds_failure_retry_and_routes(self):
         writer = section(ENERGY_CPP, "class ChunkedTextWriter {", "class OpenQuattEnergyHistoryRequestHandler")
         route = section(ENERGY_CPP, "class OpenQuattEnergyHistoryRequestHandler", "void OpenQuattEnergyHistory::setup()")
-        export = section(ENERGY_CPP, "void OpenQuattEnergyHistory::write_history_export(", "void OpenQuattEnergyHistory::write_history(")
+        export = section(
+            ENERGY_CPP,
+            "void OpenQuattEnergyHistory::write_history_export(",
+            "void OpenQuattEnergyHistory::write_fixed_cost_preview_(",
+        )
         path_match = section(ENERGY_CPP, "static bool url_path_matches", "static bool read_query_value")
         origin = section(MQTT_CPP, "bool header_matches_host_", "const char* skip_spaces_")
         source = HTTP_STUBS + r"""

@@ -1351,7 +1351,7 @@ import { parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCo
         </div>
         ${renderEnergyHistoryBalance(summary, model.showBoiler)}`}
         ${model.activeView === "day" ? renderFixedCostPreview(
-          model.records.find(record => record.dateKey === Number(model.periodControl.selectedValue))) : ""}
+          model.records.find(record => record.dateKey === Number(model.periodControl.selectedValue)), state.energyHistoryRaw) : ""}
         <div class="oq-energy-history-chart-head">
           <h4>${escapeHtml(model.viewModel.title)}</h4>
           <span>${escapeHtml(detail)}</span>
@@ -1478,11 +1478,24 @@ import { parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCo
     const periodControlFocused = isEnergyHistoryPeriodControlFocused();
     const costBarFocused = document.activeElement?.closest?.("[data-oq-energy-history-cost]");
     if (!periodControlFocused && !costBarFocused) {
-      replaceOuterHtmlIfSignatureChanged(
+      const pane = history.querySelector("[data-cost-preview]");
+      const active = pane && history.getRootNode().activeElement;
+      const restoreFocus = pane?.contains(active);
+      if (replaceOuterHtmlIfSignatureChanged(
         history,
         getEnergyHistoryRenderSignature(historyModel),
         () => renderEnergyHistoryPanel(historyModel),
-      );
+      ) && pane) {
+        const replacement = board.querySelector("[data-cost-preview]");
+        // Retain the live form (also the pending request's target) only for the same archive snapshot.
+        if (replacement && replacement.dataset.costPreview === pane.dataset.costPreview &&
+            replacement.dataset.previewArchive === pane.dataset.previewArchive) {
+          replacement.replaceWith(pane);
+          if (restoreFocus) active.focus({ preventScroll: true });
+        } else {
+          cancelFixedCostPreview();
+        }
+      }
     }
     return true;
   }

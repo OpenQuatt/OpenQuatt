@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from "../core/browser-utils.js";
+import { createCancellationController, fetchWithTimeout } from "../core/browser-utils.js";
 import { escapeHtml } from "../core/html.js";
 import { getBasePath } from "../core/url-path.js";
 import { formatNumber, t } from "../i18n/index.js";
@@ -10,9 +10,11 @@ export function cancelFixedCostPreview() {
   pendingPreview = null;
 }
 
-export function renderFixedCostPreview(record) {
+export function renderFixedCostPreview(record, raw) {
   if (record?.source !== "flash" || record.partial) return "";
-  return `<details data-cost-preview="${record.dateKey}">
+  const row = `${record.sequence}\\|${record.dateKey}\\|`;
+  const anchor = raw.match(new RegExp(`^(?:@cost\\|)?${row}.*$`, "gm"))?.join("|") || "";
+  return `<details data-cost-preview="${record.dateKey}" data-preview-archive="${escapeHtml(anchor)}">
     <summary>${escapeHtml(t("costs.previewTitle"))}</summary>
     <p>${escapeHtml(t("costs.previewCopy"))}</p>
     <label>${escapeHtml(t("costs.previewRate"))} <input class="oq-energy-history-period-input" inputmode="decimal" maxlength="10"></label>
@@ -40,7 +42,7 @@ export async function previewFixedCost(button) {
   const query = new URLSearchParams({ preview: "1", from: pane.dataset.costPreview,
     preview_rate: String(Math.round(Number(rate) * 1e6)) });
   cancelFixedCostPreview();
-  const controller = new AbortController();
+  const controller = createCancellationController();
   pendingPreview = controller;
   button.disabled = true;
   input.disabled = true;

@@ -9,7 +9,14 @@ const { cancelFixedCostPreview, renderFixedCostPreview, previewFixedCost } = awa
 
 test("preview renders only for a closed retained day", () => {
   setLocale("nl");
-  assert.match(renderFixedCostPreview({ source: "flash", dateKey: 20261113 }), /Stroomkosten ramen/);
+  const record = { source: "flash", dateKey: 20261113, sequence: 1 };
+  const day = "1|20261113|0|20000|20000|0|29000|0|1200|30200";
+  const cost = "@cost|1|20261113|3600000000000|0|8000000|0|0|0|5";
+  const markup = now => renderFixedCostPreview(record, `@now|${now}\n${day}\n${cost}\n2|20261114|0|1|2`);
+  assert.match(markup(1800000000), /Stroomkosten ramen/);
+  assert.match(markup(1800000000), new RegExp(`data-preview-archive="${(day + "|" + cost).replaceAll("|", "\\|")}"`));
+  assert.equal(markup(1800000000), markup(1800000060));
+  assert.notEqual(markup(1800000000), renderFixedCostPreview(record, `${day}\n${cost.replace("8000000", "8000001")}`));
   assert.equal(renderFixedCostPreview({ source: "flash", dateKey: 20261113, partial: true }), "");
   assert.equal(renderFixedCostPreview({ source: "sensors", dateKey: 20261113 }), "");
 });

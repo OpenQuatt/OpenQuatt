@@ -26,6 +26,7 @@ function fakePanel(signature = "") {
   let writes = 0;
   const panel = {
     dataset: { renderSignature: signature },
+    querySelector: () => null,
     set outerHTML(markup) {
       writes++;
       // Simulate finding the replacement node on the next patch.
@@ -133,4 +134,31 @@ test("focused history period input defers replacement until focus leaves", () =>
   document.activeElement = null;
   assert.equal(energy.patchResultsDom(), true);
   assert.equal(writes(), 1);
+});
+
+
+test("results poll retains the live estimate form and focus only for its archive record", () => {
+  state.appView = "results";
+  const { panel, writes } = fakePanel("old");
+  const input = { focus: ({ preventScroll }) => { assert.equal(preventScroll, true); focusRestores++; } };
+  const pane = { contains: node => node === input, dataset: { costPreview: "20261113", previewArchive: "record1" } };
+  let focusRestores = 0;
+  let retained;
+  const replacement = { dataset: { ...pane.dataset }, replaceWith: node => { retained = node; } };
+  panel.querySelector = () => pane;
+  panel.getRootNode = () => ({ activeElement: input });
+  const board = { className: "", querySelector: selector => selector === ".oq-energy-history" ? panel : replacement };
+  state.root = { querySelector: () => board };
+  assert.equal(energy.patchResultsDom(), true);
+  assert.equal(writes(), 1);
+  assert.equal(retained, pane);
+  assert.equal(focusRestores, 1);
+
+  retained = null;
+  state.energyHistorySignature = "archive changed";
+  replacement.dataset.previewArchive = "record2";
+  assert.equal(energy.patchResultsDom(), true);
+  assert.equal(writes(), 2);
+  assert.equal(retained, null);
+  assert.equal(focusRestores, 1);
 });
