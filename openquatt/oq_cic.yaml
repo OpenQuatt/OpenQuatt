@@ -40,6 +40,7 @@ switch:
 text:
   - platform: template
     id: cic_feed_url
+    update_interval: never
     name: "CIC - Feed URL"
     icon: mdi:link-variant
     entity_category: config

@@ -979,6 +979,7 @@ text:
   - platform: template
     name: "Firmware Test Manifest URL"
     id: oq_firmware_test_manifest_url
+    update_interval: never
     internal: true
     mode: text
     optimistic: true

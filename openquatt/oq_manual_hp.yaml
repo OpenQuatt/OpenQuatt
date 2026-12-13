@@ -78,6 +78,7 @@ select:
 number:
   - platform: template
     id: oq_manual_hp1_level
+    update_interval: never
     name: "Manual HP1 compressor level"
     internal: true
     mode: slider
@@ -90,6 +91,7 @@ number:
 
   - platform: template
     id: oq_manual_hp2_level
+    update_interval: never
     name: "Manual HP2 compressor level"
     internal: true
     mode: slider

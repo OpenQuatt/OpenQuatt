@@ -145,6 +145,7 @@ select:
 number:
   - platform: template
     id: curve_tsupply_m20
+    update_interval: never
     name: "Curve Tsupply @ -20°C"
     icon: mdi:thermometer
     entity_category: config
@@ -158,6 +159,7 @@ number:
 
   - platform: template
     id: curve_tsupply_m10
+    update_interval: never
     name: "Curve Tsupply @ -10°C"
     icon: mdi:thermometer
     entity_category: config
@@ -171,6 +173,7 @@ number:
 
   - platform: template
     id: curve_tsupply_0
+    update_interval: never
     name: "Curve Tsupply @ 0°C"
     icon: mdi:thermometer
     entity_category: config
@@ -184,6 +187,7 @@ number:
 
   - platform: template
     id: curve_tsupply_5
+    update_interval: never
     name: "Curve Tsupply @ 5°C"
     icon: mdi:thermometer
     entity_category: config
@@ -197,6 +201,7 @@ number:
 
   - platform: template
     id: curve_tsupply_10
+    update_interval: never
     name: "Curve Tsupply @ 10°C"
     icon: mdi:thermometer
     entity_category: config
@@ -210,6 +215,7 @@ number:
 
   - platform: template
     id: curve_tsupply_15
+    update_interval: never
     name: "Curve Tsupply @ 15°C"
     icon: mdi:thermometer
     entity_category: config
@@ -223,6 +229,7 @@ number:
 
   - platform: template
     id: heating_curve_pid_kp
+    update_interval: never
     name: "Heating Curve PID Kp"
     icon: mdi:alpha-k-circle-outline
     entity_category: config
@@ -244,6 +251,7 @@ number:
 
   - platform: template
     id: heating_curve_pid_ki
+    update_interval: never
     name: "Heating Curve PID Ki"
     icon: mdi:alpha-i-circle-outline
     entity_category: config
@@ -265,6 +273,7 @@ number:
 
   - platform: template
     id: heating_curve_pid_kd
+    update_interval: never
     name: "Heating Curve PID Kd"
     icon: mdi:alpha-d-circle-outline
     entity_category: config
@@ -286,6 +295,7 @@ number:
 
   - platform: template
     id: curve_fallback_supply_temp
+    update_interval: never
     name: "Curve Fallback Tsupply (No Outside Temp)"
     icon: mdi:thermometer-alert
     entity_category: config
