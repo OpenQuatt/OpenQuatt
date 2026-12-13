@@ -2,10 +2,31 @@
 
 #include <cstddef>
 
+#include "includes/control/oq_boiler_output_logic.h"
 #include "includes/incidents/oq_hp_incident_engine.h"
 
 namespace esphome {
 namespace openquatt_incident_manager {
+
+// The supervisor owns selected CM4 before the boiler loop has a command.
+inline uint8_t diagnostic_boiler_role(bool selected_cm4, uint8_t command_role) {
+  constexpr auto selected = static_cast<uint8_t>(oq_boiler::BoilerRole::SELECTED_CM4);
+  if (selected_cm4) return selected;
+  return command_role == selected ? static_cast<uint8_t>(oq_boiler::BoilerRole::OFF) : command_role;
+}
+
+inline const char* system_action_name(uint8_t control_mode, bool fallback_requested, bool fallback_active,
+                                      uint8_t block_reason, bool boiler_command_active, uint8_t boiler_role) {
+  if (control_mode == 4U && boiler_role == static_cast<uint8_t>(oq_boiler::BoilerRole::SELECTED_CM4)) return "none";
+  if ((fallback_active || control_mode == 4U) && boiler_command_active) {
+    return "boiler_fallback";
+  }
+  if ((fallback_requested || control_mode == 4U) && (!boiler_command_active || block_reason != 0U)) {
+    return "fallback_blocked";
+  }
+  if (control_mode == 3U && boiler_command_active) return "boiler_assist";
+  return "none";
+}
 
 inline bool link_round_timeout_elapsed(uint32_t now_ms, uint32_t last_round_ms, uint32_t timeout_ms) {
   return static_cast<uint32_t>(now_ms - last_round_ms) >= timeout_ms;

@@ -30,7 +30,7 @@ test("overview estimates current from power at 230 V and hides the estimate when
   try {
     setLocale("nl");
     state.entities = { totalPower: { value: 3196, uom: "W" } };
-    assert.match(renderTop(), />3196 W <small class="oq-stat-note">\(~13,9A\)<\/small>/);
+    assert.match(renderTop(), />3\.196 W <small class="oq-stat-note">\(~13,9A\)<\/small>/);
 
     state.entities.totalPower.value = 0;
     assert.match(renderTop(), /\(~0,0A\)/);

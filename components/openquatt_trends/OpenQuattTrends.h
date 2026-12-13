@@ -41,7 +41,7 @@ class OpenQuattTrends : public Component {
   void set_flash_enabled(bool enabled);
   bool force_flush();
   void clear_history();
-  void write_history(httpd_req_t* req, uint32_t window_hours);
+  void write_history(httpd_req_t* req, uint32_t window_hours, const std::string& series);
   // Averages the stored 5-minute input and output power into `count` blocks of `step_ms` from
   // `start_ms` (Unix ms); a block without samples becomes NaN. Main loop only, like capture_sample.
   void average_power(uint64_t start_ms, uint32_t step_ms, size_t count, float* input_w, float* output_w) const;
@@ -198,8 +198,8 @@ class OpenQuattTrends : public Component {
   void reset_flash_builder_();
 
   bool write_sample_line_(ChunkedTextWriter* writer, const TrendSample& sample) const;
-  void write_samples_for_history_(ChunkedTextWriter* writer, uint32_t window_hours);
-  uint64_t get_window_cutoff_ms_(uint32_t window_hours) const;
+  bool write_samples_for_history_(ChunkedTextWriter* writer, uint32_t window_hours, uint64_t cutoff_ms,
+                                  uint64_t* signature);
   uint32_t get_window_stride_(uint32_t window_hours) const;
   uint64_t get_ram_oldest_timestamp_ms_() const;
   uint64_t get_latest_archive_timestamp_ms_() const;

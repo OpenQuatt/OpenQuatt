@@ -67,7 +67,7 @@ class OpenQuattEnergyHistory : public Component {
     int32_t gas{costs::NO_PRICE};
   };
   HeatingRates current_heating_rates();
-  void set_cost_auxiliary_quality(bool valid);
+  void set_cost_auxiliary_quality(bool valid, float power_w);
   void set_cost_electricity_quality(bool valid);
   void capture_day_totals();
   bool force_flush();

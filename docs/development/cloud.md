@@ -1,6 +1,6 @@
 # OpenQuatt Cloud: ontwerp firmwarekant
 
-Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten, de lokale endpoints en de web-app-sectie (`components/openquatt_cloud`), en inchecken over HTTPS met de status, een nieuw secret na koppelen en de historie op aanvraag. Nog niet: meldingen. Dit beschrijft hoe de controller de optionele OpenQuatt Cloud gebruikt. Het protocol zelf staat in de cloudrepo (`docs/protocol.md`, contract v1); dit document legt vast hoe de firmware dat invult, wat er in de firmware al is en wat er nog moet komen.
+Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten, de lokale endpoints en de web-app-sectie (`components/openquatt_cloud`), en inchecken over HTTPS met de status (met installatie en details per warmtepomp), meldingen, een nieuw secret na koppelen en de historie op aanvraag. Dit beschrijft hoe de controller de optionele OpenQuatt Cloud gebruikt. Het protocol zelf staat in de cloudrepo (`docs/protocol.md`, contract v1); dit document legt vast hoe de firmware dat invult, wat er in de firmware al is en wat er nog moet komen.
 
 ## Uitgangspunten
 
@@ -82,7 +82,7 @@ Alles loopt over HTTPS naar `cloud.openquatt.nl`, op de gedeelde HTTPS-taak (`co
 
 ## Status (`state`)
 
-De mainloop bouwt het bericht bij elke check-in in een PSRAM-buffer, met een lambda in `openquatt/oq_cloud.yaml` (`state`). Bronnen:
+De mainloop vult de status bij elke check-in in de PSRAM-opslag, met een lambda in `openquatt/oq_cloud.yaml` (`state`) die de velden invult en `true` teruggeeft. De status staat dus niet op de stack van de mainloop. Bronnen:
 
 | Veld | Bron |
 |---|---|
@@ -97,22 +97,44 @@ De mainloop bouwt het bericht bij elke check-in in een PSRAM-buffer, met een lam
 | `cop` | `oq_total_cop`, bij koelen `oq_total_eer`; NaN wordt `null` |
 | `boiler_active` | `boiler_active` |
 | `silent_active` | `oq_silent_active` (nieuw veld in het protocol) |
-| `heat_pumps[]` | per HP: `running` (`get_outputs(i).running_confirmed`), `compressor_hz`, `defrost` (zoals de web-app), `power_el_w`, `power_th_w` / koelvermogen |
+| `supply_target` | `oq_strategy_supply_target_temp_sensor` (aanvoerdoel van de strategie) |
+| `power_demand_w` | `oq_strategy_requested_power_w_sensor` (gevraagd vermogen van de strategie) |
+| `installation` | `topology` (`single`/`duo`, uit het aantal warmtepompen), `boiler` (`none` zonder `oq_aux_heat_source_present`, anders `relay` of `opentherm` volgens `oq_boiler_connection`), `cooling_enabled` (`cooling_enable_selected`), `strategy` (`power_house`/`heating_curve` uit `oq_heat_control_mode`), `connection` (`wifi`/`ethernet` uit `oq_connection_text`), `wifi_rssi_dbm` (`oq_wifi_signal`, alleen op wifi). Geen IP-adres. |
+| `heat_pumps[]` | per HP: `running` (`get_outputs(i).running_confirmed`), `compressor_hz`, `defrost` (zoals de web-app), `power_el_w`, `power_th_w` / koelvermogen, en wat het technische schema in de web-app toont: `compressor_hz_demand`, `water_in_temp`, `water_out_temp`, `flow_lph`, `outside_temp`, `fan_rpm`, `condenser_pressure_bar` (persdruk), `evaporator_pressure_bar` (zuigdruk), `discharge_temp` (`gas_discharge_temp`), `suction_temp` (`gas_return_temp`), `inner_coil_temp`, `evaporator_coil_temp`, `eev_steps`, `four_way_valve`, `crankcase_heater`, `bottom_plate_heater` |
 | `incidents_active` | aantal actieve meldingen in de lijst die dezelfde check-in meestuurt; `null` zolang de controller ze nog niet kent |
-| `installation` (nieuw, nog niet gebouwd) | `topology`, `boiler` (`opentherm`, `relay` of `null` volgens `oq_aux_heat_source_present` en `oq_boiler_connection`), `cooling`, `strategy`, `connection` (`wifi`/`ethernet`), `rssi`. Geen IP-adres. |
 
-Een onbekende of ongeldige waarde wordt `null`. Het bericht blijft onder 1 KB.
+Een onbekende of ongeldige waarde wordt `null`. Een check-in met alleen de status is ongeveer 0,9 KB (Single) of 1,4 KB (Duo). De body-buffer is 6 KB, genoeg voor een Duo-status met een historie en een handvol meldingen (hosttest); past het niet, dan vallen achtereenvolgens de status, de lijst en de historie weg.
 
 ## Meldingen (`event`)
 
 Gebouwd. De incidentmanager blijft ongemoeid op één alleen-lezen functie na: `current_incidents()` kopieert onder de bestaande snapshot-lock de actuele meldingen met key, ernst en warmtepomp. Actueel is bevestigd actief, of vergrendeld tot een bevestigde stroomcyclus van de buitenunit; statusmeldingen (zoals olie-retour) gaan niet mee, net als in de web-app. Een automatisch herstelde melding met alleen een historievergrendeling telt niet als actief. Zolang niet elke geconfigureerde warmtepomp zijn eerste twee volledige foutsnapshots heeft geleverd (of zijn verbinding kwijt is), geeft de functie `false`: een lege lijst zou dan alleen 'nog niet gelezen' betekenen, en de cloud zou na een herstart meldingen sluiten die nog actief zijn. De `incidents`-lambda in `openquatt/oq_cloud.yaml` zet ze om naar de lijst van de cloudcomponent.
 
+Dezelfde lambda voegt daarna de installatieproblemen toe die de web-app in de kaart Installatiebewaking toont (`getInstallationMonitoringModel` in `core/installation-monitoring.js`), met `hp` `0`: de installatie als geheel. De voorwaarden zijn die van de web-app:
+
+| Key | Ernst | Actief als |
+|---|---|---|
+| `installation.low_flow` | `critical` | `oq_lowflow_fault_active_bs` |
+| `installation.pt1000_read_problem` | `critical` | `oq_pt1000_read_problem` |
+| `installation.boiler_low_water_pressure` | `critical` | `oq_boiler_connection` is `OpenTherm`, `otb_link_available` en `otb_low_water_pressure` |
+| `installation.supply_temp_fallback` | `warning` | `oq_water_supply_temp_fallback_active` |
+| `installation.flow_mismatch` | `warning` | alleen Duo: `oq_flow_mismatch` |
+| `installation.compressor_cycling_2h` | `warning` | `oq_compressor_cycling_warning_2h` |
+| `installation.compressor_cycling_72h` | `warning` | `oq_compressor_cycling_warning_72h` |
+| `installation.alternating_compressor_starts` | `warning` | alleen Duo: `oq_compressor_alternating_warning` |
+| `installation.boiler_no_response` | `warning` | `oq_aux_heat_source_present` aan, `oq_boiler_connection` is `OpenTherm` en `otb_connection_state` is `ot_no_response` |
+| `installation.boiler_link_lost` | `warning` | idem, met `ot_link_lost` |
+| `installation.cic_data_stale` | `warning` | `cic_enable` aan en `cic_data_stale` |
+| `installation.thermostat_link_problem` | `warning` | `oq_ot_slave_enabled` aan en `ot_link_problem` |
+| `installation.thermostat_status_invalid` | `warning` | zonder `installation.thermostat_link_problem`: `heating_enable_source` of `cooling_enable_source` is `OT thermostat` en `ot_thermostat_status_valid` is uit |
+
+Niet mee gaan de herinnering dat er eerder pendelen is vastgelegd (`compressorCyclingAlertLatched`) en de storingstekst per warmtepomp die de web-app toont als de incidentmanager niet bereikbaar is: die storingen komen al van de incidentmanager. Een binaire sensor zonder status telt als uit. De lambda voegt geen eigen wachttijd toe: elke overgang van een bron gaat als overgang naar de cloud. De bronnen hebben hun eigen filters en wachttijden, zoals `delayed_on: 15s` op de PT1000-sensor en 60 s lage flow voor `installation.low_flow`; de cloud stuurt per melding hooguit één pushmelding per 10 minuten. De lijst begint met de warmtepompmeldingen, daarna de kritieke installatieproblemen en dan de waarschuwingen; een volle lijst laat dus eerst installatiewaarschuwingen weg. Tegelijk actief kunnen er hooguit elf zijn (geen antwoord en verbinding kwijt sluiten elkaar uit, net als de twee thermostaatproblemen); met acht warmtepompmeldingen past dat in de lijst van 24 en in de body (hosttest).
+
 - De cloudcomponent vergelijkt die lijst elke seconde op de hoofdlus, zolang de controller geregistreerd is. Wat erbij komt of verdwijnt, gaat als overgang in een wachtrij van 16 in de PSRAM-opslag; is die vol, dan vervalt de oudste. De eerste vergelijking na een herstart legt alleen de beginstand vast.
 - Elke check-in stuurt de oudste vier overgangen als `incident`-event, met daarna de lijst van actuele meldingen als `incidents`-event. Met de lijst sluit en opent de cloud wat er tijdens een herstart, storing of volle wachtrij gemist is. Een lijst die niet volledig past (meer dan 24 meldingen) gaat niet mee. Is de check-in te groot, dan vallen achtereenvolgens de status, de lijst en de historie weg.
 - Overgangen verdwijnen pas uit de wachtrij na een `200` op de check-in die ze droeg (op volgnummer, zodat nieuwe overgangen blijven staan), of na een andere `4xx` dan `401`/`429`, zodat een geweigerd bericht niet blijft terugkomen.
 - Na een nieuwe overgang volgt de check-in binnen 3 seconden in plaats van na het normale interval, maar alleen als check-ins de cloud al bereiken: de gespreide eerste check-in na een herstart en de backoff na een mislukte check-in blijven staan. Staan er nog overgangen in de wachtrij, dan volgt de volgende check-in ook binnen 3 seconden.
-- Ernst: INFO → `info`, WARNING → `warning`, FAULT → `critical`. De synthetische meldingen (1001–1005) zijn FAULT, dus `critical` (pushmelding in de app).
-- `hp` is `1` of `2`. Dezelfde key op dezelfde warmtepomp telt één keer (niet-geclassificeerde ODU-bits delen `unclassified_odu_fault`).
+- Ernst: INFO → `info`, WARNING → `warning`, FAULT → `critical`. De synthetische meldingen (1001–1005) zijn FAULT, dus `critical` (pushmelding in de app). Van de installatieproblemen zijn lage flow, het PT1000-leesprobleem en lage waterdruk van de ketel `critical`.
+- `hp` is `1` of `2` voor meldingen van een warmtepomp, `0` voor een installatieprobleem (key `installation.…`). Dezelfde key op dezelfde warmtepomp telt één keer (niet-geclassificeerde ODU-bits delen `unclassified_odu_fault`).
 - `incidents_active` in de status is het aantal meldingen in de lijst.
 - Bericht: `{"v":1,"ts":…,"type":"incident","id":"<key>","severity":"…","hp":1,"state":"active|resolved"}` en `{"v":1,"ts":…,"type":"incidents","active":[{"id":"<key>","severity":"…","hp":1}]}`. Zonder geldige klok ontbreekt `ts`; de cloud gebruikt dan het ontvangstmoment.
 
@@ -160,9 +182,9 @@ De QR-code komt van een kleine, eigen encoder in de bron (`features/qr-code.js`,
 
 ## Wijzigingen aan het protocol (cloudrepo)
 
-- `state`: `silent_active` (verstuurd, nog niet in het protocol) en `installation` toevoegen.
-- `event`: veld `hp`, en een bericht met de lijst actieve meldingen na verbinden.
-- App: installatiegegevens uit `state.installation` tonen.
+- `state`: `silent_active`, `supply_target`, `power_demand_w`, `installation` en de details per warmtepomp toevoegen. Alleen nieuwe velden, dus contract v1 blijft gelden; de cloud bewaart en geeft de status ongewijzigd door.
+- `event`: veld `hp`, en een bericht met de lijst actieve meldingen na verbinden. `hp` `0` met keys `installation.…` voor de installatieproblemen.
+- App: installatiegegevens uit `state.installation` en de details per warmtepomp tonen.
 
 ## Open punten
 
@@ -176,7 +198,8 @@ De QR-code komt van een kleine, eigen encoder in de bron (`features/qr-code.js`,
 3. Web-app-sectie met QR-code, teksten, mock en tests.
 4. Inchecken over HTTPS met open sessie, backoff, OTA-pauze en nieuw secret.
 5. Status.
-6. Meldingen: elke seconde vergelijken via `current_incidents()`, overgangen en de actuele lijst bij elke check-in (gebouwd).
+6. Meldingen: elke seconde vergelijken via `current_incidents()` en de installatieproblemen uit de web-app (`hp` 0), overgangen en de actuele lijst bij elke check-in (gebouwd).
+7. Meer status: installatie, aanvoerdoel, gevraagd vermogen en de technische details per warmtepomp (gebouwd).
 7. Historie via leesfuncties in energiehistorie en trends (gebouwd).
 8. Gebruikersdocumentatie (`docs/cloud.md`, instellingen, privacy) (gebouwd).
 

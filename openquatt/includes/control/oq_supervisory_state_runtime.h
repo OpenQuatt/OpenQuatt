@@ -670,6 +670,7 @@ class Runtime {
     uint8_t cm1_event_reason = openquatt_decision_log::REASON_UNKNOWN;
     oq_hp_fallback::FallbackDecision fallback_decision;
     bool fallback_requested = false;
+    bool boiler_only_allowed = false;
     bool no_hp_available_confirmed = false;
     bool cm3_fallback_handover_wait = false;
     const bool boiler_only_heating = boiler_only_selected && heating_req && !cooling_req;
@@ -767,6 +768,7 @@ class Runtime {
       }
       const auto fallback_evaluation = oq_hp_supervisory::evaluate_fallback(fallback_inputs);
       fallback_decision = fallback_evaluation.decision;
+      boiler_only_allowed = fallback_evaluation.boiler_only_allowed;
       using oq_hp_fallback::FallbackBlockReason;
       const auto boiler_only_block = boiler_only_heating ? fallback_decision.block_reason : FallbackBlockReason::NONE;
       if (boiler_only_block != this->boiler_only_block_) {
@@ -1250,7 +1252,7 @@ class Runtime {
         (strcmp(cur_cm, "CM100") == 0 &&
          (id(oq_boiler_command_source_code) == oq_boiler::COMMAND_SOURCE_COMMISSIONING ||
           id(oq_boiler_output_request)));
-    const bool boiler_only_active = desired == 4 && boiler_only_heating;
+    const bool boiler_only_active = desired == 4 && boiler_only_allowed;
     if (boiler_only_active) cm_transition_reason = "auxiliary-only heating permitted";
     const bool boiler_only_owner_changed = was_boiler_only != boiler_only_active;
     if ((boiler_only_owner_changed || !next_mode_owns_boiler) &&
@@ -1279,9 +1281,10 @@ class Runtime {
     id(oq_boiler_only_active) = boiler_only_active;
     id(oq_control_mode_code) = desired;
     id(oq_incident_manager)
-        .set_fallback_status(fallback_requested, desired == 4 && !id(oq_boiler_only_active),
+        .set_fallback_status(fallback_requested, desired == 4 && !boiler_only_active,
                              fallback_requested ? static_cast<uint8_t>(fallback_decision.block_reason)
-                                                : static_cast<uint8_t>(oq_hp_fallback::FallbackBlockReason::NONE));
+                                                : static_cast<uint8_t>(oq_hp_fallback::FallbackBlockReason::NONE),
+                             boiler_only_active);
     const bool manual_energy_purpose = desired == 100 && oq_manual_hp::owns_control();
     const int manual_hp1_energy_mode = manual_energy_purpose ? id(oq_manual_hp1_mode_code) : 0;
 #if OQ_TOPOLOGY_DUO

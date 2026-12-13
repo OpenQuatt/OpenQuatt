@@ -384,6 +384,8 @@ sensor:
   - platform: total_daily_energy
     id: oq_boiler_thermal_energy_daily
     name: "Boiler Thermal Energy Daily"
+    # Costs use the same sample: a zero reading adds no energy.
+    method: right
     power_id: boiler_heat_power
     time_id: oq_time
     unit_of_measurement: "kWh"

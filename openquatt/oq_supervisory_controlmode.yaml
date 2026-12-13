@@ -328,7 +328,9 @@ switch:
       # permissions and make the selected boiler transport dormant.
       - if:
           condition:
-            lambda: return id(oq_heating_source_choice).has_state() && id(oq_heating_source_choice).current_option() != "Automatic";
+            lambda: |-
+              return id(oq_heating_source_choice).has_state() &&
+                     id(oq_heating_source_choice).current_option() != "Automatic";
           then:
             - select.set:
                 id: oq_heating_source_choice

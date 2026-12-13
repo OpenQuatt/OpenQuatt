@@ -314,8 +314,9 @@ sensor:
         sample_valid = off_since != 0U && now - off_since >= 5000U;
       }
       #endif
-      id(oq_energy_history_endpoint).set_cost_auxiliary_quality(sample_valid);
-      return oq_boiler::estimate_boiler_heat_power(active, outlet, supply, flow, ${oq_water_cp_j_per_kgk});
+      const float power_w = oq_boiler::estimate_boiler_heat_power(active, outlet, supply, flow, ${oq_water_cp_j_per_kgk});
+      id(oq_energy_history_endpoint).set_cost_auxiliary_quality(sample_valid, power_w);
+      return power_w;
 
 text_sensor:
   - platform: template

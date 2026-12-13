@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 
 #include "esphome/components/network/util.h"
 #include "esphome/components/openquatt_web_auth/OpenQuattWebAuth.h"
@@ -247,9 +248,10 @@ void OpenQuattCloud::build_check_in_() {
     answered_mask_ = static_cast<uint8_t>(answered_mask_ | (1U << index));
   }
   const policy::HistorySnapshot* history = history_ready ? &state.history : nullptr;
-  policy::StateSnapshot snapshot;
-  const bool has_state = static_cast<bool>(state_provider_);
-  if (has_state) snapshot = state_provider_();
+  // Filled in place in PSRAM, so a larger status does not grow the main-loop stack.
+  policy::StateSnapshot& snapshot = state.snapshot;
+  new (&snapshot) policy::StateSnapshot();
+  const bool has_state = state_provider_ && state_provider_(snapshot);
   // Incident changes go oldest first, a few per check-in; the list of current incidents comes last.
   const auto& queue = state.incident_queue;
   const size_t change_count = std::min<size_t>(queue.count, policy::kIncidentChangesPerCheckIn);

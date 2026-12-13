@@ -508,7 +508,8 @@ void test_boiler_only_selection() {
   in.raw_availability_complete = true;
   in.flow_valid = in.flow_sufficient = in.supply_temperature_valid = in.boiler_guards_clear = true;
   auto selected = evaluate_fallback(in);
-  assert(selected.decision.cm4_allowed && !selected.fallback_requested && !selected.cm3_handover_wait);
+  assert(selected.decision.cm4_allowed && selected.boiler_only_allowed);
+  assert(!selected.fallback_requested && !selected.cm3_handover_wait);
 
   // The degraded link-loss condition is only allowed in fault fallback.
   in.all_hp_outputs_safe = true;

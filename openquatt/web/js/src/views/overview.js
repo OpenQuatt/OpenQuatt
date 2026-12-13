@@ -1,6 +1,7 @@
 import { formatOverviewStatValue, getEntityNumericValue, getEntityStateText, getLiveHeatingCopValue, getTotalCopDefrostNote, hasEntity, isChillConfigured, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { CHILL_HELP_CHILL_ONLY, CHILL_HELP_WITH_HOUSE, CHILL_SLOT_CONFIGS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, renderOqIcon, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
-import { isCurveMode, isManualAuxiliaryMode } from "../core/domain-helpers.js";
+import { isCurveMode } from "../core/domain-helpers.js";
+import { isAuxiliaryOnlyMode } from "../core/incident-monitoring.js";
 import { formatOpenQuattResumeDateTime, getEntityValue, hasOpenQuattResumeSchedule, parseDeviceClockMinutes, parseLooseNumber } from "../core/entity-store.js";
 import { getOverviewControlsRenderSignature, getRenderSignature } from "../core/render-signatures.js";
 import { formatDurationFromMinutes, formatNumericState } from "../core/formatting.js";
@@ -26,7 +27,7 @@ import { renderStatCard } from "./stat-card.js";
   export function renderOverviewStatCards(cards, status = false) {
     return cards.map((card) => renderOverviewStatCardMarkup({
       ...card,
-      value: Object.prototype.hasOwnProperty.call(card, "key") ? formatOverviewStatValue(card.key) : card.value,
+      value: Object.prototype.hasOwnProperty.call(card, "key") ? formatOverviewReading(formatOverviewStatValue(card.key)) : card.value,
       status,
     })).join("");
   }
@@ -144,11 +145,18 @@ import { renderStatCard } from "./stat-card.js";
     }
   }
 
+  // The string already carries the display precision from the controller.
+  export const formatOverviewReading = (text) =>
+    text.replace(/^-?\d+(?:\.(\d+))?(?= (°C|W|L\/h)$)/, (value, fraction) =>
+      formatNumber(value, { minimumFractionDigits: fraction?.length }));
+
+  const getOverviewReading = (key) => formatOverviewReading(getEntityStateText(key));
+
   export function renderTempRow(label, key, explicitValue = "") {
     return `
       <div class="oq-overview-row">
         <span>${escapeHtml(label)}</span>
-        <strong>${escapeHtml(explicitValue || getEntityStateText(key))}</strong>
+        <strong>${escapeHtml(explicitValue || getOverviewReading(key))}</strong>
       </div>
     `;
   }
@@ -685,8 +693,8 @@ import { renderStatCard } from "./stat-card.js";
   export function getOverviewStatusModel(strategyLabel, controlModeLabel) {
     const primary = getOverviewPrimarySignal();
     const modeCode = /^CM\d+/i.exec(String(controlModeLabel || "").trim())?.[0].toUpperCase() || "";
-    const manualAuxiliary = isManualAuxiliaryMode(controlModeLabel);
-    const modeKey = manualAuxiliary ? "settingsInstallation.sourceChoiceAuxiliary" : OVERVIEW_MODE_LABEL_KEYS[modeCode];
+    const auxiliaryOnly = isAuxiliaryOnlyMode(controlModeLabel);
+    const modeKey = auxiliaryOnly ? "settingsInstallation.sourceChoiceAuxiliary" : OVERVIEW_MODE_LABEL_KEYS[modeCode];
     const enabled = isEntityActive("openquattEnabled");
     const title = enabled && modeKey ? t(modeKey) : primary.value;
     const detail = enabled && modeKey && primary.value !== title ? primary.value : "";
@@ -694,7 +702,7 @@ import { renderStatCard } from "./stat-card.js";
       title,
       detail,
       comparison: primary.comparison || "",
-      tone: (modeCode === "CM4" && !manualAuxiliary) || modeCode === "CM98" ? "orange" : primary.tone,
+      tone: (modeCode === "CM4" && !auxiliaryOnly) || modeCode === "CM98" ? "orange" : primary.tone,
       rows: [
         { label: t("overview.cardStrategy"), value: strategyLabel },
         { label: t("overview.cardControlMode"), value: modeCode || controlModeLabel },
@@ -982,13 +990,13 @@ import { renderStatCard } from "./stat-card.js";
   }
 
   export function getOverviewRoomDetail(roomKey, setpointKey) {
-    const setpoint = getEntityStateText(setpointKey);
-    const delta = getEntityNumericValue(roomKey) - getEntityNumericValue(setpointKey);
+    const setpoint = getOverviewReading(setpointKey);
+    const delta = parseLooseNumber(getEntityValue(roomKey)) - parseLooseNumber(getEntityValue(setpointKey));
     const detail = t("overview.tempHeroDetail", { setpoint });
     if (!Number.isFinite(delta) || Math.abs(delta) < 0.05) {
       return detail;
     }
-    const deltaText = formatNumericState(Math.abs(delta), 1, "°C");
+    const deltaText = formatOverviewReading(formatNumericState(Math.abs(delta), 1, "°C"));
     return `${detail} · ${t(delta < 0 ? "overview.tempHeroBelow" : "overview.tempHeroAbove", { value: deltaText })}`;
   }
 
@@ -1000,7 +1008,7 @@ import { renderStatCard } from "./stat-card.js";
       title: model.title,
       signature: getOverviewTempsRenderSignature(model),
       body: `
-        ${renderOverviewCardHero(getEntityStateText(room.key), getOverviewRoomDetail(room.key, setpoint.key))}
+        ${renderOverviewCardHero(getOverviewReading(room.key), getOverviewRoomDetail(room.key, setpoint.key))}
         <div class="oq-overview-cardrows">
           ${rows.map((row) => renderTempRow(row.label, row.key, row.value || "")).join("")}
         </div>

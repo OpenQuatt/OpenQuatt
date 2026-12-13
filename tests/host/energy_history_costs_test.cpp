@@ -57,6 +57,53 @@ int main() {
     assert(sample.electricity == 0 && !(sample.flags & ELECTRICITY_SEEN));
     assert(rebooted.day.electricity_pico == hour.electricity);
   }
+  // Same hour, one unverified off sample between known positive boiler energy.
+  // An off sample adds zero to the right-hand daily integrator, so it must
+  // not throw away the costs of the 1.6 kWh that was measured separately.
+  enum class GasCase { FIXED, DYNAMIC, NO_TARIFF, INVALID_POSITIVE };
+  for (const auto scenario : {GasCase::FIXED, GasCase::DYNAMIC, GasCase::NO_TARIFF, GasCase::INVALID_POSITIVE}) {
+    Meter meter;
+    constexpr uint32_t first = 1800000000U;
+    const TariffPeriod gas_period{first, first + 3600, 1500000};
+    const TariffSchedule forecast{&gas_period, 1};
+    const TariffSchedule missing_price{};
+    const auto* schedule = scenario == GasCase::DYNAMIC     ? &forecast
+                           : scenario == GasCase::NO_TARIFF ? &missing_price
+                                                            : nullptr;
+    meter.configure(0, 300000, 1500000, Auxiliary::GAS);
+    HourBooking sample{}, hour{};
+    for (unsigned n = 0; n <= 3; ++n) {
+      if (n == 3) {
+        meter.auxiliary_quality(true, 4000.0f);
+        meter.auxiliary_quality(false, scenario == GasCase::INVALID_POSITIVE ? 4000.0f : 0.0f);
+      }
+      const uint32_t epoch = first + 30 * n;
+      meter.capture(20261211, 30000 * n, epoch, 0, n == 3 ? 1600000 : 0, epoch * 1000ULL, nullptr, schedule,
+                    6 * 3600000 + 30000 * n, &sample);
+      hour.accumulate(sample);
+    }
+    const auto stored = StoredHour::pack(hour);
+    assert(stored.flags & GAS_GAP);
+    const auto gas_before = meter.day.gas_pico;
+    meter.auxiliary_quality(false, 0.0f);
+    meter.capture(20261211, 120000, first + 120, 0, 1600000, (first + 120ULL) * 1000, nullptr, schedule,
+                  6 * 3600000 + 120000, &sample);
+    assert(sample.gas == 0 && (sample.flags & GAS_GAP) && !(sample.flags & GAS_SEEN));
+    assert(meter.day.gas_pico == gas_before);
+    if (scenario == GasCase::INVALID_POSITIVE) {
+      assert(meter.day.gas == 0U && meter.day.gas_pico == 0);
+    } else {
+      constexpr uint32_t gas = 182025U;
+      assert(meter.day.gas == gas);
+      if (scenario == GasCase::NO_TARIFF) {
+        assert(meter.day.unpriced_gas == gas && meter.day.gas_pico == 0 && stored.gas == 0);
+      } else {
+        assert(meter.day.gas_pico == 273037500000LL && meter.day.unpriced_gas == 0U);
+        assert(stored.gas == 273);
+      }
+    }
+  }
+
   // A 20 s interval straddles a real clock-hour and tariff change. Each
   // side receives 5 Wh, settled against its own actual price.
   for (bool dynamic : {false, true}) {
