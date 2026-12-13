@@ -54,10 +54,9 @@ export async function previewFixedCost(button) {
       });
     if (controller.signal.aborted || !pane.isConnected) return;
     if (data.status === "estimate" && Number.isInteger(data.quantity) && data.quantity > 0) {
-      const booked = data.booked === null ? "–" : euro(data.booked);
-      const total = data.booked === null ? "–" : euro(BigInt(data.booked) + BigInt(data.extra));
-      output.textContent = t("costs.previewResult", { booked, extra: euro(data.extra), total,
-        quantity: formatNumber(data.quantity / 1e6, { maximumFractionDigits: 3 }) }) +
+      const amount = { extra: euro(data.extra), quantity: formatNumber(data.quantity / 1e6, { maximumFractionDigits: 3 }) };
+      output.textContent = (data.booked === null ? t("costs.previewUnknown", amount)
+        : t("costs.previewResult", { ...amount, booked: euro(data.booked), total: euro(BigInt(data.booked) + BigInt(data.extra)) })) +
         (data.gap ? ` ${t("costs.previewGap")}` : "");
     } else {
       output.textContent = data.status === "none" ? t("costs.previewNone") : unavailable;

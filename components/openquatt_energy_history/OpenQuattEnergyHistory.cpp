@@ -913,7 +913,11 @@ OpenQuattEnergyHistory::CostPreviewStatus OpenQuattEnergyHistory::advance_cost_p
     EnergyHistoryRecord record{};
     if (!this->read_record_(sequence % this->flash_slot_count_, &record))
       return preview.status = CostPreviewStatus::UNAVAILABLE;
-    if (!this->record_valid_(record) || record.sequence != sequence || record.date_key != preview.date_key) continue;
+    if (record.magic != RECORD_MAGIC || record.version != RECORD_VERSION || record.sequence != sequence ||
+        record.date_key != preview.date_key)
+      continue;
+    // Do not fall back to an older snapshot for this day if the newest identifiable record was torn.
+    if (!this->record_valid_(record)) return preview.status = CostPreviewStatus::UNAVAILABLE;
     if ((record.flags & FLAG_PARTIAL) != 0U) {
       preview.coverage = CostPreviewCoverage::NOT_CLOSED;
       return preview.status = CostPreviewStatus::DONE;
@@ -924,6 +928,11 @@ OpenQuattEnergyHistory::CostPreviewStatus OpenQuattEnergyHistory::advance_cost_p
       return preview.status = CostPreviewStatus::DONE;
     }
     const auto day = costs::unpack(packed);
+    // The stored unpriced bucket does not separate metered electricity from e-boiler estimates.
+    if ((day.flags & costs::ELECTRIC_AUX_ESTIMATE) != 0U) {
+      preview.coverage = CostPreviewCoverage::UNAVAILABLE;
+      return preview.status = CostPreviewStatus::DONE;
+    }
     preview.flags = day.flags;
     preview.booked_pico = day.electricity_pico;
     preview.quantity = day.unpriced_electricity;

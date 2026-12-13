@@ -539,6 +539,10 @@ static void test_historical_cost_preview() {
   // Deliberately nonchronological: imports can add earlier calendar days later.
   append(history, 20261113U, &partial);
   append(history, 20261112U, &priced_zero);
+  auto e_boiler_estimate = partial;
+  e_boiler_estimate.flags |= costs::ELECTRIC_AUX_ESTIMATE;
+  e_boiler_estimate.electric_aux = 500'000;
+  append(history, 20261111U, &e_boiler_estimate);
   const auto original = history.flash.bytes;
   const auto request = [&](uint32_t date, const char* rate) {
     httpd_req_t req{date, rate, {}};
@@ -579,6 +583,16 @@ static void test_historical_cost_preview() {
   finish(history, preview);
   assert(preview.coverage == Coverage::NO_EXACT_COST);
   assert(history.flash.bytes == newer);
+
+  History torn_newest;
+  initialize(torn_newest);
+  append(torn_newest, 20261113U, &partial);
+  append(torn_newest, 20261113U, &partial);
+  const auto crc =
+      torn_newest.BASE_OFFSET + torn_newest.FLASH_SLOT_SIZE + offsetof(History::EnergyHistoryRecord, crc32);
+  torn_newest.flash.bytes[crc] ^= 0x10U;
+  assert(torn_newest.start_cost_preview_(preview, 20261113U, 250000) == Status::MORE);
+  assert(torn_newest.advance_cost_preview_(preview) == Status::UNAVAILABLE);
 
   History partial_close;
   initialize(partial_close);

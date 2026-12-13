@@ -159,8 +159,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus dev 886b1e14 (Node 24.4.1); preserves the existing 655 B raw headroom.
     // Tariffs 3/6: manual choice and its diagnostics add 1,803 B raw on dev 3b38c3ec (Node 24.14.1).
     // Tariffs 5A: read-only daily electricity estimate on dev d0912ee3 (Node 24.14.1):
-    // +2,709 B raw / +952 B gzip, keeping the existing 118 B raw headroom.
-    raw: 1_698_463,
+    // +2,809 B raw / +969 B gzip, keeping the existing 118 B raw headroom.
+    raw: 1_698_563,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

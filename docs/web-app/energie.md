@@ -40,9 +40,9 @@ Kies onder **Installatie → Aanvullende warmtebron** of je ketel op gas of elek
 
 ### Stroomkosten ramen voor één dag
 
-Kies in **Resultaten → Dag** een afgesloten dag, open **Stroomkosten ramen** en vul een vast bedrag per kWh in. De schatting geldt alleen voor gemeten elektriciteitsverbruik waarvoor bekend is dat er nog geen prijs is geboekt. Geboekte kosten, schatting en het gecombineerde bedrag staan apart; ontbrekende meetgegevens blijven onbekend. Dit wijzigt geen tarief, archief, grafiek of export en voegt geen uurbedragen toe.
+Kies in **Resultaten → Dag** een afgesloten dag, open **Stroomkosten ramen** en vul een vast bedrag per kWh in. De schatting geldt alleen voor vastgelegd ongeprijsd elektriciteitsverbruik. Geboekte kosten, schatting en het gecombineerde bedrag staan apart; ontbrekende verbruiksgegevens blijven onbekend. Dit wijzigt geen tarief, archief, grafiek of export en voegt geen uurbedragen toe.
 
-De controller controleert hiervoor alleen de recentste archiefrecords. Als de dag buiten dat bereik ligt of er geen betrouwbare match is tussen energie en kosten, geeft OpenQuatt geen schatting.
+Schattingen voor elektrische bijverwarming zijn niet van gemeten stroom te scheiden. Bevat een dag zulke schattingen, dan geeft OpenQuatt daarvoor geen raming. De controller controleert alleen de recentste archiefrecords. Als de dag buiten dat bereik ligt of er geen betrouwbare match is tussen energie en kosten, geeft OpenQuatt geen schatting.
 
 ### Dynamische tarieven gebruiken
 
