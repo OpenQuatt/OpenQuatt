@@ -51,6 +51,7 @@ struct FakeIncidentManager {
   bool live_boot_resume(unsigned) const { return false; }
   bool boot_handoff_provisional(unsigned) const { return false; }
   void stop_boot_handoff(unsigned) {}
+  void set_boot_regular_level(unsigned hp, int level) { units[hp-1].boot_resume.set_regular_level(level); }
   bool boot_regular_command_allowed(unsigned,uint16_t,int) const { return true; }
   int update_boot_resume(unsigned hp,bool abort,bool ready,bool inputs,bool adopt,uint32_t now, oq_boot_resume::Demand demand = oq_boot_resume::Demand::WAIT_COMMAND) {
     return units[hp-1].boot_resume.update(now,abort,ready,inputs,adopt,demand);

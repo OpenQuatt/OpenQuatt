@@ -67,6 +67,7 @@ struct FakeIncidentManager {
   bool live_boot_resume(unsigned hp) const { return boot_resume(hp).live(); }
   bool boot_handoff_provisional(unsigned hp) const { return boot_resume(hp).provisional(); }
   void stop_boot_handoff(unsigned hp) { boot[hp-1].cancel(); }
+  void set_boot_regular_level(unsigned hp, int level) { boot[hp-1].set_regular_level(level); }
   bool boot_regular_command_allowed(unsigned hp, uint16_t address, int value) const {
     return boot_resume(hp).allows_regular_command(address, value);
   }
