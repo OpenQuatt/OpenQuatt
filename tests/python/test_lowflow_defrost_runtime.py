@@ -26,7 +26,7 @@ class LowflowDefrostRuntimeTest(unittest.TestCase):
         request = (CONTROL / "oq_thermal_request_runtime.h").read_text()
         actuator = (CONTROL / "oq_thermal_actuator_runtime.h").read_text()
         request_methods = "\n".join(method(request, name) for name in (
-            "tick", "mode_is_cooling_", "target_is_cooling_", "dew_stop_blocks_retained_",
+            "tick", "has_regular_handoff_decision", "mode_is_cooling_", "target_is_cooling_", "dew_stop_blocks_retained_",
             "defrost_hold_", "minimum_runtime_hold_", "run_inactive_"))
         request_fields = request[request.index("\n private:\n") + len("\n private:\n"):request.index("  bool update_startup_inhibit_(")]
         actuator_methods = "\n".join(method(actuator, name) for name in (
@@ -52,10 +52,17 @@ class LowflowDefrostRuntimeTest(unittest.TestCase):
 // This regression exercises the established safety chain after ordinary boot.
 // Active boot acquisition is executed in oq_compressor_command_runtime_test.
 namespace oq_boot_resume_runtime {
-struct Safety { bool abort=false, ready=false; };
+struct Safety {
+  bool abort=false, ready=false;
+  const char* cause=nullptr;
+  bool live_ready=false;
+  oq_boot_resume::Input input=oq_boot_resume::Input::BLOCKED;
+};
 inline void update(bool) {}
 inline bool ota_hold(bool) { return false; }
-inline Safety capture(bool) { return {false, true}; }
+inline Safety capture(bool, bool live=false) {
+  return {false,true,nullptr,live,oq_boot_resume::Input::READY};
+}
 }
 #define id(x) x
 #define OQ_REQUEST_SECONDARY_ID(x) hp2_##x
@@ -89,7 +96,7 @@ float oq_dual_hp_enable_hold_elapsed_accum_min=0, oq_dual_hp_disable_hold_elapse
 float oq_dual_hp_emergency_hold_elapsed_accum_min=0;
 int oq_curve_single_owner_hp=0, oq_control_mode_code=1, oq_actuator_hp1_req=0, oq_actuator_hp2_req=0;
 bool oq_heating_external_support_run=false;
-int oq_request_strategy_code=0, oq_request_hp1_level=0, oq_request_hp2_level=0;
+int oq_request_strategy_code=0, oq_request_hp1_level=0, oq_request_hp2_level=0, oq_strategy_active_code=0;
 uint32_t oq_duo_request_hold_until_ms=0, oq_heat_last_loop_ms=0;
 int oq_heat_mode_code=0, oq_heat_last_mode_code=-1;
 int oq_cooling_request_hp1_level=0, oq_cooling_request_hp2_level=0;
@@ -116,6 +123,38 @@ struct TickConfig {
   int minimum_runtime_floor_s=300, demand_max_f=20;
   float minimum_flow_lph=400, flow_mismatch_threshold_lph=150;
 };
+struct Incident {
+  bool available_for_start=true, must_stop=false, running_confirmed=true;
+  bool stop_confirmed=false, stop_confirmation_pending=false;
+  oq_incidents::RunState run_state=oq_incidents::RunState::RUNNING;
+  bool stop_unconfirmed=false, confirmed_link_loss_active=false;
+};
+std::vector<std::string> events;
+struct IncidentManager {
+  Incident hp[2];
+  bool startup[2]={false,false};
+  Incident get_outputs(int i) const { return hp[i-1]; }
+  bool startup_inhibited(int i) const { return startup[i-1]; }
+  oq_boot_resume::Policy boot[2];
+  bool boot_resume_pending(int i, uint32_t now) const { return boot[i-1].pending(now); }
+  bool boot_handoff_provisional(int i) const { return boot[i-1].provisional(); }
+  bool live_boot_resume(int i) const { return boot[i-1].live(); }
+  void stop_boot_handoff(int i) {
+    if (!boot[i-1].provisional()) return;
+    boot[i-1].cancel();
+    startup[i-1]=true;
+  }
+  void set_boot_regular_level(int i, int level) { boot[i-1].set_regular_level(level); }
+  void confirm_boot_regular_handoff(int i, uint32_t now) { boot[i-1].confirm_regular(now); }
+  uint32_t rest_ms[2]={240000,240000};
+  bool boot_protection_hold(int i, uint32_t now) const { return boot[i-1].protection_hold(now); }
+  uint32_t minimum_off_remaining_ms(int i, uint32_t) const { return rest_ms[i-1]; }
+  bool request_start(int, uint8_t, uint32_t) { events.push_back("start"); return true; }
+  void request_stop(int i, uint32_t) {
+    events.push_back("stop"); auto& incident=hp[i-1];
+    incident.run_state=oq_incidents::RunState::STOPPING;
+  }
+} oq_incident_manager;
 struct RequestRuntime {
   // REQUEST_FIELDS
   int previous[2]={8,8};
@@ -135,29 +174,9 @@ struct RequestRuntime {
   template<class... T> void publish_debug_(T...) {}
   // REQUEST_METHODS
 };
-struct Incident {
-  bool available_for_start=true, must_stop=false, running_confirmed=true;
-  bool stop_confirmed=false, stop_confirmation_pending=false;
-  oq_incidents::RunState run_state=oq_incidents::RunState::RUNNING;
-  bool stop_unconfirmed=false, confirmed_link_loss_active=false;
-};
-std::vector<std::string> events;
-struct IncidentManager {
-  Incident hp[2];
-  bool startup[2]={false,false};
-  Incident get_outputs(int i) const { return hp[i-1]; }
-  bool startup_inhibited(int i) const { return startup[i-1]; }
-  oq_boot_resume::Policy boot[2];
-  bool boot_resume_pending(int i, uint32_t now) const { return boot[i-1].pending(now); }
-  uint32_t rest_ms[2]={240000,240000};
-  bool boot_protection_hold(int i, uint32_t now) const { return boot[i-1].protection_hold(now); }
-  uint32_t minimum_off_remaining_ms(int i, uint32_t) const { return rest_ms[i-1]; }
-  bool request_start(int, uint8_t, uint32_t) { events.push_back("start"); return true; }
-  void request_stop(int i, uint32_t) {
-    events.push_back("stop"); auto& incident=hp[i-1];
-    incident.run_state=oq_incidents::RunState::STOPPING;
-  }
-} oq_incident_manager;
+namespace oq_thermal_request_runtime {
+inline RequestRuntime& runtime() { static RequestRuntime request; return request; }
+}
 struct DefrostCycle {
   bool fault=false, is_fresh=true, active=true;
   bool telemetry_fault(uint32_t) const { return fault; }
@@ -231,7 +250,8 @@ namespace oq_frequency_runtime { Context capture() { return ::frequency(); } }
 void reset() {
   oq_control_mode_code=1; oq_heat_mode_code=0; oq_heat_last_mode_code=-1; oq_heat_last_loop_ms=0;
   oq_actuator_hp1_req=oq_actuator_hp2_req=0; startup_test_mask=0;
-  oq_request_strategy_code=oq_request_hp1_level=oq_request_hp2_level=0;
+  oq_request_strategy_code=oq_request_hp1_level=oq_request_hp2_level=oq_strategy_active_code=0;
+  oq_thermal_request_runtime::runtime()={};
   events.clear(); oq_water_temp_hard_trip_active=oq_lowflow_fault_active=false;
   oq_supervisory_state_runtime::runtime().hold_hp=0;
   oq_cooling_stop_reason_code=0;
@@ -355,7 +375,7 @@ int main() {
   // Adoption can happen after the tick snapshot, including across millis wrap.
   // Execute the real actuator with CM1's zero request: its first hold must not
   // underflow and fall through to a physical stop. Safety still wins.
-  for(bool hp : {true,false}) for(uint32_t tick : {100000U, UINT32_MAX}) {
+  for(bool hp : {true,false}) for(uint32_t tick : {100000U, UINT32_MAX}) for(bool timeout : {false,true}) {
     reset(); ActuatorRuntime a; Cycle c; c.frequency=f; c.config.now_ms=tick;
     const auto slot=hp?0:1;
     a.retained[slot]={};
@@ -368,15 +388,20 @@ int main() {
     boot.observe(2099,2,clock_ms); boot.observe(2103,40,clock_ms);
     assert(boot.update(clock_ms,false,true,true,true)==17);
     assert(a.apply_level_(hp,0,false,c)==17 && events.empty());
-    oq_lowflow_fault_active=true;
+    if (timeout) {
+      // The unacknowledged hold expires at the new absolute boot deadline.
+      clock_ms=tick-1000U+oq_boot_resume::INPUT_ACQUISITION_MS-1U;
+      c.config.now_ms=clock_ms;
+      assert(boot.protection_hold(clock_ms));
+      assert(a.apply_level_(hp,0,false,c)==17 && events.empty());
+      c.config.now_ms=++clock_ms;
+      assert(boot.stop_required(clock_ms));
+    } else {
+      oq_lowflow_fault_active=true;
+    }
     assert(a.apply_level_(hp,0,false,c)==0);
+    assert(boot.stop_required(clock_ms) && oq_incident_manager.startup_inhibited(slot+1));
     assert((events==std::vector<std::string>{"clear","stop","mode0-force","level0-force"}));
-    oq_lowflow_fault_active=false; events.clear();
-    oq_incident_manager.hp[slot]={};
-    clock_ms+=oq_boot_resume::PROTECTION_HOLD_MS;
-    c.config.now_ms=clock_ms;
-    assert(a.apply_level_(hp,0,false,c)==0); // The hold expires at its real boundary.
-    assert(!events.empty());
   }
   using namespace oq_power_house_dispatch;
   const DispatchTuning tuning{9000,10000,5,150,450,1930.5f,1};
@@ -509,10 +534,19 @@ int main() {
   assert(a.previous[0]==1 && a.previous[1]==1 && a.physical[0]==1 && a.physical[1]==1);
   assert(in.hp1.levels[a.previous[0]].thermal_w+in.hp2.levels[a.previous[1]].thermal_w==feasible.expected_w);
   assert(std::count(events.begin(),events.end(),"start")==1);
-  clock_ms+=oq_boot_resume::PROTECTION_HOLD_MS; c.config.now_ms=clock_ms;
-  in.now_ms=clock_ms; in.requested_w=6500; in.hp1.candidate.previous_applied_level=1;
-  const auto expired=capture_boot(in); assert(expired.hp2.fixed_level==0);
-  const auto modulated=decide_dispatch(expired,tuning,{});
+  // Only a valid regular decision and same-unit readback release the hold;
+  // the old fixed-duration timer can no longer release it to modulation.
+  oq_control_mode_code=2;
+  oq_strategy_active_code=oq_request_strategy_code=oq_request::STRATEGY_POWER_HOUSE;
+  oq_actuator_hp1_req=oq_actuator_hp2_req=1;
+  oq_thermal_request_runtime::runtime().guard_snapshot_initialized_=true;
+  events.clear();
+  assert(a.apply_level_(false,1,false,c)==1 && boot.provisional());
+  assert(boot.observe(1999,1,clock_ms)==false);
+  assert(a.apply_level_(false,1,false,c)==1 && !boot.provisional());
+  in.requested_w=6500; in.hp1.candidate.previous_applied_level=1;
+  const auto released=capture_boot(in); assert(released.hp2.fixed_level==0);
+  const auto modulated=decide_dispatch(released,tuning,{});
   assert(modulated.output_valid && modulated.hp1_level==1 && modulated.hp2_level==2 && modulated.expected_w==6500);
   events.clear();
   assert(a.apply_level_(true,modulated.hp1_level,false,c)==1);

@@ -578,7 +578,9 @@ test("flowOutputIpwm publiceert de bestaande actuatoruitgang zonder tweede regel
   assert.doesNotMatch(flowOutputSensor, /update_interval: 1s/);
   assert.equal((flowRuntime.match(/id\(oq_flow_last_pwm\) = pwm;/g) || []).length, 1);
   assert.equal((flowRuntime.match(/id\(oq_flow_output_ipwm\)\.publish_state\(\(float\)pwm\);/g) || []).length, 1);
-  assert.equal((flowRuntime.match(/set_output_pwm_\(/g) || []).length, 7);
+  assert.equal((flowRuntime.match(/set_output_pwm_\(/g) || []).length, 9);
+  // A resumed readback can seed the display, not a second actuator state.
+  assert.match(flowRuntime, /set_output_pwm_\(circulation\.confirmed_pwm\);[^\n]*no R2015 write/);
   assert.doesNotMatch(flowPackage, /id\(oq_flow_last_pwm\)\s*=/);
   assert.doesNotMatch(flowPackage, /id\(oq_flow_output_ipwm\)\.publish_state/);
   assert.equal(ENTITY_DEFS.flowOutputIpwm.domain, "sensor");

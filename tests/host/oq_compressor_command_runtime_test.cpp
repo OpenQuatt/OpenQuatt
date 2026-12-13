@@ -131,10 +131,8 @@ void cancelled_boot_blocks_positive_writes_before_incident_refresh() {
     const unsigned slot = first ? 0U : 1U, hp = slot + 1U;
     for (const bool live : {false, true}) {
       for (const bool check_queue : {false, true}) {
-        prepare_running_boot(first);
+        prepare_running_boot(first, live ? oq_boot_resume::Trigger::CONTROLLER_DIP : oq_boot_resume::Trigger::PLANNED);
         if (live) {
-          auto& boot = oq_incident_manager.boot[slot];
-          boot.begin(true, test_now_ms, oq_boot_resume::Trigger::CONTROLLER_DIP);
           oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
             return oq_boot_resume_runtime::Sources{true, true, true, 1000, true, oq_boot_resume::Input::READY,
                                                    true, false};

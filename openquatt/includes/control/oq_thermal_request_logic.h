@@ -8,8 +8,7 @@
 namespace oq_request {
 
 // Per-unit bits describe the request tick which produced the cached intents.
-inline bool has_regular_handoff_decision(uint8_t blocked_mask, unsigned hp, bool regular_heat,
-                                         bool any_requested) {
+inline bool has_regular_handoff_decision(uint8_t blocked_mask, unsigned hp, bool regular_heat, bool any_requested) {
   return regular_heat && any_requested && (blocked_mask & (hp == 1U ? 1U : 2U)) == 0U;
 }
 

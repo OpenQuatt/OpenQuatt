@@ -69,10 +69,13 @@ class InputSourceRuntimeContractTest(unittest.TestCase):
     def test_frost_uses_fixed_pwm_and_only_compressor_postflow_can_boost(self) -> None:
         self.assertRegex(SUBSTITUTIONS_YAML, r'(?m)^oq_cm98_pump_ipwm: "800"\s')
         self.assertIn("const bool postflow = cm_code == 1 && config.compressor_postflow_active;", FLOW_RUNTIME)
-        self.assertIn("if (!postflow) postflow_recovery_ = {};", FLOW_RUNTIME)
         frost_branch = FLOW_RUNTIME.split("} else if (frost) {", 1)[1].split("} else {", 1)[0]
         self.assertIn("pwm = oq_flow_control::clamp_ipwm(config.frost_ipwm);", frost_branch)
-        self.assertIn("postflow_recovery_.update(circulation, config.minimum_flow_lph", FLOW_RUNTIME)
+        postflow_branch = FLOW_RUNTIME.split("if (postflow) {", 1)[1].split("if (waiting_for_boot_pump_)", 1)[0]
+        self.assertEqual(FLOW_RUNTIME.count("oq_flow_control::postflow_write_pwm("), 1)
+        self.assertIn("postflow_write_pwm(circulation, config.minimum_flow_lph, last_good)", postflow_branch)
+        self.assertIn("if (pwm && write_pumps_(pwm, true))", postflow_branch)
+        self.assertNotIn("write_pumps_", frost_branch)
 
 
     def test_entity_options_defaults_and_ranges_are_preserved(self) -> None:

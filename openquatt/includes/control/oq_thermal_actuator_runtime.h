@@ -579,8 +579,8 @@ class Runtime {
                               (id(oq_control_mode_code) == 2 || id(oq_control_mode_code) == 3) &&
                               (id(oq_strategy_active_code) == 2 || id(oq_strategy_active_code) == 3) &&
                               id(oq_request_strategy_code) == id(oq_strategy_active_code);
-    const bool regular_decision = provisional &&
-        oq_thermal_request_runtime::runtime().has_regular_handoff_decision(hp_index, regular_heat);
+    const bool regular_decision =
+        provisional && oq_thermal_request_runtime::runtime().has_regular_handoff_decision(hp_index, regular_heat);
     const bool boot_hold = boot.boot_protection_hold(hp_index, millis()) && !defrost->cycle.observed_active() &&
                            !defrost->holding() && !oil_return;
     const auto boot_safety =

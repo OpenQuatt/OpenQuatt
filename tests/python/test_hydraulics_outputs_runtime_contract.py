@@ -47,13 +47,18 @@ class HydraulicsOutputsRuntimeContractTest(unittest.TestCase):
     def test_pending_handoff_preserves_the_physical_pump_command(self) -> None:
         pending = FLOW_RUNTIME.index("waiting_for_boot_pump_ = true")
         resumed = FLOW_RUNTIME.index("resumed_pump_(millis(), 0)", pending)
-        self.assertIn("return;", FLOW_RUNTIME[pending:resumed])
-        self.assertLess(resumed, FLOW_RUNTIME.index("postflow_recovery_.update"))
-        pv = FLOW_RUNTIME.index("flow_lph = boot_pump.flow_lph", resumed)
-        self.assertLess(FLOW_RUNTIME.index("id(flow_rate_selected).state", resumed), pv)
-        self.assertLess(pv, FLOW_RUNTIME.index("oq_flow_control::update_pi"))
-        self.assertIn("if (resumed.pwm) {", FLOW_RUNTIME[resumed:pv])
-        self.assertIn('start_auto_(config, "boot handoff", resumed.pwm)', FLOW_RUNTIME)
+        postflow = FLOW_RUNTIME.index("const int pwm = oq_flow_control::postflow_write_pwm")
+        self.assertLess(pending, postflow)
+        self.assertLess(postflow, resumed)
+        pending_branch = FLOW_RUNTIME[pending:postflow].split("if (postflow)", 1)[0]
+        self.assertIn("return;", pending_branch)
+        self.assertNotIn("write_pumps_", pending_branch)
+        seed_only = FLOW_RUNTIME[resumed:FLOW_RUNTIME.index("    int pwm =", resumed)]
+        self.assertIn("const int seed = resumed.pwm ? resumed.pwm", seed_only)
+        self.assertIn('start_auto_(config, "boot handoff", seed)', seed_only)
+        self.assertIn("return;", seed_only)
+        self.assertNotIn("write_pumps_", seed_only)
+        self.assertLess(resumed, FLOW_RUNTIME.index("oq_flow_control::update_pi"))
 
     def test_hidden_flow_pwm_entities_are_fixed_build_contracts(self) -> None:
         for retired_id in ("oq_flow_frost_pwm", "oq_flow_auto_start_pwm"):

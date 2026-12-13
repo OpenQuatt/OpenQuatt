@@ -334,10 +334,11 @@ inline void reset() {
   assert(queued(true, 3999, 4));  // Every gate test starts from a currently authorized pending request.
 }
 
-inline void prepare_running_boot(bool hp1_running = true) {
+inline void prepare_running_boot(bool hp1_running = true,
+                                 oq_boot_resume::Trigger trigger = oq_boot_resume::Trigger::PLANNED) {
   reset();
   auto& boot = oq_incident_manager.boot[hp1_running ? 0 : 1];
-  boot.begin(true, test_now_ms);
+  boot.begin(true, test_now_ms, trigger);
   for (auto command : {std::pair<uint16_t, float>{3999, 2}, {1999, 17}, {2099, 2}, {2103, 60}})
     boot.observe(command.first, command.second, test_now_ms);
 #if OQ_TOPOLOGY_DUO
