@@ -578,9 +578,13 @@ test("flowOutputIpwm publiceert de bestaande actuatoruitgang zonder tweede regel
   assert.doesNotMatch(flowOutputSensor, /update_interval: 1s/);
   assert.equal((flowRuntime.match(/id\(oq_flow_last_pwm\) = pwm;/g) || []).length, 1);
   assert.equal((flowRuntime.match(/id\(oq_flow_output_ipwm\)\.publish_state\(\(float\)pwm\);/g) || []).length, 1);
-  assert.equal((flowRuntime.match(/set_output_pwm_\(/g) || []).length, 9);
-  // A resumed readback can seed the display, not a second actuator state.
-  assert.match(flowRuntime, /set_output_pwm_\(circulation\.confirmed_pwm\);[^\n]*no R2015 write/);
+  assert.equal((flowRuntime.match(/id\(oq_flow_last_pwm\)\s*=(?!=)/g) || []).length, 1);
+  // A boot handoff may seed the existing regulator output without sending a pump command.
+  const handoff = flowRuntime.match(/start_auto_\(config, "boot handoff", seed\);([\s\S]*?)\breturn;/)?.[1];
+  assert.ok(handoff, "de overnameroute moet na het initialiseren van de regelaar terugkeren");
+  assert.doesNotMatch(handoff, /\bwrite_pump\w*\s*\(/);
+  assert.match(flowRuntime, /const int pwm = resumed_pwm > 0 \? resumed_pwm/);
+  assert.match(flowRuntime, /void start_auto_\([\s\S]*?set_output_pwm_\(pwm\);/);
   assert.doesNotMatch(flowPackage, /id\(oq_flow_last_pwm\)\s*=/);
   assert.doesNotMatch(flowPackage, /id\(oq_flow_output_ipwm\)\.publish_state/);
   assert.equal(ENTITY_DEFS.flowOutputIpwm.domain, "sensor");
