@@ -133,7 +133,8 @@ class OpenQuattCloud : public Component,
     uint32_t internal_largest_low;
     uint64_t request_ms;
   };
-  static_assert(sizeof(Storage) <= 20U * 1024U, "cloud data must fit its strict PSRAM budget");
+  // 24 KB since the status carries the Chills (an 8 KB body); PSRAM only, allocated fail-closed.
+  static_assert(sizeof(Storage) <= 24U * 1024U, "cloud data must fit its strict PSRAM budget");
 
   // Published under lock_ for the HTTPD task.
   struct Published {
