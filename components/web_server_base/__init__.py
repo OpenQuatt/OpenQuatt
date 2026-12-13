@@ -64,8 +64,10 @@ CONFIG_SCHEMA = cv.All(
 async def to_code(config: ConfigType) -> None:
     from esphome import writer
 
+    from .httpd_form_body import install_httpd_form_body_patch
     from .http_request_update_source import install_update_source_patch
 
+    install_httpd_form_body_patch(CORE, writer)
     if "update/http_request" in CORE.loaded_platforms:
         install_update_source_patch(CORE, writer)
     var = cg.new_Pvariable(config[CONF_ID])
