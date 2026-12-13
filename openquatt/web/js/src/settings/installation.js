@@ -346,7 +346,7 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
 
   export function getInstallationMonitoringCount(key) {
     const value = getEntityNumericValue(key);
-    return Number.isNaN(value) ? "—" : String(Math.max(0, Math.round(value)));
+    return Number.isNaN(value) ? "—" : formatNumber(Math.max(0, value), { maximumFractionDigits: 0 });
   }
 
   export function formatInstallationMonitoringLastStart(key) {
@@ -579,7 +579,7 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
                 </div>
               ` : `
                 <button type="button" class="oq-start-summary" data-oq-action="toggle-compressor-limits" aria-expanded="false">
-                  <span><strong>${escapeHtml(t("settingsInstallation.limitsTitle"))}</strong><span>${escapeHtml(t("settingsInstallation.limitsSummary", { min: Number.isNaN(compressorLimit2h) ? "—" : Math.round(compressorLimit2h), max: Number.isNaN(compressorLimit72h) ? "—" : Math.round(compressorLimit72h) }))}</span></span>
+                  <span><strong>${escapeHtml(t("settingsInstallation.limitsTitle"))}</strong><span>${escapeHtml(t("settingsInstallation.limitsSummary", { min: Number.isNaN(compressorLimit2h) ? "—" : formatNumber(compressorLimit2h, { maximumFractionDigits: 0 }), max: Number.isNaN(compressorLimit72h) ? "—" : formatNumber(compressorLimit72h, { maximumFractionDigits: 0 }) }))}</span></span>
                   <strong>${escapeHtml(t("settingsInstallation.limitsAdjust"))}</strong>
                 </button>
               `}

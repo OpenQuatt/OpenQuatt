@@ -2,6 +2,7 @@ import { getEntityStateText, hasEntity } from "../core/app-shared.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
 import { renderOqIcon } from "../core/config.js";
 import { getEntityValue, getNumberMeta, parseLooseNumber } from "../core/entity-store.js";
+import { formatNumericState } from "../core/formatting.js";
 import { escapeHtml } from "../core/html.js";
 import { createOduGenerationDetectionModel } from "../core/odu-generation.js";
 import { state } from "../core/state.js";
@@ -61,13 +62,8 @@ export function getElectricalLimitTopologyInfo() {
   return { topology, generation, isDuo, isV2, generationKnown, standardA, absoluteMaxA, standardLabel };
 }
 
-export function formatDutchAmps(value) {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) {
-    return "—";
-  }
-  const text = numeric.toFixed(1).replace(".", ",");
-  return `${text.endsWith(",0") ? text.slice(0, -2) : text} A`;
+export function formatAmps(value) {
+  return formatNumericState(value, 1, "A", true);
 }
 
 export function formatIndicativeKw(currentA) {
@@ -136,7 +132,7 @@ export function getElectricalLimitBackupRestoreWarning(settings) {
   if (!Number.isFinite(backupA) || backupA <= info.standardA + 1e-9) {
     return "";
   }
-  return t("settingsElectrical.backupWarning", { limit: formatDutchAmps(backupA), standard: formatDutchAmps(info.standardA), label: info.standardLabel });
+  return t("settingsElectrical.backupWarning", { limit: formatAmps(backupA), standard: formatAmps(info.standardA), label: info.standardLabel });
 }
 
 export function resolveElectricalLimitView() {
@@ -166,7 +162,7 @@ export function resolveElectricalLimitView() {
 export function renderElectricalLimitRestore(view) {
   const busy = state.busyAction === "save-electricalCurrentLimit";
   const button = view.showRestore
-    ? `<button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="reset-electrical-limit-to-default" ${busy || state.loadingEntities ? "disabled" : ""}>${escapeHtml(t("settingsElectrical.restoreButton", { limit: formatDutchAmps(view.info.standardA) }))}</button>`
+    ? `<button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="reset-electrical-limit-to-default" ${busy || state.loadingEntities ? "disabled" : ""}>${escapeHtml(t("settingsElectrical.restoreButton", { limit: formatAmps(view.info.standardA) }))}</button>`
     : "";
   return `<div class="oq-settings-electrical-restore">${button}</div>`;
 }
@@ -175,7 +171,7 @@ export function renderElectricalLimitEntry(view = resolveElectricalLimitView()) 
   const { info, currentA } = view;
   const span = Math.max(1e-9, info.absoluteMaxA - view.minA);
   const standardPct = ((info.standardA - view.minA) / span) * 100;
-  return `<div class="oq-settings-electrical-entry"><span class="oq-settings-electrical-entry-label">${renderOqIcon("pencil", "oq-settings-electrical-label-icon")}${escapeHtml(t("settingsElectrical.entryLabel"))}</span><div class="oq-settings-electrical-slider-block"><div class="oq-helper-slider-meta"><span>${formatDutchAmps(view.minA)}</span><strong>${formatDutchAmps(currentA)}</strong><span>${formatDutchAmps(info.absoluteMaxA)}</span></div><div class="oq-settings-electrical-slider-track" style="--oq-electrical-standard-pct:${standardPct.toFixed(1)}%"><input class="oq-helper-range oq-settings-electrical-slider" type="range" data-oq-field="electricalCurrentLimit" min="${view.meta.min}" max="${view.meta.max}" step="${view.meta.step}" value="${escapeHtml(currentA)}" aria-label="${escapeHtml(t("settingsElectrical.entryLabel"))}" ${state.loadingEntities ? "disabled" : ""}></div></div><span class="oq-settings-electrical-entry-caption">${escapeHtml(t("settingsElectrical.entryCaption", { limit: formatDutchAmps(info.standardA), label: info.standardLabel }))}</span></div>`;
+  return `<div class="oq-settings-electrical-entry"><span class="oq-settings-electrical-entry-label">${renderOqIcon("pencil", "oq-settings-electrical-label-icon")}${escapeHtml(t("settingsElectrical.entryLabel"))}</span><div class="oq-settings-electrical-slider-block"><div class="oq-helper-slider-meta"><span>${formatAmps(view.minA)}</span><strong>${formatAmps(currentA)}</strong><span>${formatAmps(info.absoluteMaxA)}</span></div><div class="oq-settings-electrical-slider-track" style="--oq-electrical-standard-pct:${standardPct.toFixed(1)}%"><input class="oq-helper-range oq-settings-electrical-slider" type="range" data-oq-field="electricalCurrentLimit" min="${view.meta.min}" max="${view.meta.max}" step="${view.meta.step}" value="${escapeHtml(currentA)}" aria-label="${escapeHtml(t("settingsElectrical.entryLabel"))}" ${state.loadingEntities ? "disabled" : ""}></div></div><span class="oq-settings-electrical-entry-caption">${escapeHtml(t("settingsElectrical.entryCaption", { limit: formatAmps(info.standardA), label: info.standardLabel }))}</span></div>`;
 }
 
 export function renderElectricalLimitEstimate(view = resolveElectricalLimitView()) {
@@ -185,7 +181,7 @@ export function renderElectricalLimitEstimate(view = resolveElectricalLimitView(
 export function renderElectricalLimitFooter(view = resolveElectricalLimitView()) {
   const { info } = view;
   const warningMarkup = view.aboveStandard
-    ? `<div class="oq-settings-electrical-warning" role="alert"><span class="oq-settings-cooling-limit-warning-icon" aria-hidden="true">!</span><div class="oq-settings-electrical-warning-copy"><strong>${escapeHtml(t("settingsElectrical.warningTitle"))}</strong><span>${escapeHtml(t("settingsElectrical.warningCopy", { limit: formatDutchAmps(info.standardA), label: info.standardLabel }))}</span></div></div>`
+    ? `<div class="oq-settings-electrical-warning" role="alert"><span class="oq-settings-cooling-limit-warning-icon" aria-hidden="true">!</span><div class="oq-settings-electrical-warning-copy"><strong>${escapeHtml(t("settingsElectrical.warningTitle"))}</strong><span>${escapeHtml(t("settingsElectrical.warningCopy", { limit: formatAmps(info.standardA), label: info.standardLabel }))}</span></div></div>`
     : "";
   const belowMarkup = !view.aboveStandard && view.belowStandard
     ? `<p class="oq-settings-electrical-note">${escapeHtml(t("settingsElectrical.belowNote"))}</p>`

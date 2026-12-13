@@ -329,7 +329,7 @@ test("each Chill gets a two-column card with status on the left and controls on 
   // The heat pumps' schematic, normal cycle while cooling (the water side condenses).
   assert.match(markup, /class="oq-hp-schematic-board oq-chill-schematic is-running is-water-flowing is-fan-running"/);
   assert.match(markup, /data-oq-bind="left-exchanger-title">Condensor</);
-  assert.match(markup, /12\.0 °C/);
+  assert.match(markup, /12,0 °C/);
 });
 
 test("Chill cards start collapsed to their quick controls and the title opens the details", () => {
@@ -356,7 +356,7 @@ test("Chill cards start collapsed to their quick controls and the title opens th
   assert.equal(markup.match(/data-oq-action="chill-power"/g).length, 2);
   assert.equal(markup.match(/data-chill-mode="verwarmen"/g).length, 2);
   assert.equal(markup.match(/type="range"/g).length, 2);
-  assert.match(markup, /Ruimte nu <strong>20\.4 °C<\/strong>/);
+  assert.match(markup, /Ruimte nu <strong>20,4 °C<\/strong>/);
   assert.doesNotMatch(markup, /oq-hp-schematic-board|oq-chill-facts|oq-chill-card-body|data-oq-action="chill-fan"|aria-controls/);
   // The header says what each unit does: the direction it was commanded in, or its block.
   assert.match(markup, /oq-chill-link-badge--heat">Verwarmen</);
@@ -398,11 +398,11 @@ test("the overview says what the Chills do and why the heat pumps run", () => {
   state.entities.chillTelemetry1 = text('{"rt":16.3}');
   state.entities.chillSetpoint1 = num(22, "°C");
   state.entities.chillHeatPumpHelp = text("alleen chill");
-  assert.deepEqual(chillRow(), { label: "Chill", value: "Zolder verwarmt", notes: ["16.3 °C → 22.0 °C", "Warmtepomp draait alleen voor de Chill"] });
+  assert.deepEqual(chillRow(), { label: "Chill", value: "Zolder verwarmt", notes: ["16,3 °C → 22,0 °C", "Warmtepomp draait alleen voor de Chill"] });
   state.entities.chillHeatPumpHelp = text("met huis");
-  assert.deepEqual(chillRow().notes, ["16.3 °C → 22.0 °C", "Draait mee met de warmtepomp"]);
+  assert.deepEqual(chillRow().notes, ["16,3 °C → 22,0 °C", "Draait mee met de warmtepomp"]);
   state.entities.chillHeatPumpHelp = text("geen");
-  assert.deepEqual(chillRow().notes, ["16.3 °C → 22.0 °C"]);
+  assert.deepEqual(chillRow().notes, ["16,3 °C → 22,0 °C"]);
   // A missing target or room reading is left out, never shown as zero.
   state.entities.chillSetpoint1 = { value: null, state: "NA" };
   assert.deepEqual(chillRow().notes, []);
@@ -639,19 +639,19 @@ test("the Chill uses the heat pumps' schematic with its real readings, four-way 
   assert.match(markup, /oq-hp-tech-4way/);
   assert.match(markup, /Positie: 40 %/);  // EEV
   assert.match(markup, /Positie: Verwarmen/);  // four-way valve
-  for (const value of ["19.0 °C", "18.3 °C", "4910 rpm", "62.5 °C", "-3.2 °C", "2.7 bar", "31.4 °C", "10.8 °C", "0 rpm"]) {
+  for (const value of ["19,0 °C", "18,3 °C", "4.910 rpm", "62,5 °C", "-3,2 °C", "2,7 bar", "31,4 °C", "10,8 °C", "0 rpm"]) {
     assert.ok(markup.includes(value), value);
   }
   assert.match(markup, />Aan</);  // compressor state where the heat pumps show their frequency
   assert.doesNotMatch(markup, /discharge-pressure|inner-coil-temp/);  // no such sensors on a Chill
   // Footer: mode, room with humidity, fan and the water temperature drop.
-  assert.match(markup, /Verwarmen[\s\S]*10\.8 °C · 48 %[\s\S]*0 rpm[\s\S]*0\.7 K/);
-  assert.match(markup, /Water uit \(gemeten\)<\/dt><dd>18\.3 °C/);
+  assert.match(markup, /Verwarmen[\s\S]*10,8 °C · 48 %[\s\S]*0 rpm[\s\S]*0,7 K/);
+  assert.match(markup, /Water uit \(gemeten\)<\/dt><dd>18,3 °C/);
   assert.match(markup, /Ventilator<\/dt><dd>0 rpm · wacht tot de luchtspiraal warm is · Normaal/);
   assert.match(markup, /Controller<\/dt><dd>openchill-0\.4\.0 · <a href="http:\/\/192\.168\.1\.20\/" target="_blank" rel="noopener noreferrer">192\.168\.1\.20<\/a>/);
   assert.doesNotMatch(markup, /Update beschikbaar/);
   // The room temperature stands beside the setpoint, and the schematic labels it.
-  assert.match(markup, /Ruimte nu <strong>10\.8 °C<\/strong>/);
+  assert.match(markup, /Ruimte nu <strong>10,8 °C<\/strong>/);
   assert.match(markup, />Ruimte<\/text>/);
   // Fan-speed buttons write the firmware option strings.
   assert.match(markup, /oq-chill-mode is-active"[^>]*data-oq-action="chill-fan" data-chill-slot="1" data-chill-fan="normaal" aria-pressed="true"/);
@@ -777,7 +777,7 @@ test("a paired Chill waits for commissioning: question, checklist, flow test, th
     assert.match(markup, /class="oq-chill-commission-progress" role="progressbar"[^>]*aria-valuenow="23"/);
     assert.match(markup, /style="--oq-chill-progress:38\.3%;--oq-chill-progress-left:37s"/);
     assert.match(markup, /<span>23 s<\/span><span>60 s<\/span>/);
-    assert.match(markup, /4914 rpm/);
+    assert.match(markup, /4\.914 rpm/);
     assert.match(markup, /Doorstroming<\/dt><dd>ja/);
     assert.match(markup, /data-oq-action="chill-flow-stop"/);
     assert.match(markup, /chill-commission-finish" data-chill-slot="1" disabled/);

@@ -262,7 +262,7 @@ test("legend buttons hide a series from the chart while keeping it selectable", 
 test("heating curve target distinguishes inactive and missing values in both languages without hiding history", () => {
   const previousEntities = state.entities;
   try {
-    for (const [locale, label, inactive] of [["nl", "Stooklijndoel", "n.v.t."], ["en", "Heating curve target", "N/A"]]) {
+    for (const [locale, label, inactive, active] of [["nl", "Stooklijndoel", "n.v.t.", "35,2 °C"], ["en", "Heating curve target", "N/A", "35.2 °C"]]) {
       setLocale(locale);
       const card = getOverviewTrendCardsModel().find((item) => item.id === "temperatures");
       const target = card.series.find((series) => series.id === "supplyTarget");
@@ -280,7 +280,7 @@ test("heating curve target distinguishes inactive and missing values in both lan
         assert.ok(renderOverviewTrendLatestPill(target, sample).includes(`aria-label="${label}: —"`));
       }
       state.entities = { strategyActiveCode: entity(2), strategySupplyTarget: entity(35.2) };
-      assert.match(renderOverviewTrendLatestPill(target, sample), /35\.2\s+°C/);
+      assert.ok(renderOverviewTrendLatestPill(target, sample).includes(active));
     }
   } finally {
     state.entities = previousEntities;
@@ -303,7 +303,7 @@ test("live strategy switches patch the target value and accessible label", () =>
       : null,
   };
   try {
-    for (const [strategy, target, expected] of [[2, 35.2, "35.2  °C"], [3, 35.2, "n.v.t."], [2, "nan", "—"], [2, 36, "36.0  °C"], ["", 36, "—"]]) {
+    for (const [strategy, target, expected] of [[2, 35.2, "35,2 °C"], [3, 35.2, "n.v.t."], [2, "nan", "—"], [2, 36, "36,0 °C"], ["", 36, "—"]]) {
       state.entities = { strategyActiveCode: entity(strategy), strategySupplyTarget: entity(target) };
       patchOverviewTrendCurrentValues(root);
       assert.equal(valueElement.textContent, expected);
@@ -380,14 +380,19 @@ test("live trend values also update the accessible button label", () => {
 test("trend axis labels stay inside the drawn range and never overlap", () => {
   const series = [{ id: "flow", sampleKey: "flow", label: "Flow", tone: "sky", decimals: 0, unit: " L/h" }];
   const samples = [960, 820, 560, 520, 700, 940].map((flow, index) => ({ t: index * 3600000, flow }));
-  const model = getOverviewTrendChartModel(samples, series, { windowHours: 24, mockData: true });
-  const labels = model.yAxisLabels.map((label) => ({ value: Number(label.text), y: label.y }));
-  assert.ok(labels.length >= 2);
-  // A label clamped onto the plot edge breaks the linear value-to-position mapping.
-  const pixelsPerUnit = (labels[0].y - labels[1].y) / (labels[1].value - labels[0].value);
-  for (const label of labels.slice(2)) {
-    assert.ok(Math.abs((labels[0].y - label.y) / (label.value - labels[0].value) - pixelsPerUnit) < 0.001, `label ${label.value} is not on the axis scale`);
+  for (const [locale, group] of [["nl", "."], ["en", ","]]) {
+    setLocale(locale);
+    const model = getOverviewTrendChartModel(samples, series, { windowHours: 24, mockData: true });
+    assert.ok(model.yAxisLabels.some(({ text }) => text.includes(group)));
+    const labels = model.yAxisLabels.map((label) => ({ value: Number(label.text.replaceAll(group, "")), y: label.y }));
+    assert.ok(labels.length >= 2);
+    // A label clamped onto the plot edge breaks the linear value-to-position mapping.
+    const pixelsPerUnit = (labels[0].y - labels[1].y) / (labels[1].value - labels[0].value);
+    for (const label of labels.slice(2)) {
+      assert.ok(Math.abs((labels[0].y - label.y) / (label.value - labels[0].value) - pixelsPerUnit) < 0.001, `label ${label.value} is not on the axis scale`);
+    }
   }
+  setLocale("nl");
 });
 
 test("Diagnosis polls live chart values and header warnings without marking Overview's bulk poll complete", async t => {

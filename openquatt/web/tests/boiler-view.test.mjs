@@ -195,9 +195,9 @@ test("OpenTherm boiler model uses actual fresh boiler telemetry and actual flame
   try {
     const model = getBoilerPanelModel();
     assert.equal(model.transportText, "OpenTherm");
-    assert.equal(model.returnTempText, "31.4 °C");
-    assert.equal(model.supplyTempText, "42.8 °C");
-    assert.equal(model.pressureText, "1.6 bar");
+    assert.equal(model.returnTempText, "31,4 °C");
+    assert.equal(model.supplyTempText, "42,8 °C");
+    assert.equal(model.pressureText, "1,6 bar");
     assert.equal(model.modulationText, "37 %");
     assert.equal(model.active, true);
     assert.equal(model.flameOn, false);
@@ -206,7 +206,7 @@ test("OpenTherm boiler model uses actual fresh boiler telemetry and actual flame
 
     const html = renderBoilerPanel();
     assert.match(html, /OpenTherm/);
-    assert.match(html, /1\.6 bar/);
+    assert.match(html, /1,6 bar/);
     assert.doesNotMatch(html, /oq-boiler-card has-flame/);
   } finally {
     state.entities = previousEntities;
@@ -271,12 +271,12 @@ test("OpenTherm boiler panel distinguishes DHW from CV heat delivery", () => {
     assert.equal(model.dhwActive, true);
     assert.equal(model.flameOn, true);
     assert.equal(model.heatText, "0 W");
-    assert.equal(model.dhwTempText, "52.3 °C");
+    assert.equal(model.dhwTempText, "52,3 °C");
 
     const html = renderBoilerPanel();
     assert.match(html, /Ketel verwarmt tapwater/);
     assert.match(html, /Tapwater/);
-    assert.match(html, /52\.3 °C/);
+    assert.match(html, /52,3 °C/);
   } finally {
     state.entities = previousEntities;
     state.hpVisualMode = previousVisualMode;
@@ -337,10 +337,10 @@ test("OpenTherm boiler panel suppresses only an unavailable individual field", (
   try {
     const model = getBoilerPanelModel();
     assert.equal(model.statusCode, "idle");
-    assert.equal(model.returnTempText, "31.4 °C");
+    assert.equal(model.returnTempText, "31,4 °C");
     assert.equal(model.supplyTempText, "—");
-    assert.equal(model.pressureText, "1.6 bar");
-    assert.equal(model.targetText, "45.0 °C");
+    assert.equal(model.pressureText, "1,6 bar");
+    assert.equal(model.targetText, "45,0 °C");
     assert.equal(model.modulationText, "37 %");
   } finally {
     state.entities = previousEntities;

@@ -69,7 +69,7 @@ test("recorded CV heat stays visible after the source is disconnected", () => {
   setup({ ...energyValues, auxHeatSourcePresent: false, boilerThermalEnergyCumulative: 12.4 });
   const markup = renderEnergyColumns();
   assert.equal(markup.match(/CV-ketel/g)?.length, 1);
-  assert.match(markup, /12\.4/);
+  assert.match(markup, /12,4/);
 });
 
 test("energy history drops CV stat, balance, legend and tooltip without a source", () => {

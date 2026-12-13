@@ -1,4 +1,4 @@
-import { formatOverviewStatValue, getEntityNumericValue, getEntityStateText, getLiveHeatingCopValue, getTotalCopDefrostNote, hasEntity, isChillConfigured, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
+import { formatOverviewStatValue, getEntityNumericValue, getEntityReadingText, getEntityStateText, getLiveHeatingCopValue, getTotalCopDefrostNote, hasEntity, isChillConfigured, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { CHILL_HELP_CHILL_ONLY, CHILL_HELP_WITH_HOUSE, CHILL_SLOT_CONFIGS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, renderOqIcon, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
 import { isCurveMode } from "../core/domain-helpers.js";
 import { isAuxiliaryOnlyMode } from "../core/incident-monitoring.js";
@@ -27,7 +27,7 @@ import { renderStatCard } from "./stat-card.js";
   export function renderOverviewStatCards(cards, status = false) {
     return cards.map((card) => renderOverviewStatCardMarkup({
       ...card,
-      value: Object.prototype.hasOwnProperty.call(card, "key") ? formatOverviewReading(formatOverviewStatValue(card.key)) : card.value,
+      value: Object.prototype.hasOwnProperty.call(card, "key") ? formatOverviewStatValue(card.key) : card.value,
       status,
     })).join("");
   }
@@ -145,12 +145,7 @@ import { renderStatCard } from "./stat-card.js";
     }
   }
 
-  // The string already carries the display precision from the controller.
-  export const formatOverviewReading = (text) =>
-    text.replace(/^-?\d+(?:\.(\d+))?(?= (°C|W|L\/h)$)/, (value, fraction) =>
-      formatNumber(value, { minimumFractionDigits: fraction?.length }));
-
-  const getOverviewReading = (key) => formatOverviewReading(getEntityStateText(key));
+  const getOverviewReading = getEntityReadingText;
 
   export function renderTempRow(label, key, explicitValue = "") {
     return `
@@ -996,7 +991,7 @@ import { renderStatCard } from "./stat-card.js";
     if (!Number.isFinite(delta) || Math.abs(delta) < 0.05) {
       return detail;
     }
-    const deltaText = formatOverviewReading(formatNumericState(Math.abs(delta), 1, "°C"));
+    const deltaText = formatNumericState(Math.abs(delta), 1, "°C");
     return `${detail} · ${t(delta < 0 ? "overview.tempHeroBelow" : "overview.tempHeroAbove", { value: deltaText })}`;
   }
 

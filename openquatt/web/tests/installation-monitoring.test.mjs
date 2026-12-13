@@ -296,7 +296,7 @@ test("actieve lage CV-waterdruk verschijnt met drukcontext in de installatiebewa
   assert.equal(monitoring.active, true);
   assert.deepEqual(monitoring.problems, [{
     key: "otbLowWaterPressure",
-    label: "Lage CV-waterdruk (CV-waterdruk: 0.0 bar)",
+    label: "Lage CV-waterdruk (CV-waterdruk: 0,0 bar)",
     copy: "De ketel meldt dat de waterdruk van het CV-systeem te laag is. Dit kan onvoldoende circulatie veroorzaken en voorkomen dat de warmtepomp start. Controleer de installatiedruk en vul het systeem zo nodig bij. Controleer bij herhaald drukverlies de installatie op de oorzaak.",
   }]);
 });
