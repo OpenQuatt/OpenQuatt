@@ -50,6 +50,45 @@ class BoilerRuntimeContractTest(unittest.TestCase):
         self.assertIn("!id(oq_system_water_temp_hard_trip_active)", selection_guard)
         self.assertIn("id(oq_system_water_temp_hard_trip_active)", output_settings)
 
+    def test_economic_choice_distinguishes_invalid_inputs_from_demand_end(self) -> None:
+        source = SUPERVISORY_RUNTIME.split("void update_economic_request_(", 1)[1]
+        curve = (ROOT / "openquatt/includes/control/oq_heating_curve_runtime.h").read_text()
+        ph = (ROOT / "openquatt/includes/control/oq_power_house_runtime.h").read_text()
+        no_demand = source.index("if (!heat_request)")
+        self.assertIn("request = false;", source[:source.index("economic_choice_.reset()")])
+        self.assertNotIn("!heat_request", source[:no_demand])
+        for guard in ("!id(heating_enable_valid).state", "(strategy == 2 && !id(oq_strategy_output_valid))",
+                      "id(oq_strategy_output_source_code) != strategy", "id(oq_strategy_output_updated_ms)",
+                      "boiler_status_allows_takeover", "economic_choice_.block()"):
+            self.assertIn(guard, source[:no_demand])
+        end_gate = source[no_demand:source.index("const auto rates", no_demand)]
+        self.assertIn("strategy == 2 ? oq_heating_curve_runtime::runtime().demand_end_confirmed()", end_gate)
+        self.assertIn(": oq_power_house_runtime::runtime().demand_end_confirmed()", end_gate)
+        self.assertIn("economic_choice_.no_demand(confirmed);", end_gate)
+
+        # A target-only gap clears both the PID sample and demand confidence.
+        # A finite target can return before the next supply publish: the shared
+        # output is then valid, but no PID decision may restore confidence yet.
+        reset = curve.split("void reset_control_()", 1)[1].split("void reset_outside_ema_", 1)[0]
+        self.assertIn("this->last_pid_output_ = NAN;", reset)
+        self.assertIn("this->demand_end_confirmed_ = false;", reset)
+        tick = curve.split("void strategy_tick(", 1)[1]
+        gap = tick.split("if (!std::isfinite(target_c) || !std::isfinite(supply_c)) {", 1)[1]
+        self.assertIn("this->reset_control_();", gap.split("} else {", 1)[0])
+        refresh = tick.index("if (std::isfinite(this->last_pid_output_))")
+        self.assertLess(refresh, tick.index("id(oq_strategy_heat_request_active) = id(oq_curve_heat_request_active);"))
+        self.assertLess(refresh, tick.index("id(oq_strategy_output_valid) = std::isfinite(target_c) && std::isfinite(supply_c);"))
+        writer = curve.split("void write_pid_output(", 1)[1].split("float filtered_outside_temperature()", 1)[0]
+        set_confidence = "this->demand_end_confirmed_ = demand.valid && !demand.next.heat_request_active;"
+        self.assertIn(set_confidence, writer)
+        self.assertEqual(curve.count(set_confidence), 1)
+        end = ph.split("this->demand_end_confirmed_ =", 1)[1].split(";", 1)[0]
+        for condition in ("!request_active", "demand.valid", "room_inputs_valid",
+                          "effective_requested_w <= 0.0f", "id(oq_water_temp_limit_factor) > 0.0f"):
+            self.assertIn(condition, end)
+        for lifecycle in ("void reset()", "void publish_startup_wait_("):
+            self.assertIn("demand_end_confirmed_ = false", ph.split(lifecycle, 1)[1].split(";", 1)[0])
+
     def test_selected_power_house_uses_fresh_raw_boiler_inlet(self) -> None:
         self.assertIn("id(oq_boiler_only_active) && id(oq_strategy_active_code) == 3", DISPATCH_YAML)
         self.assertIn(

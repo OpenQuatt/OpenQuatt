@@ -40,6 +40,8 @@ class Runtime {
     this->reset_outside_ema_();
     this->reset_request_(0);
   }
+  bool demand_end_confirmed() const { return this->demand_end_confirmed_; }
+
   void write_pid_output(float pid_output, int demand_max_f, bool ot_room_temperature_fresh,
                         bool ot_room_setpoint_fresh) {
     if (id(oq_heat_mode_code) != 1) {
@@ -132,6 +134,7 @@ class Runtime {
     id(oq_curve_demand_continuous) = demand.demand_continuous;
     id(oq_curve_demand_pre_guardrail) = demand.demand_pre_guardrail;
     id(oq_curve_heat_request_active) = demand.next.heat_request_active;
+    this->demand_end_confirmed_ = demand.valid && !demand.next.heat_request_active;
     id(oq_curve_stop_arm_ms) = demand.next.stop_arm_ms;
     id(oq_curve_off_since_ms) = demand.next.off_since_ms;
     id(oq_curve_restart_inhibit_active) = demand.next.restart_inhibit_active;
@@ -681,6 +684,7 @@ class Runtime {
   static bool working_mode_heating_(float mode) { return std::isfinite(mode) && std::lround(mode) == 2; }
   void reset_control_() {
     this->last_pid_output_ = NAN;
+    this->demand_end_confirmed_ = false;
     this->intent_state_ = {};
     this->setpoint_started_request_ = false;
     id(oq_curve_fast_intent_code) = 0;
@@ -746,6 +750,7 @@ class Runtime {
 
   bool last_oil_return_mask_active_{false};
   float last_pid_output_{NAN};
+  bool demand_end_confirmed_{false};
   oq_heat_intent::State intent_state_;
   bool setpoint_started_request_{false};
   bool dispatch_snapshot_initialized_{false};

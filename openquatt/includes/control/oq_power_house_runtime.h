@@ -723,6 +723,9 @@ class Runtime {
     id(oq_strategy_requested_power_w) = requested_w;
     id(oq_strategy_supply_target_temp) = NAN;
     id(oq_strategy_heat_request_active) = request_active;
+    // A clamped/invalid request is not evidence that the house stopped asking for heat.
+    this->demand_end_confirmed_ = !request_active && demand.valid && room_inputs_valid &&
+                                  effective_requested_w <= 0.0f && id(oq_water_temp_limit_factor) > 0.0f;
     namespace stop = esphome::openquatt_decision_log::heating_stop;
     const uint8_t stop_reason = !demand.valid ? esphome::openquatt_decision_log::REASON_HEATING_INPUT_INVALID
                                 : id(oq_water_temp_limit_factor) <= 0.0f
@@ -770,6 +773,7 @@ class Runtime {
   }
 
   void reset() {
+    this->demand_end_confirmed_ = false;
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
     if (this->demand_frame_.monotonic_ms != 0U)
       this->invalidate_demand_evaluation(oq_power_house::ShadowDemandReason::INACTIVE);
@@ -815,6 +819,8 @@ class Runtime {
     id(oq_P_hp_cap_w) = 0.0f;
     id(oq_P_deficit_w) = 0.0f;
   }
+
+  bool demand_end_confirmed() const { return this->demand_end_confirmed_; }
 
   std::string run_extension_status() const {
     if (this->run_ext_blocked_) return "blocked";
@@ -1034,8 +1040,10 @@ class Runtime {
     ESP_LOGI("quatt.strategy", "Power House demand memory restored after planned restart");
   }
   bool boot_demand_checked_{false};
+  bool demand_end_confirmed_{false};
   esphome::openquatt_decision_log::heating_stop::Snapshot stop_snapshot_;
   void publish_startup_wait_(uint32_t now_ms, float requested_w) {
+    this->demand_end_confirmed_ = false;
     // No stale strategy request or boiler-assist output may survive acquisition.
     // The independent actuator/incident safety gates keep owning compressor stops.
     id(oq_ph_request_hp1_level) = id(oq_ph_request_hp2_level) = id(oq_ph_request_owner_hp) = 0;

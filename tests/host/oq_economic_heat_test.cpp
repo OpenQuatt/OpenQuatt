@@ -28,4 +28,76 @@ int main() {
   assert(costs::tariff_at({quarter, 3}, 1900) == costs::NO_PRICE);
   assert(costs::tariff_at({quarter, 3}, 2800) == 600000);
   assert(costs::tariff_at({quarter, 3}, 3700) == costs::NO_PRICE);
+
+  using oq_economic_heat::SourceChoice;
+  constexpr uint32_t quarter_ms = 15U * 60U * 1000U;
+  constexpr auto confirmation = SourceChoice::SWITCH_CONFIRMATION_MS;
+  constexpr int32_t cheap_power = 300000, dear_power = 500000, gas_price = 1200000;
+
+  // Real quarter prices clear the price band but must not cycle either source.
+  for (bool start_on_gas : {false, true}) {
+    SourceChoice choice;
+    constexpr uint32_t first_quarter_s = 1000U;
+    costs::TariffPeriod quarters[8];
+    for (uint32_t i = 0; i < 8; ++i) {
+      const uint32_t start = first_quarter_s + i * (quarter_ms / 1000U);
+      const auto price = start_on_gas != (i % 2U != 0U) ? dear_power : cheap_power;
+      quarters[i] = {start, start + quarter_ms / 1000U, price};
+    }
+    assert(costs::valid_tariff_periods(quarters, 8));
+    for (uint32_t t = 0; t < 8 * quarter_ms; t += 1000U) {
+      const auto power = costs::tariff_at({quarters, 8}, first_quarter_s + t / 1000U);
+      assert(power != costs::NO_PRICE);
+      assert(choice.select(t, power, gas_price, 3.0f) == start_on_gas);
+    }
+  }
+
+  SourceChoice stable;
+  constexpr uint32_t changed = 1000U;
+  assert(!stable.select(0, cheap_power, gas_price, 3.0f));
+  assert(!stable.select(changed, dear_power, gas_price, 3.0f));
+  assert(!stable.select(changed + confirmation - 1U, dear_power, gas_price, 3.0f));
+  assert(stable.select(changed + confirmation, dear_power, gas_price, 3.0f));
+  constexpr uint32_t cheaper_again = changed + confirmation + 2000U;
+  assert(stable.select(cheaper_again, cheap_power, gas_price, 3.0f));
+  assert(stable.select(cheaper_again + confirmation - 1U, cheap_power, gas_price, 3.0f));
+  assert(!stable.select(cheaper_again + confirmation, cheap_power, gas_price, 3.0f));
+
+  SourceChoice interruption;
+  assert(interruption.select(0, dear_power, gas_price, 3.0f));
+  assert(interruption.select(quarter_ms, cheap_power, gas_price, 3.0f));
+  assert(!interruption.block());  // An OpenTherm/safety gate withdraws the request right away.
+  constexpr uint32_t restored = quarter_ms + 1000U;
+  // A brief outage doesn't erase the already chosen incumbent in the neutral band.
+  assert(interruption.select(restored, 420000, gas_price, 3.0f));
+  assert(!interruption.select(restored + 1000U, costs::NO_PRICE, gas_price, 3.0f));
+  assert(!interruption.select(restored + 2000U, cheap_power, gas_price, 3.0f));
+  assert(!interruption.select(restored + 3000U, dear_power, gas_price, NAN));
+  assert(interruption.select(restored + 4000U, dear_power, gas_price, 3.0f));
+  interruption.reset();
+  assert(!interruption.select(restored + 5000U, 420000, gas_price, 3.0f));
+
+  // The strategy can report false while a sample is invalid. The boiler
+  // request must stop, but this is not a new heating cycle.
+  SourceChoice same_demand;
+  assert(same_demand.select(0, dear_power, gas_price, 3.0f));
+  assert(!same_demand.no_demand(false));
+  assert(same_demand.select(1000U, 420000, gas_price, 3.0f));
+  assert(!same_demand.no_demand(true));
+  assert(!same_demand.select(2000U, 420000, gas_price, 3.0f));
+
+  SourceChoice interrupted_change;
+  assert(!interrupted_change.select(0, cheap_power, gas_price, 3.0f));
+  assert(!interrupted_change.select(1, dear_power, gas_price, 3.0f));
+  assert(!interrupted_change.select(confirmation - 1U, dear_power, costs::NO_PRICE, 3.0f));
+  assert(!interrupted_change.select(confirmation, dear_power, gas_price, 3.0f));
+  assert(!interrupted_change.select(2 * confirmation - 1U, dear_power, gas_price, 3.0f));
+  assert(interrupted_change.select(2 * confirmation, dear_power, gas_price, 3.0f));
+
+  SourceChoice wrapped;
+  assert(!wrapped.select(UINT32_MAX - 100U, cheap_power, gas_price, 3.0f));
+  constexpr uint32_t before_wrap = UINT32_MAX - 50U;
+  assert(!wrapped.select(before_wrap, dear_power, gas_price, 3.0f));
+  assert(!wrapped.select(before_wrap + confirmation - 1U, dear_power, gas_price, 3.0f));
+  assert(wrapped.select(before_wrap + confirmation, dear_power, gas_price, 3.0f));
 }

@@ -25,6 +25,7 @@
 #include "esphome/components/openquatt_energy_history/EconomicHeat.h"
 #include "oq_hp_candidate_logic.h"
 #include "oq_hp_supervisory_logic.h"
+#include "oq_heating_curve_runtime.h"
 #include "oq_heating_support_logic.h"
 #include "oq_power_house_runtime.h"
 #include "oq_sensor_source_runtime.h"
@@ -1535,24 +1536,26 @@ class Runtime {
 
  private:
   template <typename Incident>
-  static void update_economic_request_(uint32_t now_ms, uint32_t loop_s, uint32_t otb_timeout_ms,
-                                       uint64_t inlet_timeout_ms, int strategy, bool heat_request, bool other_mode,
-                                       const Incident& hp1
+  void update_economic_request_(uint32_t now_ms, uint32_t loop_s, uint32_t otb_timeout_ms, uint64_t inlet_timeout_ms,
+                                int strategy, bool heat_request, bool other_mode, const Incident& hp1
 #if OQ_TOPOLOGY_DUO
-                                       ,
-                                       const Incident& hp2
+                                ,
+                                const Incident& hp2
 #endif
   ) {
     auto& request = oq_boiler_only_runtime::economic_request;
-    const bool was_requested = request;
     request = false;
-    const bool opentherm = id(oq_boiler_connection).current_option() == "OpenTherm";
     if (!oq_boiler_only_runtime::economic_selected() || !id(oq_enabled).state ||
-        !id(oq_aux_heat_source_present).state || !id(oq_boiler_connection).has_state() || !heat_request || other_mode ||
-        !id(heating_enable_valid).state || !id(heating_enable_selected).state || id(oq_commissioning_active) ||
-        id(oq_commissioning_request_pending) || oq_manual_hp::owns_control() || id(oq_runtime_polling_paused).state ||
-        id(oq_boiler_runtime_pause_state) || id(oq_boiler_connection_mismatch_state) ||
-        (opentherm && !id(oq_otb_link_available_state)) ||
+        !id(oq_aux_heat_source_present).state || (strategy != 2 && strategy != 3) || other_mode ||
+        (id(heating_enable_valid).state && !id(heating_enable_selected).state) || id(oq_commissioning_active) ||
+        id(oq_commissioning_request_pending) || oq_manual_hp::owns_control()) {
+      economic_choice_.reset();
+      return;
+    }
+    const bool opentherm = id(oq_boiler_connection).current_option() == "OpenTherm";
+    if (!id(oq_boiler_connection).has_state() || !id(heating_enable_valid).state ||
+        id(oq_runtime_polling_paused).state || id(oq_boiler_runtime_pause_state) ||
+        id(oq_boiler_connection_mismatch_state) || (opentherm && !id(oq_otb_link_available_state)) ||
         oq_boiler_only_runtime::domestic_hot_water_active(opentherm) || id(oq_lowflow_fault_active) ||
         id(oq_water_temp_boiler_inhibit_active) || id(oq_system_water_temp_hard_trip_active) ||
         oq_supervisory_safety_runtime::heat_pump_defrost_reported() ||
@@ -1561,20 +1564,34 @@ class Runtime {
         (strategy == 2 && !id(oq_strategy_output_valid)) || id(oq_strategy_output_source_code) != strategy ||
         now_ms - id(oq_strategy_output_updated_ms) > (loop_s + 30U) * 1000U ||
         id(oq_outside_temp_selected_hold_active) || !oq_boiler_only_runtime::supply_measurement_live(opentherm) ||
-        !oq_boiler_only_runtime::boiler_status_allows_takeover(opentherm, now_ms, otb_timeout_ms))
+        !oq_boiler_only_runtime::boiler_status_allows_takeover(opentherm, now_ms, otb_timeout_ms)) {
+      economic_choice_.block();
       return;
+    }
+
+    if (!heat_request) {
+      // A dispatch-valid snapshot can still lack a confirmed demand decision.
+      const bool confirmed = strategy == 2 ? oq_heating_curve_runtime::runtime().demand_end_confirmed()
+                                           : oq_power_house_runtime::runtime().demand_end_confirmed();
+      economic_choice_.no_demand(confirmed);
+      return;
+    }
 
     const auto rates = id(oq_energy_history_endpoint).current_heating_rates();
-    if (rates.electricity == oq_economic_heat::costs::NO_PRICE || rates.gas == oq_economic_heat::costs::NO_PRICE)
+    if (rates.electricity == oq_economic_heat::costs::NO_PRICE || rates.gas == oq_economic_heat::costs::NO_PRICE) {
+      economic_choice_.block();
       return;
+    }
 
     const float outside = id(outside_temp_selected).state;
     const float supply = strategy == 2 ? id(oq_strategy_supply_target_temp) : id(oq_system_supply_temp).state;
     const float demand = strategy == 3 ? id(oq_strategy_requested_power_w) : 0.0f;
     if (!std::isfinite(outside) || !std::isfinite(supply) || !std::isfinite(demand) ||
         (strategy == 3 && (demand <= 0.0f || !(demand <= id(oq_boiler_rated_heat_power).state) ||
-                           !std::isfinite(oq_boiler_only_runtime::power_house_inlet_c(inlet_timeout_ms)))))
+                           !std::isfinite(oq_boiler_only_runtime::power_house_inlet_c(inlet_timeout_ms))))) {
+      economic_choice_.block();
       return;
+    }
 
     const auto frequency = oq_frequency_runtime::capture();
     const auto best_point = [&](bool first, const auto& incident, int index, float target) {
@@ -1612,9 +1629,10 @@ class Runtime {
         reference_cop = std::max(reference_cop, (a.thermal_w + b.thermal_w) / (a.electrical_w + b.electrical_w));
     }
 #endif
-    request = oq_economic_heat::prefer_gas(was_requested, rates.electricity, rates.gas, reference_cop);
+    request = economic_choice_.select(now_ms, rates.electricity, rates.gas, reference_cop);
   }
 
+  oq_economic_heat::SourceChoice economic_choice_;
   uint8_t heating_gate_reason_{0};
   oq_boiler_defrost_assist::State defrost_assist_state_;
   bool defrost_assist_first_tick_{true};
