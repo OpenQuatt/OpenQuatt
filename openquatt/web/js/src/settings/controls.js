@@ -71,6 +71,7 @@ export function getSettingsStatValue(key, options = {}) {
 
   const numeric = parseLooseNumber(entity.value ?? entity.state);
   if (Number.isFinite(numeric)) {
+    if (config.identifier) return String(numeric);
     const decimals = Number.isInteger(numeric)
       ? 0
       : Number.isFinite(config.decimals) ? config.decimals : 1;

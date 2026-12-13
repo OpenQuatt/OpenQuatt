@@ -226,7 +226,7 @@ import { getIntlLocale, t } from "../i18n/index.js";
     return getOpenQuattPausePresetValue("2h");
   }
 
-  export function formatValue(key, value = getEntityValue(key)) {
+  export function formatValue(key, value = getEntityValue(key), { invariant = false } = {}) {
     if (value === "" || value === null || Number.isNaN(Number(value))) {
       return "—";
     }
@@ -234,6 +234,7 @@ import { getIntlLocale, t } from "../i18n/index.js";
     const decimals = meta.step < 1
       ? Math.min(4, Math.max(1, String(meta.step).split(".")[1]?.length || 1))
       : 0;
+    if (invariant) return `${Number(value).toFixed(decimals)}${meta.uom ? ` ${meta.uom}` : ""}`;
     return formatNumericState(value, decimals, meta.uom);
   }
 

@@ -250,6 +250,34 @@ test("stooklijn-offset toont HA niet als geldig of gebruikt na verlopen heartbea
   assert.doesNotMatch(unavailable, /data-source-kind="ha"[^>]*data-source-effective="true"/);
 });
 
+test("OpenTherm-codes blijven letterlijk terwijl meetwaarden volgen wat de gebruiker als taal kiest", () => {
+  const previous = state.entities;
+  state.entities = {
+    boilerConnection: { value: "OpenTherm" },
+    otbLinkAvailable: { value: true },
+    otbOemFaultCode: { value: 0 },
+    otbOemDiagnosticCode: { value: 1234 },
+    otbLastResponseId: { value: 115 },
+    otbChPressure: { value: 2.2, uom: "bar" },
+  };
+  try {
+    for (const [locale, diag, pressure] of [
+      ["nl", "OEM-diagnosecode", "2,2 bar"], ["en", "OEM diagnostic code", "2.2 bar"],
+    ]) {
+      setLocale(locale);
+      const html = renderSettingsOpenThermCicSection();
+      assert.match(html, new RegExp(`<dt>${diag}</dt>\\s*<dd>1234</dd>`));
+      assert.ok(html.includes(`<dd>${pressure}</dd>`));
+      assert.match(html, /<dd>0<\/dd>/);
+      assert.match(html, /<dd>115<\/dd>/);
+      assert.doesNotMatch(html, /<dd>1[.,]234<\/dd>/);
+    }
+  } finally {
+    state.entities = previous;
+    setLocale("nl");
+  }
+});
+
 test("CIC-diagnostiek toont waterdruk alleen wanneer de sensor aanwezig is", () => {
   state.loadingEntities = false;
   state.drafts = {};
