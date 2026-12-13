@@ -1,7 +1,7 @@
 import { renderPerformanceTelemetryPrompt } from "./performance-telemetry-prompt.js";
-import { getEntityNumericValue, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
+import { getEntityNumericValue, getEntityReadingText, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { renderOqIcon } from "../core/config.js";
-import { formatOpenQuattResumeDateTime, getEntityValue, getOpenQuattPauseDraftValue, hasOpenQuattResumeSchedule } from "../core/entity-store.js";
+import { formatOpenQuattResumeDateTime, getEntityValue, getOpenQuattPauseDraftValue, hasOpenQuattResumeSchedule, parseLooseNumber } from "../core/entity-store.js";
 import { isDeviceReconnectRecovering } from "../core/device-reconnect.js";
 import { setHeaderRenderControls } from "../core/header-render-controls.js";
 import { renderConfirmationModal, renderModalShell } from "../core/modal-shell.js";
@@ -25,7 +25,7 @@ import { renderSilentSettingsFields } from "../settings/silent.js";
 import { renderSettingsBackupImportModal, renderSettingsBackupRestoreModal, renderSettingsHistoryStorageModal } from "../settings/storage.js";
 import { renderHpWaterSensorOffsetsModal } from "../settings/water.js";
 import { renderSettingsSelectField } from "../settings/controls.js";
-import { formatDutchAmps } from "../settings/electrical-limit.js";
+import { formatAmps } from "../settings/electrical-limit.js";
 import { renderHeatingStrategyAdviceModal } from "./heating-strategy-advice.js";
 import { formatNumericState } from "../core/formatting.js";
 import { escapeHtml } from "../core/html.js";
@@ -123,11 +123,11 @@ import { render } from "../core/render-scheduler.js";
     if (!entity) {
       return "—";
     }
-    const numeric = getEntityNumericValue("espInternalTemp");
-    if (!Number.isNaN(numeric)) {
-      return formatNumericState(numeric, 1, entity.uom || " °C");
+    const numeric = parseLooseNumber(getEntityValue("espInternalTemp"));
+    if (Number.isFinite(numeric)) {
+      return formatNumericState(numeric, 1, entity.uom || "°C");
     }
-    return getEntityStateText("espInternalTemp");
+    return getEntityReadingText("espInternalTemp");
   }
 
   export function getConnectivityModalRows() {
@@ -813,9 +813,9 @@ import { render } from "../core/render-scheduler.js";
       const toA = Number(pending.toA);
       const standardA = Number(pending.standardA);
       const busy = state.busyAction === "save-electricalCurrentLimit";
-      const fromLabel = formatDutchAmps(fromA);
-      const toLabel = formatDutchAmps(toA);
-      const standardLabel = formatDutchAmps(standardA);
+      const fromLabel = formatAmps(fromA);
+      const toLabel = formatAmps(toA);
+      const standardLabel = formatAmps(standardA);
       return renderModalShell({
         modalId: "system",
         titleId: "oq-electrical-limit-modal-title",

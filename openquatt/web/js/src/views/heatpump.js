@@ -1,4 +1,4 @@
-import { getEntityDisplayUnit, getEntityNumericValue, getEntityStateText, getLiveHeatingCopValue, hasEntity, isChillConfigured, isEntityActive, isHeatPumpDefrosting } from "../core/app-shared.js";
+import { getEntityDisplayUnit, getEntityNumericValue, getEntityReadingText, getEntityStateText, getLiveHeatingCopValue, hasEntity, isChillConfigured, isEntityActive, isHeatPumpDefrosting } from "../core/app-shared.js";
 import { CHILL_HELP_CHILL_ONLY, HP_PANEL_CONFIGS } from "../core/config.js";
 import { getEntityValue, parseLooseNumber } from "../core/entity-store.js";
 import { formatFailures, formatWarningFailures } from "../core/failure-format.js";
@@ -11,7 +11,7 @@ import { getWarmupProgressText } from "../features/warmup-progress.js";
 import { setViewPatchControls } from "../core/view-patch-controls.js";
 import { getInstallationTopology } from "../features/device-context.js";
 import { formatNumericState } from "../core/formatting.js";
-import { formatEstimatedCurrent, formatOverviewReading, getHeatPumpPanelStatusLabel, getOverviewStatusModel, getOverviewStrategyLabel, getOverviewStrategySectionModel, getOverviewTempsModel, getOverviewTempsRenderSignature, getOverviewTopCards, getOverviewTrendRenderSignature, patchHpPanelStatusRow, patchOverviewTrendCurrentValues, renderHpPanelStatusRow, renderOverviewControlPanels, renderOverviewInstallationMonitoringNotice, renderOverviewNarrativePanel, renderOverviewStatCards, renderOverviewStatusPanel, renderOverviewSummaryShell, renderOverviewTempsPanel, renderOverviewTrendsPanel, renderTempRow, syncOverviewTrendInteractions } from "./overview.js";
+import { formatEstimatedCurrent, getHeatPumpPanelStatusLabel, getOverviewStatusModel, getOverviewStrategyLabel, getOverviewStrategySectionModel, getOverviewTempsModel, getOverviewTempsRenderSignature, getOverviewTopCards, getOverviewTrendRenderSignature, patchHpPanelStatusRow, patchOverviewTrendCurrentValues, renderHpPanelStatusRow, renderOverviewControlPanels, renderOverviewInstallationMonitoringNotice, renderOverviewNarrativePanel, renderOverviewStatCards, renderOverviewStatusPanel, renderOverviewSummaryShell, renderOverviewTempsPanel, renderOverviewTrendsPanel, renderTempRow, syncOverviewTrendInteractions } from "./overview.js";
 import { escapeHtml } from "../core/html.js";
 import { render } from "../core/render-scheduler.js";
 import { formatNumber, t, translateFirmwareText } from "../i18n/index.js";
@@ -387,7 +387,7 @@ import { renderStatCard } from "./stat-card.js";
     if (Number.isNaN(numeric)) {
       return getEntityStateText(key);
     }
-    return formatOverviewReading(formatNumericState(numeric, decimals, getEntityDisplayUnit(key, fallbackUnit)));
+    return formatNumericState(numeric, decimals, getEntityDisplayUnit(key, fallbackUnit));
   }
 
   export function getHeatPumpFlowReading(flowKey) {
@@ -413,7 +413,7 @@ import { renderStatCard } from "./stat-card.js";
 
   export function buildHeatPumpSchematicModel(title, keys, accent, mode, defrostActive, failures, running) {
     const freqValue = getEntityNumericValue(keys.freq);
-    const freqText = Number.isNaN(freqValue) ? "—" : String(Math.round(freqValue));
+    const freqText = formatNumericState(freqValue, 0);
     const freqDemand = parseLooseNumber(getEntityValue(keys.freqDemand));
     const compressorFreqDemandText = t("heatpump.frequencyDemand", { value: formatNumericState(freqDemand, 0, "Hz") });
     const powerValue = parseLooseNumber(getEntityValue(keys.power));
@@ -442,8 +442,8 @@ import { renderStatCard } from "./stat-card.js";
     const crankcaseActive = isEntityActive(keys.crankcase);
     const eevPositionText = formatComponentPositionLabel(keys.eev);
     const fourWayPositionText = formatFourWayPositionLabel(keys.fourWay);
-    const powerText = formatOverviewReading(formatNumericState(powerValue, 0, "W"));
-    const heatText = formatOverviewReading(formatNumericState(thermalValue, 0, "W"));
+    const powerText = formatNumericState(powerValue, 0, "W");
+    const heatText = formatNumericState(thermalValue, 0, "W");
     const efficiencyValue = mode === t("heatpump.modeCooling")
       ? parseLooseNumber(getEntityValue(keys.eer))
       : getLiveHeatingCopValue(keys.cop);
@@ -453,9 +453,7 @@ import { renderStatCard } from "./stat-card.js";
     const heatDescription = mode === t("heatpump.modeCooling") ? t("heatpump.heatCoolNote") : t("heatpump.heatWarmNote");
     const fanRpmValue = getEntityNumericValue(keys.fanSpeed);
     const fanRunning = !Number.isNaN(fanRpmValue) && fanRpmValue > 0;
-    const fanRpmText = Number.isNaN(fanRpmValue)
-      ? "—"
-      : `${Math.round(fanRpmValue)} rpm`;
+    const fanRpmText = formatNumericState(fanRpmValue, 0, "rpm");
     const reverseCycle = defrostActive || mode === t("heatpump.modeCooling");
     const leftExchangerTitle = reverseCycle ? t("heatpump.exchangerEvaporator") : t("heatpump.exchangerCondenser");
     const rightExchangerTitle = reverseCycle ? t("heatpump.exchangerCondenser") : t("heatpump.exchangerEvaporator");
@@ -843,7 +841,7 @@ import { renderStatCard } from "./stat-card.js";
           </div>
           <div class="oq-overview-hp-meta-chip">
             <span>${escapeHtml(t("heatpump.compactFreq"))}</span>
-            <strong>${escapeHtml(getEntityStateText(keys.freq))}</strong>
+            <strong>${escapeHtml(getEntityReadingText(keys.freq))}</strong>
             <small>${escapeHtml(schematicModel.compressorFreqDemandText)}</small>
           </div>
           <div class="oq-overview-hp-meta-chip">
@@ -973,7 +971,7 @@ import { renderStatCard } from "./stat-card.js";
       blockReason,
     });
     const flowActive = !Number.isNaN(flowValue) && flowValue > 0;
-    const heatText = formatOverviewReading(formatNumericState(heatValue, 0, "W"));
+    const heatText = formatNumericState(heatValue, 0, "W");
     const flowText = formatNumericState(flowValue, 0, "L/h");
     const getFreshOtbValue = (key) => linkAvailable ? getEntityNumericValue(key) : Number.NaN;
     const returnTempText = formatNumericState(

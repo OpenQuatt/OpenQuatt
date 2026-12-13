@@ -10,6 +10,7 @@ globalThis.window = {
 };
 
 const { state } = await import("../js/src/core/state.js");
+const { setLocale } = await import("../js/src/i18n/index.js");
 const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
 const { SETTINGS_GROUP_KEY_MAP } = await import("../js/src/core/entity-sync.js");
 const { handleViewAction } = await import("../js/src/features/view-actions.js");
@@ -209,8 +210,14 @@ test("stooklijn-offset toont de gebruikte API-correctie en de meting in °C", ()
 
   const markup = renderFocusedSource("heating-curve-modifier");
   assert.match(getSignalMarkup(markup, "heating-curve-modifier"), /Stooklijn-offset/);
-  assert.match(getSignalMarkup(markup, "heating-curve-modifier"), /1\.5 °C/);
-  assert.equal((getInspectorMarkup(markup).match(/1\.5 °C/g) || []).length, 2);
+  assert.match(getSignalMarkup(markup, "heating-curve-modifier"), /1,5 °C/);
+  assert.equal((getInspectorMarkup(markup).match(/1,5 °C/g) || []).length, 2);
+  try {
+    setLocale("en");
+    assert.equal((getInspectorMarkup(renderFocusedSource("heating-curve-modifier")).match(/1\.5 °C/g) || []).length, 2);
+  } finally {
+    setLocale("nl");
+  }
 });
 
 test("stooklijn-offset toont HA niet als geldig of gebruikt na verlopen heartbeat", () => {
@@ -234,7 +241,7 @@ test("stooklijn-offset toont HA niet als geldig of gebruikt na verlopen heartbea
   state.entities.heatingCurveModifierHaEffectiveValid = binaryEntity(true);
   const fresh = getInspectorMarkup(renderFocusedSource("heating-curve-modifier"));
   assert.match(fresh, /data-source-kind="ha"\s+data-source-state="valid"\s+data-source-effective="true"/);
-  assert.match(fresh, /2\.5 °C/);
+  assert.match(fresh, /2,5 °C/);
 
   delete state.entities.heatingCurveModifierHaEffectiveValid;
   const unavailable = getInspectorMarkup(renderFocusedSource("heating-curve-modifier"));
@@ -256,7 +263,7 @@ test("CIC-diagnostiek toont waterdruk alleen wanneer de sensor aanwezig is", () 
 
   state.entities.cicBoilerWaterPressure = { value: 1.7, state: "1.70", uom: "bar" };
   const withPressureMarkup = renderSettingsOpenThermCicSection();
-  assert.match(withPressureMarkup, /<dt>Waterdruk<\/dt>\s*<dd>1\.7 bar<\/dd>/);
+  assert.match(withPressureMarkup, /<dt>Waterdruk<\/dt>\s*<dd>1,7 bar<\/dd>/);
   assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("cicBoilerWaterPressure"));
 });
 
@@ -316,7 +323,7 @@ test("focus blijft behouden bij nieuwe bronwaarden en valt veilig terug wanneer 
   markup = renderSettingsSensorSelectionSection();
   assert.equal(state.settingsSourceFocusKey, "cooling-dew-point");
   assert.match(getInspectorMarkup(markup), /data-source-key="cooling-dew-point"/);
-  assert.match(getInspectorMarkup(markup), /16\.1 °C/);
+  assert.match(getInspectorMarkup(markup), /16,1 °C/);
 
   state.settingsSourceFocusKey = "niet-bestaand-signaal";
   markup = renderSettingsSensorSelectionSection();
@@ -396,7 +403,7 @@ test("bronnavigatiefocus wordt over een poll-render hersteld zonder invoervelden
   assert.equal(state.focusedField, "");
 
   state.entities.roomTemp = valueEntity(22.1, "°C");
-  assert.match(renderFocusedSource("room-temperature"), /22\.1 °C/);
+  assert.match(renderFocusedSource("room-temperature"), /22,1 °C/);
   globalThis.document.activeElement = { closest: () => null };
   restoreSettingsFocusContinuity(state.root, continuity, globalThis.document);
   assert.deepEqual(focusEvents, [{ preventScroll: true }]);
@@ -420,7 +427,7 @@ test("buitenbron toont Open-Meteo en de effectieve route uit de firmware", () =>
   let inspector = getInspectorMarkup(renderFocusedSource("outside-temperature"));
   assert.match(getSelectMarkup(inspector, "outsideTempSource"), /value="Open-Meteo"/);
   assert.match(inspector, /data-source-kind="open-meteo"\s+data-source-state="valid"\s+data-source-effective="true"/);
-  assert.match(inspector, /-1\.2 °C/);
+  assert.match(inspector, /-1,2 °C/);
   state.entities.outsideTempEffectiveSourceCode = valueEntity(3);
   state.entities.outsideTempOpenMeteo = { value: null, state: "nan", uom: "°C" };
   inspector = getInspectorMarkup(renderFocusedSource("outside-temperature"));

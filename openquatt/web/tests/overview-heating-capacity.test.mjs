@@ -57,7 +57,7 @@ test("Power House vergelijkt de warmtevraag met het geschatte maximum of de actu
 for (const strategy of ["Power House", "Water Temperature Control (heating curve)"]) {
   test(`${strategy}: geschatte capaciteit en onbekende waarden`, () => {
     setLocale("nl");
-    for (const [value, expected] of [[6000, "6000 W"], [0, "0 W"], [undefined, "—"], [null, "—"], ["", "—"], ["nan", "—"], ["unavailable", "—"], [Infinity, "—"], [-1, "—"]]) {
+    for (const [value, expected] of [[6000, "6.000 W"], [0, "0 W"], [undefined, "—"], [null, "—"], ["", "—"], ["nan", "—"], ["unavailable", "—"], [Infinity, "—"], [-1, "—"]]) {
       setup(strategy, value);
       const metric = getOverviewStrategySectionModel().metrics[2];
       assert.equal(metric.value, expected);

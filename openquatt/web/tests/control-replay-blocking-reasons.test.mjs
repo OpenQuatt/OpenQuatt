@@ -49,8 +49,15 @@ test("low-load latch ON is permission; OFF blocks below restart threshold includ
   setup({ ...values, lowLoadLatch: true });
   assert.doesNotMatch(reasons(off).join(" "), /Laaglast/);
   setup({ ...values, lowLoadLatch: false });
-  assert.match(reasons(off)[0], /1900 W.*2200 W/);
-  assert.match(reasons(off)[1], /1600 W/);
+  assert.match(reasons(off)[0], /1\.900 W.*2\.200 W/);
+  assert.match(reasons(off)[1], /1\.600 W/);
+  try {
+    setLocale("en");
+    assert.match(reasons(off)[0], /1,900 W.*2,200 W/);
+    assert.match(reasons(off)[1], /1,600 W/);
+  } finally {
+    setLocale("nl");
+  }
   state.entities.strategyRequestedPower = value(2200);
   assert.doesNotMatch(reasons(off).join(" "), /Laaglast/);
   setup({ ...values, lowLoadLatch: false, strategyActiveCode: 2 });
