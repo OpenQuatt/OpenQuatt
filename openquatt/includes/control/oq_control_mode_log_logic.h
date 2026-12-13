@@ -44,6 +44,8 @@ struct ControlModeLogInputs {
   bool fallback_requested = false;
   bool supervisory_override_transition = false;
   uint8_t cm1_event_reason = 0;
+  bool previous_boiler_only = false;
+  bool desired_boiler_only = false;
 };
 
 struct ControlModeLogDecision {
@@ -65,10 +67,14 @@ inline ControlModeLogDecision classify_control_mode_transition(const ControlMode
   ControlModeLogDecision decision;
   decision.reason = codes.reason.unknown;
   decision.severity = codes.severity.normal;
-  decision.from_state = control_mode_log_state(inputs.previous_mode, codes.state);
-  decision.to_state = control_mode_log_state(inputs.desired_mode, codes.state);
+  decision.from_state =
+      inputs.previous_boiler_only ? codes.state.active : control_mode_log_state(inputs.previous_mode, codes.state);
+  decision.to_state =
+      inputs.desired_boiler_only ? codes.state.active : control_mode_log_state(inputs.desired_mode, codes.state);
 
-  if (inputs.desired_mode == 4) {
+  if (inputs.desired_boiler_only) {
+    decision.reason = codes.reason.heating_request;
+  } else if (inputs.desired_mode == 4) {
     decision.reason = codes.reason.boiler_fallback;
     decision.severity = codes.severity.fault;
   } else if (inputs.desired_mode == 100 || inputs.previous_mode == 100) {
@@ -79,7 +85,7 @@ inline ControlModeLogDecision classify_control_mode_transition(const ControlMode
     decision.reason = codes.reason.frost_protection;
   } else if (inputs.desired_mode == 5) {
     decision.reason = codes.reason.cooling_request;
-  } else if (inputs.previous_mode == 4) {
+  } else if (inputs.previous_mode == 4 && !inputs.previous_boiler_only) {
     if (inputs.desired_mode == 2 || inputs.desired_mode == 3) {
       decision.reason = codes.reason.hp_recovered;
     } else if (inputs.desired_mode == 1 && !inputs.fallback_requested &&

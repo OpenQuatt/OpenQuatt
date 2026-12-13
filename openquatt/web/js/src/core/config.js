@@ -122,6 +122,7 @@
     ["strategy", DOMAIN_SELECT, "Heating Control Mode", false],
     ["openquattEnabled", DOMAIN_SWITCH, "OpenQuatt Enabled"],
     ["auxHeatSourcePresent", DOMAIN_SWITCH, "Auxiliary heat source connected"],
+    ["heatingSourceChoice", DOMAIN_SELECT, "Heating source choice"],
     ["electricityFixedTariff", DOMAIN_NUMBER, "Heat source electricity tariff"],
     ["electricityFixedPlan", DOMAIN_SELECT, "Fixed electricity plan"],
     ["electricityOffPeakTariff", DOMAIN_NUMBER, "Electricity off-peak tariff"],

@@ -64,6 +64,17 @@ inline float apply_to_request(const Decision& decision, float base_requested_w) 
   return decision.floor_active ? std::max(base_requested_w, decision.floor_w) : base_requested_w;
 }
 
+inline float apply_to_boiler_request(const Decision& decision, float base_requested_w, bool room_inputs_valid,
+                                     float room_c, float setpoint_c) {
+  if (!room_inputs_valid) return 0.0f;
+  if (!decision.force_comfort_stop) return base_requested_w;
+  // Allow a restart delay caused by the compressor stop itself to pass the
+  // house demand through. The room must already be cold enough to restart.
+  return std::isfinite(decision.warm_restart_c) && room_c <= decision.warm_restart_c && room_c <= setpoint_c
+             ? base_requested_w
+             : 0.0f;
+}
+
 inline const char* phase_name(Phase phase) {
   switch (phase) {
     case Phase::INACTIVE:

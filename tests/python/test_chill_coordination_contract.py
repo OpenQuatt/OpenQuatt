@@ -223,17 +223,17 @@ class ChillCoordinationContractTest(unittest.TestCase):
         self.assertNotIn("external_support", boiler_dispatch)
         # Supervisory: joins past the low-load gate, before the heating enable gate and the
         # rest of the heating protections.
-        joined = "bool heating_req = low_load.heating_request || external_heating_support;"
+        joined = "bool heating_req = house_heating_request || external_heating_support;"
         self.assertIn(joined, supervisory)
         self.assertLess(supervisory.index(joined), supervisory.index("oq_hp_supervisory::apply_heating_enable_gate("))
         self.assertIn("oq_heating_support::request_current(id(oq_heating_external_support_request),", supervisory)
-        self.assertIn("heating_strategy_active && openquatt_enabled && support_hp_present &&", supervisory)
+        self.assertIn("heating_strategy_active && openquatt_enabled && !boiler_only_selected && support_hp_present &&", supervisory)
         # A missed poll (SUSPECT) does not end support; a confirmed link loss or fault does.
         self.assertIn("!incident.confirmed_link_loss_active &&", supervisory)
         self.assertIn("if (external_support_only && desired_local == 3) desired_local = 2;", supervisory)
         # Support alone never enters a boiler mode: fallback, cold-start assist and CM3 see only
         # the house request.
-        self.assertIn("const bool external_support_only = external_heating_support && !low_load.heating_request;",
+        self.assertIn("const bool external_support_only = external_heating_support && !house_heating_request;",
                       supervisory)
         self.assertIn("fallback_inputs.heating_demand = heating_req && !external_support_only;", supervisory)
         self.assertIn("cold_start.auxiliary_assist_recommended && !external_support_only &&", supervisory)
@@ -271,7 +271,11 @@ class ChillCoordinationContractTest(unittest.TestCase):
             "      id(oq_heating_external_support_run) = true;", request)
         self.assertIn("if (hp1_level == 0 && hp2_level == 0) id(oq_heating_external_support_run) = false;", request)
         supervisory = (control / "oq_supervisory_state_runtime.h").read_text()
-        self.assertIn("this->house_heating_request_ = low_load.heating_request;", supervisory)
+        self.assertIn(
+            "const bool house_heating_request = boiler_only_selected ? heating_req_raw : low_load.heating_request;",
+            supervisory,
+        )
+        self.assertIn("this->house_heating_request_ = house_heating_request;", supervisory)
         # Kept across a restart, so a run that boot-resume adopts stays support's.
         block = strategy_yaml.split("- id: oq_heating_external_support_run")[1].split("- id:")[0]
         self.assertIn("restore_value: true", block)

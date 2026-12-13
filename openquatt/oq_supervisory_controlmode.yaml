@@ -128,6 +128,10 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
+  - id: oq_boiler_only_active
+    type: bool
+    restore_value: false
+    initial_value: 'false'
   # Optional defrost assist: CM3 ownership and the supply reference to hold.
   - id: oq_defrost_assist_active
     type: bool
@@ -283,6 +287,33 @@ select:
     restore_value: true
     optimistic: true
 
+  - platform: template
+    id: oq_heating_source_choice
+    name: "Heating source choice"
+    icon: mdi:heating-coil
+    entity_category: config
+    options:
+      - Automatic
+      - Auxiliary only
+    initial_option: Automatic
+    restore_value: true
+    # Restore the choice, not a burner command. Both control loops require
+    # fresh demand, confirmed standstill and live safety inputs.
+    optimistic: true
+    on_value:
+      - if:
+          condition:
+            lambda: |-
+              return x == "Auxiliary only" && id(oq_aux_heat_source_present).has_state() &&
+                     !id(oq_aux_heat_source_present).state;
+          then:
+            # The template select saves its choice after publishing it. Do not
+            # replace its preference recursively inside the callback.
+            - delay: 1ms
+            - select.set:
+                id: oq_heating_source_choice
+                option: Automatic
+
 switch:
   - platform: template
     id: oq_aux_heat_source_present
@@ -294,6 +325,13 @@ switch:
     on_turn_off:
       # Physical absence is the top-level fail-closed gate. Revoke every use
       # permissions and make the selected boiler transport dormant.
+      - if:
+          condition:
+            lambda: return id(oq_heating_source_choice).has_state() && id(oq_heating_source_choice).current_option() == "Auxiliary only";
+          then:
+            - select.set:
+                id: oq_heating_source_choice
+                option: Automatic
       - switch.turn_off: oq_boiler_assist_enabled
       - switch.turn_off: oq_defrost_boiler_support_enabled
       - switch.turn_off: oq_boiler_fault_fallback_enabled
@@ -738,4 +776,5 @@ interval:
               ${oq_boiler_defrost_assist_flame_loss_confirm_s},
               ${oq_boiler_defrost_assist_raise_max_c},
               ${oq_otb_field_timeout_s},
+              ${oq_flow_mismatch_threshold_lph},
           });

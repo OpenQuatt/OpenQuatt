@@ -206,7 +206,7 @@ met de gemeten aanvoer naar vraag; het temperatuurdoel is geen compressorlevel.
 | CM0 | Stand-by. |
 | CM1 | Voor-/nacirculatie; een verstreken timer alleen geeft geen compressorvrijgave. |
 | CM2 / CM3 | Verwarmen met HP's, bij CM3 met toegestane ketelondersteuning. |
-| CM4 | Ketel-only foutfallback; automatische HP-requests nul. |
+| CM4 | Handmatig gekozen aanvullende warmtebron of ketelterugval bij een fout. De automatische HP-requests zijn nul. |
 | CM5 | Koelen via de afzonderlijke koelstrategie. |
 | CM98 / CM100 | Vorstcirculatie / service; eigen voorwaarden en service-eigenaars. |
 
@@ -271,6 +271,15 @@ toestaan.
 CM3-ketelassistentie en CM4-foutfallback hebben aparte ingangsvoorwaarden.
 Een tekort, ontdooicyclus of positieve strategy-status is op zichzelf geen
 ketelvrijgave. Zie [de keten van ketelopdracht tot uitgang](system-overview.md#81-transport-neutral-command-target-fulfilling-output).
+
+### Handmatige bronkeuze
+
+De keuze **Alleen aanvullend** vraagt CM4 aan via de bestaande supervisor.
+Voor deze keuze is stilstand bevestigd met actuele Modbus-metingen van iedere
+buitenunit, ook wanneer een unit niet mag starten. Een ontbrekende
+stopbevestiging kan niet via de foutterugvalroute alsnog deze keuze vrijgeven.
+De uitgang controleert de keuze, flow, aanvoermeting en bron opnieuw. **Automatisch**
+trekt de CM4-opdracht in en geeft de normale opstartvoorwaarden weer vrij.
 
 ## Diagnose: volg dezelfde beslisketen
 

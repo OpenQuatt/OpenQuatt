@@ -237,7 +237,7 @@ export async function commitSelect(key, option) {
   const restoreTariffFocus = tariffSelection && controlRoot?.activeElement?.dataset?.oqField === key;
   const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
     || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode"
-    || tariffSelection;
+    || key === "heatingSourceChoice" || tariffSelection;
   const verify = verifySelection || verifyControlModeOverride;
   if (verifyControlModeOverride && state.controlModeOverrideBusy) return false;
   if (verifySelection && (state.busyAction || (state.savingFrequencyRange && /ExcludeScope$/.test(key)))) return false;
