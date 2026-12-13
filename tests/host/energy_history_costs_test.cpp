@@ -282,6 +282,22 @@ int main() {
   assert(meter.day.flags & ELECTRICITY_GAP);
   assert(meter.day.electricity_pico == 3'600'000'000'000LL);
 
+  // A preview never alters existing bookings or turns missing measurements
+  // into known consumption. The caller supplies one historical flat quote.
+  assert(preview_fixed_electricity(meter.day, price_micros(0.25)) == 2'000'000'000'000LL);
+  assert(meter.day.electricity_pico == 3'600'000'000'000LL && meter.day.unpriced_electricity == 8'000'000);
+  assert(preview_fixed_electricity(meter.day, 0) == 0LL);
+  assert(!preview_fixed_electricity(meter.day, NO_PRICE));
+  assert(!preview_fixed_electricity(meter.day, MAX_PRICE + 1));
+  DayCosts unpriced_day{};
+  assert(!preview_fixed_electricity(unpriced_day, 0));
+  unpriced_day.unpriced_electricity = UINT32_MAX;
+  assert(preview_fixed_electricity(unpriced_day, -MAX_PRICE) == -static_cast<int64_t>(UINT32_MAX) * MAX_PRICE);
+  unpriced_day.electricity_pico = INT64_MIN + 1;
+  assert(!preview_fixed_electricity(unpriced_day, -1));
+  unpriced_day.electricity_pico = INT64_MAX - 1;
+  assert(!preview_fixed_electricity(unpriced_day, 1));
+
   Meter restored;
   restored.configure(100, price_micros(0.10), NO_PRICE, Auxiliary::ELECTRIC);
   restored.restore(20261205, meter.day, 21'000'000, 22'000'000);

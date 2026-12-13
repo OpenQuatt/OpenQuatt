@@ -202,6 +202,21 @@ class OpenQuattEnergyHistory : public Component {
     costs::HourBooking booking{}, previous_booking{};
   };
 
+  enum class CostPreviewStatus : uint8_t { MORE, DONE, BUSY, INVALID, STALE, UNAVAILABLE };
+  enum class CostPreviewCoverage : uint8_t { NOT_FOUND, NOT_CLOSED, NO_EXACT_COST, UNAVAILABLE, NO_UNPRICED, ESTIMATE };
+
+  // The result for one closed calendar day, bound to an archive snapshot.
+  struct CostPreview {
+    int64_t booked_pico{}, additional_pico{};
+    uint32_t date_key{}, quantity{};
+    int32_t rate_micros{};
+    uint32_t today{}, active_day{}, next{}, cursor{}, floor{}, generation{}, cost_revision{};
+    uint16_t flags{};
+    CostPreviewCoverage coverage{CostPreviewCoverage::NOT_FOUND};
+    CostPreviewStatus status{CostPreviewStatus::INVALID};
+  };
+  static_assert(sizeof(CostPreview) <= 64U);
+
   enum class ImportTarget { EMPTY, OCCUPIED, READ_ERROR };
 
   struct __attribute__((packed)) CostCheckpoint {
@@ -301,6 +316,9 @@ class OpenQuattEnergyHistory : public Component {
   void restore_costs_(uint32_t date_key, uint32_t raw_electricity, const EnergyHistoryValues& raw);
   EnergyHistoryValues apply_checkpoint_offset_(const EnergyHistoryValues& raw) const;
   bool read_cost_record_(const EnergyHistoryRecord& energy, costs::CostRecord* out) const;
+  CostPreviewStatus start_cost_preview_(CostPreview& preview, uint32_t date_key, int32_t rate_micros);
+  CostPreviewStatus advance_cost_preview_(CostPreview& preview, uint8_t slot_limit = 16);
+  void write_fixed_cost_preview_(httpd_req_t* req);
   bool write_cost_record_(EnergyHistoryRecord& energy, const costs::DayCosts& day, bool preserve = false);
   bool write_cost_line_(ChunkedTextWriter& writer, uint32_t sequence, uint32_t date_key,
                         const costs::DayCosts& day) const;
@@ -397,6 +415,7 @@ class OpenQuattEnergyHistory : public Component {
 
   // Protected by hour_state_mutex_. Cancels an in-flight import after a clear.
   uint32_t archive_clear_generation_{0};
+  uint32_t cost_archive_revision_{0};
   uint32_t next_sequence_{0};
   bool day_archive_index_complete_{false}, hour_archive_index_complete_{false};
   uint32_t record_count_{0};

@@ -858,6 +858,91 @@ bool OpenQuattEnergyHistory::read_cost_record_(const EnergyHistoryRecord& energy
          costs::valid(*out, energy.sequence, energy.crc32, energy.date_key);
 }
 
+OpenQuattEnergyHistory::CostPreviewStatus OpenQuattEnergyHistory::start_cost_preview_(CostPreview& preview,
+                                                                                      uint32_t date_key,
+                                                                                      int32_t rate_micros) {
+  preview = {};
+  if (!date_key_valid_(date_key) || rate_micros < -costs::MAX_PRICE || rate_micros > costs::MAX_PRICE)
+    return preview.status;
+  const HourStateLock lock(this->hour_state_mutex_, 0);
+  if (!lock) return preview.status = CostPreviewStatus::BUSY;
+  if (!this->runtime_storage_ready() || !this->cost_storage_ready_() || !this->day_archive_index_complete_ ||
+      this->flash_slot_count_ == 0U || !this->time_is_valid_())
+    return preview.status = CostPreviewStatus::UNAVAILABLE;
+  const auto current = this->clock_->now();
+  if (!current.is_valid()) return preview.status = CostPreviewStatus::UNAVAILABLE;
+  preview.today = static_cast<uint32_t>(current.year * 10000 + current.month * 100 + current.day_of_month);
+  if (date_key >= preview.today) return preview.status;
+  preview.date_key = date_key;
+  preview.active_day = this->has_current_day_ ? this->active_date_key_ : 0U;
+  preview.rate_micros = rate_micros;
+  preview.generation = this->archive_clear_generation_;
+  preview.cost_revision = this->cost_archive_revision_;
+  preview.next = this->next_sequence_;
+  preview.cursor = preview.next;
+  preview.floor = preview.next > this->flash_slot_count_ ? preview.next - this->flash_slot_count_ : 0U;
+  if (date_key == preview.active_day) {
+    preview.coverage = CostPreviewCoverage::NOT_CLOSED;
+    return preview.status = CostPreviewStatus::DONE;
+  }
+  // An up-to-date index proves absence, not that a companion still matches.
+  return preview.status = date_bitmap_get_(this->state_()->stored_day_bitmap, date_key) ? CostPreviewStatus::MORE
+                                                                                        : CostPreviewStatus::DONE;
+}
+
+OpenQuattEnergyHistory::CostPreviewStatus OpenQuattEnergyHistory::advance_cost_preview_(CostPreview& preview,
+                                                                                        uint8_t slot_limit) {
+  if (preview.status != CostPreviewStatus::MORE && preview.status != CostPreviewStatus::DONE) return preview.status;
+  const HourStateLock lock(this->hour_state_mutex_, 0);
+  if (!lock) return CostPreviewStatus::BUSY;
+  if (!this->day_archive_index_complete_ || !this->time_is_valid_()) return preview.status = CostPreviewStatus::STALE;
+  const auto current = this->clock_->now();
+  const auto today = static_cast<uint32_t>(current.year * 10000 + current.month * 100 + current.day_of_month);
+  const auto active_day = this->has_current_day_ ? this->active_date_key_ : 0U;
+  if (!current.is_valid() || today != preview.today || active_day != preview.active_day ||
+      this->next_sequence_ != preview.next || this->archive_clear_generation_ != preview.generation ||
+      this->cost_archive_revision_ != preview.cost_revision)
+    return preview.status = CostPreviewStatus::STALE;
+  if (preview.status == CostPreviewStatus::DONE) return preview.status;
+
+  // Imports need not be date-ordered. Consume the newest valid energy row
+  // even when it is partial or lacks its own exact cost companion.
+  for (uint8_t remaining = std::clamp<uint8_t>(slot_limit, 1, 16); remaining && preview.cursor > preview.floor;
+       --remaining) {
+    const uint32_t sequence = --preview.cursor;
+    EnergyHistoryRecord record{};
+    if (!this->read_record_(sequence % this->flash_slot_count_, &record))
+      return preview.status = CostPreviewStatus::UNAVAILABLE;
+    if (!this->record_valid_(record) || record.sequence != sequence || record.date_key != preview.date_key) continue;
+    if ((record.flags & FLAG_PARTIAL) != 0U) {
+      preview.coverage = CostPreviewCoverage::NOT_CLOSED;
+      return preview.status = CostPreviewStatus::DONE;
+    }
+    costs::CostRecord packed{};
+    if (!this->read_cost_record_(record, &packed)) {
+      preview.coverage = CostPreviewCoverage::NO_EXACT_COST;
+      return preview.status = CostPreviewStatus::DONE;
+    }
+    const auto day = costs::unpack(packed);
+    preview.flags = day.flags;
+    preview.booked_pico = day.electricity_pico;
+    preview.quantity = day.unpriced_electricity;
+    const bool seen = (day.flags & costs::ELECTRICITY_SEEN) != 0U;
+    preview.coverage = CostPreviewCoverage::UNAVAILABLE;
+    if (seen || preview.booked_pico == 0LL) {
+      if (const auto extra = costs::preview_fixed_electricity(day, preview.rate_micros)) {
+        preview.additional_pico = *extra;
+        preview.coverage = CostPreviewCoverage::ESTIMATE;
+      } else if (preview.quantity == 0U && seen) {
+        preview.coverage = CostPreviewCoverage::NO_UNPRICED;
+      }
+    }
+    return preview.status = CostPreviewStatus::DONE;
+  }
+  if (preview.cursor == preview.floor) preview.status = CostPreviewStatus::DONE;
+  return preview.status;
+}
+
 void OpenQuattEnergyHistory::load_cost_checkpoint_() {
   if (!this->cost_storage_ready_()) return;
   auto& checkpoint = this->state_()->cost_checkpoint;
@@ -981,6 +1066,8 @@ bool OpenQuattEnergyHistory::write_cost_record_(EnergyHistoryRecord& energy, con
                                                 bool preserve) {
   const uint32_t index = energy.sequence % this->flash_slot_count_;
   const uint32_t offset = OpenQuattFlashLayout::ENERGY_COSTS_OFFSET + index * FLASH_SLOT_SIZE;
+  // A boot close/retry can change a companion without advancing the energy ring.
+  ++this->cost_archive_revision_;
   auto record = costs::pack(day, energy.sequence, energy.crc32, energy.date_key);
   // A stale companion (e.g. after running older firmware) must not be overwritten in place.
   costs::CostRecord existing;
@@ -2720,10 +2807,48 @@ void OpenQuattEnergyHistory::write_tariff_forecast(httpd_req_t* req) {
 }
 #endif
 
+void OpenQuattEnergyHistory::write_fixed_cost_preview_(httpd_req_t* req) {
+  const auto respond = [req](const char* json) {
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_sendstr(req, json);
+  };
+  constexpr auto unavailable = R"({"status":"unavailable"})";
+  char rate_text[16]{};
+  if (!read_query_value(req, "preview_rate", rate_text, sizeof(rate_text))) return respond(unavailable);
+  char* end = nullptr;
+  const auto rate = std::strtol(rate_text, &end, 10);
+  if (end == rate_text || *end != '\0' || rate < -costs::MAX_PRICE || rate > costs::MAX_PRICE)
+    return respond(unavailable);
+
+  CostPreview preview;
+  auto status = this->start_cost_preview_(preview, read_query_date_key(req, "from"), rate);
+  // One interactive request reads at most 128 recent slots, releasing the
+  // lock between 16-slot batches. No full-ring pass in an HTTP callback.
+  for (uint8_t batch = 0; batch < 8U && status == CostPreviewStatus::MORE; ++batch)
+    status = this->advance_cost_preview_(preview);
+  if (status != CostPreviewStatus::DONE || this->advance_cost_preview_(preview) != CostPreviewStatus::DONE)
+    return respond(unavailable);
+
+  if (preview.coverage == CostPreviewCoverage::NO_UNPRICED) return respond(R"({"status":"none"})");
+  if (preview.coverage != CostPreviewCoverage::ESTIMATE) return respond(unavailable);
+  char booked[32];
+  if ((preview.flags & costs::ELECTRICITY_SEEN) != 0U)
+    std::snprintf(booked, sizeof(booked), "\"%lld\"", static_cast<long long>(preview.booked_pico));
+  else
+    std::strcpy(booked, "null");
+  char body[160];
+  std::snprintf(body, sizeof(body), R"({"status":"estimate","quantity":%u,"booked":%s,"extra":"%lld","gap":%s})",
+                static_cast<unsigned>(preview.quantity), booked, static_cast<long long>(preview.additional_pico),
+                (preview.flags & costs::ELECTRICITY_GAP) != 0U ? "true" : "false");
+  respond(body);
+}
+
 void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
   if (req == nullptr || !this->runtime_storage_ready()) {
     return;
   }
+  if (read_query_flag(req, "preview", false)) return this->write_fixed_cost_preview_(req);
 
   uint32_t from_date_key = read_query_date_key(req, "from");
   uint32_t to_date_key = read_query_date_key(req, "to");

@@ -38,6 +38,12 @@ Kies onder **Installatie → Aanvullende warmtebron** of je ketel op gas of elek
 
 **Resultaten** toont stroom, gas en het totaal van de geregistreerde kosten. Een streepje betekent dat er voor die bron geen bedrag bekend is. De energie-export neemt geregistreerde bedragen en het bekende ongeprijsde verbruik mee. Bewaar zo'n export vóór een terugrol: oudere firmware kan de energiedata lezen, maar registreert en exporteert geen kosten.
 
+### Stroomkosten ramen voor één dag
+
+Kies in **Resultaten → Dag** een afgesloten dag, open **Stroomkosten ramen** en vul een vast bedrag per kWh in. De schatting geldt alleen voor gemeten elektriciteitsverbruik waarvoor bekend is dat er nog geen prijs is geboekt. Geboekte kosten, schatting en het gecombineerde bedrag staan apart; ontbrekende meetgegevens blijven onbekend. Dit wijzigt geen tarief, archief, grafiek of export en voegt geen uurbedragen toe.
+
+De controller controleert hiervoor alleen de recentste archiefrecords. Als de dag buiten dat bereik ligt of er geen betrouwbare match is tussen energie en kosten, geeft OpenQuatt geen schatting.
+
 ### Dynamische tarieven gebruiken
 
 Op een Q-controller kun je onder **Instellingen → Tarieven en kosten** voor stroom en gas afzonderlijk **Uit**, **Vast** of **Dynamisch** kiezen. OpenQuatt gebruikt de Nederlandse EnergyZero-prijsreeks voor stroom per kwartier en voor gas per dag. Vul de inkoopvergoeding van je eigen contract in, inclusief btw. De getoonde bedragen zijn een schatting van de variabele kosten, niet je volledige energierekening.

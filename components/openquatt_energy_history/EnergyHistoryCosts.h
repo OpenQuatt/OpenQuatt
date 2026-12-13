@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace esphome::openquatt_energy_history::costs {
 
@@ -621,6 +622,16 @@ inline DayCosts unpack(const CostRecord& record) {
           record.electric_aux,
           record.gas,
           record.flags};
+}
+
+// Apply one flat estimate to known unpriced electricity, not the entire day.
+inline std::optional<int64_t> preview_fixed_electricity(const DayCosts& day, int32_t rate_micros) {
+  if (day.unpriced_electricity == 0U || rate_micros < -MAX_PRICE || rate_micros > MAX_PRICE) return std::nullopt;
+  const int64_t additional = static_cast<int64_t>(day.unpriced_electricity) * rate_micros;
+  const int64_t booked = day.electricity_pico;
+  if ((additional > 0 && booked > INT64_MAX - additional) || (additional < 0 && booked < INT64_MIN - additional))
+    return std::nullopt;
+  return additional;
 }
 
 }  // namespace esphome::openquatt_energy_history::costs

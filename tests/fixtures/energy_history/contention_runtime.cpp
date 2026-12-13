@@ -25,6 +25,30 @@ enum class Carrier { ELECTRICITY, GAS };
 
 namespace costs = esphome::openquatt_energy_history::costs;
 
+struct httpd_req_t {
+  uint32_t from;
+  std::string rate;
+  std::string body;
+  bool no_store{false};
+};
+static void httpd_resp_set_type(httpd_req_t*, const char* type) { assert(std::strcmp(type, "application/json") == 0); }
+static void httpd_resp_set_hdr(httpd_req_t* req, const char* key, const char* value) {
+  req->no_store = std::strcmp(key, "Cache-Control") == 0 && std::strcmp(value, "no-store") == 0;
+}
+static void httpd_resp_sendstr(httpd_req_t* req, const char* body) {
+  assert(req->no_store && req->body.empty());
+  req->body = body;
+}
+static uint32_t read_query_date_key(httpd_req_t* req, const char* key) {
+  assert(std::strcmp(key, "from") == 0);
+  return req->from;
+}
+static bool read_query_value(httpd_req_t* req, const char*, char* value, size_t size) {
+  if (req->rate.size() >= size) return false;
+  std::strcpy(value, req->rate.c_str());
+  return true;
+}
+
 struct OpenQuattFlashLayout {
   static constexpr uint32_t ENERGY_COSTS_OFFSET = 256U;
   static constexpr uint32_t ENERGY_COSTS_BYTES = 256U;
@@ -358,6 +382,7 @@ class OpenQuattEnergyHistory {
   HourFlashSlot hour_flash_slot_buffer_{};
   uint32_t next_hour_sequence_{0};
   uint32_t archive_clear_generation_{0};
+  uint32_t cost_archive_revision_{0};
   std::string csrf_token_{"test-secret"};
   uint32_t next_sequence_{0};
   bool day_archive_index_complete_{false}, hour_archive_index_complete_{false};
@@ -486,7 +511,183 @@ bool consume_test_shutdown_marker() {
   return consume_clean_shutdown_marker(stale_marker);
 }
 
+static void test_historical_cost_preview() {
+  using History = OpenQuattEnergyHistory;
+  using Status = History::CostPreviewStatus;
+  using Coverage = History::CostPreviewCoverage;
+  const auto initialize = [](History& history) {
+    history.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    history.flash.bytes.resize(history.flash.size, 0xFFU);
+  };
+  const auto append = [](History& history, uint32_t date, const costs::DayCosts* cost, bool partial = false) {
+    const HourStateLock lock(&history.mutex, 0);
+    History::EnergyHistoryValues values{20'000, 20'000, 0, 29'000, 0, 1200, 30'200};
+    assert(lock && history.write_record_(date, values, partial, true, false, false, cost));
+  };
+  const auto finish = [](History& history, History::CostPreview& preview) {
+    for (unsigned step = 0; step < 16; ++step) {
+      if (history.advance_cost_preview_(preview, 1) == Status::DONE) return;
+      assert(preview.status == Status::MORE);
+    }
+    assert(false);
+  };
+  History history;
+  initialize(history);
+  constexpr uint32_t gap = costs::ELECTRICITY_GAP | costs::GAS_GAP;
+  const costs::DayCosts partial{3'600'000'000'000LL, 0, 8'000'000, 0, 0, 0, costs::ELECTRICITY_SEEN | gap};
+  const costs::DayCosts priced_zero{0, 0, 0, 0, 0, 0, costs::ELECTRICITY_SEEN};
+  // Deliberately nonchronological: imports can add earlier calendar days later.
+  append(history, 20261113U, &partial);
+  append(history, 20261112U, &priced_zero);
+  const auto original = history.flash.bytes;
+  const auto request = [&](uint32_t date, const char* rate) {
+    httpd_req_t req{date, rate, {}};
+    history.write_fixed_cost_preview_(&req);
+    return req.body;
+  };
+  assert(request(20261113U, "250000") ==
+         R"({"status":"estimate","quantity":8000000,"booked":"3600000000000","extra":"2000000000000","gap":true})");
+  assert(request(20261112U, "250000") == R"({"status":"none"})");
+  assert(request(20261114U, "250000") == R"({"status":"unavailable"})");
+  assert(request(20261111U, "250000") == R"({"status":"unavailable"})");
+  assert(request(20261113U, "25000001") == R"({"status":"unavailable"})");
+  assert(history.flash.bytes == original);
+  History::CostPreview preview{};
+  assert(history.start_cost_preview_(preview, 20261113U, 250000) == Status::MORE);
+  history.mutex.held_by_http = true;
+  const auto cursor = preview.cursor;
+  assert(history.advance_cost_preview_(preview) == Status::BUSY && preview.cursor == cursor);
+  history.mutex.held_by_http = false;
+  finish(history, preview);
+  assert(preview.coverage == Coverage::ESTIMATE && preview.quantity == 8'000'000);
+  assert(preview.booked_pico == 3'600'000'000'000LL && preview.additional_pico == 2'000'000'000'000LL);
+  assert(preview.flags == (costs::ELECTRICITY_SEEN | gap));
+  assert(history.start_cost_preview_(preview, 20261131U, 250000) == Status::INVALID);
+  assert(history.start_cost_preview_(preview, 20261113U, costs::NO_PRICE) == Status::INVALID);
+  assert(history.start_cost_preview_(preview, 20261113U, 0) == Status::MORE);
+  finish(history, preview);
+  assert(preview.coverage == Coverage::ESTIMATE && preview.additional_pico == 0);
+  assert(history.flash.bytes == original);
+  assert(history.start_cost_preview_(preview, 20261113U, 250000) == Status::MORE);
+  assert(history.advance_cost_preview_(preview, 1) == Status::MORE);
+  // Newer real energy row makes the older matching cost ineligible.
+  append(history, 20261113U, nullptr);
+  assert(request(20261113U, "250000") == R"({"status":"unavailable"})");
+  assert(history.advance_cost_preview_(preview, 1) == Status::STALE);
+  const auto newer = history.flash.bytes;
+  assert(history.start_cost_preview_(preview, 20261113U, 250000) == Status::MORE);
+  finish(history, preview);
+  assert(preview.coverage == Coverage::NO_EXACT_COST);
+  assert(history.flash.bytes == newer);
+
+  History partial_close;
+  initialize(partial_close);
+  append(partial_close, 20261113U, &partial);
+  append(partial_close, 20261113U, &partial, true);
+  assert(partial_close.start_cost_preview_(preview, 20261113U, 250000) == Status::MORE);
+  finish(partial_close, preview);
+  assert(preview.coverage == Coverage::NOT_CLOSED);
+  append(partial_close, 20261112U, &partial);
+  const auto torn_offset = OpenQuattFlashLayout::ENERGY_COSTS_OFFSET + 2 * partial_close.FLASH_SLOT_SIZE;
+  partial_close.flash.bytes[torn_offset] ^= 0x10U;
+  assert(partial_close.start_cost_preview_(preview, 20261112U, 250000) == Status::MORE);
+  finish(partial_close, preview);
+  assert(preview.coverage == Coverage::NO_EXACT_COST);
+  assert(partial_close.start_cost_preview_(preview, 20261112U, 250000) == Status::MORE);
+  {
+    const HourStateLock lock(&partial_close.mutex, 0);
+    assert(lock);
+    auto existing = partial_close.flash_day(0);
+    partial_close.write_cost_record_(existing, partial);  // No new energy sequence.
+  }
+  assert(partial_close.advance_cost_preview_(preview, 1) == Status::STALE);
+  assert(partial_close.start_cost_preview_(preview, 20261113U, 250000) == Status::MORE);
+  ++partial_close.clock.sample.day_of_month;
+  assert(partial_close.advance_cost_preview_(preview) == Status::STALE);
+  partial_close.has_current_day_ = true;
+  partial_close.active_date_key_ = 20261113U;
+  assert(partial_close.start_cost_preview_(preview, 20261113U, 250000) == Status::DONE);
+  assert(preview.coverage == Coverage::NOT_CLOSED);
+}
+
+static void test_cost_preview_index_lifecycle() {
+  using History = OpenQuattEnergyHistory;
+  using Status = History::CostPreviewStatus;
+  using Coverage = History::CostPreviewCoverage;
+  constexpr uint32_t first = 20261110U;
+  History h;
+  h.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+  h.flash.bytes.resize(h.flash.size, 0xFFU);
+  const costs::DayCosts estimated{0, 0, 1'000'000, 0, 0, 0, costs::ELECTRICITY_SEEN | costs::ELECTRICITY_GAP};
+  auto append = [&](uint32_t date, bool rescan = true) {
+    const HourStateLock lock(&h.mutex, 0);
+    const History::EnergyHistoryValues values{1000, 1000, 0, 3000, 0, 0, 3000};
+    assert(lock && h.write_record_(date, values, false, rescan, false, false, &estimated));
+  };
+  auto scan = [&]() {
+    const HourStateLock lock(&h.mutex, 0);
+    assert(lock);
+    return h.scan_archive_();
+  };
+  auto preview = [&](History::CostPreview& p, uint32_t day) { return h.start_cost_preview_(p, day, 250'000); };
+  auto finish = [&](History::CostPreview& p, Coverage expected) {
+    const auto frozen = h.flash.bytes;
+    for (unsigned step = 0; step < 16; ++step) {
+      auto status = h.advance_cost_preview_(p, 1);
+      assert(!h.mutex.acquired);
+      if (status == Status::DONE) {
+        assert(p.coverage == expected && h.flash.bytes == frozen);
+        return;
+      }
+      assert(status == Status::MORE);
+    }
+    assert(false);
+  };
+  History::CostPreview p{};
+  assert(scan());
+  assert(preview(p, first) == Status::DONE);
+  finish(p, Coverage::NOT_FOUND);  // A genuinely absent day is not an energy zero.
+  append(first);
+  assert(h.advance_cost_preview_(p) == Status::STALE);  // Invalidates even a completed zero-read preview.
+  assert(preview(p, first) == Status::MORE);
+  finish(p, Coverage::ESTIMATE);
+  assert(p.quantity == 1'000'000 && p.additional_pico == 250'000'000'000LL);
+
+  assert(preview(p, first + 1U) == Status::DONE);
+  finish(p, Coverage::NOT_FOUND);
+  assert(h.import_days("day|20261111|1000|3000|0\n", "", true).find(R"("written":1)") != std::string::npos);
+  assert(h.advance_cost_preview_(p) == Status::STALE);
+  assert(preview(p, first + 1U) == Status::MORE);
+  finish(p, Coverage::NO_EXACT_COST);  // Import indexed a new day, but no matching cost record.
+
+  assert(preview(p, first) == Status::MORE);
+  h.flash.fail_next_read_at = h.BASE_OFFSET;
+  assert(!scan() && !h.day_archive_index_complete_);
+  assert(h.advance_cost_preview_(p) == Status::STALE);
+  assert(preview(p, first) == Status::UNAVAILABLE);  // A partial bitmap is never proof of absence.
+  assert(scan());
+  assert(preview(p, first) == Status::MORE);
+  finish(p, Coverage::ESTIMATE);
+
+  append(first + 2U, false);
+  append(first + 3U, false);
+  assert(preview(p, first + 1U) == Status::MORE);
+  append(first + 2U, false);  // Wrap and erase the old sector; keep the new record.
+  assert(h.advance_cost_preview_(p) == Status::STALE);
+  assert(preview(p, first) == Status::DONE);
+  finish(p, Coverage::NOT_FOUND);
+  assert(preview(p, first + 2U) == Status::MORE);
+  finish(p, Coverage::ESTIMATE);
+  h.clear_history();
+  h.loop();
+  assert(h.advance_cost_preview_(p) == Status::STALE);
+  assert(preview(p, first + 2U) == Status::DONE);
+  finish(p, Coverage::NOT_FOUND);
+}
+
 int main() {
+  test_historical_cost_preview();
+  test_cost_preview_index_lifecycle();
   constexpr uint32_t day = 20261114U;
   {
     OpenQuattEnergyHistory history;

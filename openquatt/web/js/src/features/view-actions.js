@@ -22,6 +22,7 @@ import { setFeedbackPosition, setHpLayoutMode, setHpVisualMode, setOverviewTheme
 import { invalidateHouseLearningShadow, state } from "../core/state.js";
 import { setTrendWindowHours } from "../core/trend-window.js";
 import { setEnergyHistoryCostMode, setEnergyHistoryPeriodToNow, setEnergyHistoryView, shiftEnergyHistoryPeriod } from "../views/energy.js";
+import { previewFixedCost } from "../views/energy-cost-preview.js";
 import { refreshTrendHistoryData } from "./storage-history.js";
 import { refreshOduRuntimeFrequencyStatuses } from "./odu-runtime-frequency.js";
 import { refreshOduDefrostStatuses } from "./odu-defrost.js";
@@ -142,6 +143,7 @@ const viewActionHandlers = {
       replacement?.focus({ preventScroll: true });
     }
   },
+  "preview-fixed-cost": (button) => { void previewFixedCost(button); },
   "energy-history-unit": (button) => setEnergyHistoryCostMode(button.dataset.energyUnit === "eur"),
   "select-energy-history-view": (button) => {
     if (!button.disabled) {

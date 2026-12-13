@@ -13,6 +13,7 @@ import { render } from "../core/render-scheduler.js";
 import { formatDate, formatNumber, t } from "../i18n/index.js";
 import { replaceOuterHtmlIfSignatureChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
+import { cancelFixedCostPreview, renderFixedCostPreview } from "./energy-cost-preview.js";
 import { parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCosts } from "./energy-costs.js";
 
   export function renderOverviewEnergyRow([labelKey, key]) {
@@ -136,6 +137,7 @@ import { parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCo
     if (state.energyHistoryView === nextView) {
       return;
     }
+    cancelFixedCostPreview();
     updateEnergyHistoryState({ energyHistoryView: nextView, energyHistoryLastFetchAt: 0 });
     render();
     requestEnergyHistoryDataRefresh();
@@ -648,6 +650,7 @@ import { parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCo
     const bounds = getEnergyHistoryPeriodBounds(records, normalizedView);
     const normalized = normalizeEnergyHistoryPeriodValue(normalizedView, value);
     const nextValue = clampEnergyHistoryPeriodValue(normalized || bounds.max, bounds);
+    cancelFixedCostPreview();
     updateEnergyHistoryState({
       energyHistoryPeriodSelection: {
         ...state.energyHistoryPeriodSelection,
@@ -1347,6 +1350,8 @@ import { parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCo
           ${model.showBoiler ? renderEnergyHistoryStat(t("energy.statBoiler"), formatEnergyAdaptiveWh(summary.boilerOutputWh, 1), t("energy.statThermal")) : ""}
         </div>
         ${renderEnergyHistoryBalance(summary, model.showBoiler)}`}
+        ${model.activeView === "day" ? renderFixedCostPreview(
+          model.records.find(record => record.dateKey === Number(model.periodControl.selectedValue))) : ""}
         <div class="oq-energy-history-chart-head">
           <h4>${escapeHtml(model.viewModel.title)}</h4>
           <span>${escapeHtml(detail)}</span>

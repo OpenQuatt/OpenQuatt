@@ -25,7 +25,7 @@ class EnergyHistoryContentionRuntimeTest(unittest.TestCase):
             "hour_day_record_crc_", "hour_day_recovery_crc_", "recovered_hour_mask_", "read_hour_day_record_",
             "hour_day_record_valid_", "write_hour_day_import_record_locked_", "snapshot_hour_day_values_",
             "write_hour_day_record_", "add_wh_", "delta_wh_", "capture_hour_delta_", "restore_current_day_hours_",
-            "cost_storage_ready_", "read_cost_record_", "load_cost_checkpoint_", "checkpoint_costs_", "find_day_costs_",
+            "cost_storage_ready_", "read_cost_record_", "start_cost_preview_", "advance_cost_preview_", "write_fixed_cost_preview_", "load_cost_checkpoint_", "checkpoint_costs_", "find_day_costs_",
             "apply_checkpoint_offset_", "restore_costs_", "write_cost_record_",
             "inspect_import_target_", "verify_import_write_", "import_history_records", "parse_import_csrf_token", "clear_history_locked_", "write_record_", "read_record_", "record_valid_",
             "scan_archive_", "fnv1a_hash_", "record_crc_", "date_key_valid_", "date_bitmap_index_",
