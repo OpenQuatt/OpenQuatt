@@ -9,8 +9,9 @@
 # outdoor unit and whether a boiler is connected; `history` reads the hours from the
 # energy history and the power from the trends when the app asks for it;
 # `incidents` lists the current incidents of the incident manager (active, or
-# waiting for a confirmed ODU power cycle; no status incidents), so check-ins
-# can report what started and cleared.
+# waiting for a confirmed ODU power cycle; no status incidents) plus the
+# installation problems of the web app's monitoring card on heat pump 0, so
+# check-ins can report what started and cleared.
 # ==============================================================================
 
 external_components:
@@ -145,4 +146,41 @@ openquatt_cloud:
       openquatt_cloud::policy::add_incident(incidents, current[index].key, current[index].hp_index, severity);
     }
     if (truncated) incidents.complete = false;
+    // The installation problems of the web app's monitoring card (getInstallationMonitoringModel), on
+    // heat pump 0. Critical ones first, so a full list loses installation warnings before installation faults.
+    auto on = [](binary_sensor::BinarySensor *source) { return source->has_state() && source->state; };
+    auto installation = [&incidents](bool active, const char *key, IncidentSeverity severity) {
+      if (active) openquatt_cloud::policy::add_incident(incidents, key, 0, severity);
+    };
+    const bool otb_selected = id(oq_boiler_connection).current_option() == "OpenTherm";
+    installation(on(id(oq_lowflow_fault_active_bs)), "installation.low_flow", IncidentSeverity::CRITICAL);
+    installation(on(id(oq_pt1000_read_problem)), "installation.pt1000_read_problem", IncidentSeverity::CRITICAL);
+    installation(otb_selected && on(id(otb_link_available)) && on(id(otb_low_water_pressure)),
+                 "installation.boiler_low_water_pressure", IncidentSeverity::CRITICAL);
+    installation(on(id(oq_water_supply_temp_fallback_active)), "installation.supply_temp_fallback",
+                 IncidentSeverity::WARNING);
+    installation(on(id(oq_compressor_cycling_warning_2h)), "installation.compressor_cycling_2h",
+                 IncidentSeverity::WARNING);
+    installation(on(id(oq_compressor_cycling_warning_72h)), "installation.compressor_cycling_72h",
+                 IncidentSeverity::WARNING);
+    #if OQ_TOPOLOGY_DUO
+    installation(on(id(oq_flow_mismatch)), "installation.flow_mismatch", IncidentSeverity::WARNING);
+    installation(on(id(oq_compressor_alternating_warning)), "installation.alternating_compressor_starts",
+                 IncidentSeverity::WARNING);
+    #endif
+    const bool otb_watched = id(oq_aux_heat_source_present).state && otb_selected;
+    const std::string &otb_state = id(otb_connection_state).state;
+    installation(otb_watched && otb_state == "ot_no_response", "installation.boiler_no_response",
+                 IncidentSeverity::WARNING);
+    installation(otb_watched && otb_state == "ot_link_lost", "installation.boiler_link_lost",
+                 IncidentSeverity::WARNING);
+    installation(id(cic_enable).state && on(id(cic_data_stale)), "installation.cic_data_stale",
+                 IncidentSeverity::WARNING);
+    // A thermostat link problem hides the invalid status, as in the web app.
+    const bool thermostat_link_problem = id(oq_ot_slave_enabled).state && on(id(ot_link_problem));
+    const bool thermostat_source = id(heating_enable_source).current_option() == "OT thermostat" ||
+                                   id(cooling_enable_source).current_option() == "OT thermostat";
+    installation(thermostat_link_problem, "installation.thermostat_link_problem", IncidentSeverity::WARNING);
+    installation(!thermostat_link_problem && thermostat_source && !on(id(ot_thermostat_status_valid)),
+                 "installation.thermostat_status_invalid", IncidentSeverity::WARNING);
     return true;
