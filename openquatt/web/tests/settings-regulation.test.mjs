@@ -161,7 +161,7 @@ test("start- en stopgrens kunnen elkaar niet passeren", () => {
 test("waarde buiten het firmwarebereik geeft een foutmelding met het bereik", () => {
   const margin = () => numberEntity(1, "°C", { min_value: 0.1, max_value: 2, step: 0.1 });
   resetSettingsState({ phRunExtensionStopMargin: margin() });
-  assert.match(getNumberRangeError("phRunExtensionStopMargin", "2.2"), /kies een waarde van 0\.1 °C tot en met 2\.0 °C/);
+  assert.match(getNumberRangeError("phRunExtensionStopMargin", "2.2"), /kies een waarde van 0,1 °C tot en met 2,0 °C/);
   assert.match(getNumberRangeError("phRunExtensionStopMargin", "0,05"), /kies een waarde/);
   assert.equal(getNumberRangeError("phRunExtensionStopMargin", "1.3"), "");
   assert.equal(getNumberRangeError("phRunExtensionStopMargin", "2"), "");
@@ -411,12 +411,66 @@ test("elektrische ingangsgrens leest de bevestigde waarde los van open drafts", 
   assert.equal(plan.toA, 17);
 });
 
-test("elektrische stroomaanduiding toont hele ampères zonder decimalen", async () => {
-  const { formatDutchAmps } = await import("../js/src/settings/electrical-limit.js");
-  assert.equal(formatDutchAmps(16), "16 A");
-  assert.equal(formatDutchAmps(20), "20 A");
-  assert.equal(formatDutchAmps(16.5), "16,5 A");
-  assert.equal(formatDutchAmps(Number.NaN), "—");
+test("elektrische stroomaanduiding volgt de taal zonder extra nul", async () => {
+  const { formatAmps } = await import("../js/src/settings/electrical-limit.js");
+  try {
+    for (const [locale, half] of [["nl", "16,5 A"], ["en", "16.5 A"]]) {
+      setLocale(locale);
+      assert.equal(formatAmps(16), "16 A");
+      assert.equal(formatAmps(16.5), half);
+      assert.equal(formatAmps(Number.NaN), "—");
+    }
+  } finally {
+    setLocale("nl");
+  }
+});
+
+test("instellingen formatteren metingen, met behoud van ruwe status en echte nul", async () => {
+  const { formatSettingsNumberValue, getSettingsStatValue } = await import("../js/src/settings/controls.js");
+  resetSettingsState({
+    flowSelected: { value: 1234.5, state: "1234.50 L/h", uom: "L/h" },
+    flowDeltaTStatus: { state: "0.5 min (hold)" },
+    flowKp: { value: 0 },
+    flowKi: { state: "unavailable" },
+  });
+  try {
+    for (const [locale, flow, negative, trimmed] of [
+      ["nl", "1.234,50 L/h", "-3,20 °C", "1.234,5 L/h"],
+      ["en", "1,234.50 L/h", "-3.20 °C", "1,234.5 L/h"],
+    ]) {
+      setLocale(locale);
+      assert.equal(getSettingsStatValue("flowSelected", 2), flow);
+      assert.equal(getSettingsStatValue("flowSelected", { decimals: 2, trimTrailingZeros: true }), trimmed);
+      assert.equal(formatSettingsNumberValue(-3.2, "°C"), negative);
+      assert.equal(getSettingsStatValue("flowKp"), "0");
+      assert.equal(getSettingsStatValue("flowKi"), "—");
+      assert.equal(getSettingsStatValue("flowDeltaTStatus"), "0.5 min (hold)");
+    }
+  } finally {
+    setLocale("nl");
+  }
+});
+
+test("koelbewaking toont ruwe temperatuurmetingen met hun oorspronkelijke precisie in beide talen", () => {
+  resetSettingsState({
+    coolingEffectiveMinSupplyTemp: numberEntity(15.75, "°C", { state: "15.750 °C" }),
+    outsideTempSelected: numberEntity(-3.2, "°C", { state: "-3.20 °C" }),
+    coolingFallbackNightMinOutdoorTemp: numberEntity(0, "°C", { state: "0.00 °C" }),
+    coolingFallbackMinSupplyTemp: { value: null, state: "NA", uom: "°C" },
+  });
+  try {
+    for (const [locale, samples] of [
+      ["nl", ["15,750", "-3,20", "0,00"]],
+      ["en", ["15.750", "-3.20", "0.00"]],
+    ]) {
+      setLocale(locale);
+      const markup = renderSettingsCoolingSection();
+      for (const sample of samples) assert.ok(markup.includes(`<strong>${sample} °C</strong>`));
+      assert.ok(markup.includes("<strong>NA</strong>"));
+    }
+  } finally {
+    setLocale("nl");
+  }
 });
 
 test("elektrische ingangsgrens vereist bevestiging boven de standaard en annuleren herstelt", async () => {

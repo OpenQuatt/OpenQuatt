@@ -226,6 +226,7 @@
     ["coolingRequestOffDelta", DOMAIN_NUMBER, "Cooling Request Off Delta"],
     ["coolingWithoutDewPointMode", DOMAIN_SELECT, "Cooling Without Dew Point"],
     ["flowControlMode", DOMAIN_SELECT, "Flow Control Mode", false],
+    ["frostStart", DOMAIN_NUMBER, "Frost Circulation Start"],
     ["flowSetpoint", DOMAIN_NUMBER, "Flow Setpoint", false],
     ["coolingFlowSetpoint", DOMAIN_NUMBER, "Cooling Flow Setpoint"],
     ["manualIpwm", DOMAIN_NUMBER, "Manual iPWM", false],
@@ -1129,7 +1130,7 @@
     "flowDeltaTDeadband",
     "flowDeltaTStatus",
   ];
-  export const FLOW_TUNING_KEYS = ["flowKp", "flowKi"];
+  export const FLOW_TUNING_KEYS = ["flowKp", "flowKi", "frostStart"];
   export const SENSOR_CALIBRATION_KEYS = [
     ...hpEntityKeys("hp1", ["WaterInOffset", "WaterOutOffset"]),
     ...hpEntityKeys("hp2", ["WaterInOffset", "WaterOutOffset"]),
@@ -2525,7 +2526,7 @@
     {
       id: "flow",
       labelKey: "backupSections.flow",
-      keys: ["flowControlMode", "flowSetpoint", "coolingFlowSetpoint", "manualIpwm", "flowDeltaTTarget", "flowDeltaTMinFlow", "flowDeltaTMaxFlow", "flowDeltaTStepInterval", "flowDeltaTMaxStep", "flowDeltaTDeadband", "flowKp", "flowKi"],
+      keys: ["flowControlMode", "flowSetpoint", "coolingFlowSetpoint", "manualIpwm", "flowDeltaTTarget", "flowDeltaTMinFlow", "flowDeltaTMaxFlow", "flowDeltaTStepInterval", "flowDeltaTMaxStep", "flowDeltaTDeadband", ...FLOW_TUNING_KEYS],
     },
     {
       id: "cooling",

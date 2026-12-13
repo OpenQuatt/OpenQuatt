@@ -8,6 +8,7 @@ import { ENTITY_DEFS } from "./config.js";
 import { refreshEntities } from "./entity-sync.js";
 import { handleConfirmationClick, handleConfirmationKeyDown } from "./confirmation.js";
 import { getInputDraftValue } from "./control-drafts.js";
+import { formatNumericState } from "./formatting.js";
 import { reportUnknownAction } from "./action-router.js";
 import { commitQuickStartStrategySelection, handleControlAction } from "./control-actions.js";
 import { isCurveMode } from "./domain-helpers.js";
@@ -16,7 +17,7 @@ import { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelec
 import { finishTimeInput, handleTimeInputFocus } from "./time-input.js";
 import { handleNamedButtonAction } from "./named-button-actions.js";
 import { state } from "./state.js";
-import { formatDutchAmps, getCommittedElectricalLimitRaw, getElectricalLimitChangePlan, renderElectricalLimitEstimate, renderElectricalLimitFooter, renderElectricalLimitRestore, resolveElectricalLimitView } from "../settings/electrical-limit.js";
+import { formatAmps, getCommittedElectricalLimitRaw, getElectricalLimitChangePlan, renderElectricalLimitEstimate, renderElectricalLimitFooter, renderElectricalLimitRestore, resolveElectricalLimitView } from "../settings/electrical-limit.js";
 import { setInterfacePanelOpen } from "./runtime.js";
 import { handleDebugRecordingAction } from "../features/debug-recording.js";
 import { changeHouseCapacitySupply, handleHouseLearningAction } from "../features/house-learning.js";
@@ -238,7 +239,7 @@ function updateFrequencyRangeControl(input) {
       if (updateSimpleCurveDraft(part, event.target.value)) {
         const editor = event.target.closest(".oq-simple-curve-editor");
         const output = editor?.querySelector(`[data-oq-simple-curve-value="${part}"]`);
-        if (output) output.textContent = `${Number(event.target.value).toFixed(1)} ${part === "slope" ? "K / 10°C" : "°C"}`;
+        if (output) output.textContent = formatNumericState(event.target.value, 1, part === "slope" ? "K / 10°C" : "°C");
         const preview = editor?.querySelector("[data-oq-simple-curve-preview]");
         if (preview) preview.innerHTML = renderSimpleCurvePreview();
       }
@@ -403,7 +404,7 @@ function updateFrequencyRangeControl(input) {
           if (field === "electricalCurrentLimit") {
             const sliderValue = event.target.closest("[data-oq-settings-field]")?.querySelector(".oq-helper-slider-meta strong");
             if (sliderValue) {
-              sliderValue.textContent = formatDutchAmps(normalized);
+              sliderValue.textContent = formatAmps(normalized);
             }
             refreshElectricalLimitLiveRegions();
           } else {

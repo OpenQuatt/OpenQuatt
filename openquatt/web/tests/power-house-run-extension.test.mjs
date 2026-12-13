@@ -486,7 +486,7 @@ test("ingetypte stopmarge buiten het bereik geeft een fout en zet het veld terug
     handleChange({ target: input });
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(posts.length, 0);
-    assert.match(state.controlError, /kies een waarde van 0\.1 °C tot en met 2\.0 °C/);
+    assert.match(state.controlError, /kies een waarde van 0,1 °C tot en met 2,0 °C/);
     assert.equal(input.value, "1");
     assert.equal(state.inputDrafts.phRunExtensionStopMargin, undefined);
     assert.equal(state.drafts.phRunExtensionStopMargin, undefined);

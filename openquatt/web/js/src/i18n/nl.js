@@ -1602,6 +1602,8 @@ export default {
     limiterKicker: "Warmtepomp",
     limiterCopy: "Kies één frequentiebereik dat OpenQuatt bij verwarmen en koelen moet overslaan.",
     flowSectionGroup: "Installatie",
+    frostStartTitle: "Vorstcirculatie start onder",
+    frostStartCopy: "Stopt 1 °C hoger.",
     flowSectionTitle: "Flowregeling",
     flowSectionCopy: "Stel hier de pomp en flow in. ‘Flowregeling afstellen’ staat onder Instellingen → Service.",
     flowAdvancedTitle: "Geavanceerde flow-afstelling",

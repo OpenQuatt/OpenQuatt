@@ -757,9 +757,9 @@ inline bool parse_pairing_code(const char* body, size_t length, char* code, size
 constexpr uint16_t kCheckInMinS = 5;
 constexpr uint16_t kCheckInMaxS = 300;
 constexpr uint16_t kCheckInDefaultS = 30;
-// Room for a Duo status, a history answer and a few incidents in one check-in. When the incident
-// list is long as well, the check-in falls back to leaving parts out (see build_check_in_).
-constexpr size_t kCheckInBodyMax = 6144;
+// Room for a Duo status with its Chills, a history answer and a few incidents in one check-in. When
+// the incident list is long as well, the check-in falls back to leaving parts out (see build_check_in_).
+constexpr size_t kCheckInBodyMax = 8192;
 constexpr size_t kMaxAnswers = 8;         // Requests the client remembers until it has answered them.
 constexpr size_t kAnswersPerCheckIn = 4;  // The cloud accepts at most this many per check-in.
 constexpr size_t kMaxRequestsScanned = 16;
@@ -790,6 +790,34 @@ struct HeatPumpSnapshot {
   int8_t bottom_plate_heater{-1};
 };
 
+constexpr size_t kChillsMax = 2;      // The Chill slots the firmware has (oq_chill_coordination.yaml).
+constexpr size_t kChillNameMax = 24;  // Bytes, as the "Chill N naam" text allows.
+
+// One paired Chill (a slot with a controller id). -1 means unknown and becomes null; names are
+// static protocol names from the mappers below, except `name`, the user's label.
+struct ChillSnapshot {
+  uint8_t slot{0};  // 1-based, stable: the slot a later command would address.
+  char name[kChillNameMax + 1]{};
+  int8_t enabled{-1};
+  int8_t commissioned{-1};
+  const char* link{nullptr};
+  const char* mode{nullptr};  // What OpenQuatt commands: off, cooling or heating.
+  int8_t running{-1};
+  const char* manual_mode{nullptr};
+  float setpoint{NAN};
+  const char* fan{nullptr};
+  float room_temp{NAN};
+  float humidity{NAN};
+  float water_in_temp{NAN};
+  float water_out_temp{NAN};
+  int8_t flow_ok{-1};
+  int8_t fault{-1};
+  const char* attention{nullptr};
+  int32_t attention_min{-1};
+  const char* water_tank{nullptr};
+  int8_t hookup_reversed{-1};
+};
+
 // The values of one `state` message, gathered on the main loop.
 struct StateSnapshot {
   const char* mode{nullptr};
@@ -816,6 +844,11 @@ struct StateSnapshot {
   int8_t cooling_enabled{-1};
   const char* connection{nullptr};
   float wifi_rssi_dbm{NAN};
+  // Chills: why the heat pumps run for them, the master switch and every paired unit.
+  const char* chill_help{nullptr};
+  int8_t chill_support{-1};
+  uint8_t chill_count{0};
+  ChillSnapshot chills[kChillsMax];
 };
 
 // Protocol strategy from the "Heating Control Mode" option.
@@ -842,6 +875,101 @@ inline const char* connection_name(const char* active) {
   if (std::strcmp(active, "WiFi") == 0) return "wifi";
   if (std::strcmp(active, "Ethernet") == 0) return "ethernet";
   return nullptr;
+}
+
+// Protocol name of "Chill warmtepomphulp" (oq_chill::heat_pump_help_name).
+inline const char* chill_help_name(const char* published) {
+  if (published == nullptr) return nullptr;
+  if (std::strcmp(published, "geen") == 0) return "none";
+  if (std::strcmp(published, "alleen chill") == 0) return "chill_only";
+  if (std::strcmp(published, "met huis") == 0) return "with_house";
+  return nullptr;
+}
+
+// The command mode a slot gets (0 off, 1 cool, 2 heat, as oq_chill_cmd_mode_N).
+inline const char* chill_mode_name(float command_mode) {
+  if (!std::isfinite(command_mode)) return nullptr;
+  const int mode = static_cast<int>(std::lround(command_mode));
+  if (mode == 0) return "off";
+  if (mode == 1) return "cooling";
+  if (mode == 2) return "heating";
+  return nullptr;
+}
+
+// The "Chill N handmatige modus" option.
+inline const char* chill_manual_mode_name(const char* option) {
+  if (option == nullptr) return nullptr;
+  if (std::strcmp(option, "auto") == 0) return "auto";
+  if (std::strcmp(option, "uit") == 0) return "off";
+  if (std::strcmp(option, "koelen") == 0) return "cool";
+  if (std::strcmp(option, "verwarmen") == 0) return "heat";
+  return nullptr;
+}
+
+// The "Chill N ventilatorstand" option.
+inline const char* chill_fan_name(const char* option) {
+  if (option == nullptr) return nullptr;
+  if (std::strcmp(option, "laag") == 0) return "low";
+  if (std::strcmp(option, "normaal") == 0) return "normal";
+  if (std::strcmp(option, "hoog") == 0) return "high";
+  return nullptr;
+}
+
+// The link state text (oq_chill_link::link_state_name), as a static name.
+inline const char* chill_link_name(const char* published) {
+  if (published == nullptr) return nullptr;
+  static const char* const kNames[] = {"unpaired", "waiting", "auth_failed", "connecting", "connected", "disabled"};
+  for (const char* name : kNames) {
+    if (std::strcmp(published, name) == 0) return name;
+  }
+  return nullptr;
+}
+
+// The water tank text (oq_chill_link::water_tank_name), as a static name.
+inline const char* chill_water_tank_name(const char* published) {
+  if (published == nullptr) return nullptr;
+  static const char* const kNames[] = {"unknown", "ok", "half", "full", "missing"};
+  for (const char* name : kNames) {
+    if (std::strcmp(published, name) == 0) return name;
+  }
+  return nullptr;
+}
+
+// Why the controller holds the unit off or it waits (oq_chill_link::Attention). A value this
+// version does not know comes from a newer controller: "other".
+inline const char* chill_attention_name(uint8_t attention) {
+  static const char* const kNames[] = {"none",       "unit_silent", "unit_fault",     "unit_locked",
+                                       "frost_wait", "frost_pause", "unit_protection"};
+  return attention < sizeof(kNames) / sizeof(kNames[0]) ? kNames[attention] : "other";
+}
+
+// Copies the user's label, whole UTF-8 characters only, so a cut or broken label never makes the
+// check-in invalid JSON for the cloud.
+inline void copy_chill_name(char* out, size_t capacity, const char* in) {
+  size_t length = 0;
+  if (in != nullptr) {
+    const auto* cursor = reinterpret_cast<const unsigned char*>(in);
+    while (*cursor != 0) {
+      const unsigned char lead = *cursor;
+      size_t size = lead < 0x80             ? 1
+                    : (lead & 0xE0) == 0xC0 ? 2
+                    : (lead & 0xF0) == 0xE0 ? 3
+                    : (lead & 0xF8) == 0xF0 ? 4
+                                            : 0;
+      if (size == 0 || (size == 2 && lead < 0xC2) || (size == 4 && lead > 0xF4)) break;
+      bool whole = true;
+      for (size_t index = 1; index < size; ++index) whole = whole && (cursor[index] & 0xC0) == 0x80;
+      // No overlong forms, surrogates or code points above U+10FFFF: strict JSON parsers refuse them.
+      const unsigned char second = size > 1 ? cursor[1] : 0;
+      const bool in_range = !(lead == 0xE0 && second < 0xA0) && !(lead == 0xED && second > 0x9F) &&
+                            !(lead == 0xF0 && second < 0x90) && !(lead == 0xF4 && second > 0x8F);
+      if (!whole || !in_range || length + size >= capacity) break;
+      std::memcpy(out + length, cursor, size);
+      length += size;
+      cursor += size;
+    }
+  }
+  out[length] = '\0';
 }
 
 // Like the web app: the 4-way valve reverses during a defrost while the unit reports heating.
@@ -933,7 +1061,10 @@ inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
   append_name_field(out, "strategy", state.strategy);
   append_name_field(out, "connection", state.connection);
   append_number_field(out, "wifi_rssi_dbm", state.wifi_rssi_dbm, 0);
-  out.append(R"(},"heat_pumps":[)");
+  append_flag_field(out, "chill_support", state.chill_support);
+  out.append(R"(},"chill_help":)");
+  append_name(out, state.chill_help);
+  out.append(R"(,"heat_pumps":[)");
   for (uint8_t index = 0; index < count; ++index) {
     const auto& pump = state.heat_pumps[index];
     out.appendf(R"(%s{"id":%u,"running":)", index == 0 ? "" : ",", static_cast<unsigned>(index + 1));
@@ -958,6 +1089,41 @@ inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
     append_flag_field(out, "four_way_valve", pump.four_way_valve);
     append_flag_field(out, "crankcase_heater", pump.crankcase_heater);
     append_flag_field(out, "bottom_plate_heater", pump.bottom_plate_heater);
+    out.append_char('}');
+  }
+  out.append(R"(],"chills":[)");
+  const uint8_t chill_count = state.chill_count > kChillsMax ? kChillsMax : state.chill_count;
+  for (uint8_t index = 0; index < chill_count; ++index) {
+    const auto& chill = state.chills[index];
+    out.appendf(R"(%s{"slot":%u,"name":)", index == 0 ? "" : ",", static_cast<unsigned>(chill.slot));
+    if (chill.name[0] != '\0') {
+      append_json_string(out, chill.name);
+    } else {
+      out.append("null");
+    }
+    append_flag_field(out, "enabled", chill.enabled);
+    append_flag_field(out, "commissioned", chill.commissioned);
+    append_name_field(out, "link", chill.link);
+    append_name_field(out, "mode", chill.mode);
+    append_flag_field(out, "running", chill.running);
+    append_name_field(out, "manual_mode", chill.manual_mode);
+    append_number_field(out, "setpoint", chill.setpoint, 1);
+    append_name_field(out, "fan", chill.fan);
+    append_number_field(out, "room_temp", chill.room_temp, 1);
+    append_number_field(out, "humidity", chill.humidity, 0);
+    append_number_field(out, "water_in_temp", chill.water_in_temp, 1);
+    append_number_field(out, "water_out_temp", chill.water_out_temp, 1);
+    append_flag_field(out, "flow_ok", chill.flow_ok);
+    append_flag_field(out, "fault", chill.fault);
+    append_name_field(out, "attention", chill.attention);
+    out.append(R"(,"attention_min":)");
+    if (chill.attention != nullptr && chill.attention_min >= 0) {
+      out.appendf("%ld", static_cast<long>(chill.attention_min));
+    } else {
+      out.append("null");
+    }
+    append_name_field(out, "water_tank", chill.water_tank);
+    append_flag_field(out, "hookup_reversed", chill.hookup_reversed);
     out.append_char('}');
   }
   out.append(R"(],"incidents_active":)");

@@ -470,6 +470,25 @@ number:
             id(oq_electrical_current_limit_a).publish_state(configured_a);
 
   - platform: template
+    id: oq_frost_start_c
+    name: "Frost Circulation Start"
+    icon: mdi:snowflake
+    device_class: temperature
+    unit_of_measurement: "°C"
+    min_value: 5
+    max_value: 15
+    step: 0.5
+    optimistic: true
+    restore_value: true
+    initial_value: ${oq_cm_frost_on_c}
+    entity_category: config
+    on_value:
+      - lambda: |-
+          // A restored preference is published before range validation. Avoid writing flash here.
+          const float normalized_c = oq_supervisory_safety::frost_start_temperature_c(x);
+          if (x != normalized_c) id(oq_frost_start_c).publish_state(normalized_c);
+
+  - platform: template
     id: oq_cm3_deficit_on_w
     name: "CM3 deficit ON threshold"
     icon: mdi:arrow-up-bold
@@ -720,7 +739,8 @@ interval:
     startup_delay: 0s
     then:
       - lambda: |-
-          // YAML binds compile-time configuration; C++ owns state, decisions, and side effects.
+          // YAML binds settings; C++ owns state, decisions, and side effects.
+          const float frost_start_c = oq_supervisory_safety::frost_start_temperature_c(id(oq_frost_start_c).state);
           oq_supervisory_state_runtime::runtime().tick({
               ${oq_supervisory_loop_s},
               ${oq_duo_current_limit_v1_a},
@@ -746,8 +766,8 @@ interval:
               ${oq_cm2_min_run_s},
               ${oq_cm_flow_fault_s},
               ${oq_cm_flow_recover_s},
-              ${oq_cm_frost_on_c},
-              ${oq_cm_frost_off_c},
+              frost_start_c,
+              frost_start_c + 1.0f,
               ${oq_cm_frost_nan_grace_s},
               ${oq_hp_cold_start_min_c},
               ${oq_hp_cold_start_assist_release_c},
