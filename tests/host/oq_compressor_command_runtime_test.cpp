@@ -177,11 +177,16 @@ void protection_during_provisional_handoff_keeps_odu_ownership_at_dispatch() {
       oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
         return oq_boot_resume_runtime::Sources{true, true, true, 1000, true, oq_boot_resume::Input::READY, true, false};
       };
+#if OQ_TOPOLOGY_DUO
       auto& raw = first ? oq_sources::hp1 : oq_sources::hp2;
+#else
+      auto& raw = oq_sources::hp1;
+#endif
       auto& boot = oq_incident_manager.boot[slot];
       assert(oq_boot_resume_runtime::update(first, true, true, Demand::HEAT) == 17);
       oq_incident_manager.set_boot_regular_level(slot + 1U, 17);
       assert(queued(first, 1999, 17));
+      assert(oq_command_runtime::guarded_write(first, 2006, 0) && queued(first, 2006, 0));
       if (oil) {
         raw.status_2119.observe(8, test_now_ms, true);
       } else {
@@ -190,6 +195,9 @@ void protection_during_provisional_handoff_keeps_odu_ownership_at_dispatch() {
       }
       assert(!queued(first, 1999, 17) && !queued(first, 3999, 0));
       assert(!oq_command_runtime::guarded_write(first, 3999, 2));
+      // The independent silent toggle remains allowed after boot reads;
+      // neither changing it nor dispatching it releases compressor ownership.
+      assert(oq_command_runtime::guarded_write(first, 2006, 1) && queued(first, 2006, 1));
       assert(boot.provisional() && !boot.stop_required(test_now_ms));
       assert(!boot.confirm_regular(test_now_ms));
       if (OQ_TOPOLOGY_DUO) assert(queued(!first, 1999, 17));

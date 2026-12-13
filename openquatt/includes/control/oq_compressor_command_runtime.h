@@ -33,6 +33,8 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
     if (oq_boot_resume_runtime::ota_hold(!hp1)) return false;
     return pump_command_allowed != nullptr && pump_command_allowed(hp, address, value);
   }
+  // Silent mode is independent of compressor mode and level ownership.
+  if (address == 2006) return true;
   auto& incidents = id(oq_incident_manager);
   const auto incident = incidents.get_outputs(hp);
   const bool hard_stop = id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) || incident.must_stop ||
@@ -56,7 +58,6 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
     }
     if (!incidents.boot_regular_command_allowed(hp, address, value)) return false;
   }
-  if (address == 2006) return true;
   const bool boot_stop = incidents.boot_resume_stop_required(hp, millis());
   // The write guard itself can cancel adoption before the incident snapshot refreshes.
   const bool force_stop =
