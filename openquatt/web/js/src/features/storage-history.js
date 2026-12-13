@@ -2266,29 +2266,35 @@ import { formatNumber, t } from "../i18n/index.js";
       }
     }
 
+    const conditional = state.appView === "diagnosis";
+    const signaturePrefix = `${windowHours}|`;
+    const previous = !force && conditional
+      && state.trendHistorySignature.startsWith(signaturePrefix + "v1-")
+      ? state.trendHistorySignature.slice(signaturePrefix.length)
+      : "";
+    let path = `/trends/history?hours=${windowHours}`;
+    if (conditional) path += `&series=${previous || "0"}`;
+    const load = async () => {
+      const raw = await fetchHistoryResource(path);
+      const trailer = raw.match(/\n@series\|(v1-[0-9a-f]{16})\n$/);
+      const lines = (trailer ? raw.slice(0, trailer.index + 1) : raw).split(/\r?\n/);
+      const nowMs = lines[0].startsWith("@now|") ? Number(lines.shift().slice(5)) : Number.NaN;
+      const token = trailer?.[1];
+      // A token-only response reuses the rows only when it confirms the requested series.
+      const body = lines.join("\n") || (token === previous ? state.trendHistoryRaw : "");
+      const signature = (body && token) || `${body.length}|${body.slice(0, 120)}|${body.slice(-120)}`;
+      return { nowMs, body, signature: signaturePrefix + signature };
+    };
     const isCurrent = () => state.trendHistoryFetchPromise === pending &&
       state.trendWindowHours === windowHours && isTrendHistoryEnabled();
-    const pending = fetchHistoryResource(`/trends/history?hours=${encodeURIComponent(String(windowHours))}`).then((raw) => {
+    const pending = load().then(({ nowMs, body, signature }) => {
       if (!isCurrent()) return false;
-      const lines = raw.split(/\r?\n/);
-      let nowMs = Number.NaN;
-      let body = raw;
-      if (lines.length && lines[0].startsWith("@now|")) {
-        nowMs = Number(lines[0].slice(5));
-        body = lines.slice(1).join("\n");
-      }
-      const signature = `${windowHours}|${body.length}|${body.slice(0, 120)}|${body.slice(-120)}`;
-      const currentNowValid = Number.isFinite(state.trendHistoryNowMs);
-      const nextNowValid = Number.isFinite(nowMs);
-      const nowChanged = nextNowValid
-        ? !currentNowValid || state.trendHistoryNowMs !== nowMs
-        : currentNowValid;
       const changed = body !== state.trendHistoryRaw || state.trendHistoryError !== "" ||
-        state.trendHistorySignature !== signature || nowChanged;
+        state.trendHistorySignature !== signature || !Object.is(state.trendHistoryNowMs, nowMs);
       state.trendHistoryRaw = body;
       state.trendHistoryError = "";
       state.trendHistorySignature = signature;
-      state.trendHistoryNowMs = Number.isFinite(nowMs) ? nowMs : Number.NaN;
+      state.trendHistoryNowMs = nowMs;
       state.trendHistoryLastFetchAt = Date.now();
       return changed;
     }, (error) => {

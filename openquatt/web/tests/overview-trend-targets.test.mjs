@@ -88,6 +88,51 @@ test("een lege grafiek toont het eerste datapunt bij de volgende poll", async t 
   resetTrendFetch();
 });
 
+test("Diagnose vraagt dezelfde grafiek voorwaardelijk op en toont gewijzigde data bij die poll", async t => {
+  resetTrendFetch();
+  const originalView = state.appView;
+  state.appView = "diagnosis";
+  try {
+    let now = 120_000;
+    t.mock.method(Date, "now", () => now);
+    const first = "v1-0123456789abcdef";
+    const second = "v1-fedcba9876543210";
+    const responses = [
+      `@now|120000\n2000|8.1|32.4\n@series|${first}\n`,
+      `@now|180000\n@series|${first}\n`,
+      `@now|240000\n240000|16.4|32.4\n@series|${second}\n`,
+      "@now|240000\n",
+      "@now|246000\n246000|16.4|32.5\n",
+    ];
+    const fetch = t.mock.method(globalThis, "fetch", async () => new Response(responses.shift()));
+
+    await refreshTrendHistoryData();
+    now += 60_000;
+    assert.equal(await refreshTrendHistoryData(), true);
+    assert.equal(state.trendHistoryNowMs, now);
+    assert.equal(state.trendHistoryRaw, "2000|8.1|32.4\n");
+    now += 60_000;
+    assert.equal(await refreshTrendHistoryData(), true);
+    assert.equal(state.trendHistoryRaw, "240000|16.4|32.4\n");
+    setTrendWindowHours(3);
+    await refreshTrendHistoryData();
+    assert.equal(state.trendHistoryRaw, "");
+    now += 6_000;
+    await refreshTrendHistoryData();
+    assert.equal(state.trendHistoryRaw, "246000|16.4|32.5\n");
+    assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [
+      "/trends/history?hours=24&series=0",
+      `/trends/history?hours=24&series=${first}`,
+      `/trends/history?hours=24&series=${first}`,
+      "/trends/history?hours=3&series=0",
+      "/trends/history?hours=3&series=0",
+    ]);
+  } finally {
+    state.appView = originalView;
+    resetTrendFetch();
+  }
+});
+
 test("een late oude grafiekread overschrijft een korter venster niet en start geen dubbele read", async t => {
   resetTrendFetch();
   const requests = [];
@@ -364,7 +409,7 @@ test("Diagnosis polls live chart values and header warnings without marking Over
   const routes = new Set();
   t.mock.method(globalThis, "fetch", async (url, options) => {
     routes.add(url);
-    if (url === "/trends/history?hours=24") return new Response(`@now|${now}\n${now - 1000}|8|32|19|20|500|700|2100`);
+    if (url === "/trends/history?hours=24&series=0") return new Response(`@now|${now}\n${now - 1000}|8|32|19|20|500|700|2100`);
     assert.equal(url, "/openquatt/entities");
     const keys = new URLSearchParams(options.body).get("entities").split("\n").map(row => row.split("\t")[0]);
     return Response.json({ ok: true, entities: Object.fromEntries(keys.map(key => [key, entity(readings[key] ?? 0)])) });
@@ -372,7 +417,7 @@ test("Diagnosis polls live chart values and header warnings without marking Over
 
   await syncEntities({ forceBulk: true });
 
-  assert.deepEqual([...routes], ["/openquatt/entities", "/trends/history?hours=24"]);
+  assert.deepEqual([...routes], ["/openquatt/entities", "/trends/history?hours=24&series=0"]);
   assert.equal(state.overviewMetadataHydrated, false);
   assert.equal(state.lastBulkEntitySyncAt, 0);
   assert.equal(state.entitySyncFailureCount, 0);
