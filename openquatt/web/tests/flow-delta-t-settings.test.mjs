@@ -16,7 +16,8 @@ const bundle = await build({
       export { state } from "../js/src/core/state.js";
       export { FLOW_SETTING_KEYS, SETTINGS_BACKUP_SECTIONS } from "../js/src/core/config.js";
       export { isDeltaTFlowMode, isManualFlowMode } from "../js/src/core/domain-helpers.js";
-      export { renderFlowSettingsFields } from "../js/src/settings/heating.js";
+      export { setLocale } from "../js/src/i18n/index.js";
+      export { renderFlowSettingsFields, renderSettingsFlowSection } from "../js/src/settings/heating.js";
     `,
     resolveDir: fileURLToPath(new URL(".", import.meta.url)),
   },
@@ -31,7 +32,7 @@ const bundle = await build({
   }],
   write: false,
 });
-const { state, FLOW_SETTING_KEYS, SETTINGS_BACKUP_SECTIONS, isDeltaTFlowMode, isManualFlowMode, renderFlowSettingsFields } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
+const { state, FLOW_SETTING_KEYS, SETTINGS_BACKUP_SECTIONS, isDeltaTFlowMode, isManualFlowMode, renderFlowSettingsFields, renderSettingsFlowSection, setLocale } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
 const initial = structuredClone(state);
 
 const DELTA_T_NUMBERS = [
@@ -97,4 +98,23 @@ test("Delta T settings are synced and backed up, the status only synced", () => 
     assert.ok(backedUp.includes(key), `${key} should survive a settings backup and restore`);
   }
   assert.ok(!backedUp.includes("flowDeltaTStatus"), "a read-only status is not a setting");
+});
+
+test("CM98 uses one localized setting in installation, not in Quick Start", () => {
+  seed("Manual PWM");
+  assert.doesNotMatch(renderSettingsFlowSection(), /data-oq-field="frostStart"/);
+  state.entities.frostStart = { value: 12, min_value: 5, max_value: 12, step: 0.5, uom: "°C" };
+  try {
+    setLocale("nl");
+    const nl = renderSettingsFlowSection();
+    assert.match(nl, /Vorstcirculatie start onder/);
+    assert.match(nl, /data-oq-field="frostStart"/);
+    assert.match(nl, /min="5"\s+max="12"\s+step="0\.5"/);
+    setLocale("en");
+    assert.match(renderSettingsFlowSection(), /Start frost circulation below/);
+    assert.doesNotMatch(renderFlowSettingsFields(), /frostStart/);
+    assert.ok(SETTINGS_BACKUP_SECTIONS.find((section) => section.id === "flow").keys.includes("frostStart"));
+  } finally {
+    setLocale("nl");
+  }
 });

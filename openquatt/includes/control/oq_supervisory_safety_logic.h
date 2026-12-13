@@ -49,6 +49,14 @@ struct Output {
   bool frost_nan_grace_active = false;
 };
 
+// This setting can only start circulation earlier than the stock 5/6 °C.
+inline float frost_start_temperature_c(float requested_c) {
+  constexpr float minimum_c = 5.0f;
+  constexpr float maximum_c = 12.0f;
+  if (!std::isfinite(requested_c) || requested_c < minimum_c) return minimum_c;
+  return requested_c > maximum_c ? maximum_c : requested_c;
+}
+
 inline uint32_t seconds_to_ms(uint32_t seconds) {
   constexpr uint32_t maximum_seconds = std::numeric_limits<uint32_t>::max() / 1000UL;
   return (seconds > maximum_seconds ? maximum_seconds : seconds) * 1000UL;

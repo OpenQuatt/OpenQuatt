@@ -154,6 +154,35 @@ int main() {
   output = step(missing_outside, rollover_frost_config, output.state);
   assert(!output.frost_nan_grace_active && output.frost_active);
 
+  assert(frost_start_temperature_c(NAN) == 5.0f);
+  assert(frost_start_temperature_c(std::numeric_limits<float>::infinity()) == 5.0f);
+  assert(frost_start_temperature_c(4.0f) == 5.0f);
+  assert(frost_start_temperature_c(7.5f) == 7.5f);
+  assert(frost_start_temperature_c(15.0f) == 12.0f);
+
+  auto custom_frost_config = config();
+  custom_frost_config.frost_on_c = frost_start_temperature_c(12.0f);
+  custom_frost_config.frost_off_c = custom_frost_config.frost_on_c + 1.0f;
+  output = step(input(100, false, 300.0f, 12.5f), custom_frost_config, {});
+  assert(output.frost_active);  // Reboot inside the band.
+  output = step(input(200, false, 300.0f, 13.0f), custom_frost_config, output.state);
+  assert(!output.frost_active);
+  output = step(input(300, false, 300.0f, 12.0f), custom_frost_config, output.state);
+  assert(!output.frost_active);  // Equality does not turn it on.
+  output = step(input(400, false, 300.0f, 11.9f), custom_frost_config, output.state);
+  assert(output.frost_active);
+  output = step(input(500, false, 300.0f, 12.5f), custom_frost_config, output.state);
+  assert(output.frost_active);
+  output = step(input(600, true, 300.0f, 11.9f), custom_frost_config, output.state);
+  assert(!output.frost_active);
+
+  missing_outside.now_ms = 100;
+  output = step(missing_outside, custom_frost_config, {});
+  assert(output.frost_nan_grace_active && !output.frost_active);
+  missing_outside.now_ms = 30100;
+  output = step(missing_outside, custom_frost_config, output.state);
+  assert(!output.frost_nan_grace_active && output.frost_active);
+
   assert(!force_standby(false, false, 5, 5));
   assert(force_standby(true, false, 5, 5));
   assert(!force_standby(true, true, 5, 0));

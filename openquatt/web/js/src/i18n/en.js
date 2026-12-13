@@ -1602,6 +1602,8 @@ export default {
     limiterKicker: "Heat pump",
     limiterCopy: "Choose one frequency range that OpenQuatt must skip for heating and cooling.",
     flowSectionGroup: "Installation",
+    frostStartTitle: "Start frost circulation below",
+    frostStartCopy: "Stops 1 °C higher.",
     flowSectionTitle: "Flow control",
     flowSectionCopy: "Set up the pump and flow here. Find “Tune flow control” under Settings → Service.",
     flowAdvancedTitle: "Advanced flow tuning",
