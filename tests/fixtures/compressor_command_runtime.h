@@ -57,10 +57,24 @@ struct FakeIncidentManager {
   std::array<bool, 2> inhibited{};
   std::array<oq_boot_resume::Policy, 2> boot{};
   bool boot_resume_pending(unsigned hp, uint32_t now) const { return boot[hp - 1].pending(now); }
+  bool boot_resume_stop_required(unsigned hp, uint32_t now) const { return boot[hp - 1].stop_required(now); }
   bool boot_protection_hold(unsigned hp, uint32_t now) const { return boot[hp - 1].protection_hold(now); }
   int boot_resume_level(unsigned hp) const { return boot[hp - 1].level(); }
-  int update_boot_resume(unsigned hp, bool abort, bool safety, bool inputs, bool adopt, uint32_t now) {
-    return boot[hp - 1].update(now, abort || get_outputs(hp).must_stop, safety, inputs, adopt);
+  bool live_boot_resume(unsigned hp) const { return boot[hp - 1].live(); }
+  bool boot_handoff_provisional(unsigned hp) const { return boot[hp - 1].provisional(); }
+  void set_boot_regular_level(unsigned hp, int level) { boot[hp - 1].set_regular_level(level); }
+  void confirm_boot_regular_handoff(unsigned hp, uint32_t now) { boot[hp - 1].confirm_regular(now); }
+  bool boot_regular_command_allowed(unsigned hp, uint16_t address, int value) const {
+    return boot[hp - 1].allows_regular_command(address, value);
+  }
+  void stop_boot_handoff(unsigned hp) {
+    if (!boot[hp - 1].provisional()) return;
+    boot[hp - 1].cancel();
+    inhibited[hp - 1] = true;
+  }
+  int update_boot_resume(unsigned hp, bool abort, bool safety, bool inputs, bool adopt, uint32_t now,
+                         oq_boot_resume::Demand demand = oq_boot_resume::Demand::WAIT_COMMAND) {
+    return boot[hp - 1].update(now, abort || get_outputs(hp).must_stop, safety, inputs, adopt, demand);
   }
   oq_incidents::DerivedOutputs get_outputs(unsigned hp) const {
     const unsigned slot = hp - 1;
@@ -165,6 +179,7 @@ int oq_commissioning_state_code{};
 int oq_commissioning_state_since_ms{};
 std::string oq_commissioning_status_value{};
 int oq_commissioning_task_code{};
+FakeSelect oq_cm_override{"Auto", 0, true, {}};
 int oq_control_mode_code{};
 int oq_cooling_stop_reason_code{};
 FakeSensor oq_day_max_frequency_hz{};
@@ -257,6 +272,7 @@ inline void reset() {
   oq_water_temp_hard_trip_active = oq_lowflow_fault_active = false;
   oq_commissioning_active = oq_manual_hp_active = false;
   oq_manual_hp_stop_requested = false;
+  oq_cm_override = {"Auto", 0, true, {}};
   oq_control_mode_code = 2;
   oq_cooling_stop_reason_code = 0;
   oq_commissioning_task_code = oq_commissioning::TASK_NONE;
@@ -310,8 +326,9 @@ inline void reset() {
   oq_sources::hp2.water_in.observe(32.5, test_now_ms, true);
 #endif
   oq_boot_resume_runtime::ota_hold_reader = nullptr;
+  oq_command_runtime::pump_command_allowed = [](uint8_t, uint16_t, int) { return true; };
   oq_boot_resume_runtime::minimum_flow_lph = 700;
-  oq_boot_resume_runtime::read_sources = [](uint64_t) {
+  oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
     return oq_boot_resume_runtime::Sources{true, true, true, 1000};
   };
   assert(queued(true, 3999, 4));  // Every gate test starts from a currently authorized pending request.

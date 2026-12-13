@@ -1,4 +1,5 @@
 #include "tests/fixtures/compressor_command_runtime.h"
+#include "openquatt/includes/control/oq_flow_control_logic.h"
 
 namespace {
 
@@ -29,7 +30,7 @@ void boot_reads_hold_all_writes_and_abort_on_safety_loss() {
   assert(!queued(true, 3999, 2));
   reset();
   oq_incident_manager.boot[0].begin(true, test_now_ms);
-  oq_boot_resume_runtime::read_sources = [](uint64_t) {
+  oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
     return oq_boot_resume_runtime::Sources{true, false, true, 1000};
   };
   oq_boot_resume_runtime::update(true);
@@ -42,6 +43,129 @@ void boot_reads_hold_all_writes_and_abort_on_safety_loss() {
   test_now_ms += oq_boot_resume::SAFETY_ACQUISITION_MS;
   assert(oq_boot_resume_runtime::update(true, true, true) == 0);
   assert(oq_incident_manager.boot[0].stop_required(test_now_ms));
+}
+
+void stale_maximum_pump_write_is_rechecked_without_blocking_a_stop() {
+  reset();
+  static bool provisional = false;
+  oq_command_runtime::pump_command_allowed = [](uint8_t, uint16_t address, int pwm) {
+    if (address != 2015) return true;
+    return oq_flow_control::allow_maximum_pump_write(pwm, oq_control_mode_code, true, false, false, provisional);
+  };
+  oq_control_mode_code = 2;
+  for (const bool hp1 : {true, false}) {
+#if !OQ_TOPOLOGY_DUO
+    if (!hp1) continue;
+#endif
+    assert(oq_command_runtime::guarded_write(hp1, 2015, 50));  // queued before postflow
+    oq_control_mode_code = 1;
+    assert(!queued(hp1, 2015, 50));
+    assert(!oq_command_runtime::guarded_write(hp1, 2015, 50));
+    assert(queued(hp1, 2015, 440));
+    assert(queued(hp1, 2010, 0));
+    assert(queued(hp1, 1999, 0) && queued(hp1, 3999, 0));
+    oq_control_mode_code = 2;
+    assert(queued(hp1, 2015, 50));  // Ordinary manual control retains range.
+    provisional = true;
+    assert(!queued(hp1, 2015, 50));
+    assert(queued(hp1, 2015, 440) && queued(hp1, 3999, 0));
+    provisional = false;
+    assert(queued(hp1, 2015, 50));  // Ordinary manual control restored after adoption.
+  }
+  reset();
+}
+
+void stale_nonmaximum_pump_frame_cannot_cross_circulation_ownership() {
+  using namespace oq_flow_control;
+  reset();
+  static bool hold = false;
+  static bool postflow = false;
+  pump_intent = {};
+  oq_command_runtime::pump_command_allowed = [](uint8_t hp, uint16_t address, int value) {
+    const auto owner = pump_owner(oq_control_mode_code, postflow, hold);
+    pump_intent.enter(owner);
+    return pump_intent.allows(owner, hp, address, value);
+  };
+  oq_control_mode_code = 2;
+  pump_intent.enter(PumpOwner::FLOW);
+  pump_intent.relay = 4096;
+  pump_intent.pwm[0] = 650;
+  assert(oq_command_runtime::guarded_write(true, 2015, 650));
+  hold = true;
+  assert(!queued(true, 2015, 650) && !queued(true, 2010, 4096));
+  hold = false;
+  assert(!queued(true, 2015, 650));  // Even returning to the same owner cannot revive old intent.
+  pump_intent.pwm[0] = 375;
+  assert(oq_command_runtime::guarded_write(true, 2015, 375));
+  assert(queued(true, 2015, 375) && !queued(true, 2015, 650));
+  oq_control_mode_code = 1;
+  postflow = true;
+  assert(!queued(true, 2015, 375));
+  pump_intent.pwm[0] = 440;
+  assert(queued(true, 2015, 440));
+  assert(queued(true, 3999, 0) && queued(true, 1999, 0));
+  postflow = false;
+  reset();
+}
+
+void force_stop_cancels_boot_and_blocks_positive_queue_retries() {
+  for (const bool hp1 : {true, false}) {
+#if !OQ_TOPOLOGY_DUO
+    if (!hp1) continue;
+#endif
+    for (size_t mode = 1U; mode <= 12U; ++mode) {
+      prepare_running_boot(hp1);
+      oq_cm_override.selected = mode;
+      assert(oq_boot_resume_runtime::capture(hp1).abort);
+      assert(!queued(hp1, 3999, 2));
+      assert(oq_incident_manager.boot[hp1 ? 0 : 1].stop_required(test_now_ms));
+      assert(!queued(hp1, 1999, 17));
+      assert(queued(hp1, 1999, 0) && queued(hp1, 3999, 0));
+    }
+  }
+}
+
+void cancelled_boot_blocks_positive_writes_before_incident_refresh() {
+  for (const bool first : {true, false}) {
+    if (!OQ_TOPOLOGY_DUO && !first) continue;
+    const unsigned slot = first ? 0U : 1U, hp = slot + 1U;
+    for (const bool live : {false, true}) {
+      for (const bool check_queue : {false, true}) {
+        prepare_running_boot(first);
+        if (live) {
+          auto& boot = oq_incident_manager.boot[slot];
+          boot.begin(true, test_now_ms, oq_boot_resume::Trigger::CONTROLLER_DIP);
+          oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
+            return oq_boot_resume_runtime::Sources{true, true, true, 1000, true, oq_boot_resume::Input::READY,
+                                                   true, false};
+          };
+        }
+        assert(oq_boot_resume_runtime::update(first, true, true, oq_boot_resume::Demand::HEAT) == 17);
+        oq_incident_manager.set_boot_regular_level(hp, 17);
+        assert(queued(first, 3999, 2));
+        assert(queued(first, 1999, 17));
+        oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
+          return oq_boot_resume_runtime::Sources{true, false, true, 1000, true, oq_boot_resume::Input::READY,
+                                                 true, false};
+        };
+        const auto dispatch = [&](uint16_t a, int v) {
+          return check_queue ? queued(first, a, v) : oq_command_runtime::guarded_write(first, a, v);
+        };
+        const bool mode_allowed = dispatch(3999, 2);
+        const bool level_allowed = dispatch(1999, 17);
+        assert(oq_incident_manager.startup_inhibited(hp));
+        assert(oq_incident_manager.boot_resume_stop_required(hp, test_now_ms));
+        // The published incident snapshot is still the previously valid RUNNING state.
+        assert(!oq_incident_manager.get_outputs(hp).must_stop);
+        assert(dispatch(3999, 0) && dispatch(1999, 0));
+        if (OQ_TOPOLOGY_DUO) assert(queued(!first, 3999, 2) && queued(!first, 1999, 17));
+        assert(!mode_allowed && !level_allowed);
+        // Normal restart release must still work even after a terminal boot phase.
+        oq_incident_manager.inhibited[slot] = false;
+        assert(dispatch(3999, 2) && dispatch(1999, 17));
+      }
+    }
+  }
 }
 
 void ota_hold_blocks_writes_but_keeps_reads_and_releases_for_safety() {
@@ -78,7 +202,7 @@ void shared_pump_hold_expires_and_releases_on_permission_loss() {
       }
       assert(queued(!running_hp1, 3999, 0));  // The stopped peer may still receive a compressor stop.
       if (lose_permission) {
-        oq_boot_resume_runtime::read_sources = [](uint64_t) {
+        oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
           return oq_boot_resume_runtime::Sources{true, false, true, 1000};
         };
       } else {
@@ -113,12 +237,12 @@ void boot_adoption_requires_live_safety_and_comfort() {
         oq_sources::hp1.water_out.observe(NAN, test_now_ms, false);
         break;
       case 3:
-        oq_boot_resume_runtime::read_sources = [](uint64_t) {
+        oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
           return oq_boot_resume_runtime::Sources{true, true, true, 699};
         };
         break;
       case 4:
-        oq_boot_resume_runtime::read_sources = [](uint64_t) {
+        oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
           return oq_boot_resume_runtime::Sources{false, false, true, 1000};
         };
         break;
@@ -487,6 +611,10 @@ int main() {
   operation_selection_revalidates_queued_commands_in_both_directions();
   confirmed_dew_stop_revalidates_queued_cooling_without_changing_heating_or_manual();
   boot_reads_hold_all_writes_and_abort_on_safety_loss();
+  stale_maximum_pump_write_is_rechecked_without_blocking_a_stop();
+  stale_nonmaximum_pump_frame_cannot_cross_circulation_ownership();
+  force_stop_cancels_boot_and_blocks_positive_queue_retries();
+  cancelled_boot_blocks_positive_writes_before_incident_refresh();
   boot_adoption_requires_live_safety_and_comfort();
   ota_hold_blocks_writes_but_keeps_reads_and_releases_for_safety();
   shared_pump_hold_expires_and_releases_on_permission_loss();

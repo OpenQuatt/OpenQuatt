@@ -48,10 +48,13 @@ class Runtime {
         manual_active || mode.cooling ? config.tick_ms : (mode.curve ? config.curve_ms : config.power_house_ms);
 
     const bool startup_inhibit_active = this->update_startup_inhibit_(config.now_ms, config.minimum_off_s);
-    // Bits 0/1 track per-HP startup; bit 2 invalidates cached requests on either
-    // shared safety edge. Reuse the existing snapshot byte, not extra runtime state.
+    // Bits 0/1 track units for which a cached request cannot decide a handoff.
+    // Bit 2 invalidates the cache on either shared safety edge.
+    const auto& boot = id(oq_incident_manager);
     const uint8_t guard_mask = static_cast<uint8_t>(
-        this->startup_mask_ | ((id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active)) ? 0x04U : 0U));
+        this->startup_mask_ | (boot.boot_resume_pending(1U, config.now_ms) ? 1U : 0U) |
+        ((OQ_TOPOLOGY_DUO && boot.boot_resume_pending(2U, config.now_ms)) ? 2U : 0U) |
+        ((id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active)) ? 4U : 0U));
     const bool guard_changed = !this->guard_snapshot_initialized_ || guard_mask != this->last_guard_mask_;
     this->guard_snapshot_initialized_ = true;
     this->last_guard_mask_ = guard_mask;
@@ -102,6 +105,11 @@ class Runtime {
       return;
     }
     this->run_automatic_(config, mode, startup_inhibit_active, minimum_runtime_ms, frequency, raw, post_cap, cap);
+  }
+
+  bool has_regular_handoff_decision(unsigned hp, bool regular_heat) const {
+    return this->guard_snapshot_initialized_ && oq_request::has_regular_handoff_decision(
+        this->last_guard_mask_, hp, regular_heat, id(oq_actuator_hp1_req) > 0 || id(oq_actuator_hp2_req) > 0);
   }
 
  private:

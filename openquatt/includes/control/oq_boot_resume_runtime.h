@@ -13,14 +13,18 @@
 namespace oq_boot_resume_runtime {
 inline float minimum_flow_lph = NAN;
 inline bool (*ota_hold_reader)(uint8_t hp, uint32_t now) = nullptr;
+inline bool stop_override_selected() { return id(oq_cm_override).active_index().value_or(0) != 0; }
 inline bool ota_hold(bool hp1) { return ota_hold_reader != nullptr && ota_hold_reader(hp1 ? 1U : 2U, millis()); }
 struct Sources {
   bool permission_valid{false}, permission_on{false}, flow_fresh{false};
   float flow_lph{NAN};
+  bool ot_permission_selected{false};
+  oq_boot_resume::Input input{oq_boot_resume::Input::BLOCKED};
+  bool live_supply_ready{false}, live_supply_unsafe{false};
 };
 // Installed at boot, called synchronously on the main loop at every write.
 // Keep source resolution out of the Modbus guard's dependency graph.
-inline Sources (*read_sources)(uint64_t now) = nullptr;
+inline Sources (*read_sources)(uint64_t now, bool live) = nullptr;
 #if OQ_TOPOLOGY_DUO
 #define OQ_RESUME_SECONDARY_ID(suffix) id(hp2_##suffix)
 #else
@@ -30,9 +34,12 @@ inline Sources (*read_sources)(uint64_t now) = nullptr;
 struct Safety {
   bool abort;
   bool ready;
+  const char* cause;
+  bool live_ready;
+  oq_boot_resume::Input input;
 };
 
-inline Safety capture(bool hp1) {
+inline Safety capture(bool hp1, bool live = false) {
   const auto& raw = hp1 ? oq_sources::hp1
 #if OQ_TOPOLOGY_DUO
                         : oq_sources::hp2;
@@ -41,7 +48,7 @@ inline Safety capture(bool hp1) {
 #endif
   const uint64_t now = oq_sources::monotonic_ms();
   constexpr auto fresh_ms = oq_boot_resume::TELEMETRY_FRESH_MS;
-  const auto sources = read_sources == nullptr ? Sources{} : read_sources(now);
+  const auto sources = read_sources == nullptr ? Sources{} : read_sources(now, live);
   const bool permission_valid = sources.permission_valid;
   const bool permission_on = sources.permission_on;
   const bool flow_fresh = sources.flow_fresh;
@@ -65,33 +72,59 @@ inline Safety capture(bool hp1) {
   const bool level_allowed = frequency.frequency_allowed(hp1, 2, level);
   // ESPHome Switch::publish_state() does not set EntityBase::has_state().
   const bool enabled = id(oq_enabled).state;
-  const bool controls = enabled && !id(oq_commissioning_active) && !oq_manual_hp::owns_control() &&
-                        id(oq_control_mode_code) != 5 && id(oq_strategy_active_code) != 1;
+  const bool controls = enabled && !stop_override_selected() && !id(oq_commissioning_active) &&
+                        !oq_manual_hp::owns_control() && id(oq_control_mode_code) != 5 &&
+                        id(oq_strategy_active_code) != 1;
   const bool invalid_measurement = (raw.water_in.received && !raw.water_in.valid) ||
                                    (raw.water_out.received && !raw.water_out.valid) ||
                                    (raw.outside.received && !raw.outside.valid);
-  const bool explicit_abort =
-      !oq_hp_operation::allows(hp1 ? 1U : 2U) || invalid_measurement || !id(oq_enabled).state ||
-      id(oq_commissioning_active) || oq_manual_hp::owns_control() || id(oq_control_mode_code) == 5 ||
-      id(oq_strategy_active_code) == 1 || (service.loaded() && !service.automatic()) ||
-      (permission_valid && !permission_on) || id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) ||
-      (flow_fresh && std::isfinite(minimum_flow_lph) && !flow_ok) ||
-      (raw.defrost.fresh(now, fresh_ms) && raw.defrost.value != 0.0f) ||
-      (raw.status_2119.fresh(now, fresh_ms) && (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) != 0U) ||
-      (identity && measurements && level > 0 && !level_allowed);
-  return {explicit_abort, controls && permission_valid && permission_on && identity && measurements && normal_heating &&
-                              flow_ok && level_allowed};
+  const char* cause = nullptr;
+  if (!oq_hp_operation::allows(hp1 ? 1U : 2U))
+    cause = "unit permission";
+  else if (invalid_measurement)
+    cause = "invalid temperature receipt";
+  else if (stop_override_selected())
+    cause = "supervisory stop override";
+  else if (!enabled || id(oq_commissioning_active) || oq_manual_hp::owns_control() || id(oq_control_mode_code) == 5 ||
+           id(oq_strategy_active_code) == 1 || (service.loaded() && !service.automatic()))
+    cause = "controller not in automatic heating";
+  else if (permission_valid && !permission_on)
+    cause = "heating permission withdrawn";
+  else if (id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active))
+    cause = "water or flow protection";
+  else if (flow_fresh && std::isfinite(minimum_flow_lph) && !flow_ok)
+    cause = "confirmed flow below minimum";
+  else if ((raw.defrost.fresh(now, fresh_ms) && raw.defrost.value != 0.0f) ||
+           (raw.status_2119.fresh(now, fresh_ms) && (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) != 0U))
+    cause = "defrost or oil return";
+  else if (identity && measurements && level > 0 && !level_allowed)
+    cause = "frequency outside configured range";
+  const bool physical_ready = controls && identity && measurements && normal_heating && flow_ok && level_allowed;
+  const bool permitted = permission_valid && permission_on;
+  const bool allowed_wait =
+      sources.input == oq_boot_resume::Input::OT_MISSING && !permission_valid && sources.ot_permission_selected;
+  return {cause != nullptr || sources.live_supply_unsafe, physical_ready && permitted, cause,
+          physical_ready && (permitted || allowed_wait) && sources.live_supply_ready &&
+              sources.input != oq_boot_resume::Input::BLOCKED,
+          sources.input};
 }
 
 // Called before enqueue AND dispatch, so an old queued command cannot escape
 // the acquisition window. Only the actuator can commit adoption and seed state.
-inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false) {
+inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false,
+                  oq_boot_resume::Demand demand = oq_boot_resume::Demand::WAIT_COMMAND) {
   const unsigned hp = hp1 ? 1U : 2U;
   if (!oq_hp_operation::initialized()) return 0;
   if (!id(oq_incident_manager).boot_resume_pending(hp, millis())) return 0;
-  const auto safety = capture(hp1);
+  const bool live = id(oq_incident_manager).live_boot_resume(hp);
+  const auto safety = capture(hp1, live);
+#ifdef ESP_LOGI
+  if (safety.cause) ESP_LOGI("openquatt.restart", "HP%u boot acquisition veto: %s", hp, safety.cause);
+#endif
+  if (live && safety.input == oq_boot_resume::Input::OT_MISSING) demand = oq_boot_resume::Demand::WAIT_OT;
   return id(oq_incident_manager)
-      .update_boot_resume(hp, safety.abort, safety.ready, inputs_ready, allow_resume, millis());
+      .update_boot_resume(hp, safety.abort, live ? safety.live_ready : safety.ready, inputs_ready, allow_resume,
+                          millis(), demand);
 }
 #undef OQ_RESUME_SECONDARY_ID
 }  // namespace oq_boot_resume_runtime

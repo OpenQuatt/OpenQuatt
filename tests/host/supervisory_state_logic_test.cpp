@@ -455,6 +455,135 @@ void test_flow_guard_and_cm1_idle_hold() {
   assert(hold_cm1_until_hp_idle(true, 0, true));
 }
 
+void test_boot_circulation_waits_for_live_postflow_or_confirmed_stop() {
+  using namespace oq_supervisory_state;
+  for (const bool stopped : {false, true}) {
+    BootCirculationGuard guard;
+    const auto awaiting_feedback = guard.update(1U, false, false, false);
+    assert(awaiting_feedback.preserve_pump && !awaiting_feedback.require_postflow);
+    const auto feedback = guard.update(10000U, stopped, !stopped, false);
+    assert(!feedback.preserve_pump && !feedback.require_postflow);
+    assert(!guard.update(10001U, false, false, false).preserve_pump);
+  }
+}
+
+void test_boot_circulation_releases_for_unsafe_flow_or_deadline() {
+  using namespace oq_supervisory_state;
+  for (const bool confirmed_unsafe : {false, true}) {
+    BootCirculationGuard guard;
+    const auto before_deadline = guard.update(kBootPumpReadbackMs - 1U, false, false, false);
+    assert(before_deadline.preserve_pump && !before_deadline.require_postflow);
+    const auto fallback =
+        guard.update(kBootPumpReadbackMs - (confirmed_unsafe ? 1U : 0U), false, false, confirmed_unsafe);
+    assert(!fallback.preserve_pump && fallback.require_postflow);
+    assert(standby_requires_postflow(0, fallback.require_postflow));
+    assert(flow_guard_required(false, fallback.require_postflow, false));
+    // A transient fault clearing without confirmed flow does not rearm the hold.
+    assert(!guard.update(kBootPumpReadbackMs, false, false, false).preserve_pump);
+    assert(guard.update(kPostflowLinkLossHoldMs - 1U, false, false, false).require_postflow);
+    assert(!guard.update(kPostflowLinkLossHoldMs, false, false, false).require_postflow);
+  }
+
+  BootCirculationGuard fresh_stop;
+  assert(fresh_stop.update(kBootPumpReadbackMs, false, false, false).require_postflow);
+  assert(!fresh_stop.update(kBootPumpReadbackMs + 1U, true, false, true).require_postflow);
+}
+
+void test_boot_standby_waits_for_second_stop_poll_without_postflow() {
+  using namespace oq_supervisory_state;
+  oq_incidents::HpIncidentEngine hp;
+  oq_sources::RawFloatReceipt mode, frequency;
+  BootCirculationGuard guard;
+  assert(guard.update(15000U, false, false, false).standby_pending);
+  mode.observe(0.0f, 16000U, true);
+  frequency.observe(0.0f, 16000U, true);
+  hp.observe_run({16000U, true, false, true, true, 0.0f});
+  assert(hp.outputs().run_state == oq_incidents::RunState::STOPPING);
+  assert(!boot_compressor_activity(hp.outputs(), mode, frequency, 20000U));
+  assert(boot_standby_observed(mode, frequency, 20000U));
+  const auto pending = guard.update(20000U, false, false, false, false, true);
+  assert(pending.standby_pending && pending.preserve_pump && !pending.require_postflow);
+  hp.observe_run({26500U, true, false, true, true, 0.0f});
+  assert(hp.outputs().stop_confirmed);
+  const auto stopped = guard.update(27000U, true, false, false, false, true);
+  assert(!stopped.preserve_pump && !stopped.require_postflow);
+}
+
+void test_boot_standby_does_not_mask_activity_or_missing_feedback() {
+  using namespace oq_supervisory_state;
+  oq_incidents::DerivedOutputs out;
+  oq_sources::RawFloatReceipt mode, frequency;
+  assert(!boot_standby_observed(mode, frequency, 1000U));
+  mode.observe(2.0f, 1000U, true);
+  assert(boot_compressor_activity(out, mode, frequency, 1000U));
+  mode.observe(0.0f, 2000U, true);
+  frequency.observe(42.0f, 2000U, true);
+  assert(boot_compressor_activity(out, mode, frequency, 2000U));
+  frequency.observe(0.0f, 3000U, true);
+  out.must_stop = true;
+  assert(!boot_compressor_activity(out, mode, frequency, 3000U));
+  out.stop_confirmation_pending = true;
+  assert(boot_compressor_activity(out, mode, frequency, 3000U));
+  assert(!boot_standby_observed(mode, frequency, 20000U));
+
+  BootCirculationGuard earlier_activity;
+  const auto running = earlier_activity.update(2000U, false, false, false, true);
+  assert(running.preserve_pump && !running.standby_pending);
+  assert(earlier_activity.update(20000U, false, false, false, false, true).require_postflow);
+  BootCirculationGuard failed_read, hard_trip, bounded;
+  assert(failed_read.update(19999U, false, false, false, false, true).standby_pending);
+  assert(failed_read.update(20000U, false, false, false).require_postflow);
+  assert(hard_trip.update(10000U, false, false, true, false, true).require_postflow);
+  assert(bounded.update(kBootStandbyConfirmationMs - 1U, false, false, false, false, true).standby_pending);
+  assert(bounded.update(kBootStandbyConfirmationMs, false, false, false, false, true).require_postflow);
+}
+
+void test_cold_standby_does_not_create_postflow_from_startup_stop() {
+  using namespace oq_supervisory_state;
+  using oq_incidents::RunState;
+  oq_incidents::DerivedOutputs out;
+  oq_sources::RawFloatReceipt standby, stopped, moving, heating;
+  standby.observe(0.0f, 16000U, true);
+  stopped.observe(0.0f, 16000U, true);
+  moving.observe(42.0f, 16000U, true);
+  heating.observe(2.0f, 16000U, true);
+
+  for (const bool pending : {false, true}) {
+    out.stop_confirmation_pending = pending;
+    out.run_state = pending ? RunState::UNKNOWN : RunState::STOPPING;
+    CompressorPostflowGuard cold, software, stale, exposed, high_hz, nonzero_mode;
+    assert(!cold.update(out, stopped, 20000U, standby, true).required);
+    assert(software.update(out, stopped, 20000U, standby, false).required);
+    assert(stale.update(out, stopped, 31001U, standby, true).required);
+    assert(exposed.update(out, stopped, 20000U, {}, true).required);
+    assert(high_hz.update(out, moving, 20000U, standby, true).required);
+    assert(nonzero_mode.update(out, stopped, 20000U, heating, true).required);
+  }
+
+  // An actual start, real stop, or lost link must keep normal conservative
+  // postflow behavior, even if a stale-in-meaning idle read is still present.
+  out.stop_confirmation_pending = true;
+  out.run_state = RunState::START_REQUESTED;
+  CompressorPostflowGuard active;
+  assert(active.update(out, stopped, 20000U, standby, true).required);
+  out.run_state = RunState::STOPPING;
+  assert(active.update(out, stopped, 20100U, standby, true).required);
+  for (const bool link_loss : {false, true}) {
+    CompressorPostflowGuard guard;
+    out.confirmed_link_loss_active = link_loss;
+    out.stop_unconfirmed = !link_loss;
+    assert(guard.update(out, stopped, 20000U, standby, true).required);
+  }
+  CompressorPostflowGuard after_stop;
+  out.confirmed_link_loss_active = out.stop_unconfirmed = out.stop_confirmation_pending = false;
+  out.stop_confirmed = true;
+  out.run_state = RunState::STOPPED;
+  assert(!after_stop.update(out, stopped, 20000U, standby, true).required);
+  out.stop_confirmed = false;
+  out.run_state = RunState::STOPPING;
+  assert(after_stop.update(out, stopped, 20100U, standby, true).required);
+}
+
 void test_postflow_waits_for_both_fresh_stop_reads_after_watchdog_timeout() {
   using namespace oq_supervisory_state;
   oq_incidents::HpIncidentEngine hp;
@@ -598,6 +727,11 @@ int main() {
   test_override_timeout();
   test_silent_window();
   test_flow_guard_and_cm1_idle_hold();
+  test_boot_circulation_waits_for_live_postflow_or_confirmed_stop();
+  test_boot_circulation_releases_for_unsafe_flow_or_deadline();
+  test_boot_standby_waits_for_second_stop_poll_without_postflow();
+  test_boot_standby_does_not_mask_activity_or_missing_feedback();
+  test_cold_standby_does_not_create_postflow_from_startup_stop();
   test_postflow_waits_for_both_fresh_stop_reads_after_watchdog_timeout();
   test_postflow_releases_an_offline_unit_without_clearing_incident_stop();
   test_postflow_link_recovery_requires_new_motion_to_extend_hold();

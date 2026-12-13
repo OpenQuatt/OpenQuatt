@@ -25,50 +25,70 @@ inline int clamp_ipwm(int value) {
 struct PostflowSample {
   oq_sources::RawFloatReceipt flow{};
   uint8_t route{0}, pumps{0};
-  int confirmed_pwm{0};
+  int confirmed_pwm{-1};  // No common R2015 readback; zero can be a real duty command.
   bool invalid{false};
-  uint64_t newest_ms{0};
 };
 
-// A zero limit releases the normal controller. Distinct producer timestamps are
-// required: polling the same cached measurement twice cannot demonstrate recovery.
-struct PostflowRecovery {
-  int limit{0};
-  uint8_t route{0}, pumps{0};
-  oq_sources::RawFloatReceipt previous{};
-  uint64_t previous_newest_ms{0};
-  int applied{0};
+inline bool postflow_proven(const PostflowSample& sample, float minimum) {
+  return !sample.invalid && sample.route && sample.pumps && sample.flow.valid && sample.flow.value >= minimum;
+}
 
-  int update(const PostflowSample& sample, float minimum, bool auto_mode = true) {
-    const bool same = route == sample.route && pumps == sample.pumps;
-    if (!same) {
-      previous = {};
-      if (route) limit = kMinimumIpwm;
-    }
-    route = sample.route;
-    pumps = sample.pumps;
-    if (sample.invalid || !route || !pumps || !sample.flow.valid || sample.flow.value < minimum) {
-      previous = {};
-      limit = kMinimumIpwm;
-    } else if (limit) {
-      const float release = fmaxf(500.0f, minimum);
-      if (sample.flow.value < release) {
-        limit = kMinimumIpwm;
-        previous = {};
-      } else if (previous.valid && auto_mode && sample.flow.received_ms > previous_newest_ms &&
-                 sample.flow.received_ms - previous.received_ms <= 15000U &&
-                 fabsf(sample.flow.value - previous.value) <= 80.0f && applied >= kMinimumIpwm &&
-                 sample.confirmed_pwm == applied) {
-        limit = 0;
-        previous = {};
-      } else {
-        previous = sample.flow;
-        previous_newest_ms = sample.newest_ms;
-      }
-    }
-    return limit;
+// A saved speed is only a pump setpoint, not evidence that water is flowing.
+// Zero means leave the outputs alone, not send a zero command to the ODU.
+inline int postflow_write_pwm(const PostflowSample& sample, float minimum, int last_good) {
+  if (postflow_proven(sample, minimum) || last_good <= kMinimumIpwm || last_good > kMaximumIpwm) return 0;
+  // Never slow a known faster pump on bad data.
+  if (sample.confirmed_pwm >= 0 && sample.confirmed_pwm <= last_good) return 0;
+  return last_good;
+}
+
+// A missing/mismatched common readback must not discard live evidence from
+// the healthy peer. Inverted iPWM: a lower register value is faster.
+inline bool postflow_pump_needs_write(int pwm, bool online, const oq_sources::RawFloatReceipt& readback,
+                                      uint64_t now_ms, uint64_t maximum_age_ms) {
+  return online && (!readback.fresh(now_ms, maximum_age_ms) || readback.value > pwm);
+}
+
+// The common circuit has one owner even if the two R2015 values differ.
+// Owner and value are checked again at dispatch (including Modbus retries).
+enum class PumpOwner : uint8_t { HOLD, STANDBY, FLOW, POSTFLOW, FROST, SERVICE };
+
+inline PumpOwner pump_owner(int cm, bool postflow, bool handoff) {
+  if (handoff && cm != 98 && cm != 100) return PumpOwner::HOLD;
+  if (cm == 0) return PumpOwner::STANDBY;
+  if (cm == 98) return PumpOwner::FROST;
+  if (cm == 100) return PumpOwner::SERVICE;
+  return cm == 1 && postflow ? PumpOwner::POSTFLOW : PumpOwner::FLOW;
+}
+
+struct PumpIntent {
+  PumpOwner owner{PumpOwner::HOLD};
+  int relay{-1}, pwm[2]{-1, -1};
+  void enter(PumpOwner next) {
+    if (owner == next) return;
+    owner = next;
+    relay = pwm[0] = pwm[1] = -1;
+  }
+  bool allows(PumpOwner current, unsigned hp, uint16_t address, int requested) const {
+    return current != PumpOwner::HOLD && owner == current && hp >= 1 && hp <= 2 &&
+           (address == 2010 ? relay : pwm[hp - 1]) == requested;
   }
 };
+
+inline PumpIntent pump_intent;
+
+inline bool allow_maximum_pump_write(int pwm, int cm, bool postflow_active, bool automatic, bool holding_boot_pump,
+                                     bool provisional = false) {
+  return pwm != kMinimumIpwm ||
+         (!provisional && !(cm == 1 && postflow_active) && !(automatic && cm != 98 && cm != 100 && holding_boot_pump));
+}
+
+// A retained maximum is readback, not a command. Do not replay it on later
+// AUTO ticks, even if the Modbus number's desired state differs from R2015.
+inline bool allow_pump_write_after_handoff(bool& retained_maximum, int pwm, bool active_pi_increase = false) {
+  if (pwm != kMinimumIpwm || active_pi_increase) retained_maximum = false;
+  return !retained_maximum;
+}
 
 inline int compute_start_pwm(bool commissioning_start, int commissioning_start_pwm, int last_good_pwm,
                              bool cooling_target, int last_good_pwm_cooling, int ignored_pwm = 0) {

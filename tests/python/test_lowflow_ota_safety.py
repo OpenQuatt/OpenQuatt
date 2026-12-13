@@ -45,9 +45,15 @@ struct FakeIncidentManager {
   FakeIncidentOutput get_outputs(unsigned hp) const { return outputs[hp-1]; }
   bool startup_inhibited(unsigned hp) const { return inhibited[hp-1]; }
   bool boot_resume_pending(unsigned hp,uint32_t now) const { return units[hp-1].boot_resume.pending(now); }
+  bool boot_resume_stop_required(unsigned hp, uint32_t now) const { return units[hp-1].boot_resume.stop_required(now); }
+  bool boot_protection_hold(unsigned hp, uint32_t now) const { return units[hp-1].boot_resume.protection_hold(now); }
   int boot_resume_level(unsigned hp) const { return units[hp-1].boot_resume.level(); }
-  int update_boot_resume(unsigned hp,bool abort,bool ready,bool inputs,bool adopt,uint32_t now) {
-    return units[hp-1].boot_resume.update(now,abort,ready,inputs,adopt);
+  bool live_boot_resume(unsigned) const { return false; }
+  bool boot_handoff_provisional(unsigned) const { return false; }
+  void stop_boot_handoff(unsigned) {}
+  bool boot_regular_command_allowed(unsigned,uint16_t,int) const { return true; }
+  int update_boot_resume(unsigned hp,bool abort,bool ready,bool inputs,bool adopt,uint32_t now, oq_boot_resume::Demand demand = oq_boot_resume::Demand::WAIT_COMMAND) {
+    return units[hp-1].boot_resume.update(now,abort,ready,inputs,adopt,demand);
   }
 ''' + candidate + "\n};"
     prefix = prefix.replace(old_manager.group(), replacement)
@@ -109,7 +115,7 @@ void setup() {
     assert(!boot.pending(test_now_ms) && boot.protection_hold(test_now_ms));
   }
   oq_boot_resume_runtime::minimum_flow_lph=700;
-  oq_boot_resume_runtime::read_sources=[](uint64_t) {
+  oq_boot_resume_runtime::read_sources=[](uint64_t, bool) {
     return oq_boot_resume_runtime::Sources{permission_valid,permission_on,flow_fresh,selected_flow};
   };
   oq_boot_resume_runtime::ota_hold_reader=[](uint8_t hp,uint32_t now) { return handoff.cycle_hold(hp,now); };

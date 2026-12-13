@@ -24,6 +24,7 @@ def write_firmware_runtime_methods(root: Path, build_directory: Path) -> None:
         "tick",
         "run_automatic_",
         "update_startup_inhibit_",
+        "has_regular_handoff_decision",
         "startup_blocked_",
         "track_measured_start_",
         "measured_thermal_",
@@ -43,6 +44,7 @@ def write_firmware_runtime_methods(root: Path, build_directory: Path) -> None:
     _write_methods(
         root, build_directory, incident_dir / "OpenQuattIncidentManager.cpp", "oq_incident_manager", (
             "observe_transport",
+            "observe_boot_readback",
             "observe_working_mode",
             "observe_compressor_frequency",
             "request_start",

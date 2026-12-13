@@ -36,15 +36,42 @@ def fixture_prefix(real_incidents=False):
     prefix = prefix.replace('#undef id', '')
     if real_incidents:
         old = re.search(r"struct FakeIncidentManager \{.*?\n};", prefix, re.S).group()
-        prefix = prefix.replace(old, """struct FakeIncidentManager {
+        prefix = prefix.replace(old, """#include <vector>
+int hp1_last_commanded_physical_level{}, hp2_last_commanded_physical_level{};
+FakeSensor oq_runtime_polling_paused{};
+constexpr int hp1_slow = 1, hp2_slow = 2;
+namespace esphome::modbus { enum class EntityType { HOLDING }; }
+namespace openquatt_modbus_shim {
+using Type = esphome::modbus::EntityType;
+std::vector<std::function<void(std::vector<uint8_t>)>> reads[2];
+template<class Callback>
+bool queue_modbus_read(int hp, Type type, int reg, int count, Callback callback) {
+  assert(type == Type::HOLDING && reg == 1999 && count == 1);
+  reads[hp-1].push_back([=](auto data) { callback(type, reg, data); });
+  return true;
+}
+}
+struct FakeIncidentManager {
+  void observe_boot_readback(unsigned hp, uint16_t address, float value, uint32_t now) {
+    boot[hp - 1].observe(address, value, now);
+  }
   oq_incidents::HpIncidentEngine engines[2]{oq_incidents::HpIncidentEngine{}, oq_incidents::HpIncidentEngine{}};
   auto get_outputs(unsigned hp) const { return engines[hp-1].outputs(); }
   bool startup_inhibited(unsigned) const { return false; }
   std::array<oq_boot_resume::Policy, 2> boot{};
   bool boot_resume_pending(unsigned hp, uint32_t now) const { return boot[hp-1].pending(now); }
+  bool boot_resume_stop_required(unsigned hp, uint32_t now) const { return boot[hp-1].stop_required(now); }
+  bool boot_protection_hold(unsigned hp, uint32_t now) const { return boot[hp-1].protection_hold(now); }
   int boot_resume_level(unsigned hp) const { return boot[hp-1].level(); }
-  int update_boot_resume(unsigned hp, bool abort, bool safety, bool inputs, bool adopt, uint32_t now) {
-    return boot[hp-1].update(now, abort || engines[hp-1].outputs().must_stop, safety, inputs, adopt);
+  const auto& boot_resume(unsigned hp) const { return boot[hp-1]; }
+  bool live_boot_resume(unsigned hp) const { return boot_resume(hp).live(); }
+  bool boot_handoff_provisional(unsigned hp) const { return boot_resume(hp).provisional(); }
+  void stop_boot_handoff(unsigned hp) { boot[hp-1].cancel(); }
+  bool boot_regular_command_allowed(unsigned hp, uint16_t address, int value) const {
+    return boot_resume(hp).allows_regular_command(address, value);
+  }
+  int update_boot_resume(unsigned hp, bool abort, bool safety, bool inputs, bool adopt, uint32_t now, oq_boot_resume::Demand demand = oq_boot_resume::Demand::WAIT_COMMAND) {
+    return boot[hp-1].update(now, abort || engines[hp-1].outputs().must_stop, safety, inputs, adopt, demand);
   }
 };""")
     return prefix

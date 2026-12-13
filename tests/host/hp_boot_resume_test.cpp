@@ -1,5 +1,6 @@
 #include "openquatt/includes/control/oq_hp_boot_resume.h"
 #include "openquatt/includes/control/oq_hp_restart_guard.h"
+#include "openquatt/includes/control/oq_thermal_request_logic.h"
 #include "openquatt/includes/control/oq_thermal_actuator_logic.h"
 #include "openquatt/includes/control/oq_compressor_command_guard.h"
 #include "openquatt/includes/incidents/oq_hp_incident_engine.h"
@@ -52,8 +53,167 @@ static void bootstrap_safety_precedes_existing_link_release() {
   assert(interrupted.stop_required(130000));
 }
 
+static void live_dip_waits_once_then_releases_only_to_the_regular_command() {
+  using oq_boot_resume::Demand;
+  using oq_boot_resume::Trigger;
+  for (const bool demand_returns : {false, true}) {
+    Policy boot;
+    boot.begin(true, 0, Trigger::CONTROLLER_DIP);
+    assert(boot.update(1000, false, false, false, true, Demand::WAIT_OT) == 0);
+    for (uint32_t t = 10000; t <= 290000; t += 10000) {
+      observe_running(boot, t);
+      const auto demand = t < 140000 ? Demand::WAIT_OT : Demand::WAIT_COMMAND;
+      assert(boot.update(t, false, true, false, true, demand) == 0);
+      assert(boot.pending(t));
+    }
+    observe_running(boot, 299999);
+    // Write guards can evaluate signals, but must never commit adoption.
+    assert(boot.update(299999, false, true, true, false, Demand::HEAT) == 0);
+    const int adopted =
+        boot.update(299999, false, true, demand_returns, true, demand_returns ? Demand::HEAT : Demand::WAIT_COMMAND);
+    assert(adopted == (demand_returns ? 7 : 0));
+    // The provisional handoff never extends the original boot deadline.
+    assert(boot.protection_hold(299999) == demand_returns);
+    assert(!boot.protection_hold(300000));
+    assert(!boot.pending(300000));
+    if (demand_returns) {
+      assert(boot.provisional());
+      boot.cancel();
+      assert(boot.stop_required(300000) && !boot.live_handoff_complete());
+    } else {
+      assert(boot.update(300000, false, true, true, true, Demand::HEAT) == 0);
+      assert(boot.stop_required(300000));
+    }
+  }
+}
+
+static void live_dip_cannot_claim_standby_or_continue_after_a_veto() {
+  using oq_boot_resume::Demand;
+  using oq_boot_resume::Trigger;
+  Policy standby;
+  standby.begin(true, 0, Trigger::CONTROLLER_DIP);
+  standby.observe(2099, 0, 1000);
+  standby.observe(2103, 0, 1001);
+  observe_running(standby, 1002);
+  assert(standby.update(1002, false, true, true, true, Demand::HEAT) == 0);
+  assert(standby.stop_required(1002));
+
+  Policy late;
+  late.begin(true, 0, Trigger::CONTROLLER_DIP);
+  observe_running(late, 45000);
+  assert(late.update(45000, false, true, true, true, Demand::HEAT) == 0);
+  assert(late.stop_required(45000));
+
+  for (const unsigned reason : {0, 1, 2}) {
+    Policy vetoed;
+    vetoed.begin(true, 0, Trigger::CONTROLLER_DIP);
+    observe_running(vetoed, 10000);
+    assert(vetoed.update(10000, false, true, false, true, Demand::WAIT_OT) == 0);
+    // A hard guard (manual stop / flow), lost readback, or confirmed absence of demand.
+    assert(vetoed.update(10001, reason == 0, reason != 1, true, true, reason == 2 ? Demand::STOP : Demand::HEAT) == 0);
+    assert(vetoed.stop_required(10001));
+    assert(vetoed.update(10002, false, true, true, true, Demand::HEAT) == 0);
+  }
+
+  Policy never_missing_ot;
+  never_missing_ot.begin(true, 0, Trigger::CONTROLLER_DIP);
+  observe_running(never_missing_ot, 10000);
+  assert(never_missing_ot.update(10000, false, true, false, true, Demand::WAIT_COMMAND) == 0);
+  assert(never_missing_ot.pending(119999));
+  assert(never_missing_ot.stop_required(120000));  // Only actual OT wait can use the longer budget.
+}
+
+static void live_dip_rejects_stale_strategy_and_releases_without_a_timer() {
+  using oq_boot_resume::Demand;
+  using oq_boot_resume::Input;
+  oq_boot_resume::FreshDemand strategy;
+  assert(!strategy.ready(Input::OT_MISSING, 80, true));
+  assert(!strategy.ready(Input::READY, 80, true));
+  assert(!strategy.ready(Input::READY, 81, false));
+  assert(strategy.ready(Input::READY, 82, true));
+  assert(!strategy.ready(Input::BLOCKED, 82, true));
+  assert(!strategy.ready(Input::READY, 82, true));
+
+  Policy boot;
+  boot.begin(true, 0, oq_boot_resume::Trigger::CONTROLLER_DIP);
+  observe_running(boot, 41000);
+  assert(boot.update(41000, false, true, true, false, Demand::HEAT) == 0);
+  assert(boot.update(41000, false, true, true, true, Demand::HEAT) == 7);
+  assert(boot.provisional() && boot.protection_hold(41001));
+  Policy peer = boot;
+  peer.set_regular_level(8);
+  assert(!boot.allows_regular_command(1999, 8));  // A peer selecting 8 proves nothing for this ODU.
+  assert(!boot.allows_regular_command(3999, 0));  // Old standby frame is stale.
+  boot.observe(1999, 7, 41001);                   // Same old register before an authorized decision cannot release.
+  assert(boot.provisional());
+  boot.set_regular_level(9);
+  assert(boot.allows_regular_command(1999, 9) && !boot.allows_regular_command(1999, 7));
+  boot.observe(1999, 7, 41002);
+  assert(boot.provisional());
+  boot.observe(1999, 9, 41003);
+  assert(boot.provisional());  // Readback alone cannot beat a new safety veto.
+  Policy loses_flow = boot;
+  loses_flow.cancel();
+  assert(!loses_flow.confirm_regular(41003) && loses_flow.stop_required(41003));
+  assert(boot.confirm_regular(41003));
+  assert(peer.provisional());
+  assert(boot.live_handoff_complete() && !boot.protection_hold(41003));
+  assert(!boot.stop_required(120000));  // Normal authority persists past the old deadline.
+}
+
+static void warm_handoff_waits_for_own_regular_request_tick() {
+  Policy first, second;
+  first.begin(true, 0);
+  second.begin(true, 0);
+  observe_running(first, 85000, 6);
+  observe_running(second, 85000, 2);
+  assert(first.update(85000, false, true, true, true) == 6);
+
+  // HP1 can get a normal decision while HP2 is still suppressed by startup.
+  const uint8_t cached_mask = 0x02;
+  assert(oq_request::has_regular_handoff_decision(cached_mask, 1, true, true));
+  assert(second.update(85001, false, true, true, true) == 2);
+  assert(second.provisional());
+  assert(!oq_request::has_regular_handoff_decision(cached_mask, 2, true, true));
+
+  // The next ready request tick may legitimately stop OR take over HP2.
+  assert(oq_request::has_regular_handoff_decision(0U, 2, true, true));
+  assert(!oq_request::has_regular_handoff_decision(0U, 2, false, true));
+  assert(!oq_request::has_regular_handoff_decision(0U, 2, true, false));
+}
+
+static void a_new_attempt_starts_without_prior_receipts_or_extended_deadline() {
+  using oq_boot_resume::Demand;
+  using oq_boot_resume::Trigger;
+
+  Policy boot;
+  boot.begin(true, 0, Trigger::CONTROLLER_DIP);
+  observe_running(boot, 1000);
+  assert(boot.update(1000, false, true, false, true, Demand::WAIT_OT) == 0);
+  assert(boot.pending(200000));
+
+  constexpr uint32_t restarted = 2000;
+  constexpr uint32_t deadline = restarted + oq_boot_resume::INPUT_ACQUISITION_MS;
+  boot.begin(true, restarted, Trigger::CONTROLLER_DIP);
+  assert(!boot.readback_ready(restarted + 1U) && !boot.safety_seen() && boot.level() == 0);
+  assert(boot.update(restarted + 1U, false, false, true, true, Demand::HEAT) == 0);
+  assert(boot.pending(deadline - 1U) && !boot.pending(deadline));
+  assert(boot.stop_required(deadline));
+}
+
 int main() {
+  a_new_attempt_starts_without_prior_receipts_or_extended_deadline();
+  warm_handoff_waits_for_own_regular_request_tick();
+  live_dip_rejects_stale_strategy_and_releases_without_a_timer();
+  live_dip_waits_once_then_releases_only_to_the_regular_command();
+  live_dip_cannot_claim_standby_or_continue_after_a_veto();
   bootstrap_safety_precedes_existing_link_release();
+  Policy no_demand;
+  no_demand.begin(true, 0);
+  observe_running(no_demand, 20000);
+  assert(no_demand.update(20000, false, true, true, true, oq_boot_resume::Demand::STOP) == 0);
+  assert(no_demand.stop_required(20000));
+
   Policy cold;
   cold.begin(false, 0);
   observe_running(cold, 10000);
@@ -73,8 +233,8 @@ int main() {
   assert(boot.pending(20000));
   assert(boot.update(20000, false, true, true, true) == 7);
   assert(!boot.pending(20000));
-  assert(boot.protection_hold(199999));
-  assert(!boot.protection_hold(200000));
+  assert(boot.protection_hold(119999));
+  assert(!boot.protection_hold(120000));
   assert(boot.update(20001, false, true, true, true) == 0);  // Once only.
 
   // Comfort can wait while safety is continuously valid. Deadline is fixed.

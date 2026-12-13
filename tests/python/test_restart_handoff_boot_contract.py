@@ -28,7 +28,9 @@ class RestartHandoffBootContractTest(unittest.TestCase):
         write = function_body((control / "oq_compressor_command_runtime.h").read_text(), "inline bool guarded_write")
         self.assertLess(write.index("!oq_hp_operation::initialized()"), write.index("oq_boot_resume_runtime::update"))
         acquire = function_body((control / "oq_boot_resume_runtime.h").read_text(), "inline int update")
-        self.assertLess(acquire.index("!oq_hp_operation::initialized()"), acquire.index("capture(hp1)"))
+        permission = acquire.index("!oq_hp_operation::initialized()")
+        self.assertLess(permission, acquire.index(".live_boot_resume(hp)"))
+        self.assertLess(permission, acquire.index("const auto safety = capture("))
 
 
     def test_failed_consume_cannot_manufacture_a_software_reset(self) -> None:

@@ -141,6 +141,7 @@ def estimate_custom_preferences(config: Any) -> dict[str, int]:
         # Restart handoff lives in its own namespace, separate from the three
         # incident reset records in the ESPHome namespace.
         entries["restart handoff"] = blob_entries(76)
+        entries["live restart inhibit"] = 1
     return entries
 
 

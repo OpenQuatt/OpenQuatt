@@ -9,6 +9,7 @@
 namespace oq_command_runtime {
 // Updated by the actuator on the same ESPHome loop before defrost acceptance.
 inline float minimum_defrost_flow_lph = NAN;
+inline bool (*pump_command_allowed)(uint8_t hp, uint16_t address, int value) = nullptr;
 #if OQ_TOPOLOGY_DUO
 #define OQ_COMMAND_SECONDARY_ID(suffix) id(hp2_##suffix)
 #else
@@ -30,10 +31,25 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
     if (id(oq_incident_manager).boot_resume_pending(hp1 ? 2U : 1U, millis())) return false;
 #endif
     if (oq_boot_resume_runtime::ota_hold(!hp1)) return false;
-    return true;
+    return pump_command_allowed != nullptr && pump_command_allowed(hp, address, value);
+  }
+  auto& boot = id(oq_incident_manager);
+  if (boot.boot_handoff_provisional(hp)) {
+    const bool live = boot.live_boot_resume(hp);
+    const auto safety = oq_boot_resume_runtime::capture(hp1, live);
+    if (!boot.boot_protection_hold(hp, millis()) || safety.abort ||
+        (live ? !safety.live_ready || safety.input != oq_boot_resume::Input::READY : !safety.ready))
+      boot.stop_boot_handoff(hp);
+    if (!boot.boot_regular_command_allowed(hp, address, value)) return false;
   }
   if (address == 2006) return true;
-  if (value != 0 && !oq_hp_operation::allows(hp)) return false;
+  const auto& incidents = id(oq_incident_manager);
+  const bool boot_stop = incidents.boot_resume_stop_required(hp, millis());
+  // The write guard itself can cancel adoption before the incident snapshot refreshes.
+  const bool force_stop =
+      (boot_stop && incidents.startup_inhibited(hp)) ||
+      (oq_boot_resume_runtime::stop_override_selected() && (boot_stop || incidents.boot_protection_hold(hp, millis())));
+  if (value != 0 && (!oq_hp_operation::allows(hp) || force_stop)) return false;
   const auto incident = id(oq_incident_manager).get_outputs(hp);
   const bool hard_stop = id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) || incident.must_stop ||
                          incident.run_state == oq_incidents::RunState::STOPPING ||

@@ -102,6 +102,11 @@ struct TestRequestRuntime {
 #undef id
 };
 
+namespace oq_thermal_request_runtime {
+inline TestRequestRuntime* active_request = nullptr;
+inline TestRequestRuntime& runtime() { return *active_request; }
+}  // namespace oq_thermal_request_runtime
+
 namespace openquatt_decision_log {
 enum : uint8_t {
   REASON_UNKNOWN,
@@ -352,6 +357,7 @@ struct PowerHouseDuo {
   }
 
   void apply_request_tick(bool inputs_ready = true) {
+    oq_thermal_request_runtime::active_request = &request;
     request.tick({test_now_ms, 5000, 15000, kRequestCadenceMs, 240, 0, 20});
     actuator.resume_boot_cycle_(true, inputs_ready, test_now_ms);
     actuator.resume_boot_cycle_(false, inputs_ready, test_now_ms);
