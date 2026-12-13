@@ -414,6 +414,26 @@ int main() {
   assert(policy::build_check_in_body(list_json, "v0.64.0", nullptr, 1765292660, nullptr, 0, nullptr, &list_only));
   assert(std::string(list_json.c_str()) ==
          R"({"v":1,"fw":"v0.64.0","events":[{"v":1,"ts":1765292660,"type":"incidents","active":[]}]})");
+  // Heat pump 0 is the installation as a whole, apart from the same key on a heat pump.
+  policy::IncidentList installation{};
+  policy::clear_incidents(installation);
+  policy::add_incident(installation, "installation.pt1000_read_problem", 0, policy::IncidentSeverity::CRITICAL);
+  policy::add_incident(installation, "installation.pt1000_read_problem", 0, policy::IncidentSeverity::CRITICAL);
+  policy::add_incident(installation, "installation.pt1000_read_problem", 1, policy::IncidentSeverity::CRITICAL);
+  assert(installation.count == 2 && installation.complete);
+  policy::IncidentQueue installation_queue{};
+  assert(policy::queue_incident_changes(none, installation, 1765292660, installation_queue) == 2);
+  const policy::IncidentReport installation_report{installation_queue.items, 1, &installation};
+  policy::Buffer installation_json(incidents_data, sizeof(incidents_data));
+  assert(policy::build_check_in_body(installation_json, "v0.66.0", nullptr, 1765292660, nullptr, 0, nullptr,
+                                     &installation_report));
+  assert(std::string(installation_json.c_str()) ==
+         R"({"v":1,"fw":"v0.66.0","events":[)"
+         R"({"v":1,"ts":1765292660,"type":"incident","id":"installation.pt1000_read_problem","severity":"critical",)"
+         R"("hp":0,"state":"active"},)"
+         R"({"v":1,"ts":1765292660,"type":"incidents","active":[)"
+         R"({"id":"installation.pt1000_read_problem","severity":"critical","hp":0},)"
+         R"({"id":"installation.pt1000_read_problem","severity":"critical","hp":1}]}]})");
   const policy::IncidentReport empty{queue.items, 0, nullptr};
   policy::Buffer empty_json(incidents_data, sizeof(incidents_data));
   assert(policy::build_check_in_body(empty_json, "v0.64.0", nullptr, 0, nullptr, 0, nullptr, &empty));
@@ -570,7 +590,8 @@ int main() {
   assert(std::string(mixed.c_str()).find("history_unavailable") != std::string::npos);
 
   // A busy check-in fits the body buffer: a Duo status with every detail at a wide value, a full day
-  // history, eight current incidents, four changes and four answers.
+  // history, eight heat-pump incidents plus the installation problems that can be current together,
+  // four changes and four answers.
   {
     policy::begin_history(history, false, now);
     for (size_t index = 0; index < history.power_count; ++index) {
@@ -596,7 +617,7 @@ int main() {
     busy_state.boiler = "opentherm";
     busy_state.connection = "ethernet";
     busy_state.wifi_rssi_dbm = -100.0F;
-    busy_state.incidents_active = 8;
+    busy_state.incidents_active = 19;
     busy_state.heat_pump_count = 2;
     for (auto& pump : busy_state.heat_pumps) {
       pump.running = pump.defrost = pump.four_way_valve = pump.crankcase_heater = pump.bottom_plate_heater = 1;
@@ -615,6 +636,23 @@ int main() {
       policy::add_incident(current, key, 1, policy::IncidentSeverity::CRITICAL);
       policy::add_incident(current, key, 2, policy::IncidentSeverity::CRITICAL);
     }
+    // All of them but one of each pair that excludes the other (boiler no response or link lost,
+    // thermostat link problem or invalid status).
+    static const char* const installation_keys[] = {
+        "installation.low_flow",
+        "installation.pt1000_read_problem",
+        "installation.boiler_low_water_pressure",
+        "installation.supply_temp_fallback",
+        "installation.flow_mismatch",
+        "installation.compressor_cycling_2h",
+        "installation.compressor_cycling_72h",
+        "installation.alternating_compressor_starts",
+        "installation.boiler_link_lost",
+        "installation.cic_data_stale",
+        "installation.thermostat_status_invalid",
+    };
+    for (const char* key : installation_keys) policy::add_incident(current, key, 0, policy::IncidentSeverity::WARNING);
+    assert(current.count == 19 && current.complete);
     policy::IncidentQueue changes{};
     for (int round = 0; round < 4; ++round) {
       policy::push_incident_change(changes, current.items[round], true, 1765292645 + round);

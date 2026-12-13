@@ -1191,8 +1191,8 @@ constexpr size_t kIncidentChangesPerCheckIn = 4;
 enum class IncidentSeverity : uint8_t { INFO, WARNING, CRITICAL };
 
 struct Incident {
-  const char* key;  // Static storage: a catalogue key of the incident manager.
-  uint8_t hp;       // 1 or 2.
+  const char* key;  // Static storage: a catalogue key of the incident manager, or an `installation.` key.
+  uint8_t hp;       // 1 or 2; 0 for the installation as a whole.
   IncidentSeverity severity;
 };
 
@@ -1253,9 +1253,9 @@ inline void clear_incidents(IncidentList& list) {
 }
 
 // Adds a current incident. The same key on the same heat pump counts once (unclassified fault bits
-// share a key); an empty key or another heat pump than 1 or 2 is skipped.
+// share a key); an empty key or a heat pump above 2 is skipped. Heat pump 0 is the installation.
 inline void add_incident(IncidentList& list, const char* key, uint8_t hp, IncidentSeverity severity) {
-  if (key == nullptr || key[0] == '\0' || hp < 1 || hp > 2) return;
+  if (key == nullptr || key[0] == '\0' || hp > 2) return;
   const Incident incident{key, hp, severity};
   if (contains_incident(list, incident)) return;
   if (list.count >= kIncidentsMax) {
