@@ -82,11 +82,9 @@ esphome:
           id(oq_connection_text).publish_state("${oq_connection}");
           #endif
           id(oq_fw_select_callbacks_runtime_ready) = true;
-          #ifdef USE_OPENQUATT_WEATHER
           id(oq_firmware_update).set_manifest_check_paused([]() {
             return id(oq_runtime_polling_paused).state;
           });
-          #endif
           id(oq_firmware_update).add_on_state_callback([]() {
             // A successful manifest fetch publishes even when the version is unchanged.
             // OTA progress and terminal errors publish too; successful manifests clear the error first.

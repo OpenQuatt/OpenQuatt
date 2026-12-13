@@ -50,7 +50,6 @@ CONFIG_SCHEMA = cv.All(
 
 
 async def to_code(config):
-    cg.add_define("USE_OPENQUATT_WEATHER")
     require_certificate_bundle()
     include_builtin_idf_component("esp-tls")
     include_builtin_idf_component("mbedtls")

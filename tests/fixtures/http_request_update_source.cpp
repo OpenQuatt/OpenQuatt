@@ -8,10 +8,8 @@
 #include <string>
 #include <utility>
 
-#ifdef USE_OPENQUATT_WEATHER
 #include "OpenQuattWeatherPolicy.h"
 #include "WeatherHttpsSlot.h"
-#endif
 
 #define LOG_STR(value) value
 #define ESP_LOGD(...) ((void)0)
@@ -22,7 +20,6 @@ using TaskHandle_t = void*;
 static constexpr int pdPASS = 1;
 static bool task_create_ok = true;
 static unsigned task_starts = 0;
-#ifdef USE_OPENQUATT_WEATHER
 static void (*shared_entry)(void*);
 static void* shared_argument;
 static unsigned notifications = 0;
@@ -38,25 +35,18 @@ void xTaskNotifyGive(TaskHandle_t handle) {
   assert(handle == &shared_argument);
   ++notifications;
 }
-#endif
 int xTaskCreate([[maybe_unused]] void (*entry)(void*), const char*, unsigned stack_bytes, [[maybe_unused]] void* arg,
                 unsigned, TaskHandle_t* handle) {
-#ifdef USE_OPENQUATT_WEATHER
   assert(stack_bytes == 6144);
   if (handle != nullptr && task_create_ok) {
     shared_entry = entry;
     shared_argument = arg;
     *handle = &shared_argument;
   }
-#else
-  assert(stack_bytes == 8192);
-  assert(handle == nullptr);
-#endif
   ++task_starts;
   return task_create_ok ? pdPASS : 0;
 }
 
-#ifdef USE_OPENQUATT_WEATHER
 #include "TariffManifestWorker.h"
 void dispatch_shared_job() {
   assert(shared_entry && notifications == 1);
@@ -65,7 +55,6 @@ void dispatch_shared_job() {
   } catch (const NoNotification&) {
   }
 }
-#endif
 
 namespace esphome {
 namespace network {
@@ -223,7 +212,6 @@ int main() {
   assert(component.task_result_ != nullptr);
   complete_manifest(&component);
 #endif
-#ifdef USE_OPENQUATT_WEATHER
   using esphome::openquatt_weather::https_slot;
   // A queued manifest allocates no worker or URL copy while the weather
   // request owns the slot. Repeated checks leave only one retry.
@@ -299,5 +287,4 @@ int main() {
   complete_manifest(&component);
   assert(https_slot.try_acquire_weather());
   https_slot.release();
-#endif
 }

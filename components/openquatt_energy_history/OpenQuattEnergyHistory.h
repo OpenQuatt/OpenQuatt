@@ -13,10 +13,10 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "FixedElectricityTariff.h"
-#ifdef USE_OPENQUATT_WEATHER
+
 #include "EnergyZeroRuntime.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
-#endif
+
 #include "OpenQuattFlashLayout.h"
 #include "PsramBuffer.h"
 #include "esphome/components/select/select.h"
@@ -57,11 +57,9 @@ class OpenQuattEnergyHistory : public Component {
 
   void set_cost_rates(double electricity, double gas, costs::Auxiliary source, costs::FixedElectricityPlan plan,
                       double off_peak, uint8_t off_peak_start, uint8_t off_peak_end, bool already_settled);
-#ifdef USE_OPENQUATT_WEATHER
   void set_tariff_pause_sensor(binary_sensor::BinarySensor* sensor) { this->tariff_pause_sensor_ = sensor; }
   bool set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee, double gas_fee);
   void write_tariff_forecast(httpd_req_t* req);
-#endif
   void set_cost_auxiliary_quality(bool valid, float power_w);
   void set_cost_electricity_quality(bool valid);
   void capture_day_totals();
@@ -227,10 +225,8 @@ class OpenQuattEnergyHistory : public Component {
     uint8_t export_date_bitmap[DATE_BITMAP_BYTES];
     uint32_t export_hour_date_keys[EXPORT_HOUR_DATE_COUNT];
     uint32_t export_hour_masks[EXPORT_HOUR_DATE_COUNT];
-#ifdef USE_OPENQUATT_WEATHER
     costs::energyzero::Runtime dynamic_tariffs;
     uint32_t last_tariff_poll_ms;
-#endif
     CostCheckpoint cost_checkpoint;
     uint32_t day_close_failed_ms{}, day_close_retry_date{}, cost_checkpoint_ms{};
     uint8_t day_close_failures{};
@@ -241,17 +237,12 @@ class OpenQuattEnergyHistory : public Component {
       (sizeof(EnergyHistoryHourRecord) * HOURLY_SLOT_COUNT) + (sizeof(EnergyHistoryValues) * 24U * 2U) +
       (DATE_BITMAP_BYTES * 4U) + (sizeof(uint32_t) * EXPORT_HOUR_DATE_COUNT * 2U) + sizeof(CostCheckpoint) +
       sizeof(PendingSample) + sizeof(uint32_t) * 3U + sizeof(uint8_t)
-#ifdef USE_OPENQUATT_WEATHER
-      + sizeof(costs::energyzero::Runtime) + sizeof(uint32_t)
-#endif
-      ;
+      + sizeof(costs::energyzero::Runtime) + sizeof(uint32_t);
   static_assert(sizeof(ExternalState) >= EXTERNAL_STATE_BYTES &&
                     sizeof(ExternalState) < EXTERNAL_STATE_BYTES + alignof(ExternalState),
                 "External energy history state must stay compact");
 
-#ifdef USE_OPENQUATT_WEATHER
   binary_sensor::BinarySensor* tariff_pause_sensor_{nullptr};
-#endif
   ExternalState* state_() { return this->external_state_storage_.data(); }
   const ExternalState* state_() const { return this->external_state_storage_.data(); }
   void setup_daily_counters_();
