@@ -41,7 +41,7 @@ class SupervisorySafetyContractTest(unittest.TestCase):
     def test_frost_start_is_one_persisted_number_with_fixed_hysteresis(self) -> None:
         entity = SUPERVISOR.split("id: oq_frost_start_c", 1)[1].split("  - platform:", 1)[0]
         self.assertIn("min_value: 5", entity)
-        self.assertIn("max_value: 12", entity)
+        self.assertIn("max_value: 15", entity)
         self.assertIn("restore_value: true", entity)
         self.assertIn("initial_value: ${oq_cm_frost_on_c}", entity)
         self.assertIn("frost_start_temperature_c(x)", entity)

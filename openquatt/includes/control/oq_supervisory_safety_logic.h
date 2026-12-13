@@ -52,7 +52,7 @@ struct Output {
 // This setting can only start circulation earlier than the stock 5/6 °C.
 inline float frost_start_temperature_c(float requested_c) {
   constexpr float minimum_c = 5.0f;
-  constexpr float maximum_c = 12.0f;
+  constexpr float maximum_c = 15.0f;
   if (!std::isfinite(requested_c) || requested_c < minimum_c) return minimum_c;
   return requested_c > maximum_c ? maximum_c : requested_c;
 }

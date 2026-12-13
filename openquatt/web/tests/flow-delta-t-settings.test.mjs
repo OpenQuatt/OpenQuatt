@@ -103,13 +103,13 @@ test("Delta T settings are synced and backed up, the status only synced", () => 
 test("CM98 uses one localized setting in installation, not in Quick Start", () => {
   seed("Manual PWM");
   assert.doesNotMatch(renderSettingsFlowSection(), /data-oq-field="frostStart"/);
-  state.entities.frostStart = { value: 12, min_value: 5, max_value: 12, step: 0.5, uom: "°C" };
+  state.entities.frostStart = { value: 15, min_value: 5, max_value: 15, step: 0.5, uom: "°C" };
   try {
     setLocale("nl");
     const nl = renderSettingsFlowSection();
     assert.match(nl, /Vorstcirculatie start onder/);
     assert.match(nl, /data-oq-field="frostStart"/);
-    assert.match(nl, /min="5"\s+max="12"\s+step="0\.5"/);
+    assert.match(nl, /min="5"\s+max="15"\s+step="0\.5"/);
     setLocale("en");
     assert.match(renderSettingsFlowSection(), /Start frost circulation below/);
     assert.doesNotMatch(renderFlowSettingsFields(), /frostStart/);

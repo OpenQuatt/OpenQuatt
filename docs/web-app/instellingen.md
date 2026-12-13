@@ -45,7 +45,7 @@ Bij **Quatt Hybrid-versie** staat de ingestelde generatie boven de uitgelezen ge
 
 #### Vorstcirculatie
 
-Bij **Flowregeling → Geavanceerde flow-afstelling** stel je **Vorstcirculatie start onder** in (5–12 °C, standaard 5 °C). OpenQuatt start CM98 normaal onder die buitentemperatuur en stopt 1 °C hoger. Na een herstart kan de circulatie ook binnen die 1 °C-band starten. Kies je 12 °C, dan stopt de vorstcirculatie bij 13 °C. De instelling blijft bewaard na een herstart. Ze verandert de beveiliging bij ontbrekende buitentemperatuur en de grens voor opstarten met koud water niet.
+Bij **Flowregeling → Geavanceerde flow-afstelling** stel je **Vorstcirculatie start onder** in (5–15 °C, standaard 5 °C). OpenQuatt start CM98 normaal onder die buitentemperatuur en stopt 1 °C hoger. Na een herstart kan de circulatie ook binnen die 1 °C-band starten. Kies je 15 °C, dan stopt de vorstcirculatie bij 16 °C. De instelling blijft bewaard na een herstart. Ze verandert de beveiliging bij ontbrekende buitentemperatuur en de grens voor opstarten met koud water niet.
 
 #### Elektrische ingangsgrens
 
