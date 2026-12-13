@@ -57,11 +57,14 @@ struct Safety {
   const char* cause=nullptr;
   bool live_ready=false;
   oq_boot_resume::Input input=oq_boot_resume::Input::BLOCKED;
+  oq_boot_resume::Cycle cycle=oq_boot_resume::Cycle::HEATING;
+  bool protection_ready=true;
 };
 inline void update(bool) {}
 inline bool ota_hold(bool) { return false; }
+inline oq_boot_resume::Cycle case_cycle = oq_boot_resume::Cycle::HEATING;
 inline Safety capture(bool, bool live=false) {
-  return {false,true,nullptr,live,oq_boot_resume::Input::READY};
+  return {false,true,nullptr,live,oq_boot_resume::Input::READY,case_cycle,true};
 }
 }
 #define id(x) x
@@ -403,6 +406,27 @@ int main() {
     assert(boot.stop_required(clock_ms) && oq_incident_manager.startup_inhibited(slot+1));
     assert((events==std::vector<std::string>{"clear","stop","mode0-force","level0-force"}));
   }
+  // The actual actuator also sees a protective cycle before any dispatch
+  // callback. Neither CM1's zero nor an old positive may be written.
+  for(bool hp : {true,false}) for(bool oil : {false,true}) {
+    reset(); ActuatorRuntime a; Cycle c; c.frequency=f; c.config.now_ms=clock_ms;
+    const auto slot=hp?0:1;
+    auto& boot=oq_incident_manager.boot[slot];
+    auto& defrost=hp?hp1_odu_defrost:hp2_odu_defrost;
+    defrost.cycle.active=!oil; defrost.hold=!oil;
+    boot.begin(true,clock_ms-1000U);
+    boot.observe(3999,2,clock_ms); boot.observe(1999,17,clock_ms);
+    boot.observe(2099,2,clock_ms); boot.observe(2103,40,clock_ms);
+    assert(boot.update(clock_ms,false,true,true,true)==17);
+    boot.set_regular_level(17);
+    oq_boot_resume_runtime::case_cycle=oq_boot_resume::Cycle::PROTECTION;
+    assert(a.apply_level_(hp,0,false,c)==17 && events.empty() && boot.provisional());
+    assert(!boot.allows_regular_command(1999,17));
+    oq_lowflow_fault_active=true;
+    assert(a.apply_level_(hp,0,false,c)==0 && boot.stop_required(clock_ms));
+    assert((events==std::vector<std::string>{"clear","stop","mode0-force","level0-force"}));
+  }
+  oq_boot_resume_runtime::case_cycle=oq_boot_resume::Cycle::HEATING;
   using namespace oq_power_house_dispatch;
   const DispatchTuning tuning{9000,10000,5,150,450,1930.5f,1};
   auto capture_boot = [](DispatchInput in) {

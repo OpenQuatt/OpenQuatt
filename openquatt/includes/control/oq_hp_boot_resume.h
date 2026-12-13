@@ -16,6 +16,18 @@ enum class Phase : uint8_t { DISABLED, ACQUIRING, RESUMED, RELEASED, STOP_REQUIR
 enum class Trigger : uint8_t { PLANNED, CONTROLLER_DIP };
 enum class Demand : uint8_t { WAIT_OT, WAIT_COMMAND, HEAT, STOP };
 enum class Input : uint8_t { BLOCKED, OT_MISSING, READY };
+enum class Cycle : uint8_t { UNAVAILABLE, HEATING, PROTECTION, TRANSITION, STANDBY };
+enum class ProvisionalAction : uint8_t { STOP, HOLD, REGULAR };
+
+inline ProvisionalAction provisional_action(Cycle cycle, bool interval_open, bool independent_safety_stop, bool ready,
+                                            bool protection_ready) {
+  if (independent_safety_stop || cycle == Cycle::STANDBY) return ProvisionalAction::STOP;
+  // ODU safety cycles aren't regular heat demand and may outlast the handoff.
+  if (cycle == Cycle::PROTECTION) return protection_ready ? ProvisionalAction::HOLD : ProvisionalAction::STOP;
+  if (!interval_open) return ProvisionalAction::STOP;
+  if (cycle == Cycle::TRANSITION) return ProvisionalAction::HOLD;
+  return cycle == Cycle::HEATING && ready ? ProvisionalAction::REGULAR : ProvisionalAction::STOP;
+}
 
 // The regular strategy must publish again after all its inputs return.
 class FreshDemand {
@@ -66,13 +78,23 @@ class Policy {
     if (sample == nullptr) return false;
     sample->observe(value, now);
     if (!owns_acquisition_()) return false;
-    if (expire(now)) return true;
+    if (!provisional() && expire(now)) return true;
     const bool valid =
         std::isfinite(value) && ((address == 3999 || address == 2099) ? value == 2.0f
                                  : address == 1999 ? value >= 1.0f && value <= 20.0f && std::floor(value) == value
                                                    : value > 0.5f);
     // A stopping/stopped ODU must never be restarted by acquiring more inputs.
-    if (!valid) cancel();
+    if (!valid) {
+      if (!provisional()) {
+        cancel();
+        return true;
+      }
+      // Mode/frequency can be reported before a defrost or oil-return bit.
+      // Revoke any regular write immediately; the combined fresh receipts
+      // decide whether the ODU is protecting itself or has truly stopped.
+      set_regular_level(0);
+      return false;
+    }
     // A selected value in the controller is not a write acknowledgement.
     // Wait for this unit to report the actual regular setpoint, even when
     // it was already at that level and no Modbus write was necessary.

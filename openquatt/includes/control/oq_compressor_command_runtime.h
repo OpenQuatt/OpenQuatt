@@ -33,29 +33,36 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
     if (oq_boot_resume_runtime::ota_hold(!hp1)) return false;
     return pump_command_allowed != nullptr && pump_command_allowed(hp, address, value);
   }
-  auto& boot = id(oq_incident_manager);
-  if (boot.boot_handoff_provisional(hp)) {
-    const bool live = boot.live_boot_resume(hp);
+  auto& incidents = id(oq_incident_manager);
+  const auto incident = incidents.get_outputs(hp);
+  const bool hard_stop = id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) || incident.must_stop ||
+                         incident.run_state == oq_incidents::RunState::STOPPING ||
+                         incident.run_state == oq_incidents::RunState::STOP_UNCONFIRMED;
+  auto& service = hp1 ? id(hp1_odu_defrost) : OQ_COMMAND_SECONDARY_ID(odu_defrost);
+  const bool fault = hard_stop || service.cycle.telemetry_fault(millis());
+  if (incidents.boot_handoff_provisional(hp)) {
+    const bool live = incidents.live_boot_resume(hp);
     const auto safety = oq_boot_resume_runtime::capture(hp1, live);
-    if (!boot.boot_protection_hold(hp, millis()) || safety.abort ||
-        (live ? !safety.live_ready || safety.input != oq_boot_resume::Input::READY : !safety.ready))
-      boot.stop_boot_handoff(hp);
-    if (!boot.boot_regular_command_allowed(hp, address, value)) return false;
+    using Action = oq_boot_resume::ProvisionalAction;
+    const auto action = oq_boot_resume::provisional_action(
+        safety.cycle, incidents.boot_protection_hold(hp, millis()), fault || safety.abort,
+        live ? safety.live_ready && safety.input == oq_boot_resume::Input::READY : safety.ready,
+        safety.protection_ready);
+    if (action == Action::STOP) {
+      incidents.stop_boot_handoff(hp);
+    } else if (action == Action::HOLD) {
+      incidents.set_boot_regular_level(hp, 0);
+      return false;
+    }
+    if (!incidents.boot_regular_command_allowed(hp, address, value)) return false;
   }
   if (address == 2006) return true;
-  const auto& incidents = id(oq_incident_manager);
   const bool boot_stop = incidents.boot_resume_stop_required(hp, millis());
   // The write guard itself can cancel adoption before the incident snapshot refreshes.
   const bool force_stop =
       (boot_stop && incidents.startup_inhibited(hp)) ||
       (oq_boot_resume_runtime::stop_override_selected() && (boot_stop || incidents.boot_protection_hold(hp, millis())));
   if (value != 0 && (!oq_hp_operation::allows(hp) || force_stop)) return false;
-  const auto incident = id(oq_incident_manager).get_outputs(hp);
-  const bool hard_stop = id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) || incident.must_stop ||
-                         incident.run_state == oq_incidents::RunState::STOPPING ||
-                         incident.run_state == oq_incidents::RunState::STOP_UNCONFIRMED;
-  auto& service = hp1 ? id(hp1_odu_defrost) : OQ_COMMAND_SECONDARY_ID(odu_defrost);
-  const bool fault = hard_stop || service.cycle.telemetry_fault(millis());
   if (safety_stop != nullptr) *safety_stop = fault && !queued;
   if (queued && address == 3999 && value == 4) {
     const bool online = hp1 ? id(hp1_is_online) : OQ_COMMAND_SECONDARY_ID(is_online);

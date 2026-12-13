@@ -37,6 +37,8 @@ struct Safety {
   const char* cause;
   bool live_ready;
   oq_boot_resume::Input input;
+  oq_boot_resume::Cycle cycle;
+  bool protection_ready;
 };
 
 inline Safety capture(bool hp1, bool live = false) {
@@ -62,12 +64,27 @@ inline Safety capture(bool hp1, bool live = false) {
   const auto& service = hp1 ? id(hp1_odu_defrost) : OQ_RESUME_SECONDARY_ID(odu_defrost);
   const bool measurements =
       raw.water_in.fresh(now, fresh_ms) && raw.water_out.fresh(now, fresh_ms) && raw.outside.fresh(now, fresh_ms);
-  const bool cycle_fresh = raw.working_mode.fresh(now, fresh_ms) && raw.compressor_frequency.fresh(now, fresh_ms) &&
-                           raw.defrost.fresh(now, fresh_ms) && raw.status_2119.fresh(now, fresh_ms);
-  const bool normal_heating = cycle_fresh && raw.working_mode.value == 2.0f && raw.compressor_frequency.value > 0.5f &&
-                              raw.defrost.value == 0.0f &&
-                              (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) == 0U;
+  const bool mode_fresh = raw.working_mode.fresh(now, fresh_ms);
+  const bool frequency_fresh = raw.compressor_frequency.fresh(now, fresh_ms);
+  const bool defrost_fresh = raw.defrost.fresh(now, fresh_ms);
+  const bool status_fresh = raw.status_2119.fresh(now, fresh_ms);
+  const bool protecting = (mode_fresh && raw.working_mode.value == 4.0f) ||
+                          (defrost_fresh && raw.defrost.value != 0.0f) ||
+                          (status_fresh && (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) != 0U);
+  using Cycle = oq_boot_resume::Cycle;
+  auto cycle = Cycle::UNAVAILABLE;
+  if (protecting) {
+    cycle = Cycle::PROTECTION;
+  } else if (mode_fresh && frequency_fresh && raw.compressor_frequency.value >= 0.0f) {
+    if (raw.working_mode.value == 0.0f && raw.compressor_frequency.value <= 0.5f)
+      cycle = Cycle::STANDBY;
+    else if (raw.working_mode.value == 2.0f && raw.compressor_frequency.value > 0.5f && defrost_fresh && status_fresh)
+      cycle = Cycle::HEATING;
+    else if (raw.working_mode.value == 0.0f || raw.working_mode.value == 2.0f)
+      cycle = Cycle::TRANSITION;
+  }
   const int level = id(oq_incident_manager).boot_resume_level(hp1 ? 1U : 2U);
+  if (cycle == Cycle::HEATING && level == 0) cycle = Cycle::TRANSITION;
   const auto frequency = oq_frequency_runtime::capture();
   const bool level_allowed = frequency.frequency_allowed(hp1, 2, level);
   // ESPHome Switch::publish_state() does not set EntityBase::has_state().
@@ -88,25 +105,27 @@ inline Safety capture(bool hp1, bool live = false) {
   else if (!enabled || id(oq_commissioning_active) || oq_manual_hp::owns_control() || id(oq_control_mode_code) == 5 ||
            id(oq_strategy_active_code) == 1 || (service.loaded() && !service.automatic()))
     cause = "controller not in automatic heating";
-  else if (permission_valid && !permission_on)
+  else if (permission_valid && !permission_on && (!protecting || !sources.ot_permission_selected))
     cause = "heating permission withdrawn";
   else if (id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active))
     cause = "water or flow protection";
   else if (flow_fresh && std::isfinite(minimum_flow_lph) && !flow_ok)
     cause = "confirmed flow below minimum";
-  else if ((raw.defrost.fresh(now, fresh_ms) && raw.defrost.value != 0.0f) ||
-           (raw.status_2119.fresh(now, fresh_ms) && (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) != 0U))
-    cause = "defrost or oil return";
-  else if (identity && measurements && level > 0 && !level_allowed)
+  else if (!protecting && identity && measurements && level > 0 && !level_allowed)
     cause = "frequency outside configured range";
-  const bool physical_ready = controls && identity && measurements && normal_heating && flow_ok && level_allowed;
+  const bool physical_ready =
+      controls && identity && measurements && cycle == Cycle::HEATING && flow_ok && level_allowed;
   const bool permitted = permission_valid && permission_on;
   const bool allowed_wait =
       sources.input == oq_boot_resume::Input::OT_MISSING && !permission_valid && sources.ot_permission_selected;
-  return {cause != nullptr || sources.live_supply_unsafe, physical_ready && permitted, cause,
+  return {cause != nullptr || sources.live_supply_unsafe,
+          physical_ready && permitted,
+          cause,
           physical_ready && (permitted || allowed_wait) && sources.live_supply_ready &&
               sources.input != oq_boot_resume::Input::BLOCKED,
-          sources.input};
+          sources.input,
+          cycle,
+          identity && measurements && flow_ok && (!live || sources.live_supply_ready)};
 }
 
 // Called before enqueue AND dispatch, so an old queued command cannot escape
@@ -123,8 +142,8 @@ inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false
 #endif
   if (live && safety.input == oq_boot_resume::Input::OT_MISSING) demand = oq_boot_resume::Demand::WAIT_OT;
   return id(oq_incident_manager)
-      .update_boot_resume(hp, safety.abort, live ? safety.live_ready : safety.ready, inputs_ready, allow_resume,
-                          millis(), demand);
+      .update_boot_resume(hp, safety.abort || safety.cycle == oq_boot_resume::Cycle::PROTECTION,
+                          live ? safety.live_ready : safety.ready, inputs_ready, allow_resume, millis(), demand);
 }
 #undef OQ_RESUME_SECONDARY_ID
 }  // namespace oq_boot_resume_runtime

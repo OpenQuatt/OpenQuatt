@@ -581,26 +581,25 @@ class Runtime {
                               id(oq_request_strategy_code) == id(oq_strategy_active_code);
     const bool regular_decision =
         provisional && oq_thermal_request_runtime::runtime().has_regular_handoff_decision(hp_index, regular_heat);
-    const bool boot_hold = boot.boot_protection_hold(hp_index, millis()) && !defrost->cycle.observed_active() &&
-                           !defrost->holding() && !oil_return;
-    const auto boot_safety =
-        provisional ? oq_boot_resume_runtime::capture(is_hp1, live) : oq_boot_resume_runtime::Safety{};
-    const bool safety_stop =
+    const bool hard_stop =
         stop_pending || this->defrost_safety_stop_(is_hp1) ||
         (!(cycle.manual_service_active && requested > 0 && oq_manual_hp::positive_cooling_request(is_hp1)) &&
          oq_cooling::confirmed_dew_stop_requires_off(id(oq_cooling_stop_reason_code),
-                                                     cycle.request_mode_code == 1 || was_cooling)) ||
-        (provisional &&
-         (!boot_hold || boot_safety.abort ||
-          (live ? !boot_safety.live_ready || boot_safety.input != oq_boot_resume::Input::READY : !boot_safety.ready) ||
-          (regular_decision && requested == 0)));
+                                                     cycle.request_mode_code == 1 || was_cooling));
+    bool safety_stop = hard_stop;
     if (provisional) {
-      // Only a valid decision for this unit can replace its retained cycle.
-      // A peer-only regular decision uses the ordinary protected stop here.
+      const auto safety = oq_boot_resume_runtime::capture(is_hp1, live);
+      using Action = oq_boot_resume::ProvisionalAction;
+      const auto action = oq_boot_resume::provisional_action(
+          safety.cycle, boot.boot_protection_hold(hp_index, millis()), hard_stop || safety.abort,
+          live ? safety.live_ready && safety.input == oq_boot_resume::Input::READY : safety.ready,
+          safety.protection_ready);
+      safety_stop = action == Action::STOP || (action == Action::REGULAR && regular_decision && requested == 0);
       if (safety_stop) {
         boot.stop_boot_handoff(hp_index);
-      } else if (!regular_decision && previous > 0) {
-        boot.set_boot_regular_level(hp_index, 0);  // Revoke any previously queued plan.
+      } else if (action == Action::HOLD || (!regular_decision && previous > 0)) {
+        // Preserve the ODU's protective cycle and revoke queued regular words.
+        boot.set_boot_regular_level(hp_index, 0);
         return previous;
       }
     }

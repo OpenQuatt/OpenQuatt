@@ -47,10 +47,10 @@ class HydraulicsOutputsRuntimeContractTest(unittest.TestCase):
     def test_pending_handoff_preserves_the_physical_pump_command(self) -> None:
         pending = FLOW_RUNTIME.index("waiting_for_boot_pump_ = true")
         resumed = FLOW_RUNTIME.index("resumed_pump_(millis(), 0)", pending)
-        postflow = FLOW_RUNTIME.index("const int pwm = oq_flow_control::postflow_write_pwm")
-        self.assertLess(pending, postflow)
-        self.assertLess(postflow, resumed)
-        pending_branch = FLOW_RUNTIME[pending:postflow].split("if (postflow)", 1)[0]
+        postflow = FLOW_RUNTIME.index("postflow_recovery_.update(")
+        self.assertLess(pending, resumed)
+        self.assertLess(resumed, postflow)
+        pending_branch = FLOW_RUNTIME[pending:resumed]
         self.assertIn("return;", pending_branch)
         self.assertNotIn("write_pumps_", pending_branch)
         seed_only = FLOW_RUNTIME[resumed:FLOW_RUNTIME.index("    int pwm =", resumed)]

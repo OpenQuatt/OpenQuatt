@@ -53,6 +53,34 @@ static void bootstrap_safety_precedes_existing_link_release() {
   assert(interrupted.stop_required(130000));
 }
 
+static void protective_transition_revokes_regular_writes_without_arming_a_stop() {
+  using oq_boot_resume::Cycle;
+  using oq_boot_resume::provisional_action;
+  using oq_boot_resume::ProvisionalAction;
+  Policy boot;
+  boot.begin(true, 0);
+  observe_running(boot, 41000);
+  assert(boot.update(41000, false, true, true, true, oq_boot_resume::Demand::HEAT) == 7);
+  boot.set_regular_level(7);
+  boot.observe(1999, 7, 41001);
+  assert(boot.allows_regular_command(1999, 7));
+  // Mode can arrive earlier than the separate protective-cycle bit.
+  assert(!boot.observe(2099, 4, 41002));
+  assert(boot.provisional() && !boot.stop_required(41002));
+  assert(!boot.allows_regular_command(1999, 7) && !boot.confirm_regular(41002));
+  assert(provisional_action(Cycle::TRANSITION, true, false, false, false) == ProvisionalAction::HOLD);
+  assert(provisional_action(Cycle::PROTECTION, false, false, false, true) == ProvisionalAction::HOLD);
+  assert(provisional_action(Cycle::PROTECTION, true, true, false, true) == ProvisionalAction::STOP);
+  assert(provisional_action(Cycle::PROTECTION, true, false, false, false) == ProvisionalAction::STOP);
+  assert(provisional_action(Cycle::STANDBY, true, false, false, true) == ProvisionalAction::STOP);
+  assert(provisional_action(Cycle::HEATING, false, false, true, true) == ProvisionalAction::STOP);
+  observe_running(boot, 41003);
+  boot.set_regular_level(7);
+  assert(!boot.confirm_regular(41003));  // The pre-defrost R1999 receipt cannot release this handoff.
+  boot.observe(1999, 7, 41004);
+  assert(boot.confirm_regular(41004));
+}
+
 static void live_dip_waits_once_then_releases_only_to_the_regular_command() {
   using oq_boot_resume::Demand;
   using oq_boot_resume::Trigger;
@@ -205,6 +233,7 @@ int main() {
   a_new_attempt_starts_without_prior_receipts_or_extended_deadline();
   warm_handoff_waits_for_own_regular_request_tick();
   live_dip_rejects_stale_strategy_and_releases_without_a_timer();
+  protective_transition_revokes_regular_writes_without_arming_a_stop();
   live_dip_waits_once_then_releases_only_to_the_regular_command();
   live_dip_cannot_claim_standby_or_continue_after_a_veto();
   bootstrap_safety_precedes_existing_link_release();

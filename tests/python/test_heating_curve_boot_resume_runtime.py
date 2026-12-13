@@ -157,6 +157,8 @@ namespace oq_boot_resume_runtime {
 struct Safety {
   bool abort=false, ready=true, live_ready=true;
   oq_boot_resume::Input input=oq_boot_resume::Input::READY;
+  oq_boot_resume::Cycle cycle=oq_boot_resume::Cycle::HEATING;
+  bool protection_ready=true;
 } safety[2];
 inline bool ota_hold(bool) { return false; }
 inline Safety capture(bool hp1, bool=false) { return safety[hp1?0:1]; }

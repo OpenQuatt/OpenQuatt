@@ -279,53 +279,44 @@ void test_flow_mismatch_hold_is_rollover_safe() {
   assert(update_mismatch(state, inputs));
 }
 
-void test_postflow_uses_last_good_without_forcing_maximum() {
-  constexpr int last_good = 440;
-  constexpr float minimum = 400;
-  PostflowSample sample{};
-  assert(postflow_write_pwm(sample, minimum, last_good) == last_good);  // Missing boot data.
-  assert(postflow_write_pwm(sample, minimum, 50) == 0);                 // Old saved 50 is not last-good.
-  assert(postflow_write_pwm(sample, minimum, 0) == 0);                  // No usable saved value.
-  assert(postflow_write_pwm(sample, minimum, 1000) == 0);
-  assert(!postflow_proven(sample, minimum));  // A pump setpoint is not proof of flow.
-
-  sample.route = 5;
-  sample.pumps = 3;
-  sample.confirmed_pwm = 550;
-  sample.flow.observe(850, 1000, true);
-  assert(postflow_write_pwm(sample, minimum, last_good) == 0);  // Preserve proven live circulation.
-  sample.confirmed_pwm = -1;
-  assert(postflow_write_pwm(sample, minimum, last_good) == 0);  // Slow/mismatched R2015 is no reason to disturb it.
-
-  sample.confirmed_pwm = 550;
-  sample.flow.observe(399, 2000, true);
-  assert(!postflow_proven(sample, minimum));
-  assert(postflow_write_pwm(sample, minimum, last_good) == last_good);
-  sample.flow.invalidate();
-  assert(!postflow_proven(sample, minimum));
-  assert(postflow_write_pwm(sample, minimum, last_good) == last_good);
-  sample.confirmed_pwm = 50;
-  assert(postflow_write_pwm(sample, minimum, last_good) == 0);  // Never replay 50 or slow it on bad flow.
-  sample.confirmed_pwm = 0;                                     // A real readback, not a missing value.
-  assert(postflow_write_pwm(sample, minimum, last_good) == 0);  // Also avoid slowing ODU fallback.
-  sample.confirmed_pwm = 440;
-  sample.flow.observe(650, 4000, true);
-  assert(postflow_write_pwm(sample, minimum, last_good) == 0);  // Stop writing once flow has recovered.
-  sample.invalid = true;
-  sample.confirmed_pwm = 550;
-  assert(!postflow_proven(sample, minimum));
-  assert(postflow_write_pwm(sample, minimum, last_good) == last_good);
-}
-void test_postflow_keeps_the_faster_peer_when_readbacks_disagree() {
-  oq_sources::RawFloatReceipt hp1, hp2;
-  hp1.observe(300, 1000, true);
-  hp2.observe(600, 1000, true);
-  assert(!postflow_pump_needs_write(440, true, hp1, 2000, 45000));
-  assert(postflow_pump_needs_write(440, true, hp2, 2000, 45000));
-  assert(!postflow_pump_needs_write(440, false, hp2, 2000, 45000));
-  hp2.revoke(2000);
-  assert(!postflow_pump_needs_write(440, true, hp1, 2000, 45000));
-  assert(postflow_pump_needs_write(440, true, hp2, 2000, 45000));
+void test_postflow_recovery() {
+  for (uint8_t pumps : {1, 2, 3}) {
+    PostflowSample sample{};
+    sample.route = 4;
+    sample.pumps = pumps;
+    PostflowRecovery recovery{};
+    auto update = [&](uint64_t oldest, uint64_t newest, float flow, int applied, bool automatic = true) {
+      sample.flow.observe(flow, oldest, std::isfinite(flow));
+      sample.newest_ms = newest;
+      sample.confirmed_pwm = applied;
+      recovery.applied = applied;
+      return recovery.update(sample, 400, automatic);
+    };
+    assert(recovery.update(sample, 400, false) == 50);
+    assert(update(1000, 2000, 610, 50) == 50);
+    assert(update(1000, 2000, 610, 50) == 50);  // same physical receipts
+    assert(update(2000, 3000, 610, 50) == 50);  // only one ODU advanced
+    assert(update(4000, 5000, 610, 50) == 0);
+    assert(update(6000, 6000, 399, 50) == 50);
+    assert(update(7000, 7000, 499, 50) == 50);
+    assert(update(8000, 8000, 500, 50) == 50);
+    assert(update(9000, 9000, 650, 50) == 50);           // unstable
+    assert(update(10000, 10000, 650, 50, false) == 50);  // manual cannot release
+    sample.invalid = true;
+    assert(update(11000, 11000, 650, 50) == 50);
+    sample = {};
+    recovery = {};
+    sample.route = 4;
+    sample.pumps = pumps;
+    assert(recovery.update(sample, 400) == 50);
+    assert(recovery.update(sample, 400) == 50);  // persistent measurement gap
+    sample.pumps = 0;                            // link or relay status unknown
+    assert(recovery.update(sample, 400, true) == 50);
+    sample.pumps = pumps;
+    sample.invalid = true;
+    recovery = {};
+    assert(recovery.update(sample, 400, true) == 50);
+  }
 }
 
 void test_pump_write_rechecks_owner_and_per_pump_intent() {
@@ -353,17 +344,14 @@ void test_pump_write_rechecks_owner_and_per_pump_intent() {
   assert(!intent.allows(pump_owner(98, false, false), 2, 2015, 440));
 }
 
-void test_pump_maximum_dispatch_scope_excludes_preflow_manual_and_frost() {
-  assert(!allow_maximum_pump_write(50, 1, true, true, false));          // Actual postflow.
-  assert(!allow_maximum_pump_write(50, 1, true, false, false));         // Also no postflow replay in manual mode.
-  assert(!allow_maximum_pump_write(50, 2, false, false, false, true));  // Manual PWM still in real takeover.
-  assert(allow_maximum_pump_write(440, 2, false, false, false, true));
-  assert(!allow_maximum_pump_write(50, 2, false, true, true));  // Pending handoff into AUTO.
-  assert(allow_maximum_pump_write(440, 1, true, true, true));
-  assert(allow_maximum_pump_write(50, 1, false, true, false));  // Ordinary preflow.
-  assert(allow_maximum_pump_write(50, 2, false, false, true));  // Manual owner outside postflow.
-  assert(allow_maximum_pump_write(50, 98, true, true, true));   // Independent frost circulation.
-  assert(allow_maximum_pump_write(50, 100, true, true, true));  // Independent commissioning.
+void test_pump_maximum_dispatch_only_restricts_boot_handoff() {
+  assert(allow_maximum_pump_write(50, 1, true, false));          // Ordinary postflow retains full recovery.
+  assert(!allow_maximum_pump_write(50, 2, false, false, true));  // Provisional boot hold also excludes manual.
+  assert(allow_maximum_pump_write(440, 2, false, false, true));
+  assert(!allow_maximum_pump_write(50, 2, true, true));   // Avoid a replay after seeding the PI.
+  assert(allow_maximum_pump_write(50, 2, false, true));   // Manual ownership outside overname.
+  assert(allow_maximum_pump_write(50, 98, true, true));   // Independent frost circulation.
+  assert(allow_maximum_pump_write(50, 100, true, true));  // Independent commissioning.
 }
 
 void test_handoff_does_not_replay_maximum_during_pi_startup_hold() {
@@ -410,10 +398,9 @@ int main() {
   test_normal_cooling_and_manual_flow_setpoint_selection();
   test_flow_mismatch_hold_hysteresis_and_pump_gate();
   test_flow_mismatch_hold_is_rollover_safe();
-  test_postflow_uses_last_good_without_forcing_maximum();
+  test_postflow_recovery();
   test_handoff_does_not_replay_maximum_during_pi_startup_hold();
-  test_postflow_keeps_the_faster_peer_when_readbacks_disagree();
-  test_pump_maximum_dispatch_scope_excludes_preflow_manual_and_frost();
+  test_pump_maximum_dispatch_only_restricts_boot_handoff();
   test_pump_write_rechecks_owner_and_per_pump_intent();
   test_execution_mode_labels_are_stable();
   return 0;

@@ -50,7 +50,7 @@ void stale_maximum_pump_write_is_rechecked_without_blocking_a_stop() {
   static bool provisional = false;
   oq_command_runtime::pump_command_allowed = [](uint8_t, uint16_t address, int pwm) {
     if (address != 2015) return true;
-    return oq_flow_control::allow_maximum_pump_write(pwm, oq_control_mode_code, true, false, false, provisional);
+    return oq_flow_control::allow_maximum_pump_write(pwm, oq_control_mode_code, false, false, provisional);
   };
   oq_control_mode_code = 2;
   for (const bool hp1 : {true, false}) {
@@ -59,8 +59,8 @@ void stale_maximum_pump_write_is_rechecked_without_blocking_a_stop() {
 #endif
     assert(oq_command_runtime::guarded_write(hp1, 2015, 50));  // queued before postflow
     oq_control_mode_code = 1;
-    assert(!queued(hp1, 2015, 50));
-    assert(!oq_command_runtime::guarded_write(hp1, 2015, 50));
+    assert(queued(hp1, 2015, 50));  // Ordinary postflow keeps the stock recovery policy.
+    assert(oq_command_runtime::guarded_write(hp1, 2015, 50));
     assert(queued(hp1, 2015, 440));
     assert(queued(hp1, 2010, 0));
     assert(queued(hp1, 1999, 0) && queued(hp1, 3999, 0));
@@ -162,6 +162,40 @@ void cancelled_boot_blocks_positive_writes_before_incident_refresh() {
         oq_incident_manager.inhibited[slot] = false;
         assert(dispatch(3999, 2) && dispatch(1999, 17));
       }
+    }
+  }
+}
+
+void protection_during_provisional_handoff_keeps_odu_ownership_at_dispatch() {
+  using oq_boot_resume::Demand;
+  using oq_boot_resume::Trigger;
+  for (const bool first : {true, false}) {
+    if (!OQ_TOPOLOGY_DUO && !first) continue;
+    const unsigned slot = first ? 0U : 1U;
+    for (const bool oil : {false, true}) {
+      prepare_running_boot(first, Trigger::CONTROLLER_DIP);
+      oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
+        return oq_boot_resume_runtime::Sources{true, true, true, 1000, true, oq_boot_resume::Input::READY, true, false};
+      };
+      auto& raw = first ? oq_sources::hp1 : oq_sources::hp2;
+      auto& boot = oq_incident_manager.boot[slot];
+      assert(oq_boot_resume_runtime::update(first, true, true, Demand::HEAT) == 17);
+      oq_incident_manager.set_boot_regular_level(slot + 1U, 17);
+      assert(queued(first, 1999, 17));
+      if (oil) {
+        raw.status_2119.observe(8, test_now_ms, true);
+      } else {
+        assert(!boot.observe(2099, 4, test_now_ms));
+        raw.working_mode.observe(4, test_now_ms, true);
+      }
+      assert(!queued(first, 1999, 17) && !queued(first, 3999, 0));
+      assert(!oq_command_runtime::guarded_write(first, 3999, 2));
+      assert(boot.provisional() && !boot.stop_required(test_now_ms));
+      assert(!boot.confirm_regular(test_now_ms));
+      if (OQ_TOPOLOGY_DUO) assert(queued(!first, 1999, 17));
+      oq_water_temp_hard_trip_active = true;
+      assert(queued(first, 3999, 0) && queued(first, 1999, 0));
+      assert(!queued(first, 1999, 17) && boot.stop_required(test_now_ms));
     }
   }
 }
@@ -613,6 +647,7 @@ int main() {
   stale_nonmaximum_pump_frame_cannot_cross_circulation_ownership();
   force_stop_cancels_boot_and_blocks_positive_queue_retries();
   cancelled_boot_blocks_positive_writes_before_incident_refresh();
+  protection_during_provisional_handoff_keeps_odu_ownership_at_dispatch();
   boot_adoption_requires_live_safety_and_comfort();
   ota_hold_blocks_writes_but_keeps_reads_and_releases_for_safety();
   shared_pump_hold_expires_and_releases_on_permission_loss();
