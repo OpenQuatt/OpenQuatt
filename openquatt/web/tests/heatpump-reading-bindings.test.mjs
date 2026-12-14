@@ -53,39 +53,9 @@ test("schematic readings and live patches agree without replacing the board", ()
   }
 });
 
-test("V1 Duo shows the same controller flow on both cards regardless of which unit runs", () => {
-  const previousEntities = state.entities;
-  const previousTopology = state.lastKnownInstallationTopology;
-  try {
-    state.entities = {
-      installationTopology: { state: "duo" },
-      hpGeneration: { state: "V1" },
-      flowSelected: { value: 446, uom: "L/h" },
-      hp1Flow: { value: 0 },
-      hp2Flow: { value: 0 },
-      hp1Freq: { value: 0 },
-      hp2Freq: { value: 30 },
-    };
-    const models = () => HP_PANEL_CONFIGS.map(({ title, keys, accent }) => getHeatPumpRuntimeModel(title, keys, accent).schematic);
-    assert.deepEqual(models().map(model => model.flowText), ["446 L/h", "446 L/h"]);
-    assert.ok(models().every(model => model.waterFlowActive));
-    for (const model of models()) assert.match(renderHeatPumpSchematic(model), /aria-label="Flow 446 L\/h"/);
-    delete state.entities.flowSelected;
-    state.entities.controllerFlow = { value: 410, uom: "L/h" };
-    assert.deepEqual(models().map(model => model.flowText), ["410 L/h", "410 L/h"]);
-    state.entities.controllerFlow.value = 0;
-    assert.deepEqual(models().map(model => model.flowText), ["0 L/h", "0 L/h"]);
-    state.entities.controllerFlow.value = "";
-    assert.deepEqual(models().map(model => model.flowText), ["—", "—"]);
-  } finally {
-    state.entities = previousEntities;
-    state.lastKnownInstallationTopology = previousTopology;
-  }
-});
-
-test("a mixed V1 Duo preserves each unit's own flow, including a real measured zero", () => {
-  assert.ok(FAST_OVERVIEW_KEYS.includes("hp1Generation"));
-  assert.ok(FAST_OVERVIEW_KEYS.includes("hp2Generation"));
+test("schematics use firmware presentation flow, not raw or selected sources", () => {
+  assert.ok(FAST_OVERVIEW_KEYS.includes("hp1DisplayFlow"));
+  assert.ok(FAST_OVERVIEW_KEYS.includes("hp2DisplayFlow"));
   const previousEntities = state.entities;
   const previousTopology = state.lastKnownInstallationTopology;
   try {
@@ -93,37 +63,41 @@ test("a mixed V1 Duo preserves each unit's own flow, including a real measured z
       installationTopology: { state: "duo" },
       hpGeneration: { state: "V1" },
       hp1Generation: { state: "V1" },
-      hp2Generation: { state: "V1.5" },
+      hp2Generation: { state: "V1" },
       flowSelected: { value: 446, uom: "L/h" },
+      controllerFlow: { value: 410, uom: "L/h" },
       hp1Flow: { value: 0 },
-      hp2Flow: { value: 0, uom: "L/h" },
+      hp2Flow: { value: 0 },
+      hp1DisplayFlow: { value: 446 },
+      hp2DisplayFlow: { value: 446 },
+      hp1Freq: { value: 0 },
+      hp2Freq: { value: 30 },
     };
-    const readings = () => HP_PANEL_CONFIGS.map(({ title, keys, accent }) =>
-      getHeatPumpRuntimeModel(title, keys, accent).schematic.flowText);
-    assert.deepEqual(readings(), ["446 L/h", "0 L/h"]);
-    state.entities.hp2Flow.value = 620;
-    assert.deepEqual(readings(), ["446 L/h", "620 L/h"]);
-    for (const generation of ["V1.5", "V2"]) {
-      state.entities.hp2Generation.state = generation;
-      for (const missing of ["unavailable", NaN]) {
-        state.entities.hp2Flow.value = missing;
-        assert.deepEqual(readings(), ["446 L/h", "—"]);
-        const { title, keys, accent } = HP_PANEL_CONFIGS[1];
-        assert.equal(getHeatPumpRuntimeModel(title, keys, accent).schematic.waterFlowActive, false);
-      }
+    const models = () => HP_PANEL_CONFIGS.map(({ title, keys, accent }) => getHeatPumpRuntimeModel(title, keys, accent).schematic);
+    assert.deepEqual(models().map(model => model.flowText), ["446 L/h", "446 L/h"]);
+    assert.ok(models().every(model => model.waterFlowActive));
+    for (const model of models()) assert.match(renderHeatPumpSchematic(model), /aria-label="Flow 446 L\\/h"/);
+
+    // In a mixed Duo the firmware publishes the individual ODU flow, including zero.
+    state.entities.hp2Generation.state = "V1.5";
+    state.entities.hp2DisplayFlow.value = 620;
+    assert.deepEqual(models().map(model => model.flowText), ["446 L/h", "620 L/h"]);
+    state.entities.hp2DisplayFlow.value = 0;
+    assert.deepEqual(models().map(model => model.flowText), ["446 L/h", "0 L/h"]);
+    assert.equal(models()[1].waterFlowActive, false);
+
+    // Missing or invalid firmware values are not replaced with the raw or shared flow.
+    for (const missing of ["unavailable", NaN, -1, Infinity, null]) {
+      state.entities.hp2DisplayFlow.value = missing;
+      assert.deepEqual(models().map(model => model.flowText), ["446 L/h", "—"]);
+      assert.equal(models()[1].waterFlowActive, false);
     }
-    state.entities.hp2Flow.value = 620;
-    delete state.entities.hp2Generation;
-    assert.deepEqual(readings(), ["446 L/h", "620 L/h"]);
-    state.entities.hp2Flow.value = "unavailable";
-    assert.deepEqual(readings(), ["446 L/h", "446 L/h"]);
-    state.entities.hpGeneration.state = "V1.5";
-    state.entities.hp1Flow.value = 440;
-    state.entities.hp2Flow.value = 0;
-    assert.deepEqual(readings(), ["440 L/h", "0 L/h"]);
-    state.entities.hpGeneration.state = "V1";
+    delete state.entities.hp2DisplayFlow;
+    assert.equal(models()[1].flowText, "—");
     state.entities.installationTopology.state = "single";
-    assert.equal(readings()[0], "446 L/h");
+    assert.equal(models()[0].flowText, "446 L/h");
+    delete state.entities.hp1DisplayFlow;
+    assert.equal(models()[0].flowText, "—");
   } finally {
     state.entities = previousEntities;
     state.lastKnownInstallationTopology = previousTopology;

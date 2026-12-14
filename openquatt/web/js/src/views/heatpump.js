@@ -391,24 +391,9 @@ import { renderStatCard } from "./stat-card.js";
   }
 
   export function getHeatPumpFlowReading(flowKey) {
-    const v1 = getEntityValue("hpGeneration") === "V1";
-    const sharedDuo = v1 && getInstallationTopology() === "duo";
-    const generation = sharedDuo ? getEntityValue(flowKey.slice(0, 3) + "Generation") : "";
-    const useShared = sharedDuo && generation !== "V1.5" && generation !== "V2";
-    const shared = ["flowSelected", "controllerFlow", "flowLocal"];
-    const flowKeys = useShared ? [flowKey, ...shared]
-      : v1 && !sharedDuo && flowKey === "hp1Flow" ? [...shared, flowKey] : [flowKey];
-
-    for (const key of flowKeys) {
-      const value = parseLooseNumber(getEntityValue(key));
-      if (!Number.isFinite(value) || value < 0) continue;
-      // V1 has no ODU flow meter. In an undetected unit, a zero alone
-      // does not prove a meter exists. Never substitute for a known meter.
-      if (useShared && key === flowKey && (generation === "V1" || value === 0)) continue;
-      return { value, text: formatNumericState(value, 0, getEntityDisplayUnit(key, "L/h")) };
-    }
-
-    return { value: NaN, text: sharedDuo ? "—" : getEntityStateText(flowKeys.find(hasEntity) || flowKey) };
+    const value = parseLooseNumber(getEntityValue(flowKey));
+    if (!Number.isFinite(value) || value < 0) return { value: NaN, text: "—" };
+    return { value, text: formatNumericState(value, 0, "L/h") };
   }
 
   export function buildHeatPumpSchematicModel(title, keys, accent, mode, defrostActive, failures, running) {

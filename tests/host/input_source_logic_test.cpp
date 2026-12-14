@@ -355,6 +355,38 @@ void test_ha_live_millis_rollover() {
   assert(!ha_live_valid(valid, value, ingress, 600000 + 60000, 600));
 }
 
+void test_heat_pump_display_flow() {
+  using Generation = DisplayFlowGeneration;
+  // V1 Single: selected, controller, local, then original ODU fallback.
+  assert(heat_pump_display_flow(true, false, Generation::V1, 0, 450, 410, 400) == 450);
+  assert(heat_pump_display_flow(true, false, Generation::V1, 500, 0, 410, 400) == 0);
+  assert(heat_pump_display_flow(true, false, Generation::V1, 0, NAN, 410, 400) == 410);
+  assert(heat_pump_display_flow(true, false, Generation::V1, 0, NAN, NAN, 400) == 400);
+  assert(heat_pump_display_flow(true, false, Generation::V1, 250, NAN, NAN, NAN) == 250);
+  assert(isnan(heat_pump_display_flow(true, false, Generation::V1, NAN, NAN, NAN, NAN)));
+
+  // Both V1 Duo cards use the shared flow, including a real stopped flow.
+  assert(heat_pump_display_flow(true, true, Generation::V1, 0, 446, 410, 400) == 446);
+  assert(heat_pump_display_flow(true, true, Generation::V1, 620, 446, 410, 400) == 446);
+  assert(heat_pump_display_flow(true, true, Generation::V1, 0, NAN, 410, 400) == 410);
+  assert(heat_pump_display_flow(true, true, Generation::V1, 0, NAN, 0, 400) == 0);
+  assert(isnan(heat_pump_display_flow(true, true, Generation::V1, 0, NAN, NAN, NAN)));
+
+  // Mixed Duo: keep a confirmed meter's own reading and missing state.
+  assert(heat_pump_display_flow(true, true, Generation::WITH_ODU_METER, 620, 446, 410, 400) == 620);
+  assert(heat_pump_display_flow(true, true, Generation::WITH_ODU_METER, 0, 446, 410, 400) == 0);
+  assert(isnan(heat_pump_display_flow(true, true, Generation::WITH_ODU_METER, NAN, 446, 410, 400)));
+  assert(heat_pump_display_flow(true, true, Generation::UNKNOWN, 620, 446, 410, 400) == 620);
+  assert(heat_pump_display_flow(true, true, Generation::UNKNOWN, 0, 446, 410, 400) == 446);
+  assert(heat_pump_display_flow(true, true, Generation::UNKNOWN, NAN, 446, 410, 400) == 446);
+
+  // Other installations never substitute shared flow for the ODU measurement.
+  assert(heat_pump_display_flow(false, false, Generation::WITH_ODU_METER, 440, 446, 410, 400) == 440);
+  assert(heat_pump_display_flow(false, true, Generation::WITH_ODU_METER, 0, 446, 410, 400) == 0);
+  assert(isnan(heat_pump_display_flow(false, true, Generation::WITH_ODU_METER, -1, 446, 410, 400)));
+  assert(heat_pump_display_flow(true, true, Generation::V1, 0, -1, INFINITY, 400) == 400);
+}
+
 int main() {
   test_freshness_accepts_timestamp_zero_and_rollover();
   test_hold_is_bound_to_selected_source();
@@ -363,6 +395,7 @@ int main() {
   test_outside_lowest_valid_selection();
   test_enable_source_selection();
   test_flow_source_routes();
+  test_heat_pump_display_flow();
   test_observed_duo_flow_aggregate_operation();
   test_ha_live_constant_value_survives_on_heartbeat();
   test_ha_live_goes_stale_without_heartbeat_and_recovers();

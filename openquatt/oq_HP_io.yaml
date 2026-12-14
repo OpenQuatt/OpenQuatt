@@ -1431,6 +1431,34 @@ sensor:
         - lambda: |-
             id(${hp_id}_outside_temp_activity_ms) = millis();
 
+  # Shared presentation for the technical schematic and cloud status.
+  # Keep the raw Modbus flow available separately for control and diagnostics.
+  - platform: template
+    id: ${hp_id}_display_flow
+    name: "${prefix}Display flow"
+    internal: true
+    unit_of_measurement: "L/h"
+    accuracy_decimals: 2
+    update_interval: 1s
+    lambda: |-
+      using Generation = oq_input_source::DisplayFlowGeneration;
+      const auto number = [](sensor::Sensor *source) { return source->has_state() ? source->state : NAN; };
+      const bool v1 = id(hp_generation).has_state() && id(hp_generation).current_option() == "V1";
+      const auto &detected = id(${hp_id}_generation).state;
+      Generation generation = Generation::UNKNOWN;
+      if (id(${hp_id}_generation).has_state()) {
+        if (detected == "V1") generation = Generation::V1;
+        else if (detected == "V1.5" || detected == "V2") generation = Generation::WITH_ODU_METER;
+      }
+      #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+      const float controller_flow = number(id(flow_rate_controller));
+      #else
+      const float controller_flow = NAN;
+      #endif
+      return oq_input_source::heat_pump_display_flow(
+          v1, OQ_TOPOLOGY_DUO, generation, number(id(${hp_id}_flow)),
+          number(id(flow_rate_selected)), controller_flow, number(id(flow_rate_hp_avg)));
+
   - platform: template
     id: ${hp_id}_runtime_hours
     name: "${prefix}Runtime Hours"

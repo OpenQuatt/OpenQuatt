@@ -108,6 +108,7 @@
     ["sensor", "HP2 - Runtime Hours", { value: 2761, uom: "h" }],
     ["sensor", "HP2 - Fan speed", { value: 0, uom: "rpm" }],
     ["sensor", "HP2 - Flow", { value: 0, uom: "L/h" }],
+    ["sensor", "HP2 - Display flow", { value: 0, uom: "L/h" }],
     ["sensor", "HP2 - Evaporator coil temperature", { value: 0, uom: "\u00B0C" }],
     ["sensor", "HP2 - Inner coil temperature", { value: 0, uom: "\u00B0C" }],
     ["sensor", "HP2 - Outside temperature", { value: 0, uom: "\u00B0C" }],

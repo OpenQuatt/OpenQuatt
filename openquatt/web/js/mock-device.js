@@ -390,6 +390,28 @@
   }
 
   function getEntity(domain, name) {
+    // Preview only: model the internal firmware presentation sensor on read.
+    const display = domain === "sensor" && /^HP([12]) - Display flow$/.exec(name);
+    if (display) {
+      const hp = Number(display[1]);
+      if (hp === 2 && state.installation === "single") return undefined;
+      const valueOf = (sensorName) => {
+        const value = entities.get(entityKey("sensor", sensorName))?.value;
+        return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+      };
+      const raw = valueOf(`HP${hp} - Flow`);
+      const v1 = entities.get(entityKey("select", "Quatt Hybrid version"))?.value === "V1";
+      const duo = state.installation === "duo";
+      const generation = entities.get(entityKey("text_sensor", `HP${hp} - ODU generation`))?.value;
+      let value = raw;
+      if (v1 && (!duo || !["V1.5", "V2"].includes(generation))) {
+        if (!duo || generation === "V1" || !(raw > 0)) {
+          value = valueOf("Flow average (Selected)") ?? valueOf("Controller Flow")
+            ?? valueOf("Flow average (local)") ?? (duo ? null : raw);
+        }
+      }
+      return { domain, name, value, state: "", uom: "L/h" };
+    }
     return entities.get(entityKey(domain, name));
   }
 
