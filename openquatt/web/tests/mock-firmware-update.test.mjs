@@ -29,6 +29,15 @@ test("preview firmware checks publish numeric revisions, including unchanged man
   }
   await window.fetch("/select/Firmware%20Update%20Target/set?option=alternate%20topology", { method: "POST" });
   assert.equal((await read()).manifest_revision, 3);
+  for (const preference of ["Ethernet", "WiFi", "Automatic"]) {
+    await window.fetch(`/select/Preferred%20Connection/set?option=${preference}`, { method: "POST" });
+    const body = new URLSearchParams({ detail: "all", entities: "target\tselect\tFirmware Update Target\npreference\tselect\tPreferred Connection" });
+    const response = await window.fetch("/openquatt/entities", { method: "POST", body: body.toString() });
+    const { target, preference: saved } = (await response.json()).entities;
+    assert.equal(saved.value, preference);
+    assert.equal(target.value, "alternate topology");
+    assert.equal((await read()).manifest_revision, 3);
+  }
   await window.fetch("/select/Firmware%20Update%20Target/set?option=current%20build", { method: "POST" });
   assert.equal((await read()).manifest_revision, 4);
   await window.fetch("/select/Firmware%20Update%20Channel/set?option=main", { method: "POST" });

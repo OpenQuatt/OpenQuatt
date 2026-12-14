@@ -30,7 +30,7 @@ export function confirmQuickStartSetup(selection) {
   if (state.updateInstallBusy || getFirmwareProgressModel()) return;
   const model = getQuickStartSetupModel();
   const confirmed = selection && selection === model.confirmation;
-  if (confirmed) state.quickStartSetupDraft = model.selectedKey;
+  if (confirmed) state.quickStartSetupDraft = model.targetTopology;
   state.quickStartSetupConfirmation = confirmed ? selection : "";
   if (confirmed && !model.canInstall) void refreshQuickStartStepHydration("setup");
 }
@@ -145,8 +145,8 @@ const quickStartActionHandlers = {
   "select-quickstart-setup": (button) => {
     if (state.updateInstallBusy || getFirmwareProgressModel()) return;
     const target = button.dataset.setupTarget || "";
-    const [targetTopology, targetConnection] = target.split(":");
-    const preserveCompletedInstall = hasCompletedQuickStartSetupInstallFor(targetTopology, targetConnection);
+    if (target !== "single" && target !== "duo") return;
+    const preserveCompletedInstall = hasCompletedQuickStartSetupInstallFor(target);
     if (!preserveCompletedInstall) {
       clearQuickStartSetupInstall();
     }

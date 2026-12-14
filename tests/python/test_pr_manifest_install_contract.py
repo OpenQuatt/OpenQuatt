@@ -37,11 +37,6 @@ class PrManifestInstallContractTest(unittest.TestCase):
             'options: ["current build", "alternate topology"]',
             COMMON_PACKAGE,
         )
-        self.assertNotIn('"alternate connection"', COMMON_PACKAGE)
-        self.assertNotIn('"alternate topology and connection"', COMMON_PACKAGE)
-        self.assertNotIn("alternate_connection", COMMON_PACKAGE)
-        self.assertNotIn("alternate_build_", COMMON_PACKAGE)
-        self.assertNotIn("oq_artifact_connection_suffix", COMMON_PACKAGE)
 
     def test_manifest_install_rejects_stale_checks_with_exact_url(self) -> None:
         install_script = _script_block("oq_install_firmware_test_manifest_deferred")
@@ -108,16 +103,6 @@ class PrManifestInstallContractTest(unittest.TestCase):
             "PR test install blocked before OTA start; runtime polling resumed.",
             COMMON_PACKAGE,
         )
-
-    def test_webapp_uniform_selection_uses_preferred_connection(self) -> None:
-        context = (ROOT / "openquatt/web/js/src/features/device-context.js").read_text()
-        self.assertIn('if (hasEntity("preferredConnection")) return "unified"', context)
-        self.assertIn('options.includes("alternate topology")', context)
-        test_target = WEB_UPDATE.split("function getFirmwareTestTargetModel()", 1)[1].split("export function", 1)[0]
-        self.assertIn("getFirmwareNetworkMode()", test_target)
-        self.assertIn('hardware === "heatpump_controller_q"', test_target)
-        self.assertIn("hasFirmwareTestManifestCapability", WEB_UPDATE)
-        self.assertIn("hasFirmwareTestLegacyCapability", WEB_UPDATE)
 
     def test_webapp_keeps_legacy_fallback(self) -> None:
         self.assertIn("useLegacy", WEB_ACTIONS)

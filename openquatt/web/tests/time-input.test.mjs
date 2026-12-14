@@ -72,10 +72,8 @@ beforeEach(() => {
 
 test("Quick Start legt de actieve setup vast bij bevestigen", () => {
   state.entities = {
-    connectionText: { state: "wifi", value: "wifi" },
     installationTopology: { state: "duo", value: "duo" },
     hardwareProfileText: { state: "heatpump_controller_q" },
-    preferredConnection: { state: "Automatic" },
     firmwareUpdateChannel: { option: ["main"] },
     firmwareUpdateTarget: { option: ["current build", "alternate topology"] },
     installFirmwareUpdateTarget: {},
@@ -83,12 +81,12 @@ test("Quick Start legt de actieve setup vast bij bevestigen", () => {
   state.quickStartSetupDraft = "";
   state.quickStartSetupConfirmation = "";
 
-  handleInput({ target: { checked: true, dataset: { oqQuickstartSetupConfirm: "unified:duo:wifi:duo:wifi:false" } } });
+  handleInput({ target: { checked: true, dataset: { oqQuickstartSetupConfirm: "duo:current build:check" } } });
 
-  assert.equal(state.quickStartSetupDraft, "duo:wifi");
+  assert.equal(state.quickStartSetupDraft, "duo");
   assert.ok(state.quickStartSetupConfirmation);
   state.entities.installationTopology = { state: "single", value: "single" };
-  assert.equal(state.quickStartSetupDraft, "duo:wifi");
+  assert.equal(state.quickStartSetupDraft, "duo");
 });
 
 test("partial hours/minutes survive background settings patches without posting", async () => {

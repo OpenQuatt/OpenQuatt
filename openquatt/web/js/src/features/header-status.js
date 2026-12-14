@@ -49,7 +49,6 @@ import { render } from "../core/render-scheduler.js";
       state.quickStartModalOpen && state.complete === false && state.currentStep === "setup"
         ? getRenderSignature([...FIRMWARE_ENTITY_KEYS, "installFirmwareUpdateTarget"].map((key) => state.entities[key])) : "",
       state.firmwareAdvancedOpen ? "firmware-advanced-open" : "firmware-advanced-closed",
-      state.firmwareConnectionSwitchOpen ? "connection-open" : "connection-closed",
       state.firmwareTopologySwitchOpen ? "topology-open" : "topology-closed",
       state.updateManualUploadOpen ? "upload-open" : "upload-closed",
       state.updateTestFirmwareOpen ? "test-open" : "test-closed",

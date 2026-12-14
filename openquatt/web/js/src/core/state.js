@@ -23,10 +23,8 @@ export function getStoredQuickStartSetupInstall() {
   try {
     const value = JSON.parse(installSnapshot || "null");
     const targetTopology = String(value?.targetTopology || "");
-    const targetConnection = String(value?.targetConnection || "");
     const targetChannel = String(value?.targetChannel || "");
     const sourceTopology = String(value?.sourceTopology || "");
-    const sourceConnection = String(value?.sourceConnection || "");
     const sourceChannel = String(value?.sourceChannel || "");
     const sourceVersion = String(value?.sourceVersion || "");
     const status = String(value?.status || "");
@@ -35,35 +33,31 @@ export function getStoredQuickStartSetupInstall() {
       : targetChannel === "main";
     if (!QUICK_START_SETUP_INSTALL_STATUSES.has(status)
       || !["single", "duo"].includes(targetTopology)
-      || !["wifi", "eth"].includes(targetConnection)
       || !targetChannelValid) {
       return null;
     }
     const sourceValid = ["single", "duo"].includes(sourceTopology)
-      && ["wifi", "eth"].includes(sourceConnection)
       && ["main", "dev"].includes(sourceChannel)
       && Boolean(sourceVersion);
     return {
       status,
       targetTopology,
-      targetConnection,
       targetChannel,
       targetVersion: String(value?.targetVersion || ""),
       startedAt: Number.isFinite(Number(value?.startedAt)) ? Number(value.startedAt) : 0,
-      ...(sourceValid ? { sourceTopology, sourceConnection, sourceChannel, sourceVersion } : {}),
+      ...(sourceValid ? { sourceTopology, sourceChannel, sourceVersion } : {}),
     };
   } catch (_error) {
     return null;
   }
 }
 
-export function hasCompletedQuickStartSetupInstallFor(targetTopology, targetConnection) {
+export function hasCompletedQuickStartSetupInstallFor(targetTopology) {
   const record = getStoredQuickStartSetupInstall();
   return Boolean(record)
     && (record.status === "complete" || record.status === "skipped")
     && (record.status === "skipped" || record.targetChannel === "main")
-    && record.targetTopology === String(targetTopology || "")
-    && record.targetConnection === String(targetConnection || "");
+    && record.targetTopology === targetTopology;
 }
 
 export function storeQuickStartSetupInstall(record) {
@@ -178,14 +172,13 @@ export function restoreStoredQuickStartSetupInstall() {
     return record;
   }
   state.updateInstallMode = "quickstart-setup";
-  state.updateInstallTargetConnection = record.targetConnection;
   state.updateInstallTargetTopology = record.targetTopology;
   state.updateInstallTargetVersion = record.targetVersion;
   state.updateInstallSuccessfulPhaseObserved = record.status === "successful-phase";
   state.updateInstallResumedAfterReload = true;
   state.updateInstallPhaseHint = record.status === "successful-phase" ? "rebooting" : "starting";
   state.updateInstallProgressHint = record.status === "successful-phase" ? 100 : 0;
-  state.quickStartSetupDraft = `${record.targetTopology}:${record.targetConnection}`;
+  state.quickStartSetupDraft = record.targetTopology;
   return record;
 }
 

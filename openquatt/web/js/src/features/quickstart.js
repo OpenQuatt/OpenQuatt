@@ -32,18 +32,13 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
     const firmwareCurrent = model.firmwareCurrent;
     const canKeepCurrentSoftware = model.available
       && model.currentTopology === model.targetTopology
-      && model.currentConnection === model.targetConnection
       && !firmwareCurrent;
-    const unifiedNetworkBuild = model.networkMode === "unified";
     const options = [
-        ["single:wifi", "Single · Wi-Fi", t("quickStart.setupOptSingleWifiCopy")],
-        ["single:eth", "Single · Ethernet", t("quickStart.setupOptSingleEthCopy")],
-        ["duo:wifi", "Duo · Wi-Fi", t("quickStart.setupOptDuoWifiCopy")],
-        ["duo:eth", "Duo · Ethernet", t("quickStart.setupOptDuoEthCopy")],
-      ].filter(([key]) => model.networkMode === "legacy" || key.endsWith(`:${model.currentConnection}`));
+      ["single", "Single", t("quickStart.setupOptSingleCopy")],
+      ["duo", "Duo", t("quickStart.setupOptDuoCopy")],
+    ];
     const requirements = [
       model.targetTopology === "duo" ? t("quickStart.setupReqDuo") : t("quickStart.setupReqSingle"),
-      model.targetConnection === "eth" ? t("quickStart.setupReqEth") : t("quickStart.setupReqWifi"),
       firmwareCurrent
         ? t("quickStart.setupReqCurrent")
         : t("quickStart.setupReqOta"),
@@ -53,13 +48,11 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
       <section class="oq-helper-panel">
         <p class="oq-helper-label">${escapeHtml(getQuickStepKicker("setup"))}</p>
         <h2 class="oq-helper-section-title">${escapeHtml(getQuickStepTitleById("setup"))}</h2>
-        <p class="oq-helper-section-copy">${escapeHtml(unifiedNetworkBuild
-          ? t("quickStart.setupUnifiedCopy")
-          : t("quickStart.setupQEditionCopy"))}</p>
+        <p class="oq-helper-section-copy">${escapeHtml(t("quickStart.setupQEditionCopy"))}</p>
         <div class="oq-helper-fields">
           ${options.map(([key, title, copy]) => {
-            const selected = model.selectedKey === key;
-            const current = model.currentKey === key;
+            const selected = model.targetTopology === key;
+            const current = model.currentTopology === key;
             return `
               <button
                 class="oq-helper-field oq-helper-field--step${selected ? " is-current" : ""}"

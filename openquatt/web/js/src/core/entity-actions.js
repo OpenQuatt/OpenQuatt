@@ -269,12 +269,6 @@ function updateFrequencyRangeControl(input) {
       return;
     }
 
-    if (event.target.dataset.oqFirmwareConnectionConfirm) {
-      updateFirmwareState({ firmwareConnectionSwitchConfirmed: Boolean(event.target.checked) });
-      render();
-      return;
-    }
-
     if (event.target.dataset.oqFirmwareTopologyConfirm) {
       updateFirmwareState({ firmwareTopologySwitchConfirmed: Boolean(event.target.checked) });
       render();
@@ -719,11 +713,9 @@ function updateFrequencyRangeControl(input) {
           updateFirmwareState({
             updateModalOpen: false,
             firmwareAdvancedOpen: false,
-            firmwareConnectionSwitchOpen: false,
             firmwareTopologySwitchOpen: false,
             updateManualUploadOpen: false,
             updateTestFirmwareOpen: false,
-            firmwareConnectionSwitchConfirmed: false,
             firmwareTopologySwitchConfirmed: false,
             firmwareDowngradeConfirmedVersion: "",
           });

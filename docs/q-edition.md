@@ -207,7 +207,7 @@ Open in de web-app **Instellingen → Systeem** en kies bij **Updates** voor **O
 - Gebruik voor alleen een andere Wi-Fi-netwerknaam of een ander wachtwoord opnieuw **Configureer Wi-Fi via USB** of het OpenQuatt access point.
 
 > [!IMPORTANT]
-> De huidige Q-firmware bevat Wi-Fi en Ethernet. Een verbindingswissel verandert de netwerkvoorkeur; een wissel tussen Single en Duo vereist andere firmware. Sluit de Ethernetkabel vóór de wissel aan. Bij oudere firmware kan ook een verbindingswissel nog een firmware-update vereisen.
+> Wi-Fi en Ethernet gebruiken dezelfde Q-firmware. Kies je netwerkvoorkeur bij **Connectiviteit**. Sluit de Ethernetkabel aan voordat je Ethernet kiest. Voor een wissel tussen Single en Duo installeer je andere firmware. Gebruik je nog een oude netwerkbuild? Lees dan [hoe je overstapt](web-app/onderhoud.md#overstappen-vanaf-een-oude-netwerkbuild).
 
 ## Optioneel: toevoegen aan Home Assistant
 

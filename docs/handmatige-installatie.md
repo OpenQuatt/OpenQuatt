@@ -34,7 +34,7 @@ openquatt-heatpump-controller-q-single.firmware.factory.bin
 openquatt-heatpump-controller-q-duo.firmware.factory.bin
 ```
 
-Oudere Wi-Fi-/Ethernet-manifestnamen blijven voor OTA-compatibiliteit bestaan, maar verwijzen naar dezelfde canonieke Single- of Duo-binary. Er worden hiervoor geen aparte Q Wi-Fi- of Ethernet-releasebinaries gepubliceerd.
+Nieuwe Q-releases hebben één OTA-manifest per opstelling. Gebruikt je controller nog een afzonderlijke Wi-Fi- of Ethernet-build? Lees eerst [hoe je overstapt](web-app/onderhoud.md#overstappen-vanaf-een-oude-netwerkbuild).
 
 Waveshare- en Heatpump Listener-modules worden niet meer ondersteund; zie het [projectoverzicht](../README.md#ondersteunde-combinaties) voor de hardwaregrenzen.
 
