@@ -712,8 +712,9 @@ int main() {
   // history, eight heat-pump incidents plus the installation problems that can be current together,
   // four changes and four answers.
   {
-    policy::begin_history(history, false, midnight_utc + 22 * 3600 + 50 * 60);  // 23:50 local: a full day.
-    assert(history.power_count == 96 && history.energy_count == 24);
+    // 23:59 local on 25 October 2026, the 25-hour day: the largest day answer.
+    policy::begin_history(history, false, 1792969140);
+    assert(history.power_count == policy::kHistoryPowerMax && history.energy_count == policy::kHistoryEnergyMax);
     for (size_t index = 0; index < history.power_count; ++index) {
       history.power_el[index] = 12345.0F;
       history.power_th[index] = 23456.0F;
