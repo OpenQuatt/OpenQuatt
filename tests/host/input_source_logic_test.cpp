@@ -357,6 +357,17 @@ void test_ha_live_millis_rollover() {
 
 void test_heat_pump_display_flow() {
   using Generation = DisplayFlowGeneration;
+  // HP2 is offline but its entity still caches 620. Neither route may revive it.
+  for (const auto route : {FlowRoute::HP2, FlowRoute::AGGREGATE}) {
+    const FlowSelection cached{620, route, true};
+    const float selected = display_selected_flow(cached, 0, NAN, 0);
+    assert(heat_pump_display_flow(true, true, Generation::V1, 0, selected, 0, 0) == 0);
+    assert(isnan(heat_pump_display_flow(true, true, Generation::WITH_ODU_METER, NAN, selected, 0, 0)));
+    assert(display_selected_flow(cached, 0, 520, 520) == 520);
+  }
+  assert(display_selected_flow({0, FlowRoute::PUMPS_STOPPED, true}, 620, 620, 620) == 0);
+  assert(display_selected_flow({446, FlowRoute::CIC, true}, 0, 0, 0) == 446);
+
   // V1 Single: selected, controller, local, then original ODU fallback.
   assert(heat_pump_display_flow(true, false, Generation::V1, 0, 450, 410, 400) == 450);
   assert(heat_pump_display_flow(true, false, Generation::V1, 500, 0, 410, 400) == 0);

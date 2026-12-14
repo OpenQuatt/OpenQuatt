@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 globalThis.__OQ_PREVIEW__ = false;
-globalThis.window = { localStorage: { getItem: () => null } };
+globalThis.window = { localStorage: { getItem: () => null }, setTimeout, clearTimeout };
 const { state } = await import("../js/src/core/state.js");
-const { FAST_OVERVIEW_KEYS, HP_PANEL_CONFIGS } = await import("../js/src/core/config.js");
+const { FAST_OVERVIEW_KEYS, HP_PANEL_CONFIGS, SERVICE_STATUS_ENTITY_KEYS } = await import("../js/src/core/config.js");
+const { mergeServiceStatusPayload, refreshServiceStatusEntities } = await import("../js/src/core/entity-sync.js");
 const { getHeatPumpRuntimeModel, patchBoilerPanelRuntime, patchHeatPumpPanel, renderBoilerPanel, renderHeatPumpPanel, renderHeatPumpSchematic } = await import("../js/src/views/heatpump.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 
@@ -53,6 +54,53 @@ test("schematic readings and live patches agree without replacing the board", ()
   }
 });
 
+test("a missing or failed service snapshot never mixes in earlier flow readings", async () => {
+  const keys = ["hp1DisplayFlow", "hp2DisplayFlow"];
+  assert.ok(keys.every(key => SERVICE_STATUS_ENTITY_KEYS.has(key)));
+  const before = state.entities;
+  const oldFetch = globalThis.fetch;
+  try {
+    state.entities = {};
+    const both = { entities: { hp1DisplayFlow: { value: 446 }, hp2DisplayFlow: { value: 446 } } };
+    mergeServiceStatusPayload(both);
+    assert.deepEqual(keys.map(key => state.entities[key].value), [446, 446]);
+    mergeServiceStatusPayload({ entities: { hp1DisplayFlow: { value: 0 } } });
+    assert.equal(state.entities.hp1DisplayFlow.value, 0);
+    assert.equal(state.entities.hp2DisplayFlow, undefined);
+    mergeServiceStatusPayload(both);
+    globalThis.fetch = async () => { throw new Error("offline"); };
+    assert.equal((await refreshServiceStatusEntities(keys)).ok, false);
+    assert.ok(keys.every(key => !state.entities[key]));
+  } finally {
+    state.entities = before;
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test("late service responses and errors cannot replace a newer stopped Duo", async () => {
+  const keys = ["hp1DisplayFlow", "hp2DisplayFlow"];
+  const before = state.entities;
+  const oldFetch = globalThis.fetch;
+  const response = value => ({ ok: true, json: async () => ({ entities: Object.fromEntries(keys.map(key => [key, { value }])) }) });
+  try {
+    state.entities = {};
+    for (const failed of [false, true]) {
+      const pending = Promise.withResolvers();
+      globalThis.fetch = () => pending.promise;
+      const slow = refreshServiceStatusEntities(keys);
+      globalThis.fetch = async () => response(0);
+      assert.equal((await refreshServiceStatusEntities(keys)).ok, true);
+      if (failed) pending.reject(new Error("offline"));
+      else pending.resolve(response(446));
+      await slow;
+      assert.deepEqual(keys.map(key => state.entities[key].value), [0, 0]);
+    }
+  } finally {
+    state.entities = before;
+    globalThis.fetch = oldFetch;
+  }
+});
+
 test("schematics use firmware presentation flow, not raw or selected sources", () => {
   assert.ok(FAST_OVERVIEW_KEYS.includes("hp1DisplayFlow"));
   assert.ok(FAST_OVERVIEW_KEYS.includes("hp2DisplayFlow"));
@@ -77,6 +125,11 @@ test("schematics use firmware presentation flow, not raw or selected sources", (
     assert.deepEqual(models().map(model => model.flowText), ["446 L/h", "446 L/h"]);
     assert.ok(models().every(model => model.waterFlowActive));
     for (const model of models()) assert.ok(renderHeatPumpSchematic(model).includes('aria-label="Flow 446 L/h"'));
+    for (const value of [0, 780.5, 446]) {
+      state.entities.hp1DisplayFlow.value = state.entities.hp2DisplayFlow.value = value;
+      assert.deepEqual(models().map(model => model.flowText), Array(2).fill(Math.round(value) + " L/h"));
+      assert.ok(models().every(model => model.waterFlowActive === (value > 0)));
+    }
 
     // In a mixed Duo the firmware publishes the individual ODU flow, including zero.
     state.entities.hp2Generation.state = "V1.5";

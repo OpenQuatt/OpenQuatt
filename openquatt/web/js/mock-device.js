@@ -390,7 +390,7 @@
   }
 
   function getEntity(domain, name) {
-    // Preview only: model the internal firmware presentation sensor on read.
+    // Preview only: model the service snapshot's display flows.
     const display = domain === "sensor" && /^HP([12]) - Display flow$/.exec(name);
     if (display) {
       const hp = Number(display[1]);
@@ -410,7 +410,7 @@
             ?? valueOf("Flow average (local)") ?? (duo ? null : raw);
         }
       }
-      return { domain, name, value, state: "", uom: "L/h" };
+      return { domain, name, value: value === null ? null : Math.round(value), state: "", uom: "L/h" };
     }
     return entities.get(entityKey(domain, name));
   }
@@ -1075,6 +1075,8 @@
   const SERVICE_STATUS_ENTITY_MAP = {
     warmupStatus: ["sensor", "Controlled warmup status"],
     warmupElapsed: ["sensor", "Controlled warmup elapsed"],
+    hp1DisplayFlow: ["sensor", "HP1 - Display flow"],
+    hp2DisplayFlow: ["sensor", "HP2 - Display flow"],
     commissioningStatus: ["text_sensor", "Commissioning status"],
     cm100Active: ["binary_sensor", "CM100 active"],
     boilerPowerTestResult: ["sensor", "Boiler power test result"],

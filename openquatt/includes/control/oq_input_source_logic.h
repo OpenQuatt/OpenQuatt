@@ -357,6 +357,21 @@ inline FlowSelection select_flow(const FlowInputs& input) {
 // with its own meter must keep that reading (including a genuine zero).
 enum class DisplayFlowGeneration : uint8_t { UNKNOWN, V1, WITH_ODU_METER };
 
+// Keep the selected route, but drop stale Modbus values even when the sensor still caches them.
+inline float display_selected_flow(const FlowSelection& selected, float hp1, float hp2, float local) {
+  if (!selected.valid) return NAN;
+  switch (selected.route) {
+    case FlowRoute::HP1:
+      return hp1;
+    case FlowRoute::HP2:
+      return hp2;
+    case FlowRoute::AGGREGATE:
+      return local;
+    default:
+      return selected.value;
+  }
+}
+
 inline float heat_pump_display_flow(bool configured_v1, bool duo, DisplayFlowGeneration generation, float odu_flow,
                                     float selected_flow, float controller_flow, float local_flow) {
   const auto valid = [](float value) { return isfinite(value) && value >= 0.0f; };

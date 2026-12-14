@@ -1303,6 +1303,8 @@
     ...hpEntityKeyPairs(["Mode"]),
   ];
   export const SERVICE_STATUS_ENTITY_KEYS = new Set([
+    "hp1DisplayFlow",
+    "hp2DisplayFlow",
     "warmupStatus",
     "warmupElapsed",
     "commissioningStatus",

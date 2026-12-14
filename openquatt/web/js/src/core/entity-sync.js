@@ -1021,11 +1021,17 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     }
   }
 
-  export function mergeServiceStatusPayload(payload = {}) {
-    const entities = payload?.entities && typeof payload.entities === "object" ? payload.entities : {};
-    // Old firmware and failed requests must not leave a stale session timer.
+  function clearSnapshotReadings() {
+    // Never combine a new service snapshot with old flow or timer values.
+    delete state.entities.hp1DisplayFlow;
+    delete state.entities.hp2DisplayFlow;
     delete state.entities.warmupStatus;
     delete state.entities.warmupElapsed;
+  }
+
+  export function mergeServiceStatusPayload(payload = {}) {
+    const entities = payload?.entities && typeof payload.entities === "object" ? payload.entities : {};
+    clearSnapshotReadings();
     Object.entries(entities).forEach(([key, entity]) => {
       if (!SERVICE_STATUS_ENTITY_KEYS.has(key)) {
         return;
@@ -1037,18 +1043,25 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     });
   }
 
+  let serviceReadSequence = 0;
+  let appliedServiceRead = 0;
+
   export async function refreshServiceStatusEntities(keys) {
     if (!keys.length) {
       return { ok: true, message: "" };
     }
+    const read = ++serviceReadSequence;
     try {
       const payload = await fetchServiceStatusPayload();
+      if (read < appliedServiceRead) return { ok: true, message: "" };
+      appliedServiceRead = read;
       mergeServiceStatusPayload(payload);
       state.lastEntityResponseAt = Date.now();
       return { ok: true, message: "" };
     } catch (error) {
-      delete state.entities.warmupStatus;
-      delete state.entities.warmupElapsed;
+      if (read < appliedServiceRead) return { ok: true, message: "" };
+      appliedServiceRead = read;
+      clearSnapshotReadings();
       return { ok: false, message: error.message || String(error) };
     }
   }
@@ -1126,7 +1139,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     const serviceStatusResult = await refreshServiceStatusEntities(serviceStatusKeys);
     const entityRefreshKeys = serviceStatusResult.ok
       ? regularKeys
-      : [...regularKeys, ...serviceStatusKeys];
+      : [...regularKeys, ...serviceStatusKeys.filter(key => key !== "hp1DisplayFlow" && key !== "hp2DisplayFlow")];
     if (!entityRefreshKeys.length) {
       applyDerivedState();
       syncInstallationMonitoringDetailsState(getInstallationMonitoringModel());

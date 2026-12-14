@@ -3,6 +3,7 @@
 #include <esp_http_server.h>
 
 #include <atomic>
+#include <cmath>
 #include <string>
 
 #include "PsramBuffer.h"
@@ -30,6 +31,17 @@ class OpenQuattServiceStatus : public Component {
   void set_duo_defrost_start_block(uint8_t mask) { this->duo_defrost_start_block_mask_ = mask; }
   void set_warmup_progress(uint8_t status, uint32_t elapsed_s) { this->warmup_progress_.publish(status, elapsed_s); }
   uint32_t warmup_progress() const { return this->warmup_progress_.read(); }
+
+  // Only the main loop writes and reads this pair. HTTPD gets the serialized snapshot.
+  struct DisplayFlows {
+    float hp1{NAN};
+    float hp2{NAN};
+  };
+  void set_display_flows(float hp1, float hp2) {
+    // Both clients show whole litres per hour, including the same rounding at half litres.
+    this->display_flows_ = {std::round(hp1), std::round(hp2)};
+  }
+  DisplayFlows display_flows() const { return this->display_flows_; }
 
   void set_control_mode_code(IntGlobal* value) { this->control_mode_code_ = value; }
   void set_commissioning_active(BoolGlobal* value) { this->commissioning_active_ = value; }
@@ -116,6 +128,7 @@ class OpenQuattServiceStatus : public Component {
   uint32_t published_at_ms_{0U};  // Protected by snapshot_lock_.
   uint32_t last_snapshot_ms_{0U};
   WarmupProgressSnapshot warmup_progress_;
+  DisplayFlows display_flows_;
   // Written by the actuator and read by the snapshot builder on the ESPHome loop.
   uint8_t duo_defrost_start_block_mask_{0};
   web_server::WebServer* web_server_{nullptr};
