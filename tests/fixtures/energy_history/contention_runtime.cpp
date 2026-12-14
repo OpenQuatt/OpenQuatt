@@ -36,7 +36,7 @@ uint32_t millis() { return monotonic_ms; }
 
 namespace network {
 bool is_connected() { return false; }
-}
+}  // namespace network
 
 struct Mutex {
   bool held_by_http{false};
