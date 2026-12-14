@@ -269,7 +269,7 @@ test("defrost takes priority over heating in both layouts and clears in the live
   state.entities[keys.fourWay] = { value: false };
   patchHeatPumpPanel(panel, title, keys, accent);
   assert.equal(mode.textContent, "Verwarmen");
-  assert.equal(cop.textContent, "2.9");
+  assert.equal(cop.textContent, "2,9");
   assert.doesNotMatch(board.className, /is-defrost|is-reversed/);
 });
 
@@ -315,6 +315,48 @@ test("water temperatures and boiler power use the web language in both layouts",
     }
   } finally {
     state.entities = previousEntities;
+    state.hpVisualMode = previousVisualMode;
+    setLocale("nl");
+  }
+});
+
+test("OpenTherm-ketelkaart volgt de webtaal bij render en live wijzigingen", () => {
+  const before = state.entities;
+  const previousVisualMode = state.hpVisualMode;
+  try {
+    for (const [locale, ret, water, pressure, liveRet] of [
+      ["nl", "35,1 °C", "35,0 °C", "2,2 bar", "0,0 °C"],
+      ["en", "35.1 °C", "35.0 °C", "2.2 bar", "0.0 °C"],
+    ]) {
+      setLocale(locale);
+      state.entities = {
+        auxHeatSourcePresent: { value: true },
+        boilerHeatPower: { value: 0 },
+        boilerConnection: { value: "OpenTherm" },
+        otbLinkAvailable: { value: true },
+        otbReturnWaterTemp: { value: 35.1 },
+        otbBoilerWaterTemp: { value: 35.0 },
+        otbChPressure: { value: 2.2 },
+      };
+      for (const layout of ["compact", "schematic"]) {
+        state.hpVisualMode = layout;
+        const html = renderBoilerPanel();
+        for (const value of [ret, water, pressure]) assert.ok(html.includes(value), `${locale} ${layout}: ${value}`);
+      }
+      const retNode = { textContent: ret }, pressureNode = { textContent: pressure };
+      const nodes = { '[data-oq-bind="boiler-return-value"]': retNode, '[data-oq-boiler-pressure-value]': pressureNode };
+      state.entities.otbReturnWaterTemp = { value: 0 };
+      state.entities.otbLinkAvailable = { value: true };
+      const panel = { querySelector: (selector) => nodes[selector] || null, querySelectorAll: () => [] };
+      patchBoilerPanelRuntime(panel);
+      assert.equal(retNode.textContent, liveRet);
+      state.entities.otbLinkAvailable.value = false;
+      patchBoilerPanelRuntime(panel);
+      assert.equal(retNode.textContent, "—");
+      assert.equal(pressureNode.textContent, "—");
+    }
+  } finally {
+    state.entities = before;
     state.hpVisualMode = previousVisualMode;
     setLocale("nl");
   }

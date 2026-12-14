@@ -121,6 +121,7 @@ select:
 number:
   - platform: template
     id: oq_aux_heat_start_c
+    update_interval: never
     name: "Aux Relay Heating Start Temp"
     internal: true
     unit_of_measurement: "°C"
@@ -134,6 +135,7 @@ number:
 
   - platform: template
     id: oq_aux_cool_start_c
+    update_interval: never
     name: "Aux Relay Cooling Start Temp"
     internal: true
     unit_of_measurement: "°C"
@@ -147,6 +149,7 @@ number:
 
   - platform: template
     id: oq_aux_temp_hysteresis_c
+    update_interval: never
     name: "Aux Relay Temp Hysteresis"
     internal: true
     unit_of_measurement: "°C"
@@ -161,6 +164,7 @@ number:
   # Exact run-on duration for "Fixed time"; upper bound for "Until supply temp".
   - platform: template
     id: oq_aux_run_on_s
+    update_interval: never
     name: "Aux Relay Run-on Time"
     internal: true
     unit_of_measurement: "s"

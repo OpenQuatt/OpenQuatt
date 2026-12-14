@@ -55,6 +55,7 @@ globals:
 number:
   - platform: template
     id: max_water_temp_limit_c
+    update_interval: never
     name: "Maximum water temperature"
     icon: mdi:thermometer-high
     unit_of_measurement: "°C"

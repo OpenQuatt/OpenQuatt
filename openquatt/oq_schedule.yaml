@@ -7,6 +7,7 @@
 datetime:
   - platform: template
     id: oq_cooling_schedule_start_time
+    update_interval: never
     name: "Cooling schedule start time"
     type: time
     optimistic: true
@@ -16,6 +17,7 @@ datetime:
 
   - platform: template
     id: oq_cooling_schedule_end_time
+    update_interval: never
     name: "Cooling schedule end time"
     type: time
     optimistic: true

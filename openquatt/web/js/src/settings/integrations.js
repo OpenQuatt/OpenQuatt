@@ -166,10 +166,10 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         renderBinaryDiagnosticItem("otbFlameFault", t("settingsIntegrations.diagOtbFlameFault"), t("settingsIntegrations.diagYes"), t("settingsIntegrations.diagNo"), { warningWhenActive: true }),
         renderBinaryDiagnosticItem("otbAirPressureFault", t("settingsIntegrations.diagOtbAirFault"), t("settingsIntegrations.diagYes"), t("settingsIntegrations.diagNo"), { warningWhenActive: true }),
         renderBinaryDiagnosticItem("otbWaterOverTemp", t("settingsIntegrations.diagOtbOverTemp"), t("settingsIntegrations.diagYes"), t("settingsIntegrations.diagNo"), { warningWhenActive: true }),
-        renderValueDiagnosticItem("otbOemFaultCode", t("settingsIntegrations.diagOtbOemFault")),
-        renderValueDiagnosticItem("otbOemDiagnosticCode", t("settingsIntegrations.diagOtbOemDiag")),
+        renderValueDiagnosticItem("otbOemFaultCode", t("settingsIntegrations.diagOtbOemFault"), { identifier: true }),
+        renderValueDiagnosticItem("otbOemDiagnosticCode", t("settingsIntegrations.diagOtbOemDiag"), { identifier: true }),
         renderValueDiagnosticItem("otbLastResponseAge", t("settingsIntegrations.diagOtbLastAge")),
-        renderValueDiagnosticItem("otbLastResponseId", t("settingsIntegrations.diagOtbLastId")),
+        renderValueDiagnosticItem("otbLastResponseId", t("settingsIntegrations.diagOtbLastId"), { identifier: true }),
         renderValueDiagnosticItem("otbResponseCount", t("settingsIntegrations.diagOtbResponses")),
       );
     }

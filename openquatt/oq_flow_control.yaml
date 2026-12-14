@@ -76,6 +76,7 @@ globals:
 number:
   - platform: template
     id: oq_flow_setpoint_lph
+    update_interval: never
     name: "Flow Setpoint"
     icon: mdi:waves-arrow-right
     entity_category: config
@@ -90,6 +91,7 @@ number:
 
   - platform: template
     id: oq_cooling_flow_setpoint_lph
+    update_interval: never
     name: "Cooling Flow Setpoint"
     icon: mdi:snowflake-thermometer
     entity_category: config
@@ -104,6 +106,7 @@ number:
 
   - platform: template
     id: oq_flow_manual_pwm
+    update_interval: never
     name: "Manual iPWM"
     icon: mdi:fan
     entity_category: config
@@ -118,6 +121,7 @@ number:
 
   - platform: template
     id: oq_flow_kp
+    update_interval: never
     name: "Flow PI Kp"
     icon: mdi:alpha-k-circle-outline
     entity_category: config
@@ -131,6 +135,7 @@ number:
 
   - platform: template
     id: oq_flow_ki
+    update_interval: never
     name: "Flow PI Ki"
     icon: mdi:alpha-i-circle-outline
     entity_category: config
@@ -205,6 +210,7 @@ binary_sensor:
 text_sensor:
   - platform: template
     id: oq_flow_mode
+    update_interval: never
     name: "Flow Mode"
     icon: mdi:state-machine
 

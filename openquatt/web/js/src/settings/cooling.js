@@ -1,4 +1,4 @@
-import { getEntityNumericValue, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
+import { getEntityNumericValue, getEntityReadingText, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, COOLING_SCHEDULE_VALID_KEY } from "../core/config.js";
 import { formatValue, toTimeInputValue } from "../core/entity-store.js";
 import { formatSettingsOptionLabel, renderSettingsAdvancedDisclosure, renderSettingsFieldCard, renderSettingsNumberField, renderSettingsOptionCardsField, renderSettingsSection, renderSettingsSelectField, renderSettingsSliderField, renderSettingsSwitchField, renderSettingsTimeField } from "./controls.js";
@@ -253,7 +253,7 @@ import { t } from "../i18n/index.js";
     const hasFallbackSettings = hasEntity("coolingWithoutDewPointMode");
     const guardStatusFacts = [
       hasEntity("coolingGuardMode") ? renderSettingsCoolingFact(t("settingsCooling.guardRoute"), formatSettingsOptionLabel(getEntityStateText("coolingGuardMode", t("overview.statusUnknown")))) : "",
-      hasEntity("coolingEffectiveMinSupplyTemp") ? renderSettingsCoolingFact(t("settingsCooling.guardFloor"), getEntityStateText("coolingEffectiveMinSupplyTemp", "—")) : "",
+      hasEntity("coolingEffectiveMinSupplyTemp") ? renderSettingsCoolingFact(t("settingsCooling.guardFloor"), getEntityReadingText("coolingEffectiveMinSupplyTemp", "—")) : "",
     ].filter(Boolean);
     const guardStatusPanel = guardStatusFacts.length ? renderSettingsFieldCard(
       "coolingGuardStatus",
@@ -263,9 +263,9 @@ import { t } from "../i18n/index.js";
       "oq-settings-field--span-2 oq-settings-field--cooling-status",
     ) : "";
     const fallbackMetricFacts = [
-      hasEntity("outsideTempSelected") ? renderSettingsCoolingFact(t("settingsCooling.metricOutside"), getEntityStateText("outsideTempSelected", "—")) : "",
-      hasEntity("coolingFallbackNightMinOutdoorTemp") ? renderSettingsCoolingFact(t("settingsCooling.metricNightMin"), getEntityStateText("coolingFallbackNightMinOutdoorTemp", "—")) : "",
-      hasEntity("coolingFallbackMinSupplyTemp") ? renderSettingsCoolingFact(t("settingsCooling.metricMinSupply"), getEntityStateText("coolingFallbackMinSupplyTemp", "—")) : "",
+      hasEntity("outsideTempSelected") ? renderSettingsCoolingFact(t("settingsCooling.metricOutside"), getEntityReadingText("outsideTempSelected", "—")) : "",
+      hasEntity("coolingFallbackNightMinOutdoorTemp") ? renderSettingsCoolingFact(t("settingsCooling.metricNightMin"), getEntityReadingText("coolingFallbackNightMinOutdoorTemp", "—")) : "",
+      hasEntity("coolingFallbackMinSupplyTemp") ? renderSettingsCoolingFact(t("settingsCooling.metricMinSupply"), getEntityReadingText("coolingFallbackMinSupplyTemp", "—")) : "",
     ].filter(Boolean);
     const fallbackMetricsMarkup = fallbackMetricFacts.length ? `<div class="oq-settings-cooling-fallback-metrics">${fallbackMetricFacts.join("")}</div>` : "";
     const hasFallbackDetails = hasFallbackSettings || fallbackMetricFacts.length > 0;

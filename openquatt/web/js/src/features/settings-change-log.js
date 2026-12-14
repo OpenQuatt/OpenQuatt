@@ -43,7 +43,8 @@ export function formatChangeLogValue(key, value) {
   }
   const domain = ENTITY_DEFS[key]?.domain;
   if (domain === "number") {
-    return formatValue(key, value);
+    // These strings are stored by the device and copied unchanged into the export.
+    return formatValue(key, value, { invariant: true });
   }
   if (domain === "select") {
     return optionLabel(value) || String(value);

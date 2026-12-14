@@ -35,8 +35,8 @@ Koppel je met een geldige code, dan gaat de controller naar het account van wie 
 
 ## Wat je ziet
 
-- **Status**: modus, vermogen, temperaturen, flow, COP en per warmtepomp of hij draait of ontdooit. De status ververst elke 30 seconden, en elke 5 seconden zolang iemand de app of het webpaneel open heeft.
-- **Energie**: per uur voor de laatste 24 uur en per dag voor de laatste week, met warmte, stroom en COP. De cloud vraagt dit op het moment zelf op bij je controller.
+- **Status**: modus, vermogen, temperaturen, flow, COP en per warmtepomp of hij draait of ontdooit. Met een Chill ook hoe het met elke Chill gaat. De status ververst elke 30 seconden, en elke 5 seconden zolang iemand de app of het webpaneel open heeft.
+- **Energie**: per uur voor vandaag vanaf middernacht (zoals de dag in de web-app) en per dag voor de laatste week, met warmte, stroom en COP. De cloud vraagt dit op het moment zelf op bij je controller.
 - **Meldingen**: dezelfde actuele meldingen als in de [web-app](web-app.md#hoofdschermen), bij een Duo met de warmtepomp erbij, en opgeloste meldingen van de afgelopen 90 dagen. Bij een kritieke melding stuurt de app een pushmelding, hooguit één per melding per 10 minuten.
 - **Online of offline**: hoort de cloud 2 minuten niets van de controller, dan staat de woning op offline.
 
@@ -47,7 +47,7 @@ Heb je meer woningen met elk een eigen controller, dan wissel je linksboven in d
 | Wanneer | Wat |
 |---|---|
 | Bij aanzetten | De firmwareversie en het hardwareprofiel. |
-| Elke 30 seconden (elke 5 seconden als iemand kijkt) | De status: modus, kamertemperatuur en setpoint, buiten-, aanvoer- en retourtemperatuur, flow, elektrisch en thermisch vermogen, COP, of de cv-ketel en de stille modus aan staan, het aanvoerdoel en het gevraagde vermogen. Per warmtepomp of hij draait, de compressorfrequentie, ontdooien, het vermogen en de meetwaarden uit het technische schema in de web-app: water in en uit, flow, buitentemperatuur, ventilatortoerental, drukken en temperaturen van het koudemiddel, expansieventiel, 4-wegklep en carter- en bodemplaatverwarming. En de installatie: Single of Duo, of er een cv-ketel is aangesloten en hoe, of koelen aan staat, de regelstrategie, wifi of ethernet en de wifisignaalsterkte. |
+| Elke 30 seconden (elke 5 seconden als iemand kijkt) | De status: modus, kamertemperatuur en setpoint, buiten-, aanvoer- en retourtemperatuur, flow, elektrisch en thermisch vermogen, COP, of de cv-ketel en de stille modus aan staan, het aanvoerdoel en het gevraagde vermogen. Per warmtepomp of hij draait, de compressorfrequentie, ontdooien, het vermogen en de meetwaarden uit het technische schema in de web-app: water in en uit, flow, buitentemperatuur, ventilatortoerental, drukken en temperaturen van het koudemiddel, expansieventiel, 4-wegklep en carter- en bodemplaatverwarming. En de installatie: Single of Duo, of er een cv-ketel is aangesloten en hoe, of koelen aan staat, de regelstrategie, wifi of ethernet en de wifisignaalsterkte. Met een [Chill](chill.md): of Chill-ondersteuning aan staat, waarom de warmtepomp draait (alleen voor de Chill of voor het huis), en per gekoppelde Chill de naam die je hem gaf, of hij aan staat en verbonden is, of hij koelt, verwarmt of uit staat, de ingestelde modus, doeltemperatuur en ventilatorstand, de ruimtetemperatuur en luchtvochtigheid, het water in en uit, flow, storing, waterbak en of hij omgekeerd lijkt aangesloten. |
 | Bij elke check-in | Welke meldingen actief zijn, en welke er sinds de vorige check-in begonnen of verdwenen: de code, de ernst en de warmtepomp, of de installatie als geheel (zoals lage flow of een PT1000-leesprobleem). Een nieuwe melding gaat binnen een paar seconden mee. |
 | Alleen als je erom vraagt | De energiehistorie van de dag of de week. De cloud geeft die door aan de app en houdt hem hooguit een minuut vast. |
 

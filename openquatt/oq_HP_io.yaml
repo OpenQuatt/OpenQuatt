@@ -811,6 +811,7 @@ select:
 number:
   - platform: template
     id: ${hp_id}_excluded_frequency_min_hz
+    update_interval: never
     name: "${prefix}Excluded frequency minimum"
     unit_of_measurement: "Hz"
     icon: mdi:speedometer-slow
@@ -825,6 +826,7 @@ number:
 
   - platform: template
     id: ${hp_id}_excluded_frequency_max_hz
+    update_interval: never
     name: "${prefix}Excluded frequency maximum"
     unit_of_measurement: "Hz"
     icon: mdi:speedometer-slow

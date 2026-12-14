@@ -1,4 +1,4 @@
-import { getBinaryEntityState, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
+import { getBinaryEntityState, getEntityReadingText, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { CHILL_BLOCKED_NONE, CHILL_FAN_HIGH, CHILL_FAN_LOW, CHILL_FAN_NORMAL, CHILL_MODE_AUTO, CHILL_MODE_COOL, CHILL_MODE_HEAT, CHILL_MODE_OFF, CHILL_SLOT_CONFIGS } from "../core/config.js";
 import { formatValue, getEntityValue, getNumberMeta, normalizeNumber } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
@@ -32,7 +32,7 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
   }
 
   function chillRpm(value) {
-    return value === null ? "" : `${Math.round(value)} rpm`;
+    return value === null ? "" : formatNumericState(value, 0, "rpm");
   }
 
   // Readings in the schematic use the heat pumps' notation.
@@ -119,13 +119,13 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
       eevPositionText: position(telemetry.eev === null ? "—" : `${Math.round(telemetry.eev)} %`),
       waterOutText: schematicValue(waterOutValue, 1, "°C"),
       waterInText: schematicValue(telemetry.waterIn, 1, "°C"),
-      pumpText: telemetry.pumpRpm === null ? "—" : `${Math.round(telemetry.pumpRpm)} rpm`,
+      pumpText: formatNumericState(telemetry.pumpRpm, 0, "rpm"),
       dischargeTempText: schematicValue(telemetry.discharge, 1, "°C"),
       suctionPressureText: schematicValue(telemetry.suctionBar, 1, "bar"),
       suctionTempText: schematicValue(telemetry.suction, 1, "°C"),
       airCoilText: schematicValue(telemetry.airCoil, 1, "°C"),
       roomText: schematicValue(telemetry.room, 1, "°C"),
-      fanRpmText: telemetry.fanRpm === null ? "—" : `${Math.round(telemetry.fanRpm)} rpm`,
+      fanRpmText: formatNumericState(telemetry.fanRpm, 0, "rpm"),
       bottomPlateActive: false,
       crankcaseActive: false,
       defrostActive: false,
@@ -133,7 +133,7 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
       footerItems: [
         { label: t("heatpump.footerMode"), value: modeLabel },
         { label: t("chillView.statusRoom"), value: room },
-        { label: t("chillView.statusFan"), value: telemetry.fanRpm === null ? "—" : `${Math.round(telemetry.fanRpm)} rpm` },
+        { label: t("chillView.statusFan"), value: formatNumericState(telemetry.fanRpm, 0, "rpm") },
         { label: t("chillView.footerWaterDelta"), value: delta },
       ],
       ...circuit,
@@ -179,7 +179,7 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
     if (telemetry.fanRpm === null) return "";
     const parts = [chillRpm(telemetry.fanRpm)];
     if (telemetry.fanTargetRpm !== null && telemetry.fanTargetRpm !== telemetry.fanRpm) {
-      parts.push(telemetry.fanTargetRpm > 0 ? t("chillView.fanTargetSuffix", { rpm: Math.round(telemetry.fanTargetRpm) }) : waiting);
+      parts.push(telemetry.fanTargetRpm > 0 ? t("chillView.fanTargetSuffix", { rpm: formatNumericState(telemetry.fanTargetRpm, 0) }) : waiting);
     } else if (telemetry.fanRpm === 0 && telemetry.compressor === true) {
       parts.push(waiting);  // the unit holds the fan back
     }
@@ -215,7 +215,7 @@ import { buildRefrigerantCircuit, HEAT_PUMP_READINGS, renderHeatPumpSchematic } 
     const { keys } = panel;
     const tank = getChillWaterTank(panel);
     const command = getEntityStateText(keys.command, "");
-    const setpoint = hasEntity(keys.commandSetpoint) ? getEntityStateText(keys.commandSetpoint, "") : "";
+    const setpoint = hasEntity(keys.commandSetpoint) ? getEntityReadingText(keys.commandSetpoint, "") : "";
     const blocked = getEntityStateText(keys.blocked, "");
     const telemetry = getChillTelemetry(panel);
     const waterOut = hasEntity(keys.waterOut) ? getEntityValue(keys.waterOut) : null;

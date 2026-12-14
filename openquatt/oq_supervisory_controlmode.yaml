@@ -409,6 +409,7 @@ switch:
 number:
   - platform: template
     id: oq_silent_max_frequency_hz
+    update_interval: never
     name: "Silent max frequency"
     icon: mdi:speedometer-slow
     unit_of_measurement: "Hz"
@@ -422,6 +423,7 @@ number:
 
   - platform: template
     id: oq_day_max_frequency_hz
+    update_interval: never
     name: "Day max frequency"
     icon: mdi:speedometer
     unit_of_measurement: "Hz"
@@ -470,7 +472,28 @@ number:
             id(oq_electrical_current_limit_a).publish_state(configured_a);
 
   - platform: template
+    id: oq_frost_start_c
+    update_interval: never
+    name: "Frost Circulation Start"
+    icon: mdi:snowflake
+    device_class: temperature
+    unit_of_measurement: "°C"
+    min_value: 5
+    max_value: 15
+    step: 0.5
+    optimistic: true
+    restore_value: true
+    initial_value: ${oq_cm_frost_on_c}
+    entity_category: config
+    on_value:
+      - lambda: |-
+          // A restored preference is published before range validation. Avoid writing flash here.
+          const float normalized_c = oq_supervisory_safety::frost_start_temperature_c(x);
+          if (x != normalized_c) id(oq_frost_start_c).publish_state(normalized_c);
+
+  - platform: template
     id: oq_cm3_deficit_on_w
+    update_interval: never
     name: "CM3 deficit ON threshold"
     icon: mdi:arrow-up-bold
     unit_of_measurement: "W"
@@ -484,6 +507,7 @@ number:
 
   - platform: template
     id: oq_cm3_deficit_off_w
+    update_interval: never
     name: "CM3 deficit OFF threshold"
     icon: mdi:arrow-down-bold
     unit_of_measurement: "W"
@@ -497,6 +521,7 @@ number:
 
   - platform: template
     id: oq_low_load_dyn_off_factor
+    update_interval: never
     name: "Low-load dynamic OFF factor"
     internal: true
     min_value: 0.60
@@ -508,6 +533,7 @@ number:
 
   - platform: template
     id: oq_low_load_dyn_on_factor
+    update_interval: never
     name: "Low-load dynamic ON factor"
     internal: true
     min_value: 0.85
@@ -519,6 +545,7 @@ number:
 
   - platform: template
     id: oq_low_load_min_hysteresis_w
+    update_interval: never
     name: "Low-load minimum hysteresis"
     internal: true
     unit_of_measurement: "W"
@@ -531,6 +558,7 @@ number:
 
   - platform: template
     id: oq_low_load_reentry_block_s
+    update_interval: never
     name: "Low-load CM2 re-entry block"
     internal: true
     unit_of_measurement: "s"
@@ -546,6 +574,7 @@ number:
 datetime:
   - platform: template
     id: oq_silent_start_time
+    update_interval: never
     name: "Silent start time"
     type: time
     optimistic: true
@@ -555,6 +584,7 @@ datetime:
 
   - platform: template
     id: oq_silent_end_time
+    update_interval: never
     name: "Silent end time"
     type: time
     optimistic: true
@@ -564,6 +594,7 @@ datetime:
 
   - platform: template
     id: oq_openquatt_resume_at
+    update_interval: never
     name: "OpenQuatt resume at"
     type: datetime
     optimistic: true
@@ -608,6 +639,7 @@ binary_sensor:
 text_sensor:
   - platform: template
     id: oq_control_mode
+    update_interval: never
     name: "Control Mode"
     icon: mdi:state-machine
 
@@ -720,7 +752,8 @@ interval:
     startup_delay: 0s
     then:
       - lambda: |-
-          // YAML binds compile-time configuration; C++ owns state, decisions, and side effects.
+          // YAML binds settings; C++ owns state, decisions, and side effects.
+          const float frost_start_c = oq_supervisory_safety::frost_start_temperature_c(id(oq_frost_start_c).state);
           oq_supervisory_state_runtime::runtime().tick({
               ${oq_supervisory_loop_s},
               ${oq_duo_current_limit_v1_a},
@@ -746,8 +779,8 @@ interval:
               ${oq_cm2_min_run_s},
               ${oq_cm_flow_fault_s},
               ${oq_cm_flow_recover_s},
-              ${oq_cm_frost_on_c},
-              ${oq_cm_frost_off_c},
+              frost_start_c,
+              frost_start_c + 1.0f,
               ${oq_cm_frost_nan_grace_s},
               ${oq_hp_cold_start_min_c},
               ${oq_hp_cold_start_assist_release_c},

@@ -18,7 +18,7 @@ import { t } from "../i18n/index.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
 import { renderSettingsChillSection } from "./chill.js";
 import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
-import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
+import { formatAmps, renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
 import { getHeatingSourceChoiceStatus, renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
 import { renderSettingsCloudSection } from "./cloud.js";
 import { renderSettingsMqttSection, renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } from "./integrations.js";
@@ -256,7 +256,8 @@ function syncFrequencyRangeControl(control) {
       const sliderValue = card.querySelector(".oq-helper-slider-meta strong");
       const rangeInput = card.querySelector('input[type="range"][data-oq-field]');
       if (sliderValue && rangeInput) {
-        const text = formatValue(key, normalizeNumber(key, getEntityValue(key)));
+        const value = normalizeNumber(key, getEntityValue(key));
+        const text = key === "electricalCurrentLimit" ? formatAmps(value) : formatValue(key, value);
         if (sliderValue.textContent !== text) {
           sliderValue.textContent = text;
         }
