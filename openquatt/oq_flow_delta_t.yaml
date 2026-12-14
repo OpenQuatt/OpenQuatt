@@ -55,6 +55,7 @@ globals:
 number:
   - platform: template
     id: oq_flow_dt_target_k
+    update_interval: never
     name: "Flow Delta T Target"
     icon: mdi:thermometer-lines
     unit_of_measurement: "K"
@@ -69,6 +70,7 @@ number:
 
   - platform: template
     id: oq_flow_dt_min_lph
+    update_interval: never
     name: "Flow Delta T Minimum Flow"
     icon: mdi:waves-arrow-left
     unit_of_measurement: "L/h"
@@ -83,6 +85,7 @@ number:
 
   - platform: template
     id: oq_flow_dt_max_lph
+    update_interval: never
     name: "Flow Delta T Maximum Flow"
     icon: mdi:waves-arrow-right
     unit_of_measurement: "L/h"
@@ -100,6 +103,7 @@ number:
   # step, so a bad setting cannot make it hunt.
   - platform: template
     id: oq_flow_dt_step_interval_min
+    update_interval: never
     name: "Flow Delta T Step Interval"
     icon: mdi:timer-outline
     unit_of_measurement: "min"
@@ -114,6 +118,7 @@ number:
 
   - platform: template
     id: oq_flow_dt_max_step_lph
+    update_interval: never
     name: "Flow Delta T Max Step"
     icon: mdi:stairs
     unit_of_measurement: "L/h"
@@ -128,6 +133,7 @@ number:
 
   - platform: template
     id: oq_flow_dt_deadband_k
+    update_interval: never
     name: "Flow Delta T Deadband"
     icon: mdi:arrow-collapse-vertical
     unit_of_measurement: "K"

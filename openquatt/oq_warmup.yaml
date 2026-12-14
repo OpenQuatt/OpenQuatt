@@ -69,6 +69,7 @@ switch:
 number:
   - platform: template
     id: oq_warmup_trigger_c
+    update_interval: never
     name: "Controlled warmup trigger"
     icon: mdi:tune
     unit_of_measurement: "°C"
@@ -87,6 +88,7 @@ number:
 
   - platform: template
     id: oq_warmup_step_c
+    update_interval: never
     name: "Controlled warmup step"
     icon: mdi:tune
     unit_of_measurement: "°C"
@@ -105,6 +107,7 @@ number:
 
   - platform: template
     id: oq_warmup_step_minutes
+    update_interval: never
     name: "Controlled warmup step time"
     icon: mdi:tune
     unit_of_measurement: "min"

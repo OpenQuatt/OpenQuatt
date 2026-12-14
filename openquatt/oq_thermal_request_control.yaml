@@ -249,6 +249,7 @@ globals:
 number:
   - platform: template
     id: oq_min_runtime_min
+    update_interval: never
     name: "Minimum runtime"
     icon: mdi:timer-cog-outline
     entity_category: config
@@ -264,6 +265,7 @@ number:
   # Hold time before enabling dual-HP in curve mode.
   - platform: template
     id: oq_dual_hp_enable_hold_min
+    update_interval: never
     name: "Dual HP Enable Hold"
     internal: ${hc_dual_tuning_internal}
     disabled_by_default: true
@@ -281,6 +283,7 @@ number:
   # Hold time before disabling dual-HP in curve mode.
   - platform: template
     id: oq_dual_hp_disable_hold_min
+    update_interval: never
     name: "Dual HP Disable Hold"
     internal: ${hc_dual_tuning_internal}
     disabled_by_default: true

@@ -21,6 +21,7 @@ switch:
 number:
   - platform: template
     id: cooling_safety_margin
+    update_interval: never
     name: "Cooling Safety Margin"
     icon: mdi:shield-check
     unit_of_measurement: "°C"
@@ -34,6 +35,7 @@ number:
     entity_category: config
   - platform: template
     id: cooling_request_on_delta
+    update_interval: never
     name: "Cooling Request On Delta"
     icon: mdi:thermometer-plus
     unit_of_measurement: "°C"
@@ -47,6 +49,7 @@ number:
     entity_category: config
   - platform: template
     id: cooling_request_off_delta
+    update_interval: never
     name: "Cooling Request Off Delta"
     icon: mdi:thermometer-minus
     unit_of_measurement: "°C"

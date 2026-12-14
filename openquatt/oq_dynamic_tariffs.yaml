@@ -39,6 +39,7 @@ globals:
 number:
   - platform: template
     id: oq_dynamic_electricity_fee
+    update_interval: never
     name: Electricity purchase fee
     optimistic: true
     restore_value: true
@@ -53,6 +54,7 @@ number:
       - script.execute: oq_update_cost_rates
   - platform: template
     id: oq_dynamic_gas_fee
+    update_interval: never
     name: Gas purchase fee
     optimistic: true
     restore_value: true
