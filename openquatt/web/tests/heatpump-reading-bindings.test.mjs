@@ -76,7 +76,7 @@ test("schematics use firmware presentation flow, not raw or selected sources", (
     const models = () => HP_PANEL_CONFIGS.map(({ title, keys, accent }) => getHeatPumpRuntimeModel(title, keys, accent).schematic);
     assert.deepEqual(models().map(model => model.flowText), ["446 L/h", "446 L/h"]);
     assert.ok(models().every(model => model.waterFlowActive));
-    for (const model of models()) assert.match(renderHeatPumpSchematic(model), /aria-label="Flow 446 L\\/h"/);
+    for (const model of models()) assert.ok(renderHeatPumpSchematic(model).includes('aria-label="Flow 446 L/h"'));
 
     // In a mixed Duo the firmware publishes the individual ODU flow, including zero.
     state.entities.hp2Generation.state = "V1.5";
