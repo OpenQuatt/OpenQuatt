@@ -1141,8 +1141,8 @@ inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
 
 enum class RequestKind : uint8_t { UNSUPPORTED, HISTORY_DAY, HISTORY_WEEK };
 
-constexpr size_t kHistoryPowerMax = 96;          // Day: 15 min blocks; week: 84 blocks of 2 h.
-constexpr size_t kHistoryEnergyMax = 24;         // Day: hours; week: 7 days.
+constexpr size_t kHistoryPowerMax = 100;         // Day: 15 min blocks (100 on the 25-hour day); week: 84 of 2 h.
+constexpr size_t kHistoryEnergyMax = 25;         // Day: hours (25 on the 25-hour day); week: 7 days.
 constexpr size_t kHistoryCopMax = 28;            // Day: hours; week: 6 h blocks.
 constexpr size_t kHistoryHoursMax = 7 * 24 + 2;  // Six full days, today and a DST hour.
 constexpr uint32_t kCopMinInputWh = 10;
@@ -1187,55 +1187,97 @@ inline uint32_t local_date_key(int64_t at) {
          static_cast<uint32_t>(local.tm_mday);
 }
 
-// Day: the last 23 full hours plus the current one. Week: six full days plus today, from local
-// midnight. Dutch offsets are whole hours, so UTC hours are local hours.
+// Days since 1970-01-01 of a civil date (days_from_civil, H. Hinnant).
+inline int64_t days_from_civil(int64_t year, unsigned month, unsigned day) {
+  year -= month <= 2 ? 1 : 0;
+  const int64_t era = (year >= 0 ? year : year - 399) / 400;
+  const auto year_of_era = static_cast<unsigned>(year - era * 400);
+  const unsigned day_of_year = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
+  const unsigned day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+  return era * 146097 + static_cast<int64_t>(day_of_era) - 719468;
+}
+
+// A local wall-clock time counted as if the zone were UTC, so local times compare without mktime.
+inline int64_t wall_seconds(const struct tm& local) {
+  return days_from_civil(local.tm_year + 1900, static_cast<unsigned>(local.tm_mon + 1),
+                         static_cast<unsigned>(local.tm_mday)) *
+             86400 +
+         local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec;
+}
+
+// The moment a local date (YYYYMMDD) reaches `hour`:00. Never mktime: on the device ESPHome
+// (2026.11) gives localtime_r its own time-zone code and sets no TZ, so mktime there reads local
+// time as UTC and every hour lands an hour late. The offset is taken at `near` and corrected once
+// for a DST change in between. False for the hour skipped in spring.
+inline bool local_hour_start(uint32_t date_key, uint8_t hour, int64_t near, int64_t& out) {
+  const auto when = static_cast<time_t>(near);
+  struct tm local{};
+  localtime_r(&when, &local);
+  const int64_t offset = wall_seconds(local) - near;
+  const int64_t wall =
+      days_from_civil(date_key / 10000U, (date_key / 100U) % 100U, date_key % 100U) * 86400 + hour * 3600;
+  static constexpr int64_t kShifts[] = {0, -3600, 3600};
+  for (const int64_t shift : kShifts) {
+    const int64_t candidate = wall - offset + shift;
+    const auto at = static_cast<time_t>(candidate);
+    struct tm check{};
+    localtime_r(&at, &check);
+    if (wall_seconds(check) == wall) {
+      out = candidate;
+      return true;
+    }
+  }
+  return false;
+}
+
+inline uint16_t blocks_since(int64_t start, int64_t now, int64_t step, size_t most) {
+  const int64_t blocks = (now > start ? now - start : 0) / step + 1;
+  return static_cast<uint16_t>(blocks > static_cast<int64_t>(most) ? static_cast<int64_t>(most) : blocks);
+}
+
+// Day: today from local midnight up to the current 15 min block and hour, like the web app's day.
+// Week: six full days plus today, from local midnight.
 inline void begin_history(HistorySnapshot& history, bool week, int64_t now) {
   std::memset(&history, 0, sizeof(history));
   history.week = week;
   history.to = now;
+  int64_t midnight = now - now % 3600;
+  local_hour_start(local_date_key(now), 0, now, midnight);
   if (!week) {
-    const int64_t first_hour = now - now % 3600 - 23 * 3600;
-    history.from = first_hour;
-    history.power_start = first_hour;
-    history.power_step = 900;
-    history.power_count = 96;
-    history.energy_start = first_hour;
-    history.energy_step = 3600;
-    history.energy_count = 24;
-    history.cop_start = first_hour;
-    history.cop_step = 3600;
-    history.cop_count = 24;
-    history.hours_start = first_hour;
-    history.hours_count = 24;
-  } else {
-    const time_t when = static_cast<time_t>(now);
-    struct tm local{};
-    localtime_r(&when, &local);
-    local.tm_mday -= 6;
-    local.tm_hour = 0;
-    local.tm_min = 0;
-    local.tm_sec = 0;
-    local.tm_isdst = -1;
-    const int64_t midnight = static_cast<int64_t>(mktime(&local));
     history.from = midnight;
     history.power_start = midnight;
+    history.power_step = 900;
+    history.power_count = blocks_since(midnight, now, 900, kHistoryPowerMax);
+    history.energy_start = midnight;
+    history.energy_step = 3600;
+    history.energy_count = blocks_since(midnight, now, 3600, kHistoryEnergyMax);
+    history.cop_start = midnight;
+    history.cop_step = 3600;
+    history.cop_count = blocks_since(midnight, now, 3600, kHistoryCopMax);
+    history.hours_start = midnight;
+    history.hours_count = history.energy_count;
+  } else {
+    // Noon six days back lies on the right date, also with a DST change in between.
+    const int64_t noon_back = midnight - 6 * 86400 + 12 * 3600;
+    const uint32_t first_day = local_date_key(noon_back);
+    int64_t start = midnight - 6 * 86400;
+    local_hour_start(first_day, 0, noon_back, start);
+    history.from = start;
+    history.power_start = start;
     history.power_step = 7200;
     history.power_count = 84;
     // Day blocks are labelled start + i * 86400. Starting at noon keeps every label on its own
     // date when a 23- or 25-hour day falls in the week.
-    local.tm_hour = 12;
-    local.tm_isdst = -1;
-    history.energy_start = static_cast<int64_t>(mktime(&local));
+    int64_t labels = start + 12 * 3600;
+    local_hour_start(first_day, 12, noon_back, labels);
+    history.energy_start = labels;
     history.energy_step = 86400;
     history.energy_count = 7;
-    history.cop_start = midnight;
+    history.cop_start = start;
     history.cop_step = 21600;
     history.cop_count = 28;
-    history.hours_start = midnight;
-    const int64_t hours = (now - midnight) / 3600 + 1;
-    history.hours_count = static_cast<uint16_t>(hours < 1                                        ? 1
-                                                : hours > static_cast<int64_t>(kHistoryHoursMax) ? kHistoryHoursMax
-                                                                                                 : hours);
+    history.hours_start = start;
+    history.hours_count = blocks_since(start, now, 3600, kHistoryHoursMax);
   }
   history.first_date_key = local_date_key(history.from);
   for (size_t index = 0; index < kHistoryPowerMax; ++index) {
@@ -1249,14 +1291,8 @@ inline void begin_history(HistorySnapshot& history, bool week, int64_t now) {
 inline void add_history_hour(HistorySnapshot& history, uint32_t date_key, uint8_t hour, uint32_t electrical_wh,
                              uint32_t cooling_input_wh, uint32_t heat_wh, uint32_t boiler_wh) {
   if (hour > 23U || date_key < history.first_date_key) return;
-  struct tm local{};
-  local.tm_year = static_cast<int>(date_key / 10000U) - 1900;
-  local.tm_mon = static_cast<int>((date_key / 100U) % 100U) - 1;
-  local.tm_mday = static_cast<int>(date_key % 100U);
-  local.tm_hour = hour;
-  local.tm_isdst = -1;
-  const int64_t at = static_cast<int64_t>(mktime(&local));
-  if (at < history.hours_start) return;
+  int64_t at = 0;
+  if (!local_hour_start(date_key, hour, history.hours_start, at) || at < history.hours_start) return;
   const int64_t index = (at - history.hours_start) / 3600;
   if (index >= history.hours_count) return;
   history.hour_el_wh[index] = electrical_wh;
