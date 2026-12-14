@@ -95,7 +95,7 @@ export function createDiagnosticsState() {
     quickStartCicFeedUrlDraft: null,
     quickStartThermostatSourceDraft: null,
     quickStartSetupDraft: "",
-    quickStartSetupConfirmed: false,
+    quickStartSetupConfirmation: "",
     webServerLogCopyMessage: "",
     webServerLogCopyError: "",
     webServerLogEntries: [],

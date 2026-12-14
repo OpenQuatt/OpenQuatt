@@ -1038,7 +1038,7 @@ export async function triggerButton(action) {
     if (action === "reset") {
       state.currentStep = QUICK_STEPS[0].id;
       state.quickStartSetupDraft = "";
-      state.quickStartSetupConfirmed = false;
+      state.quickStartSetupConfirmation = "";
       state.quickStartModalMode = "wizard";
       state.quickStartModalOpen = true;
     }

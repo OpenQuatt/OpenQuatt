@@ -932,7 +932,7 @@ export default {
     step: "Stap {n}",
     setup: {
       title: "Configuratie en software-update",
-      copy: "Kies Single of Duo en Wi-Fi of Ethernet. OpenQuatt controleert daarna de stabiele main-release en installeert deze alleen als dat nodig is.",
+      copy: "Kies de opstelling en controleer of je de software wilt bijwerken.",
     },
     generation: {
       title: "Kies je Quatt Hybrid",

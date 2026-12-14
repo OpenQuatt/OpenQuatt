@@ -33,11 +33,13 @@ const {
 const {
   getFirmwareBuildSwitchModel,
   getFirmwareConnectionSwitchModel,
+  getFirmwareTopologySwitchModel,
   getFirmwareProgressModel,
   getFirmwareTestTargetModel,
   hasKnownFirmwareTargetVersion,
   isFirmwareInstallCompletionConfirmed,
   isQuickStartSetupInstallCompletionConfirmed,
+  reconcileStoredQuickStartSetupInstall,
   isQuickStartSetupFirmwareCurrent,
 } = await import("../js/src/features/firmware-update.js");
 const quickStartBundle = await build({
@@ -47,7 +49,10 @@ const quickStartBundle = await build({
   platform: "node",
   stdin: {
     contents: `
+      export { getHeaderRenderSignature } from "../js/src/features/header-status.js";
       export { renderQuickStartModal, renderSetupWorkspace } from "../js/src/features/quickstart.js";
+      export { confirmQuickStartSetup } from "../js/src/features/quickstart-ui-actions.js";
+      export { installQuickStartSetupSwitch, keepCurrentQuickStartSetup } from "../js/src/features/firmware-actions.js";
       export { getQuickStartStepHydrationKeys } from "../js/src/features/quickstart-actions.js";
       export { state } from "../js/src/core/state.js";
     `,
@@ -79,6 +84,10 @@ try {
   await rm(quickStartBundleDirectory, { force: true, recursive: true });
 }
 const {
+  getHeaderRenderSignature,
+  confirmQuickStartSetup,
+  installQuickStartSetupSwitch,
+  keepCurrentQuickStartSetup,
   getQuickStartStepHydrationKeys,
   renderQuickStartModal,
   renderSetupWorkspace,
@@ -124,7 +133,7 @@ function resetSetupState(targetState = state) {
   };
   targetState.currentStep = "setup";
   targetState.quickStartSetupDraft = "";
-  targetState.quickStartSetupConfirmed = false;
+  targetState.quickStartSetupConfirmation = "";
   targetState.quickStartSetupUpdateComplete = false;
   targetState.quickStartModalMode = "wizard";
   targetState.quickStartModalOpen = true;
@@ -204,7 +213,8 @@ test("de uniforme Q-firmware beheert verbinding los van OTA", () => {
     label: "Heatpump Controller Q Single",
   });
 
-  const topologyModel = getFirmwareBuildSwitchModel("duo", "eth");
+  assert.equal(getFirmwareBuildSwitchModel("duo", "eth").canInstall, false);
+  const topologyModel = getFirmwareBuildSwitchModel("duo", "wifi");
   assert.equal(topologyModel.targetOption, "alternate topology");
   assert.equal(topologyModel.canSwitch, true);
   assert.equal(topologyModel.targetBuildLabel, "Heatpump Controller Q Duo");
@@ -239,6 +249,181 @@ test("Quick Start rendert alleen setups voor de verbinding van uniforme Q-firmwa
     [...setupHtml.matchAll(/data-setup-target="([^"]+)"/g)].map((match) => match[1]),
     ["single:eth", "duo:eth"],
   );
+});
+
+function displayedSelection() {
+  return renderSetupWorkspace().match(/data-oq-quickstart-setup-confirm="([^"]*)"/)[1];
+}
+
+const topologyOnly = ["current build", "alternate topology"];
+
+test("de twee actuele OTA-opties identificeren de Q-build vóór de netwerkvoorkeur binnenkomt", () => {
+  for (const topology of ["single", "duo"]) {
+    for (const connection of ["wifi", "eth"]) {
+      resetSetupState();
+      state.entities.installationTopology = textEntity(topology);
+      state.entities.connectionText = textEntity(connection);
+      state.entities.firmwareUpdateTarget = { ...textEntity("current build"), options: topologyOnly };
+      const other = connection === "wifi" ? "eth" : "wifi";
+      assert.equal(getFirmwareConnectionSwitchModel(), null);
+      assert.equal(getFirmwareTestTargetModel().artifactName, `openquatt-heatpump-controller-q-${topology}`);
+      assert.equal(getFirmwareBuildSwitchModel(topology, other).canInstall, false);
+      assert.equal(getFirmwareBuildSwitchModel(topology, connection).canInstall, true);
+      assert.equal(getFirmwareBuildSwitchModel(topology === "single" ? "duo" : "single", connection).canInstall, true);
+      resetSetupState(quickStartState);
+      quickStartState.entities = state.entities;
+      const html = renderSetupWorkspace();
+      assert.deepEqual([...html.matchAll(/data-setup-target="([^"]+)"/g)].map((match) => match[1]),
+        [`single:${connection}`, `duo:${connection}`]);
+    }
+  }
+});
+
+test("oudere Q-doelen blijven afhankelijk van de geadverteerde opties", () => {
+  resetSetupState();
+  const options = ["current build", "alternate connection"];
+  state.entities.firmwareUpdateTarget.option = options;
+  assert.equal(getFirmwareConnectionSwitchModel().canSwitch, true);
+  assert.equal(getFirmwareTestTargetModel().artifactName, "openquatt-heatpump-controller-q-single-wifi");
+  assert.equal(getFirmwareTopologySwitchModel().canSwitch, false);
+  options.push("alternate topology");
+  assert.equal(getFirmwareTopologySwitchModel().canSwitch, true);
+  assert.equal(getFirmwareBuildSwitchModel("duo", "eth").canInstall, false);
+  options.push("alternate topology and connection");
+  assert.equal(getFirmwareBuildSwitchModel("duo", "eth").canInstall, true);
+  state.entities.preferredConnection = textEntity("Automatic");
+  assert.equal(getFirmwareConnectionSwitchModel(), null);
+  assert.equal(getFirmwareTopologySwitchModel().targetBuildLabel, "Heatpump Controller Q Duo");
+});
+
+test("de eerste firmwaregegevens verversen alleen de geopende configuratiestap", () => {
+  resetSetupState(quickStartState);
+  const target = quickStartState.entities.firmwareUpdateTarget;
+  delete target.option;
+  const before = getHeaderRenderSignature();
+  target.option = topologyOnly;
+  assert.notEqual(getHeaderRenderSignature(), before);
+  quickStartState.complete = true;
+  const overview = getHeaderRenderSignature();
+  delete target.option;
+  assert.equal(getHeaderRenderSignature(), overview);
+});
+
+test("een late klik op de oude checkbox bevestigt geen nieuwe keuze", () => {
+  resetSetupState(quickStartState);
+  const target = quickStartState.entities.firmwareUpdateTarget;
+  target.option = ["alternate topology"];
+  assert.equal(displayedSelection(), "");
+  delete target.option;
+  assert.equal(displayedSelection(), "");
+  target.option = topologyOnly;
+  const before = displayedSelection();
+  assert.ok(before);
+  quickStartState.entities.preferredConnection = textEntity("Ethernet");
+  confirmQuickStartSetup(before);
+  assert.equal(quickStartState.quickStartSetupConfirmation, "");
+  confirmQuickStartSetup(displayedSelection());
+  assert.equal(quickStartState.quickStartSetupDraft, "single:eth");
+});
+
+test("een verdwenen netwerkkeuze trekt de bevestiging in, ook voor een directe actie", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (path) => {
+    calls.push(path);
+    return { ok: false, status: 503 };
+  });
+  for (const topology of ["single", "duo"]) {
+    for (const connection of ["wifi", "eth"]) {
+      resetSetupState(quickStartState);
+      const entities = quickStartState.entities;
+      entities.installationTopology = textEntity(topology);
+      entities.connectionText = textEntity(connection);
+      const other = connection === "wifi" ? "eth" : "wifi";
+      quickStartState.quickStartSetupDraft = `${topology}:${other}`;
+      confirmQuickStartSetup(displayedSelection());
+      assert.match(renderSetupWorkspace(), /data-oq-quickstart-setup-confirm="[^"]+" checked/);
+      entities.preferredConnection = textEntity("Automatic");
+      await installQuickStartSetupSwitch();
+      assert.deepEqual(calls, []);
+      const html = renderSetupWorkspace();
+      assert.doesNotMatch(html, /data-oq-quickstart-setup-confirm="[^"]+" checked/);
+      assert.match(html, /data-oq-action="install-quickstart-setup" disabled/);
+      assert.ok(!html.includes(`data-setup-target="${topology}:${other}"`));
+      keepCurrentQuickStartSetup();
+      assert.equal(quickStartState.quickStartSetupUpdateComplete, false);
+    }
+  }
+});
+
+test("een wijziging tussen bevestigen en de doelcontrole stopt Quick Start vóór de eerste write", async (t) => {
+  resetSetupState(quickStartState);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (path) => {
+    calls.push(path);
+    return { ok: false, status: 503 };
+  });
+  quickStartState.entities.firmwareUpdateTarget.option = topologyOnly;
+  confirmQuickStartSetup(displayedSelection());
+  const pending = installQuickStartSetupSwitch();
+  quickStartState.entities.connectionText = textEntity("eth");
+  await pending;
+  assert.deepEqual(calls, []);
+  assert.equal(quickStartState.quickStartSetupUpdateComplete, false);
+  assert.equal(quickStartState.updateInstallBusy, false);
+});
+
+test("Quick Start controleert het teruggelezen doel en verwerkt een dubbele klik maar één keer", async (t) => {
+  const writes = [];
+  let reply, baseline;
+  t.mock.method(window, "setTimeout", (fn, ms) => setTimeout(fn, [900, 1100, 1200].includes(ms) ? 0 : ms));
+  t.mock.method(globalThis, "fetch", async (path) => {
+    if (path === "/openquatt/entities") return Response.json({ entities: writes.some((url) => url.includes("Target/set")) ? reply : baseline });
+    writes.push(path);
+    return new Response(null, { status: path.startsWith("/select/") ? 200 : 503 });
+  });
+  for (const change of ["none", "connection", "target", "channel", "missing", "empty", "upgrade", "topology", "stale", "no-consent", "legacy", "first-check"]) {
+    storage.clear();
+    resetSetupState(quickStartState);
+    const entities = quickStartState.entities;
+    entities.firmwareUpdateTarget.option = topologyOnly;
+    entities.firmwareUpdate.title = "Heatpump Controller Q Single";
+    delete entities.firmwareUpdate.latest_version;
+    entities.firmwareUpdate.value = change === "upgrade" ? "v0.49.0" : "v0.48.0";
+    if (change !== "legacy") entities.firmwareUpdate.manifest_revision = 7;
+    baseline = structuredClone(entities);
+    reply = structuredClone(entities);
+    if (!["legacy", "stale"].includes(change)) reply.firmwareUpdate.manifest_revision = 8;
+    if (change === "connection") reply.connectionText = textEntity("eth");
+    if (change === "target") Object.assign(reply.firmwareUpdateTarget, textEntity("alternate topology"));
+    if (change === "channel") Object.assign(reply.firmwareUpdateChannel, textEntity("dev"));
+    if (change === "missing") delete reply.firmwareUpdateTarget;
+    if (change === "empty") reply.firmwareUpdateTarget = {};
+    if (change === "no-consent") reply.firmwareUpdate.value = "v0.49.0";
+    if (change === "topology") {
+      quickStartState.quickStartSetupDraft = "duo:wifi";
+      Object.assign(reply.firmwareUpdateTarget, textEntity("alternate topology"));
+      reply.firmwareUpdate.title = "Heatpump Controller Q Duo";
+    }
+    if (change === "first-check") {
+      entities.firmwareUpdate.value = "";
+      entities.firmwareUpdate.title = "";
+      entities.firmwareUpdate.manifest_revision = 0;
+    }
+    writes.length = 0;
+    confirmQuickStartSetup(displayedSelection());
+    await Promise.all([installQuickStartSetupSwitch(), installQuickStartSetupSwitch()]);
+    const option = change === "topology" ? "alternate%20topology" : "current%20build";
+    const expected = [`/select/Firmware%20Update%20Target/set?option=${option}`];
+    if (change === "first-check") expected.unshift("/select/Firmware%20Update%20Channel/set?option=main");
+    if (change === "upgrade" || change === "topology") {
+      expected.push("/button/Install%20Firmware%20Update%20Target/press");
+    }
+    assert.deepEqual(writes, expected, quickStartState.controlError);
+    assert.equal(quickStartState.quickStartSetupUpdateComplete, ["none", "legacy", "first-check"].includes(change), change + quickStartState.controlError);
+    if (!quickStartState.quickStartSetupUpdateComplete) assert.equal(quickStartState.quickStartSetupConfirmation, "", change);
+    assert.equal(quickStartState.updateInstallBusy, false);
+  }
+  storage.clear();
 });
 
 test("Quick Start opent na eerste synchronisatie voor een factory-resetstatus", () => {
@@ -410,6 +595,47 @@ test("een hervatte update accepteert een duurzame overgang naar het OTA-doel", (
   assert.equal(isQuickStartSetupInstallCompletionConfirmed(), true);
 });
 
+test("hervatten laat alleen bij een uniforme Q een andere actieve interface toe", () => {
+  resetSetupState();
+  storage.clear();
+  storeQuickStartSetupInstall({
+    status: "pending", targetTopology: "single", targetConnection: "wifi", targetChannel: "main",
+    targetVersion: "v0.48.0", startedAt: Date.now(), sourceTopology: "single",
+    sourceConnection: "wifi", sourceChannel: "main", sourceVersion: "v0.47.0",
+  });
+  restoreStoredQuickStartSetupInstall();
+  state.entities.connectionText = textEntity("eth");
+  assert.equal(isQuickStartSetupInstallCompletionConfirmed(), false);
+  state.entities.firmwareUpdateTarget.option = topologyOnly;
+  state.entities.projectVersionText = textEntity("v0.49.0");
+  assert.equal(isQuickStartSetupInstallCompletionConfirmed(), false);
+  state.entities.projectVersionText = textEntity("v0.48.0");
+  assert.equal(reconcileStoredQuickStartSetupInstall(), true);
+  assert.equal(state.currentStep, "generation");
+  storage.clear();
+});
+
+test("een afgebroken update of ontbrekende sessie geeft de keuze vrij zonder bevestiging", () => {
+  for (const phase of ["Error", "Aborted", "Idle"]) {
+    resetSetupState();
+    storage.clear();
+    storeQuickStartSetupInstall({
+      status: "pending", targetTopology: "single", targetConnection: "wifi", targetChannel: "main",
+      targetVersion: "v0.49.0", startedAt: Date.now(),
+    });
+    restoreStoredQuickStartSetupInstall();
+    if (phase === "Idle") storage.clear();
+    state.quickStartSetupConfirmation = "expired";
+    state.entities.firmwareUpdateStatus = textEntity(phase);
+    assert.equal(reconcileStoredQuickStartSetupInstall(), false);
+    assert.equal(state.currentStep, "setup");
+    assert.equal(state.quickStartSetupConfirmation, "");
+    assert.equal(getFirmwareProgressModel(), null);
+    assert.ok(state.controlError);
+    assert.equal(getStoredQuickStartSetupInstall(), null);
+  }
+});
+
 test("een hervatte lopende update houdt de configuratiekeuze geblokkeerd", () => {
   resetSetupState();
   storage.clear();
@@ -465,7 +691,7 @@ test("de Quick Start-actie controleert current build en blokkeert vervolgstappen
   assert.doesNotMatch(action, /targetOption === "current build"/);
   assert.match(action, /await installQuickStartSetupFirmware\(model\);/);
   assert.match(viewSource, /getQuickStepTitleById\("setup"\)/);
-  assert.match(viewSource, /data-oq-quickstart-setup-confirm="true"/);
+  assert.match(viewSource, /data-oq-quickstart-setup-confirm=/);
   assert.match(viewSource, /t\("quickStart\.setupConfirmCheck"\)/);
   assert.match(viewSource, /t\("quickStart\.setupConfirmCurrent"\)/);
   assert.match(viewSource, /t\("quickStart\.setupKeepSoftware"\)/);

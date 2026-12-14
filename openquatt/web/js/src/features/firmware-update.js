@@ -7,83 +7,29 @@ import { startEntityPolling, stopEntityPolling } from "../core/entity-polling-co
 import { updateFirmwareState } from "../core/feature-state.js";
 import { renderModalShell } from "../core/modal-shell.js";
 import { clearQuickStartSetupInstall, getStoredQuickStartSetupInstall, state, storeQuickStartSetupInstall } from "../core/state.js";
-import { getDeviceMeta, getFirmwareAlternateConnection, getFirmwareAlternateTopology, getFirmwareBuildConnection, getFirmwareBuildLabelFor, getFirmwareConnectionLabel, getFirmwareDeviceLabel, getFirmwareHardwareProfile, getFirmwareTopologyLabel, getInstallationTopology, normalizeFirmwareConnection, normalizeInstallationTopologyLabel } from "./device-context.js";
+import { getDeviceMeta, getFirmwareNetworkMode, getFirmwareOptions, getFirmwareAlternateConnection, getFirmwareAlternateTopology, getFirmwareBuildConnection, getFirmwareBuildLabelFor, getFirmwareConnectionLabel, getFirmwareDeviceLabel, getFirmwareHardwareProfile, getFirmwareTopologyLabel, getInstallationTopology, normalizeFirmwareConnection, normalizeInstallationTopologyLabel } from "./device-context.js";
 import { closeWebServerLogStream } from "./webserver-logs.js";
 import { escapeHtml } from "../core/html.js";
 import { render } from "../core/render-scheduler.js";
 import { t } from "../i18n/index.js";
 
-  export function getFirmwareUpdateTargetOptions() {
-    const targetEntity = state.entities.firmwareUpdateTarget || {};
-    if (Array.isArray(targetEntity.option)) {
-      return targetEntity.option;
-    }
-    if (Array.isArray(targetEntity.options)) {
-      return targetEntity.options;
-    }
-    return [];
-  }
-
-  export function hasFirmwareUpdateTargetOption(option) {
-    return getFirmwareUpdateTargetOptions().includes(option);
-  }
-
   export function getFirmwareConnectionSwitchModel() {
-    if (hasEntity("preferredConnection")) {
-      return null;
-    }
-    const hardware = getFirmwareHardwareProfile();
-    const topology = getInstallationTopology();
-    const currentConnection = getFirmwareBuildConnection();
-    const targetConnection = getFirmwareAlternateConnection();
-    if (
-      hardware !== "heatpump_controller_q"
-      || (topology !== "single" && topology !== "duo")
-      || (currentConnection !== "wifi" && currentConnection !== "eth")
-      || !targetConnection
-    ) {
-      return null;
-    }
-
+    const model = getFirmwareBuildSwitchModel(getInstallationTopology(), getFirmwareAlternateConnection());
+    if (!model.available) return null;
     return {
-      canSwitch: hasEntity("firmwareUpdateTarget")
-        && hasFirmwareUpdateTargetOption("alternate connection")
-        && hasEntity("installFirmwareUpdateTarget"),
-      currentConnection,
-      targetConnection,
-      currentLabel: getFirmwareConnectionLabel(currentConnection),
-      targetLabel: getFirmwareConnectionLabel(targetConnection),
-      currentBuildLabel: getFirmwareBuildLabelFor(topology, currentConnection),
-      targetBuildLabel: getFirmwareBuildLabelFor(topology, targetConnection),
+      ...model,
+      currentLabel: getFirmwareConnectionLabel(model.currentConnection),
+      targetLabel: getFirmwareConnectionLabel(model.targetConnection),
     };
   }
 
   export function getFirmwareTopologySwitchModel() {
-    const hardware = getFirmwareHardwareProfile();
-    const currentTopology = getInstallationTopology();
-    const targetTopology = getFirmwareAlternateTopology();
-    const currentConnection = getFirmwareBuildConnection();
-    if (
-      hardware !== "heatpump_controller_q"
-      || (currentTopology !== "single" && currentTopology !== "duo")
-      || !targetTopology
-      || !["wifi", "eth"].includes(currentConnection)
-    ) {
-      return null;
-    }
-
+    const model = getFirmwareBuildSwitchModel(getFirmwareAlternateTopology(), getFirmwareBuildConnection());
+    if (!model.available) return null;
     return {
-      canSwitch: hasEntity("firmwareUpdateTarget")
-        && hasFirmwareUpdateTargetOption("alternate topology")
-        && hasEntity("installFirmwareUpdateTarget"),
-      currentTopology,
-      targetTopology,
-      currentConnection,
-      targetConnection: currentConnection,
-      currentLabel: getFirmwareTopologyLabel(currentTopology),
-      targetLabel: getFirmwareTopologyLabel(targetTopology),
-      currentBuildLabel: getFirmwareBuildLabelFor(currentTopology, currentConnection),
-      targetBuildLabel: getFirmwareBuildLabelFor(targetTopology, currentConnection),
+      ...model,
+      currentLabel: getFirmwareTopologyLabel(model.currentTopology),
+      targetLabel: getFirmwareTopologyLabel(model.targetTopology),
     };
   }
 
@@ -95,44 +41,38 @@ import { t } from "../i18n/index.js";
     const connection = normalizeFirmwareConnection(targetConnection);
     const topologyChanges = topology && topology !== currentTopology;
     const connectionChanges = connection && connection !== currentConnection;
-    const unifiedNetworkBuild = hasEntity("preferredConnection");
-    const targetOption = unifiedNetworkBuild
-      ? topologyChanges ? "alternate topology" : "current build"
-      : topologyChanges && connectionChanges
-        ? "alternate topology and connection"
-        : topologyChanges
-          ? "alternate topology"
-          : connectionChanges
-            ? "alternate connection"
-            : "current build";
+    const networkMode = getFirmwareNetworkMode();
+    const targetOption = topologyChanges && connectionChanges
+      ? "alternate topology and connection"
+      : topologyChanges
+        ? "alternate topology"
+        : connectionChanges
+          ? "alternate connection"
+          : "current build";
     const valid = hardware === "heatpump_controller_q"
+      && networkMode !== "unknown"
+      && (!connectionChanges || networkMode === "legacy")
       && ["single", "duo"].includes(currentTopology)
       && ["single", "duo"].includes(topology)
       && ["wifi", "eth"].includes(currentConnection)
       && ["wifi", "eth"].includes(connection);
-    const targetEntityAvailable = hasEntity("firmwareUpdateTarget");
-    const targetOptionAvailable = hasFirmwareUpdateTargetOption(targetOption);
+    const targetOptionAvailable = getFirmwareOptions("firmwareUpdateTarget").includes(targetOption);
     const installActionAvailable = hasEntity("installFirmwareUpdateTarget");
-    const channelEntity = state.entities.firmwareUpdateChannel || {};
-    const channelOptions = Array.isArray(channelEntity.option)
-      ? channelEntity.option
-      : Array.isArray(channelEntity.options) ? channelEntity.options : [];
-    const mainChannelAvailable = hasEntity("firmwareUpdateChannel") && channelOptions.includes("main");
+    const mainChannelAvailable = getFirmwareOptions("firmwareUpdateChannel").includes("main");
     const downgradeAvailable = isFirmwareDowngradeAvailable();
 
     return {
       available: valid,
+      networkMode,
       canInstall: valid
-        && targetEntityAvailable
         && targetOptionAvailable
         && installActionAvailable
         && mainChannelAvailable,
       canSwitch: valid
         && targetOption !== "current build"
-        && targetEntityAvailable
         && targetOptionAvailable
         && installActionAvailable,
-      targetEntityAvailable,
+      targetEntityAvailable: hasEntity("firmwareUpdateTarget"),
       targetOptionAvailable,
       installActionAvailable,
       mainChannelAvailable,
@@ -145,6 +85,31 @@ import { t } from "../i18n/index.js";
       currentBuildLabel: getFirmwareBuildLabelFor(currentTopology, currentConnection),
       targetBuildLabel: getFirmwareBuildLabelFor(topology, connection),
     };
+  }
+
+  export function getQuickStartSetupModel() {
+    // A late preference can remove the draft's network from the visible choices.
+    const connectionKey = getFirmwareBuildConnection();
+    const currentKey = `${getInstallationTopology()}:${connectionKey}`;
+    if (state.updateInstallMode !== "quickstart-setup" && state.quickStartSetupDraft
+        && connectionKey && getFirmwareNetworkMode() === "unified"
+        && !state.quickStartSetupDraft.endsWith(`:${connectionKey}`)) {
+      state.quickStartSetupDraft = "";
+      state.quickStartSetupConfirmation = "";
+    }
+    const selectedKey = state.quickStartSetupDraft || currentKey;
+    const [topology, connection] = selectedKey.split(":");
+    const model = getFirmwareBuildSwitchModel(topology, connection);
+    // A confirmation belongs to the displayed source and destination, even if a
+    // delayed preference changes the meaning of the same topology selection.
+    const firmwareCurrent = isQuickStartSetupFirmwareCurrent(model);
+    const selection = model.available && (currentKey === selectedKey || model.targetOptionAvailable)
+      && selectedKey === `${model.targetTopology}:${model.targetConnection}`
+      ? `${model.networkMode}:${currentKey}:${selectedKey}` : "";
+    const confirmation = selection && `${selection}:${firmwareCurrent}`;
+    const confirmed = Boolean(confirmation) && state.quickStartSetupConfirmation === confirmation;
+    if (!confirmed && !state.updateInstallBusy) state.quickStartSetupConfirmation = "";
+    return { ...model, currentKey, selectedKey, selection, confirmation, confirmed, firmwareCurrent };
   }
 
   export function isQuickStartSetupFirmwareCurrent(model) {
@@ -178,40 +143,18 @@ import { t } from "../i18n/index.js";
         error: t("firmwareUpdate.testTargetNoProfile"),
       };
     }
-    const topologyLabel = topology === "duo" ? "Duo" : "Single";
-
-    // Uniforme HCQ-build (herkenbaar aan preferredConnection) gebruikt het
-    // canonieke topologie-artifact zonder verbindingssuffix.
-    // preferredConnection is een runtimevoorkeur en geen buildvariant.
-    // Oudere HCQ-firmware zonder preferredConnection valt terug op het
-    // verbindingsspecifieke artifact voor de legacy OTA+MD5-route.
-    if (hardware === "heatpump_controller_q" && hasEntity("preferredConnection")) {
-      const artifactName = `openquatt-heatpump-controller-q-${topology}`;
-      return {
-        available: true,
-        artifactName,
-        otaFileName: `${artifactName}.firmware.ota.bin`,
-        manifestFileName: `${artifactName}-ota.manifest.json`,
-        label: `Heatpump Controller Q ${topologyLabel}`,
-      };
-    }
-
+    const mode = getFirmwareNetworkMode();
     const connection = getFirmwareBuildConnection();
-    if (hardware === "heatpump_controller_q") {
-      if (connection !== "wifi" && connection !== "eth") {
-        return {
-          available: false,
-          label: t("firmwareUpdate.testTargetUnknown"),
-          error: t("firmwareUpdate.testTargetNoFullProfile"),
-        };
-      }
-      const artifactName = `openquatt-heatpump-controller-q-${topology}-${connection}`;
+    const legacy = mode === "legacy" || (mode === "unknown" && !getFirmwareOptions("firmwareUpdateTarget").length && hasFirmwareTestLegacyCapability());
+    if (hardware === "heatpump_controller_q" && (mode === "unified" || (legacy && connection))) {
+      const suffix = legacy ? `-${connection}` : "";
+      const artifactName = `openquatt-heatpump-controller-q-${topology}${suffix}`;
       return {
         available: true,
         artifactName,
         otaFileName: `${artifactName}.firmware.ota.bin`,
         manifestFileName: `${artifactName}-ota.manifest.json`,
-        label: `Heatpump Controller Q ${topologyLabel} ${getFirmwareConnectionLabel(connection)}`,
+        label: getFirmwareBuildLabelFor(topology, connection),
       };
     }
     return {
@@ -338,7 +281,8 @@ import { t } from "../i18n/index.js";
         && current.replace(/^v/, "") === target.replace(/^v/, "");
     }
     const relation = compareFirmwareVersions(current, target);
-    return state.updateInstallMode === "downgrade" ? relation === 0 : relation >= 0;
+    return state.updateInstallMode === "downgrade" || state.updateInstallMode === "quickstart-setup"
+      ? relation === 0 : relation >= 0;
   }
 
   export function hasInstalledFirmwareLatestVersion(entity = getFirmwareUpdateEntity() || {}) {
@@ -392,7 +336,7 @@ import { t } from "../i18n/index.js";
       && Boolean(parseFirmwareVersion(record?.sourceVersion))
       && Boolean(parseFirmwareVersion(currentVersion))
       && (record.sourceTopology !== getInstallationTopology()
-        || record.sourceConnection !== getFirmwareBuildConnection()
+        || (getFirmwareNetworkMode() === "legacy" && record.sourceConnection !== getFirmwareBuildConnection())
         || record.sourceChannel !== getFirmwareRunningChannelLabel().toLowerCase()
         || compareFirmwareVersions(record.sourceVersion, currentVersion) !== 0);
     return expectedTopology
@@ -401,7 +345,7 @@ import { t } from "../i18n/index.js";
       && (state.updateInstallSuccessfulPhaseObserved || durableTargetTransition)
       && getFirmwareRunningChannelLabel().toLowerCase() === "main"
       && getInstallationTopology() === expectedTopology
-      && getFirmwareBuildConnection() === expectedConnection
+      && (getFirmwareBuildConnection() === expectedConnection || getFirmwareNetworkMode() === "unified")
       && hasInstalledFirmwareTargetVersion()
       && !isFirmwareProgressActive()
       && !isFirmwareUpdateInstalling();
@@ -423,14 +367,15 @@ import { t } from "../i18n/index.js";
       return false;
     }
     const record = getStoredQuickStartSetupInstall();
-    if (!record || record.status === "complete" || record.status === "skipped") {
+    if (record?.status === "complete" || record?.status === "skipped") {
       return false;
     }
     const failureMessage = getFirmwareInstallFailureMessage();
-    if (failureMessage) {
+    if (failureMessage || !record) {
       clearQuickStartSetupInstall();
+      state.quickStartSetupConfirmation = "";
       resetFirmwareInstallUiState();
-      state.controlError = failureMessage;
+      state.controlError = failureMessage || t("firmwareUpdate.confirmStaleUpdate");
       return false;
     }
     if (getFirmwareProgressPhase() === "rebooting") {
@@ -447,8 +392,9 @@ import { t } from "../i18n/index.js";
       resetFirmwareInstallUiState();
       return true;
     }
-    if (record.startedAt && Date.now() - record.startedAt > 600000) {
+    if (!record.startedAt || Date.now() - record.startedAt > 600000) {
       clearQuickStartSetupInstall();
+      state.quickStartSetupConfirmation = "";
       resetFirmwareInstallUiState();
       state.controlError = t("firmwareUpdate.confirmStaleUpdate");
     }
@@ -1045,8 +991,12 @@ import { t } from "../i18n/index.js";
       await wait(attempt === 0 ? 900 : 1200, options.signal);
       options.signal?.throwIfAborted();
       const keys = attempt === 0 ? [...FIRMWARE_MODAL_KEYS, "weatherEnabled"] : FIRMWARE_MODAL_KEYS;
-      await refreshEntities(keys, "all", { forceMissing: true });
+      // Cached selects may still reflect the optimistic write after an incomplete poll.
+      const readback = options.expectedTarget ? {} : null;
+      await refreshEntities(keys, "all", { forceMissing: true, readback });
       options.signal?.throwIfAborted();
+      if (readback && (readback.firmwareUpdateTarget !== options.expectedTarget
+          || readback.firmwareUpdateChannel !== "main" || !("firmwareUpdate" in readback))) return false;
       if (attempt === 0) {
         const weather = state.entities.weatherEnabled;
         if (weather ? (weather.value ?? weather.state) === true : !isKnownOptionalMissingEntity("weatherEnabled")) {
@@ -1259,116 +1209,63 @@ import { t } from "../i18n/index.js";
           ${renderFirmwareAdvancedOption("toggle-firmware-upload", t("firmwareUpdate.advancedUpload"), t("firmwareUpdate.advancedUploadCopy"), state.updateManualUploadOpen, busy)}
           ${renderFirmwareAdvancedOption("toggle-firmware-test", t("firmwareUpdate.advancedTest"), t("firmwareUpdate.advancedTestCopy"), state.updateTestFirmwareOpen, busy)}
         </div>
-        ${renderFirmwareConnectionSwitchSection()}
-        ${renderFirmwareTopologySwitchSection()}
+        ${state.firmwareConnectionSwitchOpen ? renderFirmwareSwitchSection(connectionSwitchModel, busy, true) : ""}
+        ${state.firmwareTopologySwitchOpen ? renderFirmwareSwitchSection(topologySwitchModel, busy, false) : ""}
         ${renderFirmwareManualUploadSection()}
         ${renderFirmwareTestSection()}
       </div>
     `;
   }
 
-  export function renderFirmwareConnectionSwitchSection() {
-    const model = getFirmwareConnectionSwitchModel();
-    if (!model || !state.firmwareConnectionSwitchOpen) {
-      return "";
-    }
-
-    const progress = getFirmwareProgressModel();
-    const busy = Boolean(progress || state.updateInstallBusy || isFirmwareUpdateChecking());
-    const confirmed = Boolean(state.firmwareConnectionSwitchConfirmed);
-    const targetIsEthernet = model.targetConnection === "eth";
+  function renderFirmwareSwitchSection(model, busy, connection) {
+    if (!model) return "";
+    const kind = connection ? "connection" : "topology";
+    const channel = getFirmwareChannelLabel();
+    const target = model.targetLabel;
+    const confirmed = connection ? state.firmwareConnectionSwitchConfirmed : state.firmwareTopologySwitchConfirmed;
     const unavailable = !model.canSwitch;
-    const warning = targetIsEthernet
-      ? t("firmwareUpdate.connWarnEth")
-      : t("firmwareUpdate.connWarnWifi");
+    const ethernet = model.targetConnection === "eth";
+    const duo = model.targetTopology === "duo";
+    const warning = connection
+      ? ethernet ? t("firmwareUpdate.connWarnEth") : t("firmwareUpdate.connWarnWifi")
+      : duo ? t("firmwareUpdate.topoWarnDuo") : t("firmwareUpdate.topoWarnSingle");
+    const confirmation = connection
+      ? ethernet ? t("firmwareUpdate.connConfirmEth") : t("firmwareUpdate.connConfirmWifi")
+      : duo ? t("firmwareUpdate.topoConfirmDuo") : t("firmwareUpdate.topoConfirmSingle");
     const statusNote = unavailable
-      ? `<p class="oq-helper-modal-note oq-helper-modal-note--muted">${escapeHtml(t("firmwareUpdate.connLoading"))}</p>`
+      ? `<p class="oq-helper-modal-note oq-helper-modal-note--muted">${escapeHtml(connection ? t("firmwareUpdate.connLoading") : t("firmwareUpdate.topoLoading"))}</p>`
       : "";
 
     return `
       <div class="oq-firmware-advanced-detail">
         <div class="oq-firmware-advanced-detail-head">
-          <strong>${escapeHtml(t("firmwareUpdate.advancedConnection"))}</strong>
-          <span>${escapeHtml(t("firmwareUpdate.connCopy", { channel: getFirmwareChannelLabel() }))}</span>
+          <strong>${escapeHtml(connection ? t("firmwareUpdate.advancedConnection") : t("firmwareUpdate.advancedTopology"))}</strong>
+          <span>${escapeHtml(connection ? t("firmwareUpdate.connCopy", { channel }) : t("firmwareUpdate.topoCopy", { channel }))}</span>
         </div>
         <div class="oq-helper-modal-grid">
           <div class="oq-helper-modal-row">
-            <span class="oq-helper-modal-label">${escapeHtml(t("firmwareUpdate.connCurrent"))}</span>
+            <span class="oq-helper-modal-label">${escapeHtml(connection ? t("firmwareUpdate.connCurrent") : t("firmwareUpdate.topoCurrent"))}</span>
             <strong class="oq-helper-modal-value">${escapeHtml(model.currentBuildLabel)}</strong>
           </div>
           <div class="oq-helper-modal-row">
-            <span class="oq-helper-modal-label">${escapeHtml(t("firmwareUpdate.connAlt"))}</span>
+            <span class="oq-helper-modal-label">${escapeHtml(connection ? t("firmwareUpdate.connAlt") : t("firmwareUpdate.topoAlt"))}</span>
             <strong class="oq-helper-modal-value">${escapeHtml(model.targetBuildLabel)}</strong>
           </div>
         </div>
         <p class="oq-helper-modal-note">${escapeHtml(warning)}</p>
         ${statusNote}
         <label class="oq-helper-modal-check">
-          <input type="checkbox" data-oq-firmware-connection-confirm="true" ${confirmed ? "checked" : ""} ${busy || unavailable ? "disabled" : ""}>
-          <span>${escapeHtml(targetIsEthernet ? t("firmwareUpdate.connConfirmEth") : t("firmwareUpdate.connConfirmWifi"))}</span>
+          <input type="checkbox" data-oq-firmware-${kind}-confirm="true" ${confirmed ? "checked" : ""} ${busy || unavailable ? "disabled" : ""}>
+          <span>${escapeHtml(confirmation)}</span>
         </label>
         <div class="oq-firmware-advanced-footer">
           <button
             class="oq-helper-button oq-helper-button--ghost"
             type="button"
-            data-oq-action="install-firmware-connection-switch"
+            data-oq-action="install-firmware-${kind}-switch"
             ${busy || unavailable || !confirmed ? "disabled" : ""}
           >
-            ${escapeHtml(t("firmwareUpdate.connSwitchTo", { target: model.targetLabel }))}
-          </button>
-        </div>
-      </div>
-    `;
-  }
-
-  export function renderFirmwareTopologySwitchSection() {
-    const model = getFirmwareTopologySwitchModel();
-    if (!model || !state.firmwareTopologySwitchOpen) {
-      return "";
-    }
-
-    const progress = getFirmwareProgressModel();
-    const busy = Boolean(progress || state.updateInstallBusy || isFirmwareUpdateChecking());
-    const confirmed = Boolean(state.firmwareTopologySwitchConfirmed);
-    const unavailable = !model.canSwitch;
-    const targetIsDuo = model.targetTopology === "duo";
-    const warning = targetIsDuo
-      ? t("firmwareUpdate.topoWarnDuo")
-      : t("firmwareUpdate.topoWarnSingle");
-    const statusNote = unavailable
-      ? `<p class="oq-helper-modal-note oq-helper-modal-note--muted">${escapeHtml(t("firmwareUpdate.topoLoading"))}</p>`
-      : "";
-
-    return `
-      <div class="oq-firmware-advanced-detail">
-        <div class="oq-firmware-advanced-detail-head">
-          <strong>${escapeHtml(t("firmwareUpdate.advancedTopology"))}</strong>
-          <span>${escapeHtml(t("firmwareUpdate.topoCopy", { channel: getFirmwareChannelLabel() }))}</span>
-        </div>
-        <div class="oq-helper-modal-grid">
-          <div class="oq-helper-modal-row">
-            <span class="oq-helper-modal-label">${escapeHtml(t("firmwareUpdate.topoCurrent"))}</span>
-            <strong class="oq-helper-modal-value">${escapeHtml(model.currentBuildLabel)}</strong>
-          </div>
-          <div class="oq-helper-modal-row">
-            <span class="oq-helper-modal-label">${escapeHtml(t("firmwareUpdate.topoAlt"))}</span>
-            <strong class="oq-helper-modal-value">${escapeHtml(model.targetBuildLabel)}</strong>
-          </div>
-        </div>
-        <p class="oq-helper-modal-note">${escapeHtml(warning)}</p>
-        ${statusNote}
-        <label class="oq-helper-modal-check">
-          <input type="checkbox" data-oq-firmware-topology-confirm="true" ${confirmed ? "checked" : ""} ${busy || unavailable ? "disabled" : ""}>
-          <span>${escapeHtml(targetIsDuo ? t("firmwareUpdate.topoConfirmDuo") : t("firmwareUpdate.topoConfirmSingle"))}</span>
-        </label>
-        <div class="oq-firmware-advanced-footer">
-          <button
-            class="oq-helper-button oq-helper-button--ghost"
-            type="button"
-            data-oq-action="install-firmware-topology-switch"
-            ${busy || unavailable || !confirmed ? "disabled" : ""}
-          >
-            ${escapeHtml(t("firmwareUpdate.topoSwitchTo", { target: model.targetLabel }))}
+            ${escapeHtml(connection ? t("firmwareUpdate.connSwitchTo", { target }) : t("firmwareUpdate.topoSwitchTo", { target }))}
           </button>
         </div>
       </div>
@@ -1483,7 +1380,6 @@ import { t } from "../i18n/index.js";
     }
 
     const entity = getFirmwareUpdateEntity();
-    const channelEntity = state.entities.firmwareUpdateChannel || null;
     const { current, latest } = getFirmwareUpdateVersions();
     const checking = isFirmwareUpdateChecking();
     const installing = isFirmwareUpdateInstalling();
@@ -1506,9 +1402,7 @@ import { t } from "../i18n/index.js";
         : downgradeAvailable
           ? t("firmwareUpdate.modalDowngradeTitle")
         : getFirmwareTitle();
-    const channelOptions = channelEntity
-      ? (Array.isArray(channelEntity.option) ? channelEntity.option : Array.isArray(channelEntity.options) ? channelEntity.options : [])
-      : [];
+    const channelOptions = getFirmwareOptions("firmwareUpdateChannel");
     const connectionSwitchModel = getFirmwareConnectionSwitchModel();
     const topologySwitchModel = getFirmwareTopologySwitchModel();
     const showConnectionSwitchAction = Boolean(connectionSwitchModel && !justCompleted);

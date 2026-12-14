@@ -139,6 +139,22 @@ import { formatDate, formatTime, t } from "../i18n/index.js";
     return String(getDeviceMeta().hardwareProfile || entityProfile).trim().toLowerCase();
   }
 
+  export function getFirmwareOptions(key) {
+    const entity = state.entities[key] || {};
+    return Array.isArray(entity.option) ? entity.option : Array.isArray(entity.options) ? entity.options : [];
+  }
+
+  export function getFirmwareNetworkMode() {
+    // Transitional builds already had the preference but still advertised four targets.
+    const options = getFirmwareOptions("firmwareUpdateTarget");
+    if (options.length && !options.includes("current build")) return "unknown";
+    if (hasEntity("preferredConnection")) return "unified";
+    if (options.length === 2 && options.includes("alternate topology")) {
+      return "unified";
+    }
+    return options.includes("alternate connection") ? "legacy" : "unknown";
+  }
+
   export function getFirmwareBuildConnection() {
     return normalizeFirmwareConnection(getEntityValue("preferredConnection"))
       || normalizeFirmwareConnection(getEntityValue("connectionText"))
@@ -171,7 +187,7 @@ import { formatDate, formatTime, t } from "../i18n/index.js";
     const topologyLabel = getFirmwareTopologyLabel(topology);
     const hardware = getFirmwareHardwareProfile();
     if (hardware === "heatpump_controller_q") {
-      if (hasEntity("preferredConnection")) {
+      if (getFirmwareNetworkMode() === "unified") {
         return `Heatpump Controller Q ${topologyLabel}`;
       }
       return `Heatpump Controller Q ${topologyLabel} ${getFirmwareConnectionLabel(connection)}`;

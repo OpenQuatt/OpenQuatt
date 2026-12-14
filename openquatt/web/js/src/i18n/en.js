@@ -931,7 +931,7 @@ export default {
     step: "Step {n}",
     setup: {
       title: "Setup and software update",
-      copy: "Choose Single or Duo and Wi-Fi or Ethernet. OpenQuatt then checks the stable main release and installs it only when needed.",
+      copy: "Choose your setup and decide whether to update the software.",
     },
     generation: {
       title: "Choose your Quatt Hybrid",

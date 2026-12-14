@@ -256,7 +256,7 @@ function updateFrequencyRangeControl(input) {
     }
 
     if (event.target.dataset.oqQuickstartSetupConfirm) {
-      confirmQuickStartSetup(Boolean(event.target.checked));
+      confirmQuickStartSetup(event.target.checked ? event.target.dataset.oqQuickstartSetupConfirm : "");
       render();
       return;
     }

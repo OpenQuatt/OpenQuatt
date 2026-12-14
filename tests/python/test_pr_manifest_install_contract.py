@@ -110,10 +110,12 @@ class PrManifestInstallContractTest(unittest.TestCase):
         )
 
     def test_webapp_uniform_selection_uses_preferred_connection(self) -> None:
-        self.assertIn(
-            'hardware === "heatpump_controller_q" && hasEntity("preferredConnection")',
-            WEB_UPDATE,
-        )
+        context = (ROOT / "openquatt/web/js/src/features/device-context.js").read_text()
+        self.assertIn('if (hasEntity("preferredConnection")) return "unified"', context)
+        self.assertIn('options.includes("alternate topology")', context)
+        test_target = WEB_UPDATE.split("function getFirmwareTestTargetModel()", 1)[1].split("export function", 1)[0]
+        self.assertIn("getFirmwareNetworkMode()", test_target)
+        self.assertIn('hardware === "heatpump_controller_q"', test_target)
         self.assertIn("hasFirmwareTestManifestCapability", WEB_UPDATE)
         self.assertIn("hasFirmwareTestLegacyCapability", WEB_UPDATE)
 

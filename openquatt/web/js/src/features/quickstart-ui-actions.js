@@ -16,7 +16,7 @@ import {
 import { isQuickStartStepSelectionAllowed, selectQuickStepByOffset } from "./quickstart.js";
 import { t } from "../i18n/index.js";
 import { installQuickStartSetupSwitch, keepCurrentQuickStartSetup } from "./firmware-actions.js";
-import { getFirmwareBuildConnection, getInstallationTopology } from "./device-context.js";
+import { getFirmwareProgressModel, getQuickStartSetupModel } from "./firmware-update.js";
 import {
   captureUsageTelemetryPreview,
   loadUsageTelemetryPreviewCloudEnabled,
@@ -26,13 +26,13 @@ import {
 const USAGE_TELEMETRY_PREPARATION_ACTION = "quickstart-usage-telemetry-prepare";
 let quickStartPreparationId = 0;
 
-export function confirmQuickStartSetup(confirmed) {
-  if (confirmed && !state.quickStartSetupDraft) {
-    const topology = getInstallationTopology();
-    const connection = getFirmwareBuildConnection();
-    state.quickStartSetupDraft = topology && connection ? `${topology}:${connection}` : "";
-  }
-  state.quickStartSetupConfirmed = Boolean(confirmed) && Boolean(state.quickStartSetupDraft);
+export function confirmQuickStartSetup(selection) {
+  if (state.updateInstallBusy || getFirmwareProgressModel()) return;
+  const model = getQuickStartSetupModel();
+  const confirmed = selection && selection === model.confirmation;
+  if (confirmed) state.quickStartSetupDraft = model.selectedKey;
+  state.quickStartSetupConfirmation = confirmed ? selection : "";
+  if (confirmed && !model.canInstall) void refreshQuickStartStepHydration("setup");
 }
 
 async function prepareQuickStartStep(stepId) {
@@ -108,7 +108,7 @@ const quickStartActionHandlers = {
   "open-quickstart-modal": () => {
     state.currentStep = "setup";
     state.quickStartSetupDraft = "";
-    state.quickStartSetupConfirmed = false;
+    state.quickStartSetupConfirmation = "";
     state.quickStartModalMode = "wizard";
     state.quickStartModalOpen = true;
     render();
@@ -143,6 +143,7 @@ const quickStartActionHandlers = {
     void prepareQuickStartStep(state.currentStep);
   },
   "select-quickstart-setup": (button) => {
+    if (state.updateInstallBusy || getFirmwareProgressModel()) return;
     const target = button.dataset.setupTarget || "";
     const [targetTopology, targetConnection] = target.split(":");
     const preserveCompletedInstall = hasCompletedQuickStartSetupInstallFor(targetTopology, targetConnection);
@@ -151,7 +152,7 @@ const quickStartActionHandlers = {
     }
     state.quickStartSetupUpdateComplete = preserveCompletedInstall;
     state.quickStartSetupDraft = target;
-    state.quickStartSetupConfirmed = false;
+    state.quickStartSetupConfirmation = "";
     state.controlError = "";
     state.controlNotice = "";
     render();
