@@ -43,6 +43,8 @@ Onder de frequentiesliders zie je voor verwarmen en koelen de hoogste stand binn
 
 Bij **Quatt Hybrid-versie** staat de ingestelde generatie boven de uitgelezen generatie en firmwareversie per buitenunit. Via **Aanpassen** kun je de buitenunits opnieuw laten detecteren.
 
+Bij twee V1-buitenunits toont het technische schema voor beide dezelfde systeemflow. Zie je twee keer 446 L/h, dan is de totale flow 446 L/h. Bij een gemengde Duo toont de V1.5 of V2 de eigen meting, ook als die 0 L/h is. Een streepje betekent dat de meting ontbreekt.
+
 #### Vorstcirculatie
 
 Bij **Flowregeling → Geavanceerde flow-afstelling** stel je **Vorstcirculatie start onder** in (5–15 °C, standaard 5 °C). OpenQuatt start CM98 normaal onder die buitentemperatuur en stopt 1 °C hoger. Na een herstart kan de circulatie ook binnen die 1 °C-band starten. Kies je 15 °C, dan stopt de vorstcirculatie bij 16 °C. De instelling blijft bewaard na een herstart. Ze verandert de beveiliging bij ontbrekende buitentemperatuur en de grens voor opstarten met koud water niet.
