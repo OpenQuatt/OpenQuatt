@@ -40,6 +40,8 @@ Koppel je met een geldige code, dan gaat de controller naar het account van wie 
 - **Meldingen**: dezelfde actuele meldingen als in de [web-app](web-app.md#hoofdschermen), bij een Duo met de warmtepomp erbij, en opgeloste meldingen van de afgelopen 90 dagen. Bij een kritieke melding stuurt de app een pushmelding, hooguit één per melding per 10 minuten.
 - **Online of offline**: hoort de cloud 2 minuten niets van de controller, dan staat de woning op offline.
 
+Het technische schema toont per warmtepomp dezelfde flow als de lokale web-app. Twee V1-buitenunits delen één systeemflow. Tel die waarden dus niet bij elkaar op.
+
 Heb je meer woningen met elk een eigen controller, dan wissel je linksboven in de app of rechtsboven op het webpaneel.
 
 ## Wat er naar de cloud gaat

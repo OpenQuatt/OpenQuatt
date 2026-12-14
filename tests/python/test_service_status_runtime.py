@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components/openquatt_service_status"
 
 ADAPTERS = r"""
+#define OQ_TOPOLOGY_DUO 1
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -216,6 +217,8 @@ int main() {
     OpenQuattServiceStatus::StringGlobal status(escaped);
     OpenQuattServiceStatus::FloatGlobal result(1234.0F), gain(0.01230F);
     parent.set_commissioning_status(&status); parent.set_boiler_result_w(&result); parent.set_flow_kp_suggested(&gain);
+    parent.set_display_flows(446.5F, 446.5F);
+    assert(parent.display_flows().hp1 == 447 && parent.display_flows().hp2 == 447);
     parent.set_warmup_progress(3, 120); parent.publish();
     AsyncWebServerRequest text("/openquatt/service/status"); render(handler, text);
     std::cout << text.raw.body << '\n';
@@ -233,6 +236,7 @@ int main() {
     send_hook = [&]() {
       if (changed) return;
       changed = true; assert(lock_depth == 0); source_access = true;
+      parent.set_display_flows(0, 0);
       for (int i = 0; i < 20; ++i) { status.value() = std::string(i % 2 ? 100U : 8000U, 'b'); parent.publish(); }
       source_access = false;
     };
@@ -240,6 +244,11 @@ int main() {
     send_hook = {};
     assert(changed && in_flight.raw.body == long_text.raw.body && live_buffers == 2);
     AsyncWebServerRequest next("/openquatt/service/status"); render(handler, next); coherent(next.raw.body);
+    for (const auto* key : {"hp1DisplayFlow", "hp2DisplayFlow"}) {
+      const auto prefix = std::string("\"") + key + "\":{\"state\":";
+      assert(in_flight.raw.body.find(prefix + "447,") != std::string::npos);
+      assert(next.raw.body.find(prefix + "0,") != std::string::npos);
+    }
 
     // Cache freshness, skipped publication, expiry, retry and timer wrap.
     parent.reset_clock(100U); parent.publish();
@@ -326,6 +335,8 @@ class ServiceStatusRuntimeTest(unittest.TestCase):
         self.assertEqual(payload["commissioningStatus"]["state"], payload["commissioningStatus"]["value"])
         self.assertEqual(payload["warmupStatus"]["value"], 3)
         self.assertEqual(payload["warmupElapsed"]["value"], 120)
+        for key in ("hp1DisplayFlow", "hp2DisplayFlow"):
+            self.assertEqual(payload[key], {"state": 447, "value": 447, "uom": "L/h"})
         self.assertEqual(payload["boilerPowerTestResult"], {"state": 1234, "value": 1234, "uom": "W"})
         self.assertEqual(payload["flowKpSuggested"], {"state": 0.0123, "value": 0.0123})
         self.assertEqual(payload["flowKiSuggested"]["value"], "nan")

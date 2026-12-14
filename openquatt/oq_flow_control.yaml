@@ -191,6 +191,10 @@ sensor:
     update_interval: 1s
     lambda: |-
       return oq_flow_runtime::runtime().local_flow(${oq_flow_mismatch_threshold_lph});
+    on_value:
+      then:
+        - lambda: |-
+            oq_flow_runtime::runtime().publish_display_flows(${oq_flow_mismatch_threshold_lph});
 
 binary_sensor:
   - platform: template

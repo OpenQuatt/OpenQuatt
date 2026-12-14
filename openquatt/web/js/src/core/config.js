@@ -90,6 +90,7 @@
     ["connectionText", DOMAIN_TEXT_SENSOR, "OpenQuatt Connection"],
     ["preferredConnection", DOMAIN_SELECT, "Preferred Connection"],
     ...createHpEntityPair("Generation", DOMAIN_TEXT_SENSOR, "ODU generation"),
+    ...createHpEntityPair("DisplayFlow", DOMAIN_SENSOR, "Display flow"),
     ...createHpEntityPair("OduFirmware", DOMAIN_TEXT_SENSOR, "ODU PCB firmware version"),
     ...createHpEntityPair("CompressorLevelProfile", DOMAIN_TEXT_SENSOR, "Compressor level profile"),
     ...createHpEntityPair("GenerationVariant", DOMAIN_TEXT_SENSOR, "ODU generation variant"),
@@ -938,7 +939,7 @@
     ["freq", "Freq"],
     ["freqDemand", "CompressorFrequencyDemand"],
     ["fanSpeed", "FanSpeed"],
-    ["flow", "Flow"],
+    ["flow", "DisplayFlow"],
     ["evaporatorCoilTemp", "EvaporatorCoilTemp"],
     ["innerCoilTemp", "InnerCoilTemp"],
     ["outsideTemp", "OutsideTemp"],
@@ -1302,6 +1303,8 @@
     ...hpEntityKeyPairs(["Mode"]),
   ];
   export const SERVICE_STATUS_ENTITY_KEYS = new Set([
+    "hp1DisplayFlow",
+    "hp2DisplayFlow",
     "warmupStatus",
     "warmupElapsed",
     "commissioningStatus",

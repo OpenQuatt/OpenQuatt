@@ -390,6 +390,28 @@
   }
 
   function getEntity(domain, name) {
+    // Preview only: model the service snapshot's display flows.
+    const display = domain === "sensor" && /^HP([12]) - Display flow$/.exec(name);
+    if (display) {
+      const hp = Number(display[1]);
+      if (hp === 2 && state.installation === "single") return undefined;
+      const valueOf = (sensorName) => {
+        const value = entities.get(entityKey("sensor", sensorName))?.value;
+        return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+      };
+      const raw = valueOf(`HP${hp} - Flow`);
+      const v1 = entities.get(entityKey("select", "Quatt Hybrid version"))?.value === "V1";
+      const duo = state.installation === "duo";
+      const generation = entities.get(entityKey("text_sensor", `HP${hp} - ODU generation`))?.value;
+      let value = raw;
+      if (v1 && (!duo || !["V1.5", "V2"].includes(generation))) {
+        if (!duo || generation === "V1" || !(raw > 0)) {
+          value = valueOf("Flow average (Selected)") ?? valueOf("Controller Flow")
+            ?? valueOf("Flow average (local)") ?? (duo ? null : raw);
+        }
+      }
+      return { domain, name, value: value === null ? null : Math.round(value), state: "", uom: "L/h" };
+    }
     return entities.get(entityKey(domain, name));
   }
 
@@ -1053,6 +1075,8 @@
   const SERVICE_STATUS_ENTITY_MAP = {
     warmupStatus: ["sensor", "Controlled warmup status"],
     warmupElapsed: ["sensor", "Controlled warmup elapsed"],
+    hp1DisplayFlow: ["sensor", "HP1 - Display flow"],
+    hp2DisplayFlow: ["sensor", "HP2 - Display flow"],
     commissioningStatus: ["text_sensor", "Commissioning status"],
     cm100Active: ["binary_sensor", "CM100 active"],
     boilerPowerTestResult: ["sensor", "Boiler power test result"],

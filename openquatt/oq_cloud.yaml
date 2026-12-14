@@ -57,7 +57,8 @@ openquatt_cloud:
     hp1.compressor_hz_demand = number(id(hp1_compressor_frequency_demand));
     hp1.water_in_temp = number(id(hp1_water_in_temp));
     hp1.water_out_temp = number(id(hp1_water_out_temp));
-    hp1.flow_lph = number(id(hp1_flow));
+    const auto display_flows = id(oq_service_status_endpoint).display_flows();
+    hp1.flow_lph = display_flows.hp1;
     hp1.outside_temp = number(id(hp1_outside_temp));
     hp1.fan_rpm = number(id(hp1_fan_speed));
     hp1.condenser_pressure_bar = number(id(hp1_condenser_pressure));
@@ -79,7 +80,7 @@ openquatt_cloud:
     hp2.compressor_hz_demand = number(id(${secondary_hp_id}_compressor_frequency_demand));
     hp2.water_in_temp = number(id(${secondary_hp_id}_water_in_temp));
     hp2.water_out_temp = number(id(${secondary_hp_id}_water_out_temp));
-    hp2.flow_lph = number(id(${secondary_hp_id}_flow));
+    hp2.flow_lph = display_flows.hp2;
     hp2.outside_temp = number(id(${secondary_hp_id}_outside_temp));
     hp2.fan_rpm = number(id(${secondary_hp_id}_fan_speed));
     hp2.condenser_pressure_bar = number(id(${secondary_hp_id}_condenser_pressure));
