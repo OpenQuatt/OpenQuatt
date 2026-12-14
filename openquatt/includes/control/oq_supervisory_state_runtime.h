@@ -103,7 +103,6 @@ class Runtime {
     const auto boot = oq_boot_resume_runtime::handoff_active(millis()) ? BootPump::HOLD : boot_pump_;
     return oq_flow_control::pump_owner(cm, compressor_postflow_active_, boot);
   }
-  bool compressor_postflow_active() const { return this->compressor_postflow_active_; }
   uint8_t power_house_low_load_hold_hp() const { return this->power_house_low_load_hold_hp_; }
   // The heat pump(s) may heat for external heating support only: the house request itself
   // has not passed the low-load gate.
@@ -295,17 +294,14 @@ class Runtime {
 #endif
     using oq_flow_control::BootPump;
     const bool held_boot_pump = boot_pump_ == BootPump::HOLD;
-    const auto stopped_handoff_needs_postflow = [&](uint8_t hp, bool postflow_required) {
-      const auto& incidents = id(oq_incident_manager);
-      return postflow_required && incidents.boot_stop_postflow_pending(hp, now_ms);
-    };
-    // The failed handoff owns its postflow even after the initial boot pump guard has ended.
-    bool boot_postflow = stopped_handoff_needs_postflow(1U, hp1_postflow.required);
+    const bool controller_restart = software_restart_ || cold_power_on_;
+    const auto& incidents = id(oq_incident_manager);
+    bool boot_postflow = hp1_postflow.required && incidents.initial_stop_pending(1U);
 #if OQ_TOPOLOGY_DUO
-    boot_postflow |= stopped_handoff_needs_postflow(2U, hp2_postflow.required);
+    boot_postflow |= hp2_postflow.required && incidents.initial_stop_pending(2U);
 #endif
-    boot_pump_ = boot_postflow ? BootPump::POSTFLOW : BootPump::NORMAL;
-    if (!oq_boot_resume_runtime::handoff_active(now_ms, true) && (software_restart_ || cold_power_on_) &&
+    boot_pump_ = controller_restart && boot_postflow ? BootPump::POSTFLOW : BootPump::NORMAL;
+    if (controller_restart && !oq_boot_resume_runtime::handoff_active(now_ms, true) &&
         boot_circulation_.pending(telemetry_now_ms)) {
       const auto idle = [telemetry_now_ms](const auto& receipts) {
         return oq_supervisory_state::boot_standby_observed(receipts.working_mode, receipts.compressor_frequency,

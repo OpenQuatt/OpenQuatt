@@ -112,29 +112,19 @@ class Runtime {
     const bool want_manual = id(oq_flow_control_mode).active_index().value_or(0) == 1;
     const bool frost = cm_code == 98;
     const bool handoff = oq_boot_resume_runtime::handoff_active(millis());
-    if (cm_code == 1 && config.owner == PumpOwner::HOLD) {
-      waiting_for_boot_pump_ |= handoff;
+    if (config.owner == PumpOwner::HOLD && cm_code != 0) {
+      // Resume PI only after a real handoff. The early standby readback hold also uses HOLD.
+      waiting_for_boot_pump_ |= handoff && !auto_after_frost_;
       publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
       return;
     }
-    const bool postflow = config.owner == PumpOwner::POSTFLOW || config.owner == PumpOwner::BOOT_POSTFLOW;
+    const bool postflow = config.owner == PumpOwner::POSTFLOW;
     if (!postflow) postflow_recovery_ = {};
     if (config.owner == PumpOwner::BOOT_POSTFLOW) {
       // Only the unresolved boot episode uses a last-good fallback instead
       // of the ordinary postflow recovery. Never slow a proven faster pump.
       const int pwm = last_auto_target_is_cooling_ ? id(oq_flow_last_good_pwm_cooling) : id(oq_flow_last_good_pwm);
-      auto& intent = oq_flow_control::pump_intent;
-      intent.enter(config.owner);
-      intent.pwm[0] = intent.pwm[1] = -1;
-      const auto apply = [&](unsigned hp, auto& pump, bool online) {
-        if (!online || !boot_postflow_pwm_allowed(hp, pwm)) return;
-        intent.pwm[hp - 1U] = pwm;
-        write_pump_if_changed_(pump, pwm, true);
-      };
-      apply(1U, id(hp1_pump_speed), id(hp1_is_online));
-#if OQ_TOPOLOGY_DUO
-      apply(2U, id(hp2_pump_speed), id(hp2_is_online));
-#endif
+      write_pumps_(pwm, config.owner);
       publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
       return;
     }
@@ -209,13 +199,6 @@ class Runtime {
         id(oq_manual_flow_active) && cm_code == 100 && task_code == oq_commissioning::TASK_MANUAL_FLOW;
     const bool hp_water_calibration_pi = id(oq_hp_water_calibration_active) && cm_code == 100 &&
                                          task_code == oq_commissioning::TASK_HP_WATER_CALIBRATION;
-    // The write guard preserves the actual circulation during acquisition. Do
-    // not advance AUTO from a command that neither ODU could have received.
-    if (!want_manual && !frost && config.owner == PumpOwner::HOLD) {
-      waiting_for_boot_pump_ |= handoff && !auto_after_frost_;
-      publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
-      return;
-    }
     if (waiting_for_boot_pump_) {
       waiting_for_boot_pump_ = false;
       if (!want_manual && !frost) {
@@ -396,14 +379,19 @@ class Runtime {
     auto& intent = oq_flow_control::pump_intent;
     intent.enter(owner);
     if (owner == PumpOwner::HOLD) return;
-    const auto retry = [&](bool online, const oq_sources::RawFloatReceipt& readback) {
-      return confirm_fallback && online && (!readback.fresh(now, 45000U) || readback.value != pwm);
+    const auto apply = [&](unsigned hp, auto& pump, bool online, const oq_sources::RawFloatReceipt& readback) {
+      const bool boot = owner == PumpOwner::BOOT_POSTFLOW;
+      if (boot && (!online || !boot_postflow_pwm_allowed(hp, pwm))) {
+        intent.pwm[hp - 1U] = -1;
+        return;
+      }
+      intent.pwm[hp - 1U] = pwm;
+      const bool retry = confirm_fallback && online && (!readback.fresh(now, 45000U) || readback.value != pwm);
+      write_pump_if_changed_(pump, pwm, boot || retry);
     };
-    intent.pwm[0] = pwm;
-    write_pump_if_changed_(id(hp1_pump_speed), pwm, retry(id(hp1_is_online), oq_sources::hp1.pump_pwm));
+    apply(1U, id(hp1_pump_speed), id(hp1_is_online), oq_sources::hp1.pump_pwm);
 #if OQ_TOPOLOGY_DUO
-    intent.pwm[1] = pwm;
-    write_pump_if_changed_(id(hp2_pump_speed), pwm, retry(id(hp2_is_online), oq_sources::hp2.pump_pwm));
+    apply(2U, id(hp2_pump_speed), id(hp2_is_online), oq_sources::hp2.pump_pwm);
 #endif
   }
 

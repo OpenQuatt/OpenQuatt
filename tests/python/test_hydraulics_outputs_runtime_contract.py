@@ -19,16 +19,20 @@ AUX_RUNTIME = (ROOT / "openquatt/includes/control/oq_aux_relay_runtime.h").read_
 class HydraulicsOutputsRuntimeContractTest(unittest.TestCase):
     def test_failed_handoff_uses_boot_postflow_even_after_initial_pump_guard_ends(self):
         supervisor = (ROOT / "openquatt/includes/control/oq_supervisory_state_runtime.h").read_text()
-        start = supervisor.index("    const auto stopped_handoff_needs_postflow =")
-        end = supervisor.index("    boot_pump_ =", start)
+        start = supervisor.index("    const bool controller_restart =")
+        end = supervisor.index("    if (controller_restart &&", start)
         boot_postflow = supervisor[start:end]
         self.assertIn("boot_pump_ = BootPump::POSTFLOW;", supervisor)
         manager = (ROOT / "components/openquatt_incident_manager/OpenQuattIncidentManager.cpp").read_text()
-        postflow_pending = function(manager, "bool OpenQuattIncidentManager::boot_stop_postflow_pending(")
+        postflow_pending = function(manager, "bool OpenQuattIncidentManager::initial_stop_pending(")
+        boot_runtime = (ROOT / "openquatt/includes/control/oq_boot_resume_runtime.h").read_text()
+        active = function(boot_runtime, "inline bool handoff_active(")
         cpp = r"""
 #include <cassert>
 #include "openquatt/includes/control/oq_supervisory_state_logic.h"
 #include "openquatt/includes/control/oq_hp_boot_resume.h"
+#include "openquatt/includes/control/oq_flow_control_logic.h"
+using namespace oq_flow_control;
 struct UnitState {
   oq_boot_resume::Policy boot_resume;
   bool startup_released{};
@@ -37,15 +41,21 @@ struct UnitState {
 struct OpenQuattIncidentManager {
   UnitState units[2];
   const UnitState* unit_(unsigned hp) const { return hp==1 || (hp==2 && OQ_TOPOLOGY_DUO) ? &units[hp-1] : nullptr; }
-  bool boot_stop_postflow_pending(uint8_t, uint32_t) const;
+  bool initial_stop_pending(uint8_t) const;
+  bool boot_handoff_provisional(unsigned hp) const { return unit_(hp)->boot_resume.provisional(); }
+  bool boot_resume_pending(unsigned hp, uint32_t now) const { return unit_(hp)->boot_resume.pending(now); }
+  bool live_boot_resume(unsigned hp) const { return unit_(hp)->boot_resume.live(); }
 } oq_incident_manager;
 #define id(v) v
-""" + postflow_pending + r"""
-bool classify(bool first_required, bool second_required, uint32_t now_ms) {
+""" + postflow_pending + active + r"""
+bool classify(bool first_required, bool second_required, uint32_t now_ms, bool cold_power_on_=true,
+              bool software_restart_=false) {
+  BootPump boot_pump_{};
   const oq_supervisory_state::CompressorPostflowStatus hp1_postflow{first_required,false};
   [[maybe_unused]] const oq_supervisory_state::CompressorPostflowStatus hp2_postflow{second_required,false};
 """ + boot_postflow + r"""
-  return boot_postflow;
+  if (handoff_active(now_ms)) boot_pump_ = BootPump::HOLD;
+  return pump_owner(1,first_required || second_required,boot_pump_) == PumpOwner::BOOT_POSTFLOW;
 }
 
 int main() {
@@ -54,10 +64,27 @@ int main() {
   constexpr uint32_t late = 150000;
   oq_supervisory_state::BootCirculationGuard initial_pump;
   assert(!initial_pump.pending(late));
-  assert(!classify(true,true,late));  // Ordinary postflow.
+  // A second POWERON can refuse acquisition before the policy ever starts.
   for (unsigned i=0; i<(OQ_TOPOLOGY_DUO ? 2U : 1U); ++i) {
     oq_incident_manager = {};
     auto& unit = oq_incident_manager.units[i];
+    unit.boot_resume.begin(false,0);
+    oq_incident_manager.units[1-i].rest_mode_generation = 1;
+    assert(classify(i==0,i==1,late));
+    assert(!classify(i!=0,i!=1,late));
+    assert(!classify(false,false,late));  // Cold standby.
+    assert(classify(i==0,i==1,late,false,true));  // Software reboot without a valid record.
+    assert(!classify(true,true,late,false,false));  // Unrelated reset.
+    unit.startup_released = true;
+    assert(!classify(true,true,late));
+    unit.startup_released = false;
+    unit.rest_mode_generation = 1;
+    assert(!classify(true,true,late));  // Ordinary postflow after confirmed rest.
+  }
+  for (unsigned i=0; i<(OQ_TOPOLOGY_DUO ? 2U : 1U); ++i) {
+    oq_incident_manager = {};
+    auto& unit = oq_incident_manager.units[i];
+    oq_incident_manager.units[1-i].startup_released = true;
     auto& boot = unit.boot_resume;
     boot.begin(true,0,Trigger::CONTROLLER_DIP);
     boot.observe(3999,2,10000);
@@ -117,7 +144,7 @@ int main() {
         postflow = FLOW_RUNTIME.index("postflow_recovery_.update(")
         self.assertLess(pending, resumed)
         self.assertLess(resumed, postflow)
-        pending_branch = FLOW_RUNTIME[pending:resumed]
+        pending_branch = function(FLOW_RUNTIME, "if (config.owner == PumpOwner::HOLD && cm_code != 0)")
         self.assertIn("return;", pending_branch)
         self.assertNotIn("write_pumps_", pending_branch)
         seed_only = FLOW_RUNTIME[resumed:FLOW_RUNTIME.index("    int pwm =", resumed)]
