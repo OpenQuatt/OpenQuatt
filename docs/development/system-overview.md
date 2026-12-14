@@ -58,10 +58,10 @@ Custom entrypoints must also replace the removed connection packages
 runtime selection, including W5500 power management. Do not retain the former
 separate SPI power-down component alongside it.
 
-Historical release-artifact aliases remain available for existing download and
-OTA paths. `duo_hil.yaml` has a separate testcontroller identity; scenario
-overlays live under `scripts/hil/configs/` and are excluded from
-`build_targets.yaml`.
+Each Q topology has one set of factory and OTA files for both interfaces.
+
+`duo_hil.yaml` has a separate test controller identity. Scenario overlays live
+under `scripts/hil/configs/` and are excluded from `build_targets.yaml`.
 
 Each entrypoint includes:
 
