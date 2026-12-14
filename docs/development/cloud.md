@@ -153,7 +153,7 @@ De cloud bewaart geen historie; de controller bouwt hem bij een verzoek op de ma
 - **Vermogen:** `OpenQuattTrends::average_power` middelt de 5-minutenwaarden `input_w`/`output_w` per blok; een blok zonder metingen wordt `null`.
 - **Energie:** elektrisch, warmte (warmtepomp) en ketel in kWh per blok; een uur zonder record telt als 0, want het protocol kent daar geen `null`. **COP:** warmte ÷ (elektrisch − koelen), `null` onder 10 Wh invoer.
 - **Zomer- en wintertijd:** het herhaalde uur in oktober valt op één van de twee UTC-uren (het andere blijft leeg), het overgeslagen uur in maart bestaat niet. Een dag met 23 of 25 uur blijft één dag; de dag heeft dan 23 of 25 uren en tot 100 kwartieren.
-- **Geen `mktime`:** ESPHome (2026.11) stelt op de controller geen `TZ` in, maar vervangt alleen `localtime_r` door eigen tijdzonecode. `mktime` leest lokale tijd daar als UTC, waardoor elk uur een uur te laat in de historie stond. Het beleid rekent lokale datum en uur daarom om met `localtime_r` (`local_hour_start`). De hosttest blokkeert `mktime`, zodat een nieuw gebruik niet linkt.
+- **Geen `mktime`:** ESPHome (2026.11) stelt op de controller geen `TZ` in, maar vervangt alleen `localtime_r` door eigen tijdzonecode. `mktime` leest lokale tijd daar als UTC, waardoor elk uur een uur te laat in de historie stond. Het beleid rekent lokale datum en uur daarom om met `localtime_r` (`local_hour_start`). De hosttest blokkeert `mktime`, zodat een nieuw gebruik niet compileert.
 - Het antwoord volgt het compacte formaat uit het protocol (`start`, `step`, reeksen) en is voor een dag ongeveer 2 KB.
 
 ## Geheugen

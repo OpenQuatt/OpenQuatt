@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <string>
 
 // On the controller mktime ignores the time zone (ESPHome sets no TZ there; it only replaces
-// localtime_r), so the policy must not use it. A call would fail to link here.
+// localtime_r), so the policy must not use it: a call does not compile here. <ctime> comes first
+// (above), so the standard library keeps its own declaration.
 #define mktime mktime_ignores_the_time_zone_on_the_controller
 #include "components/openquatt_cloud/OpenQuattCloudPolicy.h"
 #undef mktime
