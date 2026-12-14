@@ -259,10 +259,10 @@ onderbreking weer geldige metingen verzamelt, zie je hoeveel van de benodigde
 meetperiode al gemeten is. Als ontdooien die meetperiode heeft onderbroken,
 vermeldt Vooruitblik dat erbij.
 
-Tijdens ontdooien en maximaal tien minuten erna kan de vorige berekening
+Tijdens ontdooien of olie-retour en maximaal tien minuten erna kan de vorige berekening
 zichtbaar blijven onder **Laatst berekend**, zolang de doeltijden nog in de
 toekomst liggen. Zodra er weer geldige metingen zijn, kan Vooruitblik verder
-rekenen met het al beoordeelde model. Het model zelf leert weer zodra er
+rekenen met het al beoordeelde model. Na ontdooien leert het model weer zodra er
 15 minuten aaneengesloten geldige metingen zijn. Na het tweede geldige
 kwartier duurt een meetperiode weer 30 minuten.
 

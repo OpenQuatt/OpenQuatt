@@ -724,12 +724,20 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     observation.epoch = tick.now_epoch_s;
     observation.context = tick.context.context_revision;
     observation.model_samples = state.summary.thermal.accepted_samples;
-    observation.defrost_active = tick.defrost_active;
+    using Issue = oq_power_house::forecast::InputIssue;
+    if (tick.defrost_active) {
+      observation.interruption = Issue::DEFROST;
+      return observation;
+    }
+    const auto returning_oil = [&](const HeatPumpRawMeasurements& hp) {
+      return hp.present && hp.oil_return_active.value &&
+             live_measurement_fresh(hp.oil_return_active, tick.now_monotonic_ms);
+    };
+    const bool oil_return = returning_oil(state.input.hp1) || returning_oil(state.input.hp2);
     const auto& snapshot = tick.dynamic_snapshot;
-    if (observation.defrost_active) return observation;
-    if (!tick.dynamic_snapshot_available || !passive_runtime_detail::snapshot_matches_tick(snapshot, tick) ||
+    if (oil_return || !tick.dynamic_snapshot_available ||
+        !passive_runtime_detail::snapshot_matches_tick(snapshot, tick) ||
         validate_snapshot(snapshot, state.config.quality) != LearningStatus::OK) {
-      using Issue = oq_power_house::forecast::InputIssue;
       const auto& quality = state.config.quality;
       const auto available = [&](const PhysicalMeasurement<float>& value, float low, float high) {
         source_detail::MeasurementMeta receipt;
@@ -744,6 +752,8 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
         observation.missing_input = Issue::OUTSIDE_TEMPERATURE;
       else if (!available(state.input.setpoint_c, quality.setpoint_min_c, quality.setpoint_max_c))
         observation.missing_input = Issue::SETPOINT;
+      else if (oil_return)
+        observation.interruption = Issue::OIL_RETURN;
       else if (!state.forecast_heat_valid)
         observation.missing_input = Issue::HEAT_OUTPUT;
       return observation;

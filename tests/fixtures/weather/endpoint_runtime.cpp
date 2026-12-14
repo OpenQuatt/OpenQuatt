@@ -388,7 +388,7 @@ void defrost_recovery() {
     env.epoch += 10;
     auto value = h.device.make_observation(false, 20.1, 3200);
     value.valid = valid;
-    value.defrost_active = defrost;
+    value.interruption = defrost ? InputIssue::DEFROST : InputIssue::NONE;
     value.model_reusable = valid;
     value.missing_input = missing;
     h.device.observe(value);
@@ -471,7 +471,7 @@ void boiler_defrost_recovery() {
     assert(!tick(10, boiler_mode, false).valid && !h.device.has_scalar());
     assert(h.get().response.body.find("\"last_scenario\":") == std::string::npos);
     const auto during = tick(20, boiler_mode, true);
-    assert(during.defrost_active && !during.valid);
+    assert(during.interruption == oq_power_house::forecast::InputIssue::DEFROST && !during.valid);
     assert(h.device.issued_scenario().epoch == original_issue);
     assert(h.get().response.body.find("\"last_scenario\":") != std::string::npos);
     const auto settling = tick(30, boiler_mode, false);
@@ -483,11 +483,65 @@ void boiler_defrost_recovery() {
     assert(h.device.issued_scenario().epoch == origin + 40);
     assert(h.get().response.body.find("\"last_scenario\":") == std::string::npos);
 
-    assert(tick(50, 2, true).defrost_active);
+    assert(tick(50, 2, true).interruption == oq_power_house::forecast::InputIssue::DEFROST);
     assert(h.get().response.body.find("\"last_scenario\":") != std::string::npos);
-    assert(!tick(60, 5, true).defrost_active);
+    assert(tick(60, 5, true).interruption == oq_power_house::forecast::InputIssue::NONE);
     assert(h.get().response.body.find("\"last_scenario\":") == std::string::npos);
   }
+}
+
+void oil_return_recovery(int unit) {
+  using oq_power_house::forecast::InputIssue;
+  Harness h;
+  h.start();
+  ForecastLearningAdapter adapter;
+  adapter.oq_ph_learning_enabled.state = true;
+  auto& state = adapter.state;
+  state.summary.thermal.accepted_samples = 3187;
+  state.summary.thermal.heat_loss_w_per_k = 220;
+  state.summary.thermal.thermal_capacity_wh_per_k = 8000;
+  const uint32_t origin = env.epoch;
+  const auto tick = [&](unsigned second, bool oil, bool limit, bool room = true) {
+    env.now_ms = 1000 + second * 1000;
+    env.epoch = origin + second;
+    state.input = daily_source_fixture::source(second, second < 20 ? 2600 : 3200);
+    state.input.epoch_s = env.epoch;
+    auto& hp = unit == 1 ? state.input.hp1 : state.input.hp2;
+    hp.oil_return_active.value = oil;
+    state.input.operation.active_limit = limit;
+    state.input.room_c.valid = room;
+    state.tick = daily_source_fixture::production_tick(state.input);
+    assert(!state.tick.defrost_active);
+    const auto observation = adapter.forecast_observation();
+    h.device.observe(observation);
+    return observation;
+  };
+  const auto print = [&]() { std::puts(h.get().response.body.c_str()); };
+  assert(tick(0, true, true).interruption == InputIssue::OIL_RETURN);
+  print();
+  state.summary.thermal_model_ready = true;
+  assert(tick(10, false, false).valid);
+  print();
+  state.summary.thermal_model_ready = false;
+  state.summary.thermal.readiness_reasons = THERMAL_READY_RECENT_DATA_INVALID;
+
+  assert(!tick(20, false, true).valid);  // Limit received one poll before the oil flag.
+  print();
+  for (unsigned second = 30; second <= 190; second += 10) {
+    const auto observation = tick(second, true, true);
+    assert(observation.interruption == InputIssue::OIL_RETURN && !observation.valid);
+  }
+  print();
+  assert(!tick(200, false, true).valid);
+  print();
+  assert(tick(210, false, false).model_reusable);
+  print();
+
+  assert(tick(220, true, true).interruption == InputIssue::OIL_RETURN);
+  assert(tick(230, true, true, false).missing_input == InputIssue::ROOM_TEMPERATURE);
+  print();
+  tick(240, false, false);
+  print();
 }
 
 }  // namespace forecast_learning_fixture
@@ -526,10 +580,10 @@ void duo_defrost_recovery() {
           sequence.valid_between && elapsed_s >= between_s && elapsed_s < sequence.second_start_s;
       const auto heat_w = initial ? 2600 : valid_between ? 3100 : 3400;
       auto value = h.device.make_observation(initial, 20, heat_w);
-      value.defrost_active = hp1_defrost || hp2_defrost;
+      value.interruption = hp1_defrost || hp2_defrost ? InputIssue::DEFROST : InputIssue::NONE;
       value.valid = initial || valid_between || elapsed_s == restored_s;
       value.model_reusable = value.valid && !initial;
-      if (!value.valid && !value.defrost_active) value.missing_input = InputIssue::HEAT_OUTPUT;
+      if (!value.valid && value.interruption == InputIssue::NONE) value.missing_input = InputIssue::HEAT_OUTPUT;
       h.device.observe(value);
 
       // Check every ten-second tick, including the handoff between units.
@@ -583,7 +637,7 @@ void atomic_scenario_failure_gates() {
       env.epoch += 10;
       auto defrost = h.device.make_observation(false, 20, 0);
       defrost.valid = false;
-      defrost.defrost_active = true;
+      defrost.interruption = oq_power_house::forecast::InputIssue::DEFROST;
       h.device.observe(defrost);
       assert(h.get().response.body.find("\"last_scenario\":") != std::string::npos);
       env.now_ms += 10000;
@@ -673,6 +727,10 @@ int main(int argc, char** argv) {
     defrost_recovery();
   else if (scenario == "boiler_defrost_recovery")
     forecast_learning_fixture::boiler_defrost_recovery();
+  else if (scenario == "oil_return_hp1")
+    forecast_learning_fixture::oil_return_recovery(1);
+  else if (scenario == "oil_return_hp2")
+    forecast_learning_fixture::oil_return_recovery(2);
   else if (scenario == "duo_defrost_recovery")
     duo_defrost_recovery();
   else if (scenario == "atomic_gates")

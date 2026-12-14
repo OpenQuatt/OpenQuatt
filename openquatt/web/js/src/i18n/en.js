@@ -275,6 +275,7 @@ export default {
       "waiting": "No scenario yet",
       "lastReceived": "Last received scenario",
       "lastCalculated": "Last calculated",
+      "oilReturnCopy": "Outlook is waiting for valid measurements after oil return.",
       "defrostCopy": "Outlook is waiting for valid measurements after defrost.",
       "cachedCopy": "No recent confirmation from the controller. The last received scenario is shown; expired target times disappear.",
       "condition": "if the heating keeps giving off the same amount of heat",
