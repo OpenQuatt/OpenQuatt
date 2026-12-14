@@ -68,7 +68,8 @@ static void protective_transition_revokes_regular_writes_without_arming_a_stop()
   assert(!boot.observe(2099, 4, 41002));
   assert(boot.provisional() && !boot.stop_required(41002));
   assert(!boot.allows_regular_command(1999, 7) && !boot.confirm_regular(41002));
-  assert(provisional_action(Cycle::TRANSITION, true, false, false, false) == ProvisionalAction::HOLD);
+  assert(provisional_action(Cycle::TRANSITION, true, false, false, true) == ProvisionalAction::HOLD);
+  assert(provisional_action(Cycle::TRANSITION, true, false, false, false) == ProvisionalAction::STOP);
   assert(provisional_action(Cycle::PROTECTION, false, false, false, true) == ProvisionalAction::HOLD);
   assert(provisional_action(Cycle::PROTECTION, true, true, false, true) == ProvisionalAction::STOP);
   assert(provisional_action(Cycle::PROTECTION, true, false, false, false) == ProvisionalAction::STOP);

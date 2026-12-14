@@ -25,7 +25,7 @@ inline ProvisionalAction provisional_action(Cycle cycle, bool interval_open, boo
   // ODU safety cycles aren't regular heat demand and may outlast the handoff.
   if (cycle == Cycle::PROTECTION) return protection_ready ? ProvisionalAction::HOLD : ProvisionalAction::STOP;
   if (!interval_open) return ProvisionalAction::STOP;
-  if (cycle == Cycle::TRANSITION) return ProvisionalAction::HOLD;
+  if (cycle == Cycle::TRANSITION) return protection_ready ? ProvisionalAction::HOLD : ProvisionalAction::STOP;
   return cycle == Cycle::HEATING && ready ? ProvisionalAction::REGULAR : ProvisionalAction::STOP;
 }
 

@@ -166,6 +166,46 @@ void cancelled_boot_blocks_positive_writes_before_incident_refresh() {
   }
 }
 
+void provisional_transition_stops_when_safety_evidence_is_lost() {
+  using namespace oq_boot_resume;
+  using oq_boot_resume_runtime::Sources;
+  static bool flow_lost = false;
+  for (const bool first : {true, false}) {
+    if (!OQ_TOPOLOGY_DUO && !first) continue;
+    for (const bool lose_flow : {true, false}) {
+      for (const bool dispatch : {true, false}) {
+        prepare_running_boot(first, Trigger::CONTROLLER_DIP);
+        oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
+          return Sources{true, true, true, 1000, true, Input::READY, true, false};
+        };
+        assert(oq_boot_resume_runtime::update(first, true, true, Demand::HEAT) == 17);
+        const unsigned hp = first ? 1U : 2U;
+        auto& boot = oq_incident_manager.boot[hp - 1U];
+        boot.set_regular_level(17);
+        boot.observe(1999, 0, test_now_ms);
+        assert(oq_boot_resume_runtime::capture(first, true).cycle == Cycle::TRANSITION);
+        const auto allows = [&](uint16_t address, int value) {
+          return dispatch ? queued(first, address, value) : oq_command_runtime::guarded_write(first, address, value);
+        };
+        // A transitional readback alone preserves ownership but blocks old heating words.
+        assert(!allows(3999, 2) && !allows(1999, 17) && boot.provisional());
+
+        flow_lost = lose_flow;
+        oq_boot_resume_runtime::read_sources = [](uint64_t, bool) {
+          return Sources{true, true, !flow_lost, 1000, true, Input::READY, flow_lost, false};
+        };
+        // STOP must work as the first command through either guard.
+        assert(allows(3999, 0) && allows(1999, 0));
+        assert(!allows(3999, 2) && !allows(1999, 17));
+        assert(boot.stop_required(test_now_ms) && oq_incident_manager.startup_inhibited(hp));
+#if OQ_TOPOLOGY_DUO
+        assert(queued(!first, 3999, 2) && queued(!first, 1999, 17));
+#endif
+      }
+    }
+  }
+}
+
 void provisional_handoff_cannot_reissue_heat_after_standby_readback() {
   for (const bool first : {true, false}) {
     if (!OQ_TOPOLOGY_DUO && !first) continue;
@@ -676,6 +716,7 @@ int main() {
   stale_nonmaximum_pump_frame_cannot_cross_circulation_ownership();
   force_stop_cancels_boot_and_blocks_positive_queue_retries();
   cancelled_boot_blocks_positive_writes_before_incident_refresh();
+  provisional_transition_stops_when_safety_evidence_is_lost();
   provisional_handoff_cannot_reissue_heat_after_standby_readback();
   protection_during_provisional_handoff_keeps_odu_ownership_at_dispatch();
   boot_adoption_requires_live_safety_and_comfort();
