@@ -57,8 +57,7 @@ CLI or another authorized artifact downloader; JSON alone is not the firmware.
 
 Run the verifier from the tooling checkout, pointing it at the release checkout.
 For older releases, use a verifier that checks every file in that release's
-matrix. This version rejects layouts with additional per-target files, including
-the separate Wi-Fi and Ethernet downloads.
+matrix. This version rejects layouts with additional per-target files.
 
 ```bash
 python3 scripts/verify_release.py "$TAG" \
