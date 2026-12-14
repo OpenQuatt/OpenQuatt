@@ -236,9 +236,12 @@ bool initialize_restart_handoff(uint32_t minimum_off_ms) {
     nvs_handle_t handle{};
     if (!open_storage(&handle)) continue;
     NvsStorage storage(handle);
+    const char* reason = "consume failed";
     consumed = restart_handoff::consume_record(storage, context, &restored_credit_ms[0], &restored_credit_ms[1],
-                                               &restored_resume);
+                                               &restored_resume, &reason);
     nvs_close(handle);
+    if (consumed && !previous_consume_complete) reason = "interrupted consume";
+    ESP_LOGI(TAG, "Restart handoff read: restored mask=%u reason=%s", restored_resume.hp_mask, reason);
   }
   if (!consumed) {
     ESP_LOGE(TAG, "Restart handoff could not be durably consumed; control remains inhibited");
@@ -390,6 +393,7 @@ bool arm_completed_ota_handoff(uint32_t hp1_credit_ms, uint32_t hp2_credit_ms, u
 void OpenQuattOtaHandoff::setup() {
   ota_handoff = this;
 #ifdef USE_OTA_STATE_LISTENER
+  if (this->download_ota_ != nullptr) this->download_ota_->add_state_listener(this);
   ota::get_global_ota_callback()->add_global_state_listener(this);
 #endif
 }
@@ -435,35 +439,40 @@ void OpenQuattOtaHandoff::clear_ota_snapshot_() {
 }
 
 #ifdef USE_OTA_STATE_LISTENER
-void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progress, uint8_t error,
-                                              ota::OTAComponent* component) {
-  (void)progress;
-  (void)error;
+void OpenQuattOtaHandoff::begin_ota_(ota::OTAComponent* component) {
+  if (!discard_ota_handoff()) {
+    this->ota_resume_.cancel();
+    return;
+  }
+  if (this->ota_active_) {
+    this->ota_resume_.cancel();
+    this->ota_hp1_credit_ms_ = this->ota_hp2_credit_ms_ = 0U;
+    this->ota_power_house_ = {};
+    return;
+  }
+  this->clear_ota_snapshot_();
+  const uint32_t now_ms = millis();
+  this->ota_active_ = true;
+  const uint8_t start_mask = current_running_resume_mask();
+  this->ota_resume_.begin(reinterpret_cast<uintptr_t>(component), now_ms, start_mask);
+  this->ota_power_house_ =
+      power_house_reader == nullptr ? restart_handoff::PowerHouseResumeState{} : power_house_reader();
+  this->ota_hp1_credit_ms_ = this->full_credit_if_confirmed_(1U, now_ms);
+  this->ota_hp2_credit_ms_ = this->full_credit_if_confirmed_(2U, now_ms);
+  this->ota_handoff_attempted_ = this->ota_hp1_credit_ms_ != 0U || this->ota_hp2_credit_ms_ != 0U;
+  ESP_LOGI(TAG, "Controlled OTA: running mask=%u at %ums, full off-time credit HP1=%us HP2=%us%s", start_mask,
+           static_cast<unsigned>(now_ms), static_cast<unsigned>(this->ota_hp1_credit_ms_ / 1000U),
+           static_cast<unsigned>(this->ota_hp2_credit_ms_ / 1000U), this->ota_handoff_attempted_ ? "" : " (none)");
+}
 
+void OpenQuattOtaHandoff::on_ota_state(ota::OTAState state, float, uint8_t) {
+  // HTTP OTA notifies its own listeners before the global OpenTherm listener invalidates demand.
+  if (state == ota::OTA_STARTED) this->begin_ota_(this->download_ota_);
+}
+
+void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float, uint8_t, ota::OTAComponent* component) {
   if (state == ota::OTA_STARTED) {
-    if (!discard_ota_handoff()) {
-      this->ota_resume_.cancel();
-      return;
-    }
-    if (this->ota_active_) {
-      this->ota_resume_.cancel();
-      this->ota_hp1_credit_ms_ = this->ota_hp2_credit_ms_ = 0U;
-      this->ota_power_house_ = {};
-      return;
-    }
-    this->clear_ota_snapshot_();
-    const uint32_t now_ms = millis();
-    this->ota_active_ = true;
-    this->ota_resume_.begin(reinterpret_cast<uintptr_t>(component), now_ms,
-                            ota_guard_reader == nullptr ? 0U : ota_guard_reader());
-    this->ota_power_house_ =
-        power_house_reader == nullptr ? restart_handoff::PowerHouseResumeState{} : power_house_reader();
-    this->ota_hp1_credit_ms_ = this->full_credit_if_confirmed_(1U, now_ms);
-    this->ota_hp2_credit_ms_ = this->full_credit_if_confirmed_(2U, now_ms);
-    this->ota_handoff_attempted_ = this->ota_hp1_credit_ms_ != 0U || this->ota_hp2_credit_ms_ != 0U;
-    ESP_LOGI(TAG, "Controlled OTA: captured full off-time credit HP1=%us HP2=%us%s",
-             static_cast<unsigned>(this->ota_hp1_credit_ms_ / 1000U),
-             static_cast<unsigned>(this->ota_hp2_credit_ms_ / 1000U), this->ota_handoff_attempted_ ? "" : " (none)");
+    if (component != this->download_ota_) this->begin_ota_(component);
     return;
   }
 
@@ -486,10 +495,11 @@ void OpenQuattOtaHandoff::on_ota_global_state(ota::OTAState state, float progres
     // Deferred web completion can precede the next main-loop guard check.
     // Native/download OTA blocks the loop and retains its short-transfer bound.
     if (this->background_ota_ != nullptr && component == this->background_ota_) this->loop();
-    const uint8_t resume_mask = this->ota_resume_.complete(reinterpret_cast<uintptr_t>(component), millis());
+    const uint32_t now_ms = millis();
+    const uint8_t resume_mask = this->ota_resume_.complete(reinterpret_cast<uintptr_t>(component), now_ms);
     const bool saved = arm_completed_ota_handoff(this->ota_hp1_credit_ms_, this->ota_hp2_credit_ms_, resume_mask,
                                                  this->ota_power_house_);
-    ESP_LOGI(TAG, "Controlled OTA completed: running mask=%u (%s)", resume_mask,
+    ESP_LOGI(TAG, "Controlled OTA completed: running mask=%u at %ums (%s)", resume_mask, static_cast<unsigned>(now_ms),
              saved ? "saved" : "conservative fallback");
     this->ota_hp1_credit_ms_ = this->ota_hp2_credit_ms_ = 0U;
     this->ota_power_house_ = {};

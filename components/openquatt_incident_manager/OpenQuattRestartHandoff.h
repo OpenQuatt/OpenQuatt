@@ -37,7 +37,8 @@ bool arm_completed_ota_handoff(uint32_t hp1_credit_ms, uint32_t hp2_credit_ms, u
 class OpenQuattOtaHandoff : public Component
 #ifdef USE_OTA_STATE_LISTENER
     ,
-                            public ota::OTAGlobalStateListener
+                            public ota::OTAGlobalStateListener,
+                            public ota::OTAStateListener
 #endif
 {
  public:
@@ -49,6 +50,8 @@ class OpenQuattOtaHandoff : public Component
   bool cycle_hold(uint8_t hp_index, uint32_t now_ms);
 #ifdef USE_OTA_STATE_LISTENER
   void set_background_ota(ota::OTAComponent* component) { this->background_ota_ = component; }
+  void set_download_ota(ota::OTAComponent* component) { this->download_ota_ = component; }
+  void on_ota_state(ota::OTAState state, float progress, uint8_t error) override;
   void on_ota_global_state(ota::OTAState state, float progress, uint8_t error, ota::OTAComponent* component) override;
 #endif
 
@@ -64,6 +67,8 @@ class OpenQuattOtaHandoff : public Component
   bool ota_active_{false};
 #ifdef USE_OTA_STATE_LISTENER
   ota::OTAComponent* background_ota_{nullptr};
+  ota::OTAComponent* download_ota_{nullptr};
+  void begin_ota_(ota::OTAComponent* component);
 #endif
   restart_handoff::OtaResumePolicy ota_resume_;
   restart_handoff::PowerHouseResumeState ota_power_house_{};

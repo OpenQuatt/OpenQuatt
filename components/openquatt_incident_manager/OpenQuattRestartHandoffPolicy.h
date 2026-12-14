@@ -198,7 +198,7 @@ inline bool may_grant_after_durable_consume(bool consume_persisted, const Record
 // cannot accidentally turn a failed consume into a credit.
 template <typename Storage>
 inline bool consume_record(Storage& storage, const BootContext& context, uint32_t* hp1_credit_ms,
-                           uint32_t* hp2_credit_ms, ResumeState* resume = nullptr) {
+                           uint32_t* hp2_credit_ms, ResumeState* resume = nullptr, const char** reason = nullptr) {
   if (hp1_credit_ms == nullptr || hp2_credit_ms == nullptr) return false;
   *hp1_credit_ms = 0U;
   *hp2_credit_ms = 0U;
@@ -206,12 +206,31 @@ inline bool consume_record(Storage& storage, const BootContext& context, uint32_
 
   Record record{};
   const StorageReadResult read_result = storage.read(&record);
-  if (read_result == StorageReadResult::ABSENT) return true;
+  if (read_result == StorageReadResult::ABSENT) {
+    if (reason != nullptr) *reason = "absent";
+    return true;
+  }
 
   const bool eligible = read_result == StorageReadResult::PRESENT && may_restore_credit(record, context);
   // Covers corrupt records and ambiguous read failures. The adapter must prove
   // absence with a fresh direct read after its erase/commit operation.
   if (!storage.erase_and_verify_absent()) return false;
+  if (reason != nullptr) {
+    *reason = [&]() {
+      if (read_result != StorageReadResult::PRESENT) return "unreadable";
+      if (!valid_record(record)) return "invalid record";
+      if (!context.minimum_off_ms) return "boot context unavailable";
+      if (!context.software_reset) return "reset type";
+      if (!context.running_partition_matches_boot || record.boot_partition_address != context.boot_partition_address)
+        return "partition mismatch";
+      if (record.minimum_off_ms != context.minimum_off_ms || record.config_hash != context.config_hash)
+        return "configuration mismatch";
+      if (!eligible) return "image mismatch";
+      if (!record.resume_mask) return "off credit only";
+      if (!may_restore_running(record, context)) return "unconfirmed image";
+      return context.image_pending_verify ? "awaiting image confirmation" : "accepted";
+    }();
+  }
   if (!may_grant_after_durable_consume(eligible, record, context)) return true;
 
   *hp1_credit_ms = record.hp1_credit_ms;

@@ -40,6 +40,11 @@ class Component { public: virtual ~Component() = default; virtual void setup() {
 namespace ota {
 class OTAComponent {};
 enum OTAState { OTA_COMPLETED, OTA_STARTED, OTA_IN_PROGRESS, OTA_ABORT, OTA_ERROR };
+class OTAStateListener {
+ public:
+ virtual ~OTAStateListener() = default;
+ virtual void on_ota_state(OTAState, float, uint8_t) = 0;
+};
 class OTAGlobalStateListener {
  public: virtual ~OTAGlobalStateListener() = default;
  virtual void on_ota_global_state(OTAState, float, uint8_t, OTAComponent*) = 0;
@@ -162,6 +167,8 @@ void OpenQuattOtaHandoff::setup() {}
                       "void OpenQuattOtaHandoff::loop(", "bool OpenQuattOtaHandoff::cycle_hold(",
                       "uint32_t OpenQuattOtaHandoff::full_credit_if_confirmed_(",
                       "void OpenQuattOtaHandoff::clear_ota_snapshot_(",
+                      "void OpenQuattOtaHandoff::begin_ota_(",
+                      "void OpenQuattOtaHandoff::on_ota_state(",
                       "void OpenQuattOtaHandoff::on_ota_global_state("):
         production.append(function(HANDOFF, signature))
     for signature in ("bool OpenQuattIncidentManager::ota_resume_candidate(",
@@ -272,6 +279,40 @@ int main() {
 """
         compile_run(self, fixture() +
                     "namespace ota = esphome::ota;\n" + main)
+
+    def test_download_takes_one_snapshot_before_global_opentherm_pause(self):
+        main = r"""
+using namespace esphome::openquatt_incident_manager;
+int main() {
+ ota::OTAComponent download;
+ ota_guard_reader = live_guard;
+ OpenQuattIncidentManager manager;
+ live_manager = &manager;
+ OpenQuattOtaHandoff handoff;
+ handoff.set_download_ota(&download);
+ for (unsigned scenario = 0; scenario < 7; ++scenario) {
+   now_ms = 1000;
+   live_mask = scenario == 1 || scenario == 2 ? 0 : 3;  // Already missing OT or confirmed stop.
+   manager.units[0].out.must_stop = scenario == 3;  // HP1 fault at snapshot.
+   handoff.on_ota_state(ota::OTA_STARTED, 0, 0);
+   live_mask = 0;  // Global OpenTherm listener invalidates the heat source.
+   handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, &download);
+   now_ms += scenario == 4 ? 45000 : 20000;
+   if (scenario == 5) {  // A real duplicate local start cannot re-arm or extend the session.
+     handoff.on_ota_state(ota::OTA_STARTED, 0, 0);
+   }
+   if (scenario == 6) {  // A failed download cannot lend its mask to a retry.
+     handoff.on_ota_global_state(ota::OTA_ERROR, 0, 1, &download);
+     handoff.on_ota_state(ota::OTA_STARTED, 0, 0);
+     handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, &download);
+   }
+   handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, &download);
+   assert(written.resume_mask == (scenario == 0 ? 3 : scenario == 3 ? 2 : 0));
+   handoff.on_ota_global_state(ota::OTA_ABORT, 0, 0, &download);
+ }
+}
+"""
+        compile_run(self, fixture() + "namespace ota = esphome::ota;\n" + main)
 
 
 if __name__ == "__main__":
