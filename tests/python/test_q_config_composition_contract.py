@@ -47,6 +47,11 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 config = read_config({})
                 self.assertIsNotNone(config)
                 self.assertEqual(str(config["openquatt_usage_telemetry"]["cloud"]), "oq_cloud")
+                self.assertEqual(str(config["openquatt_usage_telemetry"]["cic_polling_switch"]), "cic_enable")
+                self.assertIn("openquatt_cic", config)
+                self.assertEqual([str(bus["uart_id"]) for bus in config["openquatt_modbus"]], ["uart_bus"])
+                self.assertNotIn("modbus_server", config)
+                self.assertNotIn("cic_compat_uart_bus", {str(bus["id"]) for bus in config["uart"]})
                 startup_actions = [
                     action for trigger in config["esphome"]["on_boot"] if trigger["priority"] == -100
                     for action in trigger["then"]
@@ -81,6 +86,7 @@ class QConfigCompositionContractTest(unittest.TestCase):
                     self.assertEqual(selects[tariff]["options"], ["Off", "Fixed", "Dynamic"])
                     self.assertTrue(selects[tariff]["restore_value"])
                 legacy = {str(item["id"]): item for item in config["switch"] if "id" in item}
+                self.assertNotIn("cic_compatibility_enable", legacy)
                 for carrier in ("electricity", "gas"):
                     for mode in ("fixed", "dynamic"):
                         self.assertTrue(legacy[f"oq_{mode}_{carrier}_enabled"]["internal"])

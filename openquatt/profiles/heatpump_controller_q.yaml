@@ -68,7 +68,6 @@ packages:
   oq_power_house_learning: !include ../oq_power_house_learning.yaml
   oq_hardware_revision: !include heatpump_controller_q/hardware_revision.yaml
   oq_status_leds: !include heatpump_controller_q/status_leds.yaml
-  oq_cic_compatibility: !include heatpump_controller_q/cic_compatibility.yaml
   oq_aux_relay_control: !include ../oq_aux_relay_control.yaml
   oq_sensor_source_selects_opentherm: !include ../oq_sensor_source_selects_opentherm.yaml
   oq_ot_slave: !include
@@ -80,7 +79,6 @@ packages:
 
 openquatt_usage_telemetry:
   max31865_sensor: water_supply_temp_pt1000
-  cic_compatibility_switch: cic_compatibility_enable
   ot_thermostat_switch: oq_ot_slave_enabled
   boiler_connection_select: oq_boiler_connection
   local_water_supply_temp_source_select: oq_local_supply_temp_source

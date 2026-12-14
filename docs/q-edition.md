@@ -19,7 +19,7 @@ Schakel eerst de CiC uit en maak alle Quatt-buitenunits spanningsloos, bijvoorbe
 > Twijfel je over de bedrading of aansluitingen? Stop dan en laat dit door een vakbekwaam installateur uitvoeren.
 
 > [!IMPORTANT]
-> De aansluitingen `M1` en `M2` hebben beiden drie connectoren. Sluit enkel de `A` en de `B` aan om storingen te voorkomen. Laat de bovenste aansluiting dus leeg.
+> Sluit de buitenunit(s) aan op `M1` met alleen `A` en `B`. Laat `GND` vrij en isoleer de losse `G`-ader afzonderlijk. Laat `M2` vrij.
 
 De HCQ neemt de signaalkabels van de CiC over. Sluit dezelfde kabel nooit tegelijk op de CiC en de HCQ aan.
 
@@ -40,7 +40,6 @@ Draadkleuren in de schema's en stappenhulp zijn illustratief. De klemmarkeringen
 | CV-ketel · OpenTherm | `OTB` | Neem de twee aders over. Sluit OTB alleen aan op de digitale OpenTherm-klemmen van de ketel; gebruik voor een aan/uit-kamerthermostaatingang R1. |
 | CV-ketel · aan/uit | `R1` · `COM + NO` | Gebruik R1 voor een aan/uit-kamerthermostaatingang (bijv. RT, RT24 of TA). Het CV-aan/uit-contact van de CiC zit onder een apart afdekkapje. Op R1 blijft de bovenste klem `NC` vrij; gebruik de middelste klem `COM` en de onderste klem `NO`. |
 | Quatt flowmeter / PT1000 | `Q` | Steek de bestaande Quatt-sensorstekker over. |
-| **Optioneel:** vrijgekomen buitenunit-Modbus `A/G/B` op de CiC | `M2` · `GND/A/B` | Gebruik een aparte RS485-kabel: `A → A`, `B → B`. Ook hier wordt de `G` **niet** aangesloten. |
 
 > [!NOTE]
 > Bij de OpenTherm-verbindingen (`OTT` en `OTB`) en het aan/uit-contact (`R1`: `COM` + `NO`) maakt de polariteit of volgorde van de twee aders niet uit. Gebruik wel de genoemde aansluitklemmen.
@@ -51,13 +50,9 @@ Draadkleuren in de schema's en stappenhulp zijn illustratief. De klemmarkeringen
 > [!IMPORTANT]
 > Kies voor de CV-ketel óf `OTB` óf `R1`; gebruik beide routes niet tegelijk.
 
-> [!TIP]
-> De Modbusverbinding tussen `M2` en de CiC is optioneel. Activeer daarna **Quatt-app via CiC** onder **Instellingen → Bronnen / integraties** om buitenunitgegevens in de Quatt-app te blijven bekijken. Deze functie staat standaard uit en geeft alleen buitenunitgegevens door, geen thermostaatgegevens. OpenQuatt blijft regelen. Dit staat los van **CiC JSON-feed inlezen**, waarmee OpenQuatt juist gegevens uit de CiC leest.
-
-### M1, M2 en de optionele aansluitingen
+### Modbus en optionele aansluitingen
 
 - **M1** is de primaire Modbuspoort voor de Quatt-buitenunit(s). Deze verbinding is nodig voor de normale regeling.
-- **M2** is de optionele Modbuspoort voor Quatt-app via CiC. Verbind M2 alleen met de vrijgekomen Modbuspoort van de CiC als de Quatt-app moet blijven meekijken. M2 is niet nodig voor CiC JSON-feed inlezen.
 - **R2** is een tweede potentiaalvrij wisselrelais met `NC`, `COM` en `NO`. R2 kan optioneel als hulprelais worden ingesteld via **Instellingen → Installatie → Hulprelais (R2)**, bijvoorbeeld om een fancoil, pomp of klep te laten volgen op de warmte- of koelvraag van OpenQuatt, eventueel met nadraaien na afloop van de vraag. Standaard staat deze functie uit en blijft R2 onbekrachtigd. Sluit apparatuur die moet inschakelen bij een actief relais aan op `COM` + `NO`; heb je geen hulpuitgang nodig, laat deze aansluiting dan vrij.
 - **T** is een 1-Wire-aansluiting voor een optionele Dallas/DS18B20-temperatuursensor: `+3.3V`, `GND` en `DATA`.
 
@@ -66,7 +61,7 @@ Draadkleuren in de schema's en stappenhulp zijn illustratief. De klemmarkeringen
 Onderstaand referentiebeeld toont de fysieke positie en functie van alle aansluitingen. De aansluitingen staan op de behuizing aangeduid als `Q`, `R1`, `R2`, `T`, `M1`, `M2`, `OTT` en `OTB`.
 
 > [!IMPORTANT]
-> Bij `M1` en `M2` wordt de `GND` niet aangesloten.
+> Laat op `M1` de klem `GND` vrij. Sluit niets aan op `M2` (Modbus 2 op de afbeelding).
 
 [![Referentiebeeld met alle aansluitingen van de Heatpump Controller Q-edition](assets/hcq-aansluitingen-referentie.png)](assets/hcq-aansluitingen-referentie.png)
 
@@ -76,7 +71,7 @@ Voor de technische functie per aansluiting en de GPIO-koppeling zie [HCQ aanslui
 
 ### Na het overzetten
 
-Controleer in de laatste aansluitstap nog eenmaal `M1`, de gekozen ketelroute, de eventuele `M2`-verbinding en alle stekkers. Sluit daarna de USB-voeding aan op de USB-poort van de HCQ. Schakel vervolgens de Quatt-buitenunit(s) weer in, bijvoorbeeld met de werkschakelaar.
+Controleer in de laatste aansluitstap nog eenmaal `M1`, de gekozen ketelroute en alle stekkers. Controleer ook of `M2` vrij is. Sluit daarna de USB-voeding aan op de USB-poort van de HCQ. Schakel vervolgens de Quatt-buitenunit(s) weer in, bijvoorbeeld met de werkschakelaar.
 
 Laat de USB-poort bereikbaar. Je hebt deze later ook nodig voor Wi-Fi provisioning, een firmwarewissel of herstel.
 

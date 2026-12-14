@@ -121,6 +121,33 @@ function createRestoreController(frequencySettings = {}, ignoreWrite = "") {
   return { calls, fetch, inputs, initialInputs, sources, frequencyWrites, getHousePower: () => housePower };
 }
 
+test("legacy CiC switch is skipped on restore and excluded from new backups", async (t) => {
+  const controller = createRestoreController();
+  t.mock.method(globalThis, "fetch", controller.fetch);
+  await withBackupState(async () => {
+    state.entities = {
+      cicCompatibilityMode: { value: true },
+      cicPollingEnabled: { value: true },
+    };
+    const snapshot = buildSettingsBackupSnapshot();
+    assert.equal(snapshot.settings.integrations.cicPollingEnabled, true);
+    assert.equal(Object.hasOwn(snapshot.settings.integrations, "cicCompatibilityMode"), false);
+    state.settingsBackupDraft = parseSettingsBackupPayload(JSON.stringify({
+      schema_version: 3,
+      settings: {
+        integrations: { cicCompatibilityMode: true },
+        powerHouse: { housePower: 8000 },
+      },
+    }));
+    await restoreSettingsBackup();
+    const result = state.settingsBackupRestoreResult;
+    assert.ok(result, state.settingsBackupError);
+    assert.ok(result.unknown.some((item) => item.key === "cicCompatibilityMode"));
+    assert.ok(controller.calls.every((path) => !/compatibility/i.test(path)));
+    assert.equal(controller.getHousePower(), 8000);
+  });
+});
+
 for (const schemaVersion of [1, 2, 3]) {
   for (const outsideSource of ["Auto", "Outdoor unit", "HA input", "API input", "MQTT"]) {
     if (schemaVersion === 1 && outsideSource === "MQTT") continue;

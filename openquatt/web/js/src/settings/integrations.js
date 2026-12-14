@@ -16,9 +16,8 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
   export function renderSettingsOpenThermCicSection() {
     const hasOpenThermConfig = hasEntity("otEnabled");
     const hasCicConfig = hasEntity("cicPollingEnabled") || hasEntity("cicFeedUrl");
-    const hasCicCompatibilityConfig = hasEntity("cicCompatibilityMode");
     const hasStatus = hasEntity("otLinkProblem") || hasEntity("otbLinkAvailable") || hasEntity("otbConnectionState") || hasEntity("boilerCommandValid") || hasEntity("cicDataStale") || hasEntity("cicJsonFeedOk");
-    if (!hasOpenThermConfig && !hasCicConfig && !hasCicCompatibilityConfig && !hasStatus) {
+    if (!hasOpenThermConfig && !hasCicConfig && !hasStatus) {
       return "";
     }
 
@@ -228,7 +227,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
               ${urlField}
             </div>
           ` : ""}
-          ${renderSettingsIntegrationSwitchCard("cicCompatibilityMode", t("settingsIntegrations.cicCompatTitle"), t("settingsIntegrations.cicCompatCopy"), t("settingsIntegrations.cicCompatNote"))}
         </div>
         ${diagnosticsPanel}
       `,

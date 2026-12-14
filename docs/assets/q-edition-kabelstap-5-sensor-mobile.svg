@@ -12,11 +12,11 @@
   <text x="22" y="70" class="title">Steek de bestaande sensorkabel</text>
   <text x="22" y="99" class="title">over naar Q.</text>
   <svg x="20" y="120" width="390" height="219" viewBox="58 1844 400 225" preserveAspectRatio="xMidYMid meet">
-    <image href="q-edition-kabels-stappen.svg" width="1000" height="2901"/>
+    <image href="q-edition-kabels-stappen.svg" width="1000" height="2480"/>
   </svg>
   <circle cx="215" cy="368" r="22" fill="#ea580c"/>
   <path d="M215 357v22m-8-8 8 8 8-8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
   <svg x="20" y="398" width="390" height="219" viewBox="542 1844 400 225" preserveAspectRatio="xMidYMid meet">
-    <image href="q-edition-kabels-stappen.svg" width="1000" height="2901"/>
+    <image href="q-edition-kabels-stappen.svg" width="1000" height="2480"/>
   </svg>
 </svg>

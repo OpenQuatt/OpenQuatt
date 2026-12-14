@@ -2,5 +2,5 @@
   <title id="title">Stap 3: kamerthermostaat</title>
   <desc id="desc">Verplaats de twee OpenTherm-aders van de kamerthermostaat naar OTT op de Heatpump Controller Q-edition (HCQ).</desc>
   <defs><clipPath id="step-clip"><rect width="936" height="345" rx="24" /></clipPath></defs>
-  <image href="q-edition-kabels-stappen.svg" x="-32" y="-943" width="1000" height="2901" clip-path="url(#step-clip)" />
+  <image href="q-edition-kabels-stappen.svg" x="-32" y="-943" width="1000" height="2480" clip-path="url(#step-clip)" />
 </svg>
