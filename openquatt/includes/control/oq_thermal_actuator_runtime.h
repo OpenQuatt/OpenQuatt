@@ -111,12 +111,6 @@ class Runtime {
     const auto demand = !fresh_demand                         ? oq_boot_resume::Demand::WAIT_COMMAND
                         : id(oq_strategy_heat_request_active) ? oq_boot_resume::Demand::HEAT
                                                               : oq_boot_resume::Demand::STOP;
-    if (demand == oq_boot_resume::Demand::STOP) {
-      id(oq_incident_manager).stop_boot_handoff(1U);
-#if OQ_TOPOLOGY_DUO
-      id(oq_incident_manager).stop_boot_handoff(2U);
-#endif
-    }
     this->resume_boot_cycle_(true, inputs_ready, config.now_ms, demand);
 #if OQ_TOPOLOGY_DUO
     this->resume_boot_cycle_(false, inputs_ready, config.now_ms, demand);

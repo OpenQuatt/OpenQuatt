@@ -108,6 +108,50 @@ int main() {
             with self.subTest(duo=duo):
                 compile_run(self, cpp, duo=duo)
 
+    def test_first_ordinary_postflow_tick_cannot_be_consumed_by_pi_resume(self):
+        hold = function(FLOW_RUNTIME, "if (config.owner == PumpOwner::HOLD && cm_code != 0)")
+        boot = function(FLOW_RUNTIME, "if (config.owner == PumpOwner::BOOT_POSTFLOW)")
+        resume = function(FLOW_RUNTIME, "if (waiting_for_boot_pump_)")
+        sample = FLOW_RUNTIME[FLOW_RUNTIME.index("    if (postflow) {"):FLOW_RUNTIME.index("      if (old_limit")]
+        cpp = r"""
+#include <cassert>
+#include "openquatt/includes/control/oq_flow_control_logic.h"
+using namespace oq_flow_control;
+#define id(x) x
+int main() {
+  struct { PumpOwner owner; float minimum_flow_lph=400; } config{};
+  bool waiting_for_boot_pump_=false, auto_after_frost_=false, last_auto_target_is_cooling_=false;
+  bool oq_lowflow_fault_active=false, oq_water_temp_hard_trip_active=false;
+  int oq_flow_last_good_pwm=440, oq_flow_last_good_pwm_cooling=460, postflow_limit=0, writes=0, seeds=0;
+  auto write_pumps_=[&](int pwm, PumpOwner){assert(pwm==440);++writes;};
+  auto publish_mode_=[](auto){};
+  auto resumed_pump_=[](int,int){struct Resume {int pwm=440;};return Resume{};};
+  auto start_auto_=[&](auto,auto,int){++seeds;};
+  PostflowRecovery postflow_recovery_;
+  auto tick=[&](PumpOwner owner){
+    config.owner=owner;
+    const int cm_code=1;
+    const bool handoff=owner==PumpOwner::HOLD, want_manual=false, frost=false, postflow=owner==PumpOwner::POSTFLOW;
+    (void)frost;
+    PostflowSample circulation{};
+""" + hold + boot + resume.replace("millis()", "0") + sample.replace(
+            "oq_sensor_source::runtime().postflow_sample(oq_sources::monotonic_ms())", "PostflowSample{}") + r"""
+      (void)old_limit;
+    }
+  };
+  tick(PumpOwner::HOLD);
+  assert(waiting_for_boot_pump_ && writes==0);
+  tick(PumpOwner::BOOT_POSTFLOW);
+  assert(writes==1 && postflow_limit==0);
+  tick(PumpOwner::POSTFLOW);
+  assert(seeds==0 && postflow_limit==50 && !waiting_for_boot_pump_);
+  tick(PumpOwner::HOLD);
+  tick(PumpOwner::FLOW);
+  assert(seeds==1);
+}
+"""
+        compile_run(self, cpp, duo=True)
+
     def test_yaml_delegates_to_runtime(self) -> None:
         for call in (
             "oq_flow_runtime::runtime().local_flow(",

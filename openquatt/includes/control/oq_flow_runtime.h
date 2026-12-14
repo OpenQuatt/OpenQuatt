@@ -201,7 +201,7 @@ class Runtime {
                                          task_code == oq_commissioning::TASK_HP_WATER_CALIBRATION;
     if (waiting_for_boot_pump_) {
       waiting_for_boot_pump_ = false;
-      if (!want_manual && !frost) {
+      if (!want_manual && config.owner == PumpOwner::FLOW) {
         const auto resumed = resumed_pump_(millis(), 0);
         const int seed = resumed.pwm ? resumed.pwm
                                      : oq_flow_control::compute_start_pwm(false, 400, id(oq_flow_last_good_pwm), false,

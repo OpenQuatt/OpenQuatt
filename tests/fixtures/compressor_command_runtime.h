@@ -116,10 +116,10 @@ struct FakeDefrostService {
   void release() { hold = false; }
   bool forced_write_pending(uint32_t now) const { return forced_owned && now <= forced_deadline; }
   bool sample_fresh(unsigned, uint32_t now) const { return now - sample_ms <= 30000; }
-  bool normal_write_allowed(int, bool fault) {
+  bool normal_write_allowed(int value, bool fault) {
     ++normal_write_calls;
-    if (fault) ++queue_clear_calls;
-    return !hold;
+    if (fault && value == 0 && hold) ++queue_clear_calls;
+    return (value == 0 && fault) || (cycle.fresh(millis()) && !cycle.observed_active() && !hold);
   }
 };
 

@@ -139,14 +139,16 @@ inline bool handoff_active(uint32_t now, bool live_acquisition_only = false) {
   return active(1U) || (OQ_TOPOLOGY_DUO && active(2U));
 }
 
-inline oq_boot_resume::ProvisionalAction revalidate_provisional(bool hp1, bool independent_stop) {
+inline oq_boot_resume::ProvisionalAction revalidate_provisional(bool hp1, bool independent_stop,
+                                                                bool demand_stop = false) {
   using oq_boot_resume::ProvisionalAction;
   const unsigned hp = hp1 ? 1U : 2U;
   auto& incidents = id(oq_incident_manager);
   const bool live = incidents.live_boot_resume(hp);
   const auto safety = capture(hp1, live);
   const auto action = oq_boot_resume::provisional_action(
-      safety.cycle, incidents.boot_protection_hold(hp, millis()), independent_stop || safety.abort,
+      safety.cycle, incidents.boot_protection_hold(hp, millis()),
+      independent_stop || safety.abort || (demand_stop && safety.cycle != oq_boot_resume::Cycle::PROTECTION),
       live ? safety.live_ready && safety.input == oq_boot_resume::Input::READY : safety.ready, safety.protection_ready);
   if (action == ProvisionalAction::STOP) incidents.stop_boot_handoff(hp);
   if (action == ProvisionalAction::HOLD) incidents.set_boot_regular_level(hp, 0);
@@ -157,6 +159,8 @@ inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false
                   oq_boot_resume::Demand demand = oq_boot_resume::Demand::WAIT_COMMAND) {
   const unsigned hp = hp1 ? 1U : 2U;
   if (!oq_hp_operation::initialized()) return 0;
+  if (demand == oq_boot_resume::Demand::STOP && id(oq_incident_manager).boot_handoff_provisional(hp))
+    revalidate_provisional(hp1, false, true);
   if (!id(oq_incident_manager).boot_resume_pending(hp, millis())) return 0;
   const bool live = id(oq_incident_manager).live_boot_resume(hp);
   const auto safety = capture(hp1, live);

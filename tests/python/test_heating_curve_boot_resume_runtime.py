@@ -333,6 +333,28 @@ void confirm_applied_boot_level(int slot) {
   boot.observe(1999,physical[slot],clock_ms);
 }
 int main() {
+  using oq_boot_resume::Demand;
+  for (bool first : {true, false}) {
+    if (!first && !OQ_TOPOLOGY_DUO) continue;
+    reset(first);
+    ActuatorRuntime actuator;
+    const unsigned slot = first ? 0 : 1;
+    actuator.resume_boot_cycle_(first,true,clock_ms);
+#if OQ_TOPOLOGY_DUO
+    seed_boot(1-slot,clock_ms-1000);
+    actuator.resume_boot_cycle_(!first,true,clock_ms);
+    assert(oq_incident_manager.boot[1-slot].provisional());
+    actuator.resume_boot_cycle_(!first,true,clock_ms,Demand::STOP);
+    assert(oq_incident_manager.boot[1-slot].stop_required(clock_ms));
+#endif
+    auto& cycle = oq_boot_resume_runtime::safety[slot].cycle;
+    cycle = oq_boot_resume::Cycle::PROTECTION;
+    actuator.resume_boot_cycle_(first,true,clock_ms,Demand::STOP);
+    assert(oq_incident_manager.boot[slot].provisional());
+    cycle = oq_boot_resume::Cycle::HEATING;
+    actuator.resume_boot_cycle_(first,true,clock_ms,Demand::STOP);
+    assert(oq_incident_manager.boot[slot].stop_required(clock_ms));
+  }
 #if OQ_TOPOLOGY_DUO
   for (bool first_hp1 : {true,false}) {
     reset(first_hp1);
@@ -623,7 +645,7 @@ class HeatingCurveBootResumeRuntimeTest(unittest.TestCase):
         actuator = (CONTROL / "oq_thermal_actuator_runtime.h").read_text()
         boot = (CONTROL / "oq_boot_resume_runtime.h").read_text()
         request = (CONTROL / "oq_thermal_request_runtime.h").read_text()
-        update = re.search(r"inline int update\(.*?\n}", boot, re.S)
+        update = re.search(r"inline oq_boot_resume::ProvisionalAction revalidate_provisional\(.*?inline int update\(.*?\n}", boot, re.S)
         self.assertIsNotNone(update, "Production boot update not found")
         methods = ["dispatch_tick", "reset_request_"]
         if re.search(r"  void reset_dual_holds_\(", curve):

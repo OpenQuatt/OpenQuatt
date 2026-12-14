@@ -41,18 +41,20 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
                          incident.run_state == oq_incidents::RunState::STOPPING ||
                          incident.run_state == oq_incidents::RunState::STOP_UNCONFIRMED;
   auto& service = hp1 ? id(hp1_odu_defrost) : OQ_COMMAND_SECONDARY_ID(odu_defrost);
-  const bool fault = hard_stop || service.cycle.telemetry_fault(millis());
+  const bool independent_stop = hard_stop || service.cycle.telemetry_fault(millis());
   if (incidents.boot_handoff_provisional(hp)) {
-    if (oq_boot_resume_runtime::revalidate_provisional(hp1, fault) == oq_boot_resume::ProvisionalAction::HOLD)
+    if (oq_boot_resume_runtime::revalidate_provisional(hp1, independent_stop) ==
+        oq_boot_resume::ProvisionalAction::HOLD)
       return false;
     if (!incidents.boot_regular_command_allowed(hp, address, value)) return false;
   }
   const bool boot_stop = incidents.boot_resume_stop_required(hp, millis());
   // The write guard itself can cancel adoption before the incident snapshot refreshes.
-  const bool force_stop =
-      (boot_stop && incidents.startup_inhibited(hp)) ||
-      (oq_boot_resume_runtime::stop_override_selected() && (boot_stop || incidents.boot_protection_hold(hp, millis())));
+  const bool pending_stop = boot_stop && incidents.startup_inhibited(hp);
+  const bool force_stop = pending_stop || (oq_boot_resume_runtime::stop_override_selected() &&
+                                           (boot_stop || incidents.boot_protection_hold(hp, millis())));
   if (value != 0 && (!oq_hp_operation::allows(hp) || force_stop)) return false;
+  const bool fault = independent_stop || pending_stop;
   if (safety_stop != nullptr) *safety_stop = fault && !queued;
   if (queued && address == 3999 && value == 4) {
     const bool online = hp1 ? id(hp1_is_online) : OQ_COMMAND_SECONDARY_ID(is_online);

@@ -367,7 +367,8 @@ void test_boot_postflow_preserves_good_flow_and_a_faster_pump() {
   assert(!allows(440));  // A proven working pump does not need the stored speed.
   sample.flow.observe(200, 150000, true);
   assert(allows(440));
-  assert(!allows(50));
+  pump.observe(850, 150000, true);
+  assert(!allows(50) && !allows(850));
   pump.observe(350, 150000, true);
   assert(!allows(440));  // A fresh readback can supersede an already queued fallback.
   pump.observe(350, 100000, true);
