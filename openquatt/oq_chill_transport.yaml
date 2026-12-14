@@ -38,6 +38,7 @@ text:
   # of the link component: it stores the derived key, never the code itself.
   - platform: template
     id: oq_chill_peer_id_1
+    update_interval: never
     name: "Chill 1 controller-id"
     icon: "mdi:identifier"
     entity_category: config
@@ -50,6 +51,7 @@ text:
     max_length: 17
   - platform: template
     id: oq_chill_peer_id_2
+    update_interval: never
     name: "Chill 2 controller-id"
     icon: "mdi:identifier"
     entity_category: config

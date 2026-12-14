@@ -40,6 +40,7 @@ button:
 number:
   - platform: template
     id: oq_electricity_fixed_tariff
+    update_interval: never
     name: Heat source electricity tariff
     optimistic: true
     restore_value: true
@@ -73,6 +74,7 @@ number:
 
   - platform: template
     id: oq_electricity_off_peak_start
+    update_interval: never
     name: Electricity off-peak start hour
     optimistic: true
     restore_value: true
@@ -87,6 +89,7 @@ number:
 
   - platform: template
     id: oq_electricity_off_peak_end
+    update_interval: never
     name: Electricity off-peak end hour
     optimistic: true
     restore_value: true
@@ -101,6 +104,7 @@ number:
 
   - platform: template
     id: oq_gas_fixed_tariff
+    update_interval: never
     name: Heat source gas tariff
     optimistic: true
     restore_value: true

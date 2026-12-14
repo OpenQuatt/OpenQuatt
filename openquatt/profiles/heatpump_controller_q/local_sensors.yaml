@@ -83,6 +83,7 @@ select:
 number:
   - platform: template
     id: oq_custom_flow_pulses_per_liter
+    update_interval: never
     name: "Custom Flow Meter Pulses Per Liter"
     icon: mdi:counter
     entity_category: config

@@ -92,6 +92,7 @@ select:
 number:
   - platform: template
     id: cooling_min_supply_temp
+    update_interval: never
     name: "Cooling Minimum Supply Temp"
     icon: mdi:thermometer-chevron-down
     unit_of_measurement: "°C"
@@ -105,6 +106,7 @@ number:
     entity_category: config
   - platform: template
     id: cooling_demand_max_f
+    update_interval: never
     name: "Cooling Demand Max"
     icon: mdi:gauge
     unit_of_measurement: "step"
@@ -118,6 +120,7 @@ number:
     entity_category: config
   - platform: template
     id: cooling_restart_delta
+    update_interval: never
     name: "Cooling Restart Delta"
     icon: mdi:thermometer-lines
     unit_of_measurement: "°C"
@@ -131,6 +134,7 @@ number:
     entity_category: config
   - platform: template
     id: cooling_minimum_off_time
+    update_interval: never
     name: "Cooling Minimum Off Time"
     icon: mdi:timer-pause-outline
     unit_of_measurement: "s"
@@ -144,6 +148,7 @@ number:
     entity_category: config
   - platform: template
     id: cooling_pid_kp
+    update_interval: never
     name: "Cooling PID Kp"
     icon: mdi:chart-bell-curve-cumulative
     min_value: 0.0
@@ -156,6 +161,7 @@ number:
     entity_category: config
   - platform: template
     id: cooling_pid_ki
+    update_interval: never
     name: "Cooling PID Ki"
     icon: mdi:chart-timeline-variant
     min_value: 0.0
@@ -168,6 +174,7 @@ number:
     entity_category: config
   - platform: template
     id: cooling_pid_kd
+    update_interval: never
     name: "Cooling PID Kd"
     icon: mdi:chart-line
     min_value: 0.0
