@@ -1,6 +1,5 @@
 #include "openquatt/includes/control/oq_hp_boot_resume.h"
 #include "openquatt/includes/control/oq_hp_restart_guard.h"
-#include "openquatt/includes/control/oq_thermal_request_logic.h"
 #include "openquatt/includes/control/oq_thermal_actuator_logic.h"
 #include "openquatt/includes/control/oq_compressor_command_guard.h"
 #include "openquatt/includes/incidents/oq_hp_incident_engine.h"
@@ -65,7 +64,7 @@ static void protective_transition_revokes_regular_writes_without_arming_a_stop()
   boot.observe(1999, 7, 41001);
   assert(boot.allows_regular_command(1999, 7));
   // Mode can arrive earlier than the separate protective-cycle bit.
-  assert(!boot.observe(2099, 4, 41002));
+  boot.observe(2099, 4, 41002);
   assert(boot.provisional() && !boot.stop_required(41002));
   assert(!boot.allows_regular_command(1999, 7) && !boot.confirm_regular(41002));
   assert(provisional_action(Cycle::TRANSITION, true, false, false, true) == ProvisionalAction::HOLD);
@@ -190,27 +189,6 @@ static void live_dip_rejects_stale_strategy_and_releases_without_a_timer() {
   assert(!boot.stop_required(120000));  // Normal authority persists past the old deadline.
 }
 
-static void warm_handoff_waits_for_own_regular_request_tick() {
-  Policy first, second;
-  first.begin(true, 0);
-  second.begin(true, 0);
-  observe_running(first, 85000, 6);
-  observe_running(second, 85000, 2);
-  assert(first.update(85000, false, true, true, true) == 6);
-
-  // HP1 can get a normal decision while HP2 is still suppressed by startup.
-  const uint8_t cached_mask = 0x02;
-  assert(oq_request::has_regular_handoff_decision(cached_mask, 1, true, true));
-  assert(second.update(85001, false, true, true, true) == 2);
-  assert(second.provisional());
-  assert(!oq_request::has_regular_handoff_decision(cached_mask, 2, true, true));
-
-  // The next ready request tick may legitimately stop OR take over HP2.
-  assert(oq_request::has_regular_handoff_decision(0U, 2, true, true));
-  assert(!oq_request::has_regular_handoff_decision(0U, 2, false, true));
-  assert(!oq_request::has_regular_handoff_decision(0U, 2, true, false));
-}
-
 static void a_new_attempt_starts_without_prior_receipts_or_extended_deadline() {
   using oq_boot_resume::Demand;
   using oq_boot_resume::Trigger;
@@ -224,7 +202,7 @@ static void a_new_attempt_starts_without_prior_receipts_or_extended_deadline() {
   constexpr uint32_t restarted = 2000;
   constexpr uint32_t deadline = restarted + oq_boot_resume::INPUT_ACQUISITION_MS;
   boot.begin(true, restarted, Trigger::CONTROLLER_DIP);
-  assert(!boot.readback_ready(restarted + 1U) && !boot.safety_seen() && boot.level() == 0);
+  assert(!boot.readback_ready(restarted + 1U) && boot.level() == 0);
   assert(boot.update(restarted + 1U, false, false, true, true, Demand::HEAT) == 0);
   assert(boot.pending(deadline - 1U) && !boot.pending(deadline));
   assert(boot.stop_required(deadline));
@@ -232,7 +210,6 @@ static void a_new_attempt_starts_without_prior_receipts_or_extended_deadline() {
 
 int main() {
   a_new_attempt_starts_without_prior_receipts_or_extended_deadline();
-  warm_handoff_waits_for_own_regular_request_tick();
   live_dip_rejects_stale_strategy_and_releases_without_a_timer();
   protective_transition_revokes_regular_writes_without_arming_a_stop();
   live_dip_waits_once_then_releases_only_to_the_regular_command();

@@ -108,9 +108,9 @@ class Runtime {
   }
 
   bool has_regular_handoff_decision(unsigned hp, bool regular_heat) const {
-    return this->guard_snapshot_initialized_ &&
-           oq_request::has_regular_handoff_decision(this->last_guard_mask_, hp, regular_heat,
-                                                    id(oq_actuator_hp1_req) > 0 || id(oq_actuator_hp2_req) > 0);
+    const uint8_t startup_bit = hp == 1U ? 1U : 2U;
+    return regular_heat && this->guard_snapshot_initialized_ && (this->last_guard_mask_ & startup_bit) == 0U &&
+           (id(oq_actuator_hp1_req) > 0 || id(oq_actuator_hp2_req) > 0);
   }
 
  private:

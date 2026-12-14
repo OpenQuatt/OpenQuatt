@@ -365,6 +365,8 @@ int main() {
     oq_actuator_hp1_req=first_hp1?1:0; oq_actuator_hp2_req=first_hp1?0:1;
     auto& request=oq_thermal_request_runtime::runtime();
     request.last_guard_mask_=1U<<late; // Older request tick: late unit startup-suppressed.
+    assert(request.has_regular_handoff_decision(2U-late,true));
+    assert(!request.has_regular_handoff_decision(late+1U,true));
     physical[late]=1; seed_boot(late,clock_ms-1000);
     actuator.resume_boot_cycle_(!first_hp1,true,++clock_ms);
     assert(oq_incident_manager.boot[late].provisional());
@@ -372,6 +374,11 @@ int main() {
     assert(actuator.apply_level_(!first_hp1,0,false,cycle)==1);
     assert(physical[late]==1 && oq_incident_manager.boot[late].provisional());
     request.last_guard_mask_=0; // A genuinely fresh regular zero can stop the same unit.
+    assert(!request.has_regular_handoff_decision(late+1U,false));
+    const int first_request=first_hp1?oq_actuator_hp1_req:oq_actuator_hp2_req;
+    (first_hp1?oq_actuator_hp1_req:oq_actuator_hp2_req)=0;
+    assert(!request.has_regular_handoff_decision(late+1U,true));
+    (first_hp1?oq_actuator_hp1_req:oq_actuator_hp2_req)=first_request;
     assert(actuator.apply_level_(!first_hp1,0,false,cycle)==0);
     assert(physical[late]==0 && !oq_incident_manager.boot[late].provisional());
   }

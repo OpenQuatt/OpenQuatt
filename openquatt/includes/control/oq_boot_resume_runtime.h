@@ -34,7 +34,6 @@ inline Sources (*read_sources)(uint64_t now, bool live) = nullptr;
 struct Safety {
   bool abort;
   bool ready;
-  const char* cause;
   bool live_ready;
   oq_boot_resume::Input input;
   oq_boot_resume::Cycle cycle;
@@ -95,32 +94,19 @@ inline Safety capture(bool hp1, bool live = false) {
   const bool invalid_measurement = (raw.water_in.received && !raw.water_in.valid) ||
                                    (raw.water_out.received && !raw.water_out.valid) ||
                                    (raw.outside.received && !raw.outside.valid);
-  const char* cause = nullptr;
-  if (!oq_hp_operation::allows(hp1 ? 1U : 2U))
-    cause = "unit permission";
-  else if (invalid_measurement)
-    cause = "invalid temperature receipt";
-  else if (stop_override_selected())
-    cause = "supervisory stop override";
-  else if (!enabled || id(oq_commissioning_active) || oq_manual_hp::owns_control() || id(oq_control_mode_code) == 5 ||
-           id(oq_strategy_active_code) == 1 || (service.loaded() && !service.automatic()))
-    cause = "controller not in automatic heating";
-  else if (permission_valid && !permission_on && (!protecting || !sources.ot_permission_selected))
-    cause = "heating permission withdrawn";
-  else if (id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active))
-    cause = "water or flow protection";
-  else if (flow_fresh && std::isfinite(minimum_flow_lph) && !flow_ok)
-    cause = "confirmed flow below minimum";
-  else if (!protecting && identity && measurements && level > 0 && !level_allowed)
-    cause = "frequency outside configured range";
+  const bool abort = !oq_hp_operation::allows(hp1 ? 1U : 2U) || invalid_measurement || !controls ||
+                     (service.loaded() && !service.automatic()) ||
+                     (permission_valid && !permission_on && (!protecting || !sources.ot_permission_selected)) ||
+                     id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) ||
+                     (flow_fresh && std::isfinite(minimum_flow_lph) && !flow_ok) ||
+                     (!protecting && identity && measurements && level > 0 && !level_allowed);
   const bool physical_ready =
       controls && identity && measurements && cycle == Cycle::HEATING && flow_ok && level_allowed;
   const bool permitted = permission_valid && permission_on;
   const bool allowed_wait =
       sources.input == oq_boot_resume::Input::OT_MISSING && !permission_valid && sources.ot_permission_selected;
-  return {cause != nullptr || sources.live_supply_unsafe,
+  return {abort || sources.live_supply_unsafe,
           physical_ready && permitted,
-          cause,
           physical_ready && (permitted || allowed_wait) && sources.live_supply_ready &&
               sources.input != oq_boot_resume::Input::BLOCKED,
           sources.input,
@@ -164,9 +150,6 @@ inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false
   if (!id(oq_incident_manager).boot_resume_pending(hp, millis())) return 0;
   const bool live = id(oq_incident_manager).live_boot_resume(hp);
   const auto safety = capture(hp1, live);
-#ifdef ESP_LOGI
-  if (safety.cause) ESP_LOGI("openquatt.restart", "HP%u boot acquisition veto: %s", hp, safety.cause);
-#endif
   if (live && safety.input == oq_boot_resume::Input::OT_MISSING) demand = oq_boot_resume::Demand::WAIT_OT;
   return id(oq_incident_manager)
       .update_boot_resume(hp, safety.abort || safety.cycle == oq_boot_resume::Cycle::PROTECTION,

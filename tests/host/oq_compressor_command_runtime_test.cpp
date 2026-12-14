@@ -269,7 +269,7 @@ void protection_during_provisional_handoff_keeps_odu_ownership_at_dispatch() {
       if (oil) {
         raw.status_2119.observe(8, test_now_ms, true);
       } else {
-        assert(!boot.observe(2099, 4, test_now_ms));
+        boot.observe(2099, 4, test_now_ms);
         raw.working_mode.observe(4, test_now_ms, true);
       }
       assert(!queued(first, 1999, 17) && !queued(first, 3999, 0));

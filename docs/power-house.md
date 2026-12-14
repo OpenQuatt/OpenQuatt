@@ -86,8 +86,6 @@ De eerste geldige berekening begint daardoor direct bij de actuele woningbehoeft
 
 De compressorbeveiligingen blijven actief. Een firmware-update kan de ODU daarom nog steeds stoppen; de verplichte bevestiging van stilstand en minimale stilstandtijd blijven gelden.
 
-Na een geplande herstart of een korte stroomdip van alleen de controller kan OpenQuatt een buitenunit die nog verwarmt weer overnemen. Daarvoor moeten de buitenunit en de veiligheidsmetingen actuele, geldige waarden leveren. Na een controllerdip mag een nog draaiende buitenunit bij tijdelijk ontbrekende OpenTherm-gegevens maximaal vijf minuten op de bestaande opdracht blijven draaien. Valt een beveiliging in, is er geen warmtevraag meer of lukt overname niet op tijd, dan volgt de normale veilige stop. Een stilstaande buitenunit wordt niet overgenomen; een nieuwe start volgt de gewone startcyclus en minimale uit-tijd. Begint de buitenunit tijdens overname zelf met ontdooien of olieretour, dan blijft die beschermcyclus bij de buitenunit. Een harde beveiligingsstop gaat wel voor. De gewone naloop buiten een herstart verandert niet.
-
 ## Waar kijkt Power House vooral naar?
 
 De kern bestaat uit vijf onderdelen.

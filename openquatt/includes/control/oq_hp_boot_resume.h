@@ -69,37 +69,33 @@ class Policy {
     phase_ = eligible ? Phase::ACQUIRING : Phase::DISABLED;
     started_ms_ = now;
   }
-  bool observe(uint16_t address, float value, uint32_t now) {
+  void observe(uint16_t address, float value, uint32_t now) {
     Sample* sample = address == 3999   ? &requested_mode_
                      : address == 1999 ? &requested_level_
                      : address == 2099 ? &actual_mode_
                      : address == 2103 ? &frequency_
                                        : nullptr;
-    if (sample == nullptr) return false;
+    if (sample == nullptr) return;
     sample->observe(value, now);
-    if (!owns_acquisition_()) return false;
-    if (!provisional() && expire(now)) return true;
+    if (!owns_acquisition_() || (!provisional() && expire(now))) return;
     const bool valid =
         std::isfinite(value) && ((address == 3999 || address == 2099) ? value == 2.0f
                                  : address == 1999 ? value >= 1.0f && value <= 20.0f && std::floor(value) == value
                                                    : value > 0.5f);
     // A stopping/stopped ODU must never be restarted by acquiring more inputs.
     if (!valid) {
-      if (!provisional()) {
+      // Mode/frequency can arrive before a defrost or oil-return bit. Revoke
+      // regular writes until the current receipts confirm the new state.
+      if (provisional())
+        set_regular_level(0);
+      else
         cancel();
-        return true;
-      }
-      // Mode/frequency can be reported before a defrost or oil-return bit.
-      // Revoke any regular write immediately; the combined fresh receipts
-      // decide whether the ODU is protecting itself or has truly stopped.
-      set_regular_level(0);
-      return false;
+      return;
     }
     // A selected value in the controller is not a write acknowledgement.
     // Wait for this unit to report the actual regular setpoint, even when
     // it was already at that level and no Modbus write was necessary.
     if (phase_ == Phase::RESUMED && address == 1999) regular_readback_seen_ = regular_level_ && value == regular_level_;
-    return !valid;
   }
   void cancel() {
     if (owns_acquisition_()) phase_ = Phase::STOP_REQUIRED;
@@ -110,7 +106,6 @@ class Policy {
     cancel();
     return true;
   }
-  bool safety_seen() const { return safety_seen_; }
   bool live() const { return live_; }
   bool observed_standby(uint32_t now) const {
     return actual_mode_.fresh(now, TELEMETRY_FRESH_MS) && actual_mode_.value == 0.0f &&

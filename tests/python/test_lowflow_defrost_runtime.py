@@ -57,7 +57,6 @@ class LowflowDefrostRuntimeTest(unittest.TestCase):
 namespace oq_boot_resume_runtime {
 struct Safety {
   bool abort=false, ready=false;
-  const char* cause=nullptr;
   bool live_ready=false;
   oq_boot_resume::Input input=oq_boot_resume::Input::BLOCKED;
   oq_boot_resume::Cycle cycle=oq_boot_resume::Cycle::HEATING;
@@ -67,7 +66,7 @@ inline void update(bool) {}
 inline bool ota_hold(bool) { return false; }
 inline oq_boot_resume::Cycle case_cycle = oq_boot_resume::Cycle::HEATING;
 inline Safety capture(bool, bool live=false) {
-  return {false,true,nullptr,live,oq_boot_resume::Input::READY,case_cycle,true};
+  return {false,true,live,oq_boot_resume::Input::READY,case_cycle,true};
 }
 }
 #define id(x) x
@@ -569,7 +568,7 @@ int main() {
   oq_thermal_request_runtime::runtime().guard_snapshot_initialized_=true;
   events.clear();
   assert(a.apply_level_(false,1,false,c)==1 && boot.provisional());
-  assert(boot.observe(1999,1,clock_ms)==false);
+  boot.observe(1999,1,clock_ms);
   assert(a.apply_level_(false,1,false,c)==1 && !boot.provisional());
   in.requested_w=6500; in.hp1.candidate.previous_applied_level=1;
   const auto released=capture_boot(in); assert(released.hp2.fixed_level==0);

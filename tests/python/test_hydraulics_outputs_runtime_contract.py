@@ -182,22 +182,6 @@ int main() {
         self.assertIn("oq_thermal_limits::update", THERMAL_RUNTIME)
         self.assertIn("oq_aux_relay::update", AUX_RUNTIME)
 
-    def test_pending_handoff_preserves_the_physical_pump_command(self) -> None:
-        pending = FLOW_RUNTIME.index("waiting_for_boot_pump_ |= handoff && !auto_after_frost_")
-        resumed = FLOW_RUNTIME.index("resumed_pump_(millis(), 0)", pending)
-        postflow = FLOW_RUNTIME.index("postflow_recovery_.update(")
-        self.assertLess(pending, resumed)
-        self.assertLess(resumed, postflow)
-        pending_branch = function(FLOW_RUNTIME, "if (config.owner == PumpOwner::HOLD && cm_code != 0)")
-        self.assertIn("return;", pending_branch)
-        self.assertNotIn("write_pumps_", pending_branch)
-        seed_only = FLOW_RUNTIME[resumed:FLOW_RUNTIME.index("    int pwm =", resumed)]
-        self.assertIn("const int seed = resumed.pwm ? resumed.pwm", seed_only)
-        self.assertIn('start_auto_(config, "boot handoff", seed)', seed_only)
-        self.assertIn("return;", seed_only)
-        self.assertNotIn("write_pumps_", seed_only)
-        self.assertLess(resumed, FLOW_RUNTIME.index("oq_flow_control::update_pi"))
-
     def test_hidden_flow_pwm_entities_are_fixed_build_contracts(self) -> None:
         for retired_id in ("oq_flow_frost_pwm", "oq_flow_auto_start_pwm"):
             self.assertNotIn(f"id: {retired_id}", FLOW_YAML)

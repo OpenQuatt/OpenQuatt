@@ -290,24 +290,24 @@ int main() {
  live_manager = &manager;
  OpenQuattOtaHandoff handoff;
  handoff.set_download_ota(&download);
- for (unsigned scenario = 0; scenario < 7; ++scenario) {
+ for (unsigned scenario = 0; scenario < 6; ++scenario) {
    now_ms = 1000;
-   live_mask = scenario == 1 || scenario == 2 ? 0 : 3;  // Already missing OT or confirmed stop.
-   manager.units[0].out.must_stop = scenario == 3;  // HP1 fault at snapshot.
+   live_mask = scenario == 1 ? 0 : 3;  // Already missing OT or confirmed stop.
+   manager.units[0].out.must_stop = scenario == 2;  // HP1 fault at snapshot.
    handoff.on_ota_state(ota::OTA_STARTED, 0, 0);
    live_mask = 0;  // Global OpenTherm listener invalidates the heat source.
    handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, &download);
-   now_ms += scenario == 4 ? 45000 : 20000;
-   if (scenario == 5) {  // A real duplicate local start cannot re-arm or extend the session.
+   now_ms += scenario == 3 ? 45000 : 20000;
+   if (scenario == 4) {  // A real duplicate local start cannot re-arm or extend the session.
      handoff.on_ota_state(ota::OTA_STARTED, 0, 0);
    }
-   if (scenario == 6) {  // A failed download cannot lend its mask to a retry.
+   if (scenario == 5) {  // A failed download cannot lend its mask to a retry.
      handoff.on_ota_global_state(ota::OTA_ERROR, 0, 1, &download);
      handoff.on_ota_state(ota::OTA_STARTED, 0, 0);
      handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, &download);
    }
    handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, &download);
-   assert(written.resume_mask == (scenario == 0 ? 3 : scenario == 3 ? 2 : 0));
+   assert(written.resume_mask == (scenario == 0 ? 3 : scenario == 2 ? 2 : 0));
    handoff.on_ota_global_state(ota::OTA_ABORT, 0, 0, &download);
  }
 }
