@@ -89,8 +89,24 @@ psram:
   speed: 80MHz
   ignore_not_found: false
 
-# Keep the UART RX input at idle HIGH during brief RS485 receiver turn-off gaps.
+# Keep the unused M2 transceiver in receive mode once GPIOs are initialized.
+output:
+  - platform: gpio
+    id: oq_m2_driver_enable
+    pin: GPIO38
+
 uart:
+  # ESPHome assigns ESP32 UARTs in setup order. Reserve UART0 on its default
+  # RX pin only to keep the ROM console separate from the M1 bus.
+  - id: oq_uart0_reservation
+    rx_pin:
+      number: GPIO44
+      mode:
+        input: true
+        pullup: true
+    baud_rate: 115200
+    rx_buffer_size: 129  # ESP-IDF requires more than the 128-byte FIFO.
+  # Keep M1 on UART1 and RX idle HIGH during RS485 receiver turn-off gaps.
   - id: !extend uart_bus
     rx_pin:
       number: ${uart_rx_pin}

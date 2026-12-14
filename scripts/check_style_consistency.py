@@ -137,6 +137,7 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
         "packages",
         "openquatt_usage_telemetry",
         "psram",
+        "output",
         "uart",
     ),
     "openquatt/profiles/heatpump_controller_q/local_sensors.yaml": (

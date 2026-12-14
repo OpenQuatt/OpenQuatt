@@ -33,7 +33,7 @@ Gebruik voor de CV-ketel altijd precies één route: `OTB` of `R1`, nooit beide 
 | DS18B20 | `T` | 1-Wire | `GPIO18` |
 | OpenTherm thermostaat | `OTT` | slave: in/uit | in `GPIO21`, uit `GPIO14` |
 | OpenTherm CV-ketel | `OTB` | master: in/uit | in `GPIO47`, uit `GPIO48` |
-| Buitenunit-Modbus | `M1` | UART met RS485 DE/RE | TX `GPIO40`, RX `GPIO42`, DE/RE `GPIO41` |
+| Buitenunit-Modbus | `M1` | UART1 met RS485 DE/RE | TX `GPIO40`, RX `GPIO42`, DE/RE `GPIO41` |
 | Tweede RS485-poort (ongebruikt) | `M2` | UART met RS485 DE/RE | TX `GPIO45`, RX `GPIO39`, DE/RE `GPIO38` |
 | Ethernet W5500 | RJ45 | SPI | MOSI `GPIO10`, MISO `GPIO11`, CLK `GPIO12`, CS `GPIO13`, INT `GPIO9` |
 | Status-led geel | Front | GPIO-uitgang | `GPIO1` |
@@ -114,7 +114,9 @@ Op `OTT` gedraagt de HCQ zich als OpenTherm-slave tegenover de kamerthermostaat.
 
 `M1` is de primaire RS485-poort voor de buitenunit(s). De HCQ is hier Modbus-master met 19200 baud, 8E1 en DE/RE op `GPIO41`.
 
-`M2` is de tweede RS485-poort. OpenQuatt gebruikt deze poort niet. Laat hem vrij.
+`M2` is de tweede RS485-poort. Laat deze poort vrij. Na de GPIO-initialisatie houdt OpenQuatt de zender uit met `GPIO38` laag.
+
+ESPHome wijst de UART’s toe in volgorde van initialisatie. De Q reserveert UART0 met alleen de standaard RX-pin (`GPIO44`). Zo blijft M1 op UART1 en gebruikt de firmware de buitenunitbus niet voor de opstartmeldingen van UART0.
 
 ### Ethernet, leds en herstelknop
 
