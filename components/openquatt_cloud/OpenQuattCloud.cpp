@@ -375,13 +375,9 @@ bool OpenQuattCloud::acquire_https_slot_() {
   return openquatt_weather::https_slot.try_acquire_weather();
 }
 
-void OpenQuattCloud::release_https_slot_() {
-  openquatt_weather::https_slot.release();
-}
+void OpenQuattCloud::release_https_slot_() { openquatt_weather::https_slot.release(); }
 
-bool OpenQuattCloud::slot_wanted_() {
-  return openquatt_weather::https_slot.wanted();
-}
+bool OpenQuattCloud::slot_wanted_() { return openquatt_weather::https_slot.wanted(); }
 
 void OpenQuattCloud::release_slot_() {
   if (slot_owned_.exchange(false, std::memory_order_acq_rel)) release_https_slot_();

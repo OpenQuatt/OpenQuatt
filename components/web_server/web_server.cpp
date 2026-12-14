@@ -594,8 +594,7 @@ static void set_json_id(JsonObject root, EntityBase* obj, const char* prefix, Js
     if (openquatt_weather::copy_weather_text_metadata(obj, metadata)) {
       root[ESPHOME_F("entity_category")] = metadata.category;
       is_disabled = metadata.disabled_by_default;
-    } else
-    {
+    } else {
       root[ESPHOME_F("entity_category")] = obj->get_entity_category();
       is_disabled = obj->is_disabled_by_default();
     }
@@ -720,8 +719,7 @@ void WebServer::text_sensor_json_(text_sensor::TextSensor* obj, const std::strin
 
   if (openquatt_weather::is_weather_text(static_cast<EntityBase*>(obj))) {
     set_weather_text_json(root, obj, start_config, /*text_sensor=*/true);
-  } else
-  {
+  } else {
     set_json_icon_state_value(root, obj, "text_sensor", value.c_str(), value.c_str(), start_config);
   }
   if (start_config == DETAIL_ALL) {
@@ -1429,8 +1427,7 @@ void WebServer::text_json_(text::Text* obj, const std::string& value, JsonDetail
   const bool password = obj->traits.get_mode() == text::TextMode::TEXT_MODE_PASSWORD;
   if (!password && openquatt_weather::is_weather_text(static_cast<EntityBase*>(obj))) {
     set_weather_text_json(root, obj, start_config, /*text_sensor=*/false);
-  } else
-  {
+  } else {
     set_json_icon_state_value(root, obj, "text", password ? "********" : value.c_str(), password ? "" : value.c_str(),
                               start_config);
   }
