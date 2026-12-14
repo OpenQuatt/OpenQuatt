@@ -1,6 +1,8 @@
 from pathlib import Path
 import unittest
 
+from tests.python.test_manual_hp_start_runtime import compile_run
+
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components" / "openquatt_incident_manager"
@@ -32,6 +34,97 @@ class RestartHandoffBootContractTest(unittest.TestCase):
         self.assertLess(permission, acquire.index(".live_boot_resume(hp)"))
         self.assertLess(permission, acquire.index("const auto safety = capture("))
 
+
+    def test_planned_handoff_preserves_safe_odu_defrost_only_for_ordinary_ot_stop(self):
+        boot_sources = function_body((ROOT / "openquatt/oq_common.yaml").read_text(),
+                                     "oq_boot_resume_runtime::read_sources =")
+        planned = boot_sources[:boot_sources.index("auto ot =")]
+        cpp = r"""
+#include "tests/fixtures/compressor_command_runtime.h"
+using namespace oq_boot_resume;
+using namespace oq_boot_resume_runtime;
+
+namespace oq_sensor_source {
+struct TestSources {
+  bool enabled = true;
+  float flow = 800;
+  oq_input_source::FlowSelection flow_selection() const {
+    oq_input_source::FlowSelection selected{};
+    selected.valid = true;
+    selected.route = oq_input_source::FlowRoute::HP1;
+    selected.value = flow;
+    return selected;
+  }
+  bool heating_enable_valid() const { return true; }
+  bool heating_enable_value() const { return enabled; }
+} inputs;
+const TestSources& runtime() { return inputs; }
+}
+FakeSelect source;
+FakeSelect* heating_enable_source = &source;
+namespace oq_sources { RawFloatReceipt controller_flow; }
+#define OQ_HARDWARE_HEATPUMP_CONTROLLER_Q 1
+#define id(value) value
+
+Sources planned_sources(uint64_t now, bool live) {
+""" + planned + r"""
+  (void)ot_permission;
+  return {};
+}
+#undef id
+
+int main() {
+  using compressor_command_fixture::prepare_running_boot;
+  using compressor_command_fixture::queued;
+  enum class Case { Ot, External, UnknownSource, Disable, LowFlow, StaleFlow, InvalidWater, HardTrip, Heating };
+  for (bool first : {true,false}) {
+    if (!first && !OQ_TOPOLOGY_DUO) continue;
+    for (auto c : {Case::Ot, Case::External, Case::UnknownSource, Case::Disable, Case::LowFlow,
+                   Case::StaleFlow, Case::InvalidWater, Case::HardTrip, Case::Heating}) {
+      prepare_running_boot(first);
+      source = {c == Case::External ? "API input" : "OT thermostat", {}, c != Case::UnknownSource, {}};
+      oq_sensor_source::inputs = {};
+      oq_sources::hp1.flow.observe(800, test_now_ms, true);
+      read_sources = planned_sources;
+      assert(update(first, true, true, Demand::HEAT) > 0);
+#if OQ_TOPOLOGY_DUO
+      auto& raw = first ? oq_sources::hp1 : oq_sources::hp2;
+#else
+      auto& raw = oq_sources::hp1;
+#endif
+      auto& service = first ? hp1_odu_defrost : hp2_odu_defrost;
+      if (c != Case::Heating) {
+        service.cycle.observe_mode(4, test_now_ms);
+        raw.working_mode.observe(4, test_now_ms, true);
+        if (c == Case::InvalidWater) raw.water_out.observe(NAN, test_now_ms, false);
+      }
+      oq_sensor_source::inputs.enabled = false;
+      oq_enabled.state = c != Case::Disable;
+      oq_water_temp_hard_trip_active = c == Case::HardTrip;
+      if (c == Case::LowFlow) oq_sensor_source::inputs.flow = 300;
+      if (c == Case::StaleFlow) {
+        test_now_ms += TELEMETRY_FRESH_MS + 1U;
+        raw.working_mode.observe(4, test_now_ms, true);
+        raw.water_in.observe(32.5, test_now_ms, true);
+        raw.water_out.observe(35, test_now_ms, true);
+        raw.outside.observe(-7, test_now_ms, true);
+        service.cycle.observe_mode(4, test_now_ms);
+        service.cycle.observe_bit(1, test_now_ms);
+      }
+      const unsigned hp = first ? 1U : 2U;
+      update(first, true, true, Demand::STOP);
+      assert(oq_incident_manager.boot_handoff_provisional(hp) == (c == Case::Ot));
+      for (auto address : {3999,1999}) {
+        assert(oq_command_runtime::guarded_write(first, address, 0) == (c != Case::Ot));
+        assert(queued(first, address, 0) == (c != Case::Ot));
+      }
+    }
+  }
+}
+"""
+        for duo in (False, True):
+            with self.subTest(duo=duo):
+                compile_run(self, cpp, duo=duo)
 
     def test_failed_consume_cannot_manufacture_a_software_reset(self) -> None:
         codegen = CODEGEN[CODEGEN.index("async def to_code("):CODEGEN.index("async def _runtime_to_code(")]
