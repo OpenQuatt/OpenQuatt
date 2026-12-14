@@ -4,9 +4,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <string>
 
+// On the controller mktime ignores the time zone (ESPHome sets no TZ there; it only replaces
+// localtime_r), so the policy must not use it: a call does not compile here. <ctime> comes first
+// (above), so the standard library keeps its own declaration.
+#define mktime mktime_ignores_the_time_zone_on_the_controller
 #include "components/openquatt_cloud/OpenQuattCloudPolicy.h"
+#undef mktime
 
 namespace policy = esphome::openquatt_cloud::policy;
 
@@ -627,25 +633,33 @@ int main() {
   tzset();
   static policy::HistorySnapshot history;
 
-  // 2026-12-10 14:20 local (13:20 UTC): hours from 14:00 local yesterday up to 13:00 UTC today.
+  // Local times without mktime.
+  assert(policy::days_from_civil(1970, 1, 1) == 0 && policy::days_from_civil(2026, 12, 10) == 20797);
+  int64_t moment = 0;
+  assert(policy::local_hour_start(20261210, 0, 1796860800, moment) && moment == 1796857200);  // 23:00 UTC.
+  assert(policy::local_hour_start(20260701, 0, 1796860800, moment) && moment == 1782856800);  // Summer: 22:00 UTC.
+  assert(!policy::local_hour_start(20270328, 2, 1806192000, moment));                         // Skipped in spring.
+
+  // The day is today from local midnight, like the web app: at 14:20 local (13:20 UTC) the hours
+  // 00:00-14:00 local, and the 15 min blocks up to the current one.
   const int64_t midnight_utc = 1796860800;  // 2026-12-10 00:00 UTC.
   const int64_t now = midnight_utc + 13 * 3600 + 20 * 60;
-  const int64_t first_hour = midnight_utc + 13 * 3600 - 23 * 3600;  // 2026-12-09 15:00 local.
+  const int64_t local_midnight = midnight_utc - 3600;  // 2026-12-10 00:00 local.
   assert(policy::local_date_key(now) == 20261210);
   policy::begin_history(history, false, now);
-  assert(history.from == first_hour && history.to == now);
-  assert(history.first_date_key == 20261209);
-  assert(history.energy_count == 24 && history.power_count == 96 && history.cop_count == 24);
-  policy::add_history_hour(history, 20261209, 15, 500, 0, 2000, 0);    // First block.
+  assert(history.from == local_midnight && history.to == now);
+  assert(history.first_date_key == 20261210);
+  assert(history.energy_count == 15 && history.power_count == 58 && history.cop_count == 15);
+  policy::add_history_hour(history, 20261210, 0, 500, 0, 2000, 0);     // First block: 00:00 local.
   policy::add_history_hour(history, 20261210, 14, 400, 0, 1600, 100);  // Current hour, last block.
   policy::add_history_hour(history, 20261210, 14, 450, 0, 1800, 100);  // A newer read replaces it.
-  policy::add_history_hour(history, 20261209, 14, 999, 0, 999, 0);     // Before the window.
+  policy::add_history_hour(history, 20261209, 23, 999, 0, 999, 0);     // Yesterday.
   policy::add_history_hour(history, 20261210, 12, 100, 100, 0, 0);     // Cooling only: no COP.
   policy::finish_history(history);
   assert(std::fabs(history.energy_el[0] - 0.5F) < 1e-6F && std::fabs(history.energy_th[0] - 2.0F) < 1e-6F);
-  assert(std::fabs(history.energy_el[23] - 0.45F) < 1e-6F && std::fabs(history.energy_boiler[23] - 0.1F) < 1e-6F);
+  assert(std::fabs(history.energy_el[14] - 0.45F) < 1e-6F && std::fabs(history.energy_boiler[14] - 0.1F) < 1e-6F);
   assert(std::fabs(history.cop[0] - 4.0F) < 1e-6F);
-  assert(std::isnan(history.cop[1]) && std::isnan(history.cop[21]));
+  assert(std::isnan(history.cop[1]) && std::isnan(history.cop[12]));
   history.power_el[0] = 820.4F;
   history.power_th[0] = 3550.0F;
 
@@ -656,17 +670,17 @@ int main() {
   const std::string history_text(history_json.c_str());
   char expected[160];
   std::snprintf(expected, sizeof(expected), R"("status":"ok","data":{"range":"day","from":%lld,"to":%lld,)",
-                static_cast<long long>(first_hour), static_cast<long long>(now));
+                static_cast<long long>(local_midnight), static_cast<long long>(now));
   assert(history_text.find(expected) != std::string::npos);
   std::snprintf(expected, sizeof(expected), R"("power":{"start":%lld,"step":900,"el":[820,null,)",
-                static_cast<long long>(first_hour));
+                static_cast<long long>(local_midnight));
   assert(history_text.find(expected) != std::string::npos);
   std::snprintf(expected, sizeof(expected), R"("energy":{"start":%lld,"step":3600,"el":[0.500,0.000,)",
-                static_cast<long long>(first_hour));
+                static_cast<long long>(local_midnight));
   assert(history_text.find(expected) != std::string::npos);
   assert(history_text.find(R"(,"boiler":[0.000,)") != std::string::npos);
   std::snprintf(expected, sizeof(expected), R"("cop":{"start":%lld,"step":3600,"values":[4.00,null,)",
-                static_cast<long long>(first_hour));
+                static_cast<long long>(local_midnight));
   assert(history_text.find(expected) != std::string::npos);
   assert(history_text.size() < 2600);  // Leaves room for the state in one check-in body.
 
@@ -698,7 +712,9 @@ int main() {
   // history, eight heat-pump incidents plus the installation problems that can be current together,
   // four changes and four answers.
   {
-    policy::begin_history(history, false, now);
+    // 23:59 local on 25 October 2026, the 25-hour day: the largest day answer.
+    policy::begin_history(history, false, 1792969140);
+    assert(history.power_count == policy::kHistoryPowerMax && history.energy_count == policy::kHistoryEnergyMax);
     for (size_t index = 0; index < history.power_count; ++index) {
       history.power_el[index] = 12345.0F;
       history.power_th[index] = 23456.0F;
@@ -801,6 +817,29 @@ int main() {
     assert(std::strstr(busy.c_str(), R"("status":"ok")") != nullptr);
     assert(std::strlen(busy.c_str()) + 256 < policy::kCheckInBodyMax);  // With some room to spare.
   }
+
+  // Spring DST: 28 March 2027 has 23 hours. At noon local (10:00 UTC) the day has 12 hours so far,
+  // 00:00, 01:00, then 03:00 to 12:00.
+  const int64_t spring_noon = 1806228000;
+  policy::begin_history(history, false, spring_noon);
+  assert(history.from == 1806188400);  // 2027-03-28 00:00 local (23:00 UTC the day before).
+  assert(history.energy_count == 12);
+  policy::add_history_hour(history, 20270328, 1, 100, 0, 300, 0);
+  policy::add_history_hour(history, 20270328, 2, 999, 0, 999, 0);  // Does not exist.
+  policy::add_history_hour(history, 20270328, 3, 200, 0, 600, 0);
+  policy::add_history_hour(history, 20270328, 12, 300, 0, 900, 0);
+  policy::finish_history(history);
+  assert(std::fabs(history.energy_el[1] - 0.1F) < 1e-6F && std::fabs(history.energy_el[2] - 0.2F) < 1e-6F);
+  assert(std::fabs(history.energy_el[11] - 0.3F) < 1e-6F);
+
+  // Autumn DST, day: 25 October 2026 has 25 hours; late in the evening every block still fits.
+  const int64_t autumn_evening = 1792967400;  // 2026-10-25 23:30 local (22:30 UTC).
+  policy::begin_history(history, false, autumn_evening);
+  assert(history.from == 1792879200);  // 2026-10-25 00:00 local (22:00 UTC the day before).
+  assert(history.energy_count == 25 && history.power_count == 99 && history.cop_count == 25);
+  policy::add_history_hour(history, 20261025, 23, 400, 0, 1200, 0);
+  policy::finish_history(history);
+  assert(std::fabs(history.energy_el[24] - 0.4F) < 1e-6F);
 
   // Autumn DST: 25 October 2026 has 25 hours and still counts as one day.
   const int64_t after_autumn = 1792972800;  // 2026-10-26 01:00 local (00:00 UTC).

@@ -36,7 +36,7 @@ Koppel je met een geldige code, dan gaat de controller naar het account van wie 
 ## Wat je ziet
 
 - **Status**: modus, vermogen, temperaturen, flow, COP en per warmtepomp of hij draait of ontdooit. Met een Chill ook hoe het met elke Chill gaat. De status ververst elke 30 seconden, en elke 5 seconden zolang iemand de app of het webpaneel open heeft.
-- **Energie**: per uur voor de laatste 24 uur en per dag voor de laatste week, met warmte, stroom en COP. De cloud vraagt dit op het moment zelf op bij je controller.
+- **Energie**: per uur voor vandaag vanaf middernacht (zoals de dag in de web-app) en per dag voor de laatste week, met warmte, stroom en COP. De cloud vraagt dit op het moment zelf op bij je controller.
 - **Meldingen**: dezelfde actuele meldingen als in de [web-app](web-app.md#hoofdschermen), bij een Duo met de warmtepomp erbij, en opgeloste meldingen van de afgelopen 90 dagen. Bij een kritieke melding stuurt de app een pushmelding, hooguit één per melding per 10 minuten.
 - **Online of offline**: hoort de cloud 2 minuten niets van de controller, dan staat de woning op offline.
 
