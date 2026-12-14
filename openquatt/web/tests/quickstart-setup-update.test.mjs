@@ -39,6 +39,7 @@ const {
   hasKnownFirmwareTargetVersion,
   isFirmwareInstallCompletionConfirmed,
   isQuickStartSetupInstallCompletionConfirmed,
+  pollFirmwareUpdateState,
   reconcileStoredQuickStartSetupInstall,
   isQuickStartSetupFirmwareCurrent,
 } = await import("../js/src/features/firmware-update.js");
@@ -372,6 +373,48 @@ test("een wijziging tussen bevestigen en de doelcontrole stopt Quick Start vóó
   assert.equal(quickStartState.updateInstallBusy, false);
 });
 
+test("Quick Start gebruikt alleen een volledige doelcontrole uit dezelfde poging", async (t) => {
+  let attempt, scenario;
+  t.mock.method(window, "setTimeout", (fn, ms) => {
+    if (ms !== 900 && ms !== 1200) return setTimeout(fn, ms);
+    attempt += 1;
+    queueMicrotask(fn);
+    return 0;
+  });
+  t.mock.method(globalThis, "fetch", async () => {
+    const entities = {
+      firmwareUpdate: { ...state.entities.firmwareUpdate, manifest_revision: 8 },
+      firmwareUpdateChannel: textEntity("main"),
+      firmwareUpdateTarget: textEntity("current build"),
+      weatherEnabled: textEntity(scenario === "weather"),
+    };
+    if (scenario === "retry" && attempt === 1) return new Response(null, { status: 503 });
+    if (scenario === "retry" && attempt <= 4) {
+      delete entities[["firmwareUpdateTarget", "firmwareUpdateChannel", "firmwareUpdate"][attempt - 2]];
+    }
+    if (scenario === "weather" && attempt <= 25) delete entities.firmwareUpdateChannel;
+    if (scenario === "timeout") delete entities.firmwareUpdateTarget;
+    if (scenario === "channel" || scenario === "target") {
+      delete entities.firmwareUpdate;
+      if (scenario === "channel") entities.firmwareUpdateChannel = textEntity("dev");
+      else entities.firmwareUpdateTarget = textEntity("alternate topology");
+    }
+    return Response.json({ entities });
+  });
+
+  for (const [mode, ready, polls] of [
+    ["retry", true, 5], ["weather", true, 26], ["timeout", false, 25],
+    ["channel", false, 1], ["target", false, 1],
+  ]) {
+    resetSetupState();
+    attempt = 0;
+    scenario = mode;
+    const result = await pollFirmwareUpdateState({ expectedTarget: "current build", afterCheckRevision: "7" });
+    assert.equal(result, ready, mode);
+    assert.equal(attempt, polls, mode);
+  }
+});
+
 test("Quick Start controleert het teruggelezen doel en verwerkt een dubbele klik maar één keer", async (t) => {
   const writes = [];
   let reply, baseline;
@@ -613,6 +656,40 @@ test("hervatten laat alleen bij een uniforme Q een andere actieve interface toe"
   assert.equal(reconcileStoredQuickStartSetupInstall(), true);
   assert.equal(state.currentStep, "generation");
   storage.clear();
+});
+
+test("Quick Start blijft een lopende installatie volgen als de sessieopslag faalt", (t) => {
+  const denied = () => { throw new Error("storage unavailable"); };
+  for (const mode of ["write", "read", "both"]) {
+    resetSetupState();
+    storage.clear();
+    const record = {
+      status: "pending", targetTopology: "single", targetConnection: "wifi", targetChannel: "main",
+      targetVersion: "v0.49.0", startedAt: Date.now(), sourceTopology: "single",
+      sourceConnection: "wifi", sourceChannel: "main", sourceVersion: "v0.48.0",
+    };
+    if (mode !== "read") t.mock.method(window.sessionStorage, "setItem", denied);
+    storeQuickStartSetupInstall(record);
+    if (mode !== "write") t.mock.method(window.sessionStorage, "getItem", denied);
+    state.updateInstallMode = "quickstart-setup";
+    state.updateInstallTargetTopology = record.targetTopology;
+    state.updateInstallTargetConnection = record.targetConnection;
+    state.updateInstallTargetVersion = record.targetVersion;
+    state.entities.firmwareUpdateStatus = textEntity("Uploading");
+    assert.equal(reconcileStoredQuickStartSetupInstall(), false);
+    assert.equal(state.controlError, "", mode);
+    assert.equal(state.updateInstallTargetVersion, record.targetVersion);
+    assert.ok(getFirmwareProgressModel());
+    state.entities.firmwareUpdateStatus = textEntity("Idle");
+    state.ota.id = 1;
+    assert.equal(reconcileStoredQuickStartSetupInstall(), false);
+    state.entities.projectVersionText = textEntity(record.targetVersion);
+    assert.equal(reconcileStoredQuickStartSetupInstall(), true, mode);
+    assert.equal(state.currentStep, "generation");
+    clearQuickStartSetupInstall();
+    assert.equal(getStoredQuickStartSetupInstall(), null);
+    t.mock.restoreAll();
+  }
 });
 
 test("een afgebroken update of ontbrekende sessie geeft de keuze vrij zonder bevestiging", () => {

@@ -995,14 +995,17 @@ import { t } from "../i18n/index.js";
       const readback = options.expectedTarget ? {} : null;
       await refreshEntities(keys, "all", { forceMissing: true, readback });
       options.signal?.throwIfAborted();
-      if (readback && (readback.firmwareUpdateTarget !== options.expectedTarget
-          || readback.firmwareUpdateChannel !== "main" || !("firmwareUpdate" in readback))) return false;
       if (attempt === 0) {
         const weather = state.entities.weatherEnabled;
         if (weather ? (weather.value ?? weather.state) === true : !isKnownOptionalMissingEntity("weatherEnabled")) {
           // 25 manifest polls plus 18 for the weather deadline and retry interval.
           attempts = 43;
         }
+      }
+      if (readback) {
+        const { firmwareUpdateTarget: target, firmwareUpdateChannel: channel } = readback;
+        if ((target && target !== options.expectedTarget) || (channel && channel !== "main")) return false;
+        if (!target || !channel || !readback.firmwareUpdate) continue;
       }
       // Reading the status also synchronizes any live OTA progress hints.
       const checked = !isFirmwareUpdateChecking() && getUpdateStatus() !== t("firmwareUpdate.statusNotChecked");

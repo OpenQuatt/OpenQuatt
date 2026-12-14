@@ -7,9 +7,21 @@ export const TREND_WINDOW_HOURS_OPTIONS = [3, 12, 24, 72, 168, 336, 720];
 const QUICK_START_SETUP_INSTALL_STORAGE_KEY = "oq-quickstart-setup-install";
 const QUICK_START_SETUP_INSTALL_STATUSES = new Set(["pending", "successful-phase", "complete", "skipped"]);
 
+// Keep the last snapshot for this page if storage is blocked. A failed write
+// must also take precedence over a readable but older session record.
+let installSnapshot = null;
+let installLocalOnly = false;
+
 export function getStoredQuickStartSetupInstall() {
+  if (!installLocalOnly) {
+    try {
+      installSnapshot = window.sessionStorage.getItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY);
+    } catch (_error) {
+      // Retain the snapshot until storage becomes readable again.
+    }
+  }
   try {
-    const value = JSON.parse(window.sessionStorage.getItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY) || "null");
+    const value = JSON.parse(installSnapshot || "null");
     const targetTopology = String(value?.targetTopology || "");
     const targetConnection = String(value?.targetConnection || "");
     const targetChannel = String(value?.targetChannel || "");
@@ -55,19 +67,18 @@ export function hasCompletedQuickStartSetupInstallFor(targetTopology, targetConn
 }
 
 export function storeQuickStartSetupInstall(record) {
+  installSnapshot = record ? JSON.stringify(record) : null;
   try {
-    window.sessionStorage.setItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY, JSON.stringify(record));
+    if (record) window.sessionStorage.setItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY, installSnapshot);
+    else window.sessionStorage.removeItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY);
+    installLocalOnly = false;
   } catch (_error) {
-    // Keep the in-memory install state when storage is unavailable.
+    installLocalOnly = true;
   }
 }
 
 export function clearQuickStartSetupInstall() {
-  try {
-    window.sessionStorage.removeItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY);
-  } catch (_error) {
-    // Keep cleanup best-effort in embedded browsers.
-  }
+  storeQuickStartSetupInstall(null);
 }
 
 const initialQuickStartSetupInstall = getStoredQuickStartSetupInstall();
