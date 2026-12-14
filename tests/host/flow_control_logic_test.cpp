@@ -344,6 +344,23 @@ void test_pump_write_rechecks_owner_and_per_pump_intent() {
   assert(!intent.allows(pump_owner(98, false, false), 2, 2015, 440));
 }
 
+void test_boot_postflow_preserves_good_flow_and_a_faster_pump() {
+  PostflowSample sample{};
+  sample.pumps = 1U;
+  oq_sources::RawFloatReceipt pump{};
+  const auto allows = [&](int pwm) { return boot_postflow_fallback_allowed(pwm, 400, sample, pump, 150000, 45000); };
+  pump.observe(650, 149000, true);
+  sample.flow.observe(600, 149000, true);
+  assert(!allows(440));  // A proven working pump does not need the stored speed.
+  sample.flow.observe(200, 150000, true);
+  assert(allows(440));
+  assert(!allows(50));
+  pump.observe(350, 150000, true);
+  assert(!allows(440));  // A fresh readback can supersede an already queued fallback.
+  pump.observe(350, 100000, true);
+  assert(allows(440));  // Older readback does not establish a faster pump.
+}
+
 void test_pump_maximum_dispatch_only_restricts_boot_handoff() {
   assert(allow_maximum_pump_write(50, 1, true, false));          // Ordinary postflow retains full recovery.
   assert(!allow_maximum_pump_write(50, 2, false, false, true));  // Provisional boot hold also excludes manual.
@@ -402,6 +419,7 @@ int main() {
   test_handoff_does_not_replay_maximum_during_pi_startup_hold();
   test_pump_maximum_dispatch_only_restricts_boot_handoff();
   test_pump_write_rechecks_owner_and_per_pump_intent();
+  test_boot_postflow_preserves_good_flow_and_a_faster_pump();
   test_execution_mode_labels_are_stable();
   return 0;
 }

@@ -131,8 +131,9 @@ class Policy {
   bool allows_regular_command(uint16_t address, int value) const {
     // Includes retries/already queued commands: the retained cycle isn't a
     // licence for a stale standby or a level from another decision.
-    return !provisional() ||
-           (regular_level_ != 0 && ((address == 3999 && value == 2) || (address == 1999 && value == regular_level_)));
+    // A regular decision cannot overwrite Standby while the compressor winds down.
+    return !provisional() || (requested_mode_.value == 2.0f && regular_level_ != 0 &&
+                              ((address == 3999 && value == 2) || (address == 1999 && value == regular_level_)));
   }
   bool stop_required(uint32_t now) const {
     return phase_ == Phase::STOP_REQUIRED || (owns_acquisition_() && !within_deadline(now));

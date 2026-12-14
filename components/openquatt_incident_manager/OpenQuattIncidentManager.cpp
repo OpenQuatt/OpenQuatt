@@ -649,6 +649,12 @@ bool OpenQuattIncidentManager::boot_resume_stop_required(uint8_t hp_index, uint3
   return unit != nullptr && unit->boot_resume.stop_required(now_ms);
 }
 
+bool OpenQuattIncidentManager::boot_stop_postflow_pending(uint8_t hp_index, uint32_t now_ms) const {
+  const UnitState* unit = this->unit_(hp_index);
+  return unit != nullptr && !unit->startup_released && unit->rest_mode_generation == 0U &&
+         unit->boot_resume.stop_required(now_ms);
+}
+
 int OpenQuattIncidentManager::boot_resume_level(uint8_t hp_index) const {
   const UnitState* unit = this->unit_(hp_index);
   return unit == nullptr ? 0 : unit->boot_resume.level();

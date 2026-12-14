@@ -1,6 +1,9 @@
 from pathlib import Path
 import unittest
 
+from tests.python.test_manual_hp_start_runtime import compile_run
+from tests.python.test_restart_handoff_runtime import function
+
 
 ROOT = Path(__file__).resolve().parents[2]
 FLOW_YAML = (ROOT / "openquatt/oq_flow_control.yaml").read_text()
@@ -14,6 +17,71 @@ AUX_RUNTIME = (ROOT / "openquatt/includes/control/oq_aux_relay_runtime.h").read_
 
 
 class HydraulicsOutputsRuntimeContractTest(unittest.TestCase):
+    def test_failed_handoff_uses_boot_postflow_even_after_initial_pump_guard_ends(self):
+        supervisor = (ROOT / "openquatt/includes/control/oq_supervisory_state_runtime.h").read_text()
+        start = supervisor.index("    const auto stopped_handoff_needs_postflow =")
+        end = supervisor.index("    const auto holding_unit =", start)
+        boot_postflow = supervisor[start:end]
+        self.assertIn("boot_postflow_ |= boot.require_postflow;", supervisor)
+        manager = (ROOT / "components/openquatt_incident_manager/OpenQuattIncidentManager.cpp").read_text()
+        postflow_pending = function(manager, "bool OpenQuattIncidentManager::boot_stop_postflow_pending(")
+        cpp = r"""
+#include <cassert>
+#include "openquatt/includes/control/oq_supervisory_state_logic.h"
+#include "openquatt/includes/control/oq_hp_boot_resume.h"
+struct UnitState {
+  oq_boot_resume::Policy boot_resume;
+  bool startup_released{};
+  uint32_t rest_mode_generation{};
+};
+struct OpenQuattIncidentManager {
+  UnitState units[2];
+  const UnitState* unit_(unsigned hp) const { return hp==1 || (hp==2 && OQ_TOPOLOGY_DUO) ? &units[hp-1] : nullptr; }
+  bool boot_stop_postflow_pending(uint8_t, uint32_t) const;
+} oq_incident_manager;
+#define id(v) v
+""" + postflow_pending + r"""
+bool classify(bool first_required, bool second_required, uint32_t now_ms) {
+  const oq_supervisory_state::CompressorPostflowStatus hp1_postflow{first_required,false};
+  [[maybe_unused]] const oq_supervisory_state::CompressorPostflowStatus hp2_postflow{second_required,false};
+  bool boot_postflow_;
+""" + boot_postflow + r"""
+  return boot_postflow_;
+}
+
+int main() {
+  using Trigger = oq_boot_resume::Trigger;
+  using Demand = oq_boot_resume::Demand;
+  constexpr uint32_t late = 150000;
+  oq_supervisory_state::BootCirculationGuard initial_pump;
+  assert(!initial_pump.pending(late));
+  assert(!classify(true,true,late));  // Ordinary postflow.
+  for (unsigned i=0; i<(OQ_TOPOLOGY_DUO ? 2U : 1U); ++i) {
+    oq_incident_manager = {};
+    auto& unit = oq_incident_manager.units[i];
+    auto& boot = unit.boot_resume;
+    boot.begin(true,0,Trigger::CONTROLLER_DIP);
+    boot.observe(3999,2,10000);
+    boot.observe(1999,7,10000);
+    boot.observe(2099,2,10000);
+    boot.observe(2103,45,10000);
+    assert(boot.update(10000,false,true,false,false,Demand::WAIT_OT)==0);
+    assert(boot.pending(late));
+    assert(!classify(true,true,late));  // Still acquiring.
+    assert(boot.update(late,true,false,false,false,Demand::STOP)==0);
+    assert(classify(i==0,i==1,late));  // This unit is still moving or awaiting stop confirmation.
+    assert(!classify(i!=0,i!=1,late));  // Only the other pump requires normal postflow.
+    unit.rest_mode_generation = 1;
+    assert(!classify(i==0,i==1,late+20000));  // A later stop revalidation cannot re-arm boot postflow.
+    unit.startup_released = true;
+    assert(!classify(true,true,late));  // A later ordinary cycle has obtained normal start permission.
+  }
+}
+"""
+        for duo in (False, True):
+            with self.subTest(duo=duo):
+                compile_run(self, cpp, duo=duo)
+
     def test_yaml_delegates_to_runtime(self) -> None:
         for call in (
             "oq_flow_runtime::runtime().local_flow(",

@@ -30,6 +30,14 @@ struct PostflowSample {
   uint64_t newest_ms{0};
 };
 
+inline bool boot_postflow_fallback_allowed(int pwm, float minimum_flow, const PostflowSample& sample,
+                                           const oq_sources::RawFloatReceipt& pump, uint64_t now_ms,
+                                           uint32_t pump_fresh_ms) {
+  const bool flow_ok = !sample.invalid && sample.pumps && sample.flow.valid && sample.flow.value >= minimum_flow;
+  return !flow_ok && pwm > kMinimumIpwm && pwm < kMaximumIpwm &&
+         (!pump.fresh(now_ms, pump_fresh_ms) || pump.value > pwm);
+}
+
 // A zero limit releases the normal controller. Distinct producer timestamps are
 // required: polling the same cached measurement twice cannot demonstrate recovery.
 struct PostflowRecovery {

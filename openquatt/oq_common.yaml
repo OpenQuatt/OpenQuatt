@@ -33,7 +33,8 @@ esphome:
             auto& intent = oq_flow_control::pump_intent;
             intent.enter(owner);
             if (address == 2010) return intent.allows(owner, hp, address, value);
-            if (cm == 1 && supervisory.boot_postflow() && value == oq_flow_control::kMinimumIpwm) return false;
+            if (cm == 1 && supervisory.boot_postflow() && !oq_flow_runtime::boot_postflow_pwm_allowed(hp, value))
+              return false;
             return oq_flow_control::allow_maximum_pump_write(value, cm, automatic,
                 oq_flow_runtime::runtime().holding_maximum_pump_speed(), provisional) &&
                 intent.allows(owner, hp, address, value);

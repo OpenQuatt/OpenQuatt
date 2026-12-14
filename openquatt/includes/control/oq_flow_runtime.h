@@ -25,6 +25,19 @@ struct TickConfig {
   bool boot_postflow = false;
 };
 
+inline bool boot_postflow_pwm_allowed(unsigned hp, int pwm) {
+  const auto& pump = hp == 1U ? oq_sources::hp1.pump_pwm
+#if OQ_TOPOLOGY_DUO
+                              : oq_sources::hp2.pump_pwm;
+#else
+                              : oq_sources::hp1.pump_pwm;
+#endif
+  const auto now = oq_sources::monotonic_ms();
+  return oq_flow_control::boot_postflow_fallback_allowed(pwm, oq_boot_resume_runtime::minimum_flow_lph,
+                                                         oq_sensor_source::runtime().postflow_sample(now), pump, now,
+                                                         oq_boot_resume::COMMAND_FRESH_MS);
+}
+
 class Runtime {
  public:
   bool holding_maximum_pump_speed() const { return retained_pump_maximum_; }
@@ -112,18 +125,15 @@ class Runtime {
       auto& intent = oq_flow_control::pump_intent;
       intent.enter(oq_flow_control::PumpOwner::POSTFLOW);
       intent.pwm[0] = intent.pwm[1] = -1;
-      if (pwm > oq_flow_control::kMinimumIpwm && pwm < oq_flow_control::kMaximumIpwm) {
-        const auto now = oq_sources::monotonic_ms();
-        const auto apply = [&](size_t slot, auto& pump, bool online, const auto& receipt) {
-          if (!online || (receipt.fresh(now, oq_boot_resume::COMMAND_FRESH_MS) && receipt.value <= pwm)) return;
-          intent.pwm[slot] = pwm;
-          write_pump_if_changed_(pump, pwm, true);
-        };
-        apply(0, id(hp1_pump_speed), id(hp1_is_online), oq_sources::hp1.pump_pwm);
+      const auto apply = [&](unsigned hp, auto& pump, bool online) {
+        if (!online || !boot_postflow_pwm_allowed(hp, pwm)) return;
+        intent.pwm[hp - 1U] = pwm;
+        write_pump_if_changed_(pump, pwm, true);
+      };
+      apply(1U, id(hp1_pump_speed), id(hp1_is_online));
 #if OQ_TOPOLOGY_DUO
-        apply(1, id(hp2_pump_speed), id(hp2_is_online), oq_sources::hp2.pump_pwm);
+      apply(2U, id(hp2_pump_speed), id(hp2_is_online));
 #endif
-      }
       publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
       return;
     }

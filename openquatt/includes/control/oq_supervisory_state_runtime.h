@@ -291,7 +291,15 @@ class Runtime {
                                   hp2_incidents, hp2_lvl, id(oq_incident_manager).minimum_off_remaining_ms(2, now_ms));
 #endif
     const bool held_boot_pump = preserve_boot_pump_;
-    boot_postflow_ = false;
+    const auto stopped_handoff_needs_postflow = [&](uint8_t hp, bool postflow_required) {
+      const auto& incidents = id(oq_incident_manager);
+      return postflow_required && incidents.boot_stop_postflow_pending(hp, now_ms);
+    };
+    // The failed handoff owns its postflow even after the initial boot pump guard has ended.
+    boot_postflow_ = stopped_handoff_needs_postflow(1U, hp1_postflow.required);
+#if OQ_TOPOLOGY_DUO
+    boot_postflow_ |= stopped_handoff_needs_postflow(2U, hp2_postflow.required);
+#endif
     const auto holding_unit = [now_ms](uint8_t hp) {
       const auto& incidents = id(oq_incident_manager);
       return incidents.boot_handoff_provisional(hp) ||
@@ -336,7 +344,7 @@ class Runtime {
       const auto boot =
           boot_circulation_.update(telemetry_now_ms, all_stopped, postflow_ready, unsafe, activity, idle_observed);
       preserve_boot_pump_ = boot.preserve_pump;
-      boot_postflow_ = boot.require_postflow;
+      boot_postflow_ |= boot.require_postflow;
       compressor_postflow_active_ = (compressor_postflow_active_ && !boot.standby_pending) || boot.require_postflow;
       if (preserve_boot_pump_ != held_boot_pump) {
         ESP_LOGI("supervisory", "Boot pump output hold: %s (stop confirmed=%u, fresh postflow=%u, unsafe=%u)",

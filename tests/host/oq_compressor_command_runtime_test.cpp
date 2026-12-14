@@ -166,6 +166,27 @@ void cancelled_boot_blocks_positive_writes_before_incident_refresh() {
   }
 }
 
+void provisional_handoff_cannot_reissue_heat_after_standby_readback() {
+  for (const bool first : {true, false}) {
+    if (!OQ_TOPOLOGY_DUO && !first) continue;
+    const unsigned slot = first ? 0U : 1U;
+    prepare_running_boot(first);
+    auto& boot = oq_incident_manager.boot[slot];
+    assert(oq_boot_resume_runtime::update(first, true, true, oq_boot_resume::Demand::HEAT) == 17);
+    boot.set_regular_level(17);
+    assert(queued(first, 3999, 2) && queued(first, 1999, 17));
+
+    boot.observe(3999, 0, test_now_ms);
+    // The compressor can still report heating during run-on.
+    assert(oq_boot_resume_runtime::capture(first).cycle == oq_boot_resume::Cycle::HEATING);
+    boot.set_regular_level(17);
+    assert(!queued(first, 3999, 2) && !queued(first, 1999, 17));
+    assert(!oq_command_runtime::guarded_write(first, 3999, 2));
+    oq_incident_manager.stop_boot_handoff(slot + 1U);
+    assert(queued(first, 3999, 0) && queued(first, 1999, 0));
+  }
+}
+
 void protection_during_provisional_handoff_keeps_odu_ownership_at_dispatch() {
   using oq_boot_resume::Demand;
   using oq_boot_resume::Trigger;
@@ -655,6 +676,7 @@ int main() {
   stale_nonmaximum_pump_frame_cannot_cross_circulation_ownership();
   force_stop_cancels_boot_and_blocks_positive_queue_retries();
   cancelled_boot_blocks_positive_writes_before_incident_refresh();
+  provisional_handoff_cannot_reissue_heat_after_standby_readback();
   protection_during_provisional_handoff_keeps_odu_ownership_at_dispatch();
   boot_adoption_requires_live_safety_and_comfort();
   ota_hold_blocks_writes_but_keeps_reads_and_releases_for_safety();
