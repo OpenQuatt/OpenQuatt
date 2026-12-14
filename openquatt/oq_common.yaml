@@ -27,13 +27,12 @@ esphome:
             const bool provisional = boot->boot_handoff_provisional(1U) ||
                 (OQ_TOPOLOGY_DUO && boot->boot_handoff_provisional(2U));
             const int cm = id(oq_control_mode_code);
-            const bool postflow = supervisory.compressor_postflow_active();
             const bool automatic = id(oq_flow_control_mode).active_index().value_or(0) != 1;
-            const auto owner = oq_flow_control::pump_owner(cm, postflow, supervisory.preserve_boot_pump() || provisional);
+            const auto owner = supervisory.pump_owner(cm);
             auto& intent = oq_flow_control::pump_intent;
             intent.enter(owner);
             if (address == 2010) return intent.allows(owner, hp, address, value);
-            if (cm == 1 && supervisory.boot_postflow() && !oq_flow_runtime::boot_postflow_pwm_allowed(hp, value))
+            if (owner == oq_flow_control::PumpOwner::BOOT_POSTFLOW && !oq_flow_runtime::boot_postflow_pwm_allowed(hp, value))
               return false;
             return oq_flow_control::allow_maximum_pump_write(value, cm, automatic,
                 oq_flow_runtime::runtime().holding_maximum_pump_speed(), provisional) &&

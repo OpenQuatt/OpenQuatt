@@ -31,6 +31,9 @@ class LowflowDefrostRuntimeTest(unittest.TestCase):
         request_fields = request[request.index("\n private:\n") + len("\n private:\n"):request.index("  bool update_startup_inhibit_(")]
         actuator_methods = "\n".join(method(actuator, name) for name in (
             "defrost_safety_stop_", "apply_level_"))
+        boot = (CONTROL / "oq_boot_resume_runtime.h").read_text()
+        provisional = re.search(r"inline oq_boot_resume::ProvisionalAction revalidate_provisional\(.*?\n}", boot, re.S)
+        self.assertIsNotNone(provisional)
         harness = r'''
 #include <cassert>
 #include <cstdio>
@@ -656,6 +659,10 @@ int main() {
         harness = harness.replace("// REQUEST_FIELDS", request_fields)
         harness = harness.replace("// REQUEST_METHODS", request_methods)
         harness = harness.replace("// ACTUATOR_METHODS", actuator_methods)
+        harness = harness.replace(
+            "} oq_incident_manager;",
+            "} oq_incident_manager;\nnamespace oq_boot_resume_runtime {\n" + provisional.group() + "\n}",
+        )
         args = compiler_command("-I", str(ROOT))
         with tempfile.TemporaryDirectory(prefix="openquatt-lowflow-defrost-") as directory:
             unit, binary = Path(directory) / "test.cpp", Path(directory) / "test"

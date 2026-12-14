@@ -573,7 +573,6 @@ class Runtime {
     // Use live time: the tick snapshot can predate adoption and underflow this hold's unsigned elapsed time.
     auto& boot = id(oq_incident_manager);
     const bool provisional = boot.boot_handoff_provisional(hp_index);
-    const bool live = provisional && boot.live_boot_resume(hp_index);
     const bool regular_heat = cycle.request_mode_code == 2 && cycle.request_thermal_active &&
                               !cycle.manual_service_active &&
                               (id(oq_control_mode_code) == 2 || id(oq_control_mode_code) == 3) &&
@@ -588,17 +587,14 @@ class Runtime {
                                                      cycle.request_mode_code == 1 || was_cooling));
     bool safety_stop = hard_stop;
     if (provisional) {
-      const auto safety = oq_boot_resume_runtime::capture(is_hp1, live);
       using Action = oq_boot_resume::ProvisionalAction;
-      const auto action = oq_boot_resume::provisional_action(
-          safety.cycle, boot.boot_protection_hold(hp_index, millis()), hard_stop || safety.abort,
-          live ? safety.live_ready && safety.input == oq_boot_resume::Input::READY : safety.ready,
-          safety.protection_ready);
-      safety_stop = action == Action::STOP || (action == Action::REGULAR && regular_decision && requested == 0);
-      if (safety_stop) {
+      const auto action = oq_boot_resume_runtime::revalidate_provisional(is_hp1, hard_stop);
+      if (action == Action::HOLD) return previous;
+      safety_stop = action == Action::STOP;
+      if (action == Action::REGULAR && regular_decision && requested == 0) {
         boot.stop_boot_handoff(hp_index);
-      } else if (action == Action::HOLD || (!regular_decision && previous > 0)) {
-        // Preserve the ODU's protective cycle and revoke queued regular words.
+        safety_stop = true;
+      } else if (!safety_stop && !regular_decision && previous > 0) {
         boot.set_boot_regular_level(hp_index, 0);
         return previous;
       }

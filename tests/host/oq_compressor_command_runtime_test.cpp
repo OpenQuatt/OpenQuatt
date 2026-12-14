@@ -82,7 +82,7 @@ void stale_nonmaximum_pump_frame_cannot_cross_circulation_ownership() {
   static bool postflow = false;
   pump_intent = {};
   oq_command_runtime::pump_command_allowed = [](uint8_t hp, uint16_t address, int value) {
-    const auto owner = pump_owner(oq_control_mode_code, postflow, hold);
+    const auto owner = pump_owner(oq_control_mode_code, postflow, hold ? BootPump::HOLD : BootPump::NORMAL);
     pump_intent.enter(owner);
     return pump_intent.allows(owner, hp, address, value);
   };

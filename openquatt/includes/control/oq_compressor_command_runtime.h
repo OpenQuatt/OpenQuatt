@@ -43,19 +43,8 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
   auto& service = hp1 ? id(hp1_odu_defrost) : OQ_COMMAND_SECONDARY_ID(odu_defrost);
   const bool fault = hard_stop || service.cycle.telemetry_fault(millis());
   if (incidents.boot_handoff_provisional(hp)) {
-    const bool live = incidents.live_boot_resume(hp);
-    const auto safety = oq_boot_resume_runtime::capture(hp1, live);
-    using Action = oq_boot_resume::ProvisionalAction;
-    const auto action = oq_boot_resume::provisional_action(
-        safety.cycle, incidents.boot_protection_hold(hp, millis()), fault || safety.abort,
-        live ? safety.live_ready && safety.input == oq_boot_resume::Input::READY : safety.ready,
-        safety.protection_ready);
-    if (action == Action::STOP) {
-      incidents.stop_boot_handoff(hp);
-    } else if (action == Action::HOLD) {
-      incidents.set_boot_regular_level(hp, 0);
+    if (oq_boot_resume_runtime::revalidate_provisional(hp1, fault) == oq_boot_resume::ProvisionalAction::HOLD)
       return false;
-    }
     if (!incidents.boot_regular_command_allowed(hp, address, value)) return false;
   }
   const bool boot_stop = incidents.boot_resume_stop_required(hp, millis());

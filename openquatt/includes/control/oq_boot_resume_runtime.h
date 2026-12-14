@@ -130,6 +130,29 @@ inline Safety capture(bool hp1, bool live = false) {
 
 // Called before enqueue AND dispatch, so an old queued command cannot escape
 // the acquisition window. Only the actuator can commit adoption and seed state.
+inline bool handoff_active(uint32_t now, bool live_acquisition_only = false) {
+  const auto& incidents = id(oq_incident_manager);
+  const auto active = [&](unsigned hp) {
+    return incidents.boot_handoff_provisional(hp) ||
+           (incidents.boot_resume_pending(hp, now) && (!live_acquisition_only || incidents.live_boot_resume(hp)));
+  };
+  return active(1U) || (OQ_TOPOLOGY_DUO && active(2U));
+}
+
+inline oq_boot_resume::ProvisionalAction revalidate_provisional(bool hp1, bool independent_stop) {
+  using oq_boot_resume::ProvisionalAction;
+  const unsigned hp = hp1 ? 1U : 2U;
+  auto& incidents = id(oq_incident_manager);
+  const bool live = incidents.live_boot_resume(hp);
+  const auto safety = capture(hp1, live);
+  const auto action = oq_boot_resume::provisional_action(
+      safety.cycle, incidents.boot_protection_hold(hp, millis()), independent_stop || safety.abort,
+      live ? safety.live_ready && safety.input == oq_boot_resume::Input::READY : safety.ready, safety.protection_ready);
+  if (action == ProvisionalAction::STOP) incidents.stop_boot_handoff(hp);
+  if (action == ProvisionalAction::HOLD) incidents.set_boot_regular_level(hp, 0);
+  return action;
+}
+
 inline int update(bool hp1, bool allow_resume = false, bool inputs_ready = false,
                   oq_boot_resume::Demand demand = oq_boot_resume::Demand::WAIT_COMMAND) {
   const unsigned hp = hp1 ? 1U : 2U;

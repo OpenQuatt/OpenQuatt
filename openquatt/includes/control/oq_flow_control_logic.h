@@ -80,14 +80,16 @@ struct PostflowRecovery {
 
 // The common circuit has one owner even if the two R2015 values differ.
 // Owner and value are checked again at dispatch (including Modbus retries).
-enum class PumpOwner : uint8_t { HOLD, STANDBY, FLOW, POSTFLOW, FROST, SERVICE };
+enum class BootPump : uint8_t { NORMAL, HOLD, POSTFLOW };
+enum class PumpOwner : uint8_t { HOLD, STANDBY, FLOW, POSTFLOW, BOOT_POSTFLOW, FROST, SERVICE };
 
-inline PumpOwner pump_owner(int cm, bool postflow, bool handoff) {
-  if (handoff && cm != 98 && cm != 100) return PumpOwner::HOLD;
-  if (cm == 0) return PumpOwner::STANDBY;
+inline PumpOwner pump_owner(int cm, bool postflow, BootPump boot) {
   if (cm == 98) return PumpOwner::FROST;
   if (cm == 100) return PumpOwner::SERVICE;
-  return cm == 1 && postflow ? PumpOwner::POSTFLOW : PumpOwner::FLOW;
+  if (boot == BootPump::HOLD) return PumpOwner::HOLD;
+  if (cm == 0) return PumpOwner::STANDBY;
+  if (cm == 1 && postflow) return boot == BootPump::POSTFLOW ? PumpOwner::BOOT_POSTFLOW : PumpOwner::POSTFLOW;
+  return PumpOwner::FLOW;
 }
 
 struct PumpIntent {

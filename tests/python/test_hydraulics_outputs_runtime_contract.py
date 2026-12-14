@@ -20,9 +20,9 @@ class HydraulicsOutputsRuntimeContractTest(unittest.TestCase):
     def test_failed_handoff_uses_boot_postflow_even_after_initial_pump_guard_ends(self):
         supervisor = (ROOT / "openquatt/includes/control/oq_supervisory_state_runtime.h").read_text()
         start = supervisor.index("    const auto stopped_handoff_needs_postflow =")
-        end = supervisor.index("    const auto holding_unit =", start)
+        end = supervisor.index("    boot_pump_ =", start)
         boot_postflow = supervisor[start:end]
-        self.assertIn("boot_postflow_ |= boot.require_postflow;", supervisor)
+        self.assertIn("boot_pump_ = BootPump::POSTFLOW;", supervisor)
         manager = (ROOT / "components/openquatt_incident_manager/OpenQuattIncidentManager.cpp").read_text()
         postflow_pending = function(manager, "bool OpenQuattIncidentManager::boot_stop_postflow_pending(")
         cpp = r"""
@@ -44,9 +44,8 @@ struct OpenQuattIncidentManager {
 bool classify(bool first_required, bool second_required, uint32_t now_ms) {
   const oq_supervisory_state::CompressorPostflowStatus hp1_postflow{first_required,false};
   [[maybe_unused]] const oq_supervisory_state::CompressorPostflowStatus hp2_postflow{second_required,false};
-  bool boot_postflow_;
 """ + boot_postflow + r"""
-  return boot_postflow_;
+  return boot_postflow;
 }
 
 int main() {
@@ -86,7 +85,7 @@ int main() {
         for call in (
             "oq_flow_runtime::runtime().local_flow(",
             "oq_flow_runtime::runtime().flow_mismatch(",
-            "oq_flow_runtime::runtime().service_tick()",
+            "oq_flow_runtime::runtime().service_tick(",
             "oq_flow_runtime::runtime().tick(",
         ):
             self.assertIn(call, FLOW_YAML)
@@ -113,7 +112,7 @@ int main() {
         self.assertIn("oq_aux_relay::update", AUX_RUNTIME)
 
     def test_pending_handoff_preserves_the_physical_pump_command(self) -> None:
-        pending = FLOW_RUNTIME.index("waiting_for_boot_pump_ = true")
+        pending = FLOW_RUNTIME.index("waiting_for_boot_pump_ |= handoff && !auto_after_frost_")
         resumed = FLOW_RUNTIME.index("resumed_pump_(millis(), 0)", pending)
         postflow = FLOW_RUNTIME.index("postflow_recovery_.update(")
         self.assertLess(pending, resumed)

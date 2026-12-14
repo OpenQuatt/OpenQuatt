@@ -98,8 +98,11 @@ struct TickConfig {
 class Runtime {
  public:
   uint8_t heating_gate_reason() const { return this->heating_gate_reason_; }
-  bool preserve_boot_pump() const { return preserve_boot_pump_; }
-  bool boot_postflow() const { return boot_postflow_; }
+  oq_flow_control::PumpOwner pump_owner(int cm) const {
+    using oq_flow_control::BootPump;
+    const auto boot = oq_boot_resume_runtime::handoff_active(millis()) ? BootPump::HOLD : boot_pump_;
+    return oq_flow_control::pump_owner(cm, compressor_postflow_active_, boot);
+  }
   bool compressor_postflow_active() const { return this->compressor_postflow_active_; }
   uint8_t power_house_low_load_hold_hp() const { return this->power_house_low_load_hold_hp_; }
   // The heat pump(s) may heat for external heating support only: the house request itself
@@ -290,23 +293,20 @@ class Runtime {
         minimum_off_active || oq_supervisory_state::low_load_minimum_off_active(
                                   hp2_incidents, hp2_lvl, id(oq_incident_manager).minimum_off_remaining_ms(2, now_ms));
 #endif
-    const bool held_boot_pump = preserve_boot_pump_;
+    using oq_flow_control::BootPump;
+    const bool held_boot_pump = boot_pump_ == BootPump::HOLD;
     const auto stopped_handoff_needs_postflow = [&](uint8_t hp, bool postflow_required) {
       const auto& incidents = id(oq_incident_manager);
       return postflow_required && incidents.boot_stop_postflow_pending(hp, now_ms);
     };
     // The failed handoff owns its postflow even after the initial boot pump guard has ended.
-    boot_postflow_ = stopped_handoff_needs_postflow(1U, hp1_postflow.required);
+    bool boot_postflow = stopped_handoff_needs_postflow(1U, hp1_postflow.required);
 #if OQ_TOPOLOGY_DUO
-    boot_postflow_ |= stopped_handoff_needs_postflow(2U, hp2_postflow.required);
+    boot_postflow |= stopped_handoff_needs_postflow(2U, hp2_postflow.required);
 #endif
-    const auto holding_unit = [now_ms](uint8_t hp) {
-      const auto& incidents = id(oq_incident_manager);
-      return incidents.boot_handoff_provisional(hp) ||
-             (incidents.live_boot_resume(hp) && incidents.boot_resume_pending(hp, now_ms));
-    };
-    preserve_boot_pump_ = holding_unit(1U) || (OQ_TOPOLOGY_DUO && holding_unit(2U));
-    if (!preserve_boot_pump_ && (software_restart_ || cold_power_on_) && boot_circulation_.pending(telemetry_now_ms)) {
+    boot_pump_ = boot_postflow ? BootPump::POSTFLOW : BootPump::NORMAL;
+    if (!oq_boot_resume_runtime::handoff_active(now_ms, true) && (software_restart_ || cold_power_on_) &&
+        boot_circulation_.pending(telemetry_now_ms)) {
       const auto idle = [telemetry_now_ms](const auto& receipts) {
         return oq_supervisory_state::boot_standby_observed(receipts.working_mode, receipts.compressor_frequency,
                                                            telemetry_now_ms);
@@ -343,12 +343,14 @@ class Runtime {
                                   sample.flow.valid && sample.pumps;
       const auto boot =
           boot_circulation_.update(telemetry_now_ms, all_stopped, postflow_ready, unsafe, activity, idle_observed);
-      preserve_boot_pump_ = boot.preserve_pump;
-      boot_postflow_ |= boot.require_postflow;
+      if (boot.preserve_pump)
+        boot_pump_ = BootPump::HOLD;
+      else if (boot.require_postflow)
+        boot_pump_ = BootPump::POSTFLOW;
       compressor_postflow_active_ = (compressor_postflow_active_ && !boot.standby_pending) || boot.require_postflow;
-      if (preserve_boot_pump_ != held_boot_pump) {
+      if (boot.preserve_pump != held_boot_pump) {
         ESP_LOGI("supervisory", "Boot pump output hold: %s (stop confirmed=%u, fresh postflow=%u, unsafe=%u)",
-                 preserve_boot_pump_ ? "waiting for readback" : "released", all_stopped, postflow_ready, unsafe);
+                 boot.preserve_pump ? "waiting for readback" : "released", all_stopped, postflow_ready, unsafe);
       }
     }
     float live_minimum_power_w = NAN;
@@ -1570,7 +1572,7 @@ class Runtime {
       // Leave both pump registers untouched in standby or pending postflow.
       // Compressor commands and frost/service paths keep their normal owners.
       auto& pump_intent = oq_flow_control::pump_intent;
-      pump_intent.enter(oq_flow_control::pump_owner(desired, compressor_postflow_active_, preserve_boot_pump_));
+      pump_intent.enter(pump_owner(desired));
       if (pump_intent.owner == oq_flow_control::PumpOwner::HOLD) return;
       pump_intent.relay = pump_on ? 4096 : 0;
       set_select_option(id(hp1_set_pump_mode), pump_on ? "On" : "Off");
@@ -1603,8 +1605,7 @@ class Runtime {
   const bool software_restart_{esp_reset_reason() == ESP_RST_SW};
   const bool cold_power_on_{esp_reset_reason() == ESP_RST_POWERON || esp_reset_reason() == ESP_RST_BROWNOUT};
   oq_supervisory_state::BootCirculationGuard boot_circulation_;
-  bool preserve_boot_pump_{false};
-  bool boot_postflow_{false};
+  oq_flow_control::BootPump boot_pump_{oq_flow_control::BootPump::NORMAL};
   bool compressor_postflow_active_{false};
   oq_supervisory_state::CompressorPostflowGuard hp1_postflow_guard_;
 #if OQ_TOPOLOGY_DUO

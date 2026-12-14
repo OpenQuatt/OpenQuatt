@@ -14,15 +14,15 @@
 
 namespace oq_flow_runtime {
 
+using oq_flow_control::PumpOwner;
+
 struct TickConfig {
   float dt_s = 10.0f;
   int startup_hold_s = 20;
   int frost_ipwm = 800;
   float minimum_flow_lph = 400.0f;
-  bool compressor_postflow_active = false;
+  PumpOwner owner = PumpOwner::HOLD;
   float mismatch_threshold_lph = 150.0f;
-  bool preserve_boot_pump = false;
-  bool boot_postflow = false;
 };
 
 inline bool boot_postflow_pwm_allowed(unsigned hp, int pwm) {
@@ -92,8 +92,8 @@ class Runtime {
                     hysteresis_lph, (uint32_t)millis(), 30000UL});
   }
 
-  void service_tick() {
-    if (id(oq_control_mode_code) != 100) return;
+  void service_tick(PumpOwner owner) {
+    if (owner != PumpOwner::SERVICE) return;
     const int task_code = id(oq_commissioning_task_code);
     const bool air_purge = id(oq_air_purge_active) && task_code == oq_commissioning::TASK_AIR_PURGE;
     const bool quick_flow_test = id(oq_quick_flow_test_active) && task_code == oq_commissioning::TASK_MANUAL_FLOW;
@@ -102,7 +102,7 @@ class Runtime {
     const int pwm = oq_flow_control::clamp_ipwm(air_purge ? (int)id(oq_air_purge_target_ipwm)
                                                           : (int)id(oq_quick_flow_test_target_ipwm));
     set_output_pwm_(pwm);
-    write_pumps_(pwm);
+    write_pumps_(pwm, owner);
   }
 
   void tick(const TickConfig& config) {
@@ -111,19 +111,20 @@ class Runtime {
     const int task_code = id(oq_commissioning_task_code);
     const bool want_manual = id(oq_flow_control_mode).active_index().value_or(0) == 1;
     const bool frost = cm_code == 98;
-    if (cm_code == 1 && config.preserve_boot_pump) {
-      waiting_for_boot_pump_ |= pump_boot_resume_pending_(millis());
+    const bool handoff = oq_boot_resume_runtime::handoff_active(millis());
+    if (cm_code == 1 && config.owner == PumpOwner::HOLD) {
+      waiting_for_boot_pump_ |= handoff;
       publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
       return;
     }
-    const bool postflow = cm_code == 1 && config.compressor_postflow_active;
+    const bool postflow = config.owner == PumpOwner::POSTFLOW || config.owner == PumpOwner::BOOT_POSTFLOW;
     if (!postflow) postflow_recovery_ = {};
-    if (postflow && config.boot_postflow) {
+    if (config.owner == PumpOwner::BOOT_POSTFLOW) {
       // Only the unresolved boot episode uses a last-good fallback instead
       // of the ordinary postflow recovery. Never slow a proven faster pump.
       const int pwm = last_auto_target_is_cooling_ ? id(oq_flow_last_good_pwm_cooling) : id(oq_flow_last_good_pwm);
       auto& intent = oq_flow_control::pump_intent;
-      intent.enter(oq_flow_control::PumpOwner::POSTFLOW);
+      intent.enter(config.owner);
       intent.pwm[0] = intent.pwm[1] = -1;
       const auto apply = [&](unsigned hp, auto& pump, bool online) {
         if (!online || !boot_postflow_pwm_allowed(hp, pwm)) return;
@@ -155,7 +156,7 @@ class Runtime {
     const bool auto_target_is_cooling = cm_code == 5;
     if (flow_idle) {
       retained_pump_maximum_ = false;
-      if (!pump_boot_resume_pending_(millis())) waiting_for_boot_pump_ = false;
+      if (!handoff) waiting_for_boot_pump_ = false;
       was_manual_ = want_manual;
       last_auto_target_is_cooling_ = auto_target_is_cooling;
       pi_.stable_cnt = 0;
@@ -182,7 +183,7 @@ class Runtime {
       set_output_pwm_(pwm);
       pi_.stable_cnt = 0;
       pi_.pi_failsafe = false;
-      write_pumps_(pwm);
+      write_pumps_(pwm, config.owner);
       publish_mode_(oq_flow_control::ExecutionMode::AUTOTUNE);
       return;
     }
@@ -210,8 +211,8 @@ class Runtime {
                                          task_code == oq_commissioning::TASK_HP_WATER_CALIBRATION;
     // The write guard preserves the actual circulation during acquisition. Do
     // not advance AUTO from a command that neither ODU could have received.
-    if (!want_manual && !frost && !auto_after_frost_ && pump_boot_resume_pending_(millis())) {
-      waiting_for_boot_pump_ = true;
+    if (!want_manual && !frost && config.owner == PumpOwner::HOLD) {
+      waiting_for_boot_pump_ |= handoff && !auto_after_frost_;
       publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
       return;
     }
@@ -264,11 +265,6 @@ class Runtime {
           postflow ? (circulation.flow.valid ? circulation.flow.value : NAN) : id(flow_rate_selected).state;
       if (auto_after_frost_) {
         const uint32_t now_ms = millis();
-        // Leave the physical pump commands in place until the boot handoff resolves.
-        if (pump_boot_resume_pending_(now_ms)) {
-          publish_mode_(oq_flow_control::ExecutionMode::AUTO_STARTING);
-          return;
-        }
         const int frost_pwm = oq_flow_control::clamp_ipwm(config.frost_ipwm);
         const auto resumed = cooling_target ? PumpResume{} : resumed_pump_(now_ms, frost_pwm);
         // Use the checked flow sample even when a rejected readback falls back to a saved seed.
@@ -311,19 +307,11 @@ class Runtime {
     set_output_pwm_(pwm);
     if (mode == oq_flow_control::ExecutionMode::MANUAL || frost) retained_pump_maximum_ = false;
     if (oq_flow_control::allow_pump_write_after_handoff(retained_pump_maximum_, pwm, active_pi_increase))
-      write_pumps_(pwm, postflow, postflow_limit == oq_flow_control::kMinimumIpwm);
+      write_pumps_(pwm, config.owner, postflow_limit == oq_flow_control::kMinimumIpwm);
     publish_mode_(mode, true, cm_code, want_manual, pi_.pi_failsafe, pi_.startup_hold, pwm);
   }
 
  private:
-  static bool pump_boot_resume_pending_(uint32_t now_ms) {
-    const auto& incidents = id(oq_incident_manager);
-#if OQ_TOPOLOGY_DUO
-    if (incidents.boot_resume_pending(2U, now_ms) || incidents.boot_handoff_provisional(2U)) return true;
-#endif
-    return incidents.boot_resume_pending(1U, now_ms) || incidents.boot_handoff_provisional(1U);
-  }
-
   struct PumpResume {
     int pwm{0};
     float flow_lph{NAN};
@@ -403,10 +391,11 @@ class Runtime {
     call.perform();
   }
 
-  static void write_pumps_(int pwm, bool postflow = false, bool confirm_fallback = false) {
+  static void write_pumps_(int pwm, PumpOwner owner, bool confirm_fallback = false) {
     const uint64_t now = oq_sources::monotonic_ms();
     auto& intent = oq_flow_control::pump_intent;
-    intent.enter(oq_flow_control::pump_owner(id(oq_control_mode_code), postflow, false));
+    intent.enter(owner);
+    if (owner == PumpOwner::HOLD) return;
     const auto retry = [&](bool online, const oq_sources::RawFloatReceipt& readback) {
       return confirm_fallback && online && (!readback.fresh(now, 45000U) || readback.value != pwm);
     };

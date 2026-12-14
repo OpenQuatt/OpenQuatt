@@ -321,27 +321,40 @@ void test_postflow_recovery() {
 
 void test_pump_write_rechecks_owner_and_per_pump_intent() {
   PumpIntent intent;
-  const auto flow = pump_owner(2, false, false);
+  const auto flow = pump_owner(2, false, BootPump::NORMAL);
   intent.enter(flow);
   intent.pwm[0] = 300;
   intent.pwm[1] = 650;
   intent.relay = 4096;
   assert(intent.allows(flow, 1, 2015, 300));
   assert(!intent.allows(flow, 1, 2015, 650));
-  intent.enter(pump_owner(2, false, true));
+  intent.enter(pump_owner(2, false, BootPump::HOLD));
   assert(!intent.allows(PumpOwner::HOLD, 2, 2015, 650));
   intent.enter(flow);
   assert(!intent.allows(flow, 1, 2015, 300));  // After handoff, the old intent cannot resurrect.
   assert(!intent.allows(flow, 1, 2010, 4096));
   intent.pwm[0] = 375;
   assert(intent.allows(flow, 1, 2015, 375));  // First current normal command succeeds.
-  const auto postflow = pump_owner(1, true, false);
+  const auto postflow = pump_owner(1, true, BootPump::NORMAL);
   intent.enter(postflow);
   assert(!intent.allows(postflow, 1, 2015, 375));
   intent.pwm[1] = 440;
   assert(intent.allows(postflow, 2, 2015, 440));
   assert(!intent.allows(postflow, 1, 2015, 440));
-  assert(!intent.allows(pump_owner(98, false, false), 2, 2015, 440));
+  assert(!intent.allows(pump_owner(98, false, BootPump::NORMAL), 2, 2015, 440));
+  assert(pump_owner(98, true, BootPump::HOLD) == PumpOwner::FROST);
+  assert(pump_owner(100, false, BootPump::HOLD) == PumpOwner::SERVICE);
+  assert(pump_owner(0, false, BootPump::NORMAL) == PumpOwner::STANDBY);
+  assert(pump_owner(0, false, BootPump::HOLD) == PumpOwner::HOLD);
+  const auto boot_postflow = pump_owner(1, true, BootPump::POSTFLOW);
+  assert(boot_postflow == PumpOwner::BOOT_POSTFLOW);
+  intent.pwm[1] = 50;
+  assert(intent.allows(postflow, 2, 2015, 50));
+  intent.enter(boot_postflow);
+  assert(!intent.allows(boot_postflow, 2, 2015, 50));
+  intent.pwm[1] = 440;
+  intent.enter(postflow);
+  assert(!intent.allows(postflow, 2, 2015, 440));
 }
 
 void test_boot_postflow_preserves_good_flow_and_a_faster_pump() {
