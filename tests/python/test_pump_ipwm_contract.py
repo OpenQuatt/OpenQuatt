@@ -4,7 +4,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 HP_IO = (ROOT / "openquatt" / "oq_HP_io.yaml").read_text()
-CIC_SERVER = (ROOT / "openquatt" / "oq_cic_compatibility_server.yaml").read_text()
 POWER_HOUSE_RUNTIME = (ROOT / "openquatt" / "includes" / "control" / "oq_power_house_runtime.h").read_text()
 MANAGER_CPP = (
     ROOT
@@ -37,7 +36,7 @@ class PumpIpwmContractTest(unittest.TestCase):
         self.assertIn("has_bit(status_2121, 0x1000u)", ot_fault)
         self.assertIn("has_bit(status_2120, 0x2000u)", ot_fault)
 
-    def test_r2137_is_preserved_raw_and_cic_passes_it_through(self) -> None:
+    def test_r2137_is_preserved_raw(self) -> None:
         raw = yaml_block(
             HP_IO,
             "id: ${hp_id}_pump_ipwm_feedback_raw",
@@ -48,11 +47,6 @@ class PumpIpwmContractTest(unittest.TestCase):
         self.assertIn("internal: true", raw)
         self.assertNotIn("multiply:", raw)
         self.assertNotIn("pump_ipwm_status", HP_IO)
-
-        cic = yaml_block(CIC_SERVER, "- address: 2137", "- address: 2138")
-        self.assertIn("${cic_compat_hp_id}_pump_ipwm_feedback_raw", cic)
-        self.assertNotIn("pump_power", cic)
-        self.assertNotIn("* 10.0f", cic)
 
     def test_r2137_has_one_fixed_power_mapping(self) -> None:
         self.assertIn("raw >= 40U && raw <= 750U", PUMP_IPWM_HEADER)

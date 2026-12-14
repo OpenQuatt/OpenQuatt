@@ -42,23 +42,13 @@ Hier beheer je de directe gegevensbronnen en integraties:
 - `OpenTherm`: zet de lokale OpenTherm-thermostaatkoppeling aan of uit;
 - `CiC JSON-feed inlezen`: haalt gegevens uit de CiC op via je lokale netwerk; open `Adres aanpassen` onder deze schakelaar om het feed-adres in te stellen;
 - `MQTT inputbronnen`: configureer een broker voor externe MQTT-bronwaarden zoals dauwpunt, buiten- en kamerwaarden, het aanvoertarget en toestemmingssignalen, en zet ongebruikte topics uit;
-- `API inputbronnen`: lever dezelfde externe bronwaarden via lokale HTTP-endpoints aan;
-- `Quatt-app via CiC`: geeft alleen buitenunitgegevens via de Modbusverbinding op M2 door aan de CiC, zodat de Quatt-app kan meekijken.
+- `API inputbronnen`: lever dezelfde externe bronwaarden via lokale HTTP-endpoints aan.
 
-## CiC: kies de functie die je echt nodig hebt
+## CiC als gegevensbron
 
-De CiC is de originele Quatt-controller. Je kunt hem op twee manieren blijven gebruiken:
+Met **CiC JSON-feed inlezen** haalt OpenQuatt via je lokale netwerk gegevens op uit de originele Quatt-controller (CiC), zoals de kamertemperatuur, het setpoint, de aanvoertemperatuur en de flow. Schakel dit alleen in als je onder **Sensorselectie** een CiC-bron kiest. Vul onder **Adres aanpassen** het lokale feed-adres in, bijvoorbeeld `http://<ip-adres>:<poort>/beta/feed/data.json`.
 
-| Als je dit wilt | Schakel in | Wat gebeurt er? | Niet nodig voor |
-|---|---|---|---|
-| CiC-waarden als bron gebruiken | `CiC JSON-feed inlezen` | OpenQuatt leest de lokale JSON-feed van de CiC. Daaruit kunnen onder meer setpoint, kamerwaarden, aanvoertemperatuur en flow beschikbaar komen. | De Quatt-app behouden. |
-| Buitenunitgegevens in de Quatt-app blijven bekijken | `Quatt-app via CiC` | OpenQuatt geeft via Modbus op M2 alleen buitenunitgegevens door aan de CiC. Thermostaatgegevens gaan niet mee. | CiC-waarden als bron gebruiken. |
-
-Je kunt één functie inschakelen, beide combineren, of beide uit laten. Gebruik je geen CiC meer, laat beide schakelaars uit.
-
-Voor **CiC JSON-feed inlezen** open je **Adres aanpassen** en vul je het lokale feed-adres van je CiC in, bijvoorbeeld `http://<ip-adres>:<poort>/beta/feed/data.json`. Zet deze schakelaar alleen aan als je ook werkelijk één of meer CiC-bronnen kiest onder **Sensorselectie**. De infoknop naast iedere verbinding geeft extra uitleg.
-
-Voor **Quatt-app via CiC** verbind je `M2` met een aparte RS485-kabel met de vrijgekomen Modbuspoort van de CiC. Dit is alleen beschikbaar op de Heatpump Controller Q. Deze Modbusverbinding geeft uitsluitend buitenunitgegevens door; thermostaatgegevens zoals kamertemperatuur en kamer-setpoint gaan niet naar de CiC. OpenQuatt blijft de warmtepomp regelen; besturingscommando's via deze M2-koppeling worden niet overgenomen. De CiC heeft zijn eigen voeding en netwerkverbinding nodig om gegevens aan Quatt door te geven. Deze functie heette eerder **CiC-compatibiliteit**. Zie voor de aansluiting [Q-edition aansluiten](../q-edition.md#welke-kabel-gaat-waarheen).
+De koppeling **Quatt-app via CiC** is vervallen. OpenQuatt stuurt via `M2` geen buitenunitgegevens meer naar de CiC. De JSON-feed blijft beschikbaar. Bij het terugzetten van een oude back-up slaat OpenQuatt de vervallen M2-instelling over. Volg je warmtepomp in de [OpenQuatt-webapp](../web-app.md). Je kunt ook [eerdere dagtotalen uit CiC Insights overzetten](cic-historie.md).
 
 ## Optionele externe regeldoelen
 

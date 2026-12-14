@@ -472,7 +472,7 @@ The Heatpump Controller Q-edition profile is defined in `openquatt/profiles/heat
 
 This entrypoint owns the pin/capability map and Q release-manifest templates.
 Its modules are grouped under `openquatt/profiles/heatpump_controller_q/`: local
-PT1000/flow sensors, hardware revision, status LEDs and CiC compatibility.
+PT1000/flow sensors, hardware revision and status LEDs.
 The hardware-revision C++ helper lives under `openquatt/includes/hardware/`
 and is included through the shared header directory. Headers from that
 directory must not also be listed individually in `esphome.includes`; ESPHome

@@ -12,7 +12,7 @@
   <text x="22" y="70" class="title">Spanning eraf. Foto maken.</text>
   <text x="22" y="99" class="title">Kabels labelen.</text>
   <svg x="20" y="118" width="390" height="250" viewBox="45 270 330 220" preserveAspectRatio="xMidYMid meet">
-    <image href="q-edition-kabels-stappen.svg" width="1000" height="2901"/>
+    <image href="q-edition-kabels-stappen.svg" width="1000" height="2480"/>
   </svg>
   <g>
     <circle cx="39" cy="402" r="13" fill="#dcfce7"/><path d="M33 402l5 5 9-11" fill="none" stroke="#15803d" stroke-width="3"/>

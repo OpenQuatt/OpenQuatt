@@ -129,15 +129,6 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
     "openquatt/topology/single.yaml": (
         "substitutions",
     ),
-    "openquatt/profiles/heatpump_controller_q/cic_compatibility.yaml": (
-        "substitutions",
-        "uart",
-        "modbus",
-        "packages",
-    ),
-    "openquatt/profiles/heatpump_controller_q/cic_compatibility_duo.yaml": (
-        "packages",
-    ),
     "openquatt/profiles/heatpump_controller_q.yaml": (
         "substitutions",
         "esphome",
@@ -146,6 +137,7 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
         "packages",
         "openquatt_usage_telemetry",
         "psram",
+        "output",
         "uart",
     ),
     "openquatt/profiles/heatpump_controller_q/local_sensors.yaml": (
@@ -174,7 +166,6 @@ NESTED_KEY_ORDER_RULES = {
     ("configs/heatpump_controller_q/duo.yaml", "packages"): (
         "openquatt_substitutions_common",
         "openquatt_profile_heatpump_controller_q",
-        "openquatt_profile_heatpump_controller_q_cic_compatibility_duo",
         "openquatt_base_common",
         "openquatt_connection_wifi_eth",
         "openquatt_packages_common",
@@ -255,7 +246,6 @@ NESTED_KEY_ORDER_RULES = {
         "oq_power_house_learning",
         "oq_hardware_revision",
         "oq_status_leds",
-        "oq_cic_compatibility",
         "oq_aux_relay_control",
         "oq_sensor_source_selects_opentherm",
         "oq_ot_slave",

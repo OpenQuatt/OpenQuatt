@@ -47,6 +47,26 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 config = read_config({})
                 self.assertIsNotNone(config)
                 self.assertEqual(str(config["openquatt_usage_telemetry"]["cloud"]), "oq_cloud")
+                self.assertEqual(str(config["openquatt_usage_telemetry"]["cic_polling_switch"]), "cic_enable")
+                self.assertIn("openquatt_cic", config)
+                self.assertEqual([str(bus["uart_id"]) for bus in config["openquatt_modbus"]], ["uart_bus"])
+                self.assertNotIn("modbus_server", config)
+                self.assertEqual(config.get("modbus", []), [])
+                self.assertEqual(config["logger"]["hardware_uart"], "USB_SERIAL_JTAG")
+                self.assertEqual([str(bus["id"]) for bus in config["uart"]], ["oq_uart0_reservation", "uart_bus"])
+                console, m1 = config["uart"]
+                self.assertEqual(console["rx_pin"]["number"], 44)
+                self.assertTrue(console["rx_pin"]["mode"]["pullup"])
+                self.assertNotIn("tx_pin", console)
+                self.assertNotIn("flow_control_pin", console)
+                self.assertEqual([m1[key]["number"] for key in ("tx_pin", "rx_pin", "flow_control_pin")], [40, 42, 41])
+                self.assertTrue(m1["rx_pin"]["mode"]["pullup"])
+                self.assertEqual((m1["baud_rate"], m1["data_bits"], str(m1["parity"]), m1["stop_bits"]),
+                                 (19200, 8, "EVEN", 1))
+                outputs = {str(item["id"]): item for item in config["output"]}
+                m2_enable = outputs["oq_m2_driver_enable"]["pin"]
+                self.assertEqual(m2_enable["number"], 38)
+                self.assertFalse(m2_enable["inverted"])
                 startup_actions = [
                     action for trigger in config["esphome"]["on_boot"] if trigger["priority"] == -100
                     for action in trigger["then"]
@@ -81,6 +101,7 @@ class QConfigCompositionContractTest(unittest.TestCase):
                     self.assertEqual(selects[tariff]["options"], ["Off", "Fixed", "Dynamic"])
                     self.assertTrue(selects[tariff]["restore_value"])
                 legacy = {str(item["id"]): item for item in config["switch"] if "id" in item}
+                self.assertNotIn("cic_compatibility_enable", legacy)
                 for carrier in ("electricity", "gas"):
                     for mode in ("fixed", "dynamic"):
                         self.assertTrue(legacy[f"oq_{mode}_{carrier}_enabled"]["internal"])

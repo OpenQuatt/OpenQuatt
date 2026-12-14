@@ -16,7 +16,7 @@ Technische naslag voor ontwikkeling en diagnose van de Electropaultje Heatpump C
 | `OTT` | Kamerthermostaat | OpenTherm slave, twee aders |
 | `OTB` | CV-ketel | OpenTherm master, twee aders; alleen aansluiten op de digitale OpenTherm-klemmen van de ketel |
 | `M1` | Quatt-buitenunit(s) | RS485 Modbus: `GND` / `A` / `B` |
-| `M2` | Quatt-app via CiC (optioneel) | RS485 Modbus: `GND` / `A` / `B` |
+| `M2` | Ongebruikt | RS485 Modbus: `GND` / `A` / `B` |
 | Ethernet | Lokale netwerkverbinding | W5500 met RJ45 |
 | USB | Voeding, Wi-Fi-provisioning, flashen en herstel | USB |
 
@@ -33,8 +33,8 @@ Gebruik voor de CV-ketel altijd precies één route: `OTB` of `R1`, nooit beide 
 | DS18B20 | `T` | 1-Wire | `GPIO18` |
 | OpenTherm thermostaat | `OTT` | slave: in/uit | in `GPIO21`, uit `GPIO14` |
 | OpenTherm CV-ketel | `OTB` | master: in/uit | in `GPIO47`, uit `GPIO48` |
-| Buitenunit-Modbus | `M1` | UART met RS485 DE/RE | TX `GPIO40`, RX `GPIO42`, DE/RE `GPIO41` |
-| Quatt-app via CiC | `M2` | UART met RS485 DE/RE | TX `GPIO45`, RX `GPIO39`, DE/RE `GPIO38` |
+| Buitenunit-Modbus | `M1` | UART1 met RS485 DE/RE | TX `GPIO40`, RX `GPIO42`, DE/RE `GPIO41` |
+| Tweede RS485-poort (ongebruikt) | `M2` | UART met RS485 DE/RE | TX `GPIO45`, RX `GPIO39`, DE/RE `GPIO38` |
 | Ethernet W5500 | RJ45 | SPI | MOSI `GPIO10`, MISO `GPIO11`, CLK `GPIO12`, CS `GPIO13`, INT `GPIO9` |
 | Status-led geel | Front | GPIO-uitgang | `GPIO1` |
 | Status-led rood | Front | GPIO-uitgang | `GPIO2` |
@@ -114,7 +114,9 @@ Op `OTT` gedraagt de HCQ zich als OpenTherm-slave tegenover de kamerthermostaat.
 
 `M1` is de primaire RS485-poort voor de buitenunit(s). De HCQ is hier Modbus-master met 19200 baud, 8E1 en DE/RE op `GPIO41`.
 
-`M2` is de optionele tweede RS485-poort voor **Quatt-app via CiC**. Hier is de HCQ Modbus-server met 19200 baud, 8E1 en DE/RE op `GPIO38`. De CiC leest via deze koppeling alleen buitenunitgegevens; thermostaatgegevens gaan niet naar de CiC. Schakel na het aansluiten **Quatt-app via CiC** in als de Quatt-app via de CiC moet blijven meekijken. Dit staat los van **CiC JSON-feed inlezen**.
+`M2` is de tweede RS485-poort. Laat deze poort vrij. Na de GPIO-initialisatie houdt OpenQuatt de zender uit met `GPIO38` laag.
+
+ESPHome wijst de UART’s toe in volgorde van initialisatie. De Q reserveert UART0 met alleen de standaard RX-pin (`GPIO44`). Zo blijft M1 op UART1 en gebruikt de firmware de buitenunitbus niet voor de opstartmeldingen van UART0.
 
 ### Ethernet, leds en herstelknop
 
@@ -124,4 +126,4 @@ De gele led brandt wanneer de actieve netwerkverbinding verbonden is. De rode le
 
 ## Bronnen in de firmware
 
-De GPIO-koppeling staat in `openquatt/profiles/heatpump_controller_q.yaml`. De functie per aansluiting volgt uit de daarin opgenomen packages, waaronder de OpenTherm-, CiC-compatibiliteits-, status-led- en hulprelaisconfiguratie. Werk deze pagina mee bij wanneer die hardwareconfiguratie wijzigt.
+De GPIO-koppeling staat in `openquatt/profiles/heatpump_controller_q.yaml`. De functie per aansluiting volgt uit de daarin opgenomen packages, waaronder de OpenTherm-, status-led- en hulprelaisconfiguratie. Werk deze pagina mee bij wanneer die hardwareconfiguratie wijzigt.

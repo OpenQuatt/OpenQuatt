@@ -1153,7 +1153,7 @@ bool OpenQuattUsageTelemetry::build_payload_() {
   payload += reset_reason_name_(esp_reset_reason());
   payload += '"';
   append_json_optional_bool_(payload, "cic_polling_enabled", this->cic_polling_switch_);
-  append_json_optional_bool_(payload, "cic_compatibility_enabled", this->cic_compatibility_switch_);
+  append_json_optional_bool_(payload, "cic_compatibility_enabled", nullptr);  // Retired field in schema v1.
   append_json_optional_bool_(payload, "ot_thermostat_enabled", this->ot_thermostat_switch_);
   append_json_optional_bool_(payload, "boiler_assist_enabled", this->boiler_assist_switch_);
   append_json_boiler_connection_(payload, this->boiler_connection_select_);

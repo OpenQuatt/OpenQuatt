@@ -28,7 +28,8 @@ Het bericht bevat uitsluitend:
 - maximale looptijd van de firmwareloop, ESP-chiptemperatuur en reden van de laatste herstart;
 - vier Modbus-betrouwbaarheidstellers, rechtstreeks op de primaire ODU-bus geteld en onafhankelijk van het ingestelde logniveau: partial responses, parse failures, succesvol herstelde responses met voor- of naloopruis en offline-transities. Per bericht wordt de toename sinds de vorige succesvolle publicatie verstuurd;
 - bij Wi-Fi: de signaalsterkte in dBm;
-- of CiC JSON-feed inlezen, Quatt-app via CiC en de OpenTherm-thermostaatkoppeling aanstaan;
+- of CiC JSON-feed inlezen en de OpenTherm-thermostaatkoppeling aanstaan;
+- `cic_compatibility_enabled` blijft voor compatibiliteit met schema 1 aanwezig en is altijd `null` omdat de M2-koppeling is vervallen;
 - `boiler_assist_enabled`: of CV-ketel-/boilerondersteuning aanstaat;
 - `boiler_connection`: `on_off` voor de `R1`-aansluiting en `opentherm` voor OTB; firmware zonder OTB-keuze rapporteert automatisch `on_off`;
 - of MQTT inputbronnen als geheel aanstaan;
