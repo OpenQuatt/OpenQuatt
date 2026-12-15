@@ -1,6 +1,6 @@
 import { renderPerformanceTelemetryPrompt } from "./performance-telemetry-prompt.js";
 import { getEntityNumericValue, getEntityReadingText, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
-import { renderOqIcon } from "../core/config.js";
+import { FIRMWARE_ENTITY_KEYS, renderOqIcon } from "../core/config.js";
 import { formatOpenQuattResumeDateTime, getEntityValue, getOpenQuattPauseDraftValue, hasOpenQuattResumeSchedule, parseLooseNumber } from "../core/entity-store.js";
 import { isDeviceReconnectRecovering } from "../core/device-reconnect.js";
 import { setHeaderRenderControls } from "../core/header-render-controls.js";
@@ -46,8 +46,9 @@ import { render } from "../core/render-scheduler.js";
       getEntitySignatureFragment("hardwareProfileText"),
       getEntitySignatureFragment("connectionText"),
       getEntitySignatureFragment("preferredConnection"),
+      state.quickStartModalOpen && state.complete === false && state.currentStep === "setup"
+        ? getRenderSignature([...FIRMWARE_ENTITY_KEYS, "installFirmwareUpdateTarget"].map((key) => state.entities[key])) : "",
       state.firmwareAdvancedOpen ? "firmware-advanced-open" : "firmware-advanced-closed",
-      state.firmwareConnectionSwitchOpen ? "connection-open" : "connection-closed",
       state.firmwareTopologySwitchOpen ? "topology-open" : "topology-closed",
       state.updateManualUploadOpen ? "upload-open" : "upload-closed",
       state.updateTestFirmwareOpen ? "test-open" : "test-closed",

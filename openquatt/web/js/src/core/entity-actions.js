@@ -256,7 +256,7 @@ function updateFrequencyRangeControl(input) {
     }
 
     if (event.target.dataset.oqQuickstartSetupConfirm) {
-      confirmQuickStartSetup(Boolean(event.target.checked));
+      confirmQuickStartSetup(event.target.checked ? event.target.dataset.oqQuickstartSetupConfirm : "");
       render();
       return;
     }
@@ -265,12 +265,6 @@ function updateFrequencyRangeControl(input) {
       updateFirmwareState({
         firmwareDowngradeConfirmedVersion: event.target.checked ? getFirmwareLatestVersion() : "",
       });
-      render();
-      return;
-    }
-
-    if (event.target.dataset.oqFirmwareConnectionConfirm) {
-      updateFirmwareState({ firmwareConnectionSwitchConfirmed: Boolean(event.target.checked) });
       render();
       return;
     }
@@ -719,11 +713,9 @@ function updateFrequencyRangeControl(input) {
           updateFirmwareState({
             updateModalOpen: false,
             firmwareAdvancedOpen: false,
-            firmwareConnectionSwitchOpen: false,
             firmwareTopologySwitchOpen: false,
             updateManualUploadOpen: false,
             updateTestFirmwareOpen: false,
-            firmwareConnectionSwitchConfirmed: false,
             firmwareTopologySwitchConfirmed: false,
             firmwareDowngradeConfirmedVersion: "",
           });

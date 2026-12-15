@@ -59,10 +59,9 @@ Gebruik een dev-kanaal alleen als je bewust test en weet dat de firmware nog kan
 
 Draait het device op een nieuwere dev-versie dan de laatste main-release, dan biedt de OTA-modal na het kiezen van `main` een expliciete downgrade aan. Controleer de getoonde doelversie en bevestig bewust dat je teruggaat naar oudere firmware. Maak zo nodig eerst een instellingenbackup: instellingen blijven lokaal opgeslagen, maar functies en instellingen die alleen in de dev-build bestaan, zijn na de downgrade mogelijk niet meer beschikbaar.
 
-Bij de Heatpump Controller Q kun je de opstelling (`Single` of `Duo`) en netwerkverbinding kiezen. De huidige Q-firmware bevat Wi-Fi en Ethernet: een verbindingswissel verandert de netwerkvoorkeur, terwijl een wissel tussen Single en Duo andere firmware installeert. Bij oudere firmware kunnen verbindingsvarianten nog afzonderlijke updates vereisen. Controleer bij Ethernet eerst of de netwerkkabel is aangesloten en bij Duo of de tweede warmtepomp bij deze controller hoort.
+Voor een wissel tussen `Single` en `Duo` installeer je andere firmware. Onder **Connectiviteit** kun je zonder firmware-update kiezen tussen **Automatisch**, **Wi-Fi** en **Ethernet**. Sluit de netwerkkabel aan voordat je Ethernet kiest. Controleer bij een overstap naar Duo of de tweede warmtepomp bij deze controller hoort.
 
 Als de verbinding voor de firmwaredownload niet kan worden geopend, probeert OpenQuatt dit eenmaal automatisch opnieuw. Mislukt ook die poging of wordt de installatie afgebroken, dan stopt de voortgang en kun je de setupwissel opnieuw starten.
-
 
 ## Doorverwarmen na herstart of korte OTA
 

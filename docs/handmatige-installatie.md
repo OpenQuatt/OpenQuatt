@@ -23,18 +23,12 @@ Voor de meeste gebruikers is dit niet de eerste keuze.
 
 ## Het juiste bestand kiezen
 
-Kies een factory-bestand dat precies past bij je installatie.
-
-Voor de Heatpump Controller Q-edition is er sinds de gecombineerde netwerkfirmware nog maar één factory-binary per topologie. Wi-Fi en Ethernet zitten in dezelfde firmware; de verbindingsmodus wordt runtime gekozen.
-
-Gebruik voor Q-edition:
+Kies voor de Heatpump Controller Q-edition het factory-bestand voor `Single` of `Duo`. Beide bestanden ondersteunen Wi-Fi en Ethernet.
 
 ```text
 openquatt-heatpump-controller-q-single.firmware.factory.bin
 openquatt-heatpump-controller-q-duo.firmware.factory.bin
 ```
-
-Oudere Wi-Fi-/Ethernet-manifestnamen blijven voor OTA-compatibiliteit bestaan, maar verwijzen naar dezelfde canonieke Single- of Duo-binary. Er worden hiervoor geen aparte Q Wi-Fi- of Ethernet-releasebinaries gepubliceerd.
 
 Waveshare- en Heatpump Listener-modules worden niet meer ondersteund; zie het [projectoverzicht](../README.md#ondersteunde-combinaties) voor de hardwaregrenzen.
 

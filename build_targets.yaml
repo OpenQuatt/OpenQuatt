@@ -10,7 +10,6 @@ targets:
     config: configs/heatpump_controller_q/single.yaml
     build_path: .esphome/build/heatpump_controller_q_single
     artifact_name: openquatt-heatpump-controller-q-single
-    artifact_aliases: openquatt-heatpump-controller-q-single-wifi,openquatt-heatpump-controller-q-single-eth
     manifest_name: openquatt-heatpump-controller-q-single-ota.manifest.json
     display_name: OpenQuatt Heatpump Controller Q Single
     chip_family: ESP32-S3
@@ -23,7 +22,6 @@ targets:
     config: configs/heatpump_controller_q/duo.yaml
     build_path: .esphome/build/heatpump_controller_q_duo
     artifact_name: openquatt-heatpump-controller-q-duo
-    artifact_aliases: openquatt-heatpump-controller-q-duo-wifi,openquatt-heatpump-controller-q-duo-eth
     manifest_name: openquatt-heatpump-controller-q-duo-ota.manifest.json
     display_name: OpenQuatt Heatpump Controller Q Duo
     chip_family: ESP32-S3

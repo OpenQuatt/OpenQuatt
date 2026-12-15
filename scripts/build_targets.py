@@ -100,51 +100,18 @@ def filter_targets(targets: list[dict[str, str]], status: str) -> list[dict[str,
     return [target for target in targets if target.get("status") == status]
 
 
-def artifact_names(target: dict[str, str]) -> list[str]:
-    """Return the canonical artifact name followed by compatibility aliases."""
-    names = [target["artifact_name"]]
-    aliases = target.get("artifact_aliases", "")
-    names.extend(alias.strip() for alias in aliases.split(",") if alias.strip())
-    if len(names) != len(set(names)):
-        raise SystemExit(f"Duplicate artifact name or alias for target {target['id']}")
-    return names
-
-
-def manifest_name_for_artifact(target: dict[str, str], artifact_name: str) -> str:
-    if artifact_name == target["artifact_name"]:
-        return target.get("manifest_name") or f"{artifact_name}-ota.manifest.json"
-    return f"{artifact_name}-ota.manifest.json"
-
-
-def connection_for_artifact(target: dict[str, str], artifact_name: str) -> str:
-    if artifact_name.endswith("-wifi"):
-        return "wifi"
-    if artifact_name.endswith("-eth"):
-        return "eth"
-    return target["connection"]
-
-
-def display_name_for_artifact(target: dict[str, str], artifact_name: str) -> str:
-    connection = connection_for_artifact(target, artifact_name)
-    if target["connection"] == "auto" and connection == "wifi":
-        return f"{target['display_name']} Wi-Fi"
-    if target["connection"] == "auto" and connection == "eth":
-        return f"{target['display_name']} Ethernet"
-    return target["display_name"]
+def ota_manifest_name(target: dict[str, str]) -> str:
+    return target.get("manifest_name") or f"{target['artifact_name']}-ota.manifest.json"
 
 
 def release_asset_names(target: dict[str, str]) -> list[str]:
     """Return every file name that should exist on a release for this target."""
     artifact_name = target["artifact_name"]
-    names = [
+    return [
         f"{artifact_name}.firmware.ota.bin",
         f"{artifact_name}.firmware.factory.bin",
+        ota_manifest_name(target),
     ]
-    for published_name in artifact_names(target):
-        if published_name != artifact_name:
-            names.append(f"{published_name}.firmware.ota.bin")
-        names.append(manifest_name_for_artifact(target, published_name))
-    return names
 
 
 def md5sum(path: Path) -> str:
@@ -155,27 +122,15 @@ def md5sum(path: Path) -> str:
     return digest.hexdigest()
 
 
-def find_artifact_dir(
-    dist_dir: Path,
-    artifact_name: str,
-    excluded_artifact_names: Sequence[str] = (),
-) -> Path:
-    direct = dist_dir / artifact_name
-    if direct.is_dir():
-        if direct.is_symlink():
-            raise SystemExit(f"Artifact directory must not be a symlink: {direct}")
-        return direct
-
-    matches = sorted(
-        path
-        for path in dist_dir.glob(f"{artifact_name}-*")
-        if path.is_dir()
-        and not path.is_symlink()
-        and not any(
-            path.name == excluded_name or path.name.startswith(f"{excluded_name}-")
-            for excluded_name in excluded_artifact_names
-        )
-    )
+def find_artifact_dir(dist_dir: Path, artifact_name: str, *, pr_number: str = "") -> Path:
+    suffixes = (f"pr-{pr_number}",) if pr_number else ("release", "dev-release")
+    candidates = [dist_dir / artifact_name, *(dist_dir / f"{artifact_name}-{suffix}" for suffix in suffixes)]
+    matches = []
+    for path in candidates:
+        if path.is_symlink():
+            raise SystemExit(f"Artifact directory must not be a symlink: {path}")
+        if path.is_dir():
+            matches.append(path)
     if len(matches) == 1:
         return matches[0]
     if not matches:
@@ -186,7 +141,6 @@ def find_artifact_dir(
 
 def build_ota_manifest(
     target: dict[str, str],
-    published_name: str,
     version: str,
     base_url: str,
     release_url: str,
@@ -194,10 +148,10 @@ def build_ota_manifest(
     ota_md5: str,
 ) -> dict:
     """Build a standard ESPHome OTA manifest with the main/dev schema."""
-    published_display_name = display_name_for_artifact(target, published_name)
+    display_name = target["display_name"]
     chip_family = target.get("chip_family") or "ESP32-S3"
     return {
-        "name": published_display_name,
+        "name": display_name,
         "version": version,
         "builds": [
             {
@@ -206,7 +160,7 @@ def build_ota_manifest(
                     "path": f"{base_url}/{ota_name}",
                     "md5": ota_md5,
                     "release_url": release_url,
-                    "summary": f"{published_display_name} firmware {version}",
+                    "summary": f"{display_name} firmware {version}",
                 },
             },
         ],
@@ -221,7 +175,7 @@ def prepare_release_assets(
 
     for target in filter_targets(load_targets(), "enabled"):
         artifact_name = target["artifact_name"]
-        artifact_dir = find_artifact_dir(dist_dir, artifact_name, artifact_names(target)[1:])
+        artifact_dir = find_artifact_dir(dist_dir, artifact_name)
 
         ota_source = artifact_dir / "firmware.ota.bin"
         factory_source = artifact_dir / "firmware.factory.bin"
@@ -236,23 +190,8 @@ def prepare_release_assets(
         shutil.copy2(factory_source, factory_dest)
         ota_md5 = md5sum(ota_dest)
 
-        for published_name in artifact_names(target):
-            published_ota_name = f"{published_name}.firmware.ota.bin"
-            if published_name != artifact_name:
-                # Legacy firmware validates the OTA filename suffix before install.
-                # Keep byte-identical alias binaries beside compatibility manifests.
-                shutil.copy2(ota_dest, dist_dir / published_ota_name)
-            manifest = build_ota_manifest(
-                target,
-                published_name,
-                version,
-                base_url,
-                release_url,
-                published_ota_name,
-                ota_md5,
-            )
-            manifest_path = REPO_ROOT / manifest_name_for_artifact(target, published_name)
-            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        manifest = build_ota_manifest(target, version, base_url, release_url, ota_name, ota_md5)
+        (REPO_ROOT / ota_manifest_name(target)).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     if include_legacy_eol_manifests:
         legacy_base_url = base_url.rsplit("/", 1)[0] + f"/{LEGACY_EOL_RELEASE_TAG}"
@@ -261,7 +200,6 @@ def prepare_release_assets(
             artifact_name = target["artifact_name"]
             manifest = build_ota_manifest(
                 target,
-                artifact_name,
                 LEGACY_EOL_RELEASE_TAG,
                 legacy_base_url,
                 legacy_release_url,
@@ -283,20 +221,19 @@ def prepare_pr_test_assets(
 ) -> None:
     dist_dir = REPO_ROOT / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
+    if not pr_number.isdecimal():
+        raise SystemExit("Expected a numeric PR number")
     artifact_root = artifact_root or dist_dir
     short_sha = head_sha[:7] if head_sha else ""
     assets: list[dict[str, str]] = []
 
     for target in filter_targets(load_targets(), "enabled"):
         artifact_name = target["artifact_name"]
-        artifact_dir = find_artifact_dir(artifact_root, artifact_name, artifact_names(target)[1:])
+        artifact_dir = find_artifact_dir(artifact_root, artifact_name, pr_number=pr_number)
         ota_source = artifact_dir / "firmware.ota.bin"
         if ota_source.is_symlink() or not ota_source.is_file():
             raise SystemExit(f"Artifact {artifact_name} is missing firmware.ota.bin")
 
-        # Eén keer canoniek bouwen; voor legacy-firmware zonder
-        # manifest-capability ook wifi/eth copies met MD5 publiceren.
-        # Alle manifesten (canoniek + alias) wijzen naar de canonieke binary.
         ota_name = f"{artifact_name}.firmware.ota.bin"
         ota_dest = dist_dir / ota_name
         shutil.copy2(ota_source, ota_dest)
@@ -304,45 +241,25 @@ def prepare_pr_test_assets(
         md5_name = f"{ota_name}.md5"
         (dist_dir / md5_name).write_text(f"{digest}\n", encoding="utf-8")
 
-        for published_name in artifact_names(target):
-            manifest = build_ota_manifest(
-                target,
-                published_name,
-                version,
-                base_url,
-                release_url,
-                ota_name,
-                digest,
-            )
-            manifest_name = manifest_name_for_artifact(target, published_name)
-            (dist_dir / manifest_name).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
-            if published_name != artifact_name:
-                alias_ota_name = f"{published_name}.firmware.ota.bin"
-                shutil.copy2(ota_dest, dist_dir / alias_ota_name)
-                (dist_dir / f"{alias_ota_name}.md5").write_text(f"{digest}\n", encoding="utf-8")
-
-            published_display_name = display_name_for_artifact(target, published_name)
-            alias_ota_file = (
-                ota_name if published_name == artifact_name
-                else f"{published_name}.firmware.ota.bin"
-            )
-            assets.append(
-                {
-                    "target": target["id"],
-                    "hardware": target["hardware"],
-                    "topology": target["topology"],
-                    "connection": connection_for_artifact(target, published_name),
-                    "display_name": published_display_name,
-                    "ota_file": alias_ota_file,
-                    "ota_url": f"{base_url}/{alias_ota_file}",
-                    "md5_file": f"{alias_ota_file}.md5",
-                    "md5_url": f"{base_url}/{alias_ota_file}.md5",
-                    "md5": digest,
-                    "manifest_file": manifest_name_for_artifact(target, published_name),
-                    "manifest_url": f"{base_url}/{manifest_name_for_artifact(target, published_name)}",
-                }
-            )
+        manifest = build_ota_manifest(target, version, base_url, release_url, ota_name, digest)
+        manifest_name = ota_manifest_name(target)
+        (dist_dir / manifest_name).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        assets.append(
+            {
+                "target": target["id"],
+                "hardware": target["hardware"],
+                "topology": target["topology"],
+                "connection": target["connection"],
+                "display_name": target["display_name"],
+                "ota_file": ota_name,
+                "ota_url": f"{base_url}/{ota_name}",
+                "md5_file": md5_name,
+                "md5_url": f"{base_url}/{md5_name}",
+                "md5": digest,
+                "manifest_file": manifest_name,
+                "manifest_url": f"{base_url}/{manifest_name}",
+            }
+        )
 
     catalog = {
         "pr": str(pr_number),

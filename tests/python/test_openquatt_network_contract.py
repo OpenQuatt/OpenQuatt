@@ -105,8 +105,7 @@ class OpenQuattNetworkContractTest(unittest.TestCase):
             'fileName: "openquatt-heatpump-controller-q-duo.firmware.factory.bin"',
             INSTALLER,
         )
-        self.assertNotIn("openquatt-heatpump-controller-q-single-wifi.firmware.factory.bin", INSTALLER)
-        self.assertNotIn("openquatt-heatpump-controller-q-duo-eth.firmware.factory.bin", INSTALLER)
+        self.assertEqual(INSTALLER.count('fileName: "openquatt-heatpump-controller-q-'), 2)
         self.assertIn('input[name="topology"]:checked', INSTALLER)
         self.assertIn("const profile = PROFILES[topology];", INSTALLER)
         self.assertIn('name="topology" value="single"', INSTALLER_PAGE)

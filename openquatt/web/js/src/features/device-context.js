@@ -100,27 +100,6 @@ import { formatDate, formatTime, t } from "../i18n/index.js";
     return "OpenQuatt";
   }
 
-  export function normalizeFirmwareConnection(value) {
-    const normalized = String(value || "").trim().toLowerCase();
-    if (normalized === "wifi" || normalized === "wi-fi" || normalized.includes("wifi") || normalized.includes("wi-fi")) {
-      return "wifi";
-    }
-    if (normalized === "eth" || normalized === "ethernet" || normalized.includes("ethernet")) {
-      return "eth";
-    }
-    return "";
-  }
-
-  export function getFirmwareConnectionLabel(connection = getFirmwareBuildConnection()) {
-    if (connection === "wifi") {
-      return "Wi-Fi";
-    }
-    if (connection === "eth") {
-      return "Ethernet";
-    }
-    return t("device.unknown");
-  }
-
   export function getFirmwareTopologyLabel(topology = getInstallationTopology()) {
     if (topology === "single") {
       return "Single";
@@ -139,21 +118,9 @@ import { formatDate, formatTime, t } from "../i18n/index.js";
     return String(getDeviceMeta().hardwareProfile || entityProfile).trim().toLowerCase();
   }
 
-  export function getFirmwareBuildConnection() {
-    return normalizeFirmwareConnection(getEntityValue("preferredConnection"))
-      || normalizeFirmwareConnection(getEntityValue("connectionText"))
-      || normalizeFirmwareConnection(getDeviceMeta().connection);
-  }
-
-  export function getFirmwareAlternateConnection() {
-    const current = getFirmwareBuildConnection();
-    if (current === "wifi") {
-      return "eth";
-    }
-    if (current === "eth") {
-      return "wifi";
-    }
-    return "";
+  export function getFirmwareOptions(key) {
+    const entity = state.entities[key] || {};
+    return Array.isArray(entity.option) ? entity.option : Array.isArray(entity.options) ? entity.options : [];
   }
 
   export function getFirmwareAlternateTopology() {
@@ -167,16 +134,9 @@ import { formatDate, formatTime, t } from "../i18n/index.js";
     return "";
   }
 
-  export function getFirmwareBuildLabelFor(topology = getInstallationTopology(), connection = getFirmwareBuildConnection()) {
-    const topologyLabel = getFirmwareTopologyLabel(topology);
-    const hardware = getFirmwareHardwareProfile();
-    if (hardware === "heatpump_controller_q") {
-      if (hasEntity("preferredConnection")) {
-        return `Heatpump Controller Q ${topologyLabel}`;
-      }
-      return `Heatpump Controller Q ${topologyLabel} ${getFirmwareConnectionLabel(connection)}`;
-    }
-    return `${getFirmwareDeviceLabel()} ${topologyLabel} ${getFirmwareConnectionLabel(connection)}`;
+  export function getFirmwareBuildLabelFor(topology = getInstallationTopology()) {
+    const device = getFirmwareHardwareProfile() === "heatpump_controller_q" ? "Heatpump Controller Q" : getFirmwareDeviceLabel();
+    return `${device} ${getFirmwareTopologyLabel(topology)}`;
   }
 
   export function formatDeviceClock() {

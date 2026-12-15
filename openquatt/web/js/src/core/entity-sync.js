@@ -1208,6 +1208,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
             delete state.optionalMissingEntities[key];
           }
           let incoming = entities[key];
+          if (options.readback) options.readback[key] = incoming?.value ?? incoming?.state;
           if (key === "controlModeOverride") {
             const value = incoming?.value ?? incoming?.state;
             if (typeof value !== "string" || !value) return;

@@ -8,7 +8,7 @@ Quick Start begint met de configuratiekeuze en software-update. Daarna volgen de
 
 | Stap | Wat kies je? | Waarom? |
 |---|---|---|
-| `Configuratie en software-update` | `Single` of `Duo`, via `Wi-Fi` of `Ethernet` | Controleert de software voor jouw opstelling. |
+| `Configuratie en software-update` | `Single` of `Duo` | Controleert de software voor jouw opstelling. De netwerkvoorkeur stel je apart in bij **Connectiviteit**. |
 | `Kies je Quatt Hybrid` | V1, V1.5 of V2 | Selecteert de juiste basislogica voor jouw warmtepompgeneratie. |
 | `Flowmeting configureren` | De juiste flowbron | Zorgt dat de regeling de juiste meting gebruikt. |
 | `Thermostaatgegevens configureren` | Eén bron voor kamertemperatuur en setpoint | Voorkomt dat OpenQuatt waarden uit verschillende bronnen combineert. |

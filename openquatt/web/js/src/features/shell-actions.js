@@ -26,11 +26,9 @@ function selectSurface(button) {
   updateFirmwareState({
     updateModalOpen: false,
     firmwareAdvancedOpen: false,
-    firmwareConnectionSwitchOpen: false,
     firmwareTopologySwitchOpen: false,
     updateManualUploadOpen: false,
     updateTestFirmwareOpen: false,
-    firmwareConnectionSwitchConfirmed: false,
     firmwareTopologySwitchConfirmed: false,
   });
   resetFirmwareManualUploadSelection();
