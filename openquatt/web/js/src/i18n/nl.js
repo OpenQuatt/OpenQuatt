@@ -276,6 +276,7 @@ export default {
       "waiting": "Nog geen scenario",
       "lastReceived": "Laatste scenario",
       "lastCalculated": "Laatst berekend",
+      "oilReturnCopy": "Vooruitblik wacht op geldige metingen na de olie-retour.",
       "defrostCopy": "Vooruitblik wacht op geldige metingen na het ontdooien.",
       "cachedCopy": "Geen recente bevestiging van de controller. Je ziet het laatst ontvangen scenario; verlopen tijdstippen verdwijnen.",
       "condition": "als de verwarming evenveel warmte blijft geven",

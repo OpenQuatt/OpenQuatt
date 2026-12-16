@@ -8,6 +8,7 @@ const optionalHours = (values, max) => Array.isArray(values) && values.length ==
   ? Array.from(values, value => finiteRange(value, 0, max) ? value : null) : [];
 const MODEL = "knmi_harmonie_arome_netherlands";
 const SCENARIO_HORIZONS = [1800, 3600, 10800];
+export const weatherScenarioIsInterrupted = (reason) => reason === "defrost" || reason === "oil_return";
 export const getWeatherForecastEndpoint = () => `${getBasePath()}/openquatt/weather/forecast`;
 
 export function weatherLocationReceipt() {
@@ -72,9 +73,11 @@ export function normalizeWeatherForecast(payload, receivedAt = Date.now(), recei
     || !finiteRange(current.temperature_c, -40, 55) || !finiteRange(current.relative_humidity_pct, 0, 100)
     || !finiteRange(current.dew_point_c, -40, 35) || current.dew_point_c > current.temperature_c + 0.5)) fail();
   const scenario = Object.hasOwn(payload, "scenario") ? normalizeForecastScenario(payload.scenario, payload) : undefined;
-  const last = Object.hasOwn(payload, "last_scenario") ? normalizeForecastScenario(payload.last_scenario, payload) : undefined;
-  if (last && (scenario?.reason !== "defrost" || !last.valid || last.issued_epoch !== scenario.issued_epoch
-    || last.model_context !== scenario.model_context)) fail();
+  const defrost = Object.hasOwn(payload, "last_scenario");
+  const oilReturn = Object.hasOwn(payload, "last_oil_return_scenario");
+  if ((defrost && scenario?.reason !== "defrost") || (oilReturn && scenario?.reason !== "oil_return")) fail();
+  const last = defrost || oilReturn ? normalizeForecastScenario(defrost ? payload.last_scenario : payload.last_oil_return_scenario, payload) : undefined;
+  if (last && (!last.valid || last.issued_epoch !== scenario.issued_epoch || last.model_context !== scenario.model_context)) fail();
   return {
     ...payload, current: { ...current },
     ...(scenario ? { scenario } : {}), ...(last ? { last_scenario: last } : {}),
@@ -116,7 +119,7 @@ export function weatherScenarioCanDisplay(data, now = Date.now(), mono = perform
 }
 
 export function weatherScenarioForDisplay(data) {
-  return data?.scenario?.reason === "defrost" && !data.scenario.valid ? data.last_scenario : data?.scenario;
+  return weatherScenarioIsInterrupted(data?.scenario?.reason) && !data.scenario.valid ? data.last_scenario : data?.scenario;
 }
 
 export function weatherScenarioNow(data, now = Date.now(), mono = performance.now()) {

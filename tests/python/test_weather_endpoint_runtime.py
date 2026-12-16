@@ -157,6 +157,29 @@ class WeatherEndpointRuntimeTest(unittest.TestCase):
     def test_boiler_support_during_defrost_keeps_last_issue_until_valid_heat_returns(self):
         self.scenario("boiler_defrost_recovery")
 
+    def test_oil_return_keeps_frozen_issue_and_resumes_with_the_existing_model(self):
+        for unit in (1, 2):
+            with self.subTest(unit=unit):
+                cold, original, limit, during, settling, resumed, missing, warming = [
+                    json.loads(line) for line in self.scenario(f"oil_return_hp{unit}").splitlines()
+                ]
+                self.assertEqual(cold["scenario"]["reason"], "oil_return")
+                for frame in (cold, original, limit, during, settling, resumed, missing, warming):
+                    self.assertNotIn("last_scenario", frame)
+                for frame in (cold, limit, missing, warming):
+                    self.assertFalse(frame["scenario"]["valid"])
+                    self.assertNotIn("last_oil_return_scenario", frame)
+                for frame in (during, settling):
+                    self.assertFalse(frame["scenario"]["valid"])
+                    self.assertEqual(frame["scenario"]["reason"], "oil_return")
+                    self.assertEqual(frame["last_oil_return_scenario"], original["scenario"])
+                self.assertTrue(resumed["scenario"]["valid"])
+                self.assertEqual(resumed["scenario"]["model_samples"], 3187)
+                self.assertAlmostEqual(resumed["scenario"]["held_heat_w"], 3200, places=1)
+                self.assertEqual(resumed["scenario"]["issued_epoch"], resumed["now_epoch"])
+                self.assertNotIn("last_oil_return_scenario", resumed)
+                self.assertEqual(missing["scenario"]["reason"], "room_temperature_unavailable")
+
     def test_duo_defrost_reuses_latest_issue_and_recalculates_on_first_valid_sample(self):
         sequences = {}
         for line in self.scenario("duo_defrost_recovery").splitlines():

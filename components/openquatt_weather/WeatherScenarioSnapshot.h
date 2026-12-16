@@ -39,7 +39,12 @@ enum class ScenarioReason : uint8_t {
   EXPIRED,
   SNAPSHOT_STALE,
   DEFROST,
+  OIL_RETURN,
 };
+
+inline bool scenario_is_interrupted(ScenarioReason reason) {
+  return reason == ScenarioReason::DEFROST || reason == ScenarioReason::OIL_RETURN;
+}
 
 inline const char* scenario_reason_name(ScenarioReason reason) {
   switch (reason) {
@@ -81,6 +86,8 @@ inline const char* scenario_reason_name(ScenarioReason reason) {
       return "snapshot_stale";
     case ScenarioReason::DEFROST:
       return "defrost";
+    case ScenarioReason::OIL_RETURN:
+      return "oil_return";
   }
   return "snapshot_stale";
 }
@@ -156,6 +163,6 @@ inline void age_scenario_snapshot(ScenarioSnapshot& s, uint32_t now_epoch, uint6
       s.horizon_valid_mask &= static_cast<uint8_t>(~(1U << i));
   }
   if (!s.horizon_valid_mask)
-    invalidate_scenario(s, s.reason == ScenarioReason::DEFROST ? ScenarioReason::DEFROST : ScenarioReason::EXPIRED);
+    invalidate_scenario(s, scenario_is_interrupted(s.reason) ? s.reason : ScenarioReason::EXPIRED);
 }
 }  // namespace esphome::openquatt_weather
