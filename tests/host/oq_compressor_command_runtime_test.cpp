@@ -29,18 +29,16 @@ void boot_reads_hold_all_writes_and_abort_on_safety_loss() {
   assert(!queued(true, 3999, 2));
   reset();
   oq_incident_manager.boot[0].begin(true, test_now_ms);
-  oq_boot_resume_runtime::read_sources = [](uint64_t) {
-    return oq_boot_resume_runtime::Sources{true, false, true, 1000};
-  };
+  oq_boot_resume_runtime::read_sources = [](uint64_t) { return oq_boot_resume_runtime::Sources{true, false, 1000}; };
   oq_boot_resume_runtime::update(true);
   assert(oq_incident_manager.boot[0].stop_required(test_now_ms));
   reset();
   oq_incident_manager.boot[0].begin(true, test_now_ms);
   oq_boot_resume_runtime::read_sources = nullptr;
-  assert(oq_boot_resume_runtime::update(true, true, true) == 0);
+  assert(oq_boot_resume_runtime::update(true, true) == 0);
   assert(oq_incident_manager.boot[0].pending(test_now_ms));
   test_now_ms += oq_boot_resume::SAFETY_ACQUISITION_MS;
-  assert(oq_boot_resume_runtime::update(true, true, true) == 0);
+  assert(oq_boot_resume_runtime::update(true, true) == 0);
   assert(oq_incident_manager.boot[0].stop_required(test_now_ms));
 }
 
@@ -79,7 +77,7 @@ void shared_pump_hold_expires_and_releases_on_permission_loss() {
       assert(queued(!running_hp1, 3999, 0));  // The stopped peer may still receive a compressor stop.
       if (lose_permission) {
         oq_boot_resume_runtime::read_sources = [](uint64_t) {
-          return oq_boot_resume_runtime::Sources{true, false, true, 1000};
+          return oq_boot_resume_runtime::Sources{true, false, 1000};
         };
       } else {
         test_now_ms += oq_boot_resume::SAFETY_ACQUISITION_MS;
@@ -92,52 +90,136 @@ void shared_pump_hold_expires_and_releases_on_permission_loss() {
 #endif
 }
 
+void stop_during_defrost_precedes_snapshot() {
+  for (int slot = 0; slot < (OQ_TOPOLOGY_DUO ? 2 : 1); ++slot) {
+    for (bool external : {false, true}) {
+      const bool first = slot == 0;
+      prepare_running_boot(first);
+      auto& manager = oq_incident_manager;
+      auto& boot = manager.boot[slot];
+      assert(oq_boot_resume_runtime::update(first, true) == 17);
+      auto& cycle = (first ? hp1_odu_defrost : hp2_odu_defrost).cycle;
+      cycle.observe_mode(4, test_now_ms);
+      cycle.observe_bit(1, test_now_ms);
+#if OQ_TOPOLOGY_DUO
+      auto& raw = first ? oq_sources::hp1 : oq_sources::hp2;
+#else
+      auto& raw = oq_sources::hp1;
+#endif
+      raw.working_mode.observe(4, test_now_ms, true);
+      raw.defrost.observe(1, test_now_ms, true);
+      boot.observe(2099, 4, test_now_ms);
+      oq_boot_resume_runtime::read_sources = [](uint64_t) {
+        oq_boot_resume_runtime::Sources sources{true, false, 1000, 38, 55, false, false, true};
+        sources.require_permission(true);
+        return sources;
+      };
+      assert(!queued(first, 3999, 0) && boot.holding(test_now_ms));
+      if (external) {
+        oq_boot_resume_runtime::read_sources = [](uint64_t) {
+          oq_boot_resume_runtime::Sources sources{true, false, 1000, 38, 55, false, false, true};
+          sources.require_permission(false);
+          return sources;
+        };
+      } else {
+        oq_boot_resume_runtime::read_sources = [](uint64_t) {
+          return oq_boot_resume_runtime::Sources{true, true, 1000, NAN, 55, false, false, true};
+        };
+      }
+      oq_boot_resume_runtime::update(first);
+      assert(boot.stop_required(test_now_ms) && !manager.outputs[slot].must_stop);
+      manager.inhibited[slot] = true;
+      for (int reg : {3999, 1999}) assert(queued(first, reg, 0) && !queued(first, reg, reg == 3999 ? 2 : 17));
+      for (int reg : {3999, 1999}) {
+        assert(oq_command_runtime::guarded_write(first, reg, 0));
+        assert(!oq_command_runtime::guarded_write(first, reg, reg == 3999 ? 2 : 17));
+      }
+#if OQ_TOPOLOGY_DUO
+      assert(!oq_boot_resume_runtime::stop_required(2 - slot, manager.get_outputs(2 - slot)));
+#endif
+    }
+  }
+}
+
 void boot_adoption_requires_live_safety_and_comfort() {
   prepare_running_boot();
-  assert(oq_boot_resume_runtime::update(true, true, false) == 0);  // Comfort still missing.
+  assert(oq_boot_resume_runtime::update(true, false) == 0);  // Comfort still missing.
   assert(oq_incident_manager.boot[0].pending(test_now_ms));
-  assert(oq_boot_resume_runtime::update(true, true, true) == 17);
+  assert(oq_boot_resume_runtime::update(true, true) == 17);
+  assert(oq_incident_manager.boot[0].initialized());
+  for (int address : {1999, 3999}) {
+    assert(!queued(true, address, 2));
+    assert(!oq_command_runtime::guarded_write(true, address, 2));
+  }
+  assert(oq_incident_manager.boot[0].pending(test_now_ms));
+  assert(oq_boot_resume_runtime::update(true, true) == 0);
+  auto& adopted = oq_incident_manager.boot[0];
+  assert(adopted.active() && !adopted.holding(test_now_ms));
+  adopted.expect(17);
+  for (unsigned reg : {1999, 3999}) {
+    const uint8_t read[] = {3, uint8_t(reg >> 8), uint8_t(reg), 0, 1};
+#if OQ_TOPOLOGY_DUO
+    assert(oq_command_runtime::queued_command(false, read, 5));
+    adopted.observe(reg, reg == 1999 ? 17 : 2, test_now_ms);
+    assert(!oq_boot_resume_runtime::update(true, true) && adopted.active());
+#endif
+    assert(oq_command_runtime::queued_command(true, read, 5));
+    adopted.observe(reg, reg == 1999 ? 17 : 2, test_now_ms);
+  }
+  assert(!oq_boot_resume_runtime::update(true, true));
   assert(!oq_incident_manager.boot[0].pending(test_now_ms));
 
-  for (int fault = 0; fault < 9; ++fault) {
-    prepare_running_boot();
-    assert(oq_boot_resume_runtime::update(true, true, false) == 0);
-    switch (fault) {
-      case 0:
-        oq_sources::hp1.defrost.observe(1, test_now_ms, true);
-        break;
-      case 1:
-        oq_sources::hp1.status_2119.observe(8, test_now_ms, true);
-        break;
-      case 2:
-        oq_sources::hp1.water_out.observe(NAN, test_now_ms, false);
-        break;
-      case 3:
-        oq_boot_resume_runtime::read_sources = [](uint64_t) {
-          return oq_boot_resume_runtime::Sources{true, true, true, 699};
-        };
-        break;
-      case 4:
-        oq_boot_resume_runtime::read_sources = [](uint64_t) {
-          return oq_boot_resume_runtime::Sources{false, false, true, 1000};
-        };
-        break;
-      case 5:
-        test_now_ms += oq_boot_resume::TELEMETRY_FRESH_MS + 1;
-        break;
-      case 6:
-        hp1_odu_generation_revalidation_required = true;
-        break;
-      case 7:
-        oq_incident_manager.outputs[0].must_stop = true;
-        break;
-      case 8:
-        oq_enabled.state = false;
-        break;
+  for (bool initialized : {false, true})
+    for (int fault = 0; fault < 9; ++fault) {
+      prepare_running_boot();
+      assert(oq_boot_resume_runtime::update(true, false) == 0);
+      if (initialized) {
+        assert(oq_boot_resume_runtime::update(true, true) == 17);
+        assert(!oq_boot_resume_runtime::update(true, true));
+        oq_incident_manager.boot[0].expect(17);
+      }
+      switch (fault) {
+        case 0:
+          oq_sources::hp1.defrost.observe(1, test_now_ms, true);
+          break;
+        case 1:
+          oq_sources::hp1.status_2119.observe(8, test_now_ms, true);
+          break;
+        case 2:
+          oq_sources::hp1.water_out.observe(NAN, test_now_ms, false);
+          break;
+        case 3:
+          oq_boot_resume_runtime::read_sources = [](uint64_t) {
+            return oq_boot_resume_runtime::Sources{true, true, 699, 38, 55, false, false, true};
+          };
+          break;
+        case 4:
+          oq_boot_resume_runtime::read_sources = [](uint64_t) {
+            return oq_boot_resume_runtime::Sources{false, false, 1000, 38, 55, false, false, true};
+          };
+          break;
+        case 5:
+          test_now_ms += oq_boot_resume::TELEMETRY_FRESH_MS + 1;
+          break;
+        case 6:
+          hp1_odu_generation_revalidation_required = true;
+          break;
+        case 7:
+          oq_incident_manager.outputs[0].must_stop = true;
+          break;
+        case 8:
+          oq_enabled.state = false;
+          break;
+      }
+      assert(oq_boot_resume_runtime::update(true, true) == 0);
+      if (fault < 2) {
+        assert(oq_incident_manager.boot[0].holding(test_now_ms));
+        assert(!queued(true, 1999, 17));
+        oq_lowflow_fault_active = true;
+        oq_boot_resume_runtime::update(true);
+      }
+      assert(oq_incident_manager.boot[0].stop_required(test_now_ms));
     }
-    assert(oq_boot_resume_runtime::update(true, true, true) == 0);
-    assert(oq_incident_manager.boot[0].stop_required(test_now_ms));
-  }
 }
 
 void forced_defrost_requires_live_ownership_and_gates() {
@@ -483,10 +565,108 @@ void operation_selection_revalidates_queued_commands_in_both_directions() {
 
 }  // namespace
 
+void invalidate_only_written_proof() {
+  for (int fc : {6, 16}) {
+    prepare_running_boot();
+    auto& boot = oq_incident_manager.boot[0];
+    assert(oq_boot_resume_runtime::update(true, true) == 17);
+    oq_boot_resume_runtime::update(true, true);
+    boot.expect(17);
+    auto read = [&](unsigned reg, int value) {
+      const uint8_t pdu[] = {3, uint8_t(reg >> 8), uint8_t(reg), 0, 1};
+      assert(oq_command_runtime::queued_command(true, pdu, sizeof(pdu)));
+      boot.observe(reg, value, test_now_ms);
+    };
+    read(3999, 2);
+    read(1999, 17);
+    hp1_compressor_level.selected = 17;
+    hp1_set_working_mode.option = "Heating";
+    const uint8_t multiple[] = {16, 7, 206, 0, 2, 4, 0, 0, 0, 17};
+    if (fc == 6)
+      assert(queued(true, 1999, 17));
+    else
+      assert(oq_command_runtime::queued_command(true, multiple, sizeof(multiple)));
+    oq_boot_resume_runtime::update(true, true);
+    assert(boot.pending(test_now_ms));
+    read(1999, 17);
+    oq_boot_resume_runtime::update(true, true);
+    assert(!boot.active() && !boot.stop_required(test_now_ms));
+  }
+}
+
+void source_and_cycle_boundaries() {
+  using namespace oq_boot_resume_runtime;
+  static Sources s;
+  for (int reason = 0; reason < 6; ++reason) {
+    prepare_running_boot();
+    auto& boot = oq_incident_manager.boot[0];
+    s = read_sources(test_now_ms);
+    read_sources = [](uint64_t) { return s; };
+    assert(update(true, true) == 17);
+    if (reason == 0) s.supply_c = NAN;
+    if (reason == 1) s.supply_c = s.limit_c;
+    if (reason == 2) s.stop = true;
+    if (reason == 3) s.permission_on = false;
+    if (reason == 4) s.require(false, true);  // Planned boot never grants OT grace.
+    if (reason == 5) s.require(false, false);
+    update(true);
+    assert(boot.stop_required(test_now_ms));
+  }
+  for (bool live : {true, false}) {
+    prepare_running_boot();
+    auto& boot = oq_incident_manager.boot[0];
+    boot.begin(true, test_now_ms, live);
+    for (auto r : {3999, 1999, 2099, 2103}) boot.observe(r, r == 1999 ? 17 : r == 2103 ? 60 : 2, test_now_ms);
+    s = read_sources(test_now_ms);
+    s.permission_valid = false;
+    s.require(false, true);
+    read_sources = [](uint64_t) { return s; };
+    update(true);
+    assert(boot.pending(test_now_ms + 299999) == live);
+    assert(boot.stop_required(test_now_ms + 300000));
+    s.require(false, false);
+    update(true);
+    if (live) assert(boot.stop_required(test_now_ms));
+  }
+#if OQ_TOPOLOGY_DUO
+  for (bool owner : {true, false}) {
+    prepare_running_boot();
+    auto& a = oq_incident_manager.boot[0];
+    auto& b = oq_incident_manager.boot[1];
+    b = a;
+    oq_sources::hp2 = oq_sources::hp1;
+    auto& protected_unit = owner ? a : b;
+    auto& regular_unit = owner ? b : a;
+    auto& raw = owner ? oq_sources::hp1 : oq_sources::hp2;
+    raw.working_mode.observe(4, test_now_ms, true);
+    protected_unit.observe(2099, 4, test_now_ms);
+    protected_unit.observe(2103, 0, test_now_ms);
+    raw.compressor_frequency.observe(0, test_now_ms, true);
+    assert(!update(owner, true) && protected_unit.holding(test_now_ms));
+    assert(update(!owner, true) == 17);
+    update(!owner, true);
+    regular_unit.expect(17);
+    for (int r : {3999, 1999}) {
+      regular_unit.poll(r);
+      regular_unit.observe(r, r == 1999 ? 17 : 2, test_now_ms);
+    }
+    update(!owner, true);
+    assert(!regular_unit.active() && !regular_unit.stop_required(test_now_ms));
+    assert(protected_unit.holding(test_now_ms));
+    oq_water_temp_hard_trip_active = true;
+    update(owner);
+    assert(protected_unit.stop_required(test_now_ms));
+  }
+#endif
+}
+
 int main() {
+  source_and_cycle_boundaries();
+  invalidate_only_written_proof();
   operation_selection_revalidates_queued_commands_in_both_directions();
   confirmed_dew_stop_revalidates_queued_cooling_without_changing_heating_or_manual();
   boot_reads_hold_all_writes_and_abort_on_safety_loss();
+  stop_during_defrost_precedes_snapshot();
   boot_adoption_requires_live_safety_and_comfort();
   ota_hold_blocks_writes_but_keeps_reads_and_releases_for_safety();
   shared_pump_hold_expires_and_releases_on_permission_loss();

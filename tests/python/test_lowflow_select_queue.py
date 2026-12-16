@@ -208,6 +208,44 @@ int main() {
     require(mode.current_option().str() == "Heating" && sdk_errors == errors_before + 1,
             "UNKNOWN_READBACK_LOST_DIAGNOSTIC", hp, 3999, "running");
   }
+  for (int hp=0;hp<(OQ_TOPOLOGY_DUO?2:1);++hp) {
+    setup();
+    auto level=select_for(hp,1999,gates[hp][1]);
+    auto& previous=hp==0?hp1_last_commanded_physical_level:hp2_last_commanded_physical_level;
+    auto& reads=openquatt_modbus_shim::reads[hp];
+    const auto& boot=*oq_incident_manager.boot_resume(hp+1);
+    level.accept_writes=false; level.control(6);
+    assert(reads.empty());
+    level.accept_writes=true;
+    oq_runtime_polling_paused.state=true; level.control(6);
+    oq_runtime_polling_paused.state=false; level.control(0);
+    assert(reads.empty());
+    level.control(6);
+    assert(reads.size()==1 && boot.level()==0);
+    previous=6;
+    reads.front()({}); reads.front()({6}); reads.front()({0,0}); reads.front()({0,7}); reads.front()({1,6});
+    assert(boot.level()==0);
+    level.control(7); previous=7;
+    reads.front()({0,6});
+    assert(reads.size()==1 && boot.level()==0);
+    level.control(0); previous=0;
+    reads.front()({0,6});
+    assert(reads.size()==1 && boot.level()==0);
+    level.control(6); previous=6;
+    assert(reads.size()==2);
+    reads.front()({0,6});  // Old start, same target after a stop.
+    assert(boot.level()==0);
+    reads.back()({0,6});
+    assert(boot.level()==6 && oq_incident_manager.boot_resume(2-hp)->level()==0);
+    for (auto reply : {std::vector<uint8_t>{0,0}, {0,7}, {6}, {0,6,0}}) {
+      oq_incident_manager.observe_boot_readback(hp+1,1999,6,test_now_ms);
+      reads.back()(reply);
+      assert(boot.level()==0);  // A contradictory response also invalidates older evidence.
+    }
+    test_now_ms+=oq_boot_resume::COMMAND_FRESH_MS+1;
+    reads.back()({0,6});
+    assert(boot.level()==0);
+  }
   const char* causes[]{"lowflow","water-trip","STOPPING","STOP_UNCONFIRMED","telemetry-fault"};
   for (int hp=0;hp<(OQ_TOPOLOGY_DUO?2:1);++hp) for (int which=0;which<2;++which) {
     const int address=which==0?3999:1999;
@@ -221,7 +259,7 @@ int main() {
         assert(engine.outputs().run_state==(fault==2?oq_incidents::RunState::STOPPING:oq_incidents::RunState::STOP_UNCONFIRMED));
       }
       service.cycle.observe_mode(2,fault==4?1000:test_now_ms); service.cycle.observe_bit(false,fault==4?1000:test_now_ms);
-      assert(!oq_incident_manager.boot_resume_pending(hp+1,test_now_ms));
+      assert(!oq_incident_manager.boot_resume(hp+1)->pending(test_now_ms));
       assert(!oq_boot_resume_runtime::ota_hold(hp==0));
       auto select=select_for(hp,address,gates[hp][which]);
       select.control(0);
@@ -363,12 +401,7 @@ class LowflowSelectQueueTest(unittest.TestCase):
                 bodies.append(body.replace("${hp_id}", "hp" + str(hp)).replace("${hp_index}", str(hp)))
         gates = "\n".join("std::optional<int> gate%d(esphome::modbus_controller::ModbusSelect* item, int value) {\n%s\n}" % (index, body)
                           for index, body in enumerate(bodies))
-        prefix = fixture_prefix(real_incidents=True).replace(
-            "  auto get_outputs(unsigned hp) const",
-            "  void observe_boot_readback(unsigned hp, uint16_t address, float value, uint32_t now) {\n"
-            "    boot[hp - 1].observe(address, value, now);\n"
-            "  }\n  auto get_outputs(unsigned hp) const",
-        )
+        prefix = fixture_prefix(real_incidents=True)
         main = MAIN.replace("MODE_OPTIMISTIC", optimistic[0]).replace("LEVEL_OPTIMISTIC", optimistic[1])
         unit = '\n'.join(('#include "modbus_select.h"', prefix, gates, *readbacks, main))
         args = compiler_command("-std=c++20", "-I", str(ROOT), "-I", str(ROOT / "openquatt"))

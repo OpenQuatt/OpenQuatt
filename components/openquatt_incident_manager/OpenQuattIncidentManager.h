@@ -58,13 +58,9 @@ class OpenQuattIncidentManager : public Component {
   void invalidate_restart_credit(uint8_t hp_index);
   bool startup_inhibited(uint8_t hp_index) const;
   void observe_boot_readback(uint8_t hp_index, uint16_t address, float value, uint32_t now_ms);
-  bool boot_resume_pending(uint8_t hp_index, uint32_t now_ms) const;
-  int boot_resume_level(uint8_t hp_index) const;
-  bool boot_resume_safety_ready(uint8_t hp_index, uint32_t now_ms) const;
+  oq_boot_resume::Policy* boot_resume(uint8_t hp_index);
   bool ota_resume_candidate(uint8_t hp_index, uint32_t now_ms) const;
-  bool boot_protection_hold(uint8_t hp_index, uint32_t now_ms) const;
-  int update_boot_resume(uint8_t hp_index, bool abort, bool safety_ready, bool inputs_ready, bool allow_resume,
-                         uint32_t now_ms);
+  int update_boot_resume(uint8_t hp_index, oq_boot_resume::Safety safety, bool inputs_ready, uint32_t now_ms);
   uint32_t minimum_off_remaining_ms(uint8_t hp_index, uint32_t now_ms) const;
 
   void setup() override;
@@ -173,21 +169,14 @@ class OpenQuattIncidentManager : public Component {
     oq_incidents::HpIncidentEngine engine{};
     oq_hp_restart_guard::Policy restart_guard{};
     oq_boot_resume::Policy boot_resume{};
-    bool restart_credit_pending{false};
-    uint32_t restart_credit_pending_since_ms{0U};
     bool startup_released{false};
     uint32_t rest_mode_generation{0U};
-    uint32_t rest_mode_observed_ms{0U};
     bool configured{false};
     bool transport_online{false};
     bool transport_seen{false};
     bool runtime_frequency_mapping_valid{false};
     bool runtime_frequency_mapping_observed{false};
-    float working_mode{0.0F};
-    bool working_mode_valid{false};
     uint32_t working_mode_generation{0U};
-    float compressor_frequency_hz{0.0F};
-    bool compressor_frequency_valid{false};
     uint32_t compressor_frequency_generation{0U};
     uint8_t expected_mode{0U};
     uint8_t active_command_mode{0U};
@@ -264,6 +253,7 @@ class OpenQuattIncidentManager : public Component {
   static bool valid_hp_index_(uint8_t hp_index);
   static bool power_cycle_fault_known_clear_(const UnitState& unit);
   static size_t hp_slot_(uint8_t hp_index);
+  bool can_start_after_rest_(size_t slot, uint32_t now_ms) const;
   static uint32_t elapsed_ms_(uint32_t now_ms, uint32_t since_ms);
   static uint8_t availability_state_(const oq_incidents::DerivedOutputs& outputs);
   static uint8_t incident_reason_(const oq_incidents::IncidentDefinition& definition);
@@ -286,7 +276,6 @@ class OpenQuattIncidentManager : public Component {
   PublishedSnapshot& response_snapshot_() const;
   UnitState* unit_(uint8_t hp_index);
   const UnitState* unit_(uint8_t hp_index) const;
-  static void invalidate_restart_credit_(UnitState& unit);
   void process_fault_snapshot_(UnitState& unit, size_t slot, uint32_t now_ms, bool force_partial);
   void perform_restart_(uint32_t now_ms);
   void observe_complete_link_round_(UnitState& unit, uint32_t now_ms);
@@ -318,6 +307,7 @@ class OpenQuattIncidentManager : public Component {
   openquatt_web_auth::OpenQuattWebAuth* web_auth_{nullptr};
   binary_sensor::BinarySensor* polling_paused_{nullptr};
   uint32_t minimum_off_ms_{240000U};
+  uint32_t credit_acquisition_started_ms_{0U};
   std::atomic<bool> restart_requested_{false};
   std::atomic<uint8_t> odu_water_stop_mask_{0};
   bool restarting_{false};

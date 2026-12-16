@@ -38,8 +38,15 @@ template<typename... Args> void log_stub(const Args&...) {}
 namespace esphome {
 class Component { public: virtual ~Component() = default; virtual void setup() {} virtual void loop() {} };
 namespace ota {
-class OTAComponent {};
+struct OTAStateListener;
+struct OTAComponent {
+ OTAStateListener* local{};
+ void add_state_listener(OTAStateListener* listener) { local = listener; }
+};
 enum OTAState { OTA_COMPLETED, OTA_STARTED, OTA_IN_PROGRESS, OTA_ABORT, OTA_ERROR };
+struct OTAStateListener {
+ virtual void on_ota_state(OTAState, float, uint8_t) = 0;
+};
 class OTAGlobalStateListener {
  public: virtual ~OTAGlobalStateListener() = default;
  virtual void on_ota_global_state(OTAState, float, uint8_t, OTAComponent*) = 0;
@@ -62,7 +69,13 @@ struct esp_app_desc_t { uint8_t app_elf_sha256[32]{1}; } description;
 esp_err_t state_result = ESP_OK;
 esp_ota_img_states_t image_state = ESP_OTA_IMG_VALID;
 const esp_partition_t* esp_ota_get_running_partition() { return &partition; }
-const esp_partition_t* esp_ota_get_boot_partition() { return &partition; }
+esp_partition_t target{0x410000};
+bool ota_selected=false;
+const esp_partition_t* esp_ota_get_boot_partition() { return ota_selected ? &target : &partition; }
+int esp_ota_get_partition_description(const esp_partition_t* p, esp_app_desc_t* out) {
+ if (p!=&target) return ESP_FAIL;
+ *out=description; return ESP_OK;
+}
 const esp_app_desc_t* esp_app_get_description() { return &description; }
 int esp_reset_reason() { return ESP_RST_SW; }
 esp_err_t esp_ota_get_state_partition(const esp_partition_t*, esp_ota_img_states_t* out) {
@@ -85,7 +98,7 @@ struct Output {
 struct Polling { bool present{true}, state{}; bool has_state() const { return present; } } polling;
 struct UnitState {
  struct { uint32_t credit{}; uint32_t snapshot_credit_ms(uint32_t) const { return credit; } } restart_guard;
- struct { bool ready{true}; bool readback_ready(uint32_t) const { return ready; } } boot_resume;
+ struct { bool ready{true}, pending{}; bool active() const { return pending; } bool readback_ready(uint32_t) const { return ready; } } boot_resume;
  bool start_feedback_armed{}, released{true}; Output out{};
 };
 class OpenQuattIncidentManager {
@@ -108,14 +121,16 @@ class OpenQuattIncidentManager {
  bool ota_resume_candidate(uint8_t, uint32_t) const;
  void perform_restart_(uint32_t);
 };
-bool storage_ready = true;
+bool storage_ready = true, live_boot = false;
 uint32_t configured_minimum_off_ms = 240000;
 ResumeState restored_resume{};
 PowerHouseResumeReader power_house_reader = nullptr;
 OtaResumeGuardReader ota_guard_reader = nullptr;
 uint8_t live_mask = OQ_TOPOLOGY_DUO ? 3 : 1;
 OpenQuattIncidentManager* live_manager = nullptr;
+unsigned guard_reads = 0;
 uint8_t live_guard() {
+ ++guard_reads;
  if (live_manager == nullptr) return live_mask;
  assert(!live_manager->restarting_);
  uint8_t mask = 0;
@@ -125,43 +140,29 @@ uint8_t live_guard() {
 }
 uint32_t current_configuration_hash(uint32_t ms) { return restart_handoff::configuration_hash(ms, OQ_TOPOLOGY_DUO); }
 bool restart_handoff_storage_ready() { return storage_ready; }
-bool valid_handoff_credit(uint32_t a, uint32_t b) { return storage_ready && a <= 240000 && b <= 240000; }
 bool confirm_pending_image_for_controlled_restart() { return true; }
 Record written{};
 unsigned write_calls = 0;
 bool saved = false;
-bool persist_target_handoff(uint32_t a, uint32_t b, uint32_t address, const uint8_t* hash,
-                            uint8_t mask, const restart_handoff::PowerHouseResumeState& power, bool ota) {
- ++write_calls;
- written = {};
- written.magic = restart_handoff::kRecordMagic;
- written.version = restart_handoff::kRecordVersion;
- written.state = ota ? restart_handoff::kRecordCompletedOta : restart_handoff::kRecordArmed;
- written.resume_mask = mask;
- written.hp1_credit_ms = a; written.hp2_credit_ms = b;
- written.minimum_off_ms = configured_minimum_off_ms;
- written.config_hash = current_configuration_hash(configured_minimum_off_ms);
- written.boot_partition_address = address;
- std::memcpy(written.image_hash, hash, sizeof(written.image_hash));
- written.power_house = power;
- restart_handoff::finalize_record(&written);
- saved = restart_handoff::valid_record(written);
- return saved;
-}
-bool arm_completed_ota_handoff(uint32_t a, uint32_t b, uint8_t mask,
-                               const restart_handoff::PowerHouseResumeState& power) {
- return persist_target_handoff(a, b, partition.address, description.app_elf_sha256, mask, power, true);
-}
+struct NvsStorage {
+ explicit operator bool() const { return true; }
+ bool write_commit_and_verify(const Record& next) {
+   ++write_calls;
+   written=next;
+   saved=true;
+   return true;
+ }
+};
 bool discard_ota_handoff() { written = {}; saved = false; return true; }
 bool select_running_after_storage_failure() { return false; }
 void OpenQuattOtaHandoff::setup() {}
 """
     production = []
     for signature in ("bool capture_boot_context(", "bool boot_resume_image_confirmed(",
-                      "uint8_t current_running_resume_mask(", "bool arm_restart_handoff(",
+                      "uint8_t current_running_resume_mask(", "bool persist_target_handoff(", "bool arm_restart_handoff(",
                       "void OpenQuattOtaHandoff::loop(", "bool OpenQuattOtaHandoff::cycle_hold(",
-                      "uint32_t OpenQuattOtaHandoff::full_credit_if_confirmed_(",
-                      "void OpenQuattOtaHandoff::clear_ota_snapshot_(",
+                      "bool OpenQuattOtaHandoff::full_credit_confirmed_(",
+                      "void OpenQuattOtaHandoff::handle_ota_(",
                       "void OpenQuattOtaHandoff::on_ota_global_state("):
         production.append(function(HANDOFF, signature))
     for signature in ("bool OpenQuattIncidentManager::ota_resume_candidate(",
@@ -171,12 +172,52 @@ void OpenQuattOtaHandoff::setup() {}
 
 
 class RestartHandoffRuntimeTest(unittest.TestCase):
+    def test_api_curve_fallback_is_not_heating_permission(self):
+        yaml = (ROOT / "openquatt/oq_common.yaml").read_text()
+        block = function_body(yaml, "if (id(oq_heat_mode_code) == 1)")
+        block = block.replace("${oq_ot_supply_target_fresh_expr}", "false")
+        compile_run(self, r"""
+#include "tests/fixtures/compressor_command_runtime.h"
+#include "openquatt/includes/control/oq_heating_supply_target_logic.h"
+#define id(x) x
+int acquire(std::string option, float local, float external, bool held, bool valid, bool on) {
+  compressor_command_fixture::prepare_running_boot();
+  oq_strategy_active_code = 2;
+  FakeSelect heating_supply_target_source;
+  heating_supply_target_source.option = option;
+  auto ot = [](const auto& src) { return src.current_option() == "OT thermostat"; };
+  FakeSensor heating_supply_target_selected{external};
+  FakeSensor oq_supply_target_temp;
+  oq_supply_target_temp.state = local;
+  bool oq_heating_supply_target_selected_hold_active = held;
+  static oq_boot_resume_runtime::Sources result;
+  result = {valid, on, 800, 38, 55, false, false, true};
+  result.require_permission(false);
+""" + block + r"""
+  oq_boot_resume_runtime::read_sources = [](uint64_t) { return result; };
+  return oq_boot_resume_runtime::update(true, true);
+}
+int main() {
+  const auto fallback = oq_heating_supply::select_effective_target(42, NAN, false, 20, 55);
+  assert(!fallback.external && fallback.supply_target_c == 42);
+  assert(acquire("API input", 42, NAN, false, true, true) == 17);
+  assert(!acquire("API input", NAN, NAN, false, true, true));
+  assert(!acquire("API input", 42, 55, true, true, true));
+  assert(!acquire("API input", 42, NAN, false, false, true));
+  assert(!acquire("API input", 42, NAN, false, true, false));
+  assert(oq_incident_manager.boot[0].stop_required(test_now_ms));
+  assert(acquire("Heating curve", 42, NAN, false, true, true) == 17);
+  assert(acquire("API input", NAN, 55, false, true, true) == 17);
+  for (auto src : {"HA input", "MQTT", "OT thermostat"}) assert(!acquire(src, 42, NAN, false, true, true));
+}
+""")
+
     def test_restart_mask_comes_from_confirmed_running_and_live_safety(self):
         main = r"""
 using namespace esphome::openquatt_incident_manager;
 int main() {
  ota_guard_reader = live_guard;
- for (int fault = -1; fault < 10; ++fault) {
+ for (int fault = -1; fault < 11; ++fault) {
    OpenQuattIncidentManager manager;
    live_manager = &manager;
    polling = {};
@@ -192,13 +233,15 @@ int main() {
      if (fault == 7) unit.out.protection_active = true;
      if (fault == 8) unit.boot_resume.ready = false;
      if (fault == 9) unit.released = false;
+     if (fault == 10) unit.boot_resume.pending = true;
    }
-   saved = false;
+   written = {}; saved = false;
+   const auto before = write_calls;
    manager.perform_restart_(now_ms);
    assert(manager.restarting_);
    assert(written.hp1_credit_ms == 0 && written.hp2_credit_ms == 0);
    assert(written.resume_mask == (fault < 0 ? (OQ_TOPOLOGY_DUO ? 3 : 1) : 0));
-   assert(saved == (fault < 0));
+   assert(saved == (fault < 0) && write_calls == before + (fault < 0));
  }
  OpenQuattIncidentManager manager;
  live_manager = &manager;
@@ -208,9 +251,10 @@ int main() {
  manager.units[1].out.stop_confirmed = true;
  manager.units[1].restart_guard.credit = 120000;
  manager.perform_restart_(now_ms);
- assert(saved && written.resume_mask == 1);
+ assert(saved && written.resume_mask == 1 && written.state == restart_handoff::kRecordArmed);
+ assert(written.boot_partition_address == partition.address);
  assert(written.hp2_credit_ms == (OQ_TOPOLOGY_DUO ? 120000U : 0U));
- assert(App.reboots == 12);
+ assert(App.reboots == 13);
 }
 """
         for duo in (False, True):
@@ -230,6 +274,10 @@ int main() {
        const bool tracked_valid = result == ESP_OK && state == ESP_OTA_IMG_VALID;
        const bool valid_untracked = result == ESP_ERR_NOT_FOUND || (result == ESP_OK && state == ESP_OTA_IMG_UNDEFINED);
        assert(boot_resume_image_confirmed() == (tracked_valid || (!completed && valid_untracked)));
+       live_boot = true;
+       // A live start has no completed OTA record. The same image eligibility as a planned restart applies.
+       assert(boot_resume_image_confirmed() == (tracked_valid || valid_untracked));
+       live_boot = false;
      }
    }
  }
@@ -237,10 +285,72 @@ int main() {
 """
         compile_run(self, fixture() + main)
 
+    def test_http_download_captures_demand_before_global_pause(self):
+        main = r"""
+using namespace esphome::openquatt_incident_manager;
+int main() {
+  ota_selected=true;
+  ota::OTAComponent download;
+  ota_guard_reader = live_guard;
+  for (uint8_t initial : {0, 1, 2, 3}) {
+    OpenQuattOtaHandoff handoff;
+    handoff.set_download_ota(&download);
+    now_ms = 1000;
+    live_mask = initial;
+    download.local->on_ota_state(ota::OTA_STARTED, 0, 0);
+    live_mask = 0;  // OpenTherm pauses before the handoff's global listener.
+    handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, &download);
+    now_ms += 20000;
+    auto before = write_calls;
+    download.local->on_ota_state(ota::OTA_COMPLETED, 100, 0);
+    handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, &download);
+    assert(write_calls == before + (initial != 0) && written.resume_mask == initial);
+    assert(!initial || (written.state == restart_handoff::kRecordCompletedOta && written.boot_partition_address == target.address));
+  }
+}
+"""
+        compile_run(self, fixture() + "namespace ota = esphome::ota;\n" + main)
+
+    def test_ota_ownership_and_idle_control_loop(self):
+        main = r"""
+using namespace esphome::openquatt_incident_manager;
+int main() {
+  ota_selected=true;
+  ota::OTAComponent web, native;
+  OpenQuattIncidentManager manager;
+  manager.units[1].out.run_state = oq_incidents::RunState::STOPPED;
+  manager.units[1].out.stop_confirmed = true;
+  manager.units[1].out.running_confirmed = false;
+  OpenQuattOtaHandoff handoff;
+  handoff.set_incident_manager(&manager);
+  handoff.set_background_ota(&web);
+  ota_guard_reader = live_guard;
+  live_mask = 1;
+  for (int n=0; n<100; ++n) assert(!handoff.cycle_hold(1,now_ms));
+  const auto idle_reads = guard_reads;
+  handoff.on_ota_global_state(ota::OTA_STARTED,0,0,&web);
+  assert(handoff.cycle_hold(1,now_ms) && guard_reads >= idle_reads + 2);
+  handoff.on_ota_global_state(ota::OTA_COMPLETED,100,0,&native);
+  assert(!saved && write_calls == 0 && !handoff.cycle_hold(1,now_ms));
+  assert(idle_reads == 0);
+  handoff.on_ota_global_state(ota::OTA_ABORT,0,0,&web);
+  auto reads = guard_reads;
+  assert(!handoff.cycle_hold(1,now_ms) && guard_reads == reads);
+  handoff.on_ota_global_state(ota::OTA_STARTED,0,0,&web);
+  handoff.on_ota_global_state(ota::OTA_COMPLETED,100,0,&web);
+  assert(saved && written.resume_mask == 1 && written.hp2_credit_ms == 240000);
+  assert(handoff.cycle_hold(1,now_ms));
+  live_mask=0;
+  assert(!handoff.cycle_hold(1,now_ms));
+}
+"""
+        compile_run(self, fixture() + "namespace ota = esphome::ota;\n" + main, duo=True)
+
     def test_web_completion_rechecks_without_an_intervening_loop(self):
         main = r"""
 using namespace esphome::openquatt_incident_manager;
 int main() {
+  ota_selected=true;
  ota::OTAComponent web, native;
  ota_guard_reader = live_guard;
  for (int scenario = 0; scenario < 5; ++scenario) {
@@ -256,7 +366,7 @@ int main() {
    if (scenario == 4) now_ms += 45000;  // The exclusive transfer deadline still applies.
    const unsigned before = write_calls;
    handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, source);
-   assert(write_calls == before + 1);
+   assert(write_calls == before + (scenario == 3));
    assert(written.resume_mask == (scenario == 3 ? 3 : 0));
    assert(saved == (scenario == 3));
    live_mask = 3;

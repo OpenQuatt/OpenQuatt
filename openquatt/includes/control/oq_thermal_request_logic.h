@@ -7,6 +7,9 @@
 
 namespace oq_request {
 
+// The dispatch consumed by the published request, independent of its level (including F0).
+inline uint32_t requested_dispatch_ms = 0;
+
 enum StrategyCode : int {
   STRATEGY_INACTIVE = 0,
   STRATEGY_COOLING = 1,

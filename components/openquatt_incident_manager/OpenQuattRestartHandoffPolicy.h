@@ -42,6 +42,7 @@ struct ResumeState {
   uint8_t hp_mask{0U};
   bool completed_ota{false};
   PowerHouseResumeState power_house{};
+  uint32_t credit_ms[2]{};
 };
 
 // Main-loop-owned OTA session. A blocked transfer cannot service live guards;
@@ -49,26 +50,35 @@ struct ResumeState {
 class OtaResumePolicy {
  public:
   static constexpr uint32_t MAX_TRANSFER_MS = 45000U;
-  void begin(uintptr_t transaction, uint32_t now, uint8_t hp_mask) {
-    if (phase_ != Phase::IDLE) {
-      cancel();
-      return;
+  ResumeState state{};
+  bool active() const { return phase_ != Phase::IDLE; }
+  bool monitoring() const { return phase_ == Phase::UPLOADING || phase_ == Phase::COMPLETED; }
+  void reject_transfer() {
+    cancel();
+    state = {};
+  }
+  bool begin(uintptr_t transaction, uint32_t now, uint8_t hp_mask) {
+    if (active()) {
+      reject_transfer();
+      return false;
     }
     transaction_ = transaction;
     started_ms_ = now;
-    mask_ = hp_mask & 3U;
+    state.hp_mask = hp_mask & 3U;
     phase_ = Phase::UPLOADING;
+    return true;
   }
   void cancel() {
-    mask_ = 0U;
+    state.hp_mask = 0U;
     phase_ = Phase::CANCELLED;
   }
-  bool owns(uintptr_t transaction) const { return phase_ != Phase::IDLE && transaction_ == transaction; }
+  bool owns(uintptr_t transaction) const { return active() && transaction_ == transaction; }
   void reset() { *this = {}; }
   bool holding(uint8_t hp, uint32_t now, uint8_t live_mask) {
-    if (phase_ != Phase::UPLOADING && phase_ != Phase::COMPLETED) return false;
-    if (static_cast<uint32_t>(now - started_ms_) >= MAX_TRANSFER_MS || (live_mask & mask_) != mask_) cancel();
-    return hp >= 1U && hp <= 2U && (mask_ & (1U << (hp - 1U))) != 0U;
+    if (!monitoring()) return false;
+    if (static_cast<uint32_t>(now - started_ms_) >= MAX_TRANSFER_MS || (live_mask & state.hp_mask) != state.hp_mask)
+      cancel();
+    return hp >= 1U && hp <= 2U && (state.hp_mask & (1U << (hp - 1U))) != 0U;
   }
   uint8_t complete(uintptr_t transaction, uint32_t now) {
     if (phase_ != Phase::UPLOADING || transaction != transaction_ ||
@@ -77,7 +87,7 @@ class OtaResumePolicy {
       return 0U;
     }
     phase_ = Phase::COMPLETED;
-    return mask_;
+    return state.hp_mask;
   }
 
  private:
@@ -85,7 +95,6 @@ class OtaResumePolicy {
   Phase phase_{Phase::IDLE};
   uintptr_t transaction_{0U};
   uint32_t started_ms_{0U};
-  uint8_t mask_{0U};
 };
 
 struct Record {
@@ -116,17 +125,12 @@ inline uint32_t checksum(const void* data, size_t length) {
 }
 
 inline uint32_t configuration_hash(uint32_t minimum_off_ms, bool duo_topology, bool controller_q = false) {
-  uint32_t hash = 2166136261UL;
   const uint8_t bytes[] = {
       static_cast<uint8_t>(minimum_off_ms),         static_cast<uint8_t>(minimum_off_ms >> 8U),
       static_cast<uint8_t>(minimum_off_ms >> 16U),  static_cast<uint8_t>(minimum_off_ms >> 24U),
       static_cast<uint8_t>(duo_topology ? 1U : 0U), static_cast<uint8_t>(controller_q ? 1U : 0U),
   };
-  for (uint8_t byte : bytes) {
-    hash ^= byte;
-    hash *= 16777619UL;
-  }
-  return hash;
+  return checksum(bytes, sizeof(bytes));
 }
 
 inline bool valid_minimum_off_ms(uint32_t minimum_off_ms) {
@@ -176,50 +180,32 @@ inline bool may_restore_credit(const Record& record, const BootContext& context)
          has_image_hash(context.image_hash) && std::memcmp(context.image_hash, record.image_hash, kImageHashSize) == 0;
 }
 
-inline bool may_restore_running(const Record& record, const BootContext& context) {
-  return may_restore_credit(record, context) && record.resume_mask != 0U &&
-         ((record.state == kRecordArmed && context.image_valid) || context.image_confirmed ||
-          (record.state == kRecordCompletedOta && context.image_pending_verify));
-}
-
 inline bool may_adopt_running_image(const ResumeState& resume, const BootContext& context) {
   return resume.completed_ota ? context.image_confirmed : context.image_valid;
-}
-
-// A matching record is still unsafe until its deletion has been committed and
-// verified. Keep this separate so failure-path tests cannot accidentally grant
-// the in-memory credit before durable consumption.
-inline bool may_grant_after_durable_consume(bool consume_persisted, const Record& record, const BootContext& context) {
-  return consume_persisted && may_restore_credit(record, context);
 }
 
 // Storage supplies only direct, durable operations. The same flow is used with
 // NVS on-device and a fault-injecting host fake, so an optimistic cache read
 // cannot accidentally turn a failed consume into a credit.
 template <typename Storage>
-inline bool consume_record(Storage& storage, const BootContext& context, uint32_t* hp1_credit_ms,
-                           uint32_t* hp2_credit_ms, ResumeState* resume = nullptr) {
-  if (hp1_credit_ms == nullptr || hp2_credit_ms == nullptr) return false;
-  *hp1_credit_ms = 0U;
-  *hp2_credit_ms = 0U;
-  if (resume != nullptr) *resume = {};
-
+inline bool consume_record(Storage& storage, const BootContext& context, ResumeState& resume) {
+  resume = {};
   Record record{};
   const StorageReadResult read_result = storage.read(&record);
   if (read_result == StorageReadResult::ABSENT) return true;
 
-  const bool eligible = read_result == StorageReadResult::PRESENT && may_restore_credit(record, context);
   // Covers corrupt records and ambiguous read failures. The adapter must prove
   // absence with a fresh direct read after its erase/commit operation.
   if (!storage.erase_and_verify_absent()) return false;
-  if (!may_grant_after_durable_consume(eligible, record, context)) return true;
+  if (read_result != StorageReadResult::PRESENT || !may_restore_credit(record, context)) return true;
 
-  *hp1_credit_ms = record.hp1_credit_ms;
-  *hp2_credit_ms = record.hp2_credit_ms;
-  if (resume != nullptr && may_restore_running(record, context)) {
-    resume->hp_mask = record.resume_mask;
-    resume->completed_ota = record.state == kRecordCompletedOta;
-    if (valid_power_house_resume(record.power_house)) resume->power_house = record.power_house;
+  resume.credit_ms[0] = record.hp1_credit_ms;
+  resume.credit_ms[1] = record.hp2_credit_ms;
+  if (record.resume_mask && (context.image_confirmed ||
+                             (record.state == kRecordArmed ? context.image_valid : context.image_pending_verify))) {
+    resume.hp_mask = record.resume_mask;
+    resume.completed_ota = record.state == kRecordCompletedOta;
+    if (valid_power_house_resume(record.power_house)) resume.power_house = record.power_house;
   }
   return true;
 }

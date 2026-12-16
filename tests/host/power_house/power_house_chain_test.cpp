@@ -1,3 +1,6 @@
+#include "openquatt/includes/control/oq_supervisory_state_logic.h"
+#include "openquatt/includes/incidents/oq_hp_incident_engine.h"
+#include "openquatt/includes/control/oq_flow_control_logic.h"
 #include <algorithm>
 #include <cstring>
 #include <initializer_list>
@@ -47,6 +50,8 @@ int oq_request_mode_code{}, oq_request_owner_hp{}, oq_request_topology_code{};
 FakeSelect oq_request_reason{};
 int oq_heat_mode_code{}, oq_heat_last_mode_code{};
 uint32_t oq_heat_last_loop_ms{};
+int oq_strategy_active_code = oq_request::STRATEGY_POWER_HOUSE;
+bool oq_dual_hp_enabled = false;
 int oq_ph_request_hp1_level{}, oq_ph_request_hp2_level{}, oq_ph_request_owner_hp{}, oq_ph_request_reason_code{};
 int oq_curve_dispatch_hp1_level{}, oq_curve_dispatch_hp2_level{}, oq_curve_request_owner_hp{},
     oq_curve_capacity_mode_code{};
@@ -121,6 +126,17 @@ struct TestSource {
 };
 inline TestSource runtime() { return {}; }
 }  // namespace oq_sensor_source
+
+namespace oq_power_house_runtime {
+struct Runtime {
+  unsigned initializations{};
+  void initialize_running(uint32_t) { ++initializations; }
+};
+Runtime& runtime() {
+  static Runtime r;
+  return r;
+}
+}  // namespace oq_power_house_runtime
 
 struct TestActuator {
   struct Cycle {
@@ -294,7 +310,8 @@ struct PowerHouseDuo {
     auto& unit = runtime.units[1];
     unit.configured = true;
     unit.engine = oq_incidents::HpIncidentEngine(tuning);
-    assert(unit.restart_guard.configure(minimum_off_ms, runtime.LINK_ROUND_TIMEOUT_MS));
+    unit.restart_guard = {minimum_off_ms, runtime.LINK_ROUND_TIMEOUT_MS};
+    assert(unit.restart_guard.configured());
     runtime.manual_reset_persistence_.mark_persist_success(0, test_now_ms);
     runtime.observe_transport(2, true, test_now_ms);
     auto& incident = unit.engine;
@@ -321,29 +338,21 @@ struct PowerHouseDuo {
 
   dispatch::DispatchDecision dispatch_tick(float watts) {
     dispatch::DispatchInput input{test_now_ms, watts, true, true, true, {}, {}};
-    const bool pending_hp1 = oq_incident_manager.boot[0].pending(test_now_ms);
-    const bool pending_hp2 = oq_incident_manager.boot[1].pending(test_now_ms);
     for (bool first : {true, false}) {
       auto& pump = first ? input.hp1 : input.hp2;
       auto& service = first ? hp1_odu_defrost : hp2_odu_defrost;
-      const auto& boot = oq_incident_manager.boot[first ? 0 : 1];
       const auto incident = oq_incident_manager.get_outputs(first ? 1 : 2);
       const int previous = first ? hp1_last_applied_level : hp2_last_applied_level;
-      const bool pending = first ? pending_hp1 : pending_hp2;
-      const bool boot_hold = boot.protection_hold(test_now_ms);
       service.cycle.observe_mode((first ? hp1_working_mode : hp2_working_mode).state, test_now_ms);
       service.cycle.observe_bit(0, test_now_ms);
-      pump.candidate = oq_hp_candidate::candidate_during_boot_resume(
-          {previous, incident.available_for_start, incident.must_stop}, pending, boot.level(),
-          pending_hp1 || pending_hp2, dispatch::kMaxLevel);
-      pump.fixed_level = pending ? boot.level() : (boot_hold ? previous : 0);
-      pump.stop_inhibited = pending || boot_hold;
+      pump.candidate = oq_hp_candidate::candidate_state(incident, previous);
       pump.levels[kHouseLevel] = {true, true, true, kSingleHeatW, 1800.0f, kHouseFrequencyHz};
     }
     dispatch_state = dispatch::observe_protection(
         dispatch_state, {test_now_ms, false, false, false, hp1_last_applied_level, hp2_last_applied_level});
     const auto decision = dispatch::decide_dispatch(input, {4500.0f, 5000.0f}, dispatch_state);
     assert(decision.output_valid);
+    oq_ph_request_last_loop_ms = test_now_ms;
     oq_ph_request_hp1_level = decision.hp1_level;
     oq_ph_request_hp2_level = decision.hp2_level;
     oq_ph_request_owner_hp = decision.owner_hp;
@@ -508,23 +517,46 @@ void power_house_waits_for_boot_adoption_before_staging_the_peer() {
     auto& raw = running_hp1 ? oq_sources::hp1 : oq_sources::hp2;
     raw.water_out = {};
     assert(!oq_boot_resume_runtime::capture(running_hp1).ready);
-    const auto acquiring = control.tick(control.demand(-5.0f));
-    assert(boot.pending(test_now_ms));
-    assert(adopted_level == 0 && bus.pending.empty());
-    assert(acquiring.owner_hp == (running_hp1 ? 1 : 2));
-    assert(acquiring.expected_w == kSingleHeatW && acquiring.deficit_w == kSingleHeatW);
+    // The manager withholds the idle peer until the running unit has confirmed its request.
+    oq_incident_manager.outputs[idle].available_for_start = false;
+    oq_incident_manager.inhibited[idle] = true;
+    control.tick(control.demand(-5.0f));
+    assert(boot.pending(test_now_ms) && adopted_level == 0 && bus.pending.empty());
     raw.water_out.observe(35.0f, test_now_ms, true);
     assert(oq_boot_resume_runtime::capture(running_hp1).ready);
     control.tick(control.demand(-5.0f), false);
     assert(boot.pending(test_now_ms) && adopted_level == 0);
-    assert(bus.pending.empty() && bus.pumps[idle].level == 0);
-
     test_now_ms += 5000;
-    assert(control.tick(control.demand(-5.0f)).owner_hp == (running_hp1 ? 1 : 2));
-    assert(adopted_level == kHouseLevel && boot.protection_hold(test_now_ms));
-    assert(oq_ph_request_last_loop_ms == 0 && oq_curve_request_last_loop_ms == 0);
+    control.tick(control.demand(-5.0f));
+    assert(adopted_level == kHouseLevel && boot.holding(test_now_ms));
+    assert(!oq_ph_request_last_loop_ms && !oq_curve_request_last_loop_ms && !oq_heat_last_loop_ms);
     assert(bus.pending.empty() && bus.pumps[idle].level == 0);
-
+    ++test_now_ms;
+    // The request runs before the first new dispatch, but both have the same timestamp.
+    control.request.tick({test_now_ms, 5000, 15000, PowerHouseDuo::kRequestCadenceMs, 240, 0, 20});
+    control.dispatch_tick(control.demand(-5.0f));
+    assert(oq_heat_last_loop_ms == oq_ph_request_last_loop_ms && !oq_request::requested_dispatch_ms);
+    control.actuator.resume_boot_cycle_(running_hp1, true, test_now_ms);
+    assert(boot.holding(test_now_ms) && bus.pending.empty());
+    // A newer dispatch invalidates the cached request even when its levels are identical.
+    control.request.tick({test_now_ms, 5000, 15000, PowerHouseDuo::kRequestCadenceMs, 240, 0, 20});
+    assert(oq_request::requested_dispatch_ms == oq_ph_request_last_loop_ms);
+    ++test_now_ms;
+    control.dispatch_tick(control.demand(-5.0f));
+    control.actuator.resume_boot_cycle_(running_hp1, true, test_now_ms);
+    assert(!oq_heat_last_loop_ms && boot.holding(test_now_ms) && bus.pending.empty());
+    control.apply_request_tick();
+    assert(boot.pending(test_now_ms) && !boot.holding(test_now_ms) && bus.pending.empty());
+    for (unsigned r : {3999, 1999}) {
+      const uint8_t read[] = {3, uint8_t(r >> 8), uint8_t(r), 0, 1};
+      assert(oq_command_runtime::queued_command(running_hp1, read, 5));
+      boot.observe(r, r == 3999 ? 2 : kHouseLevel, test_now_ms);
+      control.actuator.resume_boot_cycle_(running_hp1, true, test_now_ms);
+      assert(boot.pending(test_now_ms) == (r == 3999));
+    }
+    assert(!boot.stop_required(test_now_ms));
+    oq_incident_manager.outputs[idle].available_for_start = true;
+    oq_incident_manager.inhibited[idle] = false;
     ++test_now_ms;
     const auto resumed = control.tick(control.demand(-5.0f));
     assert(resumed.hp1_level == kHouseLevel && resumed.hp2_level == kHouseLevel);
@@ -536,7 +568,7 @@ void power_house_waits_for_boot_adoption_before_staging_the_peer() {
     assert(bus.pumps[running].level == kHouseLevel && bus.pumps[idle].level == kHouseLevel);
     assert(oq_incident_manager.starts[running] == 0 && oq_incident_manager.starts[idle] == 1);
     assert(bus.rejected.empty());
-    assert(adopted_level == kHouseLevel && boot.protection_hold(test_now_ms));
+    assert(adopted_level == kHouseLevel && !boot.active());
   }
 }
 
@@ -856,9 +888,104 @@ void power_house_restarts_hp2_only_after_confirmed_minimum_off_time() {
   assert(oq_incident_manager.starts[0] == 1 && oq_incident_manager.starts[1] == 2);
 }
 
+void cold_standby_and_explicit_stop() {
+  using namespace oq_incidents;
+  for (bool first : {true, false})
+    for (bool explicit_stop : {false, true}) {
+      reset();
+      PowerHouseDuo control;
+      int hp = first ? 1 : 2;
+      auto& m = oq_incident_manager;
+      auto& u = m.runtime.units[hp - 1];
+      u.configured = true;
+      u.boot_resume.begin(true, 0, true);
+      u.boot_resume.update(test_now_ms, {true, false}, false);
+      assert(u.boot_resume.stop_required(test_now_ms));
+      u.startup_released = false;
+      m.inhibited[hp - 1] = true;
+      u.restart_guard = {240000, m.runtime.LINK_ROUND_TIMEOUT_MS};
+      assert(u.restart_guard.configured());
+      m.runtime.manual_reset_persistence_.mark_persist_success(0, test_now_ms);
+      m.runtime.observe_transport(hp, true, test_now_ms);
+      oq_supervisory_state::CompressorPostflowGuard pump;
+      oq_flow_control::PostflowRecovery recovery;
+      // The offline probe reads R2099 without publishing a frequency. First control tick precedes the full poll.
+      (first ? hp1_odu_defrost : hp2_odu_defrost).cycle = {};
+      (first ? oq_sources::hp1 : oq_sources::hp2) = {};
+      if (explicit_stop) m.request_stop(hp, test_now_ms);
+      test_now_ms = 6800;
+      TestActuator::Cycle initial{
+          {test_now_ms}, oq_frequency_runtime::capture(), 0, false, oq_request::request_mode_option(0)};
+      assert(control.actuator.apply_level_(first, 0, false, initial) == 0);
+      control.bus.deliver();
+      const auto early = m.get_outputs(hp);
+      assert(!early.available_for_start);
+      assert((early.run_state == RunState::STOPPING) == explicit_stop);
+      for (auto w : control.bus.sent) assert(!w.value);
+      if (!explicit_stop) {
+        assert(!early.must_stop);
+        auto initial_policy = u.boot_resume;
+        test_now_ms = oq_boot_resume::SAFETY_ACQUISITION_MS;
+        assert(m.get_outputs(hp).must_stop);
+        test_now_ms = 6900;
+        u.boot_resume.begin(true, 0, false);
+        u.boot_resume.cancel();
+        assert(m.get_outputs(hp).must_stop);
+        for (auto reg : {2099, 2103, 1999, 3999}) {
+          u.boot_resume = initial_policy;
+          u.boot_resume.observe(reg, 2, test_now_ms);
+          assert(m.get_outputs(hp).must_stop);
+        }
+        u.boot_resume = initial_policy;
+        oq_lowflow_fault_active = true;
+        assert(control.actuator.defrost_safety_stop_(first));
+        oq_lowflow_fault_active = false;
+      }
+      auto check = [&]() {
+        auto o = m.get_outputs(hp);
+        auto& raw = first ? oq_sources::hp1 : oq_sources::hp2;
+        bool post = pump.update(o, raw.compressor_frequency, test_now_ms, &raw.working_mode).required;
+        oq_flow_control::PostflowSample flow{};
+        flow.route = 1;
+        flow.pumps = 2;
+        flow.flow.observe(0, test_now_ms, true);
+        if (post) assert(recovery.update(flow, 400) == 50);
+        assert(!o.available_for_start);
+        if (!o.stop_confirmed) {
+          assert(post == explicit_stop);
+          auto wrong = raw.working_mode;
+          wrong.observe(2, test_now_ms, true);
+          assert(pump.update(o, raw.compressor_frequency, test_now_ms, &wrong).required);
+          wrong.revoke(test_now_ms);
+          assert(pump.update(o, raw.compressor_frequency, test_now_ms, &wrong).required);
+        } else
+          assert(!post);
+        return o;
+      };
+      test_now_ms = first ? 12323 : 18397;
+      control.bus.report(first, {0, 0});
+      assert(!check().stop_confirmed);
+      test_now_ms = first ? 15275 : 20275;
+      assert((first ? hp1_odu_defrost : hp2_odu_defrost).cycle.fresh(test_now_ms));
+      TestActuator::Cycle cycle{
+          {test_now_ms}, oq_frequency_runtime::capture(), 0, false, oq_request::request_mode_option(0)};
+      assert(control.actuator.apply_level_(first, 0, false, cycle) == 0);
+      control.bus.deliver();
+      for (auto w : control.bus.sent) assert(w.value == 0);
+      assert(check().run_state == RunState::STOPPING);
+      test_now_ms = first ? 22542 : 28400;
+      control.bus.report(first, {0, 0});
+      assert(check().stop_confirmed);
+      test_now_ms += 10000;
+      control.bus.report(first, {0, 0});
+      assert(check().stop_confirmed);
+    }
+}
+
 }  // namespace
 
 int main() {
+  cold_standby_and_explicit_stop();
   power_house_cancels_pending_duo_start_and_waits_for_new_feedback();
   power_house_uses_odu_outside_when_ha_expires_and_returns();
   power_house_waits_for_boot_adoption_before_staging_the_peer();

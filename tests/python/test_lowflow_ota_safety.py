@@ -44,10 +44,9 @@ struct FakeIncidentManager {
   const UnitState* unit_(uint8_t hp) const { return hp>=1 && hp<=2 ? &units[hp-1] : nullptr; }
   FakeIncidentOutput get_outputs(unsigned hp) const { return outputs[hp-1]; }
   bool startup_inhibited(unsigned hp) const { return inhibited[hp-1]; }
-  bool boot_resume_pending(unsigned hp,uint32_t now) const { return units[hp-1].boot_resume.pending(now); }
-  int boot_resume_level(unsigned hp) const { return units[hp-1].boot_resume.level(); }
-  int update_boot_resume(unsigned hp,bool abort,bool ready,bool inputs,bool adopt,uint32_t now) {
-    return units[hp-1].boot_resume.update(now,abort,ready,inputs,adopt);
+  oq_boot_resume::Policy* boot_resume(unsigned hp) { return &units[hp-1].boot_resume; }
+  int update_boot_resume(unsigned hp,oq_boot_resume::Safety safety,bool inputs,uint32_t now) {
+    return units[hp-1].boot_resume.update(now,safety,inputs);
   }
 ''' + candidate + "\n};"
     prefix = prefix.replace(old_manager.group(), replacement)
@@ -64,7 +63,7 @@ struct FakeIncidentManager {
 #include <cstdio>
 #include "components/openquatt_incident_manager/OpenQuattRestartHandoffPolicy.h"
 auto production_reader = ''' + textwrap.dedent(reader.group(1)) + r''';
-uint8_t (*ota_guard_reader)() = production_reader;
+uint8_t current_running_resume_mask() { return production_reader(); }
 struct Handoff {
   esphome::openquatt_incident_manager::restart_handoff::OtaResumePolicy ota_resume_;
 ''' + hold + r'''
@@ -105,12 +104,24 @@ void setup() {
     boot.observe(3999,2,test_now_ms); boot.observe(1999,8,test_now_ms);
     boot.observe(2099,2,test_now_ms); boot.observe(2103,35,test_now_ms);
     assert(boot.readback_ready(test_now_ms));
-    assert(boot.update(test_now_ms,false,true,true,true)==8);
-    assert(!boot.pending(test_now_ms) && boot.protection_hold(test_now_ms));
+    assert(boot.update(test_now_ms, {false, true}, true)==8);
+    assert(boot.pending(test_now_ms) && boot.initialized());
+    const unsigned hp=(&unit==&oq_incident_manager.units[0])?1:2;
+    assert(!oq_incident_manager.ota_resume_candidate(hp,test_now_ms));
+    assert(!boot.update(test_now_ms+1, {false, true}, true));
+    boot.expect(8);
+    assert(!oq_incident_manager.ota_resume_candidate(hp,test_now_ms));
+    boot.poll(3999); boot.observe(3999,2,test_now_ms+2);
+    assert(!oq_incident_manager.ota_resume_candidate(hp,test_now_ms+2));
+    boot.poll(1999); boot.observe(1999,8,test_now_ms+3);
+    boot.update(test_now_ms+3, {false, true}, true);
+    assert(!boot.active());
+    test_now_ms+=3;
+    assert(oq_incident_manager.ota_resume_candidate(hp,test_now_ms));
   }
   oq_boot_resume_runtime::minimum_flow_lph=700;
   oq_boot_resume_runtime::read_sources=[](uint64_t) {
-    return oq_boot_resume_runtime::Sources{permission_valid,permission_on,flow_fresh,selected_flow};
+    return oq_boot_resume_runtime::Sources{permission_valid,permission_on,flow_fresh ? selected_flow : NAN,38,55,false,false,true};
   };
   oq_boot_resume_runtime::ota_hold_reader=[](uint8_t hp,uint32_t now) { return handoff.cycle_hold(hp,now); };
 }
@@ -124,6 +135,17 @@ void start_healthy_ota(unsigned hp) {
 }
 int main() {
   for(unsigned hp : {1U,2U}) {
+    setup();
+    oq_incidents::HpIncidentEngine engine;
+    for (auto t : {100U,30100U,60100U}) engine.observe_link_round(t,true);
+    engine.observe_run({test_now_ms,true,true,false,true,35.0f});
+    auto& out=static_cast<oq_incidents::DerivedOutputs&>(oq_incident_manager.outputs[hp-1]);
+    out=engine.outputs();
+    assert(production_reader()==3);
+    assert(engine.request_stop(test_now_ms));
+    out=engine.outputs();
+    assert(out.running_confirmed && out.run_state==oq_incidents::RunState::STOPPING);
+    assert(production_reader()==(hp==1 ? 2 : 1));
     setup(); start_healthy_ota(hp);
     test_now_ms+=1000;
     require(oq_boot_resume_runtime::ota_hold(hp==1),"healthy OTA must retain hold",hp,"healthy");
