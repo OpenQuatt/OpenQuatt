@@ -45,21 +45,18 @@ struct ResumeState {
   uint32_t credit_ms[2]{};
 };
 
-// Main-loop-owned OTA session. A blocked transfer cannot service live guards;
-// only short transfers may hand over. Background uploads check safety each tick.
+// Only the write hold expires. The original candidate set can shrink but never grow.
 class OtaResumePolicy {
  public:
-  static constexpr uint32_t MAX_TRANSFER_MS = 45000U;
   ResumeState state{};
   bool active() const { return phase_ != Phase::IDLE; }
-  bool monitoring() const { return phase_ == Phase::UPLOADING || phase_ == Phase::COMPLETED; }
-  void reject_transfer() {
-    cancel();
-    state = {};
-  }
+  bool completed() const { return phase_ == Phase::COMPLETED; }
+  bool monitoring() const { return phase_ == Phase::UPLOADING || completed(); }
+  uint32_t started_ms() const { return started_ms_; }
+  bool within_hold(uint32_t now) const { return static_cast<uint32_t>(now - started_ms_) < 45000U; }
   bool begin(uintptr_t transaction, uint32_t now, uint8_t hp_mask) {
     if (active()) {
-      reject_transfer();
+      cancel();
       return false;
     }
     transaction_ = transaction;
@@ -69,20 +66,18 @@ class OtaResumePolicy {
     return true;
   }
   void cancel() {
-    state.hp_mask = 0U;
+    state = {};
     phase_ = Phase::CANCELLED;
   }
   bool owns(uintptr_t transaction) const { return active() && transaction_ == transaction; }
   void reset() { *this = {}; }
   bool holding(uint8_t hp, uint32_t now, uint8_t live_mask) {
     if (!monitoring()) return false;
-    if (static_cast<uint32_t>(now - started_ms_) >= MAX_TRANSFER_MS || (live_mask & state.hp_mask) != state.hp_mask)
-      cancel();
-    return hp >= 1U && hp <= 2U && (state.hp_mask & (1U << (hp - 1U))) != 0U;
+    state.hp_mask &= live_mask;
+    return within_hold(now) && hp >= 1U && hp <= 2U && (state.hp_mask & (1U << (hp - 1U))) != 0U;
   }
-  uint8_t complete(uintptr_t transaction, uint32_t now) {
-    if (phase_ != Phase::UPLOADING || transaction != transaction_ ||
-        static_cast<uint32_t>(now - started_ms_) >= MAX_TRANSFER_MS) {
+  uint8_t complete(uintptr_t transaction) {
+    if (phase_ != Phase::UPLOADING || transaction != transaction_) {
       cancel();
       return 0U;
     }

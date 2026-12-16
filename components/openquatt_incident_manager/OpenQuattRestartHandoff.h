@@ -20,9 +20,9 @@ restart_handoff::ResumeState restored_handoff();
 bool boot_resume_image_confirmed();
 bool live_boot_resume();
 void settle_boot_resume(uint8_t resolved);
-using OtaResumeGuardReader = uint8_t (*)();
+using OtaResumeGuardReader = uint8_t (*)(bool veto_only);
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader);
-uint8_t current_running_resume_mask();
+uint8_t current_running_resume_mask(bool veto_only = false);
 using PowerHouseResumeReader = restart_handoff::PowerHouseResumeState (*)();
 void set_power_house_resume_reader(PowerHouseResumeReader reader);
 bool take_power_house_resume(restart_handoff::PowerHouseResumeState* state);
@@ -40,6 +40,7 @@ class OpenQuattOtaHandoff : public Component
 
   void setup() override;
   void loop() override;
+  void on_safe_shutdown() override;
   bool cycle_hold(uint8_t hp_index, uint32_t now_ms);
 #ifdef USE_OTA_STATE_LISTENER
   void set_download_ota(ota::OTAComponent* component) {
@@ -55,6 +56,7 @@ class OpenQuattOtaHandoff : public Component
 #endif
 
  protected:
+  void recheck_(bool veto_only);
   bool full_credit_confirmed_(uint8_t hp_index, uint32_t now_ms) const;
   OpenQuattIncidentManager* incident_manager_{nullptr};
 #ifdef USE_OTA_STATE_LISTENER

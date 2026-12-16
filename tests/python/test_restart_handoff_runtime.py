@@ -36,7 +36,7 @@ template<typename... Args> void log_stub(const Args&...) {}
 #define ESP_LOGW(...) log_stub(__VA_ARGS__)
 #define ESP_LOGE(...) log_stub(__VA_ARGS__)
 namespace esphome {
-class Component { public: virtual ~Component() = default; virtual void setup() {} virtual void loop() {} };
+class Component { public: virtual ~Component() = default; virtual void setup() {} virtual void loop() {} virtual void on_safe_shutdown() {} };
 namespace ota {
 struct OTAStateListener;
 struct OTAComponent {
@@ -112,13 +112,14 @@ class OpenQuattIncidentManager {
  bool is_failed() const { return false; }
  bool storage_ready() const { return true; }
  bool hp_configured(uint8_t hp) const { return unit_(hp) != nullptr; }
- uint32_t minimum_off_remaining_ms(uint8_t, uint32_t) const { return 0; }
+ uint32_t last_stop_ms{now_ms};
+ uint32_t minimum_off_remaining_ms(uint8_t, uint32_t now) const { return now-last_stop_ms > 15000 ? 240000 : 0; }
  Output get_outputs(uint8_t hp) const {
    auto out = unit_(hp)->out;
    if (restarting_) { out.must_stop = true; out.available_for_start = false; }
    return out;
  }
- bool ota_resume_candidate(uint8_t, uint32_t) const;
+ bool ota_resume_candidate(uint8_t, uint32_t, bool = false) const;
  void perform_restart_(uint32_t);
 };
 bool storage_ready = true, live_boot = false;
@@ -129,13 +130,14 @@ OtaResumeGuardReader ota_guard_reader = nullptr;
 uint8_t live_mask = OQ_TOPOLOGY_DUO ? 3 : 1;
 OpenQuattIncidentManager* live_manager = nullptr;
 unsigned guard_reads = 0;
-uint8_t live_guard() {
+uint8_t veto_mask=3;
+uint8_t live_guard(bool veto_only) {
  ++guard_reads;
- if (live_manager == nullptr) return live_mask;
+ if (live_manager == nullptr) return veto_only ? veto_mask : live_mask;
  assert(!live_manager->restarting_);
  uint8_t mask = 0;
  for (uint8_t hp = 1; hp <= live_manager->configured_hp_count(); ++hp)
-   if ((live_mask & (1U << (hp-1))) && live_manager->ota_resume_candidate(hp, now_ms)) mask |= 1U << (hp-1);
+   if ((live_mask & (1U << (hp-1))) && live_manager->ota_resume_candidate(hp, now_ms, veto_only)) mask |= 1U << (hp-1);
  return mask;
 }
 uint32_t current_configuration_hash(uint32_t ms) { return restart_handoff::configuration_hash(ms, OQ_TOPOLOGY_DUO); }
@@ -160,9 +162,9 @@ void OpenQuattOtaHandoff::setup() {}
     production = []
     for signature in ("bool capture_boot_context(", "bool boot_resume_image_confirmed(",
                       "uint8_t current_running_resume_mask(", "bool persist_target_handoff(", "bool arm_restart_handoff(",
-                      "void OpenQuattOtaHandoff::loop(", "bool OpenQuattOtaHandoff::cycle_hold(",
+                      "void OpenQuattOtaHandoff::loop(", "void OpenQuattOtaHandoff::recheck_(", "bool OpenQuattOtaHandoff::cycle_hold(",
                       "bool OpenQuattOtaHandoff::full_credit_confirmed_(",
-                      "void OpenQuattOtaHandoff::handle_ota_(",
+                      "void OpenQuattOtaHandoff::on_safe_shutdown(", "void OpenQuattOtaHandoff::handle_ota_(",
                       "void OpenQuattOtaHandoff::on_ota_global_state("):
         production.append(function(HANDOFF, signature))
     for signature in ("bool OpenQuattIncidentManager::ota_resume_candidate(",
@@ -304,12 +306,54 @@ int main() {
     auto before = write_calls;
     download.local->on_ota_state(ota::OTA_COMPLETED, 100, 0);
     handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, &download);
+    assert(!saved);
+    handoff.on_safe_shutdown();
     assert(write_calls == before + (initial != 0) && written.resume_mask == initial);
     assert(!initial || (written.state == restart_handoff::kRecordCompletedOta && written.boot_partition_address == target.address));
   }
 }
 """
         compile_run(self, fixture() + "namespace ota = esphome::ota;\n" + main)
+
+    def test_revocation_between_completion_and_reboot(self):
+        main = r"""
+using namespace esphome::openquatt_incident_manager;
+int main() {
+  ota_selected=true;
+  ota_guard_reader=live_guard;
+  ota::OTAComponent web, download;
+  static float power;
+  power_house_reader=[](){ return restart_handoff::PowerHouseResumeState{power,0.12f,21}; };
+  for (auto* source : {&web, &download}) {
+    for (int scenario : {0,1,2,3,4,5}) {
+      OpenQuattOtaHandoff h;
+      h.set_background_ota(&web);
+      h.set_download_ota(&download);
+      now_ms=1000;
+      live_mask=veto_mask=3; power=2500;
+      if (source==&download) download.local->on_ota_state(ota::OTA_STARTED,0,0);
+      else h.on_ota_global_state(ota::OTA_STARTED,0,0,&web);
+      now_ms+=scenario==5 ? 20000 : 90000;
+      h.on_ota_global_state(ota::OTA_COMPLETED,100,0,source);
+      assert(!saved);
+      if (scenario==0) live_mask=veto_mask=1;  // No intervening loop.
+      if (scenario==1) { live_mask=2; h.loop(); live_mask=3; }
+      if (scenario==2) h.on_ota_global_state(ota::OTA_ERROR,0,0,source);
+      if (scenario==3) h.on_ota_global_state(ota::OTA_ABORT,0,0,source);
+      if (scenario==4) h.on_ota_global_state(ota::OTA_COMPLETED,100,0,source);
+      if (scenario==5) { now_ms+=60000; assert(!h.cycle_hold(1,now_ms)); live_mask=veto_mask=0; }
+      power=1800;
+      h.on_safe_shutdown();
+      if(saved) assert(written.power_house.last_w==1800);
+      assert(saved==(scenario<2) && written.resume_mask==(scenario==0 ? 1 : scenario==1 ? 2 : 0));
+      const auto count=write_calls;
+      h.on_safe_shutdown();
+      assert(write_calls==count);
+    }
+  }
+}
+"""
+        compile_run(self, fixture() + "namespace ota = esphome::ota;\n" + main, duo=True)
 
     def test_ota_ownership_and_idle_control_loop(self):
         main = r"""
@@ -338,10 +382,28 @@ int main() {
   assert(!handoff.cycle_hold(1,now_ms) && guard_reads == reads);
   handoff.on_ota_global_state(ota::OTA_STARTED,0,0,&web);
   handoff.on_ota_global_state(ota::OTA_COMPLETED,100,0,&web);
+  assert(!saved && handoff.cycle_hold(1,now_ms));
+  handoff.on_safe_shutdown();
   assert(saved && written.resume_mask == 1 && written.hp2_credit_ms == 240000);
-  assert(handoff.cycle_hold(1,now_ms));
   live_mask=0;
   assert(!handoff.cycle_hold(1,now_ms));
+  live_mask=1;
+  handoff.on_ota_global_state(ota::OTA_STARTED,0,0,&web);
+  manager.units[1].out.run_state = oq_incidents::RunState::RUNNING;
+  handoff.loop();
+  manager.units[1].out.run_state = oq_incidents::RunState::STOPPED;
+  live_mask=3;
+  now_ms+=180000;
+  handoff.on_ota_global_state(ota::OTA_COMPLETED,100,0,&web);
+  handoff.on_safe_shutdown();
+  assert(saved && written.resume_mask==1 && !written.hp2_credit_ms);
+  manager.last_stop_ms=now_ms;
+  live_mask=1;
+  handoff.on_ota_global_state(ota::OTA_STARTED,0,0,&native);
+  now_ms+=20000;
+  handoff.on_ota_global_state(ota::OTA_COMPLETED,100,0,&native);
+  handoff.on_safe_shutdown();
+  assert(saved && written.resume_mask==1 && written.hp2_credit_ms==240000);
 }
 """
         compile_run(self, fixture() + "namespace ota = esphome::ota;\n" + main, duo=True)
@@ -360,15 +422,17 @@ int main() {
    now_ms = 1000; live_mask = 3;
    handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, source);
    if (scenario == 0) live_mask = 0;  // Guard loss after last loop, before deferred completion.
-   if (scenario == 1) live_mask = 1;  // Losing only the peer also cancels the captured session.
+   if (scenario == 1) live_mask = 1;  // Keep the healthy peer.
    if (scenario == 2) { live_mask = 0; handoff.loop(); live_mask = 3; }  // Recovery cannot re-arm.
    if (scenario == 3) { now_ms += 20000; live_mask = 0; }  // Blocked native transfer has no live loop.
-   if (scenario == 4) now_ms += 45000;  // The exclusive transfer deadline still applies.
+   if (scenario == 4) now_ms += 180000;  // A slow web upload with live measurements.
    const unsigned before = write_calls;
    handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, source);
-   assert(write_calls == before + (scenario == 3));
-   assert(written.resume_mask == (scenario == 3 ? 3 : 0));
-   assert(saved == (scenario == 3));
+   assert(!saved);
+   handoff.on_safe_shutdown();
+   const int expected = scenario == 1 ? 1 : scenario >= 3 ? 3 : 0;
+   assert(write_calls == before + (expected != 0));
+   assert(written.resume_mask == expected && saved == (expected != 0));
    live_mask = 3;
    if (scenario != 3) assert(!handoff.cycle_hold(1, now_ms));
  }
@@ -377,6 +441,7 @@ int main() {
  now_ms = 1000; live_mask = 3;
  handoff.on_ota_global_state(ota::OTA_STARTED, 0, 0, &web);
  handoff.on_ota_global_state(ota::OTA_COMPLETED, 100, 0, &web);
+ handoff.on_safe_shutdown();
  assert(saved && written.resume_mask == 3);
 }
 """

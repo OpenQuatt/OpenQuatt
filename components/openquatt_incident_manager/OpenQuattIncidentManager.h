@@ -59,7 +59,7 @@ class OpenQuattIncidentManager : public Component {
   bool startup_inhibited(uint8_t hp_index) const;
   void observe_boot_readback(uint8_t hp_index, uint16_t address, float value, uint32_t now_ms);
   oq_boot_resume::Policy* boot_resume(uint8_t hp_index);
-  bool ota_resume_candidate(uint8_t hp_index, uint32_t now_ms) const;
+  bool ota_resume_candidate(uint8_t hp_index, uint32_t now_ms, bool veto_only = false) const;
   int update_boot_resume(uint8_t hp_index, oq_boot_resume::Safety safety, bool inputs_ready, uint32_t now_ms);
   uint32_t minimum_off_remaining_ms(uint8_t hp_index, uint32_t now_ms) const;
 

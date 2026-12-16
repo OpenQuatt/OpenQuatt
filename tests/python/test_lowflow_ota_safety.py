@@ -24,7 +24,7 @@ def source_unit():
     candidate = re.search(r"bool OpenQuattIncidentManager::ota_resume_candidate\(.*?\n}", manager, re.S)
     if candidate is None:
         raise AssertionError("Production ota_resume_candidate not found")
-    candidate = candidate.group().replace("OpenQuattIncidentManager::", "")
+    candidate = candidate.group().replace("OpenQuattIncidentManager::", "").replace("bool veto_only)", "bool veto_only = false)")
     old_manager = re.search(r"struct FakeIncidentManager \{.*?\n};", prefix, re.S)
     if old_manager is None:
         raise AssertionError("Host incident peripheral not found")
@@ -51,7 +51,7 @@ struct FakeIncidentManager {
 ''' + candidate + "\n};"
     prefix = prefix.replace(old_manager.group(), replacement)
     common = (ROOT / "openquatt/oq_common.yaml").read_text()
-    reader = re.search(r"set_ota_resume_guard_reader\((\[\]\(\) \{.*?\n          \})\);", common, re.S)
+    reader = re.search(r"set_ota_resume_guard_reader\((\[\]\(bool veto_only\) \{.*?\n          \})\);", common, re.S)
     if reader is None:
         raise AssertionError("Production oq_common OTA guard reader not found")
     handoff = (ROOT / "components/openquatt_incident_manager/OpenQuattRestartHandoff.cpp").read_text()
@@ -62,7 +62,7 @@ struct FakeIncidentManager {
     return prefix + r'''
 #include <cstdio>
 #include "components/openquatt_incident_manager/OpenQuattRestartHandoffPolicy.h"
-auto production_reader = ''' + textwrap.dedent(reader.group(1)) + r''';
+auto production_reader = ''' + textwrap.dedent(reader.group(1)).replace("bool veto_only)", "bool veto_only = false)") + r''';
 uint8_t current_running_resume_mask() { return production_reader(); }
 struct Handoff {
   esphome::openquatt_incident_manager::restart_handoff::OtaResumePolicy ota_resume_;
@@ -159,6 +159,7 @@ int main() {
       require(safety.abort && safety.ready,"fixture must expose actual abort=true/ready=true",hp,cause);
       const uint8_t mask=production_reader();
       require((mask & (1U<<(hp-1)))==0,"safety abort must remove OTA resume eligibility",hp,cause);
+      assert(production_reader(true)==0);
       require(!oq_boot_resume_runtime::ota_hold(hp==1),"safety abort must release OTA hold",hp,cause);
     }
     for(unsigned invalid=0;invalid<5;++invalid) {
@@ -170,6 +171,7 @@ int main() {
       if(invalid==4) (hp==1?oq_sources::hp1:oq_sources::hp2).water_in.observe(NAN,test_now_ms,false);
       require(!oq_boot_resume_runtime::capture(hp==1).ready,"invalid inputs must reject readiness",hp,"invalid-input");
       require((production_reader() & (1U<<(hp-1)))==0,"invalid inputs must reject eligibility",hp,"invalid-input");
+      if (invalid==1 || invalid==3 || invalid==4) assert(!(production_reader(true) & (1U<<(hp-1))));
       require(!oq_boot_resume_runtime::ota_hold(hp==1),"invalid inputs must release hold",hp,"invalid-input");
     }
   }

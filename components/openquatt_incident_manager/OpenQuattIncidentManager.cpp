@@ -635,13 +635,13 @@ oq_boot_resume::Policy* OpenQuattIncidentManager::boot_resume(uint8_t hp_index) 
   return unit ? &unit->boot_resume : nullptr;
 }
 
-bool OpenQuattIncidentManager::ota_resume_candidate(uint8_t hp_index, uint32_t now_ms) const {
+bool OpenQuattIncidentManager::ota_resume_candidate(uint8_t hp_index, uint32_t now_ms, bool veto_only) const {
   const auto* unit = this->unit_(hp_index);
   if (unit == nullptr || this->startup_inhibited(hp_index) || unit->boot_resume.active()) return false;
   const auto out = this->get_outputs(hp_index);
   return out.link_state == oq_incidents::LinkState::HEALTHY && out.run_state == oq_incidents::RunState::RUNNING &&
          out.available_for_start && out.running_confirmed && !out.must_stop && !out.fault_active &&
-         !out.protection_active && unit->boot_resume.readback_ready(now_ms);
+         !out.protection_active && (veto_only || unit->boot_resume.readback_ready(now_ms));
 }
 
 int OpenQuattIncidentManager::update_boot_resume(uint8_t hp_index, oq_boot_resume::Safety safety, bool inputs_ready,

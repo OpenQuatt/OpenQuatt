@@ -23,17 +23,17 @@ esphome:
           oq_boot_resume_runtime::ota_hold_reader = [](uint8_t hp, uint32_t now) {
             return id(oq_ota_handoff).cycle_hold(hp, now);
           };
-          esphome::openquatt_incident_manager::set_ota_resume_guard_reader([]() {
+          esphome::openquatt_incident_manager::set_ota_resume_guard_reader([](bool veto_only) {
             const uint32_t now = millis();
             uint8_t mask = 0U;
-            if (id(oq_incident_manager).ota_resume_candidate(1U, now)) {
+            if (id(oq_incident_manager).ota_resume_candidate(1U, now, veto_only)) {
               const auto safety = oq_boot_resume_runtime::capture(true);
-              if (!safety.abort && safety.ready) mask |= 1U;
+              if (!safety.abort && (veto_only || safety.ready)) mask |= 1U;
             }
             #if OQ_TOPOLOGY_DUO
-            if (id(oq_incident_manager).ota_resume_candidate(2U, now)) {
+            if (id(oq_incident_manager).ota_resume_candidate(2U, now, veto_only)) {
               const auto safety = oq_boot_resume_runtime::capture(false);
-              if (!safety.abort && safety.ready) mask |= 2U;
+              if (!safety.abort && (veto_only || safety.ready)) mask |= 2U;
             }
             #endif
             return mask;

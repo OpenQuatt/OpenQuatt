@@ -206,7 +206,7 @@ bool persist_target_handoff(const ResumeState& state, uint32_t boot_partition_ad
   record.hp1_credit_ms = state.credit_ms[0];
   record.hp2_credit_ms = state.credit_ms[1];
   std::memcpy(record.image_hash, image_hash, sizeof(record.image_hash));
-  const auto power = !state.completed_ota && power_house_reader ? power_house_reader() : state.power_house;
+  const auto power = power_house_reader ? power_house_reader() : state.power_house;
   if (restart_handoff::valid_power_house_resume(power)) record.power_house = power;
   restart_handoff::finalize_record(&record);
   NvsStorage storage;
@@ -287,7 +287,9 @@ bool boot_resume_image_confirmed() {
 
 void set_ota_resume_guard_reader(OtaResumeGuardReader reader) { ota_guard_reader = reader; }
 
-uint8_t current_running_resume_mask() { return ota_guard_reader == nullptr ? 0U : ota_guard_reader() & 3U; }
+uint8_t current_running_resume_mask(bool veto_only) {
+  return ota_guard_reader == nullptr ? 0U : ota_guard_reader(veto_only) & 3U;
+}
 
 void set_power_house_resume_reader(PowerHouseResumeReader reader) { power_house_reader = reader; }
 
@@ -334,11 +336,14 @@ void OpenQuattOtaHandoff::setup() {
 #endif
 }
 
-void OpenQuattOtaHandoff::loop() {
-  if (!ota_resume_.active()) return;
-  // Background uploads continue to run the controller. Lost evidence cannot be reacquired.
-  const uint32_t now = millis();
-  cycle_hold(1U, now);
+void OpenQuattOtaHandoff::loop() { recheck_(false); }
+
+void OpenQuattOtaHandoff::recheck_(bool veto_only) {
+  if (!ota_resume_.monitoring()) return;
+  // With polling blocked, recheck previously earned credit at its observation time.
+  // An intervening start still invalidates the restart guard.
+  const uint32_t now = veto_only ? ota_resume_.started_ms() : millis();
+  ota_resume_.state.hp_mask &= current_running_resume_mask(veto_only);
   for (uint8_t hp = 1U; hp <= 2U; ++hp)
     if (ota_resume_.state.credit_ms[hp - 1] && !full_credit_confirmed_(hp, now))
       ota_resume_.state.credit_ms[hp - 1] = 0;
@@ -372,7 +377,6 @@ void OpenQuattOtaHandoff::handle_ota_(ota::OTAState state, ota::OTAComponent* co
     }
     const uint32_t now = millis();
     if (!ota_resume_.begin(transaction, now, current_running_resume_mask())) return;
-    if (power_house_reader) ota_resume_.state.power_house = power_house_reader();
     for (uint8_t hp = 1U; hp <= 2U; ++hp)
       if (full_credit_confirmed_(hp, now)) ota_resume_.state.credit_ms[hp - 1] = configured_minimum_off_ms;
     return;
@@ -387,22 +391,29 @@ void OpenQuattOtaHandoff::handle_ota_(ota::OTAState state, ota::OTAComponent* co
   }
   if (state != ota::OTA_COMPLETED) return;
   if (!storage_ready) {
+    ota_resume_.cancel();
     select_running_after_storage_failure();
     return;
   }
   if (!ota_resume_.active()) return;
-  if (!ota_resume_.owns(transaction)) return ota_resume_.reject_transfer();
-  // Only a background upload can continue monitoring while transferring.
-  if (component && component == background_ota_) loop();
-  const uint8_t mask = ota_resume_.complete(transaction, millis());
-  auto& snapshot = ota_resume_.state;
-  snapshot.completed_ota = true;
-  const bool saved = arm_restart_handoff(snapshot);
-  ESP_LOGI(TAG, "Controlled OTA completed: running mask=%u (%s)", mask, saved ? "saved" : "conservative fallback");
-  // Keep the write hold through the short success-to-reboot interval.
-  snapshot = {};
-  snapshot.hp_mask = mask;
+  ota_resume_.complete(transaction);
+  recheck_(component && component != background_ota_);
 }
 #endif
+
+void OpenQuattOtaHandoff::on_safe_shutdown() {
+#ifdef USE_OTA_STATE_LISTENER
+  if (!ota_resume_.completed()) return;
+  // HTTP/native downloads block polling. Stale data cannot prove continued operation,
+  // but a known stop still vetoes the snapshot. The new image must acquire fresh evidence.
+  recheck_(!ota_resume_.owns(reinterpret_cast<uintptr_t>(background_ota_)));
+  auto snapshot = ota_resume_.state;
+  ota_resume_.reset();
+  snapshot.completed_ota = true;
+  const bool saved = arm_restart_handoff(snapshot);
+  ESP_LOGI(TAG, "Controlled OTA completed: running mask=%u (%s)", snapshot.hp_mask,
+           saved ? "saved" : "conservative fallback");
+#endif
+}
 
 }  // namespace esphome::openquatt_incident_manager
