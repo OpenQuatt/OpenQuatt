@@ -114,7 +114,7 @@ of setpointbron bepaalt het einddoel; dit is niet specifiek voor Tado. Er komt g
 extra internettoegang bij. De schakelaar staat standaard uit en is ook bedienbaar
 via Home Assistant en de API.
 
-Open **Instellingen → Verwarmen → Geleidelijk opwarmen** en zet de functie aan
+Open **Instellingen → Verwarmen → Geleidelijk opwarmen** en zet de functie aan.
 Bij een startgrens van 0,5–5,0 °C zet je de functie aan vóór je de thermostaat
 hoger zet. Na een nieuwe verhoging start de functie als het gewenste doel meer
 dan de startgrens boven de gemeten kamertemperatuur ligt. De grootte van de
@@ -123,6 +123,8 @@ of opnieuw verbinden start geen sessie voor een eerdere verhoging. Bij 0,0 °C
 begint de functie geleidelijk bij normale warmtevraag, ook bij een herstart na
 Langer doorverwarmen. De normale starttoestemming blijft vereist; niet iedere
 positieve vermogensvraag is een gekwalificeerde start- of herstelvraag.
+Bij uitsluitend ketelbedrijf is de nieuwe automatische regeling met startgrens
+0,0 °C niet actief; de bestaande positieve startgrenzen blijven beschikbaar.
 
 | Instelling | Standaard | Betekenis |
 |---|---|---|
@@ -145,7 +147,12 @@ sessie actief blijft, telt de totale sessieduur door en begint na vrijgave een
 volledige staptijd. Een sessie na Langer doorverwarmen kan eindigen als de
 herstartcontext wegvalt. Na de ingestelde limiet
 van 1–24 uur neemt de normale regeling over. Bij 0,0 °C kan een nieuwe sessie
-starten bij een nieuwe normale warmtevraag. Bij 0,5–5,0 °C is daarvoor een
+starten bij opnieuw gekwalificeerde normale warmtevraag. Na een tijdslimiet
+kan een gewijzigd thermostaatdoel herkwalificatie mogelijk maken. Bij een
+ongewijzigd doel en een sessie na Langer doorverwarmen is alleen een wisseling
+van de herstartcontext niet genoeg: de warmtevraag moet wegvallen en de kamer
+moet buiten de koude startgrens zijn. Een verwarmingsverbod alleen telt niet
+als weggevallen warmtevraag. Bij 0,5–5,0 °C is daarvoor een
 nieuwe setpointverhoging met voldoende kamerverschil nodig.
 
 **Boost vraagt extra vermogen boven op de normale vraag inclusief het minimumvermogen.**

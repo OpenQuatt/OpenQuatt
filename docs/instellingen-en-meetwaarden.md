@@ -312,7 +312,8 @@ Zie [Geleidelijk opwarmen](web-app/instellingen.md#geleidelijk-opwarmen-na-nacht
 voor de werking, standaardwaarden en beperkingen. De maximale boost is
 0,5 °C, verder begrensd door het verschil tussen tussendoel en thermostaatdoel;
 de duur is instelbaar van 1 tot 24 uur (standaard 8 uur). De
-stooklijn gebruikt deze functie niet.
+stooklijn gebruikt deze functie niet. Bij uitsluitend ketelbedrijf is de
+nieuwe automatische regeling met startgrens 0,0 °C niet actief.
 
 ### Voor comfort en strategie
 

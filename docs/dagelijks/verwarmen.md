@@ -132,7 +132,8 @@ de oorspronkelijke sessieduur door. Een sessie na Langer doorverwarmen kan
 eindigen als de herstartcontext wegvalt. Na de ingestelde limiet (1–24 uur, standaard 8 uur) neemt
 de normale regeling over. Opwarmen kan langer duren; een
 energiebesparing is niet gegarandeerd.
-De stooklijn gebruikt deze functie niet.
+De stooklijn gebruikt deze functie niet. Bij uitsluitend ketelbedrijf is de
+nieuwe automatische regeling met startgrens 0,0 °C niet actief.
 
 Zie [Geleidelijk opwarmen instellen](../web-app/instellingen.md#geleidelijk-opwarmen-na-nachtverlaging)
 voor de bediening, instellingen en voorbeelden.

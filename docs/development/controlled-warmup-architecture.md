@@ -254,8 +254,11 @@ sessie geldt direct vanaf de oorspronkelijke starttijd; korter zetten kan dus
 de sessie bij de eerstvolgende lifecycle-tick beëindigen. Na time-out blijft
 dezelfde ongewijzigde koude vraag vergrendeld voor warmup; een nieuw setpoint of
 het verlaten van de normale koude startgrens maakt herkwalificatie mogelijk.
-Na een sessie met Langer doorverwarmen moet bovendien de gekwalificeerde
-warmtevraag wegvallen; alleen een contextwisseling heft de vergrendeling niet op.
+Een gewijzigd thermostaatdoel (meer dan 0,01 °C verschil) kan de vergrendeling
+ook na Langer doorverwarmen opheffen. Bij een ongewijzigd doel moet na zo'n
+sessie de gekwalificeerde warmtevraag wegvallen én de kamer buiten de normale
+koude startgrens zijn; alleen een contextwisseling is onvoldoende. Een
+CH-blokkade geldt daarbij niet als het wegvallen van de warmtevraag.
 De owner en de read-only startvoorbereiding gebruiken hetzelfde vrijgavecriterium;
 de consumer wijzigt de sessiestatus niet.
 De duurinstelling zelf wordt niet apart opgeslagen in een nieuw NVS-veld.
