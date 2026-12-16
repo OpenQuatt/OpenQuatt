@@ -330,7 +330,36 @@ static void test_extension_timeout_context_transition() {
   assert(runtime.active());
 }
 
+// Cold-review regressions: run each independently so a failure does not hide another.
+static void test_timeout_cumulative_setpoint() {
+  const warm::Settings short_session{0.0f, 0.1f, 300000U, 1U};
+  for (bool extension : {false, true}) {
+    oq_warmup_runtime::Runtime runtime;
+    warm::Input in{1000U, true, true, true, 1, 1, 18.0f, 20.0f, 0.2f, true, extension};
+    runtime.update(in, short_session);
+    in.now_ms += 3600000U;
+    runtime.update(in, short_session);
+    assert(runtime.status() == warm::Status::TIME_LIMIT);
+    for (float goal : {20.004f, 20.008f}) {
+      in.requested_c = goal;
+      ++in.now_ms;
+      assert(!runtime.control_target(goal, 0.0f, true, in.room_c, 0.1f, true, extension, 0.2f).limited);
+      runtime.update(in, short_session);
+      assert(!runtime.active());
+      runtime.invalidate(warm::Status::MODE_CHANGED);
+      runtime.update(in, short_session);
+      assert(!runtime.active());
+    }
+    in.requested_c = 20.012f;
+    ++in.now_ms;
+    assert(runtime.control_target(in.requested_c, 0.0f, true, in.room_c, 0.1f, true, extension, 0.2f).limited);
+    runtime.update(in, short_session);
+    assert(runtime.active());
+  }
+}
+
 int main() {
+  test_timeout_cumulative_setpoint();
   test_extension_timeout_context_transition();
   test_timeout_consumer_owner_agreement();
   test_zero_trigger_blocked_step_timer();

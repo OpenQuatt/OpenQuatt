@@ -104,6 +104,18 @@ class Runtime {
     }
   }
 
+  bool warmup_compressor_active() const {
+    const auto confirmed = [](uint8_t hp, int applied) {
+      const auto outputs = id(oq_incident_manager).get_outputs(hp);
+      return applied > 0 && outputs.running_confirmed && !outputs.stop_confirmed && !outputs.must_stop;
+    };
+    return confirmed(1, id(hp1_last_applied_level))
+#if OQ_TOPOLOGY_DUO
+           || confirmed(2, id(hp2_last_applied_level))
+#endif
+        ;
+  }
+
   oq_power_house_tick_core::NormalStartInput normal_start_input(uint32_t now_ms, bool ot_room_temperature_fresh,
                                                                 bool ot_room_setpoint_fresh,
                                                                 bool heat_request_active) const {
@@ -135,12 +147,15 @@ class Runtime {
         id(oq_warmup_settings_ready),
         extension_heat_demand,
     };
-    const bool compressor_active = id(hp1_last_applied_level) > 0 ||
+    const bool applied_active = id(hp1_last_applied_level) > 0 ||
 #if OQ_TOPOLOGY_DUO
-                                   id(hp2_last_applied_level) > 0;
+                                id(hp2_last_applied_level) > 0;
 #else
-                                   false;
+                                false;
 #endif
+    const bool compressor_active = gate.warmup_enabled && id(oq_warmup_trigger_c).state == 0.0f
+                                       ? this->warmup_compressor_active()
+                                       : applied_active;
     const float room_c = id(room_temp_selected).state;
     const float setpoint_c = id(room_setpoint_selected).state;
     const bool setpoint_fresh = oq_heat_intent_runtime::room_setpoint_fresh(ot_room_setpoint_fresh);
@@ -262,6 +277,7 @@ class Runtime {
     }
     this->restore_boot_demand_(demand_input, demand_tuning, config);
     // Temporary targets must not build comfort memory for the final target.
+    if (!warming || !this->was_warming_) this->warmup_normal_demand_state_ = this->demand_state_;
     if (warming || this->was_warming_) this->demand_state_.comfort_memory_c = 0.0f;
     this->was_warming_ = warming;
     const auto previous_demand_state = this->demand_state_;
@@ -316,12 +332,15 @@ class Runtime {
     const bool intent_room_fresh =
         std::isfinite(intent_room_c) && oq_input_source::room_setpoint_usable(intent_setpoint_c) &&
         oq_heat_intent_runtime::room_temperature_fresh(config.ot_room_temperature_fresh) && intent_setpoint_fresh;
+    const bool intent_compressor_active =
+        warming && id(oq_warmup_trigger_c).state == 0.0f ? this->warmup_compressor_active() : applied_total > 0;
     const auto intent_result = oq_power_house_tick_core::evaluate_final(
         {now_ms, true, id(heating_enable_valid).has_state() && id(heating_enable_valid).state,
          id(heating_enable_selected).has_state() && id(heating_enable_selected).state, intent_room_fresh,
-         intent_setpoint_fresh, applied_total > 0, oq_heat_intent_runtime::setpoint_source_code(), intent_room_c,
+         intent_setpoint_fresh, intent_compressor_active, oq_heat_intent_runtime::setpoint_source_code(), intent_room_c,
          intent_setpoint_c, room_resume_delta_c, 10000UL, intent_setpoint_c},
-        effective_target_c, warming, id(oq_warmup_trigger_c).state, applied_total, this->intent_state_);
+        effective_target_c, warming, id(oq_warmup_trigger_c).state, intent_compressor_active ? 1 : 0,
+        this->intent_state_);
     const auto& intent = intent_result.decision;
     this->intent_state_ = intent.next;
     // An interrupted recovery re-enters through the normal confirmed path.
@@ -669,6 +688,14 @@ class Runtime {
     id(oq_demand_raw) = id(oq_demand_filtered) = id(oq_heating_demand_filtered) = 0;
     id(oq_demand_filtered_prev) = 0;
     if (warming) warmup_power.before_caps_w = requested_w;
+    float ordinary_start_w = NAN;
+    if (intent_result.zero_trigger_pending && !start_preparation.normal.extension_eligible && intent.fast_start &&
+        demand.valid && !demand.external && dispatch_input.performance_valid && water_guard_clear &&
+        room_inputs_valid && heating_allowed && !run_ext_decision.force_comfort_stop && !protection_hold &&
+        !hp1_defrost_active && !hp2_defrost_active && !hp1_valve_defrost && !hp2_valve_defrost && !hp1_oil_return &&
+        !hp2_oil_return && !any_resume_pending) {
+      ordinary_start_w = this->ordinary_warmup_start_request(demand_input, demand_tuning, minimum_viable_w);
+    }
     const float request_limit_w = oq_supervisory_power_runtime::runtime().request_limit_w(demand_input.rated_w);
     requested_w = oq_supervisory_power::limit_request_w(requested_w, request_limit_w);
     const bool request_active = std::isfinite(requested_w) && requested_w > 0.0f;
@@ -678,10 +705,8 @@ class Runtime {
     // The artificial HP cap must not become a new low-load start veto. Keep
     // the same pre-warmup request for that existing gate, after the same
     // supervisory ceiling. Never publish a positive override without demand.
-    this->warmup_low_load_request_w_ =
-        extension_minimum_active && request_active
-            ? oq_supervisory_power::limit_request_w(effective_requested_w, request_limit_w)
-            : NAN;
+    this->publish_warmup_low_load_request(request_active, extension_minimum_active, effective_requested_w,
+                                          ordinary_start_w, request_limit_w);
     dispatch_input.requested_w = requested_w;
     // Recovery and run-extension floors formerly rounded upward. Preserve
     // their strict lower defrost boundary without rounding the watt request.
@@ -922,6 +947,7 @@ class Runtime {
     this->last_optimizer_reason_.clear();
     this->intent_state_ = {};
     this->demand_state_ = {};
+    this->warmup_normal_demand_state_ = {};
     this->was_warming_ = false;
     this->fast_floor_w_ = 0.0f;
     this->warmup_request_w_ = NAN;
@@ -979,9 +1005,27 @@ class Runtime {
   float defrost_recovery_extra_w() const { return this->defrost_recovery_extra_w_; }
   float run_extension_floor_w() const { return this->run_ext_floor_w_; }
   float run_extension_effective_w() const { return this->run_ext_effective_w_; }
+  float ordinary_warmup_start_request(oq_power_house::DemandInput input, const oq_power_house::DemandTuning& tuning,
+                                      float minimum_w) {
+    input.setpoint_c = id(room_setpoint_selected).state;
+    const auto normal = oq_power_house::decide_demand(input, tuning, this->warmup_normal_demand_state_);
+    this->warmup_normal_demand_state_ = normal.next;
+    if (!normal.valid || normal.external) return NAN;
+    if (std::isfinite(minimum_w) && input.water_limit_factor >= 0.999f) return std::max(normal.requested_w, minimum_w);
+    return normal.requested_w;
+  }
+  void publish_warmup_low_load_request(bool request_active, bool extension_minimum_active, float effective_requested_w,
+                                       float ordinary_start_w, float request_limit_w) {
+    this->warmup_low_load_extension_ = extension_minimum_active;
+    this->warmup_low_load_request_w_ =
+        request_active ? oq_supervisory_power::limit_request_w(
+                             extension_minimum_active ? effective_requested_w : ordinary_start_w, request_limit_w)
+                       : NAN;
+  }
   void clear_warmup_low_load_request() { this->warmup_low_load_request_w_ = NAN; }
   float low_load_request_w(float hp_request_w) const {
-    if (!id(oq_warmup_enabled).state || id(oq_warmup_trigger_c).state != 0.0f || !id(ph_run_extension_enabled).state)
+    if (!id(oq_warmup_enabled).state || id(oq_warmup_trigger_c).state != 0.0f ||
+        (this->warmup_low_load_extension_ && !id(ph_run_extension_enabled).state))
       return hp_request_w;
     return std::isfinite(hp_request_w) && hp_request_w > 0.0f && std::isfinite(this->warmup_low_load_request_w_)
                ? this->warmup_low_load_request_w_
@@ -1224,6 +1268,7 @@ class Runtime {
   bool was_warming_ = false;
   oq_heat_intent::State intent_state_;
   oq_power_house::DemandState demand_state_;
+  oq_power_house::DemandState warmup_normal_demand_state_;
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
   oq_power_house::DemandEvaluationFrame demand_frame_;
   std::atomic<TaskHandle_t> frame_owner_{nullptr};
@@ -1233,6 +1278,7 @@ class Runtime {
   float fast_floor_w_{0.0f};
   float warmup_request_w_ = NAN;           // HP slew only; never house history or restart state.
   float warmup_low_load_request_w_ = NAN;  // Original capped demand for the low-load gate only.
+  bool warmup_low_load_extension_ = false;
   std::string last_optimizer_reason_;
   oq_power_house_run_extension::State run_extension_state_;
   bool warmup_extension_restart_ = false;

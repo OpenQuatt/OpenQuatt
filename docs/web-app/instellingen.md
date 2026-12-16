@@ -148,7 +148,9 @@ volledige staptijd. Een sessie na Langer doorverwarmen kan eindigen als de
 herstartcontext wegvalt. Na de ingestelde limiet
 van 1–24 uur neemt de normale regeling over. Bij 0,0 °C kan een nieuwe sessie
 starten bij opnieuw gekwalificeerde normale warmtevraag. Na een tijdslimiet
-kan een gewijzigd thermostaatdoel herkwalificatie mogelijk maken. Bij een
+kan een gewijzigd thermostaatdoel (meer dan 0,01 °C ten opzichte van het doel
+bij de tijdslimiet, ook via kleine opeenvolgende wijzigingen) herkwalificatie
+mogelijk maken. Bij een
 ongewijzigd doel en een sessie na Langer doorverwarmen is alleen een wisseling
 van de herstartcontext niet genoeg: de warmtevraag moet wegvallen en de kamer
 moet buiten de koude startgrens zijn. Een verwarmingsverbod alleen telt niet

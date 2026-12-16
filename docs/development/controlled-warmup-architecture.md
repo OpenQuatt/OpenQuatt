@@ -254,7 +254,8 @@ sessie geldt direct vanaf de oorspronkelijke starttijd; korter zetten kan dus
 de sessie bij de eerstvolgende lifecycle-tick beëindigen. Na time-out blijft
 dezelfde ongewijzigde koude vraag vergrendeld voor warmup; een nieuw setpoint of
 het verlaten van de normale koude startgrens maakt herkwalificatie mogelijk.
-Een gewijzigd thermostaatdoel (meer dan 0,01 °C verschil) kan de vergrendeling
+Een gewijzigd thermostaatdoel (meer dan 0,01 °C verschil met het doel bij de
+time-out, ook in kleine cumulatieve stappen) kan de vergrendeling
 ook na Langer doorverwarmen opheffen. Bij een ongewijzigd doel moet na zo'n
 sessie de gekwalificeerde warmtevraag wegvallen én de kamer buiten de normale
 koude startgrens zijn; alleen een contextwisseling is onvoldoende. Een
@@ -268,6 +269,10 @@ na `WAIT_WARM_RESTART`. Die observatie geeft geen zelfstandig startrecht. Bij ee
 toegestane herstart kan de dispatchvraag worden begrensd op het laagst haalbare
 vermogen, zonder de oorspronkelijke vraag voor de low-load-startcontrole te
 wijzigen. De normale dispatcher behoudt zijn kandidaatvoorkeuren en toleranties.
+Ook bij een gewone nulgrensstart gebruikt de low-load-controle een afzonderlijke
+normale vermogensvraag met dezelfde vermogenslimiet en zonder opwarmtussendoel.
+Deze referentievraag heeft een eigen vluchtige vraaghistorie en stuurt de
+compressoren niet rechtstreeks aan.
 Bij uitsluitend ketelbedrijf is de nieuwe automatische nulgrensregeling niet actief;
 de bestaande positieve startgrenzen en hybride ondersteuning blijven ongewijzigd.
 De low-load-override geldt alleen in de toepasselijke modus en wordt bij

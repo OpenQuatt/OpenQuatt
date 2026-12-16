@@ -156,7 +156,7 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
     state.initialized = true;
     state.room_source = in.room_source;
     state.setpoint_source = in.setpoint_source;
-    state.last_requested_c = in.requested_c;
+    if (!state.timeout_lockout) state.last_requested_c = in.requested_c;
     if (may_start_zero) {
       state.active = true;
       state.status = Status::WARMING;
@@ -171,7 +171,7 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
 
   const float previous_requested_c = state.last_requested_c;
   const float change_c = in.requested_c - previous_requested_c;
-  state.last_requested_c = in.requested_c;
+  if (!state.timeout_lockout) state.last_requested_c = in.requested_c;
   const bool comfortable = in.room_c >= in.requested_c;
   if (state.active && extension) state.extension_session = true;
   if (state.active && change_c < -0.0001f) {
