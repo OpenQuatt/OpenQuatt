@@ -1073,6 +1073,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     watch_shadow_number_(id(oq_warmup_trigger_c));
     watch_shadow_number_(id(oq_warmup_step_c));
     watch_shadow_number_(id(oq_warmup_step_minutes));
+    watch_shadow_number_(id(oq_warmup_max_hours));
     watch_shadow_source_(id(room_temp_source));
     watch_shadow_source_(id(room_setpoint_source));
     watch_shadow_source_(id(outside_temp_source));
@@ -1452,7 +1453,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
       gate = Reason::EXTERNAL_OVERRIDE;
     else if (oq_warmup_runtime::runtime()
                  .control_target(id(room_setpoint_selected).state, id(oq_warmup_trigger_c).state,
-                                 id(oq_warmup_enabled).state, id(room_temp_selected).state)
+                                 id(oq_warmup_enabled).state, id(room_temp_selected).state, id(oq_warmup_step_c).state)
                  .limited)
       gate = Reason::WARMUP_ACTIVE;
     else if (state.measurement_context_changed || !state.tick.context_valid)

@@ -107,21 +107,31 @@ Twijfel je? Begin dan met de strategie die het meest logisch voelt, en wissel ni
 
 ## Geleidelijk opwarmen na nachtverlaging
 
-Bij `Power House` kun je na nachtverlaging of langere afwezigheid geleidelijk
-opwarmen. De functie staat standaard uit. Je thermostaat blijft de gewenste
+Bij `Power House` kun je na een thermostaatverhoging of bij normale warmtevraag
+geleidelijk opwarmen, afhankelijk van de startgrens. De functie staat standaard uit. Je thermostaat blijft de gewenste
 eindtemperatuur bepalen; dit werkt ook met andere thermostaten dan Tado.
 
-Zet de functie aan vóór je de thermostaat hoger zet. Bij een nieuw doel van
+Bij een startgrens van 0,5–5,0 °C zet je de functie aan vóór je de thermostaat hoger zet. Bij een nieuw doel van
 20,5 °C en een gemeten kamer van 18 °C is het verschil 2,5 °C: groter dan de
 standaardstartgrens van 1,5 °C. Het eerste vaste tussendoel wordt 18,1 °C.
 Na bereiken volgt direct een nieuwe stap. Wordt het tussendoel na 45 minuten
 niet gehaald, dan groeit een aparte boost; het tussendoel blijft staan.
 Na iedere behaalde stap wordt de boost nul. Het regeldoel blijft begrensd op
-de thermostaattemperatuur.
+de thermostaattemperatuur. De boost groeit alleen zolang er ruimte tot dat
+doel is. Geeft een hoger setpoint weer ruimte na begrenzing, dan begint een
+nieuwe staptijd voordat de boost verder groeit.
 
-Alleen inschakelen start geen sessie voor een eerdere thermostaatverhoging.
-Bij bereiken van het echte thermostaatdoel of na 8 uur neemt de normale regeling
-over. Opwarmen kan langer duren; een energiebesparing is niet gegarandeerd.
+Bij startgrens **0,5–5,0 °C** start alleen een nieuwe thermostaatverhoging de
+sessie. Bij **0,0 °C** warmt de functie geleidelijk op zodra de normale regeling
+een gekwalificeerde warmtevraag heeft, ook bij een herstart na Langer doorverwarmen. De normale
+starttoestemming en beveiligingen blijven gelden. Bij zo'n herstart kan de sessie
+op of boven het einddoel actief blijven zonder boost; anders eindigt de sessie
+bij bereikt comfort. Bij 0,0 °C groeit de boost niet tijdens een CH-blokkade.
+Als de sessie actief blijft, begint na vrijgave een nieuwe staptijd en telt
+de oorspronkelijke sessieduur door. Een sessie na Langer doorverwarmen kan
+eindigen als de herstartcontext wegvalt. Na de ingestelde limiet (1–24 uur, standaard 8 uur) neemt
+de normale regeling over. Opwarmen kan langer duren; een
+energiebesparing is niet gegarandeerd.
 De stooklijn gebruikt deze functie niet.
 
 Zie [Geleidelijk opwarmen instellen](../web-app/instellingen.md#geleidelijk-opwarmen-na-nachtverlaging)

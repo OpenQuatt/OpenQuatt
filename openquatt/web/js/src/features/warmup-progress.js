@@ -23,10 +23,12 @@ export function getWarmupProgressText() {
   };
   const status = integer("warmupStatus");
   const seconds = integer("warmupElapsed");
+  const configuredHours = integer("warmupMaxHours");
+  const maxHours = Number.isInteger(configuredHours) && configuredHours >= 1 && configuredHours <= 24 ? configuredHours : 8;
   if (!Number.isInteger(status) || status < 1 || status > 9 ||
-      !Number.isInteger(seconds) || seconds < 0 || seconds > 28800) return "";
+      !Number.isInteger(seconds) || seconds < 0 || seconds > 86400) return "";
   const duration = formatWarmupDuration(seconds);
-  if (status === 2) return t("warmup.elapsed", { duration });
+  if (status === 2) return t("warmup.elapsed", { duration, hours: maxHours });
   if (status === 3) return t("warmup.completed", { duration });
   if (status === 5) return t("warmup.timeLimit", { duration });
   return t("warmup.cancelled", { duration });

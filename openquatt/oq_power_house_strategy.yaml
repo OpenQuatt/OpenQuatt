@@ -89,6 +89,9 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
     entity_category: config
+    on_turn_off:
+      - lambda: |-
+          oq_power_house_runtime::runtime().clear_warmup_low_load_request();
 
 select:
   - platform: template

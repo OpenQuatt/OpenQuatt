@@ -108,32 +108,45 @@ Hier kies en verfijn je de verwarmingsstrategie:
 
 #### Geleidelijk opwarmen na nachtverlaging
 
-Met **Geleidelijk opwarmen** kan OpenQuatt na nachtverlaging of langere afwezigheid
-in kleine stappen naar de gewenste kamertemperatuur werken. De gekozen thermostaat
+Met **Geleidelijk opwarmen** kan OpenQuatt na een thermostaatverhoging of bij
+normale warmtevraag in kleine stappen naar de gewenste kamertemperatuur werken. De gekozen thermostaat
 of setpointbron bepaalt het einddoel; dit is niet specifiek voor Tado. Er komt geen
 extra internettoegang bij. De schakelaar staat standaard uit en is ook bedienbaar
 via Home Assistant en de API.
 
 Open **Instellingen → Verwarmen → Geleidelijk opwarmen** en zet de functie aan
-vóór je de thermostaat hoger zet. Na een nieuwe verhoging start de functie als
-het gewenste doel meer dan de startgrens boven de gemeten kamertemperatuur ligt.
-De grootte van de thermostaatverhoging zelf is niet de startgrens. Alleen
-inschakelen, herstarten of opnieuw verbinden start geen sessie voor een eerdere
-verhoging. Dit voorkomt ook direct opnieuw starten na een onderbreking of timeout.
+Bij een startgrens van 0,5–5,0 °C zet je de functie aan vóór je de thermostaat
+hoger zet. Na een nieuwe verhoging start de functie als het gewenste doel meer
+dan de startgrens boven de gemeten kamertemperatuur ligt. De grootte van de
+thermostaatverhoging zelf is niet de startgrens. Alleen inschakelen, herstarten
+of opnieuw verbinden start geen sessie voor een eerdere verhoging. Bij 0,0 °C
+begint de functie geleidelijk bij normale warmtevraag, ook bij een herstart na
+Langer doorverwarmen. De normale starttoestemming blijft vereist; niet iedere
+positieve vermogensvraag is een gekwalificeerde start- of herstelvraag.
 
 | Instelling | Standaard | Betekenis |
 |---|---|---|
-| Start bij kamerverschil groter dan | 1,5 °C | Kamer 18,0 °C, nieuw doel 20,5 °C: verschil 2,5 °C, dus een start. Kamer 19,0 °C: precies 1,5 °C verschil, dus geen start. |
+| Startgrens | 1,5 °C | Kamer 18,0 °C, nieuw doel 20,5 °C: verschil 2,5 °C, dus een start. Kamer 19,0 °C: precies 1,5 °C verschil, dus geen start. Kies 0,0 °C voor geleidelijk verwarmen bij normale warmtevraag, inclusief herstarts na Langer doorverwarmen. Waarden 0,1–0,4 °C zijn niet toegestaan. |
 | Temperatuurstap | 0,1 °C | Kamer 18,0 °C: vast tussendoel 18,1 °C. Na bereiken volgt direct een nieuwe stap en wordt de boost nul. |
-| Tijd per stap | 45 min | Tussendoel nog niet bereikt? Boost stijgt met 0,1 °C; het tussendoel blijft vast staan. De timer begint opnieuw. |
+| Tijd per stap | 45 min | Tussendoel nog niet bereikt? Boost stijgt met de temperatuurstap, zolang het einddoel ruimte biedt; het tussendoel blijft staan. |
+| Maximale opwarmduur | 8 uur | Kies 1–24 hele uren. Een wijziging tijdens een sessie geldt meteen; de tijd blijft tellen vanaf de start. |
 
 Het **regeldoel** is tussendoel plus boost, begrensd op de thermostaattemperatuur.
 Bij 18,1 °C tussendoel en 0,1 °C boost wordt dit 18,2 °C. Je hoeft alleen 18,1 °C
 te bereiken om de stap af te ronden: bij bereiken wordt de boost nul en het
 volgende tussendoel de dan gemeten kamertemperatuur plus de ingestelde stap.
-Bij afkoelen blijft het tussendoel staan. De boost is maximaal 0,5 °C; na maximaal
-8 uur neemt de normale regeling over. Na een onderbreking is een nieuwe
-thermostaatverhoging nodig om weer te starten.
+Bij afkoelen blijft het tussendoel staan. De boost is maximaal 0,5 °C en nooit
+groter dan het verschil tussen het tussendoel en de gewenste temperatuur.
+Bij een begrensde boost wacht OpenQuatt na een verhoging die weer ruimte geeft
+een volledige staptijd voordat de boost verder groeit. Zo kan er geen verborgen
+boost vrijkomen; een al passende boost blijft behouden. Bij 0,0 °C bouwt een
+lopende sessie geen boost op als de verwarmingsvrijgave ontbreekt. Zolang de
+sessie actief blijft, telt de totale sessieduur door en begint na vrijgave een
+volledige staptijd. Een sessie na Langer doorverwarmen kan eindigen als de
+herstartcontext wegvalt. Na de ingestelde limiet
+van 1–24 uur neemt de normale regeling over. Bij 0,0 °C kan een nieuwe sessie
+starten bij een nieuwe normale warmtevraag. Bij 0,5–5,0 °C is daarvoor een
+nieuwe setpointverhoging met voldoende kamerverschil nodig.
 
 **Boost vraagt extra vermogen boven op de normale vraag inclusief het minimumvermogen.**
 Voorbeeld: zonder boost zou de regeling 1.071 W vragen, maar de warmtepomp kan
@@ -148,19 +161,23 @@ boost, warmtevraag in W, aangevraagde stand en gemeten frequentie.
 
 Voor een testmelding volstaat normaal één **Systeemrecorder-opname** van vóór
 een boostverhoging tot na het bereiken van de volgende stap. De opname bevat
-ook de opwarminstellingen, tussendoel, boost, status, looptijd en extra
+ook de opwarminstellingen (inclusief maximale duur), tussendoel, boost, status, looptijd en extra
 vermogensvraag. Losse HA-grafieken of overgeschreven instellingen zijn dan
 meestal niet nodig. Vermeld wel het tijdstip als iets anders loopt dan verwacht.
 
 
-De functie stopt zodra de gemeten kamertemperatuur het echte thermostaatdoel
-bereikt, ook als de kamer eerder al binnen de comfortband ligt. Tijdens het
+De functie stopt normaal zodra de gemeten kamertemperatuur het echte thermostaatdoel
+bereikt, ook als de kamer eerder al binnen de comfortband ligt. Bij 0,0 °C kan
+een sessie na een herstart door Langer doorverwarmen op of boven het thermostaatdoel
+actief blijven zonder boost, zolang de bestaande herstartcontext geldig is.
+Onder het einddoel volgt een nieuw tussendoel. Tijdens het
 opwarmen zie je de status, **Kamertemperatuur** en **Gewenste temperatuur**.
 Onder **Opwarmdetails** staan **Volgende stap**, een eventuele **Boost actief**,
 de berekende regeltemperatuur (**OpenQuatt regelt op**) en de looptijd met uitleg.
 De boost verschijnt alleen bij een positieve waarde.
 Zonder actieve sessie toont het blok dat het klaarstaat voor een nieuwe
-thermostaatverhoging; de volgende stap en boost zijn dan verborgen. Bij uitschakelen
+thermostaatverhoging, of bij startgrens 0,0 °C dat het wacht op normale warmtevraag;
+de volgende stap en boost zijn dan verborgen. Bij uitschakelen
 blijven alleen de schakelaar en de korte uitleg over normaal regelen over.
 De meetwaarden blijven ook diagnostische Home Assistant-entiteiten: **Controlled warmup
 intermediate target**, **Controlled warmup boost** en **Controlled warmup effective
@@ -170,20 +187,26 @@ de weergave maakt de sensor zelf niet nauwkeuriger.
 
 Bij **Live regeling** op het overzicht en in het opwarmblok zie je de sessieduur
 uitgeschreven, bijvoorbeeld **Geleidelijk opwarmen is 1 uur en 35 minuten bezig.
-Na uiterlijk 8 uur neemt de normale regeling over.** Dit is de totale
+Na de ingestelde maximale duur (standaard 8 uur) neemt de normale regeling over.** Dit is de totale
 duur sinds de start, inclusief wachttijd; geen voorspelling wanneer het klaar is.
 Bij bereikt comfort staat er bijvoorbeeld **afgerond na 2 uur en 10 minuten**. Bij uitschakelen
-of annuleren staat er **afgebroken**; na acht uur staat er **tijdslimiet bereikt**
+of annuleren staat er **afgebroken**; na de ingestelde limiet staat er **tijdslimiet bereikt**
 en neemt de normale regeling over. De controller levert de duur, dus verversen
 of een andere browser begint de teller niet opnieuw. Het laatste resultaat blijft
 staan tot een nieuwe sessie of controllerherstart. Bij oude firmware of ontbrekende
-statusinformatie toont de app geen geschatte duur.
+statusinformatie toont de app geen geschatte duur. Een latere wijziging van de
+maximale duur verandert een eerdere tijdslimietmelding niet.
 
 Een verlaging van de gewenste temperatuur, uitschakelen, ongeldige bronwaarden of
-een wijziging van bronnen, instellingen of regelmodus beëindigt het opwarmen.
+een wijziging van bronnen, stapinstellingen of regelmodus beëindigt het opwarmen.
+Een wijziging van de maximale duur beëindigt de sessie niet, tenzij de nieuwe
+limiet al is bereikt. Maak vóór terugkeer naar oudere firmware een instellingenback-up.
+Firmware zonder nulgrens of instelbare duur kan het opwarmblok terugzetten,
+inclusief de inschakelstatus; controleer de instellingen na terugkeer.
 Een verdere verhoging tijdens opwarmen past het einddoel aan. Na beëindigen is een
-nieuwe setpointverhoging met voldoende kamerverschil nodig; de normale bron- en
-veiligheidsvoorwaarden blijven gelden.
+nieuwe normale warmtevraag nodig; bij startgrens 0,5–5,0 °C geldt daarnaast
+de gebruikelijke setpointverhoging met voldoende kamerverschil. De normale bron-
+en veiligheidsvoorwaarden blijven gelden.
 Bij CIC moeten kamertemperatuur en setpoint in het nieuwste feedantwoord staan.
 Een oude waarde die nog zichtbaar is, houdt de opwarmsessie niet actief.
 
@@ -192,11 +215,14 @@ Stooklijn, externe vermogensvragen, koelen en handbediening vallen erbuiten.
 Een lager tussendoel vermindert de ruimtegebonden warmtevraag van Power House.
 Warmtetoestemming, wachttijden, waterlimieten en beveiligingen blijven leidend.
 Een tussendoel is geen stopgrens: tijdens opwarmen blijft de minimale warmtevraag
-behouden tot de kamer het echte thermostaatdoel bereikt.
+behouden tot de kamer het echte thermostaatdoel bereikt. Bij 0,0 °C kan een
+toegestane herstart na Langer doorverwarmen rond het laagst haalbare vermogen
+plaatsvinden, binnen de bestaande dispatchkeuzes en begrenzingen.
 Bijvoorbeeld: kamer 20,06 °C, stap 0,1 °C en einddoel 22 °C geven eerst een tussendoel
 van 20,16 °C. De regeling laat de minimale warmtevraag niet al bij 20,11 °C los.
 Bij bereiken van het tussendoel schuift dat verder zonder daarvoor een stop en
-herstart te vragen. De comfortband verandert deze eindgrens niet: de sessie eindigt bij 22,0 °C.
+herstart te vragen. De comfortband verandert deze eindgrens niet: zonder de
+herstartcontext van Langer doorverwarmen eindigt de sessie bij 22,0 °C.
 Ook als de comfortband groter is dan de stap, kan de warmtepomp na de normale
 startbevestiging opwarmen. Een al draaiende warmtepomp hoeft daarvoor niet eerst
 te stoppen. Het minimaal beschikbare warmtepompvermogen blijft de ondergrens;

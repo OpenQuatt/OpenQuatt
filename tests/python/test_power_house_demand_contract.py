@@ -2,17 +2,18 @@ import pathlib, unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 YAML = (ROOT / "openquatt/oq_power_house_strategy.yaml").read_text()
 RUNTIME = (ROOT / "openquatt/includes/control/oq_power_house_runtime.h").read_text()
+DISPATCH_RUNTIME = (ROOT / "openquatt/includes/control/oq_power_house_dispatch_runtime.h").read_text()
 DISPATCH_LOGIC = (ROOT / "openquatt/includes/control/oq_power_house_dispatch_logic.h").read_text()
 RUN_EXTENSION_LOGIC = (ROOT / "openquatt/includes/control/oq_power_house_run_extension_logic.h").read_text()
 class PowerHouseDemandContractTest(unittest.TestCase):
     def test_missing_compressor_feedback_does_not_disable_dispatch_model(self):
-        gate = RUNTIME.split("dispatch_input.performance_valid =", 1)[1].split(";", 1)[0]
+        gate = DISPATCH_RUNTIME.split("result.dispatch_input.performance_valid =", 2)[2].split(";", 1)[0]
         self.assertNotIn("feedback[", gate)
         self.assertIn("!active_model_missing", gate)
         self.assertIn("any_servable_candidate", gate)
 
     def test_infeasible_current_pair_leaves_valid_alternatives_available(self):
-        missing = RUNTIME.split("const bool active_model_missing =", 1)[1].split(";", 1)[0]
+        missing = DISPATCH_RUNTIME.split("const bool active_model_missing =", 1)[1].split(";", 1)[0]
         self.assertNotIn("current_power", missing)
         settling = RUNTIME.split("const bool may_settle =", 1)[1].split(";", 1)[0]
         self.assertIn("current_power.valid()", settling)
@@ -65,8 +66,12 @@ class PowerHouseDemandContractTest(unittest.TestCase):
         self.assertIn("hp2_water_out_temp_last_update_ms", text)
         self.assertIn("config.hp_water_temp_stale_ms", text)
         self.assertIn("select_performance_supply(", DISPATCH_LOGIC)
-        for marker in ("result.stop_inhibited =", "boot_protection_hold(", "min_runtime_window_active("):
-            self.assertIn(marker, text)
+        for marker, source in (
+            ("hp.stop_inhibited =", DISPATCH_RUNTIME),
+            ("boot_protection_hold(", text),
+            ("min_runtime_window_active(", DISPATCH_RUNTIME),
+        ):
+            self.assertIn(marker, source)
         # #608 run extension: base house need stays apart from effective HP target.
         self.assertIn("oq_power_house_run_extension::evaluate(", text)
         self.assertIn("run_ext_input.inputs_valid = demand.valid && room_inputs_valid;", text)
@@ -114,7 +119,9 @@ class PowerHouseDemandContractTest(unittest.TestCase):
         self.assertLess(capture, calculate)
         self.assertLess(calculate, commit)
         self.assertNotIn("this->demand_state_ = hp_demand.next", text)
-        self.assertIn("this->fast_floor_w_ = house_requested_w;", text)
+        warmup_policy = (ROOT / "openquatt/includes/control/oq_power_house_warmup_policy.h").read_text()
+        self.assertIn("output.fast_floor_w = output.house_requested_w;", warmup_policy)
+        self.assertIn("this->fast_floor_w_ = recovery_floor.fast_floor_w;", text)
         self.assertIn("limit_request_w(house_requested_w, request_limit_w)", text)
         self.assertNotIn("house_raw_demand", text)
         self.assertIn("std::isfinite(this->warmup_request_w_) ? NAN : dispatch.deficit_w", text)

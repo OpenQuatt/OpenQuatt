@@ -16,9 +16,12 @@
 #include "oq_boiler_only_runtime.h"
 #include "oq_compressor_frequency_runtime.h"
 #include "oq_heat_intent_runtime.h"
+#include "oq_power_house_tick_core.h"
 #include "oq_boot_resume_runtime.h"
 #include "esphome/components/openquatt_incident_manager/OpenQuattRestartHandoff.h"
 #include "oq_power_house_demand_logic.h"
+#include "oq_power_house_warmup_policy.h"
+#include "oq_power_house_dispatch_runtime.h"
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
 #include <atomic>
 #include "oq_ph_shadow_demand_types.h"
@@ -101,6 +104,79 @@ class Runtime {
     }
   }
 
+  oq_power_house_tick_core::NormalStartInput normal_start_input(uint32_t now_ms, bool ot_room_temperature_fresh,
+                                                                bool ot_room_setpoint_fresh,
+                                                                bool heat_request_active) const {
+    const int control_mode = id(oq_control_mode_code);
+    const int heat_mode = id(oq_heat_mode_code);
+    const bool extension_heat_demand =
+        id(oq_warmup_trigger_c).state == 0.0f && id(ph_run_extension_enabled).state &&
+        this->warmup_extension_restart_ && heat_request_active &&
+        !oq_power_house_run_extension::setpoint_dropped(id(room_setpoint_selected).state,
+                                                        this->run_extension_state_.last_setpoint_c);
+    // Automatic frost circulation may be followed by an already authorized
+    // restart. Do not admit forced CM98 or alter the supervisory start gate.
+    const bool automatic_mode =
+        ((control_mode >= 0 && control_mode <= 3) || (control_mode == 98 && extension_heat_demand)) && heat_mode == 0;
+    const bool no_manual_control = !id(oq_manual_hp_active) && !id(oq_manual_flow_active);
+    const bool no_external_demand = id(external_heat_demand_source).current_option() == "Disabled";
+    const oq_power_house_tick_core::NormalGateInput gate{
+        id(oq_strategy_active_code) == 3,
+        control_mode != 5,
+        heat_mode != 1,
+        !id(oq_heating_external_support_run),
+        this->startup_phase_ == oq_power_house::StartupPhase::READY,
+        id(oq_warmup_enabled).state,
+        id(oq_enabled).state,
+        automatic_mode && id(oq_cm_override).current_option() == "Auto",
+        no_manual_control,
+        no_external_demand,
+        id(oq_warmup_settings_ready),
+        extension_heat_demand,
+    };
+    const bool compressor_active = id(hp1_last_applied_level) > 0 ||
+#if OQ_TOPOLOGY_DUO
+                                   id(hp2_last_applied_level) > 0;
+#else
+                                   false;
+#endif
+    const float room_c = id(room_temp_selected).state;
+    const float setpoint_c = id(room_setpoint_selected).state;
+    const bool setpoint_fresh = oq_heat_intent_runtime::room_setpoint_fresh(ot_room_setpoint_fresh);
+    const bool room_fresh = std::isfinite(room_c) && oq_input_source::room_setpoint_usable(setpoint_c) &&
+                            oq_heat_intent_runtime::room_temperature_fresh(ot_room_temperature_fresh) && setpoint_fresh;
+    return {gate,
+            {now_ms, true, id(heating_enable_valid).has_state() && id(heating_enable_valid).state,
+             id(heating_enable_selected).has_state() && id(heating_enable_selected).state, room_fresh, setpoint_fresh,
+             compressor_active, oq_heat_intent_runtime::setpoint_source_code(), room_c, setpoint_c,
+             std::max(0.0f, id(ph_comfort_band_below_c).state), 10000UL, setpoint_c}};
+  }
+
+  oq_power_house_tick_core::NormalGateResult warmup_demand(uint32_t now_ms, bool ot_room_temperature_fresh,
+                                                           bool ot_room_setpoint_fresh) const {
+    const auto input = this->normal_start_input(now_ms, ot_room_temperature_fresh, ot_room_setpoint_fresh,
+                                                id(oq_strategy_heat_request_active));
+    return oq_power_house_tick_core::evaluate_normal_gate(input.gate, input.intent, this->intent_state_);
+  }
+
+  // Use the current, already released request, not the previously published
+  // request bit. The owner tick may not have started the warmup session yet.
+  // NAN means the existing request is left alone. Never lift a request here.
+  float warmup_extension_minimum_request(uint32_t now_ms, bool ot_room_temperature_fresh, bool ot_room_setpoint_fresh,
+                                         float request_w, float minimum_w, bool restart_running) const {
+    if (!this->warmup_extension_restart_ || id(oq_warmup_trigger_c).state != 0.0f || !id(oq_warmup_enabled).state ||
+        !std::isfinite(request_w) || request_w <= 0.0f || !oq_power_house_run_extension::pmin_valid(minimum_w))
+      return NAN;
+    const auto input = this->normal_start_input(now_ms, ot_room_temperature_fresh, ot_room_setpoint_fresh, true);
+    // A command is not evidence that the compressor has started. Keep the
+    // minimum through preflow/minimum-off and the first physical start.
+    if (restart_running && !(input.intent.room_c >= input.intent.setpoint_c)) return NAN;
+    const auto start = oq_power_house_tick_core::prepare_start(
+        input, this->intent_state_, oq_warmup_runtime::runtime(), input.intent.setpoint_c,
+        id(oq_warmup_trigger_c).state, id(oq_warmup_enabled).state, input.intent.room_c, id(oq_warmup_step_c).state);
+    return start.normal.extension_eligible && start.target.limited ? std::min(request_w, minimum_w) : NAN;
+  }
+
   void tick(const TickConfig& config) {
     const uint32_t now_ms = static_cast<uint32_t>(millis());
     const bool active = id(oq_strategy_active_code) == 3 && id(oq_control_mode_code) != 5 && id(oq_heat_mode_code) != 1;
@@ -110,11 +186,16 @@ class Runtime {
       return;
     }
 
-    const auto warmup =
-        oq_warmup_runtime::runtime().control_target(id(room_setpoint_selected).state, id(oq_warmup_trigger_c).state,
-                                                    id(oq_warmup_enabled).state, id(room_temp_selected).state);
+    const auto start_preparation = oq_power_house_tick_core::prepare_start(
+        this->normal_start_input(now_ms, config.ot_room_temperature_fresh, config.ot_room_setpoint_fresh,
+                                 id(oq_strategy_heat_request_active)),
+        this->intent_state_, oq_warmup_runtime::runtime(), id(room_setpoint_selected).state,
+        id(oq_warmup_trigger_c).state, id(oq_warmup_enabled).state, id(room_temp_selected).state,
+        id(oq_warmup_step_c).state);
+    const bool normal_heat_demand = start_preparation.normal.eligible;
+    const auto& warmup = start_preparation.target;
     const float effective_target_c = warmup.effective_c;
-    const bool warming = warmup.limited;
+    bool warming = warmup.limited;
     if (id(oq_strategy_output_source_code) != 3) this->dispatch_state_ = {};
     const bool hp1_valve_defrost = id(hp1_4_way_valve).state;
     const bool hp1_oil_return = id(hp1_prot_oil_return).state;
@@ -224,9 +305,22 @@ class Runtime {
     float next_last_w = demand.next.last_w;
     float house_requested_w = requested_w;
     const float room_resume_delta_c = std::max(0.0f, demand_tuning.comfort_below_c);
-    const auto intent = oq_heat_intent_runtime::evaluate(
-        now_ms, applied_total > 0, room_resume_delta_c, 10000UL, config.ot_room_temperature_fresh,
-        config.ot_room_setpoint_fresh, this->intent_state_, effective_target_c, warming);
+    // Keep start authorization on the original thermostat target until the
+    // compressor is actually running. The low warmup target controls demand;
+    // it must not replace the ordinary start gate for a zero-trigger session.
+    const float intent_room_c = id(room_temp_selected).state;
+    const float intent_setpoint_c = id(room_setpoint_selected).state;
+    const bool intent_setpoint_fresh = oq_heat_intent_runtime::room_setpoint_fresh(config.ot_room_setpoint_fresh);
+    const bool intent_room_fresh =
+        std::isfinite(intent_room_c) && oq_input_source::room_setpoint_usable(intent_setpoint_c) &&
+        oq_heat_intent_runtime::room_temperature_fresh(config.ot_room_temperature_fresh) && intent_setpoint_fresh;
+    const auto intent_result = oq_power_house_tick_core::evaluate_final(
+        {now_ms, true, id(heating_enable_valid).has_state() && id(heating_enable_valid).state,
+         id(heating_enable_selected).has_state() && id(heating_enable_selected).state, intent_room_fresh,
+         intent_setpoint_fresh, applied_total > 0, oq_heat_intent_runtime::setpoint_source_code(), intent_room_c,
+         intent_setpoint_c, room_resume_delta_c, 10000UL, intent_setpoint_c},
+        effective_target_c, warming, id(oq_warmup_trigger_c).state, applied_total, this->intent_state_);
+    const auto& intent = intent_result.decision;
     this->intent_state_ = intent.next;
     // An interrupted recovery re-enters through the normal confirmed path.
     id(oq_ph_fast_intent_code) = intent.fast_start ? static_cast<int>(intent.reason) : 0;
@@ -307,96 +401,58 @@ class Runtime {
     float defrost_factor = config.defrost_power_factor;
     if (!std::isfinite(defrost_factor)) defrost_factor = 0.55f;
     defrost_factor = std::max(0.10f, std::min(1.00f, defrost_factor));
-    bool hp1_model_available = false;
-    bool hp2_model_available = false;
-    bool hp1_runnable_candidate = false;
-    bool hp2_runnable_candidate = false;
-    const auto build_hp = [&](oq_power_house_dispatch::HpInput& result, bool hp1,
-                              const oq_hp_candidate::HpCandidateState& candidate, bool defrost, bool valve_defrost) {
-      result.candidate = candidate;
-      uint32_t last_start_ms = id(hp1_last_real_heat_start_ms);
+    oq_power_house_dispatch_runtime::BuildInput dispatch_build_input;
+    dispatch_build_input.now_ms = now_ms;
+    dispatch_build_input.minimum_runtime_ms = minimum_runtime_ms;
+    dispatch_build_input.requested_w = requested_w;
+    dispatch_build_input.outside_c = outside_c;
+    dispatch_build_input.supply_c = supply_c;
+    dispatch_build_input.defrost_factor = defrost_factor;
+    dispatch_build_input.duo = duo;
+    dispatch_build_input.performance_valid = performance_valid;
+    dispatch_build_input.lead_hp1 = lead_is_hp1;
+    dispatch_build_input.allow_low_supply_boundary_estimate = allow_low_supply_boundary_estimate;
+    dispatch_build_input.may_settle = may_settle;
+    dispatch_build_input.water_guard_clear = water_guard_clear;
+    dispatch_build_input.frequency = &frequency;
+    dispatch_build_input.model = &model;
+    dispatch_build_input.candidates = {hp1_candidate, hp2_candidate};
+    dispatch_build_input.feedback = feedback;
+    dispatch_build_input.last_start_ms = {id(hp1_last_real_heat_start_ms),
 #if OQ_TOPOLOGY_DUO
-      if (!hp1) last_start_ms = id(hp2_last_real_heat_start_ms);
+                                          id(hp2_last_real_heat_start_ms)
+#else
+                                          0U
 #endif
-      const uint8_t hp_index = hp1 ? 1U : 2U;
-      const bool pending = id(oq_incident_manager).boot_resume_pending(hp_index, now_ms);
-      const bool boot_hold = id(oq_incident_manager).boot_protection_hold(hp_index, now_ms) && !defrost &&
-                             !valve_defrost && !(hp1 ? hp1_oil_return : hp2_oil_return);
-      result.fixed_level = pending || boot_hold ? candidate.previous_applied_level : 0;
-      const bool peer_valve_defrost = duo && (hp1 ? hp2_valve_defrost : hp1_valve_defrost);
-      result.feedback_hold_level = feedback[hp1 ? 0 : 1].hold_level(
-          candidate.previous_applied_level, frequency.frequency_allowed(hp1, 2, candidate.previous_applied_level),
-          may_settle, water_guard_clear && !peer_valve_defrost);
-      result.stop_inhibited =
-          candidate.previous_applied_level > 0 && !candidate.must_stop &&
-          (pending || boot_hold || oq_request::min_runtime_window_active(now_ms, last_start_ms, minimum_runtime_ms));
-      result.defrost = defrost;
-      result.valve_defrost = valve_defrost;
-      result.levels[0] = {true, true, true, 0.0f, 0.0f};
-      for (int level = 1; level <= frequency.automatic_level_limit(hp1, 2); ++level) {
-        const auto prediction = oq_perf::predict_candidate(frequency, frequency.performance_variant(hp1), hp1, level,
-                                                           outside_c, supply_c, allow_low_supply_boundary_estimate);
-        const bool allowed = prediction.frequency_policy_allowed;
-        const auto power = model.unit(hp1, level);
-        float thermal_w = performance_valid ? power.thermal_w : NAN;
-        float electrical_w = performance_valid ? power.electrical_w : NAN;
-        if (valve_defrost && std::isfinite(thermal_w)) thermal_w *= defrost_factor;
-        const bool thermal_valid = std::isfinite(thermal_w) && thermal_w >= 0.0f;
-        const bool electrical_valid = std::isfinite(electrical_w) && electrical_w >= 0.0f;
-        result.levels[level] = {allowed,          thermal_valid,
-                                electrical_valid, thermal_w,
-                                electrical_w,     static_cast<uint8_t>(std::max(0, model.hz[hp1 ? 0 : 1][level]))};
-        bool& model_available = hp1 ? hp1_model_available : hp2_model_available;
-        bool& runnable_candidate = hp1 ? hp1_runnable_candidate : hp2_runnable_candidate;
-        model_available |= prediction.runtime_frequency_known && power.valid();
-        runnable_candidate |= allowed && thermal_valid && electrical_valid;
-      }
     };
-
-    oq_power_house_dispatch::DispatchInput dispatch_input{now_ms, requested_w, duo, performance_valid, lead_is_hp1};
-    build_hp(dispatch_input.hp1, true, hp1_candidate, hp1_defrost_active, hp1_valve_defrost);
+    dispatch_build_input.pending = {id(oq_incident_manager).boot_resume_pending(1, now_ms),
 #if OQ_TOPOLOGY_DUO
-    build_hp(dispatch_input.hp2, false, hp2_candidate, hp2_defrost_active, hp2_valve_defrost);
+                                    id(oq_incident_manager).boot_resume_pending(2, now_ms)
+#else
+                                    false
 #endif
-    // A single infeasible working point can still have valid alternatives.
-    const bool active_model_missing =
-        (retained_hp1 > 0 && !hp1_model_available) || (duo && retained_hp2 > 0 && !hp2_model_available);
-    const bool any_servable_candidate =
-        (oq_hp_candidate::may_serve_candidate(hp1_candidate) && hp1_runnable_candidate) ||
-        (duo && oq_hp_candidate::may_serve_candidate(hp2_candidate) && hp2_runnable_candidate);
-    dispatch_input.performance_valid =
-        performance_valid && !active_model_missing && (model.coupled || any_servable_candidate);
-    dispatch_input.pair_context = &model;
-    if (model.coupled) {
-      dispatch_input.pair_power = &oq_water_performance::CandidateModel::dispatch;
-      dispatch_input.pair_context = &model;
-    }
+    };
+    dispatch_build_input.boot_hold = {id(oq_incident_manager).boot_protection_hold(1, now_ms) && !hp1_defrost_active &&
+                                          !hp1_valve_defrost && !hp1_oil_return,
+#if OQ_TOPOLOGY_DUO
+                                      id(oq_incident_manager).boot_protection_hold(2, now_ms) && !hp2_defrost_active &&
+                                          !hp2_valve_defrost && !hp2_oil_return
+#else
+                                      false
+#endif
+    };
+    dispatch_build_input.defrost = {hp1_defrost_active, hp2_defrost_active};
+    dispatch_build_input.valve_defrost = {hp1_valve_defrost, hp2_valve_defrost};
+    auto dispatch_build = oq_power_house_dispatch_runtime::build(dispatch_build_input);
+    auto& dispatch_input = dispatch_build.dispatch_input;
     oq_power_house_dispatch::DispatchTuning dispatch_tuning{
         id(oq_power_limit_soft_w),        peak_limit_w,
         config.optimizer_penalty_per_w,   config.topology_power_margin_w,
         config.topology_heat_advantage_w, demand_input.rated_w * config.defrost_comp_min_house_fraction,
         config.defrost_comp_boost_steps,
     };
-    float minimum_viable_w = NAN;
-    int minimum_viable_level = 0;
-    const auto include_minimum = [&](const oq_power_house_dispatch::HpInput& hp) {
-      if (!oq_hp_candidate::may_serve_candidate(hp.candidate)) return;
-      for (int level = 1; level <= oq_power_house_dispatch::kMaxLevel; ++level) {
-        const auto& estimate = hp.levels[level];
-        if (!estimate.allowed || !estimate.thermal_valid || !std::isfinite(estimate.thermal_w) ||
-            estimate.thermal_w <= 0.0f)
-          continue;
-        if (!std::isfinite(minimum_viable_w) || estimate.thermal_w < minimum_viable_w ||
-            (estimate.thermal_w == minimum_viable_w && level < minimum_viable_level)) {
-          minimum_viable_w = estimate.thermal_w;
-          minimum_viable_level = level;
-        }
-      }
-    };
-    include_minimum(dispatch_input.hp1);
-#if OQ_TOPOLOGY_DUO
-    include_minimum(dispatch_input.hp2);
-#endif
+    const float minimum_viable_w = dispatch_build.minimum_viable_w;
+    const int minimum_viable_level = dispatch_build.minimum_viable_level;
     namespace diagnostics = esphome::openquatt_debug_recorder;
     diagnostics::WarmupPowerSnapshot warmup_power;
     if (warming) {
@@ -412,8 +468,36 @@ class Runtime {
                           : !(id(oq_water_temp_limit_factor) >= 0.999f) ? diagnostics::WarmupPath::WATER_LIMIT
                                                                         : diagnostics::WarmupPath::NO_BOOST;
     }
-    if (warming && !demand.external && dispatch_input.performance_valid &&
-        (intent.fast_start || intent.room_recovery_active) &&
+    // Defrost and oil-return continuity only: a topology-optimizer hold must
+    // never count as an active #608 run, otherwise #608 could request Pmin
+    // from a true standstill after both compressors already stopped.
+    const bool protection_hold = oq_power_house_dispatch::tail_active(this->dispatch_state_.hp1_defrost, now_ms,
+                                                                      oq_power_house_dispatch::kDefrostHoldMs) ||
+                                 oq_power_house_dispatch::tail_active(this->dispatch_state_.hp2_defrost, now_ms,
+                                                                      oq_power_house_dispatch::kDefrostHoldMs) ||
+                                 oq_power_house_dispatch::tail_active(this->dispatch_state_.oil_return, now_ms,
+                                                                      oq_power_house_dispatch::kOilReturnHoldMs);
+    // Fresh post-command heating feedback is required once per restart, not
+    // on every modulation update. Do not confuse an applied level with a run.
+    const bool restart_feedback = (retained_hp1 > 0 && !feedback[0].missing && feedback[0].actual_hz > 0) ||
+                                  (retained_hp2 > 0 && !feedback[1].missing && feedback[1].actual_hz > 0);
+    // A confirmed physical stop invalidates the run latch even if the last
+    // command is retained. Missing feedback alone does not prove a stop.
+    const bool restart_continuity = this->warmup_extension_running_ &&
+                                    ((retained_hp1 > 0 && !id(oq_incident_manager).get_outputs(1).stop_confirmed) ||
+                                     (retained_hp2 > 0 && !id(oq_incident_manager).get_outputs(2).stop_confirmed));
+    const bool restart_running = applied_total > 0 && (restart_continuity || restart_feedback);
+    const bool extension_minimum_allowed = !demand.external && dispatch_input.performance_valid && water_guard_clear &&
+                                           !protection_hold && !hp1_defrost_active && !hp2_defrost_active &&
+                                           !hp1_valve_defrost && !hp2_valve_defrost && !hp1_oil_return &&
+                                           !hp2_oil_return && !any_resume_pending;
+    const bool extension_pending =
+        start_preparation.normal.extension_eligible && !restart_running && extension_minimum_allowed;
+    const bool extension_slew = start_preparation.normal.extension_eligible && restart_running &&
+                                extension_minimum_allowed && std::isfinite(this->warmup_request_w_) &&
+                                intent_room_c < intent_setpoint_c;
+    if (warming && !demand.external && dispatch_input.performance_valid && !extension_pending &&
+        (intent.fast_start || intent.room_recovery_active || extension_slew) &&
         ((std::isfinite(warmup.boost_baseline_c) && effective_target_c > warmup.boost_baseline_c) ||
          std::isfinite(this->warmup_request_w_)) &&
         std::isfinite(minimum_viable_w) && minimum_viable_w > 0.0f && id(oq_water_temp_limit_factor) >= 0.999f) {
@@ -443,17 +527,16 @@ class Runtime {
     // Controlled warmup also retains an existing run through intermediate steps,
     // until real comfort or session cancellation. Releasing this floor lets normal
     // demand take over; it does not force a stop at the setpoint.
-    const bool recovery_floor_active = (intent.fast_start || intent.room_recovery_active) &&
-                                       std::isfinite(minimum_viable_w) && id(oq_water_temp_limit_factor) >= 0.999f;
-    if (recovery_floor_active) {
-      requested_w = std::max(requested_w, minimum_viable_w);
-      house_requested_w = std::max(house_requested_w, minimum_viable_w);
-      next_last_w = std::max(next_last_w, house_requested_w);
-      this->fast_floor_w_ = house_requested_w;
-      if (std::isfinite(this->warmup_request_w_)) this->warmup_request_w_ = requested_w;
-    } else if (applied_total == 0) {
-      this->fast_floor_w_ = 0.0f;
-    }
+    const bool recovery_floor_active =
+        oq_power_house_warmup_policy::recovery_floor_active(intent, minimum_viable_w, id(oq_water_temp_limit_factor));
+    const auto recovery_floor = oq_power_house_warmup_policy::apply_recovery_floor(
+        {requested_w, house_requested_w, next_last_w, this->fast_floor_w_, this->warmup_request_w_, minimum_viable_w,
+         recovery_floor_active, applied_total == 0});
+    requested_w = recovery_floor.requested_w;
+    house_requested_w = recovery_floor.house_requested_w;
+    next_last_w = recovery_floor.next_last_w;
+    this->fast_floor_w_ = recovery_floor.fast_floor_w;
+    this->warmup_request_w_ = recovery_floor.warmup_request_w;
     // #608 run extension: keep base (house need) and effective (HP target) apart.
     // Power House decides what the house needs; #608 may only decide what the
     // heat pump minimally delivers. The floor is never fed back into the house
@@ -472,15 +555,6 @@ class Runtime {
                                    oq_heat_intent_runtime::room_setpoint_fresh(config.ot_room_setpoint_fresh);
     const bool heating_allowed = id(heating_enable_valid).has_state() && id(heating_enable_valid).state &&
                                  id(heating_enable_selected).has_state() && id(heating_enable_selected).state;
-    // Defrost and oil-return continuity only: a topology-optimizer hold must
-    // never count as an active #608 run, otherwise #608 could request Pmin
-    // from a true standstill after both compressors already stopped.
-    const bool protection_hold = oq_power_house_dispatch::tail_active(this->dispatch_state_.hp1_defrost, now_ms,
-                                                                      oq_power_house_dispatch::kDefrostHoldMs) ||
-                                 oq_power_house_dispatch::tail_active(this->dispatch_state_.hp2_defrost, now_ms,
-                                                                      oq_power_house_dispatch::kDefrostHoldMs) ||
-                                 oq_power_house_dispatch::tail_active(this->dispatch_state_.oil_return, now_ms,
-                                                                      oq_power_house_dispatch::kOilReturnHoldMs);
     const bool run_cycle_active = !support_run && (applied_total > 0 || protection_hold || hp1_valve_defrost ||
                                                    hp2_valve_defrost || hp1_oil_return || hp2_oil_return);
     oq_power_house_run_extension::Input run_ext_input;
@@ -516,6 +590,21 @@ class Runtime {
                (double)base_requested_w, (double)run_ext_decision.floor_w);
       this->last_run_ext_phase_ = run_ext_decision.next.phase;
     }
+    const bool extension_setpoint_dropped =
+        oq_power_house_run_extension::setpoint_dropped(setpoint_c, this->run_extension_state_.last_setpoint_c);
+    this->warmup_extension_restart_ = oq_power_house_tick_core::observe_extension_restart(
+        this->warmup_extension_restart_, this->run_extension_state_.phase, run_ext_input, run_ext_decision,
+        extension_setpoint_dropped, this->warmup_extension_running_);
+    if (this->warmup_extension_restart_) {
+      // Validate the automatic context even while waiting for demand. This is
+      // only a context check; the real request gate remains at consumption.
+      const auto context =
+          this->normal_start_input(now_ms, config.ot_room_temperature_fresh, config.ot_room_setpoint_fresh, true);
+      this->warmup_extension_restart_ =
+          oq_power_house_tick_core::evaluate_normal_gate(context.gate, context.intent, this->intent_state_)
+              .extension_eligible;
+    }
+    this->warmup_extension_running_ = this->warmup_extension_restart_ && restart_running;
     this->run_extension_state_ = run_ext_decision.next;
     this->run_ext_base_w_ = base_requested_w;
     this->run_ext_floor_w_ = run_ext_decision.floor_active ? run_ext_decision.floor_w : 0.0f;
@@ -537,8 +626,37 @@ class Runtime {
                   run_ext_decision, base_requested_w, demand.valid && room_inputs_valid && heating_allowed, room_c,
                   setpoint_c)
             : oq_power_house_run_extension::apply_to_request(run_ext_decision, base_requested_w);
+    // Limit an authorized restart until a physical run is confirmed, and
+    // continue at minimum above the real goal. Below the goal a confirmed
+    // run uses the existing warmup slew. Never change extension or safety caps.
+    const bool extension_minimum_scope = !oq_boiler_only_runtime::requested() && !extension_setpoint_dropped && extension_minimum_allowed &&
+                                         this->warmup_extension_restart_ &&
+                                         (!this->warmup_extension_running_ || room_c >= setpoint_c) &&
+                                         id(oq_warmup_enabled).state && id(oq_warmup_trigger_c).state == 0.0f;
+    const float gentle_minimum_w =
+        extension_minimum_scope && applied_total == 0
+            ? oq_power_house_dispatch::minimum_restart_request(dispatch_input, dispatch_tuning)
+            : run_ext_input.minimum_viable_w;
+    const float gentle_requested_w = extension_minimum_scope
+                                         ? this->warmup_extension_minimum_request(
+                                               now_ms, config.ot_room_temperature_fresh, config.ot_room_setpoint_fresh,
+                                               effective_requested_w, gentle_minimum_w, this->warmup_extension_running_)
+                                         : NAN;
+    const bool extension_minimum_active = std::isfinite(gentle_requested_w);
+    requested_w = extension_minimum_active ? gentle_requested_w : effective_requested_w;
     this->run_ext_effective_w_ = effective_requested_w;
-    requested_w = effective_requested_w;
+    if (extension_minimum_active) {
+      warming = true;
+      warmup_power.base_w = demand.contributions.selected_feedforward_w + demand.contributions.room_feedback_w;
+      warmup_power.minimum_w = gentle_minimum_w;
+      warmup_power.extra_w = 0.0f;
+      warmup_power.path =
+          room_c >= setpoint_c ? diagnostics::WarmupPath::NO_BOOST : diagnostics::WarmupPath::NO_RECOVERY;
+#if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
+      if (this->demand_frame_.reason == oq_power_house::ShadowDemandReason::READY)
+        this->demand_frame_.reason = oq_power_house::ShadowDemandReason::WARMUP_ACTIVE;
+#endif
+    }
     id(oq_phouse_req_w) = requested_w;
     id(oq_phouse_last_w) = base_last_w;
     id(oq_ph_run_ext_base_w) = base_requested_w;
@@ -552,6 +670,16 @@ class Runtime {
     const float request_limit_w = oq_supervisory_power_runtime::runtime().request_limit_w(demand_input.rated_w);
     requested_w = oq_supervisory_power::limit_request_w(requested_w, request_limit_w);
     const bool request_active = std::isfinite(requested_w) && requested_w > 0.0f;
+    // Hand the actual HP request to the existing warmup slew path when the
+    // room falls below the goal. Do not feed this into the house-demand state.
+    if (extension_minimum_active) this->warmup_request_w_ = request_active ? requested_w : NAN;
+    // The artificial HP cap must not become a new low-load start veto. Keep
+    // the same pre-warmup request for that existing gate, after the same
+    // supervisory ceiling. Never publish a positive override without demand.
+    this->warmup_low_load_request_w_ =
+        extension_minimum_active && request_active
+            ? oq_supervisory_power::limit_request_w(effective_requested_w, request_limit_w)
+            : NAN;
     dispatch_input.requested_w = requested_w;
     // Recovery and run-extension floors formerly rounded upward. Preserve
     // their strict lower defrost boundary without rounding the watt request.
@@ -698,6 +826,10 @@ class Runtime {
                warmup_power.minimum_w, warmup_power.extra_w, warmup_power.before_caps_w, warmup_power.after_caps_w,
                dispatch.hp1_level, dispatch.hp2_level);
     }
+    // No dispatch candidate: do not keep the original-demand override alive
+    // merely because the thermal model still asks for heat.
+    if (!dispatch.output_valid || (dispatch.hp1_level <= 0 && dispatch.hp2_level <= 0))
+      this->warmup_low_load_request_w_ = NAN;
     id(oq_ph_request_hp1_level) = dispatch.hp1_level;
     id(oq_ph_request_hp2_level) = dispatch.hp2_level;
     id(oq_ph_request_owner_hp) = dispatch.owner_hp;
@@ -791,7 +923,10 @@ class Runtime {
     this->was_warming_ = false;
     this->fast_floor_w_ = 0.0f;
     this->warmup_request_w_ = NAN;
+    this->warmup_low_load_request_w_ = NAN;
     this->run_extension_state_ = {};
+    this->warmup_extension_restart_ = false;
+    this->warmup_extension_running_ = false;
     this->run_ext_blocked_ = false;
     this->run_ext_base_w_ = 0.0f;
     this->run_ext_effective_w_ = 0.0f;
@@ -842,6 +977,14 @@ class Runtime {
   float defrost_recovery_extra_w() const { return this->defrost_recovery_extra_w_; }
   float run_extension_floor_w() const { return this->run_ext_floor_w_; }
   float run_extension_effective_w() const { return this->run_ext_effective_w_; }
+  void clear_warmup_low_load_request() { this->warmup_low_load_request_w_ = NAN; }
+  float low_load_request_w(float hp_request_w) const {
+    if (!id(oq_warmup_enabled).state || id(oq_warmup_trigger_c).state != 0.0f || !id(ph_run_extension_enabled).state)
+      return hp_request_w;
+    return std::isfinite(hp_request_w) && hp_request_w > 0.0f && std::isfinite(this->warmup_low_load_request_w_)
+               ? this->warmup_low_load_request_w_
+               : hp_request_w;
+  }
   float run_extension_comfort_stop_c() const { return this->run_ext_comfort_stop_c_; }
   float run_extension_warm_restart_c() const { return this->run_ext_warm_restart_c_; }
 
@@ -1038,6 +1181,7 @@ class Runtime {
   void publish_startup_wait_(uint32_t now_ms, float requested_w) {
     // No stale strategy request or boiler-assist output may survive acquisition.
     // The independent actuator/incident safety gates keep owning compressor stops.
+    this->warmup_low_load_request_w_ = NAN;
     id(oq_ph_request_hp1_level) = id(oq_ph_request_hp2_level) = id(oq_ph_request_owner_hp) = 0;
     id(oq_ph_request_reason_code) = 0;
     id(oq_ph_fast_intent_code) = 0;
@@ -1085,9 +1229,12 @@ class Runtime {
       oq_power_house::ShadowDemandReason::SETTINGS_CHANGED};
 #endif
   float fast_floor_w_{0.0f};
-  float warmup_request_w_ = NAN;  // HP slew only; never house history or restart state.
+  float warmup_request_w_ = NAN;           // HP slew only; never house history or restart state.
+  float warmup_low_load_request_w_ = NAN;  // Original capped demand for the low-load gate only.
   std::string last_optimizer_reason_;
   oq_power_house_run_extension::State run_extension_state_;
+  bool warmup_extension_restart_ = false;
+  bool warmup_extension_running_ = false;
   oq_power_house_run_extension::Phase last_run_ext_phase_{oq_power_house_run_extension::Phase::INACTIVE};
   // One-shot boot deadline: strategy resets must not re-arm the grace period.
   oq_power_house::StartupPhase startup_phase_{oq_power_house::StartupPhase::WAITING_INPUTS};

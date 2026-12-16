@@ -13,13 +13,14 @@ RUNTIMES = {
     name: (ROOT / f"openquatt/includes/control/oq_{name}_runtime.h").read_text()
     for name in ("heating_curve", "power_house", "cooling", "strategy")
 }
+POWER_HOUSE_DISPATCH_RUNTIME = (ROOT / "openquatt/includes/control/oq_power_house_dispatch_runtime.h").read_text()
 
 
 class StrategyRuntimeContractTest(unittest.TestCase):
     def test_yaml_delegates_to_runtime(self) -> None:
         calls = {
             "curve": ("oq_heating_curve_runtime::runtime()", 8),
-            "power_house": ("oq_power_house_runtime::runtime()", 8),
+            "power_house": ("oq_power_house_runtime::runtime()", 9),
             "cooling": ("oq_cooling_runtime::runtime()", 3),
             "manager": ("oq_strategy_runtime::runtime()", 3),
         }
@@ -48,14 +49,15 @@ class StrategyRuntimeContractTest(unittest.TestCase):
 
 
     def test_missing_model_data_is_held_per_heat_pump(self) -> None:
-        power_house = RUNTIMES["power_house"]
+        power_house = RUNTIMES["power_house"] + POWER_HOUSE_DISPATCH_RUNTIME
         curve = RUNTIMES["heating_curve"]
-        for marker in ("hp1_model_available", "hp2_model_available", "active_model_missing"):
+        for marker in ("model_available[index]", "retained_level(0)", "retained_level(1)", "active_model_missing"):
             self.assertIn(marker, power_house)
+        for marker in ("hp1_model_available", "hp2_model_available", "active_model_missing"):
             self.assertIn(marker, curve)
         self.assertIn("any_servable_candidate", power_house)
         self.assertIn("idle_model_missing", curve)
-        self.assertIn("preserve_active_topology_without_model", power_house + curve)
+        self.assertIn("preserve_active_topology_without_model", curve)
 
 
 

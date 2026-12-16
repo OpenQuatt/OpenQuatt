@@ -3,8 +3,8 @@
 # ==============================================================================
 # Controlled warmup is supported by automatic Power House heating.
 # Settings persist; the runtime session and previous setpoint never persist.
-# Keep the six-float NVS layout compatible; slots 4/5 hold fixed safety limits.
-# Four public settings still use one blob (3 NVS entries).
+# Keep the six-float NVS layout compatible; slot 4 is fixed, slot 5 is maximum duration.
+# Five public settings still use one blob (3 NVS entries).
 # Ignore template setup callbacks until the restored block is applied.
 esphome:
   on_boot:
@@ -17,6 +17,7 @@ esphome:
           id(oq_warmup_trigger_c).publish_state(saved[1]);
           id(oq_warmup_step_c).publish_state(saved[2]);
           id(oq_warmup_step_minutes).publish_state(saved[3]);
+          id(oq_warmup_max_hours).publish_state(saved[5]);
           id(oq_warmup_enabled).publish_state(saved[0] == 1.0f);
           id(oq_warmup_settings_ready) = true;
           oq_warmup_runtime::runtime().invalidate(oq_warmup::Status::IDLE);
@@ -50,6 +51,7 @@ switch:
       - lambda: |-
           if (id(oq_warmup_settings_ready)) id(oq_warmup_settings)[0] = 0.0f;
           oq_warmup_runtime::runtime().invalidate(oq_warmup::Status::DISABLED);
+          oq_power_house_runtime::runtime().clear_warmup_low_load_request();
   - id: !extend oq_enabled
     on_turn_on:
       then:
@@ -73,7 +75,7 @@ number:
     name: "Controlled warmup trigger"
     icon: mdi:tune
     unit_of_measurement: "°C"
-    min_value: 0.5
+    min_value: 0
     max_value: 5
     step: 0.1
     initial_value: 1.5
@@ -83,8 +85,13 @@ number:
     on_value:
       - lambda: |-
           if (!id(oq_warmup_settings_ready) || id(oq_warmup_settings)[1] == x) return;
+          if (!oq_warmup::valid_trigger(x)) {
+            id(oq_warmup_trigger_c).publish_state(id(oq_warmup_settings)[1]);
+            return;
+          }
           id(oq_warmup_settings)[1] = x;
           oq_warmup_runtime::runtime().invalidate(oq_warmup::Status::SETTINGS_CHANGED);
+          oq_power_house_runtime::runtime().clear_warmup_low_load_request();
 
   - platform: template
     id: oq_warmup_step_c
@@ -123,6 +130,31 @@ number:
           if (!id(oq_warmup_settings_ready) || id(oq_warmup_settings)[3] == x) return;
           id(oq_warmup_settings)[3] = x;
           oq_warmup_runtime::runtime().invalidate(oq_warmup::Status::SETTINGS_CHANGED);
+
+  - platform: template
+    id: oq_warmup_max_hours
+    name: "Controlled warmup maximum duration"
+    icon: mdi:timer-outline
+    unit_of_measurement: "h"
+    min_value: 1
+    max_value: 24
+    step: 1
+    initial_value: 8
+    optimistic: true
+    restore_value: false
+    entity_category: config
+    on_value:
+      - lambda: |-
+          if (!id(oq_warmup_settings_ready)) return;
+          const uint8_t hours = oq_warmup::duration_hours(x);
+          if (hours == 0U) {
+            id(oq_warmup_max_hours).publish_state(id(oq_warmup_settings)[5]);
+            return;
+          }
+          if (id(oq_warmup_settings)[5] == static_cast<float>(hours)) return;
+          // Keep the active session and its original start time. The owner tick
+          // applies a shorter or longer limit on its next pass.
+          id(oq_warmup_settings)[5] = static_cast<float>(hours);
 
 # Invalidate immediately between ticks. The source resolver records generations,
 # including A->B->A; these callbacks only hide the old published limiter.
@@ -229,19 +261,30 @@ interval:
               (${oq_ot_room_temperature_fresh_expr}), (${oq_ot_room_setpoint_fresh_expr}), (uint32_t) ${ha_room_temperature_stale_s}UL);
           const int cm = id(oq_control_mode_code);
           // CH permission is deliberately downstream; observe raises while CH is off.
-          const bool automatic = id(oq_warmup_settings_ready) && cm >= 0 && cm <= 3 &&
+          const bool automatic_context = id(oq_warmup_settings_ready) && ((cm >= 0 && cm <= 3) || cm == 98) &&
               id(oq_cm_override).current_option() == "Auto" && id(oq_enabled).state &&
               !id(oq_manual_hp_active) && !id(oq_manual_flow_active) &&
               id(external_heat_demand_source).current_option() == "Disabled" && id(oq_heat_mode_code) == 0;
+          const auto demand = id(oq_warmup_enabled).state && automatic_context
+              ? oq_power_house_runtime::runtime().warmup_demand(
+                    static_cast<uint32_t>(millis()), (${oq_ot_room_temperature_fresh_expr}),
+                    (${oq_ot_room_setpoint_fresh_expr}))
+              : oq_power_house_tick_core::NormalGateResult{};
+          const bool automatic = automatic_context && (cm != 98 || demand.extension_eligible);
           const auto &room = inputs.room;
           const auto &setpoint = inputs.setpoint;
           const bool fresh = room.valid && setpoint.valid && room.fresh && setpoint.fresh && !room.held && !setpoint.held;
+          const bool normal_heat_demand = id(oq_warmup_enabled).state && automatic && demand.eligible;
+          const bool heating_permitted = id(heating_enable_valid).has_state() && id(heating_enable_valid).state &&
+              id(heating_enable_selected).has_state() && id(heating_enable_selected).state;
           const bool changed = oq_warmup_runtime::runtime().update(
               {static_cast<uint32_t>(millis()), id(oq_warmup_enabled).state, automatic, fresh,
                room.configuration_generation, setpoint.configuration_generation, room.value,
-               setpoint.value, id(ph_comfort_band_below_c).state},
+               setpoint.value, id(ph_comfort_band_below_c).state, normal_heat_demand, demand.extension_eligible,
+               heating_permitted},
               {id(oq_warmup_trigger_c).state, id(oq_warmup_step_c).state,
-               oq_warmup::duration_ms(id(oq_warmup_step_minutes).state, 60000.0f, 5.0f, 120.0f)});
+               oq_warmup::duration_ms(id(oq_warmup_step_minutes).state, 60000.0f, 5.0f, 120.0f),
+               oq_warmup::duration_hours(id(oq_warmup_max_hours).state)});
           if (changed) {
             // Never pair a new step/status with Watts from the old PH tick.
             id(oq_debug_recorder).invalidate_warmup_power();
