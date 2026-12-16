@@ -901,10 +901,11 @@ void OpenQuattIncidentManager::observe_working_mode(uint8_t hp_index, float work
   if (std::isfinite(working_mode)) ++unit->working_mode_generation;
 }
 
-void OpenQuattIncidentManager::observe_compressor_frequency(uint8_t hp_index, float frequency_hz, uint32_t now_ms) {
+void OpenQuattIncidentManager::observe_compressor_frequency(uint8_t hp_index, float frequency_hz, uint32_t now_ms,
+                                                            bool protected_cycle) {
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr) return;
-  unit->boot_resume.observe(2103U, frequency_hz, now_ms);
+  unit->boot_resume.observe(2103U, frequency_hz, now_ms, protected_cycle);
   if (!std::isfinite(frequency_hz) || frequency_hz < 0.0F) {
     unit->restart_guard.invalidate();
     return;

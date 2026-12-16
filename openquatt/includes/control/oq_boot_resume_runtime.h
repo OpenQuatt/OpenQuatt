@@ -38,6 +38,20 @@ inline Sources (*read_sources)(uint64_t now) = nullptr;
 #define OQ_RESUME_SECONDARY_ID(suffix) id(hp1_##suffix)
 #endif
 
+inline bool cycle_data_fresh(const oq_sources::HeatPumpReceipts& raw, uint64_t now) {
+  constexpr auto age = oq_boot_resume::TELEMETRY_FRESH_MS;
+  return raw.working_mode.fresh(now, age) && raw.compressor_frequency.fresh(now, age) && raw.defrost.fresh(now, age) &&
+         raw.status_2119.fresh(now, age);
+}
+
+inline bool protected_cycle(const oq_sources::HeatPumpReceipts& raw, uint64_t now) {
+  return cycle_data_fresh(raw, now) && (raw.working_mode.value == 2 || raw.working_mode.value == 4) &&
+         (raw.working_mode.value == 4 || raw.defrost.value != 0 ||
+          (static_cast<uint16_t>(raw.status_2119.value) & 8U) ||
+          (raw.status_2108.fresh(now, oq_boot_resume::TELEMETRY_FRESH_MS) &&
+           (static_cast<uint16_t>(raw.status_2108.value) & 64U)));
+}
+
 inline oq_boot_resume::Safety capture(bool hp1) {
   const auto& raw = hp1 ? oq_sources::hp1
 #if OQ_TOPOLOGY_DUO
@@ -61,16 +75,12 @@ inline oq_boot_resume::Safety capture(bool hp1) {
   const auto& service = hp1 ? id(hp1_odu_defrost) : OQ_RESUME_SECONDARY_ID(odu_defrost);
   const bool measurements =
       raw.water_in.fresh(now, fresh_ms) && raw.water_out.fresh(now, fresh_ms) && raw.outside.fresh(now, fresh_ms);
-  const bool cycle_fresh = raw.working_mode.fresh(now, fresh_ms) && raw.compressor_frequency.fresh(now, fresh_ms) &&
-                           raw.defrost.fresh(now, fresh_ms) && raw.status_2119.fresh(now, fresh_ms);
   const auto* boot = id(oq_incident_manager).boot_resume(hp1 ? 1U : 2U);
   const bool pending = boot && boot->pending(millis());
-  const bool cycle =
-      pending && cycle_fresh && (raw.working_mode.value == 2 || raw.working_mode.value == 4) &&
-      (raw.working_mode.value == 4 || raw.defrost.value != 0 || (static_cast<uint16_t>(raw.status_2119.value) & 8U) ||
-       (raw.status_2108.fresh(now, fresh_ms) && (static_cast<uint16_t>(raw.status_2108.value) & 64U)));
-  const bool heating = cycle_fresh && raw.working_mode.value == 2 && raw.compressor_frequency.value > 0.5f &&
-                       raw.defrost.value == 0 && !(static_cast<uint16_t>(raw.status_2119.value) & 8U);
+  const bool cycle = pending && protected_cycle(raw, now);
+  const bool heating = cycle_data_fresh(raw, now) && raw.working_mode.value == 2 &&
+                       raw.compressor_frequency.value > 0.5f && raw.defrost.value == 0 &&
+                       !(static_cast<uint16_t>(raw.status_2119.value) & 8U);
   const bool wait_ot = pending && boot->live() && sources.valid_inputs && sources.wait_ot;
   const bool supply = std::isfinite(sources.supply_c) && std::isfinite(sources.limit_c);
   const int level = boot ? boot->level() : 0;

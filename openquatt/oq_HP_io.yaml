@@ -1017,7 +1017,8 @@ sensor:
       then:
         - lambda: |-
             id(oq_incident_manager).observe_compressor_frequency(
-                ${hp_index}, x, millis());
+                ${hp_index}, x, millis(),
+                oq_boot_resume_runtime::protected_cycle(oq_sources::${hp_id}, oq_sources::monotonic_ms()));
             id(${hp_id}_odu_defrost)->observe(0, millis());
             if (oq_diagnostics::installation_monitor().observe_compressor_frequency(
                     ${hp_index}, x, millis())) {

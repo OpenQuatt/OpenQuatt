@@ -42,7 +42,7 @@ class Policy {
     started_ms_ = now;
     live_ = live;
   }
-  void observe(uint16_t address, float value, uint32_t now) {
+  void observe(uint16_t address, float value, uint32_t now, bool protected_cycle = false) {
     Sample* sample = address == 3999   ? &requested_mode_
                      : address == 1999 ? &requested_level_
                      : address == 2099 ? &actual_mode_
@@ -59,14 +59,15 @@ class Policy {
       else
         confirmed_ &= ~bit;
     }
-    // A defrost pause needs separate, fresh cycle evidence at the next decision.
+    // Reject an unexplained pause immediately, even if a later poll reports a running compressor.
     const bool valid =
         std::isfinite(value) &&
         (address == 3999   ? value == 2
          : address == 2099 ? value == 2 || value == 4
          : address == 1999
              ? value >= 1 && value <= 20 && std::floor(value) == value
-             : value > 0.5f || (value >= 0 && actual_mode_.fresh(now, TELEMETRY_FRESH_MS) && actual_mode_.value == 4));
+             : value > 0.5f || (value >= 0 && actual_mode_.fresh(now, TELEMETRY_FRESH_MS) &&
+                                (actual_mode_.value == 4 || (actual_mode_.value == 2 && protected_cycle))));
     if ((address == 2099 && value == 4) || (address == 2103 && value <= 0.5f)) suspend_();
     if (!valid) cancel();
   }

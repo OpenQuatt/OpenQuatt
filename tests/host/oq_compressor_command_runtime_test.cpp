@@ -90,6 +90,59 @@ void shared_pump_hold_expires_and_releases_on_permission_loss() {
 #endif
 }
 
+void zero_hz_requires_fresh_cycle_evidence() {
+  for (int slot = 0; slot < (OQ_TOPOLOGY_DUO ? 2 : 1); ++slot) {
+    for (bool initialized : {false, true}) {
+      for (int flag : {2118, 2119, 2108}) {
+        const bool first = slot == 0;
+        prepare_running_boot(first);
+        auto& boot = oq_incident_manager.boot[slot];
+        if (initialized) {
+          assert(oq_boot_resume_runtime::update(first, true) == 17);
+          oq_boot_resume_runtime::update(first, true);
+          boot.expect(17);
+          boot.poll(3999);
+          boot.observe(3999, 2, test_now_ms);
+        }
+#if OQ_TOPOLOGY_DUO
+        auto& raw = first ? oq_sources::hp1 : oq_sources::hp2;
+#else
+        auto& raw = oq_sources::hp1;
+#endif
+        auto& bit = flag == 2118 ? raw.defrost : flag == 2119 ? raw.status_2119 : raw.status_2108;
+        raw.compressor_frequency.observe(0, test_now_ms, true);
+        auto unprotected = boot;
+        bit.invalidate();
+        unprotected.observe(2103, 0, test_now_ms, oq_boot_resume_runtime::protected_cycle(raw, test_now_ms));
+        bit.observe(flag == 2118 ? 1 : flag == 2119 ? 8 : 64, test_now_ms, true);
+        const auto safety = oq_boot_resume_runtime::capture(first);
+        assert(safety.cycle && safety.ready);
+        assert(!unprotected.update(test_now_ms, safety, true) && unprotected.stop_required(test_now_ms));
+        boot.observe(2103, 0, test_now_ms, oq_boot_resume_runtime::protected_cycle(raw, test_now_ms));
+        assert(!oq_boot_resume_runtime::update(first, true) && boot.holding(test_now_ms));
+        assert(!queued(first, 1999, 17) && !queued(first, 3999, 0));
+        if (initialized) {
+          // A level read after the pause cannot combine with the old mode read.
+          auto resumed = boot;
+          resumed.observe(2103, 40, test_now_ms);
+          resumed.update(test_now_ms, {false, true}, true);
+          resumed.expect(17);
+          resumed.poll(1999);
+          resumed.observe(1999, 17, test_now_ms);
+          resumed.update(test_now_ms, {false, true}, true);
+          assert(resumed.initialized());
+          resumed.poll(3999);
+          resumed.observe(3999, 2, test_now_ms);
+          resumed.update(test_now_ms, {false, true}, true);
+          assert(!resumed.active() && !resumed.stop_required(test_now_ms));
+        }
+        oq_lowflow_fault_active = true;
+        assert(queued(first, 3999, 0) && boot.stop_required(test_now_ms));
+      }
+    }
+  }
+}
+
 void stop_during_defrost_precedes_snapshot() {
   for (int slot = 0; slot < (OQ_TOPOLOGY_DUO ? 2 : 1); ++slot) {
     for (bool external : {false, true}) {
@@ -666,6 +719,7 @@ int main() {
   operation_selection_revalidates_queued_commands_in_both_directions();
   confirmed_dew_stop_revalidates_queued_cooling_without_changing_heating_or_manual();
   boot_reads_hold_all_writes_and_abort_on_safety_loss();
+  zero_hz_requires_fresh_cycle_evidence();
   stop_during_defrost_precedes_snapshot();
   boot_adoption_requires_live_safety_and_comfort();
   ota_hold_blocks_writes_but_keeps_reads_and_releases_for_safety();

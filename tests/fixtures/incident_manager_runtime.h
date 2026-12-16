@@ -109,9 +109,9 @@ struct TestIncidentManager : FakeIncidentManager {
       simulated_modes[hp - 1U] = mode;
   }
 
-  void observe_frequency(unsigned hp, float hz, uint32_t now) {
+  void observe_frequency(unsigned hp, float hz, uint32_t now, bool protected_cycle) {
     if (runtime.unit_(hp)) {
-      runtime.observe_compressor_frequency(hp, hz, now);
+      runtime.observe_compressor_frequency(hp, hz, now, protected_cycle);
       return;
     }
     const bool running = simulated_modes[hp - 1U] > 0 && hz > 0;

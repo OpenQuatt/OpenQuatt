@@ -73,7 +73,7 @@ class OpenQuattIncidentManager : public Component {
   // input, rather than an implicit frequency-policy stop.
   void observe_runtime_frequency_mapping(uint8_t hp_index, bool valid, uint32_t now_ms);
   void observe_working_mode(uint8_t hp_index, float working_mode, uint32_t now_ms);
-  void observe_compressor_frequency(uint8_t hp_index, float frequency_hz, uint32_t now_ms);
+  void observe_compressor_frequency(uint8_t hp_index, float frequency_hz, uint32_t now_ms, bool protected_cycle);
   void observe_fault_word(uint8_t hp_index, uint16_t register_address, uint16_t word, uint32_t now_ms);
   void observe_pump_context(uint8_t hp_index, bool request_valid, bool request_on, bool relay_valid, bool relay_on,
                             bool flow_switch_valid, bool flow_switch_on, bool feedback_valid, uint16_t feedback_raw,

@@ -265,7 +265,8 @@ struct SimulatedModbus {
     auto& raw = first ? oq_sources::hp1 : oq_sources::hp2;
     raw.compressor_frequency.observe(hz, test_now_ms, true);
     (first ? hp1_compressor_frequency : hp2_compressor_frequency).state = hz;
-    oq_incident_manager.observe_frequency(first ? 1 : 2, hz, test_now_ms);
+    oq_incident_manager.observe_frequency(first ? 1 : 2, hz, test_now_ms,
+                                          oq_boot_resume_runtime::protected_cycle(raw, test_now_ms));
   }
 
   // A captured reply can be delivered later, independently of the current registers.
