@@ -90,6 +90,54 @@ void shared_pump_hold_expires_and_releases_on_permission_loss() {
 #endif
 }
 
+void repeated_poweron_keeps_circulation_until_standby() {
+  for (int slot = 0; slot < (OQ_TOPOLOGY_DUO ? 2 : 1); ++slot) {
+    reset();
+    auto& boot = oq_incident_manager.boot[slot];
+    boot.begin(false, 0, true);  // NVS already records an unresolved attempt.
+#if OQ_TOPOLOGY_DUO
+    auto& raw = slot == 0 ? oq_sources::hp1 : oq_sources::hp2;
+    const bool target = slot != 0;  // A stop through the other unit also affects circulation.
+#else
+    auto& raw = oq_sources::hp1;
+    const bool target = true;
+#endif
+    for (bool queued_write : {false, true}) {
+      assert(!oq_command_runtime::guarded_write(target, 2010, 0, queued_write));
+      assert(!oq_command_runtime::guarded_write(target, 2015, 1000, queued_write));
+    }
+    raw.working_mode.observe(2, test_now_ms, true);
+    boot.observe(2099, 2, test_now_ms);
+    assert(!queued(target, 2010, 0) && !queued(target, 2015, 1000));
+    raw.compressor_frequency.observe(26, test_now_ms, true);
+    boot.observe(2103, 26, test_now_ms);
+    assert(!queued(target, 2010, 0) && !queued(target, 2015, 1000));
+    assert(queued(slot == 0, 3999, 0) && queued(slot == 0, 1999, 0));
+    assert(queued(target, 2010, 4096) && queued(target, 2015, 513));
+    oq_lowflow_fault_active = true;
+    assert(queued(target, 2015, 50));
+    oq_lowflow_fault_active = false;
+    raw.compressor_frequency.observe(0, test_now_ms, true);
+    boot.observe(2103, 0, test_now_ms);
+    assert(!queued(target, 2010, 0));
+    raw.working_mode.observe(0, test_now_ms, true);
+    boot.observe(2099, 0, test_now_ms);
+    assert(queued(target, 2010, 0) && queued(target, 2015, 1000));
+    assert(oq_command_runtime::guarded_write(target, 2010, 0));
+    raw.compressor_frequency.observe(65535, test_now_ms, false);
+    assert(!queued(target, 2010, 0) && !queued(target, 2015, 1000));
+    raw.compressor_frequency.observe(0, test_now_ms, true);
+    raw.working_mode.invalidate();
+    assert(!queued(target, 2010, 0));
+    raw.working_mode.observe(0, test_now_ms, true);
+    test_now_ms += oq_boot_resume::TELEMETRY_FRESH_MS + 1;
+    assert(!queued(target, 2015, 1000));
+    boot.begin(false, 0, true);
+    test_now_ms = oq_boot_resume::SAFETY_ACQUISITION_MS;
+    assert(queued(target, 2010, 0) && queued(target, 2015, 1000));
+  }
+}
+
 void zero_hz_requires_fresh_cycle_evidence() {
   for (int slot = 0; slot < (OQ_TOPOLOGY_DUO ? 2 : 1); ++slot) {
     for (bool initialized : {false, true}) {
@@ -719,6 +767,7 @@ int main() {
   operation_selection_revalidates_queued_commands_in_both_directions();
   confirmed_dew_stop_revalidates_queued_cooling_without_changing_heating_or_manual();
   boot_reads_hold_all_writes_and_abort_on_safety_loss();
+  repeated_poweron_keeps_circulation_until_standby();
   zero_hz_requires_fresh_cycle_evidence();
   stop_during_defrost_precedes_snapshot();
   boot_adoption_requires_live_safety_and_comfort();

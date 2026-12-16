@@ -29,7 +29,8 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
   if (safety_stop != nullptr) *safety_stop = false;
   const unsigned hp = hp1 ? 1U : 2U;
   if (!oq_hp_operation::initialized()) return false;
-  if (address == 2010 || address == 2015) return !oq_boot_resume_runtime::hold_pump();
+  if (address == 2010 || address == 2015)
+    return !oq_boot_resume_runtime::hold_pump(address == 2010 ? value == 0 : value == 1000);
   if (oq_boot_resume_runtime::hold(hp1)) return false;
   if (address == 2006) return true;
   if (value != 0 && (!oq_hp_operation::allows(hp) || id(oq_incident_manager).startup_inhibited(hp))) return false;

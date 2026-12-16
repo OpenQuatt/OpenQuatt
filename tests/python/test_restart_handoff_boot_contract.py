@@ -26,7 +26,7 @@ class RestartHandoffBootContractTest(unittest.TestCase):
         self.assertLess(setup.index("oq_hp_operation::load()"), setup.index("unit.boot_resume.begin"))
         control = ROOT / "openquatt/includes/control"
         write = function_body((control / "oq_compressor_command_runtime.h").read_text(), "inline bool guarded_write")
-        self.assertLess(write.index("!oq_hp_operation::initialized()"), write.index("oq_boot_resume_runtime::hold_pump()"))
+        self.assertLess(write.index("!oq_hp_operation::initialized()"), write.index("oq_boot_resume_runtime::hold_pump("))
         self.assertLess(write.index("!oq_hp_operation::initialized()"), write.index("oq_boot_resume_runtime::hold(hp1)"))
         acquire = function_body((control / "oq_boot_resume_runtime.h").read_text(), "inline int update")
         self.assertLess(acquire.index("!oq_hp_operation::initialized()"), acquire.index("capture(hp1)"))

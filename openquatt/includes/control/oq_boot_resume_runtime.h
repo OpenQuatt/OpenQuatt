@@ -133,11 +133,23 @@ inline bool stop_required(unsigned hp, const Output& incident) {
   return boot && boot->needs_stop(millis(), incident) && manager.startup_inhibited(hp);
 }
 
-inline bool hold_pump() {
+inline bool hold_pump(bool stopping = false) {
+  // A repeated POWERON can block adoption before we know whether the compressors stopped.
+  // Keep the existing circulation until standby or the acquisition limit. Never block recovery.
+  const auto held = [stopping](bool hp1, const oq_sources::HeatPumpReceipts& raw) {
+    if (hold(hp1)) return true;
+    const auto now = oq_sources::monotonic_ms();
+    if (!stopping || now >= oq_boot_resume::SAFETY_ACQUISITION_MS) return false;
+    const auto* boot = id(oq_incident_manager).boot_resume(hp1 ? 1 : 2);
+    constexpr auto age = oq_boot_resume::TELEMETRY_FRESH_MS;
+    return boot && boot->live() &&
+           !(raw.working_mode.fresh(now, age) && raw.working_mode.value == 0 &&
+             raw.compressor_frequency.fresh(now, age) && raw.compressor_frequency.value == 0);
+  };
 #if OQ_TOPOLOGY_DUO
-  if (hold(false)) return true;
+  if (held(false, oq_sources::hp2)) return true;
 #endif
-  return hold(true);
+  return held(true, oq_sources::hp1);
 }
 #undef OQ_RESUME_SECONDARY_ID
 }  // namespace oq_boot_resume_runtime
