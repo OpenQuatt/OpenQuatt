@@ -82,7 +82,8 @@ void shared_pump_hold_expires_and_releases_on_permission_loss() {
       } else {
         test_now_ms += oq_boot_resume::SAFETY_ACQUISITION_MS;
       }
-      assert(queued(!running_hp1, 2010, 0));
+      assert(queued(!running_hp1, 2010, 0) == !lose_permission);
+      assert(queued(!running_hp1, 2010, 4096));
       assert(queued(!running_hp1, 2015, 0));
       assert(boot.stop_required(test_now_ms));
     }
@@ -90,13 +91,16 @@ void shared_pump_hold_expires_and_releases_on_permission_loss() {
 #endif
 }
 
-void repeated_poweron_keeps_circulation_until_standby() {
+void rejected_boot_keeps_circulation_until_standby(bool live) {
   for (int slot = 0; slot < (OQ_TOPOLOGY_DUO ? 2 : 1); ++slot) {
     reset();
     auto& boot = oq_incident_manager.boot[slot];
-    boot.begin(false, 0, true);  // NVS already records an unresolved attempt.
+    boot.begin(false, 0, live);
 #if OQ_TOPOLOGY_DUO
     auto& raw = slot == 0 ? oq_sources::hp1 : oq_sources::hp2;
+    auto& peer = slot == 0 ? oq_sources::hp2 : oq_sources::hp1;
+    peer.working_mode.observe(0, test_now_ms, true);
+    peer.compressor_frequency.observe(0, test_now_ms, true);
     const bool target = slot != 0;  // A stop through the other unit also affects circulation.
 #else
     auto& raw = oq_sources::hp1;
@@ -132,7 +136,7 @@ void repeated_poweron_keeps_circulation_until_standby() {
     raw.working_mode.observe(0, test_now_ms, true);
     test_now_ms += oq_boot_resume::TELEMETRY_FRESH_MS + 1;
     assert(!queued(target, 2015, 1000));
-    boot.begin(false, 0, true);
+    boot.begin(false, 0, live);
     test_now_ms = oq_boot_resume::SAFETY_ACQUISITION_MS;
     assert(queued(target, 2010, 0) && queued(target, 2015, 1000));
   }
@@ -767,7 +771,8 @@ int main() {
   operation_selection_revalidates_queued_commands_in_both_directions();
   confirmed_dew_stop_revalidates_queued_cooling_without_changing_heating_or_manual();
   boot_reads_hold_all_writes_and_abort_on_safety_loss();
-  repeated_poweron_keeps_circulation_until_standby();
+  rejected_boot_keeps_circulation_until_standby(false);  // OTA revoked before reboot.
+  rejected_boot_keeps_circulation_until_standby(true);   // Repeated POWERON.
   zero_hz_requires_fresh_cycle_evidence();
   stop_during_defrost_precedes_snapshot();
   boot_adoption_requires_live_safety_and_comfort();
