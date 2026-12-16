@@ -109,8 +109,9 @@ class Runtime {
                                                                 bool heat_request_active) const {
     const int control_mode = id(oq_control_mode_code);
     const int heat_mode = id(oq_heat_mode_code);
+    const bool zero_boiler_only = id(oq_warmup_trigger_c).state == 0.0f && oq_boiler_only_runtime::requested();
     const bool extension_heat_demand =
-        id(oq_warmup_trigger_c).state == 0.0f && id(ph_run_extension_enabled).state &&
+        !zero_boiler_only && id(oq_warmup_trigger_c).state == 0.0f && id(ph_run_extension_enabled).state &&
         this->warmup_extension_restart_ && heat_request_active &&
         !oq_power_house_run_extension::setpoint_dropped(id(room_setpoint_selected).state,
                                                         this->run_extension_state_.last_setpoint_c);
@@ -126,7 +127,7 @@ class Runtime {
         heat_mode != 1,
         !id(oq_heating_external_support_run),
         this->startup_phase_ == oq_power_house::StartupPhase::READY,
-        id(oq_warmup_enabled).state,
+        id(oq_warmup_enabled).state && !zero_boiler_only,
         id(oq_enabled).state,
         automatic_mode && id(oq_cm_override).current_option() == "Auto",
         no_manual_control,
@@ -190,8 +191,9 @@ class Runtime {
         this->normal_start_input(now_ms, config.ot_room_temperature_fresh, config.ot_room_setpoint_fresh,
                                  id(oq_strategy_heat_request_active)),
         this->intent_state_, oq_warmup_runtime::runtime(), id(room_setpoint_selected).state,
-        id(oq_warmup_trigger_c).state, id(oq_warmup_enabled).state, id(room_temp_selected).state,
-        id(oq_warmup_step_c).state);
+        id(oq_warmup_trigger_c).state,
+        id(oq_warmup_enabled).state && !(id(oq_warmup_trigger_c).state == 0.0f && oq_boiler_only_runtime::requested()),
+        id(room_temp_selected).state, id(oq_warmup_step_c).state);
     const bool normal_heat_demand = start_preparation.normal.eligible;
     const auto& warmup = start_preparation.target;
     const float effective_target_c = warmup.effective_c;

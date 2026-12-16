@@ -302,7 +302,36 @@ static void test_zero_trigger_blocked_step_timer() {
   assert(state.offset_c == settings.step_c);
 }
 
+static void test_extension_timeout_context_transition() {
+  const warm::Settings short_session{0.0f, 0.1f, 300000U, 1U};
+  oq_warmup_runtime::Runtime runtime;
+  warm::Input in{1000U, true, true, true, 1, 1, 19.9f, 20.0f, 0.2f, true, true};
+  runtime.update(in, short_session);
+  assert(runtime.active());
+  in.now_ms += 3600000U;
+  runtime.update(in, short_session);
+  assert(runtime.status() == warm::Status::TIME_LIMIT);
+  in.extension_heat_demand = false;
+  ++in.now_ms;
+  // An explicit invalidation must retain the timeout across the same demand.
+  runtime.invalidate(warm::Status::MODE_CHANGED);
+  // The same uninterrupted demand must not restart merely because the
+  // extension context disappears while the room is already in the band.
+  assert(!runtime.control_target(20.0f, 0.0f, true, in.room_c, 0.1f, true, false, 0.2f).limited);
+  runtime.update(in, short_session);
+  assert(!runtime.active());
+  in.normal_heat_demand = false;
+  ++in.now_ms;
+  runtime.update(in, short_session);
+  in.normal_heat_demand = true;
+  in.room_c = 19.7f;
+  ++in.now_ms;
+  runtime.update(in, short_session);
+  assert(runtime.active());
+}
+
 int main() {
+  test_extension_timeout_context_transition();
   test_timeout_consumer_owner_agreement();
   test_zero_trigger_blocked_step_timer();
   test_recorded_restart(false);

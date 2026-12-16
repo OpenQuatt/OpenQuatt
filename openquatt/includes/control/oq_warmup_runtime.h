@@ -29,7 +29,8 @@ class Runtime {
       const bool preserve_timeout_lockout =
           this->state_.timeout_lockout && this->reset_reason_ != oq_warmup::Status::DISABLED;
       this->state_ = oq_warmup::cancel(this->reset_reason_, preserve_timeout_lockout,
-                                       preserve_timeout_lockout ? this->state_.last_requested_c : NAN);
+                                       preserve_timeout_lockout ? this->state_.last_requested_c : NAN,
+                                       this->state_.timeout_extension_lockout);
       this->reset_pending_ = false;
     }
     this->requested_c_ = input.requested_c;
@@ -80,7 +81,7 @@ class Runtime {
                         (!this->state_.extension_session || extension);
     const bool timeout_blocked =
         this->state_.timeout_lockout &&
-        !oq_warmup::timeout_released(this->state_, requested_c, room_c, comfort_below_c, extension);
+        !oq_warmup::timeout_released(this->state_, requested_c, room_c, comfort_below_c, extension, normal_heat_demand);
     const bool pending_zero = enabled && trigger_c == 0.0f && normal_heat_demand &&
                               (!this->state_.active || this->reset_pending_) && !timeout_blocked &&
                               std::isfinite(requested_c) && std::isfinite(room_c) && std::isfinite(step_c) &&

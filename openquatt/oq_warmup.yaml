@@ -270,7 +270,8 @@ interval:
                     static_cast<uint32_t>(millis()), (${oq_ot_room_temperature_fresh_expr}),
                     (${oq_ot_room_setpoint_fresh_expr}))
               : oq_power_house_tick_core::NormalGateResult{};
-          const bool automatic = automatic_context && (cm != 98 || demand.extension_eligible);
+          const bool zero_boiler_only = id(oq_warmup_trigger_c).state == 0.0f && oq_boiler_only_runtime::requested();
+          const bool automatic = automatic_context && !zero_boiler_only && (cm != 98 || demand.extension_eligible);
           const auto &room = inputs.room;
           const auto &setpoint = inputs.setpoint;
           const bool fresh = room.valid && setpoint.valid && room.fresh && setpoint.fresh && !room.held && !setpoint.held;

@@ -1,8 +1,6 @@
-# Geleidelijk opwarmen: architectuur en fork-aanvulling
+# Geleidelijk opwarmen: architectuur
 
-De eerste delen beschrijven de oorspronkelijke upstream-functie als technische
-baseline. De sectie **Persoonlijke fork: nulgrens en instelbare duur** onderaan
-beschrijft de verschillen van deze fork.
+De eerste delen beschrijven de oorspronkelijke regeling. De sectie **Nulgrens en instelbare duur** beschrijft de aanvullende regelpaden.
 
 De source resolver levert een coherent `RoomControlSnapshot`: geselecteerde
 waarde, validiteit, actuele producer/link, held-status en configuration generation.
@@ -66,7 +64,7 @@ staan, boost groeit met één stap tot 0,5 °C en de staptimer start opnieuw. He
 effectieve doel is `min(thermostaatdoel, tussendoel + boost)`. Bij bereiken of
 overschrijden van het vaste tussendoel wordt boost nul en volgt direct een nieuw
 tussendoel vanaf de gemeten kamer. Een late tick haalt geen gemiste boosts in.
-De sessie eindigt bij bereiken van het volledige thermostaatdoel of na acht uur;
+De sessie eindigt bij bereiken van het volledige thermostaatdoel of na de ingestelde maximale duur (standaard acht uur);
 de comfortband is geen sessie-eindgrens meer. Verlagen annuleert direct.
 
 Een boost kan binnen de Power House-comfortband nog nul room feedback geven.
@@ -124,7 +122,7 @@ gekoppeld Duo-watermodel of fysieke HIL; die kwalificatie volgt afzonderlijk.
 
 Het bestaande zes-float opslagblok blijft compatibel om een NVS-migratie te
 vermijden. Validatie van het volledige blok blijft fail-closed; slots 4/5 worden
-na geldige restore genormaliseerd naar de vaste limieten.
+na geldige restore gevalideerd; slot 4 wordt genormaliseerd naar de vaste boostlimiet en slot 5 bewaart de ingestelde duur.
 
 Power House gebruikt het effectieve target voor room feedback. Heat intent krijgt
 het echte target voor gebruikersedges; tussenstappen zijn geen thermostaatverhoging.
@@ -238,9 +236,9 @@ verlaagd. Live numerieke diagnostiek gebruikt ongeveer 32 B vaste veldopslag
 in de recorder; de werkelijke firmwaredelta en exportpiek worden apart gemeten.
 HTTP export leest alleen een vastgelegde opname, nooit mutable regelstate.
 
-## Persoonlijke fork: nulgrens en instelbare duur
+## Nulgrens en instelbare duur
 
-De persoonlijke fork voegt twee instellingen toe. Een startgrens van 0,0 °C
+Een startgrens van 0,0 °C
 betekent dat de eerste regelvraag bij een normale, geldige warmtevraag begint
 met kamer + één ingestelde stap. De kamer moet wel onder de bestaande normale
 startgrens liggen om dit tussendoel vooraf te begrenzen. De normale heat-intent,
@@ -256,6 +254,8 @@ sessie geldt direct vanaf de oorspronkelijke starttijd; korter zetten kan dus
 de sessie bij de eerstvolgende lifecycle-tick beëindigen. Na time-out blijft
 dezelfde ongewijzigde koude vraag vergrendeld voor warmup; een nieuw setpoint of
 het verlaten van de normale koude startgrens maakt herkwalificatie mogelijk.
+Na een sessie met Langer doorverwarmen moet bovendien de gekwalificeerde
+warmtevraag wegvallen; alleen een contextwisseling heft de vergrendeling niet op.
 De owner en de read-only startvoorbereiding gebruiken hetzelfde vrijgavecriterium;
 de consumer wijzigt de sessiestatus niet.
 De duurinstelling zelf wordt niet apart opgeslagen in een nieuw NVS-veld.
@@ -265,6 +265,8 @@ na `WAIT_WARM_RESTART`. Die observatie geeft geen zelfstandig startrecht. Bij ee
 toegestane herstart kan de dispatchvraag worden begrensd op het laagst haalbare
 vermogen, zonder de oorspronkelijke vraag voor de low-load-startcontrole te
 wijzigen. De normale dispatcher behoudt zijn kandidaatvoorkeuren en toleranties.
+Bij uitsluitend ketelbedrijf is de nieuwe automatische nulgrensregeling niet actief;
+de bestaande positieve startgrenzen en hybride ondersteuning blijven ongewijzigd.
 De low-load-override geldt alleen in de toepasselijke modus en wordt bij
 uitschakelen van Geleidelijk opwarmen of Langer doorverwarmen, of wijzigen van
 de startgrens, direct gewist. Fysieke compressorfeedback, niet enkel een

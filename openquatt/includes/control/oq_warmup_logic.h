@@ -61,6 +61,7 @@ struct State {
   uint32_t step_started_ms = 0;
   Status status = Status::IDLE;
   bool timeout_lockout = false;
+  bool timeout_extension_lockout = false;
   bool extension_session = false;
   bool above_goal = false;
   bool step_blocked = false;
@@ -105,35 +106,45 @@ inline void normalize_stored_settings(float (&saved)[6]) {
   for (int i = 0; i < 6; ++i) saved[i] = defaults[i];
 }
 
-inline State cancel(Status status, bool timeout_lockout = false, float last_requested_c = NAN) {
+inline State cancel(Status status, bool timeout_lockout = false, float last_requested_c = NAN,
+                    bool timeout_extension_lockout = false) {
   State state;
   state.status = status;
   state.timeout_lockout = timeout_lockout;
+  state.timeout_extension_lockout = timeout_lockout && timeout_extension_lockout;
   state.last_requested_c = last_requested_c;
   return state;
 }
 
 // Shared by the lifecycle owner and the read-only start preparation.
-inline bool timeout_released(const State& state, float requested_c, float room_c, float below_c, bool extension) {
+inline bool timeout_released(const State& state, float requested_c, float room_c, float below_c, bool extension,
+                             bool normal_heat_demand) {
   return std::fabs(requested_c - state.last_requested_c) > 0.01f ||
-         (!extension && std::isfinite(below_c) && below_c >= 0.0f && room_c > requested_c - below_c + 0.0001f);
+         (!extension && (!state.timeout_extension_lockout || !normal_heat_demand) && std::isfinite(below_c) &&
+          below_c >= 0.0f && room_c > requested_c - below_c + 0.0001f);
 }
 
 // All timing uses unsigned elapsed durations (including a millis() rollover).
 // A cancelled session never establishes a baseline from unavailable input.
 inline State evaluate(const Input& in, const Settings& settings, State state) {
   if (!in.enabled) return cancel(Status::DISABLED);
-  if (!in.automatic_heating) return cancel(Status::MODE_CHANGED, state.timeout_lockout, state.last_requested_c);
+  if (!in.automatic_heating)
+    return cancel(Status::MODE_CHANGED, state.timeout_lockout, state.last_requested_c, state.timeout_extension_lockout);
   if (!in.fresh || in.room_source == 0 || in.setpoint_source == 0 || !std::isfinite(in.room_c) ||
       !std::isfinite(in.requested_c) || in.requested_c <= 0.0f || !std::isfinite(in.comfort_below_c) ||
       in.comfort_below_c < 0.0f || !valid_settings(settings))
-    return cancel(Status::INPUT_UNAVAILABLE, state.timeout_lockout, state.last_requested_c);
+    return cancel(Status::INPUT_UNAVAILABLE, state.timeout_lockout, state.last_requested_c,
+                  state.timeout_extension_lockout);
 
   const bool zero_blocked = settings.trigger_c == 0.0f && !in.heating_permitted;
   const bool normal_heat_demand = in.normal_heat_demand && !zero_blocked;
   const bool extension = settings.trigger_c == 0.0f && normal_heat_demand && in.extension_heat_demand;
-  if (state.timeout_lockout && timeout_released(state, in.requested_c, in.room_c, in.comfort_below_c, extension))
+  const bool demand_or_blocked = normal_heat_demand || !in.heating_permitted;
+  if (state.timeout_lockout &&
+      timeout_released(state, in.requested_c, in.room_c, in.comfort_below_c, extension, demand_or_blocked)) {
     state.timeout_lockout = false;
+    state.timeout_extension_lockout = false;
+  }
 
   const bool source_changed =
       state.initialized && (state.room_source != in.room_source || state.setpoint_source != in.setpoint_source);
@@ -141,7 +152,7 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
     const Status status = source_changed ? Status::SOURCE_CHANGED : state.status;
     const bool may_start_zero = settings.trigger_c == 0.0f && normal_heat_demand && !state.timeout_lockout &&
                                 (in.room_c < in.requested_c || extension);
-    state = cancel(status, state.timeout_lockout, state.last_requested_c);
+    state = cancel(status, state.timeout_lockout, state.last_requested_c, state.timeout_extension_lockout);
     state.initialized = true;
     state.room_source = in.room_source;
     state.setpoint_source = in.setpoint_source;
@@ -174,6 +185,7 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
     state.active = false;
     state.status = Status::TIME_LIMIT;
     state.timeout_lockout = true;
+    state.timeout_extension_lockout = state.extension_session;
   } else if (state.active && state.extension_session && !extension) {
     state.active = false;
     state.status = Status::IDLE;

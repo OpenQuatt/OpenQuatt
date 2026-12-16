@@ -31,6 +31,7 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
         extension_off = extension_switch.split('    on_turn_off:\n      - lambda: |-\n', 1)[1].strip()
         observer = re.search(r'^    this->warmup_extension_restart_ = .*?^    this->run_extension_state_ = run_ext_decision.next;', runtime, re.M | re.S)
         self.assertIsNotNone(observer)
+        start = runtime[runtime.index('    const auto start_preparation ='):runtime.index('    const bool normal_heat_demand =')]
         # Compile the actual post-extension cap and HP slew handoff, not a
         # second implementation of the request pipeline.
         cap = runtime[runtime.index('    const float effective_requested_w ='):
@@ -146,6 +147,12 @@ namespace oq_power_house_runtime {
     oq_power_house::DemandEvaluationFrame demand_frame_;
 #endif
 ''' + '\n'.join(methods) + r'''
+    oq_power_house_tick_core::StartPreparation prepare() {
+      const uint32_t now_ms = clock_ms;
+      struct Config { bool ot_room_temperature_fresh, ot_room_setpoint_fresh; } config{ot_room_fresh, ot_setpoint_fresh};
+''' + start + r'''
+      return start_preparation;
+    }
     void observe(const oq_power_house_run_extension::Input& run_ext_input,
                  const oq_power_house_run_extension::Decision& run_ext_decision, bool physical_feedback = false) {
       const bool extension_setpoint_dropped = ext_setpoint_dropped(run_ext_input.setpoint_c);
@@ -333,6 +340,26 @@ int main() {
   oq_boiler_only_runtime::selected = true;
   assert(ph.request(input, decision, candidates) == 5400.0f);
   assert(ph.low_load_request_w(1800.0f) == 1800.0f);
+  // A new zero-trigger session must not alter the boiler-only room target.
+  oq_control_mode_code = 1;
+  room_temp_selected.state = 18.0f;
+  hp1_last_applied_level = 1;
+  const auto boiler_gate = ph.normal_start_input(clock_ms, true, true, true);
+  assert(!oq_power_house_tick_core::evaluate_normal_gate(boiler_gate.gate, boiler_gate.intent, ph.intent_state_).eligible);
+  assert(!ph.prepare().target.limited && ph.prepare().target.effective_c == 18.5f);
+  owner_tick();
+  assert(!warmup.active());
+  // An existing zero-trigger session must also be ignored before the owner runs.
+  oq_boiler_only_runtime::selected = false;
+  owner_tick();
+  assert(warmup.active());
+  oq_boiler_only_runtime::selected = true;
+  assert(!ph.prepare().target.limited && ph.prepare().target.effective_c == 18.5f);
+  owner_tick();
+  assert(!warmup.active());
+  hp1_last_applied_level = 0;
+  oq_control_mode_code = 98;
+  room_temp_selected.state = 18.6875f;
   auto boiler_stop = decision;
   boiler_stop.force_comfort_stop = true;
   boiler_stop.warm_restart_c = 18.4f;
