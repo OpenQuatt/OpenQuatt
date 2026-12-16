@@ -11,7 +11,9 @@ globalThis.window = {
 };
 
 const { state } = await import("../js/src/core/state.js");
-const { refreshEntities, startEntityWriteAction } = await import("../js/src/core/entity-sync.js");
+const { getSettingsGroupHydrationKeys, refreshEntities, startEntityWriteAction } = await import("../js/src/core/entity-sync.js");
+const { ENTITY_DEFS } = await import("../js/src/core/config.js");
+const { buildEntityPath } = await import("../js/src/core/domain-helpers.js");
 const { renderPendingConfirmation, resolveConfirmation } = await import("../js/src/core/confirmation.js");
 const { handleNamedButtonAction } = await import("../js/src/core/named-button-actions.js");
 const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
@@ -521,6 +523,61 @@ for (const allowed of [false, true]) {
       assert.equal(state.controlNotice, "");
       assert.match(state.controlError, /opgeslagen keuze niet bevestigd/);
       assert.equal(state.inputDrafts.housePower, "6800");
+    }
+  });
+}
+
+for (const [key, next, destination] of [
+  ["electricityFixedTariff", 0.31, "tariffs"],
+  ["electricityOffPeakTariff", 0.24, "tariffs"],
+  ["electricityOffPeakStart", 22, "tariffs"],
+  ["electricityOffPeakEnd", 8, "tariffs"],
+  ["gasFixedTariff", 1.21, "tariffs"],
+  ["electricityPurchaseFee", 0.03, "tariffs"],
+  ["gasPurchaseFee", 0.11, "tariffs"],
+  ["gasFixedTariff", 1.22, "installation"],
+  ["maxWater", 45, "tariffs"],
+]) {
+  test(`numerieke instelling ${key}: passende vervolgreads in ${destination}`, async t => {
+    const previousGroup = state.settingsGroup;
+    t.after(() => { state.settingsGroup = previousGroup; });
+    state.appView = "settings";
+    state.settingsGroup = "tariffs";
+    const previous = 1;
+    state.entities[key] = { value: previous, state: String(previous), max_value: 60, step: next % 1 ? 0.000001 : 1 };
+    let stored = previous;
+    const reads = new Set();
+    let writes = 0;
+    const entity = ENTITY_DEFS[key];
+    const path = buildEntityPath(entity.domain, entity.name, "set");
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+      if (url === "/openquatt/entities") {
+        const payload = await bulkResponse(options.body).json();
+        Object.keys(payload.entities).forEach(field => reads.add(field));
+        if (payload.entities[key]) payload.entities[key] = { value: stored, state: String(stored) };
+        return response(payload);
+      }
+      if (url.startsWith(`${path}?`)) {
+        assert.equal(options.method, "POST");
+        stored = Number(new URLSearchParams(url.split("?")[1]).get("value"));
+        writes += 1;
+        // Navigation can occur while the write response is still pending.
+        state.settingsGroup = destination;
+      }
+      return response({});
+    });
+
+    assert.equal(await commitNumber(key, next), true);
+    assert.equal(writes, 1);
+    assert.equal(stored, next);
+    assert.equal(state.entities[key].value, next);
+    assert.equal(state.entities[key].max_value, 60);
+    assert.equal(state.controlError, "");
+    if (destination === "tariffs" && key !== "maxWater") {
+      assert.deepEqual(reads, new Set(getSettingsGroupHydrationKeys("tariffs")));
+      assert.equal(reads.has("flowKp"), false);
+    } else {
+      assert.ok(reads.has(key) && reads.has("flowKp") && reads.has("electricityFixedTariff"));
     }
   });
 }

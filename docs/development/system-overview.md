@@ -58,10 +58,10 @@ Custom entrypoints must also replace the removed connection packages
 runtime selection, including W5500 power management. Do not retain the former
 separate SPI power-down component alongside it.
 
-Historical release-artifact aliases remain available for existing download and
-OTA paths. `duo_hil.yaml` has a separate testcontroller identity; scenario
-overlays live under `scripts/hil/configs/` and are excluded from
-`build_targets.yaml`.
+Each Q topology has one set of factory and OTA files for both interfaces.
+
+`duo_hil.yaml` has a separate test controller identity. Scenario overlays live
+under `scripts/hil/configs/` and are excluded from `build_targets.yaml`.
 
 Each entrypoint includes:
 
@@ -472,7 +472,7 @@ The Heatpump Controller Q-edition profile is defined in `openquatt/profiles/heat
 
 This entrypoint owns the pin/capability map and Q release-manifest templates.
 Its modules are grouped under `openquatt/profiles/heatpump_controller_q/`: local
-PT1000/flow sensors, hardware revision, status LEDs and CiC compatibility.
+PT1000/flow sensors, hardware revision and status LEDs.
 The hardware-revision C++ helper lives under `openquatt/includes/hardware/`
 and is included through the shared header directory. Headers from that
 directory must not also be listed individually in `esphome.includes`; ESPHome

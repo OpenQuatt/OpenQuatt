@@ -99,11 +99,13 @@ De mainloop vult de status bij elke check-in in de PSRAM-opslag, met een lambda 
 | `silent_active` | `oq_silent_active` (nieuw veld in het protocol) |
 | `supply_target` | `oq_strategy_supply_target_temp_sensor` (aanvoerdoel van de strategie) |
 | `power_demand_w` | `oq_strategy_requested_power_w_sensor` (gevraagd vermogen van de strategie) |
-| `installation` | `topology` (`single`/`duo`, uit het aantal warmtepompen), `boiler` (`none` zonder `oq_aux_heat_source_present`, anders `relay` of `opentherm` volgens `oq_boiler_connection`), `cooling_enabled` (`cooling_enable_selected`), `strategy` (`power_house`/`heating_curve` uit `oq_heat_control_mode`), `connection` (`wifi`/`ethernet` uit `oq_connection_text`), `wifi_rssi_dbm` (`oq_wifi_signal`, alleen op wifi). Geen IP-adres. |
+| `installation` | `topology` (`single`/`duo`, uit het aantal warmtepompen), `boiler` (`none` zonder `oq_aux_heat_source_present`, anders `relay` of `opentherm` volgens `oq_boiler_connection`), `cooling_enabled` (`cooling_enable_selected`), `strategy` (`power_house`/`heating_curve` uit `oq_heat_control_mode`), `connection` (`wifi`/`ethernet` uit `oq_connection_text`), `wifi_rssi_dbm` (`oq_wifi_signal`, alleen op wifi), `chill_support` (`oq_chill_support_enabled`). Geen IP-adres. |
+| `chill_help` | waarom de warmtepomp draait terwijl er Chills actief zijn, uit `oq_chill_heat_pump_help` (*Chill warmtepomphulp*): `geen` → `none`, `alleen chill` → `chill_only`, `met huis` → `with_house` |
 | `heat_pumps[]` | per HP: `running` (`get_outputs(i).running_confirmed`), `compressor_hz`, `defrost` (zoals de web-app), `power_el_w`, `power_th_w` / koelvermogen, en wat het technische schema in de web-app toont: `compressor_hz_demand`, `water_in_temp`, `water_out_temp`, `flow_lph`, `outside_temp`, `fan_rpm`, `condenser_pressure_bar` (persdruk), `evaporator_pressure_bar` (zuigdruk), `discharge_temp` (`gas_discharge_temp`), `suction_temp` (`gas_return_temp`), `inner_coil_temp`, `evaporator_coil_temp`, `eev_steps`, `four_way_valve`, `crankcase_heater`, `bottom_plate_heater` |
+| `chills[]` | elke slot met een gekoppelde controller (`oq_chill_peer_id_N` niet leeg), ook als de Chill uit staat; `[]` zonder Chill. Per Chill: `slot` (1 of 2, het vaste adres voor latere bediening), `name` (`oq_chill_label_N`, `null` als leeg; alleen hele UTF-8-tekens, hooguit 24 bytes), `enabled`, `commissioned`, `link` (`oq_chill_link_state_N`: `unpaired`, `waiting`, `auth_failed`, `connecting`, `connected`, `disabled`), `mode` (wat OpenQuatt de Chill opdraagt, `oq_chill_cmd_mode_N`: `off`, `cooling`, `heating`), `running`, `manual_mode` (`oq_chill_manual_mode_N`: `auto`, `off`, `cool`, `heat`), `setpoint` (`oq_chill_setpoint_N`), `fan` (`oq_chill_fan_mode_N`: `low`, `normal`, `high`), `room_temp`, `humidity`, `water_in_temp`, `water_out_temp`, `flow_ok`, `fault`, `attention` en `attention_min` (waarom de Chill-controller de unit uit houdt of laat wachten, zoals de web-app: `none`, `unit_silent`, `unit_fault`, `unit_locked`, `frost_wait`, `frost_pause`, `unit_protection`, of `other` van een nieuwere controller; `null` zonder verse telemetrie), `water_tank` (`unknown`, `ok`, `half`, `full`, `missing`), `hookup_reversed`. Alleen lezen: niets in de status bedient een Chill. |
 | `incidents_active` | aantal actieve meldingen in de lijst die dezelfde check-in meestuurt; `null` zolang de controller ze nog niet kent |
 
-Een onbekende of ongeldige waarde wordt `null`. Een check-in met alleen de status is ongeveer 0,9 KB (Single) of 1,4 KB (Duo). De body-buffer is 6 KB, genoeg voor een Duo-status met een historie en een handvol meldingen (hosttest); past het niet, dan vallen achtereenvolgens de status, de lijst en de historie weg.
+Een onbekende of ongeldige waarde wordt `null`. Een check-in met alleen de status is ongeveer 0,9 KB (Single) of 1,4 KB (Duo); een Chill voegt ongeveer 0,4 KB toe. Een drukke Duo-status met twee Chills is 2,3 KB, onder de 4 KB die de cloud per status aanneemt (hosttest); bij meer dan vier Chills moet die grens omhoog. De body-buffer is 8 KB (PSRAM), genoeg voor een Duo-status met twee Chills, een historie en een handvol meldingen (hosttest: 6,6 KB); past het niet, dan vallen achtereenvolgens de status, de lijst en de historie weg.
 
 ## Meldingen (`event`)
 
@@ -144,13 +146,14 @@ De cloud bewaart geen historie; de controller bouwt hem bij een verzoek op de ma
 
 | Weergave | Blokken | Bron op de controller |
 |---|---|---|
-| Dag | vermogen per 15 min, energie en COP per uur, de laatste 23 volle uren plus het lopende uur | uren: `openquatt_energy_history`; vermogen: `openquatt_trends` |
+| Dag | vermogen per 15 min, energie en COP per uur, vandaag vanaf lokale middernacht tot en met het lopende kwartier en uur (zoals de dag in de web-app) | uren: `openquatt_energy_history`; vermogen: `openquatt_trends` |
 | Week | vermogen per 2 uur, energie per dag, COP per 6 uur, zes volle dagen plus vandaag vanaf lokale middernacht | idem |
 
 - **Uren:** `OpenQuattEnergyHistory::visit_recent_hours` geeft eerst de nieuwste 32 dagrecords met uren uit flash (na een herstart staat alleen vandaag in de live uren), daarna de live uren uit de PSRAM-ring, die nieuwer zijn. Het beleid (`add_history_hour`) zet elk uur op zijn UTC-uur; een uur dat twee keer langskomt, telt één keer. Het slot op de uurstatus wordt niet afgewacht: is het bezet (import of wissen), dan krijgt het verzoek `history_unavailable`.
 - **Vermogen:** `OpenQuattTrends::average_power` middelt de 5-minutenwaarden `input_w`/`output_w` per blok; een blok zonder metingen wordt `null`.
 - **Energie:** elektrisch, warmte (warmtepomp) en ketel in kWh per blok; een uur zonder record telt als 0, want het protocol kent daar geen `null`. **COP:** warmte ÷ (elektrisch − koelen), `null` onder 10 Wh invoer.
-- **Zomer- en wintertijd:** het herhaalde uur in oktober valt op één van de twee UTC-uren (het andere blijft leeg), het overgeslagen uur in maart bestaat niet. Een dag met 23 of 25 uur blijft één dag.
+- **Zomer- en wintertijd:** het herhaalde uur in oktober valt op één van de twee UTC-uren (het andere blijft leeg), het overgeslagen uur in maart bestaat niet. Een dag met 23 of 25 uur blijft één dag; de dag heeft dan 23 of 25 uren en tot 100 kwartieren.
+- **Geen `mktime`:** ESPHome (2026.11) stelt op de controller geen `TZ` in, maar vervangt alleen `localtime_r` door eigen tijdzonecode. `mktime` leest lokale tijd daar als UTC, waardoor elk uur een uur te laat in de historie stond. Het beleid rekent lokale datum en uur daarom om met `localtime_r` (`local_hour_start`). De hosttest blokkeert `mktime`, zodat een nieuw gebruik niet compileert.
 - Het antwoord volgt het compacte formaat uit het protocol (`start`, `step`, reeksen) en is voor een dag ongeveer 2 KB.
 
 ## Geheugen
@@ -165,7 +168,7 @@ Met een eigen taak kostte de cloud op een Q Duo ~9,7 KB vrij intern geheugen (va
 
 - Zonder cloud: geen sessie, geen socket, en de cloud start de gedeelde taak niet. Eenmaal gestart blijft de taak bestaan, ook na uitschakelen, tot een herstart.
 - `socket.consume_sockets(1, "openquatt_cloud")`: hooguit één TLS-sessie tegelijk.
-- Toestand en buffers in strikt PSRAM met een fail-closed pad: lukt de allocatie niet, dan blijft de cloud uit met een duidelijke reden.
+- Toestand en buffers in strikt PSRAM met een fail-closed pad: lukt de allocatie niet, dan blijft de cloud uit met een duidelijke reden. Het budget daarvoor is 24 KB (`static_assert` in `OpenQuattCloud.h`); sinds de Chills in de status staan is de body 8 KB.
 - HIL-meting volgens CONTRIBUTING.md vóór een release: basislijn en kandidaat met dezelfde configuratie, cloud uit en aan, na een volledige herstart. Scenario's: opstarten en eerste check-in (stack-watermerk van de gedeelde taak, `worker_stack_min` in de status), een gesloten sessie vervangen, OTA met open sessie, weer of tarieven terwijl de sessie open is, check-ins elke 5 s (app open) tegelijk met gebruik van de web-app en Home Assistant, en later historieverzoeken. Zonder marge voor de zwaarste gelijktijdige allocatie gaat het niet mee in een release.
 - Onafhankelijke review vóór publicatie (geheugen, gelijktijdigheid, levenscyclus).
 
@@ -182,7 +185,7 @@ De QR-code komt van een kleine, eigen encoder in de bron (`features/qr-code.js`,
 
 ## Wijzigingen aan het protocol (cloudrepo)
 
-- `state`: `silent_active`, `supply_target`, `power_demand_w`, `installation` en de details per warmtepomp toevoegen. Alleen nieuwe velden, dus contract v1 blijft gelden; de cloud bewaart en geeft de status ongewijzigd door.
+- `state`: `silent_active`, `supply_target`, `power_demand_w`, `installation` en de details per warmtepomp toevoegen. Later `installation.chill_support`, `chill_help` en `chills[]`. Alleen nieuwe velden, dus contract v1 blijft gelden; de cloud bewaart en geeft de status ongewijzigd door.
 - `event`: veld `hp`, en een bericht met de lijst actieve meldingen na verbinden. `hp` `0` met keys `installation.…` voor de installatieproblemen.
 - App: installatiegegevens uit `state.installation` en de details per warmtepomp tonen.
 

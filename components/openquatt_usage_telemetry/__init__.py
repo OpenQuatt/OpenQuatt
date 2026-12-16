@@ -64,7 +64,6 @@ CONF_LOOP_TIME_SENSOR = "loop_time_sensor"
 CONF_INTERNAL_TEMPERATURE_SENSOR = "internal_temperature_sensor"
 CONF_WIFI_SIGNAL_SENSOR = "wifi_signal_sensor"
 CONF_CIC_POLLING_SWITCH = "cic_polling_switch"
-CONF_CIC_COMPATIBILITY_SWITCH = "cic_compatibility_switch"
 CONF_OT_THERMOSTAT_SWITCH = "ot_thermostat_switch"
 CONF_BOILER_ASSIST_SWITCH = "boiler_assist_switch"
 CONF_BOILER_CONNECTION_SELECT = "boiler_connection_select"
@@ -139,7 +138,6 @@ CONFIG_SCHEMA = cv.All(
             cv.Required(CONF_INTERNAL_TEMPERATURE_SENSOR): cv.use_id(sensor.Sensor),
             cv.Optional(CONF_WIFI_SIGNAL_SENSOR): cv.use_id(sensor.Sensor),
             cv.Required(CONF_CIC_POLLING_SWITCH): cv.use_id(switch.Switch),
-            cv.Optional(CONF_CIC_COMPATIBILITY_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_OT_THERMOSTAT_SWITCH): cv.use_id(switch.Switch),
             cv.Required(CONF_BOILER_ASSIST_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_BOILER_CONNECTION_SELECT): cv.use_id(select.Select),
@@ -271,9 +269,6 @@ async def to_code(config):
         cg.add(var.set_wifi_signal_sensor(wifi_signal_sensor))
     cic_polling_switch = await cg.get_variable(config[CONF_CIC_POLLING_SWITCH])
     cg.add(var.set_cic_polling_switch(cic_polling_switch))
-    if cic_compatibility_switch_id := config.get(CONF_CIC_COMPATIBILITY_SWITCH):
-        cic_compatibility_switch = await cg.get_variable(cic_compatibility_switch_id)
-        cg.add(var.set_cic_compatibility_switch(cic_compatibility_switch))
     if ot_thermostat_switch_id := config.get(CONF_OT_THERMOSTAT_SWITCH):
         ot_thermostat_switch = await cg.get_variable(ot_thermostat_switch_id)
         cg.add(var.set_ot_thermostat_switch(ot_thermostat_switch))

@@ -16,9 +16,8 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
   export function renderSettingsOpenThermCicSection() {
     const hasOpenThermConfig = hasEntity("otEnabled");
     const hasCicConfig = hasEntity("cicPollingEnabled") || hasEntity("cicFeedUrl");
-    const hasCicCompatibilityConfig = hasEntity("cicCompatibilityMode");
     const hasStatus = hasEntity("otLinkProblem") || hasEntity("otbLinkAvailable") || hasEntity("otbConnectionState") || hasEntity("boilerCommandValid") || hasEntity("cicDataStale") || hasEntity("cicJsonFeedOk");
-    if (!hasOpenThermConfig && !hasCicConfig && !hasCicCompatibilityConfig && !hasStatus) {
+    if (!hasOpenThermConfig && !hasCicConfig && !hasStatus) {
       return "";
     }
 
@@ -166,10 +165,10 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         renderBinaryDiagnosticItem("otbFlameFault", t("settingsIntegrations.diagOtbFlameFault"), t("settingsIntegrations.diagYes"), t("settingsIntegrations.diagNo"), { warningWhenActive: true }),
         renderBinaryDiagnosticItem("otbAirPressureFault", t("settingsIntegrations.diagOtbAirFault"), t("settingsIntegrations.diagYes"), t("settingsIntegrations.diagNo"), { warningWhenActive: true }),
         renderBinaryDiagnosticItem("otbWaterOverTemp", t("settingsIntegrations.diagOtbOverTemp"), t("settingsIntegrations.diagYes"), t("settingsIntegrations.diagNo"), { warningWhenActive: true }),
-        renderValueDiagnosticItem("otbOemFaultCode", t("settingsIntegrations.diagOtbOemFault")),
-        renderValueDiagnosticItem("otbOemDiagnosticCode", t("settingsIntegrations.diagOtbOemDiag")),
+        renderValueDiagnosticItem("otbOemFaultCode", t("settingsIntegrations.diagOtbOemFault"), { identifier: true }),
+        renderValueDiagnosticItem("otbOemDiagnosticCode", t("settingsIntegrations.diagOtbOemDiag"), { identifier: true }),
         renderValueDiagnosticItem("otbLastResponseAge", t("settingsIntegrations.diagOtbLastAge")),
-        renderValueDiagnosticItem("otbLastResponseId", t("settingsIntegrations.diagOtbLastId")),
+        renderValueDiagnosticItem("otbLastResponseId", t("settingsIntegrations.diagOtbLastId"), { identifier: true }),
         renderValueDiagnosticItem("otbResponseCount", t("settingsIntegrations.diagOtbResponses")),
       );
     }
@@ -228,7 +227,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
               ${urlField}
             </div>
           ` : ""}
-          ${renderSettingsIntegrationSwitchCard("cicCompatibilityMode", t("settingsIntegrations.cicCompatTitle"), t("settingsIntegrations.cicCompatCopy"), t("settingsIntegrations.cicCompatNote"))}
         </div>
         ${diagnosticsPanel}
       `,

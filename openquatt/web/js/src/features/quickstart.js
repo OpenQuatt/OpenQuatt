@@ -6,8 +6,8 @@ import { createScrollKeeper } from "../core/scroll-keeper.js";
 import { renderModalShell } from "../core/modal-shell.js";
 import { state } from "../core/state.js";
 import { formatNumber, optionLabel, t } from "../i18n/index.js";
-import { getDeviceMeta, getFirmwareBuildConnection, getInstallationTopology } from "./device-context.js";
-import { getFirmwareBuildSwitchModel, getFirmwareChannelLabel, getFirmwareCurrentVersion, getFirmwareLatestVersion, getFirmwareProgressModel, getFirmwareUpdateEntity, isFirmwareEntityAlignedWithChannel, isFirmwareUpdateEntityForBuild, isQuickStartSetupFirmwareCurrent, reconcileStoredQuickStartSetupInstall } from "./firmware-update.js";
+import { getDeviceMeta, getInstallationTopology } from "./device-context.js";
+import { getQuickStartSetupModel, getFirmwareChannelLabel, getFirmwareCurrentVersion, getFirmwareLatestVersion, getFirmwareProgressModel, getFirmwareUpdateEntity, isFirmwareEntityAlignedWithChannel, isFirmwareUpdateEntityForBuild, reconcileStoredQuickStartSetupInstall } from "./firmware-update.js";
 import { getOduGenerationDetectionModel } from "./odu-generation-ui.js";
 import { formatSettingsOptionLabel, renderSettingsFieldCard, renderSettingsInfoToggle } from "../settings/controls.js";
 import { renderFlowSettingsFields, renderHeatingCurveProfileField, renderHeatingStrategyExplainCards, renderPowerHouseAdvancedField, renderPowerHouseBaseFields, renderSettingsCurveInputs, renderStrategySelectionFields } from "../settings/heating.js";
@@ -19,24 +19,6 @@ import { escapeHtml } from "../core/html.js";
 import { renderUsageTelemetryConsent, renderUsageTelemetryDisclosure } from "./usage-telemetry.js";
 import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure } from "./performance-telemetry.js";
 
-  export function getQuickStartSetupModel() {
-    const currentTopology = getInstallationTopology();
-    const currentConnection = getFirmwareBuildConnection() || (hasEntity("preferredConnection") ? "wifi" : "");
-    const currentKey = `${currentTopology}:${currentConnection}`;
-    const selectedKey = state.quickStartSetupDraft || currentKey;
-    const [targetTopology, targetConnection] = selectedKey.split(":");
-    const switchModel = getFirmwareBuildSwitchModel(targetTopology, targetConnection);
-    return {
-      ...switchModel,
-      currentConnection,
-      currentKey,
-      selectedKey,
-      changes: selectedKey !== currentKey,
-      targetIsDuo: targetTopology === "duo",
-      targetIsEthernet: targetConnection === "eth",
-    };
-  }
-
   export function renderSetupWorkspace() {
     const model = getQuickStartSetupModel();
     const progress = getFirmwareProgressModel();
@@ -47,21 +29,16 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
       && isFirmwareUpdateEntityForBuild(model.targetBuildLabel, firmwareEntity);
     const currentVersion = getFirmwareCurrentVersion(firmwareEntity) || t("common.unknown");
     const mainVersion = mainManifestReady ? getFirmwareLatestVersion(firmwareEntity) || t("common.unknown") : t("quickStart.setupPendingCheck");
-    const firmwareCurrent = mainManifestReady && isQuickStartSetupFirmwareCurrent(model);
+    const firmwareCurrent = model.firmwareCurrent;
     const canKeepCurrentSoftware = model.available
       && model.currentTopology === model.targetTopology
-      && model.currentConnection === model.targetConnection
       && !firmwareCurrent;
-    const unifiedNetworkBuild = hasEntity("preferredConnection");
     const options = [
-        ["single:wifi", "Single · Wi-Fi", t("quickStart.setupOptSingleWifiCopy")],
-        ["single:eth", "Single · Ethernet", t("quickStart.setupOptSingleEthCopy")],
-        ["duo:wifi", "Duo · Wi-Fi", t("quickStart.setupOptDuoWifiCopy")],
-        ["duo:eth", "Duo · Ethernet", t("quickStart.setupOptDuoEthCopy")],
-      ].filter(([key]) => !unifiedNetworkBuild || key.endsWith(`:${model.currentConnection}`));
+      ["single", "Single", t("quickStart.setupOptSingleCopy")],
+      ["duo", "Duo", t("quickStart.setupOptDuoCopy")],
+    ];
     const requirements = [
-      model.targetIsDuo ? t("quickStart.setupReqDuo") : t("quickStart.setupReqSingle"),
-      model.targetIsEthernet ? t("quickStart.setupReqEth") : t("quickStart.setupReqWifi"),
+      model.targetTopology === "duo" ? t("quickStart.setupReqDuo") : t("quickStart.setupReqSingle"),
       firmwareCurrent
         ? t("quickStart.setupReqCurrent")
         : t("quickStart.setupReqOta"),
@@ -71,13 +48,11 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
       <section class="oq-helper-panel">
         <p class="oq-helper-label">${escapeHtml(getQuickStepKicker("setup"))}</p>
         <h2 class="oq-helper-section-title">${escapeHtml(getQuickStepTitleById("setup"))}</h2>
-        <p class="oq-helper-section-copy">${escapeHtml(unifiedNetworkBuild
-          ? t("quickStart.setupUnifiedCopy")
-          : t("quickStart.setupQEditionCopy"))}</p>
+        <p class="oq-helper-section-copy">${escapeHtml(t("quickStart.setupQEditionCopy"))}</p>
         <div class="oq-helper-fields">
           ${options.map(([key, title, copy]) => {
-            const selected = model.selectedKey === key;
-            const current = model.currentKey === key;
+            const selected = model.targetTopology === key;
+            const current = model.currentTopology === key;
             return `
               <button
                 class="oq-helper-field oq-helper-field--step${selected ? " is-current" : ""}"
@@ -121,11 +96,11 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
                 ? t("quickStart.setupKeepCurrent")
                 : t("quickStart.setupFirmwareCheck"))}</p>
             <label class="oq-helper-modal-check">
-              <input type="checkbox" data-oq-quickstart-setup-confirm="true" ${state.quickStartSetupConfirmed ? "checked" : ""} ${busy ? "disabled" : ""}>
+              <input type="checkbox" data-oq-quickstart-setup-confirm="${escapeHtml(model.confirmation)}" ${model.confirmed ? "checked" : ""} ${busy || !model.confirmation ? "disabled" : ""}>
               <span>${escapeHtml(requirements.join(" "))}</span>
             </label>
             <div class="oq-firmware-advanced-footer">
-              <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="install-quickstart-setup" ${busy || !state.quickStartSetupConfirmed || !model.canInstall ? "disabled" : ""}>
+              <button class="oq-helper-button oq-helper-button--primary" type="button" data-oq-action="install-quickstart-setup" ${busy || !model.confirmed || !model.canInstall ? "disabled" : ""}>
                 ${escapeHtml(busy
                   ? t("quickStart.setupChecking")
                   : firmwareCurrent
@@ -135,7 +110,7 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
                       : t("quickStart.setupConfirmCheck"))}
               </button>
               ${canKeepCurrentSoftware ? `
-                <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="keep-current-quickstart-setup" ${busy || !state.quickStartSetupConfirmed ? "disabled" : ""}>
+                <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="keep-current-quickstart-setup" ${busy || !model.confirmed ? "disabled" : ""}>
                   ${escapeHtml(t("quickStart.setupKeepSoftware"))}
                 </button>
               ` : ""}

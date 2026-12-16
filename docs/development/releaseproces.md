@@ -181,7 +181,7 @@ git push origin "refs/tags/${TAG}"
    Wait for its success before applying the final GitHub notes. Do not publish
    its draft early or replace generated text while publication is running.
 9. Run the [generic verifier](release-verification.md) against the exact source,
-   downloads and fresh metadata. It checks matrix-derived assets/aliases and
+   downloads and fresh metadata. It checks matrix-derived assets and
    legacy EOL manifests, sizes/SHA256, OTA versions/URLs/MD5, exact Q ELF/map
    symbols and retention, and the **post-release** Pages version and byte-identical
    factory binaries. An earlier main-push Pages success is not the final check.

@@ -57,6 +57,44 @@ class Runtime {
     return selected.value;
   }
 
+  void publish_display_flows(float mismatch_threshold_lph) const {
+    // Sample both units before publishing either value on the main loop.
+    const auto now = oq_sources::monotonic_ms();
+    const bool v1 = id(hp_generation).has_state() && id(hp_generation).current_option() == "V1";
+    const float hp1 = oq_flow_control::fresh_flow_lph(oq_sources::hp1.flow, now, 30000U);
+#if OQ_TOPOLOGY_DUO
+    const float hp2 = oq_flow_control::fresh_flow_lph(oq_sources::hp2.flow, now, 30000U);
+#else
+    const float hp2 = NAN;
+#endif
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    const float controller = id(flow_rate_controller).has_state() ? id(flow_rate_controller).state : NAN;
+#else
+    const float controller = NAN;
+#endif
+    // Rebuild the V1 fallback with the same fresh inputs as the individual readings.
+    const float local = oq_flow_control::select_local_flow(OQ_TOPOLOGY_DUO, controller, hp2, mismatch_threshold_lph);
+    const float selected =
+        oq_input_source::display_selected_flow(oq_sensor_source::runtime().flow_selection(), hp1, hp2, local);
+    const auto reading = [&](const auto& detected, float measured) {
+      using Generation = oq_input_source::DisplayFlowGeneration;
+      auto generation = Generation::UNKNOWN;
+      if (detected.has_state()) {
+        if (detected.state == "V1") generation = Generation::V1;
+        if (detected.state == "V1.5" || detected.state == "V2") generation = Generation::WITH_ODU_METER;
+      }
+      return oq_input_source::heat_pump_display_flow(v1, OQ_TOPOLOGY_DUO, generation, measured, selected, controller,
+                                                     local);
+    };
+    const float first = reading(id(hp1_generation), hp1);
+#if OQ_TOPOLOGY_DUO
+    const float second = reading(id(hp2_generation), hp2);
+#else
+    const float second = NAN;
+#endif
+    id(oq_service_status_endpoint).set_display_flows(first, second);
+  }
+
   bool flow_mismatch(float threshold_lph, float hysteresis_lph) {
     const oq_flow::PumpRelayState hp1_pump{id(hp1_is_online) && id(hp1_pump_relay).has_state(),
                                            id(hp1_pump_relay).state};

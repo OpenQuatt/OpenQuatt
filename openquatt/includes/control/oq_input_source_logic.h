@@ -353,4 +353,39 @@ inline FlowSelection select_flow(const FlowInputs& input) {
   return result;
 }
 
+// Presentation only: a V1 uses the shared water circuit flow, while an ODU
+// with its own meter must keep that reading (including a genuine zero).
+enum class DisplayFlowGeneration : uint8_t { UNKNOWN, V1, WITH_ODU_METER };
+
+// Keep the selected route, but drop stale Modbus values even when the sensor still caches them.
+inline float display_selected_flow(const FlowSelection& selected, float hp1, float hp2, float local) {
+  if (!selected.valid) return NAN;
+  switch (selected.route) {
+    case FlowRoute::HP1:
+      return hp1;
+    case FlowRoute::HP2:
+      return hp2;
+    case FlowRoute::AGGREGATE:
+      return local;
+    default:
+      return selected.value;
+  }
+}
+
+inline float heat_pump_display_flow(bool configured_v1, bool duo, DisplayFlowGeneration generation, float odu_flow,
+                                    float selected_flow, float controller_flow, float local_flow) {
+  const auto valid = [](float value) { return isfinite(value) && value >= 0.0f; };
+  if (!configured_v1 || (duo && generation == DisplayFlowGeneration::WITH_ODU_METER))
+    return valid(odu_flow) ? odu_flow : NAN;
+
+  // A positive reading on an as-yet unidentified unit in a V1 Duo can be
+  // its own meter. Zero alone is not evidence that such a meter exists.
+  if (duo && generation == DisplayFlowGeneration::UNKNOWN && valid(odu_flow) && odu_flow > 0.0f) return odu_flow;
+
+  if (valid(selected_flow)) return selected_flow;
+  if (valid(controller_flow)) return controller_flow;
+  if (valid(local_flow)) return local_flow;
+  return !duo && valid(odu_flow) ? odu_flow : NAN;
+}
+
 }  // namespace oq_input_source

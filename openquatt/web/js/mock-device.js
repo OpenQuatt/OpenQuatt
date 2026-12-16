@@ -390,6 +390,28 @@
   }
 
   function getEntity(domain, name) {
+    // Preview only: model the service snapshot's display flows.
+    const display = domain === "sensor" && /^HP([12]) - Display flow$/.exec(name);
+    if (display) {
+      const hp = Number(display[1]);
+      if (hp === 2 && state.installation === "single") return undefined;
+      const valueOf = (sensorName) => {
+        const value = entities.get(entityKey("sensor", sensorName))?.value;
+        return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+      };
+      const raw = valueOf(`HP${hp} - Flow`);
+      const v1 = entities.get(entityKey("select", "Quatt Hybrid version"))?.value === "V1";
+      const duo = state.installation === "duo";
+      const generation = entities.get(entityKey("text_sensor", `HP${hp} - ODU generation`))?.value;
+      let value = raw;
+      if (v1 && (!duo || !["V1.5", "V2"].includes(generation))) {
+        if (!duo || generation === "V1" || !(raw > 0)) {
+          value = valueOf("Flow average (Selected)") ?? valueOf("Controller Flow")
+            ?? valueOf("Flow average (local)") ?? (duo ? null : raw);
+        }
+      }
+      return { domain, name, value: value === null ? null : Math.round(value), state: "", uom: "L/h" };
+    }
     return entities.get(entityKey(domain, name));
   }
 
@@ -1053,6 +1075,8 @@
   const SERVICE_STATUS_ENTITY_MAP = {
     warmupStatus: ["sensor", "Controlled warmup status"],
     warmupElapsed: ["sensor", "Controlled warmup elapsed"],
+    hp1DisplayFlow: ["sensor", "HP1 - Display flow"],
+    hp2DisplayFlow: ["sensor", "HP2 - Display flow"],
     commissioningStatus: ["text_sensor", "Commissioning status"],
     cm100Active: ["binary_sensor", "CM100 active"],
     boilerPowerTestResult: ["sensor", "Boiler power test result"],
@@ -2243,7 +2267,6 @@
     setEntity("text_sensor", "Usage statistics installation ID", { value: "7df1c1f8-fc47-4ac8-b0d7-94d8c42d772f", state: "7df1c1f8-fc47-4ac8-b0d7-94d8c42d772f" });
     setEntity("text", "CIC - Feed URL", { value: "http://192.168.2.117:8080/beta/feed/data.json", state: "http://192.168.2.117:8080/beta/feed/data.json" });
     setEntity("switch", "OpenTherm Enabled", { value: false, state: false });
-    setEntity("switch", "CiC Compatibility Mode", { value: false, state: false });
     setEntity("switch", "Trendopslag", { value: true, state: true });
     setEntity("switch", "Trendhistorie opslaan in flash", { value: true, state: true });
     setEntity("switch", "Beslisloghistorie bewaren", { value: false, state: false });
@@ -2461,7 +2484,7 @@
     setEntity("select", "Firmware Update Target", {
       value: "current build",
       state: "current build",
-      option: ["current build", "alternate connection", "alternate topology", "alternate topology and connection"],
+      option: ["current build", "alternate topology"],
     });
     setEntity("select", "Preset", {
       value: "Balanced",
@@ -3452,7 +3475,6 @@
     state.connection = value === "eth" ? "eth" : "wifi";
     const connectionLabel = state.connection === "eth" ? "Ethernet" : "WiFi";
     setText("text_sensor", "OpenQuatt Connection", connectionLabel);
-    setText("select", "Firmware Update Target", "current build");
     syncDevMeta();
   }
 
@@ -4298,14 +4320,11 @@
       const currentVersion = String(getEntity("text_sensor", "OpenQuatt Version")?.value || MOCK_STABLE_VERSION);
       const channel = String(getEntity("select", "Firmware Update Channel")?.value || "dev");
       const latestVersion = channel === "main" ? MOCK_STABLE_VERSION : MOCK_DEV_VERSION;
-      const alternateBuild = value !== "current build";
-      const targetConnection = value === "alternate connection" || value === "alternate topology and connection"
-        ? state.connection === "wifi" ? "eth" : "wifi"
-        : state.connection;
-      const targetTopology = value === "alternate topology" || value === "alternate topology and connection"
+      const alternateBuild = value === "alternate topology";
+      const targetTopology = alternateBuild
         ? state.installation === "single" ? "duo" : "single"
         : state.installation;
-      const targetLabel = `Heatpump Controller Q ${targetTopology === "duo" ? "Duo" : "Single"} ${targetConnection === "eth" ? "Ethernet" : "Wi-Fi"}`;
+      const targetLabel = `Heatpump Controller Q ${targetTopology === "duo" ? "Duo" : "Single"}`;
       if (updateEntity) {
         updateEntity.manifest_revision = ((updateEntity.manifest_revision || 0) + 1) >>> 0;
         updateEntity.current_version = currentVersion;
@@ -4313,6 +4332,7 @@
         updateEntity.release_url = getMockReleaseUrl(channel);
         updateEntity.state = currentVersion === latestVersion ? "up_to_date" : "available";
         updateEntity.value = updateEntity.state;
+        updateEntity.title = targetLabel;
         updateEntity.summary = alternateBuild
           ? `${targetLabel} is als alternatieve target-build geselecteerd voor deze preview.`
           : "Normale firmware-update geselecteerd voor deze preview.";
@@ -5389,12 +5409,7 @@
     clearOtaSimulation();
 
     const updateTarget = String(getEntity("select", "Firmware Update Target")?.value || "current build");
-    const changesConnection = updateTarget === "alternate connection" || updateTarget === "alternate topology and connection";
-    const changesTopology = updateTarget === "alternate topology" || updateTarget === "alternate topology and connection";
-    const targetConnection = changesConnection
-      ? state.connection === "wifi" ? "eth" : "wifi"
-      : state.connection;
-    const targetTopology = changesTopology
+    const targetTopology = updateTarget === "alternate topology"
       ? (state.installation === "single" ? "duo" : "single")
       : state.installation;
     const targetVersion = testFirmware
@@ -5453,8 +5468,6 @@
         setText("text_sensor", "OpenQuatt Release Channel", String(getEntity("select", "Firmware Update Channel")?.value || "main"));
       }
       setInstallationMode(targetTopology);
-      state.connection = targetConnection;
-      setText("text_sensor", "OpenQuatt Connection", state.connection === "eth" ? "Ethernet" : "WiFi");
       setText("select", "Firmware Update Target", "current build");
       setText("text_sensor", "Firmware Update Status", "Idle");
       setNumber("Firmware Update Progress", 0, "%");

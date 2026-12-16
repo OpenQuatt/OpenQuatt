@@ -82,7 +82,7 @@ function node(dataset = {}) {
   };
 }
 
-function mount({ selects = [], choices = [], switches = [], pills = [], inputs = [], warmupMarkup = "", sourceChoiceStatus = null } = {}) {
+function mount({ selects = [], choices = [], switches = [], pills = [], inputs = [], additionalCards = [], warmupMarkup = "", sourceChoiceStatus = null } = {}) {
   const card = node({ oqSettingsField: "strategy" });
   card.querySelectorAll = selector => selector === "select[data-oq-field]" ? selects : selector === "input[data-oq-field]" ? inputs : [];
   const groups = SETTINGS_GROUPS.map(({ id }) => node({ groupId: id }));
@@ -105,7 +105,7 @@ function mount({ selects = [], choices = [], switches = [], pills = [], inputs =
     : visibility[selector.match(/^\[data-oq-warmup-visible="([^"]+)"\]$/)?.[1]]
     || readings[selector.match(/^\[data-oq-warmup-reading="([^"]+)"\]$/)?.[1]] || null;
   const collections = {
-    "[data-oq-settings-field]": [card],
+    "[data-oq-settings-field]": [card, ...additionalCards],
     "[data-select-key]": choices,
     '[data-oq-action="toggle-overview-control"][data-control-key]': switches,
     "[data-oq-switch-pill]": pills,
@@ -114,6 +114,32 @@ function mount({ selects = [], choices = [], switches = [], pills = [], inputs =
   state.root = { querySelector: selector => selector === ".oq-settings-group-nav" ? nav : selector === ".oq-settings-group-stack" ? stack : null, querySelectorAll: () => [] };
   return { status, readings, visibility, detailsCopy, progress };
 }
+
+test("live instellingen verversen het ampèrelabel zonder het numerieke invoerformaat te wijzigen", () => {
+  const key = "electricalCurrentLimit";
+  const reading = node();
+  const field = { ...node({ oqField: key }), type: "range", value: "16.5" };
+  const card = node({ oqSettingsField: key });
+  card.querySelector = selector => selector === ".oq-helper-slider-meta strong" ? reading
+    : selector === 'input[type="range"][data-oq-field]' ? field : null;
+  card.querySelectorAll = selector => selector === "input[data-oq-field]" ? [field] : [];
+  state.entities[key] = { value: 16.5, state: "16.5 A", min_value: 6, max_value: 20, step: 0.5, uom: "A" };
+  mount({ additionalCards: [card] });
+  try {
+    for (const [locale, label] of [["nl", "16,5 A"], ["en", "16.5 A"]]) {
+      setLocale(locale);
+      assert.equal(patchSettingsDom(), true);
+      assert.equal(reading.textContent, label);
+      assert.equal(field.value, "16.5");
+    }
+    state.entities[key].value = 17;
+    assert.equal(patchSettingsDom(), true);
+    assert.equal(reading.textContent, "17 A");
+    assert.equal(field.value, "17");
+  } finally {
+    setLocale("nl");
+  }
+});
 
 test("focused settings polls patch live warmup status and targets while preserving the input draft and cursor", async () => {
   const originalFetch = globalThis.fetch;

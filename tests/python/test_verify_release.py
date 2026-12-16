@@ -138,10 +138,17 @@ class VerifyReleaseTests(unittest.TestCase):
             result = verifier.main(argv or self.argv)
         return result, output.getvalue()
 
-    def test_complete_release_with_aliases_eol_and_paginated_symbols(self) -> None:
+    def test_complete_release_with_eol_and_paginated_symbols(self) -> None:
         result, output = self.run_verifier()
         self.assertEqual(0, result, output)
         self.assertIn("byte-identical factory binaries", output)
+        self.assertEqual(len(self.targets) * 3 + len(build_targets.LEGACY_EOL_TARGETS), len(self.release["assets"]))
+
+    def test_unknown_asset_layout_is_not_partially_verified(self) -> None:
+        with mock.patch.object(build_targets, "release_asset_names", return_value=["unexpected"]):
+            result, output = self.run_verifier()
+            self.assertEqual(1, result)
+            self.assertIn("Unsupported release asset layout", output)
 
     def test_missing_unexpected_and_duplicate_assets_fail(self) -> None:
         original = self.release["assets"].copy()
@@ -179,15 +186,6 @@ class VerifyReleaseTests(unittest.TestCase):
                 manifest["builds"][0]["ota"][field] = "wrong"
                 self.update_asset(name, manifest)
                 self.assertEqual(1, self.run_verifier()[0])
-
-    def test_alias_cannot_silently_point_to_canonical_url(self) -> None:
-        target = self.targets[0]
-        alias = build_targets.artifact_names(target)[1]
-        name = build_targets.manifest_name_for_artifact(target, alias)
-        manifest = json.loads((self.assets / name).read_text())
-        manifest["builds"][0]["ota"]["path"] = manifest["builds"][0]["ota"]["path"].replace(alias, target["artifact_name"])
-        self.update_asset(name, manifest)
-        self.assertIn("OTA URL", self.run_verifier()[1])
 
     def test_legacy_version_or_firmware_cannot_be_upgraded_to_q(self) -> None:
         name = f"{build_targets.LEGACY_EOL_TARGETS[0]['artifact_name']}-ota.manifest.json"

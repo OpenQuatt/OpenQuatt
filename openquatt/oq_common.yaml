@@ -312,6 +312,9 @@ uart:
     rx_full_threshold: 8
     rx_timeout: 1
 
+# Load ESPHome's Modbus types without creating a second client on M1.
+modbus: []
+
 openquatt_modbus:
   - uart_id: uart_bus
     id: mod_bus
@@ -979,6 +982,7 @@ text:
   - platform: template
     name: "Firmware Test Manifest URL"
     id: oq_firmware_test_manifest_url
+    update_interval: never
     internal: true
     mode: text
     optimistic: true

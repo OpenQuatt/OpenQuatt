@@ -29,7 +29,8 @@ test("curve-invoer blijft via gedelegeerde input/focus/change-listeners behouden
       contents: `
         export { state } from "../js/src/core/state.js";
         export { setRenderCallback } from "../js/src/core/render-scheduler.js";
-        export { renderSimpleCurvePreview } from "../js/src/settings/heating.js";
+        export { renderSimpleCurvePreview, renderSettingsCurveInputs } from "../js/src/settings/heating.js";
+        export { setLocale } from "../js/src/i18n/index.js";
         export * as curveEventHandlers from "../js/src/core/entity-actions.js";
         export * as delegatedEvents from "../js/src/core/event-handlers.js";
       `,
@@ -41,7 +42,7 @@ test("curve-invoer blijft via gedelegeerde input/focus/change-listeners behouden
       }));
     } }],
   });
-  const { state, setRenderCallback, renderSimpleCurvePreview, curveEventHandlers, delegatedEvents } =
+  const { state, setRenderCallback, renderSimpleCurvePreview, renderSettingsCurveInputs, setLocale, curveEventHandlers, delegatedEvents } =
     await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
   const originalDocument = globalThis.document;
   const root = new EventTarget();
@@ -81,6 +82,22 @@ test("curve-invoer blijft via gedelegeerde input/focus/change-listeners behouden
     assert.equal(renders, 1);
     assert.equal(state.curvePointDraft[2], 40);
     assert.match(renderSimpleCurvePreview(), /Wijzigingen nog niet opgeslagen/);
+
+    const output = {};
+    const slider = {
+      dataset: { oqSimpleCurve: "level" }, value: "35.5",
+      closest: () => ({ querySelector: (selector) => selector === '[data-oq-simple-curve-value="level"]' ? output : null }),
+    };
+    for (const [locale, visible] of [["nl", "35,5 °C"], ["en", "35.5 °C"]]) {
+      setLocale(locale);
+      curveEventHandlers.handleInput({ target: slider });
+      assert.equal(output.textContent, visible);
+      const markup = renderSettingsCurveInputs();
+      assert.ok(markup.includes(`<output data-oq-simple-curve-value="level">${visible}</output>`));
+      assert.match(markup, /value="35\.5" data-oq-simple-curve="level"/);
+      assert.equal(slider.value, "35.5");
+    }
+    setLocale("nl");
   } finally {
     setRenderCallback(null);
     delegatedEvents.setEventHandlers({});
@@ -301,7 +318,7 @@ test("voorbeeld toont de installatiegrens zonder hogere opgeslagen curvepunten t
   state.entities = { maxWater: { value: 60 } };
   const preview = renderSimpleCurvePreview();
   assert.match(preview, /value="70\.0" data-oq-curve-point-input="curveM20"/);
-  assert.match(preview, /begrensd 60\.0°/);
+  assert.match(preview, /begrensd 60,0°/);
   assert.match(preview, /stroke-dasharray="4 4"/);
   assert.match(preview, />70°C<\/text>/);
   assert.doesNotMatch(preview, /<text[^>]*>−20°C<\/text>/);

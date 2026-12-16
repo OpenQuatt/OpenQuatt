@@ -6,11 +6,11 @@ import { getFrequencyExclusionModel, getFrequencyExclusionSaveWarning } from "..
 import { getControlModeOverrideSummary } from "./control-mode-override.js";
 import { hasEntity } from "./app-shared.js";
 import { fetchWithTimeout } from "./browser-utils.js";
-import { CHILL_SLOT_CONFIGS, CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FLOW_SETTING_KEYS, HEADER_ENTITY_KEYS, LIMIT_KEYS, OPENQUATT_RESUME_CLEAR_VALUE, OVERVIEW_KEYS, POWER_HOUSE_KEYS, QUICK_STEPS } from "./config.js";
+import { CHILL_SLOT_CONFIGS, CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FLOW_SETTING_KEYS, HEADER_ENTITY_KEYS, LIMIT_KEYS, OPENQUATT_RESUME_CLEAR_VALUE, OVERVIEW_KEYS, POWER_HOUSE_KEYS, QUICK_STEPS, TARIFF_SETTING_KEYS } from "./config.js";
 import { armRestartRefresh, awaitRestartEvidence, beginDeviceReconnect, clearRestartRefresh } from "./device-reconnect.js";
 import { buildEntityPath, isCurveMode } from "./domain-helpers.js";
 import { formatOpenQuattResumeDateTime, formatValue, getEntityValue, getNumberMeta, normalizeDateTimeValue, normalizeNumber, normalizeTimeValue, parseLooseNumber, toDateTimeInputValue } from "./entity-store.js";
-import { beginEntityWriteAction, buildBulkEntityChunks, ENTITY_REQUEST_TIMEOUT_MS, fetchBulkEntityChunk, getEntityWriteRevision, getSettingsRefreshKeys, isEntityWriteActionCurrent, isLikelyDeviceConnectionError, mergeEntityPayload, ownsBusyAction, refreshEntities, refreshIncidentMonitoringData, startEntityWriteAction, syncEntities } from "./entity-sync.js";
+import { beginEntityWriteAction, buildBulkEntityChunks, ENTITY_REQUEST_TIMEOUT_MS, fetchBulkEntityChunk, getEntityWriteRevision, getSettingsGroupHydrationKeys, getSettingsRefreshKeys, isEntityWriteActionCurrent, isLikelyDeviceConnectionError, mergeEntityPayload, ownsBusyAction, refreshEntities, refreshIncidentMonitoringData, startEntityWriteAction, syncEntities } from "./entity-sync.js";
 import {
   createIncidentActionRequestId,
   postIncidentActionRequest,
@@ -582,11 +582,11 @@ export async function commitNumber(key, value, successNotice = "") {
     succeeded = true;
     state.controlNotice = successNotice || t("actions.entityUpdated", { name: getEntityFeedbackName(key) });
     recordEntityChange(key, previousValue, normalized);
+    const tariffField = state.settingsGroup === "tariffs" && TARIFF_SETTING_KEYS.includes(key);
     await refreshEntities(
       state.appView === "settings"
-        ? getSettingsRefreshKeys()
-        : [...new Set([key, "setupComplete", "strategy", ...FLOW_SETTING_KEYS, ...LIMIT_KEYS])]
-      ,
+        ? (tariffField ? getSettingsGroupHydrationKeys("tariffs") : getSettingsRefreshKeys())
+        : [...new Set([key, "setupComplete", "strategy", ...FLOW_SETTING_KEYS, ...LIMIT_KEYS])],
       "state"
     );
   } catch (error) {
@@ -1038,7 +1038,7 @@ export async function triggerButton(action) {
     if (action === "reset") {
       state.currentStep = QUICK_STEPS[0].id;
       state.quickStartSetupDraft = "";
-      state.quickStartSetupConfirmed = false;
+      state.quickStartSetupConfirmation = "";
       state.quickStartModalMode = "wizard";
       state.quickStartModalOpen = true;
     }

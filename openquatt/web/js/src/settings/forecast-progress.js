@@ -3,7 +3,7 @@ import { getBinaryEntityState } from "../core/app-shared.js";
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
 import { formatDateTime, formatNumber, t } from "../i18n/index.js";
-import { weatherForecastIsCurrent, weatherScenarioCanDisplay, weatherScenarioForDisplay, weatherScenarioNow } from "../core/weather-forecast.js";
+import { weatherForecastIsCurrent, weatherScenarioCanDisplay, weatherScenarioForDisplay, weatherScenarioIsInterrupted, weatherScenarioNow } from "../core/weather-forecast.js";
 
 const renderedForecast = new WeakMap();
 const HORIZONS = [1800, 3600, 10800];
@@ -25,7 +25,7 @@ const STATUS_KEYS = {
   setpoint_unavailable: "learningWorkspace.forecast.setpointNeeded", heat_output_unavailable: "learningWorkspace.forecast.heatNeeded",
   model_unavailable: "learningWorkspace.forecast.modelNeeded", configuration_changed: "learningWorkspace.forecast.newCalculation",
   context_changed: "learningWorkspace.forecast.newCalculation", expired: "learningWorkspace.forecast.expiredScenario", snapshot_stale: "learningWorkspace.forecast.controllerNeeded",
-  defrost: "learningWorkspace.forecast.defrostCopy",
+  defrost: "learningWorkspace.forecast.defrostCopy", oil_return: "learningWorkspace.forecast.oilReturnCopy",
 };
 const NETWORK_STATES = ["dns_pending", "dns_queue_failed", "dns_failed", "request_size", "tls_connect_failed", "tls_write_failed", "invalid_http_response"];
 const time = (epoch) => formatDateTime(epoch * 1000, { weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -77,7 +77,7 @@ export function renderForecastProgress({ statusOnly = false } = {}) {
   });
   const available = horizons.some(({ valid }) => valid);
   const cached = available && !current;
-  const held = available && status === "defrost";
+  const held = available && weatherScenarioIsInterrupted(status);
   let gapKey = "";
   const consent = state.entities.weatherStatus?.consent_state;
   if (entityStatus === "psram_allocation_failed") gapKey = "weather.status.memory";
@@ -105,7 +105,7 @@ export function renderForecastProgress({ statusOnly = false } = {}) {
   const recovery = current && gapKey === "learningWorkspace.forecast.modelNeeded" ? measurementRecoveryMessage(now) : "";
   return `<section class="oq-learning-workspace-scenario" data-oq-learning-scenario data-scenario-freshness="${available ? (cached || held) ? "cached" : "current" : "unavailable"}" data-quality="${available ? "provisional" : "unknown"}" aria-label="${escapeHtml(t("learningWorkspace.forecast.title"))}">
     <div class="oq-learning-workspace-result-head"><h4>${escapeHtml(t("learningWorkspace.forecast.title"))}</h4><span class="oq-learning-workspace-quality" data-quality="${available ? "provisional" : "unknown"}">${escapeHtml(t(label))}</span></div>
-    ${held || cached ? `<p class="oq-learning-workspace-scenario-condition" role="status">${escapeHtml(t(held ? "learningWorkspace.forecast.defrostCopy" : "learningWorkspace.forecast.cachedCopy"))}</p>` : ""}
+    ${held || cached ? `<p class="oq-learning-workspace-scenario-condition" role="status">${escapeHtml(t(held ? STATUS_KEYS[status] : "learningWorkspace.forecast.cachedCopy"))}</p>` : ""}
     ${!available && gapKey ? `<p class="oq-learning-workspace-scenario-empty oq-weather-chart-note" role="status">${escapeHtml(recovery || t(gapKey))}</p>` : ""}
     ${available ? `<div class="oq-learning-workspace-targets">${horizons.map(({ seconds, target, value, valid }) => `<article data-scenario-horizon="${seconds}">
       <h5>${escapeHtml(issuedValid ? time(target) : t("learningWorkspace.forecast.afterMinutes", { minutes: seconds / 60 }))}</h5>

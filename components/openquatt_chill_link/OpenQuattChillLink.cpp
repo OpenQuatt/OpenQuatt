@@ -440,6 +440,18 @@ void OpenQuattChillLink::publish_slot_(uint8_t slot, uint32_t now) {
   }
 }
 
+bool OpenQuattChillLink::slot_attention(uint8_t slot, cl::Attention& attention, int32_t& minutes) {
+  if (this->is_failed() || slot >= this->slot_count_ || !this->support_enabled_() || this->socket_ == nullptr)
+    return false;
+  const uint32_t now = millis();
+  if (cl::master_link_state(this->master_(), slot, now) != cl::LinkState::CONNECTED) return false;
+  const cl::Telemetry* telemetry = cl::master_telemetry(this->master_(), slot, now);
+  if (telemetry == nullptr || telemetry->attention == cl::Attention::UNSUPPORTED) return false;
+  attention = telemetry->attention;
+  minutes = telemetry->attention_min;
+  return true;
+}
+
 // Display values only, as one JSON text so a unit costs a single entity; "{}" when nothing fresh.
 void OpenQuattChillLink::publish_telemetry_(uint8_t slot, uint32_t now) {
   Slot& s = this->slots_[slot];

@@ -38,7 +38,7 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
     if (!Number.isFinite(numeric)) {
       return fallback;
     }
-    return String(Math.round(numeric));
+    return formatNumber(numeric, { maximumFractionDigits: 0 });
   }
 
   function formatControlReplayNumber(key, decimals = 1, unit = "", fallback = "—") {
@@ -837,8 +837,8 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
         && getControlWorkingBlockingFlag("strategyRequestActive") === true
         && getControlWorkingBlockingFlag("lowLoadLatch") === false
         && Number.isFinite(power) && Number.isFinite(on) && power < on) {
-        reasons.push(t("blocking.lowLoad", { power: Math.round(power), on: Math.round(on) }));
-        if (Number.isFinite(off)) reasons.push(t("blocking.thresholds", { off: Math.round(off), on: Math.round(on) }));
+        reasons.push(t("blocking.lowLoad", { power: formatNumber(power, { maximumFractionDigits: 0 }), on: formatNumber(on, { maximumFractionDigits: 0 }) }));
+        if (Number.isFinite(off)) reasons.push(t("blocking.thresholds", { off: formatNumber(off, { maximumFractionDigits: 0 }), on: formatNumber(on, { maximumFractionDigits: 0 }) }));
       }
     }
 

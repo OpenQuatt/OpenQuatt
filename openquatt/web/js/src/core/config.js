@@ -90,6 +90,7 @@
     ["connectionText", DOMAIN_TEXT_SENSOR, "OpenQuatt Connection"],
     ["preferredConnection", DOMAIN_SELECT, "Preferred Connection"],
     ...createHpEntityPair("Generation", DOMAIN_TEXT_SENSOR, "ODU generation"),
+    ...createHpEntityPair("DisplayFlow", DOMAIN_SENSOR, "Display flow"),
     ...createHpEntityPair("OduFirmware", DOMAIN_TEXT_SENSOR, "ODU PCB firmware version"),
     ...createHpEntityPair("CompressorLevelProfile", DOMAIN_TEXT_SENSOR, "Compressor level profile"),
     ...createHpEntityPair("GenerationVariant", DOMAIN_TEXT_SENSOR, "ODU generation variant"),
@@ -148,7 +149,6 @@
     ["manualCoolingEnable", DOMAIN_SWITCH, "Manual Cooling Enable"],
     ["coolingScheduleStartTime", DOMAIN_TIME, "Cooling schedule start time"],
     ["coolingScheduleEndTime", DOMAIN_TIME, "Cooling schedule end time"],
-    ["cicCompatibilityMode", DOMAIN_SWITCH, "CiC Compatibility Mode"],
     ["silentModeOverride", DOMAIN_SELECT, "Silent Mode Override"],
     ["controlModeOverride", DOMAIN_SELECT, "CM Override"],
     ["heatingEnableSelected", DOMAIN_BINARY_SENSOR, "Heating Enable (Selected)"],
@@ -226,6 +226,7 @@
     ["coolingRequestOffDelta", DOMAIN_NUMBER, "Cooling Request Off Delta"],
     ["coolingWithoutDewPointMode", DOMAIN_SELECT, "Cooling Without Dew Point"],
     ["flowControlMode", DOMAIN_SELECT, "Flow Control Mode", false],
+    ["frostStart", DOMAIN_NUMBER, "Frost Circulation Start"],
     ["flowSetpoint", DOMAIN_NUMBER, "Flow Setpoint", false],
     ["coolingFlowSetpoint", DOMAIN_NUMBER, "Cooling Flow Setpoint"],
     ["manualIpwm", DOMAIN_NUMBER, "Manual iPWM", false],
@@ -937,7 +938,7 @@
     ["freq", "Freq"],
     ["freqDemand", "CompressorFrequencyDemand"],
     ["fanSpeed", "FanSpeed"],
-    ["flow", "Flow"],
+    ["flow", "DisplayFlow"],
     ["evaporatorCoilTemp", "EvaporatorCoilTemp"],
     ["innerCoilTemp", "InnerCoilTemp"],
     ["outsideTemp", "OutsideTemp"],
@@ -1129,7 +1130,7 @@
     "flowDeltaTDeadband",
     "flowDeltaTStatus",
   ];
-  export const FLOW_TUNING_KEYS = ["flowKp", "flowKi"];
+  export const FLOW_TUNING_KEYS = ["flowKp", "flowKi", "frostStart"];
   export const SENSOR_CALIBRATION_KEYS = [
     ...hpEntityKeys("hp1", ["WaterInOffset", "WaterOutOffset"]),
     ...hpEntityKeys("hp2", ["WaterInOffset", "WaterOutOffset"]),
@@ -1301,6 +1302,8 @@
     ...hpEntityKeyPairs(["Mode"]),
   ];
   export const SERVICE_STATUS_ENTITY_KEYS = new Set([
+    "hp1DisplayFlow",
+    "hp2DisplayFlow",
     "warmupStatus",
     "warmupElapsed",
     "commissioningStatus",
@@ -1343,7 +1346,6 @@
     "hpWaterCalibrationResultSupplyOffset",
     "hpWaterCalibrationResultSupplySource",
   ]);
-  export const CIC_COMPATIBILITY_KEYS = ["cicCompatibilityMode"];
   export const OPENTHERM_SETTING_KEYS = ["otEnabled", "otLinkProblem"];
   export const BOILER_SETTING_KEYS = [
     "auxHeatSourcePresent",
@@ -1940,7 +1942,7 @@
   export const FIRMWARE_ENTITY_KEYS = ["firmwareUpdate", "firmwareUpdateChannel", "firmwareUpdateTarget", "firmwareUpdateProgress", "firmwareUpdateStatus"];
   export const FIRMWARE_TEST_ENTITY_KEYS = ["firmwareTestManifestUrl", "installFirmwareTestManifest"];
   export const FIRMWARE_TEST_LEGACY_ENTITY_KEYS = ["firmwareTestOtaUrl", "firmwareTestOtaMd5Url", "installFirmwareTestOta"];
-  export const FIRMWARE_MODAL_KEYS = [...FIRMWARE_ENTITY_KEYS, ...FIRMWARE_TEST_ENTITY_KEYS, ...FIRMWARE_TEST_LEGACY_ENTITY_KEYS, "installFirmwareUpdateTarget", "projectVersionText", "releaseChannelText", "installationTopology", "hardwareProfileText", "connectionText", "preferredConnection"];
+  export const FIRMWARE_MODAL_KEYS = [...FIRMWARE_ENTITY_KEYS, ...FIRMWARE_TEST_ENTITY_KEYS, ...FIRMWARE_TEST_LEGACY_ENTITY_KEYS, "installFirmwareUpdateTarget", "projectVersionText", "releaseChannelText", "installationTopology", "hardwareProfileText"];
   export const TOPOLOGY_HINT_KEYS = ["hp2ExcludeMinHz", "hp2Power", "hp2WaterOut"];
   export const HEADER_ENTITY_KEYS = [
     "performanceTelemetryEnabled",
@@ -2339,7 +2341,6 @@
     "lifetimeEnergyHourRetention",
     "lifetimeEnergyHistoryCapture",
     "lifetimeEnergyHistoryClear",
-    ...CIC_COMPATIBILITY_KEYS,
     ...OPENTHERM_SETTING_KEYS,
     ...OPENTHERM_DIAGNOSTIC_KEYS,
     ...BOILER_DIAGNOSTIC_KEYS,
@@ -2448,7 +2449,6 @@
         "otEnabled",
         "cicPollingEnabled",
         "cicFeedUrl",
-        "cicCompatibilityMode",
       ],
     },
     {
@@ -2525,7 +2525,7 @@
     {
       id: "flow",
       labelKey: "backupSections.flow",
-      keys: ["flowControlMode", "flowSetpoint", "coolingFlowSetpoint", "manualIpwm", "flowDeltaTTarget", "flowDeltaTMinFlow", "flowDeltaTMaxFlow", "flowDeltaTStepInterval", "flowDeltaTMaxStep", "flowDeltaTDeadband", "flowKp", "flowKi"],
+      keys: ["flowControlMode", "flowSetpoint", "coolingFlowSetpoint", "manualIpwm", "flowDeltaTTarget", "flowDeltaTMinFlow", "flowDeltaTMaxFlow", "flowDeltaTStepInterval", "flowDeltaTMaxStep", "flowDeltaTDeadband", ...FLOW_TUNING_KEYS],
     },
     {
       id: "cooling",

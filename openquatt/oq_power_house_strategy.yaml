@@ -112,6 +112,7 @@ select:
 number:
   - platform: template
     id: house_cold_temp_c
+    update_interval: never
     name: "House cold temp"
     icon: mdi:thermometer-low
     unit_of_measurement: "°C"
@@ -125,6 +126,7 @@ number:
 
   - platform: template
     id: house_rated_power_w
+    update_interval: never
     name: "Rated maximum house power"
     icon: mdi:home-lightning-bolt
     unit_of_measurement: "W"
@@ -138,6 +140,7 @@ number:
 
   - platform: template
     id: house_zero_power_temp_c
+    update_interval: never
     name: "Maximum heating outdoor temperature"
     icon: mdi:thermometer-high
     unit_of_measurement: "°C"
@@ -151,6 +154,7 @@ number:
 
   - platform: template
     id: ph_kp_w_per_k
+    update_interval: never
     name: "Power House temperature reaction"
     icon: mdi:function-variant
     unit_of_measurement: "W/K"
@@ -164,6 +168,7 @@ number:
 
   - platform: template
     id: ph_memory_max_c
+    update_interval: never
     name: "Power House integrator memory max"
     icon: mdi:memory
     unit_of_measurement: "°C"
@@ -177,6 +182,7 @@ number:
 
   - platform: template
     id: ph_comfort_band_below_c
+    update_interval: never
     name: "Power House comfort below setpoint"
     icon: mdi:thermometer-chevron-down
     unit_of_measurement: "°C"
@@ -190,6 +196,7 @@ number:
 
   - platform: template
     id: ph_comfort_band_above_c
+    update_interval: never
     name: "Power House comfort above setpoint"
     icon: mdi:thermometer-chevron-up
     unit_of_measurement: "°C"
@@ -203,6 +210,7 @@ number:
 
   - platform: template
     id: ph_demand_rise_time_min
+    update_interval: never
     name: "Power House demand rise time"
     icon: mdi:chart-line-variant
     unit_of_measurement: "min"
@@ -216,6 +224,7 @@ number:
 
   - platform: template
     id: ph_demand_fall_time_min
+    update_interval: never
     name: "Power House demand fall time"
     icon: mdi:chart-line
     unit_of_measurement: "min"
@@ -229,6 +238,7 @@ number:
 
   - platform: template
     id: ph_run_extension_stop_margin_c
+    update_interval: never
     name: "Power House run extension stop margin"
     icon: mdi:thermometer-chevron-up
     unit_of_measurement: "°C"
@@ -243,6 +253,7 @@ number:
 
   - platform: template
     id: ph_run_extension_restart_cooldown_c
+    update_interval: never
     name: "Power House run extension restart cooldown"
     icon: mdi:thermometer-chevron-down
     unit_of_measurement: "°C"

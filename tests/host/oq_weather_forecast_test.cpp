@@ -181,7 +181,7 @@ void input_issue_is_independent_of_previous_scenarios() {
   State state;
   auto pending = observation();
   pending.valid = pending.model_ready = false;
-  pending.defrost_active = true;
+  pending.interruption = InputIssue::DEFROST;
   pending.missing_input = InputIssue::ROOM_TEMPERATURE;
   observe(state, pending);
   assert(state.issued_count == 0);
@@ -189,7 +189,7 @@ void input_issue_is_independent_of_previous_scenarios() {
   assert(current_input_issue(state, pending.monotonic_ms) == InputIssue::DEFROST);
   assert(current_input_issue(state, pending.monotonic_ms + kObservationFreshMs + 1U) == InputIssue::NONE);
 
-  pending.defrost_active = false;
+  pending.interruption = InputIssue::NONE;
   observe(state, pending);
   assert(current_input_issue(state, pending.monotonic_ms) == InputIssue::ROOM_TEMPERATURE);
   discard_pending(state);
@@ -200,7 +200,7 @@ void input_issue_is_independent_of_previous_scenarios() {
 }
 
 void defrost_can_confirm_after_an_invalid_measurement() {
-  DefrostForecastRecovery recovery;
+  ForecastInterruptionRecovery recovery;
   auto last_model = observation();
   ++last_model.model_samples;
 
@@ -208,30 +208,30 @@ void defrost_can_confirm_after_an_invalid_measurement() {
   valve_transition.valid = valve_transition.model_ready = false;
   valve_transition.model_samples = last_model.model_samples;
   recovery.update(valve_transition, true, last_model);
-  assert(!recovery.holding_issue && recovery.pending_defrost_ms == last_model.monotonic_ms);
+  assert(!recovery.holding_issue && recovery.pending_interruption_ms == last_model.monotonic_ms);
 
   auto defrost = valve_transition;
-  defrost.defrost_active = true;
+  defrost.interruption = InputIssue::DEFROST;
   defrost.monotonic_ms += 10000U;
   defrost.epoch += 10U;
   auto wrong_context = recovery;
   wrong_context.update(defrost, false, {});
-  assert(!wrong_context.holding_issue && !wrong_context.pending_defrost_ms);
+  assert(!wrong_context.holding_issue && !wrong_context.pending_interruption_ms);
   auto late = recovery;
   auto late_defrost = defrost;
   late_defrost.monotonic_ms += kMaxSampleGapMs;
   late_defrost.epoch += kMaxSampleGapMs / 1000U;
   late.update(late_defrost, true, {});
-  assert(!late.holding_issue && !late.pending_defrost_ms);
+  assert(!late.holding_issue && !late.pending_interruption_ms);
   auto unrelated = recovery;
   auto ordinary_measurement = observation(20);
   ordinary_measurement.model_ready = false;
   ordinary_measurement.model_reusable = true;
   unrelated.update(ordinary_measurement, true, {});
-  assert(!ordinary_measurement.model_ready && !unrelated.holding_issue && !unrelated.pending_defrost_ms);
+  assert(!ordinary_measurement.model_ready && !unrelated.holding_issue && !unrelated.pending_interruption_ms);
 
   recovery.update(defrost, true, {});
-  assert(recovery.holding_issue && !recovery.pending_defrost_ms);
+  assert(recovery.holding_issue && !recovery.pending_interruption_ms);
   auto resumed = observation(30);
   resumed.model_ready = false;
   resumed.model_reusable = true;
@@ -242,7 +242,7 @@ void defrost_can_confirm_after_an_invalid_measurement() {
 
 void defrost_holds_last_scenario_and_reuses_validated_model() {
   State state;
-  DefrostForecastRecovery recovery;
+  ForecastInterruptionRecovery recovery;
   float weather[kForcingSteps + 1]{};
   observe(state, observation());
   assert(issue(state, weather, 1));
@@ -251,14 +251,14 @@ void defrost_holds_last_scenario_and_reuses_validated_model() {
   observe(state, fitted);  // The next model fit can predate the next issue.
   auto during = observation(20);
   during.valid = during.model_ready = false;
-  during.defrost_active = true;
+  during.interruption = InputIssue::DEFROST;
   during.model_samples = fitted.model_samples;
   recovery.update(during, true, state.previous);
   assert(recovery.holding_issue);
   observe(state, during);
   assert(!issue(state, weather, 1));
   assert(state.discarded_count == 1 && state.errors[0].issued.count == 0);
-  const auto next_observation = [](Observation& value, DefrostForecastRecovery& recovery, State& state) {
+  const auto next_observation = [](Observation& value, ForecastInterruptionRecovery& recovery, State& state) {
     value.monotonic_ms += 10000;
     value.epoch += 10;
     recovery.update(value, true, state.previous);
@@ -270,7 +270,7 @@ void defrost_holds_last_scenario_and_reuses_validated_model() {
   }
 
   auto settling = during;
-  settling.defrost_active = false;
+  settling.interruption = InputIssue::NONE;
   settling.missing_input = InputIssue::HEAT_OUTPUT;
   for (int step = 0; step < 27; ++step) {
     next_observation(settling, recovery, state);
@@ -300,7 +300,7 @@ void defrost_holds_last_scenario_and_reuses_validated_model() {
 
   auto expired = recovery;
   auto expired_state = state;
-  while (settling.monotonic_ms - during.monotonic_ms < kPostDefrostRecoveryMs) {
+  while (settling.monotonic_ms - during.monotonic_ms < kPostInterruptionRecoveryMs) {
     next_observation(settling, expired, expired_state);
     assert(expired.holding_issue);
   }

@@ -51,12 +51,12 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
           <div class="oq-simple-curve-controls">
             <label class="oq-simple-curve-control">
               <span>${escapeHtml(t("settingsHeating.simpleSlope"))}</span>
-              <output data-oq-simple-curve-value="slope">${draft.slope.toFixed(1)} K / 10°C</output>
+              <output data-oq-simple-curve-value="slope">${formatNumericState(draft.slope, 1, "K / 10°C")}</output>
               <input type="range" min="0" max="15" step="0.5" value="${draft.slope}" data-oq-simple-curve="slope" />
             </label>
             <label class="oq-simple-curve-control">
               <span>${escapeHtml(t("settingsHeating.simpleLevel"))}</span>
-              <output data-oq-simple-curve-value="level">${draft.level.toFixed(1)} °C</output>
+              <output data-oq-simple-curve-value="level">${formatNumericState(draft.level, 1, "°C")}</output>
               <input type="range" min="20" max="70" step="0.5" value="${draft.level}" data-oq-simple-curve="level" />
             </label>
             <div class="oq-simple-curve-action">
@@ -117,7 +117,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
         <polyline points="${line}" class="oq-simple-curve-line" />
         ${points.map((point) => `<circle cx="${x(point.outdoor)}" cy="${y(point.value)}" r="16" class="oq-simple-curve-hit" data-curve-key="${escapeHtml(point.key)}" /><circle cx="${x(point.outdoor)}" cy="${y(point.value)}" r="6.5" class="oq-simple-curve-point oq-helper-curve-point${state.draggingCurveKey === point.key ? " is-dragging" : ""}" />`).join("")}
       </svg>
-      <div class="oq-simple-curve-points">${points.map((point) => `<label style="left:${(x(point.outdoor) / 560) * 100}%"><small>${escapeHtml(point.label)}</small><span class="oq-simple-curve-point-entry"><input type="number" min="20" max="70" step="0.5" inputmode="decimal" value="${point.value.toFixed(1)}" data-oq-curve-point-input="${escapeHtml(point.key)}" aria-label="${escapeHtml(t("settingsHeating.curvePointTitle", { label: point.label }))}" ${state.simpleCurveApplying || state.loadingEntities ? "disabled" : ""} /></span>${limit !== null && point.value > limit ? `<small>${escapeHtml(t("settingsHeating.simpleCappedPoint", { value: limit.toFixed(1) }))}</small>` : ""}</label>`).join("")}</div>
+      <div class="oq-simple-curve-points">${points.map((point) => `<label style="left:${(x(point.outdoor) / 560) * 100}%"><small>${escapeHtml(point.label)}</small><span class="oq-simple-curve-point-entry"><input type="number" min="20" max="70" step="0.5" inputmode="decimal" value="${point.value.toFixed(1)}" data-oq-curve-point-input="${escapeHtml(point.key)}" aria-label="${escapeHtml(t("settingsHeating.curvePointTitle", { label: point.label }))}" ${state.simpleCurveApplying || state.loadingEntities ? "disabled" : ""} /></span>${limit !== null && point.value > limit ? `<small>${escapeHtml(t("settingsHeating.simpleCappedPoint", { value: formatNumericState(limit, 1) }))}</small>` : ""}</label>`).join("")}</div>
       </div>
     `;
   }
@@ -206,6 +206,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
 
   export function renderFlowTuningFields(className = "oq-settings-grid") {
     const fields = [
+      renderSettingsNumberField("frostStart", t("settingsHeating.frostStartTitle"), t("settingsHeating.frostStartCopy")),
       renderSettingsNumberField("flowKp", t("settingsHeating.flowKpTitle"), t("settingsHeating.flowKpCopy")),
       renderSettingsNumberField("flowKi", t("settingsHeating.flowKiTitle"), t("settingsHeating.flowKiCopy")),
     ].filter(Boolean);

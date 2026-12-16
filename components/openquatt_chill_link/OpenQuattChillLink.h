@@ -68,6 +68,10 @@ class OpenQuattChillLink : public Component {
   void set_slot_purge(uint8_t slot, select::Select* purge);
   // Called by ChillPairingCodeText: an empty code forgets the key, an invalid one is ignored.
   void set_pairing_code(uint8_t slot, const std::string& code);
+  // Why the controller in a slot holds its unit off or the unit waits, with the minutes it has
+  // lasted (-1 unknown), from fresh telemetry of a connected controller. Read-only, for the
+  // cloud status; false without it (link down, Chill support off, older controller firmware).
+  bool slot_attention(uint8_t slot, oq_chill_link::Attention& attention, int32_t& minutes);
 
   void setup() override;
   void loop() override;

@@ -13,9 +13,17 @@ constexpr size_t kForcingSteps = 12;
 constexpr size_t kPendingSlots = 13;
 constexpr uint64_t kMaxSampleGapMs = 30000;
 constexpr uint64_t kObservationFreshMs = 15000;
-constexpr uint64_t kPostDefrostRecoveryMs = 10 * 60 * 1000;
+constexpr uint64_t kPostInterruptionRecoveryMs = 10 * 60 * 1000;
 
-enum class InputIssue : uint8_t { NONE, DEFROST, ROOM_TEMPERATURE, OUTSIDE_TEMPERATURE, SETPOINT, HEAT_OUTPUT };
+enum class InputIssue : uint8_t {
+  NONE,
+  DEFROST,
+  ROOM_TEMPERATURE,
+  OUTSIDE_TEMPERATURE,
+  SETPOINT,
+  HEAT_OUTPUT,
+  OIL_RETURN
+};
 
 struct Observation {
   uint64_t monotonic_ms = 0;
@@ -23,7 +31,8 @@ struct Observation {
   bool valid = false, model_ready = false;
   double room_c = NAN, outside_c = NAN, heat_w = NAN;
   double h_w_per_k = NAN, c_wh_per_k = NAN;
-  bool defrost_active = false, model_reusable = false;
+  bool model_reusable = false;
+  InputIssue interruption = InputIssue::NONE;
   InputIssue missing_input = InputIssue::NONE;
 };
 
@@ -38,12 +47,13 @@ inline bool valid_model(const Observation& o) {
          o.h_w_per_k <= 1500 && std::isfinite(o.c_wh_per_k) && o.c_wh_per_k >= 500 && o.c_wh_per_k <= 100000;
 }
 
-struct DefrostForecastRecovery {
-  uint64_t last_defrost_ms = 0;
-  uint64_t pending_defrost_ms = 0;
+struct ForecastInterruptionRecovery {
+  uint64_t last_interruption_ms = 0;
+  uint64_t pending_interruption_ms = 0;
   uint64_t held_observation_ms = 0;
   uint32_t held_observation_epoch = 0;
   uint32_t model_samples = 0;
+  InputIssue last_interruption = InputIssue::NONE;
   bool holding_issue = false;
 
   // Keep the frozen issue while readings are interrupted. Once valid inputs
@@ -56,7 +66,7 @@ struct DefrostForecastRecovery {
     }
     // Invalid observations clear the forecast's previous valid observation.
     const uint64_t last_seen_ms = previous.monotonic_ms ? previous.monotonic_ms : held_observation_ms;
-    if (last_defrost_ms &&
+    if (last_interruption_ms &&
         (observation.monotonic_ms < last_seen_ms || observation.monotonic_ms - last_seen_ms > kMaxSampleGapMs)) {
       *this = {};
       return;
@@ -65,23 +75,27 @@ struct DefrostForecastRecovery {
     const bool previous_valid = valid_observation(previous);
     if (!current_valid && previous_valid && valid_model(previous)) {
       // A mode or valve reading can invalidate the observation before the
-      // independently polled defrost flag arrives. Keep the issue private.
+      // independently polled interruption flag arrives. Keep the issue private.
       *this = {};
-      pending_defrost_ms = previous.monotonic_ms;
+      pending_interruption_ms = previous.monotonic_ms;
       model_samples = previous.model_samples;
     }
-    if (last_defrost_ms == 0) {
-      if (current_valid || !pending_defrost_ms || observation.monotonic_ms < pending_defrost_ms ||
-          observation.monotonic_ms - pending_defrost_ms > kMaxSampleGapMs) {
+    const bool interrupted = observation.interruption != InputIssue::NONE;
+    if (last_interruption_ms == 0) {
+      if (current_valid || !pending_interruption_ms || observation.monotonic_ms < pending_interruption_ms ||
+          observation.monotonic_ms - pending_interruption_ms > kMaxSampleGapMs) {
         *this = {};
         return;
       }
-      if (!observation.defrost_active) return;
-      pending_defrost_ms = 0;
+      if (!interrupted) return;
+      pending_interruption_ms = 0;
     }
-    if (observation.defrost_active) last_defrost_ms = observation.monotonic_ms;
-    const bool settling = observation.monotonic_ms >= last_defrost_ms &&
-                          observation.monotonic_ms - last_defrost_ms <= kPostDefrostRecoveryMs;
+    if (interrupted) {
+      last_interruption_ms = observation.monotonic_ms;
+      last_interruption = observation.interruption;
+    }
+    const bool settling = observation.monotonic_ms >= last_interruption_ms &&
+                          observation.monotonic_ms - last_interruption_ms <= kPostInterruptionRecoveryMs;
     if (current_valid) {
       if (observation.model_reusable && observation.model_samples == model_samples && (previous_valid || settling))
         observation.model_ready = true;
@@ -90,10 +104,10 @@ struct DefrostForecastRecovery {
       return;
     }
     // Water-side measurements can remain unusable after the flag drops.
-    // A missing room, outside or setpoint input ends the defrost hold.
+    // A missing room, outside or setpoint input ends the hold.
     const bool settling_input =
         observation.missing_input == InputIssue::NONE || observation.missing_input == InputIssue::HEAT_OUTPUT;
-    holding_issue = observation.defrost_active || (!previous_valid && settling && settling_input);
+    holding_issue = interrupted || (!previous_valid && settling && settling_input);
     if (holding_issue) {
       held_observation_ms = observation.monotonic_ms;
       held_observation_epoch = observation.epoch;
@@ -182,7 +196,8 @@ inline void observe(State& state, const Observation& observation) {
   if (!valid_observation(observation)) {
     discard_pending(state);
     state.input_issue_ms = observation.monotonic_ms;
-    state.input_issue = observation.defrost_active ? InputIssue::DEFROST : observation.missing_input;
+    state.input_issue =
+        observation.interruption != InputIssue::NONE ? observation.interruption : observation.missing_input;
     state.status = "invalid_observation";
     return;
   }

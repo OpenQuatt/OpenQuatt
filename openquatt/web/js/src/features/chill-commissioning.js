@@ -1,7 +1,8 @@
+import { formatNumericState } from "../core/formatting.js";
 import { getBinaryEntityState, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { CHILL_PURGE_OFF, CHILL_PURGE_VALVE_CLOSED, CHILL_PURGE_VALVE_OPEN, CHILL_SLOT_CONFIGS, ENTITY_DEFS } from "../core/config.js";
 import { buildEntityPath } from "../core/domain-helpers.js";
-import { getEntityValue } from "../core/entity-store.js";
+import { getEntityValue, parseLooseNumber } from "../core/entity-store.js";
 import { getSettingsRefreshKeys, ownsBusyAction, refreshEntities, startEntityWriteAction } from "../core/entity-sync.js";
 import { postSwitchState } from "../core/entity-write-actions.js";
 import { escapeHtml } from "../core/html.js";
@@ -382,14 +383,14 @@ function renderLiveFacts(panel) {
 }
 
 function degrees(value) {
-  return Number.isFinite(value) ? `${value.toFixed(1)} °C` : "—";
+  return formatNumericState(value, 1, "°C");
 }
 
 function renderFlowFacts(panel) {
   const telemetry = getChillTelemetry(panel);
   const flow = getBinaryEntityState(panel.keys.flowOk);
   return renderFacts([
-    [t("chillCommissioning.factPump"), Number.isFinite(telemetry.pumpRpm) ? `${telemetry.pumpRpm} rpm` : "—"],
+    [t("chillCommissioning.factPump"), formatNumericState(telemetry.pumpRpm, 0, "rpm")],
     [t("chillCommissioning.factFlow"), flow === true ? t("chillCommissioning.flowYes") : flow === false ? t("chillCommissioning.flowNo") : "—"],
     [t("chillCommissioning.factWater"), `${degrees(telemetry.waterIn)} / ${degrees(getChillWaterOut(panel))}`],
   ]);
@@ -496,11 +497,11 @@ function renderPurgeStep(panel, wizard, busy) {
   } else if (!connected) {
     message = t("chillCommissioning.flowNeedsLink");
   }
-  const flow = Number(getEntityValue("flowSelected"));
+  const flow = parseLooseNumber(getEntityValue("flowSelected"));
   const telemetry = getChillTelemetry(panel);
   const facts = running && (phase === "closed" || phase === "open")
     ? renderFacts([
-      [t("chillCommissioning.factServiceFlow"), Number.isFinite(flow) ? `${Math.round(flow)} L/h` : "—"],
+      [t("chillCommissioning.factServiceFlow"), formatNumericState(flow, 0, "L/h")],
       [t("chillCommissioning.factValve"), telemetry.solenoid === true ? t("chillCommissioning.valveOpen") : telemetry.solenoid === false ? t("chillCommissioning.valveClosed") : "—"],
       [t("chillCommissioning.factWater"), `${degrees(telemetry.waterIn)} / ${degrees(getChillWaterOut(panel))}`],
     ])

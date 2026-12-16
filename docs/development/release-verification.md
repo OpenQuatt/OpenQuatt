@@ -56,7 +56,8 @@ CLI or another authorized artifact downloader; JSON alone is not the firmware.
 ## Run the check
 
 Run the verifier from the tooling checkout, pointing it at the release checkout.
-This also allows checking older releases that predate the verifier itself:
+For older releases, use a verifier that checks every file in that release's
+matrix. This version rejects layouts with additional per-target files.
 
 ```bash
 python3 scripts/verify_release.py "$TAG" \
@@ -74,10 +75,11 @@ silently omits the installer or missing metadata.
 
 The verifier checks:
 
-- Published stable tag metadata; exact matrix-derived asset set including
-  connection aliases and legacy EOL manifests; no duplicate/missing/extra assets.
+- Published stable tag metadata and the exact asset set. Each Q topology has one
+  factory binary, one OTA binary and one manifest. The release also includes the
+  legacy EOL manifests. Duplicate, missing or unexpected assets fail verification.
 - Downloaded file size and GitHub SHA256 digest; correct OTA profile, chip,
-  version, URLs and MD5; aliases byte-identical to the unified OTA binary.
+  version, URLs and MD5.
 - Legacy manifests remain pinned to their documented last-supported firmware,
   not the new Q binary. Versions/counts come from the release's target helper.
 - Successful Release Build for the expected tag and full SHA; exact Q symbol
