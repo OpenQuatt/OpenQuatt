@@ -629,8 +629,8 @@ class Runtime {
     // Limit an authorized restart until a physical run is confirmed, and
     // continue at minimum above the real goal. Below the goal a confirmed
     // run uses the existing warmup slew. Never change extension or safety caps.
-    const bool extension_minimum_scope = !oq_boiler_only_runtime::requested() && !extension_setpoint_dropped && extension_minimum_allowed &&
-                                         this->warmup_extension_restart_ &&
+    const bool extension_minimum_scope = !oq_boiler_only_runtime::requested() && !extension_setpoint_dropped &&
+                                         extension_minimum_allowed && this->warmup_extension_restart_ &&
                                          (!this->warmup_extension_running_ || room_c >= setpoint_c) &&
                                          id(oq_warmup_enabled).state && id(oq_warmup_trigger_c).state == 0.0f;
     const float gentle_minimum_w =

@@ -114,6 +114,10 @@ struct IncidentManager {
   std::array<oq_incidents::DerivedOutputs, 2> outputs{};
   const auto& get_outputs(unsigned hp) const { return outputs[hp - 1]; }
 } oq_incident_manager;
+namespace oq_boiler_only_runtime {
+  bool selected = false;
+  bool requested() { return selected; }
+}
 namespace oq_heat_intent_runtime {
   bool room_temperature_fresh(bool fresh) { return fresh; }
   bool room_setpoint_fresh(bool fresh) { return fresh; }
@@ -174,6 +178,9 @@ namespace oq_power_house_runtime {
                  hp2_valve_defrost = false, hp1_oil_return = false, hp2_oil_return = false, any_resume_pending = false;
       oq_power_house::DemandDecision demand;
       demand.external = external;
+      demand.valid = run_ext_input.inputs_valid;
+      const bool room_inputs_valid = std::isfinite(room_c) && std::isfinite(setpoint_c) && ot_room_fresh && ot_setpoint_fresh;
+      const bool heating_allowed = heating_enable_valid.state && heating_enable_selected.state;
       demand.contributions.selected_feedforward_w = base_requested_w;
       demand.contributions.room_feedback_w = 0;
       namespace diagnostics = esphome::openquatt_debug_recorder;
@@ -322,6 +329,22 @@ int main() {
   // A new eligible PH tick may publish a fresh override.
   assert(ph.request(input, decision, candidates) == 1800.0f);
   assert(ph.low_load_request_w(1800.0f) == 5400.0f);
+  // Auxiliary-only demand must retain the upstream boiler request, not the HP cap.
+  oq_boiler_only_runtime::selected = true;
+  assert(ph.request(input, decision, candidates) == 5400.0f);
+  assert(ph.low_load_request_w(1800.0f) == 1800.0f);
+  auto boiler_stop = decision;
+  boiler_stop.force_comfort_stop = true;
+  boiler_stop.warm_restart_c = 18.4f;
+  assert(ph.request(input, boiler_stop, candidates) == 0.0f);
+  room_temp_selected.state = 18.3f;
+  assert(ph.request(input, boiler_stop, candidates) == 5400.0f);
+  heating_enable_selected.state = false;
+  assert(ph.request(input, boiler_stop, candidates) == 0.0f);
+  heating_enable_selected.state = true;
+  room_temp_selected.state = 18.6875f;
+  oq_boiler_only_runtime::selected = false;
+  assert(ph.request(input, decision, candidates) == 1800.0f);
   auto selected = dispatch::decide_dispatch(candidates, limits, {});
   assert(selected.expected_w == 1800.0f);
   assert((selected.hp1_level == 1 && selected.hp2_level == 0) ||
