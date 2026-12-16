@@ -105,6 +105,7 @@ class Runtime {
   }
 
   bool warmup_compressor_active() const {
+    if (id(oq_heating_external_support_run)) return false;
     const auto confirmed = [](uint8_t hp, int applied) {
       const auto outputs = id(oq_incident_manager).get_outputs(hp);
       return applied > 0 && outputs.running_confirmed && !outputs.stop_confirmed && !outputs.must_stop;
@@ -689,12 +690,16 @@ class Runtime {
     id(oq_demand_filtered_prev) = 0;
     if (warming) warmup_power.before_caps_w = requested_w;
     float ordinary_start_w = NAN;
+    // Qualification controls publication, not advancement of the reference history.
+    float normal_reference_w = NAN;
+    if (warming && id(oq_warmup_trigger_c).state == 0.0f)
+      normal_reference_w = this->ordinary_warmup_start_request(demand_input, demand_tuning, minimum_viable_w);
     if (intent_result.zero_trigger_pending && !start_preparation.normal.extension_eligible && intent.fast_start &&
         demand.valid && !demand.external && dispatch_input.performance_valid && water_guard_clear &&
         room_inputs_valid && heating_allowed && !run_ext_decision.force_comfort_stop && !protection_hold &&
         !hp1_defrost_active && !hp2_defrost_active && !hp1_valve_defrost && !hp2_valve_defrost && !hp1_oil_return &&
         !hp2_oil_return && !any_resume_pending) {
-      ordinary_start_w = this->ordinary_warmup_start_request(demand_input, demand_tuning, minimum_viable_w);
+      ordinary_start_w = normal_reference_w;
     }
     const float request_limit_w = oq_supervisory_power_runtime::runtime().request_limit_w(demand_input.rated_w);
     requested_w = oq_supervisory_power::limit_request_w(requested_w, request_limit_w);

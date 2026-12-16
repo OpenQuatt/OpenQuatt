@@ -261,7 +261,8 @@ sessie de gekwalificeerde warmtevraag wegvallen én de kamer buiten de normale
 koude startgrens zijn; alleen een contextwisseling is onvoldoende. Een
 CH-blokkade geldt daarbij niet als het wegvallen van de warmtevraag.
 De owner en de read-only startvoorbereiding gebruiken hetzelfde vrijgavecriterium;
-de consumer wijzigt de sessiestatus niet.
+de consumer wijzigt de sessiestatus niet. De vaste time-outreferentie staat
+los van de actuele setpointreferentie voor de bestaande positieve startgrenzen.
 De duurinstelling zelf wordt niet apart opgeslagen in een nieuw NVS-veld.
 
 Bij startgrens 0,0 °C observeert de Power House-runtime ook de bestaande vrijgave
@@ -271,14 +272,17 @@ vermogen, zonder de oorspronkelijke vraag voor de low-load-startcontrole te
 wijzigen. De normale dispatcher behoudt zijn kandidaatvoorkeuren en toleranties.
 Ook bij een gewone nulgrensstart gebruikt de low-load-controle een afzonderlijke
 normale vermogensvraag met dezelfde vermogenslimiet en zonder opwarmtussendoel.
-Deze referentievraag heeft een eigen vluchtige vraaghistorie en stuurt de
-compressoren niet rechtstreeks aan.
+Deze referentievraag heeft een eigen vluchtige vraaghistorie, die tijdens
+nulgrensopwarming ook bij een tijdelijk ontbrekende startkwalificatie op de
+normale Power House-cadans wordt bijgewerkt. Zij stuurt de compressoren niet
+rechtstreeks aan.
 Bij uitsluitend ketelbedrijf is de nieuwe automatische nulgrensregeling niet actief;
 de bestaande positieve startgrenzen en hybride ondersteuning blijven ongewijzigd.
 De low-load-override geldt alleen in de toepasselijke modus en wordt bij
 uitschakelen van Geleidelijk opwarmen of Langer doorverwarmen, of wijzigen van
 de startgrens, direct gewist. Fysieke compressorfeedback, niet enkel een
-commando, bevestigt de run.
+commando, bevestigt de run. Uitsluitend extern ondersteuningsbedrijf telt
+niet als bevestigde huisverwarming.
 Tijdens deze herstartcontext blijft de sessie op of boven het echte setpoint
 actief zonder boost; onder het setpoint begint een nieuwe stap. De bestaande
 comfortstop, setback, tijdslimiet en veiligheidsvoorwaarden blijven leidend.

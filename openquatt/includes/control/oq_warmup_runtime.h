@@ -29,7 +29,7 @@ class Runtime {
       const bool preserve_timeout_lockout =
           this->state_.timeout_lockout && this->reset_reason_ != oq_warmup::Status::DISABLED;
       this->state_ = oq_warmup::cancel(this->reset_reason_, preserve_timeout_lockout,
-                                       preserve_timeout_lockout ? this->state_.last_requested_c : NAN,
+                                       preserve_timeout_lockout ? this->state_.timeout_reference_c : NAN,
                                        this->state_.timeout_extension_lockout);
       this->reset_pending_ = false;
     }
@@ -114,9 +114,9 @@ class Runtime {
  private:
   oq_warmup::State state_;
   float requested_c_ = NAN;
+  uint32_t last_duration_ms_ = 0;
   bool reset_pending_ = false;
   oq_warmup::Status reset_reason_ = oq_warmup::Status::IDLE;
-  uint32_t last_duration_ms_ = 0;
   oq_warmup::Status last_session_status_ = oq_warmup::Status::IDLE;
 };
 

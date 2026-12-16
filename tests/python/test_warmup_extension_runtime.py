@@ -35,6 +35,10 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
         start = runtime[runtime.index('    const auto start_preparation ='):runtime.index('    const bool normal_heat_demand =')]
         final_intent = runtime[runtime.index('    const bool intent_compressor_active ='):
                                runtime.index('    const auto& intent = intent_result.decision;')]
+        reference_lifecycle = runtime[runtime.index('    // Temporary targets must not build comfort memory'):
+                                      runtime.index('    const auto previous_demand_state =')]
+        reference_gate = runtime[runtime.index('    float ordinary_start_w = NAN;'):
+                                 runtime.index('    const float request_limit_w = oq_supervisory_power_runtime')]
         # Compile the actual post-extension cap and HP slew handoff, not a
         # second implementation of the request pipeline.
         cap = runtime[runtime.index('    const float effective_requested_w ='):
@@ -146,7 +150,8 @@ namespace oq_power_house_runtime {
       oq_power_house_run_extension::Phase::WAIT_WARM_RESTART, 18.5f, false, false};
     bool warmup_extension_restart_ = false, warmup_extension_running_ = false;
     bool warmup_low_load_extension_ = false;
-    oq_power_house::DemandState warmup_normal_demand_state_;
+    oq_power_house::DemandState warmup_normal_demand_state_, demand_state_;
+    bool was_warming_ = false;
     float warmup_request_w_ = NAN, run_ext_effective_w_ = NAN, warmup_low_load_request_w_ = NAN;
 #if OQ_POWER_HOUSE_LEARNING_TARGET
     oq_power_house::DemandEvaluationFrame demand_frame_;
@@ -161,12 +166,33 @@ namespace oq_power_house_runtime {
     oq_power_house_tick_core::FinalIntentResult final_intent(float effective_target_c, bool warming) {
       const auto input = normal_start_input(clock_ms, ot_room_fresh, ot_setpoint_fresh, true);
       const uint32_t now_ms = clock_ms;
-      const int applied_total = hp1_last_applied_level + hp2_last_applied_level;
+      const int applied_total = oq_heating_external_support_run ? 0 : hp1_last_applied_level + hp2_last_applied_level;
       const bool intent_room_fresh = input.intent.room_fresh, intent_setpoint_fresh = input.intent.setpoint_fresh;
       const float intent_room_c = input.intent.room_c, intent_setpoint_c = input.intent.setpoint_c;
       const float room_resume_delta_c = input.intent.comfort_below_c;
 ''' + final_intent + r'''
       return intent_result;
+    }
+    float reference_tick(oq_power_house::DemandInput demand_input,
+                         const oq_power_house::DemandTuning& demand_tuning, bool qualifying, bool warming = true) {
+''' + reference_lifecycle + r'''
+      auto demand = oq_power_house::decide_demand(demand_input, demand_tuning, demand_state_);
+      demand_state_ = demand.next;
+      oq_power_house_tick_core::FinalIntentResult intent_result;
+      intent_result.zero_trigger_pending = warming;
+      oq_power_house_tick_core::StartPreparation start_preparation{};
+      oq_heat_intent::Decision intent;
+      intent.fast_start = qualifying;
+      oq_power_house_dispatch::DispatchInput dispatch_input;
+      dispatch_input.performance_valid = true;
+      oq_power_house_run_extension::Decision run_ext_decision;
+      const bool water_guard_clear = true, room_inputs_valid = true, heating_allowed = qualifying;
+      const bool protection_hold = false, hp1_defrost_active = false, hp2_defrost_active = false;
+      const bool hp1_valve_defrost = false, hp2_valve_defrost = false, hp1_oil_return = false, hp2_oil_return = false;
+      const bool any_resume_pending = false;
+      const float minimum_viable_w = 1800.0f;
+''' + reference_gate + r'''
+      return ordinary_start_w;
     }
     void observe(const oq_power_house_run_extension::Input& run_ext_input,
                  const oq_power_house_run_extension::Decision& run_ext_decision, bool physical_feedback = false) {
@@ -307,6 +333,48 @@ int main(int argc, char** argv) {
       oq_incident_manager.outputs[1].running_confirmed = true;
       assert(!ph.final_intent(19.95f, true).zero_trigger_pending);
     }
+    return 0;
+  }
+  if (argc > 1 && std::string(argv[1]) == "support-only") {
+    oq_control_mode_code = 1;
+    ph_run_extension_enabled.state = false;
+    room_temp_selected.state = 19.9f;
+    room_setpoint_selected.state = 20.0f;
+    hp1_last_applied_level = 1;
+    oq_incident_manager.outputs[0].running_confirmed = true;
+    oq_heating_external_support_run = true;
+    const auto result = ph.final_intent(20.0f, true);
+    assert(result.zero_trigger_pending && !result.decision.room_recovery_active);
+    assert(!result.decision.fast_start);
+    assert(!oq_power_house_warmup_policy::recovery_floor_active(result.decision, 1800.0f, 1.0f));
+    oq_heating_external_support_run = false;
+    const auto house = ph.final_intent(20.0f, true);
+    assert(!house.zero_trigger_pending && house.decision.room_recovery_active);
+    return 0;
+  }
+  if (argc > 1 && std::string(argv[1]) == "reference-interruption") {
+    namespace demand = oq_power_house;
+    const demand::DemandTuning tuning{0, 1500, 0.2f, 0.2f, 8, 3, 0.2f};
+    room_setpoint_selected.state = 20.0f;
+    ph_run_extension_enabled.state = false;
+    demand::DemandInput in{1000, 15, -10, 15, 6000, 19.9f, 20, NAN, 1, false};
+    // Start from zero load, then spend thirty minutes in the comfort band.
+    assert(ph.reference_tick(in, tuning, true) == 1800.0f);
+    demand::DemandState baseline = demand::decide_demand(in, tuning, {}).next;
+    for (unsigned i = 0; i < 60; ++i) {
+      in.now_ms += 30000;
+      assert(std::isnan(ph.reference_tick(in, tuning, false)));
+      baseline = demand::decide_demand(in, tuning, baseline).next;
+    }
+    in.room_c = 17.0f;
+    in.now_ms += 30000;
+    auto reduced = in;
+    reduced.setpoint_c = 17.1f;
+    const auto reference = demand::decide_demand(in, tuning, baseline);
+    const float expected = std::max(reference.requested_w, 1800.0f);
+    const float actual = ph.reference_tick(reduced, tuning, true);
+    assert(std::fabs(actual - expected) < 0.01f);
+    assert(actual < 1980.0f);
     return 0;
   }
   if (argc > 1 && std::string(argv[1]) == "ordinary-low-load") {
@@ -756,7 +824,7 @@ int main(int argc, char** argv) {
                                                    f'-DOQ_POWER_HOUSE_LEARNING_TARGET={learning}')
                         subprocess.run([*command, str(path), '-o', str(binary)], check=True, timeout=60)
                         subprocess.run([str(binary)], check=True, timeout=20)
-                    for scenario in ('ordinary-low-load', 'physical-start'):
+                    for scenario in ('ordinary-low-load', 'physical-start', 'support-only', 'reference-interruption'):
                         with self.subTest(duo=duo, learning=learning, scenario=scenario):
                             subprocess.run([str(binary), scenario], check=True, timeout=20)
 

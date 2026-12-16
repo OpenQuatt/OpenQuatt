@@ -155,7 +155,12 @@ ongewijzigd doel en een sessie na Langer doorverwarmen is alleen een wisseling
 van de herstartcontext niet genoeg: de warmtevraag moet wegvallen en de kamer
 moet buiten de koude startgrens zijn. Een verwarmingsverbod alleen telt niet
 als weggevallen warmtevraag. Bij 0,5–5,0 °C is daarvoor een
-nieuwe setpointverhoging met voldoende kamerverschil nodig.
+nieuwe setpointverhoging met voldoende kamerverschil nodig. Een ongewijzigd
+thermostaatdoel na een onderbreking geldt niet als een nieuwe verhoging.
+Bij 0,0 °C blijft de normale vermogensopbouw voor startkwalificatie ook tijdens
+een tijdelijke onderbreking leidend. Alleen bevestigde compressorwerking voor
+huisverwarming telt als fysieke start; uitsluitend extern ondersteuningsbedrijf
+niet.
 
 **Boost vraagt extra vermogen boven op de normale vraag inclusief het minimumvermogen.**
 Voorbeeld: zonder boost zou de regeling 1.071 W vragen, maar de warmtepomp kan

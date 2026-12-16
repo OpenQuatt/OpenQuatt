@@ -358,7 +358,36 @@ static void test_timeout_cumulative_setpoint() {
   }
 }
 
+static void test_positive_trigger_timeout_invalidation() {
+  const warm::Settings positive{1.5f, 0.1f, 300000U, 1U};
+  oq_warmup_runtime::Runtime runtime;
+  warm::Input in{1000U, true, true, true, 1, 1, 18.0f, 19.0f, 0.2f, true, false};
+  runtime.update(in, positive);
+  in.requested_c = 20.0f;
+  ++in.now_ms;
+  runtime.update(in, positive);
+  assert(runtime.active());
+  in.now_ms += 3600000U;
+  runtime.update(in, positive);
+  assert(runtime.status() == warm::Status::TIME_LIMIT);
+  runtime.invalidate(warm::Status::MODE_CHANGED);
+  in.requested_c = 20.004f;
+  ++in.now_ms;
+  runtime.update(in, positive);
+  assert(!runtime.active());
+  ++in.now_ms;
+  assert(!runtime.control_target(in.requested_c, positive.trigger_c, true, in.room_c).limited);
+  runtime.update(in, positive);
+  assert(!runtime.active());
+  in.requested_c = 20.2f;
+  ++in.now_ms;
+  assert(runtime.control_target(in.requested_c, positive.trigger_c, true, in.room_c).limited);
+  runtime.update(in, positive);
+  assert(runtime.active());
+}
+
 int main() {
+  test_positive_trigger_timeout_invalidation();
   test_timeout_cumulative_setpoint();
   test_extension_timeout_context_transition();
   test_timeout_consumer_owner_agreement();
