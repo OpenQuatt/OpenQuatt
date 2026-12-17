@@ -1391,15 +1391,15 @@ inline void append_history_response(Buffer& out, const char* id, const HistorySn
 // Incidents
 // ---------------------------------------------------------------------------
 
-constexpr size_t kIncidentsMax = 24;  // The cloud keeps at most 25 open incidents per controller.
+constexpr size_t kIncidentsMax = 25;  // As many as the cloud keeps open per controller; it refuses a longer list.
 constexpr size_t kIncidentQueueMax = 16;
 constexpr size_t kIncidentChangesPerCheckIn = 4;
 
 enum class IncidentSeverity : uint8_t { INFO, WARNING, CRITICAL };
 
 struct Incident {
-  const char* key;  // Static storage: a catalogue key of the incident manager, or an `installation.` key.
-  uint8_t hp;       // 1 or 2; 0 for the installation as a whole.
+  const char* key;  // Static storage: a catalogue key of the incident manager, or an `installation.` or `chill_N.` key.
+  uint8_t hp;       // 1 or 2; 0 for the installation as a whole and for a Chill.
   IncidentSeverity severity;
 };
 
@@ -1470,6 +1470,168 @@ inline void add_incident(IncidentList& list, const char* key, uint8_t hp, Incide
     return;
   }
   list.items[list.count++] = incident;
+}
+
+// What is wrong with a Chill, as its card in the web app shows it (features/chill-trouble.js and the
+// chips beside its name).
+enum class ChillProblem : uint8_t {
+  NONE,
+  NO_CONTACT,
+  PAIRING_MISMATCH,
+  UNIT_SILENT,
+  UNIT_FAULT,
+  UNIT_LOCKED,
+  FROST_WAIT,
+  FROST_WAIT_LONG,
+  FROST_PAUSE,
+  PROTECTION_LONG,
+  TANK_FULL,
+  TANK_MISSING,
+  HOOKUP_REVERSED,
+};
+
+// The web app calls a wait long from here on (CHILL_TROUBLE_ESCALATE_MIN).
+constexpr int32_t kChillLongWaitMin = 15;
+// A restart or update of the Chill controller, or a WiFi hiccup, is no problem yet. Neither is a fault
+// without a reason: controllers before OpenChill 0.4.8 report a short frost protection that way.
+constexpr uint32_t kChillLongHoldMs = 300000U;
+// Long enough for the reason of a new fault to arrive, and for a flickering value to settle.
+constexpr uint32_t kChillProblemHoldMs = 30000U;
+// A Chill that keeps changing after boot holds the list back no longer than this.
+constexpr uint32_t kChillSettleMaxMs = 360000U;
+
+// A problem counts once it lasted its hold time; until then the previous one stays.
+struct ChillProblemHold {
+  ChillProblem seen{ChillProblem::NONE};
+  ChillProblem current{ChillProblem::NONE};
+  uint32_t since_ms{0};
+  bool started{false};
+};
+
+struct ChillProblemMemory {
+  ChillProblemHold trouble;
+  ChillProblemHold tank;
+  uint32_t first_ms{0};
+  bool sampled{false};
+  bool settled{false};  // False from boot until the first trouble, or none, lasted its hold time.
+};
+
+// Returns whether `seen` lasted `hold_ms` by now.
+inline bool hold_chill_problem(ChillProblemHold& hold, ChillProblem seen, uint32_t hold_ms, uint32_t now_ms) {
+  if (!hold.started || seen != hold.seen) {
+    hold.started = true;
+    hold.seen = seen;
+    hold.since_ms = now_ms;
+  }
+  if (now_ms - hold.since_ms < hold_ms) return false;
+  hold.current = seen;
+  return true;
+}
+
+inline bool is_name(const char* name, const char* expected) {
+  return name != nullptr && std::strcmp(name, expected) == 0;
+}
+
+// The trouble on the card: a broken link first (nothing else is current then), then a fault with the
+// reason the controller gives, then a unit that was asked to run but keeps holding a protection. A link
+// that stays on "connecting" counts as broken too: OpenQuatt can't use that Chill.
+inline ChillProblem chill_trouble(const ChillSnapshot& chill) {
+  if (is_name(chill.link, "auth_failed")) return ChillProblem::PAIRING_MISMATCH;
+  if (!is_name(chill.link, "connected")) return ChillProblem::NO_CONTACT;
+  const bool long_wait = chill.attention_min >= kChillLongWaitMin;
+  if (chill.fault == 1) {
+    if (is_name(chill.attention, "unit_silent")) return ChillProblem::UNIT_SILENT;
+    if (is_name(chill.attention, "unit_locked")) return ChillProblem::UNIT_LOCKED;
+    if (is_name(chill.attention, "frost_wait"))
+      return long_wait ? ChillProblem::FROST_WAIT_LONG : ChillProblem::FROST_WAIT;
+    if (is_name(chill.attention, "frost_pause")) return ChillProblem::FROST_PAUSE;
+    return ChillProblem::UNIT_FAULT;  // Also without a reason, or with one this version does not know.
+  }
+  const bool asked_to_run = is_name(chill.mode, "cooling") || is_name(chill.mode, "heating");
+  if (asked_to_run && long_wait && is_name(chill.attention, "unit_protection")) return ChillProblem::PROTECTION_LONG;
+  return ChillProblem::NONE;
+}
+
+inline uint32_t chill_trouble_hold_ms(const ChillSnapshot& chill, ChillProblem trouble) {
+  const bool link_problem = trouble == ChillProblem::NO_CONTACT || trouble == ChillProblem::PAIRING_MISMATCH;
+  const bool unexplained = trouble == ChillProblem::UNIT_FAULT && chill.attention == nullptr;
+  return link_problem || unexplained ? kChillLongHoldMs : kChillProblemHoldMs;
+}
+
+// Static storage, because an incident keeps the pointer. The slot is part of the key: the cloud keeps
+// one open incident per key.
+inline const char* chill_problem_key(uint8_t slot, ChillProblem problem) {
+  static const char* const kKeys[][kChillsMax] = {
+      {"", ""},
+      {"chill_1.no_contact", "chill_2.no_contact"},
+      {"chill_1.pairing_mismatch", "chill_2.pairing_mismatch"},
+      {"chill_1.unit_silent", "chill_2.unit_silent"},
+      {"chill_1.unit_fault", "chill_2.unit_fault"},
+      {"chill_1.unit_locked", "chill_2.unit_locked"},
+      {"chill_1.frost_wait", "chill_2.frost_wait"},
+      {"chill_1.frost_wait_long", "chill_2.frost_wait_long"},
+      {"chill_1.frost_pause", "chill_2.frost_pause"},
+      {"chill_1.protection_long", "chill_2.protection_long"},
+      {"chill_1.water_tank_full", "chill_2.water_tank_full"},
+      {"chill_1.water_tank_missing", "chill_2.water_tank_missing"},
+      {"chill_1.hookup_reversed", "chill_2.hookup_reversed"},
+  };
+  static_assert(sizeof(kKeys) / sizeof(kKeys[0]) == static_cast<size_t>(ChillProblem::HOOKUP_REVERSED) + 1);
+  const auto index = static_cast<size_t>(problem);
+  if (slot < 1 || slot > kChillsMax || index >= sizeof(kKeys) / sizeof(kKeys[0])) return "";
+  return kKeys[index][slot - 1];
+}
+
+// What is red on the card is critical, so the app gets a push message. A first wait after a frost
+// protection is red too, but clears by itself.
+inline IncidentSeverity chill_problem_severity(ChillProblem problem) {
+  switch (problem) {
+    case ChillProblem::FROST_WAIT:
+    case ChillProblem::PROTECTION_LONG:
+    case ChillProblem::HOOKUP_REVERSED:
+      return IncidentSeverity::WARNING;
+    default:
+      return IncidentSeverity::CRITICAL;
+  }
+}
+
+// Adds the current problems of one Chill, on heat pump 0. Only for a paired Chill that is enabled and
+// commissioned: OpenQuatt does not use any other. Call it with every sample. Until the first sample
+// after boot that lasted, the list stays incomplete: the cloud would otherwise resolve a problem that
+// is still there and report it (and push it) again. While OpenQuatt itself has no network, a lost link
+// says nothing about the Chill: what was current stays, and the hold times start again afterwards.
+inline void add_chill_incidents(IncidentList& list, const ChillSnapshot& chill, bool network_up,
+                                ChillProblemMemory& memory, uint32_t now_ms) {
+  const bool in_use = chill.enabled == 1 && chill.commissioned == 1 && !is_name(chill.link, "unpaired") &&
+                      !is_name(chill.link, "disabled");
+  if (!in_use) {
+    memory = ChillProblemMemory{};
+    memory.settled = true;
+    return;
+  }
+  if (!network_up) {
+    memory.trouble.started = memory.tank.started = false;
+  } else {
+    if (!memory.sampled) {
+      memory.sampled = true;
+      memory.first_ms = now_ms;
+    }
+    // The tank is only known while connected; a lost link says nothing about it.
+    if (is_name(chill.link, "connected") && chill.water_tank != nullptr && !is_name(chill.water_tank, "unknown")) {
+      const ChillProblem tank = is_name(chill.water_tank, "full")      ? ChillProblem::TANK_FULL
+                                : is_name(chill.water_tank, "missing") ? ChillProblem::TANK_MISSING
+                                                                       : ChillProblem::NONE;
+      hold_chill_problem(memory.tank, tank, kChillProblemHoldMs, now_ms);
+    }
+    const ChillProblem trouble = chill_trouble(chill);
+    const bool lasted = hold_chill_problem(memory.trouble, trouble, chill_trouble_hold_ms(chill, trouble), now_ms);
+    if (lasted || now_ms - memory.first_ms >= kChillSettleMaxMs) memory.settled = true;
+  }
+  if (!memory.settled) list.complete = false;
+  const ChillProblem problems[] = {memory.trouble.current, memory.tank.current,
+                                   chill.hookup_reversed == 1 ? ChillProblem::HOOKUP_REVERSED : ChillProblem::NONE};
+  for (const ChillProblem problem : problems)
+    add_incident(list, chill_problem_key(chill.slot, problem), 0, chill_problem_severity(problem));
 }
 
 // A full queue drops its oldest change: the list in every check-in still brings the cloud up to date.

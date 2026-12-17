@@ -292,7 +292,8 @@ bool OpenQuattCloud::build_history_(bool week, int64_t now) {
 }
 
 // Compares the current incidents once a second while the controller has a registration. The first
-// sample only sets the baseline: the list in every check-in reports what is current.
+// sample only sets the baseline: the list in every check-in reports what is current. While that list
+// is incomplete and stays home, the first sample goes as changes instead, so nothing waits for it.
 void OpenQuattCloud::sample_incidents_() {
   if (!incidents_provider_ || !record_loaded_) return;
   const uint32_t now = millis();
@@ -301,7 +302,7 @@ void OpenQuattCloud::sample_incidents_() {
   auto& state = storage_[0];
   policy::clear_incidents(state.incidents_next);
   if (!incidents_provider_(state.incidents_next)) return;
-  if (incidents_known_) {
+  if (incidents_known_ || !state.incidents_next.complete) {
     const int64_t ts = clock_valid_() ? static_cast<int64_t>(clock_->now().timestamp) : 0;
     const size_t queued =
         policy::queue_incident_changes(state.incidents, state.incidents_next, ts, state.incident_queue);

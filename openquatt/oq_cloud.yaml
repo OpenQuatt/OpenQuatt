@@ -11,8 +11,8 @@
 # energy history and the power from the trends when the app asks for it;
 # `incidents` lists the current incidents of the incident manager (active, or
 # waiting for a confirmed ODU power cycle; no status incidents) plus the
-# installation problems of the web app's monitoring card on heat pump 0, so
-# check-ins can report what started and cleared.
+# installation problems of the web app's monitoring card and the problems of
+# each Chill on heat pump 0, so check-ins can report what started and cleared.
 # ==============================================================================
 
 external_components:
@@ -237,4 +237,34 @@ openquatt_cloud:
     installation(thermostat_link_problem, "installation.thermostat_link_problem", IncidentSeverity::WARNING);
     installation(!thermostat_link_problem && thermostat_source && !on(id(ot_thermostat_status_valid)),
                  "installation.thermostat_status_invalid", IncidentSeverity::WARNING);
+    // What the web app's Chill card reports as wrong, per slot. The policy waits until a problem lasts.
+    namespace policy = openquatt_cloud::policy;
+    static policy::ChillProblemMemory chill_memory[policy::kChillsMax];
+    auto text_of = [](text_sensor::TextSensor *source) -> const char * {
+      return source->has_state() ? source->state.c_str() : nullptr;
+    };
+    auto chill = [&](uint8_t slot, switch_::Switch *enabled, switch_::Switch *commissioned,
+                     text_sensor::TextSensor *link, sensor::Sensor *command_mode, binary_sensor::BinarySensor *fault,
+                     text_sensor::TextSensor *water_tank, binary_sensor::BinarySensor *hookup_reversed) {
+      policy::ChillSnapshot unit;
+      unit.slot = slot;
+      unit.enabled = enabled->state ? 1 : 0;
+      unit.commissioned = commissioned->state ? 1 : 0;
+      unit.link = policy::chill_link_name(text_of(link));
+      unit.mode = command_mode->has_state() ? policy::chill_mode_name(command_mode->state) : nullptr;
+      unit.fault = on(fault) ? 1 : 0;
+      oq_chill_link::Attention attention;
+      int32_t minutes = -1;
+      if (id(oq_chill_link_transport)->slot_attention(slot - 1, attention, minutes)) {
+        unit.attention = policy::chill_attention_name(static_cast<uint8_t>(attention));
+        unit.attention_min = minutes;
+      }
+      unit.water_tank = policy::chill_water_tank_name(text_of(water_tank));
+      unit.hookup_reversed = on(hookup_reversed) ? 1 : 0;
+      policy::add_chill_incidents(incidents, unit, network::is_connected(), chill_memory[slot - 1], millis());
+    };
+    chill(1, id(oq_chill_enabled_1), id(oq_chill_commissioned_1), id(oq_chill_link_state_1), id(oq_chill_cmd_mode_1),
+          id(oq_chill_fault_1), id(oq_chill_water_tank_1), id(oq_chill_hookup_reversed_1));
+    chill(2, id(oq_chill_enabled_2), id(oq_chill_commissioned_2), id(oq_chill_link_state_2), id(oq_chill_cmd_mode_2),
+          id(oq_chill_fault_2), id(oq_chill_water_tank_2), id(oq_chill_hookup_reversed_2));
     return true;
