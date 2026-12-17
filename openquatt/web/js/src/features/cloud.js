@@ -121,6 +121,11 @@ export function getCloudStateDetail(status) {
   return t("cloud.detailOff");
 }
 
+// The public demo has no controller to link, so a pairing code shown there never works.
+export function isCloudDemo() {
+  return __OQ_PREVIEW__ && typeof window !== "undefined" && window.__OQ_PUBLIC_DEMO__ === true;
+}
+
 export function formatCloudCountdown(remainingMs) {
   const totalSeconds = Math.max(0, Math.ceil(Number(remainingMs || 0) / 1000));
   const minutes = Math.floor(totalSeconds / 60);

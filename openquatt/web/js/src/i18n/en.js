@@ -2178,6 +2178,7 @@ export default {
     pairFailed: "Fetching the pairing code failed. {error}",
     hostNotAllowed: "Open the web app via its IP address or openquatt.local to set up the cloud. A custom domain name is not accepted, to protect against misuse by other websites.",
     authAdvice: "Tip: set a password on the web app. Without one, anyone on your network can request a pairing code.",
+    demo: "Not available in the demo: there is no real controller to link.",
     privacy: "The cloud only keeps the latest status and open incidents; history stays on your controller.",
     privacyLink: "Privacy statement",
     appsTitle: "App and web panel",

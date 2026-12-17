@@ -378,6 +378,10 @@ def build_pages_site(site_dir: Path, factory_dir: Path, helper_python: Sequence[
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n    <base href="../">',
     )
+    demo_html = demo_html.replace(
+        "window.__OQ_DEV_LOAD_DELAY_MS = 1000;",
+        "window.__OQ_DEV_LOAD_DELAY_MS = 1000;\n      window.__OQ_PUBLIC_DEMO__ = true;",
+    )
     demo_dir = site_dir / "demo"
     demo_dir.mkdir(parents=True, exist_ok=True)
     (demo_dir / "index.html").write_text(demo_html, encoding="utf-8")
