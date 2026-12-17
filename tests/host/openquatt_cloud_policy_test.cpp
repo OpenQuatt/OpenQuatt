@@ -32,6 +32,42 @@ policy::Record valid_record() {
   return record;
 }
 
+// The incidents of one Chill at `now_ms`, as "key:severity" joined by spaces; "?" while the list is incomplete.
+std::string chill_incidents(const policy::ChillSnapshot& chill, policy::ChillProblemMemory& memory, uint32_t now_ms,
+                            bool network_up = true) {
+  policy::IncidentList list{};
+  policy::clear_incidents(list);
+  policy::add_chill_incidents(list, chill, network_up, memory, now_ms);
+  std::string text = list.complete ? "" : "?";
+  for (uint8_t index = 0; index < list.count; ++index) {
+    assert(list.items[index].hp == 0);
+    if (!text.empty()) text += ' ';
+    text += std::string(list.items[index].key) + ":" + policy::severity_name(list.items[index].severity);
+  }
+  return text;
+}
+
+policy::ChillSnapshot healthy_chill() {
+  policy::ChillSnapshot chill;
+  chill.slot = 1;
+  chill.enabled = chill.commissioned = 1;
+  chill.link = "connected";
+  chill.mode = "off";
+  chill.fault = chill.hookup_reversed = 0;
+  chill.attention = "none";
+  chill.water_tank = "ok";
+  return chill;
+}
+
+// What a Chill that was fine reports once `chill` has lasted.
+std::string lasting_chill_incidents(const policy::ChillSnapshot& chill) {
+  policy::ChillProblemMemory memory;
+  chill_incidents(healthy_chill(), memory, 0);
+  assert(chill_incidents(healthy_chill(), memory, policy::kChillProblemHoldMs).empty());
+  chill_incidents(chill, memory, 100000);
+  return chill_incidents(chill, memory, 100000 + policy::kChillLongHoldMs);
+}
+
 bool parse(std::string& raw, policy::HttpResponse& response) {
   return policy::parse_response(raw.data(), raw.size(), response);
 }
@@ -545,6 +581,157 @@ int main() {
          R"({"v":1,"ts":1765292660,"type":"incidents","active":[)"
          R"({"id":"installation.pt1000_read_problem","severity":"critical","hp":0},)"
          R"({"id":"installation.pt1000_read_problem","severity":"critical","hp":1}]}]})");
+  // --- Chill problems -------------------------------------------------------------
+  {
+    // The same choice as the web app's card (getChillTrouble in features/chill-trouble.js).
+    struct Case {
+      const char* link;
+      int8_t fault;
+      const char* attention;
+      int32_t minutes;
+      const char* mode;
+      const char* expected;
+    };
+    static const Case cases[] = {
+        {"connected", 0, "none", -1, "heating", ""},
+        {"connecting", 0, nullptr, -1, "off", "chill_1.no_contact:critical"},
+        {"waiting", 0, nullptr, -1, "off", "chill_1.no_contact:critical"},
+        {nullptr, 0, nullptr, -1, "off", "chill_1.no_contact:critical"},
+        {"auth_failed", 0, nullptr, -1, "off", "chill_1.pairing_mismatch:critical"},
+        {"connected", 1, "unit_silent", 2, "off", "chill_1.unit_silent:critical"},
+        {"connected", 1, "unit_fault", 2, "off", "chill_1.unit_fault:critical"},
+        {"connected", 1, "unit_locked", 2, "off", "chill_1.unit_locked:critical"},
+        {"connected", 1, "frost_wait", 14, "off", "chill_1.frost_wait:warning"},
+        {"connected", 1, "frost_wait", -1, "off", "chill_1.frost_wait:warning"},
+        {"connected", 1, "frost_wait", 15, "off", "chill_1.frost_wait_long:critical"},
+        {"connected", 1, "frost_pause", 2, "off", "chill_1.frost_pause:critical"},
+        // A fault without a reason (older controller), or with one that does not explain it.
+        {"connected", 1, nullptr, -1, "off", "chill_1.unit_fault:critical"},
+        {"connected", 1, "none", -1, "off", "chill_1.unit_fault:critical"},
+        {"connected", 1, "unit_protection", 2, "off", "chill_1.unit_fault:critical"},
+        {"connected", 1, "other", 2, "off", "chill_1.unit_fault:critical"},
+        // A protection is no fault: only when it keeps a unit that was asked to run from starting.
+        {"connected", 0, "unit_protection", 14, "cooling", ""},
+        {"connected", 0, "unit_protection", 15, "off", ""},
+        {"connected", 0, "unit_protection", 15, nullptr, ""},
+        {"connected", 0, "unit_protection", 15, "cooling", "chill_1.protection_long:warning"},
+        {"connected", 0, "unit_protection", 15, "heating", "chill_1.protection_long:warning"},
+    };
+    for (const auto& item : cases) {
+      auto chill = healthy_chill();
+      chill.link = item.link;
+      chill.fault = item.fault;
+      chill.attention = item.attention;
+      chill.attention_min = item.minutes;
+      chill.mode = item.mode;
+      assert(lasting_chill_incidents(chill) == item.expected);
+    }
+    auto tank = healthy_chill();
+    tank.water_tank = "half";
+    assert(lasting_chill_incidents(tank).empty());
+    tank.water_tank = "full";
+    assert(lasting_chill_incidents(tank) == "chill_1.water_tank_full:critical");
+    tank.water_tank = "missing";
+    tank.hookup_reversed = 1;
+    tank.slot = 2;
+    assert(lasting_chill_incidents(tank) == "chill_2.water_tank_missing:critical chill_2.hookup_reversed:warning");
+    tank.slot = 3;  // No such slot.
+    assert(lasting_chill_incidents(tank).empty());
+
+    // A short link loss is no incident, a lasting one is. A tank that was full still is.
+    policy::ChillProblemMemory memory;
+    auto full = healthy_chill();
+    full.water_tank = "full";
+    chill_incidents(full, memory, 0);
+    assert(chill_incidents(full, memory, 30000) == "chill_1.water_tank_full:critical");
+    auto lost = healthy_chill();
+    lost.link = "waiting";
+    lost.water_tank = "unknown";
+    assert(chill_incidents(lost, memory, 40000) == "chill_1.water_tank_full:critical");
+    assert(chill_incidents(lost, memory, 339999) == "chill_1.water_tank_full:critical");
+    assert(chill_incidents(full, memory, 340000) == "chill_1.water_tank_full:critical");
+    chill_incidents(lost, memory, 350000);
+    assert(chill_incidents(lost, memory, 650000) == "chill_1.no_contact:critical chill_1.water_tank_full:critical");
+    // Back again: the problems clear once that lasted too.
+    assert(chill_incidents(healthy_chill(), memory, 660000) ==
+           "chill_1.no_contact:critical chill_1.water_tank_full:critical");
+    assert(chill_incidents(healthy_chill(), memory, 690000).empty());
+    // A fault whose reason arrives a little later is never reported as an unexplained one.
+    auto fault = healthy_chill();
+    fault.fault = 1;
+    assert(chill_incidents(fault, memory, 700000).empty());
+    fault.attention = "frost_wait";
+    fault.attention_min = 0;
+    assert(chill_incidents(fault, memory, 702000).empty());
+    assert(chill_incidents(fault, memory, 731999).empty());
+    assert(chill_incidents(fault, memory, 732000) == "chill_1.frost_wait:warning");
+
+    // An older controller gives no reason: a short frost protection there is no incident, a lasting fault is.
+    policy::ChillProblemMemory older;
+    auto unexplained = healthy_chill();
+    unexplained.attention = nullptr;
+    chill_incidents(unexplained, older, 0);
+    assert(chill_incidents(unexplained, older, 30000).empty());
+    unexplained.fault = 1;
+    chill_incidents(unexplained, older, 40000);
+    assert(chill_incidents(unexplained, older, 339999).empty());
+    assert(chill_incidents(unexplained, older, 340000) == "chill_1.unit_fault:critical");
+
+    // Without a network of its own OpenQuatt hears no Chill: no problem, and what was current stays.
+    policy::ChillProblemMemory offline;
+    chill_incidents(full, offline, 0);
+    assert(chill_incidents(full, offline, 30000) == "chill_1.water_tank_full:critical");
+    chill_incidents(lost, offline, 40000);
+    for (uint32_t now = 50000; now <= 2000000; now += 50000)
+      assert(chill_incidents(lost, offline, now, false) == "chill_1.water_tank_full:critical");
+    assert(chill_incidents(lost, offline, 2001000) == "chill_1.water_tank_full:critical");
+    assert(chill_incidents(lost, offline, 2300999) == "chill_1.water_tank_full:critical");
+    assert(chill_incidents(lost, offline, 2301000) == "chill_1.no_contact:critical chill_1.water_tank_full:critical");
+    policy::ChillProblemMemory late_network;
+    assert(chill_incidents(lost, late_network, 0, false) == "?");
+    assert(chill_incidents(lost, late_network, 900000, false) == "?");
+    assert(chill_incidents(lost, late_network, 901000) == "?");
+    assert(chill_incidents(healthy_chill(), late_network, 905000) == "?");
+    assert(chill_incidents(healthy_chill(), late_network, 935000).empty());
+
+    // A Chill that keeps coming and going after boot holds the list back for six minutes at most.
+    policy::ChillProblemMemory flapping;
+    for (uint32_t now = 0; now < policy::kChillSettleMaxMs; now += 20000)
+      assert(chill_incidents(now % 40000 == 0 ? lost : healthy_chill(), flapping, now) == "?");
+    assert(chill_incidents(lost, flapping, policy::kChillSettleMaxMs).empty());
+
+    // After boot the list is incomplete until the first value lasted, so the cloud resolves nothing yet;
+    // also when the clock of the controller wraps meanwhile.
+    policy::ChillProblemMemory boot;
+    const uint32_t start = 0xFFFFF000U;
+    assert(chill_incidents(lost, boot, start) == "?");
+    assert(chill_incidents(healthy_chill(), boot, start + 5000U) == "?");
+    assert(chill_incidents(healthy_chill(), boot, start + 34999U) == "?");
+    assert(chill_incidents(healthy_chill(), boot, start + 35000U).empty());
+    policy::ChillProblemMemory unreachable;
+    chill_incidents(lost, unreachable, 0);
+    assert(chill_incidents(lost, unreachable, policy::kChillLongHoldMs - 1U) == "?");
+    assert(chill_incidents(lost, unreachable, policy::kChillLongHoldMs) == "chill_1.no_contact:critical");
+
+    // Switching the Chill off ends its problems at once and never holds the list back. The same for one
+    // that is not commissioned, an empty slot and Chill support that is off.
+    lost.enabled = 0;
+    assert(chill_incidents(lost, unreachable, 400000).empty());
+    lost.enabled = 1;
+    assert(chill_incidents(lost, unreachable, 401000).empty());
+    auto unused = lost;
+    for (int round = 0; round < 4; ++round) {
+      unused = lost;
+      if (round == 0) unused.enabled = 0;
+      if (round == 1) unused.commissioned = 0;
+      if (round == 2) unused.link = "unpaired";
+      if (round == 3) unused.link = "disabled";
+      policy::ChillProblemMemory fresh;
+      assert(chill_incidents(unused, fresh, 0).empty());
+      assert(chill_incidents(unused, fresh, 900000).empty());
+    }
+  }
+
   const policy::IncidentReport empty{queue.items, 0, nullptr};
   policy::Buffer empty_json(incidents_data, sizeof(incidents_data));
   assert(policy::build_check_in_body(empty_json, "v0.64.0", nullptr, 0, nullptr, 0, nullptr, &empty));
@@ -747,7 +934,7 @@ int main() {
     busy_state.boiler = "opentherm";
     busy_state.connection = "ethernet";
     busy_state.wifi_rssi_dbm = -100.0F;
-    busy_state.incidents_active = 19;
+    busy_state.incidents_active = 24;
     busy_state.heat_pump_count = 2;
     for (auto& pump : busy_state.heat_pumps) {
       pump.running = pump.defrost = pump.four_way_valve = pump.crankcase_heater = pump.bottom_plate_heater = 1;
@@ -808,6 +995,12 @@ int main() {
     };
     for (const char* key : installation_keys) policy::add_incident(current, key, 0, policy::IncidentSeverity::WARNING);
     assert(current.count == 19 && current.complete);
+    // Plus the problems of the Chills, up to the 24 the list holds.
+    static const char* const chill_keys[] = {"chill_1.pairing_mismatch", "chill_1.water_tank_missing",
+                                             "chill_1.hookup_reversed", "chill_2.pairing_mismatch",
+                                             "chill_2.water_tank_missing"};
+    for (const char* key : chill_keys) policy::add_incident(current, key, 0, policy::IncidentSeverity::CRITICAL);
+    assert(current.count == policy::kIncidentsMax && current.complete);
     policy::IncidentQueue changes{};
     for (int round = 0; round < 4; ++round) {
       policy::push_incident_change(changes, current.items[round], true, 1765292645 + round);

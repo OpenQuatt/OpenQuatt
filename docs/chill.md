@@ -229,6 +229,14 @@ Na het omwisselen verdwijnt ze na 10 minuten met water dat de aanvoer volgt. Het
 de regeling gebruikt hem niet. De tab verdwijnt vanzelf
 weer wanneer er geen Chill meer is ingeschakeld.
 
+Staat de [OpenQuatt Cloud](cloud.md) aan, dan komen deze problemen ook als melding in de app en op het
+webpaneel, net als een volle of ontbrekende waterbak en een omgedraaide aansluiting. Alles waar je iets
+aan moet doen geeft een pushmelding. Alleen een korte vorstbeveiliging, een lange wachttijd op een
+beveiliging en een omgedraaide aansluiting staan er zonder pushmelding. Een probleem gaat mee als het
+aanhoudt: na 5 minuten zonder contact of met een koppeling die niet klopt, en anders na 30 seconden. Geeft een
+oudere controller geen reden door, dan gaat een storing pas na 5 minuten mee. Een Chill die uit staat of
+nog niet in bedrijf is gesteld, geeft geen meldingen.
+
 ### Op het Overzicht
 
 Is er een Chill ingeschakeld, dan staat in het blok **Status** op het Overzicht een regel **Chill**:
