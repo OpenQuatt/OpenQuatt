@@ -1236,7 +1236,8 @@ inline uint16_t blocks_since(int64_t start, int64_t now, int64_t step, size_t mo
 }
 
 // Day: today from local midnight up to the current 15 min block and hour, like the web app's day.
-// Week: six full days plus today, from local midnight.
+// Week: this week from Monday 00:00 local, like the web app's week. Its blocks cover Monday to
+// Sunday; the days still to come stay empty.
 inline void begin_history(HistorySnapshot& history, bool week, int64_t now) {
   std::memset(&history, 0, sizeof(history));
   history.week = week;
@@ -1257,10 +1258,14 @@ inline void begin_history(HistorySnapshot& history, bool week, int64_t now) {
     history.hours_start = midnight;
     history.hours_count = history.energy_count;
   } else {
-    // Noon six days back lies on the right date, also with a DST change in between.
-    const int64_t noon_back = midnight - 6 * 86400 + 12 * 3600;
+    const auto when = static_cast<time_t>(now);
+    struct tm local{};
+    localtime_r(&when, &local);
+    const int64_t days_back = (local.tm_wday + 6) % 7;  // Monday 0, Sunday 6.
+    // Noon on Monday lies on the right date, also with a DST change in between.
+    const int64_t noon_back = midnight - days_back * 86400 + 12 * 3600;
     const uint32_t first_day = local_date_key(noon_back);
-    int64_t start = midnight - 6 * 86400;
+    int64_t start = midnight - days_back * 86400;
     local_hour_start(first_day, 0, noon_back, start);
     history.from = start;
     history.power_start = start;

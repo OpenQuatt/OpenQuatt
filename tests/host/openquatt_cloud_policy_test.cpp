@@ -684,19 +684,23 @@ int main() {
   assert(history_text.find(expected) != std::string::npos);
   assert(history_text.size() < 2600);  // Leaves room for the state in one check-in body.
 
-  // Week: six full days plus today from local midnight; energy per day, COP per 6 h.
+  // Week: this week from Monday 00:00 local, like the web app; energy per day, COP per 6 h. The
+  // blocks cover Monday to Sunday and the days still to come stay empty. 10 December is a Thursday.
   policy::begin_history(history, true, now);
-  assert(history.first_date_key == 20261204);
-  assert(history.from == 1796338800);          // 2026-12-04 00:00 local (23:00 UTC the day before).
-  assert(history.energy_start == 1796382000);  // 2026-12-04 12:00 local: day labels stay on their date.
+  assert(history.first_date_key == 20261207);
+  assert(history.from == 1796598000);          // Monday 2026-12-07 00:00 local (23:00 UTC the day before).
+  assert(history.energy_start == 1796641200);  // Monday 12:00 local: day labels stay on their date.
   assert(history.energy_count == 7 && history.power_count == 84 && history.cop_count == 28);
-  policy::add_history_hour(history, 20261204, 0, 1000, 0, 3000, 0);
-  policy::add_history_hour(history, 20261204, 5, 1000, 0, 5000, 0);
+  assert(history.hours_count == 3 * 24 + 15);
+  policy::add_history_hour(history, 20261206, 23, 999, 0, 999, 0);  // Sunday of last week.
+  policy::add_history_hour(history, 20261207, 0, 1000, 0, 3000, 0);
+  policy::add_history_hour(history, 20261207, 5, 1000, 0, 5000, 0);
   policy::add_history_hour(history, 20261210, 13, 200, 0, 800, 0);
   policy::finish_history(history);
   assert(std::fabs(history.energy_el[0] - 2.0F) < 1e-6F && std::fabs(history.energy_th[0] - 8.0F) < 1e-6F);
   assert(std::fabs(history.cop[0] - 4.0F) < 1e-6F);  // Both hours fall in the first 6 h block.
-  assert(std::fabs(history.energy_el[6] - 0.2F) < 1e-6F);
+  assert(std::fabs(history.energy_el[3] - 0.2F) < 1e-6F);
+  assert(history.energy_el[4] == 0.0F && history.energy_el[6] == 0.0F && std::isnan(history.cop[27]));
   char week_data[4096];
   policy::Buffer week_json(week_data, sizeof(week_data));
   const policy::Answer week_answer[1] = {{"019b0c61-0000-7000-8000-00000000000f", policy::RequestKind::HISTORY_WEEK}};
@@ -707,6 +711,11 @@ int main() {
   policy::Buffer mixed(mixed_data, sizeof(mixed_data));
   assert(policy::build_check_in_body(mixed, "v0.64.0", nullptr, 0, day_answer, 1, &history));
   assert(std::string(mixed.c_str()).find("history_unavailable") != std::string::npos);
+  // On Monday the week is today so far; on Sunday it is the same as the last seven days.
+  policy::begin_history(history, true, local_midnight - 3 * 86400 + 30 * 60);  // Monday 00:30.
+  assert(history.from == 1796598000 && history.hours_count == 1 && history.energy_count == 7);
+  policy::begin_history(history, true, local_midnight + 3 * 86400 + 23 * 3600 + 59 * 60);  // Sunday 23:59.
+  assert(history.from == 1796598000 && history.hours_count == 7 * 24);
 
   // A busy check-in fits the body buffer: a Duo status with every detail at a wide value, a full day
   // history, eight heat-pump incidents plus the installation problems that can be current together,
@@ -841,30 +850,35 @@ int main() {
   policy::finish_history(history);
   assert(std::fabs(history.energy_el[24] - 0.4F) < 1e-6F);
 
-  // Autumn DST: 25 October 2026 has 25 hours and still counts as one day.
-  const int64_t after_autumn = 1792972800;  // 2026-10-26 01:00 local (00:00 UTC).
-  policy::begin_history(history, true, after_autumn);
-  assert(history.first_date_key == 20261020);
-  assert(history.hours_count == 147);
-  policy::add_history_hour(history, 20261025, 2, 100, 0, 300, 0);
-  policy::add_history_hour(history, 20261025, 23, 100, 0, 300, 0);
-  policy::add_history_hour(history, 20261026, 0, 100, 0, 300, 0);
-  policy::finish_history(history);
-  assert(std::fabs(history.energy_el[5] - 0.2F) < 1e-6F && std::fabs(history.energy_el[6] - 0.1F) < 1e-6F);
-  // The day labels (start + i * 86400) still name the right date after the change.
-  for (int day = 0; day < 7; ++day) {
-    assert(policy::local_date_key(history.energy_start + static_cast<int64_t>(day) * 86400) ==
-           static_cast<uint32_t>(20261020 + day));
-  }
-
-  // The last hour of a week ending on the 25-hour day is past the last COP block, but counts for energy.
-  const int64_t autumn_late = 1792967400;  // 2026-10-25 23:30 local (22:30 UTC).
+  // Autumn DST: the week of 19 to 25 October 2026 ends on the 25-hour day, which still counts as one
+  // day. Its last hour is past the last COP block, but counts for energy.
+  const int64_t autumn_late = 1792967400;  // Sunday 2026-10-25 23:30 local (22:30 UTC).
   policy::begin_history(history, true, autumn_late);
   assert(history.first_date_key == 20261019);
   assert(history.hours_count == 169);
+  policy::add_history_hour(history, 20261024, 23, 100, 0, 300, 0);
+  policy::add_history_hour(history, 20261025, 2, 100, 0, 300, 0);
   policy::add_history_hour(history, 20261025, 23, 1000, 0, 3000, 0);
   policy::finish_history(history);
-  assert(std::fabs(history.energy_el[6] - 1.0F) < 1e-6F && std::fabs(history.energy_th[6] - 3.0F) < 1e-6F);
+  assert(std::fabs(history.energy_el[5] - 0.1F) < 1e-6F && std::fabs(history.energy_el[6] - 1.1F) < 1e-6F);
+  assert(std::fabs(history.energy_th[6] - 3.3F) < 1e-5F);
+  // The day labels (start + i * 86400) still name the right date after the change.
+  for (int day = 0; day < 7; ++day) {
+    assert(policy::local_date_key(history.energy_start + static_cast<int64_t>(day) * 86400) ==
+           static_cast<uint32_t>(20261019 + day));
+  }
+  // The Monday after starts a new week at 00:00 local, in winter time.
+  policy::begin_history(history, true, 1792972800);  // Monday 2026-10-26 01:00 local (00:00 UTC).
+  assert(history.first_date_key == 20261026 && history.from == 1792969200 && history.hours_count == 2);
+
+  // Spring DST: at noon on Sunday 28 March 2027, the 23-hour day, the week started on Monday 22
+  // March at 00:00 winter time, and every day label still names its own date.
+  policy::begin_history(history, true, spring_noon);
+  assert(history.first_date_key == 20270322 && history.from == 1805670000);  // 23:00 UTC the day before.
+  for (int day = 0; day < 7; ++day) {
+    assert(policy::local_date_key(history.energy_start + static_cast<int64_t>(day) * 86400) ==
+           static_cast<uint32_t>(20270322 + day));
+  }
 
   return 0;
 }

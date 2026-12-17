@@ -147,7 +147,7 @@ De cloud bewaart geen historie; de controller bouwt hem bij een verzoek op de ma
 | Weergave | Blokken | Bron op de controller |
 |---|---|---|
 | Dag | vermogen per 15 min, energie en COP per uur, vandaag vanaf lokale middernacht tot en met het lopende kwartier en uur (zoals de dag in de web-app) | uren: `openquatt_energy_history`; vermogen: `openquatt_trends` |
-| Week | vermogen per 2 uur, energie per dag, COP per 6 uur, zes volle dagen plus vandaag vanaf lokale middernacht | idem |
+| Week | vermogen per 2 uur, energie per dag, COP per 6 uur, deze week van maandag 00:00 lokale tijd tot en met zondag (zoals de week in de web-app); de dagen die nog komen blijven leeg | idem |
 
 - **Uren:** `OpenQuattEnergyHistory::visit_recent_hours` geeft eerst de nieuwste 32 dagrecords met uren uit flash (na een herstart staat alleen vandaag in de live uren), daarna de live uren uit de PSRAM-ring, die nieuwer zijn. Het beleid (`add_history_hour`) zet elk uur op zijn UTC-uur; een uur dat twee keer langskomt, telt één keer. Het slot op de uurstatus wordt niet afgewacht: is het bezet (import of wissen), dan krijgt het verzoek `history_unavailable`.
 - **Vermogen:** `OpenQuattTrends::average_power` middelt de 5-minutenwaarden `input_w`/`output_w` per blok; een blok zonder metingen wordt `null`.
