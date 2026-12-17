@@ -6,7 +6,8 @@ from esphome.coroutine import CoroPriority
 from esphome.types import ConfigType
 
 CODEOWNERS = ["@esphome/core"]
-DEPENDENCIES = ["network"]
+# The http_request patch below uses the HTTPS slot of openquatt_weather.
+DEPENDENCIES = ["network", "openquatt_weather"]
 
 
 AUTO_LOAD = ["web_server_idf"]

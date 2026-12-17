@@ -61,11 +61,10 @@ class HttpRequestUpdateSourceTest(unittest.TestCase):
             path = Path(temporary) / "test.cpp"
             executable = Path(temporary) / "test"
             path.write_text(source)
-            for flags in ((), ("-DUSE_OPENQUATT_WEATHER",)):
-                run_process([*compiler_command("-DUSE_OTA_STATE_LISTENER", *flags), "-I",
-                             str(ROOT / "components/openquatt_weather"), str(path), "-o", str(executable)],
-                            check=True, timeout=COMPILE_TIMEOUT_SECONDS)
-                run_process([str(executable)], check=True, timeout=RUN_TIMEOUT_SECONDS)
+            run_process([*compiler_command("-DUSE_OTA_STATE_LISTENER"), "-I",
+                         str(ROOT / "components/openquatt_weather"), str(path), "-o", str(executable)],
+                        check=True, timeout=COMPILE_TIMEOUT_SECONDS)
+            run_process([str(executable)], check=True, timeout=RUN_TIMEOUT_SECONDS)
 
     def test_generated_ota_group_is_validated_before_writes_and_upgrades_existing_update_patch(self) -> None:
         ota = resources.files("esphome.components.http_request.ota").joinpath("ota_http_request.cpp").read_text()
@@ -160,14 +159,13 @@ class HttpRequestUpdateSourceTest(unittest.TestCase):
             stub_dir.mkdir()
             for header_name in ("FreeRTOS.h", "task.h"):
                 (stub_dir / header_name).write_text("#pragma once\n")
-            for target_flags in (("-DUSE_ESP32",), ("-DUSE_ESP32", "-DUSE_OPENQUATT_WEATHER")):
-                run_process(
-                    [*compiler_command(*target_flags), "-I", str(ROOT / "components/openquatt_weather"),
-                     "-I", str(ROOT / "components/openquatt_common"), "-I", str(path.parent), str(path), "-o",
-                     str(executable)],
-                    check=True, timeout=COMPILE_TIMEOUT_SECONDS,
-                )
-                run_process([str(executable)], check=True, timeout=RUN_TIMEOUT_SECONDS)
+            run_process(
+                [*compiler_command("-DUSE_ESP32"), "-I", str(ROOT / "components/openquatt_weather"),
+                 "-I", str(ROOT / "components/openquatt_common"), "-I", str(path.parent), str(path), "-o",
+                 str(executable)],
+                check=True, timeout=COMPILE_TIMEOUT_SECONDS,
+            )
+            run_process([str(executable)], check=True, timeout=RUN_TIMEOUT_SECONDS)
 
 
 if __name__ == "__main__":

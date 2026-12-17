@@ -14,6 +14,7 @@ DEPENDENCIES = [
     "psram",
     "time",
     "ota",
+    "openquatt_weather",
     "openquatt_web_auth",
     "web_server",
 ]
