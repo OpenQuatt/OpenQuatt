@@ -729,6 +729,13 @@ int main() {
     assert(chill_incidents(lost, unreachable, policy::kChillLongHoldMs - 1U) == "?");
     assert(chill_incidents(lost, unreachable, policy::kChillLongHoldMs) == "chill_1.no_contact:critical");
 
+    // The same for a tank that was already out before the restart, although the Chill itself is fine.
+    policy::ChillProblemMemory tank_out;
+    chill_incidents(taken_out, tank_out, 0);
+    assert(chill_incidents(taken_out, tank_out, 30000) == "?");
+    assert(chill_incidents(taken_out, tank_out, 299999) == "?");
+    assert(chill_incidents(taken_out, tank_out, 300000) == "chill_1.water_tank_missing:warning");
+
     // Switching the Chill off ends its problems at once and never holds the list back. The same for one
     // that is not commissioned, an empty slot and Chill support that is off.
     lost.enabled = 0;

@@ -1514,7 +1514,7 @@ struct ChillProblemMemory {
   ChillProblemHold tank;
   uint32_t first_ms{0};
   bool sampled{false};
-  bool settled{false};  // False from boot until the first trouble, or none, lasted its hold time.
+  bool settled{false};  // False from boot until the first trouble and tank, or none, lasted their hold times.
 };
 
 // Returns whether `seen` lasted `hold_ms` by now.
@@ -1619,16 +1619,17 @@ inline void add_chill_incidents(IncidentList& list, const ChillSnapshot& chill, 
       memory.first_ms = now_ms;
     }
     // The tank is only known while connected; a lost link says nothing about it.
+    bool tank_lasted = true;
     if (is_name(chill.link, "connected") && chill.water_tank != nullptr && !is_name(chill.water_tank, "unknown")) {
       const ChillProblem tank = is_name(chill.water_tank, "full")      ? ChillProblem::TANK_FULL
                                 : is_name(chill.water_tank, "missing") ? ChillProblem::TANK_MISSING
                                                                        : ChillProblem::NONE;
-      hold_chill_problem(memory.tank, tank, tank == ChillProblem::TANK_MISSING ? kChillLongHoldMs : kChillProblemHoldMs,
-                         now_ms);
+      const uint32_t tank_hold_ms = tank == ChillProblem::TANK_MISSING ? kChillLongHoldMs : kChillProblemHoldMs;
+      tank_lasted = hold_chill_problem(memory.tank, tank, tank_hold_ms, now_ms);
     }
     const ChillProblem trouble = chill_trouble(chill);
     const bool lasted = hold_chill_problem(memory.trouble, trouble, chill_trouble_hold_ms(chill, trouble), now_ms);
-    if (lasted || now_ms - memory.first_ms >= kChillSettleMaxMs) memory.settled = true;
+    if ((lasted && tank_lasted) || now_ms - memory.first_ms >= kChillSettleMaxMs) memory.settled = true;
   }
   if (!memory.settled) list.complete = false;
   const ChillProblem problems[] = {memory.trouble.current, memory.tank.current,
