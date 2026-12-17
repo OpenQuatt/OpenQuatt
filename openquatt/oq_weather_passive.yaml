@@ -1,4 +1,9 @@
-# Opt-in Q-edition package for passive weather and room-temperature scenarios.
+# ==============================================================================
+# OpenQuatt - Passive weather
+# ==============================================================================
+# Passive weather and room-temperature scenarios. Required in every target: the
+# web server, cloud, energy history and firmware update use this component's
+# code. Fetching weather stays opt-in at runtime.
 external_components:
   - source:
       type: local

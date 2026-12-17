@@ -1,7 +1,10 @@
-# Q-edition opt-in package for using the current Open-Meteo model temperature
+# ==============================================================================
+# OpenQuatt - Weather outside temperature source
+# ==============================================================================
+# Required Q-edition package for using the current Open-Meteo model temperature
 # as a control input. Includes the passive weather and scenario package.
 packages:
-  oq_weather_passive: !include weather_passive.yaml
+  oq_weather_passive: !include oq_weather_passive.yaml
 
 select:
   - id: !extend outside_temp_source
@@ -33,6 +36,7 @@ sensor:
       const float selected = sources.outside(
           (uint32_t) millis(), (uint32_t) (${oq_selected_input_stale_hold_s}UL * 1000UL),
           (uint32_t) ${ha_outside_temperature_stale_s}UL, weather_c);
+      // Publish the model temperature and effective source only when they change.
       auto* model_sensor = id(oq_open_meteo_outside_temperature);
       if (!model_sensor->has_state() ||
           (model_sensor->state != weather_c && !(std::isnan(model_sensor->state) && std::isnan(weather_c))))

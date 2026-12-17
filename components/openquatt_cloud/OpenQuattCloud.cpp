@@ -13,10 +13,7 @@
 #include "esp_timer.h"
 #include "mbedtls/platform_util.h"
 #include "nvs.h"
-
-#ifdef USE_OPENQUATT_WEATHER
 #include "esphome/components/openquatt_weather/WeatherHttpsSlot.h"
-#endif
 
 namespace esphome::openquatt_cloud {
 
@@ -374,27 +371,13 @@ void OpenQuattCloud::on_shutdown() {
 void OpenQuattCloud::wake_worker_() { openquatt_common::https_worker.wake(); }
 
 bool OpenQuattCloud::acquire_https_slot_() {
-#ifdef USE_OPENQUATT_WEATHER
   // Yields to a waiting OTA manifest check, like the weather client.
   return openquatt_weather::https_slot.try_acquire_weather();
-#else
-  return true;
-#endif
 }
 
-void OpenQuattCloud::release_https_slot_() {
-#ifdef USE_OPENQUATT_WEATHER
-  openquatt_weather::https_slot.release();
-#endif
-}
+void OpenQuattCloud::release_https_slot_() { openquatt_weather::https_slot.release(); }
 
-bool OpenQuattCloud::slot_wanted_() {
-#ifdef USE_OPENQUATT_WEATHER
-  return openquatt_weather::https_slot.wanted();
-#else
-  return false;
-#endif
-}
+bool OpenQuattCloud::slot_wanted_() { return openquatt_weather::https_slot.wanted(); }
 
 void OpenQuattCloud::release_slot_() {
   if (slot_owned_.exchange(false, std::memory_order_acq_rel)) release_https_slot_();

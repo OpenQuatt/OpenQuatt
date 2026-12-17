@@ -489,7 +489,7 @@ def validate_command(args: argparse.Namespace) -> int:
         label="web/docs contract",
     )
     run_logged(
-        ["npm", "run", "build:web"],
+        ["npm.cmd" if os.name == "nt" else "npm", "run", "build:web"],
         cwd=command_root,
         env=env,
         log_path=log_dir / "web-bundles.log",

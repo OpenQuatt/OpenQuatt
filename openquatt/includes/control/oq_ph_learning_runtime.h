@@ -30,9 +30,7 @@
 #include "oq_ph_daily_record_quality_json.h"
 #include "oq_ph_daily_collection_state_json.h"
 #include "oq_sensor_source_runtime.h"
-#ifdef USE_OPENQUATT_WEATHER
 #include "../learning/oq_ph_forecast_logic.h"
-#endif
 #include "../performance/hp_perf_limits.h"
 #include "oq_supervisory_power_limiter_runtime.h"
 
@@ -126,9 +124,7 @@ struct RuntimeStorage {
   bool measurement_context_changed = false, evaluation_policy_changed = false, reset_requested = false;
   const esp_partition_t* partition = nullptr;
   SnapshotDiagnostics source_diagnostics;
-#ifdef USE_OPENQUATT_WEATHER
   bool forecast_heat_valid = false;
-#endif
   uint64_t max_tick_us = 0;
   uint64_t house_capacity_max_us = 0;
 };
@@ -534,9 +530,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const auto dynamic =
         build_learning_snapshot(input, state.config.quality, SnapshotPurpose::THERMAL_DYNAMIC, &calorimetry);
     state.source_diagnostics = combined_snapshot_diagnostics(batch, dynamic);
-#ifdef USE_OPENQUATT_WEATHER
     state.forecast_heat_valid = calorimetry.valid;
-#endif
     state.tick = PassiveTickInput{};
     auto& tick = state.tick;
     tick.context = context_valid ? context
@@ -702,7 +696,6 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     if (elapsed > state.max_tick_us) state.max_tick_us = elapsed;
   }
 
-#ifdef USE_OPENQUATT_WEATHER
   // Read-only main-loop adapter. Reuse the learner's selected receipts and
   // operational exclusions; the experiment never substitutes requested watts.
   oq_power_house::forecast::Observation forecast_observation() const {
@@ -768,7 +761,6 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     observation.c_wh_per_k = state.summary.thermal.thermal_capacity_wh_per_k;
     return observation;
   }
-#endif
 
  private:
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE

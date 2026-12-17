@@ -213,7 +213,7 @@ int main(){
     def test_energy_private_scratch_bounds_failure_retry_and_routes(self):
         writer = section(ENERGY_CPP, "class ChunkedTextWriter {", "class OpenQuattEnergyHistoryRequestHandler")
         route = section(ENERGY_CPP, "class OpenQuattEnergyHistoryRequestHandler", "void OpenQuattEnergyHistory::setup()")
-        export = section(ENERGY_CPP, "void OpenQuattEnergyHistory::write_history_export(", "void OpenQuattEnergyHistory::write_history(")
+        export = section(ENERGY_CPP, "void OpenQuattEnergyHistory::write_history_export(", "void OpenQuattEnergyHistory::write_tariff_forecast(")
         path_match = section(ENERGY_CPP, "static bool url_path_matches", "static bool read_query_value")
         origin = section(MQTT_CPP, "bool header_matches_host_", "const char* skip_spaces_")
         source = HTTP_STUBS + r"""
@@ -255,7 +255,7 @@ struct LiveHour {costs::HourBooking booking{}; bool valid=false;int values=0;uin
 class OpenQuattEnergyHistory {
  public:
  bool ready=true,has_current_day_=false,fail_day=false,fail_hour=false;
- int histories=0,imports=0;
+ int histories=0,imports=0,tariffs=0;
  void* hour_state_mutex_=nullptr;
  EnergyHistoryValues current_values_{};
  costs::DayCosts current_costs_{};
@@ -287,6 +287,7 @@ class OpenQuattEnergyHistory {
  bool runtime_storage_ready(){return ready;}
  bool parse_import_csrf_token(const std::string& token,uint32_t* generation){*generation=1;return token=="valid";}
  void write_history(httpd_req_t*){++histories;}
+ void write_tariff_forecast(httpd_req_t*){++tariffs;}
  void write_history_export(httpd_req_t*);
  bool write_cost_line_(class ChunkedTextWriter&,uint32_t,uint32_t,const costs::DayCosts&) const;
  std::string import_history_records(const std::string&,uint32_t generation,bool){assert(generation==1);++imports;return "{}";}
@@ -329,6 +330,9 @@ int main(){
   if(std::strstr(path,"export"))assert(r.raw.ended&&r.raw.headers.count("Content-Disposition"));
  }
  assert(p.histories==2);
+ AsyncWebServerRequest tariffs("/energy/tariffs?forecast=1");assert(h.canHandle(&tariffs));h.handleRequest(&tariffs);
+ assert(p.tariffs==1);
+ AsyncWebServerRequest tariffs_post("/energy/tariffs",HTTP_POST);assert(!h.canHandle(&tariffs_post));
  p.flash_slot_count_=p.next_sequence_=128;
  p.hour_flash_slot_count_=p.next_hour_flash_sequence_=1;
  for(bool day:{true,false}){
