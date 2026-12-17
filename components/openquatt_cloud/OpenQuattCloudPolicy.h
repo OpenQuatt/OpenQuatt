@@ -1391,7 +1391,7 @@ inline void append_history_response(Buffer& out, const char* id, const HistorySn
 // Incidents
 // ---------------------------------------------------------------------------
 
-constexpr size_t kIncidentsMax = 24;  // The cloud keeps at most 25 open incidents per controller.
+constexpr size_t kIncidentsMax = 25;  // As many as the cloud keeps open per controller; it refuses a longer list.
 constexpr size_t kIncidentQueueMax = 16;
 constexpr size_t kIncidentChangesPerCheckIn = 4;
 

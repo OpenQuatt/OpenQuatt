@@ -519,7 +519,7 @@ int main() {
   policy::clear_incidents(full);
   static const char* const keys[] = {"k00", "k01", "k02", "k03", "k04", "k05", "k06", "k07", "k08",
                                      "k09", "k10", "k11", "k12", "k13", "k14", "k15", "k16", "k17",
-                                     "k18", "k19", "k20", "k21", "k22", "k23", "k24"};
+                                     "k18", "k19", "k20", "k21", "k22", "k23", "k24", "k25"};
   for (const char* key : keys) policy::add_incident(full, key, 1, policy::IncidentSeverity::INFO);
   assert(full.count == policy::kIncidentsMax && !full.complete);
   policy::IncidentQueue incomplete_queue{};
@@ -934,7 +934,7 @@ int main() {
     busy_state.boiler = "opentherm";
     busy_state.connection = "ethernet";
     busy_state.wifi_rssi_dbm = -100.0F;
-    busy_state.incidents_active = 24;
+    busy_state.incidents_active = 25;
     busy_state.heat_pump_count = 2;
     for (auto& pump : busy_state.heat_pumps) {
       pump.running = pump.defrost = pump.four_way_valve = pump.crankcase_heater = pump.bottom_plate_heater = 1;
@@ -995,12 +995,12 @@ int main() {
     };
     for (const char* key : installation_keys) policy::add_incident(current, key, 0, policy::IncidentSeverity::WARNING);
     assert(current.count == 19 && current.complete);
-    // Plus the problems of the Chills, up to the 24 the list holds.
-    static const char* const chill_keys[] = {"chill_1.pairing_mismatch", "chill_1.water_tank_missing",
-                                             "chill_1.hookup_reversed", "chill_2.pairing_mismatch",
-                                             "chill_2.water_tank_missing"};
+    // Plus the most that both Chills can report together: a trouble, the tank and the hookup each.
+    static const char* const chill_keys[] = {"chill_1.pairing_mismatch",   "chill_1.water_tank_missing",
+                                             "chill_1.hookup_reversed",    "chill_2.pairing_mismatch",
+                                             "chill_2.water_tank_missing", "chill_2.hookup_reversed"};
     for (const char* key : chill_keys) policy::add_incident(current, key, 0, policy::IncidentSeverity::CRITICAL);
-    assert(current.count == policy::kIncidentsMax && current.complete);
+    assert(current.count == 25 && current.count == policy::kIncidentsMax && current.complete);
     policy::IncidentQueue changes{};
     for (int round = 0; round < 4; ++round) {
       policy::push_incident_change(changes, current.items[round], true, 1765292645 + round);
