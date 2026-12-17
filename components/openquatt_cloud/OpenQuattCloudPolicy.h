@@ -1493,7 +1493,8 @@ enum class ChillProblem : uint8_t {
 // The web app calls a wait long from here on (CHILL_TROUBLE_ESCALATE_MIN).
 constexpr int32_t kChillLongWaitMin = 15;
 // A restart or update of the Chill controller, or a WiFi hiccup, is no problem yet. Neither is a fault
-// without a reason: controllers before OpenChill 0.4.8 report a short frost protection that way.
+// without a reason: controllers before OpenChill 0.4.8 report a short frost protection that way. Nor is a
+// water tank that is out: its owner is emptying it.
 constexpr uint32_t kChillLongHoldMs = 300000U;
 // Long enough for the reason of a new fault to arrive, and for a flickering value to settle.
 constexpr uint32_t kChillProblemHoldMs = 30000U;
@@ -1583,11 +1584,12 @@ inline const char* chill_problem_key(uint8_t slot, ChillProblem problem) {
 }
 
 // What is red on the card is critical, so the app gets a push message. A first wait after a frost
-// protection is red too, but clears by itself.
+// protection is red too, but clears by itself, and so is a tank that is out, but its owner took it.
 inline IncidentSeverity chill_problem_severity(ChillProblem problem) {
   switch (problem) {
     case ChillProblem::FROST_WAIT:
     case ChillProblem::PROTECTION_LONG:
+    case ChillProblem::TANK_MISSING:
     case ChillProblem::HOOKUP_REVERSED:
       return IncidentSeverity::WARNING;
     default:
@@ -1621,7 +1623,8 @@ inline void add_chill_incidents(IncidentList& list, const ChillSnapshot& chill, 
       const ChillProblem tank = is_name(chill.water_tank, "full")      ? ChillProblem::TANK_FULL
                                 : is_name(chill.water_tank, "missing") ? ChillProblem::TANK_MISSING
                                                                        : ChillProblem::NONE;
-      hold_chill_problem(memory.tank, tank, kChillProblemHoldMs, now_ms);
+      hold_chill_problem(memory.tank, tank, tank == ChillProblem::TANK_MISSING ? kChillLongHoldMs : kChillProblemHoldMs,
+                         now_ms);
     }
     const ChillProblem trouble = chill_trouble(chill);
     const bool lasted = hold_chill_problem(memory.trouble, trouble, chill_trouble_hold_ms(chill, trouble), now_ms);

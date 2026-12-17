@@ -634,9 +634,25 @@ int main() {
     tank.water_tank = "missing";
     tank.hookup_reversed = 1;
     tank.slot = 2;
-    assert(lasting_chill_incidents(tank) == "chill_2.water_tank_missing:critical chill_2.hookup_reversed:warning");
+    assert(lasting_chill_incidents(tank) == "chill_2.water_tank_missing:warning chill_2.hookup_reversed:warning");
     tank.slot = 3;  // No such slot.
     assert(lasting_chill_incidents(tank).empty());
+
+    // Emptying the tank is no incident and ends the one for a full tank; forgetting to put it back is one.
+    policy::ChillProblemMemory emptying;
+    auto filled = healthy_chill();
+    filled.water_tank = "full";
+    chill_incidents(filled, emptying, 0);
+    assert(chill_incidents(filled, emptying, 30000) == "chill_1.water_tank_full:critical");
+    auto taken_out = healthy_chill();
+    taken_out.water_tank = "missing";
+    chill_incidents(taken_out, emptying, 40000);
+    assert(chill_incidents(taken_out, emptying, 160000) == "chill_1.water_tank_full:critical");
+    chill_incidents(healthy_chill(), emptying, 170000);
+    assert(chill_incidents(healthy_chill(), emptying, 200000).empty());
+    chill_incidents(taken_out, emptying, 210000);
+    assert(chill_incidents(taken_out, emptying, 509999).empty());
+    assert(chill_incidents(taken_out, emptying, 510000) == "chill_1.water_tank_missing:warning");
 
     // A short link loss is no incident, a lasting one is. A tank that was full still is.
     policy::ChillProblemMemory memory;
