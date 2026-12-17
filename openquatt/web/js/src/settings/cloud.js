@@ -9,6 +9,7 @@ import {
   formatCloudCountdown,
   getCloudStateDetail,
   getCloudStateLabel,
+  isCloudDemo,
 } from "../features/cloud.js";
 import { renderQrCodeSvg } from "../features/qr-code.js";
 import { t } from "../i18n/index.js";
@@ -37,7 +38,7 @@ function renderSwitchActions(status) {
       class="oq-helper-button ${on ? "oq-helper-button--ghost" : "oq-helper-button--primary"}"
       type="button"
       data-oq-action="${on ? "cloud-disable" : "cloud-enable"}"
-      ${busy || !status.hostAllowed ? " disabled" : ""}
+      ${busy || isCloudDemo() || !status.hostAllowed ? " disabled" : ""}
     >
       ${escapeHtml(busy ? t("cloud.busy") : on ? t("cloud.disable") : t("cloud.enable"))}
     </button>
@@ -117,7 +118,7 @@ export function renderSettingsCloudSection() {
             <p class="oq-settings-quickstart-status-copy">${escapeHtml(getCloudStateDetail(status))}</p>
             ${renderNote(state.cloudError, "error")}
             ${status.hostAllowed ? "" : renderNote(t("cloud.hostNotAllowed"), "warning")}
-            ${status.authEnabled ? "" : renderNote(t("cloud.authAdvice"), "warning")}
+            ${isCloudDemo() ? renderNote(t("cloud.demo"), "warning") : status.authEnabled ? "" : renderNote(t("cloud.authAdvice"), "warning")}
             ${renderNote(state.cloudLoadError, "error")}
           </div>
           ${renderSwitchActions(status)}
