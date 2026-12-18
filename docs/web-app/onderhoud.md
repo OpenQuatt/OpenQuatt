@@ -53,6 +53,8 @@ Controleer dat het backupbestand is gedownload en bewaar het op een herkenbare p
 
 De web-app toont update-informatie via de firmware-updatefunctie. Normaal volg je het stabiele kanaal.
 
+Gebruik je de ESPHome-integratie in Home Assistant? Werk Home Assistant eerst bij naar 2026.9.0 of nieuwer voordat je firmware met ESPHome 2026.12 installeert. Een oudere Home Assistant-versie verwijdert de bestaande entiteiten van de controller en maakt ze opnieuw aan. [ESPHome-release-informatie](https://esphome.io/blog/2026/12/16/esphome-2026-12/#home-assistant-compatibility)
+
 Na het kiezen van `dev` kun je de aangeboden dev-build ook installeren wanneer deze dezelfde basisversie heeft als de draaiende main-release (bijvoorbeeld `v0.49.1` → `v0.49.1-dev.780`). De web-app bevestigt de kanaalwissel pas wanneer het device de bedoelde dev-build en het dev-kanaal meldt.
 
 Gebruik een dev-kanaal alleen als je bewust test en weet dat de firmware nog kan veranderen. Voor releasegebruik is het stabiele kanaal de route.
