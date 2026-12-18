@@ -22,26 +22,6 @@ int main() {
   assert((!Rule{20261229, today, costs::NO_PRICE}.valid(today)));
   assert((!Rule{20261229, today, 1, static_cast<Carrier>(2)}.valid(today)));
 
-  Rules rules;
-  assert(rules.add(electricity, today) && rules.add(electricity, today));
-  assert(rules.add(gas, today));
-  const Rule overlap{20261228, 20261230, 200000};
-  const Rule adjacent{20261228, 20261229, 300000};
-  assert(!rules.add(overlap, today) && rules.add(adjacent, today));
-  assert(!rules.replace(adjacent, overlap, today));
-  assert(!rules.replace(overlap, adjacent, today));
-  assert(!rules.replace(electricity, overlap, today));
-  assert(rules.find(Carrier::ELECTRICITY, 20261228) == adjacent);
-  assert(rules.find(Carrier::GAS, 20261229) == gas);
-  assert(!rules.find(Carrier::ELECTRICITY, today));
-  assert(rules.undo(adjacent) && !rules.undo(adjacent));
-  assert(rules.replace(electricity, overlap, today));
-  assert(!rules.find(Carrier::ELECTRICITY, 20261230));
-  Rules full;
-  for (uint32_t day = 1; day <= MAX_RULES; ++day) assert(full.add(Rule{20261200 + day, 20261201 + day, 0}, today));
-  assert((!full.add(Rule{20261217, 20261218, 0}, today)));
-  assert((full.add(Rule{20261201, 20261202, 0}, today)));
-
   constexpr uint32_t d29 = 20261229, d30 = 20261230, d31 = 20261231;
   costs::DayCosts data{};
   data.flags = costs::ELECTRICITY_SEEN | costs::ELECTRIC_AUX_ESTIMATE | costs::GAS_SEEN | costs::GAS_ESTIMATE;

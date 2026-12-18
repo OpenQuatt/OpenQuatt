@@ -73,32 +73,4 @@ inline bool compile_fixed_contracts(const FixedContract* contracts, size_t count
   return true;
 }
 
-// A future first contract does not replace the live setting prematurely.
-// Once the schedule begins, a finite end with no successor is unpriced, not
-// a return to the previous setting. The boundary is proposed to the caller
-// to persist before making a new selection visible; it is not a last sample.
-struct ContractSelection {
-  const TariffSchedule* schedule{};
-  uint32_t boundary{};
-};
-
-inline ContractSelection select_contract_schedule(const TariffSchedule& timeline, const TariffSchedule* legacy,
-                                                  uint64_t utc_ms, ContractClockInterval clock,
-                                                  uint32_t activation_floor = 0) {
-  static constexpr TariffSchedule unpriced{};
-  if (timeline.count == 0) return {activation_floor ? &unpriced : legacy, activation_floor};
-  const auto epoch = utc_ms / 1000U;
-  if (!clock.permits(activation_floor) || epoch >= UINT32_MAX) return {&unpriced, activation_floor};
-  uint32_t boundary = 0;
-  for (size_t i = 0; i < timeline.count; ++i) {
-    const auto& period = timeline.periods[i];
-    if (period.starts_at > epoch) break;
-    boundary = period.starts_at;
-    if (period.ends_at > epoch) break;
-    boundary = period.ends_at;
-  }
-  if (boundary < activation_floor) return {&unpriced, activation_floor};
-  return {boundary == 0 ? legacy : &timeline, boundary};
-}
-
 }  // namespace esphome::openquatt_energy_history::costs

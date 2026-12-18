@@ -23,7 +23,7 @@ static void book_planned_switches() {
       entries[1].off_start = 23;
       entries[1].off_end = 7;
     }
-    assert(stage_contract_edit({}, 0, day_start - 1, zone, entries, 3, record, false, edge));
+    assert(stage_contract_edit({}, 0, day_start - 1, zone, entries, 3, record, edge));
     catalog.use[i] = {day_start + 1U, 0, 0};
     assert(record.entries[1].scheduled() && !record.entries[2].scheduled());
   }
@@ -78,8 +78,8 @@ static void preserve_existing_plans() {
   constexpr uint32_t edge = 1798758000U;
   const FixedContract rows[]{{edge - 86400U, edge, 250000}, {edge, edge + 86400U, 270000}};
   ContractTariffCatalog catalog, next;
-  assert(stage_contract_edit({}, 0, edge - 3600U, zone, rows, 2, catalog.records[0], false));
-  assert(stage_contract_edit({}, 0, edge - 3600U, zone, rows, 2, catalog.records[1], false));
+  assert(stage_contract_edit({}, 0, edge - 3600U, zone, rows, 2, catalog.records[0]));
+  assert(stage_contract_edit({}, 0, edge - 3600U, zone, rows, 2, catalog.records[1]));
   catalog.use[0] = {edge - 17200U, 0, 0, 1};
   catalog.version = 3;
   assert(migrate_contract_catalog_v3(catalog) && catalog.valid(zone));
@@ -92,7 +92,7 @@ static void preserve_existing_plans() {
   auto replacement = rows[1];
   replacement.price++;
   const FixedContract edited[]{rows[0], replacement};
-  assert(stage_contract_edit(catalog.records[0], 1, edge - 3600, zone, edited, 2, next.records[0], false));
+  assert(stage_contract_edit(catalog.records[0], 1, edge - 3600, zone, edited, 2, next.records[0]));
   assert(!next.records[0].entries[1].scheduled());
   assert(stage_contract_removal(catalog.records[0], edge, next.records[0]));
   assert(next.records[0].count == 1 && next.records[0].entries[0].ends_at == edge);
@@ -125,19 +125,17 @@ int main() {
   }
   assert(!stage_contract_edit(record, 0, old_start + 1, zone, &open, 1, candidate));
   assert(!stage_contract_edit(record, 1, new_start, zone, &open, 1, candidate));
-  assert(!stage_contract_edit(blank, 0, old_start, zone, &open, 1, candidate));
+  assert(stage_contract_edit(blank, 0, old_start, zone, &open, 1, candidate));
+  assert(candidate.entries[0].history_only == 1 && !candidate.entries[0].scheduled());
   assert(!stage_contract_edit(record, 1, old_start + 1, "Europe/Dublin", &open, 1, candidate));
-  assert(!stage_contract_floor(record, old_start + 1, candidate));
-  assert(stage_contract_floor(record, old_start, candidate));
-  record = candidate;
-  assert(record.revision == 1 && record.floor == old_start);
-  assert(!stage_contract_floor(record, old_start, candidate));
+  // Keep the boundary of a migrated record on subsequent edits.
+  record.floor = old_start;
 
   // Cancel an unstarted successor; the original ongoing contract never had
   // its end date changed by planning it.
   assert(stage_contract_edit(record, 1, old_start + 1, zone, &open, 1, candidate));
   assert(candidate.revision == 2 && candidate.entries[0].ends_at == 0 && candidate.floor == old_start);
-  assert(load_contract_record(&candidate, sizeof(candidate), zone, record));
+  record = candidate;
   TariffPeriod periods[ContractTariffRecord::CAPACITY];
   assert(valid_contract_record(record, zone, periods) && periods[0].ends_at == UINT32_MAX);
 
@@ -150,25 +148,16 @@ int main() {
   assert(!stage_contract_edit(record, 2, old_start + 2, zone, backdated, 1, candidate));
   assert(!stage_contract_edit(record, 2, old_start + 2, zone, repriced, 1, candidate));
   assert(!stage_contract_edit(record, 2, old_start - 1, zone, &open, 1, candidate));
-  record = candidate;
-  assert(stage_contract_floor(record, new_start, candidate));
-  assert(candidate.floor == new_start && candidate.revision == 3);
+  assert(candidate.revision == 3 && candidate.floor == old_start);
   assert(!stage_contract_edit(candidate, 3, new_start + 1, zone, &open, 1, record));
-
-  // Unrecognized, truncated and invalid stored data may not replace a
-  // previously verified live selection.
-  assert(!load_contract_record(&candidate, sizeof(candidate) - 1, zone, record));
-  assert(!load_contract_record(&candidate, sizeof(candidate), "Europe/Dublin", record));
+  assert(!valid_contract_record(candidate, "Europe/Dublin", periods));
   const auto original = candidate;
   candidate.version++;
-  assert(!load_contract_record(&candidate, sizeof(candidate), zone, record));
+  assert(!valid_contract_record(candidate, zone, periods));
   candidate = original;
   candidate.count = ContractTariffRecord::CAPACITY + 1;
-  assert(!load_contract_record(&candidate, sizeof(candidate), zone, record));
+  assert(!valid_contract_record(candidate, zone, periods));
   candidate = original;
   candidate.floor = UINT32_MAX;
-  assert(!load_contract_record(&candidate, sizeof(candidate), zone, record));
-  assert(record.revision == 3 && record.floor == old_start);
-  assert(load_contract_record(&original, sizeof(original), zone, record));
-  assert(record.revision == 3 && record.floor == new_start);
+  assert(!valid_contract_record(candidate, zone, periods));
 }

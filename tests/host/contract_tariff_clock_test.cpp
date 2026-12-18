@@ -67,23 +67,13 @@ int main() {
   assert(!refreshed.capture({edge + 5800, 7000}).permits());
   assert(refreshed.capture({edge + 6800, 8000}).earliest_start_ms == edge + 5800);
 
-  // Restored per-carrier floors prevent reopening an earlier contract even
-  // if the caller has valid time evidence for a corrected pre-boundary date.
   ContractTariffClock reboot;
-  reboot.synchronize({edge - 3000, 0});
-  assert(!reboot.capture({edge - 2000, 1000}).permits());
-  const auto recovered = reboot.capture({edge - 1000, 2000});
-  const TariffPeriod preceding{boundary - 10, UINT32_MAX, 300'000};
-  const TariffSchedule legacy{}, planned{&preceding, 1};
-  const auto blocked = select_contract_schedule(planned, &legacy, edge - 1000, recovered, boundary);
-  assert(blocked.schedule != &planned && blocked.schedule->count == 0 && blocked.boundary == boundary);
-  assert(select_contract_schedule(planned, &legacy, edge - 1000, recovered, boundary - 10).schedule == &planned);
-  assert(select_contract_schedule({}, &legacy, 0, {}).schedule == &legacy);
 
   // At the actual meter entrypoint: reconnect/reboot prices neither the
   // unqualified interval nor the interval leading to the new baseline.
   const TariffPeriod period{boundary, UINT32_MAX, 300'000};
   const TariffSchedule rate{&period, 1};
+  const TariffSchedule unpriced{};
   ContractTariffClock gate;
   Meter meter;
   meter.configure(0, 900'000, NO_PRICE, Auxiliary::NONE);
@@ -92,7 +82,7 @@ int main() {
     if (seconds == 2) gate.synchronize({edge + now, now});
     if (seconds > 2) gate.synchronize({edge + now - 500, now - 500});
     const auto interval = gate.capture({edge + now, now});
-    const auto schedule = select_contract_schedule(rate, nullptr, edge + now, interval, boundary).schedule;
+    const auto schedule = interval.permits(boundary) ? &rate : &unpriced;
     meter.capture(20270101, now, boundary + seconds, now, 0, edge + now, schedule);
   }
   assert(meter.day.unpriced_electricity == 2000);

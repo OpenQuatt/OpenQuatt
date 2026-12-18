@@ -75,39 +75,9 @@ int main() {
   assert(both.day.electricity_pico == 2'000'000'000LL && both.day.gas_pico == 9'000'000'000LL);
   assert(both.day.flags & GAS_ESTIMATE);
 
-  const TariffSchedule legacy{periods, 1};
-  const TariffSchedule empty{};
-  assert(select_contract_schedule(empty, nullptr, 0, {}).schedule == nullptr);
-  assert(select_contract_schedule(empty, &legacy, 0, {}).schedule == &legacy);
-  const ContractClockInterval interval{edge - 10'000};
-  auto active = select_contract_schedule(timeline, &legacy, edge + 1000, interval);
-  assert(active.schedule == &timeline && active.boundary == boundary);
-  const auto unpriced = select_contract_schedule(timeline, &legacy, edge + 1000, {}).schedule;
-  assert(unpriced && unpriced->count == 0);
-  assert(tariff_span(unpriced->periods, unpriced->count, edge + 1000, 1000).priced_ms == 0);
-  meter.capture(20270101, 51'000, boundary + 11, 11'000, 30'000, edge + 11'000, unpriced, nullptr, 11'000);
+  const TariffSchedule unpriced{};
+  meter.capture(20270101, 51'000, boundary + 11, 11'000, 30'000, edge + 11'000, &unpriced, nullptr, 11'000);
   assert(meter.day.electricity_pico == 2'000'000'000LL && meter.day.unpriced_electricity == 1000);
-
-  // The existing flat-rate entry point remains in use up to the exact first
-  // local midnight. Only the new day's counter delta is priced at the new rate.
-  TariffPeriod future_periods[1]{};
-  const TariffSchedule future{future_periods, 1};
-  assert(compile_fixed_contracts(inputs + 1, 1, future_periods, 1));
-  auto tomorrow = select_contract_schedule(future, nullptr, edge - 10'000, {edge - 20'000});
-  assert(tomorrow.schedule == nullptr && tomorrow.boundary == 0);
-  const auto midnight = select_contract_schedule(future, nullptr, edge + 10'000, interval);
-  assert(midnight.schedule == &future && midnight.boundary == boundary);
-  Meter switching;
-  switching.configure(0, old_price, NO_PRICE, Auxiliary::NONE);
-  switching.capture(20261231, 28'000, boundary - 12, 0, 0, edge - 12'000, nullptr, nullptr, 86'388'000);
-  switching.capture(20261231, 30'000, boundary - 10, 10'000, 0, edge - 10'000, tomorrow.schedule, nullptr, 86'390'000);
-  assert(switching.day.electricity_pico == 3'000'000'000LL);
-  switching.capture(20270101, 50'000, boundary + 10, 10'000, 0, edge + 10'000, midnight.schedule, nullptr, 10'000);
-  assert(switching.day.electricity_pico == 2'000'000'000LL && switching.day.unpriced_electricity == 0);
-  const auto regressed = select_contract_schedule(future, &legacy, edge - 1000, interval, boundary);
-  assert(regressed.schedule == unpriced && regressed.boundary == boundary);
-  const auto recovered = select_contract_schedule(future, &legacy, edge + 3000, {edge + 2000}, boundary);
-  assert(recovered.schedule == &future && recovered.boundary == boundary);
 
   // Cancel the future row: nothing in the predecessor needs to be restored.
   assert(compile_fixed_contracts(inputs, 1, periods, 2));
@@ -122,9 +92,7 @@ int main() {
   assert(compile_fixed_contracts(inputs, 2, periods, 2));
   inputs[0].ends_at = boundary - 10;
   assert(compile_fixed_contracts(inputs, 2, periods, 2));
-  const auto gap = select_contract_schedule(timeline, &legacy, edge - 1000, interval);
-  assert(gap.schedule == &timeline && gap.boundary == boundary - 10);
-  assert(tariff_span(gap.schedule->periods, gap.schedule->count, edge - 1000, 1000).priced_ms == 0);
+  assert(tariff_span(periods, 2, edge - 1000, 1000).priced_ms == 0);
   assert(!compile_fixed_contracts(inputs, 2, periods, 1));
   inputs[0].ends_at = inputs[0].starts_at;
   assert(!compile_fixed_contracts(inputs, 2, periods, 2));

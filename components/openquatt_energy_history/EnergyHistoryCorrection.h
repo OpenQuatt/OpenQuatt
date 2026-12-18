@@ -68,57 +68,6 @@ struct Rule {
   }
 };
 
-// In-memory validation only. A future configuration writer must commit the
-// validated snapshot atomically and protect preview/confirm with a revision.
-class Rules {
- public:
-  bool add(const Rule& rule, uint32_t today) { return this->change_(nullptr, rule, today); }
-
-  bool replace(const Rule& expected, const Rule& rule, uint32_t today) { return this->change_(&expected, rule, today); }
-
-  std::optional<Rule> find(Carrier carrier, uint32_t date) const {
-    for (size_t i = 0; i < size_; ++i) {
-      const auto& rule = rules_[i];
-      if (rule.carrier == carrier && rule.from <= date && date < rule.until) return rule;
-    }
-    return {};
-  }
-
-  bool undo(const Rule& expected) {
-    for (size_t i = 0; i < size_; ++i) {
-      if (!(rules_[i] == expected)) continue;
-      rules_[i] = rules_[--size_];
-      return true;
-    }
-    return false;
-  }
-
- private:
-  bool change_(const Rule* expected, const Rule& rule, uint32_t today) {
-    if (!rule.valid(today)) return false;
-    size_t index = size_;
-    for (size_t i = 0; i < size_; ++i) {
-      const auto& existing = rules_[i];
-      if (expected && existing == *expected) {
-        index = i;
-        continue;
-      }
-      if (!expected && existing == rule) return true;
-      if (existing.carrier == rule.carrier && rule.from < existing.until && existing.from < rule.until) return false;
-    }
-    if (expected && index == size_) return false;
-    if (index == size_) {
-      if (size_ == MAX_RULES) return false;
-      ++size_;
-    }
-    rules_[index] = rule;
-    return true;
-  }
-
-  std::array<Rule, MAX_RULES> rules_{};
-  size_t size_{};
-};
-
 struct Candidate {
   uint32_t date{}, sequence{}, fingerprint{};
   // These must come from the physical archive slot. A newer slot with an

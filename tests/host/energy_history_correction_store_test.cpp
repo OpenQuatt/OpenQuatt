@@ -42,6 +42,22 @@ int main() {
     FakeNvs store;
     Corrections current;
     assert(current.restore(store));
+    for (uint32_t day = 1; day <= MAX_RULES; ++day) {
+      const Rule rule{20261200 + day, 20261201 + day, 0};
+      const auto proposal = current.preview(rule, {}, evidence(rule), today);
+      assert(proposal && current.confirm(store, *proposal, evidence(rule), today) == SaveResult::SAVED);
+    }
+    const Rule extra{20261217, 20261218, 0}, existing{20261201, 20261202, 0};
+    const auto full = current.preview(extra, {}, evidence(extra), today);
+    assert(full && current.confirm(store, *full, evidence(extra), today) == SaveResult::CONFLICT);
+    const auto same = current.preview(existing, {}, evidence(existing), today);
+    assert(same && current.confirm(store, *same, evidence(existing), today) == SaveResult::UNCHANGED);
+    assert(store.commits == MAX_RULES);
+  }
+  {
+    FakeNvs store;
+    Corrections current;
+    assert(current.restore(store));
     const auto save = [&](const Rule& rule) {
       auto proposal = current.preview(rule, {}, evidence(rule), today);
       assert(proposal && current.confirm(store, *proposal, evidence(rule), today) == SaveResult::SAVED);

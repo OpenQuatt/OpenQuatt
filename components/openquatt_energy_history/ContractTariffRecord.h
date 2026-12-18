@@ -57,16 +57,6 @@ inline bool valid_contract_record(const ContractTariffRecord& record, std::strin
   return false;
 }
 
-inline bool load_contract_record(const void* bytes, size_t size, std::string_view zone, ContractTariffRecord& output) {
-  if (!bytes || size != sizeof(output)) return false;
-  ContractTariffRecord candidate;
-  std::memcpy(&candidate, bytes, size);
-  TariffPeriod schedule[ContractTariffRecord::CAPACITY];
-  if (!valid_contract_record(candidate, zone, schedule)) return false;
-  output = candidate;
-  return true;
-}
-
 inline bool same_contract_entries(const ContractTariffRecord& record, const FixedContract* entries, size_t count) {
   if (record.count != count || count > ContractTariffRecord::CAPACITY || (count && !entries)) return false;
   for (size_t i = 0; i < count; ++i) {
@@ -124,8 +114,7 @@ inline bool stage_contract_row_edit(const ContractTariffRecord& current, uint32_
 // require the caller's expected revision to prevent a lost edit.
 inline bool stage_contract_edit(const ContractTariffRecord& current, uint32_t expected_revision, uint32_t now_utc,
                                 std::string_view zone, const FixedContract* entries, size_t count,
-                                ContractTariffRecord& staged, bool permit_planned_activation = true,
-                                uint32_t schedule_start = 0) {
+                                ContractTariffRecord& staged, uint32_t schedule_start = 0) {
   if ((!current.revision && (current.count || current.floor)) || current.revision != expected_revision ||
       current.revision == UINT32_MAX || now_utc == 0 || now_utc == UINT32_MAX || now_utc < current.floor ||
       zone.empty() || zone.size() >= sizeof(current.zone) || zone.find('\0') != std::string_view::npos)
@@ -136,7 +125,7 @@ inline bool stage_contract_edit(const ContractTariffRecord& current, uint32_t ex
     return false;
   if (current.revision && !valid_contract_record(current, zone, schedule)) return false;
 
-  // Bewaar lopende periodes alleen als registratie wanneer live activering uit staat.
+  // Een nieuwe lopende periode is een registratie. Activering is een aparte keuze.
   size_t old_index = 0;
   for (size_t i = 0; i < count && entries[i].starts_at <= now_utc; ++i) {
     const auto& next = entries[i];
@@ -145,8 +134,7 @@ inline bool stage_contract_edit(const ContractTariffRecord& current, uint32_t ex
       if (!old.same_rate(next) || (old.ends_at != next.ends_at && ((old.ends_at && old.ends_at <= now_utc) ||
                                                                    (next.ends_at && next.ends_at <= now_utc))))
         return false;
-    } else if ((permit_planned_activation && (!next.ends_at || next.ends_at > now_utc)) ||
-               (old_index < current.count && current.entries[old_index].starts_at < next.starts_at)) {
+    } else if (old_index < current.count && current.entries[old_index].starts_at < next.starts_at) {
       return false;
     }
   }
@@ -164,7 +152,7 @@ inline bool stage_contract_edit(const ContractTariffRecord& current, uint32_t ex
     while (old_index < current.count && current.entries[old_index].starts_at < next.starts_at) ++old_index;
     next.history_only = old_index < current.count && current.entries[old_index].starts_at == next.starts_at
                             ? current.entries[old_index].history_only
-                            : !permit_planned_activation || next.starts_at <= now_utc;
+                            : 1U;
     if (next.starts_at == schedule_start) {
       next.history_only = FixedContract::SCHEDULED;
       scheduled = true;
@@ -333,28 +321,6 @@ inline bool migrate_contract_catalog(ContractTariffCatalog& catalog) {
       dst.entries[j] = {row.starts_at, row.ends_at, row.price, static_cast<uint8_t>(row.history_only)};
     }
   }
-  return true;
-}
-
-inline size_t compile_live_contracts(const ContractTariffRecord& record, TariffPeriod* periods) {
-  FixedContract live[ContractTariffRecord::CAPACITY];
-  size_t count = 0;
-  for (size_t i = 0; i < record.count; ++i) {
-    if (!record.entries[i].history_only && record.entries[i].type == ContractType::FIXED)
-      live[count++] = record.entries[i];
-  }
-  return compile_fixed_contracts(live, count, periods, ContractTariffRecord::CAPACITY) ? count : 0U;
-}
-
-// Boundary-only checkpointing avoids writes on every meter sample. A change
-// to this marker must not invalidate an otherwise concurrent form revision.
-inline bool stage_contract_floor(const ContractTariffRecord& current, uint32_t boundary, ContractTariffRecord& staged) {
-  if (boundary <= current.floor) return false;
-  ContractTariffRecord candidate = current;
-  candidate.floor = boundary;
-  TariffPeriod schedule[ContractTariffRecord::CAPACITY];
-  if (!valid_contract_record(candidate, contract_record_zone(current), schedule)) return false;
-  staged = candidate;
   return true;
 }
 

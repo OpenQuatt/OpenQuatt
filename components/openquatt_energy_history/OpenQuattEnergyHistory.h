@@ -325,10 +325,7 @@ class OpenQuattEnergyHistory : public Component {
   static_assert(sizeof(CostCheckpoint) == 124U);
 
   struct ContractState {
-    costs::TariffPeriod periods[costs::ContractTariffRecord::CAPACITY];
-    size_t live_count{};
-    uint32_t retry_after_ms{};
-    bool write_failed{};
+    costs::TariffPeriod periods[2];  // At most two in the meter sample window.
   };
 
   struct ExternalState {
@@ -385,8 +382,6 @@ class OpenQuattEnergyHistory : public Component {
   }
   void configure_contract_sources_(bool planned_switch = false);
   void apply_planned_contracts_(uint32_t sample_ms, uint64_t utc_ms, costs::ContractClockInterval trusted);
-  // Live release requires an OTA path that preserves the activation boundary.
-  static constexpr bool live_contracts_enabled_() { return false; }
   void load_contracts_();
   uint64_t contract_ticks_(uint32_t millis_now);
   const costs::TariffSchedule* contract_rate_(size_t carrier, uint32_t now_ms, uint64_t utc_ms,

@@ -2424,7 +2424,7 @@ OpenQuattEnergyHistory::HeatingRates OpenQuattEnergyHistory::current_heating_rat
       rates.gas =
           timed_rate_available && utc_ms >= view.valid_from_ms ? costs::tariff_at(view, epoch) : costs::NO_PRICE;
   }
-  if (this->contract_timezone_ && (this->live_contracts_enabled_() || this->manual_contracts_enabled_())) {
+  if (this->contract_timezone_ && this->manual_contracts_enabled_()) {
     if (!this->state_() || this->contract_storage_unconfirmed_.load()) return {};
     const auto& state = *this->state_();
     const auto elapsed = sample_ms - static_cast<uint32_t>(state.last_contract_tick);
@@ -2434,8 +2434,7 @@ OpenQuattEnergyHistory::HeatingRates OpenQuattEnergyHistory::current_heating_rat
       const auto& link = state.contract_catalog.use[index];
       if (link.since) {
         const auto* row = link.selected(state.contract_catalog.records[index], utc_ms);
-        if (!this->manual_contracts_enabled_() || !trusted || !row || state.contracts[index].write_failed)
-          return costs::NO_PRICE;
+        if (!trusted || !row) return costs::NO_PRICE;
         if (row->type != costs::ContractType::ENERGYZERO) return row->rates().at(epoch);
         costs::TariffSchedule view;
         const auto id = index ? costs::energyzero::Carrier::GAS : costs::energyzero::Carrier::ELECTRICITY;
@@ -2444,16 +2443,7 @@ OpenQuattEnergyHistory::HeatingRates OpenQuattEnergyHistory::current_heating_rat
         return costs::NO_PRICE;
       }
       const auto* due = timed_rate_available ? state.contract_catalog.records[index].latest_plan(epoch) : nullptr;
-      if (this->manual_contracts_enabled_() && due) return costs::NO_PRICE;
-      if (!this->live_contracts_enabled_()) return legacy;
-      const auto& carrier = state.contracts[index];
-      const auto floor = state.contract_catalog.records[index].floor;
-      const costs::TariffSchedule timeline{carrier.periods, carrier.live_count};
-      const auto selection = costs::select_contract_schedule(timeline, nullptr, utc_ms, {trusted ? utc_ms : 0U}, floor);
-      // The meter owns durable activation. Control never uses an unconfirmed
-      // new price or silently falls back during a gap or a clock regression.
-      if (selection.boundary != floor) return costs::NO_PRICE;
-      return selection.schedule ? costs::tariff_at(*selection.schedule, epoch) : legacy;
+      return due ? costs::NO_PRICE : legacy;
     };
     rates.electricity = contract_quote(0, rates.electricity);
     rates.gas = contract_quote(1, rates.gas);
@@ -2599,11 +2589,21 @@ void OpenQuattEnergyHistory::service_history_correction_() {
     } else if (request.action == CorrectionAction::UNDO) {
       finish_save(this->undo_history_correction(request.rule, request.revision));
     } else {
-      if (job.running != ticket) {
+      const bool confirming = request.action == CorrectionAction::CONFIRM;
+      const auto contract_current = [&](bool check_terms) {
+        if (display || request.action == CorrectionAction::READ_SAVED) return true;
+        const auto& rule = confirming ? job.preview->rule : request.rule;
+        const auto revision = confirming ? job.preview_contract_revision : request.contract_revision;
+        if (!rule.from_contract) return true;
+        if (check_terms) return this->contract_correction_current_(rule, revision);
+        return revision && revision == this->state_()->contract_catalog.revision() &&
+               !this->contract_storage_unconfirmed_.load();
+      };
+      const bool starting = job.running != ticket;
+      if (starting) {
         job.running = ticket;
         job.scanned_at = now - 5U;
         const auto today = this->qualified_correction_date_();
-        const bool confirming = request.action == CorrectionAction::CONFIRM;
         if (confirming && (!job.preview || job.preview_epoch != job.web_epoch || now - job.preview_at >= 300'000U))
           finish(Status::STALE);
         else if (!today)
@@ -2619,12 +2619,9 @@ void OpenQuattEnergyHistory::service_history_correction_() {
           }
         }
       }
-      if (!job.completed && !display && request.action != CorrectionAction::READ_SAVED) {
-        const bool confirming = request.action == CorrectionAction::CONFIRM;
-        const auto& rule = confirming ? job.preview->rule : request.rule;
-        const auto revision = confirming ? job.preview_contract_revision : request.contract_revision;
-        if (!this->contract_correction_current_(rule, revision)) finish(Status::STALE);
-      }
+      // Tariefregels veranderen alleen met een nieuwe catalogusrevisie.
+      // Controleer tijdens het lezen alleen die revisie en de opslagstatus.
+      if (!job.completed && !contract_current(starting)) finish(Status::STALE);
       if (!job.completed && now - job.scanned_at >= 5U) {
         job.scanned_at = now;
         std::optional<correction::ArchiveReader::Result> totals;
@@ -2637,7 +2634,9 @@ void OpenQuattEnergyHistory::service_history_correction_() {
           if (status != Read::WORKING || micros() - started >= 1000U) break;
         }
         if (status == Read::READY) {
-          if (request.action == CorrectionAction::CONFIRM) {
+          if (!contract_current(true)) {
+            finish(Status::STALE);
+          } else if (confirming) {
             finish_save(this->confirm_history_correction(*job.preview, *job.reader));
           } else if (display || request.action == CorrectionAction::READ_SAVED) {
             const auto checked = this->read_saved_history_correction(*job.reader, totals);
@@ -2923,10 +2922,6 @@ void OpenQuattEnergyHistory::load_contracts_() {
   }
   this->publish_contract_catalog_(catalog);
   this->configure_contract_sources_();
-  for (size_t i = 0; i < this->state_()->contracts.size(); ++i) {
-    auto& carrier = this->state_()->contracts[i];
-    carrier.live_count = costs::compile_live_contracts(catalog.records[i], carrier.periods);
-  }
 }
 
 OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts(
@@ -3015,7 +3010,7 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts
       // overstap krijgt de nieuwe keuze pas na de meting haar definitieve grens.
       if (link.since && (!selected || stop_use || activate_start)) staged.use[i].expired = 1;
     } else if (!costs::stage_contract_edit(current, current.revision, now, this->contract_timezone_, rows, size, next,
-                                           this->live_contracts_enabled_(), follow_start)) {
+                                           follow_start)) {
       return ContractEdit::INVALID;
     }
     const auto* row = next.at(now);
@@ -3070,13 +3065,6 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts
   }
   this->publish_contract_catalog_(staged);
   this->configure_contract_sources_();
-  for (size_t i = 0; i < state.contracts.size(); ++i) {
-    auto& target = state.contracts[i];
-    target.live_count = costs::compile_live_contracts(catalog.records[i], target.periods);
-    if (!catalog.use[i].since ||
-        (activate_start && (carrier == ContractCarrier::BOTH || i == static_cast<size_t>(carrier))))
-      target.write_failed = false;
-  }
   return ContractEdit::SAVED;
 }
 
@@ -3140,8 +3128,7 @@ const costs::TariffSchedule* OpenQuattEnergyHistory::contract_rate_(size_t index
                                                                     costs::ContractClockInterval trusted,
                                                                     const costs::TariffSchedule* legacy,
                                                                     costs::TariffSchedule& timeline) {
-  if (!this->contract_timezone_ || (!this->live_contracts_enabled_() && !this->manual_contracts_enabled_()))
-    return legacy;
+  if (!this->contract_timezone_ || !this->manual_contracts_enabled_()) return legacy;
   static constexpr costs::TariffSchedule unavailable{};
   auto& carrier = this->state_()->contracts[index];
   if (this->contract_storage_unconfirmed_.load()) return &unavailable;
@@ -3149,10 +3136,9 @@ const costs::TariffSchedule* OpenQuattEnergyHistory::contract_rate_(size_t index
   const auto& record = catalog.records[index];
   const auto& link = catalog.use[index];
   if (link.since) {
-    if (!this->manual_contracts_enabled_() || link.expired || !trusted.permits() || utc_ms < link.boundary_ms())
-      return &unavailable;
+    if (!trusted.permits()) return &unavailable;
     const auto* row = link.selected(record, utc_ms);
-    if (!row || carrier.write_failed) return &unavailable;
+    if (!row) return &unavailable;
     if (row->type == costs::ContractType::ENERGYZERO) {
       const auto id = index ? costs::energyzero::Carrier::GAS : costs::energyzero::Carrier::ELECTRICITY;
       if (!this->state_()->dynamic_tariffs.schedule(id, now_ms, timeline)) return &unavailable;
@@ -3168,24 +3154,7 @@ const costs::TariffSchedule* OpenQuattEnergyHistory::contract_rate_(size_t index
     return &timeline;
   }
   // A due first contract has priority over the old source even if persistence failed.
-  const auto* due = record.latest_plan(static_cast<uint32_t>(utc_ms / 1000U));
-  if (this->manual_contracts_enabled_() && due) return &unavailable;
-  if (!this->live_contracts_enabled_()) return legacy;
-  timeline = {carrier.periods, carrier.live_count};
-  const auto selection = costs::select_contract_schedule(timeline, legacy, utc_ms, trusted, record.floor);
-  if (selection.boundary == record.floor) return selection.schedule;
-  if (carrier.write_failed && now_ms - carrier.retry_after_ms < CONTRACT_WRITE_RETRY_MS) return &unavailable;
-  auto checkpoint = this->state_()->contract_catalog;
-  if (!costs::stage_contract_floor(record, selection.boundary, checkpoint.records[index]) ||
-      !save_contract_catalog_(checkpoint)) {
-    ESP_LOGW(TAG, "Planned tariff activation was not saved; keeping its price unavailable");
-    carrier.write_failed = true;
-    carrier.retry_after_ms = now_ms;
-    return &unavailable;
-  }
-  carrier.write_failed = false;
-  this->publish_contract_catalog_(checkpoint);
-  return selection.schedule;
+  return record.latest_plan(static_cast<uint32_t>(utc_ms / 1000U)) ? &unavailable : legacy;
 }
 
 void OpenQuattEnergyHistory::capture_day_totals() {
