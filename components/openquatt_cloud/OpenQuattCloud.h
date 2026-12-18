@@ -237,7 +237,8 @@ class OpenQuattCloud : public Component,
   std::function<bool(policy::IncidentList&)> incidents_provider_;
   openquatt_house_learning_status::OpenQuattHouseLearningStatus* learning_source_{nullptr};
   std::function<bool(policy::LearningSnapshot&)> learning_provider_;
-  // Strict PSRAM, allocated at setup when learning is linked; empty otherwise or when that failed.
+  // Strict PSRAM, allocated on the main loop at the first learning upload of a registration and released
+  // when the registration is removed; empty otherwise.
   openquatt_common::PsramBuffer<char> learning_body_;
   size_t learning_length_{0};  // Written before a LEARNING job, read by the worker during it.
 
@@ -295,7 +296,8 @@ class OpenQuattCloud : public Component,
   bool learning_pending_enabled_{false};
   uint32_t learning_pending_fingerprint_{0};
   uint8_t learning_failures_{0};
-  bool watched_{false};  // The last check-in reply asked to come back within 5 s: someone looks.
+  bool learning_alloc_failed_{false};  // Until the next registration.
+  bool watched_{false};                // The last check-in reply asked to come back within 5 s: someone looks.
 };
 
 // Registers the /openquatt/cloud/* routes (OpenQuattCloudHttp.cpp).

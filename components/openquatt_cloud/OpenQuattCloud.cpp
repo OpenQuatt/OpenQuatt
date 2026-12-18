@@ -83,13 +83,6 @@ void OpenQuattCloud::setup() {
     return;
   }
   storage_[0].error = "none";
-#ifdef USE_OPENQUATT_CLOUD_LEARNING
-  // Only the buffer is optional: without it the cloud works as before, without learning uploads.
-  if (learning_source_ != nullptr && learning_provider_ &&
-      !learning_body_.allocate_external(policy::kLearningBodyMax)) {
-    ESP_LOGE(TAG, "Strict PSRAM allocation for learning uploads failed; they stay off");
-  }
-#endif
   reset_incidents_();
   load_record_();
   if (pause_ != nullptr) {
@@ -138,9 +131,9 @@ void OpenQuattCloud::dump_config() {
   ESP_LOGCONFIG(TAG, "  State: %s", state_name(state_));
   if (is_failed()) ESP_LOGCONFIG(TAG, "  Unavailable: strict PSRAM allocation failed");
   ESP_LOGCONFIG(TAG, "  Learning uploads: %s",
-                learning_body_.data() != nullptr ? "on (PSRAM buffer)"
-                : learning_source_ != nullptr    ? "unavailable (no PSRAM buffer)"
-                                                 : "not linked");
+                learning_source_ == nullptr || !learning_provider_ ? "not linked"
+                : learning_alloc_failed_                           ? "unavailable (no PSRAM buffer)"
+                                                                   : "linked (PSRAM buffer while registered)");
 }
 
 // ---------------------------------------------------------------------------
@@ -311,7 +304,14 @@ bool OpenQuattCloud::build_history_(bool week, int64_t now) {
 
 // Reads the learning provider at most every LEARNING_POLL_MS and decides whether the cloud's copy is out of date.
 bool OpenQuattCloud::learning_due_() {
-  if (learning_body_.data() == nullptr || !learning_provider_) return false;
+  if (learning_source_ == nullptr || !learning_provider_ || learning_alloc_failed_) return false;
+  // The buffer exists only while the controller has a registration, so a controller with the cloud off
+  // keeps its PSRAM. Without it the cloud works as before, without learning uploads.
+  if (learning_body_.data() == nullptr && !learning_body_.allocate_external(policy::kLearningBodyMax)) {
+    learning_alloc_failed_ = true;
+    ESP_LOGE(TAG, "Strict PSRAM allocation for learning uploads failed; they stay off until registered again");
+    return false;
+  }
   const uint32_t now = millis();
   if (!learning_polled_ || now - learning_polled_ms_ >= LEARNING_POLL_MS) {
     learning_polled_ = true;
@@ -659,6 +659,7 @@ void OpenQuattCloud::handle_result_() {
         // A new registration starts empty in the cloud.
         learning_ = {};
         learning_failures_ = 0;
+        learning_alloc_failed_ = false;
         schedule_check_in_(REGISTERED_CHECK_IN_MS);
         Locked locked(lock_);
         if (state.job_code[0] != '\0') {
@@ -703,6 +704,10 @@ void OpenQuattCloud::handle_result_() {
         request_count_ = 0;
         learning_ = {};
         learning_failures_ = 0;
+        learning_alloc_failed_ = false;
+        // No job runs now, so the worker no longer reads it.
+        learning_body_.release();
+        learning_length_ = 0;
         reset_incidents_();
         set_connected_(false);
         // Removed here even when the cloud could not be reached; the app can still unpair it.
