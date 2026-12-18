@@ -1,4 +1,4 @@
-"""Build-local manifest validation and serialized HTTPS OTA for ESPHome 2026.11.1."""
+"""Build-local manifest validation and serialized HTTPS OTA for ESPHome 2026.12.1."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
 _ENABLED_KEY = "openquatt_http_request_update_source"
+_NATIVE_STREAM_KEY = "openquatt_httpd_stream_source"
 _HOOK_MARKER = "_openquatt_http_request_update_source"
 _PATCHES = {
     "http_request_update.h": (
@@ -247,6 +248,15 @@ def _patch_generated_sources(core: Any) -> None:
 def install_update_source_patch(core: Any, writer: Any) -> None:
     """Enable the version-gated fix for this config, after copying upstream sources."""
     core.data[_ENABLED_KEY] = True
+    _install_copy_hook(core, writer)
+
+
+def install_native_stream_patch(core: Any, writer: Any) -> None:
+    core.data[_NATIVE_STREAM_KEY] = True
+    _install_copy_hook(core, writer)
+
+
+def _install_copy_hook(core: Any, writer: Any) -> None:
     if getattr(writer.copy_src_tree, _HOOK_MARKER, False):
         return
     original = writer.copy_src_tree
@@ -254,6 +264,10 @@ def install_update_source_patch(core: Any, writer: Any) -> None:
     @wraps(original)
     def copy_src_tree(*args: Any, **kwargs: Any) -> Any:
         result = original(*args, **kwargs)
+        if core.data.get(_NATIVE_STREAM_KEY, False):
+            from .httpd_stream_source import patch_httpd_stream
+
+            patch_httpd_stream(core)
         if core.data.get(_ENABLED_KEY, False):
             _patch_generated_sources(core)
         return result

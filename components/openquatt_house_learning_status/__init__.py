@@ -4,7 +4,7 @@ import esphome.config_validation as cv
 from esphome.components import web_server
 from esphome.components.esp32 import include_builtin_idf_component
 from esphome.const import CONF_ID, CONF_TRIGGER_ID, CONF_WEB_SERVER_ID
-from esphome.core.config import StartupTrigger
+from esphome.core.config import StartupCallback
 
 AUTO_LOAD = ["web_server_base"]
 DEPENDENCIES = ["openquatt_web_auth", "psram", "web_server"]
@@ -28,7 +28,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.GenerateID(CONF_WEB_SERVER_ID): cv.use_id(web_server.WebServer),
         cv.Required(CONF_WEB_AUTH): cv.use_id(OpenQuattWebAuth),
         cv.Optional(CONF_RESTORE_SETTINGS): automation.validate_automation(
-            {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(StartupTrigger)}, single=True
+            {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(StartupCallback)}, single=True
         ),
         cv.Optional(CONF_CHANGE_LINE): cv.lambda_,
     }
@@ -49,9 +49,7 @@ async def to_code(config):
     if CONF_RESTORE_SETTINGS in config:
         restore_settings = config[CONF_RESTORE_SETTINGS]
         # Template numbers initialize at 800. The strategy interval starts at 600.
-        trigger = cg.new_Pvariable(restore_settings[CONF_TRIGGER_ID], 799.0)
-        await cg.register_component(trigger, restore_settings)
-        await automation.build_automation(trigger, [], restore_settings)
+        await automation.build_component_automation(restore_settings, StartupCallback, 799.0)
     if CONF_CHANGE_LINE in config:
         variables = [(cg.float_, name) for name in ("cold", "rated", "cutoff", "new_rated", "new_cutoff")]
         change_line = await cg.process_lambda(
