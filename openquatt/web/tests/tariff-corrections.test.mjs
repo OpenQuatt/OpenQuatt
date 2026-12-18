@@ -158,7 +158,7 @@ test("dynamisch vereist een eigen gemiddelde en accepteert geen oude vervangings
   assert.equal((await runCorrection(plan, "preview", { rule: average })).status, "invalid");
 });
 
-test("normaal/dal blijft gekoppeld aan het schema en vergelijking is alleen-lezen", async () => {
+test("normaal/dal behoudt zijn methode-ID en het vervallen methode-ID wordt geweigerd", async () => {
   const draft = { carrier: "electricity", start: "2026-10-25", through: "2026-10-25", price: "0,30" };
   const dual = correctionRule({ ...draft, method: 5, contract: {
     start: 20260101, through: 20261214, mode: "nl", off_micros: 200000, off_start: 23, off_end: 7 } });
@@ -170,10 +170,9 @@ test("normaal/dal blijft gekoppeld aan het schema en vergelijking is alleen-leze
     return accepted;
   };
   assert.equal((await runCorrection(saved, "read", { rule: saved.rules[0] }, { run })).status, "saved_result");
-  const compare = correctionRule({ ...draft, method: 3 });
-  assert.equal((await runCorrection(saved, "confirm", { rule: compare, preview: 9 })).status, "invalid");
-  const bad = async path => path ? { status: 200, data: { ...response, method: 3 } } : accepted;
-  assert.equal((await runCorrection(saved, "preview", { rule: compare }, { run: bad })).status, "unconfirmed");
+  assert.equal(correctionRule({ ...draft, method: 3 }), null);
+  const reserved = { ...rule, method: 3 };
+  assert.equal((await runCorrection(saved, "preview", { rule: reserved }, { run: () => assert.fail() })).status, "invalid");
 });
 
 test("vanuit Tarieven en Verbruik alleen de ontbrekende 4 kWh aanvullen en weer intrekken", async t => {

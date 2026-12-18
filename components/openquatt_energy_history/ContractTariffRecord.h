@@ -150,17 +150,18 @@ inline bool stage_contract_edit(const ContractTariffRecord& current, uint32_t ex
   for (size_t i = 0; i < count; ++i) {
     auto& next = candidate.entries[i] = entries[i];
     while (old_index < current.count && current.entries[old_index].starts_at < next.starts_at) ++old_index;
-    next.history_only = old_index < current.count && current.entries[old_index].starts_at == next.starts_at
-                            ? current.entries[old_index].history_only
-                            : 1U;
+    const auto* old = old_index < current.count && current.entries[old_index].starts_at == next.starts_at
+                          ? &current.entries[old_index]
+                          : nullptr;
+    next.history_only = old ? old->history_only : 1U;
     if (next.starts_at == schedule_start) {
       next.history_only = FixedContract::SCHEDULED;
       scheduled = true;
     } else if (schedule_start == UINT32_MAX && !scheduled && next.scheduled() && next.starts_at > now_utc) {
       next.history_only = 1U;
       scheduled = true;
-    } else if (next.scheduled() && next.starts_at > now_utc &&
-               (next.ends_at != current.entries[old_index].ends_at || !next.same_rate(current.entries[old_index]))) {
+    } else if (old && old->scheduled() && next.starts_at > now_utc &&
+               (next.ends_at != old->ends_at || !next.same_rate(*old))) {
       next.history_only = 1U;
     } else if (next.type != ContractType::FIXED && !next.history_only) {
       next.history_only = 1U;

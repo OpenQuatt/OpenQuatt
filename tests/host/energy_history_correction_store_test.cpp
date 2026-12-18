@@ -65,7 +65,7 @@ int main() {
     save(gas);
     assert(store.durable->version == 1);
     constexpr Rule dual{20261229, 20261231, 300000, Carrier::ELECTRICITY, true, Method::NL, 23, 7, -10000};
-    constexpr Rule compare{20261229, 20261231, 300000, Carrier::ELECTRICITY, false, Method::COMPARE};
+    constexpr Rule compare{20261229, 20261231, 300000, Carrier::ELECTRICITY, false, static_cast<Method>(3)};
     assert(!current.preview(compare, {}, evidence(compare), today));
     save(dual);
     assert(store.durable->version == 2);

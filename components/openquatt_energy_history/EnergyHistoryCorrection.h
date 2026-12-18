@@ -26,7 +26,8 @@ inline std::optional<uint32_t> day_number(uint32_t key) {
   return years * 365U + (years + 3U) / 4U + before[month - 1U] + (leap && month > 2U) + day - 1U;
 }
 
-enum class Method : uint8_t { LEGACY, FILL, AVERAGE, COMPARE, DAILY, NL, REPRICE_FIXED = 6, REPRICE_AVERAGE = 7 };
+// These values are stored and sent over HTTP. Value 3 was a preview-only comparison.
+enum class Method : uint8_t { LEGACY, FILL, AVERAGE, DAILY = 4, NL, REPRICE_FIXED = 6, REPRICE_AVERAGE = 7 };
 
 enum class DualBasis : uint8_t { LEGACY, HOURLY, HOURLY_OR_ESTIMATE };
 
@@ -53,7 +54,7 @@ struct Rule {
   bool valid(uint32_t today) const {
     const auto first = day_number(from), last = day_number(until);
     if (basis > DualBasis::HOURLY_OR_ESTIMATE || (basis != DualBasis::LEGACY && !dual())) return false;
-    if (method > Method::REPRICE_AVERAGE || (method == Method::COMPARE && from_contract) ||
+    if (method > Method::REPRICE_AVERAGE || method == static_cast<Method>(3) ||
         ((method == Method::FILL || reprice()) && !from_contract))
       return false;
     if (dual()) {
@@ -175,12 +176,9 @@ inline Day project_day(const Rule& rule, uint32_t today, uint32_t date, const Ca
     out = {};
     if (rule.supplement()) out.original = original;
     if (!usable) return out;
-    const bool compare = rule.method == Method::COMPARE;
-    // Aanvullen prijst het ontbrekende deel, vergelijken het geboekte deel en vervangen het hele volume.
-    const auto volume = rule.reprice() ? priced + missing : compare ? priced : missing;
+    const auto volume = rule.reprice() ? priced + missing : missing;
     // Geen tijdsverdeling voor een gedeeltelijke normaal/daldag.
     if (rule.dual() && missing && (original || (missing != total && !rounded))) return out;
-    if (compare && (!original || !volume)) return out;
     const bool hourly = rule.dual() && rule.basis != DualBasis::LEGACY && newest->hourly_pico && volume == total &&
                         newest->heatpump_wh != UINT32_MAX && total == newest->heatpump_wh * 1000ULL;
     out.original = original;
@@ -207,7 +205,7 @@ inline Day project_day(const Rule& rule, uint32_t today, uint32_t date, const Ca
       out.electric_aux_estimate = q;
     else
       out.measured = q;
-    same_coverage = compare || (rule.reprice() && !missing);
+    same_coverage = rule.reprice() && !missing;
   } else if (!out.coverage_gap && total < costs::UNKNOWN_QUANTITY && (out.original || total == missing)) {
     out.priced_units = priced;
     out.unpriced_units = missing;
@@ -276,9 +274,6 @@ class Projection {
   }
 
   std::optional<int64_t> difference() const {
-    if (rule_.method == Method::COMPARE && comparable_.days && comparable_.days == corrected.days &&
-        comparable_.days == original.days && !original.overflow && !corrected.overflow)
-      return comparable_.pico;
     if (!expected_ || comparable_.days != expected_ || original.overflow || corrected.overflow) return {};
     return comparable_.pico;
   }

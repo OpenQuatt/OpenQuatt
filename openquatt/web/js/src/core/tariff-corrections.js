@@ -8,13 +8,14 @@ const key = time => contractDateKey(new Date(time).toISOString().slice(0, 10));
 const carriers = ["electricity", "gas"];
 
 export const dateBefore = dayBefore;
-export const method = { legacy: 0, fill: 1, average: 2, compare: 3, daily: 4, nl: 5, repriceFixed: 6, repriceAverage: 7 };
+// ID 3 is reserved. Persisted correction methods keep their IDs.
+export const method = { legacy: 0, fill: 1, average: 2, daily: 4, nl: 5, repriceFixed: 6, repriceAverage: 7 };
 const dual = id => id === method.daily || id === method.nl;
 
 function validMethod(row) {
   const id = row.method ?? 0;
-  if (!uint(id, method.repriceAverage) || ((id === method.fill || id > method.nl) && !row.from_contract) ||
-      (id === method.compare && row.from_contract)) return false;
+  if (!uint(id, method.repriceAverage) || id === 3 || ((id === method.fill || id > method.nl) && !row.from_contract))
+    return false;
   if (!uint(row.basis ?? 0, 2)) return false;
   if (!dual(id)) return !(row.off_start || row.off_end || row.off_micros || row.basis);
   return row.from_contract && row.carrier === "electricity" && uint(row.off_start, 23)
@@ -55,7 +56,7 @@ export async function loadCorrections(run = request) {
   const { status, data } = await run("", {});
   if (status !== 200 || !uint(data?.revision) || typeof data.csrf_token !== "string" || !data.csrf_token
       || !Array.isArray(data.rules) || data.rules.length > 16 || data.rules.some(row => !validRule(row)
-        || row.method === method.compare || (data.supplements === true ? !uint(row.method, data.reprice === true ? method.repriceAverage : method.nl) : !!row.method)
+        || (data.supplements === true ? !uint(row.method, data.reprice === true ? method.repriceAverage : method.nl) : !!row.method)
         || typeof row.needs_review !== "boolean" || typeof row.from_contract !== "boolean")) throw Error("corrections-unavailable");
   return data;
 }
@@ -78,8 +79,8 @@ export async function runCorrection(plan, action, { rule, replace, preview, cont
   run = request, wait = () => new Promise(resolve => setTimeout(resolve, 750)),
 } = {}) {
   if (((rule?.method > method.nl || action === "days") && plan.reprice !== true) ||
-      (rule?.basis && plan.hourly_dual !== true) || (rule?.method && plan.supplements !== true) || (rule && !validRule(rule)) ||
-      (rule?.method === method.compare && action !== "preview")) return { status: "invalid" };
+      (rule?.basis && plan.hourly_dual !== true) || (rule?.method && plan.supplements !== true) || (rule && !validRule(rule)))
+    return { status: "invalid" };
   const command = action === "confirm" ? { action, preview: String(preview) }
     : { action, carrier: rule.carrier, rule: encode(rule), revision: String(plan.revision),
       ...(rule.method ? { method: String(rule.method) } : {}),
@@ -94,7 +95,7 @@ export async function runCorrection(plan, action, { rule, replace, preview, cont
   if (status) return { status };
   if (["conflict", "invalid", "stale", "unavailable", "unconfirmed"].includes(data?.status)) return { status: data.status };
   if (data && data.status === ({ preview: "preview", read: "saved_result", days: "saved_result" })[action] && validProjection(data)
-      && (data.method ?? 0) === (rule.method ?? 0) && !(rule.method === method.compare && data.can_confirm))
+      && (data.method ?? 0) === (rule.method ?? 0))
     return { ...data, ticket };
   if (["confirm", "undo"].includes(action) && ["unchanged", "saved"].includes(data?.status))
     return { status: data.status };

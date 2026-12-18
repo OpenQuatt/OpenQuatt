@@ -98,9 +98,26 @@ static void preserve_existing_plans() {
   assert(next.records[0].count == 1 && next.records[0].entries[0].ends_at == edge);
 }
 
+static void edit_at_capacity() {
+  constexpr std::string_view zone = "Europe/Amsterdam";
+  constexpr uint32_t first = 1798758000U;
+  constexpr size_t capacity = ContractTariffRecord::CAPACITY;
+  FixedContract rows[capacity + 1]{};
+  for (size_t i = 0; i <= capacity; ++i) rows[i] = {first + static_cast<uint32_t>(i) * 86400U, 0, 250000};
+  ContractTariffRecord full, edited;
+  assert(stage_contract_edit({}, 0, first - 1, zone, rows, capacity, full, rows[1].starts_at));
+  assert(!stage_contract_edit(full, full.revision, first - 1, zone, rows, capacity + 1, edited));
+  rows[capacity - 1] = rows[capacity];
+  assert(stage_contract_edit(full, full.revision, first - 1, zone, rows, capacity, edited));
+  assert(edited.count == capacity && edited.entries[1].scheduled());
+  assert(edited.entries[capacity - 1].starts_at == rows[capacity].starts_at &&
+         !edited.entries[capacity - 1].scheduled());
+}
+
 int main() {
   book_planned_switches();
   preserve_existing_plans();
+  edit_at_capacity();
   constexpr std::string_view zone("Europe/Amsterdam");
   constexpr uint32_t old_start = 1798671600U;
   constexpr uint32_t new_start = 1798758000U;

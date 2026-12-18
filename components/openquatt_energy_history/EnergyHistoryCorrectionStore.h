@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstring>
 #include <new>
 
@@ -46,6 +47,11 @@ inline uint32_t record_checksum(const RuleRecord& record) {
   return costs::crc32_bytes(reinterpret_cast<const uint8_t*>(&record), offsetof(RuleRecord, checksum));
 }
 
+inline uint16_t required_rule_version(const Rule& rule) {
+  if (rule.basis != DualBasis::LEGACY) return 3;
+  return rule.method == Method::LEGACY ? 1 : 2;
+}
+
 inline bool valid_record(const RuleRecord& record) {
   if (record.magic != RuleRecord::MAGIC || (record.version < 1 || record.version > 3) || record.reserved ||
       record.reserved_tail || record.count > MAX_RULES || !record.archive_epoch ||
@@ -60,12 +66,8 @@ inline bool valid_record(const RuleRecord& record) {
       continue;
     }
     const auto rule = entry.rule();
-    if (rule.basis != DualBasis::LEGACY)
-      version = 3;
-    else if (rule.method != Method::LEGACY && version < 2)
-      version = 2;
-    if (!entry.epoch || entry.epoch > record.archive_epoch || entry.from_contract > 1U ||
-        rule.method == Method::COMPARE || !rule.valid(21000101U))
+    version = std::max(version, required_rule_version(rule));
+    if (!entry.epoch || entry.epoch > record.archive_epoch || entry.from_contract > 1U || !rule.valid(21000101U))
       return false;
     for (size_t j = 0; j < i; ++j) {
       const auto& prior = record.entries[j];
@@ -142,18 +144,14 @@ class Corrections {
 
   std::optional<PendingCorrection> preview(const Rule& rule, std::optional<Rule> replace,
                                            const ArchiveEvidence& evidence, uint32_t today) const {
-    if (!usable_ || rule.method == Method::COMPARE || !rule.valid(today) || !evidence.priceable ||
-        !(evidence.rule == rule))
-      return {};
+    if (!usable_ || !rule.valid(today) || !evidence.priceable || !(evidence.rule == rule)) return {};
     return PendingCorrection{rule, replace, evidence, record_.revision, record_.archive_epoch};
   }
 
   template <typename Store>
   SaveResult confirm(Store& store, const PendingCorrection& preview, const ArchiveEvidence& fresh, uint32_t today) {
     if (!usable_) return SaveResult::UNAVAILABLE;
-    if (preview.rule.method == Method::COMPARE || !preview.rule.valid(today) || !fresh.priceable ||
-        !(fresh.rule == preview.rule))
-      return SaveResult::INVALID;
+    if (!preview.rule.valid(today) || !fresh.priceable || !(fresh.rule == preview.rule)) return SaveResult::INVALID;
     if (!(preview.evidence == fresh) || preview.archive_epoch != record_.archive_epoch) return SaveResult::STALE;
     const auto& rule = preview.rule;
     size_t index = record_.count, identical = record_.count;
@@ -245,13 +243,8 @@ class Corrections {
     if (next.revision == UINT32_MAX) return SaveResult::INVALID;
     ++next.revision;
     next.version = 1;
-    for (size_t i = 0; i < next.count; ++i) {
-      const auto rule = next.entries[i].rule();
-      if (rule.basis != DualBasis::LEGACY)
-        next.version = 3;
-      else if (rule.method != Method::LEGACY && next.version < 2)
-        next.version = 2;
-    }
+    for (size_t i = 0; i < next.count; ++i)
+      next.version = std::max(next.version, required_rule_version(next.entries[i].rule()));
     next.checksum = record_checksum(next);
     if (!valid_record(next)) return SaveResult::INVALID;
     if (!store.stage(next) || !store.commit() || store.load(record_) != LoadResult::FOUND ||

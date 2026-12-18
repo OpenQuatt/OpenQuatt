@@ -34,7 +34,6 @@ int main() {
   const auto project = [&](const Rule& rule) { return project_day(rule, today, d29, &row, 1); };
   {
     constexpr Rule fill{d29, d30, 300000, Carrier::ELECTRICITY, true, Method::FILL};
-    constexpr Rule compare{d29, d30, 300000, Carrier::ELECTRICITY, false, Method::COMPARE};
     constexpr Rule avg{d29, d30, 300000, Carrier::ELECTRICITY, true, Method::AVERAGE};
     constexpr Rule dual{d29, d30, 300000, Carrier::ELECTRICITY, true, Method::DAILY, 23, 7, 200000};
     constexpr Rule reprice{d29, d30, 300000, Carrier::ELECTRICITY, true, Method::REPRICE_FIXED};
@@ -56,13 +55,12 @@ int main() {
     assert(p.original == partial.electricity_pico && p.corrected == 1200000000000LL && !p.difference);
     assert(p.measured && p.measured->units == 4000000 && !p.estimated);
     assert(price(avg).estimated && price(avg).corrected == p.corrected);
-    assert(price(compare).corrected == 1800000000000LL && price(compare).difference == 360000000000LL);
     assert(!price(dual).corrected);
     // 6 kWh geboekt voor € 1,44 en 4 kWh zonder prijs. Vervangen geeft € 3 voor alle 10 kWh.
     const auto all = price(reprice);
     assert(all.original == p.original && all.corrected == 3000000000000LL && !all.difference);
     assert(all.measured->units == 10000000 && !all.estimated && price(average).estimated);
-    for (const auto& day : {p, all, price(compare), price(average)}) {
+    for (const auto& day : {p, all, price(average)}) {
       assert(day.priced_units == 6000000 && day.unpriced_units == 4000000 && day.applied_rate == 300000);
     }
     auto period = reprice;
@@ -97,7 +95,7 @@ int main() {
     sample.cost_expected = false;
     assert(price(reprice).corrected == all.corrected && price(reprice).unpriced_units == 10000000);
     assert(price(dual).applied_rate == sample.day_rate);
-    assert(price(fill).corrected == 3000000000000LL && !price(compare).corrected);
+    assert(price(fill).corrected == 3000000000000LL);
     assert(price(dual).estimated && price(dual).corrected == 2666670000000LL);
     auto hourly = dual;
     hourly.basis = DualBasis::HOURLY;

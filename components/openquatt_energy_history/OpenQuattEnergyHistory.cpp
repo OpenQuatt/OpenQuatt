@@ -2648,9 +2648,7 @@ void OpenQuattEnergyHistory::service_history_correction_() {
             const auto prepared = this->prepare_history_correction(*job.reader, request.replace, job.preview);
             if (prepared == Read::READY && job.preview->revision != request.revision) {
               finish(Status::STALE);
-            } else if (prepared == Read::READY ||
-                       (prepared == Read::INVALID &&
-                        (!totals->evidence.priceable || request.rule.method == correction::Method::COMPARE))) {
+            } else if (prepared == Read::READY || (prepared == Read::INVALID && !totals->evidence.priceable)) {
               job.preview_at = now;
               job.preview_epoch = job.web_epoch;
               job.preview_contract_revision = request.contract_revision;

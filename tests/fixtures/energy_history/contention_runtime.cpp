@@ -2006,13 +2006,6 @@ int main() {
     assert(sourced_saved.status == Status::SAVED_RESULT && sourced_saved.totals);
     assert(sourced_saved.totals->projection.corrected.pico == 500000000000LL && h.flash.bytes == before);
     assert(complete(h.enqueue_history_correction_({Action::UNDO, sourced, {}, 3, 0})).status == Status::SAVED);
-    auto compare = rule;
-    compare.method = correction::Method::COMPARE;
-    const auto cmp = h.enqueue_history_correction_({Action::PREVIEW, compare, {}, 4, 0});
-    const auto comparison = complete(cmp);
-    assert(comparison.status == Status::PREVIEW && !comparison.can_confirm);
-    assert(comparison.totals->projection.difference() == -100000000000LL);
-    assert(!h.enqueue_history_correction_({Action::CONFIRM, {}, {}, 0, cmp}));
     auto manual = rule;
     manual.method = correction::Method::AVERAGE;
     const auto full = complete(h.enqueue_history_correction_({Action::PREVIEW, manual, {}, 4, 0}));

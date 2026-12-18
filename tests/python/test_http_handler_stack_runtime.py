@@ -392,6 +392,9 @@ int main(){
  h.handleRequest(&corrections);assert(corrections.raw.status=="403 Forbidden"&&p.correction_commands==0);
  corrections.headers["Origin"]="http://lab";
  h.handleRequest(&corrections);assert(corrections.raw.status=="202 Accepted"&&p.correction_commands==1);
+ corrections.args={{"csrf_token","valid"},{"action","preview"},{"rule","20261128,20261129,240000"},
+                   {"carrier","electricity"},{"revision","1"},{"method","3"}};
+ h.handleRequest(&corrections);assert(corrections.status==400&&p.correction_commands==1);
  AsyncWebServerRequest contracts("/energy/contracts",HTTP_POST);assert(h.canHandle(&contracts));
  contracts.args={{"csrf_token","valid"},{"carrier","electricity"},{"revision","1"},{"rows","20261129,0,240000"}};
  h.handleRequest(&contracts);assert(contracts.raw.status=="202 Accepted"&&p.contract_edits==1);
