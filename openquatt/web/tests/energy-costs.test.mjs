@@ -36,23 +36,15 @@ test("incomplete price coverage changes the total label only", () => {
 test("cost cards omit unit rates and keep the gas volume, daily bars can show the rate", () => {
   const state = {
     electricity: 1.44, gas: 2.48, gasM3: 2, gap: true,
-    automaticRates: { gas: [1240000] },
     prices: { gas: { booked: false, filled: [1240000], replaced: [], estimated: true } },
   };
   const model = { top: 10, left: 40, barSlot: 40, barWidth: 20, plotHeight: 100, width: 120, height: 150 };
-  globalThis.__OQ_PREVIEW__ = true;
-  globalThis.__OQ_TARIFF_DEMO_HISTORY__ = { describeRate: price => "Berekend met " + price };
-  try {
-    const cards = renderEnergyCosts(state);
-    assert.match(cards, /2,48/);
-    assert.match(cards, /≈ 2 m³ gas/);
-    assert.doesNotMatch(cards, /1,24|Schatting/);
-    for (const view of ["week", "month"]) assert.match(renderCostChart([state], model, view), /1,24\/m³/);
-    for (const view of ["year", "all"]) assert.doesNotMatch(renderCostChart([state], model, view), /1,24|Schatting/);
-  } finally {
-    globalThis.__OQ_PREVIEW__ = false;
-    delete globalThis.__OQ_TARIFF_DEMO_HISTORY__;
-  }
+  const cards = renderEnergyCosts(state);
+  assert.match(cards, /2,48/);
+  assert.match(cards, /≈ 2 m³ gas/);
+  assert.doesNotMatch(cards, /1,24|Schatting/);
+  for (const view of ["week", "month"]) assert.match(renderCostChart([state], model, view), /1,24\/m³/);
+  for (const view of ["year", "all"]) assert.doesNotMatch(renderCostChart([state], model, view), /1,24|Schatting/);
 });
 
 test("energy backup round-trips exact signed cost fields and rejects ambiguous lines", () => {

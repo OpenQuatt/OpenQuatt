@@ -163,21 +163,7 @@ function chartNotice(error) {
 
 const emptyChart = key => `<h5>${escapeHtml(t("electricityTariffs.chartTitle"))}</h5><p class="oq-tariff-chart-note">${escapeHtml(t(key))}</p>`;
 
-// De lokale tarievendemo gebruikt dezelfde grafiek, navigatie en prijsopbouw.
-if (typeof __OQ_PREVIEW__ !== "undefined" && __OQ_PREVIEW__ && globalThis.__OQ_TARIFF_DEMO__) {
-  customElements.define("oq-quarter-chart", class extends HTMLElement {
-    set forecast(value) {
-      this.innerHTML = renderTariffChartContainer();
-      const target = this.querySelector("[data-oq-tariff-chart]");
-      const date = localDay.format(value.now * 1000);
-      const index = selectedDay?.date === date ? selectedDay.index : 0;
-      patchTariffTime(drawTariffDay(target, value, getLocale(), date, index));
-    }
-  });
-}
-
 export function patchTariffChart() {
-  if (typeof __OQ_PREVIEW__ !== "undefined" && __OQ_PREVIEW__ && globalThis.__OQ_TARIFF_DEMO__) return;
   const root = state.root;
   const current = getTariffChartState();
   const data = tariffSource("electricity") === "Dynamic" ? current?.forecast : null;

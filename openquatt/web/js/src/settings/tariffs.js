@@ -104,10 +104,7 @@ function fixedSummary(carrier) {
 
 export function renderSettingsTariffsSection() {
   if (!hasEntity("electricityFixedTariff")) return "";
-  if (typeof __OQ_PREVIEW__ !== "undefined" && __OQ_PREVIEW__ && globalThis.__OQ_TARIFF_DEMO__)
-    return `<oq-tariffs data-theme="${state.overviewTheme === "dark" ? "dark" : "light"}"></oq-tariffs>`;
-  if (state.appView === "settings" && state.settingsGroup === "tariffs" &&
-      (typeof __OQ_PREVIEW__ !== "undefined" && (!__OQ_PREVIEW__ || globalThis.__OQ_TARIFF_CONTROLLER__)))
+  if (state.appView === "settings" && state.settingsGroup === "tariffs")
     return `<div data-oq-workspace>${escapeHtml(t("common.loading"))}</div>`;
   return regularTariffs();
 }

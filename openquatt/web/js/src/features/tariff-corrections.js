@@ -26,9 +26,7 @@ function button(action, label, off, primary = false, i, context) {
     data-oq-action="${action}-tariff-corrections"${context ? ` aria-label="${escapeHtml(label + " · " + context)}"` : ""}${i === undefined ? "" : ` data-index="${i}"`}${disabled(off)}>${escapeHtml(label)}</button>`;
 }
 
-export const renderCorrectionLauncher = () =>
-  typeof __OQ_PREVIEW__ !== "undefined" && __OQ_PREVIEW__ && globalThis.__OQ_TARIFF_DEMO__
-    ? `<oq-reprice data-theme="${state.overviewTheme === "dark" ? "dark" : "light"}"></oq-reprice>` : button("open", t("tariffCorrection.manage"));
+export const renderCorrectionLauncher = () => button("open", t("tariffCorrection.manage"));
 
 const dual = id => id === method.daily || id === method.nl;
 const average = id => id === method.average || id === method.repriceAverage;
@@ -413,10 +411,10 @@ export function handleTariffCorrectionAction(action, launcher) {
     if (gap && index.revision === Number(launcher.dataset.revision)) openGap(gap, index.catalogRevision);
     return true;
   }
-  if ((mode === "review" || mode === "manage") && !session?.busy) {
-    const review = mode === "review" ? takeHistoricalReview() : null;
-    if (mode === "review" && !review) return true;
-    session = { review, savedOnly: mode === "manage" };
+  if (mode === "review" && !session?.busy) {
+    const review = takeHistoricalReview();
+    if (!review) return true;
+    session = { review };
     state.systemModal = modal;
     void operation(session, "load");
     return true;

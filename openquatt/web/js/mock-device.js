@@ -3217,6 +3217,39 @@
     return (date.getFullYear() * 10000) + ((date.getMonth() + 1) * 100) + date.getDate();
   }
 
+  function mockTariffDay(offset) {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    return dateKeyFromDate(date);
+  }
+
+  function mockTariffResponse(resource, method) {
+    // The preview uses the same UI and response shape as a controller.
+    // Keep writes in the request tests and on the virtual controller.
+    if (method !== "GET") return mockResponse(403, { ok: false });
+    const flags = { csrf_token: "mock", revision: 1 };
+    if (resource === "corrections") return mockResponse(200, { ...flags, supplements: true, reprice: true, rules: [] });
+    if (resource === "tariffs") {
+      const start = Math.floor(Date.now() / 86400000) * 86400 - 14400;
+      const electricity = Array.from({ length: 240 }, (_, i) =>
+        [start + i * 900, start + (i + 1) * 900, Math.round(220000 + 90000 * Math.sin(i / 12))]);
+      return mockResponse(200, { dynamicElectricity: true, dynamicGas: false, electricity, gas: [] });
+    }
+    const carrier = (id, rows, using, rate_micros) => ({ carrier: id, rows, using, rate_micros,
+      revision: flags.revision, available: true, managed: true });
+    return mockResponse(200, { ...flags, today: mockTariffDay(0), manual: true, workspace: true,
+      can_remove: true, remove_by_date: true, can_stop: true, scheduled_tariffs: true,
+      carriers: [
+        carrier("electricity", [
+          { start: mockTariffDay(-14), through: mockTariffDay(-3), price_micros: 250000 },
+          { start: mockTariffDay(-2), through: 0, mode: "dynamic", fee_micros: 20000 },
+          { start: mockTariffDay(7), through: 0, price_micros: 290000, scheduled: true },
+        ], mockTariffDay(-2), null),
+        carrier("gas", [{ start: mockTariffDay(-14), through: 0, price_micros: 1240000 }], mockTariffDay(-14), 1240000),
+      ],
+    });
+  }
+
   function formatEnergyHistoryDate(dateKey) {
     const year = Math.floor(dateKey / 10000);
     const month = Math.floor(dateKey / 100) % 100;
@@ -3224,9 +3257,10 @@
     return `${String(day).padStart(2, "0")}-${String(month).padStart(2, "0")}-${year}`;
   }
 
-  function buildEnergyHistoryRecords(today = new Date()) {
+  function buildEnergyHistoryRecords() {
     const records = [];
     const recordCount = 900;
+    const today = new Date();
     today.setHours(12, 0, 0, 0);
     const start = new Date(today.getTime());
     start.setDate(start.getDate() - recordCount);
@@ -3263,8 +3297,9 @@
     return records;
   }
 
-  function buildEnergyHistoryHourRecords(days = 7, now = new Date()) {
+  function buildEnergyHistoryHourRecords(days = 7) {
     const records = [];
+    const now = new Date();
     now.setMinutes(30, 0, 0);
     let sequence = 0;
     for (let dayOffset = days - 1; dayOffset >= 0; dayOffset -= 1) {
@@ -3373,30 +3408,10 @@
     updateEnergyHistoryStats();
   }
 
-  function demoHistoryDay(record, values) {
-    const { electricity, gas } = values;
-    if (!electricity && !gas) return record;
-    const powerWh = electricity?.volume ?? record.electricalInputWh;
-    const gasWh = gas?.volume == null ? record.boilerHeatOutputWh : gas.volume * 9;
-    const flags = (electricity?.amount != null ? 1 : 0) | (gas?.amount != null ? 2 : 0)
-      | (electricity && electricity.missing === null ? 4 : 0) | (gas && gas.missing === null ? 8 : 0)
-      | (gas?.volume != null ? 32 : 0) | (electricity?.estimate || gas?.estimate ? 64 : 0);
-    return { ...record, flags: 2, electricalInputWh: powerWh, heatingInputWh: powerWh, coolingInputWh: 0,
-      boilerHeatOutputWh: gasWh, systemHeatOutputWh: record.heatpumpHeatOutputWh + gasWh,
-      costs: ["@cost", record.sequence, record.dateKey, (electricity?.amount ?? 0) * 1e6,
-        (gas?.amount ?? 0) * 1e6, (electricity?.missing ?? 0) * 1000, (gas?.missing ?? 0) * 1000, 0,
-        gas?.volume != null ? gas.volume * 1000 : 0xffffffff, flags].join("|") };
-  }
-
   function buildEnergyHistoryTextPayload(url = null) {
-    const demonstration = window.__OQ_TARIFF_DEMO_HISTORY__;
-    const clock = demonstration ? new Date(demonstration.now) : new Date();
-    const records = demonstration?.days?.() ?? (demonstration ? buildEnergyHistoryRecords(new Date(clock)).map(record =>
-      demoHistoryDay(record, demonstration.day(record.dateKey))) : state.energyHistoryRecords || []);
-    const hourRecords = demonstration?.hours ?? (demonstration
-      ? buildEnergyHistoryHourRecords(7, new Date(clock)) : state.energyHistoryHourRecords || []);
+    const records = state.energyHistoryRecords || [];
+    const hourRecords = state.energyHistoryHourRecords || [];
     const current = getCurrentEnergyHistoryValues();
-    if (demonstration) current.dateKey = dateKeyFromDate(clock);
     const fromDate = Number(url?.searchParams?.get("from")) || 0;
     const toDate = Number(url?.searchParams?.get("to")) || 0;
     const includeHours = url?.searchParams?.get("hours") !== "0";
@@ -3407,6 +3422,7 @@
     };
     const filteredRecords = metaOnly ? [] : records.filter((record) => inRange(record.dateKey));
     const filteredHours = includeHours && !metaOnly ? hourRecords.filter((record) => inRange(record.dateKey)) : [];
+    const unpriced = mockTariffDay(-3);
     const oldest = records[0]?.dateKey || 0;
     const newest = records[records.length - 1]?.dateKey || 0;
     const hourDates = [...new Set(hourRecords.map((record) => Number(record.dateKey)).filter(Number.isFinite))].sort((a, b) => a - b);
@@ -3414,17 +3430,19 @@
     const hourLastWriteTimestampS = hourDates.length ? Math.floor(Date.now() / 1000) : 0;
     const lines = [
       "@schema|3",
+      "@csrf|mock.0",
       `@enabled|${isSwitchEnabled("Lifetime energiehistorie opslaan") ? 1 : 0}`,
-      `@now|${clock.getTime()}`,
+      `@now|${Date.now()}`,
       `@records|${records.length}`,
-      `@hours|${hourRecords.length}|${demonstration?.hours ? hourDates.length : 7}`,
+      `@hours|${hourRecords.length}|7`,
       `@range|${fromDate}|${toDate}|${includeHours ? 1 : 0}`,
       `@bounds|${records.length}|${oldest}|${newest}|${hourDates.length}|${hourDates[0] || 0}|${hourDates[hourDates.length - 1] || 0}`,
+      `@day_retention|1|512|${records.length}|${hourLastWriteTimestampS}`,
       `@hour_retention|${retentionDays}|${retentionDays}|1|${hourDates.length}|${hourDates.length}|${retentionDays}|${hourLastWriteTimestampS}`,
       ...filteredRecords.map((record) => [
         record.sequence,
         record.dateKey,
-        record.flags || 0,
+        (record.flags || 0) | (record.dateKey !== unpriced ? 2 : 0),
         record.electricalInputWh,
         record.heatingInputWh,
         record.coolingInputWh,
@@ -3433,8 +3451,10 @@
         record.boilerHeatOutputWh,
         record.systemHeatOutputWh,
       ].join("|")),
-      ...filteredRecords.flatMap(record => record.costs || []),
-      ...(!demonstration?.days ? [[
+      ...filteredRecords.filter(record => record.dateKey !== unpriced).map(record =>
+        ["@cost", record.sequence, record.dateKey, record.electricalInputWh * 250000000, 1240000000000,
+          0, 0, 0, 1000000, 35].join("|")),
+      [
         "@current",
         current.dateKey,
         current.electricalInputWh,
@@ -3444,7 +3464,7 @@
         current.heatpumpCoolingOutputWh,
         current.boilerHeatOutputWh,
         current.systemHeatOutputWh,
-      ].join("|")] : []),
+      ].join("|"),
       ...filteredHours.map((record) => [
         "@hour",
         record.sequence,
@@ -3457,7 +3477,6 @@
         record.heatpumpCoolingOutputWh,
         record.boilerHeatOutputWh,
         record.systemHeatOutputWh,
-        ...(demonstration?.hours ? [0, ...(record.hourCost ?? [])] : []),
       ].join("|")),
     ];
     return `${lines.join("\n")}\n`;
@@ -6333,6 +6352,8 @@
       if (url.pathname.endsWith("/energy/history") && method === "GET") {
         return mockTextResponse(200, buildEnergyHistoryTextPayload(url));
       }
+      const tariffRoute = /\/energy\/(contracts|corrections|tariffs)$/.exec(url.pathname);
+      if (tariffRoute) return mockTariffResponse(tariffRoute[1], method);
       if (url.pathname.endsWith("/openquatt/debug-recording/status") && method === "GET") {
         return mockResponse(200, getDebugRecordingStatusPayload());
       }

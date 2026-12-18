@@ -2414,12 +2414,6 @@ import { formatNumber, t } from "../i18n/index.js";
     }
   }
 
-  if (typeof window !== "undefined" && globalThis.__OQ_TARIFF_DEMO__) {
-    window.addEventListener("oq-tariff-demo-history", () => {
-      if (state.appView === "results") void refreshEnergyHistoryData({ force: true });
-    });
-  }
-
   setStorageHistoryControls({
     refreshDecisionLogStorageMetadata,
     refreshEnergyHistoryData,

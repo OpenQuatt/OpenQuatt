@@ -1271,18 +1271,6 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
     const summary = getEnergyHistorySummary(summaryRecords);
     const showBoiler = shouldShowEnergyHistoryBoiler(summary);
     const costsByDay = parseEnergyCostRecords(state.energyHistoryRaw);
-    if (typeof __OQ_PREVIEW__ !== "undefined" && __OQ_PREVIEW__) {
-      const demoDay = globalThis.__OQ_TARIFF_DEMO_HISTORY__?.day;
-      if (demoDay) for (const [date, costs] of costsByDay) {
-        const shown = demoDay(date);
-        for (const carrier of ["electricity", "gas"]) {
-          const rate = shown[carrier]?.automaticRate;
-          if (!Number.isInteger(rate)) continue;
-          costs.automaticRates ??= {};
-          costs.automaticRates[carrier] = [rate];
-        }
-      }
-    }
     const { revision, pending, unavailable } = tariffs;
     const changes = pending || unavailable ? null : tariffs.days;
     const bucketKey = (record) => activeView === "year" ? record.year * 100 + record.month
@@ -1294,7 +1282,7 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
       bookedCosts.get(bucketKey(record))?.push(dailyEnergyCosts(record, costsByDay.get(record.dateKey), changes?.get(record.dateKey)));
     }
     const totals = sumEnergyCosts([...bookedCosts.values()].flat());
-    const costSummary = costsByDay.size || totals.adjusted || globalThis.__OQ_TARIFF_DEMO__ ? totals : null;
+    const costSummary = costsByDay.size || totals.adjusted ? totals : null;
     const costBuckets = !costSummary ? [] : viewModel.buckets.map((bucket) => ({
       label: bucket.label,
       tooltipLabel: bucket.tooltipLabel,
@@ -1386,8 +1374,7 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
           <div class="oq-energy-history-tooltip" aria-hidden="true"></div>
         </div>
         ${model.costMode ? "" : renderEnergyHistoryLegend(summary, model.showBoiler)}
-        ${globalThis.__OQ_TARIFF_DEMO__ ? "" :
-          `${renderUnpricedHistory(model.unpriced)}<div class="oq-history-corrections">${renderCorrectionLauncher()}</div>`}
+        ${renderUnpricedHistory(model.unpriced)}<div class="oq-history-corrections">${renderCorrectionLauncher()}</div>
       </section>
     `;
   }

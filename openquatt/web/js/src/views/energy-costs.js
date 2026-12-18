@@ -1,7 +1,7 @@
 import { parseEnergyHistoryLine, parseEnergyHistoryDateKey } from "../core/energy-history-domain.js";
 import { dayBefore, historicalContractRanges } from "../core/tariff-contracts.js";
 import { escapeHtml } from "../core/html.js";
-import { formatNumber, getLocale, t } from "../i18n/index.js";
+import { formatNumber, t } from "../i18n/index.js";
 import { renderStatCard } from "./stat-card.js";
 
 const COST_SCALE = 1e12;
@@ -142,10 +142,6 @@ export function sumEnergyCosts(rows) {
       if (row[key] !== null) sum[key] = (sum[key] || 0) + row[key];
     }
     sum.gap ||= Boolean(row.gap);
-    if (typeof __OQ_PREVIEW__ !== "undefined" && __OQ_PREVIEW__ && row.automaticRates) for (const [carrier, rates] of Object.entries(row.automaticRates)) {
-      sum.automaticRates ??= {};
-      sum.automaticRates[carrier] = [...new Set([...(sum.automaticRates[carrier] || []), ...rates])];
-    }
   }
   for (const carrier of carriers) {
     const prices = rows.map(row => row?.prices?.[carrier]).filter(Boolean);
@@ -167,31 +163,18 @@ export function sumEnergyCosts(rows) {
 
 function priceNote(record, carrier) {
   const source = record.prices?.[carrier];
-  const automatic = typeof __OQ_PREVIEW__ !== "undefined" && __OQ_PREVIEW__
-    ? automaticCostNote(record, carrier) : "";
-  if (!source) return automatic;
+  if (!source) return "";
   const unit = carrier === "gas" ? "m³" : "kWh";
   const price = (rate, precision) => euros(rate, precision) + "/" + unit;
   const notes = [];
-  if (automatic) notes.push(automatic);
-  else if (source.booked) notes.push(source.average === null ? t("costs.bookedUnknown")
+  if (source.booked) notes.push(source.average === null ? t("costs.bookedUnknown")
     : t("costs.bookedAverage", { price: price(source.average, 4) }));
   for (const [rates, key] of [[source.filled, "costs.filledRate"], [source.replaced, "costs.replacedRate"]]) {
     if (rates.length) notes.push(t(key, { price: rates.length > 2 ? t("costs.multipleRates")
       : rates.map(rate => price(rate / 1e6, 6)).join(" / ") }));
   }
-  if (source.estimated && !(automatic && carrier === "gas")) notes.push(t("tariffCorrection.estimate"));
+  if (source.estimated) notes.push(t("tariffCorrection.estimate"));
   return notes.join(" · ");
-}
-
-function automaticCostNote(record, carrier) {
-  if (typeof __OQ_PREVIEW__ === "undefined" || !__OQ_PREVIEW__) return "";
-  const rates = record.automaticRates?.[carrier];
-  if (!rates?.length) return "";
-  const unit = carrier === "gas" ? "m³" : "kWh";
-  const price = rates.length > 2 ? null : rates.map(rate => euros(rate / 1e6, 6) + "/" + unit).join(" / ");
-  const source = globalThis.__OQ_TARIFF_DEMO_HISTORY__?.describeRate(price, getLocale()) ?? "";
-  return source && carrier === "gas" ? source + " · " + t("tariffCorrection.estimate") : source;
 }
 
 function euros(value, precision = 2) {
