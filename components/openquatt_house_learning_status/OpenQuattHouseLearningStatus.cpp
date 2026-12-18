@@ -603,6 +603,39 @@ bool OpenQuattHouseLearningStatus::snapshot_export(size_t* length) const {
   return this->snapshot_json_(this->export_buffer_, &this->export_length_, length);
 }
 
+bool OpenQuattHouseLearningStatus::copy_status_document(char* destination, size_t capacity, size_t* length) const {
+  if (destination == nullptr || length == nullptr || !this->storage_available() || !this->cache_lock_()) return false;
+  // The comparison has its own lease and is only for the local web app; the document before it is complete
+  // once it is closed again.
+  const size_t stored = this->status_length_;
+  const size_t prefix =
+      this->shadow_prefix_length_ != 0U && this->shadow_prefix_length_ < stored ? this->shadow_prefix_length_ : stored;
+  const bool closes = prefix != stored;
+  const size_t copy_length = prefix + (closes ? 1U : 0U);
+  const bool valid = stored > 0U && stored < this->status_buffer_.size() && copy_length < capacity;
+  if (valid) {
+    std::memcpy(destination, this->status_buffer_.data(), prefix);
+    if (closes) destination[prefix] = '}';
+    destination[copy_length] = '\0';
+    *length = copy_length;
+  }
+  this->cache_unlock_();
+  return valid;
+}
+
+bool OpenQuattHouseLearningStatus::copy_export_document(char* destination, size_t capacity, size_t* length) const {
+  if (destination == nullptr || length == nullptr || !this->storage_available() || !this->cache_lock_()) return false;
+  const size_t stored = this->export_length_;
+  const bool valid = stored > 0U && stored < this->export_buffer_.size() && stored < capacity;
+  if (valid) {
+    std::memcpy(destination, this->export_buffer_.data(), stored);
+    destination[stored] = '\0';
+    *length = stored;
+  }
+  this->cache_unlock_();
+  return valid;
+}
+
 void OpenQuattHouseLearningStatus::write_snapshot(httpd_req_t* req, size_t length) const {
   if (req == nullptr || !this->storage_available() || length == 0U || length >= this->request_buffer_.size()) {
     return;

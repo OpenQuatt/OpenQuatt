@@ -268,3 +268,17 @@ openquatt_cloud:
     chill(2, id(oq_chill_enabled_2), id(oq_chill_commissioned_2), id(oq_chill_link_state_2), id(oq_chill_cmd_mode_2),
           id(oq_chill_fault_2), id(oq_chill_water_tank_2), id(oq_chill_hookup_reversed_2));
     return true;
+  # Passive learning (POST /api/v1/device/learning): the switch, the configured house line as the
+  # web app draws it, and a fingerprint that changes with a finished day, a new house line or a
+  # change of the learning state. The export goes without its rolling diagnostics.
+  learning_status: oq_ph_learning_status_endpoint
+  learning: |-
+    auto value = [](number::Number *source) { return source->has_state() ? source->state : NAN; };
+    s.enabled = id(oq_ph_learning_enabled).state;
+    s.cold_c = value(id(house_cold_temp_c));
+    s.zero_c = value(id(house_zero_power_temp_c));
+    s.rated_w = value(id(house_rated_power_w));
+    s.fingerprint = oq_ph_learning::runtime().cloud_fingerprint();
+    s.export_cut_from = oq_ph_learning::kExportDiagnosticsPrefix;
+    s.export_cut_to = oq_ph_learning::kExportDailyCollectionPrefix;
+    return true;
