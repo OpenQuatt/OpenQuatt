@@ -80,11 +80,9 @@ void test_frequency_feedback_changes_duo_selection() {
     assert(comfort_level() == 1);
     cycle.hp2.candidate.previous_applied_level = 0;
     assert(comfort_level() == 2);
-    // A restart holds a resumed compressor at its level for a short time. That
-    // hold is temporary, like a modulation hold: F1 is still the comfort level,
-    // so the run-extension margin survives an update with the heat pump running.
+    // The comfort reference remains F1 while feedback holds a higher level.
     auto resumed = dispatch_input(*model);
-    resumed.hp1.fixed_level = resumed.hp2.fixed_level = 2;
+    resumed.hp1.feedback_hold_level = resumed.hp2.feedback_hold_level = 2;
     resumed.hp1.stop_inhibited = resumed.hp2.stop_inhibited = true;
     const auto resumed_level = [&] {
       return run_extension_minimum(resumed, limits, 500.0f, &CandidateModel::reference_f1_dispatch).comfort_level;
@@ -95,7 +93,7 @@ void test_frequency_feedback_changes_duo_selection() {
     assert(resumed_level() == 2);
     // One resumed unit next to a unit that runs without a hold.
     resumed = dispatch_input(*model);
-    resumed.hp1.fixed_level = 2;
+    resumed.hp1.feedback_hold_level = 2;
     resumed.hp1.stop_inhibited = true;
     assert(resumed_level() == 1);
     // A single resumed unit, as on a Single installation: the peer is idle.
@@ -176,7 +174,7 @@ void test_peer_defrost_allows_modulation_during_feedback_hold() {
   in.hp1.candidate = {2, true, false, false, true};
   in.hp2.candidate = {1, true, false, false, true};
   in.hp1.stop_inhibited = in.hp2.stop_inhibited = true;
-  in.hp1.fixed_level = 2;
+  in.hp1.feedback_hold_level = 2;
   in.hp1.valve_defrost = true;
   in.hp1.levels[2] = {true, true, true, 1000, 300, 26};
   in.hp2.levels[1] = {true, true, true, 2000, 500, 20};

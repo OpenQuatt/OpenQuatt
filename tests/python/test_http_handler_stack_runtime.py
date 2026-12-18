@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MQTT_CPP = (ROOT / "components/openquatt_mqtt_config/OpenQuattMqttConfig.cpp").read_text()
 MQTT_H = (ROOT / "components/openquatt_mqtt_config/OpenQuattMqttConfig.h").read_text()
 ENERGY_CPP = (ROOT / "components/openquatt_energy_history/OpenQuattEnergyHistory.cpp").read_text()
+ENERGY_H = (ROOT / "components/openquatt_energy_history/OpenQuattEnergyHistory.h").read_text()
 ARCHIVE_CPP = (ROOT / "components/openquatt_measurement_archive/OpenQuattMeasurementArchiveEndpoint.cpp").read_text()
 HTTP_STATUS_HEADER = (ROOT / "components/openquatt_common/OpenQuattHttpStatus.h").read_text()
 # Execute the real helper with the IDF adapters below; only its includes are supplied by the fixture.
@@ -88,6 +89,7 @@ struct AsyncWebServerRequest {
  explicit AsyncWebServerRequest(std::string p,int v=HTTP_GET):path(std::move(p)),verb(v){raw.uri=path.c_str();}
  StringRef url_to(char* p){assert(path.size()<URL_BUF_SIZE);std::strcpy(p,path.c_str());return p;}
  int method()const{return verb;}
+ bool hasArg(const char* k)const{return args.count(k)!=0;}
  std::string arg(const char* k){auto i=args.find(k);return i==args.end()?std::string():i->second;}
  std::optional<std::string> get_header(const char* k){auto i=headers.find(k);if(i==headers.end())return {};return i->second;}
  AsyncResponseStream* beginResponseStream(const char*){return new AsyncResponseStream;}
@@ -213,12 +215,28 @@ int main(){
     def test_energy_private_scratch_bounds_failure_retry_and_routes(self):
         writer = section(ENERGY_CPP, "class ChunkedTextWriter {", "class OpenQuattEnergyHistoryRequestHandler")
         route = section(ENERGY_CPP, "class OpenQuattEnergyHistoryRequestHandler", "void OpenQuattEnergyHistory::setup()")
-        export = section(ENERGY_CPP, "void OpenQuattEnergyHistory::write_history_export(", "void OpenQuattEnergyHistory::write_history(")
+        export = section(ENERGY_CPP, "void OpenQuattEnergyHistory::write_history_export(", "void OpenQuattEnergyHistory::write_tariff_forecast(")
         path_match = section(ENERGY_CPP, "static bool url_path_matches", "static bool read_query_value")
         origin = section(MQTT_CPP, "bool header_matches_host_", "const char* skip_spaces_")
+        requests = section(ENERGY_H, "  enum class ContractCarrier", "  // Main-loop only.") + section(
+            ENERGY_H, "  struct ContractRequest", "  struct CorrectionResponse"
+        )
+        parser = section(ENERGY_CPP, "bool OpenQuattEnergyHistory::parse_import_uint32_",
+                         "std::vector<std::string> OpenQuattEnergyHistory::split_import_fields_")
+        trim = section(ENERGY_CPP, "static std::string trim_copy(", "\n}") + "\n}\n"
+        fixture = (ROOT / "tests/fixtures/energy_history/contention_runtime.cpp").read_text()
+        clock = section(fixture, "struct Clock {", "// COMPONENT_TARIFF_DATES").replace("Clock", "CalendarClock")
+        calendar = (ROOT / "components/openquatt_energy_history/ContractTariffTime.h").read_text()
+        calendar = calendar[calendar.index("namespace esphome::"):]
         source = HTTP_STUBS + r"""
+#include <ctime>
+#include <functional>
 #include "EnergyHistoryCosts.h"
+#include "ContractTariffRecord.h"
+#include "EnergyHistoryCorrection.h"
+""" + clock + calendar + r"""
 namespace costs = esphome::openquatt_energy_history::costs;
+namespace correction = esphome::openquatt_energy_history::correction;
 struct HourStateLock {
  explicit HourStateLock(void*) {}
  explicit operator bool() const { return true; }
@@ -254,8 +272,20 @@ struct HourDay {costs::HourCostExtension costs{}; uint32_t crc32{}; uint32_t seq
 struct LiveHour {costs::HourBooking booking{}; bool valid=false;int values=0;uint32_t sequence=0,date_key=0;uint8_t hour=0;};
 class OpenQuattEnergyHistory {
  public:
+""" + requests + r"""
  bool ready=true,has_current_day_=false,fail_day=false,fail_hour=false;
- int histories=0,imports=0;
+ int histories=0,imports=0,tariffs=0;
+ int contract_edits=0,correction_commands=0;
+ const char* contract_timezone_=nullptr;
+ std::string csrf_token_="valid";
+ std::atomic<uint32_t> contract_edit_status_{};
+ static constexpr uint32_t UNKNOWN_WH=UINT32_MAX;
+ static bool parse_import_uint32_(const std::string&,uint32_t*);
+ uint32_t enqueue_contract_edit_(const ContractRequest&){return ++contract_edits;}
+ uint32_t enqueue_history_correction_(const CorrectionRequest&){return ++correction_commands;}
+ void write_contract_plan_(httpd_req_t*){}
+ void write_correction_response_(httpd_req_t*,uint32_t){}
+ void write_correction_list_(httpd_req_t*){}
  void* hour_state_mutex_=nullptr;
  EnergyHistoryValues current_values_{};
  costs::DayCosts current_costs_{};
@@ -287,11 +317,12 @@ class OpenQuattEnergyHistory {
  bool runtime_storage_ready(){return ready;}
  bool parse_import_csrf_token(const std::string& token,uint32_t* generation){*generation=1;return token=="valid";}
  void write_history(httpd_req_t*){++histories;}
+ void write_tariff_forecast(httpd_req_t*){++tariffs;}
  void write_history_export(httpd_req_t*);
  bool write_cost_line_(class ChunkedTextWriter&,uint32_t,uint32_t,const costs::DayCosts&) const;
  std::string import_history_records(const std::string&,uint32_t generation,bool){assert(generation==1);++imports;return "{}";}
 };
-""" + origin + path_match + writer + route + export + r"""
+""" + trim + parser + origin + path_match + writer + route + export + r"""
 bool OpenQuattEnergyHistory::write_export_record_(ChunkedTextWriter* writer,uint32_t,int16_t,const EnergyHistoryValues&,bool* first,const costs::DayCosts*,costs::StoredHour) const {
  const bool ok=writer->printf("%s{\"energy_hp_electric\":123456789}",*first?"":",");
  *first=false;
@@ -329,6 +360,20 @@ int main(){
   if(std::strstr(path,"export"))assert(r.raw.ended&&r.raw.headers.count("Content-Disposition"));
  }
  assert(p.histories==2);
+ AsyncWebServerRequest tariffs("/energy/tariffs?forecast=1");assert(h.canHandle(&tariffs));h.handleRequest(&tariffs);
+ assert(p.tariffs==1);
+ AsyncWebServerRequest tariffs_post("/energy/tariffs",HTTP_POST);assert(!h.canHandle(&tariffs_post));
+ AsyncWebServerRequest corrections("/energy/corrections",HTTP_POST);assert(h.canHandle(&corrections));
+ corrections.args={{"csrf_token","valid"},{"action","confirm"},{"preview","1"}};
+ h.handleRequest(&corrections);assert(corrections.status==404&&p.correction_commands==0);
+ p.contract_timezone_="Europe/Amsterdam";
+ corrections.headers["Origin"]="http://foreign";
+ h.handleRequest(&corrections);assert(corrections.raw.status=="403 Forbidden"&&p.correction_commands==0);
+ corrections.headers["Origin"]="http://lab";
+ h.handleRequest(&corrections);assert(corrections.raw.status=="202 Accepted"&&p.correction_commands==1);
+ AsyncWebServerRequest contracts("/energy/contracts",HTTP_POST);assert(h.canHandle(&contracts));
+ contracts.args={{"csrf_token","valid"},{"carrier","electricity"},{"revision","1"},{"rows","20261129,0,240000"}};
+ h.handleRequest(&contracts);assert(contracts.raw.status=="202 Accepted"&&p.contract_edits==1);
  p.flash_slot_count_=p.next_sequence_=128;
  p.hour_flash_slot_count_=p.next_hour_flash_sequence_=1;
  for(bool day:{true,false}){

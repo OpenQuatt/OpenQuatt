@@ -174,10 +174,11 @@ export const WEB_BUNDLE_BUDGETS = [
     // measured 1,736,902 B raw with Node 24.14.1, including the shared allowance above.
     // Historical dual-rate hourly coverage and the optional estimate (+1 KiB raw).
     // The rebased Tarieven 4 stack and hourly result validation require another 256 raw bytes.
-    raw: 1_734_880,
+    raw: 1_735_120,
     // Expliciete keuze voor de volgende vaste stroomprijs (+452 B gzip na de layoutwijziging).
     // Inkoopvergoeding op de tariefkaart en bron onder de grafiek (+4 B gzip).
-    gzipBaselineCeiling: 513_947,
+    // Tarieven 5 boven Tarieven 4 en dev 6036a843: 1.738.382 B raw, 516.111 B gzip (Node 24.14.1).
+    gzipBaselineCeiling: 516_350,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -245,6 +246,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Periodes zonder prijs boven de grafiek (+618 B raw en +145 B gzip).
   // Kleinere bronvermelding onder de kwartiergrafiek (+87 B raw, +18 B gzip).
   // Kwartiergrafiek met vaste aslabels en prijsopbouw (+674 B raw, +161 B gzip).
-  // The missing-cost list is collapsed below the chart (255,937 B raw).
-  { file: "css/openquatt-app.css", raw: 256_000, gzipBaselineCeiling: 51_505 },
+  // Tarieven 5 boven Tarieven 4 en dev 6036a843: 255.937 B raw, 51.536 B gzip (Node 24.14.1).
+  { file: "css/openquatt-app.css", raw: 256_000, gzipBaselineCeiling: 51_580 },
 ];

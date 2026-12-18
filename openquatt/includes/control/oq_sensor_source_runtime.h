@@ -39,11 +39,17 @@ class Runtime {
       if (!online || !hp.status_2108.fresh(now, 15000U)) return false;
       if (!(static_cast<uint16_t>(hp.status_2108.value) & 0x0800U)) return true;
       result.pumps |= bit;
-      const int pwm = hp.pump_pwm.fresh(now, 45000U) ? static_cast<int>(hp.pump_pwm.value) : 0;
+      const int pwm = hp.pump_pwm.fresh(now, 45000U) && hp.pump_pwm.value >= oq_flow_control::kMinimumIpwm &&
+                              hp.pump_pwm.value <= oq_flow_control::kMaximumIpwm
+                          ? static_cast<int>(hp.pump_pwm.value)
+                          : 0;
       if (result.pumps == bit)
         result.confirmed_pwm = pwm;
-      else if (pwm != result.confirmed_pwm)
+      else if (pwm != result.confirmed_pwm) {
+        result.faster_pwm =
+            pwm && result.confirmed_pwm ? std::min(pwm, result.confirmed_pwm) : std::max(pwm, result.confirmed_pwm);
         result.confirmed_pwm = 0;
+      }
       return true;
     };
     if (!inspect(oq_sources::hp1, id(hp1_is_online), 1U)) return {};
@@ -76,6 +82,26 @@ class Runtime {
     if (!result.newest_ms) result.newest_ms = result.flow.received_ms;
     if (!result.flow.fresh(now, 15000U)) result.flow.valid = false;
     return result;
+  }
+
+  // Check the physical producers of the selected route. A display refresh is not a new sample.
+  float verified_flow_lph(uint64_t now, uint32_t max_age, float mismatch_threshold_lph) const {
+    using Route = oq_input_source::FlowRoute;
+    const auto selected = flow_selection();
+    if (!selected.valid || selected.route == Route::CIC) return NAN;
+    if (selected.route != Route::AGGREGATE)
+      return oq_flow_control::fresh_flow_lph(selected_flow_receipt_(selected.route), now, max_age);
+
+    // Recompute from the same receipts that establish freshness. The template can lag a poll.
+    const float primary = oq_flow_control::fresh_flow_lph(primary_local_flow_receipt_(), now, max_age);
+#if OQ_TOPOLOGY_DUO
+    const float secondary = oq_flow_control::fresh_flow_lph(oq_sources::hp2.flow, now, max_age);
+    if (!isfinite(primary) || !isfinite(secondary)) return NAN;
+    return oq_flow_control::select_local_flow(true, primary, secondary, mismatch_threshold_lph);
+#else
+    (void)mismatch_threshold_lph;
+    return primary;
+#endif
   }
 
   float circulation_flow_lph(uint64_t now_ms, float mismatch_threshold_lph) const {
@@ -245,18 +271,10 @@ class Runtime {
     id(water_supply_temp_selected).update();
   }
 
-  bool heating_enable_valid() const {
-    if (!id(heating_enable_source).has_state()) return false;
+  oq_input_source::BinarySample heating_enable() const {
+    if (!id(heating_enable_source).has_state()) return {};
     return oq_input_source::select_heating_enable(parse_source(id(heating_enable_source).current_option()),
-                                                  heating_enable_sources())
-        .valid;
-  }
-
-  bool heating_enable_value() const {
-    if (!id(heating_enable_source).has_state()) return false;
-    return oq_input_source::select_heating_enable(parse_source(id(heating_enable_source).current_option()),
-                                                  heating_enable_sources())
-        .value;
+                                                  heating_enable_sources());
   }
 
   bool cooling_enable_valid() const {
@@ -297,7 +315,7 @@ class Runtime {
     if (!id(heating_enable_source).has_state()) return "Unknown";
     const std::string option = id(heating_enable_source).current_option();
     if (parse_source(option) == oq_input_source::Source::DISABLED) return "None";
-    return heating_enable_valid() ? option : "None";
+    return heating_enable().valid ? option : "None";
   }
 
   std::string configured_room_source() const {

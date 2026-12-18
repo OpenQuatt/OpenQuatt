@@ -45,15 +45,15 @@ class HydraulicsOutputsRuntimeContractTest(unittest.TestCase):
         self.assertIn("oq_aux_relay::update", AUX_RUNTIME)
 
     def test_pending_handoff_preserves_the_physical_pump_command(self) -> None:
-        pending = FLOW_RUNTIME.index("waiting_for_boot_pump_ = true")
-        resumed = FLOW_RUNTIME.index("resumed_pump_(millis(), 0)", pending)
-        self.assertIn("return;", FLOW_RUNTIME[pending:resumed])
-        self.assertLess(resumed, FLOW_RUNTIME.index("postflow_recovery_.update"))
-        pv = FLOW_RUNTIME.index("flow_lph = boot_pump.flow_lph", resumed)
-        self.assertLess(FLOW_RUNTIME.index("id(flow_rate_selected).state", resumed), pv)
-        self.assertLess(pv, FLOW_RUNTIME.index("oq_flow_control::update_pi"))
-        self.assertIn("if (resumed.pwm) {", FLOW_RUNTIME[resumed:pv])
-        self.assertIn('start_auto_(config, "boot handoff", resumed.pwm)', FLOW_RUNTIME)
+        pending = FLOW_RUNTIME.index("oq_boot_resume_runtime::hold_pump()")
+        resume = FLOW_RUNTIME.index("running_pump_pwm_(ignore, config, flow_lph)", pending)
+        self.assertIn("return;", FLOW_RUNTIME[pending:FLOW_RUNTIME.index("postflow_recovery_.update")])
+        self.assertIn("flow_lph = flow;", FLOW_RUNTIME)
+        self.assertLess(FLOW_RUNTIME.index("id(flow_rate_selected).state"), resume)
+        self.assertLess(resume, FLOW_RUNTIME.index("oq_flow_control::update_pi"))
+        self.assertIn('start_auto_(config, resumed ? "AUTO resume" : "idle->*", resumed)', FLOW_RUNTIME)
+        self.assertIn("verified_flow_lph(", FLOW_RUNTIME)
+        self.assertIn("confirmed_common_pump_pwm(", FLOW_RUNTIME)
 
     def test_hidden_flow_pwm_entities_are_fixed_build_contracts(self) -> None:
         for retired_id in ("oq_flow_frost_pwm", "oq_flow_auto_start_pwm"):

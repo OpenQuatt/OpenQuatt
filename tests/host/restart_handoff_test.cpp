@@ -11,9 +11,7 @@ namespace {
 
 using esphome::openquatt_incident_manager::restart_handoff::BootContext;
 using esphome::openquatt_incident_manager::restart_handoff::configuration_hash;
-using esphome::openquatt_incident_manager::restart_handoff::consume_record;
 using esphome::openquatt_incident_manager::restart_handoff::finalize_record;
-using esphome::openquatt_incident_manager::restart_handoff::may_grant_after_durable_consume;
 using esphome::openquatt_incident_manager::restart_handoff::may_restore_credit;
 using esphome::openquatt_incident_manager::restart_handoff::persist_record;
 using esphome::openquatt_incident_manager::restart_handoff::Record;
@@ -42,6 +40,7 @@ struct FakeStorage {
   StorageReadResult read(Record* target) const {
     if (exposed_resume != nullptr) {
       assert(exposed_resume->hp_mask == 0U);
+      assert(!exposed_resume->credit_ms[0] && !exposed_resume->credit_ms[1]);
       assert(!handoff::valid_power_house_resume(exposed_resume->power_house));
     }
     if (load_error || target == nullptr) return StorageReadResult::ERROR;
@@ -72,6 +71,18 @@ struct FakeStorage {
     return this->read(&verified) == StorageReadResult::PRESENT && std::memcmp(&next, &verified, sizeof(next)) == 0;
   }
 };
+
+// Exercise the single output, including clearing any stale credit before storage is touched.
+bool consume_record(FakeStorage& storage, const BootContext& context, uint32_t* hp1, uint32_t* hp2,
+                    ResumeState* resume = nullptr) {
+  ResumeState local{};
+  auto& state = resume ? *resume : local;
+  state.credit_ms[0] = state.credit_ms[1] = UINT32_MAX;
+  const bool consumed = handoff::consume_record(storage, context, state);
+  *hp1 = state.credit_ms[0];
+  *hp2 = state.credit_ms[1];
+  return consumed;
+}
 
 Record make_record() {
   Record record{};
@@ -141,7 +152,7 @@ void test_corrupt_or_partial_arm_never_restores_credit() {
   const Record valid = make_record();
   Record partially_consumed{};
   assert(!valid_record(partially_consumed));
-  assert(!may_grant_after_durable_consume(true, partially_consumed, matching_context(valid)));
+  assert(!may_restore_credit(partially_consumed, matching_context(valid)));
 }
 
 void test_replay_and_non_restart_paths_are_rejected() {
@@ -164,8 +175,15 @@ void test_consume_failure_never_grants_in_memory_credit() {
   const Record record = make_record();
   const BootContext context = matching_context(record);
   assert(may_restore_credit(record, context));
-  assert(!may_grant_after_durable_consume(false, record, context));
-  assert(may_grant_after_durable_consume(true, record, context));
+  FakeStorage storage{};
+  storage.record = record;
+  storage.present = true;
+  storage.erase_commit_ok = false;
+  uint32_t hp1 = 1, hp2 = 1;
+  assert(!consume_record(storage, context, &hp1, &hp2) && !hp1 && !hp2);
+  storage.erase_commit_ok = true;
+  assert(consume_record(storage, context, &hp1, &hp2));
+  assert(hp1 == record.hp1_credit_ms && hp2 == record.hp2_credit_ms);
 }
 
 void test_storage_consume_clears_before_credit_and_cannot_replay() {
@@ -350,7 +368,7 @@ void test_journal_resume_is_per_hp_durable_and_one_shot() {
       FakeStorage storage{};
       const Record record = make_resume_record(mask, state);
       const auto context = matching_context(record);
-      assert(valid_record(record) && handoff::may_restore_running(record, context));
+      assert(valid_record(record) && may_restore_credit(record, context));
       assert(persist_record(storage, record));
       uint32_t hp1 = 99U, hp2 = 99U;
       auto resume = poisoned_resume();
@@ -407,7 +425,7 @@ void test_resume_requires_exact_current_boot_context() {
     storage.record = record;
     uint32_t hp1 = 99U, hp2 = 99U;
     auto resume = poisoned_resume();
-    assert(!handoff::may_restore_running(record, context));
+    assert(!may_restore_credit(record, context));
     assert(consume_record(storage, context, &hp1, &hp2, &resume));
     assert(!storage.present && storage.erase_calls == 1U && hp1 == 0U && hp2 == 0U);
     assert_no_resume(resume);
@@ -423,7 +441,7 @@ void test_only_completed_ota_can_resume_pending_first_boot() {
     context.image_confirmed = context.image_valid = false;
     context.image_pending_verify = true;  // Also covers NEW as decoded by capture_boot_context.
     const bool ota = state == handoff::kRecordCompletedOta;
-    assert(handoff::may_restore_running(record, context) == ota);
+    assert(may_restore_credit(record, context));  // Only OTA may also restore a running unit below.
     FakeStorage storage{};
     storage.present = true;
     storage.record = record;
@@ -438,7 +456,7 @@ void test_only_completed_ota_can_resume_pending_first_boot() {
 
     context.image_pending_verify = false;
     context.image_valid = true;  // UNDEFINED/NOT_FOUND is accepted only for same-image planned restarts.
-    assert(handoff::may_restore_running(record, context) == !ota);
+    assert(may_restore_credit(record, context));  // Check the separate running mask after consumption.
     storage.present = true;
     storage.record = record;
     assert(consume_record(storage, context, &hp1, &hp2, &resume));

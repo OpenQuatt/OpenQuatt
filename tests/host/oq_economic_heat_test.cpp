@@ -94,6 +94,44 @@ int main() {
   assert(!interrupted_change.select(2 * confirmation - 1U, dear_power, gas_price, 3.0f));
   assert(interrupted_change.select(2 * confirmation, dear_power, gas_price, 3.0f));
 
+  SourceChoice during_defrost;
+  assert(!during_defrost.select(0, cheap_power, gas_price, 3.0f));
+  assert(!during_defrost.select(changed, dear_power, gas_price, 3.0f));
+  assert(!during_defrost.select(changed + confirmation - 1U, dear_power, gas_price, 3.0f, true));
+  assert(!during_defrost.select(changed + confirmation, dear_power, gas_price, 3.0f, true));
+  assert(during_defrost.select(changed + confirmation + 1U, dear_power, gas_price, 3.0f));
+
+  SourceChoice advantage_ends_during_defrost;
+  assert(!advantage_ends_during_defrost.select(0, cheap_power, gas_price, 3.0f));
+  assert(!advantage_ends_during_defrost.select(changed, dear_power, gas_price, 3.0f, true));
+  assert(!advantage_ends_during_defrost.select(changed + confirmation, dear_power, gas_price, 3.0f, true));
+  assert(!advantage_ends_during_defrost.select(changed + confirmation + 1U, cheap_power, gas_price, 3.0f, true));
+  assert(!advantage_ends_during_defrost.select(changed + confirmation + 2U, dear_power, gas_price, 3.0f));
+
+  SourceChoice gas_during_hot_water;
+  assert(gas_during_hot_water.select(0, dear_power, gas_price, 3.0f));
+  // With gas already selected the supervisor leaves the source in place.
+  // The separate boiler interlock stops central heating during hot water.
+  assert(gas_during_hot_water.select(1000U, dear_power, gas_price, 3.0f));
+  assert(gas_during_hot_water.select(2000U, dear_power, gas_price, 3.0f));
+  assert(!gas_during_hot_water.select(3000U, costs::NO_PRICE, gas_price, 3.0f));
+
+  constexpr auto grace = SourceChoice::MEASUREMENT_GRACE_MS;
+  SourceChoice measurement_gap;
+  assert(measurement_gap.select(0, dear_power, gas_price, 3.0f));
+  assert(!measurement_gap.wait_for_measurement(1U, false));  // No handover on a stale sample.
+  assert(measurement_gap.select(2U, dear_power, gas_price, 3.0f));
+  assert(measurement_gap.wait_for_measurement(3U, true));
+  assert(measurement_gap.wait_for_measurement(3U + grace - 1U, false));
+  assert(!measurement_gap.wait_for_measurement(3U + grace, true));
+  assert(!measurement_gap.wait_for_measurement(3U + grace + 1U, true));  // Cannot extend an expired grace.
+  assert(measurement_gap.select(3U + grace + 2U, dear_power, gas_price, 3.0f));
+  assert(measurement_gap.wait_for_measurement(3U + grace + 3U, true));
+  assert(measurement_gap.select(3U + grace + 4U, dear_power, gas_price, 3.0f));
+  assert(measurement_gap.wait_for_measurement(3U + grace + 5U, true));
+  assert(!measurement_gap.block());  // An explicit fault or missing price ends the hold immediately.
+  assert(!measurement_gap.wait_for_measurement(3U + grace + 6U, true));
+
   SourceChoice wrapped;
   assert(!wrapped.select(UINT32_MAX - 100U, cheap_power, gas_price, 3.0f));
   constexpr uint32_t before_wrap = UINT32_MAX - 50U;

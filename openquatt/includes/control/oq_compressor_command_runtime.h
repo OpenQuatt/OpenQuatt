@@ -15,31 +15,28 @@ inline float minimum_defrost_flow_lph = NAN;
 #define OQ_COMMAND_SECONDARY_ID(suffix) id(hp1_##suffix)
 #endif
 
+// A stop can outlive its original cause or precede the next incident snapshot.
+template <typename Output, typename Cycle>
+inline bool safety_stop_required(unsigned hp, const Output& incident, const Cycle& cycle) {
+  return oq_boot_resume_runtime::stop_required(hp, incident) || id(oq_water_temp_hard_trip_active) ||
+         id(oq_lowflow_fault_active) || incident.must_stop || incident.run_state == oq_incidents::RunState::STOPPING ||
+         incident.run_state == oq_incidents::RunState::STOP_UNCONFIRMED || cycle.telemetry_fault(millis());
+}
+
 // Select transforms may replace a rejected safety command with zero after the
 // SDK cleared its pending write. Boot/OTA ownership still blocks every write.
 inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = false, bool* safety_stop = nullptr) {
   if (safety_stop != nullptr) *safety_stop = false;
   const unsigned hp = hp1 ? 1U : 2U;
-  if (!oq_hp_operation::initialized() || oq_boot_resume_runtime::ota_hold(hp1)) return false;
-  oq_boot_resume_runtime::update(hp1);
-  if (id(oq_incident_manager).boot_resume_pending(hp, millis())) return false;
-  if (address == 2010 || address == 2015) {
-#if OQ_TOPOLOGY_DUO
-    // A stopped peer can own the shared circulation during running acquisition.
-    oq_boot_resume_runtime::update(!hp1);
-    if (id(oq_incident_manager).boot_resume_pending(hp1 ? 2U : 1U, millis())) return false;
-#endif
-    if (oq_boot_resume_runtime::ota_hold(!hp1)) return false;
-    return true;
-  }
+  if (!oq_hp_operation::initialized()) return false;
+  if (address == 2010 || address == 2015)
+    return !oq_boot_resume_runtime::hold_pump(address == 2010 ? value == 0 : value == 1000);
+  if (oq_boot_resume_runtime::hold(hp1)) return false;
   if (address == 2006) return true;
-  if (value != 0 && !oq_hp_operation::allows(hp)) return false;
+  if (value != 0 && (!oq_hp_operation::allows(hp) || id(oq_incident_manager).startup_inhibited(hp))) return false;
   const auto incident = id(oq_incident_manager).get_outputs(hp);
-  const bool hard_stop = id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) || incident.must_stop ||
-                         incident.run_state == oq_incidents::RunState::STOPPING ||
-                         incident.run_state == oq_incidents::RunState::STOP_UNCONFIRMED;
   auto& service = hp1 ? id(hp1_odu_defrost) : OQ_COMMAND_SECONDARY_ID(odu_defrost);
-  const bool fault = hard_stop || service.cycle.telemetry_fault(millis());
+  const bool fault = safety_stop_required(hp, incident, service.cycle);
   if (safety_stop != nullptr) *safety_stop = fault && !queued;
   if (queued && address == 3999 && value == 4) {
     const bool online = hp1 ? id(hp1_is_online) : OQ_COMMAND_SECONDARY_ID(is_online);
@@ -122,6 +119,10 @@ inline bool queued_command(bool hp1, const uint8_t* pdu, size_t size) {
   if (!allowed)
     (hp1 ? id(hp1_compressor_command_revalidation_required)
          : OQ_COMMAND_SECONDARY_ID(compressor_command_revalidation_required)) = true;
+  if (allowed && size >= 5 && (pdu[0] == 3 || pdu[0] == 6 || pdu[0] == 16)) {
+    if (auto* boot = id(oq_incident_manager).boot_resume(hp1 ? 1 : 2))
+      boot->poll(oq_command_guard::word(pdu + 1), pdu[0] == 6 ? 1 : oq_command_guard::word(pdu + 3), pdu[0] != 3);
+  }
   return allowed;
 }
 inline bool queued_address(uint8_t address, const uint8_t* pdu, size_t size) {

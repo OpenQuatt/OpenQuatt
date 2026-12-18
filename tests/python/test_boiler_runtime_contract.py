@@ -55,13 +55,13 @@ class BoilerRuntimeContractTest(unittest.TestCase):
         curve = (ROOT / "openquatt/includes/control/oq_heating_curve_runtime.h").read_text()
         ph = (ROOT / "openquatt/includes/control/oq_power_house_runtime.h").read_text()
         no_demand = source.index("if (!heat_request)")
-        self.assertIn("request = false;", source[:source.index("economic_choice_.reset()")])
+        self.assertIn("request = Request::NONE;", source[:source.index("economic_choice_.reset()")])
         self.assertNotIn("!heat_request", source[:no_demand])
         for guard in ("!id(heating_enable_valid).state", "(strategy == 2 && !id(oq_strategy_output_valid))",
                       "id(oq_strategy_output_source_code) != strategy", "id(oq_strategy_output_updated_ms)",
                       "boiler_status_allows_takeover", "economic_choice_.block()"):
             self.assertIn(guard, source[:no_demand])
-        end_gate = source[no_demand:source.index("const auto rates", no_demand)]
+        end_gate = source[no_demand:source.index("if (!rates_available)", no_demand)]
         self.assertIn("strategy == 2 ? oq_heating_curve_runtime::runtime().demand_end_confirmed()", end_gate)
         self.assertIn(": oq_power_house_runtime::runtime().demand_end_confirmed()", end_gate)
         self.assertIn("economic_choice_.no_demand(confirmed);", end_gate)
@@ -88,6 +88,22 @@ class BoilerRuntimeContractTest(unittest.TestCase):
             self.assertIn(condition, end)
         for lifecycle in ("void reset()", "void publish_startup_wait_("):
             self.assertIn("demand_end_confirmed_ = false", ph.split(lifecycle, 1)[1].split(";", 1)[0])
+
+    def test_economic_hold_keeps_only_selection_and_defrost_defers_handover(self) -> None:
+        source = SUPERVISORY_RUNTIME.split("void update_economic_request_(", 1)[1]
+        hold = source.index("if (heat_request && rates_available && !defrosting)")
+        for hard_gate in ("!id(oq_otb_link_available_state)", "id(oq_lowflow_fault_active)",
+                          "id(oq_system_water_temp_hard_trip_active)", "boiler_fault_free(opentherm)"):
+            self.assertIn(hard_gate, source[:hold])
+        self.assertIn("if (economic_choice_.wait_for_measurement(now_ms, gas_active)) request = Request::HOLD;", source)
+        self.assertIn("economic_request != EconomicRequest::NONE", BOILER_ONLY_RUNTIME)
+        self.assertIn("!economic_selected() || economic_request == EconomicRequest::HEAT", BOILER_ONLY_RUNTIME)
+        self.assertIn("oq_boiler_only_runtime::output_requested()", CONTROL_RUNTIME)
+        self.assertIn("boiler_only_command && oq_boiler_only_runtime::domestic_hot_water_active(opentherm_selected)",
+                      CONTROL_RUNTIME)
+        self.assertIn("defrosting || (!gas_active && oq_boiler_only_runtime::domestic_hot_water_active(opentherm))",
+                      source)
+        self.assertIn("rates.gas, reference_cop, defer_gas)", source)
 
     def test_selected_power_house_uses_fresh_raw_boiler_inlet(self) -> None:
         self.assertIn("id(oq_boiler_only_active) && id(oq_strategy_active_code) == 3", DISPATCH_YAML)

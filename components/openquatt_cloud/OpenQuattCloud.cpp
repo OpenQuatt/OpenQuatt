@@ -13,9 +13,9 @@
 #include "esp_timer.h"
 #include "mbedtls/platform_util.h"
 #include "nvs.h"
-
-#ifdef USE_OPENQUATT_WEATHER
 #include "esphome/components/openquatt_weather/WeatherHttpsSlot.h"
+#ifdef USE_OPENQUATT_CLOUD_LEARNING
+#include "esphome/components/openquatt_house_learning_status/OpenQuattHouseLearningStatus.h"
 #endif
 
 namespace esphome::openquatt_cloud {
@@ -37,6 +37,10 @@ static constexpr uint32_t CONNECTED_STALE_MS = 150000;
 static constexpr uint32_t INCIDENT_SAMPLE_MS = 1000;
 // A changed incident goes out this soon instead of after the normal check-in interval.
 static constexpr uint32_t INCIDENT_CHECK_IN_MS = 3000;
+// The learning provider is read at most this often.
+static constexpr uint32_t LEARNING_POLL_MS = 5000;
+// A reply asking for the next check-in this soon means someone watches the house.
+static constexpr uint16_t WATCHED_CHECK_IN_S = 5;
 
 namespace {
 class Locked {
@@ -126,6 +130,10 @@ void OpenQuattCloud::dump_config() {
   ESP_LOGCONFIG(TAG, "  Host: %s", host_);
   ESP_LOGCONFIG(TAG, "  State: %s", state_name(state_));
   if (is_failed()) ESP_LOGCONFIG(TAG, "  Unavailable: strict PSRAM allocation failed");
+  ESP_LOGCONFIG(TAG, "  Learning uploads: %s",
+                learning_source_ == nullptr || !learning_provider_ ? "not linked"
+                : learning_alloc_failed_                           ? "unavailable (no PSRAM buffer)"
+                                                                   : "linked (PSRAM buffer while registered)");
 }
 
 // ---------------------------------------------------------------------------
@@ -294,8 +302,85 @@ bool OpenQuattCloud::build_history_(bool week, int64_t now) {
   return true;
 }
 
+// Reads the learning provider at most every LEARNING_POLL_MS and decides whether the cloud's copy is out of date.
+bool OpenQuattCloud::learning_due_() {
+  if (learning_source_ == nullptr || !learning_provider_ || learning_alloc_failed_) return false;
+  // The buffer exists only while the controller has a registration, so a controller with the cloud off
+  // keeps its PSRAM. Without it the cloud works as before, without learning uploads.
+  if (learning_body_.data() == nullptr && !learning_body_.allocate_external(policy::kLearningBodyMax)) {
+    learning_alloc_failed_ = true;
+    ESP_LOGE(TAG, "Strict PSRAM allocation for learning uploads failed; they stay off until registered again");
+    return false;
+  }
+  const uint32_t now = millis();
+  if (!learning_polled_ || now - learning_polled_ms_ >= LEARNING_POLL_MS) {
+    learning_polled_ = true;
+    learning_polled_ms_ = now;
+    policy::LearningSnapshot snapshot;
+    if (!learning_provider_(snapshot)) return false;
+    learning_snapshot_ = snapshot;
+  }
+  return policy::learning_upload_due(learning_, learning_snapshot_.enabled, learning_snapshot_.fingerprint, watched_,
+                                     now);
+}
+
+// The body of a learning upload: the envelope, the status without its comparison and the export without its
+// diagnostics, copied straight into the PSRAM buffer. With learning off, only that it is off.
+bool OpenQuattCloud::build_learning_() {
+  const auto& snapshot = learning_snapshot_;
+  policy::Buffer body(learning_body_.data(), learning_body_.size());
+  learning_pending_enabled_ = snapshot.enabled;
+  learning_pending_fingerprint_ = snapshot.fingerprint;
+  if (!snapshot.enabled) {
+    body.append(R"({"v":1,"enabled":false})");
+    learning_length_ = body.length();
+    return body.ok();
+  }
+#ifdef USE_OPENQUATT_CLOUD_LEARNING
+  policy::append_learning_prefix(body, snapshot);
+  size_t length = 0;
+  if (!body.ok() || !learning_source_->copy_status_document(body.end(), body.space(), &length)) return false;
+  body.commit(length);
+  body.append(R"(,"export":)");
+  if (!body.ok() || !learning_source_->copy_export_document(body.end(), body.space(), &length)) return false;
+  body.commit(policy::cut_between(body.end(), length, snapshot.export_cut_from, snapshot.export_cut_to));
+  body.append_char('}');
+  learning_length_ = body.length();
+  return body.ok();
+#else
+  return false;
+#endif
+}
+
+// Remembers what the cloud has, or backs off. A rejected upload counts as sent, so the same content is not
+// sent again until it changes or the refresh is due.
+void OpenQuattCloud::handle_learning_result_() {
+  auto& state = storage_[0];
+  const uint32_t now = millis();
+  const bool rejected = !state.result_ok && state.http_status >= 400 && state.http_status < 500 &&
+                        state.http_status != 401 && state.http_status != 429;
+  if (state.result_ok || rejected) {
+    if (rejected) ESP_LOGW(TAG, "Learning upload rejected (HTTP %d)", state.http_status);
+    learning_.sent = true;
+    learning_.sent_enabled = learning_pending_enabled_;
+    learning_.sent_fingerprint = learning_pending_fingerprint_;
+    learning_.sent_ms = now;
+    learning_.wait_ms = 0;
+    learning_failures_ = 0;
+    return;
+  }
+  learning_.wait_from_ms = now;
+  if (std::strcmp(state.error, "https_busy") == 0) {
+    learning_.wait_ms = BUSY_RETRY_MS;
+    return;
+  }
+  if (learning_failures_ < 16) ++learning_failures_;
+  learning_.wait_ms = policy::learning_retry_ms(learning_failures_, random_uint32());
+}
+
 // Compares the current incidents once a second while the controller has a registration. The first
-// sample only sets the baseline: the list in every check-in reports what is current.
+// sample only sets the baseline: the list in every check-in reports what is current. While that list
+// is incomplete and stays home, the first sample goes as changes instead, so nothing waits for it.
 void OpenQuattCloud::sample_incidents_() {
   if (!incidents_provider_ || !record_loaded_) return;
   const uint32_t now = millis();
@@ -304,7 +389,7 @@ void OpenQuattCloud::sample_incidents_() {
   auto& state = storage_[0];
   policy::clear_incidents(state.incidents_next);
   if (!incidents_provider_(state.incidents_next)) return;
-  if (incidents_known_) {
+  if (incidents_known_ || !state.incidents_next.complete) {
     const int64_t ts = clock_valid_() ? static_cast<int64_t>(clock_->now().timestamp) : 0;
     const size_t queued =
         policy::queue_incident_changes(state.incidents, state.incidents_next, ts, state.incident_queue);
@@ -374,27 +459,13 @@ void OpenQuattCloud::on_shutdown() {
 void OpenQuattCloud::wake_worker_() { openquatt_common::https_worker.wake(); }
 
 bool OpenQuattCloud::acquire_https_slot_() {
-#ifdef USE_OPENQUATT_WEATHER
   // Yields to a waiting OTA manifest check, like the weather client.
   return openquatt_weather::https_slot.try_acquire_weather();
-#else
-  return true;
-#endif
 }
 
-void OpenQuattCloud::release_https_slot_() {
-#ifdef USE_OPENQUATT_WEATHER
-  openquatt_weather::https_slot.release();
-#endif
-}
+void OpenQuattCloud::release_https_slot_() { openquatt_weather::https_slot.release(); }
 
-bool OpenQuattCloud::slot_wanted_() {
-#ifdef USE_OPENQUATT_WEATHER
-  return openquatt_weather::https_slot.wanted();
-#else
-  return false;
-#endif
-}
+bool OpenQuattCloud::slot_wanted_() { return openquatt_weather::https_slot.wanted(); }
 
 void OpenQuattCloud::release_slot_() {
   if (slot_owned_.exchange(false, std::memory_order_acq_rel)) release_https_slot_();
@@ -434,6 +505,8 @@ void OpenQuattCloud::dispatch_() {
     job = Job::PAIR_CODE;
   } else if (record_loaded_ && state_ == State::REGISTERED && check_in_due_()) {
     job = Job::CHECK_IN;
+  } else if (record_loaded_ && state_ == State::REGISTERED && connected_ && learning_due_()) {
+    job = Job::LEARNING;
   } else {
     if (pair_requested && !record_loaded_ && state_ != State::REGISTERING) {
       Locked locked(lock_);
@@ -466,7 +539,8 @@ void OpenQuattCloud::dispatch_() {
     ~GateRelease() { gate.store(false, std::memory_order_release); }
   } gate_release{slot_gate_};
   // An open check-in session already holds the slot; the worker closes it for one-shot jobs.
-  if (!slot_owned_.load(std::memory_order_acquire)) {
+  const bool slot_taken_here = !slot_owned_.load(std::memory_order_acquire);
+  if (slot_taken_here) {
     if (!acquire_https_slot_()) return;  // Retry on a later loop.
     slot_owned_.store(true, std::memory_order_release);
   }
@@ -478,6 +552,15 @@ void OpenQuattCloud::dispatch_() {
     state.job_record = state.active;
   }
   if (job == Job::CHECK_IN) build_check_in_();
+  if (job == Job::LEARNING && !build_learning_()) {
+    // Nothing published yet, or it did not fit: try again after the minimum gap. A slot that the open
+    // session holds stays with it, or another client could open a second connection beside it.
+    if (slot_taken_here) release_slot_();
+    mbedtls_platform_zeroize(&state.job_record, sizeof(state.job_record));
+    learning_.wait_from_ms = millis();
+    learning_.wait_ms = policy::kLearningMinGapMs;
+    return;
+  }
   if (!start_job_(job)) {
     release_slot_();
     mbedtls_platform_zeroize(&state.job_record, sizeof(state.job_record));
@@ -485,6 +568,9 @@ void OpenQuattCloud::dispatch_() {
       schedule_check_in_(RETRY_MAX_MS);
       Locked locked(lock_);
       published_.error = "worker_unavailable";
+    } else if (job == Job::LEARNING) {
+      learning_.wait_from_ms = millis();
+      learning_.wait_ms = policy::kLearningRetryMaxMs;
     } else if (job == Job::PAIR_CODE) {
       Locked locked(lock_);
       inbox_.pair_requested = false;
@@ -570,6 +656,10 @@ void OpenQuattCloud::handle_result_() {
         set_state_(State::REGISTERED, "none");
         check_in_failures_ = 0;
         request_count_ = 0;
+        // A new registration starts empty in the cloud.
+        learning_ = {};
+        learning_failures_ = 0;
+        learning_alloc_failed_ = false;
         schedule_check_in_(REGISTERED_CHECK_IN_MS);
         Locked locked(lock_);
         if (state.job_code[0] != '\0') {
@@ -612,6 +702,12 @@ void OpenQuattCloud::handle_result_() {
         record_loaded_ = false;
         check_in_scheduled_ = false;
         request_count_ = 0;
+        learning_ = {};
+        learning_failures_ = 0;
+        learning_alloc_failed_ = false;
+        // No job runs now, so the worker no longer reads it.
+        learning_body_.release();
+        learning_length_ = 0;
         reset_incidents_();
         set_connected_(false);
         // Removed here even when the cloud could not be reached; the app can still unpair it.
@@ -623,6 +719,10 @@ void OpenQuattCloud::handle_result_() {
 
     case Job::CHECK_IN:
       handle_check_in_result_();
+      break;
+
+    case Job::LEARNING:
+      handle_learning_result_();
       break;
   }
   mbedtls_platform_zeroize(&state.job_record, sizeof(state.job_record));
@@ -658,6 +758,7 @@ void OpenQuattCloud::handle_check_in_result_() {
   }
   check_in_failures_ = 0;
   last_check_in_ok_ms_ = millis();
+  watched_ = state.reply.next_check_in_s <= WATCHED_CHECK_IN_S;
   if (state.secret_rotated) {
     state.active = state.job_record;
     ESP_LOGI(TAG, "Stored the new cloud secret");

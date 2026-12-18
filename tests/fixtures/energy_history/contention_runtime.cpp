@@ -55,6 +55,10 @@ uint32_t millis() { return monotonic_ms; }
 uint32_t flash_us{};
 uint32_t micros() { return flash_us; }
 
+namespace network {
+bool is_connected() { return false; }
+}  // namespace network
+
 struct Mutex {
   bool held_by_http{false};
   bool acquired{false};
@@ -344,6 +348,11 @@ class esphome::openquatt_energy_history::OpenQuattEnergyHistory {
       return (period.ends_at != 0 || gas_period.ends_at != 0 || dynamic_enabled_without_forecast) &&
              (electricity_enabled || gas_enabled);
     }
+    bool busy() const { return false; }
+    bool has_requests() const { return active(); }
+    void prepare_carrier(size_t, int32_t) {}
+    template <typename Settle>
+    void poll(const char*, uint32_t, uint32_t, bool, Settle) {}
     bool config_changed(bool electricity, bool gas, int32_t new_electricity_fee, int32_t new_gas_fee) const {
       return electricity != electricity_enabled || gas != gas_enabled || new_electricity_fee != electricity_fee ||
              new_gas_fee != gas_fee;
@@ -405,7 +414,7 @@ class esphome::openquatt_energy_history::OpenQuattEnergyHistory {
     uint64_t last_contract_tick{};
     Forecast dynamic_tariffs;
     CostCheckpoint cost_checkpoint{};
-    uint32_t day_close_failed_ms{}, day_close_retry_date{}, cost_checkpoint_ms{};
+    uint32_t day_close_failed_ms{}, day_close_retry_date{}, cost_checkpoint_ms{}, last_tariff_poll_ms{};
     uint8_t day_close_failures{};
     PendingSample last_cost_sample{};
     uint8_t stored_cost_day_bitmap[DATE_BITMAP_BYTES]{};

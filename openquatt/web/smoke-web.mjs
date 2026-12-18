@@ -523,6 +523,9 @@ async function checkPagesDemoContracts() {
   ]) {
     assertContains(devScript, `"${relativePath}"`, `Pages demo asset ${relativePath}`);
   }
+  const devHtml = await readFile(path.join(webDir, "dev.html"), "utf8");
+  assertContains(devHtml, "window.__OQ_DEV_LOAD_DELAY_MS = 1000;", "Pages demo flag anchor");
+  assertContains(devScript, "window.__OQ_PUBLIC_DEMO__ = true;", "Pages demo flag");
   assertContains(pagesWorkflow, "run: npm ci", "Pages web build dependency install");
 }
 

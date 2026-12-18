@@ -80,6 +80,11 @@ class OpenQuattHouseLearningStatus : public Component {
   void end_request() const;
   bool snapshot_status(size_t* length) const;
   bool snapshot_export(size_t* length) const;
+  // For other components (the cloud): copy the published status without its heat-demand comparison,
+  // or the published export, into `destination` as one JSON document plus NUL. False when nothing is
+  // published or it does not fit. Any task; holds the cache lock only for the copy.
+  bool copy_status_document(char* destination, size_t capacity, size_t* length) const;
+  bool copy_export_document(char* destination, size_t capacity, size_t* length) const;
   void write_snapshot(httpd_req_t* req, size_t length) const;
 
  protected:

@@ -262,8 +262,8 @@ class Runtime {
     const uint32_t minimum_off_ms = oq_supervisory_state::seconds_to_ms(tick.hp_min_off_s);
     const auto hp1_incidents = id(oq_incident_manager).get_outputs(1);
     const uint64_t telemetry_now_ms = oq_sources::monotonic_ms();
-    const auto hp1_postflow =
-        hp1_postflow_guard_.update(hp1_incidents, oq_sources::hp1.compressor_frequency, telemetry_now_ms);
+    const auto hp1_postflow = hp1_postflow_guard_.update(hp1_incidents, oq_sources::hp1.compressor_frequency,
+                                                         telemetry_now_ms, &oq_sources::hp1.working_mode);
     const bool hp1_circulation_evidence = !hp1_postflow.link_loss_hold_expired;
     this->compressor_postflow_active_ = hp1_postflow.required;
     bool circulation_hp_active = hp1_circulation_evidence && hp1_circulation_active;
@@ -273,8 +273,8 @@ class Runtime {
         hp1_incidents, hp1_lvl, id(oq_incident_manager).minimum_off_remaining_ms(1, now_ms));
 #if OQ_TOPOLOGY_DUO
     const auto hp2_incidents = id(oq_incident_manager).get_outputs(2);
-    const auto hp2_postflow =
-        hp2_postflow_guard_.update(hp2_incidents, oq_sources::hp2.compressor_frequency, telemetry_now_ms);
+    const auto hp2_postflow = hp2_postflow_guard_.update(hp2_incidents, oq_sources::hp2.compressor_frequency,
+                                                         telemetry_now_ms, &oq_sources::hp2.working_mode);
     const bool hp2_circulation_evidence = !hp2_postflow.link_loss_hold_expired;
     this->compressor_postflow_active_ = this->compressor_postflow_active_ || hp2_postflow.required;
     circulation_hp_active = circulation_hp_active || (hp2_circulation_evidence && hp2_circulation_active);
@@ -981,10 +981,9 @@ class Runtime {
                                        receipts.working_mode.value == 2.0f &&
                                        receipts.compressor_frequency.fresh(receipt_now, 30000) &&
                                        receipts.compressor_frequency.value > 0.0f;
-                  return !id(oq_incident_manager).boot_protection_hold(hp, now_ms) &&
-                         oq_supervisory_state::defer_power_house_low_load_stop(
-                             low_load, p_req_w, frequency.frequency_allowed(hp == 1, 2, 1), running,
-                             oq_request::min_runtime_window_active(now_ms, started_ms, minimum_runtime_ms));
+                  return oq_supervisory_state::defer_power_house_low_load_stop(
+                      low_load, p_req_w, frequency.frequency_allowed(hp == 1, 2, 1), running,
+                      oq_request::min_runtime_window_active(now_ms, started_ms, minimum_runtime_ms));
                 };
                 const bool hp1_defrost_active =
                     id(hp1_defrost).state || id(hp1_4_way_valve).state || hp1_defrost_hold || hp1_defrost_observed;
@@ -1543,8 +1542,9 @@ class Runtime {
                                 const Incident& hp2
 #endif
   ) {
+    using Request = oq_boiler_only_runtime::EconomicRequest;
     auto& request = oq_boiler_only_runtime::economic_request;
-    request = false;
+    request = Request::NONE;
     if (!oq_boiler_only_runtime::economic_selected() || !id(oq_enabled).state ||
         !id(oq_aux_heat_source_present).state || (strategy != 2 && strategy != 3) || other_mode ||
         (id(heating_enable_valid).state && !id(heating_enable_selected).state) || id(oq_commissioning_active) ||
@@ -1556,16 +1556,29 @@ class Runtime {
     if (!id(oq_boiler_connection).has_state() || !id(heating_enable_valid).state ||
         id(oq_runtime_polling_paused).state || id(oq_boiler_runtime_pause_state) ||
         id(oq_boiler_connection_mismatch_state) || (opentherm && !id(oq_otb_link_available_state)) ||
-        oq_boiler_only_runtime::domestic_hot_water_active(opentherm) || id(oq_lowflow_fault_active) ||
-        id(oq_water_temp_boiler_inhibit_active) || id(oq_system_water_temp_hard_trip_active) ||
-        oq_supervisory_safety_runtime::heat_pump_defrost_reported() ||
+        id(oq_lowflow_fault_active) || id(oq_water_temp_boiler_inhibit_active) ||
+        id(oq_system_water_temp_hard_trip_active) ||
         oq_heating_support::request_current(id(oq_heating_external_support_request),
                                             id(oq_heating_external_support_updated_ms), now_ms) ||
-        (strategy == 2 && !id(oq_strategy_output_valid)) || id(oq_strategy_output_source_code) != strategy ||
+        !oq_boiler_only_runtime::boiler_fault_free(opentherm)) {
+      economic_choice_.block();
+      return;
+    }
+
+    const auto rates = id(oq_energy_history_endpoint).current_heating_rates();
+    const bool rates_available =
+        rates.electricity != oq_economic_heat::costs::NO_PRICE && rates.gas != oq_economic_heat::costs::NO_PRICE;
+    const bool defrosting = oq_supervisory_safety_runtime::heat_pump_defrost_reported();
+    const bool gas_active = id(oq_boiler_only_active);
+    if ((strategy == 2 && !id(oq_strategy_output_valid)) || id(oq_strategy_output_source_code) != strategy ||
         now_ms - id(oq_strategy_output_updated_ms) > (loop_s + 30U) * 1000U ||
         id(oq_outside_temp_selected_hold_active) || !oq_boiler_only_runtime::supply_measurement_live(opentherm) ||
         !oq_boiler_only_runtime::boiler_status_allows_takeover(opentherm, now_ms, otb_timeout_ms)) {
-      economic_choice_.block();
+      if (heat_request && rates_available && !defrosting) {
+        if (economic_choice_.wait_for_measurement(now_ms, gas_active)) request = Request::HOLD;
+      } else {
+        economic_choice_.block();
+      }
       return;
     }
 
@@ -1577,8 +1590,7 @@ class Runtime {
       return;
     }
 
-    const auto rates = id(oq_energy_history_endpoint).current_heating_rates();
-    if (rates.electricity == oq_economic_heat::costs::NO_PRICE || rates.gas == oq_economic_heat::costs::NO_PRICE) {
+    if (!rates_available) {
       economic_choice_.block();
       return;
     }
@@ -1629,7 +1641,11 @@ class Runtime {
         reference_cop = std::max(reference_cop, (a.thermal_w + b.thermal_w) / (a.electrical_w + b.electrical_w));
     }
 #endif
-    request = economic_choice_.select(now_ms, rates.electricity, rates.gas, reference_cop);
+    // Keep counting a valid price advantage during defrost. The normal
+    // handover still requires fresh confirmation that all heat pumps stopped.
+    const bool defer_gas = defrosting || (!gas_active && oq_boiler_only_runtime::domestic_hot_water_active(opentherm));
+    if (economic_choice_.select(now_ms, rates.electricity, rates.gas, reference_cop, defer_gas))
+      request = Request::HEAT;
   }
 
   oq_economic_heat::SourceChoice economic_choice_;

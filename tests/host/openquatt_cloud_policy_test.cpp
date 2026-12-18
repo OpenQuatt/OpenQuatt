@@ -32,6 +32,42 @@ policy::Record valid_record() {
   return record;
 }
 
+// The incidents of one Chill at `now_ms`, as "key:severity" joined by spaces; "?" while the list is incomplete.
+std::string chill_incidents(const policy::ChillSnapshot& chill, policy::ChillProblemMemory& memory, uint32_t now_ms,
+                            bool network_up = true) {
+  policy::IncidentList list{};
+  policy::clear_incidents(list);
+  policy::add_chill_incidents(list, chill, network_up, memory, now_ms);
+  std::string text = list.complete ? "" : "?";
+  for (uint8_t index = 0; index < list.count; ++index) {
+    assert(list.items[index].hp == 0);
+    if (!text.empty()) text += ' ';
+    text += std::string(list.items[index].key) + ":" + policy::severity_name(list.items[index].severity);
+  }
+  return text;
+}
+
+policy::ChillSnapshot healthy_chill() {
+  policy::ChillSnapshot chill;
+  chill.slot = 1;
+  chill.enabled = chill.commissioned = 1;
+  chill.link = "connected";
+  chill.mode = "off";
+  chill.fault = chill.hookup_reversed = 0;
+  chill.attention = "none";
+  chill.water_tank = "ok";
+  return chill;
+}
+
+// What a Chill that was fine reports once `chill` has lasted.
+std::string lasting_chill_incidents(const policy::ChillSnapshot& chill) {
+  policy::ChillProblemMemory memory;
+  chill_incidents(healthy_chill(), memory, 0);
+  assert(chill_incidents(healthy_chill(), memory, policy::kChillProblemHoldMs).empty());
+  chill_incidents(chill, memory, 100000);
+  return chill_incidents(chill, memory, 100000 + policy::kChillLongHoldMs);
+}
+
 bool parse(std::string& raw, policy::HttpResponse& response) {
   return policy::parse_response(raw.data(), raw.size(), response);
 }
@@ -483,7 +519,7 @@ int main() {
   policy::clear_incidents(full);
   static const char* const keys[] = {"k00", "k01", "k02", "k03", "k04", "k05", "k06", "k07", "k08",
                                      "k09", "k10", "k11", "k12", "k13", "k14", "k15", "k16", "k17",
-                                     "k18", "k19", "k20", "k21", "k22", "k23", "k24"};
+                                     "k18", "k19", "k20", "k21", "k22", "k23", "k24", "k25"};
   for (const char* key : keys) policy::add_incident(full, key, 1, policy::IncidentSeverity::INFO);
   assert(full.count == policy::kIncidentsMax && !full.complete);
   policy::IncidentQueue incomplete_queue{};
@@ -545,6 +581,180 @@ int main() {
          R"({"v":1,"ts":1765292660,"type":"incidents","active":[)"
          R"({"id":"installation.pt1000_read_problem","severity":"critical","hp":0},)"
          R"({"id":"installation.pt1000_read_problem","severity":"critical","hp":1}]}]})");
+  // --- Chill problems -------------------------------------------------------------
+  {
+    // The same choice as the web app's card (getChillTrouble in features/chill-trouble.js).
+    struct Case {
+      const char* link;
+      int8_t fault;
+      const char* attention;
+      int32_t minutes;
+      const char* mode;
+      const char* expected;
+    };
+    static const Case cases[] = {
+        {"connected", 0, "none", -1, "heating", ""},
+        {"connecting", 0, nullptr, -1, "off", "chill_1.no_contact:critical"},
+        {"waiting", 0, nullptr, -1, "off", "chill_1.no_contact:critical"},
+        {nullptr, 0, nullptr, -1, "off", "chill_1.no_contact:critical"},
+        {"auth_failed", 0, nullptr, -1, "off", "chill_1.pairing_mismatch:critical"},
+        {"connected", 1, "unit_silent", 2, "off", "chill_1.unit_silent:critical"},
+        {"connected", 1, "unit_fault", 2, "off", "chill_1.unit_fault:critical"},
+        {"connected", 1, "unit_locked", 2, "off", "chill_1.unit_locked:critical"},
+        {"connected", 1, "frost_wait", 14, "off", "chill_1.frost_wait:warning"},
+        {"connected", 1, "frost_wait", -1, "off", "chill_1.frost_wait:warning"},
+        {"connected", 1, "frost_wait", 15, "off", "chill_1.frost_wait_long:critical"},
+        {"connected", 1, "frost_pause", 2, "off", "chill_1.frost_pause:critical"},
+        // A fault without a reason (older controller), or with one that does not explain it.
+        {"connected", 1, nullptr, -1, "off", "chill_1.unit_fault:critical"},
+        {"connected", 1, "none", -1, "off", "chill_1.unit_fault:critical"},
+        {"connected", 1, "unit_protection", 2, "off", "chill_1.unit_fault:critical"},
+        {"connected", 1, "other", 2, "off", "chill_1.unit_fault:critical"},
+        // A protection is no fault: only when it keeps a unit that was asked to run from starting.
+        {"connected", 0, "unit_protection", 14, "cooling", ""},
+        {"connected", 0, "unit_protection", 15, "off", ""},
+        {"connected", 0, "unit_protection", 15, nullptr, ""},
+        {"connected", 0, "unit_protection", 15, "cooling", "chill_1.protection_long:warning"},
+        {"connected", 0, "unit_protection", 15, "heating", "chill_1.protection_long:warning"},
+    };
+    for (const auto& item : cases) {
+      auto chill = healthy_chill();
+      chill.link = item.link;
+      chill.fault = item.fault;
+      chill.attention = item.attention;
+      chill.attention_min = item.minutes;
+      chill.mode = item.mode;
+      assert(lasting_chill_incidents(chill) == item.expected);
+    }
+    auto tank = healthy_chill();
+    tank.water_tank = "half";
+    assert(lasting_chill_incidents(tank).empty());
+    tank.water_tank = "full";
+    assert(lasting_chill_incidents(tank) == "chill_1.water_tank_full:critical");
+    tank.water_tank = "missing";
+    tank.hookup_reversed = 1;
+    tank.slot = 2;
+    assert(lasting_chill_incidents(tank) == "chill_2.water_tank_missing:warning chill_2.hookup_reversed:warning");
+    tank.slot = 3;  // No such slot.
+    assert(lasting_chill_incidents(tank).empty());
+
+    // Emptying the tank is no incident and ends the one for a full tank; forgetting to put it back is one.
+    policy::ChillProblemMemory emptying;
+    auto filled = healthy_chill();
+    filled.water_tank = "full";
+    chill_incidents(filled, emptying, 0);
+    assert(chill_incidents(filled, emptying, 30000) == "chill_1.water_tank_full:critical");
+    auto taken_out = healthy_chill();
+    taken_out.water_tank = "missing";
+    chill_incidents(taken_out, emptying, 40000);
+    assert(chill_incidents(taken_out, emptying, 160000) == "chill_1.water_tank_full:critical");
+    chill_incidents(healthy_chill(), emptying, 170000);
+    assert(chill_incidents(healthy_chill(), emptying, 200000).empty());
+    chill_incidents(taken_out, emptying, 210000);
+    assert(chill_incidents(taken_out, emptying, 509999).empty());
+    assert(chill_incidents(taken_out, emptying, 510000) == "chill_1.water_tank_missing:warning");
+
+    // A short link loss is no incident, a lasting one is. A tank that was full still is.
+    policy::ChillProblemMemory memory;
+    auto full = healthy_chill();
+    full.water_tank = "full";
+    chill_incidents(full, memory, 0);
+    assert(chill_incidents(full, memory, 30000) == "chill_1.water_tank_full:critical");
+    auto lost = healthy_chill();
+    lost.link = "waiting";
+    lost.water_tank = "unknown";
+    assert(chill_incidents(lost, memory, 40000) == "chill_1.water_tank_full:critical");
+    assert(chill_incidents(lost, memory, 339999) == "chill_1.water_tank_full:critical");
+    assert(chill_incidents(full, memory, 340000) == "chill_1.water_tank_full:critical");
+    chill_incidents(lost, memory, 350000);
+    assert(chill_incidents(lost, memory, 650000) == "chill_1.no_contact:critical chill_1.water_tank_full:critical");
+    // Back again: the problems clear once that lasted too.
+    assert(chill_incidents(healthy_chill(), memory, 660000) ==
+           "chill_1.no_contact:critical chill_1.water_tank_full:critical");
+    assert(chill_incidents(healthy_chill(), memory, 690000).empty());
+    // A fault whose reason arrives a little later is never reported as an unexplained one.
+    auto fault = healthy_chill();
+    fault.fault = 1;
+    assert(chill_incidents(fault, memory, 700000).empty());
+    fault.attention = "frost_wait";
+    fault.attention_min = 0;
+    assert(chill_incidents(fault, memory, 702000).empty());
+    assert(chill_incidents(fault, memory, 731999).empty());
+    assert(chill_incidents(fault, memory, 732000) == "chill_1.frost_wait:warning");
+
+    // An older controller gives no reason: a short frost protection there is no incident, a lasting fault is.
+    policy::ChillProblemMemory older;
+    auto unexplained = healthy_chill();
+    unexplained.attention = nullptr;
+    chill_incidents(unexplained, older, 0);
+    assert(chill_incidents(unexplained, older, 30000).empty());
+    unexplained.fault = 1;
+    chill_incidents(unexplained, older, 40000);
+    assert(chill_incidents(unexplained, older, 339999).empty());
+    assert(chill_incidents(unexplained, older, 340000) == "chill_1.unit_fault:critical");
+
+    // Without a network of its own OpenQuatt hears no Chill: no problem, and what was current stays.
+    policy::ChillProblemMemory offline;
+    chill_incidents(full, offline, 0);
+    assert(chill_incidents(full, offline, 30000) == "chill_1.water_tank_full:critical");
+    chill_incidents(lost, offline, 40000);
+    for (uint32_t now = 50000; now <= 2000000; now += 50000)
+      assert(chill_incidents(lost, offline, now, false) == "chill_1.water_tank_full:critical");
+    assert(chill_incidents(lost, offline, 2001000) == "chill_1.water_tank_full:critical");
+    assert(chill_incidents(lost, offline, 2300999) == "chill_1.water_tank_full:critical");
+    assert(chill_incidents(lost, offline, 2301000) == "chill_1.no_contact:critical chill_1.water_tank_full:critical");
+    policy::ChillProblemMemory late_network;
+    assert(chill_incidents(lost, late_network, 0, false) == "?");
+    assert(chill_incidents(lost, late_network, 900000, false) == "?");
+    assert(chill_incidents(lost, late_network, 901000) == "?");
+    assert(chill_incidents(healthy_chill(), late_network, 905000) == "?");
+    assert(chill_incidents(healthy_chill(), late_network, 935000).empty());
+
+    // A Chill that keeps coming and going after boot holds the list back for six minutes at most.
+    policy::ChillProblemMemory flapping;
+    for (uint32_t now = 0; now < policy::kChillSettleMaxMs; now += 20000)
+      assert(chill_incidents(now % 40000 == 0 ? lost : healthy_chill(), flapping, now) == "?");
+    assert(chill_incidents(lost, flapping, policy::kChillSettleMaxMs).empty());
+
+    // After boot the list is incomplete until the first value lasted, so the cloud resolves nothing yet;
+    // also when the clock of the controller wraps meanwhile.
+    policy::ChillProblemMemory boot;
+    const uint32_t start = 0xFFFFF000U;
+    assert(chill_incidents(lost, boot, start) == "?");
+    assert(chill_incidents(healthy_chill(), boot, start + 5000U) == "?");
+    assert(chill_incidents(healthy_chill(), boot, start + 34999U) == "?");
+    assert(chill_incidents(healthy_chill(), boot, start + 35000U).empty());
+    policy::ChillProblemMemory unreachable;
+    chill_incidents(lost, unreachable, 0);
+    assert(chill_incidents(lost, unreachable, policy::kChillLongHoldMs - 1U) == "?");
+    assert(chill_incidents(lost, unreachable, policy::kChillLongHoldMs) == "chill_1.no_contact:critical");
+
+    // The same for a tank that was already out before the restart, although the Chill itself is fine.
+    policy::ChillProblemMemory tank_out;
+    chill_incidents(taken_out, tank_out, 0);
+    assert(chill_incidents(taken_out, tank_out, 30000) == "?");
+    assert(chill_incidents(taken_out, tank_out, 299999) == "?");
+    assert(chill_incidents(taken_out, tank_out, 300000) == "chill_1.water_tank_missing:warning");
+
+    // Switching the Chill off ends its problems at once and never holds the list back. The same for one
+    // that is not commissioned, an empty slot and Chill support that is off.
+    lost.enabled = 0;
+    assert(chill_incidents(lost, unreachable, 400000).empty());
+    lost.enabled = 1;
+    assert(chill_incidents(lost, unreachable, 401000).empty());
+    auto unused = lost;
+    for (int round = 0; round < 4; ++round) {
+      unused = lost;
+      if (round == 0) unused.enabled = 0;
+      if (round == 1) unused.commissioned = 0;
+      if (round == 2) unused.link = "unpaired";
+      if (round == 3) unused.link = "disabled";
+      policy::ChillProblemMemory fresh;
+      assert(chill_incidents(unused, fresh, 0).empty());
+      assert(chill_incidents(unused, fresh, 900000).empty());
+    }
+  }
+
   const policy::IncidentReport empty{queue.items, 0, nullptr};
   policy::Buffer empty_json(incidents_data, sizeof(incidents_data));
   assert(policy::build_check_in_body(empty_json, "v0.64.0", nullptr, 0, nullptr, 0, nullptr, &empty));
@@ -684,19 +894,23 @@ int main() {
   assert(history_text.find(expected) != std::string::npos);
   assert(history_text.size() < 2600);  // Leaves room for the state in one check-in body.
 
-  // Week: six full days plus today from local midnight; energy per day, COP per 6 h.
+  // Week: this week from Monday 00:00 local, like the web app; energy per day, COP per 6 h. The
+  // blocks cover Monday to Sunday and the days still to come stay empty. 10 December is a Thursday.
   policy::begin_history(history, true, now);
-  assert(history.first_date_key == 20261204);
-  assert(history.from == 1796338800);          // 2026-12-04 00:00 local (23:00 UTC the day before).
-  assert(history.energy_start == 1796382000);  // 2026-12-04 12:00 local: day labels stay on their date.
+  assert(history.first_date_key == 20261207);
+  assert(history.from == 1796598000);          // Monday 2026-12-07 00:00 local (23:00 UTC the day before).
+  assert(history.energy_start == 1796641200);  // Monday 12:00 local: day labels stay on their date.
   assert(history.energy_count == 7 && history.power_count == 84 && history.cop_count == 28);
-  policy::add_history_hour(history, 20261204, 0, 1000, 0, 3000, 0);
-  policy::add_history_hour(history, 20261204, 5, 1000, 0, 5000, 0);
+  assert(history.hours_count == 3 * 24 + 15);
+  policy::add_history_hour(history, 20261206, 23, 999, 0, 999, 0);  // Sunday of last week.
+  policy::add_history_hour(history, 20261207, 0, 1000, 0, 3000, 0);
+  policy::add_history_hour(history, 20261207, 5, 1000, 0, 5000, 0);
   policy::add_history_hour(history, 20261210, 13, 200, 0, 800, 0);
   policy::finish_history(history);
   assert(std::fabs(history.energy_el[0] - 2.0F) < 1e-6F && std::fabs(history.energy_th[0] - 8.0F) < 1e-6F);
   assert(std::fabs(history.cop[0] - 4.0F) < 1e-6F);  // Both hours fall in the first 6 h block.
-  assert(std::fabs(history.energy_el[6] - 0.2F) < 1e-6F);
+  assert(std::fabs(history.energy_el[3] - 0.2F) < 1e-6F);
+  assert(history.energy_el[4] == 0.0F && history.energy_el[6] == 0.0F && std::isnan(history.cop[27]));
   char week_data[4096];
   policy::Buffer week_json(week_data, sizeof(week_data));
   const policy::Answer week_answer[1] = {{"019b0c61-0000-7000-8000-00000000000f", policy::RequestKind::HISTORY_WEEK}};
@@ -707,6 +921,11 @@ int main() {
   policy::Buffer mixed(mixed_data, sizeof(mixed_data));
   assert(policy::build_check_in_body(mixed, "v0.64.0", nullptr, 0, day_answer, 1, &history));
   assert(std::string(mixed.c_str()).find("history_unavailable") != std::string::npos);
+  // On Monday the week is today so far; on Sunday it is the same as the last seven days.
+  policy::begin_history(history, true, local_midnight - 3 * 86400 + 30 * 60);  // Monday 00:30.
+  assert(history.from == 1796598000 && history.hours_count == 1 && history.energy_count == 7);
+  policy::begin_history(history, true, local_midnight + 3 * 86400 + 23 * 3600 + 59 * 60);  // Sunday 23:59.
+  assert(history.from == 1796598000 && history.hours_count == 7 * 24);
 
   // A busy check-in fits the body buffer: a Duo status with every detail at a wide value, a full day
   // history, eight heat-pump incidents plus the installation problems that can be current together,
@@ -738,7 +957,7 @@ int main() {
     busy_state.boiler = "opentherm";
     busy_state.connection = "ethernet";
     busy_state.wifi_rssi_dbm = -100.0F;
-    busy_state.incidents_active = 19;
+    busy_state.incidents_active = 25;
     busy_state.heat_pump_count = 2;
     for (auto& pump : busy_state.heat_pumps) {
       pump.running = pump.defrost = pump.four_way_valve = pump.crankcase_heater = pump.bottom_plate_heater = 1;
@@ -799,6 +1018,12 @@ int main() {
     };
     for (const char* key : installation_keys) policy::add_incident(current, key, 0, policy::IncidentSeverity::WARNING);
     assert(current.count == 19 && current.complete);
+    // Plus the most that both Chills can report together: a trouble, the tank and the hookup each.
+    static const char* const chill_keys[] = {"chill_1.pairing_mismatch",   "chill_1.water_tank_missing",
+                                             "chill_1.hookup_reversed",    "chill_2.pairing_mismatch",
+                                             "chill_2.water_tank_missing", "chill_2.hookup_reversed"};
+    for (const char* key : chill_keys) policy::add_incident(current, key, 0, policy::IncidentSeverity::CRITICAL);
+    assert(current.count == 25 && current.count == policy::kIncidentsMax && current.complete);
     policy::IncidentQueue changes{};
     for (int round = 0; round < 4; ++round) {
       policy::push_incident_change(changes, current.items[round], true, 1765292645 + round);
@@ -841,30 +1066,112 @@ int main() {
   policy::finish_history(history);
   assert(std::fabs(history.energy_el[24] - 0.4F) < 1e-6F);
 
-  // Autumn DST: 25 October 2026 has 25 hours and still counts as one day.
-  const int64_t after_autumn = 1792972800;  // 2026-10-26 01:00 local (00:00 UTC).
-  policy::begin_history(history, true, after_autumn);
-  assert(history.first_date_key == 20261020);
-  assert(history.hours_count == 147);
-  policy::add_history_hour(history, 20261025, 2, 100, 0, 300, 0);
-  policy::add_history_hour(history, 20261025, 23, 100, 0, 300, 0);
-  policy::add_history_hour(history, 20261026, 0, 100, 0, 300, 0);
-  policy::finish_history(history);
-  assert(std::fabs(history.energy_el[5] - 0.2F) < 1e-6F && std::fabs(history.energy_el[6] - 0.1F) < 1e-6F);
-  // The day labels (start + i * 86400) still name the right date after the change.
-  for (int day = 0; day < 7; ++day) {
-    assert(policy::local_date_key(history.energy_start + static_cast<int64_t>(day) * 86400) ==
-           static_cast<uint32_t>(20261020 + day));
-  }
-
-  // The last hour of a week ending on the 25-hour day is past the last COP block, but counts for energy.
-  const int64_t autumn_late = 1792967400;  // 2026-10-25 23:30 local (22:30 UTC).
+  // Autumn DST: the week of 19 to 25 October 2026 ends on the 25-hour day, which still counts as one
+  // day. Its last hour is past the last COP block, but counts for energy.
+  const int64_t autumn_late = 1792967400;  // Sunday 2026-10-25 23:30 local (22:30 UTC).
   policy::begin_history(history, true, autumn_late);
   assert(history.first_date_key == 20261019);
   assert(history.hours_count == 169);
+  policy::add_history_hour(history, 20261024, 23, 100, 0, 300, 0);
+  policy::add_history_hour(history, 20261025, 2, 100, 0, 300, 0);
   policy::add_history_hour(history, 20261025, 23, 1000, 0, 3000, 0);
   policy::finish_history(history);
-  assert(std::fabs(history.energy_el[6] - 1.0F) < 1e-6F && std::fabs(history.energy_th[6] - 3.0F) < 1e-6F);
+  assert(std::fabs(history.energy_el[5] - 0.1F) < 1e-6F && std::fabs(history.energy_el[6] - 1.1F) < 1e-6F);
+  assert(std::fabs(history.energy_th[6] - 3.3F) < 1e-5F);
+  // The day labels (start + i * 86400) still name the right date after the change.
+  for (int day = 0; day < 7; ++day) {
+    assert(policy::local_date_key(history.energy_start + static_cast<int64_t>(day) * 86400) ==
+           static_cast<uint32_t>(20261019 + day));
+  }
+  // The Monday after starts a new week at 00:00 local, in winter time.
+  policy::begin_history(history, true, 1792972800);  // Monday 2026-10-26 01:00 local (00:00 UTC).
+  assert(history.first_date_key == 20261026 && history.from == 1792969200 && history.hours_count == 2);
+
+  // Spring DST: at noon on Sunday 28 March 2027, the 23-hour day, the week started on Monday 22
+  // March at 00:00 winter time, and every day label still names its own date.
+  policy::begin_history(history, true, spring_noon);
+  assert(history.first_date_key == 20270322 && history.from == 1805670000);  // 23:00 UTC the day before.
+  for (int day = 0; day < 7; ++day) {
+    assert(policy::local_date_key(history.energy_start + static_cast<int64_t>(day) * 86400) ==
+           static_cast<uint32_t>(20270322 + day));
+  }
+
+  // --- Learning uploads ------------------------------------------------------
+  {
+    constexpr uint32_t kMinute = 60000;
+    policy::LearningSchedule schedule{};
+    // Once after boot, also with learning off, so the cloud forgets what it may still have.
+    assert(policy::learning_upload_due(schedule, true, 7, false, 1000));
+    assert(policy::learning_upload_due(schedule, false, 0, false, 1000));
+
+    schedule.sent = true;
+    schedule.sent_enabled = true;
+    schedule.sent_fingerprint = 7;
+    schedule.sent_ms = 1000;
+    // Never within two minutes, whatever changed, so never more than the cloud's 30 an hour.
+    static_assert(3600000 / policy::kLearningMinGapMs <= 30, "uploads must stay within the cloud's limit");
+    assert(!policy::learning_upload_due(schedule, true, 8, true, 1000 + policy::kLearningMinGapMs - 1));
+    assert(policy::learning_upload_due(schedule, true, 8, false, 1000 + policy::kLearningMinGapMs));
+    assert(policy::learning_upload_due(schedule, false, 7, false, 1000 + policy::kLearningMinGapMs));
+    // Unchanged: a refresh every hour, every 10 minutes while someone watches.
+    assert(!policy::learning_upload_due(schedule, true, 7, false, 1000 + 59 * kMinute));
+    assert(policy::learning_upload_due(schedule, true, 7, false, 1000 + 60 * kMinute));
+    assert(!policy::learning_upload_due(schedule, true, 7, true, 1000 + 9 * kMinute));
+    assert(policy::learning_upload_due(schedule, true, 7, true, 1000 + 10 * kMinute));
+    // Off and said so: nothing more until it is switched on again.
+    schedule.sent_enabled = false;
+    assert(!policy::learning_upload_due(schedule, false, 0, true, 1000 + 600 * kMinute));
+    assert(policy::learning_upload_due(schedule, true, 7, false, 1000 + policy::kLearningMinGapMs));
+    // A backoff holds everything, the first upload too, also across the millis() wrap.
+    policy::LearningSchedule waiting{};
+    waiting.wait_from_ms = UINT32_MAX - 1000;
+    waiting.wait_ms = 5 * kMinute;
+    assert(!policy::learning_upload_due(waiting, true, 7, false, UINT32_MAX));
+    assert(!policy::learning_upload_due(waiting, true, 7, false, 3 * kMinute));
+    assert(policy::learning_upload_due(waiting, true, 7, false, 5 * kMinute));
+
+    assert(policy::learning_retry_ms(1, 0) == policy::kLearningRetryMinMs - policy::kLearningRetryMinMs / 4);
+    assert(policy::learning_retry_ms(2, 0) == 2 * policy::kLearningRetryMinMs - policy::kLearningRetryMinMs / 2);
+    for (uint8_t failures = 1; failures < 20; ++failures) {
+      const uint32_t low = policy::learning_retry_ms(failures, 0);
+      const uint32_t high = policy::learning_retry_ms(failures, UINT32_MAX);
+      assert(low >= policy::kLearningRetryMinMs * 3 / 4 && high <= policy::kLearningRetryMaxMs * 5 / 4);
+    }
+
+    // The envelope, then the documents straight into the buffer.
+    char data[256];
+    policy::Buffer body(data, sizeof(data));
+    policy::LearningSnapshot snapshot;
+    snapshot.enabled = true;
+    snapshot.cold_c = -10.04F;
+    snapshot.rated_w = 7000.4F;
+    policy::append_learning_prefix(body, snapshot);
+    assert(std::strcmp(
+               data, R"({"v":1,"enabled":true,"configured":{"cold_c":-10.0,"zero_c":null,"rated_w":7000},"status":)") ==
+           0);
+    const char status[] = R"({"enabled":true})";
+    assert(body.space() == sizeof(data) - body.length());
+    std::memcpy(body.end(), status, sizeof(status));
+    body.commit(sizeof(status) - 1);
+    assert(body.ok() && body.length() == std::strlen(data));
+    char small[4];
+    policy::Buffer tight(small, sizeof(small));
+    tight.commit(4);  // No room for the NUL.
+    assert(!tight.ok());
+
+    // The export without its diagnostics: from the diagnostics marker up to the next part.
+    char doc[] =
+        R"({"records":[[1]],"record_quality":[[2]],"diagnostic_columns":["a"],"diagnostics":[[3],[4]],"daily_collection":{"x":1}})";
+    const size_t cut =
+        policy::cut_between(doc, std::strlen(doc), R"(],"diagnostic_columns":)", R"(],"daily_collection":)");
+    assert(std::strcmp(doc, R"({"records":[[1]],"record_quality":[[2]],"daily_collection":{"x":1}})") == 0);
+    assert(cut == std::strlen(doc));
+    char untouched[] = R"({"records":[]})";
+    assert(policy::cut_between(untouched, std::strlen(untouched), "missing", "]") == std::strlen(untouched));
+    assert(policy::cut_between(untouched, std::strlen(untouched), "{", "missing") == std::strlen(untouched));
+    assert(policy::cut_between(untouched, std::strlen(untouched), nullptr, "]") == std::strlen(untouched));
+    assert(std::strcmp(untouched, R"({"records":[]})") == 0);
+  }
 
   return 0;
 }
