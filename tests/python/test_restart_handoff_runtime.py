@@ -31,6 +31,7 @@ def fixture():
 #include <cstring>
 #include <initializer_list>
 #define USE_OTA_STATE_LISTENER
+#define OQ_HARDWARE_HEATPUMP_CONTROLLER_Q 1
 template<typename... Args> void log_stub(const Args&...) {}
 #define ESP_LOGI(...) log_stub(__VA_ARGS__)
 #define ESP_LOGW(...) log_stub(__VA_ARGS__)
@@ -61,7 +62,8 @@ uint32_t now_ms = 1000;
 uint32_t millis() { return now_ms; }
 struct AppStub { unsigned reboots{}; void safe_reboot() { ++reboots; } } App;
 using esp_err_t = int;
-enum { ESP_OK = 0, ESP_ERR_NOT_FOUND = 1, ESP_FAIL = 2, ESP_RST_SW = 3 };
+enum { ESP_OK = 0, ESP_ERR_NOT_FOUND = 1, ESP_FAIL = 2 };
+enum { ESP_RST_POWERON = 1, ESP_RST_SW = 3, ESP_RST_PANIC = 4, ESP_RST_BROWNOUT = 9 };
 enum esp_ota_img_states_t { ESP_OTA_IMG_UNDEFINED, ESP_OTA_IMG_VALID, ESP_OTA_IMG_NEW,
                           ESP_OTA_IMG_PENDING_VERIFY, ESP_OTA_IMG_INVALID, ESP_OTA_IMG_ABORTED };
 struct esp_partition_t { uint32_t address = 0x210000; } partition;
@@ -77,7 +79,8 @@ int esp_ota_get_partition_description(const esp_partition_t* p, esp_app_desc_t* 
  *out=description; return ESP_OK;
 }
 const esp_app_desc_t* esp_app_get_description() { return &description; }
-int esp_reset_reason() { return ESP_RST_SW; }
+int reset_reason = ESP_RST_SW;
+int esp_reset_reason() { return reset_reason; }
 esp_err_t esp_ota_get_state_partition(const esp_partition_t*, esp_ota_img_states_t* out) {
  *out = image_state; return state_result;
 }
@@ -125,6 +128,9 @@ class OpenQuattIncidentManager {
 bool storage_ready = true, live_boot = false;
 uint32_t configured_minimum_off_ms = 240000;
 ResumeState restored_resume{};
+volatile uint32_t consume_incomplete{};
+uint8_t unresolved{}, stored_attempt{};
+unsigned attempt_writes{};
 PowerHouseResumeReader power_house_reader = nullptr;
 OtaResumeGuardReader ota_guard_reader = nullptr;
 uint8_t live_mask = OQ_TOPOLOGY_DUO ? 3 : 1;
@@ -148,6 +154,18 @@ unsigned write_calls = 0;
 bool saved = false;
 struct NvsStorage {
  explicit operator bool() const { return true; }
+ restart_handoff::StorageReadResult read(Record* record) const {
+   if (!saved) return restart_handoff::StorageReadResult::ABSENT;
+   *record=written;
+   return restart_handoff::StorageReadResult::PRESENT;
+ }
+ bool erase_and_verify_absent() { saved=false; return true; }
+ uint8_t unresolved_units(uint8_t all) const { return stored_attempt & all; }
+ bool store_attempt(uint8_t mask) {
+   ++attempt_writes;
+   stored_attempt=mask;
+   return true;
+ }
  bool write_commit_and_verify(const Record& next) {
    ++write_calls;
    written=next;
@@ -160,7 +178,8 @@ bool select_running_after_storage_failure() { return false; }
 void OpenQuattOtaHandoff::setup() {}
 """
     production = []
-    for signature in ("bool capture_boot_context(", "bool boot_resume_image_confirmed(",
+    for signature in ("bool capture_boot_context(", "static uint8_t claim_attempt(", "bool initialize_restart_handoff(",
+                      "bool boot_resume_image_confirmed(",
                       "uint8_t current_running_resume_mask(", "bool persist_target_handoff(", "bool arm_restart_handoff(",
                       "void OpenQuattOtaHandoff::loop(", "void OpenQuattOtaHandoff::recheck_(", "bool OpenQuattOtaHandoff::cycle_hold(",
                       "bool OpenQuattOtaHandoff::full_credit_confirmed_(",
@@ -174,6 +193,51 @@ void OpenQuattOtaHandoff::setup() {}
 
 
 class RestartHandoffRuntimeTest(unittest.TestCase):
+    def test_only_poweron_can_claim_a_new_live_handoff(self):
+        main = r"""
+using namespace esphome::openquatt_incident_manager;
+int main() {
+  constexpr uint8_t all = OQ_TOPOLOGY_DUO ? 3 : 1;
+  for (int reason : {ESP_RST_BROWNOUT, ESP_RST_PANIC, ESP_RST_SW, ESP_RST_POWERON}) {
+    reset_reason = reason;
+    stored_attempt = unresolved = 0;
+    attempt_writes = 0;
+    assert(initialize_restart_handoff(240000));
+    assert(live_boot == (reason == ESP_RST_POWERON));
+    assert(restored_resume.hp_mask == (reason == ESP_RST_POWERON ? all : 0));
+    assert(attempt_writes == (reason == ESP_RST_POWERON ? 1U : 0U));
+  }
+
+  reset_reason = ESP_RST_BROWNOUT;
+  assert(initialize_restart_handoff(240000));
+  assert(!live_boot && restored_resume.hp_mask == 0);
+  assert(stored_attempt == all && attempt_writes == 1);
+
+  reset_reason = ESP_RST_POWERON;
+  assert(initialize_restart_handoff(240000));
+  assert(live_boot && restored_resume.hp_mask == 0 && attempt_writes == 1);
+
+  stored_attempt = 0;
+  reset_reason = ESP_RST_SW;
+  ResumeState planned{};
+  planned.hp_mask = 1;
+  planned.credit_ms[1] = OQ_TOPOLOGY_DUO ? 240000U : 0U;
+  assert(arm_restart_handoff(planned));
+  reset_reason = ESP_RST_BROWNOUT;
+  assert(initialize_restart_handoff(240000));
+  assert(!live_boot && !saved && restored_resume.hp_mask == 0 && restored_resume.credit_ms[1] == 0);
+  assert(stored_attempt == 0 && attempt_writes == 1);
+
+  reset_reason = ESP_RST_SW;
+  assert(arm_restart_handoff(planned));
+  assert(initialize_restart_handoff(240000));
+  assert(!live_boot && restored_resume.hp_mask == 1 && restored_resume.credit_ms[1] == planned.credit_ms[1]);
+}
+"""
+        for duo in (False, True):
+            with self.subTest(duo=duo):
+                compile_run(self, fixture() + main, duo=duo)
+
     def test_api_curve_fallback_is_not_heating_permission(self):
         yaml = (ROOT / "openquatt/oq_common.yaml").read_text()
         block = function_body(yaml, "if (id(oq_heat_mode_code) == 1)")

@@ -262,8 +262,8 @@ bool initialize_restart_handoff(uint32_t minimum_off_ms) {
   configured_minimum_off_ms = minimum_off_ms;
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
   const auto reason = esp_reset_reason();
-  live_boot = context_available && context.running_partition_matches_boot && context.image_valid &&
-              (reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT);
+  live_boot =
+      context_available && context.running_partition_matches_boot && context.image_valid && reason == ESP_RST_POWERON;
 #endif
   restored_resume.hp_mask = claim_attempt(live_boot ? 3U : restored_resume.hp_mask);
   if (context_available && (restored_resume.credit_ms[0] != 0U || restored_resume.credit_ms[1] != 0U)) {
