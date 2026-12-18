@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
 
 import { historicalContractRanges, contractDateInput, contractDateKey, normalizeContractPlan, parseContractPrice, saveContractPlan } from "../js/src/core/tariff-contracts.js";
 
@@ -14,6 +15,19 @@ const plan = normalizeContractPlan(payload(3, [before]), "electricity");
 const accepted = { status: 202, data: { ticket: 8 } };
 const status = (state) => ({ status: 200, data: { status: state } });
 const fresh = (revision, rows) => ({ status: 200, data: payload(revision, rows) });
+
+async function plannerFixture(t) {
+  const planner = await import("../js/src/settings/tariff-contract-planner.js");
+  const { setLocale } = await import("../js/src/i18n/index.js");
+  const previous = { window: globalThis.window, fetch: globalThis.fetch };
+  globalThis.window = Object.assign(Object.create(globalThis), { location: { pathname: "/openquatt.html" } });
+  setLocale("nl");
+  t.after(() => {
+    planner.handleContractPlannerAction("close-tariff-contracts");
+    Object.assign(globalThis, previous);
+  });
+  return planner;
+}
 
 test("contract civil dates and exact prices accept open ends, negatives and zero", () => {
   assert.equal(contractDateKey("2027-01-01"), 20270101);
@@ -157,7 +171,6 @@ test("the Dutch planner lists saved periods, preserves an open end and waits for
     globalThis.window = oldWindow;
     globalThis.fetch = oldFetch;
   });
-  const flush = () => new Promise(resolve => setImmediate(resolve));
   act("open-tariff-contracts", { dataset: { carrier: "electricity" } });
   await flush();
   assert.match(renderContractPlanner(), /Vanaf 1 dec 2026, zonder einddatum/);
@@ -273,13 +286,7 @@ test("variable prices stay out of fixed corrections and bound the preceding open
 });
 
 test("a current year saves both carriers with separate rates and inclusive dates", async t => {
-  const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } =
-    await import("../js/src/settings/tariff-contract-planner.js");
-  const { setLocale } = await import("../js/src/i18n/index.js");
-  const previous = { window: globalThis.window, fetch: globalThis.fetch };
-  globalThis.window = Object.create(globalThis);
-  globalThis.window.location = { pathname: "/openquatt.html" };
-  setLocale("nl");
+  const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } = await plannerFixture(t);
   let committed = false;
   const posts = [];
   globalThis.fetch = async (path, options) => {
@@ -297,11 +304,6 @@ test("a current year saves both carriers with separate rates and inclusive dates
     if (committed) plan.carriers[1].rows.push({ ...dates, mode: "dynamic", fee_micros: 0 });
     return Response.json({ ...plan, today: 20261214 });
   };
-  t.after(() => {
-    act("close-tariff-contracts");
-    Object.assign(globalThis, previous);
-  });
-  const flush = () => new Promise(resolve => setImmediate(resolve));
   const input = (oqContractField, value) => updateContractDraft({ dataset: { oqContractField }, value });
   act("open-tariff-contracts");
   await flush();
@@ -359,13 +361,7 @@ test("current activation requires explicit capability and matching readback for 
 });
 
 test("actuele periode verplaatsen, gebruiken en expliciet beëindigen", async t => {
-  const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } =
-    await import("../js/src/settings/tariff-contract-planner.js");
-  const { setLocale } = await import("../js/src/i18n/index.js");
-  const previous = { window: globalThis.window, fetch: globalThis.fetch };
-  globalThis.window = Object.create(globalThis);
-  globalThis.window.location = { pathname: "/openquatt.html" };
-  setLocale("nl");
+  const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } = await plannerFixture(t);
   const posts = [];
   globalThis.fetch = async (path, options) => {
     if (options.method === "POST") {
@@ -379,11 +375,6 @@ test("actuele periode verplaatsen, gebruiken en expliciet beëindigen", async t 
     data.carriers[0].using = posts.length && posts.length < 3 ? start : 0;
     return Response.json({ ...data, today: 20261214, manual: true, can_stop: true });
   };
-  t.after(() => {
-    act("close-tariff-contracts");
-    Object.assign(globalThis, previous);
-  });
-  const flush = () => new Promise(resolve => setImmediate(resolve));
   const select = index => act("edit-tariff-contract", { dataset: { carrier: "electricity", index } });
   const input = (oqContractField, value) => updateContractDraft({ dataset: { oqContractField }, value });
   act("open-tariff-contracts");
@@ -435,13 +426,7 @@ test("actuele periode verplaatsen, gebruiken en expliciet beëindigen", async t 
 });
 
 test("verlopen contract aanpassen wijzigt één regel zonder activatie of herberekening", async t => {
-  const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } =
-    await import("../js/src/settings/tariff-contract-planner.js");
-  const { setLocale } = await import("../js/src/i18n/index.js");
-  const previous = { window: globalThis.window, fetch: globalThis.fetch };
-  globalThis.window = Object.create(globalThis);
-  globalThis.window.location = { pathname: "/openquatt.html" };
-  setLocale("nl");
+  const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } = await plannerFixture(t);
   const posts = [];
   const original = { start: 20250101, through: 20251231, price_micros: 250000 };
   const changed = { start: 20250102, through: 20251230, mode: "dynamic", fee_micros: 18000 };
@@ -455,11 +440,6 @@ test("verlopen contract aanpassen wijzigt één regel zonder activatie of herber
     data.carriers[0].using = before.start;
     return Response.json({ ...data, today: 20261214, manual: true });
   };
-  t.after(() => {
-    act("close-tariff-contracts");
-    Object.assign(globalThis, previous);
-  });
-  const flush = () => new Promise(resolve => setImmediate(resolve));
   const input = (oqContractField, value) => updateContractDraft({ dataset: { oqContractField }, value });
   const edit = () => act("edit-tariff-contract", { dataset: { carrier: "electricity", index: "0" } });
   act("open-tariff-contracts");
@@ -541,13 +521,7 @@ test("verwijderen controleert de volledige tijdlijn, stopkeuze en bevestiging", 
 });
 
 test("bevestiging toont opgeslagen gegevens en Escape bewaart het concept, ook bij het laatste contract", async t => {
-  const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } =
-    await import("../js/src/settings/tariff-contract-planner.js");
-  const { setLocale } = await import("../js/src/i18n/index.js");
-  const previous = { window: globalThis.window, fetch: globalThis.fetch };
-  globalThis.window = Object.create(globalThis);
-  globalThis.window.location = { pathname: "/openquatt.html" };
-  setLocale("nl");
+  const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } = await plannerFixture(t);
   const posts = [];
   globalThis.fetch = async (path, options) => {
     if (options.method === "POST") {
@@ -559,11 +533,6 @@ test("bevestiging toont opgeslagen gegevens en Escape bewaart het concept, ook b
     data.carriers[0].using = posts.length ? 0 : before.start;
     return Response.json({ ...data, today: 20261214, manual: true, can_stop: true, can_remove: true });
   };
-  t.after(() => {
-    act("close-tariff-contracts");
-    Object.assign(globalThis, previous);
-  });
-  const flush = () => new Promise(resolve => setImmediate(resolve));
   act("open-tariff-contracts");
   await flush();
   act("edit-tariff-contract", { dataset: { carrier: "electricity", index: "0" } });
@@ -782,15 +751,9 @@ test("geplande stroom en gas worden samen bevestigd op hun opgeslagen ingangsdat
 });
 
 test("Opslaan op een actuele periode activeert gas met één actie", async t => {
-  const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } =
-    await import("../js/src/settings/tariff-contract-planner.js");
-  const { setLocale } = await import("../js/src/i18n/index.js");
-  const previous = { window: globalThis.window, fetch: globalThis.fetch };
+  const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } = await plannerFixture(t);
   const posts = [];
   const today = 20261215;
-  globalThis.window = Object.create(globalThis);
-  globalThis.window.location = { pathname: "/openquatt.html" };
-  setLocale("nl");
   globalThis.fetch = async (path, options) => {
     if (options.method === "POST") {
       posts.push(Object.fromEntries(options.body));
@@ -803,11 +766,6 @@ test("Opslaan op een actuele periode activeert gas met één actie", async t => 
       rows: posts.length ? [{ start: today, through: 0, mode: "dynamic", fee_micros: 90000 }] : [] });
     return Response.json({ ...data, today, manual: true, workspace: true, scheduled_tariffs: true });
   };
-  t.after(() => {
-    act("close-tariff-contracts");
-    Object.assign(globalThis, previous);
-  });
-  const flush = () => new Promise(resolve => setImmediate(resolve));
   const input = (oqContractField, value) => updateContractDraft({ dataset: { oqContractField }, value });
   act("open-tariff-contracts");
   await flush();
@@ -877,7 +835,6 @@ test("een bevestigde historische wijziging biedt gevolgen aan zonder automatisch
     updateTariffWorkspace(null);
     Object.assign(globalThis, prior);
   });
-  const flush = () => new Promise(resolve => setImmediate(resolve));
   act("open-tariff-contracts", { dataset: { inline: "1", carrier: "electricity", index: "0", start: "20261214" } });
   updateContractDraft({ dataset: { oqContractField: "electricity" }, value: "0,30" });
   act("save-tariff-contract");

@@ -121,7 +121,7 @@ test("compact i18n build keeps both locales and dynamic incident keys", async ()
   );
 });
 
-test("numeric aliases preserve every localized string and all key IDs", async () => {
+test("compact catalogue preserves every localized string", async () => {
   const { module } = await buildCompactFixture();
   const keys = [...flattenCatalogue(nl).keys()].sort();
   for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
