@@ -41,6 +41,11 @@ supplies `stream_head.h`, `stream_response.h` and `chunk.h`. The local batch
 constructor leaves unused iovecs uninitialized. HTTPD now handles partial
 form reads upstream. `test_httpd_form_body.py` exercises that code directly.
 
+On ESPHome 2026.12.1, the native HTTPD close callback also sees the
+session contexts owned by OpenQuatt handlers. The build-local stream patch
+checks the registered ESPHome streams before marking a socket closed.
+Registration, close and removal use the existing stream send mutex.
+
 ESPHome 2026.10.0 includes the 4512-byte HTTPD task stack from
 [ESPHome #21038](https://github.com/esphome/esphome/pull/21038). The local
 `core_httpd_stack.py` backport and its hook have been removed. The native source
