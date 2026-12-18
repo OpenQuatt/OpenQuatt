@@ -61,7 +61,7 @@ class ReleaseBuildWorkflowTests(unittest.TestCase):
         self.assertIn("--draft --generate-notes", RELEASE_WORKFLOW)
         self.assertIn("name: Verify release assets", RELEASE_WORKFLOW)
         self.assertIn(
-            "scripts/build_targets.py release-files --status enabled --include-legacy-eol-manifests",
+            "scripts/build_targets.py release-files --status enabled)",
             RELEASE_WORKFLOW,
         )
         self.assertIn("name: Publish complete release", RELEASE_WORKFLOW)
@@ -70,8 +70,11 @@ class ReleaseBuildWorkflowTests(unittest.TestCase):
             RELEASE_WORKFLOW.index("Verify release assets"),
         )
 
-    def test_release_asset_wrapper_forwards_the_legacy_eol_manifest_flag(self) -> None:
-        self.assertIn('"$4" != "--include-legacy-eol-manifests"', PREPARE_RELEASE_ASSETS)
+    def test_release_prepares_assets_for_enabled_targets(self) -> None:
+        self.assertIn(
+            './scripts/prepare_release_assets.sh "${TAG}" "${BASE_URL}" "${RELEASE_URL}"\n',
+            RELEASE_WORKFLOW,
+        )
         self.assertIn('prepare-release-assets "$@"', PREPARE_RELEASE_ASSETS)
 
     def test_pages_uses_one_complete_stable_release_for_assets_and_metadata(self) -> None:
