@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstring>
+#include <new>
 
 #include "EnergyHistoryCorrectionReader.h"
 
@@ -29,7 +30,8 @@ struct BoundRule {
 };
 
 struct RuleRecord {
-  uint32_t magic{0x3152434f};  // OCR1
+  static constexpr uint32_t MAGIC = 0x3152434f;  // OCR1
+  uint32_t magic{MAGIC};
   uint16_t version{1};
   uint8_t count{}, reserved{};
   uint32_t revision{}, archive_epoch{1};
@@ -45,12 +47,11 @@ inline uint32_t record_checksum(const RuleRecord& record) {
 }
 
 inline bool valid_record(const RuleRecord& record) {
-  if (record.magic != RuleRecord{}.magic || (record.version < 1 || record.version > 3) || record.reserved ||
+  if (record.magic != RuleRecord::MAGIC || (record.version < 1 || record.version > 3) || record.reserved ||
       record.reserved_tail || record.count > MAX_RULES || !record.archive_epoch ||
       record.checksum != record_checksum(record))
     return false;
   uint16_t version = 1;
-  Rules ranges;
   for (size_t i = 0; i < MAX_RULES; ++i) {
     const auto& entry = record.entries[i];
     if (i >= record.count) {
@@ -64,8 +65,12 @@ inline bool valid_record(const RuleRecord& record) {
     else if (rule.method != Method::LEGACY && version < 2)
       version = 2;
     if (!entry.epoch || entry.epoch > record.archive_epoch || entry.from_contract > 1U ||
-        rule.method == Method::COMPARE || ranges.find(rule.carrier, rule.from) || !ranges.add(rule, 21000101U))
+        rule.method == Method::COMPARE || !rule.valid(21000101U))
       return false;
+    for (size_t j = 0; j < i; ++j) {
+      const auto& prior = record.entries[j];
+      if (entry.carrier == prior.carrier && entry.from < prior.until && prior.from < entry.until) return false;
+    }
   }
   return record.version == version;
 }
@@ -102,7 +107,7 @@ class Corrections {
     usable_ = false;
     switch (store.load(record_)) {
       case LoadResult::MISSING:
-        record_ = {};
+        new (&record_) RuleRecord{};
         break;
       case LoadResult::FOUND:
         if (!valid_record(record_)) return false;
@@ -166,7 +171,8 @@ class Corrections {
     if (identical != record_.count) return index == record_.count ? SaveResult::UNCHANGED : SaveResult::CONFLICT;
     if (preview.revision != record_.revision) return SaveResult::STALE;
     if (index == record_.count && (preview.replace || record_.count == MAX_RULES)) return SaveResult::CONFLICT;
-    RuleRecord next = record_;
+    auto& next = candidate_;
+    next = record_;
     if (index == next.count) ++next.count;
     next.entries[index] = {fresh.selection,
                            rule.from,
@@ -187,7 +193,8 @@ class Corrections {
   SaveResult undo(Store& store, const Rule& expected, uint32_t revision) {
     if (!usable_) return SaveResult::UNAVAILABLE;
     if (revision != record_.revision) return SaveResult::STALE;
-    RuleRecord next = record_;
+    auto& next = candidate_;
+    next = record_;
     for (size_t i = 0; i < next.count; ++i) {
       if (!(next.entries[i].rule() == expected)) continue;
       next.entries[i] = next.entries[--next.count];
@@ -204,7 +211,8 @@ class Corrections {
     if (!usable_) return SaveResult::UNAVAILABLE;
     if (revision != record_.revision) return SaveResult::STALE;
     if (record_.archive_epoch == UINT32_MAX) return SaveResult::INVALID;
-    RuleRecord next = record_;
+    auto& next = candidate_;
+    next = record_;
     ++next.archive_epoch;
     return save_(store, next);
   }
@@ -257,6 +265,8 @@ class Corrections {
   }
 
   RuleRecord record_{};
+  // The controller stores Corrections in PSRAM and serializes all writers.
+  RuleRecord candidate_{};
   bool usable_{};
 };
 

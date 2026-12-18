@@ -228,13 +228,17 @@ int main(){
         clock = section(fixture, "struct Clock {", "// COMPONENT_TARIFF_DATES").replace("Clock", "CalendarClock")
         calendar = (ROOT / "components/openquatt_energy_history/ContractTariffTime.h").read_text()
         calendar = calendar[calendar.index("namespace esphome::"):]
+        contract_plan = section(ENERGY_CPP, "void OpenQuattEnergyHistory::publish_contract_catalog_(",
+                                "void OpenQuattEnergyHistory::configure_contract_sources_(")
+        wall_time = section(ENERGY_CPP, "uint64_t wall_ms_(", "\n")
         source = HTTP_STUBS + r"""
 #include <ctime>
 #include <functional>
+#include <sys/time.h>
 #include "EnergyHistoryCosts.h"
 #include "ContractTariffRecord.h"
 #include "EnergyHistoryCorrection.h"
-""" + clock + calendar + r"""
+""" + clock + calendar + wall_time + r"""
 namespace costs = esphome::openquatt_energy_history::costs;
 namespace correction = esphome::openquatt_energy_history::correction;
 struct HourStateLock {
@@ -250,6 +254,12 @@ namespace esphome::openquatt_common {
   bool allocate_external(size_t n){assert(n==192||n==2048);if(fail_alloc)return false;data_.reset(new T[n]);size_=n;++live_buffers;return true;}
   explicit operator bool()const{return bool(data_);}
   T* data(){return data_.get();}size_t size()const{return size_;}
+ };
+ template<class T,size_t N>class PsramObjectArray{
+  std::unique_ptr<T[]> data_;
+  public:
+  bool allocate(){if(fail_alloc)return false;data_.reset(new T[N]{});return true;}
+  T& operator[](size_t i){return data_[i];}
  };
 }
 constexpr size_t HOURLY_SLOT_COUNT=1;
@@ -283,7 +293,13 @@ class OpenQuattEnergyHistory {
  static bool parse_import_uint32_(const std::string&,uint32_t*);
  uint32_t enqueue_contract_edit_(const ContractRequest&){return ++contract_edits;}
  uint32_t enqueue_history_correction_(const CorrectionRequest&){return ++correction_commands;}
- void write_contract_plan_(httpd_req_t*){}
+ mutable std::mutex contract_catalog_mutex_;
+ std::atomic<uint32_t> contract_calendar_epoch_{0};
+ std::atomic<bool> contract_storage_unconfirmed_{false};
+ bool manual_contracts_enabled_() const{return false;}
+ void publish_contract_catalog_(const costs::ContractTariffCatalog&);
+ bool copy_contract_catalog_(costs::ContractTariffCatalog&) const;
+ void write_contract_plan_(httpd_req_t*);
  void write_correction_response_(httpd_req_t*,uint32_t){}
  void write_correction_list_(httpd_req_t*){}
  void* hour_state_mutex_=nullptr;
@@ -295,8 +311,13 @@ class OpenQuattEnergyHistory {
  bool find_day_costs_(uint32_t,EnergyHistoryRecord*,costs::CostRecord*){return false;}
  uint32_t active_date_key_=0,flash_slot_count_=0,next_sequence_=0,next_hour_sequence_=0;
  uint32_t hour_flash_slot_count_=0,next_hour_flash_sequence_=0;
- struct State {uint8_t export_date_bitmap[8]{};HourDay http_hour_record;} state;
+ struct State {
+  uint8_t export_date_bitmap[8]{};
+  HourDay http_hour_record;
+  costs::ContractTariffCatalog contract_catalog;
+ } state;
  State* state_(){return &state;}
+ const State* state_()const{return &state;}
  Clock* clock_=nullptr;
  bool time_is_valid_(){return false;}
  bool record_has_values_(EnergyHistoryValues values){return values.electrical_input_wh!=0;}
@@ -322,7 +343,7 @@ class OpenQuattEnergyHistory {
  bool write_cost_line_(class ChunkedTextWriter&,uint32_t,uint32_t,const costs::DayCosts&) const;
  std::string import_history_records(const std::string&,uint32_t generation,bool){assert(generation==1);++imports;return "{}";}
 };
-""" + trim + parser + origin + path_match + writer + route + export + r"""
+""" + trim + parser + origin + path_match + writer + route + export + contract_plan + r"""
 bool OpenQuattEnergyHistory::write_export_record_(ChunkedTextWriter* writer,uint32_t,int16_t,const EnergyHistoryValues&,bool* first,const costs::DayCosts*,costs::StoredHour) const {
  const bool ok=writer->printf("%s{\"energy_hp_electric\":123456789}",*first?"":",");
  *first=false;
@@ -374,6 +395,26 @@ int main(){
  AsyncWebServerRequest contracts("/energy/contracts",HTTP_POST);assert(h.canHandle(&contracts));
  contracts.args={{"csrf_token","valid"},{"carrier","electricity"},{"revision","1"},{"rows","20261129,0,240000"}};
  h.handleRequest(&contracts);assert(contracts.raw.status=="202 Accepted"&&p.contract_edits==1);
+ AsyncWebServerRequest empty_contracts("/energy/contracts");
+ h.handleRequest(&empty_contracts);
+ assert(empty_contracts.raw.ended&&empty_contracts.raw.body.find(R"("available":true)")!=std::string::npos);
+ costs::ContractTariffCatalog confirmed;
+ confirmed.records[0].revision=7;
+ confirmed.records[0].entries[0]={costs::contract_date_boundary(20261129),0,240000};
+ confirmed.records[0].count=1;
+ p.publish_contract_catalog_(confirmed);
+ AsyncWebServerRequest confirmed_contracts("/energy/contracts");
+ h.handleRequest(&confirmed_contracts);
+ assert(confirmed_contracts.raw.ended&&confirmed_contracts.raw.body.find(R"("revision":7)")!=std::string::npos);
+ assert(confirmed_contracts.raw.body.find(R"("price_micros":240000)")!=std::string::npos);
+ p.contract_storage_unconfirmed_=true;
+ AsyncWebServerRequest uncertain_contracts("/energy/contracts");
+ h.handleRequest(&uncertain_contracts);
+ assert(uncertain_contracts.raw.ended&&uncertain_contracts.raw.body.find(R"("available":false)")!=std::string::npos);
+ assert(uncertain_contracts.raw.body.find("240000")==std::string::npos);
+ AsyncWebServerRequest memory_unavailable("/energy/contracts");
+ fail_alloc=true;h.handleRequest(&memory_unavailable);fail_alloc=false;
+ assert(memory_unavailable.raw.status=="503 Service Unavailable"&&memory_unavailable.raw.chunks==0);
  p.flash_slot_count_=p.next_sequence_=128;
  p.hour_flash_slot_count_=p.next_hour_flash_sequence_=1;
  for(bool day:{true,false}){

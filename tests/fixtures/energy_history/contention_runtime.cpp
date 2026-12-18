@@ -21,6 +21,8 @@
 #include <cstring>
 #include <functional>
 #include <initializer_list>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -154,7 +156,23 @@ std::array<std::vector<uint8_t>, 4> contract_blobs;
 std::vector<uint8_t> pending_contract_blob;
 size_t pending_contract_index;
 bool fail_contract_commit, fail_contract_read;
+bool fail_correction_buffer;
+bool skip_correction_read_copy;
+std::vector<const void*> correction_io_addresses;
 unsigned contract_commits;
+template <typename T>
+struct RAMAllocator {
+  enum Flags { ALLOC_INTERNAL };
+  explicit RAMAllocator(Flags) {}
+  T* allocate(size_t count) {
+    assert(count == 1 && sizeof(T) == sizeof(correction::RuleRecord));
+    if (fail_correction_buffer) return nullptr;
+    auto* address = static_cast<T*>(std::malloc(sizeof(T)));
+    assert(address);
+    correction_io_addresses.push_back(address);
+    return address;
+  }
+};
 size_t contract_key(const char* key) {
   if (std::strcmp(key, "contracts_v1") == 0) return 0;
   if (std::strcmp(key, "corrections_v1") == 0) return 1;
@@ -165,6 +183,9 @@ size_t contract_key(const char* key) {
 
 int nvs_set_blob(nvs_handle_t, const char* key, const void* src, size_t size) {
   if (const auto i = contract_key(key); i < contract_blobs.size()) {
+    if (i == 1)
+      assert(std::find(correction_io_addresses.begin(), correction_io_addresses.end(), src) !=
+             correction_io_addresses.end());
     const auto* bytes = static_cast<const uint8_t*>(src);
     pending_contract_blob.assign(bytes, bytes + size);
     pending_contract_index = i;
@@ -178,10 +199,14 @@ int nvs_set_blob(nvs_handle_t, const char* key, const void* src, size_t size) {
 }
 int nvs_get_blob(nvs_handle_t, const char* key, void* dst, size_t* size) {
   if (const auto i = contract_key(key); i < contract_blobs.size()) {
+    if (i == 1)
+      assert(std::find(correction_io_addresses.begin(), correction_io_addresses.end(), dst) !=
+             correction_io_addresses.end());
     if (i == 0 && fail_contract_read) return 1;
     if (contract_blobs[i].empty()) return ESP_ERR_NVS_NOT_FOUND;
     if (*size < contract_blobs[i].size()) return 1;
     *size = contract_blobs[i].size();
+    if (i == 1 && skip_correction_read_copy) return ESP_OK;
     std::memcpy(dst, contract_blobs[i].data(), *size);
     return ESP_OK;
   }
@@ -493,6 +518,7 @@ class esphome::openquatt_energy_history::OpenQuattEnergyHistory {
   std::atomic<uint32_t> contract_edit_status_{0};
   std::atomic<uint32_t> contract_calendar_epoch_{0};
   std::atomic<bool> contract_storage_unconfirmed_{false};
+  mutable std::mutex contract_catalog_mutex_;
   std::atomic<bool> follow_pending_{false};
   uint32_t last_contract_retry_ms_{};
   bool permit_manual{};
@@ -1599,7 +1625,11 @@ int main() {
     assert(!rules.applies(rule, evidence) && pending_contract_blob.empty() && contract_blobs[1].empty());
     fail_contract_commit = false;
     assert(rules.restore(nvs));
-    assert(rules.confirm(nvs, *plan, evidence, today) == SaveResult::SAVED);
+    skip_correction_read_copy = true;
+    assert(rules.confirm(nvs, *plan, evidence, today) == SaveResult::UNCONFIRMED);
+    assert(!rules.applies(rule, evidence));
+    skip_correction_read_copy = false;
+    assert(rules.restore(nvs) && rules.applies(rule, evidence));
     assert(contract_blobs[1].size() == sizeof(correction::RuleRecord) && contract_commits == 1);
 
     CorrectionNvsStore boot_nvs;
@@ -1631,6 +1661,10 @@ int main() {
     const auto plan = history.state.corrections.preview(rule, {}, evidence, 20261114U);
     assert(plan && history.state.corrections.confirm(store, *plan, evidence, 20261114U) == SaveResult::SAVED);
     const auto original = history.flash.bytes;
+    fail_correction_buffer = true;
+    assert(history.import_days("day|20261112|200|350|0\n") == R"({"ok":false,"error":"archive_write_unconfirmed"})");
+    assert(history.flash.bytes == original && contract_commits == 1);
+    fail_correction_buffer = false;
     fail_contract_commit = true;
     history.clear_history();
     assert(history.flash.bytes == original && history.clears == 0 && history.archive_clear_generation_ == 0);

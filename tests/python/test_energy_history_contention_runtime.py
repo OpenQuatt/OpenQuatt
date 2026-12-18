@@ -24,7 +24,7 @@ class EnergyHistoryContentionRuntimeTest(unittest.TestCase):
         methods = (
             "loop", "on_shutdown", "force_flush", "refresh_hourly_retention", "service_pending_history_",
             "process_pending_history_locked_", "flush_current_day_locked_", "setup_daily_counters_",
-            "observe_daily_date_", "load_contracts_", "configure_contract_sources_", "enqueue_contract_edit_", "set_fixed_contracts", "contract_ticks_", "synchronize_contract_clock", "contract_rate_", "apply_planned_contracts_", "capture_day_totals", "set_cost_rates", "set_dynamic_cost_rates", "set_cost_auxiliary_quality", "current_heating_rates", "apply_sample_locked_",
+            "observe_daily_date_", "load_contracts_", "publish_contract_catalog_", "configure_contract_sources_", "enqueue_contract_edit_", "set_fixed_contracts", "contract_ticks_", "synchronize_contract_clock", "contract_rate_", "apply_planned_contracts_", "capture_day_totals", "set_cost_rates", "set_dynamic_cost_rates", "set_cost_auxiliary_quality", "current_heating_rates", "apply_sample_locked_",
             "load_corrections_", "prepare_history_replacement_locked_", "history_correction_source_current_locked_",
             "enqueue_history_correction_", "read_correction_response_", "service_history_correction_", "contract_correction_current_",
             "qualified_correction_date_", "prepare_history_correction", "confirm_history_correction", "undo_history_correction",

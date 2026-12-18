@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 #include "esp_random.h"
 #include "esp_system.h"
@@ -112,27 +113,31 @@ class CorrectionNvsStore {
   CorrectionNvsStore& operator=(const CorrectionNvsStore&) = delete;
   ~CorrectionNvsStore() { this->close_(); }
 
-  correction::LoadResult load(correction::RuleRecord& record) const {
+  correction::LoadResult load(correction::RuleRecord& record) {
     using Result = correction::LoadResult;
+    auto* buffer = this->io_buffer_();
+    if (buffer == nullptr) return Result::ERROR;
     nvs_handle_t handle;
     auto status = nvs_open(SHUTDOWN_NAMESPACE, NVS_READONLY, &handle);
     if (status != ESP_OK) return status == ESP_ERR_NVS_NOT_FOUND ? Result::MISSING : Result::ERROR;
-    // The correction registry lives in PSRAM. Keep the flash driver's I/O
-    // buffer on the internal task stack, then copy after NVS has finished.
-    correction::RuleRecord readback;
-    size_t size = sizeof(readback);
-    status = nvs_get_blob(handle, KEY, &readback, &size);
+    // Discard the staged bytes before verifying the committed record.
+    new (buffer) correction::RuleRecord{};
+    size_t size = sizeof(*buffer);
+    status = nvs_get_blob(handle, KEY, buffer, &size);
     nvs_close(handle);
     if (status == ESP_ERR_NVS_NOT_FOUND) return Result::MISSING;
-    if (status != ESP_OK || size != sizeof(readback)) return Result::ERROR;
-    record = readback;
+    if (status != ESP_OK || size != sizeof(*buffer)) return Result::ERROR;
+    record = *buffer;
     return Result::FOUND;
   }
 
   bool stage(const correction::RuleRecord& record) {
-    if (this->open_ || nvs_open(SHUTDOWN_NAMESPACE, NVS_READWRITE, &this->handle_) != ESP_OK) return false;
+    if (this->open_) return false;
+    auto* buffer = this->io_buffer_();
+    if (buffer == nullptr || nvs_open(SHUTDOWN_NAMESPACE, NVS_READWRITE, &this->handle_) != ESP_OK) return false;
     this->open_ = true;
-    if (nvs_set_blob(this->handle_, KEY, &record, sizeof(record)) == ESP_OK) return true;
+    *buffer = record;
+    if (nvs_set_blob(this->handle_, KEY, buffer, sizeof(*buffer)) == ESP_OK) return true;
     this->close_();
     return false;
   }
@@ -147,12 +152,23 @@ class CorrectionNvsStore {
  private:
   static constexpr const char* KEY = "corrections_v1";
 
+  correction::RuleRecord* io_buffer_() {
+    // Share one internal buffer between stage and readback. The candidate
+    // remains in PSRAM so the caller can verify the exact persisted bytes.
+    if (!this->buffer_) {
+      RAMAllocator<correction::RuleRecord> allocator(RAMAllocator<correction::RuleRecord>::ALLOC_INTERNAL);
+      if (auto* storage = allocator.allocate(1)) this->buffer_.reset(new (storage) correction::RuleRecord{});
+    }
+    return this->buffer_.get();
+  }
+
   void close_() {
     if (this->open_) nvs_close(this->handle_);
     this->open_ = false;
   }
   nvs_handle_t handle_{};
   bool open_{};
+  std::unique_ptr<correction::RuleRecord, decltype(&std::free)> buffer_{nullptr, &std::free};
 };
 
 constexpr uint8_t CLEAN_SHUTDOWN_VERSION = 1U;
@@ -2791,9 +2807,30 @@ void OpenQuattEnergyHistory::write_correction_list_(httpd_req_t* request) {
   if (writer.printf("]}")) writer.finish();
 }
 
+void OpenQuattEnergyHistory::publish_contract_catalog_(const costs::ContractTariffCatalog& catalog) {
+  const std::lock_guard lock(this->contract_catalog_mutex_);
+  this->state_()->contract_catalog = catalog;
+  this->contract_storage_unconfirmed_.store(false);
+}
+
+bool OpenQuattEnergyHistory::copy_contract_catalog_(costs::ContractTariffCatalog& catalog) const {
+  const std::lock_guard lock(this->contract_catalog_mutex_);
+  if (this->contract_storage_unconfirmed_.load()) return false;
+  catalog = this->state_()->contract_catalog;
+  return true;
+}
+
 void OpenQuattEnergyHistory::write_contract_plan_(httpd_req_t* request) {
-  // Read committed configurations rather than sharing the main loop's mutable
-  // schedule buffers with HTTPD. The selected source need not have a known price.
+  openquatt_common::PsramObjectArray<costs::ContractTariffCatalog, 1> snapshot;
+  if (!snapshot.allocate()) {
+    openquatt_common::send_http_status(request, openquatt_common::HttpStatus::SERVICE_UNAVAILABLE,
+                                       R"({"ok":false,"error":"serialization_unavailable"})");
+    return;
+  }
+  // Only hold the lock for the copy, never for network writes or flash I/O.
+  const bool available = this->copy_contract_catalog_(snapshot[0]);
+  const auto& catalog = snapshot[0];
+  const bool present = available && catalog.revision() != 0U;
   ChunkedTextWriter writer(request);
   if (!writer.begin_response("application/json", false, true)) return;
   const auto epoch = this->contract_calendar_epoch_.load();
@@ -2811,10 +2848,6 @@ void OpenQuattEnergyHistory::write_contract_plan_(httpd_req_t* request) {
       !writer.printf(R"("can_remove":true,"remove_by_date":true,"workspace":true,"scheduled_tariffs":%s,"carriers":[)",
                      manual))
     return;
-  costs::ContractTariffCatalog catalog;
-  const auto read = read_contract_catalog_(catalog);
-  const bool present = read == ESP_OK && catalog.valid(this->contract_timezone_);
-  const bool available = !this->contract_storage_unconfirmed_.load() && (present || read == ESP_ERR_NVS_NOT_FOUND);
   const auto row = [&](size_t i) {
     const auto& record = catalog.records[i];
     const auto* selected = present && available && today && this->manual_contracts_enabled_()
@@ -2888,7 +2921,7 @@ void OpenQuattEnergyHistory::load_contracts_() {
     ESP_LOGW(TAG, "Tariff contract catalogue is unavailable");
     return;
   }
-  this->state_()->contract_catalog = catalog;
+  this->publish_contract_catalog_(catalog);
   this->configure_contract_sources_();
   for (size_t i = 0; i < this->state_()->contracts.size(); ++i) {
     auto& carrier = this->state_()->contracts[i];
@@ -3035,7 +3068,7 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts
     this->contract_storage_unconfirmed_.store(!old_verified);
     return ContractEdit::STORAGE_UNAVAILABLE;
   }
-  catalog = staged;
+  this->publish_contract_catalog_(staged);
   this->configure_contract_sources_();
   for (size_t i = 0; i < state.contracts.size(); ++i) {
     auto& target = state.contracts[i];
@@ -3098,8 +3131,7 @@ void OpenQuattEnergyHistory::apply_planned_contracts_(uint32_t sample_ms, uint64
       return;
     }
   }
-  this->contract_storage_unconfirmed_.store(false);
-  catalog = checkpoint;
+  this->publish_contract_catalog_(checkpoint);
   this->configure_contract_sources_(true);
   this->follow_pending_.store(false);
 }
@@ -3152,7 +3184,7 @@ const costs::TariffSchedule* OpenQuattEnergyHistory::contract_rate_(size_t index
     return &unavailable;
   }
   carrier.write_failed = false;
-  this->state_()->contract_catalog = checkpoint;
+  this->publish_contract_catalog_(checkpoint);
   return selection.schedule;
 }
 
