@@ -62,9 +62,11 @@ Gebruik een dev-kanaal alleen als je bewust test en weet dat de firmware nog kan
 Vanuit een nieuwere dev-versie kan het kanaal `main` een downgrade aanbieden.
 Controleer de doelversie en bevestig dat je wilt teruggaan.
 
-1. Download vóór de downgrade een actuele JSON-back-up via **Losse back-ups → Instellingen** op de pagina voor back-ups. Bewaar ook het bestand van vóór de upgrade.
+Bewaar vóór de overstap naar firmware met ESPHome 2026.12 of nieuwer een JSON-back-up van je instellingen. Gebruik op de pagina voor back-ups **Losse back-ups → Instellingen**. Met dit bestand heb je de waarden die op de oudere firmware in gebruik waren.
+
+1. Download via dezelfde route opnieuw een back-up vlak vóór een downgrade als je de tussentijdse wijzigingen wilt meenemen.
 2. Controleer na de herstart het actieve debiet, de regelmodus en de tarieven. Vanaf ESPHome 2026.12 kan oudere firmware voor sommige instellingen een eerdere waarde of de standaardwaarde lezen.
-3. Importeer de actuele back-up via **Back-up herstellen**. Controleer welke velden de oudere versie heeft overgeslagen en lees de instellingen na de volgende herstart opnieuw uit. Oudere webapps kunnen de inkooptoeslagen afronden.
+3. Kies via **Back-up herstellen** het bestand met de waarden die je wilt terugzetten. Controleer welke velden de oudere versie heeft overgeslagen en lees de instellingen na de volgende herstart opnieuw uit. Oudere webapps kunnen de inkooptoeslagen afronden.
 
 Maak vóór opnieuw upgraden ook een back-up van wijzigingen op de oudere versie.
 Controleer de opstelling en netwerkvoorkeur afzonderlijk. Houd het MQTT-wachtwoord apart.
