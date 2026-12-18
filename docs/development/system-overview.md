@@ -90,13 +90,12 @@ Package include order is intentional:
 12. `oq_flow_autotune`
 13. `oq_boiler_control`
 14. `oq_energy`
-15. `oq_cic`
-16. `oq_ha_inputs`
-17. `oq_local_sensors`
-18. `oq_sensor_sources`
-19. `oq_webserver`
-20. `oq_HP_io` (HP1 always; HP2 only on Duo)
-21. `openquatt_incident_manager` (heat-pump incident lifecycle and availability)
+15. `oq_ha_inputs`
+16. `oq_local_sensors`
+17. `oq_sensor_sources`
+18. `oq_webserver`
+19. `oq_HP_io` (HP1 always; HP2 only on Duo)
+20. `openquatt_incident_manager` (heat-pump incident lifecycle and availability)
 
 This order mirrors data dependencies and ownership boundaries.
 The Heatpump Controller Q profile includes the room/setpoint/heating-enable source selectors and `oq_ot_slave`; it uses the ESP-IDF RMT-based OpenTherm runtime.
@@ -116,7 +115,6 @@ OpenQuatt follows strict subsystem ownership:
 - **Pump iPWM regulation**: `oq_flow_control`
 - **Boiler relay control**: `oq_boiler_control`
 - **Heat-pump incident lifecycle and availability**: `openquatt_incident_manager`
-- **External feed ingest**: `oq_cic`
 - **External HA proxy ingest**: `oq_ha_inputs`
 - **Local DS18B20 ingest**: `oq_local_sensors`
 - **Source selection and selected-source synthesis**: `oq_sensor_sources`
