@@ -85,6 +85,29 @@ test("a lost response, expired ticket or different readback never claims success
   }
 });
 
+test("readback rejects unsolicited changes to the schedule and the active tariff", async () => {
+  const active = { ...before, through: 20261231 };
+  const scheduled = { ...after, scheduled: true };
+  const original = payload(3, [active, scheduled]);
+  Object.assign(original, { manual: true, workspace: true, scheduled_tariffs: true, today: 20261213 });
+  Object.assign(original.carriers[0], { using: active.start, managed: true });
+  original.carriers[1].managed = false;
+  const plan = normalizeContractPlan(original, "electricity");
+  for (const change of [
+    () => {},
+    result => { result.carriers[0].rows[1].scheduled = false; },
+    result => { result.carriers[0].using = 0; },
+  ]) {
+    const result = structuredClone(original);
+    change(result);
+    const replies = [accepted, status("unchanged"), { status: 200, data: result }];
+    const checked = await saveContractPlan(plan, plan.rows, { run: async () => replies.shift() });
+    assert.equal(checked.status, result.carriers[0].rows[1].scheduled && result.carriers[0].using
+      ? "unchanged" : "unconfirmed");
+    assert.equal(replies.length, 0);
+  }
+});
+
 test("does not hide a stale revision or clock rejection; bounds pending polls", async () => {
   for (const expected of ["stale", "clock_unavailable", "unconfirmed"]) {
     let polls = 0;
@@ -101,6 +124,7 @@ test("the Dutch planner lists saved periods, preserves an open end and waits for
   const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } =
     await import("../js/src/settings/tariff-contract-planner.js");
   const { state } = await import("../js/src/core/state.js");
+  const { tariffWorkspace, updateTariffWorkspace } = await import("../js/src/core/tariff-contracts.js");
   const { setLocale } = await import("../js/src/i18n/index.js");
   const oldWindow = globalThis.window;
   const oldFetch = globalThis.fetch;
@@ -108,6 +132,9 @@ test("the Dutch planner lists saved periods, preserves an open end and waits for
   globalThis.window.location = { pathname: "/openquatt.html" };
   setLocale("nl");
   const calls = [];
+  updateTariffWorkspace(plan);
+  const oldRequest = Promise.resolve(plan);
+  tariffWorkspace.pending = oldRequest;
   let release;
   let committed = false;
   globalThis.fetch = async (path, options) => {
@@ -126,6 +153,7 @@ test("the Dutch planner lists saved periods, preserves an open end and waits for
   t.after(() => {
     act("close-tariff-contracts");
     state.systemModal = "";
+    updateTariffWorkspace(null);
     globalThis.window = oldWindow;
     globalThis.fetch = oldFetch;
   });
@@ -160,6 +188,8 @@ test("the Dutch planner lists saved periods, preserves an open end and waits for
   release();
   await flush();
   assert.match(renderContractPlanner(), /Contracten opgeslagen/);
+  assert.equal(tariffWorkspace.plan.revision, 4);
+  assert.notEqual(tariffWorkspace.pending, oldRequest);
   assert.match(renderContractPlanner(), /Vanaf 1 jan 2027, zonder einddatum/);
   assert.match(renderContractPlanner(), /Gepland/);
   assert.match(renderContractPlanner(), /0,18 €\/kWh/);

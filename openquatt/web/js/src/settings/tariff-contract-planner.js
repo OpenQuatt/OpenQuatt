@@ -550,8 +550,11 @@ async function save(current, activate = false, stopUse = false, remove = false, 
   }
   const reloadRequired = ["stale", "unconfirmed", "clock_unavailable", "storage_unavailable"].includes(message);
   Object.assign(current, { busy: false, message });
+  if (next && (!tariffWorkspace.plan || next.revision >= tariffWorkspace.plan.revision))
+    updateTariffWorkspace(next, current.inline ? message : "");
+  else if (!next && current.inline && reloadRequired)
+    updateTariffWorkspace(null);
   if (current.inline) {
-    updateTariffWorkspace(next || (reloadRequired ? null : plan), next ? message : "");
     if (next && session === current && state.systemModal === modal) {
       if (result.status === "saved" && !remove && draft.pastStart) {
         const timeline = next.timelines[draft.carrier];

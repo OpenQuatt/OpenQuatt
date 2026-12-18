@@ -28,7 +28,7 @@ function button(action, label, off, primary = false, i, context) {
 
 export const renderCorrectionLauncher = () =>
   typeof __OQ_PREVIEW__ !== "undefined" && __OQ_PREVIEW__ && globalThis.__OQ_TARIFF_DEMO__
-    ? `<oq-reprice data-theme="${state.overviewTheme === "dark" ? "dark" : "light"}"></oq-reprice>` : button("manage", t("tariffCorrection.manage"));
+    ? `<oq-reprice data-theme="${state.overviewTheme === "dark" ? "dark" : "light"}"></oq-reprice>` : button("open", t("tariffCorrection.manage"));
 
 const dual = id => id === method.daily || id === method.nl;
 const average = id => id === method.average || id === method.repriceAverage;
@@ -288,6 +288,7 @@ function linkGap(current, catalog) {
 
 function previewCommand(current) {
   const rule = draftRule(current.draft);
+  if (average(current.draft.method) && !current.draft.price.trim()) return { status: "averageRequired" };
   if (!rule || !current.today || rule.until > current.today) return { status: "invalid" };
   if (current.plan.rules.some(old => old.carrier === rule.carrier && old.start < rule.until && rule.start < old.until))
     return { status: "conflict" };
@@ -487,15 +488,11 @@ export function handleTariffCorrectionAction(action, launcher) {
     return true;
   } else if ((mode === "preview" || mode === "apply") && current.draft) {
     current.draft.calendar = null;
-    const rule = draftRule(current.draft);
-    if (average(current.draft.method) && !current.draft.price.trim()) current.status = "averageRequired";
-    else if (!rule || !current.today || rule.until > current.today) current.status = "invalid";
-    else if (current.plan.rules.some(old => old.carrier === rule.carrier && old.start < rule.until && rule.start < old.until))
-      current.status = "conflict";
-    else if (current.plan.rules.length >= 16) current.status = "full";
+    const command = previewCommand(current);
+    if (command.status) current.status = command.status;
     else if (mode === "preview" || current.result?.can_confirm) {
       void operation(current, mode === "preview" ? "preview" : "confirm",
-        { rule, preview: current.result?.ticket, contractRevision: current.contractRevision });
+        { ...command, preview: current.result?.ticket });
       return true;
     }
   }

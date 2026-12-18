@@ -65,6 +65,25 @@ test("periodekeuze leest alle dagen één keer en een vertraagd antwoord kan gee
   assert.equal(getUnpricedHistory().periods[0].start, 20261212);
 });
 
+test("bevestigde tariefwijziging ververst dezelfde meetdagen en weert een oude catalogus", async t => {
+  const { updateTariffWorkspace } = await import("../js/src/core/tariff-contracts.js");
+  t.after(() => updateTariffWorkspace(null));
+  const raw = head.replace("boot", "new-tariff") + day(1, 20261212, 1500);
+  const old = { ...plan, revision: 1 };
+  const current = { ...plan, revision: 2, timelines: { gas: [],
+    electricity: [{ start: 20261212, through: 20261212, price_micros: 300000 }] } };
+  const refresh = (catalog, render = () => {}) => refreshUnpricedHistory(raw, () => assert.fail(), render, catalog);
+  updateTariffWorkspace(null);
+  let release;
+  const stale = refresh(() => new Promise(resolve => { release = resolve; }), () => assert.fail());
+  updateTariffWorkspace(current);
+  await refresh(async () => current);
+  release(old);
+  await stale;
+  assert.equal(getUnpricedHistory().catalogRevision, 2);
+  assert.equal(getUnpricedHistory().periods[0].contract.price_micros, 300000);
+});
+
 test("Verbruik geeft de gekozen dagen aan de editor door en weigert een live of te ruime periode", async t => {
   const previous = { fetch: globalThis.fetch, window: globalThis.window };
   globalThis.window = Object.create(globalThis);

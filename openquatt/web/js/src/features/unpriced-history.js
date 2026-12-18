@@ -26,20 +26,21 @@ export async function refreshUnpricedHistory(raw, read, render, catalog = loadCo
   const workspace = tariffWorkspace.plan?.revision;
   if (index.key === key && index.costs === costs.revision && index.workspace === workspace && !index.failed) return;
   const current = index = { key, costs: costs.revision, workspace, revision: index.revision + 1, periods: [] };
+  const isCurrent = () => index === current && costs === getTariffCosts() && workspace === tariffWorkspace.plan?.revision;
   if (!/^@schema\|3$/m.test(raw) || !/^@day_retention\|1\|/m.test(raw) || !/^@bounds\|[1-9]/m.test(raw)) return;
   try {
     const full = /^@range\|0\|0\|/m.test(raw) ? raw : await read("/energy/history?hours=0");
-    if (index !== current || costs !== getTariffCosts()) return;
+    if (!isCurrent()) return;
     if (stamp(full) !== key || !/^@range\|0\|0\|/m.test(full)) throw Error("history-changed");
     const plan = await catalog("electricity");
-    if (!plan.available || !plan.today) throw Error("no-calendar");
-    if (index !== current || costs !== getTariffCosts()) return;
+    if (!isCurrent()) return;
+    if (!plan.available || !plan.today || plan.revision < (workspace ?? 0)) throw Error("no-calendar");
     current.periods = unpricedPeriods(full, plan, costs.days);
     current.catalogRevision = plan.revision;
   } catch {
     current.failed = true;
   }
-  if (index === current && costs === getTariffCosts()) {
+  if (isCurrent()) {
     current.revision++;
     render();
   }

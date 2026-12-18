@@ -169,6 +169,19 @@ export async function loadContractPlan(carrier, run = request) {
   return plan;
 }
 
+function sameSavedSchedule(saved, submitted, original, carrier, today, { schedule, editedStart }) {
+  const withdrawn = schedule === 0 && original.find(row => row.scheduled && row.start > today)?.start;
+  return saved.every((row, i) => {
+    const expected = submitted[i];
+    const old = editedStart ? original[i] : original.find(item => item.start === row.start);
+    if (schedule === row.start) return row.scheduled === true;
+    if (!old?.scheduled || withdrawn === row.start) return !row.scheduled;
+    // Saving a changed future tariff cancels its automatic activation.
+    const kept = row.start <= today || editedStart || encodeRows([expected], carrier) === encodeRows([old], carrier);
+    return !!row.scheduled === !!kept;
+  });
+}
+
 export async function saveContractPlan(plan, rows, {
   run = request, gasRows, followStart, activateStart = 0, editStart = 0, pastStart = 0, stopUse = false, removeStart = 0,
   wait = () => new Promise(resolve => setTimeout(resolve, 300)),
@@ -232,15 +245,21 @@ export async function saveContractPlan(plan, rows, {
     try {
       const saved = await loadContractPlan(both ? "electricity" : plan.carrier, run);
       const revision = plan.revision + (status === "saved" ? 1 : 0);
-      if (saved.available && saved.revision === revision && encodeRows(saved.rows, carrier) === encoded
-          && (!removeStart || (status === "saved" && saved.canRemove && saved.today &&
-            saved.using[carrier] === (stopUse ? 0 : plan.using[carrier])))
+      const matches = saved.available && saved.revision === revision && carrierIds.every(id => {
+        const selected = id === carrier || both;
+        const original = plan.timelines[id];
+        const submitted = !selected ? original : id === carrier ? rows : gasRows;
+        const expected = !selected ? encodeRows(original, id) : id === carrier ? encoded : gas;
+        const using = selected && stopUse ? 0 : (selected && activateStart) || plan.using[id];
+        return saved.using[id] === using && encodeRows(saved.timelines[id], id) === expected &&
+          sameSavedSchedule(saved.timelines[id], submitted, original, id, plan.today,
+            { schedule: selected && plan.scheduledTariffs ? followStart : undefined,
+              editedStart: selected && (pastStart || editStart) });
+      });
+      if (matches
+          && (!removeStart || (status === "saved" && saved.canRemove && saved.today))
           && (!stopUse || (saved.canStop && !saved.using[carrier]))
-          && (followStart === undefined || (plan.scheduledTariffs && followStart
-            ? (both ? carrierIds : [carrier]).every(id => saved.timelines[id].some(row => row.start === followStart && row.scheduled))
-            : saved.follow === followStart && saved.using.electricity === plan.using.electricity))
-          && (!activateStart || (saved.using[carrier] === activateStart && (!both || saved.using.gas === activateStart)))
-          && (!both || encodeRows(saved.timelines.gas, "gas") === gas)) return { status, plan: saved };
+          && (followStart === undefined || plan.scheduledTariffs || saved.follow === followStart)) return { status, plan: saved };
     } catch {
       return { status: "unconfirmed" };
     }

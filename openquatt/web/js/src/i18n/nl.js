@@ -884,7 +884,7 @@ export default {
     alsoReprice: "Ook eerder geboekte kosten herberekenen",
     showAll: "Toon alle periodes",
     showLess: "Toon minder",
-    manage: "Kostenaanpassingen bekijken",
+    manage: "Historische kosten beheren",
     gaps: "Verbruik zonder prijs",
     link: "Tarief koppelen",
     days: "{count} verbruiksdagen",
