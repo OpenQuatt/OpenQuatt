@@ -92,7 +92,7 @@ test("Verbruik geeft de gekozen dagen aan de editor door en weigert een live of 
   globalThis.fetch = async (path, options) => {
     if (options.method === "POST") { posts.push(options.body); return Response.json({}, { status: 400 }); }
     if (path.endsWith("contracts")) return Response.json({ csrf_token: "mock", today: plan.today, carriers:
-      ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, rows: [] })) });
+      ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, managed: false, rows: [] })) });
     return Response.json({ csrf_token: "mock", revision: 0, supplements: true, reprice: true, rules: [] });
   };
   t.after(() => {
@@ -134,7 +134,7 @@ test("bestaand tarief koppelen begrenst de berekening tot de openstaande dagen e
   const posts = [];
   globalThis.fetch = async (path, options) => {
     if (path.endsWith("contracts")) return Response.json({ csrf_token: "mock", today: plan.today, carriers:
-      ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, rows: timeline.timelines[carrier] })) });
+      ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, managed: false, rows: timeline.timelines[carrier] })) });
     if (options.method === "POST") {
       posts.push(Object.fromEntries(options.body));
       return Response.json({ ticket: 1 }, { status: 202 });
@@ -174,7 +174,7 @@ test("dynamisch zonder prijs aanvaardt een eigen tarief uitsluitend voor de open
   const posts = [];
   globalThis.fetch = async (path, options) => {
     if (path.endsWith("contracts")) return Response.json({ csrf_token: "mock", today: plan.today, carriers:
-      ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, rows: timeline.timelines[carrier] })) });
+      ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, managed: false, rows: timeline.timelines[carrier] })) });
     if (options.method === "POST") {
       posts.push(Object.fromEntries(options.body));
       return Response.json({ ticket: 1 }, { status: 202 });

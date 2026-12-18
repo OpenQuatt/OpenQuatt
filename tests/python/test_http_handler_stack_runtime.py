@@ -219,7 +219,7 @@ int main(){
         path_match = section(ENERGY_CPP, "static bool url_path_matches", "static bool read_query_value")
         origin = section(MQTT_CPP, "bool header_matches_host_", "const char* skip_spaces_")
         requests = section(ENERGY_H, "  enum class ContractCarrier", "  // Main-loop only.") + section(
-            ENERGY_H, "  struct ContractRequest", "  struct CorrectionResponse"
+            ENERGY_H, "  enum class ContractUseChange", "  struct CorrectionResponse"
         )
         parser = section(ENERGY_CPP, "bool OpenQuattEnergyHistory::parse_import_uint32_",
                          "std::vector<std::string> OpenQuattEnergyHistory::split_import_fields_")
@@ -296,7 +296,6 @@ class OpenQuattEnergyHistory {
  mutable std::mutex contract_catalog_mutex_;
  std::atomic<uint32_t> contract_calendar_epoch_{0};
  std::atomic<bool> contract_storage_unconfirmed_{false};
- bool manual_contracts_enabled_() const{return false;}
  void publish_contract_catalog_(const costs::ContractTariffCatalog&);
  bool copy_contract_catalog_(costs::ContractTariffCatalog&) const;
  void write_contract_plan_(httpd_req_t*);
@@ -402,11 +401,13 @@ int main(){
  corrections.args["replace"]="20261128,20261129,240000";
  h.handleRequest(&corrections);assert(corrections.status==400&&p.correction_commands==2);
  AsyncWebServerRequest contracts("/energy/contracts",HTTP_POST);assert(h.canHandle(&contracts));
- contracts.args={{"csrf_token","valid"},{"carrier","electricity"},{"revision","1"},{"rows","20261129,0,240000"}};
+ contracts.args={{"csrf_token","valid"},{"carrier","electricity"},{"revision","1"},{"row","20261129,0,240000"}};
  h.handleRequest(&contracts);assert(contracts.raw.status=="202 Accepted"&&p.contract_edits==1);
- contracts.args["remove_start"]="20261129";
+ contracts.args["row"]="20261129,0,240000;20261130,0,250000";
  h.handleRequest(&contracts);assert(contracts.status==400&&p.contract_edits==1);
- contracts.args.erase("remove_start");contracts.args.erase("rows");contracts.args["remove_date"]="20261129";
+ contracts.args.erase("row");contracts.args["original_start"]="20261129";
+ h.handleRequest(&contracts);assert(contracts.status==400&&p.contract_edits==1);
+ contracts.args["remove"]="1";
  h.handleRequest(&contracts);assert(contracts.raw.status=="202 Accepted"&&p.contract_edits==2);
  AsyncWebServerRequest empty_contracts("/energy/contracts");
  h.handleRequest(&empty_contracts);

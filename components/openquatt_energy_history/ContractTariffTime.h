@@ -86,38 +86,20 @@ inline bool parse_contract_type(std::string_view extra, FixedContract& row) {
   return row.valid_rate();
 }
 
-// Transport form rows: start,through,micro-euros[,mode[,off_price,start_hour,end_hour]];... . Through can be 0
-// (no explicit end). The device, not the browser, resolves local dates.
-// An empty *present* field means cancel all future rows; never use this for
-// a missing field. The caller still enforces the revision and edit rules.
-inline bool parse_fixed_contract_rows(std::string_view input, FixedContract* output, size_t capacity, size_t& count) {
-  count = 0;
-  if (input.size() > capacity * 54U || (!input.empty() && !output)) return false;
-  size_t decoded = 0;
-  while (!input.empty()) {
-    if (decoded == capacity) return false;
-    const auto next = input.find(';');
-    uint32_t from{}, through{};
-    int32_t price{};
-    const auto row = input.substr(0, next);
-    const auto second = row.find(',', 9);
-    if (second == std::string_view::npos) return false;
-    const auto extra = row.find(',', second + 1);
-    if (!parse_tariff_date_price_fields(row.substr(0, extra), from, through, price)) return false;
-    const auto start = contract_date_boundary(from);
-    const auto end = through ? contract_date_boundary(through, true) : 0U;
-    if (!start || (through && (!end || end <= start))) return false;
-    FixedContract entry{start, end, price};
-    if (extra != std::string_view::npos && !parse_contract_type(row.substr(extra + 1), entry)) return false;
-    output[decoded++] = entry;
-    if (next == std::string_view::npos) {
-      count = decoded;
-      return true;
-    }
-    input.remove_prefix(next + 1U);
-    if (input.empty()) return false;
-  }
-  return true;
+// The device, not the browser, resolves local dates.
+inline bool parse_fixed_contract_row(std::string_view input, FixedContract& entry) {
+  if (input.size() > 54U || input.find(';') != std::string_view::npos) return false;
+  const auto second = input.find(',', 9);
+  if (second == std::string_view::npos) return false;
+  const auto extra = input.find(',', second + 1);
+  uint32_t from{}, through{};
+  int32_t price{};
+  if (!parse_tariff_date_price_fields(input.substr(0, extra), from, through, price)) return false;
+  const auto start = contract_date_boundary(from);
+  const auto end = through ? contract_date_boundary(through, true) : 0U;
+  if (!start || (through && (!end || end <= start))) return false;
+  entry = FixedContract{start, end, price};
+  return extra == std::string_view::npos || parse_contract_type(input.substr(extra + 1), entry);
 }
 
 }  // namespace esphome::openquatt_energy_history::costs

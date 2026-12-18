@@ -972,41 +972,12 @@
   outline-offset: 2px;
 }
 
-.oq-contract-intro,
 .oq-contract-heading,
 .oq-contract-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 14px;
-}
-
-.oq-contract-intro {
-  justify-content: space-between;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--oq-helper-line);
-  color: var(--oq-helper-modal-copy);
-}
-
-.oq-contract-intro [data-oq-action="add-tariff-contract"]::before {
-  content: "+";
-  font-size: 1.25rem;
-  margin-right: 8px;
-}
-
-.oq-contract-layout {
-  display: grid;
-  gap: 24px;
-  margin-top: 20px;
-}
-
-.oq-contract-list {
-  min-width: 0;
-  container: periods / inline-size;
-}
-
-.oq-contract-group + .oq-contract-group {
-  margin-top: 24px;
 }
 
 .oq-contract-heading {
@@ -1030,22 +1001,6 @@
   stroke: var(--oq-helper-accent-deep);
   stroke-width: 2;
   stroke-linejoin: round;
-}
-
-.oq-contract-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 24% 17% 9rem;
-  align-items: center;
-  gap: 6px 12px;
-  padding: 12px;
-  min-height: 44px;
-  border-top: 1px solid var(--oq-helper-line);
-  font-variant-numeric: tabular-nums;
-}
-
-.oq-contract-row.is-selected {
-  background: var(--oq-helper-accent-soft);
-  box-shadow: inset 3px 0 var(--oq-helper-accent);
 }
 
 .oq-contract-price,
@@ -1072,32 +1027,6 @@
   height: 7px;
   border-radius: 50%;
   background: var(--oq-helper-faint);
-}
-
-.oq-contract-state.is-planned::before {
-  background: var(--oq-helper-accent);
-}
-
-.oq-contract-row :is(.oq-contract-tools, .oq-contract-selected) {
-  grid-column: 4;
-  justify-self: end;
-  font-size: .875rem;
-}
-
-.oq-contract-tools {
-  display: grid;
-  justify-items: end;
-  gap: 4px;
-}
-
-.oq-contract-state b {
-  display: block;
-  color: var(--oq-helper-ink);
-}
-
-.oq-contract-selected {
-  font-weight: 600;
-  color: var(--oq-helper-accent-deep);
 }
 
 .oq-contract-editor {
@@ -1205,36 +1134,6 @@
   background: var(--oq-helper-accent-soft);
 }
 
-@container contracts (min-width: 60rem) {
-  .oq-contract-layout.is-editing {
-    grid-template-columns: minmax(0, 1fr) 25rem;
-  }
-
-  .oq-contract-layout.is-editing .oq-contract-editor {
-    border-left: 1px solid var(--oq-helper-line);
-    padding-left: 24px;
-  }
-}
-
-@container contracts (width < 60rem) {
-  .oq-contract-layout.is-editing .oq-contract-list { display: none; }
-}
-
-@container periods (min-width: 55rem) {
-  .oq-contract-row { grid-template-columns: minmax(0, 1fr) 22% 14% 15rem; }
-  .oq-contract-tools { display: flex; align-items: center; gap: 8px; }
-}
-
-@container periods (width < 42rem) {
-  .oq-contract-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding: 12px 8px;
-  }
-  .oq-contract-price { grid-area: 2 / 1; }
-  .oq-contract-state { grid-area: 1 / 2; justify-self: end; }
-  .oq-contract-row :is(.oq-contract-tools, .oq-contract-selected) { grid-area: 2 / 2; }
-}
-
 @media (max-width: 640px) {
   [data-oq-modal="tariff-contracts"] { padding: 8px; }
   .oq-helper-modal.oq-contracts {
@@ -1242,23 +1141,11 @@
     max-height: calc(100dvh - 16px);
     scrollbar-gutter: auto;
   }
-  .oq-contract-intro .oq-helper-button { width: 100%; }
   .oq-contract-heading { gap: 4px 10px; }
-}
-
-@container periods (width < 25rem) {
-  .oq-contract-row { gap: 4px 8px; padding-inline: 4px; }
-  .oq-contract-row strong { grid-column: 1 / -1; }
-  .oq-contract-row .oq-contract-state { grid-area: 3 / 1; justify-self: start; }
-  .oq-contract-row :is(.oq-contract-tools, .oq-contract-selected) {
-    grid-area: 2 / 2 / 4;
-    padding-inline: 8px;
-  }
 }
 
 .oq-contract-state.is-current::before { background: #16a34a; }
 .oq-contract-price small { display: block; }
-.oq-contract-row .oq-contract-limited { color: var(--oq-helper-modal-copy); }
 .oq-contract-editor select.oq-helper-input { appearance: auto; }
 .oq-contract-editor #oq-contract-hints:empty { display: none; }
 .oq-contract-editor #oq-contract-hints p { margin-bottom: 6px; }
@@ -1324,10 +1211,6 @@
   color: var(--oq-helper-accent-deep);
 }
 .oq-contract-days button[aria-pressed="true"] { background: var(--oq-helper-accent); color: white; }
-
-@container periods (width < 42rem) {
-  .oq-contract-row .oq-contract-limited { grid-column: 1 / -1; }
-}
 
 .oq-helper-modal.oq-corrections { width: min(100%, 860px); }
 

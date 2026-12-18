@@ -42,7 +42,7 @@ Kies onder **Installatie → Aanvullende warmtebron** of je ketel op gas of elek
 
 Op een Q-controller kun je onder **Instellingen → Tarieven en kosten** voor stroom en gas afzonderlijk **Uit**, **Vast** of **Dynamisch** kiezen. OpenQuatt gebruikt de Nederlandse EnergyZero-prijsreeks voor stroom per kwartier en voor gas per dag. Vul de inkoopvergoeding van je eigen contract in, inclusief btw. De getoonde bedragen zijn een schatting van de variabele kosten, niet je volledige energierekening.
 
-Stroom kan dynamisch zijn terwijl gas vast staat, of omgekeerd. Bij een ontbrekend prijstijdvak blijft het verbruik ongeprijsd; OpenQuatt gebruikt dan niet stilzwijgend het vorige of vaste tarief. Een nieuw tarief wijzigt geen eerder geboekte kosten. Rond de jaarwisseling kunnen de Nederlandse energiebelasting (middernacht) en de gasmarktprijs (06:00) op verschillende momenten wijzigen.
+Stroom kan dynamisch zijn terwijl gas vast staat, of omgekeerd. Bij een tijdelijk ontbrekende dynamische prijs kan de kostenboeking de laatst bekende prijs uit dezelfde tariefperiode gebruiken. Dat is een schatting. Voor **Laagste kosten** is een actuele prijs nodig. Een nieuw tarief wijzigt geen eerder geboekte kosten. Rond de jaarwisseling kunnen de Nederlandse energiebelasting (middernacht) en de gasmarktprijs (06:00) op verschillende momenten wijzigen.
 
 Kies bovenaan **Resultaten → Energiehistorie** tussen **kWh** en **€**. De kostenweergave toont de geboekte bedragen en stapelt stroom en gas per periode. Bij **Dag** zie je het dagbedrag en de geboekte kosten per uur. Bij een gewone herstart binnen hetzelfde uur blijft ook het nog niet afgeronde bedrag bewaard. De export toont uurkosten afgerond op € 0,001. Een streepje betekent dat voor dat uur geen bedrag beschikbaar is. Een gemeten nulbedrag verschijnt als € 0,00. Als een deel van het dagbedrag geen betrouwbaar uur heeft, vermeldt de grafiek dat afzonderlijk. Onder **Instellingen → Tarieven en kosten** toont de kwartiergrafiek juist de stroomprijs per kWh, vandaag en voor morgen zodra die bekend is.
 
@@ -55,7 +55,7 @@ Open **Verbruik → Resultaten**. Onder de grafiek staat **Verbruik zonder prijs
 
 Dagen met nulverbruik mogen binnen een periode vallen. Een ontbrekende meetdag, een jaarwisseling of een tariefwissel begint een nieuwe periode. Dagen met onvoldoende betrouwbare gegevens over het verbruik kun je hier niet aanvullen.
 
-Wil je eerder geboekte kosten aanpassen? Kies **Historische kosten beheren** of bij **Instellingen → Tarieven** naast de periode **Tarief toepassen**. Selecteer maximaal 366 afgesloten dagen tot en met gisteren.
+Wil je eerder geboekte kosten aanpassen? Kies **Historische kosten beheren** of bewerk de afgesloten periode bij **Instellingen → Tarieven en kosten** om de gevolgen te bekijken. Selecteer maximaal 366 afgesloten dagen tot en met gisteren.
 
 Stel dat je 10 kWh hebt verbruikt. Voor 6 kWh is al € 1,44 geboekt. Je kiest een vast tarief van € 0,30 per kWh.
 

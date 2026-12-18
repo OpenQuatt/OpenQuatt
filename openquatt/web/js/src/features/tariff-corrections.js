@@ -4,8 +4,7 @@ import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
 import { getUnpricedHistory, invalidateUnpricedHistory } from "./unpriced-history.js";
 import { refreshEnergyHistoryData } from "../core/storage-history-controls.js";
-import { dateText, addHistoricalRate, handleContractPlannerAction, periodCalendarAction, periodFields, renderAndFocus, takeHistoricalReview, typedContractDate } from "../settings/tariff-contract-planner.js";
-import { setAppView } from "../core/navigation.js";
+import { dateText, addHistoricalRate, periodCalendarAction, periodFields, renderAndFocus, typedContractDate } from "../settings/tariff-contract-planner.js";
 import { contractDateInput, historicalContractRanges, loadContractPlan } from "../core/tariff-contracts.js";
 import { method, correctionEuros, correctionRule, dateBefore, invalidateTariffCosts, loadCorrections, runCorrection } from "../core/tariff-corrections.js";
 import { getIntlLocale, t } from "../i18n/index.js";
@@ -195,7 +194,7 @@ function listSection(rows, saved, locked) {
 
 export function renderTariffCorrections() {
   if (!session || state.systemModal !== modal) return "";
-  const { plan, draft, busy, result, selected, status, removing, retry, contracts, origin } = session;
+  const { plan, draft, busy, result, selected, status, removing, retry, contracts } = session;
   const labels = {
     averageRequired: t("tariffCorrection.averageRequired"), full: t("tariffCorrection.full"),
     conflict: t("tariffCorrection.conflict"), invalid: t("tariffCorrection.invalid"), stale: t("tariffCorrection.stale"),
@@ -211,7 +210,6 @@ export function renderTariffCorrections() {
         : draft ? "tariffCorrection.period" : "tariffCorrection.title";
   const reviewToggle = session.review && draft && result && !retry && !draft.contract.mode
     && (result.priced_units > 0 || reprice(draft.method));
-  const backLabel = !session.inline && session.direct && draft && !result ? "tariffCorrection.returnContracts" : "common.back";
   const message = busy ? t("common.busy") : labels[status];
   const toggle = reviewToggle ? button("toggle-review", t(reprice(draft.method)
     ? "tariffCorrection.fill" : "tariffCorrection.alsoReprice"), busy) : "";
@@ -227,7 +225,7 @@ export function renderTariffCorrections() {
       : result ? totals(result, focusRule) + toggle
         : draft ? form(draft, busy || retry) : !selected && !session.review && !session.gap ? listing || "" : ""}
     </div>`;
-  const back = button("back", t(backLabel), busy);
+  const back = button("back", t("common.back"), busy);
   const actions = retry ? button("load", t("common.retry"), busy, true)
     : removing ? back + button("undo", t("tariffCorrection.remove"), busy)
       : selected ? back + button("remove", t("tariffCorrection.remove"), busy)
@@ -235,7 +233,7 @@ export function renderTariffCorrections() {
           : session.review || session.gap ? button("close", t("common.cancel"), busy) : back) + (result?.can_confirm
           ? button("apply", t(reprice(draft.method) ? "tariffCorrection.saveReplace" : "tariffCorrection.saveExtra"), busy, true)
           : !result ? button("preview", t("tariffCorrection.preview"), busy, true) : "")
-          : origin ? button("return", t("tariffCorrection.returnContracts"), busy) : "";
+          : "";
   return renderModalShell({
     modalId: modal, titleId: "oq-corrections-title", kicker: t("navigation.results"), title: t(step),
     modalClass: "oq-helper-modal--scrollable oq-contracts oq-corrections",
@@ -250,7 +248,7 @@ function clear(current) {
 }
 
 function openGap(gap, catalogRevision) {
-  session = { gap, catalogRevision, inline: true };
+  session = { gap, catalogRevision };
   state.systemModal = modal;
   void operation(session, "load");
 }
@@ -327,21 +325,13 @@ async function operation(current, action, command) {
           else current.status = preview.status;
         }
       } else if (current.review && session === current && state.systemModal === modal) {
-        const { carrier, row, revision } = current.review;
-        const chosen = current.contracts.find(contract => contract.carrier === carrier && contract.start === row.start);
+        const { carrier, start, revision } = current.review;
+        const chosen = current.contracts.find(contract => contract.carrier === carrier && contract.start === start);
         if (!chosen || catalog?.revision !== revision) current.status = "stale";
         else {
           current.draft = contractDraft(chosen);
-          const command = previewCommand(current);
-          if (!command.status && !dual(current.draft.method)) await previewReview(current);
-          else current.status = command.status;
+          if (!dual(current.draft.method) && !average(current.draft.method)) await previewReview(current);
         }
-      } else if (current.prefill) {
-        const { carrier, start } = current.prefill;
-        const chosen = current.contracts.find(row => row.carrier === carrier && row.start === start);
-        current.prefill = null;
-        if (chosen) { current.draft = contractDraft(chosen); current.direct = true; }
-        else current.status = "stale";
       }
       current.retry = false;
     } else {
@@ -371,6 +361,12 @@ async function operation(current, action, command) {
     current.busy = false;
     if (session === current && state.systemModal === modal) renderAndFocus("step");
   }
+}
+
+export function openHistoricalReview(carrier, start, revision) {
+  session = { review: { carrier, start, revision } };
+  state.systemModal = modal;
+  void operation(session, "load");
 }
 
 export function updateCorrectionDraft(input) {
@@ -410,20 +406,8 @@ export function handleTariffCorrectionAction(action, launcher) {
     if (gap && index.revision === Number(launcher.dataset.revision)) openGap(gap, index.catalogRevision);
     return true;
   }
-  if (mode === "review" && !session?.busy) {
-    const review = takeHistoricalReview();
-    if (!review) return true;
-    session = { review };
-    state.systemModal = modal;
-    void operation(session, "load");
-    return true;
-  }
   if (mode === "open" && !session?.busy) {
-    const { carrier, start, inline } = launcher?.dataset || {};
-    session = { prefill: carrier && start ? { carrier, start: Number(start) } : null };
-    session.inline = !!inline;
-    session.origin = inline ? null : session.prefill;
-    if (session.origin) setAppView("results", { syncMode: "push" });
+    session = {};
     state.systemModal = modal;
     void operation(session, "load");
     return true;
@@ -436,13 +420,8 @@ export function handleTariffCorrectionAction(action, launcher) {
     renderAndFocus("field-" + field);
     return true;
   }
-  if (mode === "return" || (mode === "back" && current.draft && !current.result && current.direct)) {
-    if (current.inline) return handleTariffCorrectionAction("close-tariff-corrections", launcher);
-    if (!current.origin) return true;
-    session = null;
-    setAppView("settings", { syncMode: "push" });
-    return handleContractPlannerAction("open-tariff-contracts", { dataset: current.origin });
-  }
+  if (mode === "back" && current.draft && !current.result && current.direct)
+    return handleTariffCorrectionAction("close-tariff-corrections", launcher);
   if (mode === "close" && !launcher && current.removing) {
     current.removing = false;
   } else if (mode === "close") {

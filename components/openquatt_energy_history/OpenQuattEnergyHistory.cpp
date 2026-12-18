@@ -539,37 +539,34 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
       request->send(400);
       return;
     }
-    const auto optional_start = [&](const char* key, uint32_t& epoch) {
-      if (!request->hasArg(key)) return true;
-      const auto date = request->arg(key);
-      uint32_t value{};
-      if (date.size() != 8 || !OpenQuattEnergyHistory::parse_import_uint32_(date, &value)) return false;
-      epoch = costs::contract_date_boundary(value);
-      return epoch != 0;
-    };
-    if (request->hasArg("remove_date")) {
-      const auto date = request->arg("remove_date");
-      if (date.size() != 8 || !OpenQuattEnergyHistory::parse_import_uint32_(date, &command.remove_date) ||
-          !command.remove_date || request->hasArg("rows") || request->hasArg("gas_rows")) {
-        request->send(400);
-        return;
-      }
+    using Use = OpenQuattEnergyHistory::ContractUseChange;
+    const auto use = request->arg("use");
+    if (use == "now")
+      command.use = Use::NOW;
+    else if (use == "schedule")
+      command.use = Use::SCHEDULE;
+    else if (use == "stop")
+      command.use = Use::STOP;
+    else if (!use.empty()) {
+      request->send(400);
+      return;
     }
-    command.stop_use = request->hasArg("stop_use");
-    if ((command.stop_use && request->arg("stop_use") != "1") ||
-        !optional_start("follow_start", command.follow_start) ||
-        !optional_start("activate_start", command.activate_start) ||
-        !optional_start("edit_start", command.edit_start) || !optional_start("past_start", command.past_start) ||
-        request->hasArg("remove_start") ||
+    const auto original = request->arg("original_start");
+    uint32_t date{};
+    const bool both = command.carrier == Carrier::BOTH;
+    const bool remove = request->hasArg("remove");
+    if ((remove && (request->arg("remove") != "1" || request->hasArg("row"))) ||
+        (request->hasArg("original_start") &&
+         (both || original.size() != 8 || !OpenQuattEnergyHistory::parse_import_uint32_(original, &date) ||
+          !(command.original_start = costs::contract_date_boundary(date)))) ||
         !OpenQuattEnergyHistory::parse_import_uint32_(request->arg("revision"), &command.revision) ||
-        (!command.remove_date &&
-         (!request->hasArg("rows") ||
-          !costs::parse_fixed_contract_rows(request->arg("rows"), command.entries,
-                                            costs::ContractTariffRecord::CAPACITY, command.count))) ||
-        (command.carrier == Carrier::BOTH &&
-         (!request->hasArg("gas_rows") ||
-          !costs::parse_fixed_contract_rows(request->arg("gas_rows"), command.gas_entries,
-                                            costs::ContractTariffRecord::CAPACITY, command.gas_count)))) {
+        (remove ? !command.original_start : !costs::parse_fixed_contract_row(request->arg("row"), command.row)) ||
+        both != request->hasArg("gas_row") ||
+        (both &&
+         (!costs::parse_fixed_contract_row(request->arg("gas_row"), command.gas_row) ||
+          command.row.starts_at != command.gas_row.starts_at || command.row.ends_at != command.gas_row.ends_at)) ||
+        (command.use == Use::STOP && !command.original_start) ||
+        (!command.row.starts_at && command.use != Use::NONE && command.use != Use::STOP)) {
       request->send(400);
       return;
     }
@@ -773,13 +770,13 @@ void OpenQuattEnergyHistory::loop() {
   this->service_history_correction_();
   const auto ms = millis();
   if (this->state_() != nullptr && this->clock_ != nullptr &&
-      (this->manual_contracts_enabled_() || this->state_()->dynamic_tariffs.has_requests() ||
+      (this->state_()->contract_catalog.revision() || this->state_()->dynamic_tariffs.has_requests() ||
        this->state_()->dynamic_tariffs.busy()) &&
       ms - this->state_()->last_tariff_poll_ms >= 1000U) {
     this->state_()->last_tariff_poll_ms = ms;
     const auto now = this->clock_->now();
     auto& state = *this->state_();
-    if (this->manual_contracts_enabled_() && now.is_valid()) {
+    if (now.is_valid() && state.contract_catalog.revision()) {
       // Only prefetch the next plan near enough for the existing market forecast.
       for (size_t carrier = 0; carrier < state.contracts.size(); ++carrier) {
         const auto& record = state.contract_catalog.records[carrier];
@@ -2336,17 +2333,13 @@ bool OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, 
   if (this->state_() == nullptr) return false;
   auto electric_fee = costs::price_micros(electricity_fee);
   auto gas_fee_micros = costs::price_micros(gas_fee);
-  if (this->manual_contracts_enabled_()) {
-    this->state_()->contract_catalog.dynamic_source(0, electricity, electric_fee);
-    this->state_()->contract_catalog.dynamic_source(1, gas, gas_fee_micros);
-  }
+  this->state_()->contract_catalog.dynamic_source(0, electricity, electric_fee);
+  this->state_()->contract_catalog.dynamic_source(1, gas, gas_fee_micros);
   if (!this->state_()->dynamic_tariffs.config_changed(electricity, gas, electric_fee, gas_fee_micros)) return false;
   // Settle already measured usage before changing the selected source or fee.
   this->capture_day_totals();
-  if (this->manual_contracts_enabled_()) {
-    this->state_()->contract_catalog.dynamic_source(0, electricity, electric_fee);
-    this->state_()->contract_catalog.dynamic_source(1, gas, gas_fee_micros);
-  }
+  this->state_()->contract_catalog.dynamic_source(0, electricity, electric_fee);
+  this->state_()->contract_catalog.dynamic_source(1, gas, gas_fee_micros);
   this->state_()->dynamic_tariffs.configure(electricity, gas, electric_fee, gas_fee_micros);
   return true;
 }
@@ -2373,7 +2366,7 @@ OpenQuattEnergyHistory::HeatingRates OpenQuattEnergyHistory::current_heating_rat
       rates.gas =
           timed_rate_available && utc_ms >= view.valid_from_ms ? costs::tariff_at(view, epoch) : costs::NO_PRICE;
   }
-  if (this->contract_timezone_ && this->manual_contracts_enabled_()) {
+  if (this->contract_timezone_) {
     if (!this->state_() || this->contract_storage_unconfirmed_.load()) return {};
     const auto& state = *this->state_();
     const auto elapsed = sample_ms - static_cast<uint32_t>(state.last_contract_tick);
@@ -2419,10 +2412,7 @@ uint32_t OpenQuattEnergyHistory::enqueue_contract_edit_(const ContractRequest& r
   this->defer([this, base, epoch, next, request]() {
     const auto result = base->is_recovery_active() || base->recovery_epoch() != epoch
                             ? ContractEdit::STORAGE_UNAVAILABLE
-                            : this->set_fixed_contracts(request.carrier, request.revision, request.entries,
-                                                        request.count, request.gas_entries, request.gas_count,
-                                                        request.activate_start, request.edit_start, request.past_start,
-                                                        request.stop_use, request.remove_date, request.follow_start);
+                            : this->apply_contract_edit_(request);
     this->contract_edit_status_.store(next | static_cast<uint32_t>(result));
   });
   return next >> 8U;
@@ -2785,15 +2775,10 @@ void OpenQuattEnergyHistory::write_contract_plan_(httpd_req_t* request) {
     const auto candidate = costs::contract_date_key(ESPTime::from_epoch_local(epoch));
     if (candidate == costs::contract_date_key(ESPTime::from_epoch_local(wall.tv_sec))) today = candidate;
   }
-  const char* manual = this->manual_contracts_enabled_() ? "true" : "false";
-  if (!writer.printf(R"({"csrf_token":"%s","today":%u,"manual":%s,"carriers":[)", this->csrf_token_.c_str(), today,
-                     manual))
-    return;
+  if (!writer.printf(R"({"csrf_token":"%s","today":%u,"carriers":[)", this->csrf_token_.c_str(), today)) return;
   const auto row = [&](size_t i) {
     const auto& record = catalog.records[i];
-    const auto* selected = present && available && today && this->manual_contracts_enabled_()
-                               ? catalog.use[i].selected(record, wall_ms_(wall))
-                               : nullptr;
+    const auto* selected = present && available && today ? catalog.use[i].selected(record, wall_ms_(wall)) : nullptr;
     if (!writer.printf(
             R"(%s{"carrier":"%s","available":%s,"managed":%s,"rate_micros":%d,"using":%u,"revision":%u,"rows":[)",
             i ? "," : "", i ? "gas" : "electricity", available ? "true" : "false",
@@ -2832,7 +2817,6 @@ void OpenQuattEnergyHistory::write_contract_plan_(httpd_req_t* request) {
 }
 
 void OpenQuattEnergyHistory::configure_contract_sources_(bool planned_switch) {
-  if (!this->manual_contracts_enabled_()) return;
   auto& state = *this->state_();
   for (size_t i = 0; i < state.contracts.size(); ++i) {
     if (!state.contract_catalog.use[i].since) continue;
@@ -2857,6 +2841,55 @@ void OpenQuattEnergyHistory::load_contracts_() {
   this->configure_contract_sources_();
 }
 
+OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::apply_contract_edit_(const ContractRequest& request) {
+  if (!this->runtime_storage_ready() || this->contract_storage_unconfirmed_.load())
+    return ContractEdit::STORAGE_UNAVAILABLE;
+  const auto& catalog = this->state_()->contract_catalog;
+  if (catalog.revision() != request.revision) return ContractEdit::STALE;
+  const bool both = request.carrier == ContractCarrier::BOTH;
+  const auto& record = catalog.records[request.carrier == ContractCarrier::GAS ? 1 : 0];
+  const auto* original = std::find_if(record.entries, record.entries + record.count,
+                                      [&](const auto& row) { return row.starts_at == request.original_start; });
+  if (request.original_start && original == record.entries + record.count) return ContractEdit::INVALID;
+  const bool stop = request.use == ContractUseChange::STOP;
+  if (!request.row.starts_at)
+    return this->set_fixed_contracts(request.carrier, request.revision, nullptr, 0, nullptr, 0, 0, 0, 0, stop,
+                                     costs::contract_date_key(ESPTime::from_epoch_local(request.original_start)));
+
+  std::array<costs::FixedContract, costs::ContractTariffRecord::CAPACITY> rows;
+  auto count = record.count;
+  std::copy_n(record.entries, count, rows.begin());
+  const auto index = static_cast<size_t>(original - record.entries);
+  if (!request.original_start && count == rows.size()) return ContractEdit::INVALID;
+  rows[index] = request.row;
+  count += !request.original_start;
+  std::sort(rows.begin(), rows.begin() + count, [](const auto& a, const auto& b) { return a.starts_at < b.starts_at; });
+
+  struct timeval wall{};
+  if (gettimeofday(&wall, nullptr) != 0) return ContractEdit::CLOCK_UNAVAILABLE;
+  const auto now = static_cast<uint32_t>(wall.tv_sec);
+  const bool past = request.original_start && original->starts_at <= now && record.at(now) != original;
+  const bool present = request.original_start && record.at(now) == original;
+  if ((past || present) && rows[index].starts_at != request.row.starts_at) return ContractEdit::INVALID;
+  const auto activate = request.use == ContractUseChange::NOW ? request.row.starts_at : 0;
+  const auto follow = request.use == ContractUseChange::SCHEDULE ? request.row.starts_at : 0;
+
+  std::array<costs::FixedContract, costs::ContractTariffRecord::CAPACITY> gas;
+  size_t gas_count = 0;
+  if (both) {
+    const auto& gas_record = catalog.records[1];
+    if (gas_record.count == gas.size()) return ContractEdit::INVALID;
+    std::copy_n(gas_record.entries, gas_record.count, gas.begin());
+    gas_count = gas_record.count + 1U;
+    gas[gas_count - 1U] = request.gas_row;
+    std::sort(gas.begin(), gas.begin() + gas_count,
+              [](const auto& a, const auto& b) { return a.starts_at < b.starts_at; });
+  }
+  return this->set_fixed_contracts(request.carrier, request.revision, rows.data(), count, both ? gas.data() : nullptr,
+                                   gas_count, activate, present ? request.original_start : 0,
+                                   past ? request.original_start : 0, stop, 0, follow);
+}
+
 OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts(
     ContractCarrier carrier, uint32_t expected_revision, const costs::FixedContract* entries, size_t count,
     const costs::FixedContract* gas_entries, size_t gas_count, uint32_t activate_start, uint32_t edit_start,
@@ -2879,10 +2912,9 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts
     }
     if (!remove_start) return ContractEdit::INVALID;
   }
-  if (follow_start &&
-      (!this->manual_contracts_enabled_() || activate_start || stop_use || edit_start || past_start || remove_start))
+  if (follow_start && (activate_start || stop_use || edit_start || past_start || remove_start))
     return ContractEdit::INVALID;
-  if (carrier > ContractCarrier::BOTH || ((activate_start || stop_use) && !this->manual_contracts_enabled_()) ||
+  if (carrier > ContractCarrier::BOTH ||
       (past_start && (carrier == ContractCarrier::BOTH || activate_start || edit_start)) ||
       (remove_start && (carrier == ContractCarrier::BOTH || activate_start || edit_start || past_start)) ||
       (stop_use && ((!edit_start && !remove_start) || activate_start)) ||
@@ -2913,14 +2945,10 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts
       continue;
     if (expected_revision == UINT32_MAX) return ContractEdit::INVALID;
     if (remove_start) {
-      if (now < current.floor || wall_ms_(wall) < link.boundary_ms()) return ContractEdit::CLOCK_UNAVAILABLE;
+      if (wall_ms_(wall) < link.boundary_ms()) return ContractEdit::CLOCK_UNAVAILABLE;
       if (!costs::stage_contract_removal(current, remove_start, next)) return ContractEdit::INVALID;
       const auto* selected = link.selected(current, wall_ms_(wall));
       if (stop_use != (selected && selected->starts_at == remove_start)) return ContractEdit::INVALID;
-      // De proefversie bewaarde de start ook als grens voor automatische activering.
-      // Bij expliciet stoppen bewaakt de blijvende keuze (since + expired) de klokgrens
-      // en blokkeert ze terugval. De oude grens mag nu niet naar een gewiste regel wijzen.
-      if (stop_use && next.floor == remove_start && link.since >= next.floor) next.floor = 0;
       // Een open voorganger kan op de kalender doorlopen, maar wordt nooit opnieuw gekozen.
       if (link.since && (!selected || stop_use)) staged.use[i].expired = 1;
     } else if (edit_start || past_start) {
@@ -2946,8 +2974,7 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts
     }
     const auto* row = next.at(now);
     if (activate_start) {
-      if (!row || row->starts_at != activate_start || !row->history_only || wall_ms_(wall) < link.boundary_ms())
-        return ContractEdit::INVALID;
+      if (!row || row->starts_at != activate_start || wall_ms_(wall) < link.boundary_ms()) return ContractEdit::INVALID;
     } else if (!remove_start && !past_start && !edit_start && link.since && !link.expired) {
       // Een gewone opslag mag geen eerder gekozen tarief wijzigen of laten herleven.
       const auto* old = current.at(link.since);
@@ -3021,12 +3048,17 @@ void OpenQuattEnergyHistory::apply_planned_contracts_(uint32_t sample_ms, uint64
                                                       costs::ContractClockInterval trusted) {
   const bool pending = this->follow_pending_.load();
   const bool unconfirmed = this->contract_storage_unconfirmed_.load();
-  if (!this->manual_contracts_enabled_() || !this->contract_timezone_ || (unconfirmed && !pending)) return;
+  if (!this->contract_timezone_ || !trusted.permits() || (unconfirmed && !pending)) return;
   auto& state = *this->state_();
   auto& catalog = state.contract_catalog;
-  costs::ContractTariffCatalog checkpoint;
-  if (!costs::stage_contract_switches(catalog, utc_ms, trusted, checkpoint)) return;
+  auto& checkpoint = state.pending_contract_catalog;
   if (pending && sample_ms - this->last_contract_retry_ms_ < CONTRACT_WRITE_RETRY_MS) return;
+  // A retry must compare against the exact earlier candidate, even if a
+  // second tariff boundary passed while the first write was unconfirmed.
+  if (!unconfirmed && !costs::stage_contract_switches(catalog, utc_ms, trusted, checkpoint)) {
+    this->follow_pending_.store(false);
+    return;
+  }
   this->follow_pending_.store(true);
   this->last_contract_retry_ms_ = sample_ms;
   const auto same = [](const costs::ContractTariffCatalog& a, const costs::ContractTariffCatalog& b) {
@@ -3059,7 +3091,7 @@ const costs::TariffSchedule* OpenQuattEnergyHistory::contract_rate_(size_t index
                                                                     costs::ContractClockInterval trusted,
                                                                     const costs::TariffSchedule* legacy,
                                                                     costs::TariffSchedule& timeline) {
-  if (!this->contract_timezone_ || !this->manual_contracts_enabled_()) return legacy;
+  if (!this->contract_timezone_) return legacy;
   static constexpr costs::TariffSchedule unavailable{};
   auto& carrier = this->state_()->contracts[index];
   if (this->contract_storage_unconfirmed_.load()) return &unavailable;
@@ -3089,7 +3121,7 @@ const costs::TariffSchedule* OpenQuattEnergyHistory::contract_rate_(size_t index
 }
 
 void OpenQuattEnergyHistory::capture_day_totals() {
-  if (!this->runtime_storage_ready() || !this->enabled_() || this->clock_ == nullptr) {
+  if (!this->runtime_storage_ready() || this->clock_ == nullptr) {
     this->contract_calendar_epoch_.store(0);
     return;
   }
@@ -3107,15 +3139,26 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   }
   const uint64_t utc_ms = wall_ms_(wall);
   const auto sample_ms = millis();
-  const uint32_t date_key = this->observe_daily_date_(now);
   const costs::ContractClockSample contract_sample{utc_ms,
                                                    this->contract_timezone_ ? this->contract_ticks_(sample_ms) : 0U};
+  const auto clock_date = costs::contract_date_key(now);
   if (this->contract_timezone_)
-    this->contract_calendar_epoch_.store(date_key && this->cost_meter_.date <= date_key &&
+    this->contract_calendar_epoch_.store(this->cost_meter_.date <= clock_date &&
                                                  this->state_()->contract_clock.qualified(contract_sample)
                                              ? static_cast<uint32_t>(wall.tv_sec)
                                              : 0U);
-  if (date_key == 0U || !this->daily_counters_ready_.all()) {
+  const auto switch_contracts = [&] {
+    const auto trusted = this->state_()->contract_clock.capture(contract_sample);
+    this->apply_planned_contracts_(sample_ms, utc_ms, trusted);
+    return trusted;
+  };
+  if (!this->enabled_()) {
+    switch_contracts();
+    return;
+  }
+  const uint32_t date_key = this->observe_daily_date_(now);
+  if (!date_key || !this->daily_counters_ready_.all()) {
+    switch_contracts();
     return;
   }
 
@@ -3126,6 +3169,7 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   }
   const auto raw = this->pack_values_(kwh[0], kwh[1], kwh[2], kwh[3], kwh[4], kwh[5], kwh[6]);
   if (!record_has_values_(raw)) {
+    switch_contracts();
     return;
   }
 
@@ -3150,8 +3194,7 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   } else {
     const auto epoch = static_cast<uint32_t>(now.timestamp);
     const auto raw_heat = costs::daily_units(kwh[5]);
-    const auto trusted = this->state_()->contract_clock.capture(contract_sample);
-    this->apply_planned_contracts_(sample_ms, utc_ms, trusted);
+    const auto trusted = switch_contracts();
     costs::TariffSchedule electricity_schedule{}, gas_schedule{};
     const costs::TariffSchedule *electricity = nullptr, *gas = nullptr;
     if (this->state_()->dynamic_tariffs.active()) {

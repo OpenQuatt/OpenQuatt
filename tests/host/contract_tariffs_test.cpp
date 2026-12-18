@@ -29,18 +29,14 @@ int main() {
   assert(contract_date_boundary(20270229, true) == 0);
   assert(contract_date_boundary(0, true) == 0);
   FixedContract decoded[2]{};
-  size_t decoded_count = 0;
-  assert(parse_fixed_contract_rows("20261231,20261231,300000;20270101,0,-20000", decoded, 2, decoded_count));
-  assert(decoded_count == 2 && decoded[0].ends_at == boundary && decoded[1].starts_at == boundary);
-  assert(decoded[1].ends_at == 0 && decoded[1].price == -20000);
-  assert(parse_fixed_contract_rows("20270328,20270328,0", decoded, 2, decoded_count));
-  assert(decoded_count == 1 && decoded[0].ends_at - decoded[0].starts_at == 23 * 3600 && decoded[0].price == 0);
-  assert(parse_fixed_contract_rows("", decoded, 2, decoded_count) && decoded_count == 0);
-  for (const auto invalid :
-       {"20270229,0,20", "20270101,20261231,20", "20270101,0,25000001", "20270101,0,1e2", "20270101,0,20;",
-        "20270101,0,20,data", "20270101,,20", "20270101,00000001,0", "20270101,00000000,0"})
-    assert(!parse_fixed_contract_rows(invalid, decoded, 2, decoded_count));
-  assert(!parse_fixed_contract_rows("20270101,0,20;20270102,0,10", decoded, 1, decoded_count) && decoded_count == 0);
+  assert(parse_fixed_contract_row("20261231,20261231,300000", decoded[0]));
+  assert(parse_fixed_contract_row("20270101,0,-20000", decoded[1]));
+  assert(decoded[0].ends_at == decoded[1].starts_at && decoded[1].ends_at == 0 && decoded[1].price == -20000);
+  assert(parse_fixed_contract_row("20270328,20270328,0", decoded[0]));
+  assert(decoded[0].ends_at - decoded[0].starts_at == 23U * 3600U);
+  for (auto invalid : {"", "20260230,0,20", "20270101,20261231,20", "20270101,00000000,20", "20270101,0,25000001",
+                       "20270101,0,20;", "20270101,0,20;20270102,0,10"})
+    assert(!parse_fixed_contract_row(invalid, decoded[0]));
 #endif
   const auto old_price = price_micros(0.30);
   const auto new_price = price_micros(0.20);

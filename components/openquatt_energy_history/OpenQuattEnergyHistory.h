@@ -130,17 +130,14 @@ class OpenQuattEnergyHistory : public Component {
 
  protected:
   friend class OpenQuattEnergyHistoryRequestHandler;
+  enum class ContractUseChange : uint8_t { NONE, NOW, SCHEDULE, STOP };
   struct ContractRequest {
     ContractCarrier carrier{};
-    uint32_t revision{};
-    size_t count{};
-    costs::FixedContract entries[costs::ContractTariffRecord::CAPACITY];
-    size_t gas_count{};
-    costs::FixedContract gas_entries[costs::ContractTariffRecord::CAPACITY];
-    uint32_t activate_start{}, edit_start{}, past_start{};
-    bool stop_use{};
-    uint32_t remove_date{}, follow_start{};
+    ContractUseChange use{};
+    uint32_t revision{}, original_start{};
+    costs::FixedContract row, gas_row;
   };
+  ContractEdit apply_contract_edit_(const ContractRequest& request);
   enum class CorrectionAction : uint8_t { PREVIEW, CONFIRM, READ_SAVED, UNDO, READ_DAYS };
   enum class CorrectionStatus : uint8_t {
     PENDING,
@@ -332,6 +329,7 @@ class OpenQuattEnergyHistory : public Component {
     DisplayJob display_job;
     std::array<ContractState, 2> contracts;
     costs::ContractTariffCatalog contract_catalog;
+    costs::ContractTariffCatalog pending_contract_catalog;
     uint32_t day_close_failed_ms{};
     costs::ContractTariffClock contract_clock;
     uint64_t last_contract_tick{};
@@ -359,7 +357,7 @@ class OpenQuattEnergyHistory : public Component {
       (sizeof(EnergyHistoryHourRecord) * HOURLY_SLOT_COUNT) + (sizeof(EnergyHistoryValues) * 24U * 2U) +
       (DATE_BITMAP_BYTES * 4U) + (sizeof(uint32_t) * EXPORT_HOUR_DATE_COUNT * 2U) + sizeof(CostCheckpoint) +
       sizeof(PendingSample) + sizeof(uint32_t) * 3U + sizeof(uint8_t) + sizeof(std::array<ContractState, 2>) +
-      sizeof(costs::ContractTariffCatalog) + sizeof(costs::ContractTariffClock) + sizeof(uint64_t) +
+      2U * sizeof(costs::ContractTariffCatalog) + sizeof(costs::ContractTariffClock) + sizeof(uint64_t) +
       sizeof(correction::Corrections) + sizeof(CorrectionJob) + sizeof(DisplayJob) +
       sizeof(costs::energyzero::Runtime) + sizeof(uint32_t);
   static_assert(sizeof(ExternalState) >= EXTERNAL_STATE_BYTES &&
@@ -370,14 +368,6 @@ class OpenQuattEnergyHistory : public Component {
   ExternalState* state_() { return this->external_state_storage_.data(); }
   const ExternalState* state_() const { return this->external_state_storage_.data(); }
   void setup_daily_counters_();
-  // Alleen de labconfiguratie gebruikt de contracttijdlijnen als live prijsbron.
-  static constexpr bool manual_contracts_enabled_() {
-#ifdef OQ_HIL_MANUAL_CONTRACTS
-    return true;
-#else
-    return false;
-#endif
-  }
   void configure_contract_sources_(bool planned_switch = false);
   void apply_planned_contracts_(uint32_t sample_ms, uint64_t utc_ms, costs::ContractClockInterval trusted);
   void load_contracts_();

@@ -3237,7 +3237,7 @@
     }
     const carrier = (id, rows, using, rate_micros) => ({ carrier: id, rows, using, rate_micros,
       revision: flags.revision, available: true, managed: true });
-    return mockResponse(200, { ...flags, today: mockTariffDay(0), manual: true,
+    return mockResponse(200, { ...flags, today: mockTariffDay(0),
       carriers: [
         carrier("electricity", [
           { start: mockTariffDay(-14), through: mockTariffDay(-3), price_micros: 250000 },

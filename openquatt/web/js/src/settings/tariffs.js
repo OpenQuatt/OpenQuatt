@@ -1,7 +1,7 @@
 import { renderTariffChartContainer, renderTariffPrices } from "./electricity-tariff-chart.js";
 import { loadContractPlan, tariffWorkspace, updateTariffWorkspace } from "../core/tariff-contracts.js";
 import { patchSettingsDom } from "../core/settings-render-controls.js";
-import { renderContractPlannerButton, renderTariffWorkspace } from "./tariff-contract-planner.js";
+import { renderTariffWorkspace } from "./tariff-contract-planner.js";
 import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
@@ -120,15 +120,15 @@ function regularTariffs() {
       ${renderTariffProduct("electricity", t("costs.electricityProduct"), t("costs.electricitySource"), t("costs.electricity"), t("costs.electricityFee"), prices.electricity)}
       ${renderTariffProduct("gas", t("costs.gasProduct"), t("costs.gasSource"), t("costs.gas"), t("costs.gasFee"), prices.gas)}
     </div>
-    ${chart}${renderContractPlannerButton()}${results}
+    ${chart}${results}
   </div>`);
 }
 
 function controllerTariffs(plan) {
-  if (plan && !plan.workspace) return regularTariffs();
-  if (!plan || !plan.available || !plan.today)
-    return `<p role="status">${escapeHtml(t(plan?.available ? "contractPlan.clock_unavailable" : "contractPlan.storage_unavailable"))}</p>
-      ${renderContractPlannerButton()}`;
+  const message = !plan?.available ? "contractPlan.storage_unavailable"
+    : !plan.today ? "contractPlan.clock_unavailable" : "";
+  if (!plan?.available)
+    return `<p role="status">${escapeHtml(t(message))}</p>`;
   const prices = renderTariffPrices();
   const source = carrier => {
     const { managed, rate } = plan.live[carrier];
@@ -142,7 +142,7 @@ function controllerTariffs(plan) {
       rateNumber(rate / 1e6) + rateUnit(carrier);
     return `<strong class="oq-rate-now">${escapeHtml(label)}</strong>`;
   };
-  return `<section class="oq-settings-section">${renderTariffWorkspace(plan,
+  return `<section class="oq-settings-section">${message ? `<p role="status">${escapeHtml(t(message))}</p>` : ""}${renderTariffWorkspace(plan,
     { electricity: source("electricity"), gas: source("gas") },
     plan.live.electricity.managed && tariffSource("electricity") !== "Dynamic" ? "" :
       `<div data-oq-tariff-carrier="electricity" data-oq-tariff-mode="Dynamic"${tariffSource("electricity") === "Dynamic" ? "" : " hidden"}>${renderTariffChartContainer()}</div>`)}</section>`;

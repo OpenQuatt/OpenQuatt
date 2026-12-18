@@ -29,7 +29,7 @@ async function buildCompactFixture() {
     import { renderOduDefrostModal } from "./features/odu-defrost.js";
     import { state } from "./core/state.js";
     import { renderMeasurementArchive } from "./settings/measurement-archive.js";
-    import { handleContractPlannerAction, renderContractPlanner, renderContractPlannerButton, renderTariffWorkspace } from "./settings/tariff-contract-planner.js";
+    import { handleContractPlannerAction, renderContractPlanner, renderTariffWorkspace } from "./settings/tariff-contract-planner.js";
     import { updateTariffWorkspace } from "./core/tariff-contracts.js";
     export function readRateNotice(locale, notice) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
@@ -39,8 +39,9 @@ async function buildCompactFixture() {
     }
     export function readPlanner(locale) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
-      handleContractPlannerAction("open-tariff-contracts", { dataset: { carrier: "electricity" } });
-      return renderContractPlannerButton("electricity") + renderContractPlanner();
+      updateTariffWorkspace({ available: true, today: 20261214, timelines: { electricity: [], gas: [] }, using: {} });
+      handleContractPlannerAction("open-tariff-contracts");
+      return renderContractPlanner();
     }
     import { renderLearningExplanation } from "./views/learning-explanation.js";
     export function readMeasurementArchive(locale, code) {
@@ -137,8 +138,8 @@ test("the compact production bundle translates the tariff contract planner in bo
     const { module } = await buildCompactFixture();
     const html = module.readPlanner(locale);
     assert.doesNotMatch(html, /contractPlan\./);
-    assert.ok(html.includes(catalogue.contractPlan.open));
-    assert.ok(html.includes(catalogue.contractPlan.intro));
+    assert.ok(html.includes(catalogue.contractPlan.rates));
+    assert.ok(html.includes(catalogue.contractPlan.add));
     for (const notice of ["activated", "removed", "saved", "stopped", "unchanged"]) {
       const workspace = module.readRateNotice(locale, notice);
       assert.doesNotMatch(workspace, /contractPlan\./);

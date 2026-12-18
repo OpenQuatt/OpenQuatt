@@ -125,7 +125,7 @@ int main() {
 
   ContractTariffRecord blank, record, candidate;
   assert(stage_contract_edit(blank, 0, old_start - 1, zone, succession, 2, record));
-  assert(record.count == 2 && record.revision == 1 && record.floor == 0);
+  assert(record.count == 2 && record.revision == 1 && record.reserved == 0);
   {
     FixedContract adjusted[]{{old_start - 86400U, 0, 180000}, succession[1]};
     assert(stage_contract_row_edit(record, old_start, new_start, adjusted, 2, candidate, true));
@@ -145,12 +145,11 @@ int main() {
   assert(candidate.entries[0].history_only == 1 && !candidate.entries[0].scheduled());
   assert(!stage_contract_edit(record, 1, old_start + 1, "Europe/Dublin", &open, 1, candidate));
   // Keep the boundary of a migrated record on subsequent edits.
-  record.floor = old_start;
 
   // Cancel an unstarted successor; the original ongoing contract never had
   // its end date changed by planning it.
   assert(stage_contract_edit(record, 1, old_start + 1, zone, &open, 1, candidate));
-  assert(candidate.revision == 2 && candidate.entries[0].ends_at == 0 && candidate.floor == old_start);
+  assert(candidate.revision == 2 && candidate.entries[0].ends_at == 0);
   record = candidate;
   TariffPeriod periods[ContractTariffRecord::CAPACITY];
   assert(valid_contract_record(record, zone, periods) && periods[0].ends_at == UINT32_MAX);
@@ -163,8 +162,7 @@ int main() {
   assert(stage_contract_edit(record, 2, old_start + 2, zone, changed, 1, candidate));
   assert(!stage_contract_edit(record, 2, old_start + 2, zone, backdated, 1, candidate));
   assert(!stage_contract_edit(record, 2, old_start + 2, zone, repriced, 1, candidate));
-  assert(!stage_contract_edit(record, 2, old_start - 1, zone, &open, 1, candidate));
-  assert(candidate.revision == 3 && candidate.floor == old_start);
+  assert(candidate.revision == 3);
   assert(!stage_contract_edit(candidate, 3, new_start + 1, zone, &open, 1, record));
   assert(!valid_contract_record(candidate, "Europe/Dublin", periods));
   const auto original = candidate;
@@ -174,6 +172,6 @@ int main() {
   candidate.count = ContractTariffRecord::CAPACITY + 1;
   assert(!valid_contract_record(candidate, zone, periods));
   candidate = original;
-  candidate.floor = UINT32_MAX;
+  candidate.reserved = UINT32_MAX;
   assert(!valid_contract_record(candidate, zone, periods));
 }

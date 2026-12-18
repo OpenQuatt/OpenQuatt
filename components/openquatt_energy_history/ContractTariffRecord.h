@@ -15,7 +15,7 @@ struct ContractTariffRecord {
   static constexpr size_t CAPACITY = 8U;
   uint32_t version{VERSION};
   uint32_t revision{};
-  uint32_t floor{};
+  uint32_t reserved{};
   uint32_t count{};
   char zone[48]{};
   FixedContract entries[CAPACITY]{};
@@ -44,17 +44,12 @@ inline std::string_view contract_record_zone(const ContractTariffRecord& record)
 }
 
 inline bool valid_contract_record(const ContractTariffRecord& record, std::string_view zone, TariffPeriod* schedule) {
-  if (record.version != ContractTariffRecord::VERSION || record.revision == 0 || zone.empty() ||
+  if (record.version != ContractTariffRecord::VERSION || record.revision == 0 || record.reserved || zone.empty() ||
       contract_record_zone(record) != zone ||
       !compile_fixed_contracts(record.entries, record.count, schedule, ContractTariffRecord::CAPACITY))
     return false;
-  for (size_t i = 0; i < record.count; ++i)
-    if (record.entries[i].type != ContractType::FIXED && !record.entries[i].history_only) return false;
-  if (record.floor == 0) return true;
-  for (size_t i = 0; i < record.count; ++i) {
-    if (record.floor == record.entries[i].starts_at || record.floor == record.entries[i].ends_at) return true;
-  }
-  return false;
+  return std::all_of(record.entries, record.entries + record.count,
+                     [](const auto& entry) { return entry.history_only != 0; });
 }
 
 inline bool same_contract_entries(const ContractTariffRecord& record, const FixedContract* entries, size_t count) {
@@ -87,7 +82,7 @@ inline bool stage_contract_removal(const ContractTariffRecord& current, uint32_t
 inline bool stage_contract_row_edit(const ContractTariffRecord& current, uint32_t original_start, uint32_t now,
                                     const FixedContract* entries, size_t count, ContractTariffRecord& staged,
                                     bool past) {
-  if (!entries || count != current.count || count > ContractTariffRecord::CAPACITY || now < current.floor) return false;
+  if (!entries || count != current.count || count > ContractTariffRecord::CAPACITY) return false;
   for (size_t i = 0; i < count; ++i) {
     if (current.entries[i].starts_at != original_start) continue;
     const auto expired = [&](const FixedContract& row) {
@@ -117,9 +112,9 @@ inline bool stage_contract_row_edit(const ContractTariffRecord& current, uint32_
 inline bool stage_contract_edit(const ContractTariffRecord& current, uint32_t expected_revision, uint32_t now_utc,
                                 std::string_view zone, const FixedContract* entries, size_t count,
                                 ContractTariffRecord& staged, uint32_t schedule_start = 0) {
-  if ((!current.revision && (current.count || current.floor)) || current.revision != expected_revision ||
-      current.revision == UINT32_MAX || now_utc == 0 || now_utc == UINT32_MAX || now_utc < current.floor ||
-      zone.empty() || zone.size() >= sizeof(current.zone) || zone.find('\0') != std::string_view::npos)
+  if ((!current.revision && (current.count || current.reserved)) || current.revision != expected_revision ||
+      current.revision == UINT32_MAX || now_utc == 0 || now_utc == UINT32_MAX || zone.empty() ||
+      zone.size() >= sizeof(current.zone) || zone.find('\0') != std::string_view::npos)
     return false;
   TariffPeriod schedule[ContractTariffRecord::CAPACITY];
   if (count > ContractTariffRecord::CAPACITY || (count && !entries) || (schedule_start && schedule_start <= now_utc))
@@ -143,7 +138,6 @@ inline bool stage_contract_edit(const ContractTariffRecord& current, uint32_t ex
 
   ContractTariffRecord candidate;
   candidate.revision = current.revision + 1U;
-  candidate.floor = current.floor;
   candidate.count = static_cast<uint32_t>(count);
   std::memcpy(candidate.zone, zone.data(), zone.size());
   old_index = 0;
@@ -160,8 +154,6 @@ inline bool stage_contract_edit(const ContractTariffRecord& current, uint32_t ex
       scheduled = true;
     } else if (old && old->scheduled() && next.starts_at > now_utc &&
                (next.ends_at != old->ends_at || !next.same_rate(*old))) {
-      next.history_only = 1U;
-    } else if (next.type != ContractType::FIXED && !next.history_only) {
       next.history_only = 1U;
     }
   }
@@ -207,15 +199,14 @@ struct ContractTariffCatalog {
     TariffPeriod schedule[ContractTariffRecord::CAPACITY];
     for (const auto& record : records) {
       if (record.revision ? !valid_contract_record(record, zone, schedule)
-                          : record.version != ContractTariffRecord::VERSION || record.count || record.floor)
+                          : record.version != ContractTariffRecord::VERSION || record.count || record.reserved)
         return false;
     }
     for (size_t i = 0; i < 2; ++i) {
       const auto& link = use[i];
       if (link.reserved) return false;
       if (link.millis >= 1000 || link.expired > 1 || (!link.since && (link.millis || link.expired))) return false;
-      if (link.since && !link.expired && (!records[i].at(link.since) || !records[i].at(link.since)->history_only))
-        return false;
+      if (link.since && !link.expired && !records[i].at(link.since)) return false;
     }
     for (size_t i = 0; i < records[1].count; ++i)
       if (records[1].entries[i].dual()) return false;
@@ -233,7 +224,7 @@ inline bool stage_contract_switches(const ContractTariffCatalog& current, uint64
   next = current;
   for (size_t i = 0; i < 2; ++i) {
     const auto& use = current.use[i];
-    if (utc_ms < use.boundary_ms() || epoch < current.records[i].floor) continue;
+    if (utc_ms < use.boundary_ms()) continue;
     const auto& record = current.records[i];
     const auto* planned = record.latest_plan(epoch);
     if (planned && planned->starts_at > use.since) {

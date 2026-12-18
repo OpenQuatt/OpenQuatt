@@ -12,10 +12,11 @@ export function updateTariffWorkspace(plan, notice = "") {
 
 export function managedTariff(carrier) {
   const plan = tariffWorkspace.plan;
-  if (!plan?.workspace) return undefined;
-  if (!plan.available || !plan.today) return null;
+  if (!plan) return undefined;
+  if (!plan.available) return null;
   const source = plan.live[carrier];
-  return source.managed ? source.row || null : undefined;
+  if (!source.managed) return undefined;
+  return plan.today ? source.row || null : null;
 }
 
 const MAX_PRICE = 25_000_000;
@@ -111,19 +112,16 @@ export function normalizeContractPlan(payload, carrier) {
   const today = payload.today ?? 0;
   if (!uint(today) || (today && contractDateKey(contractDateInput(today)) !== today)) return null;
   const timelines = Object.fromEntries(entries.map(entry => [entry.carrier, entry.rows]));
-  const manual = payload.manual === true;
   const using = Object.fromEntries(entries.map(entry => [entry.carrier, entry.using ?? 0]));
   if (carrierIds.some(id => !uint(using[id]) || (using[id] &&
-      (!manual || using[id] !== currentContract(timelines[id], today)?.start)))) return null;
-  const workspace = manual;
-  if (workspace && entries.some(entry => typeof entry.managed !== "boolean" ||
-      (entry.using && !entry.managed))) return null;
+      using[id] !== currentContract(timelines[id], today)?.start))) return null;
+  if (entries.some(entry => typeof entry.managed !== "boolean" || (entry.using && !entry.managed))) return null;
   const live = Object.fromEntries(entries.map(entry => [entry.carrier, {
     managed: entry.managed, rate: validPrice(entry.rate_micros) ? entry.rate_micros : null,
     row: entry.rows.find(row => row.start === entry.using),
   }]));
-  return { ...(workspace ? { workspace, live } : {}), carrier, available: plan.available, revision: plan.revision,
-    rows: plan.rows, timelines, today, manual, using, csrfToken: payload.csrf_token };
+  return { live, carrier, available: plan.available, revision: plan.revision,
+    rows: plan.rows, timelines, today, using, csrfToken: payload.csrf_token };
 }
 
 export function requestTariff(resource, path, options) {
@@ -167,94 +165,50 @@ export async function loadContractPlan(carrier, run = request) {
   return plan;
 }
 
-function sameSavedSchedule(saved, submitted, original, carrier, today, { schedule, editedStart }) {
-  return saved.every((row, i) => {
-    const expected = submitted[i];
-    const old = editedStart ? original[i] : original.find(item => item.start === row.start);
-    if (schedule === row.start) return row.scheduled === true;
-    if (!old?.scheduled) return !row.scheduled;
-    // Saving a changed future tariff cancels its automatic activation.
-    const kept = row.start <= today ||
-      (old.start !== editedStart && encodeRows([expected], carrier) === encodeRows([old], carrier));
-    return !!row.scheduled === !!kept;
-  });
-}
-
-export async function saveContractPlan(plan, rows, {
-  run = request, gasRows, followStart, activateStart = 0, editStart = 0, pastStart = 0, stopUse = false, removeStart = 0,
+// Use the original snapshot only to verify the reply. The controller applies
+// one row to its own timeline against the submitted revision.
+export async function saveContractChange(plan, row, {
+  run = request, gasRow, originalStart = 0, use = "",
   wait = () => new Promise(resolve => setTimeout(resolve, 300)),
 } = {}) {
-  const both = plan?.carrier === "both";
-  const carrier = both ? "electricity" : plan?.carrier;
-  const encoded = encodeRows(rows, carrier);
-  const gas = both ? encodeRows(gasRows, "gas") : null;
-  if (!plan?.available || (!both && !carrierIds.includes(plan.carrier)) || (both && gas === null) || !uint(plan.revision)
-      || typeof plan.csrfToken !== "string" || !plan.csrfToken || encoded === null) return { status: "invalid" };
-  if (followStart !== undefined && (!uint(followStart) || !plan.workspace || !plan.manual || activateStart ||
-      editStart || pastStart || stopUse || removeStart ||
-      followStart <= plan.today || !rows.some(row => row.start === followStart) ||
-      (both && !gasRows.some(row => row.start === followStart))))
+  const both = plan.carrier === "both";
+  const carrier = both ? "electricity" : plan.carrier;
+  const encoded = row && encodeRows([row], carrier);
+  const gas = both && gasRow && encodeRows([gasRow], "gas");
+  if (!plan.available || (row && !encoded) || (both && !gas) || (!row && !originalStart))
     return { status: "invalid" };
-  if (!uint(removeStart)) return { status: "invalid" };
-  if (removeStart) {
-    const original = plan.timelines[carrier];
-    if (!plan.today || both || pastStart || editStart || activateStart
-        || stopUse !== (plan.using[carrier] === removeStart) || original.length !== rows.length + 1
-        || encodeRows(original.filter(row => row.start !== removeStart), carrier) !== encoded)
-      return { status: "invalid" };
-  }
-  if (!uint(pastStart) || !uint(editStart) || !uint(activateStart)
-      || (stopUse && ((!editStart && !removeStart) || !plan.manual || activateStart))
-      || (activateStart && (!plan.manual || currentContract(rows, plan.today)?.start !== activateStart ||
-        (both && currentContract(gasRows, plan.today)?.start !== activateStart)))) return { status: "invalid" };
-  if (pastStart || editStart) {
-    const original = plan.timelines[carrier];
-    const index = original.findIndex(row => row.start === (pastStart || editStart));
-    if (both || !rows[index] || original.length !== rows.length ||
-        encodeRows(original.map((row, i) => i === index ? rows[i] : row), carrier) !== encoded)
-      return { status: "invalid" };
-    if (pastStart && (activateStart || editStart || !expiredContract(original, index, plan.today)
-        || !expiredContract(rows, index, plan.today))) return { status: "invalid" };
-    if (editStart) {
-      const active = plan.using[carrier] === editStart;
-      if (currentContract(original, plan.today) !== original[index] ||
-          (activateStart && rows[index].start !== activateStart) ||
-          (active && !activateStart && !stopUse) ||
-          (stopUse && (!active || currentContract(rows, plan.today) === rows[index]))) return { status: "invalid" };
-    }
-  }
+
   const result = await submitTariff(run, plan.csrfToken, {
-    ...(followStart !== undefined ? { follow_start: String(followStart) } : {}),
-    ...(activateStart ? { activate_start: String(activateStart) } : {}),
-    ...(removeStart ? { remove_date: String(removeStart) } : { rows: encoded }),
-    ...(stopUse ? { stop_use: "1" } : {}),
-    ...(editStart ? { edit_start: String(editStart) } : {}),
-    ...(pastStart ? { past_start: String(pastStart) } : {}),
-    carrier: plan.carrier, revision: String(plan.revision), ...(both ? { gas_rows: gas } : {}),
+    carrier: plan.carrier, revision: String(plan.revision),
+    ...(originalStart ? { original_start: String(originalStart) } : {}),
+    ...(use ? { use } : {}),
+    ...(row ? { row: encoded } : { remove: "1" }),
+    ...(both ? { gas_row: gas } : {}),
   }, wait, { attempts: 8, maxTicket: 0xffffff });
-  if (removeStart && result.status === "invalid") return { status: "removeRequest" };
-  if (result.status) return { status: result.status === "unavailable" ? "storage_unavailable" : result.status };
+  if (result.status)
+    return { status: result.status === "unavailable" ? "storage_unavailable" : result.status };
   const status = result.data?.status;
-  if (removeStart && status === "invalid") return { status: "removeFailed" };
   if (rejection.has(status)) return { status };
   if (status === "saved" || status === "unchanged") {
     try {
-      const saved = await loadContractPlan(both ? "electricity" : plan.carrier, run);
+      const saved = await loadContractPlan(carrier, run);
       const revision = plan.revision + (status === "saved" ? 1 : 0);
       const matches = saved.available && saved.revision === revision && carrierIds.every(id => {
         const selected = id === carrier || both;
-        const original = plan.timelines[id];
-        const submitted = !selected ? original : id === carrier ? rows : gasRows;
-        const expected = !selected ? encodeRows(original, id) : id === carrier ? encoded : gas;
-        const using = selected && stopUse ? 0 : (selected && activateStart) || plan.using[id];
-        return saved.using[id] === using && encodeRows(saved.timelines[id], id) === expected &&
-          sameSavedSchedule(saved.timelines[id], submitted, original, id, plan.today,
-            { schedule: selected ? followStart : undefined,
-              editedStart: selected && (pastStart || editStart) });
+        const prior = plan.timelines[id];
+        const change = selected ? (id === carrier ? row : gasRow) : null;
+        const original = selected && prior.find(item => item.start === originalStart);
+        const expected = original ? prior.filter(item => item !== original) : prior.slice();
+        if (change) {
+          const scheduled = use === "schedule" || (original?.scheduled && original.start <= plan.today && change.start <= plan.today);
+          expected.push({ ...change, scheduled: !!scheduled });
+          expected.sort((a, b) => a.start - b.start);
+        }
+        const using = selected && use === "stop" ? 0 : (selected && use === "now" ? change.start : plan.using[id]);
+        return saved.using[id] === using && encodeRows(saved.timelines[id], id) === encodeRows(expected, id)
+          && saved.timelines[id].every((item, index) => !!item.scheduled === !!expected[index]?.scheduled);
       });
-      if (matches
-          && (!removeStart || (status === "saved" && saved.today))
-          && (!stopUse || (saved.manual && !saved.using[carrier]))) return { status, plan: saved };
+      if (matches) return { status, plan: saved };
     } catch {
       return { status: "unconfirmed" };
     }

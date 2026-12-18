@@ -67,8 +67,10 @@ int main() {
     };
     save(gas);
     assert(store.durable->version == 3);
-    store.durable->version = 2;
-    store.durable->checksum = record_checksum(*store.durable);
+    auto legacy = store;
+    legacy.durable->version = 2;
+    legacy.durable->checksum = record_checksum(*legacy.durable);
+    assert(!current.restore(legacy));
     assert(current.restore(store) && current.applies(gas, evidence(gas)));
 
     constexpr Rule dual{20261229, 20261231, 300000, Carrier::ELECTRICITY,         true, Method::NL,

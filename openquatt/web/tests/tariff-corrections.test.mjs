@@ -82,7 +82,7 @@ test("toont deelbedragen en laat eerdere herberekeningen zonder broncontract apa
   const posts = [];
   globalThis.fetch = async (path, options) => {
     if (path.endsWith("/contracts")) return Response.json({ csrf_token: "mock", today: 20261214,
-      carriers: ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true,
+      carriers: ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, managed: false,
         rows: contract && carrier === "gas" ? [{ start: 20250329, through: 20250331, price_micros: 1200000 }] : [] })) });
     if (options.method === "POST") {
       const command = Object.fromEntries(options.body);
@@ -174,7 +174,7 @@ test("normaal/dal behoudt zijn methode-ID en het vervallen methode-ID wordt gewe
   assert.equal((await runCorrection(saved, "preview", { rule: reserved }, { run: () => assert.fail() })).status, "invalid");
 });
 
-test("vanuit Tarieven en Verbruik alleen de ontbrekende 4 kWh aanvullen en weer intrekken", async t => {
+test("in Verbruik alleen de ontbrekende 4 kWh aanvullen en weer intrekken", async t => {
   const prior = { window: globalThis.window, fetch: globalThis.fetch, __OQ_PREVIEW__: globalThis.__OQ_PREVIEW__ };
   globalThis.__OQ_PREVIEW__ = false;
   globalThis.window = Object.create(globalThis);
@@ -189,7 +189,7 @@ test("vanuit Tarieven en Verbruik alleen de ontbrekende 4 kWh aanvullen en weer 
   let revision = 0, pending;
   globalThis.fetch = async (path, options) => {
     if (path.endsWith("/contracts")) return Response.json({ csrf_token: "mock", today: 20261215,
-      carriers: ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true,
+      carriers: ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, managed: false,
         rows: carrier === "electricity" ? [{ start: 20260101, through: 20261231, mode: "dynamic", fee_micros: 22000 }] : [] })) });
     if (options.method === "POST") {
       const command = Object.fromEntries(options.body);
@@ -216,7 +216,8 @@ test("vanuit Tarieven en Verbruik alleen de ontbrekende 4 kWh aanvullen en weer 
     act("close-tariff-corrections");
     Object.assign(globalThis, prior);
   });
-  await click("open", { inline: "1", carrier: "electricity", start: "20260101" });
+  await click("open");
+  await click("choose", { index: "0" });
   assert.match(html(), /Gemiddeld tarief/);
   assert.doesNotMatch(html(), /0[,.]022/);
   await click("preview");
@@ -259,7 +260,7 @@ async function applyRate(t, row, preview, { rules = [] } = {}) {
   let pending;
   globalThis.fetch = async (path, options) => {
     if (path.endsWith("/contracts")) return Response.json({ csrf_token: "mock", today: 20261216,
-      carriers: ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, rows: carrier === "electricity"
+      carriers: ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, managed: false, rows: carrier === "electricity"
         ? [{ start: 20261214, through: 20261215, ...row }] : [] })) });
     if (options.method === "POST") {
       const command = Object.fromEntries(options.body);

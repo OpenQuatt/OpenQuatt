@@ -9,8 +9,6 @@ substitutions:
   project_name: "openquatt.test"
 
 esphome:
-  build_flags:
-    - -DOQ_HIL_MANUAL_CONTRACTS
   build_path: ../../../.esphome/build/heatpump_controller_q_duo_hil
 
 # Recovery must be durable when the HIL runner reports success. Production uses

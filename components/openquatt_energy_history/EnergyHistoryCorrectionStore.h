@@ -48,9 +48,9 @@ inline uint32_t record_checksum(const RuleRecord& record) {
 }
 
 inline bool valid_record(const RuleRecord& record) {
-  if (record.magic != RuleRecord::MAGIC || (record.version < 1 || record.version > RuleRecord::VERSION) ||
-      record.reserved || (record.version == 1 && record.count) || record.reserved_tail || record.count > MAX_RULES ||
-      !record.archive_epoch || record.checksum != record_checksum(record))
+  if (record.magic != RuleRecord::MAGIC || record.version != RuleRecord::VERSION || record.reserved ||
+      record.reserved_tail || record.count > MAX_RULES || !record.archive_epoch ||
+      record.checksum != record_checksum(record))
     return false;
   for (size_t i = 0; i < MAX_RULES; ++i) {
     const auto& entry = record.entries[i];
@@ -60,16 +60,13 @@ inline bool valid_record(const RuleRecord& record) {
       continue;
     }
     const auto rule = entry.rule();
-    if ((record.version < RuleRecord::VERSION && rule.dual()) || !entry.epoch || entry.epoch > record.archive_epoch ||
-        entry.from_contract > 1U || !rule.valid(21000101U))
+    if (!entry.epoch || entry.epoch > record.archive_epoch || entry.from_contract > 1U || !rule.valid(21000101U))
       return false;
     for (size_t j = 0; j < i; ++j) {
       const auto& prior = record.entries[j];
       if (entry.carrier == prior.carrier && entry.from < prior.until && prior.from < entry.until) return false;
     }
   }
-  // Earlier writers used the same layout with a lower version for simple rules.
-  // Validate every rule above. Trial methods and dual rules without an hourly basis fail closed.
   return true;
 }
 
@@ -230,7 +227,6 @@ class Corrections {
   SaveResult save_(Store& store, RuleRecord& next) {
     if (next.revision == UINT32_MAX) return SaveResult::INVALID;
     ++next.revision;
-    next.version = RuleRecord::VERSION;
     next.checksum = record_checksum(next);
     if (!valid_record(next)) return SaveResult::INVALID;
     if (!store.stage(next) || !store.commit() || store.load(record_) != LoadResult::FOUND ||
