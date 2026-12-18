@@ -40,15 +40,16 @@ buitenreferentie uit de bestaande bronnen halen.
 Hier beheer je de directe gegevensbronnen en integraties:
 
 - `OpenTherm`: zet de lokale OpenTherm-thermostaatkoppeling aan of uit;
-- `CiC JSON-feed inlezen`: haalt gegevens uit de CiC op via je lokale netwerk; open `Adres aanpassen` onder deze schakelaar om het feed-adres in te stellen;
 - `MQTT inputbronnen`: configureer een broker voor externe MQTT-bronwaarden zoals dauwpunt, buiten- en kamerwaarden, het aanvoertarget en toestemmingssignalen, en zet ongebruikte topics uit;
 - `API inputbronnen`: lever dezelfde externe bronwaarden via lokale HTTP-endpoints aan.
 
-## CiC als gegevensbron
+## Overstappen van de CiC
 
-Met **CiC JSON-feed inlezen** haalt OpenQuatt via je lokale netwerk gegevens op uit de originele Quatt-controller (CiC), zoals de kamertemperatuur, het setpoint, de aanvoertemperatuur en de flow. Schakel dit alleen in als je onder **Sensorselectie** een CiC-bron kiest. Vul onder **Adres aanpassen** het lokale feed-adres in, bijvoorbeeld `http://<ip-adres>:<poort>/beta/feed/data.json`.
+De live JSON-feed van de CiC is vervallen. Sluit de sensoren en thermostaat aan volgens de [aansluithandleiding van de Heatpump Controller Q](../q-edition.md). Controleer daarna onder **Sensorselectie** of de gekozen bronnen meetwaarden leveren.
 
-De koppeling **Quatt-app via CiC** is vervallen. OpenQuatt stuurt via `M2` geen buitenunitgegevens meer naar de CiC. De JSON-feed blijft beschikbaar. Bij het terugzetten van een oude back-up slaat OpenQuatt de vervallen M2-instelling over. Volg je warmtepomp in de [OpenQuatt-webapp](../web-app.md). Je kunt ook [eerdere dagtotalen uit CiC Insights overzetten](cic-historie.md).
+De koppeling **Quatt-app via CiC** is vervallen. OpenQuatt stuurt via `M2` geen buitenunitgegevens meer naar de CiC. Bij herstel van een oude back-up slaat OpenQuatt de vervallen CiC-schakelaars en het feed-adres over. Een oude CiC-bronkeuze wordt omgezet naar dezelfde vervangende bron als bij een firmware-update. Volg je warmtepomp in de [OpenQuatt-webapp](../web-app.md). Je kunt ook [eerdere dagtotalen uit CiC Insights overzetten](cic-historie.md).
+
+Bij een firmware-update wordt `CIC` vervangen door de lokale aanvoersensor, de normale Q-flowbron of OpenTherm voor kamerwaarden en warmtetoestemming. Voor koeltoestemming wordt `CIC` vervangen door `Niet gebruiken` en behoudt `CIC or HA input` alleen Home Assistant. Controleer deze keuzes na de update. Bij een downgrade kan een oudere ESPHome-versie de eerder opgeslagen bronkeuze weer tonen. Een OpenTherm-bron vraagt een aangesloten thermostaat die een geldig signaal levert.
 
 ## Optionele externe regeldoelen
 
@@ -60,7 +61,7 @@ Daarnaast staat er `Aanvoertarget (stooklijn)`: een optionele externe aanvoertem
 
 Voor `Warmtetoestemming` (`Heating Enable Source`) betekent `Niet gebruiken`: geen externe toestemmingsvoorwaarde; de strategie bepaalt zelf of warmte nodig is. Tijdens Quick Start vervangt een strategieswitch deze keuze automatisch door `Niet gebruiken` voor `Power House`, of door de gekoppelde en actieve thermostaatbron voor `Water Temperature Control`. Buiten Quick Start toont `Instellingen → Verwarmen` alleen een advies met knop en wordt de instelling niet stil overschreven. Afwijkende combinaties (zone-regeling, volledig weersafhankelijk) blijven mogelijk. De buitentemperatuur staat normaliter op `Auto` en gebruikt de buitenunit.
 
-Dezelfde groep toont compacte diagnostiek voor OpenTherm en CIC, zoals linkstatus, JSON-feedstatus, kamertemperatuur, setpoint, flow en waterdruk voor zover de aangesloten apparaten deze waarden leveren.
+Dezelfde groep toont compacte diagnostiek voor OpenTherm, zoals linkstatus, kamertemperatuur, setpoint en ketelwaterdruk voor zover de aangesloten apparaten deze waarden leveren.
 
 Laat dit met rust zolang OpenQuatt logisch werkt. Verander liever een instelling per keer en kijk daarna wat het systeem doet.
 

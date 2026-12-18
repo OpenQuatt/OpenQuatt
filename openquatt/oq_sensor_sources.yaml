@@ -25,13 +25,21 @@ globals:
   # Each physical/configured source has an independent fail-closed record.
   - {id: oq_water_supply_temp_calibration_pt1000_record, type: 'uint32_t[3]', restore_value: true, initial_value: '{0, 0, 0}'}
   - {id: oq_water_supply_temp_calibration_ds18b20_record, type: 'uint32_t[3]', restore_value: true, initial_value: '{0, 0, 0}'}
-  - {id: oq_water_supply_temp_calibration_cic_record, type: 'uint32_t[3]', restore_value: true, initial_value: '{0, 0, 0}'}
   - {id: oq_water_supply_temp_calibration_ha_input_record, type: 'uint32_t[3]', restore_value: true, initial_value: '{0, 0, 0}'}
   - {id: oq_outside_temp_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
   - {id: oq_room_temp_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
   - {id: oq_room_setpoint_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
   - {id: oq_external_heat_demand_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
   - {id: oq_heating_supply_target_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
+
+esphome:
+  on_boot:
+    # Template selects set their defaults at HARDWARE (800). Restore the
+    # original preference slots before data components and control start.
+    priority: 700
+    then:
+      - lambda: |-
+          oq_source_preferences::restore(id(water_supply_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::SUPPLY>(id(water_supply_source)), oq_source_preferences::SUPPLY, "Local");
 
 select:
   - platform: template
@@ -40,9 +48,12 @@ select:
     icon: mdi:source-branch
     entity_category: config
     optimistic: true
-    restore_value: true
-    options: [Local, CIC, HA input]
+    restore_value: false
+    options: [Local, HA input]
     initial_option: Local
+    set_action:
+      - lambda: |-
+          oq_source_preferences::save(oq_source_preferences::preference<oq_source_preferences::PreferenceKey::SUPPLY>(id(water_supply_source)), oq_source_preferences::SUPPLY, x.c_str());
     on_value:
       - lambda: |-
           oq_sensor_source::runtime().water_source_changed(x);
@@ -53,8 +64,8 @@ select:
     icon: mdi:source-branch
     entity_category: config
     optimistic: true
-    restore_value: true
-    options: [Outdoor unit, CIC]
+    restore_value: false
+    options: [Outdoor unit]
     initial_option: Outdoor unit
 
   - platform: template
@@ -249,7 +260,7 @@ sensor:
     lambda: |-
       return oq_sensor_source::runtime().water_supply(
           (uint32_t) millis(),
-          (uint32_t) (${oq_water_supply_temp_local_cic_hold_s}UL * 1000UL),
+          (uint32_t) (${oq_water_supply_temp_local_hold_s}UL * 1000UL),
           (uint32_t) (${oq_selected_input_stale_hold_s}UL * 1000UL),
           (uint32_t) ${ha_water_supply_temperature_stale_s}UL,
           (uint32_t) (${oq_hp_water_temp_stale_s}UL * 1000UL),

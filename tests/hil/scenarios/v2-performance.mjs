@@ -101,7 +101,6 @@ export async function prepareV2PerformanceScenario(controller, simulator, interr
   await controller.setSwitch('Manual Cooling Enable', false);
   await controller.setSwitch('api_input_heating_enable', false);
   await controller.setSwitch('api_input_cooling_enable', false);
-  await controller.setSwitch('CIC - Enable polling', false);
   await simulator.setSwitch('ODU 1 defrost', false);
   await simulator.setSwitch('ODU 2 defrost', false);
   await simulator.setSwitch('ODU 1 manual telemetry override', false);
@@ -140,24 +139,25 @@ export async function prepareV2PerformanceScenario(controller, simulator, interr
   await waitNumber(controller, 'HIL HP2 Minimum heating frequency', (value) => value > 0,
     'HP2 validated runtime frequency mapping', { timeoutMs: 90000, intervalMs: 1500, interrupted });
 
-  await controller.setNumber('HIL CIC Water Supply Fixture', 22.5);
-  await controller.setSwitch('HIL CIC Water Supply Fixture Enable', true);
-  await controller.setSelect('Water Supply Source', 'CIC');
+  await controller.setNumber('HIL Local Supply Fixture', 22.5);
+  await controller.setSwitch('HIL Local Supply Fixture Enable', true);
+  await controller.setSelect('Local Water Supply Temp Source', 'PT1000');
+  await controller.setSelect('Water Supply Source', 'Local');
   await waitNumber(
     controller,
     'HIL Water Supply Source Code',
-    (value) => value === 3,
-    'active CIC water-supply source',
+    (value) => value === 1,
+    'active local PT1000 water-supply source',
     { timeoutMs: 30000, intervalMs: 1000, interrupted },
   );
   const supplyOffsetC = await waitNumber(
     controller,
     'HIL Water Supply Calibration Offset',
     (value) => Number.isFinite(value),
-    'active CIC water-supply calibration offset',
+    'active local PT1000 water-supply calibration offset',
     { timeoutMs: 30000, intervalMs: 1000, interrupted },
   );
-  await controller.setNumber('HIL CIC Water Supply Fixture', 22.5 - supplyOffsetC);
+  await controller.setNumber('HIL Local Supply Fixture', 22.5 - supplyOffsetC);
   await controller.setSelect('Outside Temperature Source', 'API input');
   await controller.setSelect('Heating Control Mode', 'Power House');
   await controller.setSelect('Flow Source', 'Outdoor unit');

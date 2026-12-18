@@ -110,7 +110,7 @@ function createRestoreController(frequencySettings = {}, ignoreWrite = "") {
       } else if (inputs[key]) {
         inputs[key] = { value: Number(url.searchParams.get("value")), valid: true, lastUpdateMs: 60000 };
       } else if (domain === "select" && action === "set") {
-        sources.set(name, url.searchParams.get("option"));
+        if (key !== ignoreWrite) sources.set(name, url.searchParams.get("option"));
       } else if (key === "housePower") {
         housePower = Number(url.searchParams.get("value"));
       }
@@ -121,7 +121,7 @@ function createRestoreController(frequencySettings = {}, ignoreWrite = "") {
   return { calls, fetch, inputs, initialInputs, sources, frequencyWrites, getHousePower: () => housePower };
 }
 
-test("legacy CiC switch is skipped on restore and excluded from new backups", async (t) => {
+test("legacy CiC settings are excluded from new backups and old source choices are migrated", async (t) => {
   const controller = createRestoreController();
   t.mock.method(globalThis, "fetch", controller.fetch);
   await withBackupState(async () => {
@@ -130,12 +130,13 @@ test("legacy CiC switch is skipped on restore and excluded from new backups", as
       cicPollingEnabled: { value: true },
     };
     const snapshot = buildSettingsBackupSnapshot();
-    assert.equal(snapshot.settings.integrations.cicPollingEnabled, true);
+    assert.equal(Object.hasOwn(snapshot.settings.integrations, "cicPollingEnabled"), false);
     assert.equal(Object.hasOwn(snapshot.settings.integrations, "cicCompatibilityMode"), false);
     state.settingsBackupDraft = parseSettingsBackupPayload(JSON.stringify({
       schema_version: 3,
       settings: {
-        integrations: { cicCompatibilityMode: true },
+        integrations: { cicCompatibilityMode: true, cicPollingEnabled: true },
+        sensor_sources: { roomTempSource: "CIC", heatingEnableSource: "CIC", coolingEnableSource: "CIC or HA input" },
         powerHouse: { housePower: 8000 },
       },
     }));
@@ -143,6 +144,11 @@ test("legacy CiC switch is skipped on restore and excluded from new backups", as
     const result = state.settingsBackupRestoreResult;
     assert.ok(result, state.settingsBackupError);
     assert.ok(result.unknown.some((item) => item.key === "cicCompatibilityMode"));
+    assert.ok(result.unknown.some((item) => item.key === "cicPollingEnabled"));
+    assert.equal(controller.sources.get("Room Temperature Source"), "OT thermostat");
+    assert.equal(controller.sources.get("Heating Enable Source"), "OT thermostat");
+    assert.equal(controller.sources.get("Cooling Enable Source"), "HA input");
+    assert.ok(result.applied.includes("heatingEnableSource"));
     assert.ok(controller.calls.every((path) => !/compatibility/i.test(path)));
     assert.equal(controller.getHousePower(), 8000);
   });
@@ -255,6 +261,29 @@ for (const [ignoredField, actualScope, detail] of [
     }
   });
 }
+
+test("an unconfirmed CiC heating permission migration stops the settings restore", async (t) => {
+  const controller = createRestoreController({}, "heatingEnableSource");
+  t.mock.method(globalThis, "fetch", controller.fetch);
+  await withBackupState(async () => {
+    state.settingsBackupDraft = parseSettingsBackupPayload(JSON.stringify({
+      schema_version: 3,
+      settings: {
+        sensor_sources: { heatingEnableSource: "CIC" },
+        powerHouse: { housePower: 8000 },
+        operation: { openquattEnabled: true },
+        installation: { setupComplete: true },
+      },
+    }));
+    await restoreSettingsBackup();
+    assert.equal(state.settingsBackupRestoreResult, null);
+    assert.match(state.controlError || state.settingsBackupError, /OpenTherm/);
+    assert.ok(state.settingsBackupDraft);
+    assert.ok(controller.calls.includes("/select/Heating%20Enable%20Source/set"));
+    assert.ok(controller.calls.every((path) => !/enable|complete/i.test(path) || path.includes("Heating")));
+    assert.equal(controller.getHousePower(), 7020);
+  });
+});
 
 test("restoring only an active scope rejects a stored inverted band", async () => {
   const stored = { hp1ExcludeScope: "Off", hp1ExcludeMinHz: 55, hp1ExcludeMaxHz: 40 };

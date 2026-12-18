@@ -12,6 +12,18 @@ substitutions:
   oq_ot_room_setpoint_fresh_expr: "id(oq_ot_slave_hub).master_room_setpoint_fresh()"
   oq_ot_supply_target_fresh_expr: "id(oq_ot_slave_hub).master_control_setpoint_fresh()"
 
+esphome:
+  on_boot:
+    # Template selects set their defaults at HARDWARE (800). Restore the
+    # original preference slots before data components and control start.
+    priority: 700
+    then:
+      - lambda: |-
+          oq_source_preferences::restore(id(room_temp_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_TEMPERATURE>(id(room_temp_source)), oq_source_preferences::ROOM, "OT thermostat");
+          oq_source_preferences::restore(id(room_setpoint_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_SETPOINT>(id(room_setpoint_source)), oq_source_preferences::ROOM, "OT thermostat");
+          oq_source_preferences::restore(id(heating_enable_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::HEATING>(id(heating_enable_source)), oq_source_preferences::HEATING, "OT thermostat");
+          oq_source_preferences::restore(id(cooling_enable_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::COOLING>(id(cooling_enable_source)), oq_source_preferences::COOLING, "Disabled");
+
 select:
   - platform: template
     name: "Room Temperature Source"
@@ -19,14 +31,16 @@ select:
     icon: mdi:source-branch
     entity_category: config
     optimistic: true
-    restore_value: true
+    restore_value: false
     options:
-      - CIC
       - OT thermostat
       - HA input
       - API input
       - MQTT
     initial_option: OT thermostat
+    set_action:
+      - lambda: |-
+          oq_source_preferences::save(oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_TEMPERATURE>(id(room_temp_source)), oq_source_preferences::ROOM, x.c_str());
 
   - platform: template
     name: "Room Setpoint Source"
@@ -34,14 +48,16 @@ select:
     icon: mdi:source-branch
     entity_category: config
     optimistic: true
-    restore_value: true
+    restore_value: false
     options:
-      - CIC
       - OT thermostat
       - HA input
       - API input
       - MQTT
     initial_option: OT thermostat
+    set_action:
+      - lambda: |-
+          oq_source_preferences::save(oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_SETPOINT>(id(room_setpoint_source)), oq_source_preferences::ROOM, x.c_str());
 
   - platform: template
     name: "External Heat Demand Source"
@@ -91,15 +107,17 @@ select:
     icon: mdi:source-branch
     entity_category: config
     optimistic: true
-    restore_value: true
+    restore_value: false
     options:
       - Disabled
       - OT thermostat
-      - CIC
       - HA input
       - API input
       - MQTT
     initial_option: Disabled
+    set_action:
+      - lambda: |-
+          oq_source_preferences::save(oq_source_preferences::preference<oq_source_preferences::PreferenceKey::HEATING>(id(heating_enable_source)), oq_source_preferences::HEATING, x.c_str());
 
   - platform: template
     name: "Cooling Enable Source"
@@ -107,14 +125,15 @@ select:
     icon: mdi:source-branch
     entity_category: config
     optimistic: true
-    restore_value: true
+    restore_value: false
     options:
-      - CIC
       - HA input
       - API input
       - MQTT
-      - CIC or HA input
       - Disabled
       - OT thermostat
       - Schedule
     initial_option: Disabled
+    set_action:
+      - lambda: |-
+          oq_source_preferences::save(oq_source_preferences::preference<oq_source_preferences::PreferenceKey::COOLING>(id(cooling_enable_source)), oq_source_preferences::COOLING, x.c_str());

@@ -137,7 +137,6 @@ This prevents hidden control coupling and keeps debugging deterministic.
 | Flow control | `${oq_flow_loop_s}` (default 5s) | Pump iPWM control (AUTO/MANUAL/FROST/CM100 autotune override) |
 | Boiler control | `${oq_boiler_loop_s}` (default 5s) | CM3 assist, CM4 fault fallback and CM100 boiler test under shared safety guards |
 | HP incident manager | component loop plus fresh HP observations | Debounce, incident lifecycle, HP availability, start/stop confirmation and CM4 eligibility |
-| CIC polling tick | `${cic_poll_tick_ms}` (default 5s) | Poll scheduler, stale detection, feed invalidation |
 
 ### 3.1 Boot and first-run timing
 
@@ -149,7 +148,6 @@ Configured startup delays are relative to the ESPHome scheduler becoming active.
 | HP2 Modbus (Duo) | 2500ms | Same base cadence; the offset intentionally stages HP1 and HP2 traffic |
 | OpenTherm thermostat slave (OTT) | Component setup | Runtime validation every 2s |
 | OpenTherm boiler master (OTB) | Enabled at late boot for normal OpenTherm control, or temporarily for the bounded R1 startup verification | R1 remains unavailable until the safe `STATUS(CH=off)` probe completes; a matching response latches a connection mismatch and keeps both R1 and OpenTherm CH off. Normal link/freshness checks start after 2s and run every `${oq_otb_link_watch_s}` (default 1s) |
-| CIC | First scheduler tick after `${cic_poll_tick_ms}` (default 5s) | Fetching only runs when CIC polling is enabled |
 | MQTT usage statistics | 90s after setup-complete, opt-in, broker configuration and network gates are all satisfied | Publishes every 1h; a boot-time network loss restarts the 90s delay |
 | Firmware manifest | `${oq_firmware_initial_check_delay_s}` (default 300s) of continuously available network without an active OTA, sampled every 5s | Automatic checks every `${oq_firmware_periodic_check_interval}` (default 4h); manual checks and real runtime channel/target changes remain immediate |
 
@@ -166,7 +164,6 @@ Daarnaast houdt de thermal actuator per compressor de laatste zes vrijgegeven st
 ### 4.1 Input layer
 
 - HP telemetry and status from `oq_HP_io` (Modbus registers)
-- CIC cloud feed from `oq_cic`
 - Home Assistant proxy inputs from `oq_ha_inputs`
 - Local DS18B20 from `oq_local_sensors`
 
@@ -180,10 +177,10 @@ Daarnaast houdt de thermal actuator per compressor de laatste zes vrijgegeven st
 - `room_temp_selected`
 - `room_setpoint_selected`
 
-Runtime selectors decide per signal whether selected values come from local, CIC, or HA-input sources.
+Runtime selectors decide per signal whether selected values come from local or external inputs.
 
 `water_supply_temp_selected` first uses the configured source and then a fresh heat-pump outlet fallback. If neither is
-available, it briefly holds the last value from that exact source: 15 seconds for Local/CIC sensor dropouts and 300
+available, it briefly holds the last value from that exact source: 15 seconds for local sensor dropouts and 300
 seconds for HA input so a Home Assistant restart does not interrupt control. Any source change clears the held value;
 after the applicable timeout the signal returns to the existing `NaN` fail-safe path.
 
@@ -362,7 +359,6 @@ Safety is distributed but coordinated:
 - CM4 entry requires confirmed HP stop plus valid flow, supply temperature, boiler permission and temperature guards
 - automatic compressor requests gated to CM2/CM3 for heating and CM5 for cooling; manual service has separate guarded ownership
 - shared water-temperature limiter/trip across strategy manager, thermal request control, and boiler control
-- stale feed invalidation in CIC ingest
 - conservative fallback on invalid numeric inputs
 
 CM3 is normal boiler assistance; CM4 is boiler-only fault fallback.

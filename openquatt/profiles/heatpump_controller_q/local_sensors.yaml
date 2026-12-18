@@ -195,6 +195,7 @@ sensor:
 
 interval:
   - interval: 5s
+    id: oq_q_pt1000_refresh_interval
     startup_delay: 1s
     then:
       - lambda: |-

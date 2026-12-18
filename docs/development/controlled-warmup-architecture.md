@@ -2,7 +2,6 @@
 
 De source resolver levert een coherent `RoomControlSnapshot`: geselecteerde
 waarde, validiteit, actuele producer/link, held-status en configuration generation.
-CIC-receipts en de 0,001 °C-publicatietolerantie blijven in de sourcelaag.
 Een geldige producer mag één sensorupdate vóór de selected cache lopen; een
 ontbrekend veld maakt currentness direct onwaar. HA-kamertemperatuur gebruikt
 de live ingress-heartbeat; het setpoint blijft stateful.

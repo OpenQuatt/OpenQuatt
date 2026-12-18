@@ -43,7 +43,6 @@ class InputSourceRuntimeContractTest(unittest.TestCase):
         route_reader = route_reader.split("\n  }", 1)[0]
         for route, receipt in (
             ("CONTROLLER", "oq_sources::current_controller_filtered_flow()"),
-            ("CIC", "id(cic_component).flow_rate_receipt()"),
             ("HP1", "oq_sources::hp1.flow"),
             ("HP2", "oq_sources::hp2.flow"),
             ("AGGREGATE", "oq_sources::local_flow"),
@@ -77,8 +76,8 @@ class InputSourceRuntimeContractTest(unittest.TestCase):
 
     def test_entity_options_defaults_and_ranges_are_preserved(self) -> None:
         source_contracts = {
-            "water_supply_source": ("options: [Local, CIC, HA input]", "initial_option: Local"),
-            "flow_source": ("options: [Outdoor unit, CIC]", "initial_option: Outdoor unit"),
+            "water_supply_source": ("options: [Local, HA input]", "initial_option: Local"),
+            "flow_source": ("options: [Outdoor unit]", "initial_option: Outdoor unit"),
             "oq_duo_outdoor_flow_mode": (
                 "options: [Flowmeter HP1, Flowmeter HP2, Local aggregate HP1/HP2]",
                 "initial_option: Local aggregate HP1/HP2",

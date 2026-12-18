@@ -177,7 +177,7 @@ class NvsPersistenceContractTest(unittest.TestCase):
         )
         current_ids = tuple(
             f"oq_water_supply_temp_calibration_{kind}_record"
-            for kind in ("pt1000", "ds18b20", "cic", "ha_input")
+            for kind in ("pt1000", "ds18b20", "ha_input")
         )
         for entity_id in legacy_ids:
             with self.subTest(entity_id=entity_id):
@@ -188,6 +188,8 @@ class NvsPersistenceContractTest(unittest.TestCase):
         for entity_id in legacy_ids:
             self.assertNotIn(entity_id, yaml)
             self.assertNotIn(f"id({entity_id})", calibration)
+        self.assertNotIn("oq_water_supply_temp_calibration_cic_record", yaml)
+        self.assertNotIn("oq_water_supply_temp_calibration_cic_record", calibration)
         for entity_id in current_ids:
             self.assertIn(entity_id, yaml)
             key = 1944399030 ^ int(hashlib.md5(entity_id.encode()).hexdigest()[:8], 16)

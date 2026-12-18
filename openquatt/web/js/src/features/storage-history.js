@@ -1844,6 +1844,16 @@ import { formatNumber, t } from "../i18n/index.js";
       await refreshEntities([...SETTINGS_BACKUP_KEYS, "usageTelemetryEnabled"], "all");
       setupWasComplete = isEntityActive("setupComplete");
 
+      const legacyHeatingPermission = draft.settings?.sensor_sources?.heatingEnableSource === "CIC";
+      if (legacyHeatingPermission) {
+        try {
+          await setVerifiedBackupValue("heatingEnableSource", "OT thermostat");
+          applied.push("heatingEnableSource");
+        } catch (error) {
+          throw new Error(t("storageHistory.legacyHeatingSourceRestoreFailed", { error: error.message }));
+        }
+      }
+
       const coolingSourceValue = draft.settings?.sensor_sources?.[COOLING_SCHEDULE_SOURCE_KEY];
       const coolingScheduleRequested = String(coolingSourceValue || "").trim() === "Schedule";
       const coolingTimesRequested = COOLING_SCHEDULE_TIME_KEYS.some(
@@ -1898,7 +1908,16 @@ import { formatNumber, t } from "../i18n/index.js";
             continue;
           }
 
-          const value = sectionValues[key];
+          if (key === "heatingEnableSource" && legacyHeatingPermission) continue;
+          let value = sectionValues[key];
+          if (value === "CIC") {
+            if (key === "waterSupplySource") value = "Local";
+            else if (key === "flowSource") value = "Outdoor unit";
+            else if (key === "roomTempSource" || key === "roomSetpointSource") value = "OT thermostat";
+            else if (key === COOLING_SCHEDULE_SOURCE_KEY) value = "Disabled";
+          } else if (key === COOLING_SCHEDULE_SOURCE_KEY && value === "CIC or HA input") {
+            value = "HA input";
+          }
           if (key === "setupComplete") {
             shouldCompleteSetup = value === true;
             continue;

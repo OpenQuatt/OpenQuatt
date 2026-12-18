@@ -125,7 +125,6 @@ Dezelfde lambda voegt daarna de installatieproblemen toe die de web-app in de ka
 | `installation.alternating_compressor_starts` | `warning` | alleen Duo: `oq_compressor_alternating_warning` |
 | `installation.boiler_no_response` | `warning` | `oq_aux_heat_source_present` aan, `oq_boiler_connection` is `OpenTherm` en `otb_connection_state` is `ot_no_response` |
 | `installation.boiler_link_lost` | `warning` | idem, met `ot_link_lost` |
-| `installation.cic_data_stale` | `warning` | `cic_enable` aan en `cic_data_stale` |
 | `installation.thermostat_link_problem` | `warning` | `oq_ot_slave_enabled` aan en `ot_link_problem` |
 | `installation.thermostat_status_invalid` | `warning` | zonder `installation.thermostat_link_problem`: `heating_enable_source` of `cooling_enable_source` is `OT thermostat` en `ot_thermostat_status_valid` is uit |
 
