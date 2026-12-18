@@ -57,7 +57,17 @@ Na het kiezen van `dev` kun je de aangeboden dev-build ook installeren wanneer d
 
 Gebruik een dev-kanaal alleen als je bewust test en weet dat de firmware nog kan veranderen. Voor releasegebruik is het stabiele kanaal de route.
 
-Draait het device op een nieuwere dev-versie dan de laatste main-release, dan biedt de OTA-modal na het kiezen van `main` een expliciete downgrade aan. Controleer de getoonde doelversie en bevestig bewust dat je teruggaat naar oudere firmware. Maak zo nodig eerst een instellingenbackup: instellingen blijven lokaal opgeslagen, maar functies en instellingen die alleen in de dev-build bestaan, zijn na de downgrade mogelijk niet meer beschikbaar.
+### Terug naar een oudere versie
+
+Vanuit een nieuwere dev-versie kan het kanaal `main` een downgrade aanbieden.
+Controleer de doelversie en bevestig dat je wilt teruggaan.
+
+1. Download vóór de downgrade een actuele JSON-back-up via **Losse back-ups → Instellingen** op de pagina voor back-ups. Bewaar ook het bestand van vóór de upgrade.
+2. Controleer na de herstart het actieve debiet, de regelmodus en de tarieven. Vanaf ESPHome 2026.12 kan oudere firmware voor sommige instellingen een eerdere waarde of de standaardwaarde lezen.
+3. Importeer de actuele back-up via **Back-up herstellen**. Controleer welke velden de oudere versie heeft overgeslagen en lees de instellingen na de volgende herstart opnieuw uit. Oudere webapps kunnen de inkooptoeslagen afronden.
+
+Maak vóór opnieuw upgraden ook een back-up van wijzigingen op de oudere versie.
+Controleer de opstelling en netwerkvoorkeur afzonderlijk. Houd het MQTT-wachtwoord apart.
 
 Voor een wissel tussen `Single` en `Duo` installeer je andere firmware. Onder **Connectiviteit** kun je zonder firmware-update kiezen tussen **Automatisch**, **Wi-Fi** en **Ethernet**. Sluit de netwerkkabel aan voordat je Ethernet kiest. Controleer bij een overstap naar Duo of de tweede warmtepomp bij deze controller hoort.
 
