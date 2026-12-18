@@ -18,9 +18,7 @@
 #include "esphome/core/log.h"
 #include <sys/time.h>
 #include <ctime>
-#ifdef USE_OPENQUATT_WEATHER
 #include "esphome/components/network/util.h"
-#endif
 
 namespace esphome {
 namespace openquatt_energy_history {
@@ -337,11 +335,7 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
         this->parent_->write_history(*request);
         return;
       case Route::TARIFFS:
-#ifdef USE_OPENQUATT_WEATHER
         this->parent_->write_tariff_forecast(*request);
-#else
-        request->send(404);
-#endif
         return;
       case Route::NOT_FOUND:
         request->send(404);
@@ -361,9 +355,9 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
     if (url_path_matches(url_buf, "/energy/history/export") && request->method() == HTTP_GET) {
       return Route::EXPORT;
     }
-#ifdef USE_OPENQUATT_WEATHER
-    if (url_path_matches(url_buf, "/energy/tariffs") && request->method() == HTTP_GET) return Route::TARIFFS;
-#endif
+    if (url_path_matches(url_buf, "/energy/tariffs") && request->method() == HTTP_GET) {
+      return Route::TARIFFS;
+    }
     if (url_path_matches(url_buf, "/energy/history") && request->method() == HTTP_GET) {
       return Route::HISTORY;
     }
@@ -432,13 +426,11 @@ void OpenQuattEnergyHistory::setup() {
     }
   }
 
-#ifdef USE_OPENQUATT_WEATHER
   if (this->tariff_pause_sensor_ != nullptr) {
     this->state_()->dynamic_tariffs.set_ota_paused(this->tariff_pause_sensor_->state);
     this->tariff_pause_sensor_->add_on_state_callback(
         [this](bool paused) { this->state_()->dynamic_tariffs.set_ota_paused(paused); });
   }
-#endif
   this->setup_daily_counters_();
   this->load_cost_checkpoint_();
   web_server_base::global_web_server_base->add_handler(new OpenQuattEnergyHistoryRequestHandler(this));
@@ -446,7 +438,6 @@ void OpenQuattEnergyHistory::setup() {
 
 void OpenQuattEnergyHistory::loop() {
   this->service_pending_history_();
-#ifdef USE_OPENQUATT_WEATHER
   const auto ms = millis();
   if (this->state_() != nullptr &&
       (this->state_()->dynamic_tariffs.active() || this->state_()->dynamic_tariffs.busy()) && this->clock_ != nullptr &&
@@ -459,7 +450,6 @@ void OpenQuattEnergyHistory::loop() {
     const bool ready = now.is_valid() && size == 10 && network::is_connected();
     this->state_()->dynamic_tariffs.poll(ready ? date : nullptr, ms, static_cast<uint32_t>(now.timestamp), ready);
   }
-#endif
 }
 
 void OpenQuattEnergyHistory::rotate_csrf_token_() {
@@ -1775,7 +1765,6 @@ void OpenQuattEnergyHistory::set_cost_rates(double electricity, double gas, cost
                               source);
 }
 
-#ifdef USE_OPENQUATT_WEATHER
 bool OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee,
                                                     double gas_fee) {
   if (this->state_() == nullptr) return false;
@@ -1787,7 +1776,6 @@ bool OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, 
   this->state_()->dynamic_tariffs.configure(electricity, gas, electric_fee, gas_fee_micros);
   return true;
 }
-#endif
 
 OpenQuattEnergyHistory::HeatingRates OpenQuattEnergyHistory::current_heating_rates() {
   if (this->clock_ == nullptr || !this->cost_meter_.has_gas_boiler()) return {};
@@ -1797,7 +1785,6 @@ OpenQuattEnergyHistory::HeatingRates OpenQuattEnergyHistory::current_heating_rat
   HeatingRates rates{
       timed_rate_available || !this->fixed_electricity_.active() ? this->fixed_electricity_.at(epoch) : costs::NO_PRICE,
       this->cost_meter_.fixed_gas_rate()};
-#ifdef USE_OPENQUATT_WEATHER
   if (this->state_() != nullptr && this->state_()->dynamic_tariffs.active()) {
     auto& dynamic = this->state_()->dynamic_tariffs;
     const auto sample_ms = millis();
@@ -1807,7 +1794,6 @@ OpenQuattEnergyHistory::HeatingRates OpenQuattEnergyHistory::current_heating_rat
     if (dynamic.schedule(costs::energyzero::Carrier::GAS, sample_ms, view) != nullptr)
       rates.gas = timed_rate_available ? costs::tariff_at(view, epoch) : costs::NO_PRICE;
   }
-#endif
   return rates;
 }
 
@@ -1864,14 +1850,12 @@ void OpenQuattEnergyHistory::capture_day_totals() {
     const auto raw_heat = costs::daily_units(kwh[5]);
     costs::TariffSchedule electricity_schedule{}, gas_schedule{};
     const costs::TariffSchedule *electricity = nullptr, *gas = nullptr;
-#ifdef USE_OPENQUATT_WEATHER
     if (this->state_()->dynamic_tariffs.active()) {
       electricity = this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms,
                                                              electricity_schedule);
       gas = this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule);
       this->track_costs_ = true;
     }
-#endif
     costs::TariffPeriod fixed_periods[2];
     if (electricity == nullptr && this->fixed_electricity_.active()) {
       electricity_schedule = {fixed_periods, this->fixed_electricity_.periods(utc_ms, sample_ms, fixed_periods)};
@@ -2709,7 +2693,6 @@ bool OpenQuattEnergyHistory::write_cost_line_(ChunkedTextWriter& writer, uint32_
                        static_cast<unsigned>(day.gas), static_cast<unsigned>(day.flags));
 }
 
-#ifdef USE_OPENQUATT_WEATHER
 void OpenQuattEnergyHistory::write_tariff_forecast(httpd_req_t* req) {
   using namespace costs::energyzero;
   openquatt_common::PsramBuffer<costs::TariffPeriod> snapshot;
@@ -2740,7 +2723,6 @@ void OpenQuattEnergyHistory::write_tariff_forecast(httpd_req_t* req) {
     writer.finish();
   }
 }
-#endif
 
 void OpenQuattEnergyHistory::write_history(httpd_req_t* req) {
   if (req == nullptr || !this->runtime_storage_ready()) {

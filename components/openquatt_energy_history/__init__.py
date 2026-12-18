@@ -3,7 +3,8 @@ import esphome.config_validation as cv
 from esphome.components import binary_sensor, select, sensor, switch, time
 from esphome.const import CONF_ID
 
-AUTO_LOAD = ["select", "sensor", "switch", "time", "web_server_base"]
+AUTO_LOAD = ["binary_sensor", "select", "sensor", "switch", "time", "web_server_base"]
+DEPENDENCIES = ["openquatt_weather"]
 
 CONF_ENABLED_SWITCH = "enabled_switch"
 CONF_CLOCK = "clock"

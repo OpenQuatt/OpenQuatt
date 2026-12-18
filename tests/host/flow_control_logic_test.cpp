@@ -292,6 +292,16 @@ void test_postflow_recovery() {
       recovery.applied = applied;
       return recovery.update(sample, 400, automatic);
     };
+    for (int pwm : {50, 300, 550}) {
+      assert(!update(900, 900, 800, pwm));
+      assert(sample.start_pwm(0) == pwm && !sample.start_pwm(pwm));
+    }
+    for (int pwm : {0, 49, 1000}) {
+      sample.confirmed_pwm = pwm;
+      assert(!sample.start_pwm(0));
+    }
+    sample.flow.revoke(950);
+    assert(!sample.start_pwm(0));
     assert(recovery.update(sample, 400, false) == 50);
     assert(update(1000, 2000, 610, 50) == 50);
     assert(update(1000, 2000, 610, 50) == 50);  // same physical receipts

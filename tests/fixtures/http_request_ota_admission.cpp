@@ -4,10 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
-
-#ifdef USE_OPENQUATT_WEATHER
 #include "WeatherHttpsSlot.h"
-#endif
 
 #define ESP_LOGI(...) ((void)0)
 #define ESP_LOGW(...) ((void)0)
@@ -22,12 +19,10 @@ bool image_tls_live = false;
 uint32_t millis() { return clock_ms; }
 void delay(uint32_t ms) {
   clock_ms += ms;
-#ifdef USE_OPENQUATT_WEATHER
   if (weather_live && static_cast<uint32_t>(clock_ms - wait_started) >= released_after) {
     weather_live = false;  // Worker has destroyed TLS before releasing its lease.
     esphome::openquatt_weather::https_slot.release();
   }
-#endif
 }
 struct Application {
   void feed_wdt() { ++feeds; }
@@ -46,9 +41,7 @@ struct Container {
   int status_code;
   void end() {
     assert(image_tls_live);
-#ifdef USE_OPENQUATT_WEATHER
     assert(!openquatt_weather::https_slot.try_acquire());
-#endif
     image_tls_live = false;
     ++image_closes;
   }
@@ -88,9 +81,7 @@ uint8_t OtaHttpRequestComponent::do_ota_() {
   auto container = image_get();
   // GENERATED_IMAGE_ERROR
   assert(!weather_live);
-#ifdef USE_OPENQUATT_WEATHER
   assert(!openquatt_weather::https_slot.try_acquire());
-#endif
   ++writes;
   container->end();
   return response;  // Exercises lease release on both ordinary error returns.
@@ -141,15 +132,12 @@ int main() {
       image_closes = 0;
       clock_ms = update_path ? UINT32_MAX - 250 : 0;
       wait_started = clock_ms;
-#ifdef USE_OPENQUATT_WEATHER
       assert(esphome::openquatt_weather::https_slot.try_acquire_weather());
       weather_live = true;
       released_after = 500;
-#endif
       dispatch(update_path, ota);
       assert(get_calls == 1 && writes == 1 && starts == 1 && errors == 1);
       assert(image_closes == 1 && !image_tls_live);
-#ifdef USE_OPENQUATT_WEATHER
       assert(clock_ms - wait_started == 500 && feeds == 500);
       assert(esphome::openquatt_weather::https_slot.try_acquire());
       esphome::openquatt_weather::https_slot.release();
@@ -186,19 +174,14 @@ int main() {
       assert(get_calls == 1 && writes == 1 && !image_tls_live);
       assert(esphome::openquatt_weather::https_slot.try_acquire());
       esphome::openquatt_weather::https_slot.release();
-#else
-      assert(clock_ms == wait_started && feeds == 0);
-#endif
       for (int rejected_status : {404, 500, -1}) {
         image_status = rejected_status;
         get_calls = writes = image_closes = 0;
         dispatch(update_path, ota);
         assert(get_calls == 1 && writes == 0 && !image_tls_live);
         assert(image_closes == (rejected_status == -1 ? 0U : 1U));
-#ifdef USE_OPENQUATT_WEATHER
         assert(esphome::openquatt_weather::https_slot.try_acquire());
         esphome::openquatt_weather::https_slot.release();
-#endif
       }
     }
   }

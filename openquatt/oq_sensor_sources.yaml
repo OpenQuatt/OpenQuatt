@@ -112,7 +112,7 @@ binary_sensor:
     icon: mdi:check-decagram
     entity_category: diagnostic
     lambda: |-
-      return oq_sensor_source::runtime().heating_enable_valid();
+      return oq_sensor_source::runtime().heating_enable().valid;
 
   - platform: template
     id: heating_enable_selected
@@ -120,7 +120,7 @@ binary_sensor:
     icon: mdi:radiator
     device_class: heat
     lambda: |-
-      return oq_sensor_source::runtime().heating_enable_value();
+      return oq_sensor_source::runtime().heating_enable().value;
 
   - platform: template
     id: cooling_enable_valid

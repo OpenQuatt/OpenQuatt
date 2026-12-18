@@ -13,7 +13,7 @@
 device_name: "openquatt"                              # Internal ESPHome device ID / hostname base.
 friendly_name: OpenQuatt                              # Display name in Home Assistant / UI.
 project_name: "openquatt.openquatt"                   # ESPHome project identifier shown in firmware metadata.
-project_version: "v0.66.0"                            # ESPHome project version shown in firmware metadata.
+project_version: "v0.67.0"                            # ESPHome project version shown in firmware metadata.
 release_channel: "main"                               # Firmware release channel shown in diagnostics (`main` or `dev`).
 oq_firmware_initial_check_delay_s: "300"              # Stable-network delay before the first automatic manifest check [s].
 oq_firmware_periodic_check_interval: "4h"              # Automatic manifest-check cadence after the initial boot window.
@@ -88,8 +88,8 @@ ha_ingress_fresh_s: "300"                             # Diagnostic threshold for
 # Stateful HA inputs (room setpoint, heating/cooling enable) intentionally have
 # no stale timeout: they keep plain entity validity, like API/MQTT stale_s = 0.
 usage_telemetry_broker: "mqtt.openquatt.nl"           # Central usage-statistics MQTT broker.
-usage_telemetry_port: "1883"                          # Plain MQTT port for the current central broker.
-usage_telemetry_tls: "false"                          # Temporary until the central broker exposes MQTT/TLS.
+usage_telemetry_port: "8883"                          # MQTT/TLS port for the current central broker.
+usage_telemetry_tls: "true"                           # Use and validate certificate.
 usage_telemetry_username: "openquatt"                 # Shared central broker username.
 usage_telemetry_password: "openquatt"                 # Shared central broker password; not strong device authentication.
 usage_telemetry_topic: "openquatt/devices"            # Base topic for openquatt/devices/<installation-id>/telemetry.

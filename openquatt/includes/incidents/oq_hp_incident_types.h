@@ -205,6 +205,7 @@ struct DerivedOutputs {
   bool stop_confirmed = false;
   bool stop_confirmation_pending = false;
   bool stop_unconfirmed = false;
+  bool passive_standby = false;
   bool start_mode_ack_timed_out = false;
   bool start_timed_out = false;
   // True from confirmed LOST until link-loss recovery has fully completed

@@ -30,9 +30,7 @@
 #include "oq_ph_daily_record_quality_json.h"
 #include "oq_ph_daily_collection_state_json.h"
 #include "oq_sensor_source_runtime.h"
-#ifdef USE_OPENQUATT_WEATHER
 #include "../learning/oq_ph_forecast_logic.h"
-#endif
 #include "../performance/hp_perf_limits.h"
 #include "oq_supervisory_power_limiter_runtime.h"
 
@@ -126,9 +124,7 @@ struct RuntimeStorage {
   bool measurement_context_changed = false, evaluation_policy_changed = false, reset_requested = false;
   const esp_partition_t* partition = nullptr;
   SnapshotDiagnostics source_diagnostics;
-#ifdef USE_OPENQUATT_WEATHER
   bool forecast_heat_valid = false;
-#endif
   uint64_t max_tick_us = 0;
   uint64_t house_capacity_max_us = 0;
 };
@@ -155,6 +151,39 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
                              .publish_shadow_json(state.json, length, shadow.expires_ms, shadow.generation,
                                                   state.input.context_revision))
       id(oq_ph_learning_status_endpoint).invalidate_shadow();
+  }
+
+  // Changes when the copy in OpenQuatt Cloud is out of date: a finished day, a new or withdrawn house line
+  // from the fit, a reset, or learning that starts or stops. Only state that does not follow the current
+  // observation, so a compressor stop or a boiler run does not count. Read-only; main loop.
+  uint32_t cloud_fingerprint() const {
+    if (!storage_) return 0U;
+    const auto& state = storage_[0];
+    const auto& learner = state.learner;
+    const auto& batch = learner.batch_result;
+    uint32_t hash = 2166136261U;  // FNV-1a
+    const auto mix = [&hash](uint32_t value) {
+      for (int shift = 0; shift < 32; shift += 8) {
+        hash ^= (value >> shift) & 0xFFU;
+        hash *= 16777619U;
+      }
+    };
+    const auto bits = [](float value) {
+      uint32_t out = 0U;
+      if (std::isfinite(value)) std::memcpy(&out, &value, sizeof(out));
+      return out;
+    };
+    const size_t count = learner.record_count;
+    mix(static_cast<uint32_t>(count));
+    mix(count > 0U ? learner.records[count - 1U].end_epoch_s : 0U);
+    mix((learner.initialized ? 1U : 0U) | (learner.blocked ? 2U : 0U) | (learner.opted_in ? 4U : 0U) |
+        (batch.advice_ready ? 8U : 0U) | (batch.candidate_available ? 16U : 0U));
+    mix(static_cast<uint32_t>(batch.status));
+    if (batch.candidate_available) {
+      mix(bits(batch.candidate.heat_loss_w_per_k));
+      mix(bits(batch.candidate.zero_power_temp_c));
+    }
+    return hash;
   }
 
   void pause(LearningStatus rejection = LearningStatus::SEGMENT_INELIGIBLE) {
@@ -534,9 +563,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const auto dynamic =
         build_learning_snapshot(input, state.config.quality, SnapshotPurpose::THERMAL_DYNAMIC, &calorimetry);
     state.source_diagnostics = combined_snapshot_diagnostics(batch, dynamic);
-#ifdef USE_OPENQUATT_WEATHER
     state.forecast_heat_valid = calorimetry.valid;
-#endif
     state.tick = PassiveTickInput{};
     auto& tick = state.tick;
     tick.context = context_valid ? context
@@ -702,7 +729,6 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     if (elapsed > state.max_tick_us) state.max_tick_us = elapsed;
   }
 
-#ifdef USE_OPENQUATT_WEATHER
   // Read-only main-loop adapter. Reuse the learner's selected receipts and
   // operational exclusions; the experiment never substitutes requested watts.
   oq_power_house::forecast::Observation forecast_observation() const {
@@ -768,7 +794,6 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     observation.c_wh_per_k = state.summary.thermal.thermal_capacity_wh_per_k;
     return observation;
   }
-#endif
 
  private:
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE

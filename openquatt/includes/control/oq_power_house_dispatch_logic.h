@@ -52,7 +52,6 @@ struct HpInput {
   bool defrost : 1;
   bool valve_defrost : 1;
   bool stop_inhibited : 1;
-  uint8_t fixed_level = 0;
   uint8_t feedback_hold_level = 0;
   std::array<LevelEstimate, kMaxLevel + 1> levels{};
   HpInput() : defrost(false), valve_defrost(false), stop_inhibited(false) {}
@@ -242,12 +241,6 @@ inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& t
     return result;
   const auto pair_power = reference_f1_power != nullptr ? reference_f1_power : in.pair_power;
   auto add_hp = [&](const HpInput& hp, int level) {
-    // Score only topologies the actuator can actually apply during its existing holds.
-    // The reference F1 check asks what the unit can do once such a hold ends: a
-    // level held after a restart is as temporary as a modulation hold.
-    if (reference_f1_power == nullptr && hp.fixed_level > 0 && applied_level(hp) > 0 && !hp.candidate.must_stop &&
-        level != hp.fixed_level)
-      return false;
     // Let the ODU respond before another modulation change; this never forbids
     // a stop allowed by the existing runtime and safety gates below.
     if (reference_f1_power == nullptr && level > 0 && hp.feedback_hold_level > 0 && applied_level(hp) > 0 &&
@@ -590,8 +583,7 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
         handoff->request_w > 0.0f && in.requested_w + tie_band_w >= handoff->request_w &&
         topology(applied_level(in.hp1), applied_level(in.hp2)) == 2 && !in.hp1.defrost && !in.hp2.defrost &&
         !in.hp1.valve_defrost && !in.hp2.valve_defrost && !in.hp1.candidate.must_stop && !in.hp2.candidate.must_stop &&
-        !in.hp1.candidate.link_suspect && !in.hp2.candidate.link_suspect && in.hp1.fixed_level == 0 &&
-        in.hp2.fixed_level == 0) {
+        !in.hp1.candidate.link_suspect && !in.hp2.candidate.link_suspect) {
       const bool successor_stop_inhibited = (incumbent == 1 ? in.hp2 : in.hp1).stop_inhibited;
       const float incumbent_heat = handoff->heat_w[incumbent - 1];
       const float successor_heat = handoff->heat_w[2 - incumbent];
@@ -661,9 +653,8 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
     const auto& running = current.hp1_level > 0 ? in.hp1 : in.hp2;
     if (chosen.valid && chosen.starts > 0 && current.valid && current.active_count == 1 &&
         running.feedback_hold_level > 0 && running.feedback_hold_level == applied_level(running) &&
-        running.fixed_level == 0 && running.candidate.available_for_start && !running.candidate.link_suspect &&
-        !in.hp1.defrost && !in.hp2.defrost && !valve_defrost &&
-        !tail_active(state.hp1_defrost, in.now_ms, kDefrostHoldMs) &&
+        running.candidate.available_for_start && !running.candidate.link_suspect && !in.hp1.defrost &&
+        !in.hp2.defrost && !valve_defrost && !tail_active(state.hp1_defrost, in.now_ms, kDefrostHoldMs) &&
         !tail_active(state.hp2_defrost, in.now_ms, kDefrostHoldMs) &&
         !tail_active(state.oil_return, in.now_ms, kOilReturnHoldMs)) {
       const float maximum_error_w = std::max(tie_band_w, heat_advantage_w);

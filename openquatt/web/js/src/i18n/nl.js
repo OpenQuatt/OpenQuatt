@@ -2179,6 +2179,7 @@ export default {
     pairFailed: "Koppelcode ophalen is mislukt. {error}",
     hostNotAllowed: "Open de web-app via het IP-adres of openquatt.local om de cloud in te stellen. Via een eigen domeinnaam kan dat niet, als bescherming tegen misbruik door andere websites.",
     authAdvice: "Tip: zet een wachtwoord op de web-app. Zonder wachtwoord kan iedereen in je netwerk een koppelcode opvragen.",
+    demo: "Niet beschikbaar in de demo: er is geen echte controller om te koppelen.",
     privacy: "De cloud bewaart alleen de laatste status en open meldingen; de historie blijft op je controller.",
     privacyLink: "Privacyverklaring",
     appsTitle: "App en webpaneel",
