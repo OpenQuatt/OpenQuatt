@@ -12,6 +12,7 @@ globalThis.window = {
 
 const { state } = await import("../js/src/core/state.js");
 const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
+const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 const { installFirmwareTestUpdate, installFirmwareUpdate, triggerFirmwareUpdateCheck, handleFirmwareAction, hydrateFirmwareUpdateModal } = await import("../js/src/features/firmware-actions.js");
 const {
   getFirmwareModalCopy,
@@ -330,7 +331,7 @@ test("PR firmware starts with one complete render before the first device write"
   ]);
 });
 
-test("dev firmware exposes an explicit confirmed downgrade to the older main release", () => {
+test("dev firmware exposes an explicit confirmed downgrade to the older main release", (context) => {
   setDevToMainDowngradeState();
 
   assert.equal(isFirmwareDowngradeAvailable(), true);
@@ -347,6 +348,9 @@ test("dev firmware exposes an explicit confirmed downgrade to the older main rel
   assert.match(modal, /oq-firmware-downgrade-callout/);
   assert.match(modal, /data-oq-firmware-downgrade-confirm="true"/);
   assert.match(modal, /Main v0\.47\.0 vervangt de nieuwere dev-build v0\.48\.0-dev\.696\+86f5997/);
+  assert.match(modal, /eerdere waarde of op de standaardwaarde/);
+  assert.match(modal, /Losse back-ups → Instellingen/);
+  assert.match(modal, /onderhoud\.md#backup-en-restore/);
   assert.match(installButton, /oq-helper-button--warning/);
   assert.match(installButton, /disabled/);
 
@@ -355,6 +359,14 @@ test("dev firmware exposes an explicit confirmed downgrade to the older main rel
   installButton = modal.match(/<button class="oq-helper-button[^"]*" type="button" data-oq-action="install-firmware-update"[^>]*>/)?.[0] || "";
   assert.doesNotMatch(installButton, /disabled/);
   assert.match(modal, /Terug naar main v0\.47\.0/);
+
+  const locale = getLocale();
+  const localeOptions = { persist: false, applyDocument: false, notify: false };
+  context.after(() => setLocale(locale, localeOptions));
+  setLocale("en", localeOptions);
+  modal = renderUpdateModal();
+  assert.match(modal, /revert to an earlier value or to their defaults/);
+  assert.match(modal, /Individual backups → Settings/);
 });
 
 test("firmware preview starts from a consistent running dev build", async () => {

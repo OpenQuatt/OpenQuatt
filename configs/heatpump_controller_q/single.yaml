@@ -18,12 +18,3 @@ packages:
   openquatt_weather: !include ../../openquatt/oq_weather_outside_source.yaml
   openquatt_dynamic_tariffs: !include ../../openquatt/oq_dynamic_tariffs.yaml
   openquatt_measurement_archive: !include ../../openquatt/experimental/measurement_archive.yaml
-
-# The generated Single main.cpp also exceeds Xtensa L32R literal range.
-external_components:
-  - source:
-      type: local
-      path: ${external_components_path}
-    components: [openquatt_duo_build]
-
-openquatt_duo_build:

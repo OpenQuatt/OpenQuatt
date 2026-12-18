@@ -1,6 +1,9 @@
 #pragma once
 
 #include "list_entities.h"
+#ifdef USE_ESP32
+#include "event_source.h"
+#endif
 
 #include "esphome/components/json/json_util.h"
 #include "esphome/components/web_server_base/web_server_base.h"
@@ -624,7 +627,7 @@ class WebServer final : public Component, public AsyncWebHandler {
 
   web_server_base::WebServerBase* base_;
 #ifdef USE_ESP32
-  AsyncEventSource events_{StringRef::from_lit("/events"), this};
+  AsyncEventSource events_;
 #elif USE_ARDUINO
   DeferredUpdateEventSourceList events_;
 #endif

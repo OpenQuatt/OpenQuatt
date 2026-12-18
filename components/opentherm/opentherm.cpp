@@ -370,7 +370,6 @@ bool OpenTherm::init_esp32_rmt_() {
   config.intr_priority = 0;
   config.flags.invert_in = false;
   config.flags.with_dma = false;
-  config.flags.io_loop_back = false;
   config.flags.allow_pd = false;
 
   esp_err_t result = rmt_new_rx_channel(&config, &this->rmt_rx_channel_);
@@ -417,8 +416,6 @@ bool OpenTherm::init_esp32_rmt_tx_() {
   config.flags.invert_out = false;
   config.flags.with_dma = false;
   config.flags.init_level = rmt_encoder::IDLE_LEVEL;
-  config.flags.io_loop_back = false;
-  config.flags.io_od_mode = false;
   config.flags.allow_pd = false;
 
   esp_err_t result = rmt_new_tx_channel(&config, &this->rmt_tx_channel_);

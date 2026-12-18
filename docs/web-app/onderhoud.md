@@ -53,11 +53,25 @@ Controleer dat het backupbestand is gedownload en bewaar het op een herkenbare p
 
 De web-app toont update-informatie via de firmware-updatefunctie. Normaal volg je het stabiele kanaal.
 
+Gebruik je de ESPHome-integratie in Home Assistant? Werk Home Assistant eerst bij naar 2026.9.0 of nieuwer voordat je firmware met ESPHome 2026.12 installeert. Een oudere Home Assistant-versie verwijdert de bestaande entiteiten van de controller en maakt ze opnieuw aan. [ESPHome-release-informatie](https://esphome.io/blog/2026/12/16/esphome-2026-12/#home-assistant-compatibility)
+
 Na het kiezen van `dev` kun je de aangeboden dev-build ook installeren wanneer deze dezelfde basisversie heeft als de draaiende main-release (bijvoorbeeld `v0.49.1` → `v0.49.1-dev.780`). De web-app bevestigt de kanaalwissel pas wanneer het device de bedoelde dev-build en het dev-kanaal meldt.
 
 Gebruik een dev-kanaal alleen als je bewust test en weet dat de firmware nog kan veranderen. Voor releasegebruik is het stabiele kanaal de route.
 
-Draait het device op een nieuwere dev-versie dan de laatste main-release, dan biedt de OTA-modal na het kiezen van `main` een expliciete downgrade aan. Controleer de getoonde doelversie en bevestig bewust dat je teruggaat naar oudere firmware. Maak zo nodig eerst een instellingenbackup: instellingen blijven lokaal opgeslagen, maar functies en instellingen die alleen in de dev-build bestaan, zijn na de downgrade mogelijk niet meer beschikbaar.
+### Terug naar een oudere versie
+
+Vanuit een nieuwere dev-versie kan het kanaal `main` een downgrade aanbieden.
+Controleer de doelversie en bevestig dat je wilt teruggaan.
+
+Bewaar vóór de overstap naar firmware met ESPHome 2026.12 of nieuwer een JSON-back-up van je instellingen. Gebruik op de pagina voor back-ups **Losse back-ups → Instellingen**. Met dit bestand heb je de waarden die op de oudere firmware in gebruik waren.
+
+1. Download via dezelfde route opnieuw een back-up vlak vóór een downgrade als je de tussentijdse wijzigingen wilt meenemen.
+2. Controleer na de herstart het actieve debiet, de regelmodus en de tarieven. Vanaf ESPHome 2026.12 kan oudere firmware voor sommige instellingen een eerdere waarde of de standaardwaarde lezen.
+3. Kies via **Back-up herstellen** het bestand met de waarden die je wilt terugzetten. Controleer welke velden de oudere versie heeft overgeslagen en lees de instellingen na de volgende herstart opnieuw uit. Oudere webapps kunnen de inkooptoeslagen afronden.
+
+Maak vóór opnieuw upgraden ook een back-up van wijzigingen op de oudere versie.
+Controleer de opstelling en netwerkvoorkeur afzonderlijk. Houd het MQTT-wachtwoord apart.
 
 Voor een wissel tussen `Single` en `Duo` installeer je andere firmware. Onder **Connectiviteit** kun je zonder firmware-update kiezen tussen **Automatisch**, **Wi-Fi** en **Ethernet**. Sluit de netwerkkabel aan voordat je Ethernet kiest. Controleer bij een overstap naar Duo of de tweede warmtepomp bij deze controller hoort.
 

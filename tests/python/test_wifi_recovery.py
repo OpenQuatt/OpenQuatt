@@ -52,6 +52,23 @@ class WifiRecoveryTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     run_process([str(binary)], check=True, timeout=15)
 
+    def test_improv_counts_only_started_joins_for_current_credentials(self):
+        set_sta = method("void WiFiComponent::set_sta(")
+        start = method("void WiFiComponent::start_connecting(")
+        self.assertIn("uint8_t get_connect_attempts() const { return this->connect_attempts_; }", HEADER)
+        self.assertIn("this->connect_attempts_ = 0;", set_sta)
+        failure, success = start.split("if (!this->wifi_sta_connect_(ap))", 1)[1].split("} else {", 1)
+        self.assertNotIn("connect_attempts_", failure)
+        self.assertIn("if (this->connect_attempts_ != UINT8_MAX) this->connect_attempts_++;", success)
+
+    def test_hidden_network_retry_retains_configured_bssid(self):
+        retry = CPP.split("switch (this->retry_phase_) {")
+        params = next(part for part in retry if "case WiFiRetryPhase::SCAN_CONNECTING:" in part
+                      and "params.clear_channel();" in part)
+        hidden = params.split("case WiFiRetryPhase::RETRY_HIDDEN:", 1)[1].split("break;", 1)[0]
+        self.assertIn("params.clear_channel();", hidden)
+        self.assertNotIn("params.clear_bssid();", hidden)
+
     def test_native_integration_boundaries(self):
         start = method("void WiFiComponent::start()")
         self.assertNotIn("make_preference", start)

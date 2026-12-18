@@ -19,7 +19,7 @@ from tests.support.cpp import COMPILE_TIMEOUT_SECONDS, RUN_TIMEOUT_SECONDS, comp
 from tests.support.process import run_process
 
 ROOT = Path(__file__).resolve().parents[2]
-SDK_VERSION = "2026.11.1"
+SDK_VERSION = "2026.12.1"
 SDK_SHA256 = "fffc44555ac975ab822e8f1666f0a939688ef2a4a9b155a30466c103edc4ae2f"
 
 
