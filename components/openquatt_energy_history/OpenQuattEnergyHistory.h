@@ -60,6 +60,11 @@ class OpenQuattEnergyHistory : public Component {
   void set_tariff_pause_sensor(binary_sensor::BinarySensor* sensor) { this->tariff_pause_sensor_ = sensor; }
   bool set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee, double gas_fee);
   void write_tariff_forecast(httpd_req_t* req);
+  struct HeatingRates {
+    int32_t electricity{costs::NO_PRICE};
+    int32_t gas{costs::NO_PRICE};
+  };
+  HeatingRates current_heating_rates();
   void set_cost_auxiliary_quality(bool valid, float power_w);
   void set_cost_electricity_quality(bool valid);
   void capture_day_totals();

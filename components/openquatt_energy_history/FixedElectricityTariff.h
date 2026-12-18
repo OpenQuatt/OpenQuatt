@@ -55,6 +55,7 @@ struct FixedElectricityRates {
 class FixedElectricityTariff {
  public:
   bool active() const { return rates_.dual(); }
+  int32_t at(uint32_t epoch) const { return rates_.at(epoch); }
   bool differs(const FixedElectricityRates& rates) const { return !(rates_ == rates); }
 
   void configure(const FixedElectricityRates& rates, uint32_t now_ms) {

@@ -874,13 +874,14 @@ test("auxiliary-only status follows the live mode across Installation, Overview 
   const active = "Regelmodus: alleen aanvullend.";
   const selectedMode = "CM4 - Heating - Boiler only";
   const fallbackMode = "CM4 - Heating - Boiler Fallback";
-  state.entities.heatingSourceChoice = { state: "Auxiliary only", option: ["Automatic", "Auxiliary only"] };
+  state.entities.heatingSourceChoice = { state: "Auxiliary only", option: ["Automatic", "Auxiliary only", "Lowest cost"] };
   state.entities.auxHeatSourcePresent = { value: true, state: true };
   state.entities.openquattEnabled = { value: true };
   state.entities.controlModeLabel = { state: "CM1 - Circulation" };
 
   assert.match(renderSettingsGroupContent(), /data-oq-field="heatingSourceChoice"/);
   assert.match(renderSettingsGroupContent(), /<option value="Auxiliary only" selected>Alleen aanvullend<\/option>/);
+  assert.match(renderSettingsGroupContent(), /<option value="Lowest cost"\s*>Laagste kosten<\/option>/);
   assert.ok(renderSettingsGroupContent().includes(waiting));
   const status = node();
   mount({ sourceChoiceStatus: status });
