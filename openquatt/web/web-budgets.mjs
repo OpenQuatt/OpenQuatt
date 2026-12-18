@@ -174,10 +174,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // measured 1,736,902 B raw with Node 24.14.1, including the shared allowance above.
     // Historical dual-rate hourly coverage and the optional estimate (+1 KiB raw).
     // The rebased Tarieven 4 stack and hourly result validation require another 256 raw bytes.
-    raw: 1_735_120,
+    raw: 1_735_511,
     // Expliciete keuze voor de volgende vaste stroomprijs (+452 B gzip na de layoutwijziging).
     // Inkoopvergoeding op de tariefkaart en bron onder de grafiek (+4 B gzip).
-    // Tarieven 5 boven Tarieven 4 en dev 6036a843: 1.738.382 B raw, 516.111 B gzip (Node 24.14.1).
+    // Tarieven 5 op dev 60826131: 1.738.773 B raw, 516.248 B gzip (Node 24.14.1).
     gzipBaselineCeiling: 516_350,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
