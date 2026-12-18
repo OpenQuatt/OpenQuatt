@@ -91,10 +91,13 @@ class BoilerRuntimeContractTest(unittest.TestCase):
 
     def test_economic_hold_keeps_only_selection_and_defrost_defers_handover(self) -> None:
         source = SUPERVISORY_RUNTIME.split("void update_economic_request_(", 1)[1]
+        soft_gate = source.index("if (id(oq_outside_temp_selected_hold_active)")
         hold = source.index("if (heat_request && rates_available && !defrosting)")
         for hard_gate in ("!id(oq_otb_link_available_state)", "id(oq_lowflow_fault_active)",
-                          "id(oq_system_water_temp_hard_trip_active)", "boiler_fault_free(opentherm)"):
-            self.assertIn(hard_gate, source[:hold])
+                          "id(oq_system_water_temp_hard_trip_active)", "boiler_fault_free(opentherm)",
+                          "id(oq_strategy_output_source_code) != strategy", "id(oq_strategy_output_updated_ms)"):
+            self.assertIn(hard_gate, source[:soft_gate])
+        self.assertLess(soft_gate, hold)
         self.assertIn("if (economic_choice_.wait_for_measurement(now_ms, gas_active)) request = Request::HOLD;", source)
         self.assertIn("economic_request != EconomicRequest::NONE", BOILER_ONLY_RUNTIME)
         self.assertIn("!economic_selected() || economic_request == EconomicRequest::HEAT", BOILER_ONLY_RUNTIME)

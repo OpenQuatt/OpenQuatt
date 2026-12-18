@@ -1560,6 +1560,8 @@ class Runtime {
         id(oq_system_water_temp_hard_trip_active) ||
         oq_heating_support::request_current(id(oq_heating_external_support_request),
                                             id(oq_heating_external_support_updated_ms), now_ms) ||
+        (strategy == 2 && !id(oq_strategy_output_valid)) || id(oq_strategy_output_source_code) != strategy ||
+        now_ms - id(oq_strategy_output_updated_ms) > (loop_s + 30U) * 1000U ||
         !oq_boiler_only_runtime::boiler_fault_free(opentherm)) {
       economic_choice_.block();
       return;
@@ -1570,9 +1572,7 @@ class Runtime {
         rates.electricity != oq_economic_heat::costs::NO_PRICE && rates.gas != oq_economic_heat::costs::NO_PRICE;
     const bool defrosting = oq_supervisory_safety_runtime::heat_pump_defrost_reported();
     const bool gas_active = id(oq_boiler_only_active);
-    if ((strategy == 2 && !id(oq_strategy_output_valid)) || id(oq_strategy_output_source_code) != strategy ||
-        now_ms - id(oq_strategy_output_updated_ms) > (loop_s + 30U) * 1000U ||
-        id(oq_outside_temp_selected_hold_active) || !oq_boiler_only_runtime::supply_measurement_live(opentherm) ||
+    if (id(oq_outside_temp_selected_hold_active) || !oq_boiler_only_runtime::supply_measurement_live(opentherm) ||
         !oq_boiler_only_runtime::boiler_status_allows_takeover(opentherm, now_ms, otb_timeout_ms)) {
       if (heat_request && rates_available && !defrosting) {
         if (economic_choice_.wait_for_measurement(now_ms, gas_active)) request = Request::HOLD;
