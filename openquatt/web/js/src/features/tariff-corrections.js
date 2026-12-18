@@ -91,7 +91,7 @@ function contractDraft(contract) {
 function draftRule(draft) {
   return correctionRule({ ...draft, start: contractDateInput(typedContractDate(draft.start)),
     through: contractDateInput(typedContractDate(draft.through)),
-    basis: session.plan.hourly_dual && dual(draft.method) ? (draft.estimate ? 2 : 1) : 0 });
+    basis: dual(draft.method) ? (draft.estimate ? 2 : 1) : 0 });
 }
 
 function contractFor(row) {
@@ -101,7 +101,7 @@ function contractFor(row) {
     && c.start <= row.start && c.through >= dateBefore(row.until));
 }
 
-const canReprice = contract => !session.gap && !session.review && session.plan.reprice === true && (!contract.mode || contract.mode === "dynamic");
+const canReprice = contract => !session.gap && !session.review && (!contract.mode || contract.mode === "dynamic");
 
 function form(draft, locked) {
   const { contract } = draft;
@@ -119,10 +119,10 @@ function form(draft, locked) {
       <legend>${escapeHtml(t("tariffCorrection.existing"))}</legend>
       ${option(false, "tariffCorrection.fill", "tariffCorrection.fillHelp")}
       ${option(true, "tariffCorrection.replace", average(draft.method) ? "tariffCorrection.replaceAverage" : "tariffCorrection.replaceHelp")}
-    </fieldset>` : dual(draft.method) && session.plan.hourly_dual ? `<label class="oq-contract-field">
+    </fieldset>` : dual(draft.method) ? `<label class="oq-contract-field">
       <span><input type="checkbox" data-oq-correction-field="estimate"${draft.estimate ? " checked" : ""}${disabled(locked)}>
       ${escapeHtml(t("tariffCorrection.estimateRemainder"))}</span>
-      <small>${escapeHtml(t("tariffCorrection.hourlyHelp"))}</small></label>` : `<p>${escapeHtml(t(dual(draft.method) ? "tariffCorrection.dualHelp" : "tariffCorrection.fillHelp"))}</p>`}
+      <small>${escapeHtml(t("tariffCorrection.hourlyHelp"))}</small></label>` : `<p>${escapeHtml(t("tariffCorrection.fillHelp"))}</p>`}
   </div>`;
 }
 
@@ -131,7 +131,7 @@ function totals(result, rule) {
   const { original_pico: booked, corrected_pico: corrected, covered, days, priced_units: priced, unpriced_units: missing } = result;
   const estimated = result.estimated_units > 0 || rule.carrier === "gas" || average(rule.method) || (dual(rule.method) && !rule.basis);
   const complete = covered === days;
-  const fill = rule.method && !reprice(rule.method);
+  const fill = !reprice(rule.method);
   const volume = units => quantity(units, rule.carrier);
   const euros = value => correctionEuros(value, getIntlLocale());
   const amount = (label, value, count, estimate) => {
@@ -148,9 +148,9 @@ function totals(result, rule) {
     ? `${volume(units)} × ${rate(rule.price_micros, rule.carrier)} = ${euros(corrected)}` : "";
   const total = complete && (booked !== null || !result.original_days) && (corrected !== null || !result.corrected_days)
     && (booked !== null || corrected !== null) ? String(BigInt(booked ?? 0) + BigInt(corrected ?? 0)) : null;
-  const comparable = complete && (missing === 0 || !rule.method) && result.original_days === days && result.corrected_days === days &&
+  const comparable = complete && missing === 0 && result.original_days === days && result.corrected_days === days &&
     booked !== null && corrected !== null && result.difference_pico !== null;
-  const originalPrice = complete && rule.method && booked !== null && Number.isSafeInteger(priced) && priced > 0
+  const originalPrice = complete && booked !== null && Number.isSafeInteger(priced) && priced > 0
     ? t("costs.bookedAverage", { price: rate(Number(booked) / priced, rule.carrier) }) : t("tariffCorrection.originalSource");
   const original = amount("tariffCorrection.original", booked, result.original_days, rule.carrier === "gas");
   const additions = rule.basis && "hourly_pico" in result
@@ -159,7 +159,7 @@ function totals(result, rule) {
     : amount("tariffCorrection.extra", corrected, result.corrected_days, estimated);
   const values = fill ? original + additions
       + amount("tariffCorrection.after", total, covered, estimated && corrected !== null)
-    : original + amount(reprice(rule.method) ? "tariffCorrection.afterReview" : "tariffCorrection.corrected", corrected, result.corrected_days, estimated)
+    : original + amount("tariffCorrection.afterReview", corrected, result.corrected_days, estimated)
       + (comparable ? amount("tariffCorrection.difference", result.difference_pico, days, estimated) : "");
   const notice = !complete ? t("tariffCorrection.skipped", { count: days - covered, days })
     : fill && corrected === null && !result.corrected_days ? t("tariffCorrection.nothing")
@@ -167,7 +167,6 @@ function totals(result, rule) {
   return `${volumes ? `<p>${escapeHtml(volumes)}</p>` : ""}
     <dl class="oq-correction-totals">${values}</dl>
     ${calculation ? `<p class="oq-contract-summary">${escapeHtml(calculation)}</p>` : ""}
-    ${dual(rule.method) && !rule.basis ? `<p>${escapeHtml(t("tariffCorrection.dualHelp"))}</p>` : ""}
     ${!fill && !comparable ? `<small>${escapeHtml(t("tariffCorrection.notComparable"))}</small>` : ""}
     ${booked !== null ? `<small>${escapeHtml(originalPrice)}</small>` : ""}
     ${rule.carrier === "gas" ? `<small>${escapeHtml(t("tariffCorrection.gasEstimate"))}</small>` : ""}
@@ -175,7 +174,7 @@ function totals(result, rule) {
 }
 
 function actionLabel(row) {
-  return t(!row.method ? "tariffCorrection.legacy" : reprice(row.method) ? "tariffCorrection.replace" : "tariffCorrection.fill");
+  return t(reprice(row.method) ? "tariffCorrection.replace" : "tariffCorrection.fill");
 }
 
 function listSection(rows, saved, locked) {
@@ -210,7 +209,7 @@ export function renderTariffCorrections() {
     : session.review ? "tariffCorrection.reviewTitle" : session.gap ? "tariffCorrection.fillTitle"
       : session.savedOnly ? "tariffCorrection.savedList" : result ? "tariffCorrection.previewTitle"
         : draft ? "tariffCorrection.period" : "tariffCorrection.title";
-  const reviewToggle = session.review && draft && result && !retry && !draft.contract.mode && plan.reprice
+  const reviewToggle = session.review && draft && result && !retry && !draft.contract.mode
     && (result.priced_units > 0 || reprice(draft.method));
   const backLabel = !session.inline && session.direct && draft && !result ? "tariffCorrection.returnContracts" : "common.back";
   const message = busy ? t("common.busy") : labels[status];
@@ -317,9 +316,9 @@ async function operation(current, action, command) {
       ]);
       current.plan = corrections;
       current.today = catalog?.today;
-      current.catalogUnavailable = !catalog?.available || !catalog.today || !corrections.supplements;
+      current.catalogUnavailable = !catalog?.available || !catalog.today;
       current.contractRevision = catalog?.revision;
-      current.contracts = current.catalogUnavailable ? [] : historicalContractRanges(catalog, true);
+      current.contracts = current.catalogUnavailable ? [] : historicalContractRanges(catalog);
       if (current.gap && session === current && state.systemModal === modal) {
         const rule = linkGap(current, catalog);
         if (rule) {
@@ -460,7 +459,7 @@ export function handleTariffCorrectionAction(action, launcher) {
   } else if (mode === "review-dates" && current.review && current.draft && current.result) {
     current.result = null;
     current.status = null;
-  } else if (mode === "toggle-review" && current.review && current.plan.reprice && current.result && !current.draft?.contract.mode) {
+  } else if (mode === "toggle-review" && current.review && current.result && !current.draft?.contract.mode) {
     current.draft.method = reprice(current.draft.method) ? method.fill : method.repriceFixed;
     current.result = null;
     const command = previewCommand(current);

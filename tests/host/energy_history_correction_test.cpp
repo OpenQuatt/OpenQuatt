@@ -7,8 +7,8 @@ using namespace esphome::openquatt_energy_history::correction;
 
 int main() {
   constexpr uint32_t today = 20270101;
-  constexpr Rule electricity{20261229, today, 250000};
-  constexpr Rule gas{20261229, today, 1200000, Carrier::GAS};
+  constexpr Rule electricity{20261229, today, 250000, Carrier::ELECTRICITY, true, Method::REPRICE_FIXED};
+  constexpr Rule gas{20261229, today, 1200000, Carrier::GAS, true, Method::REPRICE_FIXED};
   static_assert(1000LL * 1000 * 250000 == 250000000000LL);
   assert(electricity.valid(today));
   assert(!electricity.valid(20261231));
@@ -17,10 +17,10 @@ int main() {
   assert(*day_number(20260330) - *day_number(20260328) == 2);
   assert(*day_number(20261026) - *day_number(20261024) == 2);
   assert(*day_number(21000101) - *day_number(20991231) == 1);
-  assert((Rule{20240101, 20250101, -1}.valid(today)));
-  assert((!Rule{20240101, 20250102, 0}.valid(today)));
-  assert((!Rule{20261229, today, costs::NO_PRICE}.valid(today)));
-  assert((!Rule{20261229, today, 1, static_cast<Carrier>(2)}.valid(today)));
+  assert((Rule{20240101, 20250101, -1, Carrier::ELECTRICITY, false, Method::AVERAGE}.valid(today)));
+  assert((!Rule{20240101, 20250102, 0, Carrier::ELECTRICITY, false, Method::AVERAGE}.valid(today)));
+  assert((!Rule{20261229, today, costs::NO_PRICE, Carrier::ELECTRICITY, false, Method::AVERAGE}.valid(today)));
+  assert((!Rule{20261229, today, 1, static_cast<Carrier>(2), false, Method::AVERAGE}.valid(today)));
 
   constexpr uint32_t d29 = 20261229, d30 = 20261230, d31 = 20261231;
   costs::DayCosts data{};
@@ -35,11 +35,12 @@ int main() {
   {
     constexpr Rule fill{d29, d30, 300000, Carrier::ELECTRICITY, true, Method::FILL};
     constexpr Rule avg{d29, d30, 300000, Carrier::ELECTRICITY, true, Method::AVERAGE};
-    constexpr Rule dual{d29, d30, 300000, Carrier::ELECTRICITY, true, Method::DAILY, 23, 7, 200000};
+    constexpr Rule dual{d29, d30, 300000, Carrier::ELECTRICITY,         true, Method::DAILY,
+                        23,  7,   200000, DualBasis::HOURLY_OR_ESTIMATE};
     constexpr Rule reprice{d29, d30, 300000, Carrier::ELECTRICITY, true, Method::REPRICE_FIXED};
     constexpr Rule average{d29, d30, 300000, Carrier::ELECTRICITY, true, Method::REPRICE_AVERAGE};
     for (auto rule : {reprice, average}) {
-      assert(rule.valid(today) && rule.reprice() && !rule.dual() && !rule.supplement());
+      assert(rule.valid(today) && rule.reprice() && !rule.dual());
       rule.from_contract = false;
       assert(!rule.valid(today));
     }
@@ -140,40 +141,24 @@ int main() {
     assert(!price(gas_all).corrected && price(gas_all).coverage_gap);
   }
   auto e = project(electricity);
-  assert(e.measured->units == 18000000 && e.measured->pico == 4500000000000);
-  assert(e.electric_aux_estimate->units == 2000000 && e.electric_aux_estimate->pico == 500000000000);
+  assert(e.electric_aux_estimate && e.electric_aux_estimate->units == 20000000);
   assert(e.original == 3600000000000 && e.corrected == 5000000000000 && e.difference == 1400000000000);
-  auto g = project(gas);
-  assert(g.gas_estimate->units == 5000000 && g.corrected == 6000000000000 && g.difference == 1000000000000);
-  Rule negative = electricity;
-  negative.rate = -250000;
-  assert(project(negative).corrected == -5000000000000);
-  negative.rate = 0;
-  assert(project(negative).corrected == 0);
-
-  data.unpriced_electricity = 8000000;
-  data.unpriced_gas = 2000000;
-  companion = costs::pack(data, 10, 123, d29);
-  e = project(electricity);
-  assert(e.original == 3600000000000 && e.corrected == 5000000000000 && !e.difference);
-  assert(!project(gas).difference);
-  data.unpriced_gas = 6000000;
-  companion = costs::pack(data, 10, 123, d29);
-  assert(!project(gas).corrected);
-  // Torn / mismatched companion cannot remove independently valid WP data.
+  const auto g = project(gas);
+  assert(g.gas_estimate && g.gas_estimate->units == 5000000 && g.corrected == 6000000000000);
+  row.cost_expected = true;
   companion.checksum ^= 1U;
-  e = project(electricity);
-  assert(e.corrected == 4500000000000 && !e.original && !e.electric_aux_estimate && !e.difference);
-  assert(!project(gas).corrected);
+  assert(!project(electricity).corrected && !project(gas).corrected);
   companion = costs::pack(data, 10, 999, d29);
+  assert(!project(electricity).corrected);
+  row.companion = nullptr;
+  assert(!project(electricity).corrected);
+  row.cost_expected = false;
   assert(project(electricity).corrected == 4500000000000 && !project(electricity).original);
   row.partial = true;
   assert(!project(electricity).corrected);
   row.partial = false;
-  row.companion = nullptr;
-  assert(project(electricity).corrected == 4500000000000 && !project(electricity).original);
   row.heatpump_wh = 0;
-  assert(project(electricity).corrected == 0);
+  assert(!project(electricity).corrected && !project(electricity).coverage_gap);
   row.heatpump_wh = UINT32_MAX;
   assert(!project(electricity).corrected);
   row.heatpump_wh = 18000;
@@ -194,7 +179,7 @@ int main() {
   row.date = d31;
   assert(multi.add(d31, &row, 1, e));
   assert(!multi.add(d30, &row, 1, e));
-  assert(multi.covered() == 0 && multi.corrected.days == 2 && multi.corrected.pico == 9000000000000 &&
+  assert(multi.covered() == 2 && multi.corrected.days == 2 && multi.corrected.pico == 9000000000000 &&
          !multi.difference());
 
   Projection comparable(electricity, today);
@@ -209,17 +194,12 @@ int main() {
   }
   assert(comparable.covered() == 3 && comparable.difference() == -150000000000);
 
-  for (int32_t rate : {-costs::MAX_PRICE, costs::MAX_PRICE}) {
-    Projection limit(Rule{20261101, today, rate}, today);
-    for (uint32_t date = 20261101; date <= 20261130; ++date) {
-      Candidate huge{date, 1, 0, true, false, 16000000U, nullptr};
-      assert(limit.add(date, &huge, 1, e));
-      assert(e.corrected.has_value());
-    }
-    assert(limit.corrected.overflow && !limit.corrected.pico && limit.corrected.days == 30);
-    Candidate too_large{d29, 1, 0, true, false, UINT32_MAX - 1U, nullptr};
-    const auto overflow = project_day(Rule{d29, today, rate}, today, d29, &too_large, 1);
-    assert(overflow.measured->units == (UINT32_MAX - 1ULL) * 1000U);
-    assert(!overflow.corrected && overflow.corrected_overflow);
+  for (const int64_t value : {INT64_MIN, INT64_MAX}) {
+    Sum limit;
+    limit.add(value);
+    limit.add(value);
+    assert(limit.overflow && !limit.pico && limit.days == 2);
   }
+  const Candidate too_large{d29, 1, 0, true, false, UINT32_MAX - 1U, nullptr};
+  assert(!project_day(electricity, today, d29, &too_large, 1).corrected);
 }

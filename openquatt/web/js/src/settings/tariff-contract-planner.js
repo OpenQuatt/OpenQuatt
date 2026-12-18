@@ -63,7 +63,7 @@ export function renderTariffWorkspace(plan, sources, chart) {
     const used = plan.using[carrier] === row.start;
     return `<div class="oq-contract-actions">
       ${action("open-tariff-contracts", t("contractPlan.edit"))}
-      ${plan.canRemove && (!used || plan.canStop)
+      ${!used || plan.manual
         ? action("open-tariff-contracts", t("contractPlan.removeShort"), 'data-secondary data-remove="1"') : ""}</div>`;
   };
   const card = carrier => {
@@ -74,12 +74,12 @@ export function renderTariffWorkspace(plan, sources, chart) {
     const period = row => escapeHtml(rangeLabel(row, rows[rows.indexOf(row) + 1]));
     const item = row => `<div class="oq-rate-entry"><div><strong>${period(row)}</strong>
       <span class="oq-contract-price">${rateLabel(carrier, row)}</span>
-      ${row.start > plan.today ? `<small>${escapeHtml(t(row.scheduled || (carrier === "electricity" && row.start === plan.follow)
+      ${row.start > plan.today ? `<small>${escapeHtml(t(row.scheduled
         ? "contractPlan.scheduled" : "contractPlan.manualStart"))}</small>` : ""}</div>${actions(carrier, row)}</div>`;
     const active = plan.using[carrier];
     const end = current && contractThrough(current, planned[0]);
     const next = planned[0];
-    const startsNext = next && (next.scheduled || (carrier === "electricity" && plan.follow === next.start)) &&
+    const startsNext = next && next.scheduled &&
       end === dayBefore(next.start);
     const stops = active && end && !startsNext;
     return `<section class="oq-tariff-product">
@@ -260,30 +260,25 @@ function canUse(draft, plan) {
   const from = typedContractDate(draft.start);
   const selected = draft.carrier === "both" ? carriers : [draft.carrier];
   if (!plan.manual || draft.pastStart || draft.cancel || !includesToday(draft, plan)) return false;
-  if (plan.scheduledTariffs && draft.index < 0 && selected.some(carrier => plan.using[carrier])) return false;
+  if (plan.manual && draft.index < 0 && selected.some(carrier => plan.using[carrier])) return false;
   return selected.every(carrier => !plan.timelines[carrier].some((row, i) =>
     draft.index !== i && row.start >= from && row.start <= plan.today));
 }
 
 function canFollow(draft, plan) {
   const start = typedContractDate(draft.start);
-  if (plan.scheduledTariffs) return plan.manual && start > plan.today && !draft.current && !draft.pastStart;
-  const active = plan.live?.electricity.row;
-  return draft.carrier === "electricity" && plan.follow !== undefined && plan.today && start > plan.today &&
-    active && !active.mode && !draft.current && !draft.pastStart && (!draft.electricityType || draft.electricityType === "fixed") &&
-    (!active.through || active.through === dayBefore(start)) &&
-    !plan.timelines.electricity.some((row, i) => i !== draft.index && row.start > plan.today && row.start <= start);
+  return plan.manual && start > plan.today && !draft.current && !draft.pastStart;
 }
 
 function canStop(draft, plan) {
-  if (!draft.active || !plan.canStop) return false;
+  if (!draft.active || !plan.manual) return false;
   const from = typedContractDate(draft.start), through = typedContractDate(draft.through);
   return from && (!draft.through?.trim() || through >= from) &&
     (from > plan.today || (through && through < plan.today));
 }
 
 function removable(draft, plan) {
-  return draft.index >= 0 && (plan.canRemove ? !draft.active || plan.canStop : !draft.current && !draft.pastStart);
+  return draft.index >= 0 && (!draft.active || plan.manual);
 }
 
 // This entry from Verbruik can only add a closed interval for one carrier.
@@ -300,25 +295,15 @@ function actions(draft, plan, busy) {
     + button("save-tariff-contract", t("tariffCorrection.saveRate"), busy, true);
   if (draft.cancel) return button("discard-tariff-contract", t("common.cancel"), busy, false, 'id="oq-contract-back"')
     + button("confirm-remove-tariff-contract", t(draft.active ? "contractPlan.removeActive" : "contractPlan.remove"), busy);
-  const stop = canStop(draft, plan);
+  const cancel = button("discard-tariff-contract", t("common.cancel"), busy);
+  if (!plan.manual) return cancel + button("save-tariff-contract", t("common.save"), busy, true);
+  if (canStop(draft, plan)) return cancel + button("stop-tariff-contract", t("contractPlan.stop"), busy, true);
+  if (canFollow(draft, plan))
+    return cancel + button("save-tariff-contract", t("contractPlan.scheduleNext"), busy, true);
   const offer = canUse(draft, plan);
-  const follow = canFollow(draft, plan);
-  if (plan.scheduledTariffs && plan.manual) {
-    const cancel = button("discard-tariff-contract", t("common.cancel"), busy);
-    if (stop) return cancel + button("stop-tariff-contract", t("contractPlan.stop"), busy, true);
-    if (follow) return cancel + button("save-tariff-contract", t("contractPlan.scheduleNext"), busy, true, 'data-follow="1"');
-    if (offer || (!draft.pastStart && includesToday(draft, plan)) || draft.active)
-      return cancel + button("use-tariff-contract", t("common.save"), busy || !offer, true);
-    return cancel + button("save-tariff-contract", t("common.save"), busy, true);
-  }
-  const armed = draft.carrier === "electricity" && plan.follow && plan.timelines.electricity[draft.index]?.start === plan.follow;
-  const saveLabel = armed ? "contractPlan.unschedule" : offer || follow ? "contractPlan.storeOnly" : "common.save";
-  return button("discard-tariff-contract", t("common.cancel"), busy)
-    + (draft.active || (plan.scheduledTariffs && follow)
-      ? "" : button("save-tariff-contract", t(saveLabel), busy, !offer && !follow))
-    + (follow ? button("save-tariff-contract", t("contractPlan.scheduleNext"), busy, true, 'data-follow="1"') : "")
-    + (stop ? button("stop-tariff-contract", t("contractPlan.stop"), busy, true)
-      : offer || draft.active ? button("use-tariff-contract", t("contractPlan.use"), busy || !offer, true) : "");
+  if (offer || (!draft.pastStart && includesToday(draft, plan)) || draft.active)
+    return cancel + button("use-tariff-contract", t("common.save"), busy || !offer, true);
+  return cancel + button("save-tariff-contract", t("common.save"), busy, true);
 }
 
 function periodHints(draft, plan) {
@@ -334,17 +319,17 @@ function periodHints(draft, plan) {
     const next = rows.find(row => row.start > from);
     const messages = [];
     if (from <= plan.today && (draft.through ? through >= plan.today : !next || next.start > plan.today)) current = true;
-    if (previous && (!previous.through || (plan.scheduledTariffs && from > plan.today && previous.through >= from))) messages.push(t("contractPlan.successor", { carrier: name(carrier), date: dateLabel(from) }));
+    if (previous && (!previous.through || (plan.manual && from > plan.today && previous.through >= from))) messages.push(t("contractPlan.successor", { carrier: name(carrier), date: dateLabel(from) }));
     if (next && (!draft.through || (next.scheduled && through >= next.start))) messages.push(t("contractPlan.bound", { carrier: name(carrier), date: dateLabel(dayBefore(next.start)) }));
     return messages;
   });
-  if (canFollow(draft, plan)) hints.push(t(plan.scheduledTariffs ? "contractPlan.scheduledNote" : "contractPlan.followNote", { date: dateLabel(from) }));
+  if (canFollow(draft, plan)) hints.push(t("contractPlan.scheduledNote", { date: dateLabel(from) }));
   if (draft.pastStart) hints.push(t("contractPlan.pastNote"));
   else if (canStop(draft, plan)) hints.push(t("contractPlan.stopNote"));
   else if (draft.active && !canUse(draft, plan)) hints.push(t("contractPlan.keepCurrent"));
   else if (current) hints.push(t(canUse(draft, plan)
-    ? plan.scheduledTariffs ? "contractPlan.saveActiveNote" : "contractPlan.useNote"
-    : plan.scheduledTariffs && plan.manual ? "contractPlan.existingActiveNote" : "contractPlan.currentNote"));
+    ? "contractPlan.saveActiveNote"
+    : plan.manual ? "contractPlan.existingActiveNote" : "contractPlan.currentNote"));
   return hints.map(message => `<p>${escapeHtml(message)}</p>`).join("") +
     (current && !draft.current && !draft.pastStart && from < plan.today ? button("past-tariff-contract", t("contractPlan.pastOnly"), session.busy) : "");
 }
@@ -468,11 +453,10 @@ async function reload(current, origin) {
   }
 }
 
-async function save(current, activate = false, stopUse = false, remove = false, follow = false) {
+async function save(current, activate = false, stopUse = false, remove = false) {
   const { plan, draft } = current;
   if (!draft || !plan.today || current.reloadRequired || remove !== !!draft.cancel || (remove && !removable(draft, plan))) return;
-  if (plan.scheduledTariffs && !remove && canFollow(draft, plan)) follow = true;
-  if (follow && !canFollow(draft, plan)) return;
+  const follow = !remove && canFollow(draft, plan);
   if (remove) stopUse = !!draft.active;
   const start = typedContractDate(draft.start), through = typedContractDate(draft.through);
   if (draft.gap && (activate || stopUse || remove || follow || draft.carrier !== draft.gap.carrier ||
@@ -483,7 +467,7 @@ async function save(current, activate = false, stopUse = false, remove = false, 
   const targets = draft.carrier === "both" ? carriers : [draft.carrier];
   const rows = {};
   const shouldUse = !remove && !stopUse && !draft.gap && !draft.pastStart &&
-    plan.scheduledTariffs && plan.manual && includesToday(draft, plan);
+    plan.manual && includesToday(draft, plan);
   if ((stopUse && !remove && !canStop(draft, plan)) || ((activate || shouldUse) && !canUse(draft, plan)) ||
       (draft.active && !activate && !stopUse)) {
     current.message = "keepCurrent";
@@ -512,7 +496,7 @@ async function save(current, activate = false, stopUse = false, remove = false, 
         current.message = "full";
         return renderAndFocus("notice");
       }
-      existing.push({ start, through, ...rate, ...(follow && plan.scheduledTariffs ? { scheduled: true } : {}) });
+      existing.push({ start, through, ...rate, ...(follow ? { scheduled: true } : {}) });
       existing.sort((a, b) => a.start - b.start);
       if (draft.current && existing[draft.index].start !== start) {
         current.message = "invalid";
@@ -529,10 +513,9 @@ async function save(current, activate = false, stopUse = false, remove = false, 
   render();
   const result = await saveContractPlan({ ...plan, carrier: draft.carrier }, rows[draft.carrier === "gas" ? "gas" : "electricity"],
     { gasRows: rows.gas, activateStart: activate ? start : 0, editStart: !remove && draft.current ? plan.timelines[draft.carrier][draft.index].start : 0,
-      followStart: follow ? start : !plan.scheduledTariffs && !remove && !activate && draft.carrier === "electricity" && plan.follow &&
-        plan.timelines.electricity[draft.index]?.start === plan.follow ? 0 : undefined,
+      followStart: follow ? start : undefined,
       pastStart: remove ? 0 : draft.pastStart, stopUse,
-      removeStart: remove && plan.canRemove ? plan.timelines[draft.carrier][draft.index].start : 0 });
+      removeStart: remove ? plan.timelines[draft.carrier][draft.index].start : 0 });
   // Na een weigering alleen opnieuw lezen. Een nieuwe opdracht vereist een nieuwe bevestiging.
   let next = result.plan;
   let message = result.status;
@@ -700,7 +683,7 @@ export function handleContractPlannerAction(action, launcher) {
     void save(session, false, false, true);
     return true;
   } else if (["save-tariff-contract", "use-tariff-contract", "stop-tariff-contract"].includes(action)) {
-    void save(session, action === "use-tariff-contract", action === "stop-tariff-contract", false, launcher?.dataset?.follow === "1");
+    void save(session, action === "use-tariff-contract", action === "stop-tariff-contract");
     return true;
   } else {
     return false;

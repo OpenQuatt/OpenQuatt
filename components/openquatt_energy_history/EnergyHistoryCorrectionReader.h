@@ -48,8 +48,7 @@ class ArchiveReader {
         until_(rule.until),
         scratch_(scratch),
         hour_scratch_(hours) {
-    if (projection_.expected() && scratch && count >= projection_.expected() &&
-        (rule.basis == DualBasis::LEGACY || hours)) {
+    if (projection_.expected() && scratch && count >= projection_.expected() && (!rule.dual() || hours)) {
       if (hours) std::fill_n(hours, projection_.expected(), UINT32_MAX);
       std::fill_n(scratch, projection_.expected(), UINT32_MAX);
       status_ = ReadStatus::WORKING;

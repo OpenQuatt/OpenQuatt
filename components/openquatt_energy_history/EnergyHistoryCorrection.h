@@ -26,10 +26,10 @@ inline std::optional<uint32_t> day_number(uint32_t key) {
   return years * 365U + (years + 3U) / 4U + before[month - 1U] + (leap && month > 2U) + day - 1U;
 }
 
-// These values are stored and sent over HTTP. Value 3 was a preview-only comparison.
-enum class Method : uint8_t { LEGACY, FILL, AVERAGE, DAILY = 4, NL, REPRICE_FIXED = 6, REPRICE_AVERAGE = 7 };
+// These values are stored and sent over HTTP. The former trial IDs 0 and 3 stay unused.
+enum class Method : uint8_t { FILL = 1, AVERAGE, DAILY = 4, NL, REPRICE_FIXED = 6, REPRICE_AVERAGE = 7 };
 
-enum class DualBasis : uint8_t { LEGACY, HOURLY, HOURLY_OR_ESTIMATE };
+enum class DualBasis : uint8_t { NONE, HOURLY, HOURLY_OR_ESTIMATE };
 
 struct Rule {
   uint32_t from{}, until{};  // [from, until), local dates
@@ -43,7 +43,6 @@ struct Rule {
 
   bool dual() const { return method == Method::DAILY || method == Method::NL; }
   bool reprice() const { return method == Method::REPRICE_FIXED || method == Method::REPRICE_AVERAGE; }
-  bool supplement() const { return method == Method::FILL || method == Method::AVERAGE || dual(); }
 
   bool operator==(const Rule& other) const {
     return from == other.from && until == other.until && rate == other.rate && carrier == other.carrier &&
@@ -53,8 +52,8 @@ struct Rule {
 
   bool valid(uint32_t today) const {
     const auto first = day_number(from), last = day_number(until);
-    if (basis > DualBasis::HOURLY_OR_ESTIMATE || (basis != DualBasis::LEGACY && !dual())) return false;
-    if (method > Method::REPRICE_AVERAGE || method == static_cast<Method>(3) ||
+    if (basis > DualBasis::HOURLY_OR_ESTIMATE || dual() != (basis != DualBasis::NONE)) return false;
+    if (method < Method::FILL || method > Method::REPRICE_AVERAGE || method == static_cast<Method>(3) ||
         ((method == Method::FILL || reprice()) && !from_contract))
       return false;
     if (dual()) {
@@ -126,92 +125,70 @@ inline Day project_day(const Rule& rule, uint32_t today, uint32_t date, const Ca
   };
   const auto* c = newest->companion;
   if (c && !costs::valid(*c, newest->sequence, newest->fingerprint, date)) c = nullptr;
-  bool same_coverage = false;
-  // Het energiearchief rondt af op Wh. Het kostenspoor bewaart de
-  // hoeveelheid zonder prijs in duizendsten van Wh.
+  // Het energiearchief rondt af op Wh. Het kostenspoor bewaart duizendsten van Wh.
   constexpr uint64_t half_wh = 500U;
-  const bool allow_rounding = rule.supplement() || rule.reprice();
-  if (rule.carrier == Carrier::ELECTRICITY) {
-    if (newest->heatpump_wh != UINT32_MAX) out.measured = price(newest->heatpump_wh * 1000ULL);
+  const bool gas = rule.carrier == Carrier::GAS;
+  std::optional<uint64_t> measured, auxiliary;
+  if (!gas) {
+    if (newest->heatpump_wh != UINT32_MAX) measured = newest->heatpump_wh * 1000ULL;
     if (c) {
       const bool estimated = c->flags & costs::ELECTRIC_AUX_ESTIMATE;
-      if (estimated && c->electric_aux != costs::UNKNOWN_QUANTITY) out.electric_aux_estimate = price(c->electric_aux);
-      const uint64_t quantity = (out.measured ? out.measured->units : 0U) +
-                                (out.electric_aux_estimate ? out.electric_aux_estimate->units : 0U);
-      const bool coherent = (estimated ? out.electric_aux_estimate.has_value() : c->electric_aux == 0U) &&
-                            (!out.measured || c->unpriced_electricity <= quantity + (allow_rounding ? half_wh : 0U)) &&
+      if (estimated && c->electric_aux != costs::UNKNOWN_QUANTITY) auxiliary = c->electric_aux;
+      const auto quantity = measured.value_or(0) + auxiliary.value_or(0);
+      const bool coherent = (estimated ? auxiliary.has_value() : c->electric_aux == 0U) &&
+                            (!measured || c->unpriced_electricity <= quantity + half_wh) &&
                             ((c->flags & costs::ELECTRICITY_SEEN) || c->electricity_pico == 0);
       if (coherent && (c->flags & costs::ELECTRICITY_SEEN)) out.original = static_cast<int64_t>(c->electricity_pico);
-      out.coverage_gap = !coherent || !out.measured || (c->flags & costs::ELECTRICITY_GAP);
-      same_coverage =
-          !out.coverage_gap && c->unpriced_electricity == 0U && out.measured->units < costs::UNKNOWN_QUANTITY;
+      out.coverage_gap = !coherent || !measured || (c->flags & costs::ELECTRICITY_GAP);
     }
-    if (out.measured || out.electric_aux_estimate)
-      out.corrected = price((out.measured ? out.measured->units : 0U) +
-                            (out.electric_aux_estimate ? out.electric_aux_estimate->units : 0U))
-                          .pico;
   } else if (c && (c->flags & costs::GAS_ESTIMATE) && c->gas != costs::UNKNOWN_QUANTITY && c->unpriced_gas <= c->gas &&
              ((c->flags & costs::GAS_SEEN) || c->gas_pico == 0)) {
-    out.gas_estimate = price(c->gas);
-    out.corrected = out.gas_estimate->pico;
+    auxiliary = c->gas;
     if (c->flags & costs::GAS_SEEN) out.original = static_cast<int64_t>(c->gas_pico);
     out.coverage_gap = c->flags & costs::GAS_GAP;
-    same_coverage = !out.coverage_gap && c->unpriced_gas == 0U;
   }
-  const bool gas = rule.carrier == Carrier::GAS;
-  const auto total = (out.measured ? out.measured->units : 0ULL) +
-                     (out.electric_aux_estimate ? out.electric_aux_estimate->units : 0ULL) +
-                     (out.gas_estimate ? out.gas_estimate->units : 0ULL);
+  const auto total = measured.value_or(0) + auxiliary.value_or(0);
   const uint64_t missing = c ? (gas ? c->unpriced_gas : c->unpriced_electricity) : total;
-  // Bij volledig ongeprijsde stroom is het kostenspoor nauwkeuriger dan het afgeronde dagtotaal.
   const auto priced = total > missing && out.original ? total - missing : 0U;
-  if (rule.method != Method::LEGACY) {
-    const bool legacy_day = !c && !newest->companion && !newest->cost_expected && !gas;
-    const bool rounded = !gas && allow_rounding && missing <= total + half_wh && total <= missing + half_wh;
-    const bool usable = (gas ? out.gas_estimate.has_value() : out.measured.has_value()) &&
-                        (legacy_day || (c && !out.coverage_gap && (out.original || missing == total || rounded))) &&
-                        (missing <= total || rounded) && total < costs::UNKNOWN_QUANTITY &&
-                        missing < costs::UNKNOWN_QUANTITY;
-    const auto original = out.original;
-    out = {};
-    if (rule.supplement()) out.original = original;
-    if (!usable) return out;
-    const auto volume = rule.reprice() ? priced + missing : missing;
-    // Geen tijdsverdeling voor een gedeeltelijke normaal/daldag.
-    if (rule.dual() && missing && (original || (missing != total && !rounded))) return out;
-    const bool hourly = rule.dual() && rule.basis != DualBasis::LEGACY && newest->hourly_pico && volume == total &&
-                        newest->heatpump_wh != UINT32_MAX && total == newest->heatpump_wh * 1000ULL;
-    out.original = original;
-    if ((volume || rule.basis == DualBasis::LEGACY) && rate == costs::NO_PRICE && !hourly) return out;
-    out.coverage_gap = false;
-    out.priced_units = priced;
-    out.unpriced_units = missing;
-    if (!volume) return out;
-    auto q = price(volume);
-    if (hourly) q.pico = newest->hourly_pico;
-    out.corrected = q.pico;
-    out.estimated =
-        !hourly && (gas || rule.dual() || rule.method == Method::AVERAGE || rule.method == Method::REPRICE_AVERAGE ||
-                    (c && (c->flags & (costs::ELECTRIC_AUX_ESTIMATE | costs::SPLIT_ESTIMATE))));
-    if (hourly) {
-      // The applied rate is the effective day rate for display. Keep the exact pico amount.
-      const auto n = static_cast<int64_t>(volume);
-      const auto pico = *q.pico;
-      out.applied_rate = static_cast<int32_t>((pico + (pico < 0 ? -n : n) / 2) / n);
-    }
-    if (gas)
-      out.gas_estimate = q;
-    else if (out.estimated)
-      out.electric_aux_estimate = q;
-    else
-      out.measured = q;
-    same_coverage = rule.reprice() && !missing;
-  } else if (!out.coverage_gap && total < costs::UNKNOWN_QUANTITY && (out.original || total == missing)) {
-    out.priced_units = priced;
-    out.unpriced_units = missing;
+  // Older energy days can contain measured electricity without a companion cost record.
+  const bool energy_only = !c && !newest->companion && !newest->cost_expected && !gas;
+  const bool rounded = !gas && missing <= total + half_wh && total <= missing + half_wh;
+  const bool usable = (gas ? auxiliary.has_value() : measured.has_value()) &&
+                      (energy_only || (c && !out.coverage_gap && (out.original || missing == total || rounded))) &&
+                      (missing <= total || rounded) && total < costs::UNKNOWN_QUANTITY &&
+                      missing < costs::UNKNOWN_QUANTITY;
+  const auto original = out.original;
+  out = {};
+  if (!rule.reprice()) out.original = original;
+  if (!usable) return out;
+  const auto volume = rule.reprice() ? priced + missing : missing;
+  if (rule.dual() && missing && (original || (missing != total && !rounded))) return out;
+  const bool hourly = rule.dual() && newest->hourly_pico && volume == total && newest->heatpump_wh != UINT32_MAX &&
+                      total == newest->heatpump_wh * 1000ULL;
+  out.original = original;
+  if ((volume || !rule.dual()) && rate == costs::NO_PRICE && !hourly) return out;
+  out.coverage_gap = false;
+  out.priced_units = priced;
+  out.unpriced_units = missing;
+  if (!volume) return out;
+  const auto q = hourly ? Quantity{volume, newest->hourly_pico} : price(volume);
+  out.corrected = q.pico;
+  out.estimated =
+      !hourly && (gas || rule.dual() || rule.method == Method::AVERAGE || rule.method == Method::REPRICE_AVERAGE ||
+                  (c && (c->flags & (costs::ELECTRIC_AUX_ESTIMATE | costs::SPLIT_ESTIMATE))));
+  if (hourly) {
+    const auto n = static_cast<int64_t>(volume);
+    const auto pico = *q.pico;
+    out.applied_rate = static_cast<int32_t>((pico + (pico < 0 ? -n : n) / 2) / n);
   }
+  if (gas)
+    out.gas_estimate = q;
+  else if (out.estimated)
+    out.electric_aux_estimate = q;
+  else
+    out.measured = q;
   if (out.corrected && out.applied_rate == costs::NO_PRICE) out.applied_rate = rate;
-  if (same_coverage && out.corrected && out.original) {
+  if (rule.reprice() && !missing && out.corrected && out.original) {
     const int64_t a = *out.corrected, b = *out.original;
     if (!(b > 0 && a < INT64_MIN + b) && !(b < 0 && a > INT64_MAX + b)) out.difference = a - b;
   }

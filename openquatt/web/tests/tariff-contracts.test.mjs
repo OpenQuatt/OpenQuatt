@@ -8,8 +8,8 @@ const before = { start: 20261201, through: 0, price_micros: 300000 };
 const after = { start: 20270101, through: 0, price_micros: 180000 };
 const payload = (revision, rows) => ({
   csrf_token: "test",
-  carriers: [{ carrier: "electricity", available: true, revision, rows },
-    { carrier: "gas", available: true, revision, rows: [] }],
+  carriers: [{ carrier: "electricity", available: true, managed: true, revision, rows },
+    { carrier: "gas", available: true, managed: true, revision, rows: [] }],
 });
 const plan = normalizeContractPlan(payload(3, [before]), "electricity");
 const accepted = { status: 202, data: { ticket: 8 } };
@@ -259,13 +259,17 @@ test("contract dates accept Dutch keyboard input and reject invalid civil days",
   for (const date of ["29-2-2026", "020120", "31-04-2026", "1/13/2026", "01-01-2026x"]) assert.equal(typedContractDate(date), 0);
 });
 
-test("variable prices stay out of fixed corrections and bound the preceding open period", async () => {
+test("historical ranges keep variable tariffs without a flat price and bound the preceding period", async () => {
   const old = { start: 20250101, through: 0, price_micros: 250000 };
   const dynamic = { start: 20260101, through: 20261231, mode: "dynamic", fee_micros: 18000 };
   const dual = { start: 20270101, through: 0, mode: "nl", normal_micros: 300000, off_micros: 190000, off_start: 23, off_end: 7 };
   const input = { ...payload(5, [old, dynamic, dual]), today: 20270201 };
   const candidate = normalizeContractPlan(input, "electricity");
-  assert.deepEqual(historicalContractRanges(candidate), [{ ...old, carrier: "electricity", through: 20251231 }]);
+  assert.deepEqual(historicalContractRanges(candidate), [
+    { ...old, carrier: "electricity", through: 20251231 },
+    { ...dynamic, carrier: "electricity", price_micros: null },
+    { ...dual, carrier: "electricity", through: 20270131, price_micros: null },
+  ]);
   assert.equal(normalizeContractPlan(payload(5, [{ ...dynamic, fee_micros: -1 }]), "electricity"), null);
   assert.equal(normalizeContractPlan(payload(5, [{ ...dual, off_end: 23 }]), "electricity"), null);
   assert.equal(normalizeContractPlan(payload(5, [{ ...dynamic, price_micros: 0 }]), "electricity"), null);
@@ -383,7 +387,7 @@ test("actuele periode verplaatsen, gebruiken en expliciet beëindigen", async t 
   assert.doesNotMatch(renderContractPlanner(), /Opslaan en gebruiken/);
   act("discard-tariff-contract");
   select(0);
-  assert.match(renderContractPlanner(), /Alleen opslaan/);
+  assert.match(renderContractPlanner(), /data-oq-action="use-tariff-contract"[^>]*>Opslaan<\/button>/);
   assert.doesNotMatch(renderContractPlanner(), /Planning intrekken/);
   input("start", "01012026");
   input("through", "13122026");
@@ -401,7 +405,7 @@ test("actuele periode verplaatsen, gebruiken en expliciet beëindigen", async t 
   select(0);
   input("start", "04-12-2026");
   assert.doesNotMatch(renderContractPlanner(), /Alleen opslaan/);
-  assert.match(renderContractPlanner(), /Opslaan en gebruiken/);
+  assert.match(renderContractPlanner(), /data-oq-action="use-tariff-contract"[^>]*>Opslaan<\/button>/);
   act("save-tariff-contract");
   assert.equal(posts.length, 1);
   act("use-tariff-contract");
@@ -511,7 +515,7 @@ test("verwijderen controleert de volledige tijdlijn, stopkeuze en bevestiging", 
       if (request.method === "POST") {
         posts++;
         assert.deepEqual(Object.fromEntries(request.body), { carrier: "electricity", revision: "5", csrf_token: "test",
-          remove_start: "20261201", stop_use: "1", rows: "20270101,0,180000" });
+          remove_date: "20261201", stop_use: "1" });
       }
       return replies.shift();
     } });
@@ -550,8 +554,8 @@ test("bevestiging toont opgeslagen gegevens en Escape bewaart het concept, ook b
   act("confirm-remove-tariff-contract");
   await flush();
   assert.equal(posts.length, 1);
-  assert.equal(posts[0].rows, "");
-  assert.equal(posts[0].remove_start, "20261201");
+  assert.equal(posts[0].rows, undefined);
+  assert.equal(posts[0].remove_date, "20261201");
   assert.match(renderContractPlanner(), /Contract verwijderd/);
   assert.doesNotMatch(renderContractPlanner(), /In gebruik/);
 });
@@ -571,8 +575,8 @@ test("Tarieven volgt de gekozen bron en activeert geen oude instelling na stoppe
   updateTariffWorkspace(active);
   assert.equal(tariffSource("electricity"), "Dynamic");
   assert.equal(tariffSource("gas"), "Fixed");
-  assert.equal(historicalContractRanges(active, true)[0].through, 20261214);
-  assert.equal(historicalContractRanges(active, true)[0].price_micros, null);
+  assert.equal(historicalContractRanges(active)[0].through, 20261214);
+  assert.equal(historicalContractRanges(active)[0].price_micros, null);
   input.carriers[0].using = 0;
   updateTariffWorkspace(normalizeContractPlan(input, "electricity"));
   assert.equal(tariffSource("electricity"), "Off");
@@ -594,7 +598,7 @@ test("vaste stroom bij de jaarwisseling expliciet inplannen, teruglezen en weer 
   const rows = [{ ...before, through: 20261231, price_micros: 250000 }, { ...after, price_micros: 300000 }];
   const data = { ...payload(1, rows), today: 20261216, manual: true, workspace: true };
   const power = data.carriers[0];
-  Object.assign(power, { using: before.start, managed: true, follow_start: 0 });
+  Object.assign(power, { using: before.start, managed: true });
   data.carriers[1].managed = false;
   const posts = [];
   globalThis.fetch = async (path, options) => {
@@ -604,7 +608,8 @@ test("vaste stroom bij de jaarwisseling expliciet inplannen, teruglezen en weer 
     }
     if (path.endsWith("?ticket=8")) {
       for (const item of data.carriers) item.revision++;
-      power.follow_start = Number(posts.at(-1).follow_start);
+      if (posts.at(-1).remove_date) power.rows = power.rows.slice(0, 1);
+      else power.rows[1] = { ...power.rows[1], scheduled: true };
       return Response.json({ status: "saved" });
     }
     return Response.json(data);
@@ -613,12 +618,12 @@ test("vaste stroom bij de jaarwisseling expliciet inplannen, teruglezen en weer 
   const current = normalizeContractPlan(data, "electricity");
   updateTariffWorkspace(current);
   open();
-  assert.match(renderContractPlanner(), /data-follow="1">Opslaan en inplannen<\/button>/);
+  assert.match(renderContractPlanner(), /Opslaan en inplannen<\/button>/);
   const type = value => updateContractDraft({ dataset: { oqContractField: "electricityType" }, value });
   type("dynamic");
-  assert.doesNotMatch(renderContractPlanner(), /Opslaan en inplannen/);
+  assert.match(renderContractPlanner(), /Opslaan en inplannen/);
   type("fixed");
-  act("save-tariff-contract", { dataset: { follow: "1" } });
+  act("save-tariff-contract");
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(posts[0].follow_start, "20270101");
   assert.equal(posts[0].activate_start, undefined);
@@ -631,10 +636,10 @@ test("vaste stroom bij de jaarwisseling expliciet inplannen, teruglezen en weer 
   assert.doesNotMatch(history, /open-tariff-corrections/);
   assert.match(history, /open-tariff-contracts[^>]+data-start="20261101"/);
   open();
-  assert.match(renderContractPlanner(), /Opslaan zonder automatische start/);
-  act("save-tariff-contract");
+  act("cancel-tariff-contract");
+  act("confirm-remove-tariff-contract");
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(posts[1].follow_start, "0");
+  assert.equal(posts[1].remove_date, "20270101");
   const wrong = [accepted, status("saved"), { status: 200, data }];
   const result = await saveContractPlan(scheduled, rows, { followStart: after.start, run: async () => wrong.shift(), wait: async () => {} });
   assert.equal(result.status, "unconfirmed");

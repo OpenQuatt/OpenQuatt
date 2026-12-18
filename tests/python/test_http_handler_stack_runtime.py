@@ -395,9 +395,19 @@ int main(){
  corrections.args={{"csrf_token","valid"},{"action","preview"},{"rule","20261128,20261129,240000"},
                    {"carrier","electricity"},{"revision","1"},{"method","3"}};
  h.handleRequest(&corrections);assert(corrections.status==400&&p.correction_commands==1);
+ corrections.args.erase("method");
+ h.handleRequest(&corrections);assert(corrections.status==400&&p.correction_commands==1);
+ corrections.args["method"]="2";
+ h.handleRequest(&corrections);assert(corrections.raw.status=="202 Accepted"&&p.correction_commands==2);
+ corrections.args["replace"]="20261128,20261129,240000";
+ h.handleRequest(&corrections);assert(corrections.status==400&&p.correction_commands==2);
  AsyncWebServerRequest contracts("/energy/contracts",HTTP_POST);assert(h.canHandle(&contracts));
  contracts.args={{"csrf_token","valid"},{"carrier","electricity"},{"revision","1"},{"rows","20261129,0,240000"}};
  h.handleRequest(&contracts);assert(contracts.raw.status=="202 Accepted"&&p.contract_edits==1);
+ contracts.args["remove_start"]="20261129";
+ h.handleRequest(&contracts);assert(contracts.status==400&&p.contract_edits==1);
+ contracts.args.erase("remove_start");contracts.args.erase("rows");contracts.args["remove_date"]="20261129";
+ h.handleRequest(&contracts);assert(contracts.raw.status=="202 Accepted"&&p.contract_edits==2);
  AsyncWebServerRequest empty_contracts("/energy/contracts");
  h.handleRequest(&empty_contracts);
  assert(empty_contracts.raw.ended&&empty_contracts.raw.body.find(R"("available":true)")!=std::string::npos);

@@ -3228,7 +3228,7 @@
     // Keep writes in the request tests and on the virtual controller.
     if (method !== "GET") return mockResponse(403, { ok: false });
     const flags = { csrf_token: "mock", revision: 1 };
-    if (resource === "corrections") return mockResponse(200, { ...flags, supplements: true, reprice: true, rules: [] });
+    if (resource === "corrections") return mockResponse(200, { ...flags, rules: [] });
     if (resource === "tariffs") {
       const start = Math.floor(Date.now() / 86400000) * 86400 - 14400;
       const electricity = Array.from({ length: 240 }, (_, i) =>
@@ -3237,8 +3237,7 @@
     }
     const carrier = (id, rows, using, rate_micros) => ({ carrier: id, rows, using, rate_micros,
       revision: flags.revision, available: true, managed: true });
-    return mockResponse(200, { ...flags, today: mockTariffDay(0), manual: true, workspace: true,
-      can_remove: true, remove_by_date: true, can_stop: true, scheduled_tariffs: true,
+    return mockResponse(200, { ...flags, today: mockTariffDay(0), manual: true,
       carriers: [
         carrier("electricity", [
           { start: mockTariffDay(-14), through: mockTariffDay(-3), price_micros: 250000 },

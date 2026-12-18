@@ -40,57 +40,14 @@ constexpr uint32_t CONTRACT_WRITE_RETRY_MS = 60'000U;
 
 uint64_t wall_ms_(const timeval& wall) { return uint64_t(wall.tv_sec) * 1000U + uint32_t(wall.tv_usec) / 1000U; }
 
-// De eerste HIL-versie bewaarde per drager acht perioden van 12 bytes.
-// Alleen inlezen als de gezamenlijke catalogus ontbreekt. Een wijziging
-// schrijft uitsluitend de nieuwe sleutel, nooit de twee proefrecords.
-struct PilotContractRecord {
-  uint32_t version, revision, floor, count;
-  char zone[48];
-  costs::TariffPeriod entries[8];
-};
-static_assert(sizeof(PilotContractRecord) == 160 && costs::ContractTariffRecord::CAPACITY == 8);
-
-esp_err_t read_pilot_contracts_(nvs_handle_t handle, costs::ContractTariffCatalog& catalog) {
-  constexpr const char* keys[] = {"rate_el_v1", "rate_gas_v1"};
-  for (size_t i = 0; i < 2; ++i) {
-    PilotContractRecord pilot{};
-    size_t size = sizeof(pilot);
-    const auto status = nvs_get_blob(handle, keys[i], &pilot, &size);
-    if (status == ESP_ERR_NVS_NOT_FOUND) continue;
-    if (status != ESP_OK || size != sizeof(pilot) || pilot.version != 1 || !pilot.revision ||
-        pilot.count > costs::ContractTariffRecord::CAPACITY)
-      return ESP_FAIL;
-    auto& record = catalog.records[i];
-    record.revision = pilot.revision;
-    record.floor = pilot.floor;
-    record.count = pilot.count;
-    std::memcpy(record.zone, pilot.zone, sizeof(record.zone));
-    for (size_t j = 0; j < pilot.count; ++j) {
-      const auto& entry = pilot.entries[j];
-      record.entries[j] = {entry.starts_at, entry.ends_at, entry.price, 1U};
-    }
-  }
-  return catalog.revision() ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
-}
-
-esp_err_t read_contract_catalog_(costs::ContractTariffCatalog& catalog, bool allow_pilot = true) {
+esp_err_t read_contract_catalog_(costs::ContractTariffCatalog& catalog) {
   nvs_handle_t handle;
   const auto opened = nvs_open(SHUTDOWN_NAMESPACE, NVS_READONLY, &handle);
   if (opened != ESP_OK) return opened;
   size_t size = sizeof(catalog);
-  auto read = nvs_get_blob(handle, CONTRACT_KEY, &catalog, &size);
-  if (read == ESP_OK && size == offsetof(costs::ContractTariffCatalog, use) && catalog.version == 2U) {
-    catalog.version = costs::ContractTariffCatalog::VERSION;
-    catalog.use[0] = catalog.use[1] = {};
-    size = sizeof(catalog);
-  }
-  if (read == ESP_OK && size != sizeof(catalog) &&
-      (size != sizeof(costs::ContractCatalogV1) || !costs::migrate_contract_catalog(catalog)))
-    read = ESP_FAIL;
-  if (read == ESP_OK && catalog.version == 3U && !costs::migrate_contract_catalog_v3(catalog)) read = ESP_FAIL;
-  if (allow_pilot && read == ESP_ERR_NVS_NOT_FOUND) read = read_pilot_contracts_(handle, catalog);
+  const auto read = nvs_get_blob(handle, CONTRACT_KEY, &catalog, &size);
   nvs_close(handle);
-  return read;
+  return read == ESP_OK && size != sizeof(catalog) ? ESP_FAIL : read;
 }
 
 bool save_contract_catalog_(const costs::ContractTariffCatalog& catalog) {
@@ -100,7 +57,7 @@ bool save_contract_catalog_(const costs::ContractTariffCatalog& catalog) {
       nvs_set_blob(handle, CONTRACT_KEY, &catalog, sizeof(catalog)) == ESP_OK && nvs_commit(handle) == ESP_OK;
   nvs_close(handle);
   costs::ContractTariffCatalog readback;
-  return committed && read_contract_catalog_(readback, false) == ESP_OK &&
+  return committed && read_contract_catalog_(readback) == ESP_OK &&
          std::memcmp(&readback, &catalog, sizeof(catalog)) == 0;
 }
 
@@ -599,13 +556,11 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
       }
     }
     command.stop_use = request->hasArg("stop_use");
-    if (request->hasArg("follow_start") && request->arg("follow_start") == "0")
-      command.follow_start = UINT32_MAX;  // Bestaande opdracht intrekken.
     if ((command.stop_use && request->arg("stop_use") != "1") ||
-        (!command.follow_start && !optional_start("follow_start", command.follow_start)) ||
+        !optional_start("follow_start", command.follow_start) ||
         !optional_start("activate_start", command.activate_start) ||
         !optional_start("edit_start", command.edit_start) || !optional_start("past_start", command.past_start) ||
-        !optional_start("remove_start", command.remove_start) ||
+        request->hasArg("remove_start") ||
         !OpenQuattEnergyHistory::parse_import_uint32_(request->arg("revision"), &command.revision) ||
         (!command.remove_date &&
          (!request->hasArg("rows") ||
@@ -671,7 +626,7 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
         rule.carrier = carrier == "electricity" ? correction::Carrier::ELECTRICITY : correction::Carrier::GAS;
         rule.from_contract = request->arg(source) == "1";
         if (!costs::parse_tariff_date_price_fields(request->arg(name), rule.from, rule.until, rule.rate)) return false;
-        if (&rule == &command.rule && request->hasArg("method")) {
+        if (request->hasArg("method")) {
           uint32_t method{};
           if (!Handler::parse_import_uint32_(request->arg("method"), &method) ||
               method > static_cast<uint32_t>(correction::Method::REPRICE_AVERAGE))
@@ -704,9 +659,7 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
         request->send(400);
         return;
       }
-      if (command.action == Action::PREVIEW && request->hasArg("replace") &&
-          (command.rule.method != correction::Method::LEGACY ||
-           !parse_rule("replace", "replace_from_contract", command.replace.emplace()))) {
+      if (request->hasArg("replace") || request->hasArg("replace_from_contract")) {
         request->send(400);
         return;
       }
@@ -1257,7 +1210,7 @@ correction::ReadStatus OpenQuattEnergyHistory::advance_correction_preview(
     reader.generation_ = this->archive_clear_generation_;
     reader.sequence_ = this->next_sequence_;
     reader.revision_ = this->daily_archive_revision_;
-    if (reader.rule_.basis != correction::DualBasis::LEGACY) {
+    if (reader.rule_.dual()) {
       reader.hour_slots_ = this->hour_flash_slot_count_;
       reader.hour_sequence_ = this->next_hour_flash_sequence_;
       reader.hour_cursor_ = reader.hour_sequence_ - std::min(reader.hour_sequence_, reader.hour_slots_);
@@ -1266,7 +1219,7 @@ correction::ReadStatus OpenQuattEnergyHistory::advance_correction_preview(
              reader.sequence_ != this->next_sequence_ || reader.revision_ != this->daily_archive_revision_) {
     return reader.status_ = ReadStatus::STALE;
   }
-  if (reader.rule_.basis != correction::DualBasis::LEGACY &&
+  if (reader.rule_.dual() &&
       (reader.hour_slots_ != this->hour_flash_slot_count_ || reader.hour_sequence_ != this->next_hour_flash_sequence_))
     return reader.status_ = ReadStatus::STALE;
   if (reader.status_ == ReadStatus::READY) {
@@ -1350,9 +1303,7 @@ correction::ReadStatus OpenQuattEnergyHistory::advance_correction_preview(
                                     energy.values.electrical_input_wh,
                                     available};
     candidate.cost_expected = (energy.flags & FLAG_COSTS) != 0;
-    if (reader.rule_.method != correction::Method::LEGACY && valid && !candidate.partial && candidate.cost_expected &&
-        !matching)
-      ++reader.unreadable_days_;
+    if (valid && !candidate.partial && candidate.cost_expected && !matching) ++reader.unreadable_days_;
     if (reader.rule_.dual()) {
       const auto& rule = reader.rule_;
       const costs::FixedElectricityRates rates{rule.rate, rule.off_rate,
@@ -1364,23 +1315,21 @@ correction::ReadStatus OpenQuattEnergyHistory::advance_correction_preview(
       const auto end = costs::contract_date_boundary(reader.date_, true);
       if (rule.basis != correction::DualBasis::HOURLY) candidate.day_rate = rates.day_average(start, end);
       reader.seal_word_(static_cast<uint32_t>(candidate.day_rate));
-      if (rule.basis != correction::DualBasis::LEGACY) {
-        const auto hour_sequence = reader.hour_scratch_[reader.day_];
-        auto& hours = this->hour_flash_slot_buffer_.record;
-        if (valid && !candidate.partial && hour_sequence != UINT32_MAX) {
-          if (!this->read_hour_day_record_(hour_sequence % reader.hour_slots_, &hours))
-            return reader.status_ = ReadStatus::IO_ERROR;
-          if (hours.sequence != hour_sequence || hours.date_key != reader.date_)
-            return reader.status_ = ReadStatus::STALE;
-          if (this->hour_day_record_valid_(hours) && (hours.flags & FLAG_PARTIAL) == 0U)
-            candidate.hourly_pico = this->dual_hour_cost_(hours, rates, start, end, candidate.heatpump_wh);
-        }
-        reader.seal_word_(candidate.hourly_pico.has_value());
-        if (candidate.hourly_pico) {
-          const auto bits = static_cast<uint64_t>(*candidate.hourly_pico);
-          reader.seal_word_(static_cast<uint32_t>(bits));
-          reader.seal_word_(static_cast<uint32_t>(bits >> 32U));
-        }
+      const auto hour_sequence = reader.hour_scratch_[reader.day_];
+      auto& hours = this->hour_flash_slot_buffer_.record;
+      if (valid && !candidate.partial && hour_sequence != UINT32_MAX) {
+        if (!this->read_hour_day_record_(hour_sequence % reader.hour_slots_, &hours))
+          return reader.status_ = ReadStatus::IO_ERROR;
+        if (hours.sequence != hour_sequence || hours.date_key != reader.date_)
+          return reader.status_ = ReadStatus::STALE;
+        if (this->hour_day_record_valid_(hours) && (hours.flags & FLAG_PARTIAL) == 0U)
+          candidate.hourly_pico = this->dual_hour_cost_(hours, rates, start, end, candidate.heatpump_wh);
+      }
+      reader.seal_word_(candidate.hourly_pico.has_value());
+      if (candidate.hourly_pico) {
+        const auto bits = static_cast<uint64_t>(*candidate.hourly_pico);
+        reader.seal_word_(static_cast<uint32_t>(bits));
+        reader.seal_word_(static_cast<uint32_t>(bits >> 32U));
       }
     }
     reader.projection_.add(reader.date_, &candidate, 1, day);
@@ -2468,13 +2417,12 @@ uint32_t OpenQuattEnergyHistory::enqueue_contract_edit_(const ContractRequest& r
   if (!next) next = 0x100U;
   if (!this->contract_edit_status_.compare_exchange_strong(current, next)) return 0;
   this->defer([this, base, epoch, next, request]() {
-    const auto result =
-        base->is_recovery_active() || base->recovery_epoch() != epoch
-            ? ContractEdit::STORAGE_UNAVAILABLE
-            : this->set_fixed_contracts(request.carrier, request.revision, request.entries, request.count,
-                                        request.gas_entries, request.gas_count, request.activate_start,
-                                        request.edit_start, request.past_start, request.stop_use, request.remove_start,
-                                        request.follow_start, request.remove_date);
+    const auto result = base->is_recovery_active() || base->recovery_epoch() != epoch
+                            ? ContractEdit::STORAGE_UNAVAILABLE
+                            : this->set_fixed_contracts(request.carrier, request.revision, request.entries,
+                                                        request.count, request.gas_entries, request.gas_count,
+                                                        request.activate_start, request.edit_start, request.past_start,
+                                                        request.stop_use, request.remove_date, request.follow_start);
     this->contract_edit_status_.store(next | static_cast<uint32_t>(result));
   });
   return next >> 8U;
@@ -2614,7 +2562,7 @@ void OpenQuattEnergyHistory::service_history_correction_() {
             finish(Status::INVALID);
           else {
             job.reader.emplace(rule, today, job.scratch.data(), job.scratch.size(),
-                               rule.basis != correction::DualBasis::LEGACY ? job.hour_scratch.data() : nullptr);
+                               rule.dual() ? job.hour_scratch.data() : nullptr);
             if (display) job.reader->days_ = this->state_()->display_job.days.data();
           }
         }
@@ -2645,7 +2593,7 @@ void OpenQuattEnergyHistory::service_history_correction_() {
             else if (checked != Read::BUSY)
               finish(checked == Read::IO_ERROR ? Status::UNAVAILABLE : Status::STALE);
           } else {
-            const auto prepared = this->prepare_history_correction(*job.reader, request.replace, job.preview);
+            const auto prepared = this->prepare_history_correction(*job.reader, job.preview);
             if (prepared == Read::READY && job.preview->revision != request.revision) {
               finish(Status::STALE);
             } else if (prepared == Read::READY || (prepared == Read::INVALID && !totals->evidence.priceable)) {
@@ -2706,9 +2654,8 @@ void OpenQuattEnergyHistory::write_correction_response_(httpd_req_t* request, ui
                   this->state_()->corrections.revision() == job.request.revision &&
                   archive.generation == this->archive_clear_generation_ && archive.sequence == this->next_sequence_ &&
                   archive.revision == this->daily_archive_revision_ &&
-                  (archive.rule.basis == correction::DualBasis::LEGACY ||
-                   (archive.hour_sequence == this->next_hour_flash_sequence_ &&
-                    archive.hour_slots == this->hour_flash_slot_count_));
+                  (!archive.rule.dual() || (archive.hour_sequence == this->next_hour_flash_sequence_ &&
+                                            archive.hour_slots == this->hour_flash_slot_count_));
         if (current) std::copy_n(job.days.data(), count, snapshot.data());
       }
     }
@@ -2744,7 +2691,7 @@ void OpenQuattEnergyHistory::write_correction_response_(httpd_req_t* request, ui
         !amount(p.original.pico) || !writer.printf(R"(,"corrected_pico":)") || !amount(p.corrected.pico) ||
         !writer.printf(R"(,"difference_pico":)") || !amount(p.difference()))
       return;
-    if (totals.evidence.rule.basis != correction::DualBasis::LEGACY) {
+    if (totals.evidence.rule.dual()) {
       if (!writer.printf(R"(,"hourly_days":%u,"estimated_days":%u,"hourly_pico":)",
                          static_cast<unsigned>(p.measured_charge.days),
                          static_cast<unsigned>(p.estimated_charge.days)) ||
@@ -2782,9 +2729,8 @@ void OpenQuattEnergyHistory::write_correction_list_(httpd_req_t* request) {
   }
   ChunkedTextWriter writer(request);
   if (!writer.begin_response("application/json", false, true)) return;
-  if (!writer.printf(
-          R"({"supplements":true,"reprice":true,"hourly_dual":true,"revision":%u,"csrf_token":"%s","rules":[)",
-          static_cast<unsigned>(list.revision), this->csrf_token_.c_str()))
+  if (!writer.printf(R"({"revision":%u,"csrf_token":"%s","rules":[)", static_cast<unsigned>(list.revision),
+                     this->csrf_token_.c_str()))
     return;
   // Metadata alone is not proof that the original selected bytes still exist.
   for (size_t i = 0; i < list.count; ++i) {
@@ -2840,9 +2786,7 @@ void OpenQuattEnergyHistory::write_contract_plan_(httpd_req_t* request) {
     if (candidate == costs::contract_date_key(ESPTime::from_epoch_local(wall.tv_sec))) today = candidate;
   }
   const char* manual = this->manual_contracts_enabled_() ? "true" : "false";
-  if (!writer.printf(R"({"csrf_token":"%s","today":%u,"manual":%s,"can_stop":%s,)", this->csrf_token_.c_str(), today,
-                     manual, manual) ||
-      !writer.printf(R"("can_remove":true,"remove_by_date":true,"workspace":true,"scheduled_tariffs":%s,"carriers":[)",
+  if (!writer.printf(R"({"csrf_token":"%s","today":%u,"manual":%s,"carriers":[)", this->csrf_token_.c_str(), today,
                      manual))
     return;
   const auto row = [&](size_t i) {
@@ -2850,16 +2794,8 @@ void OpenQuattEnergyHistory::write_contract_plan_(httpd_req_t* request) {
     const auto* selected = present && available && today && this->manual_contracts_enabled_()
                                ? catalog.use[i].selected(record, wall_ms_(wall))
                                : nullptr;
-    const costs::FixedContract* follow = nullptr;
-    for (size_t j = 0; today && present && available && j < record.count; ++j) {
-      const auto& entry = record.entries[j];
-      if (entry.scheduled() && entry.starts_at > static_cast<uint32_t>(wall.tv_sec)) {
-        follow = &entry;
-        break;
-      }
-    }
     if (!writer.printf(
-            R"(%s{"carrier":"%s","available":%s,"managed":%s,"rate_micros":%d,"using":%u,"follow_start":%u,"revision":%u,"rows":[)",
+            R"(%s{"carrier":"%s","available":%s,"managed":%s,"rate_micros":%d,"using":%u,"revision":%u,"rows":[)",
             i ? "," : "", i ? "gas" : "electricity", available ? "true" : "false",
             present && available && catalog.use[i].since ? "true" : "false",
             static_cast<int>(selected && selected->type != costs::ContractType::ENERGYZERO
@@ -2867,7 +2803,6 @@ void OpenQuattEnergyHistory::write_contract_plan_(httpd_req_t* request) {
                                  : costs::NO_PRICE),
             selected ? static_cast<unsigned>(costs::contract_date_key(ESPTime::from_epoch_local(selected->starts_at)))
                      : 0U,
-            follow ? static_cast<unsigned>(costs::contract_date_key(ESPTime::from_epoch_local(follow->starts_at))) : 0U,
             static_cast<unsigned>(present && available ? catalog.revision() : 0U)))
       return false;
     for (size_t j = 0; available && present && j < record.count; ++j) {
@@ -2925,13 +2860,14 @@ void OpenQuattEnergyHistory::load_contracts_() {
 OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts(
     ContractCarrier carrier, uint32_t expected_revision, const costs::FixedContract* entries, size_t count,
     const costs::FixedContract* gas_entries, size_t gas_count, uint32_t activate_start, uint32_t edit_start,
-    uint32_t past_start, bool stop_use, uint32_t remove_start, uint32_t follow_start, uint32_t remove_date) {
+    uint32_t past_start, bool stop_use, uint32_t remove_date, uint32_t follow_start) {
   if (!this->contract_timezone_ || !this->runtime_storage_ready() || this->contract_storage_unconfirmed_.load())
     return ContractEdit::STORAGE_UNAVAILABLE;
   // Zoek alleen in de opgeslagen tijdlijn. Dezelfde lokale datum als in de GET
   // identificeert de regel, ook als de overige periodes niet zijn meegestuurd.
+  uint32_t remove_start = 0;
   if (remove_date) {
-    if (carrier >= ContractCarrier::BOTH || remove_start || count || gas_count) return ContractEdit::INVALID;
+    if (carrier >= ContractCarrier::BOTH || count || gas_count) return ContractEdit::INVALID;
     const auto& catalog = this->state_()->contract_catalog;
     if (catalog.revision() != expected_revision) return ContractEdit::STALE;
     const auto& record = catalog.records[static_cast<size_t>(carrier)];
@@ -2944,8 +2880,7 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts
     if (!remove_start) return ContractEdit::INVALID;
   }
   if (follow_start &&
-      (!this->manual_contracts_enabled_() || (follow_start == UINT32_MAX && carrier != ContractCarrier::ELECTRICITY) ||
-       activate_start || stop_use || edit_start || past_start || remove_start))
+      (!this->manual_contracts_enabled_() || activate_start || stop_use || edit_start || past_start || remove_start))
     return ContractEdit::INVALID;
   if (carrier > ContractCarrier::BOTH || ((activate_start || stop_use) && !this->manual_contracts_enabled_()) ||
       (past_start && (carrier == ContractCarrier::BOTH || activate_start || edit_start)) ||
@@ -2979,9 +2914,7 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts
     if (expected_revision == UINT32_MAX) return ContractEdit::INVALID;
     if (remove_start) {
       if (now < current.floor || wall_ms_(wall) < link.boundary_ms()) return ContractEdit::CLOCK_UNAVAILABLE;
-      if (!costs::stage_contract_removal(current, remove_start, next) ||
-          (!remove_date && !costs::same_contract_entries(next, rows, size)))
-        return ContractEdit::INVALID;
+      if (!costs::stage_contract_removal(current, remove_start, next)) return ContractEdit::INVALID;
       const auto* selected = link.selected(current, wall_ms_(wall));
       if (stop_use != (selected && selected->starts_at == remove_start)) return ContractEdit::INVALID;
       // De proefversie bewaarde de start ook als grens voor automatische activering.
@@ -3384,9 +3317,8 @@ bool OpenQuattEnergyHistory::history_correction_source_current_locked_(const cor
   return reader.status_ == correction::ReadStatus::READY && this->is_partition_ready_() &&
          reader.slots_ == this->flash_slot_count_ && reader.generation_ == this->archive_clear_generation_ &&
          reader.sequence_ == this->next_sequence_ && reader.revision_ == this->daily_archive_revision_ &&
-         (reader.rule_.basis == correction::DualBasis::LEGACY ||
-          (reader.hour_slots_ == this->hour_flash_slot_count_ &&
-           reader.hour_sequence_ == this->next_hour_flash_sequence_));
+         (!reader.rule_.dual() || (reader.hour_slots_ == this->hour_flash_slot_count_ &&
+                                   reader.hour_sequence_ == this->next_hour_flash_sequence_));
 }
 
 uint32_t OpenQuattEnergyHistory::qualified_correction_date_() {
@@ -3400,8 +3332,7 @@ uint32_t OpenQuattEnergyHistory::qualified_correction_date_() {
 }
 
 correction::ReadStatus OpenQuattEnergyHistory::prepare_history_correction(
-    const correction::ArchiveReader& preview, std::optional<correction::Rule> replace,
-    std::optional<correction::PendingCorrection>& pending) {
+    const correction::ArchiveReader& preview, std::optional<correction::PendingCorrection>& pending) {
   using Status = correction::ReadStatus;
   pending.reset();
   if (!this->runtime_storage_ready()) return Status::IO_ERROR;
@@ -3413,7 +3344,7 @@ correction::ReadStatus OpenQuattEnergyHistory::prepare_history_correction(
   auto& corrections = this->state_()->corrections;
   CorrectionNvsStore store;
   if (!corrections.revision() && !corrections.restore(store)) return Status::IO_ERROR;
-  pending = corrections.preview(preview.rule_, replace, preview.evidence_(), today);
+  pending = corrections.preview(preview.rule_, preview.evidence_(), today);
   return pending ? Status::READY : Status::INVALID;
 }
 

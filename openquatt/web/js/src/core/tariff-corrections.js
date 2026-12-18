@@ -8,17 +8,17 @@ const key = time => contractDateKey(new Date(time).toISOString().slice(0, 10));
 const carriers = ["electricity", "gas"];
 
 export const dateBefore = dayBefore;
-// ID 3 is reserved. Persisted correction methods keep their IDs.
-export const method = { legacy: 0, fill: 1, average: 2, daily: 4, nl: 5, repriceFixed: 6, repriceAverage: 7 };
+// IDs 0 and 3 were trial methods. Current correction IDs stay unchanged.
+export const method = { fill: 1, average: 2, daily: 4, nl: 5, repriceFixed: 6, repriceAverage: 7 };
 const dual = id => id === method.daily || id === method.nl;
 
 function validMethod(row) {
-  const id = row.method ?? 0;
-  if (!uint(id, method.repriceAverage) || id === 3 || ((id === method.fill || id > method.nl) && !row.from_contract))
+  const id = row.method;
+  if (!uint(id, method.repriceAverage) || id === 0 || id === 3 || ((id === method.fill || id > method.nl) && !row.from_contract))
     return false;
   if (!uint(row.basis ?? 0, 2)) return false;
   if (!dual(id)) return !(row.off_start || row.off_end || row.off_micros || row.basis);
-  return row.from_contract && row.carrier === "electricity" && uint(row.off_start, 23)
+  return row.basis > 0 && row.from_contract && row.carrier === "electricity" && uint(row.off_start, 23)
     && uint(row.off_end, 23) && row.off_start !== row.off_end
     && Number.isInteger(row.off_micros) && Math.abs(row.off_micros) <= 25_000_000;
 }
@@ -56,7 +56,6 @@ export async function loadCorrections(run = request) {
   const { status, data } = await run("", {});
   if (status !== 200 || !uint(data?.revision) || typeof data.csrf_token !== "string" || !data.csrf_token
       || !Array.isArray(data.rules) || data.rules.length > 16 || data.rules.some(row => !validRule(row)
-        || (data.supplements === true ? !uint(row.method, data.reprice === true ? method.repriceAverage : method.nl) : !!row.method)
         || typeof row.needs_review !== "boolean" || typeof row.from_contract !== "boolean")) throw Error("corrections-unavailable");
   return data;
 }
@@ -66,36 +65,32 @@ const encode = ({ start, until, price_micros }) => `${start},${until},${price_mi
 function validProjection(data) {
   return typeof data.can_confirm === "boolean" && uint(data.days, 366) && data.days > 0
     && ["covered", "absent", "unreadable", "original_days", "corrected_days"].every(field => uint(data[field], data.days))
-    && (!(data.method > method.nl || "priced_units" in data || "unpriced_units" in data)
-      || [data.priced_units, data.unpriced_units].every(units => uint(units, Number.MAX_SAFE_INTEGER)))
-    && ["measured_units", "estimated_units"].every(field => uint(data[field], Number.MAX_SAFE_INTEGER))
+    && ["priced_units", "unpriced_units", "measured_units", "estimated_units"]
+      .every(field => uint(data[field], Number.MAX_SAFE_INTEGER))
     && ["original_pico", "corrected_pico", "difference_pico"].every(field => amount(data[field]))
     && (!("hourly_pico" in data) || [data.hourly_pico, data.estimated_pico].every(amount)
       && uint(data.hourly_days, data.days) && uint(data.estimated_days, data.days))
     && (!data.can_confirm || (data.status === "preview" && data.corrected_pico !== null));
 }
 
-export async function runCorrection(plan, action, { rule, replace, preview, contractRevision } = {}, {
+export async function runCorrection(plan, action, { rule, preview, contractRevision } = {}, {
   run = request, wait = () => new Promise(resolve => setTimeout(resolve, 750)),
 } = {}) {
-  if (((rule?.method > method.nl || action === "days") && plan.reprice !== true) ||
-      (rule?.basis && plan.hourly_dual !== true) || (rule?.method && plan.supplements !== true) || (rule && !validRule(rule)))
-    return { status: "invalid" };
+  if (action !== "confirm" && !validRule(rule)) return { status: "invalid" };
   const command = action === "confirm" ? { action, preview: String(preview) }
     : { action, carrier: rule.carrier, rule: encode(rule), revision: String(plan.revision),
-      ...(rule.method ? { method: String(rule.method) } : {}),
+      method: String(rule.method),
       ...(dual(rule.method) ? { dual: [rule.method === method.nl ? "nl" : "daily",
         rule.off_micros, rule.off_start, rule.off_end].join(",") } : {}),
       ...(rule.basis ? { basis: String(rule.basis) } : {}),
       ...(rule.from_contract ? { from_contract: "1" } : {}),
-      ...(contractRevision ? { contract_revision: String(contractRevision) } : {}),
-      ...(replace ? { replace: encode(replace), ...(replace.from_contract ? { replace_from_contract: "1" } : {}) } : {}) };
+      ...(contractRevision ? { contract_revision: String(contractRevision) } : {}) };
   const { status, data, ticket } = await submitTariff(run, plan.csrf_token, command, wait,
     { attempts: 82, deadlineMs: 61_000, retryBusy: true });
   if (status) return { status };
   if (["conflict", "invalid", "stale", "unavailable", "unconfirmed"].includes(data?.status)) return { status: data.status };
-  if (data && data.status === ({ preview: "preview", read: "saved_result", days: "saved_result" })[action] && validProjection(data)
-      && (data.method ?? 0) === (rule.method ?? 0))
+  if (rule && data && data.status === ({ preview: "preview", read: "saved_result", days: "saved_result" })[action] && validProjection(data)
+      && data.method === rule.method)
     return { ...data, ticket };
   if (["confirm", "undo"].includes(action) && ["unchanged", "saved"].includes(data?.status))
     return { status: data.status };
@@ -165,7 +160,7 @@ export async function refreshTariffCosts(raw, { render, refresh, run = request, 
   const pending = costs;
   try {
     const plan = await loadCorrections(run);
-    if (!boot || !plan.reprice || plan.revision !== Number(meta[1])) throw Error("pricing-changed");
+    if (!boot || plan.revision !== Number(meta[1])) throw Error("pricing-changed");
     const days = new Map();
     for (const rule of plan.rules) {
       if (pending !== costs) return;

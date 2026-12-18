@@ -120,8 +120,7 @@ inline bool stage_contract_edit(const ContractTariffRecord& current, uint32_t ex
       zone.empty() || zone.size() >= sizeof(current.zone) || zone.find('\0') != std::string_view::npos)
     return false;
   TariffPeriod schedule[ContractTariffRecord::CAPACITY];
-  if (count > ContractTariffRecord::CAPACITY || (count && !entries) ||
-      (schedule_start && schedule_start != UINT32_MAX && schedule_start <= now_utc))
+  if (count > ContractTariffRecord::CAPACITY || (count && !entries) || (schedule_start && schedule_start <= now_utc))
     return false;
   if (current.revision && !valid_contract_record(current, zone, schedule)) return false;
 
@@ -157,9 +156,6 @@ inline bool stage_contract_edit(const ContractTariffRecord& current, uint32_t ex
     if (next.starts_at == schedule_start) {
       next.history_only = FixedContract::SCHEDULED;
       scheduled = true;
-    } else if (schedule_start == UINT32_MAX && !scheduled && next.scheduled() && next.starts_at > now_utc) {
-      next.history_only = 1U;
-      scheduled = true;
     } else if (old && old->scheduled() && next.starts_at > now_utc &&
                (next.ends_at != old->ends_at || !next.same_rate(*old))) {
       next.history_only = 1U;
@@ -178,7 +174,7 @@ struct ContractUse {
   uint32_t since{};
   uint16_t millis{};
   uint8_t expired{};
-  uint8_t legacy_follow{};  // Version 3: one explicitly scheduled fixed electricity successor.
+  uint8_t reserved{};
 
   uint64_t boundary_ms() const { return uint64_t(since) * 1000U + millis; }
 
@@ -214,7 +210,7 @@ struct ContractTariffCatalog {
     }
     for (size_t i = 0; i < 2; ++i) {
       const auto& link = use[i];
-      if (link.legacy_follow) return false;
+      if (link.reserved) return false;
       if (link.millis >= 1000 || link.expired > 1 || (!link.since && (link.millis || link.expired))) return false;
       if (link.since && !link.expired && (!records[i].at(link.since) || !records[i].at(link.since)->history_only))
         return false;
@@ -258,70 +254,6 @@ inline bool stage_contract_switches(const ContractTariffCatalog& current, uint64
   if (!changed || current.revision() == UINT32_MAX) return false;
   for (size_t i = 0; i < 2; ++i)
     if (next.use[i].since != current.use[i].since) next.records[i].revision = current.revision() + 1U;
-  return true;
-}
-
-inline bool migrate_contract_catalog_v3(ContractTariffCatalog& catalog) {
-  if (catalog.version != 3U || catalog.use[1].legacy_follow || catalog.use[0].legacy_follow > 1U) return false;
-  for (const auto& record : catalog.records) {
-    if (record.count > ContractTariffRecord::CAPACITY) return false;
-    for (size_t i = 0; i < record.count; ++i)
-      if (record.entries[i].history_only > 1U || (i && record.entries[i].starts_at < record.entries[i - 1].ends_at))
-        return false;
-  }
-  auto& link = catalog.use[0];
-  if (link.legacy_follow) {
-    auto& record = catalog.records[0];
-    const auto* original = link.since && !link.expired ? record.at(link.since) : nullptr;
-    if (!original || original->type != ContractType::FIXED || original + 1 == record.entries + record.count)
-      return false;
-    auto& next = record.entries[original - record.entries + 1];
-    if (!next.history_only || next.type != ContractType::FIXED ||
-        (original->ends_at && original->ends_at != next.starts_at))
-      return false;
-    next.history_only = FixedContract::SCHEDULED;
-    link.legacy_follow = 0;
-  }
-  catalog.version = ContractTariffCatalog::VERSION;
-  return true;
-}
-
-// Lees de vaste proefcatalogus op dezelfde sleutel. Pas bij een bewuste
-// wijziging wordt de volledige catalogus als versie 3 teruggeschreven.
-struct ContractCatalogV1 {
-  struct Record {
-    uint32_t version, revision, floor, count;
-    char zone[48];
-    struct Entry {
-      uint32_t starts_at, ends_at;
-      int32_t price;
-      uint32_t history_only;
-    } entries[8];
-  };
-  uint32_t version;
-  Record records[2];
-};
-static_assert(sizeof(ContractCatalogV1) == 388);
-
-inline bool migrate_contract_catalog(ContractTariffCatalog& catalog) {
-  ContractCatalogV1 legacy;
-  std::memcpy(&legacy, &catalog, sizeof(legacy));
-  if (legacy.version != 1) return false;
-  catalog = ContractTariffCatalog{};
-  for (size_t i = 0; i < 2; ++i) {
-    const auto& src = legacy.records[i];
-    if (src.version != 1 || src.count > ContractTariffRecord::CAPACITY) return false;
-    auto& dst = catalog.records[i];
-    dst.revision = src.revision;
-    dst.floor = src.floor;
-    dst.count = src.count;
-    std::memcpy(dst.zone, src.zone, sizeof(dst.zone));
-    for (size_t j = 0; j < src.count; ++j) {
-      const auto& row = src.entries[j];
-      if (row.history_only > 1) return false;
-      dst.entries[j] = {row.starts_at, row.ends_at, row.price, static_cast<uint8_t>(row.history_only)};
-    }
-  }
   return true;
 }
 

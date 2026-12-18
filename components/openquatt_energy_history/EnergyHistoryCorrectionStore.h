@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <cstring>
 #include <new>
 
@@ -33,7 +32,8 @@ struct BoundRule {
 struct RuleRecord {
   static constexpr uint32_t MAGIC = 0x3152434f;  // OCR1
   uint32_t magic{MAGIC};
-  uint16_t version{1};
+  static constexpr uint16_t VERSION = 3;
+  uint16_t version{VERSION};
   uint8_t count{}, reserved{};
   uint32_t revision{}, archive_epoch{1};
   std::array<BoundRule, MAX_RULES> entries{};
@@ -47,17 +47,11 @@ inline uint32_t record_checksum(const RuleRecord& record) {
   return costs::crc32_bytes(reinterpret_cast<const uint8_t*>(&record), offsetof(RuleRecord, checksum));
 }
 
-inline uint16_t required_rule_version(const Rule& rule) {
-  if (rule.basis != DualBasis::LEGACY) return 3;
-  return rule.method == Method::LEGACY ? 1 : 2;
-}
-
 inline bool valid_record(const RuleRecord& record) {
-  if (record.magic != RuleRecord::MAGIC || (record.version < 1 || record.version > 3) || record.reserved ||
-      record.reserved_tail || record.count > MAX_RULES || !record.archive_epoch ||
-      record.checksum != record_checksum(record))
+  if (record.magic != RuleRecord::MAGIC || (record.version < 1 || record.version > RuleRecord::VERSION) ||
+      record.reserved || (record.version == 1 && record.count) || record.reserved_tail || record.count > MAX_RULES ||
+      !record.archive_epoch || record.checksum != record_checksum(record))
     return false;
-  uint16_t version = 1;
   for (size_t i = 0; i < MAX_RULES; ++i) {
     const auto& entry = record.entries[i];
     if (i >= record.count) {
@@ -66,15 +60,17 @@ inline bool valid_record(const RuleRecord& record) {
       continue;
     }
     const auto rule = entry.rule();
-    version = std::max(version, required_rule_version(rule));
-    if (!entry.epoch || entry.epoch > record.archive_epoch || entry.from_contract > 1U || !rule.valid(21000101U))
+    if ((record.version < RuleRecord::VERSION && rule.dual()) || !entry.epoch || entry.epoch > record.archive_epoch ||
+        entry.from_contract > 1U || !rule.valid(21000101U))
       return false;
     for (size_t j = 0; j < i; ++j) {
       const auto& prior = record.entries[j];
       if (entry.carrier == prior.carrier && entry.from < prior.until && prior.from < entry.until) return false;
     }
   }
-  return record.version == version;
+  // Earlier writers used the same layout with a lower version for simple rules.
+  // Validate every rule above. Trial methods and dual rules without an hourly basis fail closed.
+  return true;
 }
 
 enum class LoadResult : uint8_t { FOUND, MISSING, ERROR };
@@ -92,7 +88,6 @@ struct RuleListing {
 
 struct PendingCorrection {
   Rule rule;
-  std::optional<Rule> replace;
   ArchiveEvidence evidence;
   uint32_t revision{}, archive_epoch{};
 };
@@ -142,10 +137,9 @@ class Corrections {
                                   [this](const auto& entry) { return entry.epoch == record_.archive_epoch; });
   }
 
-  std::optional<PendingCorrection> preview(const Rule& rule, std::optional<Rule> replace,
-                                           const ArchiveEvidence& evidence, uint32_t today) const {
+  std::optional<PendingCorrection> preview(const Rule& rule, const ArchiveEvidence& evidence, uint32_t today) const {
     if (!usable_ || !rule.valid(today) || !evidence.priceable || !(evidence.rule == rule)) return {};
-    return PendingCorrection{rule, replace, evidence, record_.revision, record_.archive_epoch};
+    return PendingCorrection{rule, evidence, record_.revision, record_.archive_epoch};
   }
 
   template <typename Store>
@@ -154,24 +148,18 @@ class Corrections {
     if (!preview.rule.valid(today) || !fresh.priceable || !(fresh.rule == preview.rule)) return SaveResult::INVALID;
     if (!(preview.evidence == fresh) || preview.archive_epoch != record_.archive_epoch) return SaveResult::STALE;
     const auto& rule = preview.rule;
-    size_t index = record_.count, identical = record_.count;
     for (size_t i = 0; i < record_.count; ++i) {
       const auto& old = record_.entries[i];
-      if (old.rule() == rule && old.epoch == record_.archive_epoch && old.selection == fresh.selection) {
-        identical = i;
-        continue;
-      }
-      if (preview.replace && old.rule() == *preview.replace)
-        index = i;
-      else if (old.rule().carrier == rule.carrier && rule.from < old.until && old.from < rule.until)
+      if (old.rule() == rule && old.epoch == record_.archive_epoch && old.selection == fresh.selection)
+        return SaveResult::UNCHANGED;
+      if (old.rule().carrier == rule.carrier && rule.from < old.until && old.from < rule.until)
         return SaveResult::CONFLICT;
     }
-    if (identical != record_.count) return index == record_.count ? SaveResult::UNCHANGED : SaveResult::CONFLICT;
     if (preview.revision != record_.revision) return SaveResult::STALE;
-    if (index == record_.count && (preview.replace || record_.count == MAX_RULES)) return SaveResult::CONFLICT;
+    if (record_.count == MAX_RULES) return SaveResult::CONFLICT;
     auto& next = candidate_;
     next = record_;
-    if (index == next.count) ++next.count;
+    const auto index = next.count++;
     next.entries[index] = {fresh.selection,
                            rule.from,
                            rule.until,
@@ -242,9 +230,7 @@ class Corrections {
   SaveResult save_(Store& store, RuleRecord& next) {
     if (next.revision == UINT32_MAX) return SaveResult::INVALID;
     ++next.revision;
-    next.version = 1;
-    for (size_t i = 0; i < next.count; ++i)
-      next.version = std::max(next.version, required_rule_version(next.entries[i].rule()));
+    next.version = RuleRecord::VERSION;
     next.checksum = record_checksum(next);
     if (!valid_record(next)) return SaveResult::INVALID;
     if (!store.stage(next) || !store.commit() || store.load(record_) != LoadResult::FOUND ||

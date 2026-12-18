@@ -73,16 +73,15 @@ static void book_planned_switches() {
   assert(catalog.use[0].expired && catalog.use[1].expired);  // unarmed period stays historical
 }
 
-static void preserve_existing_plans() {
+static void preserve_plans() {
   constexpr std::string_view zone = "Europe/Amsterdam";
   constexpr uint32_t edge = 1798758000U;
   const FixedContract rows[]{{edge - 86400U, edge, 250000}, {edge, edge + 86400U, 270000}};
   ContractTariffCatalog catalog, next;
-  assert(stage_contract_edit({}, 0, edge - 3600U, zone, rows, 2, catalog.records[0]));
+  assert(stage_contract_edit({}, 0, edge - 3600U, zone, rows, 2, catalog.records[0], edge));
   assert(stage_contract_edit({}, 0, edge - 3600U, zone, rows, 2, catalog.records[1]));
-  catalog.use[0] = {edge - 17200U, 0, 0, 1};
-  catalog.version = 3;
-  assert(migrate_contract_catalog_v3(catalog) && catalog.valid(zone));
+  catalog.use[0] = {edge - 17200U, 0, 0};
+  assert(catalog.valid(zone));
   assert(catalog.records[0].entries[1].scheduled() && !catalog.records[1].entries[1].scheduled());
   const auto late = 1000ULL * (edge + 86401U);
   assert(stage_contract_switches(catalog, late, {late - 1000}, next));
@@ -116,7 +115,7 @@ static void edit_at_capacity() {
 
 int main() {
   book_planned_switches();
-  preserve_existing_plans();
+  preserve_plans();
   edit_at_capacity();
   constexpr std::string_view zone("Europe/Amsterdam");
   constexpr uint32_t old_start = 1798671600U;

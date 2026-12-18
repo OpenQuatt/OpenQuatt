@@ -115,17 +115,15 @@ export function normalizeContractPlan(payload, carrier) {
   const using = Object.fromEntries(entries.map(entry => [entry.carrier, entry.using ?? 0]));
   if (carrierIds.some(id => !uint(using[id]) || (using[id] &&
       (!manual || using[id] !== currentContract(timelines[id], today)?.start)))) return null;
-  const workspace = manual && payload.workspace === true;
+  const workspace = manual;
   if (workspace && entries.some(entry => typeof entry.managed !== "boolean" ||
       (entry.using && !entry.managed))) return null;
   const live = Object.fromEntries(entries.map(entry => [entry.carrier, {
     managed: entry.managed, rate: validPrice(entry.rate_micros) ? entry.rate_micros : null,
     row: entry.rows.find(row => row.start === entry.using),
   }]));
-  const follow = entries.find(entry => entry.carrier === "electricity").follow_start;
-  if (follow !== undefined && !uint(follow)) return null;
-  return { ...(workspace ? { workspace, live, follow, scheduledTariffs: payload.scheduled_tariffs === true } : {}), carrier, available: plan.available, revision: plan.revision, rows: plan.rows, timelines, today, manual, using,
-    removeByDate: payload.remove_by_date === true, canRemove: payload.can_remove === true, canStop: manual && payload.can_stop === true, csrfToken: payload.csrf_token };
+  return { ...(workspace ? { workspace, live } : {}), carrier, available: plan.available, revision: plan.revision,
+    rows: plan.rows, timelines, today, manual, using, csrfToken: payload.csrf_token };
 }
 
 export function requestTariff(resource, path, options) {
@@ -170,12 +168,11 @@ export async function loadContractPlan(carrier, run = request) {
 }
 
 function sameSavedSchedule(saved, submitted, original, carrier, today, { schedule, editedStart }) {
-  const withdrawn = schedule === 0 && original.find(row => row.scheduled && row.start > today)?.start;
   return saved.every((row, i) => {
     const expected = submitted[i];
     const old = editedStart ? original[i] : original.find(item => item.start === row.start);
     if (schedule === row.start) return row.scheduled === true;
-    if (!old?.scheduled || withdrawn === row.start) return !row.scheduled;
+    if (!old?.scheduled) return !row.scheduled;
     // Saving a changed future tariff cancels its automatic activation.
     const kept = row.start <= today || editedStart || encodeRows([expected], carrier) === encodeRows([old], carrier);
     return !!row.scheduled === !!kept;
@@ -194,20 +191,19 @@ export async function saveContractPlan(plan, rows, {
       || typeof plan.csrfToken !== "string" || !plan.csrfToken || encoded === null) return { status: "invalid" };
   if (followStart !== undefined && (!uint(followStart) || !plan.workspace || !plan.manual || activateStart ||
       editStart || pastStart || stopUse || removeStart ||
-      (followStart ? followStart <= plan.today || !rows.some(row => row.start === followStart) ||
-        (both && !gasRows.some(row => row.start === followStart)) : !plan.follow) ||
-      (!plan.scheduledTariffs && (plan.carrier !== "electricity" || !plan.using.electricity || !uint(plan.follow)))))
+      followStart <= plan.today || !rows.some(row => row.start === followStart) ||
+      (both && !gasRows.some(row => row.start === followStart))))
     return { status: "invalid" };
   if (!uint(removeStart)) return { status: "invalid" };
   if (removeStart) {
     const original = plan.timelines[carrier];
-    if (!plan.canRemove || !plan.today || both || pastStart || editStart || activateStart
+    if (!plan.today || both || pastStart || editStart || activateStart
         || stopUse !== (plan.using[carrier] === removeStart) || original.length !== rows.length + 1
         || encodeRows(original.filter(row => row.start !== removeStart), carrier) !== encoded)
       return { status: "invalid" };
   }
   if (!uint(pastStart) || !uint(editStart) || !uint(activateStart)
-      || (stopUse && ((!editStart && !removeStart) || !plan.canStop || activateStart))
+      || (stopUse && ((!editStart && !removeStart) || !plan.manual || activateStart))
       || (activateStart && (!plan.manual || currentContract(rows, plan.today)?.start !== activateStart ||
         (both && currentContract(gasRows, plan.today)?.start !== activateStart)))) return { status: "invalid" };
   if (pastStart || editStart) {
@@ -229,8 +225,7 @@ export async function saveContractPlan(plan, rows, {
   const result = await submitTariff(run, plan.csrfToken, {
     ...(followStart !== undefined ? { follow_start: String(followStart) } : {}),
     ...(activateStart ? { activate_start: String(activateStart) } : {}),
-    ...(removeStart && plan.removeByDate ? { remove_date: String(removeStart) }
-      : { rows: encoded, ...(removeStart ? { remove_start: String(removeStart) } : {}) }),
+    ...(removeStart ? { remove_date: String(removeStart) } : { rows: encoded }),
     ...(stopUse ? { stop_use: "1" } : {}),
     ...(editStart ? { edit_start: String(editStart) } : {}),
     ...(pastStart ? { past_start: String(pastStart) } : {}),
@@ -253,13 +248,12 @@ export async function saveContractPlan(plan, rows, {
         const using = selected && stopUse ? 0 : (selected && activateStart) || plan.using[id];
         return saved.using[id] === using && encodeRows(saved.timelines[id], id) === expected &&
           sameSavedSchedule(saved.timelines[id], submitted, original, id, plan.today,
-            { schedule: selected && plan.scheduledTariffs ? followStart : undefined,
+            { schedule: selected ? followStart : undefined,
               editedStart: selected && (pastStart || editStart) });
       });
       if (matches
-          && (!removeStart || (status === "saved" && saved.canRemove && saved.today))
-          && (!stopUse || (saved.canStop && !saved.using[carrier]))
-          && (followStart === undefined || plan.scheduledTariffs || saved.follow === followStart)) return { status, plan: saved };
+          && (!removeStart || (status === "saved" && saved.today))
+          && (!stopUse || (saved.manual && !saved.using[carrier]))) return { status, plan: saved };
     } catch {
       return { status: "unconfirmed" };
     }
@@ -272,13 +266,13 @@ export function dayBefore(dateKey) {
   return date ? contractDateKey(new Date(date - 864e5).toISOString().slice(0, 10)) : 0;
 }
 
-export function historicalContractRanges(plan, supplements = false) {
+export function historicalContractRanges(plan) {
   if (!plan.available || !plan.today) return [];
   return carrierIds.flatMap(carrier => plan.timelines[carrier].flatMap((row, i, rows) => {
     const next = rows[i + 1];
     const end = contractThrough(row, next);
     const through = Math.min(end || plan.today, dayBefore(plan.today));
     const price = flatContractPrice(row);
-    return row.start <= through && (validPrice(price) || supplements) ? [{ ...row, carrier, through, price_micros: price }] : [];
+    return row.start <= through ? [{ ...row, carrier, through, price_micros: price }] : [];
   }));
 }

@@ -65,7 +65,7 @@ export function unpricedPeriods(raw, plan, changes) {
     records.set(row.dateKey, row);
   }
   const days = [...records.values()].sort((a, b) => a.dateKey - b.dateKey);
-  const ranges = historicalContractRanges(plan, true);
+  const ranges = historicalContractRanges(plan);
   const periods = [];
   for (const carrier of carriers) {
     const gas = carrier === "gas";

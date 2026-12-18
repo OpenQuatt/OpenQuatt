@@ -3,18 +3,18 @@ import test from "node:test";
 
 import { correctionEuros, correctionRule, dateBefore, loadCorrections, runCorrection } from "../js/src/core/tariff-corrections.js";
 
-const rule = correctionRule({ carrier: "gas", start: "2025-03-30", through: "2025-03-30", price: "1,20" });
+const rule = correctionRule({ carrier: "gas", start: "2025-03-30", through: "2025-03-30", price: "1,20", method: 2 });
 const plan = { csrf_token: "fixture", revision: 5, rules: [{ ...rule, needs_review: false, from_contract: false }] };
-const response = { status: "preview", can_confirm: true, days: 1, covered: 1, absent: 0, unreadable: 0,
-  measured_units: 0, estimated_units: 1000000, original_days: 1, corrected_days: 1, original_pico: "270000000000", corrected_pico: "250000000000",
+const response = { method: 2, status: "preview", can_confirm: true, days: 1, covered: 1, absent: 0, unreadable: 0,
+  measured_units: 0, estimated_units: 1000000, priced_units: 1000000, unpriced_units: 1000000, original_days: 1, corrected_days: 1, original_pico: "270000000000", corrected_pico: "250000000000",
   difference_pico: "-20000000000" };
 const accepted = { status: 202, data: { ticket: 19 } };
 
 test("historic periods are closed by civil date, including spring DST and leap day", () => {
-  assert.deepEqual(rule, { carrier: "gas", start: 20250330, until: 20250331, price_micros: 1_200_000 });
+  assert.deepEqual(rule, { carrier: "gas", start: 20250330, until: 20250331, price_micros: 1_200_000, method: 2 });
   assert.equal(dateBefore(20250331), 20250330);
-  const draft = { carrier: "electricity", start: "2024-02-29", through: "2024-02-29", price: "-0.001" };
-  assert.deepEqual(correctionRule(draft), { carrier: "electricity", start: 20240229, until: 20240301, price_micros: -1000 });
+  const draft = { carrier: "electricity", start: "2024-02-29", through: "2024-02-29", price: "-0.001", method: 2 };
+  assert.deepEqual(correctionRule(draft), { carrier: "electricity", start: 20240229, until: 20240301, price_micros: -1000, method: 2 });
   for (const changes of [{ through: "" }, { through: "2024-02-28" }, { through: "2026-03-01" }, { price: "1e-2" }])
     assert.equal(correctionRule({ ...draft, ...changes }), null);
 });
@@ -38,7 +38,7 @@ test("preview sends signed prices and exclusive civil dates; waits through trans
   const run = async (path, options) => {
     calls.push(path);
     if (!path) assert.deepEqual(Object.fromEntries(options.body), {
-      action: "preview", carrier: "gas", rule: "20250330,20250331,1200000", revision: "5", csrf_token: "fixture",
+      action: "preview", carrier: "gas", rule: "20250330,20250331,1200000", method: "2", revision: "5", csrf_token: "fixture",
     });
     return replies.shift();
   };
@@ -73,7 +73,7 @@ test("toont deelbedragen en laat eerdere herberekeningen zonder broncontract apa
   const { handleTariffCorrectionAction: act, renderTariffCorrections: html, updateCorrectionDraft } =
     await import("../js/src/features/tariff-corrections.js");
   const { setLocale } = await import("../js/src/i18n/index.js");
-  const saved = { ...rule, method: 0, needs_review: false, from_contract: true };
+  const saved = { ...rule, method: 6, needs_review: false, from_contract: true };
   const old = { window: globalThis.window, fetch: globalThis.fetch };
   globalThis.window = Object.create(globalThis);
   globalThis.window.location = { pathname: "/openquatt.html" };
@@ -88,12 +88,12 @@ test("toont deelbedragen en laat eerdere herberekeningen zonder broncontract apa
       const command = Object.fromEntries(options.body);
       posts.push(command);
       undo = command.action === "undo";
-      pending = undo ? { status: "saved" } : { ...response, days: 3, absent: 2, difference_pico: null, method: Number(command.method || 0),
+      pending = undo ? { status: "saved" } : { ...response, days: 3, absent: 2, priced_units: 1000000, unpriced_units: 0, difference_pico: null, method: Number(command.method || 0),
         ...(command.action === "read" ? { status: "saved_result", can_confirm: false } : {}) };
       return Response.json({ ticket: ++ticket }, { status: 202 });
     }
     if (path.includes("?ticket=")) return Response.json(pending);
-    return Response.json({ ...plan, supplements: true, rules: contract ? [] : [{ ...saved, needs_review: undo }] });
+    return Response.json({ ...plan, rules: contract ? [] : [{ ...saved, needs_review: undo }] });
   };
   const click = mode => act(mode + "-tariff-corrections", { dataset: { index: "0" } });
   const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -125,7 +125,7 @@ test("toont deelbedragen en laat eerdere herberekeningen zonder broncontract apa
   click("view");
   await flush();
   assert.match(html(), /gewijzigd of verwijderd/);
-  assert.match(html(), /Eerdere herberekening/);
+  assert.match(html(), /Alle prijzen vervangen/);
   assert.doesNotMatch(html(), /edit-tariff-corrections/);
   click("remove");
   assert.match(html(), /Alleen de berekening vervalt/);
@@ -142,7 +142,7 @@ test("dynamisch vereist een eigen gemiddelde en accepteert geen oude vervangings
   assert.equal(correctionRule({ ...draft, price: "" }), null);
   const average = correctionRule({ ...draft, price: "0,30" });
   assert.equal(average.price_micros, 300000);
-  const extended = { ...plan, supplements: true };
+  const extended = plan;
   const submit = result => runCorrection(extended, "preview", { rule: average, contractRevision: 7 }, {
     run: async (path, options) => {
       if (path) return { status: 200, data: result };
@@ -153,16 +153,15 @@ test("dynamisch vereist een eigen gemiddelde en accepteert geen oude vervangings
       return accepted;
     },
   });
-  assert.equal((await submit(response)).status, "unconfirmed");
+  assert.equal((await submit({ ...response, method: 0 })).status, "unconfirmed");
   assert.equal((await submit({ ...response, method: 2 })).status, "preview");
-  assert.equal((await runCorrection(plan, "preview", { rule: average })).status, "invalid");
 });
 
 test("normaal/dal behoudt zijn methode-ID en het vervallen methode-ID wordt geweigerd", async () => {
   const draft = { carrier: "electricity", start: "2026-10-25", through: "2026-10-25", price: "0,30" };
-  const dual = correctionRule({ ...draft, method: 5, contract: {
+  const dual = correctionRule({ ...draft, method: 5, basis: 1, contract: {
     start: 20260101, through: 20261214, mode: "nl", off_micros: 200000, off_start: 23, off_end: 7 } });
-  const extended = { ...plan, supplements: true, rules: [{ ...dual, needs_review: false }] };
+  const extended = { ...plan, rules: [{ ...dual, needs_review: false }] };
   const saved = await loadCorrections(async () => ({ status: 200, data: extended }));
   const run = async (path, options) => {
     if (path) return { status: 200, data: { ...response, method: 5, status: "saved_result", can_confirm: false } };
@@ -207,7 +206,7 @@ test("vanuit Tarieven en Verbruik alleen de ontbrekende 4 kWh aanvullen en weer 
       return Response.json({ ticket: commands.length }, { status: 202 });
     }
     if (path.includes("?ticket=")) return Response.json(pending);
-    return Response.json({ csrf_token: "mock", revision, supplements: true, rules: revision === 1 ? [saved] : [] });
+    return Response.json({ csrf_token: "mock", revision, rules: revision === 1 ? [saved] : [] });
   };
   const click = async (id, dataset = {}) => {
     act(id + "-tariff-corrections", { dataset });
@@ -247,7 +246,7 @@ test("vanuit Tarieven en Verbruik alleen de ontbrekende 4 kWh aanvullen en weer 
   assert.deepEqual(commands.map(item => item.action), ["preview", "confirm", "read", "undo"]);
 });
 
-async function applyRate(t, row, preview, { rules = [], reprice = true } = {}) {
+async function applyRate(t, row, preview, { rules = [] } = {}) {
   const prior = { window: globalThis.window, fetch: globalThis.fetch, __OQ_PREVIEW__: globalThis.__OQ_PREVIEW__ };
   globalThis.__OQ_PREVIEW__ = false;
   globalThis.window = Object.create(globalThis);
@@ -276,7 +275,7 @@ async function applyRate(t, row, preview, { rules = [], reprice = true } = {}) {
       return Response.json({ ticket: posts.length }, { status: 202 });
     }
     if (path.includes("?ticket=")) return Response.json(pending);
-    return Response.json({ csrf_token: "mock", revision: rules.length, supplements: true, reprice, rules });
+    return Response.json({ csrf_token: "mock", revision: rules.length, rules });
   };
   const click = async id => {
     act(id + "-tariff-corrections", { dataset: { index: "0" } });
@@ -352,14 +351,19 @@ test("dynamisch vervangen gebruikt alleen de eigen invoer en toont geen verschil
 
 test("normaal/dal kan uitsluitend aanvullen, ook bij een nagebootste vervangactie", async t => {
   const { html, click, change, posts } = await applyRate(t,
-    { mode: "nl", normal_micros: 300000, off_micros: 210000, off_start: 23, off_end: 7 }, fixedProjection);
+    { mode: "nl", normal_micros: 300000, off_micros: 210000, off_start: 23, off_end: 7 },
+    { ...fixedProjection, priced_units: 0, unpriced_units: 10000000, hourly_pico: "1250000000000", hourly_days: 1,
+      estimated_pico: "1250000000000", estimated_days: 1 });
   assert.doesNotMatch(html(), /value="replace"/);
   change("action", "replace");
+  change("estimate", "1");
   await click("preview");
   assert.equal(posts[0].method, "5");
+  assert.equal(posts[0].basis, "2");
   assert.equal(posts[0].dual, "nl,210000,23,7");
   assert.match(html(), /Normaal 0,30 €\/kWh · Dal 0,21 €\/kWh/);
-  assert.match(html(), /gelijkmatig verbruik/);
+  assert.match(html(), /Met gemeten uurverbruik/);
+  assert.match(html(), /Geschatte aanvulling/);
   assert.doesNotMatch(html(), / × |Verschil/);
 });
 
@@ -372,10 +376,9 @@ test("een bestaande correctie blokkeert ook expliciet vervangen totdat de gebrui
   assert.match(html(), /draai de eerdere berekening eerst terug/);
 });
 
-test("zonder ondersteuning voor vervangen blijft alleen aanvullen beschikbaar", async t => {
-  const { html, click, change, posts } = await applyRate(t, { price_micros: 250000 },
-    { ...fixedProjection, can_confirm: false, corrected_pico: null, corrected_days: 0, measured_units: 0 }, { reprice: false });
-  change("action", "replace");
+test("aanvullen zonder ontbrekende prijzen kan niet worden bevestigd", async t => {
+  const { html, click, posts } = await applyRate(t, { price_micros: 250000 },
+    { ...fixedProjection, can_confirm: false, corrected_pico: null, corrected_days: 0, measured_units: 0 });
   await click("preview");
   assert.equal(posts[0].method, "1");
   assert.match(html(), /geen ontbrekende prijzen/);

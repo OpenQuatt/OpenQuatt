@@ -55,8 +55,7 @@ class OpenQuattEnergyHistory : public Component {
                                    const costs::FixedContract* entries, size_t count,
                                    const costs::FixedContract* gas_entries = nullptr, size_t gas_count = 0,
                                    uint32_t activate_start = 0, uint32_t edit_start = 0, uint32_t past_start = 0,
-                                   bool stop_use = false, uint32_t remove_start = 0, uint32_t follow_start = 0,
-                                   uint32_t remove_date = 0);
+                                   bool stop_use = false, uint32_t remove_date = 0, uint32_t follow_start = 0);
   void set_hourly_retention_select(select::Select* hourly_retention_select) {
     this->hourly_retention_select_ = hourly_retention_select;
   }
@@ -117,7 +116,7 @@ class OpenQuattEnergyHistory : public Component {
       correction::ArchiveReader& reader, std::optional<correction::ArchiveReader::Result>* result = nullptr) const;
   // Main-loop only. The caller must scan a fresh reader for a later confirmation.
   correction::ReadStatus prepare_history_correction(const correction::ArchiveReader& preview,
-                                                    std::optional<correction::Rule> replace,
+
                                                     std::optional<correction::PendingCorrection>& pending);
   correction::SaveResult confirm_history_correction(const correction::PendingCorrection& pending,
                                                     const correction::ArchiveReader& fresh);
@@ -140,7 +139,7 @@ class OpenQuattEnergyHistory : public Component {
     costs::FixedContract gas_entries[costs::ContractTariffRecord::CAPACITY];
     uint32_t activate_start{}, edit_start{}, past_start{};
     bool stop_use{};
-    uint32_t remove_start{}, follow_start{}, remove_date{};
+    uint32_t remove_date{}, follow_start{};
   };
   enum class CorrectionAction : uint8_t { PREVIEW, CONFIRM, READ_SAVED, UNDO, READ_DAYS };
   enum class CorrectionStatus : uint8_t {
@@ -158,7 +157,6 @@ class OpenQuattEnergyHistory : public Component {
   struct CorrectionRequest {
     CorrectionAction action{};
     correction::Rule rule;
-    std::optional<correction::Rule> replace;
     uint32_t revision{}, preview_ticket{}, contract_revision{};
   };
   struct CorrectionResponse {

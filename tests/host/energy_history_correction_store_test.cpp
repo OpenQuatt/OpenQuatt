@@ -33,8 +33,10 @@ struct FakeNvs {
 
 int main() {
   constexpr uint32_t today = 20270101;
-  constexpr Rule electricity{20261229, 20261231, 0}, gas{20261229, 20261231, -1, Carrier::GAS};
-  constexpr Rule overlap{20261230, today, 1}, adjacent{20261231, today, 1};
+  constexpr Rule electricity{20261229, 20261231, 0, Carrier::ELECTRICITY, false, Method::AVERAGE},
+      gas{20261229, 20261231, -1, Carrier::GAS, false, Method::AVERAGE};
+  constexpr Rule overlap{20261230, today, 1, Carrier::ELECTRICITY, false, Method::AVERAGE},
+      adjacent{20261231, today, 1, Carrier::ELECTRICITY, false, Method::AVERAGE};
   const auto evidence = [](const Rule& rule, uint64_t source = 100U) {
     return ArchiveEvidence{rule, source, 1, 2, 3, true};
   };
@@ -43,14 +45,15 @@ int main() {
     Corrections current;
     assert(current.restore(store));
     for (uint32_t day = 1; day <= MAX_RULES; ++day) {
-      const Rule rule{20261200 + day, 20261201 + day, 0};
-      const auto proposal = current.preview(rule, {}, evidence(rule), today);
+      const Rule rule{20261200 + day, 20261201 + day, 0, Carrier::ELECTRICITY, false, Method::AVERAGE};
+      const auto proposal = current.preview(rule, evidence(rule), today);
       assert(proposal && current.confirm(store, *proposal, evidence(rule), today) == SaveResult::SAVED);
     }
-    const Rule extra{20261217, 20261218, 0}, existing{20261201, 20261202, 0};
-    const auto full = current.preview(extra, {}, evidence(extra), today);
+    const Rule extra{20261217, 20261218, 0, Carrier::ELECTRICITY, false, Method::AVERAGE},
+        existing{20261201, 20261202, 0, Carrier::ELECTRICITY, false, Method::AVERAGE};
+    const auto full = current.preview(extra, evidence(extra), today);
     assert(full && current.confirm(store, *full, evidence(extra), today) == SaveResult::CONFLICT);
-    const auto same = current.preview(existing, {}, evidence(existing), today);
+    const auto same = current.preview(existing, evidence(existing), today);
     assert(same && current.confirm(store, *same, evidence(existing), today) == SaveResult::UNCHANGED);
     assert(store.commits == MAX_RULES);
   }
@@ -59,22 +62,27 @@ int main() {
     Corrections current;
     assert(current.restore(store));
     const auto save = [&](const Rule& rule) {
-      auto proposal = current.preview(rule, {}, evidence(rule), today);
+      auto proposal = current.preview(rule, evidence(rule), today);
       assert(proposal && current.confirm(store, *proposal, evidence(rule), today) == SaveResult::SAVED);
     };
     save(gas);
-    assert(store.durable->version == 1);
-    constexpr Rule dual{20261229, 20261231, 300000, Carrier::ELECTRICITY, true, Method::NL, 23, 7, -10000};
+    assert(store.durable->version == 3);
+    store.durable->version = 2;
+    store.durable->checksum = record_checksum(*store.durable);
+    assert(current.restore(store) && current.applies(gas, evidence(gas)));
+
+    constexpr Rule dual{20261229, 20261231, 300000, Carrier::ELECTRICITY,         true, Method::NL,
+                        23,       7,        -10000, DualBasis::HOURLY_OR_ESTIMATE};
     constexpr Rule compare{20261229, 20261231, 300000, Carrier::ELECTRICITY, false, static_cast<Method>(3)};
-    assert(!current.preview(compare, {}, evidence(compare), today));
+    assert(!current.preview(compare, evidence(compare), today));
     save(dual);
-    assert(store.durable->version == 2);
+    assert(store.durable->version == 3);
     Corrections rebooted;
     assert(rebooted.restore(store) && rebooted.applies(dual, evidence(dual)) && rebooted.applies(gas, evidence(gas)));
-    assert(rebooted.undo(store, dual, *rebooted.revision()) == SaveResult::SAVED && store.durable->version == 1);
+    assert(rebooted.undo(store, dual, *rebooted.revision()) == SaveResult::SAVED && store.durable->version == 3);
     assert(current.restore(store) && current.applies(gas, evidence(gas)) && !current.applies(dual, evidence(dual)));
     auto hourly = dual;
-    hourly.basis = DualBasis::HOURLY_OR_ESTIMATE;
+    hourly.basis = DualBasis::HOURLY;
     save(hourly);
     assert(store.durable->version == 3);
     auto previous_format = *store.durable;
@@ -83,34 +91,34 @@ int main() {
     assert(!valid_record(previous_format));
     assert(rebooted.restore(store) && rebooted.applies(hourly, evidence(hourly)) &&
            !rebooted.applies(dual, evidence(dual)));
-    assert(rebooted.undo(store, hourly, *rebooted.revision()) == SaveResult::SAVED && store.durable->version == 1);
+    assert(rebooted.undo(store, hourly, *rebooted.revision()) == SaveResult::SAVED && store.durable->version == 3);
   }
   for (const auto method : {Method::REPRICE_FIXED, Method::REPRICE_AVERAGE}) {
     const Rule reprice{20261229, 20261231, 300000, Carrier::ELECTRICITY, true, method};
     FakeNvs store;
     Corrections current;
     assert(current.restore(store));
-    auto proposal = current.preview(reprice, {}, evidence(reprice), today);
+    auto proposal = current.preview(reprice, evidence(reprice), today);
     assert(proposal && current.confirm(store, *proposal, evidence(reprice), today) == SaveResult::SAVED);
-    assert(store.durable->version == 2 && store.durable->entries[0].rule() == reprice);
+    assert(store.durable->version == 3 && store.durable->entries[0].rule() == reprice);
     Corrections restored;
     assert(restored.restore(store) && restored.applies(reprice, evidence(reprice)));
     assert(!restored.applies(reprice, evidence(reprice, 101)));
-    auto conflict = restored.preview(electricity, {}, evidence(electricity), today);
+    auto conflict = restored.preview(electricity, evidence(electricity), today);
     assert(conflict && restored.confirm(store, *conflict, evidence(electricity), today) == SaveResult::CONFLICT);
     assert(restored.undo(store, reprice, *restored.revision()) == SaveResult::SAVED);
     assert(current.restore(store) && !current.find(Carrier::ELECTRICITY, 20261229));
   }
   FakeNvs nv;
   Corrections rules;
-  assert(!rules.revision() && !rules.preview(electricity, {}, evidence(electricity), today));
+  assert(!rules.revision() && !rules.preview(electricity, evidence(electricity), today));
   assert(rules.restore(nv) && rules.revision() == 0U);
-  const auto p = rules.preview(electricity, {}, evidence(electricity), today);
+  const auto p = rules.preview(electricity, evidence(electricity), today);
   assert(p && !nv.durable && !rules.applies(electricity, evidence(electricity)));
-  assert(!rules.preview(electricity, {}, evidence(gas), today));
+  assert(!rules.preview(electricity, evidence(gas), today));
   auto unknown = evidence(electricity);
   unknown.priceable = false;
-  assert(!rules.preview(electricity, {}, unknown, today));
+  assert(!rules.preview(electricity, unknown, today));
   auto changed = evidence(electricity);
   ++changed.revision;
   assert(rules.confirm(nv, *p, changed, today) == SaveResult::STALE && !nv.durable);
@@ -126,8 +134,8 @@ int main() {
   assert(rules.applies(electricity, changed));  // after re-reading, volatiles may differ
   assert(!rules.applies(electricity, evidence(electricity, 101)));
 
-  const auto stage = [&](const Rule& rule, std::optional<Rule> replace = {}) {
-    const auto request = rules.preview(rule, replace, evidence(rule), today);
+  const auto stage = [&](const Rule& rule) {
+    const auto request = rules.preview(rule, evidence(rule), today);
     assert(request);
     return rules.confirm(nv, *request, evidence(rule), today);
   };
@@ -139,10 +147,10 @@ int main() {
   assert(listing.entries[0].rule == electricity && listing.entries[1].rule == adjacent);
   assert(listing.entries[2].rule == gas && !listing.entries[0].needs_review);
 
-  assert(stage(adjacent, electricity) == SaveResult::CONFLICT);
-  assert(stage(overlap, electricity) == SaveResult::CONFLICT);
+  assert(stage(overlap) == SaveResult::CONFLICT);
   assert(rules.undo(nv, adjacent, *rules.revision()) == SaveResult::SAVED);
-  assert(stage(overlap, electricity) == SaveResult::SAVED);
+  assert(rules.undo(nv, electricity, *rules.revision()) == SaveResult::SAVED);
+  assert(stage(overlap) == SaveResult::SAVED);
   assert(!rules.applies(electricity, evidence(electricity)));
   assert(rules.undo(nv, overlap, *rules.revision() - 1) == SaveResult::STALE);
   const auto before_reboot = *rules.revision();
@@ -153,13 +161,14 @@ int main() {
   assert(reboot.undo(nv, overlap, before_reboot) == SaveResult::SAVED);
   assert(!reboot.applies(overlap, evidence(overlap)));
   const auto before_restore = *reboot.revision();
-  const auto old_gas = reboot.preview(gas, {}, evidence(gas), today);
+  const auto old_gas = reboot.preview(gas, evidence(gas), today);
   assert(reboot.invalidate_archive(nv, before_restore) == SaveResult::SAVED);
   assert(!reboot.applies(gas, evidence(gas)));  // even a byte-identical archive restored intentionally
   assert(reboot.confirm(nv, *old_gas, evidence(gas), today) == SaveResult::STALE);
   Corrections restored;
   assert(restored.restore(nv) && !restored.applies(gas, evidence(gas)));
-  const auto rebind = restored.preview(gas, gas, evidence(gas, 101), today);
+  assert(restored.undo(nv, gas, *restored.revision()) == SaveResult::SAVED);
+  const auto rebind = restored.preview(gas, evidence(gas, 101), today);
   assert(restored.confirm(nv, *rebind, evidence(gas, 101), today) == SaveResult::SAVED);
   assert(!restored.applies(gas, evidence(gas)) && restored.applies(gas, evidence(gas, 101)));
 
@@ -169,7 +178,7 @@ int main() {
     FakeNvs fault = nv;
     Corrections test;
     assert(test.restore(fault));
-    const auto req = test.preview(adjacent, {}, evidence(adjacent), today);
+    const auto req = test.preview(adjacent, evidence(adjacent), today);
     fault.stage_fail = failure == 0;
     fault.commit_fail = failure == 1 || failure == 3;
     fault.ambiguous_commit = failure == 3;
@@ -185,7 +194,7 @@ int main() {
   nv.durable->entries[0].rate ^= 1;
   assert(!rules.restore(nv) && !rules.applies(gas, evidence(gas, 101)));
   nv.durable = record;
-  nv.durable->version = 2;
+  nv.durable->version = 1;
   nv.durable->checksum = record_checksum(*nv.durable);
   assert(!rules.restore(nv));
   nv.durable = record;
