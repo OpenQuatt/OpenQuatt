@@ -103,7 +103,9 @@ inline bool stage_contract_row_edit(const ContractTariffRecord& current, uint32_
     }
     staged = current;
     staged.entries[i] = entries[i];
-    staged.entries[i].history_only = current.entries[i].scheduled() ? FixedContract::SCHEDULED : 1U;
+    // Verplaatsen naar de toekomst stopt het huidige tarief. Een nieuwe planning is een aparte keuze.
+    staged.entries[i].history_only =
+        current.entries[i].scheduled() && entries[i].starts_at <= now ? FixedContract::SCHEDULED : 1U;
     return same_contract_entries(staged, entries, count);
   }
   return false;

@@ -174,7 +174,8 @@ function sameSavedSchedule(saved, submitted, original, carrier, today, { schedul
     if (schedule === row.start) return row.scheduled === true;
     if (!old?.scheduled) return !row.scheduled;
     // Saving a changed future tariff cancels its automatic activation.
-    const kept = row.start <= today || editedStart || encodeRows([expected], carrier) === encodeRows([old], carrier);
+    const kept = row.start <= today ||
+      (old.start !== editedStart && encodeRows([expected], carrier) === encodeRows([old], carrier));
     return !!row.scheduled === !!kept;
   });
 }

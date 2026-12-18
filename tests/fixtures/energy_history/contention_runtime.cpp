@@ -2667,6 +2667,29 @@ int main() {
           assert(rate && rate != &legacy && !rate->count);
         }
         assert(contract_commits == commits);
+
+        // Stoppen door een al gestart plan naar morgen te verplaatsen mag het niet opnieuw plannen.
+        const auto tomorrow = costs::contract_date_boundary(20270102);
+        power[1].starts_at = tomorrow;
+        assert(h.set_fixed_contracts(Carrier::ELECTRICITY, h.state.contract_catalog.revision(), power, 2, nullptr, 0, 0,
+                                     boundary, 0, true) == Edit::SAVED);
+        restored.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+        restored.flash.bytes.resize(restored.flash.size, 0xff);
+        restored.load_contracts_();
+        assert(restored.state.contract_catalog.use[0].expired);
+        restored.wall_override_ms = uint64_t(tomorrow - 10) * 1000;
+        restored.clock.sample = Clock::Time::from_epoch_local(tomorrow - 10);
+        restored.synchronize_contract_clock();
+        restored.capture(1, 23, 0);
+        monotonic_ms += 20000;
+        restored.wall_override_ms += 20000;
+        restored.clock.sample = Clock::Time::from_epoch_local(tomorrow + 10);
+        for (auto& sensor : restored.sensor_states) sensor.publish(0);
+        restored.capture(2, 0, 1);
+        assert(restored.current_heating_rates().electricity == costs::NO_PRICE);
+        assert(restored.current_heating_rates().gas == january_gas && contract_commits == commits + 1);
+        assert(!restored.state.contract_catalog.records[0].entries[1].scheduled());
+        assert(!restored.current_costs_.electricity_pico && restored.current_costs_.unpriced_electricity == 1000000);
       }
     } else {
       assert(h.current_heating_rates().electricity == costs::NO_PRICE);

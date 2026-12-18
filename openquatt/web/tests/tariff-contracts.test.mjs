@@ -429,6 +429,29 @@ test("actuele periode verplaatsen, gebruiken en expliciet beëindigen", async t 
   assert.doesNotMatch(renderContractPlanner(), /In gebruik/);
 });
 
+test("een gestopt tarief dat naar morgen verhuist mag niet gepland blijven", async () => {
+  const started = { ...before, scheduled: true };
+  const laterPlan = { ...after, scheduled: true };
+  const initial = { ...payload(3, [started, laterPlan]), today: 20261214, manual: true };
+  initial.carriers[0].using = started.start;
+  const plan = normalizeContractPlan(initial, "electricity");
+  const moved = { ...before, start: 20261215 };
+  for (const scheduled of [false, true]) {
+    const saved = { ...payload(4, [{ ...moved, scheduled }, laterPlan]), today: initial.today, manual: true };
+    const replies = [accepted, status("saved"), { status: 200, data: saved }];
+    const result = await saveContractPlan(plan, [moved, laterPlan], {
+      editStart: started.start, stopUse: true, run: async (_path, request) => {
+        if (request.method === "POST") {
+          assert.equal(request.body.get("stop_use"), "1");
+          assert.equal(request.body.has("follow_start"), false);
+        }
+        return replies.shift();
+      },
+    });
+    assert.equal(result.status, scheduled ? "unconfirmed" : "saved");
+  }
+});
+
 test("verlopen contract aanpassen wijzigt één regel zonder activatie of herberekening", async t => {
   const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } = await plannerFixture(t);
   const posts = [];
