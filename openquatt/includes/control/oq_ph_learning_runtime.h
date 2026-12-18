@@ -153,6 +153,39 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
       id(oq_ph_learning_status_endpoint).invalidate_shadow();
   }
 
+  // Changes when the copy in OpenQuatt Cloud is out of date: a finished day, a new or withdrawn house line
+  // from the fit, a reset, or learning that starts or stops. Only state that does not follow the current
+  // observation, so a compressor stop or a boiler run does not count. Read-only; main loop.
+  uint32_t cloud_fingerprint() const {
+    if (!storage_) return 0U;
+    const auto& state = storage_[0];
+    const auto& learner = state.learner;
+    const auto& batch = learner.batch_result;
+    uint32_t hash = 2166136261U;  // FNV-1a
+    const auto mix = [&hash](uint32_t value) {
+      for (int shift = 0; shift < 32; shift += 8) {
+        hash ^= (value >> shift) & 0xFFU;
+        hash *= 16777619U;
+      }
+    };
+    const auto bits = [](float value) {
+      uint32_t out = 0U;
+      if (std::isfinite(value)) std::memcpy(&out, &value, sizeof(out));
+      return out;
+    };
+    const size_t count = learner.record_count;
+    mix(static_cast<uint32_t>(count));
+    mix(count > 0U ? learner.records[count - 1U].end_epoch_s : 0U);
+    mix((learner.initialized ? 1U : 0U) | (learner.blocked ? 2U : 0U) | (learner.opted_in ? 4U : 0U) |
+        (batch.advice_ready ? 8U : 0U) | (batch.candidate_available ? 16U : 0U));
+    mix(static_cast<uint32_t>(batch.status));
+    if (batch.candidate_available) {
+      mix(bits(batch.candidate.heat_loss_w_per_k));
+      mix(bits(batch.candidate.zero_power_temp_c));
+    }
+    return hash;
+  }
+
   void pause(LearningStatus rejection = LearningStatus::SEGMENT_INELIGIBLE) {
     invalidate_shadow_(oq_power_house::ShadowDemandReason::INACTIVE);
     daily_restart_ticket.clear();

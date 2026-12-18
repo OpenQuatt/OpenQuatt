@@ -82,6 +82,19 @@ class Buffer {
   size_t length() const { return length_; }
   const char* c_str() const { return data_; }
 
+  // For a writer that copies straight in after the text: `space()` bytes, its NUL included. commit()
+  // then adds what it wrote.
+  char* end() { return data_ + length_; }
+  size_t space() const { return ok_ ? capacity_ - length_ : 0; }
+  void commit(size_t written) {
+    if (!ok_ || written >= capacity_ - length_) {
+      ok_ = false;
+      return;
+    }
+    length_ += written;
+    data_[length_] = '\0';
+  }
+
  private:
   char* data_;
   size_t capacity_;
@@ -253,6 +266,7 @@ constexpr RequestTarget kRegister{"POST", "/api/v1/device/registration"};
 constexpr RequestTarget kUnregister{"DELETE", "/api/v1/device/registration"};
 constexpr RequestTarget kPairingCode{"POST", "/api/v1/device/pairing-code"};
 constexpr RequestTarget kCheckIn{"POST", "/api/v1/device/check-in"};
+constexpr RequestTarget kLearning{"POST", "/api/v1/device/learning"};
 
 // The request line and headers of one HTTP/1.1 request; the body follows separately. With a
 // device ID and secret it adds HTTP Basic authentication; the caller wipes the buffer afterwards.
@@ -1009,6 +1023,102 @@ inline void append_number(Buffer& out, float value, int decimals) {
     return;
   }
   out.appendf("%.*f", decimals, static_cast<double>(value));
+}
+
+// ---------------------------------------------------------------------------
+// Learning (POST /api/v1/device/learning)
+// ---------------------------------------------------------------------------
+
+// The house learning's status (5 KB) and export (37 KB) buffers plus the envelope.
+constexpr size_t kLearningBodyMax = 5U * 1024U + 37U * 1024U + 512U;
+// Never closer together than this, whatever changes: 30 an hour at most, the cloud's limit.
+constexpr uint32_t kLearningMinGapMs = 120000;
+// A refresh for the status even when nothing the fingerprint covers changed, more often while someone
+// watches in the app or the panel.
+constexpr uint32_t kLearningRefreshMs = 3600000;
+constexpr uint32_t kLearningWatchedRefreshMs = 600000;
+constexpr uint32_t kLearningRetryMinMs = 60000;
+constexpr uint32_t kLearningRetryMaxMs = 3600000;
+
+// What the YAML provider gives for an upload. Main loop.
+struct LearningSnapshot {
+  bool enabled = false;  // Passive learning is switched on.
+  float cold_c = NAN;    // The configured house line, as the web app draws it.
+  float zero_c = NAN;
+  float rated_w = NAN;
+  uint32_t fingerprint = 0;  // Changes when what the cloud shows is out of date.
+  // The part of the export to leave out: from `export_cut_from` up to `export_cut_to` (both constant
+  // markers of the export; nothing is cut when either is missing).
+  const char* export_cut_from = nullptr;
+  const char* export_cut_to = nullptr;
+};
+
+// What the cloud has. Main loop.
+struct LearningSchedule {
+  bool sent = false;  // An upload got its answer since boot or registration.
+  bool sent_enabled = false;
+  uint32_t sent_fingerprint = 0;
+  uint32_t sent_ms = 0;
+  uint32_t wait_from_ms = 0;  // Backoff after a failure.
+  uint32_t wait_ms = 0;
+};
+
+// Whether to upload now: once after boot (with learning off too, so the cloud forgets old data), when the
+// fingerprint or the switch changed, and as a refresh; never within kLearningMinGapMs of the last one.
+inline bool learning_upload_due(const LearningSchedule& schedule, bool enabled, uint32_t fingerprint, bool watched,
+                                uint32_t now_ms) {
+  if (now_ms - schedule.wait_from_ms < schedule.wait_ms) return false;
+  if (!schedule.sent) return true;
+  const uint32_t since = now_ms - schedule.sent_ms;
+  if (since < kLearningMinGapMs) return false;
+  if (enabled != schedule.sent_enabled) return true;
+  if (!enabled) return false;
+  if (fingerprint != schedule.sent_fingerprint) return true;
+  return since >= (watched ? kLearningWatchedRefreshMs : kLearningRefreshMs);
+}
+
+// The backoff after the n-th failed upload in a row (n >= 1), with up to a quarter of jitter either way.
+inline uint32_t learning_retry_ms(uint8_t failures, uint32_t random) {
+  const uint8_t shift = failures > 0 ? static_cast<uint8_t>(failures - 1U) : 0U;
+  uint32_t delay = shift >= 6 ? kLearningRetryMaxMs : kLearningRetryMinMs << shift;
+  if (delay > kLearningRetryMaxMs) delay = kLearningRetryMaxMs;
+  return delay - delay / 4U + random % (delay / 2U + 1U);
+}
+
+// The envelope up to the status document: {"v":1,"enabled":true,"configured":{...},"status":
+inline void append_learning_prefix(Buffer& out, const LearningSnapshot& snapshot) {
+  out.append(R"({"v":1,"enabled":true,"configured":{"cold_c":)");
+  append_number(out, snapshot.cold_c, 1);
+  out.append(R"(,"zero_c":)");
+  append_number(out, snapshot.zero_c, 1);
+  out.append(R"(,"rated_w":)");
+  append_number(out, snapshot.rated_w, 0);
+  out.append(R"(},"status":)");
+}
+
+inline const char* find_text(const char* data, size_t length, const char* text, size_t from = 0) {
+  const size_t size = std::strlen(text);
+  if (size == 0 || from > length || size > length - from) return nullptr;
+  for (size_t index = from; index + size <= length; ++index) {
+    if (data[index] == text[0] && std::memcmp(data + index, text, size) == 0) return data + index;
+  }
+  return nullptr;
+}
+
+// Removes data from the first `from` up to (not including) the first `to` after it, and returns the new
+// length. Leaves the data as it is when either is missing.
+inline size_t cut_between(char* data, size_t length, const char* from, const char* to) {
+  if (from == nullptr || to == nullptr) return length;
+  const char* start = find_text(data, length, from);
+  if (start == nullptr) return length;
+  const size_t begin = static_cast<size_t>(start - data);
+  const char* stop = find_text(data, length, to, begin + std::strlen(from));
+  if (stop == nullptr) return length;
+  const size_t end = static_cast<size_t>(stop - data);
+  std::memmove(data + begin, data + end, length - end);
+  const size_t kept = length - (end - begin);
+  data[kept] = '\0';
+  return kept;
 }
 
 inline void append_flag(Buffer& out, int8_t value) { out.append(value < 0 ? "null" : (value != 0 ? "true" : "false")); }

@@ -1096,5 +1096,82 @@ int main() {
            static_cast<uint32_t>(20270322 + day));
   }
 
+  // --- Learning uploads ------------------------------------------------------
+  {
+    constexpr uint32_t kMinute = 60000;
+    policy::LearningSchedule schedule{};
+    // Once after boot, also with learning off, so the cloud forgets what it may still have.
+    assert(policy::learning_upload_due(schedule, true, 7, false, 1000));
+    assert(policy::learning_upload_due(schedule, false, 0, false, 1000));
+
+    schedule.sent = true;
+    schedule.sent_enabled = true;
+    schedule.sent_fingerprint = 7;
+    schedule.sent_ms = 1000;
+    // Never within two minutes, whatever changed, so never more than the cloud's 30 an hour.
+    static_assert(3600000 / policy::kLearningMinGapMs <= 30, "uploads must stay within the cloud's limit");
+    assert(!policy::learning_upload_due(schedule, true, 8, true, 1000 + policy::kLearningMinGapMs - 1));
+    assert(policy::learning_upload_due(schedule, true, 8, false, 1000 + policy::kLearningMinGapMs));
+    assert(policy::learning_upload_due(schedule, false, 7, false, 1000 + policy::kLearningMinGapMs));
+    // Unchanged: a refresh every hour, every 10 minutes while someone watches.
+    assert(!policy::learning_upload_due(schedule, true, 7, false, 1000 + 59 * kMinute));
+    assert(policy::learning_upload_due(schedule, true, 7, false, 1000 + 60 * kMinute));
+    assert(!policy::learning_upload_due(schedule, true, 7, true, 1000 + 9 * kMinute));
+    assert(policy::learning_upload_due(schedule, true, 7, true, 1000 + 10 * kMinute));
+    // Off and said so: nothing more until it is switched on again.
+    schedule.sent_enabled = false;
+    assert(!policy::learning_upload_due(schedule, false, 0, true, 1000 + 600 * kMinute));
+    assert(policy::learning_upload_due(schedule, true, 7, false, 1000 + policy::kLearningMinGapMs));
+    // A backoff holds everything, the first upload too, also across the millis() wrap.
+    policy::LearningSchedule waiting{};
+    waiting.wait_from_ms = UINT32_MAX - 1000;
+    waiting.wait_ms = 5 * kMinute;
+    assert(!policy::learning_upload_due(waiting, true, 7, false, UINT32_MAX));
+    assert(!policy::learning_upload_due(waiting, true, 7, false, 3 * kMinute));
+    assert(policy::learning_upload_due(waiting, true, 7, false, 5 * kMinute));
+
+    assert(policy::learning_retry_ms(1, 0) == policy::kLearningRetryMinMs - policy::kLearningRetryMinMs / 4);
+    assert(policy::learning_retry_ms(2, 0) == 2 * policy::kLearningRetryMinMs - policy::kLearningRetryMinMs / 2);
+    for (uint8_t failures = 1; failures < 20; ++failures) {
+      const uint32_t low = policy::learning_retry_ms(failures, 0);
+      const uint32_t high = policy::learning_retry_ms(failures, UINT32_MAX);
+      assert(low >= policy::kLearningRetryMinMs * 3 / 4 && high <= policy::kLearningRetryMaxMs * 5 / 4);
+    }
+
+    // The envelope, then the documents straight into the buffer.
+    char data[256];
+    policy::Buffer body(data, sizeof(data));
+    policy::LearningSnapshot snapshot;
+    snapshot.enabled = true;
+    snapshot.cold_c = -10.04F;
+    snapshot.rated_w = 7000.4F;
+    policy::append_learning_prefix(body, snapshot);
+    assert(std::strcmp(
+               data, R"({"v":1,"enabled":true,"configured":{"cold_c":-10.0,"zero_c":null,"rated_w":7000},"status":)") ==
+           0);
+    const char status[] = R"({"enabled":true})";
+    assert(body.space() == sizeof(data) - body.length());
+    std::memcpy(body.end(), status, sizeof(status));
+    body.commit(sizeof(status) - 1);
+    assert(body.ok() && body.length() == std::strlen(data));
+    char small[4];
+    policy::Buffer tight(small, sizeof(small));
+    tight.commit(4);  // No room for the NUL.
+    assert(!tight.ok());
+
+    // The export without its diagnostics: from the diagnostics marker up to the next part.
+    char doc[] =
+        R"({"records":[[1]],"record_quality":[[2]],"diagnostic_columns":["a"],"diagnostics":[[3],[4]],"daily_collection":{"x":1}})";
+    const size_t cut =
+        policy::cut_between(doc, std::strlen(doc), R"(],"diagnostic_columns":)", R"(],"daily_collection":)");
+    assert(std::strcmp(doc, R"({"records":[[1]],"record_quality":[[2]],"daily_collection":{"x":1}})") == 0);
+    assert(cut == std::strlen(doc));
+    char untouched[] = R"({"records":[]})";
+    assert(policy::cut_between(untouched, std::strlen(untouched), "missing", "]") == std::strlen(untouched));
+    assert(policy::cut_between(untouched, std::strlen(untouched), "{", "missing") == std::strlen(untouched));
+    assert(policy::cut_between(untouched, std::strlen(untouched), nullptr, "]") == std::strlen(untouched));
+    assert(std::strcmp(untouched, R"({"records":[]})") == 0);
+  }
+
   return 0;
 }

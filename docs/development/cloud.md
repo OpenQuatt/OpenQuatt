@@ -179,6 +179,16 @@ De cloud bewaart geen historie; de controller bouwt hem bij een verzoek op de ma
 - **Geen `mktime`:** ESPHome (2026.11) stelt op de controller geen `TZ` in, maar vervangt alleen `localtime_r` door eigen tijdzonecode. `mktime` leest lokale tijd daar als UTC, waardoor elk uur een uur te laat in de historie stond. Het beleid rekent lokale datum en uur daarom om met `localtime_r` (`local_hour_start`). De hosttest blokkeert `mktime`, zodat een nieuw gebruik niet compileert.
 - Het antwoord volgt het compacte formaat uit het protocol (`start`, `step`, reeksen) en is voor een dag ongeveer 2 KB.
 
+## Leren (`POST /api/v1/device/learning`)
+
+Staat passief leren aan, dan krijgt de app wat de web-app onder Leren toont: de dagmetingen, de ingestelde en de geleerde woninglijn en de leerstatus. De cloud bewaart alleen de laatste versie.
+
+- **Inhoud:** de ingestelde woninglijn (`house_cold_temp_c`, `house_zero_power_temp_c`, `house_rated_power_w`), het statusdocument van `/openquatt/learning/status` zonder de warmtevraagvergelijking (die heeft een eigen verlooptijd en is alleen voor de lokale web-app), en de export van `/openquatt/learning/export` zonder de diagnoseregels: alles tussen `kExportDiagnosticsPrefix` en `kExportDailyCollectionPrefix` valt weg. Zo is een upload hooguit ~26 KB in plaats van 42 KB, en verandert hij niet bij elke tick.
+- **Wanneer:** één keer na het opstarten (of na registreren), als de vingerafdruk van de leerruntime verandert (`cloud_fingerprint()`: het aantal dagmetingen en de eindtijd van de laatste, het resultaat van de fit met de geleerde woninglijn, en of het leren aan staat en loopt), en verder elk uur, of elke 10 minuten zolang iemand meekijkt (de laatste check-in vroeg om terugkomen binnen 5 s). De vingerafdruk volgt bewust niet de actuele meting: die wisselt bij elke compressorstop of ketelronde. Wachtredenen in de status komen dus met de verversing mee. Nooit binnen 2 minuten na de vorige, zodat het nooit meer wordt dan de 30 per uur van de cloud. Een upload wacht op een check-in die nog moet; hij gaat alleen als check-ins de cloud bereiken.
+- **Leren uit:** één keer `{"v":1,"enabled":false}`, ook na het opstarten, zodat de cloud vergeet wat hij nog had.
+- **Fouten:** `https_busy` probeert het na 2 s opnieuw; andere fouten met een backoff van 1 minuut tot 1 uur met spreiding. Een `4xx` anders dan `401` en `429` telt als verstuurd, zodat dezelfde inhoud niet blijft terugkomen.
+- **Uitvoering:** een vijfde job (`LEARNING`) op de check-insessie. De mainloop leest de provider hooguit elke 5 s, kopieert de documenten onder het slot van het leer-endpoint rechtstreeks in een eigen buffer (`copy_status_document`, `copy_export_document`) en knipt de diagnoseregels eruit; de worker leest die buffer alleen tijdens de job.
+
 ## Geheugen
 
 De check-insessie is de eerste blijvende TLS-verbinding in de firmware. mbedTLS-buffers staan al in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`). Intern blijft:
@@ -192,6 +202,7 @@ Met een eigen taak kostte de cloud op een Q Duo ~9,7 KB vrij intern geheugen (va
 - Zonder cloud: geen sessie, geen socket, en de cloud start de gedeelde taak niet. Eenmaal gestart blijft de taak bestaan, ook na uitschakelen, tot een herstart.
 - `socket.consume_sockets(1, "openquatt_cloud")`: hooguit één TLS-sessie tegelijk.
 - Toestand en buffers in strikt PSRAM met een fail-closed pad: lukt de allocatie niet, dan blijft de cloud uit met een duidelijke reden. Het budget daarvoor is 24 KB (`static_assert` in `OpenQuattCloud.h`); sinds de Chills in de status staan is de body 8 KB.
+- De buffer voor leeruploads is een aparte strikte PSRAM-buffer van 42,5 KB (`policy::kLearningBodyMax`: de status- en exportbuffers van het leer-endpoint plus de envelop), gereserveerd bij het opstarten als het leer-endpoint gekoppeld is. Lukt dat niet, dan werkt de cloud zonder leeruploads. Intern geheugen en de stack van de gedeelde taak veranderen niet: de body gaat in delen uit PSRAM over dezelfde TLS-sessie.
 - HIL-meting volgens CONTRIBUTING.md vóór een release: basislijn en kandidaat met dezelfde configuratie, cloud uit en aan, na een volledige herstart. Scenario's: opstarten en eerste check-in (stack-watermerk van de gedeelde taak, `worker_stack_min` in de status), een gesloten sessie vervangen, OTA met open sessie, weer of tarieven terwijl de sessie open is, check-ins elke 5 s (app open) tegelijk met gebruik van de web-app en Home Assistant, en later historieverzoeken. Zonder marge voor de zwaarste gelijktijdige allocatie gaat het niet mee in een release.
 - Onafhankelijke review vóór publicatie (geheugen, gelijktijdigheid, levenscyclus).
 

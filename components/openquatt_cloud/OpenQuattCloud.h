@@ -27,6 +27,10 @@ namespace esphome::openquatt_web_auth {
 class OpenQuattWebAuth;
 }
 
+namespace esphome::openquatt_house_learning_status {
+class OpenQuattHouseLearningStatus;
+}
+
 namespace esphome::openquatt_cloud {
 
 // Optional link to OpenQuatt Cloud. Off by default. It registers the controller, fetches
@@ -41,6 +45,8 @@ namespace esphome::openquatt_cloud {
 // - Worker (the shared HTTPS worker, openquatt_common::HttpsWorker): while a job is REQUESTED it
 //   owns the job fields (NVS, DNS, TLS, the HTTP exchange). It alone owns the check-in TLS
 //   session, which stays open between check-ins.
+// - Learning upload: the main loop fills learning_body_ before a LEARNING job; the worker only reads it
+//   while the job is REQUESTED.
 // - HTTPS slot: a TLS connection of this component only exists while it holds the shared slot
 //   (slot_owned_). The main loop takes the slot for a job unless the session already holds it,
 //   so a job never waits for it on the shared worker; the worker releases it once no connection
@@ -71,6 +77,14 @@ class OpenQuattCloud : public Component,
   // Fills the current incidents; false while they are unknown. Main loop, once a second.
   void set_incidents_provider(std::function<bool(policy::IncidentList&)> value) {
     incidents_provider_ = std::move(value);
+  }
+  // The house learning whose status and export go to the cloud, and the provider of the switch, the
+  // configured house line and the fingerprint. Both or neither. Main loop.
+  void set_learning_source(openquatt_house_learning_status::OpenQuattHouseLearningStatus* value) {
+    learning_source_ = value;
+  }
+  void set_learning_provider(std::function<bool(policy::LearningSnapshot&)> value) {
+    learning_provider_ = std::move(value);
   }
 
   void setup() override;
@@ -103,7 +117,7 @@ class OpenQuattCloud : public Component,
   static constexpr size_t kStatusJsonMax = 512;
 
   enum class Phase : uint8_t { IDLE, REQUESTED, READY };
-  enum class Job : uint8_t { REGISTER, PAIR_CODE, UNREGISTER, CHECK_IN };
+  enum class Job : uint8_t { REGISTER, PAIR_CODE, UNREGISTER, CHECK_IN, LEARNING };
 
   struct Storage {
     policy::Record active;                 // Main loop only.
@@ -174,6 +188,9 @@ class OpenQuattCloud : public Component,
   bool check_in_due_() const;
   void build_check_in_();
   bool build_history_(bool week, int64_t now);
+  bool learning_due_();
+  bool build_learning_();
+  void handle_learning_result_();
   void drop_answered_();
   void sample_incidents_();
   void reset_incidents_();
@@ -186,6 +203,7 @@ class OpenQuattCloud : public Component,
   bool pair_code_job_();
   bool unregister_job_();
   bool check_in_job_();
+  bool learning_job_();
   bool apply_check_in_reply_(const policy::HttpResponse& response);
   bool https_exchange_(size_t request_length, policy::HttpResponse& response);
   bool connect_(::esp_tls*& tls);
@@ -217,6 +235,11 @@ class OpenQuattCloud : public Component,
   std::function<bool(policy::StateSnapshot&)> state_provider_;
   std::function<bool(policy::HistorySnapshot&)> history_provider_;
   std::function<bool(policy::IncidentList&)> incidents_provider_;
+  openquatt_house_learning_status::OpenQuattHouseLearningStatus* learning_source_{nullptr};
+  std::function<bool(policy::LearningSnapshot&)> learning_provider_;
+  // Strict PSRAM, allocated at setup when learning is linked; empty otherwise or when that failed.
+  openquatt_common::PsramBuffer<char> learning_body_;
+  size_t learning_length_{0};  // Written before a LEARNING job, read by the worker during it.
 
   StaticSemaphore_t lock_storage_{};
   SemaphoreHandle_t lock_{nullptr};
@@ -264,6 +287,15 @@ class OpenQuattCloud : public Component,
   uint32_t incident_sent_through_{0};
   uint32_t worker_stack_min_{0};
   uint32_t worker_largest_low_{0};
+  // Learning uploads (main loop).
+  policy::LearningSnapshot learning_snapshot_{};
+  policy::LearningSchedule learning_{};
+  uint32_t learning_polled_ms_{0};
+  bool learning_polled_{false};
+  bool learning_pending_enabled_{false};
+  uint32_t learning_pending_fingerprint_{0};
+  uint8_t learning_failures_{0};
+  bool watched_{false};  // The last check-in reply asked to come back within 5 s: someone looks.
 };
 
 // Registers the /openquatt/cloud/* routes (OpenQuattCloudHttp.cpp).
