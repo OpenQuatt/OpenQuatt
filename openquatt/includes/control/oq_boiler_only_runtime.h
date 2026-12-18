@@ -11,7 +11,8 @@
 
 namespace oq_boiler_only_runtime {
 
-inline bool economic_request = false;
+enum class EconomicRequest { NONE, HOLD, HEAT };
+inline EconomicRequest economic_request = EconomicRequest::NONE;
 
 inline bool economic_selected() {
   return id(oq_heating_source_choice).has_state() && id(oq_heating_source_choice).current_option() == "Lowest cost";
@@ -23,20 +24,29 @@ inline bool requested() {
   return id(oq_enabled).state && id(oq_aux_heat_source_present).has_state() && id(oq_aux_heat_source_present).state &&
          id(oq_heating_source_choice).has_state() &&
          (id(oq_heating_source_choice).current_option() == "Auxiliary only" ||
-          (economic_selected() && economic_request));
+          (economic_selected() && economic_request != EconomicRequest::NONE));
+}
+
+inline bool output_requested() {
+  return requested() && (!economic_selected() || economic_request == EconomicRequest::HEAT);
+}
+
+inline bool boiler_fault_free(bool opentherm_selected) {
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+  if (opentherm_selected) return id(otb_fault_indication).has_state() && !id(otb_fault_indication).state;
+#endif
+  return !opentherm_selected;
 }
 
 inline bool boiler_status_allows_takeover(bool opentherm_selected, uint32_t now_ms, uint32_t field_timeout_ms) {
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
-  if (opentherm_selected) {
-    return oq_otb::telemetry_state.field_is_fresh(oq_otb::FIELD_STATUS, now_ms, field_timeout_ms) &&
-           id(otb_fault_indication).has_state() && !id(otb_fault_indication).state;
-  }
+  if (opentherm_selected && !oq_otb::telemetry_state.field_is_fresh(oq_otb::FIELD_STATUS, now_ms, field_timeout_ms))
+    return false;
 #else
   (void)now_ms;
   (void)field_timeout_ms;
 #endif
-  return !opentherm_selected;
+  return boiler_fault_free(opentherm_selected);
 }
 
 inline bool domestic_hot_water_active(bool opentherm_selected) {
