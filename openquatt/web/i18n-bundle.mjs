@@ -33,17 +33,33 @@ function walk(node, visitor) {
 
 const nlEntries = flattenCatalogue(nl);
 const enEntries = flattenCatalogue(en);
-const translationKeys = [...nlEntries.keys()].sort();
-const enKeys = [...enEntries.keys()].sort();
+// Appending the contract catalogue retains the production IDs of existing messages.
+const isContractKey = key => /^contractPlan\.|^tariffCorrection\./.test(key);
+const catalogueOrder = (a, b) => Number(isContractKey(a)) - Number(isContractKey(b)) || (a < b ? -1 : a > b ? 1 : 0);
+const translationKeys = [...nlEntries.keys()].sort(catalogueOrder);
+const enKeys = [...enEntries.keys()].sort(catalogueOrder);
 if (translationKeys.length !== enKeys.length
     || translationKeys.some((key, index) => key !== enKeys[index])) {
   throw new Error("Compact i18n bundle requires identical Dutch and English catalogue keys");
 }
 
 const translationIds = new Map(translationKeys.map((key, index) => [key, index]));
+function compactCatalogue(entries, shared = new Map(), index = new Map()) {
+  return translationKeys.map((key, id) => {
+    const label = entries.get(key);
+    const sharedId = shared.get(label);
+    const sameLocaleId = index.get(label);
+    const alias = sharedId !== undefined ? -1 - sharedId : sameLocaleId;
+    if (alias !== undefined && String(alias).length < JSON.stringify(label).length) return alias;
+    if (sameLocaleId === undefined) index.set(label, id);
+    return label;
+  });
+}
+
+const dutchStrings = new Map();
 const compactCatalogues = {
-  nl: translationKeys.map((key) => nlEntries.get(key)),
-  en: translationKeys.map((key) => enEntries.get(key)),
+  nl: compactCatalogue(nlEntries, undefined, dutchStrings),
+  en: compactCatalogue(enEntries, dutchStrings),
 };
 // Alle statische sleutels worden in bronmodules naar een numeriek ID herschreven.
 // Alleen families die bewust vanuit firmwarecodes worden samengesteld hebben

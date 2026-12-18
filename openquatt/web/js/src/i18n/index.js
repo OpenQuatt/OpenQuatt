@@ -158,7 +158,8 @@ export function resetLocaleForTests() {
 function lookupKey(catalogue, key) {
   if (Array.isArray(catalogue)) {
     const index = Number.isInteger(key) ? key : COMPACT_KEY_INDEX?.[String(key || "")];
-    const value = Number.isInteger(index) ? catalogue[index] : undefined;
+    const cell = Number.isInteger(index) ? catalogue[index] : undefined;
+    const value = typeof cell !== "number" ? cell : cell < 0 ? CATALOGUES.nl[-1 - cell] : catalogue[cell];
     return typeof value === "string" ? value : undefined;
   }
   const parts = String(key || "").split(".");

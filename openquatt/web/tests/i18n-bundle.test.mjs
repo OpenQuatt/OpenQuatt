@@ -29,6 +29,19 @@ async function buildCompactFixture() {
     import { renderOduDefrostModal } from "./features/odu-defrost.js";
     import { state } from "./core/state.js";
     import { renderMeasurementArchive } from "./settings/measurement-archive.js";
+    import { handleContractPlannerAction, renderContractPlanner, renderContractPlannerButton, renderTariffWorkspace } from "./settings/tariff-contract-planner.js";
+    import { updateTariffWorkspace } from "./core/tariff-contracts.js";
+    export function readRateNotice(locale, notice) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      const plan = { timelines: { electricity: [], gas: [] }, using: {}, live: { electricity: {}, gas: {} } };
+      updateTariffWorkspace(plan, notice);
+      return renderTariffWorkspace(plan, { electricity: "", gas: "" }, "");
+    }
+    export function readPlanner(locale) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      handleContractPlannerAction("open-tariff-contracts", { dataset: { carrier: "electricity" } });
+      return renderContractPlannerButton("electricity") + renderContractPlanner();
+    }
     import { renderLearningExplanation } from "./views/learning-explanation.js";
     export function readMeasurementArchive(locale, code) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
@@ -55,6 +68,10 @@ async function buildCompactFixture() {
         automatic: optionLabel("Auto"),
         category: t(\`incidents.category.\${category}\`),
       };
+    }
+    export function readEveryTranslation(locale) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      return ${JSON.stringify([...flattenCatalogue(nl).keys()].sort())}.map(key => t(key));
     }
     export function readDynamicTranslations(locale, keys) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
@@ -102,6 +119,32 @@ test("compact i18n build keeps both locales and dynamic incident keys", async ()
     module.readDynamicTranslations("en", dynamicKeys),
     dynamicKeys.map((key) => enEntries.get(key)),
   );
+});
+
+test("numeric aliases preserve every localized string and all key IDs", async () => {
+  const { module } = await buildCompactFixture();
+  const keys = [...flattenCatalogue(nl).keys()].sort();
+  for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+    const expected = flattenCatalogue(catalogue);
+    const compiled = module.readEveryTranslation(locale);
+    assert.equal(compiled.length, keys.length);
+    for (const [i, key] of keys.entries()) assert.equal(compiled[i], expected.get(key), `${locale}: ${key}`);
+  }
+});
+
+test("the compact production bundle translates the tariff contract planner in both locales", async () => {
+  for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+    const { module } = await buildCompactFixture();
+    const html = module.readPlanner(locale);
+    assert.doesNotMatch(html, /contractPlan\./);
+    assert.ok(html.includes(catalogue.contractPlan.open));
+    assert.ok(html.includes(catalogue.contractPlan.intro));
+    for (const notice of ["activated", "removed", "saved", "stopped", "unchanged"]) {
+      const workspace = module.readRateNotice(locale, notice);
+      assert.doesNotMatch(workspace, /contractPlan\./);
+      assert.ok(workspace.includes(catalogue.contractPlan[notice]));
+    }
+  }
 });
 
 test("the compact production bundle resolves both learning guide translations", async () => {

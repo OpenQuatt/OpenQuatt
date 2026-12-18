@@ -966,6 +966,7 @@ openquatt_energy_history:
   enabled_switch: oq_lifetime_energy_history_switch
   hourly_retention_select: oq_lifetime_energy_hour_retention
   clock: oq_time
+  contract_timezone: ${oq_timezone}
   daily_counters:
     electrical_input: oq_electrical_energy_daily
     heating_input: oq_heating_electrical_energy_daily

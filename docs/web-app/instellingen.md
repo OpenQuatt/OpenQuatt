@@ -97,7 +97,13 @@ Alleen op de Heatpump Controller Q-edition. Bij `Hulprelais (R2)` kies je wat R2
 
 ### Tarieven en kosten
 
-Vul op ondersteunde controllers je vaste prijs voor stroom (€/kWh) en gas (€/m³) in. Schakel in welke tarieven OpenQuatt mag gebruiken. Kies voor aanvullende warmte gas of elektrisch, passend bij je installatie. De instellingen veranderen de aansturing niet: OpenQuatt gebruikt ze alleen om nieuwe kosten te registreren. Bekijk de bedragen onder [Verbruik en energie](energie.md).
+Kies voor stroom (€/kWh) en gas (€/m³) afzonderlijk welke tariefbron de controller gebruikt. De actuele prijzen tellen mee voor nieuwe kosten en, als je **Laagste kosten** hebt gekozen, voor de keuze van de warmtebron.
+
+Met **Tarief toevoegen** leg je een periode vast voor stroom, gas of beide. De einddatum telt mee. Laat je **Tot en met** leeg, dan loopt de periode door tot de volgende periode voor diezelfde energiedrager. Begint het volgende stroomcontract op 1 januari 2027, dan eindigt de vorige stroomperiode op 31 december 2026. Gas loopt onafhankelijk door.
+
+**Gepland** betekent dat de begindatum nog moet komen. In de Q Duo-testfirmware kan een geplande periode voor stroom of gas om 00.00 uur lokale tijd ingaan. Dat geldt ook voor dynamische tarieven en normaal/dal voor stroom. De gewone firmware gebruikt de bestaande instellingen voor de actuele prijs.
+
+Met een tarief voor een afgesloten periode kun je [ontbrekende kosten aanvullen of eerder geboekte kosten herberekenen](energie.md#een-tarief-toepassen-op-eerder-verbruik).
 
 ### Verwarmen
 

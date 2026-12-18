@@ -173,13 +173,13 @@ export async function minifyJavaScriptBundle(source, label = "JavaScript bundle"
     module: true,
     // Retaining repeated token patterns produces a smaller embedded gzip asset.
     compress: {
-      passes: 1,
+      passes: 2,
       booleans: false,
       evaluate: false,
       sequences: false,
     },
     mangle: true,
-    format: { ascii_only: true, comments: false },
+    format: { comments: false },
   });
   if (!minified.code) {
     throw new Error(`Terser produced no output for ${label}`);

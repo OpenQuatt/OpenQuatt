@@ -3224,10 +3224,9 @@
     return `${String(day).padStart(2, "0")}-${String(month).padStart(2, "0")}-${year}`;
   }
 
-  function buildEnergyHistoryRecords() {
+  function buildEnergyHistoryRecords(today = new Date()) {
     const records = [];
     const recordCount = 900;
-    const today = new Date();
     today.setHours(12, 0, 0, 0);
     const start = new Date(today.getTime());
     start.setDate(start.getDate() - recordCount);
@@ -3264,9 +3263,8 @@
     return records;
   }
 
-  function buildEnergyHistoryHourRecords(days = 7) {
+  function buildEnergyHistoryHourRecords(days = 7, now = new Date()) {
     const records = [];
-    const now = new Date();
     now.setMinutes(30, 0, 0);
     let sequence = 0;
     for (let dayOffset = days - 1; dayOffset >= 0; dayOffset -= 1) {
@@ -3375,10 +3373,30 @@
     updateEnergyHistoryStats();
   }
 
+  function demoHistoryDay(record, values) {
+    const { electricity, gas } = values;
+    if (!electricity && !gas) return record;
+    const powerWh = electricity?.volume ?? record.electricalInputWh;
+    const gasWh = gas?.volume == null ? record.boilerHeatOutputWh : gas.volume * 9;
+    const flags = (electricity?.amount != null ? 1 : 0) | (gas?.amount != null ? 2 : 0)
+      | (electricity && electricity.missing === null ? 4 : 0) | (gas && gas.missing === null ? 8 : 0)
+      | (gas?.volume != null ? 32 : 0) | (electricity?.estimate || gas?.estimate ? 64 : 0);
+    return { ...record, flags: 2, electricalInputWh: powerWh, heatingInputWh: powerWh, coolingInputWh: 0,
+      boilerHeatOutputWh: gasWh, systemHeatOutputWh: record.heatpumpHeatOutputWh + gasWh,
+      costs: ["@cost", record.sequence, record.dateKey, (electricity?.amount ?? 0) * 1e6,
+        (gas?.amount ?? 0) * 1e6, (electricity?.missing ?? 0) * 1000, (gas?.missing ?? 0) * 1000, 0,
+        gas?.volume != null ? gas.volume * 1000 : 0xffffffff, flags].join("|") };
+  }
+
   function buildEnergyHistoryTextPayload(url = null) {
-    const records = state.energyHistoryRecords || [];
-    const hourRecords = state.energyHistoryHourRecords || [];
+    const demonstration = window.__OQ_TARIFF_DEMO_HISTORY__;
+    const clock = demonstration ? new Date(demonstration.now) : new Date();
+    const records = demonstration?.days?.() ?? (demonstration ? buildEnergyHistoryRecords(new Date(clock)).map(record =>
+      demoHistoryDay(record, demonstration.day(record.dateKey))) : state.energyHistoryRecords || []);
+    const hourRecords = demonstration?.hours ?? (demonstration
+      ? buildEnergyHistoryHourRecords(7, new Date(clock)) : state.energyHistoryHourRecords || []);
     const current = getCurrentEnergyHistoryValues();
+    if (demonstration) current.dateKey = dateKeyFromDate(clock);
     const fromDate = Number(url?.searchParams?.get("from")) || 0;
     const toDate = Number(url?.searchParams?.get("to")) || 0;
     const includeHours = url?.searchParams?.get("hours") !== "0";
@@ -3397,9 +3415,9 @@
     const lines = [
       "@schema|3",
       `@enabled|${isSwitchEnabled("Lifetime energiehistorie opslaan") ? 1 : 0}`,
-      `@now|${Date.now()}`,
+      `@now|${clock.getTime()}`,
       `@records|${records.length}`,
-      `@hours|${hourRecords.length}|7`,
+      `@hours|${hourRecords.length}|${demonstration?.hours ? hourDates.length : 7}`,
       `@range|${fromDate}|${toDate}|${includeHours ? 1 : 0}`,
       `@bounds|${records.length}|${oldest}|${newest}|${hourDates.length}|${hourDates[0] || 0}|${hourDates[hourDates.length - 1] || 0}`,
       `@hour_retention|${retentionDays}|${retentionDays}|1|${hourDates.length}|${hourDates.length}|${retentionDays}|${hourLastWriteTimestampS}`,
@@ -3415,7 +3433,8 @@
         record.boilerHeatOutputWh,
         record.systemHeatOutputWh,
       ].join("|")),
-      [
+      ...filteredRecords.flatMap(record => record.costs || []),
+      ...(!demonstration?.days ? [[
         "@current",
         current.dateKey,
         current.electricalInputWh,
@@ -3425,7 +3444,7 @@
         current.heatpumpCoolingOutputWh,
         current.boilerHeatOutputWh,
         current.systemHeatOutputWh,
-      ].join("|"),
+      ].join("|")] : []),
       ...filteredHours.map((record) => [
         "@hour",
         record.sequence,
@@ -3438,6 +3457,7 @@
         record.heatpumpCoolingOutputWh,
         record.boilerHeatOutputWh,
         record.systemHeatOutputWh,
+        ...(demonstration?.hours ? [0, ...(record.hourCost ?? [])] : []),
       ].join("|")),
     ];
     return `${lines.join("\n")}\n`;

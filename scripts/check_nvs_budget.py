@@ -32,6 +32,9 @@ CUSTOM_PREFERENCE_LAYOUTS = (
     ("openquatt_usage_telemetry", 28, 1),
     ("openquatt_performance_telemetry", 8, 1),
     ("openquatt_network", 8, 1),
+    ("openquatt_energy_history", 160, 2),  # Bewaarde proefcontracten per drager.
+    ("openquatt_energy_history", 468, 1),  # Both contract timelines and activation boundaries.
+    ("openquatt_energy_history", 536, 1),  # Reversible history correction rules.
     ("openquatt_incident_manager", 8, 3),
     ("openquatt_debug_recorder", 2, 1),
     ("openquatt_odu_settings", 16, 1),
@@ -136,7 +139,7 @@ def estimate_custom_preferences(config: Any) -> dict[str, int]:
     for component, payload_bytes, blobs_per_instance in CUSTOM_PREFERENCE_LAYOUTS:
         count = component_instances(config, component)
         if count:
-            entries[component] = count * blobs_per_instance * blob_entries(payload_bytes)
+            entries[component] = entries.get(component, 0) + count * blobs_per_instance * blob_entries(payload_bytes)
     if component_instances(config, "openquatt_incident_manager"):
         # Restart handoff lives in its own namespace, separate from the three
         # incident reset records in the ESPHome namespace.

@@ -59,6 +59,10 @@ time:
   - platform: sntp
     id: oq_time
     timezone: ${oq_timezone}
+    on_time_sync:
+      then:
+        - lambda: |-
+            id(oq_energy_history_endpoint).synchronize_contract_clock();
 
 # ----------------------------
 # INTERNAL STATE

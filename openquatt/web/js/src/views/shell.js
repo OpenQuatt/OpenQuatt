@@ -4,6 +4,7 @@ import { APP_VIEWS, renderOqIcon } from "../core/config.js";
 import { LOGO_MARKUP } from "../core/embedded-assets.js";
 import { getSettingsRenderSignature } from "../core/render-signatures.js";
 import { escapeHtml } from "../core/html.js";
+import { renderTariffCorrections } from "../features/tariff-corrections.js";
 import { renderModalShell, syncModalFocus } from "../core/modal-shell.js";
 import { renderPendingConfirmation, syncPendingConfirmationFocus } from "../core/confirmation.js";
 import { captureModalContinuity, restoreModalContinuity } from "../core/modal-continuity.js";
@@ -19,7 +20,7 @@ import { getMqttSensorsModalRenderSignature } from "../features/mqtt-actions.js"
 import { updateMqttState } from "../core/feature-state.js";
 import { captureQuickStartScrollState, queueQuickStartScrollRestore, renderQuickStartModal } from "../features/quickstart.js";
 import { captureCm100CommissioningScrollState, captureHistoryStorageModalScrollState, captureServiceTaskModalScrollState, captureSettingsBackupRestoreModalScrollState, captureWebServerLogScrollState, queueCm100CommissioningScrollRestore, queueHistoryStorageModalScrollRestore, queueServiceTaskModalScrollRestore, queueSettingsBackupRestoreModalScrollRestore, queueWebServerLogScrollRestore, syncWebServerLogStream } from "../features/webserver-logs.js";
-import { patchTariffSettings, renderSettingsGroupContent, renderSettingsGroupNav } from "../settings/core.js";
+import { patchTariffSettings, renderContractPlanner, renderSettingsGroupContent, renderSettingsGroupNav } from "../settings/core.js";
 import { renderSettingsFeedback, syncSettingsFeedback } from "../features/settings-feedback.js";
 import { renderEnergyView, renderResultsView } from "./energy.js";
 import { renderLearningView } from "./learning.js";
@@ -332,6 +333,8 @@ export function renderSettingsView() {
       ${renderQuickStartModal()}
       ${renderUpdateModal()}
       ${renderSystemModal()}
+      ${renderContractPlanner()}
+      ${renderTariffCorrections()}
       ${renderDeviceReconnectModal()}
       ${confirmationMarkup}
     `;

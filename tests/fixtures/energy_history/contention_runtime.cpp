@@ -1,13 +1,18 @@
 #include <ctime>
 #include <sys/time.h>
+#include "ContractTariffRecord.h"
+#include "EnergyZeroContractFee.h"
 #include "FixedElectricityTariff.h"
+#include "EnergyHistoryCorrectionStore.h"
 #include "EconomicHeat.h"
 
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <algorithm>
 #include <cassert>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
@@ -24,7 +29,20 @@ namespace esphome::openquatt_energy_history::costs::energyzero {
 enum class Carrier { ELECTRICITY, GAS };
 }
 
+namespace esphome::web_server_base {
+struct Base {
+  bool recovery{};
+  uint32_t epoch{};
+  bool is_recovery_active() const { return recovery; }
+  uint32_t recovery_epoch() const { return epoch; }
+};
+Base server;
+Base* global_web_server_base = &server;
+}  // namespace esphome::web_server_base
+namespace web_server_base = esphome::web_server_base;
+
 namespace costs = esphome::openquatt_energy_history::costs;
+namespace correction = esphome::openquatt_energy_history::correction;
 
 struct OpenQuattFlashLayout {
   static constexpr uint32_t ENERGY_COSTS_OFFSET = 256U;
@@ -34,6 +52,8 @@ struct OpenQuattFlashLayout {
 
 uint32_t monotonic_ms = 1000U;
 uint32_t millis() { return monotonic_ms; }
+uint32_t flash_us{};
+uint32_t micros() { return flash_us; }
 
 struct Mutex {
   bool held_by_http{false};
@@ -86,6 +106,7 @@ void xSemaphoreGive(SemaphoreHandle_t mutex) {
 
 using esp_err_t = int;
 constexpr esp_err_t ESP_OK = 0;
+constexpr esp_err_t ESP_FAIL = -1;
 using nvs_handle_t = int;
 constexpr int NVS_READWRITE = 1;
 constexpr int NVS_READONLY = 0;
@@ -125,7 +146,26 @@ int nvs_set_u8(nvs_handle_t, const char*, uint8_t value) {
 }
 std::vector<uint8_t> cost_checkpoint_blob;
 bool fail_cost_checkpoint = false;
+std::array<std::vector<uint8_t>, 4> contract_blobs;
+std::vector<uint8_t> pending_contract_blob;
+size_t pending_contract_index;
+bool fail_contract_commit, fail_contract_read;
+unsigned contract_commits;
+size_t contract_key(const char* key) {
+  if (std::strcmp(key, "contracts_v1") == 0) return 0;
+  if (std::strcmp(key, "corrections_v1") == 0) return 1;
+  if (std::strcmp(key, "rate_el_v1") == 0) return 2;
+  if (std::strcmp(key, "rate_gas_v1") == 0) return 3;
+  return contract_blobs.size();
+}
+
 int nvs_set_blob(nvs_handle_t, const char* key, const void* src, size_t size) {
+  if (const auto i = contract_key(key); i < contract_blobs.size()) {
+    const auto* bytes = static_cast<const uint8_t*>(src);
+    pending_contract_blob.assign(bytes, bytes + size);
+    pending_contract_index = i;
+    return ESP_OK;
+  }
   assert(std::strcmp(key, "costs_v1") == 0);
   if (fail_cost_checkpoint) return 1;
   const auto* bytes = static_cast<const uint8_t*>(src);
@@ -133,13 +173,28 @@ int nvs_set_blob(nvs_handle_t, const char* key, const void* src, size_t size) {
   return ESP_OK;
 }
 int nvs_get_blob(nvs_handle_t, const char* key, void* dst, size_t* size) {
+  if (const auto i = contract_key(key); i < contract_blobs.size()) {
+    if (i == 0 && fail_contract_read) return 1;
+    if (contract_blobs[i].empty()) return ESP_ERR_NVS_NOT_FOUND;
+    if (*size < contract_blobs[i].size()) return 1;
+    *size = contract_blobs[i].size();
+    std::memcpy(dst, contract_blobs[i].data(), *size);
+    return ESP_OK;
+  }
   assert(std::strcmp(key, "costs_v1") == 0);
   if (cost_checkpoint_blob.empty() || *size != cost_checkpoint_blob.size()) return ESP_ERR_NVS_NOT_FOUND;
   std::memcpy(dst, cost_checkpoint_blob.data(), *size);
   return ESP_OK;
 }
-int nvs_commit(nvs_handle_t) { return ESP_OK; }
-void nvs_close(nvs_handle_t) {}
+int nvs_commit(nvs_handle_t) {
+  if (!pending_contract_blob.empty()) {
+    if (fail_contract_commit) return 1;
+    contract_blobs[pending_contract_index] = std::move(pending_contract_blob);
+    ++contract_commits;
+  }
+  return ESP_OK;
+}
+void nvs_close(nvs_handle_t) { pending_contract_blob.clear(); }
 
 struct esp_partition_t {
   mutable std::vector<uint8_t> bytes;
@@ -148,10 +203,12 @@ struct esp_partition_t {
   std::function<void(size_t)> after_erase;
   bool fail_writes{false}, fail_reads{false}, pretend_write_succeeded{false};
   mutable size_t fail_next_read_at{SIZE_MAX};
+  mutable size_t reads{};
   mutable size_t fail_next_write_at{SIZE_MAX};
   size_t size{256};
   size_t torn_write_bytes{0};
   bool fail_cost_writes{false};
+  uint32_t read_us{};
 };
 
 esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const void* src, size_t length) {
@@ -175,6 +232,8 @@ esp_err_t esp_partition_write(const esp_partition_t* p, size_t offset, const voi
 
 esp_err_t esp_partition_read(const esp_partition_t* p, size_t offset, void* dst, size_t length) {
   assert(p->mutex->acquired && offset + length <= p->bytes.size());
+  ++p->reads;
+  flash_us += p->read_us;
   if (p->fail_reads || offset == p->fail_next_read_at) {
     p->fail_next_read_at = SIZE_MAX;
     return 1;
@@ -207,6 +266,19 @@ struct Clock {
     int minute{}, second{};
     uint32_t timestamp{1794614400U};
     bool is_valid() const { return year >= 2019; }
+    void recalc_timestamp_local() {
+      struct tm civil{};
+      civil.tm_year = year - 1900;
+      civil.tm_mon = month - 1;
+      civil.tm_mday = day_of_month;
+      civil.tm_isdst = -1;
+      timestamp = static_cast<uint32_t>(mktime(&civil));
+    }
+    void increment_day() {
+      ++day_of_month;
+      recalc_timestamp_local();
+      *this = from_epoch_local(timestamp);
+    }
     static Time from_epoch_local(time_t seconds) {
       struct tm local{};
       localtime_r(&seconds, &local);
@@ -221,6 +293,8 @@ struct Clock {
 
 using ESPTime = Clock::Time;
 
+// COMPONENT_TARIFF_DATES
+
 struct Counter {
   float state{0.0f};
   bool has_state() const { return true; }
@@ -232,7 +306,7 @@ struct Counter {
   std::function<void(float)> on_state;
 };
 
-class OpenQuattEnergyHistory {
+class esphome::openquatt_energy_history::OpenQuattEnergyHistory {
  public:
   static constexpr uint32_t UNKNOWN_WH = UINT32_MAX;
   static constexpr size_t DAILY_COUNTER_COUNT = 7;
@@ -262,6 +336,8 @@ class OpenQuattEnergyHistory {
   struct Forecast {
     costs::TariffPeriod period{}, gas_period{};
     bool dynamic_enabled_without_forecast{};
+    bool carry_market_rate{};
+    uint64_t published_ms{};
     bool electricity_enabled{true}, gas_enabled{true};
     int32_t electricity_fee{costs::NO_PRICE}, gas_fee{costs::NO_PRICE};
     bool active() const {
@@ -271,6 +347,16 @@ class OpenQuattEnergyHistory {
     bool config_changed(bool electricity, bool gas, int32_t new_electricity_fee, int32_t new_gas_fee) const {
       return electricity != electricity_enabled || gas != gas_enabled || new_electricity_fee != electricity_fee ||
              new_gas_fee != gas_fee;
+    }
+    void configure_carrier(size_t id, bool enabled, int32_t fee, bool planned_switch = false) {
+      auto& active = id ? gas_enabled : electricity_enabled;
+      auto& price = id ? gas_fee : electricity_fee;
+      auto& quote = id ? gas_period : period;
+      if ((active != enabled || price != fee) &&
+          (!planned_switch || !enabled || !costs::energyzero::reprice_contract_fee(&quote, 1, price, fee)))
+        quote = {};
+      active = enabled;
+      price = fee;
     }
     void configure(bool electricity, bool gas, int32_t new_electricity_fee, int32_t new_gas_fee) {
       electricity_enabled = electricity;
@@ -282,7 +368,8 @@ class OpenQuattEnergyHistory {
                                           costs::TariffSchedule& out) const {
       if (carrier == costs::energyzero::Carrier::ELECTRICITY ? !electricity_enabled : !gas_enabled) return nullptr;
       const auto* selected = carrier == costs::energyzero::Carrier::GAS && gas_period.ends_at ? &gas_period : &period;
-      out = selected->ends_at == 0 ? costs::TariffSchedule{} : costs::TariffSchedule{selected, 1};
+      out = selected->ends_at == 0 ? costs::TariffSchedule{}
+                                   : costs::TariffSchedule{selected, 1, published_ms, {nullptr, 0, carry_market_rate}};
       return &out;
     }
   };
@@ -309,6 +396,13 @@ class OpenQuattEnergyHistory {
     return 0;
   }
   struct State {
+    correction::Corrections corrections;
+    CorrectionJob correction_job;
+    DisplayJob display_job;
+    std::array<ContractState, 2> contracts;
+    costs::ContractTariffClock contract_clock;
+    costs::ContractTariffCatalog contract_catalog;
+    uint64_t last_contract_tick{};
     Forecast dynamic_tariffs;
     CostCheckpoint cost_checkpoint{};
     uint32_t day_close_failed_ms{}, day_close_retry_date{}, cost_checkpoint_ms{};
@@ -340,6 +434,7 @@ class OpenQuattEnergyHistory {
   Clock clock;
   SemaphoreHandle_t hour_state_mutex_{&mutex};
   Clock* clock_{&clock};
+  const char* contract_timezone_{};
   std::array<Counter, DAILY_COUNTER_COUNT> sensor_states{};
   std::array<Counter*, DAILY_COUNTER_COUNT> daily_counters_{};
   std::bitset<DAILY_COUNTER_COUNT> daily_counters_ready_{};
@@ -365,9 +460,11 @@ class OpenQuattEnergyHistory {
   bool fail_hour_writes{false};
   uint32_t last_hour_sample_date_key_{0};
   EnergyHistoryValues last_hour_sample_values_{};
-  HourFlashSlot hour_flash_slot_buffer_{};
+  mutable HourFlashSlot hour_flash_slot_buffer_{};
   uint32_t next_hour_sequence_{0};
   uint32_t archive_clear_generation_{0};
+  uint32_t daily_archive_revision_{0};
+  uint32_t day_scan_end_{0};
   std::string csrf_token_{"test-secret"};
   uint32_t next_sequence_{0};
   bool day_archive_index_complete_{false}, hour_archive_index_complete_{false};
@@ -382,12 +479,30 @@ class OpenQuattEnergyHistory {
   esp_partition_t flash{std::vector<uint8_t>(flash_total_bytes_, 0xFFU), &mutex, {}, {}};
   const esp_partition_t* flash_partition_{&flash};
   std::function<void()> while_import_writes;
+  std::atomic<uint32_t> display_queued_{0};
+  std::atomic<uint32_t> correction_queued_{0};
+  std::atomic<uint32_t> contract_edit_status_{0};
+  std::atomic<uint32_t> contract_calendar_epoch_{0};
+  std::atomic<bool> contract_storage_unconfirmed_{false};
+  std::atomic<bool> follow_pending_{false};
+  uint32_t last_contract_retry_ms_{};
+  bool permit_manual{};
+  bool manual_contracts_enabled_() const { return permit_manual; }
+  bool permit_live_in_fixture{};
+  bool live_contracts_enabled_() const { return permit_live_in_fixture; }
+  std::function<void()> pending_contract_callback;
+  void defer(std::function<void()> callback) {
+    assert(!pending_contract_callback);
+    pending_contract_callback = std::move(callback);
+  }
+  void finish_contract_request() { std::exchange(pending_contract_callback, {})(); }
 
   OpenQuattEnergyHistory() {
     for (size_t index = 0; index < daily_counters_.size(); ++index) {
       daily_counters_[index] = &sensor_states[index];
     }
     setup_daily_counters_();
+    load_corrections_();
     flash.after_write = [this](const void* data) {
       EnergyHistoryRecord record{};
       std::memcpy(&record, data, sizeof(record));
@@ -489,6 +604,8 @@ class OpenQuattEnergyHistory {
   }
 };
 
+using esphome::openquatt_energy_history::OpenQuattEnergyHistory;
+
 // COMPONENT_DEFINITIONS
 
 bool consume_test_shutdown_marker() {
@@ -498,6 +615,141 @@ bool consume_test_shutdown_marker() {
 
 int main() {
   constexpr uint32_t day = 20261114U;
+  {
+    using correction::ArchiveReader;
+    using correction::Carrier;
+    using correction::ReadStatus;
+    OpenQuattEnergyHistory history;
+    history.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    history.flash.bytes.resize(history.flash.size, 0xff);
+    const auto write = [&](uint32_t date, uint32_t wh, const costs::DayCosts* cost = nullptr) {
+      const HourStateLock lock(&history.mutex, 0);
+      assert(lock);
+      const OpenQuattEnergyHistory::EnergyHistoryValues v{wh, 0, 0, 0, 0, 0, 0};
+      assert(history.write_record_(date, v, false, false, false, false, cost));
+    };
+    costs::DayCosts recorded{};
+    recorded.flags = costs::ELECTRICITY_SEEN | costs::GAS_SEEN | costs::GAS_ESTIMATE;
+    recorded.gas = 1000000;
+    recorded.gas_pico = 1100000000000;
+    write(day - 1, 2000, &recorded);
+    write(day - 3, 0, &recorded);  // nonchronological, measured zero has distinct coverage
+    write(day - 1, 3500);          // newer record without companion
+    history.flash.bytes[2 * history.FLASH_SLOT_SIZE + offsetof(OpenQuattEnergyHistory::EnergyHistoryRecord, crc32)] ^=
+        1U;
+    {
+      const HourStateLock lock(&history.mutex, 0);
+      assert(history.scan_archive_());
+      assert(history.next_sequence_ == 2U);  // boot scan drops the identifiable corrupt tail
+    }
+    const auto unchanged = history.flash.bytes;
+    const correction::Rule electric{day - 3, day, 250000};
+    uint32_t scratch[3]{};
+    ArchiveReader reader(electric, day, scratch, 3);
+    std::optional<ArchiveReader::Result> result;
+    history.mutex.held_by_http = true;
+    const auto reads_before = history.flash.reads;
+    assert(history.advance_correction_preview(reader, &result) == ReadStatus::BUSY);
+    assert(history.flash.reads == reads_before);
+    history.mutex.held_by_http = false;
+    const auto finish = [&](ArchiveReader& task) {
+      ReadStatus status;
+      for (unsigned step = 0; step < 20; ++step) {
+        const auto start = history.flash.reads;
+        status = history.advance_correction_preview(task, &result);
+        assert(!history.mutex.acquired && history.flash.reads - start <= 8);
+        if (status != ReadStatus::WORKING) return status;
+      }
+      assert(false);
+      return status;
+    };
+    assert(finish(reader) == ReadStatus::READY && result);
+    assert(result->absent_days == 1 && result->unreadable_days == 1);
+    assert(result->projection.corrected.days == 1 && result->projection.corrected.pico == 0);
+    assert(result->evidence.priceable && result->evidence.rule == electric);
+    const auto old_evidence = result->evidence;
+    assert(!result->projection.difference() && history.flash.bytes == unchanged);
+    assert(history.flash.reads - reads_before == 6);  // drie posities inclusief CRC-fout, twee dagen, één kostenrecord
+    const correction::Rule gas{day - 3, day, 1200000, Carrier::GAS};
+    uint32_t gas_scratch[3]{};
+    ArchiveReader gas_reader(gas, day, gas_scratch, 3);
+    assert(finish(gas_reader) == ReadStatus::READY && result);
+    assert(result->projection.corrected.pico == 1200000000000);
+    assert(result->projection.original.pico == 1100000000000);
+    assert(history.flash.bytes == unchanged);
+
+    uint32_t other[3]{};
+    ArchiveReader unsafe(electric, day, other, 3);
+    history.flash.fail_next_read_at = 0;
+    assert(finish(unsafe) == ReadStatus::IO_ERROR && !result);
+    ArchiveReader companion_error(electric, day, other, 3);
+    history.flash.fail_next_read_at = OpenQuattFlashLayout::ENERGY_COSTS_OFFSET + history.FLASH_SLOT_SIZE;
+    assert(finish(companion_error) == ReadStatus::IO_ERROR && !result);
+    ArchiveReader too_small(electric, day, other, 2);
+    assert(finish(too_small) == ReadStatus::INVALID && !result);
+    ArchiveReader corrupt_identity(electric, day, other, 3);
+    history.flash.bytes[0] ^= 1U;
+    assert(finish(corrupt_identity) == ReadStatus::UNIDENTIFIABLE && !result);
+    history.flash.bytes[0] ^= 1U;
+
+    // Updating only the companion must invalidate even an already-completed
+    // preview, though it does not change the clear generation or next sequence.
+    const auto seq = history.next_sequence_;
+    {
+      const HourStateLock lock(&history.mutex, 0);
+      auto existing = history.flash_day(1);
+      assert(history.write_cost_record_(existing, recorded));
+    }
+    assert(history.next_sequence_ == seq);
+    assert(history.advance_correction_preview(reader, &result) == ReadStatus::STALE && !result);
+    ArchiveReader after_same_contents(electric, day, other, 3);
+    assert(finish(after_same_contents) == ReadStatus::READY && result);
+    assert(result->evidence.selection == old_evidence.selection);
+    assert(!(result->evidence == old_evidence));  // same records, new mutation revision
+    ArchiveReader before_clear(electric, day, other, 3);
+    assert(history.advance_correction_preview(before_clear) == ReadStatus::WORKING);
+    history.clear_history();
+    assert(history.advance_correction_preview(before_clear, &result) == ReadStatus::STALE && !result);
+    ArchiveReader empty(electric, day, other, 3);
+    assert(finish(empty) == ReadStatus::READY && result);
+    assert(result->absent_days == 3 && !result->projection.corrected.pico);
+    assert(!result->evidence.priceable && result->evidence.selection != old_evidence.selection);
+    // Rotate a full physical ring after a preview is ready; old dates cannot
+    // survive as ghost rows in the next projection.
+    write(day - 7, 1000);
+    write(day - 6, 1000);
+    write(day - 5, 1000);
+    write(day - 4, 1000);
+    ArchiveReader before_rotate(correction::Rule{day - 7, day, 250000}, day, nullptr, 0);
+    assert(finish(before_rotate) == ReadStatus::INVALID);
+    uint32_t week[7]{};
+    ArchiveReader old_ring(correction::Rule{day - 7, day, 250000}, day, week, 7);
+    assert(finish(old_ring) == ReadStatus::READY && result->projection.corrected.days == 4);
+    write(day - 2, 1000);
+    assert(history.advance_correction_preview(old_ring, &result) == ReadStatus::STALE && !result);
+    ArchiveReader rotated(correction::Rule{day - 7, day, 250000}, day, week, 7);
+    assert(finish(rotated) == ReadStatus::READY && result->projection.corrected.days == 3);
+    assert(result->absent_days == 4);
+  }
+  {
+    using correction::ArchiveReader;
+    using correction::ReadStatus;
+    OpenQuattEnergyHistory history;
+    history.flash_slot_count_ = 12;
+    history.flash_total_bytes_ = history.flash_slot_count_ * history.FLASH_SLOT_SIZE;
+    history.flash.size = history.flash_total_bytes_;
+    history.flash.bytes.resize(history.flash.size, 0xff);
+    uint32_t scratch[3]{};
+    ArchiveReader reader(correction::Rule{day - 3, day, 250000}, day, scratch, 3);
+    assert(history.advance_correction_preview(reader) == ReadStatus::WORKING);
+    assert(history.flash.reads == 8 && !history.mutex.acquired);
+    assert(history.advance_correction_preview(reader) == ReadStatus::WORKING);
+    assert(history.flash.reads == 12 && !history.mutex.acquired);
+    for (unsigned n = 0; n < 2; ++n) assert(history.advance_correction_preview(reader) == ReadStatus::WORKING);
+    std::optional<ArchiveReader::Result> result;
+    assert(history.advance_correction_preview(reader, &result) == ReadStatus::READY);
+    assert(result->absent_days == 3 && history.flash.reads == 12);
+  }
   {
     OpenQuattEnergyHistory history;
     history.capture(14, 17, 0.1f);
@@ -600,11 +852,14 @@ int main() {
     history.mutex.held_by_http = true;
     history.capture(14, 18, 0.065f);
     assert(!history.force_flush());
+    const auto pending_before_clear = history.pending_sample_count_;
+    assert(pending_before_clear > 0);
     history.clear_history();
-    assert(history.pending_sample_count_ == 0 && history.clears == 0);
+    assert(history.pending_sample_count_ == pending_before_clear && history.clears == 0);
     history.mutex.held_by_http = false;
     history.loop();
-    assert(history.clears == 1 && !history.has_current_day_ && history.day_writes.size() == 1);
+    assert(history.pending_sample_count_ == 0 && history.clears == 1 && !history.has_current_day_ &&
+           history.day_writes.size() == 1);
   }
 
   {
@@ -1029,7 +1284,11 @@ int main() {
     history.capture_hour_delta_(date, 4, {}, false, {2000000000LL, 0, costs::ELECTRICITY_SEEN});
     history.flash.fail_next_write_at = history.HOUR_FLASH_BASE_OFFSET;
     history.flash.torn_write_bytes = 810;
+    const auto revision_before_hour_write = history.daily_archive_revision_;
+    const auto sequence_before_hour_write = history.next_hour_flash_sequence_;
     assert(!history.write_hour_slot(date, true));
+    assert(history.next_hour_flash_sequence_ == sequence_before_hour_write);
+    assert(history.daily_archive_revision_ != revision_before_hour_write);
     assert(history.read_hour_day_record_(0, &record) && history.hour_day_record_valid_(record));
     assert(!record.costs.valid(record.crc32));
 
@@ -1131,6 +1390,1004 @@ int main() {
     assert(h.current_costs_.electricity_pico == 2000000000LL && h.current_costs_.unpriced_electricity == 10000);
     assert(h.hour(day, 0).booking.flags & costs::ELECTRICITY_GAP);
   }
+  // Proefbuild dd653141: twee stroomperioden, geen gas. Zelfs met de
+  // testschakelaar aan mag het inlezen geen liveprijs of write opleveren.
+  {
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    constexpr uint32_t now = 1794614400U;
+    PilotContractRecord old{1, 2, 0, 2, "UTC", {{now + 86400, 0, 170000}, {now + 172800, 0, -25000}}};
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&old);
+    contract_blobs[2].assign(bytes, bytes + sizeof(old));
+    const auto original = contract_blobs[2];
+    OpenQuattEnergyHistory h;
+    h.contract_timezone_ = "UTC";
+    h.permit_live_in_fixture = true;
+    h.load_contracts_();
+    const auto& record = h.state.contract_catalog.records[0];
+    assert(record.revision == 2 && record.count == 2 && record.entries[1].price == -25000);
+    assert(!h.state.contracts[0].live_count && !contract_commits && contract_blobs[0].empty());
+    h.wall_override_ms = uint64_t(now) * 1000;
+    h.synchronize_contract_clock();
+    const costs::FixedContract gas{now + 86400, 0, 1200000};
+    fail_contract_commit = true;
+    assert(h.set_fixed_contracts(Carrier::GAS, 2, &gas, 1) == Edit::STORAGE_UNAVAILABLE);
+    assert(!h.contract_storage_unconfirmed_.load() && contract_blobs[2] == original && contract_blobs[0].empty());
+    fail_contract_commit = false;
+    assert(h.set_fixed_contracts(Carrier::GAS, 2, &gas, 1) == Edit::SAVED);
+    assert(contract_blobs[2] == original && contract_commits == 1);
+    contract_blobs[3] = {0};
+    OpenQuattEnergyHistory loaded;
+    loaded.contract_timezone_ = "UTC";
+    loaded.load_contracts_();
+    assert(loaded.state.contract_catalog.revision() == 3 && loaded.state.contract_catalog.records[0].count == 2);
+    assert(!loaded.state.contracts[0].live_count && loaded.state.contracts[1].live_count == 1);
+    contract_blobs[0].clear();
+    OpenQuattEnergyHistory damaged;
+    damaged.contract_timezone_ = "UTC";
+    damaged.load_contracts_();
+    assert(damaged.contract_storage_unconfirmed_.load() && !damaged.state.contract_catalog.revision());
+    contract_blobs[3] = original;
+    contract_blobs[0] = {0};
+    OpenQuattEnergyHistory invalid;
+    invalid.contract_timezone_ = "UTC";
+    invalid.load_contracts_();
+    assert(invalid.contract_storage_unconfirmed_.load() && !invalid.state.contract_catalog.revision());
+    contract_blobs = {};
+    contract_commits = 0;
+  }
+  // Calendar edits use trusted time without touching the ongoing meter
+  // sample, and make the new revision visible only after a verified save.
+  {
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    OpenQuattEnergyHistory local;
+    local.contract_timezone_ = "UTC";
+    local.permit_live_in_fixture = true;
+    constexpr uint32_t now = 1794614400U;
+    const costs::FixedContract successor{now + 86'400, 0, 170'000};
+    local.wall_override_ms = uint64_t(now) * 1000;
+    assert(local.set_fixed_contracts(Carrier::ELECTRICITY, 0, &successor, 1) == Edit::CLOCK_UNAVAILABLE);
+    local.synchronize_contract_clock();
+    fail_contract_commit = true;
+    assert(local.set_fixed_contracts(Carrier::ELECTRICITY, 0, &successor, 1) == Edit::STORAGE_UNAVAILABLE);
+    assert(local.state.contract_catalog.records[0].revision == 0 && !local.contract_storage_unconfirmed_.load());
+    fail_contract_commit = false;
+    assert(local.set_fixed_contracts(Carrier::ELECTRICITY, 0, &successor, 1) == Edit::SAVED);
+    assert(local.state.contracts[0].periods[0].price == 170'000 && contract_commits == 1);
+    assert(local.set_fixed_contracts(Carrier::ELECTRICITY, 0, nullptr, 0) == Edit::STALE);
+    assert(local.set_fixed_contracts(Carrier::ELECTRICITY, 1, &successor, 1) == Edit::UNCHANGED);
+    assert(contract_commits == 1 && local.state.contract_catalog.records[1].revision == 0);
+
+    OpenQuattEnergyHistory restored;
+    restored.contract_timezone_ = "UTC";
+    restored.load_contracts_();
+    assert(restored.state.contract_catalog.records[0].revision == 1);
+    assert(restored.state.contracts[0].periods[0].starts_at == successor.starts_at);
+    restored.wall_override_ms = local.wall_override_ms;
+    restored.synchronize_contract_clock();
+    assert(restored.set_fixed_contracts(Carrier::ELECTRICITY, 1, nullptr, 0) == Edit::SAVED);
+    OpenQuattEnergyHistory canceled;
+    canceled.contract_timezone_ = "UTC";
+    canceled.load_contracts_();
+    assert(canceled.state.contract_catalog.records[0].revision == 2 &&
+           canceled.state.contract_catalog.records[0].count == 0);
+    assert(contract_commits == 2);
+    contract_blobs[0].clear();
+    contract_commits = 0;
+  }
+  // Inclusive date selection uses the real local midnight on both DST days.
+  {
+    setenv("TZ", "Europe/Amsterdam", 1);
+    tzset();
+    assert(costs::contract_date_boundary(20260329, true) - costs::contract_date_boundary(20260329) == 23 * 3600U);
+    assert(costs::contract_date_boundary(20261025, true) - costs::contract_date_boundary(20261025) == 25 * 3600U);
+    const auto new_year = costs::contract_date_boundary(20270101);
+    assert(new_year == 1798758000U);
+    assert(costs::contract_date_boundary(20261231, true) == new_year);
+    setenv("TZ", "UTC", 1);
+    tzset();
+  }
+  // Jaarcontract, opvolger en migratie van de vaste catalogus.
+  {
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    costs::ContractCatalogV1 old{1, {{1, 1, 0, 1, "UTC", {{1735689600, 1767225600, 250000, 1}}}, {1, 0, 0, 0, "", {}}}};
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&old);
+    contract_blobs[0].assign(bytes, bytes + sizeof(old));
+    const auto original = contract_blobs[0];
+    OpenQuattEnergyHistory local;
+    local.contract_timezone_ = "UTC";
+    local.wall_override_ms = 1794614400000ULL;
+    local.synchronize_contract_clock();
+    local.load_contracts_();
+    assert(local.state.contract_catalog.revision() == 1 && contract_blobs[0] == original);
+    assert(!local.state.contracts[0].live_count && !contract_commits);
+    costs::FixedContract rows[3], gas;
+    size_t count = 0;
+    assert(costs::parse_fixed_contract_rows(
+        "20250101,20251231,250000;20260101,20261231,18000,dynamic;20270101,0,300000,nl,190000,23,7", rows, 3, count));
+    assert(count == 3 && rows[2].off_start == 23 && rows[2].off_end == 7);
+    assert(costs::parse_fixed_contract_rows("20260101,0,0,dynamic", &gas, 1, count));
+    assert(local.set_fixed_contracts(Carrier::BOTH, 1, rows, 3, &rows[2], 1) == Edit::INVALID);
+    assert(!contract_commits && contract_blobs[0] == original);
+    fail_contract_commit = true;
+    assert(local.set_fixed_contracts(Carrier::BOTH, 1, rows, 3, &gas, 1) == Edit::STORAGE_UNAVAILABLE);
+    assert(!contract_commits && contract_blobs[0] == original);
+    fail_contract_commit = false;
+    assert(local.set_fixed_contracts(Carrier::BOTH, 1, rows, 3, &gas, 1) == Edit::SAVED);
+    assert(contract_commits == 1);
+    OpenQuattEnergyHistory restored;
+    restored.contract_timezone_ = "UTC";
+    restored.permit_live_in_fixture = true;
+    restored.load_contracts_();
+    const auto& catalog = restored.state.contract_catalog;
+    assert(catalog.revision() == 2 && !restored.state.contracts[0].live_count &&
+           !restored.state.contracts[1].live_count);
+    for (size_t i = 0; i < 3; ++i) assert(rows[i].same_rate(catalog.records[0].entries[i]));
+    assert(gas.same_rate(catalog.records[1].entries[0]));
+    assert(
+        !restored.contract_correction_current_({20260101, 20260102, 18000, correction::Carrier::ELECTRICITY, true}, 2));
+    assert(!restored.contract_correction_current_({20270101, 20270102, 300000, correction::Carrier::ELECTRICITY, true},
+                                                  2));
+    assert(
+        restored.contract_correction_current_({20250101, 20250102, 250000, correction::Carrier::ELECTRICITY, true}, 2));
+    for (const auto invalid : {"20260101,0,-1,dynamic", "20260101,0,0,dynamic,0", "20260101,0,0,nl,0,24,7",
+                               "20260101,0,0,daily,0,7,7", "20260101,0,0,other", "20260101,0,0,nl,0,7,8,9"})
+      assert(!costs::parse_fixed_contract_rows(invalid, rows, 3, count));
+    contract_blobs[0].clear();
+    contract_commits = 0;
+  }
+  // Both carriers use one commit. A conflict or failed commit preserves both.
+  {
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    OpenQuattEnergyHistory local;
+    local.contract_timezone_ = "UTC";
+    constexpr uint32_t now = 1794614400U;
+    local.wall_override_ms = uint64_t(now) * 1000;
+    local.synchronize_contract_clock();
+    const costs::FixedContract historic{now - 86'400, now, 250'000};
+    const costs::FixedContract conflict[]{historic, historic};
+    const costs::FixedContract gas{now - 86'400, now, 1'200'000};
+    assert(local.set_fixed_contracts(Carrier::BOTH, 0, &historic, 1, conflict, 2) == Edit::INVALID);
+    assert(contract_blobs[0].empty() && !contract_commits);
+    fail_contract_commit = true;
+    assert(local.set_fixed_contracts(Carrier::BOTH, 0, &historic, 1, &gas, 1) == Edit::STORAGE_UNAVAILABLE);
+    assert(contract_blobs[0].empty() && !contract_commits);
+    fail_contract_commit = false;
+    assert(local.set_fixed_contracts(Carrier::BOTH, 0, &historic, 1, &gas, 1) == Edit::SAVED);
+    OpenQuattEnergyHistory restored;
+    restored.contract_timezone_ = "UTC";
+    restored.load_contracts_();
+    assert(restored.state.contract_catalog.revision() == 1 && contract_commits == 1);
+    assert(restored.state.contract_catalog.records[0].entries[0].price == 250'000 &&
+           restored.state.contract_catalog.records[1].entries[0].price == 1'200'000);
+    assert(!restored.state.contracts[0].live_count && !restored.state.contracts[1].live_count);
+    const correction::Rule selected{20261113, 20261114, 250'000, correction::Carrier::ELECTRICITY, true};
+    assert(restored.contract_correction_current_(selected, 1));
+    assert(!restored.contract_correction_current_(selected, 2));
+    auto wrong = selected;
+    ++wrong.rate;
+    assert(!restored.contract_correction_current_(wrong, 1));
+    contract_blobs[0].clear();
+    contract_commits = 0;
+  }
+  // The actual correction NVS adapter owns a separate key and verifies with
+  // a fresh handle. Commit failure does not expose a rule or keep staging open.
+  {
+    using correction::SaveResult;
+    constexpr uint32_t today = 20270101;
+    constexpr correction::Rule rule{20261229, 20261231, 250000};
+    const correction::ArchiveEvidence evidence{rule, 100, 1, 2, 3, true};
+    CorrectionNvsStore nvs;
+    correction::Corrections rules;
+    assert(rules.restore(nvs) && rules.revision() == 0U);
+    const auto plan = rules.preview(rule, {}, evidence, today);
+    assert(plan && contract_blobs[1].empty() && !contract_commits);
+    fail_contract_commit = true;
+    assert(rules.confirm(nvs, *plan, evidence, today) == SaveResult::UNCONFIRMED);
+    assert(!rules.applies(rule, evidence) && pending_contract_blob.empty() && contract_blobs[1].empty());
+    fail_contract_commit = false;
+    assert(rules.restore(nvs));
+    assert(rules.confirm(nvs, *plan, evidence, today) == SaveResult::SAVED);
+    assert(contract_blobs[1].size() == sizeof(correction::RuleRecord) && contract_commits == 1);
+
+    CorrectionNvsStore boot_nvs;
+    correction::Corrections after_boot;
+    assert(after_boot.restore(boot_nvs) && after_boot.applies(rule, evidence));
+    assert(after_boot.invalidate_archive(boot_nvs, *after_boot.revision()) == SaveResult::SAVED);
+    assert(!after_boot.applies(rule, evidence) && contract_commits == 2);
+    CorrectionNvsStore restore_nvs;
+    correction::Corrections after_restore;
+    assert(after_restore.restore(restore_nvs) && !after_restore.applies(rule, evidence));
+    assert(after_restore.undo(restore_nvs, rule, *after_restore.revision()) == SaveResult::SAVED);
+    assert(!after_restore.find(correction::Carrier::ELECTRICITY, 20261229));
+    contract_blobs[1].pop_back();  // Wrong record length must not look like a new installation.
+    assert(!after_restore.restore(restore_nvs));
+    assert(contract_blobs[0].empty());
+    contract_blobs[1].clear();
+    contract_commits = 0;
+  }
+  // Protect existing history when persisting correction invalidation fails.
+  // Restoring byte-identical records after a clear must not revive the rule.
+  {
+    using correction::SaveResult;
+    constexpr correction::Rule rule{20261113U, 20261114U, 250000};
+    constexpr correction::ArchiveEvidence evidence{rule, 100, 1, 2, 3, true};
+    constexpr auto* day_export = "day|20261113|300|550|0\n";
+    CorrectionNvsStore store;
+    OpenQuattEnergyHistory history;
+    assert(history.import_days(day_export, "", true).find(R"("written":1)") != std::string::npos);
+    const auto plan = history.state.corrections.preview(rule, {}, evidence, 20261114U);
+    assert(plan && history.state.corrections.confirm(store, *plan, evidence, 20261114U) == SaveResult::SAVED);
+    const auto original = history.flash.bytes;
+    fail_contract_commit = true;
+    history.clear_history();
+    assert(history.flash.bytes == original && history.clears == 0 && history.archive_clear_generation_ == 0);
+    assert(history.import_days("day|20261112|200|350|0\n") == R"({"ok":false,"error":"archive_write_unconfirmed"})");
+    assert(history.flash.bytes == original && contract_commits == 1);
+
+    // Non-destructive empty-slot imports remain available. Provenance must
+    // still be re-read before the correction can be used on a view.
+    assert(history.import_days("day|20261112|200|350|0\n", "", true).find(R"("written":1)") != std::string::npos);
+    assert(contract_commits == 1);
+    fail_contract_commit = false;
+    history.clear_history();
+    assert(history.clears == 1 && history.archive_clear_generation_ == 1 && contract_commits == 2);
+    assert(history.import_days(day_export, "", true).find(R"("written":1)") != std::string::npos);
+    assert(!history.state.corrections.applies(rule, evidence));
+    OpenQuattEnergyHistory rebooted;
+    assert(!rebooted.state.corrections.applies(rule, evidence));
+    assert(rebooted.state.corrections.find(correction::Carrier::ELECTRICITY, rule.from) == rule);
+    correction::RuleListing list;
+    assert(rebooted.list_history_corrections(list) == correction::ReadStatus::READY && list.count == 1);
+    assert(list.entries[0].rule == rule && list.entries[0].needs_review);
+    contract_blobs[1].clear();
+    contract_commits = 0;
+  }
+  {
+    constexpr correction::Rule rule{20261113U, 20261114U, 250000};
+    constexpr correction::ArchiveEvidence evidence{rule, 100, 1, 2, 3, true};
+    CorrectionNvsStore store;
+    OpenQuattEnergyHistory history;
+    const auto plan = history.state.corrections.preview(rule, {}, evidence, 20261114U);
+    assert(plan);
+    assert(history.state.corrections.confirm(store, *plan, evidence, 20261114U) == correction::SaveResult::SAVED);
+    assert(history.import_days("day|20261113|300|550|0\nday|20261112|200|350|0\n").find(R"("written":2)") !=
+           std::string::npos);
+    assert(contract_commits == 2 && !history.state.corrections.applies(rule, evidence));
+    contract_blobs[1].clear();
+    contract_commits = 0;
+  }
+  // Prepare and confirm against the real archive reader and NVS adapter.
+  // Cumulative totals and their original costs are never written by either
+  // applying or undoing this projection.
+  {
+    using correction::ArchiveReader;
+    using correction::ReadStatus;
+    using correction::SaveResult;
+    constexpr uint32_t today = 20261114U;
+    constexpr correction::Rule rule{20261113U, today, 250000};
+    setenv("TZ", "UTC", 1);
+    tzset();
+    OpenQuattEnergyHistory h;
+    h.contract_timezone_ = "UTC";
+    h.wall_override_ms = 1794614400000ULL;
+    h.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    const auto write_price = [&](uint32_t date) {
+      const HourStateLock lock(&h.mutex, 0);
+      assert(lock);
+      const OpenQuattEnergyHistory::EnergyHistoryValues units{2000, 0, 0, 0, 0, 0, 0};
+      costs::DayCosts old;
+      old.flags = costs::ELECTRICITY_SEEN;
+      old.electricity_pico = 600000000000LL;
+      assert(h.write_record_(date, units, false, false, false, false, &old));
+    };
+    write_price(rule.from);
+    const auto finish = [&](ArchiveReader& reader) {
+      std::optional<ArchiveReader::Result> result;
+      ReadStatus status = ReadStatus::WORKING;
+      for (size_t step = 0; step < 32 && status == ReadStatus::WORKING; ++step) {
+        status = h.advance_correction_preview(reader, &result);
+      }
+      assert(status == ReadStatus::READY && result);
+      assert(result->projection.original.pico == 600000000000LL);
+      assert(result->projection.corrected.pico == 500000000000LL);
+      assert(result->projection.difference() == -100000000000LL);
+      return result->evidence;
+    };
+    uint32_t scratch[1], fresh_scratch[1];
+    ArchiveReader preview(rule, today, scratch, 1);
+    finish(preview);
+    std::optional<correction::PendingCorrection> pending;
+    assert(h.prepare_history_correction(preview, {}, pending) == ReadStatus::STALE && !pending);
+    h.synchronize_contract_clock();
+    assert(h.prepare_history_correction(preview, {}, pending) == ReadStatus::READY && pending && !contract_commits);
+    write_price(rule.from - 1);  // Old preview must not be authorized on a changed archive.
+    ArchiveReader newer(rule, today, fresh_scratch, 1);
+    const auto recent = finish(newer);
+    assert(h.confirm_history_correction(*pending, newer) == SaveResult::STALE && !contract_commits);
+    assert(h.prepare_history_correction(newer, {}, pending) == ReadStatus::READY && pending);
+    ArchiveReader confirm(rule, today, scratch, 1);
+    assert(finish(confirm) == recent);
+    const auto expected = h.flash.bytes;
+    h.mutex.held_by_http = true;
+    assert(h.confirm_history_correction(*pending, confirm) == SaveResult::BUSY);
+    h.mutex.held_by_http = false;
+    fail_contract_commit = true;
+    assert(h.confirm_history_correction(*pending, confirm) == SaveResult::UNCONFIRMED);
+    assert(h.flash.bytes == expected && !contract_commits);
+    fail_contract_commit = false;
+    assert(h.prepare_history_correction(newer, {}, pending) == ReadStatus::READY && pending);
+    assert(h.confirm_history_correction(*pending, confirm) == SaveResult::SAVED);
+    assert(h.flash.bytes == expected && contract_commits == 1);
+    correction::RuleListing list;
+    assert(h.list_history_corrections(list) == ReadStatus::READY && list.count == 1 && list.revision == 1);
+    assert(list.entries[0].rule == rule && !list.entries[0].needs_review);
+    std::optional<ArchiveReader::Result> saved;
+    assert(h.read_saved_history_correction(confirm, saved) == ReadStatus::READY && saved);
+    assert(saved->projection.original.pico == 600000000000LL && saved->projection.corrected.pico == 500000000000LL);
+    OpenQuattEnergyHistory rebooted;
+    assert(rebooted.state.corrections.applies(rule, recent));
+    assert(rebooted.undo_history_correction(rule, *rebooted.state.corrections.revision()) == SaveResult::SAVED);
+    assert(!rebooted.state.corrections.applies(rule, recent));
+    assert(h.flash.bytes == expected && contract_commits == 2);
+    contract_blobs[1].clear();
+    contract_commits = 0;
+  }
+  // De opstartscan bewijst welk deel leeg is. Na een leesfout is dat bewijs vervallen.
+  {
+    using correction::ArchiveReader;
+    using correction::ReadStatus;
+    OpenQuattEnergyHistory h;
+    h.flash_slot_count_ = 16384;
+    h.flash.size = h.flash_total_bytes_ = h.flash_slot_count_ * h.FLASH_SLOT_SIZE;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    const auto scan = [&]() {
+      const HourStateLock lock(&h.mutex, 0);
+      return h.scan_archive_();
+    };
+    const auto write = [&]() {
+      const HourStateLock lock(&h.mutex, 0);
+      return h.write_record_(day - 1, {2000, 0, 0, 0, 0, 0, 0}, false, false, false, false);
+    };
+    const auto preview = [&](ReadStatus expected, size_t reads) {
+      const auto before = h.flash.reads;
+      uint32_t scratch[1];
+      ArchiveReader reader({day - 1, day, 250000}, day, scratch, 1);
+      std::optional<ArchiveReader::Result> result;
+      auto status = ReadStatus::WORKING;
+      for (unsigned step = 0; step < 2050 && status == ReadStatus::WORKING; ++step)
+        status = h.advance_correction_preview(reader, &result);
+      assert(status == expected && h.flash.reads - before == reads && !h.mutex.acquired);
+      if (expected == ReadStatus::READY) {
+        assert(result && result->projection.corrected.pico == 500000000000LL);
+      } else {
+        assert(!result);
+      }
+    };
+    assert(write() && scan());
+    preview(ReadStatus::READY, 2);
+    h.flash.fail_next_read_at = 17 * h.FLASH_SLOT_SIZE;
+    assert(!scan());
+    preview(ReadStatus::READY, h.flash_slot_count_ + 1);
+    assert(scan());
+    // Een mislukte tweede schrijfactie verandert de sequentie niet.
+    h.flash.fail_next_write_at = h.FLASH_SLOT_SIZE;
+    h.flash.torn_write_bytes = 3;
+    assert(!write() && h.next_sequence_ == 1);
+    preview(ReadStatus::UNIDENTIFIABLE, 2);
+    assert(scan());
+    preview(ReadStatus::UNIDENTIFIABLE, 2);
+    // Ook voorbij een lange reeks lege posities telt een enkel afwijkend
+    // byte mee, zelfs als de magic van het record nog uit 0xff bestaat.
+    std::fill_n(h.flash.bytes.begin() + h.FLASH_SLOT_SIZE, h.flash.torn_write_bytes, 0xff);
+    h.flash.bytes[100 * h.FLASH_SLOT_SIZE + 20] = 0;
+    assert(scan());
+    preview(ReadStatus::UNIDENTIFIABLE, 101);
+  }
+  // Zonder opstartscan controleert ook een korte aanvraag alle posities.
+  {
+    using Action = OpenQuattEnergyHistory::CorrectionAction;
+    using Status = OpenQuattEnergyHistory::CorrectionStatus;
+    OpenQuattEnergyHistory h;
+    h.contract_timezone_ = "UTC";
+    h.wall_override_ms = 1794614400000ULL;
+    h.flash_slot_count_ = 16384;
+    h.flash.size = h.flash_total_bytes_ = h.flash_slot_count_ * h.FLASH_SLOT_SIZE;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    h.synchronize_contract_clock();
+    const auto ticket = h.enqueue_history_correction_({Action::PREVIEW, {20261113U, 20261114U, 250000}, {}, 0, 0});
+    assert(ticket);
+    const auto step = [&]() {
+      const auto before = h.flash.reads;
+      monotonic_ms += 20;
+      h.wall_override_ms += 20;
+      h.loop();
+      assert(!h.mutex.acquired && h.flash.reads - before <= 64);
+      return h.flash.reads - before;
+    };
+    // Een trage leesstap verbruikt het budget, ook als de microsecondenteller overloopt.
+    flash_us = UINT32_MAX - 500;
+    h.flash.read_us = 125;
+    assert(step() == 8);
+    h.flash.read_us = 0;
+    h.mutex.held_by_http = true;
+    assert(step() == 0);
+    h.mutex.held_by_http = false;
+    assert(step() == 64);
+    std::optional<OpenQuattEnergyHistory::CorrectionResponse> response;
+    for (unsigned i = 0; i < 260; ++i) {
+      step();
+      assert(h.read_correction_response_(ticket, response) && response);
+      if (response->status != Status::PENDING) break;
+    }
+    assert(response->status == Status::PREVIEW && !response->can_confirm && response->totals);
+    assert(response->totals->absent_days == 1 && h.flash.reads == h.flash_slot_count_ && !contract_commits);
+  }
+  // Real mailbox and main-loop job: preview and read are nonmutating;
+  // confirm scans anew and only reports success after durable readback.
+  {
+    using Action = OpenQuattEnergyHistory::CorrectionAction;
+    using Status = OpenQuattEnergyHistory::CorrectionStatus;
+    using Response = OpenQuattEnergyHistory::CorrectionResponse;
+    constexpr correction::Rule rule{20261113U, 20261114U, 250000};
+    setenv("TZ", "UTC", 1);
+    tzset();
+    OpenQuattEnergyHistory h;
+    h.contract_timezone_ = "UTC";
+    h.wall_override_ms = 1794614400000ULL;
+    h.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    h.synchronize_contract_clock();
+    const auto write_price = [&](uint32_t date) {
+      const HourStateLock lock(&h.mutex, 0);
+      assert(lock);
+      const OpenQuattEnergyHistory::EnergyHistoryValues units{2000, 0, 0, 0, 0, 0, 0};
+      costs::DayCosts old;
+      old.flags = costs::ELECTRICITY_SEEN;
+      old.electricity_pico = 600000000000LL;
+      assert(h.write_record_(date, units, false, false, false, false, &old));
+    };
+    write_price(rule.from);
+    const auto tick = [&](unsigned elapsed = 5U) {
+      monotonic_ms += elapsed;
+      h.wall_override_ms += elapsed;
+      h.loop();
+    };
+    const auto complete = [&](uint32_t ticket) -> Response {
+      assert(ticket);
+      for (unsigned n = 0; n < 20; ++n) {
+        tick();
+        std::optional<Response> response;
+        assert(h.read_correction_response_(ticket, response) && response);
+        if (response->status != Status::PENDING) return *response;
+      }
+      assert(false && "bounded tiny archive did not finish");
+      return {};
+    };
+    const OpenQuattEnergyHistory::CorrectionRequest preview{Action::PREVIEW, rule, {}, 0, 0};
+    const auto first = h.enqueue_history_correction_(preview);
+    assert(first && !h.enqueue_history_correction_(preview) && !contract_commits);
+    h.mutex.held_by_http = true;
+    tick();
+    std::optional<Response> response;
+    assert(!h.read_correction_response_(first, response) && !response);
+    h.mutex.held_by_http = false;
+    const auto original = complete(first);
+    assert(original.status == Status::PREVIEW && original.can_confirm && original.totals);
+    assert(original.totals->projection.original.pico == 600000000000LL);
+    assert(original.totals->projection.corrected.pico == 500000000000LL);
+    assert(!contract_commits);
+
+    const auto queued = h.enqueue_history_correction_({Action::CONFIRM, {}, {}, 0, first});
+    assert(queued && !h.enqueue_history_correction_({Action::CONFIRM, {}, {}, 0, first}));
+    write_price(rule.from - 1);
+    assert(complete(queued).status == Status::STALE && !contract_commits);
+    assert(h.read_correction_response_(first, response) && !response);
+
+    const auto recovery = h.enqueue_history_correction_(preview);
+    ++web_server_base::server.epoch;
+    assert(complete(recovery).status == Status::UNAVAILABLE && !contract_commits);
+    const auto next = h.enqueue_history_correction_(preview);
+    assert(complete(next).can_confirm);
+    tick(300000U);
+    assert(complete(h.enqueue_history_correction_({Action::CONFIRM, {}, {}, 0, next})).status == Status::STALE &&
+           !contract_commits);
+
+    const auto fresh = h.enqueue_history_correction_(preview);
+    assert(complete(fresh).can_confirm);
+    const auto before = h.flash.bytes;
+    fail_contract_commit = true;
+    assert(complete(h.enqueue_history_correction_({Action::CONFIRM, {}, {}, 0, fresh})).status == Status::UNCONFIRMED);
+    assert(!contract_commits && h.flash.bytes == before);
+    fail_contract_commit = false;
+    const auto retry = h.enqueue_history_correction_(preview);
+    assert(complete(retry).can_confirm);
+    assert(complete(h.enqueue_history_correction_({Action::CONFIRM, {}, {}, 0, retry})).status == Status::SAVED);
+    assert(h.flash.bytes == before && contract_commits == 1);
+    const auto applied = complete(h.enqueue_history_correction_({Action::READ_SAVED, rule, {}, 0, 0}));
+    assert(applied.status == Status::SAVED_RESULT && applied.totals && !applied.can_confirm);
+    assert(applied.totals->projection.difference() == -100000000000LL);
+    const auto display = h.enqueue_history_correction_({Action::READ_DAYS, rule, {}, 1, 0});
+    assert(display && !h.enqueue_history_correction_({Action::READ_DAYS, rule, {}, 1, 0}));
+    auto another = preview;
+    another.revision = 1;
+    const auto interactive = h.enqueue_history_correction_(another);
+    assert(interactive && interactive != display);
+    assert(complete(interactive).can_confirm);
+    assert(complete(display).status == Status::SAVED_RESULT);
+    const auto& price = h.state_()->display_job.days[0];
+    assert(price.date == rule.from && price.sequence == 0 && price.rate == rule.rate && price.pico == 500000000000LL);
+    assert(h.read_correction_response_(interactive, response) && response && response->can_confirm);
+    assert(complete(h.enqueue_history_correction_({Action::UNDO, rule, {}, 0, 0})).status == Status::STALE);
+    assert(complete(h.enqueue_history_correction_({Action::UNDO, rule, {}, 1, 0})).status == Status::SAVED);
+    assert(complete(h.enqueue_history_correction_({Action::READ_SAVED, rule, {}, 0, 0})).status == Status::STALE);
+    assert(h.flash.bytes == before && contract_commits == 2);
+    // A changed catalogue revokes a contract preview. A committed rule still
+    // uses its original price and measured records after later catalogue edits.
+    using ContractCarrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    const costs::FixedContract expired{costs::contract_date_boundary(rule.from),
+                                       costs::contract_date_boundary(rule.until), rule.rate};
+    assert(h.set_fixed_contracts(ContractCarrier::ELECTRICITY, 0, &expired, 1) == Edit::SAVED);
+    auto sourced = rule;
+    sourced.from_contract = true;
+    OpenQuattEnergyHistory::CorrectionRequest contract_preview{Action::PREVIEW, sourced, {}, 2, 0, 1};
+    const auto contract_ticket = h.enqueue_history_correction_(contract_preview);
+    assert(complete(contract_ticket).can_confirm);
+    const costs::FixedContract planned{costs::contract_date_boundary(20270101), 0, 1'200'000};
+    assert(h.set_fixed_contracts(ContractCarrier::GAS, 1, &planned, 1) == Edit::SAVED);
+    assert(!h.state.contracts[1].live_count);
+    assert(complete(h.enqueue_history_correction_({Action::CONFIRM, {}, {}, 0, contract_ticket})).status ==
+           Status::STALE);
+    contract_preview.contract_revision = 2;
+    const auto current = h.enqueue_history_correction_(contract_preview);
+    assert(complete(current).can_confirm);
+    assert(complete(h.enqueue_history_correction_({Action::CONFIRM, {}, {}, 0, current})).status == Status::SAVED);
+    assert(h.set_fixed_contracts(ContractCarrier::GAS, 2, nullptr, 0) == Edit::SAVED);
+    auto previous = expired;
+    previous.price += 10000;
+    assert(h.set_fixed_contracts(ContractCarrier::ELECTRICITY, 3, &previous, 1, nullptr, 0, 0, 0, expired.starts_at) ==
+           Edit::SAVED);
+    assert(!h.contract_correction_current_(sourced, 4));
+    auto corrected = sourced;
+    corrected.rate = previous.price;
+    assert(h.contract_correction_current_(corrected, 4));
+    assert(h.set_fixed_contracts(ContractCarrier::ELECTRICITY, 4, nullptr, 0, nullptr, 0, 0, 0, 0, false,
+                                 expired.starts_at) == Edit::SAVED);
+    assert(!h.contract_correction_current_(corrected, 5));
+    const auto sourced_saved = complete(h.enqueue_history_correction_({Action::READ_SAVED, sourced, {}, 0, 0}));
+    assert(sourced_saved.status == Status::SAVED_RESULT && sourced_saved.totals);
+    assert(sourced_saved.totals->projection.corrected.pico == 500000000000LL && h.flash.bytes == before);
+    assert(complete(h.enqueue_history_correction_({Action::UNDO, sourced, {}, 3, 0})).status == Status::SAVED);
+    auto compare = rule;
+    compare.method = correction::Method::COMPARE;
+    const auto cmp = h.enqueue_history_correction_({Action::PREVIEW, compare, {}, 4, 0});
+    const auto comparison = complete(cmp);
+    assert(comparison.status == Status::PREVIEW && !comparison.can_confirm);
+    assert(comparison.totals->projection.difference() == -100000000000LL);
+    assert(!h.enqueue_history_correction_({Action::CONFIRM, {}, {}, 0, cmp}));
+    auto manual = rule;
+    manual.method = correction::Method::AVERAGE;
+    const auto full = complete(h.enqueue_history_correction_({Action::PREVIEW, manual, {}, 4, 0}));
+    assert(full.status == Status::PREVIEW && !full.can_confirm && !full.totals->projection.corrected.pico);
+    {
+      const HourStateLock lock(&h.mutex, 0);
+      costs::DayCosts mixed;
+      mixed.flags = costs::ELECTRICITY_SEEN;
+      mixed.electricity_pico = 1440000000000LL;
+      mixed.unpriced_electricity = 4000000;
+      assert(h.write_record_(rule.from, {10000, 0, 0, 0, 0, 0, 0}, false, false, false, false, &mixed));
+    }
+    const auto mixed_before = h.flash.bytes;
+    auto dynamic = expired;
+    dynamic.type = costs::ContractType::ENERGYZERO;
+    dynamic.price = 18000;
+    assert(h.set_fixed_contracts(ContractCarrier::ELECTRICITY, 5, &dynamic, 1) == Edit::SAVED);
+    manual.from_contract = true;
+    manual.rate = 300000;
+    const auto supplement = h.enqueue_history_correction_({Action::PREVIEW, manual, {}, 4, 0, 6});
+    const auto added = complete(supplement);
+    assert(added.can_confirm && added.totals->projection.original.pico == 1440000000000LL);
+    assert(added.totals->projection.corrected.pico == 1200000000000LL);
+    assert(added.totals->projection.estimated_units == 4000000 && !added.totals->projection.difference());
+    assert(complete(h.enqueue_history_correction_({Action::CONFIRM, {}, {}, 0, supplement})).status == Status::SAVED);
+    assert(complete(h.enqueue_history_correction_({Action::READ_SAVED, manual, {}, 0, 0})).status ==
+           Status::SAVED_RESULT);
+    assert(complete(h.enqueue_history_correction_({Action::UNDO, manual, {}, 5})).status == Status::SAVED);
+    assert(h.flash.bytes == mixed_before);
+    contract_blobs[0].clear();
+    contract_blobs[1].clear();
+    contract_commits = 0;
+  }
+  // The HTTP-side staging method never updates the tariff itself. Another
+  // request cannot pile up, and a recovery epoch change revokes old requests.
+  {
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    OpenQuattEnergyHistory h;
+    h.contract_timezone_ = "UTC";
+    h.wall_override_ms = 1794614400000ULL;
+    h.synchronize_contract_clock();
+    OpenQuattEnergyHistory::ContractRequest command{Carrier::GAS, 0, 1, {{1794700800U, 0, 1200000}}, 0, {}};
+    const auto first = h.enqueue_contract_edit_(command);
+    assert(first == 1 && h.contract_edit_status_.load() == (first << 8U));
+    assert(!h.enqueue_contract_edit_(command) && !contract_commits);
+    ++web_server_base::server.epoch;
+    h.finish_contract_request();
+    assert(static_cast<uint8_t>(h.contract_edit_status_.load()) == static_cast<uint8_t>(Edit::STORAGE_UNAVAILABLE));
+    assert(h.state.contract_catalog.records[1].revision == 0 && !contract_commits);
+    const auto second = h.enqueue_contract_edit_(command);
+    assert(second == 2 && !contract_commits);
+    h.finish_contract_request();
+    assert(static_cast<uint8_t>(h.contract_edit_status_.load()) == static_cast<uint8_t>(Edit::SAVED));
+    assert(h.state.contract_catalog.records[1].revision == 1 && contract_commits == 1);
+    assert(h.state.contract_catalog.records[0].revision == 0);
+    contract_blobs[0].clear();
+    contract_commits = 0;
+  }
+  // Actueel is een kalenderstatus. Alleen expliciete ingebruikname verandert de prijsbron.
+  {
+    setenv("TZ", "UTC", 1);
+    tzset();
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    constexpr uint32_t start = 1794614400U, now = start + 12 * 3600U;
+    costs::FixedContract row{start, start + 86400U, 200000};
+    OpenQuattEnergyHistory h;
+    h.contract_timezone_ = "UTC";
+    h.wall_override_ms = uint64_t(now) * 1000 + 300;
+    h.clock.sample = Clock::Time::from_epoch_local(now);
+    h.set_cost_rates(0.30, 1.20, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    h.set_dynamic_cost_rates(false, false, 0, 0);
+    h.synchronize_contract_clock();
+    h.capture(14, 12, 0);
+    const auto advance = [&](float qty) {
+      monotonic_ms += 10000;
+      h.wall_override_ms += 10000;
+      h.sensor_states[0].publish(qty);
+    };
+    const auto submit = [&](uint32_t rev, uint32_t activate, uint32_t edit) {
+      return h.set_fixed_contracts(Carrier::ELECTRICITY, rev, &row, 1, nullptr, 0, activate, edit);
+    };
+    assert(submit(0, start, 0) == Edit::INVALID);
+    h.permit_manual = true;
+    assert(submit(0, 0, 0) == Edit::SAVED);
+    assert(h.current_heating_rates().electricity == 300000);
+    // De versie zonder expliciete keuze mag na migratie geen tarief inschakelen.
+    auto& blob = contract_blobs[0];
+    blob.resize(offsetof(costs::ContractTariffCatalog, use));
+    const uint32_t version = 2;
+    std::memcpy(blob.data(), &version, sizeof(version));
+    h.load_contracts_();
+    assert(!h.contract_storage_unconfirmed_ && !h.state.contract_catalog.use[0].since);
+    row.price = 210000;
+    assert(submit(1, 0, start) == Edit::SAVED);
+    assert(h.current_heating_rates().electricity == 300000);
+    assert(submit(2, start + 86400U, 0) == Edit::INVALID);
+    advance(.010f);
+    assert(submit(2, start, start) == Edit::SAVED);
+    assert(h.state.contract_catalog.use[0].boundary_ms() == h.wall_override_ms);
+    assert(h.current_costs_.electricity_pico == 3000000000LL);
+    assert(h.current_heating_rates().electricity == 210000 && h.current_heating_rates().gas == 1200000);
+    advance(.020f);
+    row.price = 400000;
+    assert(submit(3, 0, start) == Edit::INVALID);
+    assert(submit(2, start, start) == Edit::STALE);
+    assert(submit(3, start, start) == Edit::SAVED);
+    assert(h.current_costs_.electricity_pico == 5100000000LL);
+    assert(h.current_heating_rates().electricity == 400000);
+    advance(.030f);
+    row.price = 500000;
+    fail_contract_commit = true;
+    assert(submit(4, start, start) == Edit::STORAGE_UNAVAILABLE);
+    fail_contract_commit = false;
+    assert(h.current_heating_rates().electricity == 400000);
+    assert(h.current_costs_.electricity_pico == 9100000000LL);
+    advance(.040f);
+    row = {start, start + 86400U, 18000, 0, costs::ContractType::ENERGYZERO};
+    assert(submit(4, start, start) == Edit::SAVED);
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE);
+    h.set_dynamic_cost_rates(false, false, .50, 0);
+    auto& forecast = h.state.dynamic_tariffs;
+    assert(forecast.electricity_enabled && forecast.electricity_fee == 18000);
+    advance(.050f);
+    h.capture_day_totals();
+    assert(h.current_costs_.unpriced_electricity == 10000);
+    forecast.period = {now, now + 3600, 170000};
+    assert(h.current_heating_rates().electricity == 170000);
+    advance(.060f);
+    row = {start, start + 86400U, 340000, 0, costs::ContractType::DUAL_DAILY, 23, 7, 150000};
+    assert(submit(5, start, start) == Edit::SAVED);
+    assert(h.current_costs_.electricity_pico == 14800000000LL);
+    assert(h.current_heating_rates().electricity == 340000 && !forecast.electricity_enabled);
+    OpenQuattEnergyHistory restored;
+    restored.permit_manual = true;
+    restored.contract_timezone_ = "UTC";
+    restored.wall_override_ms = h.wall_override_ms;
+    restored.clock.sample = h.clock.sample;
+    restored.load_contracts_();
+    restored.set_cost_rates(.30, 1.20, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    assert(restored.current_heating_rates().electricity == costs::NO_PRICE);
+    restored.synchronize_contract_clock();
+    assert(restored.current_heating_rates().electricity == 340000);
+    costs::TariffSchedule view;
+    const auto expiry = uint64_t(start + 86400U) * 1000;
+    restored.apply_planned_contracts_(monotonic_ms, expiry, {expiry - 1000});
+    assert(!restored.contract_rate_(0, monotonic_ms, expiry, {expiry - 1000}, nullptr, view)->count);
+    restored.load_contracts_();
+    assert(restored.state.contract_catalog.use[0].expired);
+    assert(restored.current_heating_rates().electricity == costs::NO_PRICE);
+    blob.clear();
+    contract_commits = 0;
+  }
+  // Actueel wijzigen aan de hand van de oude begindatum. Alleen de gekozen regel mag veranderen.
+  {
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    constexpr uint32_t today = 1794614400U, start = today - 86400U, end = today + 86400U;
+    costs::FixedContract rows[]{{start - 86400U, start, 270000}, {start, end, 200000}, {end, 0, 290000}};
+    OpenQuattEnergyHistory h;
+    h.contract_timezone_ = "UTC";
+    h.wall_override_ms = uint64_t(today + 43200) * 1000;
+    h.clock.sample = Clock::Time::from_epoch_local(today + 43200);
+    h.set_cost_rates(.30, 1.20, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    h.synchronize_contract_clock();
+    h.capture(14, 12, 0);
+    const auto edit = [&](uint32_t rev, uint32_t original, uint32_t activate, bool stop = false) {
+      return h.set_fixed_contracts(Carrier::ELECTRICITY, rev, rows, 3, nullptr, 0, activate, original, 0, stop);
+    };
+    assert(edit(0, 0, 0) == Edit::SAVED);
+    rows[1].price = 220000;
+    assert(edit(1, start, 0) == Edit::SAVED);
+    assert(h.current_heating_rates().electricity == 300000);
+    h.permit_manual = true;
+    assert(edit(2, start, start) == Edit::SAVED);
+    rows[1] = {today, end, 370000};
+    rows[2].price++;
+    assert(edit(3, start, today) == Edit::INVALID);
+    rows[2].price--;
+    assert(edit(3, start, 0) == Edit::INVALID);
+    assert(edit(3, start, start) == Edit::INVALID);
+    assert(edit(3, start, 0, true) == Edit::INVALID);
+    monotonic_ms += 10000;
+    h.wall_override_ms += 10000;
+    h.sensor_states[0].publish(.010f);
+    assert(edit(3, start, today) == Edit::SAVED);
+    assert(h.current_costs_.electricity_pico == 2200000000LL);
+    assert(h.current_heating_rates().electricity == 370000);
+    rows[1] = {start, today, 260000};
+    assert(edit(4, today, 0) == Edit::INVALID);
+    assert(edit(4, today, start) == Edit::INVALID);
+    assert(edit(4, today, start, true) == Edit::INVALID);
+    monotonic_ms += 10000;
+    h.wall_override_ms += 10000;
+    h.sensor_states[0].publish(.020f);
+    fail_contract_commit = true;
+    assert(edit(4, today, 0, true) == Edit::STORAGE_UNAVAILABLE);
+    fail_contract_commit = false;
+    assert(h.current_heating_rates().electricity == 370000);
+    assert(edit(4, today, 0, true) == Edit::SAVED);
+    assert(h.current_costs_.electricity_pico == 5900000000LL);
+    h.load_contracts_();
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE && h.current_heating_rates().gas == 1200000);
+    assert(h.state.contract_catalog.use[0].expired);
+    contract_blobs[0].clear();
+    contract_commits = 0;
+  }
+  // Verwijderen vraagt een exacte regel en een aparte stopkeuze voor het gebruikte tarief.
+  {
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    constexpr uint32_t today = 1794614400U, next = today + 86400U;
+    costs::FixedContract rows[]{{today - 86400U, 0, 270000}, {today, 0, 200000}, {next, 0, 290000}};
+    OpenQuattEnergyHistory h;
+    h.contract_timezone_ = "UTC";
+    h.permit_manual = true;
+    h.wall_override_ms = uint64_t(today + 43200) * 1000;
+    h.clock.sample = Clock::Time::from_epoch_local(today + 43200);
+    h.set_cost_rates(.30, 1.20, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    h.synchronize_contract_clock();
+    h.capture(14, 12, 0);
+    assert(h.set_fixed_contracts(Carrier::ELECTRICITY, 0, rows, 3, nullptr, 0, today) == Edit::SAVED);
+    const auto remove = [&](uint32_t rev, uint32_t start, size_t count, bool stop) {
+      return h.set_fixed_contracts(Carrier::ELECTRICITY, rev, rows, count, nullptr, 0, 0, 0, 0, stop, start);
+    };
+    assert(remove(1, next, 2, true) == Edit::INVALID);
+    assert(remove(1, next, 1, false) == Edit::INVALID);
+    assert(remove(1, next - 1, 2, false) == Edit::INVALID);
+    rows[0].price++;
+    assert(remove(1, next, 2, false) == Edit::INVALID);
+    rows[0].price--;
+    assert(remove(1, next, 2, false) == Edit::SAVED);
+    assert(remove(1, today, 1, true) == Edit::STALE);
+    assert(remove(2, today, 1, false) == Edit::INVALID);
+    monotonic_ms += 10000;
+    h.wall_override_ms += 10000;
+    h.sensor_states[0].publish(.010f);
+    fail_contract_commit = true;
+    assert(remove(2, today, 1, true) == Edit::STORAGE_UNAVAILABLE);
+    fail_contract_commit = false;
+    assert(h.current_heating_rates().electricity == 200000);
+    assert(remove(2, today, 1, true) == Edit::SAVED);
+    h.load_contracts_();
+    assert(h.state.contract_catalog.records[0].count == 1 && h.state.contract_catalog.use[0].expired);
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE && h.current_heating_rates().gas == 1200000);
+    assert(h.current_costs_.electricity_pico == 2000000000LL);
+    assert(remove(3, rows[0].starts_at, 0, false) == Edit::SAVED);
+    h.load_contracts_();
+    assert(!h.state.contract_catalog.records[0].count && h.current_heating_rates().electricity == costs::NO_PRICE);
+    contract_blobs[0].clear();
+    contract_commits = 0;
+  }
+  // Beide bronnen moeten samen wijzigen. De geplande opvolger blijft uit.
+  {
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    constexpr uint32_t start = 1794614400U, end = start + 86400U;
+    const costs::FixedContract power[]{{start, 0, 600000}, {end, 0, 200000}};
+    const costs::FixedContract gas{start, 0, 1000000};
+    OpenQuattEnergyHistory h;
+    h.permit_manual = true;
+    h.contract_timezone_ = "UTC";
+    h.wall_override_ms = uint64_t(end - 10) * 1000;
+    h.clock.sample = Clock::Time::from_epoch_local(end - 10);
+    h.set_cost_rates(.30, 1.20, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    h.synchronize_contract_clock();
+    h.capture(14, 23, 0);
+    const auto both = [&]() { return h.set_fixed_contracts(Carrier::BOTH, 0, power, 2, &gas, 1, start); };
+    const auto use_gas = [&]() {
+      const auto rates = h.current_heating_rates();
+      return oq_economic_heat::prefer_gas(false, rates.electricity, rates.gas, 3.0f);
+    };
+    assert(!use_gas());
+    fail_contract_commit = true;
+    assert(both() == Edit::STORAGE_UNAVAILABLE);
+    fail_contract_commit = false;
+    assert(h.current_heating_rates().gas == 1200000 && !use_gas());
+    assert(both() == Edit::SAVED && contract_commits == 1);
+    assert(h.current_heating_rates().electricity == 600000 && h.current_heating_rates().gas == 1000000 && use_gas());
+    monotonic_ms += 15000;
+    h.wall_override_ms += 15000;
+    h.clock.sample = Clock::Time::from_epoch_local(end + 5);
+    h.capture(15, 0, 0);
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE && !use_gas());
+    assert(h.current_heating_rates().gas == 1000000);
+    assert(h.state.contract_catalog.use[0].expired && !h.state.contract_catalog.use[1].expired);
+    assert(h.set_fixed_contracts(Carrier::ELECTRICITY, 1, power, 2, nullptr, 0, start) == Edit::INVALID);
+    // De achteraf aangepaste periode omvat het eerdere activeringsmoment niet meer.
+    costs::FixedContract historic[]{{start - 86400U, start, 240000}, power[1]};
+    const auto amend = [&](uint32_t rev, uint32_t original) {
+      return h.set_fixed_contracts(Carrier::ELECTRICITY, rev, historic, 2, nullptr, 0, 0, 0, original);
+    };
+    assert(h.set_fixed_contracts(Carrier::ELECTRICITY, 1, historic, 2, nullptr, 0, end, 0, start) == Edit::INVALID);
+    assert(amend(1, end) == Edit::INVALID);
+    assert(amend(1, start) == Edit::SAVED);
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE);
+    assert(h.state.contract_catalog.use[0].expired);
+    assert(h.set_fixed_contracts(Carrier::ELECTRICITY, 2, historic, 2, nullptr, 0, end) == Edit::SAVED);
+    const auto boundary = h.state.contract_catalog.use[0].boundary_ms();
+    historic[0] = {start, 0, 12000, 0, costs::ContractType::ENERGYZERO};
+    historic[1].price++;
+    assert(amend(3, start - 86400U) == Edit::INVALID);
+    historic[1].price--;
+    assert(amend(2, start - 86400U) == Edit::STALE);
+    fail_contract_commit = true;
+    assert(amend(3, start - 86400U) == Edit::STORAGE_UNAVAILABLE);
+    fail_contract_commit = false;
+    assert(h.current_heating_rates().electricity == 200000 && h.state.contract_catalog.revision() == 3);
+    assert(amend(3, start - 86400U) == Edit::SAVED);
+    assert(h.state.contract_catalog.use[0].boundary_ms() == boundary);
+    assert(!h.state.dynamic_tariffs.electricity_enabled);
+
+    assert(h.current_heating_rates().electricity == 200000 && h.current_heating_rates().gas == 1000000);
+    // Opslag is geschreven, maar bevestiging ontbreekt. Geen oud of nieuw tarief raden.
+    fail_contract_read = true;
+    auto changed = power[1];
+    changed.price = 370000;
+    const costs::FixedContract edited[]{historic[0], changed};
+    assert(h.set_fixed_contracts(Carrier::ELECTRICITY, 4, edited, 2, nullptr, 0, end, end) ==
+           Edit::STORAGE_UNAVAILABLE);
+    fail_contract_read = false;
+    assert(h.contract_storage_unconfirmed_ && h.current_heating_rates().electricity == costs::NO_PRICE);
+    OpenQuattEnergyHistory rebooted;
+    rebooted.permit_manual = true;
+    rebooted.contract_timezone_ = "UTC";
+    rebooted.load_contracts_();
+    assert(rebooted.state.contract_catalog.records[0].at(end)->price == 370000);
+    contract_blobs[0].clear();
+    contract_commits = 0;
+  }
+  // Real capture path with staged flash writes: a failed activation must
+  // not expose a new rate, and the next sample must not retry a flash write.
+  {
+    setenv("TZ", "UTC", 1);
+    tzset();
+    constexpr uint32_t boundary = 1794614400U + 7U * 3600U;  // A short synthetic boundary within a day.
+    const costs::FixedContract planned{boundary, 0, 200'000};
+    costs::ContractTariffRecord record;
+    assert(costs::stage_contract_edit({}, 0, boundary - 20, "UTC", &planned, 1, record));
+    costs::ContractTariffCatalog catalog;
+    catalog.records[0] = record;
+    const auto* record_bytes = reinterpret_cast<const uint8_t*>(&catalog);
+    contract_blobs[0].assign(record_bytes, record_bytes + sizeof(catalog));
+
+    OpenQuattEnergyHistory h;
+    h.contract_timezone_ = "UTC";
+    h.load_contracts_();
+    assert(h.state.contract_catalog.records[0].revision == 1 && h.state.contract_catalog.records[1].revision == 0);
+    h.set_cost_rates(0.30, 1.20, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    const auto tick = [&](int seconds, float qty) {
+      monotonic_ms += (uint64_t(boundary) * 1000 + seconds * 1000 - h.wall_override_ms);
+      h.wall_override_ms = uint64_t(boundary) * 1000 + seconds * 1000;
+      h.clock.sample = Clock::Time::from_epoch_local(boundary + seconds);
+      h.capture(14, h.clock.sample.hour, qty);
+    };
+    h.wall_override_ms = uint64_t(boundary - 20) * 1000;
+    h.clock.sample = Clock::Time::from_epoch_local(boundary - 20);
+    assert(h.contract_calendar_epoch_.load() == 0);
+    h.synchronize_contract_clock();
+    tick(-20, 0);
+    tick(-10, 0.010f);
+    assert(h.contract_calendar_epoch_.load() == boundary - 10);
+    costs::TariffSchedule scheduled, legacy;
+    assert(h.contract_rate_(0, monotonic_ms, uint64_t(boundary + 1) * 1000, {uint64_t(boundary) * 1000}, &legacy,
+                            scheduled) == &legacy);
+    h.wall_override_ms = uint64_t(boundary + 1) * 1000;
+    assert(h.current_heating_rates().electricity == 300000 && !contract_commits);
+    h.wall_override_ms = uint64_t(boundary - 10) * 1000;
+    h.permit_live_in_fixture = true;
+    assert(h.current_heating_rates().electricity == 300000);
+    assert(h.current_costs_.electricity_pico == 3'000'000'000LL && contract_commits == 0);
+
+    fail_contract_commit = true;
+    tick(1, 0.020f);
+    assert(h.current_costs_.electricity_pico == 3'000'000'000LL && h.current_costs_.unpriced_electricity == 10'000);
+    assert(h.state.contract_catalog.records[0].floor == 0 && contract_commits == 0);
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE && h.current_heating_rates().gas == 1200000);
+    fail_contract_commit = false;
+    tick(20, 0.030f);
+    assert(h.current_costs_.unpriced_electricity == 20'000 && contract_commits == 0);
+    tick(37, 0.030f);  // Keep the sample cadence within the meter's 35 s limit.
+    tick(62, 0.040f);
+    assert(h.current_costs_.electricity_pico == 5'000'000'000LL && contract_commits == 1);
+    assert(h.current_heating_rates().electricity == 200000 && h.current_heating_rates().gas == 1200000);
+    tick(72, 0.050f);
+    assert(h.current_costs_.electricity_pico == 7'000'000'000LL && contract_commits == 1);
+
+    OpenQuattEnergyHistory rebooted;
+    assert(rebooted.contract_ticks_(UINT32_MAX - 1000) == UINT32_MAX - 1000);
+    assert(rebooted.contract_ticks_(1001) == uint64_t(UINT32_MAX) + 1002);
+    rebooted.contract_timezone_ = "UTC";
+    rebooted.permit_live_in_fixture = true;
+    rebooted.load_contracts_();
+    assert(rebooted.state.contract_catalog.records[0].floor == boundary);
+    assert(rebooted.state.contract_catalog.records[0].revision == 1);
+    rebooted.set_cost_rates(0.30, 1.20, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, true);
+    rebooted.wall_override_ms = uint64_t(boundary - 5) * 1000;
+    rebooted.synchronize_contract_clock();
+    assert(rebooted.current_heating_rates().electricity == costs::NO_PRICE);
+    assert(rebooted.current_heating_rates().gas == 1200000 && contract_commits == 1);
+    costs::TariffSchedule from_store;
+    const auto regressed = rebooted.contract_rate_(0, monotonic_ms, uint64_t(boundary - 5) * 1000,
+                                                   {uint64_t(boundary - 10) * 1000}, nullptr, from_store);
+    assert(regressed && regressed->count == 0 && contract_commits == 1);
+    contract_blobs[0].pop_back();
+    OpenQuattEnergyHistory broken;
+    broken.contract_timezone_ = "UTC";
+    broken.load_contracts_();
+    assert(broken.contract_storage_unconfirmed_.load());
+    broken.permit_live_in_fixture = true;
+    const auto unknown = broken.contract_rate_(0, monotonic_ms, uint64_t(boundary + 10) * 1000,
+                                               {uint64_t(boundary + 9) * 1000}, nullptr, from_store);
+    assert(unknown && unknown->count == 0);
+    contract_blobs[0].clear();
+    cost_checkpoint_blob.clear();
+  }
+
   // The actual production quote accessor is read-only and uses the current
   // quarter alongside the gas day. Empty selected Dynamic is not Fixed.
   {
@@ -1154,6 +2411,11 @@ int main() {
     const auto now = h.current_heating_rates();
     assert(now.electricity == -20000 && now.gas == 1750000);
     assert(!oq_economic_heat::prefer_gas(true, now.electricity, now.gas, 3.0f));
+    forecast.published_ms = uint64_t(boundary) * 1000 + 500;
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE);
+    h.wall_override_ms = forecast.published_ms;
+    assert(h.current_heating_rates().electricity == -20000);
+    h.wall_override_ms = 0;
     h.clock.sample = Clock::Time::from_epoch_local(boundary + 900);
     assert(h.current_heating_rates().electricity == costs::NO_PRICE && h.current_heating_rates().gas == 1750000);
     forecast.period = {};
@@ -1169,6 +2431,49 @@ int main() {
     h.set_cost_rates(0.30, 1.20, Auxiliary::GAS, Plan::SINGLE, 0.20, 23, 7, true);
     h.clock.sample = {};
     assert(h.current_heating_rates().electricity == 300000 && h.current_heating_rates().gas == 1200000);
+  }
+  // The actual controller capture continues both dynamic bookings beyond the last quote.
+  {
+    setenv("TZ", "UTC", 1);
+    tzset();
+    OpenQuattEnergyHistory h;
+    h.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    constexpr uint32_t epoch = 1794614400U + 17 * 3600U;
+    auto& forecast = h.state.dynamic_tariffs;
+    forecast.carry_market_rate = true;
+    forecast.period = {epoch - 60, epoch + 10, 250000};
+    forecast.gas_period = {epoch - 60, epoch + 10, 1240000};
+    h.set_cost_rates(NAN, NAN, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    const auto sample = [&](uint32_t seconds, float kwh, float heat) {
+      monotonic_ms += seconds * 1000;
+      h.clock.sample = Clock::Time::from_epoch_local(h.wall_override_ms / 1000 + seconds);
+      h.wall_override_ms = static_cast<uint64_t>(h.clock.sample.timestamp) * 1000;
+      for (auto& sensor : h.sensor_states) sensor.publish(0);
+      h.sensor_states[0].publish(kwh);
+      h.sensor_states[5].publish(heat);
+      h.capture_day_totals();
+    };
+    h.wall_override_ms = static_cast<uint64_t>(epoch - 10) * 1000;
+    sample(0, 0, 0);
+    sample(10, 1, 8.79f);
+    sample(20, 2, 17.58f);
+    assert(h.current_costs_.electricity_pico == 500'000'000'000LL);
+    assert(h.current_costs_.gas_pico == 2'480'000'000'000LL);
+    assert(h.current_costs_.unpriced_electricity == 0 && h.current_costs_.unpriced_gas == 0);
+    const auto hour = h.hour(day, 17).booking;
+    assert(!(hour.flags & (costs::ELECTRICITY_GAP | costs::GAS_GAP)) && (hour.flags & costs::SPLIT_ESTIMATE));
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE &&
+           h.current_heating_rates().gas == costs::NO_PRICE);
+
+    // Replacing the quote begins at publication. The held booking is frozen.
+    forecast.period = {epoch + 10, epoch + 3600, 300000};
+    forecast.gas_period = {epoch + 10, epoch + 3600, 1500000};
+    forecast.published_ms = h.wall_override_ms;
+    sample(20, 3, 26.37f);
+    assert(h.current_costs_.electricity_pico == 800'000'000'000LL);
+    assert(h.current_costs_.gas_pico == 3'980'000'000'000LL);
+    assert(h.current_costs_.unpriced_electricity == 0 && h.current_costs_.unpriced_gas == 0);
   }
   // A fixed dual electricity plan remains active alongside dynamic gas.
   {
@@ -1245,6 +2550,256 @@ int main() {
   // interval through the actual capture/queue path on both transitions.
   setenv("TZ", "Europe/Amsterdam", 1);
   tzset();
+  // De webapp verwijdert alleen de gekozen lokale dag. De andere periode
+  // blijft ongewijzigd, ook bij een gat en een jaarwisseling.
+  for (const bool active : {true, false}) {
+    using H = OpenQuattEnergyHistory;
+    using Edit = H::ContractEdit;
+    contract_blobs[0].clear();
+    H h;
+    h.contract_timezone_ = "Europe/Amsterdam";
+    h.permit_manual = true;
+    const auto now = costs::contract_date_boundary(20261216) + 43200U;
+    h.clock.sample = Clock::Time::from_epoch_local(now);
+    h.wall_override_ms = uint64_t(now) * 1000;
+    h.set_cost_rates(.30, 1.20, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    h.synchronize_contract_clock();
+    h.capture(16, 12, 0);
+    costs::FixedContract rows[2];
+    size_t count{};
+    assert(costs::parse_fixed_contract_rows("20261214,20261220,250000;20261225,20270109,170000", rows, 2, count));
+    assert(h.set_fixed_contracts(H::ContractCarrier::ELECTRICITY, 0, rows, count, nullptr, 0, rows[0].starts_at) ==
+           Edit::SAVED);
+    const auto keep = h.state.contract_catalog.records[0].entries[active ? 1 : 0];
+    H::ContractRequest command{};
+    command.carrier = H::ContractCarrier::ELECTRICITY;
+    command.revision = 1;
+    command.remove_date = active ? 20261214 : 20261225;
+    const auto send = [&]() {
+      assert(h.enqueue_contract_edit_(command));
+      h.finish_contract_request();
+      return static_cast<Edit>(h.contract_edit_status_.load() & 0xffU);
+    };
+    command.stop_use = !active;
+    assert(send() == Edit::INVALID);
+    command.stop_use = active;
+    command.remove_date++;
+    assert(send() == Edit::INVALID);
+    command.remove_date--;
+    command.count = 1;
+    assert(send() == Edit::INVALID);
+    command.count = 0;
+    assert(h.current_heating_rates().electricity == 250000);
+    monotonic_ms += 10000;
+    h.wall_override_ms += 10000;
+    h.sensor_states[0].publish(.010f);
+    assert(send() == Edit::SAVED);
+    assert(send() == Edit::STALE);
+    h.load_contracts_();
+    const auto& record = h.state.contract_catalog.records[0];
+    assert(record.count == 1 && record.revision == 2);
+    assert(costs::same_contract_entries(record, &keep, 1) && record.entries[0].history_only == keep.history_only);
+    assert(h.current_heating_rates().electricity == (active ? costs::NO_PRICE : 250000));
+    assert(h.current_heating_rates().gas == 1200000);
+    if (active) assert(h.current_costs_.electricity_pico == 2500000000LL);
+    contract_blobs[0].clear();
+    contract_commits = 0;
+  }
+  // De proefbuild bewaarde de ingangsdatum van een al gestarte periode als ondergrens.
+  // Na migratie kiest de gebruiker die periode zelf en stopt hem later weer.
+  for (const bool keep_future : {false, true}) {
+    using H = OpenQuattEnergyHistory;
+    using Edit = H::ContractEdit;
+    const auto start = costs::contract_date_boundary(20261214);
+    const auto now = costs::contract_date_boundary(20261216) + 43200U;
+    const auto future = costs::contract_date_boundary(20261225);
+    PilotContractRecord pilot{1,
+                              2,
+                              start,
+                              2,
+                              "Europe/Amsterdam",
+                              {{start, costs::contract_date_boundary(20261221), 250000},
+                               {future, costs::contract_date_boundary(20270110), 170000}}};
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&pilot);
+    contract_blobs[2].assign(bytes, bytes + sizeof(pilot));
+    H h;
+    h.contract_timezone_ = "Europe/Amsterdam";
+    h.permit_manual = true;
+    h.load_contracts_();
+    h.clock.sample = Clock::Time::from_epoch_local(now);
+    h.wall_override_ms = uint64_t(now) * 1000;
+    h.set_cost_rates(.30, 1.20, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    h.synchronize_contract_clock();
+    h.capture(16, 12, 0);
+    const auto& catalog = h.state.contract_catalog;
+    const auto& power = catalog.records[0];
+    assert(power.floor == start && power.count == 2 && !catalog.use[0].since);
+    assert(h.set_fixed_contracts(H::ContractCarrier::ELECTRICITY, 2, power.entries, 2, nullptr, 0, start) ==
+           Edit::SAVED);
+    H::ContractRequest command{};
+    command.carrier = H::ContractCarrier::ELECTRICITY;
+    const auto send = [&]() {
+      command.revision = catalog.revision();
+      assert(h.enqueue_contract_edit_(command));
+      h.finish_contract_request();
+      return static_cast<Edit>(h.contract_edit_status_.load() & 0xffU);
+    };
+    if (!keep_future) {
+      command.remove_date = 20261225;
+      assert(send() == Edit::SAVED && power.floor == start);
+    }
+    h.load_contracts_();
+    command.remove_date = 20261214;
+    assert(send() == Edit::INVALID);
+    assert(h.current_heating_rates().electricity == 250000);
+    command.stop_use = true;
+    monotonic_ms += 10000;
+    h.wall_override_ms += 10000;
+    h.sensor_states[0].publish(.010f);
+    const auto saved = contract_blobs[0];
+    fail_contract_commit = true;
+    const auto failed = send();
+    fail_contract_commit = false;
+    assert(failed == Edit::STORAGE_UNAVAILABLE && contract_blobs[0] == saved && power.floor == start);
+    assert(h.current_heating_rates().electricity == 250000);
+    assert(send() == Edit::SAVED);
+    h.load_contracts_();
+    assert(power.count == (keep_future ? 1U : 0U));
+    assert(!keep_future || (power.entries[0].starts_at == future && power.entries[0].price == 170000));
+    assert(catalog.use[0].since == now && catalog.use[0].expired && !catalog.use[0].legacy_follow);
+    assert(h.current_costs_.electricity_pico == 2500000000LL);
+    h.wall_override_ms = uint64_t(start - 1) * 1000;
+    h.synchronize_contract_clock();
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE);
+    h.wall_override_ms = uint64_t(future + 60) * 1000;
+    h.synchronize_contract_clock();
+    assert(h.current_heating_rates().electricity == costs::NO_PRICE && h.current_heating_rates().gas == 1200000);
+    contract_blobs[0].clear();
+    contract_blobs[2].clear();
+    contract_commits = 0;
+  }
+  // Amsterdam 31 december 23:59:50 -> 1 januari 00:00:10. Dagmeters
+  // publiceren na de reset alleen verbruik uit het nieuwe jaar.
+  for (int scenario : {0, 1, 2, 3, 4, 5, 6}) {
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    const auto boundary = costs::contract_date_boundary(20270101);
+    assert(boundary == 1798758000U);
+    const bool switches_both = scenario < 2 || scenario == 6;
+    const auto start = costs::contract_date_boundary(20260101);
+    const auto end = scenario == 0 ? costs::contract_date_boundary(20280101) : 0U;
+    costs::FixedContract power[]{{start, boundary, 250000}, {boundary, end, 300000}};
+    costs::FixedContract gas[]{{start, 0, 1240000}, {boundary, 0, 1500000}};
+    if (scenario == 1) {
+      power[1].type = costs::ContractType::DUAL_DAILY;
+      power[1].off_price = 190000;
+      power[1].off_start = 23;
+      power[1].off_end = 7;
+      gas[1].type = costs::ContractType::ENERGYZERO;
+      gas[1].price = 90000;
+    }
+    if (scenario == 6) {
+      power[1].type = costs::ContractType::ENERGYZERO;
+      power[1].price = 20000;
+    }
+    cost_checkpoint_blob.clear();
+    contract_blobs[0].clear();
+    OpenQuattEnergyHistory h;
+    h.flash.size = OpenQuattFlashLayout::ENERGY_COSTS_END_OFFSET;
+    h.flash.bytes.resize(h.flash.size, 0xff);
+    h.permit_manual = true;
+    h.contract_timezone_ = "Europe/Amsterdam";
+    h.clock.sample = Clock::Time::from_epoch_local(boundary - 30);
+    h.set_cost_rates(.77, 1.99, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    h.synchronize_contract_clock();
+    h.capture(31, 23, 0);
+    assert(h.set_fixed_contracts(Carrier::BOTH, 0, power, 2, gas, 1, start) == Edit::SAVED);
+    const auto plan = [&](uint32_t rev, uint32_t follow) {
+      return h.set_fixed_contracts(Carrier::ELECTRICITY, rev, power, 2, nullptr, 0, 0, 0, 0, false, 0, follow);
+    };
+    assert(plan(1, start) == Edit::INVALID);
+    if (switches_both)
+      assert(h.set_fixed_contracts(Carrier::BOTH, 1, power, 2, gas, 2, 0, 0, 0, false, 0, boundary) == Edit::SAVED);
+    else
+      assert(plan(1, boundary) == Edit::SAVED);
+    assert(plan(1, UINT32_MAX) == Edit::STALE);
+    if (scenario == 2) assert(plan(2, UINT32_MAX) == Edit::SAVED);
+    if (scenario == 3) {
+      power[1].price++;
+      assert(plan(2, 0) == Edit::SAVED);
+    }
+    h.load_contracts_();
+    if (scenario == 1) {
+      h.state.dynamic_tariffs.gas_period = {boundary - 18U * 3600U, boundary + 6U * 3600U, 1230000};
+      h.state.dynamic_tariffs.gas_fee = 90000;  // Prepared while the fixed contract was active.
+    }
+    if (scenario == 6) {
+      h.state.dynamic_tariffs.period = {boundary, boundary + 900U, 180000};
+      h.state.dynamic_tariffs.electricity_fee = 20000;
+    }
+    const auto sample = [&](uint32_t seconds, float kwh, float heat) {
+      monotonic_ms += seconds * 1000;
+      h.clock.sample = Clock::Time::from_epoch_local(h.clock.sample.timestamp + seconds);
+      for (auto& sensor : h.sensor_states) sensor.publish(0);
+      h.sensor_states[0].publish(kwh);
+      h.sensor_states[5].publish(heat);
+      h.capture_day_totals();
+    };
+    sample(20, 1, 1.6f);
+    const auto december = h.current_costs_;
+    assert(december.electricity_pico == 250000000000LL && !december.unpriced_electricity);
+    assert(december.gas && december.gas_pico == int64_t(december.gas) * 1240000);
+    assert(h.current_heating_rates().electricity == 250000);
+    fail_contract_commit = scenario == 4;
+    fail_contract_read = scenario == 5;
+    sample(20, 1, 1.6f);
+    fail_contract_read = false;
+    fail_contract_commit = false;
+    const int32_t january_gas = scenario == 1 ? 1230000 : switches_both ? 1500000 : 1240000;
+    assert(h.current_heating_rates().gas == (scenario == 5 ? costs::NO_PRICE : january_gas));
+    assert(h.current_costs_.gas_pico == (scenario == 5 ? 0 : int64_t(december.gas) * january_gas));
+    const auto archived = h.flash_day(0);
+    assert(archived.date_key == 20261231 && archived.values.electrical_input_wh == 1000);
+    costs::CostRecord packed{};
+    const auto* bytes = h.flash.bytes.data() + OpenQuattFlashLayout::ENERGY_COSTS_OFFSET;
+    std::memcpy(&packed, bytes, sizeof(packed));
+    assert(costs::valid(packed, archived.sequence, archived.crc32, archived.date_key));
+    assert(costs::unpack(packed).electricity_pico == december.electricity_pico);
+    assert(costs::unpack(packed).gas_pico == december.gas_pico);
+    if (switches_both) {
+      const int32_t january_electricity = scenario == 1 ? 190000 : scenario == 6 ? 180000 : 300000;
+      assert(h.current_heating_rates().electricity == january_electricity);
+      assert(h.state.contract_catalog.use[0].since == boundary && h.state.contract_catalog.use[1].since == boundary);
+      assert(h.state.contract_catalog.records[0].entries[1].scheduled());
+      assert(plan(2, UINT32_MAX) == Edit::STALE);
+      sample(20, 3, 1.6f);
+      assert(h.current_costs_.electricity_pico == 3000000LL * january_electricity &&
+             !h.current_costs_.unpriced_electricity);
+      assert(h.hour(20270101, 0).values.electrical_input_wh == 3000);
+      OpenQuattEnergyHistory restored;
+      restored.permit_manual = true;
+      restored.contract_timezone_ = h.contract_timezone_;
+      restored.set_cost_rates(.77, 1.99, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+      restored.clock.sample = h.clock.sample;
+      restored.load_contracts_();
+      restored.synchronize_contract_clock();
+      assert(restored.current_heating_rates().electricity == (scenario == 6 ? costs::NO_PRICE : january_electricity));
+      assert(restored.current_heating_rates().gas == (scenario == 1 ? costs::NO_PRICE : january_gas));
+    } else {
+      assert(h.current_heating_rates().electricity == costs::NO_PRICE);
+      assert(h.current_costs_.unpriced_electricity == 1000000 && !h.current_costs_.electricity_pico);
+      if (scenario >= 4) {
+        assert(plan(2, 0) == Edit::STORAGE_UNAVAILABLE);
+        sample(30, 2, 1.6f);
+        sample(30, 3, 1.6f);
+        assert(h.current_costs_.unpriced_electricity == 2000000 && h.current_costs_.electricity_pico == 300000000000LL);
+      }
+    }
+    assert(std::memcmp(&packed, bytes, sizeof(packed)) == 0 && h.day_writes.size() == 1);
+    cost_checkpoint_blob.clear();
+    contract_blobs[0].clear();
+    contract_commits = 0;
+  }
   for (bool autumn : {false, true}) {
     struct tm boundary{};
     boundary.tm_year = 126;

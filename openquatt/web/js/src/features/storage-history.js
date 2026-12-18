@@ -1,3 +1,5 @@
+import { refreshUnpricedHistory } from "./unpriced-history.js";
+import { refreshTariffCosts } from "../core/tariff-corrections.js";
 import { validHourCosts } from "../core/energy-history-domain.js";
 import { getSetupCompleteState, hasEntity, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
@@ -2382,6 +2384,15 @@ import { formatNumber, t } from "../i18n/index.js";
       state.energyHistoryLastFetchAt = Date.now();
       state.energyHistoryRequestQuery = finalQuery;
       state.energyHistoryCsrfToken = nextCsrfToken;
+      if (!finalQuery.includes("meta=1")) {
+        void refreshTariffCosts(raw, {
+          render,
+          refresh: () => { void refreshEnergyHistoryData({ force: true }).then(() => render()); },
+        }).then(() => {
+          if (state.appView === "results" && raw === state.energyHistoryRaw)
+            return refreshUnpricedHistory(raw, fetchHistoryResource, render);
+        });
+      }
       return changed;
     })();
 
@@ -2401,6 +2412,12 @@ import { formatNumber, t } from "../i18n/index.js";
     } finally {
       state.energyHistoryFetchPromise = null;
     }
+  }
+
+  if (typeof window !== "undefined" && globalThis.__OQ_TARIFF_DEMO__) {
+    window.addEventListener("oq-tariff-demo-history", () => {
+      if (state.appView === "results") void refreshEnergyHistoryData({ force: true });
+    });
   }
 
   setStorageHistoryControls({

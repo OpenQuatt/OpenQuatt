@@ -159,8 +159,25 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus dev 886b1e14 (Node 24.4.1); preserves the existing 655 B raw headroom.
     // Tariffs 3/6: manual choice and its diagnostics add 1,803 B raw on dev 3b38c3ec (Node 24.14.1).
     // CM98 start setting: +187 B raw / +76 B gzip on d0912ee3 (Node 24.14.1); preserves raw headroom.
-    raw: 1_695_941,
-    gzipBaselineCeiling: 470_315,
+    // Fixed tariff contracts: 501,261 B gzip on dev 2e8d2d07 (+9,077 B; Node 24.14.1).
+    // HIL-combinatie met economische bronkeuze (#1090) voegt 25 B gzip toe.
+    // Breder contractoverzicht en bewerkpaneel op a8bb4b27: +2.033 B raw en +747 B gzip (Node 24.14.1).
+    // Datuminvoer, kalender en onafhankelijke tarieftypes: +7.270 B raw en +2.521 B gzip.
+    // Lopend contract bewerken en in gebruik nemen (+4.705 B raw en +871 B gzip).
+    // Verlopen contracten bewerken (+993 B raw en +302 B gzip).
+    // Actuele periode verplaatsen en expliciet stoppen (+952 B raw en +255 B gzip).
+    // Contract verwijderen en herberekenen (+4.599 B raw en +827 B gzip).
+    // Algemene kostenmelding verwijderd in 824cb381 (−228 B raw en +18 B gzip op Node 24.14.1).
+    // Controllerkoppeling en aanvullingen, gemeten met Node 24.14.1 (1.726.576 B raw, 510.130 B gzip).
+    // Periodes zonder prijs en tariefkoppeling vanuit Verbruik (+5.845 B raw en +2.400 B gzip).
+    // Historical edit offers plus the compact missing-cost list and manual rate input:
+    // measured 1,736,902 B raw with Node 24.14.1, including the shared allowance above.
+    // Historical dual-rate hourly coverage and the optional estimate (+1 KiB raw).
+    // The rebased Tarieven 4 stack and hourly result validation require another 256 raw bytes.
+    raw: 1_734_880,
+    // Expliciete keuze voor de volgende vaste stroomprijs (+452 B gzip na de layoutwijziging).
+    // Inkoopvergoeding op de tariefkaart en bron onder de grafiek (+4 B gzip).
+    gzipBaselineCeiling: 513_947,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -217,5 +234,17 @@ export const WEB_BUNDLE_BUDGETS = [
   // Flat rows instead of cards in cards for access and cloud: +73 B raw (Node 24.4.1); 40 B raw headroom.
   // Merged: dev's dual-rate budget plus the cloud's +1,215 B raw.
   // Cloud app links on one line without underline: +47 B raw versus dev 886b1e14 (Node 24.4.1); 40 B raw headroom.
-  { file: "css/openquatt-app.css", raw: 246_235, gzipBaselineCeiling: 48_750 },
+  // Responsieve contractdialoog op a8bb4b27: +3.677 B raw en +764 B gzip (Node 24.14.1).
+  // Datuminvoer, kalender en tarieftypes: +1.319 B raw en +308 B gzip.
+  // Acties en indicatie voor gekozen contract (+87 B raw en +15 B gzip).
+  // Bewerk en Herberekenen naast elkaar op brede schermen (+142 B raw en +6 B gzip).
+  // Verwijderbevestiging en herberekening (+1.531 B raw en +309 B gzip).
+  // Tariefkaarten met de actieve bron (+445 B raw, +102 B gzip).
+  // Uitlijning van tariefperiodes en gedeelde iconen (+500 B raw, +155 B gzip).
+  // Tarief toepassen met expliciete prijskeuze (+499 B raw, +98 B gzip).
+  // Periodes zonder prijs boven de grafiek (+618 B raw en +145 B gzip).
+  // Kleinere bronvermelding onder de kwartiergrafiek (+87 B raw, +18 B gzip).
+  // Kwartiergrafiek met vaste aslabels en prijsopbouw (+674 B raw, +161 B gzip).
+  // The missing-cost list is collapsed below the chart (255,937 B raw).
+  { file: "css/openquatt-app.css", raw: 256_000, gzipBaselineCeiling: 51_505 },
 ];
