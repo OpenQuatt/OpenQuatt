@@ -5,7 +5,7 @@ on:
     workflows: [PR Test Firmware Build, PR Test Firmware Cleanup Signal]
     types: [completed]
   schedule:
-    - cron: '17,47 * * * *'
+    - cron: '17 3 * * 1'
 
 permissions: {}
 
