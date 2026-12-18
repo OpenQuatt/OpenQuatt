@@ -2488,7 +2488,7 @@ int main() {
     H h;
     h.contract_timezone_ = "Europe/Amsterdam";
     h.history_enabled = false;
-    h.clock.sample = Clock::Time::from_epoch_local(boundary - 20);
+    h.clock.sample = Clock::Time::from_epoch_local(boundary - 30);
     h.set_cost_rates(.25, 1.24, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
     assert(h.current_heating_rates().electricity == 250000);
     h.synchronize_contract_clock();
@@ -2500,7 +2500,7 @@ int main() {
     h.capture_day_totals();
     assert(h.current_heating_rates().electricity == 250000);
     monotonic_ms += 30000;
-    h.clock.sample = Clock::Time::from_epoch_local(boundary + 10);
+    h.clock.sample = Clock::Time::from_epoch_local(boundary);
     h.capture_day_totals();
     const auto rates = h.current_heating_rates();
     assert(rates.electricity == 300000 && rates.gas == 1240000);
@@ -2713,6 +2713,14 @@ int main() {
       restored.synchronize_contract_clock();
       assert(restored.current_heating_rates().electricity == (scenario == 6 ? costs::NO_PRICE : january_electricity));
       assert(restored.current_heating_rates().gas == (scenario == 1 ? costs::NO_PRICE : january_gas));
+      if (scenario == 1) {
+        sample(7 * 3600U - 50, 3, 1.6f);  // 20 seconds before the end of the Dutch off-peak window.
+        assert(h.current_heating_rates().electricity == 190000);
+        const auto booked = h.current_costs_.electricity_pico;
+        sample(20, 4, 1.6f);
+        assert(h.current_costs_.electricity_pico - booked == 190000000000LL);
+        assert(h.current_heating_rates().electricity == 300000);
+      }
       if (scenario == 0) {
         const auto commits = contract_commits;
         restored.wall_override_ms = uint64_t(boundary - 1) * 1000;

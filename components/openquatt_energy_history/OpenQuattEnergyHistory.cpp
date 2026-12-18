@@ -2350,47 +2350,31 @@ OpenQuattEnergyHistory::HeatingRates OpenQuattEnergyHistory::current_heating_rat
   struct timeval wall{};
   const bool wall_available = gettimeofday(&wall, nullptr) == 0;
   const auto now = wall_available ? ESPTime::from_epoch_local(wall.tv_sec) : ESPTime{};
-  const bool timed_rate_available = now.is_valid();
+  const bool valid_time = now.is_valid();
   const auto epoch = static_cast<uint32_t>(now.timestamp);
-  const auto utc_ms = wall_available ? wall_ms_(wall) : 0U;
-  HeatingRates rates{
-      timed_rate_available || !this->fixed_electricity_.active() ? this->fixed_electricity_.at(epoch) : costs::NO_PRICE,
-      this->cost_meter_.fixed_gas_rate()};
-  if (this->state_() != nullptr && this->state_()->dynamic_tariffs.active()) {
-    auto& dynamic = this->state_()->dynamic_tariffs;
+  const auto utc_ms = valid_time ? wall_ms_(wall) : 0U;
+  auto* state = this->state_();
+  if (this->contract_timezone_ && !state) return {};
+  const auto elapsed = state ? sample_ms - static_cast<uint32_t>(state->last_contract_tick) : 0U;
+  const bool trusted =
+      state && valid_time && state->contract_clock.qualified({utc_ms, state->last_contract_tick + elapsed});
+  const auto quote = [&](size_t index, int32_t regular) {
+    if (!state) return regular;
     costs::TariffSchedule view;
-    if (dynamic.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms, view) != nullptr)
-      rates.electricity =
-          timed_rate_available && utc_ms >= view.valid_from_ms ? costs::tariff_at(view, epoch) : costs::NO_PRICE;
-    if (dynamic.schedule(costs::energyzero::Carrier::GAS, sample_ms, view) != nullptr)
-      rates.gas =
-          timed_rate_available && utc_ms >= view.valid_from_ms ? costs::tariff_at(view, epoch) : costs::NO_PRICE;
-  }
-  if (this->contract_timezone_) {
-    if (!this->state_() || this->contract_storage_unconfirmed_.load()) return {};
-    const auto& state = *this->state_();
-    const auto elapsed = sample_ms - static_cast<uint32_t>(state.last_contract_tick);
-    const auto trusted =
-        timed_rate_available && state.contract_clock.qualified({utc_ms, state.last_contract_tick + elapsed});
-    const auto contract_quote = [&](size_t index, int32_t legacy) {
-      const auto& link = state.contract_catalog.use[index];
-      if (link.since) {
-        const auto* row = link.selected(state.contract_catalog.records[index], utc_ms);
-        if (!trusted || !row) return costs::NO_PRICE;
-        if (row->type != costs::ContractType::ENERGYZERO) return row->rates().at(epoch);
-        costs::TariffSchedule view;
-        const auto id = index ? costs::energyzero::Carrier::GAS : costs::energyzero::Carrier::ELECTRICITY;
-        if (this->state_()->dynamic_tariffs.schedule(id, sample_ms, view) && utc_ms >= view.valid_from_ms)
-          return costs::tariff_at(view, epoch);
-        return costs::NO_PRICE;
-      }
-      const auto* due = timed_rate_available ? state.contract_catalog.records[index].latest_plan(epoch) : nullptr;
-      return due ? costs::NO_PRICE : legacy;
-    };
-    rates.electricity = contract_quote(0, rates.electricity);
-    rates.gas = contract_quote(1, rates.gas);
-  }
-  return rates;
+    auto* schedule = this->contract_rate_(index, sample_ms, utc_ms, {trusted ? utc_ms : 0U}, nullptr, view);
+    if (!schedule && state->dynamic_tariffs.active()) {
+      const auto carrier = index ? costs::energyzero::Carrier::GAS : costs::energyzero::Carrier::ELECTRICITY;
+      schedule = state->dynamic_tariffs.schedule(carrier, sample_ms, view);
+    }
+    // The meter can carry a recent quote. Heating decisions require the actual price now.
+    return !schedule                                         ? regular
+           : valid_time && utc_ms >= schedule->valid_from_ms ? costs::tariff_at(*schedule, epoch)
+                                                             : costs::NO_PRICE;
+  };
+  return {
+      quote(0, valid_time || !this->fixed_electricity_.active() ? this->fixed_electricity_.at(epoch) : costs::NO_PRICE),
+      quote(1, this->cost_meter_.fixed_gas_rate()),
+  };
 }
 
 void OpenQuattEnergyHistory::set_cost_auxiliary_quality(bool valid, float power_w) {
@@ -3109,7 +3093,8 @@ const costs::TariffSchedule* OpenQuattEnergyHistory::contract_rate_(size_t index
       timeline.carry.from_ms = link.boundary_ms();
     } else {
       const auto start = static_cast<uint32_t>((utc_ms - costs::MAX_SAMPLE_MS) / 1000U);
-      const auto end = static_cast<uint32_t>((utc_ms + 999U) / 1000U);
+      // Cover the current second for an instantaneous quote at a tariff boundary.
+      const auto end = static_cast<uint32_t>(utc_ms / 1000U + 1U);
       timeline = {carrier.periods,
                   costs::FixedElectricityTariff::periods_for(row->rates(), start, end, carrier.periods),
                   link.boundary_ms()};
