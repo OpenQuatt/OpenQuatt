@@ -20,18 +20,20 @@ esphome:
           esphome::openquatt_incident_manager::set_power_house_resume_reader([]() {
             return oq_power_house_runtime::runtime().restart_state();
           });
-          oq_boot_resume_runtime::ota_hold_reader = esphome::openquatt_incident_manager::ota_cycle_hold;
-          esphome::openquatt_incident_manager::set_ota_resume_guard_reader([]() {
+          oq_boot_resume_runtime::ota_hold_reader = [](uint8_t hp, uint32_t now) {
+            return id(oq_ota_handoff).cycle_hold(hp, now);
+          };
+          esphome::openquatt_incident_manager::set_ota_resume_guard_reader([](bool veto_only) {
             const uint32_t now = millis();
             uint8_t mask = 0U;
-            if (id(oq_incident_manager).ota_resume_candidate(1U, now)) {
+            if (id(oq_incident_manager).ota_resume_candidate(1U, now, veto_only)) {
               const auto safety = oq_boot_resume_runtime::capture(true);
-              if (!safety.abort && safety.ready) mask |= 1U;
+              if (!safety.abort && (veto_only || safety.ready)) mask |= 1U;
             }
             #if OQ_TOPOLOGY_DUO
-            if (id(oq_incident_manager).ota_resume_candidate(2U, now)) {
+            if (id(oq_incident_manager).ota_resume_candidate(2U, now, veto_only)) {
               const auto safety = oq_boot_resume_runtime::capture(false);
-              if (!safety.abort && safety.ready) mask |= 2U;
+              if (!safety.abort && (veto_only || safety.ready)) mask |= 2U;
             }
             #endif
             return mask;
@@ -39,25 +41,31 @@ esphome:
           oq_boot_resume_runtime::minimum_flow_lph = (float) ${oq_cm_min_flow_lph};
           oq_boot_resume_runtime::read_sources = [](uint64_t now) {
             const auto& sources = oq_sensor_source::runtime();
-            const auto flow = sources.flow_selection();
-            #if OQ_TOPOLOGY_DUO
-            const auto& hp2_flow = oq_sources::hp2.flow;
-            #else
-            const oq_sources::RawFloatReceipt hp2_flow{};
-            #endif
-            #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
-            const auto& controller_flow = oq_sources::controller_flow;
-            const bool primary_is_controller = id(hp_generation).has_state() &&
-                id(hp_generation).current_option() == "V1";
-            #else
-            const oq_sources::RawFloatReceipt controller_flow{};
-            const bool primary_is_controller = false;
-            #endif
-            const bool fresh = oq_boot_resume::flow_fresh(
-                flow, {oq_sources::hp1.flow, hp2_flow, controller_flow, primary_is_controller, OQ_TOPOLOGY_DUO != 0},
-                now, oq_boot_resume::TELEMETRY_FRESH_MS);
-            return oq_boot_resume_runtime::Sources{sources.heating_enable_valid(), sources.heating_enable_value(),
-                                                   fresh, flow.value};
+            const float flow = sources.verified_flow_lph(now, oq_boot_resume::TELEMETRY_FRESH_MS,
+                                                         ${oq_flow_mismatch_threshold_lph});
+            const auto supply = sources.system_supply_receipt();
+            const auto [room, setpoint] = sources.current_room_inputs(
+                millis(), (${oq_ot_room_temperature_fresh_expr}), (${oq_ot_room_setpoint_fresh_expr}),
+                ${ha_room_temperature_stale_s}UL, ${api_input_room_temperature_stale_s}UL, ${api_input_room_setpoint_stale_s}UL);
+            const auto ot = [](auto* src) { return src->has_state() && src->current_option() == "OT thermostat"; };
+            const auto enable = sources.heating_enable();
+            oq_boot_resume_runtime::Sources result{enable.valid, enable.value,
+                flow, supply.fresh(now, oq_boot_resume::TELEMETRY_FRESH_MS) ? supply.value : NAN,
+                id(max_water_temp_limit_c).state, false, id(oq_cm_override).active_index().value_or(0) != 0,
+                std::isfinite(id(outside_temp_selected).state) && !id(oq_outside_temp_selected_hold_active)};
+            result.require_permission(ot(id(heating_enable_source)));
+            result.require(room.valid, ot(id(room_temp_source)));
+            result.require(setpoint.valid, ot(id(room_setpoint_source)));
+            if (id(oq_heat_mode_code) == 1) {
+              const bool via_ot = ot(id(heating_supply_target_source));
+              const auto source = id(heating_supply_target_source).current_option();
+              // A missing API target uses the local curve. Heating Enable is checked separately above.
+              result.require(via_ot ? (${oq_ot_supply_target_fresh_expr}) : source == "Heating curve" ||
+                  (!id(oq_heating_supply_target_selected_hold_active) &&
+                   (std::isfinite(id(heating_supply_target_selected).state) ||
+                    (source == "API input" && std::isfinite(id(oq_supply_target_temp).state)))), via_ot);
+            }
+            return result;
           };
           // Keep technical-stop and defrost gates live for queued control writes/retries.
           id(mod_bus).set_command_guard(oq_command_runtime::queued_address);

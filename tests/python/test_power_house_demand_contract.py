@@ -65,7 +65,7 @@ class PowerHouseDemandContractTest(unittest.TestCase):
         self.assertIn("hp2_water_out_temp_last_update_ms", text)
         self.assertIn("config.hp_water_temp_stale_ms", text)
         self.assertIn("select_performance_supply(", DISPATCH_LOGIC)
-        for marker in ("result.stop_inhibited =", "boot_protection_hold(", "min_runtime_window_active("):
+        for marker in ("result.stop_inhibited =", "candidate.previous_applied_level > 0 && !candidate.must_stop", "min_runtime_window_active("):
             self.assertIn(marker, text)
         # #608 run extension: base house need stays apart from effective HP target.
         self.assertIn("oq_power_house_run_extension::evaluate(", text)
@@ -99,7 +99,7 @@ class PowerHouseDemandContractTest(unittest.TestCase):
         # Restoring after the warmup reset would feed saved comfort memory into
         # the current demand calculation, even if demand.next is cleared later.
         text = RUNTIME
-        restore = text.index("this->restore_boot_demand_(demand_input, demand_tuning, config);")
+        restore = text.index("take_power_house_resume(&saved)")
         clear = text.index("if (warming || this->was_warming_) this->demand_state_.comfort_memory_c = 0.0f;")
         calculate = text.index("oq_power_house::decide_startup_demand(")
         self.assertLess(restore, clear)
