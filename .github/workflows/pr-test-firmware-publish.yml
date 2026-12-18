@@ -439,7 +439,6 @@ jobs:
             .number == $number and .base.repo.full_name == $repo and
             (.state == "open" or .state == "closed") and
             (.merged | type == "boolean") and
-            (.base.ref | type == "string") and
             (.labels | type == "array" and all(.[]; .name | type == "string"))
           ' <<< "${PR_JSON}" >/dev/null
           if jq -e '.state == "open" and any(.labels[]; .name == "test-firmware")' \
@@ -454,7 +453,7 @@ jobs:
           if [[ "${HAS_TAG}" == "true" ]]; then
             gh api --method DELETE "${REPO_API}/git/refs/tags/${TAG}" --silent
           fi
-          if jq -e '.state == "closed" and .merged and .base.ref == "dev" and
+          if jq -e '.state == "closed" and .merged and
                     any(.labels[]; .name == "test-firmware")' <<< "${PR_JSON}" >/dev/null; then
             gh api --method DELETE "${REPO_API}/issues/${PR_NUMBER}/labels/test-firmware" --silent
           fi

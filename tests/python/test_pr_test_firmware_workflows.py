@@ -491,7 +491,7 @@ case "$*" in
   "release view "*)
     if [[ "$RELEASE" == missing ]]; then echo "release not found" >&2; exit 1; fi
     echo "$RELEASE" ;;
-  */git/matching-refs/*) echo '[{"ref":"refs/tags/pr-786"},{"ref":"refs/tags/pr-7860"}]' ;;
+  */git/matching-refs/*) echo "$TAGS" ;;
   */pulls/*) [[ "$PR" != unavailable ]] || exit 1; echo "$PR" ;;
   "release delete "*|"api --method DELETE "*) printf '%s\\n' "$*" >> calls ;;
   *) exit 99 ;;
@@ -501,24 +501,29 @@ esac
             "number": 786, "state": "closed", "merged": True, "labels": [{"name": "test-firmware"}],
             "base": {"ref": "dev", "repo": {"full_name": "OpenQuatt/OpenQuatt"}},
         }
+        merged_main = {**initial, "base": {**initial["base"], "ref": "main"}}
+        matching_tags = '[{"ref":"refs/tags/pr-786"},{"ref":"refs/tags/pr-7860"}]'
         prerelease = '{"tagName":"pr-786","isPrerelease":true}'
         release = "release delete pr-786 --repo OpenQuatt/OpenQuatt --yes"
         tag = "api --method DELETE repos/OpenQuatt/OpenQuatt/git/refs/tags/pr-786 --silent"
         label = "api --method DELETE repos/OpenQuatt/OpenQuatt/issues/786/labels/test-firmware --silent"
-        for pr, release_info, expected, success in (
-            (initial, prerelease, [release, tag, label], True),
-            (initial, "missing", [tag, label], True),
-            ({**initial, "merged": False}, prerelease, [release, tag], True),
-            ({**initial, "base": {**initial["base"], "ref": "main"}}, prerelease, [release, tag], True),
-            ({**initial, "state": "open", "merged": False}, prerelease, [], True),
-            ({**initial, "state": "open", "merged": False, "labels": []}, prerelease, [release, tag], True),
-            ({**initial, "labels": None}, prerelease, [], False),
-            ("unavailable", prerelease, [], False),
-            (initial, '{"tagName":"pr-786","isPrerelease":false}', [], False),
+        for pr, release_info, tags, expected, success in (
+            (initial, prerelease, matching_tags, [release, tag, label], True),
+            (initial, "missing", matching_tags, [tag, label], True),
+            (merged_main, prerelease, matching_tags, [release, tag, label], True),
+            (merged_main, "missing", "[]", [label], True),
+            ({**merged_main, "labels": []}, "missing", "[]", [], True),
+            ({**initial, "merged": False}, prerelease, matching_tags, [release, tag], True),
+            ({**initial, "state": "open", "merged": False}, prerelease, matching_tags, [], True),
+            ({**initial, "state": "open", "merged": False, "labels": []},
+             prerelease, matching_tags, [release, tag], True),
+            ({**initial, "labels": None}, prerelease, matching_tags, [], False),
+            ("unavailable", prerelease, matching_tags, [], False),
+            (initial, '{"tagName":"pr-786","isPrerelease":false}', matching_tags, [], False),
         ):
-            with self.subTest(pr=pr, release=release_info):
+            with self.subTest(pr=pr, release=release_info, tags=tags):
                 result, calls, _ = self.run_cleanup_step(
-                    "Delete PR test release and tag", gh_script, RELEASE=release_info,
+                    "Delete PR test release and tag", gh_script, RELEASE=release_info, TAGS=tags,
                     PR=pr if isinstance(pr, str) else json.dumps(pr),
                 )
                 self.assertEqual(success, result.returncode == 0, result.stderr)
