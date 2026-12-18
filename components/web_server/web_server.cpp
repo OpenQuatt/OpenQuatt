@@ -373,9 +373,6 @@ void WebServer::setup() {
   }
 #endif
 
-#ifdef USE_ESP32
-  this->base_->add_handler(&this->events_);
-#endif
   this->base_->add_handler(this);
 
   // OTA is now handled by the web_server OTA platform
@@ -625,7 +622,7 @@ static void set_json_icon_state_value(JsonObject root, EntityBase* obj, const ch
 #ifdef USE_SENSOR
 void WebServer::on_sensor_update(sensor::Sensor* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, sensor_state_json_generator);
+  this->events_.deferrable_send_state(obj, sensor_state_json_generator);
 }
 void WebServer::handle_sensor_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (sensor::Sensor* obj : App.get_sensors()) {
@@ -688,7 +685,7 @@ static __attribute__((noinline)) void set_weather_text_json(JsonObject root, Ent
 #ifdef USE_TEXT_SENSOR
 void WebServer::on_text_sensor_update(text_sensor::TextSensor* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, text_sensor_state_json_generator);
+  this->events_.deferrable_send_state(obj, text_sensor_state_json_generator);
 }
 void WebServer::handle_text_sensor_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (text_sensor::TextSensor* obj : App.get_text_sensors()) {
@@ -749,7 +746,7 @@ static void execute_switch_action(switch_::Switch* obj, SwitchAction action) {
 
 void WebServer::on_switch_update(switch_::Switch* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, switch_state_json_generator);
+  this->events_.deferrable_send_state(obj, switch_state_json_generator);
 }
 void WebServer::handle_switch_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (switch_::Switch* obj : App.get_switches()) {
@@ -847,7 +844,7 @@ void WebServer::button_json_(button::Button* obj, JsonDetail start_config, json:
 #ifdef USE_BINARY_SENSOR
 void WebServer::on_binary_sensor_update(binary_sensor::BinarySensor* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, binary_sensor_state_json_generator);
+  this->events_.deferrable_send_state(obj, binary_sensor_state_json_generator);
 }
 void WebServer::handle_binary_sensor_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (binary_sensor::BinarySensor* obj : App.get_binary_sensors()) {
@@ -886,7 +883,7 @@ void WebServer::binary_sensor_json_(binary_sensor::BinarySensor* obj, bool value
 #ifdef USE_FAN
 void WebServer::on_fan_update(fan::Fan* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, fan_state_json_generator);
+  this->events_.deferrable_send_state(obj, fan_state_json_generator);
 }
 void WebServer::handle_fan_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (fan::Fan* obj : App.get_fans()) {
@@ -962,7 +959,7 @@ void WebServer::fan_json_(fan::Fan* obj, JsonDetail start_config, json::JsonBuil
 #ifdef USE_LIGHT
 void WebServer::on_light_update(light::LightState* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, light_state_json_generator);
+  this->events_.deferrable_send_state(obj, light_state_json_generator);
 }
 void WebServer::handle_light_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (light::LightState* obj : App.get_lights()) {
@@ -1039,7 +1036,7 @@ void WebServer::light_json_(light::LightState* obj, JsonDetail start_config, jso
 #ifdef USE_COVER
 void WebServer::on_cover_update(cover::Cover* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, cover_state_json_generator);
+  this->events_.deferrable_send_state(obj, cover_state_json_generator);
 }
 void WebServer::handle_cover_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (cover::Cover* obj : App.get_covers()) {
@@ -1122,7 +1119,7 @@ void WebServer::cover_json_(cover::Cover* obj, JsonDetail start_config, json::Js
 #ifdef USE_NUMBER
 void WebServer::on_number_update(number::Number* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, number_state_json_generator);
+  this->events_.deferrable_send_state(obj, number_state_json_generator);
 }
 void WebServer::handle_number_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (auto* obj : App.get_numbers()) {
@@ -1185,7 +1182,7 @@ void WebServer::number_json_(number::Number* obj, float value, JsonDetail start_
 #ifdef USE_DATETIME_DATE
 void WebServer::on_date_update(datetime::DateEntity* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, date_state_json_generator);
+  this->events_.deferrable_send_state(obj, date_state_json_generator);
 }
 void WebServer::handle_date_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (auto* obj : App.get_dates()) {
@@ -1242,7 +1239,7 @@ void WebServer::date_json_(datetime::DateEntity* obj, JsonDetail start_config, j
 #ifdef USE_DATETIME_TIME
 void WebServer::on_time_update(datetime::TimeEntity* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, time_state_json_generator);
+  this->events_.deferrable_send_state(obj, time_state_json_generator);
 }
 void WebServer::handle_time_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (auto* obj : App.get_times()) {
@@ -1298,7 +1295,7 @@ void WebServer::time_json_(datetime::TimeEntity* obj, JsonDetail start_config, j
 #ifdef USE_DATETIME_DATETIME
 void WebServer::on_datetime_update(datetime::DateTimeEntity* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, datetime_state_json_generator);
+  this->events_.deferrable_send_state(obj, datetime_state_json_generator);
 }
 void WebServer::handle_datetime_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (auto* obj : App.get_datetimes()) {
@@ -1355,7 +1352,7 @@ void WebServer::datetime_json_(datetime::DateTimeEntity* obj, JsonDetail start_c
 #ifdef USE_TEXT
 void WebServer::on_text_update(text::Text* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, text_state_json_generator);
+  this->events_.deferrable_send_state(obj, text_state_json_generator);
 }
 void WebServer::handle_text_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (auto* obj : App.get_texts()) {
@@ -1444,7 +1441,7 @@ void WebServer::text_json_(text::Text* obj, const std::string& value, JsonDetail
 #ifdef USE_SELECT
 void WebServer::on_select_update(select::Select* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, select_state_json_generator);
+  this->events_.deferrable_send_state(obj, select_state_json_generator);
 }
 void WebServer::handle_select_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (auto* obj : App.get_selects()) {
@@ -1508,7 +1505,7 @@ void WebServer::select_json_(select::Select* obj, StringRef value, JsonDetail st
 #ifdef USE_CLIMATE
 void WebServer::on_climate_update(climate::Climate* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, climate_state_json_generator);
+  this->events_.deferrable_send_state(obj, climate_state_json_generator);
 }
 void WebServer::handle_climate_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (auto* obj : App.get_climates()) {
@@ -1690,7 +1687,7 @@ static void execute_lock_action(lock::Lock* obj, LockAction action) {
 
 void WebServer::on_lock_update(lock::Lock* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, lock_state_json_generator);
+  this->events_.deferrable_send_state(obj, lock_state_json_generator);
 }
 void WebServer::handle_lock_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (lock::Lock* obj : App.get_locks()) {
@@ -1748,7 +1745,7 @@ void WebServer::lock_json_(lock::Lock* obj, lock::LockState value, JsonDetail st
 #ifdef USE_VALVE
 void WebServer::on_valve_update(valve::Valve* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, valve_state_json_generator);
+  this->events_.deferrable_send_state(obj, valve_state_json_generator);
 }
 void WebServer::handle_valve_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (valve::Valve* obj : App.get_valves()) {
@@ -1827,7 +1824,7 @@ void WebServer::valve_json_(valve::Valve* obj, JsonDetail start_config, json::Js
 #ifdef USE_ALARM_CONTROL_PANEL
 void WebServer::on_alarm_control_panel_update(alarm_control_panel::AlarmControlPanel* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, alarm_control_panel_state_json_generator);
+  this->events_.deferrable_send_state(obj, alarm_control_panel_state_json_generator);
 }
 void WebServer::handle_alarm_control_panel_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (alarm_control_panel::AlarmControlPanel* obj : App.get_alarm_control_panels()) {
@@ -1908,7 +1905,7 @@ void WebServer::alarm_control_panel_json_(alarm_control_panel::AlarmControlPanel
 #ifdef USE_WATER_HEATER
 void WebServer::on_water_heater_update(water_heater::WaterHeater* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, water_heater_state_json_generator);
+  this->events_.deferrable_send_state(obj, water_heater_state_json_generator);
 }
 void WebServer::handle_water_heater_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (water_heater::WaterHeater* obj : App.get_water_heaters()) {
@@ -2200,7 +2197,7 @@ void WebServer::radio_frequency_json_(radio_frequency::RadioFrequency* obj, Json
 #ifdef USE_EVENT
 void WebServer::on_event(event::Event* obj) {
   if (!this->include_internal_ && obj->is_internal()) return;
-  this->events_.deferrable_send_state(obj, false, event_state_json_generator);
+  this->events_.deferrable_send_state(obj, event_state_json_generator);
 }
 
 void WebServer::handle_event_request(AsyncWebServerRequest* request, const UrlMatch& match) {
@@ -2254,7 +2251,7 @@ void WebServer::event_json_(event::Event* obj, StringRef event_type, JsonDetail 
 
 #ifdef USE_UPDATE
 void WebServer::on_update(update::UpdateEntity* obj) {
-  this->events_.deferrable_send_state(obj, false, update_state_json_generator);
+  this->events_.deferrable_send_state(obj, update_state_json_generator);
 }
 void WebServer::handle_update_request(AsyncWebServerRequest* request, const UrlMatch& match) {
   for (update::UpdateEntity* obj : App.get_updates()) {
@@ -2322,9 +2319,7 @@ bool WebServer::canHandle(AsyncWebServerRequest* request) const {
 
   // Static URL checks - use ESPHOME_F to keep strings in flash on ESP8266
   if (url == ESPHOME_F("/")) return true;
-#if !defined(USE_ESP32) && defined(USE_ARDUINO)
-  if (url == ESPHOME_F("/events")) return true;
-#endif
+  if (url == ESPHOME_F("/events")) return request->method() == HTTP_GET;
 #ifdef USE_WEBSERVER_CSS_INCLUDE
   if (url == ESPHOME_F("/0.css")) return true;
 #endif
@@ -2455,12 +2450,14 @@ void WebServer::handleRequest(AsyncWebServerRequest* request) {
     return;
   }
 
-#if !defined(USE_ESP32) && defined(USE_ARDUINO)
   if (url == ESPHOME_F("/events")) {
+#ifdef USE_ESP32
+    this->events_.handle_request(request, this);
+#else
     this->events_.add_new_client(this, request);
+#endif
     return;
   }
-#endif
 
 #ifdef USE_WEBSERVER_CSS_INCLUDE
   if (url == ESPHOME_F("/0.css")) {

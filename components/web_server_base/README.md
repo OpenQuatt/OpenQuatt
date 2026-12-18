@@ -36,6 +36,11 @@ ESPHome 2026.11.0 includes the four-decimal formatter from ESPHome #20800.
 OpenQuatt uses that upstream code and adapts socket accounting for the
 native HTTPD backend in 2026.11.1.
 
+[ESPHome 2026.12.1](https://github.com/esphome/esphome/tree/2026.12.1/esphome/components/web_server_base)
+supplies `stream_head.h`, `stream_response.h` and `chunk.h`. The local batch
+constructor leaves unused iovecs uninitialized. HTTPD now handles partial
+form reads upstream. `test_httpd_form_body.py` exercises that code directly.
+
 ESPHome 2026.10.0 includes the 4512-byte HTTPD task stack from
 [ESPHome #21038](https://github.com/esphome/esphome/pull/21038). The local
 `core_httpd_stack.py` backport and its hook have been removed. The native source

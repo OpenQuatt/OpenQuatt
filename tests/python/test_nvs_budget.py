@@ -36,7 +36,8 @@ class NvsBudgetTest(unittest.TestCase):
         self.assertEqual(entries["PHY version"], 1)
         self.assertEqual(entries["API Noise PSK"], 3)
         self.assertEqual(entries["factory reset"], 3)
-        self.assertEqual(sum(entries.values()), 89)
+        self.assertEqual(entries["ESPHome format metadata"], 1)
+        self.assertEqual(sum(entries.values()), 90)
         config = q_config()
         config["esp32"] = {"framework": {"sdkconfig_options": {"CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE": False}}}
         self.assertNotIn("PHY calibration", budget.estimate_system_preferences(config))
@@ -46,6 +47,15 @@ class NvsBudgetTest(unittest.TestCase):
         self.assertNotIn("safe mode", budget.estimate_system_preferences(config))
         del config["api"]["encryption"]
         self.assertNotIn("API Noise PSK", budget.estimate_system_preferences(config))
+
+    def test_migration_reserves_both_entity_keys_but_globals_only_once(self) -> None:
+        entries, keys = budget.estimate_entity_preferences({
+            "number": [{"restore_value": True}, {"restore_value": False}],
+            "switch": [{"restore_mode": "RESTORE_DEFAULT_OFF"}],
+            "text": [{"restore_value": True, "max_length": 64}],
+            "globals": [{"restore_value": True, "type": "int"}],
+        })
+        self.assertEqual(budget.migration_entries(entries, keys), 2 + budget.blob_entries(65))
 
     def test_blob_chunk_overhead(self) -> None:
         self.assertEqual(budget.blob_entries(1904), 62)
@@ -62,11 +72,11 @@ class NvsBudgetTest(unittest.TestCase):
             partition.write_text("nvs,data,nvs,0x9000,0x6000\n")
             config["esp32"] = {"partitions": str(partition)}
             with patch.object(budget, "load_validated_config", return_value=config), patch.object(
-                budget, "estimate_entity_preferences", return_value=({"entities": 433}, {"entities": 142})
+                budget, "estimate_entity_preferences", return_value=({"numbers": 300}, {"numbers": 100})
             ), contextlib.redirect_stdout(io.StringIO()) as output:
                 result = budget.check_config(Path("unused.yaml"))
             self.assertEqual(result, 1)
-            self.assertIn("estimated=607 available=23 required=100", output.getvalue())
+            self.assertIn("estimated=575 available=55 required=100", output.getvalue())
             self.assertIn("NVS budget: FAIL", output.getvalue())
             self.assertEqual(budget.REQUIRED_AVAILABLE_ENTRIES, 100)
 

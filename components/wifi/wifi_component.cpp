@@ -1124,6 +1124,7 @@ void WiFiComponent::set_sta(const WiFiAP& ap) {
   this->init_sta(1);
   this->add_sta(ap);
   this->selected_sta_index_ = 0;
+  this->connect_attempts_ = 0;
   // When new credentials are set (e.g., from improv), skip cooldown to retry immediately
   this->skip_cooldown_next_cycle_ = true;
 }
@@ -1150,9 +1151,7 @@ WiFiAP WiFiComponent::build_params_for_current_phase_() {
 
     case WiFiRetryPhase::EXPLICIT_HIDDEN:
     case WiFiRetryPhase::RETRY_HIDDEN:
-      // Hidden network mode: clear BSSID/channel to trigger probe request
-      // (both explicit hidden and retry hidden use same behavior)
-      params.clear_bssid();
+      // Probe every channel in case the AP moved, but keep a pinned BSSID.
       params.clear_channel();
       break;
 
@@ -1357,6 +1356,7 @@ void WiFiComponent::start_connecting(const WiFiAP& ap) {
     this->state_ = WIFI_COMPONENT_STATE_COOLDOWN;
   } else {
     this->state_ = WIFI_COMPONENT_STATE_STA_CONNECTING;
+    if (this->connect_attempts_ != UINT8_MAX) this->connect_attempts_++;
   }
   this->action_started_ = millis();
 }

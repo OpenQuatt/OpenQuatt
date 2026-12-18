@@ -1,4 +1,4 @@
-"""Build-local manifest validation and serialized HTTPS OTA for ESPHome 2026.11.1."""
+"""Build-local manifest validation and serialized HTTPS OTA for ESPHome 2026.12.1."""
 
 from __future__ import annotations
 

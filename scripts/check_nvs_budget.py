@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Fail when a validated ESPHome config leaves too little usable NVS space.
 
-ESP-IDF NVS stores ESPHome preferences as blobs. A blob consumes an index,
+ESPHome 2026.12 keeps unchanged legacy blobs and stores new values up to
+8 bytes as integers. Reserve the legacy blobs, the additional entries for renamed
+entity keys, and format metadata. A blob consumes an index,
 one header per chunk and one 32-byte entry per payload block. One page is
-kept available for garbage collection. Legacy/vendor records are not inferred
+kept available for garbage collection. Other historical and vendor records are not inferred
 from YAML; validate the estimate against runtime NVS statistics as well.
 """
 
@@ -124,6 +126,14 @@ def estimate_entity_preferences(config: Any) -> tuple[dict[str, int], dict[str, 
     return dict(entries), dict(keys)
 
 
+def migration_entries(entries: dict[str, int], keys: dict[str, int]) -> int:
+    # ESPHome migrates the sanitized object ID to the raw entity name.
+    # Both keys may remain. Globals retain their own storage key.
+    small = {"numbers", "selects", "switches", "restored sensors"}
+    return sum(keys[category] if category in small else count
+               for category, count in entries.items() if category != "globals")
+
+
 def component_instances(config: Any, component: str) -> int:
     if component not in config:
         return 0
@@ -145,7 +155,7 @@ def estimate_custom_preferences(config: Any) -> dict[str, int]:
 
 
 def estimate_system_preferences(config: Any) -> dict[str, int]:
-    entries = {"namespace esphome": 1}
+    entries = {"namespace esphome": 1, "ESPHome format metadata": 1}
     if component_instances(config, "openquatt_incident_manager"):
         entries["namespace openquatt"] = 1
     if component_instances(config, "openquatt_cloud"):
@@ -194,7 +204,8 @@ def check_config(config_path: Path) -> int:
     system_entries = estimate_system_preferences(config)
     usable_entries = (pages - NVS_GC_RESERVED_PAGES) * NVS_ENTRIES_PER_PAGE
     reserved_entries = sum(custom_entries.values()) + sum(system_entries.values())
-    estimated_entries = sum(entity_entries.values()) + reserved_entries
+    migration = migration_entries(entity_entries, entity_keys)
+    estimated_entries = sum(entity_entries.values()) + reserved_entries + migration
     available_entries = usable_entries - estimated_entries
 
     for category in sorted(entity_entries):
@@ -204,7 +215,8 @@ def check_config(config_path: Path) -> int:
     for category, entries in system_entries.items():
         print(f"system/{category}: entries={entries}")
     print(f"{'OpenQuatt/system':18} keys={'-':>3} entries={reserved_entries:3}")
-    print("NVS estimate: two PHY chunks assumed; legacy/vendor records and fragmentation need runtime measurement")
+    print(f"ESPHome entity key migration: entries={migration}")
+    print("NVS estimate: old and new entity keys, two PHY chunks. Measure other records and fragmentation at runtime.")
     print(
         f"NVS budget: partition=0x{partition_size:X} usable={usable_entries} "
         f"estimated={estimated_entries} available={available_entries} "
