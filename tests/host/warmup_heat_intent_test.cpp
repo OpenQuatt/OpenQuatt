@@ -6,6 +6,7 @@
 #include "openquatt/includes/control/oq_hp_supervisory_logic.h"
 #include "openquatt/includes/control/oq_power_house_demand_logic.h"
 #include "openquatt/includes/control/oq_power_house_run_extension_logic.h"
+#include "openquatt/includes/control/oq_power_house_warmup_policy.h"
 #include "openquatt/includes/control/oq_supervisory_state_logic.h"
 #include "openquatt/includes/control/oq_warmup_runtime.h"
 
@@ -41,9 +42,9 @@ struct Entities {
 namespace {
 constexpr float kMinimumW = 2527.63f;
 
-// Exercise the actual lifecycle, input adapter, intent, demand and low-load
-// helpers. The existing PH minimum-power glue is reproduced below; dispatch,
-// minimum on/off timers and physical compressor feedback remain HIL scope.
+// Exercise the actual lifecycle, intent, demand, low-load and shared Power House
+// warmup-policy helpers. Candidate performance, dispatch, minimum on/off timers
+// and physical compressor feedback remain HIL scope.
 struct Simulation {
   oq_warmup_runtime::Runtime warmup;
   oq_warmup::Settings settings;
@@ -56,6 +57,7 @@ struct Simulation {
   float fast_floor_w = 0;
   float requested_w = 0;
   float water_factor = 1;
+  oq_warmup_runtime::ControlTarget last_target{22, false};
 
   Simulation(float room = 20.05859375f, float below = 0.1f, float step = 0.1f) {
     entities = {};
@@ -70,10 +72,22 @@ struct Simulation {
     input.now_ms = now;
     input.room_c = room;
     input.requested_c = requested;
+    const auto normal = oq_heat_intent::evaluate(
+        {now, true, entities.heating_enable_valid.state != 0.0f, entities.heating_enable_selected.state != 0.0f, true,
+         true, compressor, 1, room, requested, input.comfort_below_c, 0.20f, 10000UL, requested, true, false},
+        intent_state);
+    input.normal_heat_demand = oq_power_house_warmup_policy::normal_heat_demand_eligible(normal, compressor);
     if (owner_first) warmup.update(input, settings);
     entities.room_temp_selected.state = entities.api_input_room_temperature.state = room;
     entities.room_setpoint_selected.state = entities.api_input_room_setpoint.state = requested;
-    const auto target = warmup.control_target(requested, settings.trigger_c, input.enabled, input.room_c);
+    const auto target = warmup.control_target(requested, settings.trigger_c, input.enabled, input.room_c,
+                                              settings.step_c, input.normal_heat_demand);
+    last_target = target;
+    if (oq_power_house_warmup_policy::zero_trigger_pending(target.limited, settings.trigger_c, compressor ? 1 : 0)) {
+      intent_state = normal.next;
+      assert(!normal.setpoint_raise_edge);
+      return normal;
+    }
     const auto decision = oq_heat_intent_runtime::evaluate(now, compressor, input.comfort_below_c, 10000, false, false,
                                                            intent_state, target.effective_c, fixed && target.limited);
     intent_state = decision.next;
@@ -84,7 +98,9 @@ struct Simulation {
   oq_heat_intent::Decision tick(uint32_t now, float room, float requested = 22, bool owner_first = true,
                                 bool fixed = true) {
     const auto decision = intent(now, room, requested, owner_first, fixed);
-    const auto target = warmup.control_target(requested, settings.trigger_c, input.enabled, input.room_c);
+    const auto target = warmup.control_target(requested, settings.trigger_c, input.enabled, input.room_c,
+                                              settings.step_c, input.normal_heat_demand);
+    last_target = target;
     if (compressor && fast_floor_w > 0) demand_state.last_w = std::max(demand_state.last_w, fast_floor_w);
     if (target.limited) demand_state.comfort_memory_c = 0;
     const oq_power_house::DemandInput demand_input{now, 19.62f,       -10,  18, 10000, room, target.effective_c,
@@ -95,12 +111,11 @@ struct Simulation {
     demand_state = demand.next;
     if (target.limited) demand_state.comfort_memory_c = 0;
     requested_w = demand.requested_w;
-    if ((decision.fast_start || decision.room_recovery_active) && water_factor >= 0.999f) {
-      requested_w = std::max(requested_w, kMinimumW);
-      fast_floor_w = requested_w;
-    } else if (!compressor) {
-      fast_floor_w = 0;
-    }
+    const bool floor_active = oq_power_house_warmup_policy::recovery_floor_active(decision, kMinimumW, water_factor);
+    const auto floor = oq_power_house_warmup_policy::apply_recovery_floor(
+        {requested_w, demand.requested_w, demand.next.last_w, fast_floor_w, NAN, kMinimumW, floor_active, !compressor});
+    requested_w = floor.requested_w;
+    fast_floor_w = floor.fast_floor_w;
     const auto low_load = oq_supervisory_state::update_low_load(
         {now, true, requested_w > 0, true, requested_w, kMinimumW, 0.75f, 1, 200, 900, 1300, 600000}, low_load_state);
     low_load_state = low_load.state;
@@ -140,6 +155,66 @@ void test_ordinary_recovery_and_warmup_step_handoff() {
     assert(sim.starts == (fixed ? 1 : 2));
     assert(sim.stops == (fixed ? 0 : 1));
     std::printf("tester trace %s: starts=%d stops=%d\n", fixed ? "fixed" : "ordinary recovery", sim.starts, sim.stops);
+  }
+}
+
+void test_zero_trigger_uses_normal_heat_permission_only() {
+  Simulation near_target(21.99f, 0.2f);
+  near_target.settings.trigger_c = 0.0f;
+  near_target.input.requested_c = 22.0f;
+  near_target.warmup = {};
+  near_target.warmup.update(near_target.input, near_target.settings);
+  near_target.tick(2000, 21.99f, 22.0f);
+  near_target.tick(62000, 21.99f, 22.0f);
+  assert(!near_target.warmup.active() && !near_target.compressor && near_target.starts == 0);
+
+  // If ordinary heating already started the compressor, zero-trigger warmup
+  // may take over its target without creating another compressor start.
+  Simulation already_running(18.3f, 0.2f);
+  already_running.settings.trigger_c = 0.0f;
+  already_running.input.requested_c = 22.0f;
+  already_running.warmup = {};
+  already_running.warmup.update(already_running.input, already_running.settings);
+  already_running.compressor = true;
+  already_running.starts = 1;
+  already_running.tick(2000, 18.3f, 22.0f);
+  assert(already_running.warmup.active());
+  assert(std::fabs(already_running.warmup.intermediate_target() - 18.4f) < 0.0001f);
+  assert(already_running.compressor && already_running.starts == 1 && already_running.stops == 0);
+}
+
+void test_zero_trigger_waits_for_confirmed_normal_demand() {
+  for (bool owner_first : {false, true}) {
+    oq_warmup_runtime::Runtime warmup;
+    oq_warmup::Settings settings;
+    settings.trigger_c = 0.0f;
+    settings.step_c = 0.1f;
+    oq_warmup::Input warmup_input{2000, true, true, true, 1, 1, 21.8f, 22.0f, 0.2f, false};
+    warmup.update(warmup_input, settings);
+
+    oq_heat_intent::State intent_state;
+    auto normal = oq_heat_intent::evaluate(
+        {2000, true, true, true, true, true, false, 1, 21.8f, 22.0f, 0.2f, 0.20f, 10000UL, 22.0f, true, false},
+        intent_state);
+    assert(normal.room_condition && !normal.fast_start);
+    warmup_input.normal_heat_demand = oq_power_house_warmup_policy::normal_heat_demand_eligible(normal, false);
+    if (owner_first) warmup.update(warmup_input, settings);
+    auto target = warmup.control_target(22.0f, 0.0f, true, 21.8f, 0.1f, warmup_input.normal_heat_demand);
+    assert(!target.limited && std::fabs(target.effective_c - 22.0f) < 0.0001f);
+    intent_state = normal.next;
+
+    normal = oq_heat_intent::evaluate(
+        {12000, true, true, true, true, true, false, 1, 21.8f, 22.0f, 0.2f, 0.20f, 10000UL, 22.0f, true, false},
+        intent_state);
+    assert(normal.fast_start);
+    warmup_input.now_ms = 12000;
+    warmup_input.normal_heat_demand = oq_power_house_warmup_policy::normal_heat_demand_eligible(normal, false);
+    assert(warmup_input.normal_heat_demand);
+    if (owner_first) warmup.update(warmup_input, settings);
+    target = warmup.control_target(22.0f, 0.0f, true, 21.8f, 0.1f, warmup_input.normal_heat_demand);
+    assert(target.limited && std::fabs(target.effective_c - 21.9f) < 0.0001f);
+    if (!owner_first) warmup.update(warmup_input, settings);
+    assert(warmup.active() && std::fabs(warmup.intermediate_target() - 21.9f) < 0.0001f);
   }
 }
 
@@ -378,6 +453,8 @@ void test_warmup_never_fabricates_a_thermostat_raise() {
 }  // namespace
 
 int main() {
+  test_zero_trigger_uses_normal_heat_permission_only();
+  test_zero_trigger_waits_for_confirmed_normal_demand();
   test_ordinary_recovery_and_warmup_step_handoff();
   test_existing_run_and_both_owner_orderings();
   test_step_comfort_matrix_and_noise();

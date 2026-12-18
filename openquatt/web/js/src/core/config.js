@@ -636,6 +636,7 @@
     ["warmupTrigger", DOMAIN_NUMBER, "Controlled warmup trigger"],
     ["warmupStep", DOMAIN_NUMBER, "Controlled warmup step"],
     ["warmupStepTime", DOMAIN_NUMBER, "Controlled warmup step time"],
+    ["warmupMaxHours", DOMAIN_NUMBER, "Controlled warmup maximum duration"],
     ["warmupActive", DOMAIN_BINARY_SENSOR, "Controlled warmup active"],
     ["warmupIntermediateTarget", DOMAIN_SENSOR, "Controlled warmup intermediate target"],
     ["warmupBoost", DOMAIN_SENSOR, "Controlled warmup boost"],
@@ -1112,7 +1113,7 @@
     "phRunExtensionRestartCooldown",
     "phRunExtensionStatus",
   ];
-  export const WARMUP_SETTING_KEYS = ["warmupEnabled", "warmupTrigger", "warmupStep", "warmupStepTime"];
+  export const WARMUP_SETTING_KEYS = ["warmupEnabled", "warmupTrigger", "warmupStep", "warmupStepTime", "warmupMaxHours"];
   export const WARMUP_STATE_KEYS = ["warmupActive", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "warmupStatus", "warmupElapsed"];
   export const FREQUENCY_CAP_KEYS = ["dayMaxHz", "silentMaxHz"];
   export const FREQUENCY_MINIMUM_KEYS = ["hp1MinimumHeatingHz", "hp1MinimumCoolingHz", "hp2MinimumHeatingHz", "hp2MinimumCoolingHz"];
@@ -1684,6 +1685,7 @@
     "phRunExtensionEnabled",
     "phRunExtensionStopMargin",
     "phRunExtensionRestartCooldown",
+    "warmupMaxHours",
     "roomTempSource",
     "roomSetpointSource",
     "outsideTempSource",
@@ -2109,6 +2111,7 @@
   export const FAST_OVERVIEW_KEYS = [
     "warmupStatus",
     "warmupElapsed",
+    "warmupMaxHours",
     "strategy",
     "openquattEnabled",
     "usageTelemetryEnabled",

@@ -357,6 +357,27 @@ inline Candidate minimum_active_candidate(const DispatchInput& in, const Dispatc
   return minimum;
 }
 
+// Only for a gentle restart from standstill. Use the same candidate and peak
+// limit checks as dispatch; an excluded or electrically infeasible unit must
+// not set the requested minimum for its healthy peer.
+inline float minimum_restart_request(const DispatchInput& in, const DispatchTuning& tuning) {
+  Candidate minimum;
+  if (!in.performance_valid) return NAN;
+  for (int unit = 0; unit < (in.duo ? 2 : 1); ++unit) {
+    for (int level = 1; level <= kMaxLevel; ++level) {
+      const auto candidate = make_candidate(in, tuning, unit == 0 ? level : 0, unit == 1 ? level : 0, 0.0f);
+      if (!candidate.valid || candidate.thermal_w <= 0.0f) continue;
+      // Prefer the soft budget. If all viable candidates exceed it, prefer
+      // the smallest overage, then the lowest thermal request. The normal
+      // optimizer still applies its own penalty and may decide not to run.
+      if (!minimum.valid || candidate.over_soft_w < minimum.over_soft_w ||
+          (candidate.over_soft_w == minimum.over_soft_w && candidate.thermal_w < minimum.thermal_w))
+        minimum = candidate;
+    }
+  }
+  return minimum.valid ? minimum.thermal_w : NAN;
+}
+
 struct RunExtensionMinimum {
   float thermal_w = NAN;
   int comfort_level = 0;

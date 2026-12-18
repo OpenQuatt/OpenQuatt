@@ -572,8 +572,9 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
   function getControlledWarmupDisplayModel() {
     const { enabled } = getSettingsSwitchModel("warmupEnabled");
     const active = enabled && getEntityValue("warmupActive") === true;
+    const idleStatus = parseLooseNumber(getEntityValue("warmupTrigger")) === 0 ? "warmup.idleZero" : "warmup.idle";
     const status = !enabled ? t("warmup.disabled") : active ? t("warmup.warming") :
-      t(getEntityValue("warmupActive") === false ? "warmup.idle" : "warmup.unknown");
+      t(getEntityValue("warmupActive") === false ? idleStatus : "warmup.unknown");
     const value = (key, sign = false) => {
       const numeric = hasEntity(key) ? parseLooseNumber(getEntityValue(key)) : NaN;
       return Number.isFinite(numeric) ? `${sign && numeric > 0 ? "+" : ""}${formatNumber(numeric, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} °C` : "—";
@@ -589,7 +590,10 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
     const progress = enabled && (active ? runningProgress : getEntityValue("warmupActive") === false && !runningProgress)
       ? getWarmupProgressText() : "";
     const detailsCopy = t("warmup.detailsCopy", { target: value("warmupIntermediateTarget"), boost: value("warmupBoost") });
-    return { status, readings, progress, detailsCopy, visible: {
+    const maxHoursValue = parseLooseNumber(getEntityValue("warmupMaxHours"));
+    const maxHours = Number.isInteger(maxHoursValue) && maxHoursValue >= 1 && maxHoursValue <= 24 ? maxHoursValue : 8;
+    const limitsCopy = t("warmup.limits", { hours: maxHours });
+    return { status, readings, progress, detailsCopy, limitsCopy, visible: {
       active, boost: active && parseLooseNumber(getEntityValue("warmupBoost")) > 0, progress: Boolean(progress),
     } };
   }
@@ -600,7 +604,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
     const { enabled } = getSettingsSwitchModel("warmupEnabled");
     const section = root.querySelector("[data-oq-warmup-enabled]");
     const structureMatches = section?.dataset.oqWarmupEnabled === String(enabled);
-    const { status, readings, progress, detailsCopy, visible } = getControlledWarmupDisplayModel();
+    const { status, readings, progress, detailsCopy, limitsCopy, visible } = getControlledWarmupDisplayModel();
     if (statusNode.textContent !== status) statusNode.textContent = status;
     readings.forEach(([key, , reading]) => {
       const node = root.querySelector(`[data-oq-warmup-reading="${key}"]`);
@@ -610,7 +614,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
       const node = root.querySelector(`[data-oq-warmup-visible="${name}"]`);
       if (node) node.hidden = !visible[name === "step" || name === "details" ? "active" : name];
     }
-    for (const [selector, text] of [["[data-oq-warmup-progress]", progress], ["[data-oq-warmup-details-copy]", detailsCopy]]) {
+    for (const [selector, text] of [["[data-oq-warmup-progress]", progress], ["[data-oq-warmup-details-copy]", detailsCopy], ["[data-oq-warmup-limit-copy]", limitsCopy]]) {
       const node = root.querySelector(selector);
       if (node && node.textContent !== text) node.textContent = text;
     }
@@ -620,7 +624,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
   export function renderControlledWarmupField() {
     if (!hasEntity("warmupEnabled")) return "";
     const { enabled, busy } = getSettingsSwitchModel("warmupEnabled");
-    const { status, readings, progress, detailsCopy, visible } = getControlledWarmupDisplayModel();
+    const { status, readings, progress, detailsCopy, limitsCopy, visible } = getControlledWarmupDisplayModel();
     const reading = ([key, label, value], attributes = "") => `<div${attributes}><span>${escapeHtml(label)}</span><strong data-oq-warmup-reading="${key}">${escapeHtml(value)}</strong></div>`;
     const switchField = renderSettingsFieldCard("warmupEnabled", t("warmup.allow"), t("warmup.allowCopy"), `
       <div class="oq-settings-compact-switch-field">
@@ -643,6 +647,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
             renderSettingsNumberField("warmupTrigger", t("warmup.trigger"), t("warmup.triggerCopy")),
             renderSettingsNumberField("warmupStep", t("warmup.step"), t("warmup.stepCopy")),
             renderSettingsNumberField("warmupStepTime", t("warmup.stepTime"), t("warmup.stepTimeCopy")),
+            hasEntity("warmupMaxHours") ? renderSettingsNumberField("warmupMaxHours", t("warmup.maxHours"), t("warmup.maxHoursCopy")) : "",
           ].join("") : ""}
         </div>
         ${enabled ? `
@@ -659,7 +664,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
               </div>
               <p class="oq-run-extension-note" data-oq-warmup-visible="progress"${visible.progress ? "" : " hidden"} data-oq-warmup-progress>${escapeHtml(progress)}</p>
               <p class="oq-run-extension-note" data-oq-warmup-details-copy>${escapeHtml(detailsCopy)}</p>
-              <p class="oq-run-extension-note">${escapeHtml(t("warmup.limits"))}</p>
+              <p class="oq-run-extension-note" data-oq-warmup-limit-copy>${escapeHtml(limitsCopy)}</p>
             `)}
           </div>
         ` : ""}

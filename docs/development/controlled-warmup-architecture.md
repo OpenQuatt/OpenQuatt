@@ -1,4 +1,6 @@
-# Geleidelijk opwarmen v1
+# Geleidelijk opwarmen: architectuur
+
+De eerste delen beschrijven de oorspronkelijke regeling. De sectie **Nulgrens en instelbare duur** beschrijft de aanvullende regelpaden.
 
 De source resolver levert een coherent `RoomControlSnapshot`: geselecteerde
 waarde, validiteit, actuele producer/link, held-status en configuration generation.
@@ -41,10 +43,11 @@ bij CM buiten 0..3, handbediening, koelen of uitgeschakelde OpenQuatt.
 
 V1 ondersteunt uitsluitend Power House. De oorspronkelijke stooklijnintegratie
 wijzigde hoofdzakelijk ruimte-stop/herstartgrenzen, terwijl het waterdoel gelijk
-kon blijven; dat bewijst geen begrensd opwarmvermogen. Vier instellingen zijn
-publiek: enabled, trigger, stap en staptijd. Maximum boost (0,5 K) en duur (8 uur)
-zijn compile-time constanten. De runtime kent geen strategiecodes; de adapter en
-mode-callback bewaken uitsluitend automatische Power House-regeling. Vier publieke
+kon blijven; dat bewijst geen begrensd opwarmvermogen. Vijf instellingen zijn
+publiek: enabled, trigger, stap, staptijd en maximale duur. De duur is instelbaar
+van 1 tot 24 uur (standaard 8 uur); de maximale boost blijft 0,5 K. De runtime kent
+geen strategiecodes; de adapter en mode-callback bewaken uitsluitend automatische
+Power House-regeling. Vier publieke
 meetwaarden tonen actieve sessie, vast tussendoel, boost en effectief doel. Sessiestatus en verstreken
 duur zijn daarnaast beschikbaar via de service-API (zie sessiediagnostiek).
 
@@ -61,7 +64,7 @@ staan, boost groeit met één stap tot 0,5 °C en de staptimer start opnieuw. He
 effectieve doel is `min(thermostaatdoel, tussendoel + boost)`. Bij bereiken of
 overschrijden van het vaste tussendoel wordt boost nul en volgt direct een nieuw
 tussendoel vanaf de gemeten kamer. Een late tick haalt geen gemiste boosts in.
-De sessie eindigt bij bereiken van het volledige thermostaatdoel of na acht uur;
+De sessie eindigt bij bereiken van het volledige thermostaatdoel of na de ingestelde maximale duur (standaard acht uur);
 de comfortband is geen sessie-eindgrens meer. Verlagen annuleert direct.
 
 Een boost kan binnen de Power House-comfortband nog nul room feedback geven.
@@ -119,7 +122,7 @@ gekoppeld Duo-watermodel of fysieke HIL; die kwalificatie volgt afzonderlijk.
 
 Het bestaande zes-float opslagblok blijft compatibel om een NVS-migratie te
 vermijden. Validatie van het volledige blok blijft fail-closed; slots 4/5 worden
-na geldige restore genormaliseerd naar de vaste limieten.
+na geldige restore gevalideerd; slot 4 wordt genormaliseerd naar de vaste boostlimiet en slot 5 bewaart de ingestelde duur.
 
 Power House gebruikt het effectieve target voor room feedback. Heat intent krijgt
 het echte target voor gebruikersedges; tussenstappen zijn geen thermostaatverhoging.
@@ -232,3 +235,78 @@ systeemkolommen en 14 reserves. De maximale row is 853 B: 2.458 samples, circa
 verlaagd. Live numerieke diagnostiek gebruikt ongeveer 32 B vaste veldopslag
 in de recorder; de werkelijke firmwaredelta en exportpiek worden apart gemeten.
 HTTP export leest alleen een vastgelegde opname, nooit mutable regelstate.
+
+## Nulgrens en instelbare duur
+
+Een startgrens van 0,0 °C
+betekent dat de eerste regelvraag bij een normale, geldige warmtevraag begint
+met kamer + één ingestelde stap. De kamer moet wel onder de bestaande normale
+startgrens liggen om dit tussendoel vooraf te begrenzen. De normale heat-intent,
+startbevestiging, dispatch en beveiligingen blijven bepalen of de compressor
+mag starten. Tot de compressor werkelijk draait, blijft de heat-intent het echte
+thermostaatdoel gebruiken; het tussendoel geeft geen zelfstandig startrecht.
+Waarden 0,1–0,4 °C worden afgewezen. Waarden 0,5–5,0 °C houden de bestaande
+setpoint-edge en drempelwerking.
+
+De maximale sessieduur gebruikt het bestaande zesde opslagslot, is instelbaar
+van 1 tot 24 hele uren en blijft standaard 8 uur. Een wijziging tijdens de
+sessie geldt direct vanaf de oorspronkelijke starttijd; korter zetten kan dus
+de sessie bij de eerstvolgende lifecycle-tick beëindigen. Na time-out blijft
+dezelfde ongewijzigde koude vraag vergrendeld voor warmup; een nieuw setpoint of
+het verlaten van de normale koude startgrens maakt herkwalificatie mogelijk.
+Een gewijzigd thermostaatdoel (meer dan 0,01 °C verschil met het doel bij de
+time-out, ook in kleine cumulatieve stappen) kan de vergrendeling
+ook na Langer doorverwarmen opheffen. Bij een ongewijzigd doel moet na zo'n
+sessie de gekwalificeerde warmtevraag wegvallen én de kamer buiten de normale
+koude startgrens zijn; alleen een contextwisseling is onvoldoende. Een
+CH-blokkade geldt daarbij niet als het wegvallen van de warmtevraag.
+De owner en de read-only startvoorbereiding gebruiken hetzelfde vrijgavecriterium;
+de consumer wijzigt de sessiestatus niet. De vaste time-outreferentie staat
+los van de actuele setpointreferentie voor de bestaande positieve startgrenzen.
+De duurinstelling zelf wordt niet apart opgeslagen in een nieuw NVS-veld.
+
+Bij startgrens 0,0 °C observeert de Power House-runtime ook de bestaande vrijgave
+na `WAIT_WARM_RESTART`. Die observatie geeft geen zelfstandig startrecht. Bij een
+toegestane herstart kan de dispatchvraag worden begrensd op het laagst haalbare
+vermogen, zonder de oorspronkelijke vraag voor de low-load-startcontrole te
+wijzigen. De normale dispatcher behoudt zijn kandidaatvoorkeuren en toleranties.
+Ook bij een gewone nulgrensstart gebruikt de low-load-controle een afzonderlijke
+normale vermogensvraag met dezelfde vermogenslimiet en zonder opwarmtussendoel.
+Deze referentievraag heeft een eigen vluchtige vraaghistorie, die tijdens
+nulgrensopwarming ook bij een tijdelijk ontbrekende startkwalificatie op de
+normale Power House-cadans wordt bijgewerkt. Zij stuurt de compressoren niet
+rechtstreeks aan.
+Bij uitsluitend ketelbedrijf is de nieuwe automatische nulgrensregeling niet actief;
+de bestaande positieve startgrenzen en hybride ondersteuning blijven ongewijzigd.
+De low-load-override geldt alleen in de toepasselijke modus en wordt bij
+uitschakelen van Geleidelijk opwarmen of Langer doorverwarmen, of wijzigen van
+de startgrens, direct gewist. Fysieke compressorfeedback, niet enkel een
+commando, bevestigt de run. Uitsluitend extern ondersteuningsbedrijf telt
+niet als bevestigde huisverwarming.
+Tijdens deze herstartcontext blijft de sessie op of boven het echte setpoint
+actief zonder boost; onder het setpoint begint een nieuwe stap. De bestaande
+comfortstop, setback, tijdslimiet en veiligheidsvoorwaarden blijven leidend.
+
+De owner bewaart alleen de werkelijk toegestane boost: `clamp(thermostaatdoel -
+tussendoel, 0, 0.5)` is de bovengrens. Zodra die grens is bereikt, groeit de boost
+niet verder. Geeft een hoger setpoint opnieuw ruimte na verzadiging, dan begint
+een volledige staptijd voordat verdere groei is toegestaan; het vaste tussendoel,
+de passende boost en de oorspronkelijke sessiestart blijven behouden. Een reeds
+bereikt tussendoel heeft voorrang en reset de boost zoals voorheen. Ook een consumer
+die vóór de 1s-owner het hogere setpoint leest, kan geen verborgen boost vrijgeven.
+Bij een actieve nulgrenssessie zonder CH-vrijgave wordt geen boosttijd opgebouwd.
+Zolang de sessie actief blijft, telt de oorspronkelijke sessieduur door en begint
+na vrijgave een volledige staptijd. Een sessie na Langer doorverwarmen kan echter
+eindigen als de herstartcontext wegvalt; de bestaande beëindigingsvoorwaarden
+blijven gelden. Dit geldt niet voor positieve startgrenzen. Eén vluchtige
+statusvlag onthoudt de onderbreking. De comfortband, waterbegrenzing en opslaglayout veranderen niet.
+
+Het service-statuspakket behoudt statuscodes en packed wireformat; elapsed-
+weergave is begrensd op 24 uur. Een historische tijdslimietmelding toont de
+verstreken duur, niet de huidige limietinstelling. De web-app backup en het eenmalige
+recorder-instellingenoverzicht nemen de nieuwe duurinstelling mee. Er komt geen
+extra meetpunt per sample bij.
+
+Deze broncodeproeven zijn geen hardwarekwalificatie. De echte ESPHome-build,
+gecombineerde Duo-dispatchtests en gecontroleerde HIL-proef blijven nodig
+voordat firmware voor installatie of publicatie geschikt kan worden verklaard.

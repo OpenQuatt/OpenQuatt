@@ -54,6 +54,13 @@ void fail_closed_and_immutable() {
     const auto blocked = evaluate(f, b, f.monotonic_ms, static_cast<ShadowDemandReason>(reason));
     assert(!blocked.available() && !std::isfinite(blocked.manual_w) && !std::isfinite(blocked.candidate_w));
   }
+  // A warmup frame remains excluded even when the independent reader's
+  // current gate is READY (e.g. before the owner publishes its next status).
+  f.reason = ShadowDemandReason::WARMUP_ACTIVE;
+  const auto warmup = evaluate(f, b);
+  assert(!warmup.available() && warmup.reason == ShadowDemandReason::WARMUP_ACTIVE);
+  assert(!std::isfinite(warmup.manual_w) && !std::isfinite(warmup.candidate_w));
+  f.reason = ShadowDemandReason::READY;
   assert(evaluate(f, b, 129999).available());
   assert(evaluate(f, b, 130000).reason == ShadowDemandReason::STALE_FRAME);
   assert(evaluate(f, b, 99999).reason == ShadowDemandReason::STALE_FRAME);

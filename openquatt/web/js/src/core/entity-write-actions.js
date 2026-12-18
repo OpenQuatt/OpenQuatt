@@ -345,6 +345,10 @@ export function getNumberSettingValidationError(key, value, entities = state.ent
   if (!Number.isFinite(normalized)) {
     return "";
   }
+  if (key === "warmupTrigger" && normalized !== 0 &&
+      (normalized < 0.5 || normalized > 5 || Math.abs(normalized * 10 - Math.round(normalized * 10)) > 0.0001)) {
+    return t("warmup.triggerInvalid");
+  }
   if (key === "boilerSupportStartThreshold") {
     const stopThreshold = parseLooseNumber(entities.boilerSupportStopThreshold?.value ?? entities.boilerSupportStopThreshold?.state);
     if (Number.isFinite(stopThreshold) && normalized <= stopThreshold) {

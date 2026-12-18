@@ -307,6 +307,7 @@ OQ_DEBUG_RECORDER_DEFAULT_FIELD("heatingCurveModifierHa", "sensor", "HA - Heatin
 OQ_DEBUG_RECORDER_CONFIGURATION_FIELD("phRunExtensionEnabled", "switch", "Power House run extension enabled")
 OQ_DEBUG_RECORDER_CONFIGURATION_FIELD("phRunExtensionStopMargin", "number", "Power House run extension stop margin")
 OQ_DEBUG_RECORDER_CONFIGURATION_FIELD("phRunExtensionRestartCooldown", "number", "Power House run extension restart cooldown")
+OQ_DEBUG_RECORDER_CONFIGURATION_FIELD("warmupMaxHours", "number", "Controlled warmup maximum duration")
 OQ_DEBUG_RECORDER_CONFIGURATION_FIELD("roomTempSource", "select", "Room Temperature Source")
 OQ_DEBUG_RECORDER_CONFIGURATION_FIELD("roomSetpointSource", "select", "Room Setpoint Source")
 OQ_DEBUG_RECORDER_CONFIGURATION_FIELD("outsideTempSource", "select", "Outside Temperature Source")

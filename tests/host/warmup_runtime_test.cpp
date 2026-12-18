@@ -36,7 +36,7 @@ static void test_session_diagnostics() {
     else
       runtime.invalidate(reason);
     runtime.update(input, settings);
-    const uint32_t duration_s = reason == oq_warmup::Status::TIME_LIMIT ? 28800U : 95U;
+    const uint32_t duration_s = reason == oq_warmup::Status::TIME_LIMIT ? 28895U : 95U;
     assert(!runtime.active() && runtime.session_status() == reason);
     assert(runtime.session_elapsed_s(input.now_ms) == duration_s);
     input.now_ms += 3600000U;
@@ -67,7 +67,42 @@ static void test_coherent_http_snapshot() {
   }
   publisher.join();
   snapshot.publish(5, UINT32_MAX);
-  assert((snapshot.read() & 0x00ffffffU) == 28800U);
+  assert((snapshot.read() & 0x00ffffffU) == 86400U);
+}
+
+static void test_duration_changes_apply_to_elapsed_session_time() {
+  oq_warmup_runtime::Runtime runtime;
+  oq_warmup::Input input{1000, true, true, true, 1, 1, 17.0f, 17.0f, 0.2f};
+  oq_warmup::Settings settings;
+  settings.max_hours = 24;
+  runtime.update(input, settings);
+  input.requested_c = 20.0f;
+  runtime.update(input, settings);
+  assert(runtime.active());
+
+  input.now_ms += 90UL * 60000UL;
+  settings.max_hours = 1;
+  runtime.update(input, settings);
+  assert(!runtime.active() && runtime.session_status() == oq_warmup::Status::TIME_LIMIT);
+  assert(runtime.session_elapsed_s(input.now_ms) == 5400U);
+
+  // Increasing the cap before the old limit is reached extends the same session.
+  runtime = {};
+  input = {1000, true, true, true, 1, 1, 17.0f, 17.0f, 0.2f};
+  settings.max_hours = 8;
+  runtime.update(input, settings);
+  input.requested_c = 20.0f;
+  runtime.update(input, settings);
+  input.now_ms += 7UL * 3600000UL;
+  runtime.update(input, settings);
+  assert(runtime.active());
+  settings.max_hours = 24;
+  input.now_ms += 2UL * 3600000UL;
+  runtime.update(input, settings);
+  assert(runtime.active());
+  input.now_ms = input.now_ms - 9UL * 3600000UL + 24UL * 3600000UL;
+  runtime.update(input, settings);
+  assert(!runtime.active() && runtime.session_status() == oq_warmup::Status::TIME_LIMIT);
 }
 
 static void test_consumer_before_lifecycle_tick() {
@@ -134,11 +169,87 @@ static void test_readiness_boundaries_and_invalidation() {
   assert(!runtime.active() && !runtime.control_target(20, 1.5f, true, input.room_c).limited);
 }
 
+static void test_zero_trigger_floor_survives_pending_owner_reset() {
+  oq_warmup_runtime::Runtime runtime;
+  oq_warmup::Settings settings;
+  settings.trigger_c = 0.0f;
+  settings.step_c = 0.1f;
+  oq_warmup::Input input{1000, true, true, true, 1, 1, 21.8f, 21.8f, 0.2f, false};
+  runtime.update(input, settings);
+  input.requested_c = 22.0f;
+  input.normal_heat_demand = true;
+  runtime.update(input, settings);
+  assert(runtime.active());
+
+  // Power House can consume the start before the lifecycle owner processes a
+  // settings/source invalidation. It must still use the same one-step floor.
+  runtime.invalidate(oq_warmup::Status::SETTINGS_CHANGED);
+  auto target = runtime.control_target(22.0f, 0.0f, true, 21.8f, 0.1f, true);
+  assert(target.limited && std::fabs(target.effective_c - 21.9f) < 0.0001f);
+  assert(runtime.status() == oq_warmup::Status::SETTINGS_CHANGED);
+  input.now_ms += 1000U;
+  runtime.update(input, settings);
+  assert(runtime.active());
+  target = runtime.control_target(22.0f, 0.0f, true, 21.8f, 0.1f, true);
+  assert(target.limited && std::fabs(target.effective_c - 21.9f) < 0.0001f);
+}
+
+static void test_saturated_night_boost_does_not_jump_on_morning_raise() {
+  // Recorded night-to-day pattern: a fixed step just below the night goal.
+  oq_warmup::Settings settings{0.0f, 0.1f, 3600000U, 23U};
+  for (const bool extension : {false, true}) {
+    oq_warmup_runtime::Runtime runtime;
+    oq_warmup::Input input{1000U, true, true, true, 1, 1, 18.38672f, 18.5f, 0.2f, true, extension};
+    runtime.update(input, settings);
+    const float target = runtime.intermediate_target();
+    const float cap = input.requested_c - target;
+    input.room_c = 18.46875f;
+    for (int i = 0; i < 6; ++i) {
+      input.now_ms += settings.step_ms;
+      runtime.update(input, settings);
+      assert(runtime.active() && runtime.offset() == cap);
+    }
+    const float night_goal = input.requested_c;
+    input.requested_c = 19.8f;
+    input.now_ms += settings.step_ms * 2U;
+    // Both consumer-first and owner-first reads must see the same capped target.
+    const auto check = [&]() {
+      const auto control = runtime.control_target(input.requested_c, settings.trigger_c, true, input.room_c,
+                                                  settings.step_c, true, extension);
+      assert(control.limited && std::fabs(control.effective_c - night_goal) < 0.0001f);
+      assert(control.boost_baseline_c == target);
+      assert(std::fabs(runtime.effective_target(input.requested_c) - night_goal) < 0.0001f);
+      using oq_power_house::DemandInput;
+      const DemandInput demand{input.now_ms, 5, -10, 18, 6000, input.room_c, control.effective_c, NAN, 1, false};
+      const oq_power_house::DemandTuning tuning{0, 3000, 0.2f, 0.0f, 20, 10, NAN};
+      const auto power = oq_power_house::decide_demand(demand, tuning, {}, {control.boost_baseline_c, 2000.0f});
+      assert(power.valid && power.contributions.warmup_extra_w == 0.0f);
+    };
+    check();
+    runtime.update(input, settings);
+    check();
+    input.now_ms += settings.step_ms - 1U;
+    runtime.update(input, settings);
+    check();
+    ++input.now_ms;
+    runtime.update(input, settings);
+    assert(std::fabs(runtime.offset() - (cap + settings.step_c)) < 0.0001f);
+    assert(std::fabs(runtime.effective_target() - (night_goal + settings.step_c)) < 0.0001f);
+    input.room_c = target;
+    ++input.now_ms;
+    runtime.update(input, settings);
+    assert(runtime.active() && runtime.offset() == 0.0f);
+  }
+}
+
 int main() {
+  test_saturated_night_boost_does_not_jump_on_morning_raise();
   test_session_diagnostics();
   test_coherent_http_snapshot();
+  test_duration_changes_apply_to_elapsed_session_time();
   test_consumer_before_lifecycle_tick();
   test_readiness_boundaries_and_invalidation();
+  test_zero_trigger_floor_survives_pending_owner_reset();
   oq_warmup_runtime::Runtime runtime;
   oq_warmup::Input input{1000, true, true, true, 1, 1, 17.0f, 17.0f, 0.2f};
   oq_warmup::Settings settings;

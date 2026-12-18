@@ -1,20 +1,29 @@
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <initializer_list>
+#include <utility>
 #include <vector>
 
 #include "openquatt/includes/control/oq_compressor_feedback_logic.h"
 #include "openquatt/includes/control/oq_compressor_start_limit.h"
+#include "openquatt/includes/control/oq_heat_intent_logic.h"
 #include "openquatt/includes/control/oq_heating_curve_logic.h"
 #include "openquatt/includes/control/oq_incident_actuator_logic.h"
 #include "openquatt/includes/control/oq_input_source_logic.h"
 #include "openquatt/includes/control/oq_power_house_demand_logic.h"
 #include "openquatt/includes/control/oq_power_house_dispatch_logic.h"
+#include "openquatt/includes/control/oq_power_house_tick_core.h"
+#include "openquatt/includes/control/oq_power_house_warmup_policy.h"
 #include "openquatt/includes/control/oq_thermal_actuator_logic.h"
 #include "openquatt/includes/control/oq_thermal_request_logic.h"
+#include "openquatt/includes/control/oq_warmup_runtime.h"
 #define OQ_TEST_INCIDENT_MANAGER_RUNTIME
 #include "tests/fixtures/compressor_command_runtime.h"
 #undef OQ_TEST_INCIDENT_MANAGER_RUNTIME
+#define id(value) value
+#include "openquatt/includes/control/oq_power_house_dispatch_runtime.h"
+#undef id
 #include "tests/fixtures/supervisory_low_load_stub.h"
 
 namespace {
@@ -29,6 +38,19 @@ constexpr int kHouseLevel = 17;
 constexpr int kHouseFrequencyHz = 90;
 constexpr float kSingleHeatW = 6000.0f;
 constexpr float kDuoHeatW = 2.0f * kSingleHeatW;
+
+oq_odu::RuntimeFrequencySnapshot test_v1_snapshot() {
+  oq_odu::RuntimeFrequencySnapshot snapshot;
+  snapshot.variant = oq_odu::Variant::V1_5;
+  snapshot.heating.level_count = oq_odu::LEGACY_FREQUENCY_LEVEL_COUNT;
+  snapshot.heating.valid = true;
+  for (size_t i = 0; i < oq_perf::V1_HEATING_FREQUENCIES_HZ.size(); ++i)
+    snapshot.heating.hz[i + 1] = static_cast<uint8_t>(oq_perf::V1_HEATING_FREQUENCIES_HZ[i]);
+  snapshot.cooling.level_count = oq_odu::LEGACY_FREQUENCY_LEVEL_COUNT;
+  snapshot.cooling.valid = true;
+  for (size_t i = 1; i < snapshot.cooling.level_count; ++i) snapshot.cooling.hz[i] = snapshot.heating.hz[i];
+  return snapshot;
+}
 
 int hp1_last_commanded_physical_level{}, hp2_last_commanded_physical_level{};
 bool hp1_prev_heating_mode_active{}, hp2_prev_heating_mode_active{};
@@ -309,10 +331,10 @@ struct PowerHouseDuo {
     return incident;
   }
 
-  float demand(float outside_c) {
-    const oq_power_house::DemandInput input{test_now_ms, outside_c, -10.0f, 15.0f, 15000.0f,
-                                            20.0f,       20.0f,     NAN,    1.0f,  false};
-    const oq_power_house::DemandTuning tuning{0.5f, 1000.0f, 0.1f, 0.3f, 2.0f, 1.0f, NAN};
+  float demand(float outside_c, float room_c = 20.0f, float setpoint_c = 20.0f, float comfort_below_c = 0.0f) {
+    const oq_power_house::DemandInput input{test_now_ms, outside_c,  -10.0f, 15.0f, 15000.0f,
+                                            room_c,      setpoint_c, NAN,    1.0f,  false};
+    const oq_power_house::DemandTuning tuning{0.5f, 1000.0f, comfort_below_c, 0.3f, 2.0f, 1.0f, NAN};
     const auto result = oq_power_house::decide_demand(input, tuning, demand_state);
     assert(result.valid);
     demand_state = result.next;
@@ -369,8 +391,16 @@ struct PowerHouseDuo {
 
   dispatch::DispatchDecision tick(float watts, bool inputs_ready = true) {
     const auto decision = dispatch_tick(watts);
-    apply_request_tick(inputs_ready);
+    apply_dispatch(decision, inputs_ready);
     return decision;
+  }
+
+  void apply_dispatch(const dispatch::DispatchDecision& decision, bool inputs_ready = true) {
+    oq_ph_request_hp1_level = decision.hp1_level;
+    oq_ph_request_hp2_level = decision.hp2_level;
+    oq_ph_request_owner_hp = decision.owner_hp;
+    oq_ph_request_reason_code = static_cast<int>(decision.reason);
+    apply_request_tick(inputs_ready);
   }
 };
 
@@ -441,6 +471,436 @@ void power_house_cancels_pending_duo_start_and_waits_for_new_feedback() {
   bus.deliver();
   assert(bus.pumps[0].level == 0 && bus.pumps[1].level == 0);
   assert(bus.pumps[0].mode == 0 && bus.pumps[1].mode == 0);
+}
+
+void zero_trigger_warmup_enters_the_real_dispatch_and_start_chain() {
+  const auto run_case = [](float trigger_c, bool owner_first, bool reset_pending_before_start = false) {
+    reset();
+    PowerHouseDuo control;
+    const auto snapshot = test_v1_snapshot();
+    const oq_frequency_runtime::Context frequency{false, snapshot, snapshot,         120,
+                                                  {},    {},       snapshot.variant, snapshot.variant};
+    oq_water_performance::CandidateModel model(frequency, 15.0f, 30.0f, 800.0f, {30.0f, 30.0f}, false, false);
+    oq_warmup_runtime::Runtime warmup;
+    oq_warmup::Settings settings;
+    settings.trigger_c = trigger_c;
+    settings.step_c = 0.1f;
+    oq_warmup::Input warmup_input{test_now_ms, true, true, true, 1, 1, 21.8f, 22.0f, 0.2f, false};
+    warmup.update(warmup_input, settings);
+    oq_heat_intent::State intent_state;
+
+    const auto run_tick = [&](uint32_t now_ms) {
+      test_now_ms = now_ms;
+      warmup_input.now_ms = now_ms;
+      const bool compressor_active = hp1_last_applied_level + hp2_last_applied_level > 0;
+      const auto normal_gate = oq_power_house_tick_core::evaluate_normal_gate(
+          {true, true, true, true, true, true, true, true, true, true, true},
+          {now_ms, true, true, true, true, true, compressor_active, 1, warmup_input.room_c, warmup_input.requested_c,
+           warmup_input.comfort_below_c, 10000UL, warmup_input.requested_c},
+          intent_state);
+      warmup_input.normal_heat_demand = normal_gate.eligible;
+      if (reset_pending_before_start && now_ms == 12000U) warmup.invalidate(oq_warmup::Status::SETTINGS_CHANGED);
+      const oq_power_house_tick_core::NormalStartInput start_input{
+          {true, true, true, true, true, true, true, true, true, true, true},
+          {now_ms, true, true, true, true, true, compressor_active, 1, warmup_input.room_c, warmup_input.requested_c,
+           warmup_input.comfort_below_c, 10000UL, warmup_input.requested_c}};
+      // Exercise both real scheduling orders: the 1s warmup owner can update
+      // before or after Power House consumes the shared start preparation.
+      oq_power_house_tick_core::StartPreparation start_preparation;
+      if (!owner_first)
+        start_preparation = oq_power_house_tick_core::prepare_start(
+            start_input, intent_state, warmup, warmup_input.requested_c, settings.trigger_c, warmup_input.enabled,
+            warmup_input.room_c, settings.step_c);
+      warmup.update(warmup_input, settings);
+      if (owner_first)
+        start_preparation = oq_power_house_tick_core::prepare_start(
+            start_input, intent_state, warmup, warmup_input.requested_c, settings.trigger_c, warmup_input.enabled,
+            warmup_input.room_c, settings.step_c);
+      assert(start_preparation.normal.eligible == normal_gate.eligible);
+      const auto& target = start_preparation.target;
+      const auto intent_result = oq_power_house_tick_core::evaluate_final(
+          {now_ms, true, true, true, true, true, compressor_active, 1, warmup_input.room_c, warmup_input.requested_c,
+           warmup_input.comfort_below_c, 10000UL, warmup_input.requested_c},
+          target.effective_c, target.limited, settings.trigger_c, hp1_last_applied_level + hp2_last_applied_level,
+          intent_state);
+      const auto& intent = intent_result.decision;
+      intent_state = intent.next;
+
+      // No modelled house feedforward at 15 C outside: a start here must come
+      // from confirmed room intent and the real shared recovery-floor policy.
+      const float watts = control.demand(15.0f, warmup_input.room_c, target.effective_c, warmup_input.comfort_below_c);
+      const auto incident = oq_incident_manager.get_outputs(1);
+      auto candidate = oq_hp_candidate::candidate_during_boot_resume(
+          oq_hp_candidate::candidate_state(incident, hp1_last_applied_level),
+          oq_incident_manager.boot_resume_pending(1, now_ms), oq_incident_manager.boot_resume_level(1),
+          oq_incident_manager.boot_resume_pending(1, now_ms) || oq_incident_manager.boot_resume_pending(2, now_ms),
+          dispatch::kMaxLevel);
+      candidate.minimum_off_ready =
+          oq_hp_candidate::minimum_off_ready(now_ms, hp1_last_stop_ms, 0, hp1_last_applied_level);
+      oq_power_house_dispatch_runtime::BuildInput build_input;
+      build_input.now_ms = now_ms;
+      build_input.requested_w = watts;
+      build_input.outside_c = 15.0f;
+      build_input.supply_c = 30.0f;
+      build_input.duo = true;
+      build_input.performance_valid = true;
+      build_input.frequency = &frequency;
+      build_input.model = &model;
+      build_input.candidates = {candidate, {}};
+      build_input.last_start_ms = {hp1_last_real_heat_start_ms, hp2_last_real_heat_start_ms};
+      build_input.pending = {oq_incident_manager.boot_resume_pending(1, now_ms),
+                             oq_incident_manager.boot_resume_pending(2, now_ms)};
+      const auto prepared = oq_power_house_dispatch_runtime::build(build_input);
+      const bool floor_active =
+          oq_power_house_warmup_policy::recovery_floor_active(intent, prepared.minimum_viable_w, 1.0f);
+      const auto floor = oq_power_house_warmup_policy::apply_recovery_floor(
+          {watts, watts, watts, 0.0f, NAN, prepared.minimum_viable_w, floor_active, !compressor_active});
+      auto dispatch_input = prepared.dispatch_input;
+      dispatch_input.requested_w = floor.requested_w;
+      control.dispatch_state = dispatch::observe_protection(
+          control.dispatch_state, {now_ms, false, false, false, hp1_last_applied_level, hp2_last_applied_level});
+      const auto dispatched = dispatch::decide_dispatch(dispatch_input, {20000.0f, 25000.0f}, control.dispatch_state,
+                                                        &oq_water_performance::CandidateModel::confirmed_power);
+      assert(prepared.dispatch_input.performance_valid && prepared.minimum_viable_w > 0.0f);
+      assert(dispatched.output_valid);
+      control.apply_dispatch(dispatched);
+      control.bus.deliver();
+      if (control.bus.pumps[0].level > 0) control.bus.report(true);
+      if (control.bus.pumps[1].level > 0) control.bus.report(false);
+      return std::pair{target, std::pair{intent, dispatched}};
+    };
+
+    const auto before_confirmation = run_tick(2000U);
+    assert(!before_confirmation.first.limited);
+    assert(!before_confirmation.second.first.fast_start);
+    assert(before_confirmation.second.second.hp1_level == 0);
+    assert(control.bus.pumps[0].mode == 0 && control.bus.pumps[0].level == 0);
+    assert(oq_incident_manager.starts[0] == 0);
+
+    const auto confirmed = run_tick(12000U);
+    assert(confirmed.second.first.fast_start);
+    assert((trigger_c == 0.0f) == confirmed.first.limited);
+    if (trigger_c == 0.0f) assert(std::fabs(confirmed.first.effective_c - 21.9f) < 0.0001f);
+    assert(confirmed.second.second.hp1_level > 0);
+    assert(control.bus.pending.empty());
+    assert(control.bus.pumps[0].mode == 2 && control.bus.pumps[0].level > 0);
+    assert(oq_incident_manager.starts[0] == 1 && oq_incident_manager.starts[1] == 0);
+    assert(control.bus.rejected.empty());
+    return hp1_last_start_ms;
+  };
+
+  // Compare identical room/setpoint/comfort/timing and no-feedforward inputs.
+  // The zero trigger must wait for the same normal 10s start confirmation.
+  for (const bool owner_first : {false, true}) {
+    const uint32_t zero_start_ms = run_case(0.0f, owner_first);
+    const uint32_t original_start_ms = run_case(0.5f, owner_first);
+    assert(zero_start_ms == 12000U && zero_start_ms == original_start_ms);
+    assert(run_case(0.0f, owner_first, true) == 12000U);
+  }
+}
+
+struct B3Sample {
+  uint32_t now_ms;
+  float room_c, setpoint_c;
+};
+struct B3Scenario {
+  std::vector<B3Sample> samples;
+  float initial_setpoint_c;
+  float comfort_below_c{0.2f};
+  bool heating_valid{true}, heating_enabled{true}, room_fresh{true}, setpoint_fresh{true};
+};
+struct B3Observation {
+  bool normal_fast_start, final_fast_start;
+  int dispatched_hp1_level;
+  uint32_t starts, last_start_ms;
+};
+
+std::vector<B3Observation> run_b3_scenario(float trigger_c, const B3Scenario& scenario) {
+  reset();
+  PowerHouseDuo control;
+  const auto snapshot = test_v1_snapshot();
+  const oq_frequency_runtime::Context frequency{false, snapshot, snapshot,         120,
+                                                {},    {},       snapshot.variant, snapshot.variant};
+  oq_water_performance::CandidateModel model(frequency, 15.0f, 30.0f, 800.0f, {30.0f, 30.0f}, false, false);
+  oq_warmup_runtime::Runtime warmup;
+  oq_warmup::Settings settings;
+  settings.trigger_c = trigger_c;
+  settings.step_c = 0.1f;
+  const auto& first = scenario.samples.front();
+  oq_warmup::Input warmup_input{first.now_ms - 1000U,
+                                true,
+                                scenario.heating_enabled,
+                                scenario.room_fresh && scenario.setpoint_fresh,
+                                1,
+                                1,
+                                first.room_c,
+                                scenario.initial_setpoint_c,
+                                scenario.comfort_below_c,
+                                false};
+  warmup.update(warmup_input, settings);
+  oq_heat_intent::State intent_state;
+  oq_heat_intent::State baseline_intent_state;
+  const auto baseline = oq_heat_intent::evaluate(
+      {first.now_ms - 1000U, true, scenario.heating_valid, scenario.heating_enabled, scenario.room_fresh,
+       scenario.setpoint_fresh, false, 1, first.room_c, scenario.initial_setpoint_c, scenario.comfort_below_c, 0.20f,
+       10000UL, scenario.initial_setpoint_c, true, false},
+      intent_state);
+  intent_state = baseline.next;
+  baseline_intent_state = baseline.next;
+  std::vector<B3Observation> result;
+
+  for (const auto& sample : scenario.samples) {
+    test_now_ms = sample.now_ms;
+    const bool compressor_active = hp1_last_applied_level + hp2_last_applied_level > 0;
+    const auto normal_gate = oq_power_house_tick_core::evaluate_normal_gate(
+        {true, true, true, true, true, true, true, true, true, true, true},
+        {sample.now_ms, true, scenario.heating_valid, scenario.heating_enabled, scenario.room_fresh,
+         scenario.setpoint_fresh, compressor_active, 1, sample.room_c, sample.setpoint_c, scenario.comfort_below_c,
+         10000UL, sample.setpoint_c},
+        intent_state);
+    const auto untreated_normal = oq_heat_intent::evaluate(
+        {sample.now_ms, true, scenario.heating_valid, scenario.heating_enabled, scenario.room_fresh,
+         scenario.setpoint_fresh, compressor_active, 1, sample.room_c, sample.setpoint_c, scenario.comfort_below_c,
+         0.20f, 10000UL, sample.setpoint_c, true, false},
+        baseline_intent_state);
+    baseline_intent_state = untreated_normal.next;
+    const bool normal_permission = normal_gate.eligible;
+    warmup_input.now_ms = sample.now_ms;
+    warmup_input.automatic_heating = scenario.heating_enabled;
+    warmup_input.fresh = scenario.room_fresh && scenario.setpoint_fresh;
+    warmup_input.room_c = sample.room_c;
+    warmup_input.requested_c = sample.setpoint_c;
+    warmup_input.normal_heat_demand = normal_permission;
+    warmup.update(warmup_input, settings);
+    const auto start_preparation = oq_power_house_tick_core::prepare_start(
+        {{true, true, true, true, true, true, true, true, true, true, true},
+         {sample.now_ms, true, scenario.heating_valid, scenario.heating_enabled, scenario.room_fresh,
+          scenario.setpoint_fresh, compressor_active, 1, sample.room_c, sample.setpoint_c, scenario.comfort_below_c,
+          10000UL, sample.setpoint_c}},
+        intent_state, warmup, sample.setpoint_c, trigger_c, true, sample.room_c, settings.step_c);
+    assert(start_preparation.normal.eligible == normal_permission);
+    const auto target = start_preparation.target;
+    const auto intent_result = oq_power_house_tick_core::evaluate_final(
+        {sample.now_ms, true, scenario.heating_valid, scenario.heating_enabled, scenario.room_fresh,
+         scenario.setpoint_fresh, compressor_active, 1, sample.room_c, sample.setpoint_c, scenario.comfort_below_c,
+         10000UL, sample.setpoint_c},
+        target.effective_c, target.limited, trigger_c, hp1_last_applied_level + hp2_last_applied_level, intent_state);
+    const auto& final_intent = intent_result.decision;
+    intent_state = final_intent.next;
+
+    float watts = 0.0f;
+    if (scenario.heating_valid && scenario.heating_enabled && scenario.room_fresh && scenario.setpoint_fresh)
+      watts = control.demand(15.0f, sample.room_c, target.effective_c, scenario.comfort_below_c);
+    const auto incident = oq_incident_manager.get_outputs(1);
+    auto candidate = oq_hp_candidate::candidate_during_boot_resume(
+        oq_hp_candidate::candidate_state(incident, hp1_last_applied_level),
+        oq_incident_manager.boot_resume_pending(1, sample.now_ms), oq_incident_manager.boot_resume_level(1),
+        oq_incident_manager.boot_resume_pending(1, sample.now_ms) ||
+            oq_incident_manager.boot_resume_pending(2, sample.now_ms),
+        dispatch::kMaxLevel);
+    candidate.minimum_off_ready =
+        oq_hp_candidate::minimum_off_ready(sample.now_ms, hp1_last_stop_ms, 0, hp1_last_applied_level);
+    oq_power_house_dispatch_runtime::BuildInput build_input;
+    build_input.now_ms = sample.now_ms;
+    build_input.requested_w = watts;
+    build_input.outside_c = 15.0f;
+    build_input.supply_c = 30.0f;
+    build_input.duo = true;
+    build_input.performance_valid = true;
+    build_input.frequency = &frequency;
+    build_input.model = &model;
+    build_input.candidates = {candidate, {}};
+    build_input.last_start_ms = {hp1_last_real_heat_start_ms, hp2_last_real_heat_start_ms};
+    build_input.pending = {oq_incident_manager.boot_resume_pending(1, sample.now_ms),
+                           oq_incident_manager.boot_resume_pending(2, sample.now_ms)};
+    const auto prepared = oq_power_house_dispatch_runtime::build(build_input);
+    const bool floor_active =
+        oq_power_house_warmup_policy::recovery_floor_active(final_intent, prepared.minimum_viable_w, 1.0f);
+    const auto floor = oq_power_house_warmup_policy::apply_recovery_floor(
+        {watts, watts, watts, 0.0f, NAN, prepared.minimum_viable_w, floor_active, !compressor_active});
+    auto dispatch_input = prepared.dispatch_input;
+    dispatch_input.requested_w = floor.requested_w;
+    control.dispatch_state = dispatch::observe_protection(
+        control.dispatch_state, {sample.now_ms, false, false, false, hp1_last_applied_level, hp2_last_applied_level});
+    const auto dispatched = dispatch::decide_dispatch(dispatch_input, {20000.0f, 25000.0f}, control.dispatch_state,
+                                                      &oq_water_performance::CandidateModel::confirmed_power);
+    control.apply_dispatch(dispatched);
+    control.bus.deliver();
+    if (control.bus.pumps[0].level > 0) control.bus.report(true);
+    if (control.bus.pumps[1].level > 0) control.bus.report(false);
+    result.push_back({untreated_normal.fast_start, final_intent.fast_start, dispatched.hp1_level,
+                      oq_incident_manager.starts[0], hp1_last_start_ms});
+  }
+  return result;
+}
+
+void zero_trigger_policy_matrix_preserves_normal_start_permission() {
+  struct Sample {
+    uint32_t now_ms;
+    float room_c, setpoint_c;
+  };
+  struct Trace {
+    bool normal_fast_start, final_fast_start, warmup_limited;
+  };
+
+  const oq_power_house_tick_core::NormalGateInput open_gate{true, true, true, true, true, true,
+                                                            true, true, true, true, true};
+  const oq_power_house_tick_core::IntentInput valid_intent{11000U, true,  true,  true, true,    true, false,
+                                                           1,      21.8f, 22.0f, 0.2f, 10000UL, 22.0f};
+  const auto confirming = oq_power_house_tick_core::evaluate_normal(
+      {1000U, true, true, true, true, true, false, 1, 21.8f, 22.0f, 0.2f, 10000UL, 22.0f}, {});
+  const auto open_gate_result =
+      oq_power_house_tick_core::evaluate_normal_gate(open_gate, valid_intent, confirming.next);
+  assert(open_gate_result.eligible && open_gate_result.decision.fast_start);
+  const std::array<bool oq_power_house_tick_core::NormalGateInput::*, 11> gate_conditions{
+      &oq_power_house_tick_core::NormalGateInput::power_house_strategy,
+      &oq_power_house_tick_core::NormalGateInput::control_mode_active,
+      &oq_power_house_tick_core::NormalGateInput::heating_mode,
+      &oq_power_house_tick_core::NormalGateInput::no_external_support,
+      &oq_power_house_tick_core::NormalGateInput::startup_ready,
+      &oq_power_house_tick_core::NormalGateInput::warmup_enabled,
+      &oq_power_house_tick_core::NormalGateInput::power_house_enabled,
+      &oq_power_house_tick_core::NormalGateInput::automatic_mode,
+      &oq_power_house_tick_core::NormalGateInput::no_manual_control,
+      &oq_power_house_tick_core::NormalGateInput::no_external_demand,
+      &oq_power_house_tick_core::NormalGateInput::warmup_settings_ready,
+  };
+  for (const auto condition : gate_conditions) {
+    auto closed_gate = open_gate;
+    closed_gate.*condition = false;
+    oq_warmup_runtime::Runtime warmup;
+    const auto preparation = oq_power_house_tick_core::prepare_start({closed_gate, valid_intent}, confirming.next,
+                                                                     warmup, 22.0f, 0.0f, true, 21.8f, 0.1f);
+    assert(!preparation.normal.eligible && !preparation.target.limited);
+  }
+
+  const auto trace = [](const std::vector<Sample>& samples, float initial_setpoint_c, bool heating_valid = true,
+                        bool heating_enabled = true, bool room_fresh = true, bool setpoint_fresh = true) {
+    oq_warmup_runtime::Runtime warmup;
+    oq_warmup::Settings settings;
+    settings.trigger_c = 0.0f;
+    settings.step_c = 0.1f;
+    oq_warmup::Input warmup_input{1000U, true, heating_enabled,        room_fresh && setpoint_fresh,
+                                  1,     1,    samples.front().room_c, initial_setpoint_c,
+                                  0.2f,  false};
+    warmup.update(warmup_input, settings);
+    oq_heat_intent::State intent_state;
+    const auto baseline = oq_heat_intent::evaluate(
+        {1000U, true, heating_valid, heating_enabled, room_fresh, setpoint_fresh, false, 1, samples.front().room_c,
+         initial_setpoint_c, 0.2f, 0.20f, 10000UL, initial_setpoint_c, true, false},
+        intent_state);
+    intent_state = baseline.next;
+    std::vector<Trace> result;
+
+    for (const auto& sample : samples) {
+      const bool compressor_active = false;
+      const auto normal_gate = oq_power_house_tick_core::evaluate_normal_gate(
+          {true, true, true, true, true, true, true, true, true, true, true},
+          {sample.now_ms, true, heating_valid, heating_enabled, room_fresh, setpoint_fresh, compressor_active, 1,
+           sample.room_c, sample.setpoint_c, 0.2f, 10000UL, sample.setpoint_c},
+          intent_state);
+      const auto& normal = normal_gate.decision;
+      const bool normal_permission = normal_gate.eligible;
+
+      warmup_input.now_ms = sample.now_ms;
+      warmup_input.automatic_heating = heating_enabled;
+      warmup_input.fresh = room_fresh && setpoint_fresh;
+      warmup_input.room_c = sample.room_c;
+      warmup_input.requested_c = sample.setpoint_c;
+      warmup_input.normal_heat_demand = normal_permission;
+      warmup.update(warmup_input, settings);
+      const auto start_preparation = oq_power_house_tick_core::prepare_start(
+          {{true, true, true, true, true, true, true, true, true, true, true},
+           {sample.now_ms, true, heating_valid, heating_enabled, room_fresh, setpoint_fresh, compressor_active, 1,
+            sample.room_c, sample.setpoint_c, 0.2f, 10000UL, sample.setpoint_c}},
+          intent_state, warmup, sample.setpoint_c, settings.trigger_c, true, sample.room_c, settings.step_c);
+      assert(start_preparation.normal.eligible == normal_permission);
+      const auto target = start_preparation.target;
+      const auto intent_result = oq_power_house_tick_core::evaluate_final(
+          {sample.now_ms, true, heating_valid, heating_enabled, room_fresh, setpoint_fresh, compressor_active, 1,
+           sample.room_c, sample.setpoint_c, 0.2f, 10000UL, sample.setpoint_c},
+          target.effective_c, target.limited, settings.trigger_c, 0, intent_state);
+      const auto& final_intent = intent_result.decision;
+      intent_state = final_intent.next;
+      assert(final_intent.fast_start == normal.fast_start);
+      if (target.limited && !normal_permission && !warmup.active()) assert(false);
+      result.push_back({normal.fast_start, final_intent.fast_start, target.limited});
+    }
+    return result;
+  };
+
+  const auto no_demand = trace({{2000U, 21.99f, 22.0f}, {12000U, 21.99f, 22.0f}}, 22.0f);
+  assert(!no_demand[0].final_fast_start && !no_demand[1].final_fast_start);
+  const auto just_inside_comfort = trace({{2000U, 21.81f, 22.0f}, {12000U, 21.81f, 22.0f}}, 22.0f);
+  assert(!just_inside_comfort[1].final_fast_start);
+  const auto at_comfort_edge = trace({{2000U, 21.80f, 22.0f}, {12000U, 21.80f, 22.0f}}, 22.0f);
+  assert(at_comfort_edge[1].final_fast_start);
+  const auto beyond_comfort = trace({{2000U, 21.79f, 22.0f}, {12000U, 21.79f, 22.0f}}, 22.0f);
+  assert(beyond_comfort[1].final_fast_start);
+
+  const auto noise = trace({{2000U, 21.79f, 22.0f},
+                            {5000U, 21.81f, 22.0f},
+                            {7000U, 21.79f, 22.0f},
+                            {12000U, 21.79f, 22.0f},
+                            {17000U, 21.79f, 22.0f}},
+                           22.0f);
+  assert(!noise[3].final_fast_start && noise[4].final_fast_start);
+
+  const auto ch_off = trace({{2000U, 21.8f, 22.0f}, {12000U, 21.8f, 22.0f}}, 22.0f, true, false);
+  const auto invalid_permission = trace({{2000U, 21.8f, 22.0f}, {12000U, 21.8f, 22.0f}}, 22.0f, false, true);
+  const auto stale_room = trace({{2000U, 21.8f, 22.0f}, {12000U, 21.8f, 22.0f}}, 22.0f, true, true, false, true);
+  for (const auto& item : {ch_off, invalid_permission, stale_room})
+    for (const auto& tick : item) assert(!tick.final_fast_start && !tick.warmup_limited);
+
+  const auto small_raise = trace({{2000U, 21.69f, 21.9f}, {12000U, 21.69f, 21.9f}}, 21.8f);
+  assert(!small_raise[0].final_fast_start && small_raise[1].final_fast_start);
+  const auto large_raise = trace({{2000U, 21.8f, 22.8f}, {12000U, 21.8f, 22.8f}}, 21.8f);
+  assert(large_raise[0].final_fast_start && large_raise[1].final_fast_start);
+
+  const auto compare_dispatch = [](const char* name, const B3Scenario& scenario, bool should_start,
+                                   uint32_t zero_start_ms, uint32_t original_start_ms) {
+    const auto zero = run_b3_scenario(0.0f, scenario);
+    const auto original = run_b3_scenario(0.5f, scenario);
+    assert(zero.size() == original.size());
+    uint32_t zero_previous_starts = 0, original_previous_starts = 0;
+    for (size_t i = 0; i < zero.size(); ++i) {
+      if (zero[i].starts > zero_previous_starts) assert(zero[i].normal_fast_start);
+      if (original[i].starts > original_previous_starts) assert(original[i].normal_fast_start);
+      zero_previous_starts = zero[i].starts;
+      original_previous_starts = original[i].starts;
+    }
+    assert((zero.back().starts > 0) == should_start);
+    assert(zero.back().starts == original.back().starts);
+    if (should_start) {
+      assert(zero.back().last_start_ms == zero_start_ms);
+      assert(original.back().last_start_ms == original_start_ms);
+    }
+    if (!scenario.heating_valid || !scenario.heating_enabled || !scenario.room_fresh || !scenario.setpoint_fresh)
+      for (const auto& tick : zero) assert(tick.dispatched_hp1_level == 0 && tick.starts == 0);
+    (void)name;
+  };
+  compare_dispatch("0.01 K", {{{2000U, 21.99f, 22.0f}, {12000U, 21.99f, 22.0f}}, 22.0f}, false, 0, 0);
+  compare_dispatch("comfort interior", {{{2000U, 21.81f, 22.0f}, {12000U, 21.81f, 22.0f}}, 22.0f}, false, 0, 0);
+  compare_dispatch("comfort edge", {{{2000U, 21.80f, 22.0f}, {12000U, 21.80f, 22.0f}}, 22.0f}, true, 12000U, 12000U);
+  compare_dispatch("below comfort", {{{2000U, 21.79f, 22.0f}, {12000U, 21.79f, 22.0f}}, 22.0f}, true, 12000U, 12000U);
+  compare_dispatch("noise",
+                   {{{2000U, 21.79f, 22.0f},
+                     {5000U, 21.81f, 22.0f},
+                     {7000U, 21.79f, 22.0f},
+                     {12000U, 21.79f, 22.0f},
+                     {17000U, 21.79f, 22.0f}},
+                    22.0f},
+                   true, 17000U, 17000U);
+  compare_dispatch("CH off", {{{2000U, 21.8f, 22.0f}, {12000U, 21.8f, 22.0f}}, 22.0f, 0.2f, true, false}, false, 0, 0);
+  compare_dispatch("invalid heat", {{{2000U, 21.8f, 22.0f}, {12000U, 21.8f, 22.0f}}, 22.0f, 0.2f, false}, false, 0, 0);
+  compare_dispatch("stale room",
+                   {{{2000U, 21.8f, 22.0f}, {12000U, 21.8f, 22.0f}}, 22.0f, 0.2f, true, true, false, true}, false, 0,
+                   0);
+  compare_dispatch("stale setpoint",
+                   {{{2000U, 21.8f, 22.0f}, {12000U, 21.8f, 22.0f}}, 22.0f, 0.2f, true, true, true, false}, false, 0,
+                   0);
+  compare_dispatch("small raise", {{{2000U, 21.69f, 21.9f}, {12000U, 21.69f, 21.9f}}, 21.8f}, true, 12000U, 12000U);
+  compare_dispatch("large raise", {{{2000U, 21.8f, 22.8f}, {12000U, 21.8f, 22.8f}}, 21.8f}, true, 2000U, 12000U);
 }
 
 void power_house_uses_odu_outside_when_ha_expires_and_returns() {
@@ -859,6 +1319,8 @@ void power_house_restarts_hp2_only_after_confirmed_minimum_off_time() {
 }  // namespace
 
 int main() {
+  zero_trigger_warmup_enters_the_real_dispatch_and_start_chain();
+  zero_trigger_policy_matrix_preserves_normal_start_permission();
   power_house_cancels_pending_duo_start_and_waits_for_new_feedback();
   power_house_uses_odu_outside_when_ha_expires_and_returns();
   power_house_waits_for_boot_adoption_before_staging_the_peer();

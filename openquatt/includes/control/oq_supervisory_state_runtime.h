@@ -256,6 +256,13 @@ class Runtime {
     const bool both_units_idle = !any_hp_active_guard;
 
     const float p_req_w = power_house_active ? id(oq_strategy_requested_power_w) : NAN;
+    // Preserve the existing low-load hysteresis/reentry thresholds only. Idle
+    // exit and minimum-runtime deferral must see the actual dispatch request.
+    const bool current_ph_request = power_house_active && id(oq_strategy_output_valid) &&
+                                    id(oq_strategy_output_source_code) == 3 && id(oq_strategy_output_updated_ms) != 0 &&
+                                    now_ms - id(oq_strategy_output_updated_ms) <= 30000U;
+    const float low_load_req_w =
+        current_ph_request ? oq_power_house_runtime::runtime().low_load_request_w(p_req_w) : p_req_w;
     const float outside_c = id(outside_temp_selected).state, supply_c = id(oq_system_supply_temp).state;
     const uint32_t minimum_off_ms = oq_supervisory_state::seconds_to_ms(tick.hp_min_off_s);
     const auto hp1_incidents = id(oq_incident_manager).get_outputs(1);
@@ -327,7 +334,7 @@ class Runtime {
             power_house_active,
             heating_req_raw,
             openquatt_enabled,
-            p_req_w,
+            low_load_req_w,
             live_minimum_power_w,
             id(oq_low_load_dyn_off_factor).state,
             id(oq_low_load_dyn_on_factor).state,
@@ -346,7 +353,7 @@ class Runtime {
         });
     if (power_house_active)
       oq_power_house_runtime::runtime().record_low_load_stop(now_ms, heating_req_raw, low_load.state.heat_latched,
-                                                             p_req_w, low_load.off_threshold_w,
+                                                             low_load_req_w, low_load.off_threshold_w,
                                                              low_load.on_threshold_w);
     id(oq_lowload_heat_latch) = low_load.state.heat_latched;
     id(oq_low_load_pmin_dyn_lkg_w) = low_load.state.cached_minimum_power_w;
