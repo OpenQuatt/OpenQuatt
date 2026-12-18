@@ -21,7 +21,7 @@ import { formatAmps, getCommittedElectricalLimitRaw, getElectricalLimitChangePla
 import { setInterfacePanelOpen } from "./runtime.js";
 import { handleDebugRecordingAction } from "../features/debug-recording.js";
 import { changeHouseCapacitySupply, handleHouseLearningAction } from "../features/house-learning.js";
-import { handleTariffCorrectionAction, updateCorrectionDraft } from "../features/tariff-corrections.js";
+import { handleTariffCorrectionAction, openHistoricalReview, updateCorrectionDraft } from "../features/tariff-corrections.js";
 import { handleContractPlannerAction, updateContractDraft } from "../settings/tariff-contract-planner.js";
 import { handleMeasurementArchiveAction } from "../settings/measurement-archive.js";
 import { handleControlReplayAction } from "../features/control-replay-actions.js";
@@ -59,7 +59,7 @@ const actionDelegates = [
   handleQuickStartAction,
   handleDebugRecordingAction,
   handleMeasurementArchiveAction,
-  handleContractPlannerAction,
+  (action, launcher) => handleContractPlannerAction(action, launcher, openHistoricalReview),
   handleTariffCorrectionAction,
   (action, button) => handleHouseLearningAction(action, button, triggerNamedButton, refreshEntities),
   handleOduEepromDumpAction,

@@ -1,4 +1,3 @@
-import { openHistoricalReview } from "../features/tariff-corrections.js";
 import { renderOqIcon } from "../core/config.js";
 import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
@@ -363,7 +362,7 @@ export function renderAndFocus(id) {
   });
 }
 
-async function save(current, activate = false, stopUse = false, remove = false) {
+async function save(current, { activate = false, stopUse = false, remove = false, review } = {}) {
   const { plan, draft } = current;
   if (!draft || !plan.today || current.reloadRequired || remove !== !!draft.cancel || (remove && !removable(draft))) return;
   const follow = !remove && canFollow(draft, plan);
@@ -425,14 +424,14 @@ async function save(current, activate = false, stopUse = false, remove = false) 
     updateTariffWorkspace(null);
   if (session !== current || state.systemModal !== modal) return;
   if (!next) return renderAndFocus("notice");
-  if (result.status === "saved" && !remove && draft.pastStart) {
+  if (review && result.status === "saved" && !remove && draft.pastStart) {
     const timeline = next.timelines[draft.carrier];
     const index = timeline.findIndex(row => row.start === start);
     const row = timeline[index];
     const end = row && contractThrough(row, timeline[index + 1]);
     if (row && end && end < next.today) {
       session = null;
-      return openHistoricalReview(draft.carrier, row.start, next.revision);
+      return review(draft.carrier, row.start, next.revision);
     }
   }
   session = null;
@@ -482,7 +481,7 @@ export function periodCalendarAction(action, launcher, draft, today) {
   return focus;
 }
 
-export function handleContractPlannerAction(action, launcher) {
+export function handleContractPlannerAction(action, launcher, review) {
   if (action === "open-tariff-contracts") {
     const plan = tariffWorkspace.plan;
     if (session?.busy || !plan?.available || !plan.today) return true;
@@ -542,10 +541,10 @@ export function handleContractPlannerAction(action, launcher) {
       return handleContractPlannerAction("close-tariff-contracts", launcher);
     }
   } else if (action === "confirm-remove-tariff-contract" && draft?.cancel) {
-    void save(session, false, false, true);
+    void save(session, { remove: true });
     return true;
   } else if (["save-tariff-contract", "use-tariff-contract", "stop-tariff-contract"].includes(action)) {
-    void save(session, action === "use-tariff-contract", action === "stop-tariff-contract");
+    void save(session, { activate: action === "use-tariff-contract", stopUse: action === "stop-tariff-contract", review });
     return true;
   } else {
     return false;

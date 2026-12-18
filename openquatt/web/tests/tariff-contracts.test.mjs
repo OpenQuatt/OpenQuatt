@@ -278,7 +278,7 @@ test("een bevestigde historische wijziging biedt gevolgen aan zonder automatisch
   const { updateTariffWorkspace } = await import("../js/src/core/tariff-contracts.js");
   const { handleContractPlannerAction: act, renderContractPlanner, updateContractDraft } =
     await import("../js/src/settings/tariff-contract-planner.js");
-  const { handleTariffCorrectionAction: costs, renderTariffCorrections } = await import("../js/src/features/tariff-corrections.js");
+  const { handleTariffCorrectionAction: costs, openHistoricalReview, renderTariffCorrections } = await import("../js/src/features/tariff-corrections.js");
   const { setLocale } = await import("../js/src/i18n/index.js");
   globalThis.window = Object.create(globalThis);
   window.location = { pathname: "/openquatt.html" };
@@ -323,7 +323,7 @@ test("een bevestigde historische wijziging biedt gevolgen aan zonder automatisch
   });
   act("open-tariff-contracts", { dataset: { inline: "1", carrier: "electricity", index: "0", start: "20261214" } });
   updateContractDraft({ dataset: { oqContractField: "electricity" }, value: "0,30" });
-  act("save-tariff-contract");
+  act("save-tariff-contract", null, openHistoricalReview);
   await flush();
   assert.equal(renderContractPlanner(), "");
   assert.deepEqual(writes.slice(1).map(item => item.action), ["preview"]);
