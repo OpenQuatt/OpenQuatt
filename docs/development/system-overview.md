@@ -534,8 +534,8 @@ The OpenQuatt SPA owns the layout of built-in entities. Built-in packages delibe
 `sorting_group_id` or `sorting_weight` metadata: ESPHome stores one dynamic map entry for every expanded entity
 assignment, while the OpenQuatt SPA does not consume that metadata.
 
-`oq_webserver.yaml` therefore defines no ESPHome sorting groups. The native ESPHome fallback remains functional but
-uses its default order. Home Assistant entity mapping is unaffected.
+`oq_webserver.yaml` therefore defines no ESPHome sorting groups. The OpenQuatt web app is the only browser interface. The ESPHome webserver and
+its REST and event endpoints remain available. Home Assistant entity mapping is unaffected.
 
 ## 11. Engineering Notes
 

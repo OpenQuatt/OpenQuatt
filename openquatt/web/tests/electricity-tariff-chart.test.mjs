@@ -3,11 +3,12 @@ import { test } from "node:test";
 
 globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
-const { normalizeTariffForecast } = await import("../js/src/core/electricity-tariff-forecast.js");
+const { getTariffChartState, normalizeTariffForecast, refreshTariffChart } = await import("../js/src/core/electricity-tariff-forecast.js");
 const { chartModel, renderTariffPrices, tariffBars, tariffCurrentSlot, tariffDays, tariffTooltip } = await import("../js/src/settings/electricity-tariff-chart.js");
 const { patchTariffSourceFields, renderSettingsTariffsSection } = await import("../js/src/settings/tariffs.js");
 const { syncUrlAppView } = await import("../js/src/core/navigation.js");
 const { tariffSource } = await import("../js/src/core/tariff-source.js");
+const { tariffWorkspace } = await import("../js/src/core/tariff-contracts.js");
 const { state } = await import("../js/src/core/state.js");
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 const epoch = iso => Date.parse(iso) / 1000;
@@ -15,6 +16,54 @@ const epoch = iso => Date.parse(iso) / 1000;
 function payload(rows = [], gas = []) {
   return { dynamicElectricity: true, dynamicGas: true, electricity: rows, gas };
 }
+
+test("tariff forecast refreshes for visible tariff settings in preview and controller mode", async (t) => {
+  const { appView, settingsGroup, entities } = state;
+  const { __OQ_PREVIEW__, document, window } = globalThis;
+  const previousPlan = tariffWorkspace.plan;
+  t.after(async () => {
+    state.appView = "results";
+    await refreshTariffChart();
+    Object.assign(state, { appView, settingsGroup, entities });
+    Object.assign(globalThis, { __OQ_PREVIEW__, document, window });
+    tariffWorkspace.plan = previousPlan;
+  });
+  const start = epoch("2026-01-01T04:30:00Z");
+  const fetchForecast = t.mock.method(globalThis, "fetch", async () =>
+    Response.json(payload([[start, start + 900, 220_000]])));
+  globalThis.window = { location: { pathname: "/oq/dev.html" }, setTimeout, clearTimeout };
+  globalThis.document = { hidden: false };
+  state.entities = { electricityTariffSource: { value: "Dynamic" }, electricityPurchaseFee: { value: 0.02 } };
+  for (const preview of [true, false]) {
+    globalThis.__OQ_PREVIEW__ = preview;
+    state.appView = "settings";
+    state.settingsGroup = "system";
+    const calls = fetchForecast.mock.callCount();
+    await refreshTariffChart();
+    assert.equal(fetchForecast.mock.callCount(), calls);
+    state.settingsGroup = "tariffs";
+    tariffWorkspace.plan = preview ? null : {
+      available: true, today: 20260101, revision: 1,
+      live: { electricity: { managed: true, row: { mode: "dynamic", fee_micros: 30_000 } }, gas: { managed: false } },
+    };
+    await refreshTariffChart();
+    assert.equal(fetchForecast.mock.callCount(), calls + 1);
+    assert.equal(fetchForecast.mock.calls.at(-1).arguments[0], "/oq/energy/tariffs");
+    assert.equal(getTariffChartState().forecast.fee, preview ? 0.02 : 0.03);
+    if (tariffWorkspace.plan) {
+      tariffWorkspace.plan.revision++;
+      assert.equal(getTariffChartState(), null);
+      await refreshTariffChart();
+      assert.equal(fetchForecast.mock.callCount(), calls + 2);
+    }
+    globalThis.document.hidden = true;
+    const visibleCalls = fetchForecast.mock.callCount();
+    await refreshTariffChart();
+    assert.equal(getTariffChartState(), null);
+    assert.equal(fetchForecast.mock.callCount(), visibleCalls);
+    globalThis.document.hidden = false;
+  }
+});
 
 test("new endpoint preserves missing quarters, signed prices and exact gas boundaries", () => {
   const start = epoch("2026-01-01T04:30:00Z"), gasStart = epoch("2025-12-31T23:00:00Z");

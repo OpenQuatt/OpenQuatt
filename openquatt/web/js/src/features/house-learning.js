@@ -195,7 +195,7 @@ export function normalizeHouseLearningStatus(payload = {}, requestStartedAt = pe
 }
 
 export function shouldRefreshHouseLearningStatusSurface() {
-  return !document.hidden && !state.nativeOpen && state.appView === "learning" && state.learningPanel !== "explanation"
+  return !document.hidden && state.appView === "learning" && state.learningPanel !== "explanation"
     && (state.learningPanel !== "forecast" || (getEntityValue("houseLearningEnabled") === true
       && state.weatherForecast?.scenario?.reason === "model_unavailable" && weatherForecastIsCurrent(state.weatherForecast)))
     && hasEntity("houseLearningEnabled");
