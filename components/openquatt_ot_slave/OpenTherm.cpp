@@ -4,17 +4,15 @@ Copyright 2018, Ihor Melnyk
 */
 
 #include "OpenTherm.h"
-#include "OpenThermRmtDecoder.h"
+#include "OpenThermResponseTiming.h"
 #include "esphome/core/log.h"
 #include "esp_err.h"
-#include "esp_private/esp_clk.h"
 #include "esp_timer.h"
 static const char* TAG = "oq.ot.thermostat.transport";
 using namespace esphome;
+namespace response_timing = openquatt_ot_slave::response_timing;
 
 namespace {
-uint32_t IRAM_ATTR now_cycles() { return static_cast<uint32_t>(esp_cpu_get_cycle_count()); }
-
 bool read_bit(unsigned long value, int index) { return ((value >> index) & 0x1U) != 0; }
 }  // namespace
 
@@ -23,7 +21,6 @@ static constexpr uint32_t OT_TX_RESOLUTION_HZ = 1000000;
 static constexpr uint32_t OT_RX_RESOLUTION_HZ = 1000000;
 static constexpr uint16_t OT_HALF_BIT_US = 500;
 static constexpr uint32_t OT_RMT_CLK_FREQ_HZ = 80000000;
-static constexpr uint32_t OT_RX_SIGNAL_MAX_US = 2500;
 #endif
 static constexpr uint32_t OT_FRAME_DELAY_US = 100000;
 
@@ -34,7 +31,7 @@ OpenTherm::OpenTherm(int inPin, int outPin, bool isSlave)
       isSlave(isSlave),
       response(0),
       responseStatus(OpenThermResponseStatus::NONE),
-      responseTimestamp(0),
+      response_timestamp_us_(0),
       processResponseCallback(NULL),
       pCallbackUser(NULL) {}
 
@@ -61,12 +58,8 @@ bool OpenTherm::begin(void (*handleInterruptCallback)(void),
   this->pCallbackUser = pCallbackUser;
   activateBoiler();
   status = OpenThermStatus::NOT_INITIALIZED;
-  cycles_per_us_ = static_cast<uint32_t>(esp_clk_cpu_freq() / 1000000ULL);
-  if (cycles_per_us_ == 0) {
-    cycles_per_us_ = 240;
-  }
   reset_receive_state_();
-  responseTimestamp = now_cycles();
+  response_timestamp_us_ = esp_timer_get_time();
   this->processResponseCallback = processResponseCallback;
   init_rx_glitch_filter_();
   if (wants_rx && !init_rx_channel_()) {
@@ -105,12 +98,13 @@ void OpenTherm::reset_receive_state_() {
 #if OQ_OT_RMT_SUPPORTED
   rx_frame_head_ = 0;
   rx_frame_tail_ = 0;
+  pending_response_ = 0;
 #endif
   edge_overflow_ = false;
   portEXIT_CRITICAL(&mux_);
   response = 0;
   responseStatus = OpenThermResponseStatus::NONE;
-  delay_until_ts_ = 0;
+  delay_started_us_ = 0;
 }
 
 bool OpenTherm::init_tx_channel_() {
@@ -303,8 +297,7 @@ void OpenTherm::deinit_rx_channel_() {
 }
 
 #if OQ_OT_RMT_SUPPORTED
-bool IRAM_ATTR OpenTherm::queue_rx_frame_(const rmt_symbol_word_t* symbols, size_t num_symbols,
-                                          uint32_t done_ts_cycles) {
+bool IRAM_ATTR OpenTherm::queue_rx_frame_(const rmt_symbol_word_t* symbols, size_t num_symbols, int64_t captured_us) {
   if (symbols == nullptr || num_symbols == 0) {
     return true;
   }
@@ -320,7 +313,7 @@ bool IRAM_ATTR OpenTherm::queue_rx_frame_(const rmt_symbol_word_t* symbols, size
     return false;
   }
   RxFrame& frame = rx_frame_queue_[rx_frame_head_];
-  frame.done_ts_cycles = done_ts_cycles;
+  frame.captured_us = captured_us;
   frame.symbol_count = static_cast<uint8_t>(num_symbols);
   for (size_t i = 0; i < num_symbols; ++i) {
     frame.symbols[i] = symbols[i];
@@ -400,14 +393,17 @@ void OpenTherm::process_rmt_frame_(const RxFrame& frame) {
       return;
     }
     response = 0;
-    responseTimestamp = frame.done_ts_cycles;
+    response_timestamp_us_ = frame.captured_us;
     responseStatus = OpenThermResponseStatus::INVALID;
     status = OpenThermStatus::RESPONSE_INVALID;
     return;
   }
 
+  if (tx_in_progress_ && (!tx_complete_ || (isSlave && !isValidRequest(decoded_frame)))) {
+    return;
+  }
   response = decoded_frame;
-  responseTimestamp = frame.done_ts_cycles;
+  response_timestamp_us_ = frame.captured_us;
   status = OpenThermStatus::RESPONSE_READY;
   responseStatus = OpenThermResponseStatus::NONE;
 }
@@ -426,7 +422,7 @@ bool IRAM_ATTR OpenTherm::arm_rmt_receive_() {
   // minimal here and classify OT glitches in the duration decoder instead.
   const uint32_t hw_filter_max_ns = 255U * 1000U / (OT_RMT_CLK_FREQ_HZ / 1000000U);
   rx_receive_config.signal_range_min_ns = hw_filter_max_ns;
-  rx_receive_config.signal_range_max_ns = OT_RX_SIGNAL_MAX_US * 1000U;
+  rx_receive_config.signal_range_max_ns = response_timing::RX_IDLE_US * 1000U;
   rx_receive_config.flags.en_partial_rx = false;
   return rmt_receive(rx_channel_, rx_symbols_, sizeof(rx_symbols_), &rx_receive_config) == ESP_OK;
 #endif
@@ -438,7 +434,7 @@ bool IRAM_ATTR OpenTherm::rx_done_callback_(rmt_channel_handle_t, const rmt_rx_d
   if (instance == nullptr || edata == nullptr) {
     return false;
   }
-  instance->queue_rx_frame_(edata->received_symbols, edata->num_symbols, now_cycles());
+  instance->queue_rx_frame_(edata->received_symbols, edata->num_symbols, esp_timer_get_time());
   instance->arm_rmt_receive_();
   return false;
 }
@@ -488,6 +484,16 @@ bool OpenTherm::queue_frame_tx_(unsigned long frame) {
   tx_config.flags.eot_level = 1;
   tx_config.flags.queue_nonblocking = 1;
 
+  // Check again after preparing the symbols. A newly captured request or
+  // overflow takes precedence over a response that has not reached TX.
+  portENTER_CRITICAL(&mux_);
+  const bool rx_pending = edge_overflow_ || rx_frame_head_ != rx_frame_tail_;
+  portEXIT_CRITICAL(&mux_);
+  if (rx_pending ||
+      response_timing::action(response_timestamp_us_, esp_timer_get_time()) != response_timing::Action::SEND) {
+    return false;
+  }
+
   tx_complete_ = false;
   tx_in_progress_ = true;
   const esp_err_t err = rmt_transmit(tx_channel_, tx_encoder_, tx_symbols_, sizeof(tx_symbols_), &tx_config);
@@ -501,17 +507,19 @@ bool OpenTherm::queue_frame_tx_(unsigned long frame) {
 #endif
 }
 
-bool OpenTherm::sendResponse(unsigned long request) {
-  status = OpenThermStatus::REQUEST_SENDING;
-  response = 0;
-  responseStatus = OpenThermResponseStatus::NONE;
-  if (queue_frame_tx_(request)) {
-    responseTimestamp = now_cycles();
-    return true;
+bool OpenTherm::sendResponse(unsigned long frame) {
+#if OQ_OT_RMT_SUPPORTED
+  if (!isSlave || !tx_rmt_ready_ || tx_in_progress_ || status != OpenThermStatus::DELAY ||
+      responseStatus != OpenThermResponseStatus::SUCCESS) {
+    return false;
   }
-  status = OpenThermStatus::READY;
-  responseTimestamp = now_cycles();
+  pending_response_ = frame;
+  status = OpenThermStatus::RESPONSE_PENDING;
+  return true;
+#else
+  (void)frame;
   return false;
+#endif
 }
 
 bool OpenTherm::process() {
@@ -533,36 +541,33 @@ bool OpenTherm::process() {
     }
   }
 
-  if (edge_overflow_) {
-    portENTER_CRITICAL(&mux_);
-    edge_overflow_ = false;
-    portEXIT_CRITICAL(&mux_);
+  portENTER_CRITICAL(&mux_);
+  const bool overflow = edge_overflow_;
+  edge_overflow_ = false;
+  portEXIT_CRITICAL(&mux_);
+  if (overflow) {
     status = OpenThermStatus::RESPONSE_INVALID;
-    responseTimestamp = now_cycles();
+    response_timestamp_us_ = esp_timer_get_time();
   }
 
-  OpenThermStatus st = status;
-  unsigned long ts = responseTimestamp;
-  unsigned long current_response = response;
-
-  bool bDidProcessMessage = false;
-
-  if (st == OpenThermStatus::REQUEST_SENDING && tx_in_progress_ && tx_complete_) {
+  if (tx_in_progress_ && tx_complete_) {
     tx_in_progress_ = false;
     tx_complete_ = false;
     setIdleState();
-    status = OpenThermStatus::READY;
-    responseTimestamp = now_cycles();
-    st = status;
-    ts = responseTimestamp;
+    if (status == OpenThermStatus::REQUEST_SENDING) {
+      status = OpenThermStatus::READY;
+    }
   }
+
+  const OpenThermStatus st = status;
+  const unsigned long current_response = response;
+  const int64_t now_us = esp_timer_get_time();
+  bool bDidProcessMessage = false;
 
   if (st == OpenThermStatus::READY) return bDidProcessMessage;
 
-  const uint32_t newTs = now_cycles();
-  const uint32_t timeout_cycles = 1000000U * cycles_per_us_;
   if (st != OpenThermStatus::NOT_INITIALIZED && st != OpenThermStatus::DELAY &&
-      (newTs - static_cast<uint32_t>(ts)) > timeout_cycles) {
+      st != OpenThermStatus::RESPONSE_PENDING && now_us - response_timestamp_us_ > 1000000) {
     status = OpenThermStatus::READY;
     responseStatus = OpenThermResponseStatus::TIMEOUT;
     if (processResponseCallback != NULL) {
@@ -576,7 +581,7 @@ bool OpenTherm::process() {
       bDidProcessMessage = true;
     }
     status = OpenThermStatus::READY;
-    delay_until_ts_ = 0;
+    delay_started_us_ = 0;
   } else if (st == OpenThermStatus::RESPONSE_READY) {
     OpenThermResponseStatus current_status = OpenThermResponseStatus::INVALID_MESSAGE;
     if (!isValidParity(current_response)) {
@@ -588,21 +593,27 @@ bool OpenTherm::process() {
     }
     status = OpenThermStatus::DELAY;
     responseStatus = current_status;
-    // The legacy-named member now holds the start cycle, not a deadline.
-    // Every DELAY entry initializes it here; zero is also a valid start tick.
-    delay_until_ts_ = now_cycles();
+    delay_started_us_ = esp_timer_get_time();
 
     if (processResponseCallback != NULL) {
       processResponseCallback(current_response, current_status, pCallbackUser);
       bDidProcessMessage = true;
     }
   } else if (st == OpenThermStatus::DELAY) {
-    const uint32_t delay_started_cycles = delay_until_ts_;
-    // Unsigned elapsed time preserves the existing strict 100ms boundary
-    // even when either the start or this poll straddles the cycle-counter wrap.
-    if (static_cast<uint32_t>(newTs - delay_started_cycles) > (OT_FRAME_DELAY_US * cycles_per_us_)) {
+    if (now_us - delay_started_us_ > OT_FRAME_DELAY_US) {
       status = OpenThermStatus::READY;
-      delay_until_ts_ = 0;
+      delay_started_us_ = 0;
+    }
+  }
+  if (status == OpenThermStatus::RESPONSE_PENDING) {
+    const auto action = response_timing::action(response_timestamp_us_, esp_timer_get_time());
+    if (action != response_timing::Action::WAIT) {
+      const bool sent = action == response_timing::Action::SEND && queue_frame_tx_(pending_response_);
+      pending_response_ = 0;
+      response = 0;
+      responseStatus = OpenThermResponseStatus::NONE;
+      status = sent ? OpenThermStatus::REQUEST_SENDING : OpenThermStatus::READY;
+      response_timestamp_us_ = esp_timer_get_time();
     }
   }
   return bDidProcessMessage;
@@ -613,7 +624,7 @@ bool OpenTherm::process() {
 
   if (st == OpenThermStatus::REQUEST_SENDING) {
     status = OpenThermStatus::READY;
-    responseTimestamp = now_cycles();
+    response_timestamp_us_ = esp_timer_get_time();
   }
 
   if (st != OpenThermStatus::NOT_INITIALIZED && st != OpenThermStatus::READY && st != OpenThermStatus::DELAY) {

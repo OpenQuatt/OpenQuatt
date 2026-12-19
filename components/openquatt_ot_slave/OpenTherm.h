@@ -13,6 +13,7 @@ P MGS-TYPE SPARE DATA-ID  DATA-VALUE
 #ifndef OpenTherm_h
 #define OpenTherm_h
 
+#include <atomic>
 #include <stdint.h>
 #include "driver/gpio.h"
 #if __has_include("driver/gpio_filter.h")
@@ -41,7 +42,6 @@ typedef void* gpio_glitch_filter_handle_t;
 #error \
     "openquatt_ot_slave requires the ESP-IDF RMT driver headers. Use an ESP32 target with esp32.framework.type: esp-idf."
 #endif
-#include "esp_cpu.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
 
@@ -170,7 +170,8 @@ enum OpenThermStatus {
   RESPONSE_START_BIT,
   RESPONSE_RECEIVING,
   RESPONSE_READY,
-  RESPONSE_INVALID
+  RESPONSE_INVALID,
+  RESPONSE_PENDING
 };
 
 class OpenTherm {
@@ -181,7 +182,7 @@ class OpenTherm {
   bool begin(void (*handleInterruptCallback)(void),
              void (*processResponseCallback)(unsigned long, OpenThermResponseStatus, void*), void* pCallbackUser);
   bool isReady();
-  bool sendResponse(unsigned long request);
+  bool sendResponse(unsigned long frame);
 
   unsigned long buildRequest(OpenThermMessageType type, OpenThermMessageID id, unsigned int data);
   unsigned long buildResponse(OpenThermMessageType type, OpenThermMessageID id, unsigned int data);
@@ -215,15 +216,14 @@ class OpenTherm {
 
   volatile unsigned long response;
   volatile OpenThermResponseStatus responseStatus;
-  volatile unsigned long responseTimestamp;
-  uint32_t cycles_per_us_ = 240;
+  int64_t response_timestamp_us_;
   portMUX_TYPE mux_ = portMUX_INITIALIZER_UNLOCKED;
 #if OQ_OT_RMT_SUPPORTED
   bool rx_rmt_ready_ = false;
   static constexpr size_t RX_CAPTURE_SYMBOLS = 96;
   static constexpr uint8_t RX_FRAME_QUEUE_SIZE = 4;
   struct RxFrame {
-    uint32_t done_ts_cycles;
+    int64_t captured_us;
     uint8_t symbol_count;
     rmt_symbol_word_t symbols[RX_CAPTURE_SYMBOLS];
   };
@@ -232,22 +232,23 @@ class OpenTherm {
   volatile uint8_t rx_frame_head_ = 0;
   volatile uint8_t rx_frame_tail_ = 0;
   volatile bool edge_overflow_ = false;
-  uint32_t delay_until_ts_ = 0;
+  int64_t delay_started_us_ = 0;
   gpio_glitch_filter_handle_t rx_glitch_filter_ = nullptr;
   rmt_channel_handle_t rx_channel_ = nullptr;
   rmt_channel_handle_t tx_channel_ = nullptr;
   rmt_encoder_handle_t tx_encoder_ = nullptr;
   rmt_symbol_word_t tx_symbols_[34]{};
-  volatile bool tx_in_progress_ = false;
-  volatile bool tx_complete_ = false;
+  unsigned long pending_response_ = 0;
+  bool tx_in_progress_ = false;
+  std::atomic<bool> tx_complete_{false};
   bool tx_rmt_ready_ = false;
 #else
   bool rx_rmt_ready_ = false;
   volatile bool edge_overflow_ = false;
-  uint32_t delay_until_ts_ = 0;
+  int64_t delay_started_us_ = 0;
   gpio_glitch_filter_handle_t rx_glitch_filter_ = nullptr;
   volatile bool tx_in_progress_ = false;
-  volatile bool tx_complete_ = false;
+  std::atomic<bool> tx_complete_{false};
   bool tx_rmt_ready_ = false;
 #endif
 
@@ -262,7 +263,7 @@ class OpenTherm {
   bool init_tx_channel_();
   bool queue_frame_tx_(unsigned long frame);
 #if OQ_OT_RMT_SUPPORTED
-  bool queue_rx_frame_(const rmt_symbol_word_t* symbols, size_t num_symbols, uint32_t done_ts_cycles);
+  bool queue_rx_frame_(const rmt_symbol_word_t* symbols, size_t num_symbols, int64_t captured_us);
   bool pop_rx_frame_(RxFrame& frame);
   bool decode_rmt_frame_(const RxFrame& frame, unsigned long& decoded_frame, OpenThermDriverError& error);
   void process_rmt_frame_(const RxFrame& frame);
