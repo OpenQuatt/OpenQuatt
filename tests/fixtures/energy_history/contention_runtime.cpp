@@ -1554,7 +1554,8 @@ int main() {
     OpenQuattEnergyHistory destination;
     destination.contract_timezone_ = "UTC";
     destination.wall_override_ms = uint64_t(start + 301) * 1000U;
-    destination.set_cost_rates(.25, 1.25, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+    destination.set_cost_rates(.25, 1.25, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7,
+                               false);
     destination.synchronize_contract_clock();
     destination.capture(14, 0, 0);
     auto invalid = saved;
