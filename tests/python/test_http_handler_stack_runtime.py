@@ -229,7 +229,7 @@ int main(){
         calendar = (ROOT / "components/openquatt_energy_history/ContractTariffTime.h").read_text()
         calendar = calendar[calendar.index("namespace esphome::"):]
         contract_plan = section(ENERGY_CPP, "void OpenQuattEnergyHistory::publish_contract_catalog_(",
-                                "void OpenQuattEnergyHistory::configure_contract_sources_(")
+                                "OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::restore_contract_backup_(")
         wall_time = section(ENERGY_CPP, "uint64_t wall_ms_(", "\n")
         source = HTTP_STUBS + r"""
 #include <ctime>
@@ -237,12 +237,12 @@ int main(){
 #include <sys/time.h>
 #include "EnergyHistoryCosts.h"
 #include "ContractTariffRecord.h"
-#include "EnergyHistoryCorrection.h"
+#include "EnergyHistoryCorrectionStore.h"
 """ + clock + calendar + wall_time + r"""
 namespace costs = esphome::openquatt_energy_history::costs;
 namespace correction = esphome::openquatt_energy_history::correction;
 struct HourStateLock {
- explicit HourStateLock(void*) {}
+ explicit HourStateLock(void*,unsigned=0) {}
  explicit operator bool() const { return true; }
 };
 bool fail_alloc=false;int live_buffers=0;
@@ -292,6 +292,15 @@ class OpenQuattEnergyHistory {
  static constexpr uint32_t UNKNOWN_WH=UINT32_MAX;
  static bool parse_import_uint32_(const std::string&,uint32_t*);
  uint32_t enqueue_contract_edit_(const ContractRequest&){return ++contract_edits;}
+ uint32_t enqueue_contract_operation_(std::function<ContractEdit()> operation){
+  pending_restore=std::move(operation);return ++contract_edits;
+ }
+ std::function<ContractEdit()> pending_restore;
+ struct TariffBackup { costs::ContractTariffCatalog catalog; correction::RuleRecord corrections; };
+ ContractEdit restore_contract_backup_(costs::ContractTariffCatalog& backup,uint32_t revision){
+  return backup.version==4&&revision==7?ContractEdit::SAVED:ContractEdit::INVALID;
+ }
+ ContractEdit restore_correction_backup_(const correction::RuleRecord&,uint32_t){return ContractEdit::INVALID;}
  uint32_t enqueue_history_correction_(const CorrectionRequest&){return ++correction_commands;}
  mutable std::mutex contract_catalog_mutex_;
  std::atomic<uint32_t> contract_calendar_epoch_{0};
@@ -299,6 +308,7 @@ class OpenQuattEnergyHistory {
  void publish_contract_catalog_(const costs::ContractTariffCatalog&);
  bool copy_contract_catalog_(costs::ContractTariffCatalog&) const;
  void write_contract_plan_(httpd_req_t*);
+ void write_tariff_backup_(httpd_req_t*);
  void write_correction_response_(httpd_req_t*,uint32_t){}
  void write_correction_list_(httpd_req_t*){}
  void* hour_state_mutex_=nullptr;
@@ -314,6 +324,9 @@ class OpenQuattEnergyHistory {
   uint8_t export_date_bitmap[8]{};
   HourDay http_hour_record;
   costs::ContractTariffCatalog contract_catalog;
+  struct {
+   bool snapshot(correction::RuleRecord& record)const {record.checksum=correction::record_checksum(record);return true;}
+  } corrections;
  } state;
  State* state_(){return &state;}
  const State* state_()const{return &state;}
@@ -421,6 +434,19 @@ int main(){
  h.handleRequest(&confirmed_contracts);
  assert(confirmed_contracts.raw.ended&&confirmed_contracts.raw.body.find(R"("revision":7)")!=std::string::npos);
  assert(confirmed_contracts.raw.body.find(R"("price_micros":240000)")!=std::string::npos);
+ AsyncWebServerRequest backup("/energy/contracts?backup=1");
+ backup.args["backup"]="1";h.handleRequest(&backup);
+ assert(backup.raw.ended&&backup.raw.body.find(R"("version":1)")!=std::string::npos);
+ const auto start=backup.raw.body.find(R"("catalog":")")+11;
+ const auto payload=backup.raw.body.substr(start,2*sizeof(confirmed));
+ AsyncWebServerRequest restore("/energy/contracts",HTTP_POST);
+ restore.args={{"csrf_token","invalid"},{"revision","7"},{"restore_catalog",payload}};
+ h.handleRequest(&restore);assert(restore.raw.status=="403 Forbidden"&&!p.pending_restore);
+ restore.args["csrf_token"]="valid";restore.args["restore_catalog"]="04";
+ h.handleRequest(&restore);assert(restore.status==400&&!p.pending_restore);
+ restore.args["restore_catalog"]=payload;
+ h.handleRequest(&restore);assert(restore.raw.status=="202 Accepted"&&p.pending_restore);
+ assert(p.pending_restore()==OpenQuattEnergyHistory::ContractEdit::SAVED);
  p.contract_storage_unconfirmed_=true;
  AsyncWebServerRequest uncertain_contracts("/energy/contracts");
  h.handleRequest(&uncertain_contracts);

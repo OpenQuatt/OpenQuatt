@@ -1810,6 +1810,10 @@ int main() {
     write_price(destination, rule.from - 2);
     constexpr auto* saved_day = "daycost|20261113|2000|0|0|0|0|0|0|600000000000|0|0|0|0|0|1\n";
     assert(destination.import_days(saved_day, "", true).find(R"("written":1)") != std::string::npos);
+    constexpr auto* gas_day =
+        "daycost|20261109|4294967295|4294967295|4294967295|4294967295|4294967295|"
+        "8790|8790|0|0|0|1000000|0|1000000|32\n";
+    assert(destination.import_days(gas_day, "", true).find(R"("written":1)") != std::string::npos);
     const auto copied = destination.flash.bytes;
     using Edit = OpenQuattEnergyHistory::ContractEdit;
     assert(destination.restore_correction_backup_(backup, 1) == Edit::STALE);

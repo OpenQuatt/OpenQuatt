@@ -3849,11 +3849,17 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
         parsed_values[2] = 0U;
         parsed_values[4] = 0U;
       } else if (parsed) {
-        parsed =
-            parse_import_uint32_(fields[2], &parsed_values[0]) && parse_import_uint32_(fields[3], &parsed_values[1]) &&
-            parse_import_uint32_(fields[4], &parsed_values[2]) && parse_import_uint32_(fields[5], &parsed_values[3]) &&
-            parse_import_uint32_(fields[6], &parsed_values[4]) && parse_import_uint32_(fields[7], &parsed_values[5]) &&
-            parse_import_uint32_(fields[8], &parsed_values[6]);
+        for (size_t i = 0; i < std::size(parsed_values); ++i) {
+          const auto& field = fields[2U + i];
+          // A native cost row can preserve other measurements when an
+          // electricity or heat counter is unavailable (for example gas only).
+          if (includes_costs && field == "4294967295")
+            parsed_values[i] = UNKNOWN_WH;
+          else if (!parse_import_uint32_(field, &parsed_values[i])) {
+            parsed = false;
+            break;
+          }
+        }
       }
       if (!parsed) {
         ++invalid;
