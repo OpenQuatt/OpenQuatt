@@ -21,6 +21,8 @@ import { formatAmps, getCommittedElectricalLimitRaw, getElectricalLimitChangePla
 import { setInterfacePanelOpen } from "./runtime.js";
 import { handleDebugRecordingAction } from "../features/debug-recording.js";
 import { changeHouseCapacitySupply, handleHouseLearningAction } from "../features/house-learning.js";
+import { handleTariffCorrectionAction, openHistoricalReview, updateCorrectionDraft } from "../features/tariff-corrections.js";
+import { handleContractPlannerAction, updateContractDraft } from "../settings/tariff-contract-planner.js";
 import { handleMeasurementArchiveAction } from "../settings/measurement-archive.js";
 import { handleControlReplayAction } from "../features/control-replay-actions.js";
 import { handleFirmwareAction } from "../features/firmware-actions.js";
@@ -57,6 +59,8 @@ const actionDelegates = [
   handleQuickStartAction,
   handleDebugRecordingAction,
   handleMeasurementArchiveAction,
+  (action, launcher) => handleContractPlannerAction(action, launcher, openHistoricalReview),
+  handleTariffCorrectionAction,
   (action, button) => handleHouseLearningAction(action, button, triggerNamedButton, refreshEntities),
   handleOduEepromDumpAction,
   handleOduDefrostAction,
@@ -221,6 +225,7 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleInput(event) {
+    if (updateContractDraft(event.target) || updateCorrectionDraft(event.target)) return;
     if (event.target.dataset.oqChillPairingField) {
       // Pairing drafts live in state so a live re-render keeps what was typed.
       updateChillPairingDraft(event.target.dataset.oqChillPairingField, event.target.value);
@@ -417,6 +422,10 @@ function updateFrequencyRangeControl(input) {
 
   export function handleKeyDown(event) {
     if (handleConfirmationKeyDown(event)) return;
+    if (handleModalKeyNavigation(event, '[data-oq-modal="tariff-contracts"] [role="dialog"]',
+      () => handleContractPlannerAction("close-tariff-contracts"))) return;
+    if (handleModalKeyNavigation(event, '[data-oq-modal="tariff-corrections"] [role="dialog"]',
+      () => handleTariffCorrectionAction("close-tariff-corrections"))) return;
     if (handleModalKeyNavigation(event, "[data-oq-history-storage-scroller]",
       () => handleSystemAction("close-system-modal"))) return;
     if (handleWeatherChartKeyDown(event)) return;

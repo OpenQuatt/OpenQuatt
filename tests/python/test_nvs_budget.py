@@ -23,11 +23,14 @@ def q_config(hp_count: int = 2) -> dict:
 class NvsBudgetTest(unittest.TestCase):
     def test_custom_budget_tracks_configured_components_and_hp_instances(self) -> None:
         self.assertEqual(sum(budget.estimate_custom_preferences({}).values()), 0)
-        self.assertEqual(sum(budget.estimate_custom_preferences(q_config(1)).values()), 76)
-        self.assertEqual(sum(budget.estimate_custom_preferences(q_config(2)).values()), 85)
+        self.assertEqual(sum(budget.estimate_custom_preferences(q_config(1)).values()), 162)
+        duo = budget.estimate_custom_preferences(q_config(2))
+        # Twee proefrecords van 160 bytes, twee catalogi van 468 bytes en twee correctierecords van 536 bytes.
+        self.assertEqual(duo["openquatt_energy_history"], 2 * (7 + 17 + 19))
+        self.assertEqual(sum(duo.values()), 171)
         config = q_config()
         del config["openquatt_debug_recorder"]
-        self.assertEqual(sum(budget.estimate_custom_preferences(config).values()), 82)
+        self.assertEqual(sum(budget.estimate_custom_preferences(config).values()), 168)
         self.assertEqual(budget.estimate_custom_preferences({"openquatt_odu_defrost": []}), {})
 
     def test_phy_noise_factory_reset_and_namespaces_are_not_hidden_in_margin(self) -> None:
@@ -76,7 +79,7 @@ class NvsBudgetTest(unittest.TestCase):
             ), contextlib.redirect_stdout(io.StringIO()) as output:
                 result = budget.check_config(Path("unused.yaml"))
             self.assertEqual(result, 1)
-            self.assertIn("estimated=575 available=55 required=100", output.getvalue())
+            self.assertIn("estimated=661 available=-31 required=100", output.getvalue())
             self.assertIn("NVS budget: FAIL", output.getvalue())
             self.assertEqual(budget.REQUIRED_AVAILABLE_ENTRIES, 100)
 

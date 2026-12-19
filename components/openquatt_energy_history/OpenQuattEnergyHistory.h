@@ -2,16 +2,20 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include <esp_http_server.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include "ContractTariffRecord.h"
+#include "EnergyHistoryCorrectionStore.h"
 #include "FixedElectricityTariff.h"
 
 #include "EnergyZeroRuntime.h"
@@ -41,6 +45,17 @@ class OpenQuattEnergyHistory : public Component {
 
   void set_enabled_switch(switch_::Switch* enabled_switch) { this->enabled_switch_ = enabled_switch; }
   void set_clock(time::RealTimeClock* clock) { this->clock_ = clock; }
+  void set_contract_timezone(const char* zone) { this->contract_timezone_ = zone; }
+  void synchronize_contract_clock();  // Called only by the validated SNTP source.
+  enum class ContractCarrier : uint8_t { ELECTRICITY, GAS, BOTH };
+  enum class ContractEdit : uint8_t { SAVED = 1, UNCHANGED, STALE, INVALID, CLOCK_UNAVAILABLE, STORAGE_UNAVAILABLE };
+  // Main-loop only. A web handler must enqueue an authenticated request, not
+  // change the active schedule while a meter sample is using it.
+  ContractEdit set_fixed_contracts(ContractCarrier carrier, uint32_t expected_revision,
+                                   const costs::FixedContract* entries, size_t count,
+                                   const costs::FixedContract* gas_entries = nullptr, size_t gas_count = 0,
+                                   uint32_t activate_start = 0, uint32_t edit_start = 0, uint32_t past_start = 0,
+                                   bool stop_use = false, uint32_t remove_date = 0, uint32_t follow_start = 0);
   void set_hourly_retention_select(select::Select* hourly_retention_select) {
     this->hourly_retention_select_ = hourly_retention_select;
   }
@@ -94,11 +109,103 @@ class OpenQuattEnergyHistory : public Component {
   // first, then the live hours, which are newer; a later visit of the same hour wins. Returns false
   // when the hour state is busy (an import or clear). Main loop only.
   bool visit_recent_hours(uint32_t from_date_key, const std::function<void(const HourEnergy&)>& visit);
+  // One nonblocking locked batch per call. READY returns the result only while
+  // its source revision remains current. Render/use the detached copy after
+  // releasing the lock; revalidate before a later confirmation.
+  correction::ReadStatus advance_correction_preview(
+      correction::ArchiveReader& reader, std::optional<correction::ArchiveReader::Result>* result = nullptr) const;
+  // Main-loop only. The caller must scan a fresh reader for a later confirmation.
+  correction::ReadStatus prepare_history_correction(const correction::ArchiveReader& preview,
+
+                                                    std::optional<correction::PendingCorrection>& pending);
+  correction::SaveResult confirm_history_correction(const correction::PendingCorrection& pending,
+                                                    const correction::ArchiveReader& fresh);
+  correction::SaveResult undo_history_correction(const correction::Rule& rule, uint32_t revision);
+  correction::ReadStatus list_history_corrections(correction::RuleListing& output) const;
+  correction::ReadStatus read_saved_history_correction(const correction::ArchiveReader& fresh,
+                                                       std::optional<correction::ArchiveReader::Result>& result);
   bool runtime_storage_ready() const {
     return this->hour_state_mutex_ != nullptr && static_cast<bool>(this->external_state_storage_);
   }
 
  protected:
+  friend class OpenQuattEnergyHistoryRequestHandler;
+  enum class ContractUseChange : uint8_t { NONE, NOW, SCHEDULE, STOP };
+  struct ContractRequest {
+    ContractCarrier carrier{};
+    ContractUseChange use{};
+    uint32_t revision{}, original_start{};
+    costs::FixedContract row, gas_row;
+  };
+  ContractEdit apply_contract_edit_(const ContractRequest& request);
+  enum class CorrectionAction : uint8_t { PREVIEW, CONFIRM, READ_SAVED, UNDO, READ_DAYS };
+  enum class CorrectionStatus : uint8_t {
+    PENDING,
+    PREVIEW,
+    SAVED_RESULT,
+    SAVED,
+    UNCHANGED,
+    INVALID,
+    STALE,
+    CONFLICT,
+    UNAVAILABLE,
+    UNCONFIRMED
+  };
+  struct CorrectionRequest {
+    CorrectionAction action{};
+    correction::Rule rule;
+    uint32_t revision{}, preview_ticket{}, contract_revision{};
+  };
+  struct CorrectionResponse {
+    CorrectionStatus status{CorrectionStatus::PENDING};
+    bool can_confirm{};
+    std::optional<correction::ArchiveReader::Result> totals;
+  };
+  struct CorrectionJob {
+    // HTTPD and loop exchange only these small values under hour_state_mutex_.
+    CorrectionRequest request;
+    CorrectionResponse response;
+    uint32_t ticket{}, web_epoch{}, queued_at{};
+    // Only loop() accesses this state, separately from the mailbox.
+    uint32_t running{}, scanned_at{}, preview_at{}, preview_epoch{}, preview_contract_revision{};
+    std::optional<correction::PendingCorrection> preview;
+    std::optional<correction::ArchiveReader> reader;
+    std::optional<CorrectionResponse> completed;
+    std::array<uint32_t, correction::MAX_DAYS> scratch{}, hour_scratch{};
+  };
+  // Reading Verbruik must never consume the pending confirmation in the interactive mailbox.
+  static constexpr uint32_t DISPLAY_TICKET = 0x80000000U;
+  struct DisplayJob : CorrectionJob {
+    std::array<correction::AppliedDay, correction::MAX_DAYS> days{};
+  };
+  uint32_t enqueue_history_correction_(const CorrectionRequest& request);
+  bool read_correction_response_(uint32_t ticket, std::optional<CorrectionResponse>& result) const;
+  void service_history_correction_();
+  bool contract_correction_current_(const correction::Rule& rule, uint32_t revision) const;
+  uint32_t enqueue_contract_edit_(const ContractRequest& request);
+  uint32_t enqueue_contract_operation_(std::function<ContractEdit()> operation);
+  ContractEdit restore_contract_backup_(costs::ContractTariffCatalog& backup, uint32_t revision);
+  ContractEdit restore_correction_backup_(const correction::RuleRecord& backup, uint32_t revision);
+  void publish_contract_catalog_(const costs::ContractTariffCatalog& catalog);
+  bool copy_contract_catalog_(costs::ContractTariffCatalog& catalog) const;
+  void write_contract_plan_(httpd_req_t* request);
+  void write_tariff_backup_(httpd_req_t* request);
+  void write_correction_list_(httpd_req_t* request);
+  void write_correction_response_(httpd_req_t* request, uint32_t ticket);
+  std::atomic<uint32_t> display_queued_{0};
+  std::atomic<uint32_t> correction_queued_{0};        // Wake the loop without polling the mutex when idle.
+  std::atomic<uint32_t> contract_calendar_epoch_{0};  // Read-only hint published by the main loop.
+  std::atomic<bool> contract_storage_unconfirmed_{false};
+  mutable std::mutex contract_catalog_mutex_;  // Held only when publishing or copying the committed catalogue.
+  struct TariffBackup {
+    costs::ContractTariffCatalog catalog;
+    correction::RuleRecord corrections;
+  };
+  std::array<bool, 2> regular_dynamic_{};
+  std::array<int32_t, 2> regular_fees_{costs::NO_PRICE, costs::NO_PRICE};
+  std::atomic<bool> follow_pending_{false};
+  uint32_t last_contract_retry_ms_{};
+  std::atomic<uint32_t> contract_edit_status_{0};       // ticket above the low byte, 0 low byte = pending.
   static constexpr uint32_t RECORD_MAGIC = 0x3148454F;  // "OEH1"
   static constexpr uint16_t RECORD_VERSION = 1;
   static constexpr uint32_t HOUR_DAY_RECORD_MAGIC = 0x3248454F;  // "OEH2"
@@ -142,6 +249,11 @@ class OpenQuattEnergyHistory : public Component {
     uint32_t write_timestamp_s;
     EnergyHistoryValues values;
     uint32_t crc32;
+
+    bool erased() const {
+      const auto* bytes = reinterpret_cast<const uint8_t*>(this);
+      return std::all_of(bytes, bytes + sizeof(*this), [](uint8_t b) { return b == 0xffU; });
+    }
   };
 
   struct EnergyHistoryHourRecord {
@@ -217,7 +329,20 @@ class OpenQuattEnergyHistory : public Component {
   };
   static_assert(sizeof(CostCheckpoint) == 124U);
 
+  struct ContractState {
+    costs::TariffPeriod periods[2];  // At most two in the meter sample window.
+  };
+
   struct ExternalState {
+    correction::Corrections corrections;
+    CorrectionJob correction_job;
+    DisplayJob display_job;
+    std::array<ContractState, 2> contracts;
+    costs::ContractTariffCatalog contract_catalog;
+    costs::ContractTariffCatalog pending_contract_catalog;
+    uint32_t day_close_failed_ms{};
+    costs::ContractTariffClock contract_clock;
+    uint64_t last_contract_tick{};
     PendingSample last_cost_sample;
     PendingSample pending_samples[PENDING_SAMPLE_CAPACITY];
     EnergyHistoryHourRecord hour_records[HOURLY_SLOT_COUNT];
@@ -230,10 +355,10 @@ class OpenQuattEnergyHistory : public Component {
     uint8_t export_date_bitmap[DATE_BITMAP_BYTES];
     uint32_t export_hour_date_keys[EXPORT_HOUR_DATE_COUNT];
     uint32_t export_hour_masks[EXPORT_HOUR_DATE_COUNT];
-    costs::energyzero::Runtime dynamic_tariffs;
     uint32_t last_tariff_poll_ms;
+    costs::energyzero::Runtime dynamic_tariffs;
     CostCheckpoint cost_checkpoint;
-    uint32_t day_close_failed_ms{}, day_close_retry_date{}, cost_checkpoint_ms{};
+    uint32_t day_close_retry_date{}, cost_checkpoint_ms{};
     uint8_t day_close_failures{};
   };
 
@@ -241,8 +366,10 @@ class OpenQuattEnergyHistory : public Component {
       sizeof(PendingSample) * PENDING_SAMPLE_CAPACITY + sizeof(EnergyHistoryHourDayRecord) +
       (sizeof(EnergyHistoryHourRecord) * HOURLY_SLOT_COUNT) + (sizeof(EnergyHistoryValues) * 24U * 2U) +
       (DATE_BITMAP_BYTES * 4U) + (sizeof(uint32_t) * EXPORT_HOUR_DATE_COUNT * 2U) + sizeof(CostCheckpoint) +
-      sizeof(PendingSample) + sizeof(uint32_t) * 3U + sizeof(uint8_t) + sizeof(costs::energyzero::Runtime) +
-      sizeof(uint32_t);
+      sizeof(PendingSample) + sizeof(uint32_t) * 3U + sizeof(uint8_t) + sizeof(std::array<ContractState, 2>) +
+      2U * sizeof(costs::ContractTariffCatalog) + sizeof(costs::ContractTariffClock) + sizeof(uint64_t) +
+      sizeof(correction::Corrections) + sizeof(CorrectionJob) + sizeof(DisplayJob) +
+      sizeof(costs::energyzero::Runtime) + sizeof(uint32_t);
   static_assert(sizeof(ExternalState) >= EXTERNAL_STATE_BYTES &&
                     sizeof(ExternalState) < EXTERNAL_STATE_BYTES + alignof(ExternalState),
                 "External energy history state must stay compact");
@@ -251,6 +378,13 @@ class OpenQuattEnergyHistory : public Component {
   ExternalState* state_() { return this->external_state_storage_.data(); }
   const ExternalState* state_() const { return this->external_state_storage_.data(); }
   void setup_daily_counters_();
+  void configure_contract_sources_(bool planned_switch = false);
+  void apply_planned_contracts_(uint32_t sample_ms, uint64_t utc_ms, costs::ContractClockInterval trusted);
+  void load_contracts_();
+  uint64_t contract_ticks_(uint32_t millis_now);
+  const costs::TariffSchedule* contract_rate_(size_t carrier, uint32_t now_ms, uint64_t utc_ms,
+                                              costs::ContractClockInterval trusted, const costs::TariffSchedule* legacy,
+                                              costs::TariffSchedule& timeline);
   uint32_t observe_daily_date_(const ESPTime& now);
   bool enabled_() const;
   bool time_is_valid_() const;
@@ -305,6 +439,9 @@ class OpenQuattEnergyHistory : public Component {
   bool read_http_hour_day_record_(uint32_t slot_index);
   EnergyHistoryHourRecord copy_live_hour_record_(size_t slot_index);
   bool hour_day_record_valid_(const EnergyHistoryHourDayRecord& record) const;
+  std::optional<int64_t> dual_hour_cost_(const EnergyHistoryHourDayRecord& record,
+                                         const costs::FixedElectricityRates& rates, uint32_t start, uint32_t end,
+                                         uint32_t daily_wh) const;
   ImportTarget inspect_import_target_(uint32_t sequence, size_t slot_count, size_t base, size_t slot_size) const;
   bool verify_import_write_(size_t offset, const uint8_t* expected, size_t size) const;
   bool scan_archive_();
@@ -331,6 +468,10 @@ class OpenQuattEnergyHistory : public Component {
   bool service_pending_history_();
   bool process_pending_history_locked_(bool require_complete_flush = false);
   bool flush_current_day_locked_(bool require_complete_flush);
+  void load_corrections_();
+  bool prepare_history_replacement_locked_();
+  bool history_correction_source_current_locked_(const correction::ArchiveReader& reader) const;
+  uint32_t qualified_correction_date_();
   void clear_history_locked_();
   bool apply_sample_locked_(const PendingSample& sample);
   uint32_t get_hour_record_count_() const;
@@ -339,6 +480,7 @@ class OpenQuattEnergyHistory : public Component {
   switch_::Switch* enabled_switch_{nullptr};
   select::Select* hourly_retention_select_{nullptr};
   time::RealTimeClock* clock_{nullptr};
+  const char* contract_timezone_{nullptr};
   std::array<sensor::Sensor*, DAILY_COUNTER_COUNT> daily_counters_{};
   std::bitset<DAILY_COUNTER_COUNT> daily_counters_ready_{};
   uint32_t daily_counter_date_{0};
@@ -389,10 +531,12 @@ class OpenQuattEnergyHistory : public Component {
   uint32_t hour_flash_last_write_timestamp_s_{0};
   // These buffers are direct esp_partition read/write operands and must remain
   // in internal RAM while the flash cache can be disabled.
-  HourFlashSlot hour_flash_slot_buffer_{};
+  mutable HourFlashSlot hour_flash_slot_buffer_{};
 
   // Protected by hour_state_mutex_. Cancels an in-flight import after a clear.
   uint32_t archive_clear_generation_{0};
+  uint32_t daily_archive_revision_{0};
+  uint32_t day_scan_end_{0};
   uint32_t next_sequence_{0};
   bool day_archive_index_complete_{false}, hour_archive_index_complete_{false};
   uint32_t record_count_{0};

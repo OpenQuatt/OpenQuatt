@@ -32,6 +32,8 @@ import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
 
+export { renderContractPlanner } from "./tariff-contract-planner.js";
+
 export function patchTariffSettings() {
   if (state.appView === "settings" && state.settingsGroup === "tariffs") {
     patchTariffSourceFields(state.root);

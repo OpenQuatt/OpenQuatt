@@ -342,3 +342,64 @@ test("1.6 kWh of booked boiler heat shows a €0.27 day total and the gas bar at
     setLocale(previousLocale, { persist: false, notify: false });
   }
 });
+
+test("Prijsopbouw telt dezelfde dag één keer, houdt uurkosten origineel en sluit verouderde gegevens uit", t => {
+  const keys = ["energyHistoryRaw", "energyHistoryView", "energyHistoryCostMode", "energyHistoryPeriodSelection"];
+  const previous = Object.fromEntries(keys.map(key => [key, state[key]]));
+  const previousLocale = getLocale();
+  t.after(() => {
+    Object.assign(state, previous);
+    setLocale(previousLocale, { persist: false, notify: false });
+  });
+  setLocale("nl", { persist: false, notify: false });
+  const day = "8|20261214|0|10000|10000|0|20000|0|0|20000";
+  Object.assign(state, {
+    energyHistoryRaw: [day, "@cost|8|20261214|1500000000000|0|4000000|0|0|0|1",
+      "@hour|8|20261214|6|6000|6000|0|12000|0|0|12000|0|1500|0|1", "@bounds|1|20261214|20261214"].join("\n"),
+    energyHistoryView: "day", energyHistoryCostMode: true,
+    energyHistoryPeriodSelection: { day: "20261214", month: "202612", year: "2026" },
+  });
+  const electricity = { sequence: 8, rate: 300000, pico: "1200000000000", estimated: false, replace: false };
+  const costs = { revision: 1, days: new Map([[20261214, { electricity }]]), pending: false, unavailable: false };
+  const model = getEnergyHistoryPanelModel(costs);
+  assert.equal(model.costSummary.electricity, 2.7);
+  assert.equal(model.costBuckets[6].electricity, 1.5);
+  assert.equal(model.costSummary.prices.electricity.average, 0.25);
+  const html = renderEnergyHistoryPanel(model);
+  assert.match(html, /€\s*2,70/);
+  assert.doesNotMatch(html, /gemiddeld €\s*0,25\/kWh|Aangevuld met €\s*0,30\/kWh/);
+  assert.match(html, /oorspronkelijke uurkosten/);
+  assert.doesNotMatch(html, /geen betrouwbaar uur/);
+  const signature = getEnergyHistoryRenderSignature(model);
+  assert.notEqual(getEnergyHistoryRenderSignature(getEnergyHistoryPanelModel({ ...costs, revision: 2 })), signature);
+  for (const flags of [{ pending: true }, { unavailable: true }]) {
+    const fallback = getEnergyHistoryPanelModel({ ...costs, ...flags });
+    assert.equal(fallback.costSummary.electricity, 1.5);
+    assert.doesNotMatch(renderEnergyHistoryPanel(fallback), /Aangevuld met/);
+    assert.notEqual(getEnergyHistoryRenderSignature(fallback), signature);
+  }
+  electricity.sequence = 9;
+  assert.equal(getEnergyHistoryPanelModel(costs).costSummary.electricity, 1.5);
+  electricity.sequence = 8;
+  electricity.replace = true;
+  electricity.pico = "3000000000000";
+  electricity.estimated = true;
+  for (const view of ["month", "year", "all"]) {
+    state.energyHistoryView = view;
+    const updated = getEnergyHistoryPanelModel(costs);
+    assert.equal(updated.costSummary.electricity, 3);
+    assert.equal(updated.costBuckets.find(row => row.electricity !== null).electricity, 3);
+    const chart = renderEnergyHistoryPanel(updated);
+    if (view === "month") {
+      assert.match(chart, /data-oq-energy-history-tip="[^"]*Herberekend met €\s*0,30\/kWh[^"]*Schatting/);
+    } else {
+      assert.doesNotMatch(chart, /Herberekend met|Schatting/);
+    }
+    assert.doesNotMatch(chart, /gemiddeld €\s*0,25/);
+  }
+  state.energyHistoryRaw = day + "\n@bounds|1|20261214|20261214";
+  const legacy = getEnergyHistoryPanelModel(costs);
+  assert.equal(legacy.costSummary.electricity, 3);
+  assert.equal(legacy.costMode, true);
+  assert.equal(getEnergyHistoryPanelModel({ ...costs, days: new Map() }).costAvailable, false);
+});

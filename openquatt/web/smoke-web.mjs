@@ -55,6 +55,8 @@ const boundaryAllowedEdges = new Set([
   "core/entity-actions.js -> settings/electrical-limit.js",
   "core/entity-actions.js -> settings/house-learning-chart.js",
   "core/entity-actions.js -> settings/measurement-archive.js",
+  "core/entity-actions.js -> settings/tariff-contract-planner.js",
+  "core/entity-actions.js -> features/tariff-corrections.js",
   "core/entity-actions.js -> settings/heating.js",
   "core/entity-actions.js -> views/energy.js",
   "core/entity-sync.js -> features/mqtt-actions.js",

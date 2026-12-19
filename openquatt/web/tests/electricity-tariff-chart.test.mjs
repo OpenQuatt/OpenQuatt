@@ -4,7 +4,7 @@ import { test } from "node:test";
 globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
 const { normalizeTariffForecast } = await import("../js/src/core/electricity-tariff-forecast.js");
-const { renderTariffPrices, tariffBars, tariffCurrentSlot, tariffDays, tariffTooltip } = await import("../js/src/settings/electricity-tariff-chart.js");
+const { chartModel, renderTariffPrices, tariffBars, tariffCurrentSlot, tariffDays, tariffTooltip } = await import("../js/src/settings/electricity-tariff-chart.js");
 const { patchTariffSourceFields, renderSettingsTariffsSection } = await import("../js/src/settings/tariffs.js");
 const { syncUrlAppView } = await import("../js/src/core/navigation.js");
 const { tariffSource } = await import("../js/src/core/tariff-source.js");
@@ -43,6 +43,36 @@ test("approved chart fills civil days with 92 or 100 slots, not a 24-hour guess"
     assert.equal(tomorrow.start, start + count * 900);
     assert.equal(tomorrow.published, false);
   }
+});
+
+test("de tijdas volgt lokale uren op korte, gewone en lange dagen", () => {
+  for (const count of [92, 96, 100]) {
+    const model = chartModel(count, -.05, .37);
+    assert.equal(model.hour(0), 0);
+    assert.equal(model.hour(24), 100);
+    for (const hour of [3, 6, 9, 12, 15, 18, 21]) {
+      const index = hour * 4 + count - 96;
+      const position = Number(model.x(index)) / Number(model.x(count)) * 100;
+      assert.ok(Math.abs(model.hour(hour) - position) < .002);
+    }
+    assert.ok(Number(model.y(.37)) < Number(model.y(0)));
+    assert.ok(Number(model.y(-.05)) > Number(model.y(0)));
+    assert.ok(model.ticks.includes(0));
+  }
+});
+
+test("beide najaarskwartieren om twee uur hebben een eigen tijdzone en prijs", () => {
+  const start = epoch("2026-10-24T22:00:00Z");
+  const prices = Array(100).fill(null);
+  prices[8] = .20;
+  prices[12] = .40;
+  const first = tariffTooltip({ start, prices }, 8);
+  const second = tariffTooltip({ start, prices }, 12);
+  assert.match(first.when, /02:00/);
+  assert.match(second.when, /02:00/);
+  assert.notEqual(first.when, second.when);
+  assert.notEqual(first.total, second.total);
+  assert.equal(tariffTooltip({ start, prices }, 9).known, false);
 });
 
 test("negative and zero tariffs render, missing tariffs get no bars", () => {

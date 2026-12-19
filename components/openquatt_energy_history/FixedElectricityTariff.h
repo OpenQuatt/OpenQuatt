@@ -2,6 +2,9 @@
 
 #include <ctime>
 #include "EnergyHistoryCosts.h"
+#if __has_include("esphome/core/time.h")
+#include "esphome/core/time.h"
+#endif
 
 namespace esphome::openquatt_energy_history::costs {
 
@@ -40,12 +43,34 @@ struct FixedElectricityRates {
            start_hour == other.start_hour && end_hour == other.end_hour;
   }
 
+  // Alleen voor een schatting bij een dagtotaal. Beide lokale 02:00-uren
+  // tellen afzonderlijk mee op de dag waarop de wintertijd begint.
+  int32_t day_average(uint32_t start, uint32_t end) const {
+    if (!start || end <= start || (end - start) % 3600U) return NO_PRICE;
+    const auto hours = static_cast<int32_t>((end - start) / 3600U);
+    if (hours < 23 || hours > 25) return NO_PRICE;
+    int64_t sum = 0;
+    for (auto stamp = start; stamp < end; stamp += 3600U) {
+      const auto price = at(stamp);
+      if (price == NO_PRICE) return NO_PRICE;
+      sum += price;
+    }
+    return static_cast<int32_t>((sum + (sum < 0 ? -hours : hours) / 2) / hours);
+  }
+
   int32_t at(uint32_t seconds) const {
     if (!dual()) return normal;
     if (start_hour == end_hour || start_hour > 23 || end_hour > 23) return NO_PRICE;
+#ifdef USE_TIME_TIMEZONE
+    // ESPHome bewaart de ingestelde tijdzone los van de tijdzone van libc.
+    auto civil = ESPTime::from_epoch_local(seconds);
+    if (!civil.is_valid()) return NO_PRICE;
+    const auto local = civil.to_c_tm();
+#else
     const time_t stamp = seconds;
     std::tm local{};
     if (localtime_r(&stamp, &local) == nullptr) return NO_PRICE;
+#endif
     const bool off_hours = start_hour < end_hour ? local.tm_hour >= start_hour && local.tm_hour < end_hour
                                                  : local.tm_hour >= start_hour || local.tm_hour < end_hour;
     return off_hours || (plan == FixedElectricityPlan::DUAL_NL && nl_off_peak_day(local)) ? off_peak : normal;
@@ -71,9 +96,13 @@ class FixedElectricityTariff {
     const bool ready = ready_.ready(now_ms);
     const auto start = static_cast<uint32_t>((utc_ms - (ready ? MAX_SAMPLE_MS : age) + (ready ? 0U : 999U)) / 1000U);
     const auto end = static_cast<uint32_t>((utc_ms + 999U) / 1000U);
+    return periods_for(rates_, start, end, output);
+  }
+
+  static size_t periods_for(const FixedElectricityRates& rates, uint32_t start, uint32_t end, TariffPeriod* output) {
     if (start >= end) return 0;
-    const auto first = rates_.at(start);
-    const auto last = rates_.at(end - 1U);
+    const auto first = rates.at(start);
+    const auto last = rates.at(end - 1U);
     size_t count = 0;
     if (first == last) {
       if (first != NO_PRICE) output[count++] = {start, end, first};
@@ -82,7 +111,7 @@ class FixedElectricityTariff {
       uint32_t low = start + 1U, high = end - 1U;
       while (low < high) {
         const auto middle = low + (high - low) / 2U;
-        if (rates_.at(middle) == first)
+        if (rates.at(middle) == first)
           low = middle + 1U;
         else
           high = middle;

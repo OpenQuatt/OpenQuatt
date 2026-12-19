@@ -11,6 +11,7 @@ CONF_CLOCK = "clock"
 CONF_HOURLY_RETENTION_SELECT = "hourly_retention_select"
 CONF_TARIFF_PAUSE_SENSOR = "tariff_pause_sensor"
 CONF_DAILY_COUNTERS = "daily_counters"
+CONF_CONTRACT_TIMEZONE = "contract_timezone"
 DAILY_COUNTER_CHANNELS = (
     "electrical_input",
     "heating_input",
@@ -32,6 +33,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.GenerateID(): cv.declare_id(OpenQuattEnergyHistory),
         cv.Required(CONF_ENABLED_SWITCH): cv.use_id(switch.Switch),
         cv.Required(CONF_CLOCK): cv.use_id(time.RealTimeClock),
+        cv.Optional(CONF_CONTRACT_TIMEZONE): cv.string_strict,
         cv.Required(CONF_DAILY_COUNTERS): cv.Schema(
             {cv.Required(channel): cv.use_id(sensor.Sensor) for channel in DAILY_COUNTER_CHANNELS}
         ),
@@ -51,6 +53,8 @@ async def to_code(config):
 
     clock = await cg.get_variable(config[CONF_CLOCK])
     cg.add(var.set_clock(clock))
+    if CONF_CONTRACT_TIMEZONE in config:
+        cg.add(var.set_contract_timezone(config[CONF_CONTRACT_TIMEZONE]))
 
     if CONF_TARIFF_PAUSE_SENSOR in config:
         pause_sensor = await cg.get_variable(config[CONF_TARIFF_PAUSE_SENSOR])
