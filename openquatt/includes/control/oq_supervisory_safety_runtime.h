@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "../service/tasks/oq_flow_calibration_runtime.h"
 #include "oq_sensor_source_runtime.h"
 #include "oq_supervisory_safety_logic.h"
 
@@ -49,13 +50,10 @@ class Runtime {
     }
 
     const float outside_safety_c = oq_sensor_source::runtime().outside_safety_temperature();
+    const float minimum_flow_input = oq_flow_calibration::runtime().minimum_interlock_flow();
     const oq_supervisory_safety::Input input{
-        tick.now_ms,
-        tick.flow_guard_required,
-        id(flow_rate_selected).has_state(),
-        id(flow_rate_selected).state,
-        std::isfinite(outside_safety_c),
-        outside_safety_c,
+        tick.now_ms,        tick.flow_guard_required,        std::isfinite(minimum_flow_input),
+        minimum_flow_input, std::isfinite(outside_safety_c), outside_safety_c,
     };
     const oq_supervisory_safety::Config config{
         tick.minimum_flow_lph,

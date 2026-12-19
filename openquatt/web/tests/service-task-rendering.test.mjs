@@ -4,7 +4,7 @@ import test from "node:test";
 globalThis.__OQ_PREVIEW__ = false;
 globalThis.window = { localStorage: { getItem: () => null } };
 const { state } = await import("../js/src/core/state.js");
-const { getSettingsServiceModel, getCommissioningProgressModel, getAirPurgeTerminalStatus } = await import("../js/src/settings/service.js");
+const { getSettingsServiceModel, getCommissioningProgressModel, getAirPurgeTerminalStatus, renderSettingsServiceTaskModal } = await import("../js/src/settings/service.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 const initial = structuredClone(state);
 const tasks = [
@@ -278,4 +278,46 @@ test("autotune translates validation preparation and visibly identifies temporar
     assert.ok(!card.includes(kpLabel));
     assert.ok(!card.includes(explanation));
   }
+});
+
+test("flow calibration shows stored points and reserves the service while measuring", () => {
+  const put = (key, value) => { state.entities[key] = { value, state: value }; };
+  const flowTask = () => getSettingsServiceModel().tasks.find(task => task.key === "flow-calibration");
+  assert.equal(flowTask(), undefined);
+  put("flowCalibrationStart", false);
+  put("flowCalibrationAbort", false);
+  put("flowCalibrationStatus", "IDLE");
+  state.systemModal = "service-task-flow-calibration";
+  assert.match(renderSettingsServiceTaskModal(), /Na een geslaagde meting/);
+
+  put("cm100Active", false);
+  put("commissioningStatus", "IDLE");
+  assert.match(flowTask().renderModalActions(), /\bdisabled\b/);
+  put("cm100Active", true);
+  assert.doesNotMatch(flowTask().renderModalActions(), /\bdisabled\b/);
+
+  put("flowCalibrationPoints", "850=0, 750=335, 650=450");
+  put("flowCalibrationStatus", "RUNNING 2/9 (iPWM 750)");
+  const model = getSettingsServiceModel();
+  const runningModal = renderSettingsServiceTaskModal();
+  assert.match(runningModal, /data-oq-button-key="flowCalibrationAbort"/);
+  assert.doesNotMatch(runningModal, /\bundefined\b/);
+  assert.match(runningModal, /aria-valuenow="1" aria-valuemax="9"/);
+  assert.match(runningModal, /Stap 2 van 9/);
+  assert.match(runningModal, /Eerder opgeslagen ijklijn/);
+  assert.match(runningModal, /<th scope="row">850<\/th><td>0<\/td>/);
+  assert.match(runningModal, /<th scope="row">750<\/th><td>335<\/td>/);
+  assert.equal((runningModal.match(/>Flowschatting<\/h2>/g) || []).length, 1);
+  assert.doesNotMatch(runningModal, />Flowschatting<\/h3>/);
+  setLocale("en", { persist: false, applyDocument: false, notify: false });
+  assert.match(flowTask().renderCard(), /Step 2 of 9/);
+  for (const [key, prefix] of tasks) {
+    assert.match(startButton(model.tasks.find(task => task.key === key), prefix), /\bdisabled\b/);
+  }
+  put("flowCalibrationStatus", "FAILED: no stable flow or unconfirmed pump command");
+  assert.match(flowTask().renderCard(), /Flow did not stabilise/);
+  assert.match(flowTask().renderCard(), /Previously saved curve/);
+  put("flowCalibrationStatus", "DONE");
+  assert.match(flowTask().renderCard(), /Curve saved/);
+  assert.match(flowTask().renderCard(), /id="oq-flow-calibration-result-title">Saved curve/);
 });

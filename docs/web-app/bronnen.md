@@ -44,6 +44,14 @@ Hier beheer je de directe gegevensbronnen en integraties:
 - `MQTT inputbronnen`: configureer een broker voor externe MQTT-bronwaarden zoals dauwpunt, buiten- en kamerwaarden, het aanvoertarget en toestemmingssignalen, en zet ongebruikte topics uit;
 - `API inputbronnen`: lever dezelfde externe bronwaarden via lokale HTTP-endpoints aan.
 
+## Noodbedrijf via ijklijn
+
+Werkt de flowmeter niet goed, ga dan naar **Instellingen → Bronnen / integraties → Sensorselectie → Flow → Bronkeuze**. Kies in **Flowpad** de optie **Noodbedrijf via ijklijn**.
+
+De ijklijn stuurt de pomp aan. OpenQuatt vertaalt het bestaande flowsetpoint voor verwarmen of koelen naar iPWM. Het doel moet binnen het geijkte bereik vallen. Bij Duo krijgen beide pompen dezelfde opdracht. De minimumflowcontrole van de warmtepomp gebruikt in deze stand de geschatte flow zodra de pompaansturing en pompstatus bevestigd zijn. Bij Duo moeten beide pompen bevestigd zijn. Een draaiende pomp bevestigt geen werkelijke doorstroming. Er is een ijklijn nodig die met de huidige flowinstellingen is gemaakt via [Flowschatting](instellingen.md#flowschatting).
+
+OpenQuatt schakelt het noodbedrijf alleen in op jouw verzoek. Na een herstart staat het uit. Buiten het geijkte bereik gebruikt OpenQuatt de gewone pompregeling. Kies een ander flowpad om de ijklijn uit te schakelen.
+
 ## CiC als gegevensbron
 
 Met **CiC JSON-feed inlezen** haalt OpenQuatt via je lokale netwerk gegevens op uit de originele Quatt-controller (CiC), zoals de kamertemperatuur, het setpoint, de aanvoertemperatuur en de flow. Schakel dit alleen in als je onder **Sensorselectie** een CiC-bron kiest. Vul onder **Adres aanpassen** het lokale feed-adres in, bijvoorbeeld `http://<ip-adres>:<poort>/beta/feed/data.json`.

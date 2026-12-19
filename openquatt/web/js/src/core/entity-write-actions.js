@@ -235,7 +235,7 @@ export async function commitSelect(key, option) {
   const tariffSelection = isTariffSelectionField(key);
   const controlRoot = state.root?.getRootNode?.() ?? globalThis.document;
   const restoreTariffFocus = tariffSelection && controlRoot?.activeElement?.dataset?.oqField === key;
-  const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
+  const verifySelection = key === "qFlowPath" || key === "waterSupplySource" || key === "localWaterSupplyTempSource"
     || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode"
     || key === "heatingSourceChoice" || tariffSelection;
   const verify = verifySelection || verifyControlModeOverride;
@@ -276,7 +276,10 @@ export async function commitSelect(key, option) {
       if (verifyControlModeOverride) state.unconfirmedControlModeOverride = previousUnconfirmedOverride;
       throw new Error(`HTTP ${response.status}`);
     }
-    if (verify) {
+    if (key === "qFlowPath") {
+      await refreshEntities(["qFlowPath", "qFlowSource", "flowEmergencyStatus", "flowEmergencyRange"], "state");
+      return isCurrent() && getEntityValue(key) === option;
+    } else if (verify) {
       await confirmSelectValue(key, option, isCurrent);
       if (!isCurrent()) return false;
     }
@@ -1196,6 +1199,8 @@ export async function triggerNamedButton(key, options = {}) {
       "boilerPowerTestStart",
       "boilerPowerTestAbort",
       "boilerPowerTestApply",
+      "flowCalibrationStart",
+      "flowCalibrationAbort",
       "flowAutotuneStart",
       "flowAutotuneAbort",
       "flowAutotuneApply",

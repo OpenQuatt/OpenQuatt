@@ -1943,3 +1943,276 @@
   color: var(--oq-helper-soft);
   line-height: 1.55;
 }
+
+.oq-flow-calibration-modal {
+  width: min(100%, 790px);
+}
+
+.oq-flow-calibration-modal .oq-helper-modal-actions {
+  justify-content: flex-end;
+  padding-top: 16px;
+  border-top: 1px solid var(--oq-helper-line);
+}
+
+.oq-flow-calibration {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.oq-flow-calibration-phases {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oq-flow-calibration-phases li {
+  padding: 8px 0 0;
+  border-top: 2px solid var(--oq-helper-line);
+  color: var(--oq-helper-soft);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.oq-flow-calibration-phases li.is-done {
+  border-color: var(--oq-helper-accent);
+}
+
+.oq-flow-calibration-phases li[aria-current="step"] {
+  border-color: var(--oq-helper-accent);
+  color: var(--oq-helper-ink);
+  font-weight: 800;
+}
+
+.oq-flow-calibration-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.78fr) minmax(0, 1.6fr);
+  gap: 22px;
+  align-items: start;
+  min-width: 0;
+}
+
+.oq-flow-calibration-operation h3,
+.oq-flow-calibration-result h3 {
+  margin: 0;
+  color: var(--oq-helper-ink);
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.oq-flow-calibration-operation h3 {
+  font-size: 1.18rem;
+  letter-spacing: -0.02em;
+}
+
+.oq-flow-calibration-operation.is-warning {
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--oq-helper-accent);
+}
+
+.oq-flow-calibration-operation p,
+.oq-flow-calibration-empty {
+  margin: 12px 0 0;
+  color: var(--oq-helper-soft);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.oq-flow-calibration-progress {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.oq-flow-calibration-progress span {
+  flex: 1;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--oq-helper-line);
+}
+
+.oq-flow-calibration-progress span.is-done {
+  background: var(--oq-helper-accent);
+}
+
+.oq-flow-calibration-progress span.is-active {
+  background: var(--oq-helper-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--oq-helper-accent);
+}
+
+.oq-flow-calibration-live {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 19px 0 0;
+}
+
+.oq-flow-calibration-live dt,
+.oq-flow-calibration-estimate dt {
+  color: var(--oq-helper-soft);
+  font-size: 0.78rem;
+}
+
+.oq-flow-calibration-live dd,
+.oq-flow-calibration-estimate dd {
+  margin: 4px 0 0;
+  color: var(--oq-helper-ink);
+  font-size: 1.06rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.oq-flow-calibration-live small {
+  font-size: 0.73em;
+}
+
+.oq-flow-calibration-result {
+  min-width: 0;
+  padding-inline-start: 22px;
+  border-inline-start: 1px solid var(--oq-helper-line);
+}
+
+.oq-flow-calibration-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.oq-flow-calibration-estimate {
+  margin: 0;
+}
+
+.oq-flow-calibration-estimate dd {
+  margin-top: 2px;
+  text-align: end;
+}
+
+.oq-flow-chart {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-areas:
+    "unit ."
+    "scale plot"
+    ". ticks"
+    ". input";
+  gap: 6px 12px;
+  margin: 8px 5px 0 0;
+  color: var(--oq-helper-soft);
+  font-size: 0.73rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.oq-flow-chart-unit { grid-area: unit; }
+.oq-flow-chart-scale {
+  display: flex;
+  grid-area: scale;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-block: -0.62em;
+}
+.oq-flow-chart-ticks {
+  display: flex;
+  grid-area: ticks;
+  justify-content: space-between;
+}
+.oq-flow-chart-input {
+  grid-area: input;
+  text-align: center;
+}
+
+.oq-flow-chart-plot {
+  position: relative;
+  grid-area: plot;
+  height: clamp(105px, 19vh, 174px);
+  border-block: 1px solid var(--oq-helper-line);
+  background: linear-gradient(var(--oq-helper-line), var(--oq-helper-line)) center / 100% 1px no-repeat;
+}
+
+.oq-flow-chart-fill,
+.oq-flow-chart-line {
+  position: absolute;
+  inset: 0;
+  background: var(--oq-helper-accent);
+}
+
+.oq-flow-chart-fill {
+  opacity: 0.12;
+}
+
+.oq-flow-chart-plot i {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--oq-helper-card);
+  border-radius: 50%;
+  background: var(--oq-helper-accent);
+  transform: translate(-50%, -50%);
+}
+
+.oq-flow-calibration-details {
+  margin-top: 12px;
+  border-top: 1px solid var(--oq-helper-line);
+}
+
+.oq-flow-calibration-details summary {
+  padding-block: 10px 4px;
+  color: var(--oq-helper-ink);
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.oq-flow-calibration-details summary:focus-visible {
+  outline: 2px solid var(--oq-helper-accent);
+  outline-offset: 3px;
+}
+
+.oq-flow-calibration-table {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  color: var(--oq-helper-ink);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.oq-flow-calibration-table th,
+.oq-flow-calibration-table td {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--oq-helper-line);
+  text-align: left;
+}
+
+.oq-flow-calibration-table :is(th, td):last-child {
+  text-align: right;
+}
+
+@media (max-width: 660px) {
+  .oq-flow-calibration-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .oq-flow-calibration-result {
+    padding: 14px 0 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--oq-helper-line);
+  }
+
+  .oq-flow-calibration-estimate {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .oq-flow-calibration-live {
+    margin-top: 14px;
+  }
+}

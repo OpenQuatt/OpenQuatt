@@ -227,6 +227,7 @@ export function createSettingsState() {
     pendingCommissioningCm100Start: false,
     pendingBoilerPowerTestStart: false,
     pendingFlowAutotuneStart: false,
+    flowCalibrationPointsOpen: false,
     pendingAirPurgeStart: false,
     pendingManualFlowStart: false,
     pendingManualHpStart: false,
