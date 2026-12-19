@@ -21,6 +21,7 @@ static constexpr uint32_t OT_TX_RESOLUTION_HZ = 1000000;
 static constexpr uint32_t OT_RX_RESOLUTION_HZ = 1000000;
 static constexpr uint16_t OT_HALF_BIT_US = 500;
 static constexpr uint32_t OT_RMT_CLK_FREQ_HZ = 80000000;
+static constexpr int64_t OT_RX_REARM_RETRY_US = 1000000;
 #endif
 static constexpr uint32_t OT_FRAME_DELAY_US = 100000;
 
@@ -102,6 +103,10 @@ void OpenTherm::reset_receive_state_() {
 #endif
   edge_overflow_ = false;
   portEXIT_CRITICAL(&mux_);
+#if OQ_OT_RMT_SUPPORTED
+  rx_rearm_error_.store(ESP_OK, std::memory_order_relaxed);
+  rx_rearm_retry_us_ = 0;
+#endif
   response = 0;
   responseStatus = OpenThermResponseStatus::NONE;
   delay_started_us_ = 0;
@@ -269,8 +274,9 @@ bool OpenTherm::init_rx_channel_() {
   }
 
   rx_rmt_ready_ = true;
-  if (!arm_rmt_receive_()) {
-    ESP_LOGW(TAG, "Failed to start initial RMT RX receive");
+  err = arm_rmt_receive_();
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Failed to start initial RMT RX receive: %s", esp_err_to_name(err));
     deinit_rx_channel_();
     return false;
   }
@@ -408,12 +414,12 @@ void OpenTherm::process_rmt_frame_(const RxFrame& frame) {
   responseStatus = OpenThermResponseStatus::NONE;
 }
 
-bool IRAM_ATTR OpenTherm::arm_rmt_receive_() {
+esp_err_t IRAM_ATTR OpenTherm::arm_rmt_receive_() {
 #if !OQ_OT_RMT_SUPPORTED
-  return false;
+  return ESP_ERR_NOT_SUPPORTED;
 #else
   if (!rx_rmt_ready_ || rx_channel_ == nullptr) {
-    return false;
+    return ESP_ERR_INVALID_STATE;
   }
 
   rmt_receive_config_t rx_receive_config{};
@@ -424,8 +430,41 @@ bool IRAM_ATTR OpenTherm::arm_rmt_receive_() {
   rx_receive_config.signal_range_min_ns = hw_filter_max_ns;
   rx_receive_config.signal_range_max_ns = response_timing::RX_IDLE_US * 1000U;
   rx_receive_config.flags.en_partial_rx = false;
-  return rmt_receive(rx_channel_, rx_symbols_, sizeof(rx_symbols_), &rx_receive_config) == ESP_OK;
+  return rmt_receive(rx_channel_, rx_symbols_, sizeof(rx_symbols_), &rx_receive_config);
 #endif
+}
+
+void OpenTherm::retry_rmt_receive_() {
+  if (!rx_rmt_ready_ || rx_rearm_error_.load(std::memory_order_relaxed) == ESP_OK ||
+      esp_timer_get_time() < rx_rearm_retry_us_) {
+    return;
+  }
+
+  // Claim the failure before arming. A completion interrupt for the newly
+  // armed receive can publish another failure as soon as the driver returns.
+  const esp_err_t deferred_error = rx_rearm_error_.exchange(ESP_OK, std::memory_order_relaxed);
+  if (deferred_error == ESP_OK) {
+    return;
+  }
+
+  const bool retrying = rx_rearm_retry_us_ != 0;
+  const esp_err_t err = arm_rmt_receive_();
+  if (err == ESP_OK) {
+    rx_rearm_retry_us_ = 0;
+    if (retrying) {
+      ESP_LOGI(TAG, "RMT RX rearmed after retries");
+    } else {
+      ESP_LOGD(TAG, "RMT RX rearmed in the loop after %s", esp_err_to_name(deferred_error));
+    }
+    return;
+  }
+
+  rx_rearm_retry_us_ = esp_timer_get_time() + OT_RX_REARM_RETRY_US;
+  esp_err_t expected = ESP_OK;
+  rx_rearm_error_.compare_exchange_strong(expected, err, std::memory_order_relaxed);
+  if (!retrying) {
+    ESP_LOGW(TAG, "Could not rearm RMT RX (%s); retrying once per second", esp_err_to_name(err));
+  }
 }
 
 bool IRAM_ATTR OpenTherm::rx_done_callback_(rmt_channel_handle_t, const rmt_rx_done_event_data_t* edata,
@@ -435,7 +474,10 @@ bool IRAM_ATTR OpenTherm::rx_done_callback_(rmt_channel_handle_t, const rmt_rx_d
     return false;
   }
   instance->queue_rx_frame_(edata->received_symbols, edata->num_symbols, esp_timer_get_time());
-  instance->arm_rmt_receive_();
+  const esp_err_t err = instance->arm_rmt_receive_();
+  if (err != ESP_OK) {
+    instance->rx_rearm_error_.store(err, std::memory_order_relaxed);
+  }
   return false;
 }
 
@@ -524,6 +566,7 @@ bool OpenTherm::sendResponse(unsigned long frame) {
 
 bool OpenTherm::process() {
 #if OQ_OT_RMT_SUPPORTED
+  retry_rmt_receive_();
   const uint64_t process_start_us = static_cast<uint64_t>(esp_timer_get_time());
   size_t processed_frames = 0;
   RxFrame frame{};

@@ -16,6 +16,7 @@ P MGS-TYPE SPARE DATA-ID  DATA-VALUE
 #include <atomic>
 #include <stdint.h>
 #include "driver/gpio.h"
+#include "esp_err.h"
 #if __has_include("driver/gpio_filter.h")
 #include "driver/gpio_filter.h"
 #define OQ_OT_HAS_GPIO_FILTER_HEADER 1
@@ -220,6 +221,8 @@ class OpenTherm {
   portMUX_TYPE mux_ = portMUX_INITIALIZER_UNLOCKED;
 #if OQ_OT_RMT_SUPPORTED
   bool rx_rmt_ready_ = false;
+  std::atomic<esp_err_t> rx_rearm_error_{ESP_OK};
+  int64_t rx_rearm_retry_us_ = 0;
   static constexpr size_t RX_CAPTURE_SYMBOLS = 96;
   static constexpr uint8_t RX_FRAME_QUEUE_SIZE = 4;
   struct RxFrame {
@@ -259,10 +262,11 @@ class OpenTherm {
   void deinit_rx_glitch_filter_();
   bool init_rx_channel_();
   void deinit_rx_channel_();
-  bool arm_rmt_receive_();
+  esp_err_t arm_rmt_receive_();
   bool init_tx_channel_();
   bool queue_frame_tx_(unsigned long frame);
 #if OQ_OT_RMT_SUPPORTED
+  void retry_rmt_receive_();
   bool queue_rx_frame_(const rmt_symbol_word_t* symbols, size_t num_symbols, int64_t captured_us);
   bool pop_rx_frame_(RxFrame& frame);
   bool decode_rmt_frame_(const RxFrame& frame, unsigned long& decoded_frame, OpenThermDriverError& error);
