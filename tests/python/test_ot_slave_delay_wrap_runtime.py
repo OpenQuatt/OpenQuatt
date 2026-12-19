@@ -1,4 +1,4 @@
-"""Execute the native OT transport's production process body around cycle wrap."""
+"""Execute the native OT transport's production process body with a deterministic microsecond clock."""
 
 from pathlib import Path
 import tempfile
@@ -61,6 +61,7 @@ class OtSlaveDelayWrapRuntimeTest(unittest.TestCase):
             compiler_command(
                 "-fsanitize=undefined", "-fno-sanitize-recover=all",
                 "-fno-omit-frame-pointer", "-g", "-I", str(temporary),
+                "-I", str(COMPONENT),
                 str(FIXTURE), "-o", str(cls.binary),
             ),
             timeout=COMPILE_TIMEOUT_SECONDS, capture_output=True, text=True,
@@ -71,12 +72,14 @@ class OtSlaveDelayWrapRuntimeTest(unittest.TestCase):
     def test_delay_boundaries_and_rx_transitions(self):
         for scenario in (
             "normal",
-            "deadline_wrap",
-            "poll_wrap",
+            "past_cycle_wrap",
             "zero_start",
-            "zero_boundary",
             "rx_overwrite",
-            "callback_tx",
+            "turnaround",
+            "expiry",
+            "echo_after_tx",
+            "overflow",
+            "lost_tx_callback",
         ):
             with self.subTest(scenario=scenario):
                 result = run_process(

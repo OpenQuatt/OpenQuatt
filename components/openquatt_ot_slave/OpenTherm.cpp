@@ -102,6 +102,7 @@ void OpenTherm::reset_receive_state_() {
   rx_frame_head_ = 0;
   rx_frame_tail_ = 0;
   pending_response_ = 0;
+  last_tx_frame_ = 0;
   tx_idle_check_us_ = 0;
 #endif
   edge_overflow_ = false;
@@ -411,6 +412,11 @@ void OpenTherm::process_rmt_frame_(const RxFrame& frame) {
   if (tx_in_progress_ && (!tx_complete_ || (isSlave && !isValidRequest(decoded_frame)))) {
     return;
   }
+  // A local echo can be delivered after TX completes, including after a
+  // delayed RX interrupt. An exact copy of our reply cannot be a request.
+  if (isSlave && decoded_frame == last_tx_frame_ && !isValidRequest(decoded_frame)) {
+    return;
+  }
   if (status == OpenThermStatus::RESPONSE_PENDING &&
       (!isValidParity(decoded_frame) || !isValidRequest(decoded_frame))) {
     return;
@@ -554,6 +560,7 @@ OpenTherm::TxQueueResult OpenTherm::queue_frame_tx_(unsigned long frame) {
     ESP_LOGW(TAG, "Failed to queue TX frame: %s", esp_err_to_name(err));
     return TxQueueResult::REJECTED;
   }
+  last_tx_frame_ = frame;
   tx_idle_check_us_ = esp_timer_get_time() + OT_TX_IDLE_CHECK_DELAY_US;
   return TxQueueResult::SENT;
 #endif
@@ -605,9 +612,18 @@ bool OpenTherm::process() {
 
   portENTER_CRITICAL(&mux_);
   const bool overflow = edge_overflow_;
-  edge_overflow_ = false;
+  if (overflow) {
+    // A dropped capture could have been a newer request. Discard the
+    // incomplete batch so an older request cannot receive a stale reply.
+    rx_frame_tail_ = rx_frame_head_;
+    edge_overflow_ = false;
+  }
   portEXIT_CRITICAL(&mux_);
   if (overflow) {
+    pending_response_ = 0;
+    // The lost frame has no trustworthy data ID. Do not invalidate an
+    // already accepted room reading by reporting the previous request.
+    response = 0;
     status = OpenThermStatus::RESPONSE_INVALID;
     response_timestamp_us_ = esp_timer_get_time();
   }
@@ -642,7 +658,7 @@ bool OpenTherm::process() {
       processResponseCallback(current_response, OpenThermResponseStatus::INVALID, pCallbackUser);
       bDidProcessMessage = true;
     }
-    status = OpenThermStatus::READY;
+    status = tx_in_progress_ ? OpenThermStatus::REQUEST_SENDING : OpenThermStatus::READY;
     delay_started_us_ = 0;
   } else if (st == OpenThermStatus::RESPONSE_READY) {
     OpenThermResponseStatus current_status = OpenThermResponseStatus::INVALID_MESSAGE;

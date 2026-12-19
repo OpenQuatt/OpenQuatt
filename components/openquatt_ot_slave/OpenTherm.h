@@ -242,6 +242,7 @@ class OpenTherm {
   rmt_encoder_handle_t tx_encoder_ = nullptr;
   rmt_symbol_word_t tx_symbols_[34]{};
   unsigned long pending_response_ = 0;
+  unsigned long last_tx_frame_ = 0;
   int64_t tx_idle_check_us_ = 0;
   bool tx_in_progress_ = false;
   std::atomic<bool> tx_complete_{false};
