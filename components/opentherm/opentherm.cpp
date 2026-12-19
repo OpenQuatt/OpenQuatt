@@ -645,7 +645,10 @@ bool IRAM_ATTR OpenTherm::rmt_rx_done_callback_(rmt_channel_handle_t, const rmt_
     // Claim the completed frame immediately while keeping the bounded
     // Manchester decode in the main loop.
     instance->mode_ = OperationMode::RMT_PENDING;
-    wake_for_frame = instance->rmt_symbol_count_ != 0;
+    // Each decoded bit requires at least one captured pulse, and an RMT
+    // symbol holds at most two pulses. Short captures still use normal polling.
+    constexpr size_t MIN_FRAME_SYMBOLS = (rmt_decoder::FRAME_BITS + 1U) / 2U;
+    wake_for_frame = instance->rmt_symbol_count_ >= MIN_FRAME_SYMBOLS;
   }
   portEXIT_CRITICAL_ISR(&instance->rmt_mux_);
 
