@@ -22,6 +22,8 @@ static constexpr uint32_t OT_RX_RESOLUTION_HZ = 1000000;
 static constexpr uint16_t OT_HALF_BIT_US = 500;
 static constexpr uint32_t OT_RMT_CLK_FREQ_HZ = 80000000;
 static constexpr int64_t OT_RX_REARM_RETRY_US = 1000000;
+static constexpr int64_t OT_TX_IDLE_CHECK_DELAY_US = 100000;
+static constexpr int64_t OT_TX_IDLE_CHECK_RETRY_US = 1000000;
 #endif
 static constexpr uint32_t OT_FRAME_DELAY_US = 100000;
 
@@ -100,6 +102,7 @@ void OpenTherm::reset_receive_state_() {
   rx_frame_head_ = 0;
   rx_frame_tail_ = 0;
   pending_response_ = 0;
+  tx_idle_check_us_ = 0;
 #endif
   edge_overflow_ = false;
   portEXIT_CRITICAL(&mux_);
@@ -393,9 +396,9 @@ void OpenTherm::process_rmt_frame_(const RxFrame& frame) {
   unsigned long decoded_frame = 0;
   OpenThermDriverError error = OpenThermDriverError::DRIVER_ERROR_NONE;
   if (!decode_rmt_frame_(frame, decoded_frame, error)) {
-    // The RX channel remains armed while the slave transmits. Ignore any
-    // rejected self-capture without disturbing TX completion state.
-    if (status == OpenThermStatus::REQUEST_SENDING) {
+    // RX remains armed during the turnaround and TX. A rejected capture
+    // must not replace a validated request or interfere with TX completion.
+    if (status == OpenThermStatus::RESPONSE_PENDING || status == OpenThermStatus::REQUEST_SENDING) {
       return;
     }
     response = 0;
@@ -406,6 +409,10 @@ void OpenTherm::process_rmt_frame_(const RxFrame& frame) {
   }
 
   if (tx_in_progress_ && (!tx_complete_ || (isSlave && !isValidRequest(decoded_frame)))) {
+    return;
+  }
+  if (status == OpenThermStatus::RESPONSE_PENDING &&
+      (!isValidParity(decoded_frame) || !isValidRequest(decoded_frame))) {
     return;
   }
   response = decoded_frame;
@@ -490,13 +497,13 @@ bool IRAM_ATTR OpenTherm::tx_done_callback_(rmt_channel_handle_t, const rmt_tx_d
 }
 #endif
 
-bool OpenTherm::queue_frame_tx_(unsigned long frame) {
+OpenTherm::TxQueueResult OpenTherm::queue_frame_tx_(unsigned long frame) {
 #if !OQ_OT_RMT_SUPPORTED
   (void)frame;
-  return false;
+  return TxQueueResult::REJECTED;
 #else
   if (!tx_rmt_ready_ || tx_channel_ == nullptr || tx_encoder_ == nullptr) {
-    return false;
+    return TxQueueResult::REJECTED;
   }
 
   tx_symbols_[0] = {
@@ -526,14 +533,16 @@ bool OpenTherm::queue_frame_tx_(unsigned long frame) {
   tx_config.flags.eot_level = 1;
   tx_config.flags.queue_nonblocking = 1;
 
-  // Check again after preparing the symbols. A newly captured request or
-  // overflow takes precedence over a response that has not reached TX.
+  // Drain RX work already published before submitting this response.
+  // Leave the response pending until that work can be validated.
   portENTER_CRITICAL(&mux_);
   const bool rx_pending = edge_overflow_ || rx_frame_head_ != rx_frame_tail_;
   portEXIT_CRITICAL(&mux_);
-  if (rx_pending ||
-      response_timing::action(response_timestamp_us_, esp_timer_get_time()) != response_timing::Action::SEND) {
-    return false;
+  if (rx_pending) {
+    return TxQueueResult::RX_PENDING;
+  }
+  if (response_timing::action(response_timestamp_us_, esp_timer_get_time()) != response_timing::Action::SEND) {
+    return TxQueueResult::REJECTED;
   }
 
   tx_complete_ = false;
@@ -543,9 +552,10 @@ bool OpenTherm::queue_frame_tx_(unsigned long frame) {
     tx_in_progress_ = false;
     tx_complete_ = false;
     ESP_LOGW(TAG, "Failed to queue TX frame: %s", esp_err_to_name(err));
-    return false;
+    return TxQueueResult::REJECTED;
   }
-  return true;
+  tx_idle_check_us_ = esp_timer_get_time() + OT_TX_IDLE_CHECK_DELAY_US;
+  return TxQueueResult::SENT;
 #endif
 }
 
@@ -567,7 +577,16 @@ bool OpenTherm::sendResponse(unsigned long frame) {
 bool OpenTherm::process() {
 #if OQ_OT_RMT_SUPPORTED
   retry_rmt_receive_();
-  const uint64_t process_start_us = static_cast<uint64_t>(esp_timer_get_time());
+  const int64_t process_start_us = esp_timer_get_time();
+  // Recover a lost completion notification only once the driver confirms
+  // that TX is idle. Leave ownership of the symbols with an active driver.
+  if (tx_in_progress_ && !tx_complete_ && process_start_us >= tx_idle_check_us_) {
+    tx_idle_check_us_ = process_start_us + OT_TX_IDLE_CHECK_RETRY_US;
+    if (rmt_tx_wait_all_done(tx_channel_, 0) == ESP_OK) {
+      tx_complete_ = true;
+    }
+  }
+
   size_t processed_frames = 0;
   RxFrame frame{};
   while (pop_rx_frame_(frame)) {
@@ -579,7 +598,7 @@ bool OpenTherm::process() {
     if (processed_frames >= PROCESS_MAX_RX_FRAMES) {
       break;
     }
-    if ((static_cast<uint64_t>(esp_timer_get_time()) - process_start_us) >= PROCESS_BUDGET_US) {
+    if (esp_timer_get_time() - process_start_us >= PROCESS_BUDGET_US) {
       break;
     }
   }
@@ -651,11 +670,15 @@ bool OpenTherm::process() {
   if (status == OpenThermStatus::RESPONSE_PENDING) {
     const auto action = response_timing::action(response_timestamp_us_, esp_timer_get_time());
     if (action != response_timing::Action::WAIT) {
-      const bool sent = action == response_timing::Action::SEND && queue_frame_tx_(pending_response_);
+      const auto result =
+          action == response_timing::Action::SEND ? queue_frame_tx_(pending_response_) : TxQueueResult::REJECTED;
+      if (result == TxQueueResult::RX_PENDING) {
+        return bDidProcessMessage;
+      }
       pending_response_ = 0;
       response = 0;
       responseStatus = OpenThermResponseStatus::NONE;
-      status = sent ? OpenThermStatus::REQUEST_SENDING : OpenThermStatus::READY;
+      status = result == TxQueueResult::SENT ? OpenThermStatus::REQUEST_SENDING : OpenThermStatus::READY;
       response_timestamp_us_ = esp_timer_get_time();
     }
   }

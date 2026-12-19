@@ -242,6 +242,7 @@ class OpenTherm {
   rmt_encoder_handle_t tx_encoder_ = nullptr;
   rmt_symbol_word_t tx_symbols_[34]{};
   unsigned long pending_response_ = 0;
+  int64_t tx_idle_check_us_ = 0;
   bool tx_in_progress_ = false;
   std::atomic<bool> tx_complete_{false};
   bool tx_rmt_ready_ = false;
@@ -264,7 +265,8 @@ class OpenTherm {
   void deinit_rx_channel_();
   esp_err_t arm_rmt_receive_();
   bool init_tx_channel_();
-  bool queue_frame_tx_(unsigned long frame);
+  enum class TxQueueResult { SENT, RX_PENDING, REJECTED };
+  TxQueueResult queue_frame_tx_(unsigned long frame);
 #if OQ_OT_RMT_SUPPORTED
   void retry_rmt_receive_();
   bool queue_rx_frame_(const rmt_symbol_word_t* symbols, size_t num_symbols, int64_t captured_us);
