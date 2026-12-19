@@ -41,8 +41,7 @@
 }
 
 @media (max-width: 860px) {
-  .oq-helper-head,
-  .oq-native-surface-head {
+  .oq-helper-head {
     grid-template-columns: 1fr;
   }
 
@@ -53,10 +52,6 @@
 
   .oq-helper-head h1 {
     font-size: 1rem;
-  }
-
-  .oq-native-surface-controls {
-    max-width: 100%;
   }
 
   .oq-helper-lead {
@@ -462,9 +457,6 @@
     padding: 18px;
   }
 
-  esp-app.oq-native-app {
-    width: calc(100vw - 16px);
-  }
 }
 
 @media (min-width: 861px) and (max-width: 1200px) {
@@ -855,9 +847,6 @@
     line-height: 1.02;
   }
 
-  esp-app.oq-native-app {
-    width: calc(100vw - 12px);
-  }
 }
 
 @media (max-width: 480px) {

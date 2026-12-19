@@ -848,7 +848,7 @@ import { t } from "../i18n/index.js";
     state.firmwareOtaQuietTimer = window.setTimeout(() => {
       state.firmwareOtaQuietTimer = null;
       state.firmwareOtaQuietUntil = 0;
-      if (!state.updateInstallBusy && !state.nativeOpen) {
+      if (!state.updateInstallBusy) {
         startEntityPolling();
       }
     }, durationMs);
@@ -860,9 +860,7 @@ import { t } from "../i18n/index.js";
       state.firmwareOtaQuietTimer = null;
     }
     state.firmwareOtaQuietUntil = 0;
-    if (!state.nativeOpen) {
-      startEntityPolling();
-    }
+    startEntityPolling();
   }
 
   export function renderDeviceReconnectModal() {

@@ -242,7 +242,7 @@ import { formatNumber, t } from "../i18n/index.js";
   export function refreshSettingsStorageStateSoon(delays = [250, 1000, 2500], options = {}) {
     delays.forEach((delayMs) => {
       window.setTimeout(() => {
-        if (state.nativeOpen || state.appView !== "settings") {
+        if (state.appView !== "settings") {
           return;
         }
         void refreshSettingsStorageState({
@@ -251,7 +251,7 @@ import { formatNumber, t } from "../i18n/index.js";
           forceDecisionLog: options.forceDecisionLog === true,
           forceEnergyHistory: options.forceEnergyHistory === true,
         }).finally(() => {
-          if (state.appView === "settings" && state.mounted && !state.nativeOpen) {
+          if (state.appView === "settings" && state.mounted) {
             render();
           }
         });

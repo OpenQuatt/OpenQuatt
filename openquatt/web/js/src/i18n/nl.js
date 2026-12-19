@@ -846,13 +846,10 @@ export default {
   },
   header: {
     alertOpen: "Bekijk installatiebewaking",
-    openquattApp: "OpenQuatt-app",
-    esphomeFallback: "ESPHome fallback",
     panelLabel: "Weergave en systeem",
     panelTitle: "Weergave en systeem",
     openPanel: "Open interfacepaneel",
     closePanel: "Sluit interfacepaneel",
-    displaySection: "Weergave",
     appearanceSection: "Uiterlijk en overzicht",
     systemSection: "Systeem",
     themeLabel: "Thema",
@@ -896,11 +893,6 @@ export default {
     connTitle: "Connectiviteit",
     connCloseLabel: "Sluit systeem-popup",
     connFallbackNote: "<strong>WiFi-fallback:</strong> werkt alleen als WiFi vooraf is ingesteld. Gebruik daarvoor de <a href=\"{installUrl}\" target=\"_blank\" rel=\"noreferrer\">installatiehulp</a>. Zonder opgeslagen Wi-Fi-gegevens blijft de instel-AP ook met Ethernet beschikbaar.",
-    nativeKicker: "Weergave",
-    nativeTitle: "ESPHome fallback actief",
-    nativeLoading: "ESPHome fallback wordt geladen. Daarna blijft alleen de native webinterface actief.",
-    nativeDisabled: "De OpenQuatt-app is tijdelijk uitgeschakeld, zodat de ESPHome fallback zelfstandig en zonder extra interfacebelasting kan draaien.",
-    nativeBack: "Schakel terug naar OpenQuatt-app om tuning, live overzicht en instellingen weer te activeren.",
     devCollapsedLabel: "Preview en test",
     devToggle: "Preview",
     devOpenLabel: "Open previewpaneel",
@@ -1316,7 +1308,6 @@ export default {
   },
   errors: {
     entityWriteFailed: "Schrijven naar {entity} is mislukt: {message}",
-    firmwareFallbackFailed: "ESPHome fallback kon niet worden geladen. {message}",
   },
   system: {
     restartKicker: "Systeem",
