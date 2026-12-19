@@ -5,15 +5,6 @@ import { t } from "../i18n/index.js";
 
 export const HEATING_ENABLE_RECOMMENDED_POWER_HOUSE = "Disabled";
 export const HEATING_ENABLE_RECOMMENDED_CURVE_OT = "OT thermostat";
-export const HEATING_ENABLE_RECOMMENDED_CURVE_FALLBACK = "CIC";
-
-function hasConfiguredCicFeed() {
-  if (!hasEntity("cicFeedUrl")) {
-    return false;
-  }
-  const value = String(getEntityValue("cicFeedUrl") || "").trim().toLowerCase();
-  return Boolean(value) && value !== "unknown" && value !== "unavailable";
-}
 
 export function getActiveConfiguredThermostatSource() {
   const roomTempSource = String(getEntityValue("roomTempSource") || "").trim();
@@ -23,11 +14,6 @@ export function getActiveConfiguredThermostatSource() {
   }
   if (roomTempSource === HEATING_ENABLE_RECOMMENDED_CURVE_OT) {
     return hasEntity("otEnabled") && isEntityActive("otEnabled") ? roomTempSource : "";
-  }
-  if (roomTempSource === HEATING_ENABLE_RECOMMENDED_CURVE_FALLBACK) {
-    return hasEntity("cicPollingEnabled") && isEntityActive("cicPollingEnabled") && hasConfiguredCicFeed()
-      ? roomTempSource
-      : "";
   }
   return roomTempSource === "HA input" ? roomTempSource : "";
 }

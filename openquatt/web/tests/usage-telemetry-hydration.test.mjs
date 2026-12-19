@@ -123,7 +123,7 @@ test("usage telemetry preview maps live entity values to the wire contract", () 
     esp_internal_temp_c: 47.8,
     wifi_rssi_dbm: -61,
     reset_reason: null,
-    cic_polling_enabled: true,
+    cic_polling_enabled: null,
     cic_compatibility_enabled: null,
     ot_thermostat_enabled: true,
     boiler_assist_enabled: true,

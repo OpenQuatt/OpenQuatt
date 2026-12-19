@@ -12,7 +12,6 @@ function formatLabel(value) {
   if (v === "Disabled") return t("heatingAdvice.labelDisabled");
   if (v === "OT thermostat") return t("heatingAdvice.labelOt");
   if (v === "HA input") return t("heatingAdvice.labelHa");
-  if (v === "CIC") return t("heatingAdvice.labelCic");
   if (v === "API input") return t("heatingAdvice.labelApi");
   if (v === "MQTT") return t("heatingAdvice.labelMqtt");
   return v;
@@ -43,7 +42,6 @@ export function renderHeatingStrategyAdviceModal() {
   const currentDesc = (() => {
     if (current === "Disabled") return isCurve ? t("heatingAdvice.currentDisabledCurve") : t("heatingAdvice.currentDisabledPh");
     if (current === "OT thermostat") return t("heatingAdvice.currentOt");
-    if (current === "CIC") return t("heatingAdvice.currentCic");
     if (current === "HA input") return t("heatingAdvice.currentHa");
     if (current === "API input") return t("heatingAdvice.currentApi");
     return t("heatingAdvice.currentExternal");

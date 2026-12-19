@@ -546,15 +546,9 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const auto calorimetry = evaluate_calorimetry(input, state.config.quality);
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
     if (archive_observer_) {
-      const auto route = static_cast<oq_sources::LearningSourceRoute>(input.flow_lph.source.id);
-      const uint32_t cic_endpoint =
-          route == oq_sources::LearningSourceRoute::CIC_FLOW
-              ? oq_supply_calibration::fingerprint(oq_supply_calibration::SOURCE_CIC, id(cic_feed_url).state.c_str())
-              : 0;
       const auto heat =
           input.system_heat_enabled ? evaluate_system_calorimetry(input, state.config.quality) : calorimetry;
-      archive_observer_(input, heat, context_valid ? context : PassiveContextView{}, cic_endpoint,
-                        state.archive_supply_offset_c);
+      archive_observer_(input, heat, context_valid ? context : PassiveContextView{}, 0, state.archive_supply_offset_c);
     }
 #endif
     const auto batch =
@@ -1106,9 +1100,6 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
       if (std::isfinite(demand_w)) this->invalidate_shadow_(oq_power_house::ShadowDemandReason::EXTERNAL_OVERRIDE);
     });
     watch_shadow_source_(id(heating_enable_source));
-    id(cic_feed_url).add_on_state_callback([this](const std::string&) {
-      this->invalidate_shadow_(oq_power_house::ShadowDemandReason::SOURCE_CHANGED);
-    });
     watch_measurement_number_(id(hp1_water_in_temp_offset));
     watch_measurement_number_(id(hp1_water_out_temp_offset));
 #if OQ_TOPOLOGY_DUO

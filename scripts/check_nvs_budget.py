@@ -99,8 +99,15 @@ def estimate_entity_preferences(config: Any) -> tuple[dict[str, int], dict[str, 
         if item.get("restore_value") is True:
             _add(entries, keys, "numbers", 4)
 
+    # These selectors keep the built-in preference layout for compatibility.
+    # Flow Source itself is read only during migration, so old installations
+    # can still occupy that key after upgrading.
+    source_preferences = {
+        "water_supply_source", "flow_source", "oq_q_flow_source",
+        "room_temp_source", "room_setpoint_source", "heating_enable_source", "cooling_enable_source",
+    } if "openquatt_source_preferences" in config else set()
     for item in config.get("select", []):
-        if item.get("restore_value") is True:
+        if item.get("restore_value") is True or str(item.get("id")) in source_preferences:
             _add(entries, keys, "selects", 4)
 
     for item in config.get("switch", []):
@@ -147,6 +154,10 @@ def estimate_custom_preferences(config: Any) -> dict[str, int]:
         count = component_instances(config, component)
         if count:
             entries[component] = count * blobs_per_instance * blob_entries(payload_bytes)
+    if "openquatt_source_preferences" in config and any(
+        str(item.get("id")) == "oq_q_flow_source" for item in config.get("select", [])
+    ):
+        entries["Q Flow Source migration"] = blob_entries(4)
     if component_instances(config, "openquatt_incident_manager"):
         # Restart handoff lives in its own namespace, separate from the three
         # incident reset records in the ESPHome namespace.

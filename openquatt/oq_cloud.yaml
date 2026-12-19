@@ -228,8 +228,6 @@ openquatt_cloud:
                  IncidentSeverity::WARNING);
     installation(otb_watched && otb_state == "ot_link_lost", "installation.boiler_link_lost",
                  IncidentSeverity::WARNING);
-    installation(id(cic_enable).state && on(id(cic_data_stale)), "installation.cic_data_stale",
-                 IncidentSeverity::WARNING);
     // A thermostat link problem hides the invalid status, as in the web app.
     const bool thermostat_link_problem = id(oq_ot_slave_enabled).state && on(id(ot_link_problem));
     const bool thermostat_source = id(heating_enable_source).current_option() == "OT thermostat" ||

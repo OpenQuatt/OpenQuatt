@@ -445,7 +445,6 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     const monitoring = getInstallationMonitoringModel();
     syncInstallationMonitoringDetailsState(monitoring);
     const structuredIncidentMonitoringAvailable = Boolean(monitoring.incidentMonitoring?.available);
-    const cicPollingEnabled = isInstallationMonitoringIntegrationEnabled("cicPollingEnabled");
     const otEnabled = isInstallationMonitoringIntegrationEnabled("otEnabled");
     const hydraulicRows = [
       hasEntity("lowflowFaultActive") ? renderInstallationMonitoringStatusRow({
@@ -460,13 +459,6 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
       }) : "",
     ].filter(Boolean).join("");
     const connectionRows = [
-      hasEntity("cicDataStale") ? renderInstallationMonitoringStatusRow({
-        label: t("settingsInstallation.cicLabel"),
-        value: !cicPollingEnabled
-          ? t("settingsInstallation.cicOff")
-          : isInstallationMonitoringBinaryActive("cicDataStale") ? t("settingsInstallation.cicStale") : t("settingsInstallation.cicOk"),
-        active: cicPollingEnabled && isInstallationMonitoringBinaryActive("cicDataStale"),
-      }) : "",
       hasEntity("otLinkProblem") ? renderInstallationMonitoringStatusRow({
         label: t("settingsInstallation.otLabel"),
         value: !otEnabled

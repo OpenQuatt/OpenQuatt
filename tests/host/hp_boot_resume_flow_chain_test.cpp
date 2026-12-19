@@ -13,10 +13,6 @@ struct {
   bool has_state() const { return true; }
   std::string current_option() const { return v1 ? "V1" : "V1.5"; }
 } hp_generation;
-struct {
-  oq_sources::RawFloatReceipt flow_rate_receipt() const { return {}; }
-} cic_component;
-bool cic_feed_valid() { return false; }
 bool hp1_is_online = true, hp2_is_online = true;
 struct Runtime {
   oq_input_source::FlowSelection selected;
@@ -57,7 +53,7 @@ int main() {
   assert(flow(12000) == 800);
   controller.revoke(13000);
   assert(std::isnan(flow(13000)));
-  for (auto route : {FlowRoute::CIC, FlowRoute::PUMPS_STOPPED, FlowRoute::NONE}) {
+  for (auto route : {FlowRoute::PUMPS_STOPPED, FlowRoute::NONE}) {
     selected.route = route;
     assert(std::isnan(flow(13000)));
   }
