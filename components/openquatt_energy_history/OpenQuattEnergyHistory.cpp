@@ -35,7 +35,8 @@ constexpr char SHUTDOWN_NAMESPACE[] = "oq_energy";
 constexpr char CLEAN_SHUTDOWN_KEY[] = "clean_shutdown";
 constexpr char COST_CHECKPOINT_KEY[] = "costs_v1";
 constexpr uint32_t COST_CHECKPOINT_MS = 240000U;  // 4 min + bounded capture interval.
-constexpr char CONTRACT_KEY[] = "contracts_v1";
+// Give the current format its own key so pilot records cannot block startup.
+constexpr char CONTRACT_KEY[] = "contracts_v4";
 constexpr uint32_t CONTRACT_WRITE_RETRY_MS = 60'000U;
 
 uint64_t wall_ms_(const timeval& wall) { return uint64_t(wall.tv_sec) * 1000U + uint32_t(wall.tv_usec) / 1000U; }
@@ -107,7 +108,7 @@ class CorrectionNvsStore {
   }
 
  private:
-  static constexpr const char* KEY = "corrections_v1";
+  static constexpr const char* KEY = "corrections_v3";
 
   correction::RuleRecord* io_buffer_() {
     // Share one internal buffer between stage and readback. The candidate

@@ -35,8 +35,8 @@ CUSTOM_PREFERENCE_LAYOUTS = (
     ("openquatt_performance_telemetry", 8, 1),
     ("openquatt_network", 8, 1),
     ("openquatt_energy_history", 160, 2),  # Bewaarde proefcontracten per drager.
-    ("openquatt_energy_history", 468, 1),  # Both contract timelines and activation boundaries.
-    ("openquatt_energy_history", 536, 1),  # Reversible history correction rules.
+    ("openquatt_energy_history", 468, 2),  # Current and retained pilot catalogues.
+    ("openquatt_energy_history", 536, 2),  # Current and retained pilot corrections.
     ("openquatt_incident_manager", 8, 3),
     ("openquatt_debug_recorder", 2, 1),
     ("openquatt_odu_settings", 16, 1),

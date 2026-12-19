@@ -152,7 +152,7 @@ int nvs_set_u8(nvs_handle_t, const char*, uint8_t value) {
 }
 std::vector<uint8_t> cost_checkpoint_blob;
 bool fail_cost_checkpoint = false;
-std::array<std::vector<uint8_t>, 2> contract_blobs;
+std::array<std::vector<uint8_t>, 4> contract_blobs;
 std::vector<uint8_t> pending_contract_blob;
 size_t pending_contract_index;
 bool fail_contract_commit, fail_contract_read;
@@ -174,13 +174,16 @@ struct RAMAllocator {
   }
 };
 size_t contract_key(const char* key) {
-  if (std::strcmp(key, "contracts_v1") == 0) return 0;
-  if (std::strcmp(key, "corrections_v1") == 0) return 1;
+  if (std::strcmp(key, "contracts_v4") == 0) return 0;
+  if (std::strcmp(key, "corrections_v3") == 0) return 1;
+  if (std::strcmp(key, "contracts_v1") == 0) return 2;
+  if (std::strcmp(key, "corrections_v1") == 0) return 3;
   return contract_blobs.size();
 }
 
 int nvs_set_blob(nvs_handle_t, const char* key, const void* src, size_t size) {
   if (const auto i = contract_key(key); i < contract_blobs.size()) {
+    assert(i < 2);
     if (i == 1)
       assert(std::find(correction_io_addresses.begin(), correction_io_addresses.end(), src) !=
              correction_io_addresses.end());
@@ -1528,6 +1531,13 @@ int main() {
     OpenQuattEnergyHistory local;
     local.contract_timezone_ = "UTC";
     constexpr uint32_t now = 1794614400U;
+    costs::ContractTariffCatalog pilot_catalogue;
+    pilot_catalogue.version = 3;
+    const auto* pilot_bytes = reinterpret_cast<const uint8_t*>(&pilot_catalogue);
+    const std::vector<uint8_t> pilot(pilot_bytes, pilot_bytes + sizeof(pilot_catalogue));
+    contract_blobs[2] = pilot;
+    local.load_contracts_();
+    assert(!local.contract_storage_unconfirmed_.load() && !local.state.contract_catalog.revision());
     local.wall_override_ms = uint64_t(now) * 1000;
     local.synchronize_contract_clock();
     const costs::FixedContract historic{now - 86'400, now, 250'000};
@@ -1554,6 +1564,8 @@ int main() {
     auto wrong = selected;
     ++wrong.rate;
     assert(!restored.contract_correction_current_(wrong, 1));
+    assert(contract_blobs[2] == pilot);
+    contract_blobs[2].clear();
     contract_blobs[0].clear();
     contract_commits = 0;
   }
@@ -1565,6 +1577,11 @@ int main() {
     constexpr correction::Rule rule{
         20261229, 20261231, 250000, correction::Carrier::ELECTRICITY, false, correction::Method::AVERAGE};
     const correction::ArchiveEvidence evidence{rule, 100, 1, 2, 3, true};
+    correction::RuleRecord pilot_record;
+    pilot_record.version = 2;
+    const auto* pilot_bytes = reinterpret_cast<const uint8_t*>(&pilot_record);
+    const std::vector<uint8_t> pilot(pilot_bytes, pilot_bytes + sizeof(pilot_record));
+    contract_blobs[3] = pilot;
     CorrectionNvsStore nvs;
     correction::Corrections rules;
     assert(rules.restore(nvs) && rules.revision() == 0U);
@@ -1595,6 +1612,8 @@ int main() {
     contract_blobs[1].pop_back();  // Wrong record length must not look like a new installation.
     assert(!after_restore.restore(restore_nvs));
     assert(contract_blobs[0].empty());
+    assert(contract_blobs[3] == pilot);
+    contract_blobs[3].clear();
     contract_blobs[1].clear();
     contract_commits = 0;
   }
