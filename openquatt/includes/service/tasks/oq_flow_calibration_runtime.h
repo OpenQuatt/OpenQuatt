@@ -19,6 +19,14 @@ class Runtime {
                                          oq_commissioning::TASK_FLOW_CALIBRATION);
   }
 
+  bool confirmed_pump_only() const {
+    return running() && id(oq_control_mode_code) == 100 && safe_(oq_sources::monotonic_ms());
+  }
+
+  float remaining_seconds(uint64_t poll_ms) const {
+    return running() ? static_cast<float>(sweep_.remaining_seconds(oq_sources::monotonic_ms(), poll_ms)) : NAN;
+  }
+
   void start() {
     const auto now = oq_sources::monotonic_ms();
     if (running()) return;
@@ -84,7 +92,7 @@ class Runtime {
       lph = sample.flow.value;
     }
 
-    switch (sweep_.sample(now, confirmed, sample.flow.received_ms, lph)) {
+    switch (sweep_.sample(now, confirmed, sample.flow.received_ms, lph, sample.newest_ms)) {
       case Progress::WAITING:
         return;
       case Progress::NEXT:

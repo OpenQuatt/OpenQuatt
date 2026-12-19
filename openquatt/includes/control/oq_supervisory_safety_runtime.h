@@ -67,9 +67,13 @@ class Runtime {
     this->state_ = output.state;
     id(oq_lowflow_fault_active) = output.state.low_flow_fault_active;
     id(oq_cm_frost_prev) = output.frost_active;
-    this->publish_binary_if_changed_(id(oq_lowflow_fault_active_bs), output.state.low_flow_fault_active);
+    auto& notification = id(oq_lowflow_fault_active_bs);
+    const bool previously_visible = notification.has_state() && notification.state;
+    // The test intentionally passes below the compressor flow limit while all heat sources are confirmed idle.
+    const bool show_fault = output.state.low_flow_fault_active && !oq_flow_calibration::runtime().confirmed_pump_only();
+    this->publish_binary_if_changed_(notification, show_fault);
 
-    if (output.low_flow_fault_started) {
+    if (show_fault && !previously_visible) {
       id(oq_decision_log)
           .emit(openquatt_decision_log::EVENT_DECISION_BLOCKED, openquatt_decision_log::SUBJECT_SYSTEM,
                 openquatt_decision_log::REASON_FLOW_TOO_LOW, openquatt_decision_log::SEVERITY_LIMITED, 1,

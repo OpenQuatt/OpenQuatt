@@ -975,6 +975,7 @@ import { formatNumber, t } from "../i18n/index.js";
           pointsText: getStatusTextValue("flowCalibrationPoints", "—"),
           detailsOpen: state.flowCalibrationPointsOpen,
           measured: getSettingsStatValue("flowSelected", { decimals: 0 }),
+          remainingSeconds: getEntityNumericValue("flowCalibrationRemaining"),
           estimate: getEntityValue("flowCalibrationEstimate"),
         }),
         renderModalActions: () => renderNamedToggleActionButton({

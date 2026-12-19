@@ -369,11 +369,14 @@ Een test zonder eindtijd stopt zodra je **Terug naar automatisch** kiest of zodr
 Start de service (CM100) en open **Flowschatting**. Laat de kleppen tijdens de meting in
 dezelfde stand staan en gebruik geen warm water. De routine gebruikt de geselecteerde
 flowmeter. Ze stuurt bij Single één pomp aan en bij Duo beide pompen met dezelfde iPWM.
-Bij een gecombineerde Duo-meting gebruikt ze per meetpunt de laagste van beide verse metingen.
+Bij een gecombineerde Duo-meting gebruikt ze de laagste van beide flowwaarden. Voor
+elke meting moeten beide buitenunits een nieuwe waarde doorgeven.
 De opdracht daalt van 850 naar 50 in stappen van 100. Per stap wacht de routine op
-bevestigde pompaansturing en vijf verse, stabiele flowmetingen. Bij lage pompaansturing
+bevestigde pompaansturing en drie verse, stabiele flowmetingen. Bij lage pompaansturing
 mag de flow aanvankelijk nul zijn. De volledige sweep moet een duidelijke toename
-laten zien.
+laten zien. Het meetvenster toont de geschatte resterende tijd.
+Tijdens de pompkalibratie kan de lowflow-melding uitblijven. De
+minimumflowbeveiliging voor compressorbedrijf blijft actief.
 
 Na negen geldige meetpunten slaat OpenQuatt de ijklijn op. Bij afbreken of mislukken
 van de meting blijft een eerder opgeslagen ijklijn beschikbaar. De ijklijn staat op de

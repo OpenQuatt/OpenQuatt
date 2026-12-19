@@ -298,12 +298,15 @@ test("flow calibration shows stored points and reserves the service while measur
 
   put("flowCalibrationPoints", "850=0, 750=335, 650=450");
   put("flowCalibrationStatus", "RUNNING 2/9 (iPWM 750)");
+  assert.doesNotMatch(flowTask().renderCard(), /Nog ongeveer/);
+  put("flowCalibrationRemaining", 325);
   const model = getSettingsServiceModel();
   const runningModal = renderSettingsServiceTaskModal();
   assert.match(runningModal, /data-oq-button-key="flowCalibrationAbort"/);
   assert.doesNotMatch(runningModal, /\bundefined\b/);
   assert.match(runningModal, /aria-valuenow="1" aria-valuemax="9"/);
   assert.match(runningModal, /Stap 2 van 9/);
+  assert.match(runningModal, /Nog ongeveer 6 min/);
   assert.match(runningModal, /Eerder opgeslagen ijklijn/);
   assert.match(runningModal, /<th scope="row">850<\/th><td>0<\/td>/);
   assert.match(runningModal, /<th scope="row">750<\/th><td>335<\/td>/);
@@ -311,6 +314,9 @@ test("flow calibration shows stored points and reserves the service while measur
   assert.doesNotMatch(runningModal, />Flowschatting<\/h3>/);
   setLocale("en", { persist: false, applyDocument: false, notify: false });
   assert.match(flowTask().renderCard(), /Step 2 of 9/);
+  assert.match(flowTask().renderCard(), /About 6 min left/);
+  put("flowCalibrationRemaining", 38);
+  assert.match(flowTask().renderCard(), /About 1 minute left/);
   for (const [key, prefix] of tasks) {
     assert.match(startButton(model.tasks.find(task => task.key === key), prefix), /\bdisabled\b/);
   }
@@ -319,5 +325,6 @@ test("flow calibration shows stored points and reserves the service while measur
   assert.match(flowTask().renderCard(), /Previously saved curve/);
   put("flowCalibrationStatus", "DONE");
   assert.match(flowTask().renderCard(), /Curve saved/);
+  assert.doesNotMatch(flowTask().renderCard(), /minute left/);
   assert.match(flowTask().renderCard(), /id="oq-flow-calibration-result-title">Saved curve/);
 });

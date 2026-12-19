@@ -81,6 +81,15 @@ text_sensor:
 
 sensor:
   - platform: template
+    name: "Flow Calibration Remaining Estimate"
+    internal: true
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_flow_calibration::runtime().remaining_seconds(${oq_modbus_update_interval_s} * 1000ULL);
+
+  - platform: template
     name: "Estimated Flow"
     device_class: volume_flow_rate
     state_class: measurement

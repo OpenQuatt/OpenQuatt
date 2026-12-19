@@ -8,6 +8,7 @@ SUPERVISOR_RUNTIME = (ROOT / "openquatt/includes/control/oq_supervisory_state_ru
 LOGIC = (ROOT / "openquatt/includes/control/oq_supervisory_safety_logic.h").read_text()
 RUNTIME = (ROOT / "openquatt/includes/control/oq_supervisory_safety_runtime.h").read_text()
 NVS_CLEANUP = (ROOT / "openquatt/includes/storage/oq_nvs_cleanup.h").read_text()
+CALIBRATION = (ROOT / "openquatt/includes/service/tasks/oq_flow_calibration_runtime.h").read_text()
 
 
 class SupervisorySafetyContractTest(unittest.TestCase):
@@ -50,6 +51,16 @@ class SupervisorySafetyContractTest(unittest.TestCase):
         self.assertIn("frost_start_c,\n              frost_start_c + 1.0f,", SUPERVISOR)
         self.assertNotIn("oq_cm_frost_off_c", SUPERVISOR)
         self.assertIn("oq_hp_cold_start_min_c", SUPERVISOR)
+
+    def test_confirmed_pump_only_calibration_suppresses_reporting_without_relaxing_the_interlock(self) -> None:
+        self.assertIn("running() && id(oq_control_mode_code) == 100 && safe_(", CALIBRATION)
+        self.assertIn("id(oq_lowflow_fault_active) = output.state.low_flow_fault_active;", RUNTIME)
+        self.assertIn(
+            "output.state.low_flow_fault_active && !oq_flow_calibration::runtime().confirmed_pump_only()", RUNTIME
+        )
+        self.assertIn("publish_binary_if_changed_(notification, show_fault)", RUNTIME)
+        self.assertIn("if (show_fault && !previously_visible)", RUNTIME)
+        self.assertEqual(RUNTIME.count("force_standby(output.state.low_flow_fault_active"), 2)
 
     def test_logic_covers_failure_boundaries(self) -> None:
         for marker in (

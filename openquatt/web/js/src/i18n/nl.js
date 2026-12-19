@@ -2798,6 +2798,8 @@ export default {
     flowCalibrationCurve: "IJklijn",
     flowCalibrationRunningStep: "Stap {step} van {total}",
     flowCalibrationProgress: "Voltooide pompstappen",
+    flowCalibrationRemaining: "Nog ongeveer {minutes} min",
+    flowCalibrationRemainingShort: "Nog ongeveer 1 minuut",
     flowCalibrationReady: "Klaar om te meten",
     flowCalibrationConditions: "Laat de klepstanden gelijk en gebruik tijdens de meting geen warm water.",
     flowCalibrationCommand: "Pompaansturing",

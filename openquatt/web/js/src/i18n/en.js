@@ -2798,6 +2798,8 @@ export default {
     flowCalibrationCurve: "Curve",
     flowCalibrationRunningStep: "Step {step} of {total}",
     flowCalibrationProgress: "Completed pump steps",
+    flowCalibrationRemaining: "About {minutes} min left",
+    flowCalibrationRemainingShort: "About 1 minute left",
     flowCalibrationReady: "Ready to measure",
     flowCalibrationConditions: "Keep valves in the same position and avoid using hot water during the test.",
     flowCalibrationCommand: "Pump command",

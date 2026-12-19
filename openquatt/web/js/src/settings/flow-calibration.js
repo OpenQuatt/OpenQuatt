@@ -51,7 +51,7 @@ function renderCurve(points) {
   `;
 }
 
-export function renderFlowCalibration({ status, label, step, running, cm100Ready, pointsText, detailsOpen, measured, estimate }) {
+export function renderFlowCalibration({ status, label, step, running, cm100Ready, pointsText, detailsOpen, measured, remainingSeconds, estimate }) {
   const points = readPoints(pointsText);
   const estimateLph = estimate === "" || estimate == null ? NaN : Number(estimate);
   const saved = status === "DONE";
@@ -83,6 +83,11 @@ export function renderFlowCalibration({ status, label, step, running, cm100Ready
             <div class="oq-flow-calibration-progress" role="progressbar" aria-label="${escapeHtml(t("settingsService.flowCalibrationProgress"))}" aria-valuenow="${count}" aria-valuemax="${step.total}">
               ${Array.from({ length: step.total }, (_, index) => `<span class="${index < count ? "is-done" : index === count ? "is-active" : ""}"></span>`).join("")}
             </div>
+          ` : ""}
+          ${running && Number.isFinite(remainingSeconds) && remainingSeconds > 0 ? `
+            <p>${escapeHtml(remainingSeconds < 60
+              ? t("settingsService.flowCalibrationRemainingShort")
+              : t("settingsService.flowCalibrationRemaining", { minutes: formatNumber(Math.ceil(remainingSeconds / 60)) }))}</p>
           ` : ""}
           ${running ? `
             <dl class="oq-flow-calibration-live">
