@@ -247,12 +247,13 @@ test("in Verbruik alleen de ontbrekende 4 kWh aanvullen en weer intrekken", asyn
   assert.deepEqual(commands.map(item => item.action), ["preview", "confirm", "read", "undo"]);
 });
 
-async function applyRate(t, row, preview, { rules = [] } = {}) {
+async function applyRate(t, row, preview, { rules = [], afterEdit = false } = {}) {
   const prior = { window: globalThis.window, fetch: globalThis.fetch, __OQ_PREVIEW__: globalThis.__OQ_PREVIEW__ };
   globalThis.__OQ_PREVIEW__ = false;
   globalThis.window = Object.create(globalThis);
   globalThis.window.location = { pathname: "/openquatt.html" };
-  const { handleTariffCorrectionAction: act, renderTariffCorrections: html, renderCorrectionLauncher, updateCorrectionDraft } =
+  const { handleTariffCorrectionAction: act, renderTariffCorrections: html, renderCorrectionLauncher,
+    openHistoricalReview, updateCorrectionDraft } =
     await import("../js/src/features/tariff-corrections.js");
   const { setLocale } = await import("../js/src/i18n/index.js");
   setLocale("nl");
@@ -287,12 +288,17 @@ async function applyRate(t, row, preview, { rules = [] } = {}) {
     act("close-tariff-corrections");
     Object.assign(globalThis, prior);
   });
-  const launcher = renderCorrectionLauncher().match(/data-oq-action="([^"]+)"/);
-  assert.ok(launcher);
-  act(launcher[1]);
+  if (afterEdit) openHistoricalReview("electricity", 20261214, 3);
+  else {
+    const launcher = renderCorrectionLauncher().match(/data-oq-action="([^"]+)"/);
+    assert.ok(launcher);
+    act(launcher[1]);
+  }
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(html(), /data-oq-action="choose-tariff-corrections"/);
-  await click("choose");
+  if (!afterEdit) {
+    assert.match(html(), /data-oq-action="choose-tariff-corrections"/);
+    await click("choose");
+  }
   return { html, click, change, posts };
 }
 
@@ -348,6 +354,16 @@ test("dynamisch vervangen gebruikt alleen de eigen invoer en toont geen verschil
   assert.match(html(), /value="replace" checked/);
   change("action", "fill");
   assert.match(html(), /value="fill" checked/);
+});
+
+test("Een oud dynamisch tarief bewerken biedt herberekenen van geboekt verbruik aan", async t => {
+  const { html, click, change, posts } = await applyRate(t, { mode: "dynamic", fee_micros: 22000 },
+    { ...fixedProjection, measured_units: 0, estimated_units: 10000000 }, { afterEdit: true });
+  assert.match(html(), /value="replace"/);
+  change("action", "replace");
+  change("price", "0,25");
+  await click("preview");
+  assert.equal(posts[0].method, "7");
 });
 
 test("normaal/dal kan uitsluitend aanvullen, ook bij een nagebootste vervangactie", async t => {

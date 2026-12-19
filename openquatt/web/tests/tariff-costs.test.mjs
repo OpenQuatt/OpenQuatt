@@ -62,3 +62,51 @@ test("Verbruik houdt gemeten en geschatte dagen binnen één normaal-dalcorrecti
   assert.equal(getTariffCosts().days.get(20261214).electricity.estimated, false);
   assert.equal(getTariffCosts().days.get(20261215).electricity.estimated, true);
 });
+
+test("Een gascorrectie die hercontrole nodig heeft, verbergt de geldige stroomcorrectie niet", async () => {
+  for (const needs_review of [false, true]) {
+    const gas = { ...rule, carrier: "gas", needs_review };
+    const submitted = [];
+    let response;
+    invalidateTariffCosts();
+    await refreshTariffCosts(raw, { run: async (query, { body }) => {
+      if (body) {
+        const carrier = body.get("carrier");
+        submitted.push(carrier);
+        response = carrier === "gas" ? { status: "stale" } : day;
+        return { status: 202, data: { ticket: 2147483649 } };
+      }
+      return { status: 200, data: query ? response : { ...list, rules: [gas, rule] } };
+    } });
+    assert.deepEqual(submitted, needs_review ? ["electricity"] : ["gas", "electricity"]);
+    assert.equal(getTariffCosts().unavailable, false);
+    assert.equal(getTariffCosts().needsReview, true);
+    assert.equal(getTariffCosts().days.get(20261214).electricity.pico, day.corrected_pico);
+    assert.equal(getTariffCosts().days.get(20261214).gas, undefined);
+  }
+});
+
+test("Een tijdelijk bezette correctie wordt opnieuw opgehaald met behoud van geldige bedragen", async () => {
+  const gas = { ...rule, carrier: "gas" };
+  let busy = true;
+  let response;
+  const run = async (query, { body }) => {
+    if (body) {
+      if (body.get("carrier") === "gas" && busy) return { status: 429 };
+      response = body.get("carrier") === "gas"
+        ? { ...day, prices: [[20261214, 17, 300000, day.corrected_pico, true]] } : day;
+      return { status: 202, data: { ticket: 2147483649 } };
+    }
+    return { status: 200, data: query ? response : { ...list, rules: [rule, gas] } };
+  };
+  invalidateTariffCosts();
+  await refreshTariffCosts(raw, { run });
+  assert.ok(getTariffCosts().days.get(20261214).electricity);
+  assert.equal(getTariffCosts().days.get(20261214).gas, undefined);
+  busy = false;
+  const pending = refreshTariffCosts(raw, { run });
+  assert.ok(getTariffCosts().days.get(20261214).electricity);
+  await pending;
+  assert.ok(getTariffCosts().days.get(20261214).gas);
+  assert.equal(getTariffCosts().needsReview, false);
+});

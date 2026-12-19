@@ -106,17 +106,21 @@ export function correctionEuros(value, locale) {
 
 // The archive remains the source of truth. Derive a view only from complete,
 // revalidated responses for the same controller boot and archive revision.
-let costs = { days: new Map(), revision: 0, pending: false, unavailable: false };
+let costs = { days: new Map(), revision: 0, pending: false, unavailable: false, needsReview: false };
 let stamp = "";
 let reload;
+let loading;
+let retryPartial = false;
 export const getTariffCosts = () => costs;
 
-function publish(days = new Map(), pending = false, unavailable = false) {
-  costs = { days, revision: costs.revision + 1, pending, unavailable };
+function publish(days = new Map(), pending = false, unavailable = false, needsReview = false) {
+  costs = { days, revision: costs.revision + 1, pending, unavailable, needsReview };
 }
 
 export function invalidateTariffCosts() {
   stamp = "";
+  loading = null;
+  retryPartial = false;
   publish(new Map(), true);
   reload?.();
 }
@@ -126,6 +130,7 @@ function collectPrices(days, rule, data, archive) {
       || !data.prices.length || data.prices.length !== data.corrected_days || data.corrected_pico === null) return false;
   let sum = 0n;
   let last = 0;
+  const verified = [];
   for (const [date, sequence, rate, pico, estimated] of data.prices) {
     if (!uint(date) || date <= last || date < rule.start || date >= rule.until || !uint(sequence)
         || contractDateKey(contractDateInput(date)) !== date || !Number.isInteger(rate)
@@ -134,14 +139,15 @@ function collectPrices(days, rule, data, archive) {
         || rate > Math.max(rule.price_micros, dual(rule.method) ? rule.off_micros : rule.price_micros)
         || (!estimated && ((dual(rule.method) && !rule.basis) || rule.carrier === "gas" || rule.method === method.average
           || rule.method === method.repriceAverage))) return false;
-    const day = days.get(date) || {};
-    if (day[rule.carrier]) return false;
-    day[rule.carrier] = { sequence, rate, pico, estimated, replace: rule.method > method.nl };
-    days.set(date, day);
+    if (days.get(date)?.[rule.carrier]) return false;
+    verified.push([date, { sequence, rate, pico, estimated, replace: rule.method > method.nl }]);
     sum += BigInt(pico);
     last = date;
   }
-  return sum === BigInt(data.corrected_pico);
+  if (sum !== BigInt(data.corrected_pico)) return false;
+  for (const [date, price] of verified)
+    days.set(date, { ...days.get(date), [rule.carrier]: price });
+  return true;
 }
 
 export async function refreshTariffCosts(raw, { render, refresh, run = request, wait } = {}) {
@@ -150,30 +156,46 @@ export async function refreshTariffCosts(raw, { render, refresh, run = request, 
   if (!meta) {
     if (stamp || costs.pending || costs.unavailable) publish();
     stamp = "";
+    loading = null;
+    retryPartial = false;
     return;
   }
   const boot = /^@csrf\|(.+)$/m.exec(raw)?.[1];
+  const token = boot?.replace(/\.\d+$/, "");
   const next = boot + meta[0];
-  if (stamp === next && !costs.unavailable) return;
+  const same = stamp === next;
+  if (same && (loading || (!costs.unavailable && !retryPartial))) return;
+  if (!same || !costs.days.size) publish(new Map(), true);
   stamp = next;
-  publish(new Map(), true);
-  const pending = costs;
+  const pending = loading = {};
   try {
     const plan = await loadCorrections(run);
-    if (!boot || plan.revision !== Number(meta[1])) throw Error("pricing-changed");
+    const current = reply => reply.csrf_token === token && reply.revision === Number(meta[1]);
+    if (!current(plan)) throw Error("pricing-changed");
     const days = new Map();
+    let needsReview = false;
+    let incomplete = false;
     for (const rule of plan.rules) {
-      if (pending !== costs) return;
+      if (pending !== loading) return;
       if (!rule.method) continue;
-      if (rule.needs_review) throw Error("pricing-stale");
+      if (rule.needs_review) {
+        needsReview = true;
+        continue;
+      }
       const data = await runCorrection(plan, "days", { rule }, { run, wait });
-      if (!collectPrices(days, rule, data, Number(meta[2]))) throw Error("pricing-incomplete");
+      if (data.status === "saved_result" && data.archive_revision !== Number(meta[2]))
+        throw Error("pricing-changed");
+      if (data.status === "stale") needsReview = true;
+      else if (!collectPrices(days, rule, data, Number(meta[2]))) incomplete = true;
     }
-    if (pending !== costs) return;
-    publish(days);
+    if (days.size && (needsReview || incomplete) && !current(await loadCorrections(run))) throw Error("pricing-changed");
+    if (pending !== loading) return;
+    retryPartial = incomplete;
+    publish(days, false, incomplete && !days.size, needsReview || incomplete);
   } catch {
-    if (pending !== costs) return;
+    if (pending !== loading) return;
     publish(new Map(), false, true);
   }
+  loading = null;
   render?.();
 }

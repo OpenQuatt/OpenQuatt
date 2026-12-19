@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 
-import { historicalContractRanges, contractDateInput, contractDateKey, normalizeContractPlan,
-  parseContractPrice, saveContractChange, updateTariffWorkspace } from "../js/src/core/tariff-contracts.js";
+import { collectTariffBackup, historicalContractRanges, contractDateInput, contractDateKey, normalizeContractPlan,
+  parseContractPrice, restoreTariffBackup, saveContractChange, updateTariffWorkspace } from "../js/src/core/tariff-contracts.js";
 globalThis.__OQ_PREVIEW__ = false;
 const { handleContractPlannerAction: act, renderContractPlanner, renderTariffWorkspace,
   typedContractDate, updateContractDraft } = await import("../js/src/settings/tariff-contract-planner.js");
@@ -19,6 +19,33 @@ const payload = (revision, rows, { gasRows = [], using = 0, today = 20261214 } =
     { carrier: "gas", available: true, managed: false, revision, rows: gasRows }],
 });
 const plan = normalizeContractPlan(payload(3, [before]), "electricity");
+
+test("Tariefherstel deelt geen sessietoken en verifieert elke bevestigde schrijfactie", async () => {
+  const capsule = { version: 1, catalog: "aa".repeat(468), corrections: "bb".repeat(536) };
+  const live = { ...capsule, csrf_token: "device-only", catalog_revision: 3, correction_revision: 4 };
+  const calls = [];
+  let lostAcknowledgement = false;
+  const run = async (path, { body }) => {
+    calls.push(path);
+    if (path === "?backup=1") return { status: 200, data: { ...live } };
+    if (body) {
+      assert.equal(body.get("csrf_token"), live.csrf_token);
+      assert.equal(body.get("revision"), "3");
+      assert.equal(body.get("restore_catalog"), capsule.catalog);
+      live.catalog_revision++;
+      return { status: 202, data: { ticket: 1 } };
+    }
+    return lostAcknowledgement ? { status: 410 } : { status: 200, data: { status: "saved" } };
+  };
+  assert.deepEqual(await collectTariffBackup(undefined, run), capsule);
+  live.catalog = "00".repeat(468);
+  await restoreTariffBackup(capsule, "catalog", { run });
+  assert.deepEqual(calls.splice(0), ["?backup=1", "?backup=1", "", "?ticket=1", "?backup=1"]);
+  live.catalog_revision = 3;
+  lostAcknowledgement = true;
+  await assert.rejects(restoreTariffBackup(capsule, "catalog", { run }), /unconfirmed/);
+  assert.deepEqual(calls, ["?backup=1", "", "?ticket=1"]);
+});
 const accepted = { status: 202, data: { ticket: 8 } };
 const status = (state) => ({ status: 200, data: { status: state } });
 const fresh = data => ({ status: 200, data });

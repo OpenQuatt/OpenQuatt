@@ -1271,7 +1271,7 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
     const summary = getEnergyHistorySummary(summaryRecords);
     const showBoiler = shouldShowEnergyHistoryBoiler(summary);
     const costsByDay = parseEnergyCostRecords(state.energyHistoryRaw);
-    const { revision, pending, unavailable } = tariffs;
+    const { revision, pending, unavailable, needsReview } = tariffs;
     const changes = pending || unavailable ? null : tariffs.days;
     const bucketKey = (record) => activeView === "year" ? record.year * 100 + record.month
       : activeView === "all" ? record.year : record.dateKey;
@@ -1292,7 +1292,7 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
     const costAvailable = Boolean(costSummary);
     return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView, costSummary, costBuckets,
       unpriced: state.energyHistoryError || pending || unavailable ? null : getUnpricedHistory(),
-      tariffState: { revision, pending, unavailable }, costAvailable, costMode: costAvailable && state.energyHistoryCostMode };
+      tariffState: { revision, pending, unavailable, needsReview }, costAvailable, costMode: costAvailable && state.energyHistoryCostMode };
   }
 
   export function getEnergyHistoryRenderSignature(model = getEnergyHistoryPanelModel()) {
@@ -1350,8 +1350,9 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
           ${renderEnergyHistoryPeriodControl(model.periodControl)}
         </div>
         ${state.energyHistoryError ? `<p class="oq-energy-history-error">${escapeHtml(state.energyHistoryError)}</p>` : ""}
-        ${state.energyHistoryCostMode && (model.tariffState?.pending || model.tariffState?.unavailable)
-          ? `<p role="status">${escapeHtml(t(model.tariffState.pending ? "costs.adjustmentsPending" : "costs.adjustmentsUnavailable"))}</p>` : ""}
+        ${state.energyHistoryCostMode && (model.tariffState?.pending || model.tariffState?.unavailable || model.tariffState?.needsReview)
+          ? `<p role="status">${escapeHtml(t(model.tariffState.pending ? "costs.adjustmentsPending"
+            : model.tariffState.unavailable ? "costs.adjustmentsUnavailable" : "costs.adjustmentsPartial"))}</p>` : ""}
         ${model.costMode ? renderEnergyCosts(model.costSummary) : `<div class="oq-energy-history-stats${model.showBoiler ? "" : " oq-energy-history-stats--three"}">
           ${renderEnergyHistoryStat(efficiencyStat.label, efficiencyStat.value, `${escapeHtml(oldest)} - ${escapeHtml(newest)}`)}
           ${renderEnergyHistoryStat(t("energy.statElectric"), formatEnergyAdaptiveWh(summary.electricalInputWh, 1), t("energy.statConsumed"))}

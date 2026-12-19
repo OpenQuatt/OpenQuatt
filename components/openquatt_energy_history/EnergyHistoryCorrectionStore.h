@@ -18,8 +18,12 @@ struct BoundRule {
   uint8_t carrier{};
   uint8_t from_contract{}, reserved[6]{};
 
+  bool matches(uint64_t slot_seal, std::optional<uint64_t> portable) const {
+    return (from_contract & 2U) ? portable == selection : slot_seal == selection;
+  }
+
   Rule rule() const {
-    Rule out{from, until, rate, static_cast<Carrier>(carrier), from_contract == 1U};
+    Rule out{from, until, rate, static_cast<Carrier>(carrier), (from_contract & 1U) != 0};
     out.method = static_cast<Method>(reserved[0] >> 5);
     out.off_start = reserved[0] & 31U;
     out.off_end = reserved[1] & 31U;
@@ -60,7 +64,7 @@ inline bool valid_record(const RuleRecord& record) {
       continue;
     }
     const auto rule = entry.rule();
-    if (!entry.epoch || entry.epoch > record.archive_epoch || entry.from_contract > 1U || !rule.valid(21000101U))
+    if (!entry.epoch || entry.epoch > record.archive_epoch || entry.from_contract > 3U || !rule.valid(21000101U))
       return false;
     for (size_t j = 0; j < i; ++j) {
       const auto& prior = record.entries[j];
@@ -129,6 +133,28 @@ class Corrections {
     return true;
   }
 
+  bool snapshot(RuleRecord& output) const {
+    if (!usable_) return false;
+    output = record_;
+    output.checksum = record_checksum(output);
+    return true;
+  }
+
+  template <typename Store>
+  SaveResult restore_snapshot(Store& store, const RuleRecord& backup, uint32_t expected_revision) {
+    if (!usable_) return SaveResult::UNAVAILABLE;
+    if (expected_revision != record_.revision) return SaveResult::STALE;
+    if (!valid_record(backup) || record_.archive_epoch == UINT32_MAX) return SaveResult::INVALID;
+    auto& next = candidate_;
+    next = backup;
+    next.revision = record_.revision;
+    next.archive_epoch = record_.archive_epoch + 1U;
+    for (size_t i = 0; i < next.count; ++i)
+      next.entries[i].epoch =
+          backup.entries[i].epoch == backup.archive_epoch ? next.archive_epoch : record_.archive_epoch;
+    return save_(store, next);
+  }
+
   bool has_bound_rules() const {
     return usable_ && std::any_of(record_.entries.begin(), record_.entries.begin() + record_.count,
                                   [this](const auto& entry) { return entry.epoch == record_.archive_epoch; });
@@ -147,7 +173,7 @@ class Corrections {
     const auto& rule = preview.rule;
     for (size_t i = 0; i < record_.count; ++i) {
       const auto& old = record_.entries[i];
-      if (old.rule() == rule && old.epoch == record_.archive_epoch && old.selection == fresh.selection)
+      if (old.rule() == rule && old.epoch == record_.archive_epoch && old.matches(fresh.selection, fresh.portable))
         return SaveResult::UNCHANGED;
       if (old.rule().carrier == rule.carrier && rule.from < old.until && old.from < rule.until)
         return SaveResult::CONFLICT;
@@ -157,13 +183,13 @@ class Corrections {
     auto& next = candidate_;
     next = record_;
     const auto index = next.count++;
-    next.entries[index] = {fresh.selection,
+    next.entries[index] = {fresh.portable.value_or(fresh.selection),
                            rule.from,
                            rule.until,
                            rule.rate,
                            record_.archive_epoch,
                            static_cast<uint8_t>(rule.carrier),
-                           static_cast<uint8_t>(rule.from_contract),
+                           static_cast<uint8_t>(rule.from_contract | (fresh.portable.has_value() ? 2U : 0U)),
                            {}};
     auto* extension = next.entries[index].reserved;
     extension[0] = (static_cast<uint8_t>(rule.method) << 5) | rule.off_start;
@@ -216,7 +242,8 @@ class Corrections {
     if (!usable_ || !evidence.priceable || !(evidence.rule == rule)) return false;
     for (size_t i = 0; i < record_.count; ++i) {
       const auto& entry = record_.entries[i];
-      if (entry.rule() == rule && entry.epoch == record_.archive_epoch && entry.selection == evidence.selection)
+      if (entry.rule() == rule && entry.epoch == record_.archive_epoch &&
+          entry.matches(evidence.selection, evidence.portable))
         return true;
     }
     return false;

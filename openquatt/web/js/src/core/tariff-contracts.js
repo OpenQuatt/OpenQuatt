@@ -132,6 +132,43 @@ export function requestTariff(resource, path, options) {
 
 const request = requestTariff.bind(null, "contracts");
 
+export function parseTariffBackup(data) {
+  const hex = (value, length) => typeof value === "string" && value.length === length && /^[0-9a-f]+$/.test(value);
+  if (data?.version !== 1 || !hex(data.catalog, 936) || !hex(data.corrections, 1072))
+    throw Error("invalid-tariff-backup");
+  return { version: 1, catalog: data.catalog, corrections: data.corrections };
+}
+
+async function loadTariffBackup(run, signal) {
+  const { status, data } = await run("?backup=1", { signal });
+  if (status === 404) return null;
+  if (status !== 200 || typeof data?.csrf_token !== "string" || !data.csrf_token ||
+      !uint(data.catalog_revision) || !uint(data.correction_revision))
+    throw Error("tariff-backup-unavailable");
+  return { snapshot: parseTariffBackup(data), token: data.csrf_token,
+    catalog: data.catalog_revision, corrections: data.correction_revision };
+}
+
+export async function collectTariffBackup(signal, run = request) {
+  return (await loadTariffBackup(run, signal))?.snapshot ?? null;
+}
+
+export async function restoreTariffBackup(backup, kind, {
+  run = request, wait = () => new Promise(resolve => setTimeout(resolve, 300)),
+} = {}) {
+  if (!["catalog", "corrections"].includes(kind)) throw Error("invalid-tariff-backup");
+  const snapshot = parseTariffBackup(backup);
+  const current = await loadTariffBackup(run);
+  if (!current) throw Error("tariff-backup-unavailable");
+  if (current.snapshot[kind] === snapshot[kind]) return;
+  const { data } = await submitTariff(run, current.token, {
+    revision: String(current[kind]), ["restore_" + kind]: snapshot[kind],
+  }, wait, { attempts: 12, maxTicket: 0xffffff });
+  if (data?.status !== "saved") throw Error("tariff-restore-unconfirmed");
+  const saved = await loadTariffBackup(run);
+  if (saved?.[kind] !== current[kind] + 1) throw Error("tariff-restore-unconfirmed");
+}
+
 // A request with a lost acknowledgement may have committed. Poll or reload;
 // never repeat the write to recover a missing result.
 export async function submitTariff(run, token, command, wait, {

@@ -39,6 +39,24 @@ const archiveDay = {
   weather: [[epoch]],
 };
 
+test("Een volledige back-up bewaart de tariefgegevens bij de instellingen", async () => {
+  const tariffs = { version: 1, catalog: "00".repeat(468), corrections: "00".repeat(536) };
+  const file = buildInstallationBackupFile({ ...settings, tariffs }, energy, null, null);
+  const text = await file.text();
+  const parsed = parseSettingsBackupPayload(text, "backup.json");
+  assert.deepEqual(parsed.tariffs, tariffs);
+  assert.equal(parsed.settingsIncluded, true);
+  assert.throws(() => parseSettingsBackupPayload(text.replace(tariffs.corrections, "ongeldig"), "backup.json"));
+
+  const gasDay = { date: "2026-11-28", energy_boiler_heat: 8790, cost_v1: ["0", "1200000000000", 0, 0, 0, 1000000, 34] };
+  const gasFile = buildInstallationBackupFile({ ...settings, tariffs }, { ...energy, days: [gasDay] }, null, null);
+  const gas = parseSettingsBackupPayload(await gasFile.text(), "backup.json").history.energy;
+  assert.equal(gas.invalid, 0);
+  assert.equal(gas.records[0].electricalInputWh, 0xffffffff);
+  assert.equal(gas.records[0].heatpumpHeatOutputWh, 0xffffffff);
+  assert.deepEqual(gas.records[0].costFields, gasDay.cost_v1);
+});
+
 function streamedEnergy(t) {
   let time = 0;
   let source;

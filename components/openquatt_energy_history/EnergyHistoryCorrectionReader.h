@@ -11,18 +11,20 @@ class OpenQuattEnergyHistory;
 namespace correction {
 
 // Only returned by the real reader at READY. Generation, sequence and revision
-// protect a live confirmation; the scoped selection seal can be rechecked after reboot.
+// protect a live confirmation; the scoped selection seal can be rechecked after
+// reboot or after restoring equivalent records into different flash slots.
 struct ArchiveEvidence {
   Rule rule;
   uint64_t selection{};
   uint32_t generation{}, sequence{}, revision{};
   bool priceable{};
   uint32_t hour_sequence{}, hour_slots{};
+  std::optional<uint64_t> portable{};
 
   bool operator==(const ArchiveEvidence& other) const {
     return rule == other.rule && selection == other.selection && generation == other.generation &&
            sequence == other.sequence && revision == other.revision && priceable == other.priceable &&
-           hour_sequence == other.hour_sequence && hour_slots == other.hour_slots;
+           hour_sequence == other.hour_sequence && hour_slots == other.hour_slots && portable == other.portable;
   }
 };
 
@@ -71,15 +73,23 @@ class ArchiveReader {
   uint32_t hour_cursor_{}, hour_sequence_{}, hour_slots_{};
   uint32_t absent_{}, unreadable_days_{};
   uint64_t seal_{14695981039346656037ULL};
+  uint64_t portable_{seal_};
+
+  void seal_bytes_(const void* input, size_t count) {
+    const auto* bytes = static_cast<const uint8_t*>(input);
+    for (size_t i = 0; i < count; ++i) portable_ = (portable_ ^ bytes[i]) * 1099511628211ULL;
+  }
 
   void seal_word_(uint32_t value) {
     for (unsigned shift = 0; shift < 32; shift += 8)
       seal_ = (seal_ ^ static_cast<uint8_t>(value >> shift)) * 1099511628211ULL;
   }
 
+  void seal_portable_word_(uint32_t value) { seal_bytes_(&value, sizeof(value)); }
+
   ArchiveEvidence evidence_() const {
-    return {rule_,          seal_,      generation_, sequence_, revision_, projection_.corrected.pico.has_value(),
-            hour_sequence_, hour_slots_};
+    return {rule_,          seal_,       generation_, sequence_, revision_, projection_.corrected.pico.has_value(),
+            hour_sequence_, hour_slots_, portable_};
   }
   ReadStatus status_{ReadStatus::INVALID};
 

@@ -183,9 +183,13 @@ class OpenQuattEnergyHistory : public Component {
   void service_history_correction_();
   bool contract_correction_current_(const correction::Rule& rule, uint32_t revision) const;
   uint32_t enqueue_contract_edit_(const ContractRequest& request);
+  uint32_t enqueue_contract_operation_(std::function<ContractEdit()> operation);
+  ContractEdit restore_contract_backup_(costs::ContractTariffCatalog& backup, uint32_t revision);
+  ContractEdit restore_correction_backup_(const correction::RuleRecord& backup, uint32_t revision);
   void publish_contract_catalog_(const costs::ContractTariffCatalog& catalog);
   bool copy_contract_catalog_(costs::ContractTariffCatalog& catalog) const;
   void write_contract_plan_(httpd_req_t* request);
+  void write_tariff_backup_(httpd_req_t* request);
   void write_correction_list_(httpd_req_t* request);
   void write_correction_response_(httpd_req_t* request, uint32_t ticket);
   std::atomic<uint32_t> display_queued_{0};
@@ -193,6 +197,12 @@ class OpenQuattEnergyHistory : public Component {
   std::atomic<uint32_t> contract_calendar_epoch_{0};  // Read-only hint published by the main loop.
   std::atomic<bool> contract_storage_unconfirmed_{false};
   mutable std::mutex contract_catalog_mutex_;  // Held only when publishing or copying the committed catalogue.
+  struct TariffBackup {
+    costs::ContractTariffCatalog catalog;
+    correction::RuleRecord corrections;
+  };
+  std::array<bool, 2> regular_dynamic_{};
+  std::array<int32_t, 2> regular_fees_{costs::NO_PRICE, costs::NO_PRICE};
   std::atomic<bool> follow_pending_{false};
   uint32_t last_contract_retry_ms_{};
   std::atomic<uint32_t> contract_edit_status_{0};       // ticket above the low byte, 0 low byte = pending.

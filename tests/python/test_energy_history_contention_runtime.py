@@ -24,6 +24,7 @@ class EnergyHistoryContentionRuntimeTest(unittest.TestCase):
         records = re.sub(r"^  ContractEdit apply_contract_edit_.*;\n", "", records, flags=re.MULTILINE)
         methods = (
             "loop", "on_shutdown", "force_flush", "refresh_hourly_retention", "service_pending_history_",
+            "enqueue_contract_operation_", "restore_contract_backup_", "restore_correction_backup_",
             "process_pending_history_locked_", "flush_current_day_locked_", "setup_daily_counters_",
             "observe_daily_date_", "load_contracts_", "publish_contract_catalog_", "configure_contract_sources_", "enqueue_contract_edit_", "apply_contract_edit_", "set_fixed_contracts", "contract_ticks_", "synchronize_contract_clock", "contract_rate_", "apply_planned_contracts_", "capture_day_totals", "set_cost_rates", "set_dynamic_cost_rates", "set_cost_auxiliary_quality", "current_heating_rates", "apply_sample_locked_",
             "load_corrections_", "prepare_history_replacement_locked_", "history_correction_source_current_locked_",

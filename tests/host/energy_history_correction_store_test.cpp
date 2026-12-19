@@ -72,6 +72,9 @@ int main() {
     legacy.durable->checksum = record_checksum(*legacy.durable);
     assert(!current.restore(legacy));
     assert(current.restore(store) && current.applies(gas, evidence(gas)));
+    auto newer_evidence = evidence(gas);
+    newer_evidence.portable = 9999U;
+    assert(current.applies(gas, newer_evidence));  // A slot-bound saved correction still works on this archive.
 
     constexpr Rule dual{20261229, 20261231, 300000, Carrier::ELECTRICITY,         true, Method::NL,
                         23,       7,        -10000, DualBasis::HOURLY_OR_ESTIMATE};

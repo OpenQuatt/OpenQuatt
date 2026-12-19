@@ -1,5 +1,6 @@
 import { refreshUnpricedHistory } from "./unpriced-history.js";
-import { refreshTariffCosts } from "../core/tariff-corrections.js";
+import { invalidateTariffCosts, refreshTariffCosts } from "../core/tariff-corrections.js";
+import { collectTariffBackup, parseTariffBackup, restoreTariffBackup, updateTariffWorkspace } from "../core/tariff-contracts.js";
 import { validHourCosts } from "../core/energy-history-domain.js";
 import { getSetupCompleteState, hasEntity, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
@@ -501,34 +502,11 @@ import { formatNumber, t } from "../i18n/index.js";
     return parseEnergyHistoryImportWh(record, keys) !== null;
   }
 
-  export function normalizeEnergyHistoryImportDailyRecord(record) {
+  export function normalizeEnergyHistoryImportDailyRecord(record, native = false) {
     const dateKey = parseEnergyHistoryImportDateKey(
       record.date_key ?? record.dateKey ?? record.date ?? record.from ?? getEnergyHistoryImportTimestampValue(record),
     );
     if (!dateKey) {
-      return null;
-    }
-
-    const electricalInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.electricalInput);
-    const heatpumpHeatOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpHeatOutput);
-    if (electricalInputWh === null || heatpumpHeatOutputWh === null) {
-      return null;
-    }
-
-    const heatingInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatingInput, electricalInputWh);
-    const coolingInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.coolingInput, 0);
-    const heatpumpCoolingOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpCoolingOutput, 0);
-    const boilerHeatOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.boilerHeatOutput, 0);
-    const systemHeatOutputWh = parseEnergyHistoryImportWh(
-      record,
-      ENERGY_HISTORY_IMPORT_VALUE_KEYS.systemHeatOutput,
-      heatpumpHeatOutputWh + boilerHeatOutputWh,
-    );
-    const hasFullImportFields = hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatingInput) ||
-      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.coolingInput) ||
-      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpCoolingOutput) ||
-      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.systemHeatOutput);
-    if ([heatingInputWh, coolingInputWh, heatpumpCoolingOutputWh, boilerHeatOutputWh, systemHeatOutputWh].some((value) => value === null)) {
       return null;
     }
 
@@ -538,6 +516,30 @@ import { formatNumber, t } from "../i18n/index.js";
         ? typeof value === "string" && /^-?\d{1,19}$/.test(value)
         : Number.isInteger(value) && value >= 0 && value <= 0xffffffff);
     if (costFields !== undefined && !costValid) return null;
+    const unknown = native && costValid ? 0xffffffff : null;
+    const electricalInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.electricalInput, unknown);
+    const heatpumpHeatOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpHeatOutput, unknown);
+    if (electricalInputWh === null || heatpumpHeatOutputWh === null) {
+      return null;
+    }
+
+    const heatingInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatingInput, unknown ?? electricalInputWh);
+    const coolingInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.coolingInput, unknown ?? 0);
+    const heatpumpCoolingOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpCoolingOutput, unknown ?? 0);
+    const boilerHeatOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.boilerHeatOutput, unknown ?? 0);
+    const systemHeatOutputWh = parseEnergyHistoryImportWh(
+      record,
+      ENERGY_HISTORY_IMPORT_VALUE_KEYS.systemHeatOutput,
+      unknown ?? (heatpumpHeatOutputWh + boilerHeatOutputWh),
+    );
+    const hasFullImportFields = hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatingInput) ||
+      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.coolingInput) ||
+      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpCoolingOutput) ||
+      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.systemHeatOutput);
+    if ([heatingInputWh, coolingInputWh, heatpumpCoolingOutputWh, boilerHeatOutputWh, systemHeatOutputWh].some((value) => value === null)) {
+      return null;
+    }
+
     return {
       ...(costValid ? { costFields } : {}),
       dateKey,
@@ -732,7 +734,7 @@ import { formatNumber, t } from "../i18n/index.js";
     let invalid = 0;
 
     dailyRows.forEach((row) => {
-      const record = normalizeEnergyHistoryImportDailyRecord(row);
+      const record = normalizeEnergyHistoryImportDailyRecord(row, source === "openquatt.quatt_insights_daily.v1");
       if (!record) {
         invalid += 1;
         return;
@@ -1362,6 +1364,14 @@ import { formatNumber, t } from "../i18n/index.js";
     const settings = migrateLegacySettingsBackupSettings(parsed.settings && typeof parsed.settings === "object" ? parsed.settings : {});
     const mqtt = schemaVersion >= 2 ? normalizeSettingsBackupMqttConfig(parsed.mqtt) : null;
     const oduBottomPlate = schemaVersion >= 3 ? normalizeSettingsBackupOduProfiles(parsed.odu_bottom_plate) : {};
+    let tariffs = null;
+    if (Object.hasOwn(parsed, "tariffs")) {
+      try {
+        tariffs = parseTariffBackup(parsed.tariffs);
+      } catch {
+        throw Error(t("storageHistory.tariffBackupInvalid"));
+      }
+    }
     const snapshot = {
       schema_version: schemaVersion,
       exported_at: String(parsed.exported_at || ""),
@@ -1369,8 +1379,9 @@ import { formatNumber, t } from "../i18n/index.js";
       settings,
       mqtt,
       odu_bottom_plate: oduBottomPlate,
+      tariffs,
       file_name: fileName || "",
-      settingsIncluded: !installation || Boolean(mqtt) || Object.keys(oduBottomPlate).length > 0
+      settingsIncluded: !installation || Boolean(mqtt || tariffs) || Object.keys(oduBottomPlate).length > 0
         || Object.values(settings).some((section) => section && typeof section === "object" && Object.keys(section).length > 0),
     };
     if (installation) {
@@ -1440,6 +1451,15 @@ import { formatNumber, t } from "../i18n/index.js";
         ]);
         if (signal.aborted) throw signal.reason;
         snapshot = buildSettingsBackupSnapshot(buildSettingsBackupMqttConfig(mqttStatus), oduBottomPlate);
+        if (!isDevPreviewEnvironmentForFetches()) {
+          try {
+            const tariffs = await collectTariffBackup(signal);
+            if (tariffs) snapshot.tariffs = tariffs;
+          } catch (error) {
+            if (signal.aborted) throw error;
+            throw Error(t("storageHistory.tariffBackupUnavailable"));
+          }
+        }
       } else {
         snapshot = { schema_version: SETTINGS_BACKUP_SCHEMA_VERSION, exported_at: new Date().toISOString(),
           source: getSettingsBackupSourceMeta(), settings: {} };
@@ -2177,6 +2197,24 @@ import { formatNumber, t } from "../i18n/index.js";
 
     }
 
+    async function applyTariffBackup(kind) {
+      if (!selection.settings || !draft.tariffs) return 0;
+      const label = t(kind === "catalog" ? "storageHistory.tariffBackupCatalog" : "storageHistory.tariffBackupCorrections");
+      try {
+        if (isDevPreviewEnvironmentForFetches()) throw Error(t("installationBackup.preview"));
+        await restoreTariffBackup(draft.tariffs, kind);
+        applied.push("tariffs." + kind);
+        return 0;
+      } catch {
+        skipped.push({ key: "tariffs." + kind, section: t("storageHistory.tariffBackupCatalog"), label,
+          reason: t("storageHistory.tariffBackupUnconfirmed"), severity: "error" });
+        return 1;
+      } finally {
+        updateTariffWorkspace(null);
+        invalidateTariffCosts();
+      }
+    }
+
     try {
       const archiveIntent = selection.measurements && !isDevPreviewEnvironmentForFetches()
         ? draft.archiveIntent ?? await captureArchiveRestoreIntent()
@@ -2185,8 +2223,10 @@ import { formatNumber, t } from "../i18n/index.js";
         updateInstallationRestoreProgress("settings");
         await applySettings();
       }
+      await applyTariffBackup("catalog");
       const settingsSkipped = skipped.length;
       const historyResults = await restoreInstallationHistory(draft.history, selection, skipped, archiveIntent);
+      const correctionsSkipped = await applyTariffBackup("corrections");
       try {
         updateInstallationRestoreProgress("refresh");
         await syncEntities();
@@ -2199,7 +2239,7 @@ import { formatNumber, t } from "../i18n/index.js";
         skipped,
         unknown,
         settingsSelected: selection.settings,
-        settingsSkipped,
+        settingsSkipped: settingsSkipped + correctionsSkipped,
         mqttIncluded: selection.settings && Boolean(draft.mqtt),
         oduBottomPlateIncluded: selection.settings && Object.keys(draft.odu_bottom_plate || {}).length > 0,
         sourceSchemaVersion: draft.schema_version,
@@ -2214,7 +2254,8 @@ import { formatNumber, t } from "../i18n/index.js";
       }) : "";
       const settingsNotice = selection.settings ? t("storageHistory.backupRestored", {
         applied: applied.length,
-        skipped: settingsSkipped ? t("storageHistory.backupRestoredSkipped", { count: settingsSkipped }) : "",
+        skipped: settingsSkipped + correctionsSkipped
+          ? t("storageHistory.backupRestoredSkipped", { count: settingsSkipped + correctionsSkipped }) : "",
         unknown: unknown.length ? t("storageHistory.backupRestoredUnknown", { count: unknown.length }) : "",
       }) : "";
       state.controlNotice = [settingsNotice, historyNotice].filter(Boolean).join(" ");

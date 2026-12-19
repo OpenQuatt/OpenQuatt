@@ -100,7 +100,7 @@ function contractFor(row) {
     && c.start <= row.start && c.through >= dateBefore(row.until));
 }
 
-const canReprice = contract => !session.gap && !session.review && (!contract.mode || contract.mode === "dynamic");
+const canReprice = contract => !session.gap && (contract.mode === "dynamic" || (!contract.mode && !session.review));
 
 function form(draft, locked) {
   const { contract } = draft;
