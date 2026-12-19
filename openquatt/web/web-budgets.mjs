@@ -159,7 +159,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus dev 886b1e14 (Node 24.4.1); preserves the existing 655 B raw headroom.
     // Tariffs 3/6: manual choice and its diagnostics add 1,803 B raw on dev 3b38c3ec (Node 24.14.1).
     // CM98 start setting: +187 B raw / +76 B gzip on d0912ee3 (Node 24.14.1); preserves raw headroom.
-    raw: 1_695_941,
+    // Manual emergency flow controls, status and NL/EN copy.
+    raw: 1_697_500,
     gzipBaselineCeiling: 470_315,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -217,5 +218,7 @@ export const WEB_BUNDLE_BUDGETS = [
   // Flat rows instead of cards in cards for access and cloud: +73 B raw (Node 24.4.1); 40 B raw headroom.
   // Merged: dev's dual-rate budget plus the cloud's +1,215 B raw.
   // Cloud app links on one line without underline: +47 B raw versus dev 886b1e14 (Node 24.4.1); 40 B raw headroom.
-  { file: "css/openquatt-app.css", raw: 246_235, gzipBaselineCeiling: 48_750 },
+  // Flow calibration phases, responsive curve plot and measurement table:
+  // +3,336 B raw / +602 B gzip versus the original flow calibration UI.
+  { file: "css/openquatt-app.css", raw: 249_650, gzipBaselineCeiling: 48_750 },
 ];

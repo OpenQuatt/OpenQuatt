@@ -12,7 +12,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
 
 export { getSelectEntityOptions } from "./field-models.js";
 
-export function renderSettingsInfoToggle(infoId, title, copy, buttonLabel = "i", className = "") {
+export function renderSettingsInfoToggle(infoId, title, copy, buttonLabel = "i", className = "", detailMarkup = "") {
   if (!copy) {
     return "";
   }
@@ -29,6 +29,7 @@ export function renderSettingsInfoToggle(infoId, title, copy, buttonLabel = "i",
       >${escapeHtml(buttonLabel)}</button>
       <div class="oq-settings-info-popover" ${state.settingsInfoOpen === infoId ? "" : "hidden"}>
         <p>${escapeHtml(copy)}</p>
+        ${state.settingsInfoOpen === infoId ? detailMarkup : ""}
       </div>
     </div>
   `;

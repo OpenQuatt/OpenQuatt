@@ -1044,6 +1044,11 @@
   position: static;
 }
 
+.oq-settings-info-popover a {
+  color: inherit;
+  white-space: nowrap;
+}
+
 .oq-settings-info-popover p {
   margin: 0;
   color: var(--oq-helper-soft);
