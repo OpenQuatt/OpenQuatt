@@ -284,66 +284,6 @@
   background: linear-gradient(180deg, rgba(74, 33, 18, 0.72), rgba(52, 24, 15, 0.84));
 }
 
-esp-app.oq-native-app {
-  display: block;
-  width: min(1440px, calc(100vw - 32px));
-  margin: 0 auto 28px;
-}
-
-esp-app.oq-native-app.oq-native-app--collapsed {
-  display: none;
-}
-
-.oq-native-surface-shell {
-  margin-bottom: 16px;
-}
-
-.oq-native-surface-card {
-  padding-block: 18px;
-}
-
-.oq-native-surface-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
-  gap: 18px;
-  align-items: end;
-}
-
-.oq-native-surface-copy {
-  min-width: 0;
-}
-
-.oq-native-surface-copy h1 {
-  margin: 0;
-  color: var(--oq-helper-ink);
-  font-size: clamp(1.45rem, 2.5vw, 1.9rem);
-  line-height: 1.05;
-  letter-spacing: -0.03em;
-}
-
-.oq-native-surface-copy p {
-  margin: 10px 0 0;
-  color: var(--oq-helper-soft);
-  font-size: 0.98rem;
-  line-height: 1.55;
-}
-
-.oq-native-surface-controls {
-  width: 100%;
-}
-
-.oq-native-surface-note {
-  margin: 14px 0 0;
-  color: var(--oq-helper-faint);
-  font-size: 0.9rem;
-  line-height: 1.5;
-}
-
-.oq-native-surface-note--error {
-  color: var(--oq-helper-accent-deep);
-  font-weight: 600;
-}
-
 .oq-helper-status-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -56,9 +56,6 @@ export function getWebServerLogClearUrl() {
 }
 
 export function getWebServerLogStatusLabel() {
-  if (state.nativeOpen) {
-    return t("weblog.statusUnavailable");
-  }
   if (__OQ_PREVIEW__ && isWebServerLogDemoMode()) {
     return t("weblog.statusPreview");
   }
@@ -252,7 +249,7 @@ export const captureSettingsBackupRestoreModalScrollState = settingsBackupRestor
 export const queueSettingsBackupRestoreModalScrollRestore = settingsBackupRestoreModalScrollKeeper.queue;
 
 export async function refreshWebServerLogHistory(options = {}) {
-  if (state.nativeOpen || typeof window.fetch !== "function") {
+  if (typeof window.fetch !== "function") {
     return false;
   }
 
@@ -417,7 +414,7 @@ export async function clearWebServerLogHistory() {
     return false;
   }
 
-  if (state.nativeOpen || (__OQ_PREVIEW__ && isWebServerLogDemoMode())) {
+  if ((__OQ_PREVIEW__ && isWebServerLogDemoMode())) {
     clearWebServerLogOutput();
     return true;
   }
@@ -505,7 +502,7 @@ export function syncWebServerLogStream() {
     return;
   }
 
-  const shouldConnect = state.mounted && !state.nativeOpen && state.systemModal === "webserver-logs" &&
+  const shouldConnect = state.mounted && state.systemModal === "webserver-logs" &&
     state.busyAction !== "clear-webserver-log-history";
   if (!shouldConnect) {
     closeWebServerLogStream();
@@ -544,7 +541,7 @@ export function cancelWebServerLogPoll() {
 }
 
 export function scheduleWebServerLogPoll(delay = WEB_SERVER_LOG_POLL_INTERVAL_MS) {
-  if (state.webServerLogPollTimer || !state.mounted || state.nativeOpen) {
+  if (state.webServerLogPollTimer || !state.mounted) {
     return;
   }
   if (state.systemModal !== "webserver-logs" || state.webServerLogEnabled === false) {
@@ -567,7 +564,7 @@ export function scheduleWebServerLogPoll(delay = WEB_SERVER_LOG_POLL_INTERVAL_MS
       return;
     }
     state.webServerLogPollTimer = null;
-    if (!state.mounted || state.nativeOpen || state.systemModal !== "webserver-logs" ||
+    if (!state.mounted || state.systemModal !== "webserver-logs" ||
         state.busyAction === "clear-webserver-log-history" || state.webServerLogEnabled === false) {
       return;
     }
@@ -795,7 +792,7 @@ export function renderWebServerLogsModal() {
   const demoMode = __OQ_PREVIEW__ && isWebServerLogDemoMode();
   const clearBusy = state.busyAction === "clear-webserver-log-history";
   const clearDisabled = Boolean(state.busyAction) || state.webServerLogHistoryLoading ||
-    (!demoMode && !state.nativeOpen && !state.webServerLogCsrfToken);
+    (!demoMode && !state.webServerLogCsrfToken);
   return renderModalShell({
     id: "system",
     titleId: "oq-webserver-log-modal-title",

@@ -51,7 +51,6 @@ function resetState() {
   state.busyAction = "";
   state.controlError = "";
   state.controlNotice = "";
-  state.nativeOpen = false;
   state.loadingEntities = false;
   state.root = null;
   state.deviceReconnectMode = "";
@@ -838,14 +837,13 @@ for (const outcome of ["stale cache", "external change", "local write", "unchang
 
 test("ODU power-cycle confirmation requires the same incident, firmware boot and a readable status", async (t) => {
   const { incidentMonitoringSnapshot, incidentMonitoringError, incidentMonitoringFailureCount,
-    incidentAction, controlError, root, nativeOpen, deviceReconnectMode } = state;
+    incidentAction, controlError, root, deviceReconnectMode } = state;
   t.after(() => {
     resolveConfirmation(false);
     Object.assign(state, { incidentMonitoringSnapshot, incidentMonitoringError, incidentMonitoringFailureCount,
-      incidentAction, controlError, root, nativeOpen, deviceReconnectMode });
+      incidentAction, controlError, root, deviceReconnectMode });
   });
   state.root = {};
-  state.nativeOpen = false;
   state.deviceReconnectMode = "";
   state.incidentAction = null;
   state.incidentMonitoringError = "";

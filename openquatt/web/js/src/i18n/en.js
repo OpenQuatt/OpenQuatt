@@ -845,13 +845,10 @@ export default {
   },
   header: {
     alertOpen: "View installation monitoring",
-    openquattApp: "OpenQuatt app",
-    esphomeFallback: "ESPHome fallback",
     panelLabel: "Display and system",
     panelTitle: "Display and system",
     openPanel: "Open interface panel",
     closePanel: "Close interface panel",
-    displaySection: "Display",
     appearanceSection: "Appearance and overview",
     systemSection: "System",
     themeLabel: "Theme",
@@ -895,11 +892,6 @@ export default {
     connTitle: "Connectivity",
     connCloseLabel: "Close system popup",
     connFallbackNote: "<strong>WiFi fallback:</strong> only works if WiFi was configured in advance. Use the <a href=\"{installUrl}\" target=\"_blank\" rel=\"noreferrer\">installation helper</a>. Without stored Wi-Fi credentials, the setup access point remains available even with Ethernet.",
-    nativeKicker: "Display",
-    nativeTitle: "ESPHome fallback active",
-    nativeLoading: "ESPHome fallback is loading. Afterwards only the native web interface remains active.",
-    nativeDisabled: "The OpenQuatt app is temporarily disabled so the ESPHome fallback can run standalone without extra interface load.",
-    nativeBack: "Switch back to the OpenQuatt app to re-enable tuning, live overview and settings.",
     devCollapsedLabel: "Preview and test",
     devToggle: "Preview",
     devOpenLabel: "Open preview panel",
@@ -1329,7 +1321,6 @@ export default {
   },
   errors: {
     entityWriteFailed: "Writing to {entity} failed: {message}",
-    firmwareFallbackFailed: "ESPHome fallback could not be loaded. {message}",
   },
   system: {
     restartKicker: "System",
