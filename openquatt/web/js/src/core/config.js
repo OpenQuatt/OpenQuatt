@@ -2,7 +2,6 @@
     main: "https://github.com/OpenQuatt/OpenQuatt/releases/latest",
     dev: "https://github.com/OpenQuatt/OpenQuatt/releases/tag/dev-latest",
   };
-  export const OFFICIAL_ESPHOME_UI_URL = "https://oi.esphome.io/v3/www.js";
   export const ENTITY_REFRESH_CONCURRENCY = 2;
   export const FAST_VIEW_ENTITY_REFRESH_CONCURRENCY = 4;
   export const TREND_HISTORY_REFRESH_INTERVAL_MS = 60000;

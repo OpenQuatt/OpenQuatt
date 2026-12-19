@@ -44,7 +44,6 @@ test.afterEach(() => {
   invalidateHouseLearningShadow();
   setLocale("nl", { persist: false, applyDocument: false, notify: false });
   document.hidden = false;
-  state.nativeOpen = false;
   state.busyAction = "";
   state.controlError = "";
   state.controlNotice = "";
@@ -489,9 +488,6 @@ test("leerstatus wordt alleen op het zichtbare leerscherm opgehaald", async () =
   assert.equal(shouldRefreshHouseLearningStatusSurface(), true);
   assert.equal(await refreshHouseLearningStatus({ force: true }), false);
   assert.equal(fetches, 1);
-  state.nativeOpen = true;
-  assert.equal(await refreshHouseLearningStatus({ force: true }), false);
-  state.nativeOpen = false;
   state.appView = "settings";
   assert.equal(await refreshHouseLearningStatus({ force: true }), false);
   assert.equal(fetches, 1);

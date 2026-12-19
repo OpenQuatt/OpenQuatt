@@ -245,7 +245,6 @@ test("restore uses the localized picker, keeps validation and opens the comparis
     querySelector() { return null; },
     body: { appendChild(child) { assert.equal(child, input); } },
   };
-  state.nativeOpen = true;
   t.after(() => {
     Object.assign(state, previous);
     globalThis.document = previousDocument;
@@ -346,7 +345,6 @@ test("individual energy backup requests only energy and can be reopened without 
 test("restore uses the checked sections and never asks for MQTT credentials for history alone", async (t) => {
   const previous = { ...state };
   t.after(() => Object.assign(state, previous));
-  state.nativeOpen = true;
   const withSettings = {
     ...settings, settings: { operation: { openquattEnabled: false } },
     mqtt: { enabled: true, broker: "mqtt.local", port: 1883, password_was_set: true },
@@ -400,8 +398,6 @@ test("restore uses the checked sections and never asks for MQTT credentials for 
 });
 
 test("installation restore passes energy to the duplicate-aware controller and reports its result", async (t) => {
-  state.nativeOpen = true;
-  t.after(() => { state.nativeOpen = false; });
   let acknowledged = true;
   let capacityExhausted = false;
   const saved = new Set();
@@ -450,7 +446,6 @@ test("energy restore shows confirmed progress and keeps the first batch when a l
     date: new Date((epoch - offset * 86400) * 1000).toISOString().slice(0, 10),
   }));
   const file = buildInstallationBackupFile(settings, { ...energy, days }, null, null);
-  state.nativeOpen = true;
   state.systemModal = "settings-backup-restore";
   state.settingsBackupSelection = null;
   state.settingsBackupDraft = parseSettingsBackupPayload(await file.text());
@@ -612,7 +607,6 @@ test("the archive selection keeps its original generation until confirmation", a
     createElement() { return input; }, querySelector() { return null; }, body: { appendChild() {} },
   };
   t.after(() => { globalThis.document = doc; Object.assign(state, previous); });
-  state.nativeOpen = true;
   const periods = { schema: 2, measurements: [epoch, epoch + 3, 4], weather: [0, 0, 0], solar: [epoch, epoch, 1] };
   const [day] = archiveRestoreFixture().days;
   const archive = new Blob([JSON.stringify({ schema: 2, periods, days: [{ ...day, schema: 2, date_utc: "2026-11-28" }] })]);
@@ -913,7 +907,6 @@ test("native backup retains and restores learning state and each measurement ser
     ...file, measurements: { ...file.measurements, days: [{ ...archive, weather: [...archive.weather, ...archive.weather] }] },
   })), /onvolledig/);
   const previous = { ...state };
-  state.nativeOpen = true;
   t.after(() => Object.assign(state, previous));
   for (const index of [0, 1]) {
     state.systemModal = "settings-backup-restore";

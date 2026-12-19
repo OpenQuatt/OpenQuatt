@@ -22,7 +22,7 @@ function isDeferred() {
 export function syncPerformanceTelemetryPrompt() {
   const enabled = parsePerformanceTelemetryActiveValue(getEntityValue("performanceTelemetryEnabled"));
   const handled = parsePerformanceTelemetryActiveValue(getEntityValue("performanceTelemetryPromptHandled"));
-  const blocked = state.loadingEntities || state.nativeOpen || state.updateModalOpen
+  const blocked = state.loadingEntities || state.updateModalOpen
     || state.deviceReconnectMode || state.ota?.wait || state.restartRefresh?.wait
     || (state.quickStartModalOpen && (state.complete !== true || state.quickStartModalMode === "generation"));
   if (state.systemModal === MODAL) {

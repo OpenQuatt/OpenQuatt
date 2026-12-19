@@ -30,7 +30,6 @@ test.beforeEach(t => {
   state.houseLearningEndpointAvailable = state.houseLearningEndpointChecked = state.houseLearningEndpointChecking = false;
   state.learningPanel = "configuration";
   state.loadingEntities = false;
-  state.nativeOpen = false;
   state.drafts = {};
   state.inputDrafts = {};
   state.root = null;

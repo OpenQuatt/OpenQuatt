@@ -44,12 +44,12 @@ import { downloadDecisionLog } from "./decision-log-download.js";
   const ODU_GENERATION_STATUS_KEYS = [...ODU_GENERATION_KEYS, ...ODU_FIRMWARE_KEYS];
 
   export function scheduleOverviewPrefetch() {
-    if (state.nativeOpen || state.appView !== "settings") {
+    if (state.appView !== "settings") {
       return;
     }
 
     const run = () => {
-      if (state.nativeOpen || state.appView !== "settings") {
+      if (state.appView !== "settings") {
         return;
       }
       if (state.loadingEntities || state.focusedField || state.draggingCurveKey || state.busyAction || state.settingsInteractionLock) {
@@ -68,7 +68,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
   }
 
   export async function hydrateOverviewMetadata() {
-    if (state.nativeOpen || !isInitialOverviewView() || state.overviewMetadataHydrated || state.overviewMetadataHydrating) {
+    if (!isInitialOverviewView() || state.overviewMetadataHydrated || state.overviewMetadataHydrating) {
       return false;
     }
 
@@ -87,14 +87,14 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       return false;
     } finally {
       state.overviewMetadataHydrating = false;
-      if (state.mounted && !state.nativeOpen) {
+      if (state.mounted) {
         render();
       }
     }
   }
 
   export async function primeDeferredEntities(keys, detail = "state") {
-    if (!keys.length || state.nativeOpen) {
+    if (!keys.length) {
       return;
     }
 
@@ -107,23 +107,19 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       state.entitySyncInFlight = false;
       const pendingOptions = state.pendingEntitySyncOptions;
       state.pendingEntitySyncOptions = null;
-      if (pendingOptions && !state.nativeOpen) {
+      if (pendingOptions) {
         window.setTimeout(() => {
           void syncEntities(pendingOptions);
         }, 0);
       }
     }
 
-    if (state.mounted && !state.nativeOpen) {
+    if (state.mounted) {
       render();
     }
   }
 
   export async function primeSupplementaryData() {
-    if (state.nativeOpen) {
-      return;
-    }
-
     try {
       if (isInitialOverviewView()) {
         await hydrateOverviewMetadata();
@@ -142,7 +138,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
         await refreshSettingsStorageState({ forceTrendHistory: true, forceEnergyHistory: true });
       }
     } finally {
-      if (state.mounted && !state.nativeOpen) {
+      if (state.mounted) {
         render();
       }
       scheduleOverviewPrefetch();
@@ -150,9 +146,6 @@ import { downloadDecisionLog } from "./decision-log-download.js";
   }
 
   export async function primeEntities() {
-    if (state.nativeOpen) {
-      return;
-    }
     state.loadingEntities = true;
     render();
     const loadDelayMs = getDevInitialLoadDelayMs();
@@ -495,9 +488,6 @@ import { downloadDecisionLog } from "./decision-log-download.js";
   }
 
   export function schedulePrimeSupplementaryData(delayMs = getSupplementaryPrimeDelayMs()) {
-    if (state.nativeOpen) {
-      return;
-    }
     if (state.supplementaryPrimeTimer) {
       window.clearTimeout(state.supplementaryPrimeTimer);
     }
@@ -579,7 +569,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     }
 
     const deadline = Date.now() + INITIAL_OVERVIEW_READY_TIMEOUT_MS;
-    while (!state.nativeOpen && !isInitialOverviewReady() && Date.now() < deadline) {
+    while (!isInitialOverviewReady() && Date.now() < deadline) {
       await new Promise((resolve) => window.setTimeout(resolve, INITIAL_OVERVIEW_READY_POLL_MS));
       try {
         await refreshEntities(INITIAL_OVERVIEW_READY_KEYS, "state");
@@ -595,7 +585,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     }
 
     const deadline = Date.now() + INITIAL_SETTINGS_READY_TIMEOUT_MS;
-    while (!state.nativeOpen && !isInitialSettingsReady() && Date.now() < deadline) {
+    while (!isInitialSettingsReady() && Date.now() < deadline) {
       await new Promise((resolve) => window.setTimeout(resolve, INITIAL_SETTINGS_READY_POLL_MS));
       try {
         await refreshEntities(getInitialSettingsReadyKeys(), "all");
@@ -1349,7 +1339,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
   }
 
   export async function syncEntities(options = {}) {
-    if (state.nativeOpen || state.loadingEntities || state.draggingCurveKey || state.busyAction || state.settingsInteractionLock) {
+    if (state.loadingEntities || state.draggingCurveKey || state.busyAction || state.settingsInteractionLock) {
       return;
     }
     if (state.updateInstallBusy || isFirmwareOtaQuietActive()) {
@@ -1559,7 +1549,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
         return;
       }
       const nextHeaderSignature = getHeaderRenderSignature();
-      if (shouldDeferSupplementary && !state.nativeOpen) {
+      if (shouldDeferSupplementary) {
         schedulePrimeSupplementaryData(getSupplementaryPrimeDelayMs(syncView));
       }
       if (generationBefore !== ODU_GENERATION_STATUS_KEYS.map(getEntityValue).join()) {
@@ -1709,12 +1699,12 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       state.entitySyncInFlight = false;
       const pendingOptions = state.pendingEntitySyncOptions;
       state.pendingEntitySyncOptions = null;
-      if (pendingOptions && !state.nativeOpen) {
+      if (pendingOptions) {
         window.setTimeout(() => {
           void syncEntities(pendingOptions);
         }, 0);
       }
-      if (forceFast && usesOverviewBulkSync && !isPrefetchOverview && !state.nativeOpen && !pendingOptions && isBulkEntitySyncDue(Date.now())) {
+      if (forceFast && usesOverviewBulkSync && !isPrefetchOverview && !pendingOptions && isBulkEntitySyncDue(Date.now())) {
         window.setTimeout(() => {
           void syncEntities({ forceBulk: true });
         }, OVERVIEW_BULK_FOLLOWUP_DELAY_MS);

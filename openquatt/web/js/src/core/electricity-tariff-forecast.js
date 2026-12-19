@@ -42,7 +42,7 @@ export function normalizeTariffForecast(payload, configuredFee) {
 }
 
 function requestKey() {
-  if (__OQ_PREVIEW__ || state.appView !== "settings" || state.settingsGroup !== "tariffs" || state.nativeOpen || globalThis.document?.hidden)
+  if (__OQ_PREVIEW__ || state.appView !== "settings" || state.settingsGroup !== "tariffs" || globalThis.document?.hidden)
     return null;
   const electricity = tariffSource("electricity") === "Dynamic";
   const gas = tariffSource("gas") === "Dynamic";
