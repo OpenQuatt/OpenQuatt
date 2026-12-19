@@ -375,7 +375,9 @@ De opdracht daalt van 850 naar 50 in stappen van 100. Per stap wacht de routine 
 bevestigde pompaansturing en drie verse, stabiele flowmetingen. Bij lage pompaansturing
 mag de flow aanvankelijk nul zijn. De volledige sweep moet een duidelijke toename
 laten zien. Het meetvenster toont de geschatte resterende tijd.
-Tijdens de pompkalibratie kan de lowflow-melding uitblijven. De
+Tijdens de pompkalibratie kan de lowflow-melding uitblijven als alle warmtebronnen
+stilstaan. Met een ingestelde OpenTherm-ketel moet een recente ketelstatus
+bevestigen dat verwarming, warm water en de brander uit zijn. De
 minimumflowbeveiliging voor compressorbedrijf blijft actief.
 
 Na negen geldige meetpunten slaat OpenQuatt de ijklijn op. Bij afbreken of mislukken

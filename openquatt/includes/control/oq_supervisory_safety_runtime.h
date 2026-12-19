@@ -38,6 +38,7 @@ struct TickConfig {
   float frost_on_c;
   float frost_off_c;
   uint32_t frost_nan_grace_s;
+  uint32_t otb_field_timeout_s;
 };
 
 class Runtime {
@@ -70,7 +71,9 @@ class Runtime {
     auto& notification = id(oq_lowflow_fault_active_bs);
     const bool previously_visible = notification.has_state() && notification.state;
     // The test intentionally passes below the compressor flow limit while all heat sources are confirmed idle.
-    const bool show_fault = output.state.low_flow_fault_active && !oq_flow_calibration::runtime().confirmed_pump_only();
+    const uint32_t otb_status_timeout_ms = oq_supervisory_safety::seconds_to_ms(tick.otb_field_timeout_s);
+    const bool show_fault = output.state.low_flow_fault_active &&
+                            !oq_flow_calibration::runtime().confirmed_pump_only(otb_status_timeout_ms);
     this->publish_binary_if_changed_(notification, show_fault);
 
     if (show_fault && !previously_visible) {

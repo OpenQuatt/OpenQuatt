@@ -56,11 +56,23 @@ class SupervisorySafetyContractTest(unittest.TestCase):
         self.assertIn("running() && id(oq_control_mode_code) == 100 && safe_(", CALIBRATION)
         self.assertIn("id(oq_lowflow_fault_active) = output.state.low_flow_fault_active;", RUNTIME)
         self.assertIn(
-            "output.state.low_flow_fault_active && !oq_flow_calibration::runtime().confirmed_pump_only()", RUNTIME
+            "!oq_flow_calibration::runtime().confirmed_pump_only(", RUNTIME
         )
         self.assertIn("publish_binary_if_changed_(notification, show_fault)", RUNTIME)
         self.assertIn("if (show_fault && !previously_visible)", RUNTIME)
         self.assertEqual(RUNTIME.count("force_standby(output.state.low_flow_fault_active"), 2)
+
+    def test_open_therm_boiler_must_report_idle_to_hide_the_warning(self) -> None:
+        for marker in (
+            "boiler_idle_confirmed_(static_cast<uint32_t>(now), otb_status_timeout_ms)",
+            "if (!id(oq_aux_heat_source_present).state) return true;",
+            'if (connection.current_option() == "R1") return true;',
+            "!id(oq_otb_link_available_state)",
+            "status.valid && telemetry.field_is_fresh(oq_otb::FIELD_STATUS, now_ms, status_timeout_ms)",
+            "!oq_otb::status_may_deliver_cv_heat(status.value)",
+            "(status.value & oq_otb::kDhwActiveStatus) == 0",
+        ):
+            self.assertIn(marker, CALIBRATION)
 
     def test_logic_covers_failure_boundaries(self) -> None:
         for marker in (

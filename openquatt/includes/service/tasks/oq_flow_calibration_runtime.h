@@ -5,6 +5,7 @@
 
 #include "nvs.h"
 #include "oq_flow_calibration_curve.h"
+#include "../../boiler/oq_otb_telemetry.h"
 #include "../../diagnostics/oq_pump_ipwm_feedback.h"
 #include "../../control/oq_boiler_only_runtime.h"
 #include "../../control/oq_sensor_source_runtime.h"
@@ -19,8 +20,10 @@ class Runtime {
                                          oq_commissioning::TASK_FLOW_CALIBRATION);
   }
 
-  bool confirmed_pump_only() const {
-    return running() && id(oq_control_mode_code) == 100 && safe_(oq_sources::monotonic_ms());
+  bool confirmed_pump_only(uint32_t otb_status_timeout_ms) const {
+    const auto now = oq_sources::monotonic_ms();
+    return running() && id(oq_control_mode_code) == 100 && safe_(now) &&
+           boiler_idle_confirmed_(static_cast<uint32_t>(now), otb_status_timeout_ms);
   }
 
   float remaining_seconds(uint64_t poll_ms) const {
@@ -296,6 +299,25 @@ class Runtime {
     if (!idle_(oq_sources::hp2, id(hp2_is_online), id(hp2_last_applied_level), now)) return false;
 #endif
     return true;
+  }
+
+  static bool boiler_idle_confirmed_(uint32_t now_ms, uint32_t status_timeout_ms) {
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    if (!id(oq_aux_heat_source_present).state) return true;
+    const auto& connection = id(oq_boiler_connection);
+    if (!connection.has_state()) return false;
+    if (connection.current_option() == "R1") return true;
+    if (connection.current_option() != "OpenTherm" || !id(oq_otb_link_available_state)) return false;
+
+    const auto& telemetry = oq_otb::telemetry_state;
+    const auto status = telemetry.field_receipt(oq_otb::FIELD_STATUS);
+    return status.valid && telemetry.field_is_fresh(oq_otb::FIELD_STATUS, now_ms, status_timeout_ms) &&
+           !oq_otb::status_may_deliver_cv_heat(status.value) && (status.value & oq_otb::kDhwActiveStatus) == 0;
+#else
+    (void)now_ms;
+    (void)status_timeout_ms;
+    return true;
+#endif
   }
 
   static bool command_since_(uint64_t since) {
