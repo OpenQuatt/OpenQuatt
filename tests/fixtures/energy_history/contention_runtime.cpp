@@ -2446,6 +2446,16 @@ int main() {
     assert(transient.contract_storage_unconfirmed_ && contract_blobs[0] == persisted);
     monotonic_ms += CONTRACT_WRITE_RETRY_MS;
     transient.wall_override_ms += CONTRACT_WRITE_RETRY_MS;
+    // A qualified clock is insufficient if HTTP still owns the measurement lock.
+    transient.restore_costs_pending_ = true;
+    transient.mutex.held_by_http = true;
+    transient.retry_contract_load_(monotonic_ms);
+    assert(transient.contract_storage_unconfirmed_ && contract_blobs[0] == persisted);
+    transient.mutex.held_by_http = false;
+    transient.restore_costs_pending_ = false;
+    monotonic_ms += CONTRACT_WRITE_RETRY_MS;
+    transient.wall_override_ms += CONTRACT_WRITE_RETRY_MS;
+    transient.synchronize_contract_clock();
     transient.retry_contract_load_(monotonic_ms);
     assert(!transient.contract_storage_unconfirmed_ && transient.state.contract_catalog.use[0].since == boundary);
     assert(contract_blobs[0] == persisted && contract_commits == 2);
