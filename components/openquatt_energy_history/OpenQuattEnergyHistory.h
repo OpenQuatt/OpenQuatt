@@ -374,7 +374,7 @@ class OpenQuattEnergyHistory : public Component {
       (sizeof(EnergyHistoryHourRecord) * HOURLY_SLOT_COUNT) + (sizeof(EnergyHistoryValues) * 24U * 2U) +
       (DATE_BITMAP_BYTES * 4U) + (sizeof(uint32_t) * EXPORT_HOUR_DATE_COUNT * 2U) + sizeof(CostCheckpoint) +
       sizeof(PendingSample) + sizeof(uint32_t) * 3U + sizeof(uint8_t) + sizeof(std::array<ContractState, 2>) +
-      2U * sizeof(costs::ContractTariffCatalog) + sizeof(costs::ContractTariffClock) + sizeof(uint64_t) +
+      4U * sizeof(costs::ContractTariffCatalog) + sizeof(costs::ContractTariffClock) + sizeof(uint64_t) +
       sizeof(correction::Corrections) + sizeof(CorrectionJob) + sizeof(DisplayJob) +
       sizeof(costs::energyzero::Runtime) + sizeof(uint32_t);
   static_assert(sizeof(ExternalState) >= EXTERNAL_STATE_BYTES &&
