@@ -1,6 +1,6 @@
 import { asBoolean, asFiniteNumber, entityPath } from '../../../scripts/hil/rest-client.mjs';
 import { waitFor, waitValue } from '../../../scripts/hil/wait.mjs';
-import { restoreV2SimulatorProfiles } from './v2-performance.mjs';
+import { restoreV2SimulatorProfiles, setCalibratedLocalSupplyFixture } from './v2-performance.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const close = (a, b, tolerance = 0.025) => a !== null && Math.abs(a - b) <= tolerance;
@@ -130,10 +130,10 @@ export async function prepareRunExtension(controller, simulator, interrupted, sn
     { timeoutMs: 180000, interrupted });
   await waitValue(controller, 'text_sensor', 'HIL HP2 Generation variant', 'V2 new model', 'HP2 V2 new identity',
     { timeoutMs: 180000, interrupted });
-  await controller.setNumber('HIL Local Supply Fixture', 30.66);
   await controller.setSwitch('HIL Local Supply Fixture Enable', true);
   await controller.setSelect('Local Water Supply Temp Source', 'PT1000');
   await controller.setSelect('Water Supply Source', 'Local');
+  await setCalibratedLocalSupplyFixture(controller, 30.66, interrupted);
   await controller.setSelect('Outside Temperature Source', 'API input');
   await controller.setSelect('Room Temperature Source', 'API input');
   await controller.setSelect('Room Setpoint Source', 'API input');
@@ -228,7 +228,7 @@ export async function testRunExtension({ controller, simulator, interrupted }) {
   await outside(controller, simulator, 14.6, interrupted);
   await controller.setNumber('Maximum water temperature', 60);
   await simulator.setNumber('ODU 1 water-in temperature', 47.0);
-  await controller.setNumber('HIL Local Supply Fixture', 48.94);
+  await setCalibratedLocalSupplyFixture(controller, 48.94, interrupted);
   result.hotWaterF1 = await waitState(controller, interrupted,
     (s) => s.phase === 'extending' && close(s.frequency, 20, 0.5) && close(s.stopC, 19.9) &&
       close(s.inletC, 47.0, 0.05) && close(s.flowLph, 900, 2) && close(s.coupledF1OutletC, 48.944, 0.02) &&
@@ -239,7 +239,7 @@ export async function testRunExtension({ controller, simulator, interrupted }) {
       close(s.inletC, 47.0, 0.05) && close(s.flowLph, 900, 2) && close(s.coupledF1OutletC, 48.944, 0.02),
     'near-boundary F1 output stays fresh over complete control cycles', 12000);
   await simulator.setNumber('ODU 1 water-in temperature', 27.9);
-  await controller.setNumber('HIL Local Supply Fixture', 30.66);
+  await setCalibratedLocalSupplyFixture(controller, 30.66, interrupted);
   await waitState(controller, interrupted,
     (s) => s.phase === 'extending' && s.floorW > 2700 && s.floorW < 3100,
     'normal water temperature and F1 power restored');
