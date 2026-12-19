@@ -48,16 +48,15 @@ esp_err_t read_contract_catalog_(costs::ContractTariffCatalog& catalog) {
   size_t size = sizeof(catalog);
   const auto read = nvs_get_blob(handle, CONTRACT_KEY, &catalog, &size);
   nvs_close(handle);
-  return read == ESP_OK && size != sizeof(catalog) ? ESP_FAIL : read;
+  return read == ESP_OK && size != sizeof(catalog) ? ESP_ERR_NVS_INVALID_LENGTH : read;
 }
 
-bool save_contract_catalog_(const costs::ContractTariffCatalog& catalog) {
+bool save_contract_catalog_(const costs::ContractTariffCatalog& catalog, costs::ContractTariffCatalog& readback) {
   nvs_handle_t handle;
   if (nvs_open(SHUTDOWN_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) return false;
   const bool committed =
       nvs_set_blob(handle, CONTRACT_KEY, &catalog, sizeof(catalog)) == ESP_OK && nvs_commit(handle) == ESP_OK;
   nvs_close(handle);
-  costs::ContractTariffCatalog readback;
   return committed && read_contract_catalog_(readback) == ESP_OK &&
          std::memcmp(&readback, &catalog, sizeof(catalog)) == 0;
 }
@@ -529,6 +528,17 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
       openquatt_common::send_http_status(*request, openquatt_common::HttpStatus::FORBIDDEN);
       return;
     }
+    if (request->hasArg("reset_catalog")) {
+      if (request->arg("reset_catalog") != "1" || request->hasArg("restore_catalog") ||
+          request->hasArg("restore_corrections") || request->hasArg("row") || request->hasArg("remove")) {
+        request->send(400);
+        return;
+      }
+      auto* owner = this->parent_;
+      this->send_contract_ticket_(
+          request, owner->enqueue_contract_operation_([owner] { return owner->reset_unavailable_contracts_(); }));
+      return;
+    }
     if (request->hasArg("restore_catalog") || request->hasArg("restore_corrections")) {
       this->handle_tariff_restore_(request);
       return;
@@ -824,6 +834,7 @@ void OpenQuattEnergyHistory::loop() {
   this->service_pending_history_();
   this->service_history_correction_();
   const auto ms = millis();
+  this->retry_contract_load_(ms);
   if (this->state_() != nullptr && this->clock_ != nullptr &&
       (this->state_()->contract_catalog.revision() || this->state_()->dynamic_tariffs.has_requests() ||
        this->state_()->dynamic_tariffs.busy()) &&
@@ -2849,7 +2860,9 @@ void OpenQuattEnergyHistory::write_contract_plan_(httpd_req_t* request) {
     const auto candidate = costs::contract_date_key(ESPTime::from_epoch_local(epoch));
     if (candidate == costs::contract_date_key(ESPTime::from_epoch_local(wall.tv_sec))) today = candidate;
   }
-  if (!writer.printf(R"({"csrf_token":"%s","today":%u,"carriers":[)", this->csrf_token_.c_str(), today)) return;
+  if (!writer.printf(R"({"csrf_token":"%s","today":%u,"reset_catalog":%s,"carriers":[)", this->csrf_token_.c_str(),
+                     today, !available && !this->follow_pending_.load() ? "true" : "false"))
+    return;
   const auto row = [&](size_t i) {
     const auto& record = catalog.records[i];
     const auto* selected = present && available && today ? catalog.use[i].selected(record, wall_ms_(wall)) : nullptr;
@@ -2974,15 +2987,7 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::restore_contract_ba
     std::memcpy(record.zone, zone.data(), zone.size());
   }
   if (!backup.valid(zone)) return ContractEdit::INVALID;
-  if (!save_contract_catalog_(backup)) {
-    costs::ContractTariffCatalog readback;
-    const auto result = read_contract_catalog_(readback);
-    const bool old_verified = (result == ESP_ERR_NVS_NOT_FOUND && !revision) ||
-                              (result == ESP_OK && std::memcmp(&readback, &current, sizeof(current)) == 0);
-    this->contract_storage_unconfirmed_.store(!old_verified);
-    return ContractEdit::STORAGE_UNAVAILABLE;
-  }
-  this->publish_contract_catalog_(backup);
+  if (!this->commit_contract_catalog_(backup)) return ContractEdit::STORAGE_UNAVAILABLE;
   this->configure_contract_sources_();
   for (size_t i = 0; i < 2; ++i)
     if (!backup.use[i].since)
@@ -3020,18 +3025,97 @@ void OpenQuattEnergyHistory::configure_contract_sources_(bool planned_switch) {
   }
 }
 
+bool OpenQuattEnergyHistory::commit_contract_catalog_(const costs::ContractTariffCatalog& next) {
+  auto& state = *this->state_();
+  auto& readback = state.contract_readback;
+  if (!save_contract_catalog_(next, readback)) {
+    const auto read = read_contract_catalog_(readback);
+    const auto& current = state.contract_catalog;
+    // A failed reset must never unblock pricing by mistaking the default RAM
+    // catalogue for a previously confirmed configuration.
+    if (!this->contract_storage_unconfirmed_.load()) {
+      const bool old_verified = (read == ESP_ERR_NVS_NOT_FOUND && !current.revision()) ||
+                                (read == ESP_OK && std::memcmp(&readback, &current, sizeof(current)) == 0);
+      this->contract_storage_unconfirmed_.store(!old_verified);
+    }
+    return false;
+  }
+  this->publish_contract_catalog_(next);
+  return true;
+}
+
 void OpenQuattEnergyHistory::load_contracts_() {
   if (!this->contract_timezone_) return;
-  costs::ContractTariffCatalog catalog;
+  auto& catalog = this->state_()->contract_readback;
   const auto read = read_contract_catalog_(catalog);
   if (read == ESP_ERR_NVS_NOT_FOUND) return;
   if (read != ESP_OK || !catalog.valid(this->contract_timezone_)) {
     this->contract_storage_unconfirmed_.store(true);
+    this->last_contract_retry_ms_ = millis();
     ESP_LOGW(TAG, "Tariff contract catalogue is unavailable");
     return;
   }
   this->publish_contract_catalog_(catalog);
   this->configure_contract_sources_();
+}
+
+bool OpenQuattEnergyHistory::finish_unpriced_contract_interval_() {
+  struct timeval wall{};
+  if (gettimeofday(&wall, nullptr) != 0) return false;
+  this->capture_day_totals();
+  return this->contract_calendar_epoch_.load() && this->state_()->contract_clock.last_sample_ms() >= wall_ms_(wall);
+}
+
+void OpenQuattEnergyHistory::retry_contract_load_(uint32_t now_ms) {
+  if (!this->contract_storage_unconfirmed_.load() || this->follow_pending_.load() ||
+      now_ms - this->last_contract_retry_ms_ < CONTRACT_WRITE_RETRY_MS)
+    return;
+  this->last_contract_retry_ms_ = now_ms;
+  auto& state = *this->state_();
+  auto& readback = state.contract_readback;
+  const auto read = read_contract_catalog_(readback);
+  if (read == ESP_ERR_NVS_NOT_FOUND && !state.contract_catalog.revision()) {
+    static constexpr costs::ContractTariffCatalog empty{};
+    readback = empty;
+  } else if (read != ESP_OK || !readback.valid(this->contract_timezone_) ||
+             (state.contract_catalog.revision() &&
+              std::memcmp(&readback, &state.contract_catalog, sizeof(readback)) != 0)) {
+    // When a runtime write is uncertain, a different valid catalogue can be
+    // adopted at boot, once the running meter no longer relies on the old one.
+    return;
+  }
+  if (!this->finish_unpriced_contract_interval_()) return;
+  this->publish_contract_catalog_(readback);
+  this->configure_contract_sources_();
+}
+
+OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::reset_unavailable_contracts_() {
+  if (!this->runtime_storage_ready() || !this->contract_timezone_ || this->follow_pending_.load())
+    return ContractEdit::STORAGE_UNAVAILABLE;
+  if (!this->contract_storage_unconfirmed_.load()) return ContractEdit::STALE;
+  auto& state = *this->state_();
+  auto& readback = state.contract_readback;
+  const auto read = read_contract_catalog_(readback);
+  if (read == ESP_OK && readback.valid(this->contract_timezone_)) return ContractEdit::STALE;
+  if (read != ESP_OK && read != ESP_ERR_NVS_NOT_FOUND && read != ESP_ERR_NVS_TYPE_MISMATCH &&
+      read != ESP_ERR_NVS_INVALID_LENGTH)
+    return ContractEdit::STORAGE_UNAVAILABLE;  // A transient read failure must not discard a valid catalogue.
+  const std::string_view zone(this->contract_timezone_);
+  auto& empty = state.edited_contract_catalog;
+  static constexpr costs::ContractTariffCatalog blank{};
+  empty = blank;
+  const auto revision = state.contract_catalog.revision();
+  if (revision == UINT32_MAX || zone.empty() || zone.size() >= sizeof(empty.records[0].zone))
+    return ContractEdit::INVALID;
+  for (auto& record : empty.records) {
+    record.revision = revision + 1U;
+    std::memcpy(record.zone, zone.data(), zone.size());
+  }
+  if (!this->finish_unpriced_contract_interval_()) return ContractEdit::CLOCK_UNAVAILABLE;
+  if (!this->commit_contract_catalog_(empty)) return ContractEdit::STORAGE_UNAVAILABLE;
+  for (size_t i = 0; i < state.contracts.size(); ++i)
+    state.dynamic_tariffs.configure_carrier(i, this->regular_dynamic_[i], this->regular_fees_[i]);
+  return ContractEdit::SAVED;
 }
 
 OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::apply_contract_edit_(const ContractRequest& request) {
@@ -3122,7 +3206,8 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts
       !state.contract_clock.qualified({wall_ms_(wall), this->contract_ticks_(millis())}))
     return ContractEdit::CLOCK_UNAVAILABLE;
 
-  costs::ContractTariffCatalog staged = catalog;
+  auto& staged = state.edited_contract_catalog;
+  staged = catalog;
   bool changed = false;
   for (size_t i = 0; i < state.contracts.size(); ++i) {
     if (carrier != ContractCarrier::BOTH && i != static_cast<size_t>(carrier)) continue;
@@ -3206,15 +3291,7 @@ OpenQuattEnergyHistory::ContractEdit OpenQuattEnergyHistory::set_fixed_contracts
     }
     if (!staged.valid(this->contract_timezone_)) return ContractEdit::INVALID;
   }
-  if (!save_contract_catalog_(staged)) {
-    costs::ContractTariffCatalog readback;
-    const auto read = read_contract_catalog_(readback);
-    const bool old_verified = (read == ESP_ERR_NVS_NOT_FOUND && !catalog.revision()) ||
-                              (read == ESP_OK && std::memcmp(&readback, &catalog, sizeof(catalog)) == 0);
-    this->contract_storage_unconfirmed_.store(!old_verified);
-    return ContractEdit::STORAGE_UNAVAILABLE;
-  }
-  this->publish_contract_catalog_(staged);
+  if (!this->commit_contract_catalog_(staged)) return ContractEdit::STORAGE_UNAVAILABLE;
   this->configure_contract_sources_();
   return ContractEdit::SAVED;
 }
@@ -3257,16 +3334,15 @@ void OpenQuattEnergyHistory::apply_planned_contracts_(uint32_t sample_ms, uint64
   const auto same = [](const costs::ContractTariffCatalog& a, const costs::ContractTariffCatalog& b) {
     return std::memcmp(&a, &b, sizeof(a)) == 0;
   };
+  auto& readback = state.contract_readback;
   if (unconfirmed) {
-    costs::ContractTariffCatalog readback;
     const auto read = read_contract_catalog_(readback);
     if (read != ESP_OK || (!same(readback, checkpoint) && !same(readback, catalog))) return;
     if (same(readback, catalog)) {
       this->contract_storage_unconfirmed_.store(false);
       return;
     }
-  } else if (!save_contract_catalog_(checkpoint)) {
-    costs::ContractTariffCatalog readback;
+  } else if (!save_contract_catalog_(checkpoint, readback)) {
     const auto read = read_contract_catalog_(readback);
     if (read != ESP_OK || !same(readback, checkpoint)) {
       const bool old_verified =

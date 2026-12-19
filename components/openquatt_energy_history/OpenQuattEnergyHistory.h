@@ -185,6 +185,10 @@ class OpenQuattEnergyHistory : public Component {
   uint32_t enqueue_contract_edit_(const ContractRequest& request);
   uint32_t enqueue_contract_operation_(std::function<ContractEdit()> operation);
   ContractEdit restore_contract_backup_(costs::ContractTariffCatalog& backup, uint32_t revision);
+  ContractEdit reset_unavailable_contracts_();
+  void retry_contract_load_(uint32_t now_ms);
+  bool finish_unpriced_contract_interval_();
+  bool commit_contract_catalog_(const costs::ContractTariffCatalog& next);
   ContractEdit restore_correction_backup_(const correction::RuleRecord& backup, uint32_t revision);
   void publish_contract_catalog_(const costs::ContractTariffCatalog& catalog);
   bool copy_contract_catalog_(costs::ContractTariffCatalog& catalog) const;
@@ -340,6 +344,9 @@ class OpenQuattEnergyHistory : public Component {
     std::array<ContractState, 2> contracts;
     costs::ContractTariffCatalog contract_catalog;
     costs::ContractTariffCatalog pending_contract_catalog;
+    // Loop-only scratch. Capture may process a planned switch while an edit is staged.
+    costs::ContractTariffCatalog edited_contract_catalog;
+    costs::ContractTariffCatalog contract_readback;
     uint32_t day_close_failed_ms{};
     costs::ContractTariffClock contract_clock;
     uint64_t last_contract_tick{};

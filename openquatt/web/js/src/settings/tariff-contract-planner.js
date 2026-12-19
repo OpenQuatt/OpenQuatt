@@ -3,7 +3,7 @@ import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
 import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
-import { tariffWorkspace, updateTariffWorkspace, CONTRACT_LIMIT, contractThrough, contractDateInput, contractDateKey, currentContract, dayBefore, expiredContract, parseContractPrice, saveContractChange } from "../core/tariff-contracts.js";
+import { tariffWorkspace, updateTariffWorkspace, CONTRACT_LIMIT, contractThrough, contractDateInput, contractDateKey, currentContract, dayBefore, expiredContract, parseContractPrice, resetTariffCatalog, saveContractChange } from "../core/tariff-contracts.js";
 import { getIntlLocale, t } from "../i18n/index.js";
 
 const modal = "tariff-contracts";
@@ -341,13 +341,16 @@ export function renderContractPlanner() {
     modalId: modal, titleId: "oq-contracts-title", kicker: t("costs.title"), title: t("contractPlan.rates"),
     modalClass: "oq-helper-modal--scrollable oq-contracts",
     closeAction: busy ? "" : "close-tariff-contracts", closeLabel: t("common.close"),
-    bodyMarkup: draft && !reloadRequired ? `<section class="oq-contract-editor" aria-labelledby="oq-contract-editor-title">
+    bodyMarkup: session.rebuild ? `<p>${escapeHtml(t("contractPlan.rebuildDetail"))}</p>${notice}`
+      : draft && !reloadRequired ? `<section class="oq-contract-editor" aria-labelledby="oq-contract-editor-title">
       ${form(draft, plan, busy)}
       ${notice}
       <div class="oq-contract-actions" id="oq-contract-buttons">${actions(draft, plan, busy)}</div>
       ${removable(draft) && !draft.cancel ? button("cancel-tariff-contract", t("contractPlan.remove"), busy, false, 'id="oq-contract-remove"') : ""}
     </section>` : notice,
-    actions: reloadRequired ? button("reload-tariff-contracts", t("common.retry")) : "",
+    actions: reloadRequired ? button("reload-tariff-contracts", t("common.retry"))
+      : session.rebuild ? button("close-tariff-contracts", t("common.cancel"), busy)
+        + button("confirm-rebuild-tariff-catalog", t("contractPlan.rebuild"), busy, true) : "",
   });
 }
 
@@ -481,7 +484,31 @@ export function periodCalendarAction(action, launcher, draft, today) {
   return focus;
 }
 
+async function rebuildCatalog(current) {
+  current.busy = true;
+  render();
+  const result = await resetTariffCatalog(current.plan);
+  current.busy = false;
+  updateTariffWorkspace(result.plan ?? null, result.plan ? "saved" : "");
+  if (session !== current || state.systemModal !== modal) return;
+  if (result.plan) handleContractPlannerAction("close-tariff-contracts");
+  else {
+    current.message = statuses[result.status] ? result.status : "unconfirmed";
+    current.reloadRequired = true;
+    renderAndFocus("notice");
+  }
+}
+
 export function handleContractPlannerAction(action, launcher, review) {
+  if (action === "rebuild-tariff-catalog") {
+    const plan = tariffWorkspace.plan;
+    if (!session?.busy && plan?.resetCatalog && plan.today) {
+      state.systemModal = modal;
+      session = { plan, rebuild: true };
+      render();
+    }
+    return true;
+  }
   if (action === "open-tariff-contracts") {
     const plan = tariffWorkspace.plan;
     if (session?.busy || !plan?.available || !plan.today) return true;
@@ -505,7 +532,10 @@ export function handleContractPlannerAction(action, launcher, review) {
   } else if (action === "reload-tariff-contracts") {
     updateTariffWorkspace(null);
     return handleContractPlannerAction("close-tariff-contracts", launcher);
-  } else if (reloadRequired || !plan?.today) {
+  } else if (!reloadRequired && session.rebuild && action === "confirm-rebuild-tariff-catalog") {
+    void rebuildCatalog(session);
+    return true;
+  } else if (reloadRequired || !plan?.today || session.rebuild) {
     return false;
   } else if (action === "add-tariff-contract" && !draft) {
     focus = "editor-title";

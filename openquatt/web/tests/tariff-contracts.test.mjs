@@ -82,6 +82,25 @@ function plannerFixture(t, initial, replyTo) {
   return writes;
 }
 
+test("An unavailable catalogue can be rebuilt only after explicit confirmation", async (t) => {
+  const unavailable = payload(0, []);
+  unavailable.reset_catalog = true;
+  unavailable.carriers.forEach(carrier => { carrier.available = false; });
+  const writes = plannerFixture(t, unavailable, () => payload(1, []));
+  act("rebuild-tariff-catalog");
+  assert.match(renderContractPlanner(), /reguliere tariefinstellingen/);
+  assert.match(renderContractPlanner(), /Geboekte kosten en bewaarde correcties blijven staan/);
+  assert.deepEqual(writes, []);
+  act("close-tariff-contracts");
+  act("confirm-rebuild-tariff-catalog");
+  assert.deepEqual(writes, []);
+  act("rebuild-tariff-catalog");
+  act("confirm-rebuild-tariff-catalog");
+  await flush();
+  assert.deepEqual(writes, [{ csrf_token: "test", reset_catalog: "1" }]);
+  assert.equal(renderContractPlanner(), "");
+});
+
 function requestFixture(replies) {
   const posts = [];
   return { posts, wait: async () => {}, run: async (_path, request) => {

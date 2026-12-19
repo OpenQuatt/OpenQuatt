@@ -120,7 +120,8 @@ export function normalizeContractPlan(payload, carrier) {
     managed: entry.managed, rate: validPrice(entry.rate_micros) ? entry.rate_micros : null,
     row: entry.rows.find(row => row.start === entry.using),
   }]));
-  return { live, carrier, available: plan.available, revision: plan.revision,
+  return { live, carrier, available: plan.available, resetCatalog: !plan.available && payload.reset_catalog === true,
+    revision: plan.revision,
     rows: plan.rows, timelines, today, using, csrfToken: payload.csrf_token };
 }
 
@@ -200,6 +201,23 @@ export async function loadContractPlan(carrier, run = request) {
   const plan = response.status === 200 ? normalizeContractPlan(response.data, carrier) : null;
   if (!plan) throw new Error("contract-plan-unavailable");
   return plan;
+}
+
+export async function resetTariffCatalog(plan, { run = request, wait = () => new Promise(resolve => setTimeout(resolve, 300)) } = {}) {
+  if (!plan?.resetCatalog || !plan.today) return { status: "unconfirmed" };
+  const result = await submitTariff(run, plan.csrfToken, { reset_catalog: "1" }, wait, {
+    attempts: 12, maxTicket: 0xffffff,
+  });
+  const status = result.data?.status ?? result.status;
+  if (status !== "saved") return { status };
+  try {
+    const next = await loadContractPlan("electricity", run);
+    if (next.available && next.csrfToken === plan.csrfToken && carrierIds.every(id =>
+      !next.live[id].managed && !next.timelines[id].length)) return { status, plan: next };
+  } catch {
+    // The catalogue is only usable after the empty state is confirmed.
+  }
+  return { status: "unconfirmed" };
 }
 
 // Use the original snapshot only to verify the reply. The controller applies

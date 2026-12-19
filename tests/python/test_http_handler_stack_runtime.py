@@ -301,10 +301,11 @@ class OpenQuattEnergyHistory {
   return backup.version==4&&revision==7?ContractEdit::SAVED:ContractEdit::INVALID;
  }
  ContractEdit restore_correction_backup_(const correction::RuleRecord&,uint32_t){return ContractEdit::INVALID;}
+ ContractEdit reset_unavailable_contracts_(){return contract_storage_unconfirmed_?ContractEdit::SAVED:ContractEdit::STALE;}
  uint32_t enqueue_history_correction_(const CorrectionRequest&){return ++correction_commands;}
  mutable std::mutex contract_catalog_mutex_;
  std::atomic<uint32_t> contract_calendar_epoch_{0};
- std::atomic<bool> contract_storage_unconfirmed_{false};
+ std::atomic<bool> contract_storage_unconfirmed_{false},follow_pending_{false};
  void publish_contract_catalog_(const costs::ContractTariffCatalog&);
  bool copy_contract_catalog_(costs::ContractTariffCatalog&) const;
  void write_contract_plan_(httpd_req_t*);
@@ -452,6 +453,16 @@ int main(){
  h.handleRequest(&uncertain_contracts);
  assert(uncertain_contracts.raw.ended&&uncertain_contracts.raw.body.find(R"("available":false)")!=std::string::npos);
  assert(uncertain_contracts.raw.body.find("240000")==std::string::npos);
+ assert(uncertain_contracts.raw.body.find(R"("reset_catalog":true)")!=std::string::npos);
+ p.pending_restore={};
+ AsyncWebServerRequest rebuild("/energy/contracts",HTTP_POST);
+ rebuild.args={{"csrf_token","invalid"},{"reset_catalog","1"}};
+ h.handleRequest(&rebuild);assert(rebuild.raw.status=="403 Forbidden"&&!p.pending_restore);
+ rebuild.args["csrf_token"]="valid";rebuild.args["restore_catalog"]=payload;
+ h.handleRequest(&rebuild);assert(rebuild.status==400&&!p.pending_restore);
+ rebuild.args.erase("restore_catalog");
+ h.handleRequest(&rebuild);assert(rebuild.raw.status=="202 Accepted"&&p.pending_restore);
+ assert(p.pending_restore()==OpenQuattEnergyHistory::ContractEdit::SAVED);
  AsyncWebServerRequest memory_unavailable("/energy/contracts");
  fail_alloc=true;h.handleRequest(&memory_unavailable);fail_alloc=false;
  assert(memory_unavailable.raw.status=="503 Service Unavailable"&&memory_unavailable.raw.chunks==0);

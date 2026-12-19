@@ -128,7 +128,9 @@ function controllerTariffs(plan) {
   const message = !plan?.available ? "contractPlan.storage_unavailable"
     : !plan.today ? "contractPlan.clock_unavailable" : "";
   if (!plan?.available)
-    return `<p role="status">${escapeHtml(t(message))}</p>`;
+    return `<p role="status">${escapeHtml(t(message))}</p>${plan?.resetCatalog
+      ? `<button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-action="rebuild-tariff-catalog"${plan.today ? "" : " disabled"}>${escapeHtml(t("contractPlan.rebuild"))}</button>`
+      : ""}`;
   const prices = renderTariffPrices();
   const source = carrier => {
     const { managed, rate } = plan.live[carrier];

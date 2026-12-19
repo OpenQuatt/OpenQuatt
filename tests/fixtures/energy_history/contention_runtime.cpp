@@ -112,7 +112,6 @@ void xSemaphoreGive(SemaphoreHandle_t mutex) {
 
 using esp_err_t = int;
 constexpr esp_err_t ESP_OK = 0;
-constexpr esp_err_t ESP_FAIL = -1;
 using nvs_handle_t = int;
 constexpr int NVS_READWRITE = 1;
 constexpr int NVS_READONLY = 0;
@@ -198,6 +197,8 @@ int nvs_set_blob(nvs_handle_t, const char* key, const void* src, size_t size) {
   cost_checkpoint_blob.assign(bytes, bytes + size);
   return ESP_OK;
 }
+constexpr int ESP_ERR_NVS_INVALID_LENGTH = 0x110c;
+constexpr int ESP_ERR_NVS_TYPE_MISMATCH = 0x1103;
 int nvs_get_blob(nvs_handle_t, const char* key, void* dst, size_t* size) {
   if (const auto i = contract_key(key); i < contract_blobs.size()) {
     if (i == 1)
@@ -205,7 +206,7 @@ int nvs_get_blob(nvs_handle_t, const char* key, void* dst, size_t* size) {
              correction_io_addresses.end());
     if (i == 0 && fail_contract_read) return 1;
     if (contract_blobs[i].empty()) return ESP_ERR_NVS_NOT_FOUND;
-    if (*size < contract_blobs[i].size()) return 1;
+    if (*size < contract_blobs[i].size()) return ESP_ERR_NVS_INVALID_LENGTH;
     *size = contract_blobs[i].size();
     if (i == 1 && skip_correction_read_copy) return ESP_OK;
     std::memcpy(dst, contract_blobs[i].data(), *size);
@@ -438,6 +439,8 @@ class esphome::openquatt_energy_history::OpenQuattEnergyHistory {
     costs::ContractTariffClock contract_clock;
     costs::ContractTariffCatalog contract_catalog;
     costs::ContractTariffCatalog pending_contract_catalog;
+    costs::ContractTariffCatalog edited_contract_catalog;
+    costs::ContractTariffCatalog contract_readback;
     uint64_t last_contract_tick{};
     Forecast dynamic_tariffs;
     CostCheckpoint cost_checkpoint{};
@@ -2428,6 +2431,42 @@ int main() {
     const auto unknown = broken.contract_rate_(0, monotonic_ms, uint64_t(boundary + 10) * 1000,
                                                {uint64_t(boundary + 9) * 1000}, nullptr, from_store);
     assert(unknown && unknown->count == 0);
+
+    // Failed reads never replace a valid plan. The main loop can recover it.
+    contract_blobs[0] = persisted;
+    OpenQuattEnergyHistory transient;
+    transient.contract_timezone_ = "UTC";
+    transient.wall_override_ms = uint64_t(boundary + 10) * 1000;
+    transient.synchronize_contract_clock();
+    fail_contract_read = true;
+    transient.load_contracts_();
+    assert(transient.reset_unavailable_contracts_() == Edit::STORAGE_UNAVAILABLE);
+    fail_contract_read = false;
+    assert(transient.reset_unavailable_contracts_() == Edit::STALE);
+    assert(transient.contract_storage_unconfirmed_ && contract_blobs[0] == persisted);
+    monotonic_ms += CONTRACT_WRITE_RETRY_MS;
+    transient.wall_override_ms += CONTRACT_WRITE_RETRY_MS;
+    transient.retry_contract_load_(monotonic_ms);
+    assert(!transient.contract_storage_unconfirmed_ && transient.state.contract_catalog.use[0].since == boundary);
+    assert(contract_blobs[0] == persisted && contract_commits == 2);
+
+    // An explicitly confirmed reset removes only an unreadable catalogue.
+    contract_blobs[0] = trial;
+    unsupported.wall_override_ms = transient.wall_override_ms;
+    unsupported.synchronize_contract_clock();
+    const auto corrections_before = contract_blobs[1];
+    fail_contract_commit = true;
+    assert(unsupported.reset_unavailable_contracts_() == Edit::STORAGE_UNAVAILABLE);
+    assert(unsupported.contract_storage_unconfirmed_ && contract_blobs[0] == trial);
+    fail_contract_commit = false;
+    assert(unsupported.reset_unavailable_contracts_() == Edit::SAVED);
+    assert(!unsupported.contract_storage_unconfirmed_ && unsupported.state.contract_catalog.valid("UTC"));
+    assert(unsupported.state.contract_catalog.records[0].count == 0 &&
+           !unsupported.state.contract_catalog.use[0].since);
+    assert(unsupported.state.contract_catalog.records[1].count == 0 &&
+           !unsupported.state.contract_catalog.use[1].since);
+    assert(unsupported.reset_unavailable_contracts_() == Edit::STALE);
+    assert(contract_blobs[1] == corrections_before && contract_commits == 3);
     contract_blobs[0].clear();
     cost_checkpoint_blob.clear();
     contract_commits = 0;

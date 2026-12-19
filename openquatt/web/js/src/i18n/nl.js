@@ -774,6 +774,8 @@ export default {
     inactive: "Tarieven staan uit",
   },
   contractPlan: {
+    rebuild: "Tariefperiodes opnieuw instellen",
+    rebuildDetail: "De opgeslagen tariefperiodes worden vervangen door een lege lijst. De controller gebruikt daarna de reguliere tariefinstellingen. Geboekte kosten en bewaarde correcties blijven staan.",
     rates: "Tarieven",
     newRate: "Tarief toevoegen",
     regular: "Bestaande instelling",

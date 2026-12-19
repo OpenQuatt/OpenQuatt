@@ -773,6 +773,8 @@ export default {
     inactive: "Rates are off",
   },
   contractPlan: {
+    rebuild: "Set up tariff periods again",
+    rebuildDetail: "The saved tariff periods will be replaced with an empty list. The controller will then use the regular tariff settings. Recorded costs and saved adjustments will be kept.",
     rates: "Rates",
     newRate: "Add rate",
     regular: "Existing setting",
