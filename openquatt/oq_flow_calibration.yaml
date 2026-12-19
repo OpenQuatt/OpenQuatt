@@ -96,4 +96,4 @@ interval:
     startup_delay: 5400ms
     then:
       - lambda: |-
-          oq_flow_calibration::runtime().tick(${oq_flow_mismatch_threshold_lph});
+          oq_flow_calibration::runtime().tick();

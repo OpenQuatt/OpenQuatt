@@ -2492,7 +2492,7 @@ export default {
       active: "Active · Pump command {ipwm} iPWM",
       noCurve: "First save a pump curve under {link}.",
       calibrationLink: "Service → Flow estimation",
-      outOfRange: "The flow setpoint is outside the pump curve. Normal pump control is active.",
+      outOfRange: "The flow setpoint is outside the pump curve. Choose a setpoint within range or select another flow path.",
       blockedCurve: "The flow settings changed. Normal pump control is active.",
     },
     selFlowPathInfo: "Auto keeps the existing behaviour: V1 uses the local controller flow meter, V1.5 uses the flow from the outdoor unit via Modbus. Choose Local or Outdoor unit to fix this explicitly.",

@@ -50,7 +50,7 @@ Werkt de flowmeter niet goed, ga dan naar **Instellingen → Bronnen / integrati
 
 De ijklijn stuurt de pomp aan. OpenQuatt vertaalt het bestaande flowsetpoint voor verwarmen of koelen naar iPWM. Het doel moet binnen het geijkte bereik vallen. Bij Duo krijgen beide pompen dezelfde opdracht. De minimumflowcontrole van de warmtepomp gebruikt in deze stand de geschatte flow zodra de pompaansturing en pompstatus bevestigd zijn. Bij Duo moeten beide pompen bevestigd zijn. Een draaiende pomp bevestigt geen werkelijke doorstroming. Er is een ijklijn nodig die met de huidige flowinstellingen is gemaakt via [Flowschatting](instellingen.md#flowschatting).
 
-OpenQuatt schakelt het noodbedrijf alleen in op jouw verzoek. Na een herstart staat het uit. Buiten het geijkte bereik gebruikt OpenQuatt de gewone pompregeling. Kies een ander flowpad om de ijklijn uit te schakelen.
+OpenQuatt schakelt het noodbedrijf alleen in op jouw verzoek. Na een herstart staat het uit. Buiten het geijkte bereik gebruikt OpenQuatt de gewone pompregeling en is de noodflow voor de minimumflowcontrole ongeldig. Kies dan een setpoint binnen het bereik of kies een ander flowpad. Bij ketelbedrijf gebruikt OpenQuatt de gemeten flow.
 
 ## CiC als gegevensbron
 

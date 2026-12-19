@@ -139,8 +139,10 @@ bevat één entry voor formaatmetadata en twee chunks voor PHY-kalibratie.
 
 | Configuratie | Oorspronkelijk begrote waarden | Migratie | Custom | Systeem | Totaal | Nominaal vrij |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Q Duo | 574 | 202 | 85 | 90 | 951 | 939 |
-| Q Single | 562 | 199 | 76 | 90 | 927 | 963 |
+| Q Duo | 574 | 202 | 89 | 90 | 955 | 935 |
+| Q Single | 562 | 199 | 80 | 90 | 931 | 959 |
+
+De flow-ijklijn is één blob van 44 bytes en is begroot op vier entries.
 
 Dit zijn ramingen voor de YAML-configuraties. Extra records van leveranciers,
 eerdere firmwareversies en fragmentatie kunnen meer ruimte kosten. Meet het

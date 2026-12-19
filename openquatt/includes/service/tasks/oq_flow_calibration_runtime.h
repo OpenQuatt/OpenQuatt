@@ -6,6 +6,7 @@
 #include "nvs.h"
 #include "oq_flow_calibration_curve.h"
 #include "../../diagnostics/oq_pump_ipwm_feedback.h"
+#include "../../control/oq_boiler_only_runtime.h"
 #include "../../control/oq_sensor_source_runtime.h"
 #include "../oq_service_runtime.h"
 
@@ -50,7 +51,7 @@ class Runtime {
     }
   }
 
-  void tick(float mismatch_threshold) {
+  void tick() {
     if (!running()) return;
     const auto now = oq_sources::monotonic_ms();
     if (id(oq_commissioning_abort_requested) || id(oq_control_mode_code) != 100) {
@@ -78,9 +79,9 @@ class Runtime {
         return;
       }
       route_ = sample.route;
-      lph = route_ == static_cast<uint8_t>(oq_input_source::FlowRoute::CIC)
-                ? sample.flow.value
-                : sources.verified_flow_lph(now, 15000, mismatch_threshold);
+      // The circulation receipt uses the lower of two fresh readings for
+      // the shared Duo circuit. The normal display can prefer the higher one.
+      lph = sample.flow.value;
     }
 
     switch (sweep_.sample(now, confirmed, sample.flow.received_ms, lph)) {
@@ -163,9 +164,17 @@ class Runtime {
     return pwm;
   }
 
+  bool cooling_target() const {
+    const int mode = id(oq_control_mode_code);
+    return mode == 5 || (mode == 1 && id(oq_enabled).state && id(cooling_enable_selected).state &&
+                         id(cooling_request_active).state && id(cooling_permitted_core).state);
+  }
+
   bool uses_emergency_minimum_flow() const {
     const int mode = id(oq_control_mode_code);
-    return use_curve_ && mode >= 0 && mode <= 5 && id(oq_cm_override).current_option() == "Auto";
+    return use_curve_ && mode >= 0 && mode <= 5 && mode != 4 && id(oq_cm_override).current_option() == "Auto" &&
+           (!oq_boiler_only_runtime::requested() || cooling_target()) && !id(oq_boiler_output_request) &&
+           !id(boiler_active).state;
   }
 
   float minimum_interlock_flow() {
@@ -244,6 +253,9 @@ class Runtime {
     add(id(flow_source).active_index().value_or(255));
 #if OQ_TOPOLOGY_DUO
     add(id(oq_duo_outdoor_flow_mode).active_index().value_or(255));
+    if (id(oq_duo_outdoor_flow_mode).current_option() != "Flowmeter HP1" &&
+        id(oq_duo_outdoor_flow_mode).current_option() != "Flowmeter HP2")
+      add(1U);  // Recalibrate prototype curves made before conservative aggregation.
 #endif
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
     add(id(hp_generation).active_index().value_or(255));
@@ -267,7 +279,8 @@ class Runtime {
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
     if (id(otb_dhw_active).has_state() && id(otb_dhw_active).state) return false;
 #endif
-    if (id(oq_cm_override).current_option() != "Auto" || id(oq_water_temp_hard_trip_active) || id(oq_cm_frost_prev) ||
+    if (id(oq_cm_override).current_option() != "Auto" || id(oq_water_temp_hard_trip_active) ||
+        id(oq_system_water_temp_hard_trip_active) || id(oq_runtime_polling_paused).state || id(oq_cm_frost_prev) ||
         id(oq_boiler_output_request) || id(boiler_active).state ||
         !idle_(oq_sources::hp1, id(hp1_is_online), id(hp1_last_applied_level), now))
       return false;
