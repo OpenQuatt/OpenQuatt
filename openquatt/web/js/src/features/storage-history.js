@@ -22,6 +22,7 @@ import { normalizeTrendWindowHours, setTrendWindowHours } from "../core/trend-wi
 import { getBasePath } from "../core/url-path.js";
 import { getFirmwareDeviceLabel, getInstallationLabel, getInstallationTopology } from "./device-context.js";
 import { getFirmwareCurrentVersion } from "./firmware-update.js";
+import { exportFlowCalibrationBackup, restoreFlowCalibrationBackup } from "./flow-calibration-backup.js";
 import { collectInstallationBackup, readInstallationBackup } from "./installation-backup.js";
 import { nativeArchiveCount, readArchiveRestoreEpoch, readNativeBackupToken, restoreNativeArchive, restoreNativeLearning } from "./native-history-backup.js";
 import { getOduSettingsBackupProfiles, restoreOduSettingsBackupProfiles } from "./odu-settings.js";
@@ -1118,7 +1119,7 @@ import { formatNumber, t } from "../i18n/index.js";
     return text || undefined;
   }
 
-  export function buildSettingsBackupSnapshot(mqtt = null, oduBottomPlate = {}) {
+  export function buildSettingsBackupSnapshot(mqtt = null, oduBottomPlate = {}, flowCalibration = null) {
     const settings = {};
     SETTINGS_BACKUP_SECTIONS.forEach((section) => {
       const values = {};
@@ -1138,6 +1139,7 @@ import { formatNumber, t } from "../i18n/index.js";
       settings,
       mqtt,
       odu_bottom_plate: oduBottomPlate,
+      ...(flowCalibration ? { flow_calibration: flowCalibration } : {}),
     };
   }
 
@@ -1360,6 +1362,7 @@ import { formatNumber, t } from "../i18n/index.js";
     const settings = migrateLegacySettingsBackupSettings(parsed.settings && typeof parsed.settings === "object" ? parsed.settings : {});
     const mqtt = schemaVersion >= 2 ? normalizeSettingsBackupMqttConfig(parsed.mqtt) : null;
     const oduBottomPlate = schemaVersion >= 3 ? normalizeSettingsBackupOduProfiles(parsed.odu_bottom_plate) : {};
+    const hasFlowCalibration = schemaVersion >= 3 && Object.hasOwn(parsed, "flow_calibration");
     const snapshot = {
       schema_version: schemaVersion,
       exported_at: String(parsed.exported_at || ""),
@@ -1367,8 +1370,9 @@ import { formatNumber, t } from "../i18n/index.js";
       settings,
       mqtt,
       odu_bottom_plate: oduBottomPlate,
+      ...(hasFlowCalibration ? { flow_calibration: parsed.flow_calibration } : {}),
       file_name: fileName || "",
-      settingsIncluded: !installation || Boolean(mqtt) || Object.keys(oduBottomPlate).length > 0
+      settingsIncluded: !installation || Boolean(mqtt) || Object.keys(oduBottomPlate).length > 0 || hasFlowCalibration
         || Object.values(settings).some((section) => section && typeof section === "object" && Object.keys(section).length > 0),
     };
     if (installation) {
@@ -1432,12 +1436,13 @@ import { formatNumber, t } from "../i18n/index.js";
         const { signal } = request;
         await refreshEntities(SETTINGS_BACKUP_KEYS, "all", { requireComplete: section === "all", signal });
         if (signal.aborted) throw signal.reason;
-        const [mqttStatus, oduBottomPlate] = await Promise.all([
+        const [mqttStatus, oduBottomPlate, flowCalibration] = await Promise.all([
           fetchSettingsBackupMqttStatus(signal),
           getOduSettingsBackupProfiles(signal),
+          exportFlowCalibrationBackup(signal),
         ]);
         if (signal.aborted) throw signal.reason;
-        snapshot = buildSettingsBackupSnapshot(buildSettingsBackupMqttConfig(mqttStatus), oduBottomPlate);
+        snapshot = buildSettingsBackupSnapshot(buildSettingsBackupMqttConfig(mqttStatus), oduBottomPlate, flowCalibration);
       } else {
         snapshot = { schema_version: SETTINGS_BACKUP_SCHEMA_VERSION, exported_at: new Date().toISOString(),
           source: getSettingsBackupSourceMeta(), settings: {} };
@@ -1520,6 +1525,7 @@ import { formatNumber, t } from "../i18n/index.js";
   export function createSettingsBackupRestoreItem(key, section, reason, detail = "", severity = "warning") {
     const mqttLabels = {
       "mqtt.config": t("storageHistory.mqttConfig"),
+      flow_calibration: t("storageHistory.flowCurve"),
       "odu_bottom_plate.hp1": t("storageHistory.oduBottomPlateHp1"),
       "odu_bottom_plate.hp2": t("storageHistory.oduBottomPlateHp2"),
     };
@@ -2147,6 +2153,21 @@ import { formatNumber, t } from "../i18n/index.js";
           String(error?.message || error),
           "error",
         ));
+      }
+
+      if (Object.hasOwn(draft, "flow_calibration")) {
+        try {
+          await restoreFlowCalibrationBackup(draft.flow_calibration);
+          applied.push("flow_calibration");
+        } catch (error) {
+          skipped.push(createSettingsBackupRestoreItem(
+            "flow_calibration",
+            t("backupSections.sensorSources"),
+            t("storageHistory.restoreFailed"),
+            String(error?.message || error),
+            "error",
+          ));
+        }
       }
 
       const operationValues = draft.settings?.operation || {};

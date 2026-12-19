@@ -4,6 +4,7 @@
 #include <string>
 
 #include "nvs.h"
+#include "oq_flow_calibration_backup_http.h"
 #include "oq_flow_calibration_curve.h"
 #include "../../boiler/oq_otb_telemetry.h"
 #include "../../diagnostics/oq_pump_ipwm_feedback.h"
@@ -218,6 +219,39 @@ class Runtime {
     return result;
   }
 
+  BackupHttpState::Response backup_state() {
+    const auto& curve = stored_();
+    BackupHttpState::Response response{};
+    std::array<char, BACKUP_CURVE_LENGTH + 1> encoded{'-'};
+    if (curve.valid() && curve.context == context_()) encoded = encode_curve_backup(curve);
+    std::snprintf(response.data(), response.size(), "%s%s;%s", backup_token_.data(), backup_status_, encoded.data());
+    return response;
+  }
+
+  void restore_backup(std::string_view request) {
+    if (request.size() <= BACKUP_REQUEST_ID_LENGTH || request[BACKUP_REQUEST_ID_LENGTH] != ':') return;
+    const auto token = request.substr(0, BACKUP_REQUEST_ID_LENGTH);
+    uint32_t word;
+    if (!read_backup_hex(token.substr(0, BACKUP_HEX_WIDTH), word) ||
+        !read_backup_hex(token.substr(BACKUP_HEX_WIDTH), word))
+      return;
+    std::memcpy(backup_token_.data(), token.data(), token.size());
+
+    Curve candidate{};
+    if (!decode_curve_backup(request.substr(BACKUP_REQUEST_ID_LENGTH + 1), candidate)) {
+      backup_status_ = ":invalid";
+    } else if (running() || use_curve_) {
+      backup_status_ = ":busy";
+    } else if (candidate.context != context_()) {
+      backup_status_ = ":incompatible";
+    } else {
+      const auto& saved = stored_();
+      const bool unchanged = saved.context == candidate.context &&
+                             std::memcmp(saved.lph.data(), candidate.lph.data(), sizeof(candidate.lph)) == 0;
+      backup_status_ = (unchanged || save_(candidate)) ? ":saved" : ":storage";
+    }
+  }
+
   float estimate(int expected_pwm = 0) {
     const auto& curve = stored_();
     if (!curve.valid() || curve.context != context_() || id(boiler_active).state) return NAN;
@@ -242,6 +276,8 @@ class Runtime {
   uint8_t route_ = 0;
   bool loaded_ = false;
   Curve saved_{};
+  std::array<char, BACKUP_REQUEST_ID_LENGTH + 1> backup_token_{};
+  const char* backup_status_ = "";
   bool use_curve_ = false;
   int emergency_command_ = 0;
   uint64_t emergency_command_since_ = 0;
@@ -400,6 +436,16 @@ class Runtime {
 inline Runtime& runtime() {
   static Runtime instance;
   return instance;
+}
+
+inline void update_backup_snapshot() { flow_backup_http.publish(runtime().backup_state()); }
+
+inline void init_backup_http() {
+  flow_backup_http.restore = [](std::string_view request) {
+    runtime().restore_backup(request);
+    update_backup_snapshot();
+  };
+  update_backup_snapshot();
 }
 
 }  // namespace oq_flow_calibration

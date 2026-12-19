@@ -1,7 +1,8 @@
-#include "../../openquatt/includes/service/tasks/oq_flow_calibration_curve.h"
+#include "../../openquatt/includes/service/tasks/oq_flow_calibration_backup.h"
 
 #include <cassert>
 #include <cmath>
+#include <string>
 
 using namespace oq_flow_calibration;
 
@@ -179,6 +180,21 @@ void rejects_falling_and_flat_curves() {
   assert(plateau(sweep, sweep.step_since(), 300) == Progress::IMPLAUSIBLE);
 }
 
+void backup_round_trips_exact_flows_and_rejects_bad_input() {
+  const Curve original{1, 0x1234abcd, {0, 100.125f, 200.18f, 200.18f, 400, 500.1f, 600, 800, 1000}};
+  const std::string encoded(encode_curve_backup(original).data());
+  assert(encoded.substr(0, 10) == "1-1234abcd");
+  Curve restored{};
+  assert(decode_curve_backup(encoded, restored));
+  assert(restored.context == original.context && restored.lph == original.lph);
+  assert(!decode_curve_backup(encoded.substr(1), restored));
+  assert(!decode_curve_backup("2" + encoded.substr(1), restored));
+  assert(!decode_curve_backup(encoded + "0", restored));
+  assert(!decode_curve_backup(encoded.substr(0, 10) + "7fc00000" + encoded.substr(18), restored));
+  assert(!decode_curve_backup(encoded.substr(0, 10) + "447a0000" + encoded.substr(18), restored));
+  assert(!decode_curve_backup("1-00000000" + encoded.substr(10), restored));
+}
+
 }  // namespace
 
 int main() {
@@ -193,4 +209,5 @@ int main() {
   zero_window_restarts_after_invalid_flow_or_lost_pump_confirmation();
   estimates_remaining_time_from_completed_steps();
   rejects_falling_and_flat_curves();
+  backup_round_trips_exact_flows_and_rejects_bad_input();
 }

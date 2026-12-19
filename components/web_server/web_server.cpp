@@ -12,6 +12,7 @@
 #include "esphome/core/log.h"
 #include "esphome/core/util.h"
 #include "esphome/components/openquatt_weather/WeatherTextSnapshot.h"
+#include "includes/service/tasks/oq_flow_calibration_backup_http.h"
 
 #if !defined(USE_ESP32) && defined(USE_ARDUINO)
 #include "StreamString.h"
@@ -2320,6 +2321,7 @@ bool WebServer::canHandle(AsyncWebServerRequest* request) const {
   // Static URL checks - use ESPHOME_F to keep strings in flash on ESP8266
   if (url == ESPHOME_F("/")) return true;
   if (url == ESPHOME_F("/events")) return request->method() == HTTP_GET;
+  if (url == oq_flow_calibration::BACKUP_HTTP_PATH) return method == HTTP_GET || method == HTTP_POST;
 #ifdef USE_WEBSERVER_CSS_INCLUDE
   if (url == ESPHOME_F("/0.css")) return true;
 #endif
@@ -2447,6 +2449,11 @@ void WebServer::handleRequest(AsyncWebServerRequest* request) {
   // Reject cross-origin browser requests unless the origin is explicitly allowed.
   if (!this->is_request_origin_allowed_(request, get_request_header(request, "Origin"))) {
     request->send(403);
+    return;
+  }
+
+  if (url == oq_flow_calibration::BACKUP_HTTP_PATH) {
+    this->handle_flow_calibration_backup_(request);
     return;
   }
 
@@ -2596,6 +2603,30 @@ void WebServer::handleRequest(AsyncWebServerRequest* request) {
     ESP_LOGV(TAG, "Request for unknown URL: %s", url.c_str());
     request->send(404, ESPHOME_F("text/plain"), ESPHOME_F("Not Found"));
   }
+}
+
+__attribute__((noinline)) void WebServer::handle_flow_calibration_backup_(AsyncWebServerRequest* request) {
+  using namespace oq_flow_calibration;
+  if (request->method() == HTTP_GET) {
+    const auto snapshot = flow_backup_http.read();
+    json::JsonBuilder builder;
+    builder.root()[ESPHOME_F("value")] = snapshot.data();
+    send_json(request, builder);
+    return;
+  }
+  if (request->method() != HTTP_POST) {
+    request->send(405);
+    return;
+  }
+  const auto value = request->arg(ESPHOME_F("value"));
+  if (value.length() != BACKUP_REQUEST_LENGTH || std::memchr(value.c_str(), '\0', value.length())) {
+    request->send(400);
+    return;
+  }
+  std::array<char, BACKUP_REQUEST_LENGTH> payload;
+  std::memcpy(payload.data(), value.c_str(), payload.size());
+  DEFER_ACTION(payload, if (flow_backup_http.restore) { flow_backup_http.restore({payload.data(), payload.size()}); });
+  request->send(200);
 }
 
 bool WebServer::isRequestHandlerTrivial() const { return false; }
