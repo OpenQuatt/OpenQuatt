@@ -11,6 +11,7 @@
 #include <cinttypes>
 #ifdef USE_ESP32
 #include "esp_err.h"
+#include "esphome/core/wake.h"
 #endif
 #ifdef ESP8266
 #include "Arduino.h"
@@ -631,6 +632,7 @@ bool IRAM_ATTR OpenTherm::rmt_rx_done_callback_(rmt_channel_handle_t, const rmt_
     return false;
   }
 
+  bool wake_for_frame = false;
   portENTER_CRITICAL_ISR(&instance->rmt_mux_);
   if (instance->rmt_armed_ && instance->mode_ == OperationMode::LISTEN) {
     instance->rmt_symbol_count_ = event->num_symbols < RMT_CAPTURE_SYMBOLS ? event->num_symbols : RMT_CAPTURE_SYMBOLS;
@@ -643,9 +645,15 @@ bool IRAM_ATTR OpenTherm::rmt_rx_done_callback_(rmt_channel_handle_t, const rmt_
     // Claim the completed frame immediately while keeping the bounded
     // Manchester decode in the main loop.
     instance->mode_ = OperationMode::RMT_PENDING;
+    wake_for_frame = instance->rmt_symbol_count_ != 0;
   }
   portEXIT_CRITICAL_ISR(&instance->rmt_mux_);
-  return false;
+
+  BaseType_t task_woken = pdFALSE;
+  if (wake_for_frame) {
+    esphome::wake_loop_isrsafe(&task_woken);
+  }
+  return task_woken != pdFALSE;
 }
 
 bool IRAM_ATTR OpenTherm::rmt_tx_done_callback_(rmt_channel_handle_t, const rmt_tx_done_event_data_t*, void* user_ctx) {
