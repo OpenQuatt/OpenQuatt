@@ -15,8 +15,6 @@ inline bool room_temperature_fresh(bool ot_fresh) {
           std::isfinite(id(thermostat_room_temp_ha).state) && !id(oq_room_temp_selected_hold_active)) ||
          (source == "OT thermostat" && ot_fresh && id(ot_thermostat_room_temp).has_state() &&
           std::isfinite(id(ot_thermostat_room_temp).state)) ||
-         (source == "CIC" && id(feed_ok).has_state() && id(feed_ok).state && id(cic_data_stale).has_state() &&
-          !id(cic_data_stale).state && id(cic_room_temp).has_state() && std::isfinite(id(cic_room_temp).state)) ||
          (source == "API input" && id(api_input_room_temperature_valid).has_state() &&
           id(api_input_room_temperature_valid).state && id(api_input_room_temperature).has_state() &&
           std::isfinite(id(api_input_room_temperature).state)) ||
@@ -32,9 +30,6 @@ inline bool room_setpoint_fresh(bool ot_fresh) {
           !id(oq_room_setpoint_selected_hold_active)) ||
          (source == "OT thermostat" && ot_fresh && id(ot_thermostat_room_setpoint).has_state() &&
           oq_input_source::room_setpoint_usable(id(ot_thermostat_room_setpoint).state)) ||
-         (source == "CIC" && id(feed_ok).has_state() && id(feed_ok).state && id(cic_data_stale).has_state() &&
-          !id(cic_data_stale).state && id(cic_room_setpoint).has_state() &&
-          oq_input_source::room_setpoint_usable(id(cic_room_setpoint).state)) ||
          (source == "API input" && id(api_input_room_setpoint_valid).has_state() &&
           id(api_input_room_setpoint_valid).state && id(api_input_room_setpoint).has_state() &&
           oq_input_source::room_setpoint_usable(id(api_input_room_setpoint).state)) ||
@@ -47,7 +42,6 @@ inline uint8_t setpoint_source_code() {
   const auto source = id(room_setpoint_source).current_option();
   if (source == "HA input") return 1;
   if (source == "OT thermostat") return 2;
-  if (source == "CIC") return 3;
   if (source == "API input") return 4;
   if (source == "MQTT") return 5;
   return 0;

@@ -87,7 +87,6 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
   void set_loop_time_sensor(sensor::Sensor* sensor) { this->loop_time_sensor_ = sensor; }
   void set_internal_temperature_sensor(sensor::Sensor* sensor) { this->internal_temperature_sensor_ = sensor; }
   void set_wifi_signal_sensor(sensor::Sensor* sensor) { this->wifi_signal_sensor_ = sensor; }
-  void set_cic_polling_switch(switch_::Switch* feature_switch) { this->cic_polling_switch_ = feature_switch; }
   void set_ot_thermostat_switch(switch_::Switch* feature_switch) { this->ot_thermostat_switch_ = feature_switch; }
   void set_boiler_assist_switch(switch_::Switch* feature_switch) { this->boiler_assist_switch_ = feature_switch; }
   void set_boiler_connection_select(select::Select* connection_select) {
@@ -243,7 +242,6 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
   sensor::Sensor* loop_time_sensor_{nullptr};
   sensor::Sensor* internal_temperature_sensor_{nullptr};
   sensor::Sensor* wifi_signal_sensor_{nullptr};
-  switch_::Switch* cic_polling_switch_{nullptr};
   switch_::Switch* ot_thermostat_switch_{nullptr};
   switch_::Switch* boiler_assist_switch_{nullptr};
   select::Select* boiler_connection_select_{nullptr};

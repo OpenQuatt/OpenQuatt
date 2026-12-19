@@ -808,7 +808,6 @@
 
   function currentWaterSupplyCalibrationBridgeName() {
     const source = String(getEntity("select", "Water Supply Source")?.value || "");
-    if (source === "CIC") return "Water Supply CIC Calibration Offset";
     if (source === "HA input") return "Water Supply HA Input Calibration Offset";
     const local = String(getEntity("select", "Local Water Supply Temp Source")?.value || "PT1000");
     return local === "DS18B20"
@@ -2257,7 +2256,6 @@
     setEntity("switch", "Cooling Room Request Required", { value: true, state: true });
     setEntity("switch", "Aux Relay Wait For Supply Temp", { value: false, state: false });
     setEntity("switch", "Aux relay (R2)", { value: false, state: false });
-    setEntity("switch", "CIC - Enable polling", { value: false, state: false });
     setEntity("switch", "Status LEDs enabled", { value: true, state: true });
     setEntity("switch", "Usage statistics", { value: false, state: false });
     setEntity("binary_sensor", "Usage statistics choice configured", { value: false, state: false });
@@ -2265,7 +2263,6 @@
     setEntity("binary_sensor", "Performance model validation choice configured", { value: false, state: false });
     setEntity("binary_sensor", "Performance model validation prompt handled", { value: !performancePromptPreview, state: !performancePromptPreview });
     setEntity("text_sensor", "Usage statistics installation ID", { value: "7df1c1f8-fc47-4ac8-b0d7-94d8c42d772f", state: "7df1c1f8-fc47-4ac8-b0d7-94d8c42d772f" });
-    setEntity("text", "CIC - Feed URL", { value: "http://192.168.2.117:8080/beta/feed/data.json", state: "http://192.168.2.117:8080/beta/feed/data.json" });
     setEntity("switch", "OpenTherm Enabled", { value: false, state: false });
     setEntity("switch", "Trendopslag", { value: true, state: true });
     setEntity("switch", "Trendhistorie opslaan in flash", { value: true, state: true });
@@ -2336,7 +2333,6 @@
     setEntity("number", "Water Supply Temperature Calibration Offset", { value: 0, min_value: -2, max_value: 2, step: 0.01, uom: "\u00B0C" });
     setEntity("number", "Water Supply PT1000 Calibration Offset", { value: NaN, min_value: -2, max_value: 2, step: 0.01, uom: "\u00B0C" });
     setEntity("number", "Water Supply DS18B20 Calibration Offset", { value: NaN, min_value: -2, max_value: 2, step: 0.01, uom: "\u00B0C" });
-    setEntity("number", "Water Supply CIC Calibration Offset", { value: NaN, min_value: -2, max_value: 2, step: 0.01, uom: "\u00B0C" });
     setEntity("text", "Water Supply HA Input Calibration Identity", { value: "", state: "" });
     setEntity("number", "Water Supply HA Input Calibration Offset", { value: NaN, min_value: -2, max_value: 2, step: 0.01, uom: "\u00B0C" });
     setEntity("number", "HP calibration HP1 water in offset suggested", { value: 0, min_value: -2, max_value: 2, step: 0.01, uom: "\u00B0C" });
@@ -2391,7 +2387,7 @@
     setEntity("select", "Water Supply Source", {
       value: "Local",
       state: "Local",
-      option: ["Local", "CIC", "HA input"],
+      option: ["Local", "HA input"],
     });
     setEntity("select", "Local Water Supply Temp Source", {
       value: "PT1000",
@@ -2401,7 +2397,7 @@
     setEntity("select", "Flow Source", {
       value: "Outdoor unit",
       state: "Outdoor unit",
-      option: ["Outdoor unit", "CIC"],
+      option: ["Outdoor unit"],
     });
     setEntity("select", "Q Flow Source", {
       value: "Auto",
@@ -2444,22 +2440,22 @@
     setEntity("select", "Room Temperature Source", {
       value: "OT thermostat",
       state: "OT thermostat",
-      option: ["CIC", "OT thermostat", "HA input", "MQTT"],
+      option: ["OT thermostat", "HA input", "MQTT"],
     });
     setEntity("select", "Room Setpoint Source", {
       value: "OT thermostat",
       state: "OT thermostat",
-      option: ["CIC", "OT thermostat", "HA input", "MQTT"],
+      option: ["OT thermostat", "HA input", "MQTT"],
     });
     setEntity("select", "Cooling Enable Source", {
       value: "Disabled",
       state: "Disabled",
-      option: ["CIC", "HA input", "API input", "MQTT", "CIC or HA input", "Disabled", "OT thermostat", "Schedule"],
+      option: ["HA input", "API input", "MQTT", "Disabled", "OT thermostat", "Schedule"],
     });
     setEntity("select", "Heating Enable Source", {
       value: "Disabled",
       state: "Disabled",
-      option: ["Disabled", "OT thermostat", "CIC", "HA input", "MQTT"],
+      option: ["Disabled", "OT thermostat", "HA input", "MQTT"],
     });
     setEntity("select", "External Heat Demand Source", {
       value: "Disabled",
@@ -2632,13 +2628,6 @@
       ["OT - Control Setpoint", 30.0, "\u00B0C"],
       ["OT - Room Setpoint", 20.0, "\u00B0C"],
       ["OT - Room Temperature", 20.9, "\u00B0C"],
-      ["CIC - Water Supply Temp", 29.5, "\u00B0C"],
-      ["CIC - Boiler Water Pressure", 1.7, "bar"],
-      ["CIC - Control setpoint", 30.0, "\u00B0C"],
-      ["CIC - Room setpoint", 20.0, "\u00B0C"],
-      ["CIC - Room temperature", 20.9, "\u00B0C"],
-      ["CIC - Flowrate (filtered)", 785, "L/h"],
-      ["CIC - Last success age", 12, "s"],
       ["HA - Outside Temperature", 15.5, "\u00B0C"],
       ["HA - Water Supply Temperature", 28.9, "\u00B0C"],
       ["HA - Thermostat Setpoint", 20.0, "\u00B0C"],
@@ -2774,10 +2763,6 @@
       ["OT - Thermostat CH Enable", false],
       ["OT - Thermostat Status Valid", true],
       ["OT - Thermostat Cooling Enable", false],
-      ["CIC - CH enabled", false],
-      ["CIC - CH enable valid", true],
-      ["CIC - Cooling enabled", false],
-      ["CIC - JSON Feed OK", true],
       ["HA - Outside Temperature Valid", true],
       ["HA - Water Supply Temperature Valid", true],
       ["HA - Room Setpoint Valid", true],
@@ -2795,7 +2780,6 @@
       ["MQTT Heating Enable Valid", true],
       ["MQTT Cooling Enable", false],
       ["MQTT Cooling Enable Valid", true],
-      ["CIC - Data stale", false],
       ["OT - Link Problem", false],
       ["HP1 - Defrost", false],
       ["HP1 - 4-Way valve", false],
@@ -2945,10 +2929,6 @@
     setBinary("Flow mismatch (HP1 vs HP2)", false);
     setBinary("OT - Thermostat CH Enable", heatingEnabledScenario);
     setBinary("OT - Thermostat Cooling Enable", coolingScenario);
-    setBinary("CIC - CH enabled", heatingEnabledScenario);
-    setBinary("CIC - CH enable valid", true);
-    setBinary("CIC - Cooling enabled", coolingScenario);
-    setBinary("CIC - JSON Feed OK", true);
     setBinary("HA - Heating Enable", heatingEnabledScenario);
     setBinary("HA - Cooling Enable", coolingScenario);
     setBinary("API Input Cooling Enable Valid", true);
@@ -2956,49 +2936,35 @@
     setBinary("MQTT Heating Enable Valid", true);
     setBinary("MQTT Cooling Enable", coolingScenario);
     setBinary("MQTT Cooling Enable Valid", true);
-    setBinary("CIC - Data stale", !isSwitchEnabled("CIC - Enable polling"));
     setBinary("OT - Link Problem", false);
     setBinary("OT - Thermostat Status Valid", true);
     const heatingEnableSource = String(getEntity("select", "Heating Enable Source")?.value || "Disabled");
     const heatingEnableValid = heatingEnableSource === "Disabled"
       || (heatingEnableSource === "OT thermostat" && Boolean(getEntity("binary_sensor", "OT - Thermostat Status Valid")?.value))
-      || (heatingEnableSource === "CIC" && Boolean(getEntity("binary_sensor", "CIC - CH enable valid")?.value))
       || (heatingEnableSource === "HA input" && Boolean(getEntity("binary_sensor", "HA - Heating Enable Valid")?.value))
       || (heatingEnableSource === "MQTT" && Boolean(getEntity("binary_sensor", "MQTT Heating Enable Valid")?.value));
     const heatingEnableSelected = heatingEnableSource === "Disabled"
       || (heatingEnableValid && heatingEnableSource === "OT thermostat" && Boolean(getEntity("binary_sensor", "OT - Thermostat CH Enable")?.value))
-      || (heatingEnableValid && heatingEnableSource === "CIC" && Boolean(getEntity("binary_sensor", "CIC - CH enabled")?.value))
       || (heatingEnableValid && heatingEnableSource === "HA input" && Boolean(getEntity("binary_sensor", "HA - Heating Enable")?.value))
       || (heatingEnableValid && heatingEnableSource === "MQTT" && Boolean(getEntity("binary_sensor", "MQTT Heating Enable")?.value));
     const coolingEnableSource = String(getEntity("select", "Cooling Enable Source")?.value || "Disabled");
     const manualCoolingEnabled = isSwitchEnabled("Manual Cooling Enable");
     const coolingSchedule = evaluateMockCoolingSchedule();
-    const cicCoolingValid = Boolean(getEntity("binary_sensor", "CIC - JSON Feed OK")?.value)
-      && !Boolean(getEntity("binary_sensor", "CIC - Data stale")?.value);
     const haCoolingValid = Boolean(getEntity("binary_sensor", "HA - Cooling Enable Valid")?.value);
-    const cicCoolingEnabled = cicCoolingValid && Boolean(getEntity("binary_sensor", "CIC - Cooling enabled")?.value);
-    const haCoolingEnabled = haCoolingValid
-      && Boolean(getEntity("binary_sensor", "HA - Cooling Enable")?.value);
     const coolingEnableValid = coolingEnableSource === "Disabled"
       || (coolingEnableSource === "OT thermostat" && Boolean(getEntity("binary_sensor", "OT - Thermostat Status Valid")?.value))
-      || (coolingEnableSource === "CIC" && cicCoolingValid)
-      || (coolingEnableSource === "CIC or HA input" && (cicCoolingValid || haCoolingValid))
       || (coolingEnableSource === "HA input" && haCoolingValid)
       || (coolingEnableSource === "API input" && Boolean(getEntity("binary_sensor", "API Input Cooling Enable Valid")?.value))
       || (coolingEnableSource === "MQTT" && Boolean(getEntity("binary_sensor", "MQTT Cooling Enable Valid")?.value))
       || (coolingEnableSource === "Schedule" && coolingSchedule.valid);
     const sourceCoolingEnabled = coolingEnableValid && (
       (coolingEnableSource === "OT thermostat" && Boolean(getEntity("binary_sensor", "OT - Thermostat Cooling Enable")?.value))
-      || (coolingEnableSource === "CIC" && cicCoolingEnabled)
-      || (coolingEnableSource === "CIC or HA input" && (cicCoolingEnabled || haCoolingEnabled))
       || (coolingEnableSource === "HA input" && Boolean(getEntity("binary_sensor", "HA - Cooling Enable")?.value))
       || (coolingEnableSource === "API input" && Boolean(getEntity("switch", "api_input_cooling_enable")?.value))
       || (coolingEnableSource === "MQTT" && Boolean(getEntity("binary_sensor", "MQTT Cooling Enable")?.value))
       || (coolingEnableSource === "Schedule" && coolingSchedule.active)
     );
-    const sourceCoolingEffective = coolingEnableSource === "CIC or HA input"
-      ? (cicCoolingEnabled && haCoolingEnabled ? "CIC + HA input" : cicCoolingEnabled ? "CIC" : haCoolingEnabled ? "HA input" : "None")
-      : sourceCoolingEnabled ? coolingEnableSource : "None";
+    const sourceCoolingEffective = sourceCoolingEnabled ? coolingEnableSource : "None";
     const coolingEnableSelected = manualCoolingEnabled
       || sourceCoolingEnabled;
     const coolingEnableEffectiveSource = sourceCoolingEffective !== "None" && manualCoolingEnabled
@@ -3025,16 +2991,11 @@
     setNumber("OT - Control Setpoint", coolingScenario ? 18.0 : 30.0, "\u00B0C");
     setNumber("OT - Room Setpoint", coolingScenario ? 23.0 : 21.0, "\u00B0C");
     setNumber("OT - Room Temperature", Number(getEntity("sensor", "Room Temperature (Selected)")?.value || 20.6), "\u00B0C");
-    setNumber("CIC - Control setpoint", coolingScenario ? 18.0 : 30.0, "\u00B0C");
-    setNumber("CIC - Room setpoint", Number(getEntity("sensor", "Room Setpoint (Selected)")?.value || 21.0), "\u00B0C");
-    setNumber("CIC - Room temperature", Number(getEntity("sensor", "Room Temperature (Selected)")?.value || 20.6), "\u00B0C");
-    setNumber("CIC - Flowrate (filtered)", Number(getEntity("sensor", "Flow average (Selected)")?.value || 0), "L/h");
     {
       const selectedFlow = Number(getEntity("sensor", "Flow average (Selected)")?.value || 0);
       setNumber("Controller Flow", Math.max(0, selectedFlow - 10), "L/h");
       setNumber("Flow average (local)", selectedFlow, "L/h");
     }
-    setNumber("CIC - Last success age", isSwitchEnabled("CIC - Enable polling") ? 12 : 0, "s");
     setNumber("HP1 - Compressor starts 2h", 3);
     setNumber("HP1 - Compressor starts 6h", 11);
     setNumber("HP1 - Compressor starts 24h", 29);
@@ -3084,10 +3045,7 @@
       setBinary("Lowflow fault active", true);
       setBinary("Flow mismatch (HP1 vs HP2)", !single);
     } else if (state.diagnostics === "connections") {
-      setEntity("switch", "CIC - Enable polling", { value: true, state: true });
       setEntity("switch", "OpenTherm Enabled", { value: true, state: true });
-      setBinary("CIC - JSON Feed OK", false);
-      setBinary("CIC - Data stale", true);
       setBinary("OT - Link Problem", true);
     } else if (state.diagnostics === "hp-fault") {
       setText("text_sensor", "HP1 - Active Failures List", "Condenser pressure sensor failure");

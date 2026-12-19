@@ -341,10 +341,6 @@ function updateFrequencyRangeControl(input) {
 
     const field = event.target.dataset.oqField;
     if (!field) {
-      if (event.target.dataset.oqQuickstartCicUrl !== undefined) {
-        state.quickStartCicFeedUrlDraft = String(event.target.value || "");
-        return;
-      }
       if (event.target.dataset.oqQuickstartThermostatSource !== undefined) {
         state.quickStartThermostatSourceDraft = String(event.target.value || "");
         render();

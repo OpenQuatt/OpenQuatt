@@ -376,7 +376,7 @@ De gerichte stage `extension` gebruikt HP1 als V2 old en HP2 als V2 new.
 Gewone frequentie-uitsluitingen kiezen de geteste pomp; bij de Duo-controle blijft
 de tweede pomp beschikbaar maar uitgeschakeld. De simulator blijft dynamisch;
 de echte Modbus-frequentie en werkmodus bewijzen de start en stop. De bestaande
-CIC-fixture levert uitsluitend de geselecteerde aanvoertemperatuur.
+PT1000-fixture levert uitsluitend de lokale aanvoertemperatuur.
 
 ```bash
 node scripts/hil/run-run-extension.mjs \

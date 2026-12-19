@@ -88,7 +88,6 @@ FLOW_746_KEYS = [
     "flowSelectedRoute",
     "flowLocal",
     "controllerFlow",
-    "cicFlowrate",
     "hp1PumpIpwmCommand",
     "hp2PumpIpwmCommand",
     "hp1PumpIpwmFeedback",
@@ -203,8 +202,6 @@ class DebugRecorderV2ChainContractTest(unittest.TestCase):
     def test_issue_746_flow_context_uses_existing_entities(self) -> None:
         sensor_sources = (ROOT / "openquatt" / "oq_sensor_sources.yaml").read_text()
         flow_control = (ROOT / "openquatt" / "oq_flow_control.yaml").read_text()
-        cic = (ROOT / "openquatt" / "oq_cic.yaml").read_text()
-        cic_source = (ROOT / "components" / "openquatt_cic" / "OpenQuattCIC.cpp").read_text()
         q_profile = (ROOT / "openquatt" / "profiles" / "heatpump_controller_q" / "local_sensors.yaml").read_text()
         self.assertIn('name: "Flow Source"', sensor_sources)
         self.assertIn('name: "Flow Selected Route"', sensor_sources)
@@ -215,9 +212,6 @@ class DebugRecorderV2ChainContractTest(unittest.TestCase):
         self.assertIn('name: "Custom Flow Meter Pulses Per Liter"', q_profile)
         self.assertIn('name: "Controller Flow"', q_profile)
         self.assertIn('name: "Flow average (local)"', flow_control)
-        self.assertIn('name: "CIC - Flowrate (filtered)"', cic)
-        self.assertIn("if (payload.flow_rate.present)", cic_source)
-        self.assertIn("this->publish_float_if_changed_(this->flow_rate_, NAN);", cic_source)
         self.assertIn("id: ${hp_id}_pump_ipwm_command", HP_IO)
         self.assertIn('name: "${prefix}Pump iPWM command"', HP_IO)
         self.assertIn("id: ${hp_id}_pump_ipwm_feedback", HP_IO)
