@@ -348,6 +348,14 @@
     ["boilerPowerTestResultQuality", DOMAIN_TEXT_SENSOR, "Boiler power test result quality"],
     ["boilerPowerTestActive", DOMAIN_BINARY_SENSOR, "Boiler power test active"],
     ["boilerPowerTestStatus", DOMAIN_TEXT_SENSOR, "Boiler power test status"],
+    ["qFlowPath", DOMAIN_SELECT, "Q Flow Path"],
+    ["flowEmergencyStatus", DOMAIN_TEXT_SENSOR, "Emergency Flow Status"],
+    ["flowEmergencyRange", DOMAIN_TEXT_SENSOR, "Emergency Flow Range"],
+    ["flowCalibrationStart", DOMAIN_BUTTON, "Flow Calibration Start"],
+    ["flowCalibrationAbort", DOMAIN_BUTTON, "Flow Calibration Abort"],
+    ["flowCalibrationStatus", DOMAIN_TEXT_SENSOR, "Flow Calibration Status"],
+    ["flowCalibrationPoints", DOMAIN_TEXT_SENSOR, "Flow Calibration Points"],
+    ["flowCalibrationEstimate", DOMAIN_SENSOR, "Estimated Flow"],
     ["flowAutotuneStart", DOMAIN_BUTTON, "Flow Autotune Start"],
     ["flowAutotuneAbort", DOMAIN_BUTTON, "Flow Autotune Abort"],
     ["flowAutotuneApply", DOMAIN_BUTTON, "Apply Flow Autotune Kp-Ki"],
@@ -1238,6 +1246,11 @@
     "boilerPowerTestActive",
     "boilerPowerTestStatus",
     "boilerHeatPower",
+    "flowCalibrationStart",
+    "flowCalibrationAbort",
+    "flowCalibrationStatus",
+    "flowCalibrationPoints",
+    "flowCalibrationEstimate",
     "flowAutotuneStart",
     "flowAutotuneAbort",
     "flowAutotuneApply",
@@ -1420,6 +1433,7 @@
     "cicCoolingEnabled",
   ];
   export const SENSOR_SELECTION_KEYS = [
+    "qFlowPath",
     "waterSupplySource",
     "localWaterSupplyTempSource",
     "controllerFlowMeter",
@@ -1435,6 +1449,8 @@
     "coolingDewPointSource",
   ];
   export const SENSOR_SELECTION_STATE_KEYS = [
+    "flowEmergencyStatus",
+    "flowEmergencyRange",
     "supplyTemp",
     "waterSupplyTempEffectiveSource",
     "waterSupplyTempEsp",
@@ -2373,6 +2389,8 @@
   export const SETTINGS_BACKUP_EXPECTED_EXTRA_KEYS = new Set(["setupComplete", "openquattResumeAt", "firmwareUpdateChannel"]);
   export const SETTINGS_BACKUP_EXCLUDED_KEYS = new Set([
     "installationTopology",
+    // Store the physical Q flow source. The emergency selection lasts until reboot.
+    "qFlowPath",
     // The operator choice applies only to the physical units of this controller.
     "hpOperationMode",
     "preferredConnection",

@@ -10,6 +10,7 @@ enum TaskCode {
   TASK_MANUAL_FLOW = 4,
   TASK_MANUAL_HP = 5,
   TASK_HP_WATER_CALIBRATION = 6,
+  TASK_FLOW_CALIBRATION = 7,
 };
 
 enum TaskStateCode {

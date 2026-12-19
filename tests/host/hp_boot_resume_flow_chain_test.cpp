@@ -94,6 +94,9 @@ int main() {
   hp1.observe(100, 15000, true);
   hp2.observe(600, 15000, true);
   assert(flow(15000) == 600);
+  const auto conservative = runtime.postflow_sample(15000);
+  assert(conservative.flow.fresh(15000, 15000));
+  assert(conservative.flow.value == 100);
   selected.route = FlowRoute::HP1;
   assert(flow(15000) == 100);
   selected.valid = false;

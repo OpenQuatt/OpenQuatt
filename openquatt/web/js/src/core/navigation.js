@@ -194,6 +194,17 @@ export function getUrlSettingsGroup() {
   }
 }
 
+export const FLOW_CALIBRATION_MODAL_ID = "service-task-flow-calibration";
+
+export function getFlowCalibrationHref() {
+  const params = new URLSearchParams(globalThis.window?.location?.search);
+  params.set("view", "settings");
+  params.set("section", "service");
+  params.delete("group");
+  params.set("modal", FLOW_CALIBRATION_MODAL_ID);
+  return "?" + params.toString();
+}
+
 export const SYSTEM_RECORDER_MODAL_ID = "debug-recording";
 export const ENERGY_HISTORY_IMPORT_MODAL_TOKEN = "history-import";
 export const SYSTEM_RECORDER_MODAL_PARAM = "modal";
@@ -207,7 +218,7 @@ const SYSTEM_RECORDER_MODAL_TOKENS = new Set([
 
 export function normalizeSystemModalToken(value) {
   const token = normalizeUrlToken(value);
-  if (token === ENERGY_HISTORY_IMPORT_MODAL_TOKEN) {
+  if (token === ENERGY_HISTORY_IMPORT_MODAL_TOKEN || token === FLOW_CALIBRATION_MODAL_ID) {
     return token;
   }
   if (!token) {
@@ -290,6 +301,8 @@ export function syncUrlAppView(mode = "replace") {
     }
     if (state.systemModal === SYSTEM_RECORDER_MODAL_ID) {
       url.searchParams.set(SYSTEM_RECORDER_MODAL_PARAM, SYSTEM_RECORDER_DEEP_LINK_TOKEN);
+    } else if (state.systemModal === FLOW_CALIBRATION_MODAL_ID) {
+      url.searchParams.set("modal", FLOW_CALIBRATION_MODAL_ID);
     } else if (state.systemModal === "history-storage" && state.settingsStorageImportLink) {
       url.searchParams.set("modal", ENERGY_HISTORY_IMPORT_MODAL_TOKEN);
     } else if (!state.systemModal || normalizeSystemModalToken(url.searchParams.get("modal")) === ENERGY_HISTORY_IMPORT_MODAL_TOKEN) {

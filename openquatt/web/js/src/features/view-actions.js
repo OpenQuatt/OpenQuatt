@@ -37,10 +37,18 @@ function openServiceSettings() {
   void syncEntities({ forceFast: true });
 }
 
-function openServiceTask(button) {
+function openServiceTask(button, event) {
   const taskKey = String(button.dataset.serviceTask || "").trim();
-  if (["autotune", "boiler", "purge", "manual-flow", "manual-hp", "hp-water-calibration"].includes(taskKey)) {
+  if (["autotune", "boiler", "purge", "manual-flow", "manual-hp", "hp-water-calibration", "flow-calibration"].includes(taskKey)) {
+    const linked = button.tagName === "A";
+    if (linked) {
+      if (event?.defaultPrevented || event?.button > 0 || event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
+      event?.preventDefault();
+      state.settingsInfoOpen = "";
+      setSettingsGroup("service", { syncUrl: false });
+    }
     state.systemModal = `service-task-${taskKey}`;
+    if (linked) syncUrlAppView("push");
     render();
     void syncEntities({ forceFast: true });
   }
@@ -285,7 +293,8 @@ const viewActionHandlers = {
   },
   "open-cm100-commissioning-modal": () => openServiceSettings(),
   "open-installation-monitoring": () => openServiceSettings(),
-  "open-service-task-modal": (button) => openServiceTask(button),
+  "toggle-flow-calibration-points": (button, event) => toggleDetails(event, button, "details", "flowCalibrationPointsOpen"),
+  "open-service-task-modal": openServiceTask,
   "chill-power": (button) => {
     // Off is the manual mode "uit"; on restores the unit's last mode (auto by default).
     const panel = CHILL_SLOT_CONFIGS.find((candidate) => candidate.slot === Number(button.dataset.chillSlot));

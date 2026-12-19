@@ -205,6 +205,7 @@ NESTED_KEY_ORDER_RULES = {
         "oq_flow_delta_t",
     ),
     ("openquatt/packages/40_service_tasks.yaml", "packages"): (
+        "oq_flow_calibration",
         "oq_flow_autotune",
         "oq_air_purge",
         "oq_hp_water_calibration",

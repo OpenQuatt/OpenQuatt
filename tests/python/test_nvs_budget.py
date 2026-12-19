@@ -30,6 +30,12 @@ class NvsBudgetTest(unittest.TestCase):
         self.assertEqual(sum(budget.estimate_custom_preferences(config).values()), 82)
         self.assertEqual(budget.estimate_custom_preferences({"openquatt_odu_defrost": []}), {})
 
+    def test_flow_curve_is_budgeted_once_for_the_calibration_package(self) -> None:
+        config = q_config()
+        config["globals"] = [{"id": "oq_flow_calibration_ipwm", "restore_value": False}]
+        self.assertEqual(budget.estimate_custom_preferences(config)["oq_flow_curve"], 4)
+        self.assertEqual(budget.estimate_entity_preferences(config)[0], {})
+
     def test_phy_noise_factory_reset_and_namespaces_are_not_hidden_in_margin(self) -> None:
         entries = budget.estimate_system_preferences(q_config())
         self.assertEqual(entries["PHY calibration"], 63)

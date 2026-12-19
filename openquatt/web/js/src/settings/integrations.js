@@ -1,3 +1,4 @@
+import { getFlowCalibrationHref } from "../core/navigation.js";
 import { getEntityNumericValue, hasEntity } from "../core/app-shared.js";
 import { renderOqIcon, SENSOR_SELECTION_KEYS } from "../core/config.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
@@ -685,22 +686,27 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       const renderOptions = keepCurrent ? [current, ...availableOptions] : availableOptions;
       const optionMarkup = renderOptions.map((option) => {
         const displayLabel = formatSourceOptionLabel(option, config);
-        return `<option value="${escapeHtml(option)}" ${option === current ? "selected" : ""}>${escapeHtml(displayLabel)}</option>`;
+        const disabled = config.disabledOptions?.includes(option);
+        return `<option value="${escapeHtml(option)}" ${option === current ? "selected" : ""}${disabled ? " disabled" : ""}>${escapeHtml(displayLabel)}</option>`;
       }).join("");
       const unavailableCurrentPlaceholder = currentUnavailable && hideUnavailableCurrent
         ? `<option value="${escapeHtml(current)}" selected disabled>${escapeHtml(t("settingsIntegrations.chooseSourcePlaceholder"))}</option>`
         : "";
+      const fieldId = `oq-source-field-${key}`;
+      const statusId = config.status ? `oq-source-status-${key}` : "";
+      const label = config.label || t("settingsIntegrations.defaultSourceLabel");
       return {
         markup: `
-          <label class="oq-settings-source-select">
-            <span class="oq-settings-source-select-head">
-              <span>${escapeHtml(config.label || t("settingsIntegrations.defaultSourceLabel"))}</span>
-              ${config.infoCopy ? renderSettingsInfoToggle(config.infoId || key, config.infoTitle || config.label || t("settingsIntegrations.defaultSourceLabel"), config.infoCopy) : ""}
-            </span>
-            <select class="oq-helper-select" data-oq-field="${escapeHtml(key)}" ${state.loadingEntities || ((key === "waterSupplySource" || key === "localWaterSupplyTempSource") && Boolean(state.busyAction)) ? "disabled" : ""}>
+          <div class="oq-settings-source-select">
+            <div class="oq-settings-source-select-head">
+              <span><label for="${escapeHtml(fieldId)}">${escapeHtml(label)}</label></span>
+              ${config.infoCopy ? renderSettingsInfoToggle(config.infoId || key, config.infoTitle || label, config.infoCopy, "i", "", config.infoDetail) : ""}
+            </div>
+            <select id="${escapeHtml(fieldId)}" class="oq-helper-select" data-oq-field="${escapeHtml(key)}"${statusId ? ` aria-describedby="${escapeHtml(statusId)}"` : ""} ${state.loadingEntities || ((key === "waterSupplySource" || key === "localWaterSupplyTempSource" || key === "qFlowPath") && Boolean(state.busyAction)) ? "disabled" : ""}>
               ${unavailableCurrentPlaceholder}${optionMarkup}
             </select>
-          </label>
+            ${statusId ? `<small id="${escapeHtml(statusId)}" role="status">${escapeHtml(config.status)}</small>` : ""}
+          </div>
         `,
         warning: currentHidden && currentUnavailable
           ? t("settingsIntegrations.legacyHidden", { reason: getUnavailableSourceReason(current, config) })
@@ -801,6 +807,22 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         measurementTitle: measurementTitle ?? t("settingsIntegrations.measureTitle"),
       };
     };
+    const qFlowPath = hasEntity("qFlowPath") ? "qFlowPath" : "qFlowSource";
+    const emergencyFlowSelected = getEntityValue("qFlowPath") === "Emergency pump curve";
+    const emergencyStatus = String(getEntityValue("flowEmergencyStatus") || "");
+    const emergencyIpwm = /^ACTIVE (\d+)$/.exec(emergencyStatus)?.[1];
+    const emergencyRange = String(getEntityValue("flowEmergencyRange") || "");
+    const hasEmergencyCurve = /^(\d+)-(\d+)$/.test(emergencyRange);
+    const emergencyLabels = {
+      OUT_OF_RANGE: "settingsIntegrations.emergencyFlow.outOfRange",
+      BLOCKED_CURVE: "settingsIntegrations.emergencyFlow.blockedCurve",
+    };
+    const emergencyLabel = emergencyIpwm ? "settingsIntegrations.emergencyFlow.active" : emergencyLabels[emergencyStatus];
+    const emergencyNote = emergencyLabel ? t(emergencyLabel, { ipwm: emergencyIpwm }) : "";
+    const emergencyCurveHint = qFlowPath === "qFlowPath" && emergencyRange === "—"
+      ? escapeHtml(t("settingsIntegrations.emergencyFlow.noCurve")).replace("{link}",
+        `<a href="${escapeHtml(getFlowCalibrationHref())}" data-oq-action="open-service-task-modal" data-service-task="flow-calibration">${escapeHtml(t("settingsIntegrations.emergencyFlow.calibrationLink"))}</a>`)
+      : "";
     const currentWaterSupplySource = String(getEntityValue("waterSupplySource") || "");
     const currentLocalWaterSupplySource = String(getEntityValue("localWaterSupplyTempSource") || "");
     const currentFlowSource = String(getEntityValue("flowSource") || "");
@@ -977,11 +999,17 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         select: { key: "flowSource", label: t("settingsIntegrations.selSource"), optionLabels: { "Outdoor unit": t("settingsIntegrations.flowQuatt") }, when: cicAvailable || currentFlowSource === "CIC" },
         secondarySelects: [
           {
-            key: "qFlowSource",
+            key: qFlowPath,
             label: t("settingsIntegrations.selFlowPath"),
             infoId: "qFlowSource-info",
-            infoCopy: t("settingsIntegrations.selFlowPathInfo"),
-            when: currentFlowSource === "Outdoor unit" && hasEntity("qFlowSource"),
+            infoCopy: hasEntity("qFlowPath")
+              ? `${t("settingsIntegrations.selFlowPathInfo")} ${t("settingsIntegrations.emergencyFlow.copy")}`
+              : t("settingsIntegrations.selFlowPathInfo"),
+            optionLabels: { "Emergency pump curve": t("settingsIntegrations.emergencyFlow.title") },
+            disabledOptions: hasEmergencyCurve || emergencyFlowSelected ? [] : ["Emergency pump curve"],
+            status: emergencyNote,
+            infoDetail: emergencyCurveHint ? `<p>${emergencyCurveHint}</p>` : "",
+            when: (currentFlowSource === "Outdoor unit" || emergencyFlowSelected) && hasEntity("qFlowSource"),
           },
           {
             key: "controllerFlowMeter",
@@ -989,14 +1017,14 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
             infoId: "controllerFlowMeter-info",
             infoCopy: t("settingsIntegrations.selLocalMeterInfo"),
             optionLabels: { "Huba Control": t("settingsIntegrations.selHubaControl") },
-            when: currentFlowSource === "Outdoor unit" && hasEntity("controllerFlowMeter") && currentQFlowSource !== "Outdoor unit",
+            when: !emergencyFlowSelected && currentFlowSource === "Outdoor unit" && hasEntity("controllerFlowMeter") && currentQFlowSource !== "Outdoor unit",
           },
           {
             key: "outdoorUnitFlowMode",
             label: t("settingsIntegrations.selMeterChoice"),
             infoId: "outdoorUnitFlowMode-info",
             infoCopy: t("settingsIntegrations.selMeterChoiceInfo"),
-            when: hasHp2 && currentFlowSource === "Outdoor unit" && hasEntity("outdoorUnitFlowMode") && (!hasEntity("qFlowSource") || currentQFlowSource !== "Local"),
+            when: !emergencyFlowSelected && hasHp2 && currentFlowSource === "Outdoor unit" && hasEntity("outdoorUnitFlowMode") && (!hasEntity("qFlowSource") || currentQFlowSource !== "Local"),
           },
         ],
         secondaryNumbers: [{
@@ -1004,7 +1032,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
           label: t("settingsIntegrations.selPulses"),
           infoId: "customFlowMeterPulsesPerLiter-info",
           infoCopy: t("settingsIntegrations.selPulsesInfo"),
-          when: currentFlowSource === "Outdoor unit" && currentQFlowSource !== "Outdoor unit" && currentControllerFlowMeter === "Custom",
+          when: !emergencyFlowSelected && currentFlowSource === "Outdoor unit" && currentQFlowSource !== "Outdoor unit" && currentControllerFlowMeter === "Custom",
         }],
         summaryValue: getSettingsStatValue("flowSelected"),
         summarySource: flowUsedSource,
