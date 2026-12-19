@@ -76,12 +76,13 @@ silently omits the installer or missing metadata.
 The verifier checks:
 
 - Published stable tag metadata and the exact asset set. Each Q topology has one
-  factory binary, one OTA binary and one manifest. The release also includes the
-  legacy EOL manifests. Duplicate, missing or unexpected assets fail verification.
+  factory binary, one OTA binary and one manifest. Duplicate, missing or
+  unexpected assets fail verification.
 - Downloaded file size and GitHub SHA256 digest; correct OTA profile, chip,
   version, URLs and MD5.
-- Legacy manifests remain pinned to their documented last-supported firmware,
-  not the new Q binary. Versions/counts come from the release's target helper.
+- For historical releases that declare legacy OTA manifests, the verifier checks
+  that they point to the last supported firmware declared by that release's
+  target helper.
 - Successful Release Build for the expected tag and full SHA; exact Q symbol
   artifact run/commit, expiry and configured retention. The original ZIP size
   and SHA256 must match GitHub's artifact metadata; its index, ELF build hashes,
