@@ -730,6 +730,7 @@ function mockSupplySelection(t, key, previous, read) {
 }
 
 for (const [key, previous, selected] of [
+  ["qFlowPath", "Auto", "Emergency pump curve"],
   ["waterSupplySource", "CIC", "Local"],
   ["localWaterSupplyTempSource", "DS18B20", "PT1000"],
   ["hpOperationMode", "HP1 only", "HP2 only"],

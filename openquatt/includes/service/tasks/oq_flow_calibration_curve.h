@@ -54,6 +54,7 @@ struct Curve {
     return lph[lower] + (lph[lower + 1] - lph[lower]) * remainder / IPWM_STEP;
   }
 };
+static_assert(sizeof(Curve) == 44, "Unexpected NVS flow curve layout");
 
 enum class Progress { WAITING, NEXT, COMPLETE, TIMEOUT, IMPLAUSIBLE };
 

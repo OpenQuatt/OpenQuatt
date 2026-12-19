@@ -2452,7 +2452,7 @@ export default {
       active: "Actief · Pompaansturing {ipwm} iPWM",
       noCurve: "Sla eerst een ijklijn op via {link}.",
       calibrationLink: "Service → Flowschatting",
-      outOfRange: "Het flowsetpoint ligt buiten de ijklijn. De gewone pompregeling is actief.",
+      outOfRange: "Het flowsetpoint ligt buiten de ijklijn. Kies een setpoint binnen het bereik of kies een ander flowpad.",
       blockedCurve: "De flowinstellingen zijn gewijzigd. De gewone pompregeling is actief.",
     },
     selFlowPathInfo: "Auto behoudt het bestaande gedrag: V1 gebruikt de lokale controller-flowmeter, V1.5 gebruikt de flow uit de buitenunit via Modbus. Kies Lokaal of Buitenunit om dit expliciet vast te zetten.",

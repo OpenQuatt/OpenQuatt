@@ -369,15 +369,18 @@ Een test zonder eindtijd stopt zodra je **Terug naar automatisch** kiest of zodr
 Start de service (CM100) en open **Flowschatting**. Laat de kleppen tijdens de meting in
 dezelfde stand staan en gebruik geen warm water. De routine gebruikt de geselecteerde
 flowmeter. Ze stuurt bij Single één pomp aan en bij Duo beide pompen met dezelfde iPWM.
+Bij een gecombineerde Duo-meting gebruikt ze per meetpunt de laagste van beide verse metingen.
 De opdracht daalt van 850 naar 50 in stappen van 100. Per stap wacht de routine op
 bevestigde pompaansturing en vijf verse, stabiele flowmetingen. Bij lage pompaansturing
 mag de flow aanvankelijk nul zijn. De volledige sweep moet een duidelijke toename
 laten zien.
 
 Na negen geldige meetpunten slaat OpenQuatt de ijklijn op. Bij afbreken of mislukken
-blijft een eerder opgeslagen ijklijn beschikbaar. **Geschatte flow** interpoleert tussen
-de meetpunten wanneer de pompen binnen het geijkte bereik draaien. De flowregeling en
-minimumflowbeveiliging blijven de geselecteerde flowmeter gebruiken.
+van de meting blijft een eerder opgeslagen ijklijn beschikbaar. De ijklijn staat op de
+controller. De instellingenback-up bevat de ijklijn niet. **Geschatte flow** interpoleert tussen
+de meetpunten wanneer de pompen binnen het geijkte bereik draaien. Bij gewoon bedrijf
+gebruikt de minimumflowcontrole de geselecteerde flowmeter. Zie
+[Noodbedrijf via ijklijn](bronnen.md#noodbedrijf-via-ijklijn) voor de handmatige omschakeling.
 
 #### Flowregeling afstellen
 
