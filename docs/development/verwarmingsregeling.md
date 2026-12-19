@@ -247,8 +247,8 @@ De vrijgave eindigt eerder zodra de systeemaanvoer terug is op of onder
 de zachte grens.
 
 De ketelbegrenzing volgt de geselecteerde systeemaanvoer. De lokale PT1000,
-DS18B20, CIC en Home Assistant kunnen de meting leveren. Voor lokale bronnen
-mag de ontvangst maximaal 7,5 s oud zijn en voor CIC en Home Assistant maximaal
+DS18B20 en Home Assistant kunnen de meting leveren. Voor lokale bronnen
+mag de ontvangst maximaal 7,5 s oud zijn en voor Home Assistant maximaal
 15 s. Een externe bron moet ook bij een gelijkblijvende temperatuur verse
 waarden aanleveren. Na een bronwissel kan de vrijgave doorgaan met een verse,
 geldige meting van de nieuwe bron. Het meetverschil tussen de twee bronnen

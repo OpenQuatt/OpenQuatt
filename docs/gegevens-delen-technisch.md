@@ -20,16 +20,16 @@ Het bericht bevat uitsluitend:
 - `hardware_serial`: het serienummer van de Q-controllerprint binnen de batch (1–1023), of `null` bij waarde 0, ontbrekende programmering, een uitleesfout of een ander hardwareprofiel;
 - `Single` of `Duo` en `Wi-Fi` of `Ethernet`;
 - `quatt_hybrid_generation_config`: `v1`, `v1_5` of `v2` volgens de ingestelde Quatt Hybrid-versie;
-- `water_supply_source`: `pt1000`, `ds18b20`, `cic` of `home_assistant`; bij `Local` wordt de Q-specifieke keuze voor PT1000 of DS18B20 gebruikt, en op andere profielen is de lokale bron DS18B20;
-- `flow_source_config`: `cic`, `controller_local` of `outdoor_unit`, afgeleid uit de algemene en (bij Q) Q-specifieke flowselectie;
+- `water_supply_source`: `pt1000`, `ds18b20` of `home_assistant`; bij `Local` wordt de Q-specifieke keuze voor PT1000 of DS18B20 gebruikt, en op andere profielen is de lokale bron DS18B20;
+- `flow_source_config`: `controller_local` of `outdoor_unit`, afgeleid uit de algemene en (bij Q) Q-specifieke flowselectie;
 - `heating_strategy`: `power_house` of `heating_curve`;
 - de gekozen regelbronnen in `room_temperature_source`, `room_setpoint_source`, `outside_temperature_source`, `heating_enable_source`, `cooling_enable_source`, `cooling_dew_point_source`, `external_heat_demand_source` en `heating_supply_target_source`, genormaliseerd naar vaste waarden zoals `auto`, `local`, `outdoor_unit`, `cic`, `opentherm`, `home_assistant`, `api_input`, `mqtt`, `cic_or_home_assistant`, `schedule`, `disabled` en `heating_curve`;
 - vrij heapgeheugen, het minimum sinds de start, het grootste vrije heapblok en vrij PSRAM;
 - maximale looptijd van de firmwareloop, ESP-chiptemperatuur en reden van de laatste herstart;
 - vier Modbus-betrouwbaarheidstellers, rechtstreeks op de primaire ODU-bus geteld en onafhankelijk van het ingestelde logniveau: partial responses, parse failures, succesvol herstelde responses met voor- of naloopruis en offline-transities. Per bericht wordt de toename sinds de vorige succesvolle publicatie verstuurd;
 - bij Wi-Fi: de signaalsterkte in dBm;
-- of CiC JSON-feed inlezen en de OpenTherm-thermostaatkoppeling aanstaan;
-- `cic_compatibility_enabled` blijft voor compatibiliteit met schema 1 aanwezig en is altijd `null` omdat de M2-koppeling is vervallen;
+- of de OpenTherm-thermostaatkoppeling aanstaat;
+- `cic_polling_enabled` en `cic_compatibility_enabled` blijven in schema 1 aanwezig als `null`.
 - `boiler_assist_enabled`: of CV-ketel-/boilerondersteuning aanstaat;
 - `boiler_connection`: `on_off` voor de `R1`-aansluiting en `opentherm` voor OTB; firmware zonder OTB-keuze rapporteert automatisch `on_off`;
 - of MQTT inputbronnen als geheel aanstaan;

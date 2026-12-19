@@ -8,17 +8,14 @@ int main() {
   using namespace oq_supply_calibration;
   using namespace oq_supply_hold;
 
-  const auto pt1000 = source_identity("Local", true, "PT1000", true, "", false, "sensor.supply");
-  const auto ds18b20 = source_identity("Local", true, "DS18B20", true, "", false, "sensor.supply");
-  const auto cic_a = source_identity("CIC", false, "", false, "http://cic-a/feed", true, "sensor.supply");
-  const auto cic_b = source_identity("CIC", false, "", false, "http://cic-b/feed", true, "sensor.supply");
-  const auto ha = source_identity("HA input", false, "", false, "", false, "sensor.supply");
+  const auto pt1000 = source_identity("Local", true, "PT1000", true, "sensor.supply");
+  const auto ds18b20 = source_identity("Local", true, "DS18B20", true, "sensor.supply");
+  const auto ha = source_identity("HA input", false, "", false, "sensor.supply");
 
   constexpr uint32_t short_hold_ms = 15000;
   constexpr uint32_t ha_hold_ms = 300000;
   assert(timeout_ms(pt1000, short_hold_ms, ha_hold_ms) == short_hold_ms);
   assert(timeout_ms(ds18b20, short_hold_ms, ha_hold_ms) == short_hold_ms);
-  assert(timeout_ms(cic_a, short_hold_ms, ha_hold_ms) == short_hold_ms);
   assert(timeout_ms(ha, short_hold_ms, ha_hold_ms) == ha_hold_ms);
 
   const int32_t pt1000_code = static_cast<int32_t>(pt1000.code);
@@ -27,10 +24,6 @@ int main() {
   assert(!can_hold(32.5f, 1000, pt1000_code, pt1000.fingerprint, ds18b20, 5000, short_hold_ms));
   assert(!can_hold(NAN, 1000, pt1000_code, pt1000.fingerprint, pt1000, 5000, short_hold_ms));
   assert(!can_hold(32.5f, 0, pt1000_code, pt1000.fingerprint, pt1000, 5000, short_hold_ms));
-
-  const int32_t cic_code = static_cast<int32_t>(cic_a.code);
-  assert(can_hold(28.0f, 1000, cic_code, cic_a.fingerprint, cic_a, 5000, short_hold_ms));
-  assert(!can_hold(28.0f, 1000, cic_code, cic_a.fingerprint, cic_b, 5000, short_hold_ms));
 
   const int32_t ha_code = static_cast<int32_t>(ha.code);
   assert(can_hold(31.0f, 1000, ha_code, ha.fingerprint, ha, 300999, ha_hold_ms));

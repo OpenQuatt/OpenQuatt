@@ -25,7 +25,6 @@ struct Entities {
   Sensor room_temp_selected, room_setpoint_selected;
   Sensor room_temp_valid_ha, thermostat_room_temp_ha, room_setpoint_valid_ha, thermostat_setpoint_ha;
   Sensor ot_thermostat_room_temp, ot_thermostat_room_setpoint;
-  Sensor feed_ok, cic_data_stale, cic_room_temp, cic_room_setpoint;
   Sensor api_input_room_temperature_valid{1}, api_input_room_temperature;
   Sensor api_input_room_setpoint_valid{1}, api_input_room_setpoint;
   Sensor mqtt_room_temperature_valid, mqtt_room_temperature, mqtt_room_setpoint_valid, mqtt_room_setpoint;

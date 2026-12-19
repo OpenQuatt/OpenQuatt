@@ -138,29 +138,23 @@ void test_outside_lowest_valid_selection() {
 
 void test_enable_source_selection() {
   EnableSources sources;
-  sources.cic = {false, true};
   sources.ha = {true, true};
   sources.api = {true, false};
   sources.schedule = {false, true};
 
   auto heating = select_heating_enable(Source::DISABLED, sources);
   assert(heating.valid && heating.value);
-  heating = select_heating_enable(Source::CIC, sources);
-  assert(heating.valid && !heating.value);
   heating = select_heating_enable(Source::API, sources);
   assert(!heating.valid && !heating.value);
 
-  auto cooling = select_cooling_enable(Source::CIC_OR_HA, sources, false);
+  auto cooling = select_cooling_enable(Source::HA, sources, false);
   assert(cooling.valid && cooling.value);
   cooling = select_cooling_enable(Source::DISABLED, sources, false);
   assert(cooling.valid && !cooling.value);
   cooling = select_cooling_enable(Source::API, sources, true);
   assert(cooling.valid && cooling.value);
   sources.ha = {false, false};
-  cooling = select_cooling_enable(Source::CIC_OR_HA, sources, false);
-  assert(cooling.valid && !cooling.value);
-  sources.cic = {false, false};
-  cooling = select_cooling_enable(Source::CIC_OR_HA, sources, false);
+  cooling = select_cooling_enable(Source::HA, sources, false);
   assert(!cooling.valid && !cooling.value);
   cooling = select_cooling_enable(Source::SCHEDULE, sources, false);
   assert(cooling.valid && !cooling.value);
@@ -210,15 +204,6 @@ void test_flow_source_routes() {
   input.hp2 = numeric_sample(true, true, 700.0f);
   selected = select_flow(input);
   assert(selected.valid && selected.route == FlowRoute::HP2 && selected.value == 700.0f);
-
-  input.selected = Source::CIC;
-  input.cic = numeric_sample(true, true, 600.0f);
-  selected = select_flow(input);
-  assert(selected.valid && selected.route == FlowRoute::CIC && selected.value == 600.0f);
-
-  input.cic = {};
-  selected = select_flow(input);
-  assert(!selected.valid && selected.route == FlowRoute::CIC && isnan(selected.value));
 }
 
 void test_observed_duo_flow_aggregate_operation() {
@@ -366,7 +351,6 @@ void test_heat_pump_display_flow() {
     assert(display_selected_flow(cached, 0, 520, 520) == 520);
   }
   assert(display_selected_flow({0, FlowRoute::PUMPS_STOPPED, true}, 620, 620, 620) == 0);
-  assert(display_selected_flow({446, FlowRoute::CIC, true}, 0, 0, 0) == 446);
 
   // V1 Single: selected, controller, local, then original ODU fallback.
   assert(heat_pump_display_flow(true, false, Generation::V1, 0, 450, 410, 400) == 450);

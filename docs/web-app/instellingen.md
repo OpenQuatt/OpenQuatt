@@ -188,7 +188,6 @@ een wijziging van bronnen, instellingen of regelmodus beëindigt het opwarmen.
 Een verdere verhoging tijdens opwarmen past het einddoel aan. Na beëindigen is een
 nieuwe setpointverhoging met voldoende kamerverschil nodig; de normale bron- en
 veiligheidsvoorwaarden blijven gelden.
-Bij CIC moeten kamertemperatuur en setpoint in het nieuwste feedantwoord staan.
 Een oude waarde die nog zichtbaar is, houdt de opwarmsessie niet actief.
 
 De eerste versie werkt alleen met Power House op basis van het huismodel.
@@ -401,7 +400,7 @@ De `Boiler power test` stabiliseert eerst de flow en meet daarna het afgegeven k
 
 #### Temperatuursensoren kalibreren
 
-De taak `Temperatuursensoren kalibreren` bepaalt naast de relatieve offsets van HP1/HP2 ook een offset voor de actieve aanvoertemperatuurbron. Het resultaat wordt pas actief na `Offsets toepassen`. OpenQuatt bewaart afzonderlijke aanvoercorrecties voor lokale PT1000, lokale DS18B20, CIC en Home Assistant en activeert bij een bronwissel automatisch de passende correctie. De CIC-correctie blijft geldig na een gewijzigde feed-URL; een andere Home Assistant-invoer vereist wel een nieuwe kalibratie. Een korte automatische fallback tijdens een bronstoring wordt ongecorrigeerd gebruikt en wist geen opgeslagen bronkalibratie.
+De taak `Temperatuursensoren kalibreren` bepaalt naast de relatieve offsets van HP1/HP2 ook een offset voor de actieve aanvoertemperatuurbron. Het resultaat wordt pas actief na `Offsets toepassen`. OpenQuatt bewaart afzonderlijke aanvoercorrecties voor lokale PT1000, lokale DS18B20 en Home Assistant en activeert bij een bronwissel automatisch de passende correctie. De CIC-correctie blijft geldig na een gewijzigde feed-URL; een andere Home Assistant-invoer vereist wel een nieuwe kalibratie. Een korte automatische fallback tijdens een bronstoring wordt ongecorrigeerd gebruikt en wist geen opgeslagen bronkalibratie.
 
 #### Installatiebewaking
 
