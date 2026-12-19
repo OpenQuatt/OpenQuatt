@@ -1854,6 +1854,51 @@ import { formatNumber, t } from "../i18n/index.js";
         }
       }
 
+      const legacyCicFlow = draft.settings?.sensor_sources?.flowSource === "CIC";
+      const restoredGeneration = draft.settings?.installation?.hpGeneration;
+      let migratedLocalFlow = false;
+      if (legacyCicFlow) {
+        const previousSettings = [];
+        try {
+          const previousGeneration = getSettingsBackupValue("hpGeneration");
+          const generation = restoredGeneration ?? previousGeneration;
+          const generations = ["V1", "V1.5", "V2"];
+          const previousFlow = getSettingsBackupValue("qFlowSource");
+          if (!generations.includes(generation) || !generations.includes(previousGeneration) ||
+              (generation === "V1" && !["Auto", "Local", "Outdoor unit"].includes(previousFlow))) {
+            throw new Error(t("storageHistory.notConfirmed"));
+          }
+          if (!await verifyEntityBackupValue("hpGeneration", previousGeneration) ||
+              (generation === "V1" && !await verifyEntityBackupValue("qFlowSource", previousFlow))) {
+            throw new Error(t("storageHistory.notConfirmed"));
+          }
+          if (restoredGeneration !== undefined) {
+            if (previousGeneration !== generation) previousSettings.push(["hpGeneration", previousGeneration]);
+            await setVerifiedBackupValue("hpGeneration", generation);
+            applied.push("hpGeneration");
+          }
+          if (generation === "V1") {
+            if (previousFlow !== "Local") previousSettings.push(["qFlowSource", previousFlow]);
+            await setVerifiedBackupValue("qFlowSource", "Local");
+            migratedLocalFlow = true;
+            applied.push("qFlowSource");
+          }
+        } catch (error) {
+          const details = [error.message];
+          for (const [key, previous] of previousSettings.reverse()) {
+            try {
+              if (!await verifyEntityBackupValue(key, previous)) await setVerifiedBackupValue(key, previous);
+            } catch (rollbackError) {
+              details.push(t("storageHistory.legacyFlowRollbackFailed", {
+                name: ENTITY_DEFS[key].name,
+                error: rollbackError.message,
+              }));
+            }
+          }
+          throw new Error(t("storageHistory.legacyFlowRestoreFailed", { error: details.join(" ") }));
+        }
+      }
+
       const coolingSourceValue = draft.settings?.sensor_sources?.[COOLING_SCHEDULE_SOURCE_KEY];
       const coolingScheduleRequested = String(coolingSourceValue || "").trim() === "Schedule";
       const coolingTimesRequested = COOLING_SCHEDULE_TIME_KEYS.some(
@@ -1898,6 +1943,8 @@ import { formatNumber, t } from "../i18n/index.js";
         const restored = section.id === "compressor" && await restoreFrequencyExclusions(section, sectionValues, applied, skipped);
         for (const key of section.keys) {
           if (restored && restored.has(key)) continue;
+          if (legacyCicFlow && key === "hpGeneration" && restoredGeneration !== undefined) continue;
+          if (migratedLocalFlow && key === "qFlowSource") continue;
           if (!Object.prototype.hasOwnProperty.call(sectionValues, key)) {
             skipped.push(createSettingsBackupRestoreItem(
               key,

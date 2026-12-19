@@ -199,6 +199,25 @@ class NvsPersistenceContractTest(unittest.TestCase):
         self.assertNotIn("oq_supply_calibration_migration", runtime)
         self.assertIn("id(water_supply_temp_calibration_offset)", calibration)
 
+    def test_source_migration_counts_old_select_entries_and_versioned_q_flow(self) -> None:
+        config = {
+            "openquatt_source_preferences": [{}, {}],
+            "select": [
+                {"id": "flow_source", "restore_value": False},
+                {"id": "oq_q_flow_source", "restore_value": False},
+                {"id": "heating_enable_source", "restore_value": False},
+                {"id": "current_select", "restore_value": True},
+                {"id": "other", "restore_value": False},
+            ],
+        }
+        entries, keys = check_nvs_budget.estimate_entity_preferences(config)
+        self.assertEqual(keys, {"selects": 4})
+        self.assertEqual(entries, {"selects": 4 * check_nvs_budget.blob_entries(4)})
+        self.assertEqual(
+            check_nvs_budget.estimate_custom_preferences(config),
+            {"Q Flow Source migration": check_nvs_budget.blob_entries(4)},
+        )
+
     def test_budget_math_and_validation_integration(self) -> None:
         self.assertEqual(check_nvs_budget.blob_entries(1), 3)
         self.assertEqual(check_nvs_budget.blob_entries(32), 3)

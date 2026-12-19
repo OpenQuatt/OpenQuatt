@@ -154,6 +154,44 @@ test("legacy CiC settings are excluded from new backups and old source choices a
   });
 });
 
+for (const { generation, backupFlow, qFlow, expected, refused } of [
+  { generation: "V1", backupFlow: "CIC", expected: "Local" },
+  { generation: "V1", backupFlow: "CIC", qFlow: "Outdoor unit", expected: "Local" },
+  { generation: "V1.5", backupFlow: "CIC", qFlow: "Outdoor unit", expected: "Outdoor unit" },
+  { generation: "V1", backupFlow: "Outdoor unit", qFlow: "Auto", expected: "Auto" },
+  { generation: "V1", backupFlow: "CIC", expected: "Auto", refused: "qFlowSource" },
+  { generation: "V1", backupFlow: "CIC", expected: "Auto", refused: "hpGeneration" },
+]) {
+  test(`restore flow for ${generation}, ${backupFlow}, Q ${qFlow ?? "omitted"}${refused ? ` (${refused} refused)` : ""}`, async (t) => {
+    const settings = { hpGeneration: "V2", qFlowSource: "Auto" };
+    const controller = createRestoreController(settings, refused ?? "");
+    t.mock.method(globalThis, "fetch", controller.fetch);
+    await withBackupState(async () => {
+      state.settingsBackupDraft = parseSettingsBackupPayload(JSON.stringify({
+        schema_version: 3,
+        settings: {
+          installation: { hpGeneration: generation },
+          sensor_sources: { flowSource: backupFlow, ...(qFlow ? { qFlowSource: qFlow } : {}) },
+        },
+      }));
+      await restoreSettingsBackup();
+      assert.equal(settings.hpGeneration, refused ? "V2" : generation);
+      assert.equal(settings.qFlowSource, expected);
+      if (refused) {
+        assert.match(state.controlError || state.settingsBackupError, /CiC/);
+        assert.equal(state.settingsBackupRestoreResult, null);
+        assert.equal(controller.sources.has("Flow Source"), false);
+        assert.ok(state.settingsBackupDraft);
+      } else {
+        const result = state.settingsBackupRestoreResult;
+        assert.ok(result, state.settingsBackupError);
+        assert.equal(controller.sources.get("Flow Source"), "Outdoor unit");
+        assert.ok(result.applied.includes("qFlowSource"));
+      }
+    });
+  });
+}
+
 for (const schemaVersion of [1, 2, 3]) {
   for (const outsideSource of ["Auto", "Outdoor unit", "HA input", "API input", "MQTT"]) {
     if (schemaVersion === 1 && outsideSource === "MQTT") continue;

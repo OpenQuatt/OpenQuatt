@@ -12,12 +12,8 @@ substitutions:
   oq_ot_room_setpoint_fresh_expr: "id(oq_ot_slave_hub).master_room_setpoint_fresh()"
   oq_ot_supply_target_fresh_expr: "id(oq_ot_slave_hub).master_control_setpoint_fresh()"
 
-esphome:
-  on_boot:
-    # Template selects set their defaults at HARDWARE (800). Restore the
-    # original preference slots before data components and control start.
-    priority: 700
-    then:
+openquatt_source_preferences:
+  - then:
       - lambda: |-
           oq_source_preferences::restore(id(room_temp_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_TEMPERATURE>(id(room_temp_source)), oq_source_preferences::ROOM, "OT thermostat");
           oq_source_preferences::restore(id(room_setpoint_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_SETPOINT>(id(room_setpoint_source)), oq_source_preferences::ROOM, "OT thermostat");

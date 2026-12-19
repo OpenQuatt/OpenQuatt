@@ -53,12 +53,16 @@ select:
     icon: mdi:source-branch
     entity_category: config
     optimistic: true
-    restore_value: true
+    restore_value: false
     options:
       - Auto
       - Local
       - Outdoor unit
     initial_option: Auto
+    set_action:
+      - lambda: |-
+          using namespace oq_source_preferences;
+          save(preference<PreferenceKey::Q_FLOW, Q_FLOW_VERSION>(id(oq_q_flow_source)), Q_FLOW, x.c_str());
 
   - platform: template
     id: oq_controller_flow_meter

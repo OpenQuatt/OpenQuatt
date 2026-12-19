@@ -3084,6 +3084,8 @@ export default {
   },
   storageHistory: {
     legacyHeatingSourceRestoreFailed: "Could not verify OpenTherm as the replacement heating permission source for CiC. {error}",
+    legacyFlowRestoreFailed: "The old CiC flow source could not be migrated safely. Check the Quatt model and the local flow meter ({error}).",
+    legacyFlowRollbackFailed: "The previous setting for {name} could not be restored ({error}).",
     exportDays: "Daily totals only",
     exportDaysHours: "Daily totals + hourly detail",
     exportHours: "Hourly detail only",

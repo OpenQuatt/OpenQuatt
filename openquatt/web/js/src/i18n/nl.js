@@ -3084,6 +3084,8 @@ export default {
   },
   storageHistory: {
     legacyHeatingSourceRestoreFailed: "OpenTherm als vervanging voor CiC-warmtetoestemming kon niet worden bevestigd. {error}",
+    legacyFlowRestoreFailed: "De oude CiC-flowbron kon niet veilig worden omgezet. Controleer het Quatt-model en de lokale flowmeter ({error}).",
+    legacyFlowRollbackFailed: "De vorige instelling voor {name} kon niet worden hersteld ({error}).",
     exportDays: "Alleen dagtotalen",
     exportDaysHours: "Dagtotalen + uurdetail",
     exportHours: "Alleen uurdetail",

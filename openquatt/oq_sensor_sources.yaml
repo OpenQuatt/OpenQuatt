@@ -32,14 +32,29 @@ globals:
   - {id: oq_external_heat_demand_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
   - {id: oq_heating_supply_target_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
 
-esphome:
-  on_boot:
-    # Template selects set their defaults at HARDWARE (800). Restore the
-    # original preference slots before data components and control start.
-    priority: 700
-    then:
+external_components:
+  - source:
+      type: local
+      path: "${external_components_path}"
+    components: [openquatt_source_preferences]
+
+openquatt_source_preferences:
+  - then:
       - lambda: |-
           oq_source_preferences::restore(id(water_supply_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::SUPPLY>(id(water_supply_source)), oq_source_preferences::SUPPLY, "Local");
+          #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+          // Apply the persisted flow route before the first flow calculation.
+          using oq_source_preferences::PreferenceKey;
+          using oq_source_preferences::preference;
+          auto* q_flow = id(oq_q_flow_source);
+          auto& current = preference<PreferenceKey::Q_FLOW, oq_source_preferences::Q_FLOW_VERSION>(q_flow);
+          auto& previous_q_flow = preference<PreferenceKey::LEGACY_Q_FLOW>(q_flow);
+          auto& previous_flow = preference<PreferenceKey::FLOW>(id(flow_source));
+          if (!oq_source_preferences::restore_q_flow(q_flow, current, previous_q_flow, previous_flow,
+                                                     id(hp_generation).current_option() == "V1")) {
+            ESP_LOGW("oq_sources", "CiC flow migration did not persist; will retry on next boot");
+          }
+          #endif
 
 select:
   - platform: template
