@@ -3343,6 +3343,7 @@ export default {
     tariffBackupInvalid: "The tariff data in the backup is invalid.",
     tariffBackupUnavailable: "The controller could not provide tariff data for the backup.",
     tariffBackupUnconfirmed: "The controller could not confirm restoration of this tariff data.",
+    tariffBackupEnergyIncomplete: "Your existing cost adjustments were kept because energy history was only partially restored or failed to restore.",
     backupDownloaded: "Settings backup downloaded.",
     backupExportFailed: "Backup export failed. {error}",
     backupReadFailed: "The backup file could not be read. {error}",

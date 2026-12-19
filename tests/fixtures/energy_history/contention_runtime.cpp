@@ -1342,9 +1342,24 @@ int main() {
     for (int hour = 0; hour < 24; ++hour) line += "|10|20|0";
     for (int hour = 0; hour < 24; ++hour) line += hour == 4 ? "|-1|0|3" : "|0|0|0";
     assert(imported.import_days(line.c_str(), "", true).find(R"("hour_written":1)") != std::string::npos);
+
+    // An installation export omits unknown heat pump counters from a gas-only hour.
+    OpenQuattEnergyHistory sparse;
+    prepare(sparse);
+    std::string gas_line = "hourdaycost|20261115|512";
+    for (int hour = 0; hour < 24; ++hour)
+      gas_line +=
+          hour == 9 ? "|4294967295|4294967295|4294967295|4294967295|4294967295|8790|4294967295" : "|0|0|0|0|0|0|0";
+    for (int hour = 0; hour < 24; ++hour) gas_line += hour == 9 ? "|0|14|2" : "|0|0|0";
+    assert(sparse.import_days(gas_line.c_str(), "", true).find(R"("hour_written":1)") != std::string::npos);
     const HourStateLock imported_lock(&imported.mutex, 0);
     assert(imported.read_hour_day_record_(0, &record) && imported.hour_day_record_valid_(record));
     assert(record.costs.valid(record.crc32) && record.costs.hours[4].gas == 0 && record.costs.hours[4].flags == 3);
+    const HourStateLock sparse_lock(&sparse.mutex, 0);
+    assert(sparse.read_hour_day_record_(0, &record) && sparse.hour_day_record_valid_(record));
+    assert(record.hour_mask == (1U << 9) && record.hours[9].electrical_input_wh == UINT32_MAX &&
+           record.hours[9].heatpump_heat_output_wh == UINT32_MAX && record.hours[9].boiler_heat_output_wh == 8790);
+    assert(record.costs.valid(record.crc32) && record.costs.hours[9].gas == 14 && record.costs.hours[9].flags == 2);
   }
 
   {

@@ -3343,6 +3343,7 @@ export default {
     tariffBackupInvalid: "De tariefgegevens in de back-up zijn ongeldig.",
     tariffBackupUnavailable: "De controller kon de tariefgegevens voor de back-up niet leveren.",
     tariffBackupUnconfirmed: "De controller heeft het herstel van deze tariefgegevens niet bevestigd.",
+    tariffBackupEnergyIncomplete: "Je bestaande kostenaanpassingen zijn behouden omdat de energiehistorie niet volledig is hersteld.",
     backupDownloaded: "Settings-backup gedownload.",
     backupExportFailed: "Backup exporteren mislukt. {error}",
     backupReadFailed: "Backupbestand kon niet worden gelezen. {error}",

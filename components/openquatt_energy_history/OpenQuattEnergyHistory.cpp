@@ -3815,6 +3815,16 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
       *out = value;
       return true;
     };
+    const auto parse_full_measurements = [&](size_t offset, uint32_t (&values)[7]) {
+      for (size_t i = 0; i < std::size(values); ++i) {
+        const auto& field = fields[offset + i];
+        if (field == "4294967295")
+          values[i] = UNKNOWN_WH;
+        else if (!parse_import_uint32_(field, &values[i]))
+          return false;
+      }
+      return true;
+    };
     if (fields[0] == "day" || fields[0] == "daycost") {
       const bool includes_costs = fields[0] == "daycost";
       if (includes_costs && fields.size() != 16U) {
@@ -3849,17 +3859,7 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
         parsed_values[2] = 0U;
         parsed_values[4] = 0U;
       } else if (parsed) {
-        for (size_t i = 0; i < std::size(parsed_values); ++i) {
-          const auto& field = fields[2U + i];
-          // A native cost row can preserve other measurements when an
-          // electricity or heat counter is unavailable (for example gas only).
-          if (includes_costs && field == "4294967295")
-            parsed_values[i] = UNKNOWN_WH;
-          else if (!parse_import_uint32_(field, &parsed_values[i])) {
-            parsed = false;
-            break;
-          }
-        }
+        parsed = parse_full_measurements(2U, parsed_values);
       }
       if (!parsed) {
         ++invalid;
@@ -3975,13 +3975,7 @@ std::string OpenQuattEnergyHistory::import_history_records(const std::string& re
           parsed_values[2] = 0U;
           parsed_values[4] = 0U;
         } else {
-          valid = parse_import_uint32_(fields[offset], &parsed_values[0]) &&
-                  parse_import_uint32_(fields[offset + 1U], &parsed_values[1]) &&
-                  parse_import_uint32_(fields[offset + 2U], &parsed_values[2]) &&
-                  parse_import_uint32_(fields[offset + 3U], &parsed_values[3]) &&
-                  parse_import_uint32_(fields[offset + 4U], &parsed_values[4]) &&
-                  parse_import_uint32_(fields[offset + 5U], &parsed_values[5]) &&
-                  parse_import_uint32_(fields[offset + 6U], &parsed_values[6]);
+          valid = parse_full_measurements(offset, parsed_values);
         }
         if (valid) {
           values = EnergyHistoryValues{parsed_values[0], parsed_values[1], parsed_values[2], parsed_values[3],
@@ -4112,9 +4106,7 @@ bool OpenQuattEnergyHistory::write_export_record_(ChunkedTextWriter* writer, uin
          write_export_wh_field_(writer, "energy_boiler_heat", values.boiler_heat_output_wh) &&
          write_export_wh_field_(writer, "heating_input_wh", values.heating_input_wh) &&
          write_export_wh_field_(writer, "cooling_input_wh", values.cooling_input_wh) &&
-         (day_costs == nullptr ||
-          write_export_wh_field_(writer, "system_heat_output_wh", values.system_heat_output_wh)) &&
-         writer->printf("}");
+         write_export_wh_field_(writer, "system_heat_output_wh", values.system_heat_output_wh) && writer->printf("}");
 }
 
 void OpenQuattEnergyHistory::clear_export_hour_marks_() {

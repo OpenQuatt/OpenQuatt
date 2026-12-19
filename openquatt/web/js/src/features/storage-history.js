@@ -502,7 +502,7 @@ import { formatNumber, t } from "../i18n/index.js";
     return parseEnergyHistoryImportWh(record, keys) !== null;
   }
 
-  export function normalizeEnergyHistoryImportDailyRecord(record, native = false) {
+  export function normalizeEnergyHistoryImportDailyRecord(record, preserveUnknown = false) {
     const dateKey = parseEnergyHistoryImportDateKey(
       record.date_key ?? record.dateKey ?? record.date ?? record.from ?? getEnergyHistoryImportTimestampValue(record),
     );
@@ -516,7 +516,7 @@ import { formatNumber, t } from "../i18n/index.js";
         ? typeof value === "string" && /^-?\d{1,19}$/.test(value)
         : Number.isInteger(value) && value >= 0 && value <= 0xffffffff);
     if (costFields !== undefined && !costValid) return null;
-    const unknown = native && costValid ? 0xffffffff : null;
+    const unknown = preserveUnknown ? 0xffffffff : null;
     const electricalInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.electricalInput, unknown);
     const heatpumpHeatOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpHeatOutput, unknown);
     if (electricalInputWh === null || heatpumpHeatOutputWh === null) {
@@ -532,11 +532,13 @@ import { formatNumber, t } from "../i18n/index.js";
       ENERGY_HISTORY_IMPORT_VALUE_KEYS.systemHeatOutput,
       unknown ?? (heatpumpHeatOutputWh + boilerHeatOutputWh),
     );
-    const hasFullImportFields = hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatingInput) ||
+    const hasFullImportFields = preserveUnknown || hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatingInput) ||
       hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.coolingInput) ||
       hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpCoolingOutput) ||
       hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.systemHeatOutput);
-    if ([heatingInputWh, coolingInputWh, heatpumpCoolingOutputWh, boilerHeatOutputWh, systemHeatOutputWh].some((value) => value === null)) {
+    const readings = [electricalInputWh, heatingInputWh, coolingInputWh, heatpumpHeatOutputWh,
+      heatpumpCoolingOutputWh, boilerHeatOutputWh, systemHeatOutputWh];
+    if (readings.includes(null) || (preserveUnknown && readings.every(value => value === unknown))) {
       return null;
     }
 
@@ -581,8 +583,8 @@ import { formatNumber, t } from "../i18n/index.js";
     return -1;
   }
 
-  export function normalizeEnergyHistoryImportHourlyRecord(record) {
-    const normalized = normalizeEnergyHistoryImportDailyRecord(record);
+  export function normalizeEnergyHistoryImportHourlyRecord(record, native = false) {
+    const normalized = normalizeEnergyHistoryImportDailyRecord(record, native);
     const hour = parseEnergyHistoryImportHour(record);
     if (!normalized || hour < 0 || hour > 23) {
       return null;
@@ -730,11 +732,12 @@ import { formatNumber, t } from "../i18n/index.js";
   function normalizeEnergyHistoryImportRows(dailyRows, hourlyRows, source) {
     const recordsByDate = new Map();
     const hourRecordsByKey = new Map();
+    const native = source === "openquatt.quatt_insights_daily.v1";
     let duplicates = 0;
     let invalid = 0;
 
     dailyRows.forEach((row) => {
-      const record = normalizeEnergyHistoryImportDailyRecord(row, source === "openquatt.quatt_insights_daily.v1");
+      const record = normalizeEnergyHistoryImportDailyRecord(row, native);
       if (!record) {
         invalid += 1;
         return;
@@ -746,7 +749,7 @@ import { formatNumber, t } from "../i18n/index.js";
     });
 
     hourlyRows.forEach((row) => {
-      const record = normalizeEnergyHistoryImportHourlyRecord(row);
+      const record = normalizeEnergyHistoryImportHourlyRecord(row, native);
       if (!record) {
         invalid += 1;
         return;
@@ -1733,7 +1736,7 @@ import { formatNumber, t } from "../i18n/index.js";
 
   async function restoreInstallationHistory(history, selection, skipped, archiveIntent) {
     const results = [];
-    if (!history) return results;
+    if (!history) return { results, energyComplete: false };
     const energy = selection.energy ? await restoreInstallationEnergy(history.energy, skipped) : null;
     if (energy) results.push({ label: t("settingsStorage.pageEnergyTitle"), ...energy });
     const native = [
@@ -1777,7 +1780,7 @@ import { formatNumber, t } from "../i18n/index.js";
           t("installationBackup.energyRetry", { error: error.message }));
       }
     }
-    return results;
+    return { results, energyComplete: energy?.complete === true };
   }
 
   async function restoreInstallationEnergy(energy, skipped) {
@@ -2197,9 +2200,14 @@ import { formatNumber, t } from "../i18n/index.js";
 
     }
 
-    async function applyTariffBackup(kind) {
+    async function applyTariffBackup(kind, deferred = false) {
       if (!selection.settings || !draft.tariffs) return 0;
       const label = t(kind === "catalog" ? "storageHistory.tariffBackupCatalog" : "storageHistory.tariffBackupCorrections");
+      if (deferred) {
+        skipped.push({ key: "tariffs." + kind, section: label, label,
+          reason: t("storageHistory.tariffBackupEnergyIncomplete"), severity: "error" });
+        return 1;
+      }
       try {
         if (isDevPreviewEnvironmentForFetches()) throw Error(t("installationBackup.preview"));
         await restoreTariffBackup(draft.tariffs, kind);
@@ -2225,8 +2233,9 @@ import { formatNumber, t } from "../i18n/index.js";
       }
       await applyTariffBackup("catalog");
       const settingsSkipped = skipped.length;
-      const historyResults = await restoreInstallationHistory(draft.history, selection, skipped, archiveIntent);
-      const correctionsSkipped = await applyTariffBackup("corrections");
+      const { results: historyResults, energyComplete } =
+        await restoreInstallationHistory(draft.history, selection, skipped, archiveIntent);
+      const correctionsSkipped = await applyTariffBackup("corrections", selection.energy && !energyComplete);
       try {
         updateInstallationRestoreProgress("refresh");
         await syncEntities();

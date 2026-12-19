@@ -49,12 +49,28 @@ test("Een volledige back-up bewaart de tariefgegevens bij de instellingen", asyn
   assert.throws(() => parseSettingsBackupPayload(text.replace(tariffs.corrections, "ongeldig"), "backup.json"));
 
   const gasDay = { date: "2026-11-28", energy_boiler_heat: 8790, cost_v1: ["0", "1200000000000", 0, 0, 0, 1000000, 34] };
-  const gasFile = buildInstallationBackupFile({ ...settings, tariffs }, { ...energy, days: [gasDay] }, null, null);
+  const gasHour = { date: gasDay.date, hour: 8, energy_boiler_heat: 800, hour_cost_v1: [0, 14, 2] };
+  const unpricedHour = { date: gasDay.date, hour: 9, energy_boiler_heat: 700 };
+  const unpricedDay = { date: "2026-11-29", energy_boiler_heat: 1500 };
+  const gasFile = buildInstallationBackupFile({ ...settings, tariffs },
+    { ...energy, days: [gasDay, unpricedDay], hourly: [gasHour, unpricedHour] }, null, null);
   const gas = parseSettingsBackupPayload(await gasFile.text(), "backup.json").history.energy;
+  const noMeasurements = buildInstallationBackupFile({ ...settings, tariffs },
+    { ...energy, days: [{ date: gasDay.date, cost_v1: gasDay.cost_v1 }] }, null, null);
+  const invalid = await noMeasurements.text();
+  assert.throws(() => parseSettingsBackupPayload(invalid, "backup.json"));
   assert.equal(gas.invalid, 0);
   assert.equal(gas.records[0].electricalInputWh, 0xffffffff);
   assert.equal(gas.records[0].heatpumpHeatOutputWh, 0xffffffff);
   assert.deepEqual(gas.records[0].costFields, gasDay.cost_v1);
+  assert.equal(gas.records[1].electricalInputWh, 0xffffffff);
+  assert.equal(gas.records[1].boilerHeatOutputWh, 1500);
+  assert.equal(gas.records[1].costFields, undefined);
+  assert.deepEqual(gas.hourRecords.map(({ hour, electricalInputWh, heatpumpHeatOutputWh, boilerHeatOutputWh, hourCost }) =>
+    [hour, electricalInputWh, heatpumpHeatOutputWh, boilerHeatOutputWh, hourCost]), [
+    [8, 0xffffffff, 0xffffffff, 800, [0, 14, 2]],
+    [9, 0xffffffff, 0xffffffff, 700, undefined],
+  ]);
 });
 
 function streamedEnergy(t) {
@@ -460,40 +476,104 @@ test("installation restore passes energy to the duplicate-aware controller and r
   assert.match(uncertain.skipped.find(({ key }) => key === "energy").detail, /opslag niet bevestigd/);
 });
 
-test("energy restore shows confirmed progress and keeps the first batch when a later batch fails", async (t) => {
+test("installation restore preserves target corrections after failed or incomplete energy import", async (t) => {
   const previous = { ...state };
   t.after(() => Object.assign(state, previous));
   const days = Array.from({ length: 150 }, (_, offset) => ({
     ...energy.days[0],
     date: new Date((epoch - offset * 86400) * 1000).toISOString().slice(0, 10),
   }));
-  const file = buildInstallationBackupFile(settings, { ...energy, days }, null, null);
+  const gasHour = { date: energy.days[0].date, hour: 9, energy_boiler_heat: 800, hour_cost_v1: [0, 14, 2] };
+  const tariffs = { version: 1, catalog: "01".repeat(468), corrections: "02".repeat(536) };
+  const originalCorrection = "03".repeat(536);
+  const target = { version: 1, catalog: "00".repeat(468), corrections: originalCorrection,
+    catalog_revision: 3, correction_revision: 7, csrf_token: "mock-token" };
+  const text = await buildInstallationBackupFile({ ...settings, tariffs }, { ...energy, days, hourly: [gasHour] }, null, null).text();
+
   state.nativeOpen = true;
-  state.systemModal = "settings-backup-restore";
-  state.settingsBackupSelection = null;
-  state.settingsBackupDraft = parseSettingsBackupPayload(await file.text());
+  let writing = "fail-first";
+  let batch = 0;
   let firstBatch = 0;
-  let writes = 0;
+  const stored = new Set();
+  const phases = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url === "/openquatt/entities") {
       assert.match(renderSystemModal(), /<progress aria-label="Gegevens verversen…">/);
       return Response.json({ entities: {}, missing: [] });
     }
+    if (url === "/energy/contracts?backup=1") return Response.json(target);
+    if (url === "/energy/contracts?ticket=1") return Response.json({ status: "saved" });
+    if (url === "/energy/contracts") {
+      assert.equal(options.body.get("csrf_token"), "mock-token");
+      const kind = options.body.has("restore_catalog") ? "catalog" : "corrections";
+      assert.equal(options.body.get("restore_" + kind), tariffs[kind]);
+      assert.equal(options.body.get("revision"), String(target[kind === "catalog" ? "catalog_revision" : "correction_revision"]));
+      phases.push(kind);
+      target[kind] = tariffs[kind];
+      target[kind === "catalog" ? "catalog_revision" : "correction_revision"] += 1;
+      return Response.json({ ticket: 1 }, { status: 202 });
+    }
     if (url === "/energy/history?meta=1") return new Response("@csrf|example\n@restore_preserve|1\n");
     assert.equal(url, "/energy/history/import");
-    writes += 1;
-    if (writes === 1) {
-      firstBatch = options.body.get("records").split("\n").length - 1;
-      assert.ok(firstBatch > 0 && firstBatch < days.length);
-      return Response.json({ ok: true, written: firstBatch });
+    assert.equal(options.body.get("preserve"), "1");
+    assert.equal(target.catalog, tariffs.catalog);
+    phases.push("energy");
+    batch += 1;
+    const records = options.body.get("records").split("\n").slice(1);
+    if (writing === "fail-first" || (writing === "fail-later" && batch === 2)) {
+      if (batch === 2) assert.match(renderSystemModal(), new RegExp(`value="${firstBatch}" max="${days.length + 1}"`));
+      return new Response(null, { status: 503 });
     }
-    assert.match(renderSystemModal(), new RegExp(`value="${firstBatch}" max="${days.length}"`));
-    return new Response(null, { status: 503 });
+    if (writing === "capacity") return Response.json({ ok: true, skipped: records.length });
+    let written = 0;
+    let hour_written = 0;
+    let duplicates = 0;
+    for (const record of records) {
+      if (stored.has(record)) duplicates += 1;
+      else if (record.startsWith("hourdaycost")) hour_written += 1;
+      else written += 1;
+      stored.add(record);
+    }
+    if (batch === 1 && writing === "fail-later") firstBatch = written;
+    return Response.json({ ok: true, written, hour_written, duplicates });
   });
-  await restoreSettingsBackup();
-  assert.equal(writes, 2);
-  assert.match(state.controlNotice, /Volledig: 0.*Gedeeltelijk: 1.*Niet hersteld: 0/);
-  assert.match(state.settingsBackupRestoreResult.historyResults[0].detail, new RegExp(`${firstBatch} dagrecords geïmporteerd`));
+
+  async function restore() {
+    batch = 0;
+    state.systemModal = "settings-backup-restore";
+    state.settingsBackupSelection = null;
+    state.settingsBackupDraft = parseSettingsBackupPayload(text);
+    await restoreSettingsBackup();
+    return state.settingsBackupRestoreResult;
+  }
+
+  for (const attempt of ["fail-first", "fail-later", "capacity"]) {
+    writing = attempt;
+    const result = await restore();
+    assert.equal(target.corrections, originalCorrection);
+    assert.equal(target.correction_revision, 7);
+    assert.ok(!result.applied.includes("tariffs.corrections"));
+    assert.match(result.skipped.find(item => item.key === "tariffs.corrections").reason, /behouden/);
+    if (attempt === "fail-later") {
+      assert.equal(batch, 2);
+      assert.ok(firstBatch > 0 && firstBatch < days.length);
+      assert.equal(result.historyResults[0].partial, true);
+      assert.equal(stored.size, firstBatch);
+    }
+  }
+
+  writing = "retry";
+  const result = await restore();
+  assert.ok(result.historyResults[0].complete);
+  assert.ok(!result.skipped.some(({ key }) => key.startsWith("tariffs.")));
+  assert.equal(target.corrections, tariffs.corrections);
+  assert.equal(target.correction_revision, 8);
+  assert.deepEqual(phases.filter(phase => phase !== "energy"), ["catalog", "corrections"]);
+  assert.deepEqual(phases.slice(-2), ["energy", "corrections"]);
+  assert.equal(stored.size, days.length + 1);
+  const hourLine = [...stored].find(record => record.startsWith("hourdaycost"));
+  assert.deepEqual(hourLine.split("|").slice(3 + 9 * 7, 3 + 10 * 7),
+    ["4294967295", "4294967295", "4294967295", "4294967295", "4294967295", "800", "4294967295"]);
   assert.equal(state.installationBackupRestoreProgress, null);
 });
 
