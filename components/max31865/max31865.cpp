@@ -137,7 +137,9 @@ void MAX31865Sensor::read_data_() {
     if (consecutive_faults_ < max_consecutive_faults_) {
       consecutive_faults_++;
     } else {
-      consecutive_errors_fault_count_++;
+      if (consecutive_errors_fault_count_ != UINT32_MAX) {
+        consecutive_errors_fault_count_++;
+      }
       this->publish_state(NAN);
       this->status_set_error();
     }
