@@ -51,6 +51,8 @@ De ijklijn stuurt de pomp aan. OpenQuatt vertaalt het bestaande flowsetpoint voo
 
 OpenQuatt schakelt het noodbedrijf alleen in op jouw verzoek. Na een herstart staat het uit. Buiten het geijkte bereik gebruikt OpenQuatt de gewone pompregeling en is de noodflow voor de minimumflowcontrole ongeldig. Kies dan een setpoint binnen het bereik of kies een ander flowpad. Bij ketelbedrijf gebruikt OpenQuatt de gemeten flow.
 
+Tijdens het nadraaien van de pompen houdt OpenQuatt de lowflow-timer op nul zolang de pompen de actuele uitloopsnelheid bevestigen en de geschatte flow voldoende is. Voor een nieuwe compressorstart moeten de pompen de iPWM-opdracht voor het gevraagde flowsetpoint bevestigen.
+
 ## Overstappen van de CiC
 
 De live JSON-feed van de CiC is vervallen. Sluit de sensoren en thermostaat aan volgens de [aansluithandleiding van de Heatpump Controller Q](../q-edition.md). Controleer daarna onder **Sensorselectie** of de gekozen bronnen meetwaarden leveren.

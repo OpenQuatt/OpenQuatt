@@ -200,9 +200,12 @@ class Runtime {
     if (!uses_emergency_minimum_flow()) return id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
     // The target alone is not proof of circulation. Only estimate from the
     // fresh, matching readbacks and healthy pump feedback used by estimate().
-    if (!emergency_command_ || id(oq_flow_last_pwm) != emergency_command_ || !command_since_(emergency_command_since_))
-      return NAN;
-    return estimate(emergency_command_);
+    return confirmed_command_flow(emergency_command_, emergency_command_since_);
+  }
+
+  float confirmed_command_flow(int pwm, uint64_t since_ms) {
+    if (!pwm || id(oq_flow_last_pwm) != pwm || !command_since_(since_ms)) return NAN;
+    return estimate(pwm);
   }
 
   std::string emergency_range() {

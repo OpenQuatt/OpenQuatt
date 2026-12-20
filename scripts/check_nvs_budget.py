@@ -34,6 +34,9 @@ CUSTOM_PREFERENCE_LAYOUTS = (
     ("openquatt_usage_telemetry", 28, 1),
     ("openquatt_performance_telemetry", 8, 1),
     ("openquatt_network", 8, 1),
+    ("openquatt_energy_history", 160, 2),  # Bewaarde proefcontracten per drager.
+    ("openquatt_energy_history", 468, 2),  # Current and retained pilot catalogues.
+    ("openquatt_energy_history", 536, 2),  # Current and retained pilot corrections.
     ("openquatt_incident_manager", 8, 3),
     ("openquatt_debug_recorder", 2, 1),
     ("openquatt_odu_settings", 16, 1),
@@ -153,7 +156,7 @@ def estimate_custom_preferences(config: Any) -> dict[str, int]:
     for component, payload_bytes, blobs_per_instance in CUSTOM_PREFERENCE_LAYOUTS:
         count = component_instances(config, component)
         if count:
-            entries[component] = count * blobs_per_instance * blob_entries(payload_bytes)
+            entries[component] = entries.get(component, 0) + count * blobs_per_instance * blob_entries(payload_bytes)
     if "openquatt_source_preferences" in config and any(
         str(item.get("id")) == "oq_q_flow_source" for item in config.get("select", [])
     ):

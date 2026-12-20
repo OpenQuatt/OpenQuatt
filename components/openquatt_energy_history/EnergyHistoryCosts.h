@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +30,7 @@ struct PriceSpan {
   uint32_t priced_ms{};
   uint32_t elapsed_ms{};
   bool mixed_rates{};
+  bool carried_rate{};
 };
 
 // A provider publishes bounded, half-open UTC periods in billing units.
@@ -53,41 +55,90 @@ inline bool valid_tariff_periods(const TariffPeriod* periods, size_t count) {
   return true;
 }
 
-// Call only with periods validated on ingestion. Do not extrapolate into a
-// missing quarter/day, or price an interval whose clock/sample is unusable.
-inline PriceSpan tariff_span(const TariffPeriod* periods, size_t count, uint64_t end_ms, uint32_t elapsed_ms) {
-  PriceSpan span{0, 0, elapsed_ms};
-  if (elapsed_ms == 0U || elapsed_ms > MAX_SAMPLE_MS || end_ms < elapsed_ms) return span;
-  const uint64_t start_ms = end_ms - elapsed_ms;
-  const auto milliseconds = [](uint32_t seconds) { return static_cast<uint64_t>(seconds) * 1000U; };
-  size_t first = 0;
-  for (size_t last = count; first < last;) {
-    const size_t middle = first + (last - first) / 2U;
-    if (milliseconds(periods[middle].ends_at) <= start_ms) {
-      first = middle + 1U;
-    } else {
-      last = middle;
-    }
-  }
-  int32_t first_price = NO_PRICE;
-  for (size_t i = first; i < count; ++i) {
-    const auto& period = periods[i];
-    const uint64_t begin = milliseconds(period.starts_at);
-    if (begin >= end_ms) break;
-    const uint64_t end = milliseconds(period.ends_at);
-    const auto overlap = static_cast<uint32_t>((end < end_ms ? end : end_ms) - (begin > start_ms ? begin : start_ms));
-    if (first_price == NO_PRICE) first_price = period.price;
-    span.mixed_rates |= period.price != first_price;
-    span.priced_ms += overlap;
-    span.price_ms += static_cast<int64_t>(period.price) * overlap;
-  }
-  return span;
-}
+// A dynamic source may keep its last price for bookkeeping while the next
+// quote is unavailable. The scope boundary belongs to the selected contract.
+struct TariffCarry {
+  const TariffPeriod* previous{};
+  uint64_t from_ms{};
+  bool enabled{};
+};
 
 struct TariffSchedule {
   const TariffPeriod* periods{};
   size_t count{};
+  uint64_t valid_from_ms{};
+  TariffCarry carry{};
 };
+
+constexpr uint64_t tariff_ms(uint32_t seconds) { return static_cast<uint64_t>(seconds) * 1000U; }
+
+// Only consider prices whose announced interval has already started.
+inline const TariffPeriod* latest_tariff_started(const TariffPeriod* periods, size_t count, uint64_t utc_ms) {
+  size_t first = 0;
+  for (size_t last = count; first < last;) {
+    const size_t middle = first + (last - first) / 2U;
+    if (tariff_ms(periods[middle].starts_at) <= utc_ms)
+      first = middle + 1U;
+    else
+      last = middle;
+  }
+  return first ? &periods[first - 1U] : nullptr;
+}
+
+// Call only with periods validated on ingestion. A gap can use an earlier
+// quote only when the caller supplied a continuation policy for this source.
+inline PriceSpan tariff_span(const TariffPeriod* periods, size_t count, uint64_t end_ms, uint32_t elapsed_ms,
+                             uint64_t valid_from_ms = 0, TariffCarry carry = {}) {
+  PriceSpan span{0, 0, elapsed_ms};
+  if (elapsed_ms == 0U || elapsed_ms > MAX_SAMPLE_MS || end_ms < elapsed_ms) return span;
+  uint64_t cursor = std::max(end_ms - elapsed_ms, valid_from_ms);
+  if (cursor >= end_ms) return span;
+  size_t first = 0;
+  for (size_t last = count; first < last;) {
+    const size_t middle = first + (last - first) / 2U;
+    if (tariff_ms(periods[middle].ends_at) <= cursor)
+      first = middle + 1U;
+    else
+      last = middle;
+  }
+
+  int32_t first_price = NO_PRICE;
+  const auto add = [&](int32_t price, uint64_t start, uint64_t end) {
+    if (start >= end) return;
+    if (first_price == NO_PRICE) first_price = price;
+    span.mixed_rates |= price != first_price;
+    const auto overlap = static_cast<uint32_t>(end - start);
+    span.priced_ms += overlap;
+    span.price_ms += static_cast<int64_t>(price) * overlap;
+  };
+  const TariffPeriod* previous = first ? &periods[first - 1U] : nullptr;
+  const auto fill_gap = [&](uint64_t end) {
+    if (!carry.enabled || cursor >= end) return;
+    const auto admissible = [&](const TariffPeriod* row) {
+      return row && row->price != NO_PRICE && tariff_ms(row->starts_at) <= cursor &&
+             tariff_ms(row->ends_at) > carry.from_ms;
+    };
+    const auto* quote = admissible(previous) ? previous : nullptr;
+    if (admissible(carry.previous) && (!quote || carry.previous->starts_at > quote->starts_at)) quote = carry.previous;
+    const auto from = std::max(cursor, carry.from_ms);
+    if (!quote || from >= end) return;
+    add(quote->price, from, end);
+    span.carried_rate = true;
+  };
+
+  for (size_t i = first; i < count; ++i) {
+    const auto& period = periods[i];
+    const auto begin = tariff_ms(period.starts_at);
+    if (begin >= end_ms) break;
+    fill_gap(begin);
+    const auto end = std::min(tariff_ms(period.ends_at), end_ms);
+    add(period.price, std::max(cursor, begin), end);
+    cursor = end;
+    previous = &period;
+  }
+  fill_gap(end_ms);
+  return span;
+}
 
 // Instantaneous purchase price for control. Unlike tariff_span, this never
 // averages back into an earlier booking window.
@@ -343,7 +394,7 @@ struct DayCosts {
         return false;
       }
       this->flags |= uses_gas ? GAS_SEEN : ELECTRICITY_SEEN;
-      if ((price.priced_ms != elapsed || price.mixed_rates) && quantity != 0U) {
+      if ((price.priced_ms != elapsed || price.mixed_rates || price.carried_rate) && quantity != 0U) {
         this->flags |= SPLIT_ESTIMATE;
       }
     }
@@ -355,7 +406,8 @@ struct DayCosts {
       if (covered < duration) entry.flags |= gap;
       if (uses_gas) entry.flags |= GAS_ESTIMATE;
       if (source == Auxiliary::ELECTRIC) entry.flags |= ELECTRIC_AUX_ESTIMATE;
-      if (quantity && (split || price.mixed_rates || (covered && covered < duration))) entry.flags |= SPLIT_ESTIMATE;
+      if (quantity && (split || price.mixed_rates || price.carried_rate || (covered && covered < duration)))
+        entry.flags |= SPLIT_ESTIMATE;
       bucket->accumulate(entry);
     };
     if (suffix != nullptr && previous != nullptr) {
@@ -461,7 +513,8 @@ class Meter {
           (new_day && (local_day_ms == 0U || local_day_ms > elapsed + 2000U))) {
         return PriceSpan{0, 0, elapsed == 0U ? 1U : elapsed};
       }
-      return tariff_span(forecast.periods, forecast.count, utc_ms, new_day ? local_day_ms : elapsed);
+      return tariff_span(forecast.periods, forecast.count, utc_ms, new_day ? local_day_ms : elapsed,
+                         forecast.valid_from_ms, forecast.carry);
     };
     if (new_day && known_time && previous && local_day_ms < electric_price.elapsed_ms &&
         electric_price.elapsed_ms <= MAX_SAMPLE_MS && local_day_ms > 0U) {
@@ -487,7 +540,8 @@ class Meter {
       const auto* schedule = gas ? gas_schedule : electric_schedule;
       bool timed = known_time;
       if (split && schedule)
-        tail = schedule_clock_valid ? tariff_span(schedule->periods, schedule->count, utc_ms, within_hour)
+        tail = schedule_clock_valid ? tariff_span(schedule->periods, schedule->count, utc_ms, within_hour,
+                                                  schedule->valid_from_ms, schedule->carry)
                                     : PriceSpan{0, 0, within_hour};
       else if (split)
         timed &= gas ? gas_tail_known : electric_tail_known;
@@ -592,16 +646,19 @@ struct __attribute__((packed)) CostRecord {
 static_assert(sizeof(CostRecord) == 56U);
 static_assert(offsetof(CostRecord, checksum) == 52U);
 
-inline uint32_t checksum(const CostRecord& record) {
-  const auto* bytes = reinterpret_cast<const uint8_t*>(&record);
+inline uint32_t crc32_bytes(const uint8_t* bytes, size_t count) {
   uint32_t crc = UINT32_MAX;
-  for (size_t i = 0; i < offsetof(CostRecord, checksum); ++i) {
+  for (size_t i = 0; i < count; ++i) {
     crc ^= bytes[i];
     for (unsigned bit = 0; bit < 8U; ++bit) {
       crc = (crc >> 1U) ^ ((crc & 1U) != 0U ? 0xEDB88320U : 0U);
     }
   }
   return ~crc;
+}
+
+inline uint32_t checksum(const CostRecord& record) {
+  return crc32_bytes(reinterpret_cast<const uint8_t*>(&record), offsetof(CostRecord, checksum));
 }
 
 inline CostRecord pack(const DayCosts& day, uint32_t sequence, uint32_t fingerprint, uint32_t date_key) {

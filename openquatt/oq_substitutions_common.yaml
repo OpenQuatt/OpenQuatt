@@ -43,7 +43,7 @@ external_components_path: "${components_root}"      # Local custom component dir
 oq_timezone: "Europe/Amsterdam"                         # SNTP timezone used by runtime timestamps.
 oq_webserver_css_include: "${openquatt_root}/web/css/openquatt-app.css" # Bundled OpenQuatt web UI stylesheet.
 oq_webserver_js_include: "${openquatt_root}/web/js/openquatt-app.js" # Bundled OpenQuatt web UI script.
-oq_webserver_js_url: ""                               # Custom OpenQuatt app is primary; load ESPHome fallback lazily on demand.
+oq_webserver_js_url: ""                               # Serve only the bundled OpenQuatt app; no external ESPHome frontend.
 web_auth_bootstrap_username: "admin"                  # Bootstrap username used to keep web auth support compiled in.
 web_auth_bootstrap_password: "openquatt"              # Bootstrap password used to keep web auth support compiled in.
 web_auth_default_enabled: false                       # Web auth is opt-in by default for new installs.

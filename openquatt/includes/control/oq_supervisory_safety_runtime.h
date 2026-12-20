@@ -39,6 +39,7 @@ struct TickConfig {
   float frost_off_c;
   uint32_t frost_nan_grace_s;
   uint32_t otb_field_timeout_s;
+  bool compressor_postflow_active;
 };
 
 class Runtime {
@@ -51,10 +52,26 @@ class Runtime {
     }
 
     const float outside_safety_c = oq_sensor_source::runtime().outside_safety_temperature();
-    const float minimum_flow_input = oq_flow_calibration::runtime().minimum_interlock_flow();
+    auto& calibration = oq_flow_calibration::runtime();
+    const float minimum_flow_input = calibration.minimum_interlock_flow();
+    const bool emergency_postflow =
+        tick.compressor_postflow_active && id(oq_control_mode_code) == 1 && calibration.uses_emergency_minimum_flow();
+    const int postflow_pwm = emergency_postflow ? id(oq_flow_last_pwm) : 0;
+    if (postflow_pwm != this->postflow_pwm_) {
+      this->postflow_pwm_ = postflow_pwm;
+      this->postflow_command_since_ms_ = oq_sources::monotonic_ms();
+    }
+    // Compressor release still requires confirmation of its requested flow.
+    const float confirmed_postflow_lph =
+        calibration.confirmed_command_flow(postflow_pwm, this->postflow_command_since_ms_);
     const oq_supervisory_safety::Input input{
-        tick.now_ms,        tick.flow_guard_required,        std::isfinite(minimum_flow_input),
-        minimum_flow_input, std::isfinite(outside_safety_c), outside_safety_c,
+        tick.now_ms,
+        tick.flow_guard_required,
+        std::isfinite(minimum_flow_input),
+        minimum_flow_input,
+        std::isfinite(outside_safety_c),
+        outside_safety_c,
+        confirmed_postflow_lph,
     };
     const oq_supervisory_safety::Config config{
         tick.minimum_flow_lph,
@@ -127,6 +144,8 @@ class Runtime {
   }
 
   bool hydrated_ = false;
+  int postflow_pwm_ = 0;
+  uint64_t postflow_command_since_ms_ = 0;
   oq_supervisory_safety::State state_;
 };
 

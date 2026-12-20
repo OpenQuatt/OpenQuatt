@@ -28,7 +28,6 @@ function withBackupState(run) {
   const previous = {
     drafts: state.drafts,
     entities: state.entities,
-    nativeOpen: state.nativeOpen,
     settingsBackupBusy: state.settingsBackupBusy,
     settingsBackupDraft: state.settingsBackupDraft,
     settingsBackupError: state.settingsBackupError,
@@ -37,7 +36,6 @@ function withBackupState(run) {
   };
   state.drafts = {};
   state.entities = {};
-  state.nativeOpen = true;
   state.settingsBackupBusy = false;
   state.settingsBackupError = "";
   state.settingsBackupMqttPassword = "";

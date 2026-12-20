@@ -346,10 +346,6 @@ export { hasEntity } from "./entity-store.js";
     if (typeof document === "undefined") {
       return;
     }
-    if (state.nativeOpen) {
-      document.title = "ESPHome fallback • OpenQuatt";
-      return;
-    }
     const viewLabel = getAppViewLabel();
     document.title = `${viewLabel} • OpenQuatt`;
   }
@@ -358,23 +354,6 @@ export { hasEntity } from "./entity-store.js";
     if (typeof document === "undefined") {
       return;
     }
-    if (state.nativeOpen) {
-      document.documentElement.classList.add("oq-surface-native");
-      if (document.body) {
-        document.body.classList.add("oq-surface-native");
-      }
-      document.documentElement.classList.remove("oq-page-dark", "oq-page-light");
-      if (document.body) {
-        document.body.classList.remove("oq-page-dark", "oq-page-light");
-      }
-      return;
-    }
-
-    document.documentElement.classList.remove("oq-surface-native");
-    if (document.body) {
-      document.body.classList.remove("oq-surface-native");
-    }
-
     const isDark = state.overviewTheme === "dark";
     // Preserve active controls, native pickers and scroll during automatic theme changes.
     for (const shell of state.root?.querySelectorAll(".oq-helper-shell") || []) {

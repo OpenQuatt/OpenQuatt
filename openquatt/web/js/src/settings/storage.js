@@ -590,7 +590,8 @@ import { formatDate, formatNumber, formatTime, t } from "../i18n/index.js";
 
   function getBackupRestoreSectionDetail(key, draft) {
     const history = draft.history;
-    if (key === "settings" && draft.settingsIncluded !== false) return t("installationBackup.settingsContents");
+    if (key === "settings" && draft.settingsIncluded !== false)
+      return t(draft.tariffs ? "installationBackup.settingsWithTariffs" : "installationBackup.settingsContents");
     if (key === "energy" && history?.energy) {
       const { records, hourRecords } = history.energy;
       return t("installationBackup.restoreEnergy", { days: formatNumber(records.length), hours: formatNumber(hourRecords.length) });
