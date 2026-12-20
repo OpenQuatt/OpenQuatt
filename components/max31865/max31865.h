@@ -1,4 +1,4 @@
-// ESPHome 2026.10.0 MAX31865, with per-measurement fault counters only.
+// ESPHome 2026.10.0 MAX31865, with OpenQuatt fault handling.
 // Upstream: https://github.com/esphome/esphome/tree/2026.10.0/esphome/components/max31865
 // License: GPLv3 (runtime), MIT (Python); see LICENSE.
 #pragma once
@@ -34,6 +34,7 @@ class MAX31865Sensor final : public sensor::Sensor,
   void set_nominal_resistance(float nominal_resistance) { rtd_nominal_resistance_ = nominal_resistance; }
   void set_filter(MAX31865ConfigFilter filter) { filter_ = filter; }
   void set_num_rtd_wires(uint8_t rtd_wires) { rtd_wires_ = rtd_wires; }
+  void set_max_consecutive_faults(uint16_t max_faults) { max_consecutive_faults_ = max_faults; }
   void setup() override;
   void dump_config() override;
 
@@ -48,6 +49,8 @@ class MAX31865Sensor final : public sensor::Sensor,
   MAX31865ConfigFilter filter_;
   uint8_t rtd_wires_;
   uint8_t base_config_;
+  uint16_t max_consecutive_faults_{0};
+  uint16_t consecutive_faults_{0};
   uint32_t refin_low_fault_count_{0U};
   uint32_t rtdin_low_fault_count_{0U};
   bool has_fault_ = false;

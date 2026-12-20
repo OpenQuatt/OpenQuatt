@@ -61,7 +61,11 @@ namespace sensor {
 class Sensor {
  public:
   float state = NAN;
-  void publish_state(float value) { state = value; }
+  std::vector<float> published;
+  void publish_state(float value) {
+    state = value;
+    published.push_back(value);
+  }
 };
 }  // namespace sensor
 namespace spi {

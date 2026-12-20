@@ -46,6 +46,8 @@ Gebruik voor de CV-ketel altijd precies één route: `OTB` of `R1`, nooit beide 
 
 De `Q`-sensorstekker bevat de PT1000 voor de lokale aanvoertemperatuur en de flowmeter-puls van Quatt V1. De PT1000 gebruikt een MAX31865 met een referentieweerstand van 1500 Ω, een nominale weerstand van 1000 Ω en 2-draadsbedrading. De firmware leest hem alleen wanneer **Lokale aanvoertemperatuur** op `PT1000` staat.
 
+De sensorconfiguratie staat met `max_consecutive_faults: 5` vijf opeenvolgende MAX31865-foutmetingen toe. Daarbij blijft de laatste temperatuur staan; bij de zesde fout wordt de temperatuur ongeldig (`NaN`). Een geslaagde meting reset de teller. SPI-leesfouten en time-outs blijven direct een ongeldige waarde opleveren. Zonder deze instelling is de standaard `0`: iedere MAX31865-fout publiceert direct `NaN`.
+
 De 6-polige Molex MX3.0-stekker van de `Q`-aansluiting heeft deze pinbezetting:
 
 | Pin | Functie | Aansluiting |

@@ -1,4 +1,4 @@
-// ESPHome 2026.10.0 MAX31865, with per-measurement fault counters only.
+// ESPHome 2026.10.0 MAX31865, with OpenQuatt fault handling.
 // Upstream: https://github.com/esphome/esphome/tree/2026.10.0/esphome/components/max31865
 // License: GPLv3 (runtime), MIT (Python); see LICENSE.
 #include "max31865.h"
@@ -51,6 +51,7 @@ void MAX31865Sensor::update() {
       ESP_LOGE(TAG,
                "Fault detection incomplete (0x%02X) after %" PRIu32 "μs (datasheet spec is 600μs max)! Aborting read.",
                config, fault_detect_time);
+      consecutive_faults_ = 0;
       this->publish_state(NAN);
       this->status_set_error();
       return;
@@ -87,10 +88,12 @@ void MAX31865Sensor::dump_config() {
       TAG,
       "  Reference Resistance: %.2fΩ\n"
       "  RTD: %u-wire %.2fΩ\n"
-      "  Mains Filter: %s",
+      "  Mains Filter: %s\n"
+      "  Maximum Consecutive Faults: %u",
       reference_resistance_, rtd_wires_, rtd_nominal_resistance_,
       (filter_ == FILTER_60HZ ? LOG_STR_LITERAL("60 Hz")
-                              : (filter_ == FILTER_50HZ ? LOG_STR_LITERAL("50 Hz") : LOG_STR_LITERAL("Unknown!"))));
+                              : (filter_ == FILTER_50HZ ? LOG_STR_LITERAL("50 Hz") : LOG_STR_LITERAL("Unknown!"))),
+      max_consecutive_faults_);
 }
 
 void MAX31865Sensor::read_data_() {
@@ -101,6 +104,7 @@ void MAX31865Sensor::read_data_() {
   // Check for bad connection
   if (rtd_resistance_register == 0b0000000000000000 || rtd_resistance_register == 0b1111111111111111) {
     ESP_LOGE(TAG, "SPI bus read all 0 or all 1 (0x%04X), check MAX31865 wiring & power.", rtd_resistance_register);
+    consecutive_faults_ = 0;
     this->publish_state(NAN);
     this->status_set_error();
     return;
@@ -129,10 +133,16 @@ void MAX31865Sensor::read_data_() {
     if (faults & (1 << 5)) {
       ESP_LOGE(TAG, "REFIN- > 0.85 x V_BIAS");
     }
-    this->publish_state(NAN);
-    this->status_set_error();
+
+    if (consecutive_faults_ < max_consecutive_faults_) {
+      consecutive_faults_++;
+    } else {
+      this->publish_state(NAN);
+      this->status_set_error();
+    }
     return;
   } else {
+    consecutive_faults_ = 0;
     this->status_clear_error();
   }
   has_warn_ = faults & 0b11000000;

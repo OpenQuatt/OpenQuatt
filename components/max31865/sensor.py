@@ -1,4 +1,4 @@
-# ESPHome 2026.10.0, unchanged schema/codegen. See LICENSE in this directory.
+# Based on ESPHome 2026.10.0. See LICENSE in this directory.
 import esphome.codegen as cg
 from esphome.components import sensor, spi
 import esphome.config_validation as cv
@@ -15,6 +15,7 @@ from esphome.types import ConfigType
 
 CODEOWNERS = ["@DAVe3283"]
 DEPENDENCIES = ["spi"]
+CONF_MAX_CONSECUTIVE_FAULTS = "max_consecutive_faults"
 
 max31865_ns = cg.esphome_ns.namespace("max31865")
 MAX31865Sensor = max31865_ns.class_(
@@ -47,6 +48,9 @@ CONFIG_SCHEMA = (
                 FILTER, upper=True, space=""
             ),
             cv.Optional(CONF_RTD_WIRES, default=4): cv.int_range(min=2, max=4),
+            cv.Optional(CONF_MAX_CONSECUTIVE_FAULTS, default=0): cv.int_range(
+                min=0, max=65535
+            ),
         }
     )
     .extend(cv.polling_component_schema("60s"))
@@ -62,3 +66,4 @@ async def to_code(config: ConfigType) -> None:
     cg.add(var.set_nominal_resistance(config[CONF_RTD_NOMINAL_RESISTANCE]))
     cg.add(var.set_filter(config[CONF_MAINS_FILTER]))
     cg.add(var.set_num_rtd_wires(config[CONF_RTD_WIRES]))
+    cg.add(var.set_max_consecutive_faults(config[CONF_MAX_CONSECUTIVE_FAULTS]))

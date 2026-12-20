@@ -60,6 +60,72 @@ int main() {
     assert(sensor.refin_low_fault_count() == 0 && sensor.rtdin_low_fault_count() == 0);
     assert(std::count(chip.reads.begin(), chip.reads.end(), 7) == 1);
   }
+  for (uint8_t fault : {0x04, 0x08, 0x10, 0x20, 0x3C}) {
+    MAX31865Sensor sensor;
+    initialize(sensor);
+    sensor.set_max_consecutive_faults(5);
+    chip.injected_faults = fault;
+    for (unsigned cycle = 0; cycle < 5; cycle++) {
+      sensor.update();
+      sensor.complete();
+      assert(sensor.error && sensor.published.empty());
+    }
+    sensor.update();
+    sensor.complete();
+    assert(sensor.error && sensor.published.size() == 1 && std::isnan(sensor.state));
+    sensor.update();
+    sensor.complete();
+    assert(sensor.published.size() == 2 && std::isnan(sensor.state));
+  }
+  MAX31865Sensor recovery;
+  initialize(recovery);
+  recovery.set_max_consecutive_faults(5);
+  recovery.update();
+  recovery.complete();
+  const float last_good = recovery.state;
+  assert(recovery.published.size() == 1 && std::isfinite(last_good));
+  for (unsigned cycle = 0; cycle < 5; cycle++) {
+    chip.injected_faults = cycle % 2 ? 0x08 : 0x10;
+    recovery.update();
+    recovery.complete();
+    assert(recovery.error && recovery.published.size() == 1 && recovery.state == last_good);
+  }
+  chip.injected_faults = 0;
+  recovery.update();
+  recovery.complete();
+  assert(!recovery.error && recovery.published.size() == 2);
+  chip.injected_faults = 0x20;
+  for (unsigned cycle = 0; cycle < 5; cycle++) {
+    recovery.update();
+    recovery.complete();
+    assert(recovery.error && recovery.published.size() == 2);
+  }
+  recovery.update();
+  recovery.complete();
+  assert(recovery.published.size() == 3 && std::isnan(recovery.state));
+  MAX31865Sensor interrupted;
+  initialize(interrupted);
+  interrupted.set_max_consecutive_faults(5);
+  interrupted.consecutive_faults_ = 5;
+  chip.rtd = 0;
+  interrupted.update();
+  interrupted.complete();
+  assert(interrupted.error && std::isnan(interrupted.state) && interrupted.consecutive_faults_ == 0);
+  interrupted.consecutive_faults_ = 5;
+  chip.stuck = true;
+  interrupted.update();
+  assert(interrupted.error && std::isnan(interrupted.state) && interrupted.consecutive_faults_ == 0);
+  MAX31865Sensor max_threshold;
+  initialize(max_threshold);
+  max_threshold.set_max_consecutive_faults(UINT16_MAX);
+  max_threshold.consecutive_faults_ = UINT16_MAX - 1;
+  chip.injected_faults = 0x04;
+  max_threshold.update();
+  max_threshold.complete();
+  assert(max_threshold.published.empty() && max_threshold.consecutive_faults_ == UINT16_MAX);
+  max_threshold.update();
+  max_threshold.complete();
+  assert(max_threshold.published.size() == 1 && std::isnan(max_threshold.state));
   MAX31865Sensor timeout;
   initialize(timeout);
   chip.stuck = true;

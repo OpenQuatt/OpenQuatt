@@ -132,6 +132,7 @@ sensor:
     rtd_nominal_resistance: ${hpcq_pt1000_nominal_resistance_ohm}
     rtd_wires: ${hpcq_pt1000_rtd_wires}
     mains_filter: "50 Hz"
+    max_consecutive_faults: 5
     on_value:
       - lambda: |-
           #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
