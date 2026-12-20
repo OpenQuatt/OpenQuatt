@@ -115,6 +115,9 @@ test("usage telemetry preview maps live entity values to the wire contract", () 
     modbus_parse_failed_count: null,
     modbus_recovered_response_count: null,
     modbus_offline_count: null,
+    max31865_refin_low_fault_count: null,
+    max31865_rtdin_low_fault_count: null,
+    max31865_consecutive_errors_fault_count: null,
     heap_free_b: 178432,
     heap_min_free_b: 151008,
     heap_largest_block_b: 98304,
@@ -163,6 +166,23 @@ test("usage telemetry preview maps live entity values to the wire contract", () 
   assert.ok(!USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS.includes("modbusRecoveredResponseCount"));
   assert.ok(!USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS.includes("modbusOfflineCount"));
   assert.ok(!USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS.includes("webServerLogHistoryEnabled"));
+});
+
+test("MAX31865 counters appear only in the Q-controller preview", () => {
+  const keys = [
+    "max31865_refin_low_fault_count",
+    "max31865_rtdin_low_fault_count",
+    "max31865_consecutive_errors_fault_count",
+  ];
+  for (const hardwareProfileText of ["heatpump_controller_q", "ci_c", undefined]) {
+    const preview = createUsageTelemetryPreview({ hardwareProfileText });
+    for (const key of keys) {
+      assert.equal(Object.hasOwn(preview, key), hardwareProfileText === "heatpump_controller_q");
+      if (hardwareProfileText === "heatpump_controller_q") {
+        assert.equal(preview[key], null);
+      }
+    }
+  }
 });
 
 test("Q-board serial preview uses null for unknown, invalid or unsupported hardware", () => {

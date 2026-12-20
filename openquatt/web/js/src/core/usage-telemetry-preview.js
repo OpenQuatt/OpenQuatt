@@ -222,6 +222,11 @@ export function createUsageTelemetryPreview(values = {}, options = {}) {
     modbus_parse_failed_count: null,
     modbus_recovered_response_count: null,
     modbus_offline_count: null,
+    ...(values.hardwareProfileText === "heatpump_controller_q" ? {
+      max31865_refin_low_fault_count: null,
+      max31865_rtdin_low_fault_count: null,
+      max31865_consecutive_errors_fault_count: null,
+    } : {}),
     heap_free_b: optionalNumber(values.heapFree),
     heap_min_free_b: optionalNumber(values.heapMinFree),
     heap_largest_block_b: optionalNumber(values.heapLargestBlock),
