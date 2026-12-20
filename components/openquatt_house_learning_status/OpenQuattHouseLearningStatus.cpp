@@ -202,7 +202,7 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
     if (!base || base->is_recovery_active() || base->recovery_epoch() != this->restore_epoch_ ||
         !this->parent_->request_allows_write(request, true)) {
       send_line_json(request, "403 Forbidden", R"({"error":"forbidden"})");
-    } else if (!mode.empty() && mode != "thermal_model") {
+    } else if (request->hasArg("mode") && mode != "thermal_model") {
       send_line_json(request, HTTPD_400, R"({"error":"invalid_learning_restore_mode"})");
     } else if (!raw || request->get_header("Content-Type").value_or("") != "application/octet-stream" ||
                !this->backup_body_.complete(raw->content_len)) {

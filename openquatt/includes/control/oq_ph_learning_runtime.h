@@ -997,7 +997,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
         if (model_only) state.learner.thermal_accumulator = {};
         report.thermal = true;
       }
-      refresh_passive_evaluation(state.learner, config);
+      if (!model_only) refresh_passive_evaluation(state.learner, config);
       invalidate_shadow_(oq_power_house::ShadowDemandReason::INACTIVE);
     }
     return report;
