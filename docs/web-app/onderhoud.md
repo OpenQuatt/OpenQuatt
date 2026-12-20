@@ -28,6 +28,8 @@ Als Tarieven de opgeslagen periodes niet kan lezen, probeert de controller de op
 
 Leerdata kan worden teruggezet op een installatie met dezelfde opstelling en meetinstellingen. OpenQuatt kan ook het geleerde model terugzetten als de controller zelf nog geen model heeft. Lopende leermetingen worden na een herstart opnieuw opgebouwd. Het Meetarchief bevat meetblokken, weergegevens en zoninstraling voor zover die zijn vastgelegd. Een archief dat door een fabrieksreset is afgeschermd, blijft afgeschermd.
 
+Voor technisch herstel via de API kan `POST /openquatt/learning/restore?mode=thermal_model` alleen het model **Opwarmen en afkoelen** uit een passende leerback-up vervangen. De controller houdt de afgeronde dagmetingen en de lopende dag bij en past dezelfde controle van de meetinstellingen toe als bij gewoon leerdataherstel.
+
 Na het toevoegen van records bij herstel gebruikt de betreffende archiefreeks formaat 2. Die reeks blijft formaat 2 gebruiken, ook nadat nieuwe metingen alle teruggezette records hebben overschreven. Na herstel van meetblokken of weergegevens kan oudere firmware zonder ondersteuning voor formaat 2 het hele Meetarchief niet openen. Bij herstel van alleen zoninstraling kan die firmware de zongegevens niet lezen. Die beperkingen gelden tot het archief volledig is gewist. De gegevens blijven bij teruggaan naar oudere firmware op de controller staan. Download vooraf een Meetarchief-back-up en gebruik firmware die formaat 2 kan lezen om de gegevens te bekijken of te exporteren.
 
 Oudere instellingenback-ups blijven bruikbaar. De eerste gezamenlijke back-ups bewaren leerdata en Meetarchief als analysebestanden. Maak met de nieuwere firmware een nieuwe back-up om ook die onderdelen te kunnen terugzetten.
