@@ -4,6 +4,7 @@ import { APP_VIEWS, renderOqIcon } from "../core/config.js";
 import { LOGO_MARKUP } from "../core/embedded-assets.js";
 import { getSettingsRenderSignature } from "../core/render-signatures.js";
 import { escapeHtml } from "../core/html.js";
+import { renderTariffCorrections } from "../features/tariff-corrections.js";
 import { renderModalShell, syncModalFocus } from "../core/modal-shell.js";
 import { renderPendingConfirmation, syncPendingConfirmationFocus } from "../core/confirmation.js";
 import { captureModalContinuity, restoreModalContinuity } from "../core/modal-continuity.js";
@@ -12,14 +13,14 @@ import { setRenderCallback } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
 import { deferTimeInputRender } from "../core/time-input.js";
 import { clearLegacyMotionVariables, syncMotionAnimations } from "../core/motion.js";
-import { bindHeaderDevControls, syncNativeVisibility } from "../core/runtime.js";
+import { bindHeaderDevControls } from "../core/runtime.js";
 import { renderDeviceReconnectModal, renderUpdateModal } from "../features/firmware-update.js";
-import { getDeviceVersionLabel, getHeaderRenderSignature, renderControlModeOverrideBanner, renderDevPanel, renderHeaderAlert, renderHeaderStatus, renderNativeSurfaceShell, renderSystemModal } from "../features/header-status.js";
+import { getDeviceVersionLabel, getHeaderRenderSignature, renderControlModeOverrideBanner, renderDevPanel, renderHeaderAlert, renderHeaderStatus, renderSystemModal } from "../features/header-status.js";
 import { getMqttSensorsModalRenderSignature } from "../features/mqtt-actions.js";
 import { updateMqttState } from "../core/feature-state.js";
 import { captureQuickStartScrollState, queueQuickStartScrollRestore, renderQuickStartModal } from "../features/quickstart.js";
 import { captureCm100CommissioningScrollState, captureHistoryStorageModalScrollState, captureServiceTaskModalScrollState, captureSettingsBackupRestoreModalScrollState, captureWebServerLogScrollState, queueCm100CommissioningScrollRestore, queueHistoryStorageModalScrollRestore, queueServiceTaskModalScrollRestore, queueSettingsBackupRestoreModalScrollRestore, queueWebServerLogScrollRestore, syncWebServerLogStream } from "../features/webserver-logs.js";
-import { patchTariffSettings, renderSettingsGroupContent, renderSettingsGroupNav } from "../settings/core.js";
+import { patchTariffSettings, renderContractPlanner, renderSettingsGroupContent, renderSettingsGroupNav } from "../settings/core.js";
 import { renderSettingsFeedback, syncSettingsFeedback } from "../features/settings-feedback.js";
 import { renderEnergyView, renderResultsView } from "./energy.js";
 import { renderLearningView } from "./learning.js";
@@ -155,7 +156,6 @@ export function renderSettingsView() {
 
   export function captureSettingsPageScrollState() {
     if (
-      state.nativeOpen ||
       !["settings", "learning"].includes(state.appView) ||
       state.renderedAppView !== state.appView ||
       (state.appView === "settings" && state.renderedSettingsGroup !== state.settingsGroup) ||
@@ -189,8 +189,7 @@ export function renderSettingsView() {
     const restore = () => {
       if (
         token !== state.settingsPageScrollRestoreToken ||
-        state.nativeOpen ||
-        state.appView !== scrollState.view ||
+          state.appView !== scrollState.view ||
         (state.appView === "settings" && state.settingsGroup !== scrollState.group) ||
         (state.appView === "learning" && state.learningPanel !== scrollState.learningPanel)
       ) {
@@ -278,32 +277,6 @@ export function renderSettingsView() {
       : null;
     const settingsPageScrollState = captureSettingsPageScrollState();
 
-    if (state.nativeOpen) {
-      state.root.innerHTML = `
-        ${renderDevPanel()}
-        ${renderNativeSurfaceShell()}
-      `;
-      syncModalFocus(state.root);
-      restoreModalContinuity(state.root, modalContinuity);
-      state.renderedAppView = "native";
-      state.renderedSettingsGroup = "";
-      state.renderedLearningPanel = "";
-      state.settingsRenderSignature = "";
-      state.headerRenderSignature = getHeaderRenderSignature();
-      updateMqttState({ mqttSensorsModalRenderSignature: "" });
-      syncNativeVisibility();
-      syncWebServerLogStream();
-      bindHeaderDevControls();
-      syncDocumentTheme();
-      syncDocumentTitle();
-      queueWebServerLogScrollRestore(webServerLogScrollState);
-      queueCm100CommissioningScrollRestore(cm100CommissioningScrollState);
-      queueServiceTaskModalScrollRestore(serviceTaskModalScrollState);
-      queueHistoryStorageModalScrollRestore(historyStorageModalScrollState);
-      queueSettingsBackupRestoreModalScrollRestore(settingsBackupRestoreModalScrollState);
-      queueQuickStartScrollRestore(quickStartScrollState);
-      return;
-    }
 
     const currentViewContent = renderCurrentAppView();
     const mainContent = state.loadingEntities
@@ -332,6 +305,8 @@ export function renderSettingsView() {
       ${renderQuickStartModal()}
       ${renderUpdateModal()}
       ${renderSystemModal()}
+      ${renderContractPlanner()}
+      ${renderTariffCorrections()}
       ${renderDeviceReconnectModal()}
       ${confirmationMarkup}
     `;
@@ -357,7 +332,6 @@ export function renderSettingsView() {
     syncWebServerLogStream();
     syncMotionAnimations();
     syncOverviewTrendInteractions();
-    syncNativeVisibility();
     revealActiveNavItems();
     patchTariffSettings();
     syncSettingsFeedback(state.root);

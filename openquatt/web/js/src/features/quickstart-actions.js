@@ -109,7 +109,7 @@ import { formatNumber, t } from "../i18n/index.js";
     const keys = getQuickStartStepHydrationKeys(stepId);
     try {
       await refreshEntities(keys, "all", { concurrency: FAST_VIEW_ENTITY_REFRESH_CONCURRENCY });
-      if (state.quickStartModalOpen && state.currentStep === stepId && !state.nativeOpen) {
+      if (state.quickStartModalOpen && state.currentStep === stepId) {
         render();
       }
     } catch (_error) {

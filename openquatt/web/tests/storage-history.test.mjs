@@ -234,12 +234,10 @@ async function runCoolingScheduleRestore(fetchImpl, {
   mqtt = null,
 } = {}) {
   const originalFetch = globalThis.fetch;
-  const previousNativeOpen = state.nativeOpen;
   const previousEntities = state.entities;
   const previousDrafts = state.drafts;
   try {
     globalThis.fetch = fetchImpl;
-    state.nativeOpen = true;
     state.entities = {};
     state.drafts = {};
     state.settingsBackupBusy = false;
@@ -261,7 +259,6 @@ async function runCoolingScheduleRestore(fetchImpl, {
     return state.settingsBackupRestoreResult;
   } finally {
     globalThis.fetch = originalFetch;
-    state.nativeOpen = previousNativeOpen;
     state.entities = previousEntities;
     state.drafts = previousDrafts;
     state.settingsBackupDraft = null;

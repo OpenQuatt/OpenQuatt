@@ -139,10 +139,11 @@ bevat één entry voor formaatmetadata en twee chunks voor PHY-kalibratie.
 
 | Configuratie | Oorspronkelijk begrote waarden | Migratie | Custom | Systeem | Totaal | Nominaal vrij |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Q Duo | 574 | 202 | 89 | 90 | 955 | 935 |
-| Q Single | 562 | 199 | 80 | 90 | 931 | 959 |
+| Q Duo | 558 | 191 | 178 | 90 | 1.017 | 873 |
+| Q Single | 546 | 188 | 169 | 90 | 993 | 897 |
 
 De flow-ijklijn is één blob van 44 bytes en is begroot op vier entries.
+Het tariefbudget reserveert 86 entries voor proefrecords, catalogi en correcties.
 
 Dit zijn ramingen voor de YAML-configuraties. Extra records van leveranciers,
 eerdere firmwareversies en fragmentatie kunnen meer ruimte kosten. Meet het

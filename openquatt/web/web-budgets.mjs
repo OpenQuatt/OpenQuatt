@@ -159,9 +159,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // versus dev 886b1e14 (Node 24.4.1); preserves the existing 655 B raw headroom.
     // Tariffs 3/6: manual choice and its diagnostics add 1,803 B raw on dev 3b38c3ec (Node 24.14.1).
     // CM98 start setting: +187 B raw / +76 B gzip on d0912ee3 (Node 24.14.1); preserves raw headroom.
-    // Manual emergency flow controls, status and NL/EN copy.
-    raw: 1_697_500,
-    gzipBaselineCeiling: 470_315,
+    // Tarieven 5 op dev 60826131: 1.764.130 B raw, 515.943 B gzip (Node 24.14.1).
+    raw: 1_760_900,
+    gzipBaselineCeiling: 516_350,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -218,7 +218,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Flat rows instead of cards in cards for access and cloud: +73 B raw (Node 24.4.1); 40 B raw headroom.
   // Merged: dev's dual-rate budget plus the cloud's +1,215 B raw.
   // Cloud app links on one line without underline: +47 B raw versus dev 886b1e14 (Node 24.4.1); 40 B raw headroom.
-  // Flow calibration phases, responsive curve plot and measurement table:
-  // +3,336 B raw / +602 B gzip versus the original flow calibration UI.
-  { file: "css/openquatt-app.css", raw: 249_650, gzipBaselineCeiling: 48_750 },
+  // Tarieven 5 met flowkalibratie op dev 1f7cec27: 256.213 B raw, 51.466 B gzip (Node 24.14.1).
+  { file: "css/openquatt-app.css", raw: 256_250, gzipBaselineCeiling: 51_580 },
 ];

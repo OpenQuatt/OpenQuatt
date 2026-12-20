@@ -55,6 +55,8 @@ const boundaryAllowedEdges = new Set([
   "core/entity-actions.js -> settings/electrical-limit.js",
   "core/entity-actions.js -> settings/house-learning-chart.js",
   "core/entity-actions.js -> settings/measurement-archive.js",
+  "core/entity-actions.js -> settings/tariff-contract-planner.js",
+  "core/entity-actions.js -> features/tariff-corrections.js",
   "core/entity-actions.js -> settings/heating.js",
   "core/entity-actions.js -> views/energy.js",
   "core/entity-sync.js -> features/mqtt-actions.js",
@@ -588,7 +590,6 @@ async function checkProductionInterfaceCssContracts() {
     [".oq-helper-hub {", "interface panel"],
     [".oq-helper-hub-toggle {", "interface panel toggle"],
     [".oq-helper-status-grid {", "interface status grid"],
-    ["esp-app.oq-native-app {", "ESPHome fallback surface"],
     [".oq-stat {", "shared stat card"],
     [".oq-stat-label {", "shared stat label"],
     [".oq-stat-value {", "shared stat value"],
@@ -684,6 +685,10 @@ async function checkRuntimeBoundaryContracts() {
   const stateSource = await readFile(path.join(jsSourceDir, "core", "state.js"), "utf8");
   const shellSource = await readFile(path.join(jsSourceDir, "views", "shell.js"), "utf8");
   const runtimeSource = await readFile(path.join(jsSourceDir, "core", "runtime.js"), "utf8");
+  const configSource = await readFile(path.join(jsSourceDir, "core", "config.js"), "utf8");
+  if (/oq-active-surface|ensureNativeFrontendLoaded|oi\.esphome\.io/.test(stateSource + runtimeSource + configSource)) {
+    throw new Error("OpenQuatt must not restore or load the retired ESPHome interface");
+  }
   assertContains(stateSource, "export const state", "shared state module");
   assertContains(shellSource, "setRenderCallback(render)", "render callback registration");
   assertContains(runtimeSource, 'from "./event-handlers.js"', "runtime event handler indirection");
