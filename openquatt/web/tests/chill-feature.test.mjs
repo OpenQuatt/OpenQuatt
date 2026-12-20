@@ -25,6 +25,7 @@ const bundle = await build({
       export { renderSettingsChillSection } from "../js/src/settings/chill.js";
       export { renderChillView } from "../js/src/views/chill.js";
       export { getChillTrouble } from "../js/src/features/chill-trouble.js";
+      export { getSettingsRenderSignature } from "../js/src/core/render-signatures.js";
       export { setLocale } from "../js/src/i18n/index.js";
       export { getOverviewChillKeys, isChillNumberMetadataMissing } from "../js/src/core/entity-sync.js";
       export { commitSelect, commitSwitch } from "../js/src/core/entity-write-actions.js";
@@ -49,6 +50,7 @@ const {
   state, ENTITY_DEFS, CHILL_SLOT_CONFIGS, HP_PANEL_CONFIGS, getOverviewStatusModel, renderHeatPumpSummary, getOverviewChillKeys,
   isChillConfigured, isChillSupported,
   renderAppNav, normalizeAppView, renderSettingsChillSection, renderChillView, getChillTrouble, setLocale,
+  getSettingsRenderSignature,
   confirmChillPairing, getChillDiscovered, normalizeChillPairingCode, startChillPairing, updateChillPairingDraft,
   isChillNumberMetadataMissing, commitSelect, commitSwitch, handleViewAction,
   chillNeedsCommissioning, chooseChillCommissioningPath, finishChillCommissioning, restartChillCommissioning,
@@ -205,6 +207,41 @@ test("adding a Chill needs support on, then lists discovered controllers to pair
   // The form links straight to the controller's own page, where its code is shown.
   assert.match(markup, /href="http:\/\/192\.168\.1\.21\/" target="_blank" rel="noopener noreferrer"/);
   assert.match(markup, /Open de webpagina van de controller \(192\.168\.1\.21\)/);
+});
+
+test("the startup sound is offered only for a controller that takes it, with readable names", () => {
+  state.entities.chillSupportEnabled = on;
+  presentPairingEntities();
+  state.entities.chillEnabled1 = on;
+  state.entities.chillPeerId1 = text("a0b1c2d3e442");
+  state.entities.chillLinkState1 = text("connected");
+  state.entities.chillStartupSound1 = {
+    value: "dansje", state: "dansje", option: ["zoals op de controller", "uit", "dansje", "wilhelm tell", "eigen melodie"],
+  };
+  // Older firmware (or no buzzer): no features in the telemetry, so no choice.
+  state.entities.chillTelemetry1 = text('{"wi":21.0}');
+  assert.doesNotMatch(renderSettingsChillSection(), /data-oq-field="chillStartupSound1"/);
+  const before = getSettingsRenderSignature();
+  // Live telemetry alone does not re-render settings; the feature appearing does.
+  state.entities.chillTelemetry1 = text('{"wi":21.5}');
+  assert.equal(getSettingsRenderSignature(), before);
+
+  state.entities.chillTelemetry1 = text('{"wi":21.0,"fe":1}');
+  assert.notEqual(getSettingsRenderSignature(), before);
+  let markup = renderSettingsChillSection();
+  assert.match(markup, /data-oq-field="chillStartupSound1"/);
+  assert.match(markup, /Opstartgeluid/);
+  assert.match(markup, /<option value="dansje" selected>Dansje \(OpenChill\)<\/option>/);
+  assert.match(markup, /<option value="uit" >Geen geluid<\/option>/);
+  assert.match(markup, />Wilhelm Tell \(Rossini\)</);
+  assert.match(markup, />Eigen melodie \(van de controller\)</);
+  assert.match(markup, /<option value="zoals op de controller" >Zoals ingesteld op de controller<\/option>/);
+
+  setLocale("en");
+  markup = renderSettingsChillSection();
+  assert.match(markup, /Startup sound/);
+  assert.match(markup, />Little dance \(OpenChill\)</);
+  assert.match(markup, />No sound</);
 });
 
 test("a paired slot shows its name, controller and link state, and asks for the code on auth failure", () => {

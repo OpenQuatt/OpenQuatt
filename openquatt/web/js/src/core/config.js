@@ -806,6 +806,9 @@
     // Fan preset per unit (laag / normaal / hoog) and the display telemetry JSON.
     ["chillFanMode1", DOMAIN_SELECT, "Chill 1 ventilatorstand"],
     ["chillFanMode2", DOMAIN_SELECT, "Chill 2 ventilatorstand"],
+    // Startup sound per unit (oq_chill_link::kStartupSounds keys); only for a controller that takes it.
+    ["chillStartupSound1", DOMAIN_SELECT, "Chill 1 opstartgeluid"],
+    ["chillStartupSound2", DOMAIN_SELECT, "Chill 2 opstartgeluid"],
     ["chillTelemetry1", DOMAIN_TEXT_SENSOR, "Chill 1 meetwaarden"],
     ["chillTelemetry2", DOMAIN_TEXT_SENSOR, "Chill 2 meetwaarden"],
     ["apply", DOMAIN_BUTTON, "Complete setup", false],
@@ -1030,16 +1033,18 @@
       manualMode: `chillManualMode${slot}`,
       waterTank: `chillWaterTank${slot}`,
       fanMode: `chillFanMode${slot}`,
+      startupSound: `chillStartupSound${slot}`,
       telemetry: `chillTelemetry${slot}`,
     },
   }));
   // Per-slot writable configuration shown in the Chill settings section.
   // (The target temperature is set on the unit's card in the Chill tab.)
-  export const CHILL_SLOT_CONFIG_FIELDS = ["enabled", "heatAssist", "waterMin", "waterMax"];
+  export const CHILL_SLOT_CONFIG_FIELDS = ["enabled", "heatAssist", "waterMin", "waterMax", "startupSound"];
   // Per-slot read-only status shown in the Chill monitoring tab.
   export const CHILL_SLOT_STATUS_FIELDS = ["enabled", "commissioned", "flowTest", "purge", "label", "linkState", "manualMode", "waterTank", "heatAssist", "flowOk", "fault", "running", "usable", "waterOut", "command", "blocked", "hookupReversed", "commandSetpoint", "fanMode", "telemetry", "peerId"];
-  // Per-slot pairing state the settings section needs to show paired units and the add flow.
-  export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned"];
+  // Per-slot pairing state the settings section needs to show paired units and the add flow
+  // (the telemetry says whether the controller takes a startup sound).
+  export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned", "telemetry"];
   export const CHILL_SETTINGS_KEYS = [
     CHILL_MASTER_KEY,
     ...CHILL_SLOT_CONFIGS.flatMap((panel) => CHILL_SLOT_CONFIG_FIELDS.map((field) => panel.keys[field])),

@@ -218,8 +218,17 @@ export function getChillTelemetry(panel) {
   telemetry.attention = Number.isInteger(raw.at) && raw.at >= 0 ? CHILL_ATTENTION_STATES[raw.at] || "other" : "";
   telemetry.attentionMinutes = telemetry.attention && Number.isInteger(raw.am) && raw.am >= 0 ? raw.am : null;
   telemetry.releaseMinutes = telemetry.attention && Number.isInteger(raw.aw) && raw.aw >= 0 ? raw.aw : null;
+  // Features (bit 0: the controller takes a startup sound); 0 from older firmware.
+  telemetry.features = Number.isInteger(raw.fe) && raw.fe > 0 ? raw.fe : 0;
   telemetry.known = Object.keys(raw).length > 0;
   return telemetry;
+}
+
+const FEATURE_STARTUP_SOUND = 0x01;
+
+// Only a controller that reports the feature (OpenChill with a buzzer) takes a startup sound.
+export function chillSupportsStartupSound(panel) {
+  return (getChillTelemetry(panel).features & FEATURE_STARTUP_SOUND) !== 0;
 }
 
 export function getUnpairedChillControllers() {
