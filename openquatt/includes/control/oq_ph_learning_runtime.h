@@ -714,7 +714,8 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const bool persistence_window_safe = input.operation.service_or_ota_valid && !input.operation.service_or_ota;
     if (state.learner.initialized && !state.learner.blocked && epoch != 0 && persistence_window_safe &&
         !state.daily_restore_pending) {
-      if (!reset_processed && !state.restart_prepared && state.journal.available && state.journal.loaded) {
+      if (!reset_processed && !state.restart_prepared && state.journal.available &&
+          (state.journal.loaded || state.journal.clock_backup().bytes)) {
         process_backup_restore_(state, epoch, now_ms);
       }
       save_checkpoint_(state, epoch, now_ms, false);
@@ -937,10 +938,72 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     auto& endpoint = id(oq_ph_learning_status_endpoint);
     esphome::openquatt_common::PsramBuffer<uint8_t> incoming;
     uint32_t ticket = 0;
-    bool model_only = false;
-    if (!endpoint.take_backup_restore(incoming, ticket, model_only)) return;
-    endpoint.finish_backup_restore(
-        ticket, restore_backup_(state, {incoming.data(), incoming.size()}, epoch, now_ms, model_only));
+    auto mode = BackupEndpoint::RestoreMode::HISTORY;
+    if (!endpoint.take_backup_restore(incoming, ticket, mode)) return;
+    const LearningJournalSlotView slot{incoming.data(), incoming.size()};
+    if (mode == BackupEndpoint::RestoreMode::CLOCK) {
+      endpoint.finish_backup_restore(ticket, recover_clock_backup_(state, slot, epoch, now_ms));
+    } else if (state.journal.loaded) {
+      endpoint.finish_backup_restore(
+          ticket, restore_backup_(state, slot, epoch, now_ms, mode == BackupEndpoint::RestoreMode::MODEL));
+    } else {
+      endpoint.finish_backup_restore(ticket, {BackupEndpoint::BackupState::REFUSED});
+    }
+  }
+
+  __attribute__((noinline)) BackupEndpoint::BackupReport recover_clock_backup_(RuntimeStorage& state,
+                                                                               const LearningJournalSlotView& slot,
+                                                                               uint32_t epoch, uint64_t now_ms) {
+    using Result = BackupEndpoint::BackupState;
+    const auto current = passive_runtime_dataset(state.learner);
+    const auto& context = current.context;
+    const auto& config = state.config;
+    if (!state.journal.matches_clock_backup(slot, context, config.quality)) return {Result::REFUSED};
+    const auto source = state.journal.clock_journal();
+    const auto metadata = inspect_learning_journal(source, context.bytes, context.size, epoch, config.quality);
+    if (metadata.status != LearningJournalStatus::CLOCK_BEFORE_JOURNAL) return {Result::REFUSED};
+    const LearningJournalRecords backup{source, metadata.context_size, metadata.record_count};
+    esphome::openquatt_common::PsramObjectArray<LearningBackupMerge, 1> merge;
+    if (!merge.allocate() || !merge[0].prepare(current, backup, epoch, 0)) return {Result::REFUSED};
+    auto& recovered = merge[0];
+    ThermalModelState thermal;
+    uint32_t thermal_epoch = 0;
+    const auto load_thermal = [&](const LearningJournalRecords& records) {
+      return records.restore_thermal(thermal, config.thermal_model, now_ms, context.context_revision, thermal_epoch) &&
+             thermal_epoch <= epoch;
+    };
+    bool take_thermal = load_thermal(backup);
+    const auto previous_slot = state.journal.previous_clock_journal(slot);
+    const auto previous = inspect_learning_journal(previous_slot, context.bytes, context.size, epoch, config.quality);
+    if (previous.status == LearningJournalStatus::OK ||
+        previous.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL) {
+      const LearningJournalRecords previous_records{previous_slot, previous.context_size, previous.record_count};
+      if (!recovered.add_backup(previous_records, epoch, context.context_revision, 0)) return {Result::REFUSED};
+      if (!take_thermal) take_thermal = load_thermal(previous_records);
+    }
+    if (!state.journal.recover_clock(
+            slot, {recovered.records, recovered.count, context}, config.quality, epoch, now_ms,
+            [&state](size_t index) { return erase_slot_(state.partition, index); },
+            [&state](size_t index, const uint8_t* data, size_t size) {
+              return esp_partition_write(state.partition, slot_offset_(index), data, size) == ESP_OK;
+            },
+            [&state](size_t index, uint8_t* data, size_t size) {
+              return read_slot_(state.partition, index, data, size);
+            },
+            take_thermal ? &thermal : nullptr, take_thermal ? thermal_epoch : 0))
+      return {Result::UNCERTAIN, 0, recovered.existing, recovered.skipped};
+
+    std::copy_n(recovered.records, recovered.count, state.learner.records);
+    state.learner.record_count = recovered.count;
+    state.learner.restored_records = recovered.count > 0;
+    if (take_thermal) {
+      state.learner.thermal_state = thermal;
+      state.learner.diagnostics.accepted_thermal_intervals = thermal.accepted_samples;
+      state.thermal_epoch = thermal_epoch;
+    }
+    refresh_passive_evaluation(state.learner, config);
+    invalidate_shadow_(oq_power_house::ShadowDemandReason::INACTIVE);
+    return {Result::STORED, recovered.added, recovered.existing, recovered.skipped, take_thermal};
   }
 
   __attribute__((noinline)) BackupEndpoint::BackupReport restore_backup_(RuntimeStorage& state,
@@ -1782,6 +1845,11 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
 
   static void publish_backup_(RuntimeStorage& state, uint32_t epoch) {
     auto& endpoint = id(oq_ph_learning_status_endpoint);
+    const auto clock_backup = state.journal.clock_backup();
+    if (clock_backup.bytes && !state.reset_requested && !state.measurement_context_changed) {
+      endpoint.publish_backup(clock_backup.bytes, clock_backup.size, false, true);
+      return;
+    }
     auto* bytes = reinterpret_cast<uint8_t*>(state.json);
     size_t size = 0;
     const auto* thermal = state.learner.thermal_state.accepted_samples ? &state.learner.thermal_state : nullptr;

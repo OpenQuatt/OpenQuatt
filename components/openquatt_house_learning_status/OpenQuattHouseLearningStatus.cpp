@@ -23,8 +23,10 @@ static constexpr const char* LINE_PATH = "/openquatt/learning/line";
 static constexpr const char* BACKUP_PATH = "/openquatt/learning/backup";
 static constexpr const char* RESTORE_PATH = "/openquatt/learning/restore";
 static constexpr const char* RESTORE_MODEL_PATH = "/openquatt/learning/restore-model";
+static constexpr const char* RECOVER_CLOCK_PATH = "/openquatt/learning/recover-clock";
 using BackupState = OpenQuattHouseLearningStatus::BackupState;
 using BackupSnapshot = OpenQuattHouseLearningStatus::BackupSnapshot;
+using RestoreMode = OpenQuattHouseLearningStatus::RestoreMode;
 constexpr int64_t BACKUP_QUEUED_US = 30LL * 1000 * 1000;
 using LineResult = OpenQuattHouseLearningStatus::LineResult;
 
@@ -53,7 +55,8 @@ bool url_path_matches(const char* url, const char* path) {
 }
 
 bool is_restore_path(const char* url) {
-  return url_path_matches(url, RESTORE_PATH) || url_path_matches(url, RESTORE_MODEL_PATH);
+  return url_path_matches(url, RESTORE_PATH) || url_path_matches(url, RESTORE_MODEL_PATH) ||
+         url_path_matches(url, RECOVER_CLOCK_PATH);
 }
 
 class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
@@ -91,7 +94,9 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
       this->restore_epoch_ = base ? base->recovery_epoch() : 0;
       this->restore_reset_generation_ = this->parent_->backup_reset_generation();
     }
-    this->backup_body_.append(data, length, index, total, OpenQuattHouseLearningStatus::BACKUP_LIMIT, allowed);
+    const auto limit = url_path_matches(raw->uri, RECOVER_CLOCK_PATH) ? OpenQuattHouseLearningStatus::CLOCK_BACKUP_LIMIT
+                                                                      : OpenQuattHouseLearningStatus::BACKUP_LIMIT;
+    this->backup_body_.append(data, length, index, total, limit, allowed);
   }
 
   void handleRequest(AsyncWebServerRequest* request) override {
@@ -113,7 +118,13 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
       return;
     }
     if (is_restore_path(url)) {
-      this->handle_restore_(request, url_path_matches(url, RESTORE_MODEL_PATH));
+      const auto mode = url_path_matches(url, RECOVER_CLOCK_PATH)   ? RestoreMode::CLOCK
+                        : url_path_matches(url, RESTORE_MODEL_PATH) ? RestoreMode::MODEL
+                                                                    : RestoreMode::HISTORY;
+      if (mode == RestoreMode::CLOCK && request->method() == HTTP_GET && !request->hasArg("ticket"))
+        this->handle_backup_(request, true);
+      else
+        this->handle_restore_(request, mode);
       return;
     }
     if (url_path_matches(url, BACKUP_PATH)) {
@@ -154,17 +165,20 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
   }
 
  protected:
-  void handle_backup_(AsyncWebServerRequest* request) {
+  void handle_backup_(AsyncWebServerRequest* request, bool clock_backup = false) {
     if (!this->parent_->try_begin_request()) {
       send_line_json(request, "503 Service Unavailable", R"({"error":"learning_backup_unavailable"})");
       return;
     }
     size_t length = 0;
-    const auto snapshot = this->parent_->snapshot_backup(&length);
+    const auto snapshot = this->parent_->snapshot_backup(&length, clock_backup);
     if (snapshot == BackupSnapshot::READY) {
       httpd_req_t* raw = *request;
       httpd_resp_set_type(raw, "application/octet-stream");
       httpd_resp_set_hdr(raw, "Cache-Control", "no-store");
+      if (clock_backup)
+        httpd_resp_set_hdr(raw, "Content-Disposition",
+                           "attachment; filename=\"openquatt-learning-clock-recovery.bin\"");
       this->parent_->write_snapshot(raw, length);
     } else if (snapshot == BackupSnapshot::EMPTY) {
       send_line_json(request, "404 Not Found", R"({"error":"learning_backup_empty"})");
@@ -174,7 +188,7 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
     this->parent_->end_request();
   }
 
-  void handle_restore_(AsyncWebServerRequest* request, bool model_only) {
+  void handle_restore_(AsyncWebServerRequest* request, RestoreMode mode) {
     if (request->method() == HTTP_GET) {
       const auto raw = request->arg("ticket");
       char* end = nullptr;
@@ -211,7 +225,7 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
                !this->backup_body_.complete(raw->content_len)) {
       send_line_json(request, HTTPD_400, R"({"error":"invalid_backup_body"})");
     } else if ((ticket = this->parent_->queue_backup_restore(this->backup_body_, this->restore_epoch_,
-                                                             this->restore_reset_generation_, model_only)) != 0) {
+                                                             this->restore_reset_generation_, mode)) != 0) {
       char json[32];
       std::snprintf(json, sizeof(json), R"({"ticket":%u})", static_cast<unsigned>(ticket));
       send_line_json(request, "202 Accepted", json);
@@ -362,24 +376,32 @@ OpenQuattHouseLearningStatus::LineResult OpenQuattHouseLearningStatus::line_resu
   return result;
 }
 
-bool OpenQuattHouseLearningStatus::publish_backup(const uint8_t* bytes, size_t length, bool confirmed_empty) {
-  if (!this->storage_available() || !this->backup_buffer_ || xTaskGetCurrentTaskHandle() != this->main_loop_task_ ||
-      length > this->backup_buffer_.size() || (length && !bytes) || !this->cache_lock_())
+bool OpenQuattHouseLearningStatus::publish_backup(const uint8_t* bytes, size_t length, bool confirmed_empty,
+                                                  bool clock_backup) {
+  if (!this->storage_available() || xTaskGetCurrentTaskHandle() != this->main_loop_task_ ||
+      length > (clock_backup ? CLOCK_BACKUP_LIMIT : BACKUP_LIMIT) || (length && !bytes) || !this->cache_lock_())
     return false;
-  const bool available = !this->backup_reset_pending_;
-  if (available && length) std::memcpy(this->backup_buffer_.data(), bytes, length);
+  if (!clock_backup && this->clock_backup_buffer_) this->clock_backup_buffer_.release();
+  if (clock_backup && !this->backup_reset_pending_ && this->clock_backup_buffer_.size() < length)
+    this->clock_backup_buffer_.allocate_external(length);
+  auto& buffer = clock_backup ? this->clock_backup_buffer_ : this->backup_buffer_;
+  const bool available = !this->backup_reset_pending_ && buffer && length <= buffer.size();
+  if (available && length) std::memcpy(buffer.data(), bytes, length);
   this->backup_length_ = available ? length : 0;
   this->backup_empty_ = available && !length && confirmed_empty;
+  this->backup_clock_ = available && length && clock_backup;
   this->cache_unlock_();
   return available;
 }
 
-OpenQuattHouseLearningStatus::BackupSnapshot OpenQuattHouseLearningStatus::snapshot_backup(size_t* length) const {
+OpenQuattHouseLearningStatus::BackupSnapshot OpenQuattHouseLearningStatus::snapshot_backup(size_t* length,
+                                                                                           bool clock_backup) const {
   if (!this->storage_available() || !this->cache_lock_()) return BackupSnapshot::UNAVAILABLE;
-  *length = this->backup_length_;
-  auto snapshot = this->backup_empty_ ? BackupSnapshot::EMPTY : BackupSnapshot::UNAVAILABLE;
+  *length = this->backup_clock_ == clock_backup ? this->backup_length_ : 0;
+  auto snapshot = !clock_backup && this->backup_empty_ ? BackupSnapshot::EMPTY : BackupSnapshot::UNAVAILABLE;
   if (*length > 0 && *length <= this->request_buffer_.size()) {
-    std::memcpy(this->request_buffer_.data(), this->backup_buffer_.data(), *length);
+    const auto& buffer = clock_backup ? this->clock_backup_buffer_ : this->backup_buffer_;
+    std::memcpy(this->request_buffer_.data(), buffer.data(), *length);
     snapshot = BackupSnapshot::READY;
   }
   this->cache_unlock_();
@@ -388,7 +410,7 @@ OpenQuattHouseLearningStatus::BackupSnapshot OpenQuattHouseLearningStatus::snaps
 
 uint32_t OpenQuattHouseLearningStatus::queue_backup_restore(openquatt_common::BackupRequestBody& body,
                                                             uint32_t recovery_epoch, uint32_t reset_generation,
-                                                            bool model_only) {
+                                                            RestoreMode mode) {
   const auto* base = web_server_base::global_web_server_base;
   if (!base || !this->storage_available() || !this->cache_lock_()) return 0;
   if (base->is_recovery_active() || base->recovery_epoch() != recovery_epoch || this->backup_reset_pending_ ||
@@ -406,7 +428,7 @@ uint32_t OpenQuattHouseLearningStatus::queue_backup_restore(openquatt_common::Ba
   if (++this->backup_ticket_ == 0) ++this->backup_ticket_;
   const auto ticket = this->backup_ticket_;
   this->backup_epoch_ = recovery_epoch;
-  this->backup_model_only_ = model_only;
+  this->backup_restore_mode_ = mode;
   this->backup_deadline_us_ = now + BACKUP_QUEUED_US;
   this->backup_report_ = {BackupState::QUEUED};
   this->cache_unlock_();
@@ -423,7 +445,7 @@ OpenQuattHouseLearningStatus::BackupReport OpenQuattHouseLearningStatus::backup_
 }
 
 bool OpenQuattHouseLearningStatus::take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket,
-                                                       bool& model_only) {
+                                                       RestoreMode& mode) {
   if (!this->cache_lock_()) return false;
   const auto* base = web_server_base::global_web_server_base;
   bool ready = this->backup_report_.state == BackupState::QUEUED && this->backup_pending_;
@@ -436,7 +458,7 @@ bool OpenQuattHouseLearningStatus::take_backup_restore(PsramBuffer<uint8_t>& des
   if (ready) {
     this->backup_pending_.swap(destination);
     ticket = this->backup_ticket_;
-    model_only = this->backup_model_only_;
+    mode = this->backup_restore_mode_;
   }
   this->cache_unlock_();
   return ready;
@@ -456,6 +478,7 @@ void OpenQuattHouseLearningStatus::begin_backup_reset() {
   this->backup_report_ = {BackupState::REFUSED};
   this->backup_length_ = 0;
   this->backup_empty_ = false;
+  this->backup_clock_ = false;
   this->cache_unlock_();
 }
 
