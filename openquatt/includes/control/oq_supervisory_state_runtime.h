@@ -471,7 +471,7 @@ class Runtime {
     // -------------------------------------------------
     const auto safety = oq_supervisory_safety_runtime::runtime().tick(
         {now_ms, flow_guard_required, min_flow_lph, tick.cm_flow_fault_s, tick.cm_flow_recover_s, tick.cm_frost_on_c,
-         tick.cm_frost_off_c, tick.cm_frost_nan_grace_s, tick.otb_field_timeout_s});
+         tick.cm_frost_off_c, tick.cm_frost_nan_grace_s, tick.otb_field_timeout_s, this->compressor_postflow_active_});
     const bool flow_valid = safety.flow_valid;
     const bool flow_low = safety.flow_low;
     const bool flow_ok = safety.flow_ok;
