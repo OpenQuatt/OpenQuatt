@@ -22,6 +22,7 @@ static constexpr const char* EXPORT_PATH = "/openquatt/learning/export";
 static constexpr const char* LINE_PATH = "/openquatt/learning/line";
 static constexpr const char* BACKUP_PATH = "/openquatt/learning/backup";
 static constexpr const char* RESTORE_PATH = "/openquatt/learning/restore";
+static constexpr const char* RESTORE_MODEL_PATH = "/openquatt/learning/restore-model";
 using BackupState = OpenQuattHouseLearningStatus::BackupState;
 using BackupSnapshot = OpenQuattHouseLearningStatus::BackupSnapshot;
 constexpr int64_t BACKUP_QUEUED_US = 30LL * 1000 * 1000;
@@ -51,6 +52,10 @@ bool url_path_matches(const char* url, const char* path) {
   return std::strncmp(url, path, path_length) == 0 && (url[path_length] == '\0' || url[path_length] == '?');
 }
 
+bool is_restore_path(const char* url) {
+  return url_path_matches(url, RESTORE_PATH) || url_path_matches(url, RESTORE_MODEL_PATH);
+}
+
 class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
  public:
   explicit OpenQuattHouseLearningStatusRequestHandler(OpenQuattHouseLearningStatus* parent) : parent_(parent) {}
@@ -63,8 +68,7 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
     char url[AsyncWebServerRequest::URL_BUF_SIZE];
     request->url_to(url);
     const auto method = request->method();
-    if (url_path_matches(url, LINE_PATH) || url_path_matches(url, RESTORE_PATH))
-      return method == HTTP_GET || method == HTTP_POST;
+    if (url_path_matches(url, LINE_PATH) || is_restore_path(url)) return method == HTTP_GET || method == HTTP_POST;
     return method == HTTP_GET && (url_path_matches(url, STATUS_PATH) || url_path_matches(url, EXPORT_PATH) ||
                                   url_path_matches(url, BACKUP_PATH));
   }
@@ -78,7 +82,7 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
     }
 #endif
     const httpd_req_t* raw = *request;
-    if (!raw || request->method() != HTTP_POST || !url_path_matches(raw->uri, RESTORE_PATH)) return;
+    if (!raw || request->method() != HTTP_POST || !is_restore_path(raw->uri)) return;
     const auto* base = web_server_base::global_web_server_base;
     const bool allowed =
         index != 0 || (base && !base->is_recovery_active() && this->parent_->request_is_authenticated(request) &&
@@ -108,8 +112,8 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
       this->handle_line_(request);
       return;
     }
-    if (url_path_matches(url, RESTORE_PATH)) {
-      this->handle_restore_(request);
+    if (is_restore_path(url)) {
+      this->handle_restore_(request, url_path_matches(url, RESTORE_MODEL_PATH));
       return;
     }
     if (url_path_matches(url, BACKUP_PATH)) {
@@ -170,7 +174,7 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
     this->parent_->end_request();
   }
 
-  void handle_restore_(AsyncWebServerRequest* request) {
+  void handle_restore_(AsyncWebServerRequest* request, bool model_only) {
     if (request->method() == HTTP_GET) {
       const auto raw = request->arg("ticket");
       char* end = nullptr;
@@ -197,19 +201,17 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
     }
     const auto* base = web_server_base::global_web_server_base;
     const httpd_req_t* raw = *request;
-    const auto mode = request->arg("mode");
     uint32_t ticket = 0;
     if (!base || base->is_recovery_active() || base->recovery_epoch() != this->restore_epoch_ ||
         !this->parent_->request_allows_write(request, true)) {
       send_line_json(request, "403 Forbidden", R"({"error":"forbidden"})");
-    } else if (request->hasArg("mode") && mode != "thermal_model") {
+    } else if (request->hasArg("mode")) {
       send_line_json(request, HTTPD_400, R"({"error":"invalid_learning_restore_mode"})");
     } else if (!raw || request->get_header("Content-Type").value_or("") != "application/octet-stream" ||
                !this->backup_body_.complete(raw->content_len)) {
       send_line_json(request, HTTPD_400, R"({"error":"invalid_backup_body"})");
     } else if ((ticket = this->parent_->queue_backup_restore(this->backup_body_, this->restore_epoch_,
-                                                             this->restore_reset_generation_,
-                                                             mode == "thermal_model")) != 0) {
+                                                             this->restore_reset_generation_, model_only)) != 0) {
       char json[32];
       std::snprintf(json, sizeof(json), R"({"ticket":%u})", static_cast<unsigned>(ticket));
       send_line_json(request, "202 Accepted", json);

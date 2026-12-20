@@ -449,6 +449,13 @@ void test_boot_clock_wait_keeps_both_slots_until_history_and_model_can_load() {
   assert(view.restore_thermal(restored, ThermalModelConfig{}, 5000, 1, thermal_epoch));
   assert(restored.accepted_samples == model.accepted_samples && thermal_epoch == kEpoch + 60U);
   assert(save_day(reboot, flash, record, nullptr, kEpoch + 60U, 6000, 3, true, &restored));
+
+  // A later save after a clock correction can have an earlier timestamp.
+  const auto timestamp_after_correction = kEpoch + 30U;
+  assert(save_day(reboot, flash, record, nullptr, timestamp_after_correction, 7000, 4, true, &restored));
+  LearningJournalStore corrected;
+  assert(load(corrected, flash, view, timestamp_after_correction, 8000));
+  assert(corrected.sequence == 4 && view.record_count == 1);
 }
 
 void test_daily_progress_uses_fifteen_minutes_and_history_alone_still_uses_hour() {

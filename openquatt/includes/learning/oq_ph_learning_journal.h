@@ -675,40 +675,26 @@ inline LearningJournalSelection select_learning_journal_slot(const LearningJourn
   const LearningJournalMetadata b =
       inspect_learning_journal(second, expected_context, expected_context_size, now_epoch_s, quality);
   LearningJournalSelection selection;
-  // Selecting the older slot would allow the first checkpoint to erase the
-  // other copy while the clock still rejects it.
-  if (a.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL ||
-      b.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL) {
-    selection.status = LearningJournalStatus::CLOCK_BEFORE_JOURNAL;
-    selection.metadata = a.minimum_clock_epoch_s > b.minimum_clock_epoch_s ? a : b;
-    return selection;
-  }
-  if (a.status != LearningJournalStatus::OK && b.status != LearningJournalStatus::OK) return selection;
-  if (a.status == LearningJournalStatus::OK && b.status != LearningJournalStatus::OK) {
-    selection.status = LearningJournalStatus::OK;
-    selection.selected_slot = 0;
-    selection.metadata = a;
-    return selection;
-  }
-  if (b.status == LearningJournalStatus::OK && a.status != LearningJournalStatus::OK) {
-    selection.status = LearningJournalStatus::OK;
-    selection.selected_slot = 1;
-    selection.metadata = b;
-    return selection;
-  }
-  if (a.sequence == b.sequence) {
-    if (first.size != second.size || memcmp(first.bytes, second.bytes, first.size) != 0) {
+  const bool a_future = a.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL;
+  const bool b_future = b.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL;
+  const bool a_readable = a.status == LearningJournalStatus::OK || a_future;
+  const bool b_readable = b.status == LearningJournalStatus::OK || b_future;
+  if (!a_readable && !b_readable) return selection;
+  if (a_readable && b_readable && a.sequence == b.sequence &&
+      (first.size != second.size || memcmp(first.bytes, second.bytes, first.size) != 0)) {
+    if (a_future || b_future) {
+      selection.status = LearningJournalStatus::CLOCK_BEFORE_JOURNAL;
+      selection.metadata = a.minimum_clock_epoch_s > b.minimum_clock_epoch_s ? a : b;
+    } else {
       selection.status = LearningJournalStatus::AMBIGUOUS_SEQUENCE;
-      return selection;
     }
-    selection.status = LearningJournalStatus::OK;
-    selection.selected_slot = 0;
-    selection.metadata = a;
     return selection;
   }
-  selection.status = LearningJournalStatus::OK;
-  selection.selected_slot = a.sequence > b.sequence ? 0 : 1;
+  // The sequence identifies the latest save even if the clock was adjusted
+  // between writes. Never fall back merely because that save is in the future.
+  selection.selected_slot = !a_readable || (b_readable && b.sequence > a.sequence) ? 1 : 0;
   selection.metadata = selection.selected_slot == 0 ? a : b;
+  selection.status = selection.metadata.status;
   return selection;
 }
 
