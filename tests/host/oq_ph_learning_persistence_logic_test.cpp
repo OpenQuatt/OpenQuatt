@@ -487,7 +487,7 @@ void test_clock_recovery_keeps_valid_records_and_retries_with_the_original_backu
   memcpy(saved, waiting_copy.bytes, sizeof(saved));
   const LearningJournalSlotView confirmed{saved, sizeof(saved)};
 
-  auto recover = [&](LearningJournalStore& journal) {
+  auto recover = [&](LearningJournalStore& journal, uint32_t reference_epoch = kEpoch) {
     const auto source = journal.clock_journal();
     const auto previous_source = journal.previous_clock_journal(confirmed);
     const auto metadata = inspect_learning_journal(source, kContext, sizeof(kContext), kEpoch, QualityConfig{});
@@ -503,12 +503,16 @@ void test_clock_recovery_keeps_valid_records_and_retries_with_the_original_backu
     assert(corrected.count == 2 && corrected.skipped == 1 && corrected.records[0].end_epoch_s == older.end_epoch_s &&
            corrected.records[1].end_epoch_s == latest[0].end_epoch_s);
     return journal.recover_clock(confirmed, {corrected.records, corrected.count, context()}, QualityConfig{}, kEpoch,
-                                 3000, erase, write, read, &model, kEpoch);
+                                 reference_epoch, 3000, erase, write, read, &model, kEpoch);
   };
 
   saved[sizeof(saved) - 1] ^= 1U;
   assert(!waiting.matches_clock_backup(confirmed, context(), QualityConfig{}));
   saved[sizeof(saved) - 1] ^= 1U;
+  assert(!recover(waiting, kEpoch + kClockRecoveryToleranceS + 1U));
+  assert(!waiting.recover_clock(confirmed, {nullptr, 0, context()}, QualityConfig{}, kEpoch, kEpoch, 3000, erase, write,
+                                read));
+  assert(waiting.available && !waiting.loaded && flash.writes == 2);
   flash.fault = Fault::TORN_WRITE;
   assert(!recover(waiting));
   assert(!waiting.available && !waiting.loaded);
@@ -517,19 +521,32 @@ void test_clock_recovery_keeps_valid_records_and_retries_with_the_original_backu
   flash.fault = Fault::NONE;
   LearningJournalStore retry;
   assert(!load(retry, flash, view));
+  learning_journal_detail::Reader header{saved, kLearningJournalMaxBytes};
+  header.position = 8;
+  const auto saved_size = learning_journal_detail::read_u32(header);
+  const auto repair_companion_crc = [&]() {
+    learning_journal_detail::Writer writer{saved, kLearningJournalMaxBytes};
+    writer.position = saved_size - kLearningJournalCrcBytes;
+    learning_journal_detail::write_u32(writer, learning_journal_crc32(saved, writer.position));
+  };
+  saved[kLearningJournalHeaderBytes] ^= 0x80;
+  repair_companion_crc();
+  assert(!retry.matches_clock_backup(confirmed, context(), QualityConfig{}));
+  saved[kLearningJournalHeaderBytes] ^= 0x80;
+  repair_companion_crc();
   assert(retry.matches_clock_backup(confirmed, context(), QualityConfig{}));
   assert(recover(retry));
   assert(retry.loaded && !retry.clock_backup().bytes && retry.sequence == 3);
   assert(memcmp(flash.bytes[1], saved + kLearningJournalMaxBytes, kLearningJournalMaxBytes) == 0);
 
   LearningJournalStore reboot;
-  assert(load(reboot, flash, view));
+  assert(load(reboot, flash, view, kEpoch, 5000));
   assert(reboot.sequence == 3 && view.record_count == 2);
   ThermalModelState restored;
   uint32_t thermal_epoch = 0;
   assert(view.restore_thermal(restored, ThermalModelConfig{}, 5000, 1, thermal_epoch));
   assert(restored.accepted_samples == model.accepted_samples && thermal_epoch == kEpoch);
-  assert(save_day(reboot, flash, older, nullptr, kEpoch, 6000, 4, true, &restored));
+  assert(save_day(reboot, flash, older, nullptr, kEpoch, 5000 + kLater, 4, false, &restored));
   assert(reboot.sequence == 4);
 }
 

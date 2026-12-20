@@ -63,12 +63,16 @@ class OpenQuattHouseLearningStatus : public Component {
   };
   enum class BackupSnapshot : uint8_t { UNAVAILABLE, EMPTY, READY };
   enum class RestoreMode : uint8_t { HISTORY, MODEL, CLOCK };
+  struct RestoreRequest {
+    RestoreMode mode = RestoreMode::HISTORY;
+    uint32_t clock_epoch_s = 0;
+  };
   bool publish_backup(const uint8_t* bytes, size_t length, bool confirmed_empty = false, bool clock_backup = false);
   BackupSnapshot snapshot_backup(size_t* length, bool clock_backup = false) const;
   uint32_t queue_backup_restore(openquatt_common::BackupRequestBody& body, uint32_t recovery_epoch,
-                                uint32_t reset_generation, RestoreMode mode);
+                                uint32_t reset_generation, RestoreRequest request);
   BackupReport backup_report(uint32_t ticket) const;
-  bool take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket, RestoreMode& mode);
+  bool take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket, RestoreRequest& request);
   void finish_backup_restore(uint32_t ticket, const BackupReport& report);
   uint32_t backup_reset_generation() const { return this->backup_reset_generation_.load(); }
   void begin_backup_reset();
@@ -124,7 +128,7 @@ class OpenQuattHouseLearningStatus : public Component {
   BackupReport backup_report_{};
   std::atomic<uint32_t> backup_reset_generation_{0U};
   bool backup_reset_pending_{false}, backup_empty_{false}, backup_clock_{false};
-  RestoreMode backup_restore_mode_ = RestoreMode::HISTORY;
+  RestoreRequest backup_restore_request_{};
   StaticSemaphore_t cache_mutex_storage_{};
   StaticSemaphore_t request_mutex_storage_{};
   mutable SemaphoreHandle_t cache_mutex_{nullptr};

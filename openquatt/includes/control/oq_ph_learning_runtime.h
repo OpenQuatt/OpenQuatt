@@ -938,14 +938,14 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     auto& endpoint = id(oq_ph_learning_status_endpoint);
     esphome::openquatt_common::PsramBuffer<uint8_t> incoming;
     uint32_t ticket = 0;
-    auto mode = BackupEndpoint::RestoreMode::HISTORY;
-    if (!endpoint.take_backup_restore(incoming, ticket, mode)) return;
+    BackupEndpoint::RestoreRequest request;
+    if (!endpoint.take_backup_restore(incoming, ticket, request)) return;
     const LearningJournalSlotView slot{incoming.data(), incoming.size()};
-    if (mode == BackupEndpoint::RestoreMode::CLOCK) {
-      endpoint.finish_backup_restore(ticket, recover_clock_backup_(state, slot, epoch, now_ms));
+    if (request.mode == BackupEndpoint::RestoreMode::CLOCK) {
+      endpoint.finish_backup_restore(ticket, recover_clock_backup_(state, slot, epoch, request.clock_epoch_s, now_ms));
     } else if (state.journal.loaded) {
       endpoint.finish_backup_restore(
-          ticket, restore_backup_(state, slot, epoch, now_ms, mode == BackupEndpoint::RestoreMode::MODEL));
+          ticket, restore_backup_(state, slot, epoch, now_ms, request.mode == BackupEndpoint::RestoreMode::MODEL));
     } else {
       endpoint.finish_backup_restore(ticket, {BackupEndpoint::BackupState::REFUSED});
     }
@@ -953,12 +953,15 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
 
   __attribute__((noinline)) BackupEndpoint::BackupReport recover_clock_backup_(RuntimeStorage& state,
                                                                                const LearningJournalSlotView& slot,
-                                                                               uint32_t epoch, uint64_t now_ms) {
+                                                                               uint32_t epoch, uint32_t reference_epoch,
+                                                                               uint64_t now_ms) {
     using Result = BackupEndpoint::BackupState;
     const auto current = passive_runtime_dataset(state.learner);
     const auto& context = current.context;
     const auto& config = state.config;
-    if (!state.journal.matches_clock_backup(slot, context, config.quality)) return {Result::REFUSED};
+    if (!clock_recovery_time_matches(epoch, reference_epoch) ||
+        !state.journal.matches_clock_backup(slot, context, config.quality))
+      return {Result::REFUSED};
     const auto source = state.journal.clock_journal();
     const auto metadata = inspect_learning_journal(source, context.bytes, context.size, epoch, config.quality);
     if (metadata.status != LearningJournalStatus::CLOCK_BEFORE_JOURNAL) return {Result::REFUSED};
@@ -981,8 +984,9 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
       if (!recovered.add_backup(previous_records, epoch, context.context_revision, 0)) return {Result::REFUSED};
       if (!take_thermal) take_thermal = load_thermal(previous_records);
     }
+    if (recovered.count == 0 && !take_thermal) return {Result::REFUSED};
     if (!state.journal.recover_clock(
-            slot, {recovered.records, recovered.count, context}, config.quality, epoch, now_ms,
+            slot, {recovered.records, recovered.count, context}, config.quality, epoch, reference_epoch, now_ms,
             [&state](size_t index) { return erase_slot_(state.partition, index); },
             [&state](size_t index, const uint8_t* data, size_t size) {
               return esp_partition_write(state.partition, slot_offset_(index), data, size) == ESP_OK;

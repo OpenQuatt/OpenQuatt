@@ -10,6 +10,13 @@ namespace oq_power_house::learning {
 
 constexpr uint64_t kJournalSaveIntervalMs = 60ULL * 60ULL * 1000ULL;
 constexpr uint64_t kJournalDailySaveIntervalMs = 15ULL * 60ULL * 1000ULL;
+constexpr uint32_t kClockRecoveryToleranceS = 120U;
+
+inline bool clock_recovery_time_matches(uint32_t epoch, uint32_t reference_epoch) {
+  if (epoch == 0 || reference_epoch == 0) return false;
+  const uint32_t delta = epoch > reference_epoch ? epoch - reference_epoch : reference_epoch - epoch;
+  return delta <= kClockRecoveryToleranceS;
+}
 
 // Reset has one outcome: both slots erased, or an explicit failure. There are
 // no alternate tombstones, NVS transactions or background recovery attempts.
@@ -95,9 +102,11 @@ struct LearningJournalStore {
     // unreadable and the saved one is an older, fully validated journal.
     const auto live = inspect_learning_journal(slot_view_(previous), context.bytes, context.size, UINT32_MAX, quality);
     if (live.status == LearningJournalStatus::OK) return false;
-    const auto saved =
-        inspect_learning_journal(previous_clock_journal(backup), context.bytes, context.size, UINT32_MAX, quality);
-    return saved.status == LearningJournalStatus::OK && saved.sequence < sequence;
+    const auto saved_slot = previous_clock_journal(backup);
+    const auto saved = inspect_learning_journal(saved_slot, context.bytes, context.size, UINT32_MAX, quality);
+    return saved.status == LearningJournalStatus::OK && saved.sequence < sequence &&
+           saved.context_size == context.size &&
+           memcmp(saved_slot.bytes + kLearningJournalHeaderBytes, context.bytes, context.size) == 0;
   }
 
   template <typename Read>
@@ -142,9 +151,11 @@ struct LearningJournalStore {
 
   template <typename Erase, typename Write, typename Read>
   bool recover_clock(const LearningJournalSlotView& confirmed_backup, const LearningDatasetView& dataset,
-                     const QualityConfig& quality, uint32_t epoch, uint64_t now_ms, Erase erase, Write write, Read read,
-                     const ThermalModelState* thermal = nullptr, uint32_t thermal_epoch = 0) {
-    if (epoch == 0 || epoch >= wait_for_clock_epoch_s ||
+                     const QualityConfig& quality, uint32_t epoch, uint32_t reference_epoch, uint64_t now_ms,
+                     Erase erase, Write write, Read read, const ThermalModelState* thermal = nullptr,
+                     uint32_t thermal_epoch = 0) {
+    if (!clock_recovery_time_matches(epoch, reference_epoch) || epoch >= wait_for_clock_epoch_s ||
+        (dataset.record_count == 0 && (!thermal || thermal->accepted_samples == 0)) ||
         !matches_clock_backup(confirmed_backup, dataset.context, quality))
       return false;
     // Keep the source slot intact. A verified next generation on the other

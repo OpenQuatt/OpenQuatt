@@ -59,6 +59,13 @@ bool is_restore_path(const char* url) {
          url_path_matches(url, RECOVER_CLOCK_PATH);
 }
 
+uint32_t parse_positive_u32(const std::string& value) {
+  if (value.empty() || value.size() > 10 || value.find_first_not_of("0123456789") != std::string::npos) return 0;
+  errno = 0;
+  const auto parsed = std::strtoul(value.c_str(), nullptr, 10);
+  return errno == 0 && parsed <= UINT32_MAX ? static_cast<uint32_t>(parsed) : 0;
+}
+
 class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
  public:
   explicit OpenQuattHouseLearningStatusRequestHandler(OpenQuattHouseLearningStatus* parent) : parent_(parent) {}
@@ -190,15 +197,8 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
 
   void handle_restore_(AsyncWebServerRequest* request, RestoreMode mode) {
     if (request->method() == HTTP_GET) {
-      const auto raw = request->arg("ticket");
-      char* end = nullptr;
-      errno = 0;
-      const auto ticket = std::strtoul(raw.c_str(), &end, 10);
-      const auto report = !raw.empty() && raw.size() <= 10 && errno == 0 &&
-                                  raw.find_first_not_of("0123456789") == std::string::npos &&
-                                  end == raw.data() + raw.size() && ticket > 0 && ticket <= UINT32_MAX
-                              ? this->parent_->backup_report(static_cast<uint32_t>(ticket))
-                              : OpenQuattHouseLearningStatus::BackupReport{};
+      const auto ticket = parse_positive_u32(request->arg("ticket"));
+      const auto report = ticket ? this->parent_->backup_report(ticket) : OpenQuattHouseLearningStatus::BackupReport{};
       if (report.state == BackupState::STORED) {
         char json[128];
         std::snprintf(json, sizeof(json), R"({"ok":true,"written":%u,"existing":%u,"skipped":%u,"thermal":%s})",
@@ -215,17 +215,21 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
     }
     const auto* base = web_server_base::global_web_server_base;
     const httpd_req_t* raw = *request;
+    const uint32_t clock_epoch_s = mode == RestoreMode::CLOCK ? parse_positive_u32(request->arg("epoch")) : 0;
     uint32_t ticket = 0;
     if (!base || base->is_recovery_active() || base->recovery_epoch() != this->restore_epoch_ ||
         !this->parent_->request_allows_write(request, true)) {
       send_line_json(request, "403 Forbidden", R"({"error":"forbidden"})");
     } else if (request->hasArg("mode")) {
       send_line_json(request, HTTPD_400, R"({"error":"invalid_learning_restore_mode"})");
+    } else if (mode == RestoreMode::CLOCK && clock_epoch_s == 0) {
+      send_line_json(request, HTTPD_400, R"({"error":"clock_recovery_requires_epoch"})");
     } else if (!raw || request->get_header("Content-Type").value_or("") != "application/octet-stream" ||
                !this->backup_body_.complete(raw->content_len)) {
       send_line_json(request, HTTPD_400, R"({"error":"invalid_backup_body"})");
     } else if ((ticket = this->parent_->queue_backup_restore(this->backup_body_, this->restore_epoch_,
-                                                             this->restore_reset_generation_, mode)) != 0) {
+                                                             this->restore_reset_generation_, {mode, clock_epoch_s})) !=
+               0) {
       char json[32];
       std::snprintf(json, sizeof(json), R"({"ticket":%u})", static_cast<unsigned>(ticket));
       send_line_json(request, "202 Accepted", json);
@@ -410,7 +414,7 @@ OpenQuattHouseLearningStatus::BackupSnapshot OpenQuattHouseLearningStatus::snaps
 
 uint32_t OpenQuattHouseLearningStatus::queue_backup_restore(openquatt_common::BackupRequestBody& body,
                                                             uint32_t recovery_epoch, uint32_t reset_generation,
-                                                            RestoreMode mode) {
+                                                            RestoreRequest request) {
   const auto* base = web_server_base::global_web_server_base;
   if (!base || !this->storage_available() || !this->cache_lock_()) return 0;
   if (base->is_recovery_active() || base->recovery_epoch() != recovery_epoch || this->backup_reset_pending_ ||
@@ -428,7 +432,7 @@ uint32_t OpenQuattHouseLearningStatus::queue_backup_restore(openquatt_common::Ba
   if (++this->backup_ticket_ == 0) ++this->backup_ticket_;
   const auto ticket = this->backup_ticket_;
   this->backup_epoch_ = recovery_epoch;
-  this->backup_restore_mode_ = mode;
+  this->backup_restore_request_ = request;
   this->backup_deadline_us_ = now + BACKUP_QUEUED_US;
   this->backup_report_ = {BackupState::QUEUED};
   this->cache_unlock_();
@@ -445,7 +449,7 @@ OpenQuattHouseLearningStatus::BackupReport OpenQuattHouseLearningStatus::backup_
 }
 
 bool OpenQuattHouseLearningStatus::take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket,
-                                                       RestoreMode& mode) {
+                                                       RestoreRequest& request) {
   if (!this->cache_lock_()) return false;
   const auto* base = web_server_base::global_web_server_base;
   bool ready = this->backup_report_.state == BackupState::QUEUED && this->backup_pending_;
@@ -458,7 +462,7 @@ bool OpenQuattHouseLearningStatus::take_backup_restore(PsramBuffer<uint8_t>& des
   if (ready) {
     this->backup_pending_.swap(destination);
     ticket = this->backup_ticket_;
-    mode = this->backup_restore_mode_;
+    request = this->backup_restore_request_;
   }
   this->cache_unlock_();
   return ready;
