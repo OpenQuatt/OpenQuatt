@@ -37,7 +37,15 @@ template<typename... Args> void log_stub(const Args&...) {}
 #define ESP_LOGW(...) log_stub(__VA_ARGS__)
 #define ESP_LOGE(...) log_stub(__VA_ARGS__)
 namespace esphome {
-class Component { public: virtual ~Component() = default; virtual void setup() {} virtual void loop() {} virtual void on_safe_shutdown() {} };
+namespace setup_priority { constexpr float DATA = 600.0f; }
+class Component {
+ public:
+  virtual ~Component() = default;
+  virtual float get_setup_priority() const { return setup_priority::DATA; }
+  virtual void setup() {}
+  virtual void loop() {}
+  virtual void on_safe_shutdown() {}
+};
 namespace ota {
 struct OTAStateListener;
 struct OTAComponent {
@@ -52,6 +60,24 @@ class OTAGlobalStateListener {
  public: virtual ~OTAGlobalStateListener() = default;
  virtual void on_ota_global_state(OTAState, float, uint8_t, OTAComponent*) = 0;
 };
+class OTAGlobalCallback {
+ public:
+  void add_global_state_listener(OTAGlobalStateListener* listener) {
+    if (count_ < listeners_.size()) listeners_[count_++] = listener;
+  }
+
+  void notify(OTAState state, OTAComponent* component) {
+    for (size_t i = 0; i < count_; ++i) listeners_[i]->on_ota_global_state(state, 0, 0, component);
+  }
+
+ private:
+  std::array<OTAGlobalStateListener*, 2> listeners_{};
+  size_t count_{0};
+};
+OTAGlobalCallback* get_global_ota_callback() {
+  static OTAGlobalCallback callback;
+  return &callback;
+}
 }
 }
 namespace oq_incidents {
@@ -175,12 +201,12 @@ struct NvsStorage {
 };
 bool discard_ota_handoff() { written = {}; saved = false; return true; }
 bool select_running_after_storage_failure() { return false; }
-void OpenQuattOtaHandoff::setup() {}
 """
     production = []
     for signature in ("bool capture_boot_context(", "static uint8_t claim_attempt(", "bool initialize_restart_handoff(",
                       "bool boot_resume_image_confirmed(",
                       "uint8_t current_running_resume_mask(", "bool persist_target_handoff(", "bool arm_restart_handoff(",
+                      "float OpenQuattOtaHandoff::get_setup_priority(", "void OpenQuattOtaHandoff::setup(",
                       "void OpenQuattOtaHandoff::loop(", "void OpenQuattOtaHandoff::recheck_(", "bool OpenQuattOtaHandoff::cycle_hold(",
                       "bool OpenQuattOtaHandoff::full_credit_confirmed_(",
                       "void OpenQuattOtaHandoff::on_safe_shutdown(", "void OpenQuattOtaHandoff::handle_ota_(",
@@ -378,6 +404,38 @@ int main() {
 }
 """
         compile_run(self, fixture() + "namespace ota = esphome::ota;\n" + main)
+
+    def test_native_ota_captures_hp2_before_global_opentherm_pause(self):
+        main = r"""
+using namespace esphome::openquatt_incident_manager;
+int main() {
+  namespace ota = esphome::ota;
+  class Thermostat : public esphome::Component, public ota::OTAGlobalStateListener {
+   public:
+    void setup() override { ota::get_global_ota_callback()->add_global_state_listener(this); }
+    void on_ota_global_state(ota::OTAState state, float, uint8_t, ota::OTAComponent*) override {
+      if (state == ota::OTA_STARTED) live_mask = 0;
+    }
+  } thermostat;
+  OpenQuattOtaHandoff handoff;
+  ota::OTAComponent native;
+  ota_selected = true;
+  ota_guard_reader = live_guard;
+  live_mask = veto_mask = 2;
+
+  // ESPHome sets up higher-priority components first.
+  assert(handoff.get_setup_priority() > thermostat.get_setup_priority());
+  handoff.setup();
+  thermostat.setup();
+  ota::get_global_ota_callback()->notify(ota::OTA_STARTED, &native);
+  assert(live_mask == 0);
+  now_ms += 21000;
+  ota::get_global_ota_callback()->notify(ota::OTA_COMPLETED, &native);
+  handoff.on_safe_shutdown();
+  assert(saved && written.resume_mask == 2);
+}
+"""
+        compile_run(self, fixture() + main, duo=True)
 
     def test_revocation_between_completion_and_reboot(self):
         main = r"""

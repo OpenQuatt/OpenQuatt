@@ -2,6 +2,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import esp32, esp32_rmt, sensor, binary_sensor, switch
 from esphome.components.esp32 import include_builtin_idf_component
+from esphome.components.ota import request_ota_state_listeners
 from esphome.automation import maybe_simple_id
 from esphome import pins
 from esphome.const import *
@@ -56,6 +57,7 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 @coroutine_with_priority(2.0)
 async def to_code(config):
     include_builtin_idf_component("esp_driver_rmt")
+    request_ota_state_listeners()
 
     cg.add_global(openquatt_ot_slave_ns.using)
     var = cg.new_Pvariable(config[CONF_ID])

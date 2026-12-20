@@ -1,6 +1,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import binary_sensor, globals as globals_component, time
+from esphome.components.ota import request_ota_state_listeners
 from esphome.const import CONF_ID, CONF_OTA, CONF_PLATFORM
 from esphome.core import CORE, CoroPriority, coroutine_with_priority
 
@@ -83,6 +84,7 @@ async def _runtime_to_code(config):
 
     ota_handoff = cg.new_Pvariable(config[CONF_OTA_HANDOFF_ID])
     await cg.register_component(ota_handoff, config)
+    request_ota_state_listeners()
     cg.add(ota_handoff.set_incident_manager(var))
 
     for ota_config in CORE.config.get(CONF_OTA, []):
