@@ -197,15 +197,19 @@ class OpenQuattHouseLearningStatusRequestHandler : public AsyncWebHandler {
     }
     const auto* base = web_server_base::global_web_server_base;
     const httpd_req_t* raw = *request;
+    const auto mode = request->arg("mode");
     uint32_t ticket = 0;
     if (!base || base->is_recovery_active() || base->recovery_epoch() != this->restore_epoch_ ||
         !this->parent_->request_allows_write(request, true)) {
       send_line_json(request, "403 Forbidden", R"({"error":"forbidden"})");
+    } else if (!mode.empty() && mode != "thermal_model") {
+      send_line_json(request, HTTPD_400, R"({"error":"invalid_learning_restore_mode"})");
     } else if (!raw || request->get_header("Content-Type").value_or("") != "application/octet-stream" ||
                !this->backup_body_.complete(raw->content_len)) {
       send_line_json(request, HTTPD_400, R"({"error":"invalid_backup_body"})");
     } else if ((ticket = this->parent_->queue_backup_restore(this->backup_body_, this->restore_epoch_,
-                                                             this->restore_reset_generation_)) != 0) {
+                                                             this->restore_reset_generation_,
+                                                             mode == "thermal_model")) != 0) {
       char json[32];
       std::snprintf(json, sizeof(json), R"({"ticket":%u})", static_cast<unsigned>(ticket));
       send_line_json(request, "202 Accepted", json);
@@ -381,7 +385,8 @@ OpenQuattHouseLearningStatus::BackupSnapshot OpenQuattHouseLearningStatus::snaps
 }
 
 uint32_t OpenQuattHouseLearningStatus::queue_backup_restore(openquatt_common::BackupRequestBody& body,
-                                                            uint32_t recovery_epoch, uint32_t reset_generation) {
+                                                            uint32_t recovery_epoch, uint32_t reset_generation,
+                                                            bool model_only) {
   const auto* base = web_server_base::global_web_server_base;
   if (!base || !this->storage_available() || !this->cache_lock_()) return 0;
   if (base->is_recovery_active() || base->recovery_epoch() != recovery_epoch || this->backup_reset_pending_ ||
@@ -399,6 +404,7 @@ uint32_t OpenQuattHouseLearningStatus::queue_backup_restore(openquatt_common::Ba
   if (++this->backup_ticket_ == 0) ++this->backup_ticket_;
   const auto ticket = this->backup_ticket_;
   this->backup_epoch_ = recovery_epoch;
+  this->backup_model_only_ = model_only;
   this->backup_deadline_us_ = now + BACKUP_QUEUED_US;
   this->backup_report_ = {BackupState::QUEUED};
   this->cache_unlock_();
@@ -414,7 +420,8 @@ OpenQuattHouseLearningStatus::BackupReport OpenQuattHouseLearningStatus::backup_
   return report;
 }
 
-bool OpenQuattHouseLearningStatus::take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket) {
+bool OpenQuattHouseLearningStatus::take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket,
+                                                       bool& model_only) {
   if (!this->cache_lock_()) return false;
   const auto* base = web_server_base::global_web_server_base;
   bool ready = this->backup_report_.state == BackupState::QUEUED && this->backup_pending_;
@@ -427,6 +434,7 @@ bool OpenQuattHouseLearningStatus::take_backup_restore(PsramBuffer<uint8_t>& des
   if (ready) {
     this->backup_pending_.swap(destination);
     ticket = this->backup_ticket_;
+    model_only = this->backup_model_only_;
   }
   this->cache_unlock_();
   return ready;

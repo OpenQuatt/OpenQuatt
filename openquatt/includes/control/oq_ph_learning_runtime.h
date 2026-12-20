@@ -937,13 +937,16 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     auto& endpoint = id(oq_ph_learning_status_endpoint);
     esphome::openquatt_common::PsramBuffer<uint8_t> incoming;
     uint32_t ticket = 0;
-    if (!endpoint.take_backup_restore(incoming, ticket)) return;
-    endpoint.finish_backup_restore(ticket, restore_backup_(state, {incoming.data(), incoming.size()}, epoch, now_ms));
+    bool model_only = false;
+    if (!endpoint.take_backup_restore(incoming, ticket, model_only)) return;
+    endpoint.finish_backup_restore(
+        ticket, restore_backup_(state, {incoming.data(), incoming.size()}, epoch, now_ms, model_only));
   }
 
   __attribute__((noinline)) BackupEndpoint::BackupReport restore_backup_(RuntimeStorage& state,
                                                                          const LearningJournalSlotView& slot,
-                                                                         uint32_t epoch, uint64_t now_ms) {
+                                                                         uint32_t epoch, uint64_t now_ms,
+                                                                         bool model_only) {
     using Result = BackupEndpoint::BackupState;
     const auto current = passive_runtime_dataset(state.learner);
     const auto& context = current.context;
@@ -954,21 +957,25 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const LearningJournalRecords backup{slot, metadata.context_size, metadata.record_count};
     if (backup.has_daily_checkpoint()) return {Result::REFUSED};
     esphome::openquatt_common::PsramObjectArray<LearningBackupMerge, 1> merge;
-    if (!merge.allocate()) return {Result::REFUSED};
     const auto& daily = state.learner.batch_accumulator;
-    if (!merge[0].prepare(current, backup, epoch, daily.active ? daily.start_epoch_s : 0)) return {Result::REFUSED};
+    if (!model_only &&
+        (!merge.allocate() || !merge[0].prepare(current, backup, epoch, daily.active ? daily.start_epoch_s : 0)))
+      return {Result::REFUSED};
     ThermalModelState imported_thermal;
     uint32_t imported_epoch = 0;
-    const bool take_thermal = !state.learner.thermal_state.accepted_samples &&
+    const bool take_thermal = (model_only || !state.learner.thermal_state.accepted_samples) &&
                               backup.restore_thermal(imported_thermal, config.thermal_model, now_ms,
                                                      context.context_revision, imported_epoch);
-    auto& merged = merge[0];
-    if (merged.added || take_thermal) {
+    if (model_only && !take_thermal) return {Result::REFUSED};
+    auto* merged = model_only ? nullptr : &merge[0];
+    BackupEndpoint::BackupReport report{Result::STORED};
+    if (merged) report = {Result::STORED, merged->added, merged->existing, merged->skipped};
+    if (report.written || take_thermal) {
       if (daily.active && !valid_daily_checkpoint(daily, config.quality)) return {Result::REFUSED};
       const auto* thermal = take_thermal ? &imported_thermal : &state.learner.thermal_state;
+      const auto dataset = merged ? LearningDatasetView{merged->records, merged->count, context} : current;
       if (!state.journal.save(
-              {merged.records, merged.count, context}, config.quality, epoch, now_ms,
-              state.learner.diagnostics.accepted_batch_records,
+              dataset, config.quality, epoch, now_ms, state.learner.diagnostics.accepted_batch_records,
               [&state](size_t slot) { return erase_slot_(state.partition, slot); },
               [&state](size_t slot, const uint8_t* data, size_t size) {
                 return esp_partition_write(state.partition, slot_offset_(slot), data, size) == ESP_OK;
@@ -977,19 +984,23 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
                 return read_slot_(state.partition, slot, data, size);
               },
               thermal, take_thermal ? imported_epoch : state.thermal_epoch, &daily, true))
-        return {Result::UNCERTAIN, 0, merged.existing, merged.skipped};
-      std::copy_n(merged.records, merged.count, state.learner.records);
-      state.learner.record_count = merged.count;
-      state.learner.restored_records = merged.count > 0;
+        return {Result::UNCERTAIN, 0, report.existing, report.skipped};
+      if (merged) {
+        std::copy_n(merged->records, merged->count, state.learner.records);
+        state.learner.record_count = merged->count;
+        state.learner.restored_records = merged->count > 0;
+      }
       if (take_thermal) {
         state.learner.thermal_state = imported_thermal;
         state.learner.diagnostics.accepted_thermal_intervals = imported_thermal.accepted_samples;
         state.thermal_epoch = imported_epoch;
+        if (model_only) state.learner.thermal_accumulator = {};
+        report.thermal = true;
       }
       refresh_passive_evaluation(state.learner, config);
       invalidate_shadow_(oq_power_house::ShadowDemandReason::INACTIVE);
     }
-    return {Result::STORED, merged.added, merged.existing, merged.skipped, take_thermal};
+    return report;
   }
 
   bool save_checkpoint_(RuntimeStorage& state, uint32_t epoch, uint64_t now_ms, bool force) {

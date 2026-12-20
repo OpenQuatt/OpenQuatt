@@ -64,9 +64,9 @@ class OpenQuattHouseLearningStatus : public Component {
   bool publish_backup(const uint8_t* bytes, size_t length, bool confirmed_empty = false);
   BackupSnapshot snapshot_backup(size_t* length) const;
   uint32_t queue_backup_restore(openquatt_common::BackupRequestBody& body, uint32_t recovery_epoch,
-                                uint32_t reset_generation);
+                                uint32_t reset_generation, bool model_only);
   BackupReport backup_report(uint32_t ticket) const;
-  bool take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket);
+  bool take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket, bool& model_only);
   void finish_backup_restore(uint32_t ticket, const BackupReport& report);
   uint32_t backup_reset_generation() const { return this->backup_reset_generation_.load(); }
   void begin_backup_reset();
@@ -120,7 +120,7 @@ class OpenQuattHouseLearningStatus : public Component {
   int64_t backup_deadline_us_{0};
   BackupReport backup_report_{};
   std::atomic<uint32_t> backup_reset_generation_{0U};
-  bool backup_reset_pending_{false}, backup_empty_{false};
+  bool backup_reset_pending_{false}, backup_empty_{false}, backup_model_only_{false};
   StaticSemaphore_t cache_mutex_storage_{};
   StaticSemaphore_t request_mutex_storage_{};
   mutable SemaphoreHandle_t cache_mutex_{nullptr};
