@@ -943,3 +943,367 @@
   .oq-performance-prompt .oq-usage-disclosure-column li { grid-template-columns: minmax(0, 1fr); gap: 3px; }
   .oq-performance-prompt .oq-helper-modal-actions { flex-direction: column; align-items: stretch; }
 }
+
+/* Contracten */
+.oq-contracts {
+  container: contracts / inline-size;
+  overflow-wrap: anywhere;
+  font-size: .925rem;
+  line-height: 1.45;
+}
+
+.oq-contracts :is(h3, p:not(.oq-helper-modal-kicker), ul, fieldset, legend) {
+  margin: 0;
+  padding: 0;
+}
+
+.oq-contracts :is(button, input) {
+  min-height: 44px;
+  line-height: 1.25;
+}
+
+.oq-contracts .oq-helper-modal-close {
+  flex: 0 0 44px;
+}
+
+.oq-contracts :is(button, input):focus-visible,
+.oq-contract-choice input:focus-visible + span {
+  outline: 2px solid var(--oq-helper-accent-deep);
+  outline-offset: 2px;
+}
+
+.oq-contract-heading,
+.oq-contract-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.oq-contract-heading {
+  margin-bottom: 10px;
+  font-size: .84rem;
+  color: var(--oq-helper-modal-copy);
+}
+
+.oq-contracts h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.125rem;
+  color: var(--oq-helper-ink);
+}
+
+.oq-contract-heading svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--oq-helper-accent-deep);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.oq-contract-price,
+.oq-contract-state,
+.oq-contract-editor p {
+  color: var(--oq-helper-modal-copy);
+}
+
+.oq-contract-price b {
+  display: inline-block;
+  color: var(--oq-helper-ink);
+}
+
+.oq-contract-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: .83rem;
+}
+
+.oq-contract-state::before {
+  content: "";
+  flex: 0 0 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--oq-helper-faint);
+}
+
+.oq-contract-editor {
+  display: grid;
+  align-self: start;
+  gap: 16px;
+  min-width: 0;
+  font-size: .875rem;
+}
+
+.oq-contract-field,
+.oq-contract-dates {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.oq-contract-dates {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.75rem), 1fr));
+  align-items: end;
+  gap: 12px;
+}
+
+.oq-contract-editor .oq-helper-input {
+  padding: 0 10px;
+}
+
+.oq-contract-choice {
+  display: flex;
+  border: none;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.oq-contract-choice label {
+  flex: 1;
+  position: relative;
+  margin-top: 6px;
+}
+
+.oq-contract-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
+
+.oq-contract-choice span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  background: var(--oq-helper-card);
+  border: 1px solid var(--oq-helper-line);
+}
+
+.oq-contract-choice label:first-of-type span { border-radius: 10px 0 0 10px; }
+.oq-contract-choice label:last-child span { border-radius: 0 10px 10px 0; }
+
+.oq-contract-choice input:checked + span {
+  color: var(--oq-helper-accent-deep);
+  background: var(--oq-helper-accent-soft);
+  border-color: var(--oq-helper-accent);
+}
+
+.oq-contract-actions {
+  justify-content: end;
+  border-top: 1px solid var(--oq-helper-line);
+  padding-top: 16px;
+}
+
+.oq-contracts { --contract-danger: #b42318; }
+.oq-helper-modal-backdrop--dark .oq-contracts { --contract-danger: #ffaba1; }
+
+.oq-contract-editor #oq-contract-remove {
+  justify-self: start;
+  background: transparent;
+  border-color: transparent;
+  color: var(--contract-danger);
+  padding-inline: 4px;
+}
+
+.oq-contracts :is([data-oq-action="confirm-remove-tariff-contract"], [data-oq-action="undo-tariff-corrections"]) {
+  background: #b42318;
+  border-color: #b42318;
+  color: white;
+}
+
+.oq-contract-summary,
+.oq-contracts p.oq-contract-alert {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--oq-helper-card-muted);
+}
+
+.oq-contract-summary { display: grid; gap: 4px; }
+.oq-contracts p.oq-contract-alert { border-left: 3px solid var(--oq-helper-accent); }
+
+.oq-contracts p[role="status"] {
+  padding: 10px 12px;
+  border-left: 3px solid var(--oq-helper-accent);
+  background: var(--oq-helper-accent-soft);
+}
+
+@media (max-width: 640px) {
+  [data-oq-modal="tariff-contracts"] { padding: 8px; }
+  .oq-helper-modal.oq-contracts {
+    padding: 16px;
+    max-height: calc(100dvh - 16px);
+    scrollbar-gutter: auto;
+  }
+  .oq-contract-heading { gap: 4px 10px; }
+}
+
+.oq-contract-state.is-current::before { background: #16a34a; }
+.oq-contract-price small { display: block; }
+.oq-contract-editor select.oq-helper-input { appearance: auto; }
+.oq-contract-editor #oq-contract-hints:empty { display: none; }
+.oq-contract-editor #oq-contract-hints p { margin-bottom: 6px; }
+
+.oq-contract-rate,
+.oq-contract-calendar {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: none;
+}
+
+.oq-contract-rate legend { font-weight: 700; }
+.oq-contract-choice span {
+  text-align: center;
+  font-size: .83rem;
+  padding-inline: 3px;
+}
+
+.oq-contract-editor [data-oq-action="past-tariff-contract"] {
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: .82rem;
+}
+.oq-contract-date { position: relative; }
+.oq-contract-date input::placeholder { color: var(--oq-helper-faint); opacity: 1; }
+.oq-contract-date .oq-helper-input { padding-right: 43px; }
+
+.oq-contract-date button,
+.oq-contract-days button {
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.oq-contract-date button {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 44px;
+}
+
+.oq-contract-date svg { width: 19px; height: 19px; }
+.oq-contract-calendar .oq-contract-dates { grid-template-columns: 3fr 2fr; }
+
+.oq-contract-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+
+.oq-contract-days span { color: var(--oq-helper-modal-copy); }
+.oq-contract-days button[aria-current] { text-decoration: underline; text-underline-offset: 3px; }
+.oq-contract-date button:is(:hover, [aria-expanded="true"]),
+.oq-contract-days button:hover {
+  background: var(--oq-helper-accent-soft);
+  color: var(--oq-helper-accent-deep);
+}
+.oq-contract-days button[aria-pressed="true"] { background: var(--oq-helper-accent); color: white; }
+
+.oq-helper-modal.oq-corrections { width: min(100%, 860px); }
+
+.oq-correction-body,
+.oq-correction-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.oq-correction-body { margin-top: 16px; }
+.oq-correction-body:focus { outline: none; }
+.oq-correction-form .oq-helper-input { min-width: 0; width: 100%; }
+.oq-correction-choice {
+  border: none;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.oq-correction-choice legend { font-weight: 700; }
+.oq-correction-choice label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--oq-helper-line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.oq-correction-choice label:has(:checked) {
+  border-color: var(--oq-helper-accent);
+  background: var(--oq-helper-accent-soft);
+}
+
+.oq-correction-choice input[type="radio"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 2px 0 0;
+  accent-color: var(--oq-helper-accent);
+}
+
+.oq-correction-list ul { list-style: none; }
+
+.oq-correction-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 10px 0;
+  border-top: 1px solid var(--oq-helper-line);
+}
+
+.oq-correction-list li span { flex: 1 1 17rem; }
+.oq-correction-list h3 { margin-bottom: 10px; }
+.oq-correction-list p, .oq-correction-body small { display: block; color: var(--oq-helper-modal-copy); }
+.oq-corrections .oq-helper-modal-actions { justify-content: end; padding-top: 14px; border-top: 1px solid var(--oq-helper-line); }
+
+.oq-correction-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-radius: 12px;
+  background: var(--oq-helper-card-muted);
+  margin: 0;
+}
+
+@container contracts (width >= 38rem) {
+  .oq-correction-totals:has(> div:last-child:nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.oq-correction-totals > div { padding: 16px; }
+.oq-correction-totals > div + div { border-left: 1px solid var(--oq-helper-line); }
+.oq-correction-totals dd {
+  margin: 6px 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+@container contracts (width < 38rem) {
+  .oq-correction-totals { grid-template-columns: 1fr; }
+  .oq-correction-totals > div {
+    padding: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+  .oq-correction-totals dd { margin: 0; font-size: 1.05rem; }
+  .oq-correction-totals small { grid-column: 1 / -1; }
+  .oq-correction-totals > div + div { border-left: 0; border-top: 1px solid var(--oq-helper-line); }
+  .oq-corrections .oq-helper-modal-actions > button { flex: 1 1 11rem; }
+}

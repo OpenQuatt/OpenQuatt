@@ -2,6 +2,7 @@ import { createCancellationController, fetchWithTimeout } from "./browser-utils.
 import { getEntityValue } from "./entity-store.js";
 import { patchSettingsDom } from "./settings-render-controls.js";
 import { state } from "./state.js";
+import { managedTariff, tariffWorkspace } from "./tariff-contracts.js";
 import { tariffSource } from "./tariff-source.js";
 import { getBasePath } from "./url-path.js";
 
@@ -42,12 +43,14 @@ export function normalizeTariffForecast(payload, configuredFee) {
 }
 
 function requestKey() {
-  if (__OQ_PREVIEW__ || state.appView !== "settings" || state.settingsGroup !== "tariffs" || globalThis.document?.hidden)
+  if (state.appView !== "settings" || state.settingsGroup !== "tariffs" || globalThis.document?.hidden)
     return null;
   const electricity = tariffSource("electricity") === "Dynamic";
   const gas = tariffSource("gas") === "Dynamic";
   if (!electricity && !gas) return null;
-  return JSON.stringify([electricity, gas, getEntityValue("electricityPurchaseFee"), getEntityValue("gasPurchaseFee")]);
+  const fee = carrier => managedTariff(carrier)?.mode === "dynamic" ? managedTariff(carrier).fee_micros / 1e6
+    : getEntityValue(`${carrier}PurchaseFee`);
+  return JSON.stringify([electricity, gas, fee("electricity"), fee("gas"), tariffWorkspace.plan?.revision]);
 }
 
 export function getTariffChartState() {

@@ -1,0 +1,213 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+globalThis.__OQ_PREVIEW__ = false;
+globalThis.localStorage = { getItem: () => null };
+const { unpricedPeriods } = await import("../js/src/views/energy-costs.js");
+const { refreshUnpricedHistory, getUnpricedHistory } = await import("../js/src/features/unpriced-history.js");
+const { renderUnpricedHistory, handleTariffCorrectionAction, renderTariffCorrections } = await import("../js/src/features/tariff-corrections.js");
+const { handleContractPlannerAction, renderContractPlanner, updateContractDraft } = await import("../js/src/settings/tariff-contract-planner.js");
+const { setLocale } = await import("../js/src/i18n/index.js");
+setLocale("nl", { persist: false, notify: false });
+const plan = { revision: 3, today: 20261216, available: true, timelines: { electricity: [], gas: [] } };
+const head = "@schema|3\n@csrf|boot.0\n@day_retention|1|512|16|2\n@bounds|16|20250101|20261215\n@range|0|0|0\n";
+const day = (seq, date, wh, flags = 0) => [seq, date, flags, wh, wh, 0, 0, 0, 0, 0].join("|");
+
+test("een heel jaar met gemeten nulverbruik blijft één periode, geen koppeling over ontbrekende dagen", () => {
+  const days = Array.from({ length: 365 }, (_, i) =>
+    day(i, new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10).replaceAll("-", ""), i && i <= 124 ? 0 : 1250));
+  const rows = unpricedPeriods([...days, day(365, 20260101, 200), day(366, 20260103, 600)].reverse().join("\n"), plan, new Map());
+  assert.deepEqual(rows.map(r => [r.start, r.through, r.count, r.units]), [
+    [20260103, 20260103, 1, 600000], [20260101, 20260101, 1, 200000], [20250101, 20251231, 241, 301250000],
+  ]);
+  assert.match(renderUnpricedHistory({ periods: rows, revision: 1 }), /241 verbruiksdagen/);
+});
+
+test("alleen bekende volumes, geen valse gaten bij nulprijs, ontbrekende kostenregel, onvolledige dag of actief tarief", () => {
+  const lines = [
+    day(0, 20261201, 1000, 2), "@cost|0|20261201|0|0|0|0|0|0|1",
+    day(1, 20261202, 2000, 2), "@cost|1|20261202|-100|0|250000|100000|0|100000|33",
+    day(2, 20261203, 1000, 2), "@cost|2|20261203|0|0|500000|0|0|0|4",
+    day(3, 20261204, 1000, 2), day(4, 20261205, 1000, 1), day(5, 20261206, -1),
+    day(6, 20261207, 0), day(7, 20261208, 1000), day(8, 20261208, 10), day(9, plan.today, 900),
+  ];
+  const result = changes => unpricedPeriods(lines.join("\n"), plan, changes).map(r => [r.carrier, r.start, r.units]);
+  assert.deepEqual(result(new Map()), [["electricity", 20261208, 10000], ["electricity", 20261202, 250000], ["gas", 20261202, 100000]]);
+  assert.deepEqual(result(new Map([[20261208, { electricity: { sequence: 8 } }], [20261202, { gas: { sequence: 1 } }]])),
+    [["electricity", 20261202, 250000]]);
+});
+
+test("tariefgrenzen, zomer- en wintertijd gebruiken aansluitende lokale datums", () => {
+  const raw = [20260328, 20260329, 20260330, 20261024, 20261025, 20261026].map((date, i) => day(i, date, 100)).join("\n");
+  const catalogue = { ...plan, timelines: { gas: [], electricity: [{ start: 20260329, through: 20261026, price_micros: 300000 }] } };
+  const rows = unpricedPeriods(raw, catalogue, new Map());
+  assert.deepEqual(rows.map(r => [r.start, r.through, !!r.contract]),
+    [[20261024, 20261026, true], [20260329, 20260330, true], [20260328, 20260328, false]]);
+});
+
+test("periodekeuze leest alle dagen één keer en een vertraagd antwoord kan geen nieuwere lijst vervangen", async () => {
+  let answer;
+  const old = refreshUnpricedHistory(head.replace("0|0|0", "1|2|1"), () => new Promise(resolve => { answer = resolve; }),
+    () => assert.fail(), async () => plan);
+  const recent = head.replace("boot", "new");
+  const raw = recent + day(1, 20261212, 1500);
+  let reads = 0;
+  const check = () => refreshUnpricedHistory(recent.replace("0|0|0", "1|2|1"), async path => {
+    assert.equal(path, "/energy/history?hours=0");
+    reads++;
+    return raw;
+  }, () => {}, async () => plan);
+  await check();
+  answer(head);
+  await old;
+  await check();
+  assert.equal(reads, 1);
+  assert.equal(getUnpricedHistory().periods[0].start, 20261212);
+});
+
+test("bevestigde tariefwijziging ververst dezelfde meetdagen en weert een oude catalogus", async t => {
+  const { updateTariffWorkspace } = await import("../js/src/core/tariff-contracts.js");
+  t.after(() => updateTariffWorkspace(null));
+  const raw = head.replace("boot", "new-tariff") + day(1, 20261212, 1500);
+  const old = { ...plan, revision: 1 };
+  const current = { ...plan, revision: 2, timelines: { gas: [],
+    electricity: [{ start: 20261212, through: 20261212, price_micros: 300000 }] } };
+  const refresh = (catalog, render = () => {}) => refreshUnpricedHistory(raw, () => assert.fail(), render, catalog);
+  updateTariffWorkspace(null);
+  let release;
+  const stale = refresh(() => new Promise(resolve => { release = resolve; }), () => assert.fail());
+  updateTariffWorkspace(current);
+  await refresh(async () => current);
+  release(old);
+  await stale;
+  assert.equal(getUnpricedHistory().catalogRevision, 2);
+  assert.equal(getUnpricedHistory().periods[0].contract.price_micros, 300000);
+});
+
+test("Verbruik geeft de gekozen dagen aan de editor door en weigert een live of te ruime periode", async t => {
+  const previous = { fetch: globalThis.fetch, window: globalThis.window };
+  globalThis.window = Object.create(globalThis);
+  window.location = { pathname: "/" };
+  const posts = [];
+  globalThis.fetch = async (path, options) => {
+    if (options.method === "POST") { posts.push(options.body); return Response.json({}, { status: 400 }); }
+    if (path.endsWith("contracts")) return Response.json({ csrf_token: "mock", today: plan.today, carriers:
+      ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, managed: false, rows: [] })) });
+    return Response.json({ csrf_token: "mock", revision: 0, supplements: true, reprice: true, rules: [] });
+  };
+  t.after(() => {
+    handleContractPlannerAction("close-tariff-contracts");
+    Object.assign(globalThis, previous);
+  });
+  const raw = head + day(1, 20261212, 1000) + "\n" + day(2, 20261213, 340);
+  await refreshUnpricedHistory(raw, () => assert.fail(), () => {}, async () => plan);
+  const index = getUnpricedHistory();
+  assert.match(renderUnpricedHistory(index), /Tarief toevoegen/);
+  const click = revision => handleTariffCorrectionAction("link-tariff-corrections", { dataset: { index: "0", revision } });
+  click(index.revision - 1);
+  assert.equal(renderContractPlanner(), "");
+  click(index.revision);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(renderTariffCorrections(), "");
+  const editor = renderContractPlanner();
+  assert.match(editor, /12-12-2026/);
+  assert.match(editor, /13-12-2026/);
+  assert.doesNotMatch(editor, /use-tariff-contract|oq-contract-choice-gas/);
+  const type = (oqContractField, value) => updateContractDraft({ dataset: { oqContractField }, value });
+  type("electricity", "0,25");
+  for (const date of ["", "14-12-2026", "16-12-2026"]) {
+    type("through", date);
+    handleContractPlannerAction("save-tariff-contract");
+  }
+  assert.equal(posts.length, 0);
+});
+
+test("bestaand tarief koppelen begrenst de berekening tot de openstaande dagen en vraagt eerst om bevestiging", async t => {
+  const prior = { window: globalThis.window, fetch: globalThis.fetch };
+  globalThis.window = Object.create(globalThis);
+  window.location = { pathname: "/" };
+  const timeline = { ...plan, timelines: { electricity: [{ start: 20250101, through: 0, price_micros: 300000 }], gas: [] } };
+  const raw = head.replace("boot", "new-session") + day(1, 20261212, 10000, 2) + "\n@cost|1|20261212|1440000000000|0|4000000|0|0|0|1";
+  await refreshUnpricedHistory(raw, () => assert.fail(), () => {}, async () => timeline);
+  const index = getUnpricedHistory();
+  assert.match(renderUnpricedHistory(index), /Vast · 0,30 €\/kWh/);
+  const posts = [];
+  globalThis.fetch = async (path, options) => {
+    if (path.endsWith("contracts")) return Response.json({ csrf_token: "mock", today: plan.today, carriers:
+      ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, managed: false, rows: timeline.timelines[carrier] })) });
+    if (options.method === "POST") {
+      posts.push(Object.fromEntries(options.body));
+      return Response.json({ ticket: 1 }, { status: 202 });
+    }
+    if (path.includes("?ticket=")) return Response.json({ status: "preview", method: 1, can_confirm: true, days: 1,
+      covered: 1, unreadable: 0, absent: 0, measured_units: 4000000, estimated_units: 0, original_days: 1, corrected_days: 1,
+      original_pico: "1440000000000", corrected_pico: "1200000000000", difference_pico: null,
+      priced_units: 6000000, unpriced_units: 4000000 });
+    return Response.json({ csrf_token: "mock", revision: 0, supplements: true, reprice: true, rules: [] });
+  };
+  t.after(() => {
+    handleTariffCorrectionAction("close-tariff-corrections");
+    Object.assign(globalThis, prior);
+  });
+  const click = action => handleTariffCorrectionAction(action + "-tariff-corrections", { dataset: { index: "0", revision: index.revision } });
+  click("link");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(renderTariffCorrections(), /4 kWh × 0,30 €\/kWh = €\s*1,20/);
+  assert.match(renderTariffCorrections(), /Na aanvullen[\s\S]*2,64/);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].action, "preview");
+  assert.equal(posts[0].method, "1");
+  assert.equal(posts[0].rule, "20261212,20261213,300000");
+  click("back");
+  assert.doesNotMatch(renderTariffCorrections(), /Alle prijzen vervangen/);
+});
+
+test("dynamisch zonder prijs aanvaardt een eigen tarief uitsluitend voor de open periode", async t => {
+  const prior = { window: globalThis.window, fetch: globalThis.fetch };
+  globalThis.window = Object.create(globalThis);
+  window.location = { pathname: "/" };
+  const timeline = { ...plan, timelines: { electricity: [{ start: 20250101, through: 0, mode: "dynamic", fee_micros: 20000 }], gas: [] } };
+  const raw = head.replace("boot", "dynamic-session") + day(1, 20261212, 10000, 2) + "\n@cost|1|20261212|1440000000000|0|4000000|0|0|0|1";
+  await refreshUnpricedHistory(raw, () => assert.fail(), () => {}, async () => timeline);
+  const index = getUnpricedHistory();
+  assert.match(renderUnpricedHistory(index), /Tarief zelf invoeren/);
+  const posts = [];
+  globalThis.fetch = async (path, options) => {
+    if (path.endsWith("contracts")) return Response.json({ csrf_token: "mock", today: plan.today, carriers:
+      ["electricity", "gas"].map(carrier => ({ carrier, revision: 3, available: true, managed: false, rows: timeline.timelines[carrier] })) });
+    if (options.method === "POST") {
+      posts.push(Object.fromEntries(options.body));
+      return Response.json({ ticket: 1 }, { status: 202 });
+    }
+    if (path.includes("?ticket=")) return Response.json({ status: "preview", method: 2, can_confirm: true, days: 1,
+      covered: 1, unreadable: 0, absent: 0, measured_units: 0, estimated_units: 4000000, original_days: 1, corrected_days: 1,
+      original_pico: "1440000000000", corrected_pico: "1200000000000", difference_pico: null,
+      priced_units: 6000000, unpriced_units: 4000000 });
+    return Response.json({ csrf_token: "mock", revision: 0, supplements: true, reprice: true, rules: [] });
+  };
+  t.after(() => {
+    handleTariffCorrectionAction("close-tariff-corrections");
+    Object.assign(globalThis, prior);
+  });
+  const click = action => handleTariffCorrectionAction(action + "-tariff-corrections", { dataset: { index: "0", revision: index.revision } });
+  click("link");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(renderTariffCorrections(), /Eigen all-in tarief/);
+  assert.doesNotMatch(renderTariffCorrections(), /data-oq-contract-field="start"|Alle prijzen vervangen/);
+  assert.equal(posts.length, 0);
+  click("preview");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(posts.length, 0);
+  const { updateCorrectionDraft } = await import("../js/src/features/tariff-corrections.js");
+  updateCorrectionDraft({ dataset: { oqCorrectionField: "price" }, value: "0,30" });
+  click("preview");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(renderTariffCorrections(), /4 kWh × 0,30 €\/kWh = €\s*1,20/);
+  assert.match(renderTariffCorrections(), /Schatting/);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].action, "preview");
+  assert.equal(posts[0].method, "2");
+  assert.equal(posts[0].rule, "20261212,20261213,300000");
+  click("back");
+  assert.match(renderTariffCorrections(), /value="0,30"/);
+});

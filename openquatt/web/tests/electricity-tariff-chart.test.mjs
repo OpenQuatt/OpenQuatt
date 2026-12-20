@@ -3,11 +3,12 @@ import { test } from "node:test";
 
 globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
-const { normalizeTariffForecast } = await import("../js/src/core/electricity-tariff-forecast.js");
-const { renderTariffPrices, tariffBars, tariffCurrentSlot, tariffDays, tariffTooltip } = await import("../js/src/settings/electricity-tariff-chart.js");
+const { getTariffChartState, normalizeTariffForecast, refreshTariffChart } = await import("../js/src/core/electricity-tariff-forecast.js");
+const { chartModel, renderTariffPrices, tariffBars, tariffCurrentSlot, tariffDays, tariffTooltip } = await import("../js/src/settings/electricity-tariff-chart.js");
 const { patchTariffSourceFields, renderSettingsTariffsSection } = await import("../js/src/settings/tariffs.js");
 const { syncUrlAppView } = await import("../js/src/core/navigation.js");
 const { tariffSource } = await import("../js/src/core/tariff-source.js");
+const { tariffWorkspace } = await import("../js/src/core/tariff-contracts.js");
 const { state } = await import("../js/src/core/state.js");
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
 const epoch = iso => Date.parse(iso) / 1000;
@@ -15,6 +16,54 @@ const epoch = iso => Date.parse(iso) / 1000;
 function payload(rows = [], gas = []) {
   return { dynamicElectricity: true, dynamicGas: true, electricity: rows, gas };
 }
+
+test("tariff forecast refreshes for visible tariff settings in preview and controller mode", async (t) => {
+  const { appView, settingsGroup, entities } = state;
+  const { __OQ_PREVIEW__, document, window } = globalThis;
+  const previousPlan = tariffWorkspace.plan;
+  t.after(async () => {
+    state.appView = "results";
+    await refreshTariffChart();
+    Object.assign(state, { appView, settingsGroup, entities });
+    Object.assign(globalThis, { __OQ_PREVIEW__, document, window });
+    tariffWorkspace.plan = previousPlan;
+  });
+  const start = epoch("2026-01-01T04:30:00Z");
+  const fetchForecast = t.mock.method(globalThis, "fetch", async () =>
+    Response.json(payload([[start, start + 900, 220_000]])));
+  globalThis.window = { location: { pathname: "/oq/dev.html" }, setTimeout, clearTimeout };
+  globalThis.document = { hidden: false };
+  state.entities = { electricityTariffSource: { value: "Dynamic" }, electricityPurchaseFee: { value: 0.02 } };
+  for (const preview of [true, false]) {
+    globalThis.__OQ_PREVIEW__ = preview;
+    state.appView = "settings";
+    state.settingsGroup = "system";
+    const calls = fetchForecast.mock.callCount();
+    await refreshTariffChart();
+    assert.equal(fetchForecast.mock.callCount(), calls);
+    state.settingsGroup = "tariffs";
+    tariffWorkspace.plan = preview ? null : {
+      available: true, today: 20260101, revision: 1,
+      live: { electricity: { managed: true, row: { mode: "dynamic", fee_micros: 30_000 } }, gas: { managed: false } },
+    };
+    await refreshTariffChart();
+    assert.equal(fetchForecast.mock.callCount(), calls + 1);
+    assert.equal(fetchForecast.mock.calls.at(-1).arguments[0], "/oq/energy/tariffs");
+    assert.equal(getTariffChartState().forecast.fee, preview ? 0.02 : 0.03);
+    if (tariffWorkspace.plan) {
+      tariffWorkspace.plan.revision++;
+      assert.equal(getTariffChartState(), null);
+      await refreshTariffChart();
+      assert.equal(fetchForecast.mock.callCount(), calls + 2);
+    }
+    globalThis.document.hidden = true;
+    const visibleCalls = fetchForecast.mock.callCount();
+    await refreshTariffChart();
+    assert.equal(getTariffChartState(), null);
+    assert.equal(fetchForecast.mock.callCount(), visibleCalls);
+    globalThis.document.hidden = false;
+  }
+});
 
 test("new endpoint preserves missing quarters, signed prices and exact gas boundaries", () => {
   const start = epoch("2026-01-01T04:30:00Z"), gasStart = epoch("2025-12-31T23:00:00Z");
@@ -43,6 +92,36 @@ test("approved chart fills civil days with 92 or 100 slots, not a 24-hour guess"
     assert.equal(tomorrow.start, start + count * 900);
     assert.equal(tomorrow.published, false);
   }
+});
+
+test("de tijdas volgt lokale uren op korte, gewone en lange dagen", () => {
+  for (const count of [92, 96, 100]) {
+    const model = chartModel(count, -.05, .37);
+    assert.equal(model.hour(0), 0);
+    assert.equal(model.hour(24), 100);
+    for (const hour of [3, 6, 9, 12, 15, 18, 21]) {
+      const index = hour * 4 + count - 96;
+      const position = Number(model.x(index)) / Number(model.x(count)) * 100;
+      assert.ok(Math.abs(model.hour(hour) - position) < .002);
+    }
+    assert.ok(Number(model.y(.37)) < Number(model.y(0)));
+    assert.ok(Number(model.y(-.05)) > Number(model.y(0)));
+    assert.ok(model.ticks.includes(0));
+  }
+});
+
+test("beide najaarskwartieren om twee uur hebben een eigen tijdzone en prijs", () => {
+  const start = epoch("2026-10-24T22:00:00Z");
+  const prices = Array(100).fill(null);
+  prices[8] = .20;
+  prices[12] = .40;
+  const first = tariffTooltip({ start, prices }, 8);
+  const second = tariffTooltip({ start, prices }, 12);
+  assert.match(first.when, /02:00/);
+  assert.match(second.when, /02:00/);
+  assert.notEqual(first.when, second.when);
+  assert.notEqual(first.total, second.total);
+  assert.equal(tariffTooltip({ start, prices }, 9).known, false);
 });
 
 test("negative and zero tariffs render, missing tariffs get no bars", () => {
