@@ -1,5 +1,5 @@
 import { CHILL_SLOT_CONFIGS, CHILL_STRUCTURE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, SETTINGS_KEYS } from "./config.js";
-import { chillTelemetryTakesStartupSound } from "../features/chill-sounds.js";
+import { chillTelemetryTakesStartupSound } from "./chill-features.js";
 import { getApiSecurityStatusSignature } from "../features/security-actions.js";
 import { state } from "./state.js";
 import { LEARNING_STORAGE_KEYS } from "./storage-history-keys.js";

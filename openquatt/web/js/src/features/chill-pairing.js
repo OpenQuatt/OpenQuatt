@@ -1,5 +1,6 @@
 import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { CHILL_DISCOVERED_KEY, CHILL_FAN_OPTIONS, CHILL_LINK_STATES, CHILL_MANUAL_MODE_OPTIONS, CHILL_PAIRING_CODE_MAX, CHILL_PAIRING_CODE_MIN, CHILL_SLOT_CONFIGS, CHILL_WATER_TANK_STATES, ENTITY_DEFS } from "../core/config.js";
+import { CHILL_FEATURE_STARTUP_SOUND } from "../core/chill-features.js";
 import { escapeHtml } from "../core/html.js";
 import { buildEntityPath } from "../core/domain-helpers.js";
 import { getEntityValue } from "../core/entity-store.js";
@@ -224,11 +225,9 @@ export function getChillTelemetry(panel) {
   return telemetry;
 }
 
-const FEATURE_STARTUP_SOUND = 0x01;
-
 // Only a controller that reports the feature (OpenChill with a buzzer) takes a startup sound.
 export function chillSupportsStartupSound(panel) {
-  return (getChillTelemetry(panel).features & FEATURE_STARTUP_SOUND) !== 0;
+  return (getChillTelemetry(panel).features & CHILL_FEATURE_STARTUP_SOUND) !== 0;
 }
 
 export function getUnpairedChillControllers() {

@@ -24,16 +24,6 @@ const STARTUP_SOUND_LABELS = {
   "eigen melodie": () => t("chillSound.custom"),
 };
 
-// Whether a telemetry JSON text reports that the controller takes a startup sound (bit 0 of "fe").
-export function chillTelemetryTakesStartupSound(text) {
-  try {
-    const raw = JSON.parse(String(text ?? "") || "{}");
-    return Number.isInteger(raw?.fe) && (raw.fe & 0x01) !== 0;
-  } catch {
-    return false;
-  }
-}
-
 export function isChillStartupSoundKey(key) {
   return /^chillStartupSound\d+$/.test(String(key || ""));
 }
