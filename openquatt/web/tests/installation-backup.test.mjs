@@ -41,7 +41,7 @@ const archiveDay = {
 };
 
 test("the curve survives both backup formats and is optional in older files", async () => {
-  const curve = `1-${"1".repeat(80)}`;
+  const curve = `2-${"1".repeat(112)}`;
   const snapshot = buildSettingsBackupSnapshot(null, {}, curve);
   const combined = buildInstallationBackupFile(snapshot, null, null, null);
   assert.equal(parseSettingsBackupPayload(JSON.stringify(snapshot)).flow_calibration, curve);
@@ -50,13 +50,15 @@ test("the curve survives both backup formats and is optional in older files", as
 });
 
 test("the curve restore waits for the controller's acknowledgement of this request", async (testContext) => {
-  const curve = `1-${"2".repeat(80)}`;
+  const curve = `2-${"2".repeat(112)}`;
   let stateValue = `;${curve}`;
   let pending = "";
   let confirm = "saved";
+  let submissions = 0;
   testContext.mock.method(globalThis, "fetch", async (path, { method }) => {
     const url = new URL(path, "http://localhost");
     if (method === "POST") {
+      submissions++;
       assert.equal(url.pathname, "/openquatt/flow-calibration/backup");
       const [token, payload] = url.searchParams.get("value").split(":");
       assert.match(token, /^[0-9a-f]{16}$/);
@@ -76,7 +78,17 @@ test("the curve restore waits for the controller's acknowledgement of this reque
   await assert.rejects(restoreFlowCalibrationBackup(curve), (error) =>
     error.message === "De ijklijn past niet bij de huidige flowconfiguratie." ||
     error.message === "The pump flow curve does not match the current flow configuration.");
+  confirm = "controller";
+  const missingIdentity = /herkomst|origin/;
+  await assert.rejects(restoreFlowCalibrationBackup(curve), missingIdentity);
+  assert.equal(submissions, 3);
+  const unbound = `1-${curve.slice(34)}`;
+  await assert.rejects(restoreFlowCalibrationBackup(unbound), missingIdentity);
+  await assert.rejects(restoreFlowCalibrationBackup(`2-${curve.slice(34)}`));
   await assert.rejects(restoreFlowCalibrationBackup(null));
+  assert.equal(submissions, 3);
+  stateValue = `;${unbound}`;
+  assert.equal(await exportFlowCalibrationBackup(), null);
 });
 
 function streamedEnergy(t) {

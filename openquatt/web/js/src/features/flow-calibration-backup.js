@@ -3,7 +3,8 @@ import { getBasePath } from "../core/url-path.js";
 import { t } from "../i18n/index.js";
 
 const BACKUP_PATH = "/openquatt/flow-calibration/backup";
-const CURVE = /^1-[0-9a-f]{80}$/;
+const CURVE = /^2-[0-9a-f]{112}$/;
+const UNBOUND_CURVE = /^1-[0-9a-f]{80}$/;
 const TIMEOUT_MS = 8000;
 
 async function readFlowCalibrationBackup(signal) {
@@ -13,8 +14,9 @@ async function readFlowCalibrationBackup(signal) {
       if (!response.ok) throw new Error(t("storageHistory.flowCurveUnavailable"));
       const { value } = await response.json();
       const [result, curve] = String(value ?? "").split(";");
-      if (curve !== "-" && !CURVE.test(curve)) throw new Error(t("storageHistory.flowCurveUnavailable"));
-      return { result, curve: curve === "-" ? null : curve };
+      if (curve === "-" || UNBOUND_CURVE.test(curve)) return { result, curve: null };
+      if (!CURVE.test(curve)) throw new Error(t("storageHistory.flowCurveUnavailable"));
+      return { result, curve };
     }, { timerHost: globalThis });
 }
 
@@ -23,6 +25,9 @@ export async function exportFlowCalibrationBackup(signal) {
 }
 
 export async function restoreFlowCalibrationBackup(curve) {
+  if (typeof curve === "string" && UNBOUND_CURVE.test(curve)) {
+    throw new Error(t("storageHistory.flowCurveControllerMismatch"));
+  }
   if (typeof curve !== "string" || !CURVE.test(curve)) throw new Error(t("storageHistory.flowCurveInvalid"));
   const requestId = Array.from(globalThis.crypto.getRandomValues(new Uint32Array(2)),
     (word) => word.toString(16).padStart(8, "0")).join("");
@@ -42,6 +47,7 @@ export async function restoreFlowCalibrationBackup(curve) {
     const message = {
       busy: "flowCurveBusy",
       invalid: "flowCurveInvalid",
+      controller: "flowCurveControllerMismatch",
       incompatible: "flowCurveIncompatible",
       storage: "flowCurveStorageFailed",
     }[result];

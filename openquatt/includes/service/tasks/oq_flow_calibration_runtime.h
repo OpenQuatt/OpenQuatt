@@ -3,6 +3,13 @@
 #include <cstdio>
 #include <string>
 
+#include "esp_idf_version.h"
+#include "esp_mac.h"
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+#include "psa/crypto.h"
+#else
+#include "mbedtls/sha256.h"
+#endif
 #include "nvs.h"
 #include "oq_flow_calibration_backup_http.h"
 #include "oq_flow_calibration_curve.h"
@@ -223,7 +230,7 @@ class Runtime {
     const auto& curve = stored_();
     BackupHttpState::Response response{};
     std::array<char, BACKUP_CURVE_LENGTH + 1> encoded{'-'};
-    if (curve.valid() && curve.context == context_()) encoded = encode_curve_backup(curve);
+    if (curve.valid() && curve.context == context_()) encoded = encode_curve_backup(curve, backup_device_id_());
     std::snprintf(response.data(), response.size(), "%s%s;%s", backup_token_.data(), backup_status_, encoded.data());
     return response;
   }
@@ -238,7 +245,11 @@ class Runtime {
     std::memcpy(backup_token_.data(), token.data(), token.size());
 
     Curve candidate{};
-    if (!decode_curve_backup(request.substr(BACKUP_REQUEST_ID_LENGTH + 1), candidate)) {
+    const auto decoded =
+        decode_curve_backup(request.substr(BACKUP_REQUEST_ID_LENGTH + 1), backup_device_id_(), candidate);
+    if (decoded == BackupDecode::DEVICE_MISMATCH) {
+      backup_status_ = ":controller";
+    } else if (decoded == BackupDecode::INVALID) {
       backup_status_ = ":invalid";
     } else if (running() || use_curve_) {
       backup_status_ = ":busy";
@@ -380,6 +391,39 @@ class Runtime {
     if (!pump_feedback_ok_(id(hp2_pump_ipwm_feedback_raw).state, id(hp2_pump_feedback_last_update_ms))) return false;
 #endif
     return true;
+  }
+
+  static const BackupDeviceId& backup_device_id_() {
+    static const auto device_id = []() -> BackupDeviceId {
+      std::array<uint8_t, 6> mac{};
+      if (esp_efuse_mac_get_default(mac.data()) != ESP_OK || (mac.front() & 1U) ||
+          std::all_of(mac.begin(), mac.end(), [](uint8_t octet) { return octet == 0; }))
+        return {};
+
+      constexpr std::string_view domain = "OpenQuatt flow calibration backup v2";
+      alignas(32) std::array<uint8_t, domain.size() + mac.size()> input{};
+      std::memcpy(input.data(), domain.data(), domain.size());
+      std::memcpy(input.data() + domain.size(), mac.data(), mac.size());
+      alignas(32) std::array<uint8_t, 32> digest{};
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+      size_t digest_length = 0;
+      if (psa_hash_compute(PSA_ALG_SHA_256, input.data(), input.size(), digest.data(), digest.size(), &digest_length) !=
+              PSA_SUCCESS ||
+          digest_length != digest.size())
+        return {};
+#else
+      if (mbedtls_sha256(input.data(), input.size(), digest.data(), 0) != 0) return {};
+#endif
+
+      constexpr char hex[] = "0123456789abcdef";
+      BackupDeviceId encoded{};
+      for (size_t i = 0; i < encoded.size() / 2; ++i) {
+        encoded[2 * i] = hex[digest[i] >> 4];
+        encoded[2 * i + 1] = hex[digest[i] & 15];
+      }
+      return encoded;
+    }();
+    return device_id;
   }
 
   static bool read_(nvs_handle_t handle, Curve& curve) {
