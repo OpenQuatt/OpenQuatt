@@ -111,7 +111,7 @@ class OpenQuattUsageTelemetry {
 // BUILDER
 }
 }
-int main() {
+int main(int argc, char**) {
   using namespace esphome;
   using namespace openquatt_usage_telemetry;
   OpenQuattUsageTelemetry value;
@@ -144,15 +144,11 @@ int main() {
   value.local_water_supply_temp_source_select_ = &local;
   value.flow_source_select_ = &flow;
   value.q_flow_source_select_ = &q_flow;
-#ifdef USE_OPENQUATT_MAX31865_COUNTERS
   max31865::MAX31865Sensor max_sensor;
-  value.max31865_sensor_ = &max_sensor;
-#endif
+  if (argc > 1) value.max31865_sensor_ = &max_sensor;
   assert(value.build_payload_());
   std::cout << value.payload_.data() << '\n';
-#ifdef USE_OPENQUATT_MAX31865_COUNTERS
   max_sensor.refin = 11; max_sensor.rtdin = 13; max_sensor.consecutive = 7;
-#endif
   // Same logical ID after an unacknowledged attempt: the snapshot stays fixed.
   assert(value.build_payload_());
   std::cout << value.payload_.data() << '\n';
@@ -169,9 +165,7 @@ int main() {
 #ifdef USE_OPENQUATT_USAGE_TELEMETRY_CLOUD
   cloud.enabled = true;
 #endif
-#ifdef USE_OPENQUATT_MAX31865_COUNTERS
   max_sensor.refin = UINT32_MAX; max_sensor.rtdin = UINT32_MAX; max_sensor.consecutive = UINT32_MAX;
-#endif
   assert(value.build_payload_());
   std::cout << value.payload_.data() << '\n';
   // All counters at UINT32_MAX together, as on a first publication.
@@ -203,7 +197,7 @@ namespace esphome { namespace openquatt_cloud { struct OpenQuattCloud {
             for optional, cloud in product((False, True), repeat=2):
                 with self.subTest(max31865=optional, cloud=cloud):
                     executable = Path(directory) / f"payload_{optional}_{cloud}"
-                    flags = ["-DUSE_OPENQUATT_MAX31865_COUNTERS"] if optional else []
+                    flags = []
                     if cloud:
                         flags.extend(("-DUSE_OPENQUATT_USAGE_TELEMETRY_CLOUD", f"-I{cloud_dir}"))
                     run_process(
@@ -211,7 +205,8 @@ namespace esphome { namespace openquatt_cloud { struct OpenQuattCloud {
                         check=True, timeout=COMPILE_TIMEOUT_SECONDS,
                     )
                     result = run_process(
-                        [str(executable)], check=True, capture_output=True, text=True,
+                        [str(executable), *(["sensor"] if optional else [])],
+                        check=True, capture_output=True, text=True,
                         timeout=RUN_TIMEOUT_SECONDS,
                     )
                     lines = result.stdout.splitlines()

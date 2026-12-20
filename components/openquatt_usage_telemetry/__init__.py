@@ -293,6 +293,5 @@ async def to_code(config):
     modbus_hub = await cg.get_variable(config[CONF_MODBUS_HUB])
     cg.add(var.set_modbus_hub(modbus_hub))
     if CONF_MAX31865_SENSOR in config:
-        cg.add_define("USE_OPENQUATT_MAX31865_COUNTERS")
         max31865_sensor = await cg.get_variable(config[CONF_MAX31865_SENSOR])
         cg.add(var.set_max31865_sensor(max31865_sensor))

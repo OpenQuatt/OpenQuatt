@@ -1123,27 +1123,23 @@ bool OpenQuattUsageTelemetry::build_payload_() {
     counters[MODBUS_RECOVERED_RESPONSE] = this->modbus_hub_->recovered_response_count();
     counters[MODBUS_OFFLINE] = this->modbus_hub_->offline_count();
   }
-#ifdef USE_OPENQUATT_MAX31865_COUNTERS
   if (this->max31865_sensor_ != nullptr) {
     counters[MAX31865_REFIN_LOW] = this->max31865_sensor_->refin_low_fault_count();
     counters[MAX31865_RTDIN_LOW] = this->max31865_sensor_->rtdin_low_fault_count();
     counters[MAX31865_CONSECUTIVE_ERRORS] = this->max31865_sensor_->consecutive_errors_fault_count();
   }
-#endif
   this->counter_snapshot_.capture(counters);
   append_json_uint_(payload, "modbus_partial_response_count", this->counter_snapshot_.delta(MODBUS_PARTIAL_RESPONSE));
   append_json_uint_(payload, "modbus_parse_failed_count", this->counter_snapshot_.delta(MODBUS_PARSE_FAILED));
   append_json_uint_(payload, "modbus_recovered_response_count",
                     this->counter_snapshot_.delta(MODBUS_RECOVERED_RESPONSE));
   append_json_uint_(payload, "modbus_offline_count", this->counter_snapshot_.delta(MODBUS_OFFLINE));
-#ifdef USE_OPENQUATT_MAX31865_COUNTERS
   if (this->max31865_sensor_ != nullptr) {
     append_json_uint_(payload, "max31865_refin_low_fault_count", this->counter_snapshot_.delta(MAX31865_REFIN_LOW));
     append_json_uint_(payload, "max31865_rtdin_low_fault_count", this->counter_snapshot_.delta(MAX31865_RTDIN_LOW));
     append_json_uint_(payload, "max31865_consecutive_errors_fault_count",
                       this->counter_snapshot_.delta(MAX31865_CONSECUTIVE_ERRORS));
   }
-#endif
   append_json_uint_(payload, "heap_free_b", heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
   append_json_uint_(payload, "heap_min_free_b", heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
   append_json_uint_(payload, "heap_largest_block_b", heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));

@@ -11,9 +11,7 @@
 #include <freertos/task.h>
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/openquatt_modbus/OpenQuattModbusClientHub.h"
-#ifdef USE_OPENQUATT_MAX31865_COUNTERS
 #include "esphome/components/max31865/max31865.h"
-#endif
 #include "esphome/components/select/select.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/switch/switch.h"
@@ -104,9 +102,7 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
   }
   void set_house_learning_switch(switch_::Switch* feature_switch) { this->house_learning_switch_ = feature_switch; }
   void set_modbus_hub(openquatt_modbus::OpenQuattModbusClientHub* hub) { this->modbus_hub_ = hub; }
-#ifdef USE_OPENQUATT_MAX31865_COUNTERS
   void set_max31865_sensor(max31865::MAX31865Sensor* sensor) { this->max31865_sensor_ = sensor; }
-#endif
 
   // A second opt-in telemetry feature may reuse this outbound-only client.
   // Its payload stays separate from usage statistics and is protected by its
@@ -253,9 +249,7 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
   switch_::Switch* energy_history_flash_switch_{nullptr};
   switch_::Switch* house_learning_switch_{nullptr};
   openquatt_modbus::OpenQuattModbusClientHub* modbus_hub_{nullptr};
-#ifdef USE_OPENQUATT_MAX31865_COUNTERS
   max31865::MAX31865Sensor* max31865_sensor_{nullptr};
-#endif
   ESPPreferenceObject pref_;
   std::array<uint8_t, 16> installation_id_bytes_{};
   std::string installation_id_;
@@ -268,11 +262,9 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
     MODBUS_PARSE_FAILED,
     MODBUS_RECOVERED_RESPONSE,
     MODBUS_OFFLINE,
-#ifdef USE_OPENQUATT_MAX31865_COUNTERS
     MAX31865_REFIN_LOW,
     MAX31865_RTDIN_LOW,
     MAX31865_CONSECUTIVE_ERRORS,
-#endif
     COUNTER_COUNT,
   };
   TelemetryCounterSnapshot<COUNTER_COUNT> counter_snapshot_;
