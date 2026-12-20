@@ -253,7 +253,10 @@ void test_corrupt_truncated_schema_count_context_and_record_fail_closed() {
              .status == LearningJournalStatus::INVALID_LENGTH);
   const auto early_clock =
       inspect_learning_journal({bytes, size}, kContext, sizeof(kContext), now_epoch - 1U, state.config.quality);
-  assert(early_clock.status == LearningJournalStatus::TIME_DISCONTINUITY);
+  assert(early_clock.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL &&
+         early_clock.minimum_clock_epoch_s == now_epoch);
+  assert(inspect_learning_journal({changed, size}, kContext, sizeof(kContext), now_epoch - 1U, state.config.quality)
+             .status == LearningJournalStatus::CORRUPT);
   memcpy(changed, bytes, size);
   write_u16(changed, 4, kLearningJournalSchemaVersion + 1U);
   repair_crc(changed, size);

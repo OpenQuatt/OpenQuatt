@@ -54,6 +54,7 @@ enum class LearningJournalStatus : uint8_t {
   INVALID_RECORD,
   STALE_RECORD,
   TIME_DISCONTINUITY,
+  CLOCK_BEFORE_JOURNAL,
   NO_VALID_SLOT,
   AMBIGUOUS_SEQUENCE,
 };
@@ -91,6 +92,7 @@ struct LearningJournalMetadata {
   LearningJournalStatus status = LearningJournalStatus::INVALID_ARGUMENT;
   uint32_t sequence = 0;
   uint32_t created_epoch_s = 0;
+  uint32_t minimum_clock_epoch_s = 0;
   uint16_t schema_version = 0;
   uint16_t algorithm_version = 0;
   uint16_t record_count = 0;
@@ -523,7 +525,6 @@ inline LearningJournalStatus parse_metadata(const LearningJournalSlotView& slot,
                           kLearningJournalCrcBytes)
     return LearningJournalStatus::INVALID_LENGTH;
   if (metadata.sequence == 0 || metadata.created_epoch_s == 0) return LearningJournalStatus::INVALID_SEQUENCE;
-  if (metadata.created_epoch_s > now_epoch_s) return LearningJournalStatus::TIME_DISCONTINUITY;
   if (metadata.context_revision == 0) return LearningJournalStatus::INVALID_SCHEMA;
   const uint32_t stored_crc = static_cast<uint32_t>(slot.bytes[slot.size - 4U]) |
                               static_cast<uint32_t>(slot.bytes[slot.size - 3U]) << 8U |
@@ -548,7 +549,6 @@ inline LearningJournalStatus parse_metadata(const LearningJournalSlotView& slot,
         validate_segment_record_structure(record, quality) != LearningStatus::OK)
       return LearningJournalStatus::INVALID_RECORD;
     if (record.context_revision != metadata.context_revision) return LearningJournalStatus::INVALID_RECORD;
-    if (record.end_epoch_s > now_epoch_s) return LearningJournalStatus::TIME_DISCONTINUITY;
     // Age is record selection, not corruption of the slot or its thermal model.
     if (index > 0 && record.start_epoch_s < previous_end_epoch_s) return LearningJournalStatus::TIME_DISCONTINUITY;
     previous_end_epoch_s = record.end_epoch_s;
@@ -572,7 +572,12 @@ inline LearningJournalStatus parse_metadata(const LearningJournalSlotView& slot,
       return LearningJournalStatus::INVALID_RECORD;
   }
   if (reader.position != slot.size - kLearningJournalCrcBytes) return LearningJournalStatus::INVALID_LENGTH;
-  metadata.status = LearningJournalStatus::OK;
+  // Only fully validated data can defer startup. A corrupt header must not
+  // keep an otherwise usable journal waiting for an invented timestamp.
+  metadata.minimum_clock_epoch_s =
+      metadata.created_epoch_s > previous_end_epoch_s ? metadata.created_epoch_s : previous_end_epoch_s;
+  metadata.status = now_epoch_s < metadata.minimum_clock_epoch_s ? LearningJournalStatus::CLOCK_BEFORE_JOURNAL
+                                                                 : LearningJournalStatus::OK;
   return metadata.status;
 }
 
@@ -670,6 +675,14 @@ inline LearningJournalSelection select_learning_journal_slot(const LearningJourn
   const LearningJournalMetadata b =
       inspect_learning_journal(second, expected_context, expected_context_size, now_epoch_s, quality);
   LearningJournalSelection selection;
+  // Selecting the older slot would allow the first checkpoint to erase the
+  // other copy while the clock still rejects it.
+  if (a.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL ||
+      b.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL) {
+    selection.status = LearningJournalStatus::CLOCK_BEFORE_JOURNAL;
+    selection.metadata = a.minimum_clock_epoch_s > b.minimum_clock_epoch_s ? a : b;
+    return selection;
+  }
   if (a.status != LearningJournalStatus::OK && b.status != LearningJournalStatus::OK) return selection;
   if (a.status == LearningJournalStatus::OK && b.status != LearningJournalStatus::OK) {
     selection.status = LearningJournalStatus::OK;

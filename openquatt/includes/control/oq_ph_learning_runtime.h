@@ -225,7 +225,9 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     if (state.reset_requested) tick();  // A pending explicit reset wins over persistence.
     daily_restart_ticket.arm(state.journal, false, state.system_supply_observed);
     const auto clock = id(oq_time).now();
-    if (state.daily_restore_pending || !state.learner.initialized || state.reset_requested || !clock.is_valid()) return;
+    if (state.daily_restore_pending || !state.learner.initialized || state.reset_requested ||
+        state.journal.wait_for_clock_epoch_s != 0 || !clock.is_valid())
+      return;
     const bool saved = save_checkpoint_(state, clock.timestamp, oq_sources::monotonic_ms(), true);
     state.restart_checkpoint_verified = saved;
     daily_restart_ticket.arm(state.journal, saved, state.system_supply_observed);
@@ -564,7 +566,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
                                  : PassiveContextView{state.learner.context_bytes, state.learner.context_size,
                                                       state.learner.context_revision};
     tick.now_monotonic_ms = now_ms;
-    tick.now_epoch_s = epoch;
+    tick.now_epoch_s = state.journal.wait_for_clock_epoch_s == 0 ? epoch : 0;
     tick.opted_in = enabled;
     tick.context_valid = context_valid;
     tick.active_line = active_line_();

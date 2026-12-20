@@ -40,6 +40,7 @@ struct LearningJournalStore {
   uint32_t persisted_thermal_samples = 0;
   uint32_t persisted_daily_checkpoint_epoch = 0;
   uint32_t persisted_daily_start_epoch = 0;
+  uint32_t wait_for_clock_epoch_s = 0;
   uint64_t last_write_ms = 0;
   uint64_t last_daily_write_ms = 0;
   const char* status = "not_initialized";
@@ -67,7 +68,8 @@ struct LearningJournalStore {
   template <typename Read>
   bool load(const PassiveContextView& context, const QualityConfig& quality, uint32_t epoch, Read read,
             LearningJournalRecords& records, uint64_t now_ms = 0) {
-    if (loaded || !available || epoch == 0) return false;
+    if (loaded || !available || epoch == 0 || epoch < wait_for_clock_epoch_s) return false;
+    wait_for_clock_epoch_s = 0;
     loaded = true;
     LearningJournalSlotView slots[2];
     for (size_t slot = 0; slot < 2; ++slot) {
@@ -78,6 +80,12 @@ struct LearningJournalStore {
       slots[slot] = {bytes[slot], size <= sizeof(bytes[slot]) ? size : 0};
     }
     const auto selected = select_learning_journal_slot(slots[0], slots[1], context.bytes, context.size, epoch, quality);
+    if (selected.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL) {
+      loaded = false;
+      wait_for_clock_epoch_s = selected.metadata.minimum_clock_epoch_s;
+      status = "waiting_for_clock";
+      return false;
+    }
     if (selected.status != LearningJournalStatus::OK) {
       status = "no_compatible_history";
       return false;
@@ -162,6 +170,7 @@ struct LearningJournalStore {
   template <typename EraseAll, typename Read>
   bool reset(EraseAll erase_all, Read read) {
     loaded = true;
+    wait_for_clock_epoch_s = 0;
     known_empty = false;
     if (!erase_learning_journal(erase_all, read)) return fail("reset_failed");
     known_empty = true;

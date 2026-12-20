@@ -409,6 +409,48 @@ bool save_day(LearningJournalStore& store, Flash& flash, const SegmentRecord& re
       thermal != nullptr ? epoch : 0, daily, force);
 }
 
+void test_boot_clock_wait_keeps_both_slots_until_history_and_model_can_load() {
+  Flash flash;
+  LearningJournalStore store;
+  LearningJournalRecords view;
+  assert(!load(store, flash, view));
+  const auto record = sample();
+  auto model = learned_model();
+  assert(save_day(store, flash, record, nullptr, kEpoch, 1000, 1, true, &model));
+  assert(observe_thermal_interval(model, model_interval(1801000), ThermalModelConfig{}).accepted);
+  assert(save_day(store, flash, record, nullptr, kEpoch + 60U, 2000, 2, true, &model));
+  const Flash before = flash;
+
+  LearningJournalStore reboot;
+  reboot.setup(true);
+  const auto read = [&](size_t slot, uint8_t* data, size_t size) { return flash.read(slot, data, size); };
+  assert(!reboot.load(context(), QualityConfig{}, kEpoch - 1U, read, view, 3000));
+  assert(!reboot.loaded && reboot.available && strcmp(reboot.status, "waiting_for_clock") == 0);
+  // The older slot is now readable. Selecting it would let the next write
+  // erase the newer slot before the clock reaches its timestamp.
+  assert(!reboot.load(context(), QualityConfig{}, kEpoch, read, view, 4000));
+  assert(!reboot.save_due(kLater, 0, 0, 0, 0, nullptr, true));
+  assert(!save_day(reboot, flash, record, nullptr, kEpoch, kLater, 3, true));
+  assert(memcmp(before.bytes, flash.bytes, sizeof(flash.bytes)) == 0);
+
+  LearningJournalStore failed_retry;
+  failed_retry.setup(true);
+  assert(!failed_retry.load(context(), QualityConfig{}, kEpoch, read, view, 4000));
+  flash.fault = Fault::READ;
+  assert(!failed_retry.load(context(), QualityConfig{}, kEpoch + 60U, read, view, 5000));
+  assert(!failed_retry.available && failed_retry.wait_for_clock_epoch_s == 0);
+  flash.fault = Fault::NONE;
+
+  assert(reboot.load(context(), QualityConfig{}, kEpoch + 60U, read, view, 5000));
+  assert(reboot.loaded && reboot.wait_for_clock_epoch_s == 0 && reboot.sequence == 2);
+  assert(view.record_count == 1 && view[0].end_epoch_s == record.end_epoch_s);
+  ThermalModelState restored;
+  uint32_t thermal_epoch = 0;
+  assert(view.restore_thermal(restored, ThermalModelConfig{}, 5000, 1, thermal_epoch));
+  assert(restored.accepted_samples == model.accepted_samples && thermal_epoch == kEpoch + 60U);
+  assert(save_day(reboot, flash, record, nullptr, kEpoch + 60U, 6000, 3, true, &restored));
+}
+
 void test_daily_progress_uses_fifteen_minutes_and_history_alone_still_uses_hour() {
   Flash flash;
   LearningJournalStore store;
@@ -717,6 +759,7 @@ void test_empty_learning_backup_requires_readable_erased_flash() {
 int main() {
   test_ota_retry_rearms_only_the_verified_checkpoint();
   test_empty_learning_backup_requires_readable_erased_flash();
+  test_boot_clock_wait_keeps_both_slots_until_history_and_model_can_load();
   test_restart_ticket_is_one_use_and_bound_to_verified_day();
   test_failed_day_invalidation_cannot_reuse_previous_restart_ticket();
   test_discard_and_reseed_same_epoch_clears_old_day_once_before_periodic_checkpoint();
