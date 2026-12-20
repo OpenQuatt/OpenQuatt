@@ -1127,6 +1127,7 @@ bool OpenQuattUsageTelemetry::build_payload_() {
   if (this->max31865_sensor_ != nullptr) {
     counters[MAX31865_REFIN_LOW] = this->max31865_sensor_->refin_low_fault_count();
     counters[MAX31865_RTDIN_LOW] = this->max31865_sensor_->rtdin_low_fault_count();
+    counters[MAX31865_CONSECUTIVE_ERRORS] = this->max31865_sensor_->consecutive_errors_fault_count();
   }
 #endif
   this->counter_snapshot_.capture(counters);
@@ -1139,6 +1140,8 @@ bool OpenQuattUsageTelemetry::build_payload_() {
   if (this->max31865_sensor_ != nullptr) {
     append_json_uint_(payload, "max31865_refin_low_fault_count", this->counter_snapshot_.delta(MAX31865_REFIN_LOW));
     append_json_uint_(payload, "max31865_rtdin_low_fault_count", this->counter_snapshot_.delta(MAX31865_RTDIN_LOW));
+    append_json_uint_(payload, "max31865_consecutive_errors_fault_count",
+                      this->counter_snapshot_.delta(MAX31865_CONSECUTIVE_ERRORS));
   }
 #endif
   append_json_uint_(payload, "heap_free_b", heap_caps_get_free_size(MALLOC_CAP_INTERNAL));

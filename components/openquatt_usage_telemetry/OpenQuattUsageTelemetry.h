@@ -271,6 +271,7 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
 #ifdef USE_OPENQUATT_MAX31865_COUNTERS
     MAX31865_REFIN_LOW,
     MAX31865_RTDIN_LOW,
+    MAX31865_CONSECUTIVE_ERRORS,
 #endif
     COUNTER_COUNT,
   };

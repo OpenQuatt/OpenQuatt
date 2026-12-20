@@ -35,6 +35,7 @@ int main() {
       sensor.complete();
       assert(sensor.refin_low_fault_count() == ((fault & 0x10) ? cycle : 0U));
       assert(sensor.rtdin_low_fault_count() == ((fault & 0x08) ? cycle : 0U));
+      assert(sensor.consecutive_errors_fault_count() == ((fault & 0x3C) ? cycle : 0U));
       assert(sensor.error == ((fault & 0x3C) != 0));
       assert(std::isnan(sensor.state) == sensor.error);
     }
@@ -58,6 +59,7 @@ int main() {
     sensor.complete();
     assert(sensor.error && std::isnan(sensor.state));
     assert(sensor.refin_low_fault_count() == 0 && sensor.rtdin_low_fault_count() == 0);
+    assert(sensor.consecutive_errors_fault_count() == 0);
     assert(std::count(chip.reads.begin(), chip.reads.end(), 7) == 1);
   }
   for (uint8_t fault : {0x04, 0x08, 0x10, 0x20, 0x3C}) {
@@ -68,14 +70,16 @@ int main() {
     for (unsigned cycle = 0; cycle < 5; cycle++) {
       sensor.update();
       sensor.complete();
-      assert(sensor.error && sensor.published.empty());
+      assert(!sensor.error && sensor.published.empty() && sensor.consecutive_errors_fault_count() == 0);
     }
     sensor.update();
     sensor.complete();
     assert(sensor.error && sensor.published.size() == 1 && std::isnan(sensor.state));
+    assert(sensor.consecutive_errors_fault_count() == 1);
     sensor.update();
     sensor.complete();
     assert(sensor.published.size() == 2 && std::isnan(sensor.state));
+    assert(sensor.consecutive_errors_fault_count() == 2);
   }
   MAX31865Sensor recovery;
   initialize(recovery);
@@ -88,7 +92,8 @@ int main() {
     chip.injected_faults = cycle % 2 ? 0x08 : 0x10;
     recovery.update();
     recovery.complete();
-    assert(recovery.error && recovery.published.size() == 1 && recovery.state == last_good);
+    assert(!recovery.error && recovery.published.size() == 1 && recovery.state == last_good);
+    assert(recovery.consecutive_errors_fault_count() == 0);
   }
   chip.injected_faults = 0;
   recovery.update();
@@ -98,11 +103,12 @@ int main() {
   for (unsigned cycle = 0; cycle < 5; cycle++) {
     recovery.update();
     recovery.complete();
-    assert(recovery.error && recovery.published.size() == 2);
+    assert(!recovery.error && recovery.published.size() == 2);
   }
   recovery.update();
   recovery.complete();
   assert(recovery.published.size() == 3 && std::isnan(recovery.state));
+  assert(recovery.consecutive_errors_fault_count() == 1);
   MAX31865Sensor interrupted;
   initialize(interrupted);
   interrupted.set_max_consecutive_faults(5);
@@ -111,10 +117,12 @@ int main() {
   interrupted.update();
   interrupted.complete();
   assert(interrupted.error && std::isnan(interrupted.state) && interrupted.consecutive_faults_ == 0);
+  assert(interrupted.consecutive_errors_fault_count() == 0);
   interrupted.consecutive_faults_ = 5;
   chip.stuck = true;
   interrupted.update();
   assert(interrupted.error && std::isnan(interrupted.state) && interrupted.consecutive_faults_ == 0);
+  assert(interrupted.consecutive_errors_fault_count() == 0);
   MAX31865Sensor max_threshold;
   initialize(max_threshold);
   max_threshold.set_max_consecutive_faults(UINT16_MAX);
@@ -123,9 +131,11 @@ int main() {
   max_threshold.update();
   max_threshold.complete();
   assert(max_threshold.published.empty() && max_threshold.consecutive_faults_ == UINT16_MAX);
+  assert(max_threshold.consecutive_errors_fault_count() == 0);
   max_threshold.update();
   max_threshold.complete();
   assert(max_threshold.published.size() == 1 && std::isnan(max_threshold.state));
+  assert(max_threshold.consecutive_errors_fault_count() == 1);
   MAX31865Sensor timeout;
   initialize(timeout);
   chip.stuck = true;
@@ -136,12 +146,14 @@ int main() {
   initialize(saturated);
   saturated.refin_low_fault_count_ = UINT32_MAX - 1U;
   saturated.rtdin_low_fault_count_ = UINT32_MAX - 1U;
+  saturated.consecutive_errors_fault_count_ = UINT32_MAX - 1U;
   chip.injected_faults = 0x18;
   for (unsigned cycle = 0; cycle < 3; cycle++) {
     saturated.update();
     saturated.complete();
     assert(saturated.refin_low_fault_count() == UINT32_MAX);
     assert(saturated.rtdin_low_fault_count() == UINT32_MAX);
+    assert(saturated.consecutive_errors_fault_count() == UINT32_MAX);
     assert(saturated.error && std::isnan(saturated.state));
   }
 }

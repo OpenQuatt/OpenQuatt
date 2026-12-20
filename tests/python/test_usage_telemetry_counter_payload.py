@@ -88,9 +88,10 @@ namespace openquatt_modbus { struct OpenQuattModbusClientHub {
   uint32_t offline_count() const { return UINT32_MAX; }
 }; }
 namespace max31865 { struct MAX31865Sensor {
-  uint32_t refin = 7, rtdin = 9;
+  uint32_t refin = 7, rtdin = 9, consecutive = 3;
   uint32_t refin_low_fault_count() const { return refin; }
   uint32_t rtdin_low_fault_count() const { return rtdin; }
+  uint32_t consecutive_errors_fault_count() const { return consecutive; }
 }; }
 namespace openquatt_usage_telemetry {
 // CAPACITY
@@ -150,7 +151,7 @@ int main() {
   assert(value.build_payload_());
   std::cout << value.payload_.data() << '\n';
 #ifdef USE_OPENQUATT_MAX31865_COUNTERS
-  max_sensor.refin = 11; max_sensor.rtdin = 13;
+  max_sensor.refin = 11; max_sensor.rtdin = 13; max_sensor.consecutive = 7;
 #endif
   // Same logical ID after an unacknowledged attempt: the snapshot stays fixed.
   assert(value.build_payload_());
@@ -169,11 +170,11 @@ int main() {
   cloud.enabled = true;
 #endif
 #ifdef USE_OPENQUATT_MAX31865_COUNTERS
-  max_sensor.refin = UINT32_MAX; max_sensor.rtdin = UINT32_MAX;
+  max_sensor.refin = UINT32_MAX; max_sensor.rtdin = UINT32_MAX; max_sensor.consecutive = UINT32_MAX;
 #endif
   assert(value.build_payload_());
   std::cout << value.payload_.data() << '\n';
-  // All six counters at UINT32_MAX together, as on a first publication.
+  // All counters at UINT32_MAX together, as on a first publication.
   value.counter_snapshot_ = {};
   value.payload_message_id_.clear();
   assert(value.build_payload_());
@@ -223,12 +224,17 @@ namespace esphome { namespace openquatt_cloud { struct OpenQuattCloud {
                     self.assertIsNone(payloads[0]["cloud_enabled"])
                     self.assertIs(payloads[2]["cloud_enabled"], False if cloud else None)
                     self.assertIs(payloads[3]["cloud_enabled"], True if cloud else None)
-                    for key in ("max31865_refin_low_fault_count", "max31865_rtdin_low_fault_count"):
+                    counters = {
+                        "max31865_refin_low_fault_count": (7, 11),
+                        "max31865_rtdin_low_fault_count": (9, 13),
+                        "max31865_consecutive_errors_fault_count": (3, 7),
+                    }
+                    for key, (initial, updated) in counters.items():
                         if optional:
-                            self.assertEqual(payloads[0][key], 7 if "refin" in key else 9)
+                            self.assertEqual(payloads[0][key], initial)
                             self.assertEqual(payloads[1][key], payloads[0][key])
                             self.assertEqual(payloads[2][key], 4)
-                            self.assertEqual(payloads[3][key], 2**32 - 1 - (11 if "refin" in key else 13))
+                            self.assertEqual(payloads[3][key], 2**32 - 1 - updated)
                             self.assertEqual(payloads[4][key], 2**32 - 1)
                         else:
                             self.assertTrue(all(key not in payload for payload in payloads))

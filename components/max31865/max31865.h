@@ -42,6 +42,7 @@ class MAX31865Sensor final : public sensor::Sensor,
 
   uint32_t refin_low_fault_count() const { return refin_low_fault_count_; }
   uint32_t rtdin_low_fault_count() const { return rtdin_low_fault_count_; }
+  uint32_t consecutive_errors_fault_count() const { return consecutive_errors_fault_count_; }
 
  protected:
   float reference_resistance_;
@@ -53,6 +54,7 @@ class MAX31865Sensor final : public sensor::Sensor,
   uint16_t consecutive_faults_{0};
   uint32_t refin_low_fault_count_{0U};
   uint32_t rtdin_low_fault_count_{0U};
+  uint32_t consecutive_errors_fault_count_{0U};
   bool has_fault_ = false;
   bool has_warn_ = false;
   void read_data_();
