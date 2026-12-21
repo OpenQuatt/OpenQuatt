@@ -5,6 +5,7 @@ import { patchSettingsDom } from "../core/settings-render-controls.js";
 import { renderTariffWorkspace } from "./tariff-contract-planner.js";
 import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
+import { captureFocusIdentity, findFocusOrigin } from "../core/modal-shell.js";
 import { state } from "../core/state.js";
 import { legacyTariffRate, tariffSource } from "../core/tariff-source.js";
 import { getIntlLocale, t } from "../i18n/index.js";
@@ -89,6 +90,24 @@ function renderLegacyTariff(carrier, price) {
 
 const rateNumber = value => new Intl.NumberFormat(getIntlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(value);
 const rateUnit = carrier => carrier === "gas" ? " €/m³" : " €/kWh";
+const ratePanel = "[data-rate-panel]";
+const openRatePanels = new Set();
+let rateFocusBeforeRender;
+
+function rememberRatePanel(panel) {
+  const key = panel.dataset.ratePanel;
+  if (panel.open) openRatePanels.add(key);
+  else openRatePanels.delete(key);
+}
+
+function captureRateFocus(root) {
+  const focused = root?.ownerDocument?.activeElement;
+  const panel = focused?.closest(ratePanel);
+  if (panel && root.contains(panel)) return {
+    key: panel.dataset.ratePanel,
+    identity: captureFocusIdentity(focused),
+  };
+}
 
 function fixedSummary(carrier) {
   const rate = legacyTariffRate(carrier);
@@ -100,9 +119,12 @@ function fixedSummary(carrier) {
 
 export function renderSettingsTariffsSection() {
   if (!hasEntity("electricityFixedTariff")) return "";
-  if (state.appView === "settings" && state.settingsGroup === "tariffs")
+  if (state.appView === "settings" && state.settingsGroup === "tariffs") {
+    state.root?.querySelectorAll(ratePanel).forEach(rememberRatePanel);
+    rateFocusBeforeRender = captureRateFocus(state.root);
     return isTariffHistoryOpen() ? `<section class="oq-tariff-history" data-oq-tariff-history></section>`
       : `<div data-oq-workspace>${escapeHtml(t("common.loading"))}</div>`;
+  }
   return regularTariffs();
 }
 
@@ -152,9 +174,20 @@ const renderedPlans = new WeakMap();
 function patchWorkspace(node) {
   const { plan, pending, stamp } = tariffWorkspace;
   if ((plan || stamp) && (!renderedPlans.has(node) || renderedPlans.get(node) !== plan)) {
-    const open = new Set(Array.from(node.querySelectorAll("[data-rate-panel][open]"), item => item.dataset.ratePanel));
+    node.querySelectorAll(ratePanel).forEach(rememberRatePanel);
+    const focus = captureRateFocus(node) || rateFocusBeforeRender;
+    rateFocusBeforeRender = undefined;
     node.innerHTML = controllerTariffs(plan);
-    node.querySelectorAll("[data-rate-panel]").forEach(item => { item.open = open.has(item.dataset.ratePanel); });
+    for (const panel of node.querySelectorAll(ratePanel)) {
+      panel.open = openRatePanels.has(panel.dataset.ratePanel);
+      panel.addEventListener("toggle", () => {
+        if (panel.isConnected) rememberRatePanel(panel);
+      });
+      if (!state.systemModal && panel.dataset.ratePanel === focus?.key) {
+        const target = findFocusOrigin(panel, focus.identity) || panel.querySelector("summary");
+        target?.focus({ preventScroll: true });
+      }
+    }
     renderedPlans.set(node, plan);
   }
   if (state.systemModal || globalThis.document?.hidden || pending || Date.now() - stamp < (plan ? 30000 : 4000)) return;

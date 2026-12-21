@@ -66,19 +66,26 @@ function managementCatalogKey() {
 async function refreshManagement() {
   const current = management = { catalogKey: managementCatalogKey() };
   if (isTariffHistoryOpen()) void refreshSavedAdjustments(current);
-  try {
-    const raw = await fetchHistoryResource("/energy/history?hours=0");
-    if (management !== current) return;
-    await refreshTariffCosts(raw);
-    if (management !== current) return;
-    const costs = getTariffCosts();
-    if (costs.pending || costs.unavailable) throw new Error("corrections-unavailable");
-    invalidateUnpricedHistory();
-    await refreshUnpricedHistory(raw, fetchHistoryResource, () => {});
-    current.index = getUnpricedHistory();
-    current.prices = { revision: Number(/^@pricing\|(\d+)\|/m.exec(raw)?.[1]), days: costs.days };
-  } catch {
-    current.index = { failed: true };
+  for (let attempt = 0; attempt < 2 && management === current; ++attempt) {
+    try {
+      const raw = await fetchHistoryResource("/energy/history?hours=0");
+      if (management !== current) return;
+      await refreshTariffCosts(raw);
+      if (management !== current) return;
+      const costs = getTariffCosts();
+      if (costs.pending || costs.unavailable) throw new Error("corrections-unavailable");
+      invalidateUnpricedHistory();
+      await refreshUnpricedHistory(raw, fetchHistoryResource, () => {});
+      if (management !== current) return;
+      const index = getUnpricedHistory();
+      if (index.failed) throw new Error("history-index-unavailable");
+      current.index = index;
+      current.prices = { revision: Number(/^@pricing\|(\d+)\|/m.exec(raw)?.[1]), days: costs.days };
+      break;
+    } catch {
+      if (attempt === 0 && management === current) await new Promise(resolve => setTimeout(resolve, 750));
+      else current.index = { failed: true };
+    }
   }
   if (management === current) patchSettingsDom();
 }
