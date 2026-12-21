@@ -153,7 +153,14 @@ test("bestaand tarief koppelen begrenst de berekening tot de openstaande dagen e
   click("link");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(renderTariffCorrections(), /4 kWh × 0,30 €\/kWh = €\s*1,20/);
-  assert.match(renderTariffCorrections(), /Na aanvullen[\s\S]*2,64/);
+  assert.match(renderTariffCorrections(), /€\s*1,20 aan stroomkosten aanvullen/);
+  assert.match(renderTariffCorrections(), /€\s*2,64 na aanvullen/);
+  assert.match(renderTariffCorrections(), /Annuleren[\s\S]*Aanvulling opslaan/);
+  const { setLocale } = await import("../js/src/i18n/index.js");
+  setLocale("en");
+  assert.match(renderTariffCorrections(), /Add €\s*1\.20 in electricity costs/);
+  assert.match(renderTariffCorrections(), /For 4 kWh without a recorded price, at €\s*0\.30 per kWh/);
+  setLocale("nl");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].action, "preview");
   assert.equal(posts[0].method, "1");
@@ -203,7 +210,7 @@ test("dynamisch zonder prijs aanvaardt een eigen tarief uitsluitend voor de open
   click("preview");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(renderTariffCorrections(), /4 kWh × 0,30 €\/kWh = €\s*1,20/);
-  assert.match(renderTariffCorrections(), /Schatting/);
+  assert.match(renderTariffCorrections(), /≈ €\s*1,20 aan stroomkosten aanvullen/);
   assert.equal(posts.length, 1);
   assert.equal(posts[0].action, "preview");
   assert.equal(posts[0].method, "2");

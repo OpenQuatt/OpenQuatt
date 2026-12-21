@@ -1213,6 +1213,9 @@
 .oq-contract-days button[aria-pressed="true"] { background: var(--oq-helper-accent); color: white; }
 
 .oq-helper-modal.oq-corrections { width: min(100%, 860px); }
+.oq-helper-modal.oq-supplement-preview { width: min(100%, 640px); }
+.oq-supplement-preview summary { cursor: pointer; font-weight: 650; }
+.oq-supplement-preview details p { margin-top: 6px; }
 
 .oq-correction-body,
 .oq-correction-form {

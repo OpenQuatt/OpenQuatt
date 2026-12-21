@@ -114,7 +114,10 @@ test("toont deelbedragen en laat eerdere herberekeningen zonder broncontract apa
   click("preview");
   await flush();
   assert.equal(posts[0].rule, "20250329,20250401,1200000");
-  assert.match(html(), /Schatting · Deelbedrag · 1 van 3 dagen/);
+  assert.match(html(), /≈ €\s*0,25 aan gaskosten aanvullen/);
+  assert.match(html(), /De aanvulling geldt voor één dag/);
+  assert.match(html(), /Voor 2 van de 3 dagen ontbreken betrouwbare gegevens/);
+  assert.doesNotMatch(html(), /na aanvullen|Na aanvullen|oq-correction-totals/);
   assert.doesNotMatch(html(), /Verschil|Prijzen vervangen/);
   click("back");
   assert.match(html(), /value="29032025"/);
@@ -227,11 +230,11 @@ test("in Verbruik alleen de ontbrekende 4 kWh aanvullen en weer intrekken", asyn
   await click("preview");
   assert.equal(commands[0].method, "2");
   assert.equal(commands[0].rule, "20261214,20261215,300000");
-  assert.match(html(), /1,44[\s\S]*Aanvulling[\s\S]*1,20[\s\S]*Na aanvullen[\s\S]*2,64/);
-  assert.match(html(), /Schatting/);
-  assert.match(html(), /Met prijs 6 kWh · Zonder prijs 4 kWh/);
-  assert.match(html(), /Geboekt · gemiddeld 0,24 €\/kWh/);
-  assert.match(html(), /Dynamisch · Eigen all-in tarief · 0,30 €\/kWh/);
+  assert.match(html(), /≈ €\s*1,20 aan stroomkosten aanvullen/);
+  assert.match(html(), /Voor 4 kWh zonder geboekte prijs, geschat met je gemiddelde van €\s*0,30 per kWh/);
+  assert.match(html(), /<details><summary>Bekijk berekening<\/summary>/);
+  assert.match(html(), /Al geboekt €\s*1,44 \+ aanvulling €\s*1,20 = ≈ €\s*2,64/);
+  assert.match(html(), /Aanvulling opslaan/);
   assert.match(html(), /4 kWh × 0,30 €\/kWh = €\s*1,20/);
   assert.doesNotMatch(html(), /Verschil/);
   await click("apply");
@@ -320,6 +323,7 @@ test("vervangen vereist een expliciete keuze, een voorvertoning en een afzonderl
   assert.match(html(), /Geboekt · gemiddeld 0,27 €\/kWh/);
   assert.match(html(), /10 kWh × 0,25 €\/kWh = €\s*2,50/);
   assert.match(html(), /Verschil[\s\S]*0,20/);
+  assert.match(html(), /Kosten herberekenen/);
   assert.doesNotMatch(html(), /Aanvulling|Normaal|Na aanvullen/);
   change("action", "fill");
   await click("apply");
