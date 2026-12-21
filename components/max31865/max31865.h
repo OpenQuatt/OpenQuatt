@@ -1,5 +1,5 @@
-// ESPHome 2026.10.0 MAX31865, with per-measurement fault counters only.
-// Upstream: https://github.com/esphome/esphome/tree/2026.10.0/esphome/components/max31865
+// ESPHome 2026.12.1 MAX31865, with per-measurement fault counters only.
+// Upstream: https://github.com/esphome/esphome/tree/2026.12.1/esphome/components/max31865
 // License: GPLv3 (runtime), MIT (Python); see LICENSE.
 #pragma once
 
