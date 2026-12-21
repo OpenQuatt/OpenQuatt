@@ -3,6 +3,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import web_server
 from esphome.components.esp32 import include_builtin_idf_component
+from esphome.components.ota import request_ota_state_listeners
 from esphome.const import CONF_ID, CONF_TRIGGER_ID, CONF_WEB_SERVER_ID
 from esphome.core.config import StartupCallback
 
@@ -37,6 +38,8 @@ CONFIG_SCHEMA = cv.Schema(
 
 async def to_code(config):
     include_builtin_idf_component("esp_http_server")
+    # The Q learning runtime registers its listener when it allocates its state.
+    request_ota_state_listeners()
 
     cg.add_global(openquatt_house_learning_status_ns.using)
     var = cg.new_Pvariable(config[CONF_ID])
