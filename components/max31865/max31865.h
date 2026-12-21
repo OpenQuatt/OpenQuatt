@@ -34,7 +34,9 @@ class MAX31865Sensor final : public sensor::Sensor,
   void set_nominal_resistance(float nominal_resistance) { rtd_nominal_resistance_ = nominal_resistance; }
   void set_filter(MAX31865ConfigFilter filter) { filter_ = filter; }
   void set_num_rtd_wires(uint8_t rtd_wires) { rtd_wires_ = rtd_wires; }
-  void set_ignore_master_initiated_fault_detection_faults(bool ignore) { ignore_master_initiated_fault_detection_faults_ = ignore; }
+  void set_ignore_master_initiated_fault_detection_faults(bool ignore) {
+    ignore_master_initiated_fault_detection_faults_ = ignore;
+  }
   void setup() override;
   void dump_config() override;
 
