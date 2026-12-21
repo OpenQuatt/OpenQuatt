@@ -30,9 +30,9 @@ Wil je eerdere dagtotalen uit de Quatt-app meenemen? Zie [CiC-historie overzette
 
 ### Vaste tarieven gebruiken
 
-Ga naar **Instellingen → Tarieven en kosten**. Vul je prijs per kWh en, indien van toepassing, per m³ in, inclusief btw en belastingen. Kies voor die energiedragers **Vast** als tariefbron. Op een controller zonder dynamische tarieven gebruik je de schakelaars voor vaste tarieven. Een tarief van nul is ook geldig. Bij **Laagste kosten** tellen de actuele prijzen mee voor de keuze van de warmtebron. Eerder geboekte kosten blijven gelijk.
+Ga naar **Instellingen → Tarieven en kosten → Tarief toevoegen**. Kies **Stroom**, **Gas** of **Beide**, kies de ingangsdatum en vul bij **Vast** het tarief inclusief btw en belastingen in. Een ingevoerd tarief van nul is geldig. Bij **Laagste kosten** tellen de actuele prijzen mee voor de keuze van de warmtebron. Eerder geboekte kosten blijven gelijk.
 
-Bij **Stroom → Vast** kun je kiezen tussen **Enkeltarief** en **Dubbeltarief**. Vul bij dubbeltarief het normaal- en daltarief en de begin- en einduren van je contract in (hele uren). Bij **23 → 7** geldt het daltarief vanaf 23.00 uur tot 07.00 uur lokale tijd. Kies de Nederlandse variant als je contract ook daluren kent in weekenden en op de [gebruikelijke feestdagen bij Liander](https://www.liander.nl/tarieven/enkeltarief-of-dubbeltarief). Zijn de begin- en einduren gelijk, dan worden er geen stroomkosten geboekt totdat je verschillende uren instelt. Ontbreekt het daltarief, dan blijft verbruik in de daluren ongeprijsd. Bestaande instellingen blijven op enkeltarief. Eerder geboekte kosten en historische dagen worden niet aangepast.
+Kies voor stroom **Normaal/dal** als je twee prijzen hebt. Vul het normaal- en daltarief in en kies het begin en einde van de daluren. Bij **23 → 7** geldt het daltarief vanaf 23.00 uur tot 07.00 uur lokale tijd. Kies de Nederlandse variant als je contract ook daluren kent in weekenden en op de [gebruikelijke feestdagen bij Liander](https://www.liander.nl/tarieven/enkeltarief-of-dubbeltarief).
 
 Kies onder **Installatie → Aanvullende warmtebron** of je ketel op gas of elektriciteit werkt. OpenQuatt schat gas op basis van ongeveer 8,79 kWh nuttige warmte per m³. Bij elektrische bijverwarming zonder eigen ingangsmeting gebruikt OpenQuatt 1 kWh elektriciteit per kWh nuttige warmte. Daarvoor moet de warmte van die bron in het cv-circuit meetbaar zijn. Het gaat om gebruikskosten van de verwarming en koeling die OpenQuatt meet, niet om de volledige energierekening of apart tapwaterverbruik.
 
@@ -40,7 +40,7 @@ Kies onder **Installatie → Aanvullende warmtebron** of je ketel op gas of elek
 
 ### Dynamische tarieven gebruiken
 
-Op een Q-controller kun je onder **Instellingen → Tarieven en kosten** voor stroom en gas afzonderlijk **Uit**, **Vast** of **Dynamisch** kiezen. OpenQuatt gebruikt de Nederlandse EnergyZero-prijsreeks voor stroom per kwartier en voor gas per dag. Vul de inkoopvergoeding van je eigen contract in, inclusief btw. De getoonde bedragen zijn een schatting van de variabele kosten, niet je volledige energierekening.
+Kies **Dynamisch** in het periodeformulier voor stroom of gas. OpenQuatt gebruikt de Nederlandse EnergyZero-prijsreeks voor stroom per kwartier en voor gas per dag. Vul de inkoopvergoeding van je eigen contract in, inclusief btw. De getoonde bedragen zijn een schatting van de variabele kosten.
 
 Stroom kan dynamisch zijn terwijl gas vast staat, of omgekeerd. Bij een tijdelijk ontbrekende dynamische prijs kan de kostenboeking de laatst bekende prijs uit dezelfde tariefperiode gebruiken. Dat is een schatting. Voor **Laagste kosten** is een actuele prijs nodig. Een nieuw tarief wijzigt geen eerder geboekte kosten. Rond de jaarwisseling kunnen de Nederlandse energiebelasting (middernacht) en de gasmarktprijs (06:00) op verschillende momenten wijzigen.
 

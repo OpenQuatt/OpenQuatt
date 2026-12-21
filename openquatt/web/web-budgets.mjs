@@ -5,7 +5,7 @@ export const WEB_BUNDLE_BUDGETS = [
   {
     file: "js/openquatt-app.js",
     // Storage dialogs, live confirmations and clear actions: +3,390 B raw / +2,567 B gzip versus dev 53fb0720 (Node 24.14.1).
-    rawGrowthAllowance: 3_390,
+    rawGrowthAllowance: 4_320,
     // Includes passive learning, trend goals, the curve editor and air-purge status.
     // With daily-learning UI and legacy compatibility, plus the performance invitation.
     // dev baseline: 1,308,178 B; invitation adds ~7.5 kB raw / ~2.6 kB gzip on Node 24.14.1.
@@ -221,5 +221,5 @@ export const WEB_BUNDLE_BUDGETS = [
   // Merged: dev's dual-rate budget plus the cloud's +1,215 B raw.
   // Cloud app links on one line without underline: +47 B raw versus dev 886b1e14 (Node 24.4.1); 40 B raw headroom.
   // Tarieven 5 met flowkalibratie op dev 1f7cec27: 256.215 B raw, 51.467 B gzip (Node 24.14.1).
-  { file: "css/openquatt-app.css", raw: 256_250, gzipBaselineCeiling: 51_580 },
+  { file: "css/openquatt-app.css", raw: 256_405, gzipBaselineCeiling: 51_580 },
 ];

@@ -3,6 +3,7 @@ import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
 import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
+import { legacyTariffRate, tariffSource } from "../core/tariff-source.js";
 import { tariffWorkspace, updateTariffWorkspace, CONTRACT_LIMIT, contractThrough, contractDateInput, contractDateKey, currentContract, dayBefore, expiredContract, parseContractPrice, resetTariffCatalog, saveContractChange } from "../core/tariff-contracts.js";
 import { getIntlLocale, t } from "../i18n/index.js";
 
@@ -67,11 +68,13 @@ export function renderTariffWorkspace(plan, sources, chart) {
     const past = rows.filter((_, i) => expiredContract(rows, i, plan.today)).reverse();
     const planned = rows.filter(row => row.start > plan.today);
     const period = row => escapeHtml(rangeLabel(row, rows[rows.indexOf(row) + 1]));
-    const item = row => `<div class="oq-rate-entry"><div><strong>${period(row)}</strong>
-      <span class="oq-contract-price">${rateLabel(carrier, row)}</span>
-      ${row.start > plan.today ? `<small>${escapeHtml(t(row.scheduled
-        ? "contractPlan.scheduled" : "contractPlan.manualStart"))}</small>` : ""}</div>${actions(carrier, row)}</div>`;
+    const item = (row, { inactive = false, showRate = true, note = "" } = {}) => `<div class="oq-rate-entry"><div>
+      ${inactive ? `<small>${escapeHtml(t("contractPlan.inactive"))}</small>` : ""}
+      <strong>${period(row)}</strong>
+      ${showRate ? `<span class="oq-contract-price">${rateLabel(carrier, row)}</span>` : ""}
+      ${note ? `<small>${escapeHtml(note)}</small>` : ""}</div>${actions(carrier, row)}</div>`;
     const active = plan.using[carrier];
+    const managed = plan.live[carrier].managed;
     const end = current && contractThrough(current, planned[0]);
     const next = planned[0];
     const startsNext = next && next.scheduled &&
@@ -80,18 +83,18 @@ export function renderTariffWorkspace(plan, sources, chart) {
     return `<section class="oq-tariff-product">
       <div class="oq-contract-heading"><h3>${carrierIcon(carrier)}${escapeHtml(name(carrier))}</h3>
         <span class="oq-contract-state${active ? " is-current" : ""}">${escapeHtml(t(active ? "contractPlan.inUse"
-          : plan.live[carrier].managed ? "contractPlan.inactive" : "contractPlan.regular"))}</span></div>
+          : managed ? "contractPlan.inactive" : "contractPlan.regular"))}</span></div>
       ${active ? `<span class="oq-rate-kind">${escapeHtml(t(!current.mode ? "contractPlan.fixed"
         : current.mode === "dynamic" ? "costs.sourceDynamic" : "contractPlan.dual"))}</span>` : ""}
       ${sources[carrier]}
-      ${current ? `<div class="oq-rate-entry"><div>
-        ${!active ? `<small>${escapeHtml(t("contractPlan.inactive"))}</small>` : ""}
-        <strong>${period(current)}</strong>
-        ${!active || current.mode ? `<span class="oq-contract-price">${rateLabel(carrier, current)}</span>` : ""}
-        ${stops ? `<small>${escapeHtml(t("contractPlan.noNext", { date: dateLabel(end) }))}</small>` : ""}</div>
-        ${actions(carrier, current)}</div>` : ""}
-      ${planned.length ? `<h4>${escapeHtml(t("contractPlan.planned"))}</h4>${planned.map(item).join("")}` : ""}
-      ${past.length ? `<details data-rate-panel="past-${carrier}"><summary>${escapeHtml(t("contractPlan.past"))} (${past.length})</summary>${past.map(item).join("")}</details>` : ""}
+      ${!managed ? `<div class="oq-contract-actions">${button("open-tariff-contracts", t("contractPlan.addPeriod"),
+        !plan.today, false, `data-carrier="${carrier}" aria-label="${escapeHtml(t("contractPlan.addPeriod"))} · ${escapeHtml(name(carrier))}"`)}</div>` : ""}
+      ${current ? item(current, { inactive: !active, showRate: !active || Boolean(current.mode),
+        note: stops ? t("contractPlan.noNext", { date: dateLabel(end) }) : "" }) : ""}
+      ${planned.length ? `<h4>${escapeHtml(t("contractPlan.planned"))}</h4>${planned.map(row => item(row, {
+        note: t(row.scheduled ? "contractPlan.scheduled" : "contractPlan.manualStart"),
+      })).join("")}` : ""}
+      ${past.length ? `<details data-rate-panel="past-${carrier}"><summary>${escapeHtml(t("contractPlan.past"))} (${past.length})</summary>${past.map(row => item(row)).join("")}</details>` : ""}
     </section>`;
   };
   return `<div class="oq-tariff-layout oq-contracts oq-rates">
@@ -327,11 +330,12 @@ function form(draft, plan, busy) {
   const rows = plan.timelines[draft.carrier];
   const editing = draft.index >= 0;
   if (draft.cancel) return removal(draft, rows);
-  const title = draft.gap ? name(draft.carrier) : editing
+  const title = draft.fromLegacy ? t("contractPlan.addCarrierPeriod", { carrier: name(draft.carrier) })
+    : draft.gap ? name(draft.carrier) : editing
     ? t("contractPlan.editTitle", { carrier: name(draft.carrier) }) : t("contractPlan.add");
   const heading = `<div><h3 id="oq-contract-editor-title" tabindex="-1">${escapeHtml(title)}</h3>
     ${editing ? `<p>${escapeHtml(rangeLabel(rows[draft.index], rows[draft.index + 1]))}</p>` : ""}</div>`;
-  return heading + `${editing || draft.gap ? "" : `<fieldset class="oq-contract-choice">
+  return heading + `${editing || draft.gap || draft.fromLegacy ? "" : `<fieldset class="oq-contract-choice">
     <legend>${escapeHtml(t("tariffCorrection.carrier"))}</legend>
     ${[...carriers, "both"].map(carrier => `<label><input type="radio" name="oq-contract-carrier" id="oq-contract-choice-${carrier}"
       data-oq-contract-field="carrier" value="${carrier}"${carrier === draft.carrier ? " checked" : ""}${disabled(busy)}>
@@ -460,7 +464,7 @@ export function updateContractDraft(input) {
   if (!field || state.systemModal !== modal) return false;
   const draft = session?.draft;
   if (state.systemModal === modal && draft && !session.busy && !draft.cancel) {
-    if (field === "carrier" && (draft.gap || draft.index >= 0 || ![...carriers, "both"].includes(input.value))) return true;
+    if (field === "carrier" && (draft.gap || draft.fromLegacy || draft.index >= 0 || ![...carriers, "both"].includes(input.value))) return true;
     if (!["carrier", "start", "through", "month", "year", "electricityType", "gasType", "electricityFee", "gasFee",
       "schedule", "normal", "off", "offStart", "offEnd", ...carriers].includes(field)) return true;
     draft[field] = ["month", "year"].includes(field) ? Number(input.value) : input.value;
@@ -551,7 +555,13 @@ export function handleContractPlannerAction(action, launcher, review) {
     return false;
   } else if (action === "add-tariff-contract" && !draft) {
     focus = "editor-title";
-    session.draft = { carrier: "electricity", index: -1, start: dateText(plan.today) };
+    const requested = launcher?.dataset.carrier;
+    const fromLegacy = carriers.includes(requested) && !plan.live[requested].managed;
+    const carrier = fromLegacy ? requested : "electricity";
+    const rate = fromLegacy ? legacyTariffRate(carrier) : null;
+    session.draft = { carrier, fromLegacy, index: -1, start: dateText(plan.today),
+      ...(rate ? rateDraft(carrier, rate) : fromLegacy && tariffSource(carrier) === "Dynamic"
+        ? { [carrier + "Type"]: "dynamic" } : {}) };
   } else if (action === "edit-tariff-contract" && !draft) {
     focus = "editor-title";
     const { carrier, index } = launcher?.dataset || {};

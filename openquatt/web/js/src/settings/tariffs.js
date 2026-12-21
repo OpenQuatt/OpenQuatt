@@ -6,7 +6,7 @@ import { renderTariffWorkspace } from "./tariff-contract-planner.js";
 import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
-import { tariffSource } from "../core/tariff-source.js";
+import { legacyTariffRate, tariffSource } from "../core/tariff-source.js";
 import { getIntlLocale, t } from "../i18n/index.js";
 import { renderSettingsNumberField, renderSettingsSection, renderSettingsSelectField, renderSettingsSwitchField } from "./controls.js";
 
@@ -50,13 +50,13 @@ function renderFixedElectricity() {
   </div>` : ""}`;
 }
 
-function renderTariffProduct(carrier, legend, label, fixedLabel, feeLabel, price, compact = false) {
+function renderTariffProduct(carrier, legend, label, fixedLabel, feeLabel, price) {
   const electricity = carrier === "electricity";
   const source = tariffSource(carrier);
   const legacySwitch = electricity ? "fixedElectricityEnabled" : "fixedGasEnabled";
   const select = electricity ? "electricityTariffSource" : "gasTariffSource";
   const visible = mode => source === mode ? "" : " hidden";
-  const livePrice = `<dl class="${compact ? "oq-live" : "oq-tariff-price"}" data-oq-tariff-price="${carrier}">${price}</dl>`;
+  const livePrice = `<dl class="oq-tariff-price" data-oq-tariff-price="${carrier}">${price}</dl>`;
   const fields = `
     <div class="oq-tariff-source-row">
       ${hasEntity(select) ? renderSettingsSelectField(select, label, "")
@@ -70,37 +70,32 @@ function renderTariffProduct(carrier, legend, label, fixedLabel, feeLabel, price
     </div>
     ${hasEntity(`${carrier}PurchaseFee`) ? `<div data-oq-tariff-carrier="${carrier}" data-oq-tariff-mode="Dynamic"${visible("Dynamic")}>
       ${renderSettingsNumberField(`${carrier}PurchaseFee`, feeLabel, "")}
-      ${compact ? "" : livePrice}
+      ${livePrice}
     </div>` : ""}`;
-  if (!compact) return `<fieldset class="oq-tariff-product"><legend>${escapeHtml(legend)}</legend>${fields}</fieldset>`;
+  return `<fieldset class="oq-tariff-product"><legend>${escapeHtml(legend)}</legend>${fields}</fieldset>`;
+}
+
+function renderLegacyTariff(carrier, price) {
+  const visible = mode => tariffSource(carrier) === mode ? "" : " hidden";
   const kind = (mode, label) => `<span class="oq-rate-kind" data-oq-tariff-carrier="${carrier}" data-oq-tariff-mode="${mode}"${visible(mode)}>${escapeHtml(label)}</span>`;
-  return `<strong data-oq-tariff-carrier="${carrier}" data-oq-tariff-mode="Off"${visible("Off")}>${escapeHtml(t("common.off"))}</strong>
-    ${kind("Fixed", electricity && usesDualRate() ? t("contractPlan.dual") : t("costs.sourceFixed"))}
+  return `<strong data-oq-tariff-carrier="${carrier}" data-oq-tariff-mode="Off"${visible("Off")}>${escapeHtml(t("contractPlan.noRate"))}</strong>
+    ${kind("Fixed", carrier === "electricity" && usesDualRate() ? t("contractPlan.dual") : t("costs.sourceFixed"))}
     ${kind("Dynamic", t("costs.sourceDynamic"))}
     <div data-oq-tariff-carrier="${carrier}" data-oq-tariff-mode="Dynamic"${visible("Dynamic")}>
-      ${livePrice}
+      <dl class="oq-live" data-oq-tariff-price="${carrier}">${price}</dl>
     </div>
-    <strong class="oq-rate-now" data-rate-source="${carrier}" data-oq-tariff-carrier="${carrier}" data-oq-tariff-mode="Fixed"${visible("Fixed")}>${escapeHtml(fixedSummary(carrier))}</strong>
-    <details data-rate-panel="source-${carrier}"><summary>${escapeHtml(t("contractPlan.sourceSettings"))}</summary>
-      <div class="oq-tariff-layout">${fields}</div>
-    </details>`;
+    <strong class="oq-rate-now" data-rate-source="${carrier}" data-oq-tariff-carrier="${carrier}" data-oq-tariff-mode="Fixed"${visible("Fixed")}>${escapeHtml(fixedSummary(carrier))}</strong>`;
 }
 
 const rateNumber = value => new Intl.NumberFormat(getIntlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(value);
 const rateUnit = carrier => carrier === "gas" ? " €/m³" : " €/kWh";
 
 function fixedSummary(carrier) {
-  const format = key => {
-    const entity = state.entities[key];
-    const value = entity?.value ?? entity?.state;
-    return value == null || value === "" || !Number.isFinite(Number(value)) ? null :
-      rateNumber(Number(value));
-  };
-  const main = format(carrier + "FixedTariff");
-  const dual = carrier === "electricity" && usesDualRate();
-  const off = dual && format("electricityOffPeakTariff");
-  if (!main || (dual && (!off || tariffHoursMatch()))) return t("contractPlan.unknown");
-  return main + (dual ? " / " + off : "") + rateUnit(carrier);
+  const rate = legacyTariffRate(carrier);
+  if (!rate || rate.mode === "dynamic") return t("contractPlan.unknown");
+  return (rate.mode
+    ? rateNumber(rate.normal_micros / 1e6) + " / " + rateNumber(rate.off_micros / 1e6)
+    : rateNumber(rate.price_micros / 1e6)) + rateUnit(carrier);
 }
 
 export function renderSettingsTariffsSection() {
@@ -140,10 +135,7 @@ function controllerTariffs(plan) {
   const prices = renderTariffPrices();
   const source = carrier => {
     const { managed, rate } = plan.live[carrier];
-    const electricity = carrier === "electricity";
-    if (!managed) return electricity
-      ? renderTariffProduct(carrier, t("costs.electricityProduct"), t("costs.electricitySource"), t("costs.electricity"), t("costs.electricityFee"), prices.electricity, true)
-      : renderTariffProduct(carrier, t("costs.gasProduct"), t("costs.gasSource"), t("costs.gas"), t("costs.gasFee"), prices.gas, true);
+    if (!managed) return renderLegacyTariff(carrier, prices[carrier]);
     if (tariffSource(carrier) === "Dynamic")
       return `<dl class="oq-live" data-oq-tariff-price="${carrier}">${prices[carrier]}</dl>`;
     const label = rate === null || !plan.using[carrier] ? t("contractPlan.unknown") :

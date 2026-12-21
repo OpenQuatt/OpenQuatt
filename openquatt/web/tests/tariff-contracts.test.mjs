@@ -278,6 +278,61 @@ test("a rate including today uses one save action and validates the inclusive en
     row: "20260101,20261231,1240000" }]);
 });
 
+test("Gas zonder periode gebruikt hetzelfde formulier en zet vast of dynamisch pas om na Opslaan", async t => {
+  const { state } = await import("../js/src/core/state.js");
+  const oldEntities = state.entities;
+  t.after(() => { state.entities = oldEntities; });
+  const active = { ...before, price_micros: 284321 };
+  for (const [source, fieldName, value, rate, encoded] of [
+    ["Fixed", "gas", "1,234567", { price_micros: 1234567 }, "1234567"],
+    ["Dynamic", "gasFee", "0,088354", { mode: "dynamic", fee_micros: 88354 }, "88354,dynamic"],
+  ]) await t.test(source, async t => {
+    state.entities = { gasTariffSource: { value: source }, gasFixedTariff: { value: 1.234567 }, gasPurchaseFee: { value: .088354 } };
+    const data = payload(3, [active], { using: active.start });
+    const writes = plannerFixture(t, data, () => {
+      const start = 20261214;
+      const next = payload(4, [active], { using: active.start, gasRows: [{ start, through: 0, ...rate }] });
+      Object.assign(next.carriers[1], { managed: true, using: start });
+      return next;
+    });
+    const launcher = { dataset: { carrier: "gas" } };
+    assert.match(html(data), /Periode toevoegen · Gas/);
+    assert.doesNotMatch(html(data), /Periode toevoegen · Stroom/);
+    act("open-tariff-contracts", launcher);
+    const form = renderContractPlanner();
+    assert.match(form, /Periode toevoegen · Gas/);
+    assert.match(form, /value="14-12-2026"/);
+    assert.match(form, new RegExp(`data-oq-contract-field="${fieldName}" value="${value}"`));
+    assert.doesNotMatch(form, /id="oq-contract-choice-electricity"/);
+    act("discard-tariff-contract");
+    assert.deepEqual(writes, []);
+    act("open-tariff-contracts", launcher);
+    field("start", "31-02-2026");
+    act("save-tariff-contract");
+    assert.deepEqual(writes, []);
+    field("start", "14-12-2026");
+    act("use-tariff-contract");
+    await flush();
+    assert.equal(renderContractPlanner(), "");
+    assert.deepEqual(writes, [{ csrf_token: "test", carrier: "gas", revision: "3", use: "now",
+      row: `20261214,0,${encoded}` }]);
+  });
+});
+
+test("Een uitgeschakelde nulprijs of afwezige prijs wordt niet ingevuld", async t => {
+  const { state } = await import("../js/src/core/state.js");
+  const oldEntities = state.entities;
+  t.after(() => { state.entities = oldEntities; });
+  const writes = plannerFixture(t, payload(0, []), () => assert.fail("no write expected"));
+  for (const [source, value, expected] of [["Off", 0, ""], ["Fixed", undefined, ""], ["Fixed", 0, "0,00"]]) {
+    state.entities = { gasTariffSource: { value: source }, gasFixedTariff: { value } };
+    act("open-tariff-contracts", { dataset: { carrier: "gas" } });
+    assert.ok(renderContractPlanner().includes(`data-oq-contract-field="gas" value="${expected}"`));
+    act("discard-tariff-contract");
+    assert.deepEqual(writes, []);
+  }
+});
+
 test("today missing keeps the editor closed and invalid dates cannot mean open end", async t => {
   const data = payload(3, [before], { today: 0 });
   const writes = plannerFixture(t, data, () => assert.fail("no write expected"));
