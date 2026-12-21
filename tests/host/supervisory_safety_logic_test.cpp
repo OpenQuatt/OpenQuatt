@@ -61,6 +61,24 @@ int main() {
   invalid_flow.flow_has_state = false;
   output = step(invalid_flow, config(), {});
   assert(!output.flow_valid && output.flow_low && !output.flow_ok);
+  // Healthy rundown circulation cannot grant compressor release or clear a latched fault.
+  auto rundown = input(3000, true, NAN);
+  rundown.confirmed_postflow_lph = 400.0f;
+  output = step(rundown, config(), output.state);
+  rundown.now_ms = 75000;
+  output = step(rundown, config(), output.state);
+  assert(!output.state.low_flow_timing && !output.state.low_flow_fault_active && !output.minimum_flow_ok);
+  rundown.confirmed_postflow_lph = NAN;
+  rundown.now_ms = 76000;
+  output = step(rundown, config(), output.state);
+  rundown.now_ms = 136000;
+  output = step(rundown, config(), output.state);
+  assert(output.low_flow_fault_started && !output.minimum_flow_ok);
+  rundown.confirmed_postflow_lph = 400.0f;
+  rundown.now_ms = 167000;
+  output = step(rundown, config(), output.state);
+  assert(output.state.low_flow_fault_active && !output.state.flow_recovery_timing && !output.minimum_flow_ok);
+
   invalid_flow.flow_has_state = true;
   invalid_flow.flow_lph = std::numeric_limits<float>::infinity();
   output = step(invalid_flow, config(), {});

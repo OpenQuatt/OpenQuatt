@@ -108,7 +108,13 @@ Je kunt maximaal **twee** Chills koppelen. Per gekoppelde Chill stel je in:
 
 - **Naam**, **Ingeschakeld** en **Verwarmen-assist** (laat een omkeerbare Chill bij verwarmen
   bijspringen);
-- **Water-minimum** en **Water-maximum**: de grenzen waarbinnen de Chill mag werken.
+- **Water-minimum** en **Water-maximum**: de grenzen waarbinnen de Chill mag werken;
+- **Opstartgeluid**: het melodietje dat de Chill speelt als hij stroom krijgt, of geen geluid.
+  Standaard geldt wat op de controller is ingesteld. Je kiest uit de eigen melodieën van OpenChill,
+  een paar rechtenvrije klassiekers, of de eigen melodie die je op de webpagina van de controller
+  invult. Een nieuwe keuze speelt de Chill meteen een keer af. De controller bewaart de keuze, want bij het aanzetten is OpenQuatt nog niet
+  verbonden. Deze instelling verschijnt alleen bij een controller met een buzzer, zoals de
+  OpenChill-printplaat.
 
 De **doeltemperatuur** (16–31 °C) stel je in op de kaart van de Chill in de Chill-tab: één temperatuur
 voor koelen én verwarmen, net als in de Quatt-app; de modus bepaalt wat de Chill ermee doet.

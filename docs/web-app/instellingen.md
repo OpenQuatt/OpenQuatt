@@ -370,6 +370,29 @@ Een test zonder eindtijd stopt zodra je **Terug naar automatisch** kiest of zodr
 
 **Ontluchten** draait in CM100 een pomp-only programma van 5 minuten met een rustige start, pomp-pulsen en stabilisatie. Tijdens een rustpuls mag de gemeten flow kort naar nul zakken. De routine stopt met een fout zodra 120 seconden aaneengesloten geen geldige flow van minstens 20 L/h is gedetecteerd. De gevraagde iPWM toont de opdracht van het programma, niet een bevestiging dat de pomp draait of water stroomt. Het resultaat onderscheidt **Mislukt** met foutreden van **Afgebroken**. Na een fout of afbreken keert de routine niet automatisch terug naar Auto; de optie voor terugkeer naar Auto geldt alleen bij normaal afronden.
 
+#### Flowschatting
+
+Start de service (CM100) en open **Flowschatting**. Laat de kleppen tijdens de meting in
+dezelfde stand staan en gebruik geen warm water. De routine gebruikt de geselecteerde
+flowmeter. Ze stuurt bij Single één pomp aan en bij Duo beide pompen met dezelfde iPWM.
+Bij een gecombineerde Duo-meting gebruikt ze de laagste van beide flowwaarden. Voor
+elke meting moeten beide buitenunits een nieuwe waarde doorgeven.
+De opdracht daalt van 850 naar 50 in stappen van 100. Per stap wacht de routine op
+bevestigde pompaansturing en drie verse, stabiele flowmetingen. Bij lage pompaansturing
+mag de flow aanvankelijk nul zijn. De volledige sweep moet een duidelijke toename
+laten zien. Het meetvenster toont de geschatte resterende tijd.
+Tijdens de pompkalibratie kan de lowflow-melding uitblijven als alle warmtebronnen
+stilstaan. Met een ingestelde OpenTherm-ketel moet een recente ketelstatus
+bevestigen dat verwarming, warm water en de brander uit zijn. De
+minimumflowbeveiliging voor compressorbedrijf blijft actief.
+
+Na negen geldige meetpunten slaat OpenQuatt de ijklijn op. Bij afbreken of mislukken
+van de meting blijft een eerder opgeslagen ijklijn beschikbaar. De ijklijn staat op de
+controller. De instellingenback-up bevat de ijklijn niet. **Geschatte flow** interpoleert tussen
+de meetpunten wanneer de pompen binnen het geijkte bereik draaien. Bij gewoon bedrijf
+gebruikt de minimumflowcontrole de geselecteerde flowmeter. Zie
+[Noodbedrijf via ijklijn](bronnen.md#noodbedrijf-via-ijklijn) voor de handmatige omschakeling.
+
 #### Flowregeling afstellen
 
 Start de service (CM100) en open **Flowregeling afstellen**. OpenQuatt voert twee

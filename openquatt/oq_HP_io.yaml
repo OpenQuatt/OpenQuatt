@@ -2082,13 +2082,11 @@ interval:
             }
 
             id(${hp_id}).update();
-            // Slow control readbacks (R1999/R2006/R2010/R2015) keep their
-            // historic 30 s cadence: every third 10 s cycle polls the slow
-            // controller right after the primary, so live telemetry and the
-            // R3999 readback take priority on a slow cycle.
+            // Poll after the primary so live telemetry and R3999 retain priority.
+            // The curve measurement waits for physical R2015 readback at each step.
             const uint32_t poll_cycle = id(${hp_id}_poll_cycle);
             id(${hp_id}_poll_cycle) = poll_cycle + 1U;
-            if (poll_cycle % 3U == 0U) {
+            if (poll_cycle % 3U == 0U || oq_flow_calibration::runtime().running()) {
               id(${hp_id}_slow).update();
             }
             return;

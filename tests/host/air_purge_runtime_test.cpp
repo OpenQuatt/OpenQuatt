@@ -31,6 +31,7 @@ Entity hp2_compressor_level{};
 int hp2_last_applied_level{};
 Entity hp2_working_mode{};
 int oq_air_purge_abort{};
+int oq_flow_calibration_ipwm{1000};
 int oq_air_purge_active{};
 int oq_air_purge_phase{};
 int oq_air_purge_remaining_s{};

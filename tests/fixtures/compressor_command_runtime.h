@@ -144,6 +144,7 @@ oq_odu::RuntimeFrequencySnapshotStorage hp2_runtime_frequency_snapshot_storage{}
 FakeSelect hp2_set_working_mode{};
 FakeSensor hp2_water_in_temp_offset{};
 FakeSelect hp_generation{};
+int oq_flow_calibration_ipwm{1000};
 bool oq_air_purge_abort{};
 bool oq_air_purge_active{};
 int oq_air_purge_phase{};

@@ -218,6 +218,8 @@ enum class ExecutionMode : uint8_t {
   AUTOTUNE,
   AIR_PURGE,
   QUICK_FLOW_TEST,
+  FLOW_CALIBRATION,
+  FLOW_EMERGENCY,
   MANUAL_FLOW,
   HP_WATER_CALIBRATION,
   CM0,
@@ -238,6 +240,10 @@ inline const char* execution_mode_text(ExecutionMode mode) {
       return "AUTOTUNE";
     case ExecutionMode::AIR_PURGE:
       return "AIR PURGE";
+    case ExecutionMode::FLOW_CALIBRATION:
+      return "FLOW_CALIBRATION";
+    case ExecutionMode::FLOW_EMERGENCY:
+      return "FLOW EMERGENCY";
     case ExecutionMode::QUICK_FLOW_TEST:
       return "QUICK FLOW TEST";
     case ExecutionMode::MANUAL_FLOW:
