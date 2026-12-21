@@ -441,6 +441,36 @@ inline bool update_cooling_support(SupportRequest& state, bool wanted, bool veto
 }
 
 // Fleet roll-up across every configured Chill, for status and dispatch overview.
+// The on/off button on the controller (oq_chill_link::kFeatureButton). Each new press switches
+// the unit's manual mode between OFF and the mode it had before, so the button and OpenQuatt
+// drive the same setting and the last action wins. The controller counts presses from 0 when it
+// starts: the first report, a new controller session or a gap in the reports only sets the
+// baseline, so a press is never applied late or twice.
+struct ButtonTracker {
+  bool known = false;
+  uint32_t session = 0;
+  uint8_t presses = 0;
+};
+
+// New presses since the last report (wrapping counter); 0 while it only sets the baseline.
+inline uint8_t button_new_presses(ButtonTracker& tracker, uint32_t session, uint8_t presses) {
+  if (!tracker.known || session != tracker.session) {
+    tracker = ButtonTracker{true, session, presses};
+    return 0;
+  }
+  const uint8_t fresh = static_cast<uint8_t>(presses - tracker.presses);
+  tracker.presses = presses;
+  return fresh;
+}
+
+// The manual mode after `presses` new presses: an odd count switches it. `last_on` is the mode
+// before the unit was switched off; AUTO when it is OFF itself (nothing remembered yet).
+inline ManualMode button_toggle(ManualMode current, ManualMode last_on, uint8_t presses) {
+  if (presses % 2 == 0) return current;
+  if (current != ManualMode::OFF) return ManualMode::OFF;
+  return last_on == ManualMode::OFF ? ManualMode::AUTO : last_on;
+}
+
 struct FleetStatus {
   uint8_t configured = 0;
   uint8_t usable = 0;

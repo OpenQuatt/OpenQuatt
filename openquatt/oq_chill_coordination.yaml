@@ -340,6 +340,19 @@ text_sensor:
     name: "Chill 1 blokkade"
     disabled_by_default: true
     update_interval: never
+  # The mode "aan" returns to, for the button on the controller and the app's Aan/Uit.
+  - platform: template
+    id: oq_chill_last_mode_1
+    name: "Chill 1 laatste modus"
+    disabled_by_default: true
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: oq_chill_last_mode_2
+    name: "Chill 2 laatste modus"
+    disabled_by_default: true
+    entity_category: diagnostic
+    update_interval: never
   - platform: template
     id: oq_chill_command_2
     name: "Chill 2 commando"
@@ -452,7 +465,55 @@ binary_sensor:
     name: "Chill verwarmondersteuning gevraagd"
     disabled_by_default: true
 
+globals:
+  # The manual mode of each Chill before it was switched off (oq_chill::ManualMode, never OFF): the
+  # on/off button on the controller switches back to it.
+  - id: oq_chill_last_on_mode_1
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: oq_chill_last_on_mode_2
+    type: int
+    restore_value: true
+    initial_value: "0"
+
 interval:
+  # The on/off button on the controller: each new press switches the Chill's manual mode between
+  # "uit" and the mode it had before (see oq_chill::button_toggle).
+  - interval: 1s
+    then:
+      - lambda: |-
+          static oq_chill::ButtonTracker trackers[2];
+          static const char *const kOptions[] = {"auto", "uit", "koelen", "verwarmen"};  // ManualMode order
+          const auto handle = [](uint8_t slot, oq_chill::ButtonTracker &tracker, esphome::select::Select *chooser,
+                                 int &last_on, esphome::text_sensor::TextSensor *last_out, bool active) {
+            const std::string option = chooser->current_option().str();
+            int current = 0;
+            for (int i = 0; i < 4; i++)
+              if (option == kOptions[i]) current = i;
+            if (current != static_cast<int>(oq_chill::ManualMode::OFF) && last_on != current) last_on = current;
+            if (last_on < 0 || last_on > 3 || last_on == static_cast<int>(oq_chill::ManualMode::OFF)) last_on = 0;
+            if (!last_out->has_state() || last_out->state != kOptions[last_on]) last_out->publish_state(kOptions[last_on]);
+            uint8_t presses = 0;
+            uint32_t session = 0;
+            if (!active || !id(oq_chill_link_transport)->slot_button(slot, presses, session)) {
+              tracker.known = false;  // a gap: the next report only sets the baseline
+              return;
+            }
+            const uint8_t fresh = oq_chill::button_new_presses(tracker, session, presses);
+            if (fresh == 0) return;
+            const int next = static_cast<int>(oq_chill::button_toggle(
+                static_cast<oq_chill::ManualMode>(current), static_cast<oq_chill::ManualMode>(last_on), fresh));
+            if (next == current) return;
+            ESP_LOGI("chill", "Chill %u: knop op de controller, modus %s -> %s", slot + 1, kOptions[current],
+                     kOptions[next]);
+            chooser->make_call().set_option(kOptions[next]).perform();
+          };
+          const bool support = id(oq_chill_support_enabled).state;
+          handle(0, trackers[0], id(oq_chill_manual_mode_1), id(oq_chill_last_on_mode_1), id(oq_chill_last_mode_1),
+                 support && id(oq_chill_enabled_1).state && id(oq_chill_commissioned_1).state);
+          handle(1, trackers[1], id(oq_chill_manual_mode_2), id(oq_chill_last_on_mode_2), id(oq_chill_last_mode_2),
+                 support && id(oq_chill_enabled_2).state && id(oq_chill_commissioned_2).state);
   - interval: 5s
     then:
       - lambda: |-

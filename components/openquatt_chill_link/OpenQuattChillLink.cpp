@@ -468,6 +468,12 @@ bool OpenQuattChillLink::slot_attention(uint8_t slot, cl::Attention& attention, 
   return true;
 }
 
+bool OpenQuattChillLink::slot_button(uint8_t slot, uint8_t& presses, uint32_t& session) {
+  if (this->is_failed() || slot >= this->slot_count_ || !this->support_enabled_() || this->socket_ == nullptr)
+    return false;
+  return cl::master_button(this->master_(), slot, millis(), presses, session);
+}
+
 // Display values only, as one JSON text so a unit costs a single entity; "{}" when nothing fresh.
 void OpenQuattChillLink::publish_telemetry_(uint8_t slot, uint32_t now) {
   Slot& s = this->slots_[slot];

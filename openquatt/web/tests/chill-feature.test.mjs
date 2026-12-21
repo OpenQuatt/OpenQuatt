@@ -962,3 +962,30 @@ test("a new Chill is bled: valve closed, then open, while OpenQuatt purges", asy
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Aan/Uit returns to the mode the firmware remembers, shared with the button on the controller", async () => {
+  const posts = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const path = decodeURIComponent(String(url));
+    if (options.method === "POST" && /^\/select\//.test(path)) posts.push(path);
+    return { ok: true, status: 200, json: async () => ({}), text: async () => "", headers: { get: () => null } };
+  };
+  try {
+    state.entities.chillManualMode1 = text("uit");
+    state.entities.chillLastMode1 = text("verwarmen");
+    handleViewAction("chill-power", { dataset: { chillSlot: "1" } }, { preventDefault() {} });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.match(posts.at(-1), /^\/select\/Chill 1 handmatige modus\/set\?option=verwarmen$/);
+
+    // Older firmware without the entity: this page's memory, else auto.
+    delete state.entities.chillLastMode1;
+    state.chillLastMode = {};
+    state.entities.chillManualMode1 = text("uit");
+    handleViewAction("chill-power", { dataset: { chillSlot: "1" } }, { preventDefault() {} });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.match(posts.at(-1), /option=auto$/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
