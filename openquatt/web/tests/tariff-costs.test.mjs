@@ -54,7 +54,8 @@ test("tariefbeheer wacht op de lopende prijsaanvraag van Verbruik voor dezelfde 
   let release;
   const delayed = new Promise(resolve => { release = resolve; });
   let dayReads = 0;
-  const results = refreshTariffCosts(raw, { run: async (query, options) => {
+  let resultsReloads = 0;
+  const results = refreshTariffCosts(raw, { refresh: () => { resultsReloads++; }, run: async (query, options) => {
     if (query) {
       dayReads++;
       await delayed;
@@ -76,6 +77,8 @@ test("tariefbeheer wacht op de lopende prijsaanvraag van Verbruik voor dezelfde 
   assert.equal(managementCosts, resultsCosts);
   assert.equal(managementCosts, getTariffCosts());
   assert.equal(managementCosts.days.get(20261214).electricity.pico, day.corrected_pico);
+  invalidateTariffCosts();
+  assert.equal(resultsReloads, 0);
 });
 
 test("Verbruik houdt gemeten en geschatte dagen binnen één normaal-dalcorrectie zichtbaar", async () => {

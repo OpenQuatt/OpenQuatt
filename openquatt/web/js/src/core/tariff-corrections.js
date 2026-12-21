@@ -153,7 +153,7 @@ function collectPrices(days, rule, data, archive) {
 }
 
 export async function refreshTariffCosts(raw, { render, refresh, run = request, wait } = {}) {
-  if (refresh) reload = refresh;
+  reload = refresh;
   const meta = /^@pricing\|(\d+)\|(\d+)$/m.exec(raw);
   if (!meta) {
     if (stamp || costs.pending || costs.unavailable) publish();
