@@ -48,7 +48,7 @@ Kies bovenaan **Resultaten → Energiehistorie** tussen **kWh** en **€**. De k
 
 ### Een tarief toepassen op eerder verbruik
 
-Open **Instellingen → Tarieven en kosten → Ontbrekende prijzen en correcties**. Bij **Verbruik zonder prijs** zie je alle afgesloten meetdagen waarvoor je kosten kunt aanvullen. Per periode staat hoeveel kWh of m³ nog geen prijs heeft.
+Open **Instellingen → Tarieven en kosten → Ontbrekende prijzen en correcties**. Bij **Verbruik met ontbrekende kosten** zie je alle afgesloten meetdagen waarvoor je kosten kunt aanvullen. Per periode staat hoeveel kWh of m³ nog geen prijs heeft.
 
 - Bij een bestaand tarief kies je **Bekijk aanvulling** voor een vast tarief, **Bekijk opties** voor normaal/dal of **Tarief zelf invoeren** bij ontbrekende dynamische prijzen.
 - Kies anders **Tarief toevoegen**. De datums en de energiedrager zijn al ingevuld. Met **Opslaan en verder** bewaar je alleen het tarief. Je bevestigt de aanvulling apart.
