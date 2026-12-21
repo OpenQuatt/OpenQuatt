@@ -330,6 +330,11 @@ bool arm_restart_handoff(const ResumeState& state) {
   return persist_target_handoff(state, target->address, description.app_elf_sha256);
 }
 
+float OpenQuattOtaHandoff::get_setup_priority() const {
+  // Capture native OTA eligibility before the DATA-priority OpenTherm listener clears its inputs.
+  return setup_priority::DATA + 1.0f;
+}
+
 void OpenQuattOtaHandoff::setup() {
 #ifdef USE_OTA_STATE_LISTENER
   ota::get_global_ota_callback()->add_global_state_listener(this);

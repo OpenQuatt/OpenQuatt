@@ -2,6 +2,13 @@
 # OpenQuatt - Flow Calibration
 # ==============================================================================
 # CM100 pump-only calibration of the installation's iPWM/flow curve.
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          oq_flow_calibration::init_backup_http();
+
 globals:
   - id: oq_flow_calibration_ipwm
     type: int
@@ -106,3 +113,4 @@ interval:
     then:
       - lambda: |-
           oq_flow_calibration::runtime().tick();
+          oq_flow_calibration::update_backup_snapshot();

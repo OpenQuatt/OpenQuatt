@@ -387,8 +387,14 @@ bevestigen dat verwarming, warm water en de brander uit zijn. De
 minimumflowbeveiliging voor compressorbedrijf blijft actief.
 
 Na negen geldige meetpunten slaat OpenQuatt de ijklijn op. Bij afbreken of mislukken
-van de meting blijft een eerder opgeslagen ijklijn beschikbaar. De ijklijn staat op de
-controller. De instellingenback-up bevat de ijklijn niet. **Geschatte flow** interpoleert tussen
+van de meting blijft een eerder opgeslagen ijklijn beschikbaar. De instellingenback-up en de
+volledige back-up bevatten de ijklijn die bij de huidige flowconfiguratie past.
+OpenQuatt zet die alleen terug op de controller die de back-up maakte en bij een
+passende flowconfiguratie. Bij een andere controller of onbekende herkomst slaat
+OpenQuatt de ijklijn over. Een bestaande ijklijn blijft bewaard en de rest van de
+back-up wordt normaal hersteld. Maak opnieuw een ijklijn via **Service → Flowschatting**
+na vervanging van de controller of aanpassingen aan het hydraulische circuit.
+**Geschatte flow** interpoleert tussen
 de meetpunten wanneer de pompen binnen het geijkte bereik draaien. Bij gewoon bedrijf
 gebruikt de minimumflowcontrole de geselecteerde flowmeter. Zie
 [Noodbedrijf via ijklijn](bronnen.md#noodbedrijf-via-ijklijn) voor de handmatige omschakeling.

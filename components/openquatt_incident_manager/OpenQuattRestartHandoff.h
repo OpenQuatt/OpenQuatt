@@ -38,6 +38,7 @@ class OpenQuattOtaHandoff : public Component
  public:
   void set_incident_manager(OpenQuattIncidentManager* value) { this->incident_manager_ = value; }
 
+  float get_setup_priority() const override;
   void setup() override;
   void loop() override;
   void on_safe_shutdown() override;
