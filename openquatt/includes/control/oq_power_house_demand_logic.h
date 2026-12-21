@@ -30,6 +30,10 @@ struct DemandTuning {
   float rise_time_min = NAN, fall_time_min = NAN;
   float memory_max_c = NAN;
 };
+struct ResponseProfileTimes {
+  float rise_time_min;
+  float fall_time_min;
+};
 struct DemandState {
   float last_w = 0.0f;
   uint32_t last_ms = 0;
@@ -74,6 +78,18 @@ inline float clamp_power(float value, float low, float high) {
   if (value < low) return low;
   if (value > high) return high;
   return value;
+}
+inline bool matches_response_profile(float rise_time_min, float fall_time_min, float expected_rise_min,
+                                     float expected_fall_min) {
+  return isfinite(rise_time_min) && isfinite(fall_time_min) && fabsf(rise_time_min - expected_rise_min) < 0.25f &&
+         fabsf(fall_time_min - expected_fall_min) < 0.25f;
+}
+inline ResponseProfileTimes custom_response_profile_times(float rise_time_min, float fall_time_min) {
+  const bool is_preset = matches_response_profile(rise_time_min, fall_time_min, 12.0f, 5.0f) ||
+                         matches_response_profile(rise_time_min, fall_time_min, 8.0f, 3.0f) ||
+                         matches_response_profile(rise_time_min, fall_time_min, 5.0f, 2.0f);
+  if (is_preset) return {8.0f, 4.0f};
+  return {rise_time_min, fall_time_min};
 }
 inline float modelled_house_power_w(float zero_power_temp_c, float cold_temp_c, float outside_temp_c,
                                     float rated_power_w) {
@@ -186,8 +202,8 @@ inline DemandDecision decide_demand_with_power(const DemandInput& in, const Dema
   // Apply the normal envelope, slew and water limiter AFTER composing boost.
   const float raw_w = clamp_power(composed_w, 0.0f, envelope.request_max_w);
   if (!isfinite(error_c) || !isfinite(raw_w)) return out;
-  const float rise_min = clamp_power(tuning.rise_time_min, 2.0f, 20.0f);
-  const float fall_min = clamp_power(tuning.fall_time_min, 1.0f, 10.0f);
+  const float rise_min = clamp_power(tuning.rise_time_min, 2.0f, 240.0f);
+  const float fall_min = clamp_power(tuning.fall_time_min, 1.0f, 240.0f);
   float limited_w = raw_w;
   if (dt_s > 0.0f && raw_w > last_w)
     limited_w = fminf(raw_w, last_w + envelope.slew_scale_w * dt_s / (rise_min * 60.0f));

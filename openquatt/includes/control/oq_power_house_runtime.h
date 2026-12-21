@@ -81,9 +81,9 @@ class Runtime {
   std::string response_profile() const {
     const float rise = id(ph_demand_rise_time_min).state;
     const float fall = id(ph_demand_fall_time_min).state;
-    if (this->near_(rise, 12.0f) && this->near_(fall, 5.0f)) return "Calm";
-    if (this->near_(rise, 8.0f) && this->near_(fall, 3.0f)) return "Balanced";
-    if (this->near_(rise, 5.0f) && this->near_(fall, 2.0f)) return "Responsive";
+    if (oq_power_house::matches_response_profile(rise, fall, 12.0f, 5.0f)) return "Calm";
+    if (oq_power_house::matches_response_profile(rise, fall, 8.0f, 3.0f)) return "Balanced";
+    if (oq_power_house::matches_response_profile(rise, fall, 5.0f, 2.0f)) return "Responsive";
     return "Custom";
   }
 
@@ -97,6 +97,14 @@ class Runtime {
     } else if (profile == "Responsive") {
       this->set_number_(id(ph_demand_rise_time_min), 5.0f);
       this->set_number_(id(ph_demand_fall_time_min), 2.0f);
+    } else if (profile == "Custom") {
+      const float rise = id(ph_demand_rise_time_min).state;
+      const float fall = id(ph_demand_fall_time_min).state;
+      const auto times = oq_power_house::custom_response_profile_times(rise, fall);
+      if (times.rise_time_min != rise || times.fall_time_min != fall) {
+        this->set_number_(id(ph_demand_rise_time_min), times.rise_time_min);
+        this->set_number_(id(ph_demand_fall_time_min), times.fall_time_min);
+      }
     }
   }
 
@@ -1061,8 +1069,6 @@ class Runtime {
         .publish_state(this->startup_phase_ == oq_power_house::StartupPhase::WAITING_INPUTS ? "waiting_inputs"
                                                                                             : "input_timeout");
   }
-
-  static bool near_(float value, float expected) { return std::isfinite(value) && std::fabs(value - expected) < 0.25f; }
 
   template <typename T>
   static void set_number_(T& number, float value) {

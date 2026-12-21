@@ -148,6 +148,19 @@ void test_demand_slew_and_limits() {
   warm.room_c = 22.0f;
   assert(decide_demand(warm, tuning(), {3000, 1U, 0.1f}).next.comfort_memory_c < 0.1f);
 }
+void test_demand_slew_supports_240_minute_ramps() {
+  auto rise = input();
+  rise.room_c = 18.0f;
+  auto rise_cfg = tuning();
+  rise_cfg.rise_time_min = 240.0f;
+  assert(near(decide_demand(rise, rise_cfg, {0, 1U, 0}).requested_w, 25.0f));
+
+  auto fall = input();
+  fall.room_c = 22.0f;
+  auto fall_cfg = tuning();
+  fall_cfg.fall_time_min = 240.0f;
+  assert(near(decide_demand(fall, fall_cfg, {6000, 1U, 0}).requested_w, 5975.0f));
+}
 void test_comfort_warm_edge_and_recovery_boundary() {
   // No prior tick: inspect the requested watts before slew delays the change.
   // At 20 C desired, 3000 W house need and 3000 W/K room reaction.
@@ -228,6 +241,7 @@ int main() {
   test_cache_and_cadence_rollover();
   test_demand_finite_contract();
   test_demand_slew_and_limits();
+  test_demand_slew_supports_240_minute_ramps();
   test_comfort_warm_edge_and_recovery_boundary();
   test_memory_max_is_independent_and_finite();
   return 0;

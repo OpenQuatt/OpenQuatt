@@ -225,7 +225,7 @@ number:
     icon: mdi:chart-line-variant
     unit_of_measurement: "min"
     min_value: 2
-    max_value: 20
+    max_value: 240
     step: 1
     restore_value: true
     optimistic: true
@@ -238,7 +238,7 @@ number:
     icon: mdi:chart-line
     unit_of_measurement: "min"
     min_value: 1
-    max_value: 10
+    max_value: 240
     step: 1
     restore_value: true
     optimistic: true
