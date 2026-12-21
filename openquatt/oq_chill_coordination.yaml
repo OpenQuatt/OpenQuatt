@@ -157,6 +157,69 @@ select:
       - "normaal"
       - "hoog"
     initial_option: "normaal"
+  # Startup sound per unit: the controller plays it when the unit gets power and keeps the
+  # last one it received. "zoals op de controller" (the default) sends nothing, so the choice on
+  # the controller stays; the other options are the oq_chill_link::kStartupSounds keys. A
+  # controller without a buzzer or older firmware keeps its own setting. The select stores the
+  # position of the option: only ever add options at the end.
+  - platform: template
+    id: oq_chill_startup_sound_1
+    name: "Chill 1 opstartgeluid"
+    icon: "mdi:music-note"
+    disabled_by_default: true
+    optimistic: true
+    restore_value: true
+    options:
+      - "zoals op de controller"
+      - "uit"
+      - "dansje"
+      - "oq chill"
+      - "zigzag"
+      - "bovenin"
+      - "schommel"
+      - "raketje"
+      - "pingpong"
+      - "trillertje"
+      - "vraag en antwoord"
+      - "wilhelm tell"
+      - "bergkoning"
+      - "ode an die freude"
+      - "the entertainer"
+      - "westminster"
+      - "kleine nachtmusik"
+      - "fur elise"
+      - "alla turca"
+      - "eigen melodie"
+    initial_option: "zoals op de controller"
+  - platform: template
+    id: oq_chill_startup_sound_2
+    name: "Chill 2 opstartgeluid"
+    icon: "mdi:music-note"
+    disabled_by_default: true
+    optimistic: true
+    restore_value: true
+    options:
+      - "zoals op de controller"
+      - "uit"
+      - "dansje"
+      - "oq chill"
+      - "zigzag"
+      - "bovenin"
+      - "schommel"
+      - "raketje"
+      - "pingpong"
+      - "trillertje"
+      - "vraag en antwoord"
+      - "wilhelm tell"
+      - "bergkoning"
+      - "ode an die freude"
+      - "the entertainer"
+      - "westminster"
+      - "kleine nachtmusik"
+      - "fur elise"
+      - "alla turca"
+      - "eigen melodie"
+    initial_option: "zoals op de controller"
 
 number:
   # --- Per-unit configuration (persisted) ---

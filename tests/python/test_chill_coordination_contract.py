@@ -306,6 +306,24 @@ class ChillCoordinationContractTest(unittest.TestCase):
                     block.append(line.strip())
                 self.assertIn("disabled_by_default: true", block, f"{path}: {lines[i].strip()}")
 
+    def test_startup_sound_options_are_the_protocol_keys(self) -> None:
+        # The select options travel as kStartupSounds ids: a key the header does not know would
+        # silently keep the controller's own sound.
+        import re
+
+        header = (ROOT / "openquatt/includes/control/oq_chill_link_logic.h").read_text()
+        table = header[header.index("constexpr StartupSound kStartupSounds[] = {") :]
+        table = table[: table.index("};")]
+        keys = re.findall(r'\{(?:\w+), "([^"]+)"\}', table)
+        self.assertIn("dansje", keys)
+        for slot in (1, 2):
+            block = YAML[YAML.index(f"id: oq_chill_startup_sound_{slot}") :]
+            block = block[: block.index("initial_option:")]
+            options = re.findall(r'^      - "([^"]+)"$', block, re.M)
+            # The first option keeps the controller's own choice: it is not a protocol key.
+            self.assertEqual(options, ["zoals op de controller", *keys], f"slot {slot}")
+            self.assertIn('initial_option: "zoals op de controller"', YAML[YAML.index(f"id: oq_chill_startup_sound_{slot}") :])
+
 
 if __name__ == "__main__":
     unittest.main()
