@@ -39,11 +39,17 @@ class Runtime {
       if (!online || !hp.status_2108.fresh(now, 15000U)) return false;
       if (!(static_cast<uint16_t>(hp.status_2108.value) & 0x0800U)) return true;
       result.pumps |= bit;
-      const int pwm = hp.pump_pwm.fresh(now, 45000U) ? static_cast<int>(hp.pump_pwm.value) : 0;
+      const int pwm = hp.pump_pwm.fresh(now, 45000U) && hp.pump_pwm.value >= oq_flow_control::kMinimumIpwm &&
+                              hp.pump_pwm.value <= oq_flow_control::kMaximumIpwm
+                          ? static_cast<int>(hp.pump_pwm.value)
+                          : 0;
       if (result.pumps == bit)
         result.confirmed_pwm = pwm;
-      else if (pwm != result.confirmed_pwm)
+      else if (pwm != result.confirmed_pwm) {
+        result.faster_pwm =
+            pwm && result.confirmed_pwm ? std::min(pwm, result.confirmed_pwm) : std::max(pwm, result.confirmed_pwm);
         result.confirmed_pwm = 0;
+      }
       return true;
     };
     if (!inspect(oq_sources::hp1, id(hp1_is_online), 1U)) return {};
@@ -76,6 +82,26 @@ class Runtime {
     if (!result.newest_ms) result.newest_ms = result.flow.received_ms;
     if (!result.flow.fresh(now, 15000U)) result.flow.valid = false;
     return result;
+  }
+
+  // Check the physical producers of the selected route. A display refresh is not a new sample.
+  float verified_flow_lph(uint64_t now, uint32_t max_age, float mismatch_threshold_lph) const {
+    using Route = oq_input_source::FlowRoute;
+    const auto selected = flow_selection();
+    if (!selected.valid) return NAN;
+    if (selected.route != Route::AGGREGATE)
+      return oq_flow_control::fresh_flow_lph(selected_flow_receipt_(selected.route), now, max_age);
+
+    // Recompute from the same receipts that establish freshness. The template can lag a poll.
+    const float primary = oq_flow_control::fresh_flow_lph(primary_local_flow_receipt_(), now, max_age);
+#if OQ_TOPOLOGY_DUO
+    const float secondary = oq_flow_control::fresh_flow_lph(oq_sources::hp2.flow, now, max_age);
+    if (!isfinite(primary) || !isfinite(secondary)) return NAN;
+    return oq_flow_control::select_local_flow(true, primary, secondary, mismatch_threshold_lph);
+#else
+    (void)mismatch_threshold_lph;
+    return primary;
+#endif
   }
 
   float circulation_flow_lph(uint64_t now_ms, float mismatch_threshold_lph) const {
@@ -125,9 +151,6 @@ class Runtime {
         break;
       case oq_supply_calibration::SOURCE_LOCAL_DS18B20:
         receipt = oq_sources::local_supply_ds18b20;
-        break;
-      case oq_supply_calibration::SOURCE_CIC:
-        if (cic_feed_valid()) receipt = id(cic_component).water_supply_temperature_receipt();
         break;
       case oq_supply_calibration::SOURCE_HA_INPUT:
         if (ha_valid(id(water_supply_temp_valid_ha), id(water_supply_temp_ha))) receipt = oq_sources::ha_water_supply;
@@ -205,16 +228,10 @@ class Runtime {
       setpoint =
           oq_input_source::room_setpoint_sample(ot_setpoint_fresh && receipt.valid, receipt.received, receipt.value);
     }
-    if (room_source == oq_input_source::Source::CIC)
-      room.valid =
-          room.valid && oq_sources::current_receipt_matches(id(cic_component).room_temperature_receipt(), room.value);
-    if (setpoint_source == oq_input_source::Source::CIC)
-      setpoint.valid = setpoint.valid &&
-                       oq_sources::current_receipt_matches(id(cic_component).room_setpoint_receipt(), setpoint.value);
     return {room, setpoint};
   }
 
-  // Register this on every source-selector and CIC URL on_value callback. It
+  // Register this on every source-selector on_value callback. It
   // records even A->B->A changes that occur between periodic sensor updates and
   // invalidates the old selected-source snapshot until control resolves again.
   void source_configuration_changed() {
@@ -236,7 +253,6 @@ class Runtime {
     const int32_t current = id(oq_water_supply_temp_current_source_code);
     const bool unchanged = (option == "Local" && (current == oq_supply_calibration::SOURCE_LOCAL_PT1000 ||
                                                   current == oq_supply_calibration::SOURCE_LOCAL_DS18B20)) ||
-                           (option == "CIC" && current == oq_supply_calibration::SOURCE_CIC) ||
                            (option == "HA input" && current == oq_supply_calibration::SOURCE_HA_INPUT);
     if (unchanged) return;
     id(oq_water_supply_temp_current_source_ready) = false;
@@ -245,18 +261,10 @@ class Runtime {
     id(water_supply_temp_selected).update();
   }
 
-  bool heating_enable_valid() const {
-    if (!id(heating_enable_source).has_state()) return false;
+  oq_input_source::BinarySample heating_enable() const {
+    if (!id(heating_enable_source).has_state()) return {};
     return oq_input_source::select_heating_enable(parse_source(id(heating_enable_source).current_option()),
-                                                  heating_enable_sources())
-        .valid;
-  }
-
-  bool heating_enable_value() const {
-    if (!id(heating_enable_source).has_state()) return false;
-    return oq_input_source::select_heating_enable(parse_source(id(heating_enable_source).current_option()),
-                                                  heating_enable_sources())
-        .value;
+                                                  heating_enable_sources());
   }
 
   bool cooling_enable_valid() const {
@@ -297,7 +305,7 @@ class Runtime {
     if (!id(heating_enable_source).has_state()) return "Unknown";
     const std::string option = id(heating_enable_source).current_option();
     if (parse_source(option) == oq_input_source::Source::DISABLED) return "None";
-    return heating_enable_valid() ? option : "None";
+    return heating_enable().valid ? option : "None";
   }
 
   std::string configured_room_source() const {
@@ -315,11 +323,7 @@ class Runtime {
     const bool manual = id(oq_manual_cooling_enable).state;
     const auto sources = cooling_enable_sources();
     std::string automatic = "None";
-    if (selected == oq_input_source::Source::CIC_OR_HA) {
-      const bool cic = sources.cic.valid && sources.cic.value;
-      const bool ha = sources.ha.valid && sources.ha.value;
-      automatic = cic && ha ? "CIC + HA input" : (cic ? "CIC" : (ha ? "HA input" : "None"));
-    } else if (selected != oq_input_source::Source::DISABLED) {
+    if (selected != oq_input_source::Source::DISABLED) {
       const auto value = oq_input_source::binary_for(selected, sources);
       if (value.valid && value.value) automatic = option;
     }
@@ -339,7 +343,7 @@ class Runtime {
     return active.empty() ? "None" : active;
   }
 
-  float water_supply(uint32_t now_ms, uint32_t local_cic_hold_ms, uint32_t ha_hold_ms, uint32_t ha_stale_s,
+  float water_supply(uint32_t now_ms, uint32_t local_hold_ms, uint32_t ha_hold_ms, uint32_t ha_stale_s,
                      uint32_t fallback_stale_ms, const char* ha_entity_id) {
     const std::string option =
         id(water_supply_source).has_state() ? id(water_supply_source).current_option() : std::string();
@@ -368,10 +372,8 @@ class Runtime {
     id(oq_water_supply_temp_calibration_status).update();
 
     float selected_c = NAN;
-    if (option == "CIC" && cic_feed_valid() && id(water_supply_temp_cic).has_state())
-      selected_c = id(water_supply_temp_cic).state;
-    else if (option == "HA input" &&
-             ha_live_valid(id(water_supply_temp_valid_ha), id(water_supply_temp_ha), now_ms, ha_stale_s))
+    if (option == "HA input" &&
+        ha_live_valid(id(water_supply_temp_valid_ha), id(water_supply_temp_ha), now_ms, ha_stale_s))
       selected_c = id(water_supply_temp_ha).state;
     else if (option == "Local" && id(water_supply_temp_esp).has_state())
       selected_c = id(water_supply_temp_esp).state;
@@ -390,7 +392,7 @@ class Runtime {
     }
 
     id(oq_water_supply_temp_selected_hold_active) = false;
-    const uint32_t hold_ms = oq_supply_hold::timeout_ms(source, local_cic_hold_ms, ha_hold_ms);
+    const uint32_t hold_ms = oq_supply_hold::timeout_ms(source, local_hold_ms, ha_hold_ms);
     const bool may_hold = selected_supply_hold_.available(source, now_ms, hold_ms);
     if (!may_hold) clear_supply_hold();
     const auto fallback = fallback_supply(now_ms, fallback_stale_ms);
@@ -414,7 +416,6 @@ class Runtime {
     if (!id(flow_source).has_state()) return {};
     oq_input_source::FlowInputs input;
     input.selected = parse_source(id(flow_source).current_option());
-    input.cic = sample(cic_feed_valid(), id(flow_rate_cic));
     input.aggregate = sample(true, id(flow_rate_hp_avg));
     // A template may publish NaN before its physical sources have ever arrived.
     // Keep that absence separate from an actually received invalid value.
@@ -529,9 +530,7 @@ class Runtime {
                         id(thermostat_room_temp_ha));
     const auto selected = oq_input_source::select_direct(configured, sources, true, now_ms, hold_ms, room_hold_);
     id(oq_room_temp_selected_hold_active) = selected.held;
-    const oq_sources::SourceConfigurationKey configuration{
-        static_cast<uint8_t>(configured), 0U, 0U,
-        configured == oq_input_source::Source::CIC ? id(cic_component).source_generation() : 0U};
+    const oq_sources::SourceConfigurationKey configuration{static_cast<uint8_t>(configured), 0U, 0U, 0U};
     const uint32_t generation = this->room_generation_.observe(configuration);
     this->resolved_room_ = resolve_room(selected, false, generation);
     this->resolved_room_.configuration = configuration;
@@ -551,9 +550,7 @@ class Runtime {
     const auto sources = room_sources(opentherm_fresh, true);
     const auto selected = oq_input_source::select_direct(configured, sources, true, now_ms, hold_ms, setpoint_hold_);
     id(oq_room_setpoint_selected_hold_active) = selected.held;
-    const oq_sources::SourceConfigurationKey configuration{
-        static_cast<uint8_t>(configured), 0U, 0U,
-        configured == oq_input_source::Source::CIC ? id(cic_component).source_generation() : 0U};
+    const oq_sources::SourceConfigurationKey configuration{static_cast<uint8_t>(configured), 0U, 0U, 0U};
     const uint32_t generation = this->setpoint_generation_.observe(configuration);
     this->resolved_setpoint_ = resolve_room(selected, true, generation);
     this->resolved_setpoint_.configuration = configuration;
@@ -699,13 +696,11 @@ class Runtime {
     if (option == "Auto" || option == "Lowest valid") return oq_input_source::Source::AUTO;
     if (option == "Local") return oq_input_source::Source::LOCAL;
     if (option == "Outdoor unit") return oq_input_source::Source::OUTDOOR;
-    if (option == "CIC") return oq_input_source::Source::CIC;
     if (option == "HA input") return oq_input_source::Source::HA;
     if (option == "API input") return oq_input_source::Source::API;
     if (option == "MQTT") return oq_input_source::Source::MQTT;
     if (option == "OT thermostat") return oq_input_source::Source::OPENTHERM;
     if (option == "Disabled") return oq_input_source::Source::DISABLED;
-    if (option == "CIC or HA input") return oq_input_source::Source::CIC_OR_HA;
     if (option == "Heating curve") return oq_input_source::Source::HEATING_CURVE;
     if (option == "Schedule") return oq_input_source::Source::SCHEDULE;
     if (option == "Open-Meteo") return oq_input_source::Source::OPEN_METEO;
@@ -727,8 +722,6 @@ class Runtime {
       case Route::CONTROLLER:
         return oq_sources::current_controller_filtered_flow();
 #endif
-      case Route::CIC:
-        return cic_feed_valid() ? id(cic_component).flow_rate_receipt() : oq_sources::RawFloatReceipt{};
       case Route::HP1:
         return oq_sources::hp1.flow;
 #if OQ_TOPOLOGY_DUO
@@ -771,8 +764,7 @@ class Runtime {
     const auto& selector = setpoint ? id(room_setpoint_source) : id(room_temp_source);
     const auto configured =
         selector.has_state() ? parse_source(selector.current_option()) : oq_input_source::Source::NONE;
-    return {static_cast<uint8_t>(configured), 0U, 0U,
-            configured == oq_input_source::Source::CIC ? id(cic_component).source_generation() : 0U};
+    return {static_cast<uint8_t>(configured), 0U, 0U, 0U};
   }
 
   static oq_sources::SourceConfigurationKey outside_configuration_key() {
@@ -787,7 +779,7 @@ class Runtime {
     const auto controller_mode = controller_flow_mode_();
     const auto outdoor_mode = outdoor_flow_mode_();
     return {static_cast<uint8_t>(configured), static_cast<uint8_t>(controller_mode), static_cast<uint8_t>(outdoor_mode),
-            configured == oq_input_source::Source::CIC ? id(cic_component).source_generation() : 0U};
+            0U};
   }
 
   static oq_sources::LearningSourceRoute room_route(oq_input_source::Source source, bool setpoint) {
@@ -795,8 +787,6 @@ class Runtime {
     switch (source) {
       case oq_input_source::Source::OPENTHERM:
         return setpoint ? LearningSourceRoute::OPENTHERM_SETPOINT : LearningSourceRoute::OPENTHERM_ROOM;
-      case oq_input_source::Source::CIC:
-        return setpoint ? LearningSourceRoute::CIC_SETPOINT : LearningSourceRoute::CIC_ROOM;
       case oq_input_source::Source::HA:
         return setpoint ? LearningSourceRoute::HA_SETPOINT : LearningSourceRoute::HA_ROOM;
       case oq_input_source::Source::API:
@@ -830,8 +820,6 @@ class Runtime {
   static oq_sources::LearningSourceRoute flow_route(oq_input_source::FlowRoute route) {
     using oq_sources::LearningSourceRoute;
     switch (route) {
-      case oq_input_source::FlowRoute::CIC:
-        return LearningSourceRoute::CIC_FLOW;
       case oq_input_source::FlowRoute::CONTROLLER:
         return LearningSourceRoute::CONTROLLER_FLOW;
       case oq_input_source::FlowRoute::HP1:
@@ -858,11 +846,6 @@ class Runtime {
     if (!setpoint && source == oq_input_source::Source::HA) {
       current = current && ha_live_valid(id(room_temp_valid_ha), id(thermostat_room_temp_ha),
                                          static_cast<uint32_t>(millis()), ha_stale_s);
-    }
-    if (source == oq_input_source::Source::CIC) {
-      const auto receipt =
-          setpoint ? id(cic_component).room_setpoint_receipt() : id(cic_component).room_temperature_receipt();
-      current = current && oq_sources::current_receipt_matches(receipt, producer.value);
     }
     const float published = setpoint ? id(room_setpoint_selected).state : id(room_temp_selected).state;
     return oq_sources::control_input(resolved, published, current);
@@ -916,18 +899,11 @@ class Runtime {
     return valid.has_state() && valid.state && value.has_state() && isfinite(value.state);
   }
 
-  static bool cic_feed_valid() {
-    return id(feed_ok).has_state() && id(feed_ok).state && id(cic_data_stale).has_state() && !id(cic_data_stale).state;
-  }
-
   static oq_input_source::EnableSources heating_enable_sources() {
     return {{id(ot_thermostat_status_valid).has_state() && id(ot_thermostat_status_valid).state &&
                  id(ot_thermostat_ch_enable).has_state() && id(ot_thermostat_ch_enable).state,
              id(ot_thermostat_status_valid).has_state() && id(ot_thermostat_status_valid).state &&
                  id(ot_thermostat_ch_enable).has_state()},
-            {id(cic_ch_enabled).has_state() && id(cic_ch_enabled).state,
-             cic_feed_valid() && id(cic_ch_enable_valid).has_state() && id(cic_ch_enable_valid).state &&
-                 id(cic_ch_enabled).has_state()},
             {id(heating_enable_ha).has_state() && id(heating_enable_ha).state,
              id(heating_enable_valid_ha).has_state() && id(heating_enable_valid_ha).state &&
                  id(heating_enable_ha).has_state()},
@@ -944,8 +920,6 @@ class Runtime {
                  id(ot_thermostat_cooling_enable).has_state() && id(ot_thermostat_cooling_enable).state,
              id(ot_thermostat_status_valid).has_state() && id(ot_thermostat_status_valid).state &&
                  id(ot_thermostat_cooling_enable).has_state()},
-            {id(cic_cooling_enabled).has_state() && id(cic_cooling_enabled).state,
-             cic_feed_valid() && id(cic_cooling_enabled).has_state()},
             {id(cooling_enable_ha).has_state() && id(cooling_enable_ha).state,
              id(cooling_enable_valid_ha).has_state() && id(cooling_enable_valid_ha).state &&
                  id(cooling_enable_ha).has_state()},
@@ -963,7 +937,6 @@ class Runtime {
       sources.ha = room_setpoint_sample(ha_valid(id(room_setpoint_valid_ha), id(thermostat_setpoint_ha)),
                                         id(thermostat_setpoint_ha));
       sources.opentherm = room_setpoint_sample(opentherm_fresh, id(ot_thermostat_room_setpoint));
-      sources.cic = room_setpoint_sample(cic_feed_valid(), id(cic_room_setpoint));
       sources.api = room_setpoint_sample(api_valid(id(api_input_room_setpoint_valid), id(api_input_room_setpoint)),
                                          id(api_input_room_setpoint));
       sources.mqtt = room_setpoint_sample(mqtt_valid(id(mqtt_room_setpoint_valid), id(mqtt_room_setpoint)),
@@ -971,7 +944,6 @@ class Runtime {
     } else {
       sources.ha = sample(ha_valid(id(room_temp_valid_ha), id(thermostat_room_temp_ha)), id(thermostat_room_temp_ha));
       sources.opentherm = sample(opentherm_fresh, id(ot_thermostat_room_temp));
-      sources.cic = sample(cic_feed_valid(), id(cic_room_temp));
       sources.api = sample(api_valid(id(api_input_room_temperature_valid), id(api_input_room_temperature)),
                            id(api_input_room_temperature));
       sources.mqtt =
@@ -991,8 +963,6 @@ class Runtime {
         return oq_supply_calibration::load_record(id(oq_water_supply_temp_calibration_pt1000_record));
       case oq_supply_calibration::SOURCE_LOCAL_DS18B20:
         return oq_supply_calibration::load_record(id(oq_water_supply_temp_calibration_ds18b20_record));
-      case oq_supply_calibration::SOURCE_CIC:
-        return oq_supply_calibration::load_record(id(oq_water_supply_temp_calibration_cic_record));
       case oq_supply_calibration::SOURCE_HA_INPUT:
         return oq_supply_calibration::load_record(id(oq_water_supply_temp_calibration_ha_input_record));
       default:
@@ -1007,11 +977,8 @@ class Runtime {
     local_ready = id(oq_local_supply_temp_source).has_state();
     if (local_ready) local_source = id(oq_local_supply_temp_source).current_option();
 #endif
-    const bool cic_configured = id(cic_feed_url).has_state();
-    const std::string cic_url = cic_configured ? id(cic_feed_url).state : std::string();
-    return oq_supply_calibration::source_identity(
-        option.c_str(), OQ_HARDWARE_HEATPUMP_CONTROLLER_Q, local_source.c_str(), local_ready, cic_url.c_str(),
-        cic_configured && id(cic_component).is_url_ready(cic_url), ha_entity_id);
+    return oq_supply_calibration::source_identity(option.c_str(), OQ_HARDWARE_HEATPUMP_CONTROLLER_Q,
+                                                  local_source.c_str(), local_ready, ha_entity_id);
   }
 
   static std::string local_supply_label(const std::string& option) {

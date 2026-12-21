@@ -14,6 +14,7 @@ struct Input {
   float flow_lph = NAN;
   bool outside_temperature_has_state = false;
   float outside_temperature_c = NAN;
+  float confirmed_postflow_lph = NAN;
 };
 
 struct Config {
@@ -49,6 +50,14 @@ struct Output {
   bool frost_nan_grace_active = false;
 };
 
+// This setting can only start circulation earlier than the stock 5/6 °C.
+inline float frost_start_temperature_c(float requested_c) {
+  constexpr float minimum_c = 5.0f;
+  constexpr float maximum_c = 15.0f;
+  if (!std::isfinite(requested_c) || requested_c < minimum_c) return minimum_c;
+  return requested_c > maximum_c ? maximum_c : requested_c;
+}
+
 inline uint32_t seconds_to_ms(uint32_t seconds) {
   constexpr uint32_t maximum_seconds = std::numeric_limits<uint32_t>::max() / 1000UL;
   return (seconds > maximum_seconds ? maximum_seconds : seconds) * 1000UL;
@@ -74,19 +83,25 @@ inline Output step(const Input& input, const Config& config, State state) {
   const bool flow_valid = input.flow_has_state && std::isfinite(input.flow_lph);
   const bool flow_ok = minimum_flow_valid && flow_valid && input.flow_lph >= config.minimum_flow_lph;
   const bool flow_low = !flow_ok;
+  const bool postflow_ok = minimum_flow_valid && std::isfinite(input.confirmed_postflow_lph) &&
+                           input.confirmed_postflow_lph >= config.minimum_flow_lph;
 
   if (!input.flow_guard_required) {
     state.low_flow_timing = false;
     state.flow_recovery_timing = false;
     state.low_flow_fault_active = false;
   } else if (flow_low) {
-    if (!state.low_flow_timing) {
-      state.low_flow_timing = true;
-      state.low_flow_since_ms = input.now_ms;
-    }
     state.flow_recovery_timing = false;
-    if (elapsed(input.now_ms, state.low_flow_since_ms, config.low_flow_fault_ms)) {
-      state.low_flow_fault_active = true;
+    if (postflow_ok) {
+      state.low_flow_timing = false;
+    } else {
+      if (!state.low_flow_timing) {
+        state.low_flow_timing = true;
+        state.low_flow_since_ms = input.now_ms;
+      }
+      if (elapsed(input.now_ms, state.low_flow_since_ms, config.low_flow_fault_ms)) {
+        state.low_flow_fault_active = true;
+      }
     }
   } else {
     state.low_flow_timing = false;

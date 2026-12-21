@@ -12,32 +12,35 @@ globalThis.window = {
 };
 globalThis.document = { activeElement: null };
 
-const bundle = await build({
-  bundle: true, write: false, format: "esm", platform: "node", define: { __OQ_PREVIEW__: "false" },
-  stdin: {
-    resolveDir: fileURLToPath(new URL(".", import.meta.url)),
-    contents: `
-      export { state } from "../js/src/core/state.js";
-      export { setLocale } from "../js/src/i18n/index.js";
-      export { encodeQrCode, renderQrCodeSvg } from "../js/src/features/qr-code.js";
-      export {
-        cloudPairLink, formatCloudCountdown, getCloudErrorText, getCloudStateLabel, isCloudStatusSettling, normalizeCloudStatus,
-      } from "../js/src/features/cloud.js";
-      export { renderSettingsCloudSection } from "../js/src/settings/cloud.js";
-    `,
-  },
-  plugins: [{ name: "test-assets", setup(plugin) {
-    plugin.onResolve({ filter: /^virtual:embedded-assets$/ }, () => ({ path: "assets", namespace: "test-assets" }));
-    plugin.onLoad({ filter: /.*/, namespace: "test-assets" }, () => ({
-      contents: 'export const HP_GENERATION_IMAGE_V1 = "", HP_GENERATION_IMAGE_V2 = "", LOGO_MARKUP = "";',
-    }));
-  } }],
-});
+const loadBundle = async (preview) => {
+  const bundle = await build({
+    bundle: true, write: false, format: "esm", platform: "node", define: { __OQ_PREVIEW__: String(preview) },
+    stdin: {
+      resolveDir: fileURLToPath(new URL(".", import.meta.url)),
+      contents: `
+        export { state } from "../js/src/core/state.js";
+        export { setLocale } from "../js/src/i18n/index.js";
+        export { encodeQrCode, renderQrCodeSvg } from "../js/src/features/qr-code.js";
+        export {
+          cloudPairLink, formatCloudCountdown, getCloudErrorText, getCloudStateLabel, isCloudStatusSettling, normalizeCloudStatus,
+        } from "../js/src/features/cloud.js";
+        export { renderSettingsCloudSection } from "../js/src/settings/cloud.js";
+      `,
+    },
+    plugins: [{ name: "test-assets", setup(plugin) {
+      plugin.onResolve({ filter: /^virtual:embedded-assets$/ }, () => ({ path: "assets", namespace: "test-assets" }));
+      plugin.onLoad({ filter: /.*/, namespace: "test-assets" }, () => ({
+        contents: 'export const HP_GENERATION_IMAGE_V1 = "", HP_GENERATION_IMAGE_V2 = "", LOGO_MARKUP = "";',
+      }));
+    } }],
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
+};
 const {
   state, setLocale, encodeQrCode, renderQrCodeSvg,
   cloudPairLink, formatCloudCountdown, getCloudErrorText, getCloudStateLabel, isCloudStatusSettling, normalizeCloudStatus,
   renderSettingsCloudSection,
-} = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
+} = await loadBundle(false);
 
 const status = (overrides = {}) => normalizeCloudStatus({
   enabled: false, state: "off", error: "none", switching: false, pair_pending: false,
@@ -148,4 +151,23 @@ test("a foreign host name and open web access are pointed out", () => {
   assert.match(html, /IP-adres of openquatt\.local/);
   assert.match(html, /wachtwoord op de web-app/);
   assert.match(html, /data-oq-action="cloud-enable"\s+disabled/);
+});
+
+test("only the public demo blocks switching the cloud on", async (t) => {
+  t.after(() => { delete window.__OQ_PUBLIC_DEMO__; });
+  const preview = await loadBundle(true);
+  preview.setLocale("nl");
+  preview.state.cloudStatus = status();
+  assert.doesNotMatch(preview.renderSettingsCloudSection(), /data-oq-action="cloud-enable"\s+disabled/);
+
+  window.__OQ_PUBLIC_DEMO__ = true;
+  const html = preview.renderSettingsCloudSection();
+  assert.match(html, /data-oq-action="cloud-enable"\s+disabled/);
+  assert.match(html, /Niet beschikbaar in de demo/);
+
+  // The firmware bundle ignores the flag.
+  state.cloudStatus = status();
+  const firmware = renderSettingsCloudSection();
+  assert.doesNotMatch(firmware, /data-oq-action="cloud-enable"\s+disabled/);
+  assert.doesNotMatch(firmware, /Niet beschikbaar in de demo/);
 });

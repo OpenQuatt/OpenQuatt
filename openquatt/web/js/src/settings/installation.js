@@ -2,6 +2,7 @@ import { getEntityNumericValue, getEntityStateText, hasEntity, isEntityActive } 
 import { HP_GENERATION_IMAGE_V1, HP_GENERATION_IMAGE_V2 } from "../core/embedded-assets.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
 import { isCurveMode } from "../core/domain-helpers.js";
+import { isAuxiliaryOnlyMode } from "../core/incident-monitoring.js";
 import { getEntityValue, getNumberMeta } from "../core/entity-store.js";
 import { formatIncidentOccurrenceTime, getFallbackBlockReasonLabel, getHeatPumpStatusPresentation, getIncidentActionPresentation, getIncidentCategoryLabel, getIncidentDisplayLabel, getIncidentEffectLabels, getIncidentLifecyclePresentation, getIncidentRecoveryLabel, getIncidentTechnicalCode, getIncidentUserActionLabel, getLinkLossConsequenceForHeatPump, getOduPowerCycleConfirmationKey, getPumpIncidentContextRows, getSystemActionPresentation } from "../core/incident-monitoring.js";
 import { getInstallationMonitoringFailureText, getInstallationMonitoringModel, isInstallationMonitoringBinaryActive, isInstallationMonitoringFailureActive, isInstallationMonitoringIntegrationEnabled, syncInstallationMonitoringDetailsState } from "../core/installation-monitoring.js";
@@ -345,7 +346,7 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
 
   export function getInstallationMonitoringCount(key) {
     const value = getEntityNumericValue(key);
-    return Number.isNaN(value) ? "—" : String(Math.max(0, Math.round(value)));
+    return Number.isNaN(value) ? "—" : formatNumber(Math.max(0, value), { maximumFractionDigits: 0 });
   }
 
   export function formatInstallationMonitoringLastStart(key) {
@@ -444,7 +445,6 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     const monitoring = getInstallationMonitoringModel();
     syncInstallationMonitoringDetailsState(monitoring);
     const structuredIncidentMonitoringAvailable = Boolean(monitoring.incidentMonitoring?.available);
-    const cicPollingEnabled = isInstallationMonitoringIntegrationEnabled("cicPollingEnabled");
     const otEnabled = isInstallationMonitoringIntegrationEnabled("otEnabled");
     const hydraulicRows = [
       hasEntity("lowflowFaultActive") ? renderInstallationMonitoringStatusRow({
@@ -459,13 +459,6 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
       }) : "",
     ].filter(Boolean).join("");
     const connectionRows = [
-      hasEntity("cicDataStale") ? renderInstallationMonitoringStatusRow({
-        label: t("settingsInstallation.cicLabel"),
-        value: !cicPollingEnabled
-          ? t("settingsInstallation.cicOff")
-          : isInstallationMonitoringBinaryActive("cicDataStale") ? t("settingsInstallation.cicStale") : t("settingsInstallation.cicOk"),
-        active: cicPollingEnabled && isInstallationMonitoringBinaryActive("cicDataStale"),
-      }) : "",
       hasEntity("otLinkProblem") ? renderInstallationMonitoringStatusRow({
         label: t("settingsInstallation.otLabel"),
         value: !otEnabled
@@ -578,7 +571,7 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
                 </div>
               ` : `
                 <button type="button" class="oq-start-summary" data-oq-action="toggle-compressor-limits" aria-expanded="false">
-                  <span><strong>${escapeHtml(t("settingsInstallation.limitsTitle"))}</strong><span>${escapeHtml(t("settingsInstallation.limitsSummary", { min: Number.isNaN(compressorLimit2h) ? "—" : Math.round(compressorLimit2h), max: Number.isNaN(compressorLimit72h) ? "—" : Math.round(compressorLimit72h) }))}</span></span>
+                  <span><strong>${escapeHtml(t("settingsInstallation.limitsTitle"))}</strong><span>${escapeHtml(t("settingsInstallation.limitsSummary", { min: Number.isNaN(compressorLimit2h) ? "—" : formatNumber(compressorLimit2h, { maximumFractionDigits: 0 }), max: Number.isNaN(compressorLimit72h) ? "—" : formatNumber(compressorLimit72h, { maximumFractionDigits: 0 }) }))}</span></span>
                   <strong>${escapeHtml(t("settingsInstallation.limitsAdjust"))}</strong>
                 </button>
               `}
@@ -727,6 +720,13 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     `;
   }
 
+  export function getHeatingSourceChoiceStatus() {
+    if (getEntityValue("heatingSourceChoice") !== "Auxiliary only") return "";
+    return t(isAuxiliaryOnlyMode(getEntityStateText("controlModeLabel"))
+      ? "settingsInstallation.sourceChoiceActive"
+      : "settingsInstallation.sourceChoiceWaiting");
+  }
+
   export function renderBoilerCvFields(
     className = "oq-settings-grid oq-settings-boiler-simple-grid",
     includeFaultFallback = false,
@@ -742,6 +742,9 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
     const sourcePresent = separateSourcePolicyAvailable
       ? isEntityActive("auxHeatSourcePresent")
       : isEntityActive("boilerCvAssistEnabled");
+    const sourceChoice = getSettingsSelectModel("heatingSourceChoice");
+    const sourceChoiceTitle = t("settingsInstallation.sourceChoiceTitle");
+    const sourceChoiceStatus = getHeatingSourceChoiceStatus();
     const sourcePresentBusy = state.loadingEntities || state.busyAction === `switch-${sourcePresenceKey}`;
     const assistSettingAvailable = hasEntity("boilerCvAssistEnabled");
     const assistEnabled = assistSettingAvailable && isEntityActive("boilerCvAssistEnabled");
@@ -907,6 +910,18 @@ import { formatDateTime, formatNumber, t } from "../i18n/index.js";
             boilerConnectionControl,
             "oq-settings-field--compact",
             boilerConnectionFooter,
+          ) : ""}
+
+          ${sourcePresent && includeFaultFallback && sourceChoice.available ? renderSettingsFieldCard(
+            "heatingSourceChoice",
+            sourceChoiceTitle,
+            t("settingsInstallation.sourceChoiceCopy"),
+            `<label class="oq-settings-control oq-settings-control--select">
+              ${renderSettingsSelectControl("heatingSourceChoice", sourceChoice, sourceChoiceTitle)}
+              <span class="oq-settings-select-caret" aria-hidden="true"></span>
+            </label>`,
+            "oq-settings-field--compact",
+            `<p class="oq-settings-boiler-power-note" data-oq-heating-source-status role="status"${sourceChoiceStatus ? "" : " hidden"}>${escapeHtml(sourceChoiceStatus)}</p>`,
           ) : ""}
 
           ${sourcePresent ? renderSettingsSelectField(

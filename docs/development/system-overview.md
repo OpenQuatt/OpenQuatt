@@ -58,10 +58,10 @@ Custom entrypoints must also replace the removed connection packages
 runtime selection, including W5500 power management. Do not retain the former
 separate SPI power-down component alongside it.
 
-Historical release-artifact aliases remain available for existing download and
-OTA paths. `duo_hil.yaml` has a separate testcontroller identity; scenario
-overlays live under `scripts/hil/configs/` and are excluded from
-`build_targets.yaml`.
+Each Q topology has one set of factory and OTA files for both interfaces.
+
+`duo_hil.yaml` has a separate test controller identity. Scenario overlays live
+under `scripts/hil/configs/` and are excluded from `build_targets.yaml`.
 
 Each entrypoint includes:
 
@@ -90,13 +90,12 @@ Package include order is intentional:
 12. `oq_flow_autotune`
 13. `oq_boiler_control`
 14. `oq_energy`
-15. `oq_cic`
-16. `oq_ha_inputs`
-17. `oq_local_sensors`
-18. `oq_sensor_sources`
-19. `oq_webserver`
-20. `oq_HP_io` (HP1 always; HP2 only on Duo)
-21. `openquatt_incident_manager` (heat-pump incident lifecycle and availability)
+15. `oq_ha_inputs`
+16. `oq_local_sensors`
+17. `oq_sensor_sources`
+18. `oq_webserver`
+19. `oq_HP_io` (HP1 always; HP2 only on Duo)
+20. `openquatt_incident_manager` (heat-pump incident lifecycle and availability)
 
 This order mirrors data dependencies and ownership boundaries.
 The Heatpump Controller Q profile includes the room/setpoint/heating-enable source selectors and `oq_ot_slave`; it uses the ESP-IDF RMT-based OpenTherm runtime.
@@ -116,7 +115,6 @@ OpenQuatt follows strict subsystem ownership:
 - **Pump iPWM regulation**: `oq_flow_control`
 - **Boiler relay control**: `oq_boiler_control`
 - **Heat-pump incident lifecycle and availability**: `openquatt_incident_manager`
-- **External feed ingest**: `oq_cic`
 - **External HA proxy ingest**: `oq_ha_inputs`
 - **Local DS18B20 ingest**: `oq_local_sensors`
 - **Source selection and selected-source synthesis**: `oq_sensor_sources`
@@ -137,7 +135,6 @@ This prevents hidden control coupling and keeps debugging deterministic.
 | Flow control | `${oq_flow_loop_s}` (default 5s) | Pump iPWM control (AUTO/MANUAL/FROST/CM100 autotune override) |
 | Boiler control | `${oq_boiler_loop_s}` (default 5s) | CM3 assist, CM4 fault fallback and CM100 boiler test under shared safety guards |
 | HP incident manager | component loop plus fresh HP observations | Debounce, incident lifecycle, HP availability, start/stop confirmation and CM4 eligibility |
-| CIC polling tick | `${cic_poll_tick_ms}` (default 5s) | Poll scheduler, stale detection, feed invalidation |
 
 ### 3.1 Boot and first-run timing
 
@@ -149,7 +146,6 @@ Configured startup delays are relative to the ESPHome scheduler becoming active.
 | HP2 Modbus (Duo) | 2500ms | Same base cadence; the offset intentionally stages HP1 and HP2 traffic |
 | OpenTherm thermostat slave (OTT) | Component setup | Runtime validation every 2s |
 | OpenTherm boiler master (OTB) | Enabled at late boot for normal OpenTherm control, or temporarily for the bounded R1 startup verification | R1 remains unavailable until the safe `STATUS(CH=off)` probe completes; a matching response latches a connection mismatch and keeps both R1 and OpenTherm CH off. Normal link/freshness checks start after 2s and run every `${oq_otb_link_watch_s}` (default 1s) |
-| CIC | First scheduler tick after `${cic_poll_tick_ms}` (default 5s) | Fetching only runs when CIC polling is enabled |
 | MQTT usage statistics | 90s after setup-complete, opt-in, broker configuration and network gates are all satisfied | Publishes every 1h; a boot-time network loss restarts the 90s delay |
 | Firmware manifest | `${oq_firmware_initial_check_delay_s}` (default 300s) of continuously available network without an active OTA, sampled every 5s | Automatic checks every `${oq_firmware_periodic_check_interval}` (default 4h); manual checks and real runtime channel/target changes remain immediate |
 
@@ -166,7 +162,6 @@ Daarnaast houdt de thermal actuator per compressor de laatste zes vrijgegeven st
 ### 4.1 Input layer
 
 - HP telemetry and status from `oq_HP_io` (Modbus registers)
-- CIC cloud feed from `oq_cic`
 - Home Assistant proxy inputs from `oq_ha_inputs`
 - Local DS18B20 from `oq_local_sensors`
 
@@ -180,10 +175,10 @@ Daarnaast houdt de thermal actuator per compressor de laatste zes vrijgegeven st
 - `room_temp_selected`
 - `room_setpoint_selected`
 
-Runtime selectors decide per signal whether selected values come from local, CIC, or HA-input sources.
+Runtime selectors decide per signal whether selected values come from local or external inputs.
 
 `water_supply_temp_selected` first uses the configured source and then a fresh heat-pump outlet fallback. If neither is
-available, it briefly holds the last value from that exact source: 15 seconds for Local/CIC sensor dropouts and 300
+available, it briefly holds the last value from that exact source: 15 seconds for local sensor dropouts and 300
 seconds for HA input so a Home Assistant restart does not interrupt control. Any source change clears the held value;
 after the applicable timeout the signal returns to the existing `NaN` fail-safe path.
 
@@ -362,7 +357,6 @@ Safety is distributed but coordinated:
 - CM4 entry requires confirmed HP stop plus valid flow, supply temperature, boiler permission and temperature guards
 - automatic compressor requests gated to CM2/CM3 for heating and CM5 for cooling; manual service has separate guarded ownership
 - shared water-temperature limiter/trip across strategy manager, thermal request control, and boiler control
-- stale feed invalidation in CIC ingest
 - conservative fallback on invalid numeric inputs
 
 CM3 is normal boiler assistance; CM4 is boiler-only fault fallback.
@@ -472,7 +466,7 @@ The Heatpump Controller Q-edition profile is defined in `openquatt/profiles/heat
 
 This entrypoint owns the pin/capability map and Q release-manifest templates.
 Its modules are grouped under `openquatt/profiles/heatpump_controller_q/`: local
-PT1000/flow sensors, hardware revision, status LEDs and CiC compatibility.
+PT1000/flow sensors, hardware revision and status LEDs.
 The hardware-revision C++ helper lives under `openquatt/includes/hardware/`
 and is included through the shared header directory. Headers from that
 directory must not also be listed individually in `esphome.includes`; ESPHome
@@ -540,8 +534,8 @@ The OpenQuatt SPA owns the layout of built-in entities. Built-in packages delibe
 `sorting_group_id` or `sorting_weight` metadata: ESPHome stores one dynamic map entry for every expanded entity
 assignment, while the OpenQuatt SPA does not consume that metadata.
 
-`oq_webserver.yaml` therefore defines no ESPHome sorting groups. The native ESPHome fallback remains functional but
-uses its default order. Home Assistant entity mapping is unaffected.
+`oq_webserver.yaml` therefore defines no ESPHome sorting groups. The OpenQuatt web app is the only browser interface. The ESPHome webserver and
+its REST and event endpoints remain available. Home Assistant entity mapping is unaffected.
 
 ## 11. Engineering Notes
 

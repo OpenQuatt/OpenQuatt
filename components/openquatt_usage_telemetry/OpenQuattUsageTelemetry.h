@@ -87,10 +87,6 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
   void set_loop_time_sensor(sensor::Sensor* sensor) { this->loop_time_sensor_ = sensor; }
   void set_internal_temperature_sensor(sensor::Sensor* sensor) { this->internal_temperature_sensor_ = sensor; }
   void set_wifi_signal_sensor(sensor::Sensor* sensor) { this->wifi_signal_sensor_ = sensor; }
-  void set_cic_polling_switch(switch_::Switch* feature_switch) { this->cic_polling_switch_ = feature_switch; }
-  void set_cic_compatibility_switch(switch_::Switch* feature_switch) {
-    this->cic_compatibility_switch_ = feature_switch;
-  }
   void set_ot_thermostat_switch(switch_::Switch* feature_switch) { this->ot_thermostat_switch_ = feature_switch; }
   void set_boiler_assist_switch(switch_::Switch* feature_switch) { this->boiler_assist_switch_ = feature_switch; }
   void set_boiler_connection_select(select::Select* connection_select) {
@@ -107,6 +103,9 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
     this->energy_history_flash_switch_ = feature_switch;
   }
   void set_house_learning_switch(switch_::Switch* feature_switch) { this->house_learning_switch_ = feature_switch; }
+  void set_pt1000_ignore_faults_switch(switch_::Switch* feature_switch) {
+    this->pt1000_ignore_faults_switch_ = feature_switch;
+  }
   void set_modbus_hub(openquatt_modbus::OpenQuattModbusClientHub* hub) { this->modbus_hub_ = hub; }
 #ifdef USE_OPENQUATT_MAX31865_COUNTERS
   void set_max31865_sensor(max31865::MAX31865Sensor* sensor) { this->max31865_sensor_ = sensor; }
@@ -246,8 +245,6 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
   sensor::Sensor* loop_time_sensor_{nullptr};
   sensor::Sensor* internal_temperature_sensor_{nullptr};
   sensor::Sensor* wifi_signal_sensor_{nullptr};
-  switch_::Switch* cic_polling_switch_{nullptr};
-  switch_::Switch* cic_compatibility_switch_{nullptr};
   switch_::Switch* ot_thermostat_switch_{nullptr};
   switch_::Switch* boiler_assist_switch_{nullptr};
   select::Select* boiler_connection_select_{nullptr};
@@ -258,6 +255,7 @@ class OpenQuattUsageTelemetry : public switch_::Switch,
   switch_::Switch* decision_log_flash_switch_{nullptr};
   switch_::Switch* energy_history_flash_switch_{nullptr};
   switch_::Switch* house_learning_switch_{nullptr};
+  switch_::Switch* pt1000_ignore_faults_switch_{nullptr};
   openquatt_modbus::OpenQuattModbusClientHub* modbus_hub_{nullptr};
 #ifdef USE_OPENQUATT_MAX31865_COUNTERS
   max31865::MAX31865Sensor* max31865_sensor_{nullptr};

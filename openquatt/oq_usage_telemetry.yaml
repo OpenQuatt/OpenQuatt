@@ -65,7 +65,6 @@ openquatt_usage_telemetry:
   heating_supply_target_source_select: heating_supply_target_source
   loop_time_sensor: oq_loop_time
   internal_temperature_sensor: oq_esp_internal_temperature
-  cic_polling_switch: cic_enable
   boiler_assist_switch: oq_boiler_assist_enabled
   mqtt_config: oq_mqtt_config
   cloud: oq_cloud

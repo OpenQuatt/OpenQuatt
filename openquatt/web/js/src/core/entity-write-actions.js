@@ -6,11 +6,11 @@ import { getFrequencyExclusionModel, getFrequencyExclusionSaveWarning } from "..
 import { getControlModeOverrideSummary } from "./control-mode-override.js";
 import { hasEntity } from "./app-shared.js";
 import { fetchWithTimeout } from "./browser-utils.js";
-import { CHILL_SLOT_CONFIGS, CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FLOW_SETTING_KEYS, HEADER_ENTITY_KEYS, LIMIT_KEYS, OPENQUATT_RESUME_CLEAR_VALUE, OVERVIEW_KEYS, POWER_HOUSE_KEYS, QUICK_STEPS } from "./config.js";
+import { CHILL_SLOT_CONFIGS, CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FLOW_SETTING_KEYS, HEADER_ENTITY_KEYS, LIMIT_KEYS, OPENQUATT_RESUME_CLEAR_VALUE, OVERVIEW_KEYS, POWER_HOUSE_KEYS, QUICK_STEPS, TARIFF_SETTING_KEYS } from "./config.js";
 import { armRestartRefresh, awaitRestartEvidence, beginDeviceReconnect, clearRestartRefresh } from "./device-reconnect.js";
 import { buildEntityPath, isCurveMode } from "./domain-helpers.js";
 import { formatOpenQuattResumeDateTime, formatValue, getEntityValue, getNumberMeta, normalizeDateTimeValue, normalizeNumber, normalizeTimeValue, parseLooseNumber, toDateTimeInputValue } from "./entity-store.js";
-import { beginEntityWriteAction, buildBulkEntityChunks, ENTITY_REQUEST_TIMEOUT_MS, fetchBulkEntityChunk, getEntityWriteRevision, getSettingsRefreshKeys, isEntityWriteActionCurrent, isLikelyDeviceConnectionError, mergeEntityPayload, ownsBusyAction, refreshEntities, refreshIncidentMonitoringData, startEntityWriteAction, syncEntities } from "./entity-sync.js";
+import { beginEntityWriteAction, buildBulkEntityChunks, ENTITY_REQUEST_TIMEOUT_MS, fetchBulkEntityChunk, getEntityWriteRevision, getSettingsGroupHydrationKeys, getSettingsRefreshKeys, isEntityWriteActionCurrent, isLikelyDeviceConnectionError, mergeEntityPayload, ownsBusyAction, refreshEntities, refreshIncidentMonitoringData, startEntityWriteAction, syncEntities } from "./entity-sync.js";
 import {
   createIncidentActionRequestId,
   postIncidentActionRequest,
@@ -231,13 +231,14 @@ export async function commitSelect(key, option) {
   const entity = ENTITY_DEFS[key];
   const previousEntity = state.entities[key] ? { ...state.entities[key] } : null;
   const verifyControlModeOverride = key === "controlModeOverride";
+  const verifyFlowPath = key === "qFlowPath";
   const previousUnconfirmedOverride = state.unconfirmedControlModeOverride;
   const tariffSelection = isTariffSelectionField(key);
   const controlRoot = state.root?.getRootNode?.() ?? globalThis.document;
   const restoreTariffFocus = tariffSelection && controlRoot?.activeElement?.dataset?.oqField === key;
-  const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
+  const verifySelection = verifyFlowPath || key === "waterSupplySource" || key === "localWaterSupplyTempSource"
     || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode"
-    || tariffSelection;
+    || key === "heatingSourceChoice" || tariffSelection;
   const verify = verifySelection || verifyControlModeOverride;
   if (verifyControlModeOverride && state.controlModeOverrideBusy) return false;
   if (verifySelection && (state.busyAction || (state.savingFrequencyRange && /ExcludeScope$/.test(key)))) return false;
@@ -268,11 +269,11 @@ export async function commitSelect(key, option) {
         ? await fetchWithTimeout(url, { method: "POST" }, ENTITY_REQUEST_TIMEOUT_MS)
         : await fetch(url, { method: "POST" });
     } catch (error) {
-      if (!verifyControlModeOverride) throw error;
+      if (!verifyControlModeOverride && !verifyFlowPath) throw error;
       // The controller may already have queued the write. Only retry readback.
     }
     if (verify && !isCurrent()) return false;
-    if (response && !response.ok && (!verifyControlModeOverride || response.status < 500)) {
+    if (response && !response.ok && (!(verifyControlModeOverride || verifyFlowPath) || response.status < 500)) {
       if (verifyControlModeOverride) state.unconfirmedControlModeOverride = previousUnconfirmedOverride;
       throw new Error(`HTTP ${response.status}`);
     }
@@ -281,6 +282,10 @@ export async function commitSelect(key, option) {
       if (!isCurrent()) return false;
     }
     if (verifyControlModeOverride) state.unconfirmedControlModeOverride = "";
+    if (verifyFlowPath) {
+      await refreshEntities(["qFlowSource", "flowEmergencyStatus", "flowEmergencyRange"], "state");
+      if (!isCurrent()) return false;
+    }
     delete state.drafts[key];
     delete state.inputDrafts[key];
     state.controlNotice = verifyControlModeOverride
@@ -292,6 +297,7 @@ export async function commitSelect(key, option) {
           ? t("actions.autoDetect")
           : t("actions.switchStarted", { option })
       : t("actions.entityUpdated", { name: getEntityFeedbackName(key) });
+    if (verifyFlowPath) return true;
     recordEntityChange(key, previousEntity?.value ?? previousEntity?.state, option);
     if (verifyControlModeOverride) return true;
     if (key === "firmwareUpdateChannel") {
@@ -445,8 +451,10 @@ export async function commitSwitch(key, enabled) {
   const isLearningSwitch = key === "houseLearningEnabled";
   const isWeatherSwitch = key === "weatherEnabled";
   const isArchiveSwitch = key === "measurementArchiveEnabled";
-  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch || key === "phDefrostRecoveryEnabled";
-  const name = isArchiveSwitch ? t("measurementArchive.title") : isWeatherSwitch ? t("weather.enableLabel") : getEntityFeedbackName(key);
+  const isPt1000Switch = key === "pt1000IgnoreFaults";
+  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch || key === "phDefrostRecoveryEnabled" || isPt1000Switch;
+  const name = isArchiveSwitch ? t("measurementArchive.title") : isWeatherSwitch ? t("weather.enableLabel")
+    : isPt1000Switch ? t("settingsIntegrations.pt1000IgnoreFaults") : getEntityFeedbackName(key);
   if ((confirmedSwitch && state.busyAction) || (isLearningSwitch && state.houseLearningReset === "pending")) return;
   if (isLearningSwitch) {
     state.houseLearningRequestId += 1;
@@ -465,6 +473,7 @@ export async function commitSwitch(key, enabled) {
     && (!isWeatherSwitch || weatherRevision === state.weatherConfigRevision);
   state.controlNotice = "";
   state.controlError = "";
+  if (isPt1000Switch) delete state.entities[key];
   render();
 
   try {
@@ -520,6 +529,7 @@ export async function commitSwitch(key, enabled) {
     render();
   } catch (error) {
     if (confirmedSwitch && !isCurrent()) return;
+    if (isPt1000Switch) delete state.entities[key];
     state.controlError = t("actions.entityAdjustFailed", { name, error: error.message });
     render();
   } finally {
@@ -582,11 +592,11 @@ export async function commitNumber(key, value, successNotice = "") {
     succeeded = true;
     state.controlNotice = successNotice || t("actions.entityUpdated", { name: getEntityFeedbackName(key) });
     recordEntityChange(key, previousValue, normalized);
+    const tariffField = state.settingsGroup === "tariffs" && TARIFF_SETTING_KEYS.includes(key);
     await refreshEntities(
       state.appView === "settings"
-        ? getSettingsRefreshKeys()
-        : [...new Set([key, "setupComplete", "strategy", ...FLOW_SETTING_KEYS, ...LIMIT_KEYS])]
-      ,
+        ? (tariffField ? getSettingsGroupHydrationKeys("tariffs") : getSettingsRefreshKeys())
+        : [...new Set([key, "setupComplete", "strategy", ...FLOW_SETTING_KEYS, ...LIMIT_KEYS])],
       "state"
     );
   } catch (error) {
@@ -1038,7 +1048,7 @@ export async function triggerButton(action) {
     if (action === "reset") {
       state.currentStep = QUICK_STEPS[0].id;
       state.quickStartSetupDraft = "";
-      state.quickStartSetupConfirmed = false;
+      state.quickStartSetupConfirmation = "";
       state.quickStartModalMode = "wizard";
       state.quickStartModalOpen = true;
     }
@@ -1196,6 +1206,8 @@ export async function triggerNamedButton(key, options = {}) {
       "boilerPowerTestStart",
       "boilerPowerTestAbort",
       "boilerPowerTestApply",
+      "flowCalibrationStart",
+      "flowCalibrationAbort",
       "flowAutotuneStart",
       "flowAutotuneAbort",
       "flowAutotuneApply",

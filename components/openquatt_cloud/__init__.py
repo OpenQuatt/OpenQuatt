@@ -14,6 +14,7 @@ DEPENDENCIES = [
     "psram",
     "time",
     "ota",
+    "openquatt_weather",
     "openquatt_web_auth",
     "web_server",
 ]
@@ -26,6 +27,8 @@ CONF_FIRMWARE_VERSION = "firmware_version"
 CONF_HARDWARE_PROFILE = "hardware_profile"
 CONF_HISTORY = "history"
 CONF_INCIDENTS = "incidents"
+CONF_LEARNING_STATUS = "learning_status"
+CONF_LEARNING = "learning"
 
 HOSTNAME_RE = re.compile(r"^(?=.{1,64}$)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$")
 
@@ -42,6 +45,10 @@ OpenQuattCloud = ns.class_("OpenQuattCloud", cg.Component)
 StateSnapshot = ns.namespace("policy").struct("StateSnapshot")
 HistorySnapshot = ns.namespace("policy").struct("HistorySnapshot")
 IncidentList = ns.namespace("policy").struct("IncidentList")
+LearningSnapshot = ns.namespace("policy").struct("LearningSnapshot")
+HouseLearningStatus = cg.esphome_ns.namespace("openquatt_house_learning_status").class_(
+    "OpenQuattHouseLearningStatus", cg.Component
+)
 WebAuth = cg.esphome_ns.namespace("openquatt_web_auth").class_("OpenQuattWebAuth", cg.Component)
 
 CONFIG_SCHEMA = cv.All(
@@ -61,8 +68,14 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_HISTORY): cv.returning_lambda,
             # Fills the current incidents; returns false while they are unknown. Main loop, once a second.
             cv.Optional(CONF_INCIDENTS): cv.returning_lambda,
+            # The passive house learning whose status and export go to POST /api/v1/device/learning,
+            # and a lambda that fills `s` with the switch, the configured house line and the
+            # fingerprint. Main loop, at most every 5 s. Both or neither.
+            cv.Optional(CONF_LEARNING_STATUS): cv.use_id(HouseLearningStatus),
+            cv.Optional(CONF_LEARNING): cv.returning_lambda,
         }
     ).extend(cv.COMPONENT_SCHEMA),
+    cv.has_none_or_all_keys(CONF_LEARNING_STATUS, CONF_LEARNING),
     socket.consume_sockets(1, "openquatt_cloud"),
 )
 
@@ -98,3 +111,10 @@ async def to_code(config):
             config[CONF_INCIDENTS], [(IncidentList.operator("ref"), "incidents")], return_type=cg.bool_
         )
         cg.add(var.set_incidents_provider(provider))
+    if CONF_LEARNING_STATUS in config:
+        cg.add_define("USE_OPENQUATT_CLOUD_LEARNING")
+        cg.add(var.set_learning_source(await cg.get_variable(config[CONF_LEARNING_STATUS])))
+        provider = await cg.process_lambda(
+            config[CONF_LEARNING], [(LearningSnapshot.operator("ref"), "s")], return_type=cg.bool_
+        )
+        cg.add(var.set_learning_provider(provider))

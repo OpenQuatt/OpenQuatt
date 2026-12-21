@@ -67,7 +67,7 @@ test("Power House detailuitleg toont opbouw inclusief integrerende bijsturing en
     assert.match(html, /Adaptieve bijsturing/);
     assert.match(html, /Geleidelijk opwarmen/);
     assert.match(html, /Warmup-extra vermogen/);
-    assert.match(html, /2500 W/);
+    assert.match(html, /2\.500 W/);
     assert.match(html, /3086 W|3\.086 W|3085 W/); // formatted request
     assert.match(html, /375 W/); // integrator power
   } finally {

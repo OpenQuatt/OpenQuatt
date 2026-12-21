@@ -4,6 +4,7 @@ import { getInputDraftValue } from "../core/control-drafts.js";
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
 import {
+  chillSupportsStartupSound,
   getChillControllerAddress,
   getChillLinkState,
   getChillListedSlots,
@@ -15,7 +16,7 @@ import {
 } from "../features/chill-pairing.js";
 import { renderChillCommissioningRestart, renderChillCommissioningSettings } from "../features/chill-commissioning.js";
 import { t } from "../i18n/index.js";
-import { renderSettingsFieldCard, renderSettingsNumberField, renderSettingsSection, renderSettingsSwitchField } from "./controls.js";
+import { renderSettingsFieldCard, renderSettingsNumberField, renderSettingsSection, renderSettingsSelectField, renderSettingsSwitchField } from "./controls.js";
 
   function renderChillControllerLink(peerId) {
     const ip = getChillControllerAddress(peerId);
@@ -83,6 +84,9 @@ import { renderSettingsFieldCard, renderSettingsNumberField, renderSettingsSecti
       renderSettingsSwitchField(keys.heatAssist, t("settingsChill.heatAssistTitle"), t("settingsChill.heatAssistCopy")),
       renderSettingsNumberField(keys.waterMin, t("settingsChill.waterMinTitle"), t("settingsChill.waterMinCopy")),
       renderSettingsNumberField(keys.waterMax, t("settingsChill.waterMaxTitle"), t("settingsChill.waterMaxCopy")),
+      chillSupportsStartupSound(panel)
+        ? renderSettingsSelectField(keys.startupSound, t("settingsChill.startupSoundTitle"), t("settingsChill.startupSoundCopy"))
+        : "",
       needsCode
         ? renderChillTextField(keys.pairingCode, t("settingsChill.codeTitle"), t("settingsChill.codeHint"), { type: "password", maxLength: CHILL_PAIRING_CODE_MAX, placeholder: t("settingsChill.codePlaceholder") })
         : "",

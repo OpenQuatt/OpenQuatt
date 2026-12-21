@@ -11,7 +11,7 @@ let revision = 0;
 let lastFetch = -Infinity;
 
 export function shouldRefreshWeatherForecast() {
-  return !document.hidden && !state.nativeOpen && state.appView === "learning"
+  return !document.hidden && state.appView === "learning"
     && state.learningPanel === "forecast" && hasEntity("weatherLocation") && hasEntity("weatherEnabled");
 }
 

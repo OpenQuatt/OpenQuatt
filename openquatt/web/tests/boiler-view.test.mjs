@@ -17,7 +17,7 @@ const {
   getBoilerOpenThermCapability,
   getSupportedBoilerConnectionOptions,
 } = await import("../js/src/settings/boiler.js");
-const { renderSettingsOpenThermCicSection } = await import("../js/src/settings/integrations.js");
+const { renderSettingsOpenThermSection } = await import("../js/src/settings/integrations.js");
 const {
   ENTITY_DEFS,
   FAST_OVERVIEW_KEYS,
@@ -195,9 +195,9 @@ test("OpenTherm boiler model uses actual fresh boiler telemetry and actual flame
   try {
     const model = getBoilerPanelModel();
     assert.equal(model.transportText, "OpenTherm");
-    assert.equal(model.returnTempText, "31.4 °C");
-    assert.equal(model.supplyTempText, "42.8 °C");
-    assert.equal(model.pressureText, "1.6 bar");
+    assert.equal(model.returnTempText, "31,4 °C");
+    assert.equal(model.supplyTempText, "42,8 °C");
+    assert.equal(model.pressureText, "1,6 bar");
     assert.equal(model.modulationText, "37 %");
     assert.equal(model.active, true);
     assert.equal(model.flameOn, false);
@@ -206,7 +206,7 @@ test("OpenTherm boiler model uses actual fresh boiler telemetry and actual flame
 
     const html = renderBoilerPanel();
     assert.match(html, /OpenTherm/);
-    assert.match(html, /1\.6 bar/);
+    assert.match(html, /1,6 bar/);
     assert.doesNotMatch(html, /oq-boiler-card has-flame/);
   } finally {
     state.entities = previousEntities;
@@ -271,12 +271,12 @@ test("OpenTherm boiler panel distinguishes DHW from CV heat delivery", () => {
     assert.equal(model.dhwActive, true);
     assert.equal(model.flameOn, true);
     assert.equal(model.heatText, "0 W");
-    assert.equal(model.dhwTempText, "52.3 °C");
+    assert.equal(model.dhwTempText, "52,3 °C");
 
     const html = renderBoilerPanel();
     assert.match(html, /Ketel verwarmt tapwater/);
     assert.match(html, /Tapwater/);
-    assert.match(html, /52\.3 °C/);
+    assert.match(html, /52,3 °C/);
   } finally {
     state.entities = previousEntities;
     state.hpVisualMode = previousVisualMode;
@@ -337,10 +337,10 @@ test("OpenTherm boiler panel suppresses only an unavailable individual field", (
   try {
     const model = getBoilerPanelModel();
     assert.equal(model.statusCode, "idle");
-    assert.equal(model.returnTempText, "31.4 °C");
+    assert.equal(model.returnTempText, "31,4 °C");
     assert.equal(model.supplyTempText, "—");
-    assert.equal(model.pressureText, "1.6 bar");
-    assert.equal(model.targetText, "45.0 °C");
+    assert.equal(model.pressureText, "1,6 bar");
+    assert.equal(model.targetText, "45,0 °C");
     assert.equal(model.modulationText, "37 %");
   } finally {
     state.entities = previousEntities;
@@ -390,7 +390,7 @@ test("R1 diagnostics shows selection state without stale OpenTherm details", () 
   };
 
   try {
-    const html = renderSettingsOpenThermCicSection();
+    const html = renderSettingsOpenThermSection();
     assert.match(html, /OpenTherm ketel \(OTB\)/);
     assert.match(html, /Niet geselecteerd/);
     assert.doesNotMatch(html, /Waterdruk/);
@@ -401,7 +401,7 @@ test("R1 diagnostics shows selection state without stale OpenTherm details", () 
   }
 });
 
-test("integration diagnostics separates thermostat, boiler control, OTB and CiC", () => {
+test("integration diagnostics separates thermostat, boiler control and OTB", () => {
   const previousEntities = state.entities;
   state.entities = {
     otEnabled: { value: true },
@@ -417,12 +417,12 @@ test("integration diagnostics separates thermostat, boiler control, OTB and CiC"
     otbFlameOn: { value: true },
     otbChPressure: { value: 1.6, uom: "bar" },
     cicPollingEnabled: { value: true },
-    cicCompatibilityMode: { value: false },
+    cicCompatibilityMode: { value: true }, // Old firmware may still report this switch.
     cicJsonFeedOk: { value: true },
   };
 
   try {
-    const html = renderSettingsOpenThermCicSection();
+    const html = renderSettingsOpenThermSection();
     assert.match(html, /OpenTherm thermostaat \(OTT\)/);
     assert.match(html, /Statusbericht \(ID 0\) actueel/);
     assert.match(html, /Thermostaat tapwater/);
@@ -430,13 +430,10 @@ test("integration diagnostics separates thermostat, boiler control, OTB and CiC"
     assert.match(html, /Ketelregeling/);
     assert.match(html, /OpenTherm ketel \(OTB\)/);
     assert.match(html, />Geverifieerd</);
-    assert.match(html, /CiC-feed/);
     assert.match(html, /Waterdruk/);
     assert.match(html, /De aansluiting van de cv-ketel/);
     assert.match(html, /Instellingen → Installatie/);
-    assert.match(html, /CiC JSON-feed inlezen/);
-    assert.match(html, /Quatt-app via CiC/);
-    assert.match(html, /JSON-feed inlezen hoeft hiervoor niet aan/);
+    assert.doesNotMatch(html, /Quatt-app via CiC|CiC-feed|CiC JSON-feed inlezen|cicCompatibilityMode/);
     assert.doesNotMatch(html, /thermostaatbus, ketelaansturing/);
   } finally {
     state.entities = previousEntities;

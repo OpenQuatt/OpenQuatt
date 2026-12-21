@@ -177,7 +177,7 @@ class NvsPersistenceContractTest(unittest.TestCase):
         )
         current_ids = tuple(
             f"oq_water_supply_temp_calibration_{kind}_record"
-            for kind in ("pt1000", "ds18b20", "cic", "ha_input")
+            for kind in ("pt1000", "ds18b20", "ha_input")
         )
         for entity_id in legacy_ids:
             with self.subTest(entity_id=entity_id):
@@ -188,6 +188,8 @@ class NvsPersistenceContractTest(unittest.TestCase):
         for entity_id in legacy_ids:
             self.assertNotIn(entity_id, yaml)
             self.assertNotIn(f"id({entity_id})", calibration)
+        self.assertNotIn("oq_water_supply_temp_calibration_cic_record", yaml)
+        self.assertNotIn("oq_water_supply_temp_calibration_cic_record", calibration)
         for entity_id in current_ids:
             self.assertIn(entity_id, yaml)
             key = 1944399030 ^ int(hashlib.md5(entity_id.encode()).hexdigest()[:8], 16)
@@ -196,6 +198,25 @@ class NvsPersistenceContractTest(unittest.TestCase):
         self.assertNotIn("migrate_legacy_calibration", runtime)
         self.assertNotIn("oq_supply_calibration_migration", runtime)
         self.assertIn("id(water_supply_temp_calibration_offset)", calibration)
+
+    def test_source_migration_counts_old_select_entries_and_versioned_q_flow(self) -> None:
+        config = {
+            "openquatt_source_preferences": [{}, {}],
+            "select": [
+                {"id": "flow_source", "restore_value": False},
+                {"id": "oq_q_flow_source", "restore_value": False},
+                {"id": "heating_enable_source", "restore_value": False},
+                {"id": "current_select", "restore_value": True},
+                {"id": "other", "restore_value": False},
+            ],
+        }
+        entries, keys = check_nvs_budget.estimate_entity_preferences(config)
+        self.assertEqual(keys, {"selects": 4})
+        self.assertEqual(entries, {"selects": 4 * check_nvs_budget.blob_entries(4)})
+        self.assertEqual(
+            check_nvs_budget.estimate_custom_preferences(config),
+            {"Q Flow Source migration": check_nvs_budget.blob_entries(4)},
+        )
 
     def test_budget_math_and_validation_integration(self) -> None:
         self.assertEqual(check_nvs_budget.blob_entries(1), 3)

@@ -334,6 +334,11 @@ bool OpenQuattServiceStatus::serialize_snapshot_(SnapshotBufferWriter& writer) c
     return false;
   }
 
+  const auto flows = this->display_flows();
+  if (!write_number_entity(writer, &first, "hp1DisplayFlow", flows.hp1, "L/h")) return false;
+#if OQ_TOPOLOGY_DUO
+  if (!write_number_entity(writer, &first, "hp2DisplayFlow", flows.hp2, "L/h")) return false;
+#endif
   if (warmup_progress != WarmupProgressSnapshot::UNAVAILABLE &&
       (!write_number_entity(writer, &first, "warmupStatus", warmup_progress >> 24U) ||
        !write_number_entity(writer, &first, "warmupElapsed", warmup_progress & 0x00ffffffU, "s"))) {

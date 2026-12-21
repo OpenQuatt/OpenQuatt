@@ -720,8 +720,25 @@ select:
         value = 0;
       }
       // Both optionsmaps use the register value as their option index.
-      if (item->write_single_register(1999U, static_cast<uint16_t>(value)))
-        item->publish_state(static_cast<size_t>(value));
+      if (!item->write_single_register(1999U, static_cast<uint16_t>(value))) return {};
+      // Invalidate pending confirmation even if a later start reuses the same level.
+      static uint32_t write_sequence = 0;
+      const uint32_t sequence = ++write_sequence;
+      item->publish_state(static_cast<size_t>(value));
+      // One read after the first heating write bridges the 30 s R1999 polling interval.
+      if (value > 0 && id(${hp_id}_last_commanded_physical_level) == 0 &&
+          id(${hp_id}_set_working_mode).current_option() == "Heating" && !id(oq_runtime_polling_paused).state) {
+        const uint32_t sent = millis();
+        openquatt_modbus_shim::queue_modbus_read(
+            id(${hp_id}_slow), esphome::modbus::EntityType::HOLDING, 1999, 1,
+            [=](esphome::modbus::EntityType, uint16_t, const auto& data) {
+              const uint32_t now = millis();
+              if (sequence != write_sequence || id(${hp_id}_last_commanded_physical_level) != value ||
+                  now - sent > oq_boot_resume::COMMAND_FRESH_MS) return;
+              const int level = data.size() == 2 ? (data[0] << 8) | data[1] : 0;
+              id(oq_incident_manager).observe_boot_readback(${hp_index}, 1999U, level == value ? level : 0, now);
+            });
+      }
       return {};
     optionsmap:
       "0": 0
@@ -794,6 +811,7 @@ select:
 number:
   - platform: template
     id: ${hp_id}_excluded_frequency_min_hz
+    update_interval: never
     name: "${prefix}Excluded frequency minimum"
     unit_of_measurement: "Hz"
     icon: mdi:speedometer-slow
@@ -808,6 +826,7 @@ number:
 
   - platform: template
     id: ${hp_id}_excluded_frequency_max_hz
+    update_interval: never
     name: "${prefix}Excluded frequency maximum"
     unit_of_measurement: "Hz"
     icon: mdi:speedometer-slow
@@ -998,7 +1017,8 @@ sensor:
       then:
         - lambda: |-
             id(oq_incident_manager).observe_compressor_frequency(
-                ${hp_index}, x, millis());
+                ${hp_index}, x, millis(),
+                oq_boot_resume_runtime::protected_cycle(oq_sources::${hp_id}, oq_sources::monotonic_ms()));
             id(${hp_id}_odu_defrost)->observe(0, millis());
             if (oq_diagnostics::installation_monitor().observe_compressor_frequency(
                     ${hp_index}, x, millis())) {
@@ -2062,13 +2082,11 @@ interval:
             }
 
             id(${hp_id}).update();
-            // Slow control readbacks (R1999/R2006/R2010/R2015) keep their
-            // historic 30 s cadence: every third 10 s cycle polls the slow
-            // controller right after the primary, so live telemetry and the
-            // R3999 readback take priority on a slow cycle.
+            // Poll after the primary so live telemetry and R3999 retain priority.
+            // The curve measurement waits for physical R2015 readback at each step.
             const uint32_t poll_cycle = id(${hp_id}_poll_cycle);
             id(${hp_id}_poll_cycle) = poll_cycle + 1U;
-            if (poll_cycle % 3U == 0U) {
+            if (poll_cycle % 3U == 0U || oq_flow_calibration::runtime().running()) {
               id(${hp_id}_slow).update();
             }
             return;

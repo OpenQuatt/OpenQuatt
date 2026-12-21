@@ -41,7 +41,9 @@ Na een geplande herstart kan de controller de dagmeting hervatten als er een gel
 meetcheckpoint is, de meetcontext gelijk blijft en de herstart binnen vijf minuten
 valt. Als herstel wordt afgewezen, begint een nieuwe dagmeting. De lopende
 meetperiode voor opwarmen en afkoelen begint bij een herstart opnieuw. Eerder
-opgeslagen leerdata blijven beschikbaar. Zie voor de voorwaarden en
+opgeslagen leerdata blijven beschikbaar. Als de controller bij het opstarten een
+tijd meldt die vóór de opgeslagen leerdata ligt, wacht OpenQuatt met laden en
+schrijven totdat de klok die tijd bereikt. Zie voor de voorwaarden en
 bronafwijzingen het
 [meetbron- en kwaliteitscontract](../development/power-house-learning-sources.md).
 
@@ -259,10 +261,10 @@ onderbreking weer geldige metingen verzamelt, zie je hoeveel van de benodigde
 meetperiode al gemeten is. Als ontdooien die meetperiode heeft onderbroken,
 vermeldt Vooruitblik dat erbij.
 
-Tijdens ontdooien en maximaal tien minuten erna kan de vorige berekening
+Tijdens ontdooien of olie-retour en maximaal tien minuten erna kan de vorige berekening
 zichtbaar blijven onder **Laatst berekend**, zolang de doeltijden nog in de
 toekomst liggen. Zodra er weer geldige metingen zijn, kan Vooruitblik verder
-rekenen met het al beoordeelde model. Het model zelf leert weer zodra er
+rekenen met het al beoordeelde model. Na ontdooien leert het model weer zodra er
 15 minuten aaneengesloten geldige metingen zijn. Na het tweede geldige
 kwartier duurt een meetperiode weer 30 minuten.
 

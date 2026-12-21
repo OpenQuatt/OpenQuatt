@@ -1,17 +1,16 @@
-import { FAST_POLL_INTERVAL_MS, HIDDEN_POLL_INTERVAL_MS, OFFICIAL_ESPHOME_UI_URL, POLL_JITTER_MAX_MS, POLL_JITTER_MIN_MS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "./config.js";
+import { FAST_POLL_INTERVAL_MS, HIDDEN_POLL_INTERVAL_MS, POLL_JITTER_MAX_MS, POLL_JITTER_MIN_MS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "./config.js";
 import { setEntityPollingControls } from "./entity-polling-controls.js";
 import { syncDocumentTheme } from "./app-shared.js";
 import { getColorSchemeDarkMedia, getReducedMotionMedia, invalidateHouseLearningShadow, resolveOverviewTheme, state } from "./state.js";
 export { DEFAULT_TREND_WINDOW_HOURS, TREND_WINDOW_HOURS_OPTIONS, state } from "./state.js";
 import { handleChange, handleClick, handleFocusChange, handleInput, handleKeyDown, handlePointerDown, handlePointerMove, handlePointerUp, handleSettingsInteractionEnd, handleSettingsInteractionStart, handleWheel } from "./event-handlers.js";
-import { ENERGY_HISTORY_IMPORT_MODAL_TOKEN, getDefaultAppView, getUrlAppView, getUrlControlReplayCustomRange, getUrlControlReplayTab, getUrlControlReplayWindow, getUrlLearningPanel, getUrlSettingsGroup, getUrlSystemModal, SYSTEM_RECORDER_MODAL_ID, setAppView, syncUrlAppView } from "./navigation.js";
+import { ENERGY_HISTORY_IMPORT_MODAL_TOKEN, FLOW_CALIBRATION_MODAL_ID, getDefaultAppView, getUrlAppView, getUrlControlReplayCustomRange, getUrlControlReplayTab, getUrlControlReplayWindow, getUrlLearningPanel, getUrlSettingsGroup, getUrlSystemModal, SYSTEM_RECORDER_MODAL_ID, setAppView, syncUrlAppView } from "./navigation.js";
 import { primeEntities, syncEntities } from "./entity-sync.js";
 import { clearPreparedDebugRecordingCopy, refreshDebugRecordingDeviceStatus } from "../features/debug-recording.js";
 import { isFirmwareOtaQuietActive } from "./firmware-quiet.js";
 import { clearLegacyMotionVariables, syncMotionAnimations } from "./motion.js";
 import { render } from "./render-scheduler.js";
 import { patchLearningDom } from "./view-patch-controls.js";
-import { t } from "../i18n/index.js";
 
   export function setOverviewTheme(preference) {
     state.overviewThemePreference = preference === "light" || preference === "dark" ? preference : "auto";
@@ -25,14 +24,6 @@ import { t } from "../i18n/index.js";
 
   export function setInterfacePanelOpen(open) {
     state.interfacePanelOpen = open === true;
-  }
-
-  export function setStoredSurface(surface) {
-    try {
-      window.localStorage.setItem("oq-active-surface", surface === "native" ? "native" : "app");
-    } catch (_error) {
-      // Ignore storage failures in embedded browsers.
-    }
   }
 
   export function setSettingsGroup(groupId, options = {}) {
@@ -154,7 +145,7 @@ import { t } from "../i18n/index.js";
   }
 
   export function scheduleEntityPolling(delayMs = getEntityPollDelayMs()) {
-    if (state.pollTimer || state.nativeOpen || state.updateInstallBusy) {
+    if (state.pollTimer || state.updateInstallBusy) {
       return;
     }
     if (isFirmwareOtaQuietActive()) {
@@ -182,13 +173,10 @@ import { t } from "../i18n/index.js";
   setEntityPollingControls({ start: startEntityPolling, stop: stopEntityPolling });
 
   export function handleVisibilityChange() {
-    if (document.hidden && state.appView === "learning" && !state.nativeOpen && state.learningPanel !== "forecast"
+    if (document.hidden && state.appView === "learning" && state.learningPanel !== "forecast"
         && state.learningPanel !== "explanation") {
       invalidateHouseLearningShadow();
       if (!patchLearningDom()) render();
-    }
-    if (state.nativeOpen) {
-      return;
     }
     stopEntityPolling();
     startEntityPolling();
@@ -197,30 +185,7 @@ import { t } from "../i18n/index.js";
     }
   }
 
-  export function syncSurfaceRuntime(options = {}) {
-    syncNativeVisibility();
-    if (state.nativeOpen) {
-      stopEntityPolling();
-      if (!state.nativeFrontendLoaded) {
-        void ensureNativeFrontendLoaded();
-      }
-      return;
-    }
-
-    startEntityPolling();
-
-    if (options.refresh === false) {
-      return;
-    }
-    if (!hasLoadedEntities()) {
-      void primeEntities();
-      return;
-    }
-    void syncEntities({ forceFast: true });
-  }
-
   function openEnergyHistoryImportLink() {
-    state.nativeOpen = false;
     state.systemModal = "history-storage";
     state.settingsStoragePage = "energy";
     state.settingsStorageFilesOpen = true;
@@ -234,7 +199,7 @@ import { t } from "../i18n/index.js";
       ? "settings"
       : getUrlAppView() || getDefaultAppView();
     const nextSettingsGroup = nextView === "settings"
-      ? (urlSystemModal ? "system" : (getUrlSettingsGroup() || state.settingsGroup))
+      ? (urlSystemModal === FLOW_CALIBRATION_MODAL_ID ? "service" : urlSystemModal ? "system" : (getUrlSettingsGroup() || state.settingsGroup))
       : "";
     const nextSystemModal = nextHistoryImport ? "history-storage" : urlSystemModal;
     const nextControlReplayTab = nextView === "control" ? (getUrlControlReplayTab() || "status") : state.controlReplayTab;
@@ -278,7 +243,6 @@ import { t } from "../i18n/index.js";
         // Ignore storage failures in embedded browsers.
       }
     }
-    const wasNativeOpen = state.nativeOpen;
     if (state.systemModal === SYSTEM_RECORDER_MODAL_ID && nextSystemModal !== SYSTEM_RECORDER_MODAL_ID) {
       clearPreparedDebugRecordingCopy();
     }
@@ -290,30 +254,19 @@ import { t } from "../i18n/index.js";
       state.debugRecordingNotice = "";
       state.debugRecordingConfirmDisable = false;
       state.debugRecordingManageOpen = false;
+    } else if (nextSystemModal === FLOW_CALIBRATION_MODAL_ID) {
+      state.systemModal = FLOW_CALIBRATION_MODAL_ID;
     } else if (state.systemModal === SYSTEM_RECORDER_MODAL_ID ||
+               state.systemModal === FLOW_CALIBRATION_MODAL_ID ||
                (state.systemModal === "history-storage" && state.settingsStorageImportLink)) {
       state.systemModal = "";
     }
     if (!nextHistoryImport) state.settingsStorageImportLink = "";
     render();
-    if (wasNativeOpen && !state.nativeOpen) {
-      syncSurfaceRuntime();
-    } else {
-      void syncEntities({ forceFast: true });
-    }
+    void syncEntities({ forceFast: true });
     if (state.systemModal === SYSTEM_RECORDER_MODAL_ID) {
       void refreshDebugRecordingDeviceStatus();
     }
-  }
-
-  export function syncNativeVisibility() {
-    if (!state.nativeApp) {
-      return;
-    }
-
-    state.nativeApp.classList.add("oq-native-app");
-    state.nativeApp.classList.toggle("oq-native-app--collapsed", !state.nativeOpen);
-    state.nativeApp.setAttribute("aria-hidden", state.nativeOpen ? "false" : "true");
   }
 
   export function boot() {
@@ -350,26 +303,19 @@ import { t } from "../i18n/index.js";
 
   export function mountWhenReady() {
     ensureViewportMeta();
-    let app = document.querySelector("esp-app");
-    if (!app) {
-      app = document.createElement("esp-app");
-      document.body.appendChild(app);
-    }
-
-    state.nativeApp = app;
-    state.nativeFrontendLoaded = Array.from(document.scripts).some((script) => script.src === OFFICIAL_ESPHOME_UI_URL);
-
     if (!state.mounted) {
-      mountPanel(app);
+      // The ESPHome server still emits an empty placeholder; use it only as a mount anchor.
+      const anchor = document.querySelector("esp-app");
+      if (anchor) anchor.hidden = true;
+      mountPanel(anchor);
       state.mounted = true;
-      syncSurfaceRuntime();
+      startEntityPolling();
+      if (!hasLoadedEntities()) void primeEntities();
+      else void syncEntities({ forceFast: true });
     }
 
-    syncNativeVisibility();
-    if (!state.nativeOpen) {
-      void syncEntities();
-      void refreshDebugRecordingDeviceStatus({ silent: true });
-    }
+    void syncEntities();
+    void refreshDebugRecordingDeviceStatus({ silent: true });
   }
 
   export function ensureViewportMeta() {
@@ -386,14 +332,15 @@ import { t } from "../i18n/index.js";
     viewport.setAttribute("content", "width=device-width, initial-scale=1");
   }
 
-  export function mountPanel(app) {
+  export function mountPanel(anchor) {
     const root = document.createElement("section");
     root.id = "oq-helper-root";
     root.lang = "nl-NL";
     if (document.documentElement && !document.documentElement.lang) {
       document.documentElement.lang = "nl-NL";
     }
-    app.parentNode.insertBefore(root, app);
+    if (anchor) anchor.parentNode.insertBefore(root, anchor);
+    else document.body.appendChild(root);
     root.addEventListener("click", handleClick);
     root.addEventListener("change", handleChange);
     root.addEventListener("input", handleInput);
@@ -411,8 +358,9 @@ import { t } from "../i18n/index.js";
     const initialUrlView = initialUrlSystemModal
       ? "settings"
       : getUrlAppView() || getDefaultAppView();
-    const initialUrlSettingsGroup = initialUrlSystemModal
-      ? "system"
+    const initialUrlSettingsGroup = initialUrlSystemModal === FLOW_CALIBRATION_MODAL_ID
+      ? "service"
+      : initialUrlSystemModal ? "system"
       : initialUrlView === "settings" ? getUrlSettingsGroup() : "";
     const initialUrlControlReplayTab = initialUrlView === "control" ? getUrlControlReplayTab() : "";
     const initialUrlControlReplayWindow = initialUrlView === "control" ? getUrlControlReplayWindow() : "";
@@ -430,6 +378,7 @@ import { t } from "../i18n/index.js";
     }
     if (initialUrlView === "learning") state.learningPanel = getUrlLearningPanel();
     if (initialUrlSystemModal === ENERGY_HISTORY_IMPORT_MODAL_TOKEN) openEnergyHistoryImportLink();
+    if (initialUrlSystemModal === FLOW_CALIBRATION_MODAL_ID) state.systemModal = FLOW_CALIBRATION_MODAL_ID;
     setAppView(initialUrlView, { syncMode: "replace", forceSync: true });
     if (initialUrlSystemModal === SYSTEM_RECORDER_MODAL_ID) {
       setSettingsGroup("system", { syncUrl: false });
@@ -442,63 +391,6 @@ import { t } from "../i18n/index.js";
     }
     clearLegacyMotionVariables();
     render();
-  }
-
-  export function loadScriptOnce(src) {
-    return new Promise((resolve, reject) => {
-      if (!src) {
-        resolve();
-        return;
-      }
-
-      const existing = Array.from(document.scripts).find((script) => script.src === src);
-      if (existing) {
-        if (existing.dataset.loaded === "true") {
-          resolve();
-          return;
-        }
-
-        existing.addEventListener("load", () => resolve(), { once: true });
-        existing.addEventListener("error", (event) => reject(event), { once: true });
-        return;
-      }
-
-      const script = document.createElement("script");
-      script.src = src;
-      script.async = false;
-      script.addEventListener("load", () => {
-        script.dataset.loaded = "true";
-        resolve();
-      }, { once: true });
-      script.addEventListener("error", (event) => reject(event), { once: true });
-      document.head.appendChild(script);
-    });
-  }
-
-  export async function ensureNativeFrontendLoaded() {
-    if (state.nativeFrontendLoaded || state.nativeFrontendLoading) {
-      return;
-    }
-
-    state.nativeFrontendLoading = true;
-    if (state.nativeOpen) {
-      render();
-    }
-    try {
-      await loadScriptOnce(OFFICIAL_ESPHOME_UI_URL);
-      state.nativeFrontendLoaded = true;
-    } catch (error) {
-      state.controlError = t("errors.firmwareFallbackFailed", { message: error.message || error });
-      state.nativeOpen = false;
-      setStoredSurface("app");
-      render();
-      syncSurfaceRuntime();
-    } finally {
-      state.nativeFrontendLoading = false;
-      if (state.nativeOpen) {
-        render();
-      }
-    }
   }
 
   export function bindHeaderDevControls() {

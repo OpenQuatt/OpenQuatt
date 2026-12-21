@@ -3,8 +3,8 @@ import { syncPerformanceTelemetryPrompt } from "../features/performance-telemetr
 import { AUTOMATIC_FREQUENCY_TABLE_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
 import { t } from "../i18n/index.js";
-import { getSetupCompleteState, isChillConfigured, isChillViewAllowed, isEntityActive, isTrendHistoryEnabled, renderAppSummary } from "./app-shared.js";
-import { AUX_RELAY_SETTING_KEYS, AUX_RELAY_STATE_KEYS, BOILER_DIAGNOSTIC_KEYS, BOILER_SETTING_KEYS, BOILER_SUPPORT_SWITCHING_KEYS, BULK_POLL_INTERVAL_MS, CHILL_MASTER_KEY, CHILL_PRIME_KEYS, CHILL_SETTINGS_KEYS, CHILL_SLOT_CONFIGS, CHILL_VIEW_KEYS, CIC_COMPATIBILITY_KEYS, CIC_POLLING_DIAGNOSTIC_KEYS, CIC_POLLING_SETTING_KEYS, COMMISSIONING_STATE_KEYS, COMPRESSOR_SETTING_KEYS, CONNECTIVITY_PROBE_SUCCESS_TTL_MS, CONNECTIVITY_PROBE_TIMEOUT_MS, CONTROL_REPLAY_STATE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, COOLING_SCHEDULE_VALID_KEY, COOLING_SETTING_KEYS, CURVE_POINTS, CURVE_SETTING_KEYS, DIAGNOSIS_VIEW_KEYS, ENTITY_DEFS, ENTITY_REFRESH_CONCURRENCY, FAST_OVERVIEW_KEYS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, FIRMWARE_ENTITY_KEYS, FIRMWARE_MODAL_KEYS, FLOW_SETTING_KEYS, FLOW_TUNING_KEYS, FREQUENCY_CAP_KEYS, FREQUENCY_EXCLUSION_STATE_KEYS, HEADER_ENTITY_KEYS, HIDDEN_POLL_INTERVAL_MS, INSTALLATION_MONITORING_STATE_KEYS, LIMIT_KEYS, OPENTHERM_DIAGNOSTIC_KEYS, OPENTHERM_SETTING_KEYS, OTB_DIAGNOSTIC_KEYS, OVERVIEW_ENERGY_COLUMN_CONFIGS, OVERVIEW_KEYS, OVERVIEW_METADATA_KEYS, POWER_HOUSE_KEYS, QUICK_START_FLOW_SOURCE_KEYS, QUICK_START_THERMOSTAT_SOURCE_KEYS, SENSOR_CALIBRATION_KEYS, SENSOR_CALIBRATION_STATE_KEYS, SENSOR_SELECTION_KEYS, SENSOR_SELECTION_STATE_KEYS, SERVICE_CONTROL_KEYS, SERVICE_STATUS_ENTITY_KEYS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS, SETTINGS_KEYS, TARIFF_SETTING_KEYS, SILENT_SETTING_KEYS, STATIC_POLL_INTERVAL_MS, WARMUP_SETTING_KEYS, WARMUP_STATE_KEYS } from "./config.js";
+import { getSetupCompleteState, isChillConfigured, isChillViewAllowed, isEntityActive, isTrendHistoryEnabled, parseBinaryEntityState, renderAppSummary } from "./app-shared.js";
+import { AUX_RELAY_SETTING_KEYS, AUX_RELAY_STATE_KEYS, BOILER_DIAGNOSTIC_KEYS, BOILER_SETTING_KEYS, BOILER_SUPPORT_SWITCHING_KEYS, BULK_POLL_INTERVAL_MS, CHILL_MASTER_KEY, CHILL_PRIME_KEYS, CHILL_SETTINGS_KEYS, CHILL_SLOT_CONFIGS, CHILL_VIEW_KEYS, COMMISSIONING_STATE_KEYS, COMPRESSOR_SETTING_KEYS, CONNECTIVITY_PROBE_SUCCESS_TTL_MS, CONNECTIVITY_PROBE_TIMEOUT_MS, CONTROL_REPLAY_STATE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, COOLING_SCHEDULE_VALID_KEY, COOLING_SETTING_KEYS, CURVE_POINTS, CURVE_SETTING_KEYS, DIAGNOSIS_VIEW_KEYS, ENTITY_DEFS, ENTITY_REFRESH_CONCURRENCY, FAST_OVERVIEW_KEYS, FAST_VIEW_ENTITY_REFRESH_CONCURRENCY, FIRMWARE_ENTITY_KEYS, FIRMWARE_MODAL_KEYS, FLOW_SETTING_KEYS, FLOW_TUNING_KEYS, FREQUENCY_CAP_KEYS, FREQUENCY_EXCLUSION_STATE_KEYS, HEADER_ENTITY_KEYS, HIDDEN_POLL_INTERVAL_MS, INSTALLATION_MONITORING_STATE_KEYS, LIMIT_KEYS, OPENTHERM_DIAGNOSTIC_KEYS, OPENTHERM_SETTING_KEYS, OTB_DIAGNOSTIC_KEYS, OVERVIEW_ENERGY_COLUMN_CONFIGS, OVERVIEW_KEYS, OVERVIEW_METADATA_KEYS, POWER_HOUSE_KEYS, QUICK_START_FLOW_SOURCE_KEYS, QUICK_START_THERMOSTAT_SOURCE_KEYS, SENSOR_CALIBRATION_KEYS, SENSOR_CALIBRATION_STATE_KEYS, SENSOR_SELECTION_KEYS, SENSOR_SELECTION_STATE_KEYS, SERVICE_CONTROL_KEYS, SERVICE_STATUS_ENTITY_KEYS, SETTINGS_GROUP_IDS, SETTINGS_GROUPS, SETTINGS_KEYS, TARIFF_SETTING_KEYS, SILENT_SETTING_KEYS, STATIC_POLL_INTERVAL_MS, WARMUP_SETTING_KEYS, WARMUP_STATE_KEYS } from "./config.js";
 import { buildEntityPath, isCurveMode } from "./domain-helpers.js";
 import { getEntityValue, hasEntity, parseLooseNumber } from "./entity-store.js";
 import { invalidateHouseLearningShadow, state } from "./state.js";
@@ -44,12 +44,12 @@ import { downloadDecisionLog } from "./decision-log-download.js";
   const ODU_GENERATION_STATUS_KEYS = [...ODU_GENERATION_KEYS, ...ODU_FIRMWARE_KEYS];
 
   export function scheduleOverviewPrefetch() {
-    if (state.nativeOpen || state.appView !== "settings") {
+    if (state.appView !== "settings") {
       return;
     }
 
     const run = () => {
-      if (state.nativeOpen || state.appView !== "settings") {
+      if (state.appView !== "settings") {
         return;
       }
       if (state.loadingEntities || state.focusedField || state.draggingCurveKey || state.busyAction || state.settingsInteractionLock) {
@@ -68,7 +68,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
   }
 
   export async function hydrateOverviewMetadata() {
-    if (state.nativeOpen || !isInitialOverviewView() || state.overviewMetadataHydrated || state.overviewMetadataHydrating) {
+    if (!isInitialOverviewView() || state.overviewMetadataHydrated || state.overviewMetadataHydrating) {
       return false;
     }
 
@@ -87,14 +87,14 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       return false;
     } finally {
       state.overviewMetadataHydrating = false;
-      if (state.mounted && !state.nativeOpen) {
+      if (state.mounted) {
         render();
       }
     }
   }
 
   export async function primeDeferredEntities(keys, detail = "state") {
-    if (!keys.length || state.nativeOpen) {
+    if (!keys.length) {
       return;
     }
 
@@ -107,23 +107,19 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       state.entitySyncInFlight = false;
       const pendingOptions = state.pendingEntitySyncOptions;
       state.pendingEntitySyncOptions = null;
-      if (pendingOptions && !state.nativeOpen) {
+      if (pendingOptions) {
         window.setTimeout(() => {
           void syncEntities(pendingOptions);
         }, 0);
       }
     }
 
-    if (state.mounted && !state.nativeOpen) {
+    if (state.mounted) {
       render();
     }
   }
 
   export async function primeSupplementaryData() {
-    if (state.nativeOpen) {
-      return;
-    }
-
     try {
       if (isInitialOverviewView()) {
         await hydrateOverviewMetadata();
@@ -142,7 +138,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
         await refreshSettingsStorageState({ forceTrendHistory: true, forceEnergyHistory: true });
       }
     } finally {
-      if (state.mounted && !state.nativeOpen) {
+      if (state.mounted) {
         render();
       }
       scheduleOverviewPrefetch();
@@ -150,9 +146,6 @@ import { downloadDecisionLog } from "./decision-log-download.js";
   }
 
   export async function primeEntities() {
-    if (state.nativeOpen) {
-      return;
-    }
     state.loadingEntities = true;
     render();
     const loadDelayMs = getDevInitialLoadDelayMs();
@@ -231,7 +224,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       COOLING_SCHEDULE_VALID_KEY,
       COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY,
     ],
-    integrations: ["otEnabled", "cicPollingEnabled", "flowSource", "boilerConnection", "boilerCommandValid", "otbLinkAvailable", "otbConnectionState"],
+    integrations: ["otEnabled", "flowSource", "boilerConnection", "boilerCommandValid", "otbLinkAvailable", "otbConnectionState"],
     system: ["setupComplete", "projectVersionText", "releaseChannelText", "firmwareUpdateChannel", "statusLedsEnabled", "usageTelemetryEnabled", "usageTelemetryChoiceConfigured", "usageTelemetryInstallationId", "performanceTelemetryEnabled"],
     backup: [],
     changes: [],
@@ -248,6 +241,8 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       "hpGeneration",
       "hpOperationMode",
       "hpOperationStopStatus",
+      "heatingSourceChoice",
+      "controlModeLabel",
       "electricalCurrentLimit",
       ...ODU_GENERATION_KEYS,
       ...ODU_FIRMWARE_KEYS,
@@ -330,14 +325,12 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       ...BOILER_SETTING_KEYS,
       ...BOILER_DIAGNOSTIC_KEYS,
       ...OTB_DIAGNOSTIC_KEYS,
-      ...CIC_POLLING_SETTING_KEYS,
-      ...CIC_POLLING_DIAGNOSTIC_KEYS,
       ...SENSOR_SELECTION_KEYS,
       ...SENSOR_SELECTION_STATE_KEYS,
+      "pt1000IgnoreFaults",
       "waterSupplyCalibrationOffset",
       "waterSupplyCalibrationRequired",
       "waterSupplyCalibrationStatus",
-      ...CIC_COMPATIBILITY_KEYS,
     ],
     system: [
       "setupComplete",
@@ -494,9 +487,6 @@ import { downloadDecisionLog } from "./decision-log-download.js";
   }
 
   export function schedulePrimeSupplementaryData(delayMs = getSupplementaryPrimeDelayMs()) {
-    if (state.nativeOpen) {
-      return;
-    }
     if (state.supplementaryPrimeTimer) {
       window.clearTimeout(state.supplementaryPrimeTimer);
     }
@@ -578,7 +568,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     }
 
     const deadline = Date.now() + INITIAL_OVERVIEW_READY_TIMEOUT_MS;
-    while (!state.nativeOpen && !isInitialOverviewReady() && Date.now() < deadline) {
+    while (!isInitialOverviewReady() && Date.now() < deadline) {
       await new Promise((resolve) => window.setTimeout(resolve, INITIAL_OVERVIEW_READY_POLL_MS));
       try {
         await refreshEntities(INITIAL_OVERVIEW_READY_KEYS, "state");
@@ -594,7 +584,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     }
 
     const deadline = Date.now() + INITIAL_SETTINGS_READY_TIMEOUT_MS;
-    while (!state.nativeOpen && !isInitialSettingsReady() && Date.now() < deadline) {
+    while (!isInitialSettingsReady() && Date.now() < deadline) {
       await new Promise((resolve) => window.setTimeout(resolve, INITIAL_SETTINGS_READY_POLL_MS));
       try {
         await refreshEntities(getInitialSettingsReadyKeys(), "all");
@@ -1019,11 +1009,17 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     }
   }
 
-  export function mergeServiceStatusPayload(payload = {}) {
-    const entities = payload?.entities && typeof payload.entities === "object" ? payload.entities : {};
-    // Old firmware and failed requests must not leave a stale session timer.
+  function clearSnapshotReadings() {
+    // Never combine a new service snapshot with old flow or timer values.
+    delete state.entities.hp1DisplayFlow;
+    delete state.entities.hp2DisplayFlow;
     delete state.entities.warmupStatus;
     delete state.entities.warmupElapsed;
+  }
+
+  export function mergeServiceStatusPayload(payload = {}) {
+    const entities = payload?.entities && typeof payload.entities === "object" ? payload.entities : {};
+    clearSnapshotReadings();
     Object.entries(entities).forEach(([key, entity]) => {
       if (!SERVICE_STATUS_ENTITY_KEYS.has(key)) {
         return;
@@ -1035,18 +1031,25 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     });
   }
 
+  let serviceReadSequence = 0;
+  let appliedServiceRead = 0;
+
   export async function refreshServiceStatusEntities(keys) {
     if (!keys.length) {
       return { ok: true, message: "" };
     }
+    const read = ++serviceReadSequence;
     try {
       const payload = await fetchServiceStatusPayload();
+      if (read < appliedServiceRead) return { ok: true, message: "" };
+      appliedServiceRead = read;
       mergeServiceStatusPayload(payload);
       state.lastEntityResponseAt = Date.now();
       return { ok: true, message: "" };
     } catch (error) {
-      delete state.entities.warmupStatus;
-      delete state.entities.warmupElapsed;
+      if (read < appliedServiceRead) return { ok: true, message: "" };
+      appliedServiceRead = read;
+      clearSnapshotReadings();
       return { ok: false, message: error.message || String(error) };
     }
   }
@@ -1101,6 +1104,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     const canUpdateControlError = controlErrorGuard();
     const writeRevision = entityWriteRevision;
     const defrostRecoverySwitchBusy = state.busyAction === "switch-phDefrostRecoveryEnabled";
+    const pt1000SwitchBusy = state.busyAction === "switch-pt1000IgnoreFaults";
     const overrideWriteBusy = state.controlModeOverrideBusy;
     const overrideWriteRevision = state.controlModeOverrideRevision;
     const overrideRead = keys.includes("controlModeOverride") ? ++overrideReadSequence : 0;
@@ -1124,7 +1128,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     const serviceStatusResult = await refreshServiceStatusEntities(serviceStatusKeys);
     const entityRefreshKeys = serviceStatusResult.ok
       ? regularKeys
-      : [...regularKeys, ...serviceStatusKeys];
+      : [...regularKeys, ...serviceStatusKeys.filter(key => key !== "hp1DisplayFlow" && key !== "hp2DisplayFlow")];
     if (!entityRefreshKeys.length) {
       applyDerivedState();
       syncInstallationMonitoringDetailsState(getInstallationMonitoringModel());
@@ -1155,8 +1159,12 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     }
 
     let firstError = "";
-    results.forEach((result) => {
+    results.forEach((result, index) => {
       if (result.status !== "fulfilled") {
+        if (chunks[index].keys.includes("pt1000IgnoreFaults") && !pt1000SwitchBusy
+            && state.busyAction !== "switch-pt1000IgnoreFaults" && writeRevision === entityWriteRevision) {
+          delete state.entities.pt1000IgnoreFaults;
+        }
         const message = result.reason.message || String(result.reason);
         if (!firstError) {
           firstError = message;
@@ -1181,6 +1189,9 @@ import { downloadDecisionLog } from "./decision-log-download.js";
         if (key === "phDefrostRecoveryEnabled"
             && (defrostRecoverySwitchBusy || state.busyAction === "switch-phDefrostRecoveryEnabled"
               || writeRevision !== entityWriteRevision)) return;
+        if (key === "pt1000IgnoreFaults"
+            && (pt1000SwitchBusy || state.busyAction === "switch-pt1000IgnoreFaults"
+              || writeRevision !== entityWriteRevision)) return;
         if (key === "controlModeOverride"
             && (overrideWriteBusy || state.controlModeOverrideBusy
               || overrideWriteRevision !== state.controlModeOverrideRevision || overrideRead < appliedOverrideRead)) return;
@@ -1194,6 +1205,17 @@ import { downloadDecisionLog } from "./decision-log-download.js";
             delete state.optionalMissingEntities[key];
           }
           let incoming = entities[key];
+          if (options.readback) options.readback[key] = incoming?.value ?? incoming?.state;
+          if (key === "pt1000IgnoreFaults") {
+            const value = parseBinaryEntityState(incoming);
+            const stateValue = incoming?.state == null ? value : parseBinaryEntityState({ state: incoming.state });
+            if (value === null || stateValue !== value || missing.has(key)) {
+              delete state.entities[key];
+              if (!firstError) firstError = t("entitySync.missingBulkField", { name: ENTITY_DEFS[key].name });
+              return;
+            }
+            incoming = { ...incoming, value, state: value ? "ON" : "OFF" };
+          }
           if (key === "controlModeOverride") {
             const value = incoming?.value ?? incoming?.state;
             if (typeof value !== "string" || !value) return;
@@ -1206,6 +1228,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
         }
 
         const entity = ENTITY_DEFS[key];
+        if (key === "pt1000IgnoreFaults") delete state.entities[key];
         if (entity?.optional) {
           if (missing.has(key)) {
             if (key === "phDefrostRecoveryEnabled") delete state.entities[key];
@@ -1334,7 +1357,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
   }
 
   export async function syncEntities(options = {}) {
-    if (state.nativeOpen || state.loadingEntities || state.draggingCurveKey || state.busyAction || state.settingsInteractionLock) {
+    if (state.loadingEntities || state.draggingCurveKey || state.busyAction || state.settingsInteractionLock) {
       return;
     }
     if (state.updateInstallBusy || isFirmwareOtaQuietActive()) {
@@ -1544,7 +1567,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
         return;
       }
       const nextHeaderSignature = getHeaderRenderSignature();
-      if (shouldDeferSupplementary && !state.nativeOpen) {
+      if (shouldDeferSupplementary) {
         schedulePrimeSupplementaryData(getSupplementaryPrimeDelayMs(syncView));
       }
       if (generationBefore !== ODU_GENERATION_STATUS_KEYS.map(getEntityValue).join()) {
@@ -1694,12 +1717,12 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       state.entitySyncInFlight = false;
       const pendingOptions = state.pendingEntitySyncOptions;
       state.pendingEntitySyncOptions = null;
-      if (pendingOptions && !state.nativeOpen) {
+      if (pendingOptions) {
         window.setTimeout(() => {
           void syncEntities(pendingOptions);
         }, 0);
       }
-      if (forceFast && usesOverviewBulkSync && !isPrefetchOverview && !state.nativeOpen && !pendingOptions && isBulkEntitySyncDue(Date.now())) {
+      if (forceFast && usesOverviewBulkSync && !isPrefetchOverview && !pendingOptions && isBulkEntitySyncDue(Date.now())) {
         window.setTimeout(() => {
           void syncEntities({ forceBulk: true });
         }, OVERVIEW_BULK_FOLLOWUP_DELAY_MS);

@@ -22,6 +22,10 @@ int main() {
   tzset();
   constexpr int32_t normal = 300000, off_peak = 200000;
   FixedElectricityRates rates{normal, off_peak, FixedElectricityPlan::DUAL_DAILY, 23, 7};
+  assert(rates.day_average(local(2026, 3, 29, 0), local(2026, 3, 30, 0)) == 269565);
+  assert(rates.day_average(local(2026, 10, 25, 0), local(2026, 10, 26, 0)) == 264000);
+  assert(rates.day_average(local(2026, 10, 26, 0), local(2026, 10, 27, 0)) == 266667);
+  assert(rates.day_average(0, 0) == NO_PRICE);
   const auto morning = local(2026, 12, 8, 7), evening = local(2026, 12, 8, 23);
   assert(rates.at(morning - 1) == off_peak && rates.at(morning) == normal);
   assert(rates.at(evening - 1) == normal && rates.at(evening) == off_peak);

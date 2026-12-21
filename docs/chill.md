@@ -108,7 +108,13 @@ Je kunt maximaal **twee** Chills koppelen. Per gekoppelde Chill stel je in:
 
 - **Naam**, **Ingeschakeld** en **Verwarmen-assist** (laat een omkeerbare Chill bij verwarmen
   bijspringen);
-- **Water-minimum** en **Water-maximum**: de grenzen waarbinnen de Chill mag werken.
+- **Water-minimum** en **Water-maximum**: de grenzen waarbinnen de Chill mag werken;
+- **Opstartgeluid**: het melodietje dat de Chill speelt als hij stroom krijgt, of geen geluid.
+  Standaard geldt wat op de controller is ingesteld. Je kiest uit de eigen melodieën van OpenChill,
+  een paar rechtenvrije klassiekers, of de eigen melodie die je op de webpagina van de controller
+  invult. Een nieuwe keuze speelt de Chill meteen een keer af. De controller bewaart de keuze, want bij het aanzetten is OpenQuatt nog niet
+  verbonden. Deze instelling verschijnt alleen bij een controller met een buzzer, zoals de
+  OpenChill-printplaat.
 
 De **doeltemperatuur** (16–31 °C) stel je in op de kaart van de Chill in de Chill-tab: één temperatuur
 voor koelen én verwarmen, net als in de Quatt-app; de modus bepaalt wat de Chill ermee doet.
@@ -228,6 +234,15 @@ inlaat de retour in plaats van de aanvoer, en blijft dat zo, dan verschijnt de m
 Na het omwisselen verdwijnt ze na 10 minuten met water dat de aanvoer volgt. Het is alleen een melding:
 de regeling gebruikt hem niet. De tab verdwijnt vanzelf
 weer wanneer er geen Chill meer is ingeschakeld.
+
+Staat de [OpenQuatt Cloud](cloud.md) aan, dan komen deze problemen ook als melding in de app en op het
+webpaneel, net als een volle of ontbrekende waterbak en een omgedraaide aansluiting. De meeste geven een
+pushmelding. Alleen een korte vorstbeveiliging, een lange wachttijd op een beveiliging en een omgedraaide
+aansluiting staan er zonder pushmelding. Een probleem gaat mee als het aanhoudt: na 5 minuten zonder
+contact, met een koppeling die niet klopt of zonder waterbak, en anders na 30 seconden. De waterbak even
+legen geeft dus geen melding; vergeet je hem terug te zetten, dan krijg je een waarschuwing. Geeft een oudere controller geen reden door, dan
+gaat een storing pas na 5 minuten mee. Een Chill die uit staat of nog niet in bedrijf is gesteld, geeft
+geen meldingen.
 
 ### Op het Overzicht
 

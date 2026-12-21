@@ -7,14 +7,24 @@ export const TREND_WINDOW_HOURS_OPTIONS = [3, 12, 24, 72, 168, 336, 720];
 const QUICK_START_SETUP_INSTALL_STORAGE_KEY = "oq-quickstart-setup-install";
 const QUICK_START_SETUP_INSTALL_STATUSES = new Set(["pending", "successful-phase", "complete", "skipped"]);
 
+// Keep the last snapshot for this page if storage is blocked. A failed write
+// must also take precedence over a readable but older session record.
+let installSnapshot = null;
+let installLocalOnly = false;
+
 export function getStoredQuickStartSetupInstall() {
+  if (!installLocalOnly) {
+    try {
+      installSnapshot = window.sessionStorage.getItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY);
+    } catch (_error) {
+      // Retain the snapshot until storage becomes readable again.
+    }
+  }
   try {
-    const value = JSON.parse(window.sessionStorage.getItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY) || "null");
+    const value = JSON.parse(installSnapshot || "null");
     const targetTopology = String(value?.targetTopology || "");
-    const targetConnection = String(value?.targetConnection || "");
     const targetChannel = String(value?.targetChannel || "");
     const sourceTopology = String(value?.sourceTopology || "");
-    const sourceConnection = String(value?.sourceConnection || "");
     const sourceChannel = String(value?.sourceChannel || "");
     const sourceVersion = String(value?.sourceVersion || "");
     const status = String(value?.status || "");
@@ -23,51 +33,46 @@ export function getStoredQuickStartSetupInstall() {
       : targetChannel === "main";
     if (!QUICK_START_SETUP_INSTALL_STATUSES.has(status)
       || !["single", "duo"].includes(targetTopology)
-      || !["wifi", "eth"].includes(targetConnection)
       || !targetChannelValid) {
       return null;
     }
     const sourceValid = ["single", "duo"].includes(sourceTopology)
-      && ["wifi", "eth"].includes(sourceConnection)
       && ["main", "dev"].includes(sourceChannel)
       && Boolean(sourceVersion);
     return {
       status,
       targetTopology,
-      targetConnection,
       targetChannel,
       targetVersion: String(value?.targetVersion || ""),
       startedAt: Number.isFinite(Number(value?.startedAt)) ? Number(value.startedAt) : 0,
-      ...(sourceValid ? { sourceTopology, sourceConnection, sourceChannel, sourceVersion } : {}),
+      ...(sourceValid ? { sourceTopology, sourceChannel, sourceVersion } : {}),
     };
   } catch (_error) {
     return null;
   }
 }
 
-export function hasCompletedQuickStartSetupInstallFor(targetTopology, targetConnection) {
+export function hasCompletedQuickStartSetupInstallFor(targetTopology) {
   const record = getStoredQuickStartSetupInstall();
   return Boolean(record)
     && (record.status === "complete" || record.status === "skipped")
     && (record.status === "skipped" || record.targetChannel === "main")
-    && record.targetTopology === String(targetTopology || "")
-    && record.targetConnection === String(targetConnection || "");
+    && record.targetTopology === targetTopology;
 }
 
 export function storeQuickStartSetupInstall(record) {
+  installSnapshot = record ? JSON.stringify(record) : null;
   try {
-    window.sessionStorage.setItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY, JSON.stringify(record));
+    if (record) window.sessionStorage.setItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY, installSnapshot);
+    else window.sessionStorage.removeItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY);
+    installLocalOnly = false;
   } catch (_error) {
-    // Keep the in-memory install state when storage is unavailable.
+    installLocalOnly = true;
   }
 }
 
 export function clearQuickStartSetupInstall() {
-  try {
-    window.sessionStorage.removeItem(QUICK_START_SETUP_INSTALL_STORAGE_KEY);
-  } catch (_error) {
-    // Keep cleanup best-effort in embedded browsers.
-  }
+  storeQuickStartSetupInstall(null);
 }
 
 const initialQuickStartSetupInstall = getStoredQuickStartSetupInstall();
@@ -77,9 +82,6 @@ const initialOverviewThemePreference = getStoredOverviewThemePreference();
 export const state = {
   mounted: false,
   root: null,
-  nativeApp: null,
-  nativeFrontendLoaded: false,
-  nativeFrontendLoading: false,
   pollTimer: null,
   supplementaryPrimeTimer: null,
   entitySyncInFlight: false,
@@ -97,7 +99,6 @@ export const state = {
   stage: "",
   interfacePanelOpen: getStoredInterfacePanelOpen(),
   devPanelOpen: __OQ_PREVIEW__ && getStoredDevPanelOpen(),
-  nativeOpen: getStoredSurface() === "native",
   currentStep: initialQuickStartSetupComplete ? "generation" : "setup",
   quickStartModalMode: "wizard",
   settingsGroup: getStoredSettingsGroup(),
@@ -167,14 +168,13 @@ export function restoreStoredQuickStartSetupInstall() {
     return record;
   }
   state.updateInstallMode = "quickstart-setup";
-  state.updateInstallTargetConnection = record.targetConnection;
   state.updateInstallTargetTopology = record.targetTopology;
   state.updateInstallTargetVersion = record.targetVersion;
   state.updateInstallSuccessfulPhaseObserved = record.status === "successful-phase";
   state.updateInstallResumedAfterReload = true;
   state.updateInstallPhaseHint = record.status === "successful-phase" ? "rebooting" : "starting";
   state.updateInstallProgressHint = record.status === "successful-phase" ? 100 : 0;
-  state.quickStartSetupDraft = `${record.targetTopology}:${record.targetConnection}`;
+  state.quickStartSetupDraft = record.targetTopology;
   return record;
 }
 
@@ -209,15 +209,6 @@ export function resolveOverviewTheme(preference) {
 
 export function getStoredInterfacePanelOpen() {
   return false;
-}
-
-
-export function getStoredSurface() {
-  try {
-    return window.localStorage.getItem("oq-active-surface") === "native" ? "native" : "app";
-  } catch (_error) {
-    return "app";
-  }
 }
 
 

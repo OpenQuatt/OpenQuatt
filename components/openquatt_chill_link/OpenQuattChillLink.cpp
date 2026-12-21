@@ -83,6 +83,10 @@ void OpenQuattChillLink::set_slot_fan_mode(uint8_t slot, select::Select* fan_mod
   if (slot < cl::kMaxSlots) this->slots_[slot].fan_mode = fan_mode;
 }
 
+void OpenQuattChillLink::set_slot_startup_sound(uint8_t slot, select::Select* startup_sound) {
+  if (slot < cl::kMaxSlots) this->slots_[slot].startup_sound = startup_sound;
+}
+
 void OpenQuattChillLink::set_slot_telemetry(uint8_t slot, text_sensor::TextSensor* telemetry) {
   if (slot < cl::kMaxSlots) this->slots_[slot].telemetry = telemetry;
 }
@@ -245,11 +249,11 @@ void OpenQuattChillLink::receive_(uint32_t now) {
 }
 
 bool OpenQuattChillLink::send_slot_command_(uint8_t slot, cl::Mode mode, float setpoint, cl::FanMode fan,
-                                            bool flow_test, cl::Purge purge) {
+                                            bool flow_test, cl::Purge purge, uint8_t startup_sound) {
   if (this->socket_ == nullptr || !network::is_connected()) return false;
   uint8_t frame[cl::kMaxFrameLen];
-  const size_t len =
-      cl::master_build_command(this->master_(), slot, mode, setpoint, frame, sizeof(frame), fan, flow_test, purge);
+  const size_t len = cl::master_build_command(this->master_(), slot, mode, setpoint, frame, sizeof(frame), fan,
+                                              flow_test, purge, startup_sound);
   if (len == 0) return false;
   struct sockaddr_in to{};
   to.sin_family = AF_INET;
@@ -277,7 +281,8 @@ void OpenQuattChillLink::send_commands_(bool force_off) {
     const bool flow_test_wanted = !force_off && mode == cl::Mode::OFF && s.flow_test != nullptr && s.flow_test->state;
     const bool flow_test = cl::flow_test_gate_request(s.flow_test_gate, flow_test_wanted);
     const cl::Purge purge = !force_off && mode == cl::Mode::OFF ? this->slot_purge_(i) : cl::Purge::NONE;
-    if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge))
+    if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge,
+                                 this->slot_startup_sound_(i, millis())))
       cl::flow_test_gate_sent(s.flow_test_gate, flow_test);
   }
 }
@@ -361,6 +366,17 @@ cl::FanMode OpenQuattChillLink::slot_fan_mode_(uint8_t slot) const {
   return cl::FanMode::DEFAULT;
 }
 
+// The chosen sound only goes to a controller whose telemetry says it takes it: older controllers
+// reject a longer command. "zoals op de controller" (no kStartupSounds key) and anything else
+// keeps the controller's own setting.
+uint8_t OpenQuattChillLink::slot_startup_sound_(uint8_t slot, uint32_t now) {
+  const select::Select* chooser = this->slots_[slot].startup_sound;
+  if (chooser == nullptr || !chooser->has_state()) return cl::kStartupSoundKeep;
+  const cl::Telemetry* telemetry = cl::master_telemetry(this->master_(), slot, now);
+  if (telemetry == nullptr || (telemetry->features & cl::kFeatureStartupSound) == 0) return cl::kStartupSoundKeep;
+  return cl::startup_sound_id(chooser->current_option().c_str());
+}
+
 void OpenQuattChillLink::apply_pairing_(uint8_t slot) {
   Slot& s = this->slots_[slot];
   s.pairing_dirty = false;
@@ -438,6 +454,18 @@ void OpenQuattChillLink::publish_slot_(uint8_t slot, uint32_t now) {
     s.last_auth_warning_ms = now == 0 ? 1 : now;
     ESP_LOGW(TAG, "Chill %u: frames from the paired controller fail authentication; check the pairing code", slot + 1);
   }
+}
+
+bool OpenQuattChillLink::slot_attention(uint8_t slot, cl::Attention& attention, int32_t& minutes) {
+  if (this->is_failed() || slot >= this->slot_count_ || !this->support_enabled_() || this->socket_ == nullptr)
+    return false;
+  const uint32_t now = millis();
+  if (cl::master_link_state(this->master_(), slot, now) != cl::LinkState::CONNECTED) return false;
+  const cl::Telemetry* telemetry = cl::master_telemetry(this->master_(), slot, now);
+  if (telemetry == nullptr || telemetry->attention == cl::Attention::UNSUPPORTED) return false;
+  attention = telemetry->attention;
+  minutes = telemetry->attention_min;
+  return true;
 }
 
 // Display values only, as one JSON text so a unit costs a single entity; "{}" when nothing fresh.

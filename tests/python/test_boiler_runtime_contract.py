@@ -7,6 +7,7 @@ CONTROL_YAML = (ROOT / "openquatt/oq_boiler_control.yaml").read_text()
 DISPATCH_YAML = (ROOT / "openquatt/oq_boiler_dispatch.yaml").read_text()
 OTB_YAML = (ROOT / "openquatt/oq_boiler_opentherm.yaml").read_text()
 CONTROL_RUNTIME = (ROOT / "openquatt/includes/control/oq_boiler_runtime.h").read_text()
+BOILER_ONLY_RUNTIME = (ROOT / "openquatt/includes/control/oq_boiler_only_runtime.h").read_text()
 SUPERVISORY_RUNTIME = (ROOT / "openquatt/includes/control/oq_supervisory_state_runtime.h").read_text()
 DISPATCH_RUNTIME = (ROOT / "openquatt/includes/control/oq_boiler_dispatch_runtime.h").read_text()
 OTB_RUNTIME = (ROOT / "openquatt/includes/boiler/oq_boiler_otb_runtime.h").read_text()
@@ -48,6 +49,86 @@ class BoilerRuntimeContractTest(unittest.TestCase):
         output_settings = CONTROL_RUNTIME.split("const oq_boiler::ControllerInput input{", 1)[1].split("};", 1)[0]
         self.assertIn("!id(oq_system_water_temp_hard_trip_active)", selection_guard)
         self.assertIn("id(oq_system_water_temp_hard_trip_active)", output_settings)
+
+    def test_economic_choice_distinguishes_invalid_inputs_from_demand_end(self) -> None:
+        source = SUPERVISORY_RUNTIME.split("void update_economic_request_(", 1)[1]
+        curve = (ROOT / "openquatt/includes/control/oq_heating_curve_runtime.h").read_text()
+        ph = (ROOT / "openquatt/includes/control/oq_power_house_runtime.h").read_text()
+        no_demand = source.index("if (!heat_request)")
+        self.assertIn("request = Request::NONE;", source[:source.index("economic_choice_.reset()")])
+        self.assertNotIn("!heat_request", source[:no_demand])
+        for guard in ("!id(heating_enable_valid).state", "(strategy == 2 && !id(oq_strategy_output_valid))",
+                      "id(oq_strategy_output_source_code) != strategy", "id(oq_strategy_output_updated_ms)",
+                      "boiler_status_allows_takeover", "economic_choice_.block()"):
+            self.assertIn(guard, source[:no_demand])
+        end_gate = source[no_demand:source.index("if (!rates_available)", no_demand)]
+        self.assertIn("strategy == 2 ? oq_heating_curve_runtime::runtime().demand_end_confirmed()", end_gate)
+        self.assertIn(": oq_power_house_runtime::runtime().demand_end_confirmed()", end_gate)
+        self.assertIn("economic_choice_.no_demand(confirmed);", end_gate)
+
+        # A target-only gap clears both the PID sample and demand confidence.
+        # A finite target can return before the next supply publish: the shared
+        # output is then valid, but no PID decision may restore confidence yet.
+        reset = curve.split("void reset_control_()", 1)[1].split("void reset_outside_ema_", 1)[0]
+        self.assertIn("this->last_pid_output_ = NAN;", reset)
+        self.assertIn("this->demand_end_confirmed_ = false;", reset)
+        tick = curve.split("void strategy_tick(", 1)[1]
+        gap = tick.split("if (!std::isfinite(target_c) || !std::isfinite(supply_c)) {", 1)[1]
+        self.assertIn("this->reset_control_();", gap.split("} else {", 1)[0])
+        refresh = tick.index("if (std::isfinite(this->last_pid_output_))")
+        self.assertLess(refresh, tick.index("id(oq_strategy_heat_request_active) = id(oq_curve_heat_request_active);"))
+        self.assertLess(refresh, tick.index("id(oq_strategy_output_valid) = std::isfinite(target_c) && std::isfinite(supply_c);"))
+        writer = curve.split("void write_pid_output(", 1)[1].split("float filtered_outside_temperature()", 1)[0]
+        set_confidence = "this->demand_end_confirmed_ = demand.valid && !demand.next.heat_request_active;"
+        self.assertIn(set_confidence, writer)
+        self.assertEqual(curve.count(set_confidence), 1)
+        end = ph.split("this->demand_end_confirmed_ =", 1)[1].split(";", 1)[0]
+        for condition in ("!request_active", "demand.valid", "room_inputs_valid",
+                          "effective_requested_w <= 0.0f", "id(oq_water_temp_limit_factor) > 0.0f"):
+            self.assertIn(condition, end)
+        for lifecycle in ("void reset()", "void publish_startup_wait_("):
+            self.assertIn("demand_end_confirmed_ = false", ph.split(lifecycle, 1)[1].split(";", 1)[0])
+
+    def test_economic_hold_keeps_only_selection_and_defrost_defers_handover(self) -> None:
+        source = SUPERVISORY_RUNTIME.split("void update_economic_request_(", 1)[1]
+        soft_gate = source.index("if (id(oq_outside_temp_selected_hold_active)")
+        hold = source.index("if (heat_request && rates_available && !defrosting)")
+        for hard_gate in ("!id(oq_otb_link_available_state)", "id(oq_lowflow_fault_active)",
+                          "id(oq_system_water_temp_hard_trip_active)", "boiler_fault_free(opentherm)",
+                          "id(oq_strategy_output_source_code) != strategy", "id(oq_strategy_output_updated_ms)"):
+            self.assertIn(hard_gate, source[:soft_gate])
+        self.assertLess(soft_gate, hold)
+        self.assertIn("if (economic_choice_.wait_for_measurement(now_ms, gas_active)) request = Request::HOLD;", source)
+        self.assertIn("economic_request != EconomicRequest::NONE", BOILER_ONLY_RUNTIME)
+        self.assertIn("!economic_selected() || economic_request == EconomicRequest::HEAT", BOILER_ONLY_RUNTIME)
+        self.assertIn("oq_boiler_only_runtime::output_requested()", CONTROL_RUNTIME)
+        self.assertIn("boiler_only_command && oq_boiler_only_runtime::domestic_hot_water_active(opentherm_selected)",
+                      CONTROL_RUNTIME)
+        self.assertIn("defrosting || (!gas_active && oq_boiler_only_runtime::domestic_hot_water_active(opentherm))",
+                      source)
+        self.assertIn("rates.gas, reference_cop, defer_gas)", source)
+
+    def test_selected_power_house_uses_fresh_raw_boiler_inlet(self) -> None:
+        self.assertIn("id(oq_boiler_only_active) && id(oq_strategy_active_code) == 3", DISPATCH_YAML)
+        self.assertIn(
+            "inlet_c = oq_boiler_only_runtime::power_house_inlet_c(${oq_hp_water_temp_stale_s} * 1000ULL);",
+            DISPATCH_YAML,
+        )
+        self.assertIn("!std::isfinite(oq_boiler_only_runtime::power_house_inlet_c(inlet_timeout_ms))", SUPERVISORY_RUNTIME)
+        inlet = BOILER_ONLY_RUNTIME.split("inline float power_house_inlet_c(uint64_t stale_ms) {", 1)[1].split("}", 1)[0]
+        duo, remaining = inlet.split("#if OQ_TOPOLOGY_DUO", 1)[1].split("#else", 1)
+        single, validation = remaining.split("#endif", 1)
+        for variant, hp in ((duo, "hp2"), (single, "hp1")):
+            self.assertIn(f"oq_sources::{hp}.water_out", variant)
+            self.assertIn(f"id({hp}_is_online)", variant)
+            self.assertIn(f"id({hp}_water_out_temp_offset).state", variant)
+        self.assertIn("online && inlet.fresh(oq_sources::monotonic_ms(), stale_ms) ? inlet.value + offset : NAN", validation)
+
+    def test_cold_start_release_cannot_reenable_heat_pump_after_manual_source_choice(self) -> None:
+        self.assertIn(
+            "if (!boiler_only_heating && cold_start_released_now && id(oq_cold_start_assist_active) && cm_now == 3)",
+            SUPERVISORY_RUNTIME,
+        )
 
     def test_relay_target_control_is_isolated_policy(self) -> None:
         # De hysterese is boiler-specifiek beleid en staat niet als losse

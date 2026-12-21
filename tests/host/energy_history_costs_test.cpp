@@ -6,7 +6,69 @@
 
 using namespace esphome::openquatt_energy_history::costs;
 
+static void book_last_dynamic_rate() {
+  // A real quote always wins, including after a long gap and at zero or a negative price.
+  constexpr TariffPeriod quarters[]{{100, 200, 200000}, {3800, 4000, -10000}, {4000, 4100, 0}};
+  const TariffCarry hold{nullptr, 100000, true};
+  const TariffSchedule surge{quarters, 3, 100000, hold};
+  auto book = [&](uint64_t end, uint32_t elapsed, TariffCarry carry) {
+    return tariff_span(surge.periods, surge.count, end, elapsed, surge.valid_from_ms, carry);
+  };
+  const auto held = book(3799000, 10000, hold);
+  assert(held.carried_rate && held.priced_ms == 10000 && held.price_ms == 2'000'000'000LL);
+  const auto recovery = book(3805000, 10000, hold);
+  assert(recovery.carried_rate && recovery.mixed_rates && recovery.priced_ms == 10000 &&
+         recovery.price_ms == 950'000'000LL);
+  assert(!book(3810000, 5000, hold).carried_rate && book(3810000, 5000, hold).price_ms < 0);
+  assert(book(4110000, 5000, hold).carried_rate && book(4110000, 5000, hold).price_ms == 0);
+  assert(book(90000, 5000, hold).priced_ms == 0);
+  assert(book(250000, 5000, {nullptr, 200000, true}).priced_ms == 0);  // different contract
+  assert(book(250000, 5000, {}).priced_ms == 0);                       // source disallows continuation
+  assert(book(250000, MAX_SAMPLE_MS + 1, hold).priced_ms == 0);
+  const TariffPeriod confirmed{200, 300, 240000};
+  const TariffSchedule refreshed{quarters + 1, 2, 300000, {&confirmed, 100000, true}};
+  const auto after_refresh =
+      tariff_span(refreshed.periods, refreshed.count, 310000, 10000, refreshed.valid_from_ms, refreshed.carry);
+  assert(after_refresh.carried_rate && after_refresh.price_ms == 2'400'000'000LL);
+  assert(tariff_span(refreshed.periods, refreshed.count, 300000, 10000, refreshed.valid_from_ms, refreshed.carry)
+             .priced_ms == 0);
+  assert(tariff_at(refreshed, 310) == NO_PRICE);  // never used to choose the heating source
+
+  DayCosts day;
+  HourBooking hour;
+  assert(day.add(1'000'000, held, Auxiliary::NONE, &hour));
+  assert(day.add(1'000'000, after_refresh, Auxiliary::GAS, &hour));
+  assert(day.electricity_pico == 200'000'000'000LL && day.gas_pico == 240'000'000'000LL);
+  assert(day.unpriced_electricity == 0 && day.unpriced_gas == 0);
+  assert((hour.flags & (ELECTRICITY_GAP | GAS_GAP)) == 0 && (hour.flags & SPLIT_ESTIMATE));
+  assert(day.flags & SPLIT_ESTIMATE);
+}
+
+static void continue_dynamic_costs_after_midnight() {
+  constexpr uint32_t edge = 1798758000;
+  const auto utc_ms = tariff_ms(edge);
+  const TariffPeriod quarter{edge - 915, edge - 15, 250000};
+  const TariffPeriod gas_day{edge - 18U * 3600U, edge - 15, 1240000};
+  const TariffSchedule electricity{&quarter, 1, 0, {nullptr, 0, true}};
+  const TariffSchedule gas{&gas_day, 1, 0, {nullptr, 0, true}};
+  Meter meter;
+  meter.configure(0, NO_PRICE, NO_PRICE, Auxiliary::GAS);
+  meter.capture(20261231, 10000, edge - 20, 0, 0, utc_ms - 20000, &electricity, &gas, 86380000);
+  meter.capture(20261231, 20000, edge - 10, 1000, 8790, utc_ms - 10000, &electricity, &gas, 86390000);
+  const auto december = meter.day;
+  HourBooking january, prior_hour;
+  meter.capture(20270101, 40000, edge + 10, 3000, 17580, utc_ms + 10000, &electricity, &gas, 10000, &january,
+                &prior_hour);
+  assert(meter.day.electricity_pico == 750'000'000LL && meter.day.gas_pico == 2'480'000'000LL);
+  assert(meter.day.unpriced_electricity == 0 && meter.day.unpriced_gas == 0);
+  assert((january.flags & (ELECTRICITY_GAP | GAS_GAP)) == 0 && (january.flags & SPLIT_ESTIMATE));
+  assert(december.electricity_pico == 250'000'000LL && december.gas_pico == 1'240'000'000LL);
+  assert(prior_hour.flags == 0);
+}
+
 int main() {
+  book_last_dynamic_rate();
+  continue_dynamic_costs_after_midnight();
   TariffWarmup warmup{UINT32_MAX - MAX_SAMPLE_MS / 2, false};
   const uint32_t start_ms = warmup.first_ready_ms;
   assert(!warmup.ready(start_ms + MAX_SAMPLE_MS - 1));
@@ -236,6 +298,21 @@ int main() {
   // A stale realtime reading must not get combined with a fresh monotonic span.
   timeline.capture(20261206, 30'000, 915, 20'000, 8'790'000, 913'999, &electricity_schedule, &no_gas_yet);
   assert(timeline.day.electricity_pico == 3'000'000'000LL && timeline.day.unpriced_electricity == 10'000);
+
+  // Replacing prices while a measured interval is open: settle with the
+  // old table first. A failed sample must not use the replacement backwards.
+  const TariffPeriod old_prices[] = {{800, 1000, 200'000}};
+  const TariffPeriod new_prices[] = {{800, 1000, 400'000}};
+  const TariffSchedule old_table{old_prices, 1};
+  const TariffSchedule new_table{new_prices, 1, 900'000};
+  for (const bool sampled_at_publication : {false, true}) {
+    Meter refresh;
+    refresh.capture(20261206, 10'000, 890, 0, 0, 890'000, &old_table);
+    if (sampled_at_publication) refresh.capture(20261206, 20'000, 900, 10'000, 0, 900'000, &old_table);
+    refresh.capture(20261206, 30'000, 910, 20'000, 0, 910'000, &new_table);
+    assert(refresh.day.electricity_pico == (sampled_at_publication ? 6'000'000'000LL : 4'000'000'000LL));
+    assert(refresh.day.unpriced_electricity == (sampled_at_publication ? 0U : 10'000U));
+  }
 
   // Dutch winter midnight is 23:00 UTC. New counters contain only the
   // 20 seconds after midnight, even with 30 elapsed seconds between reads.

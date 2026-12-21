@@ -1,7 +1,7 @@
 import { renderPerformanceTelemetryPrompt } from "./performance-telemetry-prompt.js";
-import { getEntityNumericValue, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
-import { renderOqIcon } from "../core/config.js";
-import { formatOpenQuattResumeDateTime, getEntityValue, getOpenQuattPauseDraftValue, hasOpenQuattResumeSchedule } from "../core/entity-store.js";
+import { getEntityNumericValue, getEntityReadingText, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
+import { FIRMWARE_ENTITY_KEYS, renderOqIcon } from "../core/config.js";
+import { formatOpenQuattResumeDateTime, getEntityValue, getOpenQuattPauseDraftValue, hasOpenQuattResumeSchedule, parseLooseNumber } from "../core/entity-store.js";
 import { isDeviceReconnectRecovering } from "../core/device-reconnect.js";
 import { setHeaderRenderControls } from "../core/header-render-controls.js";
 import { renderConfirmationModal, renderModalShell } from "../core/modal-shell.js";
@@ -25,7 +25,7 @@ import { renderSilentSettingsFields } from "../settings/silent.js";
 import { renderSettingsBackupImportModal, renderSettingsBackupRestoreModal, renderSettingsHistoryStorageModal } from "../settings/storage.js";
 import { renderHpWaterSensorOffsetsModal } from "../settings/water.js";
 import { renderSettingsSelectField } from "../settings/controls.js";
-import { formatDutchAmps } from "../settings/electrical-limit.js";
+import { formatAmps } from "../settings/electrical-limit.js";
 import { renderHeatingStrategyAdviceModal } from "./heating-strategy-advice.js";
 import { renderPowerHouseRequestModal } from "./power-house-request.js";
 import { formatNumericState } from "../core/formatting.js";
@@ -37,7 +37,6 @@ import { render } from "../core/render-scheduler.js";
     return [
       state.interfacePanelOpen ? "open" : "closed",
       getLocale(),
-      state.nativeOpen ? "native" : "app",
       state.appView,
       state.complete ? "complete" : "incomplete",
       state.overviewThemePreference,
@@ -47,8 +46,9 @@ import { render } from "../core/render-scheduler.js";
       getEntitySignatureFragment("hardwareProfileText"),
       getEntitySignatureFragment("connectionText"),
       getEntitySignatureFragment("preferredConnection"),
+      state.quickStartModalOpen && state.complete === false && state.currentStep === "setup"
+        ? getRenderSignature([...FIRMWARE_ENTITY_KEYS, "installFirmwareUpdateTarget"].map((key) => state.entities[key])) : "",
       state.firmwareAdvancedOpen ? "firmware-advanced-open" : "firmware-advanced-closed",
-      state.firmwareConnectionSwitchOpen ? "connection-open" : "connection-closed",
       state.firmwareTopologySwitchOpen ? "topology-open" : "topology-closed",
       state.updateManualUploadOpen ? "upload-open" : "upload-closed",
       state.updateTestFirmwareOpen ? "test-open" : "test-closed",
@@ -124,11 +124,11 @@ import { render } from "../core/render-scheduler.js";
     if (!entity) {
       return "—";
     }
-    const numeric = getEntityNumericValue("espInternalTemp");
-    if (!Number.isNaN(numeric)) {
-      return formatNumericState(numeric, 1, entity.uom || " °C");
+    const numeric = parseLooseNumber(getEntityValue("espInternalTemp"));
+    if (Number.isFinite(numeric)) {
+      return formatNumericState(numeric, 1, entity.uom || "°C");
     }
-    return getEntityStateText("espInternalTemp");
+    return getEntityReadingText("espInternalTemp");
   }
 
   export function getConnectivityModalRows() {
@@ -385,7 +385,6 @@ import { render } from "../core/render-scheduler.js";
   }
 
   export function renderHeaderStatus() {
-    const surface = state.nativeOpen ? "native" : "app";
     const hasUpdateAttention = hasFirmwareUpdateAttention();
     if (!state.interfacePanelOpen) {
       const debugRecordingStatus = renderDebugRecordingHeaderStatus();
@@ -422,13 +421,6 @@ import { render } from "../core/render-scheduler.js";
           </div>
         </div>
         <div class="oq-helper-hub-block">
-          <p class="oq-helper-hub-kicker">${escapeHtml(t("header.displaySection"))}</p>
-          <div class="oq-helper-hub-switches">
-            <button class="oq-helper-hub-chip${surface === "app" ? " is-active" : ""}" type="button" data-oq-action="select-surface" data-surface="app">${escapeHtml(t("header.openquattApp"))}</button>
-            <button class="oq-helper-hub-chip${surface === "native" ? " is-active" : ""}" type="button" data-oq-action="select-surface" data-surface="native">${escapeHtml(t("header.esphomeFallback"))}</button>
-          </div>
-        </div>
-        <div class="oq-helper-hub-block">
           <p class="oq-helper-hub-kicker">${escapeHtml(t("header.languageSection"))}</p>
           <div class="oq-helper-hub-switches" role="group" aria-label="${escapeHtml(t("header.languageLabel"))}">
             <button class="oq-helper-hub-chip${getLocale() === "nl" ? " is-active" : ""}" type="button" data-oq-locale="nl">${escapeHtml(t("header.languageNl"))}</button>
@@ -460,38 +452,6 @@ import { render } from "../core/render-scheduler.js";
           </div>
         </div>
       </aside>
-    `;
-  }
-
-  export function renderNativeSurfaceShell() {
-    const surface = state.nativeOpen ? "native" : "app";
-    const statusCopy = state.nativeFrontendLoading
-      ? t("header.nativeLoading")
-      : t("header.nativeDisabled");
-    const errorMarkup = state.controlError
-      ? `<p class="oq-native-surface-note oq-native-surface-note--error">${escapeHtml(state.controlError)}</p>`
-      : "";
-
-    return `
-      <div class="oq-helper-shell oq-native-surface-shell">
-        <div class="oq-helper-card oq-native-surface-card">
-          <div class="oq-native-surface-head">
-            <div class="oq-native-surface-copy">
-              <p class="oq-helper-kicker">${escapeHtml(t("header.nativeKicker"))}</p>
-              <h1>${escapeHtml(t("header.nativeTitle"))}</h1>
-              <p>${escapeHtml(statusCopy)}</p>
-            </div>
-            <div class="oq-native-surface-controls">
-              <div class="oq-helper-hub-switches">
-                <button class="oq-helper-hub-chip${surface === "app" ? " is-active" : ""}" type="button" data-oq-action="select-surface" data-surface="app">${escapeHtml(t("header.openquattApp"))}</button>
-                <button class="oq-helper-hub-chip${surface === "native" ? " is-active" : ""}" type="button" data-oq-action="select-surface" data-surface="native">${escapeHtml(t("header.esphomeFallback"))}</button>
-              </div>
-            </div>
-          </div>
-          <p class="oq-native-surface-note">${escapeHtml(t("header.nativeBack"))}</p>
-          ${errorMarkup}
-        </div>
-      </div>
     `;
   }
 
@@ -818,9 +778,9 @@ import { render } from "../core/render-scheduler.js";
       const toA = Number(pending.toA);
       const standardA = Number(pending.standardA);
       const busy = state.busyAction === "save-electricalCurrentLimit";
-      const fromLabel = formatDutchAmps(fromA);
-      const toLabel = formatDutchAmps(toA);
-      const standardLabel = formatDutchAmps(standardA);
+      const fromLabel = formatAmps(fromA);
+      const toLabel = formatAmps(toA);
+      const standardLabel = formatAmps(standardA);
       return renderModalShell({
         modalId: "system",
         titleId: "oq-electrical-limit-modal-title",

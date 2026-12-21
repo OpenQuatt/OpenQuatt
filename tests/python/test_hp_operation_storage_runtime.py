@@ -120,7 +120,7 @@ int main() {
       active_mode = Mode::UNAVAILABLE;
       load_complete = false;
       auto& policy = oq_incident_manager.boot[hp1 ? 0 : 1];
-      assert(oq_boot_resume_runtime::update(hp1, true, true) == 0);
+      assert(oq_boot_resume_runtime::update(hp1, true) == 0);
       for (int reg : {1999, 3999, 2010, 2015}) {
         assert(!compressor_command_fixture::queued(hp1, reg, 0));
       }
@@ -129,7 +129,7 @@ int main() {
       read_fails = saved < 0;
       load();
       const bool allowed = saved == 0 || saved == (hp1 ? 1 : 2);
-      assert(oq_boot_resume_runtime::update(hp1, true, true) == (allowed ? 17 : 0));
+      assert(oq_boot_resume_runtime::update(hp1, true) == (allowed ? 17 : 0));
       if (!allowed) {
         assert(policy.stop_required(test_now_ms));
         assert(!compressor_command_fixture::queued(hp1, 3999, 2));

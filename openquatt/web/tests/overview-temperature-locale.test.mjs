@@ -6,7 +6,7 @@ globalThis.window = { localStorage: { getItem: () => null } };
 const { state } = await import("../js/src/core/state.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 const { getEntityNumericValue } = await import("../js/src/core/app-shared.js");
-const { getOverviewTempsRenderSignature, renderOverviewTempsPanel, renderOverviewStatCards } = await import("../js/src/views/overview.js");
+const { getOverviewTempsRenderSignature, renderOverviewTempsPanel, renderOverviewStatCards, getPowerHouseOverviewModel } = await import("../js/src/views/overview.js");
 const { replaceOuterHtmlIfSignatureChanged } = await import("../js/src/views/view-utils.js");
 
 test("Temperatuurkaart volgt de webtaal en bewaart de sensorprecisie", () => {
@@ -87,4 +87,20 @@ test("Live updates bewijzen het verschil tussen nul, negatief en ontbrekend in b
     assert.equal(node.outerHTML.split("<strong>" + zero + " °C</strong>").length, 2);
     assert.doesNotMatch(node.outerHTML, /°C (?:above|below|erboven|eronder)/);
   }
+});
+
+test("Vermogensbalans groepeert ook de gevraagde warmte en capaciteit in beide talen", () => {
+  const values = {
+    phouseReq: { value: 2547 }, phouseHouse: { value: 1297 }, hpCapacity: { value: 3500 },
+  };
+  state.entities = structuredClone(values);
+  for (const [locale, requested, house, capacity, correction] of [
+    ["nl", "2.547 W", "1.297 W", "3.500 W", "+1.250 W"],
+    ["en", "2,547 W", "1,297 W", "3,500 W", "+1,250 W"],
+  ]) {
+    setLocale(locale, { persist: false });
+    const m = getPowerHouseOverviewModel();
+    assert.deepEqual([m.requestedText, m.houseText, m.capacityText, m.correctionText], [requested, house, capacity, correction]);
+  }
+  assert.deepEqual(state.entities, values);
 });

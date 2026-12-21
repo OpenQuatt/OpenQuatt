@@ -17,21 +17,12 @@ esp32:
 packages:
   openquatt_substitutions_common: !include ../../openquatt/oq_substitutions_common_package.yaml
   openquatt_profile_heatpump_controller_q: !include ../../openquatt/profiles/heatpump_controller_q.yaml
-  openquatt_profile_heatpump_controller_q_cic_compatibility_duo: !include ../../openquatt/profiles/heatpump_controller_q/cic_compatibility_duo.yaml
   openquatt_base_common: !include ../../openquatt/base/common.yaml
   openquatt_connection_wifi_eth: !include ../../openquatt/connection/wifi_eth.yaml
   openquatt_packages_common: !include ../../openquatt/oq_packages_common.yaml
   openquatt_topology_duo: !include ../../openquatt/topology/duo.yaml
-  openquatt_weather: !include ../../openquatt/experimental/weather_outside_source.yaml
+  openquatt_weather: !include ../../openquatt/oq_weather_outside_source.yaml
   openquatt_dynamic_tariffs: !include ../../openquatt/oq_dynamic_tariffs.yaml
   openquatt_measurement_archive: !include
     file: ../../openquatt/experimental/measurement_archive.yaml
     condition: "${oq_include_measurement_archive}"
-
-external_components:
-  - source:
-      type: local
-      path: ${external_components_path}
-    components: [openquatt_duo_build]
-
-openquatt_duo_build:

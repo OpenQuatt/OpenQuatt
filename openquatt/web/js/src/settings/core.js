@@ -1,7 +1,7 @@
 import { refreshTariffChart } from "../core/electricity-tariff-forecast.js";
 import { patchTariffChart } from "./electricity-tariff-chart.js";
 import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
-import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
+import { getBinaryEntityState, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { renderOqIcon, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "../core/config.js";
 import { isCurveMode } from "../core/domain-helpers.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
@@ -18,10 +18,10 @@ import { t } from "../i18n/index.js";
 import { renderSettingsCoolingSection } from "./cooling.js";
 import { renderSettingsChillSection } from "./chill.js";
 import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettingsFlowSection, renderSettingsHeatingSection } from "./heating.js";
-import { renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
-import { renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
+import { formatAmps, renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
+import { getHeatingSourceChoiceStatus, renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
 import { renderSettingsCloudSection } from "./cloud.js";
-import { renderSettingsMqttSection, renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } from "./integrations.js";
+import { renderSettingsMqttSection, renderSettingsOpenThermSection, renderSettingsSensorSelectionSection } from "./integrations.js";
 import { renderSettingsPrivacySection, renderSettingsPrivacyUnavailable } from "./privacy.js";
 import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAccessSecuritySection } from "./security.js";
 import { renderSettingsCounterServiceSection, renderSettingsServiceSection } from "./service.js";
@@ -31,6 +31,8 @@ import { patchTariffSourceFields, renderSettingsTariffsSection } from "./tariffs
 import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
+
+export { renderContractPlanner } from "./tariff-contract-planner.js";
 
 export function patchTariffSettings() {
   if (state.appView === "settings" && state.settingsGroup === "tariffs") {
@@ -148,7 +150,7 @@ function syncFrequencyRangeControl(control) {
         ? [renderSettingsBackupSection()]
         : activeGroup === "integrations"
             ? [
-                renderSettingsOpenThermCicSection(),
+                renderSettingsOpenThermSection(),
                 renderSettingsMqttSection(),
                 renderSettingsSensorSelectionSection(),
               ]
@@ -181,6 +183,12 @@ function syncFrequencyRangeControl(control) {
     const activeGroup = SETTINGS_GROUP_IDS.has(state.settingsGroup) ? state.settingsGroup : SETTINGS_GROUPS[0].id;
     if (activeGroup === "service" || (activeGroup === "integrations" && state.focusedField)) {
       return false;
+    }
+    if (activeGroup === "integrations") {
+      const unknownSwitch = stack.querySelector("[data-oq-pt1000-unknown]");
+      const knownSwitch = stack.querySelector('[data-control-key="pt1000IgnoreFaults"]');
+      if ((unknownSwitch && getBinaryEntityState("pt1000IgnoreFaults") !== null)
+          || (knownSwitch && getBinaryEntityState("pt1000IgnoreFaults") === null)) return false;
     }
 
     const navButtons = nav.querySelectorAll(".oq-settings-group-button");
@@ -256,7 +264,8 @@ function syncFrequencyRangeControl(control) {
       const sliderValue = card.querySelector(".oq-helper-slider-meta strong");
       const rangeInput = card.querySelector('input[type="range"][data-oq-field]');
       if (sliderValue && rangeInput) {
-        const text = formatValue(key, normalizeNumber(key, getEntityValue(key)));
+        const value = normalizeNumber(key, getEntityValue(key));
+        const text = key === "electricalCurrentLimit" ? formatAmps(value) : formatValue(key, value);
         if (sliderValue.textContent !== text) {
           sliderValue.textContent = text;
         }
@@ -317,6 +326,13 @@ function syncFrequencyRangeControl(control) {
         copyNode.textContent = copy;
       }
     });
+
+    const sourceChoiceStatus = stack.querySelector("[data-oq-heating-source-status]");
+    if (sourceChoiceStatus) {
+      const status = getHeatingSourceChoiceStatus();
+      sourceChoiceStatus.hidden = !status;
+      if (sourceChoiceStatus.textContent !== status) sourceChoiceStatus.textContent = status;
+    }
 
     patchFrequencyExclusionDetails(stack);
     const warmupStructureMatches = patchControlledWarmupField(stack);

@@ -82,6 +82,19 @@ class Buffer {
   size_t length() const { return length_; }
   const char* c_str() const { return data_; }
 
+  // For a writer that copies straight in after the text: `space()` bytes, its NUL included. commit()
+  // then adds what it wrote.
+  char* end() { return data_ + length_; }
+  size_t space() const { return ok_ ? capacity_ - length_ : 0; }
+  void commit(size_t written) {
+    if (!ok_ || written >= capacity_ - length_) {
+      ok_ = false;
+      return;
+    }
+    length_ += written;
+    data_[length_] = '\0';
+  }
+
  private:
   char* data_;
   size_t capacity_;
@@ -253,6 +266,7 @@ constexpr RequestTarget kRegister{"POST", "/api/v1/device/registration"};
 constexpr RequestTarget kUnregister{"DELETE", "/api/v1/device/registration"};
 constexpr RequestTarget kPairingCode{"POST", "/api/v1/device/pairing-code"};
 constexpr RequestTarget kCheckIn{"POST", "/api/v1/device/check-in"};
+constexpr RequestTarget kLearning{"POST", "/api/v1/device/learning"};
 
 // The request line and headers of one HTTP/1.1 request; the body follows separately. With a
 // device ID and secret it adds HTTP Basic authentication; the caller wipes the buffer afterwards.
@@ -757,9 +771,9 @@ inline bool parse_pairing_code(const char* body, size_t length, char* code, size
 constexpr uint16_t kCheckInMinS = 5;
 constexpr uint16_t kCheckInMaxS = 300;
 constexpr uint16_t kCheckInDefaultS = 30;
-// Room for a Duo status, a history answer and a few incidents in one check-in. When the incident
-// list is long as well, the check-in falls back to leaving parts out (see build_check_in_).
-constexpr size_t kCheckInBodyMax = 6144;
+// Room for a Duo status with its Chills, a history answer and a few incidents in one check-in. When
+// the incident list is long as well, the check-in falls back to leaving parts out (see build_check_in_).
+constexpr size_t kCheckInBodyMax = 8192;
 constexpr size_t kMaxAnswers = 8;         // Requests the client remembers until it has answered them.
 constexpr size_t kAnswersPerCheckIn = 4;  // The cloud accepts at most this many per check-in.
 constexpr size_t kMaxRequestsScanned = 16;
@@ -790,6 +804,34 @@ struct HeatPumpSnapshot {
   int8_t bottom_plate_heater{-1};
 };
 
+constexpr size_t kChillsMax = 2;      // The Chill slots the firmware has (oq_chill_coordination.yaml).
+constexpr size_t kChillNameMax = 24;  // Bytes, as the "Chill N naam" text allows.
+
+// One paired Chill (a slot with a controller id). -1 means unknown and becomes null; names are
+// static protocol names from the mappers below, except `name`, the user's label.
+struct ChillSnapshot {
+  uint8_t slot{0};  // 1-based, stable: the slot a later command would address.
+  char name[kChillNameMax + 1]{};
+  int8_t enabled{-1};
+  int8_t commissioned{-1};
+  const char* link{nullptr};
+  const char* mode{nullptr};  // What OpenQuatt commands: off, cooling or heating.
+  int8_t running{-1};
+  const char* manual_mode{nullptr};
+  float setpoint{NAN};
+  const char* fan{nullptr};
+  float room_temp{NAN};
+  float humidity{NAN};
+  float water_in_temp{NAN};
+  float water_out_temp{NAN};
+  int8_t flow_ok{-1};
+  int8_t fault{-1};
+  const char* attention{nullptr};
+  int32_t attention_min{-1};
+  const char* water_tank{nullptr};
+  int8_t hookup_reversed{-1};
+};
+
 // The values of one `state` message, gathered on the main loop.
 struct StateSnapshot {
   const char* mode{nullptr};
@@ -816,6 +858,11 @@ struct StateSnapshot {
   int8_t cooling_enabled{-1};
   const char* connection{nullptr};
   float wifi_rssi_dbm{NAN};
+  // Chills: why the heat pumps run for them, the master switch and every paired unit.
+  const char* chill_help{nullptr};
+  int8_t chill_support{-1};
+  uint8_t chill_count{0};
+  ChillSnapshot chills[kChillsMax];
 };
 
 // Protocol strategy from the "Heating Control Mode" option.
@@ -842,6 +889,101 @@ inline const char* connection_name(const char* active) {
   if (std::strcmp(active, "WiFi") == 0) return "wifi";
   if (std::strcmp(active, "Ethernet") == 0) return "ethernet";
   return nullptr;
+}
+
+// Protocol name of "Chill warmtepomphulp" (oq_chill::heat_pump_help_name).
+inline const char* chill_help_name(const char* published) {
+  if (published == nullptr) return nullptr;
+  if (std::strcmp(published, "geen") == 0) return "none";
+  if (std::strcmp(published, "alleen chill") == 0) return "chill_only";
+  if (std::strcmp(published, "met huis") == 0) return "with_house";
+  return nullptr;
+}
+
+// The command mode a slot gets (0 off, 1 cool, 2 heat, as oq_chill_cmd_mode_N).
+inline const char* chill_mode_name(float command_mode) {
+  if (!std::isfinite(command_mode)) return nullptr;
+  const int mode = static_cast<int>(std::lround(command_mode));
+  if (mode == 0) return "off";
+  if (mode == 1) return "cooling";
+  if (mode == 2) return "heating";
+  return nullptr;
+}
+
+// The "Chill N handmatige modus" option.
+inline const char* chill_manual_mode_name(const char* option) {
+  if (option == nullptr) return nullptr;
+  if (std::strcmp(option, "auto") == 0) return "auto";
+  if (std::strcmp(option, "uit") == 0) return "off";
+  if (std::strcmp(option, "koelen") == 0) return "cool";
+  if (std::strcmp(option, "verwarmen") == 0) return "heat";
+  return nullptr;
+}
+
+// The "Chill N ventilatorstand" option.
+inline const char* chill_fan_name(const char* option) {
+  if (option == nullptr) return nullptr;
+  if (std::strcmp(option, "laag") == 0) return "low";
+  if (std::strcmp(option, "normaal") == 0) return "normal";
+  if (std::strcmp(option, "hoog") == 0) return "high";
+  return nullptr;
+}
+
+// The link state text (oq_chill_link::link_state_name), as a static name.
+inline const char* chill_link_name(const char* published) {
+  if (published == nullptr) return nullptr;
+  static const char* const kNames[] = {"unpaired", "waiting", "auth_failed", "connecting", "connected", "disabled"};
+  for (const char* name : kNames) {
+    if (std::strcmp(published, name) == 0) return name;
+  }
+  return nullptr;
+}
+
+// The water tank text (oq_chill_link::water_tank_name), as a static name.
+inline const char* chill_water_tank_name(const char* published) {
+  if (published == nullptr) return nullptr;
+  static const char* const kNames[] = {"unknown", "ok", "half", "full", "missing"};
+  for (const char* name : kNames) {
+    if (std::strcmp(published, name) == 0) return name;
+  }
+  return nullptr;
+}
+
+// Why the controller holds the unit off or it waits (oq_chill_link::Attention). A value this
+// version does not know comes from a newer controller: "other".
+inline const char* chill_attention_name(uint8_t attention) {
+  static const char* const kNames[] = {"none",       "unit_silent", "unit_fault",     "unit_locked",
+                                       "frost_wait", "frost_pause", "unit_protection"};
+  return attention < sizeof(kNames) / sizeof(kNames[0]) ? kNames[attention] : "other";
+}
+
+// Copies the user's label, whole UTF-8 characters only, so a cut or broken label never makes the
+// check-in invalid JSON for the cloud.
+inline void copy_chill_name(char* out, size_t capacity, const char* in) {
+  size_t length = 0;
+  if (in != nullptr) {
+    const auto* cursor = reinterpret_cast<const unsigned char*>(in);
+    while (*cursor != 0) {
+      const unsigned char lead = *cursor;
+      size_t size = lead < 0x80             ? 1
+                    : (lead & 0xE0) == 0xC0 ? 2
+                    : (lead & 0xF0) == 0xE0 ? 3
+                    : (lead & 0xF8) == 0xF0 ? 4
+                                            : 0;
+      if (size == 0 || (size == 2 && lead < 0xC2) || (size == 4 && lead > 0xF4)) break;
+      bool whole = true;
+      for (size_t index = 1; index < size; ++index) whole = whole && (cursor[index] & 0xC0) == 0x80;
+      // No overlong forms, surrogates or code points above U+10FFFF: strict JSON parsers refuse them.
+      const unsigned char second = size > 1 ? cursor[1] : 0;
+      const bool in_range = !(lead == 0xE0 && second < 0xA0) && !(lead == 0xED && second > 0x9F) &&
+                            !(lead == 0xF0 && second < 0x90) && !(lead == 0xF4 && second > 0x8F);
+      if (!whole || !in_range || length + size >= capacity) break;
+      std::memcpy(out + length, cursor, size);
+      length += size;
+      cursor += size;
+    }
+  }
+  out[length] = '\0';
 }
 
 // Like the web app: the 4-way valve reverses during a defrost while the unit reports heating.
@@ -881,6 +1023,102 @@ inline void append_number(Buffer& out, float value, int decimals) {
     return;
   }
   out.appendf("%.*f", decimals, static_cast<double>(value));
+}
+
+// ---------------------------------------------------------------------------
+// Learning (POST /api/v1/device/learning)
+// ---------------------------------------------------------------------------
+
+// The house learning's status (5 KB) and export (37 KB) buffers plus the envelope.
+constexpr size_t kLearningBodyMax = 5U * 1024U + 37U * 1024U + 512U;
+// Never closer together than this, whatever changes: 30 an hour at most, the cloud's limit.
+constexpr uint32_t kLearningMinGapMs = 120000;
+// A refresh for the status even when nothing the fingerprint covers changed, more often while someone
+// watches in the app or the panel.
+constexpr uint32_t kLearningRefreshMs = 3600000;
+constexpr uint32_t kLearningWatchedRefreshMs = 600000;
+constexpr uint32_t kLearningRetryMinMs = 60000;
+constexpr uint32_t kLearningRetryMaxMs = 3600000;
+
+// What the YAML provider gives for an upload. Main loop.
+struct LearningSnapshot {
+  bool enabled = false;  // Passive learning is switched on.
+  float cold_c = NAN;    // The configured house line, as the web app draws it.
+  float zero_c = NAN;
+  float rated_w = NAN;
+  uint32_t fingerprint = 0;  // Changes when what the cloud shows is out of date.
+  // The part of the export to leave out: from `export_cut_from` up to `export_cut_to` (both constant
+  // markers of the export; nothing is cut when either is missing).
+  const char* export_cut_from = nullptr;
+  const char* export_cut_to = nullptr;
+};
+
+// What the cloud has. Main loop.
+struct LearningSchedule {
+  bool sent = false;  // An upload got its answer since boot or registration.
+  bool sent_enabled = false;
+  uint32_t sent_fingerprint = 0;
+  uint32_t sent_ms = 0;
+  uint32_t wait_from_ms = 0;  // Backoff after a failure.
+  uint32_t wait_ms = 0;
+};
+
+// Whether to upload now: once after boot (with learning off too, so the cloud forgets old data), when the
+// fingerprint or the switch changed, and as a refresh; never within kLearningMinGapMs of the last one.
+inline bool learning_upload_due(const LearningSchedule& schedule, bool enabled, uint32_t fingerprint, bool watched,
+                                uint32_t now_ms) {
+  if (now_ms - schedule.wait_from_ms < schedule.wait_ms) return false;
+  if (!schedule.sent) return true;
+  const uint32_t since = now_ms - schedule.sent_ms;
+  if (since < kLearningMinGapMs) return false;
+  if (enabled != schedule.sent_enabled) return true;
+  if (!enabled) return false;
+  if (fingerprint != schedule.sent_fingerprint) return true;
+  return since >= (watched ? kLearningWatchedRefreshMs : kLearningRefreshMs);
+}
+
+// The backoff after the n-th failed upload in a row (n >= 1), with up to a quarter of jitter either way.
+inline uint32_t learning_retry_ms(uint8_t failures, uint32_t random) {
+  const uint8_t shift = failures > 0 ? static_cast<uint8_t>(failures - 1U) : 0U;
+  uint32_t delay = shift >= 6 ? kLearningRetryMaxMs : kLearningRetryMinMs << shift;
+  if (delay > kLearningRetryMaxMs) delay = kLearningRetryMaxMs;
+  return delay - delay / 4U + random % (delay / 2U + 1U);
+}
+
+// The envelope up to the status document: {"v":1,"enabled":true,"configured":{...},"status":
+inline void append_learning_prefix(Buffer& out, const LearningSnapshot& snapshot) {
+  out.append(R"({"v":1,"enabled":true,"configured":{"cold_c":)");
+  append_number(out, snapshot.cold_c, 1);
+  out.append(R"(,"zero_c":)");
+  append_number(out, snapshot.zero_c, 1);
+  out.append(R"(,"rated_w":)");
+  append_number(out, snapshot.rated_w, 0);
+  out.append(R"(},"status":)");
+}
+
+inline const char* find_text(const char* data, size_t length, const char* text, size_t from = 0) {
+  const size_t size = std::strlen(text);
+  if (size == 0 || from > length || size > length - from) return nullptr;
+  for (size_t index = from; index + size <= length; ++index) {
+    if (data[index] == text[0] && std::memcmp(data + index, text, size) == 0) return data + index;
+  }
+  return nullptr;
+}
+
+// Removes data from the first `from` up to (not including) the first `to` after it, and returns the new
+// length. Leaves the data as it is when either is missing.
+inline size_t cut_between(char* data, size_t length, const char* from, const char* to) {
+  if (from == nullptr || to == nullptr) return length;
+  const char* start = find_text(data, length, from);
+  if (start == nullptr) return length;
+  const size_t begin = static_cast<size_t>(start - data);
+  const char* stop = find_text(data, length, to, begin + std::strlen(from));
+  if (stop == nullptr) return length;
+  const size_t end = static_cast<size_t>(stop - data);
+  std::memmove(data + begin, data + end, length - end);
+  const size_t kept = length - (end - begin);
+  data[kept] = '\0';
+  return kept;
 }
 
 inline void append_flag(Buffer& out, int8_t value) { out.append(value < 0 ? "null" : (value != 0 ? "true" : "false")); }
@@ -933,7 +1171,10 @@ inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
   append_name_field(out, "strategy", state.strategy);
   append_name_field(out, "connection", state.connection);
   append_number_field(out, "wifi_rssi_dbm", state.wifi_rssi_dbm, 0);
-  out.append(R"(},"heat_pumps":[)");
+  append_flag_field(out, "chill_support", state.chill_support);
+  out.append(R"(},"chill_help":)");
+  append_name(out, state.chill_help);
+  out.append(R"(,"heat_pumps":[)");
   for (uint8_t index = 0; index < count; ++index) {
     const auto& pump = state.heat_pumps[index];
     out.appendf(R"(%s{"id":%u,"running":)", index == 0 ? "" : ",", static_cast<unsigned>(index + 1));
@@ -960,6 +1201,41 @@ inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
     append_flag_field(out, "bottom_plate_heater", pump.bottom_plate_heater);
     out.append_char('}');
   }
+  out.append(R"(],"chills":[)");
+  const uint8_t chill_count = state.chill_count > kChillsMax ? kChillsMax : state.chill_count;
+  for (uint8_t index = 0; index < chill_count; ++index) {
+    const auto& chill = state.chills[index];
+    out.appendf(R"(%s{"slot":%u,"name":)", index == 0 ? "" : ",", static_cast<unsigned>(chill.slot));
+    if (chill.name[0] != '\0') {
+      append_json_string(out, chill.name);
+    } else {
+      out.append("null");
+    }
+    append_flag_field(out, "enabled", chill.enabled);
+    append_flag_field(out, "commissioned", chill.commissioned);
+    append_name_field(out, "link", chill.link);
+    append_name_field(out, "mode", chill.mode);
+    append_flag_field(out, "running", chill.running);
+    append_name_field(out, "manual_mode", chill.manual_mode);
+    append_number_field(out, "setpoint", chill.setpoint, 1);
+    append_name_field(out, "fan", chill.fan);
+    append_number_field(out, "room_temp", chill.room_temp, 1);
+    append_number_field(out, "humidity", chill.humidity, 0);
+    append_number_field(out, "water_in_temp", chill.water_in_temp, 1);
+    append_number_field(out, "water_out_temp", chill.water_out_temp, 1);
+    append_flag_field(out, "flow_ok", chill.flow_ok);
+    append_flag_field(out, "fault", chill.fault);
+    append_name_field(out, "attention", chill.attention);
+    out.append(R"(,"attention_min":)");
+    if (chill.attention != nullptr && chill.attention_min >= 0) {
+      out.appendf("%ld", static_cast<long>(chill.attention_min));
+    } else {
+      out.append("null");
+    }
+    append_name_field(out, "water_tank", chill.water_tank);
+    append_flag_field(out, "hookup_reversed", chill.hookup_reversed);
+    out.append_char('}');
+  }
   out.append(R"(],"incidents_active":)");
   if (state.incidents_active < 0) {
     out.append("null");
@@ -975,8 +1251,8 @@ inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
 
 enum class RequestKind : uint8_t { UNSUPPORTED, HISTORY_DAY, HISTORY_WEEK };
 
-constexpr size_t kHistoryPowerMax = 96;          // Day: 15 min blocks; week: 84 blocks of 2 h.
-constexpr size_t kHistoryEnergyMax = 24;         // Day: hours; week: 7 days.
+constexpr size_t kHistoryPowerMax = 100;         // Day: 15 min blocks (100 on the 25-hour day); week: 84 of 2 h.
+constexpr size_t kHistoryEnergyMax = 25;         // Day: hours (25 on the 25-hour day); week: 7 days.
 constexpr size_t kHistoryCopMax = 28;            // Day: hours; week: 6 h blocks.
 constexpr size_t kHistoryHoursMax = 7 * 24 + 2;  // Six full days, today and a DST hour.
 constexpr uint32_t kCopMinInputWh = 10;
@@ -1021,55 +1297,102 @@ inline uint32_t local_date_key(int64_t at) {
          static_cast<uint32_t>(local.tm_mday);
 }
 
-// Day: the last 23 full hours plus the current one. Week: six full days plus today, from local
-// midnight. Dutch offsets are whole hours, so UTC hours are local hours.
+// Days since 1970-01-01 of a civil date (days_from_civil, H. Hinnant).
+inline int64_t days_from_civil(int64_t year, unsigned month, unsigned day) {
+  year -= month <= 2 ? 1 : 0;
+  const int64_t era = (year >= 0 ? year : year - 399) / 400;
+  const auto year_of_era = static_cast<unsigned>(year - era * 400);
+  const unsigned day_of_year = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
+  const unsigned day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+  return era * 146097 + static_cast<int64_t>(day_of_era) - 719468;
+}
+
+// A local wall-clock time counted as if the zone were UTC, so local times compare without mktime.
+inline int64_t wall_seconds(const struct tm& local) {
+  return days_from_civil(local.tm_year + 1900, static_cast<unsigned>(local.tm_mon + 1),
+                         static_cast<unsigned>(local.tm_mday)) *
+             86400 +
+         local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec;
+}
+
+// The moment a local date (YYYYMMDD) reaches `hour`:00. Never mktime: on the device ESPHome
+// (2026.11) gives localtime_r its own time-zone code and sets no TZ, so mktime there reads local
+// time as UTC and every hour lands an hour late. The offset is taken at `near` and corrected once
+// for a DST change in between. False for the hour skipped in spring.
+inline bool local_hour_start(uint32_t date_key, uint8_t hour, int64_t near, int64_t& out) {
+  const auto when = static_cast<time_t>(near);
+  struct tm local{};
+  localtime_r(&when, &local);
+  const int64_t offset = wall_seconds(local) - near;
+  const int64_t wall =
+      days_from_civil(date_key / 10000U, (date_key / 100U) % 100U, date_key % 100U) * 86400 + hour * 3600;
+  static constexpr int64_t kShifts[] = {0, -3600, 3600};
+  for (const int64_t shift : kShifts) {
+    const int64_t candidate = wall - offset + shift;
+    const auto at = static_cast<time_t>(candidate);
+    struct tm check{};
+    localtime_r(&at, &check);
+    if (wall_seconds(check) == wall) {
+      out = candidate;
+      return true;
+    }
+  }
+  return false;
+}
+
+inline uint16_t blocks_since(int64_t start, int64_t now, int64_t step, size_t most) {
+  const int64_t blocks = (now > start ? now - start : 0) / step + 1;
+  return static_cast<uint16_t>(blocks > static_cast<int64_t>(most) ? static_cast<int64_t>(most) : blocks);
+}
+
+// Day: today from local midnight up to the current 15 min block and hour, like the web app's day.
+// Week: this week from Monday 00:00 local, like the web app's week. Its blocks cover Monday to
+// Sunday; the days still to come stay empty.
 inline void begin_history(HistorySnapshot& history, bool week, int64_t now) {
   std::memset(&history, 0, sizeof(history));
   history.week = week;
   history.to = now;
+  int64_t midnight = now - now % 3600;
+  local_hour_start(local_date_key(now), 0, now, midnight);
   if (!week) {
-    const int64_t first_hour = now - now % 3600 - 23 * 3600;
-    history.from = first_hour;
-    history.power_start = first_hour;
-    history.power_step = 900;
-    history.power_count = 96;
-    history.energy_start = first_hour;
-    history.energy_step = 3600;
-    history.energy_count = 24;
-    history.cop_start = first_hour;
-    history.cop_step = 3600;
-    history.cop_count = 24;
-    history.hours_start = first_hour;
-    history.hours_count = 24;
-  } else {
-    const time_t when = static_cast<time_t>(now);
-    struct tm local{};
-    localtime_r(&when, &local);
-    local.tm_mday -= 6;
-    local.tm_hour = 0;
-    local.tm_min = 0;
-    local.tm_sec = 0;
-    local.tm_isdst = -1;
-    const int64_t midnight = static_cast<int64_t>(mktime(&local));
     history.from = midnight;
     history.power_start = midnight;
+    history.power_step = 900;
+    history.power_count = blocks_since(midnight, now, 900, kHistoryPowerMax);
+    history.energy_start = midnight;
+    history.energy_step = 3600;
+    history.energy_count = blocks_since(midnight, now, 3600, kHistoryEnergyMax);
+    history.cop_start = midnight;
+    history.cop_step = 3600;
+    history.cop_count = blocks_since(midnight, now, 3600, kHistoryCopMax);
+    history.hours_start = midnight;
+    history.hours_count = history.energy_count;
+  } else {
+    const auto when = static_cast<time_t>(now);
+    struct tm local{};
+    localtime_r(&when, &local);
+    const int64_t days_back = (local.tm_wday + 6) % 7;  // Monday 0, Sunday 6.
+    // Noon on Monday lies on the right date, also with a DST change in between.
+    const int64_t noon_back = midnight - days_back * 86400 + 12 * 3600;
+    const uint32_t first_day = local_date_key(noon_back);
+    int64_t start = midnight - days_back * 86400;
+    local_hour_start(first_day, 0, noon_back, start);
+    history.from = start;
+    history.power_start = start;
     history.power_step = 7200;
     history.power_count = 84;
     // Day blocks are labelled start + i * 86400. Starting at noon keeps every label on its own
     // date when a 23- or 25-hour day falls in the week.
-    local.tm_hour = 12;
-    local.tm_isdst = -1;
-    history.energy_start = static_cast<int64_t>(mktime(&local));
+    int64_t labels = start + 12 * 3600;
+    local_hour_start(first_day, 12, noon_back, labels);
+    history.energy_start = labels;
     history.energy_step = 86400;
     history.energy_count = 7;
-    history.cop_start = midnight;
+    history.cop_start = start;
     history.cop_step = 21600;
     history.cop_count = 28;
-    history.hours_start = midnight;
-    const int64_t hours = (now - midnight) / 3600 + 1;
-    history.hours_count = static_cast<uint16_t>(hours < 1                                        ? 1
-                                                : hours > static_cast<int64_t>(kHistoryHoursMax) ? kHistoryHoursMax
-                                                                                                 : hours);
+    history.hours_start = start;
+    history.hours_count = blocks_since(start, now, 3600, kHistoryHoursMax);
   }
   history.first_date_key = local_date_key(history.from);
   for (size_t index = 0; index < kHistoryPowerMax; ++index) {
@@ -1083,14 +1406,8 @@ inline void begin_history(HistorySnapshot& history, bool week, int64_t now) {
 inline void add_history_hour(HistorySnapshot& history, uint32_t date_key, uint8_t hour, uint32_t electrical_wh,
                              uint32_t cooling_input_wh, uint32_t heat_wh, uint32_t boiler_wh) {
   if (hour > 23U || date_key < history.first_date_key) return;
-  struct tm local{};
-  local.tm_year = static_cast<int>(date_key / 10000U) - 1900;
-  local.tm_mon = static_cast<int>((date_key / 100U) % 100U) - 1;
-  local.tm_mday = static_cast<int>(date_key % 100U);
-  local.tm_hour = hour;
-  local.tm_isdst = -1;
-  const int64_t at = static_cast<int64_t>(mktime(&local));
-  if (at < history.hours_start) return;
+  int64_t at = 0;
+  if (!local_hour_start(date_key, hour, history.hours_start, at) || at < history.hours_start) return;
   const int64_t index = (at - history.hours_start) / 3600;
   if (index >= history.hours_count) return;
   history.hour_el_wh[index] = electrical_wh;
@@ -1184,15 +1501,15 @@ inline void append_history_response(Buffer& out, const char* id, const HistorySn
 // Incidents
 // ---------------------------------------------------------------------------
 
-constexpr size_t kIncidentsMax = 24;  // The cloud keeps at most 25 open incidents per controller.
+constexpr size_t kIncidentsMax = 25;  // As many as the cloud keeps open per controller; it refuses a longer list.
 constexpr size_t kIncidentQueueMax = 16;
 constexpr size_t kIncidentChangesPerCheckIn = 4;
 
 enum class IncidentSeverity : uint8_t { INFO, WARNING, CRITICAL };
 
 struct Incident {
-  const char* key;  // Static storage: a catalogue key of the incident manager.
-  uint8_t hp;       // 1 or 2.
+  const char* key;  // Static storage: a catalogue key of the incident manager, or an `installation.` or `chill_N.` key.
+  uint8_t hp;       // 1 or 2; 0 for the installation as a whole and for a Chill.
   IncidentSeverity severity;
 };
 
@@ -1253,9 +1570,9 @@ inline void clear_incidents(IncidentList& list) {
 }
 
 // Adds a current incident. The same key on the same heat pump counts once (unclassified fault bits
-// share a key); an empty key or another heat pump than 1 or 2 is skipped.
+// share a key); an empty key or a heat pump above 2 is skipped. Heat pump 0 is the installation.
 inline void add_incident(IncidentList& list, const char* key, uint8_t hp, IncidentSeverity severity) {
-  if (key == nullptr || key[0] == '\0' || hp < 1 || hp > 2) return;
+  if (key == nullptr || key[0] == '\0' || hp > 2) return;
   const Incident incident{key, hp, severity};
   if (contains_incident(list, incident)) return;
   if (list.count >= kIncidentsMax) {
@@ -1263,6 +1580,172 @@ inline void add_incident(IncidentList& list, const char* key, uint8_t hp, Incide
     return;
   }
   list.items[list.count++] = incident;
+}
+
+// What is wrong with a Chill, as its card in the web app shows it (features/chill-trouble.js and the
+// chips beside its name).
+enum class ChillProblem : uint8_t {
+  NONE,
+  NO_CONTACT,
+  PAIRING_MISMATCH,
+  UNIT_SILENT,
+  UNIT_FAULT,
+  UNIT_LOCKED,
+  FROST_WAIT,
+  FROST_WAIT_LONG,
+  FROST_PAUSE,
+  PROTECTION_LONG,
+  TANK_FULL,
+  TANK_MISSING,
+  HOOKUP_REVERSED,
+};
+
+// The web app calls a wait long from here on (CHILL_TROUBLE_ESCALATE_MIN).
+constexpr int32_t kChillLongWaitMin = 15;
+// A restart or update of the Chill controller, or a WiFi hiccup, is no problem yet. Neither is a fault
+// without a reason: controllers before OpenChill 0.4.8 report a short frost protection that way. Nor is a
+// water tank that is out: its owner is emptying it.
+constexpr uint32_t kChillLongHoldMs = 300000U;
+// Long enough for the reason of a new fault to arrive, and for a flickering value to settle.
+constexpr uint32_t kChillProblemHoldMs = 30000U;
+// A Chill that keeps changing after boot holds the list back no longer than this.
+constexpr uint32_t kChillSettleMaxMs = 360000U;
+
+// A problem counts once it lasted its hold time; until then the previous one stays.
+struct ChillProblemHold {
+  ChillProblem seen{ChillProblem::NONE};
+  ChillProblem current{ChillProblem::NONE};
+  uint32_t since_ms{0};
+  bool started{false};
+};
+
+struct ChillProblemMemory {
+  ChillProblemHold trouble;
+  ChillProblemHold tank;
+  uint32_t first_ms{0};
+  bool sampled{false};
+  bool settled{false};  // False from boot until the first trouble and tank, or none, lasted their hold times.
+};
+
+// Returns whether `seen` lasted `hold_ms` by now.
+inline bool hold_chill_problem(ChillProblemHold& hold, ChillProblem seen, uint32_t hold_ms, uint32_t now_ms) {
+  if (!hold.started || seen != hold.seen) {
+    hold.started = true;
+    hold.seen = seen;
+    hold.since_ms = now_ms;
+  }
+  if (now_ms - hold.since_ms < hold_ms) return false;
+  hold.current = seen;
+  return true;
+}
+
+inline bool is_name(const char* name, const char* expected) {
+  return name != nullptr && std::strcmp(name, expected) == 0;
+}
+
+// The trouble on the card: a broken link first (nothing else is current then), then a fault with the
+// reason the controller gives, then a unit that was asked to run but keeps holding a protection. A link
+// that stays on "connecting" counts as broken too: OpenQuatt can't use that Chill.
+inline ChillProblem chill_trouble(const ChillSnapshot& chill) {
+  if (is_name(chill.link, "auth_failed")) return ChillProblem::PAIRING_MISMATCH;
+  if (!is_name(chill.link, "connected")) return ChillProblem::NO_CONTACT;
+  const bool long_wait = chill.attention_min >= kChillLongWaitMin;
+  if (chill.fault == 1) {
+    if (is_name(chill.attention, "unit_silent")) return ChillProblem::UNIT_SILENT;
+    if (is_name(chill.attention, "unit_locked")) return ChillProblem::UNIT_LOCKED;
+    if (is_name(chill.attention, "frost_wait"))
+      return long_wait ? ChillProblem::FROST_WAIT_LONG : ChillProblem::FROST_WAIT;
+    if (is_name(chill.attention, "frost_pause")) return ChillProblem::FROST_PAUSE;
+    return ChillProblem::UNIT_FAULT;  // Also without a reason, or with one this version does not know.
+  }
+  const bool asked_to_run = is_name(chill.mode, "cooling") || is_name(chill.mode, "heating");
+  if (asked_to_run && long_wait && is_name(chill.attention, "unit_protection")) return ChillProblem::PROTECTION_LONG;
+  return ChillProblem::NONE;
+}
+
+inline uint32_t chill_trouble_hold_ms(const ChillSnapshot& chill, ChillProblem trouble) {
+  const bool link_problem = trouble == ChillProblem::NO_CONTACT || trouble == ChillProblem::PAIRING_MISMATCH;
+  const bool unexplained = trouble == ChillProblem::UNIT_FAULT && chill.attention == nullptr;
+  return link_problem || unexplained ? kChillLongHoldMs : kChillProblemHoldMs;
+}
+
+// Static storage, because an incident keeps the pointer. The slot is part of the key: the cloud keeps
+// one open incident per key.
+inline const char* chill_problem_key(uint8_t slot, ChillProblem problem) {
+  static const char* const kKeys[][kChillsMax] = {
+      {"", ""},
+      {"chill_1.no_contact", "chill_2.no_contact"},
+      {"chill_1.pairing_mismatch", "chill_2.pairing_mismatch"},
+      {"chill_1.unit_silent", "chill_2.unit_silent"},
+      {"chill_1.unit_fault", "chill_2.unit_fault"},
+      {"chill_1.unit_locked", "chill_2.unit_locked"},
+      {"chill_1.frost_wait", "chill_2.frost_wait"},
+      {"chill_1.frost_wait_long", "chill_2.frost_wait_long"},
+      {"chill_1.frost_pause", "chill_2.frost_pause"},
+      {"chill_1.protection_long", "chill_2.protection_long"},
+      {"chill_1.water_tank_full", "chill_2.water_tank_full"},
+      {"chill_1.water_tank_missing", "chill_2.water_tank_missing"},
+      {"chill_1.hookup_reversed", "chill_2.hookup_reversed"},
+  };
+  static_assert(sizeof(kKeys) / sizeof(kKeys[0]) == static_cast<size_t>(ChillProblem::HOOKUP_REVERSED) + 1);
+  const auto index = static_cast<size_t>(problem);
+  if (slot < 1 || slot > kChillsMax || index >= sizeof(kKeys) / sizeof(kKeys[0])) return "";
+  return kKeys[index][slot - 1];
+}
+
+// What is red on the card is critical, so the app gets a push message. A first wait after a frost
+// protection is red too, but clears by itself, and so is a tank that is out, but its owner took it.
+inline IncidentSeverity chill_problem_severity(ChillProblem problem) {
+  switch (problem) {
+    case ChillProblem::FROST_WAIT:
+    case ChillProblem::PROTECTION_LONG:
+    case ChillProblem::TANK_MISSING:
+    case ChillProblem::HOOKUP_REVERSED:
+      return IncidentSeverity::WARNING;
+    default:
+      return IncidentSeverity::CRITICAL;
+  }
+}
+
+// Adds the current problems of one Chill, on heat pump 0. Only for a paired Chill that is enabled and
+// commissioned: OpenQuatt does not use any other. Call it with every sample. Until the first sample
+// after boot that lasted, the list stays incomplete: the cloud would otherwise resolve a problem that
+// is still there and report it (and push it) again. While OpenQuatt itself has no network, a lost link
+// says nothing about the Chill: what was current stays, and the hold times start again afterwards.
+inline void add_chill_incidents(IncidentList& list, const ChillSnapshot& chill, bool network_up,
+                                ChillProblemMemory& memory, uint32_t now_ms) {
+  const bool in_use = chill.enabled == 1 && chill.commissioned == 1 && !is_name(chill.link, "unpaired") &&
+                      !is_name(chill.link, "disabled");
+  if (!in_use) {
+    memory = ChillProblemMemory{};
+    memory.settled = true;
+    return;
+  }
+  if (!network_up) {
+    memory.trouble.started = memory.tank.started = false;
+  } else {
+    if (!memory.sampled) {
+      memory.sampled = true;
+      memory.first_ms = now_ms;
+    }
+    // The tank is only known while connected; a lost link says nothing about it.
+    bool tank_lasted = true;
+    if (is_name(chill.link, "connected") && chill.water_tank != nullptr && !is_name(chill.water_tank, "unknown")) {
+      const ChillProblem tank = is_name(chill.water_tank, "full")      ? ChillProblem::TANK_FULL
+                                : is_name(chill.water_tank, "missing") ? ChillProblem::TANK_MISSING
+                                                                       : ChillProblem::NONE;
+      const uint32_t tank_hold_ms = tank == ChillProblem::TANK_MISSING ? kChillLongHoldMs : kChillProblemHoldMs;
+      tank_lasted = hold_chill_problem(memory.tank, tank, tank_hold_ms, now_ms);
+    }
+    const ChillProblem trouble = chill_trouble(chill);
+    const bool lasted = hold_chill_problem(memory.trouble, trouble, chill_trouble_hold_ms(chill, trouble), now_ms);
+    if ((lasted && tank_lasted) || now_ms - memory.first_ms >= kChillSettleMaxMs) memory.settled = true;
+  }
+  if (!memory.settled) list.complete = false;
+  const ChillProblem problems[] = {memory.trouble.current, memory.tank.current,
+                                   chill.hookup_reversed == 1 ? ChillProblem::HOOKUP_REVERSED : ChillProblem::NONE};
+  for (const ChillProblem problem : problems)
+    add_incident(list, chill_problem_key(chill.slot, problem), 0, chill_problem_severity(problem));
 }
 
 // A full queue drops its oldest change: the list in every check-in still brings the cloud up to date.

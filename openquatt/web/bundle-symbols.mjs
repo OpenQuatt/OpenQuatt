@@ -4,8 +4,7 @@ import { fileURLToPath } from "node:url";
 import { CSS_SOURCE_FILES } from "./css-source-list.mjs";
 
 const webDir = path.dirname(fileURLToPath(import.meta.url));
-// Keep the OpenQuatt namespace so generated selectors cannot style the
-// separately loaded ESPHome fallback UI on the same page.
+// Keep generated selectors in the OpenQuatt namespace to avoid style collisions.
 const CLASS_SYMBOL_PREFIX = "oq-";
 const CUSTOM_PROPERTY_SYMBOL_PREFIX = "--oq-";
 const SYMBOL_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -69,7 +68,6 @@ export const STABLE_CSS_CLASS_NAMES = Object.freeze([
   "oq-helper-hub-kicker",
   "oq-helper-hub-toggle",
   "oq-helper-status-grid",
-  "oq-native-app",
 ]);
 
 const EXTERNAL_PREVIEW_FILES = Object.freeze([

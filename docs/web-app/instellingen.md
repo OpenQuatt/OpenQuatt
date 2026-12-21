@@ -43,11 +43,25 @@ Onder de frequentiesliders zie je voor verwarmen en koelen de hoogste stand binn
 
 Bij **Quatt Hybrid-versie** staat de ingestelde generatie boven de uitgelezen generatie en firmwareversie per buitenunit. Via **Aanpassen** kun je de buitenunits opnieuw laten detecteren.
 
+Bij twee V1-buitenunits toont het technische schema voor beide dezelfde systeemflow. Zie je twee keer 446 L/h, dan is de totale flow 446 L/h. Bij een gemengde Duo toont de V1.5 of V2 de eigen meting, ook als die 0 L/h is. Een streepje betekent dat de meting ontbreekt.
+
+#### Vorstcirculatie
+
+Bij **Flowregeling → Geavanceerde flow-afstelling** stel je **Vorstcirculatie start onder** in (5–15 °C, standaard 5 °C). OpenQuatt start CM98 normaal onder die buitentemperatuur en stopt 1 °C hoger. Na een herstart kan de circulatie ook binnen die 1 °C-band starten. Kies je 15 °C, dan stopt de vorstcirculatie bij 16 °C. De instelling blijft bewaard na een herstart. Ze verandert de beveiliging bij ontbrekende buitentemperatuur en de grens voor opstarten met koud water niet.
+
 #### Elektrische ingangsgrens
 
 Bij `Elektrische ingangsgrens` stel je met `Maximale gezamenlijke netstroom` de gezamenlijke stroomgrens van de buitenunits in. De standaard blijft 16 A voor Single en Duo V1/V1.5 en 20 A voor Duo V2 (de officiële Quatt Duo-specificatie); de kaart toont het indicatieve vermogen bij 230 V als benadering. Hoger instellen kan tot de absolute OpenQuatt-bovengrens (20 respectievelijk 26 A, afgeleid van 2 × de gepubliceerde maximale stroom per buitenunit) en alleen bij betrouwbaar gedetecteerde buitenunits van dezelfde familie. Een waarde boven de standaard waarschuwt direct en vraagt een expliciete bevestiging met oude en nieuwe waarde; alleen een zwaardere installatieautomaat plaatsen is niet voldoende. `Standaardwaarde herstellen` zet de actuele standaardwaarde opnieuw in. Ook een backup met een grens boven de standaard vermeldt dit expliciet bij het herstellen. Power House houdt er vooraf en via gemeten vermogen rekening mee; stooklijn en koelen alleen via gemeten vermogen. Deze instelling is een softwarematige regelgrens, geen elektrische beveiliging; korte stroompieken boven de ingestelde waarde zijn niet volledig uit te sluiten.
 
 #### Aanvullende warmtebron
+
+Bij een aangesloten bron kun je onder **Warmtebron voor verwarming** kiezen tussen **Automatisch**, **Alleen aanvullend** en **Laagste kosten**. Automatisch laat de normale regeling beslissen. Alleen aanvullend gebruikt bij warmtevraag de ketel of e-cv, onafhankelijk van het tarief. OpenQuatt wacht op bevestigde stilstand van alle buitenunits; lopende ontdooiing en beveiligingen behouden voorrang. Voor R1 is een actuele aanvoermeting na de aanvullende bron nodig; OpenTherm moet de ketel kunnen bereiken. Power House gebruikt de warmtevraag, flow en een actuele temperatuur vóór de aanvullende bron om het waterdoel te bepalen; de ingestelde temperatuurlimiet is geen streefwaarde.
+
+**Laagste kosten** kiest in Power House en Stooklijn tussen de warmtepompen en een aangesloten gasbron. De vergelijking gebruikt de actuele all-in tarieven uit **Tarieven en kosten** en de geschatte kosten per kWh nuttige warmte. Een klein prijsverschil houdt de gekozen bron vast. Tijdens dezelfde warmtevraag schakelt OpenQuatt pas om als de andere bron minstens 30 minuten voordeliger blijft buiten die marge. Tijdens ontdooien telt een geldige prijsvergelijking door. De ketel mag pas overnemen als alle buitenunits aantoonbaar stilstaan.
+
+Als OpenTherm tapwater levert terwijl gas al gekozen is, pauzeert de ketel de ruimteverwarming. Een korte meetonderbreking tijdens gasbedrijf houdt de bronkeuze maximaal één minuut vast en blokkeert de keteluitgang tot de meting terug is. Bij een ongeldig tarief, een onbruikbare warmtepompschatting of een ketelstoring vervalt de economische aanvraag direct. De stand kiest alleen automatisch tussen gas en de warmtepompen. Warmtevraag, minimale looptijden en beveiligingen houden voorrang. Eerder geboekte kosten blijven staan.
+
+De keuze blijft opgeslagen na herstart, maar zonder verse metingen wordt er niet overgenomen. Bij **Alleen aanvullend** start de warmtepomp niet alsnog voor verwarming als de aanvullende bron niet beschikbaar is. Kies **Automatisch** om de warmtepomp weer vrij te geven. Koelen en vorstbeveiliging veranderen niet.
 
 Bij `Aanvullende warmtebron` leg je eerst vast of OpenQuatt een warmtebron fysiek kan aansturen. Daarna kies je afzonderlijk voor `Hybride verwarmen bij vermogenstekort` en `Overnemen wanneer de warmtepomp niet beschikbaar is`. Overname staat standaard uit. OpenQuatt schakelt pas over nadat de warmtepompen veilig zijn gestopt en flow, aanvoertemperatuur en aansturing geldig zijn. Een korte communicatiedip telt niet als uitval.
 
@@ -85,7 +99,13 @@ Alleen op de Heatpump Controller Q-edition. Bij `Hulprelais (R2)` kies je wat R2
 
 ### Tarieven en kosten
 
-Vul op ondersteunde controllers je vaste prijs voor stroom (€/kWh) en gas (€/m³) in. Schakel in welke tarieven OpenQuatt mag gebruiken. Kies voor aanvullende warmte gas of elektrisch, passend bij je installatie. De instellingen veranderen de aansturing niet: OpenQuatt gebruikt ze alleen om nieuwe kosten te registreren. Bekijk de bedragen onder [Verbruik en energie](energie.md).
+Kies voor stroom (€/kWh) en gas (€/m³) afzonderlijk welke tariefbron de controller gebruikt. De actuele prijzen tellen mee voor nieuwe kosten en, als je **Laagste kosten** hebt gekozen, voor de keuze van de warmtebron.
+
+Met **Tarief toevoegen** leg je een periode vast voor stroom, gas of beide. De einddatum telt mee. Laat je **Tot en met** leeg, dan loopt de periode door tot de volgende periode voor diezelfde energiedrager. Begint het volgende stroomcontract op 1 januari 2027, dan eindigt de vorige stroomperiode op 31 december 2026. Gas loopt onafhankelijk door.
+
+**Gepland** betekent dat de begindatum nog moet komen. Een geplande periode voor stroom of gas gaat om 00.00 uur lokale tijd in zodra de controller de tijd betrouwbaar kan vaststellen. Dat geldt ook voor dynamische tarieven en normaal/dal voor stroom. De nieuwe prijzen gelden voor de kostenboeking en voor **Laagste kosten**. De bestaande wachttijd en schakelvoorwaarden voor de warmtebron blijven gelden. Per energiedrager blijft de huidige instelling in gebruik tot de eerste tariefperiode ingaat.
+
+Met een tarief voor een afgesloten periode kun je [ontbrekende kosten aanvullen of eerder geboekte kosten herberekenen](energie.md#een-tarief-toepassen-op-eerder-verbruik).
 
 ### Verwarmen
 
@@ -174,7 +194,6 @@ een wijziging van bronnen, instellingen of regelmodus beëindigt het opwarmen.
 Een verdere verhoging tijdens opwarmen past het einddoel aan. Na beëindigen is een
 nieuwe setpointverhoging met voldoende kamerverschil nodig; de normale bron- en
 veiligheidsvoorwaarden blijven gelden.
-Bij CIC moeten kamertemperatuur en setpoint in het nieuwste feedantwoord staan.
 Een oude waarde die nog zichtbaar is, houdt de opwarmsessie niet actief.
 
 De eerste versie werkt alleen met Power House op basis van het huismodel.
@@ -351,6 +370,35 @@ Een test zonder eindtijd stopt zodra je **Terug naar automatisch** kiest of zodr
 
 **Ontluchten** draait in CM100 een pomp-only programma van 5 minuten met een rustige start, pomp-pulsen en stabilisatie. Tijdens een rustpuls mag de gemeten flow kort naar nul zakken. De routine stopt met een fout zodra 120 seconden aaneengesloten geen geldige flow van minstens 20 L/h is gedetecteerd. De gevraagde iPWM toont de opdracht van het programma, niet een bevestiging dat de pomp draait of water stroomt. Het resultaat onderscheidt **Mislukt** met foutreden van **Afgebroken**. Na een fout of afbreken keert de routine niet automatisch terug naar Auto; de optie voor terugkeer naar Auto geldt alleen bij normaal afronden.
 
+#### Flowschatting
+
+Start de service (CM100) en open **Flowschatting**. Laat de kleppen tijdens de meting in
+dezelfde stand staan en gebruik geen warm water. De routine gebruikt de geselecteerde
+flowmeter. Ze stuurt bij Single één pomp aan en bij Duo beide pompen met dezelfde iPWM.
+Bij een gecombineerde Duo-meting gebruikt ze de laagste van beide flowwaarden. Voor
+elke meting moeten beide buitenunits een nieuwe waarde doorgeven.
+De opdracht daalt van 850 naar 50 in stappen van 100. Per stap wacht de routine op
+bevestigde pompaansturing en drie verse, stabiele flowmetingen. Bij lage pompaansturing
+mag de flow aanvankelijk nul zijn. De volledige sweep moet een duidelijke toename
+laten zien. Het meetvenster toont de geschatte resterende tijd.
+Tijdens de pompkalibratie kan de lowflow-melding uitblijven als alle warmtebronnen
+stilstaan. Met een ingestelde OpenTherm-ketel moet een recente ketelstatus
+bevestigen dat verwarming, warm water en de brander uit zijn. De
+minimumflowbeveiliging voor compressorbedrijf blijft actief.
+
+Na negen geldige meetpunten slaat OpenQuatt de ijklijn op. Bij afbreken of mislukken
+van de meting blijft een eerder opgeslagen ijklijn beschikbaar. De instellingenback-up en de
+volledige back-up bevatten de ijklijn die bij de huidige flowconfiguratie past.
+OpenQuatt zet die alleen terug op de controller die de back-up maakte en bij een
+passende flowconfiguratie. Bij een andere controller of onbekende herkomst slaat
+OpenQuatt de ijklijn over. Een bestaande ijklijn blijft bewaard en de rest van de
+back-up wordt normaal hersteld. Maak opnieuw een ijklijn via **Service → Flowschatting**
+na vervanging van de controller of aanpassingen aan het hydraulische circuit.
+**Geschatte flow** interpoleert tussen
+de meetpunten wanneer de pompen binnen het geijkte bereik draaien. Bij gewoon bedrijf
+gebruikt de minimumflowcontrole de geselecteerde flowmeter. Zie
+[Noodbedrijf via ijklijn](bronnen.md#noodbedrijf-via-ijklijn) voor de handmatige omschakeling.
+
 #### Flowregeling afstellen
 
 Start de service (CM100) en open **Flowregeling afstellen**. OpenQuatt voert twee
@@ -387,7 +435,7 @@ De `Boiler power test` stabiliseert eerst de flow en meet daarna het afgegeven k
 
 #### Temperatuursensoren kalibreren
 
-De taak `Temperatuursensoren kalibreren` bepaalt naast de relatieve offsets van HP1/HP2 ook een offset voor de actieve aanvoertemperatuurbron. Het resultaat wordt pas actief na `Offsets toepassen`. OpenQuatt bewaart afzonderlijke aanvoercorrecties voor lokale PT1000, lokale DS18B20, CIC en Home Assistant en activeert bij een bronwissel automatisch de passende correctie. De CIC-correctie blijft geldig na een gewijzigde feed-URL; een andere Home Assistant-invoer vereist wel een nieuwe kalibratie. Een korte automatische fallback tijdens een bronstoring wordt ongecorrigeerd gebruikt en wist geen opgeslagen bronkalibratie.
+De taak `Temperatuursensoren kalibreren` bepaalt naast de relatieve offsets van HP1/HP2 ook een offset voor de actieve aanvoertemperatuurbron. Het resultaat wordt pas actief na `Offsets toepassen`. OpenQuatt bewaart afzonderlijke aanvoercorrecties voor lokale PT1000, lokale DS18B20 en Home Assistant en activeert bij een bronwissel automatisch de passende correctie. De CIC-correctie blijft geldig na een gewijzigde feed-URL; een andere Home Assistant-invoer vereist wel een nieuwe kalibratie. Een korte automatische fallback tijdens een bronstoring wordt ongecorrigeerd gebruikt en wist geen opgeslagen bronkalibratie.
 
 #### Installatiebewaking
 

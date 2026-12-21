@@ -109,7 +109,7 @@ import { formatNumber, t } from "../i18n/index.js";
     const keys = getQuickStartStepHydrationKeys(stepId);
     try {
       await refreshEntities(keys, "all", { concurrency: FAST_VIEW_ENTITY_REFRESH_CONCURRENCY });
-      if (state.quickStartModalOpen && state.currentStep === stepId && !state.nativeOpen) {
+      if (state.quickStartModalOpen && state.currentStep === stepId) {
         render();
       }
     } catch (_error) {
@@ -216,9 +216,7 @@ import { formatNumber, t } from "../i18n/index.js";
   export async function applyQuickStartFlowSourceConfiguration() {
     const model = getQuickStartFlowSourceModel();
     if (!model.canApply) {
-      state.controlError = model.requiresCic
-        ? t("quickStartActions.flowNeedCic")
-        : t("quickStartActions.flowNotAvailable");
+      state.controlError = t("quickStartActions.flowNotAvailable");
       render();
       return;
     }
@@ -246,21 +244,13 @@ import { formatNumber, t } from "../i18n/index.js";
     };
 
     try {
-      if (model.requiresCic) {
-        await applyValue("cicFeedUrl", model.normalizedDraftUrl);
-        await applyValue("cicPollingEnabled", true);
-        await applyValue("flowSource", "CIC");
-        state.quickStartCicFeedUrlDraft = null;
-        state.controlNotice = t("quickStartActions.flowCicApplied");
-      } else {
-        if (model.qFlowTarget) {
-          await applyValue("qFlowSource", model.qFlowTarget);
-        }
-        await applyValue("flowSource", "Outdoor unit");
-        state.controlNotice = model.qFlowTarget === "Local"
-          ? t("quickStartActions.flowLocalApplied")
-          : t("quickStartActions.flowOduApplied");
+      if (model.qFlowTarget) {
+        await applyValue("qFlowSource", model.qFlowTarget);
       }
+      await applyValue("flowSource", "Outdoor unit");
+      state.controlNotice = model.qFlowTarget === "Local"
+        ? t("quickStartActions.flowLocalApplied")
+        : t("quickStartActions.flowOduApplied");
       await refreshEntities(QUICK_START_FLOW_SOURCE_KEYS, "all");
     } catch (error) {
       state.controlError = t("quickStartActions.flowApplyFailed", { message: error.message });
@@ -463,9 +453,7 @@ import { formatNumber, t } from "../i18n/index.js";
 export async function applyQuickStartThermostatSourceConfiguration() {
     const model = getQuickStartThermostatSourceModel();
     if (!model.canApply) {
-      state.controlError = model.selectedSource === "CIC"
-        ? t("quickStartActions.thermostatNeedCic")
-        : t("quickStartActions.thermostatNotAvailable");
+      state.controlError = t("quickStartActions.thermostatNotAvailable");
       render();
       return;
     }
@@ -495,18 +483,12 @@ export async function applyQuickStartThermostatSourceConfiguration() {
     try {
       if (model.selectedSource === "OT thermostat") {
         await applyValue("otEnabled", true);
-      } else if (model.selectedSource === "CIC") {
-        await applyValue("cicFeedUrl", model.normalizedDraftUrl);
-        await applyValue("cicPollingEnabled", true);
-        state.quickStartCicFeedUrlDraft = null;
       }
       await applyValue("roomTempSource", model.selectedSource);
       await applyValue("roomSetpointSource", model.selectedSource);
       state.controlNotice = model.selectedSource === "OT thermostat"
         ? t("quickStartActions.thermostatOtApplied")
-        : model.selectedSource === "CIC"
-          ? t("quickStartActions.thermostatCicApplied")
-          : t("quickStartActions.thermostatHaApplied");
+        : t("quickStartActions.thermostatHaApplied");
       await refreshEntities(QUICK_START_THERMOSTAT_SOURCE_KEYS, "all");
     } catch (error) {
       state.controlError = t("quickStartActions.thermostatApplyFailed", { message: error.message });

@@ -30,9 +30,7 @@
 #include "oq_ph_daily_record_quality_json.h"
 #include "oq_ph_daily_collection_state_json.h"
 #include "oq_sensor_source_runtime.h"
-#ifdef USE_OPENQUATT_WEATHER
 #include "../learning/oq_ph_forecast_logic.h"
-#endif
 #include "../performance/hp_perf_limits.h"
 #include "oq_supervisory_power_limiter_runtime.h"
 
@@ -126,9 +124,7 @@ struct RuntimeStorage {
   bool measurement_context_changed = false, evaluation_policy_changed = false, reset_requested = false;
   const esp_partition_t* partition = nullptr;
   SnapshotDiagnostics source_diagnostics;
-#ifdef USE_OPENQUATT_WEATHER
   bool forecast_heat_valid = false;
-#endif
   uint64_t max_tick_us = 0;
   uint64_t house_capacity_max_us = 0;
 };
@@ -155,6 +151,39 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
                              .publish_shadow_json(state.json, length, shadow.expires_ms, shadow.generation,
                                                   state.input.context_revision))
       id(oq_ph_learning_status_endpoint).invalidate_shadow();
+  }
+
+  // Changes when the copy in OpenQuatt Cloud is out of date: a finished day, a new or withdrawn house line
+  // from the fit, a reset, or learning that starts or stops. Only state that does not follow the current
+  // observation, so a compressor stop or a boiler run does not count. Read-only; main loop.
+  uint32_t cloud_fingerprint() const {
+    if (!storage_) return 0U;
+    const auto& state = storage_[0];
+    const auto& learner = state.learner;
+    const auto& batch = learner.batch_result;
+    uint32_t hash = 2166136261U;  // FNV-1a
+    const auto mix = [&hash](uint32_t value) {
+      for (int shift = 0; shift < 32; shift += 8) {
+        hash ^= (value >> shift) & 0xFFU;
+        hash *= 16777619U;
+      }
+    };
+    const auto bits = [](float value) {
+      uint32_t out = 0U;
+      if (std::isfinite(value)) std::memcpy(&out, &value, sizeof(out));
+      return out;
+    };
+    const size_t count = learner.record_count;
+    mix(static_cast<uint32_t>(count));
+    mix(count > 0U ? learner.records[count - 1U].end_epoch_s : 0U);
+    mix((learner.initialized ? 1U : 0U) | (learner.blocked ? 2U : 0U) | (learner.opted_in ? 4U : 0U) |
+        (batch.advice_ready ? 8U : 0U) | (batch.candidate_available ? 16U : 0U));
+    mix(static_cast<uint32_t>(batch.status));
+    if (batch.candidate_available) {
+      mix(bits(batch.candidate.heat_loss_w_per_k));
+      mix(bits(batch.candidate.zero_power_temp_c));
+    }
+    return hash;
   }
 
   void pause(LearningStatus rejection = LearningStatus::SEGMENT_INELIGIBLE) {
@@ -196,7 +225,9 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     if (state.reset_requested) tick();  // A pending explicit reset wins over persistence.
     daily_restart_ticket.arm(state.journal, false, state.system_supply_observed);
     const auto clock = id(oq_time).now();
-    if (state.daily_restore_pending || !state.learner.initialized || state.reset_requested || !clock.is_valid()) return;
+    if (state.daily_restore_pending || !state.learner.initialized || state.reset_requested ||
+        state.journal.wait_for_clock_epoch_s != 0 || !clock.is_valid())
+      return;
     const bool saved = save_checkpoint_(state, clock.timestamp, oq_sources::monotonic_ms(), true);
     state.restart_checkpoint_verified = saved;
     daily_restart_ticket.arm(state.journal, saved, state.system_supply_observed);
@@ -517,15 +548,9 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const auto calorimetry = evaluate_calorimetry(input, state.config.quality);
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
     if (archive_observer_) {
-      const auto route = static_cast<oq_sources::LearningSourceRoute>(input.flow_lph.source.id);
-      const uint32_t cic_endpoint =
-          route == oq_sources::LearningSourceRoute::CIC_FLOW
-              ? oq_supply_calibration::fingerprint(oq_supply_calibration::SOURCE_CIC, id(cic_feed_url).state.c_str())
-              : 0;
       const auto heat =
           input.system_heat_enabled ? evaluate_system_calorimetry(input, state.config.quality) : calorimetry;
-      archive_observer_(input, heat, context_valid ? context : PassiveContextView{}, cic_endpoint,
-                        state.archive_supply_offset_c);
+      archive_observer_(input, heat, context_valid ? context : PassiveContextView{}, 0, state.archive_supply_offset_c);
     }
 #endif
     const auto batch =
@@ -534,16 +559,14 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const auto dynamic =
         build_learning_snapshot(input, state.config.quality, SnapshotPurpose::THERMAL_DYNAMIC, &calorimetry);
     state.source_diagnostics = combined_snapshot_diagnostics(batch, dynamic);
-#ifdef USE_OPENQUATT_WEATHER
     state.forecast_heat_valid = calorimetry.valid;
-#endif
     state.tick = PassiveTickInput{};
     auto& tick = state.tick;
     tick.context = context_valid ? context
                                  : PassiveContextView{state.learner.context_bytes, state.learner.context_size,
                                                       state.learner.context_revision};
     tick.now_monotonic_ms = now_ms;
-    tick.now_epoch_s = epoch;
+    tick.now_epoch_s = state.journal.wait_for_clock_epoch_s == 0 ? epoch : 0;
     tick.opted_in = enabled;
     tick.context_valid = context_valid;
     tick.active_line = active_line_();
@@ -691,7 +714,8 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const bool persistence_window_safe = input.operation.service_or_ota_valid && !input.operation.service_or_ota;
     if (state.learner.initialized && !state.learner.blocked && epoch != 0 && persistence_window_safe &&
         !state.daily_restore_pending) {
-      if (!reset_processed && !state.restart_prepared && state.journal.available && state.journal.loaded) {
+      if (!reset_processed && !state.restart_prepared && state.journal.available &&
+          (state.journal.loaded || state.journal.clock_backup().bytes)) {
         process_backup_restore_(state, epoch, now_ms);
       }
       save_checkpoint_(state, epoch, now_ms, false);
@@ -702,7 +726,6 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     if (elapsed > state.max_tick_us) state.max_tick_us = elapsed;
   }
 
-#ifdef USE_OPENQUATT_WEATHER
   // Read-only main-loop adapter. Reuse the learner's selected receipts and
   // operational exclusions; the experiment never substitutes requested watts.
   oq_power_house::forecast::Observation forecast_observation() const {
@@ -724,12 +747,20 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     observation.epoch = tick.now_epoch_s;
     observation.context = tick.context.context_revision;
     observation.model_samples = state.summary.thermal.accepted_samples;
-    observation.defrost_active = tick.defrost_active;
+    using Issue = oq_power_house::forecast::InputIssue;
+    if (tick.defrost_active) {
+      observation.interruption = Issue::DEFROST;
+      return observation;
+    }
+    const auto returning_oil = [&](const HeatPumpRawMeasurements& hp) {
+      return hp.present && hp.oil_return_active.value &&
+             live_measurement_fresh(hp.oil_return_active, tick.now_monotonic_ms);
+    };
+    const bool oil_return = returning_oil(state.input.hp1) || returning_oil(state.input.hp2);
     const auto& snapshot = tick.dynamic_snapshot;
-    if (observation.defrost_active) return observation;
-    if (!tick.dynamic_snapshot_available || !passive_runtime_detail::snapshot_matches_tick(snapshot, tick) ||
+    if (oil_return || !tick.dynamic_snapshot_available ||
+        !passive_runtime_detail::snapshot_matches_tick(snapshot, tick) ||
         validate_snapshot(snapshot, state.config.quality) != LearningStatus::OK) {
-      using Issue = oq_power_house::forecast::InputIssue;
       const auto& quality = state.config.quality;
       const auto available = [&](const PhysicalMeasurement<float>& value, float low, float high) {
         source_detail::MeasurementMeta receipt;
@@ -744,6 +775,8 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
         observation.missing_input = Issue::OUTSIDE_TEMPERATURE;
       else if (!available(state.input.setpoint_c, quality.setpoint_min_c, quality.setpoint_max_c))
         observation.missing_input = Issue::SETPOINT;
+      else if (oil_return)
+        observation.interruption = Issue::OIL_RETURN;
       else if (!state.forecast_heat_valid)
         observation.missing_input = Issue::HEAT_OUTPUT;
       return observation;
@@ -758,7 +791,6 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     observation.c_wh_per_k = state.summary.thermal.thermal_capacity_wh_per_k;
     return observation;
   }
-#endif
 
  private:
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
@@ -906,13 +938,82 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     auto& endpoint = id(oq_ph_learning_status_endpoint);
     esphome::openquatt_common::PsramBuffer<uint8_t> incoming;
     uint32_t ticket = 0;
-    if (!endpoint.take_backup_restore(incoming, ticket)) return;
-    endpoint.finish_backup_restore(ticket, restore_backup_(state, {incoming.data(), incoming.size()}, epoch, now_ms));
+    BackupEndpoint::RestoreRequest request;
+    if (!endpoint.take_backup_restore(incoming, ticket, request)) return;
+    const LearningJournalSlotView slot{incoming.data(), incoming.size()};
+    if (request.mode == BackupEndpoint::RestoreMode::CLOCK) {
+      endpoint.finish_backup_restore(ticket, recover_clock_backup_(state, slot, epoch, request.clock_epoch_s, now_ms));
+    } else if (state.journal.loaded) {
+      endpoint.finish_backup_restore(
+          ticket, restore_backup_(state, slot, epoch, now_ms, request.mode == BackupEndpoint::RestoreMode::MODEL));
+    } else {
+      endpoint.finish_backup_restore(ticket, {BackupEndpoint::BackupState::REFUSED});
+    }
+  }
+
+  __attribute__((noinline)) BackupEndpoint::BackupReport recover_clock_backup_(RuntimeStorage& state,
+                                                                               const LearningJournalSlotView& slot,
+                                                                               uint32_t epoch, uint32_t reference_epoch,
+                                                                               uint64_t now_ms) {
+    using Result = BackupEndpoint::BackupState;
+    const auto current = passive_runtime_dataset(state.learner);
+    const auto& context = current.context;
+    const auto& config = state.config;
+    if (!clock_recovery_time_matches(epoch, reference_epoch) ||
+        !state.journal.matches_clock_backup(slot, context, config.quality))
+      return {Result::REFUSED};
+    const auto source = state.journal.clock_journal();
+    const auto metadata = inspect_learning_journal(source, context.bytes, context.size, epoch, config.quality);
+    if (metadata.status != LearningJournalStatus::CLOCK_BEFORE_JOURNAL) return {Result::REFUSED};
+    const LearningJournalRecords backup{source, metadata.context_size, metadata.record_count};
+    esphome::openquatt_common::PsramObjectArray<LearningBackupMerge, 1> merge;
+    if (!merge.allocate() || !merge[0].prepare(current, backup, epoch, 0)) return {Result::REFUSED};
+    auto& recovered = merge[0];
+    ThermalModelState thermal;
+    uint32_t thermal_epoch = 0;
+    const auto load_thermal = [&](const LearningJournalRecords& records) {
+      return records.restore_thermal(thermal, config.thermal_model, now_ms, context.context_revision, thermal_epoch) &&
+             thermal_epoch <= epoch;
+    };
+    bool take_thermal = load_thermal(backup);
+    const auto previous_slot = state.journal.previous_clock_journal(slot);
+    const auto previous = inspect_learning_journal(previous_slot, context.bytes, context.size, epoch, config.quality);
+    if (previous.status == LearningJournalStatus::OK ||
+        previous.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL) {
+      const LearningJournalRecords previous_records{previous_slot, previous.context_size, previous.record_count};
+      if (!recovered.add_backup(previous_records, epoch, context.context_revision, 0)) return {Result::REFUSED};
+      if (!take_thermal) take_thermal = load_thermal(previous_records);
+    }
+    if (recovered.count == 0 && !take_thermal) return {Result::REFUSED};
+    if (!state.journal.recover_clock(
+            slot, {recovered.records, recovered.count, context}, config.quality, epoch, reference_epoch, now_ms,
+            [&state](size_t index) { return erase_slot_(state.partition, index); },
+            [&state](size_t index, const uint8_t* data, size_t size) {
+              return esp_partition_write(state.partition, slot_offset_(index), data, size) == ESP_OK;
+            },
+            [&state](size_t index, uint8_t* data, size_t size) {
+              return read_slot_(state.partition, index, data, size);
+            },
+            take_thermal ? &thermal : nullptr, take_thermal ? thermal_epoch : 0))
+      return {Result::UNCERTAIN, 0, recovered.existing, recovered.skipped};
+
+    std::copy_n(recovered.records, recovered.count, state.learner.records);
+    state.learner.record_count = recovered.count;
+    state.learner.restored_records = recovered.count > 0;
+    if (take_thermal) {
+      state.learner.thermal_state = thermal;
+      state.learner.diagnostics.accepted_thermal_intervals = thermal.accepted_samples;
+      state.thermal_epoch = thermal_epoch;
+    }
+    refresh_passive_evaluation(state.learner, config);
+    invalidate_shadow_(oq_power_house::ShadowDemandReason::INACTIVE);
+    return {Result::STORED, recovered.added, recovered.existing, recovered.skipped, take_thermal};
   }
 
   __attribute__((noinline)) BackupEndpoint::BackupReport restore_backup_(RuntimeStorage& state,
                                                                          const LearningJournalSlotView& slot,
-                                                                         uint32_t epoch, uint64_t now_ms) {
+                                                                         uint32_t epoch, uint64_t now_ms,
+                                                                         bool model_only) {
     using Result = BackupEndpoint::BackupState;
     const auto current = passive_runtime_dataset(state.learner);
     const auto& context = current.context;
@@ -923,21 +1024,25 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const LearningJournalRecords backup{slot, metadata.context_size, metadata.record_count};
     if (backup.has_daily_checkpoint()) return {Result::REFUSED};
     esphome::openquatt_common::PsramObjectArray<LearningBackupMerge, 1> merge;
-    if (!merge.allocate()) return {Result::REFUSED};
     const auto& daily = state.learner.batch_accumulator;
-    if (!merge[0].prepare(current, backup, epoch, daily.active ? daily.start_epoch_s : 0)) return {Result::REFUSED};
+    if (!model_only &&
+        (!merge.allocate() || !merge[0].prepare(current, backup, epoch, daily.active ? daily.start_epoch_s : 0)))
+      return {Result::REFUSED};
     ThermalModelState imported_thermal;
     uint32_t imported_epoch = 0;
-    const bool take_thermal = !state.learner.thermal_state.accepted_samples &&
+    const bool take_thermal = (model_only || !state.learner.thermal_state.accepted_samples) &&
                               backup.restore_thermal(imported_thermal, config.thermal_model, now_ms,
                                                      context.context_revision, imported_epoch);
-    auto& merged = merge[0];
-    if (merged.added || take_thermal) {
+    if (model_only && !take_thermal) return {Result::REFUSED};
+    auto* merged = model_only ? nullptr : &merge[0];
+    BackupEndpoint::BackupReport report{Result::STORED};
+    if (merged) report = {Result::STORED, merged->added, merged->existing, merged->skipped};
+    if (report.written || take_thermal) {
       if (daily.active && !valid_daily_checkpoint(daily, config.quality)) return {Result::REFUSED};
       const auto* thermal = take_thermal ? &imported_thermal : &state.learner.thermal_state;
+      const auto dataset = merged ? LearningDatasetView{merged->records, merged->count, context} : current;
       if (!state.journal.save(
-              {merged.records, merged.count, context}, config.quality, epoch, now_ms,
-              state.learner.diagnostics.accepted_batch_records,
+              dataset, config.quality, epoch, now_ms, state.learner.diagnostics.accepted_batch_records,
               [&state](size_t slot) { return erase_slot_(state.partition, slot); },
               [&state](size_t slot, const uint8_t* data, size_t size) {
                 return esp_partition_write(state.partition, slot_offset_(slot), data, size) == ESP_OK;
@@ -946,19 +1051,23 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
                 return read_slot_(state.partition, slot, data, size);
               },
               thermal, take_thermal ? imported_epoch : state.thermal_epoch, &daily, true))
-        return {Result::UNCERTAIN, 0, merged.existing, merged.skipped};
-      std::copy_n(merged.records, merged.count, state.learner.records);
-      state.learner.record_count = merged.count;
-      state.learner.restored_records = merged.count > 0;
+        return {Result::UNCERTAIN, 0, report.existing, report.skipped};
+      if (merged) {
+        std::copy_n(merged->records, merged->count, state.learner.records);
+        state.learner.record_count = merged->count;
+        state.learner.restored_records = merged->count > 0;
+      }
       if (take_thermal) {
         state.learner.thermal_state = imported_thermal;
         state.learner.diagnostics.accepted_thermal_intervals = imported_thermal.accepted_samples;
         state.thermal_epoch = imported_epoch;
+        if (model_only) state.learner.thermal_accumulator = {};
+        report.thermal = true;
       }
-      refresh_passive_evaluation(state.learner, config);
+      if (!model_only) refresh_passive_evaluation(state.learner, config);
       invalidate_shadow_(oq_power_house::ShadowDemandReason::INACTIVE);
     }
-    return {Result::STORED, merged.added, merged.existing, merged.skipped, take_thermal};
+    return report;
   }
 
   bool save_checkpoint_(RuntimeStorage& state, uint32_t epoch, uint64_t now_ms, bool force) {
@@ -1071,9 +1180,6 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
       if (std::isfinite(demand_w)) this->invalidate_shadow_(oq_power_house::ShadowDemandReason::EXTERNAL_OVERRIDE);
     });
     watch_shadow_source_(id(heating_enable_source));
-    id(cic_feed_url).add_on_state_callback([this](const std::string&) {
-      this->invalidate_shadow_(oq_power_house::ShadowDemandReason::SOURCE_CHANGED);
-    });
     watch_measurement_number_(id(hp1_water_in_temp_offset));
     watch_measurement_number_(id(hp1_water_out_temp_offset));
 #if OQ_TOPOLOGY_DUO
@@ -1743,6 +1849,11 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
 
   static void publish_backup_(RuntimeStorage& state, uint32_t epoch) {
     auto& endpoint = id(oq_ph_learning_status_endpoint);
+    const auto clock_backup = state.journal.clock_backup();
+    if (clock_backup.bytes && !state.reset_requested && !state.measurement_context_changed) {
+      endpoint.publish_backup(clock_backup.bytes, clock_backup.size, false, true);
+      return;
+    }
     auto* bytes = reinterpret_cast<uint8_t*>(state.json);
     size_t size = 0;
     const auto* thermal = state.learner.thermal_state.accepted_samples ? &state.learner.thermal_state : nullptr;

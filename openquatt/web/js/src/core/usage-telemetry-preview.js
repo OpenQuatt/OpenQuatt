@@ -40,8 +40,6 @@ export const USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS = [
   "loopTime",
   "espInternalTemp",
   "wifiSignal",
-  "cicPollingEnabled",
-  "cicCompatibilityMode",
   "otEnabled",
   "boilerCvAssistEnabled",
   "boilerConnection",
@@ -50,6 +48,7 @@ export const USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS = [
   "decisionLogHistoryEnabled",
   "lifetimeEnergyHistoryEnabled",
   "houseLearningEnabled",
+  "pt1000IgnoreFaults",
 ];
 
 const INVALID_TEXT_VALUES = new Set(["", "unknown", "unavailable", "nan"]);
@@ -232,8 +231,8 @@ export function createUsageTelemetryPreview(values = {}, options = {}) {
     esp_internal_temp_c: optionalNumber(values.espInternalTemp, 1),
     wifi_rssi_dbm: optionalNumber(values.wifiSignal, 1),
     reset_reason: null,
-    cic_polling_enabled: optionalBoolean(values.cicPollingEnabled),
-    cic_compatibility_enabled: optionalBoolean(values.cicCompatibilityMode),
+    cic_polling_enabled: null,
+    cic_compatibility_enabled: null,
     ot_thermostat_enabled: optionalBoolean(values.otEnabled),
     boiler_assist_enabled: optionalBoolean(values.boilerCvAssistEnabled),
     boiler_connection: boilerConnectionWireValue(values),
@@ -244,6 +243,7 @@ export function createUsageTelemetryPreview(values = {}, options = {}) {
     decision_log_flash_enabled: optionalBoolean(values.decisionLogHistoryEnabled),
     energy_history_flash_enabled: optionalBoolean(values.lifetimeEnergyHistoryEnabled),
     house_learning_enabled: optionalBoolean(values.houseLearningEnabled),
+    pt1000_ignore_faults_enabled: optionalBoolean(values.pt1000IgnoreFaults),
     ram_log_history_enabled: true,
   };
 }

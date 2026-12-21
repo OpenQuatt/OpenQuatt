@@ -1,6 +1,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import binary_sensor, globals as globals_component, time
+from esphome.components.ota import request_ota_state_listeners
 from esphome.const import CONF_ID, CONF_OTA, CONF_PLATFORM
 from esphome.core import CORE, CoroPriority, coroutine_with_priority
 
@@ -83,10 +84,13 @@ async def _runtime_to_code(config):
 
     ota_handoff = cg.new_Pvariable(config[CONF_OTA_HANDOFF_ID])
     await cg.register_component(ota_handoff, config)
+    request_ota_state_listeners()
     cg.add(ota_handoff.set_incident_manager(var))
-    cg.add(ota_handoff.set_minimum_off_ms(config[CONF_MINIMUM_OFF_TIME]))
 
     for ota_config in CORE.config.get(CONF_OTA, []):
         if ota_config[CONF_PLATFORM] == "web_server":
             web_ota = await cg.get_variable(ota_config[CONF_ID])
             cg.add(ota_handoff.set_background_ota(web_ota))
+        elif ota_config[CONF_PLATFORM] == "http_request":
+            download = await cg.get_variable(ota_config[CONF_ID])
+            cg.add(ota_handoff.set_download_ota(download))

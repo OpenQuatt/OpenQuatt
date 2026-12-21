@@ -9,6 +9,18 @@ external_components:
 
 switch:
   - platform: template
+    id: oq_pt1000_ignore_master_initiated_fault_detection_faults
+    name: "PT1000 Ignore Faults"
+    icon: mdi:thermometer-alert
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(water_supply_temp_pt1000).set_ignore_master_initiated_fault_detection_faults(true);
+    on_turn_off:
+      - lambda: id(water_supply_temp_pt1000).set_ignore_master_initiated_fault_detection_faults(false);
+
+  - platform: template
     id: oq_post_dhw_run_through
     name: "Continue heat pump after hot water"
     icon: mdi:heat-pump
@@ -53,12 +65,16 @@ select:
     icon: mdi:source-branch
     entity_category: config
     optimistic: true
-    restore_value: true
+    restore_value: false
     options:
       - Auto
       - Local
       - Outdoor unit
     initial_option: Auto
+    set_action:
+      - lambda: |-
+          using namespace oq_source_preferences;
+          save(preference<PreferenceKey::Q_FLOW, Q_FLOW_VERSION>(id(oq_q_flow_source)), Q_FLOW, x.c_str());
 
   - platform: template
     id: oq_controller_flow_meter
@@ -83,6 +99,7 @@ select:
 number:
   - platform: template
     id: oq_custom_flow_pulses_per_liter
+    update_interval: never
     name: "Custom Flow Meter Pulses Per Liter"
     icon: mdi:counter
     entity_category: config
@@ -194,6 +211,7 @@ sensor:
 
 interval:
   - interval: 5s
+    id: oq_q_pt1000_refresh_interval
     startup_delay: 1s
     then:
       - lambda: |-
@@ -220,4 +238,5 @@ interval:
           }
 
           read_attempted = true;
+          id(water_supply_temp_pt1000).set_ignore_master_initiated_fault_detection_faults(id(oq_pt1000_ignore_master_initiated_fault_detection_faults).state);
           id(water_supply_temp_pt1000).update();

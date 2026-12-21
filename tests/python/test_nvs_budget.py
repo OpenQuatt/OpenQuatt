@@ -23,12 +23,31 @@ def q_config(hp_count: int = 2) -> dict:
 class NvsBudgetTest(unittest.TestCase):
     def test_custom_budget_tracks_configured_components_and_hp_instances(self) -> None:
         self.assertEqual(sum(budget.estimate_custom_preferences({}).values()), 0)
-        self.assertEqual(sum(budget.estimate_custom_preferences(q_config(1)).values()), 76)
-        self.assertEqual(sum(budget.estimate_custom_preferences(q_config(2)).values()), 85)
+        self.assertEqual(sum(budget.estimate_custom_preferences(q_config(1)).values()), 162)
+        duo = budget.estimate_custom_preferences(q_config(2))
+        # Twee proefrecords van 160 bytes, twee catalogi van 468 bytes en twee correctierecords van 536 bytes.
+        self.assertEqual(duo["openquatt_energy_history"], 2 * (7 + 17 + 19))
+        self.assertEqual(sum(duo.values()), 171)
         config = q_config()
         del config["openquatt_debug_recorder"]
-        self.assertEqual(sum(budget.estimate_custom_preferences(config).values()), 82)
+        self.assertEqual(sum(budget.estimate_custom_preferences(config).values()), 168)
         self.assertEqual(budget.estimate_custom_preferences({"openquatt_odu_defrost": []}), {})
+
+    def test_flow_records_do_not_replace_the_tariff_catalogue_budget(self) -> None:
+        config = q_config()
+        config["openquatt_source_preferences"] = {}
+        config["select"] = [{"id": "oq_q_flow_source"}]
+        config["globals"] = [{"id": "oq_flow_calibration_ipwm", "restore_value": False}]
+        entries = budget.estimate_custom_preferences(config)
+        self.assertEqual(entries["openquatt_energy_history"], 2 * (7 + 17 + 19))
+        self.assertEqual(entries["Q Flow Source migration"], budget.blob_entries(4))
+        self.assertEqual(entries["oq_flow_curve"], budget.blob_entries(44))
+
+    def test_flow_curve_is_budgeted_once_for_the_calibration_package(self) -> None:
+        config = q_config()
+        config["globals"] = [{"id": "oq_flow_calibration_ipwm", "restore_value": False}]
+        self.assertEqual(budget.estimate_custom_preferences(config)["oq_flow_curve"], 4)
+        self.assertEqual(budget.estimate_entity_preferences(config)[0], {})
 
     def test_phy_noise_factory_reset_and_namespaces_are_not_hidden_in_margin(self) -> None:
         entries = budget.estimate_system_preferences(q_config())
@@ -36,7 +55,8 @@ class NvsBudgetTest(unittest.TestCase):
         self.assertEqual(entries["PHY version"], 1)
         self.assertEqual(entries["API Noise PSK"], 3)
         self.assertEqual(entries["factory reset"], 3)
-        self.assertEqual(sum(entries.values()), 89)
+        self.assertEqual(entries["ESPHome format metadata"], 1)
+        self.assertEqual(sum(entries.values()), 90)
         config = q_config()
         config["esp32"] = {"framework": {"sdkconfig_options": {"CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE": False}}}
         self.assertNotIn("PHY calibration", budget.estimate_system_preferences(config))
@@ -46,6 +66,15 @@ class NvsBudgetTest(unittest.TestCase):
         self.assertNotIn("safe mode", budget.estimate_system_preferences(config))
         del config["api"]["encryption"]
         self.assertNotIn("API Noise PSK", budget.estimate_system_preferences(config))
+
+    def test_migration_reserves_both_entity_keys_but_globals_only_once(self) -> None:
+        entries, keys = budget.estimate_entity_preferences({
+            "number": [{"restore_value": True}, {"restore_value": False}],
+            "switch": [{"restore_mode": "RESTORE_DEFAULT_OFF"}],
+            "text": [{"restore_value": True, "max_length": 64}],
+            "globals": [{"restore_value": True, "type": "int"}],
+        })
+        self.assertEqual(budget.migration_entries(entries, keys), 2 + budget.blob_entries(65))
 
     def test_blob_chunk_overhead(self) -> None:
         self.assertEqual(budget.blob_entries(1904), 62)
@@ -62,11 +91,11 @@ class NvsBudgetTest(unittest.TestCase):
             partition.write_text("nvs,data,nvs,0x9000,0x6000\n")
             config["esp32"] = {"partitions": str(partition)}
             with patch.object(budget, "load_validated_config", return_value=config), patch.object(
-                budget, "estimate_entity_preferences", return_value=({"entities": 433}, {"entities": 142})
+                budget, "estimate_entity_preferences", return_value=({"numbers": 300}, {"numbers": 100})
             ), contextlib.redirect_stdout(io.StringIO()) as output:
                 result = budget.check_config(Path("unused.yaml"))
             self.assertEqual(result, 1)
-            self.assertIn("estimated=607 available=23 required=100", output.getvalue())
+            self.assertIn("estimated=661 available=-31 required=100", output.getvalue())
             self.assertIn("NVS budget: FAIL", output.getvalue())
             self.assertEqual(budget.REQUIRED_AVAILABLE_ENTRIES, 100)
 

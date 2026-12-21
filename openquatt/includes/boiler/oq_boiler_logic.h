@@ -16,6 +16,7 @@ enum CommandSource : uint8_t {
   COMMAND_SOURCE_FALLBACK = 4,
   COMMAND_SOURCE_COLD_START = 5,
   COMMAND_SOURCE_DEFROST_ASSIST = 6,
+  COMMAND_SOURCE_BOILER_ONLY = 7,
 };
 
 enum BlockReason : uint8_t {
@@ -57,6 +58,8 @@ enum BlockReason : uint8_t {
   BLOCK_CM3_OPENTHERM_WAITING = 27,
   BLOCK_CM3_OPENTHERM_TELEMETRY_UNAVAILABLE = 28,
   BLOCK_CM3_OPENTHERM_START_HEADROOM = 29,
+  BLOCK_BOILER_ONLY_INACTIVE = 30,
+  BLOCK_DOMESTIC_HOT_WATER_ACTIVE = 31,
 };
 
 enum BoilerStartThermalState : uint8_t {
@@ -164,6 +167,8 @@ struct ControllerInput {
   uint32_t output_last_change_ms;
   uint32_t min_on_ms;
   uint32_t min_off_ms;
+  bool boiler_only_active = false;
+  bool domestic_hot_water_active = false;
 };
 
 struct PowerTarget {
@@ -312,7 +317,8 @@ inline bool relay_must_be_off(bool opentherm_selected, bool startup_probe_active
 inline bool relay_target_control_applies(uint8_t source, bool opentherm_selected, bool power_house_on_off = false) {
   if (opentherm_selected) return false;
   return (source == COMMAND_SOURCE_POWER_HOUSE && !power_house_on_off) || source == COMMAND_SOURCE_HEATING_CURVE ||
-         source == COMMAND_SOURCE_COLD_START || source == COMMAND_SOURCE_DEFROST_ASSIST;
+         source == COMMAND_SOURCE_COLD_START || source == COMMAND_SOURCE_DEFROST_ASSIST ||
+         source == COMMAND_SOURCE_BOILER_ONLY;
 }
 
 // Which user permission covers a CM3 assist command. The optional defrost
@@ -361,6 +367,12 @@ inline ControllerDecision evaluate(const BoilerCommand& command, const Controlle
   } else if (!input.source_present) {
     decision.force_off = true;
     decision.block_reason = BLOCK_SOURCE_NOT_CONNECTED;
+  } else if (command.source == COMMAND_SOURCE_BOILER_ONLY && !input.boiler_only_active) {
+    decision.force_off = true;
+    decision.block_reason = BLOCK_BOILER_ONLY_INACTIVE;
+  } else if (command.source == COMMAND_SOURCE_BOILER_ONLY && input.domestic_hot_water_active) {
+    decision.force_off = true;
+    decision.block_reason = BLOCK_DOMESTIC_HOT_WATER_ACTIVE;
   } else if (command.source == COMMAND_SOURCE_FALLBACK && !input.fallback_enabled) {
     decision.force_off = true;
     decision.block_reason = BLOCK_FALLBACK_DISABLED;
@@ -384,7 +396,8 @@ inline ControllerDecision evaluate(const BoilerCommand& command, const Controlle
   } else if (!input.flow_sufficient) {
     decision.force_off = true;
     decision.block_reason = BLOCK_FLOW_INSUFFICIENT;
-  } else if (command.source == COMMAND_SOURCE_FALLBACK && !input.fallback_outputs_safe) {
+  } else if ((command.source == COMMAND_SOURCE_FALLBACK || command.source == COMMAND_SOURCE_BOILER_ONLY) &&
+             !input.fallback_outputs_safe) {
     decision.force_off = true;
     decision.block_reason = BLOCK_HP_STOP_UNCONFIRMED;
   } else if (start_requested && input.boiler_start_thermal_state == BOILER_START_THERMAL_HOT) {
@@ -526,6 +539,10 @@ inline const char* block_reason_text(uint8_t reason) {
       return "OpenTherm connection not verified";
     case BLOCK_OPENTHERM_LINK_LOST:
       return "OpenTherm link lost after verified connection";
+    case BLOCK_BOILER_ONLY_INACTIVE:
+      return "boiler-only heating not permitted";
+    case BLOCK_DOMESTIC_HOT_WATER_ACTIVE:
+      return "domestic hot water has priority";
     case BLOCK_FALLBACK_DISABLED:
       return "boiler fallback disabled";
     case BLOCK_FLOW_UNAVAILABLE:

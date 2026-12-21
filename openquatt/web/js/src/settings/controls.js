@@ -3,15 +3,17 @@ import { hasEntity, isEntityActive } from "../core/app-shared.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
 import { formatValue, getEntityValue, getNumberMeta, normalizeNumber, parseLooseNumber, toTimeInputValue } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
+import { formatNumericState } from "../core/formatting.js";
 import { renderNumberInputControl } from "../core/number-controls.js";
 import { state } from "../core/state.js";
 import { formatFrequencyRangeLabel } from "../features/frequency-exclusion.js";
+import { getChillStartupSoundLabel, isChillStartupSoundKey } from "../features/chill-sounds.js";
 import { getSettingsChoiceModel, getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
-import { optionLabel, t } from "../i18n/index.js";
+import { formatNumber, optionLabel, t } from "../i18n/index.js";
 
 export { getSelectEntityOptions } from "./field-models.js";
 
-export function renderSettingsInfoToggle(infoId, title, copy, buttonLabel = "i", className = "") {
+export function renderSettingsInfoToggle(infoId, title, copy, buttonLabel = "i", className = "", detailMarkup = "") {
   if (!copy) {
     return "";
   }
@@ -28,6 +30,7 @@ export function renderSettingsInfoToggle(infoId, title, copy, buttonLabel = "i",
       >${escapeHtml(buttonLabel)}</button>
       <div class="oq-settings-info-popover" ${state.settingsInfoOpen === infoId ? "" : "hidden"}>
         <p>${escapeHtml(copy)}</p>
+        ${state.settingsInfoOpen === infoId ? detailMarkup : ""}
       </div>
     </div>
   `;
@@ -70,14 +73,11 @@ export function getSettingsStatValue(key, options = {}) {
 
   const numeric = parseLooseNumber(entity.value ?? entity.state);
   if (Number.isFinite(numeric)) {
+    if (config.identifier) return String(numeric);
     const decimals = Number.isInteger(numeric)
       ? 0
       : Number.isFinite(config.decimals) ? config.decimals : 1;
-    let formatted = numeric.toFixed(Math.max(0, decimals));
-    if (config.trimTrailingZeros && formatted.includes(".")) {
-      formatted = formatted.replace(/\.?0+$/, "");
-    }
-    return `${formatted}${entity.uom ? ` ${entity.uom}` : ""}`;
+    return formatNumericState(numeric, decimals, entity.uom, config.trimTrailingZeros);
   }
 
   const text = String(entity.state ?? entity.value ?? "").trim();
@@ -100,11 +100,7 @@ export function getSettingsTextStatValue(key, fallback = "—") {
 }
 
 export function formatSettingsNumberValue(value, unit = "", decimals = 2) {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) {
-    return "—";
-  }
-  return `${numeric.toFixed(Math.max(0, decimals))}${unit ? ` ${unit}` : ""}`;
+  return formatNumericState(value, decimals, unit);
 }
 
 export function getSettingsTemperatureValue(key, decimals = 2) {
@@ -205,6 +201,7 @@ function getSettingsSelectOptionLabel(key, option) {
     if (option === "On") return t("common.on");
     if (option === "Schedule") return t("overview.silentSchedule");
   }
+  if (isChillStartupSoundKey(key)) return getChillStartupSoundLabel(option);
   if (key === "hp1ExcludeScope" || key === "hp2ExcludeScope") {
     if (option === "Always") return t("frequencyExclusion.always");
     if (option === "Quiet hours") return t("frequencyExclusion.quietOnly");
@@ -462,8 +459,8 @@ export function renderSettingsSliderField(key, title, copy, className = "", opti
   const min = Number.isFinite(configuredMin) ? configuredMin : meta.min;
   const max = Number.isFinite(configuredMax) ? configuredMax : meta.max;
   const value = Math.max(min, Math.min(max, normalizeNumber(key, getEntityValue(key))));
-  const minLabel = options.minLabel || `${min}${meta.uom || ""}`;
-  const maxLabel = options.maxLabel || `${max}${meta.uom || ""}`;
+  const minLabel = options.minLabel || `${formatNumber(min, { maximumFractionDigits: 20 })}${meta.uom || ""}`;
+  const maxLabel = options.maxLabel || `${formatNumber(max, { maximumFractionDigits: 20 })}${meta.uom || ""}`;
   const valueLabel = options.valueLabel || formatValue(key, value);
   return renderSettingsFieldCard(key, title, copy, `<label class="oq-helper-slider-field"><div class="oq-helper-slider-meta"><span>${escapeHtml(minLabel)}</span><strong>${escapeHtml(valueLabel)}</strong><span>${escapeHtml(maxLabel)}</span></div><input class="oq-helper-range" type="range" data-oq-field="${escapeHtml(key)}" min="${min}" max="${max}" step="${meta.step}" value="${value}" ${state.loadingEntities ? "disabled" : ""}></label>`, className, options.footerMarkup || "");
 }
@@ -496,7 +493,7 @@ export function renderSettingsFrequencyRangeField(minKey, maxKey, title, copy, s
         <span>${escapeHtml(t("common.off"))}</span>
         <span style="position:absolute;left:var(--oq-range-floor);transform:translateX(-50%)">20Hz</span>
         <strong data-oq-range-value>${escapeHtml(valueLabel)}</strong>
-        <span>${escapeHtml(`${max}${meta.uom || ""}`)}</span>
+        <span>${escapeHtml(`${formatNumber(max, { maximumFractionDigits: 20 })}${meta.uom || ""}`)}</span>
       </div>
       <div class="oq-helper-dual-range-track">
         <input

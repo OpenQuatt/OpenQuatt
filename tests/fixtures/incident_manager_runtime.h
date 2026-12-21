@@ -20,12 +20,9 @@ struct IncidentRuntime {
     bool configured{false}, startup_released{true};
     bool transport_seen{false}, transport_online{false};
     bool runtime_frequency_mapping_valid{true}, runtime_frequency_mapping_observed{true};
-    bool restart_credit_pending{false};
-    bool working_mode_valid{false}, compressor_frequency_valid{false};
-    float working_mode{0.0F}, compressor_frequency_hz{0.0F};
     uint32_t working_mode_generation{0}, compressor_frequency_generation{0};
     uint32_t command_mode_generation{0}, command_frequency_generation{0};
-    uint32_t rest_mode_observed_ms{0}, rest_mode_generation{0}, last_link_round_ms{0};
+    uint32_t rest_mode_generation{0}, last_link_round_ms{0};
     uint8_t expected_mode{0}, active_command_mode{0}, stop_confirmation_reason{0};
     bool start_feedback_armed{false}, stop_feedback_armed{false};
   };
@@ -58,6 +55,10 @@ struct IncidentRuntime {
 
 struct TestIncidentManager : FakeIncidentManager {
   IncidentRuntime runtime;
+  oq_boot_resume::Policy* boot_resume(unsigned hp) {
+    auto* unit = runtime.unit_(hp);
+    return unit ? &unit->boot_resume : FakeIncidentManager::boot_resume(hp);
+  }
   std::array<unsigned, 2> starts{};
   std::array<uint16_t, 2> simulated_modes{};
 
@@ -108,9 +109,9 @@ struct TestIncidentManager : FakeIncidentManager {
       simulated_modes[hp - 1U] = mode;
   }
 
-  void observe_frequency(unsigned hp, float hz, uint32_t now) {
+  void observe_frequency(unsigned hp, float hz, uint32_t now, bool protected_cycle) {
     if (runtime.unit_(hp)) {
-      runtime.observe_compressor_frequency(hp, hz, now);
+      runtime.observe_compressor_frequency(hp, hz, now, protected_cycle);
       return;
     }
     const bool running = simulated_modes[hp - 1U] > 0 && hz > 0;

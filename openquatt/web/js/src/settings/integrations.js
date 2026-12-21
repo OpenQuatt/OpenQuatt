@@ -1,4 +1,5 @@
-import { getEntityNumericValue, hasEntity } from "../core/app-shared.js";
+import { getFlowCalibrationHref } from "../core/navigation.js";
+import { getBinaryEntityState, getEntityNumericValue, hasEntity } from "../core/app-shared.js";
 import { renderOqIcon, SENSOR_SELECTION_KEYS } from "../core/config.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
 import { getEntityValue, getNumberMeta } from "../core/entity-store.js";
@@ -7,22 +8,20 @@ import { getHeatingEnableAdvice } from "../core/heating-strategy-matrix.js";
 import { isInstallationMonitoringBinaryActive, isInstallationMonitoringIntegrationEnabled } from "../core/installation-monitoring.js";
 import { state } from "../core/state.js";
 import { formatMqttSensorValiditySummary, getMqttStatusDetail, getMqttStatusLabel, getMqttValidityLabel } from "../features/mqtt.js";
-import { formatSettingsOptionLabel, getSelectEntityOptions, getSettingsStatValue, getSettingsTextStatValue, renderSettingsInfoToggle, renderSettingsIntegrationSwitchCard, renderSettingsSection } from "./controls.js";
+import { formatSettingsOptionLabel, getSelectEntityOptions, getSettingsStatValue, getSettingsTextStatValue, renderSettingsCompactSwitchControl, renderSettingsInfoToggle, renderSettingsIntegrationSwitchCard, renderSettingsSection } from "./controls.js";
+import { getSettingsSwitchModel } from "./field-models.js";
 import { getWaterSupplyCorrectionView } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getInstallationTopology } from "../features/device-context.js";
 import { formatNumber, optionLabel, t } from "../i18n/index.js";
 
-  export function renderSettingsOpenThermCicSection() {
+  export function renderSettingsOpenThermSection() {
     const hasOpenThermConfig = hasEntity("otEnabled");
-    const hasCicConfig = hasEntity("cicPollingEnabled") || hasEntity("cicFeedUrl");
-    const hasCicCompatibilityConfig = hasEntity("cicCompatibilityMode");
-    const hasStatus = hasEntity("otLinkProblem") || hasEntity("otbLinkAvailable") || hasEntity("otbConnectionState") || hasEntity("boilerCommandValid") || hasEntity("cicDataStale") || hasEntity("cicJsonFeedOk");
-    if (!hasOpenThermConfig && !hasCicConfig && !hasCicCompatibilityConfig && !hasStatus) {
+    const hasStatus = hasEntity("otLinkProblem") || hasEntity("otbLinkAvailable") || hasEntity("otbConnectionState") || hasEntity("boilerCommandValid");
+    if (!hasOpenThermConfig && !hasStatus) {
       return "";
     }
 
-    const cicPollingEnabled = isInstallationMonitoringIntegrationEnabled("cicPollingEnabled");
     const otEnabled = isInstallationMonitoringIntegrationEnabled("otEnabled");
     const boilerConnection = String(getEntityValue("boilerConnection") || "R1");
     const otbSelected = boilerConnection === "OpenTherm";
@@ -71,30 +70,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       `;
     };
 
-    const urlField = hasEntity("cicFeedUrl") ? `
-      <details class="oq-settings-cic-address"${state.cicAddressOpen ? " open" : ""}>
-        <summary data-oq-action="toggle-cic-address">${escapeHtml(t("settingsIntegrations.cicAddressToggle"))}</summary>
-      <article class="oq-settings-integration-card oq-settings-integration-card--wide oq-settings-cic-feed-url" data-oq-settings-field="cicFeedUrl">
-        <div class="oq-settings-integration-card-head">
-          <h4>${escapeHtml(t("settingsIntegrations.cicAddressTitle"))}</h4>
-        </div>
-        <label class="oq-settings-control oq-settings-control--text">
-          <input
-            class="oq-helper-input oq-settings-integration-url-input"
-            type="url"
-            aria-label="${escapeHtml(t("settingsIntegrations.cicAddressTitle"))}"
-            data-oq-field="cicFeedUrl"
-            value="${escapeHtml(String(getInputDraftValue("cicFeedUrl") || ""))}"
-            placeholder="${escapeHtml(t("settingsIntegrations.cicAddressPlaceholder"))}"
-            autocomplete="off"
-            spellcheck="false"
-            ${state.loadingEntities ? "disabled" : ""}
-          >
-        </label>
-        <p>${escapeHtml(t("settingsIntegrations.cicAddressNote"))}</p>
-      </article>
-      </details>
-    ` : "";
 
     const otDiagnosticPanel = renderDiagnosticGroup(t("settingsIntegrations.diagGroupOt"), [
       hasEntity("otLinkProblem") ? renderDiagnosticItem({
@@ -166,41 +141,17 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         renderBinaryDiagnosticItem("otbFlameFault", t("settingsIntegrations.diagOtbFlameFault"), t("settingsIntegrations.diagYes"), t("settingsIntegrations.diagNo"), { warningWhenActive: true }),
         renderBinaryDiagnosticItem("otbAirPressureFault", t("settingsIntegrations.diagOtbAirFault"), t("settingsIntegrations.diagYes"), t("settingsIntegrations.diagNo"), { warningWhenActive: true }),
         renderBinaryDiagnosticItem("otbWaterOverTemp", t("settingsIntegrations.diagOtbOverTemp"), t("settingsIntegrations.diagYes"), t("settingsIntegrations.diagNo"), { warningWhenActive: true }),
-        renderValueDiagnosticItem("otbOemFaultCode", t("settingsIntegrations.diagOtbOemFault")),
-        renderValueDiagnosticItem("otbOemDiagnosticCode", t("settingsIntegrations.diagOtbOemDiag")),
+        renderValueDiagnosticItem("otbOemFaultCode", t("settingsIntegrations.diagOtbOemFault"), { identifier: true }),
+        renderValueDiagnosticItem("otbOemDiagnosticCode", t("settingsIntegrations.diagOtbOemDiag"), { identifier: true }),
         renderValueDiagnosticItem("otbLastResponseAge", t("settingsIntegrations.diagOtbLastAge")),
-        renderValueDiagnosticItem("otbLastResponseId", t("settingsIntegrations.diagOtbLastId")),
+        renderValueDiagnosticItem("otbLastResponseId", t("settingsIntegrations.diagOtbLastId"), { identifier: true }),
         renderValueDiagnosticItem("otbResponseCount", t("settingsIntegrations.diagOtbResponses")),
       );
     }
     const otbDiagnosticPanel = renderDiagnosticGroup(t("settingsIntegrations.diagGroupOtb"), otbDiagnosticRows);
 
-    const cicDiagnosticPanel = renderDiagnosticGroup(t("settingsIntegrations.diagGroupCic"), [
-      hasEntity("cicJsonFeedOk") ? renderDiagnosticItem({
-        label: t("settingsIntegrations.diagCicJson"),
-        value: !cicPollingEnabled
-          ? t("settingsIntegrations.diagCicPollingOff")
-          : isInstallationMonitoringBinaryActive("cicJsonFeedOk") ? t("settingsIntegrations.diagOk") : t("settingsIntegrations.diagProblem"),
-        active: cicPollingEnabled && !isInstallationMonitoringBinaryActive("cicJsonFeedOk"),
-      }) : "",
-      hasEntity("cicDataStale") ? renderDiagnosticItem({
-        label: t("settingsIntegrations.diagCicData"),
-        value: !cicPollingEnabled
-          ? t("settingsIntegrations.diagCicPollingOff")
-          : isInstallationMonitoringBinaryActive("cicDataStale") ? t("settingsIntegrations.diagCicStale") : t("settingsIntegrations.diagCicCurrent"),
-        active: cicPollingEnabled && isInstallationMonitoringBinaryActive("cicDataStale"),
-      }) : "",
-      renderBinaryDiagnosticItem("cicChEnabled", t("settingsIntegrations.diagCicCh"), t("settingsIntegrations.diagActive"), t("settingsIntegrations.diagNormal")),
-      renderBinaryDiagnosticItem("cicCoolingEnabled", t("settingsIntegrations.diagCicCooling"), t("settingsIntegrations.diagActive"), t("settingsIntegrations.diagNormal")),
-      renderValueDiagnosticItem("cicBoilerWaterPressure", t("settingsIntegrations.diagOtbPressure")),
-      renderValueDiagnosticItem("cicControlSetpoint", t("settingsIntegrations.diagOtControl")),
-      renderValueDiagnosticItem("cicRoomSetpoint", t("settingsIntegrations.diagOtRoomSetpoint")),
-      renderValueDiagnosticItem("cicRoomTemp", t("settingsIntegrations.diagOtRoomTemp")),
-      renderValueDiagnosticItem("cicFlowrate", t("settingsIntegrations.diagCicFlow")),
-      renderValueDiagnosticItem("cicLastSuccessAge", t("settingsIntegrations.diagCicLastSuccess")),
-    ]);
 
-    const diagnosticsPanel = otDiagnosticPanel || boilerDiagnosticPanel || otbDiagnosticPanel || cicDiagnosticPanel ? `
+    const diagnosticsPanel = otDiagnosticPanel || boilerDiagnosticPanel || otbDiagnosticPanel ? `
       <details class="oq-settings-integration-diagnostics"${state.integrationDiagnosticsOpen ? " open" : ""}>
         <summary data-oq-action="toggle-integration-diagnostics">
           <strong>${escapeHtml(t("settingsIntegrations.diagTitle"))}</strong>
@@ -210,7 +161,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
           ${otDiagnosticPanel}
           ${boilerDiagnosticPanel}
           ${otbDiagnosticPanel}
-          ${cicDiagnosticPanel}
         </div>
       </details>
     ` : "";
@@ -220,15 +170,8 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       t("settingsIntegrations.otTitle"),
       t("settingsIntegrations.otCopy"),
       `
-        <div class="oq-settings-cic-connections">
+        <div class="oq-settings-ot-connections">
           ${renderSettingsIntegrationSwitchCard("otEnabled", t("settingsIntegrations.otSwitchTitle"), t("settingsIntegrations.otSwitchCopy"), t("settingsIntegrations.otSwitchNote"))}
-          ${hasCicConfig ? `
-            <div class="oq-settings-cic-input">
-              ${renderSettingsIntegrationSwitchCard("cicPollingEnabled", t("settingsIntegrations.cicSwitchTitle"), t("settingsIntegrations.cicSwitchCopy"), t("settingsIntegrations.cicSwitchNote"))}
-              ${urlField}
-            </div>
-          ` : ""}
-          ${renderSettingsIntegrationSwitchCard("cicCompatibilityMode", t("settingsIntegrations.cicCompatTitle"), t("settingsIntegrations.cicCompatCopy"), t("settingsIntegrations.cicCompatNote"))}
         </div>
         ${diagnosticsPanel}
       `,
@@ -242,7 +185,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       return "";
     }
 
-    const cicAvailable = isInstallationMonitoringIntegrationEnabled("cicPollingEnabled");
     const otAvailable = isInstallationMonitoringIntegrationEnabled("otEnabled");
     const getHaValueKey = (config = {}) => config.haValueKey || (config.haKeys || []).find((key) => !/valid$/i.test(key)) || "";
     const getHaValidKey = (config = {}) => config.haValidKey || (config.haKeys || []).find((key) => /valid$/i.test(key)) || "";
@@ -300,17 +242,11 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
     };
     const isMqttOption = (option) => /\bMQTT\b/i.test(String(option || ""));
     const isSourceAvailable = (option, config = {}) => {
-      if (option === "CIC") {
-        return cicAvailable;
-      }
       if (option === "OT thermostat") {
         return otAvailable;
       }
       if (isHaInputOption(option)) {
         return hasHaSource(config);
-      }
-      if (option === "CIC or HA input") {
-        return cicAvailable || hasHaSource(config);
       }
       if (isApiInputOption(option)) {
         return hasApiInputSource(config);
@@ -327,17 +263,11 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       return true;
     };
     const getUnavailableSourceReason = (option, config = {}) => {
-      if (option === "CIC" && !cicAvailable) {
-        return t("settingsIntegrations.unavCicOff");
-      }
       if (option === "OT thermostat" && !otAvailable) {
         return t("settingsIntegrations.unavOtOff");
       }
       if (isHaInputOption(option) && !hasHaSource(config)) {
         return t("settingsIntegrations.unavHaInvalid");
-      }
-      if (option === "CIC or HA input" && !cicAvailable && !hasHaSource(config)) {
-        return t("settingsIntegrations.unavCicHaMissing");
       }
       if (isApiInputOption(option) && !hasApiInputSource(config)) {
         return t("settingsIntegrations.unavApiMissing");
@@ -527,7 +457,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       ["ha", /\b(?:ha|home assistant)\b/],
       ["api", /\bapi\b/],
       ["mqtt", /\bmqtt\b/],
-      ["cic", /\bcic\b/],
       ["ot", /\b(?:opentherm|ot thermostat|ot-thermostaat)\b/],
       ["outdoor", /\b(?:outdoor unit|buitenunit|quatt-flow)\b/],
       ["local", /\b(?:local|lokaal|controller)\b/],
@@ -679,30 +608,33 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       ) || (
         isHaInputOption(current) && config.keepUnavailableCurrent !== true
       ) || (
-        current === "CIC" && !cicAvailable
-      ) || (
         current === "OT thermostat" && !otAvailable
       );
       const keepCurrent = (currentHidden || currentUnavailable) && !hideUnavailableCurrent && !availableOptions.includes(current);
       const renderOptions = keepCurrent ? [current, ...availableOptions] : availableOptions;
       const optionMarkup = renderOptions.map((option) => {
         const displayLabel = formatSourceOptionLabel(option, config);
-        return `<option value="${escapeHtml(option)}" ${option === current ? "selected" : ""}>${escapeHtml(displayLabel)}</option>`;
+        const disabled = config.disabledOptions?.includes(option);
+        return `<option value="${escapeHtml(option)}" ${option === current ? "selected" : ""}${disabled ? " disabled" : ""}>${escapeHtml(displayLabel)}</option>`;
       }).join("");
       const unavailableCurrentPlaceholder = currentUnavailable && hideUnavailableCurrent
         ? `<option value="${escapeHtml(current)}" selected disabled>${escapeHtml(t("settingsIntegrations.chooseSourcePlaceholder"))}</option>`
         : "";
+      const fieldId = `oq-source-field-${key}`;
+      const statusId = config.status ? `oq-source-status-${key}` : "";
+      const label = config.label || t("settingsIntegrations.defaultSourceLabel");
       return {
         markup: `
-          <label class="oq-settings-source-select">
-            <span class="oq-settings-source-select-head">
-              <span>${escapeHtml(config.label || t("settingsIntegrations.defaultSourceLabel"))}</span>
-              ${config.infoCopy ? renderSettingsInfoToggle(config.infoId || key, config.infoTitle || config.label || t("settingsIntegrations.defaultSourceLabel"), config.infoCopy) : ""}
-            </span>
-            <select class="oq-helper-select" data-oq-field="${escapeHtml(key)}" ${state.loadingEntities || ((key === "waterSupplySource" || key === "localWaterSupplyTempSource") && Boolean(state.busyAction)) ? "disabled" : ""}>
+          <div class="oq-settings-source-select">
+            <div class="oq-settings-source-select-head">
+              <span><label for="${escapeHtml(fieldId)}">${escapeHtml(label)}</label></span>
+              ${config.infoCopy ? renderSettingsInfoToggle(config.infoId || key, config.infoTitle || label, config.infoCopy, "i", "", config.infoDetail) : ""}
+            </div>
+            <select id="${escapeHtml(fieldId)}" class="oq-helper-select" data-oq-field="${escapeHtml(key)}"${statusId ? ` aria-describedby="${escapeHtml(statusId)}"` : ""} ${state.loadingEntities || ((key === "waterSupplySource" || key === "localWaterSupplyTempSource" || key === "qFlowPath") && Boolean(state.busyAction)) ? "disabled" : ""}>
               ${unavailableCurrentPlaceholder}${optionMarkup}
             </select>
-          </label>
+            ${statusId ? `<small id="${escapeHtml(statusId)}" role="status">${escapeHtml(config.status)}</small>` : ""}
+          </div>
         `,
         warning: currentHidden && currentUnavailable
           ? t("settingsIntegrations.legacyHidden", { reason: getUnavailableSourceReason(current, config) })
@@ -752,6 +684,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       select,
       secondarySelects = [],
       secondaryNumbers = [],
+      additionalControls = "",
       summaryValue = "",
       summarySource = "",
       summaryInfo = "",
@@ -773,7 +706,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         .filter((config) => config && config.when !== false)
         .map((config) => renderSourceNumber(config.key, config))
         .join("");
-      const controlsMarkup = `${mainSelect.markup}${secondaryMarkup}${secondaryNumberMarkup}`;
+      const controlsMarkup = `${mainSelect.markup}${secondaryMarkup}${secondaryNumberMarkup}${additionalControls}`;
       const current = select?.key ? String(getEntityValue(select.key) || "") : "";
       const mqttValidKey = mqttValidKeyByTopicKey[getMqttTopicKey(select || {})] || "";
       const selectedInputWarning = isApiInputOption(current) && select?.apiValidKey
@@ -803,9 +736,37 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         measurementTitle: measurementTitle ?? t("settingsIntegrations.measureTitle"),
       };
     };
+    const qFlowPath = hasEntity("qFlowPath") ? "qFlowPath" : "qFlowSource";
+    const emergencyFlowSelected = getEntityValue("qFlowPath") === "Emergency pump curve";
+    const emergencyStatus = String(getEntityValue("flowEmergencyStatus") || "");
+    const emergencyIpwm = /^ACTIVE (\d+)$/.exec(emergencyStatus)?.[1];
+    const emergencyRange = String(getEntityValue("flowEmergencyRange") || "");
+    const hasEmergencyCurve = /^(\d+)-(\d+)$/.test(emergencyRange);
+    const emergencyLabels = {
+      OUT_OF_RANGE: "settingsIntegrations.emergencyFlow.outOfRange",
+      BLOCKED_CURVE: "settingsIntegrations.emergencyFlow.blockedCurve",
+    };
+    const emergencyLabel = emergencyIpwm ? "settingsIntegrations.emergencyFlow.active" : emergencyLabels[emergencyStatus];
+    const emergencyNote = emergencyLabel ? t(emergencyLabel, { ipwm: emergencyIpwm }) : "";
+    const emergencyCurveHint = qFlowPath === "qFlowPath" && emergencyRange === "—"
+      ? escapeHtml(t("settingsIntegrations.emergencyFlow.noCurve")).replace("{link}",
+        `<a href="${escapeHtml(getFlowCalibrationHref())}" data-oq-action="open-service-task-modal" data-service-task="flow-calibration">${escapeHtml(t("settingsIntegrations.emergencyFlow.calibrationLink"))}</a>`)
+      : "";
     const currentWaterSupplySource = String(getEntityValue("waterSupplySource") || "");
     const currentLocalWaterSupplySource = String(getEntityValue("localWaterSupplyTempSource") || "");
-    const currentFlowSource = String(getEntityValue("flowSource") || "");
+    const pt1000IgnoreFaults = getBinaryEntityState("pt1000IgnoreFaults");
+    const pt1000SwitchTitle = t("settingsIntegrations.pt1000IgnoreFaults");
+    const pt1000SwitchDescription = t("settingsIntegrations.pt1000IgnoreFaultsWarning");
+    const pt1000SwitchBusy = getSettingsSwitchModel("pt1000IgnoreFaults").busy;
+    const pt1000SwitchControl = currentWaterSupplySource === "Local" && currentLocalWaterSupplySource === "PT1000"
+      ? `<div class="oq-settings-source-select">
+          <div class="oq-settings-source-select-head"><span>${escapeHtml(pt1000SwitchTitle)}</span></div>
+          <p id="oq-pt1000-ignore-faults-warning" class="oq-settings-source-warning">${escapeHtml(pt1000SwitchDescription)}</p>
+          ${pt1000IgnoreFaults === null
+            ? `<div class="oq-settings-compact-switch-row" data-oq-pt1000-unknown><span role="status">${escapeHtml(t("common.unknown"))}</span><button class="oq-settings-toggle-switch" type="button" disabled aria-label="${escapeHtml(`${pt1000SwitchTitle}: ${t("common.unknown")}`)}" aria-describedby="oq-pt1000-ignore-faults-warning"><span class="oq-settings-toggle-switch-track" aria-hidden="true"><span class="oq-settings-toggle-switch-knob"></span></span></button></div>`
+            : renderSettingsCompactSwitchControl("pt1000IgnoreFaults", pt1000SwitchTitle, pt1000IgnoreFaults, pt1000SwitchBusy, t("common.on"), t("common.off"), true, null, { describedBy: "oq-pt1000-ignore-faults-warning" })}
+        </div>`
+      : "";
     const currentQFlowSource = String(getEntityValue("qFlowSource") || "");
     const currentControllerFlowMeter = String(getEntityValue("controllerFlowMeter") || "");
     const currentOutsideTempSource = String(getEntityValue("outsideTempSource") || "").trim();
@@ -829,8 +790,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
     const coolingEnableSourceDisabled = String(getEntityValue("coolingEnableSource") || "").trim() === "Disabled";
     const coolingEnableSourceLabels = {
       Disabled: t("settingsIntegrations.optCoolDisabledLegacy"),
-      CIC: t("settingsIntegrations.optCoolCicLegacy"),
-      "CIC or HA input": t("settingsIntegrations.optCoolCicHaLegacy"),
     };
     const coolingEnableSourceLabel = formattedSourceValue("coolingEnableSource", { optionLabels: coolingEnableSourceLabels });
     const coolingEnableEffectiveSource = formattedEffectivePermissionSourceValue("coolingEnableEffectiveSource");
@@ -889,7 +848,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         summarySource: usedSource,
         routeWarning: invalidSourceValueWarning(stem),
         measurementRows: [
-          cicAvailable ? renderSourceRow({ label: "CIC", key: `cic${entityStem}`, sourceKind: "cic", sourceState: "available", effective: sourcesMatch(usedSource, "CIC") }) : "",
           otAvailable ? renderSourceRow({ label: "OpenTherm", key: `ot${entityStem}`, sourceKind: "ot", sourceState: "available", effective: sourcesMatch(usedSource, "OpenTherm") }) : "",
           ...renderExternalSourceRows(`${stem}Source`, usedSource, buildExternalSourceKeys(stem, externalStem)),
         ],
@@ -947,6 +905,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
           label: t("settingsIntegrations.selLocalSensor"),
           when: currentWaterSupplySource === "Local" && hasEntity("localWaterSupplyTempSource"),
         }],
+        additionalControls: pt1000SwitchControl,
         summaryValue: getSettingsStatValue("supplyTemp"),
         summarySource: waterSupplyUsedSource,
         summaryInfo: renderSettingsInfoToggle(
@@ -964,7 +923,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
           renderSourceRow({ label: t("settingsIntegrations.measLocal"), key: "waterSupplyTempEsp", sourceKind: "local", sourceState: "available", effective: sourcesMatch(waterSupplyUsedSource, "Local") }),
           renderSourceRow({ label: "PT1000", key: "waterSupplyTempPt1000", sourceKind: "pt1000", sourceState: "available", effective: sourcesMatch(waterSupplyUsedSource, "PT1000") }),
           renderSourceRow({ label: "DS18B20", key: "waterSupplyTempDs18b20", sourceKind: "ds18b20", sourceState: "available", effective: sourcesMatch(waterSupplyUsedSource, "DS18B20") }),
-          cicAvailable ? renderSourceRow({ label: "CIC", key: "cicWaterSupplyTemp", sourceKind: "cic", sourceState: "available", effective: sourcesMatch(waterSupplyUsedSource, "CIC") }) : "",
           ...renderExternalSourceRows("waterSupplySource", waterSupplyUsedSource, {
             ha: ["waterSupplyTempHa", "waterSupplyTempHaValid"],
           }),
@@ -976,29 +934,34 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         group: "water-circuit",
         title: t("settingsIntegrations.sigFlow"),
         icon: "waves",
-        select: { key: "flowSource", label: t("settingsIntegrations.selSource"), optionLabels: { "Outdoor unit": t("settingsIntegrations.flowQuatt") }, when: cicAvailable || currentFlowSource === "CIC" },
         secondarySelects: [
           {
-            key: "qFlowSource",
+            key: qFlowPath,
             label: t("settingsIntegrations.selFlowPath"),
             infoId: "qFlowSource-info",
-            infoCopy: t("settingsIntegrations.selFlowPathInfo"),
-            when: currentFlowSource === "Outdoor unit" && hasEntity("qFlowSource"),
+            infoCopy: hasEntity("qFlowPath")
+              ? `${t("settingsIntegrations.selFlowPathInfo")} ${t("settingsIntegrations.emergencyFlow.copy")}`
+              : t("settingsIntegrations.selFlowPathInfo"),
+            optionLabels: { "Emergency pump curve": t("settingsIntegrations.emergencyFlow.title") },
+            disabledOptions: hasEmergencyCurve || emergencyFlowSelected ? [] : ["Emergency pump curve"],
+            status: emergencyNote,
+            infoDetail: emergencyCurveHint ? `<p>${emergencyCurveHint}</p>` : "",
+            when: hasEntity(qFlowPath),
           },
           {
             key: "controllerFlowMeter",
             label: t("settingsIntegrations.selLocalMeter"),
             infoId: "controllerFlowMeter-info",
             infoCopy: t("settingsIntegrations.selLocalMeterInfo"),
+            when: !emergencyFlowSelected && hasEntity("controllerFlowMeter") && currentQFlowSource !== "Outdoor unit",
             optionLabels: { "Huba Control": t("settingsIntegrations.selHubaControl") },
-            when: currentFlowSource === "Outdoor unit" && hasEntity("controllerFlowMeter") && currentQFlowSource !== "Outdoor unit",
           },
           {
             key: "outdoorUnitFlowMode",
             label: t("settingsIntegrations.selMeterChoice"),
             infoId: "outdoorUnitFlowMode-info",
             infoCopy: t("settingsIntegrations.selMeterChoiceInfo"),
-            when: hasHp2 && currentFlowSource === "Outdoor unit" && hasEntity("outdoorUnitFlowMode") && (!hasEntity("qFlowSource") || currentQFlowSource !== "Local"),
+            when: !emergencyFlowSelected && hasHp2 && hasEntity("outdoorUnitFlowMode") && currentQFlowSource !== "Local",
           },
         ],
         secondaryNumbers: [{
@@ -1006,7 +969,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
           label: t("settingsIntegrations.selPulses"),
           infoId: "customFlowMeterPulsesPerLiter-info",
           infoCopy: t("settingsIntegrations.selPulsesInfo"),
-          when: currentFlowSource === "Outdoor unit" && currentQFlowSource !== "Outdoor unit" && currentControllerFlowMeter === "Custom",
+          when: !emergencyFlowSelected && currentQFlowSource !== "Outdoor unit" && currentControllerFlowMeter === "Custom",
         }],
         summaryValue: getSettingsStatValue("flowSelected"),
         summarySource: flowUsedSource,
@@ -1016,7 +979,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
           renderSourceRow({ label: hasHp2 ? t("settingsIntegrations.measCombined") : optionLabel("Outdoor unit"), key: "flowLocal", sourceKind: "outdoor", sourceState: "available", effective: hasHp2 ? /gecombineerd|combined/i.test(flowUsedSource) : sourcesMatch(flowUsedSource, optionLabel("Outdoor unit")) || sourcesMatch(flowUsedSource, t("settingsIntegrations.flowQuatt")) }),
           renderSourceRow({ label: t("settingsIntegrations.measHp1"), key: "hp1Flow", sourceKind: "hp1", sourceState: "available", effective: sourcesMatch(flowUsedSource, "HP1") && !sourcesMatch(flowUsedSource, "HP2") }),
           hasHp2 ? renderSourceRow({ label: t("settingsIntegrations.measHp2"), key: "hp2Flow", sourceKind: "hp2", sourceState: "available", effective: sourcesMatch(flowUsedSource, "HP2") && !sourcesMatch(flowUsedSource, "HP1") }) : "",
-          cicAvailable ? renderSourceRow({ label: "CIC", key: "cicFlowrate", sourceKind: "cic", sourceState: "available", effective: sourcesMatch(flowUsedSource, "CIC") }) : "",
         ],
       }),
       buildSourceSignal({
@@ -1066,7 +1028,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         routeWarning: heatingEnableSourceDisabled ? "" : invalidSourceValueWarning("heatingEnableSelected"),
         measurementRows: [
           otAvailable ? renderSourceRow({ label: "OpenTherm", value: sourceStateText("otThermostatChEnable", t("settingsIntegrations.diagAllowed"), t("settingsIntegrations.diagBlocked")), sourceKind: "ot", sourceState: "available", effective: sourcesMatch(heatingEnableUsedSource, "OpenTherm") }) : "",
-          cicAvailable ? renderSourceRow({ label: "CIC", value: sourceStateText("cicChEnabled", t("settingsIntegrations.diagAllowed"), t("settingsIntegrations.diagBlocked")), sourceKind: "cic", sourceState: "available", effective: sourcesMatch(heatingEnableUsedSource, "CIC") }) : "",
         ],
       }),
       buildPermissionSignal({
@@ -1075,9 +1036,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         icon: "snowflake",
         usedSource: coolingEnableUsedSource,
         optionLabels: coolingEnableSourceLabels,
-        selectExtra: {
-          hiddenOptions: ["CIC", "CIC or HA input"],
-        },
         summaryValue: sourceStateText("coolingEnableSelected", t("settingsIntegrations.diagAllowed"), t("settingsIntegrations.diagBlocked")),
         routeWarning: invalidSourceValueWarning("coolingEnableSelected"),
         measurementRows: [

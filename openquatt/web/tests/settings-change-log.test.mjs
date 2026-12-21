@@ -11,6 +11,7 @@ globalThis.window = {
 
 const { state } = await import("../js/src/core/state.js");
 const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
+const { formatValue } = await import("../js/src/core/entity-store.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 const {
   CHANGE_LOG_TEXT_LIMITS,
@@ -62,6 +63,41 @@ test("values are shown the way the settings page shows them", () => {
   assert.equal(formatChangeLogValue("statusLedsEnabled", false), "Uit");
   assert.equal(formatChangeLogValue("statusLedsEnabled", ""), "—");
   assert.equal(formatChangeLogValue("unknownKey", "Schema"), "Schema");
+});
+
+test("stored numeric changes and export stay canonical even when settings show grouped values", async () => {
+  const previous = state.entities;
+  state.appView = "overview";
+  state.entities = {
+    housePower: { value: 1500, step: 1, uom: "W" },
+    phComfortBelow: { value: 0.5, step: 0.1, uom: "°C" },
+  };
+  const entries = [];
+  const fetchStub = stubFetch((url, options) => {
+    if (url.endsWith("/auth/status")) return jsonResponse(200, { csrf_token: "mock" });
+    if (options.method === "POST") {
+      const fields = new URLSearchParams(options.body);
+      entries.push({ seq: entries.length + 1, at: Number(fields.get("at")), label: fields.get("label"),
+        from: fields.get("from"), to: fields.get("to") });
+    }
+    return jsonResponse(200, { ok: true, entries });
+  });
+  try {
+    for (const [locale, power, temperature] of [["nl", "1.500 W", "0,5 °C"], ["en", "1,500 W", "0.5 °C"]]) {
+      setLocale(locale);
+      assert.equal(formatValue("housePower"), power);
+      assert.equal(formatValue("phComfortBelow"), temperature);
+      assert.equal(formatChangeLogValue("phComfortBelow", 0.5), "0.5 °C");
+      await recordSettingsChange("Power", formatChangeLogValue("housePower", 1250), formatChangeLogValue("housePower", 1500));
+    }
+    await refreshSettingsChangeLog();
+    assert.deepEqual(getSettingsChangeLogExport().entries.map(({ from, to }) => [from, to]),
+      [["1250 W", "1500 W"], ["1250 W", "1500 W"]]);
+  } finally {
+    fetchStub.restore();
+    state.entities = previous;
+    setLocale("nl");
+  }
 });
 
 test("unchanged values are not logged and failed writes do not throw", async () => {

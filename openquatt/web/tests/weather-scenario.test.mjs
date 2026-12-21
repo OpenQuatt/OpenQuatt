@@ -28,7 +28,7 @@ const payload = () => ({ schema: 1, model: "knmi_harmonie_arome_netherlands", co
 test.beforeEach(() => {
   state.root = null; invalidateWeatherForecast(); state.learningDisplayMode = "actual";
   window.location.pathname = "/";
-  state.appView = "learning"; state.learningPanel = "forecast"; state.nativeOpen = false; state.busyAction = ""; state.drafts = {};
+  state.appView = "learning"; state.learningPanel = "forecast"; state.busyAction = ""; state.drafts = {};
   state.entities = { houseLearningEnabled: entity(true), weatherEnabled: entity(true), weatherLocation: entity("Brummen"), weatherStatus: entity("observing"),
     weatherIssuedEpoch: entity(epoch + 840), weatherTemperature30m: entity(99), weatherTemperature1h: entity(98), weatherTemperature3h: entity(97) };
   state.houseLearningStatus = null; state.houseLearningStatusError = ""; document.hidden = false;
@@ -66,31 +66,36 @@ test("older restored issues stay hidden while the weather is still usable", () =
   assert.throws(() => normalizeWeatherForecast(p), /weather-scenario-format/);
 });
 
-test("defrost keeps only the remaining times from the last calculation", () => {
-  const p = payload();
-  p.now_epoch = p.fetched_epoch = p.scenario.issued_epoch + 1800;
-  p.last_scenario = { ...p.scenario, horizon_valid: [false, true, true], temperature_c: [null, 0.25, 0.5] };
-  Object.assign(p.scenario, { valid: false, reason: "defrost", horizon_valid: [false, false, false],
-    temperature_c: [null, null, null] });
-  state.weatherForecast = normalizeWeatherForecast(p);
-  assert.equal(weatherScenarioCanDisplay(state.weatherForecast), true);
-  for (const [locale, label] of [["nl", "Laatst berekend"], ["en", "Last calculated"]]) {
-    setLocale(locale, { persist: false, applyDocument: false, notify: false });
-    const html = renderForecastProgress();
-    assert.match(html, /data-scenario-freshness="cached"/);
-    assert.ok(html.includes(label));
-    assert.ok(html.includes(t("learningWorkspace.forecast.defrostCopy")));
-    assert.ok(html.includes(t("learningWorkspace.forecast.expired")));
-    assert.doesNotMatch(html, /0[,.]0 °C/);
+test("defrost and oil return keep only the remaining times from the last calculation", () => {
+  for (const [reason, copy, field] of [["defrost", "defrostCopy", "last_scenario"], ["oil_return", "oilReturnCopy", "last_oil_return_scenario"]]) {
+    const p = payload();
+    p.now_epoch = p.fetched_epoch = p.scenario.issued_epoch + 1800;
+    p[field] = { ...p.scenario, horizon_valid: [false, true, true], temperature_c: [null, 0.25, 0.5] };
+    Object.assign(p.scenario, { valid: false, reason, horizon_valid: [false, false, false],
+      temperature_c: [null, null, null] });
+    state.weatherForecast = normalizeWeatherForecast(p);
+    assert.equal(weatherScenarioCanDisplay(state.weatherForecast), true);
+    for (const [locale, label] of [["nl", "Laatst berekend"], ["en", "Last calculated"]]) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      const html = renderForecastProgress();
+      assert.match(html, /data-scenario-freshness="cached"/);
+      assert.ok(html.includes(label));
+      assert.ok(html.includes(t(`learningWorkspace.forecast.${copy}`)));
+      assert.ok(html.includes(t("learningWorkspace.forecast.expired")));
+      assert.doesNotMatch(html, /0[,.]0 °C/);
+    }
+    const wrongField = field === "last_scenario" ? "last_oil_return_scenario" : "last_scenario";
+    assert.throws(() => normalizeWeatherForecast({ ...p, [wrongField]: p[field] }), /weather-forecast-format/);
+    p[field].model_context++;
+    assert.throws(() => normalizeWeatherForecast(p), /weather-forecast-format/);
+    state.weatherForecast = normalizeWeatherForecast(payload());
+    assert.match(renderForecastProgress(), /data-scenario-freshness="current"/);
   }
-  p.last_scenario.model_context++;
-  assert.throws(() => normalizeWeatherForecast(p), /weather-forecast-format/);
-  state.weatherForecast = normalizeWeatherForecast(payload());
-  assert.match(renderForecastProgress(), /data-scenario-freshness="current"/);
 });
 
 test("Outlook names the missing input in a single empty state before the first issue", () => {
   const reasons = [
+    ["oil_return", "geldige metingen na de olie-retour", "valid measurements after oil return"],
     ["defrost", "geldige metingen na het ontdooien", "valid measurements after defrost"],
     ["room_temperature_unavailable", "geldige binnentemperatuur", "valid indoor temperature"],
     ["outside_temperature_unavailable", "geldige buitentemperatuur", "valid outdoor temperature"],

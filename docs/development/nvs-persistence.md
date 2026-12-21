@@ -122,15 +122,34 @@ nog de eerdere capaciteit van 630 entries. Een blob kost
 `1 + aantal_chunks + ceil(bytes / 32)` entries. Kleine ESPHome-blobs kosten
 doorgaans drie; een native klein NVS-getal kost één.
 
-`scripts/check_nvs_budget.py` telt geconfigureerde componentinstances. Custom
-records kosten 64 entries voor Q Duo en 55 voor Q Single. Daaronder vallen ook
-de defrostprofielen, debug-recorderkeuze en het restart-handoffrecord.
+### Overgang naar ESPHome 2026.12
 
-Voor de huidige Q-configuratie wordt 88 entries systeemopslag begroot:
-WiFi en fast-connect 9, safe mode 3, factory-resetcounter 3, native API Noise-PSK 3,
-drie namespaces 3, PHY-kalibratie 63, PHY-MAC 3 en PHY-versie 1. De PHY-schatting
-neemt twee chunks voor 1904 bytes aan. Extra fragmentatie, vendorrecords en
-achtergebleven legacykeys kunnen meer ruimte kosten. Dit is geen bovengrens.
+Bij migratie van een entity kan naast de sleutel op basis van de oude object-ID
+een tweede sleutel op basis van de entiteitsnaam ontstaan. Voor `Flow Setpoint`
+bleven in de virtuele Q Duo-proef de oude blob (drie entries) en een getal
+(één entry) naast elkaar staan. De oudere firmware las na de downgrade de oude
+waarde. Zonder oude sleutel gebruikte ze de standaardwaarde. Volg voor herstel
+de [stappen voor een downgrade](../web-app/onderhoud.md#terug-naar-een-oudere-versie).
+
+`scripts/check_nvs_budget.py` reserveert de oorspronkelijke blobs en ruimte
+voor nieuwe sleutels. Voor numbers, selects, switches en herstelde sensoren
+telt de checker één extra entry per sleutel. Andere entiteiten krijgen de
+ruimte van een extra blob. Globals behouden hun eigen sleutel. De systeemraming
+bevat één entry voor formaatmetadata en twee chunks voor PHY-kalibratie.
+
+| Configuratie | Oorspronkelijk begrote waarden | Migratie | Custom | Systeem | Totaal | Nominaal vrij |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q Duo | 558 | 191 | 178 | 90 | 1.017 | 873 |
+| Q Single | 546 | 188 | 169 | 90 | 993 | 897 |
+
+De flow-ijklijn is één blob van 44 bytes en is begroot op vier entries.
+Het tariefbudget reserveert 86 entries voor proefrecords, catalogi en correcties.
+
+Dit zijn ramingen voor de YAML-configuraties. Extra records van leveranciers,
+eerdere firmwareversies en fragmentatie kunnen meer ruimte kosten. Meet het
+gebruik ook op een controller die eerder is bijgewerkt.
+
+### Historische berekening
 
 | Q Duo WiFi | Entity entries | Custom | Systeem | Totaal | Nominaal vrij |
 | --- | ---: | ---: | ---: | ---: | ---: |

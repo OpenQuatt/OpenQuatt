@@ -13,7 +13,7 @@ OpenQuatt heeft geen volledige MQTT-export. De firmware gebruikt wel een kleine 
 
 Gebruik voor normale monitoring en bediening bij voorkeur de web-app en, als je die gebruikt, Home Assistant via de native ESPHome API. Voor dezelfde externe bronwaarden zonder MQTT kun je de [API-input-entiteiten](api-input.md) gebruiken.
 
-De [keuze voor gebruiksstatistieken](web-app/privacy.md) gebruikt aparte outbound-only MQTT-clients om de centrale OpenQuatt-loggingserver te bereiken. De huidige standaardconfiguratie gebruikt poort 1883 zonder TLS. Deze clients delen geen entiteiten, discovery-berichten of reguliere logs en gebruiken niet de brokerconfiguratie van de MQTT inputbronnen. Het uurbericht vermeldt alleen of MQTT inputbronnen als geheel aanstaan. Na een echte firmwarecrash kan daarnaast het begrensde technische ESPHome-crashrapport worden gepubliceerd. Brokergegevens, wifi-netwerknaam, wifi-wachtwoord, gebruikersnamen, andere wachtwoorden, topics en ontvangen waarden worden nooit meegestuurd. Zoals bij iedere internetverbinding is het bron-IP-adres technisch zichtbaar voor de loggingserver; OpenQuatt slaat dit IP-adres niet op.
+De [keuzes voor gebruiksstatistieken en prestatiemetingen](web-app/privacy.md) gebruiken outbound-only MQTT-clients om de centrale OpenQuatt-loggingserver te bereiken. De standaardconfiguratie gebruikt MQTT via TLS op poort 8883 en controleert het servercertificaat tegen de vertrouwde CA-bundel. Ook crashtelemetrie gebruikt deze verbindingsinstellingen. Deze clients delen geen entiteiten, discovery-berichten of reguliere logs en gebruiken niet de brokerconfiguratie van de MQTT inputbronnen. Het uurbericht vermeldt alleen of MQTT inputbronnen als geheel aanstaan. Na een echte firmwarecrash kan daarnaast het begrensde technische ESPHome-crashrapport worden gepubliceerd. Brokergegevens, wifi-netwerknaam, wifi-wachtwoord, gebruikersnamen, andere wachtwoorden, topics en ontvangen waarden worden nooit meegestuurd. Zoals bij iedere internetverbinding is het bron-IP-adres technisch zichtbaar voor de loggingserver; OpenQuatt slaat dit IP-adres niet op.
 
 Het crashbericht gebruikt QoS 1 en retain op `openquatt/devices/<installation-id>/crash`. Het topic bevat bewust alleen de laatst bekende crash; een volgende crash vervangt de vorige. Na uitschakelen van gebruiksstatistieken wist OpenQuatt dit retained topic met een lege retained payload zodra de broker bereikbaar is. De payload bevat de bronrepository, volledige commit-SHA, het exacte buildtarget, ESPHome- en firmwareversie, buildtijd en volledige ELF-SHA256. Een opnieuw gebouwd ELF mag alleen voor symbolisatie worden gebruikt wanneer die SHA256 exact overeenkomt. OpenQuatt bewaart niet standaard bij iedere build een ELF-bestand. Zie ook [Retained crashtelemetrie](crash-telemetry.md).
 
@@ -28,6 +28,8 @@ Daar stel je de broker in:
 - brokernaam of IP-adres;
 - poort;
 - optionele gebruikersnaam en wachtwoord.
+
+Deze instellingen gelden alleen voor de MQTT inputbronnen. Die gebruiken momenteel een afzonderlijke MQTT-verbinding zonder TLS, ook als je een andere poort instelt.
 
 Als MQTT inputbronnen uit staan, gebruikt OpenQuatt geen MQTT-bronwaarden en worden de MQTT-sensoren in de web-app niet getoond.
 Als je een los topic uitzet, bewaart OpenQuatt de brokerconfiguratie en het topic, maar subscribed de firmware niet op dat topic en telt die bron niet mee in de geldigheid.

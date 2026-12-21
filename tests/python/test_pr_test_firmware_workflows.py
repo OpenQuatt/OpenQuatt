@@ -19,6 +19,7 @@ from scripts import build_targets
 ROOT = Path(__file__).resolve().parents[2]
 BUILD_WORKFLOW = (ROOT / ".github/workflows/pr-test-firmware.yml").read_text(encoding="utf-8")
 PUBLISH_WORKFLOW = (ROOT / ".github/workflows/pr-test-firmware-publish.yml").read_text(encoding="utf-8")
+CLEANUP_SIGNAL = (ROOT / ".github/workflows/pr-test-firmware-cleanup-signal.yml").read_text(encoding="utf-8")
 REUSABLE_BUILD_WORKFLOW = (ROOT / ".github/workflows/esphome-build.yml").read_text(encoding="utf-8")
 
 
@@ -361,16 +362,22 @@ class PrTestFirmwareWorkflowTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assert_no_publication_mutations(calls)
 
-    def test_close_and_unlabel_cleanup_jobs_remain_independent_of_publish_gate(self) -> None:
-        for job in ("delete-pr-test-release", "remove-merged-pr-test-label"):
-            block = PUBLISH_WORKFLOW.split(f"  {job}:\n", 1)[1]
-            header = block.split("    steps:", 1)[0]
-            self.assertNotIn("needs:", header)
-            self.assertIn("github.event_name == 'pull_request_target'", header)
-            self.assertIn("github.event.action == 'closed'", header)
-        delete_job = PUBLISH_WORKFLOW.split("  delete-pr-test-release:\n", 1)[1]
-        self.assertIn("github.event.action == 'unlabeled'", delete_job)
-        self.assertIn("group: pr-test-firmware-${{ github.event.pull_request.number }}", delete_job)
+    def test_cleanup_signal_and_periodic_inventory_are_independent_of_publication(self) -> None:
+        self.assertIn("pull_request:\n    types: [closed, unlabeled]", CLEANUP_SIGNAL)
+        self.assertIn("github.event.label.name == 'test-firmware'", CLEANUP_SIGNAL)
+        self.assertIn("permissions: {}", CLEANUP_SIGNAL)
+        self.assertNotIn("uses:", CLEANUP_SIGNAL)
+        self.assertIn("schedule:", PUBLISH_WORKFLOW)
+        inventory, delete = PUBLISH_WORKFLOW.split("  find-stale-pr-test-releases:\n", 1)[1].split(
+            "  delete-pr-test-release:\n", 1,
+        )
+        self.assertIn("github.event_name == 'schedule'", inventory)
+        self.assertIn("github.event.workflow_run.name == 'PR Test Firmware Cleanup Signal'", inventory)
+        self.assertNotIn("needs:", inventory)
+        self.assertIn("needs: find-stale-pr-test-releases", delete)
+        self.assertIn("group: pr-test-firmware-release-${{ matrix.pr_number }}", delete)
+        self.assertIn("queue: max", delete)
+        self.assertNotIn("uses:", delete)
 
     def test_untrusted_build_has_read_only_repository_access(self) -> None:
         self.assertIn("permissions:\n  contents: read", BUILD_WORKFLOW)
@@ -423,7 +430,7 @@ class PrTestFirmwareWorkflowTests(unittest.TestCase):
 
     def test_privileged_workflow_revalidates_before_publishing(self) -> None:
         self.assertIn("workflow_run:", PUBLISH_WORKFLOW)
-        self.assertIn("pull_request_target:", PUBLISH_WORKFLOW)
+        self.assertNotIn("pull_request_target:", PUBLISH_WORKFLOW)
         self.assertIn("run-id: ${{ github.event.workflow_run.id }}", PUBLISH_WORKFLOW)
         self.assertIn("path: ${{ runner.temp }}/firmware", PUBLISH_WORKFLOW)
         self.assertIn("should_publish: ${{ steps.gate.outputs.should_publish }}", PUBLISH_WORKFLOW)
@@ -431,20 +438,96 @@ class PrTestFirmwareWorkflowTests(unittest.TestCase):
         self.assertGreaterEqual(PUBLISH_WORKFLOW.count('any(.name == "test-firmware")'), 2)
         self.assertNotIn("github.event.pull_request.head.sha", PUBLISH_WORKFLOW)
         self.assertIn(
-            "group: pr-test-firmware-${{ needs.validate-pr-test-build.outputs.pr_number }}\n"
-            "      cancel-in-progress: false",
+            "group: pr-test-firmware-release-${{ needs.validate-pr-test-build.outputs.pr_number }}\n"
+            "      queue: max",
             PUBLISH_WORKFLOW,
         )
 
-    def test_test_firmware_label_is_removed_only_after_merge_to_dev(self) -> None:
-        self.assertIn("github.event.pull_request.merged == true", PUBLISH_WORKFLOW)
-        self.assertIn("github.event.pull_request.base.ref == 'dev'", PUBLISH_WORKFLOW)
-        self.assertIn("pull-requests: write", PUBLISH_WORKFLOW)
-        self.assertIn(
-            '"repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels/test-firmware"',
-            PUBLISH_WORKFLOW,
-        )
-        self.assertIn("grep -Fxq 'test-firmware'", PUBLISH_WORKFLOW)
+    def run_cleanup_step(
+        self, name: str, gh_script: str, **fixtures: str,
+    ) -> tuple[subprocess.CompletedProcess, str, str]:
+        step = PUBLISH_WORKFLOW.split(f"      - name: {name}\n", 1)[1]
+        # Stop at the next job, keeping blank lines inside the shell script.
+        shell = textwrap.dedent(re.split(
+            r"\n  [a-z][a-z0-9-]*:\n", step.split("        run: |\n", 1)[1], maxsplit=1,
+        )[0])
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            gh = root / "gh"
+            gh.write_text("#!/bin/bash\n" + gh_script, encoding="utf-8")
+            gh.chmod(0o755)
+            (root / "calls").touch()
+            (root / "outputs").touch()
+            result = run_process(
+                ["bash", "-eo", "pipefail", "-c", shell], cwd=root,
+                env={
+                    **os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
+                    "GITHUB_REPOSITORY": "OpenQuatt/OpenQuatt", "PR_NUMBER": "786",
+                    "GITHUB_OUTPUT": str(root / "outputs"), **fixtures,
+                }, capture_output=True, text=True, timeout=30,
+            )
+            return result, (root / "calls").read_text(), (root / "outputs").read_text()
+
+    @unittest.skipUnless(shutil.which("jq"), "workflow shell tests require jq")
+    def test_cleanup_inventory_handles_tags_and_closed_labels_without_targeting_active_prs(self) -> None:
+        gh_script = """
+case "$*" in
+  */releases*) printf 'pr-786\\nv0.66.0\\npr-invalid\\n' ;;
+  */git/matching-refs/*) echo '[{"ref":"refs/tags/pr-786"},{"ref":"refs/tags/pr-787"}]' ;;
+  */issues*) echo '[[{"number":786,"state":"open","pull_request":{}},
+                   {"number":788,"state":"closed","pull_request":{"merged_at":"2026-12-01"}},
+                   {"number":789,"state":"closed"}]]' ;;
+  *) exit 99 ;;
+esac
+"""
+        result, _, output = self.run_cleanup_step("Find PRs that may need cleanup", gh_script)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('pr_numbers=["787","788"]\n', output)
+
+    @unittest.skipUnless(shutil.which("jq"), "workflow shell tests require jq")
+    def test_cleanup_rechecks_live_pr_and_retries_partial_deletion(self) -> None:
+        gh_script = """
+case "$*" in
+  "release view "*)
+    if [[ "$RELEASE" == missing ]]; then echo "release not found" >&2; exit 1; fi
+    echo "$RELEASE" ;;
+  */git/matching-refs/*) echo "$TAGS" ;;
+  */pulls/*) [[ "$PR" != unavailable ]] || exit 1; echo "$PR" ;;
+  "release delete "*|"api --method DELETE "*) printf '%s\\n' "$*" >> calls ;;
+  *) exit 99 ;;
+esac
+"""
+        initial = {
+            "number": 786, "state": "closed", "merged": True, "labels": [{"name": "test-firmware"}],
+            "base": {"ref": "dev", "repo": {"full_name": "OpenQuatt/OpenQuatt"}},
+        }
+        merged_main = {**initial, "base": {**initial["base"], "ref": "main"}}
+        matching_tags = '[{"ref":"refs/tags/pr-786"},{"ref":"refs/tags/pr-7860"}]'
+        prerelease = '{"tagName":"pr-786","isPrerelease":true}'
+        release = "release delete pr-786 --repo OpenQuatt/OpenQuatt --yes"
+        tag = "api --method DELETE repos/OpenQuatt/OpenQuatt/git/refs/tags/pr-786 --silent"
+        label = "api --method DELETE repos/OpenQuatt/OpenQuatt/issues/786/labels/test-firmware --silent"
+        for pr, release_info, tags, expected, success in (
+            (initial, prerelease, matching_tags, [release, tag, label], True),
+            (initial, "missing", matching_tags, [tag, label], True),
+            (merged_main, prerelease, matching_tags, [release, tag, label], True),
+            (merged_main, "missing", "[]", [label], True),
+            ({**merged_main, "labels": []}, "missing", "[]", [], True),
+            ({**initial, "merged": False}, prerelease, matching_tags, [release, tag], True),
+            ({**initial, "state": "open", "merged": False}, prerelease, matching_tags, [], True),
+            ({**initial, "state": "open", "merged": False, "labels": []},
+             prerelease, matching_tags, [release, tag], True),
+            ({**initial, "labels": None}, prerelease, matching_tags, [], False),
+            ("unavailable", prerelease, matching_tags, [], False),
+            (initial, '{"tagName":"pr-786","isPrerelease":false}', matching_tags, [], False),
+        ):
+            with self.subTest(pr=pr, release=release_info, tags=tags):
+                result, calls, _ = self.run_cleanup_step(
+                    "Delete PR test release and tag", gh_script, RELEASE=release_info, TAGS=tags,
+                    PR=pr if isinstance(pr, str) else json.dumps(pr),
+                )
+                self.assertEqual(success, result.returncode == 0, result.stderr)
+                self.assertEqual(expected, calls.splitlines())
 
     def test_artifact_root_option_is_available(self) -> None:
         args = build_targets.create_parser().parse_args(
@@ -462,15 +545,6 @@ class PrTestFirmwareWorkflowTests(unittest.TestCase):
 
         self.assertEqual(Path("/tmp/firmware"), args.artifact_root)
 
-    def test_unified_q_has_no_compatibility_artifact_uploads(self) -> None:
-        self.assertNotIn("Upload WiFi compatibility OTA artifact", REUSABLE_BUILD_WORKFLOW)
-        self.assertNotIn("Upload Ethernet compatibility OTA artifact", REUSABLE_BUILD_WORKFLOW)
-        self.assertEqual(
-            0,
-            REUSABLE_BUILD_WORKFLOW.count("matrix.target.connection == 'auto'"),
-        )
-        self.assertIn("dist/*-ota.manifest.json", PUBLISH_WORKFLOW)
-
     def test_symlinked_artifact_directory_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -481,22 +555,23 @@ class PrTestFirmwareWorkflowTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "must not be a symlink"):
                 build_targets.find_artifact_dir(root, "openquatt-test")
 
-    def test_canonical_artifact_lookup_ignores_compatibility_alias_directories(self) -> None:
+    def test_artifact_lookup_requires_an_unambiguous_workflow_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            canonical = root / "openquatt-test-pr-476"
-            canonical.mkdir()
-            (root / "openquatt-test-wifi-pr-476").mkdir()
-            (root / "openquatt-test-eth-pr-476").mkdir()
-
-            self.assertEqual(
-                canonical,
-                build_targets.find_artifact_dir(
-                    root,
-                    "openquatt-test",
-                    ["openquatt-test-wifi", "openquatt-test-eth"],
-                ),
-            )
+            (root / "openquatt-test-other-release").mkdir()
+            with self.assertRaisesRegex(SystemExit, "Missing"):
+                build_targets.find_artifact_dir(root, "openquatt-test")
+            for suffix in ("release", "dev-release"):
+                path = root / f"openquatt-test-{suffix}"
+                path.mkdir()
+                self.assertEqual(path, build_targets.find_artifact_dir(root, "openquatt-test"))
+                path.rmdir()
+            (root / "openquatt-test-pr-1").mkdir()
+            with self.assertRaisesRegex(SystemExit, "Missing"):
+                build_targets.find_artifact_dir(root, "openquatt-test", pr_number="2")
+            (root / "openquatt-test").mkdir()
+            with self.assertRaisesRegex(SystemExit, "Ambiguous"):
+                build_targets.find_artifact_dir(root, "openquatt-test", pr_number="1")
 
     def test_pr_assets_are_normalized_from_external_artifact_root(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -545,157 +620,17 @@ class PrTestFirmwareWorkflowTests(unittest.TestCase):
                 manifest["builds"][0]["ota"]["path"],
             )
 
-    def test_release_aliases_are_byte_identical_and_get_matching_manifests(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            repo_root = Path(temp_dir)
-            artifact_dir = repo_root / "dist/openquatt-test"
-            artifact_dir.mkdir(parents=True)
-            (artifact_dir / "firmware.ota.bin").write_bytes(b"ota-firmware")
-            (artifact_dir / "firmware.factory.bin").write_bytes(b"factory-firmware")
-
-            targets_file = repo_root / "build_targets.yaml"
-            targets_file.write_text(
-                """targets:
-  - id: test
-    status: enabled
-    artifact_name: openquatt-test
-    artifact_aliases: openquatt-test-wifi,openquatt-test-eth
-    manifest_name: openquatt-test-ota.manifest.json
-    chip_family: ESP32-S3
-    connection: auto
-    display_name: Test target
-""",
-                encoding="utf-8",
-            )
-
-            with (
-                mock.patch.object(build_targets, "REPO_ROOT", repo_root),
-                mock.patch.object(build_targets, "TARGETS_FILE", targets_file),
-            ):
-                target = build_targets.load_targets()[0]
-                self.assertEqual(
-                    [
-                        "openquatt-test.firmware.ota.bin",
-                        "openquatt-test.firmware.factory.bin",
-                        "openquatt-test-ota.manifest.json",
-                        "openquatt-test-wifi.firmware.ota.bin",
-                        "openquatt-test-wifi-ota.manifest.json",
-                        "openquatt-test-eth.firmware.ota.bin",
-                        "openquatt-test-eth-ota.manifest.json",
-                    ],
-                    build_targets.release_asset_names(target),
-                )
-                build_targets.prepare_release_assets(
-                    "v1.2.3",
-                    "https://example.invalid/download",
-                    "https://example.invalid/release",
-                )
-
-            canonical_ota = repo_root / "dist/openquatt-test.firmware.ota.bin"
-            canonical_factory = repo_root / "dist/openquatt-test.firmware.factory.bin"
-            self.assertEqual(b"ota-firmware", canonical_ota.read_bytes())
-            self.assertEqual(b"factory-firmware", canonical_factory.read_bytes())
-
-            expected_ota_md5 = build_targets.md5sum(canonical_ota)
-            for published_name in ("openquatt-test", "openquatt-test-wifi", "openquatt-test-eth"):
-                published_ota = repo_root / f"dist/{published_name}.firmware.ota.bin"
-                self.assertEqual(canonical_ota.read_bytes(), published_ota.read_bytes())
-                manifest = json.loads(
-                    (repo_root / f"{published_name}-ota.manifest.json").read_text(encoding="utf-8")
-                )
-                self.assertEqual(
-                    f"https://example.invalid/download/{published_name}.firmware.ota.bin",
-                    manifest["builds"][0]["ota"]["path"],
-                )
-                self.assertEqual(expected_ota_md5, manifest["builds"][0]["ota"]["md5"])
-
-            for alias in ("openquatt-test-wifi", "openquatt-test-eth"):
-                self.assertFalse((repo_root / f"dist/{alias}.firmware.factory.bin").exists())
-                expected_connection = "Wi-Fi" if alias.endswith("-wifi") else "Ethernet"
-                manifest = json.loads(
-                    (repo_root / f"{alias}-ota.manifest.json").read_text(encoding="utf-8")
-                )
-                self.assertEqual(
-                    f"Test target {expected_connection}",
-                    manifest["name"],
-                )
-
-    def test_pr_aliases_publish_canonical_bin_with_compatibility_manifests(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            repo_root = Path(temp_dir)
-            artifact_dir = repo_root / "dist/openquatt-test"
-            artifact_dir.mkdir(parents=True)
-            (artifact_dir / "firmware.ota.bin").write_bytes(b"ota-firmware")
-            targets_file = repo_root / "build_targets.yaml"
-            targets_file.write_text(
-                """targets:
-  - id: test
-    status: enabled
-    artifact_name: openquatt-test
-    artifact_aliases: openquatt-test-wifi,openquatt-test-eth
-    manifest_name: openquatt-test-ota.manifest.json
-    chip_family: ESP32-S3
-    hardware: heatpump_controller_q
-    topology: duo
-    connection: auto
-    display_name: Test target
-""",
-                encoding="utf-8",
-            )
-
-            with (
-                mock.patch.object(build_targets, "REPO_ROOT", repo_root),
-                mock.patch.object(build_targets, "TARGETS_FILE", targets_file),
-            ):
-                build_targets.prepare_pr_test_assets(
-                    "476",
-                    "v1.2.3-pr.476.1+1234567",
-                    "1234567890abcdef1234567890abcdef12345678",
-                    "https://example.invalid/download",
-                    "https://example.invalid/release",
-                )
-
-            catalog = json.loads(
-                (repo_root / "dist/pr-firmware.json").read_text(encoding="utf-8")
-            )
-            # Legacy-firmware zonder manifest-capability gebruikt de
-            # verbindingsspecifieke bins; daarom bestaan de alias-copies
-            # naast de canonieke binary.
+            catalog = json.loads((repo_root / "dist/pr-firmware.json").read_text(encoding="utf-8"))
+            self.assertEqual(1, len(catalog["assets"]))
+            entry = catalog["assets"][0]
+            self.assertEqual("openquatt-test.firmware.ota.bin", entry["ota_file"])
+            self.assertEqual("openquatt-test-ota.manifest.json", entry["manifest_file"])
+            self.assertEqual(manifest["builds"][0]["ota"]["path"], entry["ota_url"])
+            self.assertEqual(manifest["builds"][0]["ota"]["md5"], entry["md5"])
             self.assertEqual(
-                ["auto", "wifi", "eth"],
-                [asset["connection"] for asset in catalog["assets"]],
+                {"pr-firmware.json", entry["manifest_file"], entry["ota_file"], entry["md5_file"]},
+                {path.name for path in (repo_root / "dist").iterdir()},
             )
-            self.assertEqual(
-                ["Test target", "Test target Wi-Fi", "Test target Ethernet"],
-                [asset["display_name"] for asset in catalog["assets"]],
-            )
-            self.assertEqual(
-                "openquatt-test.firmware.ota.bin",
-                catalog["assets"][0]["ota_file"],
-            )
-            self.assertEqual(
-                "openquatt-test-ota.manifest.json",
-                catalog["assets"][0]["manifest_file"],
-            )
-            for alias in ("openquatt-test-wifi", "openquatt-test-eth"):
-                self.assertEqual(
-                    b"ota-firmware",
-                    (repo_root / f"dist/{alias}.firmware.ota.bin").read_bytes(),
-                )
-                self.assertTrue((repo_root / f"dist/{alias}.firmware.ota.bin.md5").is_file())
-
-            manifests = {
-                name: json.loads((repo_root / f"dist/{name}").read_text(encoding="utf-8"))
-                for name in (
-                    "openquatt-test-ota.manifest.json",
-                    "openquatt-test-wifi-ota.manifest.json",
-                    "openquatt-test-eth-ota.manifest.json",
-                )
-            }
-            expected_ota_path = "https://example.invalid/download/openquatt-test.firmware.ota.bin"
-            for manifest in manifests.values():
-                self.assertEqual("v1.2.3-pr.476.1+1234567", manifest["version"])
-                self.assertEqual(expected_ota_path, manifest["builds"][0]["ota"]["path"])
 
 
 if __name__ == "__main__":

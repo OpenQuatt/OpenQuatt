@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Fail when a validated ESPHome config leaves too little usable NVS space.
 
-ESP-IDF NVS stores ESPHome preferences as blobs. A blob consumes an index,
+ESPHome 2026.12 keeps unchanged legacy blobs and stores new values up to
+8 bytes as integers. Reserve the legacy blobs, the additional entries for renamed
+entity keys, and format metadata. A blob consumes an index,
 one header per chunk and one 32-byte entry per payload block. One page is
-kept available for garbage collection. Legacy/vendor records are not inferred
+kept available for garbage collection. Other historical and vendor records are not inferred
 from YAML; validate the estimate against runtime NVS statistics as well.
 """
 
@@ -32,6 +34,9 @@ CUSTOM_PREFERENCE_LAYOUTS = (
     ("openquatt_usage_telemetry", 28, 1),
     ("openquatt_performance_telemetry", 8, 1),
     ("openquatt_network", 8, 1),
+    ("openquatt_energy_history", 160, 2),  # Bewaarde proefcontracten per drager.
+    ("openquatt_energy_history", 468, 2),  # Current and retained pilot catalogues.
+    ("openquatt_energy_history", 536, 2),  # Current and retained pilot corrections.
     ("openquatt_incident_manager", 8, 3),
     ("openquatt_debug_recorder", 2, 1),
     ("openquatt_odu_settings", 16, 1),
@@ -97,8 +102,15 @@ def estimate_entity_preferences(config: Any) -> tuple[dict[str, int], dict[str, 
         if item.get("restore_value") is True:
             _add(entries, keys, "numbers", 4)
 
+    # These selectors keep the built-in preference layout for compatibility.
+    # Flow Source itself is read only during migration, so old installations
+    # can still occupy that key after upgrading.
+    source_preferences = {
+        "water_supply_source", "flow_source", "oq_q_flow_source",
+        "room_temp_source", "room_setpoint_source", "heating_enable_source", "cooling_enable_source",
+    } if "openquatt_source_preferences" in config else set()
     for item in config.get("select", []):
-        if item.get("restore_value") is True:
+        if item.get("restore_value") is True or str(item.get("id")) in source_preferences:
             _add(entries, keys, "selects", 4)
 
     for item in config.get("switch", []):
@@ -124,6 +136,14 @@ def estimate_entity_preferences(config: Any) -> tuple[dict[str, int], dict[str, 
     return dict(entries), dict(keys)
 
 
+def migration_entries(entries: dict[str, int], keys: dict[str, int]) -> int:
+    # ESPHome migrates the sanitized object ID to the raw entity name.
+    # Both keys may remain. Globals retain their own storage key.
+    small = {"numbers", "selects", "switches", "restored sensors"}
+    return sum(keys[category] if category in small else count
+               for category, count in entries.items() if category != "globals")
+
+
 def component_instances(config: Any, component: str) -> int:
     if component not in config:
         return 0
@@ -136,16 +156,22 @@ def estimate_custom_preferences(config: Any) -> dict[str, int]:
     for component, payload_bytes, blobs_per_instance in CUSTOM_PREFERENCE_LAYOUTS:
         count = component_instances(config, component)
         if count:
-            entries[component] = count * blobs_per_instance * blob_entries(payload_bytes)
+            entries[component] = entries.get(component, 0) + count * blobs_per_instance * blob_entries(payload_bytes)
+    if "openquatt_source_preferences" in config and any(
+        str(item.get("id")) == "oq_q_flow_source" for item in config.get("select", [])
+    ):
+        entries["Q Flow Source migration"] = blob_entries(4)
     if component_instances(config, "openquatt_incident_manager"):
         # Restart handoff lives in its own namespace, separate from the three
         # incident reset records in the ESPHome namespace.
         entries["restart handoff"] = blob_entries(76)
+    if any(str(item.get("id")) == "oq_flow_calibration_ipwm" for item in config.get("globals", [])):
+        entries["oq_flow_curve"] = blob_entries(44)
     return entries
 
 
 def estimate_system_preferences(config: Any) -> dict[str, int]:
-    entries = {"namespace esphome": 1}
+    entries = {"namespace esphome": 1, "ESPHome format metadata": 1}
     if component_instances(config, "openquatt_incident_manager"):
         entries["namespace openquatt"] = 1
     if component_instances(config, "openquatt_cloud"):
@@ -194,7 +220,8 @@ def check_config(config_path: Path) -> int:
     system_entries = estimate_system_preferences(config)
     usable_entries = (pages - NVS_GC_RESERVED_PAGES) * NVS_ENTRIES_PER_PAGE
     reserved_entries = sum(custom_entries.values()) + sum(system_entries.values())
-    estimated_entries = sum(entity_entries.values()) + reserved_entries
+    migration = migration_entries(entity_entries, entity_keys)
+    estimated_entries = sum(entity_entries.values()) + reserved_entries + migration
     available_entries = usable_entries - estimated_entries
 
     for category in sorted(entity_entries):
@@ -204,7 +231,8 @@ def check_config(config_path: Path) -> int:
     for category, entries in system_entries.items():
         print(f"system/{category}: entries={entries}")
     print(f"{'OpenQuatt/system':18} keys={'-':>3} entries={reserved_entries:3}")
-    print("NVS estimate: two PHY chunks assumed; legacy/vendor records and fragmentation need runtime measurement")
+    print(f"ESPHome entity key migration: entries={migration}")
+    print("NVS estimate: old and new entity keys, two PHY chunks. Measure other records and fragmentation at runtime.")
     print(
         f"NVS budget: partition=0x{partition_size:X} usable={usable_entries} "
         f"estimated={estimated_entries} available={available_entries} "

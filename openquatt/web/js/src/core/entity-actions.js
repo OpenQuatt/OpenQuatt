@@ -8,6 +8,7 @@ import { ENTITY_DEFS } from "./config.js";
 import { refreshEntities } from "./entity-sync.js";
 import { handleConfirmationClick, handleConfirmationKeyDown } from "./confirmation.js";
 import { getInputDraftValue } from "./control-drafts.js";
+import { formatNumericState } from "./formatting.js";
 import { reportUnknownAction } from "./action-router.js";
 import { commitQuickStartStrategySelection, handleControlAction } from "./control-actions.js";
 import { isCurveMode } from "./domain-helpers.js";
@@ -16,10 +17,12 @@ import { commitDateTime, commitFrequencyRangeBoundary, commitNumber, commitSelec
 import { finishTimeInput, handleTimeInputFocus } from "./time-input.js";
 import { handleNamedButtonAction } from "./named-button-actions.js";
 import { state } from "./state.js";
-import { formatDutchAmps, getCommittedElectricalLimitRaw, getElectricalLimitChangePlan, renderElectricalLimitEstimate, renderElectricalLimitFooter, renderElectricalLimitRestore, resolveElectricalLimitView } from "../settings/electrical-limit.js";
+import { formatAmps, getCommittedElectricalLimitRaw, getElectricalLimitChangePlan, renderElectricalLimitEstimate, renderElectricalLimitFooter, renderElectricalLimitRestore, resolveElectricalLimitView } from "../settings/electrical-limit.js";
 import { setInterfacePanelOpen } from "./runtime.js";
 import { handleDebugRecordingAction } from "../features/debug-recording.js";
 import { changeHouseCapacitySupply, handleHouseLearningAction } from "../features/house-learning.js";
+import { handleTariffCorrectionAction, openHistoricalReview, updateCorrectionDraft } from "../features/tariff-corrections.js";
+import { handleContractPlannerAction, updateContractDraft } from "../settings/tariff-contract-planner.js";
 import { handleMeasurementArchiveAction } from "../settings/measurement-archive.js";
 import { handleControlReplayAction } from "../features/control-replay-actions.js";
 import { handleFirmwareAction } from "../features/firmware-actions.js";
@@ -56,6 +59,8 @@ const actionDelegates = [
   handleQuickStartAction,
   handleDebugRecordingAction,
   handleMeasurementArchiveAction,
+  (action, launcher) => handleContractPlannerAction(action, launcher, openHistoricalReview),
+  handleTariffCorrectionAction,
   (action, button) => handleHouseLearningAction(action, button, triggerNamedButton, refreshEntities),
   handleOduEepromDumpAction,
   handleOduDefrostAction,
@@ -220,6 +225,7 @@ function updateFrequencyRangeControl(input) {
   }
 
   export function handleInput(event) {
+    if (updateContractDraft(event.target) || updateCorrectionDraft(event.target)) return;
     if (event.target.dataset.oqChillPairingField) {
       // Pairing drafts live in state so a live re-render keeps what was typed.
       updateChillPairingDraft(event.target.dataset.oqChillPairingField, event.target.value);
@@ -238,7 +244,7 @@ function updateFrequencyRangeControl(input) {
       if (updateSimpleCurveDraft(part, event.target.value)) {
         const editor = event.target.closest(".oq-simple-curve-editor");
         const output = editor?.querySelector(`[data-oq-simple-curve-value="${part}"]`);
-        if (output) output.textContent = `${Number(event.target.value).toFixed(1)} ${part === "slope" ? "K / 10°C" : "°C"}`;
+        if (output) output.textContent = formatNumericState(event.target.value, 1, part === "slope" ? "K / 10°C" : "°C");
         const preview = editor?.querySelector("[data-oq-simple-curve-preview]");
         if (preview) preview.innerHTML = renderSimpleCurvePreview();
       }
@@ -255,7 +261,7 @@ function updateFrequencyRangeControl(input) {
     }
 
     if (event.target.dataset.oqQuickstartSetupConfirm) {
-      confirmQuickStartSetup(Boolean(event.target.checked));
+      confirmQuickStartSetup(event.target.checked ? event.target.dataset.oqQuickstartSetupConfirm : "");
       render();
       return;
     }
@@ -264,12 +270,6 @@ function updateFrequencyRangeControl(input) {
       updateFirmwareState({
         firmwareDowngradeConfirmedVersion: event.target.checked ? getFirmwareLatestVersion() : "",
       });
-      render();
-      return;
-    }
-
-    if (event.target.dataset.oqFirmwareConnectionConfirm) {
-      updateFirmwareState({ firmwareConnectionSwitchConfirmed: Boolean(event.target.checked) });
       render();
       return;
     }
@@ -341,10 +341,6 @@ function updateFrequencyRangeControl(input) {
 
     const field = event.target.dataset.oqField;
     if (!field) {
-      if (event.target.dataset.oqQuickstartCicUrl !== undefined) {
-        state.quickStartCicFeedUrlDraft = String(event.target.value || "");
-        return;
-      }
       if (event.target.dataset.oqQuickstartThermostatSource !== undefined) {
         state.quickStartThermostatSourceDraft = String(event.target.value || "");
         render();
@@ -403,7 +399,7 @@ function updateFrequencyRangeControl(input) {
           if (field === "electricalCurrentLimit") {
             const sliderValue = event.target.closest("[data-oq-settings-field]")?.querySelector(".oq-helper-slider-meta strong");
             if (sliderValue) {
-              sliderValue.textContent = formatDutchAmps(normalized);
+              sliderValue.textContent = formatAmps(normalized);
             }
             refreshElectricalLimitLiveRegions();
           } else {
@@ -422,6 +418,10 @@ function updateFrequencyRangeControl(input) {
 
   export function handleKeyDown(event) {
     if (handleConfirmationKeyDown(event)) return;
+    if (handleModalKeyNavigation(event, '[data-oq-modal="tariff-contracts"] [role="dialog"]',
+      () => handleContractPlannerAction("close-tariff-contracts"))) return;
+    if (handleModalKeyNavigation(event, '[data-oq-modal="tariff-corrections"] [role="dialog"]',
+      () => handleTariffCorrectionAction("close-tariff-corrections"))) return;
     if (handleModalKeyNavigation(event, "[data-oq-history-storage-scroller]",
       () => handleSystemAction("close-system-modal"))) return;
     if (handleWeatherChartKeyDown(event)) return;
@@ -718,11 +718,9 @@ function updateFrequencyRangeControl(input) {
           updateFirmwareState({
             updateModalOpen: false,
             firmwareAdvancedOpen: false,
-            firmwareConnectionSwitchOpen: false,
             firmwareTopologySwitchOpen: false,
             updateManualUploadOpen: false,
             updateTestFirmwareOpen: false,
-            firmwareConnectionSwitchConfirmed: false,
             firmwareTopologySwitchConfirmed: false,
             firmwareDowngradeConfirmedVersion: "",
           });

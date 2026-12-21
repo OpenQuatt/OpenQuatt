@@ -1152,8 +1152,8 @@ bool OpenQuattUsageTelemetry::build_payload_() {
   payload += '"';
   payload += reset_reason_name_(esp_reset_reason());
   payload += '"';
-  append_json_optional_bool_(payload, "cic_polling_enabled", this->cic_polling_switch_);
-  append_json_optional_bool_(payload, "cic_compatibility_enabled", this->cic_compatibility_switch_);
+  payload += ",\"cic_polling_enabled\":null";
+  append_json_optional_bool_(payload, "cic_compatibility_enabled", nullptr);  // Retired field in schema v1.
   append_json_optional_bool_(payload, "ot_thermostat_enabled", this->ot_thermostat_switch_);
   append_json_optional_bool_(payload, "boiler_assist_enabled", this->boiler_assist_switch_);
   append_json_boiler_connection_(payload, this->boiler_connection_select_);
@@ -1170,6 +1170,7 @@ bool OpenQuattUsageTelemetry::build_payload_() {
   append_json_optional_bool_(payload, "decision_log_flash_enabled", this->decision_log_flash_switch_);
   append_json_optional_bool_(payload, "energy_history_flash_enabled", this->energy_history_flash_switch_);
   append_json_optional_bool_(payload, "house_learning_enabled", this->house_learning_switch_);
+  append_json_optional_bool_(payload, "pt1000_ignore_faults_enabled", this->pt1000_ignore_faults_switch_);
   append_json_optional_bool_(payload, "ram_log_history_enabled", true, true);
   payload += '}';
 

@@ -38,6 +38,7 @@ text:
   # of the link component: it stores the derived key, never the code itself.
   - platform: template
     id: oq_chill_peer_id_1
+    update_interval: never
     name: "Chill 1 controller-id"
     icon: "mdi:identifier"
     entity_category: config
@@ -50,6 +51,7 @@ text:
     max_length: 17
   - platform: template
     id: oq_chill_peer_id_2
+    update_interval: never
     name: "Chill 2 controller-id"
     icon: "mdi:identifier"
     entity_category: config
@@ -163,6 +165,7 @@ openquatt_chill_link:
       fan_mode: oq_chill_fan_mode_1
       flow_test: oq_chill_flow_test_1
       purge: oq_chill_purge_1
+      startup_sound: oq_chill_startup_sound_1
       telemetry:
         id: oq_chill_telemetry_1
         name: "Chill 1 meetwaarden"
@@ -222,6 +225,7 @@ openquatt_chill_link:
       fan_mode: oq_chill_fan_mode_2
       flow_test: oq_chill_flow_test_2
       purge: oq_chill_purge_2
+      startup_sound: oq_chill_startup_sound_2
       telemetry:
         id: oq_chill_telemetry_2
         name: "Chill 2 meetwaarden"

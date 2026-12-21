@@ -41,7 +41,7 @@ test("CM1 suppresses live COP despite positive retained heating samples", () => 
   }
   for (const label of ["CM2 - Heating", "CM3 - Heating", "CM100 - Commissioning"]) {
     setup({ controlModeLabel: { value: label } });
-    assert.equal(formatOverviewStatValue("totalCop"), "5.0");
+    assert.equal(formatOverviewStatValue("totalCop"), "5,0");
   }
 });
 
@@ -59,7 +59,7 @@ test("firmware suppression remains authoritative after the compressor starts", (
     assert.equal(formatOverviewStatValue("totalCop"), "—");
   }
   setup();
-  assert.equal(formatOverviewStatValue("totalCop"), "5.0");
+  assert.equal(formatOverviewStatValue("totalCop"), "5,0");
   assert.equal(getLiveHeatingCopValue("hp1Cop"), 5);
 });
 
@@ -101,7 +101,7 @@ test("unknown operating data and defrost suppress all live COP consumers", () =>
 
 test("Duo permits one heating compressor but suppresses partial telemetry or defrost", () => {
   setup({ installationTopology: { value: "duo" }, hp1Freq: { value: 0 }, hp2Mode: { value: "Heating" }, hp2Freq: { value: 30 }, hp2Defrost: { value: false }, hp2Cop: { value: 5 } });
-  assert.equal(formatOverviewStatValue("totalCop"), "5.0");
+  assert.equal(formatOverviewStatValue("totalCop"), "5,0");
   assert.ok(Number.isNaN(getLiveHeatingCopValue("hp1Cop")));
   assert.equal(getLiveHeatingCopValue("hp2Cop"), 5);
   state.entities.hp1Mode = { value: "Defrost" };
@@ -124,7 +124,7 @@ test("total COP names the defrosting units and clears the explanation after defr
   });
   try {
     setLocale("nl", options);
-    assert.equal(formatOverviewStatValue("totalCop"), "5.0");
+    assert.equal(formatOverviewStatValue("totalCop"), "5,0");
     assert.equal(getLiveHeatingCopValue("hp2Cop"), 2.9);
     assert.doesNotMatch(renderTop(), /ontdooit/);
 

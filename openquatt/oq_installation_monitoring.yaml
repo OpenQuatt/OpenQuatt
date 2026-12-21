@@ -82,6 +82,7 @@ button:
 number:
   - platform: template
     id: oq_compressor_starts_warning_limit_2h
+    update_interval: never
     name: "Compressor starts 2h warning limit"
     internal: true
     optimistic: true
@@ -94,6 +95,7 @@ number:
 
   - platform: template
     id: oq_compressor_starts_warning_limit_72h
+    update_interval: never
     name: "Compressor starts 72h warning limit"
     internal: true
     optimistic: true

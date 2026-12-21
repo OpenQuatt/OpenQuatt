@@ -275,7 +275,7 @@ window.addEventListener("hashchange", followLegacyAnchor);
         mobileFile: "q-edition-kabelstap-1-voorbereiden-mobile.svg",
         height: 332,
         mobileHeight: 650,
-        alt: "Stap 1 van 7: installatie spanningsloos maken, fotograferen en kabels labelen.",
+        alt: "Stap 1 van 6: installatie spanningsloos maken, fotograferen en kabels labelen.",
       },
       {
         number: "02",
@@ -284,7 +284,7 @@ window.addEventListener("hashchange", followLegacyAnchor);
         mobileFile: "q-edition-kabelstap-2-modbus-mobile.svg",
         height: 405,
         mobileHeight: 720,
-        alt: "Stap 2 van 7: Modbus A en B van de CiC verplaatsen naar M1 van de HCQ. Sluit de groene G-ader niet aan.",
+        alt: "Stap 2 van 6: Modbus A en B van de CiC verplaatsen naar M1 van de HCQ. Sluit de groene G-ader niet aan.",
       },
       {
         number: "03",
@@ -293,7 +293,7 @@ window.addEventListener("hashchange", followLegacyAnchor);
         mobileFile: "q-edition-kabelstap-3-thermostaat-mobile.svg",
         height: 345,
         mobileHeight: 630,
-        alt: "Stap 3 van 7: de twee OpenTherm-aders van de kamerthermostaat verplaatsen naar OTT.",
+        alt: "Stap 3 van 6: de twee OpenTherm-aders van de kamerthermostaat verplaatsen naar OTT.",
       },
       {
         number: "04",
@@ -308,7 +308,7 @@ window.addEventListener("hashchange", followLegacyAnchor);
             mobileFile: "q-edition-kabelstap-4a-cv-ketel-opentherm-mobile.svg",
             height: 390,
             mobileHeight: 720,
-            alt: "Stap 4 van 7, OpenTherm-route: de twee OpenTherm-aders van de CV-ketel verplaatsen van de CiC naar OTB van de HCQ.",
+            alt: "Stap 4 van 6, OpenTherm-route: de twee OpenTherm-aders van de CV-ketel verplaatsen van de CiC naar OTB van de HCQ.",
           },
           {
             id: "on-off",
@@ -318,7 +318,7 @@ window.addEventListener("hashchange", followLegacyAnchor);
             mobileFile: "q-edition-kabelstap-4b-cv-ketel-aan-uit-mobile.svg",
             height: 390,
             mobileHeight: 720,
-            alt: "Stap 4 van 7, aan-uitroute: de twee aders van het CV-aan-uit-contact verplaatsen van de CiC naar COM en NO van R1.",
+            alt: "Stap 4 van 6, aan-uitroute: de twee aders van het CV-aan-uit-contact verplaatsen van de CiC naar COM en NO van R1.",
           },
         ],
       },
@@ -329,25 +329,16 @@ window.addEventListener("hashchange", followLegacyAnchor);
         mobileFile: "q-edition-kabelstap-5-sensor-mobile.svg",
         height: 345,
         mobileHeight: 630,
-        alt: "Stap 5 van 7: de bestaande Quatt flow- of temperatuursensorkabel verplaatsen naar Q.",
+        alt: "Stap 5 van 6: de bestaande Quatt flow- of temperatuursensorkabel verplaatsen naar Q.",
       },
       {
         number: "06",
-        label: "Quatt-app via CiC",
-        file: "q-edition-kabelstap-6-cic-compatibiliteit.svg",
-        mobileFile: "q-edition-kabelstap-6-cic-compatibiliteit-mobile.svg",
-        height: 405,
-        mobileHeight: 800,
-        alt: "Stap 6 van 7, optioneel: M2 met een aparte RS485-kabel verbinden met de vrijgekomen Modbuspoort van de CiC.",
-      },
-      {
-        number: "07",
         label: "Eindcontrole",
-        file: "q-edition-kabelstap-7-eindcontrole.svg",
-        mobileFile: "q-edition-kabelstap-7-eindcontrole-mobile.svg",
+        file: "q-edition-kabelstap-6-eindcontrole.svg",
+        mobileFile: "q-edition-kabelstap-6-eindcontrole-mobile.svg",
         height: 329,
         mobileHeight: 650,
-        alt: "Stap 7 van 7: alle aansluitingen controleren voordat de installatie wordt ingeschakeld. Controleer dat de G-aders niet zijn aangesloten.",
+        alt: "Stap 6 van 6: alle aansluitingen controleren voordat de installatie wordt ingeschakeld. Laat GND op M1 en de poort M2 vrij.",
       },
     ];
 
@@ -366,12 +357,12 @@ window.addEventListener("hashchange", followLegacyAnchor);
     const stepper = document.createElement("section");
     stepper.className = "cable-stepper";
     stepper.dataset.cableStepper = "";
-    stepper.setAttribute("aria-label", "Heatpump Controller Q-edition aansluiten in zeven stappen");
+    stepper.setAttribute("aria-label", "Heatpump Controller Q-edition aansluiten in zes stappen");
     stepper.innerHTML = `
       <header class="cable-stepper-header">
         <div>
           <p class="cable-stepper-kicker">Aansluiten</p>
-          <h4>Doorloop de zeven stappen</h4>
+          <h4>Doorloop de zes stappen</h4>
         </div>
         <div class="cable-stepper-header-tools">
           <p class="cable-stepper-status" data-cable-step-status aria-live="polite"></p>
@@ -383,7 +374,7 @@ window.addEventListener("hashchange", followLegacyAnchor);
           </button>
         </div>
       </header>
-      <div class="cable-stepper-progress" data-cable-step-progress role="progressbar" aria-label="Voortgang aansluitstappen" aria-valuemin="1" aria-valuemax="7">
+      <div class="cable-stepper-progress" data-cable-step-progress role="progressbar" aria-label="Voortgang aansluitstappen" aria-valuemin="1" aria-valuemax="${steps.length}">
         <span></span>
       </div>
       <div class="cable-stepper-tabs" data-cable-step-tabs role="tablist" aria-label="Kies een aansluitstap" aria-orientation="horizontal"></div>
@@ -515,10 +506,10 @@ window.addEventListener("hashchange", followLegacyAnchor);
         stepGraphic.textContent = displayedStep.alt;
       }
       const statusLabel = selectedRoute ? `${selectedRoute.label} → ${selectedRoute.target}` : step.statusLabel || step.label;
-      status.textContent = `Stap ${logicalStepNumber} van 7 · ${statusLabel}`;
+      status.textContent = `Stap ${logicalStepNumber} van ${steps.length} · ${statusLabel}`;
       progress.setAttribute("aria-valuenow", String(logicalProgress));
-      progress.setAttribute("aria-valuetext", `Stap ${logicalStepNumber} van 7: ${statusLabel}`);
-      progressBar.style.width = `${(logicalProgress / 7) * 100}%`;
+      progress.setAttribute("aria-valuetext", `Stap ${logicalStepNumber} van ${steps.length}: ${statusLabel}`);
+      progressBar.style.width = `${(logicalProgress / steps.length) * 100}%`;
       tabs.forEach((tab, tabIndex) => {
         const selected = tabIndex === boundedIndex;
         tab.setAttribute("aria-selected", String(selected));

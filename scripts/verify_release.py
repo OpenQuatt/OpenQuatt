@@ -90,8 +90,18 @@ def verify_assets(args: argparse.Namespace, source: ReleaseSource) -> tuple[list
     matrix = source.matrix
     targets = matrix.filter_targets(matrix.load_targets(), "enabled")
     require(bool(targets), "No enabled release targets")
-    expected = {name for target in targets for name in matrix.release_asset_names(target)}
-    expected.update(f"{target['artifact_name']}-ota.manifest.json" for target in matrix.LEGACY_EOL_TARGETS)
+    expected = set()
+    for target in targets:
+        artifact = target["artifact_name"]
+        files = {f"{artifact}.firmware.ota.bin", f"{artifact}.firmware.factory.bin", target["manifest_name"]}
+        require(
+            set(matrix.release_asset_names(target)) == files,
+            "Unsupported release asset layout. Use a verifier that covers this release's asset set.",
+        )
+        expected.update(files)
+    # Older release checkouts declare the legacy manifests they published.
+    legacy_targets = getattr(matrix, "LEGACY_EOL_TARGETS", ())
+    expected.update(f"{target['artifact_name']}-ota.manifest.json" for target in legacy_targets)
     release = load_json(args.metadata_dir / "release.json")
     require(release["tag_name"] == args.tag, "Release tag mismatch")
     require(release["draft"] is False and release["prerelease"] is False, "Release is not public and stable")
@@ -109,23 +119,20 @@ def verify_assets(args: argparse.Namespace, source: ReleaseSource) -> tuple[list
     manifests = 0
     for target in targets:
         canonical = local_file(args.assets_dir, f"{target['artifact_name']}.firmware.ota.bin")
-        for alias in matrix.artifact_names(target):
-            name = matrix.manifest_name_for_artifact(target, alias)
-            manifest = load_json(local_file(args.assets_dir, name))
-            require(manifest["version"] == args.tag, f"Manifest version mismatch: {name}")
-            require(manifest["name"] == matrix.display_name_for_artifact(target, alias), f"Manifest profile mismatch: {name}")
-            require(len(manifest["builds"]) == 1, f"Expected one manifest build: {name}")
-            build = manifest["builds"][0]
-            require(build["chipFamily"] == target.get("chip_family", "ESP32-S3"), f"Manifest chip mismatch: {name}")
-            ota = build["ota"]
-            require(ota["path"] == f"{base}/{alias}.firmware.ota.bin", f"OTA URL mismatch: {name}")
-            require(ota["release_url"] == release_url, f"OTA release URL mismatch: {name}")
-            require(ota["md5"] == digest(canonical, "md5"), f"OTA MD5 mismatch: {name}")
-            require(digest(local_file(args.assets_dir, f"{alias}.firmware.ota.bin")) == digest(canonical),
-                    f"Alias binary differs: {alias}")
-            manifests += 1
+        name = target["manifest_name"]
+        manifest = load_json(local_file(args.assets_dir, name))
+        require(manifest["version"] == args.tag, f"Manifest version mismatch: {name}")
+        require(manifest["name"] == target["display_name"], f"Manifest profile mismatch: {name}")
+        require(len(manifest["builds"]) == 1, f"Expected one manifest build: {name}")
+        build = manifest["builds"][0]
+        require(build["chipFamily"] == target.get("chip_family", "ESP32-S3"), f"Manifest chip mismatch: {name}")
+        ota = build["ota"]
+        require(ota["path"] == f"{base}/{target['artifact_name']}.firmware.ota.bin", f"OTA URL mismatch: {name}")
+        require(ota["release_url"] == release_url, f"OTA release URL mismatch: {name}")
+        require(ota["md5"] == digest(canonical, "md5"), f"OTA MD5 mismatch: {name}")
+        manifests += 1
 
-    for legacy in matrix.LEGACY_EOL_TARGETS:
+    for legacy in legacy_targets:
         name = f"{legacy['artifact_name']}-ota.manifest.json"
         manifest = load_json(local_file(args.assets_dir, name))
         old_tag = matrix.LEGACY_EOL_RELEASE_TAG
@@ -257,7 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (OSError, ValueError, KeyError, TypeError, StopIteration, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
         print(f"Release verification: FAIL: {exc}", file=sys.stderr)
         return 1
-    print(f"PASS: {asset_count} assets (sizes/SHA256), {manifest_count} manifests, aliases and legacy EOL")
+    print(f"PASS: {asset_count} assets (sizes/SHA256), {manifest_count} OTA manifests")
     print(f"PASS: {symbol_count} exact-SHA ELF/map sets, ESPHome {source.esphome_version}, {source.retention_days}-day retention")
     print(f"PASS: post-release Pages, live {args.tag}, {len(targets)} byte-identical factory binaries")
     return 0

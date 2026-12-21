@@ -42,6 +42,7 @@ globals:
 number:
   - platform: template
     id: oq_manual_flow_setpoint_lph
+    update_interval: never
     name: "Manual flow service setpoint"
     internal: true
     unit_of_measurement: "L/h"

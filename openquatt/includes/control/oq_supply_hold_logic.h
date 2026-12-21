@@ -13,9 +13,9 @@ inline bool source_matches(int32_t source_code, uint32_t source_fingerprint,
          source_fingerprint == current.fingerprint;
 }
 
-inline uint32_t timeout_ms(const oq_supply_calibration::SourceIdentity& current, uint32_t local_cic_timeout_ms,
+inline uint32_t timeout_ms(const oq_supply_calibration::SourceIdentity& current, uint32_t local_timeout_ms,
                            uint32_t ha_timeout_ms) {
-  return current.ready && current.code == oq_supply_calibration::SOURCE_HA_INPUT ? ha_timeout_ms : local_cic_timeout_ms;
+  return current.ready && current.code == oq_supply_calibration::SOURCE_HA_INPUT ? ha_timeout_ms : local_timeout_ms;
 }
 
 inline bool can_hold(float last_valid_c, uint32_t last_valid_ms, int32_t source_code, uint32_t source_fingerprint,

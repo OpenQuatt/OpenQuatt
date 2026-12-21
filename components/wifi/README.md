@@ -4,6 +4,14 @@ ESP32-bronnen uit ESPHome **2026.10.0** (`esphome/components/wifi`), tagcommit `
 upstream MIT-licentie: zie `../web_server_base/LICENSE-MIT`. Formatting volgt
 de repository; niet-ESP32 platformimplementaties zijn niet meegenomen.
 
+Voor Improv uit ESPHome `2026.12.1` telt `get_connect_attempts()` gestarte
+verbindingspogingen sinds de laatste `set_sta()`. De teller stopt bij
+`UINT8_MAX`. Een geweigerde start telt niet mee.
+
+De ESPHome 2026.12.1-correcties voor een vaste BSSID bij verborgen netwerken
+en de standaardinstelling voor WPA3-compatibiliteit op ESP-IDF 6 zijn ook in
+de lokale override toegepast.
+
 Functionele delta voor #421, fase 4:
 
 - Bind native preferences éénmaal vóór runtime-STA wordt geladen. Anders kan

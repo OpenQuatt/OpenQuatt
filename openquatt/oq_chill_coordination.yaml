@@ -157,6 +157,69 @@ select:
       - "normaal"
       - "hoog"
     initial_option: "normaal"
+  # Startup sound per unit: the controller plays it when the unit gets power and keeps the
+  # last one it received. "zoals op de controller" (the default) sends nothing, so the choice on
+  # the controller stays; the other options are the oq_chill_link::kStartupSounds keys. A
+  # controller without a buzzer or older firmware keeps its own setting. The select stores the
+  # position of the option: only ever add options at the end.
+  - platform: template
+    id: oq_chill_startup_sound_1
+    name: "Chill 1 opstartgeluid"
+    icon: "mdi:music-note"
+    disabled_by_default: true
+    optimistic: true
+    restore_value: true
+    options:
+      - "zoals op de controller"
+      - "uit"
+      - "dansje"
+      - "oq chill"
+      - "zigzag"
+      - "bovenin"
+      - "schommel"
+      - "raketje"
+      - "pingpong"
+      - "trillertje"
+      - "vraag en antwoord"
+      - "wilhelm tell"
+      - "bergkoning"
+      - "ode an die freude"
+      - "the entertainer"
+      - "westminster"
+      - "kleine nachtmusik"
+      - "fur elise"
+      - "alla turca"
+      - "eigen melodie"
+    initial_option: "zoals op de controller"
+  - platform: template
+    id: oq_chill_startup_sound_2
+    name: "Chill 2 opstartgeluid"
+    icon: "mdi:music-note"
+    disabled_by_default: true
+    optimistic: true
+    restore_value: true
+    options:
+      - "zoals op de controller"
+      - "uit"
+      - "dansje"
+      - "oq chill"
+      - "zigzag"
+      - "bovenin"
+      - "schommel"
+      - "raketje"
+      - "pingpong"
+      - "trillertje"
+      - "vraag en antwoord"
+      - "wilhelm tell"
+      - "bergkoning"
+      - "ode an die freude"
+      - "the entertainer"
+      - "westminster"
+      - "kleine nachtmusik"
+      - "fur elise"
+      - "alla turca"
+      - "eigen melodie"
+    initial_option: "zoals op de controller"
 
 number:
   # --- Per-unit configuration (persisted) ---
@@ -164,6 +227,7 @@ number:
   # heating alike; the controller writes it to the target of whichever mode runs.
   - platform: template
     id: oq_chill_setpoint_1
+    update_interval: never
     name: "Chill 1 doeltemperatuur"
     disabled_by_default: true
     unit_of_measurement: "°C"
@@ -175,6 +239,7 @@ number:
     optimistic: true
   - platform: template
     id: oq_chill_water_min_1
+    update_interval: never
     name: "Chill 1 watergrens verwarmen"
     disabled_by_default: true
     unit_of_measurement: "°C"
@@ -186,6 +251,7 @@ number:
     optimistic: true
   - platform: template
     id: oq_chill_water_max_1
+    update_interval: never
     name: "Chill 1 watergrens koelen"
     disabled_by_default: true
     unit_of_measurement: "°C"
@@ -199,6 +265,7 @@ number:
   # heating alike; the controller writes it to the target of whichever mode runs.
   - platform: template
     id: oq_chill_setpoint_2
+    update_interval: never
     name: "Chill 2 doeltemperatuur"
     disabled_by_default: true
     unit_of_measurement: "°C"
@@ -210,6 +277,7 @@ number:
     optimistic: true
   - platform: template
     id: oq_chill_water_min_2
+    update_interval: never
     name: "Chill 2 watergrens verwarmen"
     disabled_by_default: true
     unit_of_measurement: "°C"
@@ -221,6 +289,7 @@ number:
     optimistic: true
   - platform: template
     id: oq_chill_water_max_2
+    update_interval: never
     name: "Chill 2 watergrens koelen"
     disabled_by_default: true
     unit_of_measurement: "°C"
@@ -235,6 +304,7 @@ text:
   # User-chosen display name per unit (the pairing itself lives in the Chill link).
   - platform: template
     id: oq_chill_label_1
+    update_interval: never
     name: "Chill 1 naam"
     icon: "mdi:label-outline"
     entity_category: config
@@ -247,6 +317,7 @@ text:
     max_length: 24
   - platform: template
     id: oq_chill_label_2
+    update_interval: never
     name: "Chill 2 naam"
     icon: "mdi:label-outline"
     entity_category: config

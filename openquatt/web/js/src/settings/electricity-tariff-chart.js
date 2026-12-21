@@ -9,7 +9,7 @@ const RATE_UNIT = "€/kWh";
 const localDay = new Intl.DateTimeFormat("en", { timeZone: TIME_ZONE, year: "numeric", month: "numeric", day: "numeric" });
 const localHour = new Intl.DateTimeFormat("en", { timeZone: TIME_ZONE, hour: "numeric", hourCycle: "h23" });
 const WIDTH = 480;
-const PLOT = { left: 52, right: 465, top: 38, bottom: 156 };
+const HEIGHT = 160;
 const PALETTE = ["#10b981", "#eab308", "#f97316", "#ef4444"];
 const rendered = new WeakMap();
 let selectedDay;
@@ -49,15 +49,17 @@ export function tariffBars(prices, { x, y }, min, max) {
   }).join("");
 }
 
-function chartModel(length, min, max) {
+export function chartModel(length, min, max) {
   const minimum = Math.min(0, min), maximum = Math.max(0, max);
   const target = Math.max(0.01, (maximum - minimum) / 4, Math.max(Math.abs(minimum), Math.abs(maximum)) / 1e6);
   const magnitude = 10 ** Math.floor(Math.log10(target));
   const step = magnitude * [1, 2, 5, 10].find(factor => factor * magnitude >= target);
   const low = Math.floor(minimum / step), high = Math.max(low + 1, Math.ceil(maximum / step));
   return {
-    x: index => (PLOT.left + index / length * (PLOT.right - PLOT.left)).toFixed(2),
-    y: value => (PLOT.top + (high - value / step) / (high - low) * (PLOT.bottom - PLOT.top)).toFixed(2),
+    x: index => (index / length * WIDTH).toFixed(2),
+    // Amsterdam's clock change occurs before the first interior tick at 03:00.
+    hour: hour => (hour === 0 ? 0 : length - (24 - hour) * 4) / length * 100,
+    y: value => ((high - value / step) / (high - low) * HEIGHT).toFixed(2),
     ticks: Array.from({ length: high - low + 1 }, (_, index) => (high - index) * step),
   };
 }
@@ -85,12 +87,11 @@ export function tariffTooltip(day, index) {
     base: split ? euros(price - day.fee) : "", fee: split ? euros(day.fee) : "" };
 }
 
-function tooltipMarkup(tip, prefix = "") {
-  const head = `<strong>${escapeHtml(prefix + tip.when)}</strong>`;
-  if (!tip.known) return `${head}<span>${escapeHtml(tip.total)}</span>`;
-  const item = (label, value) => `<dt>${escapeHtml(t(label))}</dt><dd>${escapeHtml(value)}</dd>`;
-  return `${head}<dl>${tip.split ? item("electricityTariffs.basePrice", tip.base) + item("electricityTariffs.fee", tip.fee) : ""}
-    ${item("electricityTariffs.total", tip.total)}</dl><small>${escapeHtml(RATE_UNIT)}</small>`;
+function readoutMarkup(tip, prefix = "") {
+  const item = (label, value) => `<div><dt>${escapeHtml(t(label))}</dt><dd>€ ${escapeHtml(value)}</dd></div>`;
+  return `<strong>${escapeHtml(prefix + tip.when)}</strong>
+    ${tip.split ? `<dl>${item("electricityTariffs.basePrice", tip.base)}${item("electricityTariffs.fee", tip.fee)}</dl>` : ""}
+    <strong>${tip.known ? `<span>${escapeHtml(t("electricityTariffs.total"))}</span> € ${escapeHtml(tip.total)} / kWh` : escapeHtml(tip.total)}</strong>`;
 }
 
 function rateCard(label, value, unit, source, empty, precision) {
@@ -116,45 +117,42 @@ export function renderTariffPrices(data = getTariffChartState(), now = Date.now(
 function renderChart(days, dayIndex, model, min, max, index) {
   const day = days[dayIndex], count = day.prices.length;
   const title = t(dayIndex ? "electricityTariffs.tomorrow" : "electricityTariffs.today");
-  const description = t("electricityTariffs.estimate");
+  const dayButton = (i, label) => `<button type="button" data-oq-tariff-day="${i}" aria-pressed="${dayIndex === i}" ${days[i].published || !i ? "" : "disabled"}>${escapeHtml(t(label))}</button>`;
   const tip = tariffTooltip(day, index);
   const price = tip.known ? `${tip.total} ${RATE_UNIT}` : tip.total;
-  return `<p class="oq-tariff-chart-note">${escapeHtml(description)}</p>
-  <div class="oq-tariff-day-nav">
-    <button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-tariff-day="0" aria-label="${escapeHtml(t("electricityTariffs.today"))}" ${dayIndex ? "" : "disabled"}>‹</button>
-    <h6>${escapeHtml(title)}</h6>
-    <button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-tariff-day="1" aria-label="${escapeHtml(t("electricityTariffs.tomorrow"))}" ${dayIndex || !days[1].published ? "disabled" : ""}>›</button>
+  return `<div class="oq-tariff-head">
+    <div><h5>${escapeHtml(t("electricityTariffs.chartTitle"))}</h5>
+      <p class="oq-tariff-chart-note">${escapeHtml(t("electricityTariffs.estimate"))}</p></div>
+    <div class="oq-tariff-day-nav">${dayButton(0, "electricityTariffs.today")}${dayButton(1, "electricityTariffs.tomorrow")}</div>
   </div>
   <figure class="oq-tariff-figure">
+    <div class="oq-tariff-readout" data-oq-tariff-tip>${readoutMarkup(tip)}</div>
     <div class="oq-tariff-plot" data-oq-tariff-plot role="slider" tabindex="0" aria-label="${escapeHtml(`${title} · ${t("electricityTariffs.chartInspect")}`)}"
         aria-valuemin="0" aria-valuemax="${count - 1}" aria-valuenow="${index}" aria-valuetext="${escapeHtml(`${tip.when} · ${price}`)}">
-      <svg viewBox="0 0 ${WIDTH} 183" aria-hidden="true">
-        ${model.ticks.map(value => `<line${value === 0 ? ' class="oq-tariff-zero"' : ""} x1="${PLOT.left}" x2="${PLOT.right}" y1="${model.y(value)}" y2="${model.y(value)}"/>
-          <text x="45" y="${model.y(value)}" dominant-baseline="middle" text-anchor="end">${escapeHtml(formatNumber(value, { maximumFractionDigits: 2 }))}</text>`).join("")}
-        ${[0, 6, 12, 18, 24].map(hour => {
-          // The Amsterdam DST change is before all the interior labels.
-          const tick = hour === 0 ? 0 : hour * 4 + count - 96;
-          return `<text x="${model.x(tick)}" y="175" text-anchor="${hour === 0 ? "start" : hour === 24 ? "end" : "middle"}">${String(hour).padStart(2, "0")}:00</text>`;
-        }).join("")}
+      <svg viewBox="0 0 ${WIDTH} ${HEIGHT}" preserveAspectRatio="none" aria-hidden="true">
+        ${model.ticks.map(value => `<line${value === 0 ? ' class="oq-tariff-zero"' : ""} x1="0" x2="${WIDTH}" y1="${model.y(value)}" y2="${model.y(value)}"/>`).join("")}
         ${tariffBars(day.prices, model, min, max)}
-        <g class="oq-tariff-now" data-oq-tariff-now visibility="hidden">
-          <line x1="0" x2="0" y1="${PLOT.top}" y2="${PLOT.bottom}"/>
-          <text x="0" y="27" text-anchor="middle">${escapeHtml(t("electricityTariffs.now"))}</text>
-        </g>
-        <line class="oq-tariff-cursor" data-oq-tariff-cursor x1="${model.x(index + .5)}" x2="${model.x(index + .5)}" y1="${PLOT.top}" y2="${PLOT.bottom}"/>
       </svg>
-      <div class="oq-tariff-tooltip" aria-hidden="true" data-oq-tariff-tip>${tooltipMarkup(tip)}</div>
+      <div class="oq-tariff-prices" aria-hidden="true"><b>${RATE_UNIT}</b>
+        ${model.ticks.map(value => `<span style="top:${model.y(value) / HEIGHT * 100}%">${escapeHtml(formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}</span>`).join("")}
+      </div>
+      <div class="oq-tariff-time-axis" aria-hidden="true">
+        ${[0, 3, 6, 9, 12, 15, 18, 21, 24].map(hour => `<span style="left:${model.hour(hour)}%">${String(hour).padStart(2, "0")}:00</span>`).join("")}
+      </div>
+      <span class="oq-tariff-now" data-oq-tariff-now hidden><b>${escapeHtml(t("electricityTariffs.now"))}</b></span>
+      <span class="oq-tariff-cursor" data-oq-tariff-cursor hidden></span>
     </div>
-    <div class="oq-tariff-scale"><span>${escapeHtml(t("electricityTariffs.lowest"))}</span><i aria-hidden="true"></i><span>${escapeHtml(t("electricityTariffs.highest"))}</span></div>
+    <figcaption class="oq-tariff-scale">
+      ${min === max ? "" : `<span>${escapeHtml(t("electricityTariffs.lowest"))}</span><i aria-hidden="true"></i><span>${escapeHtml(t("electricityTariffs.highest"))}</span>`}
+      <span>${escapeHtml(t("electricityTariffs.marketSource"))}</span>
+    </figcaption>
     ${days[1].published ? "" : `<small>${escapeHtml(t("electricityTariffs.tomorrowPending"))}</small>`}
   </figure>`;
 }
 
 export function renderTariffChartContainer() {
   return `<section class="oq-tariff-chart" aria-label="${escapeHtml(t("electricityTariffs.chartTitle"))}">
-    <h5>${escapeHtml(t("electricityTariffs.chartTitle"))} <small>€/kWh</small></h5>
     <div data-oq-tariff-chart>${emptyChart(chartNotice())}</div>
-    <small>${escapeHtml(t("electricityTariffs.marketSource"))}</small>
   </section>`;
 }
 
@@ -163,7 +161,7 @@ function chartNotice(error) {
     ? error || "electricityTariffs.chartWaiting" : "electricityTariffs.inactive";
 }
 
-const emptyChart = key => `<p class="oq-tariff-chart-note">${escapeHtml(t(key))}</p>`;
+const emptyChart = key => `<h5>${escapeHtml(t("electricityTariffs.chartTitle"))}</h5><p class="oq-tariff-chart-note">${escapeHtml(t(key))}</p>`;
 
 export function patchTariffChart() {
   const root = state.root;
@@ -200,7 +198,7 @@ export function patchTariffChart() {
 }
 
 function drawTariffDay(target, data, locale, date, dayIndex, previous) {
-  const days = tariffDays(data);
+  const days = __OQ_PREVIEW__ ? tariffDays(data, data.now) : tariffDays(data);
   dayIndex = dayIndex === 1 && days[1].published ? 1 : 0;
   const day = days[dayIndex];
   const known = days.flatMap(entry => entry.prices.filter(Number.isFinite));
@@ -208,10 +206,10 @@ function drawTariffDay(target, data, locale, date, dayIndex, previous) {
   const model = chartModel(day.prices.length, min, max);
   const selectedEpoch = previous?.day ? previous.day.start + previous.index * QUARTER_SECONDS : NaN;
   const remembered = tariffCurrentSlot(day, selectedEpoch);
-  const current = tariffCurrentSlot(day);
+  const current = __OQ_PREVIEW__ ? tariffCurrentSlot(day, data.now) : tariffCurrentSlot(day);
   const index = remembered >= 0 ? remembered : current >= 0 ? current : Math.max(0, day.prices.findIndex(Number.isFinite));
   target.innerHTML = renderChart(days, dayIndex, model, min, max, index);
-  const view = { content: data, locale, date, day, model, index,
+  const view = { content: data, locale, date, day, index,
     surface: target.querySelector("[data-oq-tariff-plot]"),
     marker: target.querySelector("[data-oq-tariff-now]"),
     tip: target.querySelector("[data-oq-tariff-tip]"),
@@ -219,6 +217,7 @@ function drawTariffDay(target, data, locale, date, dayIndex, previous) {
   rendered.set(target, view);
   for (const button of target.querySelectorAll("[data-oq-tariff-day]")) {
     button.addEventListener("click", () => {
+      if (button.getAttribute("aria-pressed") === "true") return;
       selectedDay = { date, index: Number(button.dataset.oqTariffDay) };
       const shown = drawTariffDay(target, data, locale, date, selectedDay.index, view);
       patchTariffTime(shown);
@@ -230,11 +229,13 @@ function drawTariffDay(target, data, locale, date, dayIndex, previous) {
 }
 
 function patchTariffTime(view) {
-  const slot = tariffCurrentSlot(view.day);
+  const slot = __OQ_PREVIEW__ ? tariffCurrentSlot(view.day, view.content.now) : tariffCurrentSlot(view.day);
   if (slot === view.slot) return;
   view.slot = slot;
-  view.marker?.setAttribute("visibility", slot < 0 ? "hidden" : "visible");
-  if (slot >= 0) view.marker?.setAttribute("transform", `translate(${view.model.x(slot + .5)})`);
+  if (view.marker) {
+    view.marker.hidden = slot < 0;
+    if (slot >= 0) view.marker.style.left = `${(slot + .5) / view.day.prices.length * 100}%`;
+  }
   for (const bar of view.surface?.querySelectorAll("[data-oq-quarter]") ?? []) {
     bar.toggleAttribute("data-oq-quarter-past", Number(bar.dataset.oqQuarter) < slot);
   }
@@ -247,10 +248,9 @@ function bindTariffPlot(view) {
   const svg = surface.querySelector("svg");
   const point = event => {
     const rect = svg.getBoundingClientRect();
-    const x = (event.clientX - rect.left) * WIDTH / rect.width;
-    if (x >= PLOT.left && x <= PLOT.right) {
-      const last = view.day.prices.length - 1;
-      const index = Math.min(last, Math.floor((x - PLOT.left) / (PLOT.right - PLOT.left) * (last + 1)));
+    const fraction = (event.clientX - rect.left) / rect.width;
+    if (fraction >= 0 && fraction <= 1) {
+      const index = Math.min(view.day.prices.length - 1, Math.floor(fraction * view.day.prices.length));
       if (index !== view.index) updateReadout(view, index);
     }
   };
@@ -272,12 +272,9 @@ function updateReadout(view, index) {
   const tip = tariffTooltip(view.day, index);
   const price = tip.known ? `${tip.total} ${RATE_UNIT}` : tip.total;
   const prefix = index === view.slot ? `${t("electricityTariffs.now")} · ` : "";
-  view.tip.innerHTML = tooltipMarkup(tip, prefix);
+  view.tip.innerHTML = readoutMarkup(tip, prefix);
   view.surface.setAttribute("aria-valuenow", index);
   view.surface.setAttribute("aria-valuetext", `${prefix}${tip.when} · ${price}`);
-  const x = Number(view.model.x(index + .5));
-  view.surface.style.setProperty("--oq-tooltip-x", `${x / WIDTH * 100}%`);
-  view.surface.toggleAttribute("data-oq-tooltip-left", x > WIDTH / 2);
-  view.cursor.setAttribute("x1", x);
-  view.cursor.setAttribute("x2", x);
+  view.cursor.hidden = index === view.slot;
+  view.cursor.style.left = `${(index + .5) / view.day.prices.length * 100}%`;
 }

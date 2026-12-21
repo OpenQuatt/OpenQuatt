@@ -46,8 +46,8 @@ test("kalibratieresultaat bevat de brongebonden aanvoer-offset", () => {
 
   assert.match(markup, /Aanvoer \(Local - PT1000\)/);
   assert.match(markup, /Aanvoerbron Local - PT1000/);
-  assert.match(markup, /0\.45 °C/);
-  assert.match(markup, /25\.15 °C/);
+  assert.match(markup, /0,45 °C/);
+  assert.match(markup, /25,15 °C/);
 });
 
 test("lege resultaatbron valt tijdens de meting terug op de actieve bron", () => {
@@ -123,8 +123,8 @@ test("sensorcorrecties tonen de actieve aanvoercorrectie alleen-lezen", () => {
   assert.match(markup, /Watertemperatuurcorrecties/);
   assert.match(markup, /Aanvoer \(CIC\)/);
   assert.match(markup, /Brongebonden kalibratie actief/);
-  assert.match(markup, /23\.14 °C/);
-  assert.match(markup, /-0\.60 °C/);
+  assert.match(markup, /23,14 °C/);
+  assert.match(markup, /-0,60 °C/);
   assert.doesNotMatch(markup, /data-oq-settings-field="waterSupplyCalibrationOffset"/);
 });
 
@@ -145,7 +145,7 @@ test("sensorcorrecties tonen een stale aanvoer-offset niet als actief", () => {
   assert.equal(view.rawValue, 22.54);
   assert.equal(view.offsetValue, 0);
   assert.match(markup, /Opnieuw kalibreren/);
-  assert.doesNotMatch(markup, /-0\.60 °C/);
+  assert.doesNotMatch(markup, /-0,60 °C/);
 });
 
 test("herkalibratiesignaal schakelt een nog niet ververste status fail-closed uit", () => {
@@ -183,7 +183,7 @@ test("sensorcorrecties passen de bronoffset niet toe op een runtime-fallback", (
   assert.equal(view.rawValue, 21.9);
   assert.equal(view.offsetValue, 0);
   assert.match(markup, /Fallback actief; correctie tijdelijk uit/);
-  assert.doesNotMatch(markup, /-0\.60 °C/);
+  assert.doesNotMatch(markup, /-0,60 °C/);
 });
 
 test("waterinstellingen openen sensorcorrecties in een modal", () => {
@@ -205,8 +205,7 @@ test("waterinstellingen openen sensorcorrecties in een modal", () => {
   assert.match(modalMarkup, /role="dialog"/);
   assert.match(modalMarkup, /Watertemperatuurcorrecties/);
   assert.match(modalMarkup, /Waarom is de aanvoercorrectie niet handmatig aanpasbaar\?/);
-  assert.match(modalMarkup, /aparte correctie voor lokale PT1000, lokale DS18B20, CIC en Home Assistant/);
-  assert.match(modalMarkup, /CIC-correctie blijft geldig na een URL-wijziging/);
+  assert.match(modalMarkup, /aparte correctie voor lokale PT1000, lokale DS18B20 en Home Assistant/);
   assert.match(modalMarkup, /andere Home Assistant-invoer moet opnieuw worden gekalibreerd/);
 
   state.root = null;

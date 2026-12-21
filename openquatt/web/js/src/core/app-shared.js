@@ -2,7 +2,7 @@ import { APP_NAV_ITEMS, APP_VIEWS, CHILL_MASTER_KEY, CHILL_SLOT_CONFIGS, HP_PANE
 import { isCurveMode } from "./domain-helpers.js";
 import { getInstallationTopology } from "../features/device-context.js";
 import { formatValue, getEntityValue, hasEntity } from "./entity-store.js";
-import { formatNumericState } from "./formatting.js";
+import { formatNumericState, formatWireReading } from "./formatting.js";
 import { escapeHtml } from "./html.js";
 import { t } from "../i18n/index.js";
 import { state } from "./state.js";
@@ -60,6 +60,10 @@ export { hasEntity } from "./entity-store.js";
       return entity.uom ? `${value} ${entity.uom}` : String(value);
     }
     return String(value);
+  }
+
+  export function getEntityReadingText(key, fallback = "—") {
+    return formatWireReading(getEntityStateText(key, fallback));
   }
 
   export function getEntityNumericValue(key) {
@@ -206,7 +210,7 @@ export { hasEntity } from "./entity-store.js";
       if (!Number.isNaN(derived)) {
         return formatNumericState(derived, 1, getEntityDisplayUnit(key));
       }
-      return getEntityStateText(key);
+      return getEntityReadingText(key);
     }
     const value = numeric > 0 || Number.isNaN(derived) ? numeric : derived;
     const decimals = isEfficiencyKey(key) ? 1 : 0;
@@ -215,7 +219,10 @@ export { hasEntity } from "./entity-store.js";
 
   // Strict binary state for controls that must distinguish unknown from inactive.
   export function getBinaryEntityState(key) {
-    const entity = state.entities[key];
+    return parseBinaryEntityState(state.entities[key]);
+  }
+
+  export function parseBinaryEntityState(entity) {
     if (!entity) {
       return null;
     }
@@ -342,10 +349,6 @@ export { hasEntity } from "./entity-store.js";
     if (typeof document === "undefined") {
       return;
     }
-    if (state.nativeOpen) {
-      document.title = "ESPHome fallback • OpenQuatt";
-      return;
-    }
     const viewLabel = getAppViewLabel();
     document.title = `${viewLabel} • OpenQuatt`;
   }
@@ -354,23 +357,6 @@ export { hasEntity } from "./entity-store.js";
     if (typeof document === "undefined") {
       return;
     }
-    if (state.nativeOpen) {
-      document.documentElement.classList.add("oq-surface-native");
-      if (document.body) {
-        document.body.classList.add("oq-surface-native");
-      }
-      document.documentElement.classList.remove("oq-page-dark", "oq-page-light");
-      if (document.body) {
-        document.body.classList.remove("oq-page-dark", "oq-page-light");
-      }
-      return;
-    }
-
-    document.documentElement.classList.remove("oq-surface-native");
-    if (document.body) {
-      document.body.classList.remove("oq-surface-native");
-    }
-
     const isDark = state.overviewTheme === "dark";
     // Preserve active controls, native pickers and scroll during automatic theme changes.
     for (const shell of state.root?.querySelectorAll(".oq-helper-shell") || []) {

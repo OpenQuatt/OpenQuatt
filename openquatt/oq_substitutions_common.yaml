@@ -13,7 +13,7 @@
 device_name: "openquatt"                              # Internal ESPHome device ID / hostname base.
 friendly_name: OpenQuatt                              # Display name in Home Assistant / UI.
 project_name: "openquatt.openquatt"                   # ESPHome project identifier shown in firmware metadata.
-project_version: "v0.65.0"                            # ESPHome project version shown in firmware metadata.
+project_version: "v0.67.0"                            # ESPHome project version shown in firmware metadata.
 release_channel: "main"                               # Firmware release channel shown in diagnostics (`main` or `dev`).
 oq_firmware_initial_check_delay_s: "300"              # Stable-network delay before the first automatic manifest check [s].
 oq_firmware_periodic_check_interval: "4h"              # Automatic manifest-check cadence after the initial boot window.
@@ -43,7 +43,7 @@ external_components_path: "${components_root}"      # Local custom component dir
 oq_timezone: "Europe/Amsterdam"                         # SNTP timezone used by runtime timestamps.
 oq_webserver_css_include: "${openquatt_root}/web/css/openquatt-app.css" # Bundled OpenQuatt web UI stylesheet.
 oq_webserver_js_include: "${openquatt_root}/web/js/openquatt-app.js" # Bundled OpenQuatt web UI script.
-oq_webserver_js_url: ""                               # Custom OpenQuatt app is primary; load ESPHome fallback lazily on demand.
+oq_webserver_js_url: ""                               # Serve only the bundled OpenQuatt app; no external ESPHome frontend.
 web_auth_bootstrap_username: "admin"                  # Bootstrap username used to keep web auth support compiled in.
 web_auth_bootstrap_password: "openquatt"              # Bootstrap password used to keep web auth support compiled in.
 web_auth_default_enabled: false                       # Web auth is opt-in by default for new installs.
@@ -88,8 +88,8 @@ ha_ingress_fresh_s: "300"                             # Diagnostic threshold for
 # Stateful HA inputs (room setpoint, heating/cooling enable) intentionally have
 # no stale timeout: they keep plain entity validity, like API/MQTT stale_s = 0.
 usage_telemetry_broker: "mqtt.openquatt.nl"           # Central usage-statistics MQTT broker.
-usage_telemetry_port: "1883"                          # Plain MQTT port for the current central broker.
-usage_telemetry_tls: "false"                          # Temporary until the central broker exposes MQTT/TLS.
+usage_telemetry_port: "8883"                          # MQTT/TLS port for the current central broker.
+usage_telemetry_tls: "true"                           # Use and validate certificate.
 usage_telemetry_username: "openquatt"                 # Shared central broker username.
 usage_telemetry_password: "openquatt"                 # Shared central broker password; not strong device authentication.
 usage_telemetry_topic: "openquatt/devices"            # Base topic for openquatt/devices/<installation-id>/telemetry.
@@ -157,8 +157,7 @@ oq_low_load_fallback_off_w: "900"                     # Internal fallback OFF th
 oq_low_load_fallback_on_w: "1300"                     # Internal fallback ON threshold when no dynamic low-load input is available [W].
 oq_low_load_dyn_cache_max_s: "60"                     # Maximum age for reusing last-known-good dynamic low-load thresholds [s].
 oq_ph_start_confirm_s: "30"                           # Power House start confirmation: demand must stay active for this time before CM1/CM2 startup [s].
-oq_cm_frost_on_c: "5.0"                               # Frost protection enable threshold [°C].
-oq_cm_frost_off_c: "6.0"                              # Frost protection disable threshold (hysteresis) [°C].
+oq_cm_frost_on_c: "5.0"                               # Initial CM98 start setting [°C]; stop is 1 °C higher.
 oq_cm_frost_nan_grace_s: "30"                         # Startup grace before NaN outside temp triggers frost fail-safe [s].
 oq_cm_override_max_s: "1800"                          # Default duration of a forced control-mode override [s].
 oq_cm3_promote_s: "300"                               # Required deficit duration for CM2 -> CM3 promotion [s].
@@ -183,7 +182,7 @@ oq_strategy_loop_s: "5"                               # Interval for strategy ca
 oq_diagnostic_update_interval_s: "30"                # Shared cadence for slower operator-facing diagnostics [s].
 oq_strategy_demand_max_f: "20.0"                      # Upper bound of demand scale for mapping PID/power -> f.
 oq_selected_input_stale_hold_s: "300"                 # Hold selected HA-backed inputs this long when they briefly disappear during reloads [s].
-oq_water_supply_temp_local_cic_hold_s: "15"            # Hold Local/CIC supply temperature through brief sensor dropouts [s].
+oq_water_supply_temp_local_hold_s: "15"            # Hold local supply temperature through brief sensor dropouts [s].
 oq_hp_water_temp_stale_s: "60"                        # Maximum age for a heat-pump water temperature used as supply fallback [s].
 oq_temp_guard_delta_c: "0.5"                          # Minimum valid margin between T0 and Tc in the house model [°C].
 oq_outside_temp_stale_s: "1200"                       # Ignore a local outdoor reading when it stays frozen while the same HP still shows fresh activity [s].
@@ -288,17 +287,6 @@ oq_ot_response_enabled_default: "true"                # Allow the OT slave to an
 oq_otb_link_watch_s: "1"                              # OTB link/freshness evaluation interval [s].
 oq_otb_link_timeout_s: "10"                           # Maximum age of the last valid boiler response [s].
 oq_otb_field_timeout_s: "10"                          # Maximum age of one repeating boiler telemetry field [s].
-
-# ----------------------------
-# CIC FEED
-# ----------------------------
-cic_backoff_start_ms: "5000"                          # Initial polling backoff after success/startup [ms].
-cic_backoff_max_ms: "120000"                          # Maximum exponential backoff on errors [ms].
-cic_poll_tick_ms: "5000"                              # Scheduler tick for CIC main loop [ms].
-cic_min_url_len: "10"                                 # Minimum URL length before starting a request [chars].
-cic_stale_after_ms: "600000"                          # Data becomes stale after this time without a successful fetch [ms].
-cic_feed_error_trip_n: "3"                            # Feed OK becomes false after N consecutive fetch/parse errors.
-oq_cic_restore_mode_default: "RESTORE_DEFAULT_OFF"    # Default CIC polling state.
 
 # ----------------------------
 # HA INPUT ENTITY MAPPING

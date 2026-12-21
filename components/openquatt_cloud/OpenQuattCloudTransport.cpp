@@ -38,7 +38,7 @@ void OpenQuattCloud::https_worker_service() {
   const uint64_t started = transport_ms();
   state.internal_largest_low = 0;
   // At most one TLS session at a time: the one-shot jobs open their own connection.
-  if (state.job != Job::CHECK_IN) close_session_();
+  if (state.job != Job::CHECK_IN && state.job != Job::LEARNING) close_session_();
   switch (state.job) {
     case Job::REGISTER:
       state.result_ok = register_job_();
@@ -51,6 +51,9 @@ void OpenQuattCloud::https_worker_service() {
       break;
     case Job::CHECK_IN:
       state.result_ok = check_in_job_();
+      break;
+    case Job::LEARNING:
+      state.result_ok = learning_job_();
       break;
   }
   wipe_scratch_();
@@ -207,6 +210,45 @@ bool OpenQuattCloud::check_in_job_() {
   if (response.status == 429) return fail_("rate_limited", response.status);
   if (response.status != 200) return fail_("http_rejected", response.status);
   return apply_check_in_reply_(response);
+}
+
+// The learning upload goes over the check-in session, like a check-in, and expects 204.
+bool OpenQuattCloud::learning_job_() {
+  auto& state = storage_[0];
+  const auto& record = state.job_record;
+  const char* body = learning_body_.data();
+  const size_t body_length = learning_length_;
+  if (body == nullptr || body_length == 0) return fail_("request_too_large");
+  policy::Buffer head(state.request, sizeof(state.request));
+  if (!policy::build_request_head(head, policy::kLearning, host_, firmware_version_, body_length, record.device_id,
+                                  record.secret, true)) {
+    return fail_("request_too_large");
+  }
+  policy::HttpResponse response;
+  bool closes = false;
+  bool exchanged = false;
+  for (int attempt = 0; attempt < 2 && !exchanged; ++attempt) {
+    const bool reused = session_ != nullptr;
+    if (!reused && !connect_(session_)) break;
+    bool answered = false;
+    exchanged = exchange_(session_, head.length(), body, body_length, true, reused ? STALE_FIRST_BYTE_MS : 0, response,
+                          closes, answered);
+    if (!exchanged) {
+      close_session_();
+      if (!reused || answered || cancelled_()) break;
+    }
+  }
+  mbedtls_platform_zeroize(state.request, sizeof(state.request));
+  if (!exchanged) {
+    if (cancelled_()) return fail_(cancel_.load(std::memory_order_acquire) ? "cancelled" : "deadline");
+    return false;
+  }
+  session_used_ms_ = transport_ms();
+  if (closes) close_session_();
+  if (response.status == 401) return fail_("unauthorized", response.status);
+  if (response.status == 429) return fail_("rate_limited", response.status);
+  if (response.status != 204) return fail_("http_rejected", response.status);
+  return true;
 }
 
 // Kept out of check_in_job_ so its locals are not on the stack during the TLS handshake. A new

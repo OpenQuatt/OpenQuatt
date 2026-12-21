@@ -333,7 +333,7 @@ class CompressorPostflowGuard {
  public:
   template <typename IncidentOutputs>
   CompressorPostflowStatus update(const IncidentOutputs& outputs, const oq_sources::RawFloatReceipt& frequency,
-                                  uint64_t now_ms) {
+                                  uint64_t now_ms, const oq_sources::RawFloatReceipt* mode = nullptr) {
     const bool moving = frequency.fresh(now_ms, kPostflowFrequencyMaxAgeMs) && frequency.value > 0.5f;
     if (outputs.confirmed_link_loss_active) {
       if (!link_loss_active_) link_loss_hold_since_ms_ = now_ms;
@@ -346,9 +346,12 @@ class CompressorPostflowGuard {
       return {false, true};
 
     using RunState = decltype(outputs.run_state);
-    const bool required = moving || outputs.running_confirmed || outputs.stop_confirmation_pending ||
-                          outputs.stop_unconfirmed ||
-                          (outputs.run_state != RunState::UNKNOWN && outputs.run_state != RunState::STOPPED);
+    const bool idle_sample = outputs.passive_standby && mode && mode->fresh(now_ms, kPostflowFrequencyMaxAgeMs) &&
+                             mode->value == 0 && !outputs.must_stop && !link_loss_active_ &&
+                             frequency.fresh(now_ms, kPostflowFrequencyMaxAgeMs) && frequency.value == 0;
+    const bool required =
+        moving || outputs.running_confirmed || outputs.stop_confirmation_pending || outputs.stop_unconfirmed ||
+        (!idle_sample && outputs.run_state != RunState::UNKNOWN && outputs.run_state != RunState::STOPPED);
     return {required, false};
   }
 

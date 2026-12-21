@@ -25,9 +25,22 @@ inline int clamp_ipwm(int value) {
 struct PostflowSample {
   oq_sources::RawFloatReceipt flow{};
   uint8_t route{0}, pumps{0};
-  int confirmed_pwm{0};
+  int confirmed_pwm{0}, faster_pwm{0};
   bool invalid{false};
   uint64_t newest_ms{0};
+
+  int start_pwm(int ignored) const {
+    const int pwm = faster_pwm ? faster_pwm : confirmed_pwm;
+    return !invalid && pumps && route && flow.valid && pwm >= kMinimumIpwm && pwm <= kMaximumIpwm && pwm != ignored
+               ? pwm
+               : 0;
+  }
+
+  bool needs_write(int pwm) const {
+    // Unequal live speeds are not a common acknowledgement. Keep both
+    // while the requested circulation is already covered by the faster pump.
+    return faster_pwm ? pwm < faster_pwm : pwm != confirmed_pwm;
+  }
 };
 
 // A zero limit releases the normal controller. Distinct producer timestamps are
@@ -205,6 +218,8 @@ enum class ExecutionMode : uint8_t {
   AUTOTUNE,
   AIR_PURGE,
   QUICK_FLOW_TEST,
+  FLOW_CALIBRATION,
+  FLOW_EMERGENCY,
   MANUAL_FLOW,
   HP_WATER_CALIBRATION,
   CM0,
@@ -225,6 +240,10 @@ inline const char* execution_mode_text(ExecutionMode mode) {
       return "AUTOTUNE";
     case ExecutionMode::AIR_PURGE:
       return "AIR PURGE";
+    case ExecutionMode::FLOW_CALIBRATION:
+      return "FLOW_CALIBRATION";
+    case ExecutionMode::FLOW_EMERGENCY:
+      return "FLOW EMERGENCY";
     case ExecutionMode::QUICK_FLOW_TEST:
       return "QUICK FLOW TEST";
     case ExecutionMode::MANUAL_FLOW:

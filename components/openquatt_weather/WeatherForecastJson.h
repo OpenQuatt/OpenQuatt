@@ -89,7 +89,7 @@ class ForecastJsonWriter {
 template <typename Sink>
 bool write_scenario_json(const ScenarioSnapshot& value, ForecastJsonWriter<Sink>& out, bool last_calculated = false) {
   const auto& issue = value.issued;
-  const bool valid = value.valid && (value.reason != ScenarioReason::DEFROST || last_calculated);
+  const bool valid = value.valid && (!scenario_is_interrupted(value.reason) || last_calculated);
   if (!out.literal("{\"schema\":1,\"valid\":") || !out.literal(valid ? "true" : "false") ||
       !out.literal(",\"reason\":") ||
       !out.string(scenario_reason_name(last_calculated ? ScenarioReason::READY : value.reason)) ||
@@ -158,6 +158,9 @@ bool write_forecast_json(const ForecastSnapshot& value, Sink sink) {
       !out.number(wind.valid ? wind.speed_mps : NAN) || !out.literal(",\"direction_deg\":") ||
       !out.number(wind.valid && wind.direction_valid ? wind.direction_deg : NAN) || !out.byte('}'))
     return false;
+  // Older web apps only accept last_scenario alongside the defrost reason.
+  const char* held_key =
+      value.scenario.reason == ScenarioReason::OIL_RETURN ? ",\"last_oil_return_scenario\":" : ",\"last_scenario\":";
   const auto& current = value.current;
   return out.literal(",\"current\":{\"source\":\"model\",\"valid\":") &&
          out.literal(current.valid ? "true" : "false") && out.literal(",\"time_epoch\":") &&
@@ -166,8 +169,8 @@ bool write_forecast_json(const ForecastSnapshot& value, Sink sink) {
          out.number(current.valid ? current.relative_humidity_pct : NAN) && out.literal(",\"dew_point_c\":") &&
          out.number(current.valid ? current.dew_point_c : NAN) && out.literal("},\"scenario\":") &&
          write_scenario_json(value.scenario, out) &&
-         (!(value.scenario.valid && value.scenario.reason == ScenarioReason::DEFROST) ||
-          (out.literal(",\"last_scenario\":") && write_scenario_json(value.scenario, out, true))) &&
+         (!(value.scenario.valid && scenario_is_interrupted(value.scenario.reason)) ||
+          (out.literal(held_key) && write_scenario_json(value.scenario, out, true))) &&
          out.literal("}") && out.flush();
 }
 

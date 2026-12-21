@@ -1,3 +1,6 @@
+import { refreshUnpricedHistory } from "./unpriced-history.js";
+import { invalidateTariffCosts, refreshTariffCosts } from "../core/tariff-corrections.js";
+import { collectTariffBackup, parseTariffBackup, restoreTariffBackup, updateTariffWorkspace } from "../core/tariff-contracts.js";
 import { validHourCosts } from "../core/energy-history-domain.js";
 import { getSetupCompleteState, hasEntity, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
@@ -22,6 +25,7 @@ import { normalizeTrendWindowHours, setTrendWindowHours } from "../core/trend-wi
 import { getBasePath } from "../core/url-path.js";
 import { getFirmwareDeviceLabel, getInstallationLabel, getInstallationTopology } from "./device-context.js";
 import { getFirmwareCurrentVersion } from "./firmware-update.js";
+import { exportFlowCalibrationBackup, restoreFlowCalibrationBackup } from "./flow-calibration-backup.js";
 import { collectInstallationBackup, readInstallationBackup } from "./installation-backup.js";
 import { nativeArchiveCount, readArchiveRestoreEpoch, readNativeBackupToken, restoreNativeArchive, restoreNativeLearning } from "./native-history-backup.js";
 import { getOduSettingsBackupProfiles, restoreOduSettingsBackupProfiles } from "./odu-settings.js";
@@ -242,7 +246,7 @@ import { formatNumber, t } from "../i18n/index.js";
   export function refreshSettingsStorageStateSoon(delays = [250, 1000, 2500], options = {}) {
     delays.forEach((delayMs) => {
       window.setTimeout(() => {
-        if (state.nativeOpen || state.appView !== "settings") {
+        if (state.appView !== "settings") {
           return;
         }
         void refreshSettingsStorageState({
@@ -251,7 +255,7 @@ import { formatNumber, t } from "../i18n/index.js";
           forceDecisionLog: options.forceDecisionLog === true,
           forceEnergyHistory: options.forceEnergyHistory === true,
         }).finally(() => {
-          if (state.appView === "settings" && state.mounted && !state.nativeOpen) {
+          if (state.appView === "settings" && state.mounted) {
             render();
           }
         });
@@ -499,34 +503,11 @@ import { formatNumber, t } from "../i18n/index.js";
     return parseEnergyHistoryImportWh(record, keys) !== null;
   }
 
-  export function normalizeEnergyHistoryImportDailyRecord(record) {
+  export function normalizeEnergyHistoryImportDailyRecord(record, preserveUnknown = false) {
     const dateKey = parseEnergyHistoryImportDateKey(
       record.date_key ?? record.dateKey ?? record.date ?? record.from ?? getEnergyHistoryImportTimestampValue(record),
     );
     if (!dateKey) {
-      return null;
-    }
-
-    const electricalInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.electricalInput);
-    const heatpumpHeatOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpHeatOutput);
-    if (electricalInputWh === null || heatpumpHeatOutputWh === null) {
-      return null;
-    }
-
-    const heatingInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatingInput, electricalInputWh);
-    const coolingInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.coolingInput, 0);
-    const heatpumpCoolingOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpCoolingOutput, 0);
-    const boilerHeatOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.boilerHeatOutput, 0);
-    const systemHeatOutputWh = parseEnergyHistoryImportWh(
-      record,
-      ENERGY_HISTORY_IMPORT_VALUE_KEYS.systemHeatOutput,
-      heatpumpHeatOutputWh + boilerHeatOutputWh,
-    );
-    const hasFullImportFields = hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatingInput) ||
-      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.coolingInput) ||
-      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpCoolingOutput) ||
-      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.systemHeatOutput);
-    if ([heatingInputWh, coolingInputWh, heatpumpCoolingOutputWh, boilerHeatOutputWh, systemHeatOutputWh].some((value) => value === null)) {
       return null;
     }
 
@@ -536,6 +517,32 @@ import { formatNumber, t } from "../i18n/index.js";
         ? typeof value === "string" && /^-?\d{1,19}$/.test(value)
         : Number.isInteger(value) && value >= 0 && value <= 0xffffffff);
     if (costFields !== undefined && !costValid) return null;
+    const unknown = preserveUnknown ? 0xffffffff : null;
+    const electricalInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.electricalInput, unknown);
+    const heatpumpHeatOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpHeatOutput, unknown);
+    if (electricalInputWh === null || heatpumpHeatOutputWh === null) {
+      return null;
+    }
+
+    const heatingInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatingInput, unknown ?? electricalInputWh);
+    const coolingInputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.coolingInput, unknown ?? 0);
+    const heatpumpCoolingOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpCoolingOutput, unknown ?? 0);
+    const boilerHeatOutputWh = parseEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.boilerHeatOutput, unknown ?? 0);
+    const systemHeatOutputWh = parseEnergyHistoryImportWh(
+      record,
+      ENERGY_HISTORY_IMPORT_VALUE_KEYS.systemHeatOutput,
+      unknown ?? (heatpumpHeatOutputWh + boilerHeatOutputWh),
+    );
+    const hasFullImportFields = preserveUnknown || hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatingInput) ||
+      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.coolingInput) ||
+      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.heatpumpCoolingOutput) ||
+      hasEnergyHistoryImportWh(record, ENERGY_HISTORY_IMPORT_VALUE_KEYS.systemHeatOutput);
+    const readings = [electricalInputWh, heatingInputWh, coolingInputWh, heatpumpHeatOutputWh,
+      heatpumpCoolingOutputWh, boilerHeatOutputWh, systemHeatOutputWh];
+    if (readings.includes(null) || (preserveUnknown && readings.every(value => value === unknown))) {
+      return null;
+    }
+
     return {
       ...(costValid ? { costFields } : {}),
       dateKey,
@@ -577,8 +584,8 @@ import { formatNumber, t } from "../i18n/index.js";
     return -1;
   }
 
-  export function normalizeEnergyHistoryImportHourlyRecord(record) {
-    const normalized = normalizeEnergyHistoryImportDailyRecord(record);
+  export function normalizeEnergyHistoryImportHourlyRecord(record, native = false) {
+    const normalized = normalizeEnergyHistoryImportDailyRecord(record, native);
     const hour = parseEnergyHistoryImportHour(record);
     if (!normalized || hour < 0 || hour > 23) {
       return null;
@@ -726,11 +733,12 @@ import { formatNumber, t } from "../i18n/index.js";
   function normalizeEnergyHistoryImportRows(dailyRows, hourlyRows, source) {
     const recordsByDate = new Map();
     const hourRecordsByKey = new Map();
+    const native = source === "openquatt.quatt_insights_daily.v1";
     let duplicates = 0;
     let invalid = 0;
 
     dailyRows.forEach((row) => {
-      const record = normalizeEnergyHistoryImportDailyRecord(row);
+      const record = normalizeEnergyHistoryImportDailyRecord(row, native);
       if (!record) {
         invalid += 1;
         return;
@@ -742,7 +750,7 @@ import { formatNumber, t } from "../i18n/index.js";
     });
 
     hourlyRows.forEach((row) => {
-      const record = normalizeEnergyHistoryImportHourlyRecord(row);
+      const record = normalizeEnergyHistoryImportHourlyRecord(row, native);
       if (!record) {
         invalid += 1;
         return;
@@ -1118,7 +1126,7 @@ import { formatNumber, t } from "../i18n/index.js";
     return text || undefined;
   }
 
-  export function buildSettingsBackupSnapshot(mqtt = null, oduBottomPlate = {}) {
+  export function buildSettingsBackupSnapshot(mqtt = null, oduBottomPlate = {}, flowCalibration = null) {
     const settings = {};
     SETTINGS_BACKUP_SECTIONS.forEach((section) => {
       const values = {};
@@ -1138,6 +1146,7 @@ import { formatNumber, t } from "../i18n/index.js";
       settings,
       mqtt,
       odu_bottom_plate: oduBottomPlate,
+      ...(flowCalibration ? { flow_calibration: flowCalibration } : {}),
     };
   }
 
@@ -1360,6 +1369,15 @@ import { formatNumber, t } from "../i18n/index.js";
     const settings = migrateLegacySettingsBackupSettings(parsed.settings && typeof parsed.settings === "object" ? parsed.settings : {});
     const mqtt = schemaVersion >= 2 ? normalizeSettingsBackupMqttConfig(parsed.mqtt) : null;
     const oduBottomPlate = schemaVersion >= 3 ? normalizeSettingsBackupOduProfiles(parsed.odu_bottom_plate) : {};
+    let tariffs = null;
+    if (Object.hasOwn(parsed, "tariffs")) {
+      try {
+        tariffs = parseTariffBackup(parsed.tariffs);
+      } catch {
+        throw Error(t("storageHistory.tariffBackupInvalid"));
+      }
+    }
+    const hasFlowCalibration = schemaVersion >= 3 && Object.hasOwn(parsed, "flow_calibration");
     const snapshot = {
       schema_version: schemaVersion,
       exported_at: String(parsed.exported_at || ""),
@@ -1367,8 +1385,10 @@ import { formatNumber, t } from "../i18n/index.js";
       settings,
       mqtt,
       odu_bottom_plate: oduBottomPlate,
+      tariffs,
+      ...(hasFlowCalibration ? { flow_calibration: parsed.flow_calibration } : {}),
       file_name: fileName || "",
-      settingsIncluded: !installation || Boolean(mqtt) || Object.keys(oduBottomPlate).length > 0
+      settingsIncluded: !installation || Boolean(mqtt || tariffs) || Object.keys(oduBottomPlate).length > 0 || hasFlowCalibration
         || Object.values(settings).some((section) => section && typeof section === "object" && Object.keys(section).length > 0),
     };
     if (installation) {
@@ -1432,12 +1452,22 @@ import { formatNumber, t } from "../i18n/index.js";
         const { signal } = request;
         await refreshEntities(SETTINGS_BACKUP_KEYS, "all", { requireComplete: section === "all", signal });
         if (signal.aborted) throw signal.reason;
-        const [mqttStatus, oduBottomPlate] = await Promise.all([
+        const [mqttStatus, oduBottomPlate, flowCalibration] = await Promise.all([
           fetchSettingsBackupMqttStatus(signal),
           getOduSettingsBackupProfiles(signal),
+          exportFlowCalibrationBackup(signal),
         ]);
         if (signal.aborted) throw signal.reason;
-        snapshot = buildSettingsBackupSnapshot(buildSettingsBackupMqttConfig(mqttStatus), oduBottomPlate);
+        snapshot = buildSettingsBackupSnapshot(buildSettingsBackupMqttConfig(mqttStatus), oduBottomPlate, flowCalibration);
+        if (!isDevPreviewEnvironmentForFetches()) {
+          try {
+            const tariffs = await collectTariffBackup(signal);
+            if (tariffs) snapshot.tariffs = tariffs;
+          } catch (error) {
+            if (signal.aborted) throw error;
+            throw Error(t("storageHistory.tariffBackupUnavailable"));
+          }
+        }
       } else {
         snapshot = { schema_version: SETTINGS_BACKUP_SCHEMA_VERSION, exported_at: new Date().toISOString(),
           source: getSettingsBackupSourceMeta(), settings: {} };
@@ -1520,6 +1550,7 @@ import { formatNumber, t } from "../i18n/index.js";
   export function createSettingsBackupRestoreItem(key, section, reason, detail = "", severity = "warning") {
     const mqttLabels = {
       "mqtt.config": t("storageHistory.mqttConfig"),
+      flow_calibration: t("storageHistory.flowCurve"),
       "odu_bottom_plate.hp1": t("storageHistory.oduBottomPlateHp1"),
       "odu_bottom_plate.hp2": t("storageHistory.oduBottomPlateHp2"),
     };
@@ -1711,7 +1742,7 @@ import { formatNumber, t } from "../i18n/index.js";
 
   async function restoreInstallationHistory(history, selection, skipped, archiveIntent) {
     const results = [];
-    if (!history) return results;
+    if (!history) return { results, energyComplete: false };
     const energy = selection.energy ? await restoreInstallationEnergy(history.energy, skipped) : null;
     if (energy) results.push({ label: t("settingsStorage.pageEnergyTitle"), ...energy });
     const native = [
@@ -1755,7 +1786,7 @@ import { formatNumber, t } from "../i18n/index.js";
           t("installationBackup.energyRetry", { error: error.message }));
       }
     }
-    return results;
+    return { results, energyComplete: energy?.complete === true };
   }
 
   async function restoreInstallationEnergy(energy, skipped) {
@@ -1844,6 +1875,61 @@ import { formatNumber, t } from "../i18n/index.js";
       await refreshEntities([...SETTINGS_BACKUP_KEYS, "usageTelemetryEnabled"], "all");
       setupWasComplete = isEntityActive("setupComplete");
 
+      const legacyHeatingPermission = draft.settings?.sensor_sources?.heatingEnableSource === "CIC";
+      if (legacyHeatingPermission) {
+        try {
+          await setVerifiedBackupValue("heatingEnableSource", "OT thermostat");
+          applied.push("heatingEnableSource");
+        } catch (error) {
+          throw new Error(t("storageHistory.legacyHeatingSourceRestoreFailed", { error: error.message }));
+        }
+      }
+
+      const legacyCicFlow = draft.settings?.sensor_sources?.flowSource === "CIC";
+      const restoredGeneration = draft.settings?.installation?.hpGeneration;
+      let migratedLocalFlow = false;
+      if (legacyCicFlow) {
+        const previousSettings = [];
+        try {
+          const previousGeneration = getSettingsBackupValue("hpGeneration");
+          const generation = restoredGeneration ?? previousGeneration;
+          const generations = ["V1", "V1.5", "V2"];
+          const previousFlow = getSettingsBackupValue("qFlowSource");
+          if (!generations.includes(generation) || !generations.includes(previousGeneration) ||
+              (generation === "V1" && !["Auto", "Local", "Outdoor unit"].includes(previousFlow))) {
+            throw new Error(t("storageHistory.notConfirmed"));
+          }
+          if (!await verifyEntityBackupValue("hpGeneration", previousGeneration) ||
+              (generation === "V1" && !await verifyEntityBackupValue("qFlowSource", previousFlow))) {
+            throw new Error(t("storageHistory.notConfirmed"));
+          }
+          if (restoredGeneration !== undefined) {
+            if (previousGeneration !== generation) previousSettings.push(["hpGeneration", previousGeneration]);
+            await setVerifiedBackupValue("hpGeneration", generation);
+            applied.push("hpGeneration");
+          }
+          if (generation === "V1") {
+            if (previousFlow !== "Local") previousSettings.push(["qFlowSource", previousFlow]);
+            await setVerifiedBackupValue("qFlowSource", "Local");
+            migratedLocalFlow = true;
+            applied.push("qFlowSource");
+          }
+        } catch (error) {
+          const details = [error.message];
+          for (const [key, previous] of previousSettings.reverse()) {
+            try {
+              if (!await verifyEntityBackupValue(key, previous)) await setVerifiedBackupValue(key, previous);
+            } catch (rollbackError) {
+              details.push(t("storageHistory.legacyFlowRollbackFailed", {
+                name: ENTITY_DEFS[key].name,
+                error: rollbackError.message,
+              }));
+            }
+          }
+          throw new Error(t("storageHistory.legacyFlowRestoreFailed", { error: details.join(" ") }));
+        }
+      }
+
       const coolingSourceValue = draft.settings?.sensor_sources?.[COOLING_SCHEDULE_SOURCE_KEY];
       const coolingScheduleRequested = String(coolingSourceValue || "").trim() === "Schedule";
       const coolingTimesRequested = COOLING_SCHEDULE_TIME_KEYS.some(
@@ -1888,6 +1974,8 @@ import { formatNumber, t } from "../i18n/index.js";
         const restored = section.id === "compressor" && await restoreFrequencyExclusions(section, sectionValues, applied, skipped);
         for (const key of section.keys) {
           if (restored && restored.has(key)) continue;
+          if (legacyCicFlow && key === "hpGeneration" && restoredGeneration !== undefined) continue;
+          if (migratedLocalFlow && key === "qFlowSource") continue;
           if (!Object.prototype.hasOwnProperty.call(sectionValues, key)) {
             skipped.push(createSettingsBackupRestoreItem(
               key,
@@ -1898,7 +1986,16 @@ import { formatNumber, t } from "../i18n/index.js";
             continue;
           }
 
-          const value = sectionValues[key];
+          if (key === "heatingEnableSource" && legacyHeatingPermission) continue;
+          let value = sectionValues[key];
+          if (value === "CIC") {
+            if (key === "waterSupplySource") value = "Local";
+            else if (key === "flowSource") value = "Outdoor unit";
+            else if (key === "roomTempSource" || key === "roomSetpointSource") value = "OT thermostat";
+            else if (key === COOLING_SCHEDULE_SOURCE_KEY) value = "Disabled";
+          } else if (key === COOLING_SCHEDULE_SOURCE_KEY && value === "CIC or HA input") {
+            value = "HA input";
+          }
           if (key === "setupComplete") {
             shouldCompleteSetup = value === true;
             continue;
@@ -2083,6 +2180,21 @@ import { formatNumber, t } from "../i18n/index.js";
         ));
       }
 
+      if (Object.hasOwn(draft, "flow_calibration")) {
+        try {
+          await restoreFlowCalibrationBackup(draft.flow_calibration);
+          applied.push("flow_calibration");
+        } catch (error) {
+          skipped.push(createSettingsBackupRestoreItem(
+            "flow_calibration",
+            t("backupSections.sensorSources"),
+            t("storageHistory.restoreFailed"),
+            String(error?.message || error),
+            "error",
+          ));
+        }
+      }
+
       const operationValues = draft.settings?.operation || {};
       if (Object.prototype.hasOwnProperty.call(operationValues, "openquattEnabled")) {
         if (!hasEntity("openquattEnabled")) {
@@ -2175,6 +2287,29 @@ import { formatNumber, t } from "../i18n/index.js";
 
     }
 
+    async function applyTariffBackup(kind, deferred = false) {
+      if (!selection.settings || !draft.tariffs) return 0;
+      const label = t(kind === "catalog" ? "storageHistory.tariffBackupCatalog" : "storageHistory.tariffBackupCorrections");
+      if (deferred) {
+        skipped.push({ key: "tariffs." + kind, section: label, label,
+          reason: t("storageHistory.tariffBackupEnergyIncomplete"), severity: "error" });
+        return 1;
+      }
+      try {
+        if (isDevPreviewEnvironmentForFetches()) throw Error(t("installationBackup.preview"));
+        await restoreTariffBackup(draft.tariffs, kind);
+        applied.push("tariffs." + kind);
+        return 0;
+      } catch {
+        skipped.push({ key: "tariffs." + kind, section: t("storageHistory.tariffBackupCatalog"), label,
+          reason: t("storageHistory.tariffBackupUnconfirmed"), severity: "error" });
+        return 1;
+      } finally {
+        updateTariffWorkspace(null);
+        invalidateTariffCosts();
+      }
+    }
+
     try {
       const archiveIntent = selection.measurements && !isDevPreviewEnvironmentForFetches()
         ? draft.archiveIntent ?? await captureArchiveRestoreIntent()
@@ -2183,8 +2318,11 @@ import { formatNumber, t } from "../i18n/index.js";
         updateInstallationRestoreProgress("settings");
         await applySettings();
       }
+      await applyTariffBackup("catalog");
       const settingsSkipped = skipped.length;
-      const historyResults = await restoreInstallationHistory(draft.history, selection, skipped, archiveIntent);
+      const { results: historyResults, energyComplete } =
+        await restoreInstallationHistory(draft.history, selection, skipped, archiveIntent);
+      const correctionsSkipped = await applyTariffBackup("corrections", selection.energy && !energyComplete);
       try {
         updateInstallationRestoreProgress("refresh");
         await syncEntities();
@@ -2197,7 +2335,7 @@ import { formatNumber, t } from "../i18n/index.js";
         skipped,
         unknown,
         settingsSelected: selection.settings,
-        settingsSkipped,
+        settingsSkipped: settingsSkipped + correctionsSkipped,
         mqttIncluded: selection.settings && Boolean(draft.mqtt),
         oduBottomPlateIncluded: selection.settings && Object.keys(draft.odu_bottom_plate || {}).length > 0,
         sourceSchemaVersion: draft.schema_version,
@@ -2212,7 +2350,8 @@ import { formatNumber, t } from "../i18n/index.js";
       }) : "";
       const settingsNotice = selection.settings ? t("storageHistory.backupRestored", {
         applied: applied.length,
-        skipped: settingsSkipped ? t("storageHistory.backupRestoredSkipped", { count: settingsSkipped }) : "",
+        skipped: settingsSkipped + correctionsSkipped
+          ? t("storageHistory.backupRestoredSkipped", { count: settingsSkipped + correctionsSkipped }) : "",
         unknown: unknown.length ? t("storageHistory.backupRestoredUnknown", { count: unknown.length }) : "",
       }) : "";
       state.controlNotice = [settingsNotice, historyNotice].filter(Boolean).join(" ");
@@ -2266,29 +2405,35 @@ import { formatNumber, t } from "../i18n/index.js";
       }
     }
 
+    const conditional = state.appView === "diagnosis";
+    const signaturePrefix = `${windowHours}|`;
+    const previous = !force && conditional
+      && state.trendHistorySignature.startsWith(signaturePrefix + "v1-")
+      ? state.trendHistorySignature.slice(signaturePrefix.length)
+      : "";
+    let path = `/trends/history?hours=${windowHours}`;
+    if (conditional) path += `&series=${previous || "0"}`;
+    const load = async () => {
+      const raw = await fetchHistoryResource(path);
+      const trailer = raw.match(/\n@series\|(v1-[0-9a-f]{16})\n$/);
+      const lines = (trailer ? raw.slice(0, trailer.index + 1) : raw).split(/\r?\n/);
+      const nowMs = lines[0].startsWith("@now|") ? Number(lines.shift().slice(5)) : Number.NaN;
+      const token = trailer?.[1];
+      // A token-only response reuses the rows only when it confirms the requested series.
+      const body = lines.join("\n") || (token === previous ? state.trendHistoryRaw : "");
+      const signature = (body && token) || `${body.length}|${body.slice(0, 120)}|${body.slice(-120)}`;
+      return { nowMs, body, signature: signaturePrefix + signature };
+    };
     const isCurrent = () => state.trendHistoryFetchPromise === pending &&
       state.trendWindowHours === windowHours && isTrendHistoryEnabled();
-    const pending = fetchHistoryResource(`/trends/history?hours=${encodeURIComponent(String(windowHours))}`).then((raw) => {
+    const pending = load().then(({ nowMs, body, signature }) => {
       if (!isCurrent()) return false;
-      const lines = raw.split(/\r?\n/);
-      let nowMs = Number.NaN;
-      let body = raw;
-      if (lines.length && lines[0].startsWith("@now|")) {
-        nowMs = Number(lines[0].slice(5));
-        body = lines.slice(1).join("\n");
-      }
-      const signature = `${windowHours}|${body.length}|${body.slice(0, 120)}|${body.slice(-120)}`;
-      const currentNowValid = Number.isFinite(state.trendHistoryNowMs);
-      const nextNowValid = Number.isFinite(nowMs);
-      const nowChanged = nextNowValid
-        ? !currentNowValid || state.trendHistoryNowMs !== nowMs
-        : currentNowValid;
       const changed = body !== state.trendHistoryRaw || state.trendHistoryError !== "" ||
-        state.trendHistorySignature !== signature || nowChanged;
+        state.trendHistorySignature !== signature || !Object.is(state.trendHistoryNowMs, nowMs);
       state.trendHistoryRaw = body;
       state.trendHistoryError = "";
       state.trendHistorySignature = signature;
-      state.trendHistoryNowMs = Number.isFinite(nowMs) ? nowMs : Number.NaN;
+      state.trendHistoryNowMs = nowMs;
       state.trendHistoryLastFetchAt = Date.now();
       return changed;
     }, (error) => {
@@ -2376,6 +2521,15 @@ import { formatNumber, t } from "../i18n/index.js";
       state.energyHistoryLastFetchAt = Date.now();
       state.energyHistoryRequestQuery = finalQuery;
       state.energyHistoryCsrfToken = nextCsrfToken;
+      if (!finalQuery.includes("meta=1")) {
+        void refreshTariffCosts(raw, {
+          render,
+          refresh: () => { void refreshEnergyHistoryData({ force: true }).then(() => render()); },
+        }).then(() => {
+          if (state.appView === "results" && raw === state.energyHistoryRaw)
+            return refreshUnpricedHistory(raw, fetchHistoryResource, render);
+        });
+      }
       return changed;
     })();
 

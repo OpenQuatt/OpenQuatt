@@ -10,11 +10,12 @@ globalThis.window = {
 };
 
 const { state } = await import("../js/src/core/state.js");
+const { setLocale } = await import("../js/src/i18n/index.js");
 const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
 const { SETTINGS_GROUP_KEY_MAP } = await import("../js/src/core/entity-sync.js");
 const { handleViewAction } = await import("../js/src/features/view-actions.js");
 const { captureSettingsFocusContinuity, restoreSettingsFocusContinuity } = await import("../js/src/core/settings-focus-continuity.js");
-const { renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } = await import("../js/src/settings/integrations.js");
+const { renderSettingsOpenThermSection, renderSettingsSensorSelectionSection } = await import("../js/src/settings/integrations.js");
 
 const MQTT_SOURCE_SELECTS = [
   ["roomTempSource", "room-temperature"],
@@ -92,18 +93,18 @@ function setSourceSelectionState(mqttEnabled) {
   };
   state.entities = {
     otEnabled: binaryEntity(true),
-    cicPollingEnabled: binaryEntity(true),
-    roomTempSource: { value: "OT thermostat", option: ["OT thermostat", "CIC", "HA input", "API input", "MQTT"] },
-    roomSetpointSource: { value: "OT thermostat", option: ["OT thermostat", "CIC", "HA input", "API input", "MQTT"] },
-    waterSupplySource: { value: "Local", option: ["Local", "CIC", "HA input"] },
+    roomTempSource: { value: "OT thermostat", option: ["OT thermostat", "HA input", "API input", "MQTT"] },
+    roomSetpointSource: { value: "OT thermostat", option: ["OT thermostat", "HA input", "API input", "MQTT"] },
+    waterSupplySource: { value: "Local", option: ["Local", "HA input"] },
     localWaterSupplyTempSource: { value: "PT1000", option: ["PT1000", "DS18B20"] },
-    flowSource: { value: "Outdoor unit", option: ["Outdoor unit", "CIC"] },
+    pt1000IgnoreFaults: binaryEntity(false),
+    flowSource: { value: "Outdoor unit", option: ["Outdoor unit"] },
     qFlowSource: { value: "Auto", option: ["Auto", "Local", "Outdoor unit"] },
     controllerFlowMeter: { value: "Huba Control", option: ["Huba Control", "Custom"] },
     customFlowMeterPulsesPerLiter: { value: 476, min_value: 1, max_value: 10000, step: 0.1, uom: "pulses/L" },
     outdoorUnitFlowMode: { value: "Local aggregate HP1/HP2", option: ["Flowmeter HP1", "Flowmeter HP2", "Local aggregate HP1/HP2"] },
     outsideTempSource: { value: "Outdoor unit", option: ["Auto", "Outdoor unit", "HA input", "API input", "MQTT"] },
-    heatingEnableSource: { value: "Disabled", option: ["Disabled", "OT thermostat", "CIC", "HA input", "API input", "MQTT"] },
+    heatingEnableSource: { value: "Disabled", option: ["Disabled", "OT thermostat", "HA input", "API input", "MQTT"] },
     coolingEnableSource: { value: "Disabled", option: ["Disabled", "OT thermostat", "HA input", "API input", "MQTT", "Schedule"] },
     coolingDewPointSource: { value: "Auto", option: ["Auto", "Home Assistant", "API input", "MQTT"] },
     externalHeatDemandSource: { value: "Disabled", option: ["Disabled", "HA input", "API input"] },
@@ -143,11 +144,6 @@ function setSourceSelectionState(mqttEnabled) {
     coolingDewPointSelected: valueEntity(15.8, "°C"),
     externalHeatDemandSelected: valueEntity(0, "kW"),
     powerHouseDemandSource: valueEntity("model"),
-    cicRoomTemp: valueEntity(21.7, "°C"),
-    cicRoomSetpoint: valueEntity(20, "°C"),
-    cicWaterSupplyTemp: valueEntity(31.3, "°C"),
-    cicFlowrate: valueEntity(780, "L/h"),
-    cicChEnabled: binaryEntity(true),
     otRoomTemp: valueEntity(21.8, "°C"),
     otRoomSetpoint: valueEntity(20, "°C"),
     otThermostatChEnable: binaryEntity(true),
@@ -191,9 +187,60 @@ test("aanvoerbron en lokale sensor zijn geblokkeerd tijdens het bevestigen van e
 });
 
 test("integraties laden de aanvoerkalibratiestatus direct", () => {
+  assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("pt1000IgnoreFaults"));
   assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("waterSupplyCalibrationOffset"));
   assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("waterSupplyCalibrationRequired"));
   assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("waterSupplyCalibrationStatus"));
+});
+
+test("PT1000-foutschakelaar volgt de bronkeuze en behoudt zijn stand", () => {
+  setSourceSelectionState(false);
+  let markup = getInspectorMarkup(renderFocusedSource("water-supply"));
+  assertMarkupOrder(markup, ['data-oq-field="localWaterSupplyTempSource"', "PT1000-fouten negeren", 'data-control-key="pt1000IgnoreFaults"']);
+  assert.match(markup, /RTDIN- en REFIN-/);
+  assert.match(markup, /onbetrouwbare temperatuur/);
+  assert.match(markup, /data-control-key="pt1000IgnoreFaults"[\s\S]*?aria-checked="false"/);
+
+  state.entities.pt1000IgnoreFaults = binaryEntity(true);
+  assert.match(getInspectorMarkup(renderFocusedSource("water-supply")), /data-control-key="pt1000IgnoreFaults"[\s\S]*?aria-checked="true"/);
+  state.entities.localWaterSupplyTempSource.value = "DS18B20";
+  assert.doesNotMatch(getInspectorMarkup(renderFocusedSource("water-supply")), /PT1000-fouten negeren/);
+  state.entities.localWaterSupplyTempSource.value = "PT1000";
+  state.entities.waterSupplySource.value = "HA input";
+  assert.doesNotMatch(getInspectorMarkup(renderFocusedSource("water-supply")), /PT1000-fouten negeren/);
+  state.entities.waterSupplySource.value = "Local";
+  assert.match(getInspectorMarkup(renderFocusedSource("water-supply")), /data-control-key="pt1000IgnoreFaults"[\s\S]*?aria-checked="true"/);
+  assert.equal(state.entities.pt1000IgnoreFaults.value, true);
+
+  try {
+    setLocale("en");
+    markup = getInspectorMarkup(renderFocusedSource("water-supply"));
+    assert.match(markup, /Ignore PT1000 faults/);
+    assert.match(markup, /unreliable temperature/);
+  } finally {
+    setLocale("nl");
+  }
+});
+
+test("PT1000-schakelaar toont een onbekende stand en blokkeert tijdens acties", () => {
+  setSourceSelectionState(false);
+  try {
+    delete state.entities.pt1000IgnoreFaults;
+    let markup = getInspectorMarkup(renderFocusedSource("water-supply"));
+    assert.match(markup, /data-oq-pt1000-unknown[\s\S]*?Onbekend[\s\S]*?<button[^>]*disabled/);
+    assert.doesNotMatch(markup, /data-control-key="pt1000IgnoreFaults"/);
+
+    state.entities.pt1000IgnoreFaults = binaryEntity(false);
+    for (const busy of ["save-waterSupplySource", "save-localWaterSupplyTempSource", "switch-pt1000IgnoreFaults"]) {
+      state.busyAction = busy;
+      markup = getInspectorMarkup(renderFocusedSource("water-supply"));
+      assert.match(markup, /data-control-key="pt1000IgnoreFaults"[\s\S]*?disabled/);
+      assert.match(markup, /data-oq-field="waterSupplySource"[^>]*disabled/);
+      assert.match(markup, /data-oq-field="localWaterSupplyTempSource"[^>]*disabled/);
+    }
+  } finally {
+    state.busyAction = "";
+  }
 });
 
 test("stooklijn-offset toont de gebruikte API-correctie en de meting in °C", () => {
@@ -209,8 +256,14 @@ test("stooklijn-offset toont de gebruikte API-correctie en de meting in °C", ()
 
   const markup = renderFocusedSource("heating-curve-modifier");
   assert.match(getSignalMarkup(markup, "heating-curve-modifier"), /Stooklijn-offset/);
-  assert.match(getSignalMarkup(markup, "heating-curve-modifier"), /1\.5 °C/);
-  assert.equal((getInspectorMarkup(markup).match(/1\.5 °C/g) || []).length, 2);
+  assert.match(getSignalMarkup(markup, "heating-curve-modifier"), /1,5 °C/);
+  assert.equal((getInspectorMarkup(markup).match(/1,5 °C/g) || []).length, 2);
+  try {
+    setLocale("en");
+    assert.equal((getInspectorMarkup(renderFocusedSource("heating-curve-modifier")).match(/1\.5 °C/g) || []).length, 2);
+  } finally {
+    setLocale("nl");
+  }
 });
 
 test("stooklijn-offset toont HA niet als geldig of gebruikt na verlopen heartbeat", () => {
@@ -234,7 +287,7 @@ test("stooklijn-offset toont HA niet als geldig of gebruikt na verlopen heartbea
   state.entities.heatingCurveModifierHaEffectiveValid = binaryEntity(true);
   const fresh = getInspectorMarkup(renderFocusedSource("heating-curve-modifier"));
   assert.match(fresh, /data-source-kind="ha"\s+data-source-state="valid"\s+data-source-effective="true"/);
-  assert.match(fresh, /2\.5 °C/);
+  assert.match(fresh, /2,5 °C/);
 
   delete state.entities.heatingCurveModifierHaEffectiveValid;
   const unavailable = getInspectorMarkup(renderFocusedSource("heating-curve-modifier"));
@@ -243,21 +296,43 @@ test("stooklijn-offset toont HA niet als geldig of gebruikt na verlopen heartbea
   assert.doesNotMatch(unavailable, /data-source-kind="ha"[^>]*data-source-effective="true"/);
 });
 
-test("CIC-diagnostiek toont waterdruk alleen wanneer de sensor aanwezig is", () => {
-  state.loadingEntities = false;
-  state.drafts = {};
+test("OpenTherm-codes blijven letterlijk terwijl meetwaarden volgen wat de gebruiker als taal kiest", () => {
+  const previous = state.entities;
   state.entities = {
-    cicPollingEnabled: { value: true, state: "ON" },
-    cicJsonFeedOk: { value: true, state: "ON" },
+    boilerConnection: { value: "OpenTherm" },
+    otbLinkAvailable: { value: true },
+    otbOemFaultCode: { value: 0 },
+    otbOemDiagnosticCode: { value: 1234 },
+    otbLastResponseId: { value: 115 },
+    otbChPressure: { value: 2.2, uom: "bar" },
   };
+  try {
+    for (const [locale, diag, pressure] of [
+      ["nl", "OEM-diagnosecode", "2,2 bar"], ["en", "OEM diagnostic code", "2.2 bar"],
+    ]) {
+      setLocale(locale);
+      const html = renderSettingsOpenThermSection();
+      assert.match(html, new RegExp(`<dt>${diag}</dt>\\s*<dd>1234</dd>`));
+      assert.ok(html.includes(`<dd>${pressure}</dd>`));
+      assert.match(html, /<dd>0<\/dd>/);
+      assert.match(html, /<dd>115<\/dd>/);
+      assert.doesNotMatch(html, /<dd>1[.,]234<\/dd>/);
+    }
+  } finally {
+    state.entities = previous;
+    setLocale("nl");
+  }
+});
 
-  const withoutPressureMarkup = renderSettingsOpenThermCicSection();
-  assert.doesNotMatch(withoutPressureMarkup, /Waterdruk/);
-
-  state.entities.cicBoilerWaterPressure = { value: 1.7, state: "1.70", uom: "bar" };
-  const withPressureMarkup = renderSettingsOpenThermCicSection();
-  assert.match(withPressureMarkup, /<dt>Waterdruk<\/dt>\s*<dd>1\.7 bar<\/dd>/);
-  assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("cicBoilerWaterPressure"));
+test("OpenTherm-diagnostiek negeert de oude CiC-status", () => {
+  state.entities = {
+    otEnabled: { value: true },
+    cicPollingEnabled: { value: true },
+    cicJsonFeedOk: { value: true },
+    cicBoilerWaterPressure: { value: 1.7, uom: "bar" },
+  };
+  assert.doesNotMatch(renderSettingsOpenThermSection(), /CiC-feed|Waterdruk/);
+  assert.ok(!SETTINGS_GROUP_KEY_MAP.integrations.includes("cicBoilerWaterPressure"));
 });
 
 test("focuspaneel groepeert alle signalen in vaste volgorde en rendert één inspector", () => {
@@ -299,6 +374,50 @@ test("focuspaneel groepeert alle signalen in vaste volgorde en rendert één ins
   assert.doesNotMatch(markup, /Bronwaarden tonen|>Relevant<|>Alles</);
 });
 
+test("Noodbedrijf staat alleen in Flowpad en vereist een geldige ijklijn", () => {
+  setSourceSelectionState(true);
+  setLocale("nl");
+  Object.assign(state.entities, {
+    flowSource: valueEntity("Outdoor unit"),
+    qFlowSource: { value: "Auto", option: ["Auto", "Outdoor unit", "Local"] },
+    qFlowPath: { value: "Auto", option: ["Auto", "Outdoor unit", "Local", "Emergency pump curve"] },
+    flowEmergencyStatus: valueEntity("IDLE"),
+    flowEmergencyRange: valueEntity("—"),
+  });
+  let markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Emergency pump curve" +disabled>Noodbedrijf via ijklijn/);
+  assert.doesNotMatch(markup, /flowEmergencySetpoint|Noodbedrijf inschakelen/);
+  assert.doesNotMatch(markup, /Sla eerst een ijklijn op|Service → Flowschatting/);
+
+  state.settingsInfoOpen = "qFlowSource-info";
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(markup, /class="oq-settings-info-popover" >[\s\S]*?<p>Sla eerst een ijklijn op via <a href="\?view=settings&amp;section=service&amp;modal=service-task-flow-calibration" data-oq-action="open-service-task-modal" data-service-task="flow-calibration">Service → Flowschatting<\/a>\.<\/p>/);
+
+  delete state.entities.flowEmergencyRange;
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.doesNotMatch(markup, /Sla eerst een ijklijn op/);
+
+  state.entities.flowEmergencyRange = valueEntity("0-1140");
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Auto" selected>/);
+  assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Emergency pump curve" +>Noodbedrijf via ijklijn/);
+  assert.doesNotMatch(markup, /Sla eerst een ijklijn op/);
+
+  state.entities.qFlowPath.value = "Emergency pump curve";
+  state.entities.flowEmergencyStatus = valueEntity("ACTIVE 450");
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Emergency pump curve" selected>Noodbedrijf via ijklijn/);
+  assert.match(markup, /Pompaansturing 450 iPWM/);
+
+  state.entities.flowEmergencyStatus = valueEntity("BLOCKED_CURVE");
+  state.entities.flowEmergencyRange = valueEntity("—");
+  state.entities.qFlowPath.value = "Auto";
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(markup, /De flowinstellingen zijn gewijzigd. De gewone pompregeling is actief/);
+  assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Auto" selected>Auto/);
+  assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("flowEmergencyStatus"));
+});
+
 test("focus blijft behouden bij nieuwe bronwaarden en valt veilig terug wanneer het signaal ontbreekt", () => {
   setSourceSelectionState(true);
   state.settingsInfoOpen = "mqttRoomTemperature-info";
@@ -316,7 +435,7 @@ test("focus blijft behouden bij nieuwe bronwaarden en valt veilig terug wanneer 
   markup = renderSettingsSensorSelectionSection();
   assert.equal(state.settingsSourceFocusKey, "cooling-dew-point");
   assert.match(getInspectorMarkup(markup), /data-source-key="cooling-dew-point"/);
-  assert.match(getInspectorMarkup(markup), /16\.1 °C/);
+  assert.match(getInspectorMarkup(markup), /16,1 °C/);
 
   state.settingsSourceFocusKey = "niet-bestaand-signaal";
   markup = renderSettingsSensorSelectionSection();
@@ -396,7 +515,7 @@ test("bronnavigatiefocus wordt over een poll-render hersteld zonder invoervelden
   assert.equal(state.focusedField, "");
 
   state.entities.roomTemp = valueEntity(22.1, "°C");
-  assert.match(renderFocusedSource("room-temperature"), /22\.1 °C/);
+  assert.match(renderFocusedSource("room-temperature"), /22,1 °C/);
   globalThis.document.activeElement = { closest: () => null };
   restoreSettingsFocusContinuity(state.root, continuity, globalThis.document);
   assert.deepEqual(focusEvents, [{ preventScroll: true }]);
@@ -420,7 +539,7 @@ test("buitenbron toont Open-Meteo en de effectieve route uit de firmware", () =>
   let inspector = getInspectorMarkup(renderFocusedSource("outside-temperature"));
   assert.match(getSelectMarkup(inspector, "outsideTempSource"), /value="Open-Meteo"/);
   assert.match(inspector, /data-source-kind="open-meteo"\s+data-source-state="valid"\s+data-source-effective="true"/);
-  assert.match(inspector, /-1\.2 °C/);
+  assert.match(inspector, /-1,2 °C/);
   state.entities.outsideTempEffectiveSourceCode = valueEntity(3);
   state.entities.outsideTempOpenMeteo = { value: null, state: "nan", uom: "°C" };
   inspector = getInspectorMarkup(renderFocusedSource("outside-temperature"));
@@ -586,10 +705,9 @@ test("ongeldige Home Assistant-dauwpuntbron blijft zichtbaar als gekozen bronpro
   assert.match(getInspectorMarkup(markup), /data-source-kind="ha"\s+data-source-state="invalid"/);
 });
 
-test("uitgeschakelde CIC en OpenTherm verdwijnen uit keuzes en metingen", () => {
+test("uitgeschakeld OpenTherm verdwijnt uit keuzes en metingen", () => {
   setSourceSelectionState(true);
   state.entities.roomTempSource.value = "HA input";
-  state.entities.cicPollingEnabled = binaryEntity(false);
   state.entities.otEnabled = binaryEntity(false);
 
   let markup = renderFocusedSource("room-temperature");
@@ -599,7 +717,6 @@ test("uitgeschakelde CIC en OpenTherm verdwijnen uit keuzes en metingen", () => 
 
   [
     ["OT thermostat", /OpenTherm staat uit/, />OT-thermostaat<\/option>/, /data-source-kind="ot"/],
-    ["CIC", /CIC-polling staat uit/, />CIC<\/option>/, /data-source-kind="cic"/],
   ].forEach(([source, warning, option, measurement]) => {
     state.entities.roomTempSource.value = source;
     markup = renderFocusedSource("room-temperature");
@@ -610,17 +727,10 @@ test("uitgeschakelde CIC en OpenTherm verdwijnen uit keuzes en metingen", () => 
     assert.doesNotMatch(inspector, measurement);
   });
 
-  state.entities.coolingEnableSource.value = "CIC";
-  markup = renderFocusedSource("cooling-enable");
-  inspector = getInspectorMarkup(markup);
-  assert.match(inspector, /Huidige legacybron niet beschikbaar: CIC-polling staat uit; kies een nieuwe bron\./);
-  assert.match(getSelectMarkup(markup, "coolingEnableSource"), /<option value="CIC" selected disabled>Kies een beschikbare bron<\/option>/);
-  assert.doesNotMatch(getSelectMarkup(markup, "coolingEnableSource"), />CIC \(legacy\)<\/option>/);
 });
 
 test("dagelijks koelvenster blijft als lokale toestemmingsbron beschikbaar", () => {
   setSourceSelectionState(false);
-  state.entities.cicPollingEnabled = binaryEntity(false);
   state.entities.otEnabled = binaryEntity(false);
   state.entities.coolingEnableSource.value = "Schedule";
   state.entities.coolingEnableEffectiveSource = valueEntity("Schedule + Manual");
@@ -640,7 +750,7 @@ test("secundaire bronselecties blijven alleen zichtbaar wanneer hun hoofdkeuze z
 
   let markup = renderFocusedSource("water-supply");
   assert.match(getSelectMarkup(markup, "localWaterSupplyTempSource"), /<option value="PT1000" selected>/);
-  state.entities.waterSupplySource.value = "CIC";
+  state.entities.waterSupplySource.value = "HA input";
   markup = renderFocusedSource("water-supply");
   assert.doesNotMatch(getInspectorMarkup(markup), /data-oq-field="localWaterSupplyTempSource"/);
 
@@ -655,9 +765,6 @@ test("secundaire bronselecties blijven alleen zichtbaar wanneer hun hoofdkeuze z
   getSelectMarkup(markup, "qFlowSource");
   assert.doesNotMatch(getInspectorMarkup(markup), /data-oq-field="outdoorUnitFlowMode"/);
 
-  state.entities.flowSource.value = "CIC";
-  markup = renderFocusedSource("flow-source");
-  assert.doesNotMatch(getInspectorMarkup(markup), /data-oq-field="qFlowSource"|data-oq-field="outdoorUnitFlowMode"/);
 });
 
 test("lokale flowmeter toont Huba en Custom en volgt de beschikbare flowroute", () => {
@@ -682,10 +789,6 @@ test("lokale flowmeter toont Huba en Custom en volgt de beschikbare flowroute", 
 
   state.entities.qFlowSource.value = "Outdoor unit";
   assert.doesNotMatch(getInspectorMarkup(renderFocusedSource("flow-source")), /data-oq-field="controllerFlowMeter"/);
-  state.entities.qFlowSource.value = "Local";
-  state.entities.flowSource.value = "CIC";
-  assert.doesNotMatch(getInspectorMarkup(renderFocusedSource("flow-source")), /data-oq-field="controllerFlowMeter"/);
-  state.entities.flowSource.value = "Outdoor unit";
   delete state.entities.controllerFlowMeter;
   assert.doesNotMatch(getInspectorMarkup(renderFocusedSource("flow-source")), /data-oq-field="controllerFlowMeter"/);
 });
@@ -782,7 +885,7 @@ test("ongeldige PT1000 toont geen misleidende nulwaarde", () => {
 test("gewijzigde bronconfiguratie toont dat de aanvoerkalibratie opnieuw moet", () => {
   setSourceSelectionState(false);
   Object.assign(state.entities, {
-    waterSupplySource: { value: "CIC", option: ["Local", "CIC", "HA input"] },
+    waterSupplySource: { value: "CIC", option: ["Local", "HA input"] },
     supplyTemp: { value: 31.2, uom: "°C" },
     waterSupplyTempEffectiveSource: { value: "CIC", state: "CIC" },
     waterSupplyCalibrationStatus: { value: "Recalibration required: CIC", state: "Recalibration required: CIC" },
