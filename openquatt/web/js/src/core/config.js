@@ -107,6 +107,7 @@
     ["usageTelemetryChoiceConfigured", DOMAIN_BINARY_SENSOR, "Usage statistics choice configured"],
     ["usageTelemetryInstallationId", DOMAIN_TEXT_SENSOR, "Usage statistics installation ID"],
     ["houseLearningEnabled", DOMAIN_SWITCH, "Power House Passive Learning"],
+    ["pt1000IgnoreFaults", DOMAIN_SWITCH, "PT1000 Ignore Faults"],
     ["houseLearningReset", DOMAIN_BUTTON, "Power House Learning Reset"],
     ["measurementArchiveEnabled", DOMAIN_SWITCH, "Measurement Archive enabled"],
     ["measurementArchiveStatus", DOMAIN_TEXT_SENSOR, "Meetarchief"],

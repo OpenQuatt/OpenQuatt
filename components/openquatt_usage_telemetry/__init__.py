@@ -73,6 +73,7 @@ CONF_TREND_FLASH_SWITCH = "trend_flash_switch"
 CONF_DECISION_LOG_FLASH_SWITCH = "decision_log_flash_switch"
 CONF_ENERGY_HISTORY_FLASH_SWITCH = "energy_history_flash_switch"
 CONF_HOUSE_LEARNING_SWITCH = "house_learning_switch"
+CONF_PT1000_IGNORE_FAULTS_SWITCH = "pt1000_ignore_faults_switch"
 CONF_MODBUS_HUB = "modbus_hub"
 CONF_MAX31865_SENSOR = "max31865_sensor"
 
@@ -146,6 +147,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Required(CONF_DECISION_LOG_FLASH_SWITCH): cv.use_id(switch.Switch),
             cv.Required(CONF_ENERGY_HISTORY_FLASH_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_HOUSE_LEARNING_SWITCH): cv.use_id(switch.Switch),
+            cv.Optional(CONF_PT1000_IGNORE_FAULTS_SWITCH): cv.use_id(switch.Switch),
             cv.Required(CONF_MODBUS_HUB): cv.use_id(openquatt_modbus.OpenQuattModbusClientHub),
             cv.Optional(CONF_MAX31865_SENSOR): cv.use_id(MAX31865Sensor),
         }
@@ -290,6 +292,9 @@ async def to_code(config):
     if house_learning_switch_id := config.get(CONF_HOUSE_LEARNING_SWITCH):
         house_learning_switch = await cg.get_variable(house_learning_switch_id)
         cg.add(var.set_house_learning_switch(house_learning_switch))
+    if pt1000_ignore_faults_switch_id := config.get(CONF_PT1000_IGNORE_FAULTS_SWITCH):
+        pt1000_ignore_faults_switch = await cg.get_variable(pt1000_ignore_faults_switch_id)
+        cg.add(var.set_pt1000_ignore_faults_switch(pt1000_ignore_faults_switch))
     modbus_hub = await cg.get_variable(config[CONF_MODBUS_HUB])
     cg.add(var.set_modbus_hub(modbus_hub))
     if CONF_MAX31865_SENSOR in config:

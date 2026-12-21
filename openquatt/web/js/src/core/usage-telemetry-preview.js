@@ -48,6 +48,7 @@ export const USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS = [
   "decisionLogHistoryEnabled",
   "lifetimeEnergyHistoryEnabled",
   "houseLearningEnabled",
+  "pt1000IgnoreFaults",
 ];
 
 const INVALID_TEXT_VALUES = new Set(["", "unknown", "unavailable", "nan"]);
@@ -242,6 +243,7 @@ export function createUsageTelemetryPreview(values = {}, options = {}) {
     decision_log_flash_enabled: optionalBoolean(values.decisionLogHistoryEnabled),
     energy_history_flash_enabled: optionalBoolean(values.lifetimeEnergyHistoryEnabled),
     house_learning_enabled: optionalBoolean(values.houseLearningEnabled),
+    pt1000_ignore_faults_enabled: optionalBoolean(values.pt1000IgnoreFaults),
     ram_log_history_enabled: true,
   };
 }
