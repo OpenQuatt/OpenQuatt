@@ -2366,6 +2366,51 @@ int main() {
     contract_blobs[0].clear();
     contract_commits = 0;
   }
+  // The planner adds a successor when the user gives an active tariff a future start.
+  {
+    using Carrier = OpenQuattEnergyHistory::ContractCarrier;
+    using Edit = OpenQuattEnergyHistory::ContractEdit;
+    using Use = OpenQuattEnergyHistory::ContractUseChange;
+    constexpr uint32_t boundary = 1794614400U;
+    const auto set_clock = [&](OpenQuattEnergyHistory& history, uint32_t now) {
+      history.wall_override_ms = uint64_t(now) * 1000;
+      history.clock.sample = Clock::Time::from_epoch_local(now);
+      history.set_cost_rates(.25, 1.20, costs::Auxiliary::GAS, costs::FixedElectricityPlan::SINGLE, NAN, 23, 7, false);
+      history.synchronize_contract_clock();
+    };
+    OpenQuattEnergyHistory writer;
+    writer.contract_timezone_ = "UTC";
+    set_clock(writer, boundary - 20);
+    writer.capture(writer.clock.sample.day_of_month, 23, 0);
+    OpenQuattEnergyHistory::ContractRequest command{};
+    command.carrier = Carrier::ELECTRICITY;
+    command.use = Use::NOW;
+    command.row = {boundary - 86400U, 0, 250000};
+    assert(writer.apply_contract_edit_(command) == Edit::SAVED);
+
+    command.revision = 1;
+    command.use = Use::SCHEDULE;
+    command.row = {boundary, 0, 300000};
+    assert(writer.apply_contract_edit_(command) == Edit::SAVED);
+    assert(writer.current_heating_rates().electricity == 250000);
+
+    OpenQuattEnergyHistory restored;
+    restored.contract_timezone_ = "UTC";
+    restored.load_contracts_();
+    const auto& catalog = restored.state.contract_catalog;
+    assert(catalog.revision() == 2 && catalog.records[0].count == 2 && catalog.records[0].entries[1].scheduled());
+    set_clock(restored, boundary - 20);
+    restored.capture(restored.clock.sample.day_of_month, 23, 0);
+    assert(restored.current_heating_rates().electricity == 250000);
+    monotonic_ms += 20000;
+    restored.wall_override_ms = uint64_t(boundary) * 1000;
+    restored.clock.sample = Clock::Time::from_epoch_local(boundary);
+    restored.capture(restored.clock.sample.day_of_month, 0, 0);
+    assert(restored.current_heating_rates().electricity == 300000);
+    assert(catalog.use[0].since == boundary && catalog.records[0].entries[0].ends_at == boundary);
+    contract_blobs[0].clear();
+    contract_commits = 0;
+  }
   // A first stored plan takes over once due, without assigning its price to earlier use.
   {
     using Carrier = OpenQuattEnergyHistory::ContractCarrier;

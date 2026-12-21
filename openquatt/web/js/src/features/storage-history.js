@@ -1,4 +1,3 @@
-import { refreshUnpricedHistory } from "./unpriced-history.js";
 import { invalidateTariffCosts, refreshTariffCosts } from "../core/tariff-corrections.js";
 import { collectTariffBackup, parseTariffBackup, restoreTariffBackup, updateTariffWorkspace } from "../core/tariff-contracts.js";
 import { validHourCosts } from "../core/energy-history-domain.js";
@@ -118,7 +117,7 @@ import { formatNumber, t } from "../i18n/index.js";
     };
   }
 
-  async function fetchHistoryResource(path, format = "text") {
+  export async function fetchHistoryResource(path, format = "text") {
     const response = await fetch(`${getBasePath()}${path}`, { cache: "no-store" });
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
@@ -2525,9 +2524,6 @@ import { formatNumber, t } from "../i18n/index.js";
         void refreshTariffCosts(raw, {
           render,
           refresh: () => { void refreshEnergyHistoryData({ force: true }).then(() => render()); },
-        }).then(() => {
-          if (state.appView === "results" && raw === state.energyHistoryRaw)
-            return refreshUnpricedHistory(raw, fetchHistoryResource, render);
         });
       }
       return changed;

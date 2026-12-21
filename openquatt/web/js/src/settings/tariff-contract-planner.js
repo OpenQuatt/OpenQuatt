@@ -227,14 +227,13 @@ function canUse(draft, plan) {
 
 function canFollow(draft, plan) {
   const start = typedContractDate(draft.start);
-  return start > plan.today && !draft.current && !draft.pastStart;
+  return start > plan.today && !draft.pastStart && (!draft.current || draft.active);
 }
 
 function canStop(draft, plan) {
   if (!draft.active) return false;
   const from = typedContractDate(draft.start), through = typedContractDate(draft.through);
-  return from && (!draft.through?.trim() || through >= from) &&
-    (from > plan.today || (through && through < plan.today));
+  return from && from <= plan.today && through >= from && through < plan.today;
 }
 
 const removable = draft => draft.index >= 0;
@@ -256,7 +255,7 @@ function actions(draft, plan, busy) {
   const cancel = button("discard-tariff-contract", t("common.cancel"), busy);
   if (canStop(draft, plan)) return cancel + button("stop-tariff-contract", t("contractPlan.stop"), busy, true);
   if (canFollow(draft, plan))
-    return cancel + button("save-tariff-contract", t("contractPlan.scheduleNext"), busy, true);
+    return cancel + button("save-tariff-contract", t("common.save"), busy, true);
   const offer = canUse(draft, plan);
   if (offer || (!draft.pastStart && includesToday(draft, plan)) || draft.active)
     return cancel + button("use-tariff-contract", t("common.save"), busy || !offer, true);
@@ -280,7 +279,17 @@ function periodHints(draft, plan) {
     if (next && (!draft.through || (next.scheduled && through >= next.start))) messages.push(t("contractPlan.bound", { carrier: name(carrier), date: dateLabel(dayBefore(next.start)) }));
     return messages;
   });
-  if (canFollow(draft, plan)) hints.push(t("contractPlan.scheduledNote", { date: dateLabel(from) }));
+  if (canFollow(draft, plan)) {
+    hints.push(t("contractPlan.scheduledNote", { date: dateLabel(from) }));
+    if (draft.active) {
+      const rows = plan.timelines[draft.carrier];
+      const next = rows.find(row => row.start > plan.today && row.start < from);
+      const end = contractThrough(rows[draft.index], next || { start: from });
+      hints.push(t(end === dayBefore(from) ? "contractPlan.keepUntilSwitch" : "contractPlan.activeUntil",
+        { date: dateLabel(end) }));
+    }
+    return hints.map(message => `<p>${escapeHtml(message)}</p>`).join("");
+  }
   if (draft.pastStart) hints.push(t("contractPlan.pastNote"));
   else if (canStop(draft, plan)) hints.push(t("contractPlan.stopNote"));
   else if (draft.active && !canUse(draft, plan)) hints.push(t("contractPlan.keepCurrent"));
@@ -369,6 +378,9 @@ async function save(current, { activate = false, stopUse = false, remove = false
   const { plan, draft } = current;
   if (!draft || !plan.today || current.reloadRequired || remove !== !!draft.cancel || (remove && !removable(draft))) return;
   const follow = !remove && canFollow(draft, plan);
+  // Schedule a successor in the same commit, using the existing firmware route.
+  // Removing the original row would stop the live rate before the switch.
+  const retainActive = draft.active && follow;
   if (remove) stopUse = !!draft.active;
   const start = typedContractDate(draft.start), through = typedContractDate(draft.through);
   if (draft.gap && (activate || stopUse || remove || follow || draft.carrier !== draft.gap.carrier ||
@@ -381,7 +393,7 @@ async function save(current, { activate = false, stopUse = false, remove = false
   const shouldUse = !remove && !stopUse && !draft.gap && !draft.pastStart &&
     includesToday(draft, plan);
   if ((stopUse && !remove && !canStop(draft, plan)) || ((activate || shouldUse) && !canUse(draft, plan)) ||
-      (draft.active && !activate && !stopUse)) {
+      (draft.active && !activate && !stopUse && !follow)) {
     current.message = "keepCurrent";
     renderAndFocus("notice");
     return;
@@ -390,7 +402,7 @@ async function save(current, { activate = false, stopUse = false, remove = false
   current.conflict = null;
   for (const carrier of targets) {
     if (remove) break;
-    const existing = plan.timelines[carrier].filter((_, i) => i !== draft.index);
+    const existing = plan.timelines[carrier].filter((_, i) => retainActive || i !== draft.index);
     const rate = readRate(draft, carrier);
     const badDates = !start || (draft.through?.trim() && through < start);
     if (badDates || !rate || (rate.off_start !== undefined && rate.off_start === rate.off_end)) {
@@ -414,7 +426,7 @@ async function save(current, { activate = false, stopUse = false, remove = false
   render();
   const result = await saveContractChange({ ...plan, carrier: draft.carrier },
     changes[draft.carrier === "gas" ? "gas" : "electricity"], {
-      gasRow: changes.gas, originalStart: plan.timelines[draft.carrier]?.[draft.index]?.start,
+      gasRow: changes.gas, originalStart: retainActive ? 0 : plan.timelines[draft.carrier]?.[draft.index]?.start,
       use: stopUse ? "stop" : activate ? "now" : follow ? "schedule" : "",
     });
   const next = result.plan;

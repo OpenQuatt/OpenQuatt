@@ -48,14 +48,14 @@ Kies bovenaan **Resultaten → Energiehistorie** tussen **kWh** en **€**. De k
 
 ### Een tarief toepassen op eerder verbruik
 
-Open **Verbruik → Resultaten**. Onder de grafiek staat **Verbruik zonder prijs** als er afgesloten dagen zijn waarvoor je kosten kunt aanvullen. De lijst kijkt naar de hele historie, ook als je in de grafiek maar één dag bekijkt. Per periode zie je hoeveel kWh of m³ nog geen prijs heeft.
+Open **Instellingen → Tarieven en kosten → Ontbrekende prijzen en correcties**. Bij **Verbruik zonder prijs** zie je alle afgesloten meetdagen waarvoor je kosten kunt aanvullen. Per periode staat hoeveel kWh of m³ nog geen prijs heeft.
 
 - Bij een bestaand tarief kies je **Bekijk aanvulling** voor een vast tarief, **Bekijk opties** voor normaal/dal of **Tarief zelf invoeren** bij ontbrekende dynamische prijzen.
 - Kies anders **Tarief toevoegen**. De datums en de energiedrager zijn al ingevuld. Met **Opslaan en verder** bewaar je alleen het tarief. Je bevestigt de aanvulling apart.
 
 Dagen met nulverbruik mogen binnen een periode vallen. Een ontbrekende meetdag, een jaarwisseling of een tariefwissel begint een nieuwe periode. Dagen met onvoldoende betrouwbare gegevens over het verbruik kun je hier niet aanvullen.
 
-Wil je eerder geboekte kosten aanpassen? Kies **Historische kosten beheren** of bewerk de afgesloten periode bij **Instellingen → Tarieven en kosten** om de gevolgen te bekijken. Selecteer maximaal 366 afgesloten dagen tot en met gisteren.
+Wil je eerder geboekte kosten aanpassen? Bewerk de afgesloten periode bij **Instellingen → Tarieven en kosten** om de gevolgen te bekijken. Selecteer maximaal 366 afgesloten dagen tot en met gisteren.
 
 Stel dat je 10 kWh hebt verbruikt. Voor 6 kWh is al € 1,44 geboekt. Je kiest een vast tarief van € 0,30 per kWh.
 
@@ -66,7 +66,7 @@ Kies **Berekening bekijken**. Controleer het verbruik met en zonder prijs, het t
 
 Bij **Normaal/dal** kun je hele dagen zonder prijs aanvullen. OpenQuatt gebruikt gemeten uurverbruik als de uurmetingen volledig zijn en aansluiten op het dagverbruik. Voor andere dagen kun je een schatting kiezen op basis van gelijkmatig verbruik over de normaal- en daluren. Een opgeslagen uurberekening blijft gekoppeld aan de uurgegevens. Als die uit het archief verdwijnen, controleer je de periode opnieuw. Bij **Dynamisch** kun je voor een schatting zelf een gemiddelde prijs invullen, inclusief btw, belastingen en inkoopvergoeding. Ken je dat gemiddelde niet, ga dan terug. Bij ontbrekende meetgegevens zie je alleen de beschikbare deelbedragen.
 
-Via **Historische kosten beheren → Kostenaanpassingen → Bekijk berekening → Toepassing terugdraaien** herstel je de oorspronkelijke bedragen in Verbruik. Je opgeslagen tarieven blijven staan.
+Via **Ontbrekende prijzen en correcties → Bewaarde kostenaanpassingen → Bekijk berekening → Toepassing terugdraaien** herstel je de oorspronkelijke bedragen in Verbruik. Je opgeslagen tarieven blijven staan.
 
 ## Energie
 

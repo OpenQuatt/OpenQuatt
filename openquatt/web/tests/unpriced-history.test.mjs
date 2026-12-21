@@ -5,7 +5,7 @@ globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
 const { unpricedPeriods } = await import("../js/src/views/energy-costs.js");
 const { refreshUnpricedHistory, getUnpricedHistory } = await import("../js/src/features/unpriced-history.js");
-const { renderUnpricedHistory, handleTariffCorrectionAction, renderTariffCorrections } = await import("../js/src/features/tariff-corrections.js");
+const { renderTariffHistory, renderUnpricedHistory, handleTariffCorrectionAction, renderTariffCorrections } = await import("../js/src/features/tariff-corrections.js");
 const { handleContractPlannerAction, renderContractPlanner, updateContractDraft } = await import("../js/src/settings/tariff-contract-planner.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 setLocale("nl", { persist: false, notify: false });
@@ -210,4 +210,19 @@ test("dynamisch zonder prijs aanvaardt een eigen tarief uitsluitend voor de open
   assert.equal(posts[0].rule, "20261212,20261213,300000");
   click("back");
   assert.match(renderTariffCorrections(), /value="0,30"/);
+});
+
+test("tariefbeheer toont alle open periodes en bewaarde correcties op dezelfde pagina", () => {
+  setLocale("nl");
+  const index = { revision: 5, periods: [10, 11, 12, 13].map(day => ({
+    carrier: "electricity", start: 20261200 + day, through: 20261200 + day, units: 4_000_000, count: 1,
+  })) };
+  const plan = { rules: [{ carrier: "gas", start: 20261101, until: 20261102, method: 2, price_micros: 1_240_000 }] };
+  const markup = renderTariffHistory({ index, plan });
+  assert.match(markup, /Ontbrekende prijzen en correcties/);
+  assert.match(markup, /Alle afgesloten meetdagen/);
+  assert.match(markup, /Bewaarde kostenaanpassingen/);
+  assert.match(markup, /data-oq-action="open-saved-tariff-corrections"/);
+  assert.equal(markup.match(/data-oq-action="link-tariff-corrections"/g).length, 4);
+  assert.match(renderTariffHistory({ index: { periods: [] }, plan: { rules: [] } }), /Geen gemeten verbruik zonder prijs/);
 });

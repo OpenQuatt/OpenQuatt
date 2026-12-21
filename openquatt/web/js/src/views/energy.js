@@ -6,8 +6,6 @@ export * from "../core/energy-history-domain.js";
 import { getRenderSignature } from "../core/render-signatures.js";
 import { state } from "../core/state.js";
 import { setViewPatchControls } from "../core/view-patch-controls.js";
-import { getUnpricedHistory } from "../features/unpriced-history.js";
-import { renderCorrectionLauncher, renderUnpricedHistory } from "../features/tariff-corrections.js";
 import { refreshEnergyHistoryData } from "../features/storage-history.js";
 import { updateEnergyHistoryState } from "../core/feature-state.js";
 import { escapeHtml } from "../core/html.js";
@@ -1291,7 +1289,6 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
     }));
     const costAvailable = Boolean(costSummary);
     return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView, costSummary, costBuckets,
-      unpriced: state.energyHistoryError || pending || unavailable ? null : getUnpricedHistory(),
       tariffState: { revision, pending, unavailable, needsReview }, costAvailable, costMode: costAvailable && state.energyHistoryCostMode };
   }
 
@@ -1309,7 +1306,6 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
       latestDate: model.records[model.records.length - 1]?.dateKey || 0,
       summary: model.summary,
       showBoiler: model.showBoiler,
-      gapRevision: model.unpriced?.revision,
       tariffState: model.tariffState,
       costMode: model.costMode,
       costAvailable: model.costAvailable,
@@ -1375,7 +1371,6 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
           <div class="oq-energy-history-tooltip" aria-hidden="true"></div>
         </div>
         ${model.costMode ? "" : renderEnergyHistoryLegend(summary, model.showBoiler)}
-        ${renderUnpricedHistory(model.unpriced)}<div class="oq-history-corrections">${renderCorrectionLauncher()}</div>
       </section>
     `;
   }
@@ -1488,16 +1483,11 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
     const periodControlFocused = isEnergyHistoryPeriodControlFocused();
     const costBarFocused = document.activeElement?.closest?.("[data-oq-energy-history-cost]");
     if (!periodControlFocused && !costBarFocused) {
-      const showGaps = Boolean(board.querySelector("details.oq-unpriced[open]"));
       replaceOuterHtmlIfSignatureChanged(
         history,
         getEnergyHistoryRenderSignature(historyModel),
         () => renderEnergyHistoryPanel(historyModel),
       );
-      if (showGaps) {
-        const gaps = board.querySelector("details.oq-unpriced");
-        if (gaps) gaps.open = true;
-      }
     }
     return true;
   }

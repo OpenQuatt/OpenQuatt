@@ -252,7 +252,7 @@ async function applyRate(t, row, preview, { rules = [], afterEdit = false } = {}
   globalThis.__OQ_PREVIEW__ = false;
   globalThis.window = Object.create(globalThis);
   globalThis.window.location = { pathname: "/openquatt.html" };
-  const { handleTariffCorrectionAction: act, renderTariffCorrections: html, renderCorrectionLauncher,
+  const { handleTariffCorrectionAction: act, renderTariffCorrections: html,
     openHistoricalReview, updateCorrectionDraft } =
     await import("../js/src/features/tariff-corrections.js");
   const { setLocale } = await import("../js/src/i18n/index.js");
@@ -289,11 +289,7 @@ async function applyRate(t, row, preview, { rules = [], afterEdit = false } = {}
     Object.assign(globalThis, prior);
   });
   if (afterEdit) openHistoricalReview("electricity", 20261214, 3);
-  else {
-    const launcher = renderCorrectionLauncher().match(/data-oq-action="([^"]+)"/);
-    assert.ok(launcher);
-    act(launcher[1]);
-  }
+  else act("open-tariff-corrections");
   await new Promise(resolve => setImmediate(resolve));
   if (!afterEdit) {
     assert.match(html(), /data-oq-action="choose-tariff-corrections"/);

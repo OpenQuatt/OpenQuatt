@@ -228,19 +228,34 @@ test("only the chosen period is deleted and stopping needs an explicit confirmat
     original_start: "20261201", use: "stop", remove: "1" }]);
 });
 
-test("an active period moved to tomorrow stops without rescheduling", async t => {
+test("moving an active tariff to tomorrow schedules a successor and keeps today's rate", async t => {
   const active = { ...before, scheduled: true };
-  const moved = { ...before, start: 20261215 };
+  const moved = { ...before, start: 20261215, price_micros: 195000, scheduled: true };
   const writes = plannerFixture(t, payload(3, [active, scheduled], { using: active.start }),
-    () => payload(4, [moved, scheduled]));
+    () => payload(4, [active, moved, scheduled], { using: active.start }));
   edit("electricity", 0, active);
   field("start", "15-12-2026");
-  assert.match(renderContractPlanner(), /Opslaan en stoppen/);
-  act("stop-tariff-contract");
+  field("electricity", "0,195");
+  assert.match(renderContractPlanner(), /blijft in gebruik tot de wissel/);
+  assert.doesNotMatch(renderContractPlanner(), /Opslaan en stoppen/);
+  act("save-tariff-contract");
   await flush();
   assert.equal(renderContractPlanner(), "");
   assert.deepEqual(writes, [{ csrf_token: "test", carrier: "electricity", revision: "3",
-    original_start: "20261201", use: "stop", row: "20261215,0,300000" }]);
+    use: "schedule", row: "20261215,0,195000" }]);
+});
+
+test("resaving an existing unscheduled future rate explicitly schedules that same row", async t => {
+  const writes = plannerFixture(t, payload(3, [before, after], { using: before.start }),
+    () => payload(4, [before, scheduled], { using: before.start }));
+  assert.match(html(payload(3, [before, after], { using: before.start })), /Start niet automatisch/);
+  edit("electricity", 1, after);
+  assert.match(renderContractPlanner(), /00\.00 uur in/);
+  act("save-tariff-contract");
+  await flush();
+  assert.equal(renderContractPlanner(), "");
+  assert.deepEqual(writes, [{ csrf_token: "test", carrier: "electricity", revision: "3",
+    original_start: "20270101", use: "schedule", row: "20270101,0,180000" }]);
 });
 
 test("a rate including today uses one save action and validates the inclusive end", async t => {

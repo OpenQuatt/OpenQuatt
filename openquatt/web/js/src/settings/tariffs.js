@@ -1,3 +1,5 @@
+import { getTariffHistoryHref, isTariffHistoryOpen } from "../core/navigation.js";
+import { patchTariffHistory } from "../features/tariff-corrections.js";
 import { renderTariffChartContainer, renderTariffPrices } from "./electricity-tariff-chart.js";
 import { loadContractPlan, tariffWorkspace, updateTariffWorkspace } from "../core/tariff-contracts.js";
 import { patchSettingsDom } from "../core/settings-render-controls.js";
@@ -105,7 +107,8 @@ function fixedSummary(carrier) {
 export function renderSettingsTariffsSection() {
   if (!hasEntity("electricityFixedTariff")) return "";
   if (state.appView === "settings" && state.settingsGroup === "tariffs")
-    return `<div data-oq-workspace>${escapeHtml(t("common.loading"))}</div>`;
+    return isTariffHistoryOpen() ? `<section class="oq-tariff-history" data-oq-tariff-history></section>`
+      : `<div data-oq-workspace>${escapeHtml(t("common.loading"))}</div>`;
   return regularTariffs();
 }
 
@@ -125,12 +128,16 @@ function regularTariffs() {
 }
 
 function controllerTariffs(plan) {
+  const history = `<a class="oq-tariff-history-link" href="${escapeHtml(getTariffHistoryHref(true))}"><span>
+    <strong>${escapeHtml(t("tariffCorrection.historyTitle"))}</strong>
+    <small>${escapeHtml(t("tariffCorrection.historyLinkCopy"))}</small>
+    </span><span aria-hidden="true">›</span></a>`;
   const message = !plan?.available ? "contractPlan.storage_unavailable"
     : !plan.today ? "contractPlan.clock_unavailable" : "";
   if (!plan?.available)
     return `<p role="status">${escapeHtml(t(message))}</p>${plan?.resetCatalog
       ? `<button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-action="rebuild-tariff-catalog"${plan.today ? "" : " disabled"}>${escapeHtml(t("contractPlan.rebuild"))}</button>`
-      : ""}`;
+      : ""}${history}`;
   const prices = renderTariffPrices();
   const source = carrier => {
     const { managed, rate } = plan.live[carrier];
@@ -146,8 +153,8 @@ function controllerTariffs(plan) {
   };
   return `<section class="oq-settings-section">${message ? `<p role="status">${escapeHtml(t(message))}</p>` : ""}${renderTariffWorkspace(plan,
     { electricity: source("electricity"), gas: source("gas") },
-    plan.live.electricity.managed && tariffSource("electricity") !== "Dynamic" ? "" :
-      `<div data-oq-tariff-carrier="electricity" data-oq-tariff-mode="Dynamic"${tariffSource("electricity") === "Dynamic" ? "" : " hidden"}>${renderTariffChartContainer()}</div>`)}</section>`;
+    history + (plan.live.electricity.managed && tariffSource("electricity") !== "Dynamic" ? "" :
+      `<div data-oq-tariff-carrier="electricity" data-oq-tariff-mode="Dynamic"${tariffSource("electricity") === "Dynamic" ? "" : " hidden"}>${renderTariffChartContainer()}</div>`))}</section>`;
 }
 
 const renderedPlans = new WeakMap();
@@ -173,6 +180,11 @@ function patchWorkspace(node) {
 }
 
 export function patchTariffSourceFields(root) {
+  const history = root?.querySelector?.("[data-oq-tariff-history]");
+  if (history) {
+    patchTariffHistory(history);
+    return;
+  }
   const node = root?.querySelector?.("[data-oq-workspace]");
   if (node) {
     patchWorkspace(node);

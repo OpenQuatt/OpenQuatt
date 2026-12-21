@@ -194,6 +194,22 @@ export function getUrlSettingsGroup() {
   }
 }
 
+const tariffHistoryParam = "tariffHistory";
+
+export function isTariffHistoryOpen() {
+  return new URLSearchParams(globalThis.window?.location?.search).get(tariffHistoryParam) === "1";
+}
+
+export function getTariffHistoryHref(open) {
+  const params = new URLSearchParams(globalThis.window?.location?.search);
+  params.set("view", "settings");
+  params.set("section", "tariffs");
+  params.delete("group");
+  if (open) params.set(tariffHistoryParam, "1");
+  else params.delete(tariffHistoryParam);
+  return "?" + params.toString();
+}
+
 export const FLOW_CALIBRATION_MODAL_ID = "service-task-flow-calibration";
 
 export function getFlowCalibrationHref() {
@@ -278,6 +294,7 @@ export function syncUrlAppView(mode = "replace") {
       url.searchParams.delete("section");
       url.searchParams.delete("group");
     }
+    if (normalized !== "settings" || state.settingsGroup !== "tariffs") url.searchParams.delete(tariffHistoryParam);
     if (normalized === "control") {
       url.searchParams.set("controlTab", getControlReplayTabUrlToken());
       url.searchParams.set("controlPeriod", getControlReplayWindowUrlToken());
