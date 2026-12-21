@@ -4,6 +4,7 @@ import { getEntityValue } from "../core/entity-store.js";
 import { formatFailures } from "../core/failure-format.js";
 import { state } from "../core/state.js";
 import { formatSettingsNumberValue, getCommissioningStatusValue, getSettingsStatValue, getSettingsTemperatureValue, getSettingsTextStatValue, getStatusTextValue, renderNamedActionButton, renderNamedToggleActionButton, renderSettingsCheckboxSwitchField, renderSettingsSection, renderSettingsSelectField, renderSettingsSliderField, renderSettingsStaticField, renderSettingsSystemRow } from "./controls.js";
+import { getFlowCalibrationStep, renderFlowCalibration } from "./flow-calibration.js";
 import { getHpWaterRawValue } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
@@ -250,6 +251,32 @@ import { formatNumber, t } from "../i18n/index.js";
     return { phase: statusText, percent: 0 };
   }
 
+  function getFlowCalibrationDisplay(status) {
+    const step = getFlowCalibrationStep(status);
+    if (step) return t("settingsService.flowCalibrationStep", step);
+    switch (status) {
+      case "IDLE": return t("settingsService.phaseWaiting");
+      case "DONE": return t("settingsService.flowCalibrationSaved");
+      case "ABORTED": return t("settingsService.phaseAborted");
+      case "REFUSED: BUSY": return t("settingsService.flowCalibrationServiceBusy");
+      case "REFUSED: not CM100": return t("settingsService.autotuneStartFirst");
+      case "REFUSED: heat sources must be idle and outside units online":
+        return t("settingsService.flowCalibrationRefusedHeat");
+      case "FAILED: unsafe circulation conditions or outside unit unavailable":
+        return t("settingsService.flowCalibrationUnsafe");
+      case "FAILED: flow settings changed":
+      case "FAILED: flow source changed":
+        return t("settingsService.flowCalibrationSourceChanged");
+      case "FAILED: could not save curve":
+        return t("settingsService.flowCalibrationSaveFailed");
+      case "FAILED: no stable flow or unconfirmed pump command":
+        return t("settingsService.flowCalibrationNoStableFlow");
+      case "FAILED: flow response does not follow pump steps":
+        return t("settingsService.flowCalibrationImplausible");
+      default: return status;
+    }
+  }
+
   export function renderCommissioningTaskCard({
     taskKey,
     title,
@@ -279,7 +306,7 @@ import { formatNumber, t } from "../i18n/index.js";
             <div>
               <p class="oq-settings-quickstart-status-label">${escapeHtml(t("settingsService.currentStatus"))}</p>
               <strong class="oq-settings-quickstart-status-value">${escapeHtml(status)}</strong>
-              <p class="oq-settings-quickstart-status-copy">${escapeHtml(statusCopy)}</p>
+              ${statusCopy ? `<p class="oq-settings-quickstart-status-copy">${escapeHtml(statusCopy)}</p>` : ""}
             </div>
           </div>
         </div>
@@ -590,6 +617,11 @@ import { formatNumber, t } from "../i18n/index.js";
     if (boilerHeatPowerNumeric > 0) {
       state.commissioningBoilerHeatPowerDisplay = boilerHeatPowerRaw;
     }
+    const flowCalibrationStatus = getStatusTextValue("flowCalibrationStatus", "IDLE");
+    const flowCalibrationDisplay = getFlowCalibrationDisplay(flowCalibrationStatus);
+    const flowCalibrationRunning = flowCalibrationStatus.startsWith("RUNNING");
+    const flowCalibrationAvailable = Boolean(state.entities.flowCalibrationStart);
+    const flowCalibrationBusy = state.loadingEntities || ["flowCalibrationStart", "flowCalibrationAbort"].includes(state.busyAction);
     const autotuneStatus = getStatusTextValue("flowAutotuneStatus", "IDLE");
     const autotuneProgress = getCommissioningProgressModel(autotuneStatus, "autotune");
     const autotuneBusy = state.loadingEntities || state.busyAction === "flowAutotuneStart" || state.busyAction === "flowAutotuneAbort" || state.busyAction === "flowAutotuneApply";
@@ -716,6 +748,7 @@ import { formatNumber, t } from "../i18n/index.js";
     const serviceTaskStates = [
       ["boiler", boilerTaskRunning, boilerTaskLocked],
       ["autotune", autotuneTaskRunning, autotuneTaskLocked],
+      ["flow-calibration", flowCalibrationRunning, flowCalibrationBusy && flowCalibrationAvailable],
       ["purge", airPurgeTaskRunning, airPurgeTaskLocked],
       ["manual-flow", manualFlowTaskRunning, manualFlowTaskLocked],
       ["manual-hp", manualHpTaskRunning, manualHpTaskLocked],
@@ -923,6 +956,36 @@ import { formatNumber, t } from "../i18n/index.js";
               ${hasHp2 && hasEntity("hp2Failures") ? renderSettingsStaticField("hp2Failures", t("settingsService.hp2Failure"), t("settingsService.hpFailureCopy"), formatFailures(getEntityStateText("hp2Failures", "None")), "oq-settings-field--compact") : ""}
             </div>
           `,
+        }),
+      },
+      {
+        key: "flow-calibration",
+        title: t("settingsService.flowCalibrationTitle"),
+        label: t("settingsService.flowCalibrationTitle"),
+        summary: t("settingsService.flowCalibrationCopy"),
+        modalCopy: t("settingsService.flowCalibrationModalCopy"),
+        status: flowCalibrationDisplay,
+        available: flowCalibrationAvailable,
+        renderCard: () => renderFlowCalibration({
+          status: flowCalibrationStatus,
+          label: flowCalibrationDisplay,
+          step: getFlowCalibrationStep(flowCalibrationStatus),
+          running: flowCalibrationRunning,
+          cm100Ready,
+          pointsText: getStatusTextValue("flowCalibrationPoints", "—"),
+          detailsOpen: state.flowCalibrationPointsOpen,
+          measured: getSettingsStatValue("flowSelected", { decimals: 0 }),
+          remainingSeconds: getEntityNumericValue("flowCalibrationRemaining"),
+          estimate: getEntityValue("flowCalibrationEstimate"),
+        }),
+        renderModalActions: () => renderNamedToggleActionButton({
+          active: flowCalibrationRunning,
+          startKey: "flowCalibrationStart",
+          stopKey: "flowCalibrationAbort",
+          startLabel: t("settingsService.flowCalibrationStart"),
+          stopLabel: t("settingsService.flowCalibrationStop"),
+          startDisabled: startDisabled("flow-calibration", flowCalibrationBusy, flowCalibrationAvailable, false),
+          stopDisabled: flowCalibrationBusy || !state.entities.flowCalibrationAbort,
         }),
       },
       {
@@ -1263,17 +1326,21 @@ import { formatNumber, t } from "../i18n/index.js";
       return "";
     }
 
+    const isFlowCalibration = taskKey === "flow-calibration";
+    const closeButton = `<button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal">${escapeHtml(t("common.close"))}</button>`;
+    const taskActions = task.renderModalActions?.() || "";
     return renderModalShell({
       id: "system",
       titleId: "oq-service-task-modal-title",
       kicker: t("settingsService.taskModalKicker"),
       title: task.title,
-      copy: task.summary,
-      className: "oq-helper-modal--wide oq-helper-modal--scrollable oq-helper-modal--service-task",
+      copy: task.modalCopy ?? task.summary,
+      copyInHeader: isFlowCalibration,
+      className: `oq-helper-modal--wide oq-helper-modal--scrollable oq-helper-modal--service-task${isFlowCalibration ? " oq-flow-calibration-modal" : ""}`,
       sectionAttributes: "data-oq-service-task-scroller",
       closeAction: "close-system-modal",
       closeLabel: t("settingsService.taskModalClose", { title: task.title }),
       body: `<div class="oq-settings-service-task-modal-body">${task.renderCard()}</div>`,
-      actions: `${task.renderModalActions?.() || ""}<button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="close-system-modal">${escapeHtml(t("common.close"))}</button>`,
+      actions: isFlowCalibration ? closeButton + taskActions : taskActions + closeButton,
     });
   }

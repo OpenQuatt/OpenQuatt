@@ -471,7 +471,7 @@ class Runtime {
     // -------------------------------------------------
     const auto safety = oq_supervisory_safety_runtime::runtime().tick(
         {now_ms, flow_guard_required, min_flow_lph, tick.cm_flow_fault_s, tick.cm_flow_recover_s, tick.cm_frost_on_c,
-         tick.cm_frost_off_c, tick.cm_frost_nan_grace_s});
+         tick.cm_frost_off_c, tick.cm_frost_nan_grace_s, tick.otb_field_timeout_s, this->compressor_postflow_active_});
     const bool flow_valid = safety.flow_valid;
     const bool flow_low = safety.flow_low;
     const bool flow_ok = safety.flow_ok;
@@ -744,6 +744,12 @@ class Runtime {
       fallback_inputs.cold_start_blocked = cold_start_below_minimum;
       fallback_inputs.flow_valid = flow_valid;
       fallback_inputs.flow_sufficient = flow_ok && !id(oq_lowflow_fault_active);
+      if (oq_flow_calibration::runtime().uses_emergency_minimum_flow()) {
+        const float measured = id(flow_rate_selected).state;
+        fallback_inputs.flow_valid = id(flow_rate_selected).has_state() && std::isfinite(measured);
+        fallback_inputs.flow_sufficient =
+            fallback_inputs.flow_valid && measured >= min_flow_lph && !id(oq_lowflow_fault_active);
+      }
       fallback_inputs.supply_temperature_valid = !isnan(id(water_supply_temp_selected).state);
       fallback_inputs.boiler_guards_clear = !id(oq_water_temp_boiler_inhibit_active) &&
                                             !id(oq_system_water_temp_hard_trip_active) &&

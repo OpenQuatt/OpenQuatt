@@ -66,6 +66,9 @@ class OpenQuattChillLink : public Component {
   // Optional: purge request (options "uit", "klep dicht", "klep open") while OpenQuatt's own
   // pump circulates; falls back to "uit" after a while or when the unit has to run.
   void set_slot_purge(uint8_t slot, select::Select* purge);
+  // Optional: startup sound (an oq_chill_link::kStartupSounds key), sent only to a controller
+  // that reports kFeatureStartupSound; it keeps the sound for when the unit gets power.
+  void set_slot_startup_sound(uint8_t slot, select::Select* startup_sound);
   // Called by ChillPairingCodeText: an empty code forgets the key, an invalid one is ignored.
   void set_pairing_code(uint8_t slot, const std::string& code);
   // Why the controller in a slot holds its unit off or the unit waits, with the minutes it has
@@ -109,6 +112,7 @@ class OpenQuattChillLink : public Component {
     uint32_t flow_test_since_ms = 0;
     oq_chill_link::FlowTestGate flow_test_gate;
     select::Select* purge = nullptr;
+    select::Select* startup_sound = nullptr;
     bool purge_active = false;
     uint32_t purge_since_ms = 0;
     bool telemetry_published = false;
@@ -139,12 +143,14 @@ class OpenQuattChillLink : public Component {
   void send_commands_(bool force_off);
   bool send_slot_command_(uint8_t slot, oq_chill_link::Mode mode, float setpoint,
                           oq_chill_link::FanMode fan = oq_chill_link::FanMode::DEFAULT, bool flow_test = false,
-                          oq_chill_link::Purge purge = oq_chill_link::Purge::NONE);
+                          oq_chill_link::Purge purge = oq_chill_link::Purge::NONE,
+                          uint8_t startup_sound = oq_chill_link::kStartupSoundKeep);
   bool slot_commands_off_(uint8_t slot) const;
   void update_flow_test_(uint8_t slot, uint32_t now);
   oq_chill_link::Purge slot_purge_(uint8_t slot) const;
   void update_purge_(uint8_t slot, uint32_t now);
   oq_chill_link::FanMode slot_fan_mode_(uint8_t slot) const;
+  uint8_t slot_startup_sound_(uint8_t slot, uint32_t now);
   void publish_telemetry_(uint8_t slot, uint32_t now);
   void apply_pairing_(uint8_t slot);
   void publish_slot_(uint8_t slot, uint32_t now);

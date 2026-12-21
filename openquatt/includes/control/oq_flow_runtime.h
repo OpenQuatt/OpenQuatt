@@ -10,6 +10,7 @@
 #include "oq_flow_delta_t_runtime.h"
 #include "oq_sensor_source_runtime.h"
 #include "../service/oq_service_logic.h"
+#include "../service/tasks/oq_flow_calibration_runtime.h"
 #include "../service/tasks/oq_manual_hp_logic.h"
 
 namespace oq_flow_runtime {
@@ -118,6 +119,15 @@ class Runtime {
     const int task_code = id(oq_commissioning_task_code);
     const bool air_purge = id(oq_air_purge_active) && task_code == oq_commissioning::TASK_AIR_PURGE;
     const bool quick_flow_test = id(oq_quick_flow_test_active) && task_code == oq_commissioning::TASK_MANUAL_FLOW;
+    if (task_code == oq_commissioning::TASK_FLOW_CALIBRATION) {
+      if (!id(oq_commissioning_abort_requested) && !id(oq_water_temp_hard_trip_active) &&
+          !id(oq_system_water_temp_hard_trip_active) && !id(oq_runtime_polling_paused).state &&
+          id(oq_flow_calibration_ipwm) != 1000) {
+        set_output_pwm_(id(oq_flow_calibration_ipwm));
+        write_pumps_(id(oq_flow_calibration_ipwm));
+      }
+      return;
+    }
     if (!air_purge && !quick_flow_test) return;
 
     const int pwm = oq_flow_control::clamp_ipwm(air_purge ? (int)id(oq_air_purge_target_ipwm)
@@ -137,6 +147,24 @@ class Runtime {
     const bool cm100_idle = cm_code == 100 && task_code == oq_commissioning::TASK_NONE;
     const bool flow_idle = cm_code == 0 || cm100_idle;
     const int active_task = cm_code == 100 ? task_code : oq_commissioning::TASK_NONE;
+    auto& flow_calibration = oq_flow_calibration::runtime();
+    const bool curve_circulation = cm_code != 0 && flow_calibration.uses_emergency_minimum_flow() && !postflow &&
+                                   !id(oq_water_temp_hard_trip_active) && !id(oq_system_water_temp_hard_trip_active) &&
+                                   !id(oq_runtime_polling_paused).state && !oq_boot_resume_runtime::hold_pump();
+    const float curve_setpoint =
+        oq_flow_control::select_flow_setpoint(false, NAN, flow_calibration.cooling_target(),
+                                              id(oq_cooling_flow_setpoint_lph).state, id(oq_flow_setpoint_lph).state);
+    const int curve_pwm = flow_calibration.emergency_pwm(curve_circulation, curve_setpoint);
+    if (curve_pwm) {
+      // Restart the normal controller cleanly when it takes over again.
+      was_flow_idle_ = true;
+      last_task_code_ = active_task;
+      reset_pi_();
+      set_output_pwm_(curve_pwm);
+      write_pumps_(curve_pwm, true);
+      publish_mode_(oq_flow_control::ExecutionMode::FLOW_EMERGENCY);
+      return;
+    }
     const bool cm100_task_started = active_task != oq_commissioning::TASK_NONE && active_task != last_task_code_;
 
     // No PI integration or pump commands until automatic control can actually start.
@@ -173,6 +201,11 @@ class Runtime {
     }
     last_auto_target_is_cooling_ = auto_target_is_cooling;
 
+    if (active_task == oq_commissioning::TASK_FLOW_CALIBRATION) {
+      reset_pi_();
+      publish_mode_(oq_flow_control::ExecutionMode::FLOW_CALIBRATION);
+      return;
+    }
     if (id(oq_flow_autotune_active) && cm_code == 100 && task_code == oq_commissioning::TASK_FLOW_AUTOTUNE && !frost) {
       const int pwm = oq_flow_control::clamp_ipwm((int)id(oq_flow_autotune_pwm));
       set_output_pwm_(pwm);

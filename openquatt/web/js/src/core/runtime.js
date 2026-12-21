@@ -4,7 +4,7 @@ import { syncDocumentTheme } from "./app-shared.js";
 import { getColorSchemeDarkMedia, getReducedMotionMedia, invalidateHouseLearningShadow, resolveOverviewTheme, state } from "./state.js";
 export { DEFAULT_TREND_WINDOW_HOURS, TREND_WINDOW_HOURS_OPTIONS, state } from "./state.js";
 import { handleChange, handleClick, handleFocusChange, handleInput, handleKeyDown, handlePointerDown, handlePointerMove, handlePointerUp, handleSettingsInteractionEnd, handleSettingsInteractionStart, handleWheel } from "./event-handlers.js";
-import { ENERGY_HISTORY_IMPORT_MODAL_TOKEN, getDefaultAppView, getUrlAppView, getUrlControlReplayCustomRange, getUrlControlReplayTab, getUrlControlReplayWindow, getUrlLearningPanel, getUrlSettingsGroup, getUrlSystemModal, SYSTEM_RECORDER_MODAL_ID, setAppView, syncUrlAppView } from "./navigation.js";
+import { ENERGY_HISTORY_IMPORT_MODAL_TOKEN, FLOW_CALIBRATION_MODAL_ID, getDefaultAppView, getUrlAppView, getUrlControlReplayCustomRange, getUrlControlReplayTab, getUrlControlReplayWindow, getUrlLearningPanel, getUrlSettingsGroup, getUrlSystemModal, SYSTEM_RECORDER_MODAL_ID, setAppView, syncUrlAppView } from "./navigation.js";
 import { primeEntities, syncEntities } from "./entity-sync.js";
 import { clearPreparedDebugRecordingCopy, refreshDebugRecordingDeviceStatus } from "../features/debug-recording.js";
 import { isFirmwareOtaQuietActive } from "./firmware-quiet.js";
@@ -199,7 +199,7 @@ import { patchLearningDom } from "./view-patch-controls.js";
       ? "settings"
       : getUrlAppView() || getDefaultAppView();
     const nextSettingsGroup = nextView === "settings"
-      ? (urlSystemModal ? "system" : (getUrlSettingsGroup() || state.settingsGroup))
+      ? (urlSystemModal === FLOW_CALIBRATION_MODAL_ID ? "service" : urlSystemModal ? "system" : (getUrlSettingsGroup() || state.settingsGroup))
       : "";
     const nextSystemModal = nextHistoryImport ? "history-storage" : urlSystemModal;
     const nextControlReplayTab = nextView === "control" ? (getUrlControlReplayTab() || "status") : state.controlReplayTab;
@@ -254,7 +254,10 @@ import { patchLearningDom } from "./view-patch-controls.js";
       state.debugRecordingNotice = "";
       state.debugRecordingConfirmDisable = false;
       state.debugRecordingManageOpen = false;
+    } else if (nextSystemModal === FLOW_CALIBRATION_MODAL_ID) {
+      state.systemModal = FLOW_CALIBRATION_MODAL_ID;
     } else if (state.systemModal === SYSTEM_RECORDER_MODAL_ID ||
+               state.systemModal === FLOW_CALIBRATION_MODAL_ID ||
                (state.systemModal === "history-storage" && state.settingsStorageImportLink)) {
       state.systemModal = "";
     }
@@ -355,8 +358,9 @@ import { patchLearningDom } from "./view-patch-controls.js";
     const initialUrlView = initialUrlSystemModal
       ? "settings"
       : getUrlAppView() || getDefaultAppView();
-    const initialUrlSettingsGroup = initialUrlSystemModal
-      ? "system"
+    const initialUrlSettingsGroup = initialUrlSystemModal === FLOW_CALIBRATION_MODAL_ID
+      ? "service"
+      : initialUrlSystemModal ? "system"
       : initialUrlView === "settings" ? getUrlSettingsGroup() : "";
     const initialUrlControlReplayTab = initialUrlView === "control" ? getUrlControlReplayTab() : "";
     const initialUrlControlReplayWindow = initialUrlView === "control" ? getUrlControlReplayWindow() : "";
@@ -374,6 +378,7 @@ import { patchLearningDom } from "./view-patch-controls.js";
     }
     if (initialUrlView === "learning") state.learningPanel = getUrlLearningPanel();
     if (initialUrlSystemModal === ENERGY_HISTORY_IMPORT_MODAL_TOKEN) openEnergyHistoryImportLink();
+    if (initialUrlSystemModal === FLOW_CALIBRATION_MODAL_ID) state.systemModal = FLOW_CALIBRATION_MODAL_ID;
     setAppView(initialUrlView, { syncMode: "replace", forceSync: true });
     if (initialUrlSystemModal === SYSTEM_RECORDER_MODAL_ID) {
       setSettingsGroup("system", { syncUrl: false });

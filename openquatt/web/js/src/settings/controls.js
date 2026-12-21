@@ -7,12 +7,13 @@ import { formatNumericState } from "../core/formatting.js";
 import { renderNumberInputControl } from "../core/number-controls.js";
 import { state } from "../core/state.js";
 import { formatFrequencyRangeLabel } from "../features/frequency-exclusion.js";
+import { getChillStartupSoundLabel, isChillStartupSoundKey } from "../features/chill-sounds.js";
 import { getSettingsChoiceModel, getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
 import { formatNumber, optionLabel, t } from "../i18n/index.js";
 
 export { getSelectEntityOptions } from "./field-models.js";
 
-export function renderSettingsInfoToggle(infoId, title, copy, buttonLabel = "i", className = "") {
+export function renderSettingsInfoToggle(infoId, title, copy, buttonLabel = "i", className = "", detailMarkup = "") {
   if (!copy) {
     return "";
   }
@@ -29,6 +30,7 @@ export function renderSettingsInfoToggle(infoId, title, copy, buttonLabel = "i",
       >${escapeHtml(buttonLabel)}</button>
       <div class="oq-settings-info-popover" ${state.settingsInfoOpen === infoId ? "" : "hidden"}>
         <p>${escapeHtml(copy)}</p>
+        ${state.settingsInfoOpen === infoId ? detailMarkup : ""}
       </div>
     </div>
   `;
@@ -199,6 +201,7 @@ function getSettingsSelectOptionLabel(key, option) {
     if (option === "On") return t("common.on");
     if (option === "Schedule") return t("overview.silentSchedule");
   }
+  if (isChillStartupSoundKey(key)) return getChillStartupSoundLabel(option);
   if (key === "hp1ExcludeScope" || key === "hp2ExcludeScope") {
     if (option === "Always") return t("frequencyExclusion.always");
     if (option === "Quiet hours") return t("frequencyExclusion.quietOnly");

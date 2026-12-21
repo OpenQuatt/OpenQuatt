@@ -165,6 +165,8 @@ def estimate_custom_preferences(config: Any) -> dict[str, int]:
         # Restart handoff lives in its own namespace, separate from the three
         # incident reset records in the ESPHome namespace.
         entries["restart handoff"] = blob_entries(76)
+    if any(str(item.get("id")) == "oq_flow_calibration_ipwm" for item in config.get("globals", [])):
+        entries["oq_flow_curve"] = blob_entries(44)
     return entries
 
 
