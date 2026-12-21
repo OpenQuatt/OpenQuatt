@@ -103,7 +103,7 @@ test("Gewogen prijs gebruikt alleen geprijsd verbruik en onderscheidt gas, ontbr
 });
 
 test("Verbruik vult bekende vaste kosten alleen aan voor bruikbaar historisch volume", () => {
-  const day = { source: "flash", sequence: 8, dateKey: 20261214, electricalInputWh: 10000 };
+  const day = { source: "flash", sequence: 8, dateKey: 20261214, electricalInputWh: 10000, boilerHeatOutputWh: 12000 };
   const costs = parseEnergyCostRecords("@cost|8|20261214|1440000000000|0|4000000|2000000|0|2000000|33").get(day.dateKey);
   const ranges = ["electricity", "gas"].map(carrier => ({
     carrier, start: 20261214, through: 20261214, price_micros: carrier === "gas" ? 1240000 : 300000,
@@ -111,6 +111,8 @@ test("Verbruik vult bekende vaste kosten alleen aan voor bruikbaar historisch vo
   const withoutCompanion = dailyEnergyCosts(day, undefined, undefined, ranges);
   assert.equal(withoutCompanion.electricity, 3);
   assert.equal(withoutCompanion.gas, null);
+  assert.equal(withoutCompanion.gap, true);
+  assert.match(renderEnergyCosts(sumEnergyCosts([withoutCompanion])), /Bekende kosten/);
   assert.equal(dailyEnergyCosts({ ...day, expectsCost: true }, undefined, undefined, ranges).electricity, null);
   const uncovered = dailyEnergyCosts({ ...day, dateKey: 20261215 }, undefined, undefined, ranges);
   assert.equal(sumEnergyCosts([withoutCompanion, uncovered]).gap, true);

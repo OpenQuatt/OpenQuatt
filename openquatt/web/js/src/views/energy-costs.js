@@ -150,7 +150,10 @@ export function dailyEnergyCosts(record, original, changes, ranges = []) {
     row.prices[carrier] = { booked, units, change,
       estimated: Boolean(change?.estimated || (booked !== null && (flags & estimate))) };
   }
-  if (completed) row.gap = Boolean((flags & GAPS) || row.unpricedElectricity || row.unpricedGas);
+  if (completed) {
+    // Without a cost record, other energy use may still be unpriced.
+    row.gap = !original || Boolean((flags & GAPS) || row.unpricedElectricity || row.unpricedGas);
+  }
   if (row.electricity !== null || row.gas !== null || original) return row;
   if (archived && (record.expectsCost || record.electricalInputWh > 0)) return { ...row, gap: true };
 }
