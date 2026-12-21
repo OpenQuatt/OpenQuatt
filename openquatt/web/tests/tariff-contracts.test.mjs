@@ -443,7 +443,7 @@ test("een bevestigde historische wijziging biedt gevolgen aan zonder automatisch
   await flush();
   assert.equal(renderContractPlanner(), "");
   assert.deepEqual(writes.slice(1).map(item => item.action), ["preview"]);
-  assert.match(renderTariffCorrections(), /Aanvulling[\s\S]*1,20[\s\S]*2,64/);
+  assert.match(renderTariffCorrections(), /€\s*1,20 aan stroomkosten aanvullen[\s\S]*€\s*2,64 na aanvullen/);
   assert.equal(writes[1].method, "1");
   assert.equal(writes[1].contract_revision, "2");
   costs("toggle-review-tariff-corrections");
