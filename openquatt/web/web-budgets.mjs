@@ -163,7 +163,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Tarieven 5 op dev 60826131: 1.764.130 B raw, 515.943 B gzip (Node 24.14.1).
     // Tariefhistorie met interne navigatie, periodeteller en correctiebedragen (Node 24.14.1).
     // Historical tariff management and fixed completions (Node 24.14.1).
-    raw: 1_764_100,
+    // dev 0c1e822a adds 2,462 B raw over 4d9ed89a, measured with Node 24.14.1.
+    raw: 1_766_562,
     gzipBaselineCeiling: 516_350,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
