@@ -22,7 +22,7 @@
 
 .oq-tariff-history-link, .oq-tariff-history-back { text-decoration: none; }
 
-.oq-tariff-history-link small, .oq-tariff-history li small {
+.oq-tariff-history-link small {
   display: block;
   margin-top: 3px;
   color: var(--oq-helper-soft);
@@ -41,31 +41,14 @@
 
 .oq-tariff-history p { margin: 4px 0 12px; color: var(--oq-helper-soft); }
 
-.oq-tariff-history-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 20px;
-}
+.oq-tariff-products.oq-tariff-history-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); }
+.oq-tariff-history-columns .oq-tariff-product { padding: 16px; }
+.oq-tariff-history-columns :is(h4, p) { margin: 0; }
+.oq-tariff-history ul { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.oq-tariff-history li button { justify-self: start; font-size: .875rem; }
 
-.oq-tariff-history-columns section {
-  padding-top: 12px;
-}
-
-.oq-tariff-history ul { list-style: none; margin: 0; padding: 0; }
-
-.oq-tariff-history li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px 14px;
-  padding: 10px 0;
-}
-
-.oq-tariff-history-columns section, .oq-tariff-history li + li { border-top: 1px solid var(--oq-helper-line); }
-
-@media (max-width: 760px) {
-  .oq-tariff-history-columns { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 24rem) {
+  .oq-tariff-history li { grid-template-columns: minmax(0, 1fr) max-content; align-items: center; }
 }
 
 .oq-live small, .oq-rate-entry small { display: block; color: var(--oq-helper-soft); margin-top: 4px; }

@@ -20,7 +20,7 @@ test("een heel jaar met gemeten nulverbruik blijft één periode, geen koppeling
   assert.deepEqual(rows.map(r => [r.start, r.through, r.count, r.units]), [
     [20260103, 20260103, 1, 600000], [20260101, 20260101, 1, 200000], [20250101, 20251231, 241, 301250000],
   ]);
-  assert.match(renderUnpricedHistory({ periods: rows, revision: 1 }), /241 verbruiksdagen/);
+  assert.doesNotMatch(renderUnpricedHistory({ periods: rows, revision: 1 }), /verbruiksdagen/);
 });
 
 test("alleen bekende volumes, geen valse gaten bij nulprijs, ontbrekende kostenregel, onvolledige dag of actief tarief", () => {
@@ -126,11 +126,17 @@ test("bestaand tarief koppelen begrenst de berekening tot de openstaande dagen e
   const prior = { window: globalThis.window, fetch: globalThis.fetch };
   globalThis.window = Object.create(globalThis);
   window.location = { pathname: "/" };
-  const timeline = { ...plan, timelines: { electricity: [{ start: 20250101, through: 0, price_micros: 300000 }], gas: [] } };
+  const timeline = { ...plan, csrfToken: "new-session", timelines: { electricity: [{ start: 20250101, through: 0, price_micros: 300000 }], gas: [] } };
   const raw = head.replace("boot", "new-session") + day(1, 20261212, 10000, 2) + "\n@cost|1|20261212|1440000000000|0|4000000|0|0|0|1";
   await refreshUnpricedHistory(raw, () => assert.fail(), () => {}, async () => timeline);
   const index = getUnpricedHistory();
-  assert.match(renderUnpricedHistory(index), /Vast · 0,30 €\/kWh/);
+  const markup = renderUnpricedHistory(index);
+  assert.match(markup, /Vast · 0,30 €\/kWh · Telt al mee in Verbruik/);
+  const oldArchive = raw.replace("new-session", "old-session");
+  await refreshUnpricedHistory(oldArchive, () => assert.fail(), () => {}, async () => timeline);
+  assert.doesNotMatch(renderUnpricedHistory(getUnpricedHistory()), /Telt al mee in Verbruik/);
+  await refreshUnpricedHistory(raw, () => assert.fail(), () => {}, async () => timeline);
+  const revision = getUnpricedHistory().revision;
   const posts = [];
   globalThis.fetch = async (path, options) => {
     if (path.endsWith("contracts")) return Response.json({ csrf_token: "mock", today: plan.today, carriers:
@@ -149,7 +155,7 @@ test("bestaand tarief koppelen begrenst de berekening tot de openstaande dagen e
     handleTariffCorrectionAction("close-tariff-corrections");
     Object.assign(globalThis, prior);
   });
-  const click = action => handleTariffCorrectionAction(action + "-tariff-corrections", { dataset: { index: "0", revision: index.revision } });
+  const click = action => handleTariffCorrectionAction(action + "-tariff-corrections", { dataset: { index: "0", revision } });
   click("link");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(renderTariffCorrections(), /4 kWh × 0,30 €\/kWh = €\s*1,20/);
@@ -173,11 +179,12 @@ test("dynamisch zonder prijs aanvaardt een eigen tarief uitsluitend voor de open
   const prior = { window: globalThis.window, fetch: globalThis.fetch };
   globalThis.window = Object.create(globalThis);
   window.location = { pathname: "/" };
-  const timeline = { ...plan, timelines: { electricity: [{ start: 20250101, through: 0, mode: "dynamic", fee_micros: 20000 }], gas: [] } };
+  const timeline = { ...plan, csrfToken: "dynamic-session", timelines: { electricity: [{ start: 20250101, through: 0, mode: "dynamic", fee_micros: 20000 }], gas: [] } };
   const raw = head.replace("boot", "dynamic-session") + day(1, 20261212, 10000, 2) + "\n@cost|1|20261212|1440000000000|0|4000000|0|0|0|1";
   await refreshUnpricedHistory(raw, () => assert.fail(), () => {}, async () => timeline);
   const index = getUnpricedHistory();
   assert.match(renderUnpricedHistory(index), /Tarief zelf invoeren/);
+  assert.doesNotMatch(renderUnpricedHistory(index), /Telt al mee in Verbruik/);
   const posts = [];
   globalThis.fetch = async (path, options) => {
     if (path.endsWith("contracts")) return Response.json({ csrf_token: "mock", today: plan.today, carriers:
@@ -236,7 +243,11 @@ test("tariefbeheer toont alle open periodes en bewaarde correcties op dezelfde p
   assert.match(markup, /class="oq-tariff-history-back" href="[^"]+" data-oq-action="select-tariff-history"/);
   assert.match(markup, /Ontbrekende prijzen en correcties/);
   assert.match(markup, /alle afgesloten meetdagen/);
+  assert.match(markup, /Verbruik met ontbrekende kosten/);
   assert.match(markup, /Bewaarde kostenaanpassingen/);
+  assert.equal(markup.match(/<section class="oq-tariff-product">/g).length, 2);
+  assert.match(markup, /Bekijk correctie · 1 nov 2026 t\/m 2 nov 2026 · Stroom/);
+  assert.doesNotMatch(markup, /Telt al mee in Verbruik/);
   assert.match(markup, /Aanvulling · €\s*2,13/);
   assert.doesNotMatch(markup, /€\s*9,99/);
   assert.doesNotMatch(renderTariffHistory({ index, plan, prices: { ...prices, revision: 2 } }), /€\s*2,13/);

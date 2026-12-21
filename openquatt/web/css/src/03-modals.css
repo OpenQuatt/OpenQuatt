@@ -1213,9 +1213,9 @@
 .oq-contract-days button[aria-pressed="true"] { background: var(--oq-helper-accent); color: white; }
 
 .oq-helper-modal.oq-corrections { width: min(100%, 860px); }
-.oq-helper-modal.oq-supplement-preview { width: min(100%, 640px); }
-.oq-supplement-preview summary { cursor: pointer; font-weight: 650; }
-.oq-supplement-preview details p { margin-top: 6px; }
+.oq-helper-modal.oq-correction-summary { width: min(100%, 640px); }
+.oq-correction-summary summary { cursor: pointer; font-weight: 650; }
+.oq-correction-summary details p { margin-top: 6px; }
 
 .oq-correction-body,
 .oq-correction-form {
@@ -1276,37 +1276,6 @@
 .oq-correction-list p, .oq-correction-body small { display: block; color: var(--oq-helper-modal-copy); }
 .oq-corrections .oq-helper-modal-actions { justify-content: end; padding-top: 14px; border-top: 1px solid var(--oq-helper-line); }
 
-.oq-correction-totals {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-radius: 12px;
-  background: var(--oq-helper-card-muted);
-  margin: 0;
-}
-
-@container contracts (width >= 38rem) {
-  .oq-correction-totals:has(> div:last-child:nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-.oq-correction-totals > div { padding: 16px; }
-.oq-correction-totals > div + div { border-left: 1px solid var(--oq-helper-line); }
-.oq-correction-totals dd {
-  margin: 6px 0;
-  font-size: 1.2rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
 @container contracts (width < 38rem) {
-  .oq-correction-totals { grid-template-columns: 1fr; }
-  .oq-correction-totals > div {
-    padding: 12px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: 4px 10px;
-  }
-  .oq-correction-totals dd { margin: 0; font-size: 1.05rem; }
-  .oq-correction-totals small { grid-column: 1 / -1; }
-  .oq-correction-totals > div + div { border-left: 0; border-top: 1px solid var(--oq-helper-line); }
   .oq-corrections .oq-helper-modal-actions > button { flex: 1 1 11rem; }
 }

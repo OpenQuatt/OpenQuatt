@@ -448,7 +448,7 @@ test("een bevestigde historische wijziging biedt gevolgen aan zonder automatisch
   assert.equal(writes[1].contract_revision, "2");
   costs("toggle-review-tariff-corrections");
   await flush();
-  assert.match(renderTariffCorrections(), /Kosten na herberekenen[\s\S]*3,00/);
+  assert.match(renderTariffCorrections(), /Na herberekening[\s\S]*3,00/);
   assert.equal(writes[2].method, "6");
   assert.deepEqual(writes.slice(1).map(item => item.action), ["preview", "preview"]);
 });

@@ -78,7 +78,7 @@ test("toont deelbedragen en laat eerdere herberekeningen zonder broncontract apa
   globalThis.window = Object.create(globalThis);
   globalThis.window.location = { pathname: "/openquatt.html" };
   setLocale("nl");
-  let contract = true, undo = false, ticket = 0, pending;
+  let contract = true, undo = false, needsReview = false, ticket = 0, pending;
   const posts = [];
   globalThis.fetch = async (path, options) => {
     if (path.endsWith("/contracts")) return Response.json({ csrf_token: "mock", today: 20261214,
@@ -93,7 +93,7 @@ test("toont deelbedragen en laat eerdere herberekeningen zonder broncontract apa
       return Response.json({ ticket: ++ticket }, { status: 202 });
     }
     if (path.includes("?ticket=")) return Response.json(pending);
-    return Response.json({ ...plan, rules: contract ? [] : [{ ...saved, needs_review: undo }] });
+    return Response.json({ ...plan, rules: contract ? [] : [{ ...saved, needs_review: undo || needsReview }] });
   };
   const click = mode => act(mode + "-tariff-corrections", { dataset: { index: "0" } });
   const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -128,15 +128,26 @@ test("toont deelbedragen en laat eerdere herberekeningen zonder broncontract apa
   click("view");
   await flush();
   assert.match(html(), /gewijzigd of verwijderd/);
-  assert.match(html(), /Alle prijzen vervangen/);
-  assert.doesNotMatch(html(), /edit-tariff-corrections/);
+  assert.match(html(), /Kosten herberekend/);
+  assert.match(html(), /Na herberekening · ≈ €\s*0,25/);
+  assert.match(html(), /Voor 2 van de 3 dagen ontbreken betrouwbare gegevens/);
+  assert.doesNotMatch(html(), /Oorspronkelijk geboekt|Verschil|edit-tariff-corrections|Je kunt deze berekening niet toepassen/);
+  assert.match(html(), /Herberekening terugdraaien/);
   click("remove");
-  assert.match(html(), /Alleen de berekening vervalt/);
+  assert.match(html(), /Deze aanpassing vervalt in Verbruik/);
   click("undo");
   await flush();
   assert.match(html(), /niet bevestigd/);
-  assert.doesNotMatch(html(), /Tarief teruggedraaid/);
+  assert.doesNotMatch(html(), /Kostenaanpassing teruggedraaid/);
   assert.equal(posts.filter(item => item.action === "undo").length, 1);
+  click("close");
+  needsReview = true;
+  click("open");
+  await flush();
+  click("view");
+  await flush();
+  assert.match(html(), /Opnieuw beoordelen/);
+  assert.doesNotMatch(html(), /Na herberekening|0,25/);
 });
 
 test("dynamisch vereist een eigen gemiddelde en accepteert geen oude vervangingsberekening", async () => {
@@ -238,15 +249,19 @@ test("in Verbruik alleen de ontbrekende 4 kWh aanvullen en weer intrekken", asyn
   assert.match(html(), /4 kWh × 0,30 €\/kWh = €\s*1,20/);
   assert.doesNotMatch(html(), /Verschil/);
   await click("apply");
-  assert.match(html(), /Tarief toegepast/);
+  assert.match(html(), /Kostenaanpassing opgeslagen/);
   await click("close");
   await click("open");
   await click("view", { index: "0" });
+  assert.match(html(), /≈ €\s*1,20 aan stroomkosten aangevuld/);
   assert.match(html(), /2,64/);
-  assert.doesNotMatch(html(), /apply-tariff-corrections/);
+  assert.match(html(), /Aanvulling terugdraaien/);
+  assert.doesNotMatch(html(), /apply-tariff-corrections|Je kunt deze berekening niet toepassen/);
   await click("remove");
+  assert.doesNotMatch(html(), /2,64/);
+  assert.equal(commands.length, 3);
   await click("undo");
-  assert.match(html(), /Tarief teruggedraaid/);
+  assert.match(html(), /Kostenaanpassing teruggedraaid/);
   assert.deepEqual(commands.map(item => item.action), ["preview", "confirm", "read", "undo"]);
 });
 
@@ -275,7 +290,8 @@ async function applyRate(t, row, preview, { rules = [], afterEdit = false } = {}
         pending = { status: "saved" };
       } else {
         pending = { ...response, days: 2, original_days: 2, corrected_days: 2, covered: 2,
-          method: Number(command.method), ...preview };
+          method: Number(command.method), ...preview,
+          ...(command.action === "read" ? { status: "saved_result", can_confirm: false } : {}) };
       }
       return Response.json({ ticket: posts.length }, { status: 202 });
     }
@@ -318,8 +334,9 @@ test("vervangen vereist een expliciete keuze, een voorvertoning en een afzonderl
   assert.equal(posts[0].method, "6");
   assert.equal(posts[0].from_contract, "1");
   assert.equal(posts[0].dual, undefined);
-  assert.match(html(), /Met prijs 10 kWh · Zonder prijs 0 kWh/);
-  assert.match(html(), /Vast · 0,25 €\/kWh/);
+  assert.match(html(), /Voor 10 kWh, tegen €\s*0,25 per kWh/);
+  assert.match(html(), /Na herberekening · €\s*2,50/);
+  assert.match(html(), /<details><summary>Bekijk berekening<\/summary>/);
   assert.match(html(), /Geboekt · gemiddeld 0,27 €\/kWh/);
   assert.match(html(), /10 kWh × 0,25 €\/kWh = €\s*2,50/);
   assert.match(html(), /Verschil[\s\S]*0,20/);
@@ -329,8 +346,12 @@ test("vervangen vereist een expliciete keuze, een voorvertoning en een afzonderl
   await click("apply");
   assert.equal(posts[1].preview, "1");
   assert.equal(posts[1].action, "confirm");
-  assert.match(html(), /Tarief toegepast/);
-  assert.match(html(), /Alle prijzen vervangen/);
+  assert.match(html(), /Kostenaanpassing opgeslagen/);
+  await click("view");
+  assert.match(html(), /Kosten herberekend/);
+  assert.match(html(), /Na herberekening · €\s*2,50/);
+  assert.match(html(), /Oorspronkelijk geboekt · €\s*2,70/);
+  assert.match(html(), /Herberekening terugdraaien/);
   assert.equal(getTariffCosts().revision, revision + 1);
 });
 
@@ -347,8 +368,9 @@ test("dynamisch vervangen gebruikt alleen de eigen invoer en toont geen verschil
   assert.equal(posts[0].rule, "20261214,20261216,250000");
   assert.equal(posts[0].dual, undefined);
   assert.match(html(), /Schatting/);
-  assert.match(html(), /Eigen all-in tarief · 0,25 €\/kWh/);
-  assert.match(html(), /Met prijs 6 kWh · Zonder prijs 4 kWh/);
+  assert.match(html(), /Voor 10 kWh, geschat met je gemiddelde van €\s*0,25 per kWh/);
+  assert.match(html(), /Na herberekening · ≈ €\s*2,50/);
+  assert.match(html(), /De bedragen zijn onvolledig of gaan over verschillende hoeveelheden verbruik/);
   assert.doesNotMatch(html(), /Verschil|0,022|Aanvulling/);
   await click("back");
   assert.match(html(), /value="replace" checked/);
