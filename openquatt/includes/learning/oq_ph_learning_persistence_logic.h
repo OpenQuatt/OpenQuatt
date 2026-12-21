@@ -10,6 +10,13 @@ namespace oq_power_house::learning {
 
 constexpr uint64_t kJournalSaveIntervalMs = 60ULL * 60ULL * 1000ULL;
 constexpr uint64_t kJournalDailySaveIntervalMs = 15ULL * 60ULL * 1000ULL;
+constexpr uint32_t kClockRecoveryToleranceS = 120U;
+
+inline bool clock_recovery_time_matches(uint32_t epoch, uint32_t reference_epoch) {
+  if (epoch == 0 || reference_epoch == 0) return false;
+  const uint32_t delta = epoch > reference_epoch ? epoch - reference_epoch : reference_epoch - epoch;
+  return delta <= kClockRecoveryToleranceS;
+}
 
 // Reset has one outcome: both slots erased, or an explicit failure. There are
 // no alternate tombstones, NVS transactions or background recovery attempts.
@@ -40,6 +47,8 @@ struct LearningJournalStore {
   uint32_t persisted_thermal_samples = 0;
   uint32_t persisted_daily_checkpoint_epoch = 0;
   uint32_t persisted_daily_start_epoch = 0;
+  uint32_t wait_for_clock_epoch_s = 0;
+  size_t waiting_slot_size = 0;
   uint64_t last_write_ms = 0;
   uint64_t last_daily_write_ms = 0;
   const char* status = "not_initialized";
@@ -64,20 +73,73 @@ struct LearningJournalStore {
 
   void request_reset() { status = "reset_pending"; }
 
+  LearningJournalSlotView clock_journal() const {
+    if (!available || loaded || wait_for_clock_epoch_s == 0 || active_slot < 0 || waiting_slot_size == 0) return {};
+    return {bytes[active_slot], waiting_slot_size};
+  }
+
+  LearningJournalSlotView clock_backup() const {
+    // The operator keeps a copy of both journals before either is changed.
+    return clock_journal().bytes ? LearningJournalSlotView{reinterpret_cast<const uint8_t*>(&bytes), sizeof(bytes)}
+                                 : LearningJournalSlotView{};
+  }
+
+  LearningJournalSlotView previous_clock_journal(const LearningJournalSlotView& backup) const {
+    if (!clock_journal().bytes || !backup.bytes || backup.size != sizeof(bytes)) return {};
+    return slot_view_(backup.bytes + (1 - active_slot) * sizeof(bytes[0]));
+  }
+
+  bool matches_clock_backup(const LearningJournalSlotView& backup, const PassiveContextView& context,
+                            const QualityConfig& quality) const {
+    if (!clock_journal().bytes || !backup.bytes || backup.size != sizeof(bytes)) return false;
+    const size_t slot_size = sizeof(bytes[0]);
+    if (memcmp(backup.bytes + active_slot * slot_size, bytes[active_slot], slot_size) != 0) return false;
+    const auto* previous = bytes[1 - active_slot];
+    const auto* saved_previous = backup.bytes + (1 - active_slot) * slot_size;
+    const auto saved_slot = slot_view_(saved_previous);
+    const auto saved = inspect_learning_journal(saved_slot, context.bytes, context.size, UINT32_MAX, quality);
+    const bool saved_usable = saved.status == LearningJournalStatus::OK;
+    // Refuse before erasing a valid companion that could not be accepted on
+    // retry. Ordinary journal loading still permits older calibration contexts.
+    if (saved_usable && (saved.sequence >= sequence || saved.context_size != context.size ||
+                         memcmp(saved_slot.bytes + kLearningJournalHeaderBytes, context.bytes, context.size) != 0))
+      return false;
+    if (memcmp(saved_previous, previous, slot_size) == 0) return true;
+
+    // The source is unchanged. An interrupted write may have damaged the
+    // destination even if it was already unusable in the original backup.
+    // A different, valid destination must always be preserved.
+    const auto live = inspect_learning_journal(slot_view_(previous), context.bytes, context.size, UINT32_MAX, quality);
+    return live.status != LearningJournalStatus::OK;
+  }
+
   template <typename Read>
   bool load(const PassiveContextView& context, const QualityConfig& quality, uint32_t epoch, Read read,
             LearningJournalRecords& records, uint64_t now_ms = 0) {
-    if (loaded || !available || epoch == 0) return false;
+    if (loaded || !available || epoch == 0 || epoch < wait_for_clock_epoch_s) return false;
+    wait_for_clock_epoch_s = 0;
+    waiting_slot_size = 0;
+    active_slot = -1;
+    sequence = 0;
     loaded = true;
     LearningJournalSlotView slots[2];
     for (size_t slot = 0; slot < 2; ++slot) {
       if (!read(slot, bytes[slot], sizeof(bytes[slot]))) return fail("restore_failed");
-      learning_journal_detail::Reader header{bytes[slot], sizeof(bytes[slot])};
-      header.position = 8;
-      const size_t size = learning_journal_detail::read_u32(header);
-      slots[slot] = {bytes[slot], size <= sizeof(bytes[slot]) ? size : 0};
+      slots[slot] = slot_view_(bytes[slot]);
     }
     const auto selected = select_learning_journal_slot(slots[0], slots[1], context.bytes, context.size, epoch, quality);
+    if (selected.status == LearningJournalStatus::CLOCK_BEFORE_JOURNAL) {
+      loaded = false;
+      wait_for_clock_epoch_s = selected.metadata.minimum_clock_epoch_s;
+      active_slot = selected.selected_slot;
+      sequence = selected.metadata.sequence;
+      if (active_slot >= 0) waiting_slot_size = slots[active_slot].size;
+      status = "waiting_for_clock";
+      return false;
+    }
+    // Distinct valid copies with the same sequence are not an empty archive.
+    // Leave them untouched instead of letting the next save overwrite one.
+    if (selected.status == LearningJournalStatus::AMBIGUOUS_SEQUENCE) return fail("ambiguous_sequence");
     if (selected.status != LearningJournalStatus::OK) {
       status = "no_compatible_history";
       return false;
@@ -91,6 +153,27 @@ struct LearningJournalStore {
     persisted_daily_start_epoch = records.daily_checkpoint_start_epoch();
     last_write_ms = last_daily_write_ms = now_ms;
     status = "restored";
+    return true;
+  }
+
+  template <typename Erase, typename Write, typename Read>
+  bool recover_clock(const LearningJournalSlotView& confirmed_backup, const LearningDatasetView& dataset,
+                     const QualityConfig& quality, uint32_t epoch, uint32_t reference_epoch, uint64_t now_ms,
+                     Erase erase, Write write, Read read, const ThermalModelState* thermal = nullptr,
+                     uint32_t thermal_epoch = 0) {
+    if (!clock_recovery_time_matches(epoch, reference_epoch) || epoch >= wait_for_clock_epoch_s ||
+        (dataset.record_count == 0 && (!thermal || thermal->accepted_samples == 0)) ||
+        !matches_clock_backup(confirmed_backup, dataset.context, quality))
+      return false;
+    // Keep the source slot intact. A verified next generation on the other
+    // slot lets boot continue even while the original still looks too new.
+    loaded = true;
+    if (!save(dataset, quality, epoch, now_ms, 0, erase, write, read, thermal, thermal_epoch, nullptr, true)) {
+      loaded = false;
+      return false;
+    }
+    wait_for_clock_epoch_s = 0;
+    waiting_slot_size = 0;
     return true;
   }
 
@@ -162,6 +245,8 @@ struct LearningJournalStore {
   template <typename EraseAll, typename Read>
   bool reset(EraseAll erase_all, Read read) {
     loaded = true;
+    wait_for_clock_epoch_s = 0;
+    waiting_slot_size = 0;
     known_empty = false;
     if (!erase_learning_journal(erase_all, read)) return fail("reset_failed");
     known_empty = true;
@@ -181,6 +266,13 @@ struct LearningJournalStore {
   }
 
  private:
+  static LearningJournalSlotView slot_view_(const uint8_t* slot) {
+    learning_journal_detail::Reader header{slot, kLearningJournalMaxBytes};
+    header.position = 8;
+    const size_t size = learning_journal_detail::read_u32(header);
+    return {slot, size <= kLearningJournalMaxBytes ? size : 0};
+  }
+
   bool fail(const char* reason) {
     available = false;
     status = reason;

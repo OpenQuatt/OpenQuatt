@@ -13,12 +13,16 @@ struct LearningBackupMerge {
 
   bool prepare(const LearningDatasetView& current, const LearningJournalRecords& backup, uint32_t now,
                uint32_t active_day_start) {
-    if (current.record_count > kMaxSegmentRecords || backup.record_count > kMaxSegmentRecords ||
-        (current.record_count && current.records == nullptr))
-      return false;
+    if (current.record_count > kMaxSegmentRecords || (current.record_count && current.records == nullptr)) return false;
     count = current.record_count;
     added = existing = skipped = 0;
     for (size_t i = 0; i < count; ++i) records[i] = current.records[i];
+    return add_backup(backup, now, current.context.context_revision, active_day_start);
+  }
+
+  bool add_backup(const LearningJournalRecords& backup, uint32_t now, uint32_t context_revision,
+                  uint32_t active_day_start) {
+    if (backup.record_count > kMaxSegmentRecords) return false;
     for (size_t i = backup.record_count; i > 0; --i) {
       auto incoming = backup[i - 1];
       if (incoming.end_epoch_s > now || now - incoming.end_epoch_s > kMaxRecordAgeS ||
@@ -41,7 +45,7 @@ struct LearningBackupMerge {
         continue;
       }
       for (size_t j = count++; j > position; --j) records[j] = records[j - 1];
-      incoming.context_revision = current.context.context_revision;
+      incoming.context_revision = context_revision;
       records[position] = incoming;
       ++added;
     }
