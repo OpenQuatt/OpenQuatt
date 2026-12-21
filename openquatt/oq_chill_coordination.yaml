@@ -52,6 +52,18 @@ esphome:
               setpoint->make_call().set_value(value < min_value ? min_value : max_value).perform();
           }
 
+globals:
+  # The manual mode of each Chill before it was switched off (oq_chill::ManualMode, never OFF), kept by the selects'
+  # on_value: the on/off button on the controller and the app's Aan/Uit switch back to it.
+  - id: oq_chill_last_on_mode_1
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: oq_chill_last_on_mode_2
+    type: int
+    restore_value: true
+    initial_value: "0"
+
 switch:
   # --- Master + per-unit configuration (persisted) ---
   - platform: template
@@ -118,6 +130,10 @@ select:
       - "koelen"
       - "verwarmen"
     initial_option: "auto"
+    on_value:
+      - lambda: |-
+          // Every mode but "uit" (index 1) becomes the one "aan" returns to.
+          if (i != 1) id(oq_chill_last_on_mode_1) = static_cast<int>(i);
   - platform: template
     id: oq_chill_manual_mode_2
     name: "Chill 2 handmatige modus"
@@ -131,6 +147,10 @@ select:
       - "koelen"
       - "verwarmen"
     initial_option: "auto"
+    on_value:
+      - lambda: |-
+          // Every mode but "uit" (index 1) becomes the one "aan" returns to.
+          if (i != 1) id(oq_chill_last_on_mode_2) = static_cast<int>(i);
   # Fan preset per unit, sent with every command that switches the unit on (like the
   # Quatt app's low / medium / high). The controller maps it onto the unit.
   - platform: template
@@ -465,24 +485,13 @@ binary_sensor:
     name: "Chill verwarmondersteuning gevraagd"
     disabled_by_default: true
 
-globals:
-  # The manual mode of each Chill before it was switched off (oq_chill::ManualMode, never OFF): the
-  # on/off button on the controller switches back to it.
-  - id: oq_chill_last_on_mode_1
-    type: int
-    restore_value: true
-    initial_value: "0"
-  - id: oq_chill_last_on_mode_2
-    type: int
-    restore_value: true
-    initial_value: "0"
-
 interval:
   # The on/off button on the controller: each new press switches the Chill's manual mode between
   # "uit" and the mode it had before (see oq_chill::button_toggle).
   - interval: 1s
     then:
       - lambda: |-
+          // Publish the remembered mode, then apply each new press reported by the controller.
           static oq_chill::ButtonTracker trackers[2];
           static const char *const kOptions[] = {"auto", "uit", "koelen", "verwarmen"};  // ManualMode order
           const auto handle = [](uint8_t slot, oq_chill::ButtonTracker &tracker, esphome::select::Select *chooser,
@@ -491,7 +500,6 @@ interval:
             int current = 0;
             for (int i = 0; i < 4; i++)
               if (option == kOptions[i]) current = i;
-            if (current != static_cast<int>(oq_chill::ManualMode::OFF) && last_on != current) last_on = current;
             if (last_on < 0 || last_on > 3 || last_on == static_cast<int>(oq_chill::ManualMode::OFF)) last_on = 0;
             if (!last_out->has_state() || last_out->state != kOptions[last_on]) last_out->publish_state(kOptions[last_on]);
             uint8_t presses = 0;
