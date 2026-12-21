@@ -75,15 +75,14 @@ async function refreshManagement() {
     try {
       const raw = await fetchHistoryResource("/energy/history?hours=0");
       if (management !== current) return;
-      await refreshTariffCosts(raw);
+      const costs = await refreshTariffCosts(raw);
       if (management !== current) return;
-      const costs = getTariffCosts();
-      if (costs.pending || costs.unavailable) throw new Error("corrections-unavailable");
+      if (!costs || costs !== getTariffCosts() || costs.pending || costs.unavailable) throw new Error("corrections-unavailable");
       invalidateUnpricedHistory();
       await refreshUnpricedHistory(raw, fetchHistoryResource, () => {});
       if (management !== current) return;
       const index = getUnpricedHistory();
-      if (index.failed) throw new Error("history-index-unavailable");
+      if (index.failed || costs !== getTariffCosts()) throw new Error("history-index-unavailable");
       current.index = index;
       current.prices = { revision: Number(/^@pricing\|(\d+)\|/m.exec(raw)?.[1]), days: costs.days };
       break;

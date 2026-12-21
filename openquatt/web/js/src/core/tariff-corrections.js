@@ -153,23 +153,34 @@ function collectPrices(days, rule, data, archive) {
 }
 
 export async function refreshTariffCosts(raw, { render, refresh, run = request, wait } = {}) {
-  reload = refresh;
+  if (refresh) reload = refresh;
   const meta = /^@pricing\|(\d+)\|(\d+)$/m.exec(raw);
   if (!meta) {
     if (stamp || costs.pending || costs.unavailable) publish();
     stamp = "";
     loading = null;
     retryPartial = false;
-    return;
+    return costs;
   }
   const boot = /^@csrf\|(.+)$/m.exec(raw)?.[1];
   const token = boot?.replace(/\.\d+$/, "");
   const next = boot + meta[0];
   const same = stamp === next;
-  if (same && (loading || (!costs.unavailable && !retryPartial))) return;
+  if (same && loading) {
+    const shared = await loading.promise;
+    if (shared !== costs) return;
+    render?.();
+    return shared;
+  }
+  if (same && !costs.unavailable && !retryPartial) return costs;
   if (!same || !costs.days.size) publish(new Map(), true);
   stamp = next;
   const pending = loading = {};
+  pending.promise = readTariffCosts(pending, meta, token, { render, run, wait });
+  return pending.promise;
+}
+
+async function readTariffCosts(pending, meta, token, { render, run, wait }) {
   try {
     const plan = await loadCorrections(run);
     const current = reply => reply.csrf_token === token && reply.revision === Number(meta[1]);
@@ -199,5 +210,7 @@ export async function refreshTariffCosts(raw, { render, refresh, run = request, 
     publish(new Map(), false, true);
   }
   loading = null;
+  const result = costs;
   render?.();
+  return result;
 }

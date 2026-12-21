@@ -66,7 +66,7 @@ Kies **Berekening bekijken**. Controleer het verbruik met en zonder prijs, het t
 
 Bij **Normaal/dal** kun je hele dagen zonder prijs aanvullen of eerder geboekte kosten expliciet herberekenen. OpenQuatt gebruikt gemeten uurverbruik als de uurmetingen volledig zijn en aansluiten op het dagverbruik. Voor andere dagen kun je een schatting kiezen op basis van gelijkmatig verbruik over de normaal- en daluren. Een opgeslagen uurberekening blijft gekoppeld aan de uurgegevens. Als die uit het archief verdwijnen, controleer je de periode opnieuw. Bij **Dynamisch** kun je voor een schatting zelf een gemiddelde prijs invullen, inclusief btw, belastingen en inkoopvergoeding. Ken je dat gemiddelde niet, ga dan terug. Bij ontbrekende meetgegevens zie je alleen de beschikbare deelbedragen.
 
-Via **Ontbrekende prijzen en correcties → Bewaarde kostenaanpassingen → Bekijk berekening → Toepassing terugdraaien** verwijder je de bevestigde kostenaanpassing. Verbruik toont daarna de oorspronkelijke boekingen, zo nodig aangevuld met een bekend vast tarief. Je opgeslagen tarieven blijven staan.
+Open **Ontbrekende prijzen en correcties → Bewaarde kostenaanpassingen** en kies **Bekijk correctie**. Onder **Bekijk berekening** staan de rekendetails. Kies **Aanvulling terugdraaien** of **Herberekening terugdraaien** en bevestig je keuze. Verbruik toont daarna de oorspronkelijke boekingen, zo nodig aangevuld met een bekend vast tarief. Je opgeslagen tarieven blijven staan.
 
 ## Energie
 
