@@ -218,6 +218,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Flat rows instead of cards in cards for access and cloud: +73 B raw (Node 24.4.1); 40 B raw headroom.
   // Merged: dev's dual-rate budget plus the cloud's +1,215 B raw.
   // Cloud app links on one line without underline: +47 B raw versus dev 886b1e14 (Node 24.4.1); 40 B raw headroom.
-  // Tarieven 5 op dev 60826131: 255.937 B raw, 51.536 B gzip (Node 24.14.1).
-  { file: "css/openquatt-app.css", raw: 256_000, gzipBaselineCeiling: 51_580 },
+  // Tarieven 5 met flowkalibratie op dev 1f7cec27: 256.213 B raw, 51.466 B gzip (Node 24.14.1).
+  { file: "css/openquatt-app.css", raw: 256_250, gzipBaselineCeiling: 51_580 },
 ];

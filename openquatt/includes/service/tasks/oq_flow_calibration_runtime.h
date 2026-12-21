@@ -1,0 +1,408 @@
+#pragma once
+
+#include <cstdio>
+#include <string>
+
+#include "nvs.h"
+#include "oq_flow_calibration_curve.h"
+#include "../../boiler/oq_otb_telemetry.h"
+#include "../../diagnostics/oq_pump_ipwm_feedback.h"
+#include "../../control/oq_boiler_only_runtime.h"
+#include "../../control/oq_sensor_source_runtime.h"
+#include "../oq_service_runtime.h"
+
+namespace oq_flow_calibration {
+
+class Runtime {
+ public:
+  bool running() const {
+    return oq_commissioning::task_active(id(oq_commissioning_active), id(oq_commissioning_task_code),
+                                         oq_commissioning::TASK_FLOW_CALIBRATION);
+  }
+
+  bool confirmed_pump_only(uint32_t otb_status_timeout_ms) const {
+    const auto now = oq_sources::monotonic_ms();
+    return running() && id(oq_control_mode_code) == 100 && safe_(now) &&
+           boiler_idle_confirmed_(static_cast<uint32_t>(now), otb_status_timeout_ms);
+  }
+
+  float remaining_seconds(uint64_t poll_ms) const {
+    return running() ? static_cast<float>(sweep_.remaining_seconds(oq_sources::monotonic_ms(), poll_ms)) : NAN;
+  }
+
+  void start() {
+    const auto now = oq_sources::monotonic_ms();
+    if (running()) return;
+    if (id(oq_commissioning_request_pending) || id(oq_commissioning_task_code) != oq_commissioning::TASK_NONE) {
+      publish_("REFUSED: BUSY");
+      return;
+    }
+    if (!id(oq_commissioning_active) || id(oq_control_mode_code) != 100) {
+      publish_("REFUSED: not CM100");
+      return;
+    }
+    if (!safe_(now)) {
+      publish_("REFUSED: heat sources must be idle and outside units online");
+      return;
+    }
+
+    sweep_.start(context_(), now);
+    route_ = 0;
+    id(oq_commissioning_task_code) = oq_commissioning::TASK_FLOW_CALIBRATION;
+    id(oq_commissioning_abort_requested) = false;
+    id(oq_commissioning_state_code) = oq_commissioning::TASK_STATE_FLOW_SETTLE;
+    id(oq_flow_calibration_ipwm) = sweep_.target();
+    publish_step_();
+    oq_service_status::set_commissioning("FLOW CALIBRATION RUNNING");
+  }
+
+  void abort() {
+    if (running()) {
+      finish_("ABORTED", oq_commissioning::TASK_STATE_ABORT, !id(oq_commissioning_abort_requested));
+    }
+  }
+
+  void tick() {
+    if (!running()) return;
+    const auto now = oq_sources::monotonic_ms();
+    if (id(oq_commissioning_abort_requested) || id(oq_control_mode_code) != 100) {
+      finish_("ABORTED", oq_commissioning::TASK_STATE_ABORT, false);
+      return;
+    }
+    if (!safe_(now)) {
+      finish_("FAILED: unsafe circulation conditions or outside unit unavailable", oq_commissioning::TASK_STATE_FAILED,
+              false);
+      return;
+    }
+    if (context_() != sweep_.curve().context) {
+      finish_("FAILED: flow settings changed", oq_commissioning::TASK_STATE_FAILED);
+      return;
+    }
+
+    auto& sources = oq_sensor_source::runtime();
+    const auto sample = sources.postflow_sample(now);
+    const bool confirmed = sample.pumps == PUMP_MASK && sample.confirmed_pwm == sweep_.target() &&
+                           pump_feedback_healthy_() && command_since_(sweep_.step_since());
+    float lph = NAN;
+    if (confirmed && !sample.invalid && sample.flow.fresh(now, 15000)) {
+      if (route_ && sample.route != route_) {
+        finish_("FAILED: flow source changed", oq_commissioning::TASK_STATE_FAILED);
+        return;
+      }
+      route_ = sample.route;
+      // The circulation receipt uses the lower of two fresh readings for
+      // the shared Duo circuit. The normal display can prefer the higher one.
+      lph = sample.flow.value;
+    }
+
+    switch (sweep_.sample(now, confirmed, sample.flow.received_ms, lph, sample.newest_ms)) {
+      case Progress::WAITING:
+        return;
+      case Progress::NEXT:
+        id(oq_flow_calibration_ipwm) = sweep_.target();
+        publish_step_();
+        return;
+      case Progress::COMPLETE:
+        if (save_(sweep_.curve())) {
+          finish_("DONE", oq_commissioning::TASK_STATE_DONE);
+        } else {
+          finish_("FAILED: could not save curve", oq_commissioning::TASK_STATE_FAILED);
+        }
+        return;
+      case Progress::TIMEOUT:
+        finish_("FAILED: no stable flow or unconfirmed pump command", oq_commissioning::TASK_STATE_FAILED);
+        return;
+      case Progress::IMPLAUSIBLE:
+        finish_("FAILED: flow response does not follow pump steps", oq_commissioning::TASK_STATE_FAILED);
+        return;
+    }
+  }
+
+  std::string flow_path() const {
+    if (use_curve_) return "Emergency pump curve";
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    return std::string(id(oq_q_flow_source).current_option());
+#else
+    return "Auto";
+#endif
+  }
+
+  void select_flow_path(const std::string& path) {
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    clear_emergency_command_();
+    if (path == "Emergency pump curve") {
+      const auto& curve = stored_();
+      use_curve_ = curve.valid() && curve.context == context_();
+    } else {
+      auto call = id(oq_q_flow_source).make_call();
+      call.set_option(path);
+      call.perform();
+      use_curve_ = false;
+    }
+    publish_emergency_("IDLE");
+    id(oq_flow_path).publish_state(flow_path());
+#endif
+  }
+
+  int emergency_pwm(bool circulation_allowed, float setpoint_lph) {
+    if (!use_curve_) return 0;
+    const auto& curve = stored_();
+    if (curve.context != context_()) {
+      use_curve_ = false;
+      clear_emergency_command_();
+      publish_emergency_("BLOCKED_CURVE");
+      return 0;
+    }
+    if (!circulation_allowed) {
+      clear_emergency_command_();
+      publish_emergency_("IDLE");
+      return 0;
+    }
+
+    const int pwm = curve.ipwm_for_flow(setpoint_lph);
+    if (pwm == 1000) {
+      clear_emergency_command_();
+      publish_emergency_("OUT_OF_RANGE");
+      return 0;
+    }
+    if (pwm != emergency_command_) {
+      emergency_command_ = pwm;
+      emergency_command_since_ = oq_sources::monotonic_ms();
+    }
+    char message[20];
+    std::snprintf(message, sizeof(message), "ACTIVE %d", pwm);
+    publish_emergency_(message);
+    return pwm;
+  }
+
+  bool cooling_target() const {
+    const int mode = id(oq_control_mode_code);
+    return mode == 5 || (mode == 1 && id(oq_enabled).state && id(cooling_enable_selected).state &&
+                         id(cooling_request_active).state && id(cooling_permitted_core).state);
+  }
+
+  bool uses_emergency_minimum_flow() const {
+    const int mode = id(oq_control_mode_code);
+    return use_curve_ && mode >= 0 && mode <= 5 && mode != 4 && id(oq_cm_override).current_option() == "Auto" &&
+           (!oq_boiler_only_runtime::requested() || cooling_target()) && !id(oq_boiler_output_request) &&
+           !id(boiler_active).state;
+  }
+
+  float minimum_interlock_flow() {
+    if (!uses_emergency_minimum_flow()) return id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
+    // The target alone is not proof of circulation. Only estimate from the
+    // fresh, matching readbacks and healthy pump feedback used by estimate().
+    return confirmed_command_flow(emergency_command_, emergency_command_since_);
+  }
+
+  float confirmed_command_flow(int pwm, uint64_t since_ms) {
+    if (!pwm || id(oq_flow_last_pwm) != pwm || !command_since_(since_ms)) return NAN;
+    return estimate(pwm);
+  }
+
+  std::string emergency_range() {
+    const auto& curve = stored_();
+    if (!curve.valid() || curve.context != context_()) return "—";
+    char range[48];
+    std::snprintf(range, sizeof(range), "%.0f-%.0f", curve.lph.front(), curve.lph.back());
+    return range;
+  }
+
+  std::string points() {
+    const auto& curve = stored_();
+    if (!curve.valid()) return "—";
+    std::string result;
+    for (size_t i = 0; i < POINT_COUNT; ++i) {
+      char point[32];
+      std::snprintf(point, sizeof(point), "%s%d=%.0f", i ? ", " : "", FIRST_IPWM - static_cast<int>(i) * IPWM_STEP,
+                    curve.lph[i]);
+      result += point;
+    }
+    return result;
+  }
+
+  float estimate(int expected_pwm = 0) {
+    const auto& curve = stored_();
+    if (!curve.valid() || curve.context != context_() || id(boiler_active).state) return NAN;
+    const auto now = oq_sources::monotonic_ms();
+    const auto& hp1 = oq_sources::hp1;
+    if (!pump_feedback_healthy_() || !pump_running_(hp1, id(hp1_is_online), now) ||
+        (expected_pwm && hp1.pump_pwm.value != expected_pwm) || hp1.pump_pwm.value != id(hp1_pump_speed).state)
+      return NAN;
+#if OQ_TOPOLOGY_DUO
+    const auto& hp2 = oq_sources::hp2;
+    if (!pump_running_(hp2, id(hp2_is_online), now) || hp2.pump_pwm.value != hp1.pump_pwm.value ||
+        hp2.pump_pwm.value != id(hp2_pump_speed).state)
+      return NAN;
+#endif
+    return curve.estimate(static_cast<int>(hp1.pump_pwm.value));
+  }
+
+ private:
+  static constexpr uint8_t PUMP_MASK = OQ_TOPOLOGY_DUO ? 3 : 1;
+  static constexpr char NVS_KEY[] = "oq_flow_curve";
+  Sweep sweep_{};
+  uint8_t route_ = 0;
+  bool loaded_ = false;
+  Curve saved_{};
+  bool use_curve_ = false;
+  int emergency_command_ = 0;
+  uint64_t emergency_command_since_ = 0;
+
+  void clear_emergency_command_() {
+    emergency_command_ = 0;
+    emergency_command_since_ = 0;
+  }
+
+  static void publish_emergency_(const char* status) {
+    if (id(oq_flow_emergency_status_value) == status) return;
+    id(oq_flow_emergency_status_value) = status;
+    ESP_LOGI("quatt.flow_emergency", "%s", status);
+  }
+
+  static uint32_t context_() {
+    uint32_t hash = 2166136261U;
+    const auto add = [&](uint32_t value) { hash = (hash ^ value) * 16777619U; };
+    add(OQ_TOPOLOGY_DUO);
+    add(id(flow_source).active_index().value_or(255));
+#if OQ_TOPOLOGY_DUO
+    add(id(oq_duo_outdoor_flow_mode).active_index().value_or(255));
+    if (id(oq_duo_outdoor_flow_mode).current_option() != "Flowmeter HP1" &&
+        id(oq_duo_outdoor_flow_mode).current_option() != "Flowmeter HP2")
+      add(1U);  // Recalibrate prototype curves made before conservative aggregation.
+#endif
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    add(id(hp_generation).active_index().value_or(255));
+    add(id(oq_q_flow_source).active_index().value_or(255));
+    add(id(oq_controller_flow_meter).active_index().value_or(255));
+    const float calibration = id(oq_custom_flow_pulses_per_liter).state;
+    if (id(oq_controller_flow_meter).current_option() == "Custom" && std::isfinite(calibration)) {
+      add(static_cast<uint32_t>(std::lround(calibration * 10.0f)));
+    }
+#endif
+    return hash;
+  }
+
+  static bool idle_(const oq_sources::HeatPumpReceipts& hp, bool online, int applied, uint64_t now) {
+    return online && applied == 0 && hp.compressor_frequency.fresh(now, 15000) &&
+           hp.compressor_frequency.value <= 0.5f && hp.working_mode.fresh(now, 15000) &&
+           hp.working_mode.value == 0.0f && hp.defrost.fresh(now, 15000) && hp.defrost.value == 0.0f;
+  }
+
+  static bool safe_(uint64_t now) {
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    if (id(otb_dhw_active).has_state() && id(otb_dhw_active).state) return false;
+#endif
+    if (id(oq_cm_override).current_option() != "Auto" || id(oq_water_temp_hard_trip_active) ||
+        id(oq_system_water_temp_hard_trip_active) || id(oq_runtime_polling_paused).state || id(oq_cm_frost_prev) ||
+        id(oq_boiler_output_request) || id(boiler_active).state ||
+        !idle_(oq_sources::hp1, id(hp1_is_online), id(hp1_last_applied_level), now))
+      return false;
+#if OQ_TOPOLOGY_DUO
+    if (!idle_(oq_sources::hp2, id(hp2_is_online), id(hp2_last_applied_level), now)) return false;
+#endif
+    return true;
+  }
+
+  static bool boiler_idle_confirmed_(uint32_t now_ms, uint32_t status_timeout_ms) {
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    if (!id(oq_aux_heat_source_present).state) return true;
+    const auto& connection = id(oq_boiler_connection);
+    if (!connection.has_state()) return false;
+    if (connection.current_option() == "R1") return true;
+    if (connection.current_option() != "OpenTherm" || !id(oq_otb_link_available_state)) return false;
+
+    const auto& telemetry = oq_otb::telemetry_state;
+    const auto status = telemetry.field_receipt(oq_otb::FIELD_STATUS);
+    return status.valid && telemetry.field_is_fresh(oq_otb::FIELD_STATUS, now_ms, status_timeout_ms) &&
+           !oq_otb::status_may_deliver_cv_heat(status.value) && (status.value & oq_otb::kDhwActiveStatus) == 0;
+#else
+    (void)now_ms;
+    (void)status_timeout_ms;
+    return true;
+#endif
+  }
+
+  static bool command_since_(uint64_t since) {
+    if (oq_sources::hp1.pump_pwm.received_ms < since) return false;
+#if OQ_TOPOLOGY_DUO
+    if (oq_sources::hp2.pump_pwm.received_ms < since) return false;
+#endif
+    return true;
+  }
+
+  static bool pump_running_(const oq_sources::HeatPumpReceipts& hp, bool online, uint64_t now) {
+    return online && hp.pump_pwm.fresh(now, 45000) && hp.status_2108.fresh(now, 15000) &&
+           (static_cast<uint16_t>(hp.status_2108.value) & 0x0800U);
+  }
+
+  static bool pump_feedback_ok_(float raw, uint32_t updated_ms) {
+    if (!updated_ms || millis() - updated_ms > 15000 || !std::isfinite(raw)) return false;
+    return oq_pump_ipwm::decode(static_cast<uint16_t>(raw)).status == oq_pump_ipwm::Status::RUNNING;
+  }
+
+  static bool pump_feedback_healthy_() {
+    if (!pump_feedback_ok_(id(hp1_pump_ipwm_feedback_raw).state, id(hp1_pump_feedback_last_update_ms))) return false;
+#if OQ_TOPOLOGY_DUO
+    if (!pump_feedback_ok_(id(hp2_pump_ipwm_feedback_raw).state, id(hp2_pump_feedback_last_update_ms))) return false;
+#endif
+    return true;
+  }
+
+  static bool read_(nvs_handle_t handle, Curve& curve) {
+    size_t size = sizeof(curve);
+    return nvs_get_blob(handle, NVS_KEY, &curve, &size) == ESP_OK && size == sizeof(curve) && curve.valid();
+  }
+
+  const Curve& stored_() {
+    if (!loaded_) {
+      nvs_handle_t handle;
+      if (nvs_open("esphome", NVS_READONLY, &handle) == ESP_OK) {
+        Curve data{};
+        if (read_(handle, data)) saved_ = data;
+        nvs_close(handle);
+      }
+      loaded_ = true;
+    }
+    return saved_;
+  }
+
+  bool save_(const Curve& curve) {
+    nvs_handle_t handle;
+    if (nvs_open("esphome", NVS_READWRITE, &handle) != ESP_OK) return false;
+    Curve readback{};
+    const bool saved = nvs_set_blob(handle, NVS_KEY, &curve, sizeof(curve)) == ESP_OK && nvs_commit(handle) == ESP_OK &&
+                       read_(handle, readback) && readback.context == curve.context && readback.lph == curve.lph;
+    nvs_close(handle);
+    if (saved) {
+      saved_ = readback;
+      loaded_ = true;
+    }
+    return saved;
+  }
+
+  static void publish_(const char* status) {
+    id(oq_flow_calibration_status_value) = status;
+    ESP_LOGI("quatt.cm100.flow_cal", "%s", status);
+  }
+
+  void publish_step_() const {
+    char message[48];
+    std::snprintf(message, sizeof(message), "RUNNING %u/%u (iPWM %d)", static_cast<unsigned>(sweep_.point() + 1),
+                  static_cast<unsigned>(POINT_COUNT), sweep_.target());
+    publish_(message);
+  }
+
+  static void finish_(const char* status, int state, bool keep_cm100 = true) {
+    id(oq_flow_calibration_ipwm) = 1000;
+    oq_commissioning::clear_container(keep_cm100 && id(oq_control_mode_code) == 100, state);
+    publish_(status);
+  }
+};
+
+inline Runtime& runtime() {
+  static Runtime instance;
+  return instance;
+}
+
+}  // namespace oq_flow_calibration

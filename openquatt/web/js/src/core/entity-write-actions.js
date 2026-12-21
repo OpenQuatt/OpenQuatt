@@ -231,11 +231,12 @@ export async function commitSelect(key, option) {
   const entity = ENTITY_DEFS[key];
   const previousEntity = state.entities[key] ? { ...state.entities[key] } : null;
   const verifyControlModeOverride = key === "controlModeOverride";
+  const verifyFlowPath = key === "qFlowPath";
   const previousUnconfirmedOverride = state.unconfirmedControlModeOverride;
   const tariffSelection = isTariffSelectionField(key);
   const controlRoot = state.root?.getRootNode?.() ?? globalThis.document;
   const restoreTariffFocus = tariffSelection && controlRoot?.activeElement?.dataset?.oqField === key;
-  const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
+  const verifySelection = verifyFlowPath || key === "waterSupplySource" || key === "localWaterSupplyTempSource"
     || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode"
     || key === "heatingSourceChoice" || tariffSelection;
   const verify = verifySelection || verifyControlModeOverride;
@@ -268,11 +269,11 @@ export async function commitSelect(key, option) {
         ? await fetchWithTimeout(url, { method: "POST" }, ENTITY_REQUEST_TIMEOUT_MS)
         : await fetch(url, { method: "POST" });
     } catch (error) {
-      if (!verifyControlModeOverride) throw error;
+      if (!verifyControlModeOverride && !verifyFlowPath) throw error;
       // The controller may already have queued the write. Only retry readback.
     }
     if (verify && !isCurrent()) return false;
-    if (response && !response.ok && (!verifyControlModeOverride || response.status < 500)) {
+    if (response && !response.ok && (!(verifyControlModeOverride || verifyFlowPath) || response.status < 500)) {
       if (verifyControlModeOverride) state.unconfirmedControlModeOverride = previousUnconfirmedOverride;
       throw new Error(`HTTP ${response.status}`);
     }
@@ -281,6 +282,10 @@ export async function commitSelect(key, option) {
       if (!isCurrent()) return false;
     }
     if (verifyControlModeOverride) state.unconfirmedControlModeOverride = "";
+    if (verifyFlowPath) {
+      await refreshEntities(["qFlowSource", "flowEmergencyStatus", "flowEmergencyRange"], "state");
+      if (!isCurrent()) return false;
+    }
     delete state.drafts[key];
     delete state.inputDrafts[key];
     state.controlNotice = verifyControlModeOverride
@@ -292,6 +297,7 @@ export async function commitSelect(key, option) {
           ? t("actions.autoDetect")
           : t("actions.switchStarted", { option })
       : t("actions.entityUpdated", { name: getEntityFeedbackName(key) });
+    if (verifyFlowPath) return true;
     recordEntityChange(key, previousEntity?.value ?? previousEntity?.state, option);
     if (verifyControlModeOverride) return true;
     if (key === "firmwareUpdateChannel") {
@@ -1196,6 +1202,8 @@ export async function triggerNamedButton(key, options = {}) {
       "boilerPowerTestStart",
       "boilerPowerTestAbort",
       "boilerPowerTestApply",
+      "flowCalibrationStart",
+      "flowCalibrationAbort",
       "flowAutotuneStart",
       "flowAutotuneAbort",
       "flowAutotuneApply",

@@ -322,6 +322,50 @@ test("focuspaneel groepeert alle signalen in vaste volgorde en rendert één ins
   assert.doesNotMatch(markup, /Bronwaarden tonen|>Relevant<|>Alles</);
 });
 
+test("Noodbedrijf staat alleen in Flowpad en vereist een geldige ijklijn", () => {
+  setSourceSelectionState(true);
+  setLocale("nl");
+  Object.assign(state.entities, {
+    flowSource: valueEntity("Outdoor unit"),
+    qFlowSource: { value: "Auto", option: ["Auto", "Outdoor unit", "Local"] },
+    qFlowPath: { value: "Auto", option: ["Auto", "Outdoor unit", "Local", "Emergency pump curve"] },
+    flowEmergencyStatus: valueEntity("IDLE"),
+    flowEmergencyRange: valueEntity("—"),
+  });
+  let markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Emergency pump curve" +disabled>Noodbedrijf via ijklijn/);
+  assert.doesNotMatch(markup, /flowEmergencySetpoint|Noodbedrijf inschakelen/);
+  assert.doesNotMatch(markup, /Sla eerst een ijklijn op|Service → Flowschatting/);
+
+  state.settingsInfoOpen = "qFlowSource-info";
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(markup, /class="oq-settings-info-popover" >[\s\S]*?<p>Sla eerst een ijklijn op via <a href="\?view=settings&amp;section=service&amp;modal=service-task-flow-calibration" data-oq-action="open-service-task-modal" data-service-task="flow-calibration">Service → Flowschatting<\/a>\.<\/p>/);
+
+  delete state.entities.flowEmergencyRange;
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.doesNotMatch(markup, /Sla eerst een ijklijn op/);
+
+  state.entities.flowEmergencyRange = valueEntity("0-1140");
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Auto" selected>/);
+  assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Emergency pump curve" +>Noodbedrijf via ijklijn/);
+  assert.doesNotMatch(markup, /Sla eerst een ijklijn op/);
+
+  state.entities.qFlowPath.value = "Emergency pump curve";
+  state.entities.flowEmergencyStatus = valueEntity("ACTIVE 450");
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Emergency pump curve" selected>Noodbedrijf via ijklijn/);
+  assert.match(markup, /Pompaansturing 450 iPWM/);
+
+  state.entities.flowEmergencyStatus = valueEntity("BLOCKED_CURVE");
+  state.entities.flowEmergencyRange = valueEntity("—");
+  state.entities.qFlowPath.value = "Auto";
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(markup, /De flowinstellingen zijn gewijzigd. De gewone pompregeling is actief/);
+  assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Auto" selected>Auto/);
+  assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("flowEmergencyStatus"));
+});
+
 test("focus blijft behouden bij nieuwe bronwaarden en valt veilig terug wanneer het signaal ontbreekt", () => {
   setSourceSelectionState(true);
   state.settingsInfoOpen = "mqttRoomTemperature-info";
