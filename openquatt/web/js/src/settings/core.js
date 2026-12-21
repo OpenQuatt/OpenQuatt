@@ -1,7 +1,7 @@
 import { refreshTariffChart } from "../core/electricity-tariff-forecast.js";
 import { patchTariffChart } from "./electricity-tariff-chart.js";
 import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
-import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
+import { getBinaryEntityState, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { renderOqIcon, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "../core/config.js";
 import { isCurveMode } from "../core/domain-helpers.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
@@ -183,6 +183,12 @@ function syncFrequencyRangeControl(control) {
     const activeGroup = SETTINGS_GROUP_IDS.has(state.settingsGroup) ? state.settingsGroup : SETTINGS_GROUPS[0].id;
     if (activeGroup === "service" || (activeGroup === "integrations" && state.focusedField)) {
       return false;
+    }
+    if (activeGroup === "integrations") {
+      const unknownSwitch = stack.querySelector("[data-oq-pt1000-unknown]");
+      const knownSwitch = stack.querySelector('[data-control-key="pt1000IgnoreFaults"]');
+      if ((unknownSwitch && getBinaryEntityState("pt1000IgnoreFaults") !== null)
+          || (knownSwitch && getBinaryEntityState("pt1000IgnoreFaults") === null)) return false;
     }
 
     const navButtons = nav.querySelectorAll(".oq-settings-group-button");

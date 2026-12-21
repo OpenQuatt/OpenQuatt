@@ -219,7 +219,10 @@ export { hasEntity } from "./entity-store.js";
 
   // Strict binary state for controls that must distinguish unknown from inactive.
   export function getBinaryEntityState(key) {
-    const entity = state.entities[key];
+    return parseBinaryEntityState(state.entities[key]);
+  }
+
+  export function parseBinaryEntityState(entity) {
     if (!entity) {
       return null;
     }

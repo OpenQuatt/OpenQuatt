@@ -77,6 +77,7 @@ test("usage telemetry preview maps live entity values to the wire contract", () 
     trendHistoryFlashEnabled: false,
     decisionLogHistoryEnabled: false,
     lifetimeEnergyHistoryEnabled: true,
+    pt1000IgnoreFaults: true,
   }, {
     messageId: "preview-message-id",
     mqttEnabled: false,
@@ -135,6 +136,7 @@ test("usage telemetry preview maps live entity values to the wire contract", () 
     decision_log_flash_enabled: false,
     energy_history_flash_enabled: true,
     house_learning_enabled: null,
+    pt1000_ignore_faults_enabled: true,
     ram_log_history_enabled: true,
   });
   const largeCounterPayload = {
@@ -219,8 +221,17 @@ test("passive learning telemetry contains only the optional switch state", () =>
   for (const locale of ["nl", "en"]) {
     setLocale(locale, { persist: false });
     assert.match(t("usage.inFeaturesCopy"), locale === "nl" ? /passief leren/ : /passive learning/);
+    assert.match(t("usage.inFeaturesCopy"), locale === "nl" ? /PT1000-foutuitzondering/ : /PT1000 fault override/);
   }
   setLocale("nl", { persist: false });
+});
+
+test("PT1000 fault override preview reports its optional switch state", () => {
+  for (const [value, expected] of [["ON", true], ["OFF", false], [undefined, null]]) {
+    assert.equal(createUsageTelemetryPreview({ pt1000IgnoreFaults: value }).pt1000_ignore_faults_enabled, expected);
+  }
+  assert.ok(USAGE_TELEMETRY_PREVIEW_ENTITY_KEYS.includes("pt1000IgnoreFaults"));
+  assert.equal(ENTITY_DEFS.pt1000IgnoreFaults.name, "PT1000 Ignore Faults");
 });
 
 test("time validity is derived from the device clock text entity", () => {

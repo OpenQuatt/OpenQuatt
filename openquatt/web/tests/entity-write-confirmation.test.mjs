@@ -182,6 +182,116 @@ test("an older entity refresh cannot overwrite confirmed defrost recovery", asyn
   assert.equal(state.entities[defrostRecoveryKey].value, true);
 });
 
+const pt1000Key = "pt1000IgnoreFaults";
+const pt1000Path = "/switch/PT1000%20Ignore%20Faults";
+const pt1000Entity = (value) => ({ value, state: value ? "ON" : "OFF" });
+const pt1000Readback = (value) => response({ entities: { [pt1000Key]: pt1000Entity(value) }, missing: [] });
+
+test("PT1000-schakelaar bevestigt beide standen met één write", async (t) => {
+  confirmationClock(t);
+  for (const requested of [true, false]) {
+    state.entities[pt1000Key] = pt1000Entity(!requested);
+    let reads = 0;
+    const writes = [];
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+      if (url === "/auth/status") return response({});
+      if (url === "/openquatt/entities") {
+        assert.equal(state.entities[pt1000Key], undefined);
+        assert.equal(state.controlNotice, "");
+        return pt1000Readback(++reads > 1 ? requested : !requested);
+      }
+      assert.equal(options.method, "POST");
+      writes.push(url);
+      return response({});
+    });
+    await commitSwitch(pt1000Key, requested);
+    assert.deepEqual(writes, [pt1000Path + (requested ? "/turn_on" : "/turn_off")]);
+    assert.equal(state.entities[pt1000Key].value, requested);
+    assert.equal(state.controlError, "");
+    assert.ok(state.controlNotice);
+  }
+});
+
+test("een ingehaalde PT1000-write laat geen verouderde stand zien", async (t) => {
+  state.entities[pt1000Key] = pt1000Entity(false);
+  const started = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(url, pt1000Path + "/turn_on");
+    started.resolve();
+    return pending.promise;
+  });
+  const write = commitSwitch(pt1000Key, true);
+  await started.promise;
+  assert.equal(state.entities[pt1000Key], undefined);
+  startEntityWriteAction("save-other");
+  pending.resolve(response({}));
+  await write;
+  assert.equal(state.entities[pt1000Key], undefined);
+  assert.equal(state.controlNotice, "");
+  assert.equal(state.busyAction, "save-other");
+});
+
+test("PT1000-schakelaar meldt onbevestigde en mislukte writes als onbekend", async (t) => {
+  confirmationClock(t);
+  for (const failWrite of [false, true]) {
+    state.entities[pt1000Key] = pt1000Entity(false);
+    let writes = 0;
+    t.mock.method(globalThis, "fetch", async (url) => {
+      if (url === "/openquatt/entities") return pt1000Readback(false);
+      assert.equal(url, pt1000Path + "/turn_on");
+      writes += 1;
+      return response({}, failWrite ? 500 : 200);
+    });
+    await commitSwitch(pt1000Key, true);
+    assert.equal(writes, 1);
+    assert.equal(state.entities[pt1000Key], undefined);
+    assert.match(state.controlError, failWrite ? /HTTP 500/ : /niet bevestigd/);
+    assert.equal(state.controlNotice, "");
+  }
+});
+
+test("PT1000-schakelaar negeert verouderde polls en herstelt na een leesfout", async (t) => {
+  confirmationClock(t);
+  state.entities[pt1000Key] = pt1000Entity(false);
+  const started = Promise.withResolvers();
+  const stale = Promise.withResolvers();
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url === "/auth/status" || url === pt1000Path + "/turn_on") return response({});
+    assert.equal(url, "/openquatt/entities");
+    if (++reads === 1) {
+      started.resolve();
+      return stale.promise;
+    }
+    return pt1000Readback(true);
+  });
+  const refresh = refreshEntities([pt1000Key]);
+  await started.promise;
+  await commitSwitch(pt1000Key, true);
+  stale.resolve(pt1000Readback(false));
+  await refresh;
+  assert.equal(state.entities[pt1000Key].value, true);
+
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("offline"); });
+  await refreshEntities([pt1000Key]);
+  assert.equal(state.entities[pt1000Key], undefined);
+  assert.match(state.controlError, /offline/);
+  t.mock.method(globalThis, "fetch", async () => pt1000Readback(true));
+  await refreshEntities([pt1000Key]);
+  assert.equal(state.entities[pt1000Key].value, true);
+});
+
+test("PT1000-schakelaar accepteert geen ongeldige of tegenstrijdige uitlezing", async (t) => {
+  for (const entity of [{}, { value: true, state: "OFF" }, { value: "unknown", state: "unknown" }]) {
+    state.entities[pt1000Key] = pt1000Entity(false);
+    t.mock.method(globalThis, "fetch", async () => response({ entities: { [pt1000Key]: entity }, missing: [] }));
+    await refreshEntities([pt1000Key]);
+    assert.equal(state.entities[pt1000Key], undefined);
+    assert.ok(state.controlError);
+  }
+});
+
 function frequencyDevice(t, values, hp = "hp1") {
   const keys = ["MinHz", "MaxHz", "Scope"].map(suffix => `${hp}Exclude${suffix}`);
   const snapshot = () => Object.fromEntries(keys.map((key, index) => [key, { value: values[index] }]));

@@ -9,6 +9,18 @@ external_components:
 
 switch:
   - platform: template
+    id: oq_pt1000_ignore_master_initiated_fault_detection_faults
+    name: "PT1000 Ignore Faults"
+    icon: mdi:thermometer-alert
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(water_supply_temp_pt1000).set_ignore_master_initiated_fault_detection_faults(true);
+    on_turn_off:
+      - lambda: id(water_supply_temp_pt1000).set_ignore_master_initiated_fault_detection_faults(false);
+
+  - platform: template
     id: oq_post_dhw_run_through
     name: "Continue heat pump after hot water"
     icon: mdi:heat-pump
@@ -226,4 +238,5 @@ interval:
           }
 
           read_attempted = true;
+          id(water_supply_temp_pt1000).set_ignore_master_initiated_fault_detection_faults(id(oq_pt1000_ignore_master_initiated_fault_detection_faults).state);
           id(water_supply_temp_pt1000).update();
