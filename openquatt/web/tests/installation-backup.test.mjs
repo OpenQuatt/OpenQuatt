@@ -7,8 +7,9 @@ globalThis.window = { location: { pathname: "/" }, setTimeout, clearTimeout };
 const { buildInstallationBackupFile, collectInstallationBackup, readInstallationBackup } = await import(
   "../js/src/features/installation-backup.js"
 );
-const { fetchSettingsBackupMqttStatus, getSettingsBackupRestoreSelection, handleStorageHistoryAction, parseSettingsBackupPayload,
+const { buildSettingsBackupSnapshot, fetchSettingsBackupMqttStatus, getSettingsBackupRestoreSelection, handleStorageHistoryAction, parseSettingsBackupPayload,
   restoreSettingsBackup, setSettingsBackupRestoreSection } = await import("../js/src/features/storage-history.js");
+const { exportFlowCalibrationBackup, restoreFlowCalibrationBackup } = await import("../js/src/features/flow-calibration-backup.js");
 const { renderSettingsBackupSection } = await import("../js/src/settings/storage.js");
 const { renderSystemModal } = await import("../js/src/features/header-status.js");
 const { handleSystemAction } = await import("../js/src/features/system-actions.js");
@@ -39,12 +40,14 @@ const archiveDay = {
   weather: [[epoch]],
 };
 
-test("Een volledige back-up bewaart de tariefgegevens bij de instellingen", async () => {
+test("Een volledige back-up bewaart tariefgegevens en een flow-ijklijn bij de instellingen", async () => {
   const tariffs = { version: 1, catalog: "00".repeat(468), corrections: "00".repeat(536) };
-  const file = buildInstallationBackupFile({ ...settings, tariffs }, energy, null, null);
+  const curve = `2-${"1".repeat(112)}`;
+  const file = buildInstallationBackupFile({ ...settings, tariffs, flow_calibration: curve }, energy, null, null);
   const text = await file.text();
   const parsed = parseSettingsBackupPayload(text, "backup.json");
   assert.deepEqual(parsed.tariffs, tariffs);
+  assert.equal(parsed.flow_calibration, curve);
   assert.equal(parsed.settingsIncluded, true);
   assert.throws(() => parseSettingsBackupPayload(text.replace(tariffs.corrections, "ongeldig"), "backup.json"));
 
@@ -71,6 +74,57 @@ test("Een volledige back-up bewaart de tariefgegevens bij de instellingen", asyn
     [8, 0xffffffff, 0xffffffff, 800, [0, 14, 2]],
     [9, 0xffffffff, 0xffffffff, 700, undefined],
   ]);
+});
+
+test("the curve survives both backup formats and is optional in older files", async () => {
+  const curve = `2-${"1".repeat(112)}`;
+  const snapshot = buildSettingsBackupSnapshot(null, {}, curve);
+  const combined = buildInstallationBackupFile(snapshot, null, null, null);
+  assert.equal(parseSettingsBackupPayload(JSON.stringify(snapshot)).flow_calibration, curve);
+  assert.equal(parseSettingsBackupPayload(await combined.text()).flow_calibration, curve);
+  assert.equal(Object.hasOwn(parseSettingsBackupPayload(JSON.stringify(settings)), "flow_calibration"), false);
+});
+
+test("the curve restore waits for the controller's acknowledgement of this request", async (testContext) => {
+  const curve = `2-${"2".repeat(112)}`;
+  let stateValue = `;${curve}`;
+  let pending = "";
+  let confirm = "saved";
+  let submissions = 0;
+  testContext.mock.method(globalThis, "fetch", async (path, { method }) => {
+    const url = new URL(path, "http://localhost");
+    if (method === "POST") {
+      submissions++;
+      assert.equal(url.pathname, "/openquatt/flow-calibration/backup");
+      const [token, payload] = url.searchParams.get("value").split(":");
+      assert.match(token, /^[0-9a-f]{16}$/);
+      assert.equal(payload, curve);
+      pending = `${token}:${confirm};${curve}`;
+      return new Response();
+    }
+    const value = stateValue;
+    if (pending) stateValue = pending;
+    pending = "";
+    return Response.json({ value });
+  });
+
+  assert.equal(await exportFlowCalibrationBackup(), curve);
+  await restoreFlowCalibrationBackup(curve);
+  confirm = "incompatible";
+  await assert.rejects(restoreFlowCalibrationBackup(curve), (error) =>
+    error.message === "De ijklijn past niet bij de huidige flowconfiguratie." ||
+    error.message === "The pump flow curve does not match the current flow configuration.");
+  confirm = "controller";
+  const missingIdentity = /herkomst|origin/;
+  await assert.rejects(restoreFlowCalibrationBackup(curve), missingIdentity);
+  assert.equal(submissions, 3);
+  const unbound = `1-${curve.slice(34)}`;
+  await assert.rejects(restoreFlowCalibrationBackup(unbound), missingIdentity);
+  await assert.rejects(restoreFlowCalibrationBackup(`2-${curve.slice(34)}`));
+  await assert.rejects(restoreFlowCalibrationBackup(null));
+  assert.equal(submissions, 3);
+  stateValue = `;${unbound}`;
+  assert.equal(await exportFlowCalibrationBackup(), null);
 });
 
 function streamedEnergy(t) {

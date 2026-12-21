@@ -1,7 +1,8 @@
-#include "../../openquatt/includes/service/tasks/oq_flow_calibration_curve.h"
+#include "../../openquatt/includes/service/tasks/oq_flow_calibration_backup.h"
 
 #include <cassert>
 #include <cmath>
+#include <string>
 
 using namespace oq_flow_calibration;
 
@@ -179,6 +180,38 @@ void rejects_falling_and_flat_curves() {
   assert(plateau(sweep, sweep.step_since(), 300) == Progress::IMPLAUSIBLE);
 }
 
+void backup_round_trips_exact_flows_and_rejects_bad_input() {
+  const Curve original{1, 0x1234abcd, {0, 100.125f, 200.18f, 200.18f, 400, 500.1f, 600, 800, 1000}};
+  BackupDeviceId controller{};
+  controller.fill('a');
+  BackupDeviceId other = controller;
+  other.back() = 'b';
+  const BackupDeviceId unknown{};
+  const std::string encoded(encode_curve_backup(original, controller).data());
+  const size_t context_start = BACKUP_VERSION.size() + controller.size();
+  const size_t flow_start = context_start + BACKUP_HEX_WIDTH;
+  assert(encoded.substr(context_start, BACKUP_HEX_WIDTH) == "1234abcd");
+  Curve restored{};
+  assert(decode_curve_backup(encoded, other, restored) == BackupDecode::DEVICE_MISMATCH);
+  assert(decode_curve_backup(encoded, unknown, restored) == BackupDecode::DEVICE_MISMATCH);
+  assert(!restored.valid());
+  assert(std::string(encode_curve_backup(original, unknown).data()) == "-");
+  assert(decode_curve_backup(encoded, controller, restored) == BackupDecode::VALID);
+  assert(restored.context == original.context && restored.lph == original.lph);
+  for (const auto& malformed :
+       {encoded.substr(1), "1-" + encoded.substr(context_start), "2-" + encoded.substr(context_start), encoded + "0"}) {
+    assert(decode_curve_backup(malformed, controller, restored) == BackupDecode::INVALID);
+  }
+  for (const auto* invalid_flow : {"7fc00000", "447a0000"}) {
+    auto invalid = encoded;
+    invalid.replace(flow_start, BACKUP_HEX_WIDTH, invalid_flow);
+    assert(decode_curve_backup(invalid, controller, restored) == BackupDecode::INVALID);
+  }
+  auto invalid_context = encoded;
+  invalid_context.replace(context_start, BACKUP_HEX_WIDTH, "00000000");
+  assert(decode_curve_backup(invalid_context, controller, restored) == BackupDecode::INVALID);
+}
+
 }  // namespace
 
 int main() {
@@ -193,4 +226,5 @@ int main() {
   zero_window_restarts_after_invalid_flow_or_lost_pump_confirmation();
   estimates_remaining_time_from_completed_steps();
   rejects_falling_and_flat_curves();
+  backup_round_trips_exact_flows_and_rejects_bad_input();
 }

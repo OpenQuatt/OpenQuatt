@@ -539,6 +539,7 @@ class WebServer final : public Component, public AsyncWebHandler {
   bool canHandle(AsyncWebServerRequest* request) const override;
   /// Override the web handler's handleRequest method.
   void handleRequest(AsyncWebServerRequest* request) override;
+  void handle_flow_calibration_backup_(AsyncWebServerRequest* request);
   /// This web handle is not trivial.
   bool isRequestHandlerTrivial() const override;  // NOLINT(readability-identifier-naming)
 

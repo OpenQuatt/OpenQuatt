@@ -3,7 +3,15 @@
 #include <cstdio>
 #include <string>
 
+#include "esp_idf_version.h"
+#include "esp_mac.h"
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+#include "psa/crypto.h"
+#else
+#include "mbedtls/sha256.h"
+#endif
 #include "nvs.h"
+#include "oq_flow_calibration_backup_http.h"
 #include "oq_flow_calibration_curve.h"
 #include "../../boiler/oq_otb_telemetry.h"
 #include "../../diagnostics/oq_pump_ipwm_feedback.h"
@@ -221,6 +229,43 @@ class Runtime {
     return result;
   }
 
+  BackupHttpState::Response backup_state() {
+    const auto& curve = stored_();
+    BackupHttpState::Response response{};
+    std::array<char, BACKUP_CURVE_LENGTH + 1> encoded{'-'};
+    if (curve.valid() && curve.context == context_()) encoded = encode_curve_backup(curve, backup_device_id_());
+    std::snprintf(response.data(), response.size(), "%s%s;%s", backup_token_.data(), backup_status_, encoded.data());
+    return response;
+  }
+
+  void restore_backup(std::string_view request) {
+    if (request.size() <= BACKUP_REQUEST_ID_LENGTH || request[BACKUP_REQUEST_ID_LENGTH] != ':') return;
+    const auto token = request.substr(0, BACKUP_REQUEST_ID_LENGTH);
+    uint32_t word;
+    if (!read_backup_hex(token.substr(0, BACKUP_HEX_WIDTH), word) ||
+        !read_backup_hex(token.substr(BACKUP_HEX_WIDTH), word))
+      return;
+    std::memcpy(backup_token_.data(), token.data(), token.size());
+
+    Curve candidate{};
+    const auto decoded =
+        decode_curve_backup(request.substr(BACKUP_REQUEST_ID_LENGTH + 1), backup_device_id_(), candidate);
+    if (decoded == BackupDecode::DEVICE_MISMATCH) {
+      backup_status_ = ":controller";
+    } else if (decoded == BackupDecode::INVALID) {
+      backup_status_ = ":invalid";
+    } else if (running() || use_curve_) {
+      backup_status_ = ":busy";
+    } else if (candidate.context != context_()) {
+      backup_status_ = ":incompatible";
+    } else {
+      const auto& saved = stored_();
+      const bool unchanged = saved.context == candidate.context &&
+                             std::memcmp(saved.lph.data(), candidate.lph.data(), sizeof(candidate.lph)) == 0;
+      backup_status_ = (unchanged || save_(candidate)) ? ":saved" : ":storage";
+    }
+  }
+
   float estimate(int expected_pwm = 0) {
     const auto& curve = stored_();
     if (!curve.valid() || curve.context != context_() || id(boiler_active).state) return NAN;
@@ -245,6 +290,8 @@ class Runtime {
   uint8_t route_ = 0;
   bool loaded_ = false;
   Curve saved_{};
+  std::array<char, BACKUP_REQUEST_ID_LENGTH + 1> backup_token_{};
+  const char* backup_status_ = "";
   bool use_curve_ = false;
   int emergency_command_ = 0;
   uint64_t emergency_command_since_ = 0;
@@ -349,6 +396,39 @@ class Runtime {
     return true;
   }
 
+  static const BackupDeviceId& backup_device_id_() {
+    static const auto device_id = []() -> BackupDeviceId {
+      std::array<uint8_t, 6> mac{};
+      if (esp_efuse_mac_get_default(mac.data()) != ESP_OK || (mac.front() & 1U) ||
+          std::all_of(mac.begin(), mac.end(), [](uint8_t octet) { return octet == 0; }))
+        return {};
+
+      constexpr std::string_view domain = "OpenQuatt flow calibration backup v2";
+      alignas(32) std::array<uint8_t, domain.size() + mac.size()> input{};
+      std::memcpy(input.data(), domain.data(), domain.size());
+      std::memcpy(input.data() + domain.size(), mac.data(), mac.size());
+      alignas(32) std::array<uint8_t, 32> digest{};
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+      size_t digest_length = 0;
+      if (psa_hash_compute(PSA_ALG_SHA_256, input.data(), input.size(), digest.data(), digest.size(), &digest_length) !=
+              PSA_SUCCESS ||
+          digest_length != digest.size())
+        return {};
+#else
+      if (mbedtls_sha256(input.data(), input.size(), digest.data(), 0) != 0) return {};
+#endif
+
+      constexpr char hex[] = "0123456789abcdef";
+      BackupDeviceId encoded{};
+      for (size_t i = 0; i < encoded.size() / 2; ++i) {
+        encoded[2 * i] = hex[digest[i] >> 4];
+        encoded[2 * i + 1] = hex[digest[i] & 15];
+      }
+      return encoded;
+    }();
+    return device_id;
+  }
+
   static bool read_(nvs_handle_t handle, Curve& curve) {
     size_t size = sizeof(curve);
     return nvs_get_blob(handle, NVS_KEY, &curve, &size) == ESP_OK && size == sizeof(curve) && curve.valid();
@@ -403,6 +483,16 @@ class Runtime {
 inline Runtime& runtime() {
   static Runtime instance;
   return instance;
+}
+
+inline void update_backup_snapshot() { flow_backup_http.publish(runtime().backup_state()); }
+
+inline void init_backup_http() {
+  flow_backup_http.restore = [](std::string_view request) {
+    runtime().restore_backup(request);
+    update_backup_snapshot();
+  };
+  update_backup_snapshot();
 }
 
 }  // namespace oq_flow_calibration
