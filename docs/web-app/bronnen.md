@@ -11,6 +11,8 @@ Een bron levert een waarde aan OpenQuatt, bijvoorbeeld de kamertemperatuur. Het 
 
 `Auto` kiest volgens de regels van het betreffende signaal; het betekent niet dat altijd dezelfde integratie voorrang heeft. Een dauwpuntbron gebruikt bijvoorbeeld de hoogste geldige waarde, terwijl buitentemperatuur de laagste geldige waarde gebruikt. Zie [Instellingen en meetwaarden](../instellingen-en-meetwaarden.md#5-bronselectie) voor de bronregels.
 
+Bij **Sensorselectie → Watercircuit → Aanvoertemperatuur** verschijnt voor de lokale PT1000 de schakelaar **PT1000-fouten negeren**. Die onderdrukt alleen twee specifieke FORCE-openfouten; ze blijven geteld en als waarschuwing gelogd. Een onbetrouwbare temperatuur kan dan voor de regeling worden gebruikt: controleer eerst de sensor en bedrading. Een andere bron kiezen verandert de opgeslagen stand niet. Zie [Instellingen en meetwaarden](../instellingen-en-meetwaarden.md#5-bronselectie) voor de details.
+
 ## Open-Meteo als buitenbron
 
 De standaardfirmware voor Heatpump Controller Q Single en Duo bevat de

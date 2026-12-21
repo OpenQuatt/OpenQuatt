@@ -4415,7 +4415,7 @@
       return;
     }
     entity.value = Boolean(enabled);
-    entity.state = name === "Power House - Defrost recovery" ? (enabled ? "ON" : "OFF") : Boolean(enabled);
+    entity.state = ["Power House - Defrost recovery", "PT1000 Ignore Faults"].includes(name) ? (enabled ? "ON" : "OFF") : Boolean(enabled);
     if (name === "Usage statistics") {
       setEntity("binary_sensor", "Usage statistics choice configured", { value: true, state: true });
     }

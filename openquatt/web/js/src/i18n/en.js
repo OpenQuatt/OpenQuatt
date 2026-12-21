@@ -2608,6 +2608,8 @@ export default {
     sigCurveModifier: "Heating curve offset",
     selSource: "Source",
     selLocalSensor: "Local sensor",
+    pt1000IgnoreFaults: "Ignore PT1000 faults",
+    pt1000IgnoreFaultsWarning: "Ignores only RTDIN- and REFIN- FORCE-open faults between measurements. The faults are still counted and logged as warnings. An unreliable temperature may be used for control: check the sensor and wiring first.",
     selOutside: "Outside source",
     selFlowPath: "Flow path",
     emergencyFlow: {

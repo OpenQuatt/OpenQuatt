@@ -2608,6 +2608,8 @@ export default {
     sigCurveModifier: "Stooklijn-offset",
     selSource: "Bron",
     selLocalSensor: "Lokale sensor",
+    pt1000IgnoreFaults: "PT1000-fouten negeren",
+    pt1000IgnoreFaultsWarning: "Negeert alleen de RTDIN- en REFIN- FORCE-openfouten tussen metingen. De fouten blijven geteld en worden als waarschuwing gelogd. Een onbetrouwbare temperatuur kan voor de regeling worden gebruikt: controleer eerst de sensor en bedrading.",
     selOutside: "Buiten bron",
     selFlowPath: "Flowpad",
     emergencyFlow: {

@@ -451,8 +451,10 @@ export async function commitSwitch(key, enabled) {
   const isLearningSwitch = key === "houseLearningEnabled";
   const isWeatherSwitch = key === "weatherEnabled";
   const isArchiveSwitch = key === "measurementArchiveEnabled";
-  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch || key === "phDefrostRecoveryEnabled";
-  const name = isArchiveSwitch ? t("measurementArchive.title") : isWeatherSwitch ? t("weather.enableLabel") : getEntityFeedbackName(key);
+  const isPt1000Switch = key === "pt1000IgnoreFaults";
+  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch || key === "phDefrostRecoveryEnabled" || isPt1000Switch;
+  const name = isArchiveSwitch ? t("measurementArchive.title") : isWeatherSwitch ? t("weather.enableLabel")
+    : isPt1000Switch ? t("settingsIntegrations.pt1000IgnoreFaults") : getEntityFeedbackName(key);
   if ((confirmedSwitch && state.busyAction) || (isLearningSwitch && state.houseLearningReset === "pending")) return;
   if (isLearningSwitch) {
     state.houseLearningRequestId += 1;
@@ -471,6 +473,7 @@ export async function commitSwitch(key, enabled) {
     && (!isWeatherSwitch || weatherRevision === state.weatherConfigRevision);
   state.controlNotice = "";
   state.controlError = "";
+  if (isPt1000Switch) delete state.entities[key];
   render();
 
   try {
@@ -526,6 +529,7 @@ export async function commitSwitch(key, enabled) {
     render();
   } catch (error) {
     if (confirmedSwitch && !isCurrent()) return;
+    if (isPt1000Switch) delete state.entities[key];
     state.controlError = t("actions.entityAdjustFailed", { name, error: error.message });
     render();
   } finally {
