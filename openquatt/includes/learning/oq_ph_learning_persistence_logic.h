@@ -95,18 +95,21 @@ struct LearningJournalStore {
     const size_t slot_size = sizeof(bytes[0]);
     if (memcmp(backup.bytes + active_slot * slot_size, bytes[active_slot], slot_size) != 0) return false;
     const auto* previous = bytes[1 - active_slot];
-    if (memcmp(backup.bytes + (1 - active_slot) * slot_size, previous, slot_size) == 0) return true;
+    const auto* saved_previous = backup.bytes + (1 - active_slot) * slot_size;
+    const auto saved_slot = slot_view_(saved_previous);
+    const auto saved = inspect_learning_journal(saved_slot, context.bytes, context.size, UINT32_MAX, quality);
+    const bool saved_usable = saved.status == LearningJournalStatus::OK;
+    // Refuse before erasing a valid companion that could not be accepted on
+    // retry. Ordinary journal loading still permits older calibration contexts.
+    if (saved_usable && (saved.sequence >= sequence || saved.context_size != context.size ||
+                         memcmp(saved_slot.bytes + kLearningJournalHeaderBytes, context.bytes, context.size) != 0))
+      return false;
+    if (memcmp(saved_previous, previous, slot_size) == 0) return true;
 
     // A torn recovery write can damage the destination, never the source.
-    // Allow retry with the saved companion only if the live companion is now
-    // unreadable and the saved one is an older, fully validated journal.
+    // Retry only with a validated older companion if the live one is unreadable.
     const auto live = inspect_learning_journal(slot_view_(previous), context.bytes, context.size, UINT32_MAX, quality);
-    if (live.status == LearningJournalStatus::OK) return false;
-    const auto saved_slot = previous_clock_journal(backup);
-    const auto saved = inspect_learning_journal(saved_slot, context.bytes, context.size, UINT32_MAX, quality);
-    return saved.status == LearningJournalStatus::OK && saved.sequence < sequence &&
-           saved.context_size == context.size &&
-           memcmp(saved_slot.bytes + kLearningJournalHeaderBytes, context.bytes, context.size) == 0;
+    return saved_usable && live.status != LearningJournalStatus::OK;
   }
 
   template <typename Read>
@@ -133,6 +136,9 @@ struct LearningJournalStore {
       status = "waiting_for_clock";
       return false;
     }
+    // Distinct valid copies with the same sequence are not an empty archive.
+    // Leave them untouched instead of letting the next save overwrite one.
+    if (selected.status == LearningJournalStatus::AMBIGUOUS_SEQUENCE) return fail("ambiguous_sequence");
     if (selected.status != LearningJournalStatus::OK) {
       status = "no_compatible_history";
       return false;
