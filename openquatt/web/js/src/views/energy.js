@@ -14,6 +14,7 @@ import { formatDate, formatNumber, t } from "../i18n/index.js";
 import { replaceOuterHtmlIfSignatureChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
 import { getTariffCosts } from "../core/tariff-corrections.js";
+import { historicalContractRanges } from "../core/tariff-contracts.js";
 import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCosts } from "./energy-costs.js";
 
   export function renderOverviewEnergyRow([labelKey, key]) {
@@ -258,6 +259,8 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
       }
       const existing = byDate.get(record.dateKey);
       if (!existing || record.sequence >= existing.sequence) {
+        if (record.source === "flash" && existing?.source === "flash" && record.sequence === existing.sequence)
+          record.partial = true;
         byDate.set(record.dateKey, record);
       }
     });
@@ -1271,13 +1274,17 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
     const costsByDay = parseEnergyCostRecords(state.energyHistoryRaw);
     const { revision, pending, unavailable, needsReview } = tariffs;
     const changes = pending || unavailable ? null : tariffs.days;
+    const plan = state.energyHistoryTariffPlan;
+    const controller = state.energyHistoryCsrfToken.replace(/\.\d+$/, "");
+    const ranges = !pending && !unavailable && plan && controller === plan.csrfToken
+      ? historicalContractRanges(plan) : [];
     const bucketKey = (record) => activeView === "year" ? record.year * 100 + record.month
       : activeView === "all" ? record.year : record.dateKey;
     const bookedCosts = new Map(viewModel.buckets.map((bucket) => [bucketKey(bucket), []]));
     // Join stored costs to the real daily records before grouping them. A
     // synthetic month/year bucket is not the first day's cost record.
     for (const record of records) {
-      bookedCosts.get(bucketKey(record))?.push(dailyEnergyCosts(record, costsByDay.get(record.dateKey), changes?.get(record.dateKey)));
+      bookedCosts.get(bucketKey(record))?.push(dailyEnergyCosts(record, costsByDay.get(record.dateKey), changes?.get(record.dateKey), ranges));
     }
     const totals = sumEnergyCosts([...bookedCosts.values()].flat());
     const costSummary = costsByDay.size || totals.adjusted ? totals : null;

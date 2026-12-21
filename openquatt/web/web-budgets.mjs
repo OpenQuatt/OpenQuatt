@@ -161,7 +161,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // CM98 start setting: +187 B raw / +76 B gzip on d0912ee3 (Node 24.14.1); preserves raw headroom.
     // Tarieven 5 op dev 60826131: 1.764.130 B raw, 515.943 B gzip (Node 24.14.1).
     // Tariefhistorie met interne navigatie, periodeteller en correctiebedragen (Node 24.14.1).
-    raw: 1_762_100,
+    // Historical tariff management and fixed completions (Node 24.14.1).
+    raw: 1_764_100,
     gzipBaselineCeiling: 516_350,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

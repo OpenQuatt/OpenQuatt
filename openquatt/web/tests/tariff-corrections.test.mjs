@@ -362,13 +362,12 @@ test("Een oud dynamisch tarief bewerken biedt herberekenen van geboekt verbruik 
   assert.equal(posts[0].method, "7");
 });
 
-test("normaal/dal kan uitsluitend aanvullen, ook bij een nagebootste vervangactie", async t => {
+test("normaal/dal vult aan met uurverbruik en alleen op verzoek met een schatting", async t => {
   const { html, click, change, posts } = await applyRate(t,
     { mode: "nl", normal_micros: 300000, off_micros: 210000, off_start: 23, off_end: 7 },
     { ...fixedProjection, priced_units: 0, unpriced_units: 10000000, hourly_pico: "1250000000000", hourly_days: 1,
       estimated_pico: "1250000000000", estimated_days: 1 });
-  assert.doesNotMatch(html(), /value="replace"/);
-  change("action", "replace");
+  assert.match(html(), /value="fill" checked/);
   change("estimate", "1");
   await click("preview");
   assert.equal(posts[0].method, "5");
@@ -378,6 +377,21 @@ test("normaal/dal kan uitsluitend aanvullen, ook bij een nagebootste vervangacti
   assert.match(html(), /Met gemeten uurverbruik/);
   assert.match(html(), /Geschatte aanvulling/);
   assert.doesNotMatch(html(), / × |Verschil/);
+});
+
+test("een oud normaal/daltarief kan geboekte bedragen herberekenen met gemeten uurverbruik", async t => {
+  const { html, click, change, posts } = await applyRate(t,
+    { mode: "nl", normal_micros: 300000, off_micros: 210000, off_start: 23, off_end: 7 },
+    { ...fixedProjection, priced_units: 10000000, unpriced_units: 0, hourly_pico: "2600000000000", hourly_days: 2,
+      estimated_pico: null, estimated_days: 0 }, { afterEdit: true });
+  assert.match(html(), /value="fill" checked/);
+  change("action", "replace");
+  await click("preview");
+  assert.equal(posts[0].method, "9");
+  assert.equal(posts[0].basis, "1");
+  assert.equal(posts[0].dual, "nl,210000,23,7");
+  assert.match(html(), /Met gemeten uurverbruik/);
+  assert.doesNotMatch(html(), /Geschatte aanvulling/);
 });
 
 test("een bestaande correctie blokkeert ook expliciet vervangen totdat de gebruiker die terugdraait", async t => {

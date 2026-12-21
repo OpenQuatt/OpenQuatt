@@ -9,7 +9,7 @@ import { fetchHistoryResource } from "./storage-history.js";
 import { refreshEnergyHistoryData } from "../core/storage-history-controls.js";
 import { dateText, addHistoricalRate, periodCalendarAction, periodFields, renderAndFocus, typedContractDate } from "../settings/tariff-contract-planner.js";
 import { contractDateInput, historicalContractRanges, loadContractPlan, tariffWorkspace } from "../core/tariff-contracts.js";
-import { method, correctionEuros, correctionRule, dateBefore, getTariffCosts, invalidateTariffCosts, loadCorrections, refreshTariffCosts, runCorrection } from "../core/tariff-corrections.js";
+import { method, correctionEuros, correctionRule, dateBefore, dual, dutchDual, getTariffCosts, invalidateTariffCosts, loadCorrections, refreshTariffCosts, reprice, runCorrection } from "../core/tariff-corrections.js";
 import { getIntlLocale, t } from "../i18n/index.js";
 
 const modal = "tariff-corrections";
@@ -28,9 +28,7 @@ function button(action, label, off, primary = false, i, context) {
     data-oq-action="${action}-tariff-corrections"${context ? ` aria-label="${escapeHtml(label + " · " + context)}"` : ""}${i === undefined ? "" : ` data-index="${i}"`}${disabled(off)}>${escapeHtml(label)}</button>`;
 }
 
-const dual = id => id === method.daily || id === method.nl;
 const average = id => id === method.average || id === method.repriceAverage;
-const reprice = id => id === method.repriceFixed || id === method.repriceAverage;
 const quantity = (units, carrier) => new Intl.NumberFormat(getIntlLocale(), { maximumFractionDigits: 6 }).format(units / 1e6)
   + (carrier === "gas" ? " m³" : " kWh");
 const rate = (micros, carrier) => new Intl.NumberFormat(getIntlLocale(), {
@@ -196,12 +194,18 @@ function draftRule(draft) {
 
 function contractFor(row) {
   return session.contracts?.find(c => c.carrier === row.carrier && (average(row.method) ? c.mode === "dynamic"
-    : dual(row.method) ? method[c.mode] === row.method && c.normal_micros === row.price_micros &&
+    : dual(row.method) ? dual(method[c.mode]) && (c.mode === "nl") === dutchDual(row.method) && c.normal_micros === row.price_micros &&
       ["off_micros", "off_start", "off_end"].every(key => row[key] === c[key]) : c.price_micros === row.price_micros)
     && c.start <= row.start && c.through >= dateBefore(row.until));
 }
 
-const canReprice = contract => !session.gap && (contract.mode === "dynamic" || (!contract.mode && !session.review));
+const canReprice = contract => !session.gap && (contract.mode || !session.review);
+
+function replacementMethod(contract) {
+  if (contract.mode === "dynamic") return method.repriceAverage;
+  if (contract.price_micros != null) return method.repriceFixed;
+  return contract.mode === "nl" ? method.repriceNl : method.repriceDaily;
+}
 
 function form(draft, locked) {
   const { contract } = draft;
@@ -219,10 +223,11 @@ function form(draft, locked) {
       <legend>${escapeHtml(t("tariffCorrection.existing"))}</legend>
       ${option(false, "tariffCorrection.fill", "tariffCorrection.fillHelp")}
       ${option(true, "tariffCorrection.replace", average(draft.method) ? "tariffCorrection.replaceAverage" : "tariffCorrection.replaceHelp")}
-    </fieldset>` : dual(draft.method) ? `<label class="oq-contract-field">
+    </fieldset>` : ""}
+    ${dual(draft.method) ? `<label class="oq-contract-field">
       <span><input type="checkbox" data-oq-correction-field="estimate"${draft.estimate ? " checked" : ""}${disabled(locked)}>
       ${escapeHtml(t("tariffCorrection.estimateRemainder"))}</span>
-      <small>${escapeHtml(t("tariffCorrection.hourlyHelp"))}</small></label>` : `<p>${escapeHtml(t("tariffCorrection.fillHelp"))}</p>`}
+      <small>${escapeHtml(t("tariffCorrection.hourlyHelp"))}</small></label>` : canReprice(contract) ? "" : `<p>${escapeHtml(t("tariffCorrection.fillHelp"))}</p>`}
   </div>`;
 }
 
@@ -253,13 +258,15 @@ function totals(result, rule) {
   const originalPrice = complete && booked !== null && Number.isSafeInteger(priced) && priced > 0
     ? t("costs.bookedAverage", { price: rate(Number(booked) / priced, rule.carrier) }) : t("tariffCorrection.originalSource");
   const original = amount("tariffCorrection.original", booked, result.original_days, rule.carrier === "gas");
-  const additions = rule.basis && "hourly_pico" in result
+  const hasBreakdown = dual(rule.method) && "hourly_pico" in result;
+  const additions = hasBreakdown
     ? amount("tariffCorrection.measuredHours", result.hourly_pico, result.hourly_days, false)
-      + (result.estimated_days ? amount("tariffCorrection.estimatedDays", result.estimated_pico, result.estimated_days, true) : "")
+      + (result.estimated_days ? amount(fill ? "tariffCorrection.estimatedDays" : "tariffCorrection.estimatedRepriceDays", result.estimated_pico, result.estimated_days, true) : "")
     : amount("tariffCorrection.extra", corrected, result.corrected_days, estimated);
   const values = fill ? original + additions
       + amount("tariffCorrection.after", total, covered, estimated && corrected !== null)
     : original + amount("tariffCorrection.afterReview", corrected, result.corrected_days, estimated)
+      + (hasBreakdown ? additions : "")
       + (comparable ? amount("tariffCorrection.difference", result.difference_pico, days, estimated) : "");
   const notice = !complete ? t("tariffCorrection.skipped", { count: days - covered, days })
     : fill && corrected === null && !result.corrected_days ? t("tariffCorrection.nothing")
@@ -496,7 +503,7 @@ export function updateCorrectionDraft(input) {
     const calendar = field === "month" || field === "year";
     if (field === "action") {
       if (!input.checked || !canReprice(draft.contract)) return true;
-      if (input.value === "replace") draft.method = draft.contract.mode === "dynamic" ? method.repriceAverage : method.repriceFixed;
+      if (input.value === "replace") draft.method = replacementMethod(draft.contract);
       else if (input.value === "fill") draft.method = contractDraft(draft.contract).method;
     } else if (field === "estimate") draft.estimate = input.checked;
     else if (field !== "price" || average(draft.method)) draft[field] = calendar ? Number(input.value) : input.value;

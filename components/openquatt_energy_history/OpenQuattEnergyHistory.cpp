@@ -691,13 +691,13 @@ class OpenQuattEnergyHistoryRequestHandler : public AsyncWebHandler {
         if (request->hasArg("method")) {
           uint32_t method{};
           if (!Handler::parse_import_uint32_(request->arg("method"), &method) ||
-              method > static_cast<uint32_t>(correction::Method::REPRICE_AVERAGE))
+              method > static_cast<uint32_t>(correction::Method::REPRICE_NL))
             return false;
           rule.method = static_cast<correction::Method>(method);
           if (rule.dual()) {
             costs::FixedContract product{0, 0, rule.rate};
             if (!costs::parse_contract_type(request->arg("dual"), product) || !product.dual() ||
-                (product.type == costs::ContractType::DUAL_NL) != (rule.method == correction::Method::NL))
+                (product.type == costs::ContractType::DUAL_NL) != rule.dutch_dual())
               return false;
             rule.off_start = product.off_start;
             rule.off_end = product.off_end;
@@ -1382,11 +1382,10 @@ correction::ReadStatus OpenQuattEnergyHistory::advance_correction_preview(
     if (valid && !candidate.partial && candidate.cost_expected && !matching) ++reader.unreadable_days_;
     if (reader.rule_.dual()) {
       const auto& rule = reader.rule_;
-      const costs::FixedElectricityRates rates{rule.rate, rule.off_rate,
-                                               rule.method == correction::Method::NL
-                                                   ? costs::FixedElectricityPlan::DUAL_NL
-                                                   : costs::FixedElectricityPlan::DUAL_DAILY,
-                                               rule.off_start, rule.off_end};
+      const costs::FixedElectricityRates rates{
+          rule.rate, rule.off_rate,
+          rule.dutch_dual() ? costs::FixedElectricityPlan::DUAL_NL : costs::FixedElectricityPlan::DUAL_DAILY,
+          rule.off_start, rule.off_end};
       const auto start = costs::contract_date_boundary(reader.date_);
       const auto end = costs::contract_date_boundary(reader.date_, true);
       if (rule.basis != correction::DualBasis::HOURLY) candidate.day_rate = rates.day_average(start, end);
@@ -2554,10 +2553,8 @@ bool OpenQuattEnergyHistory::contract_correction_current_(const correction::Rule
     if (rule.method == correction::Method::AVERAGE || rule.method == correction::Method::REPRICE_AVERAGE)
       return row.type == costs::ContractType::ENERGYZERO;
     if (rule.dual())
-      return row.dual() && (row.type == costs::ContractType::DUAL_NL) == (rule.method == correction::Method::NL) &&
-             row.price == rule.rate && row.off_price == rule.off_rate && row.off_start == rule.off_start &&
-             row.off_end == rule.off_end;
-    if (rule.reprice()) return row.type == costs::ContractType::FIXED && row.price == rule.rate;
+      return row.dual() && (row.type == costs::ContractType::DUAL_NL) == rule.dutch_dual() && row.price == rule.rate &&
+             row.off_price == rule.off_rate && row.off_start == rule.off_start && row.off_end == rule.off_end;
     return row.flat_rate() == rule.rate;
   }
   return false;
