@@ -5,6 +5,12 @@ RUNTIME = (ROOT / "openquatt/includes/control/oq_power_house_runtime.h").read_te
 DISPATCH_LOGIC = (ROOT / "openquatt/includes/control/oq_power_house_dispatch_logic.h").read_text()
 RUN_EXTENSION_LOGIC = (ROOT / "openquatt/includes/control/oq_power_house_run_extension_logic.h").read_text()
 class PowerHouseDemandContractTest(unittest.TestCase):
+    def test_response_profile_ramp_entities_allow_240_minutes(self):
+        rise = YAML.split("id: ph_demand_rise_time_min", 1)[1].split("  - platform:", 1)[0]
+        fall = YAML.split("id: ph_demand_fall_time_min", 1)[1].split("  - platform:", 1)[0]
+        self.assertIn("max_value: 240", rise)
+        self.assertIn("max_value: 240", fall)
+
     def test_missing_compressor_feedback_does_not_disable_dispatch_model(self):
         gate = RUNTIME.split("dispatch_input.performance_valid =", 1)[1].split(";", 1)[0]
         self.assertNotIn("feedback[", gate)
@@ -125,7 +131,9 @@ class PowerHouseDemandContractTest(unittest.TestCase):
         text = RUNTIME
         self.assertLess(text.index("decide_startup_demand("), text.index("this->demand_state_ = demand.next;"))
         self.assertLess(text.index("this->publish_startup_wait_("), text.index("this->demand_state_ = demand.next;"))
-        wait = text[text.index("void publish_startup_wait_("):text.index("static bool near_(")]
+        wait_start = text.index("void publish_startup_wait_(")
+        wait_end = text.index("template <typename T>", wait_start)
+        wait = text[wait_start:wait_end]
         for marker in ("oq_ph_request_hp1_level", "oq_ph_request_hp2_level", "oq_demand_raw",
                        "oq_strategy_requested_power_w", "oq_strategy_heat_request_active) = false",
                        "oq_strategy_output_valid) = false", "waiting_inputs", "input_timeout"):
