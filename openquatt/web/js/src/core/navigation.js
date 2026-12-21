@@ -197,6 +197,10 @@ export function getUrlSettingsGroup() {
 const tariffHistoryParam = "tariffHistory";
 
 export function isTariffHistoryOpen() {
+  return state.appView === "settings" && state.settingsGroup === "tariffs" && state.tariffHistoryOpen;
+}
+
+export function getUrlTariffHistoryOpen() {
   return new URLSearchParams(globalThis.window?.location?.search).get(tariffHistoryParam) === "1";
 }
 
@@ -294,7 +298,8 @@ export function syncUrlAppView(mode = "replace") {
       url.searchParams.delete("section");
       url.searchParams.delete("group");
     }
-    if (normalized !== "settings" || state.settingsGroup !== "tariffs") url.searchParams.delete(tariffHistoryParam);
+    if (isTariffHistoryOpen()) url.searchParams.set(tariffHistoryParam, "1");
+    else url.searchParams.delete(tariffHistoryParam);
     if (normalized === "control") {
       url.searchParams.set("controlTab", getControlReplayTabUrlToken());
       url.searchParams.set("controlPeriod", getControlReplayWindowUrlToken());
@@ -358,6 +363,7 @@ export function setAppView(view, options = {}) {
   const changed = state.appView !== normalized;
   if (changed && state.appView === "learning") invalidateHouseLearningShadow();
   state.appView = normalized;
+  if (normalized !== "settings") state.tariffHistoryOpen = false;
   const group = APP_VIEWS.find((item) => item.id === normalized)?.group;
   if (group) state.appViewGroupLast = { ...state.appViewGroupLast, [group]: normalized };
   if (normalized !== "settings" && state.usageTelemetryPreviewSurface === "settings-sharing") {

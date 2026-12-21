@@ -1,4 +1,5 @@
 import { refreshTariffChart } from "../core/electricity-tariff-forecast.js";
+import { isTariffHistoryOpen } from "../core/navigation.js";
 import { patchTariffChart } from "./electricity-tariff-chart.js";
 import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
 import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
@@ -28,6 +29,7 @@ import { renderSettingsCounterServiceSection, renderSettingsServiceSection } fro
 import { renderSettingsSilentSection } from "./silent.js";
 import { renderSettingsBackupSection, renderSettingsTrendSection } from "./storage.js";
 import { patchTariffSourceFields, renderSettingsTariffsSection } from "./tariffs.js";
+import { patchTariffHistory } from "../features/tariff-corrections.js";
 import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
@@ -35,10 +37,14 @@ import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.j
 export { renderContractPlanner } from "./tariff-contract-planner.js";
 
 export function patchTariffSettings() {
-  if (state.appView === "settings" && state.settingsGroup === "tariffs") {
-    patchTariffSourceFields(state.root);
+  const tariffs = state.appView === "settings" && state.settingsGroup === "tariffs";
+  const history = isTariffHistoryOpen() ? state.root?.querySelector("[data-oq-tariff-history]") : null;
+  if (tariffs) {
+    if (!history) patchTariffSourceFields(state.root);
     patchTariffChart();
   }
+  const summary = tariffs && !history ? state.root?.querySelector("[data-oq-tariff-history-summary]") : null;
+  patchTariffHistory(history, summary);
   void refreshTariffChart();
 }
 

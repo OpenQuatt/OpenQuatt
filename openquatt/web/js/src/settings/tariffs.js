@@ -1,5 +1,4 @@
 import { getTariffHistoryHref, isTariffHistoryOpen } from "../core/navigation.js";
-import { patchTariffHistory } from "../features/tariff-corrections.js";
 import { renderTariffChartContainer, renderTariffPrices } from "./electricity-tariff-chart.js";
 import { loadContractPlan, tariffWorkspace, updateTariffWorkspace } from "../core/tariff-contracts.js";
 import { patchSettingsDom } from "../core/settings-render-controls.js";
@@ -128,9 +127,9 @@ function regularTariffs() {
 }
 
 function controllerTariffs(plan) {
-  const history = `<a class="oq-tariff-history-link" href="${escapeHtml(getTariffHistoryHref(true))}"><span>
+  const history = `<a class="oq-tariff-history-link oq-tariff-product" href="${escapeHtml(getTariffHistoryHref(true))}" data-oq-action="select-tariff-history" data-tariff-history="open"><span>
     <strong>${escapeHtml(t("tariffCorrection.historyTitle"))}</strong>
-    <small>${escapeHtml(t("tariffCorrection.historyLinkCopy"))}</small>
+    <small data-oq-tariff-history-summary>${escapeHtml(t("tariffCorrection.historyLinkCopy"))}</small>
     </span><span aria-hidden="true">›</span></a>`;
   const message = !plan?.available ? "contractPlan.storage_unavailable"
     : !plan.today ? "contractPlan.clock_unavailable" : "";
@@ -180,11 +179,6 @@ function patchWorkspace(node) {
 }
 
 export function patchTariffSourceFields(root) {
-  const history = root?.querySelector?.("[data-oq-tariff-history]");
-  if (history) {
-    patchTariffHistory(history);
-    return;
-  }
   const node = root?.querySelector?.("[data-oq-workspace]");
   if (node) {
     patchWorkspace(node);

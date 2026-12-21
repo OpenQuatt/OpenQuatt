@@ -5,7 +5,7 @@ globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
 const { unpricedPeriods } = await import("../js/src/views/energy-costs.js");
 const { refreshUnpricedHistory, getUnpricedHistory } = await import("../js/src/features/unpriced-history.js");
-const { renderTariffHistory, renderUnpricedHistory, handleTariffCorrectionAction, renderTariffCorrections } = await import("../js/src/features/tariff-corrections.js");
+const { renderTariffHistory, renderUnpricedHistory, handleTariffCorrectionAction, renderTariffCorrections, tariffHistorySummary } = await import("../js/src/features/tariff-corrections.js");
 const { handleContractPlannerAction, renderContractPlanner, updateContractDraft } = await import("../js/src/settings/tariff-contract-planner.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 setLocale("nl", { persist: false, notify: false });
@@ -217,12 +217,81 @@ test("tariefbeheer toont alle open periodes en bewaarde correcties op dezelfde p
   const index = { revision: 5, periods: [10, 11, 12, 13].map(day => ({
     carrier: "electricity", start: 20261200 + day, through: 20261200 + day, units: 4_000_000, count: 1,
   })) };
-  const plan = { rules: [{ carrier: "gas", start: 20261101, until: 20261102, method: 2, price_micros: 1_240_000 }] };
-  const markup = renderTariffHistory({ index, plan });
+  const plan = { revision: 3, rules: [
+    { carrier: "electricity", start: 20261101, until: 20261103, method: 1, price_micros: 250_000 },
+    { carrier: "gas", start: 20261101, until: 20261102, method: 2, price_micros: 1_240_000, needs_review: true },
+  ] };
+  const prices = { revision: 3, days: new Map([
+    [20261101, { electricity: { pico: "1060000000000" }, gas: { pico: "9990000000000" } }],
+    [20261102, { electricity: { pico: "1070000000000" } }],
+  ]) };
+  const markup = renderTariffHistory({ index, plan, prices });
+  assert.match(markup, /class="oq-tariff-history-back" href="[^"]+" data-oq-action="select-tariff-history"/);
   assert.match(markup, /Ontbrekende prijzen en correcties/);
-  assert.match(markup, /Alle afgesloten meetdagen/);
+  assert.match(markup, /alle afgesloten meetdagen/);
   assert.match(markup, /Bewaarde kostenaanpassingen/);
+  assert.match(markup, /Aanvulling · €\s*2,13/);
+  assert.doesNotMatch(markup, /€\s*9,99/);
+  assert.doesNotMatch(renderTariffHistory({ index, plan, prices: { ...prices, revision: 2 } }), /€\s*2,13/);
+  assert.equal(tariffHistorySummary(index), "4 periodes zonder prijs");
+  assert.equal(tariffHistorySummary({ periods: [index.periods[0]] }), "1 periode zonder prijs");
+  assert.equal(tariffHistorySummary({ periods: [] }), "0 periodes zonder prijs");
+  assert.equal(tariffHistorySummary({ failed: true }), "Kosten aanvullen en bewaarde aanpassingen bekijken");
   assert.match(markup, /data-oq-action="open-saved-tariff-corrections"/);
   assert.equal(markup.match(/data-oq-action="link-tariff-corrections"/g).length, 4);
   assert.match(renderTariffHistory({ index: { periods: [] }, plan: { rules: [] } }), /Geen gemeten verbruik zonder prijs/);
+});
+
+test("tariefbeheer opent en sluit via interne navigatie, ook bij browser-terug en -vooruit", async (t) => {
+  const { getTariffHistoryHref, isTariffHistoryOpen } = await import("../js/src/core/navigation.js");
+  const { handlePopState } = await import("../js/src/core/runtime.js");
+  const { state } = await import("../js/src/core/state.js");
+  const { handleViewAction } = await import("../js/src/features/view-actions.js");
+
+  const overview = new URL("http://openquatt.local/?view=settings&section=tariffs");
+  const entries = [];
+  const previousWindow = globalThis.window;
+  const previousState = {
+    appView: state.appView,
+    settingsGroup: state.settingsGroup,
+    tariffHistoryOpen: state.tariffHistoryOpen,
+    loadingEntities: state.loadingEntities,
+  };
+  t.after(() => {
+    globalThis.window = previousWindow;
+    Object.assign(state, previousState);
+  });
+  const window = globalThis.window = {
+    location: overview,
+    history: { pushState(_state, _title, url) {
+      entries.push(window.location);
+      window.location = new URL(url);
+    } },
+    localStorage: { setItem() {} },
+  };
+  Object.assign(state, { appView: "settings", settingsGroup: "tariffs", tariffHistoryOpen: false, loadingEntities: true });
+
+  const open = { dataset: { tariffHistory: "open" } };
+  const back = { dataset: {} };
+  let prevented = 0;
+  const event = { preventDefault() { prevented++; } };
+  const directUrl = new URL(getTariffHistoryHref(true), overview);
+  handleViewAction("select-tariff-history", open, { ...event, ctrlKey: true });
+  assert.equal(prevented, 0);
+  assert.equal(window.location.href, overview.href);
+  handleViewAction("select-tariff-history", open, event);
+  assert.equal(window.location.href, directUrl.href);
+  assert.equal(isTariffHistoryOpen(), true);
+  handleViewAction("select-tariff-history", back, event);
+  assert.equal(window.location.href, overview.href);
+  assert.equal(isTariffHistoryOpen(), false);
+  assert.equal(prevented, 2);
+
+  window.location = entries[1];
+  handlePopState();
+  assert.equal(isTariffHistoryOpen(), true);
+  window.location = overview;
+  handlePopState();
+  assert.equal(isTariffHistoryOpen(), false);
+  assert.equal(entries.length, 2);
 });

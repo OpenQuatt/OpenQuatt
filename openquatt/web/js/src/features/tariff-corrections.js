@@ -2,12 +2,13 @@ import { getTariffHistoryHref, isTariffHistoryOpen } from "../core/navigation.js
 import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
 import { render } from "../core/render-scheduler.js";
+import { patchSettingsDom } from "../core/settings-render-controls.js";
 import { state } from "../core/state.js";
 import { getUnpricedHistory, invalidateUnpricedHistory, refreshUnpricedHistory } from "./unpriced-history.js";
 import { fetchHistoryResource } from "./storage-history.js";
 import { refreshEnergyHistoryData } from "../core/storage-history-controls.js";
 import { dateText, addHistoricalRate, periodCalendarAction, periodFields, renderAndFocus, typedContractDate } from "../settings/tariff-contract-planner.js";
-import { contractDateInput, historicalContractRanges, loadContractPlan } from "../core/tariff-contracts.js";
+import { contractDateInput, historicalContractRanges, loadContractPlan, tariffWorkspace } from "../core/tariff-contracts.js";
 import { method, correctionEuros, correctionRule, dateBefore, getTariffCosts, invalidateTariffCosts, loadCorrections, refreshTariffCosts, runCorrection } from "../core/tariff-corrections.js";
 import { getIntlLocale, t } from "../i18n/index.js";
 
@@ -59,48 +60,103 @@ export function renderUnpricedHistory(index) {
 let management;
 const renderedHistory = new WeakMap();
 
-async function refreshManagement() {
-  const current = management = {};
-  const loadIndex = async () => {
-    const raw = await fetchHistoryResource("/energy/history?hours=0");
-    if (management !== current) return;
-    await refreshTariffCosts(raw, { render });
-    if (management !== current) return;
-    if (getTariffCosts().pending || getTariffCosts().unavailable) throw new Error("corrections-unavailable");
-    await refreshUnpricedHistory(raw, fetchHistoryResource, render);
-    return getUnpricedHistory();
-  };
-  await Promise.all([
-    loadIndex().then(index => { current.index = index; }, () => { current.index = { failed: true }; }),
-    loadCorrections().then(plan => { current.plan = plan; }, () => { current.savedFailed = true; }),
-  ]);
-  if (management === current) render();
+function managementCatalogKey() {
+  const plan = tariffWorkspace.plan;
+  return plan && `${plan.csrfToken}/${plan.revision}/${plan.today}`;
 }
 
-export function renderTariffHistory({ index, plan, savedFailed } = {}) {
+async function refreshManagement() {
+  const current = management = { catalogKey: managementCatalogKey() };
+  if (isTariffHistoryOpen()) void refreshSavedAdjustments(current);
+  try {
+    const raw = await fetchHistoryResource("/energy/history?hours=0");
+    if (management !== current) return;
+    await refreshTariffCosts(raw);
+    if (management !== current) return;
+    const costs = getTariffCosts();
+    if (costs.pending || costs.unavailable) throw new Error("corrections-unavailable");
+    invalidateUnpricedHistory();
+    await refreshUnpricedHistory(raw, fetchHistoryResource, () => {});
+    current.index = getUnpricedHistory();
+    current.prices = { revision: Number(/^@pricing\|(\d+)\|/m.exec(raw)?.[1]), days: costs.days };
+  } catch {
+    current.index = { failed: true };
+  }
+  if (management === current) patchSettingsDom();
+}
+
+async function refreshSavedAdjustments(current) {
+  current.savedRequested = true;
+  try {
+    current.plan = await loadCorrections();
+  } catch {
+    current.savedFailed = true;
+  }
+  if (management === current) patchSettingsDom();
+}
+
+export function tariffHistorySummary(index) {
+  if (!index || index.failed) return t("tariffCorrection.historyLinkCopy");
+  const count = index.periods.length;
+  return t(count === 1 ? "tariffCorrection.oneGap" : "tariffCorrection.gapCount", {
+    count: new Intl.NumberFormat(getIntlLocale()).format(count),
+  });
+}
+
+function savedAmount(row, days) {
+  if (!days || row.needs_review) return "";
+  let amount = 0n;
+  let found = false;
+  let estimated = false;
+  for (const [day, carriers] of days) {
+    const price = carriers[row.carrier];
+    if (!price || day < row.start || day >= row.until) continue;
+    amount += BigInt(price.pico);
+    estimated ||= price.estimated;
+    found = true;
+  }
+  if (!found) return "";
+  const formatted = correctionEuros(String(amount), getIntlLocale());
+  return formatted && (estimated ? `≈ ${formatted}` : formatted);
+}
+
+export function renderTariffHistory({ index, plan, prices, savedFailed } = {}) {
   const saved = plan?.rules.map((row, i) => {
-    const label = ruleLabel(row);
-    return `<li><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(t(row.needs_review
-      ? "tariffCorrection.recheck" : reprice(row.method) ? "tariffCorrection.repriced" : "tariffCorrection.extra"))}</small></div>
-      ${button("open-saved", t("tariffCorrection.view"), false, false, i, label)}</li>`;
+    const label = `${carrierName(row.carrier)} · ${rulePeriod(row)}`;
+    const status = t(row.needs_review ? "tariffCorrection.recheck" : reprice(row.method) ? "tariffCorrection.repriced" : "tariffCorrection.extra");
+    const detail = [status, savedAmount(row, prices?.revision === plan.revision ? prices?.days : null)].filter(Boolean).join(" · ");
+    return `<li><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(detail)}</small></div>
+      ${button("open-saved", t("tariffCorrection.viewCorrection"), false, false, i, label)}</li>`;
   }).reverse().join("");
-  return `<a class="oq-tariff-history-back" href="${escapeHtml(getTariffHistoryHref(false))}"><span aria-hidden="true">‹</span>
+  return `<a class="oq-tariff-history-back" href="${escapeHtml(getTariffHistoryHref(false))}" data-oq-action="select-tariff-history"><span aria-hidden="true">‹</span>
       ${escapeHtml(t("settingsGroups.tariffs"))}</a>
-    <h3>${escapeHtml(t("tariffCorrection.historyTitle"))}</h3>
-    <p>${escapeHtml(t("tariffCorrection.allDays"))}</p>
+    <header class="oq-settings-section-head">
+      <h3 id="oq-tariff-history-title" tabindex="-1">${escapeHtml(t("tariffCorrection.historyTitle"))}</h3>
+      <p>${escapeHtml(t("tariffCorrection.allDays"))}</p>
+    </header>
     <div class="oq-tariff-history-columns">
       <section><h4>${escapeHtml(t("tariffCorrection.gaps"))}</h4>
         <p>${escapeHtml(t("tariffCorrection.gapsCopy"))}</p>${renderUnpricedHistory(index)}</section>
       <section><h4>${escapeHtml(t("tariffCorrection.savedHistory"))}</h4>
-        <p>${escapeHtml(t("tariffCorrection.savedCopy"))}</p>
+        <p>${escapeHtml(t("tariffCorrection.savedCopy"))} <strong>${escapeHtml(t("contractPlan.past"))}</strong>.</p>
         ${saved ? `<ul>${saved}</ul>` : `<p role="status">${escapeHtml(t(savedFailed
           ? "tariffCorrection.unavailable" : plan ? "tariffCorrection.noSaved" : "common.loading"))}</p>`}</section>
     </div>
     ${index?.failed || savedFailed ? button("retry-history", t("common.retry")) : ""}`;
 }
 
-export function patchTariffHistory(node) {
-  if (!management) void refreshManagement();
+export function patchTariffHistory(node, summary) {
+  if (!node && !summary) {
+    management = undefined;
+    return;
+  }
+  if (!management || management.catalogKey !== managementCatalogKey()) void refreshManagement();
+  if (summary) {
+    const caption = tariffHistorySummary(management.index);
+    if (summary.textContent !== caption) summary.textContent = caption;
+  }
+  if (!node) return;
+  if (!management.savedRequested) void refreshSavedAdjustments(management);
   const markup = renderTariffHistory(management);
   if (renderedHistory.get(node) !== markup) {
     node.innerHTML = markup;
@@ -108,10 +164,13 @@ export function patchTariffHistory(node) {
   }
 }
 
-function ruleLabel(row, through = dateBefore(row.until)) {
+function rulePeriod(row, through = dateBefore(row.until)) {
   const start = date(row.start), end = date(through);
-  const period = start === end ? start : t("contractPlan.range", { start, end });
-  return `${carrierName(row.carrier)} · ${period} · ${priceSource(row)}`;
+  return start === end ? start : t("contractPlan.range", { start, end });
+}
+
+function ruleLabel(row, through) {
+  return `${carrierName(row.carrier)} · ${rulePeriod(row, through)} · ${priceSource(row)}`;
 }
 
 function priceSource(row) {
@@ -406,7 +465,7 @@ async function operation(current, action, command) {
         current.savedOnly = true;
         current.plan = plan;
         current.status = action === "undo" ? "undone" : result.status;
-        if (current.management) refreshAfterCorrection(current);
+        if (management) void refreshManagement();
       } else {
         current.retry = ["stale", "unconfirmed"].includes(result.status) && action !== "read";
         current.status = result.status;
