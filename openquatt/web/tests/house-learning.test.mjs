@@ -473,7 +473,8 @@ test("leerstatus wordt alleen op het zichtbare leerscherm opgehaald", async () =
   state.entities = { houseLearningEnabled: switchEntity(false) };
   state.houseLearningLastFetchAt = 0;
   state.houseLearningFetchPromise = null;
-  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => statusPayload() });
+  let payload = statusPayload();
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => payload });
 
   assert.equal(HOUSE_LEARNING_STATUS_INTERVAL_MS, 10000);
   assert.equal(await refreshHouseLearningStatus(), true);
@@ -483,19 +484,25 @@ test("leerstatus wordt alleen op het zichtbare leerscherm opgehaald", async () =
   let fetches = 0;
   globalThis.fetch = async () => {
     fetches += 1;
-    return { ok: true, status: 200, json: async () => statusPayload() };
+    return { ok: true, status: 200, json: async () => payload };
   };
   assert.equal(shouldRefreshHouseLearningStatusSurface(), true);
   assert.equal(await refreshHouseLearningStatus({ force: true }), false);
   assert.equal(fetches, 1);
+
+  payload = { ...payload, records: payload.records + 1 };
+  assert.equal(await refreshHouseLearningStatus({ force: true }), true);
+  assert.equal(state.houseLearningStatus.records, payload.records);
+  assert.equal(fetches, 2);
+
   state.appView = "settings";
   assert.equal(await refreshHouseLearningStatus({ force: true }), false);
-  assert.equal(fetches, 1);
+  assert.equal(fetches, 2);
 
   state.entities.strategy = { value: "Power House" };
   state.appView = "overview";
   assert.equal(await refreshHouseLearningStatus({ force: true }), false);
-  assert.equal(fetches, 1);
+  assert.equal(fetches, 2);
 });
 
 test("directe learning-entry vervangt de eerste capabilitycheck na de statusrespons", async () => {
