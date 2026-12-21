@@ -1,4 +1,4 @@
-// ESPHome 2026.12.1 MAX31865, with per-measurement fault counters only.
+// ESPHome 2026.12.1 MAX31865, with per-measurement fault counters and configurable fault handling.
 // Upstream: https://github.com/esphome/esphome/tree/2026.12.1/esphome/components/max31865
 // License: GPLv3 (runtime), MIT (Python); see LICENSE.
 #include "max31865.h"
@@ -118,20 +118,29 @@ void MAX31865Sensor::read_data_() {
   if ((faults & 0x08) && rtdin_low_fault_count_ != UINT32_MAX) {
     rtdin_low_fault_count_++;
   }
+  const uint8_t ignored_faults = ignore_master_initiated_fault_detection_faults_ ? faults & 0b00011000 : 0;
   has_fault_ = faults & 0b00111100;
-  if (has_fault_) {
-    if (faults & (1 << 2)) {
-      ESP_LOGE(TAG, "Overvoltage/undervoltage fault");
-    }
-    if (faults & (1 << 3)) {
+  if (faults & (1 << 2)) {
+    ESP_LOGE(TAG, "Overvoltage/undervoltage fault");
+  }
+  if (faults & (1 << 3)) {
+    if (ignore_master_initiated_fault_detection_faults_) {
+      ESP_LOGW(TAG, "RTDIN- < 0.85 x V_BIAS (FORCE- open)");
+    } else {
       ESP_LOGE(TAG, "RTDIN- < 0.85 x V_BIAS (FORCE- open)");
     }
-    if (faults & (1 << 4)) {
+  }
+  if (faults & (1 << 4)) {
+    if (ignore_master_initiated_fault_detection_faults_) {
+      ESP_LOGW(TAG, "REFIN- < 0.85 x V_BIAS (FORCE- open)");
+    } else {
       ESP_LOGE(TAG, "REFIN- < 0.85 x V_BIAS (FORCE- open)");
     }
-    if (faults & (1 << 5)) {
-      ESP_LOGE(TAG, "REFIN- > 0.85 x V_BIAS");
-    }
+  }
+  if (faults & (1 << 5)) {
+    ESP_LOGE(TAG, "REFIN- > 0.85 x V_BIAS");
+  }
+  if (faults & 0b00111100 & ~ignored_faults) {
     this->publish_state(NAN);
     this->status_set_error();
     return;
@@ -152,7 +161,8 @@ void MAX31865Sensor::read_data_() {
   }
 
   // Process temperature
-  if (rtd_resistance_register & 0x0001) {
+  // The RTD fault bit also reflects faults already reported in the status register.
+  if ((rtd_resistance_register & 0x0001) && (ignored_faults == 0 || (faults & 0b11100111))) {
     ESP_LOGW(TAG, "RTD Resistance Registers fault bit set! (0x%04X)", rtd_resistance_register);
     this->status_set_warning();
   }
