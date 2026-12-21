@@ -106,10 +106,11 @@ struct LearningJournalStore {
       return false;
     if (memcmp(saved_previous, previous, slot_size) == 0) return true;
 
-    // A torn recovery write can damage the destination, never the source.
-    // Retry only with a validated older companion if the live one is unreadable.
+    // The source is unchanged. An interrupted write may have damaged the
+    // destination even if it was already unusable in the original backup.
+    // A different, valid destination must always be preserved.
     const auto live = inspect_learning_journal(slot_view_(previous), context.bytes, context.size, UINT32_MAX, quality);
-    return saved_usable && live.status != LearningJournalStatus::OK;
+    return live.status != LearningJournalStatus::OK;
   }
 
   template <typename Read>
