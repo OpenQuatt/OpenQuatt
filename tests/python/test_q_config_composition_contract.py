@@ -47,6 +47,10 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 config = read_config({})
                 self.assertIsNotNone(config)
                 self.assertEqual(str(config["openquatt_usage_telemetry"]["cloud"]), "oq_cloud")
+                self.assertEqual(
+                    str(config["openquatt_usage_telemetry"]["pt1000_ignore_faults_switch"]),
+                    "oq_pt1000_ignore_master_initiated_fault_detection_faults",
+                )
                 self.assertNotIn("cic_polling_switch", config["openquatt_usage_telemetry"])
                 self.assertNotIn("openquatt_cic", config)
                 self.assertEqual([str(bus["uart_id"]) for bus in config["openquatt_modbus"]], ["uart_bus"])

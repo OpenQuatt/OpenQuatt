@@ -2639,6 +2639,8 @@ export default {
     sigCurveModifier: "Stooklijn-offset",
     selSource: "Bron",
     selLocalSensor: "Lokale sensor",
+    pt1000IgnoreFaults: "PT1000-fouten negeren",
+    pt1000IgnoreFaultsWarning: "Negeert alleen de RTDIN- en REFIN- FORCE-openfouten tussen metingen. De fouten blijven geteld en worden als waarschuwing gelogd. Een onbetrouwbare temperatuur kan voor de regeling worden gebruikt: controleer eerst de sensor en bedrading.",
     selOutside: "Buiten bron",
     selFlowPath: "Flowpad",
     emergencyFlow: {
@@ -3475,7 +3477,7 @@ export default {
     inCrash: "Na een crash",
     inCrashCopy: "Het technische ESPHome-crashrapport, de ELF-SHA256 en voldoende firmware-identificatie om een passende rebuild te controleren",
     inFeatures: "Functies",
-    inFeaturesCopy: "Aan/uit-status van OpenTherm-thermostaat, ketelondersteuning, MQTT-inputs, lokale historie en passief leren; plus de ketelaansluiting (aan/uit of OpenTherm)",
+    inFeaturesCopy: "Aan/uit-status van OpenTherm-thermostaat, ketelondersteuning, MQTT-inputs, lokale historie, passief leren en de PT1000-foutuitzondering; plus de ketelaansluiting (aan/uit of OpenTherm)",
     exIdentity: "Identiteit",
     exIdentityCopy: "Geen MAC-adres of netwerkadres",
     exWifi: "Wifi en toegang",

@@ -2639,6 +2639,8 @@ export default {
     sigCurveModifier: "Heating curve offset",
     selSource: "Source",
     selLocalSensor: "Local sensor",
+    pt1000IgnoreFaults: "Ignore PT1000 faults",
+    pt1000IgnoreFaultsWarning: "Ignores only RTDIN- and REFIN- FORCE-open faults between measurements. The faults are still counted and logged as warnings. An unreliable temperature may be used for control: check the sensor and wiring first.",
     selOutside: "Outside source",
     selFlowPath: "Flow path",
     emergencyFlow: {
@@ -3475,7 +3477,7 @@ export default {
     inCrash: "After a crash",
     inCrashCopy: "The technical ESPHome crash report, the ELF SHA256 and enough firmware identification to verify a matching rebuild",
     inFeatures: "Features",
-    inFeaturesCopy: "On/off status of OpenTherm thermostat, boiler support, MQTT inputs, local history and passive learning; plus the boiler connection (on/off or OpenTherm)",
+    inFeaturesCopy: "On/off status of OpenTherm thermostat, boiler support, MQTT inputs, local history, passive learning and the PT1000 fault override; plus the boiler connection (on/off or OpenTherm)",
     exIdentity: "Identity",
     exIdentityCopy: "No MAC address or network address",
     exWifi: "Wi-Fi and access",

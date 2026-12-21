@@ -1,15 +1,18 @@
-// ESPHome 2026.10.0 MAX31865, with per-measurement fault counters only.
-// Upstream: https://github.com/esphome/esphome/tree/2026.10.0/esphome/components/max31865
+// ESPHome 2026.12.1 MAX31865, with per-measurement fault counters and configurable fault handling.
+// Upstream: https://github.com/esphome/esphome/tree/2026.12.1/esphome/components/max31865
 // License: GPLv3 (runtime), MIT (Python); see LICENSE.
 #include "max31865.h"
 
 #include "esphome/core/log.h"
+#include "esphome/core/helpers.h"
 #include <cmath>
 #include <cinttypes>
 
 namespace esphome::max31865 {
 
-static const char* const TAG = "max31865";
+ESPHOME_LOG_TAG(TAG, "max31865");
+
+static constexpr uint32_t READ_TIMEOUT_ID = 0;
 
 void MAX31865Sensor::update() {
   // Check new faults since last measurement
@@ -62,7 +65,7 @@ void MAX31865Sensor::update() {
   this->write_config_(0b11100000, 0b10100000);
 
   // Datasheet max conversion time is 55ms for 60Hz / 66ms for 50Hz
-  this->set_timeout("value", filter_ == FILTER_60HZ ? 55 : 66, [this]() { this->read_data_(); });
+  this->set_timeout(READ_TIMEOUT_ID, filter_ == FILTER_60HZ ? 55 : 66, [this]() { this->read_data_(); });
 }
 
 void MAX31865Sensor::setup() {
@@ -115,20 +118,29 @@ void MAX31865Sensor::read_data_() {
   if ((faults & 0x08) && rtdin_low_fault_count_ != UINT32_MAX) {
     rtdin_low_fault_count_++;
   }
+  const uint8_t ignored_faults = ignore_master_initiated_fault_detection_faults_ ? faults & 0b00011000 : 0;
   has_fault_ = faults & 0b00111100;
-  if (has_fault_) {
-    if (faults & (1 << 2)) {
-      ESP_LOGE(TAG, "Overvoltage/undervoltage fault");
-    }
-    if (faults & (1 << 3)) {
+  if (faults & (1 << 2)) {
+    ESP_LOGE(TAG, "Overvoltage/undervoltage fault");
+  }
+  if (faults & (1 << 3)) {
+    if (ignore_master_initiated_fault_detection_faults_) {
+      ESP_LOGW(TAG, "RTDIN- < 0.85 x V_BIAS (FORCE- open)");
+    } else {
       ESP_LOGE(TAG, "RTDIN- < 0.85 x V_BIAS (FORCE- open)");
     }
-    if (faults & (1 << 4)) {
+  }
+  if (faults & (1 << 4)) {
+    if (ignore_master_initiated_fault_detection_faults_) {
+      ESP_LOGW(TAG, "REFIN- < 0.85 x V_BIAS (FORCE- open)");
+    } else {
       ESP_LOGE(TAG, "REFIN- < 0.85 x V_BIAS (FORCE- open)");
     }
-    if (faults & (1 << 5)) {
-      ESP_LOGE(TAG, "REFIN- > 0.85 x V_BIAS");
-    }
+  }
+  if (faults & (1 << 5)) {
+    ESP_LOGE(TAG, "REFIN- > 0.85 x V_BIAS");
+  }
+  if (faults & 0b00111100 & ~ignored_faults) {
     this->publish_state(NAN);
     this->status_set_error();
     return;
@@ -149,7 +161,8 @@ void MAX31865Sensor::read_data_() {
   }
 
   // Process temperature
-  if (rtd_resistance_register & 0x0001) {
+  // The RTD fault bit also reflects faults already reported in the status register.
+  if ((rtd_resistance_register & 0x0001) && (ignored_faults == 0 || (faults & 0b11100111))) {
     ESP_LOGW(TAG, "RTD Resistance Registers fault bit set! (0x%04X)", rtd_resistance_register);
     this->status_set_warning();
   }
@@ -170,29 +183,21 @@ void MAX31865Sensor::write_config_(uint8_t mask, uint8_t bits, uint8_t start_pos
 }
 
 void MAX31865Sensor::write_register_(uint8_t reg, uint8_t value) {
-  this->enable();
-  this->write_byte(reg |= SPI_WRITE_M);
-  this->write_byte(value);
-  this->disable();
+  reg |= SPI_WRITE_M;
+  this->write_register(reg, value);
   ESP_LOGVV(TAG, "write_register_ 0x%02X: 0x%02X", reg, value);
 }
 
 uint8_t MAX31865Sensor::read_register_(uint8_t reg) {
-  this->enable();
-  this->write_byte(reg);
-  const uint8_t value(this->read_byte());
-  this->disable();
+  const uint8_t value = this->read_register(reg);
   ESP_LOGVV(TAG, "read_register_ 0x%02X: 0x%02X", reg, value);
   return value;
 }
 
 uint16_t MAX31865Sensor::read_register_16_(uint8_t reg) {
-  this->enable();
-  this->write_byte(reg);
-  const uint8_t msb(this->read_byte());
-  const uint8_t lsb(this->read_byte());
-  this->disable();
-  const uint16_t value((msb << 8) | lsb);
+  uint8_t buf[2]{};
+  this->read_registers(reg, buf, sizeof(buf));
+  const uint16_t value = encode_uint16(buf[0], buf[1]);
   ESP_LOGVV(TAG, "read_register_16_ 0x%02X: 0x%04X", reg, value);
   return value;
 }

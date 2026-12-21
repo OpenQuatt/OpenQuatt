@@ -1,5 +1,5 @@
 import { getFlowCalibrationHref } from "../core/navigation.js";
-import { getEntityNumericValue, hasEntity } from "../core/app-shared.js";
+import { getBinaryEntityState, getEntityNumericValue, hasEntity } from "../core/app-shared.js";
 import { renderOqIcon, SENSOR_SELECTION_KEYS } from "../core/config.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
 import { getEntityValue, getNumberMeta } from "../core/entity-store.js";
@@ -8,7 +8,8 @@ import { getHeatingEnableAdvice } from "../core/heating-strategy-matrix.js";
 import { isInstallationMonitoringBinaryActive, isInstallationMonitoringIntegrationEnabled } from "../core/installation-monitoring.js";
 import { state } from "../core/state.js";
 import { formatMqttSensorValiditySummary, getMqttStatusDetail, getMqttStatusLabel, getMqttValidityLabel } from "../features/mqtt.js";
-import { formatSettingsOptionLabel, getSelectEntityOptions, getSettingsStatValue, getSettingsTextStatValue, renderSettingsInfoToggle, renderSettingsIntegrationSwitchCard, renderSettingsSection } from "./controls.js";
+import { formatSettingsOptionLabel, getSelectEntityOptions, getSettingsStatValue, getSettingsTextStatValue, renderSettingsCompactSwitchControl, renderSettingsInfoToggle, renderSettingsIntegrationSwitchCard, renderSettingsSection } from "./controls.js";
+import { getSettingsSwitchModel } from "./field-models.js";
 import { getWaterSupplyCorrectionView } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getInstallationTopology } from "../features/device-context.js";
@@ -683,6 +684,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       select,
       secondarySelects = [],
       secondaryNumbers = [],
+      additionalControls = "",
       summaryValue = "",
       summarySource = "",
       summaryInfo = "",
@@ -704,7 +706,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         .filter((config) => config && config.when !== false)
         .map((config) => renderSourceNumber(config.key, config))
         .join("");
-      const controlsMarkup = `${mainSelect.markup}${secondaryMarkup}${secondaryNumberMarkup}`;
+      const controlsMarkup = `${mainSelect.markup}${secondaryMarkup}${secondaryNumberMarkup}${additionalControls}`;
       const current = select?.key ? String(getEntityValue(select.key) || "") : "";
       const mqttValidKey = mqttValidKeyByTopicKey[getMqttTopicKey(select || {})] || "";
       const selectedInputWarning = isApiInputOption(current) && select?.apiValidKey
@@ -752,6 +754,19 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       : "";
     const currentWaterSupplySource = String(getEntityValue("waterSupplySource") || "");
     const currentLocalWaterSupplySource = String(getEntityValue("localWaterSupplyTempSource") || "");
+    const pt1000IgnoreFaults = getBinaryEntityState("pt1000IgnoreFaults");
+    const pt1000SwitchTitle = t("settingsIntegrations.pt1000IgnoreFaults");
+    const pt1000SwitchDescription = t("settingsIntegrations.pt1000IgnoreFaultsWarning");
+    const pt1000SwitchBusy = getSettingsSwitchModel("pt1000IgnoreFaults").busy;
+    const pt1000SwitchControl = currentWaterSupplySource === "Local" && currentLocalWaterSupplySource === "PT1000"
+      ? `<div class="oq-settings-source-select">
+          <div class="oq-settings-source-select-head"><span>${escapeHtml(pt1000SwitchTitle)}</span></div>
+          <p id="oq-pt1000-ignore-faults-warning" class="oq-settings-source-warning">${escapeHtml(pt1000SwitchDescription)}</p>
+          ${pt1000IgnoreFaults === null
+            ? `<div class="oq-settings-compact-switch-row" data-oq-pt1000-unknown><span role="status">${escapeHtml(t("common.unknown"))}</span><button class="oq-settings-toggle-switch" type="button" disabled aria-label="${escapeHtml(`${pt1000SwitchTitle}: ${t("common.unknown")}`)}" aria-describedby="oq-pt1000-ignore-faults-warning"><span class="oq-settings-toggle-switch-track" aria-hidden="true"><span class="oq-settings-toggle-switch-knob"></span></span></button></div>`
+            : renderSettingsCompactSwitchControl("pt1000IgnoreFaults", pt1000SwitchTitle, pt1000IgnoreFaults, pt1000SwitchBusy, t("common.on"), t("common.off"), true, null, { describedBy: "oq-pt1000-ignore-faults-warning" })}
+        </div>`
+      : "";
     const currentQFlowSource = String(getEntityValue("qFlowSource") || "");
     const currentControllerFlowMeter = String(getEntityValue("controllerFlowMeter") || "");
     const currentOutsideTempSource = String(getEntityValue("outsideTempSource") || "").trim();
@@ -890,6 +905,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
           label: t("settingsIntegrations.selLocalSensor"),
           when: currentWaterSupplySource === "Local" && hasEntity("localWaterSupplyTempSource"),
         }],
+        additionalControls: pt1000SwitchControl,
         summaryValue: getSettingsStatValue("supplyTemp"),
         summarySource: waterSupplyUsedSource,
         summaryInfo: renderSettingsInfoToggle(

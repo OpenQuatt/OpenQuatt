@@ -97,6 +97,7 @@ function setSourceSelectionState(mqttEnabled) {
     roomSetpointSource: { value: "OT thermostat", option: ["OT thermostat", "HA input", "API input", "MQTT"] },
     waterSupplySource: { value: "Local", option: ["Local", "HA input"] },
     localWaterSupplyTempSource: { value: "PT1000", option: ["PT1000", "DS18B20"] },
+    pt1000IgnoreFaults: binaryEntity(false),
     flowSource: { value: "Outdoor unit", option: ["Outdoor unit"] },
     qFlowSource: { value: "Auto", option: ["Auto", "Local", "Outdoor unit"] },
     controllerFlowMeter: { value: "Huba Control", option: ["Huba Control", "Custom"] },
@@ -186,9 +187,60 @@ test("aanvoerbron en lokale sensor zijn geblokkeerd tijdens het bevestigen van e
 });
 
 test("integraties laden de aanvoerkalibratiestatus direct", () => {
+  assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("pt1000IgnoreFaults"));
   assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("waterSupplyCalibrationOffset"));
   assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("waterSupplyCalibrationRequired"));
   assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes("waterSupplyCalibrationStatus"));
+});
+
+test("PT1000-foutschakelaar volgt de bronkeuze en behoudt zijn stand", () => {
+  setSourceSelectionState(false);
+  let markup = getInspectorMarkup(renderFocusedSource("water-supply"));
+  assertMarkupOrder(markup, ['data-oq-field="localWaterSupplyTempSource"', "PT1000-fouten negeren", 'data-control-key="pt1000IgnoreFaults"']);
+  assert.match(markup, /RTDIN- en REFIN-/);
+  assert.match(markup, /onbetrouwbare temperatuur/);
+  assert.match(markup, /data-control-key="pt1000IgnoreFaults"[\s\S]*?aria-checked="false"/);
+
+  state.entities.pt1000IgnoreFaults = binaryEntity(true);
+  assert.match(getInspectorMarkup(renderFocusedSource("water-supply")), /data-control-key="pt1000IgnoreFaults"[\s\S]*?aria-checked="true"/);
+  state.entities.localWaterSupplyTempSource.value = "DS18B20";
+  assert.doesNotMatch(getInspectorMarkup(renderFocusedSource("water-supply")), /PT1000-fouten negeren/);
+  state.entities.localWaterSupplyTempSource.value = "PT1000";
+  state.entities.waterSupplySource.value = "HA input";
+  assert.doesNotMatch(getInspectorMarkup(renderFocusedSource("water-supply")), /PT1000-fouten negeren/);
+  state.entities.waterSupplySource.value = "Local";
+  assert.match(getInspectorMarkup(renderFocusedSource("water-supply")), /data-control-key="pt1000IgnoreFaults"[\s\S]*?aria-checked="true"/);
+  assert.equal(state.entities.pt1000IgnoreFaults.value, true);
+
+  try {
+    setLocale("en");
+    markup = getInspectorMarkup(renderFocusedSource("water-supply"));
+    assert.match(markup, /Ignore PT1000 faults/);
+    assert.match(markup, /unreliable temperature/);
+  } finally {
+    setLocale("nl");
+  }
+});
+
+test("PT1000-schakelaar toont een onbekende stand en blokkeert tijdens acties", () => {
+  setSourceSelectionState(false);
+  try {
+    delete state.entities.pt1000IgnoreFaults;
+    let markup = getInspectorMarkup(renderFocusedSource("water-supply"));
+    assert.match(markup, /data-oq-pt1000-unknown[\s\S]*?Onbekend[\s\S]*?<button[^>]*disabled/);
+    assert.doesNotMatch(markup, /data-control-key="pt1000IgnoreFaults"/);
+
+    state.entities.pt1000IgnoreFaults = binaryEntity(false);
+    for (const busy of ["save-waterSupplySource", "save-localWaterSupplyTempSource", "switch-pt1000IgnoreFaults"]) {
+      state.busyAction = busy;
+      markup = getInspectorMarkup(renderFocusedSource("water-supply"));
+      assert.match(markup, /data-control-key="pt1000IgnoreFaults"[\s\S]*?disabled/);
+      assert.match(markup, /data-oq-field="waterSupplySource"[^>]*disabled/);
+      assert.match(markup, /data-oq-field="localWaterSupplyTempSource"[^>]*disabled/);
+    }
+  } finally {
+    state.busyAction = "";
+  }
 });
 
 test("stooklijn-offset toont de gebruikte API-correctie en de meting in °C", () => {

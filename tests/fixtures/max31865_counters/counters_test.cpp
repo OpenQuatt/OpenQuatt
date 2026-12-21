@@ -19,6 +19,8 @@ void initialize(MAX31865Sensor& sensor) {
   sensor.setup();
   chip.writes.clear();
   chip.reads.clear();
+  log_errors.clear();
+  log_warnings.clear();
 }
 
 int main() {
@@ -49,9 +51,57 @@ int main() {
     assert(sensor.refin_low_fault_count() == ((fault & 0x10) ? 3U : 0U));
     assert(sensor.rtdin_low_fault_count() == ((fault & 0x08) ? 3U : 0U));
   }
+  // With the override, count and warn for D3/D4 but reject all other faults.
+  for (unsigned fault = 0; fault <= 255; fault++) {
+    MAX31865Sensor sensor;
+    initialize(sensor);
+    sensor.set_ignore_master_initiated_fault_detection_faults(true);
+    chip.injected_faults = fault;
+    chip.rtd |= 1;
+    sensor.update();
+    sensor.complete();
+    assert(sensor.refin_low_fault_count() == ((fault & 0x10) ? 1U : 0U));
+    assert(sensor.rtdin_low_fault_count() == ((fault & 0x08) ? 1U : 0U));
+    assert(sensor.error == ((fault & 0x24) != 0));
+    assert(std::isnan(sensor.state) == sensor.error);
+    const char* rtdin = "RTDIN- < 0.85 x V_BIAS (FORCE- open)";
+    const char* refin = "REFIN- < 0.85 x V_BIAS (FORCE- open)";
+    assert(std::count(log_warnings.begin(), log_warnings.end(), rtdin) == ((fault & 0x08) ? 1 : 0));
+    assert(std::count(log_warnings.begin(), log_warnings.end(), refin) == ((fault & 0x10) ? 1 : 0));
+    assert(std::count(log_errors.begin(), log_errors.end(), rtdin) == 0);
+    assert(std::count(log_errors.begin(), log_errors.end(), refin) == 0);
+    assert(std::count(log_errors.begin(), log_errors.end(), "Overvoltage/undervoltage fault") ==
+           ((fault & 0x04) ? 1 : 0));
+    assert(std::count(log_errors.begin(), log_errors.end(), "REFIN- > 0.85 x V_BIAS") == ((fault & 0x20) ? 1 : 0));
+    if (!sensor.error) {
+      assert(sensor.warning == ((fault & 0xE7) != 0 || (fault & 0x18) == 0));
+    }
+  }
+  // The setting can change while a conversion is pending.
+  MAX31865Sensor toggled;
+  initialize(toggled);
+  chip.injected_faults = 0x18;
+  chip.rtd |= 1;
+  toggled.update();
+  toggled.set_ignore_master_initiated_fault_detection_faults(true);
+  toggled.complete();
+  assert(!toggled.error && !toggled.warning && std::isfinite(toggled.state));
+  toggled.update();
+  toggled.set_ignore_master_initiated_fault_detection_faults(false);
+  log_errors.clear();
+  toggled.complete();
+  assert(toggled.error && std::isnan(toggled.state));
+  assert(std::count(log_errors.begin(), log_errors.end(), "RTDIN- < 0.85 x V_BIAS (FORCE- open)") == 1);
+  assert(std::count(log_errors.begin(), log_errors.end(), "REFIN- < 0.85 x V_BIAS (FORCE- open)") == 1);
+  assert(toggled.refin_low_fault_count() == 2 && toggled.rtdin_low_fault_count() == 2);
+  toggled.set_ignore_master_initiated_fault_detection_faults(true);
+  toggled.update();
+  toggled.complete();
+  assert(!toggled.error && !toggled.warning && std::isfinite(toggled.state));
   for (uint16_t bad_read : {0U, 65535U}) {
     MAX31865Sensor sensor;
     initialize(sensor);
+    sensor.set_ignore_master_initiated_fault_detection_faults(true);
     chip.rtd = bad_read;
     chip.injected_faults = 0x18;
     sensor.update();
@@ -62,6 +112,7 @@ int main() {
   }
   MAX31865Sensor timeout;
   initialize(timeout);
+  timeout.set_ignore_master_initiated_fault_detection_faults(true);
   chip.stuck = true;
   timeout.update();
   assert(timeout.error && std::isnan(timeout.state) && !timeout.pending);

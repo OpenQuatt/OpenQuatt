@@ -365,6 +365,7 @@
   function syncHouseLearningCapability() {
     const definitions = [
       ["switch", "Power House Passive Learning"],
+      ["switch", "PT1000 Ignore Faults"],
       ["button", "Power House Learning Reset"],
       ["text", "Weather Location"],
       ["switch", "Weather Passive Experiment"],
@@ -376,6 +377,8 @@
     }
     const learningEnabled = getEntity("switch", "Power House Passive Learning");
     setEntity("switch", "Power House Passive Learning", learningEnabled || { state: false, value: false });
+    const pt1000IgnoreFaults = getEntity("switch", "PT1000 Ignore Faults");
+    setEntity("switch", "PT1000 Ignore Faults", pt1000IgnoreFaults || { state: false, value: false });
     setEntity("button", "Power House Learning Reset", {});
     if (hasHouseLearningCapability() && getEntity("text", "Weather Location")?.value === "") {
       setEntity("text", "Weather Location", { value: "Brummen", state: "Brummen" });
@@ -4412,7 +4415,7 @@
       return;
     }
     entity.value = Boolean(enabled);
-    entity.state = name === "Power House - Defrost recovery" ? (enabled ? "ON" : "OFF") : Boolean(enabled);
+    entity.state = ["Power House - Defrost recovery", "PT1000 Ignore Faults"].includes(name) ? (enabled ? "ON" : "OFF") : Boolean(enabled);
     if (name === "Usage statistics") {
       setEntity("binary_sensor", "Usage statistics choice configured", { value: true, state: true });
     }
