@@ -60,13 +60,23 @@ int main() {
     assert(button_toggle(ManualMode::HEAT, ManualMode::HEAT, 2) == ManualMode::HEAT);  // pressed twice
     assert(button_toggle(ManualMode::OFF, ManualMode::HEAT, 0) == ManualMode::OFF);
 
-    // "Aan" is the last cooling or heating choice, else the season's mode; never auto.
-    assert(button_on_mode(ManualMode::COOL, false) == ManualMode::COOL);
-    assert(button_on_mode(ManualMode::HEAT, true) == ManualMode::HEAT);
-    assert(button_on_mode(ManualMode::AUTO, false) == ManualMode::HEAT);
-    assert(button_on_mode(ManualMode::AUTO, true) == ManualMode::COOL);
-    assert(button_on_mode(ManualMode::OFF, false) == ManualMode::HEAT);
-    assert(button_toggle(ManualMode::OFF, button_on_mode(ManualMode::AUTO, false), 1) == ManualMode::HEAT);
+    // "Aan" is the last cooling or heating choice while the house allows it, else the mode it does
+    // allow, else the season's mode; never auto.
+    const ButtonSeason idle{};
+    const ButtonSeason cooling_only{true, false, false};
+    const ButtonSeason loop_cools{true, false, true};
+    const ButtonSeason house_heats{false, true, false};
+    assert(button_on_mode(ManualMode::COOL, idle) == ManualMode::COOL);
+    assert(button_on_mode(ManualMode::HEAT, cooling_only) == ManualMode::HEAT);
+    assert(button_on_mode(ManualMode::AUTO, idle) == ManualMode::HEAT);
+    assert(button_on_mode(ManualMode::AUTO, cooling_only) == ManualMode::COOL);
+    assert(button_on_mode(ManualMode::OFF, idle) == ManualMode::HEAT);
+    assert(button_on_mode(ManualMode::HEAT, loop_cools) == ManualMode::COOL);   // last winter's choice
+    assert(button_on_mode(ManualMode::COOL, house_heats) == ManualMode::HEAT);  // last summer's choice
+    assert(button_on_mode(ManualMode::COOL, loop_cools) == ManualMode::COOL);
+    assert(button_on_mode(ManualMode::HEAT, house_heats) == ManualMode::HEAT);
+    assert(button_on_mode(ManualMode::AUTO, house_heats) == ManualMode::HEAT);
+    assert(button_toggle(ManualMode::OFF, button_on_mode(ManualMode::AUTO, idle), 1) == ManualMode::HEAT);
   }
 
   // usable() requires enabled + fresh link + no fault.

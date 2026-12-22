@@ -462,12 +462,24 @@ inline uint8_t button_new_presses(ButtonTracker& tracker, uint32_t session, uint
   return fresh;
 }
 
-// The mode "aan" switches the unit to: the last cooling or heating choice (`last_on`). Before
-// there is one, cooling when `prefer_cool` (OpenQuatt cools, or only cooling is on), heating
-// otherwise. Never AUTO: auto can leave the unit idle for months, and "aan" must start it.
-inline ManualMode button_on_mode(ManualMode last_on, bool prefer_cool) {
-  if (last_on == ManualMode::COOL || last_on == ManualMode::HEAT) return last_on;
-  return prefer_cool ? ManualMode::COOL : ManualMode::HEAT;
+// What the house allows now, for the mode "aan" picks. The blocks are coordinate_one's interlocks
+// for manual cooling and heating, so the mode "aan" picks can run.
+struct ButtonSeason {
+  bool prefer_cool = false;   // OpenQuatt cools, or only cooling is on
+  bool cool_blocked = false;  // the loop heats or the house asks for heat
+  bool heat_blocked = false;  // the loop cools
+};
+
+// The mode "aan" switches the unit to: the last cooling or heating choice (`last_on`) while the
+// house allows it; otherwise the mode it does allow, and before a first choice cooling when
+// `prefer_cool`, heating otherwise. Never AUTO: auto can leave the unit idle for months, and "aan"
+// must start it.
+inline ManualMode button_on_mode(ManualMode last_on, const ButtonSeason& season) {
+  if (last_on == ManualMode::COOL && !season.cool_blocked) return last_on;
+  if (last_on == ManualMode::HEAT && !season.heat_blocked) return last_on;
+  if (season.heat_blocked) return ManualMode::COOL;
+  if (season.cool_blocked) return ManualMode::HEAT;
+  return season.prefer_cool ? ManualMode::COOL : ManualMode::HEAT;
 }
 
 // The manual mode after `presses` new presses: an odd count switches it. Any mode but OFF counts

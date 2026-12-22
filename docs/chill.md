@@ -176,9 +176,10 @@ blijven. Naast de naam staat wat de Chill doet (*Verwarmen*, *Koelen*, de blokka
 daaronder de snelle bediening:
 
 - **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem op **Koelen** of **Verwarmen**, wat je
-  het laatst koos. Heb je dat nog nooit gekozen, dan wordt het koelen als OpenQuatt koelt of alleen
-  koelen aan staat, en anders verwarmen. Aan kiest nooit **Auto**, want daarin kan de Chill lang
-  stilstaan; Auto zet je zelf. De aan/uit-knop op de OpenChill-printplaat doet hetzelfde: elke druk
+  het laatst koos. Laat het huis die keuze nu niet toe, dan kiest aan de andere: koelen als OpenQuatt
+  koelt, verwarmen als het huis verwarmt of om warmte vraagt. Heb je nog nooit koelen of verwarmen
+  gekozen, dan wordt het koelen als OpenQuatt koelt of alleen koelen aan staat, en anders verwarmen.
+  Aan kiest nooit **Auto**, want daarin kan de Chill lang stilstaan; Auto zet je zelf. De aan/uit-knop op de OpenChill-printplaat doet hetzelfde: elke druk
   zet de Chill aan of uit, en wat je het laatst doet, op de knop of in OpenQuatt, telt. OpenQuatt
   onthoudt de laatste keuze zelf, ook als je de pagina opnieuw opent;
 - **Auto / Koelen / Verwarmen**: in **Auto** mag de Chill koelen op zijn eigen thermostaat

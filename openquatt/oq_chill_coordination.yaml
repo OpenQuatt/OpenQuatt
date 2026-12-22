@@ -63,6 +63,20 @@ globals:
     type: int
     restore_value: true
     initial_value: "0"
+  # What the house allows now (oq_chill::ButtonSeason), for the mode the button's "aan" picks; set by the
+  # coordination loop.
+  - id: oq_chill_button_prefer_cool
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: oq_chill_button_cool_blocked
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: oq_chill_button_heat_blocked
+    type: bool
+    restore_value: false
+    initial_value: "false"
 
 switch:
   # --- Master + per-unit configuration (persisted) ---
@@ -495,14 +509,15 @@ interval:
           static oq_chill::ButtonTracker trackers[2];
           static const char *const kOptions[] = {"auto", "uit", "koelen", "verwarmen"};  // ManualMode order
           const auto handle = [](uint8_t slot, oq_chill::ButtonTracker &tracker, esphome::select::Select *chooser,
-                                 int last_on, esphome::text_sensor::TextSensor *last_out, bool active, bool prefer_cool) {
+                                 int last_on, esphome::text_sensor::TextSensor *last_out, bool active,
+                                 const oq_chill::ButtonSeason &season) {
             const std::string option = chooser->current_option().str();
             int current = 0;
             for (int i = 0; i < 4; i++)
               if (option == kOptions[i]) current = i;
             const int on_mode = static_cast<int>(oq_chill::button_on_mode(
                 last_on >= 0 && last_on <= 3 ? static_cast<oq_chill::ManualMode>(last_on) : oq_chill::ManualMode::AUTO,
-                prefer_cool));
+                season));
             if (!last_out->has_state() || last_out->state != kOptions[on_mode]) last_out->publish_state(kOptions[on_mode]);
             uint8_t presses = 0;
             uint32_t session = 0;
@@ -520,16 +535,12 @@ interval:
             chooser->make_call().set_option(kOptions[next]).perform();
           };
           const bool support = id(oq_chill_support_enabled).state;
-          // Before a first cooling or heating choice, "aan" cools while OpenQuatt cools (CM5) or only cooling is on.
-          const bool cooling_on = id(cooling_enable_selected).has_state() && id(cooling_enable_selected).state;
-          const bool heating_on = id(heating_enable_valid).has_state() && id(heating_enable_valid).state &&
-                                  id(heating_enable_selected).has_state() && id(heating_enable_selected).state;
-          const int cm = id(oq_control_mode_code);
-          const bool prefer_cool = cm == 5 || (cooling_on && !heating_on);
+          const oq_chill::ButtonSeason season{id(oq_chill_button_prefer_cool), id(oq_chill_button_cool_blocked),
+                                              id(oq_chill_button_heat_blocked)};
           handle(0, trackers[0], id(oq_chill_manual_mode_1), id(oq_chill_last_on_mode_1), id(oq_chill_last_mode_1),
-                 support && id(oq_chill_enabled_1).state && id(oq_chill_commissioned_1).state, prefer_cool);
+                 support && id(oq_chill_enabled_1).state && id(oq_chill_commissioned_1).state, season);
           handle(1, trackers[1], id(oq_chill_manual_mode_2), id(oq_chill_last_on_mode_2), id(oq_chill_last_mode_2),
-                 support && id(oq_chill_enabled_2).state && id(oq_chill_commissioned_2).state, prefer_cool);
+                 support && id(oq_chill_enabled_2).state && id(oq_chill_commissioned_2).state, season);
   - interval: 5s
     then:
       - lambda: |-
@@ -567,6 +578,11 @@ interval:
               id(cooling_enable_selected).has_state() && id(cooling_enable_selected).state &&
               id(cooling_permitted_core).has_state() && id(cooling_permitted_core).state &&
               (room_known || !id(cooling_room_request_required).state);
+          // For the mode the button's "aan" picks: the interlocks coordinate_one applies to manual modes.
+          const bool cooling_on = id(cooling_enable_selected).has_state() && id(cooling_enable_selected).state;
+          id(oq_chill_button_prefer_cool) = mode == oq_chill::SystemMode::COOLING || (cooling_on && !heating_enabled);
+          id(oq_chill_button_cool_blocked) = mode == oq_chill::SystemMode::HEATING || heating_request;
+          id(oq_chill_button_heat_blocked) = mode == oq_chill::SystemMode::COOLING;
 
           const auto manual_mode = [](esphome::select::Select *chooser) {
             const std::string option = chooser->current_option().str();
