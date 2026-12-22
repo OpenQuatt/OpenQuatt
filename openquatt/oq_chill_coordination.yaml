@@ -147,16 +147,17 @@ select:
     initial_option: "auto"
     on_value:
       - lambda: |-
-          // Remember koelen or verwarmen for "aan" (oq_chill::button_remember). The first call is the restore at
-          // boot, not a choice.
+          // Remember koelen or verwarmen for "aan" (oq_chill::button_remember), against the mode "aan" offered:
+          // the published "Chill 1 laatste modus" the button and the app's Aan use. The first call is the restore
+          // at boot, not a choice.
           static int before = -1;
           const int was = before;
           before = static_cast<int>(i);
           if (was < 0) return;
-          const oq_chill::ButtonSeason season{id(oq_chill_button_prefer_cool), id(oq_chill_button_cool_blocked),
-                                              id(oq_chill_button_heat_blocked)};
+          const std::string &shown = id(oq_chill_last_mode_1).state;
+          const int offered = shown == "koelen" ? 2 : shown == "verwarmen" ? 3 : 0;  // ManualMode order
           id(oq_chill_last_on_mode_1) =
-              oq_chill::button_last_on_after(was, static_cast<int>(i), id(oq_chill_last_on_mode_1), season);
+              oq_chill::button_last_on_after(was, static_cast<int>(i), id(oq_chill_last_on_mode_1), offered);
   - platform: template
     id: oq_chill_manual_mode_2
     name: "Chill 2 handmatige modus"
@@ -172,16 +173,17 @@ select:
     initial_option: "auto"
     on_value:
       - lambda: |-
-          // Remember koelen or verwarmen for "aan" (oq_chill::button_remember). The first call is the restore at
-          // boot, not a choice.
+          // Remember koelen or verwarmen for "aan" (oq_chill::button_remember), against the mode "aan" offered:
+          // the published "Chill 2 laatste modus" the button and the app's Aan use. The first call is the restore
+          // at boot, not a choice.
           static int before = -1;
           const int was = before;
           before = static_cast<int>(i);
           if (was < 0) return;
-          const oq_chill::ButtonSeason season{id(oq_chill_button_prefer_cool), id(oq_chill_button_cool_blocked),
-                                              id(oq_chill_button_heat_blocked)};
+          const std::string &shown = id(oq_chill_last_mode_2).state;
+          const int offered = shown == "koelen" ? 2 : shown == "verwarmen" ? 3 : 0;  // ManualMode order
           id(oq_chill_last_on_mode_2) =
-              oq_chill::button_last_on_after(was, static_cast<int>(i), id(oq_chill_last_on_mode_2), season);
+              oq_chill::button_last_on_after(was, static_cast<int>(i), id(oq_chill_last_on_mode_2), offered);
   # Fan preset per unit, sent with every command that switches the unit on (like the
   # Quatt app's low / medium / high). The controller maps it onto the unit.
   - platform: template

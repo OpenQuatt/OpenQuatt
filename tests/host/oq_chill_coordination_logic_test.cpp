@@ -78,22 +78,27 @@ int main() {
     assert(button_on_mode(ManualMode::AUTO, house_heats) == ManualMode::HEAT);
     assert(button_toggle(ManualMode::OFF, button_on_mode(ManualMode::AUTO, idle), 1) == ManualMode::HEAT);
 
-    // A choice is remembered; "aan" landing on a mode picked only for the house or the season is not.
-    assert(button_remember(ManualMode::AUTO, ManualMode::COOL, ManualMode::AUTO, cooling_only));
-    assert(button_remember(ManualMode::HEAT, ManualMode::COOL, ManualMode::HEAT, house_heats));
-    assert(button_remember(ManualMode::OFF, ManualMode::COOL, ManualMode::HEAT, house_heats));   // not what "aan" picks
-    assert(!button_remember(ManualMode::OFF, ManualMode::HEAT, ManualMode::COOL, house_heats));  // "aan" gave way
-    assert(!button_remember(ManualMode::OFF, ManualMode::HEAT, ManualMode::AUTO, idle));  // season, no choice yet
-    assert(button_remember(ManualMode::OFF, ManualMode::HEAT, ManualMode::HEAT, idle));
-    assert(!button_remember(ManualMode::COOL, ManualMode::AUTO, ManualMode::COOL, idle));
-    assert(!button_remember(ManualMode::COOL, ManualMode::OFF, ManualMode::COOL, idle));
+    // A choice is remembered; "aan" landing on the mode it offered only for the house or the season is
+    // not. `offered` is what "aan" published (button_on_mode at the time).
+    const ManualMode C = ManualMode::COOL, H = ManualMode::HEAT, A = ManualMode::AUTO, O = ManualMode::OFF;
+    assert(button_remember(A, C, A, button_on_mode(A, cooling_only)));
+    assert(button_remember(H, C, H, button_on_mode(H, house_heats)));
+    assert(button_remember(O, C, H, button_on_mode(H, house_heats)));   // not what "aan" offered
+    assert(!button_remember(O, H, C, button_on_mode(C, house_heats)));  // "aan" gave way
+    assert(!button_remember(O, H, A, button_on_mode(A, idle)));         // season, no choice yet
+    assert(button_remember(O, H, H, button_on_mode(H, idle)));
+    assert(!button_remember(C, A, C, H));
+    assert(!button_remember(C, O, C, H));
+    // The app's Aan sends the published mode; a season that flipped since does not change the outcome.
+    assert(!button_remember(O, H, C, button_on_mode(C, house_heats)));  // published while the house heated
+    assert(button_on_mode(C, idle) == C);                               // ... and the block has lifted since
     // Summer's cooling survives an autumn "aan" that heats, and comes back in spring.
-    int last_on = button_last_on_after(0, 2, 0, loop_cools);  // auto -> koelen
+    int last_on = button_last_on_after(0, 2, 0, 2);  // auto -> koelen
     assert(last_on == 2);
-    last_on = button_last_on_after(1, 3, last_on, house_heats);  // "aan" from uit gives way to verwarmen
+    last_on = button_last_on_after(1, 3, last_on, static_cast<int>(button_on_mode(C, house_heats)));  // "aan"
     assert(last_on == 2);
     assert(button_on_mode(static_cast<ManualMode>(last_on), idle) == ManualMode::COOL);
-    assert(button_last_on_after(1, 3, 7, idle) == 7);  // out of range counts as auto: the season pick keeps it
+    assert(button_last_on_after(1, 3, 7, 3) == 7);  // out of range counts as auto: the season pick keeps it
   }
 
   // usable() requires enabled + fresh link + no fault.

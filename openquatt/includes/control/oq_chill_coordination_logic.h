@@ -483,21 +483,22 @@ inline ManualMode button_on_mode(ManualMode last_on, const ButtonSeason& season)
 }
 
 // Whether the select going from `before` to `chosen` is a cooling or heating choice to remember for
-// "aan" (`last_on`). "Aan" itself goes from OFF to button_on_mode; when that mode was only picked for
-// the house or the season, the earlier choice stays.
-inline bool button_remember(ManualMode before, ManualMode chosen, ManualMode last_on, const ButtonSeason& season) {
+// "aan" (`last_on`). `offered` is the mode "aan" offered at the time (button_on_mode, as published
+// for the button and the app's Aan). "Aan" itself goes from OFF to `offered`; when that differs from
+// `last_on`, it was only picked for the house or the season, and the earlier choice stays.
+inline bool button_remember(ManualMode before, ManualMode chosen, ManualMode last_on, ManualMode offered) {
   if (chosen != ManualMode::COOL && chosen != ManualMode::HEAT) return false;
   if (before != ManualMode::OFF) return true;
-  return chosen != button_on_mode(last_on, season) || chosen == last_on;
+  return chosen != offered || chosen == last_on;
 }
 
 // button_remember on the stored values (select index, restore global; ManualMode order, anything
 // else counts as AUTO): the "aan" mode to keep after the select went from `before` to `chosen`.
-inline int button_last_on_after(int before, int chosen, int last_on, const ButtonSeason& season) {
+inline int button_last_on_after(int before, int chosen, int last_on, int offered) {
   const auto mode = [](int value) {
     return value >= 0 && value <= 3 ? static_cast<ManualMode>(value) : ManualMode::AUTO;
   };
-  return button_remember(mode(before), mode(chosen), mode(last_on), season) ? chosen : last_on;
+  return button_remember(mode(before), mode(chosen), mode(last_on), mode(offered)) ? chosen : last_on;
 }
 
 // The manual mode after `presses` new presses: an odd count switches it. Any mode but OFF counts
