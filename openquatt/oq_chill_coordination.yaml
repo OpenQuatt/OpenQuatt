@@ -53,8 +53,8 @@ esphome:
           }
 
 globals:
-  # The manual mode of each Chill before it was switched off (oq_chill::ManualMode, never OFF), kept by the selects'
-  # on_value: the on/off button on the controller and the app's Aan/Uit switch back to it.
+  # The last cooling or heating choice of each Chill (oq_chill::ManualMode), kept by the selects' on_value: the
+  # on/off button on the controller and the app's Aan/Uit switch back to it (oq_chill::button_on_mode).
   - id: oq_chill_last_on_mode_1
     type: int
     restore_value: true
@@ -132,8 +132,8 @@ select:
     initial_option: "auto"
     on_value:
       - lambda: |-
-          // Every mode but "uit" (index 1) becomes the one "aan" returns to.
-          if (i != 1) id(oq_chill_last_on_mode_1) = static_cast<int>(i);
+          // "koelen" (2) and "verwarmen" (3) become the mode "aan" returns to; auto and uit do not.
+          if (i == 2 || i == 3) id(oq_chill_last_on_mode_1) = static_cast<int>(i);
   - platform: template
     id: oq_chill_manual_mode_2
     name: "Chill 2 handmatige modus"
@@ -149,8 +149,8 @@ select:
     initial_option: "auto"
     on_value:
       - lambda: |-
-          // Every mode but "uit" (index 1) becomes the one "aan" returns to.
-          if (i != 1) id(oq_chill_last_on_mode_2) = static_cast<int>(i);
+          // "koelen" (2) and "verwarmen" (3) become the mode "aan" returns to; auto and uit do not.
+          if (i == 2 || i == 3) id(oq_chill_last_on_mode_2) = static_cast<int>(i);
   # Fan preset per unit, sent with every command that switches the unit on (like the
   # Quatt app's low / medium / high). The controller maps it onto the unit.
   - platform: template
@@ -487,21 +487,23 @@ binary_sensor:
 
 interval:
   # The on/off button on the controller: each new press switches the Chill's manual mode between
-  # "uit" and the mode it had before (see oq_chill::button_toggle).
+  # "uit" and koelen or verwarmen (see oq_chill::button_on_mode and oq_chill::button_toggle).
   - interval: 1s
     then:
       - lambda: |-
-          // Publish the remembered mode, then apply each new press reported by the controller.
+          // Publish the mode "aan" switches to, then apply each new press reported by the controller.
           static oq_chill::ButtonTracker trackers[2];
           static const char *const kOptions[] = {"auto", "uit", "koelen", "verwarmen"};  // ManualMode order
           const auto handle = [](uint8_t slot, oq_chill::ButtonTracker &tracker, esphome::select::Select *chooser,
-                                 int &last_on, esphome::text_sensor::TextSensor *last_out, bool active) {
+                                 int last_on, esphome::text_sensor::TextSensor *last_out, bool active, bool prefer_cool) {
             const std::string option = chooser->current_option().str();
             int current = 0;
             for (int i = 0; i < 4; i++)
               if (option == kOptions[i]) current = i;
-            if (last_on < 0 || last_on > 3 || last_on == static_cast<int>(oq_chill::ManualMode::OFF)) last_on = 0;
-            if (!last_out->has_state() || last_out->state != kOptions[last_on]) last_out->publish_state(kOptions[last_on]);
+            const int on_mode = static_cast<int>(oq_chill::button_on_mode(
+                last_on >= 0 && last_on <= 3 ? static_cast<oq_chill::ManualMode>(last_on) : oq_chill::ManualMode::AUTO,
+                prefer_cool));
+            if (!last_out->has_state() || last_out->state != kOptions[on_mode]) last_out->publish_state(kOptions[on_mode]);
             uint8_t presses = 0;
             uint32_t session = 0;
             if (!active || !id(oq_chill_link_transport)->slot_button(slot, presses, session)) {
@@ -511,17 +513,23 @@ interval:
             const uint8_t fresh = oq_chill::button_new_presses(tracker, session, presses);
             if (fresh == 0) return;
             const int next = static_cast<int>(oq_chill::button_toggle(
-                static_cast<oq_chill::ManualMode>(current), static_cast<oq_chill::ManualMode>(last_on), fresh));
+                static_cast<oq_chill::ManualMode>(current), static_cast<oq_chill::ManualMode>(on_mode), fresh));
             if (next == current) return;
             ESP_LOGI("chill", "Chill %u: knop op de controller, modus %s -> %s", slot + 1, kOptions[current],
                      kOptions[next]);
             chooser->make_call().set_option(kOptions[next]).perform();
           };
           const bool support = id(oq_chill_support_enabled).state;
+          // Before a first cooling or heating choice, "aan" cools while OpenQuatt cools (CM5) or only cooling is on.
+          const bool cooling_on = id(cooling_enable_selected).has_state() && id(cooling_enable_selected).state;
+          const bool heating_on = id(heating_enable_valid).has_state() && id(heating_enable_valid).state &&
+                                  id(heating_enable_selected).has_state() && id(heating_enable_selected).state;
+          const int cm = id(oq_control_mode_code);
+          const bool prefer_cool = cm == 5 || (cooling_on && !heating_on);
           handle(0, trackers[0], id(oq_chill_manual_mode_1), id(oq_chill_last_on_mode_1), id(oq_chill_last_mode_1),
-                 support && id(oq_chill_enabled_1).state && id(oq_chill_commissioned_1).state);
+                 support && id(oq_chill_enabled_1).state && id(oq_chill_commissioned_1).state, prefer_cool);
           handle(1, trackers[1], id(oq_chill_manual_mode_2), id(oq_chill_last_on_mode_2), id(oq_chill_last_mode_2),
-                 support && id(oq_chill_enabled_2).state && id(oq_chill_commissioned_2).state);
+                 support && id(oq_chill_enabled_2).state && id(oq_chill_commissioned_2).state, prefer_cool);
   - interval: 5s
     then:
       - lambda: |-

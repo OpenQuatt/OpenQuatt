@@ -57,9 +57,16 @@ int main() {
     assert(button_toggle(ManualMode::AUTO, ManualMode::COOL, 1) == ManualMode::OFF);
     assert(button_toggle(ManualMode::OFF, ManualMode::HEAT, 1) == ManualMode::HEAT);
     assert(button_toggle(ManualMode::OFF, ManualMode::COOL, 3) == ManualMode::COOL);
-    assert(button_toggle(ManualMode::OFF, ManualMode::OFF, 1) == ManualMode::AUTO);
     assert(button_toggle(ManualMode::HEAT, ManualMode::HEAT, 2) == ManualMode::HEAT);  // pressed twice
     assert(button_toggle(ManualMode::OFF, ManualMode::HEAT, 0) == ManualMode::OFF);
+
+    // "Aan" is the last cooling or heating choice, else the season's mode; never auto.
+    assert(button_on_mode(ManualMode::COOL, false) == ManualMode::COOL);
+    assert(button_on_mode(ManualMode::HEAT, true) == ManualMode::HEAT);
+    assert(button_on_mode(ManualMode::AUTO, false) == ManualMode::HEAT);
+    assert(button_on_mode(ManualMode::AUTO, true) == ManualMode::COOL);
+    assert(button_on_mode(ManualMode::OFF, false) == ManualMode::HEAT);
+    assert(button_toggle(ManualMode::OFF, button_on_mode(ManualMode::AUTO, false), 1) == ManualMode::HEAT);
   }
 
   // usable() requires enabled + fresh link + no fault.

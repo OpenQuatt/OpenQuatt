@@ -462,12 +462,20 @@ inline uint8_t button_new_presses(ButtonTracker& tracker, uint32_t session, uint
   return fresh;
 }
 
-// The manual mode after `presses` new presses: an odd count switches it. `last_on` is the mode
-// before the unit was switched off; AUTO when it is OFF itself (nothing remembered yet).
-inline ManualMode button_toggle(ManualMode current, ManualMode last_on, uint8_t presses) {
+// The mode "aan" switches the unit to: the last cooling or heating choice (`last_on`). Before
+// there is one, cooling when `prefer_cool` (OpenQuatt cools, or only cooling is on), heating
+// otherwise. Never AUTO: auto can leave the unit idle for months, and "aan" must start it.
+inline ManualMode button_on_mode(ManualMode last_on, bool prefer_cool) {
+  if (last_on == ManualMode::COOL || last_on == ManualMode::HEAT) return last_on;
+  return prefer_cool ? ManualMode::COOL : ManualMode::HEAT;
+}
+
+// The manual mode after `presses` new presses: an odd count switches it. Any mode but OFF counts
+// as on and goes to OFF; OFF goes to `on_mode` (button_on_mode).
+inline ManualMode button_toggle(ManualMode current, ManualMode on_mode, uint8_t presses) {
   if (presses % 2 == 0) return current;
   if (current != ManualMode::OFF) return ManualMode::OFF;
-  return last_on == ManualMode::OFF ? ManualMode::AUTO : last_on;
+  return on_mode;
 }
 
 // Fleet roll-up across every configured Chill, for status and dispatch overview.

@@ -175,10 +175,12 @@ daar een eigen kaart. Die staat standaard **ingeklapt**, zodat ook meerdere Chil
 blijven. Naast de naam staat wat de Chill doet (*Verwarmen*, *Koelen*, de blokkade of *Storing*), en
 daaronder de snelle bediening:
 
-- **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem terug op de laatst gekozen modus. De
-  aan/uit-knop op de OpenChill-printplaat doet hetzelfde: elke druk zet de Chill aan of uit, en wat je
-  het laatst doet, op de knop of in OpenQuatt, telt. OpenQuatt onthoudt de laatste modus zelf, ook
-  als je de pagina opnieuw opent;
+- **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem op **Koelen** of **Verwarmen**, wat je
+  het laatst koos. Heb je dat nog nooit gekozen, dan wordt het koelen als OpenQuatt koelt of alleen
+  koelen aan staat, en anders verwarmen. Aan kiest nooit **Auto**, want daarin kan de Chill lang
+  stilstaan; Auto zet je zelf. De aan/uit-knop op de OpenChill-printplaat doet hetzelfde: elke druk
+  zet de Chill aan of uit, en wat je het laatst doet, op de knop of in OpenQuatt, telt. OpenQuatt
+  onthoudt de laatste keuze zelf, ook als je de pagina opnieuw opent;
 - **Auto / Koelen / Verwarmen**: in **Auto** mag de Chill koelen op zijn eigen thermostaat
   zodra de warmtepomp kan meekoelen (koelen staat aan in OpenQuatt en het dauwpunt is bekend) en
   het huis niet om warmte vraagt. Verwarmen doet hij in Auto alleen als het huis om warmte vraagt,
