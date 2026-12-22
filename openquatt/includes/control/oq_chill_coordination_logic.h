@@ -441,8 +441,8 @@ inline bool update_cooling_support(SupportRequest& state, bool wanted, bool veto
 }
 
 // The on/off button on the controller (oq_chill_link::kFeatureButton). Each new press switches
-// the unit's manual mode between OFF and the mode it had before, so the button and OpenQuatt
-// drive the same setting and the last action wins. The controller counts presses from 0 when it
+// the unit's manual mode between OFF and the mode "aan" picks (button_on_mode), so the button and
+// OpenQuatt drive the same setting and the last action wins. The controller counts presses from 0 when it
 // starts: the first report, a new controller session or a gap in the reports only sets the
 // baseline, so a press is never applied late or twice.
 struct ButtonTracker {
@@ -462,18 +462,55 @@ inline uint8_t button_new_presses(ButtonTracker& tracker, uint32_t session, uint
   return fresh;
 }
 
-// What the house allows now, for the mode "aan" picks. The blocks are coordinate_one's interlocks
-// for manual cooling and heating, so the mode "aan" picks can run.
-struct ButtonSeason {
-  bool prefer_cool = false;   // OpenQuatt cools, or only cooling is on
-  bool cool_blocked = false;  // the loop heats or the house asks for heat
-  bool heat_blocked = false;  // the loop cools
+// The season for the button's "aan": what the house itself last asked for, or the only side that is
+// on. It holds while the house asks nothing (a summer evening stays summer) and is kept across
+// restarts.
+enum class Season : uint8_t { UNKNOWN = 0, HEATING, COOLING };
+
+// How long only heating or only cooling must stay on before that side becomes the season, so a
+// thermostat that drops its heating enable for a while does not end winter.
+constexpr uint32_t kSeasonSideHoldMs = 12UL * 60UL * 60UL * 1000UL;
+
+// The side that alone is on: only while OpenQuatt runs and both enable sources are valid (an
+// invalid source says nothing about the season), with exactly one of heating and cooling selected.
+inline Season season_alone(bool sources_valid, bool heating_on, bool cooling_on) {
+  if (!sources_valid || heating_on == cooling_on) return Season::UNKNOWN;
+  return heating_on ? Season::HEATING : Season::COOLING;
+}
+
+// Which side alone is on (season_alone), and since when (update_season).
+struct SeasonSide {
+  Season side = Season::UNKNOWN;
+  uint32_t since_ms = 0;
 };
 
-// The mode "aan" switches the unit to: the last cooling or heating choice (`last_on`) while the
-// house allows it; otherwise the mode it does allow, and before a first choice cooling when
-// `prefer_cool`, heating otherwise. Never AUTO: auto can leave the unit idle for months, and "aan"
-// must start it.
+// The season after this coordination round, from the house's own requests only: a Chill's heating
+// or cooling support also runs the loop (CM2-4, CM5), but must not turn July into winter for the
+// other Chill. Heat first, as in coordinate_one. A side that has been on alone (season_alone) for
+// kSeasonSideHoldMs is the season even while the house asks nothing (heating switched off in May
+// ends winter).
+inline Season update_season(Season season, SeasonSide& side, bool house_heat_request, bool house_cool_request,
+                            Season alone, uint32_t now_ms) {
+  if (alone != side.side) side = SeasonSide{alone, now_ms};
+  if (house_heat_request) return Season::HEATING;
+  if (house_cool_request) return Season::COOLING;
+  if (alone != Season::UNKNOWN && static_cast<uint32_t>(now_ms - side.since_ms) >= kSeasonSideHoldMs) return alone;
+  return season;
+}
+
+// What the house allows now, for the mode "aan" picks. The blocks are coordinate_one's interlocks
+// for manual cooling and heating, plus the side that is off while the other alone is on
+// (season_alone), so the mode "aan" picks can run and never uses a side that is switched off.
+struct ButtonSeason {
+  bool prefer_cool = false;   // the season is COOLING
+  bool cool_blocked = false;  // the loop heats, the house asks for heat, or only heating is on
+  bool heat_blocked = false;  // the loop cools, or only cooling is on
+};
+
+// The mode "aan" switches the unit to: this season's cooling or heating choice (`last_on`; a new
+// season clears it) while the house allows it; otherwise the mode it does allow, and without a
+// choice cooling when `prefer_cool`, heating otherwise. Never AUTO: auto can leave the unit idle for
+// months, and "aan" must start it.
 inline ManualMode button_on_mode(ManualMode last_on, const ButtonSeason& season) {
   if (last_on == ManualMode::COOL && !season.cool_blocked) return last_on;
   if (last_on == ManualMode::HEAT && !season.heat_blocked) return last_on;
@@ -482,23 +519,30 @@ inline ManualMode button_on_mode(ManualMode last_on, const ButtonSeason& season)
   return season.prefer_cool ? ManualMode::COOL : ManualMode::HEAT;
 }
 
+// How long the app may still send the mode "aan" published before (its state can lag a moment).
+constexpr uint32_t kButtonOfferGraceMs = 10000;
+
 // Whether the select going from `before` to `chosen` is a cooling or heating choice to remember for
-// "aan" (`last_on`). `offered` is the mode "aan" offered at the time (button_on_mode, as published
-// for the button and the app's Aan). "Aan" itself goes from OFF to `offered`; when that differs from
-// `last_on`, it was only picked for the house or the season, and the earlier choice stays.
-inline bool button_remember(ManualMode before, ManualMode chosen, ManualMode last_on, ManualMode offered) {
+// "aan" (`last_on`). `offered` is the mode "aan" offers (button_on_mode, as published for the button
+// and the app's Aan), `offered_before` the one it offered until less than kButtonOfferGraceMs ago
+// (AUTO when none). "Aan" itself goes from OFF to an offer; when that differs from `last_on`, it was
+// only picked for the house or the season, and the earlier choice stays.
+inline bool button_remember(ManualMode before, ManualMode chosen, ManualMode last_on, ManualMode offered,
+                            ManualMode offered_before = ManualMode::AUTO) {
   if (chosen != ManualMode::COOL && chosen != ManualMode::HEAT) return false;
   if (before != ManualMode::OFF) return true;
-  return chosen != offered || chosen == last_on;
+  const bool aan = chosen == offered || chosen == offered_before;
+  return !aan || chosen == last_on;
 }
 
 // button_remember on the stored values (select index, restore global; ManualMode order, anything
 // else counts as AUTO): the "aan" mode to keep after the select went from `before` to `chosen`.
-inline int button_last_on_after(int before, int chosen, int last_on, int offered) {
+inline int button_last_on_after(int before, int chosen, int last_on, int offered, int offered_before = 0) {
   const auto mode = [](int value) {
     return value >= 0 && value <= 3 ? static_cast<ManualMode>(value) : ManualMode::AUTO;
   };
-  return button_remember(mode(before), mode(chosen), mode(last_on), mode(offered)) ? chosen : last_on;
+  return button_remember(mode(before), mode(chosen), mode(last_on), mode(offered), mode(offered_before)) ? chosen
+                                                                                                         : last_on;
 }
 
 // The manual mode after `presses` new presses: an odd count switches it. Any mode but OFF counts

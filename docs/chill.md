@@ -175,13 +175,19 @@ daar een eigen kaart. Die staat standaard **ingeklapt**, zodat ook meerdere Chil
 blijven. Naast de naam staat wat de Chill doet (*Verwarmen*, *Koelen*, de blokkade of *Storing*), en
 daaronder de snelle bediening:
 
-- **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem op **Koelen** of **Verwarmen**, wat je
-  het laatst koos. Laat het huis die keuze nu niet toe, dan kiest aan de andere: koelen als OpenQuatt
-  koelt, verwarmen als het huis verwarmt of om warmte vraagt. Heb je nog nooit koelen of verwarmen
-  gekozen, dan wordt het koelen als OpenQuatt koelt of alleen koelen aan staat, en anders verwarmen.
-  Aan kiest nooit **Auto**, want daarin kan de Chill lang stilstaan; Auto zet je zelf. De aan/uit-knop op de OpenChill-printplaat doet hetzelfde: elke druk
-  zet de Chill aan of uit, en wat je het laatst doet, op de knop of in OpenQuatt, telt. OpenQuatt
-  onthoudt de laatste keuze zelf, ook als je de pagina opnieuw opent;
+- **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem op **Koelen** of **Verwarmen**, nooit op
+  **Auto**, want daarin kan de Chill lang stilstaan (Auto zet je zelf). Aan kiest wat je dit seizoen
+  het laatst koos, zolang het huis dat nu toelaat: niet verwarmen terwijl OpenQuatt koelt of alleen
+  koelen aan staat, en niet koelen terwijl het huis verwarmt, om warmte vraagt of alleen verwarmen
+  aan staat. Laat het huis die keuze niet toe, of is er geen keuze uit dit seizoen, dan kiest aan wat
+  het huis wel toelaat; mag allebei, dan de modus van het seizoen, en verwarmen als er nog geen
+  seizoen is. Het seizoen is waar het huis zelf het laatst om vroeg, warmte of koeling (de hulp van
+  de warmtepomp voor een Chill telt niet mee), of wat al 12 uur als enige aan staat; die 12 uur
+  tellen opnieuw na een herstart. Het seizoen zelf blijft staan tijdens rust en na een herstart. Een
+  nieuw seizoen wist de vorige keuze, dus verwarmen van vorige winter komt in de zomer niet terug. De
+  aan/uit-knop op de OpenChill-printplaat doet hetzelfde: elke druk zet de Chill aan of uit, en wat
+  je het laatst doet, op de knop of in OpenQuatt, telt. OpenQuatt onthoudt de keuze zelf, ook als je
+  de pagina opnieuw opent;
 - **Auto / Koelen / Verwarmen**: in **Auto** mag de Chill koelen op zijn eigen thermostaat
   zodra de warmtepomp kan meekoelen (koelen staat aan in OpenQuatt en het dauwpunt is bekend) en
   het huis niet om warmte vraagt. Verwarmen doet hij in Auto alleen als het huis om warmte vraagt,
