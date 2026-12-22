@@ -199,17 +199,14 @@
   line-height: 1.25;
 }
 .oq-archive-feedback { margin-top: 12px; }
-.oq-archive-day { margin-top: 12px; color: var(--oq-helper-soft); font-size: .875rem; }
-.oq-archive-day summary { width: fit-content; padding: 6px 0; cursor: pointer; }
-.oq-archive-day form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 8px; }
-.oq-archive-day label { display: grid; gap: 6px; }
+.oq-archive-info { margin-top: 12px; color: var(--oq-helper-soft); font-size: .875rem; }
+.oq-archive-info summary { width: fit-content; padding: 6px 0; cursor: pointer; }
 .oq-archive-info ul { margin: 4px 0 8px; padding-inline-start: 20px; line-height: 1.45; }
 .oq-archive-info li + li { margin-top: 4px; }
 
 @media (max-width: 640px) {
   .oq-archive-heading { align-items: start; column-gap: 12px; }
   .oq-archive-summary > button, .oq-learning-download > button { width: 100%; }
-  .oq-archive-day form { align-items: stretch; flex-direction: column; }
 }
 
 .oq-house-learning-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
