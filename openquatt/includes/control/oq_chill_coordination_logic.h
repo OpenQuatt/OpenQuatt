@@ -440,7 +440,6 @@ inline bool update_cooling_support(SupportRequest& state, bool wanted, bool veto
   return state.active;
 }
 
-// Fleet roll-up across every configured Chill, for status and dispatch overview.
 // The on/off button on the controller (oq_chill_link::kFeatureButton). Each new press switches
 // the unit's manual mode between OFF and the mode it had before, so the button and OpenQuatt
 // drive the same setting and the last action wins. The controller counts presses from 0 when it
@@ -471,6 +470,7 @@ inline ManualMode button_toggle(ManualMode current, ManualMode last_on, uint8_t 
   return last_on == ManualMode::OFF ? ManualMode::AUTO : last_on;
 }
 
+// Fleet roll-up across every configured Chill, for status and dispatch overview.
 struct FleetStatus {
   uint8_t configured = 0;
   uint8_t usable = 0;
