@@ -187,7 +187,8 @@ daaronder de snelle bediening:
   ongeldig is terwijl OpenQuatt aan staat. Het seizoen zelf blijft staan tijdens rust en na een herstart. Een
   nieuw seizoen wist de vorige keuze, dus verwarmen van vorige winter komt in de zomer niet terug. De
   aan/uit-knop op de OpenChill-printplaat doet hetzelfde: elke druk zet de Chill aan of uit, en wat
-  je het laatst doet, op de knop of in OpenQuatt, telt. OpenQuatt onthoudt de keuze zelf, ook als je
+  je het laatst doet, op de knop of in OpenQuatt, telt. OpenQuatt stuurt de controller mee of de
+  Chill aan of uit staat, zodat het bordje bij een druk meteen laat horen en zien wat er gebeurt. OpenQuatt onthoudt de keuze zelf, ook als je
   de pagina opnieuw opent;
 - **Auto / Koelen / Verwarmen**: in **Auto** mag de Chill koelen op zijn eigen thermostaat
   zodra de warmtepomp kan meekoelen (koelen staat aan in OpenQuatt en het dauwpunt is bekend) en

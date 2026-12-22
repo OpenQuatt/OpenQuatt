@@ -80,6 +80,11 @@ class OpenQuattChillLink : public Component {
   // controller starts, so a new session only sets a new baseline. False without a fresh report
   // (oq_chill_link::master_button).
   bool slot_button(uint8_t slot, uint8_t& presses, uint32_t& session);
+  // From the coordination, every round: the unit's on/off as OpenQuatt shows it (off while it does
+  // not run the unit) and the press counter it has taken in for controller `session` (-1: it takes no
+  // presses now). Sent only to a controller that reports kFeatureButton, so its button shows at once
+  // what a press does.
+  void set_slot_button_state(uint8_t slot, oq_chill_link::OnOff on_off, int16_t presses_handled, uint32_t session);
 
   void setup() override;
   void loop() override;
@@ -118,6 +123,9 @@ class OpenQuattChillLink : public Component {
     oq_chill_link::FlowTestGate flow_test_gate;
     select::Select* purge = nullptr;
     select::Select* startup_sound = nullptr;
+    oq_chill_link::OnOff on_off = oq_chill_link::OnOff::UNKNOWN;
+    int16_t presses_handled = -1;
+    uint32_t presses_session = 0;
     bool purge_active = false;
     uint32_t purge_since_ms = 0;
     bool telemetry_published = false;
@@ -149,13 +157,15 @@ class OpenQuattChillLink : public Component {
   bool send_slot_command_(uint8_t slot, oq_chill_link::Mode mode, float setpoint,
                           oq_chill_link::FanMode fan = oq_chill_link::FanMode::DEFAULT, bool flow_test = false,
                           oq_chill_link::Purge purge = oq_chill_link::Purge::NONE,
-                          uint8_t startup_sound = oq_chill_link::kStartupSoundKeep);
+                          uint8_t startup_sound = oq_chill_link::kStartupSoundKeep,
+                          oq_chill_link::OnOff on_off = oq_chill_link::OnOff::UNKNOWN, int16_t presses_handled = -1);
   bool slot_commands_off_(uint8_t slot) const;
   void update_flow_test_(uint8_t slot, uint32_t now);
   oq_chill_link::Purge slot_purge_(uint8_t slot) const;
   void update_purge_(uint8_t slot, uint32_t now);
   oq_chill_link::FanMode slot_fan_mode_(uint8_t slot) const;
   uint8_t slot_startup_sound_(uint8_t slot, uint32_t now);
+  bool slot_takes_button_state_(uint8_t slot, uint32_t now);
   void publish_telemetry_(uint8_t slot, uint32_t now);
   void apply_pairing_(uint8_t slot);
   void publish_slot_(uint8_t slot, uint32_t now);
