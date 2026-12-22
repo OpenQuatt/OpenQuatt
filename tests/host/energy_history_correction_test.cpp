@@ -87,6 +87,25 @@ int main() {
       signed_rate.rate = rate;
       assert(price(signed_rate).corrected == 10000000LL * rate && price(signed_rate).applied_rate == rate);
     }
+    auto dual_replace = dual;
+    dual_replace.method = Method::REPRICE_DAILY;
+    dual_replace.basis = DualBasis::HOURLY;
+    sample.day_rate = costs::NO_PRICE;
+    assert(dual_replace.valid(today) && dual_replace.reprice() && dual_replace.dual());
+    assert(!price(dual_replace).corrected && price(dual_replace).coverage_gap);
+    sample.hourly_pico = 2350000000000LL;
+    auto repriced = price(dual_replace);
+    assert(repriced.original == partial.electricity_pico && repriced.corrected == sample.hourly_pico);
+    assert(repriced.priced_units == 10000000 && repriced.difference == 2600000000000LL && !repriced.estimated);
+    partial.unpriced_electricity = 4000000;
+    record = costs::pack(partial, 42, 4, d29);
+    repriced = price(dual_replace);
+    assert(repriced.priced_units == 6000000 && repriced.unpriced_units == 4000000);
+    assert(repriced.corrected == sample.hourly_pico && !repriced.difference);
+    sample.hourly_pico.reset();
+    dual_replace.basis = DualBasis::HOURLY_OR_ESTIMATE;
+    sample.day_rate = 266667;
+    assert(price(dual_replace).estimated && price(dual_replace).corrected == 2666670000000LL);
     record.checksum ^= 1U;
     assert(!price(fill).corrected && !price(fill).original);
     assert(!price(reprice).corrected && !price(average).corrected && price(reprice).coverage_gap);

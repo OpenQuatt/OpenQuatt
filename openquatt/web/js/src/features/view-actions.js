@@ -76,6 +76,17 @@ function toggleSettingsAdvanced(event, button) {
 }
 
 const viewActionHandlers = {
+  "select-tariff-history": (link, event) => {
+    if (state.appView !== "settings" || state.settingsGroup !== "tariffs") return;
+    if (event?.defaultPrevented || event?.button > 0 || event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
+    event?.preventDefault();
+    const open = link.dataset.tariffHistory === "open";
+    if (state.tariffHistoryOpen === open) return;
+    state.tariffHistoryOpen = open;
+    syncUrlAppView("push");
+    render();
+    state.root?.querySelector(open ? "#oq-tariff-history-title" : ".oq-tariff-history-link")?.focus();
+  },
   "select-learning-panel": (button, event) => {
     const panel = button.dataset.learningPanel;
     if (!isLearningPanel(panel)) return;

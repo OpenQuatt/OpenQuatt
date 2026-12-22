@@ -1,12 +1,15 @@
+import { getTariffHistoryHref, isTariffHistoryOpen } from "../core/navigation.js";
 import { escapeHtml } from "../core/html.js";
 import { renderModalShell } from "../core/modal-shell.js";
 import { render } from "../core/render-scheduler.js";
+import { patchSettingsDom } from "../core/settings-render-controls.js";
 import { state } from "../core/state.js";
-import { getUnpricedHistory, invalidateUnpricedHistory } from "./unpriced-history.js";
+import { getUnpricedHistory, invalidateUnpricedHistory, refreshUnpricedHistory } from "./unpriced-history.js";
+import { fetchHistoryResource } from "./storage-history.js";
 import { refreshEnergyHistoryData } from "../core/storage-history-controls.js";
 import { dateText, addHistoricalRate, periodCalendarAction, periodFields, renderAndFocus, typedContractDate } from "../settings/tariff-contract-planner.js";
-import { contractDateInput, historicalContractRanges, loadContractPlan } from "../core/tariff-contracts.js";
-import { method, correctionEuros, correctionRule, dateBefore, invalidateTariffCosts, loadCorrections, runCorrection } from "../core/tariff-corrections.js";
+import { contractDateInput, historicalContractRanges, loadContractPlan, tariffWorkspace } from "../core/tariff-contracts.js";
+import { method, correctionEuros, correctionRule, dateBefore, dual, dutchDual, getTariffCosts, invalidateTariffCosts, loadCorrections, refreshTariffCosts, reprice, runCorrection } from "../core/tariff-corrections.js";
 import { getIntlLocale, t } from "../i18n/index.js";
 
 const modal = "tariff-corrections";
@@ -25,51 +28,157 @@ function button(action, label, off, primary = false, i, context) {
     data-oq-action="${action}-tariff-corrections"${context ? ` aria-label="${escapeHtml(label + " · " + context)}"` : ""}${i === undefined ? "" : ` data-index="${i}"`}${disabled(off)}>${escapeHtml(label)}</button>`;
 }
 
-export const renderCorrectionLauncher = () => button("open", t("tariffCorrection.manage"));
-
-const dual = id => id === method.daily || id === method.nl;
 const average = id => id === method.average || id === method.repriceAverage;
-const reprice = id => id === method.repriceFixed || id === method.repriceAverage;
 const quantity = (units, carrier) => new Intl.NumberFormat(getIntlLocale(), { maximumFractionDigits: 6 }).format(units / 1e6)
   + (carrier === "gas" ? " m³" : " kWh");
 const rate = (micros, carrier) => new Intl.NumberFormat(getIntlLocale(), {
   minimumFractionDigits: 2, maximumFractionDigits: 6,
 }).format(micros / 1e6) + " " + unit(carrier);
 
+function historyRow(label, detail, action) {
+  return `<li class="oq-rate-entry"><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(detail)}</small></div>${action}</li>`;
+}
+
 export function renderUnpricedHistory(index) {
   if (index?.failed) return `<p role="status">${escapeHtml(t("tariffCorrection.gapsUnavailable"))}</p>`;
-  if (!index?.periods.length) return "";
+  if (!index) return `<p role="status">${escapeHtml(t("common.loading"))}</p>`;
+  if (!index.periods.length) return `<p>${escapeHtml(t("tariffCorrection.noGaps"))}</p>`;
   const items = index.periods.map((row, i) => {
-    const { carrier, start, through, units, count, contract } = row;
+    const { carrier, start, through, units, contract } = row;
     const period = start === through ? date(start) : t("contractPlan.range", { start: date(start), end: date(through) });
     const label = t(!contract ? "contractPlan.newRate" : contract.mode === "dynamic" ? "tariffCorrection.manualOpen"
       : dual(method[contract.mode]) ? "tariffCorrection.options" : "tariffCorrection.seeExtra");
-    const note = [contract && priceSource({ ...contract, from_contract: true }),
-      contract?.mode === "dynamic" && t("tariffCorrection.pricesMissing"), count > 1 && t("tariffCorrection.days", { count }),
+    const note = [quantity(units, carrier), contract && priceSource({ ...contract, from_contract: true }),
+      contract?.mode === "dynamic" && t("tariffCorrection.pricesMissing"),
+      index.includesFixedCosts && Number.isInteger(contract?.price_micros) && t("tariffCorrection.includedInUsage"),
       row.estimated && t("tariffCorrection.estimate")].filter(Boolean).join(" · ");
-    const markup = `<li><div><strong>${escapeHtml(period)}</strong><small>${escapeHtml(quantity(units, carrier))}</small>
-      ${note ? `<small>${escapeHtml(note)}</small>` : ""}</div>
-      <button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-action="link-tariff-corrections"
-        data-index="${i}" data-revision="${index.revision}"
-        aria-label="${escapeHtml([label, carrierName(carrier), period].join(" · "))}">${escapeHtml(label)}</button></li>`;
-    return { carrier, markup };
+    const context = [period, carrierName(carrier)].join(" · ");
+    return historyRow(context, note,
+      `<button type="button" class="oq-helper-button oq-helper-button--ghost" data-oq-action="link-tariff-corrections"
+        data-index="${i}" data-revision="${index.revision}" aria-label="${escapeHtml(label + " · " + context)}">${escapeHtml(label)}</button>`);
   });
-  const groups = ["electricity", "gas"].map(carrier => {
-    const rows = items.filter(item => item.carrier === carrier).map(item => item.markup);
-    return rows.length ? `<section><h4>${escapeHtml(carrierName(carrier))}</h4>
-      <ul>${rows.slice(0, 3).join("")}</ul>
-      ${rows.length > 3 ? `<details><summary><span>${escapeHtml(t("tariffCorrection.showAll"))}</span>
-        <span>${escapeHtml(t("tariffCorrection.showLess"))}</span></summary><ul>${rows.slice(3).join("")}</ul></details>` : ""}</section>` : "";
-  });
-  return `<details class="oq-unpriced"><summary>${escapeHtml(t("tariffCorrection.gaps"))} (${items.length})</summary>
-    <small>${escapeHtml(t("tariffCorrection.allDays"))}</small>
-    <div class="oq-unpriced-groups">${groups.join("")}</div></details>`;
+  return `<ul>${items.join("")}</ul>`;
 }
 
-function ruleLabel(row, through = dateBefore(row.until)) {
+let management;
+const renderedHistory = new WeakMap();
+
+function managementCatalogKey() {
+  const plan = tariffWorkspace.plan;
+  return plan && `${plan.csrfToken}/${plan.revision}/${plan.today}`;
+}
+
+async function refreshManagement() {
+  const current = management = { catalogKey: managementCatalogKey() };
+  if (isTariffHistoryOpen()) void refreshSavedAdjustments(current);
+  for (let attempt = 0; attempt < 2 && management === current; ++attempt) {
+    try {
+      const raw = await fetchHistoryResource("/energy/history?hours=0");
+      if (management !== current) return;
+      const costs = await refreshTariffCosts(raw);
+      if (management !== current) return;
+      if (!costs || costs !== getTariffCosts() || costs.pending || costs.unavailable) throw new Error("corrections-unavailable");
+      invalidateUnpricedHistory();
+      await refreshUnpricedHistory(raw, fetchHistoryResource, () => {});
+      if (management !== current) return;
+      const index = getUnpricedHistory();
+      if (index.failed || costs !== getTariffCosts()) throw new Error("history-index-unavailable");
+      current.index = index;
+      current.prices = { revision: Number(/^@pricing\|(\d+)\|/m.exec(raw)?.[1]), days: costs.days };
+      break;
+    } catch {
+      if (attempt === 0 && management === current) await new Promise(resolve => setTimeout(resolve, 750));
+      else current.index = { failed: true };
+    }
+  }
+  if (management === current) patchSettingsDom();
+}
+
+async function refreshSavedAdjustments(current) {
+  current.savedRequested = true;
+  try {
+    current.plan = await loadCorrections();
+  } catch {
+    current.savedFailed = true;
+  }
+  if (management === current) patchSettingsDom();
+}
+
+export function tariffHistorySummary(index) {
+  if (!index || index.failed) return t("tariffCorrection.historyLinkCopy");
+  const count = index.periods.length;
+  return t(count === 1 ? "tariffCorrection.oneGap" : "tariffCorrection.gapCount", {
+    count: new Intl.NumberFormat(getIntlLocale()).format(count),
+  });
+}
+
+function savedAmount(row, days) {
+  if (!days || row.needs_review) return "";
+  let amount = 0n;
+  let found = false;
+  let estimated = false;
+  for (const [day, carriers] of days) {
+    const price = carriers[row.carrier];
+    if (!price || day < row.start || day >= row.until) continue;
+    amount += BigInt(price.pico);
+    estimated ||= price.estimated;
+    found = true;
+  }
+  if (!found) return "";
+  const formatted = correctionEuros(String(amount), getIntlLocale());
+  return formatted && (estimated ? `≈ ${formatted}` : formatted);
+}
+
+export function renderTariffHistory({ index, plan, prices, savedFailed } = {}) {
+  const saved = plan?.rules.map((row, i) => {
+    const label = `${rulePeriod(row)} · ${carrierName(row.carrier)}`;
+    const status = t(row.needs_review ? "tariffCorrection.recheck" : reprice(row.method) ? "tariffCorrection.repriced" : "tariffCorrection.extra");
+    const detail = [status, savedAmount(row, prices?.revision === plan.revision ? prices?.days : null)].filter(Boolean).join(" · ");
+    return historyRow(label, detail, button("open-saved", t("tariffCorrection.viewCorrection"), false, false, i, label));
+  }).reverse().join("");
+  return `<a class="oq-tariff-history-back" href="${escapeHtml(getTariffHistoryHref(false))}" data-oq-action="select-tariff-history"><span aria-hidden="true">‹</span>
+      ${escapeHtml(t("settingsGroups.tariffs"))}</a>
+    <header class="oq-settings-section-head">
+      <h3 id="oq-tariff-history-title" tabindex="-1">${escapeHtml(t("tariffCorrection.historyTitle"))}</h3>
+      <p>${escapeHtml(t("tariffCorrection.allDays"))}</p>
+    </header>
+    <div class="oq-tariff-products oq-tariff-history-columns">
+      <section class="oq-tariff-product"><h4>${escapeHtml(t("tariffCorrection.gaps"))}</h4>
+        <p>${escapeHtml(t("tariffCorrection.gapsCopy"))}</p>${renderUnpricedHistory(index)}</section>
+      <section class="oq-tariff-product"><h4>${escapeHtml(t("tariffCorrection.savedHistory"))}</h4>
+        <p>${escapeHtml(t("tariffCorrection.savedCopy"))}</p>
+        ${saved ? `<ul>${saved}</ul>` : `<p role="status">${escapeHtml(t(savedFailed
+          ? "tariffCorrection.unavailable" : plan ? "tariffCorrection.noSaved" : "common.loading"))}</p>`}</section>
+    </div>
+    ${index?.failed || savedFailed ? button("retry-history", t("common.retry")) : ""}`;
+}
+
+export function patchTariffHistory(node, summary) {
+  if (!node && !summary) {
+    management = undefined;
+    return;
+  }
+  if (!management || management.catalogKey !== managementCatalogKey()) void refreshManagement();
+  if (summary) {
+    const caption = tariffHistorySummary(management.index);
+    if (summary.textContent !== caption) summary.textContent = caption;
+  }
+  if (!node) return;
+  if (!management.savedRequested) void refreshSavedAdjustments(management);
+  const markup = renderTariffHistory(management);
+  if (renderedHistory.get(node) !== markup) {
+    node.innerHTML = markup;
+    renderedHistory.set(node, markup);
+  }
+}
+
+function rulePeriod(row, through = dateBefore(row.until)) {
   const start = date(row.start), end = date(through);
-  const period = start === end ? start : t("contractPlan.range", { start, end });
-  return `${carrierName(row.carrier)} · ${period} · ${priceSource(row)}`;
+  return start === end ? start : t("contractPlan.range", { start, end });
+}
+
+function ruleLabel(row, through) {
+  return `${carrierName(row.carrier)} · ${rulePeriod(row, through)} · ${priceSource(row)}`;
 }
 
 function priceSource(row) {
@@ -95,12 +204,18 @@ function draftRule(draft) {
 
 function contractFor(row) {
   return session.contracts?.find(c => c.carrier === row.carrier && (average(row.method) ? c.mode === "dynamic"
-    : dual(row.method) ? method[c.mode] === row.method && c.normal_micros === row.price_micros &&
+    : dual(row.method) ? dual(method[c.mode]) && (c.mode === "nl") === dutchDual(row.method) && c.normal_micros === row.price_micros &&
       ["off_micros", "off_start", "off_end"].every(key => row[key] === c[key]) : c.price_micros === row.price_micros)
     && c.start <= row.start && c.through >= dateBefore(row.until));
 }
 
-const canReprice = contract => !session.gap && (contract.mode === "dynamic" || (!contract.mode && !session.review));
+const canReprice = contract => !session.gap && (contract.mode || !session.review);
+
+function replacementMethod(contract) {
+  if (contract.mode === "dynamic") return method.repriceAverage;
+  if (contract.price_micros != null) return method.repriceFixed;
+  return contract.mode === "nl" ? method.repriceNl : method.repriceDaily;
+}
 
 function form(draft, locked) {
   const { contract } = draft;
@@ -118,58 +233,86 @@ function form(draft, locked) {
       <legend>${escapeHtml(t("tariffCorrection.existing"))}</legend>
       ${option(false, "tariffCorrection.fill", "tariffCorrection.fillHelp")}
       ${option(true, "tariffCorrection.replace", average(draft.method) ? "tariffCorrection.replaceAverage" : "tariffCorrection.replaceHelp")}
-    </fieldset>` : dual(draft.method) ? `<label class="oq-contract-field">
+    </fieldset>` : ""}
+    ${dual(draft.method) ? `<label class="oq-contract-field">
       <span><input type="checkbox" data-oq-correction-field="estimate"${draft.estimate ? " checked" : ""}${disabled(locked)}>
       ${escapeHtml(t("tariffCorrection.estimateRemainder"))}</span>
-      <small>${escapeHtml(t("tariffCorrection.hourlyHelp"))}</small></label>` : `<p>${escapeHtml(t("tariffCorrection.fillHelp"))}</p>`}
+      <small>${escapeHtml(t("tariffCorrection.hourlyHelp"))}</small></label>` : canReprice(contract) ? "" : `<p>${escapeHtml(t("tariffCorrection.fillHelp"))}</p>`}
   </div>`;
 }
 
-function totals(result, rule) {
-  if (!result) return "";
-  const { original_pico: booked, corrected_pico: corrected, covered, days, priced_units: priced, unpriced_units: missing } = result;
-  const estimated = result.estimated_units > 0 || rule.carrier === "gas" || average(rule.method) || (dual(rule.method) && !rule.basis);
-  const complete = covered === days;
-  const fill = !reprice(rule.method);
-  const volume = units => quantity(units, rule.carrier);
-  const euros = value => correctionEuros(value, getIntlLocale());
-  const amount = (label, value, count, estimate) => {
-    const coverage = days === 1 && count === 1 ? "" : t(count < days ? "tariffCorrection.partial" : "tariffCorrection.coverage", { count, days });
-    const details = value === null ? "" : [estimate && t("tariffCorrection.estimate"), coverage].filter(Boolean).join(" · ");
-    return `<div><dt>${escapeHtml(t(label))}</dt><dd>${escapeHtml(euros(value) ?? t("common.notAvailable"))}</dd>
-      ${details ? `<small>${escapeHtml(details)}</small>` : ""}</div>`;
-  };
-  const volumes = covered && Number.isSafeInteger(priced) && Number.isSafeInteger(missing)
-    ? t("tariffCorrection.volumes", { priced: volume(priced), missing: volume(missing) }) : "";
+function correctionSummary(result, rule, saved) {
+  const { corrected_pico, original_pico, corrected_days, covered, days, priced_units, unpriced_units } = result;
+  const { carrier } = rule;
+  const replacing = reprice(rule.method);
+  const titleKey = replacing ? (saved ? "tariffCorrection.repricedTitle" : "tariffCorrection.repriceTitle")
+    : (saved ? "tariffCorrection.savedAddition" : "tariffCorrection.fillTitle");
+  const period = rulePeriod(rule);
+  const count = days - covered;
+  const warning = count ? t("tariffCorrection.skipped", { count, days }) : "";
   const units = result.measured_units + result.estimated_units;
-  const calculation = corrected !== null && units > 0 && !dual(rule.method) &&
-      BigInt(units) * BigInt(rule.price_micros) === BigInt(corrected)
-    ? `${volume(units)} × ${rate(rule.price_micros, rule.carrier)} = ${euros(corrected)}` : "";
-  const total = complete && (booked !== null || !result.original_days) && (corrected !== null || !result.corrected_days)
-    && (booked !== null || corrected !== null) ? String(BigInt(booked ?? 0) + BigInt(corrected ?? 0)) : null;
-  const comparable = complete && missing === 0 && result.original_days === days && result.corrected_days === days &&
-    booked !== null && corrected !== null && result.difference_pico !== null;
-  const originalPrice = complete && booked !== null && Number.isSafeInteger(priced) && priced > 0
-    ? t("costs.bookedAverage", { price: rate(Number(booked) / priced, rule.carrier) }) : t("tariffCorrection.originalSource");
-  const original = amount("tariffCorrection.original", booked, result.original_days, rule.carrier === "gas");
-  const additions = rule.basis && "hourly_pico" in result
-    ? amount("tariffCorrection.measuredHours", result.hourly_pico, result.hourly_days, false)
-      + (result.estimated_days ? amount("tariffCorrection.estimatedDays", result.estimated_pico, result.estimated_days, true) : "")
-    : amount("tariffCorrection.extra", corrected, result.corrected_days, estimated);
-  const values = fill ? original + additions
-      + amount("tariffCorrection.after", total, covered, estimated && corrected !== null)
-    : original + amount("tariffCorrection.afterReview", corrected, result.corrected_days, estimated)
-      + (comparable ? amount("tariffCorrection.difference", result.difference_pico, days, estimated) : "");
-  const notice = !complete ? t("tariffCorrection.skipped", { count: days - covered, days })
-    : fill && corrected === null && !result.corrected_days ? t("tariffCorrection.nothing")
-      : result.status === "preview" && !result.can_confirm ? t("tariffCorrection.noPreview") : "";
-  return `${volumes ? `<p>${escapeHtml(volumes)}</p>` : ""}
-    <dl class="oq-correction-totals">${values}</dl>
-    ${calculation ? `<p class="oq-contract-summary">${escapeHtml(calculation)}</p>` : ""}
-    ${!fill && !comparable ? `<small>${escapeHtml(t("tariffCorrection.notComparable"))}</small>` : ""}
-    ${booked !== null ? `<small>${escapeHtml(originalPrice)}</small>` : ""}
-    ${rule.carrier === "gas" ? `<small>${escapeHtml(t("tariffCorrection.gasEstimate"))}</small>` : ""}
-    ${notice ? `<p class="oq-contract-alert">${escapeHtml(notice)}</p>` : ""}`;
+  const volume = quantity(units, carrier);
+  const locale = getIntlLocale();
+  const euros = pico => correctionEuros(pico, locale);
+  const amount = euros(corrected_pico);
+  const estimated = carrier === "gas" || result.estimated_units > 0 || average(rule.method);
+  if (amount === null || !units || !corrected_days) return {
+    title: t(titleKey),
+    markup: `<p>${escapeHtml(period)}</p>${warning ? `<p>${escapeHtml(warning)}</p>` : ""}<p>${escapeHtml(t(saved
+      ? "tariffCorrection.savedAmountUnavailable" : replacing || unpriced_units > 0
+        ? "tariffCorrection.noPreview" : "tariffCorrection.nothing"))}</p>`,
+  };
+
+  const amountLabel = estimated ? `≈ ${amount}` : amount;
+  const title = replacing ? t(titleKey) : t(saved
+    ? (carrier === "gas" ? "tariffCorrection.addedGasCost" : "tariffCorrection.addedPowerCost")
+    : (carrier === "gas" ? "tariffCorrection.addGasCost" : "tariffCorrection.addPowerCost"), { amount: amountLabel });
+  const price = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR", maximumFractionDigits: 6 })
+    .format(rule.price_micros / 1e6);
+  const dualRate = dual(rule.method);
+  const remaining = (replacing ? priced_units + unpriced_units : unpriced_units) - units;
+  const details = [];
+  if (dualRate) {
+    if (result.hourly_pico != null) details.push(`${t("tariffCorrection.measuredHours")} · ${euros(result.hourly_pico)}`);
+    if (result.estimated_pico != null) details.push(`${t(replacing ? "tariffCorrection.estimatedRepriceDays"
+      : "tariffCorrection.estimatedDays")} · ${euros(result.estimated_pico)}`);
+  } else if (BigInt(units) * BigInt(rule.price_micros) === BigInt(corrected_pico)) {
+    details.push(`${volume} × ${rate(rule.price_micros, carrier)} = ${amount}`);
+  }
+  if (original_pico !== null) {
+    if (replacing) {
+      const comparable = covered === days && unpriced_units === 0 && result.original_days === days &&
+        corrected_days === days && result.difference_pico !== null;
+      if (comparable) {
+        details.push(`${t("tariffCorrection.original")} · ${euros(original_pico)}`);
+        if (priced_units > 0) details.push(t("costs.bookedAverage", { price: rate(Number(original_pico) / priced_units, carrier) }));
+        details.push(`${t("tariffCorrection.difference")} · ${estimated ? "≈ " : ""}${euros(result.difference_pico)}`);
+      } else {
+        details.push(t("tariffCorrection.notComparable"));
+      }
+    } else if (covered === days && remaining === 0) {
+      const total = euros(String(BigInt(original_pico) + BigInt(corrected_pico)));
+      details.push(t("tariffCorrection.supplementTotal", { booked: euros(original_pico), amount, total: estimated ? `≈ ${total}` : total }));
+    }
+  }
+  const description = t(replacing
+    ? (dualRate ? "tariffCorrection.repriceDual" : average(rule.method) ? "tariffCorrection.repriceAverage" : "tariffCorrection.repricePrice")
+    : (dualRate ? "tariffCorrection.supplementDual" : average(rule.method) ? "tariffCorrection.supplementAverage" : "tariffCorrection.supplementPrice"),
+  { volume, price, unit: carrier === "gas" ? "m³" : "kWh", rates: dualRate ? priceSource(rule) : "" });
+  const appliedDays = t(replacing ? (corrected_days === 1 ? "tariffCorrection.repriceDay" : "tariffCorrection.repriceDays")
+    : corrected_days === 1 ? "tariffCorrection.supplementDay" : "tariffCorrection.supplementDays",
+  { count: new Intl.NumberFormat(locale).format(corrected_days) });
+
+  return { title, markup: `${replacing ? `<p><strong>${escapeHtml(t("tariffCorrection.afterReview"))} · ${escapeHtml(amountLabel)}</strong></p>` : ""}
+    <p>${escapeHtml(description)}</p>
+    <p>${escapeHtml(period)}. ${escapeHtml(appliedDays)}</p>
+    ${estimated ? `<small>${escapeHtml(t(carrier === "gas" ? "tariffCorrection.gasEstimate" : "tariffCorrection.estimate"))}</small>` : ""}
+    ${warning ? `<p>${escapeHtml(warning)}</p>` : ""}
+    ${remaining > 0 ? `<p>${escapeHtml(t("tariffCorrection.supplementRemaining", { volume: quantity(remaining, carrier) }))}</p>` : ""}
+    ${!saved && !result.can_confirm ? `<p class="oq-contract-alert">${escapeHtml(t("tariffCorrection.noPreview"))}</p>` : ""}
+    ${details.length ? `<details><summary>${escapeHtml(t("tariffCorrection.view"))}</summary>
+      ${details.map(line => `<p>${escapeHtml(line)}</p>`).join("")}</details>` : ""}
+    <p>${escapeHtml(t(saved ? "tariffCorrection.savedNote" : replacing ? "tariffCorrection.previewNote" : "tariffCorrection.supplementNote"))}</p>` };
 }
 
 function actionLabel(row) {
@@ -203,8 +346,12 @@ export function renderTariffCorrections() {
     undone: t("tariffCorrection.undone"),
   };
   const focusRule = selected || (result && draft && draftRule(draft));
+  const summary = !removing && result && focusRule && !selected?.needs_review
+    ? correctionSummary(result, focusRule, Boolean(selected)) : null;
+  const undoLabel = reprice(selected?.method) ? "tariffCorrection.undoReprice" : "tariffCorrection.undoAddition";
   const detached = selected?.from_contract && !contractFor(selected);
-  const step = removing ? "tariffCorrection.remove" : selected ? "tariffCorrection.detail"
+  const step = removing ? undoLabel : selected || session.savedEntry ? "tariffCorrection.detail"
+    : result && focusRule && reprice(focusRule.method) ? "tariffCorrection.repriceTitle"
     : session.review ? "tariffCorrection.reviewTitle" : session.gap ? "tariffCorrection.fillTitle"
       : session.savedOnly ? "tariffCorrection.savedList" : result ? "tariffCorrection.previewTitle"
         : draft ? "tariffCorrection.period" : "tariffCorrection.title";
@@ -213,32 +360,32 @@ export function renderTariffCorrections() {
   const message = busy ? t("common.busy") : labels[status];
   const toggle = reviewToggle ? button("toggle-review", t(reprice(draft.method)
     ? "tariffCorrection.fill" : "tariffCorrection.alsoReprice"), busy) : "";
-  const listing = plan && (session.savedOnly
+  const listing = !session.management && plan && (session.savedOnly
     ? listSection(plan.rules, true, busy || retry) || `<p>${escapeHtml(t("tariffCorrection.noSaved"))}</p>`
     : listSection(contracts, false, busy || retry) + listSection(plan.rules, true, busy || retry));
   const body = `<div class="oq-correction-body" id="oq-contract-step" tabindex="-1">
     ${message ? `<p role="status">${escapeHtml(message)}</p>` : ""}
-    ${focusRule ? `<strong>${escapeHtml(ruleLabel(focusRule))}</strong><span>${escapeHtml(actionLabel(focusRule))}</span>` : ""}
+    ${focusRule && !summary ? `<strong>${escapeHtml(ruleLabel(focusRule))}</strong><span>${escapeHtml(actionLabel(focusRule))}</span>` : ""}
+    ${selected?.needs_review && !removing ? `<p class="oq-contract-alert">${escapeHtml(t("tariffCorrection.recheck"))}</p>` : ""}
     ${detached && !removing ? `<p class="oq-contract-alert">${escapeHtml(t(session.catalogUnavailable ? "tariffCorrection.noCatalog" : "tariffCorrection.detached"))}</p>` : ""}
     ${session.review && result && !removing ? button("review-dates", t("tariffCorrection.reviewDates"), busy) : ""}
     ${removing ? `<p>${escapeHtml(t("tariffCorrection.removeConfirm"))}</p>`
-      : result ? totals(result, focusRule) + toggle
+      : summary ? summary.markup + (session.gap && draft && average(draft.method)
+        ? button("back", t("tariffCorrection.editManual"), busy) : "") + toggle
         : draft ? form(draft, busy || retry) : !selected && !session.review && !session.gap ? listing || "" : ""}
     </div>`;
   const back = button("back", t("common.back"), busy);
   const actions = retry ? button("load", t("common.retry"), busy, true)
-    : removing ? back + button("undo", t("tariffCorrection.remove"), busy)
-      : selected ? back + button("remove", t("tariffCorrection.remove"), busy)
-        : draft ? (session.gap && result && average(draft.method) ? button("back", t("tariffCorrection.editManual"), busy)
-          : session.review || session.gap ? button("close", t("common.cancel"), busy) : back) + (result?.can_confirm
+    : removing ? back + button("undo", t(undoLabel), busy)
+      : selected ? (session.management ? button("close", t("common.close"), busy) : back) + button("remove", t(undoLabel), busy)
+        : draft ? (session.review || session.gap ? button("close", t("common.cancel"), busy) : back) + (result?.can_confirm
           ? button("apply", t(reprice(draft.method) ? "tariffCorrection.saveReplace" : "tariffCorrection.saveExtra"), busy, true)
           : !result ? button("preview", t("tariffCorrection.preview"), busy, true) : "")
-          : "";
+          : session.management && status ? button("close", t("common.close"), busy) : "";
   return renderModalShell({
-    modalId: modal, titleId: "oq-corrections-title", kicker: t("navigation.results"), title: t(step),
-    modalClass: "oq-helper-modal--scrollable oq-contracts oq-corrections",
-    copy: !draft && !selected && !session.review && !session.gap && !session.savedOnly ? t("tariffCorrection.intro")
-      : result?.can_confirm && draft ? t("tariffCorrection.previewNote") : "",
+    modalId: modal, titleId: "oq-corrections-title", kicker: t(session.management ? "settingsGroups.tariffs" : "navigation.results"), title: summary?.title ?? t(step),
+    modalClass: "oq-helper-modal--scrollable oq-contracts oq-corrections" + (summary || removing ? " oq-correction-summary" : ""),
+    copy: !draft && !selected && !session.review && !session.gap && !session.savedOnly ? t("tariffCorrection.intro") : "",
     closeAction: busy ? "" : "close-tariff-corrections", closeLabel: t("common.close"), bodyMarkup: body, actions,
   });
 }
@@ -248,7 +395,7 @@ function clear(current) {
 }
 
 function openGap(gap, catalogRevision) {
-  session = { gap, catalogRevision };
+  session = { gap, catalogRevision, management: isTariffHistoryOpen() };
   state.systemModal = modal;
   void operation(session, "load");
 }
@@ -261,7 +408,7 @@ function linkGap(current, catalog) {
     current.gap = null;
     current.savedOnly = true;
     invalidateUnpricedHistory();
-    void refreshEnergyHistoryData({ force: true }).then(() => render());
+    refreshAfterCorrection(current);
   }
   if (current.catalogUnavailable || catalog.revision !== current.catalogRevision || through >= catalog.today)
     return failed("stale");
@@ -270,7 +417,7 @@ function linkGap(current, catalog) {
   const existing = contracts.find(row => row.carrier === carrier && row.start <= through && row.through >= start);
   if (!existing) {
     addHistoricalRate(catalog, gap, (next, from, to) => {
-      void refreshEnergyHistoryData({ force: true }).then(() => render());
+      refreshAfterCorrection(current);
       openGap({ carrier, start: from, through: to }, next.revision);
     });
     return;
@@ -302,6 +449,11 @@ async function previewReview(current) {
   else current.status = preview.status;
 }
 
+function refreshAfterCorrection(current) {
+  if (current.management) void refreshManagement();
+  else void refreshEnergyHistoryData({ force: true }).then(() => render());
+}
+
 async function operation(current, action, command) {
   current.busy = true;
   current.status = null;
@@ -317,7 +469,18 @@ async function operation(current, action, command) {
       current.catalogUnavailable = !catalog?.available || !catalog.today;
       current.contractRevision = catalog?.revision;
       current.contracts = current.catalogUnavailable ? [] : historicalContractRanges(catalog);
-      if (current.gap && session === current && state.systemModal === modal) {
+      if (current.savedEntry && session === current && state.systemModal === modal) {
+        const { revision, index } = current.savedEntry;
+        if (corrections.revision !== revision || !corrections.rules[index]) {
+          current.status = "stale";
+          refreshAfterCorrection(current);
+        } else {
+          current.selected = corrections.rules[index];
+          const result = await runCorrection(corrections, "read", { rule: current.selected });
+          if (result.status === "saved_result") current.result = result;
+          else current.status = result.status;
+        }
+      } else if (current.gap && session === current && state.systemModal === modal) {
         const rule = linkGap(current, catalog);
         if (rule) {
           const preview = await runCorrection(corrections, "preview", { rule, contractRevision: catalog.revision });
@@ -348,6 +511,7 @@ async function operation(current, action, command) {
         current.savedOnly = true;
         current.plan = plan;
         current.status = action === "undo" ? "undone" : result.status;
+        if (management) void refreshManagement();
       } else {
         current.retry = ["stale", "unconfirmed"].includes(result.status) && action !== "read";
         current.status = result.status;
@@ -378,7 +542,7 @@ export function updateCorrectionDraft(input) {
     const calendar = field === "month" || field === "year";
     if (field === "action") {
       if (!input.checked || !canReprice(draft.contract)) return true;
-      if (input.value === "replace") draft.method = draft.contract.mode === "dynamic" ? method.repriceAverage : method.repriceFixed;
+      if (input.value === "replace") draft.method = replacementMethod(draft.contract);
       else if (input.value === "fill") draft.method = contractDraft(draft.contract).method;
     } else if (field === "estimate") draft.estimate = input.checked;
     else if (field !== "price" || average(draft.method)) draft[field] = calendar ? Number(input.value) : input.value;
@@ -400,6 +564,19 @@ export function handleTariffCorrectionAction(action, launcher) {
     return true;
   }
   const mode = action.slice(0, -suffix.length);
+  if (mode === "retry-history" && isTariffHistoryOpen()) {
+    void refreshManagement();
+    render();
+    return true;
+  }
+  if (mode === "open-saved" && !session?.busy && isTariffHistoryOpen() && management?.plan) {
+    const index = Number(launcher?.dataset.index);
+    if (!management.plan.rules[index]) return true;
+    session = { management: true, savedOnly: true, savedEntry: { index, revision: management.plan.revision } };
+    state.systemModal = modal;
+    void operation(session, "load");
+    return true;
+  }
   if (mode === "link" && !session?.busy) {
     const index = getUnpricedHistory();
     const gap = index.periods[Number(launcher?.dataset.index)];

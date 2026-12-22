@@ -139,7 +139,8 @@ function renderChart(days, dayIndex, model, min, max, index) {
       <div class="oq-tariff-time-axis" aria-hidden="true">
         ${[0, 3, 6, 9, 12, 15, 18, 21, 24].map(hour => `<span style="left:${model.hour(hour)}%">${String(hour).padStart(2, "0")}:00</span>`).join("")}
       </div>
-      <span class="oq-tariff-now" data-oq-tariff-now hidden><b>${escapeHtml(t("electricityTariffs.now"))}</b></span>
+      <span class="oq-tariff-now" data-oq-tariff-now hidden></span>
+      <b class="oq-tariff-now-label" aria-hidden="true">${escapeHtml(t("electricityTariffs.now"))}</b>
       <span class="oq-tariff-cursor" data-oq-tariff-cursor hidden></span>
     </div>
     <figcaption class="oq-tariff-scale">
@@ -234,7 +235,7 @@ function patchTariffTime(view) {
   view.slot = slot;
   if (view.marker) {
     view.marker.hidden = slot < 0;
-    if (slot >= 0) view.marker.style.left = `${(slot + .5) / view.day.prices.length * 100}%`;
+    if (slot >= 0) view.surface.style.setProperty("--oq-tariff-now-x", `${(slot + .5) / view.day.prices.length * 100}%`);
   }
   for (const bar of view.surface?.querySelectorAll("[data-oq-quarter]") ?? []) {
     bar.toggleAttribute("data-oq-quarter-past", Number(bar.dataset.oqQuarter) < slot);

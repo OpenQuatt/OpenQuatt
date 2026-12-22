@@ -114,6 +114,36 @@ int main() {
     assert(restored.undo(store, reprice, *restored.revision()) == SaveResult::SAVED);
     assert(current.restore(store) && !current.find(Carrier::ELECTRICITY, 20261229));
   }
+  {
+    FakeNvs store;
+    Corrections current;
+    assert(current.restore(store));
+    auto proposal = current.preview(gas, evidence(gas), today);
+    assert(proposal && current.confirm(store, *proposal, evidence(gas), today) == SaveResult::SAVED);
+    constexpr Rule repriced{20261229, 20261231, 300000, Carrier::ELECTRICITY, true, Method::REPRICE_NL,
+                            23,       7,        210000, DualBasis::HOURLY};
+    proposal = current.preview(repriced, evidence(repriced), today);
+    assert(proposal && current.confirm(store, *proposal, evidence(repriced), today) == SaveResult::SAVED);
+    assert(store.durable->version == 4 && store.durable->entries[1].rule() == repriced);
+    RuleRecord backup;
+    assert(current.snapshot(backup));
+    FakeNvs restored_store;
+    Corrections copied;
+    assert(copied.restore(restored_store));
+    assert(copied.restore_snapshot(restored_store, backup, 0) == SaveResult::SAVED);
+    assert(restored_store.durable->version == 4 && copied.applies(repriced, evidence(repriced)) &&
+           copied.applies(gas, evidence(gas)));
+    auto invalid = backup;
+    invalid.version = 3;
+    invalid.checksum = record_checksum(invalid);
+    assert(!valid_record(invalid));
+    Corrections rebooted;
+    assert(rebooted.restore(store) && rebooted.applies(repriced, evidence(repriced)) &&
+           rebooted.applies(gas, evidence(gas)));
+    assert(rebooted.undo(store, repriced, *rebooted.revision()) == SaveResult::SAVED);
+    assert(store.durable->version == 3 && current.restore(store) && current.applies(gas, evidence(gas)));
+    assert(!current.applies(repriced, evidence(repriced)));
+  }
   FakeNvs nv;
   Corrections rules;
   assert(!rules.revision() && !rules.preview(electricity, evidence(electricity), today));

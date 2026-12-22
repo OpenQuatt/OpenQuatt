@@ -295,3 +295,45 @@ test("fixed electricity reveals dual-rate fields without altering the selected s
     setLocale(priorLocale, { persist: false });
   }
 });
+
+test("Verleden preserves each disclosure across replacement of the tariff workspace", async t => {
+  const { updateTariffWorkspace } = await import("../js/src/core/tariff-contracts.js");
+  const workspace = () => {
+    let panels = [];
+    const node = {
+      querySelector: () => null,
+      querySelectorAll: selector => selector === "[data-rate-panel]" ? panels : [],
+      set innerHTML(markup) {
+        panels = Array.from(markup.matchAll(/data-rate-panel="(past-\w+)"/g), ([, name]) => ({
+          dataset: { ratePanel: name }, open: false, isConnected: true,
+          addEventListener(_type, listener) { this.emitToggle = listener; },
+        }));
+      },
+    };
+    const root = { querySelector: () => node, querySelectorAll: () => [] };
+    patchTariffSourceFields(root);
+    return panels;
+  };
+  const past = { start: 20250101, through: 20251231, price_micros: 300000 };
+  updateTariffWorkspace({
+    available: true, today: 20261221, live: { electricity: {}, gas: {} }, using: { electricity: 0, gas: 0 },
+    timelines: { electricity: [past], gas: [past] },
+  });
+  t.after(() => updateTariffWorkspace(null));
+  const [electricity, gas] = workspace();
+  electricity.open = true;
+  electricity.emitToggle();
+  const redrawn = workspace();
+  assert.deepEqual(redrawn.map(panel => panel.open), [true, false]);
+  redrawn[0].open = false;
+  redrawn[0].emitToggle();
+  redrawn[1].open = true;
+  redrawn[1].emitToggle();
+  const reopened = workspace();
+  assert.deepEqual(reopened.map(panel => panel.open), [false, true]);
+  gas.isConnected = false;
+  gas.emitToggle();
+  assert.deepEqual(workspace().map(panel => panel.open), [false, true]);
+  reopened[1].open = false;
+  reopened[1].emitToggle();
+});

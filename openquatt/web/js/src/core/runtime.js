@@ -4,7 +4,7 @@ import { syncDocumentTheme } from "./app-shared.js";
 import { getColorSchemeDarkMedia, getReducedMotionMedia, invalidateHouseLearningShadow, resolveOverviewTheme, state } from "./state.js";
 export { DEFAULT_TREND_WINDOW_HOURS, TREND_WINDOW_HOURS_OPTIONS, state } from "./state.js";
 import { handleChange, handleClick, handleFocusChange, handleInput, handleKeyDown, handlePointerDown, handlePointerMove, handlePointerUp, handleSettingsInteractionEnd, handleSettingsInteractionStart, handleWheel } from "./event-handlers.js";
-import { ENERGY_HISTORY_IMPORT_MODAL_TOKEN, FLOW_CALIBRATION_MODAL_ID, getDefaultAppView, getUrlAppView, getUrlControlReplayCustomRange, getUrlControlReplayTab, getUrlControlReplayWindow, getUrlLearningPanel, getUrlSettingsGroup, getUrlSystemModal, SYSTEM_RECORDER_MODAL_ID, setAppView, syncUrlAppView } from "./navigation.js";
+import { ENERGY_HISTORY_IMPORT_MODAL_TOKEN, FLOW_CALIBRATION_MODAL_ID, getDefaultAppView, getUrlAppView, getUrlControlReplayCustomRange, getUrlControlReplayTab, getUrlControlReplayWindow, getUrlLearningPanel, getUrlSettingsGroup, getUrlSystemModal, getUrlTariffHistoryOpen, SYSTEM_RECORDER_MODAL_ID, setAppView, syncUrlAppView } from "./navigation.js";
 import { primeEntities, syncEntities } from "./entity-sync.js";
 import { clearPreparedDebugRecordingCopy, refreshDebugRecordingDeviceStatus } from "../features/debug-recording.js";
 import { isFirmwareOtaQuietActive } from "./firmware-quiet.js";
@@ -28,6 +28,7 @@ import { patchLearningDom } from "./view-patch-controls.js";
 
   export function setSettingsGroup(groupId, options = {}) {
     state.settingsGroup = SETTINGS_GROUP_IDS.has(groupId) ? groupId : SETTINGS_GROUPS[0].id;
+    state.tariffHistoryOpen = false;
     if (state.settingsGroup !== "sharing" && state.usageTelemetryPreviewSurface === "settings-sharing") {
       state.usageTelemetryPreviewSurface = "";
     }
@@ -201,6 +202,7 @@ import { patchLearningDom } from "./view-patch-controls.js";
     const nextSettingsGroup = nextView === "settings"
       ? (urlSystemModal === FLOW_CALIBRATION_MODAL_ID ? "service" : urlSystemModal ? "system" : (getUrlSettingsGroup() || state.settingsGroup))
       : "";
+    const nextTariffHistoryOpen = nextSettingsGroup === "tariffs" && getUrlTariffHistoryOpen();
     const nextSystemModal = nextHistoryImport ? "history-storage" : urlSystemModal;
     const nextControlReplayTab = nextView === "control" ? (getUrlControlReplayTab() || "status") : state.controlReplayTab;
     const nextControlReplayWindow = nextView === "control" ? (getUrlControlReplayWindow() || "last24") : state.controlReplayWindow;
@@ -209,6 +211,7 @@ import { patchLearningDom } from "./view-patch-controls.js";
     const learningPanelChanged = nextLearningPanel !== null && nextLearningPanel !== state.learningPanel;
     if (nextView === state.appView &&
         !learningPanelChanged &&
+        nextTariffHistoryOpen === state.tariffHistoryOpen &&
         nextSystemModal === (state.systemModal || "") &&
         nextHistoryImport === Boolean(state.settingsStorageImportLink) &&
         (nextView !== "settings" || nextSettingsGroup === state.settingsGroup) &&
@@ -225,6 +228,7 @@ import { patchLearningDom } from "./view-patch-controls.js";
 
     if (state.appView === "learning" && (nextView !== "learning" || learningPanelChanged)) invalidateHouseLearningShadow();
     state.appView = nextView;
+    state.tariffHistoryOpen = nextTariffHistoryOpen;
     if (learningPanelChanged) state.learningPanel = nextLearningPanel;
     if (nextView === "control") {
       state.controlReplayTab = nextControlReplayTab;
@@ -368,6 +372,7 @@ import { patchLearningDom } from "./view-patch-controls.js";
     if (initialUrlSettingsGroup) {
       setSettingsGroup(initialUrlSettingsGroup, { syncUrl: false });
     }
+    state.tariffHistoryOpen = initialUrlSettingsGroup === "tariffs" && getUrlTariffHistoryOpen();
     if (initialUrlControlReplayTab) {
       state.controlReplayTab = initialUrlControlReplayTab;
     }

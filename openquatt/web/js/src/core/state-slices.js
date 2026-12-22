@@ -45,6 +45,7 @@ export function createHistoryState(trendWindowHours) {
     energyHistoryFetchQuery: "",
     energyHistoryFetchPromise: null,
     energyHistoryCsrfToken: "",
+    energyHistoryTariffPlan: null,
     energyHistoryView: "day",
     energyHistoryCostMode: false,
     energyHistoryImportFileName: "",

@@ -228,19 +228,34 @@ test("only the chosen period is deleted and stopping needs an explicit confirmat
     original_start: "20261201", use: "stop", remove: "1" }]);
 });
 
-test("an active period moved to tomorrow stops without rescheduling", async t => {
+test("moving an active tariff to tomorrow schedules a successor and keeps today's rate", async t => {
   const active = { ...before, scheduled: true };
-  const moved = { ...before, start: 20261215 };
+  const moved = { ...before, start: 20261215, price_micros: 195000, scheduled: true };
   const writes = plannerFixture(t, payload(3, [active, scheduled], { using: active.start }),
-    () => payload(4, [moved, scheduled]));
+    () => payload(4, [active, moved, scheduled], { using: active.start }));
   edit("electricity", 0, active);
   field("start", "15-12-2026");
-  assert.match(renderContractPlanner(), /Opslaan en stoppen/);
-  act("stop-tariff-contract");
+  field("electricity", "0,195");
+  assert.match(renderContractPlanner(), /blijft in gebruik tot de wissel/);
+  assert.doesNotMatch(renderContractPlanner(), /Opslaan en stoppen/);
+  act("save-tariff-contract");
   await flush();
   assert.equal(renderContractPlanner(), "");
   assert.deepEqual(writes, [{ csrf_token: "test", carrier: "electricity", revision: "3",
-    original_start: "20261201", use: "stop", row: "20261215,0,300000" }]);
+    use: "schedule", row: "20261215,0,195000" }]);
+});
+
+test("resaving an existing unscheduled future rate explicitly schedules that same row", async t => {
+  const writes = plannerFixture(t, payload(3, [before, after], { using: before.start }),
+    () => payload(4, [before, scheduled], { using: before.start }));
+  assert.match(html(payload(3, [before, after], { using: before.start })), /Start niet automatisch/);
+  edit("electricity", 1, after);
+  assert.match(renderContractPlanner(), /00\.00 uur in/);
+  act("save-tariff-contract");
+  await flush();
+  assert.equal(renderContractPlanner(), "");
+  assert.deepEqual(writes, [{ csrf_token: "test", carrier: "electricity", revision: "3",
+    original_start: "20270101", use: "schedule", row: "20270101,0,180000" }]);
 });
 
 test("a rate including today uses one save action and validates the inclusive end", async t => {
@@ -261,6 +276,61 @@ test("a rate including today uses one save action and validates the inclusive en
   assert.equal(renderContractPlanner(), "");
   assert.deepEqual(writes, [{ csrf_token: "test", carrier: "gas", revision: "0", use: "now",
     row: "20260101,20261231,1240000" }]);
+});
+
+test("Gas zonder periode gebruikt hetzelfde formulier en zet vast of dynamisch pas om na Opslaan", async t => {
+  const { state } = await import("../js/src/core/state.js");
+  const oldEntities = state.entities;
+  t.after(() => { state.entities = oldEntities; });
+  const active = { ...before, price_micros: 284321 };
+  for (const [source, fieldName, value, rate, encoded] of [
+    ["Fixed", "gas", "1,234567", { price_micros: 1234567 }, "1234567"],
+    ["Dynamic", "gasFee", "0,088354", { mode: "dynamic", fee_micros: 88354 }, "88354,dynamic"],
+  ]) await t.test(source, async t => {
+    state.entities = { gasTariffSource: { value: source }, gasFixedTariff: { value: 1.234567 }, gasPurchaseFee: { value: .088354 } };
+    const data = payload(3, [active], { using: active.start });
+    const writes = plannerFixture(t, data, () => {
+      const start = 20261214;
+      const next = payload(4, [active], { using: active.start, gasRows: [{ start, through: 0, ...rate }] });
+      Object.assign(next.carriers[1], { managed: true, using: start });
+      return next;
+    });
+    const launcher = { dataset: { carrier: "gas" } };
+    assert.match(html(data), /Periode toevoegen · Gas/);
+    assert.doesNotMatch(html(data), /Periode toevoegen · Stroom/);
+    act("open-tariff-contracts", launcher);
+    const form = renderContractPlanner();
+    assert.match(form, /Periode toevoegen · Gas/);
+    assert.match(form, /value="14-12-2026"/);
+    assert.match(form, new RegExp(`data-oq-contract-field="${fieldName}" value="${value}"`));
+    assert.doesNotMatch(form, /id="oq-contract-choice-electricity"/);
+    act("discard-tariff-contract");
+    assert.deepEqual(writes, []);
+    act("open-tariff-contracts", launcher);
+    field("start", "31-02-2026");
+    act("save-tariff-contract");
+    assert.deepEqual(writes, []);
+    field("start", "14-12-2026");
+    act("use-tariff-contract");
+    await flush();
+    assert.equal(renderContractPlanner(), "");
+    assert.deepEqual(writes, [{ csrf_token: "test", carrier: "gas", revision: "3", use: "now",
+      row: `20261214,0,${encoded}` }]);
+  });
+});
+
+test("Een uitgeschakelde nulprijs of afwezige prijs wordt niet ingevuld", async t => {
+  const { state } = await import("../js/src/core/state.js");
+  const oldEntities = state.entities;
+  t.after(() => { state.entities = oldEntities; });
+  const writes = plannerFixture(t, payload(0, []), () => assert.fail("no write expected"));
+  for (const [source, value, expected] of [["Off", 0, ""], ["Fixed", undefined, ""], ["Fixed", 0, "0,00"]]) {
+    state.entities = { gasTariffSource: { value: source }, gasFixedTariff: { value } };
+    act("open-tariff-contracts", { dataset: { carrier: "gas" } });
+    assert.ok(renderContractPlanner().includes(`data-oq-contract-field="gas" value="${expected}"`));
+    act("discard-tariff-contract");
+    assert.deepEqual(writes, []);
+  }
 });
 
 test("today missing keeps the editor closed and invalid dates cannot mean open end", async t => {
@@ -373,12 +443,12 @@ test("een bevestigde historische wijziging biedt gevolgen aan zonder automatisch
   await flush();
   assert.equal(renderContractPlanner(), "");
   assert.deepEqual(writes.slice(1).map(item => item.action), ["preview"]);
-  assert.match(renderTariffCorrections(), /Aanvulling[\s\S]*1,20[\s\S]*2,64/);
+  assert.match(renderTariffCorrections(), /€\s*1,20 aan stroomkosten aanvullen[\s\S]*€\s*2,64 na aanvullen/);
   assert.equal(writes[1].method, "1");
   assert.equal(writes[1].contract_revision, "2");
   costs("toggle-review-tariff-corrections");
   await flush();
-  assert.match(renderTariffCorrections(), /Kosten na herberekenen[\s\S]*3,00/);
+  assert.match(renderTariffCorrections(), /Na herberekening[\s\S]*3,00/);
   assert.equal(writes[2].method, "6");
   assert.deepEqual(writes.slice(1).map(item => item.action), ["preview", "preview"]);
 });

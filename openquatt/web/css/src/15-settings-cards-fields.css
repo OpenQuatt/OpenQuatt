@@ -11,6 +11,46 @@
 .oq-rates .oq-settings-section-head { display: flex; }
 .oq-live, .oq-live dd { margin: 0; }
 .oq-live dt { display: none; }
+.oq-tariff-history-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--oq-helper-card-muted);
+  color: inherit;
+}
+
+.oq-tariff-history-link, .oq-tariff-history-back { text-decoration: none; }
+
+.oq-tariff-history-link small {
+  display: block;
+  margin-top: 3px;
+  color: var(--oq-helper-soft);
+}
+
+.oq-tariff-history-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 54px;
+  padding: 0 7px;
+  color: var(--oq-helper-soft);
+  font-size: .875rem;
+  font-weight: 700;
+}
+
+.oq-tariff-history p { margin: 4px 0 12px; color: var(--oq-helper-soft); }
+
+.oq-tariff-products.oq-tariff-history-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); }
+.oq-tariff-history-columns .oq-tariff-product { padding: 16px; }
+.oq-tariff-history-columns :is(h4, p) { margin: 0; }
+.oq-tariff-history ul { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.oq-tariff-history li button { justify-self: start; font-size: .875rem; }
+
+@container (min-width: 24rem) {
+  .oq-tariff-history li { grid-template-columns: minmax(0, 1fr) max-content; align-items: center; }
+}
+
 .oq-live small, .oq-rate-entry small { display: block; color: var(--oq-helper-soft); margin-top: 4px; }
 .oq-rate-kind { margin-bottom: -10px; }
 .oq-rate-now, .oq-live strong { font-size: 1.45rem; line-height: 1.25; }
@@ -27,7 +67,7 @@
   padding-inline: 6px; background: none; border-color: transparent;
 }
 @container (min-width: 31rem) {
-  .oq-tariff-product > .oq-rate-entry { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 14px; align-items: center; }
+  .oq-tariff-product .oq-rate-entry { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 14px; align-items: center; }
 }
 .oq-tariff-layout > button { justify-self: start; }
 .oq-tariff-products { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
@@ -174,15 +214,19 @@
 .oq-tariff-prices { position: absolute; inset: 0 calc(100% + 10px) 0 auto; line-height: 1; white-space: nowrap; }
 .oq-tariff-prices b { position: absolute; right: 0; bottom: calc(100% + 12px); font-weight: 500; }
 .oq-tariff-prices span { position: absolute; right: 0; transform: translateY(-50%); }
-.oq-tariff-time-axis span { position: absolute; top: calc(100% + 10px); transform: translateX(-50%); }
+.oq-tariff-time-axis span { position: absolute; top: calc(100% + 10px); transform: translateX(-50%); white-space: nowrap; }
 .oq-tariff-now, .oq-tariff-cursor { position: absolute; transform: translateX(-1px); top: 0; bottom: 0; pointer-events: none; }
-.oq-tariff-now { border-left: 2px solid var(--oq-helper-ink); }
-.oq-tariff-now b {
+.oq-tariff-now { left: var(--oq-tariff-now-x); border-left: 2px solid var(--oq-helper-ink); }
+.oq-tariff-now-label {
   position: absolute;
+  left: clamp(2ch, var(--oq-tariff-now-x), calc(100% - 2ch));
   bottom: calc(100% + 4px);
   transform: translateX(-50%);
   color: var(--oq-helper-ink);
+  white-space: nowrap;
+  pointer-events: none;
 }
+.oq-tariff-now[hidden] + .oq-tariff-now-label { display: none; }
 .oq-tariff-cursor { border-left: 2px dashed var(--oq-helper-ink); }
 .oq-tariff-scale { gap: 7px; font-size: .76rem; }
 .oq-tariff-scale span:last-child { margin-left: auto; }

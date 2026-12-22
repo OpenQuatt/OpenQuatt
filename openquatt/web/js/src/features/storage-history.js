@@ -1,6 +1,5 @@
-import { refreshUnpricedHistory } from "./unpriced-history.js";
 import { invalidateTariffCosts, refreshTariffCosts } from "../core/tariff-corrections.js";
-import { collectTariffBackup, parseTariffBackup, restoreTariffBackup, updateTariffWorkspace } from "../core/tariff-contracts.js";
+import { collectTariffBackup, parseTariffBackup, restoreTariffBackup, updateTariffWorkspace, loadContractPlan } from "../core/tariff-contracts.js";
 import { validHourCosts } from "../core/energy-history-domain.js";
 import { getSetupCompleteState, hasEntity, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { invokeActionMap } from "../core/action-router.js";
@@ -118,7 +117,7 @@ import { formatNumber, t } from "../i18n/index.js";
     };
   }
 
-  async function fetchHistoryResource(path, format = "text") {
+  export async function fetchHistoryResource(path, format = "text") {
     const response = await fetch(`${getBasePath()}${path}`, { cache: "no-store" });
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
@@ -2525,9 +2524,17 @@ import { formatNumber, t } from "../i18n/index.js";
         void refreshTariffCosts(raw, {
           render,
           refresh: () => { void refreshEnergyHistoryData({ force: true }).then(() => render()); },
-        }).then(() => {
-          if (state.appView === "results" && raw === state.energyHistoryRaw)
-            return refreshUnpricedHistory(raw, fetchHistoryResource, render);
+        }).then(async () => {
+          if (state.appView !== "results" || state.energyHistoryRaw !== raw) return;
+          const plan = await loadContractPlan("electricity").catch(() => null);
+          if (state.appView !== "results" || state.energyHistoryRaw !== raw) return;
+          const token = readEnergyHistoryCsrfToken(raw).replace(/\.\d+$/, "");
+          const next = plan?.available && plan.today && token === plan.csrfToken ? plan : null;
+          const current = state.energyHistoryTariffPlan;
+          if (!next && !current || next && current?.csrfToken === token &&
+              current.revision === next.revision && current.today === next.today) return;
+          state.energyHistoryTariffPlan = next;
+          render();
         });
       }
       return changed;

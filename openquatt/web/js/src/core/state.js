@@ -102,6 +102,7 @@ export const state = {
   currentStep: initialQuickStartSetupComplete ? "generation" : "setup",
   quickStartModalMode: "wizard",
   settingsGroup: getStoredSettingsGroup(),
+  tariffHistoryOpen: false,
   appView: "",
   // Last view opened per top-level tab group, such as Results or Diagnose under Charts.
   appViewGroupLast: {},

@@ -9,12 +9,14 @@ const carriers = ["electricity", "gas"];
 
 export const dateBefore = dayBefore;
 // IDs 0 and 3 were trial methods. Current correction IDs stay unchanged.
-export const method = { fill: 1, average: 2, daily: 4, nl: 5, repriceFixed: 6, repriceAverage: 7 };
-const dual = id => id === method.daily || id === method.nl;
+export const method = { fill: 1, average: 2, daily: 4, nl: 5, repriceFixed: 6, repriceAverage: 7, repriceDaily: 8, repriceNl: 9 };
+export const dutchDual = id => id === method.nl || id === method.repriceNl;
+export const dual = id => dutchDual(id) || id === method.daily || id === method.repriceDaily;
+export const reprice = id => id >= method.repriceFixed && id <= method.repriceNl;
 
 function validMethod(row) {
   const id = row.method;
-  if (!uint(id, method.repriceAverage) || id === 0 || id === 3 || ((id === method.fill || id > method.nl) && !row.from_contract))
+  if (!uint(id, method.repriceNl) || id === 0 || id === 3 || ((id === method.fill || reprice(id)) && !row.from_contract))
     return false;
   if (!uint(row.basis ?? 0, 2)) return false;
   if (!dual(id)) return !(row.off_start || row.off_end || row.off_micros || row.basis);
@@ -80,7 +82,7 @@ export async function runCorrection(plan, action, { rule, preview, contractRevis
   const command = action === "confirm" ? { action, preview: String(preview) }
     : { action, carrier: rule.carrier, rule: encode(rule), revision: String(plan.revision),
       method: String(rule.method),
-      ...(dual(rule.method) ? { dual: [rule.method === method.nl ? "nl" : "daily",
+      ...(dual(rule.method) ? { dual: [dutchDual(rule.method) ? "nl" : "daily",
         rule.off_micros, rule.off_start, rule.off_end].join(",") } : {}),
       ...(rule.basis ? { basis: String(rule.basis) } : {}),
       ...(rule.from_contract ? { from_contract: "1" } : {}),
@@ -140,7 +142,7 @@ function collectPrices(days, rule, data, archive) {
         || (!estimated && ((dual(rule.method) && !rule.basis) || rule.carrier === "gas" || rule.method === method.average
           || rule.method === method.repriceAverage))) return false;
     if (days.get(date)?.[rule.carrier]) return false;
-    verified.push([date, { sequence, rate, pico, estimated, replace: rule.method > method.nl }]);
+    verified.push([date, { sequence, rate, pico, estimated, replace: reprice(rule.method) }]);
     sum += BigInt(pico);
     last = date;
   }
@@ -158,16 +160,27 @@ export async function refreshTariffCosts(raw, { render, refresh, run = request, 
     stamp = "";
     loading = null;
     retryPartial = false;
-    return;
+    return costs;
   }
   const boot = /^@csrf\|(.+)$/m.exec(raw)?.[1];
   const token = boot?.replace(/\.\d+$/, "");
   const next = boot + meta[0];
   const same = stamp === next;
-  if (same && (loading || (!costs.unavailable && !retryPartial))) return;
+  if (same && loading) {
+    const shared = await loading.promise;
+    if (shared !== costs) return;
+    render?.();
+    return shared;
+  }
+  if (same && !costs.unavailable && !retryPartial) return costs;
   if (!same || !costs.days.size) publish(new Map(), true);
   stamp = next;
   const pending = loading = {};
+  pending.promise = readTariffCosts(pending, meta, token, { render, run, wait });
+  return pending.promise;
+}
+
+async function readTariffCosts(pending, meta, token, { render, run, wait }) {
   try {
     const plan = await loadCorrections(run);
     const current = reply => reply.csrf_token === token && reply.revision === Number(meta[1]);
@@ -197,5 +210,7 @@ export async function refreshTariffCosts(raw, { render, refresh, run = request, 
     publish(new Map(), false, true);
   }
   loading = null;
+  const result = costs;
   render?.();
+  return result;
 }

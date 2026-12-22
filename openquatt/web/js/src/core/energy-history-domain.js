@@ -263,7 +263,8 @@ export function parseEnergyHistoryLine(line) {
     year: parsed.year,
     month: parsed.month,
     day: parsed.day,
-    partial: Boolean(flags & 1),
+    partial: Boolean(flags & 1) || !Number.isInteger(flags),
+    expectsCost: Boolean(flags & 2),
     source: "flash",
     ...getEnergyHistoryRecordValuesFromParts(parts, 3),
   };
