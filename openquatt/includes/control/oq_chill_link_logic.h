@@ -82,7 +82,12 @@
 //   55  2  minutes until the controller releases the unit by itself (0xffff = not on a
 //             timer); optional (appended field)
 //   57  1  features: bit0 the controller takes the startup sound from the command
-//             (kFeatureStartupSound); optional (appended field, missing = none)
+//             (kFeatureStartupSound), bit1 it has an on/off button (kFeatureButton);
+//             optional (appended field, missing = none)
+//   58  1  presses of the controller's on/off button, a counter that wraps at 256 and
+//             starts at 0 when the controller starts; meaningful only with kFeatureButton.
+//             OpenQuatt switches the unit on or off for each new press. Optional
+//             (appended field)
 //
 // A receiver applies a payload only from an authentic frame of a bound peer
 // session with a new sequence number. It binds a peer session (a nonce it has not
@@ -139,6 +144,7 @@ enum class FlowTest : uint8_t {
 };
 // Features a controller reports in its telemetry (appended field).
 constexpr uint8_t kFeatureStartupSound = 0x01;  // takes the startup sound from the command
+constexpr uint8_t kFeatureButton = 0x02;        // has an on/off button; telemetry carries its presses
 
 // Startup sound the controller plays when the unit gets power. Ids are part of the protocol:
 // never renumber or reuse one. The key is the option both sides show; the selects on both sides
@@ -490,6 +496,7 @@ struct Telemetry {
   int32_t attention_min = -1;                    // minutes the attention has lasted (appended field)
   int32_t release_min = -1;                      // minutes until the controller releases the unit (appended field)
   uint8_t features = 0;                          // kFeature* bits (appended field)
+  uint8_t button_presses = 0;                    // on/off button presses, wrapping (appended field)
   FanMode fan_mode = FanMode::DEFAULT;           // the active preset; DEFAULT = unknown
   bool flags_valid = false;                      // the three relay flags below are known
   bool compressor = false;
@@ -622,7 +629,7 @@ inline size_t encode_command(const Header& h, const Command& c, const Key& key, 
 }
 
 inline size_t encode_telemetry(const Header& h, const Telemetry& t, const Key& key, uint8_t* out, size_t cap) {
-  if (out == nullptr || cap < kMinTelemetryFrameLen + 10) return 0;
+  if (out == nullptr || cap < kMinTelemetryFrameLen + 11) return 0;
   write_header(h, FrameType::TELEMETRY, out);
   size_t p = kHeaderLen;
   const float temps[] = {t.water_in_c, t.room_c, t.air_coil_c, t.discharge_c, t.suction_c, t.suction_bar};
@@ -653,6 +660,7 @@ inline size_t encode_telemetry(const Header& h, const Telemetry& t, const Key& k
   put_u16(out + p, encode_rpm(t.release_min));
   p += 2;
   out[p++] = t.features;
+  out[p++] = t.button_presses;
   append_tag(out, p, key);
   return p + kTagLen;
 }
@@ -783,6 +791,7 @@ inline Parse parse_telemetry(const uint8_t* buf, size_t len, Telemetry& out) {
     p += 2;
   }
   if (p < body_end) out.features = buf[p++];
+  if (p < body_end) out.button_presses = buf[p++];
   return Parse::OK;
 }
 
@@ -881,6 +890,7 @@ struct MasterSlot {
   Status status;
   Seen telemetry_seen;  // last telemetry applied (bound session only)
   Telemetry telemetry;
+  uint32_t telemetry_nonce = 0;  // the controller session `telemetry` came from
 };
 
 struct DiscoveredPeer {
@@ -975,6 +985,7 @@ inline RxResult master_receive_telemetry(Master& m, const Header& h, const uint8
   session.echo = h.challenge;
   slot.telemetry = t;
   slot.telemetry_seen = seen_at(now_ms);
+  slot.telemetry_nonce = h.nonce;
   return RxResult::ACCEPTED;
 }
 
@@ -1038,6 +1049,23 @@ inline const Telemetry* master_telemetry(const Master& m, size_t slot, uint32_t 
   if (master_link_state(m, slot, now_ms) != LinkState::CONNECTED) return nullptr;
   const MasterSlot& s = m.slots[slot];
   return seen_within(s.telemetry_seen, now_ms, kLinkStaleMs) ? &s.telemetry : nullptr;
+}
+
+// A button report counts only while it is this fresh (two reports plus a margin), so a press from
+// before a gap in the reports is never applied late.
+constexpr uint32_t kButtonReportMaxAgeMs = 2 * kStatusIntervalMs + 1000;
+
+// The on/off button of a connected controller (kFeatureButton): its press counter and the
+// controller session that counter belongs to (it restarts at 0 with each session). False without
+// a fresh report from a controller with a button.
+inline bool master_button(const Master& m, size_t slot, uint32_t now_ms, uint8_t& presses, uint32_t& session) {
+  const Telemetry* t = master_telemetry(m, slot, now_ms);
+  if (t == nullptr || (t->features & kFeatureButton) == 0) return false;
+  const MasterSlot& s = m.slots[slot];
+  if (!seen_within(s.telemetry_seen, now_ms, kButtonReportMaxAgeMs)) return false;
+  presses = t->button_presses;
+  session = s.telemetry_nonce;
+  return true;
 }
 
 // Builds the next command frame for a paired slot whose address is known; 0 otherwise.

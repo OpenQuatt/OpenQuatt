@@ -39,6 +39,29 @@ ChillConfig cooling_config() {
 }  // namespace
 
 int main() {
+  // The on/off button: new presses switch the manual mode; a baseline never does.
+  {
+    ButtonTracker tracker;
+    assert(button_new_presses(tracker, 7, 3) == 0);  // first report: baseline
+    assert(button_new_presses(tracker, 7, 3) == 0);
+    assert(button_new_presses(tracker, 7, 4) == 1);
+    assert(button_new_presses(tracker, 7, 6) == 2);
+    assert(button_new_presses(tracker, 7, 255) == 249);
+    assert(button_new_presses(tracker, 7, 1) == 2);  // the counter wraps
+    assert(button_new_presses(tracker, 9, 0) == 0);  // the controller restarted: new baseline
+    assert(button_new_presses(tracker, 9, 1) == 1);
+    tracker.known = false;  // a gap in the reports
+    assert(button_new_presses(tracker, 9, 5) == 0);
+
+    assert(button_toggle(ManualMode::HEAT, ManualMode::HEAT, 1) == ManualMode::OFF);
+    assert(button_toggle(ManualMode::AUTO, ManualMode::COOL, 1) == ManualMode::OFF);
+    assert(button_toggle(ManualMode::OFF, ManualMode::HEAT, 1) == ManualMode::HEAT);
+    assert(button_toggle(ManualMode::OFF, ManualMode::COOL, 3) == ManualMode::COOL);
+    assert(button_toggle(ManualMode::OFF, ManualMode::OFF, 1) == ManualMode::AUTO);
+    assert(button_toggle(ManualMode::HEAT, ManualMode::HEAT, 2) == ManualMode::HEAT);  // pressed twice
+    assert(button_toggle(ManualMode::OFF, ManualMode::HEAT, 0) == ManualMode::OFF);
+  }
+
   // usable() requires enabled + fresh link + no fault.
   assert(usable(cooling_config(), good_status()));
   {

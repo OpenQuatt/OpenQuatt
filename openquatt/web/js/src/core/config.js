@@ -792,8 +792,10 @@
     ["chillReportedMode2", DOMAIN_SENSOR, "Chill 2 gerapporteerde modus"],
     ["chillCommand1", DOMAIN_TEXT_SENSOR, "Chill 1 commando"],
     ["chillBlocked1", DOMAIN_TEXT_SENSOR, "Chill 1 blokkade"],
+    ["chillLastMode1", DOMAIN_TEXT_SENSOR, "Chill 1 laatste modus"],
     ["chillCommand2", DOMAIN_TEXT_SENSOR, "Chill 2 commando"],
     ["chillBlocked2", DOMAIN_TEXT_SENSOR, "Chill 2 blokkade"],
+    ["chillLastMode2", DOMAIN_TEXT_SENSOR, "Chill 2 laatste modus"],
     ["chillCommissioningStatus", DOMAIN_TEXT_SENSOR, "Chill inbedrijfstelling"],
     ["chillCommandSetpoint1", DOMAIN_SENSOR, "Chill 1 commando-setpoint"],
     ["chillCommandSetpoint2", DOMAIN_SENSOR, "Chill 2 commando-setpoint"],
@@ -1041,6 +1043,7 @@
       label: `chillLabel${slot}`,
       linkState: `chillLinkState${slot}`,
       manualMode: `chillManualMode${slot}`,
+      lastMode: `chillLastMode${slot}`,
       waterTank: `chillWaterTank${slot}`,
       fanMode: `chillFanMode${slot}`,
       startupSound: `chillStartupSound${slot}`,
@@ -1051,7 +1054,7 @@
   // (The target temperature is set on the unit's card in the Chill tab.)
   export const CHILL_SLOT_CONFIG_FIELDS = ["enabled", "heatAssist", "waterMin", "waterMax", "startupSound"];
   // Per-slot read-only status shown in the Chill monitoring tab.
-  export const CHILL_SLOT_STATUS_FIELDS = ["enabled", "commissioned", "flowTest", "purge", "label", "linkState", "manualMode", "waterTank", "heatAssist", "flowOk", "fault", "running", "usable", "waterOut", "command", "blocked", "hookupReversed", "commandSetpoint", "fanMode", "telemetry", "peerId"];
+  export const CHILL_SLOT_STATUS_FIELDS = ["enabled", "commissioned", "flowTest", "purge", "label", "linkState", "manualMode", "lastMode", "waterTank", "heatAssist", "flowOk", "fault", "running", "usable", "waterOut", "command", "blocked", "hookupReversed", "commandSetpoint", "fanMode", "telemetry", "peerId"];
   // Per-slot pairing state the settings section needs to show paired units and the add flow
   // (the telemetry says whether the controller takes a startup sound).
   export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned", "telemetry"];

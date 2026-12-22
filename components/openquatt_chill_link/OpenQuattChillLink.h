@@ -75,6 +75,11 @@ class OpenQuattChillLink : public Component {
   // lasted (-1 unknown), from fresh telemetry of a connected controller. Read-only, for the
   // cloud status; false without it (link down, Chill support off, older controller firmware).
   bool slot_attention(uint8_t slot, oq_chill_link::Attention& attention, int32_t& minutes);
+  // The press counter of the on/off button on a connected controller that has one
+  // (kFeatureButton), with the controller session it belongs to: it counts from 0 when the
+  // controller starts, so a new session only sets a new baseline. False without a fresh report
+  // (oq_chill_link::master_button).
+  bool slot_button(uint8_t slot, uint8_t& presses, uint32_t& session);
 
   void setup() override;
   void loop() override;

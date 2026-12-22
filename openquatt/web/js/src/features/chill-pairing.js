@@ -1,5 +1,5 @@
 import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
-import { CHILL_DISCOVERED_KEY, CHILL_FAN_OPTIONS, CHILL_LINK_STATES, CHILL_MANUAL_MODE_OPTIONS, CHILL_PAIRING_CODE_MAX, CHILL_PAIRING_CODE_MIN, CHILL_SLOT_CONFIGS, CHILL_WATER_TANK_STATES, ENTITY_DEFS } from "../core/config.js";
+import { CHILL_DISCOVERED_KEY, CHILL_FAN_OPTIONS, CHILL_LINK_STATES, CHILL_MANUAL_MODE_OPTIONS, CHILL_MODE_OFF, CHILL_PAIRING_CODE_MAX, CHILL_PAIRING_CODE_MIN, CHILL_SLOT_CONFIGS, CHILL_WATER_TANK_STATES, ENTITY_DEFS } from "../core/config.js";
 import { CHILL_FEATURE_STARTUP_SOUND } from "../core/chill-features.js";
 import { escapeHtml } from "../core/html.js";
 import { buildEntityPath } from "../core/domain-helpers.js";
@@ -109,6 +109,13 @@ export function getChillWaterTankLabel(tank) {
 export function getChillManualMode(panel) {
   const value = String(getEntityValue(panel.keys.manualMode) ?? "");
   return CHILL_MANUAL_MODE_OPTIONS.includes(value) ? value : "";
+}
+
+// The mode "aan" returns to, as the firmware remembers it ("auto", "koelen", "verwarmen"), or ""
+// when unknown (older firmware).
+export function getChillLastMode(panel) {
+  const value = String(getEntityValue(panel.keys.lastMode) ?? "");
+  return CHILL_MANUAL_MODE_OPTIONS.includes(value) && value !== CHILL_MODE_OFF ? value : "";
 }
 
 export function getChillUnitLabel(panel) {
