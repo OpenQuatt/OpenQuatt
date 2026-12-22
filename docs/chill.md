@@ -175,10 +175,20 @@ daar een eigen kaart. Die staat standaard **ingeklapt**, zodat ook meerdere Chil
 blijven. Naast de naam staat wat de Chill doet (*Verwarmen*, *Koelen*, de blokkade of *Storing*), en
 daaronder de snelle bediening:
 
-- **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem terug op de laatst gekozen modus. De
-  aan/uit-knop op de OpenChill-printplaat doet hetzelfde: elke druk zet de Chill aan of uit, en wat je
-  het laatst doet, op de knop of in OpenQuatt, telt. OpenQuatt onthoudt de laatste modus zelf, ook
-  als je de pagina opnieuw opent;
+- **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem op **Koelen** of **Verwarmen**, nooit op
+  **Auto**, want daarin kan de Chill lang stilstaan (Auto zet je zelf). Aan kiest wat je dit seizoen
+  het laatst koos, zolang OpenQuatt dat nu toelaat: niet verwarmen terwijl OpenQuatt koelt, en niet
+  koelen terwijl het huis verwarmt of om warmte vraagt. Mag die keuze nu niet, of is er geen keuze uit
+  dit seizoen, dan kiest aan wat wel mag; mag allebei, dan de modus van het seizoen, en verwarmen als
+  er nog geen seizoen is. Het seizoen is waar het huis zelf het laatst om vroeg: warmte, of koeling
+  die OpenQuatt mag geven (de hulp van de warmtepomp voor een Chill telt niet mee). Krijgt het huis
+  een etmaal lang geen warmte, omdat verwarmen of OpenQuatt uit staat of omdat het zomer is, dan is
+  het seizoen koelen. Dat etmaal begint opnieuw na een herstart en zolang de bron voor verwarmen
+  ongeldig is terwijl OpenQuatt aan staat. Het seizoen zelf blijft staan tijdens rust en na een herstart. Een
+  nieuw seizoen wist de vorige keuze, dus verwarmen van vorige winter komt in de zomer niet terug. De
+  aan/uit-knop op de OpenChill-printplaat doet hetzelfde: elke druk zet de Chill aan of uit, en wat
+  je het laatst doet, op de knop of in OpenQuatt, telt. OpenQuatt onthoudt de keuze zelf, ook als je
+  de pagina opnieuw opent;
 - **Auto / Koelen / Verwarmen**: in **Auto** mag de Chill koelen op zijn eigen thermostaat
   zodra de warmtepomp kan meekoelen (koelen staat aan in OpenQuatt en het dauwpunt is bekend) en
   het huis niet om warmte vraagt. Verwarmen doet hij in Auto alleen als het huis om warmte vraagt,

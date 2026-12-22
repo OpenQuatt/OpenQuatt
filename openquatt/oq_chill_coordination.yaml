@@ -53,8 +53,9 @@ esphome:
           }
 
 globals:
-  # The manual mode of each Chill before it was switched off (oq_chill::ManualMode, never OFF), kept by the selects'
-  # on_value: the on/off button on the controller and the app's Aan/Uit switch back to it.
+  # This season's cooling or heating choice of each Chill (oq_chill::ManualMode; 0: none), kept by the selects'
+  # on_value (oq_chill::button_remember) and cleared when the season changes: the on/off button on the controller
+  # and the app's Aan/Uit switch back to it (oq_chill::button_on_mode).
   - id: oq_chill_last_on_mode_1
     type: int
     restore_value: true
@@ -63,6 +64,39 @@ globals:
     type: int
     restore_value: true
     initial_value: "0"
+  # The mode "aan" offered before the current one (oq_chill::ManualMode; 0: none) and since when (millis), so the
+  # app's Aan, whose state can lag, is not taken for a choice (oq_chill::kButtonOfferGraceMs).
+  - id: oq_chill_offer_before_1
+    type: int
+    restore_value: false
+    initial_value: "0"
+  - id: oq_chill_offer_before_2
+    type: int
+    restore_value: false
+    initial_value: "0"
+  - id: oq_chill_offer_changed_ms_1
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
+  - id: oq_chill_offer_changed_ms_2
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
+  # The season the house itself last asked for (oq_chill::Season), for the mode the button's "aan" picks.
+  - id: oq_chill_season
+    type: int
+    restore_value: true
+    initial_value: "0"
+  # What OpenQuatt allows now (oq_chill::ButtonSeason), for the mode the button's "aan" picks; set by the
+  # coordination loop.
+  - id: oq_chill_button_cool_blocked
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: oq_chill_button_heat_blocked
+    type: bool
+    restore_value: false
+    initial_value: "false"
 
 switch:
   # --- Master + per-unit configuration (persisted) ---
@@ -132,8 +166,18 @@ select:
     initial_option: "auto"
     on_value:
       - lambda: |-
-          // Every mode but "uit" (index 1) becomes the one "aan" returns to.
-          if (i != 1) id(oq_chill_last_on_mode_1) = static_cast<int>(i);
+          // Remember koelen or verwarmen for "aan" (oq_chill::button_remember), against the mode "aan" offered:
+          // the published "Chill 1 laatste modus" the button and the app's Aan use. The first call is the restore
+          // at boot, not a choice.
+          static int before = -1;
+          const int was = before;
+          before = static_cast<int>(i);
+          if (was < 0) return;
+          const std::string &shown = id(oq_chill_last_mode_1).state;
+          const int offered = shown == "koelen" ? 2 : shown == "verwarmen" ? 3 : 0;  // ManualMode order
+          const bool recent = millis() - id(oq_chill_offer_changed_ms_1) < oq_chill::kButtonOfferGraceMs;
+          id(oq_chill_last_on_mode_1) = oq_chill::button_last_on_after(
+              was, static_cast<int>(i), id(oq_chill_last_on_mode_1), offered, recent ? id(oq_chill_offer_before_1) : 0);
   - platform: template
     id: oq_chill_manual_mode_2
     name: "Chill 2 handmatige modus"
@@ -149,8 +193,18 @@ select:
     initial_option: "auto"
     on_value:
       - lambda: |-
-          // Every mode but "uit" (index 1) becomes the one "aan" returns to.
-          if (i != 1) id(oq_chill_last_on_mode_2) = static_cast<int>(i);
+          // Remember koelen or verwarmen for "aan" (oq_chill::button_remember), against the mode "aan" offered:
+          // the published "Chill 2 laatste modus" the button and the app's Aan use. The first call is the restore
+          // at boot, not a choice.
+          static int before = -1;
+          const int was = before;
+          before = static_cast<int>(i);
+          if (was < 0) return;
+          const std::string &shown = id(oq_chill_last_mode_2).state;
+          const int offered = shown == "koelen" ? 2 : shown == "verwarmen" ? 3 : 0;  // ManualMode order
+          const bool recent = millis() - id(oq_chill_offer_changed_ms_2) < oq_chill::kButtonOfferGraceMs;
+          id(oq_chill_last_on_mode_2) = oq_chill::button_last_on_after(
+              was, static_cast<int>(i), id(oq_chill_last_on_mode_2), offered, recent ? id(oq_chill_offer_before_2) : 0);
   # Fan preset per unit, sent with every command that switches the unit on (like the
   # Quatt app's low / medium / high). The controller maps it onto the unit.
   - platform: template
@@ -487,21 +541,31 @@ binary_sensor:
 
 interval:
   # The on/off button on the controller: each new press switches the Chill's manual mode between
-  # "uit" and the mode it had before (see oq_chill::button_toggle).
+  # "uit" and koelen or verwarmen (see oq_chill::button_on_mode and oq_chill::button_toggle).
   - interval: 1s
     then:
       - lambda: |-
-          // Publish the remembered mode, then apply each new press reported by the controller.
+          // Publish the mode "aan" switches to, then apply each new press reported by the controller.
           static oq_chill::ButtonTracker trackers[2];
           static const char *const kOptions[] = {"auto", "uit", "koelen", "verwarmen"};  // ManualMode order
           const auto handle = [](uint8_t slot, oq_chill::ButtonTracker &tracker, esphome::select::Select *chooser,
-                                 int &last_on, esphome::text_sensor::TextSensor *last_out, bool active) {
+                                 int last_on, esphome::text_sensor::TextSensor *last_out, int &offer_before,
+                                 uint32_t &offer_changed_ms, bool active, const oq_chill::ButtonSeason &season) {
             const std::string option = chooser->current_option().str();
             int current = 0;
             for (int i = 0; i < 4; i++)
               if (option == kOptions[i]) current = i;
-            if (last_on < 0 || last_on > 3 || last_on == static_cast<int>(oq_chill::ManualMode::OFF)) last_on = 0;
-            if (!last_out->has_state() || last_out->state != kOptions[last_on]) last_out->publish_state(kOptions[last_on]);
+            const int on_mode = static_cast<int>(oq_chill::button_on_mode(
+                last_on >= 0 && last_on <= 3 ? static_cast<oq_chill::ManualMode>(last_on) : oq_chill::ManualMode::AUTO,
+                season));
+            if (!last_out->has_state() || last_out->state != kOptions[on_mode]) {
+              // Keep the previous offer a moment for the app's Aan (see the selects' on_value).
+              offer_before = 0;
+              for (int i = 2; i < 4; i++)
+                if (last_out->has_state() && last_out->state == kOptions[i]) offer_before = i;
+              offer_changed_ms = millis();
+              last_out->publish_state(kOptions[on_mode]);
+            }
             uint8_t presses = 0;
             uint32_t session = 0;
             if (!active || !id(oq_chill_link_transport)->slot_button(slot, presses, session)) {
@@ -511,17 +575,22 @@ interval:
             const uint8_t fresh = oq_chill::button_new_presses(tracker, session, presses);
             if (fresh == 0) return;
             const int next = static_cast<int>(oq_chill::button_toggle(
-                static_cast<oq_chill::ManualMode>(current), static_cast<oq_chill::ManualMode>(last_on), fresh));
+                static_cast<oq_chill::ManualMode>(current), static_cast<oq_chill::ManualMode>(on_mode), fresh));
             if (next == current) return;
             ESP_LOGI("chill", "Chill %u: knop op de controller, modus %s -> %s", slot + 1, kOptions[current],
                      kOptions[next]);
             chooser->make_call().set_option(kOptions[next]).perform();
           };
           const bool support = id(oq_chill_support_enabled).state;
+          // The season is restored, so "aan" fits it before the first coordination round.
+          const oq_chill::ButtonSeason season{id(oq_chill_season) == static_cast<int>(oq_chill::Season::COOLING),
+                                              id(oq_chill_button_cool_blocked), id(oq_chill_button_heat_blocked)};
           handle(0, trackers[0], id(oq_chill_manual_mode_1), id(oq_chill_last_on_mode_1), id(oq_chill_last_mode_1),
-                 support && id(oq_chill_enabled_1).state && id(oq_chill_commissioned_1).state);
+                 id(oq_chill_offer_before_1), id(oq_chill_offer_changed_ms_1),
+                 support && id(oq_chill_enabled_1).state && id(oq_chill_commissioned_1).state, season);
           handle(1, trackers[1], id(oq_chill_manual_mode_2), id(oq_chill_last_on_mode_2), id(oq_chill_last_mode_2),
-                 support && id(oq_chill_enabled_2).state && id(oq_chill_commissioned_2).state);
+                 id(oq_chill_offer_before_2), id(oq_chill_offer_changed_ms_2),
+                 support && id(oq_chill_enabled_2).state && id(oq_chill_commissioned_2).state, season);
   - interval: 5s
     then:
       - lambda: |-
@@ -752,6 +821,34 @@ interval:
             loop_cooled = false;
           }
           const bool heating_after_cooling_wait = loop_cooled || house_cooling;
+
+          // For the mode the button's "aan" picks (oq_chill::button_on_mode): the season the house itself last
+          // asked for (not a Chill's support), and the interlocks coordinate_one applies to manual modes. A new
+          // season clears the last cooling or heating choice, so last winter's "verwarmen" does not come back in
+          // summer. Winter also ends after a day without heat from the house: OpenQuatt off counts, a heating
+          // source that is not valid does not. While the loop cools the heat request is not computed and a cold
+          // house stands in for it, as in coordinate_one, unless the house itself still asks for cooling (cooling
+          // without a room request). The house's cooling request is the supervisory one
+          // (cooling on and permitted), without a Chill's support.
+          const bool heat_known =
+              !id(oq_enabled).state || (id(heating_enable_valid).has_state() && id(heating_enable_valid).state);
+          const bool house_cool_request =
+              id(oq_enabled).state && id(cooling_enable_selected).has_state() && id(cooling_enable_selected).state &&
+              id(cooling_permitted_core).has_state() && id(cooling_permitted_core).state &&
+              oq_cooling_safety::runtime().room_request();
+          const bool house_heat_request = heating_request || (cm == 5 && house_cold && !house_cool_request);
+          const int season_was = id(oq_chill_season) >= 0 && id(oq_chill_season) <= 2 ? id(oq_chill_season) : 0;
+          static uint32_t season_no_heat_since_ms = now_ms;
+          const oq_chill::Season season =
+              oq_chill::update_season(static_cast<oq_chill::Season>(season_was), season_no_heat_since_ms, heat_known,
+                                      house_heat_request, house_cool_request, now_ms);
+          if (static_cast<int>(season) != season_was) {
+            id(oq_chill_last_on_mode_1) = 0;
+            id(oq_chill_last_on_mode_2) = 0;
+            id(oq_chill_season) = static_cast<int>(season);
+          }
+          id(oq_chill_button_cool_blocked) = mode == oq_chill::SystemMode::HEATING || heating_request;
+          id(oq_chill_button_heat_blocked) = mode == oq_chill::SystemMode::COOLING;
           oq_heating_support::Input heating_support_in;
           heating_support_in.now_ms = now_ms;
           heating_support_in.allowed =
