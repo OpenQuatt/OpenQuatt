@@ -159,8 +159,7 @@ naar Home Assistant gepubliceerd.
 Onder **Diagnose en data → Meetarchief** staan de opnamestatus en de bewaarde meetperiode. Met **Hele archief
 downloaden** krijg je één JSON-bestand met alle bewaarde meetblokken en de
 weerdata bij die periode. De browser haalt de dagen één voor één op. Laat de
-pagina open tot de download start. Onder **Eén dag downloaden** kun je ook
-een losse dag (UTC) kiezen.
+pagina open tot de download start.
 
 Onder **Wat bewaart Meetarchief?** staat wat de controller vastlegt. Per blok
 bewaart hij de binnentemperatuur aan het begin en einde, de gemiddelde
@@ -179,8 +178,7 @@ onleesbaar zonarchief blijft de gewone export beschikbaar en krijgt
 verwijst per dag naar de meetroute in `heat_contexts`. Bij een bronwissel
 bewaart de controller het oude blok als
 verkorte periode. Ontbrekende warmte heeft een eigen waarde en is te
-onderscheiden van gemeten nul. De dagen in de volledige export hebben
-dezelfde opbouw als een losse dag. Meetarchief hergebruikt bronregistraties
+onderscheiden van gemeten nul. De export groepeert de gegevens per UTC-dag. Meetarchief hergebruikt bronregistraties
 zodra de bijbehorende blokken uit de opslag zijn gerold. Als alle slots in
 gebruik zijn, blijft de opname lopen. Een nieuwe meetbron staat dan als
 `unknown` in de export tot er weer ruimte vrijkomt.

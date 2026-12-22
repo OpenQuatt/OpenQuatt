@@ -3,7 +3,7 @@ import { getEntityValue, hasEntity } from "../core/entity-store.js";
 import { escapeHtml } from "../core/html.js";
 import { getLearningPanelHref } from "../core/navigation.js";
 import { state } from "../core/state.js";
-import { archiveDate, archiveDownloadPath, assembleMeasurementArchive, readMeasurementArchivePeriod } from "../features/measurement-archive-export.js";
+import { archiveDate, assembleMeasurementArchive, readMeasurementArchivePeriod } from "../features/measurement-archive-export.js";
 import { formatDateTime, formatNumber, getIntlLocale, t } from "../i18n/index.js";
 import { renderSettingsCompactSwitchControl } from "./controls.js";
 import { getSettingsSwitchModel } from "./field-models.js";
@@ -86,8 +86,6 @@ function archiveModel() {
   return {
     status,
     snapshot,
-    firstDay: snapshot ? archiveDate(snapshot.first) : "",
-    lastDay: snapshot ? archiveDate(snapshot.last) : "",
     toggle, locked, empty: code === "off" && !snapshot,
   };
 }
@@ -134,7 +132,7 @@ export function renderMeasurementArchiveSettings() {
 
 export function renderMeasurementArchive() {
   if (!supported()) return "";
-  const { status, snapshot, firstDay, lastDay, empty } = archiveModel();
+  const { status, snapshot, empty } = archiveModel();
   const inProgress = Boolean(exportRequest);
   return `<section class="oq-settings-section oq-measurement-archive" data-oq-measurement-archive>
     <div class="oq-archive-heading">
@@ -150,24 +148,14 @@ export function renderMeasurementArchive() {
           <strong data-oq-archive-period>${snapshot ? escapeHtml(periodText(snapshot)) : ""}</strong>
           <p data-oq-archive-count>${snapshot ? escapeHtml(measureCount(snapshot)) : ""}</p>
         </div>
-        <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="download-measurement-archive" ${inProgress ? "disabled" : ""}>${label("measurementArchive.downloadAll")}</button>
+        <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="download-measurement-archive" ${!snapshot || inProgress ? "disabled" : ""}>${label("measurementArchive.downloadAll")}</button>
       </div>
-      <details class="oq-archive-day">
-        <summary>${label("measurementArchive.chooseDay")}</summary>
-        <form action="${escapeHtml(archiveDownloadPath())}" method="get">
-          <label>${label("measurementArchive.date")}
-            <input class="oq-helper-input" type="date" name="date" required
-              min="${firstDay}" max="${lastDay}" value="${lastDay}" ${!snapshot || inProgress ? "disabled" : ""}>
-          </label>
-          <button class="oq-helper-button oq-helper-button--ghost" type="submit" ${!snapshot || inProgress ? "disabled" : ""}>${label("measurementArchive.download")}</button>
-        </form>
-      </details>
     </div>
     <div class="oq-archive-feedback" data-oq-archive-feedback ${inProgress || exportFeedback !== null ? "" : "hidden"}>
       <p data-oq-archive-progress role="status">${escapeHtml(progressText())}</p>
       <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="cancel-measurement-archive-download" ${inProgress ? "" : "hidden"}>${label("measurementArchive.cancel")}</button>
     </div>
-    <details class="oq-archive-day oq-archive-info">
+    <details class="oq-archive-info">
       <summary>${label("measurementArchive.fields")}</summary>
       <ul>
         <li>${label("measurementArchive.fieldsTemperature")}</li>
@@ -189,7 +177,7 @@ export function patchMeasurementArchive() {
   const panel = state.root?.querySelector("[data-oq-measurement-archive]");
   if (Boolean(panel) !== supported()) return false;
   if (!panel) return true;
-  const { status, snapshot, firstDay, lastDay, toggle, locked, empty } = archiveModel();
+  const { status, snapshot, toggle, locked, empty } = archiveModel();
   if (state.learningPanel === "configuration") {
     const control = panel.querySelector(`[data-control-key="${switchKey}"]`);
     const pill = panel.querySelector("[data-oq-switch-pill]");
@@ -207,30 +195,24 @@ export function patchMeasurementArchive() {
     patchText(panel, "[data-oq-archive-lock]", locked ? status : t("measurementArchive.settingsCopy"));
     return true;
   }
-  const input = panel.querySelector("[name=date]");
-  if (!input) return false;
+  const downloadButton = panel.querySelector('[data-oq-action="download-measurement-archive"]');
+  if (!downloadButton) return false;
   patchText(panel, "[data-oq-archive-status]", status);
   panel.querySelector("[data-oq-archive-empty]").hidden = !empty;
   patchText(panel, "[data-oq-archive-period]", snapshot ? periodText(snapshot) : "");
   patchText(panel, "[data-oq-archive-count]", snapshot ? measureCount(snapshot) : "");
   const inProgress = Boolean(exportRequest);
   panel.querySelector("[data-oq-archive-data]").hidden = !snapshot;
-  panel.querySelector('[data-oq-action="download-measurement-archive"]').disabled = !snapshot || inProgress;
+  downloadButton.disabled = !snapshot || inProgress;
   panel.querySelector('[data-oq-action="cancel-measurement-archive-download"]').hidden = !inProgress;
   patchText(panel, "[data-oq-archive-progress]", progressText());
   panel.querySelector("[data-oq-archive-feedback]").hidden = !inProgress && exportFeedback === null;
-  if (document.activeElement !== input && (!input.value || input.value === input.max || input.value < firstDay || input.value > lastDay)) {
-    input.value = lastDay;
-  }
-  input.min = firstDay;
-  input.max = lastDay;
-  input.disabled = panel.querySelector("[type=submit]").disabled = !snapshot || inProgress;
   return true;
 }
 
 async function downloadArchive() {
   if (!supported() || exportRequest) return;
-  const { snapshot, firstDay, lastDay } = archiveModel();
+  const { snapshot } = archiveModel();
   if (!snapshot) return;
   const request = { cancel: createCancellationController(), done: 0, total: 0 };
   exportRequest = request;
@@ -241,7 +223,7 @@ async function downloadArchive() {
       Object.assign(request, { done, total });
       patchMeasurementArchive();
     });
-    downloadBlobFile(blob, `openquatt-meetarchief-${firstDay}_${lastDay}.json`);
+    downloadBlobFile(blob, `openquatt-meetarchief-${archiveDate(snapshot.first)}_${archiveDate(snapshot.last)}.json`);
     exportFeedback = "measurementArchive.downloadStarted";
   } catch (_error) {
     exportFeedback = request.cancel.signal.aborted ? "measurementArchive.downloadCancelled" : "measurementArchive.downloadFailed";
