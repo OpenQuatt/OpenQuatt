@@ -462,49 +462,37 @@ inline uint8_t button_new_presses(ButtonTracker& tracker, uint32_t session, uint
   return fresh;
 }
 
-// The season for the button's "aan": what the house itself last asked for, or the only side that is
-// on. It holds while the house asks nothing (a summer evening stays summer) and is kept across
-// restarts.
+// The season for the button's "aan": what the house itself last asked for. It holds while the house
+// asks nothing (a summer evening stays summer) and is kept across restarts.
 enum class Season : uint8_t { UNKNOWN = 0, HEATING, COOLING };
 
-// How long only heating or only cooling must stay on before that side becomes the season, so a
-// thermostat that drops its heating enable for a while does not end winter.
-constexpr uint32_t kSeasonSideHoldMs = 12UL * 60UL * 60UL * 1000UL;
-
-// The side that alone is on: only while OpenQuatt runs and both enable sources are valid (an
-// invalid source says nothing about the season), with exactly one of heating and cooling selected.
-inline Season season_alone(bool sources_valid, bool heating_on, bool cooling_on) {
-  if (!sources_valid || heating_on == cooling_on) return Season::UNKNOWN;
-  return heating_on ? Season::HEATING : Season::COOLING;
-}
-
-// Which side alone is on (season_alone), and since when (update_season).
-struct SeasonSide {
-  Season side = Season::UNKNOWN;
-  uint32_t since_ms = 0;
-};
+// How long the house must go without heat before winter is over: heating or OpenQuatt switched off in
+// May, or a summer in which a house without OpenQuatt cooling never asks for cooling. Long enough that
+// a mild winter day, or a thermostat that drops its heating enable between demands, does not end winter.
+constexpr uint32_t kSeasonNoHeatMs = 24UL * 60UL * 60UL * 1000UL;
 
 // The season after this coordination round, from the house's own requests only: a Chill's heating
 // or cooling support also runs the loop (CM2-4, CM5), but must not turn July into winter for the
-// other Chill. Heat first, as in coordinate_one. A side that has been on alone (season_alone) for
-// kSeasonSideHoldMs is the season even while the house asks nothing (heating switched off in May
-// ends winter).
-inline Season update_season(Season season, SeasonSide& side, bool house_heat_request, bool house_cool_request,
-                            Season alone, uint32_t now_ms) {
-  if (alone != side.side) side = SeasonSide{alone, now_ms};
+// other Chill. Heat first, as in coordinate_one. `heat_known`: no heat request means the house got no
+// heat (OpenQuatt off, or its heating enable source valid); otherwise the count of kSeasonNoHeatMs
+// starts over. `no_heat_since_ms` is when that count started.
+inline Season update_season(Season season, uint32_t& no_heat_since_ms, bool heat_known, bool house_heat_request,
+                            bool house_cool_request, uint32_t now_ms) {
+  if (house_heat_request || !heat_known) no_heat_since_ms = now_ms;
   if (house_heat_request) return Season::HEATING;
   if (house_cool_request) return Season::COOLING;
-  if (alone != Season::UNKNOWN && static_cast<uint32_t>(now_ms - side.since_ms) >= kSeasonSideHoldMs) return alone;
+  if (static_cast<uint32_t>(now_ms - no_heat_since_ms) >= kSeasonNoHeatMs) return Season::COOLING;
   return season;
 }
 
-// What the house allows now, for the mode "aan" picks. The blocks are coordinate_one's interlocks
-// for manual cooling and heating, plus the side that is off while the other alone is on
-// (season_alone), so the mode "aan" picks can run and never uses a side that is switched off.
+// What the house allows now, for the mode "aan" picks: coordinate_one's interlocks for manual cooling
+// and heating, so the mode "aan" picks can run. An enable that is off does not block it: the Chill
+// cools and heats on its own, cooling is off in every house without OpenQuatt cooling, and heating is
+// on all year when its source is Disabled. Heating switched off ends winter through update_season.
 struct ButtonSeason {
   bool prefer_cool = false;   // the season is COOLING
-  bool cool_blocked = false;  // the loop heats, the house asks for heat, or only heating is on
-  bool heat_blocked = false;  // the loop cools, or only cooling is on
+  bool cool_blocked = false;  // the loop heats (CM2-4) or the house asks for heat
+  bool heat_blocked = false;  // the loop cools (CM5)
 };
 
 // The mode "aan" switches the unit to: this season's cooling or heating choice (`last_on`; a new

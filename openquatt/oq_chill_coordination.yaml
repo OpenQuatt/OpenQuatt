@@ -82,18 +82,13 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: "0"
-  # The season the house itself last asked for, or the only side that is on (oq_chill::Season), for the mode the
-  # button's "aan" picks.
+  # The season the house itself last asked for (oq_chill::Season), for the mode the button's "aan" picks.
   - id: oq_chill_season
     type: int
     restore_value: true
     initial_value: "0"
-  # What the house allows now (oq_chill::ButtonSeason), for the mode the button's "aan" picks; set by the
+  # What OpenQuatt allows now (oq_chill::ButtonSeason), for the mode the button's "aan" picks; set by the
   # coordination loop.
-  - id: oq_chill_button_prefer_cool
-    type: bool
-    restore_value: false
-    initial_value: "false"
   - id: oq_chill_button_cool_blocked
     type: bool
     restore_value: false
@@ -587,8 +582,9 @@ interval:
             chooser->make_call().set_option(kOptions[next]).perform();
           };
           const bool support = id(oq_chill_support_enabled).state;
-          const oq_chill::ButtonSeason season{id(oq_chill_button_prefer_cool), id(oq_chill_button_cool_blocked),
-                                              id(oq_chill_button_heat_blocked)};
+          // The season is restored, so "aan" fits it before the first coordination round.
+          const oq_chill::ButtonSeason season{id(oq_chill_season) == static_cast<int>(oq_chill::Season::COOLING),
+                                              id(oq_chill_button_cool_blocked), id(oq_chill_button_heat_blocked)};
           handle(0, trackers[0], id(oq_chill_manual_mode_1), id(oq_chill_last_on_mode_1), id(oq_chill_last_mode_1),
                  id(oq_chill_offer_before_1), id(oq_chill_offer_changed_ms_1),
                  support && id(oq_chill_enabled_1).state && id(oq_chill_commissioned_1).state, season);
@@ -827,30 +823,32 @@ interval:
           const bool heating_after_cooling_wait = loop_cooled || house_cooling;
 
           // For the mode the button's "aan" picks (oq_chill::button_on_mode): the season the house itself last
-          // asked for (not a Chill's support) or the side alone on, and the interlocks coordinate_one applies to
-          // manual modes. A new season clears the last cooling or heating choice, so last winter's "verwarmen"
-          // does not come back in summer. Cooling counts as on like heating does: OpenQuatt on, source valid.
-          const bool sources_valid = id(oq_enabled).state && id(heating_enable_valid).has_state() &&
-                                     id(heating_enable_valid).state && id(cooling_enable_valid).has_state() &&
-                                     id(cooling_enable_valid).state;
-          const bool cooling_on = id(oq_enabled).state && id(cooling_enable_valid).has_state() &&
-                                  id(cooling_enable_valid).state && id(cooling_enable_selected).has_state() &&
-                                  id(cooling_enable_selected).state;
-          const oq_chill::Season alone = oq_chill::season_alone(sources_valid, heating_enabled, cooling_on);
-          const bool house_cool_request = cooling_on && oq_cooling_safety::runtime().room_request();
+          // asked for (not a Chill's support), and the interlocks coordinate_one applies to manual modes. A new
+          // season clears the last cooling or heating choice, so last winter's "verwarmen" does not come back in
+          // summer. Winter also ends after a day without heat from the house: OpenQuatt off counts, a heating
+          // source that is not valid does not. While the loop cools the heat request is not computed and a cold
+          // house stands in for it, as in coordinate_one, unless the house itself still asks for cooling (cooling
+          // without a room request). The house's cooling request is the supervisory one
+          // (cooling on and permitted), without a Chill's support.
+          const bool heat_known =
+              !id(oq_enabled).state || (id(heating_enable_valid).has_state() && id(heating_enable_valid).state);
+          const bool house_cool_request =
+              id(oq_enabled).state && id(cooling_enable_selected).has_state() && id(cooling_enable_selected).state &&
+              id(cooling_permitted_core).has_state() && id(cooling_permitted_core).state &&
+              oq_cooling_safety::runtime().room_request();
+          const bool house_heat_request = heating_request || (cm == 5 && house_cold && !house_cool_request);
           const int season_was = id(oq_chill_season) >= 0 && id(oq_chill_season) <= 2 ? id(oq_chill_season) : 0;
-          static oq_chill::SeasonSide season_side;
-          const oq_chill::Season season = oq_chill::update_season(
-              static_cast<oq_chill::Season>(season_was), season_side, heating_request, house_cool_request, alone, now_ms);
+          static uint32_t season_no_heat_since_ms = now_ms;
+          const oq_chill::Season season =
+              oq_chill::update_season(static_cast<oq_chill::Season>(season_was), season_no_heat_since_ms, heat_known,
+                                      house_heat_request, house_cool_request, now_ms);
           if (static_cast<int>(season) != season_was) {
             id(oq_chill_last_on_mode_1) = 0;
             id(oq_chill_last_on_mode_2) = 0;
             id(oq_chill_season) = static_cast<int>(season);
           }
-          id(oq_chill_button_prefer_cool) = season == oq_chill::Season::COOLING;
-          id(oq_chill_button_cool_blocked) =
-              mode == oq_chill::SystemMode::HEATING || heating_request || alone == oq_chill::Season::HEATING;
-          id(oq_chill_button_heat_blocked) = mode == oq_chill::SystemMode::COOLING || alone == oq_chill::Season::COOLING;
+          id(oq_chill_button_cool_blocked) = mode == oq_chill::SystemMode::HEATING || heating_request;
+          id(oq_chill_button_heat_blocked) = mode == oq_chill::SystemMode::COOLING;
           oq_heating_support::Input heating_support_in;
           heating_support_in.now_ms = now_ms;
           heating_support_in.allowed =

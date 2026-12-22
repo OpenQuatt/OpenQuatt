@@ -104,68 +104,60 @@ int main() {
     assert(button_on_mode(static_cast<ManualMode>(last_on), idle) == ManualMode::COOL);
     assert(button_last_on_after(1, 3, 7, 3) == 7);  // out of range counts as auto: the season pick keeps it
 
-    // The season: what the house itself last asked for, or the side that has been on alone for
-    // kSeasonSideHoldMs; held while the house asks nothing. A Chill's own support (CM2-4 or CM5
-    // without a house request) never reaches update_season.
+    // The season: what the house itself last asked for; held while the house asks nothing. Winter
+    // ends after kSeasonNoHeatMs without heat from the house. Only the house's own requests reach
+    // update_season (during CM5 a cold house stands in for the heat request), not a Chill's support.
     {
-      const Season none = Season::UNKNOWN, heat_alone = Season::HEATING, cool_alone = Season::COOLING;
-      assert(season_alone(true, true, true) == none);
-      assert(season_alone(true, false, false) == none);
-      assert(season_alone(true, true, false) == heat_alone);
-      assert(season_alone(true, false, true) == cool_alone);
-      assert(season_alone(false, false, true) == none);  // an invalid source says nothing
-
-      SeasonSide side;
       const uint32_t t0 = 1000;
-      assert(update_season(Season::UNKNOWN, side, false, false, none, t0) == Season::UNKNOWN);
-      assert(update_season(Season::COOLING, side, true, false, none, t0) == Season::HEATING);   // heat request
-      assert(update_season(Season::HEATING, side, false, true, none, t0) == Season::COOLING);   // house cooling
-      assert(update_season(Season::COOLING, side, false, false, none, t0) == Season::COOLING);  // summer evening
-      assert(update_season(Season::HEATING, side, false, false, none, t0) == Season::HEATING);
-      assert(update_season(Season::COOLING, side, true, true, none, t0) == Season::HEATING);  // heat first
-      // Heating switched off in May: winter ends once only cooling has been on for the hold time.
-      SeasonSide may;
-      assert(update_season(Season::HEATING, may, false, false, cool_alone, t0) == Season::HEATING);
-      assert(update_season(Season::HEATING, may, false, false, cool_alone, t0 + kSeasonSideHoldMs - 1) ==
+      uint32_t since = t0;
+      assert(update_season(Season::UNKNOWN, since, true, false, false, t0) == Season::UNKNOWN);
+      assert(update_season(Season::COOLING, since, true, true, false, t0) == Season::HEATING);   // heat request
+      assert(update_season(Season::HEATING, since, true, false, true, t0) == Season::COOLING);   // house cooling
+      assert(update_season(Season::COOLING, since, true, false, false, t0) == Season::COOLING);  // summer evening
+      assert(update_season(Season::HEATING, since, true, false, false, t0) == Season::HEATING);  // winter evening
+      assert(update_season(Season::COOLING, since, true, true, true, t0) == Season::HEATING);    // heat first
+      assert(update_season(Season::COOLING, since, true, false, true, t0) == Season::COOLING);   // loop cools (CM5)
+      // A house without OpenQuatt cooling, heating on all year (source Disabled): winter ends after a
+      // day without a heat request. Heating switched off (no request either) ends it the same way.
+      uint32_t june = t0;
+      assert(update_season(Season::HEATING, june, true, true, false, t0) == Season::HEATING);
+      assert(update_season(Season::HEATING, june, true, false, false, t0 + kSeasonNoHeatMs - 1) == Season::HEATING);
+      assert(update_season(Season::HEATING, june, true, false, false, t0 + kSeasonNoHeatMs) == Season::COOLING);
+      // A heat request (a mild winter, a thermostat between demands) starts the count over.
+      uint32_t mild = t0;
+      assert(update_season(Season::HEATING, mild, true, false, false, t0) == Season::HEATING);
+      assert(update_season(Season::HEATING, mild, true, true, false, t0 + kSeasonNoHeatMs - 1) == Season::HEATING);
+      assert(update_season(Season::HEATING, mild, true, false, false, t0 + kSeasonNoHeatMs) == Season::HEATING);
+      assert(update_season(Season::HEATING, mild, true, false, false, t0 + 2 * kSeasonNoHeatMs - 1) == Season::COOLING);
+      // The heating source invalid: no request says nothing, and the count starts over.
+      uint32_t paused = t0;
+      assert(update_season(Season::HEATING, paused, false, false, false, t0 + kSeasonNoHeatMs) == Season::HEATING);
+      assert(update_season(Season::HEATING, paused, true, false, false, t0 + 2 * kSeasonNoHeatMs - 1) ==
              Season::HEATING);
-      assert(update_season(Season::HEATING, may, false, false, cool_alone, t0 + kSeasonSideHoldMs) == Season::COOLING);
-      // A heating enable dropped for a while (a satisfied thermostat) does not end winter.
-      SeasonSide flicker;
-      assert(update_season(Season::HEATING, flicker, false, false, cool_alone, t0) == Season::HEATING);
-      assert(update_season(Season::HEATING, flicker, false, false, none, t0 + 3600000) == Season::HEATING);
-      assert(update_season(Season::HEATING, flicker, false, false, cool_alone, t0 + kSeasonSideHoldMs) ==
-             Season::HEATING);  // the hold restarted
-      // Cooling switched off in autumn; OpenQuatt paused or a source invalid (none alone): held.
-      SeasonSide autumn;
-      assert(update_season(Season::COOLING, autumn, false, false, heat_alone, t0) == Season::COOLING);
-      assert(update_season(Season::COOLING, autumn, false, false, heat_alone, t0 + kSeasonSideHoldMs) ==
-             Season::HEATING);
-      SeasonSide paused;
-      assert(update_season(Season::COOLING, paused, false, false, none, t0 + kSeasonSideHoldMs) == Season::COOLING);
-      // millis wrap during the hold.
-      SeasonSide wrap;
-      assert(update_season(Season::HEATING, wrap, false, false, cool_alone, 0xFFFFF000u) == Season::HEATING);
-      assert(update_season(Season::HEATING, wrap, false, false, cool_alone, 0xFFFFF000u + kSeasonSideHoldMs) ==
+      assert(update_season(Season::HEATING, paused, true, false, false, t0 + 2 * kSeasonNoHeatMs) == Season::COOLING);
+      // A first install without any request yet: no season until a day without heat.
+      uint32_t fresh = t0;
+      assert(update_season(Season::UNKNOWN, fresh, true, false, false, t0 + kSeasonNoHeatMs) == Season::COOLING);
+      // millis wrap during the count.
+      uint32_t wrap = 0xFFFFF000u;
+      assert(update_season(Season::HEATING, wrap, true, false, false, 0xFFFFF000u) == Season::HEATING);
+      assert(update_season(Season::HEATING, wrap, true, false, false, 0xFFFFF000u + kSeasonNoHeatMs) ==
              Season::COOLING);
-
-      // A side that is off while the other alone is on blocks "aan" right away (no hold): last
-      // winter's stored "verwarmen" with only cooling on in May gives "koelen".
-      const ButtonSeason only_cooling{false, false, true};
-      assert(button_on_mode(ManualMode::HEAT, only_cooling) == ManualMode::COOL);
-      assert(button_on_mode(ManualMode::AUTO, only_cooling) == ManualMode::COOL);  // fresh install
-      const ButtonSeason only_heating{true, true, false};
-      assert(button_on_mode(ManualMode::COOL, only_heating) == ManualMode::HEAT);
     }
-    // Summer evening, both on, the loop idle: "aan" cools, with no choice (a new season cleared
-    // last winter's "verwarmen") and with this summer's "koelen".
-    const ButtonSeason summer_evening{true, false, false};  // season COOLING
-    assert(button_on_mode(A, summer_evening) == C);
-    assert(button_on_mode(C, summer_evening) == C);
+    // Only coordinate_one's interlocks block "aan"; an enable that is off does not. A house without
+    // OpenQuatt cooling and heating on all year: in summer "aan" cools, also with this summer's
+    // "koelen", and stays on that choice whenever the house does not ask for heat.
+    const ButtonSeason summer{true, false, false};  // season COOLING, the loop idle
+    assert(button_on_mode(A, summer) == C);
+    assert(button_on_mode(C, summer) == C);
     // A "verwarmen" chosen this summer (a cold day) still counts while the loop does not cool.
-    assert(button_on_mode(H, summer_evening) == H);
-    // Winter night, both on, no heat request: "aan" heats.
-    const ButtonSeason winter_night{false, false, false};  // season HEATING
-    assert(button_on_mode(A, winter_night) == H);
+    assert(button_on_mode(H, summer) == H);
+    const ButtonSeason june_night{false, true, false};  // a heat request at night: winter again
+    assert(button_on_mode(A, june_night) == H);
+    // Winter evening, no heat request: "aan" heats; a "koelen" chosen this winter counts.
+    const ButtonSeason winter_evening{false, false, false};  // season HEATING
+    assert(button_on_mode(A, winter_evening) == H);
+    assert(button_on_mode(C, winter_evening) == C);
   }
 
   // usable() requires enabled + fresh link + no fault.
