@@ -77,6 +77,23 @@ int main() {
     assert(button_on_mode(ManualMode::HEAT, house_heats) == ManualMode::HEAT);
     assert(button_on_mode(ManualMode::AUTO, house_heats) == ManualMode::HEAT);
     assert(button_toggle(ManualMode::OFF, button_on_mode(ManualMode::AUTO, idle), 1) == ManualMode::HEAT);
+
+    // A choice is remembered; "aan" landing on a mode picked only for the house or the season is not.
+    assert(button_remember(ManualMode::AUTO, ManualMode::COOL, ManualMode::AUTO, cooling_only));
+    assert(button_remember(ManualMode::HEAT, ManualMode::COOL, ManualMode::HEAT, house_heats));
+    assert(button_remember(ManualMode::OFF, ManualMode::COOL, ManualMode::HEAT, house_heats));   // not what "aan" picks
+    assert(!button_remember(ManualMode::OFF, ManualMode::HEAT, ManualMode::COOL, house_heats));  // "aan" gave way
+    assert(!button_remember(ManualMode::OFF, ManualMode::HEAT, ManualMode::AUTO, idle));  // season, no choice yet
+    assert(button_remember(ManualMode::OFF, ManualMode::HEAT, ManualMode::HEAT, idle));
+    assert(!button_remember(ManualMode::COOL, ManualMode::AUTO, ManualMode::COOL, idle));
+    assert(!button_remember(ManualMode::COOL, ManualMode::OFF, ManualMode::COOL, idle));
+    // Summer's cooling survives an autumn "aan" that heats, and comes back in spring.
+    int last_on = button_last_on_after(0, 2, 0, loop_cools);  // auto -> koelen
+    assert(last_on == 2);
+    last_on = button_last_on_after(1, 3, last_on, house_heats);  // "aan" from uit gives way to verwarmen
+    assert(last_on == 2);
+    assert(button_on_mode(static_cast<ManualMode>(last_on), idle) == ManualMode::COOL);
+    assert(button_last_on_after(1, 3, 7, idle) == 7);  // out of range counts as auto: the season pick keeps it
   }
 
   // usable() requires enabled + fresh link + no fault.

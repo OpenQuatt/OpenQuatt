@@ -482,6 +482,24 @@ inline ManualMode button_on_mode(ManualMode last_on, const ButtonSeason& season)
   return season.prefer_cool ? ManualMode::COOL : ManualMode::HEAT;
 }
 
+// Whether the select going from `before` to `chosen` is a cooling or heating choice to remember for
+// "aan" (`last_on`). "Aan" itself goes from OFF to button_on_mode; when that mode was only picked for
+// the house or the season, the earlier choice stays.
+inline bool button_remember(ManualMode before, ManualMode chosen, ManualMode last_on, const ButtonSeason& season) {
+  if (chosen != ManualMode::COOL && chosen != ManualMode::HEAT) return false;
+  if (before != ManualMode::OFF) return true;
+  return chosen != button_on_mode(last_on, season) || chosen == last_on;
+}
+
+// button_remember on the stored values (select index, restore global; ManualMode order, anything
+// else counts as AUTO): the "aan" mode to keep after the select went from `before` to `chosen`.
+inline int button_last_on_after(int before, int chosen, int last_on, const ButtonSeason& season) {
+  const auto mode = [](int value) {
+    return value >= 0 && value <= 3 ? static_cast<ManualMode>(value) : ManualMode::AUTO;
+  };
+  return button_remember(mode(before), mode(chosen), mode(last_on), season) ? chosen : last_on;
+}
+
 // The manual mode after `presses` new presses: an odd count switches it. Any mode but OFF counts
 // as on and goes to OFF; OFF goes to `on_mode` (button_on_mode).
 inline ManualMode button_toggle(ManualMode current, ManualMode on_mode, uint8_t presses) {

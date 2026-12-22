@@ -53,8 +53,9 @@ esphome:
           }
 
 globals:
-  # The last cooling or heating choice of each Chill (oq_chill::ManualMode), kept by the selects' on_value: the
-  # on/off button on the controller and the app's Aan/Uit switch back to it (oq_chill::button_on_mode).
+  # The last cooling or heating choice of each Chill (oq_chill::ManualMode), kept by the selects' on_value
+  # (oq_chill::button_remember): the on/off button on the controller and the app's Aan/Uit switch back to it
+  # (oq_chill::button_on_mode).
   - id: oq_chill_last_on_mode_1
     type: int
     restore_value: true
@@ -146,8 +147,16 @@ select:
     initial_option: "auto"
     on_value:
       - lambda: |-
-          // "koelen" (2) and "verwarmen" (3) become the mode "aan" returns to; auto and uit do not.
-          if (i == 2 || i == 3) id(oq_chill_last_on_mode_1) = static_cast<int>(i);
+          // Remember koelen or verwarmen for "aan" (oq_chill::button_remember). The first call is the restore at
+          // boot, not a choice.
+          static int before = -1;
+          const int was = before;
+          before = static_cast<int>(i);
+          if (was < 0) return;
+          const oq_chill::ButtonSeason season{id(oq_chill_button_prefer_cool), id(oq_chill_button_cool_blocked),
+                                              id(oq_chill_button_heat_blocked)};
+          id(oq_chill_last_on_mode_1) =
+              oq_chill::button_last_on_after(was, static_cast<int>(i), id(oq_chill_last_on_mode_1), season);
   - platform: template
     id: oq_chill_manual_mode_2
     name: "Chill 2 handmatige modus"
@@ -163,8 +172,16 @@ select:
     initial_option: "auto"
     on_value:
       - lambda: |-
-          // "koelen" (2) and "verwarmen" (3) become the mode "aan" returns to; auto and uit do not.
-          if (i == 2 || i == 3) id(oq_chill_last_on_mode_2) = static_cast<int>(i);
+          // Remember koelen or verwarmen for "aan" (oq_chill::button_remember). The first call is the restore at
+          // boot, not a choice.
+          static int before = -1;
+          const int was = before;
+          before = static_cast<int>(i);
+          if (was < 0) return;
+          const oq_chill::ButtonSeason season{id(oq_chill_button_prefer_cool), id(oq_chill_button_cool_blocked),
+                                              id(oq_chill_button_heat_blocked)};
+          id(oq_chill_last_on_mode_2) =
+              oq_chill::button_last_on_after(was, static_cast<int>(i), id(oq_chill_last_on_mode_2), season);
   # Fan preset per unit, sent with every command that switches the unit on (like the
   # Quatt app's low / medium / high). The controller maps it onto the unit.
   - platform: template
