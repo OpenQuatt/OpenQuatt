@@ -93,7 +93,7 @@ class ChillLinkContractTest(unittest.TestCase):
                       COMPONENT_CPP)
         self.assertIn(
             "if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge,\n"
-            "                                 this->slot_startup_sound_(i, millis())))\n"
+            "                                 this->slot_startup_sound_(i, now), on_off, presses_handled))\n"
             "      cl::flow_test_gate_sent(s.flow_test_gate, flow_test);", COMPONENT_CPP)
         self.assertIn("    return false;\n  }\n  return true;\n}", COMPONENT_CPP)
         self.assertIn("        if (on) return;\n        Slot& slot = this->slots_[i];\n"

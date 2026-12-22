@@ -568,18 +568,28 @@ interval:
             }
             uint8_t presses = 0;
             uint32_t session = 0;
+            // The controller shows its button's on/off at once: OpenQuatt's on/off (off while it does not
+            // run this unit), flipped for each press not handled yet (oq_chill_link command bytes 38-39).
+            const auto report = [&](bool handled) {
+              const bool on = active && chooser->current_option().str() != "uit";
+              id(oq_chill_link_transport)
+                  ->set_slot_button_state(slot, on ? oq_chill_link::OnOff::ON : oq_chill_link::OnOff::OFF,
+                                          handled ? presses : -1, session);
+            };
             if (!active || !id(oq_chill_link_transport)->slot_button(slot, presses, session)) {
               tracker.known = false;  // a gap: the next report only sets the baseline
+              report(false);
               return;
             }
             const uint8_t fresh = oq_chill::button_new_presses(tracker, session, presses);
-            if (fresh == 0) return;
             const int next = static_cast<int>(oq_chill::button_toggle(
                 static_cast<oq_chill::ManualMode>(current), static_cast<oq_chill::ManualMode>(on_mode), fresh));
-            if (next == current) return;
-            ESP_LOGI("chill", "Chill %u: knop op de controller, modus %s -> %s", slot + 1, kOptions[current],
-                     kOptions[next]);
-            chooser->make_call().set_option(kOptions[next]).perform();
+            if (next != current) {
+              ESP_LOGI("chill", "Chill %u: knop op de controller, modus %s -> %s", slot + 1, kOptions[current],
+                       kOptions[next]);
+              chooser->make_call().set_option(kOptions[next]).perform();
+            }
+            report(true);
           };
           const bool support = id(oq_chill_support_enabled).state;
           // The season is restored, so "aan" fits it before the first coordination round.

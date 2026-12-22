@@ -1055,6 +1055,82 @@ void test_telemetry_only_from_the_bound_session() {
   assert(master_receive(link.master, frame, len, kControllerIp, link.now, fresh()) == RxResult::IGNORED);
 }
 
+void test_on_off() {
+  const Key key = code_key("7KQ2-M9XD-4TPA-W1HC");
+  Header h;
+  h.sender = make_id(0x01);
+  uint8_t frame[kMaxFrameLen];
+  Command c;
+  c.target = make_id(0x42);
+  Command pc;
+
+  // The user's on/off follows the sound byte; without a sound that byte keeps the controller's own.
+  c.on_off = OnOff::ON;
+  size_t len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 2 && verify_tag(frame, len, key));
+  assert(parse_command(frame, len, pc) == Parse::OK);
+  assert(pc.on_off == OnOff::ON && pc.startup_sound == kStartupSoundKeep && !pc.enable);
+  c.on_off = OnOff::OFF;
+  c.startup_sound = 5;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 2 && parse_command(frame, len, pc) == Parse::OK);
+  assert(pc.on_off == OnOff::OFF && pc.startup_sound == 5);
+  assert(encode_command(h, c, key, frame, kCommandFrameLen + 1) == 0);  // no room for both bytes
+  // Unknown is not sent; a command with only the sound (or nothing) carries no on/off.
+  c.on_off = OnOff::UNKNOWN;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 1 && parse_command(frame, len, pc) == Parse::OK && pc.on_off == OnOff::UNKNOWN);
+  c.startup_sound = kStartupSoundKeep;
+  assert(encode_command(h, c, key, frame, sizeof(frame)) == kCommandFrameLen);
+  // A value this version does not know reads as unknown.
+  c.on_off = OnOff::ON;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  frame[kCommandFrameLen + 2 - kTagLen - 1] = 7;
+  append_tag(frame, kCommandFrameLen + 2 - kTagLen, key);
+  assert(parse_command(frame, len, pc) == Parse::OK && pc.on_off == OnOff::UNKNOWN);
+
+  // The handled presses follow the on/off byte (0 when unknown); every count 0-255 travels.
+  c.on_off = OnOff::UNKNOWN;
+  c.presses_handled = 0;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 3 && parse_command(frame, len, pc) == Parse::OK);
+  assert(pc.presses_handled == 0 && pc.on_off == OnOff::UNKNOWN && pc.startup_sound == kStartupSoundKeep);
+  c.on_off = OnOff::ON;
+  c.presses_handled = 255;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 3 && parse_command(frame, len, pc) == Parse::OK);
+  assert(pc.presses_handled == 255 && pc.on_off == OnOff::ON);
+  assert(encode_command(h, c, key, frame, kCommandFrameLen + 2) == 0);
+  c.presses_handled = 256;  // out of range: not sent
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 2 && parse_command(frame, len, pc) == Parse::OK && pc.presses_handled == -1);
+  c.presses_handled = -1;
+
+  // Over the link the controller sees it while the unit is held off, and loses it with the link.
+  Link link("7KQ2-M9XD-4TPA-W1HC", "7KQ2-M9XD-4TPA-W1HC");
+  link.handshake();
+  len = master_build_command(link.master, 0, Mode::OFF, NAN, frame, sizeof(frame), FanMode::DEFAULT, false, Purge::NONE,
+                             kStartupSoundKeep, OnOff::ON);
+  assert(len == kCommandFrameLen + 2);
+  assert(controller_receive(link.controller, frame, len, link.now, fresh()) == RxResult::ACCEPTED);
+  Command eff = controller_effective_command(link.controller, link.now);
+  assert(eff.mode == Mode::OFF && eff.on_off == OnOff::ON && eff.startup_sound == kStartupSoundKeep);
+  len = master_build_command(link.master, 0, Mode::HEAT, 21.0f, frame, sizeof(frame), FanMode::DEFAULT, false,
+                             Purge::NONE, kStartupSoundKeep, OnOff::ON);
+  assert(controller_receive(link.controller, frame, len, link.now, fresh()) == RxResult::ACCEPTED);
+  eff = controller_effective_command(link.controller, link.now);
+  assert(eff.mode == Mode::HEAT && eff.on_off == OnOff::ON && eff.presses_handled == -1);
+  len = master_build_command(link.master, 0, Mode::OFF, NAN, frame, sizeof(frame), FanMode::DEFAULT, false, Purge::NONE,
+                             kStartupSoundKeep, OnOff::OFF, 7);
+  assert(len == kCommandFrameLen + 3);
+  assert(controller_receive(link.controller, frame, len, link.now, fresh()) == RxResult::ACCEPTED);
+  eff = controller_effective_command(link.controller, link.now);
+  assert(eff.on_off == OnOff::OFF && eff.presses_handled == 7);
+  link.now += kCommandTimeoutMs + 1;
+  eff = controller_effective_command(link.controller, link.now);
+  assert(eff.on_off == OnOff::UNKNOWN && eff.presses_handled == -1);
+}
+
 void test_startup_sound() {
   const Key key = code_key("7KQ2-M9XD-4TPA-W1HC");
   Header h;
@@ -1253,6 +1329,7 @@ int main() {
   test_telemetry_only_from_the_bound_session();
   test_telemetry_json();
   test_startup_sound();
+  test_on_off();
   test_button_reports();
   return 0;
 }
