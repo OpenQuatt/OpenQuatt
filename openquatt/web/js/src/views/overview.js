@@ -299,6 +299,7 @@ import { renderStatCard } from "./stat-card.js";
     const house = getEntityNumericValue("phouseHouse");
     const delivered = parseLooseNumber(getEntityValue("totalHeat"));
     const capacity = getOverviewHeatingCapacity();
+    const minimumOffRemaining = getEntityNumericValue("heatingMinimumOffTimeRemaining");
     const roomCorrection = Number.isNaN(requested) || Number.isNaN(house) ? Number.NaN : requested - house;
     const hasRequest = Number.isFinite(requested);
     const hasDelivery = Number.isFinite(delivered);
@@ -308,7 +309,9 @@ import { renderStatCard } from "./stat-card.js";
     const formatPower = (watts) => `${formatNumber(watts / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0kW`;
 
     if (hasRequest && requested > capacity + 150) {
-      statusTitle = t("overview.phCapacityTitle");
+      statusTitle = Number.isFinite(minimumOffRemaining) && minimumOffRemaining > 0
+        ? t("overview.startBlockedTitle", { seconds: formatNumber(Math.ceil(minimumOffRemaining), { maximumFractionDigits: 0 }) })
+        : t("overview.phCapacityTitle");
       statusComparison = t("overview.phCapacityComparison", {
         requested: formatPower(requested),
         capacity: formatPower(capacity),

@@ -14,6 +14,7 @@ export default {
     lowLoad: "Low load: requested power of {power} W is below the restart threshold of {on} W.",
     thresholds: "Low-load band: stop at or below {off} W; release from {on} W. Other start conditions still apply.",
     noDemand: "The heating strategy is not currently requesting heat.",
+    minimumOff: "Wait until the minimum off-time ({seconds}s) has elapsed.",
     unconfirmed: "No heat pump is running. Current telemetry does not confirm a specific start block; a start condition or waiting time may still apply.",
   },
   recoveryUi: {
@@ -5548,6 +5549,7 @@ export default {
     strategyCurve: "Heating curve",
     phBuildingTitle: "Still building up",
     phCapacityTitle: "Heat demand exceeds estimated capacity",
+    startBlockedTitle: "Start is still blocked for {seconds} seconds",
     phCapacityComparison: "{requested} requested · {capacity} estimated maximum",
     phBelowTitle: "Heat output below demand",
     phBelowComparison: "{requested} requested · {delivered} delivered",

@@ -33,6 +33,22 @@ test("missing or active request never claims no heat demand", () => {
   assert.doesNotMatch(reasons(current([])).join(" "), /geen warmte\b/);
 });
 
+test("minimum off-time is named with its live countdown only during an active heating request", () => {
+  setup({ strategyRequestActive: true, heatingMinimumOffTimeRemaining: 240 });
+  for (const [locale, expected] of [
+    ["nl", "Wacht tot minimale uittijd (240s) is verstreken."],
+    ["en", "Wait until the minimum off-time (240s) has elapsed."],
+  ]) {
+    setLocale(locale);
+    assert.deepEqual(reasons(off), [expected]);
+  }
+
+  setup({ strategyRequestActive: false, heatingMinimumOffTimeRemaining: 240 });
+  setLocale("nl");
+  assert.match(reasons(off)[0], /vraagt momenteel geen warmte/);
+  assert.doesNotMatch(reasons(off).join(" "), /uit-tijd \(240s\)/);
+});
+
 test("actual CM4 and cooling buffer models preserve their live explanations", () => {
   setup({ controlModeLabel: "CM4", strategyRequestActive: true });
   const model = current([]);
@@ -111,7 +127,7 @@ test("control view hydrates every additional live blocking input", () => {
   for (const key of ["strategyRequestActive", "strategyWaterTripActive", "strategyWaterHardTripActive",
     "heatingBlockedByThermostat", "controlModeOverride", "lowLoadLatch", "lowLoadOnW",
     "lowLoadOffW", "curveRestartInhibit", "curveRestartBlockedByRoom",
-    "coolingStartBlockReason", "coolingStartBlockRemaining", "coolingEnableSelected",
+    "coolingStartBlockReason", "coolingStartBlockRemaining", "heatingMinimumOffTimeRemaining", "coolingEnableSelected",
     "manualCoolingEnable", "coolingBlockReason"]) assert.ok(keys.includes(key), key);
 });
 

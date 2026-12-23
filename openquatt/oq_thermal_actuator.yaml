@@ -8,6 +8,25 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0'
+sensor:
+  - platform: template
+    id: heating_minimum_off_time_remaining_sensor
+    name: "Heating Minimum Off Time Remaining"
+    internal: true
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      const uint32_t now_ms = (uint32_t) millis();
+      const uint32_t hp1_remaining_ms = id(oq_incident_manager).minimum_off_remaining_ms(1U, now_ms);
+      #if OQ_TOPOLOGY_DUO
+      const uint32_t hp2_remaining_ms = id(oq_incident_manager).minimum_off_remaining_ms(2U, now_ms);
+      if (hp1_remaining_ms == 0U || hp2_remaining_ms == 0U) return 0.0f;
+      const uint32_t remaining_ms = hp1_remaining_ms < hp2_remaining_ms ? hp1_remaining_ms : hp2_remaining_ms;
+      #else
+      const uint32_t remaining_ms = hp1_remaining_ms;
+      #endif
+      return (float) ((remaining_ms + 999U) / 1000U);
 interval:
   - interval: ${oq_heat_loop_tick_s}s
     startup_delay: 4000ms
