@@ -54,8 +54,16 @@ struct DemandContributions {
   float selected_feedforward_w = NAN;
   float adaptive_w = 0.0f;
   float room_feedback_w = NAN;
+  float room_proportional_w = NAN;
+  float room_integrating_w = NAN;
   // Read-only warmup diagnostics, before envelope/slew/water. Not control state.
   float warmup_base_w = NAN, warmup_extra_w = NAN;
+};
+struct DemandAdjustments {
+  float warmup_w = 0.0f;
+  float envelope_w = 0.0f;
+  float slew_w = 0.0f;
+  float water_limit_w = 0.0f;
 };
 struct DemandDecision {
   DemandState next;
@@ -63,6 +71,7 @@ struct DemandDecision {
   bool external = false;
   bool valid = false;
   DemandContributions contributions;
+  DemandAdjustments adjustments;
 };
 constexpr uint32_t kStartupInputWaitMs = 120000U;
 constexpr float kDefaultMemoryMaxC = 0.20f;
@@ -181,11 +190,25 @@ inline DemandDecision decide_demand_with_power(const DemandInput& in, const Dema
     error_c = low_c - in.room_c;
   else if (in.room_c > high_base_c)
     error_c = high_base_c - in.room_c;
-  out.contributions = {modelled_w, feedforward.house_power_w, 0.0f, tuning.reaction_w_per_k * error_c};
+  // Compare with the same P logic at zero memory to isolate memory's actual contribution.
+  float proportional_error_c = 0.0f;
+  if (in.room_c < low_base_c)
+    proportional_error_c = low_base_c - in.room_c;
+  else if (in.room_c > high_base_c)
+    proportional_error_c = high_base_c - in.room_c;
+  const float proportional_w = tuning.reaction_w_per_k * proportional_error_c;
+  const float room_feedback_w = tuning.reaction_w_per_k * error_c;
+  out.contributions.modelled_base_w = modelled_w;
+  out.contributions.selected_feedforward_w = feedforward.house_power_w;
+  out.contributions.adaptive_w = 0.0f;
+  out.contributions.room_feedback_w = room_feedback_w;
+  out.contributions.room_proportional_w = proportional_w;
+  out.contributions.room_integrating_w = room_feedback_w - proportional_w;
   // Future adaptive bias belongs at this composition boundary, before the
   // existing envelope, slew, water limit and dispatch. It never rewrites H/T0.
-  float composed_w =
+  const float base_composed_w =
       out.contributions.selected_feedforward_w + out.contributions.adaptive_w + out.contributions.room_feedback_w;
+  float composed_w = base_composed_w;
   if (warmup_boost) {
     float baseline_error_c = 0.0f;
     if (in.room_c < boost.baseline_c - below_c)
@@ -199,9 +222,11 @@ inline DemandDecision decide_demand_with_power(const DemandInput& in, const Dema
     out.contributions.warmup_extra_w = extra_w;
     composed_w = fmaxf(baseline_w, boost.minimum_w) + extra_w;
   }
+  out.adjustments.warmup_w = composed_w - base_composed_w;
   // Apply the normal envelope, slew and water limiter AFTER composing boost.
   const float raw_w = clamp_power(composed_w, 0.0f, envelope.request_max_w);
   if (!isfinite(error_c) || !isfinite(raw_w)) return out;
+  out.adjustments.envelope_w = raw_w - composed_w;
   const float rise_min = clamp_power(tuning.rise_time_min, 2.0f, 240.0f);
   const float fall_min = clamp_power(tuning.fall_time_min, 1.0f, 240.0f);
   float limited_w = raw_w;
@@ -209,7 +234,9 @@ inline DemandDecision decide_demand_with_power(const DemandInput& in, const Dema
     limited_w = fminf(raw_w, last_w + envelope.slew_scale_w * dt_s / (rise_min * 60.0f));
   else if (dt_s > 0.0f && raw_w < last_w)
     limited_w = fmaxf(raw_w, last_w - envelope.slew_scale_w * dt_s / (fall_min * 60.0f));
+  out.adjustments.slew_w = limited_w - raw_w;
   out.requested_w = limited_w * clamp_power(in.water_limit_factor, 0.0f, 1.0f);
+  out.adjustments.water_limit_w = out.requested_w - limited_w;
   out.external = feedforward.external;
   out.valid = true;
   out.next = {out.requested_w, out.next.last_ms, memory_c};

@@ -309,13 +309,16 @@ import { renderStatCard } from "./stat-card.js";
     const formatPower = (watts) => `${formatNumber(watts / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0kW`;
 
     if (hasRequest && requested > capacity + 150) {
-      statusTitle = Number.isFinite(minimumOffRemaining) && minimumOffRemaining > 0
+      const minimumOffTimeBlocked = Number.isFinite(minimumOffRemaining) && minimumOffRemaining > 0;
+      statusTitle = minimumOffTimeBlocked
         ? t("overview.startBlockedTitle", { seconds: formatNumber(Math.ceil(minimumOffRemaining), { maximumFractionDigits: 0 }) })
         : t("overview.phCapacityTitle");
-      statusComparison = t("overview.phCapacityComparison", {
-        requested: formatPower(requested),
-        capacity: formatPower(capacity),
-      });
+      if (!minimumOffTimeBlocked) {
+        statusComparison = t("overview.phCapacityComparison", {
+          requested: formatPower(requested),
+          capacity: formatPower(capacity),
+        });
+      }
     } else if (hasRequest && hasDelivery && delivered < requested - 250) {
       statusTitle = t("overview.phBelowTitle");
       statusComparison = t("overview.phBelowComparison", {
@@ -555,10 +558,10 @@ import { renderStatCard } from "./stat-card.js";
         <div class="oq-overview-hero">
           <div class="oq-overview-hero-main">
             <span class="oq-overview-focus-label">${escapeHtml(model.focusLabel)}</span>
-            ${model.focusAction
-              ? `<button type="button" class="oq-overview-focus-value" data-oq-action="${escapeHtml(model.focusAction)}" aria-label="${escapeHtml(model.focusActionLabel || model.focusLabel)}"><strong>${escapeHtml(model.focusValue)}</strong><span class="oq-overview-focus-chevron" aria-hidden="true">›</span></button>`
-              : `<strong>${escapeHtml(model.focusValue)}</strong>`}
-            <p>${escapeHtml(model.focusCopy)}</p>
+            <strong>${escapeHtml(model.focusValue)}</strong>
+            <p>${escapeHtml(model.focusCopy)}${model.focusAction
+              ? ` <button type="button" class="oq-overview-focus-action" data-oq-action="${escapeHtml(model.focusAction)}">${escapeHtml(model.focusActionLabel || model.focusLabel)}</button>`
+              : ""}</p>
           </div>
         </div>
         <div class="oq-overview-metrics oq-overview-metrics--three-column">
