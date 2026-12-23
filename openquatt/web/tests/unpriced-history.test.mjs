@@ -5,7 +5,7 @@ globalThis.__OQ_PREVIEW__ = false;
 globalThis.localStorage = { getItem: () => null };
 const { unpricedPeriods } = await import("../js/src/views/energy-costs.js");
 const { refreshUnpricedHistory, getUnpricedHistory } = await import("../js/src/features/unpriced-history.js");
-const { renderUnpricedHistory, handleTariffCorrectionAction, renderTariffCorrections } = await import("../js/src/features/tariff-corrections.js");
+const { renderTariffHistory, renderUnpricedHistory, handleTariffCorrectionAction, renderTariffCorrections, tariffHistorySummary } = await import("../js/src/features/tariff-corrections.js");
 const { handleContractPlannerAction, renderContractPlanner, updateContractDraft } = await import("../js/src/settings/tariff-contract-planner.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 setLocale("nl", { persist: false, notify: false });
@@ -20,7 +20,7 @@ test("een heel jaar met gemeten nulverbruik blijft één periode, geen koppeling
   assert.deepEqual(rows.map(r => [r.start, r.through, r.count, r.units]), [
     [20260103, 20260103, 1, 600000], [20260101, 20260101, 1, 200000], [20250101, 20251231, 241, 301250000],
   ]);
-  assert.match(renderUnpricedHistory({ periods: rows, revision: 1 }), /241 verbruiksdagen/);
+  assert.doesNotMatch(renderUnpricedHistory({ periods: rows, revision: 1 }), /verbruiksdagen/);
 });
 
 test("alleen bekende volumes, geen valse gaten bij nulprijs, ontbrekende kostenregel, onvolledige dag of actief tarief", () => {
@@ -126,11 +126,17 @@ test("bestaand tarief koppelen begrenst de berekening tot de openstaande dagen e
   const prior = { window: globalThis.window, fetch: globalThis.fetch };
   globalThis.window = Object.create(globalThis);
   window.location = { pathname: "/" };
-  const timeline = { ...plan, timelines: { electricity: [{ start: 20250101, through: 0, price_micros: 300000 }], gas: [] } };
+  const timeline = { ...plan, csrfToken: "new-session", timelines: { electricity: [{ start: 20250101, through: 0, price_micros: 300000 }], gas: [] } };
   const raw = head.replace("boot", "new-session") + day(1, 20261212, 10000, 2) + "\n@cost|1|20261212|1440000000000|0|4000000|0|0|0|1";
   await refreshUnpricedHistory(raw, () => assert.fail(), () => {}, async () => timeline);
   const index = getUnpricedHistory();
-  assert.match(renderUnpricedHistory(index), /Vast · 0,30 €\/kWh/);
+  const markup = renderUnpricedHistory(index);
+  assert.match(markup, /Vast · 0,30 €\/kWh · Telt al mee in Verbruik/);
+  const oldArchive = raw.replace("new-session", "old-session");
+  await refreshUnpricedHistory(oldArchive, () => assert.fail(), () => {}, async () => timeline);
+  assert.doesNotMatch(renderUnpricedHistory(getUnpricedHistory()), /Telt al mee in Verbruik/);
+  await refreshUnpricedHistory(raw, () => assert.fail(), () => {}, async () => timeline);
+  const revision = getUnpricedHistory().revision;
   const posts = [];
   globalThis.fetch = async (path, options) => {
     if (path.endsWith("contracts")) return Response.json({ csrf_token: "mock", today: plan.today, carriers:
@@ -149,11 +155,18 @@ test("bestaand tarief koppelen begrenst de berekening tot de openstaande dagen e
     handleTariffCorrectionAction("close-tariff-corrections");
     Object.assign(globalThis, prior);
   });
-  const click = action => handleTariffCorrectionAction(action + "-tariff-corrections", { dataset: { index: "0", revision: index.revision } });
+  const click = action => handleTariffCorrectionAction(action + "-tariff-corrections", { dataset: { index: "0", revision } });
   click("link");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(renderTariffCorrections(), /4 kWh × 0,30 €\/kWh = €\s*1,20/);
-  assert.match(renderTariffCorrections(), /Na aanvullen[\s\S]*2,64/);
+  assert.match(renderTariffCorrections(), /€\s*1,20 aan stroomkosten aanvullen/);
+  assert.match(renderTariffCorrections(), /€\s*2,64 na aanvullen/);
+  assert.match(renderTariffCorrections(), /Annuleren[\s\S]*Aanvulling opslaan/);
+  const { setLocale } = await import("../js/src/i18n/index.js");
+  setLocale("en");
+  assert.match(renderTariffCorrections(), /Add €\s*1\.20 in electricity costs/);
+  assert.match(renderTariffCorrections(), /For 4 kWh without a recorded price, at €\s*0\.30 per kWh/);
+  setLocale("nl");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].action, "preview");
   assert.equal(posts[0].method, "1");
@@ -166,11 +179,12 @@ test("dynamisch zonder prijs aanvaardt een eigen tarief uitsluitend voor de open
   const prior = { window: globalThis.window, fetch: globalThis.fetch };
   globalThis.window = Object.create(globalThis);
   window.location = { pathname: "/" };
-  const timeline = { ...plan, timelines: { electricity: [{ start: 20250101, through: 0, mode: "dynamic", fee_micros: 20000 }], gas: [] } };
+  const timeline = { ...plan, csrfToken: "dynamic-session", timelines: { electricity: [{ start: 20250101, through: 0, mode: "dynamic", fee_micros: 20000 }], gas: [] } };
   const raw = head.replace("boot", "dynamic-session") + day(1, 20261212, 10000, 2) + "\n@cost|1|20261212|1440000000000|0|4000000|0|0|0|1";
   await refreshUnpricedHistory(raw, () => assert.fail(), () => {}, async () => timeline);
   const index = getUnpricedHistory();
   assert.match(renderUnpricedHistory(index), /Tarief zelf invoeren/);
+  assert.doesNotMatch(renderUnpricedHistory(index), /Telt al mee in Verbruik/);
   const posts = [];
   globalThis.fetch = async (path, options) => {
     if (path.endsWith("contracts")) return Response.json({ csrf_token: "mock", today: plan.today, carriers:
@@ -203,11 +217,99 @@ test("dynamisch zonder prijs aanvaardt een eigen tarief uitsluitend voor de open
   click("preview");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(renderTariffCorrections(), /4 kWh × 0,30 €\/kWh = €\s*1,20/);
-  assert.match(renderTariffCorrections(), /Schatting/);
+  assert.match(renderTariffCorrections(), /≈ €\s*1,20 aan stroomkosten aanvullen/);
   assert.equal(posts.length, 1);
   assert.equal(posts[0].action, "preview");
   assert.equal(posts[0].method, "2");
   assert.equal(posts[0].rule, "20261212,20261213,300000");
   click("back");
   assert.match(renderTariffCorrections(), /value="0,30"/);
+});
+
+test("tariefbeheer toont alle open periodes en bewaarde correcties op dezelfde pagina", () => {
+  setLocale("nl");
+  const index = { revision: 5, periods: [10, 11, 12, 13].map(day => ({
+    carrier: "electricity", start: 20261200 + day, through: 20261200 + day, units: 4_000_000, count: 1,
+  })) };
+  const plan = { revision: 3, rules: [
+    { carrier: "electricity", start: 20261101, until: 20261103, method: 1, price_micros: 250_000 },
+    { carrier: "gas", start: 20261101, until: 20261102, method: 2, price_micros: 1_240_000, needs_review: true },
+  ] };
+  const prices = { revision: 3, days: new Map([
+    [20261101, { electricity: { pico: "1060000000000" }, gas: { pico: "9990000000000" } }],
+    [20261102, { electricity: { pico: "1070000000000" } }],
+  ]) };
+  const markup = renderTariffHistory({ index, plan, prices });
+  assert.match(markup, /class="oq-tariff-history-back" href="[^"]+" data-oq-action="select-tariff-history"/);
+  assert.match(markup, /Ontbrekende prijzen en correcties/);
+  assert.match(markup, /alle afgesloten meetdagen/);
+  assert.match(markup, /Verbruik met ontbrekende kosten/);
+  assert.match(markup, /Bewaarde kostenaanpassingen/);
+  assert.equal(markup.match(/<section class="oq-tariff-product">/g).length, 2);
+  assert.match(markup, /Bekijk correctie · 1 nov 2026 t\/m 2 nov 2026 · Stroom/);
+  assert.doesNotMatch(markup, /Telt al mee in Verbruik/);
+  assert.match(markup, /Aanvulling · €\s*2,13/);
+  assert.doesNotMatch(markup, /€\s*9,99/);
+  assert.doesNotMatch(renderTariffHistory({ index, plan, prices: { ...prices, revision: 2 } }), /€\s*2,13/);
+  assert.equal(tariffHistorySummary(index), "4 periodes zonder prijs");
+  assert.equal(tariffHistorySummary({ periods: [index.periods[0]] }), "1 periode zonder prijs");
+  assert.equal(tariffHistorySummary({ periods: [] }), "0 periodes zonder prijs");
+  assert.equal(tariffHistorySummary({ failed: true }), "Kosten aanvullen en bewaarde aanpassingen bekijken");
+  assert.match(markup, /data-oq-action="open-saved-tariff-corrections"/);
+  assert.equal(markup.match(/data-oq-action="link-tariff-corrections"/g).length, 4);
+  assert.match(renderTariffHistory({ index: { periods: [] }, plan: { rules: [] } }), /Geen gemeten verbruik zonder prijs/);
+});
+
+test("tariefbeheer opent en sluit via interne navigatie, ook bij browser-terug en -vooruit", async (t) => {
+  const { getTariffHistoryHref, isTariffHistoryOpen } = await import("../js/src/core/navigation.js");
+  const { handlePopState } = await import("../js/src/core/runtime.js");
+  const { state } = await import("../js/src/core/state.js");
+  const { handleViewAction } = await import("../js/src/features/view-actions.js");
+
+  const overview = new URL("http://openquatt.local/?view=settings&section=tariffs");
+  const entries = [];
+  const previousWindow = globalThis.window;
+  const previousState = {
+    appView: state.appView,
+    settingsGroup: state.settingsGroup,
+    tariffHistoryOpen: state.tariffHistoryOpen,
+    loadingEntities: state.loadingEntities,
+  };
+  t.after(() => {
+    globalThis.window = previousWindow;
+    Object.assign(state, previousState);
+  });
+  const window = globalThis.window = {
+    location: overview,
+    history: { pushState(_state, _title, url) {
+      entries.push(window.location);
+      window.location = new URL(url);
+    } },
+    localStorage: { setItem() {} },
+  };
+  Object.assign(state, { appView: "settings", settingsGroup: "tariffs", tariffHistoryOpen: false, loadingEntities: true });
+
+  const open = { dataset: { tariffHistory: "open" } };
+  const back = { dataset: {} };
+  let prevented = 0;
+  const event = { preventDefault() { prevented++; } };
+  const directUrl = new URL(getTariffHistoryHref(true), overview);
+  handleViewAction("select-tariff-history", open, { ...event, ctrlKey: true });
+  assert.equal(prevented, 0);
+  assert.equal(window.location.href, overview.href);
+  handleViewAction("select-tariff-history", open, event);
+  assert.equal(window.location.href, directUrl.href);
+  assert.equal(isTariffHistoryOpen(), true);
+  handleViewAction("select-tariff-history", back, event);
+  assert.equal(window.location.href, overview.href);
+  assert.equal(isTariffHistoryOpen(), false);
+  assert.equal(prevented, 2);
+
+  window.location = entries[1];
+  handlePopState();
+  assert.equal(isTariffHistoryOpen(), true);
+  window.location = overview;
+  handlePopState();
+  assert.equal(isTariffHistoryOpen(), false);
+  assert.equal(entries.length, 2);
 });

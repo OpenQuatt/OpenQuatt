@@ -8,8 +8,8 @@
 namespace esphome::openquatt_energy_history::correction {
 
 // Versie 2 gebruikt de zes vrije bytes voor methode, daluren en dalprijs.
-// Version 3 uses two spare bits for the hourly pricing basis. The blob size is unchanged.
-static_assert(static_cast<uint8_t>(Method::REPRICE_AVERAGE) < 8);
+// V3 uses three bits for the method. V4 adds a fourth in the flags byte.
+static_assert(static_cast<uint8_t>(Method::REPRICE_NL) < 16);
 struct BoundRule {
   uint64_t selection{};
   uint32_t from{}, until{};
@@ -17,6 +17,7 @@ struct BoundRule {
   uint32_t epoch{};
   uint8_t carrier{};
   uint8_t from_contract{}, reserved[6]{};
+  static constexpr uint8_t METHOD_HIGH_BIT = 4U;
 
   bool matches(uint64_t slot_seal, std::optional<uint64_t> portable) const {
     return (from_contract & 2U) ? portable == selection : slot_seal == selection;
@@ -24,7 +25,7 @@ struct BoundRule {
 
   Rule rule() const {
     Rule out{from, until, rate, static_cast<Carrier>(carrier), (from_contract & 1U) != 0};
-    out.method = static_cast<Method>(reserved[0] >> 5);
+    out.method = static_cast<Method>((reserved[0] >> 5) | ((from_contract & METHOD_HIGH_BIT) << 1));
     out.off_start = reserved[0] & 31U;
     out.off_end = reserved[1] & 31U;
     out.basis = static_cast<DualBasis>(reserved[1] >> 5);
@@ -36,7 +37,7 @@ struct BoundRule {
 struct RuleRecord {
   static constexpr uint32_t MAGIC = 0x3152434f;  // OCR1
   uint32_t magic{MAGIC};
-  static constexpr uint16_t VERSION = 3;
+  static constexpr uint16_t VERSION = 3, EXTENDED_METHOD_VERSION = 4;
   uint16_t version{VERSION};
   uint8_t count{}, reserved{};
   uint32_t revision{}, archive_epoch{1};
@@ -52,7 +53,8 @@ inline uint32_t record_checksum(const RuleRecord& record) {
 }
 
 inline bool valid_record(const RuleRecord& record) {
-  if (record.magic != RuleRecord::MAGIC || record.version != RuleRecord::VERSION || record.reserved ||
+  const bool extended = record.version == RuleRecord::EXTENDED_METHOD_VERSION;
+  if (record.magic != RuleRecord::MAGIC || (record.version != RuleRecord::VERSION && !extended) || record.reserved ||
       record.reserved_tail || record.count > MAX_RULES || !record.archive_epoch ||
       record.checksum != record_checksum(record))
     return false;
@@ -64,7 +66,8 @@ inline bool valid_record(const RuleRecord& record) {
       continue;
     }
     const auto rule = entry.rule();
-    if (!entry.epoch || entry.epoch > record.archive_epoch || entry.from_contract > 3U || !rule.valid(21000101U))
+    if (!entry.epoch || entry.epoch > record.archive_epoch || entry.from_contract > (extended ? 7U : 3U) ||
+        !rule.valid(21000101U))
       return false;
     for (size_t j = 0; j < i; ++j) {
       const auto& prior = record.entries[j];
@@ -183,16 +186,19 @@ class Corrections {
     auto& next = candidate_;
     next = record_;
     const auto index = next.count++;
-    next.entries[index] = {fresh.portable.value_or(fresh.selection),
-                           rule.from,
-                           rule.until,
-                           rule.rate,
-                           record_.archive_epoch,
-                           static_cast<uint8_t>(rule.carrier),
-                           static_cast<uint8_t>(rule.from_contract | (fresh.portable.has_value() ? 2U : 0U)),
-                           {}};
+    const auto method = static_cast<uint8_t>(rule.method);
+    const auto method_high = method & 8U ? BoundRule::METHOD_HIGH_BIT : 0U;
+    next.entries[index] = {
+        fresh.portable.value_or(fresh.selection),
+        rule.from,
+        rule.until,
+        rule.rate,
+        record_.archive_epoch,
+        static_cast<uint8_t>(rule.carrier),
+        static_cast<uint8_t>(rule.from_contract | (fresh.portable.has_value() ? 2U : 0U) | method_high),
+        {}};
     auto* extension = next.entries[index].reserved;
-    extension[0] = (static_cast<uint8_t>(rule.method) << 5) | rule.off_start;
+    extension[0] = ((method & 7U) << 5) | rule.off_start;
     extension[1] = (static_cast<uint8_t>(rule.basis) << 5) | rule.off_end;
     std::memcpy(extension + 2, &rule.off_rate, sizeof(rule.off_rate));
     return save_(store, next);
@@ -254,6 +260,11 @@ class Corrections {
   SaveResult save_(Store& store, RuleRecord& next) {
     if (next.revision == UINT32_MAX) return SaveResult::INVALID;
     ++next.revision;
+    next.version =
+        std::any_of(next.entries.begin(), next.entries.begin() + next.count,
+                    [](const BoundRule& entry) { return (entry.from_contract & BoundRule::METHOD_HIGH_BIT) != 0; })
+            ? RuleRecord::EXTENDED_METHOD_VERSION
+            : RuleRecord::VERSION;
     next.checksum = record_checksum(next);
     if (!valid_record(next)) return SaveResult::INVALID;
     if (!store.stage(next) || !store.commit() || store.load(record_) != LoadResult::FOUND ||

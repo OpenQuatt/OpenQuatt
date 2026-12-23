@@ -35,6 +35,8 @@ export async function refreshUnpricedHistory(raw, read, render, catalog = loadCo
     const plan = await catalog("electricity");
     if (!isCurrent()) return;
     if (!plan.available || !plan.today || plan.revision < (workspace ?? 0)) throw Error("no-calendar");
+    const archiveToken = /^@csrf\|([^\r\n]+)/m.exec(full)?.[1]?.replace(/\.\d+$/, "");
+    current.includesFixedCosts = Boolean(archiveToken && archiveToken === plan.csrfToken);
     current.periods = unpricedPeriods(full, plan, costs.days);
     current.catalogRevision = plan.revision;
   } catch {

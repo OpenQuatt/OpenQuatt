@@ -59,9 +59,7 @@ export function unpricedPeriods(raw, plan, changes) {
     if (!row || row.dateKey >= plan.today || row.dateKey < 20200101) continue;
     const previous = records.get(row.dateKey);
     if (previous && previous.sequence > row.sequence) continue;
-    const flags = Number(line.split("|", 3)[2]);
-    row.expectsCost = Boolean(flags & 2);
-    if (!Number.isInteger(flags) || previous?.sequence === row.sequence) row.partial = true;
+    if (previous?.sequence === row.sequence) row.partial = true;
     records.set(row.dateKey, row);
   }
   const days = [...records.values()].sort((a, b) => a.dateKey - b.dateKey);
@@ -101,34 +99,63 @@ export function unpricedPeriods(raw, plan, changes) {
   return periods.sort((a, b) => b.through - a.through);
 }
 
-// Only closed daily records can receive a verified adjustment. Hourly values stay original.
-export function dailyEnergyCosts(record, original, changes) {
+// A known flat rate can price the missing part of an archived day. Use the
+// same volume checks as explicit completion, including archived gas estimates.
+function automaticFixedCost(record, original, carrier, ranges) {
+  const product = ranges.find(row => row.carrier === carrier
+    && row.start <= record.dateKey && record.dateKey <= row.through);
+  if (!Number.isInteger(product?.price_micros)) return null;
+  const gas = carrier === "gas";
+  const units = missingUnits(record, original, gas);
+  if (!units) return null;
+  const rate = product.price_micros;
+  // An unscheduled first day may include a manual price change after midnight.
+  const possibleIntradayChange = record.dateKey === product.start && !product.scheduled;
+  return { rate, pico: String(BigInt(units) * BigInt(rate)), automatic: true,
+    estimated: gas || possibleIntradayChange || Boolean(original?.flags & (AUX_ESTIMATE | SPLIT_ESTIMATE)) };
+}
+
+// Only closed daily records receive a verified adjustment or a read-only
+// fixed-rate completion. Hourly values and original records stay separate.
+export function dailyEnergyCosts(record, original, changes, ranges = []) {
   const archived = record.source === "flash";
   if (archived && original && record.sequence !== original.sequence) return;
   const row = { electricity: null, gas: null, gasM3: null, ...original, prices: {} };
+  const flags = original?.flags || 0;
+  let completed = false;
   for (const carrier of carriers) {
-    const change = changes?.[carrier];
-    const apply = archived && !record.partial && change && record.sequence === change.sequence &&
-      typeof change.pico === "string" && /^-?\d{1,19}$/.test(change.pico) && Number.isInteger(change.rate);
-    const booked = apply && change.replace ? null : row[carrier];
-    if (apply) row[carrier] = (Math.round((booked ?? 0) * COST_SCALE) + Number(change.pico)) / COST_SCALE;
+    const saved = changes?.[carrier];
+    const verified = archived && !record.partial && saved && record.sequence === saved.sequence &&
+      typeof saved.pico === "string" && /^-?\d{1,19}$/.test(saved.pico) && Number.isInteger(saved.rate);
+    const change = verified ? saved : archived && !record.partial
+      ? automaticFixedCost(record, original, carrier, ranges) : null;
+    const booked = change?.replace ? null : row[carrier];
+    if (change) row[carrier] = (Math.round((booked ?? 0) * COST_SCALE) + Number(change.pico)) / COST_SCALE;
     if (row[carrier] === null) continue;
     const gas = carrier === "gas";
-    const flags = original?.flags || 0;
+    if (change) {
+      completed = true;
+      row[gas ? "unpricedGas" : "unpricedElectricity"] = 0;
+    }
     let units = null;
     if (booked !== null && archived && !record.partial) {
       // A day contains a rounded heat-pump meter and optional electric auxiliary heat.
       if (gas && !(flags & GAS_GAP) && row.gasM3 !== null)
-        units = row.gasM3 - row.unpricedGas / 1e6;
+        units = row.gasM3 - original.unpricedGas / 1e6;
       if (!gas && !(flags & ELECTRICITY_GAP) && Number.isFinite(record.electricalInputWh) &&
           record.electricalInputWh < UNKNOWN && row.aux !== UNKNOWN && row.unpricedElectricity !== UNKNOWN && ((flags & AUX_ESTIMATE) || !row.aux))
-        units = record.electricalInputWh / 1000 + (row.aux - row.unpricedElectricity) / 1e6;
+        units = record.electricalInputWh / 1000 + (row.aux - original.unpricedElectricity) / 1e6;
     }
     const estimate = SPLIT_ESTIMATE | (gas ? GAS_ESTIMATE : AUX_ESTIMATE);
-    row.prices[carrier] = { booked, units, change: apply ? change : null,
-      estimated: Boolean((apply && change.estimated) || (booked !== null && (flags & estimate))) };
+    row.prices[carrier] = { booked, units, change,
+      estimated: Boolean(change?.estimated || (booked !== null && (flags & estimate))) };
+  }
+  if (completed) {
+    // Without a cost record, other energy use may still be unpriced.
+    row.gap = !original || Boolean((flags & GAPS) || row.unpricedElectricity || row.unpricedGas);
   }
   if (row.electricity !== null || row.gas !== null || original) return row;
+  if (archived && (record.expectsCost || record.electricalInputWh > 0)) return { ...row, gap: true };
 }
 
 export function sumEnergyCosts(rows) {
@@ -150,12 +177,14 @@ export function sumEnergyCosts(rows) {
     const units = booked.reduce((total, price) => total + price.units, 0);
     const average = units > 0 && booked.every(price => price.units > 0 || (price.units === 0 && price.booked === 0))
       ? booked.reduce((total, price) => total + price.booked, 0) / units : null;
-    const rates = replace => [...new Set(prices.filter(price => price.change && Boolean(price.change.replace) === replace)
+    const rates = matches => [...new Set(prices.filter(price => price.change && matches(price.change))
       .map(price => price.change.rate))];
-    const filled = rates(false), replaced = rates(true);
-    sum.adjusted ||= Boolean(filled.length || replaced.length);
+    const filled = rates(change => !change.automatic && !change.replace);
+    const replaced = rates(change => change.replace);
+    const automatic = rates(change => change.automatic);
+    sum.adjusted ||= Boolean(filled.length || replaced.length || automatic.length);
     sum.prices ??= {};
-    sum.prices[carrier] = { booked: booked.length > 0, average, filled, replaced,
+    sum.prices[carrier] = { booked: booked.length > 0, average, filled, replaced, automatic,
       estimated: prices.some(price => price.estimated) };
   }
   return sum;
@@ -169,8 +198,9 @@ function priceNote(record, carrier) {
   const notes = [];
   if (source.booked) notes.push(source.average === null ? t("costs.bookedUnknown")
     : t("costs.bookedAverage", { price: price(source.average, 4) }));
-  for (const [rates, key] of [[source.filled, "costs.filledRate"], [source.replaced, "costs.replacedRate"]]) {
-    if (rates.length) notes.push(t(key, { price: rates.length > 2 ? t("costs.multipleRates")
+  for (const [rates, key] of [[source.filled, "costs.filledRate"], [source.replaced, "costs.replacedRate"],
+    [source.automatic, "costs.automaticFixedRate"]]) {
+    if (rates?.length) notes.push(t(key, { price: rates.length > 2 ? t("costs.multipleRates")
       : rates.map(rate => price(rate / 1e6, 6)).join(" / ") }));
   }
   if (source.estimated) notes.push(t("tariffCorrection.estimate"));
@@ -255,9 +285,11 @@ export function renderEnergyCosts(summary) {
   if (!summary) return "";
   const { electricity, gas, gasM3 } = summary;
   const total = electricity === null && gas === null ? null : (electricity || 0) + (gas || 0);
-  const gasNote = gasM3 === null ? "" : `≈ ${formatNumber(gasM3, { maximumFractionDigits: 2 })} m³ gas`;
+  const autoNote = carrier => summary.prices?.[carrier]?.automatic?.length ? t("costs.automaticFixed") : "";
+  const gasNote = [gasM3 === null ? "" : `≈ ${formatNumber(gasM3, { maximumFractionDigits: 2 })} m³ gas`,
+    autoNote("gas")].filter(Boolean).join(" · ");
   return `<div class="oq-energy-history-stats oq-energy-history-stats--three">
-      ${renderStatCard({ label: t("costs.electricityCosts"), value: euros(electricity) })}
+      ${renderStatCard({ label: t("costs.electricityCosts"), value: euros(electricity), note: autoNote("electricity") })}
       ${renderStatCard({ label: t("costs.gasCosts"), value: euros(gas), note: gasNote })}
       ${renderStatCard({ label: t(summary.gap ? "costs.knownCosts" : "costs.totalCosts"), value: euros(total) })}
     </div>`;

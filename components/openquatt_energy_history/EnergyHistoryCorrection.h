@@ -27,7 +27,16 @@ inline std::optional<uint32_t> day_number(uint32_t key) {
 }
 
 // These values are stored and sent over HTTP. The former trial IDs 0 and 3 stay unused.
-enum class Method : uint8_t { FILL = 1, AVERAGE, DAILY = 4, NL, REPRICE_FIXED = 6, REPRICE_AVERAGE = 7 };
+enum class Method : uint8_t {
+  FILL = 1,
+  AVERAGE,
+  DAILY = 4,
+  NL,
+  REPRICE_FIXED,
+  REPRICE_AVERAGE,
+  REPRICE_DAILY,
+  REPRICE_NL
+};
 
 enum class DualBasis : uint8_t { NONE, HOURLY, HOURLY_OR_ESTIMATE };
 
@@ -41,8 +50,9 @@ struct Rule {
   int32_t off_rate{};
   DualBasis basis{};
 
-  bool dual() const { return method == Method::DAILY || method == Method::NL; }
-  bool reprice() const { return method == Method::REPRICE_FIXED || method == Method::REPRICE_AVERAGE; }
+  bool dutch_dual() const { return method == Method::NL || method == Method::REPRICE_NL; }
+  bool dual() const { return dutch_dual() || method == Method::DAILY || method == Method::REPRICE_DAILY; }
+  bool reprice() const { return method >= Method::REPRICE_FIXED && method <= Method::REPRICE_NL; }
 
   bool operator==(const Rule& other) const {
     return from == other.from && until == other.until && rate == other.rate && carrier == other.carrier &&
@@ -53,7 +63,7 @@ struct Rule {
   bool valid(uint32_t today) const {
     const auto first = day_number(from), last = day_number(until);
     if (basis > DualBasis::HOURLY_OR_ESTIMATE || dual() != (basis != DualBasis::NONE)) return false;
-    if (method < Method::FILL || method > Method::REPRICE_AVERAGE || method == static_cast<Method>(3) ||
+    if (method < Method::FILL || method > Method::REPRICE_NL || method == static_cast<Method>(3) ||
         ((method == Method::FILL || reprice()) && !from_contract))
       return false;
     if (dual()) {
@@ -162,7 +172,9 @@ inline Day project_day(const Rule& rule, uint32_t today, uint32_t date, const Ca
   if (!rule.reprice()) out.original = original;
   if (!usable) return out;
   const auto volume = rule.reprice() ? priced + missing : missing;
-  if (rule.dual() && missing && (original || (missing != total && !rounded))) return out;
+  // Adding a dual-rate charge to a partly billed day would require knowing
+  // which hours were billed. Replacing prices uses the full verified volume.
+  if (rule.dual() && !rule.reprice() && missing && (original || (missing != total && !rounded))) return out;
   const bool hourly = rule.dual() && newest->hourly_pico && volume == total && newest->heatpump_wh != UINT32_MAX &&
                       total == newest->heatpump_wh * 1000ULL;
   out.original = original;

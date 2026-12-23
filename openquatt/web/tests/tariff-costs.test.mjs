@@ -49,6 +49,38 @@ test("Verbruik controleert de dagbedragen, bron en revisie en verwerpt vertraagd
   assert.equal(getTariffCosts().pending, false);
 });
 
+test("tariefbeheer wacht op de lopende prijsaanvraag van Verbruik voor dezelfde archiefrevisie", async () => {
+  invalidateTariffCosts();
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  let dayReads = 0;
+  let resultsReloads = 0;
+  const results = refreshTariffCosts(raw, { refresh: () => { resultsReloads++; }, run: async (query, options) => {
+    if (query) {
+      dayReads++;
+      await delayed;
+    }
+    return source(day)(query, options);
+  } });
+  let observed;
+  const management = refreshTariffCosts(raw, { run: () => assert.fail("dubbele aanvraag") }).then(outcome => {
+    observed = outcome ?? getTariffCosts();
+    return outcome;
+  });
+
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(dayReads, 1);
+  assert.equal(observed, undefined);
+  assert.equal(getTariffCosts().pending, true);
+  release();
+  const [resultsCosts, managementCosts] = await Promise.all([results, management]);
+  assert.equal(managementCosts, resultsCosts);
+  assert.equal(managementCosts, getTariffCosts());
+  assert.equal(managementCosts.days.get(20261214).electricity.pico, day.corrected_pico);
+  invalidateTariffCosts();
+  assert.equal(resultsReloads, 0);
+});
+
 test("Verbruik houdt gemeten en geschatte dagen binnen één normaal-dalcorrectie zichtbaar", async () => {
   const stored = { ...rule, method: 4, basis: 2, until: 20261216, off_micros: 200000, off_start: 23, off_end: 7 };
   const projection = { ...day, method: 4, days: 2, corrected_days: 2,

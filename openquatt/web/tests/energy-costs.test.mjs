@@ -85,6 +85,9 @@ test("Gewogen prijs gebruikt alleen geprijsd verbruik en onderscheidt gas, ontbr
   assert.equal(weighted.prices.electricity.average, (1.5 + 3.3) / (6 + 11));
   assert.equal(weighted.prices.electricity.estimated, true);
   const adjusted = sumEnergyCosts([dailyEnergyCosts(day, stored, changes)]);
+  assert.equal(adjusted.gap, false);
+  assert.equal(dailyEnergyCosts(day, stored, { electricity: changes.electricity }).gap, true);
+  assert.equal(dailyEnergyCosts(day, stored).gap, true);
   assert.equal(adjusted.gas, 2.25);
   assert.equal(adjusted.prices.gas.average, 1);
   assert.equal(adjusted.electricity, 0);
@@ -97,4 +100,38 @@ test("Gewogen prijs gebruikt alleen geprijsd verbruik en onderscheidt gas, ontbr
   assert.equal(dailyEnergyCosts(day, { ...stored, sequence: 7 }, changes), undefined);
   assert.equal(sumEnergyCosts([dailyEnergyCosts(day, { ...stored, flags: 39 })]).prices.electricity.average, null);
   assert.equal(sumEnergyCosts([dailyEnergyCosts(day, { ...stored, gasM3: null })]).prices.gas.average, null);
+});
+
+test("Verbruik vult bekende vaste kosten alleen aan voor bruikbaar historisch volume", () => {
+  const day = { source: "flash", sequence: 8, dateKey: 20261214, electricalInputWh: 10000, boilerHeatOutputWh: 12000 };
+  const costs = parseEnergyCostRecords("@cost|8|20261214|1440000000000|0|4000000|2000000|0|2000000|33").get(day.dateKey);
+  const ranges = ["electricity", "gas"].map(carrier => ({
+    carrier, start: 20261214, through: 20261214, price_micros: carrier === "gas" ? 1240000 : 300000,
+  }));
+  const withoutCompanion = dailyEnergyCosts(day, undefined, undefined, ranges);
+  assert.equal(withoutCompanion.electricity, 3);
+  assert.equal(withoutCompanion.gas, null);
+  assert.equal(withoutCompanion.gap, true);
+  assert.match(renderEnergyCosts(sumEnergyCosts([withoutCompanion])), /Bekende kosten/);
+  assert.equal(dailyEnergyCosts({ ...day, expectsCost: true }, undefined, undefined, ranges).electricity, null);
+  const uncovered = dailyEnergyCosts({ ...day, dateKey: 20261215 }, undefined, undefined, ranges);
+  assert.equal(sumEnergyCosts([withoutCompanion, uncovered]).gap, true);
+  const withCompanion = dailyEnergyCosts(day, costs, undefined, ranges);
+  assert.equal(withCompanion.electricity, 2.64);
+  assert.equal(withCompanion.gas, 2.48);
+  assert.equal(withCompanion.gap, false);
+  assert.equal(withCompanion.prices.gas.estimated, true);
+  assert.equal(withCompanion.prices.electricity.estimated, true);
+  const scheduled = ranges.map(range => ({ ...range, scheduled: true }));
+  assert.equal(dailyEnergyCosts(day, costs, undefined, scheduled).prices.electricity.estimated, false);
+  assert.equal(withCompanion.prices.electricity.units, 6);
+  assert.deepEqual(sumEnergyCosts([withCompanion]).prices.gas.automatic, [1240000]);
+  assert.equal(costs.gas, null);
+  assert.equal(costs.electricity, 1.44);
+  assert.equal(costs.unpricedElectricity, 4000000);
+  assert.equal(dailyEnergyCosts({ ...day, partial: true }, costs, undefined, ranges).gas, null);
+  assert.equal(dailyEnergyCosts({ ...day, source: "current" }, costs, undefined, ranges).gas, null);
+  assert.equal(dailyEnergyCosts({ ...day, dateKey: 20261215 }, costs, undefined, ranges).gas, null);
+  const saved = { gas: { sequence: 8, rate: 1000000, pico: "2000000000000", estimated: true } };
+  assert.equal(dailyEnergyCosts(day, costs, saved, ranges).gas, 2);
 });

@@ -163,10 +163,10 @@ test("the compact production bundle localizes the measurement archive", async ()
   globalThis.window = { location: { pathname: "/" } };
   try {
     for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
-      const { title, periodLabel, recording, off, date, download, downloadAll, fields, fieldsTemperature, fieldsHeat, fieldsOperation, fieldsWeather } = catalogue.measurementArchive;
+      const { title, periodLabel, recording, off, downloadAll, fields, fieldsTemperature, fieldsHeat, fieldsOperation, fieldsWeather } = catalogue.measurementArchive;
       const activeHtml = module.readMeasurementArchive(locale, "recording");
-      assert.doesNotMatch(activeHtml, /measurementArchive\./);
-      for (const label of [title, periodLabel, recording, date, download, downloadAll, fields, fieldsTemperature, fieldsHeat, fieldsOperation, fieldsWeather]) assert.ok(activeHtml.includes(label));
+      assert.doesNotMatch(activeHtml, /measurementArchive\.|name="date"/);
+      for (const label of [title, periodLabel, recording, downloadAll, fields, fieldsTemperature, fieldsHeat, fieldsOperation, fieldsWeather]) assert.ok(activeHtml.includes(label));
       assert.ok(module.readMeasurementArchive(locale, "off").includes(off));
     }
   } finally {

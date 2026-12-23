@@ -249,11 +249,12 @@ void OpenQuattChillLink::receive_(uint32_t now) {
 }
 
 bool OpenQuattChillLink::send_slot_command_(uint8_t slot, cl::Mode mode, float setpoint, cl::FanMode fan,
-                                            bool flow_test, cl::Purge purge, uint8_t startup_sound) {
+                                            bool flow_test, cl::Purge purge, uint8_t startup_sound, cl::OnOff on_off,
+                                            int16_t presses_handled) {
   if (this->socket_ == nullptr || !network::is_connected()) return false;
   uint8_t frame[cl::kMaxFrameLen];
   const size_t len = cl::master_build_command(this->master_(), slot, mode, setpoint, frame, sizeof(frame), fan,
-                                              flow_test, purge, startup_sound);
+                                              flow_test, purge, startup_sound, on_off, presses_handled);
   if (len == 0) return false;
   struct sockaddr_in to{};
   to.sin_family = AF_INET;
@@ -281,8 +282,19 @@ void OpenQuattChillLink::send_commands_(bool force_off) {
     const bool flow_test_wanted = !force_off && mode == cl::Mode::OFF && s.flow_test != nullptr && s.flow_test->state;
     const bool flow_test = cl::flow_test_gate_request(s.flow_test_gate, flow_test_wanted);
     const cl::Purge purge = !force_off && mode == cl::Mode::OFF ? this->slot_purge_(i) : cl::Purge::NONE;
+    const uint32_t now = millis();
+    // The user's on/off and the presses handled, for a controller with a button. Going quiet (support
+    // switched off) the unit is off, and no press is taken any more.
+    cl::OnOff on_off = cl::OnOff::UNKNOWN;
+    int16_t presses_handled = -1;
+    if (this->slot_takes_button_state_(i, now)) {
+      on_off = force_off ? cl::OnOff::OFF : s.on_off;
+      // The bound session: a controller that restarted binds a new one before its first telemetry.
+      const bool same_session = s.presses_session == this->master_().slots[i].session.nonce;
+      presses_handled = !force_off && same_session ? s.presses_handled : -1;
+    }
     if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge,
-                                 this->slot_startup_sound_(i, millis())))
+                                 this->slot_startup_sound_(i, now), on_off, presses_handled))
       cl::flow_test_gate_sent(s.flow_test_gate, flow_test);
   }
 }
@@ -377,6 +389,13 @@ uint8_t OpenQuattChillLink::slot_startup_sound_(uint8_t slot, uint32_t now) {
   return cl::startup_sound_id(chooser->current_option().c_str());
 }
 
+// The user's on/off and the presses handled only go to a controller whose telemetry says it has a
+// button (it takes the longer command).
+bool OpenQuattChillLink::slot_takes_button_state_(uint8_t slot, uint32_t now) {
+  const cl::Telemetry* telemetry = cl::master_telemetry(this->master_(), slot, now);
+  return telemetry != nullptr && (telemetry->features & cl::kFeatureButton) != 0;
+}
+
 void OpenQuattChillLink::apply_pairing_(uint8_t slot) {
   Slot& s = this->slots_[slot];
   s.pairing_dirty = false;
@@ -466,6 +485,21 @@ bool OpenQuattChillLink::slot_attention(uint8_t slot, cl::Attention& attention, 
   attention = telemetry->attention;
   minutes = telemetry->attention_min;
   return true;
+}
+
+bool OpenQuattChillLink::slot_button(uint8_t slot, uint8_t& presses, uint32_t& session) {
+  if (this->is_failed() || slot >= this->slot_count_ || !this->support_enabled_() || this->socket_ == nullptr)
+    return false;
+  return cl::master_button(this->master_(), slot, millis(), presses, session);
+}
+
+void OpenQuattChillLink::set_slot_button_state(uint8_t slot, cl::OnOff on_off, int16_t presses_handled,
+                                               uint32_t session) {
+  if (slot >= cl::kMaxSlots) return;
+  Slot& s = this->slots_[slot];
+  s.on_off = on_off;
+  s.presses_handled = presses_handled;
+  s.presses_session = session;
 }
 
 // Display values only, as one JSON text so a unit costs a single entity; "{}" when nothing fresh.

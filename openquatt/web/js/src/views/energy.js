@@ -6,8 +6,6 @@ export * from "../core/energy-history-domain.js";
 import { getRenderSignature } from "../core/render-signatures.js";
 import { state } from "../core/state.js";
 import { setViewPatchControls } from "../core/view-patch-controls.js";
-import { getUnpricedHistory } from "../features/unpriced-history.js";
-import { renderCorrectionLauncher, renderUnpricedHistory } from "../features/tariff-corrections.js";
 import { refreshEnergyHistoryData } from "../features/storage-history.js";
 import { updateEnergyHistoryState } from "../core/feature-state.js";
 import { escapeHtml } from "../core/html.js";
@@ -16,6 +14,7 @@ import { formatDate, formatNumber, t } from "../i18n/index.js";
 import { replaceOuterHtmlIfSignatureChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
 import { getTariffCosts } from "../core/tariff-corrections.js";
+import { historicalContractRanges } from "../core/tariff-contracts.js";
 import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergyCosts, sumEnergyCosts } from "./energy-costs.js";
 
   export function renderOverviewEnergyRow([labelKey, key]) {
@@ -260,6 +259,8 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
       }
       const existing = byDate.get(record.dateKey);
       if (!existing || record.sequence >= existing.sequence) {
+        if (record.source === "flash" && existing?.source === "flash" && record.sequence === existing.sequence)
+          record.partial = true;
         byDate.set(record.dateKey, record);
       }
     });
@@ -1273,13 +1274,17 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
     const costsByDay = parseEnergyCostRecords(state.energyHistoryRaw);
     const { revision, pending, unavailable, needsReview } = tariffs;
     const changes = pending || unavailable ? null : tariffs.days;
+    const plan = state.energyHistoryTariffPlan;
+    const controller = state.energyHistoryCsrfToken.replace(/\.\d+$/, "");
+    const ranges = !pending && !unavailable && plan && controller === plan.csrfToken
+      ? historicalContractRanges(plan) : [];
     const bucketKey = (record) => activeView === "year" ? record.year * 100 + record.month
       : activeView === "all" ? record.year : record.dateKey;
     const bookedCosts = new Map(viewModel.buckets.map((bucket) => [bucketKey(bucket), []]));
     // Join stored costs to the real daily records before grouping them. A
     // synthetic month/year bucket is not the first day's cost record.
     for (const record of records) {
-      bookedCosts.get(bucketKey(record))?.push(dailyEnergyCosts(record, costsByDay.get(record.dateKey), changes?.get(record.dateKey)));
+      bookedCosts.get(bucketKey(record))?.push(dailyEnergyCosts(record, costsByDay.get(record.dateKey), changes?.get(record.dateKey), ranges));
     }
     const totals = sumEnergyCosts([...bookedCosts.values()].flat());
     const costSummary = costsByDay.size || totals.adjusted ? totals : null;
@@ -1291,7 +1296,6 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
     }));
     const costAvailable = Boolean(costSummary);
     return { records, buckets: viewModel.buckets, viewModel, periodControl, summary, showBoiler, activeView, costSummary, costBuckets,
-      unpriced: state.energyHistoryError || pending || unavailable ? null : getUnpricedHistory(),
       tariffState: { revision, pending, unavailable, needsReview }, costAvailable, costMode: costAvailable && state.energyHistoryCostMode };
   }
 
@@ -1309,7 +1313,6 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
       latestDate: model.records[model.records.length - 1]?.dateKey || 0,
       summary: model.summary,
       showBoiler: model.showBoiler,
-      gapRevision: model.unpriced?.revision,
       tariffState: model.tariffState,
       costMode: model.costMode,
       costAvailable: model.costAvailable,
@@ -1375,7 +1378,6 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
           <div class="oq-energy-history-tooltip" aria-hidden="true"></div>
         </div>
         ${model.costMode ? "" : renderEnergyHistoryLegend(summary, model.showBoiler)}
-        ${renderUnpricedHistory(model.unpriced)}<div class="oq-history-corrections">${renderCorrectionLauncher()}</div>
       </section>
     `;
   }
@@ -1488,16 +1490,11 @@ import { dailyEnergyCosts, parseEnergyCostRecords, renderCostChart, renderEnergy
     const periodControlFocused = isEnergyHistoryPeriodControlFocused();
     const costBarFocused = document.activeElement?.closest?.("[data-oq-energy-history-cost]");
     if (!periodControlFocused && !costBarFocused) {
-      const showGaps = Boolean(board.querySelector("details.oq-unpriced[open]"));
       replaceOuterHtmlIfSignatureChanged(
         history,
         getEnergyHistoryRenderSignature(historyModel),
         () => renderEnergyHistoryPanel(historyModel),
       );
-      if (showGaps) {
-        const gaps = board.querySelector("details.oq-unpriced");
-        if (gaps) gaps.open = true;
-      }
     }
     return true;
   }
