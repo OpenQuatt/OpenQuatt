@@ -82,7 +82,8 @@ test("Power House labels a confirmed minimum off-time block in the Overview stat
     setLocale("nl");
     const blocked = getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only");
     assert.equal(blocked.detail, "Start is nog 240 seconden geblokkeerd");
-    assert.equal(blocked.comparison, "3,96\u00a0kW gevraagd · 0,00\u00a0kW geschat maximum");
+    assert.equal(blocked.comparison, "");
+    assert.ok(!renderOverviewStatusPanel("Power House", "CM2 - Heating - Heat Pump Only").includes("3,96\u00a0kW gevraagd"));
 
     setLocale("en");
     assert.equal(

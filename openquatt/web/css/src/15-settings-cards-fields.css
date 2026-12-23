@@ -920,6 +920,11 @@
   box-shadow: var(--oq-theme-shadow-ziq9, inset 0 1px 0 rgba(255, 255, 255, 0.52));
 }
 
+.oq-settings-mini-field--embedded .oq-settings-info-popover {
+  width: min(360px, calc(100vw - 48px));
+  max-width: min(360px, calc(100vw - 48px));
+}
+
 .oq-settings-mini-field--embedded .oq-settings-mini-copy-head {
   align-items: center;
 }

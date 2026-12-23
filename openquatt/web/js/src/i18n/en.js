@@ -1751,7 +1751,7 @@ export default {
     profileCustomMeta: "Ramp-up and ramp-down adjustable",
     profileCustomCopy: "Set yourself how quickly control ramps up and down. Handy when the standard profiles do not quite fit.",
     riseTitle: "Ramp-up time",
-    riseCopy: "Time over which heat demand rises towards the new level when demand increases.",
+    riseCopy: "Limits how quickly requested power can rise: per minute, at most the configured maximum house power divided by the ramp-up time.",
     fallTitle: "Ramp-down time",
     fallCopy: "Time over which heat demand falls towards the new level when demand decreases.",
     curveProfileTitle: "Control profile",

@@ -1751,7 +1751,7 @@ export default {
     profileCustomMeta: "Opbouw en afbouw instelbaar",
     profileCustomCopy: "Stel zelf in hoe snel de regeling op- en afbouwt. Handig als de standaardprofielen net niet goed passen.",
     riseTitle: "Opbouwtijd",
-    riseCopy: "Tijd waarmee de warmtevraag bij oplopende vraag naar het nieuwe niveau toeloopt.",
+    riseCopy: "Begrenst hoe snel het gevraagde vermogen stijgt: per minuut maximaal het ingestelde maximale huisvermogen gedeeld door de Opbouwtijd.",
     fallTitle: "Afbouwtijd",
     fallCopy: "Tijd waarmee de warmtevraag bij afnemende vraag weer terugzakt.",
     curveProfileTitle: "Regelprofiel",
