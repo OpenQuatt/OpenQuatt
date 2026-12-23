@@ -161,6 +161,28 @@ void test_demand_slew_supports_240_minute_ramps() {
   fall_cfg.fall_time_min = 240.0f;
   assert(near(decide_demand(fall, fall_cfg, {6000, 1U, 0}).requested_w, 5975.0f));
 }
+void test_room_feedback_decomposes_against_unshifted_comfort_band() {
+  auto in = input();
+  auto cfg = tuning();
+  cfg.comfort_below_c = 0.5f;
+  cfg.memory_max_c = 0.3f;
+  in.room_c = 19.65f;
+  const auto partially_applied = decide_demand(in, cfg, {3000, 0, 0.3f});
+  assert(partially_applied.valid);
+  assert(near(partially_applied.contributions.room_proportional_w, 0.0f));
+  assert(near(partially_applied.contributions.room_integrating_w, 450.0f));
+  const float partial_sum =
+      partially_applied.contributions.room_proportional_w + partially_applied.contributions.room_integrating_w;
+  assert(near(partially_applied.contributions.room_feedback_w, partial_sum));
+
+  in.room_c = 19.0f;
+  const auto fully_applied = decide_demand(in, cfg, {3000, 0, 0.3f});
+  assert(near(fully_applied.contributions.room_proportional_w, 1500.0f));
+  assert(near(fully_applied.contributions.room_integrating_w, 900.0f));
+  const float full_sum =
+      fully_applied.contributions.room_proportional_w + fully_applied.contributions.room_integrating_w;
+  assert(near(fully_applied.contributions.room_feedback_w, full_sum));
+}
 void test_comfort_warm_edge_and_recovery_boundary() {
   // No prior tick: inspect the requested watts before slew delays the change.
   // At 20 C desired, 3000 W house need and 3000 W/K room reaction.
@@ -242,6 +264,7 @@ int main() {
   test_demand_finite_contract();
   test_demand_slew_and_limits();
   test_demand_slew_supports_240_minute_ramps();
+  test_room_feedback_decomposes_against_unshifted_comfort_band();
   test_comfort_warm_edge_and_recovery_boundary();
   test_memory_max_is_independent_and_finite();
   return 0;

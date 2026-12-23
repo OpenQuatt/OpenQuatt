@@ -40,6 +40,14 @@ globals:
     type: float
     restore_value: false
     initial_value: '0.0'
+  - id: oq_phouse_room_proportional_w
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: oq_phouse_room_integrating_w
+    type: float
+    restore_value: false
+    initial_value: '0.0'
   - id: oq_phouse_adaptive_w
     type: float
     restore_value: false
@@ -527,6 +535,32 @@ sensor:
     update_interval: 5s
     lambda: |-
       return id(oq_phouse_adaptive_w);
+
+  - platform: template
+    id: oq_phouse_room_proportional_w_sensor
+    name: "Power House – room proportional correction"
+    icon: mdi:thermostat
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    disabled_by_default: true
+    update_interval: 5s
+    lambda: |-
+      return id(oq_phouse_room_proportional_w);
+
+  - platform: template
+    id: oq_phouse_room_integrating_w_sensor
+    name: "Power House – room integrating correction"
+    icon: mdi:chart-line-variant
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    disabled_by_default: true
+    update_interval: 5s
+    lambda: |-
+      return id(oq_phouse_room_integrating_w);
 
   - platform: template
     id: oq_phouse_comfort_memory_c_sensor

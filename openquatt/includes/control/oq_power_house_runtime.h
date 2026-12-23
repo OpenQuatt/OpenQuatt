@@ -449,6 +449,8 @@ class Runtime {
     id(oq_phouse_modelled_base_w) = demand.contributions.modelled_base_w;
     id(oq_phouse_selected_feedforward_w) = demand.contributions.selected_feedforward_w;
     id(oq_phouse_room_feedback_w) = demand.contributions.room_feedback_w;
+    id(oq_phouse_room_proportional_w) = demand.contributions.room_proportional_w;
+    id(oq_phouse_room_integrating_w) = demand.contributions.room_integrating_w;
     id(oq_phouse_adaptive_w) = demand.contributions.adaptive_w;
     // Ordinary room recovery retains a room-demand start until the full setpoint.
     // Controlled warmup also retains an existing run through intermediate steps,
@@ -829,6 +831,8 @@ class Runtime {
     id(oq_phouse_modelled_base_w) = 0.0f;
     id(oq_phouse_selected_feedforward_w) = 0.0f;
     id(oq_phouse_room_feedback_w) = 0.0f;
+    id(oq_phouse_room_proportional_w) = 0.0f;
+    id(oq_phouse_room_integrating_w) = 0.0f;
     id(oq_phouse_adaptive_w) = 0.0f;
     id(oq_P_hp_cap_w) = 0.0f;
     id(oq_P_deficit_w) = 0.0f;

@@ -54,6 +54,8 @@ struct DemandContributions {
   float selected_feedforward_w = NAN;
   float adaptive_w = 0.0f;
   float room_feedback_w = NAN;
+  float room_proportional_w = NAN;
+  float room_integrating_w = NAN;
   // Read-only warmup diagnostics, before envelope/slew/water. Not control state.
   float warmup_base_w = NAN, warmup_extra_w = NAN;
 };
@@ -181,7 +183,19 @@ inline DemandDecision decide_demand_with_power(const DemandInput& in, const Dema
     error_c = low_c - in.room_c;
   else if (in.room_c > high_base_c)
     error_c = high_base_c - in.room_c;
-  out.contributions = {modelled_w, feedforward.house_power_w, 0.0f, tuning.reaction_w_per_k * error_c};
+  float proportional_error_c = 0.0f;
+  if (in.room_c < low_base_c)
+    proportional_error_c = low_base_c - in.room_c;
+  else if (in.room_c > high_base_c)
+    proportional_error_c = high_base_c - in.room_c;
+  const float proportional_w = tuning.reaction_w_per_k * proportional_error_c;
+  const float room_feedback_w = tuning.reaction_w_per_k * error_c;
+  out.contributions.modelled_base_w = modelled_w;
+  out.contributions.selected_feedforward_w = feedforward.house_power_w;
+  out.contributions.adaptive_w = 0.0f;
+  out.contributions.room_feedback_w = room_feedback_w;
+  out.contributions.room_proportional_w = proportional_w;
+  out.contributions.room_integrating_w = room_feedback_w - proportional_w;
   // Future adaptive bias belongs at this composition boundary, before the
   // existing envelope, slew, water limit and dispatch. It never rewrites H/T0.
   float composed_w =
