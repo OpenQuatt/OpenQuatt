@@ -297,6 +297,8 @@ Deze vergelijking vereist **Buitenunit** als debietbron, **Lokaal** als aanvoerb
 
 #### Wat gebeurt er vlak na het bijschakelen?
 
+Ook een compressor die net start, haalt zijn stand niet meteen: een V1.5 meldt de eerste 20-30 seconden 3-29 Hz, onder het laagste punt van de prestatiekaart. Tot de compressor in een run zijn gevraagde frequentie voor het eerst haalt, maximaal twee minuten, rekent de optimizer daarom met de gevraagde frequentie in plaats van de gemeten frequentie. Zo blijft een startende warmtepomp op zijn stand en schakelt de tweede niet onnodig bij. Voor het bewijzen dat een compressor genoeg warmte levert om een andere te laten stoppen, telt alleen de gemeten frequentie.
+
 De nieuwe compressor heeft tijd nodig om vermogen op te bouwen. De optimizer gebruikt gekoppelde watermetingen en verse, stabiele compressorfeedback om te toetsen of die compressor op zijn huidige stand genoeg warmte levert om het over te nemen. Zo nodig blijft de oorspronkelijke compressor meedraaien. In CM2 (alleen warmtepompen) en CM3 (met ketelbijstand) geldt de toets de eerste drie minuten na automatisch bijschakelen. Hij kan doorlopen tijdens de eerste minimumlooptijd van de nieuwe compressor. De toets vervalt als de warmtevraag sterk daalt. Noodzakelijke stops, minimumtijden en vermogensgrenzen houden voorrang.
 
 ### Vermogensvoorspelling bij de levelkeuze

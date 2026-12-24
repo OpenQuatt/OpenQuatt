@@ -791,8 +791,67 @@ void test_v15_early_handoff_with_zero_hz_on_successor() {
     assert(guarded_power.valid() && guarded_power.electrical_w <= limits.soft_limit_w);
   }
 }
+void test_v15_startup_ramp_keeps_the_single() {
+  // 2026-12-24, zes starts: HP2 krijgt stand 1 (30 Hz) en meldt 20-30 s lang 3-29 Hz. Onder 30 Hz heeft de
+  // V1.5-kaart geen punt, dus elke kandidaat met HP2 op stand 1 was ongeldig, de feedbackhold viel weg
+  // (geen geldig huidig paar) en de dispatcher jaagde met better_heat op andere standen en HP1 erbij.
+  namespace dsp = oq_power_house_dispatch;
+  namespace water = oq_water_performance;
+  struct V15Frequency {
+    oq_odu::Variant performance_variant(bool) const { return oq_odu::Variant::V1_5; }
+    int automatic_frequency_hz(bool, int, int level) const {
+      constexpr std::array<int, 11> hz{0, 30, 39, 49, 55, 61, 67, 72, 79, 85, 90};
+      return level >= 0 && level < static_cast<int>(hz.size()) ? hz[level] : -1;
+    }
+  };
+  for (const bool spinning_up : {false, true})
+    for (const uint8_t actual_hz : {3, 10, 29})
+      for (const float request_w : {2430.0f, 2200.0f, 1800.0f}) {
+        std::array<oq_compressor_feedback::Snapshot, 2> feedback{};
+        feedback[1].requested_hz = 30;
+        feedback[1].actual_hz = actual_hz;
+        feedback[1].settling = true;
+        feedback[1].spinning_up = spinning_up;
+        const water::CandidateModel model(V15Frequency{}, 11.0f, 20.5f, 800.0f, {20.5f, 20.5f}, true, false, feedback);
+        // Zoals de runtime: de hold vraagt een geldig huidig paar.
+        assert(model.pair(0, 1).valid() == spinning_up);
+        dsp::DispatchInput in{};
+        in.now_ms = 600000;
+        in.requested_w = request_w;
+        in.duo = in.performance_valid = true;
+        in.lead_hp1 = false;
+        in.hp1.candidate = {0, true, false, false, true};
+        in.hp2.candidate = {1, true, false, false, true};
+        in.hp2.stop_inhibited = true;
+        in.hp2.feedback_hold_level = feedback[1].hold_level(1, true, model.pair(0, 1).valid(), true);
+        in.pair_context = &model;
+        in.pair_power = water::CandidateModel::dispatch;
+        for (int hp = 0; hp < 2; ++hp) {
+          auto& unit = hp == 0 ? in.hp1 : in.hp2;
+          unit.levels[0] = {true, true, true, 0, 0};
+          for (int level = 1; level <= 10; ++level) {
+            const auto point = model.unit(hp == 0, level);
+            unit.levels[level] = {true,
+                                  point.valid(),
+                                  point.valid(),
+                                  point.thermal_w,
+                                  point.electrical_w,
+                                  static_cast<uint8_t>(model.hz[hp][level])};
+          }
+        }
+        const dsp::DispatchTuning limits{6000, 6500, 5, 150, 450};
+        const auto state = dsp::observe_protection({}, {in.now_ms - 30000, false, false, false, 0, 1});
+        const auto out = dsp::decide_dispatch(in, limits, state, water::CandidateModel::confirmed_power);
+        if (spinning_up)
+          assert(out.output_valid && out.hp1_level == 0 && out.hp2_level == 1 &&
+                 out.reason == dsp::Reason::KEEP_CURRENT);
+        else
+          assert(out.output_valid && out.hp2_level != 1 && out.reason == dsp::Reason::BETTER_HEAT);
+      }
+}
 
 int main() {
+  test_v15_startup_ramp_keeps_the_single();
   test_v15_early_handoff_with_zero_hz_on_successor();
   using oq_water_performance::series_water_available;
   assert(series_water_available(false, true, true, 34.0f, 300.0f));
