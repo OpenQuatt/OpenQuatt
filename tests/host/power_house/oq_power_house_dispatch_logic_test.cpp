@@ -1310,6 +1310,47 @@ void test_duo_to_single_keeps_the_runtime_lead() {
   in.hp1.stop_inhibit_left_s = 20;
   out = decide_dispatch(in, cfg, {});
   assert(out.hp1_level == 1 && out.hp2_level == 0 && out.reason != Reason::HOLD_ACTIVE);
+  // Is de warmte van de lead niet bewezen, dan stopt de ander niet, en wacht de Duo ook niet op de lead.
+  const auto unproven_hp2 = [](const void*, int hp1, int, float thermal_w) { return hp1 > 0 ? thermal_w : 300.0f; };
+  for (bool inhibited : {false, true}) {
+    in = base;
+    in.hp1.stop_inhibited = inhibited;
+    in.hp1.stop_inhibit_left_s = inhibited ? 20 : 0;
+    out = decide_dispatch(in, cfg, {}, +unproven_hp2);
+    assert(out.hp1_level == 1 && out.hp2_level == 0);
+  }
+  // Marge houdt afstand tot de wissel tussen units: een gekozen lead blijft ook als hij iets duurder wordt.
+  in = base;
+  in.hp2.levels[1].electrical_w = 100.0f + 75.0f;
+  out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 0 && out.hp2_level == 1);
+  in.hp1.candidate.previous_applied_level = 0;
+  in.hp2.levels[1].electrical_w = 100.0f + 145.0f;
+  out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 0 && out.hp2_level == 1 && out.reason == Reason::KEEP_CURRENT);
+  in = base;
+  in.hp2.levels[1].electrical_w = 100.0f + 80.0f;
+  out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 1 && out.hp2_level == 0);
+  // In de nasleep van ontdooien neemt de herstellende lead het niet alleen over.
+  auto recovering = observe_protection({}, {base.now_ms, false, true, false, 1, 1});
+  recovering = observe_protection(recovering, {base.now_ms + 1000, false, false, false, 1, 1});
+  in = base;
+  in.now_ms += 1000;
+  in.hp2.levels[1].electrical_w = 120.0f;
+  out = decide_dispatch(in, cfg, recovering);
+  assert(out.hp1_level == 1 && out.hp2_level == 0);
+  // Een duurdere lead mag de besparing op de Duo niet onder de 2 %-toets drukken: die hield dan de Duo vast.
+  in = base;
+  in.requested_w = 2000.0f;
+  in.pair_power = [](const void*, int hp1, int hp2) -> std::array<float, 2> {
+    if (hp1 == 1 && hp2 == 1) return {2000.0f, 1000.0f};
+    if (hp1 + hp2 == 1) return {2000.0f, hp1 == 1 ? 840.0f : 985.0f};
+    return {NAN, NAN};
+  };
+  const auto proven = [](const void*, int, int, float thermal_w) { return thermal_w; };
+  out = retain_running_topology(in, cfg, decide_dispatch(in, cfg, {}, +proven), 70.0f, +proven);
+  assert(out.hp1_level == 1 && out.hp2_level == 0);
   // Is de lead de unit die nog moet, dan verandert er niets.
   in = base;
   in.lead_hp1 = true;

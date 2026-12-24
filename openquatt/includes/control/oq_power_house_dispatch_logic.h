@@ -702,10 +702,14 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
     }
     // Van Duo naar Single: laat de runtime-lead draaien, niet de unit die toevallig als laatste vrij mag stoppen.
     // De lead start als eerste, dus zijn minimale looptijd loopt als eerste af; zonder deze regel stopte juist
-    // de lead en draaide de ander alleen door, soms uren. Dezelfde marges als bij een start vanuit stilstand.
-    // Een overdracht waarin de zittende unit beschermd is (vermogen van de opvolger nog niet bewezen) gaat voor.
+    // de lead en draaide de ander alleen door, soms uren. De halve marges van een wissel tussen de units: de
+    // minimale looptijd van de lead is hier meestal om, dus op de volle marge kan hij meteen weer wisselen.
+    // Een overdracht waarin de zittende unit beschermd is (vermogen van de opvolger nog niet bewezen) gaat voor,
+    // net als de nasleep van ontdooien.
     if (chosen.valid && chosen.active_count == 1 && !chosen.single_on_lead && protected_incumbent == 0 &&
         current.valid && current.active_count == 2 && !in.hp1.defrost && !in.hp2.defrost && !valve_defrost &&
+        !tail_active(state.hp1_defrost, in.now_ms, kDefrostHoldMs) &&
+        !tail_active(state.hp2_defrost, in.now_ms, kDefrostHoldMs) &&
         !tail_active(state.oil_return, in.now_ms, kOilReturnHoldMs)) {
       const HpInput& lead_hp = in.lead_hp1 ? in.hp1 : in.hp2;
       const HpInput& follower = in.lead_hp1 ? in.hp2 : in.hp1;
@@ -715,13 +719,22 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
         const bool follower_waits = follower.stop_inhibited && !follower.candidate.must_stop;
         DispatchInput free_follower = in;
         (in.lead_hp1 ? free_follower.hp2 : free_follower.hp1).stop_inhibited = false;
+        const float lead_error_margin_w = keep_margin_w * 0.5f;
+        const float lead_power_margin_w = std::min(power_margin_w, 150.0f) * 0.5f;
+        // Net als in pick_topology: een unit stopt pas als de ander de vraag aantoonbaar dekt.
+        const auto proven = [&](const Candidate& candidate) {
+          if (confirmed_power == nullptr) return true;
+          const float confirmed =
+              confirmed_power(in.pair_context, candidate.hp1_level, candidate.hp2_level, candidate.thermal_w);
+          return std::isfinite(confirmed) && confirmed >= 0 && confirmed + tie_band_w >= target_w;
+        };
         Candidate lead;
         for (int level = 1; level <= kMaxLevel; ++level) {
           const auto candidate =
               make_candidate(free_follower, tuning, in.lead_hp1 ? level : 0, in.lead_hp1 ? 0 : level, target_w);
-          if (candidate.valid && candidate.error_w <= chosen.error_w + keep_margin_w &&
-              candidate.electrical_w <= chosen.electrical_w + power_margin_w &&
-              candidate.over_soft_w <= chosen.over_soft_w + 1.0f &&
+          if (candidate.valid && candidate.error_w <= chosen.error_w + lead_error_margin_w &&
+              candidate.electrical_w <= chosen.electrical_w + lead_power_margin_w &&
+              candidate.over_soft_w <= chosen.over_soft_w + 1.0f && proven(candidate) &&
               (!lead.valid || candidate.error_w < lead.error_w ||
                (candidate.error_w == lead.error_w && better_candidate(candidate, lead))))
             lead = candidate;
