@@ -407,6 +407,22 @@ void test_startup_ramp_plans_with_the_command() {
   capped.observe(table(), 3, reading(kStartupMs + 31000, 3, 5));
   out = capped.observe(table(), 3, reading(kStartupMs + 41000, 3, 5));
   assert(out.spinning_up && out.frequency(3, 30) == 30);
+  // Een telemetriegat midden in een begrensde run is geen start: na herstel blijft de gemeten Hz gelden.
+  Observer gap;
+  confirm(gap, 1000, 3, 39);
+  out = gap.observe(table(), 3, reading(kStartupMs + 51000, 3, 39));
+  assert(!out.spinning_up);
+  out = gap.observe(table(), 3, reading(kStartupMs + 101000, 3, 22));
+  assert(!out.spinning_up && out.frequency(3, 30) == 22);
+  auto blip = reading(kStartupMs + 111000, 3, 22);
+  blip.fresh = false;
+  gap.observe(table(), 3, blip);
+  out = gap.observe(table(), 3, reading(kStartupMs + 121000, 3, 22));
+  assert(!out.spinning_up && out.frequency(3, 30) == 22);
+  // Een gemelde stilstand (0 Hz bij een commando) opent wel een nieuwe aanloop.
+  gap.observe(table(), 3, reading(kStartupMs + 131000, 3, 0));
+  out = gap.observe(table(), 3, reading(kStartupMs + 141000, 3, 10));
+  assert(out.spinning_up && out.frequency(3, 30) == 30);
 }
 }  // namespace
 int main() {

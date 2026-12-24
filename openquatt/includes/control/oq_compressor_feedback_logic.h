@@ -95,12 +95,16 @@ class Observer {
       return out;
     }
     if (!running) this->tracking_ = false;
+    // Alleen een gezien stilstaande compressor opent een nieuwe aanloop; een telemetriegat midden in een
+    // run onderbreekt de runcontinuïteit wel, maar is geen start.
+    if (!running) this->seen_stopped_ = true;
     const bool context_valid = std::isfinite(in.outside_c) && in.outside_c >= -40 && in.outside_c <= 60 &&
                                std::isfinite(in.outlet_c) && in.outlet_c >= -20 && in.outlet_c <= 100;
     if (running) {
       const int requested = nominal[in.applied_level];
       if (in.working_mode != 2 || requested <= 0 || !std::isfinite(in.actual_hz) || in.actual_hz < 1 ||
           in.actual_hz > maximum_hz) {
+        if (in.working_mode == 2 && std::isfinite(in.actual_hz) && in.actual_hz < 1) this->seen_stopped_ = true;
         out.missing = true;
         this->end_run_();
         return out;
@@ -122,7 +126,8 @@ class Observer {
       if (!this->continuous_run_) {
         this->continuous_run_ = true;
         this->run_since_ms_ = in.now_ms - receipt_age;
-        this->reached_command_ = false;
+        this->reached_command_ = !this->seen_stopped_;
+        this->seen_stopped_ = false;
       }
       this->run_receipt_ms_ = in.received_ms;
       // Alleen de eerste aanloop van een run telt; daarna, en na kStartupMs, geldt de gemeten Hz weer.
@@ -218,6 +223,7 @@ class Observer {
   uint32_t run_since_ms_ = 0, run_receipt_ms_ = 0, confirmed_mask_ = 0;
   uint8_t level_ = 0, minimum_hz_ = 0, maximum_hz_ = 0;
   bool tracking_ = false, qualified_run_ = false, continuous_run_ = false, reached_command_ = false;
+  bool seen_stopped_ = true;
 };
 static_assert(sizeof(Observer) <= 232, "Keep the per-HP response history bounded and allocation-free");
 }  // namespace oq_compressor_feedback
