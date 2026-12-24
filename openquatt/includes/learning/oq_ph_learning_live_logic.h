@@ -139,6 +139,30 @@ inline bool live_measurement_fresh(const PhysicalMeasurement<T>& measurement, ui
          now_ms - measurement.received_monotonic_ms <= measurement.timing.max_age_ms;
 }
 
+inline oq_sources::ReceiptTimeWindow archive_flow_time_window(const LearningSourceInput& input) {
+  const uint64_t now_ms = input.monotonic_ms;
+  oq_sources::ReceiptTimeWindow window{0, now_ms};
+  const auto include = [&](const PhysicalMeasurement<float>& water) {
+    if (!live_measurement_fresh(water, now_ms)) return;
+    const uint64_t stamp = water.received_monotonic_ms;
+    // The flow can precede this temperature by the flow's skew allowance.
+    // A later flow receipt is bounded by the temperature's own allowance.
+    window.first_ms = std::max(window.first_ms, stamp - std::min<uint64_t>(stamp, kHpLearningTiming.max_skew_ms));
+    window.last_ms = std::min(window.last_ms, stamp + std::min<uint64_t>(now_ms - stamp, water.timing.max_skew_ms));
+  };
+  include(input.hp1.water_in_c);
+  if (input.system_heat_enabled) {
+    include(input.system_supply_c);
+  } else {
+    include(input.hp1.water_out_c);
+    if (input.topology == HydronicTopology::DUO_SERIES) {
+      include(input.hp2.water_in_c);
+      include(input.hp2.water_out_c);
+    }
+  }
+  return window;
+}
+
 inline bool learning_pump_stopped(const oq_sources::RawFloatReceipt& status, uint64_t now_ms) {
   return status.fresh(now_ms, kHpLearningTiming.max_skew_ms) && status.value >= 0.0f && status.value <= 65535.0f &&
          (static_cast<uint16_t>(status.value) & 0x0800U) == 0U;
@@ -161,6 +185,28 @@ inline PhysicalMeasurement<float> learning_system_flow(const PhysicalMeasurement
       boiler.value == BoilerHeatState::NO_HEAT)
     return selected;
   return physical;
+}
+
+inline void apply_archive_flow(LearningSourceInput& input, const PhysicalMeasurement<float>& physical,
+                               bool outdoor_pumps_stopped) {
+  const auto use_physical_flow = [&](const PhysicalMeasurement<float>& selected) {
+    return live_measurement_fresh(physical, input.monotonic_ms) || !selected.valid || selected.value != 0.0f ||
+           selected.provenance == MeasurementProvenance::PHYSICAL_RECEIPT;
+  };
+  if (use_physical_flow(input.flow_lph)) input.flow_lph = physical;
+  using Route = oq_sources::LearningSourceRoute;
+  const auto system_route = static_cast<Route>(input.circuit_flow_lph.source.id);
+  const bool controller_flow =
+      (system_route == Route::CONTROLLER_FLOW || system_route == Route::SYNTHESIZED_ZERO_FLOW) &&
+      live_measurement_fresh(input.circuit_flow_lph, input.monotonic_ms);
+  // A fresh controller measurement can prove boiler circulation or a qualified
+  // zero. A zero from an outdoor meter alone does not prove zero system flow.
+  const bool outdoor_zero =
+      physical.source.id != static_cast<uint32_t>(Route::CONTROLLER_FLOW) && physical.value == 0.0f;
+  const bool keep_system_flow = input.system_heat_enabled && (outdoor_pumps_stopped || controller_flow || outdoor_zero);
+  if (!keep_system_flow && use_physical_flow(input.circuit_flow_lph)) input.circuit_flow_lph = physical;
+  // Resolver generation can change when a display value becomes invalid.
+  input.flow_lph.source_generation = physical.source_generation;
 }
 
 template <typename T>

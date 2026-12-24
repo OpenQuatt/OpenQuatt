@@ -33,6 +33,7 @@ constexpr uint16_t kSchema = 1;
 // Older firmware stops when it encounters a newer ring sector schema.
 constexpr uint16_t kImportedSectorSchema = 2;
 constexpr uint32_t kRetentionS = 180U * 86400U;
+constexpr uint32_t kClockToleranceS = 2;
 constexpr int16_t kMissingTemperature = INT16_MIN;
 constexpr int32_t kMissingHeat = INT32_MIN;
 constexpr uint16_t kMissingWind = UINT16_MAX;
@@ -96,6 +97,18 @@ struct __attribute__((packed)) Measurement {
   uint32_t crc;
 };
 static_assert(sizeof(Measurement) == 28);
+
+// Live rows may follow a restart, a pause, or history just imported by HTTP.
+// Do not double-count time already present at the tail of the archive.
+inline bool prepare_live_measurement(Measurement& row, uint32_t last_epoch, bool new_session) {
+  const auto duration = row.duration_s;
+  if (!duration || row.epoch < duration || row.epoch <= last_epoch) return false;
+  const auto start = row.epoch - duration;
+  if (last_epoch && start < last_epoch && last_epoch - start > kClockToleranceS) return false;
+  if (last_epoch && start > last_epoch && start - last_epoch > kClockToleranceS) row.flags |= GAP;
+  if (new_session) row.flags |= NEW_SESSION;
+  return true;
+}
 
 struct __attribute__((packed)) Weather {
   uint32_t epoch, first_hour_epoch, current_epoch;
@@ -619,29 +632,31 @@ inline int16_t temperature(double c) {
 class Collector {
  public:
   void reset() { *this = {}; }
+
+  bool discard_overlapping(uint32_t last_epoch) {
+    if (!first_.monotonic_ms || first_.epoch >= last_epoch || last_epoch - first_.epoch <= kClockToleranceS)
+      return false;
+    reset();
+    flags_ = GAP;
+    return true;
+  }
+
   template <typename Emit>
   bool observe(const Sample& sample, Emit emit) {
-    if (!sample.epoch || !sample.monotonic_ms || !sample.context) {
-      reset();
-      return true;
-    }
+    if (!sample.epoch || !sample.monotonic_ms || !sample.context) return interrupt(emit);
     if (previous_.monotonic_ms && sample.monotonic_ms == previous_.monotonic_ms) return true;
-    if (previous_.monotonic_ms &&
-        (sample.context != previous_.context || sample.monotonic_ms < previous_.monotonic_ms ||
-         std::abs((static_cast<int64_t>(sample.epoch) - previous_.epoch) * 1000 -
-                  static_cast<int64_t>(sample.monotonic_ms - previous_.monotonic_ms)) > 2000))
-      reset();
+    if (previous_.monotonic_ms) {
+      const auto elapsed = static_cast<int64_t>(sample.monotonic_ms) - static_cast<int64_t>(previous_.monotonic_ms);
+      if ((elapsed < 0 || elapsed > 300000 || !clock_agrees_(sample, previous_) || !clock_agrees_(sample, first_)) &&
+          !interrupt(emit))
+        return false;
+      if (previous_.monotonic_ms && sample.context != previous_.context && !finish_partial(emit)) return false;
+    }
     if (!previous_.monotonic_ms) {
       first_ = previous_ = sample;
       return true;
     }
     const uint64_t dt = sample.monotonic_ms - previous_.monotonic_ms;
-    if (dt > 300000) {
-      reset();
-      flags_ = GAP;
-      first_ = previous_ = sample;
-      return true;
-    }
     flags_ |= sample.flags | previous_.flags;
     if (sample.flags != previous_.flags || temperature(sample.setpoint_c) != temperature(previous_.setpoint_c))
       flags_ |= TRANSITION;
@@ -652,11 +667,14 @@ class Collector {
         heat_ms_ += dt;
       } else
         flags_ |= MISSING_HEAT;
-      if (std::isfinite(sample.room_c) && std::isfinite(previous_.room_c) && std::isfinite(sample.outside_c) &&
-          std::isfinite(previous_.outside_c)) {
-        outside_ms_ += (sample.outside_c + previous_.outside_c) * 0.5 * dt;
+      const bool outside_valid = std::isfinite(sample.outside_c) && std::isfinite(previous_.outside_c);
+      if (outside_valid) {
+        outside_sum_ += (sample.outside_c + previous_.outside_c) * 0.5 * dt;
+        outside_ms_ += dt;
+      }
+      if (outside_valid && std::isfinite(sample.room_c) && std::isfinite(previous_.room_c))
         temperature_ms_ += dt;
-      } else
+      else
         flags_ |= MISSING_TEMPERATURE;
     } else
       flags_ |= GAP;
@@ -671,12 +689,29 @@ class Collector {
 
   template <typename Emit>
   bool finish_partial(Emit emit) {
-    const bool success = previous_.monotonic_ms > first_.monotonic_ms ? emit_row_(true, emit) : true;
+    const bool has_duration = previous_.monotonic_ms > first_.monotonic_ms;
+    const bool success = !has_duration || emit_row_(true, emit);
+    const auto pending_gap = has_duration ? 0 : (flags_ & GAP);
     reset();
+    flags_ = pending_gap;
+    return success;
+  }
+
+  template <typename Emit>
+  bool interrupt(Emit emit) {
+    const bool interrupted = previous_.monotonic_ms || (flags_ & GAP);
+    const bool success = finish_partial(emit);
+    if (interrupted) flags_ = GAP;
     return success;
   }
 
  private:
+  static bool clock_agrees_(const Sample& sample, const Sample& earlier) {
+    const auto monotonic = static_cast<int64_t>(sample.monotonic_ms) - static_cast<int64_t>(earlier.monotonic_ms);
+    const auto utc = (static_cast<int64_t>(sample.epoch) - earlier.epoch) * 1000;
+    return std::abs(utc - monotonic) <= kClockToleranceS * 1000;
+  }
+
   template <typename Emit>
   bool emit_row_(bool partial, Emit& emit) const {
     Measurement row{};
@@ -686,7 +721,7 @@ class Collector {
     row.temperature_valid_s = temperature_ms_ / 1000;
     row.flags = flags_ | (partial ? PARTIAL : 0);
     row.heat_tenth_wh = row.heat_valid_s ? static_cast<int32_t>(std::lround(heat_ws_ / 360)) : kMissingHeat;
-    row.outside_mean_centi = temperature_ms_ ? temperature(outside_ms_ / temperature_ms_) : kMissingTemperature;
+    row.outside_mean_centi = outside_ms_ ? temperature(outside_sum_ / outside_ms_) : kMissingTemperature;
     row.room_start_centi = temperature(first_.room_c);
     row.room_end_centi = temperature(previous_.room_c);
     row.setpoint_centi = temperature(previous_.setpoint_c);
@@ -694,8 +729,8 @@ class Collector {
   }
 
   Sample first_, previous_;
-  double heat_ws_ = 0, outside_ms_ = 0;
-  uint64_t heat_ms_ = 0, temperature_ms_ = 0;
+  double heat_ws_ = 0, outside_sum_ = 0;
+  uint64_t heat_ms_ = 0, outside_ms_ = 0, temperature_ms_ = 0;
   uint16_t flags_ = 0;
 };
 

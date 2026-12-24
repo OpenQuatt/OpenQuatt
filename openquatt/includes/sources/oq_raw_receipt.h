@@ -9,6 +9,12 @@
 
 namespace oq_sources {
 
+struct ReceiptTimeWindow {
+  uint64_t first_ms, last_ms;
+
+  bool contains(uint64_t received_ms) const { return received_ms >= first_ms && received_ms <= last_ms; }
+};
+
 #ifdef ESP_PLATFORM
 inline uint64_t monotonic_ms() { return static_cast<uint64_t>(esp_timer_get_time()) / 1000ULL; }
 #endif

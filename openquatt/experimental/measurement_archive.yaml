@@ -28,7 +28,7 @@ esphome:
                  uint32_t cic_flow_endpoint, float supply_offset_c) {
                 id(oq_measurement_archive_store).observe(input, heat, context,
                                                          cic_flow_endpoint, supply_offset_c);
-              });
+              }, ${oq_flow_mismatch_threshold_lph});
           id(oq_weather_experiment).set_archive_observer([](const oq_weather::Series& series) {
             id(oq_measurement_archive_store).weather(series);
           });

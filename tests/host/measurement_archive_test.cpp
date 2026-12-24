@@ -88,6 +88,118 @@ void collector() {
     return false;
   }));
 }
+void collector_preserves_partial_before_interruption() {
+  for (const bool clock_step : {false, true}) {
+    Collector collector;
+    std::vector<Measurement> rows;
+    auto save = [&](const Measurement& row, uint32_t context) {
+      assert(context == 1);
+      rows.push_back(row);
+      return true;
+    };
+    const auto sample = [&](uint32_t t, uint32_t clock_offset = 0) {
+      return Sample{1000ULL + t * 1000ULL, 1800000000U + t + clock_offset, 1, 20, 5, 3600, 20, 0};
+    };
+    for (uint32_t t = 0; t <= 120; t += 10) assert(collector.observe(sample(t), save));
+    const uint32_t resume = clock_step ? 130 : 430;
+    for (uint32_t t = resume; t <= resume + 300; t += 10)
+      assert(collector.observe(sample(t, clock_step ? 20 : 0), save));
+    assert(rows.size() == 2);
+    assert(rows[0].epoch == 1800000120U && rows[0].duration_s == 120);
+    assert(rows[0].heat_valid_s == 120 && rows[0].temperature_valid_s == 120 && rows[0].flags == PARTIAL);
+    assert(rows[1].duration_s == 300 && rows[1].heat_valid_s == 300 && rows[1].flags == GAP);
+  }
+}
+
+void live_timeline_marks_breaks_and_rejects_overlaps() {
+  Measurement row = make_row(0);
+  row.epoch = 1800000300;
+  assert(prepare_live_measurement(row, 0, true) && row.flags == NEW_SESSION);
+  row.flags = 0;
+  assert(prepare_live_measurement(row, 1800000001, false) && row.flags == 0);
+  assert(!prepare_live_measurement(row, 1800000010, false));
+  assert(!prepare_live_measurement(row, row.epoch, false));
+  row.epoch = 1800000330;
+  row.heat_valid_s = 280;
+  assert(prepare_live_measurement(row, 1800000000, true));
+  assert(row.flags == (NEW_SESSION | GAP));
+  assert(row.duration_s == 300 && row.heat_valid_s == 280);
+  seal(row);
+  assert(verified(row));
+}
+
+void collector_restarts_after_a_backward_clock_step() {
+  Collector collector;
+  std::vector<Measurement> rows;
+  auto save = [&](Measurement row, uint32_t) {
+    const auto last_epoch = rows.empty() ? 0 : rows.back().epoch;
+    assert(prepare_live_measurement(row, last_epoch, false));
+    rows.push_back(row);
+    return true;
+  };
+  const auto observe = [&](unsigned elapsed, unsigned utc) {
+    const auto last_epoch = rows.empty() ? 0 : rows.back().epoch;
+    collector.discard_overlapping(last_epoch);
+    if (1800000000 + utc <= last_epoch) return collector.interrupt(save);
+    return collector.observe({1000ULL + elapsed * 1000ULL, 1800000000U + utc, 1, 20, 5, 3600, 20, 0}, save);
+  };
+  for (unsigned t = 0; t <= 120; t += 10) assert(observe(t, t));
+  // The step closes an old partial at :120 and briefly starts a new window at :100.
+  assert(observe(130, 100));
+  // The first sample after the step can arrive past :120 again by the next callback.
+  for (unsigned t = 160; t <= 460; t += 10) assert(observe(t, t - 30));
+  assert(rows.size() == 2);
+  assert(rows[0].epoch == 1800000120U && rows[0].duration_s == 120);
+  assert(rows[1].epoch == 1800000430U && rows[1].duration_s == 300);
+  assert(rows[1].flags == GAP && rows[1].heat_valid_s == 300);
+}
+
+void collector_does_not_accumulate_clock_drift() {
+  Collector collector;
+  std::vector<Measurement> rows;
+  auto save = [&](const Measurement& row, uint32_t) {
+    rows.push_back(row);
+    return true;
+  };
+  for (unsigned n = 0; n <= 3; ++n)
+    assert(collector.observe({1000ULL + n * 10000ULL, 1800000000U + n * 9U, 1, 20, 5, 3600, 20, 0}, save));
+  assert(rows.size() == 1 && rows[0].epoch == 1800000018U && rows[0].duration_s == 20);
+  assert(rows[0].flags == PARTIAL);
+}
+
+void collector_keeps_outside_when_room_source_is_missing() {
+  Collector collector;
+  unsigned emitted = 0;
+  auto save = [&](const Measurement& row, uint32_t) {
+    ++emitted;
+    assert(row.duration_s == 300 && row.heat_valid_s == 300 && row.temperature_valid_s == 0);
+    assert(row.room_start_centi == kMissingTemperature && row.room_end_centi == kMissingTemperature);
+    assert(row.outside_mean_centi == 500 && row.flags == MISSING_TEMPERATURE);
+    return true;
+  };
+  for (uint32_t t = 0; t <= 300; t += 10)
+    assert(collector.observe({1000ULL + t * 1000ULL, 1800000000U + t, 1, NAN, 5, 3600, 20, 0}, save));
+  assert(emitted == 1);
+}
+
+void collector_keeps_gap_across_unavailable_clock_and_context() {
+  Collector collector;
+  std::vector<Measurement> rows;
+  auto save = [&](const Measurement& row, uint32_t) {
+    rows.push_back(row);
+    return true;
+  };
+  assert(collector.observe({1000, 1800000000, 1, 20, 5, 3600, 20, 0}, save));
+  assert(collector.observe({11000, 1800000010, 1, 20, 5, 3600, 20, 0}, save));
+  assert(collector.observe({21000, 0, 1}, save));
+  assert(collector.observe({31000, 0, 1}, save));
+  assert(collector.finish_partial(save));  // Metadata may change while waiting for the clock.
+  for (uint32_t t = 40; t <= 340; t += 10)
+    assert(collector.observe({1000ULL + t * 1000ULL, 1800000000U + t, 2, 20, 5, 3600, 20, 0}, save));
+  assert(rows.size() == 2 && rows[0].duration_s == 10 && rows[0].flags == PARTIAL);
+  assert(rows[1].duration_s == 300 && rows[1].flags == GAP);
+}
+
 void failures() {
   Small unopened;
   assert(unopened.count() == 0 && !unopened.healthy());
@@ -578,6 +690,12 @@ int main() {
   clear_recording_preference_is_verified();
   clear_resumes_in_reserved_flash();
   collector();
+  collector_preserves_partial_before_interruption();
+  live_timeline_marks_breaks_and_rejects_overlaps();
+  collector_restarts_after_a_backward_clock_step();
+  collector_does_not_accumulate_clock_drift();
+  collector_keeps_outside_when_room_source_is_missing();
+  collector_keeps_gap_across_unavailable_clock_and_context();
   failures();
   every_powercut_boundary();
   registry();

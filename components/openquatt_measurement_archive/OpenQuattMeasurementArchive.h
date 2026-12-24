@@ -90,6 +90,7 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
     size_t context_size = 0;
     uint32_t flow_generation = 0, context = 0, source_revision = 0;
     uint32_t last_weather_epoch = 0;
+    bool sampling_paused = false;
     bool healthy = false, new_session = true, source_unregistered = false;
     bool solar_opened = false;
   };
@@ -119,6 +120,7 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   uint64_t live_contexts_() const;
   void setup_endpoint();
   void publish_(const char* code);
+  bool save_measurement_(oq_measurement_archive::Measurement row);
 
   // Boot-specific identity for archive writes. Clear boundaries invalidate admitted bodies and retries.
   std::atomic<uint32_t> archive_write_epoch_{0};

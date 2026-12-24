@@ -103,10 +103,19 @@ void MeasurementArchive::set_enabled(bool enabled) {
     archive_preference_blocked_.store(true);
   }
   // Apply off in RAM even when the flash preference cannot be written.
+  const bool was_enabled = enabled_;
   enabled_ = false;
   if (state_) {
-    state_[0].collector.reset();
-    state_[0].new_session = true;
+    auto& state = state_[0];
+    if (!enabled && was_enabled && state.healthy && !state.sampling_paused) {
+      // Save only the time observed before the switch, while normal writes are allowed.
+      state.healthy =
+          state.collector.finish_partial([this](Measurement row, uint32_t) { return save_measurement_(row); });
+    } else {
+      state.collector.reset();
+    }
+    state.sampling_paused = false;
+    state.new_session = true;
   }
   preference_error_ = !save_enabled(enabled);
   if (!preference_error_) stored_enabled_ = enabled;
@@ -184,49 +193,54 @@ static bool fresh(const PhysicalMeasurement<T>& value, uint64_t now) {
          now - value.received_monotonic_ms <= value.timing.max_age_ms;
 }
 
+bool MeasurementArchive::save_measurement_(Measurement row) {
+  auto& state = state_[0];
+  const std::lock_guard<std::mutex> guard(index_mutex_);
+  // An import can advance the archive between the clock check and this write.
+  if (!prepare_live_measurement(row, state.measurements.last_epoch(), state.new_session)) return true;
+  auto context_id = state.context;
+  if (!context_id)
+    context_id = state.context_size ? state.contexts.bind(state.context_bytes, state.context_size, live_contexts_())
+                                    : kUnregisteredContext;
+  if (!context_id) return false;
+  const bool registered = context_id != kUnregisteredContext;
+  if (registered) state.context = context_id;
+  const bool saved = state.measurements.append(row, context_id);
+  if (saved) {
+    state.new_session = false;
+    state.source_unregistered = !registered;
+  }
+  return saved;
+}
+
 void MeasurementArchive::observe(const LearningSourceInput& input, const CalorimetryResult& heat,
                                  const PassiveContextView& context, uint32_t cic_flow_endpoint, float supply_offset_c) {
-  if (!index_ready_ || !healthy()) return;
+  if (!index_ready_ || !healthy() || !enabled_) return;
   auto& state = state_[0];
-  const auto emit = [&](Measurement row, uint32_t) {
-    const std::lock_guard<std::mutex> guard(index_mutex_);
-    const auto context_id =
-        state.context ? state.context : state.contexts.bind(state.context_bytes, state.context_size, live_contexts_());
-    if (!context_id) return false;
-    const bool registered = context_id != kUnregisteredContext;
-    if (registered) state.context = context_id;
-    if (state.new_session) row.flags |= NEW_SESSION;
-    // An import can advance the archive between the clock check and this write.
-    if (row.epoch <= state.measurements.last_epoch()) return true;
-    const bool saved = state.measurements.append(row, context_id);
-    if (saved) {
-      state.new_session = false;
-      state.source_unregistered = !registered;
-    }
-    return saved;
-  };
-  if (!enabled_ || input.operation.service_or_ota) {
-    state.collector.reset();
-    state.new_session = true;
-    publish_(enabled_ ? "paused" : "off");
+  const auto emit = [this](Measurement row, uint32_t) { return save_measurement_(row); };
+  if (input.operation.service_or_ota) {
+    // Defer saving the existing partial until service or OTA has released flash.
+    state.sampling_paused = true;
+    publish_("paused");
     return;
   }
-  if (!passive_runtime_detail::valid_context(context)) {
-    state.healthy = state.collector.finish_partial(emit);
-    state.new_session = true;
-    publish_(state.healthy ? "waiting_sources" : "storage_error");
-    return;
-  }
-  bool clock_forward;
+  const bool resumed = state.sampling_paused;
+  state.sampling_paused = false;
+  const bool registered_context = passive_runtime_detail::valid_context(context);
+  uint32_t last_epoch;
   {
     const std::lock_guard<std::mutex> guard(index_mutex_);
-    clock_forward = input.epoch_s > state.measurements.last_epoch();
+    last_epoch = state.measurements.last_epoch();
   }
-  if (!clock_forward) {
-    state.collector.reset();
+  if (state.collector.discard_overlapping(last_epoch)) state.new_session = true;
+  const bool clock_forward = input.epoch_s > last_epoch;
+  if (resumed || !clock_forward) {
+    state.healthy = state.collector.interrupt(emit);
     state.new_session = true;
-    publish_("waiting_clock");
-    return;
+    if (!state.healthy || !clock_forward) {
+      publish_(state.healthy ? "waiting_clock" : "storage_error");
+      return;
+    }
   }
   using Route = oq_sources::LearningSourceRoute;
   HeatRoute route;
@@ -257,22 +271,25 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     route.flow_source = previous.flow_source;
     route.flow_endpoint = previous.flow_endpoint;
   }
-  const size_t size = sizeof(route) + context.size;
+  const size_t size = registered_context ? sizeof(route) + context.size : 0;
   if (size > sizeof(state.context_bytes)) {
     state.healthy = false;
     publish_("storage_error");
     return;
   }
-  if (size != state.context_size || !same_generation || context.context_revision != state.source_revision ||
-      std::memcmp(&previous, &route, sizeof(route)) != 0 ||
-      std::memcmp(state.context_bytes + sizeof(route), context.bytes, context.size) != 0) {
+  if (size != state.context_size ||
+      (registered_context && (!same_generation || context.context_revision != state.source_revision ||
+                              std::memcmp(&previous, &route, sizeof(route)) != 0 ||
+                              std::memcmp(state.context_bytes + sizeof(route), context.bytes, context.size) != 0))) {
     if (!state.collector.finish_partial(emit)) {
       state.healthy = false;
       publish_("storage_error");
       return;
     }
-    std::memcpy(state.context_bytes, &route, sizeof(route));
-    std::memcpy(state.context_bytes + sizeof(route), context.bytes, context.size);
+    if (registered_context) {
+      std::memcpy(state.context_bytes, &route, sizeof(route));
+      std::memcpy(state.context_bytes + sizeof(route), context.bytes, context.size);
+    }
     state.context_size = size;
     {
       const std::lock_guard<std::mutex> guard(index_mutex_);

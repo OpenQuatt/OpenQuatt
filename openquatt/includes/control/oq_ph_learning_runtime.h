@@ -86,7 +86,7 @@ struct RuntimeStorage {
   oq_house_capacity::Curve house_capacity;
   LearningSourceInput input;
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
-  float archive_supply_offset_c = 0;
+  LearningSourceInput archive_input;
 #endif
   PassiveTickInput tick;
   PassiveRuntimeSummary summary;
@@ -134,7 +134,10 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
   using ArchiveObserver = void (*)(const LearningSourceInput&, const CalorimetryResult&, const PassiveContextView&,
                                    uint32_t, float);
-  void set_archive_observer(ArchiveObserver observer) { archive_observer_ = observer; }
+  void set_archive_observer(ArchiveObserver observer, float flow_mismatch_threshold_lph) {
+    archive_observer_ = observer;
+    archive_flow_mismatch_threshold_lph_ = flow_mismatch_threshold_lph;
+  }
 #endif
   // Called after the control tick returns. Keep its bounded publication frame
   // separate from the control calculation and reuse the strict-PSRAM scratch.
@@ -547,11 +550,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
 
     const auto calorimetry = evaluate_calorimetry(input, state.config.quality);
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
-    if (archive_observer_) {
-      const auto heat =
-          input.system_heat_enabled ? evaluate_system_calorimetry(input, state.config.quality) : calorimetry;
-      archive_observer_(input, heat, context_valid ? context : PassiveContextView{}, 0, state.archive_supply_offset_c);
-    }
+    if (archive_observer_) archive_tick_(state, context);
 #endif
     const auto batch =
         build_learning_snapshot(input, state.config.quality, SnapshotPurpose::STRUCTURAL_BATCH, &calorimetry);
@@ -795,6 +794,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
  private:
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
   ArchiveObserver archive_observer_ = nullptr;
+  float archive_flow_mismatch_threshold_lph_ = 0;
 #endif
   static manual_line::Settings manual_settings_() {
     return {id(house_cold_temp_c).state, id(house_rated_power_w).state, id(house_zero_power_temp_c).state};
@@ -1215,6 +1215,15 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     state.learner.config.quality.max_observed_heat_w = observed_limit_w;
   }
 
+  static bool outdoor_pumps_stopped_(uint64_t now_ms) {
+    const bool hp1_stopped = learning_pump_stopped(oq_sources::hp1.status_2108, now_ms);
+#if OQ_TOPOLOGY_DUO
+    return hp1_stopped && learning_pump_stopped(oq_sources::hp2.status_2108, now_ms);
+#else
+    return hp1_stopped;
+#endif
+  }
+
   void capture_(RuntimeStorage& state, uint64_t now_ms, uint32_t epoch) {
     update_daily_heat_bound_(state);
     const uint64_t previous_ms = state.input.monotonic_ms;
@@ -1232,11 +1241,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     in.setpoint_c = resolved_learning_measurement(state.sources[1], now_ms);
     in.outside_c = resolved_learning_measurement(state.sources[2], now_ms);
     in.flow_lph = resolved_learning_measurement(state.sources[3], now_ms);
-#ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
-    const auto supply = oq_sensor_source::runtime().system_supply_receipt(&state.archive_supply_offset_c);
-#else
     const auto supply = oq_sensor_source::runtime().system_supply_receipt();
-#endif
     in.system_heat_enabled =
         daily_system_heat_enabled(id(oq_aux_heat_source_present).has_state() && id(oq_aux_heat_source_present).state,
                                   state.system_supply_observed, supply, now_ms);
@@ -1307,12 +1312,9 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
         learning_boiler_off_between_ticks(previous_ms, now_ms, previous_off, in.boiler_heat.valid,
                                           id(oq_boiler_output_last_change_ms), id(oq_boiler_rearm_after_command_ms));
     if (in.system_heat_enabled) {
-      bool pumps_stopped = learning_pump_stopped(oq_sources::hp1.status_2108, now_ms);
-#if OQ_TOPOLOGY_DUO
-      pumps_stopped = pumps_stopped && learning_pump_stopped(oq_sources::hp2.status_2108, now_ms);
-#endif
-      in.circuit_flow_lph = learning_system_flow(in.circuit_flow_lph, in.flow_lph, state.sources[3].route,
-                                                 in.boiler_heat, now_ms, pumps_stopped, controller_zero_observed);
+      in.circuit_flow_lph =
+          learning_system_flow(in.circuit_flow_lph, in.flow_lph, state.sources[3].route, in.boiler_heat, now_ms,
+                               outdoor_pumps_stopped_(now_ms), controller_zero_observed);
     }
     if (boiler_contract.valid && !in.boiler_heat.valid)
       state.boiler_source_status = SnapshotSourceStatus::BOILER_ACTIVE;
@@ -1355,6 +1357,38 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     state.config.thermal_model.initial_heat_loss_w_per_k =
         thermal_initial_heat_loss_prior(active_line_().heat_loss_w_per_k, state.config.thermal_model);
   }
+
+#ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
+  void archive_tick_(RuntimeStorage& state, const PassiveContextView& context) {
+    auto& input = state.archive_input;
+    input = state.input;
+    const auto& sources = oq_sensor_source::runtime();
+    using Route = oq_sources::LearningSourceRoute;
+    Route route = Route::NONE;
+    const auto now_ms = input.monotonic_ms;
+    float applied_offset_c = 0;
+    // Use the existing system boundary, including the state restored at boot.
+    if (input.system_heat_enabled) {
+      const auto supply = sources.archive_supply_receipt(applied_offset_c);
+      input.system_supply_c = receipt_measurement(
+          supply, supply.value,
+          {PhysicalSourceKind::DIRECT_SENSOR, static_cast<uint32_t>(id(oq_water_supply_temp_current_source_code)),
+           PhysicalUnit::SYSTEM},
+          id(oq_water_supply_temp_current_source_fingerprint), {30000, 30000});
+    }
+    const auto flow =
+        sources.archive_flow_receipt(now_ms, kHpLearningTiming.max_age_ms, archive_flow_time_window(input),
+                                     kPassiveMaximumFlowLph, archive_flow_mismatch_threshold_lph_, route);
+    const auto physical_flow = receipt_measurement(
+        flow, flow.value, {PhysicalSourceKind::DIRECT_SENSOR, static_cast<uint32_t>(route), PhysicalUnit::SYSTEM}, 1,
+        kHpLearningTiming);
+    apply_archive_flow(input, physical_flow, input.system_heat_enabled && outdoor_pumps_stopped_(now_ms));
+
+    const auto heat = input.system_heat_enabled ? evaluate_system_calorimetry(input, state.config.quality)
+                                                : evaluate_calorimetry(input, state.config.quality);
+    archive_observer_(input, heat, context, 0, applied_offset_c);
+  }
+#endif
 
   void build_context_(RuntimeStorage& state) {
     auto writer = learning_journal_detail::Writer{state.context, sizeof(state.context)};
