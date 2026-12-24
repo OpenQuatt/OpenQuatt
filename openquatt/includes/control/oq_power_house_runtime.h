@@ -8,6 +8,7 @@
 #include <string>
 #include "esphome/components/openquatt_decision_log/OpenQuattHeatingStop.h"
 #include "esphome/components/openquatt_debug_recorder/warmup_diagnostics.h"
+#include "esphome/components/openquatt_entities/OpenQuattEntities.h"
 
 #include "../diagnostics/oq_pump_ipwm_feedback.h"
 #include "../performance/hp_perf_frequency.h"
@@ -126,6 +127,7 @@ class Runtime {
     const bool active = id(oq_strategy_active_code) == 3 && id(oq_control_mode_code) != 5 && id(oq_heat_mode_code) != 1;
     if (!active) {
       this->startup_phase_ = oq_power_house::update_startup_phase(this->startup_phase_, now_ms, false);
+      id(oq_entities).clear_power_house_snapshot();
       this->reset();
       return;
     }
@@ -214,6 +216,7 @@ class Runtime {
       this->demand_frame_ = {};
       this->demand_frame_.reason = oq_power_house::ShadowDemandReason::STARTUP;
 #endif
+      id(oq_entities).clear_power_house_snapshot();
       this->publish_startup_wait_(now_ms, demand.requested_w);
       return;
     }
@@ -733,6 +736,34 @@ class Runtime {
 
     id(oq_strategy_phase_code) = request_active ? 1 : 0;
     id(oq_strategy_requested_power_w) = requested_w;
+    if (demand.valid && std::isfinite(requested_w)) {
+      esphome::openquatt_entities::PowerHouseRequestSnapshot snapshot;
+      snapshot.captured_ms = now_ms;
+      snapshot.external = demand.external;
+      snapshot.warmup_active = warming;
+      snapshot.outside_c = demand_input.outside_c;
+      snapshot.room_c = demand_input.room_c;
+      snapshot.setpoint_c = id(room_setpoint_selected).state;
+      snapshot.effective_target_c = demand_input.setpoint_c;
+      snapshot.comfort_memory_c = demand.next.comfort_memory_c;
+      snapshot.kp_w_per_k = demand_tuning.reaction_w_per_k;
+      snapshot.memory_max_c = demand_tuning.memory_max_c;
+      snapshot.comfort_below_c = demand_tuning.comfort_below_c;
+      snapshot.comfort_above_c = demand_tuning.comfort_above_c;
+      snapshot.modelled_base_w = demand.contributions.modelled_base_w;
+      snapshot.selected_feedforward_w = demand.contributions.selected_feedforward_w;
+      snapshot.room_feedback_w = demand.contributions.room_feedback_w;
+      snapshot.room_proportional_w = demand.contributions.room_proportional_w;
+      snapshot.room_integrating_w = demand.contributions.room_integrating_w;
+      snapshot.adaptive_w = demand.contributions.adaptive_w;
+      snapshot.composed_w = snapshot.selected_feedforward_w + snapshot.room_feedback_w + snapshot.adaptive_w;
+      snapshot.requested_w = requested_w;
+      snapshot.warmup_intermediate_c = oq_warmup_runtime::runtime().intermediate_target();
+      snapshot.warmup_extra_w = warmup_power.extra_w;
+      id(oq_entities).publish_power_house_snapshot(snapshot);
+    } else {
+      id(oq_entities).clear_power_house_snapshot();
+    }
     id(oq_strategy_supply_target_temp) = NAN;
     id(oq_strategy_heat_request_active) = request_active;
     // A clamped/invalid request is not evidence that the house stopped asking for heat.

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -216,6 +217,71 @@ class OpenQuattEntitiesRequestHandler : public AsyncWebHandler {
   OpenQuattEntities* parent_;
 };
 
+class PowerHouseRequestSnapshotHandler : public AsyncWebHandler {
+ public:
+  explicit PowerHouseRequestSnapshotHandler(OpenQuattEntities* parent) : parent_(parent) {}
+
+  bool canHandle(AsyncWebServerRequest* request) const override {
+    char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
+    request->url_to(url_buf);
+    return url_path_matches(url_buf, "/openquatt/power-house/snapshot") && request->method() == HTTP_GET;
+  }
+
+  void handleRequest(AsyncWebServerRequest* request) override {
+    if (!passes_same_origin(request)) {
+      request->send(409, "application/json", R"({"ok":false,"error":"forbidden"})");
+      return;
+    }
+    const auto snapshot = this->parent_->get_power_house_snapshot();
+    char intermediate_c[24];
+    char warmup_extra_w[24];
+    if (std::isfinite(snapshot.warmup_intermediate_c))
+      std::snprintf(intermediate_c, sizeof(intermediate_c), "%.3f", snapshot.warmup_intermediate_c);
+    else
+      std::snprintf(intermediate_c, sizeof(intermediate_c), "null");
+    if (std::isfinite(snapshot.warmup_extra_w))
+      std::snprintf(warmup_extra_w, sizeof(warmup_extra_w), "%.3f", snapshot.warmup_extra_w);
+    else
+      std::snprintf(warmup_extra_w, sizeof(warmup_extra_w), "null");
+
+    constexpr size_t SNAPSHOT_JSON_BUFFER_SIZE = 768;
+    PsramBuffer<char> serialized;
+    if (!serialized.allocate_external(SNAPSHOT_JSON_BUFFER_SIZE)) {
+      request->send(503, "application/json", R"({"ok":false,"error":"serialization_unavailable"})");
+      return;
+    }
+    char* const body = serialized.data();
+    int body_length = 0;
+    if (!snapshot.available) {
+      body_length = std::snprintf(body, SNAPSHOT_JSON_BUFFER_SIZE, R"({"ok":true,"available":false})");
+    } else {
+      const uint32_t age_ms = static_cast<uint32_t>(millis() - snapshot.captured_ms);
+      body_length = std::snprintf(
+          body, SNAPSHOT_JSON_BUFFER_SIZE,
+          R"({"ok":true,"available":true,"snapshot":{"sample_id":%lu,"age_ms":%lu,"demand_source":"%s","warmup_active":%s,"outside_c":%.3f,"room_c":%.3f,"setpoint_c":%.3f,"effective_target_c":%.3f,"comfort_memory_c":%.3f,"kp_w_per_k":%.3f,"memory_max_c":%.3f,"comfort_below_c":%.3f,"comfort_above_c":%.3f,"modelled_base_w":%.3f,"selected_feedforward_w":%.3f,"room_feedback_w":%.3f,"room_proportional_w":%.3f,"room_integrating_w":%.3f,"adaptive_w":%.3f,"composed_w":%.3f,"requested_w":%.3f,"warmup_intermediate_c":%s,"warmup_extra_w":%s}})",
+          static_cast<unsigned long>(snapshot.sample_id), static_cast<unsigned long>(age_ms),
+          snapshot.external ? "external" : "model", snapshot.warmup_active ? "true" : "false", snapshot.outside_c,
+          snapshot.room_c, snapshot.setpoint_c, snapshot.effective_target_c, snapshot.comfort_memory_c,
+          snapshot.kp_w_per_k, snapshot.memory_max_c, snapshot.comfort_below_c, snapshot.comfort_above_c,
+          snapshot.modelled_base_w, snapshot.selected_feedforward_w, snapshot.room_feedback_w,
+          snapshot.room_proportional_w, snapshot.room_integrating_w, snapshot.adaptive_w, snapshot.composed_w,
+          snapshot.requested_w, intermediate_c, warmup_extra_w);
+    }
+    if (body_length < 0 || static_cast<size_t>(body_length) >= SNAPSHOT_JSON_BUFFER_SIZE) {
+      request->send(503, "application/json", R"({"ok":false,"error":"snapshot_serialization_failed"})");
+      return;
+    }
+    httpd_req_t* req = *request;
+    httpd_resp_set_status(req, HTTPD_200);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_send(req, body, body_length);
+  }
+
+ protected:
+  OpenQuattEntities* parent_;
+};
+
 class CurveBatchRequestHandler : public AsyncWebHandler {
  public:
   explicit CurveBatchRequestHandler(OpenQuattEntities* parent) : parent_(parent) {}
@@ -276,6 +342,7 @@ void OpenQuattEntities::setup() {
     return;
   }
   web_server_base::global_web_server_base->add_handler(new OpenQuattEntitiesRequestHandler(this));
+  web_server_base::global_web_server_base->add_handler(new PowerHouseRequestSnapshotHandler(this));
   if (this->curve_batch_available()) {
     web_server_base::global_web_server_base->add_handler(new CurveBatchRequestHandler(this));
   }
@@ -290,6 +357,27 @@ void OpenQuattEntities::dump_config() {
 bool OpenQuattEntities::curve_batch_available() const {
   return this->web_auth_ != nullptr && std::all_of(this->curve_points_.begin(), this->curve_points_.end(),
                                                    [](number::Number* point) { return point != nullptr; });
+}
+
+void OpenQuattEntities::publish_power_house_snapshot(PowerHouseRequestSnapshot snapshot) {
+  portENTER_CRITICAL(&this->power_house_snapshot_mux_);
+  snapshot.sample_id = ++this->power_house_snapshot_id_;
+  snapshot.available = true;
+  this->power_house_snapshot_ = snapshot;
+  portEXIT_CRITICAL(&this->power_house_snapshot_mux_);
+}
+
+void OpenQuattEntities::clear_power_house_snapshot() {
+  portENTER_CRITICAL(&this->power_house_snapshot_mux_);
+  this->power_house_snapshot_.available = false;
+  portEXIT_CRITICAL(&this->power_house_snapshot_mux_);
+}
+
+PowerHouseRequestSnapshot OpenQuattEntities::get_power_house_snapshot() const {
+  portENTER_CRITICAL(&this->power_house_snapshot_mux_);
+  const auto snapshot = this->power_house_snapshot_;
+  portEXIT_CRITICAL(&this->power_house_snapshot_mux_);
+  return snapshot;
 }
 
 bool OpenQuattEntities::request_is_authenticated(AsyncWebServerRequest* request) const {

@@ -2,14 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 globalThis.__OQ_PREVIEW__ = false;
-globalThis.window = { requestAnimationFrame: (callback) => callback(), localStorage: { getItem: () => null } };
+globalThis.window = {
+  requestAnimationFrame: (callback) => callback(),
+  localStorage: { getItem: () => null },
+  location: { pathname: "/" },
+  setTimeout,
+  clearTimeout,
+};
 const { state } = await import("../js/src/core/state.js");
-const { getOverviewStrategySectionModel } = await import("../js/src/views/overview.js");
-const { renderPowerHouseRequestModal } = await import("../js/src/features/power-house-request.js");
+const { getOverviewStrategySectionModel, renderOverviewNarrativePanel } = await import("../js/src/views/overview.js");
+const { fetchPowerHouseRequestSnapshot, renderPowerHouseRequestModal } = await import("../js/src/features/power-house-request.js");
 const { getOverviewLikeHydrationKeys } = await import("../js/src/core/entity-sync.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 
 function setupPowerHouse() {
+  state.powerHouseRequestSnapshot = null;
   state.entities = {
     strategy: { value: "Power House", state: "Power House" },
     hpCapacity: { value: 8349.439, state: "8349.439", uom: "W" },
@@ -38,28 +45,77 @@ function setupPowerHouse() {
   };
 }
 
-test("Power House overzicht maakt gevraagd vermogen klikbaar voor detailuitleg", () => {
+function setPowerHouseRequestSnapshot(overrides = {}) {
+  state.powerHouseRequestSnapshot = {
+    status: "ready",
+    receivedAt: Date.now(),
+    snapshot: {
+      sample_id: 7,
+      age_ms: 500,
+      demand_source: "model",
+      warmup_active: false,
+      outside_c: 9.46,
+      room_c: 19.29,
+      setpoint_c: 19.5,
+      effective_target_c: 19.5,
+      comfort_memory_c: 0.251,
+      kp_w_per_k: 2000,
+      memory_max_c: 0.6,
+      comfort_below_c: 0,
+      comfort_above_c: 0.3,
+      modelled_base_w: 2467,
+      selected_feedforward_w: 2467,
+      room_feedback_w: 946,
+      room_proportional_w: 422,
+      room_integrating_w: 524,
+      adaptive_w: 0,
+      composed_w: 3413,
+      requested_w: 3022,
+      warmup_intermediate_c: Number.NaN,
+      warmup_extra_w: 0,
+      ...overrides,
+    },
+  };
+}
+
+test("Power House overzicht toont een berekeningslink na de uitleg in beide talen", () => {
   setupPowerHouse();
   try {
     setLocale("nl");
     const model = getOverviewStrategySectionModel();
     assert.equal(model.focusLabel, "Gevraagd vermogen");
     assert.equal(model.focusAction, "open-power-house-request-modal");
-    assert.equal(model.focusActionLabel, "Toon hoe dit gevraagd vermogen is berekend");
+    assert.equal(model.focusActionLabel, "Toon berekening");
+    const markup = renderOverviewNarrativePanel(model);
+    assert.match(markup, /<p>De warmtevraag waar Power House nu naartoe stuurt\. <button type="button" class="oq-overview-focus-action" data-oq-action="open-power-house-request-modal">Toon berekening<\/button><\/p>/);
+    assert.doesNotMatch(markup, /oq-overview-focus-value|oq-overview-focus-chevron/);
+
+    setLocale("en");
+    const englishModel = getOverviewStrategySectionModel();
+    assert.equal(englishModel.focusActionLabel, "Show calculation");
+    assert.match(renderOverviewNarrativePanel(englishModel), /The heat demand Power House is currently steering towards\. <button[^>]*>Show calculation<\/button>/);
   } finally {
     setLocale("nl");
   }
 });
 
-test("Power House overzicht hydrateert de afzonderlijke kamerbijdragen", () => {
-  const keys = getOverviewLikeHydrationKeys("overview", { forceFast: true });
-  for (const key of ["phouseRoomProportional", "phouseRoomIntegrating", "phouseAdaptive"]) {
-    assert.ok(keys.includes(key), key);
+test("Power House overview hydrateert geen modal-diagnostiek, maar Diagnose wel", () => {
+  const overviewKeys = getOverviewLikeHydrationKeys("overview", { forceFast: true });
+  assert.ok(overviewKeys.includes("phouseReq"));
+  assert.ok(overviewKeys.includes("strategyRequestedPower"));
+  for (const key of ["phouseModelledBase", "phouseSelectedFeedforward", "phouseRoomFeedback", "phouseRoomProportional", "phouseRoomIntegrating", "phouseAdaptive"]) {
+    assert.ok(!overviewKeys.includes(key), key);
+  }
+
+  const diagnosisKeys = getOverviewLikeHydrationKeys("diagnosis");
+  for (const key of ["phouseModelledBase", "phouseSelectedFeedforward", "phouseRoomFeedback", "phouseRoomProportional", "phouseRoomIntegrating", "phouseAdaptive"]) {
+    assert.ok(diagnosisKeys.includes(key), key);
   }
 });
 
-test("Power House detailuitleg toont opbouw inclusief integrerende bijsturing en warmup", () => {
+test("Power House detailuitleg toont een coherente snapshot en de netto aanpassing", () => {
   setupPowerHouse();
+  setPowerHouseRequestSnapshot();
   try {
     setLocale("nl");
     const html = renderPowerHouseRequestModal();
@@ -71,35 +127,92 @@ test("Power House detailuitleg toont opbouw inclusief integrerende bijsturing en
     assert.match(html, /Opgebouwd integrerend bijregelen/);
     assert.match(html, /Temperatuurreactie/);
     assert.doesNotMatch(html, /Vermogensbijdragen/);
-    assert.match(html, /Gemodelleerde huisbasis/);
+    assert.match(html, /Berekende huisvraag/);
     assert.match(html, /Gekozen basisvermogen/);
     assert.match(html, /Kamercorrectie \(vermogen, proportioneel\)/);
     assert.match(html, /Kamercorrectie \(vermogen, integrerend\)/);
     assert.match(html, /Adaptieve bijsturing/);
     assert.match(html, /Geleidelijk opwarmen/);
-    assert.match(html, /Warmup-extra vermogen/);
-    assert.match(html, /2\.500 W/);
-    assert.match(html, /3086 W|3\.086 W|3085 W/); // formatted request
-    assert.match(html, /375 W/); // integrator power
-    assert.match(html, /\+310 W/); // proportional room correction
-    assert.match(html, /\+240 W/); // actual integrating room correction
+    assert.match(html, /Netto aanpassing na samenstelling/);
+    assert.match(html, /Ruwe samenstelling/);
+    assert.match(html, /Control-steekproef/);
+    assert.match(html, /#7/);
+    assert.match(html, /2\.467 W/);
+    assert.match(html, /3\.413 W/);
+    assert.match(html, /−391 W/);
+    assert.match(html, /3\.022 W/);
+    assert.match(html, /\+946 W/);
+    assert.match(html, /\+422 W/);
+    assert.match(html, /\+524 W/); // integrating feedback reconciles with total room feedback
+    assert.doesNotMatch(html, /2\.500 W|3\.086 W|\+310 W|\+240 W/); // stale entity values are ignored
   } finally {
     setLocale("nl");
   }
 });
 
+test("Power House detailuitleg toont ontbrekende snapshots expliciet in plaats van actuele losse entiteiten", () => {
+  setupPowerHouse();
+  try {
+    setLocale("nl");
+    state.powerHouseRequestSnapshot = { status: "unavailable", snapshot: null };
+    const html = renderPowerHouseRequestModal();
+    assert.match(html, /Geen complete control-snapshot beschikbaar/);
+    assert.doesNotMatch(html, /2\.500 W|3\.086 W|\+550 W/);
+  } finally {
+    setLocale("nl");
+  }
+});
+
+test("Power House detailuitleg markeert een oude control-snapshot als verouderd", () => {
+  setupPowerHouse();
+  setPowerHouseRequestSnapshot();
+  state.powerHouseRequestSnapshot.receivedAt -= 40000;
+  try {
+    setLocale("nl");
+    const html = renderPowerHouseRequestModal();
+    assert.match(html, /ouder dan 30 seconden/);
+  } finally {
+    setLocale("nl");
+  }
+});
+
+test("Power House detailuitleg haalt één niet-cachebare firmware-snapshot op", async () => {
+  const originalFetch = globalThis.fetch;
+  let requestUrl = "";
+  let requestOptions = null;
+  globalThis.fetch = async (url, options) => {
+    requestUrl = String(url);
+    requestOptions = options;
+    return {
+      ok: true,
+      json: async () => ({ ok: true, available: true, snapshot: { sample_id: 12, age_ms: 0 } }),
+    };
+  };
+  try {
+    const result = await fetchPowerHouseRequestSnapshot();
+    assert.equal(requestUrl, "/openquatt/power-house/snapshot");
+    assert.equal(requestOptions.cache, "no-store");
+    assert.equal(requestOptions.credentials, "same-origin");
+    assert.equal(result.status, "ready");
+    assert.equal(result.snapshot.sample_id, 12);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Power House detailuitleg wisselt mee naar Engels", () => {
   setupPowerHouse();
+  setPowerHouseRequestSnapshot();
   try {
     setLocale("en");
     const model = getOverviewStrategySectionModel();
-    assert.equal(model.focusActionLabel, "Show how this requested power was calculated");
+    assert.equal(model.focusActionLabel, "Show calculation");
     const html = renderPowerHouseRequestModal();
     assert.match(html, /How this requested power was calculated/);
     assert.match(html, /Kp × comfort memory/);
     assert.match(html, /Accumulated integrating adjustment/);
     assert.doesNotMatch(html, /Power contributions/);
-    assert.match(html, /Modelled house base/);
+    assert.match(html, /Calculated house demand/);
     assert.match(html, /Selected feedforward/);
     assert.match(html, /Room correction \(power, proportional\)/);
     assert.match(html, /Room correction \(power, integrating\)/);
