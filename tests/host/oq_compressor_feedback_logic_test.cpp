@@ -375,8 +375,42 @@ void test_response_to_higher_command_has_a_bounded_wait() {
   out = update(42000, 0);
   assert(out.missing && !out.awaiting_requested_hz);
 }
+void test_startup_ramp_plans_with_the_command() {
+  // V1.5-aanloop op een 30 Hz-commando: 3 en 10 Hz, dan doorschieten naar 39 Hz.
+  Observer observer;
+  observer.observe(table(), 3, reading(1000, 3, 3));
+  auto out = observer.observe(table(), 3, reading(11000, 3, 3));
+  assert(!out.missing && out.spinning_up);
+  // Planning gebruikt het commando, bewezen vermogen blijft de gemeten aanloop.
+  assert(out.frequency(3, 30) == 30 && out.confirmed_frequency(3, 30) == 3);
+  out = observer.observe(table(), 3, reading(21000, 3, 10));
+  assert(out.spinning_up && out.frequency(3, 30) == 30 && out.confirmed_frequency(3, 30) == 10);
+  // 29 Hz is nog aanloop: bij het laagste commando ligt dat onder de kaart.
+  out = observer.observe(table(), 3, reading(26000, 3, 29));
+  assert(out.spinning_up && out.frequency(3, 30) == 30);
+  out = observer.observe(table(), 3, reading(31000, 3, 39));
+  assert(!out.spinning_up && out.frequency(3, 30) == 39);
+  // Eenmaal op commando telt een latere dip of begrenzing gewoon als gemeten Hz.
+  out = observer.observe(table(), 3, reading(41000, 3, 22));
+  assert(!out.spinning_up && out.frequency(3, 30) == 22);
+  // Een ODU die het commando nooit haalt, wordt na kStartupMs weer op de gemeten Hz gepland.
+  Observer capped;
+  for (uint32_t now = 1000; now <= kStartupMs + 11000; now += 10000) {
+    out = capped.observe(table(), 3, reading(now, 3, 20));
+    if (now > 1000) assert(out.spinning_up == (now - 1000 < kStartupMs));
+  }
+  assert(!out.spinning_up && out.frequency(3, 30) == 20);
+  // Een nieuwe run na een stop begint een nieuwe aanloop.
+  auto stopped = reading(kStartupMs + 21000, 0, 0);
+  stopped.working_mode = 0;
+  capped.observe(table(), 3, stopped);
+  capped.observe(table(), 3, reading(kStartupMs + 31000, 3, 5));
+  out = capped.observe(table(), 3, reading(kStartupMs + 41000, 3, 5));
+  assert(out.spinning_up && out.frequency(3, 30) == 30);
+}
 }  // namespace
 int main() {
+  test_startup_ramp_plans_with_the_command();
   test_live_feedback_and_nonmonotonic_response();
   test_transients_and_missing_receipts();
   test_extended_table_feedback_accepts_f20();
