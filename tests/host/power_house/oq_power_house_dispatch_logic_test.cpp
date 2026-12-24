@@ -1269,7 +1269,50 @@ void test_voluntary_stop_needs_a_comparable_proposed_owner() {
 }
 
 }  // namespace
+void test_duo_to_single_keeps_the_runtime_lead() {
+  // 2026-12-24: HP2 (lead) startte ~25 s eerder dan HP1. Bij Duo naar Single mocht alleen HP2 al stoppen, dus
+  // bleef HP1 alleen draaien, soms uren. Zo groeide HP1 naar 1210 h tegen 721 h.
+  auto base = input(true);
+  base.lead_hp1 = false;
+  base.requested_w = 1000.0f;
+  base.hp1.candidate.previous_applied_level = 1;
+  base.hp2.candidate.previous_applied_level = 1;
+  const auto cfg = tuning();
+  // Beide vrij en vrijwel gelijk: de lead blijft, ook als de ander een paar watt zuiniger lijkt.
+  auto in = base;
+  in.hp2.levels[1].electrical_w = 120.0f;
+  auto out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 0 && out.hp2_level == 1 && out.reason == Reason::BETTER_HEAT);
+  // Duidelijk zuiniger (meer dan de vermogensmarge): dan blijft de zuinigste.
+  in.hp2.levels[1].electrical_w = 300.0f;
+  out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 1 && out.hp2_level == 0);
+  // Alleen de laatste seconden minimale looptijd van HP1 houden de lead tegen: de Duo wacht even.
+  in = base;
+  in.hp1.stop_inhibited = true;
+  in.hp1.stop_inhibit_left_s = 20;
+  out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 1 && out.hp2_level == 1 && out.reason == Reason::HOLD_ACTIVE);
+  // Nog lang te gaan: niet wachten, dan blijft HP1 zoals voorheen.
+  in.hp1.stop_inhibit_left_s = 200;
+  out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 1 && out.hp2_level == 0 && out.reason == Reason::BETTER_HEAT);
+  // Boven de zachte grens wacht de Duo niet.
+  auto tight = cfg;
+  tight.soft_limit_w = 150.0f;
+  in.hp1.stop_inhibit_left_s = 20;
+  out = decide_dispatch(in, tight, {});
+  assert(out.hp1_level == 1 && out.hp2_level == 0);
+  // Is de lead de unit die nog moet, dan verandert er niets.
+  in = base;
+  in.lead_hp1 = true;
+  in.hp1.stop_inhibited = true;
+  in.hp1.stop_inhibit_left_s = 20;
+  out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 1 && out.hp2_level == 0);
+}
 int main() {
+  test_duo_to_single_keeps_the_runtime_lead();
   test_cold_weather_request_reaches_dispatch_and_deficit();
   test_extension_uses_only_active_units();
   test_actuator_hold_constrains_owner_swap();

@@ -12,6 +12,9 @@
 namespace oq_power_house_dispatch {
 constexpr int kMaxLevel = 20;
 constexpr uint32_t kTopologyHoldMs = 180000, kDefrostHoldMs = 180000, kOilReturnHoldMs = 120000;
+// Bij Duo naar Single blijft de runtime-lead draaien. Mag alleen de minimale looptijd van de ander dat nog niet,
+// dan blijft de Duo hoogstens zo lang staan; meestal gaat het om de ~25 s dat de tweede unit later startte.
+constexpr uint8_t kLeadHandoverWaitS = 60;
 // clang-format off
 enum class Reason : uint8_t {
   IDLE = 0, FALLBACK_IDLE = 1, FALLBACK_HP1 = 2, FALLBACK_HP2 = 3,
@@ -53,6 +56,8 @@ struct HpInput {
   bool valve_defrost : 1;
   bool stop_inhibited : 1;
   uint8_t feedback_hold_level = 0;
+  // Resterende minimale looptijd in seconden (afgekapt op 255) zolang stop_inhibited geldt. Valt in bestaande padding.
+  uint8_t stop_inhibit_left_s = 0;
   std::array<LevelEstimate, kMaxLevel + 1> levels{};
   HpInput() : defrost(false), valve_defrost(false), stop_inhibited(false) {}
 };
@@ -693,6 +698,34 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
           reason = Reason::DEFROST_BOOST;
           break;
         }
+      }
+    }
+    // Van Duo naar Single: laat de runtime-lead draaien, niet de unit die toevallig als laatste vrij mag stoppen.
+    // De lead start als eerste, dus zijn minimale looptijd loopt als eerste af; zonder deze regel stopte juist
+    // de lead en draaide de ander alleen door, soms uren. Dezelfde marges als bij een start vanuit stilstand.
+    // Een overdracht waarin de zittende unit beschermd is (vermogen van de opvolger nog niet bewezen) gaat voor.
+    if (chosen.valid && chosen.active_count == 1 && !chosen.single_on_lead && protected_incumbent == 0 &&
+        current.valid && current.active_count == 2 && !in.hp1.defrost && !in.hp2.defrost && !valve_defrost &&
+        !tail_active(state.oil_return, in.now_ms, kOilReturnHoldMs)) {
+      const HpInput& lead_hp = in.lead_hp1 ? in.hp1 : in.hp2;
+      const HpInput& follower = in.lead_hp1 ? in.hp2 : in.hp1;
+      if (hp_may_serve(lead_hp)) {
+        Candidate lead;
+        for (int level = 1; level <= kMaxLevel; ++level) {
+          const auto candidate = make_candidate(in, tuning, in.lead_hp1 ? level : 0, in.lead_hp1 ? 0 : level, target_w);
+          if (candidate.valid && candidate.error_w <= chosen.error_w + keep_margin_w &&
+              candidate.electrical_w <= chosen.electrical_w + power_margin_w &&
+              candidate.over_soft_w <= chosen.over_soft_w + 1.0f &&
+              (!lead.valid || candidate.error_w < lead.error_w ||
+               (candidate.error_w == lead.error_w && better_candidate(candidate, lead))))
+            lead = candidate;
+        }
+        // De reden blijft die van de wissel zelf: alleen de unit die blijft verandert.
+        if (lead.valid)
+          chosen = lead;
+        else if (follower.stop_inhibited && !follower.candidate.must_stop && follower.stop_inhibit_left_s > 0 &&
+                 follower.stop_inhibit_left_s <= kLeadHandoverWaitS && current.over_soft_w <= chosen.over_soft_w + 1.0f)
+          chosen = current, reason = Reason::HOLD_ACTIVE;
       }
     }
     if (chosen.valid && chosen.active_count == 1 && applied_level(in.hp1) <= 0 && applied_level(in.hp2) <= 0 &&
