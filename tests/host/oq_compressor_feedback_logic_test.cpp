@@ -378,6 +378,7 @@ void test_response_to_higher_command_has_a_bounded_wait() {
 void test_startup_ramp_plans_with_the_command() {
   // V1.5-aanloop op een 30 Hz-commando: 3 en 10 Hz, dan doorschieten naar 39 Hz.
   Observer observer;
+  observer.observe(table(), 3, reading(0, 0, 0));
   observer.observe(table(), 3, reading(1000, 3, 3));
   auto out = observer.observe(table(), 3, reading(11000, 3, 3));
   assert(!out.missing && out.spinning_up);
@@ -395,6 +396,7 @@ void test_startup_ramp_plans_with_the_command() {
   assert(!out.spinning_up && out.frequency(3, 30) == 22);
   // Een ODU die het commando nooit haalt, wordt na kStartupMs weer op de gemeten Hz gepland.
   Observer capped;
+  capped.observe(table(), 3, reading(0, 0, 0));
   for (uint32_t now = 1000; now <= kStartupMs + 11000; now += 10000) {
     out = capped.observe(table(), 3, reading(now, 3, 20));
     if (now > 1000) assert(out.spinning_up == (now - 1000 < kStartupMs));
@@ -423,6 +425,47 @@ void test_startup_ramp_plans_with_the_command() {
   gap.observe(table(), 3, reading(kStartupMs + 131000, 3, 0));
   out = gap.observe(table(), 3, reading(kStartupMs + 141000, 3, 10));
   assert(out.spinning_up && out.frequency(3, 30) == 30);
+  // Ook een stilstand die de ODU in een andere modus of tijdens ontdooien meldt, terwijl de stand blijft staan.
+  for (bool defrost : {false, true}) {
+    Observer restarted;
+    confirm(restarted, 1000, 3, 39);
+    auto halted = reading(171000, 3, 0);
+    halted.working_mode = defrost ? 2 : 0;
+    halted.defrost = defrost;
+    restarted.observe(table(), 3, halted);
+    out = restarted.observe(table(), 3, reading(181000, 3, 10));
+    assert(out.spinning_up && out.frequency(3, 30) == 30);
+  }
+  // Een onderbreking tijdens de aanloop beëindigt hem niet, en verlengt de grens van kStartupMs ook niet.
+  for (bool mode_blip : {false, true}) {
+    Observer interrupted;
+    interrupted.observe(table(), 3, reading(0, 0, 0));
+    assert(interrupted.observe(table(), 3, reading(10000, 3, 3)).spinning_up);
+    auto broken = reading(20000, 3, 5);
+    if (mode_blip)
+      broken.working_mode = 0;
+    else
+      broken.fresh = false;
+    interrupted.observe(table(), 3, broken);
+    out = interrupted.observe(table(), 3, reading(30000, 3, 10));
+    assert(out.spinning_up && out.frequency(3, 30) == 30);
+    assert(interrupted.observe(table(), 3, reading(10000 + kStartupMs - 1, 3, 20)).spinning_up);
+    out = interrupted.observe(table(), 3, reading(10000 + kStartupMs, 3, 20));
+    assert(!out.spinning_up && out.frequency(3, 30) == 20);
+  }
+  // Na een herstart van de regelaar draait de compressor al: een begrensde run is dan geen aanloop, ook niet
+  // als de regelaar zelf nog stand 0 heeft.
+  for (int first_level : {0, 3}) {
+    Observer adopted;
+    adopted.observe(table(), 3, reading(1000, first_level, 20));
+    out = adopted.observe(table(), 3, reading(11000, 3, 20));
+    assert(!out.missing && !out.spinning_up && out.frequency(3, 30) == 20);
+  }
+  // Een andere frequentietabel tijdens stilstand vergeet de stilstand niet.
+  Observer retabled;
+  retabled.observe(table(), 3, reading(1000, 0, 0));
+  retabled.observe(table(), 4, reading(11000, 3, 3));
+  assert(retabled.observe(table(), 4, reading(21000, 3, 3)).spinning_up);
 }
 }  // namespace
 int main() {
