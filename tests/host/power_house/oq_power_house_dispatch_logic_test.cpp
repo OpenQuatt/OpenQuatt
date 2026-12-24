@@ -1303,6 +1303,13 @@ void test_duo_to_single_keeps_the_runtime_lead() {
   in.hp1.stop_inhibit_left_s = 20;
   out = decide_dispatch(in, tight, {});
   assert(out.hp1_level == 1 && out.hp2_level == 0);
+  // Is de lead duidelijk duurder, dan wacht de Duo niet op een overdracht die daarna toch niet komt.
+  in = base;
+  in.hp2.levels[1].electrical_w = 300.0f;
+  in.hp1.stop_inhibited = true;
+  in.hp1.stop_inhibit_left_s = 20;
+  out = decide_dispatch(in, cfg, {});
+  assert(out.hp1_level == 1 && out.hp2_level == 0 && out.reason != Reason::HOLD_ACTIVE);
   // Is de lead de unit die nog moet, dan verandert er niets.
   in = base;
   in.lead_hp1 = true;

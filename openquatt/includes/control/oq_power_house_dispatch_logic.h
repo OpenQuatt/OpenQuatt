@@ -710,9 +710,15 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
       const HpInput& lead_hp = in.lead_hp1 ? in.hp1 : in.hp2;
       const HpInput& follower = in.lead_hp1 ? in.hp2 : in.hp1;
       if (hp_may_serve(lead_hp)) {
+        // Beoordeel de lead alsof de volger al mag stoppen; anders is elke lead-single ongeldig zolang de
+        // minimale looptijd van de volger loopt, en zou de Duo ook wachten op een lead die daarna verliest.
+        const bool follower_waits = follower.stop_inhibited && !follower.candidate.must_stop;
+        DispatchInput free_follower = in;
+        (in.lead_hp1 ? free_follower.hp2 : free_follower.hp1).stop_inhibited = false;
         Candidate lead;
         for (int level = 1; level <= kMaxLevel; ++level) {
-          const auto candidate = make_candidate(in, tuning, in.lead_hp1 ? level : 0, in.lead_hp1 ? 0 : level, target_w);
+          const auto candidate =
+              make_candidate(free_follower, tuning, in.lead_hp1 ? level : 0, in.lead_hp1 ? 0 : level, target_w);
           if (candidate.valid && candidate.error_w <= chosen.error_w + keep_margin_w &&
               candidate.electrical_w <= chosen.electrical_w + power_margin_w &&
               candidate.over_soft_w <= chosen.over_soft_w + 1.0f &&
@@ -720,11 +726,13 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
                (candidate.error_w == lead.error_w && better_candidate(candidate, lead))))
             lead = candidate;
         }
-        // De reden blijft die van de wissel zelf: alleen de unit die blijft verandert.
-        if (lead.valid)
+        // De reden blijft die van de wissel zelf: alleen de unit die blijft verandert. Mag de volger nog niet
+        // stoppen, dan houdt de Duo hoogstens kLeadHandoverWaitS vast zolang hij de zachte grens niet verder
+        // overschrijdt. Geen warmtetoets: Duo naar Single komt juist doordat de Duo te veel warmte levert.
+        if (lead.valid && !follower_waits)
           chosen = lead;
-        else if (follower.stop_inhibited && !follower.candidate.must_stop && follower.stop_inhibit_left_s > 0 &&
-                 follower.stop_inhibit_left_s <= kLeadHandoverWaitS && current.over_soft_w <= chosen.over_soft_w + 1.0f)
+        else if (lead.valid && follower.stop_inhibit_left_s > 0 && follower.stop_inhibit_left_s <= kLeadHandoverWaitS &&
+                 current.over_soft_w <= chosen.over_soft_w + 1.0f)
           chosen = current, reason = Reason::HOLD_ACTIVE;
       }
     }
