@@ -205,8 +205,6 @@ inline void apply_archive_flow(LearningSourceInput& input, const PhysicalMeasure
       physical.source.id != static_cast<uint32_t>(Route::CONTROLLER_FLOW) && physical.value == 0.0f;
   const bool keep_system_flow = input.system_heat_enabled && (outdoor_pumps_stopped || controller_flow || outdoor_zero);
   if (!keep_system_flow && use_physical_flow(input.circuit_flow_lph)) input.circuit_flow_lph = physical;
-  // Resolver generation can change when a display value becomes invalid.
-  input.flow_lph.source_generation = physical.source_generation;
 }
 
 template <typename T>

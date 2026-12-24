@@ -133,7 +133,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
  public:
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
   using ArchiveObserver = void (*)(const LearningSourceInput&, const CalorimetryResult&, const PassiveContextView&,
-                                   uint32_t, float);
+                                   oq_sources::LearningSourceRoute, uint32_t, float);
   void set_archive_observer(ArchiveObserver observer, float flow_mismatch_threshold_lph) {
     archive_observer_ = observer;
     archive_flow_mismatch_threshold_lph_ = flow_mismatch_threshold_lph;
@@ -1386,7 +1386,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
 
     const auto heat = input.system_heat_enabled ? evaluate_system_calorimetry(input, state.config.quality)
                                                 : evaluate_calorimetry(input, state.config.quality);
-    archive_observer_(input, heat, context, 0, applied_offset_c);
+    archive_observer_(input, heat, context, route, 0, applied_offset_c);
   }
 #endif
 

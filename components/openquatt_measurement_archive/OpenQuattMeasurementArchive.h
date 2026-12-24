@@ -11,6 +11,7 @@
 #include "MeasurementArchive.h"
 #include "includes/learning/oq_ph_learning_source_logic.h"
 #include "includes/learning/oq_ph_passive_runtime_logic.h"
+#include "includes/sources/oq_resolved_learning_source.h"
 #include "esphome/components/openquatt_weather/OpenQuattWeatherLogic.h"
 
 namespace esphome::openquatt_house_learning_status {
@@ -57,7 +58,8 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
   void dump_config() override;
   void observe(const oq_power_house::learning::LearningSourceInput& input,
                const oq_power_house::learning::CalorimetryResult& heat,
-               const oq_power_house::learning::PassiveContextView& context, uint32_t cic_flow_endpoint,
+               const oq_power_house::learning::PassiveContextView& context,
+               oq_sources::LearningSourceRoute configured_flow_route, uint32_t cic_flow_endpoint,
                float supply_offset_c);
   void weather(const oq_weather::Series& series);
   bool healthy() const { return state_ && state_[0].healthy; }
@@ -88,7 +90,8 @@ class MeasurementArchive : public Component, public oq_measurement_archive::Flas
     char restore_receipt[144];                        // Only the serial HTTPD restore handler uses this buffer.
     uint8_t context_bytes[sizeof(oq_measurement_archive::Context::bytes)]{};
     size_t context_size = 0;
-    uint32_t flow_generation = 0, context = 0, source_revision = 0;
+    oq_sources::LearningSourceRoute configured_flow_route = oq_sources::LearningSourceRoute::NONE;
+    uint32_t context = 0, source_revision = 0;
     uint32_t last_weather_epoch = 0;
     bool sampling_paused = false;
     bool healthy = false, new_session = true, source_unregistered = false;

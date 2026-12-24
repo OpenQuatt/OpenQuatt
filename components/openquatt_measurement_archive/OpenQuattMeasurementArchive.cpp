@@ -214,7 +214,9 @@ bool MeasurementArchive::save_measurement_(Measurement row) {
 }
 
 void MeasurementArchive::observe(const LearningSourceInput& input, const CalorimetryResult& heat,
-                                 const PassiveContextView& context, uint32_t cic_flow_endpoint, float supply_offset_c) {
+                                 const PassiveContextView& context,
+                                 oq_sources::LearningSourceRoute configured_flow_route, uint32_t cic_flow_endpoint,
+                                 float supply_offset_c) {
   if (!index_ready_ || !healthy() || !enabled_) return;
   auto& state = state_[0];
   const auto emit = [this](Measurement row, uint32_t) { return save_measurement_(row); };
@@ -262,14 +264,16 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
 
   HeatRoute previous;
   if (state.context_size) std::memcpy(&previous, state.context_bytes, sizeof(previous));
-  const auto flow_generation = input.flow_lph.source_generation;
-  const bool same_generation = state.flow_generation == flow_generation;
-  if (state.context_size && same_generation && route.boundary == previous.boundary &&
-      (flow_source == Route::NONE || flow_source == Route::SYNTHESIZED_ZERO_FLOW)) {
-    // Temporary unavailability does not rename the physical route. A selected
-    // synthetic zero is identified separately by the record's quality flag.
-    route.flow_source = previous.flow_source;
-    route.flow_endpoint = previous.flow_endpoint;
+  const bool same_flow_route = state.configured_flow_route == configured_flow_route;
+  if (flow_source == Route::NONE || flow_source == Route::SYNTHESIZED_ZERO_FLOW) {
+    // Keep the existing route through temporary unavailability, but record a
+    // changed meter preference even when there is no physical receipt yet.
+    if (state.context_size && same_flow_route && route.boundary == previous.boundary) {
+      route.flow_source = previous.flow_source;
+      route.flow_endpoint = previous.flow_endpoint;
+    } else {
+      route.flow_source = static_cast<uint8_t>(configured_flow_route);
+    }
   }
   const size_t size = registered_context ? sizeof(route) + context.size : 0;
   if (size > sizeof(state.context_bytes)) {
@@ -278,7 +282,7 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
     return;
   }
   if (size != state.context_size ||
-      (registered_context && (!same_generation || context.context_revision != state.source_revision ||
+      (registered_context && (!same_flow_route || context.context_revision != state.source_revision ||
                               std::memcmp(&previous, &route, sizeof(route)) != 0 ||
                               std::memcmp(state.context_bytes + sizeof(route), context.bytes, context.size) != 0))) {
     if (!state.collector.finish_partial(emit)) {
@@ -295,7 +299,7 @@ void MeasurementArchive::observe(const LearningSourceInput& input, const Calorim
       const std::lock_guard<std::mutex> guard(index_mutex_);
       state.context = 0;  // Bind a flash slot only when this context has a record.
     }
-    state.flow_generation = flow_generation;
+    state.configured_flow_route = configured_flow_route;
     state.source_revision = context.context_revision;
     state.new_session = true;
   }
