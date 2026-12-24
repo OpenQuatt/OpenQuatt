@@ -328,6 +328,10 @@ class Runtime {
           may_settle, water_guard_clear && !peer_valve_defrost);
       result.stop_inhibited = candidate.previous_applied_level > 0 && !candidate.must_stop &&
                               (oq_request::min_runtime_window_active(now_ms, last_start_ms, minimum_runtime_ms));
+      if (result.stop_inhibited) {
+        const uint32_t left_ms = minimum_runtime_ms - static_cast<uint32_t>(now_ms - last_start_ms);
+        result.stop_inhibit_left_s = static_cast<uint8_t>(std::min<uint32_t>(255, (left_ms + 999) / 1000));
+      }
       result.defrost = defrost;
       result.valve_defrost = valve_defrost;
       result.levels[0] = {true, true, true, 0.0f, 0.0f};
