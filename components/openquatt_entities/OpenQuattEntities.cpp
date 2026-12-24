@@ -247,7 +247,8 @@ class PowerHouseRequestSnapshotHandler : public AsyncWebHandler {
     constexpr size_t SNAPSHOT_JSON_BUFFER_SIZE = 768;
     PsramBuffer<char> serialized;
     if (!serialized.allocate_external(SNAPSHOT_JSON_BUFFER_SIZE)) {
-      request->send(503, "application/json", R"({"ok":false,"error":"serialization_unavailable"})");
+      openquatt_common::send_http_status(*request, openquatt_common::HttpStatus::SERVICE_UNAVAILABLE,
+                                         R"({"ok":false,"error":"serialization_unavailable"})");
       return;
     }
     char* const body = serialized.data();
@@ -268,7 +269,8 @@ class PowerHouseRequestSnapshotHandler : public AsyncWebHandler {
           snapshot.requested_w, intermediate_c, warmup_extra_w);
     }
     if (body_length < 0 || static_cast<size_t>(body_length) >= SNAPSHOT_JSON_BUFFER_SIZE) {
-      request->send(503, "application/json", R"({"ok":false,"error":"snapshot_serialization_failed"})");
+      openquatt_common::send_http_status(*request, openquatt_common::HttpStatus::SERVICE_UNAVAILABLE,
+                                         R"({"ok":false,"error":"snapshot_serialization_failed"})");
       return;
     }
     httpd_req_t* req = *request;

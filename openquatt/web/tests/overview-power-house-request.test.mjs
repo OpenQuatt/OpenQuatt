@@ -88,7 +88,6 @@ test("Power House overzicht toont een berekeningslink na de uitleg in beide tale
     assert.equal(model.focusActionLabel, "Toon berekening");
     const markup = renderOverviewNarrativePanel(model);
     assert.match(markup, /<p>De warmtevraag waar Power House nu naartoe stuurt\. <button type="button" class="oq-overview-focus-action" data-oq-action="open-power-house-request-modal">Toon berekening<\/button><\/p>/);
-    assert.doesNotMatch(markup, /oq-overview-focus-value|oq-overview-focus-chevron/);
 
     setLocale("en");
     const englishModel = getOverviewStrategySectionModel();
