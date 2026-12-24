@@ -3,6 +3,7 @@
 #include <string.h>
 
 #define OQ_PH_LEARNING_HOST_TEST 1
+#include "../../openquatt/includes/control/oq_flow_control_logic.h"
 #include "../../openquatt/includes/learning/oq_ph_learning_live_logic.h"
 
 using namespace oq_power_house::learning;
@@ -45,6 +46,67 @@ LearningSourceInput diagnostic_input(HydronicTopology topology = HydronicTopolog
     input.hp2.water_out_c = physical_measurement(35.0f, 2134U, PhysicalUnit::HP2);
   }
   return input;
+}
+
+void test_archive_recovers_heat_with_the_meter_aligned_to_water() {
+  auto input = diagnostic_input(HydronicTopology::DUO_SERIES);
+  input.system_heat_enabled = true;
+  input.hp1.water_in_c.received_monotonic_ms = kNowMs - 36000;
+  input.system_supply_c = physical_measurement(35.0f, 500U, PhysicalUnit::SYSTEM, kNowMs - 25000);
+  input.system_supply_c.timing = {30000, 30000};
+  const auto window = archive_flow_time_window(input);
+  assert(window.first_ms == kNowMs - 55000 && window.last_ms == kNowMs - 6000);
+
+  oq_sources::RawFloatReceipt hp1, hp2;
+  hp1.observe(800.0f, kNowMs - 31000, true);
+  hp2.observe(810.0f, kNowMs, true);
+  input.circuit_flow_lph = physical_measurement(hp2.value, 2138U, PhysicalUnit::SYSTEM, hp2.received_ms);
+  assert(evaluate_system_calorimetry(input, QualityConfig{}).status == SnapshotSourceStatus::TIME_SKEW);
+
+  const auto compatible_flow =
+      oq_flow_control::archive_circuit_flow(hp1, hp2, kNowMs, 45000, window, kPassiveMaximumFlowLph, 150.0f);
+  assert(compatible_flow.valid && compatible_flow.received_ms == hp1.received_ms);
+  input.circuit_flow_lph =
+      physical_measurement(compatible_flow.value, 2138U, PhysicalUnit::SYSTEM, compatible_flow.received_ms);
+  const auto heat = evaluate_system_calorimetry(input, QualityConfig{});
+  assert(heat.valid && heat.heat_to_water_w > 4000.0f);
+
+  input.system_heat_enabled = false;
+  const auto unit_window = archive_flow_time_window(input);
+  assert(unit_window.first_ms == kNowMs - 30100 && unit_window.last_ms == kNowMs - 6000);
+  assert(!oq_flow_control::archive_circuit_flow(hp1, hp2, kNowMs, 45000, unit_window, kPassiveMaximumFlowLph, 150.0f)
+              .valid);
+}
+
+void test_archive_preserves_boiler_circulation_with_missing_outdoor_evidence() {
+  using Route = oq_sources::LearningSourceRoute;
+  const auto flow = [](float lph, Route route) { return physical_measurement(lph, static_cast<uint32_t>(route)); };
+  for (auto topology : {HydronicTopology::SINGLE, HydronicTopology::DUO_SERIES}) {
+    auto input = diagnostic_input(topology);
+    input.system_heat_enabled = true;
+    input.system_supply_c = physical_measurement(35.0f, 500U);
+    input.boiler_heat = physical_measurement(BoilerHeatState::HEAT_ACTIVE, 501U);
+    for (bool outdoor_pumps_stopped : {true, false}) {
+      for (auto controller_route : {Route::CONTROLLER_FLOW, Route::SYNTHESIZED_ZERO_FLOW}) {
+        const auto pulses = flow(900.0f, controller_route);
+        for (const auto& outdoor : {flow(0.0f, Route::FLOW_AGGREGATE), PhysicalMeasurement<float>{}}) {
+          input.circuit_flow_lph = pulses;
+          apply_archive_flow(input, outdoor, outdoor_pumps_stopped);
+          assert(input.circuit_flow_lph.source.id == pulses.source.id);
+          assert(input.circuit_flow_lph.received_monotonic_ms == pulses.received_monotonic_ms);
+          const auto heat = evaluate_system_calorimetry(input, QualityConfig{});
+          assert(heat.valid && heat.heat_to_water_w > 5000.0f);
+        }
+      }
+
+      input.circuit_flow_lph = {};
+      apply_archive_flow(input, flow(0.0f, Route::FLOW_AGGREGATE), outdoor_pumps_stopped);
+      assert(!evaluate_system_calorimetry(input, QualityConfig{}).valid);
+    }
+
+    apply_archive_flow(input, flow(820.0f, Route::FLOW_AGGREGATE), false);
+    assert(input.circuit_flow_lph.value == 820.0f && evaluate_system_calorimetry(input, QualityConfig{}).valid);
+  }
 }
 
 void test_compile_time_topology_maps_single_and_duo() {
@@ -704,6 +766,8 @@ int main() {
   test_boot_missing_operation_does_not_hide_hard_scalar_failure();
   test_delayed_initial_resolution_does_not_look_like_a_route_change();
   test_compile_time_topology_maps_single_and_duo();
+  test_archive_recovers_heat_with_the_meter_aligned_to_water();
+  test_archive_preserves_boiler_circulation_with_missing_outdoor_evidence();
   sources[0].configuration_generation = 0;
   assert(!source_configuration_available(sources));
   test_every_selected_route_uses_its_selected_value();
