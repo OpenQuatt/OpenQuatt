@@ -1183,6 +1183,11 @@ void test_voluntary_start_compares_heat_equivalent_power() {
   // A 19 W saving on a 1,000 W compressor-and-pump input keeps Solo, using
   // the running compressor at a different level.
   assert(check(3, 0).reason == Reason::HOLD_ACTIVE);
+  // De standbytoeslag telt hier niet mee: pump_w bevat de pomp van de stilstaande unit al.
+  auto standby = tuning();
+  standby.hp1_standby_w = standby.hp2_standby_w = 35.0f;
+  const auto with_standby = retain_running_topology(in, standby, proposal, 100.0f, &TopologyOffers::confirmed);
+  assert(with_standby.hp1_level == 3 && with_standby.hp2_level == 0 && with_standby.reason == Reason::HOLD_ACTIVE);
 
   // Two 4 W pump readings make an 18.1 W saving less than 2% of total input.
   const auto low_pump = oq_pump_ipwm::decode(40U);
@@ -1296,7 +1301,7 @@ void test_stopped_unit_in_efficiency_only() {
   // The limit checks still see 1000 W for the single unit.
   cfg.soft_limit_w = cfg.peak_limit_w = 1000.0f;
   auto single = make_candidate(in, cfg, 4, 0, 4000.0f);
-  assert(single.valid && single.over_soft_w == 0.0f && single.electrical_w == 1035.0f);
+  assert(single.valid && single.over_soft_w == 0.0f && single.electrical_w == 1035.0f && single.limit_w == 1000.0f);
   cfg.soft_limit_w = 990.0f;
   assert(make_candidate(in, cfg, 4, 0, 4000.0f).over_soft_w == 10.0f);
   // Without a second unit nothing stands by.
