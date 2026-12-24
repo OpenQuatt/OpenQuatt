@@ -183,6 +183,7 @@ inline DemandDecision decide_demand_with_power(const DemandInput& in, const Dema
     error_c = low_c - in.room_c;
   else if (in.room_c > high_base_c)
     error_c = high_base_c - in.room_c;
+  // Compare with the same P logic at zero memory to isolate memory's actual contribution.
   float proportional_error_c = 0.0f;
   if (in.room_c < low_base_c)
     proportional_error_c = low_base_c - in.room_c;

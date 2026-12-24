@@ -182,6 +182,11 @@ void test_room_feedback_decomposes_against_unshifted_comfort_band() {
   const float full_sum =
       fully_applied.contributions.room_proportional_w + fully_applied.contributions.room_integrating_w;
   assert(near(fully_applied.contributions.room_feedback_w, full_sum));
+
+  in.room_c = 20.6f;
+  const auto above_band = decide_demand(in, cfg, {3000, 0, 0.3f});
+  assert(near(above_band.contributions.room_proportional_w, -900.0f));
+  assert(near(above_band.contributions.room_integrating_w, 0.0f));
 }
 void test_comfort_warm_edge_and_recovery_boundary() {
   // No prior tick: inspect the requested watts before slew delays the change.
