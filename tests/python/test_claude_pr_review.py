@@ -32,8 +32,15 @@ gh() {
     "api repos/test/project/pulls/42") echo "$PR_DATA" ;;
     "api -H Accept: application/vnd.github.diff repos/test/project/compare/$BASE_SHA...$HEAD_SHA")
       echo "diff --git a/example b/example" ;;
-    "api repos/test/project/pulls/42/reviews --method POST --input review.json --silent")
+    "api repos/test/project/pulls/42/reviews --method POST --input review.json --include --silent")
+      if [[ -n "$REJECTION" ]]; then
+        printf 'HTTP/2.0 %s\\r\\n\\r\\n' "$REJECTION"
+        PR_DATA="$UPDATED_PR"
+        return 1
+      fi
       cp review.json posted.json ;;
+    "api repos/test/project/pulls/42/reviews --method POST --input summary.json --silent")
+      cp summary.json posted.json ;;
     *) return 1 ;;
   esac
 }
@@ -46,8 +53,9 @@ class ClaudeReviewTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        (self.root / "AGENTS.md").write_text("trusted rules")
 
-    def run_step(self, step, *, pr=PR, checkout=HEAD, review=None):
+    def run_step(self, step, *, pr=PR, checkout=HEAD, review=None, rejection="", updated_pr=PR):
         return run_process(
             ["bash", "-c", STUBS + step["run"]], cwd=self.root, timeout=10,
             capture_output=True, text=True,
@@ -56,6 +64,7 @@ class ClaudeReviewTests(unittest.TestCase):
                 "GITHUB_OUTPUT": str(self.root / "output"), "CHECKOUT": checkout,
                 "HEAD_SHA": HEAD, "BASE_SHA": BASE, "PR_DATA": json.dumps(pr),
                 "REVIEW": json.dumps(review) if review is not None else "",
+                "REJECTION": rejection, "UPDATED_PR": json.dumps(updated_pr),
             },
         )
 
@@ -68,6 +77,8 @@ class ClaudeReviewTests(unittest.TestCase):
         self.assertEqual(settings["allow_fork_prs"], "true")
         self.assertEqual(settings["restrict_untrusted_prs"], "true")
         self.assertEqual(settings["github_token"], "${{ secrets.GITHUB_TOKEN }}")
+        self.assertIn("review-rules.md", settings["prompt"])
+        self.assertIn("/blob/${{ steps.trusted.outputs.commit }}/AGENTS.md#L", settings["prompt"])
         args = shlex.split(settings["claude_args"])
         self.assertEqual(args[args.index("--max-turns") + 1], "60")
         self.assertEqual(args[args.index("--allowedTools") + 1], "Read,Grep,Glob")
@@ -88,6 +99,7 @@ class ClaudeReviewTests(unittest.TestCase):
                 (self.root / "output").write_text("")
                 result = self.run_step(snapshot, pr=pr)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((self.root / "review-rules.md").read_text(), "trusted rules")
                 self.assertTrue((self.root / "pr.diff").read_text().startswith("diff --git"))
                 self.assertEqual((self.root / "output").read_text(), f"head={HEAD}\nbase={BASE}\n")
         for pr, checkout in ((PR, BASE), (dict(PR, state="closed"), HEAD), (dict(PR, base={}), HEAD)):
@@ -115,3 +127,35 @@ class ClaudeReviewTests(unittest.TestCase):
             self.assertEqual(payload["commit_id"], HEAD)
             self.assertIn(HEAD[:8], payload["body"])
             self.assertEqual(payload["comments"], comments)
+
+    def test_rejected_inline_locations_keep_all_findings_in_one_pinned_review(self):
+        comments = [
+            {"path": "example", "line": 7, "side": "RIGHT", "body": "Geldige regel"},
+            {"path": "deleted.txt", "line": 91, "side": "LEFT", "body": "Buiten de diff"},
+        ]
+        review = {"summary": "Twee bevindingen", "comments": comments}
+        result = self.run_step(PUBLISH["steps"][0], review=review, rejection="422 Unprocessable Entity")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads((self.root / "posted.json").read_text())
+        self.assertEqual(payload["event"], "COMMENT")
+        self.assertEqual(payload["commit_id"], HEAD)
+        self.assertFalse(payload["comments"])
+        self.assertIn(review["summary"], payload["body"])
+        for c in comments:
+            self.assertIn(f"{c['path']}:{c['line']} ({c['side']})", payload["body"])
+            self.assertIn(c["body"], payload["body"])
+
+    def test_no_retry_after_pr_change_or_ambiguous_failure(self):
+        review = {"summary": "Test", "comments": [{"path": "f", "line": 1, "side": "RIGHT", "body": "P2"}]}
+        for failure, current, data in (
+            ("422", dict(PR, head={"sha": BASE}), review),
+            ("422", dict(PR, base={"sha": HEAD}), review),
+            ("422", dict(PR, state="closed"), review),
+            ("422", PR, dict(review, comments=[])),
+            ("422 Too many requests\r\nRetry-After: 30", PR, review),
+            ("403", PR, review), ("429", PR, review), ("502", PR, review),
+        ):
+            with self.subTest(failure=failure, current=current):
+                result = self.run_step(PUBLISH["steps"][0], review=data, rejection=failure, updated_pr=current)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.root / "posted.json").exists())

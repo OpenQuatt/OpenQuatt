@@ -23,6 +23,7 @@ jobs:
       # issue_comment runs on the default branch. Keep the action's working
       # directory trusted and the application sources out of that checkout.
       - name: Checkout trusted review context
+        id: trusted
         uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -46,6 +47,8 @@ jobs:
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
             jq -e 'select(.state == "open") | {title, body, base: .base.sha, head: .head.sha}' > pr.json
+          # Freeze the reviewed policy before the action prepares its working tree.
+          cp AGENTS.md review-rules.md
           head=$(git -C pr-head rev-parse --verify HEAD)
           base=$(jq -r .base pr.json)
           if [[ "$head" != "$(jq -r .head pr.json)" || ! "$base" =~ ^[0-9a-f]{40}$ ]]; then
@@ -76,7 +79,9 @@ jobs:
             Controleer elke bevinding in de PR-code. Geef per bevinding één comment op een regel in de diff. Gebruik het bestandspad zonder pr-head/ en het regelnummer aan de nieuwe kant (RIGHT) of bij verwijderde regels aan de oude kant (LEFT).
             Gebruik als kop **<sub><sub>![P1](https://img.shields.io/badge/P1-orange?style=flat)</sub></sub> Korte titel als opdracht**.
             Kies P1 (orange) voor problemen die vóór merge opgelost moeten zijn, P2 (yellow) voor overige problemen en P3 (lightgrey) voor kleine punten.
-            Beschrijf het scenario, het gevolg en de oplossing. Link bij projectregels naar de betreffende regel op de beoordeelde commit.
+            Beschrijf het scenario, het gevolg en de oplossing.
+            Gebruik voor projectregels uitsluitend review-rules.md, de kopie van AGENTS.md uit de vertrouwde checkout.
+            Link naar de gebruikte regels via ${{ github.server_url }}/${{ github.repository }}/blob/${{ steps.trusted.outputs.commit }}/AGENTS.md#L<x>-L<y>.
             Geef in summary het aantal bevindingen per prioriteit of meld dat er geen zijn. Vat de wijziging in één tot drie zinnen samen en vermeld wat je niet kon controleren. Je kunt niets bouwen, installeren of testen.
           claude_args: >-
             --model claude-opus-5-5
@@ -121,9 +126,30 @@ jobs:
              comments: [.comments[] | {path, line, side, body}]}
           ' > review.json
 
-          if ! gh api "$endpoint" | jq -e --arg head "$HEAD_SHA" --arg base "$BASE_SHA" \
-              '.state == "open" and .head.sha == $head and .base.sha == $base' > /dev/null; then
-            echo "::error::PR closed, changed or unavailable. Request a new review."
+          verify_current_pr() {
+            if ! gh api "$endpoint" | jq -e --arg head "$HEAD_SHA" --arg base "$BASE_SHA" \
+                '.state == "open" and .head.sha == $head and .base.sha == $base' > /dev/null; then
+              echo "::error::PR closed, changed or unavailable. Request a new review."
+              exit 1
+            fi
+          }
+
+          verify_current_pr
+          if gh api "$endpoint/reviews" --method POST --input review.json --include --silent > review.headers; then
+            exit 0
+          fi
+
+          # A single invalid location can invalidate the batch. Never repeat an
+          # ambiguous write, a rate-limited request or a summary-only review.
+          if ! grep -Eq '^HTTP/[^ ]+ 422([[:space:]]|$)' review.headers ||
+              grep -qi '^Retry-After:' review.headers ||
+              ! jq -e '.comments | length > 0' review.json > /dev/null; then
             exit 1
           fi
-          gh api "$endpoint/reviews" --method POST --input review.json --silent
+          echo "::warning::GitHub rejected the inline review. Including all findings in the summary."
+          jq '
+            .body += ([.comments[] | "\n\n---\n\n`\(.path):\(.line) (\(.side))`\n\n\(.body)"] | join("")) |
+            .comments = []
+          ' review.json > summary.json
+          verify_current_pr
+          gh api "$endpoint/reviews" --method POST --input summary.json --silent
