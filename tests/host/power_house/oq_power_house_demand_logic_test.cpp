@@ -148,6 +148,38 @@ void test_demand_slew_and_limits() {
   warm.room_c = 22.0f;
   assert(decide_demand(warm, tuning(), {3000, 1U, 0.1f}).next.comfort_memory_c < 0.1f);
 }
+void test_demand_adjustments_reconcile_with_requested_power() {
+  const auto assert_reconciles = [](const DemandDecision& out) {
+    assert(out.valid);
+    const float composed_w =
+        out.contributions.selected_feedforward_w + out.contributions.adaptive_w + out.contributions.room_feedback_w;
+    const float adjustments_w =
+        out.adjustments.warmup_w + out.adjustments.envelope_w + out.adjustments.slew_w + out.adjustments.water_limit_w;
+    assert(near(out.requested_w, composed_w + adjustments_w));
+  };
+
+  assert_reconciles(decide_demand(input(), tuning(), {}));
+
+  auto rising = input();
+  rising.room_c = 18.0f;
+  const auto ramped =
+      decide_demand_with_power(rising, tuning(), {0.0f, 1U, 0.0f}, 3000.0f, {6000.0f, 6000.0f, 6000.0f});
+  assert(ramped.adjustments.envelope_w < -100.0f);
+  assert(ramped.adjustments.slew_w < 0.0f);
+  assert_reconciles(ramped);
+
+  auto water_limited = input();
+  water_limited.water_limit_factor = 0.5f;
+  const auto water = decide_demand(water_limited, tuning(), {});
+  assert(near(water.adjustments.water_limit_w, -1500.0f));
+  assert_reconciles(water);
+
+  auto warming = input();
+  warming.room_c = 19.5f;
+  const auto warmup = decide_demand(warming, tuning(), {}, {19.0f, 3500.0f});
+  assert(warmup.adjustments.warmup_w >= 100.0f);
+  assert_reconciles(warmup);
+}
 void test_demand_slew_supports_240_minute_ramps() {
   auto rise = input();
   rise.room_c = 18.0f;
@@ -268,6 +300,7 @@ int main() {
   test_cache_and_cadence_rollover();
   test_demand_finite_contract();
   test_demand_slew_and_limits();
+  test_demand_adjustments_reconcile_with_requested_power();
   test_demand_slew_supports_240_minute_ramps();
   test_room_feedback_decomposes_against_unshifted_comfort_band();
   test_comfort_warm_edge_and_recovery_boundary();

@@ -149,6 +149,68 @@ test("Power House detailuitleg toont een coherente snapshot en de netto aanpassi
   }
 });
 
+test("Power House detailuitleg toont oorzaken per vermogensbijdrage en actieve dispatch-holds", () => {
+  setupPowerHouse();
+  setPowerHouseRequestSnapshot({
+    room_c: 19.6,
+    setpoint_c: 19.5,
+    adjustments: {
+      warmup_w: 0,
+      envelope_w: 0,
+      slew_w: 0,
+      water_limit_w: 90,
+      recovery_floor_w: 0,
+      run_extension_w: 150,
+      supervisory_limit_w: -631,
+    },
+    dispatch_reason_code: 15,
+    hp1_level: 1,
+    hp2_level: 0,
+  });
+  try {
+    setLocale("nl");
+    const html = renderPowerHouseRequestModal();
+    assert.match(html, /oq-working-pill--info/);
+    assert.match(html, /vermogenslimiet/i);
+    assert.doesNotMatch(html, /90 W/);
+    assert.match(html, /temperatuur boven setpoint; doorverwarmen actief/i);
+    assert.match(html, /olieretourhold/i);
+    assert.match(html, /level 1/i);
+  } finally {
+    setLocale("nl");
+  }
+});
+
+test("Power House detailuitleg meldt onbekende oorzaken bij elke niet-nul afwijking", () => {
+  setupPowerHouse();
+  setPowerHouseRequestSnapshot();
+  try {
+    setLocale("nl");
+    assert.match(renderPowerHouseRequestModal(), /oorzaak onbekend/i);
+  } finally {
+    setLocale("nl");
+  }
+});
+
+test("Power House detailuitleg toont een actieve olieretour-dispatch-hold ook bij nulafwijking", () => {
+  setupPowerHouse();
+  setPowerHouseRequestSnapshot({
+    composed_w: 3000,
+    requested_w: 3000,
+    dispatch_reason_code: 15,
+    hp1_level: 4,
+    hp2_level: 0,
+  });
+  try {
+    setLocale("nl");
+    const html = renderPowerHouseRequestModal();
+    assert.match(html, /olieretourhold/i);
+    assert.match(html, /oq-working-pill--info/);
+  } finally {
+    setLocale("nl");
+  }
+});
+
 test("Power House detailuitleg toont ontbrekende snapshots expliciet in plaats van actuele losse entiteiten", () => {
   setupPowerHouse();
   try {
@@ -201,7 +263,20 @@ test("Power House detailuitleg haalt één niet-cachebare firmware-snapshot op",
 
 test("Power House detailuitleg wisselt mee naar Engels", () => {
   setupPowerHouse();
-  setPowerHouseRequestSnapshot();
+  setPowerHouseRequestSnapshot({
+    adjustments: {
+      warmup_w: 0,
+      envelope_w: 0,
+      slew_w: 0,
+      water_limit_w: 0,
+      recovery_floor_w: 0,
+      run_extension_w: 0,
+      supervisory_limit_w: -391,
+    },
+    dispatch_reason_code: 15,
+    hp1_level: 4,
+    hp2_level: 0,
+  });
   try {
     setLocale("en");
     const model = getOverviewStrategySectionModel();
@@ -217,6 +292,9 @@ test("Power House detailuitleg wisselt mee naar Engels", () => {
     assert.match(html, /Room correction \(power, integrating\)/);
     assert.match(html, /Adaptive adjustment/);
     assert.match(html, /Gradual warmup/);
+    assert.match(html, /Power limit: −391 W/);
+    assert.match(html, /oil-return hold/i);
+    assert.match(html, /HP1 level 4/);
   } finally {
     setLocale("nl");
   }

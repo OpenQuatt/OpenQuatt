@@ -44,6 +44,16 @@ struct PowerHouseRequestSnapshot {
   float requested_w{std::numeric_limits<float>::quiet_NaN()};
   float warmup_intermediate_c{std::numeric_limits<float>::quiet_NaN()};
   float warmup_extra_w{std::numeric_limits<float>::quiet_NaN()};
+  float warmup_adjustment_w{0.0f};
+  float envelope_adjustment_w{0.0f};
+  float slew_adjustment_w{0.0f};
+  float water_limit_adjustment_w{0.0f};
+  float recovery_floor_adjustment_w{0.0f};
+  float run_extension_adjustment_w{0.0f};
+  float supervisory_limit_adjustment_w{0.0f};
+  uint8_t dispatch_reason_code{0};
+  uint8_t hp1_level{0};
+  uint8_t hp2_level{0};
 };
 
 class OpenQuattEntities : public Component {

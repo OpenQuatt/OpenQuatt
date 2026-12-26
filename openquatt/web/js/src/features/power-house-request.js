@@ -7,6 +7,20 @@ import { fetchWithTimeout } from "../core/browser-utils.js";
 import { getBasePath } from "../core/url-path.js";
 
 const SNAPSHOT_MAX_AGE_MS = 30000;
+const POWER_HOUSE_ADJUSTMENTS = [
+  { field: "warmup_w", reason: "overview.phAdjWarmup" },
+  { field: "envelope_w", reason: "overview.phAdjEnvelope" },
+  { field: "slew_w", reason: "overview.phAdjSlew" },
+  { field: "water_limit_w", reason: "overview.phAdjWaterLimit" },
+  { field: "recovery_floor_w", reason: "overview.phAdjRecoveryFloor" },
+  { field: "run_extension_w", reason: "overview.phAdjRunExtension" },
+  { field: "supervisory_limit_w", reason: "overview.phAdjPowerLimit" },
+];
+const DISPATCH_HOLD_REASON_KEYS = {
+  6: "overview.phAdjHoldActive",
+  7: "overview.phAdjDefrostHold",
+  15: "overview.phAdjOilReturnHold",
+};
 
 export async function fetchPowerHouseRequestSnapshot() {
   const response = await fetchWithTimeout(
@@ -33,6 +47,15 @@ function formatSignedWatts(value) {
 
 function formatTemp(value) {
   return formatNumericState(value, 2, "°C");
+}
+
+function formatDispatchLevel(value) {
+  if (!Number.isInteger(value) || value < 0 || value > 20) return "—";
+  return value === 0 ? t("overview.phAdjCompressorOff") : t("overview.phAdjCompressorLevel", { level: value });
+}
+
+function renderInfoPill(label) {
+  return `<span class="oq-working-pill oq-working-pill--info"><span>${escapeHtml(label)}</span></span>`;
 }
 
 function row(label, value, note = "", tone = "") {
@@ -92,6 +115,53 @@ export function renderPowerHouseRequestModal() {
   const aboveBand = snapshot?.comfort_above_c ?? Number.NaN;
   const integratorPower = Number.isFinite(kp) && Number.isFinite(comfortMemory) ? kp * comfortMemory : Number.NaN;
   const warmupActive = snapshot?.warmup_active === true;
+  const adjustmentValues = POWER_HOUSE_ADJUSTMENTS.map((cause) => ({
+    ...cause,
+    watts: snapshot?.adjustments?.[cause.field],
+  }));
+  const adjustmentDetailsAvailable = adjustmentValues.every((cause) => Number.isFinite(cause.watts));
+  const adjustmentSumW = adjustmentValues.reduce((sum, cause) => sum + (Number.isFinite(cause.watts) ? cause.watts : 0), 0);
+  const unexplainedAdjustmentW = adjustmentDetailsAvailable ? netAdjustmentW - adjustmentSumW : netAdjustmentW;
+  const hasNetAdjustment = Number.isFinite(netAdjustmentW) && netAdjustmentW !== 0;
+  const compressorLevels = t("overview.phAdjDispatchLevels", {
+    hp1: formatDispatchLevel(snapshot?.hp1_level),
+    hp2: formatDispatchLevel(snapshot?.hp2_level),
+  });
+  const adjustmentPills = hasNetAdjustment
+    ? adjustmentValues
+      .filter((cause) => Number.isFinite(cause.watts) && Math.abs(cause.watts) >= 100)
+      .map((cause) => {
+        let reasonKey = cause.reason;
+        if (cause.field === "run_extension_w") {
+          if (cause.watts < 0) reasonKey = "overview.phAdjComfortStop";
+          else if (Number.isFinite(room) && Number.isFinite(setpoint) && room > setpoint)
+            reasonKey = "overview.phAdjRunExtensionAbove";
+        }
+        const reason = t(reasonKey, { levels: compressorLevels });
+        return renderInfoPill(t("overview.phAdjCause", {
+          cause: reason,
+          watts: formatSignedWatts(cause.watts),
+        }));
+      })
+    : [];
+  if (hasNetAdjustment && (!adjustmentDetailsAvailable || Math.abs(unexplainedAdjustmentW) > 0.01)) {
+    adjustmentPills.push(renderInfoPill(t("overview.phAdjUnknown", {
+      watts: formatSignedWatts(unexplainedAdjustmentW),
+    })));
+  }
+  const dispatchHoldLabel = Number.isInteger(snapshot?.dispatch_reason_code)
+    ? DISPATCH_HOLD_REASON_KEYS[snapshot.dispatch_reason_code]
+    : null;
+  if (dispatchHoldLabel) {
+    adjustmentPills.push(renderInfoPill(t("overview.phAdjDispatch", {
+      reason: t(dispatchHoldLabel),
+      hp1: formatDispatchLevel(snapshot?.hp1_level),
+      hp2: formatDispatchLevel(snapshot?.hp2_level),
+    })));
+  }
+  const adjustmentPillsMarkup = adjustmentPills.length > 0
+    ? `<div class="oq-working-pill-row" aria-label="${escapeHtml(t("overview.phAdjPillsLabel"))}">${adjustmentPills.join("")}</div>`
+    : "";
 
   let reactionHint = t("overview.phRequestReactionUnknown");
   const lowEdge = Number.isFinite(effectiveTarget) && Number.isFinite(belowBand) ? effectiveTarget - belowBand : Number.NaN;
@@ -200,6 +270,7 @@ export function renderPowerHouseRequestModal() {
             <strong>${escapeHtml(formatNumericState(requestedW, 0, "W"))}</strong>
           </div>
         </div>
+        ${adjustmentPillsMarkup}
 
         ${section(t("overview.phRequestSummaryTitle"), t("overview.phRequestSummaryCopy"), summaryRows)}
         ${section(t("overview.phRequestRoomTitle"), t("overview.phRequestRoomCopy"), roomRows)}

@@ -243,6 +243,7 @@ class Runtime {
 #endif
     id(oq_ph_request_last_loop_ms) = now_ms == 0 ? UINT32_MAX : now_ms;
     float requested_w = demand.requested_w;
+    auto request_adjustments = demand.adjustments;
     float next_last_w = demand.next.last_w;
     float house_requested_w = requested_w;
     const float room_resume_delta_c = std::max(0.0f, demand_tuning.comfort_below_c);
@@ -433,6 +434,7 @@ class Runtime {
       const auto hp_demand = oq_power_house::decide_demand(demand_input, demand_tuning, hp_state,
                                                            {warmup.boost_baseline_c, minimum_viable_w});
       requested_w = hp_demand.requested_w;
+      request_adjustments = hp_demand.adjustments;
       this->warmup_request_w_ = requested_w;
       if (std::isfinite(hp_demand.contributions.warmup_base_w)) {
         warmup_power.base_w = hp_demand.contributions.warmup_base_w;
@@ -461,8 +463,11 @@ class Runtime {
     // demand take over; it does not force a stop at the setpoint.
     const bool recovery_floor_active = (intent.fast_start || intent.room_recovery_active) &&
                                        std::isfinite(minimum_viable_w) && id(oq_water_temp_limit_factor) >= 0.999f;
+    float recovery_floor_adjustment_w = 0.0f;
     if (recovery_floor_active) {
+      const float before_recovery_floor_w = requested_w;
       requested_w = std::max(requested_w, minimum_viable_w);
+      recovery_floor_adjustment_w = requested_w - before_recovery_floor_w;
       house_requested_w = std::max(house_requested_w, minimum_viable_w);
       next_last_w = std::max(next_last_w, house_requested_w);
       this->fast_floor_w_ = house_requested_w;
@@ -553,6 +558,7 @@ class Runtime {
                   run_ext_decision, base_requested_w, demand.valid && room_inputs_valid && heating_allowed, room_c,
                   setpoint_c)
             : oq_power_house_run_extension::apply_to_request(run_ext_decision, base_requested_w);
+    const float run_extension_adjustment_w = effective_requested_w - base_requested_w;
     this->run_ext_effective_w_ = effective_requested_w;
     requested_w = effective_requested_w;
     id(oq_phouse_req_w) = requested_w;
@@ -566,7 +572,9 @@ class Runtime {
     id(oq_demand_filtered_prev) = 0;
     if (warming) warmup_power.before_caps_w = requested_w;
     const float request_limit_w = oq_supervisory_power_runtime::runtime().request_limit_w(demand_input.rated_w);
+    const float before_supervisory_limit_w = requested_w;
     requested_w = oq_supervisory_power::limit_request_w(requested_w, request_limit_w);
+    const float supervisory_limit_adjustment_w = requested_w - before_supervisory_limit_w;
     const bool request_active = std::isfinite(requested_w) && requested_w > 0.0f;
     dispatch_input.requested_w = requested_w;
     // Recovery and run-extension floors formerly rounded upward. Preserve
@@ -758,6 +766,16 @@ class Runtime {
       snapshot.adaptive_w = demand.contributions.adaptive_w;
       snapshot.composed_w = snapshot.selected_feedforward_w + snapshot.room_feedback_w + snapshot.adaptive_w;
       snapshot.requested_w = requested_w;
+      snapshot.warmup_adjustment_w = request_adjustments.warmup_w;
+      snapshot.envelope_adjustment_w = request_adjustments.envelope_w;
+      snapshot.slew_adjustment_w = request_adjustments.slew_w;
+      snapshot.water_limit_adjustment_w = request_adjustments.water_limit_w;
+      snapshot.recovery_floor_adjustment_w = recovery_floor_adjustment_w;
+      snapshot.run_extension_adjustment_w = run_extension_adjustment_w;
+      snapshot.supervisory_limit_adjustment_w = supervisory_limit_adjustment_w;
+      snapshot.dispatch_reason_code = static_cast<uint8_t>(dispatch.reason);
+      snapshot.hp1_level = static_cast<uint8_t>(dispatch.hp1_level);
+      snapshot.hp2_level = static_cast<uint8_t>(dispatch.hp2_level);
       snapshot.warmup_intermediate_c = oq_warmup_runtime::runtime().intermediate_target();
       snapshot.warmup_extra_w = warmup_power.extra_w;
       id(oq_entities).publish_power_house_snapshot(snapshot);

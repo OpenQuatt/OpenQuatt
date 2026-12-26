@@ -244,7 +244,7 @@ class PowerHouseRequestSnapshotHandler : public AsyncWebHandler {
     else
       std::snprintf(warmup_extra_w, sizeof(warmup_extra_w), "null");
 
-    constexpr size_t SNAPSHOT_JSON_BUFFER_SIZE = 768;
+    constexpr size_t SNAPSHOT_JSON_BUFFER_SIZE = 1024;
     PsramBuffer<char> serialized;
     if (!serialized.allocate_external(SNAPSHOT_JSON_BUFFER_SIZE)) {
       openquatt_common::send_http_status(*request, openquatt_common::HttpStatus::SERVICE_UNAVAILABLE,
@@ -259,14 +259,18 @@ class PowerHouseRequestSnapshotHandler : public AsyncWebHandler {
       const uint32_t age_ms = static_cast<uint32_t>(millis() - snapshot.captured_ms);
       body_length = std::snprintf(
           body, SNAPSHOT_JSON_BUFFER_SIZE,
-          R"({"ok":true,"available":true,"snapshot":{"sample_id":%lu,"age_ms":%lu,"demand_source":"%s","warmup_active":%s,"outside_c":%.3f,"room_c":%.3f,"setpoint_c":%.3f,"effective_target_c":%.3f,"comfort_memory_c":%.3f,"kp_w_per_k":%.3f,"memory_max_c":%.3f,"comfort_below_c":%.3f,"comfort_above_c":%.3f,"modelled_base_w":%.3f,"selected_feedforward_w":%.3f,"room_feedback_w":%.3f,"room_proportional_w":%.3f,"room_integrating_w":%.3f,"adaptive_w":%.3f,"composed_w":%.3f,"requested_w":%.3f,"warmup_intermediate_c":%s,"warmup_extra_w":%s}})",
+          R"({"ok":true,"available":true,"snapshot":{"sample_id":%lu,"age_ms":%lu,"demand_source":"%s","warmup_active":%s,"outside_c":%.3f,"room_c":%.3f,"setpoint_c":%.3f,"effective_target_c":%.3f,"comfort_memory_c":%.3f,"kp_w_per_k":%.3f,"memory_max_c":%.3f,"comfort_below_c":%.3f,"comfort_above_c":%.3f,"modelled_base_w":%.3f,"selected_feedforward_w":%.3f,"room_feedback_w":%.3f,"room_proportional_w":%.3f,"room_integrating_w":%.3f,"adaptive_w":%.3f,"composed_w":%.3f,"requested_w":%.3f,"adjustments":{"warmup_w":%.3f,"envelope_w":%.3f,"slew_w":%.3f,"water_limit_w":%.3f,"recovery_floor_w":%.3f,"run_extension_w":%.3f,"supervisory_limit_w":%.3f},"dispatch_reason_code":%u,"hp1_level":%u,"hp2_level":%u,"warmup_intermediate_c":%s,"warmup_extra_w":%s}})",
           static_cast<unsigned long>(snapshot.sample_id), static_cast<unsigned long>(age_ms),
           snapshot.external ? "external" : "model", snapshot.warmup_active ? "true" : "false", snapshot.outside_c,
           snapshot.room_c, snapshot.setpoint_c, snapshot.effective_target_c, snapshot.comfort_memory_c,
           snapshot.kp_w_per_k, snapshot.memory_max_c, snapshot.comfort_below_c, snapshot.comfort_above_c,
           snapshot.modelled_base_w, snapshot.selected_feedforward_w, snapshot.room_feedback_w,
           snapshot.room_proportional_w, snapshot.room_integrating_w, snapshot.adaptive_w, snapshot.composed_w,
-          snapshot.requested_w, intermediate_c, warmup_extra_w);
+          snapshot.requested_w, snapshot.warmup_adjustment_w, snapshot.envelope_adjustment_w,
+          snapshot.slew_adjustment_w, snapshot.water_limit_adjustment_w, snapshot.recovery_floor_adjustment_w,
+          snapshot.run_extension_adjustment_w, snapshot.supervisory_limit_adjustment_w,
+          static_cast<unsigned>(snapshot.dispatch_reason_code), static_cast<unsigned>(snapshot.hp1_level),
+          static_cast<unsigned>(snapshot.hp2_level), intermediate_c, warmup_extra_w);
     }
     if (body_length < 0 || static_cast<size_t>(body_length) >= SNAPSHOT_JSON_BUFFER_SIZE) {
       openquatt_common::send_http_status(*request, openquatt_common::HttpStatus::SERVICE_UNAVAILABLE,
