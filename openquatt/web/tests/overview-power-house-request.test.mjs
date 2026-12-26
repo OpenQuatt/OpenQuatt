@@ -85,14 +85,14 @@ test("Power House overzicht toont een berekeningslink na de uitleg in beide tale
     const model = getOverviewStrategySectionModel();
     assert.equal(model.focusLabel, "Gevraagd vermogen");
     assert.equal(model.focusAction, "open-power-house-request-modal");
-    assert.equal(model.focusActionLabel, "Toon berekening");
+    assert.equal(model.focusActionLabel, "Toon berekening.");
     const markup = renderOverviewNarrativePanel(model);
-    assert.match(markup, /<p>De warmtevraag waar Power House nu naartoe stuurt\. <button type="button" class="oq-overview-focus-action" data-oq-action="open-power-house-request-modal">Toon berekening<\/button><\/p>/);
+    assert.match(markup, /<p>De warmtevraag waar Power House nu naartoe stuurt\. <button type="button" class="oq-overview-focus-action" data-oq-action="open-power-house-request-modal">Toon berekening.<\/button><\/p>/);
 
     setLocale("en");
     const englishModel = getOverviewStrategySectionModel();
-    assert.equal(englishModel.focusActionLabel, "Show calculation");
-    assert.match(renderOverviewNarrativePanel(englishModel), /The heat demand Power House is currently steering towards\. <button[^>]*>Show calculation<\/button>/);
+    assert.equal(englishModel.focusActionLabel, "Show calculation.");
+    assert.match(renderOverviewNarrativePanel(englishModel), /The heat demand Power House is currently steering towards\. <button[^>]*>Show calculation.<\/button>/);
   } finally {
     setLocale("nl");
   }
@@ -205,7 +205,7 @@ test("Power House detailuitleg wisselt mee naar Engels", () => {
   try {
     setLocale("en");
     const model = getOverviewStrategySectionModel();
-    assert.equal(model.focusActionLabel, "Show calculation");
+    assert.equal(model.focusActionLabel, "Show calculation.");
     const html = renderPowerHouseRequestModal();
     assert.match(html, /How this requested power was calculated/);
     assert.match(html, /Kp × comfort memory/);

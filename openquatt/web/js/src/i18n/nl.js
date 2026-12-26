@@ -5748,7 +5748,7 @@ export default {
     tempOutside: "Buitentemperatuur",
     trendWindowHours: "{hours}u",
     trendWindowDays: "{days}d",
-    phRequestDetailAction: "Toon berekening",
+    phRequestDetailAction: "Toon berekening.",
     phRequestDetailTitle: "Hoe dit gevraagd vermogen is berekend",
     phRequestDetailCopy: "Deze uitleg gebruikt één control-snapshot, zodat de bijdragen en het gevraagde vermogen uit dezelfde berekening komen.",
     phRequestDetailClose: "Sluit uitleg gevraagd vermogen",

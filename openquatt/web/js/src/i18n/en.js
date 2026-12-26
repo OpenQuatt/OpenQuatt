@@ -5748,7 +5748,7 @@ export default {
     tempOutside: "Outdoor temperature",
     trendWindowHours: "{hours}h",
     trendWindowDays: "{days}d",
-    phRequestDetailAction: "Show calculation",
+    phRequestDetailAction: "Show calculation.",
     phRequestDetailTitle: "How this requested power was calculated",
     phRequestDetailCopy: "This explanation uses one control snapshot, so the contributions and requested power come from the same calculation.",
     phRequestDetailClose: "Close requested power explanation",
