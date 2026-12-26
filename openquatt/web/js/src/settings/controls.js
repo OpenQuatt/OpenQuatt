@@ -538,10 +538,11 @@ export function renderSettingsMiniNumberField(key, title, copy, options = {}) {
   const value = getInputDraftValue(key);
   const compact = options.compact === true;
   const embedded = options.embedded === true;
+  const popunder = options.popunder === true;
   const infoId = options.infoId || key;
   const showCopy = options.showCopy !== false;
   return `
-    <article class="oq-settings-mini-field${compact ? " oq-settings-mini-field--compact" : ""}${embedded ? " oq-settings-mini-field--embedded" : ""}">
+    <article class="oq-settings-mini-field${compact ? " oq-settings-mini-field--compact" : ""}${embedded ? " oq-settings-mini-field--embedded" : ""}${popunder ? " oq-settings-mini-field--popunder" : ""}">
       <div class="oq-settings-mini-copy">
         <div class="oq-settings-mini-copy-head">
           <h5>${escapeHtml(title)}</h5>

@@ -920,6 +920,39 @@
   box-shadow: var(--oq-theme-shadow-ziq9, inset 0 1px 0 rgba(255, 255, 255, 0.52));
 }
 
+.oq-settings-mini-field--embedded .oq-settings-info-popover {
+  width: min(360px, calc(100vw - 48px));
+  max-width: min(360px, calc(100vw - 48px));
+}
+
+.oq-settings-mini-field--popunder .oq-settings-mini-copy-head {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.oq-settings-mini-field--popunder .oq-settings-info {
+  display: contents;
+}
+
+.oq-settings-mini-field--popunder .oq-settings-info-popover {
+  position: static;
+  flex: 0 0 100%;
+  width: auto;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.oq-settings-mini-field--popunder .oq-settings-info-popover p {
+  width: fit-content;
+  max-width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--oq-helper-radius-md);
+  background: var(--oq-helper-card-muted);
+}
+
 .oq-settings-mini-field--embedded .oq-settings-mini-copy-head {
   align-items: center;
 }

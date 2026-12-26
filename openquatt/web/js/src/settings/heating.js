@@ -331,8 +331,8 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
                 </div>
                 <span class="oq-settings-choice-copy">${escapeHtml(option.copy)}</span>
                 <div class="oq-settings-choice-inline-grid oq-settings-choice-inline-grid--inside-card">
-                  ${renderSettingsMiniNumberField("phDemandRiseTime", t("settingsHeating.riseTitle"), t("settingsHeating.riseCopy"), { compact: true, showCopy: false, infoId: "phDemandRiseTime-inline", embedded: true })}
-                  ${renderSettingsMiniNumberField("phDemandFallTime", t("settingsHeating.fallTitle"), t("settingsHeating.fallCopy"), { compact: true, showCopy: false, infoId: "phDemandFallTime-inline", embedded: true })}
+                  ${renderSettingsMiniNumberField("phDemandRiseTime", t("settingsHeating.riseTitle"), t("settingsHeating.riseCopy"), { compact: true, showCopy: false, infoId: "phDemandRiseTime-inline", embedded: true, popunder: true })}
+                  ${renderSettingsMiniNumberField("phDemandFallTime", t("settingsHeating.fallTitle"), t("settingsHeating.fallCopy"), { compact: true, showCopy: false, infoId: "phDemandFallTime-inline", embedded: true, popunder: true })}
                 </div>
               </div>
             `;

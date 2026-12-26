@@ -6,7 +6,7 @@ export const WEB_BUNDLE_BUDGETS = [
     file: "js/openquatt-app.js",
     // Storage dialogs, live confirmations and clear actions: +3,390 B raw / +2,567 B gzip versus dev 53fb0720 (Node 24.14.1).
     // Tariff period form and the historical supplement summary keep the measured bundle within the gzip limit.
-    rawGrowthAllowance: 7_510,
+    rawGrowthAllowance: 9_248,
     // Includes passive learning, trend goals, the curve editor and air-purge status.
     // With daily-learning UI and legacy compatibility, plus the performance invitation.
     // dev baseline: 1,308,178 B; invitation adds ~7.5 kB raw / ~2.6 kB gzip on Node 24.14.1.
@@ -158,14 +158,19 @@ export const WEB_BUNDLE_BUDGETS = [
     // Boiler block reasons in both locales (#1072): +5,271 B raw versus dev 01f62c97 (Node 24.14.1).
     // Links to the cloud web panel, Google Play and the App Store: +838 B raw / +227 B gzip
     // versus dev 886b1e14 (Node 24.4.1); preserves the existing 655 B raw headroom.
+    // Power House requested-power breakdown modal (clickable focus, live breakdown, NL/EN copy): +14,119 B raw.
     // Tariffs 3/6: manual choice and its diagnostics add 1,803 B raw on dev 3b38c3ec (Node 24.14.1).
     // CM98 start setting: +187 B raw / +76 B gzip on d0912ee3 (Node 24.14.1); preserves raw headroom.
     // Tarieven 5 op dev 60826131: 1.764.130 B raw, 515.943 B gzip (Node 24.14.1).
     // Tariefhistorie met interne navigatie, periodeteller en correctiebedragen (Node 24.14.1).
     // Historical tariff management and fixed completions (Node 24.14.1).
     // dev 0c1e822a adds 2,462 B raw over 4d9ed89a, measured with Node 24.14.1.
-    raw: 1_766_562,
-    gzipBaselineCeiling: 516_350,
+    // Power House cause pills and dispatch holds: +2,142 B raw / +820 B gzip versus pre-change
+    // bafb74ab6cb96270e04e7f41e5f5932da522e4c2 (Node 24.14.1).
+    // Full branch: raw 1,789,929 B / gzip 525,441 B, +27,082 B / +8,824 B versus dev
+    // 0c1e822a32363e1e75c0cccfee8ce18411f5d7aa (Node 24.14.1); the one-time ceiling permits this stack.
+    raw: 1_780_681,
+    gzipBaselineCeiling: 525_441,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.

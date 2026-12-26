@@ -30,6 +30,6 @@ export const CSS_SOURCE_FILES = [
 
 export function resolveCssSources(webDir, { preview = false } = {}) {
   return CSS_SOURCE_FILES
-    .filter((sourceFile) => preview || sourceFile !== "css/src/02-devtools.css")
+    .filter((sourceFile) => preview || (sourceFile !== "css/src/02-devtools.css" && sourceFile !== "css/src/04-debug-recording.css"))
     .map((sourceFile) => path.join(webDir, ...sourceFile.split("/")));
 }

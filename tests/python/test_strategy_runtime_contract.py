@@ -37,7 +37,13 @@ class StrategyRuntimeContractTest(unittest.TestCase):
     def test_runtime_owns_lifecycle_and_side_effects(self) -> None:
         required = {
             "heating_curve": ("write_pid_output", "strategy_tick", "dispatch_tick", "integral_reset_required"),
-            "power_house": ("set_response_profile", "decide_startup_demand", "decide_dispatch", "void reset()"),
+            "power_house": (
+                "set_response_profile",
+                "custom_response_profile_times",
+                "decide_startup_demand",
+                "decide_dispatch",
+                "void reset()",
+            ),
             "cooling": ("demand_tick", "dispatch_tick", "publish_limiter_event_", "minimum_off_remaining_s"),
             "strategy": ("switch_heating_mode", "reset_shared_", "local_outside_temperature"),
         }
@@ -45,7 +51,6 @@ class StrategyRuntimeContractTest(unittest.TestCase):
             for marker in markers:
                 self.assertIn(marker, RUNTIMES[name])
             self.assertIn("#if defined(OQ_TOPOLOGY_DUO)", RUNTIMES[name])
-
 
     def test_missing_model_data_is_held_per_heat_pump(self) -> None:
         power_house = RUNTIMES["power_house"]

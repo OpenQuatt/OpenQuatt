@@ -150,6 +150,8 @@ export const state = {
   quickStartSetupUpdateComplete: initialQuickStartSetupComplete,
   updateModalOpen: false,
   systemModal: "",
+  powerHouseRequestSnapshot: null,
+  powerHouseRequestSnapshotRequestId: 0,
   ...createSecurityState(),
   ...createFirmwareState(),
   ...createMotionState(getPrefersReducedMotion()),

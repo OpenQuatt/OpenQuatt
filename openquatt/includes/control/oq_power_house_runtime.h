@@ -8,6 +8,7 @@
 #include <string>
 #include "esphome/components/openquatt_decision_log/OpenQuattHeatingStop.h"
 #include "esphome/components/openquatt_debug_recorder/warmup_diagnostics.h"
+#include "esphome/components/openquatt_entities/OpenQuattEntities.h"
 
 #include "../diagnostics/oq_pump_ipwm_feedback.h"
 #include "../performance/hp_perf_frequency.h"
@@ -81,9 +82,9 @@ class Runtime {
   std::string response_profile() const {
     const float rise = id(ph_demand_rise_time_min).state;
     const float fall = id(ph_demand_fall_time_min).state;
-    if (this->near_(rise, 12.0f) && this->near_(fall, 5.0f)) return "Calm";
-    if (this->near_(rise, 8.0f) && this->near_(fall, 3.0f)) return "Balanced";
-    if (this->near_(rise, 5.0f) && this->near_(fall, 2.0f)) return "Responsive";
+    if (oq_power_house::matches_response_profile(rise, fall, 12.0f, 5.0f)) return "Calm";
+    if (oq_power_house::matches_response_profile(rise, fall, 8.0f, 3.0f)) return "Balanced";
+    if (oq_power_house::matches_response_profile(rise, fall, 5.0f, 2.0f)) return "Responsive";
     return "Custom";
   }
 
@@ -110,6 +111,14 @@ class Runtime {
     } else if (profile == "Responsive") {
       this->set_number_(id(ph_demand_rise_time_min), 5.0f);
       this->set_number_(id(ph_demand_fall_time_min), 2.0f);
+    } else if (profile == "Custom") {
+      const float rise = id(ph_demand_rise_time_min).state;
+      const float fall = id(ph_demand_fall_time_min).state;
+      const auto times = oq_power_house::custom_response_profile_times(rise, fall);
+      if (times.rise_time_min != rise || times.fall_time_min != fall) {
+        this->set_number_(id(ph_demand_rise_time_min), times.rise_time_min);
+        this->set_number_(id(ph_demand_fall_time_min), times.fall_time_min);
+      }
     }
   }
 
@@ -118,6 +127,7 @@ class Runtime {
     const bool active = id(oq_strategy_active_code) == 3 && id(oq_control_mode_code) != 5 && id(oq_heat_mode_code) != 1;
     if (!active) {
       this->startup_phase_ = oq_power_house::update_startup_phase(this->startup_phase_, now_ms, false);
+      id(oq_entities).clear_power_house_snapshot();
       this->reset();
       return;
     }
@@ -206,6 +216,7 @@ class Runtime {
       this->demand_frame_ = {};
       this->demand_frame_.reason = oq_power_house::ShadowDemandReason::STARTUP;
 #endif
+      id(oq_entities).clear_power_house_snapshot();
       this->publish_startup_wait_(now_ms, demand.requested_w);
       return;
     }
@@ -232,6 +243,7 @@ class Runtime {
 #endif
     id(oq_ph_request_last_loop_ms) = now_ms == 0 ? UINT32_MAX : now_ms;
     float requested_w = demand.requested_w;
+    auto request_adjustments = demand.adjustments;
     float next_last_w = demand.next.last_w;
     float house_requested_w = requested_w;
     const float room_resume_delta_c = std::max(0.0f, demand_tuning.comfort_below_c);
@@ -422,6 +434,7 @@ class Runtime {
       const auto hp_demand = oq_power_house::decide_demand(demand_input, demand_tuning, hp_state,
                                                            {warmup.boost_baseline_c, minimum_viable_w});
       requested_w = hp_demand.requested_w;
+      request_adjustments = hp_demand.adjustments;
       this->warmup_request_w_ = requested_w;
       if (std::isfinite(hp_demand.contributions.warmup_base_w)) {
         warmup_power.base_w = hp_demand.contributions.warmup_base_w;
@@ -437,14 +450,24 @@ class Runtime {
     id(oq_phouse_last_ms) = demand.next.last_ms;
     id(oq_phouse_comfort_memory_c) = demand.next.comfort_memory_c;
     id(oq_phouse_demand_external) = demand.external;
+    // Expose individual demand contributions for detailed diagnostics
+    id(oq_phouse_modelled_base_w) = demand.contributions.modelled_base_w;
+    id(oq_phouse_selected_feedforward_w) = demand.contributions.selected_feedforward_w;
+    id(oq_phouse_room_feedback_w) = demand.contributions.room_feedback_w;
+    id(oq_phouse_room_proportional_w) = demand.contributions.room_proportional_w;
+    id(oq_phouse_room_integrating_w) = demand.contributions.room_integrating_w;
+    id(oq_phouse_adaptive_w) = demand.contributions.adaptive_w;
     // Ordinary room recovery retains a room-demand start until the full setpoint.
     // Controlled warmup also retains an existing run through intermediate steps,
     // until real comfort or session cancellation. Releasing this floor lets normal
     // demand take over; it does not force a stop at the setpoint.
     const bool recovery_floor_active = (intent.fast_start || intent.room_recovery_active) &&
                                        std::isfinite(minimum_viable_w) && id(oq_water_temp_limit_factor) >= 0.999f;
+    float recovery_floor_adjustment_w = 0.0f;
     if (recovery_floor_active) {
+      const float before_recovery_floor_w = requested_w;
       requested_w = std::max(requested_w, minimum_viable_w);
+      recovery_floor_adjustment_w = requested_w - before_recovery_floor_w;
       house_requested_w = std::max(house_requested_w, minimum_viable_w);
       next_last_w = std::max(next_last_w, house_requested_w);
       this->fast_floor_w_ = house_requested_w;
@@ -535,6 +558,7 @@ class Runtime {
                   run_ext_decision, base_requested_w, demand.valid && room_inputs_valid && heating_allowed, room_c,
                   setpoint_c)
             : oq_power_house_run_extension::apply_to_request(run_ext_decision, base_requested_w);
+    const float run_extension_adjustment_w = effective_requested_w - base_requested_w;
     this->run_ext_effective_w_ = effective_requested_w;
     requested_w = effective_requested_w;
     id(oq_phouse_req_w) = requested_w;
@@ -548,7 +572,9 @@ class Runtime {
     id(oq_demand_filtered_prev) = 0;
     if (warming) warmup_power.before_caps_w = requested_w;
     const float request_limit_w = oq_supervisory_power_runtime::runtime().request_limit_w(demand_input.rated_w);
+    const float before_supervisory_limit_w = requested_w;
     requested_w = oq_supervisory_power::limit_request_w(requested_w, request_limit_w);
+    const float supervisory_limit_adjustment_w = requested_w - before_supervisory_limit_w;
     const bool request_active = std::isfinite(requested_w) && requested_w > 0.0f;
     dispatch_input.requested_w = requested_w;
     // Recovery and run-extension floors formerly rounded upward. Preserve
@@ -718,6 +744,44 @@ class Runtime {
 
     id(oq_strategy_phase_code) = request_active ? 1 : 0;
     id(oq_strategy_requested_power_w) = requested_w;
+    if (demand.valid && std::isfinite(requested_w)) {
+      esphome::openquatt_entities::PowerHouseRequestSnapshot snapshot;
+      snapshot.captured_ms = now_ms;
+      snapshot.external = demand.external;
+      snapshot.warmup_active = warming;
+      snapshot.outside_c = demand_input.outside_c;
+      snapshot.room_c = demand_input.room_c;
+      snapshot.setpoint_c = id(room_setpoint_selected).state;
+      snapshot.effective_target_c = demand_input.setpoint_c;
+      snapshot.comfort_memory_c = demand.next.comfort_memory_c;
+      snapshot.kp_w_per_k = demand_tuning.reaction_w_per_k;
+      snapshot.memory_max_c = demand_tuning.memory_max_c;
+      snapshot.comfort_below_c = demand_tuning.comfort_below_c;
+      snapshot.comfort_above_c = demand_tuning.comfort_above_c;
+      snapshot.modelled_base_w = demand.contributions.modelled_base_w;
+      snapshot.selected_feedforward_w = demand.contributions.selected_feedforward_w;
+      snapshot.room_feedback_w = demand.contributions.room_feedback_w;
+      snapshot.room_proportional_w = demand.contributions.room_proportional_w;
+      snapshot.room_integrating_w = demand.contributions.room_integrating_w;
+      snapshot.adaptive_w = demand.contributions.adaptive_w;
+      snapshot.composed_w = snapshot.selected_feedforward_w + snapshot.room_feedback_w + snapshot.adaptive_w;
+      snapshot.requested_w = requested_w;
+      snapshot.warmup_adjustment_w = request_adjustments.warmup_w;
+      snapshot.envelope_adjustment_w = request_adjustments.envelope_w;
+      snapshot.slew_adjustment_w = request_adjustments.slew_w;
+      snapshot.water_limit_adjustment_w = request_adjustments.water_limit_w;
+      snapshot.recovery_floor_adjustment_w = recovery_floor_adjustment_w;
+      snapshot.run_extension_adjustment_w = run_extension_adjustment_w;
+      snapshot.supervisory_limit_adjustment_w = supervisory_limit_adjustment_w;
+      snapshot.dispatch_reason_code = static_cast<uint8_t>(dispatch.reason);
+      snapshot.hp1_level = static_cast<uint8_t>(dispatch.hp1_level);
+      snapshot.hp2_level = static_cast<uint8_t>(dispatch.hp2_level);
+      snapshot.warmup_intermediate_c = oq_warmup_runtime::runtime().intermediate_target();
+      snapshot.warmup_extra_w = warmup_power.extra_w;
+      id(oq_entities).publish_power_house_snapshot(snapshot);
+    } else {
+      id(oq_entities).clear_power_house_snapshot();
+    }
     id(oq_strategy_supply_target_temp) = NAN;
     id(oq_strategy_heat_request_active) = request_active;
     // A clamped/invalid request is not evidence that the house stopped asking for heat.
@@ -813,6 +877,12 @@ class Runtime {
     id(oq_phouse_last_w) = 0.0f;
     id(oq_phouse_comfort_memory_c) = 0.0f;
     id(oq_phouse_demand_external) = false;
+    id(oq_phouse_modelled_base_w) = 0.0f;
+    id(oq_phouse_selected_feedforward_w) = 0.0f;
+    id(oq_phouse_room_feedback_w) = 0.0f;
+    id(oq_phouse_room_proportional_w) = 0.0f;
+    id(oq_phouse_room_integrating_w) = 0.0f;
+    id(oq_phouse_adaptive_w) = 0.0f;
     id(oq_P_hp_cap_w) = 0.0f;
     id(oq_P_deficit_w) = 0.0f;
   }
@@ -1029,8 +1099,6 @@ class Runtime {
         .publish_state(this->startup_phase_ == oq_power_house::StartupPhase::WAITING_INPUTS ? "waiting_inputs"
                                                                                             : "input_timeout");
   }
-
-  static bool near_(float value, float expected) { return std::isfinite(value) && std::fabs(value - expected) < 0.25f; }
 
   template <typename T>
   static void set_number_(T& number, float value) {
