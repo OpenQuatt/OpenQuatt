@@ -12,6 +12,8 @@
 namespace oq_power_house_dispatch {
 constexpr int kMaxLevel = 20;
 constexpr uint32_t kTopologyHoldMs = 180000, kDefrostHoldMs = 180000, kOilReturnHoldMs = 120000;
+constexpr float kThermalCorrectionMinimumScale = 0.80f, kThermalCorrectionMaximumScale = 1.20f;
+constexpr float kThermalCorrectionMinimumDeviationW = 250.0f, kThermalCorrectionMinimumPowerW = 500.0f;
 // clang-format off
 enum class Reason : uint8_t {
   IDLE = 0, FALLBACK_IDLE = 1, FALLBACK_HP1 = 2, FALLBACK_HP2 = 3,
@@ -128,6 +130,8 @@ struct DispatchTuning {
   float defrost_boost_min_w = 0.0f;
   int defrost_boost_steps = 1;
   bool defrost_boost_min_exclusive = false;
+  bool extension_floor_active = false;
+  float thermal_scale = 1.0f;
 };
 
 inline bool defrost_boost_demand_allowed(float requested_w, const DispatchTuning& tuning) {
@@ -227,6 +231,14 @@ inline bool electrical_limits_valid(const DispatchTuning& tuning) {
   return std::isfinite(tuning.soft_limit_w) && std::isfinite(tuning.peak_limit_w) && tuning.soft_limit_w >= 0.0f &&
          tuning.peak_limit_w >= tuning.soft_limit_w;
 }
+inline float thermal_correction_scale(float measured_w, float modelled_w) {
+  if (!std::isfinite(measured_w) || !std::isfinite(modelled_w) || measured_w < kThermalCorrectionMinimumPowerW ||
+      modelled_w < kThermalCorrectionMinimumPowerW)
+    return 1.0f;
+  const float ratio = measured_w / modelled_w;
+  if (!std::isfinite(ratio) || std::fabs(measured_w - modelled_w) <= kThermalCorrectionMinimumDeviationW) return 1.0f;
+  return std::max(kThermalCorrectionMinimumScale, std::min(kThermalCorrectionMaximumScale, ratio));
+}
 inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& tuning, int hp1_level, int hp2_level,
                                 float target_w, bool allow_feedback_upshift = false,
                                 PairPower reference_f1_power = nullptr) {
@@ -241,6 +253,7 @@ inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& t
     return result;
   const auto pair_power = reference_f1_power != nullptr ? reference_f1_power : in.pair_power;
   auto add_hp = [&](const HpInput& hp, int level) {
+    if (tuning.extension_floor_active && level > applied_level(hp)) return false;
     // Let the ODU respond before another modulation change; this never forbids
     // a stop allowed by the existing runtime and safety gates below.
     if (reference_f1_power == nullptr && level > 0 && hp.feedback_hold_level > 0 && applied_level(hp) > 0 &&
@@ -265,6 +278,11 @@ inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& t
     result.thermal_w = power[0];
     result.electrical_w = power[1];
   }
+  const float thermal_scale = std::isfinite(tuning.thermal_scale)
+                                  ? std::max(kThermalCorrectionMinimumScale,
+                                             std::min(kThermalCorrectionMaximumScale, tuning.thermal_scale))
+                                  : 1.0f;
+  result.thermal_w *= thermal_scale;
   if (!std::isfinite(result.thermal_w) || result.thermal_w < 0 || !std::isfinite(result.electrical_w) ||
       result.electrical_w < 0)
     return result;

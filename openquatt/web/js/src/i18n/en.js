@@ -1800,6 +1800,8 @@ export default {
     phouseCopy: "With these values OpenQuatt estimates how much heat your home needs. If you have this data from Quatt, you can use it here as a starting point.",
     defrostRecoveryTitle: "Recover heat after defrost",
     defrostRecoveryCopy: "Running heat pumps can temporarily deliver more heat while the room is below its setpoint.",
+    hydronicCorrectionTitle: "Experimental hydronic heat correction",
+    hydronicCorrectionCopy: "Off by default. When measured heat (flow × ΔT) differs from the performance map by at least 10%, Power House adjusts the thermal estimate used for level selection, capped at ±20%. This only applies with fresh measurements and a stable compressor level; electrical estimates and protections are unchanged.",
     sectionGroup: "Control",
     sectionTitle: "Heating strategy",
     sectionCopy: "Choose here how OpenQuatt controls your heating. The settings below adapt automatically.",

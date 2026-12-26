@@ -1800,6 +1800,8 @@ export default {
     phouseCopy: "Met deze waarden schat OpenQuatt hoeveel warmte je woning nodig heeft. Heb je deze gegevens van Quatt, dan kun je ze hier als startpunt gebruiken.",
     defrostRecoveryTitle: "Warmte inhalen na ontdooien",
     defrostRecoveryCopy: "Draaiende warmtepompen kunnen tijdelijk extra warmte leveren zolang de kamer onder de gewenste temperatuur zit.",
+    hydronicCorrectionTitle: "Experimentele correctie met waterzijdige warmte",
+    hydronicCorrectionCopy: "Staat standaard uit. Bij minstens 10% verschil tussen de warmtemeting (flow × ΔT) en de vermogenskaart past Power House de thermische schatting voor de levelkeuze aan, tot maximaal ±20%. Dit gebeurt alleen met verse metingen en een stabiele compressorstand; elektrische schattingen en beveiligingen veranderen niet.",
     sectionGroup: "Regeling",
     sectionTitle: "Verwarmingsstrategie",
     sectionCopy: "Kies hier hoe OpenQuatt je verwarming regelt. De instellingen hieronder passen zich automatisch aan.",

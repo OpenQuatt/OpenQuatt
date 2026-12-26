@@ -81,6 +81,13 @@ switch:
     entity_category: config
 
   - platform: template
+    id: ph_hydronic_correction_enabled
+    name: "Power House - Hydronic map correction"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+
+  - platform: template
     id: ph_run_extension_enabled
     # New name on purpose: ESPHome keys restored state by entity name, so a
     # switch state stored by firmware <= v0.58 must not override the default.
@@ -578,6 +585,7 @@ interval:
               (${oq_ot_room_setpoint_fresh_expr}),
               ${oq_water_cp_j_per_kgk},
               ${oq_cm_min_flow_lph},
+              ${oq_flow_mismatch_threshold_lph},
           });
           #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
           oq_ph_learning::runtime().refresh_shadow();

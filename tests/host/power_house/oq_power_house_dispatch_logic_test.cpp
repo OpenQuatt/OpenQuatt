@@ -52,6 +52,31 @@ void test_cold_weather_request_reaches_dispatch_and_deficit() {
     assert(fabsf(deficit - 1370.0f) < 0.01f);
   }
 }
+void test_hydronic_correction_can_select_a_better_compressor_level() {
+  assert(thermal_correction_scale(1980.0f, 2000.0f) == 1.0f);
+  assert(thermal_correction_scale(1750.0f, 2000.0f) == 1.0f);
+  assert(thermal_correction_scale(2250.0f, 2000.0f) == 1.0f);
+  assert(thermal_correction_scale(1749.0f, 2000.0f) < 1.0f);
+  assert(thermal_correction_scale(2251.0f, 2000.0f) > 1.0f);
+  assert(thermal_correction_scale(1600.0f, 2000.0f) == 0.8f);
+  assert(thermal_correction_scale(2400.0f, 2000.0f) == 1.2f);
+  assert(thermal_correction_scale(1700.0f, 2000.0f) == 0.85f);
+  assert(thermal_correction_scale(2300.0f, 2000.0f) == 1.15f);
+  assert(thermal_correction_scale(1000.0f, 2000.0f) == 0.8f);
+  assert(thermal_correction_scale(NAN, 2000.0f) == 1.0f);
+  assert(thermal_correction_scale(2000.0f, 0.0f) == 1.0f);
+
+  auto in = input();
+  in.requested_w = 2400.0f;
+  auto dispatch_tuning = tuning();
+  const auto uncorrected = decide_dispatch(in, dispatch_tuning, {});
+  assert(uncorrected.output_valid && uncorrected.hp1_level == 2);
+
+  dispatch_tuning.thermal_scale = thermal_correction_scale(1600.0f, 2000.0f);
+  const auto corrected = decide_dispatch(in, dispatch_tuning, {});
+  assert(corrected.output_valid && corrected.hp1_level == 3 && corrected.expected_w == 2400.0f);
+  assert(in.hp1.levels[corrected.hp1_level].electrical_w == 300.0f);
+}
 void expect_safe(const DispatchDecision& out, const DispatchInput& in, const DispatchTuning& cfg) {
   assert(out.hp1_level >= 0 && out.hp1_level <= kMaxLevel && out.hp2_level >= 0 && out.hp2_level <= kMaxLevel);
   assert((in.duo || out.hp2_level == 0) && out.owner_hp == owner(out.hp1_level, out.hp2_level));
@@ -937,6 +962,47 @@ void test_mild_weather_run_extension_drives_compressor_requests() {
   }
 }
 
+void test_run_extension_floor_does_not_upshift_an_active_compressor_for_hydronic_correction() {
+  namespace extension = oq_power_house_run_extension;
+  auto in = input();
+  in.hp1.candidate.previous_applied_level = 1;
+  in.hp1.levels[1].allowed = false;
+  auto cfg = tuning();
+  const auto minimum = run_extension_minimum(in, cfg, 100.0f, nullptr);
+  assert(minimum.thermal_w == 2000.0f && minimum.comfort_level == 2);
+
+  extension::Input extension_input;
+  extension_input.cycle_active = true;
+  extension_input.actual_heating_active = true;
+  extension_input.inputs_valid = true;
+  extension_input.heating_allowed = true;
+  extension_input.room_c = 20.0f;
+  extension_input.setpoint_c = 21.0f;
+  extension_input.base_requested_w = 100.0f;
+  extension_input.minimum_viable_w = minimum.thermal_w;
+  extension_input.minimum_viable_level = minimum.comfort_level;
+  extension_input.water_limit_factor = 1.0f;
+  extension::State extension_state;
+  extension_state.phase = extension::Phase::RUNNING;
+  extension_state.cycle_armed = true;
+  extension_state.last_setpoint_c = extension_input.setpoint_c;
+  const auto decision = extension::evaluate(extension_input, {}, extension_state);
+  assert(decision.next.phase == extension::Phase::EXTENDING && decision.floor_active);
+
+  cfg.extension_floor_active = decision.floor_active;
+  in.requested_w = extension::apply_to_request(decision, extension_input.base_requested_w);
+  const auto extended = decide_dispatch(in, cfg, {});
+  assert(extended.hp1_level <= 1);
+
+  extension_input.base_requested_w = 2100.0f;
+  const auto normal_decision = extension::evaluate(extension_input, {}, decision.next);
+  assert(normal_decision.next.phase == extension::Phase::RUNNING && !normal_decision.floor_active);
+  cfg.extension_floor_active = normal_decision.floor_active;
+  in.requested_w = extension::apply_to_request(normal_decision, extension_input.base_requested_w);
+  const auto ordinary = decide_dispatch(in, cfg, {});
+  assert(ordinary.hp1_level == 2);
+}
+
 void test_cold_weather_boiler_assist_tracks_remaining_demand() {
   auto in = input(false);
   const auto cfg = tuning();
@@ -1271,6 +1337,7 @@ void test_voluntary_stop_needs_a_comparable_proposed_owner() {
 }  // namespace
 int main() {
   test_cold_weather_request_reaches_dispatch_and_deficit();
+  test_hydronic_correction_can_select_a_better_compressor_level();
   test_extension_uses_only_active_units();
   test_actuator_hold_constrains_owner_swap();
   test_feedback_hold_prefers_upshift_before_starting_peer();
@@ -1291,6 +1358,7 @@ int main() {
   test_duo_switches_for_meaningful_power_savings();
   test_defrost_holds_single_owner_until_recovery_tail_ends();
   test_mild_weather_run_extension_drives_compressor_requests();
+  test_run_extension_floor_does_not_upshift_an_active_compressor_for_hydronic_correction();
   test_cold_weather_boiler_assist_tracks_remaining_demand();
   test_duo_holds_and_boost();
   test_duo_replays_1203_field_vector();

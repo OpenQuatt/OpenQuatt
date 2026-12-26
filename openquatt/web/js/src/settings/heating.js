@@ -766,6 +766,7 @@ import { getCurvePointDraft, getSimpleCurveDraft } from "../core/simple-curve.js
           </div>
           ${renderPowerHouseBaseFields()}
           ${hasEntity("phDefrostRecoveryEnabled") ? `<div class="oq-settings-grid">${renderSettingsSwitchField("phDefrostRecoveryEnabled", t("settingsHeating.defrostRecoveryTitle"), t("settingsHeating.defrostRecoveryCopy"))}</div>` : ""}
+          ${hasEntity("phHydronicCorrectionEnabled") ? `<div class="oq-settings-grid">${renderSettingsSwitchField("phHydronicCorrectionEnabled", t("settingsHeating.hydronicCorrectionTitle"), t("settingsHeating.hydronicCorrectionCopy"))}</div>` : ""}
         </div>
         ${renderPowerHouseAdvancedField()}
       `;
