@@ -254,7 +254,7 @@ class BleRequestHandler final : public AsyncWebHandler {
 
   bool canHandle(AsyncWebServerRequest* request) const override {
     const httpd_req_t* raw = *request;
-    if (!raw || !raw->uri) return false;
+    if (!raw) return false;
     const std::string_view path(raw->uri);
     return (request->method() == HTTP_GET && path == STATUS_PATH) ||
            (request->method() == HTTP_POST && (path == SAVE_PATH || path == SCAN_PATH));
