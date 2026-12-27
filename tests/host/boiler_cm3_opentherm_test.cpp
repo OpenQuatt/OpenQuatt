@@ -240,14 +240,16 @@ void test_missing_data_water_margin_and_baseline_permission() {
   assert(isnan(control.tick(in).target_c));
 }
 
-void test_in_target_band_keeps_continuous_heat_but_clears_dose() {
-  Control control;
-  auto in = field_inputs();
-  in.room_c = in.setpoint_c + 0.01f;
-  assert(isfinite(control.tick(in).target_c));
-  in.ch_applied = in.flame_on = true;
-  in.requested_power_w = 1800.0f;
-  assert(isnan(control.tick(in).target_c));
+void test_dose_requires_a_valid_room_below_target() {
+  for (const float room_c : {field_inputs().setpoint_c + 0.01f, NAN}) {
+    Control control;
+    auto in = field_inputs();
+    assert(isfinite(control.tick(in).target_c));
+    in.ch_applied = in.flame_on = true;
+    in.requested_power_w = 1800.0f;
+    in.room_c = room_c;
+    assert(isnan(control.tick(in).target_c));
+  }
 }
 
 void test_stale_room_blocks_an_otherwise_ready_dose() {
@@ -786,7 +788,7 @@ int main() {
   test_setpoint_recovery_in_room_model();
   test_start_holds_then_ramps_to_the_hydraulic_target();
   test_missing_data_water_margin_and_baseline_permission();
-  test_in_target_band_keeps_continuous_heat_but_clears_dose();
+  test_dose_requires_a_valid_room_below_target();
   test_stale_room_blocks_an_otherwise_ready_dose();
   test_continuous_start_waits_for_headroom_and_caps_the_boost();
   test_low_power_dose_waits_for_ignition_headroom();
