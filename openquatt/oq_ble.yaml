@@ -1,4 +1,7 @@
-# Passive Bluetooth thermometers for both Heatpump Controller Q topologies.
+# ==============================================================================
+# OpenQuatt - Passive Bluetooth thermometers for Q Single and Duo
+# ==============================================================================
+# The receiver starts only when enabled in the web app or restored from NVS.
 external_components:
   - source:
       type: local
