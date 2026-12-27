@@ -168,13 +168,26 @@ DewPointInput highest_dew_point(const BleConfig& config, const Measurement (&pai
   return result;
 }
 
+size_t retain_discoveries(Measurement (&devices)[CAPACITY], size_t count, const BleConfig& config, uint32_t now) {
+  size_t kept = 0;
+  for (size_t i = 0; i < count; ++i) {
+    const auto& device = devices[i];
+    if (!std::isfinite(device.read(now).temperature)) continue;
+    size_t j = 0;
+    while (j < config.count && config.paired[j].mac != device.mac) ++j;
+    if (j == config.count) devices[kept++] = device;
+  }
+  for (size_t i = kept; i < count; ++i) devices[i] = {};
+  return kept;
+}
+
 bool valid_config(const BleConfig& c) {
   if (c.count > CAPACITY) return false;
   bool room_found = c.room_mac == 0;
   for (uint8_t i = 0; i < c.count; ++i) {
     const auto& s = c.paired[i];
-    if (!s.mac || s.mac >= (uint64_t{1} << 48) || !std::memchr(s.name, 0, sizeof(s.name)) ||
-        !valid_sensor_name(s.name) || s.protocol < Protocol::BTHOME || s.protocol > Protocol::PVVX)
+    if (!valid_address(s.mac) || !std::memchr(s.name, 0, sizeof(s.name)) || !valid_sensor_name(s.name) ||
+        s.protocol < Protocol::BTHOME || s.protocol > Protocol::PVVX)
       return false;
     for (uint8_t j = 0; j < i; ++j)
       if (c.paired[j].mac == s.mac) return false;

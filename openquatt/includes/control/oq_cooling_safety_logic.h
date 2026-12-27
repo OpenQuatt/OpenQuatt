@@ -20,8 +20,8 @@ class CoolingSafetyRuntime {
 #ifdef USE_OPENQUATT_BLE
     const int mode = dew_source_mode_code();
     if (mode == 3 || mode == 5) {
-      const auto ble = esphome::openquatt_ble::dew_point(static_cast<uint32_t>(millis()));
-      auto guard = ble_guard(mode, ble.value, ble.required, id(cooling_dew_point_selected).get_raw_state());
+      const auto sources = dew_sources_(mode, static_cast<uint32_t>(millis()), ha_dew_stale_s_);
+      auto guard = ble_guard(mode, sources, id(cooling_dew_point_selected).get_raw_state());
       if (include_published && finite_value(guard.dew))
         guard.dew = fmaxf(guard.dew, id(cooling_dew_point_selected).state);
       return guard;
@@ -42,11 +42,21 @@ class CoolingSafetyRuntime {
   }
   bool ble_room_input_ready() const {
 #ifdef USE_OPENQUATT_BLE
-    if (id(cooling_room_request_required).state && id(room_temp_source).current_option() == "BLE")
-      return finite_value(oq_sensor_source::runtime().room_control_temperature());
+    if (id(cooling_room_request_required).state)
+      return ble_room_demand_.matches(oq_sensor_source::runtime().ble_room_demand());
 #endif
     return true;
   }
+#ifdef USE_OPENQUATT_BLE
+  void remember_cooling_demand() { pending_room_ = ble_room_demand_; }
+  void remember_cooling_dispatch() { ble_room_request_.dispatch(pending_room_); }
+  void publish_ble_actuator_request() { ble_room_request_.publish_actuator_request(); }
+  bool ble_room_start_blocked() const {
+    if (!id(cooling_room_request_required).state) return false;
+    return ble_room_request_.start_blocked(oq_sensor_source::runtime().ble_room_demand(),
+                                           id(cooling_request_active).state);
+  }
+#endif
   bool dew_available() const {
     const auto guard = live_ble_guard();
     return guard.active ? finite_value(guard.dew) : dew_selected_valid();
@@ -76,6 +86,11 @@ class CoolingSafetyRuntime {
                                  id(room_setpoint_selected).state,
                                  id(cooling_request_on_delta).state,
                                  id(cooling_request_off_delta).state};
+#ifdef USE_OPENQUATT_BLE
+    const auto current_room = oq_sensor_source::runtime().ble_room_demand();
+    if (!ble_room_demand_.matches(current_room)) request_latched_ = false;
+    ble_room_demand_ = current_room;
+#endif
     const bool room_request = update_room_request(input, request_latched_);
     room_request_ = room_request;
     // External support (a cooling Chill) adds a request only while cooling is enabled;
@@ -132,6 +147,13 @@ class CoolingSafetyRuntime {
   float safety_margin_selected() { return clamp_finite(id(cooling_safety_margin).state, 0.0f, 4.0f); }
   float selected_dew_point(uint32_t now_ms, uint32_t hold_ms, uint32_t ha_stale_s) {
     const int source_mode_code = dew_source_mode_code();
+    ha_dew_stale_s_ = ha_stale_s;
+    const auto sources = dew_sources_(source_mode_code, now_ms, ha_stale_s);
+    const auto selected = select_dew_point(source_mode_code, sources, now_ms, hold_ms, dew_selection_);
+    id(oq_cooling_dew_point_selected_hold_active) = selected.held;
+    return selected.value;
+  }
+  DewPointSources dew_sources_(int source_mode_code, uint32_t now_ms, uint32_t ha_stale_s) const {
     DewPointSources sources{id(cooling_dew_point_ha).state,
                             id(api_input_cooling_dew_point).state,
                             id(mqtt_cooling_dew_point).state,
@@ -145,9 +167,7 @@ class CoolingSafetyRuntime {
       sources.ble_required = ble.required;
     }
 #endif
-    const auto selected = select_dew_point(source_mode_code, sources, now_ms, hold_ms, dew_selection_);
-    id(oq_cooling_dew_point_selected_hold_active) = selected.held;
-    return selected.value;
+    return sources;
   }
   float minimum_safe_supply() {
     const auto guard = live_ble_guard();
@@ -204,11 +224,17 @@ class CoolingSafetyRuntime {
   }
 
  private:
+#ifdef USE_OPENQUATT_BLE
+  oq_input_source::BleRoomDemand ble_room_demand_, pending_room_;
+  oq_input_source::BleRoomRequest ble_room_request_;
+#endif
   bool request_latched_ = false;
   bool room_request_ = false;
   float fallback_night_min_current_c_ = NAN;
   int fallback_night_window_day_key_ = -1;
   DewPointSelectionState dew_selection_;
+  // Before the first selection, keep any valid HA input as a conservative lower bound.
+  uint32_t ha_dew_stale_s_ = 0;
   bool option_allows_fallback(const std::string& option) const {
     return option == "Allow without dew point, use dew point approximation" ||
            option == "Allow without dew point, use fallback" || option == "Allow without dew point";

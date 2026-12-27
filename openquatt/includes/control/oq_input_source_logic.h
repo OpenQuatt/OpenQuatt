@@ -21,6 +21,31 @@ enum class Source : uint8_t {
   BLE,
 };
 
+// A previously calculated request must not start on a different BLE room,
+// or after that room lost its fresh temperature during preflow.
+struct BleRoomDemand {
+  uint32_t generation = 0;
+  bool uses_ble = false;
+  bool matches(const BleRoomDemand& live) const {
+    if (!uses_ble && !live.uses_ble) return true;
+    return uses_ble && live.uses_ble && generation != 0 && generation == live.generation;
+  }
+};
+
+// Dispatch and actuator requests run on separate intervals. A new dispatch
+// cannot validate a command that the actuator still holds from an older room.
+class BleRoomRequest {
+ public:
+  void dispatch(BleRoomDemand room) { dispatched_ = room; }
+  void publish_actuator_request() { actuator_ = dispatched_; }
+  bool start_blocked(BleRoomDemand live, bool request_active = true) const {
+    return !actuator_.matches(live) || (actuator_.uses_ble && !request_active);
+  }
+
+ private:
+  BleRoomDemand dispatched_, actuator_;
+};
+
 struct NumericSample {
   float value = NAN;
   bool valid = false;

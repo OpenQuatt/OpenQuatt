@@ -73,7 +73,30 @@ test("BLE appears independently in room and dew inspectors on capable firmware",
     const markup = renderFocusedSource(signal);
     assert.match(getSelectMarkup(markup, key), /<option value="BLE"[^>]*>Bluetooth<\/option>/);
     assert.match(markup, /<oq-ble-settings data-context="(?:room|dew)"/);
+    state.busyAction = "save-" + key;
+    assert.match(renderFocusedSource(signal), new RegExp(`<select[^>]+data-oq-field="${key}"[^>]+disabled`));
+    state.busyAction = "";
   }
+});
+
+test("Auto uses the controller's BLE guard and never labels blocked or approximate cooling as HA", () => {
+  setSourceSelectionState(true);
+  for (const key of ["coolingGuardMode", "coolingBlockReason"]) assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes(key));
+  state.entities.coolingDewPointSource.option.push("BLE");
+  state.entities.coolingDewPointHa = valueEntity(10);
+  state.entities.coolingDewPointHaValid = binaryEntity(true);
+  state.entities.mqttCoolingDewPointValid = binaryEntity(false);
+  const summary = (mode, value) => {
+    state.entities.coolingGuardMode = valueEntity(mode);
+    state.entities.coolingDewPointSelected = valueEntity(value);
+    return getSignalMarkup(renderFocusedSource("cooling-dew-point"), "cooling-dew-point");
+  };
+  assert.match(summary("Dew point (BLE)", 13), /Bluetooth/);
+  assert.doesNotMatch(summary("Blocked", null), /HA-invoer/);
+  assert.match(summary("Fallback", null), /Dauwpuntsbenadering/);
+  assert.doesNotMatch(summary("Dew point", null), /HA-invoer/);
+  assert.match(summary("Dew point", 10), /HA-invoer/);
+  assert.match(summary("Dew point (BLE)", 13), /Bluetooth/);
 });
 
 function binaryEntity(active) {

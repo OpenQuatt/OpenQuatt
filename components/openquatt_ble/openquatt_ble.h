@@ -22,7 +22,7 @@ class OpenQuattBle : public Component {
  public:
   void setup() override;
   void loop() override;
-  float get_setup_priority() const override { return setup_priority::LATE; }
+  float get_setup_priority() const override { return setup_priority::WIFI; }
 #ifdef USE_OPENQUATT_BLE_NIMBLE
   void on_safe_shutdown() override {
     if (state_) radio_(false);
@@ -49,7 +49,7 @@ class OpenQuattBle : public Component {
     size_t discoveries{};
     Command command{};
     bool searching{}, ready{}, driver_failed{}, storage_error{}, storage_unknown{true};
-    bool radio_start_pending{};
+    bool radio_start_pending{}, start_on_first_loop{};
   };
   void register_http_handlers();
   void observe_(const Advertisement& adv);

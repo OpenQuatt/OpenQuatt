@@ -42,13 +42,18 @@ je de laatst ontvangen signaalsterkte in dBm, zodra er een waarde beschikbaar is
   meting van de overige sensoren gebruiken. De interface toont hoeveel
   toegewezen sensoren nog een geldige meting leveren. Als alle toegewezen
   Bluetooth-sensoren wegvallen, bepaalt de koelbeveiligingsmodus de reactie.
+  Bij **Auto** telt de toewijzing direct mee. Met een verplicht dauwpunt
+  blokkeert koeling bij volledige uitval, ook als een andere bron nog meet.
+  Bij dauwpuntsbenadering blijft een hoger geldig dauwpunt uit een andere
+  bron in **Auto** de ondergrens bepalen, inclusief de veiligheidsmarge.
 
 Koppelingen blijven lokaal op de controller opgeslagen. Na een herstart zijn
 meetwaarden pas geldig zodra nieuwe advertenties binnenkomen. Een meting
 verloopt na vijf minuten. Stel de sensor bij voorkeur in op een nieuwe meting
 om de 30 tot 60 seconden, zodat er marge is als OpenQuatt een advertentie mist.
 Laat voor dauwpuntbewaking temperatuur en relatieve luchtvochtigheid samen
-uitzenden. Bij BTHome met een packet ID vernieuwt een herhaling met hetzelfde
+uitzenden. Als een losse temperatuurmeting nieuwer is dan het laatste
+meetpaar, staat de leeftijd van dat paar bij het dauwpunt. Bij BTHome met een packet ID vernieuwt een herhaling met hetzelfde
 ID de meetleeftijd niet. Controleer de meetleeftijd en dekkingsstatus op de
 definitieve plek van de sensor.
 De instellingenbackup bevat in deze proef geen sensortoewijzingen. Kies

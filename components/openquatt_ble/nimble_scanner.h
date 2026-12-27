@@ -32,7 +32,7 @@ class NimbleScanner {
   void set_enabled(bool enabled);
   void service(uint32_t now);
   bool pop(Packet& packet);
-  bool ready() const { return synced_ && scanning_; }
+  bool ready() const { return !failed_ && enabled_ && synced_ && scanning_; }
   bool failed() const { return failed_; }
 
  private:

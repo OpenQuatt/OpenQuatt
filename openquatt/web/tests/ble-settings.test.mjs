@@ -6,6 +6,46 @@ globalThis.window = { localStorage: { getItem: () => null } };
 const { state } = await import("../js/src/core/state.js");
 const { bleChangeConfirmed, bleSensorName, bleSourceReading, renderBleModal, renderBleReadings, renderBleSettings } = await import("../js/src/settings/ble.js");
 
+test("BLE reads pause for firmware updates and hide stale readings until recovery", async t => {
+  let Settings, timer, calls = 0;
+  const previous = { document: globalThis.document, customElements: globalThis.customElements };
+  const hostWindow = globalThis.window;
+  const busy = state.updateInstallBusy;
+  const quiet = state.firmwareOtaQuietUntil;
+  t.after(() => {
+    Object.assign(globalThis, previous, { window: hostWindow });
+    state.updateInstallBusy = busy;
+    state.firmwareOtaQuietUntil = quiet;
+  });
+  globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  globalThis.customElements = { get() {}, define(_tag, ctor) { Settings = ctor; } };
+  globalThis.window = { ...hostWindow, location: { pathname: "/" }, setTimeout, clearTimeout };
+  t.mock.method(globalThis, "setTimeout", fn => { timer = fn; });
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++calls === 2) throw new Error("offline");
+    return { ok: true, json: async () => ({ revision: 1, enabled: true, ready: true, room_mac: "01",
+      sensors: [{ mac: "01", name: "Kamer", temperature_c: 20 }], discovered: [] }) };
+  });
+  await import("../js/src/settings/ble.js?polling");
+  const view = new Settings();
+  view.dataset = { context: "room" };
+  state.updateInstallBusy = true;
+  view.connectedCallback();
+  await timer();
+  state.updateInstallBusy = false;
+  state.firmwareOtaQuietUntil = Date.now() + 10000;
+  await timer();
+  assert.equal(calls, 0);
+  state.firmwareOtaQuietUntil = 0;
+  await timer();
+  assert.match(view.innerHTML, /20 °C/);
+  await timer();
+  assert.doesNotMatch(view.innerHTML, /20 °C/);
+  await timer();
+  assert.match(view.innerHTML, /20 °C/);
+  view.disconnectedCallback();
+});
+
 test("only firmware advertising BLE gets the management section", () => {
   state.entities = { roomTempSource: { option: ["MQTT"] } };
   assert.equal(renderBleSettings(), "");
@@ -26,6 +66,8 @@ test("the shared measurement cells distinguish zero, stale and missing readings"
   const status = { enabled: true, ready: true, sensors: [stale, missing], discovered: [found], max_sensors: 8 };
   const markup = renderBleReadings(status, false, false);
   const cells = sensor => markup.split('data-ble-sensor-reading="' + sensor.mac + '">')[1].split("</div>")[0];
+  const olderPair = renderBleReadings({ ...status, discovered: [{ ...found, dew_point_c: 3, age_s: 2, pair_age_s: 80 }] }, false, true);
+  assert.match(olderPair, /3 °C · 1 min 20 s geleden/);
   assert.match(cells(found), /Temp\.<\/span><span>0 °C/);
   assert.match(cells(found), /Vocht<\/span><span>0 %/);
   assert.match(cells(found), /Dauwpunt<\/span><span>—/);

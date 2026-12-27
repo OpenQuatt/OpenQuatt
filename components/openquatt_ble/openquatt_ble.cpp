@@ -104,7 +104,9 @@ void OpenQuattBle::setup() {
     s.storage_unknown = !load(s.candidate);
     if (!s.storage_unknown) s.config = s.candidate;
     s.storage_error = s.storage_unknown;
-    if (!s.storage_unknown) radio_(s.config.enabled);
+    // Register the endpoint before HTTPD starts. Radio initialisation must wait
+    // until the remaining network components have finished setup.
+    s.start_on_first_loop = !s.storage_unknown && s.config.enabled;
 #ifndef USE_OPENQUATT_BLE_NIMBLE
     tracker_->set_raw_advertisement_callback(
         {this, [](void* self, const ble_device_base::RawAdvertisement& adv) {
@@ -166,7 +168,7 @@ bool OpenQuattBle::radio_failed_() const {
 void OpenQuattBle::observe_(const Advertisement& adv) {
   auto& s = state_[0];
   const auto now = adv.received_at;
-  if (!s.config.enabled || s.storage_unknown || s.driver_failed) return;
+  if (!valid_address(adv.address) || !s.config.enabled || s.storage_unknown || s.driver_failed) return;
   size_t index = 0;
   while (index < s.config.count && s.config.paired[index].mac != adv.address) ++index;
   const bool paired = index < s.config.count;
@@ -190,6 +192,9 @@ void OpenQuattBle::observe_(const Advertisement& adv) {
   }
   m->mac = adv.address;
   m->protocol = f.protocol;
+  if (paired && s.config.room_mac == adv.address && m->have_temperature && now - m->temperature_ms > FRESH_MS &&
+      (m->counter < 0 || m->counter != f.counter))
+    ++s.room_generation;
   m->ingest(f, adv.rssi, now);
 }
 
@@ -222,9 +227,10 @@ Submit OpenQuattBle::submit_config(const BleConfig& candidate, uint32_t expected
   if (!guard) return Submit::BUSY;
   auto admitted = admission_(expected_revision);
   if (admitted != Submit::ACCEPTED) return admitted;
+  auto& s = state_[0];
+  if (s.driver_failed && candidate.enabled && !s.config.enabled) return Submit::UNAVAILABLE;
   if (!valid_config(candidate) || !observed_(candidate, millis()) || expected_revision == UINT32_MAX)
     return Submit::INVALID;
-  auto& s = state_[0];
   s.candidate = candidate;
   s.candidate.revision = expected_revision + 1;
   s.command = Command::CONFIG;
@@ -284,6 +290,7 @@ void OpenQuattBle::apply_(uint32_t now) {
     }
   }
   std::copy(std::begin(next), std::end(next), s.paired);
+  s.discoveries = retain_discoveries(s.discovered, s.discoveries, s.candidate, now);
   if (s.candidate.enabled != s.config.enabled) {
     s.searching = s.ready = false;
     s.discoveries = 0;
@@ -295,16 +302,22 @@ void OpenQuattBle::apply_(uint32_t now) {
 
 void OpenQuattBle::loop() {
   if (!state_) return;
+  auto& s = state_[0];
+  if (s.start_on_first_loop) {
+    std::lock_guard guard(lock_);
+    s.start_on_first_loop = false;
+    radio_(true);
+  }
 #ifdef USE_OPENQUATT_BLE_NIMBLE
   scanner_.service(millis());
   NimbleScanner::Packet packet;
   for (size_t i = 0; i < NimbleScanner::QUEUE_CAPACITY && scanner_.pop(packet); ++i) observe_(packet.view());
 #endif
   std::lock_guard guard(lock_);
-  auto& s = state_[0];
   const uint32_t now = millis();
-  s.ready = !s.storage_unknown && s.config.enabled && ready_();
+  s.ready = !s.driver_failed && !s.storage_unknown && s.config.enabled && ready_();
   if (!s.driver_failed && radio_failed_()) {
+    s.ready = false;
     s.driver_failed = true;
     s.searching = false;
     s.discoveries = 0;
@@ -360,7 +373,8 @@ bool OpenQuattBle::snapshot(BleSnapshot& out) {
   out.discovered_count = 0;
   for (size_t i = 0; i < s.discoveries; ++i) {
     const auto& d = s.discovered[i];
-    if (!find(s.config.paired, s.config.count, d.mac, d.protocol)) out.discovered[out.discovered_count++] = d.read(now);
+    const auto reading = d.read(now);
+    if (std::isfinite(reading.temperature)) out.discovered[out.discovered_count++] = reading;
   }
   return true;
 }

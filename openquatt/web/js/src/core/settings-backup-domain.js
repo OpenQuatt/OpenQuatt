@@ -154,7 +154,7 @@ export function isSettingsBackupMqttSourceSelection(key, value) {
 }
 
 export function isLocalBleSourceSelection(key, value) {
-  return (key === "roomTempSource" || key === "coolingDewPointSource") && value === "BLE";
+  return (key === "roomTempSource" || key === "coolingDewPointSource") && String(value || "").trim() === "BLE";
 }
 
 export function collectUnknownSettingsBackupItems(settings, sections) {

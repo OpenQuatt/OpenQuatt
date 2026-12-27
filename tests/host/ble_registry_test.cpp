@@ -40,7 +40,24 @@ static void test_partial_dew_point_coverage() {
   assert(!highest_dew_point(config, paired, all_expired).required);
 }
 
+static void test_discovery_lifecycle() {
+  assert(!valid_address(0) && !valid_address(uint64_t{1} << 48) && valid_address(1));
+  Measurement devices[CAPACITY]{};
+  for (size_t i = 0; i < 3; ++i) {
+    devices[i].mac = i + 1;
+    devices[i].ingest({Protocol::BTHOME, 20.0f, 50.0f}, -63, i == 1 ? 0 : 20);
+  }
+  BleConfig config{};
+  config.count = 1;
+  config.paired[0].mac = 1;
+  const auto left = retain_discoveries(devices, 3, config, FRESH_MS + 1);
+  assert(left == 1 && devices[0].mac == 3 && devices[1].mac == 0 && devices[2].mac == 0);
+  config.count = 0;
+  assert(retain_discoveries(devices, left, config, FRESH_MS + 21) == 0);
+}
+
 int main() {
+  test_discovery_lifecycle();
   test_partial_dew_point_coverage();
   const uint64_t mac = 0xA4C138123456;
   Frame f{};

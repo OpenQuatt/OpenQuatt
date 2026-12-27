@@ -93,7 +93,7 @@ class Runtime {
     using namespace esphome::openquatt_incident_manager;
     restart_handoff::PowerHouseResumeState saved{};
     if (!take_power_house_resume(&saved)) return;
-    const float room = id(room_temp_selected).state;
+    const float room = oq_sensor_source::runtime().room_control_temperature();
     const auto target = oq_warmup_runtime::runtime().control_target(
         id(room_setpoint_selected).state, id(oq_warmup_trigger_c).state, id(oq_warmup_enabled).state, room);
     if (restart_handoff::may_restore_power_house(saved, true, room, target.effective_c))
@@ -122,9 +122,9 @@ class Runtime {
       return;
     }
 
-    const auto warmup =
-        oq_warmup_runtime::runtime().control_target(id(room_setpoint_selected).state, id(oq_warmup_trigger_c).state,
-                                                    id(oq_warmup_enabled).state, id(room_temp_selected).state);
+    const float room_c = oq_sensor_source::runtime().room_control_temperature();
+    const auto warmup = oq_warmup_runtime::runtime().control_target(
+        id(room_setpoint_selected).state, id(oq_warmup_trigger_c).state, id(oq_warmup_enabled).state, room_c);
     const float effective_target_c = warmup.effective_c;
     const bool warming = warmup.limited;
     if (id(oq_strategy_output_source_code) != 3) this->dispatch_state_ = {};
@@ -168,7 +168,7 @@ class Runtime {
         id(house_cold_temp_c).state,
         id(house_zero_power_temp_c).state,
         id(house_rated_power_w).state,
-        id(room_temp_selected).state,
+        room_c,
         effective_target_c,
         id(external_heat_demand_selected).state,
         id(oq_water_temp_limit_factor),
@@ -458,7 +458,6 @@ class Runtime {
     // model and never counts as house deficit for boiler assist.
     const float base_requested_w = requested_w;
     const float base_last_w = next_last_w;
-    const float room_c = id(room_temp_selected).state;
     // Run extension follows the real comfort goal, avoiding an artificial
     // stop/warm-restart latch at every intermediate target. Its floor is Pmin.
     const float setpoint_c = id(room_setpoint_selected).state;
@@ -695,6 +694,9 @@ class Runtime {
                warmup_power.minimum_w, warmup_power.extra_w, warmup_power.before_caps_w, warmup_power.after_caps_w,
                dispatch.hp1_level, dispatch.hp2_level);
     }
+#ifdef USE_OPENQUATT_BLE
+    ble_room_request_.dispatch(oq_sensor_source::runtime().ble_room_demand());
+#endif
     id(oq_ph_request_hp1_level) = dispatch.hp1_level;
     id(oq_ph_request_hp2_level) = dispatch.hp2_level;
     id(oq_ph_request_owner_hp) = dispatch.owner_hp;
@@ -847,6 +849,14 @@ class Runtime {
   float run_extension_effective_w() const { return this->run_ext_effective_w_; }
   float run_extension_comfort_stop_c() const { return this->run_ext_comfort_stop_c_; }
   float run_extension_warm_restart_c() const { return this->run_ext_warm_restart_c_; }
+
+#ifdef USE_OPENQUATT_BLE
+  void publish_ble_actuator_request() { ble_room_request_.publish_actuator_request(); }
+  bool ble_room_start_blocked() const {
+    return !id(oq_heating_external_support_run) &&
+           ble_room_request_.start_blocked(oq_sensor_source::runtime().ble_room_demand());
+  }
+#endif
 
   bool pending_setpoint_restart_blocked(uint32_t now_ms, bool ot_room_fresh, bool ot_setpoint_fresh,
                                         uint32_t ha_stale_s, uint32_t api_room_stale_s,
@@ -1049,6 +1059,9 @@ class Runtime {
   std::array<oq_compressor_feedback::Observer, 2> compressor_feedback_{};
   bool was_warming_ = false;
   oq_heat_intent::State intent_state_;
+#ifdef USE_OPENQUATT_BLE
+  oq_input_source::BleRoomRequest ble_room_request_;
+#endif
   oq_power_house::DemandState demand_state_;
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
   oq_power_house::DemandEvaluationFrame demand_frame_;

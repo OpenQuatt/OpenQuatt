@@ -1,7 +1,8 @@
 import { state } from "../core/state.js";
+import { isFirmwareOtaQuietActive } from "../core/firmware-quiet.js";
 import { renderOqIcon } from "../core/config.js";
 import { escapeHtml } from "../core/html.js";
-import { renderModalShell } from "../core/modal-shell.js";
+import { handleModalKeyNavigation, renderModalShell } from "../core/modal-shell.js";
 import { getBasePath } from "../core/url-path.js";
 import { createCancellationController, fetchWithTimeout } from "../core/browser-utils.js";
 import { formatNumber, t } from "../i18n/index.js";
@@ -34,7 +35,7 @@ export function renderBleModal() {
     copy: t("ble.sourceHint"),
     className: "oq-helper-modal--bluetooth oq-helper-modal--scrollable",
     closeAction: "close-system-modal",
-    closeLabel: t("ble.close"),
+    closeLabel: t("common.close"),
     bodyMarkup: '<oq-ble-settings data-context="modal" class="oq-ble"></oq-ble-settings>',
   });
 }
@@ -116,7 +117,8 @@ function measurementValues(sensor) {
   return [
     finite(sensor.temperature_c) ? measure(sensor.temperature_c, "°C") : "",
     finite(sensor.humidity_pct) ? measure(sensor.humidity_pct, "%") : "",
-    finite(sensor.dew_point_c) ? measure(sensor.dew_point_c, "°C") : "",
+    finite(sensor.dew_point_c) ? measure(sensor.dew_point_c, "°C") +
+      (sensor.pair_age_s > sensor.age_s ? " · " + t("ble.age", { age: formatReadingAge(sensor.pair_age_s) }) : "") : "",
     finite(sensor.temperature_c) ? age : [t(age ? "ble.expired" : "ble.never"), age].filter(Boolean).join(" · "),
   ];
 }
@@ -194,7 +196,7 @@ function roomOptionReading(status, sensor) {
 function renderRoomPicker(status, locked, readings) {
   return `<section id="oq-ble-room-picker" class="oq-ble-room-picker" aria-labelledby="oq-ble-room-picker-title">
     <div class="oq-ble-section-head"><h3 id="oq-ble-room-picker-title">${safe(t("ble.roomSelect"))}</h3>
-      ${button("ble.back", "room-back")}</div>
+      ${button("common.back", "room-back")}</div>
     <ul>${status.sensors.map(sensor => {
       const selected = sensor.mac === status.room_mac;
       return `<li><button type="button" class="oq-helper-button oq-helper-button--ghost oq-ble-room-option"
@@ -272,7 +274,7 @@ export function renderBleReadings(status, locked, searched, readings = true, sea
 }
 
 const errors = { forbidden: "ble.auth", invalid_configuration: "ble.invalid", stale_configuration: "ble.conflict",
-  configuration_busy: "ble.busy", ble_unavailable: "ble.unavailable" };
+  configuration_busy: "ble.busy", ble_unavailable: "ble.notReady" };
 
 function request(endpoint, body, signal) {
   return fetchWithTimeout(getBasePath() + "/openquatt/ble/" + endpoint, {
@@ -289,6 +291,7 @@ function request(endpoint, body, signal) {
 
 // Integrations, sensor selection and the dialog share one short-lived status request.
 const hosts = new Set();
+const currentModal = () => [...hosts].find(host => host.dataset.context === "modal");
 let snapshot = null;
 let expected = null;
 let writing = null;
@@ -300,6 +303,8 @@ let searchStopped = false;
 let editor = null;
 let lastRead = 0;
 let modalOpen = false;
+// A parent render can replace the custom element while the dialog is open.
+let choosingRoom = false;
 let timer, controller, readTask;
 
 function refreshViews() {
@@ -351,12 +356,16 @@ async function loadStatus(signal) {
       notice = "ble.storage";
     }
   } catch (error) {
-    if (!signal.aborted) offline = error.labelKey || "ble.error";
+    if (!signal.aborted) {
+      snapshot = null;
+      offline = error.labelKey || "ble.error";
+    }
   }
 }
 
 async function poll() {
   if (!hosts.size || document.hidden || writing || readTask) return;
+  if (state.updateInstallBusy || isFirmwareOtaQuietActive()) return queuePoll(2000);
   controller = createCancellationController();
   readTask = loadStatus(controller.signal);
   await readTask;
@@ -373,7 +382,7 @@ async function poll() {
 }
 
 async function write(endpoint, params, revision = snapshot?.revision, onConfirmed) {
-  if (!snapshot?.csrf_token || offline || writing || expected || snapshot.pending) return;
+  if (!snapshot?.csrf_token || writing || expected || snapshot.pending) return;
   const token = snapshot.csrf_token;
   writing = params;
   notice = "";
@@ -382,6 +391,7 @@ async function write(endpoint, params, revision = snapshot?.revision, onConfirme
   controller?.abort();
   await readTask;
   try {
+    if (state.updateInstallBusy || isFirmwareOtaQuietActive()) return;
     const ack = await request(endpoint, { ...params, csrf_token: token, revision });
     if (ack.ok !== true || !Number.isSafeInteger(ack.revision)) throw new Error();
     expected = { params, target: ack.revision, deadline: Date.now() + 15000, editor, onConfirmed };
@@ -399,7 +409,7 @@ function closeEditor() {
   const mac = editor.sensor.mac;
   editor = null;
   queueMicrotask(() => {
-    const view = [...hosts].find(host => host.dataset.context === "modal");
+    const view = currentModal();
     if (!view) return;
     const control = [...view.querySelectorAll('[data-ble="edit"], [data-ble="add"]')]
       .find(button => button.dataset.mac === mac && !button.disabled);
@@ -412,7 +422,7 @@ function renderEditor(draft) {
   const sensor = draft.sensor;
   const details = [sensor.mac, sensor.protocol, signalReading(sensor)].filter(Boolean);
   return `<section class="oq-ble-section oq-ble-editor">
-    <div class="oq-ble-section-head"><h3>${safe(t(draft.saved ? "ble.editSensor" : "ble.addSensor"))}</h3>${button("ble.back", "cancel")}</div>
+    <div class="oq-ble-section-head"><h3>${safe(t(draft.saved ? "ble.editSensor" : "ble.addSensor"))}</h3>${button("common.back", "cancel")}</div>
     <label class="oq-ble-field">${safe(t("ble.name"))}<input class="oq-helper-input" name="bluetooth-sensor-name" type="text" maxlength="32" value="${safe(draft.name)}"></label>
     <label class="oq-settings-mqtt-toggle"><input name="bluetooth-required-dew-point" type="checkbox" ${draft.dew ? "checked" : ""}
       ${!draft.dew && !finite(sensor.dew_point_c) ? "disabled" : ""}><span>${safe(t("ble.dewRequired"))}</span></label>
@@ -450,8 +460,9 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
     hosts.delete(this);
     this.dialog?.removeEventListener("keydown", this.keyboard);
     queueMicrotask(() => {
-      modalOpen = [...hosts].some(view => view.dataset.context === "modal");
+      modalOpen = Boolean(currentModal());
       if (!modalOpen) {
+        choosingRoom = false;
         editor = null;
         if (!snapshot?.scanning) searched = false;
       }
@@ -484,9 +495,9 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
     }
     const body = this.querySelector("[data-ble-body]");
     if (focus) this.focusControl = focus;
-    const locked = Boolean(writing || expected || snapshot?.pending || !snapshot?.csrf_token || offline);
+    const locked = Boolean(writing || expected || snapshot?.pending || !snapshot?.csrf_token);
     const activeChange = writing || expected?.params;
-    const content = snapshot ? renderBleReadings(snapshot, locked, searched, false, searchStopped, this.roomPickerOpen, activeChange?.active)
+    const content = snapshot ? renderBleReadings(snapshot, locked, searched, false, searchStopped, choosingRoom, activeChange?.active)
       : offline ? "" : safe(t("ble.loading"));
     if (this.previous !== content) {
       const active = this.getRootNode().activeElement;
@@ -556,7 +567,7 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
     if (region.textContent !== messageText) region.textContent = messageText;
     const retry = this.querySelector('[data-ble="retry"]');
     const canRetry = offline || notice === "ble.unconfirmed" || notice === "ble.conflict";
-    if (canRetry && !retry) region.insertAdjacentHTML("afterend", button("ble.retry", "retry"));
+    if (canRetry && !retry) region.insertAdjacentHTML("afterend", button("common.retry", "retry"));
     else if (!canRetry && retry) retry.remove();
   }
 
@@ -567,7 +578,7 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
   }
 
   closeRoomPicker() {
-    this.roomPickerOpen = false;
+    choosingRoom = false;
     this.focusControl = "room-picker:";
   }
 
@@ -581,9 +592,9 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
     }
     if (action === "scan") write("scan", { active: snapshot.scanning ? "0" : "1" });
     if (action === "room-picker") {
-      this.roomPickerOpen = !this.roomPickerOpen;
+      choosingRoom = !choosingRoom;
       const selected = snapshot.room_mac || snapshot.sensors[0]?.mac;
-      this.paint(this.roomPickerOpen && selected ? `room:${selected}` : "room-picker:");
+      this.paint(choosingRoom && selected ? `room:${selected}` : "room-picker:");
     }
     if (action === "room-back") {
       this.closeRoomPicker();
@@ -596,7 +607,7 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
         this.paint("room-picker:");
       } else {
         write("save", { action: "room", mac }, snapshot.revision, () => {
-          if (this.isConnected && this.roomPickerOpen) this.closeRoomPicker();
+          if (choosingRoom) currentModal()?.closeRoomPicker();
         });
       }
     }
@@ -604,7 +615,7 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
       const saved = action === "edit";
       const sensor = (saved ? snapshot.sensors : snapshot.discovered).find(item => item.mac === el.dataset.mac);
       if (!sensor) return;
-      this.roomPickerOpen = false;
+      choosingRoom = false;
       editor = { sensor, saved, revision: snapshot.revision, name: bleSensorName(sensor), dew: Boolean(sensor.use_dew_point) };
       notice = "";
       this.paint();
@@ -634,27 +645,17 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
   }
 
   handleDialogKey(event) {
-    if (event.key === "Escape") {
-      event.preventDefault();
+    handleModalKeyNavigation(event, '[role="dialog"]', () => {
       if (editor) {
         closeEditor();
         this.paint();
-      } else if (this.roomPickerOpen) {
+      } else if (choosingRoom) {
         this.closeRoomPicker();
         this.paint("room-picker:");
       } else {
         this.dialog.querySelector(".oq-helper-modal-close").click();
       }
-    }
-    if (event.key !== "Tab") return;
-    const focusable = [...this.dialog.querySelectorAll("button, input, select, summary, a[href]")]
-      .filter(el => !el.disabled && el.getClientRects().length);
-    const target = event.shiftKey ? focusable.at(-1) : focusable[0];
-    const boundary = event.shiftKey ? focusable[0] : focusable.at(-1);
-    if (target && (document.activeElement === boundary || !focusable.includes(document.activeElement))) {
-      event.preventDefault();
-      target.focus();
-    }
+    });
   }
 }
 

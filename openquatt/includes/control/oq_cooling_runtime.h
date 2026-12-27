@@ -123,6 +123,10 @@ class Runtime {
 
     const auto decision = oq_cooling::demand_runtime().tick(input, tuning);
     const auto& cooling = oq_cooling::demand_runtime().state();
+#ifdef USE_OPENQUATT_BLE
+    // Keep the room identity with this demand, not the next template evaluation.
+    safety.remember_cooling_demand();
+#endif
     id(oq_cooling_demand_raw) = cooling.limited_demand;
     id(oq_cooling_stop_reason_code) = cooling.water_cycle.stop_reason_code;
     if (decision.arm_minimum_off_stop) id(oq_cooling_min_off_stop_pending) = true;
@@ -231,6 +235,9 @@ class Runtime {
 #endif
     id(oq_P_hp_cap_w) = 0.0f;
     id(oq_P_deficit_w) = 0.0f;
+#ifdef USE_OPENQUATT_BLE
+    oq_cooling_safety::runtime().remember_cooling_dispatch();
+#endif
     id(oq_cooling_request_hp1_level) = routing.hp1_request;
     id(oq_cooling_request_hp2_level) = routing.hp2_request;
     id(oq_cooling_request_owner_hp) = routing.owner;

@@ -39,6 +39,14 @@ class Runtime {
 #endif
     return id(room_temp_selected).has_state() ? id(room_temp_selected).state : NAN;
   }
+#ifdef USE_OPENQUATT_BLE
+  oq_input_source::BleRoomDemand ble_room_demand() const {
+    if (resolved_room_.route != oq_sources::LearningSourceRoute::BLE_ROOM &&
+        (!id(room_temp_source).has_state() || id(room_temp_source).current_option() != "BLE"))
+      return {};
+    return {isfinite(room_control_temperature()) ? resolved_room_.configuration_generation : 0U, true};
+  }
+#endif
   oq_sources::ResolvedLearningSource resolved_room_temperature() const {
 #ifdef USE_OPENQUATT_BLE
     if (resolved_room_.route == oq_sources::LearningSourceRoute::BLE_ROOM && !isfinite(room_control_temperature()))

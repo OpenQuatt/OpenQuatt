@@ -428,15 +428,12 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       const source = String(getEntityValue("coolingDewPointSource") || "").trim();
       const supportsBle = getSelectEntityOptions(state.entities.coolingDewPointSource).includes("BLE");
       if (supportsBle && (source === "Auto" || source === "BLE")) {
-        const mode = String(getEntityValue("coolingGuardMode") || "");
-        if (getEntityValue("coolingBlockReason") === "BLE dew point unavailable") {
-          return optionLabel("BLE dew point unavailable");
-        }
-        if (mode === "Dew point (BLE)") return optionLabel("BLE");
-        if (source === "BLE") {
-          const value = String(getEntityValue("coolingDewPointSelected")).trim();
-          return value && Number.isFinite(Number(value)) ? optionLabel("BLE") : optionLabel("BLE dew point unavailable");
-        }
+        const mode = getEntityValue("coolingGuardMode");
+        if (getEntityValue("coolingBlockReason") === "BLE dew point unavailable") return t("ble.dewUnavailable");
+        if (mode === "Fallback" || mode === "Fallback blocked" || mode === "User responsibility") return optionLabel(mode);
+        if (!mode || mode === "Blocked" || !hasEntity("coolingDewPointSelected") || !hasUsableSourceValue("coolingDewPointSelected"))
+          return t("common.unavailable");
+        if (mode === "Dew point (BLE)" || source === "BLE") return optionLabel("BLE");
       }
       if (source === "Home Assistant") {
         return isValidNumericSource("coolingDewPointHa", "coolingDewPointHaValid") ? optionLabel("HA input") : t("settingsIntegrations.dewHaMissing");
@@ -644,7 +641,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
               <span><label for="${escapeHtml(fieldId)}">${escapeHtml(label)}</label></span>
               ${config.infoCopy ? renderSettingsInfoToggle(config.infoId || key, config.infoTitle || label, config.infoCopy, "i", "", config.infoDetail) : ""}
             </div>
-            <select id="${escapeHtml(fieldId)}" class="oq-helper-select" data-oq-field="${escapeHtml(key)}"${statusId ? ` aria-describedby="${escapeHtml(statusId)}"` : ""} ${state.loadingEntities || ((key === "waterSupplySource" || key === "localWaterSupplyTempSource" || key === "qFlowPath") && Boolean(state.busyAction)) ? "disabled" : ""}>
+            <select id="${escapeHtml(fieldId)}" class="oq-helper-select" data-oq-field="${escapeHtml(key)}"${statusId ? ` aria-describedby="${escapeHtml(statusId)}"` : ""} ${state.loadingEntities || ((key === "waterSupplySource" || key === "localWaterSupplyTempSource" || key === "qFlowPath" || key === "roomTempSource" || key === "coolingDewPointSource") && Boolean(state.busyAction)) ? "disabled" : ""}>
               ${unavailableCurrentPlaceholder}${optionMarkup}
             </select>
             ${statusId ? `<small id="${escapeHtml(statusId)}" role="status">${escapeHtml(config.status)}</small>` : ""}

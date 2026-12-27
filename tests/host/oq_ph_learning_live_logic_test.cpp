@@ -84,6 +84,9 @@ void test_every_selected_route_uses_its_selected_value() {
   const auto room =
       resolved_learning_measurement(selected_source(oq_sources::LearningSourceRoute::API_ROOM, 20.5f), kNowMs);
   assert(room.timing.max_age_ms == 120000U && room.timing.max_skew_ms == 30000U);
+  const auto ble =
+      resolved_learning_measurement(selected_source(oq_sources::LearningSourceRoute::BLE_ROOM, 20.5f), kNowMs);
+  assert(ble.valid && ble.source_generation == 4U && ble.timing.max_age_ms == room.timing.max_age_ms);
   const auto flow =
       resolved_learning_measurement(selected_source(oq_sources::LearningSourceRoute::FLOW_AGGREGATE, 750.0f), kNowMs);
   assert(flow.timing.max_age_ms == 45000U && flow.timing.max_skew_ms == 30000U);

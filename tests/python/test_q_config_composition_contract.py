@@ -53,6 +53,7 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 )
                 self.assertNotIn("cic_polling_switch", config["openquatt_usage_telemetry"])
                 self.assertNotIn("openquatt_cic", config)
+                self.assertNotIn("openquatt_ble", config)
                 self.assertEqual([str(bus["uart_id"]) for bus in config["openquatt_modbus"]], ["uart_bus"])
                 self.assertNotIn("modbus_server", config)
                 self.assertEqual(config.get("modbus", []), [])
@@ -139,6 +140,21 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 self.assertEqual(config["esphome"]["name"], "openquatt-test")
                 self.assertEqual(config["esphome"]["project"]["name"], "openquatt.test")
                 self.assertIn("openquatt_weather", config)
+
+    @unittest.skipUnless(importlib.util.find_spec("esphome"), "ESPHome is required for package composition")
+    def test_q_duo_nimble_is_opt_in_and_only_extends_temperature_and_dew(self) -> None:
+        from esphome.config import read_config
+        from esphome.core import CORE
+
+        self.addCleanup(CORE.reset)
+        CORE.reset()
+        CORE.config_path = ROOT / "configs/heatpump_controller_q/duo.yaml"
+        config = read_config({"oq_include_ble_nimble": "true"})
+        self.assertIsNotNone(config)
+        self.assertEqual(config["openquatt_ble"]["backend"], "nimble")
+        self.assertNotIn("esp32_ble_tracker", config)
+        enabled = {str(item["id"]) for item in config["select"] if "BLE" in item.get("options", [])}
+        self.assertEqual(enabled, {"room_temp_source", "cooling_dew_point_source"})
 
     def test_release_targets_only_pin_topology(self) -> None:
         for target, flag in (

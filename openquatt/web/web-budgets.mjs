@@ -164,8 +164,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Tariefhistorie met interne navigatie, periodeteller en correctiebedragen (Node 24.14.1).
     // Historical tariff management and fixed completions (Node 24.14.1).
     // dev 0c1e822a adds 2,462 B raw over 4d9ed89a, measured with Node 24.14.1.
-    // BLE on dev bbac7d4b: +23,356 B raw / +7,651 B gzip (Node 24.14.1).
-    raw: 1_789_918,
+    // BLE on dev bbac7d4b: +23,022 B raw / +7,614 B gzip (Node 24.14.1).
+    raw: 1_789_584,
     gzipBaselineCeiling: 516_350,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.

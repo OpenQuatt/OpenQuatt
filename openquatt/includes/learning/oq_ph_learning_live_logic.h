@@ -442,6 +442,7 @@ inline MeasurementTimingContract selected_timing(oq_sources::LearningSourceRoute
     case LearningSourceRoute::HA_SETPOINT:
     case LearningSourceRoute::API_ROOM:
     case LearningSourceRoute::API_SETPOINT:
+    case LearningSourceRoute::BLE_ROOM:
     case LearningSourceRoute::MQTT_ROOM:
     case LearningSourceRoute::MQTT_SETPOINT:
       return kRoomLearningTiming;

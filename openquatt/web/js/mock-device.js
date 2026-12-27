@@ -1070,7 +1070,7 @@
     }
 
     const ble = mockBleStatus();
-    if (source === "BLE" || (source === "Auto" && ble.dew_required)) {
+    if (supportsBle() && (source === "BLE" || (source === "Auto" && ble.dew_required))) {
       if (!ble.dew_valid) {
         selected = NaN;
         guardMode = "Geen geldig dauwpunt";
@@ -2399,7 +2399,7 @@
     setEntity("select", "Cooling Dew Point Source", {
       value: "Auto",
       state: "Auto",
-      option: ["Auto", "Home Assistant", "MQTT", ...(state.hardware === "heatpump_controller_q" ? ["BLE"] : [])],
+      option: ["Auto", "Home Assistant", "MQTT", ...(supportsBle() ? ["BLE"] : [])],
     });
     setEntity("select", "Water Supply Source", {
       value: "Local",
@@ -2457,7 +2457,7 @@
     setEntity("select", "Room Temperature Source", {
       value: "OT thermostat",
       state: "OT thermostat",
-      option: ["OT thermostat", "HA input", "MQTT", ...(state.hardware === "heatpump_controller_q" ? ["BLE"] : [])],
+      option: ["OT thermostat", "HA input", "MQTT", ...(supportsBle() ? ["BLE"] : [])],
     });
     setEntity("select", "Room Setpoint Source", {
       value: "OT thermostat",
@@ -2860,7 +2860,7 @@
     for (const [name, fallback] of [["Room Temperature Source", "OT thermostat"], ["Cooling Dew Point Source", "Auto"]]) {
       const entity = getEntity("select", name);
       if (!Array.isArray(entity?.option)) continue;
-      if (state.hardware === "heatpump_controller_q") {
+      if (supportsBle()) {
         if (!entity.option.includes("BLE")) entity.option.push("BLE");
       } else if (entity.option.includes("BLE")) {
         entity.option = entity.option.filter(option => option !== "BLE");
@@ -6287,6 +6287,10 @@
     return mockResponse(202, { ticket: ++mockLineTicket });
   }
 
+  function supportsBle() {
+    return state.hardware === "heatpump_controller_q" && state.installation === "duo";
+  }
+
   const mockBleDevices = [
     { mac: "DA:11:22:33:44:01", protocol: "bthome_v2", advertised_name: "BTHome Werkkamer", temperature_c: 21.6, humidity_pct: 58, dew_point_c: 13 },
     { mac: "DA:11:22:33:44:02", protocol: "atc1441", advertised_name: "ATC_4402", temperature_c: 19.4, humidity_pct: 46, dew_point_c: 7.5 },
@@ -6316,7 +6320,7 @@
   }
 
   function handleMockBle(endpoint, method, body) {
-    if (state.hardware !== "heatpump_controller_q") return mockResponse(404, {});
+    if (!supportsBle()) return mockResponse(404, {});
     if (method === "GET" && endpoint === "status") return mockResponse(200, mockBleStatus());
     const form = new URLSearchParams(body);
     if (method !== "POST") return mockResponse(405, {});
@@ -6326,7 +6330,7 @@
     const sensor = mockBle.sensors.find(item => item.mac === mac);
     const action = form.get("action");
     if (endpoint === "scan" && mockBle.enabled) {
-      mockBle.scanUntil = form.get("active") === "1" ? Date.now() + 30000 : 0;
+      mockBle.scanUntil = form.get("active") === "1" ? Date.now() + 60000 : 0;
       mockBle.found ||= mockBle.scanUntil > 0;
     } else if (endpoint === "save") {
       if (action === "enable") {

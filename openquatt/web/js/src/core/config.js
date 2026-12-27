@@ -1530,6 +1530,8 @@
     "otThermostatCoolingEnable",
     "coolingEnableHa",
     "coolingEnableHaValid",
+    "coolingGuardMode",
+    "coolingBlockReason",
     "coolingDewPointSelected",
     "coolingDewPointHa",
     "coolingDewPointHaValid",

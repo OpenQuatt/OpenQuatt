@@ -388,7 +388,35 @@ void test_heat_pump_display_flow() {
   assert(heat_pump_display_flow(true, true, Generation::V1, 0, -1, INFINITY, 400) == 400);
 }
 
+static void test_ble_room_identity_follows_the_actuator_request() {
+  const BleRoomDemand preflow{7, true};
+  assert(preflow.matches({7, true}));
+  assert(!preflow.matches({0, true}) && !preflow.matches({8, true}) && !preflow.matches({}));
+  assert(!BleRoomDemand{}.matches(preflow) && BleRoomDemand{}.matches({}));
+  const BleRoomDemand missing{0, true};
+  assert(!missing.matches(missing));
+  BleRoomRequest request;
+  const BleRoomDemand replacement{8, true};
+  request.dispatch(preflow);
+  assert(request.start_blocked(preflow));
+  request.publish_actuator_request();
+  assert(!request.start_blocked(preflow));
+  assert(request.start_blocked(preflow, false));
+  assert(request.start_blocked(missing));
+  // HP2 still holds the previous command when the next strategy tick runs.
+  request.dispatch(replacement);
+  assert(request.start_blocked(replacement));
+  request.publish_actuator_request();
+  assert(!request.start_blocked(replacement));
+  request.dispatch({});
+  assert(request.start_blocked({}));
+  request.publish_actuator_request();
+  assert(!request.start_blocked({}, false));
+  assert(request.start_blocked(preflow));
+}
+
 int main() {
+  test_ble_room_identity_follows_the_actuator_request();
   test_freshness_accepts_timestamp_zero_and_rollover();
   test_hold_is_bound_to_selected_source();
   test_non_finite_samples_fail_closed();

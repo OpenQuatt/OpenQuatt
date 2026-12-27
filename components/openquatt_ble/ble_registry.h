@@ -99,6 +99,8 @@ struct Measurement {
 };
 
 DewPointInput highest_dew_point(const BleConfig& config, const Measurement (&paired)[CAPACITY], uint32_t now);
+inline bool valid_address(uint64_t mac) { return mac != 0 && mac < (uint64_t{1} << 48); }
+size_t retain_discoveries(Measurement (&devices)[CAPACITY], size_t count, const BleConfig& config, uint32_t now);
 bool valid_config(const BleConfig& config);
 enum class Persist { APPLIED, ROLLED_BACK, UNKNOWN };
 

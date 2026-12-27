@@ -728,10 +728,14 @@ class Runtime {
       this->log_block_change(is_hp1, block_reason);
     }
 #ifdef USE_OPENQUATT_BLE
-    if (applied > 0 && previous == 0 && cycle.request_mode_code == 1 && !cycle.manual_service_active &&
-        !oq_cooling_safety::runtime().ble_room_input_ready()) {
+    // Even when the other unit is running, a new compressor start must
+    // still depend on the room used to calculate the pending request.
+    if (applied > 0 && previous == 0 && !cycle.manual_service_active &&
+        ((cycle.request_mode_code == 1 && oq_cooling_safety::runtime().ble_room_start_blocked()) ||
+         (cycle.request_mode_code == 2 && id(oq_request_strategy_code) == oq_request::STRATEGY_POWER_HOUSE &&
+          oq_power_house_runtime::runtime().ble_room_start_blocked()))) {
       applied = 0;
-      block_reason = "cooling start blocked by stale BLE room input";
+      block_reason = "start blocked by stale BLE room input";
       candidate_reason = openquatt_decision_log::REASON_CANDIDATE_UNAVAILABLE;
       this->log_block_change(is_hp1, block_reason);
     }

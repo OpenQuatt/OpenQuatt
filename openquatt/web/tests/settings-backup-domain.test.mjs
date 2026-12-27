@@ -97,7 +97,9 @@ test("MQTT-dependent source selections are identified before restore", () => {
 });
 
 test("BLE source selections depend on local device assignment", () => {
-  assert.equal(isLocalBleSourceSelection("roomTempSource", "BLE"), true);
+  for (const key of ["roomTempSource", "coolingDewPointSource"]) {
+    for (const raw of ["BLE", " BLE ", ["BLE"]]) assert.equal(isLocalBleSourceSelection(key, raw), true);
+  }
   assert.equal(isLocalBleSourceSelection("coolingDewPointSource", "BLE"), true);
   assert.equal(isLocalBleSourceSelection("coolingDewPointSource", "Auto"), false);
   assert.equal(isLocalBleSourceSelection("roomSetpointSource", "BLE"), false);
