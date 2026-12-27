@@ -85,8 +85,6 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
         "esphome",
         "esp32",
         "packages",
-        "external_components",
-        "openquatt_duo_build",
     ),
     "openquatt/base/common.yaml": (
         "esphome",
