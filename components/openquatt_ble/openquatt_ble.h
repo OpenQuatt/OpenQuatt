@@ -25,30 +25,32 @@ class OpenQuattBle : public Component {
   openquatt_web_auth::OpenQuattWebAuth* web_auth() const { return auth_; }
   bool snapshot(BleSnapshot& out);
   Submit submit_config(const BleConfig& candidate, uint32_t expected_revision);
+  Submit submit_reset(uint32_t expected_revision);
   Submit submit_scan(bool active, uint32_t expected_revision);
 
  private:
   friend float room_temperature(uint32_t now_ms);
   friend uint32_t room_generation();
   friend DewPointInput dew_point(uint32_t now_ms);
-  enum class Command { NONE, CONFIG, START, STOP };
+  enum class Command { NONE, CONFIG, START, STOP, RESET };
   struct State {
     BleConfig config{}, candidate{};
     Measurement paired[CAPACITY]{}, discovered[CAPACITY]{};
     uint32_t recovery_epoch{}, search_start{}, room_generation{};
-    uint32_t last_radio_start_attempt{};
+    RadioStart radio_start{};
     size_t discoveries{};
     Command command{};
     bool searching{}, ready{}, driver_failed{}, storage_error{}, storage_unknown{true};
-    bool radio_start_pending{}, start_on_first_loop{};
+    bool start_on_first_loop{}, unknown_requires_dew{true};
   };
   void register_http_handlers();
   void observe_(const NimbleScanner::Packet& adv);
   void apply_(uint32_t now);
   void radio_(bool enabled);
-  Submit admission_(uint32_t expected);
+  Submit admission_(uint32_t expected, bool reset = false);
   bool observed_(const BleConfig& candidate, uint32_t now) const;
   openquatt_common::PsramObjectArray<State, 1> state_;
+  bool missing_state_requires_dew_{true};
   std::mutex lock_;
   NimbleScanner scanner_;
   openquatt_web_auth::OpenQuattWebAuth* auth_{};

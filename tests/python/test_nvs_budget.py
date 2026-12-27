@@ -56,7 +56,7 @@ class NvsBudgetTest(unittest.TestCase):
         self.assertEqual(entries["API Noise PSK"], 3)
         self.assertEqual(entries["factory reset"], 3)
         self.assertEqual(entries["ESPHome format metadata"], 1)
-        self.assertEqual(sum(entries.values()), 91)
+        self.assertEqual(sum(entries.values()), 92)
         config = q_config()
         config["esp32"] = {"framework": {"sdkconfig_options": {"CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE": False}}}
         self.assertNotIn("PHY calibration", budget.estimate_system_preferences(config))
@@ -89,9 +89,11 @@ class NvsBudgetTest(unittest.TestCase):
             config = q_config(hp_count)
             self.assertEqual(budget.estimate_custom_preferences(config)["openquatt_ble"], 13)
             self.assertEqual(budget.estimate_system_preferences(config)["namespace oq_ble"], 1)
+            self.assertEqual(budget.estimate_system_preferences(config)["BLE transaction marker"], 1)
             del config["openquatt_ble"]
             self.assertNotIn("openquatt_ble", budget.estimate_custom_preferences(config))
             self.assertNotIn("namespace oq_ble", budget.estimate_system_preferences(config))
+            self.assertNotIn("BLE transaction marker", budget.estimate_system_preferences(config))
 
     def test_known_full_population_shortage_fails_without_lowering_policy(self) -> None:
         config = q_config()
@@ -104,7 +106,7 @@ class NvsBudgetTest(unittest.TestCase):
             ), contextlib.redirect_stdout(io.StringIO()) as output:
                 result = budget.check_config(Path("unused.yaml"))
             self.assertEqual(result, 1)
-            self.assertIn("estimated=675 available=-45 required=100", output.getvalue())
+            self.assertIn("estimated=676 available=-46 required=100", output.getvalue())
             self.assertIn("NVS budget: FAIL", output.getvalue())
             self.assertEqual(budget.REQUIRED_AVAILABLE_ENTRIES, 100)
 

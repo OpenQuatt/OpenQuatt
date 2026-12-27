@@ -123,7 +123,7 @@
 }
 .oq-ble-table { border: 1px solid var(--oq-helper-line); border-radius: var(--oq-helper-radius-md); }
 .oq-ble-table > ul:last-child > li:last-child { border-bottom: 0; }
-.oq-ble-group, .oq-ble-empty { padding: 6px 10px; color: var(--oq-helper-soft); font-size: .78rem; }
+.oq-ble-group { padding: 6px 10px; color: var(--oq-helper-soft); font-size: .78rem; }
 .oq-ble-group { border-bottom: 1px solid var(--oq-helper-line); font-weight: 600; }
 .oq-ble-metrics { display: contents; }
 .oq-ble-cell {

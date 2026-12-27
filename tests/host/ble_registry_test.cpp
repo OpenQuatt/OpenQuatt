@@ -56,7 +56,27 @@ static void test_discovery_lifecycle() {
   assert(retain_discoveries(devices, left, config, FRESH_MS + 21) == 0);
 }
 
+static void test_radio_start_limit() {
+  RadioStart start{};
+  const uint32_t now = UINT32_MAX - 100;
+  assert(!start.due(now));
+  start.pending = true;
+  assert(start.attempt(now, 32768));
+  assert(!start.pending);
+  start.pending = true;
+  assert(!start.attempt(now + 29999, 65536));
+  assert(start.pending);
+  assert(!start.attempt(now + 30000, 32767));
+  assert(start.pending && !start.due(now + 59999));
+  assert(start.attempt(now + 60000, 32768));
+  start.pending = false;
+  assert(!start.due(now + 90000));
+  start.pending = true;
+  assert(start.attempt(now + 90000, 32768));
+}
+
 int main() {
+  test_radio_start_limit();
   test_discovery_lifecycle();
   test_partial_dew_point_coverage();
   const uint64_t mac = 0xA4C138123456;

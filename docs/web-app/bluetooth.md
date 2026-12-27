@@ -45,6 +45,8 @@ OpenQuatt gebruikt het hoogste geldige dauwpunt. De webapp toont welke ruimte di
 
 Na een herstart wacht de controller op nieuwe metingen. De koppelingen en toegewezen ruimtes staan lokaal op de controller. De instellingenback-up bevat die toewijzingen niet. Controleer na het terugzetten de sensoren en kies Bluetooth zelf opnieuw als bron.
 
+Bij het koppelen controleert OpenQuatt of de sensorgegevens zijn opgeslagen. De bronkeuze onder **Sensorselectie** is een aparte instelling. De webapp controleert daar de actieve keuze. Controleer die opnieuw als de stroom vlak na het wijzigen uitviel.
+
 ## Problemen oplossen
 
 **Sensor niet gevonden?** Controleer het uitzendformaat en zoek opnieuw. Als de sensor minder dan één keer per minuut uitzendt, kan de zoekronde te kort zijn.
@@ -52,6 +54,12 @@ Na een herstart wacht de controller op nieuwe metingen. De koppelingen en toegew
 **Geen actuele meting?** Een meting verloopt na vijf minuten. Controleer de batterij en de signaalsterkte. Kijk of de metingen terugkomen als je de sensor dichter bij de controller legt.
 
 Zie je **Ontvangerfout**, dan kon de controller de Bluetooth-ontvanger niet starten of stoppen. De regeling gebruikt dan geen BLE-metingen. Herstart de controller en controleer de ontvangst.
+
+Zet je de ontvangst kort na het inschakelen uit en weer aan? De controller wacht tot er 30 seconden sinds de vorige startpoging zijn verstreken. Bij te weinig vrij geheugen probeert hij het elke 30 seconden opnieuw.
+
+**Opslaan mislukt?** Controleer de instellingen en probeer het opnieuw. Zie je **Bluetooth-instellingen onleesbaar**, herstart dan eerst de controller. Als onduidelijk is welke ruimtes bewaakt werden, kan **Auto** de koeling blokkeren.
+
+Blijft de melding staan? Kies alleen **Alle Bluetooth-koppelingen wissen** als je de sensoren opnieuw wilt koppelen. Na bevestiging staan de ontvangst en alle Bluetooth-toewijzingen uit. **Koeling kan dan weer starten zonder dauwpuntbewaking via Bluetooth.** Controleer de kamerbron en de dauwpuntbewaking voordat je weer koelt.
 
 ## Technische eisen voor andere sensoren
 

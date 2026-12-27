@@ -172,11 +172,12 @@ bool write_status(StatusJson& json, const BleSnapshot& state, std::string_view c
   }
   const bool dew_valid = std::isfinite(state.dew_point);
   if (!json.format("{\"ok\":true,\"enabled\":%s,\"ready\":%s,\"scanning\":%s,\"pending\":%s,\"storage_error\":%s,"
-                   "\"driver_error\":%s,\"revision\":%u,\"max_sensors\":%zu,\"max_name_bytes\":%zu,\"room_mac\":",
+                   "\"storage_unknown\":%s,\"driver_error\":%s,\"revision\":%u,\"max_sensors\":%zu,\"max_name_bytes\":%"
+                   "zu,\"room_mac\":",
                    json_bool(state.config.enabled), json_bool(state.ready), json_bool(state.searching),
-                   json_bool(state.pending), json_bool(state.storage_error), json_bool(state.driver_error),
-                   static_cast<unsigned>(state.config.revision), sizeof(state.config.paired) / sizeof(PairedSensor),
-                   sizeof(PairedSensor::name) - 1) ||
+                   json_bool(state.pending), json_bool(state.storage_error), json_bool(state.storage_unknown),
+                   json_bool(state.driver_error), static_cast<unsigned>(state.config.revision),
+                   sizeof(state.config.paired) / sizeof(PairedSensor), sizeof(PairedSensor::name) - 1) ||
       !json.mac(state.config.room_mac) ||
       !json.format(",\"dew_required\":%s,\"dew_valid\":%s,\"required_count\":%zu,\"valid_count\":%zu,\"dew_point_c\":",
                    json_bool(state.dew_required), json_bool(dew_valid), required_count, valid_count) ||
@@ -322,6 +323,10 @@ class BleRequestHandler final : public AsyncWebHandler {
         return;
       }
       send_result(*request, parent_.submit_scan(active, revision), revision);
+      return;
+    }
+    if (request->arg("action") == "reset") {
+      send_result(*request, parent_.submit_reset(revision), revision + 1);
       return;
     }
     if (revision == UINT32_MAX || !apply_form(*request, scratch.state.config)) {

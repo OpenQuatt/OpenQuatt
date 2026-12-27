@@ -15,7 +15,22 @@ OpenQuattBle* receiver{};
 using Record = std::array<uint8_t, 13 + CAPACITY * 41>;
 constexpr char STORE[] = "oq_ble";
 constexpr char KEY[] = "config";
-constexpr uint32_t RADIO_START_RETRY_MS = 30000;
+constexpr char MARKER[] = "state";
+constexpr uint8_t DEW = 1;
+constexpr uint8_t PENDING = 2;
+
+// Keep the guard independent of the blob. Even a failed commit can change
+// NVS, so a reboot must not adopt a candidate before its readback succeeds.
+bool mark_storage(bool pending, bool requires_dew) {
+  const uint8_t value = (pending ? PENDING : 0) | (requires_dew ? DEW : 0);
+  nvs_handle_t handle{};
+  if (nvs_open(STORE, NVS_READWRITE, &handle) != ESP_OK) return false;
+  uint8_t stored{};
+  const bool ok = nvs_set_u8(handle, MARKER, value) == ESP_OK && nvs_commit(handle) == ESP_OK &&
+                  nvs_get_u8(handle, MARKER, &stored) == ESP_OK && stored == value;
+  nvs_close(handle);
+  return ok;
+}
 
 void put(uint8_t* dest, uint64_t value, size_t width) {
   for (size_t i = 0; i < width; ++i) {
@@ -47,16 +62,32 @@ Record encode(const BleConfig& c) {
   return r;
 }
 
-bool load(BleConfig& c) {
+bool load(BleConfig& c, bool& requires_dew) {
+  requires_dew = true;
   nvs_handle_t handle{};
   auto err = nvs_open(STORE, NVS_READONLY, &handle);
   if (err == ESP_ERR_NVS_NOT_FOUND) return true;
   if (err != ESP_OK) return false;
+  uint8_t mark{};
+  err = nvs_get_u8(handle, MARKER, &mark);
+  // Existing installations can have a valid v1 config without a marker.
+  const bool legacy = err == ESP_ERR_NVS_NOT_FOUND;
+  if (!legacy) {
+    if (err != ESP_OK || mark > (PENDING | DEW)) {
+      nvs_close(handle);
+      return false;
+    }
+    requires_dew = (mark & DEW) != 0;
+    if (mark & PENDING) {
+      nvs_close(handle);
+      return false;
+    }
+  }
   Record r{};
   size_t n = r.size();
   err = nvs_get_blob(handle, KEY, r.data(), &n);
   nvs_close(handle);
-  if (err == ESP_ERR_NVS_NOT_FOUND) return true;
+  // An existing namespace without its blob is not a fresh installation.
   if (err != ESP_OK || n != r.size() || r[0] != 1 || r[1] > 1 || r[2] > CAPACITY) return false;
   c.enabled = r[1];
   c.count = r[2];
@@ -70,6 +101,10 @@ bool load(BleConfig& c) {
     s.protocol = Protocol(p[6]);
     s.use_dew_point = p[7];
     std::memcpy(s.name, p + 8, sizeof(s.name));
+  }
+  if (!legacy && has_dew_assignment(c) != requires_dew) {
+    requires_dew = true;
+    return false;
   }
   return valid_config(c);
 }
@@ -101,29 +136,33 @@ void OpenQuattBle::setup() {
   receiver = this;
   if (state_.allocate()) {
     auto& s = state_[0];
-    s.storage_unknown = !load(s.candidate);
+    s.storage_unknown = !load(s.candidate, s.unknown_requires_dew);
     if (!s.storage_unknown) s.config = s.candidate;
     s.storage_error = s.storage_unknown;
     // Register the endpoint before HTTPD starts. Radio initialisation must wait
     // until the remaining network components have finished setup.
     s.start_on_first_loop = !s.storage_unknown && s.config.enabled;
+  } else {
+    // A failed PSRAM allocation does not imply a failed NVS read. Never
+    // infer the absence of a cooling guard from unreadable settings.
+    BleConfig stored{};
+    if (load(stored, missing_state_requires_dew_)) missing_state_requires_dew_ = has_dew_assignment(stored);
   }
   register_http_handlers();
 }
 
 void OpenQuattBle::radio_(bool enabled) {
   auto& s = state_[0];
-  s.radio_start_pending = false;
+  s.radio_start.pending = enabled;
   if (enabled) {
+    const uint32_t now = millis();
+    if (!s.radio_start.due(now)) return;
     // The S3 controller may assert during init if this contiguous DMA allocation fails.
     // Include the 2 KiB startup margin used by OpenAmber; verify margin on Q hardware.
-    constexpr size_t CONTROLLER_BLOCK = 0x7800 + 2048;
     const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     ESP_LOGI("openquatt_ble", "Bluetooth start: largest internal DMA block %u bytes", unsigned(largest));
-    if (largest < CONTROLLER_BLOCK) {
+    if (!s.radio_start.attempt(now, largest)) {
       ESP_LOGW("openquatt_ble", "BLE start skipped: largest internal DMA block %u bytes", unsigned(largest));
-      s.last_radio_start_attempt = millis();
-      s.radio_start_pending = true;
       return;
     }
   }
@@ -170,11 +209,11 @@ void OpenQuattBle::observe_(const NimbleScanner::Packet& adv) {
   m->ingest(f, adv.rssi, now);
 }
 
-Submit OpenQuattBle::admission_(uint32_t expected) {
+Submit OpenQuattBle::admission_(uint32_t expected, bool reset) {
   auto* web = web_server_base::global_web_server_base;
   if (!state_ || !web || web->is_recovery_active()) return Submit::UNAVAILABLE;
   auto& s = state_[0];
-  if (s.storage_unknown) return Submit::UNAVAILABLE;
+  if (s.storage_unknown != reset) return Submit::UNAVAILABLE;
   if (s.command != Command::NONE) return Submit::BUSY;
   if (expected != s.config.revision) return Submit::CONFLICT;
   s.recovery_epoch = web->recovery_epoch();
@@ -208,6 +247,18 @@ Submit OpenQuattBle::submit_config(const BleConfig& candidate, uint32_t expected
   s.command = Command::CONFIG;
   return Submit::ACCEPTED;
 }
+Submit OpenQuattBle::submit_reset(uint32_t expected_revision) {
+  std::unique_lock guard(lock_, std::try_to_lock);
+  if (!guard) return Submit::BUSY;
+  const auto admitted = admission_(expected_revision, true);
+  if (admitted != Submit::ACCEPTED) return admitted;
+  if (expected_revision == UINT32_MAX) return Submit::INVALID;
+  auto& s = state_[0];
+  s.candidate = {};
+  s.candidate.revision = expected_revision + 1;
+  s.command = Command::RESET;
+  return Submit::ACCEPTED;
+}
 Submit OpenQuattBle::submit_scan(bool active, uint32_t expected_revision) {
   std::unique_lock guard(lock_, std::try_to_lock);
   if (!guard) return Submit::BUSY;
@@ -237,21 +288,43 @@ void OpenQuattBle::apply_(uint32_t now) {
     s.searching = false;
     return;
   }
-  if (!observed_(s.candidate, now)) return;
-  const auto persisted = persist_config(s.config, s.candidate, save, [&] {
-    return !web->is_recovery_active() && web->recovery_epoch() == s.recovery_epoch;
-  });
+  const bool reset = command == Command::RESET;
+  if (reset != s.storage_unknown || !observed_(s.candidate, now)) return;
+  const auto allowed = [&] { return !web->is_recovery_active() && web->recovery_epoch() == s.recovery_epoch; };
+  const bool guard = reset ? s.unknown_requires_dew : has_dew_assignment(s.config) || has_dew_assignment(s.candidate);
+  auto persisted = Persist::UNKNOWN;
+  if (mark_storage(true, guard) && allowed()) {
+    // Reset has no verified record to roll back to.
+    if (reset) {
+      if (save(s.candidate) && allowed()) persisted = Persist::APPLIED;
+    } else {
+      persisted = persist_config(s.config, s.candidate, save, allowed);
+    }
+    if (persisted != Persist::UNKNOWN) {
+      const auto& verified = persisted == Persist::APPLIED ? s.candidate : s.config;
+      if (!mark_storage(false, has_dew_assignment(verified)) || (persisted == Persist::APPLIED && !allowed())) {
+        // HTTPD may have entered recovery while NVS was writing the final marker.
+        // Keep the live guard even if storage also refuses the repair.
+        if (!mark_storage(true, guard))
+          ESP_LOGE("openquatt_ble", "Cannot verify BLE transaction marker; check settings before restart");
+        persisted = Persist::UNKNOWN;
+      }
+    }
+  }
   if (persisted != Persist::APPLIED) {
     s.storage_error = true;
     if (persisted == Persist::UNKNOWN) {
       s.storage_unknown = true;
+      s.unknown_requires_dew = guard;
       ++s.room_generation;
       s.ready = s.searching = false;
+      s.discoveries = 0;
+      for (auto& entry : s.paired) entry = {};
       radio_(false);
     }
     return;
   }
-  s.storage_error = false;
+  s.storage_unknown = s.storage_error = false;
   Measurement next[CAPACITY]{};
   if (s.config.enabled && s.candidate.enabled) {
     for (size_t i = 0; i < s.candidate.count; ++i) {
@@ -290,8 +363,7 @@ void OpenQuattBle::loop() {
   for (size_t i = 0; i < s.config.count; ++i) s.paired[i].expire(now);
   for (size_t i = 0; i < s.discoveries; ++i) s.discovered[i].expire(now);
   if (s.command != Command::NONE) apply_(now);
-  if (s.radio_start_pending && !s.driver_failed && millis() - s.last_radio_start_attempt >= RADIO_START_RETRY_MS)
-    radio_(true);
+  if (s.radio_start.due(millis()) && !s.driver_failed && s.config.enabled && !s.storage_unknown) radio_(true);
 }
 
 uint32_t room_generation() { return receiver && receiver->state_ ? receiver->state_[0].room_generation : 0; }
@@ -305,9 +377,10 @@ float room_temperature(uint32_t now_ms) {
   return NAN;
 }
 DewPointInput dew_point(uint32_t now_ms) {
-  if (!receiver || !receiver->state_) return {NAN, true};
+  if (!receiver) return {NAN, true};
+  if (!receiver->state_) return {NAN, receiver->missing_state_requires_dew_};
   auto& s = receiver->state_[0];
-  if (s.storage_unknown) return {NAN, true};
+  if (s.storage_unknown) return {NAN, s.unknown_requires_dew};
   return highest_dew_point(s.config, s.paired, now_ms);
 }
 bool OpenQuattBle::snapshot(BleSnapshot& out) {
@@ -322,6 +395,7 @@ bool OpenQuattBle::snapshot(BleSnapshot& out) {
   out.config = s.config;
   out.pending = s.command != Command::NONE;
   out.storage_error = s.storage_error;
+  out.storage_unknown = s.storage_unknown;
   out.driver_error = s.driver_failed;
   out.ready = s.ready;
   out.searching = s.searching;

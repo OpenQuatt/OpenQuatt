@@ -121,6 +121,237 @@ class HttpHandlerStackRuntimeTest(unittest.TestCase):
             return run_process([str(binary)], check=True, capture_output=True, text=True,
                                timeout=RUN_TIMEOUT_SECONDS).stdout
 
+    def test_ble_storage_recovery_keeps_cooling_guard_across_reboots(self):
+        base = ROOT / "components/openquatt_ble"
+
+        def implementation(name):
+            text = (base / name).read_text()
+            return text[text.index("namespace esphome::"):]
+
+        source = HTTP_STUBS + r"""
+using nvs_handle_t = int;
+constexpr int NVS_READONLY=1, NVS_READWRITE=2, ESP_ERR_NVS_NOT_FOUND=3;
+constexpr int MALLOC_CAP_INTERNAL=1, MALLOC_CAP_DMA=2;
+#define ESP_LOGI(...) (void)0
+#define ESP_LOGW(...) (void)0
+#define ESP_LOGE(...) (void)0
+uint32_t now=0, epoch=0;
+uint32_t millis(){return now;}
+void vTaskDelay(int){}
+size_t heap_caps_get_largest_free_block(int){return 32768;}
+bool no_memory=false, recovery=false, may_write=false, authenticated=true;
+int starts=0, writes=0, reject_write=0, lost_ack=0, enter_recovery=0, marker=-1;
+std::vector<uint8_t> disk;
+int nvs_open(const char*,int mode,nvs_handle_t*){
+  return mode==NVS_READONLY && marker<0 && disk.empty() ? ESP_ERR_NVS_NOT_FOUND : ESP_OK;
+}
+void nvs_close(int){}
+int nvs_get_u8(int,const char*,uint8_t* v){
+  if(marker<0)return ESP_ERR_NVS_NOT_FOUND;
+  *v=marker;
+  return ESP_OK;
+}
+bool recover_on_finalize=false;
+int nvs_set_u8(int,const char*,uint8_t v){
+  marker=v;
+  if(recover_on_finalize && v==0){++epoch;recover_on_finalize=false;}
+  return ESP_OK;
+}
+int nvs_get_blob(int,const char*,void* target,size_t* n){
+  if(disk.empty())return ESP_ERR_NVS_NOT_FOUND;
+  assert(disk.size()<=*n);
+  *n=disk.size();
+  std::memcpy(target,disk.data(),*n);
+  return ESP_OK;
+}
+int nvs_set_blob(int,const char*,const void* input,size_t n){
+  if(++writes==reject_write)return -1;
+  const auto* bytes=static_cast<const uint8_t*>(input);
+  disk.assign(bytes,bytes+n);
+  if(writes==enter_recovery)++epoch;
+  return ESP_OK;
+}
+int nvs_commit(int){
+  if(lost_ack && writes==lost_ack){lost_ack=0;return -1;}
+  return ESP_OK;
+}
+namespace esphome {
+struct Component{
+ virtual void setup(){} virtual void loop(){} virtual void on_safe_shutdown(){}
+ virtual float get_setup_priority() const{return 0;}
+};
+namespace setup_priority {constexpr float WIFI=1;}
+namespace openquatt_common {
+template<class T,size_t N> struct PsramObjectArray{
+  T entries[N]{}; bool allocated=false;
+  bool allocate(){allocated=!no_memory;return allocated;}
+  explicit operator bool() const{return allocated;}
+  T* data(){return allocated?entries:nullptr;}
+  const T* data() const{return allocated?entries:nullptr;}
+  T& operator[](size_t i){assert(allocated);return entries[i];}
+};
+}
+namespace web_server_base {
+struct Base {
+  std::unique_ptr<AsyncWebHandler> handler;
+  void add_handler(AsyncWebHandler* h){handler.reset(h);}
+  bool is_recovery_active() const{return recovery;}
+  uint32_t recovery_epoch() const{return epoch;}
+} web;
+auto* global_web_server_base=&web;
+}
+namespace openquatt_web_auth {
+class OpenQuattWebAuth {
+ public:
+  bool request_is_authenticated(AsyncWebServerRequest*){return authenticated;}
+  bool request_allows_write(AsyncWebServerRequest*){return may_write;}
+  const char* get_csrf_token(){return "test";}
+};
+}
+namespace openquatt_ble {
+struct NimbleScanner {
+  static constexpr size_t QUEUE_CAPACITY=16;
+  struct Packet {uint64_t address;uint32_t received_at;int8_t rssi;uint8_t length;std::array<uint8_t,31> data;};
+  bool active=false;
+  void set_enabled(bool on){if(on)++starts;active=on;}
+  bool failed()const{return false;}
+  bool ready()const{return active;}
+  void service(uint32_t){}
+  bool pop(Packet&){return false;}
+};
+}
+}
+"""
+        source += f'#include "{base / "ble_registry.cpp"}"\n'
+        source += implementation("openquatt_ble.h") + implementation("openquatt_ble.cpp")
+        source += implementation("OpenQuattBleEndpoint.cpp") + r"""
+using namespace esphome::openquatt_ble;
+int main(){
+  BleSnapshot out{};
+  no_memory=true;
+  OpenQuattBle fresh;
+  fresh.setup();
+  assert(!dew_point(now).required && !fresh.snapshot(out));
+  BleConfig config{};
+  config.count=1;
+  config.paired[0]={1,"Office",Protocol::BTHOME,false};
+  assert(save(config));
+  OpenQuattBle room_only;
+  room_only.setup();
+  assert(!dew_point(now).required);
+  marker=DEW;
+  OpenQuattBle inconsistent;
+  inconsistent.setup();
+  assert(dew_point(now).required);
+  marker=-1;
+  config.paired[0].use_dew_point=true;
+  assert(save(config));
+  OpenQuattBle guarded;
+  guarded.setup();
+  assert(dew_point(now).required);
+
+  no_memory=false;
+  OpenQuattBle first;
+  first.setup();
+  assert(first.snapshot(out) && out.dew_required && !out.storage_unknown);
+  assert(first.submit_reset(0)==Submit::UNAVAILABLE);
+  lost_ack=writes+1;
+  assert(first.submit_config({},0)==Submit::ACCEPTED);
+  first.loop();
+  assert(first.snapshot(out) && out.storage_error && !out.storage_unknown && out.dew_required);
+  // Candidate written, ACK lost, rollback fails before writing the previous blob.
+  lost_ack=writes+1;
+  reject_write=writes+2;
+  assert(first.submit_config({},0)==Submit::ACCEPTED);
+  assert(first.snapshot(out) && out.pending && out.storage_error);
+  first.loop();
+  assert(first.snapshot(out) && out.storage_unknown && out.dew_required && disk[2]==0);
+  OpenQuattBle reboot;
+  esphome::openquatt_web_auth::OpenQuattWebAuth auth;
+  reboot.set_web_auth(&auth);
+  reboot.setup();
+  assert(reboot.snapshot(out) && out.storage_unknown && out.dew_required);
+  assert(reboot.submit_config({},0)==Submit::UNAVAILABLE);
+  assert(reboot.submit_scan(true,0)==Submit::UNAVAILABLE);
+  auto reset=[](const char* revision){
+    AsyncWebServerRequest post("/openquatt/ble/save",HTTP_POST);
+    post.args={{"action","reset"},{"revision",revision}};
+    post.raw.content_len=32;
+    auto& handler=esphome::web_server_base::web.handler;
+    assert(handler->canHandle(&post));
+    handler->handleRequest(&post);
+    return post.raw.status;
+  };
+  authenticated=false;
+  assert(reset("0")=="401 Unauthorized");
+  authenticated=true;
+  assert(reset("0")=="403 Forbidden");
+  may_write=true;
+  assert(reset("1")=="409 Conflict");
+  recovery=true;
+  assert(reset("0")=="403 Forbidden");
+  recovery=false;
+  assert(reset("0")=="202 Accepted" && reset("0")=="409 Conflict");
+  ++epoch;
+  reboot.loop();
+  assert(reboot.snapshot(out) && out.storage_unknown && out.dew_required);
+  enter_recovery=writes+1;
+  assert(reset("0")=="202 Accepted");
+  reboot.loop();
+  assert(reboot.snapshot(out) && out.storage_unknown && out.dew_required);
+  OpenQuattBle interrupted;
+  interrupted.setup();
+  assert(interrupted.snapshot(out) && out.storage_unknown && out.dew_required);
+  recover_on_finalize=true;
+  assert(interrupted.submit_reset(0)==Submit::ACCEPTED);
+  interrupted.loop();
+  assert(interrupted.snapshot(out) && out.storage_unknown && out.dew_required);
+  OpenQuattBle retry;
+  retry.setup();
+  assert(retry.snapshot(out) && out.storage_unknown && out.dew_required);
+  assert(retry.submit_reset(0)==Submit::ACCEPTED);
+  retry.loop();
+  assert(retry.snapshot(out) && !out.storage_unknown && !out.storage_error && !out.dew_required);
+  OpenQuattBle restored;
+  restored.setup();
+  assert(restored.snapshot(out) && out.config.revision==1 && !out.config.count && !out.config.enabled);
+  assert(!out.storage_unknown && !out.dew_required && restored.submit_reset(1)==Submit::UNAVAILABLE);
+  assert(marker==0);
+  auto enable=[&](bool on){
+    out.config.enabled=on;
+    assert(restored.submit_config(out.config,out.config.revision)==Submit::ACCEPTED);
+    restored.loop();
+    assert(restored.snapshot(out) && !out.storage_error);
+  };
+  enable(true);
+  enable(false);
+  enable(true);
+  assert(starts==1);
+  enable(false);
+  now=30000;
+  restored.loop();
+  assert(starts==1);
+  enable(true);
+  assert(starts==2);
+  disk.clear();
+  OpenQuattBle missing;
+  missing.setup();
+  assert(missing.snapshot(out) && out.storage_unknown && !out.dew_required);
+  assert(save({}));
+  marker=DEW;
+  OpenQuattBle mismatch;
+  mismatch.setup();
+  assert(mismatch.snapshot(out) && out.storage_unknown && out.dew_required);
+  marker=-1;
+  disk.clear();
+  disk.push_back(0);
+  OpenQuattBle corrupt;
+  corrupt.setup();
+  assert(corrupt.snapshot(out) && out.storage_unknown && out.dew_required);
+}
+"""
+        self.compile_run(source)
+
     def test_entity_get_response_uses_exclusive_bounded_psram(self):
         cpp = (ROOT / "components/web_server/web_server.cpp").read_text()
         header = (ROOT / "components/web_server/web_server.h").read_text()

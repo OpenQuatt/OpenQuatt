@@ -68,7 +68,7 @@ struct BleSnapshot {
   BleConfig config{};
   Reading paired[CAPACITY]{}, discovered[CAPACITY]{};
   uint8_t discovered_count{};
-  bool searching{}, pending{}, ready{}, driver_error{}, storage_error{}, dew_required{};
+  bool searching{}, pending{}, ready{}, driver_error{}, storage_error{}, storage_unknown{}, dew_required{};
   float dew_point{NAN};
 };
 struct DewPointInput {
@@ -102,6 +102,33 @@ DewPointInput highest_dew_point(const BleConfig& config, const Measurement (&pai
 inline bool valid_address(uint64_t mac) { return mac != 0 && mac < (uint64_t{1} << 48); }
 size_t retain_discoveries(Measurement (&devices)[CAPACITY], size_t count, const BleConfig& config, uint32_t now);
 bool valid_config(const BleConfig& config);
+inline bool has_dew_assignment(const BleConfig& config) {
+  for (size_t i = 0; i < config.count; ++i)
+    if (config.paired[i].use_dew_point) return true;
+  return false;
+}
+
+// Stop immediately when disabled. Limit controller allocations even after a
+// successful start so rapid on/off changes cannot churn the host task.
+struct RadioStart {
+  static constexpr uint32_t INTERVAL_MS = 30000;
+  // S3 controller's contiguous allocation plus the 2 KiB startup margin.
+  static constexpr size_t MIN_DMA_BLOCK = 0x7800 + 2048;
+  bool pending{}, limited{};
+  uint32_t last{};
+
+  bool due(uint32_t now) {
+    if (limited && now - last >= INTERVAL_MS) limited = false;
+    return pending && !limited;
+  }
+  bool attempt(uint32_t now, size_t largest_dma) {
+    if (!due(now)) return false;
+    last = now;
+    limited = true;
+    pending = largest_dma < MIN_DMA_BLOCK;
+    return !pending;
+  }
+};
 enum class Persist { APPLIED, ROLLED_BACK, UNKNOWN };
 
 // A failed commit or readback can still leave the candidate in NVS. Verify the previous

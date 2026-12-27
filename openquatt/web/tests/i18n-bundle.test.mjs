@@ -44,13 +44,13 @@ async function buildCompactFixture() {
       return renderContractPlanner();
     }
     import { renderBleSettings, renderBleModal, renderBleReadings } from "./settings/ble.js";
-    export function readBle(locale, withSensors = false) {
+    export function readBle(locale, withSensors = false, storage_unknown = false) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
       state.entities = { roomTempSource: { option: ["BLE"] } };
       const sensors = withSensors ? [{ mac: "DA:11:22:33:44:01", name: "Test", use_dew_point: true }] : [];
       const room_mac = sensors[0]?.mac || "";
     const discovered = withSensors ? [{ mac: "DA:11:22:33:44:02", name: "Found" }] : [];
-    const status = { sensors, room_mac, discovered, enabled: withSensors, ready: withSensors };
+    const status = { sensors, room_mac, discovered, enabled: withSensors, ready: withSensors, storage_unknown };
       return renderBleSettings() + renderBleModal() + renderBleReadings(status, false, false)
         + (withSensors ? renderBleReadings(status, false, false, true, false, true) : "");
     }
@@ -163,7 +163,11 @@ test("the compact production bundle localizes Bluetooth settings and scan contro
   const { module } = await buildCompactFixture();
   for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
     const html = module.readBle(locale);
-    for (const key of ["title", "integrationCopy", "sourceHint", "supported", "enable", "sensors", "empty", "scan"]) assert.ok(html.includes(catalogue.ble[key]));
+    for (const key of ["title", "integrationCopy", "sourceHint", "supported", "enable", "sensors", "scan"]) assert.ok(html.includes(catalogue.ble[key]));
+    assert.ok(html.includes(catalogue.ble.savedCount.replace("{count}", "0")));
+    const reset = module.readBle(locale, false, true);
+    for (const key of ["unreadable", "reset", "resetWarning"]) assert.ok(reset.includes(catalogue.ble[key]));
+    assert.ok(reset.includes(catalogue.common.confirm));
     assert.ok(html.includes(catalogue.settingsIntegrations.integrationAdjust));
     assert.ok(html.includes(catalogue.settingsIntegrations.integrationCurrentStatus));
     assert.doesNotMatch(html, /ble\.[a-z]/);

@@ -46,6 +46,66 @@ test("BLE reads pause for firmware updates and hide stale readings until recover
   view.disconnectedCallback();
 });
 
+test("a previous storage error cannot end a pending save retry", async t => {
+  let Settings, timer;
+  const previous = { document: globalThis.document, customElements: globalThis.customElements, window };
+  t.after(() => Object.assign(globalThis, previous));
+  globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  globalThis.customElements = { get() {}, define(_tag, ctor) { Settings = ctor; } };
+  globalThis.window = { ...window, location: { pathname: "/" }, setTimeout, clearTimeout };
+  t.mock.method(globalThis, "setTimeout", fn => { timer = fn; });
+  const failed = { revision: 5, csrf_token: "test", sensors: [], discovered: [], storage_error: true, enabled: false };
+  const replies = [failed, { ok: true, revision: 6, pending: true }, { ...failed, pending: true },
+    { ...failed, revision: 6, pending: false, storage_error: false, enabled: true }];
+  const methods = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    methods.push(options.method);
+    return { ok: true, json: async () => replies.shift() };
+  });
+  await import("../js/src/settings/ble.js?retry");
+  const view = new Settings();
+  const message = {};
+  const nodes = {
+    "[data-ble-body]": { contains: () => false, querySelectorAll: () => [] },
+    "[data-ble-editor]": { replaceChildren() {}, querySelectorAll: () => [] },
+    "[data-ble-message]": message,
+  };
+  view.dataset = { context: "modal" };
+  view.closest = () => null;
+  view.getRootNode = () => ({});
+  view.querySelector = selector => nodes[selector];
+  view.connectedCallback();
+  try {
+    await timer();
+    assert.equal(message.textContent, "Opslaan mislukt.");
+    view.changeAction({ target: { dataset: { ble: "enable" }, checked: true } });
+    await new Promise(resolve => setImmediate(resolve));
+    await timer();
+    assert.equal(message.textContent, "Opslaan…");
+    await timer();
+    assert.deepEqual(methods, ["GET", "POST", "GET", "GET"]);
+    assert.equal(message.textContent, "Opgeslagen.");
+  } finally {
+    view.disconnectedCallback();
+    await Promise.resolve();
+  }
+});
+
+test("only unreadable storage offers a reset and only verified empty settings confirm it", () => {
+  const status = { revision: 4, storage_unknown: false, storage_error: false, pending: false,
+    enabled: false, room_mac: "", sensors: [], discovered: [] };
+  assert.doesNotMatch(renderBleReadings({ ...status, storage_error: true }), /data-ble="reset"/);
+  const broken = { ...status, storage_unknown: true, storage_error: true };
+  assert.match(renderBleReadings(broken, true), /<details>.*Koeling kan weer starten[\s\S]*data-ble="reset"[^>]*disabled/);
+  assert.doesNotMatch(renderBleReadings(broken, false), /data-ble="(?:enable|scan|room-picker)"/);
+  const confirm = change => bleChangeConfirmed({ ...status, ...change }, { action: "reset" }, 4);
+  assert.equal(confirm({}), true);
+  for (const change of [{ pending: true }, { revision: 3 }, { storage_unknown: true }, { storage_error: true },
+    { storage_unknown: undefined }, { enabled: true }, { room_mac: "01" }, { sensors: [{ mac: "01" }] }]) {
+    assert.equal(confirm(change), false);
+  }
+});
+
 test("only firmware advertising BLE gets the management section", () => {
   state.entities = { roomTempSource: { option: ["MQTT"] } };
   assert.equal(renderBleSettings(), "");
@@ -202,7 +262,7 @@ test("available measurements retain the highest dew point with partial coverage"
     detail: "Werkkamer · Meting verlopen · 5 min 12 s geleden",
   });
   assert.deepEqual(bleSourceReading({ ...status, valid_count: 1 }, "dew"), {
-    value: "6 °C", detail: "Bijkeuken · 1 van 2 toegewezen sensoren leveren een geldige meting", age: 12,
+    value: "6 °C", detail: "Bijkeuken · 1 van 2 meetparen geldig", age: 12,
   });
   const unavailable = bleSourceReading({ ...status, dew_valid: false, dew_point_c: null, valid_count: 0 }, "dew");
   assert.equal(unavailable.value, undefined);

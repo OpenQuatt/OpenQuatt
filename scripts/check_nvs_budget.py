@@ -179,6 +179,7 @@ def estimate_system_preferences(config: Any) -> dict[str, int]:
         entries["namespace oq_cloud"] = 1
     if component_instances(config, "openquatt_ble"):
         entries["namespace oq_ble"] = 1
+        entries["BLE transaction marker"] = 1
     if "wifi" in config:
         entries["WiFi settings"] = blob_entries(98)
         entries["WiFi fast connect"] = blob_entries(8)
