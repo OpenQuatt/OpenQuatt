@@ -15,7 +15,7 @@ Bij **Sensorselectie → Watercircuit → Aanvoertemperatuur** verschijnt voor d
 
 ## Bluetooth-sensoren
 
-De Heatpump Controller Q **Single en Duo** kunnen temperatuur en luchtvochtigheid rechtstreeks via Bluetooth Low Energy (BLE) ontvangen. De ontvanger zit in de standaardfirmware. Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opgeslagen koppelingen en de stand van de ontvanger behouden.
+OpenQuatt kan temperatuur en luchtvochtigheid rechtstreeks via Bluetooth Low Energy (BLE) ontvangen. Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opgeslagen koppelingen en de stand van de ontvanger behouden.
 
 ### Ondersteunde Bluetooth-sensoren
 
