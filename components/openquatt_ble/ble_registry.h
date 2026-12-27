@@ -68,7 +68,7 @@ struct BleSnapshot {
   BleConfig config{};
   Reading paired[CAPACITY]{}, discovered[CAPACITY]{};
   uint8_t discovered_count{};
-  bool searching{}, pending{}, ready{}, storage_error{}, dew_required{};
+  bool searching{}, pending{}, ready{}, driver_error{}, storage_error{}, dew_required{};
   float dew_point{NAN};
 };
 struct DewPointInput {

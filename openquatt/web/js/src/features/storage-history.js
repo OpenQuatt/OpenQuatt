@@ -1996,7 +1996,7 @@ import { formatNumber, t } from "../i18n/index.js";
           } else if (key === COOLING_SCHEDULE_SOURCE_KEY && value === "CIC or HA input") {
             value = "HA input";
           }
-          // The experimental backup has no BLE device identities. A restored
+          // The settings backup contains no BLE device identities. A restored
           // selector would read the target controller's local assignment.
           if (isLocalBleSourceSelection(key, value)) {
             skipped.push(createSettingsBackupRestoreItem(

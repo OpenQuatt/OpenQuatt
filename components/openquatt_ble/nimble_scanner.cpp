@@ -1,7 +1,5 @@
 #include "nimble_scanner.h"
 
-#ifdef USE_OPENQUATT_BLE_NIMBLE
-
 #include <cstring>
 
 #include "esphome/core/hal.h"
@@ -137,8 +135,6 @@ int NimbleScanner::on_gap_(ble_gap_event* event, void* arg) {
     packet.address = (packet.address << 8) | message.addr.val[i - 1];
   packet.rssi = message.rssi;
   packet.received_at = millis();
-  packet.kind = message.event_type == BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP ? AdvertisementKind::SCAN_RESPONSE
-                                                                      : AdvertisementKind::ADVERTISEMENT;
   packet.length = message.length_data;
   std::memcpy(packet.data.data(), message.data, packet.length);
   ++scanner.count_;
@@ -146,4 +142,3 @@ int NimbleScanner::on_gap_(ble_gap_event* event, void* arg) {
 }
 
 }  // namespace esphome::openquatt_ble
-#endif

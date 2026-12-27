@@ -57,6 +57,8 @@ test("only firmware advertising BLE gets the management section", () => {
   assert.match(renderBleModal(), /role="dialog".*aria-modal="true"/);
   assert.match(renderBleModal(), /class="[^"]*oq-helper-modal--scrollable[^"]*"/);
   assert.match(renderBleModal(), /data-context="modal"/);
+  assert.match(renderBleSettings(), /onversleuteld BTHome v2, ATC1441 of PVVX Custom/);
+  assert.match(renderBleModal(), /href="https:\/\/openquatt\.github\.io\/OpenQuatt\/web-app\/bronnen\.html#ondersteunde-bluetooth-sensoren" target="_blank" rel="noreferrer">Ondersteunde sensoren/);
 });
 
 test("the shared measurement cells distinguish zero, stale and missing readings", () => {
@@ -90,6 +92,10 @@ test("degraded dew coverage, disabled reception and untrusted names have distinc
   assert.match(partial, /&lt;img/);
   assert.match(renderBleReadings({ ...status, enabled: false }, false, false), /Ontvangst uit/);
   assert.match(renderBleReadings({ ...status, ready: false }, false, false), /Ontvanger niet gereed/);
+  const failed = { ...status, driver_error: true, ready: false, enabled: false };
+  assert.match(renderBleReadings(failed, false, false), /Ontvangerfout/);
+  assert.doesNotMatch(renderBleReadings(failed, false, false), /Ontvangst uit/);
+  assert.match(bleSourceReading(failed, "room").detail, /Herstart de controller/);
   assert.doesNotMatch(renderBleReadings({ ...status, dew_required: false }, false, false), /1 van 2/);
 });
 
@@ -193,7 +199,7 @@ test("available measurements retain the highest dew point with partial coverage"
   assert.deepEqual(bleSourceReading(status, "room"), { value: "19,4 °C", detail: "Werkkamer", age: 5 });
   assert.deepEqual(bleSourceReading(status, "dew"), { value: "6 °C", detail: "Bijkeuken", age: 12 });
   assert.deepEqual(bleSourceReading({ ...status, sensors: [{ ...room, temperature_c: null, age_s: 312 }] }, "room"), {
-    detail: "Werkkamer · Geen actuele meting · Laatste nieuwe meting 5 min 12 s geleden",
+    detail: "Werkkamer · Meting verlopen · 5 min 12 s geleden",
   });
   assert.deepEqual(bleSourceReading({ ...status, valid_count: 1 }, "dew"), {
     value: "6 °C", detail: "Bijkeuken · 1 van 2 toegewezen sensoren leveren een geldige meting", age: 12,

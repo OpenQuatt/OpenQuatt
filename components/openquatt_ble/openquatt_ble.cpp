@@ -107,13 +107,6 @@ void OpenQuattBle::setup() {
     // Register the endpoint before HTTPD starts. Radio initialisation must wait
     // until the remaining network components have finished setup.
     s.start_on_first_loop = !s.storage_unknown && s.config.enabled;
-#ifndef USE_OPENQUATT_BLE_NIMBLE
-    tracker_->set_raw_advertisement_callback(
-        {this, [](void* self, const ble_device_base::RawAdvertisement& adv) {
-           static_cast<OpenQuattBle*>(self)->observe_(
-               {adv.address, adv.data, adv.data_len, adv.rssi, millis(), AdvertisementKind::COMBINED});
-         }});
-#endif
   }
   register_http_handlers();
 }
@@ -121,10 +114,6 @@ void OpenQuattBle::setup() {
 void OpenQuattBle::radio_(bool enabled) {
   auto& s = state_[0];
   s.radio_start_pending = false;
-#ifndef USE_OPENQUATT_BLE_NIMBLE
-  auto* ble = esp32_ble::global_ble;
-  if (!ble || ble->is_failed() || tracker_->is_failed()) return;
-#endif
   if (enabled) {
     // The S3 controller may assert during init if this contiguous DMA allocation fails.
     // Include the 2 KiB startup margin used by OpenAmber; verify margin on Q hardware.
@@ -138,34 +127,17 @@ void OpenQuattBle::radio_(bool enabled) {
       return;
     }
   }
-#ifdef USE_OPENQUATT_BLE_NIMBLE
   scanner_.set_enabled(enabled);
-#else
-  if (enabled)
-    ble->enable();
-  else
-    ble->disable();
-#endif
+  if (!s.driver_failed && scanner_.failed()) {
+    s.ready = false;
+    s.driver_failed = true;
+    s.searching = false;
+    s.discoveries = 0;
+    for (auto& entry : s.paired) entry = {};
+  }
 }
 
-bool OpenQuattBle::ready_() const {
-#ifdef USE_OPENQUATT_BLE_NIMBLE
-  return scanner_.ready();
-#else
-  auto* ble = esp32_ble::global_ble;
-  return ble && !ble->is_failed() && ble->is_active() && !tracker_->is_failed() && tracker_->scan_running();
-#endif
-}
-
-bool OpenQuattBle::radio_failed_() const {
-#ifdef USE_OPENQUATT_BLE_NIMBLE
-  return scanner_.failed();
-#else
-  return !esp32_ble::global_ble || esp32_ble::global_ble->is_failed() || tracker_->is_failed();
-#endif
-}
-
-void OpenQuattBle::observe_(const Advertisement& adv) {
+void OpenQuattBle::observe_(const NimbleScanner::Packet& adv) {
   auto& s = state_[0];
   const auto now = adv.received_at;
   if (!valid_address(adv.address) || !s.config.enabled || s.storage_unknown || s.driver_failed) return;
@@ -174,7 +146,7 @@ void OpenQuattBle::observe_(const Advertisement& adv) {
   const bool paired = index < s.config.count;
   if (!paired && (!s.searching || now - s.search_start >= SEARCH_MS)) return;
   Frame f{};
-  if (!decode_advertisement(adv.address, adv.data, adv.length, f)) return;
+  if (!decode_advertisement(adv.address, adv.data.data(), adv.length, f)) return;
   std::lock_guard guard(lock_);
   Measurement* m;
   if (paired) {
@@ -308,21 +280,12 @@ void OpenQuattBle::loop() {
     s.start_on_first_loop = false;
     radio_(true);
   }
-#ifdef USE_OPENQUATT_BLE_NIMBLE
   scanner_.service(millis());
   NimbleScanner::Packet packet;
-  for (size_t i = 0; i < NimbleScanner::QUEUE_CAPACITY && scanner_.pop(packet); ++i) observe_(packet.view());
-#endif
+  for (size_t i = 0; i < NimbleScanner::QUEUE_CAPACITY && scanner_.pop(packet); ++i) observe_(packet);
   std::lock_guard guard(lock_);
   const uint32_t now = millis();
-  s.ready = !s.driver_failed && !s.storage_unknown && s.config.enabled && ready_();
-  if (!s.driver_failed && radio_failed_()) {
-    s.ready = false;
-    s.driver_failed = true;
-    s.searching = false;
-    s.discoveries = 0;
-    for (auto& entry : s.paired) entry = {};
-  }
+  s.ready = !s.driver_failed && !s.storage_unknown && s.config.enabled && scanner_.ready();
   if (s.searching && now - s.search_start >= SEARCH_MS) s.searching = false;
   for (size_t i = 0; i < s.config.count; ++i) s.paired[i].expire(now);
   for (size_t i = 0; i < s.discoveries; ++i) s.discovered[i].expire(now);
@@ -359,6 +322,7 @@ bool OpenQuattBle::snapshot(BleSnapshot& out) {
   out.config = s.config;
   out.pending = s.command != Command::NONE;
   out.storage_error = s.storage_error;
+  out.driver_error = s.driver_failed;
   out.ready = s.ready;
   out.searching = s.searching;
   const uint32_t now = millis();

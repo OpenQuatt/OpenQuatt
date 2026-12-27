@@ -168,8 +168,6 @@ NESTED_KEY_ORDER_RULES = {
         "openquatt_topology_duo",
         "openquatt_weather",
         "openquatt_dynamic_tariffs",
-        "openquatt_ble",
-        "openquatt_ble_nimble",
         "openquatt_measurement_archive",
     ),
     ("openquatt/oq_packages_common.yaml", "packages"): (
@@ -226,6 +224,7 @@ NESTED_KEY_ORDER_RULES = {
         "oq_performance_telemetry",
         "oq_local_sensors",
         "oq_sensor_sources",
+        "oq_ble",
         "oq_chill_coordination",
         "oq_chill_transport",
     ),

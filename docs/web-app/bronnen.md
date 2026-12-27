@@ -15,49 +15,64 @@ Bij **Sensorselectie → Watercircuit → Aanvoertemperatuur** verschijnt voor d
 
 ## Bluetooth-sensoren
 
-In de experimentele BLE-build voor Heatpump Controller Q Duo staat onder
-**Instellingen → Bronnen / integraties** het onderdeel **Bluetooth-sensoren**.
-Kies **Aanpassen**, zet de ontvangst aan en zoek naar sensoren. OpenQuatt stelt
-de uitgezonden Bluetooth-naam voor als die bij de meting is meegestuurd. Je
-kunt zelf een herkenbare sensornaam kiezen. De proef ondersteunt de thermometeradvertenties van
-onversleuteld BTHome v2, ATC1441 en PVVX Custom. Kies bij een LYWSD03MMC met
-PVVX-firmware een van die advertentieformaten. De originele Xiaomi-firmware
-gebruikt MiBeacon en wordt in deze proef niet ondersteund. Schakel voor NimBLE
-`oq_include_ble_nimble: "true"` in bovenop `configs/heatpump_controller_q/duo.yaml`.
-Voor een proef met Bluedroid gebruik je in plaats daarvan `oq_include_ble: "true"`.
+De Heatpump Controller Q **Single en Duo** kunnen temperatuur en luchtvochtigheid rechtstreeks via Bluetooth Low Energy (BLE) ontvangen. De ontvanger zit in de standaardfirmware. Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opgeslagen koppelingen en de stand van de ontvanger behouden.
 
-Gevonden en gekoppelde sensoren staan in dezelfde meettabel. Onder de naam zie
-je de laatst ontvangen signaalsterkte in dBm, zodra er een waarde beschikbaar is.
+### Ondersteunde Bluetooth-sensoren
 
-- **Kamertemperatuur.** Open de bronkeuze via de naam naast de temperatuur of
-  via **Sensor kiezen**. Wijs één sensor aan en kies **Bluetooth** bij
-  `Room Temperature Source` onder **Sensorselectie**. Temperatuur volstaat.
-  Na opstarten of bij ontvangstverlies wacht OpenQuatt op een verse meting.
-  Het setpoint blijft afkomstig van de afzonderlijk ingestelde bron.
-- **Dauwpunt.** Vink per bewaakte ruimte de thermometer voor dauwpuntbewaking
-  aan. Kies **Bluetooth** of **Auto** bij `Cooling Dew Point Source`. OpenQuatt gebruikt
-  het hoogste actuele dauwpunt van de aangewezen sensoren als Bluetooth-waarde.
-  Een sensor telt mee zolang het meetpaar van temperatuur en relatieve
-  luchtvochtigheid geldig is. Bij uitval blijft OpenQuatt de hoogste geldige
-  meting van de overige sensoren gebruiken. De interface toont hoeveel
-  toegewezen sensoren nog een geldige meting leveren. Als alle toegewezen
-  Bluetooth-sensoren wegvallen, bepaalt de koelbeveiligingsmodus de reactie.
-  Bij **Auto** telt de toewijzing direct mee. Met een verplicht dauwpunt
-  blokkeert koeling bij volledige uitval, ook als een andere bron nog meet.
-  Bij dauwpuntsbenadering blijft een hoger geldig dauwpunt uit een andere
-  bron in **Auto** de ondergrens bepalen, inclusief de veiligheidsmarge.
+**Controleer het model én het uitzendformaat.** Twee identieke thermometers kunnen verschillende berichten uitzenden. OpenQuatt luistert naar de metingen die de sensor zelf uitzendt. Het maakt geen verbinding met de sensor.
 
-Koppelingen blijven lokaal op de controller opgeslagen. Na een herstart zijn
-meetwaarden pas geldig zodra nieuwe advertenties binnenkomen. Een meting
-verloopt na vijf minuten. Stel de sensor bij voorkeur in op een nieuwe meting
-om de 30 tot 60 seconden, zodat er marge is als OpenQuatt een advertentie mist.
-Laat voor dauwpuntbewaking temperatuur en relatieve luchtvochtigheid samen
-uitzenden. Als een losse temperatuurmeting nieuwer is dan het laatste
-meetpaar, staat de leeftijd van dat paar bij het dauwpunt. Bij BTHome met een packet ID vernieuwt een herhaling met hetzelfde
-ID de meetleeftijd niet. Controleer de meetleeftijd en dekkingsstatus op de
-definitieve plek van de sensor.
-De instellingenbackup bevat in deze proef geen sensortoewijzingen. Kies
-Bluetooth na het terugzetten van een back-up zelf opnieuw als bron.
+| Sensor en firmware | Werkt met OpenQuatt? | Wat stel je in? |
+| --- | --- | --- |
+| Xiaomi Mijia **LYWSD03MMC** met originele Xiaomi-firmware | **Nee** | Het originele MiBeacon-formaat wordt niet ondersteund. |
+| Xiaomi Mijia **LYWSD03MMC** met [PVVX-firmware](https://github.com/pvvx/ATC_MiThermometer) | **Ja, met het juiste uitzendformaat** | Kies **BTHome v2** zonder versleuteling. Oudere versies kunnen ook **ATC1441** of **PVVX Custom** aanbieden. |
+| Xiaomi Mijia **LYWSD03MMC** met [ATC1441-firmware](https://github.com/atc1441/ATC_MiThermometer) | **Ja, in ATC-formaat** | Kies **Custom** in ATC1441. De optie **Mi Like** werkt niet. |
+| Andere BLE-thermometers, bijvoorbeeld MHO-C401, MHO-C401N of Qingping CGDK2 met passende PVVX-firmware | **Afhankelijk van het bericht** | Controleer de [PVVX-modellijst](https://github.com/pvvx/ATC_MiThermometer) voor jouw hardwareversie en kies onversleuteld **BTHome v2**. Test de ontvangst voordat je de sensor voor de regeling kiest. |
+| Versleutelde berichten, BTHome v1, Xiaomi MiBeacon of sensoren die je alleen via een actieve verbinding kunt uitlezen | **Nee** | OpenQuatt kan deze metingen niet uitlezen. |
+
+De drie **uitzendformaten** zijn getest met voorbeeldberichten. Op de Q Duo-testcontroller is ook met drie fysieke BTHome-sensoren getest. De genoemde modellen zijn voorbeelden op basis van hun firmware. Niet elke hardwareversie is afzonderlijk getest.
+
+Voor **kamertemperatuur** volstaat een temperatuurmeting. Voor **dauwpuntbewaking** moet de sensor temperatuur en relatieve luchtvochtigheid in hetzelfde bericht versturen. Kies bij voorkeur een nieuwe meting om de 30 tot 60 seconden. Bij onversleutelde berichten kan de controller de identiteit van de zender niet verifiëren.
+
+#### Technische eisen voor andere sensoren
+
+De sensor moet met een stabiel Bluetooth-adres uitzenden. OpenQuatt herkent de volgende berichten in een gewone BLE-advertentie van maximaal 31 bytes.
+
+| Formaat | Wat leest OpenQuatt? |
+| --- | --- |
+| [BTHome v2](https://bthome.io/format/) | Service `0xFCD2`, apparaatinfo `0x40` of `0x44`. Eén temperatuur (`0x02`, `0x45`, `0x57` of `0x58`) en eventueel één relatieve luchtvochtigheid (`0x03` of `0x2E`). Ook pakketnummer (`0x00`), batterij (`0x01`) en spanning (`0x0C`) mogen meekomen. |
+| ATC1441 | Service `0x181A` met 13 bytes na de service-ID. Het adres in het bericht moet overeenkomen met het zendadres. |
+| PVVX Custom | Service `0x181A` met 15 bytes na de service-ID. Ook hier moet het adres overeenkomen. |
+
+OpenQuatt slaat een BTHome-bericht over als het onbekende of dubbele velden bevat of de veldnummers niet oplopen. Een herhaling met hetzelfde pakketnummer vernieuwt de meetleeftijd niet.
+
+### Een sensor toevoegen
+
+1. Open **Instellingen → Bronnen / integraties → Bluetooth-sensoren → Aanpassen**.
+2. Zet **Bluetooth-ontvangst** aan en kies **Sensoren zoeken**. De controller zoekt één minuut.
+3. Kies **Toevoegen** bij de gevonden sensor. Geef de sensor een herkenbare naam, bijvoorbeeld *Zolder*. Je kunt maximaal acht sensoren opslaan.
+4. Controleer op de definitieve plek de temperatuur, de tijd sinds de laatste meting en de signaalsterkte onder de naam. Een waarde van −65 dBm is sterker dan −85 dBm.
+
+**Zie je de sensor niet?** Controleer het uitzendformaat en de batterij. Leg de sensor tijdelijk dichter bij de controller en zoek opnieuw. Bij een lange tijd tussen twee metingen kan een zoekronde voorbij zijn voordat de sensor iets uitzendt.
+
+### Kamertemperatuur kiezen
+
+Klik op de sensornaam naast de temperatuur of op **Sensor kiezen**. Wijs één sensor aan en kies daarna **Bluetooth** bij `Room Temperature Source` onder **Sensorselectie**. De ingestelde bron voor de gewenste kamertemperatuur blijft ongewijzigd.
+
+### Dauwpunt bewaken
+
+Vink bij elke gewenste sensor **Gebruiken voor dauwpuntbewaking** aan. Kies bij `Cooling Dew Point Source` voor **Bluetooth** om alleen deze sensoren te gebruiken. Bij **Auto** tellen toegewezen sensoren meteen mee naast Home Assistant, API-invoer en MQTT.
+
+OpenQuatt gebruikt het hoogste geldige dauwpunt. De webapp toont welke ruimte die waarde levert en hoeveel meetparen geldig zijn. Als de sensor een losse temperatuur stuurt, kan het laatste meetpaar ouder zijn. De leeftijd van dat paar staat dan bij het dauwpunt.
+
+- **Eén sensor valt uit.** Zolang er andere geldige meetparen zijn, gebruikt OpenQuatt het hoogste dauwpunt daarvan. De uitgevallen ruimte telt tijdelijk niet mee.
+- **Alle toegewezen BLE-sensoren vallen uit.** Bij een verplicht dauwpunt blokkeert koeling ook in **Auto**, zelfs als een andere bron nog meet. Bij dauwpuntsbenadering blijft in **Auto** een hoger geldig extern dauwpunt met veiligheidsmarge de ondergrens bepalen.
+- **Je zet de ontvangst uit.** De toewijzingen blijven bewaard. Daardoor kan de verplichte dauwpuntbewaking de koeling blijven blokkeren. Wil je geen Bluetooth-sensoren meer gebruiken, controleer dan eerst de andere bronnen en verwijder de toewijzingen.
+
+### Herstart en back-up
+
+Zie je **Ontvangerfout**, dan kon de controller de Bluetooth-ontvanger niet starten of stoppen. De regeling gebruikt dan geen BLE-metingen. Herstart de controller en controleer de ontvangst.
+
+Een meting verloopt na vijf minuten. Na een herstart wacht de controller op nieuwe metingen. De koppelingen en toegewezen ruimtes staan lokaal op de controller. De instellingenback-up bevat die toewijzingen niet. Controleer na het terugzetten de sensoren en kies Bluetooth zelf opnieuw als bron.
 
 ## Open-Meteo als buitenbron
 

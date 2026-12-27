@@ -32,11 +32,12 @@ export function renderBleModal() {
     titleId: "oq-bluetooth-modal-title",
     kicker: t("backupSections.integrations"),
     title: t("ble.title"),
-    copy: t("ble.sourceHint"),
     className: "oq-helper-modal--bluetooth oq-helper-modal--scrollable",
     closeAction: "close-system-modal",
     closeLabel: t("common.close"),
-    bodyMarkup: '<oq-ble-settings data-context="modal" class="oq-ble"></oq-ble-settings>',
+    bodyMarkup: `<p class="oq-helper-modal-copy">${safe(t("ble.sourceHint"))}
+      <a href="https://openquatt.github.io/OpenQuatt/web-app/bronnen.html#ondersteunde-bluetooth-sensoren" target="_blank" rel="noreferrer">${safe(t("ble.supported"))} ↗</a></p>
+      <oq-ble-settings data-context="modal" class="oq-ble"></oq-ble-settings>`,
   });
 }
 
@@ -50,12 +51,10 @@ export function bleSensorName(sensor) {
 }
 
 export function bleSourceReading(status, role) {
-  if (!status) return { detail: t("ble.loading") };
+  if (!status?.enabled || !status.ready || status.driver_error) return { detail: reception(status) };
   const mac = role === "room" ? status.room_mac : status.dew_max_mac;
   const sensor = status.sensors.find(item => item.mac === mac);
   const name = sensor ? bleSensorName(sensor) : "";
-  if (!status.enabled) return { detail: t("ble.off") };
-  if (!status.ready) return { detail: t("ble.notReady") };
   if (role === "room") {
     return finite(sensor?.temperature_c)
       ? { value: measure(sensor.temperature_c, "°C"), detail: name, age: sensor.age_s }
@@ -81,7 +80,7 @@ function formatReadingAge(age) {
 
 function unavailableReading(sensor) {
   return finite(sensor.age_s)
-    ? [t("ble.stale"), t("ble.lastReading", { age: formatReadingAge(sensor.age_s) })].join(" · ")
+    ? [t("ble.expired"), t("ble.age", { age: formatReadingAge(sensor.age_s) })].join(" · ")
     : t("ble.never");
 }
 
@@ -119,7 +118,7 @@ function measurementValues(sensor) {
     finite(sensor.humidity_pct) ? measure(sensor.humidity_pct, "%") : "",
     finite(sensor.dew_point_c) ? measure(sensor.dew_point_c, "°C") +
       (sensor.pair_age_s > sensor.age_s ? " · " + t("ble.age", { age: formatReadingAge(sensor.pair_age_s) }) : "") : "",
-    finite(sensor.temperature_c) ? age : [t(age ? "ble.expired" : "ble.never"), age].filter(Boolean).join(" · "),
+    finite(sensor.temperature_c) ? age : unavailableReading(sensor),
   ];
 }
 
@@ -134,10 +133,14 @@ function renderMeasurements(sensor, readings, roomAssigned, dewAssigned) {
   }).join("");
 }
 
+function updateText(element, value) {
+  if (element.textContent !== value) element.textContent = value;
+}
+
 function updateRowSignal(rowReading, sensor) {
   const signal = rowReading.parentElement.querySelector("[data-ble-signal]");
   const value = signalReading(sensor);
-  if (signal.lastElementChild.textContent !== value) signal.lastElementChild.textContent = value;
+  updateText(signal.lastElementChild, value);
   signal.hidden = !value;
 }
 
@@ -159,16 +162,16 @@ function row(sensor, saved, status, locked, readings) {
 function reception(status) {
   if (offline) return t("ble.unknown");
   if (!status) return t("ble.loading");
+  if (status.driver_error) return t("ble.driverError");
   if (!status.enabled) return t("ble.off");
   return status.ready ? t("ble.active") : t("ble.notReady");
 }
 
 function receptionDetail(status) {
   if (offline) return t("ble.error");
-  if (!status) return "";
+  if (!status || status.driver_error) return "";
   if (!status.enabled) return t("ble.enableHint");
-  const count = status.sensors.length;
-  return count ? t(count === 1 ? "ble.sensorCountOne" : "ble.sensorCount", { count }) : t("ble.empty");
+  return t("ble.savedCount", { count: status.sensors.length });
 }
 
 function modalReadings(status) {
@@ -523,8 +526,7 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
     if (snapshot) {
       const live = modalReadings(snapshot);
       for (const element of body.querySelectorAll("[data-ble-live]")) {
-        const value = live[element.dataset.bleLive];
-        if (element.textContent !== value) element.textContent = value;
+        updateText(element, live[element.dataset.bleLive]);
       }
       const sensors = new Map([...snapshot.discovered, ...snapshot.sensors].map(sensor => [sensor.mac, sensor]));
       for (const element of body.querySelectorAll("[data-ble-sensor-reading]")) {
@@ -533,16 +535,12 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
         updateRowSignal(element, sensor);
         const values = measurementValues(sensor);
         [...element.querySelectorAll("[data-ble-cell]")].forEach((cell, index) => {
-          const reading = cell.children[1];
-          const value = values[index] || "—";
-          if (reading.textContent !== value) reading.textContent = value;
+          updateText(cell.children[1], values[index] || "—");
         });
       }
       for (const element of body.querySelectorAll("[data-ble-room-reading]")) {
-        const sensor = snapshot.sensors.find(row => row.mac === element.dataset.bleRoomReading);
-        if (!sensor) continue;
-        const value = roomOptionReading(snapshot, sensor);
-        if (element.textContent !== value) element.textContent = value;
+        const sensor = sensors.get(element.dataset.bleRoomReading);
+        if (sensor) updateText(element, roomOptionReading(snapshot, sensor));
       }
     }
     const editorArea = this.querySelector("[data-ble-editor]");
@@ -563,8 +561,7 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
       : activeChange || snapshot?.pending ? "ble.pending"
       : offline || notice || (conflict ? "ble.conflict" : snapshot?.storage_error ? "ble.storage" : "");
     const region = this.querySelector("[data-ble-message]");
-    const messageText = message ? t(message) : "";
-    if (region.textContent !== messageText) region.textContent = messageText;
+    updateText(region, message ? t(message) : "");
     const retry = this.querySelector('[data-ble="retry"]');
     const canRetry = offline || notice === "ble.unconfirmed" || notice === "ble.conflict";
     if (canRetry && !retry) region.insertAdjacentHTML("afterend", button("common.retry", "retry"));

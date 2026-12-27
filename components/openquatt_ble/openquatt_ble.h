@@ -3,14 +3,9 @@
 #include <mutex>
 
 #include "PsramBuffer.h"
-#include "ble_advertisement.h"
 #include "ble_registry.h"
 #include "esphome/core/component.h"
 #include "nimble_scanner.h"
-
-#ifndef USE_OPENQUATT_BLE_NIMBLE
-#include "esphome/components/esp32_ble_tracker/esp32_ble_tracker.h"
-#endif
 
 namespace esphome::openquatt_web_auth {
 class OpenQuattWebAuth;
@@ -23,13 +18,9 @@ class OpenQuattBle : public Component {
   void setup() override;
   void loop() override;
   float get_setup_priority() const override { return setup_priority::WIFI; }
-#ifdef USE_OPENQUATT_BLE_NIMBLE
   void on_safe_shutdown() override {
-    if (state_) radio_(false);
+    if (state_) scanner_.set_enabled(false);
   }
-#else
-  void set_tracker(esp32_ble_tracker::ESP32BLETracker* tracker) { tracker_ = tracker; }
-#endif
   void set_web_auth(openquatt_web_auth::OpenQuattWebAuth* auth) { auth_ = auth; }
   openquatt_web_auth::OpenQuattWebAuth* web_auth() const { return auth_; }
   bool snapshot(BleSnapshot& out);
@@ -52,20 +43,14 @@ class OpenQuattBle : public Component {
     bool radio_start_pending{}, start_on_first_loop{};
   };
   void register_http_handlers();
-  void observe_(const Advertisement& adv);
+  void observe_(const NimbleScanner::Packet& adv);
   void apply_(uint32_t now);
   void radio_(bool enabled);
-  bool ready_() const;
-  bool radio_failed_() const;
   Submit admission_(uint32_t expected);
   bool observed_(const BleConfig& candidate, uint32_t now) const;
   openquatt_common::PsramObjectArray<State, 1> state_;
   std::mutex lock_;
-#ifdef USE_OPENQUATT_BLE_NIMBLE
   NimbleScanner scanner_;
-#else
-  esp32_ble_tracker::ESP32BLETracker* tracker_{};
-#endif
   openquatt_web_auth::OpenQuattWebAuth* auth_{};
 };
 float room_temperature(uint32_t now_ms);

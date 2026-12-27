@@ -2,6 +2,13 @@
   width: min(100%, 860px);
 }
 
+.oq-helper-modal--bluetooth .oq-helper-modal-copy a {
+  color: inherit;
+  font-weight: 600;
+  text-underline-offset: .18em;
+  white-space: nowrap;
+}
+
 .oq-ble {
   --oq-ble-columns: minmax(0, 1.6fr) minmax(3.8rem, .65fr) minmax(3.4rem, .55fr)
     minmax(4.4rem, .75fr) minmax(6rem, 1fr) 6.25rem;

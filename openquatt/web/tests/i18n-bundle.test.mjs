@@ -163,7 +163,7 @@ test("the compact production bundle localizes Bluetooth settings and scan contro
   const { module } = await buildCompactFixture();
   for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
     const html = module.readBle(locale);
-    for (const key of ["title", "integrationCopy", "sourceHint", "enable", "sensors", "empty", "scan"]) assert.ok(html.includes(catalogue.ble[key]));
+    for (const key of ["title", "integrationCopy", "sourceHint", "supported", "enable", "sensors", "empty", "scan"]) assert.ok(html.includes(catalogue.ble[key]));
     assert.ok(html.includes(catalogue.settingsIntegrations.integrationAdjust));
     assert.ok(html.includes(catalogue.settingsIntegrations.integrationCurrentStatus));
     assert.doesNotMatch(html, /ble\.[a-z]/);

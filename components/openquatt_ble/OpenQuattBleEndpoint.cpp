@@ -172,9 +172,9 @@ bool write_status(StatusJson& json, const BleSnapshot& state, std::string_view c
   }
   const bool dew_valid = std::isfinite(state.dew_point);
   if (!json.format("{\"ok\":true,\"enabled\":%s,\"ready\":%s,\"scanning\":%s,\"pending\":%s,\"storage_error\":%s,"
-                   "\"revision\":%u,\"max_sensors\":%zu,\"max_name_bytes\":%zu,\"room_mac\":",
+                   "\"driver_error\":%s,\"revision\":%u,\"max_sensors\":%zu,\"max_name_bytes\":%zu,\"room_mac\":",
                    json_bool(state.config.enabled), json_bool(state.ready), json_bool(state.searching),
-                   json_bool(state.pending), json_bool(state.storage_error),
+                   json_bool(state.pending), json_bool(state.storage_error), json_bool(state.driver_error),
                    static_cast<unsigned>(state.config.revision), sizeof(state.config.paired) / sizeof(PairedSensor),
                    sizeof(PairedSensor::name) - 1) ||
       !json.mac(state.config.room_mac) ||

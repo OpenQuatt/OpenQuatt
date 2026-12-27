@@ -6288,7 +6288,7 @@
   }
 
   function supportsBle() {
-    return state.hardware === "heatpump_controller_q" && state.installation === "duo";
+    return state.hardware === "heatpump_controller_q";
   }
 
   const mockBleDevices = [
@@ -6315,7 +6315,7 @@
       ready: mockBle.enabled, scanning: Date.now() < mockBle.scanUntil, csrf_token: state.auth.csrfToken,
       required_count: required.length, valid_count: valid.length, dew_valid: !!valid.length, dew_required: !!required.length,
       dew_point_c: valid[0]?.dew_point_c ?? null, dew_max_mac: valid[0]?.mac ?? null,
-      max_sensors: 8, max_name_bytes: 32, pending: false, storage_error: false, sensors,
+      max_sensors: 8, max_name_bytes: 32, pending: false, driver_error: false, storage_error: false, sensors,
       discovered: mockBle.found && mockBle.enabled ? mockBleDevices.map(decorate) : [] };
   }
 

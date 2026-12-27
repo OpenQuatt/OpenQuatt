@@ -326,6 +326,8 @@ Bij `Expliciet toestaan` gebruikt OpenQuatt geen dauwpuntgrens: ook een beschikb
 
 #### Externe koelbronnen
 
+Op de Q Single en Duo kun je één of meer [Bluetooth-sensoren](bronnen.md#ondersteunde-bluetooth-sensoren) aanwijzen. Bij **Auto** tellen die direct mee. Als geen van de toegewezen sensoren nog een geldig meetpaar levert, blokkeert koeling bij een verplicht dauwpunt.
+
 Wil je dauwpuntbronnen uit Home Assistant gebruiken, volg dan de
 [companion-handleiding voor dynamische koelbronnen](https://github.com/OpenQuatt/home-assistant-openquatt/blob/main/docs/cooling.md).
 De web-app kiest daarna welke koelingsdauwpuntbron OpenQuatt gebruikt: `Auto`,

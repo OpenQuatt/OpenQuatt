@@ -2,14 +2,11 @@
 
 #include "esphome/core/defines.h"
 
-#ifdef USE_OPENQUATT_BLE_NIMBLE
-
 #include <array>
 #include <atomic>
 #include <mutex>
 
 #include "PsramBuffer.h"
-#include "ble_advertisement.h"
 
 struct ble_gap_event;
 
@@ -23,10 +20,7 @@ class NimbleScanner {
     uint32_t received_at;
     int8_t rssi;
     uint8_t length;
-    AdvertisementKind kind;
     std::array<uint8_t, 31> data;
-
-    Advertisement view() const { return {address, data.data(), length, rssi, received_at, kind}; }
   };
 
   void set_enabled(bool enabled);
@@ -51,4 +45,3 @@ class NimbleScanner {
 };
 
 }  // namespace esphome::openquatt_ble
-#endif

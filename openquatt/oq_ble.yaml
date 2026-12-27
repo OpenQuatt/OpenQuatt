@@ -1,3 +1,4 @@
+# Passive Bluetooth thermometers for both Heatpump Controller Q topologies.
 external_components:
   - source:
       type: local

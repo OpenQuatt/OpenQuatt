@@ -13,7 +13,7 @@ import check_nvs_budget as budget  # noqa: E402
 
 
 def q_config(hp_count: int = 2) -> dict:
-    config = {component: {} for component, _, _ in budget.CUSTOM_PREFERENCE_LAYOUTS if component != "openquatt_ble"}
+    config = {component: {} for component, _, _ in budget.CUSTOM_PREFERENCE_LAYOUTS}
     config["openquatt_odu_settings"] = [{} for _ in range(hp_count)]
     config["openquatt_odu_defrost"] = [{} for _ in range(hp_count)]
     config.update(wifi={}, api={"encryption": {}}, safe_mode={}, factory_reset={"resets_required": 3})
@@ -23,14 +23,14 @@ def q_config(hp_count: int = 2) -> dict:
 class NvsBudgetTest(unittest.TestCase):
     def test_custom_budget_tracks_configured_components_and_hp_instances(self) -> None:
         self.assertEqual(sum(budget.estimate_custom_preferences({}).values()), 0)
-        self.assertEqual(sum(budget.estimate_custom_preferences(q_config(1)).values()), 162)
+        self.assertEqual(sum(budget.estimate_custom_preferences(q_config(1)).values()), 175)
         duo = budget.estimate_custom_preferences(q_config(2))
         # Twee proefrecords van 160 bytes, twee catalogi van 468 bytes en twee correctierecords van 536 bytes.
         self.assertEqual(duo["openquatt_energy_history"], 2 * (7 + 17 + 19))
-        self.assertEqual(sum(duo.values()), 171)
+        self.assertEqual(sum(duo.values()), 184)
         config = q_config()
         del config["openquatt_debug_recorder"]
-        self.assertEqual(sum(budget.estimate_custom_preferences(config).values()), 168)
+        self.assertEqual(sum(budget.estimate_custom_preferences(config).values()), 181)
         self.assertEqual(budget.estimate_custom_preferences({"openquatt_odu_defrost": []}), {})
 
     def test_flow_records_do_not_replace_the_tariff_catalogue_budget(self) -> None:
@@ -56,7 +56,7 @@ class NvsBudgetTest(unittest.TestCase):
         self.assertEqual(entries["API Noise PSK"], 3)
         self.assertEqual(entries["factory reset"], 3)
         self.assertEqual(entries["ESPHome format metadata"], 1)
-        self.assertEqual(sum(entries.values()), 90)
+        self.assertEqual(sum(entries.values()), 91)
         config = q_config()
         config["esp32"] = {"framework": {"sdkconfig_options": {"CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE": False}}}
         self.assertNotIn("PHY calibration", budget.estimate_system_preferences(config))
@@ -84,12 +84,14 @@ class NvsBudgetTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             budget.blob_entries(32, chunk_count=0)
 
-    def test_ble_opt_in_adds_blob_and_namespace(self) -> None:
-        config = q_config()
-        self.assertNotIn("namespace oq_ble", budget.estimate_system_preferences(config))
-        config["openquatt_ble"] = {}
-        self.assertEqual(budget.estimate_custom_preferences(config)["openquatt_ble"], 13)
-        self.assertEqual(budget.estimate_system_preferences(config)["namespace oq_ble"], 1)
+    def test_ble_blob_and_namespace_are_budgeted_once_per_controller(self) -> None:
+        for hp_count in (1, 2):
+            config = q_config(hp_count)
+            self.assertEqual(budget.estimate_custom_preferences(config)["openquatt_ble"], 13)
+            self.assertEqual(budget.estimate_system_preferences(config)["namespace oq_ble"], 1)
+            del config["openquatt_ble"]
+            self.assertNotIn("openquatt_ble", budget.estimate_custom_preferences(config))
+            self.assertNotIn("namespace oq_ble", budget.estimate_system_preferences(config))
 
     def test_known_full_population_shortage_fails_without_lowering_policy(self) -> None:
         config = q_config()
@@ -102,7 +104,7 @@ class NvsBudgetTest(unittest.TestCase):
             ), contextlib.redirect_stdout(io.StringIO()) as output:
                 result = budget.check_config(Path("unused.yaml"))
             self.assertEqual(result, 1)
-            self.assertIn("estimated=661 available=-31 required=100", output.getvalue())
+            self.assertIn("estimated=675 available=-45 required=100", output.getvalue())
             self.assertIn("NVS budget: FAIL", output.getvalue())
             self.assertEqual(budget.REQUIRED_AVAILABLE_ENTRIES, 100)
 
