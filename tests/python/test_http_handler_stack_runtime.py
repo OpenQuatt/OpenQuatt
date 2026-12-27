@@ -43,7 +43,7 @@ HTTP_STUBS = r"""
 #include <vector>
 using StringRef = std::string_view;
 using esp_err_t = int;
-constexpr int HTTP_GET=1, HTTP_POST=2, ESP_OK=0;
+[[maybe_unused]] constexpr int HTTP_GET=1, HTTP_POST=2, ESP_OK=0;
 [[maybe_unused]] constexpr int HTTPD_RESP_USE_STRLEN=-1;
 constexpr esp_err_t ESP_ERR_INVALID_ARG=0x102;
 [[maybe_unused]] constexpr const char* HTTPD_200="200 OK";
@@ -120,6 +120,63 @@ class HttpHandlerStackRuntimeTest(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stderr[-8000:])
             return run_process([str(binary)], check=True, capture_output=True, text=True,
                                timeout=RUN_TIMEOUT_SECONDS).stdout
+
+    def test_entity_get_response_uses_exclusive_bounded_psram(self):
+        cpp = (ROOT / "components/web_server/web_server.cpp").read_text()
+        header = (ROOT / "components/web_server/web_server.h").read_text()
+        setup = section(cpp, "void WebServer::setup() {", "this->base_->init();")
+        self.assertIn("entity_json_.allocate_external(5120)", setup)
+        fields = section(header, "  void send_json(", "#ifdef USE_UPDATE")
+        send = section(cpp, "void WebServer::send_json(", "// Parse URL")
+        self.compile_run(HTTP_STUBS + r"""
+#define USE_ESP32
+#define USE_PSRAM
+#define ESPHOME_F(x) x
+namespace esphome::openquatt_common {
+template<class T> struct PsramBuffer {
+  std::vector<T> bytes;
+  bool allocate_external(size_t n) { bytes.resize(n); return true; }
+  explicit operator bool() const { return !bytes.empty(); }
+  T* data() { return bytes.data(); }
+  size_t size() const { return bytes.size(); }
+};
+}
+namespace json {
+struct JsonBuilder {
+  std::string payload;
+  size_t calls = 0;
+  size_t serialize_to(char* out, size_t capacity) {
+    ++calls;
+    const auto count = std::min(capacity, payload.size());
+    std::memcpy(out, payload.data(), count);
+    return count;
+  }
+};
+}
+struct WebServer {
+""" + fields + "};\n" + send + r"""
+int main() {
+  WebServer server;
+  AsyncWebServerRequest req("/update/Firmware%20Update");
+  json::JsonBuilder json{"1234567"};
+  server.send_json(&req, json);
+  assert(req.raw.status == "503 Service Unavailable" && json.calls == 0);
+  server.entity_json_.allocate_external(8);
+  server.entity_json_busy_.test_and_set();
+  server.send_json(&req, json);
+  assert(req.raw.status == "503 Service Unavailable" && json.calls == 0);
+  assert(server.entity_json_busy_.test_and_set());
+  server.entity_json_busy_.clear();
+  server.send_json(&req, json);
+  assert(req.raw.status == "200 OK" && req.raw.body == "1234567");
+  json.payload = "12345678";
+  server.send_json(&req, json);
+  assert(req.raw.status == "503 Service Unavailable" && req.raw.body.empty());
+  json.payload = "{}";
+  server.send_json(&req, json);
+  assert(req.raw.status == "200 OK" && req.raw.body == "{}" && json.calls == 3);
+}
+""")
 
     def test_mqtt_routes_csrf_mutation_errors_and_owned_status(self):
         enums = section(MQTT_H, "  enum class NumericInputKind", "  void set_bootstrap_broker")
