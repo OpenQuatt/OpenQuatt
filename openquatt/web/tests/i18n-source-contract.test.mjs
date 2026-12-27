@@ -147,7 +147,7 @@ function containsDutchCopy(value) {
 }
 
 test("documentation paths are locale-independent but their link text is translatable", () => {
-  const link = '<a href="https://openquatt.github.io/OpenQuatt/web-app/bronnen.html#ondersteunde-bluetooth-sensoren">';
+  const link = '<a href="https://openquatt.github.io/OpenQuatt/web-app/bluetooth.html#ondersteunde-bluetooth-sensoren">';
   assert.equal(containsDutchCopy(link), false);
   assert.equal(containsDutchCopy(link + "Bekijk de bronnen</a>"), true);
 });

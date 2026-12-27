@@ -45,7 +45,7 @@ Daarom kijkt OpenQuatt bij koeling niet alleen naar comfort, maar ook naar veili
 - wat is dan de veilige ondergrens voor de watertemperatuur;
 - mag cooling op dit moment dus wel of niet vrijgegeven worden.
 
-Een dauwpunt kan uit Home Assistant, API-invoer, MQTT of [Bluetooth-sensoren](web-app/bronnen.md#dauwpunt-bewaken) komen. Bij `Auto` gebruikt OpenQuatt de hoogste geldige dauwpuntwaarde. Als je Bluetooth-sensoren hebt toegewezen en geen daarvan een geldig meetpaar levert, blokkeert koeling bij een verplicht dauwpunt. Dit geldt ook in `Auto` en bij uitgeschakelde Bluetooth-ontvangst.
+Een dauwpunt kan uit Home Assistant, API-invoer, MQTT of [Bluetooth-sensoren](web-app/bluetooth.md#dauwpunt-bewaken) komen. Bij `Auto` gebruikt OpenQuatt de hoogste geldige dauwpuntwaarde. Als je Bluetooth-sensoren hebt toegewezen en geen daarvan een geldig meetpaar levert, blokkeert koeling bij een verplicht dauwpunt. Dit geldt ook in `Auto` en bij uitgeschakelde Bluetooth-ontvangst.
 
 Voor Home Assistant geldt de centrale heartbeat (`sensor.openquatt_ha_ingress_heartbeat`): een constante waarde blijft bruikbaar zolang die heartbeat binnenkomt. Bij een verouderde of ontbrekende Home Assistant-waarde kan `Auto` een andere geldige bron gebruiken zolang de ingestelde dauwpuntbewaking dat toelaat. Zie [API inputbronnen](api-input.md) en [MQTT inputbronnen](mqtt.md) voor de technische geldigheidsduur.
 

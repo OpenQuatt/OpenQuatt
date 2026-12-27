@@ -36,7 +36,7 @@ export function renderBleModal() {
     closeAction: "close-system-modal",
     closeLabel: t("common.close"),
     bodyMarkup: `<p class="oq-helper-modal-copy">${safe(t("ble.sourceHint"))}
-      <a href="https://openquatt.github.io/OpenQuatt/web-app/bronnen.html#ondersteunde-bluetooth-sensoren" target="_blank" rel="noreferrer">${safe(t("ble.supported"))} ↗</a></p>
+      <a href="https://openquatt.github.io/OpenQuatt/web-app/bluetooth.html#ondersteunde-bluetooth-sensoren" target="_blank" rel="noreferrer">${safe(t("ble.supported"))} ↗</a></p>
       <oq-ble-settings data-context="modal" class="oq-ble"></oq-ble-settings>`,
   });
 }

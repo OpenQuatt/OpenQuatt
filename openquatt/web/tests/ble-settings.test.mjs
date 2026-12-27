@@ -58,7 +58,7 @@ test("only firmware advertising BLE gets the management section", () => {
   assert.match(renderBleModal(), /class="[^"]*oq-helper-modal--scrollable[^"]*"/);
   assert.match(renderBleModal(), /data-context="modal"/);
   assert.match(renderBleSettings(), /onversleuteld BTHome v2, ATC1441 of PVVX Custom/);
-  assert.match(renderBleModal(), /href="https:\/\/openquatt\.github\.io\/OpenQuatt\/web-app\/bronnen\.html#ondersteunde-bluetooth-sensoren" target="_blank" rel="noreferrer">Ondersteunde sensoren/);
+  assert.match(renderBleModal(), /href="https:\/\/openquatt\.github\.io\/OpenQuatt\/web-app\/bluetooth\.html#ondersteunde-bluetooth-sensoren" target="_blank" rel="noreferrer">Ondersteunde sensoren/);
 });
 
 test("the shared measurement cells distinguish zero, stale and missing readings", () => {
