@@ -3,6 +3,8 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <nvs.h>
 #include <algorithm>
 #include <array>
@@ -334,7 +336,12 @@ DewPointInput dew_point(uint32_t now_ms) {
 }
 bool OpenQuattBle::snapshot(BleSnapshot& out) {
   std::unique_lock guard(lock_, std::try_to_lock);
-  if (!guard || !state_) return false;
+  if (!guard) {
+    // Let a short loop update finish. Never block HTTPD on radio or NVS work.
+    vTaskDelay(1);
+    if (!guard.try_lock()) return false;
+  }
+  if (!state_) return false;
   auto& s = state_[0];
   out.config = s.config;
   out.pending = s.command != Command::NONE;

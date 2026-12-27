@@ -19,8 +19,10 @@ extern "C" {
 namespace esphome::openquatt_ble {
 namespace {
 constexpr char TAG[] = "oq_nimble";
-constexpr uint16_t SCAN_INTERVAL = 512;  // 320 ms in 0.625 ms units.
-constexpr uint16_t SCAN_WINDOW = 48;     // 30 ms in 0.625 ms units.
+// Listen for almost half the interval. Keep a gap for Wi-Fi and avoid a
+// scan period that divides the common 30 s and 60 s advertising periods.
+constexpr uint16_t SCAN_INTERVAL = 496;  // 310 ms in 0.625 ms units.
+constexpr uint16_t SCAN_WINDOW = 240;    // 150 ms in 0.625 ms units.
 }  // namespace
 
 NimbleScanner* NimbleScanner::instance_{};
