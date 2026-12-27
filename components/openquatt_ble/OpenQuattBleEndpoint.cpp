@@ -33,6 +33,8 @@ const char* protocol_name(Protocol protocol) {
       return "atc1441";
     case Protocol::PVVX:
       return "pvvx_custom";
+    case Protocol::LYWSD03MMC:
+      return "lywsd03mmc";
     default:
       return "";
   }
@@ -42,6 +44,7 @@ Protocol parse_protocol(std::string_view value) {
   if (value == "bthome_v2") return Protocol::BTHOME;
   if (value == "atc1441") return Protocol::ATC1441;
   if (value == "pvvx_custom") return Protocol::PVVX;
+  if (value == "lywsd03mmc") return Protocol::LYWSD03MMC;
   return static_cast<Protocol>(0);
 }
 
@@ -148,7 +151,9 @@ bool write_sensor(StatusJson& json, uint64_t mac, Protocol protocol, const Readi
          json.format(",\"temperature_c\":") && json.number(reading.temperature) && json.format(",\"humidity_pct\":") &&
          json.number(reading.humidity) && json.format(",\"dew_point_c\":") && json.number(reading.dew_point) &&
          json.format(",\"age_s\":") && json.age(reading.temperature_age_ms) && json.format(",\"pair_age_s\":") &&
-         json.age(reading.pair_age_ms) && json.format(",\"rssi_dbm\":") &&
+         json.age(reading.pair_age_ms) &&
+         (!reading.battery_mv || json.format(",\"battery_mv\":%u", unsigned(reading.battery_mv))) &&
+         json.format(",\"rssi_dbm\":") &&
          (reading.rssi_dbm == INT16_MIN ? json.format("null")
                                         : json.format("%d", static_cast<int>(reading.rssi_dbm))) &&
          json.format("}");

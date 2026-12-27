@@ -1,4 +1,5 @@
 #include "openquatt_ble.h"
+#include "xiaomi_client.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -153,6 +154,7 @@ void OpenQuattBle::setup() {
 
 void OpenQuattBle::radio_(bool enabled) {
   auto& s = state_[0];
+  if (!enabled) XiaomiClient::cancel();
   s.radio_start.pending = enabled && !scanner_.started();
   if (s.radio_start.pending) {
     const uint32_t now = millis();
@@ -176,6 +178,67 @@ void OpenQuattBle::radio_(bool enabled) {
   }
 }
 
+void OpenQuattBle::schedule_(const NimbleScanner::Packet& adv, bool paired) {
+  auto& s = state_[0];
+  const auto now = millis();
+  if (s.storage_unknown || s.driver_failed || now - adv.received_at > 1500 || now - s.last_resume < 1000 ||
+      !scanner_.ready() || (!paired && (s.discoveries >= CAPACITY || now - s.search_start >= SEARCH_MS)))
+    return;
+  PollSlot* slot = nullptr;
+  for (auto& p : s.polls) {
+    if (p.mac == adv.address) {
+      slot = &p;
+      break;
+    }
+    if (!slot && !p.mac) slot = &p;
+  }
+  // Failed discoveries can fill the table. An unsaved address must never
+  // block a previously saved thermometer from returning.
+  if (!slot && paired) {
+    for (auto& p : s.polls) {
+      if (!find(s.config.paired, s.config.count, p.mac, Protocol::LYWSD03MMC)) {
+        slot = &p;
+        *slot = {};
+        break;
+      }
+    }
+  }
+  if (!slot || now - slot->last < slot->delay || !scanner_.pause_for_read()) return;
+  slot->mac = adv.address;
+  slot->last = now;
+  slot->delay = 15000;
+  s.poll_revision = s.config.revision;
+  s.poll_paired = paired;
+  s.poll_search = s.search_start;
+  XiaomiClient::begin(adv.address, adv.rssi, slot->handle, now);
+}
+
+void OpenQuattBle::collect_(uint32_t now) {
+  XiaomiResult result;
+  if (!XiaomiClient::poll(now, result)) return;
+  auto& s = state_[0];
+  s.last_resume = now;
+  if (s.config.revision != s.poll_revision || !s.config.enabled || s.storage_unknown ||
+      (!s.poll_paired && (!s.searching || s.search_start != s.poll_search || now - s.search_start >= SEARCH_MS)))
+    return;
+  for (auto& p : s.polls) {
+    if (p.mac != result.mac) continue;
+    Frame f{};
+    p.last = now;
+    if (result.valid && decode_lywsd03mmc(result.payload.data(), result.payload.size(), f)) {
+      p.handle = result.handle;
+      p.delay = 120000;
+      p.failures = 0;
+      ingest_(result.mac, f, result.rssi, result.received_at);
+    } else {
+      p.handle = 0;
+      p.delay = 5000U << std::min<unsigned>(p.failures, 4);
+      if (p.failures < 4) ++p.failures;
+    }
+    break;
+  }
+}
+
 void OpenQuattBle::observe_(const NimbleScanner::Packet& adv) {
   auto& s = state_[0];
   const auto now = adv.received_at;
@@ -185,7 +248,19 @@ void OpenQuattBle::observe_(const NimbleScanner::Packet& adv) {
   const bool paired = index < s.config.count;
   if (!paired && (!s.searching || now - s.search_start >= SEARCH_MS)) return;
   Frame f{};
-  if (!decode_advertisement(adv.address, adv.data.data(), adv.length, f)) return;
+  if (decode_advertisement(adv.address, adv.data.data(), adv.length, f)) {
+    ingest_(adv.address, f, adv.rssi, now);
+  } else if (adv.connectable_public && (!paired || s.config.paired[index].protocol == Protocol::LYWSD03MMC) &&
+             is_lywsd03mmc(adv.address, adv.data.data(), adv.length)) {
+    schedule_(adv, paired);
+  }
+}
+
+void OpenQuattBle::ingest_(uint64_t mac, const Frame& f, int rssi, uint32_t now) {
+  auto& s = state_[0];
+  size_t index = 0;
+  while (index < s.config.count && s.config.paired[index].mac != mac) ++index;
+  const bool paired = index < s.config.count;
   std::lock_guard guard(lock_);
   Measurement* m;
   if (paired) {
@@ -193,7 +268,7 @@ void OpenQuattBle::observe_(const NimbleScanner::Packet& adv) {
     m = &s.paired[index];
   } else {
     size_t i = 0;
-    while (i < s.discoveries && s.discovered[i].mac != adv.address) ++i;
+    while (i < s.discoveries && s.discovered[i].mac != mac) ++i;
     if (i == s.discoveries) {
       if (i == CAPACITY) return;
       ++s.discoveries;
@@ -201,12 +276,12 @@ void OpenQuattBle::observe_(const NimbleScanner::Packet& adv) {
       return;
     m = &s.discovered[i];
   }
-  m->mac = adv.address;
+  m->mac = mac;
   m->protocol = f.protocol;
-  if (paired && s.config.room_mac == adv.address && m->have_temperature && now - m->temperature_ms > FRESH_MS &&
+  if (paired && s.config.room_mac == mac && m->have_temperature && now - m->temperature_ms > FRESH_MS &&
       (m->counter < 0 || m->counter != f.counter))
     ++s.room_generation;
-  m->ingest(f, adv.rssi, now);
+  m->ingest(f, rssi, now);
 }
 
 Submit OpenQuattBle::admission_(uint32_t expected, bool reset) {
@@ -280,11 +355,14 @@ void OpenQuattBle::apply_(uint32_t now) {
     if (!s.ready || s.searching) return;
     s.searching = true;
     s.search_start = now;
+    for (auto& p : s.polls)
+      if (!find(s.config.paired, s.config.count, p.mac, Protocol::LYWSD03MMC)) p = {};
     s.discoveries = 0;
     for (auto& entry : s.discovered) entry = {};
     return;
   }
   if (command == Command::STOP) {
+    if (!s.poll_paired) XiaomiClient::cancel();
     s.searching = false;
     return;
   }
@@ -342,7 +420,12 @@ void OpenQuattBle::apply_(uint32_t now) {
     radio_(s.candidate.enabled);
   }
   if (s.candidate.room_mac != s.config.room_mac || (!s.candidate.enabled && s.config.enabled)) ++s.room_generation;
+  XiaomiClient::cancel();  // A read belongs to the revision that started it.
   s.config = s.candidate;
+  for (auto& p : s.polls)
+    if (!s.config.enabled || (!find(s.config.paired, s.config.count, p.mac, Protocol::LYWSD03MMC) &&
+                              !find(s.discovered, s.discoveries, p.mac, Protocol::LYWSD03MMC)))
+      p = {};
 }
 
 void OpenQuattBle::loop() {
@@ -353,14 +436,18 @@ void OpenQuattBle::loop() {
     s.start_on_first_loop = false;
     radio_(true);
   }
+  collect_(millis());
   scanner_.service(millis());
   NimbleScanner::Packet packet;
   for (size_t i = 0; i < NimbleScanner::QUEUE_CAPACITY && scanner_.pop(packet); ++i) observe_(packet);
   std::lock_guard guard(lock_);
   const uint32_t now = millis();
   if (scanner_.failed() && !s.driver_failed) radio_(false);
-  s.ready = !s.driver_failed && !s.storage_unknown && s.config.enabled && scanner_.ready();
-  if (s.searching && now - s.search_start >= SEARCH_MS) s.searching = false;
+  s.ready = !s.driver_failed && !s.storage_unknown && s.config.enabled && (scanner_.ready() || XiaomiClient::busy());
+  if (s.searching && now - s.search_start >= SEARCH_MS) {
+    if (!s.poll_paired) XiaomiClient::cancel();
+    s.searching = false;
+  }
   for (size_t i = 0; i < s.config.count; ++i) s.paired[i].expire(now);
   for (size_t i = 0; i < s.discoveries; ++i) s.discovered[i].expire(now);
   if (s.command != Command::NONE) apply_(now);

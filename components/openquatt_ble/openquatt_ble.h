@@ -33,9 +33,18 @@ class OpenQuattBle : public Component {
   friend uint32_t room_generation();
   friend DewPointInput dew_point(uint32_t now_ms);
   enum class Command { NONE, CONFIG, START, STOP, RESET };
+  struct PollSlot {
+    uint64_t mac{};
+    uint32_t last{}, delay{};
+    uint16_t handle{};
+    uint8_t failures{};
+  };
   struct State {
     BleConfig config{}, candidate{};
     Measurement paired[CAPACITY]{}, discovered[CAPACITY]{};
+    PollSlot polls[2 * CAPACITY]{};
+    uint32_t poll_revision{}, poll_search{}, last_resume{};
+    bool poll_paired{};
     uint32_t recovery_epoch{}, search_start{}, room_generation{};
     RadioStart radio_start{};
     size_t discoveries{};
@@ -45,6 +54,9 @@ class OpenQuattBle : public Component {
   };
   void register_http_handlers();
   void observe_(const NimbleScanner::Packet& adv);
+  void schedule_(const NimbleScanner::Packet& adv, bool paired);
+  void collect_(uint32_t now);
+  void ingest_(uint64_t mac, const Frame& f, int rssi, uint32_t now);
   void apply_(uint32_t now);
   void radio_(bool enabled);
   Submit admission_(uint32_t expected, bool reset = false);

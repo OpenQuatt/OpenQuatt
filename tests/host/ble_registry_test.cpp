@@ -75,8 +75,43 @@ static void test_radio_start_limit() {
   assert(start.attempt(now + 90000, 32768));
 }
 
+static void test_stock_xiaomi() {
+  constexpr uint64_t mac = 0xa4c138010203ULL;
+  uint8_t adv[]{2, 1, 6, 14, 0x16, 0x95, 0xfe, 0x50, 0x20, 0x5b, 5, 1, 3, 2, 1, 0x38, 0xc1, 0xa4};
+  assert(is_lywsd03mmc(mac, adv, sizeof(adv)));
+  assert(!is_lywsd03mmc(mac + 1, adv, sizeof(adv)));
+  for (size_t i = 0; i < sizeof(adv); ++i) assert(!is_lywsd03mmc(mac, adv, i));
+  adv[9] = 0x5c;
+  assert(!is_lywsd03mmc(mac, adv, sizeof(adv)));
+  adv[9] = 0x5b;
+  Frame f{};
+  assert(!decode_advertisement(mac, adv, sizeof(adv), f));
+  uint8_t bytes[]{0x01, 0x08, 52, 0x5f, 0x0b, 0};
+  assert(decode_lywsd03mmc(bytes, 5, f));
+  assert(f.protocol == Protocol::LYWSD03MMC && f.temperature == 20.49f && f.humidity == 52 && f.battery_mv == 2911);
+  Measurement m{};
+  m.ingest(f, -49, 100);
+  m.ingest(f, -48, 120100);
+  const auto current = m.read(120200);
+  assert(current.temperature_age_ms == 100 && current.pair_age_ms == 100 && current.battery_mv == 2911);
+  assert(std::isfinite(current.dew_point) && current.rssi_dbm == -48);
+  for (size_t i = 0; i <= 6; ++i)
+    if (i != 5) assert(!decode_lywsd03mmc(bytes, i, f));
+  bytes[2] = 101;
+  assert(!decode_lywsd03mmc(bytes, 5, f));
+  bytes[2] = 42;
+  bytes[1] = 0x7f;
+  assert(!decode_lywsd03mmc(bytes, 5, f));
+  bytes[0] = 0x0c;
+  bytes[1] = 0xfe;
+  assert(decode_lywsd03mmc(bytes, 5, f) && f.temperature == -5.0f);
+  const auto stale = m.read(120101 + FRESH_MS);
+  assert(std::isnan(stale.temperature) && std::isnan(stale.dew_point) && !stale.battery_mv);
+}
+
 int main() {
   test_radio_start_limit();
+  test_stock_xiaomi();
   test_discovery_lifecycle();
   test_partial_dew_point_coverage();
   const uint64_t mac = 0xA4C138123456;
@@ -150,6 +185,8 @@ int main() {
   c.paired[0].mac = mac;
   std::strcpy(c.paired[0].name, "Woonkamer");
   c.paired[0].protocol = Protocol::PVVX;
+  assert(valid_config(c));
+  c.paired[0].protocol = Protocol::LYWSD03MMC;
   assert(valid_config(c));
   c.count = 2;
   c.paired[1] = c.paired[0];

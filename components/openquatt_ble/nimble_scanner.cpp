@@ -1,4 +1,5 @@
 #include "nimble_scanner.h"
+#include "xiaomi_client.h"
 
 #include <cstring>
 
@@ -77,6 +78,13 @@ void NimbleScanner::set_enabled(bool enabled) {
   last_scan_attempt_ = millis() - 1000;
 }
 
+bool NimbleScanner::pause_for_read() {
+  if (!ready() || XiaomiClient::busy() || ble_gap_disc_cancel() != 0) return false;
+  active_scan_ = 0;
+  last_scan_attempt_ = millis() - 1000;
+  return true;
+}
+
 void NimbleScanner::shutdown() {
   enabled_ = false;
   active_scan_ = 0;
@@ -88,6 +96,7 @@ void NimbleScanner::shutdown() {
     return;
   }
   esp_nimble_disable();
+  XiaomiClient::reset();
   started_ = false;
   synced_ = false;
   if (const auto error = nimble_port_deinit(); error != ESP_OK) {
@@ -98,6 +107,7 @@ void NimbleScanner::shutdown() {
 
 void NimbleScanner::service(uint32_t now) {
   if (!enabled_ || !synced_ || active_scan_ || now - last_scan_attempt_ < 1000) return;
+  if (XiaomiClient::busy()) return;
   last_scan_attempt_ = now;
   uint8_t own_address_type;
   if (ble_hs_id_infer_auto(0, &own_address_type) != 0) return;
@@ -144,6 +154,7 @@ void NimbleScanner::on_reset_(int reason) {
   auto& scanner = *instance_;
   scanner.synced_ = false;
   scanner.active_scan_ = 0;
+  XiaomiClient::reset();
   std::lock_guard guard(scanner.queue_lock_);
   scanner.head_ = scanner.count_ = 0;
   ESP_LOGW(TAG, "NimBLE host reset (%d)", reason);
@@ -170,6 +181,8 @@ int NimbleScanner::on_gap_(ble_gap_event* event, void* arg) {
   for (size_t i = sizeof(message.addr.val); i > 0; --i)
     packet.address = (packet.address << 8) | message.addr.val[i - 1];
   packet.rssi = message.rssi;
+  packet.connectable_public =
+      message.addr.type == BLE_ADDR_PUBLIC && message.event_type == BLE_HCI_ADV_RPT_EVTYPE_ADV_IND;
   packet.received_at = millis();
   packet.length = message.length_data;
   std::memcpy(packet.data.data(), message.data, packet.length);

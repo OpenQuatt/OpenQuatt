@@ -19,6 +19,7 @@ class NimbleScanner {
     uint64_t address;
     uint32_t received_at;
     int8_t rssi;
+    bool connectable_public;
     uint8_t length;
     std::array<uint8_t, 31> data;
   };
@@ -28,6 +29,7 @@ class NimbleScanner {
   bool started() const { return started_; }
   void service(uint32_t now);
   bool pop(Packet& packet);
+  bool pause_for_read();
   bool ready() const { return !failed_ && enabled_ && synced_ && active_scan_ != 0; }
   bool failed() const { return failed_; }
 

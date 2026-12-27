@@ -6,19 +6,27 @@ Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opge
 
 ## Ondersteunde Bluetooth-sensoren
 
-**Controleer het model én het uitzendformaat.** Twee identieke thermometers kunnen verschillende berichten uitzenden. OpenQuatt luistert naar de metingen die de sensor zelf uitzendt. Het maakt geen verbinding met de sensor.
+**Controleer het model en de firmware.** Bij de Xiaomi LYWSD03MMC met originele firmware leest OpenQuatt de sensor via een korte Bluetooth-verbinding uit. Bij BTHome v2, ATC1441 en PVVX Custom luistert de controller naar de metingen die de sensor zelf uitzendt.
 
 | Sensor en firmware | Werkt met OpenQuatt? | Wat stel je in? |
 | --- | --- | --- |
-| Xiaomi Mijia **LYWSD03MMC** met originele Xiaomi-firmware | **Nee** | Het originele MiBeacon-formaat wordt niet ondersteund. |
+| Xiaomi Mijia **LYWSD03MMC** met originele Xiaomi-firmware | **Ja, als de sensor uitlezen via Bluetooth toestaat** | Laat de originele firmware staan. Sluit apps die met de sensor verbonden zijn en kies **Sensoren zoeken**. |
 | Xiaomi Mijia **LYWSD03MMC** met [PVVX-firmware](https://github.com/pvvx/ATC_MiThermometer) | **Ja, met het juiste uitzendformaat** | Kies **BTHome v2** zonder versleuteling. Oudere versies kunnen ook **ATC1441** of **PVVX Custom** aanbieden. |
 | Xiaomi Mijia **LYWSD03MMC** met [ATC1441-firmware](https://github.com/atc1441/ATC_MiThermometer) | **Ja, in ATC-formaat** | Kies **Custom** in ATC1441. De optie **Mi Like** werkt niet. |
 | Andere BLE-thermometers, bijvoorbeeld MHO-C401, MHO-C401N of Qingping CGDK2 met passende PVVX-firmware | **Afhankelijk van het bericht** | Controleer de [PVVX-modellijst](https://github.com/pvvx/ATC_MiThermometer) voor jouw hardwareversie en kies onversleuteld **BTHome v2**. Test de ontvangst voordat je de sensor voor de regeling kiest. |
-| Versleutelde berichten, BTHome v1, Xiaomi MiBeacon of sensoren die je alleen via een actieve verbinding kunt uitlezen | **Nee** | OpenQuatt kan deze metingen niet uitlezen. |
+| BTHome v1, versleutelde meetberichten en andere sensoren die een verbinding vereisen | **Nee** | OpenQuatt ontsleutelt geen meetberichten. De actieve uitlezing geldt alleen voor de LYWSD03MMC. |
 
-De drie **uitzendformaten** zijn getest met voorbeeldberichten. Op de Q Duo-testcontroller is ook met drie fysieke BTHome-sensoren getest. De genoemde modellen zijn voorbeelden op basis van hun firmware. Niet elke hardwareversie is afzonderlijk getest.
+Voor **kamertemperatuur** volstaat een temperatuurmeting. Voor **dauwpuntbewaking** moeten temperatuur en relatieve luchtvochtigheid uit dezelfde meting komen. Kies bij sensoren die zelf metingen uitzenden bij voorkeur een interval van 30 tot 60 seconden.
 
-Voor **kamertemperatuur** volstaat een temperatuurmeting. Voor **dauwpuntbewaking** moet de sensor temperatuur en relatieve luchtvochtigheid in hetzelfde bericht versturen. Kies bij voorkeur een nieuwe meting om de 30 tot 60 seconden. Bij onversleutelde berichten kan de controller de identiteit van de zender niet verifiëren.
+### Xiaomi LYWSD03MMC met originele firmware
+
+Tijdens **Sensoren zoeken** probeert de controller ook verbinding te maken met LYWSD03MMC-sensoren in de buurt. Een sensor verschijnt na de eerste geldige uitlezing. OpenQuatt gebruikt hiervoor geen sleutel of Bluetooth-koppeling met een pincode. De controller kan de identiteit van de zender niet verifiëren. Controleer het adres en de meting voordat je een sensor aan de regeling toewijst.
+
+Na het zoeken leest OpenQuatt alleen opgeslagen Xiaomi-sensoren uit. De controller wacht na een geslaagde meting twee minuten op de volgende uitleesronde. Daarna moet hij eerst weer een geschikt Bluetooth-bericht van die sensor ontvangen. Hij leest één sensor tegelijk uit. Tijdens de verbinding pauzeert het luisteren naar andere sensoren even.
+
+Mislukt de verbinding, dan probeert OpenQuatt het vanzelf opnieuw. De vorige meting houdt haar oorspronkelijke tijdstip en vervalt na vijf minuten. Laat Bluetooth aan. Sluit een verbonden telefoonapp en controleer of de sensor dichter bij de controller wel regelmatig nieuwe metingen geeft.
+
+De actieve uitlezing is getest met één fysieke LYWSD03MMC naast drie BTHome-sensoren. Het modelnummer alleen garandeert geen werking met elke hardware- en firmwareversie. De drie uitzendformaten zijn ook met voorbeeldberichten getest.
 
 ## Een sensor toevoegen
 
@@ -47,6 +55,8 @@ Na een herstart wacht de controller op nieuwe metingen. De koppelingen en toegew
 
 Bij het koppelen controleert OpenQuatt of de sensorgegevens zijn opgeslagen. De bronkeuze onder **Sensorselectie** is een aparte instelling. De webapp controleert daar de actieve keuze. Controleer die opnieuw als de stroom vlak na het wijzigen uitviel.
 
+**Terug naar oudere firmware?** Verwijder eerst de opgeslagen Xiaomi-sensoren met originele firmware als de oudere versie die nog niet ondersteunt. Anders kan die versie de Bluetooth-instellingen als onleesbaar beschouwen. Controleer vooraf welke kamertemperatuur en dauwpuntbewaking de regeling dan gebruikt.
+
 ## Problemen oplossen
 
 **Sensor niet gevonden?** Controleer het uitzendformaat en zoek opnieuw. Als de sensor minder dan één keer per minuut uitzendt, kan de zoekronde te kort zijn.
@@ -61,7 +71,11 @@ Als je de ontvangst uitzet, stopt de controller met scannen en wist hij de metin
 
 Blijft de melding staan? Kies alleen **Alle Bluetooth-koppelingen wissen** als je de sensoren opnieuw wilt koppelen. Na bevestiging staan de ontvangst en alle Bluetooth-toewijzingen uit. **Koeling kan dan weer starten zonder dauwpuntbewaking via Bluetooth.** Controleer de kamerbron en de dauwpuntbewaking voordat je weer koelt.
 
-## Technische eisen voor andere sensoren
+## Technische eisen
+
+De LYWSD03MMC moet een verbindbaar MiBeacon-bericht uitzenden vanaf een openbaar Bluetooth-adres (service `0xFE95`, product `0x055B`). OpenQuatt gebruikt dat bericht om het model te herkennen. Via GATT leest de controller daarna temperatuur, relatieve luchtvochtigheid en batterijspanning uit. Het statusbericht bevat de batterijspanning in `battery_mv`.
+
+### Sensoren die hun meting uitzenden
 
 De sensor moet met een stabiel Bluetooth-adres uitzenden. OpenQuatt herkent de volgende berichten in een gewone BLE-advertentie van maximaal 31 bytes.
 

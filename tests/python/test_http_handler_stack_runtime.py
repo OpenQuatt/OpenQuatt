@@ -264,9 +264,10 @@ class OpenQuattWebAuth {
 };
 }
 }
+constexpr uint8_t BLE_ADDR_PUBLIC=0, BLE_HCI_ADV_RPT_EVTYPE_ADV_IND=0;
 struct ble_gap_event {
  int type;
- struct {struct {uint8_t val[6];} addr; int8_t rssi; uint8_t length_data; const uint8_t* data;} disc;
+ struct {struct {uint8_t val[6]; uint8_t type{};} addr; int8_t rssi; uint8_t length_data; const uint8_t* data; uint8_t event_type{};} disc;
 };
 struct ble_gap_disc_params {int itvl,window,passive,filter_duplicates;};
 struct {void (*sync_cb)();void (*reset_cb)(int);} ble_hs_cfg;
@@ -290,6 +291,27 @@ int ble_gap_disc(uint8_t,int,ble_gap_disc_params*,int (*cb)(ble_gap_event*,void*
 }
 """
         source += f'#include "{base / "ble_registry.cpp"}"\n'
+        source += implementation("xiaomi_client.h") + r"""
+namespace esphome::openquatt_ble {
+XiaomiResult pending_read{};
+bool finished=false;
+uint16_t last_handle{};
+bool XiaomiClient::busy(){return pending_read.mac!=0;}
+void XiaomiClient::reset(){pending_read={};finished=false;}
+void XiaomiClient::cancel(){reset();}
+bool XiaomiClient::begin(uint64_t mac,int8_t rssi,uint16_t handle,uint32_t){
+ assert(!busy());pending_read.mac=mac;pending_read.rssi=rssi;last_handle=handle;return true;
+}
+void complete_read(bool valid){
+ assert(XiaomiClient::busy());finished=true;pending_read.valid=valid;
+ pending_read.handle=15;pending_read.received_at=now;pending_read.payload={1,8,52,95,11};
+}
+bool XiaomiClient::poll(uint32_t,XiaomiResult& out){
+ if(!finished)return false;
+ out=pending_read;reset();return true;
+}
+}
+"""
         source += implementation("nimble_scanner.h") + implementation("nimble_scanner.cpp")
         source += implementation("openquatt_ble.h") + implementation("openquatt_ble.cpp")
         room = (ROOT / "openquatt/includes/control/oq_sensor_source_runtime.h").read_text()
@@ -517,6 +539,93 @@ int main(){
   OpenQuattBle corrupt;
   corrupt.setup();
   assert(corrupt.snapshot(out) && out.storage_unknown && out.dew_required);
+
+  // A saved Xiaomi must remain schedulable after unsuccessful searches fill every slot.
+  disk.clear();
+  marker=-1;
+  cancel_error=0;
+  dma_block=32768;
+  config={};
+  config.enabled=true;
+  config.count=1;
+  config.room_mac=0x060504030201ULL;
+  config.paired[0]={config.room_mac,"Office",Protocol::LYWSD03MMC,false};
+  assert(save(config));
+  OpenQuattBle xiaomi;
+  xiaomi.setup();
+  xiaomi.loop();
+  assert(xiaomi.snapshot(out) && out.ready && out.config.count==1 && !out.storage_unknown);
+  uint8_t beacon[]{8,0x16,0x95,0xfe,0,0x20,0x5b,5,1};
+  auto report=[&](uint8_t last){
+    packet.disc.addr.val[0]=last;
+    packet.disc.data=beacon;
+    packet.disc.length_data=sizeof(beacon);
+    gap_event(&packet,current_scan);
+    xiaomi.loop();
+  };
+  report(2);
+  assert(!XiaomiClient::busy());  // no active search
+  assert(xiaomi.submit_scan(true,0)==Submit::ACCEPTED);
+  xiaomi.loop();
+  packet.disc.addr.type=1;
+  report(2);
+  assert(!XiaomiClient::busy());  // random address
+  packet.disc.addr.type=BLE_ADDR_PUBLIC;
+  packet.disc.event_type=3;
+  report(2);
+  assert(!XiaomiClient::busy());  // non-connectable
+  packet.disc.event_type=BLE_HCI_ADV_RPT_EVTYPE_ADV_IND;
+  for(unsigned i=0;i<2*CAPACITY;++i){
+    report(2+i);
+    assert(XiaomiClient::busy());
+    complete_read(false);
+    xiaomi.loop();
+    now+=1100;
+  }
+  report(1);
+  assert(XiaomiClient::busy());
+  complete_read(true);
+  xiaomi.loop();
+  assert(xiaomi.snapshot(out) && out.discovered_count==0 && room_temperature(now)==20.49f);
+  RoomCheck control;
+  control.resolved_room_.configuration.endpoint_generation=room_generation();
+  assert(control.room_control_temperature()==20.49f);
+  assert(xiaomi.submit_scan(false,0)==Submit::ACCEPTED);
+  xiaomi.loop();
+  now+=120000;
+  report(1);
+  assert(XiaomiClient::busy() && last_handle==15);
+  complete_read(false);
+  xiaomi.loop();
+  assert(xiaomi.snapshot(out) && out.paired[0].temperature_age_ms==120000);
+  now+=4999;
+  report(1);
+  assert(!XiaomiClient::busy());
+  ++now;
+  report(1);
+  assert(XiaomiClient::busy() && last_handle==0);
+  // Even before the next entity publication, the regulation input must expire.
+  now+=FRESH_MS-125000;
+  assert(control.room_control_temperature()==20.49f);
+  ++now;
+  assert(std::isfinite(control.room_temp_selected.state) && std::isnan(control.room_control_temperature()));
+  config.enabled=false;
+  assert(xiaomi.submit_config(config,0)==Submit::ACCEPTED);
+  xiaomi.loop();
+  assert(!XiaomiClient::busy() && !std::isfinite(room_temperature(now)));
+  config.enabled=true;
+  assert(xiaomi.submit_config(config,1)==Submit::ACCEPTED);
+  xiaomi.loop();
+  xiaomi.loop();
+  assert(xiaomi.submit_scan(true,2)==Submit::ACCEPTED);
+  xiaomi.loop();
+  now+=1001;
+  report(2);
+  assert(XiaomiClient::busy());
+  assert(xiaomi.submit_scan(false,2)==Submit::ACCEPTED);
+  xiaomi.loop();
+  assert(!XiaomiClient::busy() && xiaomi.snapshot(out) && !out.searching && !out.discovered_count);
+  xiaomi.on_safe_shutdown();
 }
 """
         self.compile_run(source)

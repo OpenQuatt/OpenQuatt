@@ -40,7 +40,9 @@ async def to_code(config):
     for option, value in {
         "CONFIG_BT_BLUEDROID_ENABLED": False,
         "CONFIG_BT_NIMBLE_ENABLED": True,
-        "CONFIG_BT_NIMBLE_ROLE_CENTRAL": False,
+        "CONFIG_BT_NIMBLE_ROLE_CENTRAL": True,
+        "CONFIG_BT_NIMBLE_GATT_CLIENT": True,
+        "CONFIG_BT_NIMBLE_MAX_CONNECTIONS": 1,
         "CONFIG_BT_NIMBLE_ROLE_PERIPHERAL": False,
         "CONFIG_BT_NIMBLE_ROLE_BROADCASTER": False,
         "CONFIG_BT_NIMBLE_ROLE_OBSERVER": True,
