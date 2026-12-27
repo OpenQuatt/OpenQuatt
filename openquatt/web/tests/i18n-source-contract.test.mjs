@@ -141,6 +141,17 @@ test("locale selection persists and updates the document language", () => {
   }
 });
 
+function containsDutchCopy(value) {
+  // The Dutch documentation path is shared across locales. Keep checking the link text.
+  return DUTCH_TEXT_PATTERN.test(value.replace(/href="https:\/\/openquatt\.github\.io\/OpenQuatt\/[^"\s]*"/g, ""));
+}
+
+test("documentation paths are locale-independent but their link text is translatable", () => {
+  const link = '<a href="https://openquatt.github.io/OpenQuatt/web-app/bronnen.html#ondersteunde-bluetooth-sensoren">';
+  assert.equal(containsDutchCopy(link), false);
+  assert.equal(containsDutchCopy(link + "Bekijk de bronnen</a>"), true);
+});
+
 test("translation calls reference catalogue keys and production UI has no hardcoded Dutch copy", async () => {
   const catalogueKeys = new Set(flattenCatalogue(nl).keys());
   const files = (await Promise.all(
@@ -162,11 +173,10 @@ test("translation calls reference catalogue keys and production UI has no hardco
       }
 
       const value = getStringValue(node);
-      if (!value || !DUTCH_TEXT_PATTERN.test(value)) return;
+      if (!value || !containsDutchCopy(value)) return;
       if (parent?.type === "Property" && parentKey === "key" && !parent.computed) return;
       if (parent?.type === "ImportDeclaration" || parent?.type === "ExportNamedDeclaration") return;
       if (parent?.type === "CallExpression" && parent.callee?.name === "t") return;
-      if (relativeFile === "features/heating-strategy-advice.js" && value.includes("openquatt.github.io")) return;
       if (INTENTIONAL_INTERNAL_VALUES.get(relativeFile)?.has(value)) return;
       hardcodedCopy.push(`${relativeFile}: ${JSON.stringify(value)}`);
     });
