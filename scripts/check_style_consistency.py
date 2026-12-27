@@ -85,6 +85,8 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
         "esphome",
         "esp32",
         "packages",
+        "external_components",
+        "openquatt_duo_build",
     ),
     "openquatt/base/common.yaml": (
         "esphome",
@@ -168,6 +170,8 @@ NESTED_KEY_ORDER_RULES = {
         "openquatt_topology_duo",
         "openquatt_weather",
         "openquatt_dynamic_tariffs",
+        "openquatt_ble",
+        "openquatt_ble_nimble",
         "openquatt_measurement_archive",
     ),
     ("openquatt/oq_packages_common.yaml", "packages"): (

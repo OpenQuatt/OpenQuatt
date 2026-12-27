@@ -164,7 +164,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Tariefhistorie met interne navigatie, periodeteller en correctiebedragen (Node 24.14.1).
     // Historical tariff management and fixed completions (Node 24.14.1).
     // dev 0c1e822a adds 2,462 B raw over 4d9ed89a, measured with Node 24.14.1.
-    raw: 1_766_562,
+    // BLE on dev bbac7d4b: +23,356 B raw / +7,651 B gzip (Node 24.14.1).
+    raw: 1_789_918,
     gzipBaselineCeiling: 516_350,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -223,5 +224,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Merged: dev's dual-rate budget plus the cloud's +1,215 B raw.
   // Cloud app links on one line without underline: +47 B raw versus dev 886b1e14 (Node 24.4.1); 40 B raw headroom.
   // Tarieven 5 met flowkalibratie op dev 1f7cec27: 256.215 B raw, 51.467 B gzip (Node 24.14.1).
-  { file: "css/openquatt-app.css", raw: 256_518, gzipBaselineCeiling: 51_580 },
+  // BLE on dev bbac7d4b: +4,390 B raw / +861 B gzip (Node 24.14.1).
+  { file: "css/openquatt-app.css", raw: 260_908, gzipBaselineCeiling: 51_580 },
 ];

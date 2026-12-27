@@ -11,6 +11,7 @@ import { canClearMeasurementArchive } from "../settings/measurement-archive.js";
 import { getEnergyHistoryRequestQuery } from "../core/energy-history-query.js";
 import { getEnergyHistoryDateKeyFromDate, parseEnergyHistoryDateKey, parseEnergyHistoryMetadata } from "../core/energy-history-domain.js";
 import { updateEnergyHistoryState } from "../core/feature-state.js";
+import { isLocalBleSourceSelection } from "../core/settings-backup-domain.js";
 import { setEntityBackupValue, verifyEntityBackupValue, verifyEntityBackupSwitchState } from "../core/entity-backup.js";
 import { formatValue, getEntityValue, normalizeDateTimeValue, normalizeNumber, normalizeTimeValue, parseLooseNumber } from "../core/entity-store.js";
 import { syncUrlAppView } from "../core/navigation.js";
@@ -1994,6 +1995,17 @@ import { formatNumber, t } from "../i18n/index.js";
             else if (key === COOLING_SCHEDULE_SOURCE_KEY) value = "Disabled";
           } else if (key === COOLING_SCHEDULE_SOURCE_KEY && value === "CIC or HA input") {
             value = "HA input";
+          }
+          // The experimental backup has no BLE device identities. A restored
+          // selector would read the target controller's local assignment.
+          if (isLocalBleSourceSelection(key, value)) {
+            skipped.push(createSettingsBackupRestoreItem(
+              key,
+              backupSectionLabel(section),
+              t("storageHistory.sourceNotApplied"),
+              t("storageHistory.bleSourceNotRestored"),
+            ));
+            continue;
           }
           if (key === "setupComplete") {
             shouldCompleteSetup = value === true;
