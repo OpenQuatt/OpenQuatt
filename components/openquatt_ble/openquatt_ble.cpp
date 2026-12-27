@@ -153,8 +153,8 @@ void OpenQuattBle::setup() {
 
 void OpenQuattBle::radio_(bool enabled) {
   auto& s = state_[0];
-  s.radio_start.pending = enabled;
-  if (enabled) {
+  s.radio_start.pending = enabled && !scanner_.started();
+  if (s.radio_start.pending) {
     const uint32_t now = millis();
     if (!s.radio_start.due(now)) return;
     // The S3 controller may assert during init if this contiguous DMA allocation fails.
@@ -358,6 +358,7 @@ void OpenQuattBle::loop() {
   for (size_t i = 0; i < NimbleScanner::QUEUE_CAPACITY && scanner_.pop(packet); ++i) observe_(packet);
   std::lock_guard guard(lock_);
   const uint32_t now = millis();
+  if (scanner_.failed() && !s.driver_failed) radio_(false);
   s.ready = !s.driver_failed && !s.storage_unknown && s.config.enabled && scanner_.ready();
   if (s.searching && now - s.search_start >= SEARCH_MS) s.searching = false;
   for (size_t i = 0; i < s.config.count; ++i) s.paired[i].expire(now);

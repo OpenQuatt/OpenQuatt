@@ -19,7 +19,7 @@ class OpenQuattBle : public Component {
   void loop() override;
   float get_setup_priority() const override { return setup_priority::WIFI; }
   void on_safe_shutdown() override {
-    if (state_) scanner_.set_enabled(false);
+    if (state_) scanner_.shutdown();
   }
   void set_web_auth(openquatt_web_auth::OpenQuattWebAuth* auth) { auth_ = auth; }
   openquatt_web_auth::OpenQuattWebAuth* web_auth() const { return auth_; }

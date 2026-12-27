@@ -24,9 +24,11 @@ class NimbleScanner {
   };
 
   void set_enabled(bool enabled);
+  void shutdown();
+  bool started() const { return started_; }
   void service(uint32_t now);
   bool pop(Packet& packet);
-  bool ready() const { return !failed_ && enabled_ && synced_ && scanning_; }
+  bool ready() const { return !failed_ && enabled_ && synced_ && active_scan_ != 0; }
   bool failed() const { return failed_; }
 
  private:
@@ -39,7 +41,9 @@ class NimbleScanner {
   openquatt_common::PsramObjectArray<Packet, QUEUE_CAPACITY> queue_;
   std::mutex queue_lock_;
   size_t head_{}, count_{};
-  std::atomic<bool> enabled_{false}, synced_{false}, scanning_{false};
+  std::atomic<bool> enabled_{false}, synced_{false};
+  std::atomic<uintptr_t> active_scan_{};
+  uintptr_t next_scan_{};
   bool started_{}, failed_{};
   uint32_t last_scan_attempt_{};
 };

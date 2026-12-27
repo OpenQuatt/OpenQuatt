@@ -132,13 +132,16 @@ class HttpHandlerStackRuntimeTest(unittest.TestCase):
 using nvs_handle_t = int;
 constexpr int NVS_READONLY=1, NVS_READWRITE=2, ESP_ERR_NVS_NOT_FOUND=3;
 constexpr int MALLOC_CAP_INTERNAL=1, MALLOC_CAP_DMA=2;
-#define ESP_LOGI(...) (void)0
-#define ESP_LOGW(...) (void)0
-#define ESP_LOGE(...) (void)0
+void log_stub(const char*,const char*,...){}
+const char* esp_err_to_name(int){return "error";}
+#define ESP_LOGI log_stub
+#define ESP_LOGW log_stub
+#define ESP_LOGE log_stub
 uint32_t now=0, epoch=0;
 uint32_t millis(){return now;}
 void vTaskDelay(int){}
-size_t heap_caps_get_largest_free_block(int){return 32768;}
+size_t dma_block=32768;
+size_t heap_caps_get_largest_free_block(int){return dma_block;}
 bool no_memory=false, recovery=false, may_write=false, authenticated=true;
 int starts=0, writes=0, reject_write=0, lost_ack=0, enter_recovery=0, marker=-1;
 std::vector<uint8_t> disk;
@@ -208,21 +211,34 @@ class OpenQuattWebAuth {
   const char* get_csrf_token(){return "test";}
 };
 }
-namespace openquatt_ble {
-struct NimbleScanner {
-  static constexpr size_t QUEUE_CAPACITY=16;
-  struct Packet {uint64_t address;uint32_t received_at;int8_t rssi;uint8_t length;std::array<uint8_t,31> data;};
-  bool active=false;
-  void set_enabled(bool on){if(on)++starts;active=on;}
-  bool failed()const{return false;}
-  bool ready()const{return active;}
-  void service(uint32_t){}
-  bool pop(Packet&){return false;}
-};
 }
+struct ble_gap_event {
+ int type;
+ struct {struct {uint8_t val[6];} addr; int8_t rssi; uint8_t length_data; const uint8_t* data;} disc;
+};
+struct ble_gap_disc_params {int itvl,window,passive,filter_duplicates;};
+struct {void (*sync_cb)();void (*reset_cb)(int);} ble_hs_cfg;
+constexpr int BLE_HS_FOREVER=-1, BLE_HS_EALREADY=1, BLE_GAP_EVENT_DISC=2, BLE_GAP_EVENT_DISC_COMPLETE=3;
+int cancels=0,stops=0,scans=0,scan_error=0,cancel_error=0;
+int (*gap_event)(ble_gap_event*,void*);
+void* current_scan;
+bool reset_before_success=false;
+int nimble_port_init(){++starts;return ESP_OK;}
+int nimble_port_stop(){++stops;return ESP_OK;}
+int nimble_port_deinit(){return ESP_OK;}
+void nimble_port_run(){}
+void vTaskSuspend(void*){}
+int esp_nimble_enable(void*){ble_hs_cfg.sync_cb();return ESP_OK;}
+void esp_nimble_disable(){}
+int ble_hs_id_infer_auto(int,uint8_t* kind){*kind=0;return 0;}
+int ble_gap_disc_cancel(){++cancels;return cancel_error;}
+int ble_gap_disc(uint8_t,int,ble_gap_disc_params*,int (*cb)(ble_gap_event*,void*),void* arg){
+  if(reset_before_success){ble_hs_cfg.reset_cb(2);ble_hs_cfg.sync_cb();reset_before_success=false;}
+ ++scans;gap_event=cb;current_scan=arg;return scan_error;
 }
 """
         source += f'#include "{base / "ble_registry.cpp"}"\n'
+        source += implementation("nimble_scanner.h") + implementation("nimble_scanner.cpp")
         source += implementation("openquatt_ble.h") + implementation("openquatt_ble.cpp")
         source += implementation("OpenQuattBleEndpoint.cpp") + r"""
 using namespace esphome::openquatt_ble;
@@ -324,15 +340,67 @@ int main(){
     assert(restored.snapshot(out) && !out.storage_error);
   };
   enable(true);
+  restored.loop();
+  assert(starts==1 && scans==1);
+  dma_block=31744;
+  auto* old=current_scan;
+  uint8_t adv[]={1,2};
+  ble_gap_event packet{BLE_GAP_EVENT_DISC,{{{1,2,3,4,5,6}},-67,2,adv}};
+  ble_gap_event complete{BLE_GAP_EVENT_DISC_COMPLETE,{}};
   enable(false);
+  assert(stops==0 && cancels==1 && !out.ready);
   enable(true);
-  assert(starts==1);
+  restored.loop();
+  assert(restored.snapshot(out) && out.ready && current_scan!=old);
+  gap_event(&complete,old);
+  restored.loop();
+  assert(restored.snapshot(out) && out.ready && scans==2 && starts==1);
   enable(false);
   now=30000;
   restored.loop();
-  assert(starts==1);
+  assert(starts==1 && scans==2);
   enable(true);
-  assert(starts==2);
+  restored.loop();
+  assert(starts==1 && scans==3 && !stops);
+  restored.on_safe_shutdown();
+  assert(stops==1);
+
+  NimbleScanner scanner;
+  NimbleScanner::Packet next{};
+  scanner.set_enabled(true);
+  scanner.service(now);
+  old=current_scan;
+  gap_event(&packet,old);
+  scanner.set_enabled(false);
+  assert(!scanner.pop(next));
+  scanner.set_enabled(true);
+  scanner.service(now);
+  gap_event(&packet,old);
+  assert(!scanner.pop(next));
+  gap_event(&packet,current_scan);
+  assert(scanner.pop(next) && next.rssi==-67);
+  scanner.set_enabled(false);
+  scanner.set_enabled(true);
+  reset_before_success=true;
+  scanner.service(now);
+  const int before_pause=cancels;
+  scanner.set_enabled(false);
+  assert(cancels==before_pause+1 && !scanner.ready());
+  scanner.set_enabled(true);
+  ble_hs_cfg.reset_cb(1);
+  assert(!scanner.ready());
+  ble_hs_cfg.sync_cb();
+  scan_error=BLE_HS_EALREADY;
+  scanner.service(now+=1000);
+  assert(!scanner.ready() && !scanner.failed());
+  scan_error=0;
+  scanner.service(now+=1000);
+  assert(scanner.ready());
+  cancel_error=7;
+  scanner.set_enabled(false);
+  assert(!scanner.ready() && scanner.failed() && stops==2);
+  scanner.set_enabled(true);
+  assert(!scanner.ready() && starts==2);
   disk.clear();
   OpenQuattBle missing;
   missing.setup();

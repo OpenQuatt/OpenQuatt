@@ -27,29 +27,30 @@ NimbleScanner* NimbleScanner::instance_{};
 
 void NimbleScanner::set_enabled(bool enabled) {
   if (!enabled) {
+    // Keep the host and controller allocated until shutdown. After Wi-Fi/TLS
+    // activity a new contiguous DMA block may no longer fit.
     enabled_ = false;
-    if (started_) {
-      const int result = nimble_port_stop();
-      if (result != 0) {
-        ESP_LOGE(TAG, "NimBLE host did not stop (%d)", result);
+    // A reset and resync can invalidate the token while ble_gap_disc() is
+    // still returning success. Cancel on a synced host even without a token.
+    const bool active = active_scan_.exchange(0) != 0;
+    if (started_ && (active || synced_)) {
+      const int result = ble_gap_disc_cancel();
+      if (result != 0 && result != BLE_HS_EALREADY) {
+        ESP_LOGE(TAG, "NimBLE scan did not stop (%d)", result);
         failed_ = true;
-        return;
-      }
-      // The stop event has drained the host loop. Delete its parked task before
-      // deinitializing resources that the next enable will recreate.
-      esp_nimble_disable();
-      started_ = false;
-      if (const auto error = nimble_port_deinit(); error != ESP_OK) {
-        ESP_LOGE(TAG, "NimBLE deinit failed (%s)", esp_err_to_name(error));
-        failed_ = true;
+        shutdown();
       }
     }
-    synced_ = scanning_ = false;
     std::lock_guard guard(queue_lock_);
     head_ = count_ = 0;
     return;
   }
-  if (started_ || failed_) return;
+  if (failed_) return;
+  if (started_) {
+    enabled_ = true;
+    last_scan_attempt_ = millis() - 1000;
+    return;
+  }
   if (!queue_.allocate()) {
     ESP_LOGE(TAG, "Could not allocate advertisement queue in PSRAM");
     failed_ = true;
@@ -75,8 +76,27 @@ void NimbleScanner::set_enabled(bool enabled) {
   last_scan_attempt_ = millis() - 1000;
 }
 
+void NimbleScanner::shutdown() {
+  enabled_ = false;
+  active_scan_ = 0;
+  if (!started_) return;
+  const int result = nimble_port_stop();
+  if (result != 0) {
+    ESP_LOGE(TAG, "NimBLE host did not stop (%d)", result);
+    failed_ = true;
+    return;
+  }
+  esp_nimble_disable();
+  started_ = false;
+  synced_ = false;
+  if (const auto error = nimble_port_deinit(); error != ESP_OK) {
+    ESP_LOGE(TAG, "NimBLE deinit failed (%s)", esp_err_to_name(error));
+    failed_ = true;
+  }
+}
+
 void NimbleScanner::service(uint32_t now) {
-  if (!enabled_ || !synced_ || scanning_ || now - last_scan_attempt_ < 1000) return;
+  if (!enabled_ || !synced_ || active_scan_ || now - last_scan_attempt_ < 1000) return;
   last_scan_attempt_ = now;
   uint8_t own_address_type;
   if (ble_hs_id_infer_auto(0, &own_address_type) != 0) return;
@@ -86,10 +106,19 @@ void NimbleScanner::service(uint32_t now) {
   params.passive = 1;
   // Some thermometers reuse a MAC for updated readings. Decoders handle duplicate packets.
   params.filter_duplicates = 0;
-  scanning_ = true;
-  const int result = ble_gap_disc(own_address_type, BLE_HS_FOREVER, &params, on_gap_, this);
-  if (result != 0 && result != BLE_HS_EALREADY) {
-    scanning_ = false;
+  // NimBLE passes the opaque callback argument back unchanged. Invalidate
+  // late packets and completion events from a previous scan on every restart.
+  if (++next_scan_ == 0) ++next_scan_;
+  active_scan_ = next_scan_;
+  const int result =
+      ble_gap_disc(own_address_type, BLE_HS_FOREVER, &params, on_gap_, reinterpret_cast<void*>(next_scan_));
+  if (result == BLE_HS_EALREADY) {
+    // The host still owns a scan with an older callback argument. Drain
+    // it and retry with a fresh generation on the next service interval.
+    set_enabled(false);
+    if (!failed_) enabled_ = true;
+  } else if (result != 0) {
+    active_scan_ = 0;
     ESP_LOGW(TAG, "NimBLE scan could not start (%d)", result);
   }
 }
@@ -112,23 +141,29 @@ void NimbleScanner::on_sync_() { instance_->synced_ = true; }
 
 void NimbleScanner::on_reset_(int reason) {
   auto& scanner = *instance_;
-  scanner.synced_ = scanner.scanning_ = false;
+  scanner.synced_ = false;
+  scanner.active_scan_ = 0;
   std::lock_guard guard(scanner.queue_lock_);
   scanner.head_ = scanner.count_ = 0;
   ESP_LOGW(TAG, "NimBLE host reset (%d)", reason);
 }
 
 int NimbleScanner::on_gap_(ble_gap_event* event, void* arg) {
-  auto& scanner = *static_cast<NimbleScanner*>(arg);
-  if (event->type == BLE_GAP_EVENT_DISC_COMPLETE) scanner.scanning_ = false;
-  if (event->type != BLE_GAP_EVENT_DISC || !scanner.enabled_ || !scanner.synced_) return 0;
+  auto& scanner = *instance_;
+  auto scan = reinterpret_cast<uintptr_t>(arg);
+  if (event->type == BLE_GAP_EVENT_DISC_COMPLETE) {
+    scanner.active_scan_.compare_exchange_strong(scan, 0);
+    return 0;
+  }
+  if (event->type != BLE_GAP_EVENT_DISC || !scanner.enabled_ || !scanner.synced_ || scan != scanner.active_scan_)
+    return 0;
   const auto& message = event->disc;
   if (!message.data || message.length_data == 0 || message.length_data > Packet{}.data.size()) return 0;
 
   // The host only hands off bounded raw packets. All protocol and registry work
   // stays on the ESPHome loop. Skip a packet when the queue is full or contended.
   std::unique_lock guard(scanner.queue_lock_, std::try_to_lock);
-  if (!guard || !scanner.enabled_ || scanner.count_ == QUEUE_CAPACITY) return 0;
+  if (!guard || !scanner.enabled_ || scan != scanner.active_scan_ || scanner.count_ == QUEUE_CAPACITY) return 0;
   auto& packet = scanner.queue_[(scanner.head_ + scanner.count_) % QUEUE_CAPACITY];
   packet.address = 0;
   for (size_t i = sizeof(message.addr.val); i > 0; --i)

@@ -55,7 +55,7 @@ Bij het koppelen controleert OpenQuatt of de sensorgegevens zijn opgeslagen. De 
 
 Zie je **Ontvangerfout**, dan kon de controller de Bluetooth-ontvanger niet starten of stoppen. De regeling gebruikt dan geen BLE-metingen. Herstart de controller en controleer de ontvangst.
 
-Zet je de ontvangst kort na het inschakelen uit en weer aan? De controller wacht tot er 30 seconden sinds de vorige startpoging zijn verstreken. Bij te weinig vrij geheugen probeert hij het elke 30 seconden opnieuw.
+Als je de ontvangst uitzet, stopt de controller met scannen en wist hij de metingen. Hij houdt het geheugen voor Bluetooth vast zodat je de ontvangst direct weer kunt aanzetten. Start je de controller opnieuw op met de ontvangst uit, dan komt dat geheugen vrij. Is er bij de eerste inschakeling te weinig aaneengesloten geheugen, dan probeert de controller het elke 30 seconden opnieuw.
 
 **Opslaan mislukt?** Controleer de instellingen en probeer het opnieuw. Zie je **Bluetooth-instellingen onleesbaar**, herstart dan eerst de controller. Als onduidelijk is welke ruimtes bewaakt werden, kan **Auto** de koeling blokkeren.
 

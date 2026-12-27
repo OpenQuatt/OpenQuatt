@@ -108,8 +108,8 @@ inline bool has_dew_assignment(const BleConfig& config) {
   return false;
 }
 
-// Stop immediately when disabled. Limit controller allocations even after a
-// successful start so rapid on/off changes cannot churn the host task.
+// Bound retries before the first successful controller allocation. Resuming
+// an existing host does not require another DMA block.
 struct RadioStart {
   static constexpr uint32_t INTERVAL_MS = 30000;
   // S3 controller's contiguous allocation plus the 2 KiB startup margin.
