@@ -13,6 +13,7 @@
 
 #define LOG_STR(value) value
 #define ESP_LOGD(...) ((void)0)
+#define ESP_LOGI(...) ((void)0)
 #define ESP_LOGW(...) ((void)0)
 
 using LogString = char;
@@ -61,6 +62,24 @@ namespace network {
 static bool connected = true;
 bool is_connected() { return connected; }
 }  // namespace network
+
+#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION
+namespace wifi {
+struct TestWifi {
+  bool roaming{false};
+  bool disabled{false};
+  unsigned suppression{0};
+  bool is_roaming() const { return roaming; }
+  bool is_disabled() const { return disabled; }
+  void request_roaming_suppression() { ++suppression; }
+  void release_roaming_suppression() {
+    assert(suppression);
+    --suppression;
+  }
+};
+static TestWifi* global_wifi_component;
+}  // namespace wifi
+#endif
 namespace setup_priority {
 static constexpr float AFTER_WIFI = 0;
 }
@@ -249,6 +268,87 @@ int main() {
   assert(task_starts == starts_before_weather + 1 && !component.timeout);
   assert(component.manifest_check_timeout_ms() == 20000);
 
+#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION
+  esphome::wifi::TestWifi wifi;
+  esphome::wifi::global_wifi_component = &wifi;
+  component.set_manifest_check_paused(nullptr);
+  const unsigned before_roam = task_starts;
+  wifi.roaming = true;
+  component.check_automatically();
+  component.check_automatically();
+  assert(component.timeout && !component.task_result_ && task_starts == before_roam && !wifi.suppression);
+  // A deferred automatic check leaves the HTTPS slot available.
+  assert(https_slot.try_acquire_weather());
+  esphome::network::connected = false;
+  component.fire_timeout();
+  assert(component.timeout && !component.task_result_ && task_starts == before_roam);
+  wifi.roaming = false;
+  esphome::network::connected = true;
+  component.fire_timeout();
+  assert(component.timeout && !component.task_result_ && !wifi.suppression);
+  https_slot.release();
+  // Weather's retry must check the radio again before it starts a worker.
+  wifi.roaming = true;
+  component.fire_timeout();
+  assert(component.timeout && !component.task_result_ && task_starts == before_roam);
+  assert(https_slot.try_acquire_weather());
+  https_slot.release();
+  wifi.roaming = false;
+  component.fire_timeout();
+  assert(!component.timeout && component.task_result_ && wifi.suppression == 1 && task_starts == before_roam + 1);
+  // The active request keeps the lease even if a manual check is coalesced or the source changes.
+  component.check();
+  component.set_source_url(pr901.c_str());
+  assert(wifi.suppression == 1 && task_starts == before_roam + 1);
+  complete_manifest(&component);
+  assert(!wifi.suppression && !component.manifest_result_matches(pr901));
+  assert(https_slot.try_acquire_weather());
+  https_slot.release();
+
+  task_create_ok = false;
+  component.check_automatically();
+  assert(!wifi.suppression && !component.task_result_ && !component.timeout);
+  assert(https_slot.try_acquire_weather());
+  https_slot.release();
+  task_create_ok = true;
+
+  // An OTA cancels the queued check. Clearing OTA admission allows a later check.
+  wifi.roaming = true;
+  component.check_automatically();
+  assert(component.timeout && !wifi.suppression);
+  component.state_ = esphome::update::UPDATE_STATE_INSTALLING;
+  component.fire_timeout();
+  assert(!component.timeout && !component.task_result_ && !wifi.suppression);
+  component.state_ = esphome::update::UPDATE_STATE_NO_UPDATE;
+
+  // The existing manual action takes precedence over a deferred automatic check.
+  component.check_automatically();
+  assert(component.timeout);
+  component.check();
+  assert(!component.timeout && component.task_result_ && !wifi.suppression);
+  component.check_automatically();  // A manual check in flight satisfies an automatic request too.
+  assert(!component.timeout && component.task_result_ && !wifi.suppression);
+  complete_manifest(&component);
+
+  // The network manager can disable Wi-Fi mid-roam when Ethernet takes over.
+  wifi.disabled = true;
+  component.check_automatically();
+  assert(!component.timeout && component.task_result_ && wifi.suppression == 1);
+  complete_manifest(&component);
+  assert(!wifi.suppression);
+  wifi.disabled = false;
+
+  // A scheduled check must not change the intent of a queued manual check.
+  assert(https_slot.try_acquire());
+  component.check();
+  component.check_automatically();
+  https_slot.release();
+  component.fire_timeout();
+  assert(!component.timeout && component.task_result_ && !wifi.suppression);
+  complete_manifest(&component);
+  wifi.roaming = false;
+#endif
+
   using esphome::openquatt_weather::tariff_manifest_worker;
   task_create_ok = false;
   assert(!tariff_manifest_worker.start());
@@ -269,7 +369,11 @@ int main() {
       },
       &tariff_ran));
   component.set_manifest_check_paused(nullptr);
+#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION
+  component.check_automatically();
+#else
   component.check();
+#endif
   assert(component.timeout && !tariff_ran && task_starts == shared_starts);
   dispatch_shared_job();
   assert(tariff_ran);
@@ -279,7 +383,13 @@ int main() {
   dispatch_shared_job();
   assert(esphome::http_request::shared_manifest == component.task_result_);
   assert(!https_slot.try_acquire_weather());
+#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION
+  assert(wifi.suppression == 1);
+#endif
   complete_manifest(&component);
+#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION
+  assert(!wifi.suppression);
+#endif
   component.check();
   assert(component.task_result_ != nullptr && task_starts == shared_starts);
   dispatch_shared_job();
