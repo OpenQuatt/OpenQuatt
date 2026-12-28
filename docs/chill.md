@@ -10,9 +10,10 @@ Voor koelen in het algemeen zie [Verwarmen en koelen](verwarmen-en-koelen.md) en
 > [!NOTE]
 > Chill-ondersteuning is nieuw en werkt alleen met een Chill waarvan de controller de
 > [OpenChill](https://github.com/OpenQuatt/OpenChill)-firmware draait. OpenQuatt ziet een Chill met
-> de originele Quatt-besturing niet. Een printplaat die je plug-and-play in de Chill plaatst, is in
-> ontwikkeling. OpenQuatt stuurt de controller een modus en doeltemperatuur en leest de status terug.
-> Zonder gekoppelde, verbonden controller blijft de functie zichtbaar maar doet ze niets.
+> de originele Quatt-besturing niet. De
+> [OpenChill-printplaat](https://electropaultje.nl/product/heatpump-controller-c-edition/) plaats je
+> plug-and-play in de Chill. OpenQuatt stuurt de controller een modus en doeltemperatuur en leest de
+> status terug. Zonder gekoppelde, verbonden controller blijft de functie zichtbaar maar doet ze niets.
 
 ## Hoe een Chill de waterkring gebruikt
 
