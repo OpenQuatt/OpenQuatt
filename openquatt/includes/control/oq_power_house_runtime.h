@@ -244,6 +244,7 @@ class Runtime {
     id(oq_ph_request_last_loop_ms) = now_ms == 0 ? UINT32_MAX : now_ms;
     float requested_w = demand.requested_w;
     auto request_adjustments = demand.adjustments;
+    auto request_contributions = demand.contributions;
     float next_last_w = demand.next.last_w;
     float house_requested_w = requested_w;
     const float room_resume_delta_c = std::max(0.0f, demand_tuning.comfort_below_c);
@@ -435,6 +436,7 @@ class Runtime {
                                                            {warmup.boost_baseline_c, minimum_viable_w});
       requested_w = hp_demand.requested_w;
       request_adjustments = hp_demand.adjustments;
+      request_contributions = hp_demand.contributions;
       this->warmup_request_w_ = requested_w;
       if (std::isfinite(hp_demand.contributions.warmup_base_w)) {
         warmup_power.base_w = hp_demand.contributions.warmup_base_w;
@@ -751,12 +753,12 @@ class Runtime {
       snapshot.memory_max_c = demand_tuning.memory_max_c;
       snapshot.comfort_below_c = demand_tuning.comfort_below_c;
       snapshot.comfort_above_c = demand_tuning.comfort_above_c;
-      snapshot.modelled_base_w = demand.contributions.modelled_base_w;
-      snapshot.selected_feedforward_w = demand.contributions.selected_feedforward_w;
-      snapshot.room_feedback_w = demand.contributions.room_feedback_w;
-      snapshot.room_proportional_w = demand.contributions.room_proportional_w;
-      snapshot.room_integrating_w = demand.contributions.room_integrating_w;
-      snapshot.adaptive_w = demand.contributions.adaptive_w;
+      snapshot.modelled_base_w = request_contributions.modelled_base_w;
+      snapshot.selected_feedforward_w = request_contributions.selected_feedforward_w;
+      snapshot.room_feedback_w = request_contributions.room_feedback_w;
+      snapshot.room_proportional_w = request_contributions.room_proportional_w;
+      snapshot.room_integrating_w = request_contributions.room_integrating_w;
+      snapshot.adaptive_w = request_contributions.adaptive_w;
       snapshot.composed_w = snapshot.selected_feedforward_w + snapshot.room_feedback_w + snapshot.adaptive_w;
       snapshot.requested_w = requested_w;
       snapshot.warmup_adjustment_w = request_adjustments.warmup_w;

@@ -127,6 +127,18 @@ class PowerHouseDemandContractTest(unittest.TestCase):
         self.assertIn("warming && !demand.external && dispatch_input.performance_valid", text)
         self.assertIn("this->warmup_request_w_ = NAN;", text)
 
+    def test_warmup_snapshot_uses_hp_demand_contributions(self) -> None:
+        text = RUNTIME
+        snapshot_start = text.index("esphome::openquatt_entities::PowerHouseRequestSnapshot snapshot;")
+        snapshot = text[snapshot_start:text.index("id(oq_entities).publish_power_house_snapshot(snapshot);", snapshot_start)]
+        self.assertIn("auto request_contributions = demand.contributions;", text)
+        self.assertIn("request_contributions = hp_demand.contributions;", text)
+        for field in ("modelled_base_w", "selected_feedforward_w", "room_feedback_w", "room_proportional_w",
+                      "room_integrating_w", "adaptive_w"):
+            self.assertIn(f"snapshot.{field} = request_contributions.{field};", snapshot)
+        self.assertIn("snapshot.composed_w = snapshot.selected_feedforward_w + snapshot.room_feedback_w + snapshot.adaptive_w;",
+                      snapshot)
+
     def test_startup_wait_clears_shared_outputs_before_adopting_demand(self) -> None:
         text = RUNTIME
         self.assertLess(text.index("decide_startup_demand("), text.index("this->demand_state_ = demand.next;"))
