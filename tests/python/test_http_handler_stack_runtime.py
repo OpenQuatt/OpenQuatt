@@ -420,10 +420,10 @@ int main(){
   control.resolved_room_.configuration.endpoint_generation=room_generation();
   assert(control.room_control_temperature()==20.49f);
   now+=FRESH_MS+1;
-  assert(isfinite(control.room_temp_selected.state) && isnan(control.room_control_temperature()));
+  assert(isfinite(control.room_temp_selected.state) && std::isnan(control.room_control_temperature()));
   gap_event(&reading,current_scan);
   restored.loop();
-  assert(isnan(control.room_control_temperature()));
+  assert(std::isnan(control.room_control_temperature()));
   control.resolved_room_.configuration.endpoint_generation=room_generation();
   assert(control.room_control_temperature()==20.49f);
   dma_block=31744;
@@ -433,7 +433,7 @@ int main(){
   ble_gap_event complete{BLE_GAP_EVENT_DISC_COMPLETE,{}};
   enable(false);
   assert(stops==0 && cancels==1 && !out.ready);
-  assert(isnan(control.room_control_temperature()));
+  assert(std::isnan(control.room_control_temperature()));
   enable(true);
   restored.loop();
   assert(restored.snapshot(out) && out.ready && current_scan!=old);
