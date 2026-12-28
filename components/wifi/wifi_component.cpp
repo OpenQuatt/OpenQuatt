@@ -264,7 +264,7 @@ bool CompactString::operator==(const StringRef& other) const {
 /// │    │                         IDLE                                │   │
 /// │    │  (waiting for 5 min timer, attempts < 3)                    │   │
 /// │    └─────────────────────────┬───────────────────────────────────┘   │
-/// │                              │ 5 min elapsed, RSSI < -49 dBm         │
+/// │                              │ 5 min elapsed, RSSI < -75 dBm         │
 /// │                              ↓                                       │
 /// │    ┌─────────────────────────────────────────────────────────────┐   │
 /// │    │                       SCANNING                              │   │
@@ -2633,9 +2633,10 @@ void WiFiComponent::check_roaming_(uint32_t now) {
   }
 
   const int8_t rssi = this->wifi_rssi();
+  const bool should_scan = rssi != WIFI_RSSI_DISCONNECTED && rssi < ROAMING_GOOD_RSSI;
 #ifdef USE_ESP32
   // Recheck admission atomically with the competing HTTPD task before consuming the scan interval.
-  if (rssi <= ROAMING_GOOD_RSSI) {
+  if (should_scan) {
     auto expected = RoamingRadioWork::IDLE;
     if (!this->roaming_radio_work_.compare_exchange_strong(expected, RoamingRadioWork::SCAN, std::memory_order_relaxed))
       return;
@@ -2644,10 +2645,8 @@ void WiFiComponent::check_roaming_(uint32_t now) {
   this->roaming_last_check_ = now;
   this->roaming_attempts_++;
 
-  // Guard: skip scan if signal is already good (no meaningful improvement possible)
-  if (rssi > ROAMING_GOOD_RSSI) {
-    ESP_LOGD(TAG, "Roam check skipped, signal good (%d dBm, attempt %u/%u)", rssi, this->roaming_attempts_,
-             ROAMING_MAX_ATTEMPTS);
+  if (!should_scan) {
+    ESP_LOGD(TAG, "Roam check skipped (%d dBm, attempt %u/%u)", rssi, this->roaming_attempts_, ROAMING_MAX_ATTEMPTS);
     return;
   }
 

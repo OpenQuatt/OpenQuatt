@@ -121,6 +121,58 @@ class HttpHandlerStackRuntimeTest(unittest.TestCase):
             return run_process([str(binary)], check=True, capture_output=True, text=True,
                                timeout=RUN_TIMEOUT_SECONDS).stdout
 
+    def test_roaming_reserves_radio_for_scan_only_below_minus_75_dbm(self):
+        wifi = ROOT / "components/wifi"
+        header = (wifi / "wifi_component.h").read_text()
+        cpp = (wifi / "wifi_component.cpp").read_text()
+        source = r"""
+#include <atomic>
+#include <cassert>
+#include <cstdint>
+#define USE_ESP32
+#define ESP_LOGD(...)
+""" + section(header, "static constexpr int8_t WIFI_RSSI_DISCONNECTED", "\n") + r"""
+struct WiFiAP { bool get_hidden() const { return false; } };
+struct WiFiComponent {
+  enum class RoamingState { IDLE, SCANNING };
+  RoamingState roaming_state_{RoamingState::IDLE};
+  uint32_t roaming_last_check_{}, roaming_attempts_{}, action_started_{};
+  int8_t signal{};
+  WiFiAP ap;
+  const WiFiAP* get_selected_sta_() { return &ap; }
+  int8_t wifi_rssi() { return signal; }
+  bool passive_scan_{}, start_ok{true};
+  bool wifi_scan_start_(bool) { return start_ok; }
+  void check_roaming_(uint32_t now);
+""" + section(header, "  static constexpr int8_t ROAMING_GOOD_RSSI", "  // Grace period") + section(
+            header, "  enum class RoamingRadioWork", "  void abort_roaming_scan_"
+        ) + section(header, "  bool try_begin_web_asset_send()", "#endif") + "};\n"
+        source += section(cpp, "void WiFiComponent::end_roaming_scan_()", "void WiFiComponent::abort_roaming_scan_()")
+        source += section(cpp, "void WiFiComponent::check_roaming_(", "void WiFiComponent::process_roaming_scan_()")
+        source += r"""
+int main() {
+  for (int rssi = -127; rssi <= 0; ++rssi) {
+    WiFiComponent wifi;
+    wifi.signal = rssi;
+    wifi.check_roaming_(123);
+    assert(wifi.roaming_last_check_ == 123 && wifi.roaming_attempts_ == 1);
+    const bool scanned = wifi.roaming_state_ == WiFiComponent::RoamingState::SCANNING;
+    assert(scanned == (rssi != WIFI_RSSI_DISCONNECTED && rssi < -75));
+    assert(wifi.try_begin_web_asset_send() == !scanned);
+  }
+  WiFiComponent wifi;
+  wifi.signal = -76;
+  assert(wifi.try_begin_web_asset_send());
+  wifi.check_roaming_(123);
+  assert(wifi.is_web_asset_sending() && wifi.roaming_attempts_ == 0);
+  wifi.end_web_asset_send();
+  wifi.start_ok = false;
+  wifi.check_roaming_(124);
+  assert(wifi.roaming_state_ == WiFiComponent::RoamingState::IDLE && wifi.try_begin_web_asset_send());
+}
+"""
+        self.compile_run(source)
+
     def test_ble_storage_recovery_keeps_cooling_guard_across_reboots(self):
         base = ROOT / "components/openquatt_ble"
 
