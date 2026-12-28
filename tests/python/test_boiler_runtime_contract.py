@@ -21,6 +21,11 @@ SUBSTITUTIONS = (ROOT / "openquatt/oq_substitutions_common.yaml").read_text()
 
 
 class BoilerRuntimeContractTest(unittest.TestCase):
+    def test_cm3_uses_the_live_room_guard(self) -> None:
+        inputs = CONTROL_RUNTIME.split("Inputs cm3_inputs_(", 1)[1].split("Control cm3_opentherm_", 1)[0]
+        self.assertIn("oq_sensor_source::runtime().room_control_temperature()", inputs)
+        self.assertNotIn("id(room_temp_selected).state", inputs)
+
     def test_yaml_delegates_to_runtime(self) -> None:
         self.assertEqual(CONTROL_YAML.count("oq_boiler_runtime::runtime().tick("), 1)
         self.assertEqual(DISPATCH_YAML.count("oq_boiler_dispatch_runtime::tick("), 1)

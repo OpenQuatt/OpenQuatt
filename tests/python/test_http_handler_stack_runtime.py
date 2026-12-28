@@ -292,7 +292,19 @@ int ble_gap_disc(uint8_t,int,ble_gap_disc_params*,int (*cb)(ble_gap_event*,void*
         source += f'#include "{base / "ble_registry.cpp"}"\n'
         source += implementation("nimble_scanner.h") + implementation("nimble_scanner.cpp")
         source += implementation("openquatt_ble.h") + implementation("openquatt_ble.cpp")
+        room = (ROOT / "openquatt/includes/control/oq_sensor_source_runtime.h").read_text()
         source += implementation("OpenQuattBleEndpoint.cpp") + r"""
+#define USE_OPENQUATT_BLE
+#define id(value) value
+namespace oq_sources {enum class LearningSourceRoute {BLE_ROOM};}
+using std::isfinite;
+struct RoomCheck {
+ struct {bool has_state() const{return true;} std::string_view current_option() const{return "BLE";}} room_temp_source;
+ struct {bool has_state() const{return true;} float state=20.49f;} room_temp_selected;
+ struct {oq_sources::LearningSourceRoute route{};struct{uint32_t endpoint_generation{};} configuration;} resolved_room_;
+""" + section(room, "  float room_control_temperature() const {", "\n#ifdef USE_OPENQUATT_BLE\n  oq_input_source::BleRoomDemand") + r"""
+};
+#undef id
 using namespace esphome::openquatt_ble;
 int main(){
   BleSnapshot out{};
@@ -394,6 +406,26 @@ int main(){
   enable(true);
   restored.loop();
   assert(starts==1 && scans==1);
+  assert(restored.submit_scan(true,out.config.revision)==Submit::ACCEPTED);
+  restored.loop();
+  uint8_t sample[]={7,0x16,0xd2,0xfc,0x40,0x02,0x01,0x08};
+  ble_gap_event reading{BLE_GAP_EVENT_DISC,{{{1,2,3,4,5,6}},-67,sizeof(sample),sample}};
+  gap_event(&reading,current_scan);
+  restored.loop();
+  out.config.count=1;
+  out.config.paired[0]={0x060504030201ULL,"Office",Protocol::BTHOME,false};
+  out.config.room_mac=out.config.paired[0].mac;
+  enable(true);
+  RoomCheck control;
+  control.resolved_room_.configuration.endpoint_generation=room_generation();
+  assert(control.room_control_temperature()==20.49f);
+  now+=FRESH_MS+1;
+  assert(isfinite(control.room_temp_selected.state) && isnan(control.room_control_temperature()));
+  gap_event(&reading,current_scan);
+  restored.loop();
+  assert(isnan(control.room_control_temperature()));
+  control.resolved_room_.configuration.endpoint_generation=room_generation();
+  assert(control.room_control_temperature()==20.49f);
   dma_block=31744;
   auto* old=current_scan;
   uint8_t adv[]={1,2};
@@ -401,6 +433,7 @@ int main(){
   ble_gap_event complete{BLE_GAP_EVENT_DISC_COMPLETE,{}};
   enable(false);
   assert(stops==0 && cancels==1 && !out.ready);
+  assert(isnan(control.room_control_temperature()));
   enable(true);
   restored.loop();
   assert(restored.snapshot(out) && out.ready && current_scan!=old);
@@ -408,7 +441,7 @@ int main(){
   restored.loop();
   assert(restored.snapshot(out) && out.ready && scans==2 && starts==1);
   enable(false);
-  now=30000;
+  now+=30000;
   restored.loop();
   assert(starts==1 && scans==2);
   enable(true);
