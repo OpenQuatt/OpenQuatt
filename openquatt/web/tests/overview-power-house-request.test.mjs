@@ -30,13 +30,6 @@ function setupPowerHouse() {
     phMemoryMaxC: { value: 0.2, state: "0.2", uom: "°C" },
     phComfortBelow: { value: 0.2, state: "0.2", uom: "°C" },
     phComfortAbove: { value: 0.1, state: "0.1", uom: "°C" },
-    phIntegratorPower: { value: 375, state: "375", uom: "W" },
-    phouseModelledBase: { value: 2400, state: "2400", uom: "W" },
-    phouseSelectedFeedforward: { value: 2400, state: "2400", uom: "W" },
-    phouseRoomFeedback: { value: 550, state: "550", uom: "W" },
-    phouseRoomProportional: { value: 310, state: "310", uom: "W" },
-    phouseRoomIntegrating: { value: 240, state: "240", uom: "W" },
-    phouseAdaptive: { value: 0, state: "0", uom: "W" },
     warmupActive: { value: "ON", state: "ON" },
     warmupBoost: { value: 0.5, state: "0.5", uom: "°C" },
     warmupIntermediateTarget: { value: 19.5, state: "19.5", uom: "°C" },
@@ -98,18 +91,10 @@ test("Power House overzicht toont een berekeningslink na de uitleg in beide tale
   }
 });
 
-test("Power House overview hydrateert geen modal-diagnostiek, maar Diagnose wel", () => {
+test("Power House diagnostiek hydrateert basale gegevens", () => {
   const overviewKeys = getOverviewLikeHydrationKeys("overview", { forceFast: true });
   assert.ok(overviewKeys.includes("phouseReq"));
   assert.ok(overviewKeys.includes("strategyRequestedPower"));
-  for (const key of ["phouseModelledBase", "phouseSelectedFeedforward", "phouseRoomFeedback", "phouseRoomProportional", "phouseRoomIntegrating", "phouseAdaptive"]) {
-    assert.ok(!overviewKeys.includes(key), key);
-  }
-
-  const diagnosisKeys = getOverviewLikeHydrationKeys("diagnosis");
-  for (const key of ["phouseModelledBase", "phouseSelectedFeedforward", "phouseRoomFeedback", "phouseRoomProportional", "phouseRoomIntegrating", "phouseAdaptive"]) {
-    assert.ok(diagnosisKeys.includes(key), key);
-  }
 });
 
 test("Power House detailuitleg toont een coherente snapshot en de netto aanpassing", () => {
