@@ -65,6 +65,23 @@ class InputSourceRuntimeContractTest(unittest.TestCase):
         self.assertNotIn("oq_hp_operation", selection)
         self.assertNotIn("oq_hp_operation", configuration)
 
+    def test_duo_supply_fallback_follows_the_detected_water_order(self) -> None:
+        supply = SOURCE_RUNTIME.split("  float water_supply(", 1)[1].split("\n  }", 1)[0]
+        # The order must also be learned while the configured source is valid.
+        self.assertLess(supply.index("observe_water_order_();"), supply.index("return selected_c;"))
+        fallback = SOURCE_RUNTIME.split("SupplyFallback fallback_supply(", 1)[1].split("\n  }", 1)[0]
+        hp2, hp1 = fallback.split("#endif", 1)
+        self.assertIn("outlet_is_hp2(oq_hp_operation::mode(), water_order_.last_unit())", hp2)
+        for branch, unit, other in ((hp2, "hp2", "hp1"), (hp1, "hp1", "hp2")):
+            self.assertIn(f"id({unit}_water_out_temp).state", branch)
+            self.assertIn(f'"{unit} water out (fallback)"', branch)
+            self.assertNotIn(f"id({other}_", branch)
+        observe = SOURCE_RUNTIME.split("void observe_water_order_(", 1)[1].split("\n  }", 1)[0]
+        for unit in ("hp1", "hp2"):
+            self.assertIn(f"oq_sources::{unit},", observe)
+            self.assertIn(f"id({unit}_water_in_temp_offset).state", observe)
+            self.assertIn(f"id({unit}_water_out_temp_offset).state", observe)
+
     def test_frost_uses_fixed_pwm_and_only_compressor_postflow_can_boost(self) -> None:
         self.assertRegex(SUBSTITUTIONS_YAML, r'(?m)^oq_cm98_pump_ipwm: "800"\s')
         self.assertIn("const bool postflow = cm_code == 1 && config.compressor_postflow_active;", FLOW_RUNTIME)

@@ -182,6 +182,13 @@ available, it briefly holds the last value from that exact source: 15 seconds fo
 seconds for HA input so a Home Assistant restart does not interrupt control. Any source change clears the held value;
 after the applicable timeout the signal returns to the existing `NaN` fail-safe path.
 
+On a Duo the fallback uses the outlet of the unit that the water passes last. The firmware reads that order from the
+water temperatures: the total rise lies between the inlet of the first unit and the outlet of the last one. It assumes
+HP2 is last after every restart. The order changes only after five minutes of uninterrupted evidence with a running
+compressor and a total rise or drop of at least 2 °C. With one selected unit (`HP1 only` or `HP2 only`) the fallback
+always uses that unit. If the last unit is offline, the fallback is unavailable, because the other outlet may differ from
+the supply temperature.
+
 ### 4.3 Demand layer
 
 - Heating Curve publishes `oq_demand_raw` and `oq_heating_demand_filtered` on the `0..20` demand scale.

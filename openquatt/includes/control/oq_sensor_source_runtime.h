@@ -8,6 +8,7 @@
 #include <string>
 
 #include "oq_api_ingress_runtime.h"
+#include "oq_duo_water_order_logic.h"
 #include "oq_flow_control_logic.h"
 #include "oq_flow_pump_logic.h"
 #include "oq_heating_supply_target_logic.h"
@@ -389,6 +390,10 @@ class Runtime {
 
   float water_supply(uint32_t now_ms, uint32_t local_hold_ms, uint32_t ha_hold_ms, uint32_t ha_stale_s,
                      uint32_t fallback_stale_ms, const char* ha_entity_id) {
+#if OQ_TOPOLOGY_DUO
+    // Keep learning the order while the configured source is still valid.
+    observe_water_order_();
+#endif
     const std::string option =
         id(water_supply_source).has_state() ? id(water_supply_source).current_option() : std::string();
     const auto source = supply_source(option, ha_entity_id);
@@ -716,6 +721,9 @@ class Runtime {
   };
 
   oq_supply_hold::State selected_supply_hold_;
+#if OQ_TOPOLOGY_DUO
+  oq_duo_water_order::Tracker water_order_;
+#endif
   oq_input_source::HoldState outside_hold_;
   oq_input_source::HoldState room_hold_;
   oq_input_source::HoldState setpoint_hold_;
@@ -1036,9 +1044,29 @@ class Runtime {
 #endif
   }
 
-  static SupplyFallback fallback_supply(uint32_t now_ms, uint32_t stale_ms) {
 #if OQ_TOPOLOGY_DUO
-    if (oq_hp_operation::mode() != oq_hp_operation::Mode::HP1) {
+  static oq_duo_water_order::Unit water_order_unit_(const oq_sources::HeatPumpReceipts& receipts, uint64_t now_ms,
+                                                    float in_offset_c, float out_offset_c) {
+    const auto value = [now_ms](const oq_sources::RawFloatReceipt& receipt) {
+      return receipt.fresh(now_ms, oq_duo_water_order::RECEIPT_MAX_AGE_MS) ? receipt.value : NAN;
+    };
+    return {value(receipts.water_in) + in_offset_c, value(receipts.water_out) + out_offset_c,
+            value(receipts.compressor_frequency)};
+  }
+
+  void observe_water_order_() {
+    const uint64_t now_ms = oq_sources::monotonic_ms();
+    water_order_.observe(water_order_unit_(oq_sources::hp1, now_ms, id(hp1_water_in_temp_offset).state,
+                                           id(hp1_water_out_temp_offset).state),
+                         water_order_unit_(oq_sources::hp2, now_ms, id(hp2_water_in_temp_offset).state,
+                                           id(hp2_water_out_temp_offset).state),
+                         now_ms);
+  }
+#endif
+
+  SupplyFallback fallback_supply(uint32_t now_ms, uint32_t stale_ms) const {
+#if OQ_TOPOLOGY_DUO
+    if (oq_duo_water_order::outlet_is_hp2(oq_hp_operation::mode(), water_order_.last_unit())) {
       const uint32_t last_update_ms = id(hp2_water_out_temp_last_update_ms);
       const bool valid = id(hp2_is_online) && last_update_ms > 0 && now_ms - last_update_ms <= stale_ms &&
                          id(hp2_water_out_temp).has_state() && isfinite(id(hp2_water_out_temp).state);
