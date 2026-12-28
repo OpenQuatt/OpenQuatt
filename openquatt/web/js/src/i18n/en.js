@@ -5977,7 +5977,7 @@ export default {
     sectionTitle: "Chill support",
     sectionCopy: "Coordinate one or more external Quatt Chill units that share the central-heating water loop. OpenQuatt stays in charge of the system mode.",
     firmwareTitle: "OpenChill firmware only",
-    firmwareCopy: "This only works with a Chill whose controller runs the OpenChill firmware. OpenQuatt does not see a Chill with the original Quatt controls. A plug-and-play board for the Chill is in development.",
+    firmwareCopy: "This only works with a Chill whose controller runs the OpenChill firmware. OpenQuatt does not see a Chill with the original Quatt controls. The OpenChill board is a plug-and-play replacement inside the Chill.",
     firmwareLink: "About OpenChill",
     masterTitle: "Chill support",
     masterCopy: "Turn coordination of connected Chill units on or off. While off, every Chill stays off.",

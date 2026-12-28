@@ -5977,7 +5977,7 @@ export default {
     sectionTitle: "Chill-ondersteuning",
     sectionCopy: "Coördineer een of meer externe Quatt Chill-units die de cv-waterkring delen. OpenQuatt blijft de baas over de systeemmodus.",
     firmwareTitle: "Alleen met OpenChill-firmware",
-    firmwareCopy: "Dit werkt alleen met een Chill waarvan de controller de OpenChill-firmware draait. OpenQuatt ziet een Chill met de originele Quatt-besturing niet. Een printplaat die je plug-and-play in de Chill plaatst, is in ontwikkeling.",
+    firmwareCopy: "Dit werkt alleen met een Chill waarvan de controller de OpenChill-firmware draait. OpenQuatt ziet een Chill met de originele Quatt-besturing niet. De OpenChill-printplaat plaats je plug-and-play in de Chill.",
     firmwareLink: "Over OpenChill",
     masterTitle: "Chill-ondersteuning",
     masterCopy: "Zet de coördinatie van aangesloten Chill-units aan of uit. Staat dit uit, dan blijft elke Chill uit.",
