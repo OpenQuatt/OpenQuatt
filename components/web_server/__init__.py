@@ -346,13 +346,43 @@ def build_index_html(config: ConfigType) -> str:
     html = "<!DOCTYPE html><html><head><meta charset=UTF-8><link rel=icon href=data:>"
     css_include = config.get(CONF_CSS_INCLUDE)
     js_include = config.get(CONF_JS_INCLUDE)
+    retry_included_assets = CORE.is_esp32 and "wifi" in CORE.config
+    retry_handler = ' onerror="retryLocalAsset(this)"' if retry_included_assets else ""
+    if retry_included_assets and (css_include or js_include):
+        html += '''<script>
+function retryLocalAsset(asset) {
+    const attempt = Number(asset.dataset.retry || 0) + 1;
+    // Also cover the controller's 31-second timeout if no scan completion arrives.
+    if (attempt > 23) {
+        const message = document.createElement('p');
+        message.setAttribute('role', 'alert');
+        message.textContent = 'De webapp kon niet volledig laden. Vernieuw de pagina om het opnieuw te proberen.';
+        document.body.append(message);
+        return;
+    }
+    const replacement = document.createElement(asset.localName);
+    const url = new URL(asset.src || asset.href);
+    // Browsers remember failed module loads for a URL until navigation.
+    url.searchParams.set('retry', attempt);
+    replacement.dataset.retry = attempt;
+    replacement.onerror = () => retryLocalAsset(replacement);
+    if (asset.localName === 'script') {
+        replacement.type = 'module';
+        replacement.src = url.href;
+    } else {
+        replacement.rel = 'stylesheet';
+        replacement.href = url.href;
+    }
+    setTimeout(() => asset.replaceWith(replacement), Math.min(750 * attempt, 1500));
+}
+</script>'''
     if css_include:
-        html += "<link rel=stylesheet href=/0.css>"
+        html += f"<link rel=stylesheet href=/0.css{retry_handler}>"
     if config[CONF_CSS_URL]:
         html += f'<link rel=stylesheet href="{config[CONF_CSS_URL]}">'
     html += "</head><body>"
     if js_include:
-        html += "<script type=module src=/0.js></script>"
+        html += f"<script type=module src=/0.js{retry_handler}></script>"
     html += "<esp-app></esp-app>"
     if config[CONF_JS_URL]:
         html += f'<script src="{config[CONF_JS_URL]}"></script>'

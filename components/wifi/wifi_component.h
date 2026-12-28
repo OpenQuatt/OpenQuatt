@@ -488,6 +488,17 @@ class WiFiComponent final : public Component {
   /// esp_netif handle of the station interface, used by network for default-route
   /// arbitration. nullptr until wifi_lazy_init_() has run.
   esp_netif_t* get_esp_netif_sta();
+
+  // HTTPD and the main loop share admission to a large asset send or a roaming scan.
+  bool try_begin_web_asset_send() {
+    auto expected = RoamingRadioWork::IDLE;
+    return this->roaming_radio_work_.compare_exchange_strong(expected, RoamingRadioWork::WEB_ASSET,
+                                                             std::memory_order_relaxed);
+  }
+  void end_web_asset_send() { this->roaming_radio_work_.store(RoamingRadioWork::IDLE, std::memory_order_relaxed); }
+  bool is_web_asset_sending() const {
+    return this->roaming_radio_work_.load(std::memory_order_relaxed) == RoamingRadioWork::WEB_ASSET;
+  }
 #endif
 
   void set_power_save_mode(WiFiPowerSaveMode power_save);
@@ -827,10 +838,19 @@ class WiFiComponent final : public Component {
   /// @param bssid The new AP's BSSID, taken from the connected event
   /// @param channel The new AP's channel, taken from the connected event
   void handle_driver_roam_(const bssid_t& bssid, uint8_t channel);
+
+  enum class RoamingRadioWork : uint8_t { IDLE, SCAN, WEB_ASSET };
+  // No other data is shared between the two tasks. Scan state stays on the main loop.
+  std::atomic<RoamingRadioWork> roaming_radio_work_{RoamingRadioWork::IDLE};
+  void end_roaming_scan_();
+  void abort_roaming_scan_();
 #endif
 
-  /// Returns true if a component has requested that roaming scans be suppressed (e.g. during audio playback).
+  /// Returns true while a component is deferring new roaming scans.
   bool roaming_suppressed_() const {
+#ifdef USE_ESP32
+    if (this->is_web_asset_sending()) return true;
+#endif
 #if defined(USE_ESP32) && defined(USE_WIFI_RUNTIME_ROAMING_SUPPRESSION)
     return this->roaming_suppression_count_.load(std::memory_order_relaxed) != 0;
 #else
