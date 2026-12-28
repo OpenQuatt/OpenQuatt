@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "oq_flow_pump_logic.h"
+#include "oq_input_source_logic.h"
 #include "../sources/oq_raw_receipt.h"
 
 namespace oq_flow_control {
@@ -146,6 +147,29 @@ inline oq_sources::RawFloatReceipt local_flow_receipt(const LocalFlowSelection& 
   oq_sources::RawFloatReceipt receipt;
   receipt.observe(selection.value, oldest_ms, oldest_ms != 0U);
   return receipt;
+}
+
+inline bool archive_flow_usable(const oq_sources::RawFloatReceipt& receipt, uint64_t now_ms, uint32_t max_age_ms,
+                                oq_sources::ReceiptTimeWindow water_window, float max_flow_lph) {
+  return water_window.contains(receipt.received_ms) && receipt.fresh(now_ms, max_age_ms) && receipt.value >= 0.0f &&
+         receipt.value <= max_flow_lph;
+}
+
+// Both meters observe the same circuit. Only use fresh, time-aligned receipts.
+// A healthy explicitly selected meter takes precedence over its peer.
+inline oq_sources::RawFloatReceipt archive_circuit_flow(
+    const oq_sources::RawFloatReceipt& primary, const oq_sources::RawFloatReceipt& secondary, uint64_t now_ms,
+    uint32_t max_age_ms, oq_sources::ReceiptTimeWindow water_window, float max_flow_lph, float mismatch_threshold_lph,
+    oq_input_source::OutdoorFlowMode mode = oq_input_source::OutdoorFlowMode::AGGREGATE) {
+  const auto usable_flow = [&](const oq_sources::RawFloatReceipt& receipt) {
+    return archive_flow_usable(receipt, now_ms, max_age_ms, water_window, max_flow_lph) ? receipt.value : NAN;
+  };
+  const float first = usable_flow(primary);
+  const float second = usable_flow(secondary);
+  if (mode == oq_input_source::OutdoorFlowMode::HP1 && isfinite(first)) return primary;
+  if (mode == oq_input_source::OutdoorFlowMode::HP2 && isfinite(second)) return secondary;
+  return local_flow_receipt(local_flow_selection(true, first, second, mismatch_threshold_lph), primary, first,
+                            secondary, second);
 }
 
 inline bool uses_cooling_setpoint(int control_mode, bool manual_hp_owner, int manual_hp1_mode, int manual_hp2_mode) {

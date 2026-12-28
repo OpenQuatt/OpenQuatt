@@ -329,6 +329,63 @@ void test_postflow_recovery() {
   }
 }
 
+void test_archive_circuit_flow_tracks_each_fresh_receipt() {
+  oq_sources::RawFloatReceipt hp1, hp2;
+  const auto measure = [&](uint64_t now) {
+    return archive_circuit_flow(hp1, hp2, now, 45000, {now - 30000, now}, 3000.0f, 150.0f);
+  };
+  hp1.observe(790, 99000, true);
+  hp2.observe(810, 100000, true);
+  auto flow = measure(100000);
+  assert(flow.valid && flow.value == 800 && flow.received_ms == 99000);
+
+  hp2.observe(808, 135000, true);
+  flow = measure(135000);
+  assert(flow.valid && flow.value == 808 && flow.received_ms == 135000);
+  flow = measure(145000);
+  assert(flow.valid && flow.value == 808 && flow.received_ms == 135000);
+
+  hp1.observe(805, 150000, true);
+  hp2.revoke(150000);
+  flow = measure(150000);
+  assert(flow.valid && flow.value == 805 && flow.received_ms == 150000);
+
+  hp2.observe(820, 148000, true);
+  flow = measure(150000);
+  assert(flow.valid && flow.value == 812.5f && flow.received_ms == 148000);
+  assert(!measure(196000).received);
+
+  hp1.observe(790, 164000, true);
+  hp2.observe(810, 190000, true);
+  const oq_sources::ReceiptTimeWindow water_window{130000, 180000};
+  flow = archive_circuit_flow(hp1, hp2, 200000, 45000, water_window, 3000.0f, 150.0f);
+  assert(flow.valid && flow.value == 790 && flow.received_ms == 164000);
+  assert(!archive_circuit_flow(hp1, hp2, 210000, 45000, water_window, 3000.0f, 150.0f).received);
+
+  hp1.observe(790.0f, 180000, true);
+  hp2.observe(40500.0f, 181000, true);
+  flow = archive_circuit_flow(hp1, hp2, 200000, 45000, water_window, 3000.0f, 150.0f);
+  assert(flow.valid && flow.value == 790.0f && flow.received_ms == 180000);
+
+  hp1.observe(-1.0f, 182000, true);
+  assert(!archive_circuit_flow(hp1, hp2, 200000, 45000, water_window, 3000.0f, 150.0f).valid);
+}
+
+void test_archive_circuit_flow_prefers_the_configured_meter_until_it_is_invalid() {
+  using Mode = oq_input_source::OutdoorFlowMode;
+  oq_sources::RawFloatReceipt hp1, hp2;
+  hp1.observe(790.0f, 190000, true);
+  hp2.observe(1200.0f, 191000, true);
+  const auto measure = [&](Mode mode) {
+    return archive_circuit_flow(hp1, hp2, 200000, 45000, {175000, 200000}, 3000.0f, 150.0f, mode);
+  };
+  assert(measure(Mode::AGGREGATE).value == 1200.0f);
+  assert(measure(Mode::HP1).value == 790.0f && measure(Mode::HP1).received_ms == 190000);
+  assert(measure(Mode::HP2).value == 1200.0f && measure(Mode::HP2).received_ms == 191000);
+  hp1.observe(790.0f, 174999, true);
+  assert(measure(Mode::HP1).value == 1200.0f && measure(Mode::HP1).received_ms == 191000);
+}
+
 void test_execution_mode_labels_are_stable() {
   assert(strcmp(execution_mode_text(ExecutionMode::AUTO), "AUTO") == 0);
   assert(strcmp(execution_mode_text(ExecutionMode::AUTO_FAILSAFE), "AUTO (failsafe)") == 0);
@@ -354,6 +411,8 @@ int main() {
   test_flow_mismatch_hold_hysteresis_and_pump_gate();
   test_flow_mismatch_hold_is_rollover_safe();
   test_postflow_recovery();
+  test_archive_circuit_flow_tracks_each_fresh_receipt();
+  test_archive_circuit_flow_prefers_the_configured_meter_until_it_is_invalid();
   test_execution_mode_labels_are_stable();
   return 0;
 }

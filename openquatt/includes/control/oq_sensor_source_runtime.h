@@ -134,7 +134,7 @@ class Runtime {
     return receipt;
   }
 
-  oq_sources::RawFloatReceipt system_supply_raw_receipt(float& offset_c) const {
+  oq_sources::RawFloatReceipt system_supply_raw_receipt(float& offset_c, bool require_selected = true) const {
     offset_c = 0.0f;
     if (!id(oq_water_supply_temp_current_source_ready)) return {};
     const bool available = !id(oq_water_supply_temp_selected_hold_active) &&
@@ -143,7 +143,7 @@ class Runtime {
     const auto source = current_calibration_source();
     const auto record = calibration_record(source.code);
     if (oq_supply_calibration::record_matches(record, source)) offset_c = record.offset_c;
-    if (!available) return {};
+    if (require_selected && !available) return {};
     oq_sources::RawFloatReceipt receipt;
     switch (source.code) {
       case oq_supply_calibration::SOURCE_LOCAL_PT1000:
@@ -160,6 +160,50 @@ class Runtime {
     }
     return receipt.valid ? receipt : oq_sources::RawFloatReceipt{};
   }
+
+#ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
+  oq_sources::RawFloatReceipt archive_supply_receipt(float& offset_c) const {
+    auto receipt = system_supply_raw_receipt(offset_c, false);
+    if (receipt.valid) receipt.value += offset_c;
+    return receipt;
+  }
+
+  oq_sources::RawFloatReceipt archive_flow_receipt([[maybe_unused]] uint64_t now_ms,
+                                                   [[maybe_unused]] uint32_t max_age_ms,
+                                                   [[maybe_unused]] oq_sources::ReceiptTimeWindow water_window,
+                                                   [[maybe_unused]] float max_flow_lph,
+                                                   [[maybe_unused]] float mismatch_threshold_lph,
+                                                   oq_sources::LearningSourceRoute& route) const {
+    using Route = oq_sources::LearningSourceRoute;
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    const auto mode = controller_flow_mode_();
+    const bool configured_v1 = id(hp_generation).has_state() && id(hp_generation).current_option() == "V1";
+    if (mode == oq_input_source::ControllerFlowMode::LOCAL ||
+        (!OQ_TOPOLOGY_DUO && mode == oq_input_source::ControllerFlowMode::AUTO && configured_v1)) {
+      route = Route::CONTROLLER_FLOW;
+      return oq_sources::current_controller_filtered_flow();
+    }
+#endif
+    route = Route::FLOW_AGGREGATE;
+#if OQ_TOPOLOGY_DUO
+    const auto outdoor_mode = outdoor_flow_mode_();
+    // Store the configured priority so manual changes split archive blocks.
+    // Temporary fallback within that priority uses the same series circuit.
+    if (outdoor_mode == oq_input_source::OutdoorFlowMode::HP1) {
+      route = Route::HP1_FLOW;
+      if (oq_flow_control::archive_flow_usable(oq_sources::hp1.flow, now_ms, max_age_ms, water_window, max_flow_lph))
+        return oq_sources::hp1.flow;
+    } else if (outdoor_mode == oq_input_source::OutdoorFlowMode::HP2) {
+      route = Route::HP2_FLOW;
+    }
+    return oq_flow_control::archive_circuit_flow(primary_local_flow_receipt_(), oq_sources::hp2.flow, now_ms,
+                                                 max_age_ms, water_window, max_flow_lph, mismatch_threshold_lph,
+                                                 outdoor_mode);
+#else
+    return primary_local_flow_receipt_();
+#endif
+  }
+#endif
 
   oq_sources::RawFloatReceipt system_flow_receipt(uint64_t now_ms, uint32_t max_age_ms,
                                                   bool& controller_zero_observed) const {
