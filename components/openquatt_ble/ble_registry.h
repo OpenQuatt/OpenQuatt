@@ -12,7 +12,13 @@ namespace esphome::openquatt_ble {
 constexpr size_t CAPACITY = 8;
 constexpr uint32_t FRESH_MS = 300000;
 constexpr uint32_t SEARCH_MS = 60000;
-enum class Protocol : uint8_t { BTHOME = 1, ATC1441 = 2, PVVX = 3, LYWSD03MMC = 4 };
+// Stored in NVS. Keep existing values stable across firmware versions.
+enum class Protocol : uint8_t {
+  BTHOME = 1,  // BTHome v2
+  ATC1441 = 2,
+  PVVX = 3,
+  LYWSD03MMC = 4,
+};
 struct PairedSensor {
   uint64_t mac{};
   char name[33]{};

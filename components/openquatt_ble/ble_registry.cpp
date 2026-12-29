@@ -4,6 +4,17 @@ namespace esphome::openquatt_ble {
 namespace {
 uint16_t le16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
 
+bool valid_protocol(Protocol protocol) {
+  switch (protocol) {
+    case Protocol::BTHOME:
+    case Protocol::ATC1441:
+    case Protocol::PVVX:
+    case Protocol::LYWSD03MMC:
+      return true;
+  }
+  return false;
+}
+
 bool decode_bthome(const uint8_t* data, size_t n, Frame& f) {
   if (n == 0 || (data[0] != 0x40 && data[0] != 0x44)) return false;
   f.protocol = Protocol::BTHOME;
@@ -227,7 +238,7 @@ bool valid_config(const BleConfig& c) {
   for (uint8_t i = 0; i < c.count; ++i) {
     const auto& s = c.paired[i];
     if (!valid_address(s.mac) || !std::memchr(s.name, 0, sizeof(s.name)) || !valid_sensor_name(s.name) ||
-        s.protocol < Protocol::BTHOME || s.protocol > Protocol::LYWSD03MMC)
+        !valid_protocol(s.protocol))
       return false;
     for (uint8_t j = 0; j < i; ++j)
       if (c.paired[j].mac == s.mac) return false;
