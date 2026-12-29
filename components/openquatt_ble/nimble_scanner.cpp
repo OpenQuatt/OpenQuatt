@@ -33,12 +33,13 @@ void NimbleScanner::set_enabled(bool enabled) {
     // A reset and resync can invalidate the token while ble_gap_disc() is
     // still returning success. Cancel on a synced host even without a token.
     const bool active = active_scan_.exchange(0) != 0;
-    if (started_ && (active || synced_)) {
+    if (started_ && !failed_ && (active || synced_)) {
       const int result = ble_gap_disc_cancel();
       if (result != 0 && result != BLE_HS_EALREADY) {
         ESP_LOGE(TAG, "NimBLE scan did not stop (%d)", result);
+        // A stalled host can block nimble_port_stop() indefinitely. Ignore
+        // late packets and leave the failed host allocated until reboot.
         failed_ = true;
-        shutdown();
       }
     }
     std::lock_guard guard(queue_lock_);
@@ -79,7 +80,7 @@ void NimbleScanner::set_enabled(bool enabled) {
 void NimbleScanner::shutdown() {
   enabled_ = false;
   active_scan_ = 0;
-  if (!started_) return;
+  if (!started_ || failed_) return;
   const int result = nimble_port_stop();
   if (result != 0) {
     ESP_LOGE(TAG, "NimBLE host did not stop (%d)", result);

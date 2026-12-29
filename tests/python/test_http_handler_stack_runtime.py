@@ -482,10 +482,26 @@ int main(){
   scanner.service(now+=1000);
   assert(scanner.ready());
   cancel_error=7;
+  const int before_failure=cancels;
+  gap_event(&packet,current_scan);
   scanner.set_enabled(false);
-  assert(!scanner.ready() && scanner.failed() && stops==2);
+  assert(!scanner.ready() && scanner.failed() && stops==1);
+  gap_event(&packet,current_scan);
+  assert(!scanner.pop(next));
+  scanner.set_enabled(false);
   scanner.set_enabled(true);
-  assert(!scanner.ready() && starts==2);
+  scanner.service(now+=1000);
+  scanner.shutdown();
+  assert(!scanner.ready() && starts==2 && cancels==before_failure+1 && stops==1);
+
+  NimbleScanner orphan;
+  orphan.set_enabled(true);
+  scan_error=BLE_HS_EALREADY;
+  orphan.service(now+=1000);
+  assert(orphan.failed() && !orphan.ready() && stops==1);
+  orphan.set_enabled(false);
+  assert(cancels==before_failure+2 && stops==1);
+  scan_error=cancel_error=0;
   disk.clear();
   OpenQuattBle missing;
   missing.setup();
