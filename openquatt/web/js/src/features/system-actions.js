@@ -12,6 +12,7 @@ import { getRuntimeCounterResetKey } from "./device-context.js";
 import { clearPreparedDebugRecordingCopy, clearDebugRecordingDevicePollTimer, scheduleDebugRecordingDeviceStatusPoll } from "./debug-recording.js";
 import { refreshAuthStatus, stopLoginAuthStatusPolling } from "./security-actions.js";
 import { clearSettingsBackupDraft, isSettingsBackupDialog } from "./storage-history.js";
+import { fetchPowerHouseRequestSnapshot } from "./power-house-request.js";
 import { t } from "../i18n/index.js";
 
 function closeSystemModal() {
@@ -178,6 +179,21 @@ const systemActionHandlers = {
   },
   "open-heating-strategy-advice-modal": () => {
     state.systemModal = "heating-strategy-advice";
+    render();
+  },
+  "open-power-house-request-modal": async () => {
+    state.systemModal = "power-house-request";
+    const requestId = ++state.powerHouseRequestSnapshotRequestId;
+    state.powerHouseRequestSnapshot = { status: "loading", snapshot: null, receivedAt: Date.now() };
+    render();
+    try {
+      const result = await fetchPowerHouseRequestSnapshot();
+      if (state.systemModal !== "power-house-request" || requestId !== state.powerHouseRequestSnapshotRequestId) return;
+      state.powerHouseRequestSnapshot = result;
+    } catch (_error) {
+      if (state.systemModal !== "power-house-request" || requestId !== state.powerHouseRequestSnapshotRequestId) return;
+      state.powerHouseRequestSnapshot = { status: "error", snapshot: null, receivedAt: Date.now() };
+    }
     render();
   },
   "apply-heating-strategy-advice": async (button) => {

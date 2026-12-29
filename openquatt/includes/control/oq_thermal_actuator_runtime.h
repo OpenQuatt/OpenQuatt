@@ -69,6 +69,17 @@ class Runtime {
   };
 
  public:
+  uint32_t minimum_off_remaining_ms(uint32_t now_ms) const {
+    const uint32_t hp1_remaining_ms = id(oq_incident_manager).minimum_off_remaining_ms(1U, now_ms);
+#if OQ_TOPOLOGY_DUO
+    const uint32_t hp2_remaining_ms = id(oq_incident_manager).minimum_off_remaining_ms(2U, now_ms);
+    if (hp1_remaining_ms == 0U || hp2_remaining_ms == 0U) return 0U;
+    return std::min(hp1_remaining_ms, hp2_remaining_ms);
+#else
+    return hp1_remaining_ms;
+#endif
+  }
+
   void request_manual_defrost(bool is_hp1, uint32_t now) const {
     auto& service = is_hp1 ? id(hp1_odu_defrost) : OQ_ACTUATOR_SECONDARY_ID(odu_defrost);
     const auto guard = this->defrost_guard_(is_hp1, service, now, this->defrost_compressor_hz_(is_hp1));
