@@ -312,6 +312,21 @@ bool XiaomiClient::poll(uint32_t,XiaomiResult& out){
 }
 }
 """
+        wifi = (ROOT / "components/wifi/wifi_component.h").read_text()
+        source += r"""
+#ifdef USE_WIFI
+#include <limits>
+namespace esphome::wifi {
+struct Station {
+  bool scanning{};
+  bool is_roaming_scan_active() const { return scanning; }
+  std::atomic<uint8_t> roaming_suppression_count_{0};
+""" + section(wifi, "  void request_roaming_suppression()", "\n#endif  // USE_ESP32 && USE_WIFI_RUNTIME_ROAMING_SUPPRESSION") + r"""
+} station;
+auto *global_wifi_component = &station;
+}
+#endif
+"""
         source += implementation("nimble_scanner.h") + implementation("nimble_scanner.cpp")
         source += implementation("openquatt_ble.h") + implementation("openquatt_ble.cpp")
         room = (ROOT / "openquatt/includes/control/oq_sensor_source_runtime.h").read_text()
@@ -575,13 +590,34 @@ int main(){
   report(2);
   assert(!XiaomiClient::busy());  // non-connectable
   packet.disc.event_type=BLE_HCI_ADV_RPT_EVTYPE_ADV_IND;
+#ifdef USE_WIFI
+  auto& sta=esphome::wifi::station;
+  const auto& held=sta.roaming_suppression_count_;
+  // A deferred search must leave passive reception running.
+  const int before=cancels;
+  sta.scanning=true;
+  report(2);
+  assert(!XiaomiClient::busy() && cancels==before && held==0 && xiaomi.snapshot(out) && out.ready);
+  sta.scanning=false;
+  sta.request_roaming_suppression();  // Independent owner.
+#endif
   for(unsigned i=0;i<2*CAPACITY;++i){
     report(2+i);
     assert(XiaomiClient::busy());
+#ifdef USE_WIFI
+    xiaomi.loop();
+    assert(held==2);
+#endif
     complete_read(false);
     xiaomi.loop();
+#ifdef USE_WIFI
+    assert(held==1);
+#endif
     now+=1100;
   }
+#ifdef USE_WIFI
+  sta.release_roaming_suppression();
+#endif
   report(1);
   assert(XiaomiClient::busy());
   complete_read(true);
@@ -593,6 +629,13 @@ int main(){
   assert(xiaomi.submit_scan(false,0)==Submit::ACCEPTED);
   xiaomi.loop();
   now+=120000;
+#ifdef USE_WIFI
+  assert(held==0);
+  sta.scanning=true;
+  report(1);
+  assert(!XiaomiClient::busy() && held==0 && xiaomi.snapshot(out) && out.ready);
+  sta.scanning=false;
+#endif
   report(1);
   assert(XiaomiClient::busy() && last_handle==15);
   complete_read(false);
@@ -613,6 +656,9 @@ int main(){
   assert(xiaomi.submit_config(config,0)==Submit::ACCEPTED);
   xiaomi.loop();
   assert(!XiaomiClient::busy() && !std::isfinite(room_temperature(now)));
+#ifdef USE_WIFI
+  assert(held==0);
+#endif
   config.enabled=true;
   assert(xiaomi.submit_config(config,1)==Submit::ACCEPTED);
   xiaomi.loop();
@@ -625,10 +671,29 @@ int main(){
   assert(xiaomi.submit_scan(false,2)==Submit::ACCEPTED);
   xiaomi.loop();
   assert(!XiaomiClient::busy() && xiaomi.snapshot(out) && !out.searching && !out.discovered_count);
+#ifdef USE_WIFI
+  assert(held==0);
+  now+=16000;
+  xiaomi.loop();  // Resume passive scanning after the cancelled search.
+  report(1);
+  assert(held==1);
+  ble_hs_cfg.reset_cb(2);  // No result for collect_ to consume.
+  xiaomi.loop();
+  assert(held==0);
+  ble_hs_cfg.sync_cb();
+  now+=16000;
+  xiaomi.loop();
+  report(1);
+  assert(held==1);
+#endif
   xiaomi.on_safe_shutdown();
+#ifdef USE_WIFI
+  assert(held==0);
+#endif
 }
 """
         self.compile_run(source)
+        self.compile_run("#define USE_WIFI\n" + source)
 
     def test_entity_get_response_uses_exclusive_bounded_psram(self):
         cpp = (ROOT / "components/web_server/web_server.cpp").read_text()

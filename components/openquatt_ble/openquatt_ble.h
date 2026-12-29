@@ -20,6 +20,9 @@ class OpenQuattBle : public Component {
   float get_setup_priority() const override { return setup_priority::WIFI; }
   void on_safe_shutdown() override {
     if (state_) scanner_.shutdown();
+#ifdef USE_WIFI
+    set_roaming_suppressed_(false);
+#endif
   }
   void set_web_auth(openquatt_web_auth::OpenQuattWebAuth* auth) { auth_ = auth; }
   openquatt_web_auth::OpenQuattWebAuth* web_auth() const { return auth_; }
@@ -52,6 +55,10 @@ class OpenQuattBle : public Component {
     bool searching{}, ready{}, driver_failed{}, storage_error{}, storage_unknown{true};
     bool start_on_first_loop{}, unknown_requires_dew{true};
   };
+#ifdef USE_WIFI
+  void set_roaming_suppressed_(bool suppress);
+  bool roaming_suppressed_{};
+#endif
   void register_http_handlers();
   void observe_(const NimbleScanner::Packet& adv);
   void schedule_(const NimbleScanner::Packet& adv, bool paired);

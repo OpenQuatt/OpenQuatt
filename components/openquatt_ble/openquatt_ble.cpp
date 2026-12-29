@@ -1,5 +1,8 @@
 #include "openquatt_ble.h"
 #include "xiaomi_client.h"
+#ifdef USE_WIFI
+#include "esphome/components/wifi/wifi_component.h"
+#endif
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -178,7 +181,24 @@ void OpenQuattBle::radio_(bool enabled) {
   }
 }
 
+#ifdef USE_WIFI
+void OpenQuattBle::set_roaming_suppressed_(bool suppress) {
+  auto* station = wifi::global_wifi_component;
+  if (!station || suppress == roaming_suppressed_) return;
+  if (suppress)
+    station->request_roaming_suppression();
+  else
+    station->release_roaming_suppression();
+  roaming_suppressed_ = suppress;
+}
+#endif
+
 void OpenQuattBle::schedule_(const NimbleScanner::Packet& adv, bool paired) {
+#ifdef USE_WIFI
+  // Both schedulers run on the ESPHome loop. Keep listening during an existing scan
+  // and wait for a fresh advertisement without spending an attempt or touching the cache.
+  if (wifi::global_wifi_component && wifi::global_wifi_component->is_roaming_scan_active()) return;
+#endif
   auto& s = state_[0];
   const auto now = millis();
   if (s.storage_unknown || s.driver_failed || now - adv.received_at > 1500 || now - s.last_resume < 1000 ||
@@ -211,6 +231,9 @@ void OpenQuattBle::schedule_(const NimbleScanner::Packet& adv, bool paired) {
   s.poll_paired = paired;
   s.poll_search = s.search_start;
   XiaomiClient::begin(adv.address, adv.rssi, slot->handle, now);
+#ifdef USE_WIFI
+  set_roaming_suppressed_(XiaomiClient::busy());
+#endif
 }
 
 void OpenQuattBle::collect_(uint32_t now) {
@@ -451,6 +474,10 @@ void OpenQuattBle::loop() {
   for (size_t i = 0; i < s.config.count; ++i) s.paired[i].expire(now);
   for (size_t i = 0; i < s.discoveries; ++i) s.discovered[i].expire(now);
   if (s.command != Command::NONE) apply_(now);
+#ifdef USE_WIFI
+  // Keep the reservation through disconnect. A host reset can end a read without a result.
+  if (roaming_suppressed_ && !XiaomiClient::busy()) set_roaming_suppressed_(false);
+#endif
   if (s.radio_start.due(millis()) && !s.driver_failed && s.config.enabled && !s.storage_unknown) radio_(true);
 }
 
