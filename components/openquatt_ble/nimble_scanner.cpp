@@ -22,6 +22,9 @@ constexpr char TAG[] = "oq_nimble";
 // scan period that divides the common 30 s and 60 s advertising periods.
 constexpr uint16_t SCAN_INTERVAL = 496;  // 310 ms in 0.625 ms units.
 constexpr uint16_t SCAN_WINDOW = 240;    // 150 ms in 0.625 ms units.
+// Even if explicit cancellation fails, NimBLE can end an active scan itself.
+// The loop renews the lease only while responses are still needed.
+constexpr int32_t ACTIVE_SCAN_MS = 15000;
 }  // namespace
 
 NimbleScanner* NimbleScanner::instance_{};
@@ -142,8 +145,8 @@ void NimbleScanner::service(uint32_t now, bool active) {
   // late packets and completion events from a previous scan on every restart.
   if (++next_scan_ == 0) ++next_scan_;
   active_scan_ = next_scan_;
-  const int result =
-      ble_gap_disc(own_address_type, BLE_HS_FOREVER, &params, on_gap_, reinterpret_cast<void*>(next_scan_));
+  const int result = ble_gap_disc(own_address_type, active ? ACTIVE_SCAN_MS : BLE_HS_FOREVER, &params, on_gap_,
+                                  reinterpret_cast<void*>(next_scan_));
   if (result != 0 && active) {
     retry_passive_ = true;
     active_failure_ = now;

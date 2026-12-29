@@ -285,8 +285,9 @@ int esp_nimble_enable(void*){ble_hs_cfg.sync_cb();return ESP_OK;}
 void esp_nimble_disable(){}
 int ble_hs_id_infer_auto(int,uint8_t* kind){*kind=0;return 0;}
 int ble_gap_disc_cancel(){++cancels;return cancel_error;}
-int ble_gap_disc(uint8_t,int,ble_gap_disc_params* params,int (*cb)(ble_gap_event*,void*),void* arg){
+int ble_gap_disc(uint8_t,int duration,ble_gap_disc_params* params,int (*cb)(ble_gap_event*,void*),void* arg){
   if(reset_before_success){ble_hs_cfg.reset_cb(2);ble_hs_cfg.sync_cb();reset_before_success=false;}
+ assert(duration==(params->passive ? BLE_HS_FOREVER : 15000));
  scan_passive=params->passive;
  ++scans;gap_event=cb;current_scan=arg;return scan_error;
 }
@@ -590,6 +591,11 @@ int main(){
   bot.loop();
   bot.loop();
   assert(!scan_passive);
+  auto* expired=current_scan;
+  now+=15000;
+  gap_event(&complete,expired);
+  bot.loop();
+  assert(current_scan!=expired && !scan_passive);
   uint8_t ident[]{6,0x16,0x3D,0xFD,'w',0,94};
   uint8_t sb[]{14,0xff,0x69,0x09,6,5,4,3,2,1,1,2,6,0x98,53};
   auto send=[&](OpenQuattBle& receiver,uint8_t* data,uint8_t len,bool response){
