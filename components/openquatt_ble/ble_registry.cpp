@@ -70,6 +70,44 @@ bool decode_atc(uint64_t mac, const uint8_t* p, size_t n, Frame& f) {
 }
 }  // namespace
 
+bool is_lywsd03mmc(uint64_t mac, const uint8_t* data, size_t length) {
+  if (!data || !valid_address(mac)) return false;
+  bool found = false;
+  for (size_t i = 0; i < length;) {
+    const size_t size = data[i++];
+    if (size > length - i) return false;
+    if (!size) {
+      while (i < length)
+        if (data[i++] != 0) return false;
+      break;
+    }
+    if (size >= 3 && data[i] == 0x16 && le16(data + i + 1) == 0xfe95) {
+      // MiBeacon header: frame control, product id, counter, optional little-endian address.
+      if (found || size < 8 || le16(data + i + 5) != 0x055b) return false;
+      if (data[i + 3] & 0x10) {
+        if (size < 14) return false;
+        for (size_t j = 0; j < 6; ++j)
+          if (data[i + 8 + j] != uint8_t(mac >> (8 * j))) return false;
+      }
+      found = true;
+    }
+    i += size;
+  }
+  return found;
+}
+
+bool decode_lywsd03mmc(const uint8_t* data, size_t length, Frame& frame) {
+  if (!data || length != 5) return false;
+  const auto raw = int16_t(le16(data));
+  if (raw < -4000 || raw > 8500 || data[2] > 100) return false;
+  frame = {};
+  frame.protocol = Protocol::LYWSD03MMC;
+  frame.temperature = raw / 100.0f;
+  frame.humidity = data[2];
+  frame.battery_mv = le16(data + 3);
+  return true;
+}
+
 bool decode_advertisement(uint64_t mac, const uint8_t* data, size_t length, Frame& frame) {
   Frame result{};
   bool found = false;
@@ -115,6 +153,7 @@ void Measurement::ingest(const Frame& f, int rssi, uint32_t now) {
     advertised_name = f.advertised_name;
   if (counter >= 0 && counter == f.counter) return;
   counter = f.counter;
+  battery_mv = f.battery_mv;
   temperature = f.temperature;
   temperature_ms = now;
   have_temperature = true;
@@ -148,6 +187,7 @@ Reading Measurement::read(uint32_t now) const {
   if (have_pair) r.pair_age_ms = now - pair_ms;
   if (std::isfinite(temperature) && r.temperature_age_ms <= FRESH_MS) {
     r.temperature = temperature;
+    r.battery_mv = battery_mv;
   }
   if (std::isfinite(humidity) && r.pair_age_ms <= FRESH_MS) {
     r.humidity = humidity;
@@ -187,7 +227,7 @@ bool valid_config(const BleConfig& c) {
   for (uint8_t i = 0; i < c.count; ++i) {
     const auto& s = c.paired[i];
     if (!valid_address(s.mac) || !std::memchr(s.name, 0, sizeof(s.name)) || !valid_sensor_name(s.name) ||
-        s.protocol < Protocol::BTHOME || s.protocol > Protocol::PVVX)
+        s.protocol < Protocol::BTHOME || s.protocol > Protocol::LYWSD03MMC)
       return false;
     for (uint8_t j = 0; j < i; ++j)
       if (c.paired[j].mac == s.mac) return false;

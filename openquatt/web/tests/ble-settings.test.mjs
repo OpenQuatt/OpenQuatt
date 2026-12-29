@@ -182,6 +182,8 @@ test("only firmware advertising BLE gets the management section", () => {
   assert.match(renderBleModal(), /class="[^"]*oq-helper-modal--scrollable[^"]*"/);
   assert.match(renderBleModal(), /data-context="modal"/);
   assert.match(renderBleSettings(), /onversleuteld BTHome v2, ATC1441 of PVVX Custom/);
+  assert.match(renderBleSettings(), /Xiaomi LYWSD03MMC/);
+  assert.match(renderBleModal(), /Zoeken leest ook nabije LYWSD03MMC-sensoren uit/);
   assert.match(renderBleModal(), /href="https:\/\/openquatt\.github\.io\/OpenQuatt\/web-app\/bluetooth\.html#ondersteunde-bluetooth-sensoren" target="_blank" rel="noreferrer">Ondersteunde sensoren/);
 });
 

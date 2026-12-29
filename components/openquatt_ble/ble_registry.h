@@ -12,7 +12,7 @@ namespace esphome::openquatt_ble {
 constexpr size_t CAPACITY = 8;
 constexpr uint32_t FRESH_MS = 300000;
 constexpr uint32_t SEARCH_MS = 60000;
-enum class Protocol : uint8_t { BTHOME = 1, ATC1441 = 2, PVVX = 3 };
+enum class Protocol : uint8_t { BTHOME = 1, ATC1441 = 2, PVVX = 3, LYWSD03MMC = 4 };
 struct PairedSensor {
   uint64_t mac{};
   char name[33]{};
@@ -58,6 +58,7 @@ struct AdvertisedName {
 
 struct Reading {
   uint64_t mac{};
+  uint16_t battery_mv{};
   Protocol protocol{};
   float temperature{NAN}, humidity{NAN}, dew_point{NAN};
   uint32_t temperature_age_ms{UINT32_MAX}, pair_age_ms{UINT32_MAX};
@@ -80,12 +81,16 @@ struct Frame {
   float temperature{NAN}, humidity{NAN};
   int counter{-1};
   AdvertisedName advertised_name{};
+  uint16_t battery_mv{};
 };
 
 bool decode_advertisement(uint64_t mac, const uint8_t* data, size_t length, Frame& frame);
+bool is_lywsd03mmc(uint64_t mac, const uint8_t* data, size_t length);
+bool decode_lywsd03mmc(const uint8_t* data, size_t length, Frame& frame);
 
 struct Measurement {
   uint64_t mac{};
+  uint16_t battery_mv{};
   Protocol protocol{};
   float temperature{NAN}, pair_dew_point{NAN}, humidity{NAN};
   uint32_t temperature_ms{}, pair_ms{};

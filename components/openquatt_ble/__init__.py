@@ -1,9 +1,10 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.final_validate as fv
-from esphome.components import esp32
+from esphome.components import esp32, wifi
 from esphome.components.esp32.const import VARIANT_ESP32S3
-from esphome.const import CONF_ID
+from esphome.const import CONF_ID, CONF_WIFI
+from esphome.core import CORE
 
 DEPENDENCIES = ["esp32", "psram", "web_server", "openquatt_web_auth"]
 AUTO_LOAD = ["web_server_base"]
@@ -35,12 +36,16 @@ async def to_code(config):
     cg.add_define("USE_OPENQUATT_BLE")
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+    if CONF_WIFI in CORE.config:
+        wifi.enable_runtime_roaming_suppression()
     esp32.request_bluetooth()
     esp32.request_software_coexistence()
     for option, value in {
         "CONFIG_BT_BLUEDROID_ENABLED": False,
         "CONFIG_BT_NIMBLE_ENABLED": True,
-        "CONFIG_BT_NIMBLE_ROLE_CENTRAL": False,
+        "CONFIG_BT_NIMBLE_ROLE_CENTRAL": True,
+        "CONFIG_BT_NIMBLE_GATT_CLIENT": True,
+        "CONFIG_BT_NIMBLE_MAX_CONNECTIONS": 1,
         "CONFIG_BT_NIMBLE_ROLE_PERIPHERAL": False,
         "CONFIG_BT_NIMBLE_ROLE_BROADCASTER": False,
         "CONFIG_BT_NIMBLE_ROLE_OBSERVER": True,

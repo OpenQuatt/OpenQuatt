@@ -195,8 +195,7 @@ function modalReadings(status) {
 
 function roomOptionReading(status, sensor) {
   if (!status.enabled || !status.ready) return reception(status);
-  if (finite(sensor.temperature_c)) return measure(sensor.temperature_c, "°C");
-  return t(finite(sensor.age_s) ? "ble.expired" : "ble.never");
+  return finite(sensor.temperature_c) ? measure(sensor.temperature_c, "°C") : unavailableReading(sensor);
 }
 
 function renderRoomPicker(status, locked, readings) {
