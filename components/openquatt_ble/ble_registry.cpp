@@ -7,6 +7,7 @@ uint16_t le16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8);
 bool valid_protocol(Protocol protocol) {
   switch (protocol) {
     case Protocol::BTHOME:
+    case Protocol::BTHOME_V1:
     case Protocol::ATC1441:
     case Protocol::PVVX:
     case Protocol::LYWSD03MMC:
@@ -15,33 +16,62 @@ bool valid_protocol(Protocol protocol) {
   return false;
 }
 
-bool decode_bthome(const uint8_t* data, size_t n, Frame& f) {
-  if (n == 0 || (data[0] != 0x40 && data[0] != 0x44)) return false;
-  f.protocol = Protocol::BTHOME;
+bool decode_bthome(const uint8_t* data, size_t n, bool v1, Frame& f) {
+  if (!v1 && (n == 0 || (data[0] != 0x40 && data[0] != 0x44))) return false;
+  f.protocol = v1 ? Protocol::BTHOME_V1 : Protocol::BTHOME;
   int previous = -1;
-  for (size_t i = 1; i < n;) {
-    uint8_t id = data[i++];
-    if (id <= previous) return false;
-    previous = id;
+  uint64_t seen = 0;
+  for (size_t i = v1 ? 0 : 1; i < n;) {
+    if (v1 && n - i < 2) return false;
+    const uint8_t descriptor = v1 ? data[i++] : 0;
+    const uint8_t id = data[i++];
     size_t width;
     switch (id) {
       case 0x00:
       case 0x01:
+      case 0x15:  // Low battery
+      case 0x1E:  // Light detected
       case 0x2E:
+      case 0x3A:  // Button
       case 0x57:
       case 0x58:
+      case 0x64:  // Light level
         width = 1;
         break;
       case 0x02:
       case 0x03:
+      case 0x08:  // Reported dew point, never used for control
       case 0x0C:
+      case 0x12:  // CO2
+      case 0x13:  // TVOC
       case 0x45:
+      case 0xF0:  // Device type
         width = 2;
+        break;
+      case 0x04:  // Pressure
+      case 0x05:  // Illuminance
+      case 0xF2:  // Firmware version (24 bits)
+        width = 3;
+        break;
+      case 0xF1:  // Firmware version (32 bits)
+        width = 4;
         break;
       default:
         return false;  // Unknown widths cannot be skipped safely.
     }
     if (width > n - i) return false;
+    if (v1) {
+      // v1 allows arbitrary order. Validate type and length (including the ID)
+      // against the supported v1 subset before consuming any value.
+      const uint8_t type = id == 0x02 || id == 0x08 ? 0x20 : 0;
+      if (id > 0x3A || descriptor != (type | (width + 1))) return false;
+      const auto bit = uint64_t{1} << id;
+      if (seen & bit) return false;
+      seen |= bit;
+    } else {
+      if (id <= previous) return false;
+      previous = id;
+    }
     switch (id) {
       case 0x00:
         f.counter = data[i];
@@ -132,10 +162,11 @@ bool decode_advertisement(uint64_t mac, const uint8_t* data, size_t length, Fram
     if (size > length - i) return false;
     if (size >= 3 && data[i] == 0x16) {
       const auto uuid = le16(data + i + 1);
-      if (uuid == 0xFCD2 || uuid == 0x181A) {
+      if (uuid == 0x181E) return false;  // Encrypted BTHome v1.
+      if (uuid == 0xFCD2 || uuid == 0x181C || uuid == 0x181A) {
         if (found) return false;
-        found = uuid == 0xFCD2 ? decode_bthome(data + i + 3, size - 3, result)
-                               : decode_atc(mac, data + i + 3, size - 3, result);
+        found = uuid == 0x181A ? decode_atc(mac, data + i + 3, size - 3, result)
+                               : decode_bthome(data + i + 3, size - 3, uuid == 0x181C, result);
         if (!found) return false;
       }
     } else if (data[i] == 0x08 || data[i] == 0x09) {

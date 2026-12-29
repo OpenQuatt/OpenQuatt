@@ -4,6 +4,108 @@
 
 using namespace esphome::openquatt_ble;
 
+static void test_bthome_v1() {
+  const uint64_t mac = 0xA4C138123456;
+  Frame f{};
+  // BTHome v1 type/length descriptors, with battery after humidity.
+  uint8_t sample[]{17, 0x16, 0x1C, 0x18, 2, 0, 255, 0x23, 2, 0x7C, 0xFC, 3, 3, 0xBF, 0x13, 2, 1, 90};
+  for (size_t n = 0; n < sizeof(sample); ++n) assert(!decode_advertisement(mac, sample, n, f));
+  assert(decode_advertisement(mac, sample, sizeof(sample), f));
+  assert(f.protocol == Protocol::BTHOME_V1 && f.counter == 255 && f.temperature == -9 && f.humidity == 50.55f);
+  Measurement m{};
+  m.ingest(f, -70, 10);
+  m.ingest(f, -65, 50);
+  assert(m.read(50).pair_age_ms == 40 && std::isfinite(m.read(50).dew_point));
+  sample[6] = 0;
+  assert(decode_advertisement(mac, sample, sizeof(sample), f));
+  m.ingest(f, -60, 75);
+  assert(m.read(75).pair_age_ms == 0);
+
+  sample[2] = 0x1E;  // Encrypted service
+  assert(!decode_advertisement(mac, sample, sizeof(sample), f));
+  sample[2] = 0x1C;
+  for (unsigned descriptor = 0; descriptor < 256; ++descriptor) {
+    sample[7] = descriptor;
+    assert(decode_advertisement(mac, sample, sizeof(sample), f) == (descriptor == 0x23));
+  }
+  sample[7] = 0x23;
+  sample[11] = 0x23;  // Humidity must be unsigned.
+  assert(!decode_advertisement(mac, sample, sizeof(sample), f));
+  sample[11] = 3;
+  for (uint8_t id : {0, 0x2E, 0x57, 0xFF}) {
+    sample[16] = id;  // Duplicate packet ID or humidity, v2-only or unknown field.
+    assert(!decode_advertisement(mac, sample, sizeof(sample), f));
+  }
+  // Truncate the last object while keeping the outer BLE length consistent.
+  sample[16] = 1;
+  for (size_t n : {16, 17}) {
+    sample[0] = n - 1;
+    assert(!decode_advertisement(mac, sample, n, f));
+  }
+  uint8_t simple[]{10, 0x16, 0x1C, 0x18, 0x23, 2, 0xC4, 9, 2, 0x2E, 35};
+  assert(decode_advertisement(mac, simple, sizeof(simple), f));
+  assert(f.counter == -1 && f.temperature == 25 && f.humidity == 35);
+  simple[10] = 101;
+  assert(!decode_advertisement(mac, simple, sizeof(simple), f));
+  simple[0] = 7;
+  assert(decode_advertisement(mac, simple, 8, f) && std::isnan(f.humidity));
+  const uint8_t mixed[]{7, 0x16, 0x1C, 0x18, 0x23, 2, 1, 0, 7, 0x16, 0xD2, 0xFC, 0x40, 2, 1, 0};
+  assert(!decode_advertisement(mac, mixed, sizeof(mixed), f));
+}
+
+static void test_bthome_v2_shelly() {
+  const uint64_t mac = 0xA4C138123456;
+  Frame f{};
+  // Shelly BLU H&T with button event and BLU H&T ZB periodic measurement.
+  const uint8_t button[]{15, 0x16, 0xD2, 0xFC, 0x40, 0, 46, 1, 90, 0x2E, 52, 0x3A, 1, 0x45, 0x16, 1};
+  assert(decode_advertisement(mac, button, sizeof(button), f));
+  assert(f.protocol == Protocol::BTHOME && f.counter == 46 && f.temperature == 27.8f && f.humidity == 52);
+  const uint8_t zb[]{11, 0x16, 0xD2, 0xFC, 0x40, 1, 90, 0x2E, 52, 0x45, 0x16, 1};
+  assert(decode_advertisement(mac, zb, sizeof(zb), f));
+  assert(f.counter == -1 && f.temperature == 27.8f && f.humidity == 52);
+  // SBHT-103C example from Bluetooth-Devices/bthome-ble (test_shelly_blu_ht_display_zb).
+  const uint8_t light[]{15, 0x16, 0xD2, 0xFC, 0x40, 0, 46, 1, 100, 0x1E, 1, 0x2E, 52, 0x45, 0x16, 1};
+  assert(decode_advertisement(mac, light, sizeof(light), f));
+  assert(f.temperature == 27.8f && f.humidity == 52);
+  // SBHT-103C display with low battery, light indication and light level.
+  uint8_t display[]{19, 0x16, 0xD2, 0xFC, 0x40, 0, 46, 1, 10, 0x15, 1, 0x1E, 1, 0x2E, 52, 0x45, 0x16, 1, 0x64, 2};
+  assert(decode_advertisement(mac, display, sizeof(display), f));
+  assert(f.temperature == 27.8f && f.humidity == 52);
+  Measurement m{};
+  m.ingest(f, -60, 0);
+  assert(std::abs(m.read(0).dew_point - 17.04f) < 0.01f);
+  display[0]--;
+  assert(!decode_advertisement(mac, display, sizeof(display) - 1, f));
+  display[0]++;
+  display[11] = 0x15;  // Duplicate status
+  assert(!decode_advertisement(mac, display, sizeof(display), f));
+  display[11] = 0x01;  // Out of order
+  assert(!decode_advertisement(mac, display, sizeof(display), f));
+  const uint8_t event[]{8, 0x16, 0xD2, 0xFC, 0x44, 1, 90, 0x3A, 1};
+  assert(!decode_advertisement(mac, event, sizeof(event), f));
+  const uint8_t info[]{16, 0x16, 0xD2, 0xFC, 0x40, 0xF0, 1, 0, 0xF1, 1, 2, 3, 4, 0xF2, 1, 2, 3};
+  assert(!decode_advertisement(mac, info, sizeof(info), f));
+  assert(std::isnan(m.read(FRESH_MS + 1).dew_point));
+}
+
+static void test_bthome_extra_fields() {
+  const uint64_t mac = 0xA4C138123456;
+  Frame f{};
+  // Extra measurements must not supply a dew point when humidity is missing.
+  const uint8_t climate[]{24,   0x16, 0xD2, 0xFC, 0x40, 2, 0xC4, 9,    4, 0x13, 0x8A, 1, 5,
+                          0x13, 0x8A, 1,    8,    0xCA, 6, 0x12, 0xE2, 4, 0x13, 0x33, 1};
+  assert(decode_advertisement(mac, climate, sizeof(climate), f));
+  Measurement m{};
+  m.ingest(f, -60, 10);
+  assert(m.read(10).temperature == 25 && std::isnan(m.read(10).dew_point));
+  uint8_t meta[]{19, 0x16, 0xD2, 0xFC, 0x40, 2, 0xC4, 9, 0xF0, 1, 0, 0xF1, 1, 2, 3, 4, 0xF2, 1, 2, 3};
+  assert(decode_advertisement(mac, meta, sizeof(meta), f) && f.temperature == 25);
+  for (size_t n = 9; n < sizeof(meta); ++n) {
+    meta[0] = n - 1;
+    assert(decode_advertisement(mac, meta, n, f) == (n == 11 || n == 16));
+  }
+}
+
 static void test_partial_dew_point_coverage() {
   const uint32_t start = UINT32_MAX - 25;
   BleConfig config{};
@@ -110,6 +212,9 @@ static void test_stock_xiaomi() {
 }
 
 int main() {
+  test_bthome_v1();
+  test_bthome_v2_shelly();
+  test_bthome_extra_fields();
   test_radio_start_limit();
   test_stock_xiaomi();
   test_discovery_lifecycle();
@@ -188,6 +293,11 @@ int main() {
   assert(valid_config(c));
   c.paired[0].protocol = Protocol::LYWSD03MMC;
   assert(valid_config(c));
+  c.paired[0].protocol = Protocol::BTHOME_V1;
+  assert(valid_config(c));
+  c.paired[0].protocol = static_cast<Protocol>(255);
+  assert(!valid_config(c));
+  c.paired[0].protocol = Protocol::LYWSD03MMC;
   c.count = 2;
   c.paired[1] = c.paired[0];
   assert(!valid_config(c));

@@ -430,6 +430,7 @@ int main(){
   retry.loop();
   assert(retry.snapshot(out) && !out.storage_unknown && !out.storage_error && !out.dew_required);
   OpenQuattBle restored;
+  restored.set_web_auth(&auth);
   restored.setup();
   assert(restored.snapshot(out) && out.config.revision==1 && !out.config.count && !out.config.enabled);
   assert(!out.storage_unknown && !out.dew_required && restored.submit_reset(1)==Submit::UNAVAILABLE);
@@ -453,6 +454,41 @@ int main(){
   out.config.paired[0]={0x060504030201ULL,"Office",Protocol::BTHOME,false};
   out.config.room_mac=out.config.paired[0].mac;
   enable(true);
+  // A v1 reading must not update a v2 pairing, even at the same address.
+  uint8_t legacy[]={11,0x16,0x1c,0x18,0x23,2,0xc4,9,3,3,0x88,0x13};
+  ble_gap_event v1{BLE_GAP_EVENT_DISC,{{{1,2,3,4,5,6}},-67,sizeof(legacy),legacy}};
+  gap_event(&v1,current_scan);
+  v1.disc.addr.val[0]=2;
+  gap_event(&v1,current_scan);
+  restored.loop();
+  assert(restored.snapshot(out) && out.paired[0].temperature==20.49f && out.discovered_count==1);
+  auto& handler=esphome::web_server_base::web.handler;
+  AsyncWebServerRequest status("/openquatt/ble/status");
+  handler->handleRequest(&status);
+  assert(status.raw.body.find(R"("protocol":"bthome_v1")")!=std::string::npos);
+  assert(status.raw.body.find(R"("protocol":"bthome_v2")")!=std::string::npos);
+  auto pair_sensor=[&](const char* protocol){
+    AsyncWebServerRequest post("/openquatt/ble/save",HTTP_POST);
+    post.args={{"action","upsert"},{"revision",std::to_string(out.config.revision)},{"name","Hall"},
+               {"mac","06:05:04:03:02:02"},{"protocol",protocol},{"use_dew_point","0"}};
+    post.raw.content_len=100;
+    handler->handleRequest(&post);
+    return post.raw.status;
+  };
+  assert(pair_sensor("bthome_v2")=="400 Bad Request");
+  lost_ack=writes+1;
+  assert(pair_sensor("bthome_v1")=="202 Accepted");
+  restored.loop();
+  assert(restored.snapshot(out) && out.storage_error && out.config.count==1);
+  BleConfig saved{};
+  bool requires_dew=false;
+  assert(load(saved,requires_dew) && saved.count==1 && saved.paired[0].protocol==Protocol::BTHOME);
+  assert(pair_sensor("bthome_v1")=="202 Accepted");
+  restored.loop();
+  assert(restored.snapshot(out) && !out.storage_error && out.config.count==2 && !out.discovered_count);
+  assert(out.paired[1].temperature==25 && out.paired[1].humidity==50 && isfinite(out.paired[1].dew_point));
+  assert(load(saved,requires_dew) && saved.count==2 && saved.paired[1].protocol==Protocol::BTHOME_V1);
+  assert(saved.room_mac==saved.paired[0].mac && saved.paired[0].protocol==Protocol::BTHOME);
   RoomCheck control;
   control.resolved_room_.configuration.endpoint_generation=room_generation();
   assert(control.room_control_temperature()==20.49f);

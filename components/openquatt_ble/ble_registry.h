@@ -15,6 +15,7 @@ constexpr uint32_t SEARCH_MS = 60000;
 // Stored in NVS. Keep existing values stable across firmware versions.
 enum class Protocol : uint8_t {
   BTHOME = 1,  // BTHome v2
+  BTHOME_V1 = 5,
   ATC1441 = 2,
   PVVX = 3,
   LYWSD03MMC = 4,
