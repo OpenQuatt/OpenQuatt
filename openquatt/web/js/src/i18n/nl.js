@@ -15,7 +15,7 @@ export default {
     lowLoad: "Laaglast: gevraagd vermogen {power} W ligt onder de terugstartdrempel van {on} W.",
     thresholds: "Laaglastband: stoppen bij of onder {off} W; vrijgave vanaf {on} W. Overige startvoorwaarden blijven gelden.",
     noDemand: "De verwarmingsstrategie vraagt momenteel geen warmte.",
-    minimumOff: "Wacht tot minimale uittijd ({seconds}s) is verstreken.",
+    minimumOff: "Wacht tot minimale uit-tijd ({seconds}s) is verstreken.",
     unconfirmed: "Er draait geen warmtepomp. De actuele telemetrie bevestigt geen specifieke startblokkade; er kan nog een startvoorwaarde of wachttijd gelden.",
   },
   recoveryUi: {

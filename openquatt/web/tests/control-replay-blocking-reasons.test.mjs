@@ -36,7 +36,7 @@ test("missing or active request never claims no heat demand", () => {
 test("minimum off-time is named with its live countdown only during an active heating request", () => {
   setup({ strategyRequestActive: true, heatingMinimumOffTimeRemaining: 240 });
   for (const [locale, expected] of [
-    ["nl", "Wacht tot minimale uittijd (240s) is verstreken."],
+    ["nl", "Wacht tot minimale uit-tijd (240s) is verstreken."],
     ["en", "Wait until the minimum off-time (240s) has elapsed."],
   ]) {
     setLocale(locale);
@@ -46,7 +46,7 @@ test("minimum off-time is named with its live countdown only during an active he
   setup({ strategyRequestActive: false, heatingMinimumOffTimeRemaining: 240 });
   setLocale("nl");
   assert.match(reasons(off)[0], /vraagt momenteel geen warmte/);
-  assert.doesNotMatch(reasons(off).join(" "), /uit-tijd \(240s\)/);
+  assert.doesNotMatch(reasons(off).join(" "), /minimale uit-tijd/);
 });
 
 test("actual CM4 and cooling buffer models preserve their live explanations", () => {
