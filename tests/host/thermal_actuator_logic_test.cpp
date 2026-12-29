@@ -33,7 +33,8 @@ int main() {
   input.mode_conflict = false;
 
   oq_hp_restart_guard::Policy restart_guard;
-  assert(restart_guard.configure(240000U, 10000U));
+  restart_guard = {240000U, 10000U};
+  assert(restart_guard.configured());
   restart_guard.observe_stopped(1000U);
   for (uint32_t now_ms = 11000U; now_ms <= 221000U; now_ms += 10000U) restart_guard.observe_stopped(now_ms);
   input.minimum_off_remaining_ms = restart_guard.remaining_ms(226000U);
@@ -46,8 +47,8 @@ int main() {
   assert(manual_guard(input, "Vrijgegeven") == "minimale uit-tijd: nog 240 s");
 
   oq_hp_restart_guard::Policy released_guard;
-  assert(released_guard.configure(240000U, 10000U));
-  assert(released_guard.restore_credit(240000U, true));
+  released_guard = {240000U, 10000U, 240000U};
+  assert(released_guard.configured());
   released_guard.observe_stopped(0U);
   input.minimum_off_remaining_ms = released_guard.remaining_ms(0U);
   assert(input.minimum_off_remaining_ms == 0U);

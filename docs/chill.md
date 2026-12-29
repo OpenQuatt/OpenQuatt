@@ -10,9 +10,10 @@ Voor koelen in het algemeen zie [Verwarmen en koelen](verwarmen-en-koelen.md) en
 > [!NOTE]
 > Chill-ondersteuning is nieuw en werkt alleen met een Chill waarvan de controller de
 > [OpenChill](https://github.com/OpenQuatt/OpenChill)-firmware draait. OpenQuatt ziet een Chill met
-> de originele Quatt-besturing niet. Een printplaat die je plug-and-play in de Chill plaatst, is in
-> ontwikkeling. OpenQuatt stuurt de controller een modus en doeltemperatuur en leest de status terug.
-> Zonder gekoppelde, verbonden controller blijft de functie zichtbaar maar doet ze niets.
+> de originele Quatt-besturing niet. De
+> [OpenChill-printplaat](https://electropaultje.nl/product/heatpump-controller-c-edition/) plaats je
+> plug-and-play in de Chill. OpenQuatt stuurt de controller een modus en doeltemperatuur en leest de
+> status terug. Zonder gekoppelde, verbonden controller blijft de functie zichtbaar maar doet ze niets.
 
 ## Hoe een Chill de waterkring gebruikt
 
@@ -108,7 +109,13 @@ Je kunt maximaal **twee** Chills koppelen. Per gekoppelde Chill stel je in:
 
 - **Naam**, **Ingeschakeld** en **Verwarmen-assist** (laat een omkeerbare Chill bij verwarmen
   bijspringen);
-- **Water-minimum** en **Water-maximum**: de grenzen waarbinnen de Chill mag werken.
+- **Water-minimum** en **Water-maximum**: de grenzen waarbinnen de Chill mag werken;
+- **Opstartgeluid**: het melodietje dat de Chill speelt als hij stroom krijgt, of geen geluid.
+  Standaard geldt wat op de controller is ingesteld. Je kiest uit de eigen melodieën van OpenChill,
+  een paar rechtenvrije klassiekers, of de eigen melodie die je op de webpagina van de controller
+  invult. Een nieuwe keuze speelt de Chill meteen een keer af. De controller bewaart de keuze, want bij het aanzetten is OpenQuatt nog niet
+  verbonden. Deze instelling verschijnt alleen bij een controller met een buzzer, zoals de
+  OpenChill-printplaat.
 
 De **doeltemperatuur** (16–31 °C) stel je in op de kaart van de Chill in de Chill-tab: één temperatuur
 voor koelen én verwarmen, net als in de Quatt-app; de modus bepaalt wat de Chill ermee doet.
@@ -169,7 +176,21 @@ daar een eigen kaart. Die staat standaard **ingeklapt**, zodat ook meerdere Chil
 blijven. Naast de naam staat wat de Chill doet (*Verwarmen*, *Koelen*, de blokkade of *Storing*), en
 daaronder de snelle bediening:
 
-- **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem terug op de laatst gekozen modus;
+- **Aan/Uit**: uit zet deze Chill handmatig uit, aan zet hem op **Koelen** of **Verwarmen**, nooit op
+  **Auto**, want daarin kan de Chill lang stilstaan (Auto zet je zelf). Aan kiest wat je dit seizoen
+  het laatst koos, zolang OpenQuatt dat nu toelaat: niet verwarmen terwijl OpenQuatt koelt, en niet
+  koelen terwijl het huis verwarmt of om warmte vraagt. Mag die keuze nu niet, of is er geen keuze uit
+  dit seizoen, dan kiest aan wat wel mag; mag allebei, dan de modus van het seizoen, en verwarmen als
+  er nog geen seizoen is. Het seizoen is waar het huis zelf het laatst om vroeg: warmte, of koeling
+  die OpenQuatt mag geven (de hulp van de warmtepomp voor een Chill telt niet mee). Krijgt het huis
+  een etmaal lang geen warmte, omdat verwarmen of OpenQuatt uit staat of omdat het zomer is, dan is
+  het seizoen koelen. Dat etmaal begint opnieuw na een herstart en zolang de bron voor verwarmen
+  ongeldig is terwijl OpenQuatt aan staat. Het seizoen zelf blijft staan tijdens rust en na een herstart. Een
+  nieuw seizoen wist de vorige keuze, dus verwarmen van vorige winter komt in de zomer niet terug. De
+  aan/uit-knop op de OpenChill-printplaat doet hetzelfde: elke druk zet de Chill aan of uit, en wat
+  je het laatst doet, op de knop of in OpenQuatt, telt. OpenQuatt stuurt de controller mee of de
+  Chill aan of uit staat, zodat het bordje bij een druk meteen laat horen en zien wat er gebeurt. OpenQuatt onthoudt de keuze zelf, ook als je
+  de pagina opnieuw opent;
 - **Auto / Koelen / Verwarmen**: in **Auto** mag de Chill koelen op zijn eigen thermostaat
   zodra de warmtepomp kan meekoelen (koelen staat aan in OpenQuatt en het dauwpunt is bekend) en
   het huis niet om warmte vraagt. Verwarmen doet hij in Auto alleen als het huis om warmte vraagt,
@@ -228,6 +249,15 @@ inlaat de retour in plaats van de aanvoer, en blijft dat zo, dan verschijnt de m
 Na het omwisselen verdwijnt ze na 10 minuten met water dat de aanvoer volgt. Het is alleen een melding:
 de regeling gebruikt hem niet. De tab verdwijnt vanzelf
 weer wanneer er geen Chill meer is ingeschakeld.
+
+Staat de [OpenQuatt Cloud](cloud.md) aan, dan komen deze problemen ook als melding in de app en op het
+webpaneel, net als een volle of ontbrekende waterbak en een omgedraaide aansluiting. De meeste geven een
+pushmelding. Alleen een korte vorstbeveiliging, een lange wachttijd op een beveiliging en een omgedraaide
+aansluiting staan er zonder pushmelding. Een probleem gaat mee als het aanhoudt: na 5 minuten zonder
+contact, met een koppeling die niet klopt of zonder waterbak, en anders na 30 seconden. De waterbak even
+legen geeft dus geen melding; vergeet je hem terug te zetten, dan krijg je een waarschuwing. Geeft een oudere controller geen reden door, dan
+gaat een storing pas na 5 minuten mee. Een Chill die uit staat of nog niet in bedrijf is gesteld, geeft
+geen meldingen.
 
 ### Op het Overzicht
 

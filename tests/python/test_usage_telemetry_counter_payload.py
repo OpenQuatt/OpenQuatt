@@ -131,12 +131,13 @@ int main() {
   sensor::Sensor odu_firmware;
   odu_firmware.state = 65534;
   value.odu_firmware_ = {&odu_firmware, &odu_firmware};
-  switch_::Switch feature;
+  switch_::Switch feature, pt1000_override;
   time::RealTimeClock clock;
   openquatt_modbus::OpenQuattModbusClientHub hub;
   value.clock_ = &clock;
   value.modbus_hub_ = &hub;
 // INPUTS
+  value.pt1000_ignore_faults_switch_ = nullptr;
   value.quatt_hybrid_generation_select_ = &generation;
   value.heating_strategy_select_ = &heating;
   value.water_supply_source_select_ = &supply;
@@ -149,6 +150,7 @@ int main() {
 #endif
   assert(value.build_payload_());
   std::cout << value.payload_.data() << '\n';
+  value.pt1000_ignore_faults_switch_ = &pt1000_override;
 #ifdef USE_OPENQUATT_MAX31865_COUNTERS
   max_sensor.refin = 11; max_sensor.rtdin = 13;
 #endif
@@ -157,6 +159,7 @@ int main() {
   std::cout << value.payload_.data() << '\n';
   value.counter_snapshot_.commit();
   value.payload_message_id_.clear();
+  pt1000_override.state = true;
 #ifdef USE_OPENQUATT_USAGE_TELEMETRY_CLOUD
   openquatt_cloud::OpenQuattCloud cloud;
   value.cloud_ = &cloud;
@@ -165,6 +168,7 @@ int main() {
   std::cout << value.payload_.data() << '\n';
   value.counter_snapshot_.commit();
   value.payload_message_id_.clear();
+  pt1000_override.state = false;
 #ifdef USE_OPENQUATT_USAGE_TELEMETRY_CLOUD
   cloud.enabled = true;
 #endif
@@ -220,6 +224,10 @@ namespace esphome { namespace openquatt_cloud { struct OpenQuattCloud {
                         self.assertLessEqual(len(line), 2048)
                     for payload in payloads:
                         self.assertEqual(payload["odu_fw"], ["255.254", "255.254"])
+                    self.assertEqual(
+                        [payload["pt1000_ignore_faults_enabled"] for payload in payloads],
+                        [None, False, True, False, False],
+                    )
                     self.assertIsNone(payloads[0]["cloud_enabled"])
                     self.assertIs(payloads[2]["cloud_enabled"], False if cloud else None)
                     self.assertIs(payloads[3]["cloud_enabled"], True if cloud else None)

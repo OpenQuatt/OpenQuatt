@@ -3,14 +3,17 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <utility>
 #include <vector>
 
 inline uint32_t clock_us = 0;
 inline uint32_t micros() { return clock_us; }
-// All log output is deliberately suppressed.
-#define ESP_LOGE(...)
-#define ESP_LOGW(...)
+inline std::vector<std::string> log_errors;
+inline std::vector<std::string> log_warnings;
+#define ESPHOME_LOG_TAG(tag, name)
+#define ESP_LOGE(tag, message, ...) log_errors.emplace_back(message)
+#define ESP_LOGW(tag, message, ...) log_warnings.emplace_back(message)
 #define ESP_LOGV(...)
 #define ESP_LOGVV(...)
 #define ESP_LOGCONFIG(...)
@@ -33,6 +36,8 @@ struct FakeChip {
 inline FakeChip chip;
 
 namespace esphome {
+inline uint16_t encode_uint16(uint8_t msb, uint8_t lsb) { return (static_cast<uint16_t>(msb) << 8) | lsb; }
+
 class PollingComponent {
  public:
   virtual ~PollingComponent() = default;
@@ -47,7 +52,7 @@ class PollingComponent {
   void status_clear_error() { error = false; }
   void status_set_warning() { warning = true; }
   void status_clear_warning() { warning = false; }
-  void set_timeout(const char*, uint32_t ms, std::function<void()> callback) {
+  void set_timeout(uint32_t, uint32_t ms, std::function<void()> callback) {
     delay_ms = ms;
     pending = std::move(callback);
   }
@@ -96,6 +101,25 @@ class SPIDevice {
     if (chip.address == 2) return chip.rtd & 0xFF;
     if (chip.address == 7) return chip.faults;
     return 0;
+  }
+  void write_register(uint8_t reg, uint8_t value) {
+    enable();
+    write_byte(reg);
+    write_byte(value);
+    disable();
+  }
+  uint8_t read_register(uint8_t reg) {
+    enable();
+    write_byte(reg);
+    const uint8_t value = read_byte();
+    disable();
+    return value;
+  }
+  void read_registers(uint8_t reg, uint8_t* buffer, size_t length) {
+    enable();
+    write_byte(reg);
+    for (size_t i = 0; i < length; i++) buffer[i] = read_byte();
+    disable();
   }
 };
 }  // namespace spi

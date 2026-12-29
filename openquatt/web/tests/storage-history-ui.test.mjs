@@ -151,11 +151,11 @@ test("system storage opens compact learning dialogs and keeps locked archives re
 });
 
 test("archive clear confirms access and requires controller readback", async (context) => {
-  const { entities, root, loadingEntities, busyAction, settingsBackupBusy, nativeOpen, deviceReconnectMode, controlError } = state;
+  const { entities, root, loadingEntities, busyAction, settingsBackupBusy, deviceReconnectMode, controlError } = state;
   const locale = getLocale();
   context.after(() => {
     resolveConfirmation(false);
-    Object.assign(state, { entities, root, loadingEntities, busyAction, settingsBackupBusy, nativeOpen, deviceReconnectMode, controlError });
+    Object.assign(state, { entities, root, loadingEntities, busyAction, settingsBackupBusy, deviceReconnectMode, controlError });
     setLocale(locale, { persist: false, applyDocument: false, notify: false });
   });
   setLocale("nl", { persist: false, applyDocument: false, notify: false });
@@ -164,7 +164,7 @@ test("archive clear confirms access and requires controller readback", async (co
     measurementArchiveStatus: { value: "off|1700000000|1700000300|2" },
     measurementArchiveClear: {},
   };
-  Object.assign(state, { root: {}, loadingEntities: false, busyAction: "", settingsBackupBusy: false, nativeOpen: false, deviceReconnectMode: "" });
+  Object.assign(state, { root: {}, loadingEntities: false, busyAction: "", settingsBackupBusy: false, deviceReconnectMode: "" });
   const presses = [];
   let readback;
   const dependencies = { triggerNamedButton: (key, options) => {

@@ -2,6 +2,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import binary_sensor, sensor, socket, switch, text, text_sensor, time
 from esphome.components.esp32 import include_builtin_idf_component, require_certificate_bundle
+from esphome.components.ota import request_ota_state_listeners
 from esphome.const import CONF_ID, CONF_RESTORE_MODE
 
 AUTO_LOAD = ["json", "sensor", "text", "text_sensor", "binary_sensor", "switch"]
@@ -50,7 +51,7 @@ CONFIG_SCHEMA = cv.All(
 
 
 async def to_code(config):
-    cg.add_define("USE_OPENQUATT_WEATHER")
+    request_ota_state_listeners()
     require_certificate_bundle()
     include_builtin_idf_component("esp-tls")
     include_builtin_idf_component("mbedtls")

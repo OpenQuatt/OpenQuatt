@@ -1,5 +1,5 @@
-// ESPHome 2026.10.0 MAX31865, with per-measurement fault counters only.
-// Upstream: https://github.com/esphome/esphome/tree/2026.10.0/esphome/components/max31865
+// ESPHome 2026.12.1 MAX31865, with per-measurement fault counters and configurable fault handling.
+// Upstream: https://github.com/esphome/esphome/tree/2026.12.1/esphome/components/max31865
 // License: GPLv3 (runtime), MIT (Python); see LICENSE.
 #pragma once
 
@@ -34,6 +34,9 @@ class MAX31865Sensor final : public sensor::Sensor,
   void set_nominal_resistance(float nominal_resistance) { rtd_nominal_resistance_ = nominal_resistance; }
   void set_filter(MAX31865ConfigFilter filter) { filter_ = filter; }
   void set_num_rtd_wires(uint8_t rtd_wires) { rtd_wires_ = rtd_wires; }
+  void set_ignore_master_initiated_fault_detection_faults(bool ignore) {
+    ignore_master_initiated_fault_detection_faults_ = ignore;
+  }
   void setup() override;
   void dump_config() override;
 
@@ -50,6 +53,7 @@ class MAX31865Sensor final : public sensor::Sensor,
   uint8_t base_config_;
   uint32_t refin_low_fault_count_{0U};
   uint32_t rtdin_low_fault_count_{0U};
+  bool ignore_master_initiated_fault_detection_faults_{false};
   bool has_fault_ = false;
   bool has_warn_ = false;
   void read_data_();

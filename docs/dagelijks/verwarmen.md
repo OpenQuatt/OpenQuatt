@@ -124,7 +124,9 @@ nieuwe staptijd voordat de boost verder groeit.
 Bij startgrens **0,5–5,0 °C** start alleen een nieuwe thermostaatverhoging de
 sessie. Bij **0,0 °C** warmt de functie geleidelijk op zodra de normale regeling
 een gekwalificeerde warmtevraag heeft, ook bij een herstart na Langer doorverwarmen. De normale
-starttoestemming en beveiligingen blijven gelden. Bij zo'n herstart kan de sessie
+starttoestemming en beveiligingen blijven gelden. Na bevestigde fysieke stilstand
+begint de normale nulgrensstart met de actuele geleidelijke opwarmvraag, niet
+met de vóór de start opgebouwde hogere vermogensvraag. Bij zo'n herstart kan de sessie
 op of boven het einddoel actief blijven zonder boost; anders eindigt de sessie
 bij bereikt comfort. Bij 0,0 °C groeit de boost niet tijdens een CH-blokkade.
 Als de sessie actief blijft, begint na vrijgave een nieuwe staptijd en telt

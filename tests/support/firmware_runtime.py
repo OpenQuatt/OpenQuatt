@@ -36,6 +36,9 @@ def write_firmware_runtime_methods(root: Path, build_directory: Path) -> None:
         "publish_request_",
         "apply_minimum_runtime_",
     ))
+    _write_methods(root, build_directory, control_dir / "oq_sensor_source_runtime.h", "oq_sensor_source", (
+        "postflow_sample", "verified_flow_lph", "primary_local_flow_receipt_", "selected_flow_receipt_",
+    ))
     incident_dir = Path("components/openquatt_incident_manager")
     header = incident_dir / "OpenQuattIncidentManager.h"
     pattern = r"^  static constexpr uint32_t LINK_ROUND_TIMEOUT_MS\s*=[^;]+;"
@@ -49,7 +52,7 @@ def write_firmware_runtime_methods(root: Path, build_directory: Path) -> None:
             "request_stop",
             "minimum_off_remaining_ms",
             "invalidate_restart_credit",
-            "invalidate_restart_credit_",
+            "can_start_after_rest_",
             "outputs_for_slot_",
         ),
         class_name="OpenQuattIncidentManager",
@@ -80,7 +83,7 @@ def _write_methods(
     qualifier = f"{class_name}::" if class_name else ""
     extracted = [declarations]
     for method in methods:
-        pattern = rf"^{indent}[\w:]+ {qualifier}{method}\([^{{]*\{{(?:[^\n]*\}}$|.*?^{indent}\}}$)"
+        pattern = rf"^{indent}(?:static )?[\w:]+ {qualifier}{method}\([^{{]*\{{(?:[^\n]*\}}$|.*?^{indent}\}}$)"
         definition = _extract(source, pattern, relative_path, method)
         if qualifier:
             definition = definition.replace(qualifier, "", 1)

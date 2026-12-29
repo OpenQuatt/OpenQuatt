@@ -161,7 +161,8 @@ void test_low_load_minimum_off_does_not_restart_preflow() {
   constexpr uint32_t stopped_ms = 1000000;
   constexpr uint32_t minimum_off_ms = 240000;
   oq_hp_restart_guard::Policy rest;
-  assert(rest.configure(minimum_off_ms, 30000));
+  rest = {minimum_off_ms, 30000};
+  assert(rest.configured());
   rest.observe_stopped(stopped_ms);
   oq_incidents::DerivedOutputs stopped;
   stopped.link_state = oq_incidents::LinkState::HEALTHY;

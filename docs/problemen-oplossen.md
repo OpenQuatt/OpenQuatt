@@ -241,6 +241,16 @@ Gebruik deze regels om onderscheid te maken tussen een socket-/transportfout,
 TLS-fout, brokerweigering en een mogelijk resourceprobleem. De extra logging
 verandert het retrybeleid, consent of de regeling niet.
 
+Bij fouten met de centrale telemetrieverbinding:
+
+- Controleer of de actieve firmware MQTT/TLS gebruikt en of DNS en de systeemtijd kloppen.
+- Controleer of de centrale broker bereikbaar is op de ingestelde poort en een certificaat aanbiedt voor de ingestelde hostnaam, inclusief de benodigde certificaatketen.
+- Test vanaf een computer met OpenSSL bijvoorbeeld met `openssl s_client -connect mqtt.openquatt.nl:8883 -servername mqtt.openquatt.nl -verify_hostname mqtt.openquatt.nl -verify_return_error`. Een geslaagde test op de computer bewijst niet dat het apparaat dezelfde netwerkroute of vertrouwde CA-bundel gebruikt.
+- Controleer de brokerlogs rond de fout. `errno=104` duidt op een reset van de verbinding; `tls_err=0` en `cert_flags=0` bewijzen niet dat de certificaatcontrole is geslaagd.
+
+Schakel certificaatcontrole niet uit om een verbindingsfout te omzeilen. De eigen
+MQTT inputbronnen staan los van deze verbinding en gebruiken momenteel geen TLS.
+
 ## Wanneer niets veranderen?
 
 Verander bij voorkeur niets als:

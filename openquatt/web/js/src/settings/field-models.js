@@ -1,10 +1,12 @@
 import { getEntityValue, hasEntity } from "../core/entity-store.js";
+import { getBinaryEntityState } from "../core/app-shared.js";
 import { state } from "../core/state.js";
 import { isTariffSelectionField } from "../core/tariff-source.js";
 import { t } from "../i18n/index.js";
 
 function getFieldBusy(key, action = "save") {
   return state.loadingEntities
+    || (key === "pt1000IgnoreFaults" && Boolean(state.busyAction))
     || state.busyAction === `${action}-${key}`
     || (action === "save" && key === "strategy" && state.busyAction === "save-heatingEnableSource");
 }
@@ -34,7 +36,7 @@ export function getSettingsChoiceModel(key, option, { model = getSettingsSelectM
   };
 }
 
-export function getSettingsSwitchModel(key, { enabled = Boolean(getEntityValue(key)), busy = getFieldBusy(key, "switch"), title = key, onLabel = t("common.on"), offLabel = t("common.off") } = {}) {
+export function getSettingsSwitchModel(key, { enabled = key === "pt1000IgnoreFaults" ? getBinaryEntityState(key) === true : Boolean(getEntityValue(key)), busy = getFieldBusy(key, "switch"), title = key, onLabel = t("common.on"), offLabel = t("common.off") } = {}) {
   const label = enabled ? onLabel : offLabel;
   return {
     enabled,

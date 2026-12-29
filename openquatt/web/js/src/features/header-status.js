@@ -36,7 +36,6 @@ import { render } from "../core/render-scheduler.js";
     return [
       state.interfacePanelOpen ? "open" : "closed",
       getLocale(),
-      state.nativeOpen ? "native" : "app",
       state.appView,
       state.complete ? "complete" : "incomplete",
       state.overviewThemePreference,
@@ -385,7 +384,6 @@ import { render } from "../core/render-scheduler.js";
   }
 
   export function renderHeaderStatus() {
-    const surface = state.nativeOpen ? "native" : "app";
     const hasUpdateAttention = hasFirmwareUpdateAttention();
     if (!state.interfacePanelOpen) {
       const debugRecordingStatus = renderDebugRecordingHeaderStatus();
@@ -422,13 +420,6 @@ import { render } from "../core/render-scheduler.js";
           </div>
         </div>
         <div class="oq-helper-hub-block">
-          <p class="oq-helper-hub-kicker">${escapeHtml(t("header.displaySection"))}</p>
-          <div class="oq-helper-hub-switches">
-            <button class="oq-helper-hub-chip${surface === "app" ? " is-active" : ""}" type="button" data-oq-action="select-surface" data-surface="app">${escapeHtml(t("header.openquattApp"))}</button>
-            <button class="oq-helper-hub-chip${surface === "native" ? " is-active" : ""}" type="button" data-oq-action="select-surface" data-surface="native">${escapeHtml(t("header.esphomeFallback"))}</button>
-          </div>
-        </div>
-        <div class="oq-helper-hub-block">
           <p class="oq-helper-hub-kicker">${escapeHtml(t("header.languageSection"))}</p>
           <div class="oq-helper-hub-switches" role="group" aria-label="${escapeHtml(t("header.languageLabel"))}">
             <button class="oq-helper-hub-chip${getLocale() === "nl" ? " is-active" : ""}" type="button" data-oq-locale="nl">${escapeHtml(t("header.languageNl"))}</button>
@@ -460,38 +451,6 @@ import { render } from "../core/render-scheduler.js";
           </div>
         </div>
       </aside>
-    `;
-  }
-
-  export function renderNativeSurfaceShell() {
-    const surface = state.nativeOpen ? "native" : "app";
-    const statusCopy = state.nativeFrontendLoading
-      ? t("header.nativeLoading")
-      : t("header.nativeDisabled");
-    const errorMarkup = state.controlError
-      ? `<p class="oq-native-surface-note oq-native-surface-note--error">${escapeHtml(state.controlError)}</p>`
-      : "";
-
-    return `
-      <div class="oq-helper-shell oq-native-surface-shell">
-        <div class="oq-helper-card oq-native-surface-card">
-          <div class="oq-native-surface-head">
-            <div class="oq-native-surface-copy">
-              <p class="oq-helper-kicker">${escapeHtml(t("header.nativeKicker"))}</p>
-              <h1>${escapeHtml(t("header.nativeTitle"))}</h1>
-              <p>${escapeHtml(statusCopy)}</p>
-            </div>
-            <div class="oq-native-surface-controls">
-              <div class="oq-helper-hub-switches">
-                <button class="oq-helper-hub-chip${surface === "app" ? " is-active" : ""}" type="button" data-oq-action="select-surface" data-surface="app">${escapeHtml(t("header.openquattApp"))}</button>
-                <button class="oq-helper-hub-chip${surface === "native" ? " is-active" : ""}" type="button" data-oq-action="select-surface" data-surface="native">${escapeHtml(t("header.esphomeFallback"))}</button>
-              </div>
-            </div>
-          </div>
-          <p class="oq-native-surface-note">${escapeHtml(t("header.nativeBack"))}</p>
-          ${errorMarkup}
-        </div>
-      </div>
     `;
   }
 

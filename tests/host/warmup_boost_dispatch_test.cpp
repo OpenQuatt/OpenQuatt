@@ -253,11 +253,11 @@ void test_caps_and_comfort_limit() {
   assert(frequency.hz() == 30);
   Simulation held;
   held.boost(3);
-  held.dispatch.hp1.fixed_level = 1;
+  held.dispatch.hp1.feedback_hold_level = 1;
   held.dispatch.hp1.candidate.previous_applied_level = 1;
   held.dispatch.hp1.stop_inhibited = true;
   held.tick(held.room.now_ms + 5000);
-  assert(held.hz() == 30);  // Actuator's startup/protection hold wins over boost.
+  assert(held.hz() == 30);  // The ordinary feedback hold wins over boost.
   Simulation duo(true);
   duo.dispatch.hp2 = duo.dispatch.hp1;
   duo.dispatch.hp2.candidate = {0, true, false, false, false};

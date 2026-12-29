@@ -440,6 +440,107 @@ inline bool update_cooling_support(SupportRequest& state, bool wanted, bool veto
   return state.active;
 }
 
+// The on/off button on the controller (oq_chill_link::kFeatureButton). Each new press switches
+// the unit's manual mode between OFF and the mode "aan" picks (button_on_mode), so the button and
+// OpenQuatt drive the same setting and the last action wins. The controller counts presses from 0 when it
+// starts: the first report, a new controller session or a gap in the reports only sets the
+// baseline, so a press is never applied late or twice.
+struct ButtonTracker {
+  bool known = false;
+  uint32_t session = 0;
+  uint8_t presses = 0;
+};
+
+// New presses since the last report (wrapping counter); 0 while it only sets the baseline.
+inline uint8_t button_new_presses(ButtonTracker& tracker, uint32_t session, uint8_t presses) {
+  if (!tracker.known || session != tracker.session) {
+    tracker = ButtonTracker{true, session, presses};
+    return 0;
+  }
+  const uint8_t fresh = static_cast<uint8_t>(presses - tracker.presses);
+  tracker.presses = presses;
+  return fresh;
+}
+
+// The season for the button's "aan": what the house itself last asked for. It holds while the house
+// asks nothing (a summer evening stays summer) and is kept across restarts.
+enum class Season : uint8_t { UNKNOWN = 0, HEATING, COOLING };
+
+// How long the house must go without heat before winter is over: heating or OpenQuatt switched off in
+// May, or a summer in which a house without OpenQuatt cooling never asks for cooling. Long enough that
+// a mild winter day, or a thermostat that drops its heating enable between demands, does not end winter.
+constexpr uint32_t kSeasonNoHeatMs = 24UL * 60UL * 60UL * 1000UL;
+
+// The season after this coordination round, from the house's own requests only: a Chill's heating
+// or cooling support also runs the loop (CM2-4, CM5), but must not turn July into winter for the
+// other Chill. Heat first, as in coordinate_one. `heat_known`: no heat request means the house got no
+// heat (OpenQuatt off, or its heating enable source valid); otherwise the count of kSeasonNoHeatMs
+// starts over. `no_heat_since_ms` is when that count started.
+inline Season update_season(Season season, uint32_t& no_heat_since_ms, bool heat_known, bool house_heat_request,
+                            bool house_cool_request, uint32_t now_ms) {
+  if (house_heat_request || !heat_known) no_heat_since_ms = now_ms;
+  if (house_heat_request) return Season::HEATING;
+  if (house_cool_request) return Season::COOLING;
+  if (static_cast<uint32_t>(now_ms - no_heat_since_ms) >= kSeasonNoHeatMs) return Season::COOLING;
+  return season;
+}
+
+// What the house allows now, for the mode "aan" picks: coordinate_one's interlocks for manual cooling
+// and heating, so the mode "aan" picks can run. An enable that is off does not block it: the Chill
+// cools and heats on its own, cooling is off in every house without OpenQuatt cooling, and heating is
+// on all year when its source is Disabled. Heating switched off ends winter through update_season.
+struct ButtonSeason {
+  bool prefer_cool = false;   // the season is COOLING
+  bool cool_blocked = false;  // the loop heats (CM2-4) or the house asks for heat
+  bool heat_blocked = false;  // the loop cools (CM5)
+};
+
+// The mode "aan" switches the unit to: this season's cooling or heating choice (`last_on`; a new
+// season clears it) while the house allows it; otherwise the mode it does allow, and without a
+// choice cooling when `prefer_cool`, heating otherwise. Never AUTO: auto can leave the unit idle for
+// months, and "aan" must start it.
+inline ManualMode button_on_mode(ManualMode last_on, const ButtonSeason& season) {
+  if (last_on == ManualMode::COOL && !season.cool_blocked) return last_on;
+  if (last_on == ManualMode::HEAT && !season.heat_blocked) return last_on;
+  if (season.heat_blocked) return ManualMode::COOL;
+  if (season.cool_blocked) return ManualMode::HEAT;
+  return season.prefer_cool ? ManualMode::COOL : ManualMode::HEAT;
+}
+
+// How long the app may still send the mode "aan" published before (its state can lag a moment).
+constexpr uint32_t kButtonOfferGraceMs = 10000;
+
+// Whether the select going from `before` to `chosen` is a cooling or heating choice to remember for
+// "aan" (`last_on`). `offered` is the mode "aan" offers (button_on_mode, as published for the button
+// and the app's Aan), `offered_before` the one it offered until less than kButtonOfferGraceMs ago
+// (AUTO when none). "Aan" itself goes from OFF to an offer; when that differs from `last_on`, it was
+// only picked for the house or the season, and the earlier choice stays.
+inline bool button_remember(ManualMode before, ManualMode chosen, ManualMode last_on, ManualMode offered,
+                            ManualMode offered_before = ManualMode::AUTO) {
+  if (chosen != ManualMode::COOL && chosen != ManualMode::HEAT) return false;
+  if (before != ManualMode::OFF) return true;
+  const bool aan = chosen == offered || chosen == offered_before;
+  return !aan || chosen == last_on;
+}
+
+// button_remember on the stored values (select index, restore global; ManualMode order, anything
+// else counts as AUTO): the "aan" mode to keep after the select went from `before` to `chosen`.
+inline int button_last_on_after(int before, int chosen, int last_on, int offered, int offered_before = 0) {
+  const auto mode = [](int value) {
+    return value >= 0 && value <= 3 ? static_cast<ManualMode>(value) : ManualMode::AUTO;
+  };
+  return button_remember(mode(before), mode(chosen), mode(last_on), mode(offered), mode(offered_before)) ? chosen
+                                                                                                         : last_on;
+}
+
+// The manual mode after `presses` new presses: an odd count switches it. Any mode but OFF counts
+// as on and goes to OFF; OFF goes to `on_mode` (button_on_mode).
+inline ManualMode button_toggle(ManualMode current, ManualMode on_mode, uint8_t presses) {
+  if (presses % 2 == 0) return current;
+  if (current != ManualMode::OFF) return ManualMode::OFF;
+  return on_mode;
+}
+
 // Fleet roll-up across every configured Chill, for status and dispatch overview.
 struct FleetStatus {
   uint8_t configured = 0;

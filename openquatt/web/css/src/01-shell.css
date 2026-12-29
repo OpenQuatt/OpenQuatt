@@ -28,12 +28,6 @@ body.oq-page-light {
   background: transparent;
 }
 
-html.oq-surface-native,
-body.oq-surface-native {
-  color-scheme: light dark;
-  background: transparent;
-}
-
 .oq-helper-shell {
   margin-bottom: 18px;
   color: var(--oq-helper-ink);
@@ -197,7 +191,6 @@ body.oq-surface-native {
   display: block;
 }
 
-.oq-helper-kicker,
 .oq-helper-label {
   margin: 0 0 10px;
   color: var(--oq-helper-accent);

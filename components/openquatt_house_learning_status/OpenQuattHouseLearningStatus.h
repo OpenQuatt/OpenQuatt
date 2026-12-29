@@ -54,6 +54,7 @@ class OpenQuattHouseLearningStatus : public Component {
   bool publish_export_json(const char* json, size_t length);
 
   static constexpr size_t BACKUP_LIMIT = 8192;
+  static constexpr size_t CLOCK_BACKUP_LIMIT = 2 * BACKUP_LIMIT;
   enum class BackupState : uint8_t { UNKNOWN, QUEUED, STORED, REFUSED, UNCERTAIN };
   struct BackupReport {
     BackupState state = BackupState::UNKNOWN;
@@ -61,12 +62,17 @@ class OpenQuattHouseLearningStatus : public Component {
     bool thermal = false;
   };
   enum class BackupSnapshot : uint8_t { UNAVAILABLE, EMPTY, READY };
-  bool publish_backup(const uint8_t* bytes, size_t length, bool confirmed_empty = false);
-  BackupSnapshot snapshot_backup(size_t* length) const;
+  enum class RestoreMode : uint8_t { HISTORY, MODEL, CLOCK };
+  struct RestoreRequest {
+    RestoreMode mode = RestoreMode::HISTORY;
+    uint32_t clock_epoch_s = 0;
+  };
+  bool publish_backup(const uint8_t* bytes, size_t length, bool confirmed_empty = false, bool clock_backup = false);
+  BackupSnapshot snapshot_backup(size_t* length, bool clock_backup = false) const;
   uint32_t queue_backup_restore(openquatt_common::BackupRequestBody& body, uint32_t recovery_epoch,
-                                uint32_t reset_generation);
+                                uint32_t reset_generation, RestoreRequest request);
   BackupReport backup_report(uint32_t ticket) const;
-  bool take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket);
+  bool take_backup_restore(PsramBuffer<uint8_t>& destination, uint32_t& ticket, RestoreRequest& request);
   void finish_backup_restore(uint32_t ticket, const BackupReport& report);
   uint32_t backup_reset_generation() const { return this->backup_reset_generation_.load(); }
   void begin_backup_reset();
@@ -80,6 +86,11 @@ class OpenQuattHouseLearningStatus : public Component {
   void end_request() const;
   bool snapshot_status(size_t* length) const;
   bool snapshot_export(size_t* length) const;
+  // For other components (the cloud): copy the published status without its heat-demand comparison,
+  // or the published export, into `destination` as one JSON document plus NUL. False when nothing is
+  // published or it does not fit. Any task; holds the cache lock only for the copy.
+  bool copy_status_document(char* destination, size_t capacity, size_t* length) const;
+  bool copy_export_document(char* destination, size_t capacity, size_t* length) const;
   void write_snapshot(httpd_req_t* req, size_t length) const;
 
  protected:
@@ -109,13 +120,15 @@ class OpenQuattHouseLearningStatus : public Component {
   std::atomic<uint32_t> shadow_generation_{1U};
   size_t export_length_{0U};
   PsramBuffer<uint8_t> backup_buffer_{};
+  PsramBuffer<uint8_t> clock_backup_buffer_{};
   PsramBuffer<uint8_t> backup_pending_{};
   size_t backup_length_{0U};
   uint32_t backup_ticket_{0U}, backup_epoch_{0U};
   int64_t backup_deadline_us_{0};
   BackupReport backup_report_{};
   std::atomic<uint32_t> backup_reset_generation_{0U};
-  bool backup_reset_pending_{false}, backup_empty_{false};
+  bool backup_reset_pending_{false}, backup_empty_{false}, backup_clock_{false};
+  RestoreRequest backup_restore_request_{};
   StaticSemaphore_t cache_mutex_storage_{};
   StaticSemaphore_t request_mutex_storage_{};
   mutable SemaphoreHandle_t cache_mutex_{nullptr};

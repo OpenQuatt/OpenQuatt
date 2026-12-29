@@ -246,10 +246,6 @@ class HpWaterCalibrationRuntime {
         supply_record_stored = oq_supply_calibration::store_record(id(oq_water_supply_temp_calibration_ds18b20_record),
                                                                    supply_source, supply_offset, cfg.max_offset_c);
         break;
-      case oq_supply_calibration::SOURCE_CIC:
-        supply_record_stored = oq_supply_calibration::store_record(id(oq_water_supply_temp_calibration_cic_record),
-                                                                   supply_source, supply_offset, cfg.max_offset_c);
-        break;
       case oq_supply_calibration::SOURCE_HA_INPUT:
         supply_record_stored = oq_supply_calibration::store_record(id(oq_water_supply_temp_calibration_ha_input_record),
                                                                    supply_source, supply_offset, cfg.max_offset_c);
@@ -267,9 +263,6 @@ class HpWaterCalibrationRuntime {
         break;
       case oq_supply_calibration::SOURCE_LOCAL_DS18B20:
         id(oq_water_supply_temp_calibration_ds18b20_backup).update();
-        break;
-      case oq_supply_calibration::SOURCE_CIC:
-        id(oq_water_supply_temp_calibration_cic_backup).update();
         break;
       case oq_supply_calibration::SOURCE_HA_INPUT:
         id(oq_water_supply_temp_calibration_ha_input_backup).update();
@@ -487,12 +480,6 @@ class HpWaterCalibrationRuntime {
         break;
       case oq_supply_calibration::SOURCE_LOCAL_DS18B20:
         if (id(water_supply_temp_ds18b20).has_state()) value = id(water_supply_temp_ds18b20).state;
-        break;
-      case oq_supply_calibration::SOURCE_CIC:
-        if (id(feed_ok).has_state() && id(feed_ok).state && id(cic_data_stale).has_state() &&
-            !id(cic_data_stale).state && id(water_supply_temp_cic).has_state()) {
-          value = id(water_supply_temp_cic).state;
-        }
         break;
       case oq_supply_calibration::SOURCE_HA_INPUT:
         if (id(water_supply_temp_valid_ha).has_state() && id(water_supply_temp_valid_ha).state &&

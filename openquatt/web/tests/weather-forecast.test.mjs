@@ -31,7 +31,7 @@ const response = (value, status = 200) => ({ status, ok: status >= 200 && status
 test.beforeEach(() => {
   state.root = null;
   invalidateWeatherForecast();
-  state.weatherForecastHourlyOpen = false; state.appView = "learning"; state.learningPanel = "forecast"; state.settingsGroup = "heating"; state.nativeOpen = false;
+  state.weatherForecastHourlyOpen = false; state.appView = "learning"; state.learningPanel = "forecast"; state.settingsGroup = "heating";
   state.busyAction = ""; state.entities = { weatherEnabled: entity(true), weatherLocation: entity("Brummen") };
   document.hidden = false;
   setLocale("nl", { persist: false, applyDocument: false, notify: false });

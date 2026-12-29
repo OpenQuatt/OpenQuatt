@@ -194,6 +194,37 @@ export function getUrlSettingsGroup() {
   }
 }
 
+const tariffHistoryParam = "tariffHistory";
+
+export function isTariffHistoryOpen() {
+  return state.appView === "settings" && state.settingsGroup === "tariffs" && state.tariffHistoryOpen;
+}
+
+export function getUrlTariffHistoryOpen() {
+  return new URLSearchParams(globalThis.window?.location?.search).get(tariffHistoryParam) === "1";
+}
+
+export function getTariffHistoryHref(open) {
+  const params = new URLSearchParams(globalThis.window?.location?.search);
+  params.set("view", "settings");
+  params.set("section", "tariffs");
+  params.delete("group");
+  if (open) params.set(tariffHistoryParam, "1");
+  else params.delete(tariffHistoryParam);
+  return "?" + params.toString();
+}
+
+export const FLOW_CALIBRATION_MODAL_ID = "service-task-flow-calibration";
+
+export function getFlowCalibrationHref() {
+  const params = new URLSearchParams(globalThis.window?.location?.search);
+  params.set("view", "settings");
+  params.set("section", "service");
+  params.delete("group");
+  params.set("modal", FLOW_CALIBRATION_MODAL_ID);
+  return "?" + params.toString();
+}
+
 export const SYSTEM_RECORDER_MODAL_ID = "debug-recording";
 export const ENERGY_HISTORY_IMPORT_MODAL_TOKEN = "history-import";
 export const SYSTEM_RECORDER_MODAL_PARAM = "modal";
@@ -207,7 +238,7 @@ const SYSTEM_RECORDER_MODAL_TOKENS = new Set([
 
 export function normalizeSystemModalToken(value) {
   const token = normalizeUrlToken(value);
-  if (token === ENERGY_HISTORY_IMPORT_MODAL_TOKEN) {
+  if (token === ENERGY_HISTORY_IMPORT_MODAL_TOKEN || token === FLOW_CALIBRATION_MODAL_ID) {
     return token;
   }
   if (!token) {
@@ -267,6 +298,8 @@ export function syncUrlAppView(mode = "replace") {
       url.searchParams.delete("section");
       url.searchParams.delete("group");
     }
+    if (isTariffHistoryOpen()) url.searchParams.set(tariffHistoryParam, "1");
+    else url.searchParams.delete(tariffHistoryParam);
     if (normalized === "control") {
       url.searchParams.set("controlTab", getControlReplayTabUrlToken());
       url.searchParams.set("controlPeriod", getControlReplayWindowUrlToken());
@@ -290,6 +323,8 @@ export function syncUrlAppView(mode = "replace") {
     }
     if (state.systemModal === SYSTEM_RECORDER_MODAL_ID) {
       url.searchParams.set(SYSTEM_RECORDER_MODAL_PARAM, SYSTEM_RECORDER_DEEP_LINK_TOKEN);
+    } else if (state.systemModal === FLOW_CALIBRATION_MODAL_ID) {
+      url.searchParams.set("modal", FLOW_CALIBRATION_MODAL_ID);
     } else if (state.systemModal === "history-storage" && state.settingsStorageImportLink) {
       url.searchParams.set("modal", ENERGY_HISTORY_IMPORT_MODAL_TOKEN);
     } else if (!state.systemModal || normalizeSystemModalToken(url.searchParams.get("modal")) === ENERGY_HISTORY_IMPORT_MODAL_TOKEN) {
@@ -328,6 +363,7 @@ export function setAppView(view, options = {}) {
   const changed = state.appView !== normalized;
   if (changed && state.appView === "learning") invalidateHouseLearningShadow();
   state.appView = normalized;
+  if (normalized !== "settings") state.tariffHistoryOpen = false;
   const group = APP_VIEWS.find((item) => item.id === normalized)?.group;
   if (group) state.appViewGroupLast = { ...state.appViewGroupLast, [group]: normalized };
   if (normalized !== "settings" && state.usageTelemetryPreviewSurface === "settings-sharing") {

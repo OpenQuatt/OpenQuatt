@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "oq_flow_pump_logic.h"
+#include "oq_input_source_logic.h"
 #include "../sources/oq_raw_receipt.h"
 
 namespace oq_flow_control {
@@ -25,9 +26,22 @@ inline int clamp_ipwm(int value) {
 struct PostflowSample {
   oq_sources::RawFloatReceipt flow{};
   uint8_t route{0}, pumps{0};
-  int confirmed_pwm{0};
+  int confirmed_pwm{0}, faster_pwm{0};
   bool invalid{false};
   uint64_t newest_ms{0};
+
+  int start_pwm(int ignored) const {
+    const int pwm = faster_pwm ? faster_pwm : confirmed_pwm;
+    return !invalid && pumps && route && flow.valid && pwm >= kMinimumIpwm && pwm <= kMaximumIpwm && pwm != ignored
+               ? pwm
+               : 0;
+  }
+
+  bool needs_write(int pwm) const {
+    // Unequal live speeds are not a common acknowledgement. Keep both
+    // while the requested circulation is already covered by the faster pump.
+    return faster_pwm ? pwm < faster_pwm : pwm != confirmed_pwm;
+  }
 };
 
 // A zero limit releases the normal controller. Distinct producer timestamps are
@@ -135,6 +149,29 @@ inline oq_sources::RawFloatReceipt local_flow_receipt(const LocalFlowSelection& 
   return receipt;
 }
 
+inline bool archive_flow_usable(const oq_sources::RawFloatReceipt& receipt, uint64_t now_ms, uint32_t max_age_ms,
+                                oq_sources::ReceiptTimeWindow water_window, float max_flow_lph) {
+  return water_window.contains(receipt.received_ms) && receipt.fresh(now_ms, max_age_ms) && receipt.value >= 0.0f &&
+         receipt.value <= max_flow_lph;
+}
+
+// Both meters observe the same circuit. Only use fresh, time-aligned receipts.
+// A healthy explicitly selected meter takes precedence over its peer.
+inline oq_sources::RawFloatReceipt archive_circuit_flow(
+    const oq_sources::RawFloatReceipt& primary, const oq_sources::RawFloatReceipt& secondary, uint64_t now_ms,
+    uint32_t max_age_ms, oq_sources::ReceiptTimeWindow water_window, float max_flow_lph, float mismatch_threshold_lph,
+    oq_input_source::OutdoorFlowMode mode = oq_input_source::OutdoorFlowMode::AGGREGATE) {
+  const auto usable_flow = [&](const oq_sources::RawFloatReceipt& receipt) {
+    return archive_flow_usable(receipt, now_ms, max_age_ms, water_window, max_flow_lph) ? receipt.value : NAN;
+  };
+  const float first = usable_flow(primary);
+  const float second = usable_flow(secondary);
+  if (mode == oq_input_source::OutdoorFlowMode::HP1 && isfinite(first)) return primary;
+  if (mode == oq_input_source::OutdoorFlowMode::HP2 && isfinite(second)) return secondary;
+  return local_flow_receipt(local_flow_selection(true, first, second, mismatch_threshold_lph), primary, first,
+                            secondary, second);
+}
+
 inline bool uses_cooling_setpoint(int control_mode, bool manual_hp_owner, int manual_hp1_mode, int manual_hp2_mode) {
   return control_mode == 5 || (manual_hp_owner && (manual_hp1_mode == 1 || manual_hp2_mode == 1));
 }
@@ -205,6 +242,8 @@ enum class ExecutionMode : uint8_t {
   AUTOTUNE,
   AIR_PURGE,
   QUICK_FLOW_TEST,
+  FLOW_CALIBRATION,
+  FLOW_EMERGENCY,
   MANUAL_FLOW,
   HP_WATER_CALIBRATION,
   CM0,
@@ -225,6 +264,10 @@ inline const char* execution_mode_text(ExecutionMode mode) {
       return "AUTOTUNE";
     case ExecutionMode::AIR_PURGE:
       return "AIR PURGE";
+    case ExecutionMode::FLOW_CALIBRATION:
+      return "FLOW_CALIBRATION";
+    case ExecutionMode::FLOW_EMERGENCY:
+      return "FLOW EMERGENCY";
     case ExecutionMode::QUICK_FLOW_TEST:
       return "QUICK FLOW TEST";
     case ExecutionMode::MANUAL_FLOW:

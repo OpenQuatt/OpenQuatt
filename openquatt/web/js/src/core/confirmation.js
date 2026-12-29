@@ -8,7 +8,7 @@ const overlaySelector = '[data-oq-modal="confirmation"]';
 let pending = null;
 
 function currentSurface() {
-  return [state.root, state.nativeOpen, normalizeBasePath(typeof window === "undefined" ? "" : window.location?.pathname),
+  return [state.root, normalizeBasePath(typeof window === "undefined" ? "" : window.location?.pathname),
     state.appView, state.settingsGroup,
     state.learningPanel, state.systemModal, state.settingsStoragePage, state.updateModalOpen,
     state.quickStartModalOpen, state.deviceReconnectMode];
@@ -19,7 +19,7 @@ function hasSameSurface(request) {
 }
 
 export function requestConfirmation(model, launcher = null) {
-  if (!state.root || state.nativeOpen || state.deviceReconnectMode || pending) return Promise.resolve(false);
+  if (!state.root || state.deviceReconnectMode || pending) return Promise.resolve(false);
 
   const active = launcher || (typeof document !== "undefined" ? document.activeElement : null);
   return new Promise((resolve) => {

@@ -638,13 +638,13 @@
 .oq-chill-commission-check.is-checked .oq-chill-commission-box::after {
   content: "";
   position: absolute;
-  left: 4px;
-  top: 0;
+  left: 50%;
+  top: 50%;
   width: 5px;
   height: 10px;
   border: solid #fff;
   border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
+  transform: translate(-50%, -60%) rotate(45deg);
 }
 
 .oq-chill-commission .oq-chill-actions {

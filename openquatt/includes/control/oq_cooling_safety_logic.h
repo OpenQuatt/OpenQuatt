@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <string>
+#include "../service/tasks/oq_flow_calibration_runtime.h"
 #include "oq_cooling_safety_policy.h"
 #include "oq_sensor_source_runtime.h"
 namespace oq_cooling_safety {
@@ -46,8 +47,9 @@ class CoolingSafetyRuntime {
   // The house's own part of the last request_active(), without external support. Status only.
   bool room_request() const { return room_request_; }
   bool permitted(float min_flow_lph) {
-    return flow_permitted(id(cooling_permitted_core).has_state() && id(cooling_permitted_core).state, flow_valid(),
-                          id(flow_rate_selected).state, min_flow_lph, id(oq_lowflow_fault_active));
+    const float flow = oq_flow_calibration::runtime().minimum_interlock_flow();
+    return flow_permitted(id(cooling_permitted_core).has_state() && id(cooling_permitted_core).state,
+                          finite_value(flow), flow, min_flow_lph, id(oq_lowflow_fault_active));
   }
   const char* guard_mode() {
     if (id(cooling_without_dew_point_user_responsibility_enabled).state) return "User responsibility";
@@ -80,8 +82,9 @@ class CoolingSafetyRuntime {
     if (!id(cooling_request_active).has_state() || !id(cooling_request_active).state) {
       return "Cooling enabled, waiting for room temperature above cooling setpoint";
     }
-    if (!flow_valid()) return "Flow unavailable";
-    if (id(oq_lowflow_fault_active) || id(flow_rate_selected).state < min_flow_lph) return "Flow too low";
+    const float flow = oq_flow_calibration::runtime().minimum_interlock_flow();
+    if (!finite_value(flow)) return "Flow unavailable";
+    if (id(oq_lowflow_fault_active) || flow < min_flow_lph) return "Flow too low";
     return "Ready";
   }
   float safety_margin_selected() { return clamp_finite(id(cooling_safety_margin).state, 0.0f, 4.0f); }
@@ -203,7 +206,6 @@ class CoolingSafetyRuntime {
   bool setpoint_valid() const {
     return id(room_setpoint_selected).has_state() && finite_value(id(room_setpoint_selected).state);
   }
-  bool flow_valid() const { return id(flow_rate_selected).has_state() && finite_value(id(flow_rate_selected).state); }
   // Live HA input: shares the central HA ingress heartbeat, so a constant
   // dew point stays usable while the heartbeat arrives and goes stale when
   // the HA -> ESPHome link drops (issue #698).

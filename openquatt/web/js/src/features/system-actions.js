@@ -7,7 +7,7 @@ import { refreshEntities } from "../core/entity-sync.js";
 import { invokeActionMap } from "../core/action-router.js";
 import { render } from "../core/render-scheduler.js";
 import { state } from "../core/state.js";
-import { syncUrlAppView } from "../core/navigation.js";
+import { FLOW_CALIBRATION_MODAL_ID, syncUrlAppView } from "../core/navigation.js";
 import { getRuntimeCounterResetKey } from "./device-context.js";
 import { clearPreparedDebugRecordingCopy, clearDebugRecordingDevicePollTimer, scheduleDebugRecordingDeviceStatusPoll } from "./debug-recording.js";
 import { refreshAuthStatus, stopLoginAuthStatusPolling } from "./security-actions.js";
@@ -20,6 +20,7 @@ function closeSystemModal() {
   clearDebugRecordingDevicePollTimer();
   const wasElectricalLimitConfirm = state.systemModal === "electrical-limit-confirm";
   const wasSystemRecorder = state.systemModal === "debug-recording";
+  const wasFlowCalibration = state.systemModal === FLOW_CALIBRATION_MODAL_ID;
   const wasHistoryImport = Boolean(state.settingsStorageImportLink);
   const returnToQuickStart = state.systemModal === "history-storage"
     && state.settingsStorageHasOverview && state.quickStartModalOpen;
@@ -45,7 +46,7 @@ function closeSystemModal() {
   if (wasSystemRecorder) {
     clearPreparedDebugRecordingCopy();
   }
-  if (wasSystemRecorder || wasHistoryImport) {
+  if (wasSystemRecorder || wasHistoryImport || wasFlowCalibration) {
     syncUrlAppView("replace");
   }
   render();

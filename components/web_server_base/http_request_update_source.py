@@ -1,4 +1,4 @@
-"""Build-local manifest validation and serialized HTTPS OTA for ESPHome 2026.11.1."""
+"""Build-local manifest validation and serialized HTTPS OTA for ESPHome 2026.12.1."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
 _ENABLED_KEY = "openquatt_http_request_update_source"
+_NATIVE_STREAM_KEY = "openquatt_httpd_stream_source"
 _HOOK_MARKER = "_openquatt_http_request_update_source"
 _PATCHES = {
     "http_request_update.h": (
@@ -28,20 +29,16 @@ _PATCHES = {
             "    return this->manifest_result_current_ && !this->status_has_error() &&\n"
             "           this->source_url_ != nullptr && this->source_url_ == source;\n"
             "  }\n"
-            "#ifdef USE_OPENQUATT_WEATHER\n"
-            "  void set_manifest_check_paused(bool (*paused)()) { this->manifest_check_paused_ = paused; }\n"
-            "#endif\n",
+            "  void set_manifest_check_paused(bool (*paused)()) { this->manifest_check_paused_ = paused; }\n",
             1,
         ),
         (
             "  bool source_url_owned_{false};",
             "  bool manifest_result_current_{false};\n"
-            "#ifdef USE_OPENQUATT_WEATHER\n"
             "  static constexpr uint32_t WEATHER_CHECK_RETRY_ID = 1;\n"
             "  static constexpr uint32_t WEATHER_CHECK_RETRY_MS = 250;\n"
             "  bool manifest_waiting_for_weather_{false};\n"
             "  bool (*manifest_check_paused_)(){nullptr};\n"
-            "#endif\n"
             "  bool source_url_owned_{false};",
             1,
         ),
@@ -57,12 +54,10 @@ _PATCHES = {
             '#include <cstring>\n',
             '#include <cstring>\n'
             '#include <new>\n'
-            "#ifdef USE_OPENQUATT_WEATHER\n"
             '#include "esphome/components/openquatt_weather/OpenQuattWeatherPolicy.h"\n'
             '#include "esphome/components/openquatt_weather/WeatherHttpsSlot.h"\n'
             "#ifdef USE_ESP32\n"
             '#include "esphome/components/openquatt_weather/TariffManifestWorker.h"\n'
-            "#endif\n"
             "#endif\n",
             1,
         ),
@@ -78,18 +73,15 @@ _PATCHES = {
             "void HttpRequestUpdate::update() {\n",
             "void HttpRequestUpdate::update() {\n"
             "  this->manifest_result_current_ = false;\n"
-            "#ifdef USE_OPENQUATT_WEATHER\n"
             "  if (this->manifest_waiting_for_weather_) {\n"
             "    this->cancel_timeout(WEATHER_CHECK_RETRY_ID);\n"
             "    this->manifest_waiting_for_weather_ = false;\n"
             "    openquatt_weather::https_slot.set_manifest_waiting(false);\n"
-            "  }\n"
-            "#endif\n",
+            "  }\n",
             1,
         ),
         (
             "  auto *result = new TaskResult();\n",
-            "#ifdef USE_OPENQUATT_WEATHER\n"
             "  if (!openquatt_weather::https_slot.try_acquire()) {\n"
             "    this->manifest_waiting_for_weather_ = true;\n"
             "    openquatt_weather::https_slot.set_manifest_waiting(true);\n"
@@ -102,12 +94,9 @@ _PATCHES = {
             "    });\n"
             "    return;\n"
             "  }\n"
-            "#endif\n"
             "  auto *result = new (std::nothrow) TaskResult();\n"
             "  if (result == nullptr) {\n"
-            "#ifdef USE_OPENQUATT_WEATHER\n"
             "    openquatt_weather::https_slot.release();\n"
-            "#endif\n"
             '    this->status_set_error(LOG_STR("Failed to allocate manifest check"));\n'
             "    return;\n"
             "  }\n",
@@ -115,17 +104,11 @@ _PATCHES = {
         ),
         (
             '  if (xTaskCreate(HttpRequestUpdate::update_task, "update_task", 8192, result, 1, nullptr) != pdPASS) {\n',
-            "#ifdef USE_OPENQUATT_WEATHER\n"
             "  if (openquatt_weather::tariff_manifest_worker.submit_if_started(HttpRequestUpdate::run_check_, result))\n"
             "    return;\n"
             "  constexpr uint32_t stack_size = openquatt_weather::TariffManifestWorker::STACK_BYTES;\n"
-            "#else\n"
-            "  constexpr uint32_t stack_size = 8192;\n"
-            "#endif\n"
             '  if (xTaskCreate(HttpRequestUpdate::update_task, "update_task", stack_size, result, 1, nullptr) != pdPASS) {\n'
-            "#ifdef USE_OPENQUATT_WEATHER\n"
             "    openquatt_weather::https_slot.release();\n"
-            "#endif\n"
             '    this->status_set_error(LOG_STR("Failed to start manifest check"));\n',
             1,
         ),
@@ -133,10 +116,8 @@ _PATCHES = {
             "void HttpRequestUpdate::update_task(void *params) {\n",
             "uint32_t HttpRequestUpdate::manifest_check_timeout_ms() const {\n"
             "  constexpr uint32_t result_timeout_ms = 20000;\n"
-            "#ifdef USE_OPENQUATT_WEATHER\n"
             "  if (this->manifest_waiting_for_weather_)\n"
             "    return result_timeout_ms + oq_weather::kRequestDeadlineMs + 2 * WEATHER_CHECK_RETRY_MS;\n"
-            "#endif\n"
             "  return result_timeout_ms;\n"
             "}\n\n"
             "void HttpRequestUpdate::update_task(void *params) {\n"
@@ -161,9 +142,7 @@ _PATCHES = {
         ),
         (
             "    if (result->error_str != nullptr) {\n",
-            "#ifdef USE_OPENQUATT_WEATHER\n"
             "    openquatt_weather::https_slot.release();\n"
-            "#endif\n"
             "    if (!current) {\n"
             "      delete result;\n"
             "      return;\n"
@@ -186,15 +165,12 @@ _OTA_PATCHES = {
         (
             '#include "ota_http_request.h"\n',
             '#include "ota_http_request.h"\n'
-            "#ifdef USE_OPENQUATT_WEATHER\n"
-            '#include "esphome/components/openquatt_weather/WeatherHttpsSlot.h"\n'
-            "#endif\n",
+            '#include "esphome/components/openquatt_weather/WeatherHttpsSlot.h"\n',
             1,
         ),
         (
             "uint8_t OtaHttpRequestComponent::do_ota_() {\n",
             "uint8_t OtaHttpRequestComponent::do_ota_() {\n"
-            "#ifdef USE_OPENQUATT_WEATHER\n"
             "  // OTA_STARTED has cancelled weather. Its worker releases only after TLS cleanup.\n"
             "  const uint32_t admission_started = millis();\n"
             "  bool acquired = openquatt_weather::https_slot.try_acquire();\n"
@@ -210,8 +186,7 @@ _OTA_PATCHES = {
             "  }\n"
             "  struct HttpsLease {\n"
             "    ~HttpsLease() { openquatt_weather::https_slot.release(); }\n"
-            "  } https_lease;\n"
-            "#endif\n",
+            "  } https_lease;\n",
             1,
         ),
     ),
@@ -273,6 +248,15 @@ def _patch_generated_sources(core: Any) -> None:
 def install_update_source_patch(core: Any, writer: Any) -> None:
     """Enable the version-gated fix for this config, after copying upstream sources."""
     core.data[_ENABLED_KEY] = True
+    _install_copy_hook(core, writer)
+
+
+def install_native_stream_patch(core: Any, writer: Any) -> None:
+    core.data[_NATIVE_STREAM_KEY] = True
+    _install_copy_hook(core, writer)
+
+
+def _install_copy_hook(core: Any, writer: Any) -> None:
     if getattr(writer.copy_src_tree, _HOOK_MARKER, False):
         return
     original = writer.copy_src_tree
@@ -280,6 +264,10 @@ def install_update_source_patch(core: Any, writer: Any) -> None:
     @wraps(original)
     def copy_src_tree(*args: Any, **kwargs: Any) -> Any:
         result = original(*args, **kwargs)
+        if core.data.get(_NATIVE_STREAM_KEY, False):
+            from .httpd_stream_source import patch_httpd_stream
+
+            patch_httpd_stream(core)
         if core.data.get(_ENABLED_KEY, False):
             _patch_generated_sources(core)
         return result

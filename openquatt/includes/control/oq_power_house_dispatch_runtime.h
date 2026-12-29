@@ -24,7 +24,7 @@ struct BuildInput {
   std::array<oq_hp_candidate::HpCandidateState, 2> candidates{};
   std::array<oq_compressor_feedback::Snapshot, 2> feedback{};
   std::array<uint32_t, 2> last_start_ms{};
-  std::array<bool, 2> pending{}, boot_hold{}, defrost{}, valve_defrost{};
+  std::array<bool, 2> defrost{}, valve_defrost{};
 };
 
 struct BuildResult {
@@ -51,15 +51,13 @@ inline BuildResult build(const BuildInput& input) {
     auto& hp = hp1 ? result.dispatch_input.hp1 : result.dispatch_input.hp2;
     const auto& candidate = input.candidates[index];
     hp.candidate = candidate;
-    hp.fixed_level = input.pending[index] || input.boot_hold[index] ? candidate.previous_applied_level : 0;
     const bool peer_valve_defrost = input.duo && input.valve_defrost[1U - index];
     hp.feedback_hold_level = input.feedback[index].hold_level(
         candidate.previous_applied_level, frequency.frequency_allowed(hp1, 2, candidate.previous_applied_level),
         input.may_settle, input.water_guard_clear && !peer_valve_defrost);
     hp.stop_inhibited =
         candidate.previous_applied_level > 0 && !candidate.must_stop &&
-        (input.pending[index] || input.boot_hold[index] ||
-         oq_request::min_runtime_window_active(input.now_ms, input.last_start_ms[index], input.minimum_runtime_ms));
+        oq_request::min_runtime_window_active(input.now_ms, input.last_start_ms[index], input.minimum_runtime_ms);
     hp.defrost = input.defrost[index];
     hp.valve_defrost = input.valve_defrost[index];
     hp.levels[0] = {true, true, true, 0.0f, 0.0f};

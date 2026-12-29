@@ -25,6 +25,7 @@ const bundle = await build({
       export { renderSettingsChillSection } from "../js/src/settings/chill.js";
       export { renderChillView } from "../js/src/views/chill.js";
       export { getChillTrouble } from "../js/src/features/chill-trouble.js";
+      export { getSettingsRenderSignature } from "../js/src/core/render-signatures.js";
       export { setLocale } from "../js/src/i18n/index.js";
       export { getOverviewChillKeys, isChillNumberMetadataMissing } from "../js/src/core/entity-sync.js";
       export { commitSelect, commitSwitch } from "../js/src/core/entity-write-actions.js";
@@ -49,6 +50,7 @@ const {
   state, ENTITY_DEFS, CHILL_SLOT_CONFIGS, HP_PANEL_CONFIGS, getOverviewStatusModel, renderHeatPumpSummary, getOverviewChillKeys,
   isChillConfigured, isChillSupported,
   renderAppNav, normalizeAppView, renderSettingsChillSection, renderChillView, getChillTrouble, setLocale,
+  getSettingsRenderSignature,
   confirmChillPairing, getChillDiscovered, normalizeChillPairingCode, startChillPairing, updateChillPairingDraft,
   isChillNumberMetadataMissing, commitSelect, commitSwitch, handleViewAction,
   chillNeedsCommissioning, chooseChillCommissioningPath, finishChillCommissioning, restartChillCommissioning,
@@ -205,6 +207,41 @@ test("adding a Chill needs support on, then lists discovered controllers to pair
   // The form links straight to the controller's own page, where its code is shown.
   assert.match(markup, /href="http:\/\/192\.168\.1\.21\/" target="_blank" rel="noopener noreferrer"/);
   assert.match(markup, /Open de webpagina van de controller \(192\.168\.1\.21\)/);
+});
+
+test("the startup sound is offered only for a controller that takes it, with readable names", () => {
+  state.entities.chillSupportEnabled = on;
+  presentPairingEntities();
+  state.entities.chillEnabled1 = on;
+  state.entities.chillPeerId1 = text("a0b1c2d3e442");
+  state.entities.chillLinkState1 = text("connected");
+  state.entities.chillStartupSound1 = {
+    value: "dansje", state: "dansje", option: ["zoals op de controller", "uit", "dansje", "wilhelm tell", "eigen melodie"],
+  };
+  // Older firmware (or no buzzer): no features in the telemetry, so no choice.
+  state.entities.chillTelemetry1 = text('{"wi":21.0}');
+  assert.doesNotMatch(renderSettingsChillSection(), /data-oq-field="chillStartupSound1"/);
+  const before = getSettingsRenderSignature();
+  // Live telemetry alone does not re-render settings; the feature appearing does.
+  state.entities.chillTelemetry1 = text('{"wi":21.5}');
+  assert.equal(getSettingsRenderSignature(), before);
+
+  state.entities.chillTelemetry1 = text('{"wi":21.0,"fe":1}');
+  assert.notEqual(getSettingsRenderSignature(), before);
+  let markup = renderSettingsChillSection();
+  assert.match(markup, /data-oq-field="chillStartupSound1"/);
+  assert.match(markup, /Opstartgeluid/);
+  assert.match(markup, /<option value="dansje" selected>Dansje \(OpenChill\)<\/option>/);
+  assert.match(markup, /<option value="uit" >Geen geluid<\/option>/);
+  assert.match(markup, />Wilhelm Tell \(Rossini\)</);
+  assert.match(markup, />Eigen melodie \(van de controller\)</);
+  assert.match(markup, /<option value="zoals op de controller" >Zoals ingesteld op de controller<\/option>/);
+
+  setLocale("en");
+  markup = renderSettingsChillSection();
+  assert.match(markup, /Startup sound/);
+  assert.match(markup, />Little dance \(OpenChill\)</);
+  assert.match(markup, />No sound</);
 });
 
 test("a paired slot shows its name, controller and link state, and asks for the code on auth failure", () => {
@@ -921,6 +958,33 @@ test("a new Chill is bled: valve closed, then open, while OpenQuatt purges", asy
     await tickChillPurge(1, t0 + 4000);
     assert.match(renderChillView(), /Ontluchten lukte niet: OpenQuatt kon het ontluchten niet starten/);
     assert.deepEqual(posts, ["/select/Chill 1 ontluchten/set?option=uit", "/button/Air Purge Abort/press", "/button/CM100 Stop/press"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Aan/Uit returns to the mode the firmware remembers, shared with the button on the controller", async () => {
+  const posts = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const path = decodeURIComponent(String(url));
+    if (options.method === "POST" && /^\/select\//.test(path)) posts.push(path);
+    return { ok: true, status: 200, json: async () => ({}), text: async () => "", headers: { get: () => null } };
+  };
+  try {
+    state.entities.chillManualMode1 = text("uit");
+    state.entities.chillLastMode1 = text("verwarmen");
+    handleViewAction("chill-power", { dataset: { chillSlot: "1" } }, { preventDefault() {} });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.match(posts.at(-1), /^\/select\/Chill 1 handmatige modus\/set\?option=verwarmen$/);
+
+    // Older firmware without the entity: this page's memory, else auto.
+    delete state.entities.chillLastMode1;
+    state.chillLastMode = {};
+    state.entities.chillManualMode1 = text("uit");
+    handleViewAction("chill-power", { dataset: { chillSlot: "1" } }, { preventDefault() {} });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.match(posts.at(-1), /option=auto$/);
   } finally {
     globalThis.fetch = originalFetch;
   }

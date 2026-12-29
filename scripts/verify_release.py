@@ -99,7 +99,9 @@ def verify_assets(args: argparse.Namespace, source: ReleaseSource) -> tuple[list
             "Unsupported release asset layout. Use a verifier that covers this release's asset set.",
         )
         expected.update(files)
-    expected.update(f"{target['artifact_name']}-ota.manifest.json" for target in matrix.LEGACY_EOL_TARGETS)
+    # Older release checkouts declare the legacy manifests they published.
+    legacy_targets = getattr(matrix, "LEGACY_EOL_TARGETS", ())
+    expected.update(f"{target['artifact_name']}-ota.manifest.json" for target in legacy_targets)
     release = load_json(args.metadata_dir / "release.json")
     require(release["tag_name"] == args.tag, "Release tag mismatch")
     require(release["draft"] is False and release["prerelease"] is False, "Release is not public and stable")
@@ -130,7 +132,7 @@ def verify_assets(args: argparse.Namespace, source: ReleaseSource) -> tuple[list
         require(ota["md5"] == digest(canonical, "md5"), f"OTA MD5 mismatch: {name}")
         manifests += 1
 
-    for legacy in matrix.LEGACY_EOL_TARGETS:
+    for legacy in legacy_targets:
         name = f"{legacy['artifact_name']}-ota.manifest.json"
         manifest = load_json(local_file(args.assets_dir, name))
         old_tag = matrix.LEGACY_EOL_RELEASE_TAG
@@ -262,7 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (OSError, ValueError, KeyError, TypeError, StopIteration, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
         print(f"Release verification: FAIL: {exc}", file=sys.stderr)
         return 1
-    print(f"PASS: {asset_count} assets (sizes/SHA256), {manifest_count} manifests including legacy EOL")
+    print(f"PASS: {asset_count} assets (sizes/SHA256), {manifest_count} OTA manifests")
     print(f"PASS: {symbol_count} exact-SHA ELF/map sets, ESPHome {source.esphome_version}, {source.retention_days}-day retention")
     print(f"PASS: post-release Pages, live {args.tag}, {len(targets)} byte-identical factory binaries")
     return 0

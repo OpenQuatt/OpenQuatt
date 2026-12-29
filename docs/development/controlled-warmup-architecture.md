@@ -4,7 +4,6 @@ De eerste delen beschrijven de oorspronkelijke regeling. De sectie **Nulgrens en
 
 De source resolver levert een coherent `RoomControlSnapshot`: geselecteerde
 waarde, validiteit, actuele producer/link, held-status en configuration generation.
-CIC-receipts en de 0,001 °C-publicatietolerantie blijven in de sourcelaag.
 Een geldige producer mag één sensorupdate vóór de selected cache lopen; een
 ontbrekend veld maakt currentness direct onwaar. HA-kamertemperatuur gebruikt
 de live ingress-heartbeat; het setpoint blijft stateful.
@@ -276,6 +275,18 @@ Deze referentievraag heeft een eigen vluchtige vraaghistorie, die tijdens
 nulgrensopwarming ook bij een tijdelijk ontbrekende startkwalificatie op de
 normale Power House-cadans wordt bijgewerkt. Zij stuurt de compressoren niet
 rechtstreeks aan.
+Bij een gekwalificeerde gewone nulgrensstart vanuit bevestigde fysieke
+stilstand begint de afzonderlijke HP-vermogenshistorie met de actuele
+opwarmvraag, niet met de tijdens stilstand opgebouwde huisvraag. Daarvoor
+moeten alle aanwezige warmtepompen online zijn, een gezonde verbinding en
+bevestigde stop hebben, zonder onbevestigde stop of actieve compressor, met
+verse standby- en nulfrequentiemetingen. De normale referentievraag voor
+low-load blijft onafhankelijk; de bestaande dispatch en beveiligingen blijven
+leidend. De aparte HP-historie volgt de begrensde vraag in volgende regelcycli;
+bij wegvallen van de toepasselijke start-/herstelcontext of een nulvraag wordt
+de tijdelijke historie gewist. Bij onzekere stilstand wordt de gewone regeling
+niet gewijzigd. Dit pad vervangt de specifieke herstart na Langer doorverwarmen niet.
+
 Bij uitsluitend ketelbedrijf is de nieuwe automatische nulgrensregeling niet actief;
 de bestaande positieve startgrenzen en hybride ondersteuning blijven ongewijzigd.
 De low-load-override geldt alleen in de toepasselijke modus en wordt bij

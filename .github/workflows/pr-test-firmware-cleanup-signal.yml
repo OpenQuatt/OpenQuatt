@@ -1,0 +1,14 @@
+name: PR Test Firmware Cleanup Signal
+
+on:
+  pull_request:
+    types: [closed, unlabeled]
+
+permissions: {}
+
+jobs:
+  signal:
+    if: github.event.action == 'closed' || github.event.label.name == 'test-firmware'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Check current PR test releases."

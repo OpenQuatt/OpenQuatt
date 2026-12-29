@@ -230,7 +230,9 @@ class BoilerPowerTestRuntime {
     const bool heat_valid = !isnan(heat_w) && heat_w >= 0.0f;
     log_heartbeat(task_is_boiler, cm_code, flow_lph, heat_w, now_ms, cfg);
 
-    if (task_is_air_purge || task_is_manual_flow || task_is_manual_hp) return;
+    if (task_is_air_purge || task_is_manual_flow || task_is_manual_hp ||
+        task_code == oq_commissioning::TASK_FLOW_CALIBRATION)
+      return;
 
     if (id(oq_commissioning_abort_requested)) {
       ESP_LOGW("quatt.cm100.boiler", "Boiler test abort requested (state=%d cm=%d active=%d pending=%d)",

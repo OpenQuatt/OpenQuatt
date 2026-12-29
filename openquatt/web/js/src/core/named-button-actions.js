@@ -13,7 +13,7 @@ const commissioningRefreshGroups = [
     actions: ["commissioningCm100Start", "commissioningCm100Stop"],
     keys: [
       "commissioningStatus", "cm100Active", "boilerPowerTestStatus", "boilerPowerTestActive",
-      "flowAutotuneStatus", "airPurgeStatus", "airPurgeActive", "manualFlowStatus",
+      "flowAutotuneStatus", "flowCalibrationStatus", "airPurgeStatus", "airPurgeActive", "manualFlowStatus",
       "manualFlowActive", "manualHpStatus", "manualHpGuardStatus", "manualHpActive",
       "hpWaterCalibrationStatus", "hpWaterCalibrationActive",
     ],
@@ -24,6 +24,10 @@ const commissioningRefreshGroups = [
       "commissioningStatus", "boilerPowerTestStatus", "boilerPowerTestActive", "boilerHeatPower",
       "boilerPowerTestResult", "boilerPowerTestResultQuality", "boilerRatedHeatPower", "flowSetpoint",
     ],
+  },
+  {
+    actions: ["flowCalibrationStart", "flowCalibrationAbort"],
+    keys: ["commissioningStatus", "flowCalibrationStatus", "flowCalibrationPoints", "flowCalibrationEstimate"],
   },
   {
     actions: ["flowAutotuneStart", "flowAutotuneAbort", "flowAutotuneApply"],

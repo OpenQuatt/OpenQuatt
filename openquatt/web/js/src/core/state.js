@@ -82,9 +82,6 @@ const initialOverviewThemePreference = getStoredOverviewThemePreference();
 export const state = {
   mounted: false,
   root: null,
-  nativeApp: null,
-  nativeFrontendLoaded: false,
-  nativeFrontendLoading: false,
   pollTimer: null,
   supplementaryPrimeTimer: null,
   entitySyncInFlight: false,
@@ -102,10 +99,10 @@ export const state = {
   stage: "",
   interfacePanelOpen: getStoredInterfacePanelOpen(),
   devPanelOpen: __OQ_PREVIEW__ && getStoredDevPanelOpen(),
-  nativeOpen: getStoredSurface() === "native",
   currentStep: initialQuickStartSetupComplete ? "generation" : "setup",
   quickStartModalMode: "wizard",
   settingsGroup: getStoredSettingsGroup(),
+  tariffHistoryOpen: false,
   appView: "",
   // Last view opened per top-level tab group, such as Results or Diagnose under Charts.
   appViewGroupLast: {},
@@ -213,15 +210,6 @@ export function resolveOverviewTheme(preference) {
 
 export function getStoredInterfacePanelOpen() {
   return false;
-}
-
-
-export function getStoredSurface() {
-  try {
-    return window.localStorage.getItem("oq-active-surface") === "native" ? "native" : "app";
-  } catch (_error) {
-    return "app";
-  }
 }
 
 

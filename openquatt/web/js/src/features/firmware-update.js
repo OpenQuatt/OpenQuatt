@@ -848,7 +848,7 @@ import { t } from "../i18n/index.js";
     state.firmwareOtaQuietTimer = window.setTimeout(() => {
       state.firmwareOtaQuietTimer = null;
       state.firmwareOtaQuietUntil = 0;
-      if (!state.updateInstallBusy && !state.nativeOpen) {
+      if (!state.updateInstallBusy) {
         startEntityPolling();
       }
     }, durationMs);
@@ -860,9 +860,7 @@ import { t } from "../i18n/index.js";
       state.firmwareOtaQuietTimer = null;
     }
     state.firmwareOtaQuietUntil = 0;
-    if (!state.nativeOpen) {
-      startEntityPolling();
-    }
+    startEntityPolling();
   }
 
   export function renderDeviceReconnectModal() {
@@ -1354,7 +1352,8 @@ import { t } from "../i18n/index.js";
             </div>
           ` : ""}
           <p class="oq-helper-modal-note">${downgradeAvailable
-            ? escapeHtml(t("firmwareUpdate.downgradeNote"))
+            ? `${escapeHtml(t("firmwareUpdate.downgradeNote"))}
+                <a href="https://github.com/OpenQuatt/OpenQuatt/blob/main/docs/web-app/onderhoud.md#backup-en-restore" target="_blank" rel="noreferrer">${escapeHtml(t("firmwareUpdate.downgradeBackupGuide"))}</a>`
             : escapeHtml(t("firmwareUpdate.otaNote"))}</p>
           <div class="oq-helper-modal-actions oq-firmware-modal-actions">
             <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="run-firmware-check" ${checking || installing || progress ? "disabled" : ""}>

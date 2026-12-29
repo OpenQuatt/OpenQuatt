@@ -10,10 +10,12 @@ from esphome.components.esp32 import (
     add_idf_sdkconfig_option,
     const,
     get_esp32_variant,
+    idf_version,
     only_on_variant,
     request_wifi,
     require_mbedtls_tls,
     require_mbedtls_tls_extras,
+    set_idf_sdkconfig_default,
 )
 from esphome.components.network import (
     add_use_address,
@@ -681,6 +683,9 @@ async def to_code(config):
     # drops SoftAP support / the LWIP DHCP server when AP mode is unused.
     if CORE.is_esp32:
         request_wifi(ap=CONF_AP in config)
+        if idf_version() >= cv.Version(6, 0, 0):
+            # Match ESPHome's IDF 6 default for APs that advertise only RSNE Override 2.
+            set_idf_sdkconfig_default("CONFIG_ESP_WIFI_WPA3_COMPATIBLE_SUPPORT", False)
 
     # Disable Enterprise WiFi support if no EAP is configured
     if CORE.is_esp32:

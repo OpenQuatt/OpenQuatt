@@ -36,7 +36,6 @@ function seedLogState() {
       // Ignore timer cleanup in test setup.
     }
   }
-  state.nativeOpen = false;
   state.systemModal = null;
   state.busyAction = "";
   state.mounted = false;

@@ -400,7 +400,7 @@ test("Diagnosis polls live chart values and header warnings without marking Over
   const now = 1_800_000_000_000;
   t.mock.method(Date, "now", () => now);
   Object.assign(state, {
-    appView: "diagnosis", nativeOpen: false, loadingEntities: false, systemModal: "",
+    appView: "diagnosis", loadingEntities: false, systemModal: "",
     lastBulkEntitySyncAt: 0, lastStaticEntitySyncAt: now, lastEntitySyncSuccessAt: now,
     overviewMetadataHydrated: false, entitySyncFailureCount: 0,
   });

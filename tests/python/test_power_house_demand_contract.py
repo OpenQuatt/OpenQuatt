@@ -68,7 +68,7 @@ class PowerHouseDemandContractTest(unittest.TestCase):
         self.assertIn("select_performance_supply(", DISPATCH_LOGIC)
         for marker, source in (
             ("hp.stop_inhibited =", DISPATCH_RUNTIME),
-            ("boot_protection_hold(", text),
+            ("candidate.previous_applied_level > 0 && !candidate.must_stop", DISPATCH_RUNTIME),
             ("min_runtime_window_active(", DISPATCH_RUNTIME),
         ):
             self.assertIn(marker, source)
@@ -104,7 +104,7 @@ class PowerHouseDemandContractTest(unittest.TestCase):
         # Restoring after the warmup reset would feed saved comfort memory into
         # the current demand calculation, even if demand.next is cleared later.
         text = RUNTIME
-        restore = text.index("this->restore_boot_demand_(demand_input, demand_tuning, config);")
+        restore = text.index("take_power_house_resume(&saved)")
         clear = text.index("if (warming || this->was_warming_) this->demand_state_.comfort_memory_c = 0.0f;")
         calculate = text.index("oq_power_house::decide_startup_demand(")
         self.assertLess(restore, clear)

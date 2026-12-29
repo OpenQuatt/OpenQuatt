@@ -231,11 +231,12 @@ export async function commitSelect(key, option) {
   const entity = ENTITY_DEFS[key];
   const previousEntity = state.entities[key] ? { ...state.entities[key] } : null;
   const verifyControlModeOverride = key === "controlModeOverride";
+  const verifyFlowPath = key === "qFlowPath";
   const previousUnconfirmedOverride = state.unconfirmedControlModeOverride;
   const tariffSelection = isTariffSelectionField(key);
   const controlRoot = state.root?.getRootNode?.() ?? globalThis.document;
   const restoreTariffFocus = tariffSelection && controlRoot?.activeElement?.dataset?.oqField === key;
-  const verifySelection = key === "waterSupplySource" || key === "localWaterSupplyTempSource"
+  const verifySelection = verifyFlowPath || key === "waterSupplySource" || key === "localWaterSupplyTempSource"
     || key === "hp1ExcludeScope" || key === "hp2ExcludeScope" || key === "hpOperationMode"
     || key === "heatingSourceChoice" || tariffSelection;
   const verify = verifySelection || verifyControlModeOverride;
@@ -268,11 +269,11 @@ export async function commitSelect(key, option) {
         ? await fetchWithTimeout(url, { method: "POST" }, ENTITY_REQUEST_TIMEOUT_MS)
         : await fetch(url, { method: "POST" });
     } catch (error) {
-      if (!verifyControlModeOverride) throw error;
+      if (!verifyControlModeOverride && !verifyFlowPath) throw error;
       // The controller may already have queued the write. Only retry readback.
     }
     if (verify && !isCurrent()) return false;
-    if (response && !response.ok && (!verifyControlModeOverride || response.status < 500)) {
+    if (response && !response.ok && (!(verifyControlModeOverride || verifyFlowPath) || response.status < 500)) {
       if (verifyControlModeOverride) state.unconfirmedControlModeOverride = previousUnconfirmedOverride;
       throw new Error(`HTTP ${response.status}`);
     }
@@ -281,6 +282,10 @@ export async function commitSelect(key, option) {
       if (!isCurrent()) return false;
     }
     if (verifyControlModeOverride) state.unconfirmedControlModeOverride = "";
+    if (verifyFlowPath) {
+      await refreshEntities(["qFlowSource", "flowEmergencyStatus", "flowEmergencyRange"], "state");
+      if (!isCurrent()) return false;
+    }
     delete state.drafts[key];
     delete state.inputDrafts[key];
     state.controlNotice = verifyControlModeOverride
@@ -292,6 +297,7 @@ export async function commitSelect(key, option) {
           ? t("actions.autoDetect")
           : t("actions.switchStarted", { option })
       : t("actions.entityUpdated", { name: getEntityFeedbackName(key) });
+    if (verifyFlowPath) return true;
     recordEntityChange(key, previousEntity?.value ?? previousEntity?.state, option);
     if (verifyControlModeOverride) return true;
     if (key === "firmwareUpdateChannel") {
@@ -449,8 +455,10 @@ export async function commitSwitch(key, enabled) {
   const isLearningSwitch = key === "houseLearningEnabled";
   const isWeatherSwitch = key === "weatherEnabled";
   const isArchiveSwitch = key === "measurementArchiveEnabled";
-  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch || key === "phDefrostRecoveryEnabled";
-  const name = isArchiveSwitch ? t("measurementArchive.title") : isWeatherSwitch ? t("weather.enableLabel") : getEntityFeedbackName(key);
+  const isPt1000Switch = key === "pt1000IgnoreFaults";
+  const confirmedSwitch = isLearningSwitch || isWeatherSwitch || isArchiveSwitch || key === "phDefrostRecoveryEnabled" || isPt1000Switch;
+  const name = isArchiveSwitch ? t("measurementArchive.title") : isWeatherSwitch ? t("weather.enableLabel")
+    : isPt1000Switch ? t("settingsIntegrations.pt1000IgnoreFaults") : getEntityFeedbackName(key);
   if ((confirmedSwitch && state.busyAction) || (isLearningSwitch && state.houseLearningReset === "pending")) return;
   if (isLearningSwitch) {
     state.houseLearningRequestId += 1;
@@ -469,6 +477,7 @@ export async function commitSwitch(key, enabled) {
     && (!isWeatherSwitch || weatherRevision === state.weatherConfigRevision);
   state.controlNotice = "";
   state.controlError = "";
+  if (isPt1000Switch) delete state.entities[key];
   render();
 
   try {
@@ -524,6 +533,7 @@ export async function commitSwitch(key, enabled) {
     render();
   } catch (error) {
     if (confirmedSwitch && !isCurrent()) return;
+    if (isPt1000Switch) delete state.entities[key];
     state.controlError = t("actions.entityAdjustFailed", { name, error: error.message });
     render();
   } finally {
@@ -1200,6 +1210,8 @@ export async function triggerNamedButton(key, options = {}) {
       "boilerPowerTestStart",
       "boilerPowerTestAbort",
       "boilerPowerTestApply",
+      "flowCalibrationStart",
+      "flowCalibrationAbort",
       "flowAutotuneStart",
       "flowAutotuneAbort",
       "flowAutotuneApply",

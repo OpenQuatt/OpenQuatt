@@ -16,7 +16,7 @@ const { setLocale } = await import("../js/src/i18n/index.js");
 
 function reset() {
   session.clear();
-  Object.assign(state, { complete: true, loadingEntities: false, nativeOpen: false, systemModal: "", updateModalOpen: false,
+  Object.assign(state, { complete: true, loadingEntities: false, systemModal: "", updateModalOpen: false,
     deviceReconnectMode: "", busyAction: "", quickStartModalOpen: true, quickStartModalMode: "", drafts: {},
     performanceTelemetryPromptDeferred: false, performanceTelemetryPromptBusy: false, performanceTelemetryPromptError: "",
     entities: { performanceTelemetryEnabled: { value: false }, performanceTelemetryPromptHandled: { value: false },
@@ -40,7 +40,7 @@ test("legacy configured OFF can be invited, active sharing never is; other dialo
   reset(); syncPerformanceTelemetryPrompt(); assert.equal(state.systemModal, "performance-telemetry-prompt");
   state.entities.performanceTelemetryEnabled.value = "true";
   syncPerformanceTelemetryPrompt(); assert.equal(state.systemModal, "");
-  for (const blocker of [{ complete: false }, { loadingEntities: true }, { nativeOpen: true }, { updateModalOpen: true },
+  for (const blocker of [{ complete: false }, { loadingEntities: true }, { updateModalOpen: true },
     { deviceReconnectMode: "restart" }, { busyAction: "other" }, { quickStartModalMode: "generation" }, { systemModal: "login" }]) {
     reset(); Object.assign(state, blocker); syncPerformanceTelemetryPrompt();
     assert.notEqual(state.systemModal, "performance-telemetry-prompt");

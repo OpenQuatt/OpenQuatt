@@ -52,6 +52,8 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
         # Check that the HP-only request is not used as the house history.
         self.assertLess(runtime.index('this->demand_state_ = demand.next;'), runtime.index(cap))
         self.assertNotIn('demand_state_', cap + seed)
+        standstill_scope = runtime[runtime.index('    const auto stopped ='):
+                                   runtime.index('    // Fresh post-command heating feedback')]
         feedback_scope = runtime[runtime.index('    const bool restart_feedback ='):
                                  runtime.index('    const bool extension_minimum_allowed =')]
         allowed_scope = runtime[runtime.index('    const bool extension_minimum_allowed ='):
@@ -61,7 +63,7 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
         supervisory = (ROOT / 'openquatt/includes/control/oq_supervisory_state_runtime.h').read_text()
         self.assertIn('runtime().low_load_request_w(p_req_w)', supervisory)
         self.assertIn('low_load_req_w,\n            live_minimum_power_w,', supervisory)
-        self.assertIn('defer_power_house_low_load_stop(\n                             low_load, p_req_w,', supervisory)
+        self.assertIn('defer_power_house_low_load_stop(\n                      low_load, p_req_w,', supervisory)
         dispatch_clear = runtime[runtime.index('    if (!dispatch.output_valid || (dispatch.hp1_level <= 0 && dispatch.hp2_level <= 0))'):
                                  runtime.index('    id(oq_ph_request_hp1_level) = dispatch.hp1_level;')]
         self.assertIn('this->warmup_low_load_request_w_ = NAN;', dispatch_clear)
@@ -90,6 +92,7 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
 #include "openquatt/includes/control/oq_compressor_feedback_logic.h"
 #include "openquatt/includes/control/oq_supervisory_power_limiter_logic.h"
 #include "openquatt/includes/incidents/oq_hp_incident_engine.h"
+#include "openquatt/includes/sources/oq_raw_receipt.h"
 #include "components/openquatt_debug_recorder/warmup_diagnostics.h"
 #if OQ_POWER_HOUSE_LEARNING_TARGET
 #include "openquatt/includes/control/oq_ph_shadow_demand_types.h"
@@ -122,6 +125,15 @@ struct IncidentManager {
   std::array<oq_incidents::DerivedOutputs, 2> outputs{};
   const auto& get_outputs(unsigned hp) const { return outputs[hp - 1]; }
 } oq_incident_manager;
+bool hp1_is_online = true;
+#if OQ_TOPOLOGY_DUO
+bool hp2_is_online = true;
+#endif
+namespace oq_sources {
+  struct HeatPumpReceipts { RawFloatReceipt working_mode, compressor_frequency; };
+  HeatPumpReceipts hp1, hp2;
+  uint64_t monotonic_ms() { return clock_ms; }
+}
 namespace oq_boiler_only_runtime {
   bool selected = false;
   bool requested() { return selected; }
@@ -151,12 +163,17 @@ namespace oq_power_house_runtime {
     bool warmup_extension_restart_ = false, warmup_extension_running_ = false;
     bool warmup_low_load_extension_ = false;
     oq_power_house::DemandState warmup_normal_demand_state_, demand_state_;
-    bool was_warming_ = false;
+    bool was_warming_ = false, ordinary_warmup_slew_ = false;
     float warmup_request_w_ = NAN, run_ext_effective_w_ = NAN, warmup_low_load_request_w_ = NAN;
 #if OQ_POWER_HOUSE_LEARNING_TARGET
     oq_power_house::DemandEvaluationFrame demand_frame_;
 #endif
 ''' + '\n'.join(methods) + r'''
+    bool confirmed_standstill() const {
+      const int applied_total = hp1_last_applied_level + hp2_last_applied_level;
+''' + standstill_scope + r'''
+      return ordinary_standstill;
+    }
     oq_power_house_tick_core::StartPreparation prepare() {
       const uint32_t now_ms = clock_ms;
       struct Config { bool ot_room_temperature_fresh, ot_room_setpoint_fresh; } config{ot_room_fresh, ot_setpoint_fresh};
@@ -189,7 +206,6 @@ namespace oq_power_house_runtime {
       const bool water_guard_clear = true, room_inputs_valid = true, heating_allowed = qualifying;
       const bool protection_hold = false, hp1_defrost_active = false, hp2_defrost_active = false;
       const bool hp1_valve_defrost = false, hp2_valve_defrost = false, hp1_oil_return = false, hp2_oil_return = false;
-      const bool any_resume_pending = false;
       const float minimum_viable_w = 1800.0f;
 ''' + reference_gate + r'''
       return ordinary_start_w;
@@ -214,7 +230,7 @@ namespace oq_power_house_runtime {
                   oq_power_house_dispatch::DispatchInput& dispatch_input, float request_limit_w = INFINITY,
                   bool water_guard_clear = true, bool protection_hold = false,
                   bool external = false, bool extension_setpoint_dropped = false,
-                  float peak_limit_w = 10000.0f, float soft_limit_w = NAN) {
+                  float peak_limit_w = 10000.0f, float soft_limit_w = NAN, float ordinary_start_w = NAN) {
       const float base_requested_w = run_ext_input.base_requested_w;
       const float room_c = room_temp_selected.state, setpoint_c = room_setpoint_selected.state;
       const int applied_total = hp1_last_applied_level + hp2_last_applied_level;
@@ -223,7 +239,7 @@ namespace oq_power_house_runtime {
       struct Config { bool ot_room_temperature_fresh, ot_room_setpoint_fresh; } config{ot_room_fresh, ot_setpoint_fresh};
       const uint32_t now_ms = clock_ms;
       const bool hp1_defrost_active = false, hp2_defrost_active = false, hp1_valve_defrost = false,
-                 hp2_valve_defrost = false, hp1_oil_return = false, hp2_oil_return = false, any_resume_pending = false;
+                 hp2_valve_defrost = false, hp1_oil_return = false, hp2_oil_return = false;
       oq_power_house::DemandDecision demand;
       demand.external = external;
       demand.valid = run_ext_input.inputs_valid;
@@ -238,7 +254,6 @@ namespace oq_power_house_runtime {
       demand_frame_.reason = oq_power_house::ShadowDemandReason::READY;
 #endif
       float requested_w = NAN;
-      const float ordinary_start_w = NAN;
 ''' + allowed_scope + '\n' + cap + '\n' + seed + r'''
       if (extension_minimum_active) {
         assert(warming && warmup_power.path == (room_c >= setpoint_c ? diagnostics::WarmupPath::NO_BOOST
@@ -257,7 +272,8 @@ namespace oq_power_house_runtime {
     }
     float slew_request(const oq_power_house::DemandState& previous_demand_state,
                        const oq_power_house_dispatch::DispatchInput& dispatch_input, float minimum_viable_w,
-                       bool physical_running = true) {
+                       bool physical_running = true, bool ordinary_standstill = false,
+                       float outside_c = -4.0f) {
       const auto input = normal_start_input(clock_ms, ot_room_fresh, ot_setpoint_fresh, true);
       const auto start_preparation = oq_power_house_tick_core::prepare_start(
           input, intent_state_, oq_warmup_runtime::runtime(), input.intent.setpoint_c, 0.0f, true, input.intent.room_c, 0.1f);
@@ -267,18 +283,19 @@ namespace oq_power_house_runtime {
       const auto intent = oq_power_house_tick_core::evaluate_final(
           input.intent, effective_target_c, warming, 0.0f, physical_running ? 1 : 0, intent_state_).decision;
       assert(warming);
+      const bool intent_room_fresh = input.intent.room_fresh, support_run = oq_heating_external_support_run;
       const float intent_room_c = input.intent.room_c, intent_setpoint_c = input.intent.setpoint_c;
       const int retained_hp1 = hp1_last_applied_level, retained_hp2 = hp2_last_applied_level;
       const int applied_total = retained_hp1 + retained_hp2;
       std::array<oq_compressor_feedback::Snapshot, 2> feedback{};
       feedback[0].actual_hz = physical_running ? 30 : 0;
-      const oq_power_house::DemandInput demand_input{clock_ms, -4.0f, -10.0f, 13.0f, 7460.0f,
+      const oq_power_house::DemandInput demand_input{clock_ms, outside_c, -10.0f, 13.0f, 7460.0f,
           input.intent.room_c, effective_target_c, NAN, 1.0f, false};
       const oq_power_house::DemandTuning demand_tuning{0.0f, 3000.0f, 0.2f, 0.2f, 20.0f, 10.0f, 0.2f};
       auto demand = oq_power_house::decide_demand(demand_input, demand_tuning, previous_demand_state);
       const bool water_guard_clear = true, protection_hold = false, hp1_defrost_active = false,
                  hp2_defrost_active = false, hp1_valve_defrost = false, hp2_valve_defrost = false,
-                 hp1_oil_return = false, hp2_oil_return = false, any_resume_pending = false;
+                 hp1_oil_return = false, hp2_oil_return = false;
       assert(demand.valid && demand.requested_w > 5000.0f);
       float requested_w = demand.requested_w;
       namespace diagnostics = esphome::openquatt_debug_recorder;
@@ -303,6 +320,95 @@ int main(int argc, char** argv) {
   namespace ext = oq_power_house_run_extension;
   auto& ph = oq_power_house_runtime::runtime();
   auto& warmup = oq_warmup_runtime::runtime();
+  if (argc > 1 && std::string(argv[1]) == "standstill") {
+    namespace dispatch = oq_power_house_dispatch;
+    oq_control_mode_code = 1;
+    ph_run_extension_enabled.state = false;
+    ph.run_extension_state_ = {};
+    room_temp_selected.state = 18.72f;
+    room_setpoint_selected.state = 20.0f;
+    clock_ms += 60000U;
+    ph.intent_state_ = ph.warmup_demand(clock_ms, true, true).decision.next;
+    clock_ms += 10000U;
+    owner_tick();
+    assert(warmup.active() && warmup.offset() == 0.0f);
+    dispatch::DispatchInput candidates{};
+    candidates.performance_valid = true;
+    const oq_power_house::DemandState stale{5400.0f, clock_ms - 10000U, 0.0f};
+    assert(!ph.confirmed_standstill());
+    assert(ph.slew_request(stale, candidates, 2060.0f, false, ph.confirmed_standstill(), 6.5f) > 5000.0f);
+    for (auto& output : oq_incident_manager.outputs) {
+      output = {};
+      output.link_state = oq_incidents::LinkState::HEALTHY;
+      output.stop_confirmed = true;
+    }
+    for (auto* hp : {&oq_sources::hp1, &oq_sources::hp2}) {
+      hp->working_mode.observe(0.0f, clock_ms, true);
+      hp->compressor_frequency.observe(0.0f, clock_ms, true);
+    }
+    assert(ph.confirmed_standstill());
+    oq_sources::hp1.compressor_frequency.observe(0.0f, clock_ms - 30001U, true);
+    assert(!ph.confirmed_standstill());
+    oq_sources::hp1.compressor_frequency.observe(0.0f, clock_ms, true);
+    oq_incident_manager.outputs[0].stop_confirmation_pending = true;
+    assert(!ph.confirmed_standstill());
+    oq_incident_manager.outputs[0].stop_confirmation_pending = false;
+    hp1_last_applied_level = 1;
+    assert(!ph.confirmed_standstill());
+    hp1_last_applied_level = 0;
+#if OQ_TOPOLOGY_DUO
+    hp2_is_online = false;
+    assert(!ph.confirmed_standstill());
+    hp2_is_online = true;
+#endif
+    assert(ph.confirmed_standstill());
+    const float gentle = ph.slew_request(stale, candidates, 2060.0f, false, ph.confirmed_standstill(), 6.5f);
+    assert(gentle > 1900.0f && gentle < 2500.0f);
+    assert(ph.ordinary_warmup_slew_ && stale.last_w == 5400.0f);
+    clock_ms += 10000U;
+    const oq_power_house::DemandState still_stale{5400.0f, clock_ms - 10000U, 0.0f};
+    assert(ph.slew_request(still_stale, candidates, 2060.0f, false, ph.confirmed_standstill(), 6.5f) < 2500.0f);
+    ext::Input ordinary{false, false, true, true, 18.72f, 20.0f, gentle, 2060.0f, 1, 1.0f, false};
+    const auto decision = ext::evaluate(ordinary, {0.4f, 0.2f, 0.2f}, ph.run_extension_state_);
+    const oq_power_house::DemandTuning tuning{0, 3000, 0.2f, 0.2f, 20, 10, 0.2f};
+    const oq_power_house::DemandInput reduced{clock_ms, 6.5f, -10.0f, 13.0f, 7460.0f,
+        18.72f, 18.82f, NAN, 1.0f, false};
+    ph.was_warming_ = true;
+    ph.warmup_normal_demand_state_ = still_stale;
+    const float ordinary_reference = ph.reference_tick(reduced, tuning, true);
+    assert(ordinary_reference > 5000.0f);
+    assert(ph.request(ordinary, decision, candidates, 2000, true, false, false, false,
+                      10000, NAN, ordinary_reference) == 2000.0f);
+    assert(ph.warmup_request_w_ == 2000.0f && ph.low_load_request_w(2000.0f) == 2000.0f);
+    assert(ph.request(ordinary, decision, candidates, 10000, true, false, false, false,
+                      10000, NAN, ordinary_reference) == gentle);
+    assert(ph.low_load_request_w(gentle) == ordinary_reference);
+    assert(ph.request(ordinary, decision, candidates, 0, true, false, false, false,
+                      10000, NAN, ordinary_reference) == 0.0f);
+    assert(!ph.ordinary_warmup_slew_ && std::isnan(ph.warmup_request_w_) && ph.low_load_request_w(0) == 0.0f);
+    assert(ph.slew_request(still_stale, candidates, 2060.0f, false, ph.confirmed_standstill(), 6.5f) < 2500.0f);
+    // A real compressor run uses the seeded heat-pump history, not the old house history.
+    hp1_last_applied_level = 1;
+    oq_incident_manager.outputs[0].stop_confirmed = false;
+    oq_incident_manager.outputs[0].running_confirmed = true;
+    clock_ms += 10000U;
+    assert(!ph.confirmed_standstill());
+    const oq_power_house::DemandState running_stale{5400.0f, clock_ms - 10000U, 0.0f};
+    assert(ph.slew_request(running_stale, candidates, 2060.0f, true, ph.confirmed_standstill(), 6.5f) < 2500.0f);
+    hp1_last_applied_level = 0;
+    oq_incident_manager.outputs[0].stop_confirmed = true;
+    oq_incident_manager.outputs[0].running_confirmed = false;
+    for (auto* hp : {&oq_sources::hp1, &oq_sources::hp2}) {
+      hp->working_mode.observe(0.0f, clock_ms, true);
+      hp->compressor_frequency.observe(0.0f, clock_ms, true);
+    }
+    oq_water_temp_limit_factor = 0.0f;
+    ph.slew_request(still_stale, candidates, 2060.0f, false, ph.confirmed_standstill(), 6.5f);
+    assert(!ph.ordinary_warmup_slew_ && std::isnan(ph.warmup_request_w_));
+    oq_water_temp_limit_factor = 1.0f;
+    assert(ph.slew_request(still_stale, candidates, 2060.0f, false, ph.confirmed_standstill(), 6.5f) < 2500.0f);
+    return 0;
+  }
   if (argc > 1 && std::string(argv[1]) == "physical-start") {
     oq_control_mode_code = 1;
     ph_run_extension_enabled.state = false;
@@ -824,9 +930,9 @@ int main(int argc, char** argv) {
                                                    f'-DOQ_POWER_HOUSE_LEARNING_TARGET={learning}')
                         subprocess.run([*command, str(path), '-o', str(binary)], check=True, timeout=60)
                         subprocess.run([str(binary)], check=True, timeout=20)
-                    for scenario in ('ordinary-low-load', 'physical-start', 'support-only', 'reference-interruption'):
-                        with self.subTest(duo=duo, learning=learning, scenario=scenario):
-                            subprocess.run([str(binary), scenario], check=True, timeout=20)
+                        for scenario in ('ordinary-low-load', 'physical-start', 'support-only', 'reference-interruption', 'standstill'):
+                            with self.subTest(duo=duo, learning=learning, scenario=scenario):
+                                subprocess.run([str(binary), scenario], check=True, timeout=20)
 
 
 if __name__ == '__main__':

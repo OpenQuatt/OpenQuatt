@@ -63,7 +63,6 @@ function clock(t) {
 test.beforeEach(t => {
   state.appView = "learning";
   state.learningPanel = "diagnostics";
-  state.nativeOpen = false;
   document.hidden = false;
   state.busyAction = state.houseLearningReset = "";
   state.entities = { houseLearningEnabled: { value: true, state: "ON" } };
@@ -148,7 +147,6 @@ for (const [name, payload] of [
 for (const [name, invalidate] of [
   ["navigatie", () => { setAppView("settings"); setAppView("learning"); }],
   ["verborgen", () => { document.hidden = true; }],
-  ["native", () => { state.nativeOpen = true; }],
   ["Vooruitblik", () => { state.learningPanel = "forecast"; }],
   ["write", () => { state.busyAction = "save-maxWater"; }],
   ["reset", () => { state.houseLearningReset = "pending"; }],

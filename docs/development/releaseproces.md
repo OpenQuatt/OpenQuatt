@@ -181,10 +181,10 @@ git push origin "refs/tags/${TAG}"
    Wait for its success before applying the final GitHub notes. Do not publish
    its draft early or replace generated text while publication is running.
 9. Run the [generic verifier](release-verification.md) against the exact source,
-   downloads and fresh metadata. It checks matrix-derived assets and
-   legacy EOL manifests, sizes/SHA256, OTA versions/URLs/MD5, exact Q ELF/map
-   symbols and retention, and the **post-release** Pages version and byte-identical
-   factory binaries. An earlier main-push Pages success is not the final check.
+   downloads and fresh metadata. It checks the release asset set, sizes/SHA256,
+   OTA versions/URLs/MD5, exact Q ELF/map symbols and retention, and the
+   **post-release** Pages version and byte-identical factory binaries. An earlier
+   main-push Pages success is not the final check.
 10. Confirm the published notes match the final text and provide the release,
     Tweakers and Discord links. Record the SHA, run IDs, verification result and
     any accepted risks. Do not call an unfinished/failed release complete.
@@ -233,7 +233,10 @@ never erase new dev work. Cleanup of branches/worktrees is a separate request.
 - Enabled target configs under `configs/` are secrets-free and suitable for CI builds.
 - First-install UX now lives on the GitHub Pages installer at `https://openquatt.github.io/OpenQuatt/install/`, which builds ESP Web Tools manifests dynamically in the browser against same-origin stable factory binaries mirrored onto Pages.
 - Target-specific `*-ota.manifest.json` files are intended for OTA update flows.
-- Stable releases also publish four legacy EOL manifests. They point only to the immutable v0.50.0 Waveshare/Heatpump Listener OTA binaries, never to a Q-edition binary; `dev-latest` intentionally has no legacy bridge.
+- Stable releases publish OTA manifests for the enabled targets. Waveshare and
+  Heatpump Listener OTA checks against `releases/latest/download` return HTTP 404
+  once a release without their manifests becomes the latest stable release.
+  Their last firmware remains available on [v0.50.0](https://github.com/OpenQuatt/OpenQuatt/releases/tag/v0.50.0).
 - Each firmware reads `${release_manifest_url}` from its selected config entrypoint.
 - OTA manifests and OTA binaries remain on GitHub Releases; only first-install factory binaries are mirrored onto Pages for Web Serial/CORS compatibility.
 - Workflow files must remain directly under `.github/workflows/` (GitHub does not load workflows from nested subfolders).

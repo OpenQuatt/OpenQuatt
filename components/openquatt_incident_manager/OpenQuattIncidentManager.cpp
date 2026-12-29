@@ -544,16 +544,14 @@ void OpenQuattIncidentManager::setup() {
   this->units_()[0].configured = true;
   this->units_()[1].configured = OQ_TOPOLOGY_DUO != 0;
   const uint32_t now_ms = millis();
+  credit_acquisition_started_ms_ = now_ms;
   this->rotate_action_csrf_token_();
+  const auto restored = restored_handoff();
   for (size_t slot = 0U; slot < this->units_().size(); ++slot) {
     UnitState& unit = this->units_()[slot];
     unit.last_link_round_ms = now_ms;
-    unit.boot_resume.begin(unit.configured && boot_resume_eligible(static_cast<uint8_t>(slot + 1U)), now_ms);
-    unit.restart_guard.configure(this->minimum_off_ms_, LINK_ROUND_TIMEOUT_MS);
-    const uint32_t restored_credit_ms = restored_off_credit_ms(static_cast<uint8_t>(slot + 1U));
-    unit.restart_guard.restore_credit(restored_credit_ms, true);
-    unit.restart_credit_pending = restored_credit_ms != 0U;
-    unit.restart_credit_pending_since_ms = now_ms;
+    unit.boot_resume.begin(unit.configured && (restored.hp_mask & (1U << slot)), 0U, live_boot_resume());
+    unit.restart_guard = {this->minimum_off_ms_, LINK_ROUND_TIMEOUT_MS, restored.credit_ms[slot]};
   }
   this->setup_manual_reset_persistence_(now_ms);
   for (size_t slot = 0U; slot < this->units_().size(); ++slot) {
@@ -574,6 +572,7 @@ void OpenQuattIncidentManager::loop() {
   const uint32_t now_ms = millis();
   if (elapsed_ms_(now_ms, this->last_loop_ms_) < 1000U) return;
   this->last_loop_ms_ = now_ms;
+  uint8_t resolved = 0;
 
   for (size_t slot = 0U; slot < this->units_().size(); ++slot) {
     UnitState& unit = this->units_()[slot];
@@ -589,27 +588,41 @@ void OpenQuattIncidentManager::loop() {
     }
 
     const bool credit_acquisition_active = restored_credit_acquisition_active(
-        unit.restart_credit_pending, unit.transport_seen, unit.transport_online, now_ms,
-        unit.restart_credit_pending_since_ms, RESTART_CREDIT_ACQUISITION_TIMEOUT_MS);
-    if (unit.restart_credit_pending && !credit_acquisition_active) invalidate_restart_credit_(unit);
+        unit.restart_guard.credit_pending(), unit.transport_seen, unit.transport_online, now_ms,
+        credit_acquisition_started_ms_, RESTART_CREDIT_ACQUISITION_TIMEOUT_MS);
+    if (unit.restart_guard.credit_pending() && !credit_acquisition_active) unit.restart_guard.invalidate();
     if (link_round_timeout_elapsed(now_ms, unit.last_link_round_ms, LINK_ROUND_TIMEOUT_MS)) {
       if (!credit_acquisition_active) unit.restart_guard.invalidate();
       unit.engine.observe_link_round(now_ms, false);
       unit.last_link_round_ms = now_ms;
     }
     unit.engine.tick(now_ms);
-    if (!unit.startup_released && unit.restart_guard.can_start(now_ms)) {
+    if (unit.boot_resume.stop_required(now_ms)) unit.boot_resume.cancel();
+    // A confirmed idle peer must not start on a dispatch computed before initialisation.
+    if (!unit.startup_released && !unit.boot_resume.active() && can_start_after_rest_(slot, now_ms)) {
       unit.startup_released = true;
       ESP_LOGI(TAG, "HP%u startup minimum off-time confirmed", static_cast<unsigned>(slot + 1U));
     }
+    if (!unit.boot_resume.active() &&
+        (unit.startup_released ||
+         (unit.transport_online && unit.engine.outputs().stop_confirmed && unit.boot_resume.standby(now_ms))))
+      resolved |= 1U << slot;
     this->publish_transitions_(unit, slot, now_ms);
   }
+  settle_boot_resume(resolved);
   this->publish_snapshot_(now_ms);
+}
+
+// Recheck at command time too. A peer may still be waiting for its first regular dispatch.
+bool OpenQuattIncidentManager::can_start_after_rest_(size_t slot, uint32_t now_ms) const {
+  const auto& units = this->units_();
+  return units[slot].restart_guard.can_start(now_ms) && !units[1U - slot].boot_resume.pending(now_ms);
 }
 
 bool OpenQuattIncidentManager::startup_inhibited(uint8_t hp_index) const {
   const UnitState* unit = this->unit_(hp_index);
-  return unit == nullptr || !unit->startup_released;
+  return unit == nullptr ||
+         (!unit->startup_released && !(unit->boot_resume.initialized() && unit->boot_resume.pending(millis())));
 }
 
 void OpenQuattIncidentManager::observe_boot_readback(uint8_t hp_index, uint16_t address, float value, uint32_t now_ms) {
@@ -617,75 +630,55 @@ void OpenQuattIncidentManager::observe_boot_readback(uint8_t hp_index, uint16_t 
   if (unit != nullptr) unit->boot_resume.observe(address, value, now_ms);
 }
 
-bool OpenQuattIncidentManager::boot_resume_pending(uint8_t hp_index, uint32_t now_ms) const {
-  const UnitState* unit = this->unit_(hp_index);
-  return unit != nullptr && unit->boot_resume.pending(now_ms);
+oq_boot_resume::Policy* OpenQuattIncidentManager::boot_resume(uint8_t hp_index) {
+  auto* unit = this->unit_(hp_index);
+  return unit ? &unit->boot_resume : nullptr;
 }
 
-int OpenQuattIncidentManager::boot_resume_level(uint8_t hp_index) const {
-  const UnitState* unit = this->unit_(hp_index);
-  return unit == nullptr ? 0 : unit->boot_resume.level();
-}
-
-bool OpenQuattIncidentManager::boot_resume_safety_ready(uint8_t hp_index, uint32_t now_ms) const {
-  const UnitState* unit = this->unit_(hp_index);
-  if (unit == nullptr || !unit->boot_resume.pending(now_ms) || this->restarting_ || !restart_handoff_storage_ready() ||
-      (this->manual_reset_persistence_.fault_mask() & (1U << hp_slot_(hp_index))) != 0U ||
-      (this->polling_paused_ != nullptr && this->polling_paused_->has_state() && this->polling_paused_->state))
-    return false;
-  const auto technical = unit->engine.outputs();
-  const bool link_acquired = technical.link_state == oq_incidents::LinkState::HEALTHY ||
-                             technical.link_state == oq_incidents::LinkState::RECOVERING;
-  return link_acquired && !technical.must_stop && !technical.fault_active && !technical.protection_active &&
-         unit->runtime_frequency_mapping_valid && unit->transport_online && technical.running_confirmed &&
-         this->manual_reset_persistence_.ready() && unit->boot_resume.readback_ready(now_ms) &&
-         unit->initialization_fault_snapshot_count >= INITIALIZATION_FAULT_SNAPSHOT_COUNT &&
-         elapsed_ms_(now_ms, unit->last_link_round_ms) <= LINK_ROUND_TIMEOUT_MS;
-}
-
-bool OpenQuattIncidentManager::ota_resume_candidate(uint8_t hp_index, uint32_t now_ms) const {
+bool OpenQuattIncidentManager::ota_resume_candidate(uint8_t hp_index, uint32_t now_ms, bool veto_only) const {
   const auto* unit = this->unit_(hp_index);
-  if (unit == nullptr || this->startup_inhibited(hp_index)) return false;
+  if (unit == nullptr || this->startup_inhibited(hp_index) || unit->boot_resume.active()) return false;
   const auto out = this->get_outputs(hp_index);
-  return out.link_state == oq_incidents::LinkState::HEALTHY && out.available_for_start && out.running_confirmed &&
-         !out.must_stop && !out.fault_active && !out.protection_active && unit->boot_resume.readback_ready(now_ms);
+  return out.link_state == oq_incidents::LinkState::HEALTHY && out.run_state == oq_incidents::RunState::RUNNING &&
+         out.available_for_start && out.running_confirmed && !out.must_stop && !out.fault_active &&
+         !out.protection_active && (veto_only || unit->boot_resume.readback_ready(now_ms));
 }
 
-bool OpenQuattIncidentManager::boot_protection_hold(uint8_t hp_index, uint32_t now_ms) const {
-  const UnitState* unit = this->unit_(hp_index);
-  return unit != nullptr && unit->boot_resume.protection_hold(now_ms);
-}
-
-int OpenQuattIncidentManager::update_boot_resume(uint8_t hp_index, bool abort, bool safety_ready, bool inputs_ready,
-                                                 bool allow_resume, uint32_t now_ms) {
+int OpenQuattIncidentManager::update_boot_resume(uint8_t hp_index, oq_boot_resume::Safety safety, bool inputs_ready,
+                                                 uint32_t now_ms) {
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr) return 0;
   const auto technical = unit->engine.outputs();
-  abort = abort || this->restarting_ || !restart_handoff_storage_ready() ||
-          (unit->transport_seen && !unit->transport_online) || technical.must_stop || technical.fault_active ||
-          technical.protection_active ||
-          (unit->runtime_frequency_mapping_observed && !unit->runtime_frequency_mapping_valid) ||
-          (this->manual_reset_persistence_.fault_mask() & (1U << hp_slot_(hp_index))) != 0U ||
-          (this->polling_paused_ != nullptr && this->polling_paused_->has_state() && this->polling_paused_->state);
-  const bool sources_ready = safety_ready;
-  safety_ready = safety_ready && this->boot_resume_safety_ready(hp_index, now_ms);
+  safety.abort |=
+      this->restarting_ || !restart_handoff_storage_ready() || (unit->transport_seen && !unit->transport_online) ||
+      technical.must_stop || technical.fault_active || technical.protection_active ||
+      (unit->runtime_frequency_mapping_observed && !unit->runtime_frequency_mapping_valid) ||
+      (this->manual_reset_persistence_.fault_mask() & (1U << hp_slot_(hp_index))) != 0U ||
+      (this->polling_paused_ != nullptr && this->polling_paused_->has_state() && this->polling_paused_->state);
+  const bool sources_ready = safety.ready;
+  const bool link_acquired = technical.link_state == oq_incidents::LinkState::HEALTHY ||
+                             technical.link_state == oq_incidents::LinkState::RECOVERING;
+  safety.ready &= link_acquired && unit->runtime_frequency_mapping_valid && unit->transport_online &&
+                  (technical.running_confirmed || safety.cycle) && this->manual_reset_persistence_.ready() &&
+                  unit->initialization_fault_snapshot_count >= INITIALIZATION_FAULT_SNAPSHOT_COUNT &&
+                  elapsed_ms_(now_ms, unit->last_link_round_ms) <= LINK_ROUND_TIMEOUT_MS;
   const bool was_pending = unit->boot_resume.pending(now_ms);
   // Bootstrap link recovery deliberately takes at least 60 s. Live safety
   // must be complete within 45 s, but adoption still waits for that existing
   // recovery gate. A recovery after link loss remains a must-stop above.
-  const int level =
-      unit->boot_resume.update(now_ms, abort, safety_ready, inputs_ready,
-                               allow_resume && technical.available_for_start && boot_resume_image_confirmed());
+  const bool can_apply = inputs_ready && technical.available_for_start && boot_resume_image_confirmed();
+  const int level = unit->boot_resume.update(now_ms, safety, can_apply);
   if (level > 0) {
-    unit->startup_released = true;
     unit->expected_mode = unit->active_command_mode = 2U;
-    invalidate_restart_credit_(*unit);
+    unit->restart_guard.invalidate();
     ESP_LOGI(TAG, "HP%u resumed existing heating cycle at F%d", hp_index, level);
+  } else if (was_pending && !unit->boot_resume.active() && !unit->boot_resume.stop_required(now_ms)) {
+    unit->startup_released = true;
   } else if (was_pending && !unit->boot_resume.pending(now_ms)) {
     ESP_LOGI(TAG,
              "HP%u boot acquisition ended: abort=%u sources=%u readback=%u mapping=%u online=%u available=%u "
              "running=%u snapshots=%u inputs=%u; normal safe stop/start guards apply",
-             hp_index, abort, sources_ready, unit->boot_resume.readback_ready(now_ms),
+             hp_index, safety.abort, sources_ready, unit->boot_resume.readback_ready(now_ms),
              unit->runtime_frequency_mapping_valid, unit->transport_online, technical.available_for_start,
              technical.running_confirmed, unit->initialization_fault_snapshot_count, inputs_ready);
   }
@@ -699,12 +692,7 @@ uint32_t OpenQuattIncidentManager::minimum_off_remaining_ms(uint8_t hp_index, ui
 
 void OpenQuattIncidentManager::invalidate_restart_credit(uint8_t hp_index) {
   UnitState* unit = this->unit_(hp_index);
-  if (unit != nullptr) invalidate_restart_credit_(*unit);
-}
-
-void OpenQuattIncidentManager::invalidate_restart_credit_(UnitState& unit) {
-  unit.restart_credit_pending = false;
-  unit.restart_guard.invalidate();
+  if (unit != nullptr) unit->restart_guard.invalidate();
 }
 
 void OpenQuattIncidentManager::perform_restart_(uint32_t now_ms) {
@@ -718,11 +706,10 @@ void OpenQuattIncidentManager::perform_restart_(uint32_t now_ms) {
       this->polling_paused_ != nullptr && this->polling_paused_->has_state() && !this->polling_paused_->state;
   // Snapshot confirmed running units before restarting_ closes the live gates.
   // Zero off-time credit alone never proves that a heating cycle is running.
-  const uint8_t resume_mask = polling_active ? current_running_resume_mask() : 0U;
+  restart_handoff::ResumeState state{};
+  if (polling_active) state.hp_mask = current_running_resume_mask();
   this->restarting_ = true;
-  std::array<uint32_t, 2U> credit{};
-  for (uint8_t hp = 1U; hp <= this->configured_hp_count(); ++hp) {
-    if (this->polling_paused_ == nullptr || !this->polling_paused_->has_state() || this->polling_paused_->state) break;
+  for (uint8_t hp = 1U; polling_active && hp <= this->configured_hp_count(); ++hp) {
     const UnitState* unit = this->unit_(hp);
     if (unit == nullptr) continue;
     const auto outputs = this->get_outputs(hp);
@@ -731,12 +718,12 @@ void OpenQuattIncidentManager::perform_restart_(uint32_t now_ms) {
     // start_feedback_armed additionally covers the incident start lifecycle.
     if (outputs.link_state == oq_incidents::LinkState::HEALTHY && outputs.stop_confirmed &&
         !outputs.stop_confirmation_pending && !unit->start_feedback_armed) {
-      credit[hp - 1U] = unit->restart_guard.snapshot_credit_ms(now_ms);
+      state.credit_ms[hp - 1U] = unit->restart_guard.snapshot_credit_ms(now_ms);
     }
   }
-  const bool saved = arm_restart_handoff(credit[0], credit[1], resume_mask);
+  const bool saved = arm_restart_handoff(state);
   ESP_LOGI(TAG, "Controlled restart: confirmed off-time credit HP1=%us HP2=%us (%s)",
-           static_cast<unsigned>(credit[0] / 1000U), static_cast<unsigned>(credit[1] / 1000U),
+           static_cast<unsigned>(state.credit_ms[0] / 1000U), static_cast<unsigned>(state.credit_ms[1] / 1000U),
            saved ? "saved" : "conservative fallback");
   // Even a failed write may have changed flash. Never resume normal control
   // here; the next boot consumes any possible record before enabling services.
@@ -880,7 +867,7 @@ void OpenQuattIncidentManager::observe_transport(uint8_t hp_index, bool online, 
   unit->transport_seen = true;
   unit->transport_online = online;
   if (!online) {
-    invalidate_restart_credit_(*unit);
+    unit->restart_guard.invalidate();
     unit->pump_context = {};
     unit->engine.observe_link_round(now_ms, false);
     unit->last_link_round_ms = now_ms;
@@ -896,7 +883,7 @@ void OpenQuattIncidentManager::observe_runtime_frequency_mapping(uint8_t hp_inde
   }
   unit->runtime_frequency_mapping_valid = valid;
   unit->runtime_frequency_mapping_observed = true;
-  if (!valid) invalidate_restart_credit_(*unit);
+  if (!valid) unit->restart_guard.invalidate();
   if (valid) {
     ESP_LOGI(TAG, "HP%u runtime frequency mapping validated", hp_index);
   } else {
@@ -910,29 +897,19 @@ void OpenQuattIncidentManager::observe_working_mode(uint8_t hp_index, float work
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr) return;
   unit->boot_resume.observe(2099U, working_mode, now_ms);
-  if (!std::isfinite(working_mode)) {
-    unit->working_mode_valid = false;
-    invalidate_restart_credit_(*unit);
-    return;
-  }
-  if (static_cast<int>(std::lround(working_mode)) != 0) invalidate_restart_credit_(*unit);
-  unit->working_mode = working_mode;
-  unit->working_mode_valid = true;
-  ++unit->working_mode_generation;
-  unit->rest_mode_observed_ms = now_ms;
+  if (!std::isfinite(working_mode) || std::lround(working_mode) != 0) unit->restart_guard.invalidate();
+  if (std::isfinite(working_mode)) ++unit->working_mode_generation;
 }
 
-void OpenQuattIncidentManager::observe_compressor_frequency(uint8_t hp_index, float frequency_hz, uint32_t now_ms) {
+void OpenQuattIncidentManager::observe_compressor_frequency(uint8_t hp_index, float frequency_hz, uint32_t now_ms,
+                                                            bool protected_cycle) {
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr) return;
-  unit->boot_resume.observe(2103U, frequency_hz, now_ms);
+  unit->boot_resume.observe(2103U, frequency_hz, now_ms, protected_cycle);
   if (!std::isfinite(frequency_hz) || frequency_hz < 0.0F) {
-    unit->compressor_frequency_valid = false;
-    invalidate_restart_credit_(*unit);
+    unit->restart_guard.invalidate();
     return;
   }
-  unit->compressor_frequency_hz = frequency_hz;
-  unit->compressor_frequency_valid = true;
   ++unit->compressor_frequency_generation;
 
   const oq_incidents::RunState run_state = unit->engine.outputs().run_state;
@@ -953,21 +930,21 @@ void OpenQuattIncidentManager::observe_compressor_frequency(uint8_t hp_index, fl
   observation.fresh =
       run_observation_is_fresh(waiting_for_start, waiting_for_stop, unit->engine.outputs().stop_confirmation_pending,
                                unit->stop_feedback_armed, post_command_feedback);
-  observation.mode_matches_request =
-      unit->working_mode_valid && static_cast<uint8_t>(std::lround(unit->working_mode)) == unit->expected_mode;
-  observation.stop_mode_confirmed =
-      unit->working_mode_valid && post_command_mode && static_cast<uint8_t>(std::lround(unit->working_mode)) == 0U;
+  const auto& mode = unit->boot_resume.actual_mode();
+  if (mode.seen && std::isfinite(mode.value)) {
+    const auto code = static_cast<uint8_t>(std::lround(mode.value));
+    observation.mode_matches_request = code == unit->expected_mode;
+    observation.stop_mode_confirmed = post_command_mode && code == 0;
+  }
   unit->engine.observe_run(observation);
   // Rest evidence requires a new mode sample as well as this frequency sample.
   // Cached STOPPED alone is insufficient after a communication gap.
   if (frequency_hz > 0.5F) {
-    invalidate_restart_credit_(*unit);
+    unit->restart_guard.invalidate();
   } else if (unit->transport_online && observation.fresh && observation.stop_mode_confirmed &&
-             unit->engine.outputs().stop_confirmed &&
-             static_cast<uint32_t>(now_ms - unit->rest_mode_observed_ms) <= LINK_ROUND_TIMEOUT_MS &&
+             unit->engine.outputs().stop_confirmed && mode.fresh(now_ms, LINK_ROUND_TIMEOUT_MS) &&
              feedback_generation_is_newer(unit->working_mode_generation, unit->rest_mode_generation)) {
     unit->restart_guard.observe_stopped(now_ms);
-    unit->restart_credit_pending = false;
     unit->rest_mode_generation = unit->working_mode_generation;
   }
   this->publish_transitions_(*unit, hp_slot_(hp_index), now_ms);
@@ -1090,10 +1067,11 @@ bool OpenQuattIncidentManager::request_start(uint8_t hp_index, uint8_t expected_
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr || this->odu_water_stop_required_(hp_index)) return false;
   const bool newly_armed = unit->engine.outputs().run_state == oq_incidents::RunState::STOPPED;
-  if (this->restarting_ || !restart_handoff_storage_ready() || (newly_armed && !unit->restart_guard.can_start(now_ms)))
+  if (this->restarting_ || !restart_handoff_storage_ready() ||
+      (newly_armed && !can_start_after_rest_(hp_slot_(hp_index), now_ms)))
     return false;
   if (!unit->engine.request_start(now_ms)) return false;
-  if (newly_armed) invalidate_restart_credit_(*unit);
+  if (newly_armed) unit->restart_guard.invalidate();
   unit->expected_mode = expected_mode;
   unit->active_command_mode = expected_mode;
   unit->command_mode_generation = unit->working_mode_generation;
@@ -1108,6 +1086,7 @@ bool OpenQuattIncidentManager::request_start(uint8_t hp_index, uint8_t expected_
 void OpenQuattIncidentManager::request_stop(uint8_t hp_index, uint32_t now_ms) {
   UnitState* unit = this->unit_(hp_index);
   if (unit == nullptr) return;
+  unit->boot_resume.cancel();
   const oq_incidents::DerivedOutputs stop_cause_outputs = unit->engine.outputs();
   if (unit->engine.request_stop(now_ms)) {
     uint8_t stop_reason = openquatt_decision_log::REASON_UNKNOWN;
@@ -2047,7 +2026,7 @@ oq_incidents::DerivedOutputs OpenQuattIncidentManager::outputs_for_slot_(size_t 
   // adoption itself waits for valid strategy output. Pending writes stay gated.
   const bool acquiring_running = unit.boot_resume.pending(millis()) && outputs.running_confirmed;
   if (outputs.run_state == oq_incidents::RunState::STOPPED || (!unit.startup_released && !acquiring_running)) {
-    outputs.available_for_start = outputs.available_for_start && unit.restart_guard.can_start(millis());
+    outputs.available_for_start = outputs.available_for_start && can_start_after_rest_(slot, millis());
   }
   if (!unit.runtime_frequency_mapping_valid &&
       (unit.runtime_frequency_mapping_observed || !unit.boot_resume.pending(millis()))) {
@@ -2075,7 +2054,7 @@ oq_incidents::DerivedOutputs OpenQuattIncidentManager::outputs_for_slot_(size_t 
     }
   }
   if (this->restarting_ || !restart_handoff_storage_ready() ||
-      (unit.boot_resume.stop_required(millis()) && !unit.startup_released)) {
+      (!unit.startup_released && unit.boot_resume.needs_stop(millis(), outputs))) {
     outputs.available_for_start = false;
     outputs.must_stop = true;
   }

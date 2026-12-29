@@ -28,7 +28,7 @@ const payload = () => ({ schema: 1, model: "knmi_harmonie_arome_netherlands", co
 test.beforeEach(() => {
   state.root = null; invalidateWeatherForecast(); state.learningDisplayMode = "actual";
   window.location.pathname = "/";
-  state.appView = "learning"; state.learningPanel = "forecast"; state.nativeOpen = false; state.busyAction = ""; state.drafts = {};
+  state.appView = "learning"; state.learningPanel = "forecast"; state.busyAction = ""; state.drafts = {};
   state.entities = { houseLearningEnabled: entity(true), weatherEnabled: entity(true), weatherLocation: entity("Brummen"), weatherStatus: entity("observing"),
     weatherIssuedEpoch: entity(epoch + 840), weatherTemperature30m: entity(99), weatherTemperature1h: entity(98), weatherTemperature3h: entity(97) };
   state.houseLearningStatus = null; state.houseLearningStatusError = ""; document.hidden = false;

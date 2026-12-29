@@ -19,7 +19,7 @@ blocking calls are not replaced with unconditional success.
 | `setup` | Each of nine PSRAM failures, complete buffer release, no internal fallback, missing web server/mutex, unavailable status/download, successful default autostart |
 | `lifecycle` | Capture only through `loop()`, zero-uptime first sample, stop/start/restart, real lock contention, opt-out/idempotency, save/sync failure, persisted preference on reboot, eight-hour rolling and millis wrap |
 | `configuration` | Single/Duo capabilities, deduplication, immutable previous values, missing source state, real string-pool pressure, eviction/compaction and scratch failure |
-| `sensor-sources` | Initial CIC fallback with a valid local PT1000, switch to Local, missing PT1000/proxy values, fallback and recovery in real exported delta samples for Single and Duo |
+| `sensor-sources` | Initial HA input fallback with a valid local PT1000, switch to Local, missing PT1000/proxy values, fallback and recovery in real exported delta samples for Single and Duo |
 | `retention` | Six-hour minimum with the real default schema, sixteen-hour ring rollover, timestamp ranges, immutable snapshots, restart/append/retry interleavings, all snapshot/writer allocation failures, overlapping exports, aborted HTTP, empty recording and HH:MM boundaries |
 | `cooperative-export` | Budget pauses outside the mutex, mostly unchanged fields, escaped strings, millis wrap, restart/sampling during a pause, overlapping export rejection, aborted send and slow retry; exported sample data remains identical |
 | `http` | Registered production handler, methods/path boundaries, origin/CSRF rejection before mutation, obsolete timed start, deferred restart, persistence failure and range-argument overflow |

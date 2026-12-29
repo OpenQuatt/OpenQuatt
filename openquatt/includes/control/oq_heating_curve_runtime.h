@@ -40,6 +40,8 @@ class Runtime {
     this->reset_outside_ema_();
     this->reset_request_(0);
   }
+  bool demand_end_confirmed() const { return this->demand_end_confirmed_; }
+
   void write_pid_output(float pid_output, int demand_max_f, bool ot_room_temperature_fresh,
                         bool ot_room_setpoint_fresh) {
     if (id(oq_heat_mode_code) != 1) {
@@ -132,6 +134,7 @@ class Runtime {
     id(oq_curve_demand_continuous) = demand.demand_continuous;
     id(oq_curve_demand_pre_guardrail) = demand.demand_pre_guardrail;
     id(oq_curve_heat_request_active) = demand.next.heat_request_active;
+    this->demand_end_confirmed_ = demand.valid && !demand.next.heat_request_active;
     id(oq_curve_stop_arm_ms) = demand.next.stop_arm_ms;
     id(oq_curve_off_since_ms) = demand.next.off_since_ms;
     id(oq_curve_restart_inhibit_active) = demand.next.restart_inhibit_active;
@@ -273,16 +276,9 @@ class Runtime {
     if (!hold_allowed) this->reset_dual_holds_();
     const uint32_t now_ms = static_cast<uint32_t>(millis());
     const auto frequency = oq_frequency_runtime::capture();
-    bool any_resume_pending = oq_hp_operation::allows(1U) && id(oq_incident_manager).boot_resume_pending(1, now_ms);
-#if OQ_TOPOLOGY_DUO
-    any_resume_pending |= oq_hp_operation::allows(2U) && id(oq_incident_manager).boot_resume_pending(2, now_ms);
-#endif
     const auto capture_candidate = [&](uint8_t hp, int previous) {
-      return oq_hp_candidate::candidate_during_boot_resume(
-          oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(hp), previous,
-                                           oq_hp_operation::allows(hp)),
-          id(oq_incident_manager).boot_resume_pending(hp, now_ms), id(oq_incident_manager).boot_resume_level(hp),
-          any_resume_pending, oq_odu::EXTENDED_PHYSICAL_LEVEL_MAX);
+      return oq_hp_candidate::candidate_state(id(oq_incident_manager).get_outputs(hp), previous,
+                                              oq_hp_operation::allows(hp));
     };
     auto hp1_candidate = capture_candidate(1, id(hp1_last_applied_level));
     hp1_candidate.minimum_off_ready = oq_hp_candidate::minimum_off_ready(
@@ -293,25 +289,6 @@ class Runtime {
         now_ms, id(hp2_last_stop_ms), config.minimum_off_ms, id(hp2_last_applied_level));
 #else
     const oq_hp_candidate::HpCandidateState hp2_candidate;
-#endif
-    const auto fixed_boot_level = [&](uint8_t hp, oq_hp_candidate::HpCandidateState& candidate, bool protection_cycle) {
-      const bool pending = id(oq_incident_manager).boot_resume_pending(hp, now_ms);
-      const bool boot_hold = id(oq_incident_manager).boot_protection_hold(hp, now_ms) && !protection_cycle;
-      if (candidate.must_stop || (!pending && !boot_hold)) return 0;
-      // Availability, fixed constraints and model/suspect retention must all
-      // observe the same frequency veto before selecting the surviving owner.
-      if (candidate.previous_applied_level > 0 &&
-          !frequency.frequency_allowed(hp == 1, 2, candidate.previous_applied_level)) {
-        candidate.must_stop = true;
-        return 0;
-      }
-      return candidate.previous_applied_level;
-    };
-    const int hp1_fixed_level = fixed_boot_level(
-        1, hp1_candidate, id(hp1_4_way_valve).state || id(hp1_defrost).state || id(hp1_prot_oil_return).state);
-#if OQ_TOPOLOGY_DUO
-    const int hp2_fixed_level = fixed_boot_level(
-        2, hp2_candidate, id(hp2_4_way_valve).state || id(hp2_defrost).state || id(hp2_prot_oil_return).state);
 #endif
     const bool hp1_available = oq_hp_candidate::may_serve_candidate(hp1_candidate);
     const bool hp2_available = oq_hp_candidate::may_serve_candidate(hp2_candidate);
@@ -400,12 +377,6 @@ class Runtime {
     const int previous_hp1 = hp1_candidate.previous_applied_level;
     const int previous_hp2 = hp2_candidate.previous_applied_level;
     const auto candidate = [&](int candidate_hp1, int candidate_hp2, float target_power_w) {
-      // Score the command the actuator can actually apply during boot hold.
-      // The capacity scale remains the full owner capacity, so a held
-      // low level cannot hide legitimate demand for the available peer.
-      if ((hp1_fixed_level > 0 && candidate_hp1 != hp1_fixed_level) ||
-          (hp2_fixed_level > 0 && candidate_hp2 != hp2_fixed_level))
-        return oq_curve::invalid_dispatch_candidate();
       if ((candidate_hp1 > 0 && !hp1_available) || (candidate_hp2 > 0 && !hp2_available))
         return oq_curve::invalid_dispatch_candidate();
       if ((candidate_hp1 > 0 && !frequency.frequency_allowed(true, 2, candidate_hp1)) ||
@@ -433,7 +404,6 @@ class Runtime {
 
     int single_owner = oq_curve::pick_single_owner(demand_active, id(oq_curve_single_owner_hp), previous_hp1 > 0,
                                                    previous_hp2 > 0, lead_is_hp1);
-    if (demand_active && (hp1_fixed_level > 0) != (hp2_fixed_level > 0)) single_owner = hp1_fixed_level > 0 ? 1 : 2;
     if (single_owner == 1 && !hp1_available)
       single_owner = hp2_available ? 2 : 0;
     else if (single_owner == 2 && !hp2_available)
@@ -477,9 +447,8 @@ class Runtime {
     const bool owner_hp1 = single_owner != 2;
     const int owner_level = owner_hp1 ? previous_hp1 : previous_hp2;
     const int owner_request = owner_hp1 ? best_single.hp1_level : best_single.hp2_level;
-    const bool owner_fixed = (owner_hp1 ? hp1_fixed_level : hp2_fixed_level) > 0;
     const uint32_t owner_last_start_ms = owner_hp1 ? id(hp1_last_start_ms) : id(hp2_last_start_ms);
-    const bool recovery_can_stage = recovery_without_defrost && !startup_grace && !demand_rundown && !owner_fixed &&
+    const bool recovery_can_stage = recovery_without_defrost && !startup_grace && !demand_rundown &&
                                     best_single.valid && owner_level > 0 && owner_level == owner_max &&
                                     demand_u >= 0.95f && temperature_error_c >= tuning.dual_emergency_temp_err_c &&
                                     !oq_curve::elapsed_window_active(now_ms, owner_last_start_ms, startup_grace_ms);
@@ -524,8 +493,7 @@ class Runtime {
         this->duo_holds_.emergency.update(hold_allowed && emergency_dual, now_ms) / 60000.0f;
     const bool forced_capacity =
         this->duo_holds_.emergency.ready(static_cast<uint32_t>(std::max(1, tuning.dual_emergency_hold_min)) * 60000UL);
-    // A boot-held owner can only serve at its fixed level. Keep the ordinary hold for its peer.
-    const bool regular_duo_needed = heat_phase ? owner_fixed && owner_capacity_w > 0.0f : !single_sufficient;
+    const bool regular_duo_needed = !heat_phase && !single_sufficient;
     const bool dual_on = demand_active && best_duo.valid && !startup_grace && !demand_rundown &&
                          (dual_defrost || (!defrost_active && duo_better && floor_reached &&
                                            dispatch_u >= duo_enable_min_u && regular_duo_needed &&
@@ -566,9 +534,7 @@ class Runtime {
         id(oq_dual_hp_enable_hold_elapsed_accum_min) = 0.0f;
       }
     }
-    const bool dual_enabled = demand_active && best_duo.valid &&
-                              (dual_defrost || id(oq_dual_hp_enabled) ||
-                               ((hp1_fixed_level > 0 || hp2_fixed_level > 0) && both_applied && !best_single.valid));
+    const bool dual_enabled = demand_active && best_duo.valid && (dual_defrost || id(oq_dual_hp_enabled));
     if (!demand_active) {
       id(oq_curve_capacity_mode_code) = 0;
     } else if (dual_enabled) {
@@ -592,13 +558,8 @@ class Runtime {
                                              (previous_hp1 > 0 || previous_hp2 > 0) &&
                                              model.pair(previous_hp1, previous_hp2).valid();
     if (active_pair_model_available) hp1_model_available = hp2_model_available = true;
-    const bool hp1_fixed_model_missing = hp1_fixed_level > 0 && !std::isfinite(level_power_w(true, hp1_fixed_level));
-    const bool hp2_fixed_model_missing = hp2_fixed_level > 0 && !std::isfinite(level_power_w(false, hp2_fixed_level));
-    const bool active_model_missing =
-        (previous_hp1 > 0 && !hp1_candidate.must_stop &&
-         (!hp1_model_available || (!active_pair_model_available && hp1_fixed_model_missing))) ||
-        (previous_hp2 > 0 && !hp2_candidate.must_stop &&
-         (!hp2_model_available || (!active_pair_model_available && hp2_fixed_model_missing)));
+    const bool active_model_missing = (previous_hp1 > 0 && !hp1_candidate.must_stop && !hp1_model_available) ||
+                                      (previous_hp2 > 0 && !hp2_candidate.must_stop && !hp2_model_available);
     const bool idle_model_missing =
         previous_hp1 <= 0 && previous_hp2 <= 0 && !hp1_model_available && !hp2_model_available;
     if (demand_active && (active_model_missing || (!best_single.valid && !best_duo.valid && idle_model_missing))) {
@@ -638,15 +599,13 @@ class Runtime {
     oq_curve::DispatchCandidate best;
     if (demand_active && hp1_available) {
       for (int level = 1; level <= frequency.automatic_level_limit(true, 2); ++level) {
-        if (hp1_fixed_level > 0 && level != hp1_fixed_level) continue;
         if (!std::isfinite(powers[level])) continue;
         const oq_curve::DispatchCandidate item{true, level, 0, powers[level], std::fabs(powers[level] - target_power_w),
                                                1,    0};
         if (oq_curve::better_dispatch_candidate(item, best, hp1_candidate.previous_applied_level, 0)) best = item;
       }
       hp1_level = best.valid ? best.hp1_level : 0;
-      if (!model_available ||
-          (hp1_fixed_level > 0 && (hp1_fixed_level > level_cap || !std::isfinite(powers[hp1_fixed_level]))))
+      if (!model_available)
         hp1_level =
             oq_hp_candidate::preserve_active_topology_without_model(true, hp1_candidate, hp2_candidate).hp1_level;
     }
@@ -681,6 +640,7 @@ class Runtime {
   static bool working_mode_heating_(float mode) { return std::isfinite(mode) && std::lround(mode) == 2; }
   void reset_control_() {
     this->last_pid_output_ = NAN;
+    this->demand_end_confirmed_ = false;
     this->intent_state_ = {};
     this->setpoint_started_request_ = false;
     id(oq_curve_fast_intent_code) = 0;
@@ -746,6 +706,7 @@ class Runtime {
 
   bool last_oil_return_mask_active_{false};
   float last_pid_output_{NAN};
+  bool demand_end_confirmed_{false};
   oq_heat_intent::State intent_state_;
   bool setpoint_started_request_{false};
   bool dispatch_snapshot_initialized_{false};

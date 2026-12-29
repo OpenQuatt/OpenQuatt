@@ -39,10 +39,35 @@ import {
 } from '../../scripts/hil/session.mjs';
 import {
   heatingPower,
+  setCalibratedLocalSupplyFixture,
   v2PowerInput,
 } from './scenarios/v2-performance.mjs';
 import { runInputSourceScenarios } from './scenarios/input-sources.mjs';
 import { waitNumber } from '../../scripts/hil/wait.mjs';
+
+test('local supply fixture reaches each target with an existing PT1000 calibration', async () => {
+  for (const offset of [-0.73, 0.46]) {
+    const rawValues = [];
+    let rawSupply = 22.5;
+    const controller = {
+      async value(domain, name) {
+        assert.equal(domain, 'sensor');
+        if (name === 'HIL Water Supply Source Code') return 1;
+        if (name === 'HIL Water Supply Calibration Offset') return offset;
+        assert.equal(name, 'HIL System Supply Temperature');
+        return rawSupply + offset;
+      },
+      async setNumber(name, value) {
+        assert.equal(name, 'HIL Local Supply Fixture');
+        rawSupply = value;
+        rawValues.push(value);
+      },
+    };
+    const targets = [30.66, 48.94, 30.66, 22.5];
+    for (const target of targets) await setCalibratedLocalSupplyFixture(controller, target);
+    assert.deepEqual(rawValues, targets.map((target) => target - offset));
+  }
+});
 
 test('the setpoint-validity stage receives the simulator client it drives', async () => {
   // Regression guard for a stage that was registered and documented but could

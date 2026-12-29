@@ -24,6 +24,7 @@ inline void reset_task_runtime_state() {
   id(oq_flow_autotune_abort) = false;
   id(oq_flow_autotune_active) = false;
   id(oq_flow_autotune_state) = 0;
+  id(oq_flow_calibration_ipwm) = 1000;
   id(oq_air_purge_active) = false;
   id(oq_air_purge_abort) = false;
   id(oq_air_purge_state) = 0;

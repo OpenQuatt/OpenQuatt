@@ -176,9 +176,7 @@ void test_feedback_hold_prefers_upshift_before_starting_peer() {
     check(2, 1);
     limits = tuning();
     running.levels[4].electrical_w = 450.0f;
-    running.fixed_level = 2;
-    check(2, 1);
-    running.fixed_level = 0;
+    check(4, 0);  // Ordinary feedback still permits the more efficient single-unit upshift.
     running.candidate.available_for_start = false;
     check(2, 1);
     running.candidate.available_for_start = true;
@@ -493,7 +491,7 @@ void test_extension_uses_only_active_units() {
     assert(minimum_active_candidate(in, tuning()).thermal_w == 3000);
     running.stop_inhibited = false;
     assert(minimum_active_candidate(in, tuning()).thermal_w == 3000);
-    running.fixed_level = 4;
+    running.levels[3].allowed = false;
     assert(minimum_active_candidate(in, tuning()).thermal_w == 4000);
     running.candidate.must_stop = true;
     assert(!minimum_active_candidate(in, tuning()).valid);

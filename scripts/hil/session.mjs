@@ -12,9 +12,10 @@ export const controllerSettings = [
   { key: 'enabled', domain: 'switch', name: 'OpenQuatt Enabled', kind: 'switch', sinceSchema: 4 },
   { key: 'cmOverride', domain: 'select', name: 'CM Override', kind: 'select' },
   { key: 'silentMode', domain: 'select', name: 'Silent Mode Override', kind: 'select', sinceSchema: 4 },
-  { key: 'cicPolling', domain: 'switch', name: 'CIC - Enable polling', kind: 'switch' },
+  { key: 'cicPolling', domain: 'switch', name: 'CIC - Enable polling', kind: 'switch', optional: true },
   { key: 'otEnabled', domain: 'switch', name: 'OpenTherm Enabled', kind: 'switch' },
   { key: 'waterSupplySource', domain: 'select', name: 'Water Supply Source', kind: 'select' },
+  { key: 'localWaterSupplyTempSource', domain: 'select', name: 'Local Water Supply Temp Source', kind: 'select', optional: true },
   { key: 'outsideSource', domain: 'select', name: 'Outside Temperature Source', kind: 'select' },
   { key: 'roomSource', domain: 'select', name: 'Room Temperature Source', kind: 'select' },
   { key: 'setpointSource', domain: 'select', name: 'Room Setpoint Source', kind: 'select' },
@@ -116,6 +117,7 @@ async function readSettings(client, settings) {
   const values = await client.values(settings);
   const result = {};
   for (const setting of settings) {
+    if (setting.optional && values[setting.key] == null) continue;
     result[setting.key] = normalizeSettingValue(setting, values[setting.key]);
   }
   return result;
@@ -178,7 +180,7 @@ function valuesMatch(setting, actual, expected) {
 
 function settingsForSnapshot(settings, values, schema) {
   return settings.filter((setting) =>
-    (setting.sinceSchema ?? 3) <= schema || Object.hasOwn(values ?? {}, setting.key));
+    Object.hasOwn(values ?? {}, setting.key) || (!setting.optional && (setting.sinceSchema ?? 3) <= schema));
 }
 
 export function validateSnapshot(snapshot) {

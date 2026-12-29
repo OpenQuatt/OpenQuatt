@@ -60,13 +60,7 @@ interval:
       - lambda: |-
           float inlet_c = id(${secondary_water_out_temp_id}).state;
           if (id(oq_boiler_only_active) && id(oq_strategy_active_code) == 3) {
-            // An invalid raw response must revoke the inlet immediately, even
-            // while the displayed temperature still holds the last good value.
-            const auto& inlet = oq_sources::${secondary_hp_id}.water_out;
-            inlet_c = id(${secondary_hp_id}_is_online) &&
-                              inlet.fresh(oq_sources::monotonic_ms(), ${oq_hp_water_temp_stale_s} * 1000ULL)
-                          ? inlet.value + id(${secondary_hp_id}_water_out_temp_offset).state
-                          : NAN;
+            inlet_c = oq_boiler_only_runtime::power_house_inlet_c(${oq_hp_water_temp_stale_s} * 1000ULL);
           }
           oq_boiler_dispatch_runtime::tick(
               {${oq_hp_cold_start_boiler_target_c}, ${oq_cm_min_flow_lph}, ${oq_water_cp_j_per_kgk}}, inlet_c);

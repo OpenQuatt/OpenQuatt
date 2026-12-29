@@ -141,7 +141,6 @@ test("automatic theme patches all existing surfaces without replacing active con
   };
   globalThis.document = { documentElement: createThemeElement(), body: createThemeElement() };
   state.root = root;
-  state.nativeOpen = false;
   let renders = 0;
   setRenderCallback(() => { renders += 1; });
   t.after(() => {

@@ -1,7 +1,8 @@
 import { refreshTariffChart } from "../core/electricity-tariff-forecast.js";
+import { isTariffHistoryOpen } from "../core/navigation.js";
 import { patchTariffChart } from "./electricity-tariff-chart.js";
 import { formatFrequencyRangeLabel, patchFrequencyExclusionDetails } from "../features/frequency-exclusion.js";
-import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
+import { getBinaryEntityState, getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
 import { renderOqIcon, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "../core/config.js";
 import { isCurveMode } from "../core/domain-helpers.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
@@ -21,22 +22,29 @@ import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettings
 import { formatAmps, renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
 import { getHeatingSourceChoiceStatus, renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
 import { renderSettingsCloudSection } from "./cloud.js";
-import { renderSettingsMqttSection, renderSettingsOpenThermCicSection, renderSettingsSensorSelectionSection } from "./integrations.js";
+import { renderSettingsMqttSection, renderSettingsOpenThermSection, renderSettingsSensorSelectionSection } from "./integrations.js";
 import { renderSettingsPrivacySection, renderSettingsPrivacyUnavailable } from "./privacy.js";
 import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAccessSecuritySection } from "./security.js";
 import { renderSettingsCounterServiceSection, renderSettingsServiceSection } from "./service.js";
 import { renderSettingsSilentSection } from "./silent.js";
 import { renderSettingsBackupSection, renderSettingsTrendSection } from "./storage.js";
 import { patchTariffSourceFields, renderSettingsTariffsSection } from "./tariffs.js";
+import { patchTariffHistory } from "../features/tariff-corrections.js";
 import { renderSettingsWaterSection } from "./water.js";
 import { escapeHtml } from "../core/html.js";
 import { getSettingsSelectModel, getSettingsSwitchModel } from "./field-models.js";
 
+export { renderContractPlanner } from "./tariff-contract-planner.js";
+
 export function patchTariffSettings() {
-  if (state.appView === "settings" && state.settingsGroup === "tariffs") {
-    patchTariffSourceFields(state.root);
+  const tariffs = state.appView === "settings" && state.settingsGroup === "tariffs";
+  const history = isTariffHistoryOpen() ? state.root?.querySelector("[data-oq-tariff-history]") : null;
+  if (tariffs) {
+    if (!history) patchTariffSourceFields(state.root);
     patchTariffChart();
   }
+  const summary = tariffs && !history ? state.root?.querySelector("[data-oq-tariff-history-summary]") : null;
+  patchTariffHistory(history, summary);
   void refreshTariffChart();
 }
 
@@ -148,7 +156,7 @@ function syncFrequencyRangeControl(control) {
         ? [renderSettingsBackupSection()]
         : activeGroup === "integrations"
             ? [
-                renderSettingsOpenThermCicSection(),
+                renderSettingsOpenThermSection(),
                 renderSettingsMqttSection(),
                 renderSettingsSensorSelectionSection(),
               ]
@@ -181,6 +189,12 @@ function syncFrequencyRangeControl(control) {
     const activeGroup = SETTINGS_GROUP_IDS.has(state.settingsGroup) ? state.settingsGroup : SETTINGS_GROUPS[0].id;
     if (activeGroup === "service" || (activeGroup === "integrations" && state.focusedField)) {
       return false;
+    }
+    if (activeGroup === "integrations") {
+      const unknownSwitch = stack.querySelector("[data-oq-pt1000-unknown]");
+      const knownSwitch = stack.querySelector('[data-control-key="pt1000IgnoreFaults"]');
+      if ((unknownSwitch && getBinaryEntityState("pt1000IgnoreFaults") !== null)
+          || (knownSwitch && getBinaryEntityState("pt1000IgnoreFaults") === null)) return false;
     }
 
     const navButtons = nav.querySelectorAll(".oq-settings-group-button");

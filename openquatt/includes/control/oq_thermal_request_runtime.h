@@ -75,6 +75,7 @@ class Runtime {
     this->last_strategy_hp2_ = strategy_hp2;
     const auto cadence = oq_request::cadence_decision(config.now_ms, id(oq_heat_last_loop_ms), loop_target_ms);
     if (!cadence.due) return;
+    oq_request::requested_dispatch_ms = 0;
     id(oq_heat_last_loop_ms) = config.now_ms;
 
     const int demand_max_f = std::max(0, config.demand_max_f);
@@ -101,7 +102,9 @@ class Runtime {
       this->run_inactive_(config, mode, startup_inhibit_active, minimum_runtime_ms, frequency, raw, post_cap, cap);
       return;
     }
+    const uint32_t dispatch = mode.curve ? id(oq_curve_request_last_loop_ms) : id(oq_ph_request_last_loop_ms);
     this->run_automatic_(config, mode, startup_inhibit_active, minimum_runtime_ms, frequency, raw, post_cap, cap);
+    if (!mode.cooling) oq_request::requested_dispatch_ms = dispatch;
   }
 
  private:

@@ -56,11 +56,10 @@ struct FakeIncidentManager {
   std::array<oq_hp_restart_guard::Policy, 2> restart_guards{};
   std::array<bool, 2> inhibited{};
   std::array<oq_boot_resume::Policy, 2> boot{};
-  bool boot_resume_pending(unsigned hp, uint32_t now) const { return boot[hp - 1].pending(now); }
-  bool boot_protection_hold(unsigned hp, uint32_t now) const { return boot[hp - 1].protection_hold(now); }
-  int boot_resume_level(unsigned hp) const { return boot[hp - 1].level(); }
-  int update_boot_resume(unsigned hp, bool abort, bool safety, bool inputs, bool adopt, uint32_t now) {
-    return boot[hp - 1].update(now, abort || get_outputs(hp).must_stop, safety, inputs, adopt);
+  oq_boot_resume::Policy* boot_resume(unsigned hp) { return &boot.at(hp - 1); }
+  int update_boot_resume(unsigned hp, oq_boot_resume::Safety safety, bool inputs, uint32_t now) {
+    safety.abort |= get_outputs(hp).must_stop;
+    return boot[hp - 1].update(now, safety, inputs);
   }
   oq_incidents::DerivedOutputs get_outputs(unsigned hp) const {
     const unsigned slot = hp - 1;
@@ -145,6 +144,7 @@ oq_odu::RuntimeFrequencySnapshotStorage hp2_runtime_frequency_snapshot_storage{}
 FakeSelect hp2_set_working_mode{};
 FakeSensor hp2_water_in_temp_offset{};
 FakeSelect hp_generation{};
+int oq_flow_calibration_ipwm{1000};
 bool oq_air_purge_abort{};
 bool oq_air_purge_active{};
 int oq_air_purge_phase{};
@@ -312,7 +312,7 @@ inline void reset() {
   oq_boot_resume_runtime::ota_hold_reader = nullptr;
   oq_boot_resume_runtime::minimum_flow_lph = 700;
   oq_boot_resume_runtime::read_sources = [](uint64_t) {
-    return oq_boot_resume_runtime::Sources{true, true, true, 1000};
+    return oq_boot_resume_runtime::Sources{true, true, 1000, 38, 55, false, false, true};
   };
   assert(queued(true, 3999, 4));  // Every gate test starts from a currently authorized pending request.
 }

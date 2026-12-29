@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <cmath>
+
 // OpenQuatt <-> Chill controller link protocol ("chill link", version 1).
 //
 // OpenQuatt coordinates external Chill cooling units over the local network. This
@@ -48,6 +50,19 @@
 //             water-side valve open (else closed). Older controllers ignore bits1-7, so
 //             they simply stay off.
 //   35  2  setpoint in 0.1 degC, signed
+//   37  1  startup sound (a kStartupSounds id) the controller plays when the unit gets power; it
+//             keeps the last one it received. Optional (appended field): OpenQuatt only appends
+//             it for a controller that reports kFeatureStartupSound in its telemetry, because
+//             older controllers reject a longer command.
+//   38  1  on/off as OpenQuatt shows it (OnOff: 1 off, 2 on; 0 unknown): the user's switch for
+//             this unit, also while the coordination keeps it idle or held off; off while OpenQuatt
+//             does not run the unit at all. Optional (appended field, after the startup sound, which
+//             is then kStartupSoundKeep when OpenQuatt sends none): OpenQuatt only appends it for a
+//             controller that reports kFeatureButton.
+//   39  1  button presses handled: the controller's press counter (telemetry byte 58) as OpenQuatt
+//             last took it in, for this controller session. With 38 the controller shows at once what
+//             its presses do: the on/off, flipped once for every press OpenQuatt has not handled yet.
+//             Optional (appended field, after 38; missing while OpenQuatt does not take presses).
 //
 // Telemetry payload (controller -> broadcast, only while OpenQuatt commands it).
 // Display values only: no decision in OpenQuatt depends on them. Older OpenQuatt
@@ -75,6 +90,13 @@
 //   53  2  minutes the attention has lasted (0xffff = unknown); optional (appended field)
 //   55  2  minutes until the controller releases the unit by itself (0xffff = not on a
 //             timer); optional (appended field)
+//   57  1  features: bit0 the controller takes the startup sound from the command
+//             (kFeatureStartupSound), bit1 it has an on/off button (kFeatureButton);
+//             optional (appended field, missing = none)
+//   58  1  presses of the controller's on/off button, a counter that wraps at 256 and
+//             starts at 0 when the controller starts; meaningful only with kFeatureButton.
+//             OpenQuatt switches the unit on or off for each new press. Optional
+//             (appended field)
 //
 // A receiver applies a payload only from an authentic frame of a bound peer
 // session with a new sequence number. It binds a peer session (a nonce it has not
@@ -129,9 +151,69 @@ enum class FlowTest : uint8_t {
   ABORTED = 5,  // stopped early (cancelled, fault or lost contact with the unit)
   UNSUPPORTED = 0xff,
 };
+// Features a controller reports in its telemetry (appended field).
+constexpr uint8_t kFeatureStartupSound = 0x01;  // takes the startup sound from the command
+constexpr uint8_t kFeatureButton = 0x02;        // has an on/off button; telemetry carries its presses
+
+// Startup sound the controller plays when the unit gets power. Ids are part of the protocol:
+// never renumber or reuse one. The key is the option both sides show; the selects on both sides
+// store the position of their option, so new entries go at the end of this table only;
+// the tunes themselves live in the controller firmware, which falls back to its default for an
+// id it does not know. kStartupSoundKeep in a command keeps the controller's own setting.
+constexpr uint8_t kStartupSoundOff = 0;
+constexpr uint8_t kStartupSoundDefault = 1;
+constexpr uint8_t kStartupSoundCustom = 200;  // the melody the user entered on the controller
+constexpr uint8_t kStartupSoundKeep = 0xff;
+struct StartupSound {
+  uint8_t id;
+  const char* key;
+};
+constexpr StartupSound kStartupSounds[] = {
+    {kStartupSoundOff, "uit"},
+    // OpenChill's own tunes.
+    {kStartupSoundDefault, "dansje"},
+    {2, "oq chill"},
+    {3, "zigzag"},
+    {4, "bovenin"},
+    {5, "schommel"},
+    {6, "raketje"},
+    {7, "pingpong"},
+    {8, "trillertje"},
+    {9, "vraag en antwoord"},
+    // Public-domain classics.
+    {20, "wilhelm tell"},
+    {21, "bergkoning"},
+    {22, "ode an die freude"},
+    {23, "the entertainer"},
+    {24, "westminster"},
+    {25, "kleine nachtmusik"},
+    {26, "fur elise"},
+    {27, "alla turca"},
+    {kStartupSoundCustom, "eigen melodie"},
+};
+
+// The key for an id, or nullptr for an id this side does not know.
+inline const char* startup_sound_key(uint8_t id) {
+  for (const auto& sound : kStartupSounds) {
+    if (sound.id == id) return sound.key;
+  }
+  return nullptr;
+}
+
+// The id for a key, or kStartupSoundKeep for a key this side does not know.
+inline uint8_t startup_sound_id(const char* key) {
+  if (key == nullptr) return kStartupSoundKeep;
+  for (const auto& sound : kStartupSounds) {
+    if (strcmp(sound.key, key) == 0) return sound.id;
+  }
+  return kStartupSoundKeep;
+}
+
 // Purge request: the unit's compressor and pump stay off while OpenQuatt circulates;
 // first with the water-side valve closed, then open (abstract; the controller maps it).
 enum class Purge : uint8_t { NONE = 0, VALVE_CLOSED = 1, VALVE_OPEN = 2 };
+// The unit's on/off as OpenQuatt shows it to the user (command byte 38).
+enum class OnOff : uint8_t { UNKNOWN = 0, OFF = 1, ON = 2 };
 // Purge as the controller reports it. UNSUPPORTED: older firmware.
 enum class PurgeState : uint8_t {
   NONE = 0,
@@ -399,9 +481,12 @@ struct Command {
   Mode mode = Mode::OFF;
   bool enable = false;
   float setpoint_c = NAN;
-  FanMode fan = FanMode::DEFAULT;  // DEFAULT: the controller keeps its own fan setting
-  bool flow_test = false;          // only without enable: run the water-side flow test
-  Purge purge = Purge::NONE;       // only without enable and flow test
+  FanMode fan = FanMode::DEFAULT;             // DEFAULT: the controller keeps its own fan setting
+  bool flow_test = false;                     // only without enable: run the water-side flow test
+  Purge purge = Purge::NONE;                  // only without enable and flow test
+  uint8_t startup_sound = kStartupSoundKeep;  // appended only when not kStartupSoundKeep (or with on_off)
+  OnOff on_off = OnOff::UNKNOWN;              // appended when known (or with presses_handled)
+  int16_t presses_handled = -1;               // 0-255: appended when known
 };
 
 // Display values the controller reports while OpenQuatt commands it. NAN / -1 = unknown.
@@ -423,6 +508,8 @@ struct Telemetry {
   Attention attention = Attention::UNSUPPORTED;  // appended field
   int32_t attention_min = -1;                    // minutes the attention has lasted (appended field)
   int32_t release_min = -1;                      // minutes until the controller releases the unit (appended field)
+  uint8_t features = 0;                          // kFeature* bits (appended field)
+  uint8_t button_presses = 0;                    // on/off button presses, wrapping (appended field)
   FanMode fan_mode = FanMode::DEFAULT;           // the active preset; DEFAULT = unknown
   bool flags_valid = false;                      // the three relay flags below are known
   bool compressor = false;
@@ -433,7 +520,7 @@ struct Telemetry {
 enum class Parse : uint8_t { OK = 0, FOREIGN, MALFORMED };
 
 inline int16_t encode_deci(float celsius) {
-  if (!isfinite(celsius)) return 0;
+  if (!std::isfinite(celsius)) return 0;
   float deci = celsius * 10.0f;
   if (deci > 32000.0f) deci = 32000.0f;
   if (deci < -32000.0f) deci = -32000.0f;
@@ -444,7 +531,7 @@ inline float decode_deci(uint16_t raw) { return static_cast<float>(static_cast<i
 
 // Telemetry values carry an explicit "unknown" instead of a validity flag per field.
 inline uint16_t encode_deci_or_unknown(float value) {
-  if (!isfinite(value)) return static_cast<uint16_t>(kUnknownDeci);
+  if (!std::isfinite(value)) return static_cast<uint16_t>(kUnknownDeci);
   const int16_t deci = encode_deci(value);
   return static_cast<uint16_t>(deci == kUnknownDeci ? kUnknownDeci + 1 : deci);
 }
@@ -511,7 +598,7 @@ inline size_t encode_status(const Header& h, const Status& s, const Key& key, ui
   if (out == nullptr || cap < body + kTagLen || static_cast<uint8_t>(s.active_mode) > 2) return 0;
   write_header(h, FrameType::STATUS, out);
   size_t p = kHeaderLen;
-  const bool water_valid = isfinite(s.water_out_c);
+  const bool water_valid = std::isfinite(s.water_out_c);
   out[p++] = static_cast<uint8_t>(s.active_mode);
   const uint8_t tank = static_cast<uint8_t>(s.tank) <= 4 ? static_cast<uint8_t>(s.tank) : 0;
   out[p++] = static_cast<uint8_t>((s.flow_ok ? 0x01 : 0) | (s.fault ? 0x02 : 0) | (water_valid ? 0x04 : 0) |
@@ -528,8 +615,12 @@ inline size_t encode_status(const Header& h, const Status& s, const Key& key, ui
 
 // A command enables the controller only for a real mode with a finite setpoint.
 inline size_t encode_command(const Header& h, const Command& c, const Key& key, uint8_t* out, size_t cap) {
-  if (out == nullptr || cap < kCommandFrameLen || static_cast<uint8_t>(c.mode) > 2) return 0;
-  const bool enable = c.enable && c.mode != Mode::OFF && isfinite(c.setpoint_c);
+  const bool handled = c.presses_handled >= 0 && c.presses_handled <= 255;
+  const bool on_off = c.on_off == OnOff::OFF || c.on_off == OnOff::ON || handled;  // the presses follow on/off
+  const bool sound = c.startup_sound != kStartupSoundKeep || on_off;               // on/off follows the sound
+  const size_t len = kCommandFrameLen + (sound ? 1 : 0) + (on_off ? 1 : 0) + (handled ? 1 : 0);
+  if (out == nullptr || cap < len || static_cast<uint8_t>(c.mode) > 2) return 0;
+  const bool enable = c.enable && c.mode != Mode::OFF && std::isfinite(c.setpoint_c);
   write_header(h, FrameType::COMMAND, out);
   size_t p = kHeaderLen;
   memcpy(out + p, c.target.bytes, kIdLen);
@@ -547,12 +638,16 @@ inline size_t encode_command(const Header& h, const Command& c, const Key& key, 
   out[p++] = static_cast<uint8_t>(enable ? (0x01 | (fan << 1)) : service);
   put_u16(out + p, static_cast<uint16_t>(enable ? encode_deci(c.setpoint_c) : 0));
   p += 2;
+  // Appended fields: only for a controller that reported it can take them.
+  if (sound) out[p++] = c.startup_sound;
+  if (on_off) out[p++] = static_cast<uint8_t>(c.on_off) <= 2 ? static_cast<uint8_t>(c.on_off) : 0;
+  if (handled) out[p++] = static_cast<uint8_t>(c.presses_handled);
   append_tag(out, p, key);
   return p + kTagLen;
 }
 
 inline size_t encode_telemetry(const Header& h, const Telemetry& t, const Key& key, uint8_t* out, size_t cap) {
-  if (out == nullptr || cap < kMinTelemetryFrameLen + 9) return 0;
+  if (out == nullptr || cap < kMinTelemetryFrameLen + 11) return 0;
   write_header(h, FrameType::TELEMETRY, out);
   size_t p = kHeaderLen;
   const float temps[] = {t.water_in_c, t.room_c, t.air_coil_c, t.discharge_c, t.suction_c, t.suction_bar};
@@ -582,6 +677,8 @@ inline size_t encode_telemetry(const Header& h, const Telemetry& t, const Key& k
   p += 2;
   put_u16(out + p, encode_rpm(t.release_min));
   p += 2;
+  out[p++] = t.features;
+  out[p++] = t.button_presses;
   append_tag(out, p, key);
   return p + kTagLen;
 }
@@ -633,8 +730,9 @@ inline Parse parse_status(const uint8_t* buf, size_t len, Status& out) {
   return Parse::OK;
 }
 
+// Accepts trailing bytes before the tag: fields appended by a newer OpenQuatt.
 inline Parse parse_command(const uint8_t* buf, size_t len, Command& out) {
-  if (buf == nullptr || len != kCommandFrameLen) return Parse::MALFORMED;
+  if (buf == nullptr || len < kCommandFrameLen || len > kMaxFrameLen) return Parse::MALFORMED;
   size_t p = kHeaderLen;
   memcpy(out.target.bytes, buf + p, kIdLen);
   p += kIdLen;
@@ -649,6 +747,14 @@ inline Parse parse_command(const uint8_t* buf, size_t len, Command& out) {
   out.purge = out.enable || out.flow_test || (flags & 0x10) == 0 ? Purge::NONE
               : (flags & 0x20) != 0                              ? Purge::VALVE_OPEN
                                                                  : Purge::VALVE_CLOSED;
+  p += 2;
+  // Appended fields: present only from an OpenQuatt that knows them.
+  out.startup_sound = p < len - kTagLen ? buf[p] : kStartupSoundKeep;
+  p++;
+  const uint8_t on_off = p < len - kTagLen ? buf[p] : 0;
+  out.on_off = on_off == 1 ? OnOff::OFF : on_off == 2 ? OnOff::ON : OnOff::UNKNOWN;
+  p++;
+  out.presses_handled = p < len - kTagLen ? buf[p] : -1;
   return Parse::OK;
 }
 
@@ -707,6 +813,8 @@ inline Parse parse_telemetry(const uint8_t* buf, size_t len, Telemetry& out) {
     out.release_min = out.attention != Attention::UNSUPPORTED ? decode_rpm(get_u16(buf + p)) : -1;
     p += 2;
   }
+  if (p < body_end) out.features = buf[p++];
+  if (p < body_end) out.button_presses = buf[p++];
   return Parse::OK;
 }
 
@@ -805,6 +913,7 @@ struct MasterSlot {
   Status status;
   Seen telemetry_seen;  // last telemetry applied (bound session only)
   Telemetry telemetry;
+  uint32_t telemetry_nonce = 0;  // the controller session `telemetry` came from
 };
 
 struct DiscoveredPeer {
@@ -899,6 +1008,7 @@ inline RxResult master_receive_telemetry(Master& m, const Header& h, const uint8
   session.echo = h.challenge;
   slot.telemetry = t;
   slot.telemetry_seen = seen_at(now_ms);
+  slot.telemetry_nonce = h.nonce;
   return RxResult::ACCEPTED;
 }
 
@@ -964,9 +1074,28 @@ inline const Telemetry* master_telemetry(const Master& m, size_t slot, uint32_t 
   return seen_within(s.telemetry_seen, now_ms, kLinkStaleMs) ? &s.telemetry : nullptr;
 }
 
+// A button report counts only while it is this fresh (two reports plus a margin), so a press from
+// before a gap in the reports is never applied late.
+constexpr uint32_t kButtonReportMaxAgeMs = 2 * kStatusIntervalMs + 1000;
+
+// The on/off button of a connected controller (kFeatureButton): its press counter and the
+// controller session that counter belongs to (it restarts at 0 with each session). False without
+// a fresh report from a controller with a button.
+inline bool master_button(const Master& m, size_t slot, uint32_t now_ms, uint8_t& presses, uint32_t& session) {
+  const Telemetry* t = master_telemetry(m, slot, now_ms);
+  if (t == nullptr || (t->features & kFeatureButton) == 0) return false;
+  const MasterSlot& s = m.slots[slot];
+  if (!seen_within(s.telemetry_seen, now_ms, kButtonReportMaxAgeMs)) return false;
+  presses = t->button_presses;
+  session = s.telemetry_nonce;
+  return true;
+}
+
 // Builds the next command frame for a paired slot whose address is known; 0 otherwise.
 inline size_t master_build_command(Master& m, size_t slot, Mode mode, float setpoint_c, uint8_t* out, size_t cap,
-                                   FanMode fan = FanMode::DEFAULT, bool flow_test = false, Purge purge = Purge::NONE) {
+                                   FanMode fan = FanMode::DEFAULT, bool flow_test = false, Purge purge = Purge::NONE,
+                                   uint8_t startup_sound = kStartupSoundKeep, OnOff on_off = OnOff::UNKNOWN,
+                                   int16_t presses_handled = -1) {
   if (slot >= m.slot_count || !m.slots[slot].paired || m.slots[slot].ip == 0) return 0;
   MasterSlot& s = m.slots[slot];
   Header h;
@@ -983,6 +1112,9 @@ inline size_t master_build_command(Master& m, size_t slot, Mode mode, float setp
   c.fan = fan;
   c.flow_test = mode == Mode::OFF && flow_test;
   c.purge = mode == Mode::OFF && !c.flow_test ? purge : Purge::NONE;
+  c.startup_sound = startup_sound;
+  c.on_off = on_off;
+  c.presses_handled = presses_handled;
   return encode_command(h, c, s.key, out, cap);
 }
 
@@ -1111,7 +1243,7 @@ inline size_t telemetry_json(const Telemetry& t, char* out, size_t cap) {
   } decis[] = {{"wi", t.water_in_c},  {"rt", t.room_c},    {"ac", t.air_coil_c},
                {"td", t.discharge_c}, {"ts", t.suction_c}, {"ps", t.suction_bar}};
   for (const auto& field : decis) {
-    if (!isfinite(field.value)) continue;
+    if (!std::isfinite(field.value)) continue;
     key(field.name);
     if (at) at = json_append_deci(out, cap, at, field.value);
   }
@@ -1158,6 +1290,10 @@ inline size_t telemetry_json(const Telemetry& t, char* out, size_t cap) {
       key("aw");
       if (at) at = json_append_uint(out, cap, at, static_cast<uint32_t>(t.release_min));
     }
+  }
+  if (t.features != 0) {
+    key("fe");
+    if (at) at = json_append_uint(out, cap, at, t.features);
   }
   if (at) at = json_append(out, cap, at, "}");
   return at;
@@ -1283,8 +1419,11 @@ inline Command controller_effective_command(const Controller& c, uint32_t now_ms
   off.target = c.self;
   if (!controller_linked(c, now_ms)) return off;
   if (!c.command.enable) {
-    off.flow_test = c.command.flow_test;  // the flow test only runs while commands keep arriving
-    off.purge = c.command.purge;          // so does the purge
+    off.flow_test = c.command.flow_test;          // the flow test only runs while commands keep arriving
+    off.purge = c.command.purge;                  // so does the purge
+    off.startup_sound = c.command.startup_sound;  // a setting, also while the unit is off
+    off.on_off = c.command.on_off;                // the user's switch, also while the unit is held off
+    off.presses_handled = c.command.presses_handled;
     return off;
   }
   return c.command;

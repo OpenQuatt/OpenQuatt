@@ -17,7 +17,7 @@ const {
   getBoilerOpenThermCapability,
   getSupportedBoilerConnectionOptions,
 } = await import("../js/src/settings/boiler.js");
-const { renderSettingsOpenThermCicSection } = await import("../js/src/settings/integrations.js");
+const { renderSettingsOpenThermSection } = await import("../js/src/settings/integrations.js");
 const {
   ENTITY_DEFS,
   FAST_OVERVIEW_KEYS,
@@ -390,7 +390,7 @@ test("R1 diagnostics shows selection state without stale OpenTherm details", () 
   };
 
   try {
-    const html = renderSettingsOpenThermCicSection();
+    const html = renderSettingsOpenThermSection();
     assert.match(html, /OpenTherm ketel \(OTB\)/);
     assert.match(html, /Niet geselecteerd/);
     assert.doesNotMatch(html, /Waterdruk/);
@@ -401,7 +401,7 @@ test("R1 diagnostics shows selection state without stale OpenTherm details", () 
   }
 });
 
-test("integration diagnostics separates thermostat, boiler control, OTB and CiC", () => {
+test("integration diagnostics separates thermostat, boiler control and OTB", () => {
   const previousEntities = state.entities;
   state.entities = {
     otEnabled: { value: true },
@@ -422,7 +422,7 @@ test("integration diagnostics separates thermostat, boiler control, OTB and CiC"
   };
 
   try {
-    const html = renderSettingsOpenThermCicSection();
+    const html = renderSettingsOpenThermSection();
     assert.match(html, /OpenTherm thermostaat \(OTT\)/);
     assert.match(html, /Statusbericht \(ID 0\) actueel/);
     assert.match(html, /Thermostaat tapwater/);
@@ -430,12 +430,10 @@ test("integration diagnostics separates thermostat, boiler control, OTB and CiC"
     assert.match(html, /Ketelregeling/);
     assert.match(html, /OpenTherm ketel \(OTB\)/);
     assert.match(html, />Geverifieerd</);
-    assert.match(html, /CiC-feed/);
     assert.match(html, /Waterdruk/);
     assert.match(html, /De aansluiting van de cv-ketel/);
     assert.match(html, /Instellingen → Installatie/);
-    assert.match(html, /CiC JSON-feed inlezen/);
-    assert.doesNotMatch(html, /Quatt-app via CiC|cicCompatibilityMode/);
+    assert.doesNotMatch(html, /Quatt-app via CiC|CiC-feed|CiC JSON-feed inlezen|cicCompatibilityMode/);
     assert.doesNotMatch(html, /thermostaatbus, ketelaansturing/);
   } finally {
     state.entities = previousEntities;

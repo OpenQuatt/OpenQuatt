@@ -2,7 +2,6 @@
     main: "https://github.com/OpenQuatt/OpenQuatt/releases/latest",
     dev: "https://github.com/OpenQuatt/OpenQuatt/releases/tag/dev-latest",
   };
-  export const OFFICIAL_ESPHOME_UI_URL = "https://oi.esphome.io/v3/www.js";
   export const ENTITY_REFRESH_CONCURRENCY = 2;
   export const FAST_VIEW_ENTITY_REFRESH_CONCURRENCY = 4;
   export const TREND_HISTORY_REFRESH_INTERVAL_MS = 60000;
@@ -108,6 +107,7 @@
     ["usageTelemetryChoiceConfigured", DOMAIN_BINARY_SENSOR, "Usage statistics choice configured"],
     ["usageTelemetryInstallationId", DOMAIN_TEXT_SENSOR, "Usage statistics installation ID"],
     ["houseLearningEnabled", DOMAIN_SWITCH, "Power House Passive Learning"],
+    ["pt1000IgnoreFaults", DOMAIN_SWITCH, "PT1000 Ignore Faults"],
     ["houseLearningReset", DOMAIN_BUTTON, "Power House Learning Reset"],
     ["measurementArchiveEnabled", DOMAIN_SWITCH, "Measurement Archive enabled"],
     ["measurementArchiveStatus", DOMAIN_TEXT_SENSOR, "Meetarchief"],
@@ -273,20 +273,6 @@
     ["pt1000ReadProblem", DOMAIN_BINARY_SENSOR, "PT1000 read problem"],
     ["waterSupplyTempFallbackActive", DOMAIN_BINARY_SENSOR, "Water Supply Temp Fallback Active"],
     ["flowMismatch", DOMAIN_BINARY_SENSOR, "Flow mismatch (HP1 vs HP2)"],
-    ["cicPollingEnabled", DOMAIN_SWITCH, "CIC - Enable polling"],
-    ["cicFeedUrl", DOMAIN_TEXT, "CIC - Feed URL"],
-    ["cicWaterSupplyTemp", DOMAIN_SENSOR, "CIC - Water Supply Temp"],
-    ["cicBoilerWaterPressure", DOMAIN_SENSOR, "CIC - Boiler Water Pressure"],
-    ["cicControlSetpoint", DOMAIN_SENSOR, "CIC - Control setpoint"],
-    ["cicRoomSetpoint", DOMAIN_SENSOR, "CIC - Room setpoint"],
-    ["cicRoomTemp", DOMAIN_SENSOR, "CIC - Room temperature"],
-    ["cicFlowrate", DOMAIN_SENSOR, "CIC - Flowrate (filtered)"],
-    ["cicLastSuccessAge", DOMAIN_SENSOR, "CIC - Last success age"],
-    ["cicChEnabled", DOMAIN_BINARY_SENSOR, "CIC - CH enabled"],
-    ["cicChEnableValid", DOMAIN_BINARY_SENSOR, "CIC - CH enable valid"],
-    ["cicCoolingEnabled", DOMAIN_BINARY_SENSOR, "CIC - Cooling enabled"],
-    ["cicJsonFeedOk", DOMAIN_BINARY_SENSOR, "CIC - JSON Feed OK"],
-    ["cicDataStale", DOMAIN_BINARY_SENSOR, "CIC - Data stale"],
     ["otEnabled", DOMAIN_SWITCH, "OpenTherm Enabled"],
     ["otThermostatChEnable", DOMAIN_BINARY_SENSOR, "OT - Thermostat CH Enable"],
     ["otThermostatDhwEnable", DOMAIN_BINARY_SENSOR, "OT - Thermostat DHW Enable"],
@@ -348,6 +334,15 @@
     ["boilerPowerTestResultQuality", DOMAIN_TEXT_SENSOR, "Boiler power test result quality"],
     ["boilerPowerTestActive", DOMAIN_BINARY_SENSOR, "Boiler power test active"],
     ["boilerPowerTestStatus", DOMAIN_TEXT_SENSOR, "Boiler power test status"],
+    ["qFlowPath", DOMAIN_SELECT, "Q Flow Path"],
+    ["flowEmergencyStatus", DOMAIN_TEXT_SENSOR, "Emergency Flow Status"],
+    ["flowEmergencyRange", DOMAIN_TEXT_SENSOR, "Emergency Flow Range"],
+    ["flowCalibrationStart", DOMAIN_BUTTON, "Flow Calibration Start"],
+    ["flowCalibrationAbort", DOMAIN_BUTTON, "Flow Calibration Abort"],
+    ["flowCalibrationStatus", DOMAIN_TEXT_SENSOR, "Flow Calibration Status"],
+    ["flowCalibrationRemaining", DOMAIN_SENSOR, "Flow Calibration Remaining Estimate"],
+    ["flowCalibrationPoints", DOMAIN_TEXT_SENSOR, "Flow Calibration Points"],
+    ["flowCalibrationEstimate", DOMAIN_SENSOR, "Estimated Flow"],
     ["flowAutotuneStart", DOMAIN_BUTTON, "Flow Autotune Start"],
     ["flowAutotuneAbort", DOMAIN_BUTTON, "Flow Autotune Abort"],
     ["flowAutotuneApply", DOMAIN_BUTTON, "Apply Flow Autotune Kp-Ki"],
@@ -407,7 +402,6 @@
     ["hp2WaterOutOffset", DOMAIN_NUMBER, "HP2 water out temperature offset"],
     ["waterSupplyPt1000CalibrationOffset", DOMAIN_NUMBER, "Water Supply PT1000 Calibration Offset"],
     ["waterSupplyDs18b20CalibrationOffset", DOMAIN_NUMBER, "Water Supply DS18B20 Calibration Offset"],
-    ["waterSupplyCicCalibrationOffset", DOMAIN_NUMBER, "Water Supply CIC Calibration Offset"],
     ["waterSupplyHaInputCalibrationIdentity", DOMAIN_TEXT, "Water Supply HA Input Calibration Identity"],
     ["waterSupplyHaInputCalibrationOffset", DOMAIN_NUMBER, "Water Supply HA Input Calibration Offset"],
     ["hp1WaterInOffsetSuggested", DOMAIN_NUMBER, "HP calibration HP1 water in offset suggested"],
@@ -799,8 +793,10 @@
     ["chillReportedMode2", DOMAIN_SENSOR, "Chill 2 gerapporteerde modus"],
     ["chillCommand1", DOMAIN_TEXT_SENSOR, "Chill 1 commando"],
     ["chillBlocked1", DOMAIN_TEXT_SENSOR, "Chill 1 blokkade"],
+    ["chillLastMode1", DOMAIN_TEXT_SENSOR, "Chill 1 laatste modus"],
     ["chillCommand2", DOMAIN_TEXT_SENSOR, "Chill 2 commando"],
     ["chillBlocked2", DOMAIN_TEXT_SENSOR, "Chill 2 blokkade"],
+    ["chillLastMode2", DOMAIN_TEXT_SENSOR, "Chill 2 laatste modus"],
     ["chillCommissioningStatus", DOMAIN_TEXT_SENSOR, "Chill inbedrijfstelling"],
     ["chillCommandSetpoint1", DOMAIN_SENSOR, "Chill 1 commando-setpoint"],
     ["chillCommandSetpoint2", DOMAIN_SENSOR, "Chill 2 commando-setpoint"],
@@ -823,6 +819,9 @@
     // Fan preset per unit (laag / normaal / hoog) and the display telemetry JSON.
     ["chillFanMode1", DOMAIN_SELECT, "Chill 1 ventilatorstand"],
     ["chillFanMode2", DOMAIN_SELECT, "Chill 2 ventilatorstand"],
+    // Startup sound per unit (oq_chill_link::kStartupSounds keys); only for a controller that takes it.
+    ["chillStartupSound1", DOMAIN_SELECT, "Chill 1 opstartgeluid"],
+    ["chillStartupSound2", DOMAIN_SELECT, "Chill 2 opstartgeluid"],
     ["chillTelemetry1", DOMAIN_TEXT_SENSOR, "Chill 1 meetwaarden"],
     ["chillTelemetry2", DOMAIN_TEXT_SENSOR, "Chill 2 meetwaarden"],
     ["apply", DOMAIN_BUTTON, "Complete setup", false],
@@ -1045,18 +1044,21 @@
       label: `chillLabel${slot}`,
       linkState: `chillLinkState${slot}`,
       manualMode: `chillManualMode${slot}`,
+      lastMode: `chillLastMode${slot}`,
       waterTank: `chillWaterTank${slot}`,
       fanMode: `chillFanMode${slot}`,
+      startupSound: `chillStartupSound${slot}`,
       telemetry: `chillTelemetry${slot}`,
     },
   }));
   // Per-slot writable configuration shown in the Chill settings section.
   // (The target temperature is set on the unit's card in the Chill tab.)
-  export const CHILL_SLOT_CONFIG_FIELDS = ["enabled", "heatAssist", "waterMin", "waterMax"];
+  export const CHILL_SLOT_CONFIG_FIELDS = ["enabled", "heatAssist", "waterMin", "waterMax", "startupSound"];
   // Per-slot read-only status shown in the Chill monitoring tab.
-  export const CHILL_SLOT_STATUS_FIELDS = ["enabled", "commissioned", "flowTest", "purge", "label", "linkState", "manualMode", "waterTank", "heatAssist", "flowOk", "fault", "running", "usable", "waterOut", "command", "blocked", "hookupReversed", "commandSetpoint", "fanMode", "telemetry", "peerId"];
-  // Per-slot pairing state the settings section needs to show paired units and the add flow.
-  export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned"];
+  export const CHILL_SLOT_STATUS_FIELDS = ["enabled", "commissioned", "flowTest", "purge", "label", "linkState", "manualMode", "lastMode", "waterTank", "heatAssist", "flowOk", "fault", "running", "usable", "waterOut", "command", "blocked", "hookupReversed", "commandSetpoint", "fanMode", "telemetry", "peerId"];
+  // Per-slot pairing state the settings section needs to show paired units and the add flow
+  // (the telemetry says whether the controller takes a startup sound).
+  export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned", "telemetry"];
   export const CHILL_SETTINGS_KEYS = [
     CHILL_MASTER_KEY,
     ...CHILL_SLOT_CONFIGS.flatMap((panel) => CHILL_SLOT_CONFIG_FIELDS.map((field) => panel.keys[field])),
@@ -1139,7 +1141,6 @@
   export const SUPPLY_CALIBRATION_BACKUP_KEYS = [
     "waterSupplyPt1000CalibrationOffset",
     "waterSupplyDs18b20CalibrationOffset",
-    "waterSupplyCicCalibrationOffset",
     "waterSupplyHaInputCalibrationIdentity",
     "waterSupplyHaInputCalibrationOffset",
   ];
@@ -1185,8 +1186,6 @@
     "waterSupplyTempFallbackActive",
     "flowMismatch",
     "boilerFaultFallbackEnabled",
-    "cicPollingEnabled",
-    "cicDataStale",
     "otEnabled",
     "otThermostatStatusValid",
     "otLinkProblem",
@@ -1210,8 +1209,6 @@
     "pt1000ReadProblem",
     "waterSupplyTempFallbackActive",
     "flowMismatch",
-    "cicPollingEnabled",
-    "cicDataStale",
     "otEnabled",
     "otThermostatStatusValid",
     "otLinkProblem",
@@ -1239,6 +1236,12 @@
     "boilerPowerTestActive",
     "boilerPowerTestStatus",
     "boilerHeatPower",
+    "flowCalibrationStart",
+    "flowCalibrationAbort",
+    "flowCalibrationStatus",
+    "flowCalibrationRemaining",
+    "flowCalibrationPoints",
+    "flowCalibrationEstimate",
     "flowAutotuneStart",
     "flowAutotuneAbort",
     "flowAutotuneApply",
@@ -1354,7 +1357,6 @@
     "defrostBoilerSupportEnabled",
     "boilerFaultFallbackEnabled",
   ];
-  export const CIC_POLLING_SETTING_KEYS = ["cicPollingEnabled", "cicFeedUrl", "cicDataStale"];
   export const OPENTHERM_DIAGNOSTIC_KEYS = [
     "otThermostatChEnable",
     "otThermostatDhwEnable",
@@ -1408,19 +1410,8 @@
     "otbResponseCount",
     "otbLastResponseId",
   ];
-  export const CIC_POLLING_DIAGNOSTIC_KEYS = [
-    "cicJsonFeedOk",
-    "cicWaterSupplyTemp",
-    "cicBoilerWaterPressure",
-    "cicControlSetpoint",
-    "cicRoomSetpoint",
-    "cicRoomTemp",
-    "cicFlowrate",
-    "cicLastSuccessAge",
-    "cicChEnabled",
-    "cicCoolingEnabled",
-  ];
   export const SENSOR_SELECTION_KEYS = [
+    "qFlowPath",
     "waterSupplySource",
     "localWaterSupplyTempSource",
     "controllerFlowMeter",
@@ -1436,6 +1427,8 @@
     "coolingDewPointSource",
   ];
   export const SENSOR_SELECTION_STATE_KEYS = [
+    "flowEmergencyStatus",
+    "flowEmergencyRange",
     "supplyTemp",
     "waterSupplyTempEffectiveSource",
     "waterSupplyTempEsp",
@@ -1522,8 +1515,6 @@
     "heatingEnableEffectiveSource",
     "otThermostatChEnable",
     "otThermostatStatusValid",
-    "cicChEnabled",
-    "cicChEnableValid",
     "heatingEnableHa",
     "heatingEnableHaValid",
     "apiInputCoolingEnable",
@@ -1553,11 +1544,6 @@
     "hpGeneration",
     "flowSource",
     "qFlowSource",
-    "cicPollingEnabled",
-    "cicFeedUrl",
-    "cicJsonFeedOk",
-    "cicDataStale",
-    "cicFlowrate",
     "controllerFlow",
     "flowSelected",
     "flowLocal",
@@ -1580,12 +1566,6 @@
     "otLinkProblem",
     "otRoomTemp",
     "otRoomSetpoint",
-    "cicPollingEnabled",
-    "cicFeedUrl",
-    "cicJsonFeedOk",
-    "cicDataStale",
-    "cicRoomTemp",
-    "cicRoomSetpoint",
     "roomTempHa",
     "roomTempHaValid",
     "apiInputRoomTemperature",
@@ -1813,7 +1793,6 @@
     "compressorCyclingWarning2h",
     "compressorCyclingWarning72h",
     "alternatingCompressorStartsWarning",
-    "cicDataStale",
     "otLinkProblem",
     "flowOutputIpwm",
     ...hpEntityKeys("hp1", ["CompressorStarts2h", "CompressorStarts6h", "CompressorStarts24h", "CompressorStarts72h"]),
@@ -1882,7 +1861,6 @@
     "flowSelectedRoute",
     "flowLocal",
     "controllerFlow",
-    "cicFlowrate",
     ...hpEntityKeyPairs(["PumpIpwmCommand", "PumpIpwmFeedback", "FourWay"]),
     "boilerCommandHeatRequest",
     "boilerRelayTargetState",
@@ -1912,7 +1890,6 @@
     "waterSupplyTempEsp",
     "waterSupplyTempPt1000",
     "waterSupplyTempDs18b20",
-    "cicWaterSupplyTemp",
     "waterSupplyTempHa",
     "waterSupplyTempHaValid",
     "waterSupplyCalibrationOffset",
@@ -1926,14 +1903,9 @@
     "heatingCurveModifierSource",
     "heatingCurveModifierHaEffectiveValid",
     "curveModifier",
-    "cicPollingEnabled",
-    "cicJsonFeedOk",
-    "cicLastSuccessAge",
     "outsideTempHaValid",
     "roomTempHaValid",
     "roomSetpointHaValid",
-    "cicRoomTemp",
-    "cicRoomSetpoint",
     "outsideTempHa",
     "roomTempHa",
     "roomSetpointHa",
@@ -2348,8 +2320,6 @@
     ...OPENTHERM_DIAGNOSTIC_KEYS,
     ...BOILER_DIAGNOSTIC_KEYS,
     ...OTB_DIAGNOSTIC_KEYS,
-    ...CIC_POLLING_SETTING_KEYS,
-    ...CIC_POLLING_DIAGNOSTIC_KEYS,
     ...SENSOR_SELECTION_KEYS,
     ...SENSOR_SELECTION_STATE_KEYS,
     ...FLOW_SETTING_KEYS,
@@ -2376,6 +2346,8 @@
   export const SETTINGS_BACKUP_EXPECTED_EXTRA_KEYS = new Set(["setupComplete", "openquattResumeAt", "firmwareUpdateChannel"]);
   export const SETTINGS_BACKUP_EXCLUDED_KEYS = new Set([
     "installationTopology",
+    // Store the physical Q flow source. The emergency selection lasts until reboot.
+    "qFlowPath",
     // The operator choice applies only to the physical units of this controller.
     "hpOperationMode",
     "preferredConnection",
@@ -2387,7 +2359,6 @@
     "weatherLocation",
     "weatherEnabled",
     ...COMMISSIONING_STATE_KEYS,
-    "cicDataStale",
     "otLinkProblem",
     "otbChCommand",
     "otbControlSetpointCommand",
@@ -2450,8 +2421,6 @@
       labelKey: "backupSections.integrations",
       keys: [
         "otEnabled",
-        "cicPollingEnabled",
-        "cicFeedUrl",
       ],
     },
     {

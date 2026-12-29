@@ -79,7 +79,7 @@ import { t } from "../i18n/index.js";
   }
 
   export function shouldPollLoginAuthStatus() {
-    if (state.nativeOpen || state.systemModal !== "login") {
+    if (state.systemModal !== "login") {
       return false;
     }
     const status = state.authStatus || {};

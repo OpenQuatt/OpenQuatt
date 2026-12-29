@@ -63,7 +63,7 @@ beforeEach(() => {
     drafts: {}, inputDrafts: {}, savingTimeFields: new Set(), timeWriteRevision: 0,
     loadingEntities: false, busyAction: "", controlNotice: "", controlError: "",
     appView: "settings", settingsGroup: "cooling", systemModal: "",
-    nativeOpen: false, deviceReconnectMode: "", updateModalOpen: false, quickStartModalOpen: false,
+    deviceReconnectMode: "", updateModalOpen: false, quickStartModalOpen: false,
     optionalMissingEntities: {},
   });
   document.activeElement = null;

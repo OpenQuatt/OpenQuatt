@@ -2,10 +2,10 @@ name: PR Test Firmware Publish
 
 on:
   workflow_run:
-    workflows: [PR Test Firmware Build]
+    workflows: [PR Test Firmware Build, PR Test Firmware Cleanup Signal]
     types: [completed]
-  pull_request_target:
-    types: [unlabeled, closed]
+  schedule:
+    - cron: '17 3 * * 1'
 
 permissions: {}
 
@@ -15,6 +15,7 @@ jobs:
     if: >-
       ${{
         github.event_name == 'workflow_run' &&
+        github.event.workflow_run.name == 'PR Test Firmware Build' &&
         github.event.workflow_run.event == 'pull_request' &&
         github.event.workflow_run.conclusion == 'success'
       }}
@@ -185,8 +186,8 @@ jobs:
       contents: write
       pull-requests: read
     concurrency:
-      group: pr-test-firmware-${{ needs.validate-pr-test-build.outputs.pr_number }}
-      cancel-in-progress: false
+      group: pr-test-firmware-release-${{ needs.validate-pr-test-build.outputs.pr_number }}
+      queue: max
     steps:
       - name: Checkout trusted base code
         uses: actions/checkout@v6
@@ -350,64 +351,109 @@ jobs:
 
           PUBLISH_COMPLETE=true
 
-  delete-pr-test-release:
-    runs-on: ubuntu-latest
+  find-stale-pr-test-releases:
     if: >-
       ${{
-        github.event_name == 'pull_request_target' &&
-        (
-          github.event.action == 'closed' ||
-          (github.event.action == 'unlabeled' && github.event.label.name == 'test-firmware')
-        )
+        github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.name == 'PR Test Firmware Cleanup Signal' &&
+         github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.conclusion == 'success')
       }}
+    runs-on: ubuntu-latest
     permissions:
-      contents: write
-    concurrency:
-      group: pr-test-firmware-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      contents: read
+      issues: read
+    outputs:
+      pr_numbers: ${{ steps.inventory.outputs.pr_numbers }}
     steps:
-      - name: Delete PR test release
+      - name: Find PRs that may need cleanup
+        id: inventory
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          REPO_API="repos/${GITHUB_REPOSITORY}"
+          RELEASE_TAGS="$(gh api --paginate "${REPO_API}/releases?per_page=100" \
+            --jq '.[] | select(.prerelease == true) | .tag_name')"
+          TAGS="$(gh api "${REPO_API}/git/matching-refs/tags/pr-")"
+          LABELED="$(gh api --paginate --slurp "${REPO_API}/issues?state=all&labels=test-firmware&per_page=100")"
+
+          # Include orphan tags so a failed tag deletion can be retried.
+          # Include closed labeled PRs even if publication never completed.
+          # The cleanup job checks current state again before any write.
+          PR_NUMBERS="$(jq -cn \
+            --arg releases "${RELEASE_TAGS}" --argjson tags "${TAGS}" --argjson labeled "${LABELED}" '
+            def pr_number: capture("^pr-(?<number>[1-9][0-9]*)$").number;
+            [$labeled[][] | select(has("pull_request"))] as $prs |
+            ([$releases | split("\n")[] | pr_number] +
+             [$tags[] | .ref | ltrimstr("refs/tags/") | pr_number] +
+             [$prs[] | select(.state == "closed" and .pull_request.merged_at != null)
+                     | .number | tostring] |
+             unique) -
+            [$prs[] | select(.state == "open") | .number | tostring]
+          ')"
+          echo "pr_numbers=${PR_NUMBERS}" >> "${GITHUB_OUTPUT}"
+
+  delete-pr-test-release:
+    needs: find-stale-pr-test-releases
+    if: ${{ needs.find-stale-pr-test-releases.outputs.pr_numbers != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        pr_number: ${{ fromJSON(needs.find-stale-pr-test-releases.outputs.pr_numbers) }}
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: pr-test-firmware-release-${{ matrix.pr_number }}
+      queue: max
+    steps:
+      - name: Delete PR test release and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ matrix.pr_number }}
+        run: |
+          [[ "${PR_NUMBER}" =~ ^[1-9][0-9]*$ ]]
           TAG="pr-${PR_NUMBER}"
-          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>release-view.err; then
-            gh release delete "${TAG}" --repo "${GITHUB_REPOSITORY}" --yes --cleanup-tag
-          elif grep -qi "not found" release-view.err; then
-            echo "No PR test release ${TAG} found."
+          REPO_API="repos/${GITHUB_REPOSITORY}"
+
+          if RELEASE="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" \
+                         --json tagName,isPrerelease 2>release-view.err)"; then
+            jq -e --arg tag "${TAG}" '.tagName == $tag and .isPrerelease == true' \
+              <<< "${RELEASE}" >/dev/null
+          elif grep -Fxq "release not found" release-view.err; then
+            RELEASE=""
           else
             cat release-view.err >&2
             exit 1
           fi
+          TAGS="$(gh api "${REPO_API}/git/matching-refs/tags/${TAG}")"
+          HAS_TAG="$(jq -r --arg ref "refs/tags/${TAG}" 'any(.[]; .ref == $ref)' <<< "${TAGS}")"
 
-  remove-merged-pr-test-label:
-    runs-on: ubuntu-latest
-    if: >-
-      ${{
-        github.event_name == 'pull_request_target' &&
-        github.event.action == 'closed' &&
-        github.event.pull_request.merged == true &&
-        github.event.pull_request.base.ref == 'dev' &&
-        contains(github.event.pull_request.labels.*.name, 'test-firmware')
-      }}
-    permissions:
-      pull-requests: write
-    steps:
-      - name: Remove test-firmware label from merged PR
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          gh api \
-            --method DELETE \
-            "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels/test-firmware" \
-            --silent || true
+          # Check under the same lock as publication. A stale signal must not
+          # delete firmware for a reopened or relabeled PR.
+          PR_JSON="$(gh api "${REPO_API}/pulls/${PR_NUMBER}")"
+          jq -e --argjson number "${PR_NUMBER}" --arg repo "${GITHUB_REPOSITORY}" '
+            .number == $number and .base.repo.full_name == $repo and
+            (.state == "open" or .state == "closed") and
+            (.merged | type == "boolean") and
+            (.labels | type == "array" and all(.[]; .name | type == "string"))
+          ' <<< "${PR_JSON}" >/dev/null
+          if jq -e '.state == "open" and any(.labels[]; .name == "test-firmware")' \
+              <<< "${PR_JSON}" >/dev/null; then
+            echo "PR #${PR_NUMBER} still offers test firmware."
+            exit 0
+          fi
 
-          PR_LABELS="$(gh api \
-            "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
-            --jq '.labels[].name')"
-          if grep -Fxq 'test-firmware' <<< "${PR_LABELS}"; then
-            echo "Failed to remove the test-firmware label from PR #${PR_NUMBER}." >&2
-            exit 1
+          if [[ -n "${RELEASE}" ]]; then
+            gh release delete "${TAG}" --repo "${GITHUB_REPOSITORY}" --yes
+          fi
+          if [[ "${HAS_TAG}" == "true" ]]; then
+            gh api --method DELETE "${REPO_API}/git/refs/tags/${TAG}" --silent
+          fi
+          if jq -e '.state == "closed" and .merged and
+                    any(.labels[]; .name == "test-firmware")' <<< "${PR_JSON}" >/dev/null; then
+            gh api --method DELETE "${REPO_API}/issues/${PR_NUMBER}/labels/test-firmware" --silent
           fi

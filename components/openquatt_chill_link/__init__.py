@@ -85,6 +85,8 @@ SLOT_SCHEMA = cv.Schema(
         cv.Optional("flow_test"): cv.use_id(switch.Switch),
         # Purge request while OpenQuatt's pump circulates (options uit / klep dicht / klep open).
         cv.Optional("purge"): cv.use_id(select.Select),
+        # Startup sound (an oq_chill_link::kStartupSounds key) for a controller that takes it.
+        cv.Optional("startup_sound"): cv.use_id(select.Select),
     }
 )
 
@@ -134,3 +136,5 @@ async def to_code(config):
             cg.add(var.set_slot_flow_test(index, await cg.get_variable(slot["flow_test"])))
         if "purge" in slot:
             cg.add(var.set_slot_purge(index, await cg.get_variable(slot["purge"])))
+        if "startup_sound" in slot:
+            cg.add(var.set_slot_startup_sound(index, await cg.get_variable(slot["startup_sound"])))

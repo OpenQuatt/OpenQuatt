@@ -11,8 +11,6 @@ substitutions:
   hc_dual_tuning_internal: "false"
   hc_hp2_diag_internal: "false"
   hc_runtime_reset_button_name: "Reset Runtime Counters (HP1+HP2)"
-  cic_secondary_enabled: "1"
-  cic_hp2_sensor_internal: "false"
   sensor_sources_duo_flow_internal: "false"
   ot_secondary_present: "1"
   monitoring_hp2_internal: "false"

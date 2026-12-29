@@ -19,7 +19,6 @@ esphome:
           // their backup-facing state immediately after restored globals load.
           id(oq_water_supply_temp_calibration_pt1000_backup).update();
           id(oq_water_supply_temp_calibration_ds18b20_backup).update();
-          id(oq_water_supply_temp_calibration_cic_backup).update();
           id(oq_water_supply_temp_calibration_ha_input_backup).update();
           const oq_supply_calibration::SourceIdentity ha_source{
               oq_supply_calibration::SOURCE_HA_INPUT,
@@ -245,39 +244,6 @@ number:
           #endif
           oq_water_supply_temp_calibration_ds18b20_record->update();
           id(oq_water_supply_temp_calibration_ds18b20_backup).publish_state(x);
-          id(water_supply_temp_selected).update();
-
-  - platform: template
-    id: oq_water_supply_temp_calibration_cic_backup
-    name: "Water Supply CIC Calibration Offset"
-    internal: true
-    unit_of_measurement: "°C"
-    mode: box
-    min_value: -2
-    max_value: 2
-    step: 0.01
-    update_interval: 5s
-    lambda: |-
-      const auto record = oq_supply_calibration::load_record(
-          id(oq_water_supply_temp_calibration_cic_record));
-      return oq_supply_calibration::record_valid(
-          record, oq_supply_calibration::SOURCE_CIC) ? record.offset_c : NAN;
-    set_action:
-      - lambda: |-
-          // CIC calibration is type-bound, so restore must not depend on a URL.
-          const oq_supply_calibration::SourceIdentity source{
-              oq_supply_calibration::SOURCE_CIC,
-              oq_supply_calibration::fingerprint(
-                  oq_supply_calibration::SOURCE_CIC, "cic:type"),
-              true};
-          bool offset_changed = false;
-          if (!oq_supply_calibration::restore_record(
-                  id(oq_water_supply_temp_calibration_cic_record), source, x, offset_changed)) return;
-          #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
-          if (offset_changed) oq_ph_learning::runtime().supply_calibration_changed();
-          #endif
-          oq_water_supply_temp_calibration_cic_record->update();
-          id(oq_water_supply_temp_calibration_cic_backup).publish_state(x);
           id(water_supply_temp_selected).update();
 
   - platform: template

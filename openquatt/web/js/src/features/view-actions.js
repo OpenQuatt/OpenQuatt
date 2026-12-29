@@ -4,7 +4,7 @@ import { invokeActionMap } from "../core/action-router.js";
 import { CHILL_FAN_OPTIONS, CHILL_MODE_AUTO, CHILL_MODE_COOL, CHILL_MODE_HEAT, CHILL_MODE_OFF, CHILL_SLOT_CONFIGS, SETTINGS_GROUPS } from "../core/config.js";
 import { syncEntities } from "../core/entity-sync.js";
 import { commitSelect, undoSettingsChange } from "../core/entity-write-actions.js";
-import { cancelChillPairing, cancelChillUnpair, confirmChillPairing, confirmChillUnpair, getChillManualMode, requestChillUnpair, startChillPairing } from "./chill-pairing.js";
+import { cancelChillPairing, cancelChillUnpair, confirmChillPairing, confirmChillUnpair, getChillLastMode, getChillManualMode, requestChillUnpair, startChillPairing } from "./chill-pairing.js";
 import {
   chooseChillCommissioningPath,
   finishChillCommissioning,
@@ -37,10 +37,18 @@ function openServiceSettings() {
   void syncEntities({ forceFast: true });
 }
 
-function openServiceTask(button) {
+function openServiceTask(button, event) {
   const taskKey = String(button.dataset.serviceTask || "").trim();
-  if (["autotune", "boiler", "purge", "manual-flow", "manual-hp", "hp-water-calibration"].includes(taskKey)) {
+  if (["autotune", "boiler", "purge", "manual-flow", "manual-hp", "hp-water-calibration", "flow-calibration"].includes(taskKey)) {
+    const linked = button.tagName === "A";
+    if (linked) {
+      if (event?.defaultPrevented || event?.button > 0 || event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
+      event?.preventDefault();
+      state.settingsInfoOpen = "";
+      setSettingsGroup("service", { syncUrl: false });
+    }
     state.systemModal = `service-task-${taskKey}`;
+    if (linked) syncUrlAppView("push");
     render();
     void syncEntities({ forceFast: true });
   }
@@ -68,6 +76,17 @@ function toggleSettingsAdvanced(event, button) {
 }
 
 const viewActionHandlers = {
+  "select-tariff-history": (link, event) => {
+    if (state.appView !== "settings" || state.settingsGroup !== "tariffs") return;
+    if (event?.defaultPrevented || event?.button > 0 || event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
+    event?.preventDefault();
+    const open = link.dataset.tariffHistory === "open";
+    if (state.tariffHistoryOpen === open) return;
+    state.tariffHistoryOpen = open;
+    syncUrlAppView("push");
+    render();
+    state.root?.querySelector(open ? "#oq-tariff-history-title" : ".oq-tariff-history-link")?.focus();
+  },
   "select-learning-panel": (button, event) => {
     const panel = button.dataset.learningPanel;
     if (!isLearningPanel(panel)) return;
@@ -240,9 +259,6 @@ const viewActionHandlers = {
   "toggle-integration-diagnostics": (button, event) => {
     toggleDetails(event, button, ".oq-settings-integration-diagnostics", "integrationDiagnosticsOpen");
   },
-  "toggle-cic-address": (button, event) => {
-    toggleDetails(event, button, ".oq-settings-cic-address", "cicAddressOpen");
-  },
   "open-odu-bottom-plate-settings": () => {
     state.controlNotice = "";
     state.systemModal = "odu-bottom-plate-settings";
@@ -285,14 +301,17 @@ const viewActionHandlers = {
   },
   "open-cm100-commissioning-modal": () => openServiceSettings(),
   "open-installation-monitoring": () => openServiceSettings(),
-  "open-service-task-modal": (button) => openServiceTask(button),
+  "toggle-flow-calibration-points": (button, event) => toggleDetails(event, button, "details", "flowCalibrationPointsOpen"),
+  "open-service-task-modal": openServiceTask,
   "chill-power": (button) => {
-    // Off is the manual mode "uit"; on restores the unit's last mode (auto by default).
+    // Off is the manual mode "uit"; on restores the unit's last mode: the one the firmware
+    // remembers (shared with the button on the controller), else this page's, else auto.
     const panel = CHILL_SLOT_CONFIGS.find((candidate) => candidate.slot === Number(button.dataset.chillSlot));
     if (!panel) return;
     const current = getChillManualMode(panel) || CHILL_MODE_AUTO;
     if (current !== CHILL_MODE_OFF) state.chillLastMode = { ...state.chillLastMode, [panel.slot]: current };
-    const next = current === CHILL_MODE_OFF ? state.chillLastMode?.[panel.slot] || CHILL_MODE_AUTO : CHILL_MODE_OFF;
+    const remembered = getChillLastMode(panel) || state.chillLastMode?.[panel.slot] || CHILL_MODE_AUTO;
+    const next = current === CHILL_MODE_OFF ? remembered : CHILL_MODE_OFF;
     void commitSelect(panel.keys.manualMode, next);
   },
   "toggle-chill-card": (button) => {

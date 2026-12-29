@@ -1,0 +1,116 @@
+# ==============================================================================
+# OpenQuatt - Flow Calibration
+# ==============================================================================
+# CM100 pump-only calibration of the installation's iPWM/flow curve.
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          oq_flow_calibration::init_backup_http();
+
+globals:
+  - id: oq_flow_calibration_ipwm
+    type: int
+    restore_value: false
+    initial_value: '1000'
+
+  - id: oq_flow_calibration_status_value
+    type: std::string
+    restore_value: false
+    initial_value: '"IDLE"'
+
+  - id: oq_flow_emergency_status_value
+    type: std::string
+    restore_value: false
+    initial_value: '"IDLE"'
+
+select:
+  - platform: template
+    name: "Q Flow Path"
+    id: oq_flow_path
+    internal: true
+    update_interval: 1s
+    options:
+      - Auto
+      - Local
+      - Outdoor unit
+      - Emergency pump curve
+    lambda: |-
+      return oq_flow_calibration::runtime().flow_path();
+    set_action:
+      - lambda: |-
+          oq_flow_calibration::runtime().select_flow_path(x);
+
+button:
+  - platform: template
+    name: "Flow Calibration Start"
+    internal: true
+    on_press:
+      - lambda: |-
+          oq_flow_calibration::runtime().start();
+
+  - platform: template
+    name: "Flow Calibration Abort"
+    internal: true
+    on_press:
+      - lambda: |-
+          oq_flow_calibration::runtime().abort();
+
+text_sensor:
+  - platform: template
+    name: "Emergency Flow Range"
+    internal: true
+    update_interval: 5s
+    lambda: |-
+      return oq_flow_calibration::runtime().emergency_range();
+
+  - platform: template
+    name: "Emergency Flow Status"
+    internal: true
+    update_interval: 1s
+    lambda: |-
+      return id(oq_flow_emergency_status_value);
+
+  - platform: template
+    name: "Flow Calibration Status"
+    internal: true
+    update_interval: 1s
+    lambda: |-
+      return id(oq_flow_calibration_status_value);
+
+  - platform: template
+    name: "Flow Calibration Points"
+    internal: true
+    update_interval: 5s
+    lambda: |-
+      return oq_flow_calibration::runtime().points();
+
+sensor:
+  - platform: template
+    name: "Flow Calibration Remaining Estimate"
+    internal: true
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_flow_calibration::runtime().remaining_seconds(${oq_modbus_update_interval_s} * 1000ULL);
+
+  - platform: template
+    name: "Estimated Flow"
+    device_class: volume_flow_rate
+    state_class: measurement
+    entity_category: diagnostic
+    unit_of_measurement: "L/h"
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_flow_calibration::runtime().estimate();
+
+interval:
+  - interval: 1s
+    startup_delay: 5400ms
+    then:
+      - lambda: |-
+          oq_flow_calibration::runtime().tick();
+          oq_flow_calibration::update_backup_snapshot();

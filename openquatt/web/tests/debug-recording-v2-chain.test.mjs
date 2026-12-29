@@ -64,7 +64,6 @@ const ISSUE_746_FLOW_KEYS = [
   "flowSelectedRoute",
   "flowLocal",
   "controllerFlow",
-  "cicFlowrate",
   "hp1PumpIpwmCommand",
   "hp2PumpIpwmCommand",
   "hp1PumpIpwmFeedback",

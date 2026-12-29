@@ -132,8 +132,6 @@ bool OpenTherm::init_tx_channel_() {
   tx_config.intr_priority = 0;
   tx_config.flags.invert_out = false;
   tx_config.flags.with_dma = false;
-  tx_config.flags.io_loop_back = false;
-  tx_config.flags.io_od_mode = false;
   tx_config.flags.allow_pd = false;
   tx_config.flags.init_level = 1;
 
@@ -249,7 +247,6 @@ bool OpenTherm::init_rx_channel_() {
   rx_config.intr_priority = 0;
   rx_config.flags.invert_in = false;
   rx_config.flags.with_dma = false;
-  rx_config.flags.io_loop_back = false;
   rx_config.flags.allow_pd = false;
 
   esp_err_t err = rmt_new_rx_channel(&rx_config, &rx_channel_);

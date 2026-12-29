@@ -58,7 +58,7 @@ class VerifyReleaseTests(unittest.TestCase):
         self.release_url = f"https://github.com/OpenQuatt/OpenQuatt/releases/tag/{TAG}"
         with contextlib.redirect_stdout(io.StringIO()):
             build_targets.prepare_release_assets(
-                TAG, f"https://github.com/OpenQuatt/OpenQuatt/releases/download/{TAG}", self.release_url, True
+                TAG, f"https://github.com/OpenQuatt/OpenQuatt/releases/download/{TAG}", self.release_url
             )
             prepare_q_debug_symbols.prepare_q_debug_symbols(TAG, SHA, "2026.9.0", staging, self.symbols)
         for path in [*self.root.glob("*-ota.manifest.json"), *(self.root / "dist").glob("*.bin")]:
@@ -138,11 +138,12 @@ class VerifyReleaseTests(unittest.TestCase):
             result = verifier.main(argv or self.argv)
         return result, output.getvalue()
 
-    def test_complete_release_with_eol_and_paginated_symbols(self) -> None:
+    def test_complete_release_with_enabled_targets_and_paginated_symbols(self) -> None:
         result, output = self.run_verifier()
         self.assertEqual(0, result, output)
         self.assertIn("byte-identical factory binaries", output)
-        self.assertEqual(len(self.targets) * 3 + len(build_targets.LEGACY_EOL_TARGETS), len(self.release["assets"]))
+        self.assertEqual(len(self.targets) * 3, len(self.release["assets"]))
+        self.assertIn(f"{len(self.targets)} OTA manifests", output)
 
     def test_unknown_asset_layout_is_not_partially_verified(self) -> None:
         with mock.patch.object(build_targets, "release_asset_names", return_value=["unexpected"]):
@@ -187,12 +188,44 @@ class VerifyReleaseTests(unittest.TestCase):
                 self.update_asset(name, manifest)
                 self.assertEqual(1, self.run_verifier()[0])
 
-    def test_legacy_version_or_firmware_cannot_be_upgraded_to_q(self) -> None:
-        name = f"{build_targets.LEGACY_EOL_TARGETS[0]['artifact_name']}-ota.manifest.json"
-        manifest = json.loads((self.assets / name).read_text())
-        manifest["version"] = TAG
-        self.update_asset(name, manifest)
-        self.assertIn("Legacy EOL", self.run_verifier()[1])
+    def test_legacy_manifest_is_required_only_for_older_release_sources(self) -> None:
+        old_tag = "v0.50.0"
+        legacy = {
+            "artifact_name": "openquatt-waveshare-single-wifi",
+            "display_name": "OpenQuatt Waveshare Single Wi-Fi",
+            "chip_family": "ESP32-S3",
+            "md5": "b454437984d1c0725ee1b1127ae2f22c",
+        }
+        name = f"{legacy['artifact_name']}-ota.manifest.json"
+        manifest = build_targets.build_ota_manifest(
+            legacy,
+            old_tag,
+            f"https://github.com/OpenQuatt/OpenQuatt/releases/download/{old_tag}",
+            f"https://github.com/OpenQuatt/OpenQuatt/releases/tag/{old_tag}",
+            f"{legacy['artifact_name']}.firmware.ota.bin",
+            legacy["md5"],
+        )
+        path = self.assets / name
+        self.write_json(path, manifest)
+        record = self.asset_record(path)
+        self.release["assets"].append(record)
+        self.save_metadata()
+        self.assertIn("Asset set mismatch", self.run_verifier()[1])
+
+        with (
+            mock.patch.object(build_targets, "LEGACY_EOL_TARGETS", (legacy,), create=True),
+            mock.patch.object(build_targets, "LEGACY_EOL_RELEASE_TAG", old_tag, create=True),
+        ):
+            result, output = self.run_verifier()
+            self.assertEqual(0, result, output)
+            self.release["assets"].remove(record)
+            self.save_metadata()
+            self.assertIn("Asset set mismatch", self.run_verifier()[1])
+
+            self.release["assets"].append(record)
+            manifest["version"] = TAG
+            self.update_asset(name, manifest)
+            self.assertIn("Legacy EOL", self.run_verifier()[1])
 
     def test_draft_prerelease_or_wrong_repo_fails(self) -> None:
         for field, value in (("draft", True), ("prerelease", True), ("html_url", "https://github.com/other/repo")):

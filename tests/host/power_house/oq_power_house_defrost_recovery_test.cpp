@@ -252,7 +252,7 @@ void extra_dispatch_keeps_normal_capacity_deficit_and_topology() {
 
   tuning.soft_limit_w = 2000.0f;
   in.hp1.feedback_hold_level = 3;
-  in.hp2.fixed_level = 3;
+  in.hp2.feedback_hold_level = 3;
   assert(dispatch::apply_defrost_recovery(in, tuning, 1000.0f, 8000.0f, result) == 0.0f);
   in = running_duo();
   in.hp2.candidate.previous_applied_level = 0;

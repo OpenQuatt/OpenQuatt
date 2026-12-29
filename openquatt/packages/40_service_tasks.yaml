@@ -2,6 +2,7 @@
 # OpenQuatt - Service Task Packages
 # ==============================================================================
 packages:
+  oq_flow_calibration: !include ../oq_flow_calibration.yaml
   oq_flow_autotune: !include ../oq_flow_autotune.yaml
   oq_air_purge: !include ../oq_air_purge.yaml
   oq_hp_water_calibration: !include ../oq_hp_water_calibration.yaml

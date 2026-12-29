@@ -11,24 +11,42 @@
 
 namespace oq_boiler_only_runtime {
 
+enum class EconomicRequest { NONE, HOLD, HEAT };
+inline EconomicRequest economic_request = EconomicRequest::NONE;
+
+inline bool economic_selected() {
+  return id(oq_heating_source_choice).has_state() && id(oq_heating_source_choice).current_option() == "Lowest cost";
+}
+
 // The source selector supplies a request here. Supervisory control owns the
 // handover, and the boiler output controller rechecks permission and safety.
 inline bool requested() {
   return id(oq_enabled).state && id(oq_aux_heat_source_present).has_state() && id(oq_aux_heat_source_present).state &&
-         id(oq_heating_source_choice).has_state() && id(oq_heating_source_choice).current_option() == "Auxiliary only";
+         id(oq_heating_source_choice).has_state() &&
+         (id(oq_heating_source_choice).current_option() == "Auxiliary only" ||
+          (economic_selected() && economic_request != EconomicRequest::NONE));
+}
+
+inline bool output_requested() {
+  return requested() && (!economic_selected() || economic_request == EconomicRequest::HEAT);
+}
+
+inline bool boiler_fault_free(bool opentherm_selected) {
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+  if (opentherm_selected) return id(otb_fault_indication).has_state() && !id(otb_fault_indication).state;
+#endif
+  return !opentherm_selected;
 }
 
 inline bool boiler_status_allows_takeover(bool opentherm_selected, uint32_t now_ms, uint32_t field_timeout_ms) {
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
-  if (opentherm_selected) {
-    return oq_otb::telemetry_state.field_is_fresh(oq_otb::FIELD_STATUS, now_ms, field_timeout_ms) &&
-           id(otb_fault_indication).has_state() && !id(otb_fault_indication).state;
-  }
+  if (opentherm_selected && !oq_otb::telemetry_state.field_is_fresh(oq_otb::FIELD_STATUS, now_ms, field_timeout_ms))
+    return false;
 #else
   (void)now_ms;
   (void)field_timeout_ms;
 #endif
-  return !opentherm_selected;
+  return boiler_fault_free(opentherm_selected);
 }
 
 inline bool domestic_hot_water_active(bool opentherm_selected) {
@@ -63,6 +81,21 @@ inline bool heat_pumps_confirmed_stopped() {
 #else
   return true;
 #endif
+}
+
+// Water between the last outdoor unit and the supplemental heat source.
+// Reject invalid raw readings even when the displayed sensor holds a last value.
+inline float power_house_inlet_c(uint64_t stale_ms) {
+#if OQ_TOPOLOGY_DUO
+  const auto& inlet = oq_sources::hp2.water_out;
+  const bool online = id(hp2_is_online);
+  const float offset = id(hp2_water_out_temp_offset).state;
+#else
+  const auto& inlet = oq_sources::hp1.water_out;
+  const bool online = id(hp1_is_online);
+  const float offset = id(hp1_water_out_temp_offset).state;
+#endif
+  return online && inlet.fresh(oq_sources::monotonic_ms(), stale_ms) ? inlet.value + offset : NAN;
 }
 
 inline bool supply_measurement_live(bool opentherm_selected) {

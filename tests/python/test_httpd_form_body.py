@@ -1,53 +1,24 @@
-from importlib import resources, util
+from importlib import resources
 from pathlib import Path
 import subprocess
 import tempfile
-from types import SimpleNamespace
 import unittest
 
 from tests.support.cpp import COMPILE_TIMEOUT_SECONDS, RUN_TIMEOUT_SECONDS, compiler_command
 
 
-ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ("esphome", "components", "web_server_idf", "web_server_idf.cpp")
-
-
 class HttpdFormBodyTest(unittest.TestCase):
     def test_fragmented_form_and_incomplete_body(self) -> None:
-        spec = util.spec_from_file_location("httpd_form_body", ROOT / "components/web_server_base/httpd_form_body.py")
-        patch = util.module_from_spec(spec)
-        spec.loader.exec_module(patch)
-        original = resources.files("esphome.components.web_server_idf").joinpath(SOURCE[-1]).read_bytes()
-
+        source = resources.files("esphome.components.web_server_idf").joinpath("web_server_idf.cpp").read_text()
+        # Exercise the pinned SDK's receive loop and error handler, including short reads.
+        helper = source.index("static esp_err_t send_recv_error(")
+        helper_end = source.index("\n}", helper) + 2
+        start = source.index("  std::string post_query;")
+        end = source.index("\n  AsyncWebServerRequest req(r, std::move(post_query))", start)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            installed = root / "installed.cpp"
-            installed.write_bytes(original)
-            core = SimpleNamespace(data={}, relative_src_path=lambda *parts: root.joinpath("build", *parts))
-            generated = core.relative_src_path(*SOURCE)
-            generated.parent.mkdir(parents=True)
-
-            def copy_sources():
-                generated.unlink(missing_ok=True)
-                generated.hardlink_to(installed)
-
-            writer = SimpleNamespace(copy_src_tree=copy_sources)
-            patch.install_httpd_form_body_patch(core, writer)
-            writer.copy_src_tree()
-            patched = generated.read_text()
-            self.assertIn(patch._REPLACEMENT, patched)
-            self.assertEqual(installed.read_bytes(), original)
-            patch._patch_generated_source(core)
-            self.assertEqual(generated.read_text(), patched)
-            core.data.clear()
-            writer.copy_src_tree()
-            self.assertEqual(generated.read_bytes(), original)
-
-            # Run the actual patched receive block with short reads, a timeout and EOF.
-            start = patched.index("    post_query.resize(r->content_len);")
-            end = patched.index("\n  }\n\n  AsyncWebServerRequest req", start)
             cpp = root / "form.cpp"
-            cpp.write_text(CPP_SETUP + patched[start:end] + CPP_CASES)
+            cpp.write_text(CPP_SETUP + source[helper:helper_end] + CPP_HANDLER + source[start:end] + CPP_CASES)
             binary = root / "form"
             subprocess.run(compiler_command(str(cpp), "-o", str(binary)), check=True, timeout=COMPILE_TIMEOUT_SECONDS)
             subprocess.run([str(binary)], check=True, timeout=RUN_TIMEOUT_SECONDS)
@@ -88,13 +59,15 @@ int httpd_req_recv(FakeRequest *r, char *out, size_t remaining) {
 
 void httpd_resp_send_err(FakeRequest *r, int status, void *) { r->status = status; }
 
+using esp_err_t = int;
+using httpd_req_t = FakeRequest;
+"""
+
+CPP_HANDLER = r"""
 int handle_form(FakeRequest *r) {
-  std::string post_query;
-  if (r->content_len > 0) {
 """
 
 CPP_CASES = r"""
-  }
   r->dispatched = post_query;
   return 0;
 }

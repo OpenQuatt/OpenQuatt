@@ -8,11 +8,6 @@ packages:
     vars:
       heatpump_outlet_temp_id: "${secondary_water_out_temp_id}"
   oq_energy: !include ../oq_energy.yaml
-  oq_cic: !include
-    file: ../oq_cic.yaml
-    vars:
-      cic_secondary_enabled: "${cic_secondary_enabled}"
-      cic_hp2_sensor_internal: "${cic_hp2_sensor_internal}"
   oq_ha_inputs: !include ../oq_ha_inputs.yaml
   oq_api_ingress: !include ../oq_api_ingress.yaml
   oq_mqtt_ingress: !include ../oq_mqtt_ingress.yaml

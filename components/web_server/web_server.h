@@ -1,6 +1,9 @@
 #pragma once
 
 #include "list_entities.h"
+#ifdef USE_ESP32
+#include "event_source.h"
+#endif
 
 #include "esphome/components/json/json_util.h"
 #include "esphome/components/web_server_base/web_server_base.h"
@@ -431,10 +434,7 @@ class WebServer final : public Component, public AsyncWebHandler {
   void on_text_update(text::Text* obj);
   /// Handle a text input request under '/text/<id>'.
   void handle_text_request(AsyncWebServerRequest* request, const UrlMatch& match);
-#ifdef USE_OPENQUATT_WEATHER
   void handle_weather_location_set_(AsyncWebServerRequest* request, text::Text* obj);
-#endif
-
   static void text_state_json_generator(WebServer* web_server, void* source, json::JsonBuilder& builder);
   static void text_all_json_generator(WebServer* web_server, void* source, json::JsonBuilder& builder);
 #endif
@@ -539,6 +539,7 @@ class WebServer final : public Component, public AsyncWebHandler {
   bool canHandle(AsyncWebServerRequest* request) const override;
   /// Override the web handler's handleRequest method.
   void handleRequest(AsyncWebServerRequest* request) override;
+  void handle_flow_calibration_backup_(AsyncWebServerRequest* request);
   /// This web handle is not trivial.
   bool isRequestHandlerTrivial() const override;  // NOLINT(readability-identifier-naming)
 
@@ -627,7 +628,7 @@ class WebServer final : public Component, public AsyncWebHandler {
 
   web_server_base::WebServerBase* base_;
 #ifdef USE_ESP32
-  AsyncEventSource events_{StringRef::from_lit("/events"), this};
+  AsyncEventSource events_;
 #elif USE_ARDUINO
   DeferredUpdateEventSourceList events_;
 #endif

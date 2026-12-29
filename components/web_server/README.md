@@ -2,7 +2,10 @@
 
 Source: ESPHome 2026.10.0, `esphome/components/web_server`. Copyright ESPHome.
 C++ is GPLv3 (repository LICENSE); Python is MIT (../web_server_base/LICENSE-MIT).
-OpenQuatt adapts SSE calls and HTTPD socket accounting to ESPHome 2026.11.1.
+The [2026.12.1 sources](https://github.com/esphome/esphome/tree/2026.12.1/esphome/components/web_server)
+supply `event_source`, `sse_chunk` and `list_entities`. The greeting reads
+OpenQuatt's existing sorting map. GET `/events` uses the web handler's
+authentication and origin checks before opening the stream.
 The auth and recovery overrides are based on the 2026.10.0 sources.
 Copied upstream files retain the existing component and generated index assets;
 C++ is formatted with the OpenQuatt formatter.
@@ -32,7 +35,6 @@ ESPHome 2026.10 includes the lifecycle fix from
 [ESPHome #17800](https://github.com/esphome/esphome/pull/17800). The temporary
 2026.9.0-only `web_server_idf` pin is removed on this upgrade branch so the backend
 and caller-owned JSON generator API come from the same reviewed release.
-The `/events` URL remains a static literal wrapped in `StringRef::from_lit()`.
 
 Stalled streams close after 20 seconds without send progress. HTTPD owns
 shutdown and session validation; queued close work retains the response until

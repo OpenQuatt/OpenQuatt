@@ -712,10 +712,10 @@ test("dagelijks koelvenster toont configuratie en fail-closed status", () => {
   assert.equal(getCoolingScheduleStatus(), "Niet beschikbaar");
 });
 
-test("mock bewaart bronindexen en evalueert het koelvenster grensvast", () => {
+test("mock houdt de beschikbare bronnen aan en evalueert het koelvenster grensvast", () => {
   assert.match(
     mockDeviceSource,
-    /option: \["CIC", "HA input", "API input", "MQTT", "CIC or HA input", "Disabled", "OT thermostat", "Schedule"\]/,
+    /option: \["HA input", "API input", "MQTT", "Disabled", "OT thermostat", "Schedule"\]/,
   );
   assert.match(mockDeviceSource, /const active = start !== end/);
   assert.match(mockDeviceSource, /current >= start && current < end/);

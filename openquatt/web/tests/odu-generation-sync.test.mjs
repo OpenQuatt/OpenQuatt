@@ -37,7 +37,7 @@ for (const [complete, expectedDetail] of [[true, "state"], [false, "all"]]) {
   test(`de setup-stap bij setupComplete=${complete} leest met detail=${expectedDetail}`, async () => {
     const now = Date.now();
     Object.assign(state, {
-      appView: "energy", nativeOpen: false, loadingEntities: false, busyAction: "",
+      appView: "energy", loadingEntities: false, busyAction: "",
       entitySyncInFlight: false, pendingEntitySyncOptions: null, deviceReconnectMode: "",
       overviewMetadataHydrated: true, lastEntityResponseAt: now, lastBulkEntitySyncAt: now,
       lastStaticEntitySyncAt: now, lastConnectivityProbeAt: now, complete,
@@ -67,7 +67,6 @@ for (const [complete, expectedDetail] of [[true, "state"], [false, "all"]]) {
 test("late ODU-generatie- en firmwarewaarden hertekenen onboarding alleen bij een wijziging", async () => {
   const now = Date.now();
   state.appView = "energy";
-  state.nativeOpen = false;
   state.loadingEntities = false;
   state.draggingCurveKey = "";
   state.busyAction = "";

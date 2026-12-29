@@ -51,8 +51,7 @@ inline uint32_t fingerprint(SourceCode code, const char* identity) {
 }
 
 inline SourceIdentity source_identity(const char* selected_source, bool q_hardware, const char* local_source,
-                                      bool local_source_ready, const char* cic_url, bool cic_url_ready,
-                                      const char* ha_entity_id) {
+                                      bool local_source_ready, const char* ha_entity_id) {
   if (selected_source != nullptr && strcmp(selected_source, "Local") == 0) {
     if (!q_hardware) {
       return {SOURCE_LOCAL_DS18B20, fingerprint(SOURCE_LOCAL_DS18B20, "local:ds18b20"), true};
@@ -65,10 +64,6 @@ inline SourceIdentity source_identity(const char* selected_source, bool q_hardwa
       return {SOURCE_LOCAL_DS18B20, fingerprint(SOURCE_LOCAL_DS18B20, "local:ds18b20"), true};
     }
     return {SOURCE_NONE, 0, false};
-  }
-  if (selected_source != nullptr && strcmp(selected_source, "CIC") == 0) {
-    if (!cic_url_ready) return {SOURCE_NONE, 0, false};
-    return {SOURCE_CIC, fingerprint(SOURCE_CIC, cic_url), true};
   }
   if (selected_source != nullptr && strcmp(selected_source, "HA input") == 0) {
     if (ha_entity_id == nullptr || ha_entity_id[0] == '\0') return {SOURCE_NONE, 0, false};
@@ -105,7 +100,7 @@ inline uint32_t record_checksum(int32_t source_code, uint32_t source_fingerprint
 }
 
 inline bool source_supported(int32_t source_code) {
-  return source_code >= SOURCE_LOCAL_PT1000 && source_code <= SOURCE_HA_INPUT;
+  return source_code == SOURCE_LOCAL_PT1000 || source_code == SOURCE_LOCAL_DS18B20 || source_code == SOURCE_HA_INPUT;
 }
 
 inline CalibrationRecord make_record(uint32_t fingerprint, uint32_t checksum, float offset_c) {
@@ -128,9 +123,7 @@ inline bool record_valid(const CalibrationRecord& record, int32_t source_code, f
 }
 
 inline bool record_matches(const CalibrationRecord& record, const SourceIdentity& current, float max_offset_c = 2.0f) {
-  // CIC URL fingerprints still distinguish runtime connections and held data,
-  // but calibration is bound to the single CIC source type.
-  const bool fingerprint_matches = current.code == SOURCE_CIC || record.fingerprint == current.fingerprint;
+  const bool fingerprint_matches = record.fingerprint == current.fingerprint;
   return current.ready && fingerprint_matches && record_valid(record, static_cast<int32_t>(current.code), max_offset_c);
 }
 
@@ -168,7 +161,7 @@ inline bool restore_record(uint32_t (&storage)[kRecordStorageWords], const Sourc
 
 inline bool record_matches(int32_t source_code, uint32_t source_fingerprint, uint32_t checksum, float offset_c,
                            const SourceIdentity& current, float max_offset_c = 2.0f) {
-  const bool fingerprint_matches = current.code == SOURCE_CIC || source_fingerprint == current.fingerprint;
+  const bool fingerprint_matches = source_fingerprint == current.fingerprint;
   return current.ready && source_code > SOURCE_NONE && source_code == static_cast<int32_t>(current.code) &&
          fingerprint_matches && isfinite(offset_c) && fabsf(offset_c) <= max_offset_c &&
          checksum == record_checksum(source_code, source_fingerprint, offset_c);

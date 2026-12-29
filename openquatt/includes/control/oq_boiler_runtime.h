@@ -185,7 +185,8 @@ class Runtime {
         id(oq_boiler_output_last_change_ms),
         minimum_on_ms,
         minimum_off_ms,
-        id(oq_boiler_only_active) && id(oq_boiler_connection).has_state() && oq_boiler_only_runtime::requested() &&
+        id(oq_boiler_only_active) && id(oq_boiler_connection).has_state() &&
+            oq_boiler_only_runtime::output_requested() &&
             oq_boiler_only_runtime::boiler_status_allows_takeover(opentherm_selected, now_ms,
                                                                   config.otb_field_timeout_ms),
         boiler_only_command && oq_boiler_only_runtime::domestic_hot_water_active(opentherm_selected),

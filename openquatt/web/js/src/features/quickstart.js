@@ -151,68 +151,6 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
     `;
   }
 
-  export function normalizeQuickStartCicFeedUrl(rawValue) {
-    const value = String(rawValue || "").trim();
-    if (!value) {
-      return "";
-    }
-
-    try {
-      const parsed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `http://${value}`);
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        return "";
-      }
-      if (!parsed.port) {
-        parsed.port = "8080";
-      }
-      if (!parsed.pathname || parsed.pathname === "/") {
-        parsed.pathname = "/beta/feed/data.json";
-      }
-      return parsed.toString();
-    } catch (_error) {
-      return "";
-    }
-  }
-
-  export function getQuickStartCicFeedUrlModel() {
-    const configuredUrl = String(getEntityValue("cicFeedUrl") || "").trim();
-    const draftUrl = state.quickStartCicFeedUrlDraft === null
-      ? configuredUrl
-      : String(state.quickStartCicFeedUrlDraft || "");
-    return {
-      configuredUrl,
-      draftUrl,
-      normalizedDraftUrl: normalizeQuickStartCicFeedUrl(draftUrl),
-    };
-  }
-
-  export function renderQuickStartCicFeedUrlField(model, busy) {
-    return `
-      <article class="oq-helper-surface oq-settings-field oq-settings-field--span-2" data-oq-settings-field="quickStartCicFeedUrl">
-        <div class="oq-settings-field-head">
-          <h3>${escapeHtml(t("quickStart.cicTitle"))}</h3>
-          ${renderSettingsInfoToggle("quickStartCicFeedUrl", t("quickStart.cicTitle"), t("quickStart.cicCopy"))}
-        </div>
-        <div class="oq-settings-field-control">
-          <label class="oq-settings-control oq-settings-control--text">
-            <input
-              class="oq-helper-input oq-settings-integration-url-input"
-              type="text"
-              data-oq-quickstart-cic-url
-              value="${escapeHtml(model.draftUrl)}"
-              placeholder="192.168.2.117"
-              autocomplete="off"
-              spellcheck="false"
-              ${busy ? "disabled" : ""}
-            >
-          </label>
-          ${model.draftUrl && !model.normalizedDraftUrl ? `<p class="oq-settings-source-warning">${escapeHtml(t("quickStart.cicInvalid"))}</p>` : ""}
-          ${model.normalizedDraftUrl ? `<p class="oq-settings-action-note">${escapeHtml(t("quickStart.cicWillSet", { url: model.normalizedDraftUrl }))}</p>` : ""}
-        </div>
-      </article>
-    `;
-  }
-
   export function normalizeQuickStartHardwareProfile(value) {
     const normalized = String(value || "").trim().toLowerCase();
     if (normalized === "heatpump_controller_q" || normalized.includes("q-edition") || normalized.includes("controller q")) {
@@ -248,23 +186,14 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
     const hardware = getQuickStartHardwareProfileModel();
     const isV1 = generation === "V1";
     const { isQEdition, hardwareKnown } = hardware;
-    const requiresCic = false;
     const qFlowTarget = isQEdition ? (isV1 ? "Local" : "Outdoor unit") : "";
     const flowSourceTarget = "Outdoor unit";
     const currentFlowSource = String(getEntityValue("flowSource") || "").trim();
     const currentQFlowSource = String(getEntityValue("qFlowSource") || "").trim();
-    const cicEnabled = isEntityActive("cicPollingEnabled");
-    const cicFeedOk = isEntityActive("cicJsonFeedOk");
-    const cicStale = isEntityActive("cicDataStale");
-    const cicUrl = getQuickStartCicFeedUrlModel();
     const sourceApplied = currentFlowSource === flowSourceTarget
       && (!qFlowTarget || currentQFlowSource === qFlowTarget);
-    const configurationApplied = requiresCic
-      ? sourceApplied && cicEnabled && Boolean(cicUrl.configuredUrl)
-      : sourceApplied;
-    const sensorKey = requiresCic
-      ? "cicFlowrate"
-      : isQEdition && isV1
+    const configurationApplied = sourceApplied;
+    const sensorKey = isQEdition && isV1
         ? "controllerFlow"
         : getInstallationTopology() === "duo"
           ? "flowLocal"
@@ -273,36 +202,23 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
     const flowAvailable = Number.isFinite(flowValue);
     const flowTestActive = isEntityActive("quickFlowTest");
 
-    let status = hardwareKnown ? requiresCic ? t("quickStart.flowSourceStatusConfigure") : t("quickStart.flowSourceStatusActivate") : t("quickStart.flowSourceStatusUnknownHardware");
-    if (requiresCic && configurationApplied) {
-      status = cicFeedOk && flowAvailable
-        ? flowValue > 0 ? t("quickStart.flowSourceStatusValid") : t("quickStart.flowSourceStatusNoCirculation")
-        : cicStale
-          ? t("quickStart.flowSourceStatusNoCicData")
-          : cicFeedOk
-            ? t("quickStart.flowSourceStatusConnectedWait")
-            : t("quickStart.flowSourceStatusCheckConnection");
-    } else if (!requiresCic && configurationApplied) {
+    let status = hardwareKnown ? t("quickStart.flowSourceStatusActivate") : t("quickStart.flowSourceStatusUnknownHardware");
+    if (configurationApplied) {
       status = flowAvailable
         ? flowValue > 0 ? t("quickStart.flowSourceStatusValid") : t("quickStart.flowSourceStatusNoCirculation")
         : t("quickStart.flowSourceStatusWaitFlow");
     }
 
-    const sourceLabel = requiresCic
-      ? t("quickStart.cicTitle")
-      : isQEdition && isV1
+    const sourceLabel = isQEdition && isV1
         ? t("quickStart.flowSourceLabelLocal")
         : t("quickStart.flowSourceLabelOdu");
-    const explanation = requiresCic
-      ? t("quickStart.flowSourceExplainCic")
-      : isQEdition && isV1
+    const explanation = isQEdition && isV1
         ? t("quickStart.flowSourceExplainLocalV1")
         : t("quickStart.flowSourceExplainOdu", { generation: generation || "V1.5/V2" });
 
     return {
       generation,
       hardwareLabel: hardware.hardwareLabel,
-      requiresCic,
       qFlowTarget,
       flowSourceTarget,
       configurationApplied,
@@ -313,11 +229,9 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
       flowAvailable,
       flowTestActive,
       canRunFlowTest: configurationApplied,
-      ...cicUrl,
       canApply: hardwareKnown
         && hasEntity("flowSource")
-        && (!qFlowTarget || hasEntity("qFlowSource"))
-        && (!requiresCic || (hasEntity("cicPollingEnabled") && hasEntity("cicFeedUrl") && Boolean(cicUrl.normalizedDraftUrl))),
+        && (!qFlowTarget || hasEntity("qFlowSource")),
     };
   }
 
@@ -326,54 +240,25 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
     const { isQEdition } = hardware;
     const currentRoomTempSource = String(getEntityValue("roomTempSource") || "").trim();
     const currentRoomSetpointSource = String(getEntityValue("roomSetpointSource") || "").trim();
-    const pairedCurrentSource = currentRoomTempSource === currentRoomSetpointSource
-      && ["CIC", "OT thermostat", "HA input"].includes(currentRoomTempSource)
-      ? currentRoomTempSource
-      : "";
-    const selectedSource = isQEdition
-      ? "OT thermostat"
-      : state.quickStartThermostatSourceDraft || (pairedCurrentSource === "CIC" || pairedCurrentSource === "HA input" ? pairedCurrentSource : "CIC");
-    const cicUrl = getQuickStartCicFeedUrlModel();
+    const selectedSource = "OT thermostat";
     const sourceApplied = currentRoomTempSource === selectedSource && currentRoomSetpointSource === selectedSource;
-    const configurationApplied = sourceApplied
-      && (selectedSource !== "OT thermostat" || isEntityActive("otEnabled"))
-      && (selectedSource !== "CIC" || (isEntityActive("cicPollingEnabled") && Boolean(cicUrl.configuredUrl)));
-    const sourceValueKeys = selectedSource === "OT thermostat"
-      ? ["otRoomTemp", "otRoomSetpoint"]
-      : selectedSource === "CIC"
-        ? ["cicRoomTemp", "cicRoomSetpoint"]
-        : ["roomTempHa", "roomSetpointHa"];
+    const configurationApplied = sourceApplied && isEntityActive("otEnabled");
+    const sourceValueKeys = ["otRoomTemp", "otRoomSetpoint"];
     const roomTempValue = getEntityNumericValue(sourceValueKeys[0]);
     const roomSetpointValue = getEntityNumericValue(sourceValueKeys[1]);
     const roomSetpointUsable = Number.isFinite(roomSetpointValue)
       && roomSetpointValue >= 5
       && roomSetpointValue <= 35;
     const valuesAvailable = Number.isFinite(roomTempValue) && roomSetpointUsable;
-    const sourceHealthy = selectedSource === "OT thermostat"
-      ? isEntityActive("otEnabled") && !isEntityActive("otLinkProblem") && valuesAvailable
-      : selectedSource === "CIC"
-        ? isEntityActive("cicJsonFeedOk") && !isEntityActive("cicDataStale") && valuesAvailable
-        : isEntityActive("roomTempHaValid") && isEntityActive("roomSetpointHaValid") && valuesAvailable;
+    const sourceHealthy = isEntityActive("otEnabled") && !isEntityActive("otLinkProblem") && valuesAvailable;
 
     let status = isQEdition ? t("quickStart.thermostatStatusActivate") : t("quickStart.thermostatStatusUnknown");
     if (configurationApplied) {
-      status = sourceHealthy ? t("quickStart.thermostatStatusValid") : selectedSource === "OT thermostat"
-        ? t("quickStart.thermostatStatusCheckOt")
-        : selectedSource === "CIC"
-          ? t("quickStart.thermostatStatusCheckCic")
-          : t("quickStart.thermostatStatusCheckHa");
+      status = sourceHealthy ? t("quickStart.thermostatStatusValid") : t("quickStart.thermostatStatusCheckOt");
     }
 
-    const sourceLabel = selectedSource === "OT thermostat"
-      ? t("quickStart.thermostatLabelOt")
-      : selectedSource === "CIC"
-        ? t("quickStart.cicTitle")
-        : t("quickStart.thermostatLabelHa");
-    const explanation = isQEdition
-      ? t("quickStart.thermostatExplainQ")
-      : selectedSource === "CIC"
-        ? t("quickStart.thermostatExplainCic")
-        : t("quickStart.thermostatExplainHa");
+    const sourceLabel = t("quickStart.thermostatLabelOt");
+    const explanation = t("quickStart.thermostatExplainQ");
 
     return {
       hardwareLabel: hardware.hardwareLabel,
@@ -386,12 +271,10 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
       roomTempValue,
       roomSetpointValue,
       valuesAvailable,
-      ...cicUrl,
       canApply: isQEdition
         && hasEntity("roomTempSource")
         && hasEntity("roomSetpointSource")
-        && (selectedSource !== "OT thermostat" || hasEntity("otEnabled"))
-        && (selectedSource !== "CIC" || (hasEntity("cicPollingEnabled") && hasEntity("cicFeedUrl") && Boolean(cicUrl.normalizedDraftUrl))),
+        && hasEntity("otEnabled"),
     };
   }
 
@@ -402,7 +285,6 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
     const controlsBusy = busy || flowTestBusy || model.flowTestActive;
     const statusClass = model.status === t("quickStart.flowSourceStatusValid") || model.status === t("quickStart.flowSourceStatusNoCirculation") ? " is-active" : "";
     const flowLabel = model.flowAvailable ? `${formatNumber(Math.round(model.flowValue), { maximumFractionDigits: 0 })} L/h` : t("quickStart.flowNoValue");
-    const cicField = model.requiresCic ? renderQuickStartCicFeedUrlField(model, controlsBusy) : "";
 
     return `
       <section class="oq-helper-panel">
@@ -431,7 +313,6 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
             `,
             "oq-settings-field--span-2",
           )}
-          ${cicField}
         </div>
         <div class="oq-helper-actions">
           <button
@@ -440,7 +321,7 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
             data-oq-action="apply-quickstart-flow-source"
             ${controlsBusy || !model.canApply ? "disabled" : ""}
           >
-            ${escapeHtml(state.busyAction === "quickstart-flow-source" ? t("quickStart.flowSaveBusy") : model.configurationApplied ? t("quickStart.flowSaveAgain") : model.requiresCic ? t("quickStart.flowSaveCic") : t("quickStart.flowActivate"))}
+            ${escapeHtml(state.busyAction === "quickstart-flow-source" ? t("quickStart.flowSaveBusy") : model.configurationApplied ? t("quickStart.flowSaveAgain") : t("quickStart.flowActivate"))}
           </button>
           <button
             class="oq-helper-button oq-helper-button--ghost"
@@ -474,7 +355,7 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
             ? t("quickStart.flowWait")
             : model.flowTestActive
               ? t("quickStart.flowTestRunning")
-              : model.requiresCic ? t("quickStart.flowSaveFirst") : t("quickStart.flowActivateFirst"),
+              : t("quickStart.flowActivateFirst"),
         })}
       </section>
     `;
@@ -484,7 +365,6 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
     const model = getQuickStartThermostatSourceModel();
     const busy = state.busyAction === "quickstart-thermostat-source";
     const statusClass = model.status === t("quickStart.thermostatStatusValid") ? " is-active" : "";
-    const cicField = model.selectedSource === "CIC" ? renderQuickStartCicFeedUrlField(model, busy) : "";
     const haNote = model.selectedSource === "HA input" ? `
       <article class="oq-helper-surface oq-settings-field oq-settings-field--span-2">
         <div class="oq-settings-field-head"><h3>${escapeHtml(t("quickStart.haContractTitle"))}</h3></div>
@@ -527,7 +407,6 @@ import { renderPerformanceTelemetryConsent, renderPerformanceTelemetryDisclosure
             `,
             "oq-settings-field--span-2",
           )}
-          ${cicField}
           ${haNote}
         </div>
         <div class="oq-helper-actions">

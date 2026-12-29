@@ -25,13 +25,36 @@ globals:
   # Each physical/configured source has an independent fail-closed record.
   - {id: oq_water_supply_temp_calibration_pt1000_record, type: 'uint32_t[3]', restore_value: true, initial_value: '{0, 0, 0}'}
   - {id: oq_water_supply_temp_calibration_ds18b20_record, type: 'uint32_t[3]', restore_value: true, initial_value: '{0, 0, 0}'}
-  - {id: oq_water_supply_temp_calibration_cic_record, type: 'uint32_t[3]', restore_value: true, initial_value: '{0, 0, 0}'}
   - {id: oq_water_supply_temp_calibration_ha_input_record, type: 'uint32_t[3]', restore_value: true, initial_value: '{0, 0, 0}'}
   - {id: oq_outside_temp_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
   - {id: oq_room_temp_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
   - {id: oq_room_setpoint_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
   - {id: oq_external_heat_demand_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
   - {id: oq_heating_supply_target_selected_hold_active, type: bool, restore_value: false, initial_value: 'false'}
+
+external_components:
+  - source:
+      type: local
+      path: "${external_components_path}"
+    components: [openquatt_source_preferences]
+
+openquatt_source_preferences:
+  - then:
+      - lambda: |-
+          oq_source_preferences::restore(id(water_supply_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::SUPPLY>(id(water_supply_source)), oq_source_preferences::SUPPLY, "Local");
+          #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+          // Apply the persisted flow route before the first flow calculation.
+          using oq_source_preferences::PreferenceKey;
+          using oq_source_preferences::preference;
+          auto* q_flow = id(oq_q_flow_source);
+          auto& current = preference<PreferenceKey::Q_FLOW, oq_source_preferences::Q_FLOW_VERSION>(q_flow);
+          auto& previous_q_flow = preference<PreferenceKey::LEGACY_Q_FLOW>(q_flow);
+          auto& previous_flow = preference<PreferenceKey::FLOW>(id(flow_source));
+          if (!oq_source_preferences::restore_q_flow(q_flow, current, previous_q_flow, previous_flow,
+                                                     id(hp_generation).current_option() == "V1")) {
+            ESP_LOGW("oq_sources", "CiC flow migration did not persist; will retry on next boot");
+          }
+          #endif
 
 select:
   - platform: template
@@ -40,9 +63,12 @@ select:
     icon: mdi:source-branch
     entity_category: config
     optimistic: true
-    restore_value: true
-    options: [Local, CIC, HA input]
+    restore_value: false
+    options: [Local, HA input]
     initial_option: Local
+    set_action:
+      - lambda: |-
+          oq_source_preferences::save(oq_source_preferences::preference<oq_source_preferences::PreferenceKey::SUPPLY>(id(water_supply_source)), oq_source_preferences::SUPPLY, x.c_str());
     on_value:
       - lambda: |-
           oq_sensor_source::runtime().water_source_changed(x);
@@ -53,8 +79,8 @@ select:
     icon: mdi:source-branch
     entity_category: config
     optimistic: true
-    restore_value: true
-    options: [Outdoor unit, CIC]
+    restore_value: false
+    options: [Outdoor unit]
     initial_option: Outdoor unit
 
   - platform: template
@@ -112,7 +138,7 @@ binary_sensor:
     icon: mdi:check-decagram
     entity_category: diagnostic
     lambda: |-
-      return oq_sensor_source::runtime().heating_enable_valid();
+      return oq_sensor_source::runtime().heating_enable().valid;
 
   - platform: template
     id: heating_enable_selected
@@ -120,7 +146,7 @@ binary_sensor:
     icon: mdi:radiator
     device_class: heat
     lambda: |-
-      return oq_sensor_source::runtime().heating_enable_value();
+      return oq_sensor_source::runtime().heating_enable().value;
 
   - platform: template
     id: cooling_enable_valid
@@ -249,7 +275,7 @@ sensor:
     lambda: |-
       return oq_sensor_source::runtime().water_supply(
           (uint32_t) millis(),
-          (uint32_t) (${oq_water_supply_temp_local_cic_hold_s}UL * 1000UL),
+          (uint32_t) (${oq_water_supply_temp_local_hold_s}UL * 1000UL),
           (uint32_t) (${oq_selected_input_stale_hold_s}UL * 1000UL),
           (uint32_t) ${ha_water_supply_temperature_stale_s}UL,
           (uint32_t) (${oq_hp_water_temp_stale_s}UL * 1000UL),

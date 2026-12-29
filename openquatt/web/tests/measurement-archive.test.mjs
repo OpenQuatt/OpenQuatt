@@ -34,10 +34,9 @@ test("opt-in blijft zichtbaar als opname uit staat en oudere blokken zijn te dow
   assert.match(markup, /Meetarchief/);
   assert.match(markup, /Opname uit/);
   assert.match(markup, /42 meetblokken/);
-  assert.match(markup, /action="\/openquatt\/measurement-archive\/download"/);
-  assert.doesNotMatch(markup, /type="submit" disabled/);
+  assert.doesNotMatch(markup, /measurement-archive\/download|name="date"|Eén dag downloaden/);
   assert.match(markup, /data-oq-action="download-measurement-archive" >Hele archief downloaden/);
-  assert.match(markup, /<details class="oq-archive-day">/);
+  assert.match(markup, /<details class="oq-archive-info">/);
   assert.match(markup, /data-learning-panel="configuration" data-learning-target="measurement-archive-settings">Opname instellen/);
   assert.doesNotMatch(markup, /data-control-key="measurementArchiveEnabled"/);
   state.learningPanel = "configuration";
@@ -55,7 +54,7 @@ test("nieuwe opname toont wachtstatus en download is nog uitgeschakeld", () => {
   const markup = renderLearningView();
   assert.match(markup, /Wacht op een geldige klok/);
   assert.match(markup, /data-oq-archive-data hidden/);
-  assert.match(markup, /type="submit" disabled/);
+  assert.match(markup, /data-oq-action="download-measurement-archive" disabled/);
 });
 
 test("opname zonder bronregistratie houdt de export beschikbaar", () => {
@@ -72,7 +71,7 @@ test("afgesloten archief biedt geen schakelaaractie of download", () => {
   const markup = renderLearningView();
   assert.match(markup, /De opname-instelling ontbreekt/);
   assert.match(markup, /data-oq-archive-data hidden/);
-  assert.match(markup, /type="submit" disabled/);
+  assert.match(markup, /data-oq-action="download-measurement-archive" disabled/);
   state.learningPanel = "configuration";
   const settings = renderLearningView();
   assert.match(settings, /data-control-key="measurementArchiveEnabled"[^>]+disabled/);
@@ -122,7 +121,10 @@ test("archive help describes solar irradiance in Dutch and English", () => {
   state.entities.measurementArchiveStatus = { value: "recording|1794873600|1794960000|42" };
   assert.match(renderLearningView(), /zoninstraling/);
   setLocale("en", { persist: false });
-  assert.match(renderLearningView(), /solar irradiance/);
+  const markup = renderLearningView();
+  assert.match(markup, /solar irradiance/);
+  assert.match(markup, /Download entire archive/);
+  assert.doesNotMatch(markup, /Download one day|Download day/);
 });
 
 test("180 days become one file with every saved block and its heat route", async (t) => {

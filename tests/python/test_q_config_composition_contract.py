@@ -47,8 +47,12 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 config = read_config({})
                 self.assertIsNotNone(config)
                 self.assertEqual(str(config["openquatt_usage_telemetry"]["cloud"]), "oq_cloud")
-                self.assertEqual(str(config["openquatt_usage_telemetry"]["cic_polling_switch"]), "cic_enable")
-                self.assertIn("openquatt_cic", config)
+                self.assertEqual(
+                    str(config["openquatt_usage_telemetry"]["pt1000_ignore_faults_switch"]),
+                    "oq_pt1000_ignore_master_initiated_fault_detection_faults",
+                )
+                self.assertNotIn("cic_polling_switch", config["openquatt_usage_telemetry"])
+                self.assertNotIn("openquatt_cic", config)
                 self.assertEqual([str(bus["uart_id"]) for bus in config["openquatt_modbus"]], ["uart_bus"])
                 self.assertNotIn("modbus_server", config)
                 self.assertEqual(config.get("modbus", []), [])
@@ -79,7 +83,7 @@ class QConfigCompositionContractTest(unittest.TestCase):
                     str(action.get("script.execute", {}).get("id")) == "oq_update_cost_rates"
                     for action in startup_actions
                 ), 1, "The merged configuration must apply restored tariffs after component setup")
-                self.assertIn("openquatt_duo_build", config, "Q main.cpp needs its Xtensa literal pools nearby")
+                self.assertIn("openquatt_xtensa_literals", config, "Q main.cpp needs its Xtensa literal pools nearby")
                 archive = config["openquatt_measurement_archive"]
                 self.assertEqual(str(archive["id"]), "oq_measurement_archive_store")
                 self.assertEqual(archive["enabled_switch"]["name"], "Measurement Archive enabled")

@@ -19,6 +19,7 @@ from scripts import build_targets
 ROOT = Path(__file__).resolve().parents[2]
 BUILD_WORKFLOW = (ROOT / ".github/workflows/pr-test-firmware.yml").read_text(encoding="utf-8")
 PUBLISH_WORKFLOW = (ROOT / ".github/workflows/pr-test-firmware-publish.yml").read_text(encoding="utf-8")
+CLEANUP_SIGNAL = (ROOT / ".github/workflows/pr-test-firmware-cleanup-signal.yml").read_text(encoding="utf-8")
 REUSABLE_BUILD_WORKFLOW = (ROOT / ".github/workflows/esphome-build.yml").read_text(encoding="utf-8")
 
 
@@ -361,16 +362,22 @@ class PrTestFirmwareWorkflowTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assert_no_publication_mutations(calls)
 
-    def test_close_and_unlabel_cleanup_jobs_remain_independent_of_publish_gate(self) -> None:
-        for job in ("delete-pr-test-release", "remove-merged-pr-test-label"):
-            block = PUBLISH_WORKFLOW.split(f"  {job}:\n", 1)[1]
-            header = block.split("    steps:", 1)[0]
-            self.assertNotIn("needs:", header)
-            self.assertIn("github.event_name == 'pull_request_target'", header)
-            self.assertIn("github.event.action == 'closed'", header)
-        delete_job = PUBLISH_WORKFLOW.split("  delete-pr-test-release:\n", 1)[1]
-        self.assertIn("github.event.action == 'unlabeled'", delete_job)
-        self.assertIn("group: pr-test-firmware-${{ github.event.pull_request.number }}", delete_job)
+    def test_cleanup_signal_and_periodic_inventory_are_independent_of_publication(self) -> None:
+        self.assertIn("pull_request:\n    types: [closed, unlabeled]", CLEANUP_SIGNAL)
+        self.assertIn("github.event.label.name == 'test-firmware'", CLEANUP_SIGNAL)
+        self.assertIn("permissions: {}", CLEANUP_SIGNAL)
+        self.assertNotIn("uses:", CLEANUP_SIGNAL)
+        self.assertIn("schedule:", PUBLISH_WORKFLOW)
+        inventory, delete = PUBLISH_WORKFLOW.split("  find-stale-pr-test-releases:\n", 1)[1].split(
+            "  delete-pr-test-release:\n", 1,
+        )
+        self.assertIn("github.event_name == 'schedule'", inventory)
+        self.assertIn("github.event.workflow_run.name == 'PR Test Firmware Cleanup Signal'", inventory)
+        self.assertNotIn("needs:", inventory)
+        self.assertIn("needs: find-stale-pr-test-releases", delete)
+        self.assertIn("group: pr-test-firmware-release-${{ matrix.pr_number }}", delete)
+        self.assertIn("queue: max", delete)
+        self.assertNotIn("uses:", delete)
 
     def test_untrusted_build_has_read_only_repository_access(self) -> None:
         self.assertIn("permissions:\n  contents: read", BUILD_WORKFLOW)
@@ -423,7 +430,7 @@ class PrTestFirmwareWorkflowTests(unittest.TestCase):
 
     def test_privileged_workflow_revalidates_before_publishing(self) -> None:
         self.assertIn("workflow_run:", PUBLISH_WORKFLOW)
-        self.assertIn("pull_request_target:", PUBLISH_WORKFLOW)
+        self.assertNotIn("pull_request_target:", PUBLISH_WORKFLOW)
         self.assertIn("run-id: ${{ github.event.workflow_run.id }}", PUBLISH_WORKFLOW)
         self.assertIn("path: ${{ runner.temp }}/firmware", PUBLISH_WORKFLOW)
         self.assertIn("should_publish: ${{ steps.gate.outputs.should_publish }}", PUBLISH_WORKFLOW)
@@ -431,20 +438,96 @@ class PrTestFirmwareWorkflowTests(unittest.TestCase):
         self.assertGreaterEqual(PUBLISH_WORKFLOW.count('any(.name == "test-firmware")'), 2)
         self.assertNotIn("github.event.pull_request.head.sha", PUBLISH_WORKFLOW)
         self.assertIn(
-            "group: pr-test-firmware-${{ needs.validate-pr-test-build.outputs.pr_number }}\n"
-            "      cancel-in-progress: false",
+            "group: pr-test-firmware-release-${{ needs.validate-pr-test-build.outputs.pr_number }}\n"
+            "      queue: max",
             PUBLISH_WORKFLOW,
         )
 
-    def test_test_firmware_label_is_removed_only_after_merge_to_dev(self) -> None:
-        self.assertIn("github.event.pull_request.merged == true", PUBLISH_WORKFLOW)
-        self.assertIn("github.event.pull_request.base.ref == 'dev'", PUBLISH_WORKFLOW)
-        self.assertIn("pull-requests: write", PUBLISH_WORKFLOW)
-        self.assertIn(
-            '"repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels/test-firmware"',
-            PUBLISH_WORKFLOW,
-        )
-        self.assertIn("grep -Fxq 'test-firmware'", PUBLISH_WORKFLOW)
+    def run_cleanup_step(
+        self, name: str, gh_script: str, **fixtures: str,
+    ) -> tuple[subprocess.CompletedProcess, str, str]:
+        step = PUBLISH_WORKFLOW.split(f"      - name: {name}\n", 1)[1]
+        # Stop at the next job, keeping blank lines inside the shell script.
+        shell = textwrap.dedent(re.split(
+            r"\n  [a-z][a-z0-9-]*:\n", step.split("        run: |\n", 1)[1], maxsplit=1,
+        )[0])
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            gh = root / "gh"
+            gh.write_text("#!/bin/bash\n" + gh_script, encoding="utf-8")
+            gh.chmod(0o755)
+            (root / "calls").touch()
+            (root / "outputs").touch()
+            result = run_process(
+                ["bash", "-eo", "pipefail", "-c", shell], cwd=root,
+                env={
+                    **os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
+                    "GITHUB_REPOSITORY": "OpenQuatt/OpenQuatt", "PR_NUMBER": "786",
+                    "GITHUB_OUTPUT": str(root / "outputs"), **fixtures,
+                }, capture_output=True, text=True, timeout=30,
+            )
+            return result, (root / "calls").read_text(), (root / "outputs").read_text()
+
+    @unittest.skipUnless(shutil.which("jq"), "workflow shell tests require jq")
+    def test_cleanup_inventory_handles_tags_and_closed_labels_without_targeting_active_prs(self) -> None:
+        gh_script = """
+case "$*" in
+  */releases*) printf 'pr-786\\nv0.66.0\\npr-invalid\\n' ;;
+  */git/matching-refs/*) echo '[{"ref":"refs/tags/pr-786"},{"ref":"refs/tags/pr-787"}]' ;;
+  */issues*) echo '[[{"number":786,"state":"open","pull_request":{}},
+                   {"number":788,"state":"closed","pull_request":{"merged_at":"2026-12-01"}},
+                   {"number":789,"state":"closed"}]]' ;;
+  *) exit 99 ;;
+esac
+"""
+        result, _, output = self.run_cleanup_step("Find PRs that may need cleanup", gh_script)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('pr_numbers=["787","788"]\n', output)
+
+    @unittest.skipUnless(shutil.which("jq"), "workflow shell tests require jq")
+    def test_cleanup_rechecks_live_pr_and_retries_partial_deletion(self) -> None:
+        gh_script = """
+case "$*" in
+  "release view "*)
+    if [[ "$RELEASE" == missing ]]; then echo "release not found" >&2; exit 1; fi
+    echo "$RELEASE" ;;
+  */git/matching-refs/*) echo "$TAGS" ;;
+  */pulls/*) [[ "$PR" != unavailable ]] || exit 1; echo "$PR" ;;
+  "release delete "*|"api --method DELETE "*) printf '%s\\n' "$*" >> calls ;;
+  *) exit 99 ;;
+esac
+"""
+        initial = {
+            "number": 786, "state": "closed", "merged": True, "labels": [{"name": "test-firmware"}],
+            "base": {"ref": "dev", "repo": {"full_name": "OpenQuatt/OpenQuatt"}},
+        }
+        merged_main = {**initial, "base": {**initial["base"], "ref": "main"}}
+        matching_tags = '[{"ref":"refs/tags/pr-786"},{"ref":"refs/tags/pr-7860"}]'
+        prerelease = '{"tagName":"pr-786","isPrerelease":true}'
+        release = "release delete pr-786 --repo OpenQuatt/OpenQuatt --yes"
+        tag = "api --method DELETE repos/OpenQuatt/OpenQuatt/git/refs/tags/pr-786 --silent"
+        label = "api --method DELETE repos/OpenQuatt/OpenQuatt/issues/786/labels/test-firmware --silent"
+        for pr, release_info, tags, expected, success in (
+            (initial, prerelease, matching_tags, [release, tag, label], True),
+            (initial, "missing", matching_tags, [tag, label], True),
+            (merged_main, prerelease, matching_tags, [release, tag, label], True),
+            (merged_main, "missing", "[]", [label], True),
+            ({**merged_main, "labels": []}, "missing", "[]", [], True),
+            ({**initial, "merged": False}, prerelease, matching_tags, [release, tag], True),
+            ({**initial, "state": "open", "merged": False}, prerelease, matching_tags, [], True),
+            ({**initial, "state": "open", "merged": False, "labels": []},
+             prerelease, matching_tags, [release, tag], True),
+            ({**initial, "labels": None}, prerelease, matching_tags, [], False),
+            ("unavailable", prerelease, matching_tags, [], False),
+            (initial, '{"tagName":"pr-786","isPrerelease":false}', matching_tags, [], False),
+        ):
+            with self.subTest(pr=pr, release=release_info, tags=tags):
+                result, calls, _ = self.run_cleanup_step(
+                    "Delete PR test release and tag", gh_script, RELEASE=release_info, TAGS=tags,
+                    PR=pr if isinstance(pr, str) else json.dumps(pr),
+                )
+                self.assertEqual(success, result.returncode == 0, result.stderr)
+                self.assertEqual(expected, calls.splitlines())
 
     def test_artifact_root_option_is_available(self) -> None:
         args = build_targets.create_parser().parse_args(

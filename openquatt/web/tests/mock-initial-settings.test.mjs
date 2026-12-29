@@ -43,7 +43,7 @@ async function loadPreviewMock(search) {
     addEventListener() {}, dispatchEvent() {}, setInterval() {}, setTimeout() {},
     localStorage: { getItem() { return null; }, setItem() {} },
   };
-  const context = { window, document: { querySelector() { return null; }, querySelectorAll() { return []; } }, URL, URLSearchParams, CustomEvent: class {}, console };
+  const context = { window, document: { querySelector() { return null; }, querySelectorAll() { return []; } }, URL, URLSearchParams, Event: class {}, CustomEvent: class {}, console };
   for (const file of ["mock-scenarios.js", "mock-incident-scenarios.js", "mock-entity-defs.js", "mock-fixtures.js", "mock-device.js"]) {
     vm.runInNewContext(await readFile(new URL(`../js/${file}`, import.meta.url), "utf8"), context, { filename: file });
   }
@@ -60,4 +60,18 @@ async function readPerformancePromptHandled(window) {
 test("demo does not invite visitors to share performance data unless requested", async () => {
   assert.equal(await readPerformancePromptHandled(await loadPreviewMock("?view=overview")), true);
   assert.equal(await readPerformancePromptHandled(await loadPreviewMock("?view=overview&performancePrompt=1")), false);
+});
+
+test("preview bevestigt beide PT1000-schakelstanden met hetzelfde formaat als de firmware", async () => {
+  const window = await loadPreviewMock("?view=settings&section=integrations");
+  const definition = ENTITY_DEFS.pt1000IgnoreFaults;
+  const body = new URLSearchParams({ detail: "all", entities: ["pt1000IgnoreFaults", definition.domain, definition.name].join("\t") });
+  for (const [action, expected] of [["turn_on", true], ["turn_off", false]]) {
+    const write = await window.fetch(`/switch/PT1000%20Ignore%20Faults/${action}`, { method: "POST" });
+    assert.equal(write.ok, true);
+    const read = await window.fetch("/openquatt/entities", { method: "POST", body: body.toString() });
+    const entity = (await read.json()).entities.pt1000IgnoreFaults;
+    assert.equal(entity.value, expected);
+    assert.equal(entity.state, expected ? "ON" : "OFF");
+  }
 });

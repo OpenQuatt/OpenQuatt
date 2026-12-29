@@ -124,9 +124,10 @@ async def to_code(config):
         psram.request_external_task_stack()
         if idf_version() >= cv.Version(6, 0, 0):
             add_idf_component(name="espressif/mqtt", ref="1.0.0")
+            add_idf_component(name="espressif/cjson", ref="1.7.19")
         else:
             include_builtin_idf_component("mqtt")
-        include_builtin_idf_component("json")
+            include_builtin_idf_component("json")
 
     cg.add_global(openquatt_mqtt_config_ns.using)
     var = cg.new_Pvariable(config[CONF_ID])

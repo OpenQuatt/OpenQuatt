@@ -11,6 +11,7 @@
 #include <cinttypes>
 #ifdef USE_ESP32
 #include "esp_err.h"
+#include "esphome/core/wake.h"
 #endif
 #ifdef ESP8266
 #include "Arduino.h"
@@ -370,7 +371,6 @@ bool OpenTherm::init_esp32_rmt_() {
   config.intr_priority = 0;
   config.flags.invert_in = false;
   config.flags.with_dma = false;
-  config.flags.io_loop_back = false;
   config.flags.allow_pd = false;
 
   esp_err_t result = rmt_new_rx_channel(&config, &this->rmt_rx_channel_);
@@ -417,8 +417,6 @@ bool OpenTherm::init_esp32_rmt_tx_() {
   config.flags.invert_out = false;
   config.flags.with_dma = false;
   config.flags.init_level = rmt_encoder::IDLE_LEVEL;
-  config.flags.io_loop_back = false;
-  config.flags.io_od_mode = false;
   config.flags.allow_pd = false;
 
   esp_err_t result = rmt_new_tx_channel(&config, &this->rmt_tx_channel_);
@@ -634,6 +632,7 @@ bool IRAM_ATTR OpenTherm::rmt_rx_done_callback_(rmt_channel_handle_t, const rmt_
     return false;
   }
 
+  bool wake_for_frame = false;
   portENTER_CRITICAL_ISR(&instance->rmt_mux_);
   if (instance->rmt_armed_ && instance->mode_ == OperationMode::LISTEN) {
     instance->rmt_symbol_count_ = event->num_symbols < RMT_CAPTURE_SYMBOLS ? event->num_symbols : RMT_CAPTURE_SYMBOLS;
@@ -646,9 +645,18 @@ bool IRAM_ATTR OpenTherm::rmt_rx_done_callback_(rmt_channel_handle_t, const rmt_
     // Claim the completed frame immediately while keeping the bounded
     // Manchester decode in the main loop.
     instance->mode_ = OperationMode::RMT_PENDING;
+    // Each decoded bit requires at least one captured pulse, and an RMT
+    // symbol holds at most two pulses. Short captures still use normal polling.
+    constexpr size_t MIN_FRAME_SYMBOLS = (rmt_decoder::FRAME_BITS + 1U) / 2U;
+    wake_for_frame = instance->rmt_symbol_count_ >= MIN_FRAME_SYMBOLS;
   }
   portEXIT_CRITICAL_ISR(&instance->rmt_mux_);
-  return false;
+
+  BaseType_t task_woken = pdFALSE;
+  if (wake_for_frame) {
+    esphome::wake_loop_isrsafe(&task_woken);
+  }
+  return task_woken != pdFALSE;
 }
 
 bool IRAM_ATTR OpenTherm::rmt_tx_done_callback_(rmt_channel_handle_t, const rmt_tx_done_event_data_t*, void* user_ctx) {

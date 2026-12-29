@@ -646,6 +646,9 @@ class HpIncidentEngine {
     outputs_.run_state = run_state_;
     outputs_.running_confirmed = compressor_running_confirmed_;
     outputs_.stop_confirmed = run_state_ == RunState::STOPPED;
+    // The first passive standby sample needs confirmation, but has no preceding run or stop command.
+    outputs_.passive_standby = run_state_ == RunState::STOPPING && stopped_read_streak_ > 0 && !stop_requested_ &&
+                               !compressor_running_confirmed_ && !wrong_mode_compressor_active_;
     outputs_.stop_confirmation_pending = stop_confirmation_pending_;
     outputs_.stop_unconfirmed = run_state_ == RunState::STOP_UNCONFIRMED;
     outputs_.start_mode_ack_timed_out = start_mode_ack_timed_out_;

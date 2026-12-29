@@ -662,7 +662,7 @@ void test_telemetry_round_trip_and_unknowns() {
   h.seq = 9;
   uint8_t frame[kMaxFrameLen + 4];
   const size_t len = encode_telemetry(h, heating_telemetry(), key, frame, kMaxFrameLen);
-  assert(len == kMinTelemetryFrameLen + 9 && verify_tag(frame, len, key));
+  assert(len == kMinTelemetryFrameLen + 11 && verify_tag(frame, len, key));
   Header ph;
   assert(parse_header(frame, len, ph) == Parse::OK && ph.type == FrameType::TELEMETRY);
   Telemetry t;
@@ -676,12 +676,12 @@ void test_telemetry_round_trip_and_unknowns() {
 
   // Unknown values stay unknown instead of becoming 0.
   Telemetry unknown;
-  assert(encode_telemetry(h, unknown, key, frame, kMaxFrameLen) == kMinTelemetryFrameLen + 9);
+  assert(encode_telemetry(h, unknown, key, frame, kMaxFrameLen) == kMinTelemetryFrameLen + 11);
   Telemetry u;
-  assert(parse_telemetry(frame, kMinTelemetryFrameLen + 9, u) == Parse::OK);
+  assert(parse_telemetry(frame, kMinTelemetryFrameLen + 11, u) == Parse::OK);
   assert(u.eev_pct == -1 && u.flow_test == FlowTest::UNSUPPORTED && u.flow_test_s == -1);
   assert(u.purge == PurgeState::UNSUPPORTED && u.attention == Attention::UNSUPPORTED);
-  assert(u.attention_min == -1 && u.release_min == -1);
+  assert(u.attention_min == -1 && u.release_min == -1 && u.features == 0 && u.button_presses == 0);
   assert(std::isnan(u.water_in_c) && std::isnan(u.room_c) && std::isnan(u.suction_bar));
   assert(u.fan_rpm == -1 && u.pump_rpm == -1 && u.humidity_pct == -1 && u.fan_mode == FanMode::DEFAULT);
   assert(!u.flags_valid && !u.compressor);
@@ -690,12 +690,13 @@ void test_telemetry_round_trip_and_unknowns() {
 
   // A controller without the appended fields (base length) still parses, with them unknown.
   uint8_t base[kMaxFrameLen];
-  assert(encode_telemetry(h, heating_telemetry(), key, base, kMaxFrameLen) == kMinTelemetryFrameLen + 9);
+  assert(encode_telemetry(h, heating_telemetry(), key, base, kMaxFrameLen) == kMinTelemetryFrameLen + 11);
   append_tag(base, kMinTelemetryFrameLen - kTagLen, key);
   Telemetry b;
   assert(parse_telemetry(base, kMinTelemetryFrameLen, b) == Parse::OK && b.eev_pct == -1 && b.fan_rpm == 812);
   assert(b.flow_test == FlowTest::UNSUPPORTED && b.flow_test_s == -1 && b.purge == PurgeState::UNSUPPORTED);
   assert(b.attention == Attention::UNSUPPORTED && b.attention_min == -1 && b.release_min == -1);
+  assert(b.features == 0 && b.button_presses == 0);
   // Fields appended by a newer controller are skipped; too short is malformed.
   uint8_t longer[kMaxFrameLen];
   memcpy(longer, frame, kMinTelemetryFrameLen - kTagLen);
@@ -908,6 +909,7 @@ void test_flow_test_command_and_report() {
   worst.purge = PurgeState::VALVE_OPEN;
   worst.attention = Attention::UNIT_PROTECTION;
   worst.attention_min = worst.release_min = 65534;
+  worst.features = 0xff;
   assert(telemetry_json(worst, json, sizeof(json)) > 0);
 }
 
@@ -922,7 +924,7 @@ void test_attention_report() {
   t.attention_min = 12;
   t.release_min = 18;
   size_t len = encode_telemetry(h, t, key, frame, sizeof(frame));
-  assert(len == kMinTelemetryFrameLen + 9 && verify_tag(frame, len, key));
+  assert(len == kMinTelemetryFrameLen + 11 && verify_tag(frame, len, key));
   Telemetry pt;
   assert(parse_telemetry(frame, len, pt) == Parse::OK);
   assert(pt.attention == Attention::FROST_PAUSE && pt.attention_min == 12 && pt.release_min == 18);
@@ -1053,6 +1055,191 @@ void test_telemetry_only_from_the_bound_session() {
   assert(master_receive(link.master, frame, len, kControllerIp, link.now, fresh()) == RxResult::IGNORED);
 }
 
+void test_on_off() {
+  const Key key = code_key("7KQ2-M9XD-4TPA-W1HC");
+  Header h;
+  h.sender = make_id(0x01);
+  uint8_t frame[kMaxFrameLen];
+  Command c;
+  c.target = make_id(0x42);
+  Command pc;
+
+  // The user's on/off follows the sound byte; without a sound that byte keeps the controller's own.
+  c.on_off = OnOff::ON;
+  size_t len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 2 && verify_tag(frame, len, key));
+  assert(parse_command(frame, len, pc) == Parse::OK);
+  assert(pc.on_off == OnOff::ON && pc.startup_sound == kStartupSoundKeep && !pc.enable);
+  c.on_off = OnOff::OFF;
+  c.startup_sound = 5;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 2 && parse_command(frame, len, pc) == Parse::OK);
+  assert(pc.on_off == OnOff::OFF && pc.startup_sound == 5);
+  assert(encode_command(h, c, key, frame, kCommandFrameLen + 1) == 0);  // no room for both bytes
+  // Unknown is not sent; a command with only the sound (or nothing) carries no on/off.
+  c.on_off = OnOff::UNKNOWN;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 1 && parse_command(frame, len, pc) == Parse::OK && pc.on_off == OnOff::UNKNOWN);
+  c.startup_sound = kStartupSoundKeep;
+  assert(encode_command(h, c, key, frame, sizeof(frame)) == kCommandFrameLen);
+  // A value this version does not know reads as unknown.
+  c.on_off = OnOff::ON;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  frame[kCommandFrameLen + 2 - kTagLen - 1] = 7;
+  append_tag(frame, kCommandFrameLen + 2 - kTagLen, key);
+  assert(parse_command(frame, len, pc) == Parse::OK && pc.on_off == OnOff::UNKNOWN);
+
+  // The handled presses follow the on/off byte (0 when unknown); every count 0-255 travels.
+  c.on_off = OnOff::UNKNOWN;
+  c.presses_handled = 0;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 3 && parse_command(frame, len, pc) == Parse::OK);
+  assert(pc.presses_handled == 0 && pc.on_off == OnOff::UNKNOWN && pc.startup_sound == kStartupSoundKeep);
+  c.on_off = OnOff::ON;
+  c.presses_handled = 255;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 3 && parse_command(frame, len, pc) == Parse::OK);
+  assert(pc.presses_handled == 255 && pc.on_off == OnOff::ON);
+  assert(encode_command(h, c, key, frame, kCommandFrameLen + 2) == 0);
+  c.presses_handled = 256;  // out of range: not sent
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 2 && parse_command(frame, len, pc) == Parse::OK && pc.presses_handled == -1);
+  c.presses_handled = -1;
+
+  // Over the link the controller sees it while the unit is held off, and loses it with the link.
+  Link link("7KQ2-M9XD-4TPA-W1HC", "7KQ2-M9XD-4TPA-W1HC");
+  link.handshake();
+  len = master_build_command(link.master, 0, Mode::OFF, NAN, frame, sizeof(frame), FanMode::DEFAULT, false, Purge::NONE,
+                             kStartupSoundKeep, OnOff::ON);
+  assert(len == kCommandFrameLen + 2);
+  assert(controller_receive(link.controller, frame, len, link.now, fresh()) == RxResult::ACCEPTED);
+  Command eff = controller_effective_command(link.controller, link.now);
+  assert(eff.mode == Mode::OFF && eff.on_off == OnOff::ON && eff.startup_sound == kStartupSoundKeep);
+  len = master_build_command(link.master, 0, Mode::HEAT, 21.0f, frame, sizeof(frame), FanMode::DEFAULT, false,
+                             Purge::NONE, kStartupSoundKeep, OnOff::ON);
+  assert(controller_receive(link.controller, frame, len, link.now, fresh()) == RxResult::ACCEPTED);
+  eff = controller_effective_command(link.controller, link.now);
+  assert(eff.mode == Mode::HEAT && eff.on_off == OnOff::ON && eff.presses_handled == -1);
+  len = master_build_command(link.master, 0, Mode::OFF, NAN, frame, sizeof(frame), FanMode::DEFAULT, false, Purge::NONE,
+                             kStartupSoundKeep, OnOff::OFF, 7);
+  assert(len == kCommandFrameLen + 3);
+  assert(controller_receive(link.controller, frame, len, link.now, fresh()) == RxResult::ACCEPTED);
+  eff = controller_effective_command(link.controller, link.now);
+  assert(eff.on_off == OnOff::OFF && eff.presses_handled == 7);
+  link.now += kCommandTimeoutMs + 1;
+  eff = controller_effective_command(link.controller, link.now);
+  assert(eff.on_off == OnOff::UNKNOWN && eff.presses_handled == -1);
+}
+
+void test_startup_sound() {
+  const Key key = code_key("7KQ2-M9XD-4TPA-W1HC");
+  Header h;
+  h.sender = make_id(0x01);
+  uint8_t frame[kMaxFrameLen];
+  Command c;
+  c.target = make_id(0x42);
+  c.mode = Mode::COOL;
+  c.enable = true;
+  c.setpoint_c = 18.0f;
+
+  // Without a sound the command keeps the length older controllers accept.
+  assert(encode_command(h, c, key, frame, sizeof(frame)) == kCommandFrameLen);
+  Command pc;
+  assert(parse_command(frame, kCommandFrameLen, pc) == Parse::OK && pc.startup_sound == kStartupSoundKeep);
+
+  // With a sound it gains one byte, for every mode and also while off.
+  c.startup_sound = 21;
+  size_t len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(len == kCommandFrameLen + 1 && verify_tag(frame, len, key));
+  assert(parse_command(frame, len, pc) == Parse::OK);
+  assert(pc.startup_sound == 21 && pc.mode == Mode::COOL && pc.enable && std::fabs(pc.setpoint_c - 18.0f) < 0.01f);
+  c.mode = Mode::OFF;
+  c.enable = false;
+  c.startup_sound = kStartupSoundOff;
+  len = encode_command(h, c, key, frame, sizeof(frame));
+  assert(parse_command(frame, len, pc) == Parse::OK && pc.startup_sound == kStartupSoundOff && !pc.enable);
+  // A buffer without room for the appended byte encodes nothing.
+  assert(encode_command(h, c, key, frame, kCommandFrameLen) == 0);
+  // Fields a newer OpenQuatt appends after the sound are skipped.
+  uint8_t longer[kMaxFrameLen];
+  memcpy(longer, frame, kCommandFrameLen + 1 - kTagLen);
+  longer[kCommandFrameLen + 1 - kTagLen] = 0x77;
+  append_tag(longer, kCommandFrameLen + 2 - kTagLen, key);
+  assert(parse_command(longer, kCommandFrameLen + 2, pc) == Parse::OK && pc.startup_sound == kStartupSoundOff);
+
+  // The master only appends the sound it is given.
+  Master m;
+  m.self = make_id(0x01);
+  m.nonce = 3;
+  m.slot_count = 1;
+  m.slots[0].paired = true;
+  m.slots[0].ip = 0x0a00000a;
+  m.slots[0].peer = make_id(0x42);
+  m.slots[0].key = key;
+  assert(master_build_command(m, 0, Mode::HEAT, 21.0f, frame, sizeof(frame)) == kCommandFrameLen);
+  len = master_build_command(m, 0, Mode::HEAT, 21.0f, frame, sizeof(frame), FanMode::HIGH, false, Purge::NONE, 1);
+  assert(len == kCommandFrameLen + 1 && parse_command(frame, len, pc) == Parse::OK);
+  assert(pc.startup_sound == 1 && pc.fan == FanMode::HIGH && pc.mode == Mode::HEAT);
+
+  // Over the link the controller sees the sound while the unit is commanded off, too.
+  {
+    Link link("7KQ2-M9XD-4TPA-W1HC", "7KQ2-M9XD-4TPA-W1HC");
+    link.handshake();
+    len = master_build_command(link.master, 0, Mode::OFF, NAN, frame, sizeof(frame), FanMode::DEFAULT, false,
+                               Purge::NONE, 22);
+    assert(len == kCommandFrameLen + 1);
+    assert(controller_receive(link.controller, frame, len, link.now, fresh()) == RxResult::ACCEPTED);
+    Command eff = controller_effective_command(link.controller, link.now);
+    assert(eff.mode == Mode::OFF && !eff.enable && eff.startup_sound == 22);
+    len = master_build_command(link.master, 0, Mode::HEAT, 21.0f, frame, sizeof(frame), FanMode::DEFAULT, false,
+                               Purge::NONE, 23);
+    assert(controller_receive(link.controller, frame, len, link.now, fresh()) == RxResult::ACCEPTED);
+    eff = controller_effective_command(link.controller, link.now);
+    assert(eff.mode == Mode::HEAT && eff.startup_sound == 23);
+    // A stale link carries no sound.
+    link.now += kCommandTimeoutMs + 1;
+    assert(controller_effective_command(link.controller, link.now).startup_sound == kStartupSoundKeep);
+  }
+
+  // The controller reports in its telemetry that it takes the sound.
+  Header th;
+  th.sender = make_id(0x42);
+  Telemetry t = heating_telemetry();
+  t.features = kFeatureStartupSound;
+  len = encode_telemetry(th, t, key, frame, sizeof(frame));
+  Telemetry pt;
+  assert(parse_telemetry(frame, len, pt) == Parse::OK && pt.features == kFeatureStartupSound);
+  char json[kTelemetryJsonBudget + 1];
+  assert(telemetry_json(t, json, sizeof(json)) > 0);
+  assert(std::string(json).find(",\"fe\":1}") != std::string::npos);
+  // A controller without the fields reports no features and no button presses.
+  append_tag(frame, len - 2 - kTagLen, key);
+  Telemetry older;
+  assert(parse_telemetry(frame, len - 2, older) == Parse::OK && older.features == 0 && older.button_presses == 0);
+
+  // A controller with an on/off button reports its press counter after the features.
+  t.features = kFeatureStartupSound | kFeatureButton;
+  t.button_presses = 255;
+  len = encode_telemetry(th, t, key, frame, sizeof(frame));
+  assert(parse_telemetry(frame, len, pt) == Parse::OK);
+  assert(pt.features == (kFeatureStartupSound | kFeatureButton) && pt.button_presses == 255);
+  // Without the counter byte (features only) the count reads 0.
+  append_tag(frame, len - 1 - kTagLen, key);
+  Telemetry features_only;
+  assert(parse_telemetry(frame, len - 1, features_only) == Parse::OK);
+  assert(features_only.features == (kFeatureStartupSound | kFeatureButton) && features_only.button_presses == 0);
+
+  // Ids and keys map both ways; ids are unique and unknown ones stay unknown.
+  for (const auto& sound : kStartupSounds) {
+    assert(startup_sound_id(sound.key) == sound.id);
+    assert(std::string(startup_sound_key(sound.id)) == sound.key);
+    assert(sound.id != kStartupSoundKeep);
+  }
+  assert(std::string(startup_sound_key(kStartupSoundDefault)) == "dansje");
+  assert(startup_sound_key(150) == nullptr && startup_sound_id("star wars") == kStartupSoundKeep);
+  assert(startup_sound_id(nullptr) == kStartupSoundKeep);
+}
+
 void test_telemetry_json() {
   char json[kTelemetryJsonBudget + 1];
   assert(telemetry_json(heating_telemetry(), json, sizeof(json)) > 0);
@@ -1073,6 +1260,43 @@ void test_telemetry_json() {
 }
 
 }  // namespace
+
+void test_button_reports() {
+  Link link("7KQ2-M9XD-4TPA-W1HC", "7KQ2-M9XD-4TPA-W1HC");
+  uint8_t frame[kMaxFrameLen];
+  uint8_t presses = 0;
+  uint32_t session = 0;
+  link.handshake();
+  Telemetry t = heating_telemetry();
+  // A controller without a button reports none.
+  size_t len = controller_build_telemetry(link.controller, t, frame, sizeof(frame));
+  assert(master_receive(link.master, frame, len, kControllerIp, link.now, fresh()) == RxResult::ACCEPTED);
+  assert(!master_button(link.master, 0, link.now, presses, session));
+  // With a button: the counter and the session it counts in.
+  t.features = kFeatureButton;
+  t.button_presses = 1;
+  len = controller_build_telemetry(link.controller, t, frame, sizeof(frame));
+  assert(master_receive(link.master, frame, len, kControllerIp, link.now, fresh()) == RxResult::ACCEPTED);
+  assert(master_button(link.master, 0, link.now, presses, session) && presses == 1);
+  const uint32_t first_session = session;
+  // Too old a report counts as a gap, though the link is still connected.
+  link.now += kButtonReportMaxAgeMs + 1;
+  assert(link.controller_speaks() == RxResult::ACCEPTED);
+  assert(!master_button(link.master, 0, link.now, presses, session));
+  // The controller restarts: until its first report of the new session, the old report keeps
+  // the old session, so its count is never read as the new session's.
+  len = controller_build_telemetry(link.controller, t, frame, sizeof(frame));
+  assert(master_receive(link.master, frame, len, kControllerIp, link.now, fresh()) == RxResult::ACCEPTED);
+  link.reboot_controller(0x60000000u);
+  link.handshake();
+  assert(master_button(link.master, 0, link.now, presses, session));
+  assert(presses == 1 && session == first_session);
+  t.button_presses = 0;
+  len = controller_build_telemetry(link.controller, t, frame, sizeof(frame));
+  assert(master_receive(link.master, frame, len, kControllerIp, link.now, fresh()) == RxResult::ACCEPTED);
+  assert(master_button(link.master, 0, link.now, presses, session));
+  assert(presses == 0 && session != first_session);
+}
 
 int main() {
   test_siphash_reference_vectors();
@@ -1104,5 +1328,8 @@ int main() {
   test_attention_report();
   test_telemetry_only_from_the_bound_session();
   test_telemetry_json();
+  test_startup_sound();
+  test_on_off();
+  test_button_reports();
   return 0;
 }

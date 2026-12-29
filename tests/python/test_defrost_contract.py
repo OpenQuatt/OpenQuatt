@@ -147,7 +147,12 @@ class DefrostContractTest(unittest.TestCase):
         self.assertIn("clear_tx_queue_for_address();", SERVICE)
         self.assertIn("hub->tx_buffer_empty()", SERVICE)
         self.assertIn("cycle.mode_seen = cycle.bit_seen = false", SERVICE)
-        self.assertIn("stop_pending || this->defrost_safety_stop_(is_hp1)", RUNTIME)
+        command = (ROOT / "openquatt/includes/control/oq_compressor_command_runtime.h").read_text()
+        self.assertIn("this->defrost_safety_stop_(is_hp1) ||", RUNTIME)
+        self.assertIn("oq_command_runtime::safety_stop_required(hp, incident, cycle)", RUNTIME)
+        self.assertIn("safety_stop_required(hp, incident, service.cycle)", command)
+        self.assertIn("incident.run_state == oq_incidents::RunState::STOPPING", command)
+        self.assertIn("incident.run_state == oq_incidents::RunState::STOP_UNCONFIRMED", command)
         self.assertIn("safe_stop_write_retry_due(safety_stop", RUNTIME)
         self.assertIn("safety_stop || id(oq_incident_manager).startup_inhibited", RUNTIME)
 
@@ -206,9 +211,9 @@ class DefrostContractTest(unittest.TestCase):
         safety = runtime[safety_start:runtime.index("\n  }", safety_start)]
         guard = runtime[runtime.index("oq_defrost::Guard defrost_guard_("):runtime.index("void update_defrost_(")]
         self.assertNotIn("minimum_flow_ready", safety)
-        self.assertIn("!oq_defrost::minimum_flow_ready(flow_lph, this->last_minimum_flow_lph_)", guard)
+        self.assertIn("!oq_defrost::minimum_flow_ready(flow_lph, oq_command_runtime::minimum_defrost_flow_lph)", guard)
         self.assertIn("id(flow_rate_selected).has_state()", guard)
-        self.assertIn("this->last_minimum_flow_lph_ = config.minimum_flow_lph;", runtime)
+        self.assertIn("oq_command_runtime::minimum_defrost_flow_lph = config.minimum_flow_lph;", runtime)
 
     def test_stale_telemetry_holds_previous_then_safety_stops(self):
         # P2 design choice: stale (<90 s) holds the previous compressor command when no

@@ -49,7 +49,7 @@ export function handleTimeInputFocus(event) {
 export function deferTimeInputRender() {
   if (!edit || document.activeElement !== edit.input || !edit.input.isConnected
       || state.appView !== edit.view || state.settingsGroup !== edit.group
-      || state.systemModal !== edit.modal || state.nativeOpen
+      || state.systemModal !== edit.modal
       || state.deviceReconnectMode || state.updateModalOpen || state.quickStartModalOpen) {
     edit = null;
     return false;
