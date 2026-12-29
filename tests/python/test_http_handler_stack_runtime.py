@@ -541,7 +541,7 @@ int main(){
   cancel_error=7;
   const int before_failure=cancels;
   gap_event(&packet,current_scan);
-  scanner.set_enabled(false);
+  scanner.service(now,false);  // Both attempts to cancel active discovery fail.
   assert(!scanner.ready() && scanner.failed() && stops==1);
   gap_event(&packet,current_scan);
   assert(!scanner.pop(next));
@@ -549,7 +549,7 @@ int main(){
   scanner.set_enabled(true);
   scanner.service(now+=1000);
   scanner.shutdown();
-  assert(!scanner.ready() && starts==2 && cancels==before_failure+1 && stops==1);
+  assert(!scanner.ready() && starts==2 && cancels==before_failure+2 && stops==1);
 
   NimbleScanner orphan;
   orphan.set_enabled(true);
@@ -557,7 +557,7 @@ int main(){
   orphan.service(now+=1000);
   assert(orphan.failed() && !orphan.ready() && stops==1);
   orphan.set_enabled(false);
-  assert(cancels==before_failure+2 && stops==1);
+  assert(cancels==before_failure+3 && stops==1);
   scan_error=cancel_error=0;
   disk.clear();
   OpenQuattBle missing;

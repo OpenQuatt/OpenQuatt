@@ -179,6 +179,17 @@ static void test_switchbot() {
   assert(!read(P::SWITCHBOT_OUTDOOR));
   measurement[14] = 100;
   assert(read(P::SWITCHBOT_OUTDOOR) && frame.temperature == 0 && frame.humidity == 100);
+  assert(!read(P::SWITCHBOT_METER));
+  measurement[14] = 99;
+  assert(read(P::SWITCHBOT_METER));
+  measurement[13] = 40;
+  assert(read(P::SWITCHBOT_OUTDOOR) && !read(P::SWITCHBOT_METER));
+  measurement[13] = 0x80 | 61;
+  assert(!read(P::SWITCHBOT_OUTDOOR));
+  measurement[13] = 0x80 | 81;
+  assert(!read(P::SWITCHBOT_PLUS));
+  measurement[13] = 0x80 | 80;
+  assert(read(P::SWITCHBOT_METER));
   measurement[2] = 0;
   assert(!read(P::SWITCHBOT_OUTDOOR));
 

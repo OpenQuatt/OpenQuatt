@@ -15,7 +15,7 @@ Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opge
 | Xiaomi Mijia **LYWSD03MMC** met [PVVX-firmware](https://github.com/pvvx/ATC_MiThermometer) | **Ja, met het juiste uitzendformaat** | Kies **BTHome v2** zonder versleuteling. Oudere versies kunnen ook **ATC1441** of **PVVX Custom** aanbieden. |
 | Xiaomi Mijia **LYWSD03MMC** met [ATC1441-firmware](https://github.com/atc1441/ATC_MiThermometer) | **Ja, in ATC-formaat** | Kies **Custom** in ATC1441. De optie **Mi Like** werkt niet. |
 | Andere BLE-thermometers, bijvoorbeeld MHO-C401, MHO-C401N of Qingping CGDK2 met passende PVVX-firmware | **Afhankelijk van het bericht** | Controleer de [PVVX-modellijst](https://github.com/pvvx/ATC_MiThermometer) voor jouw hardwareversie en kies onversleuteld **BTHome v2**. Test de ontvangst voordat je de sensor voor de regeling kiest. |
-| BTHome v1, versleutelde meetberichten en andere sensoren die een verbinding vereisen | **Nee** | OpenQuatt ontsleutelt geen meetberichten. De actieve uitlezing geldt alleen voor de LYWSD03MMC. |
+| BTHome v1, versleutelde meetberichten en andere sensoren die een verbinding vereisen | **Nee** | OpenQuatt ontsleutelt geen meetberichten. Alleen bij de LYWSD03MMC maakt OpenQuatt een Bluetooth-verbinding. |
 
 Voor **kamertemperatuur** volstaat een temperatuurmeting. Voor **dauwpuntbewaking** moeten temperatuur en relatieve luchtvochtigheid uit dezelfde meting komen. Kies bij sensoren die zelf metingen uitzenden bij voorkeur een interval van 30 tot 60 seconden.
 

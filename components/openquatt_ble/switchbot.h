@@ -70,7 +70,11 @@ class SwitchBotDiscovery {
     const auto fraction = value[0] & 15;
     const float temp = ((value[1] & 127) + fraction * 0.1f) * ((value[1] & 128) ? 1 : -1);
     const auto humidity = value[2] & 127;
-    if (fraction > 9 || temp < -40 || temp > 85 || humidity > 100 || (temp == 0 && humidity == 0)) return false;
+    // The outdoor sensor also covers 100% RH and temperatures down to -40 °C.
+    const bool outdoor = model == Protocol::SWITCHBOT_OUTDOOR;
+    if (fraction > 9 || temp < (outdoor ? -40 : -20) || temp > (outdoor ? 60 : 80) || humidity > (outdoor ? 100 : 99) ||
+        (temp == 0 && humidity == 0))
+      return false;
     out = {};
     out.protocol = model;
     out.temperature = temp;
