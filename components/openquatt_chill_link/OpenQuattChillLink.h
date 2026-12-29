@@ -5,6 +5,7 @@
 #include "esphome/core/component.h"
 #include "esphome/core/preferences.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
+#include "esphome/components/button/button.h"
 #include "esphome/components/select/select.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/socket/socket.h"
@@ -17,6 +18,32 @@
 namespace esphome::openquatt_chill_link {
 
 class OpenQuattChillLink;
+
+class ChillUsageSwitch : public switch_::Switch {
+ public:
+  void set_parent(OpenQuattChillLink* parent, uint8_t slot) {
+    parent_ = parent;
+    slot_ = slot;
+  }
+
+ protected:
+  void write_state(bool state) override;
+  OpenQuattChillLink* parent_ = nullptr;
+  uint8_t slot_ = 0;
+};
+
+class ChillClearLinkedIdButton : public button::Button {
+ public:
+  void set_parent(OpenQuattChillLink* parent, uint8_t slot) {
+    parent_ = parent;
+    slot_ = slot;
+  }
+
+ protected:
+  void press_action() override;
+  OpenQuattChillLink* parent_ = nullptr;
+  uint8_t slot_ = 0;
+};
 
 // Write-only pairing code: the derived link key is stored, never the code, and the
 // entity always reports an empty value (to the web server, the API and the logs).
@@ -44,6 +71,13 @@ class OpenQuattChillLink : public Component {
   void set_port(uint16_t port) { this->port_ = port; }
   void set_support_switch(switch_::Switch* support) { this->support_ = support; }
   void set_discovered_sensor(text_sensor::TextSensor* sensor) { this->discovered_ = sensor; }
+  void set_usage_switch(switch_::Switch* source) { usage_source_ = source; }
+  void set_installation_id_sensor(text_sensor::TextSensor* source) { installation_id_source_ = source; }
+  void set_slot_usage(uint8_t slot, ChillUsageSwitch* usage, binary_sensor::BinarySensor* confirmed,
+                      ChillClearLinkedIdButton* clear, binary_sensor::BinarySensor* cleared,
+                      binary_sensor::BinarySensor* synchronized);
+  void request_usage(uint8_t slot, bool state);
+  void request_clear_linked_id(uint8_t slot);
   void set_slot_count(uint8_t count) {
     this->slot_count_ = count > oq_chill_link::kMaxSlots ? oq_chill_link::kMaxSlots : count;
   }
@@ -129,6 +163,16 @@ class OpenQuattChillLink : public Component {
     bool purge_active = false;
     uint32_t purge_since_ms = 0;
     bool telemetry_published = false;
+    ChillUsageSwitch* usage = nullptr;
+    binary_sensor::BinarySensor* usage_confirmed = nullptr;
+    binary_sensor::BinarySensor* linked_id_cleared = nullptr;
+    binary_sensor::BinarySensor* linked_id_synchronized = nullptr;
+    oq_chill_link::Configuration configuration;
+    uint32_t configuration_peer_session = 0;
+    bool configuration_pending = false;
+    bool force_clear_id = false;
+    uint32_t force_clear_started = 0;
+    bool invalid_id_reported = false;
     ESPPreferenceObject key_store;
     bool has_key = false;
     oq_chill_link::Key key;
@@ -170,9 +214,14 @@ class OpenQuattChillLink : public Component {
   void apply_pairing_(uint8_t slot);
   void publish_slot_(uint8_t slot, uint32_t now);
   void publish_discovered_();
+  void update_configuration_(uint8_t slot, uint32_t now);
+  bool send_configuration_(uint8_t slot);
+  void invalidate_id_sync_();
 
   uint16_t port_ = oq_chill_link::kDefaultPort;
   switch_::Switch* support_ = nullptr;
+  switch_::Switch* usage_source_ = nullptr;
+  text_sensor::TextSensor* installation_id_source_ = nullptr;
   text_sensor::TextSensor* discovered_ = nullptr;
   uint8_t slot_count_ = 0;
   Slot slots_[oq_chill_link::kMaxSlots];
@@ -183,6 +232,9 @@ class OpenQuattChillLink : public Component {
   uint32_t socket_retry_ms_ = 0;
   bool socket_failed_ = false;
   bool discovered_published_ = false;
+  uint32_t configuration_revision_ = 0;
+  bool support_clearing_ = false;
+  uint32_t support_clear_started_ = 0;
 };
 
 }  // namespace esphome::openquatt_chill_link

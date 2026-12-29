@@ -24,6 +24,14 @@ Deze opsomming gaat over het uurbericht. Voor de inhoud en verwerking van crashr
 
 Tijdens een nieuwe Quick Start kun je deze keuzes al maken voordat je afrondt. Gebruiksstatistieken worden pas na afronden verzonden. Bestaande installaties krijgen zonder opgeslagen keuze geen automatische toestemming; na migratie van de eerste telemetryversie kan opnieuw inschakelen nodig zijn.
 
+### OpenChill
+
+Voor iedere gekoppelde OpenChill staat onder **Gegevens delen** een aparte keuze voor de technische statistieken van die controller. Die keuze staat los van beide OpenQuatt-keuzes. Je kunt haar wijzigen wanneer de OpenChill bereikbaar is; de keuze geldt dan ook als bevestiging op OpenChill. Een wijziging op de OpenChill-pagina wordt terug getoond in OpenQuatt.
+
+Staan de OpenQuatt-gebruiksstatistieken aan, dan geeft OpenQuatt zijn installatie-ID door aan de gekoppelde OpenChill. Die kan het ID naast zijn eigen installatie-ID in zijn statistieken opnemen. OpenQuatt vraagt om het ID te wissen bij uitschakelen van zijn gebruiksstatistieken, ontkoppelen of uitschakelen van Chill-ondersteuning. Prestatiemetingen hebben hier geen invloed op.
+
+Is OpenChill offline wanneer je de OpenQuatt-gebruiksstatistieken uitzet, dan wordt de wisopdracht bij de volgende verbinding verwerkt. Tot die tijd kan OpenChill het eerder ontvangen ID nog meesturen. Bij offline ontkoppelen kan OpenQuatt het ID niet meer op die controller wissen. Ook bij uitschakelen van Chill-ondersteuning kan een offline controller het ID niet wissen; na opnieuw inschakelen volgt weer synchronisatie.
+
 ## Eenmalige uitnodiging voor prestatiedata
 
 Bestaande gebruikers krijgen bij het openen van de web-app een uitnodiging om

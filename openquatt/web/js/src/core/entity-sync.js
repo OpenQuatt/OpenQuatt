@@ -1,6 +1,6 @@
 import { invalidateWeatherForecast, refreshWeatherForecast, shouldRefreshWeatherForecast } from "../features/weather-forecast.js";
 import { syncPerformanceTelemetryPrompt } from "../features/performance-telemetry-prompt.js";
-import { AUTOMATIC_FREQUENCY_TABLE_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
+import { AUTOMATIC_FREQUENCY_TABLE_KEYS, CHILL_SHARING_KEYS, FREQUENCY_MINIMUM_KEYS, HP_PANEL_CONFIGS } from "./config.js";
 import { patchFrequencyLimitWarnings } from "../features/frequency-limits.js";
 import { t } from "../i18n/index.js";
 import { getSetupCompleteState, isChillConfigured, isChillViewAllowed, isEntityActive, isTrendHistoryEnabled, parseBinaryEntityState, renderAppSummary } from "./app-shared.js";
@@ -228,7 +228,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
     system: ["setupComplete", "projectVersionText", "releaseChannelText", "firmwareUpdateChannel", "statusLedsEnabled", "usageTelemetryEnabled", "usageTelemetryChoiceConfigured", "usageTelemetryInstallationId", "performanceTelemetryEnabled"],
     backup: [],
     changes: [],
-    sharing: ["setupComplete", "usageTelemetryEnabled", "usageTelemetryChoiceConfigured", "usageTelemetryInstallationId", "performanceTelemetryEnabled"],
+    sharing: ["setupComplete", "usageTelemetryEnabled", "usageTelemetryChoiceConfigured", "usageTelemetryInstallationId", "performanceTelemetryEnabled", ...CHILL_SHARING_KEYS],
     chill: [CHILL_MASTER_KEY, "chillEnabled1", "chillEnabled2"],
   };
 
@@ -355,6 +355,7 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       "usageTelemetryChoiceConfigured",
       "usageTelemetryInstallationId",
       "performanceTelemetryEnabled",
+      ...CHILL_SHARING_KEYS,
     ],
     changes: [],
     chill: [...CHILL_SETTINGS_KEYS],

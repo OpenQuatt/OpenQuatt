@@ -773,6 +773,16 @@
     ["chillRunning2", DOMAIN_BINARY_SENSOR, "Chill 2 draait"],
     ["chillLinkState1", DOMAIN_TEXT_SENSOR, "Chill 1 verbindingsstatus"],
     ["chillLinkState2", DOMAIN_TEXT_SENSOR, "Chill 2 verbindingsstatus"],
+    ["chillUsageStatistics1", DOMAIN_SWITCH, "Chill 1 usage statistics"],
+    ["chillUsageStatistics2", DOMAIN_SWITCH, "Chill 2 usage statistics"],
+    ["chillUsageConfirmed1", DOMAIN_BINARY_SENSOR, "Chill 1 usage statistics confirmed"],
+    ["chillUsageConfirmed2", DOMAIN_BINARY_SENSOR, "Chill 2 usage statistics confirmed"],
+    ["chillClearInstallationId1", DOMAIN_BUTTON, "Chill 1 clear linked installation ID"],
+    ["chillClearInstallationId2", DOMAIN_BUTTON, "Chill 2 clear linked installation ID"],
+    ["chillInstallationIdCleared1", DOMAIN_BINARY_SENSOR, "Chill 1 linked installation ID cleared"],
+    ["chillInstallationIdCleared2", DOMAIN_BINARY_SENSOR, "Chill 2 linked installation ID cleared"],
+    ["chillInstallationIdSynchronized1", DOMAIN_BINARY_SENSOR, "Chill 1 linked installation ID synchronized"],
+    ["chillInstallationIdSynchronized2", DOMAIN_BINARY_SENSOR, "Chill 2 linked installation ID synchronized"],
     ["chillDiscovered", DOMAIN_TEXT_SENSOR, "Chill gevonden controllers"],
     // Pairing (controller id + pairing code, write-only in practice) and display name.
     ["chillPeerId1", DOMAIN_TEXT, "Chill 1 controller-id"],
@@ -1012,6 +1022,8 @@
   export const CHILL_DISCOVERED_KEY = "chillDiscovered";
   // Link-state tokens published by the firmware (oq_chill_link::link_state_name); only labels are localised.
   export const CHILL_LINK_STATES = ["unpaired", "waiting", "auth_failed", "connecting", "connected", "disabled"];
+  export const CHILL_CLEAR_CONFIRM_TIMEOUT_MS = 50000;
+  export const CHILL_CLEAR_CONFIRM_DELAYS = [0, 250, 500, 1000, 2000, ...Array(10).fill(5000)];
   // Pairing codes are compared the way the firmware normalises them (oq_chill_link::normalize_code).
   export const CHILL_PAIRING_CODE_MIN = 8;
   export const CHILL_PAIRING_CODE_MAX = 32;
@@ -1045,6 +1057,11 @@
       pairingCode: `chillPairingCode${slot}`,
       label: `chillLabel${slot}`,
       linkState: `chillLinkState${slot}`,
+      usageStatistics: `chillUsageStatistics${slot}`,
+      usageConfirmed: `chillUsageConfirmed${slot}`,
+      clearInstallationId: `chillClearInstallationId${slot}`,
+      installationIdCleared: `chillInstallationIdCleared${slot}`,
+      installationIdSynchronized: `chillInstallationIdSynchronized${slot}`,
       manualMode: `chillManualMode${slot}`,
       lastMode: `chillLastMode${slot}`,
       waterTank: `chillWaterTank${slot}`,
@@ -1060,7 +1077,9 @@
   export const CHILL_SLOT_STATUS_FIELDS = ["enabled", "commissioned", "flowTest", "purge", "label", "linkState", "manualMode", "lastMode", "waterTank", "heatAssist", "flowOk", "fault", "running", "usable", "waterOut", "command", "blocked", "hookupReversed", "commandSetpoint", "fanMode", "telemetry", "peerId"];
   // Per-slot pairing state the settings section needs to show paired units and the add flow
   // (the telemetry says whether the controller takes a startup sound).
-  export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned", "telemetry"];
+  export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned", "telemetry", "clearInstallationId", "installationIdCleared"];
+  export const CHILL_SHARING_KEYS = CHILL_SLOT_CONFIGS.flatMap(({ keys }) =>
+    [keys.peerId, keys.label, keys.linkState, keys.usageStatistics, keys.usageConfirmed, keys.installationIdSynchronized]);
   export const CHILL_SETTINGS_KEYS = [
     CHILL_MASTER_KEY,
     ...CHILL_SLOT_CONFIGS.flatMap((panel) => CHILL_SLOT_CONFIG_FIELDS.map((field) => panel.keys[field])),

@@ -705,8 +705,8 @@ void test_telemetry_round_trip_and_unknowns() {
   append_tag(longer, kMinTelemetryFrameLen - kTagLen + 2, key);
   assert(parse_telemetry(longer, kMinTelemetryFrameLen + 2, u) == Parse::OK);
   assert(parse_telemetry(frame, kMinTelemetryFrameLen - 1, u) == Parse::MALFORMED);
-  // Frame type 4 is not ours (yet): ignored like any foreign traffic.
-  frame[4] = 4;
+  // An unknown frame type is ignored like any foreign traffic.
+  frame[4] = 5;
   assert(parse_header(frame, kMinTelemetryFrameLen, ph) == Parse::FOREIGN);
 }
 
@@ -1298,6 +1298,52 @@ void test_button_reports() {
   assert(presses == 0 && session != first_session);
 }
 
+void test_configuration_sync() {
+  Link link("7KQ2-M9XD-4TPA-W1HC", "7KQ2-M9XD-4TPA-W1HC");
+  link.handshake();
+  Configuration config;
+  config.revision = 42;
+  config.usage = 2;
+  config.id_action = 2;
+  for (size_t i = 0; i < sizeof(config.id); ++i) config.id[i] = static_cast<uint8_t>(i);
+  const size_t len = master_build_configuration(link.master, 0, config, link.frame, sizeof(link.frame));
+  assert(len > 0);
+  assert(controller_receive(link.controller, link.frame, len, link.now, fresh()) == RxResult::ACCEPTED);
+  assert(link.controller.configuration.revision == 42 && link.controller.configuration.usage == 2);
+  assert(link.controller.configuration.id_action == 2 && link.controller.configuration.id[15] == 15);
+  assert(controller_receive(link.controller, link.frame, len, link.now, fresh()) == RxResult::REJECTED);
+  const size_t tampered_len = master_build_configuration(link.master, 0, config, link.frame, sizeof(link.frame));
+  link.frame[kHeaderLen + kIdLen + 5] ^= 1;
+  assert(controller_receive(link.controller, link.frame, tampered_len, link.now, fresh()) == RxResult::AUTH_FAILED);
+  assert(link.controller.configuration.revision == 42 && link.controller.configuration.id[0] == 0);
+  Configuration parsed;
+  assert(parse_configuration(link.frame, len - 1, parsed) == Parse::MALFORMED);
+  link.frame[kHeaderLen + kIdLen + 4] = 0xff;
+  assert(parse_configuration(link.frame, len, parsed) == Parse::MALFORMED);
+  config.revision = 43;
+  config.usage = 0;
+  config.id_action = 1;
+  const size_t clear_len = master_build_configuration(link.master, 0, config, link.frame, sizeof(link.frame));
+  assert(controller_receive(link.controller, link.frame, clear_len, link.now, fresh()) == RxResult::ACCEPTED);
+  assert(link.controller.configuration.revision == 43 && link.controller.configuration.id_action == 1);
+  assert(link.controller.configuration.usage == 0);
+  config.revision = 0;
+  assert(master_build_configuration(link.master, 0, config, link.frame, sizeof(link.frame)) == 0);
+  config.revision = 44;
+  config.usage = 3;
+  assert(master_build_configuration(link.master, 0, config, link.frame, sizeof(link.frame)) == 0);
+
+  Telemetry report;
+  report.configuration_ack = 42;
+  report.usage_state = 4;
+  const size_t telemetry_len = controller_build_telemetry(link.controller, report, link.frame, sizeof(link.frame));
+  assert(telemetry_len == kMinTelemetryFrameLen + 16);
+  assert(master_receive(link.master, link.frame, telemetry_len, kControllerIp, link.now, fresh()) ==
+         RxResult::ACCEPTED);
+  const Telemetry* actual = master_telemetry(link.master, 0, link.now);
+  assert(actual != nullptr && actual->configuration_ack == 42 && actual->usage_state == 4);
+}
+
 int main() {
   test_siphash_reference_vectors();
   test_pairing_code_normalization_and_key();
@@ -1331,5 +1377,6 @@ int main() {
   test_startup_sound();
   test_on_off();
   test_button_reports();
+  test_configuration_sync();
   return 0;
 }

@@ -15,6 +15,8 @@ static const char* const TAG = "openquatt.chill_link";
 static const uint32_t HOUSEKEEPING_INTERVAL_MS = 1000;
 static const uint32_t SOCKET_RETRY_MS = 10000;
 static const uint32_t AUTH_WARNING_INTERVAL_MS = 60000;
+static const uint32_t CLEAR_TIMEOUT_MS = 45000;
+static const uint32_t MANUAL_CLEAR_HOLD_MS = 60000;
 static const uint8_t MAX_FRAMES_PER_LOOP = 8;
 static const uint32_t KEY_MAGIC = 0x4f514b31;  // "OQK1"
 // Longest flow test request: the controller first waits for the compressor to stop
@@ -32,6 +34,74 @@ static void publish_if_changed(sensor::Sensor* sensor, float value) {
 static uint32_t fresh_random() {
   const uint32_t value = random_uint32();
   return value != 0 ? value : 1;
+}
+
+static bool parse_uuid(const std::string& value, uint8_t* out) {
+  if (value.size() != 36) return false;
+  size_t byte = 0;
+  for (size_t i = 0; i < value.size();) {
+    if (i == 8 || i == 13 || i == 18 || i == 23) {
+      if (value[i++] != '-') return false;
+      continue;
+    }
+    const int high = cl::hex_value(value[i++]);
+    const int low = cl::hex_value(value[i++]);
+    if (high < 0 || low < 0) return false;
+    out[byte++] = static_cast<uint8_t>((high << 4) | low);
+  }
+  return byte == 16 && (out[6] & 0xf0) == 0x40 && (out[8] & 0xc0) == 0x80;
+}
+
+void ChillUsageSwitch::write_state(bool state) {
+  if (parent_ != nullptr) parent_->request_usage(slot_, state);
+}
+
+void ChillClearLinkedIdButton::press_action() {
+  if (parent_ != nullptr) parent_->request_clear_linked_id(slot_);
+}
+
+void OpenQuattChillLink::set_slot_usage(uint8_t slot, ChillUsageSwitch* usage, binary_sensor::BinarySensor* confirmed,
+                                        ChillClearLinkedIdButton* clear, binary_sensor::BinarySensor* cleared,
+                                        binary_sensor::BinarySensor* synchronized) {
+  if (slot >= cl::kMaxSlots) return;
+  Slot& s = this->slots_[slot];
+  s.usage = usage;
+  s.usage_confirmed = confirmed;
+  s.linked_id_cleared = cleared;
+  s.linked_id_synchronized = synchronized;
+  if (usage != nullptr) usage->set_parent(this, slot);
+  if (clear != nullptr) clear->set_parent(this, slot);
+}
+
+void OpenQuattChillLink::request_usage(uint8_t slot, bool state) {
+  if (slot >= slot_count_ || !state_storage_ || socket_ == nullptr || !support_enabled_() ||
+      slots_[slot].force_clear_id || cl::master_telemetry(master_(), slot, millis()) == nullptr) {
+    ESP_LOGW(TAG, "Chill %u: usage choice not sent: controller unavailable", slot + 1);
+    return;
+  }
+  Slot& s = slots_[slot];
+  s.configuration.usage = state ? 2 : 1;
+  if (++configuration_revision_ == 0) ++configuration_revision_;
+  s.configuration.revision = configuration_revision_;
+  s.configuration_pending = true;
+}
+
+void OpenQuattChillLink::request_clear_linked_id(uint8_t slot) {
+  if (slot >= slot_count_ || !state_storage_ || socket_ == nullptr ||
+      cl::master_link_state(master_(), slot, millis()) != cl::LinkState::CONNECTED) {
+    ESP_LOGW(TAG, "Chill %u: linked installation ID cannot be cleared while offline", slot + 1);
+    return;
+  }
+  Slot& s = slots_[slot];
+  s.force_clear_id = true;
+  s.force_clear_started = millis();
+  s.configuration.usage = 0;
+  s.configuration.id_action = 1;
+  memset(s.configuration.id, 0, sizeof(s.configuration.id));
+  if (++configuration_revision_ == 0) ++configuration_revision_;
+  s.configuration.revision = configuration_revision_;
+  s.configuration_pending = true;
+  if (s.linked_id_cleared != nullptr) s.linked_id_cleared->publish_state(false);
 }
 
 void ChillPairingCodeText::control(const std::string& value) {
@@ -134,6 +204,10 @@ void OpenQuattChillLink::setup() {
   cl::PeerId self;
   get_mac_address_raw(self.bytes);
   cl::master_init(this->master_(), self, fresh_random(), this->slot_count_);
+  configuration_revision_ = fresh_random();
+  if (usage_source_ != nullptr) usage_source_->add_on_state_callback([this](bool) { invalidate_id_sync_(); });
+  if (installation_id_source_ != nullptr)
+    installation_id_source_->add_on_state_callback([this](const std::string&) { invalidate_id_sync_(); });
   for (uint8_t i = 0; i < this->slot_count_; i++) {
     Slot& s = this->slots_[i];
     s.key_store = global_preferences->make_preference<StoredKey>(fnv1_hash("openquatt_chill_key") + i, true);
@@ -155,6 +229,12 @@ void OpenQuattChillLink::setup() {
         slot.flow_test_active = false;
         cl::flow_test_gate_end(slot.flow_test_gate);
       });
+  }
+}
+
+void OpenQuattChillLink::invalidate_id_sync_() {
+  for (uint8_t i = 0; i < slot_count_; i++) {
+    if (slots_[i].linked_id_synchronized != nullptr) slots_[i].linked_id_synchronized->publish_state(false);
   }
 }
 
@@ -194,18 +274,49 @@ void OpenQuattChillLink::close_socket_() {
 void OpenQuattChillLink::loop() {
   const uint32_t now = millis();
   const bool support = this->support_enabled_();
+  if (support && support_clearing_) {
+    support_clearing_ = false;
+    for (uint8_t i = 0; i < slot_count_; i++) {
+      slots_[i].force_clear_id = false;
+      slots_[i].configuration_peer_session = 0;
+    }
+  }
   if (support && this->socket_ == nullptr &&
       (!this->socket_failed_ || static_cast<uint32_t>(now - this->socket_retry_ms_) >= SOCKET_RETRY_MS)) {
+    for (uint8_t i = 0; i < slot_count_; i++) {
+      slots_[i].force_clear_id = false;
+      slots_[i].configuration_peer_session = 0;
+    }
     this->socket_failed_ = !this->open_socket_();
     this->socket_retry_ms_ = now;
     this->last_tx_ms_ = now - cl::kCommandIntervalMs;  // send right away once open
-  } else if (!support && this->socket_ != nullptr) {
-    // Tell every controller to stop before going quiet; its own timeout is the backstop.
+  } else if (!support && this->socket_ != nullptr && !support_clearing_) {
+    support_clearing_ = true;
+    support_clear_started_ = now;
+    for (uint8_t i = 0; i < slot_count_; i++) {
+      if (slots_[i].linked_id_cleared != nullptr &&
+          cl::master_link_state(master_(), i, now) == cl::LinkState::CONNECTED)
+        request_clear_linked_id(i);
+    }
     this->send_commands_(true);
-    this->close_socket_();
   }
 
   if (this->socket_ != nullptr) this->receive_(now);
+  if (this->socket_ != nullptr) {
+    for (uint8_t i = 0; i < slot_count_; i++) update_configuration_(i, now);
+  }
+  if (support_clearing_) {
+    bool pending = false;
+    for (uint8_t i = 0; i < slot_count_; i++) pending |= slots_[i].force_clear_id && slots_[i].configuration_pending;
+    if (!pending || static_cast<uint32_t>(now - support_clear_started_) >= CLEAR_TIMEOUT_MS) {
+      if (pending) ESP_LOGW(TAG, "Chill support closed before linked installation IDs were confirmed cleared");
+      this->close_socket_();
+      for (uint8_t i = 0; i < slot_count_; i++) {
+        if (slots_[i].linked_id_synchronized != nullptr) slots_[i].linked_id_synchronized->publish_state(false);
+      }
+      support_clearing_ = false;
+    }
+  }
 
   if (static_cast<uint32_t>(now - this->last_housekeeping_ms_) >= HOUSEKEEPING_INTERVAL_MS) {
     this->last_housekeeping_ms_ = now;
@@ -223,8 +334,97 @@ void OpenQuattChillLink::loop() {
 
   if (this->socket_ != nullptr && static_cast<uint32_t>(now - this->last_tx_ms_) >= cl::kCommandIntervalMs) {
     this->last_tx_ms_ = now;
-    this->send_commands_(false);
+    this->send_commands_(!support);
+    for (uint8_t i = 0; i < slot_count_; i++) {
+      if (slots_[i].configuration_pending) send_configuration_(i);
+    }
   }
+}
+
+bool OpenQuattChillLink::send_configuration_(uint8_t slot) {
+  const uint32_t now = millis();
+  if (socket_ == nullptr || !network::is_connected() ||
+      cl::master_link_state(master_(), slot, now) != cl::LinkState::CONNECTED ||
+      cl::master_telemetry(master_(), slot, now) == nullptr ||
+      slots_[slot].configuration_peer_session != master_().slots[slot].session.nonce)
+    return false;
+  uint8_t frame[cl::kMaxFrameLen];
+  const size_t len = cl::master_build_configuration(master_(), slot, slots_[slot].configuration, frame, sizeof(frame));
+  if (len == 0) return false;
+  struct sockaddr_in to{};
+  to.sin_family = AF_INET;
+  to.sin_port = htons(port_);
+  to.sin_addr.s_addr = master_().slots[slot].ip;
+  if (socket_->sendto(frame, len, 0, reinterpret_cast<struct sockaddr*>(&to), sizeof(to)) < 0) {
+    ESP_LOGW(TAG, "Chill %u configuration send failed: errno %d", slot + 1, errno);
+    return false;
+  }
+  return true;
+}
+
+void OpenQuattChillLink::update_configuration_(uint8_t slot, uint32_t now) {
+  Slot& s = slots_[slot];
+  if (s.force_clear_id && support_enabled_() && !s.pairing_dirty &&
+      static_cast<uint32_t>(now - s.force_clear_started) >= MANUAL_CLEAR_HOLD_MS) {
+    s.force_clear_id = false;
+    s.configuration_peer_session = 0;
+    if (s.linked_id_cleared != nullptr) s.linked_id_cleared->publish_state(false);
+  }
+  const cl::Telemetry* t = cl::master_telemetry(master_(), slot, now);
+  if (t == nullptr || cl::master_link_state(master_(), slot, now) != cl::LinkState::CONNECTED) {
+    if (s.linked_id_synchronized != nullptr) s.linked_id_synchronized->publish_state(false);
+    if (s.configuration.usage != 0) {
+      s.configuration.usage = 0;
+      s.configuration_pending = false;
+    }
+    s.configuration_peer_session = 0;
+    return;
+  }
+  const uint32_t peer_session = master_().slots[slot].session.nonce;
+  if (s.configuration_pending && s.configuration_peer_session == peer_session &&
+      t->configuration_ack == s.configuration.revision) {
+    s.configuration_pending = false;
+    s.configuration.usage = 0;
+    if (s.force_clear_id && s.linked_id_cleared != nullptr) s.linked_id_cleared->publish_state(true);
+  }
+  uint8_t desired_id[16] = {};
+  uint8_t desired_action = 0;
+  if (s.force_clear_id) {
+    desired_action = 1;
+  } else if (usage_source_ != nullptr && usage_source_->has_state()) {
+    if (!usage_source_->state) {
+      desired_action = 1;
+    } else if (installation_id_source_ != nullptr && installation_id_source_->has_state()) {
+      if (!parse_uuid(installation_id_source_->state, desired_id)) {
+        if (!s.invalid_id_reported) ESP_LOGW(TAG, "Cannot synchronize invalid OpenQuatt installation ID");
+        s.invalid_id_reported = true;
+      } else {
+        s.invalid_id_reported = false;
+        desired_action = 2;
+      }
+    }
+  }
+  if (desired_action == 0 && s.configuration.id_action != 0) {
+    s.configuration.id_action = 0;
+    memset(s.configuration.id, 0, sizeof(s.configuration.id));
+    if (++configuration_revision_ == 0) ++configuration_revision_;
+    s.configuration.revision = configuration_revision_;
+    s.configuration_pending = s.configuration.usage != 0;
+  }
+  const bool changed = desired_action != 0 &&
+                       (s.configuration_peer_session != peer_session || s.configuration.id_action != desired_action ||
+                        (desired_action == 2 && memcmp(s.configuration.id, desired_id, sizeof(desired_id)) != 0));
+  if (changed) {
+    s.configuration.id_action = desired_action;
+    memcpy(s.configuration.id, desired_id, sizeof(desired_id));
+    if (++configuration_revision_ == 0) ++configuration_revision_;
+    s.configuration.revision = configuration_revision_;
+    s.configuration_pending = true;
+    if (s.linked_id_cleared != nullptr) s.linked_id_cleared->publish_state(false);
+  }
+  s.configuration_peer_session = peer_session;
+  if (s.linked_id_synchronized != nullptr)
+    s.linked_id_synchronized->publish_state(desired_action != 0 && !s.configuration_pending);
 }
 
 void OpenQuattChillLink::receive_(uint32_t now) {
@@ -270,28 +470,29 @@ bool OpenQuattChillLink::send_slot_command_(uint8_t slot, cl::Mode mode, float s
 void OpenQuattChillLink::send_commands_(bool force_off) {
   for (uint8_t i = 0; i < this->slot_count_; i++) {
     Slot& s = this->slots_[i];
+    const bool slot_off = force_off || s.pairing_dirty;
     cl::Mode mode = cl::Mode::OFF;
     float setpoint = NAN;
-    if (!force_off && s.command_mode != nullptr && s.command_mode->has_state()) {
+    if (!slot_off && s.command_mode != nullptr && s.command_mode->has_state()) {
       const float raw = s.command_mode->state;
       if (raw == 1.0f) mode = cl::Mode::COOL;
       if (raw == 2.0f) mode = cl::Mode::HEAT;
       if (s.command_setpoint != nullptr && s.command_setpoint->has_state()) setpoint = s.command_setpoint->state;
     }
     // The flow test only rides on an off command: never while the coordination runs the unit.
-    const bool flow_test_wanted = !force_off && mode == cl::Mode::OFF && s.flow_test != nullptr && s.flow_test->state;
+    const bool flow_test_wanted = !slot_off && mode == cl::Mode::OFF && s.flow_test != nullptr && s.flow_test->state;
     const bool flow_test = cl::flow_test_gate_request(s.flow_test_gate, flow_test_wanted);
-    const cl::Purge purge = !force_off && mode == cl::Mode::OFF ? this->slot_purge_(i) : cl::Purge::NONE;
+    const cl::Purge purge = !slot_off && mode == cl::Mode::OFF ? this->slot_purge_(i) : cl::Purge::NONE;
     const uint32_t now = millis();
     // The user's on/off and the presses handled, for a controller with a button. Going quiet (support
     // switched off) the unit is off, and no press is taken any more.
     cl::OnOff on_off = cl::OnOff::UNKNOWN;
     int16_t presses_handled = -1;
     if (this->slot_takes_button_state_(i, now)) {
-      on_off = force_off ? cl::OnOff::OFF : s.on_off;
+      on_off = slot_off ? cl::OnOff::OFF : s.on_off;
       // The bound session: a controller that restarted binds a new one before its first telemetry.
       const bool same_session = s.presses_session == this->master_().slots[i].session.nonce;
-      presses_handled = !force_off && same_session ? s.presses_handled : -1;
+      presses_handled = !slot_off && same_session ? s.presses_handled : -1;
     }
     if (this->send_slot_command_(i, mode, setpoint, this->slot_fan_mode_(i), flow_test, purge,
                                  this->slot_startup_sound_(i, now), on_off, presses_handled))
@@ -409,6 +610,14 @@ void OpenQuattChillLink::apply_pairing_(uint8_t slot) {
   const bool unchanged = valid && !duplicate && current.paired && current.peer == peer && current.key.k0 == s.key.k0 &&
                          current.key.k1 == s.key.k1;
   if (unchanged) return;
+  if (current.paired && s.linked_id_cleared != nullptr && this->socket_ != nullptr &&
+      cl::master_link_state(this->master_(), slot, millis()) == cl::LinkState::CONNECTED) {
+    if (!s.force_clear_id) this->request_clear_linked_id(slot);
+    if (s.configuration_pending) {
+      s.pairing_dirty = true;
+      return;
+    }
+  }
   // Whatever the slot pointed at before gets a final off before it is forgotten;
   // the controller's own timeout is the backstop when this cannot be delivered.
   if (current.paired) {
@@ -422,9 +631,17 @@ void OpenQuattChillLink::apply_pairing_(uint8_t slot) {
     if (duplicate) ESP_LOGW(TAG, "Chill %u: that controller is already paired in another slot", slot + 1);
     if (current.paired) ESP_LOGI(TAG, "Chill %u unpaired", slot + 1);
     cl::master_unpair(this->master_(), slot);
+    s.force_clear_id = false;
+    s.configuration = cl::Configuration{};
+    s.configuration_pending = false;
+    s.configuration_peer_session = 0;
     return;
   }
   cl::master_pair(this->master_(), slot, peer, s.key);
+  s.force_clear_id = false;
+  s.configuration = cl::Configuration{};
+  s.configuration_pending = false;
+  s.configuration_peer_session = 0;
   char id[2 * cl::kIdLen + 1];
   cl::format_id(peer, id);
   ESP_LOGI(TAG, "Chill %u paired with controller %s", slot + 1, id);
@@ -445,6 +662,15 @@ void OpenQuattChillLink::publish_slot_(uint8_t slot, uint32_t now) {
   publish_if_changed(s.water_out, connected ? status.water_out_c : NAN);
   // Fresh, authenticated telemetry from the same controller (master_telemetry), else unknown.
   const cl::Telemetry* telemetry = connected ? cl::master_telemetry(this->master_(), slot, now) : nullptr;
+  if (telemetry != nullptr && telemetry->usage_state >= 1 && telemetry->usage_state <= 4) {
+    const bool usage = telemetry->usage_state == 2 || telemetry->usage_state == 4;
+    const bool confirmed = telemetry->usage_state >= 3;
+    if (s.usage != nullptr && (!s.usage->has_state() || s.usage->state != usage)) s.usage->publish_state(usage);
+    if (s.usage_confirmed != nullptr && (!s.usage_confirmed->has_state() || s.usage_confirmed->state != confirmed))
+      s.usage_confirmed->publish_state(confirmed);
+  } else if (s.usage_confirmed != nullptr && s.usage_confirmed->has_state()) {
+    s.usage_confirmed->invalidate_state();
+  }
   publish_if_changed(s.water_in, telemetry != nullptr ? telemetry->water_in_c : NAN);
   publish_if_changed(s.room, telemetry != nullptr ? telemetry->room_c : NAN);
   publish_if_changed(s.humidity, telemetry != nullptr && telemetry->humidity_pct >= 0
