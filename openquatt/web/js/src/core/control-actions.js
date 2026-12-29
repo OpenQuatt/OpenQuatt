@@ -158,6 +158,13 @@ const controlActionHandlers = {
       commitSwitch(key, nextState === "on");
     }
   },
+  "choose-chill-usage": (button) => {
+    const key = button.dataset.controlKey || "";
+    const nextState = button.dataset.controlState || "";
+    if (key && (nextState === "on" || nextState === "off")) {
+      return commitSwitch(key, nextState === "on");
+    }
+  },
   "select-overview-control-option": (button) => {
     const key = button.dataset.controlKey || "";
     const option = button.dataset.controlOption || "";

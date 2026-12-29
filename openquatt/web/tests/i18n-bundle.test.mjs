@@ -29,6 +29,7 @@ async function buildCompactFixture() {
     import { renderOduDefrostModal } from "./features/odu-defrost.js";
     import { state } from "./core/state.js";
     import { renderMeasurementArchive } from "./settings/measurement-archive.js";
+    import { renderSettingsPrivacySection } from "./settings/privacy.js";
     import { handleContractPlannerAction, renderContractPlanner, renderTariffWorkspace } from "./settings/tariff-contract-planner.js";
     import { updateTariffWorkspace } from "./core/tariff-contracts.js";
     export function readRateNotice(locale, notice) {
@@ -51,6 +52,19 @@ async function buildCompactFixture() {
         measurementArchiveStatus: { value: code + "|1794873600|1794960000|42" },
       };
       return renderMeasurementArchive();
+    }
+    export function readChillPrivacy(locale, confirmed, value, connected, synchronized = null) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      state.entities = {
+        chillPeerId1: { value: "a0b1c2d3e441" }, chillLabel1: { value: "Bedroom" },
+        chillLinkState1: { value: connected ? "connected" : "waiting" },
+        chillUsageStatistics1: { value }, chillUsageConfirmed1: { value: confirmed },
+        usageTelemetryEnabled: { value: false },
+      };
+      if (synchronized !== null) state.entities.chillInstallationIdSynchronized1 = { value: synchronized };
+      state.loadingEntities = false;
+      state.busyAction = "";
+      return renderSettingsPrivacySection();
     }
     export function readLearningExplanation(locale) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
@@ -120,6 +134,34 @@ test("compact i18n build keeps both locales and dynamic incident keys", async ()
     module.readDynamicTranslations("en", dynamicKeys),
     dynamicKeys.map((key) => enEntries.get(key)),
   );
+});
+
+test("compact production translations cover Chill sharing choices", async () => {
+  const { module } = await buildCompactFixture();
+  for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+    for (const value of [true, false]) {
+      const html = module.readChillPrivacy(locale, true, value, true);
+      assert.ok(html.includes(value ? catalogue.settingsPrivacy.chillOn : catalogue.settingsPrivacy.chillOff));
+      assert.match(html, /oq-usage-consent-icon/);
+      assert.match(html, /role="switch"/);
+      assert.match(html, new RegExp(`data-control-state="${value ? "off" : "on"}" aria-checked="${value}"`));
+      assert.equal(html.includes("oq-usage-consent is-enabled"), value);
+      assert.doesNotMatch(html.slice(html.indexOf('data-oq-chill-usage="1"')), /oq-usage-consent-details/);
+      assert.doesNotMatch(html, /settingsPrivacy\.chill|common\.on|common\.off/);
+      const unconfirmed = module.readChillPrivacy(locale, false, value, true);
+      assert.ok(unconfirmed.includes(value ? catalogue.settingsPrivacy.chillConfirmOn : catalogue.settingsPrivacy.chillConfirmOff));
+      assert.match(unconfirmed, new RegExp(`data-control-state="${value ? "on" : "off"}"`));
+      assert.match(unconfirmed, new RegExp(`data-control-state="${value ? "off" : "on"}"`));
+      assert.doesNotMatch(unconfirmed, /oq-usage-consent is-enabled/);
+    }
+    const pending = module.readChillPrivacy(locale, false, false, false);
+    assert.ok(pending.includes(catalogue.settingsPrivacy.chillUnconfirmed));
+    assert.ok(pending.includes(catalogue.settingsPrivacy.chillDisconnected));
+    assert.ok(pending.includes(catalogue.settingsPrivacy.chillIdUnavailable));
+    assert.match(pending, /role="switch"[^>]*disabled/);
+    assert.ok(module.readChillPrivacy(locale, true, false, true, false).includes(catalogue.settingsPrivacy.chillIdClearPending));
+    assert.ok(module.readChillPrivacy(locale, true, false, true, true).includes(catalogue.settingsPrivacy.chillIdSynchronized));
+  }
 });
 
 test("compact catalogue preserves every localized string", async () => {

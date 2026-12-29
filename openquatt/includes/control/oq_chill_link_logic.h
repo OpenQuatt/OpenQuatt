@@ -20,7 +20,7 @@
 // Frame layout (multi-byte fields little endian):
 //    0  3  magic "OQC"
 //    3  1  protocol version (1)
-//    4  1  frame type (1 = status, 2 = command, 3 = telemetry)
+//    4  1  frame type (1 = status, 2 = command, 3 = telemetry, 4 = configuration)
 //    5  6  sender id (the sender's MAC address)
 //   11  4  sender session nonce (random per boot, never 0)
 //   15  4  sequence number (strictly increasing within a session)
@@ -65,9 +65,10 @@
 //             Optional (appended field, after 38; missing while OpenQuatt does not take presses).
 //
 // Telemetry payload (controller -> broadcast, only while OpenQuatt commands it).
-// Display values only: no decision in OpenQuatt depends on them. Older OpenQuatt
-// versions do not know frame type 3 and ignore it quietly. Receivers ignore bytes
-// after the fields they know, so fields can be appended later.
+// The measurements are display values. The appended configuration acknowledgement
+// and usage state are used to synchronize the user's telemetry choice. Older
+// OpenQuatt versions do not know frame type 3 and ignore it quietly. Receivers
+// ignore bytes after the fields they know, so fields can be appended later.
 //   27  2  water-in temperature in 0.1 degC, signed (kUnknownDeci = unknown)
 //   29  2  room temperature in 0.1 degC, signed
 //   31  2  air-coil temperature in 0.1 degC, signed
@@ -98,6 +99,15 @@
 //             OpenQuatt switches the unit on or off for each new press. Optional
 //             (appended field)
 //
+// Configuration payload (OpenQuatt -> controller, authenticated unicast):
+//   27  6  target controller id
+//   33  4  nonzero request revision, unique within the sender session
+//   37  1  usage request in bits 0-1 (0 keep, 1 off, 2 on); linked ID action
+//             in bits 2-3 (0 keep, 1 clear, 2 set)
+//   38 16  linked OpenQuatt UUID bytes, meaningful only for the set action
+// Telemetry appends a configuration acknowledgement revision (4 bytes) and usage
+// state (1 byte: 0 unknown, 1/2 unconfirmed off/on, 3/4 confirmed off/on).
+//
 // A receiver applies a payload only from an authentic frame of a bound peer
 // session with a new sequence number. It binds a peer session (a nonce it has not
 // bound before) only after a frame of that session echoes a fresh challenge the
@@ -119,8 +129,11 @@ constexpr size_t kMaxFwLen = 16;
 constexpr size_t kCommandFrameLen = kHeaderLen + 10 + kTagLen;
 constexpr size_t kMinStatusFrameLen = kHeaderLen + 6 + kTagLen;
 constexpr size_t kMaxFrameLen = kMinStatusFrameLen + kMaxNameLen + kMaxFwLen;
+constexpr size_t kConfigurationFrameLen = kHeaderLen + kIdLen + 4 + 1 + 16 + kTagLen;
+static_assert(kConfigurationFrameLen <= kMaxFrameLen, "configuration must fit the shared frame buffer");
 constexpr size_t kTelemetryPayloadLen = 21;
 constexpr size_t kMinTelemetryFrameLen = kHeaderLen + kTelemetryPayloadLen + kTagLen;
+static_assert(kMinTelemetryFrameLen + 16 <= kMaxFrameLen, "extended telemetry must fit the shared frame buffer");
 constexpr int16_t kUnknownDeci = INT16_MIN;
 constexpr size_t kTelemetryJsonBudget = 255;  // stays within a Home Assistant state
 constexpr uint32_t kStatusIntervalMs = 2000;
@@ -135,7 +148,7 @@ constexpr size_t kMaxSlots = 4;
 constexpr size_t kMaxDiscovered = 6;
 constexpr size_t kDiscoveryJsonBudget = 255;  // stays within a Home Assistant state
 
-enum class FrameType : uint8_t { STATUS = 1, COMMAND = 2, TELEMETRY = 3 };
+enum class FrameType : uint8_t { STATUS = 1, COMMAND = 2, TELEMETRY = 3, CONFIGURATION = 4 };
 enum class Mode : uint8_t { OFF = 0, COOL = 1, HEAT = 2 };
 // Fan preset (abstract; how the controller maps it onto the unit is its business).
 // DEFAULT in a command keeps the controller's own setting; in telemetry it means unknown.
@@ -489,6 +502,14 @@ struct Command {
   int16_t presses_handled = -1;               // 0-255: appended when known
 };
 
+struct Configuration {
+  PeerId target;
+  uint32_t revision = 0;
+  uint8_t usage = 0;      // 0 keep, 1 off, 2 on
+  uint8_t id_action = 0;  // 0 keep, 1 clear, 2 set
+  uint8_t id[16] = {};
+};
+
 // Display values the controller reports while OpenQuatt commands it. NAN / -1 = unknown.
 struct Telemetry {
   float water_in_c = NAN;
@@ -510,8 +531,10 @@ struct Telemetry {
   int32_t release_min = -1;                      // minutes until the controller releases the unit (appended field)
   uint8_t features = 0;                          // kFeature* bits (appended field)
   uint8_t button_presses = 0;                    // on/off button presses, wrapping (appended field)
-  FanMode fan_mode = FanMode::DEFAULT;           // the active preset; DEFAULT = unknown
-  bool flags_valid = false;                      // the three relay flags below are known
+  uint32_t configuration_ack = 0;
+  uint8_t usage_state = 0;
+  FanMode fan_mode = FanMode::DEFAULT;  // the active preset; DEFAULT = unknown
+  bool flags_valid = false;             // the three relay flags below are known
   bool compressor = false;
   bool four_way = false;  // reversed: heating
   bool solenoid = false;
@@ -647,7 +670,8 @@ inline size_t encode_command(const Header& h, const Command& c, const Key& key, 
 }
 
 inline size_t encode_telemetry(const Header& h, const Telemetry& t, const Key& key, uint8_t* out, size_t cap) {
-  if (out == nullptr || cap < kMinTelemetryFrameLen + 11) return 0;
+  const bool configuration = t.configuration_ack != 0 || t.usage_state != 0;
+  if (out == nullptr || cap < kMinTelemetryFrameLen + 11 + (configuration ? 5 : 0)) return 0;
   write_header(h, FrameType::TELEMETRY, out);
   size_t p = kHeaderLen;
   const float temps[] = {t.water_in_c, t.room_c, t.air_coil_c, t.discharge_c, t.suction_c, t.suction_bar};
@@ -679,6 +703,26 @@ inline size_t encode_telemetry(const Header& h, const Telemetry& t, const Key& k
   p += 2;
   out[p++] = t.features;
   out[p++] = t.button_presses;
+  if (configuration) {
+    put_u32(out + p, t.configuration_ack);
+    p += 4;
+    out[p++] = t.usage_state <= 4 ? t.usage_state : 0;
+  }
+  append_tag(out, p, key);
+  return p + kTagLen;
+}
+
+inline size_t encode_configuration(const Header& h, const Configuration& c, const Key& key, uint8_t* out, size_t cap) {
+  if (out == nullptr || cap < kConfigurationFrameLen || c.revision == 0 || c.usage > 2 || c.id_action > 2) return 0;
+  write_header(h, FrameType::CONFIGURATION, out);
+  size_t p = kHeaderLen;
+  memcpy(out + p, c.target.bytes, kIdLen);
+  p += kIdLen;
+  put_u32(out + p, c.revision);
+  p += 4;
+  out[p++] = static_cast<uint8_t>(c.usage | (c.id_action << 2));
+  memcpy(out + p, c.id, sizeof(c.id));
+  p += sizeof(c.id);
   append_tag(out, p, key);
   return p + kTagLen;
 }
@@ -690,7 +734,8 @@ inline Parse parse_header(const uint8_t* buf, size_t len, Header& out) {
     return Parse::FOREIGN;
   }
   if (buf[4] != static_cast<uint8_t>(FrameType::STATUS) && buf[4] != static_cast<uint8_t>(FrameType::COMMAND) &&
-      buf[4] != static_cast<uint8_t>(FrameType::TELEMETRY)) {
+      buf[4] != static_cast<uint8_t>(FrameType::TELEMETRY) &&
+      buf[4] != static_cast<uint8_t>(FrameType::CONFIGURATION)) {
     return Parse::FOREIGN;
   }
   if (len < kHeaderLen + kTagLen || len > kMaxFrameLen) return Parse::MALFORMED;
@@ -700,6 +745,21 @@ inline Parse parse_header(const uint8_t* buf, size_t len, Header& out) {
   out.seq = get_u32(buf + 15);
   out.challenge = get_u32(buf + 19);
   out.echo = get_u32(buf + 23);
+  return Parse::OK;
+}
+
+inline Parse parse_configuration(const uint8_t* buf, size_t len, Configuration& out) {
+  if (buf == nullptr || len != kConfigurationFrameLen) return Parse::MALFORMED;
+  size_t p = kHeaderLen;
+  memcpy(out.target.bytes, buf + p, kIdLen);
+  p += kIdLen;
+  out.revision = get_u32(buf + p);
+  p += 4;
+  const uint8_t flags = buf[p++];
+  out.usage = flags & 0x03;
+  out.id_action = (flags >> 2) & 0x03;
+  if (out.revision == 0 || (flags & 0xf0) != 0 || out.usage > 2 || out.id_action > 2) return Parse::MALFORMED;
+  memcpy(out.id, buf + p, sizeof(out.id));
   return Parse::OK;
 }
 
@@ -815,6 +875,11 @@ inline Parse parse_telemetry(const uint8_t* buf, size_t len, Telemetry& out) {
   }
   if (p < body_end) out.features = buf[p++];
   if (p < body_end) out.button_presses = buf[p++];
+  if (body_end - p >= 4) {
+    out.configuration_ack = get_u32(buf + p);
+    p += 4;
+  }
+  if (p < body_end) out.usage_state = buf[p] <= 4 ? buf[p] : 0;
   return Parse::OK;
 }
 
@@ -994,7 +1059,7 @@ inline void discovery_expire(Master& m, uint32_t now_ms) {
 }
 
 // Telemetry is applied only from the session that status already bound: it never takes
-// part in discovery, binding or the link state, and carries display values only.
+// part in discovery, binding or the link state.
 inline RxResult master_receive_telemetry(Master& m, const Header& h, const uint8_t* buf, size_t len, uint32_t now_ms) {
   const int index = master_slot_of(m, h.sender);
   if (index < 0) return RxResult::IGNORED;
@@ -1116,6 +1181,19 @@ inline size_t master_build_command(Master& m, size_t slot, Mode mode, float setp
   c.on_off = on_off;
   c.presses_handled = presses_handled;
   return encode_command(h, c, s.key, out, cap);
+}
+
+inline size_t master_build_configuration(Master& m, size_t slot, Configuration c, uint8_t* out, size_t cap) {
+  if (slot >= m.slot_count || !m.slots[slot].paired || m.slots[slot].ip == 0) return 0;
+  MasterSlot& s = m.slots[slot];
+  Header h;
+  h.sender = m.self;
+  h.nonce = m.nonce;
+  h.seq = ++m.tx_seq;
+  h.challenge = s.session.challenge;
+  h.echo = s.session.echo;
+  c.target = s.peer;
+  return encode_configuration(h, c, s.key, out, cap);
 }
 
 // Flow test request per slot. The controller aborts a run as soon as the request drops, and
@@ -1374,6 +1452,8 @@ struct Controller {
   Session session;
   Seen command_seen;
   Command command;
+  Configuration configuration;
+  uint32_t configuration_session = 0;
 };
 
 inline void controller_init(Controller& c, const PeerId& self, uint32_t nonce, const Key& key) {
@@ -1390,6 +1470,18 @@ inline RxResult controller_receive(Controller& c, const uint8_t* buf, size_t len
   const Parse header = parse_header(buf, len, h);
   if (header == Parse::FOREIGN) return RxResult::IGNORED;
   if (header != Parse::OK) return RxResult::MALFORMED;
+  if (h.type == FrameType::CONFIGURATION) {
+    Configuration config;
+    if (parse_configuration(buf, len, config) != Parse::OK) return RxResult::MALFORMED;
+    if (config.target != c.self) return RxResult::IGNORED;
+    if (!verify_tag(buf, len, c.key)) return RxResult::AUTH_FAILED;
+    const Accept accept = session_accept(c.session, h, fresh_challenge);
+    if (accept == Accept::REJECTED) return RxResult::REJECTED;
+    if (accept == Accept::LEARNED) return RxResult::LEARNED;
+    c.configuration = config;
+    c.configuration_session = h.nonce;
+    return RxResult::ACCEPTED;
+  }
   if (h.type != FrameType::COMMAND) return RxResult::IGNORED;
   Command cmd;
   if (parse_command(buf, len, cmd) != Parse::OK) return RxResult::MALFORMED;

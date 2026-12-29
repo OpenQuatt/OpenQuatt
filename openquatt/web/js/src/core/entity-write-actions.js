@@ -4,9 +4,9 @@ import { invalidateWeatherForecast, refreshWeatherForecast } from "../features/w
 import { requestConfirmation } from "./confirmation.js";
 import { getFrequencyExclusionModel, getFrequencyExclusionSaveWarning } from "../features/frequency-exclusion.js";
 import { getControlModeOverrideSummary } from "./control-mode-override.js";
-import { hasEntity } from "./app-shared.js";
+import { hasEntity, parseBinaryEntityState } from "./app-shared.js";
 import { fetchWithTimeout } from "./browser-utils.js";
-import { CHILL_SLOT_CONFIGS, CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FLOW_SETTING_KEYS, HEADER_ENTITY_KEYS, LIMIT_KEYS, OPENQUATT_RESUME_CLEAR_VALUE, OVERVIEW_KEYS, POWER_HOUSE_KEYS, QUICK_STEPS, TARIFF_SETTING_KEYS } from "./config.js";
+import { CHILL_CLEAR_CONFIRM_DELAYS, CHILL_CLEAR_CONFIRM_TIMEOUT_MS, CHILL_MASTER_KEY, CHILL_SLOT_CONFIGS, CURVE_POINTS, ENTITY_DEFS, FIRMWARE_ENTITY_KEYS, FLOW_SETTING_KEYS, HEADER_ENTITY_KEYS, LIMIT_KEYS, OPENQUATT_RESUME_CLEAR_VALUE, OVERVIEW_KEYS, POWER_HOUSE_KEYS, QUICK_STEPS, TARIFF_SETTING_KEYS } from "./config.js";
 import { armRestartRefresh, awaitRestartEvidence, beginDeviceReconnect, clearRestartRefresh } from "./device-reconnect.js";
 import { buildEntityPath, isCurveMode } from "./domain-helpers.js";
 import { formatOpenQuattResumeDateTime, formatValue, getEntityValue, getNumberMeta, normalizeDateTimeValue, normalizeNumber, normalizeTimeValue, parseLooseNumber, toDateTimeInputValue } from "./entity-store.js";
@@ -29,6 +29,7 @@ import { refreshSettingsStorageStateSoon, SETTINGS_STORAGE_KEYS } from "../featu
 import { refreshWebServerLogHistory } from "../features/webserver-logs.js";
 import { waitForPerformanceTelemetryChoiceConfirmation } from "./performance-telemetry-domain.js";
 import { waitForUsageTelemetryChoiceConfirmation } from "./usage-telemetry-domain.js";
+import { getChillLinkState, getChillPeerId, getChillUnitLabel } from "./chill-slots.js";
 
 async function commitTelemetrySwitch({ key, choiceKey, extraRefreshKeys = [], waitForChoiceConfirmation, entity, enabled }) {
   const confirmChoice = (expectedEnabled) => waitForChoiceConfirmation({
@@ -433,9 +434,141 @@ async function confirmSwitchReadback(key, enabled, isCurrent) {
   return confirmed;
 }
 
+async function commitChillUsageSwitch(panel, enabled) {
+  const { keys } = panel;
+  const key = keys.usageStatistics;
+  const peer = getChillPeerId(panel);
+  if (!peer || getChillLinkState(panel) !== "connected" || !hasEntity(key)
+      || !hasEntity(keys.usageConfirmed) || state.loadingEntities || state.busyAction) return;
+  const busyAction = `switch-${key}`;
+  const revision = startEntityWriteAction(busyAction);
+  const isCurrent = () => isEntityWriteActionCurrent(revision) && getChillPeerId(panel) === peer;
+  state.controlNotice = "";
+  state.controlError = "";
+  render();
+  try {
+    const response = await fetchWithTimeout(buildEntityPath("switch", ENTITY_DEFS[key].name, enabled ? "turn_on" : "turn_off"),
+      { method: "POST" }, ENTITY_REQUEST_TIMEOUT_MS);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const [chunk] = buildBulkEntityChunks([keys.peerId, keys.linkState, key, keys.usageConfirmed], "all");
+    const result = await pollEntityConfirmation(
+      timeout => fetchBulkEntityChunk(chunk, timeout),
+      payload => {
+        if (!Array.isArray(payload?.missing) || chunk.keys.some(item => payload.missing.includes(item))) return false;
+        const entities = payload.entities || {};
+        const readPeer = String(entities[keys.peerId]?.value ?? entities[keys.peerId]?.state ?? "").toLowerCase().replace(/[:-]/g, "").trim();
+        const link = String(entities[keys.linkState]?.value ?? entities[keys.linkState]?.state ?? "");
+        if (readPeer !== peer || link !== "connected" || getChillLinkState(panel) !== "connected") return false;
+        const confirmed = parseBinaryEntityState(entities[keys.usageConfirmed]);
+        const value = parseBinaryEntityState(entities[key]);
+        if (confirmed === null || value === null) return false;
+        for (const item of [key, keys.usageConfirmed]) {
+          state.entities[item] = mergeEntityPayload(item, state.entities[item], entities[item]);
+        }
+        return confirmed && value === enabled;
+      },
+      isCurrent,
+      { timeoutMs: 20000, delays: [0, 250, 500, 1000, 2000, 3000, 5000, 4000] },
+    );
+    if (!isCurrent()) return;
+    if (!result.confirmed) throw new Error(t("settingsPrivacy.chillUnconfirmed"));
+    state.controlNotice = t("settingsPrivacy.chillSaved");
+  } catch (_error) {
+    if (isCurrent()) state.controlError = t("settingsPrivacy.chillFailed");
+  } finally {
+    if (ownsBusyAction(revision, busyAction)) state.busyAction = "";
+    render();
+  }
+}
+
+async function disableChillSupport() {
+  if (state.busyAction || state.loadingEntities || !hasEntity(CHILL_MASTER_KEY)) return;
+  const slots = CHILL_SLOT_CONFIGS.map(panel => ({
+    panel, peer: getChillPeerId(panel), label: getChillUnitLabel(panel),
+    online: getChillLinkState(panel) === "connected", observedPending: false, cleared: false,
+  })).filter(item => item.peer);
+  const reachable = slots.filter(item => item.online);
+  const offline = slots.filter(item => !item.online);
+  const unknownSlots = CHILL_SLOT_CONFIGS.filter(panel => !hasEntity(panel.keys.peerId)
+    || (!getChillPeerId(panel) && Boolean(String(getEntityValue(panel.keys.peerId) ?? "").trim()))
+    || (getChillPeerId(panel) && !getChillLinkState(panel)));
+  const action = `switch-${CHILL_MASTER_KEY}`;
+  const revision = startEntityWriteAction(action);
+  const isCurrent = () => isEntityWriteActionCurrent(revision);
+  state.controlError = "";
+  state.controlNotice = "";
+  render();
+  try {
+    const response = await fetchWithTimeout(buildEntityPath("switch", ENTITY_DEFS[CHILL_MASTER_KEY].name, "turn_off"),
+      { method: "POST" }, 20000);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const keys = [CHILL_MASTER_KEY, ...reachable.flatMap(({ panel }) => [panel.keys.peerId, panel.keys.installationIdCleared])];
+    const chunks = buildBulkEntityChunks(keys, "all");
+    const result = await pollEntityConfirmation(
+      timeout => Promise.all(chunks.map(chunk => fetchBulkEntityChunk(chunk, timeout))),
+      payloads => {
+        const entities = Object.assign({}, ...payloads.map(payload => payload?.entities || {}));
+        if (payloads.some(payload => !Array.isArray(payload?.missing))) return false;
+        const missing = payloads.flatMap(payload => payload.missing);
+        const supportOff = !missing.includes(CHILL_MASTER_KEY) && parseBinaryEntityState(entities[CHILL_MASTER_KEY]) === false;
+        if (supportOff) state.entities[CHILL_MASTER_KEY] = mergeEntityPayload(CHILL_MASTER_KEY, state.entities[CHILL_MASTER_KEY], entities[CHILL_MASTER_KEY]);
+        for (const item of reachable) {
+          const { panel, peer } = item;
+          const readPeer = String(entities[panel.keys.peerId]?.value ?? entities[panel.keys.peerId]?.state ?? "").toLowerCase().replace(/[:-]/g, "").trim();
+          if (missing.includes(panel.keys.installationIdCleared) || missing.includes(panel.keys.peerId)
+              || readPeer !== peer || getChillPeerId(panel) !== peer) continue;
+          const cleared = parseBinaryEntityState(entities[panel.keys.installationIdCleared]);
+          if (cleared === false) item.observedPending = true;
+          item.cleared = item.observedPending && cleared === true;
+        }
+        return supportOff && reachable.every(item => item.cleared);
+      },
+      isCurrent,
+      { timeoutMs: CHILL_CLEAR_CONFIRM_TIMEOUT_MS, delays: CHILL_CLEAR_CONFIRM_DELAYS },
+    );
+    if (!isCurrent()) return;
+    const failed = reachable.filter(item => !item.cleared);
+    if (!result.confirmed) {
+      state.controlError = failed.length
+        ? t("settingsChill.supportClearFailed", { names: failed.map(item => item.label).join(", ") })
+        : t("settingsChill.supportOffUnconfirmed");
+    } else {
+      state.controlNotice = t("settingsChill.supportOff");
+    }
+    if (offline.length) {
+      const warning = t("settingsChill.supportOfflineIds", { names: offline.map(item => item.label).join(", ") });
+      if (state.controlError) state.controlError += ` ${warning}`;
+      else state.controlNotice += ` ${warning}`;
+    }
+    if (unknownSlots.length) {
+      const warning = t("settingsChill.supportUnknownIds");
+      if (state.controlError) state.controlError += ` ${warning}`;
+      else state.controlNotice += ` ${warning}`;
+    }
+  } catch (_error) {
+    if (isCurrent()) {
+      state.controlError = t("settingsChill.supportOffUnconfirmed");
+      if (offline.length) state.controlError += ` ${t("settingsChill.supportOfflineIds", { names: offline.map(item => item.label).join(", ") })}`;
+      if (unknownSlots.length) state.controlError += ` ${t("settingsChill.supportUnknownIds")}`;
+    }
+  } finally {
+    if (ownsBusyAction(revision, action)) state.busyAction = "";
+    render();
+  }
+}
+
 export async function commitSwitch(key, enabled) {
   const entity = ENTITY_DEFS[key];
   if (!entity) {
+    return;
+  }
+  if (key === CHILL_MASTER_KEY && !enabled) {
+    await disableChillSupport();
+    return;
+  }
+  const chillUsage = CHILL_SLOT_CONFIGS.find((panel) => panel.keys.usageStatistics === key);
+  if (chillUsage) {
+    await commitChillUsageSwitch(chillUsage, enabled);
     return;
   }
   if (key === "usageTelemetryEnabled") {
