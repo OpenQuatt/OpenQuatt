@@ -120,15 +120,56 @@ void retries_low_feedback_only_once_and_only_with_confirmed_command() {
     const auto progress = retry.sample(t, true, t, 120, 0, Feedback::BELOW_RANGE);
     assert(progress == (t == 201000 ? Progress::TIMEOUT : Progress::WAITING));
   }
-  for (auto feedback : {Feedback::UNAVAILABLE, Feedback::FAULT, Feedback::BELOW_RANGE, Feedback::RUNNING}) {
+  for (auto feedback : {Feedback::UNAVAILABLE, Feedback::BELOW_RANGE, Feedback::RUNNING}) {
     sweep.start(123, 1000);
     for (uint64_t t = 1000; t <= 101000; t += 1000) {
       // A late loss of command confirmation must cancel a pending retry.
-      const bool command = feedback == Feedback::FAULT || feedback == Feedback::UNAVAILABLE || t != 97000;
+      const bool command = feedback == Feedback::UNAVAILABLE || t != 97000;
       const auto progress = sweep.sample(t, command, 10000, NAN, 0, feedback, true);
       assert(progress == (t == 101000 ? Progress::TIMEOUT : Progress::WAITING));
     }
   }
+}
+
+void pump_fault_requires_a_new_poll_after_command_confirmation() {
+  Sweep sweep;
+  sweep.start(123, 1000);
+  const auto tick = [&](uint32_t now, bool command, int raw, uint32_t updated) {
+    const auto feedback = pump_feedback(raw, updated, now, sweep.command_age_ms(now));
+    return sweep.sample(now, command, now, 300, 0, feedback);
+  };
+  // Relay off at startup, then R2015 matches while R2137 is still cached.
+  assert(sweep.sample(1500, false, 1500, 0, 0, Feedback::FAULT) == Progress::WAITING);
+  assert(tick(2000, false, 0, 2000) == Progress::WAITING);
+  assert(tick(3000, true, 0, 2000) == Progress::WAITING);
+  assert(tick(4000, true, 0, 2000) == Progress::WAITING);
+  assert(plateau(sweep, 4000, 300) == Progress::NEXT);
+  assert(sweep.target() == 750);
+  assert(tick(19000, true, 800, 17000) == Progress::WAITING);
+  assert(tick(20000, false, 800, 20000) == Progress::WAITING);
+  assert(tick(21000, true, 800, 20000) == Progress::WAITING);
+  assert(tick(22000, true, 800, 22000) == Progress::PUMP_FAULT);
+  assert(sweep.target() == 750 && !sweep.curve().valid());
+
+  sweep.start(123, 30000);
+  assert(tick(31000, false, 1000, 31000) == Progress::WAITING);
+  assert(tick(130000, false, 1000, 130000) == Progress::TIMEOUT);
+  assert(sweep.target() == 850);
+}
+
+void duo_fault_waits_for_both_pumps_to_confirm() {
+  Sweep sweep;
+  sweep.start(123, 1000);
+  const auto tick = [&](uint32_t now, bool both_confirmed, uint32_t hp1_updated) {
+    const auto age = sweep.command_age_ms(now);
+    const auto feedback = std::min(pump_feedback(950, hp1_updated, now, age), pump_feedback(50, now, now, age));
+    return sweep.sample(now, both_confirmed, now, NAN, 0, feedback, true);
+  };
+  assert(tick(2000, false, 2000) == Progress::WAITING);
+  assert(tick(3000, true, 2000) == Progress::WAITING);
+  // A new reading from HP2 cannot refresh HP1's old fault.
+  assert(tick(4000, true, 2000) == Progress::WAITING);
+  assert(tick(5000, true, 5000) == Progress::PUMP_FAULT);
 }
 
 void rejects_missing_command_and_stale_measurements() {
@@ -298,6 +339,8 @@ int main() {
   retries_one_silent_controller_zero_without_inventing_a_sample();
   retries_low_feedback_only_once_and_only_with_confirmed_command();
   inverse_interpolates_and_refuses_outside_the_curve();
+  pump_fault_requires_a_new_poll_after_command_confirmation();
+  duo_fault_waits_for_both_pumps_to_confirm();
   rejects_missing_command_and_stale_measurements();
   unstable_flow_recovers_only_after_a_fresh_window();
   accepts_fresh_zero_only_before_circulation();

@@ -390,7 +390,10 @@ pompfeedback bij iPWM 850 tussen stand-by en het normale werkbereik, dan probeer
 OpenQuatt na 100 seconden één keer een hogere pompsnelheid. De ijklijn begint dan
 bij iPWM 750 en telt acht meetpunten. De nulmeting mag van vóór de start zijn. Ze telt
 niet als meetpunt. De pomp moet de opdracht bij 850 wel hebben bevestigd.
-Bij een pompstoring stopt de meting. Vanaf 750 zijn alle meetpunten verplicht.
+Bij Duo moeten beide pompen de gevraagde stand bevestigen.
+Een storingscode van vóór de bevestiging kan nog bij de vorige pompstand horen.
+De meting stopt als de pomp na bevestiging van de nieuwe stand een storing meldt.
+Vanaf 750 zijn alle meetpunten verplicht.
 OpenQuatt schat de flow alleen binnen het gemeten bereik.
 
 Tijdens de pompkalibratie kan de lowflow-melding uitblijven als alle warmtebronnen

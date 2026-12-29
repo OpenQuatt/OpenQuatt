@@ -89,13 +89,9 @@ class Runtime {
 
     auto& sources = oq_sensor_source::runtime();
     const auto sample = sources.postflow_sample(now);
-    const auto feedback = feedback_();
-    if (feedback == Feedback::FAULT) {
-      finish_("FAILED: pump fault", oq_commissioning::TASK_STATE_FAILED, false);
-      return;
-    }
     const bool command =
         sample.pumps == PUMP_MASK && sample.confirmed_pwm == sweep_.target() && command_since_(sweep_.step_since());
+    const auto feedback = feedback_(sweep_.command_age_ms(now));
     bool silent_local_meter = false;
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
     silent_local_meter =
@@ -126,6 +122,9 @@ class Runtime {
         } else {
           finish_("FAILED: could not save curve", oq_commissioning::TASK_STATE_FAILED);
         }
+        return;
+      case Progress::PUMP_FAULT:
+        finish_("FAILED: pump fault", oq_commissioning::TASK_STATE_FAILED, false);
         return;
       case Progress::TIMEOUT: {
         const char* cause = !command || feedback != Feedback::RUNNING ? "pump unconfirmed"
@@ -399,12 +398,13 @@ class Runtime {
            (static_cast<uint16_t>(hp.status_2108.value) & 0x0800U);
   }
 
-  static Feedback feedback_() {
+  static Feedback feedback_(uint64_t command_age_ms = UINT64_MAX) {
     const auto now = millis();
-    auto result = pump_feedback(id(hp1_pump_ipwm_feedback_raw).state, id(hp1_pump_feedback_last_update_ms), now);
+    auto result =
+        pump_feedback(id(hp1_pump_ipwm_feedback_raw).state, id(hp1_pump_feedback_last_update_ms), now, command_age_ms);
 #if OQ_TOPOLOGY_DUO
-    result = std::min(result,
-                      pump_feedback(id(hp2_pump_ipwm_feedback_raw).state, id(hp2_pump_feedback_last_update_ms), now));
+    result = std::min(result, pump_feedback(id(hp2_pump_ipwm_feedback_raw).state, id(hp2_pump_feedback_last_update_ms),
+                                            now, command_age_ms));
 #endif
     return result;
   }

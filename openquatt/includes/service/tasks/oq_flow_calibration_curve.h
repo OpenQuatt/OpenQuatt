@@ -69,7 +69,7 @@ static_assert(sizeof(Curve) == 44, "Unexpected NVS flow curve layout");
 // For Duo the most restrictive feedback wins.
 enum class Feedback { FAULT, UNAVAILABLE, BELOW_RANGE, RUNNING };
 
-inline Feedback pump_feedback(float raw, uint32_t updated_ms, uint32_t now_ms) {
+inline Feedback pump_feedback(float raw, uint32_t updated_ms, uint32_t now_ms, uint64_t command_age_ms = UINT64_MAX) {
   if (!updated_ms || now_ms - updated_ms > 15000 || !std::isfinite(raw) || raw < 0 || raw > 1000)
     return Feedback::UNAVAILABLE;
   using oq_pump_ipwm::Status;
@@ -78,10 +78,11 @@ inline Feedback pump_feedback(float raw, uint32_t updated_ms, uint32_t now_ms) {
   // Between standby and the running band. Never confirms circulation.
   if (raw > 20 && raw < 40) return Feedback::BELOW_RANGE;
   if (status == Status::STANDBY || status == Status::UNKNOWN) return Feedback::UNAVAILABLE;
-  return Feedback::FAULT;
+  // The last poll may still describe an unpowered pump or the previous step.
+  return now_ms - updated_ms < command_age_ms ? Feedback::FAULT : Feedback::UNAVAILABLE;
 }
 
-enum class Progress { WAITING, NEXT, COMPLETE, TIMEOUT, IMPLAUSIBLE };
+enum class Progress { WAITING, NEXT, COMPLETE, TIMEOUT, PUMP_FAULT, IMPLAUSIBLE };
 
 class Sweep {
  public:
@@ -97,6 +98,7 @@ class Sweep {
   size_t completed() const { return point_ - curve_.first(); }
   size_t total() const { return POINT_COUNT - curve_.first(); }
   uint64_t step_since() const { return step_since_; }
+  uint64_t command_age_ms(uint64_t now) const { return command_since_ ? now - command_since_ : 0; }
   const Curve& curve() const { return curve_; }
 
   uint64_t remaining_seconds(uint64_t now, uint64_t poll_ms) const {
@@ -113,6 +115,11 @@ class Sweep {
   Progress sample(uint64_t now, bool command_confirmed, uint64_t received, float lph, uint64_t newest_received = 0,
                   Feedback feedback = Feedback::RUNNING, bool silent_local_meter = false) {
     if (point_ == POINT_COUNT) return Progress::COMPLETE;
+    if (!command_confirmed)
+      command_since_ = 0;
+    else if (!command_since_)
+      command_since_ = now;
+    if (command_confirmed && feedback == Feedback::FAULT) return Progress::PUMP_FAULT;
     // Only skip 850 at its normal deadline. Require sustained evidence across
     // multiple feedback polls, never a single late reading or a stalled loop.
     const bool retry =
@@ -127,6 +134,7 @@ class Sweep {
       curve_.lph[0] = SKIPPED;
       point_ = 1;
       started_at_ = step_since_ = now;
+      command_since_ = 0;
       confirmed_since_ = 0;
       count_ = 0;
       return Progress::NEXT;
@@ -166,6 +174,7 @@ class Sweep {
     if (point_ == POINT_COUNT) return curve_.valid() ? Progress::COMPLETE : Progress::IMPLAUSIBLE;
 
     step_since_ = now;
+    command_since_ = 0;
     confirmed_since_ = 0;
     count_ = 0;
     return Progress::NEXT;
@@ -180,6 +189,7 @@ class Sweep {
   uint64_t step_since_ = 0;
   uint64_t retry_since_ = 0;
   uint64_t last_tick_ = 0;
+  uint64_t command_since_ = 0;
   uint64_t confirmed_since_ = 0;
   uint64_t last_sample_ = 0;
   uint64_t last_sample_newest_ = 0;
