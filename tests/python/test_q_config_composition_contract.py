@@ -46,6 +46,8 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 CORE.config_path = ROOT / "configs/heatpump_controller_q" / target
                 config = read_config({})
                 self.assertIsNotNone(config)
+                sdkconfig = config["esp32"]["framework"]["sdkconfig_options"]
+                self.assertEqual(sdkconfig["CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY"], "y")
                 self.assertEqual(str(config["openquatt_usage_telemetry"]["cloud"]), "oq_cloud")
                 self.assertEqual(
                     str(config["openquatt_usage_telemetry"]["pt1000_ignore_faults_switch"]),
