@@ -437,8 +437,7 @@ function renderEditor(draft) {
   return `<section class="oq-ble-section oq-ble-editor">
     <div class="oq-ble-section-head"><h3>${safe(t(draft.saved ? "ble.editSensor" : "ble.addSensor"))}</h3>${button("common.back", "cancel")}</div>
     <label class="oq-ble-field">${label("ble.name")}<input class="oq-helper-input" name="bluetooth-sensor-name" type="text" maxlength="32" value="${safe(draft.name)}"></label>
-    <label class="oq-settings-mqtt-toggle"><input name="bluetooth-required-dew-point" type="checkbox" ${draft.dew ? "checked" : ""}
-      ${!draft.dew && !finite(sensor.dew_point_c) ? "disabled" : ""}><span>${label("ble.dewRequired")}</span></label>
+    <label class="oq-settings-mqtt-toggle"><input name="bluetooth-required-dew-point" type="checkbox" ${draft.dew ? "checked" : ""}><span>${label("ble.dewRequired")}</span></label>
     ${!finite(sensor.dew_point_c) ? `<p>${safe(t(finite(sensor.pair_age_s) ? "ble.staleRh" : "ble.noRh"))}</p>` : ""}
     <details><summary>${label("ble.details")}</summary><p>${safe(details.join(" · "))}</p></details>
     <div class="oq-helper-modal-actions">${button("common.save", "save", "", false, true)}
@@ -563,6 +562,10 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
       editorArea.replaceChildren();
     }
     const conflict = Boolean(editor && snapshot && !writing && !expected && snapshot.revision !== editor.revision);
+    for (const input of editorArea.querySelectorAll("input")) {
+      input.disabled = Boolean(activeChange || (input.type === "checkbox" &&
+        !editor.sensor.use_dew_point && !finite(editor.sensor.dew_point_c)));
+    }
     for (const control of editorArea.querySelectorAll('[data-ble="save"], [data-ble="confirm"]')) {
       control.disabled = locked || conflict;
     }

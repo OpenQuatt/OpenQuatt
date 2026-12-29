@@ -91,6 +91,70 @@ test("a previous storage error cannot end a pending save retry", async t => {
   }
 });
 
+test("the BLE editor locks both inputs until readback and retains the draft on failure", async t => {
+  let Settings, timer;
+  const previous = { document: globalThis.document, customElements: globalThis.customElements, window };
+  t.after(() => Object.assign(globalThis, previous));
+  globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  globalThis.customElements = { get() {}, define(_tag, ctor) { Settings = ctor; } };
+  globalThis.window = { ...window, location: { pathname: "/" }, setTimeout, clearTimeout };
+  t.mock.method(globalThis, "setTimeout", fn => { timer = fn; });
+  const sensor = { name: "Garage", mac: "DA:11:22:33:44:01", protocol: "bthome", dew_point_c: 6, use_dew_point: false };
+  const status = { revision: 3, csrf_token: "test", sensors: [sensor], discovered: [], enabled: true, ready: true };
+  const ack = { ok: true, revision: 4, pending: true };
+  const replies = [status, ack, { ...status, pending: true }, { ...status, storage_error: true }, ack,
+    { ...status, revision: 4, sensors: [{ ...sensor, name: "Hal", use_dew_point: true }] }];
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    if (options.method === "POST") writes.push(Object.fromEntries(options.body));
+    return { ok: true, json: async () => replies.shift() };
+  });
+  await import("../js/src/settings/ble.js?lock");
+  const view = new Settings();
+  const name = { name: "bluetooth-sensor-name", type: "text", focus() {} };
+  const dew = { name: "bluetooth-required-dew-point", type: "checkbox", dataset: {} };
+  const area = { replaceChildren() {}, querySelectorAll: selector => selector === "input" && !area.hidden ? [name, dew] : [] };
+  const nodes = {
+    "[data-ble-body]": { contains: () => false, querySelectorAll: () => [] },
+    "[data-ble-editor]": area,
+    "[data-ble-message]": {},
+    'input[name="bluetooth-sensor-name"]': name,
+  };
+  view.dataset = { context: "modal" };
+  view.closest = () => null;
+  view.getRootNode = () => ({});
+  view.querySelector = selector => nodes[selector];
+  view.querySelectorAll = () => [];
+  const click = ble => view.clickAction({ target: { closest: () => ({ dataset: { ble, mac: sensor.mac } }) } });
+  const locked = value => assert.deepEqual([name.disabled, dew.disabled], [value, value]);
+  view.connectedCallback();
+  try {
+    await timer();
+    click("edit");
+    locked(false);
+    view.oninput({ target: { ...name, value: "Hal" } });
+    view.changeAction({ target: { ...dew, checked: true } });
+    click("save");
+    locked(true);
+    await new Promise(resolve => setImmediate(resolve));
+    await timer();
+    locked(true);
+    await timer();
+    locked(false);
+    assert.equal(area.hidden, false);
+    click("save");
+    await new Promise(resolve => setImmediate(resolve));
+    await timer();
+    assert.equal(area.hidden, true);
+    assert.equal(writes[0].name, "Hal");
+    assert.equal(writes[0].use_dew_point, "1");
+    assert.deepEqual(writes[0], writes[1]);
+  } finally {
+    view.disconnectedCallback();
+    await Promise.resolve();
+  }
+});
+
 test("only unreadable storage offers a reset and only verified empty settings confirm it", () => {
   const status = { revision: 4, storage_unknown: false, storage_error: false, pending: false,
     enabled: false, room_mac: "", sensors: [], discovered: [] };
