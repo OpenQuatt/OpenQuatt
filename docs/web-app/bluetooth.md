@@ -10,6 +10,7 @@ Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opge
 
 | Sensor en firmware | Werkt met OpenQuatt? | Wat stel je in? |
 | --- | --- | --- |
+| SwitchBot **Meter**, **Meter Plus**, **Indoor/Outdoor Thermo-Hygrometer**, **Meter Pro** en **Meter Pro CO₂** | **Ja, voor temperatuur en luchtvochtigheid** | Kies **Sensoren zoeken**. Je hebt geen SwitchBot Hub nodig. |
 | Xiaomi Mijia **LYWSD03MMC** met originele Xiaomi-firmware | **Ja, als de sensor uitlezen via Bluetooth toestaat** | Laat de originele firmware staan. Sluit apps die met de sensor verbonden zijn en kies **Sensoren zoeken**. |
 | Xiaomi Mijia **LYWSD03MMC** met [PVVX-firmware](https://github.com/pvvx/ATC_MiThermometer) | **Ja, met het juiste uitzendformaat** | Kies **BTHome v2** zonder versleuteling. Oudere versies kunnen ook **ATC1441** of **PVVX Custom** aanbieden. |
 | Xiaomi Mijia **LYWSD03MMC** met [ATC1441-firmware](https://github.com/atc1441/ATC_MiThermometer) | **Ja, in ATC-formaat** | Kies **Custom** in ATC1441. De optie **Mi Like** werkt niet. |
@@ -27,6 +28,14 @@ Na het zoeken leest OpenQuatt alleen opgeslagen Xiaomi-sensoren uit. De controll
 Mislukt de verbinding, dan probeert OpenQuatt het vanzelf opnieuw. De vorige meting houdt haar oorspronkelijke tijdstip en vervalt na vijf minuten. Laat Bluetooth aan. Sluit een verbonden telefoonapp en controleer of de sensor dichter bij de controller wel regelmatig nieuwe metingen geeft.
 
 De actieve uitlezing is getest met één fysieke LYWSD03MMC naast drie BTHome-sensoren. Het modelnummer alleen garandeert geen werking met elke hardware- en firmwareversie. De drie uitzendformaten zijn ook met voorbeeldberichten getest.
+
+### SwitchBot
+
+Tijdens **Sensoren zoeken** vraagt OpenQuatt extra informatie op bij Bluetooth-apparaten in de buurt. Zo herkent de controller het model. Hij maakt hiervoor geen verbinding met de SwitchBot. De sensor verschijnt zodra de controller ook een geldige meting ontvangt. Vergelijk het adres en de waarden met je eigen sensor voordat je hem toevoegt.
+
+Na het zoeken luistert de controller naar de berichten van opgeslagen sensoren. Sommige oudere meters geven hun meting alleen op aanvraag door. Als er nog geen meting is of de laatste meting minstens 90 seconden oud is, scant de controller maximaal 15 seconden actief. Zo nodig herhaalt hij dat na 90 seconden. Tijdens een wifi-roamingscan luistert hij alleen.
+
+Je kunt de temperatuur gebruiken als kamertemperatuur en de luchtvochtigheid samen met de temperatuur voor dauwpuntbewaking. Bij de Meter Pro CO₂ leest OpenQuatt de CO₂-waarde niet uit.
 
 ## Een sensor toevoegen
 
@@ -55,7 +64,7 @@ Na een herstart wacht de controller op nieuwe metingen. De koppelingen en toegew
 
 Bij het koppelen controleert OpenQuatt of de sensorgegevens zijn opgeslagen. De bronkeuze onder **Sensorselectie** is een aparte instelling. De webapp controleert daar de actieve keuze. Controleer die opnieuw als de stroom vlak na het wijzigen uitviel.
 
-**Terug naar oudere firmware?** Verwijder eerst de opgeslagen Xiaomi-sensoren met originele firmware als de oudere versie die nog niet ondersteunt. Anders kan die versie de Bluetooth-instellingen als onleesbaar beschouwen. Controleer vooraf welke kamertemperatuur en dauwpuntbewaking de regeling dan gebruikt.
+**Terug naar oudere firmware?** Verwijder eerst de opgeslagen sensoren die de oudere versie nog niet ondersteunt. Anders kan die versie de Bluetooth-instellingen als onleesbaar beschouwen. Controleer vooraf welke kamertemperatuur en dauwpuntbewaking de regeling dan gebruikt.
 
 ## Problemen oplossen
 
@@ -86,6 +95,10 @@ De sensor moet met een stabiel Bluetooth-adres uitzenden. OpenQuatt herkent de v
 | PVVX Custom | Service `0x181A` met 15 bytes na de service-ID. Ook hier moet het adres overeenkomen. |
 
 OpenQuatt slaat een BTHome-bericht over als het onbekende of dubbele velden bevat of de veldnummers niet oplopen. Een herhaling met hetzelfde pakketnummer vernieuwt de meetleeftijd niet.
+
+### SwitchBot-berichten
+
+OpenQuatt herkent het [SwitchBot-model](https://github.com/OpenWonderLabs/SwitchBotAPI-BLE#device-types) aan de servicegegevens van `0xFD3D` of `0x000D`. Het antwoord op een scanverzoek en de meting mogen in aparte berichten van hetzelfde adres staan. Voor fabrikantgegevens van `0x0969` moet ook het adres in het bericht overeenkomen. Bij de Meter en Meter Plus kan de meting in de servicegegevens zelf staan.
 
 ## Verder lezen
 

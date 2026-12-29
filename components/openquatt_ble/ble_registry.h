@@ -12,7 +12,21 @@ namespace esphome::openquatt_ble {
 constexpr size_t CAPACITY = 8;
 constexpr uint32_t FRESH_MS = 300000;
 constexpr uint32_t SEARCH_MS = 60000;
-enum class Protocol : uint8_t { BTHOME = 1, ATC1441 = 2, PVVX = 3, LYWSD03MMC = 4 };
+// Stored in NVS. IDs 5 and 6 are reserved for BTHome v1 and ThermoBeacon.
+enum class Protocol : uint8_t {
+  BTHOME = 1,
+  ATC1441 = 2,
+  PVVX = 3,
+  LYWSD03MMC = 4,
+  SWITCHBOT_METER = 7,
+  SWITCHBOT_PLUS = 8,
+  SWITCHBOT_OUTDOOR = 9,
+  SWITCHBOT_PRO = 10,
+  SWITCHBOT_PRO_CO2 = 11,
+};
+constexpr bool is_switchbot(Protocol protocol) {
+  return protocol >= Protocol::SWITCHBOT_METER && protocol <= Protocol::SWITCHBOT_PRO_CO2;
+}
 struct PairedSensor {
   uint64_t mac{};
   char name[33]{};

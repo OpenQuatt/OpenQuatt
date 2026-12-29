@@ -227,7 +227,7 @@ bool valid_config(const BleConfig& c) {
   for (uint8_t i = 0; i < c.count; ++i) {
     const auto& s = c.paired[i];
     if (!valid_address(s.mac) || !std::memchr(s.name, 0, sizeof(s.name)) || !valid_sensor_name(s.name) ||
-        s.protocol < Protocol::BTHOME || s.protocol > Protocol::LYWSD03MMC)
+        (!is_switchbot(s.protocol) && (s.protocol < Protocol::BTHOME || s.protocol > Protocol::LYWSD03MMC)))
       return false;
     for (uint8_t j = 0; j < i; ++j)
       if (c.paired[j].mac == s.mac) return false;

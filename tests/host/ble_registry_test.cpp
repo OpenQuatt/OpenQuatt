@@ -1,6 +1,9 @@
 #include <cassert>
 #include <cmath>
+#include <utility>
 #include "../../components/openquatt_ble/ble_registry.cpp"
+
+#include "../../components/openquatt_ble/switchbot.h"
 
 using namespace esphome::openquatt_ble;
 
@@ -109,7 +112,100 @@ static void test_stock_xiaomi() {
   assert(std::isnan(stale.temperature) && std::isnan(stale.dew_point) && !stale.battery_mv);
 }
 
+static void test_switchbot() {
+  using P = Protocol;
+  SwitchBotDiscovery scan;
+  Frame frame{};
+  constexpr uint64_t mac = 0xAABBCCDDEEFF;
+  uint8_t id[]{6, 0x16, 0x3D, 0xFD, 'w', 0, 0xE4};
+  uint8_t measurement[]{15, 0xFF, 0x69, 0x09, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0xE0, 15, 6, 0x98, 53, 0};
+  auto read = [&](P saved = P{}) { return scan.decode(mac, saved, measurement, sizeof(measurement), frame); };
+  assert(!read());
+  assert(!scan.decode(mac + 1, {}, id, sizeof(id), frame) && !read());
+  assert(!scan.decode(mac, {}, id, sizeof(id), frame));
+  assert(read() && frame.protocol == P::SWITCHBOT_OUTDOOR && frame.temperature == 24.6f && frame.humidity == 53);
+  assert(!scan.decode(mac + 1, {}, measurement, sizeof(measurement), frame));
+  scan.clear_models();
+  assert(!read());
+  for (size_t n = 0; n < sizeof(measurement); ++n)
+    assert(!scan.decode(mac, P::SWITCHBOT_OUTDOOR, measurement, n, frame));
+  assert(!scan.decode(mac, P::BTHOME, id, sizeof(id), frame));
+  assert(!scan.decode(mac, P::SWITCHBOT_PRO, id, sizeof(id), frame));
+  assert(!read());
+  // Split advertising and scan responses. No service data needed after pairing.
+  for (const auto& model : {std::pair{'T', P::SWITCHBOT_METER},
+                            {'i', P::SWITCHBOT_PLUS},
+                            {'w', P::SWITCHBOT_OUTDOOR},
+                            {char(0x34), P::SWITCHBOT_PRO},
+                            {char(0x35), P::SWITCHBOT_PRO_CO2}}) {
+    for (int mask : {0, 0x20, 0x80}) {
+      scan.clear_models();
+      id[4] = model.first ^ mask;
+      assert(!scan.decode(mac, {}, id, sizeof(id), frame));
+      assert(read() && frame.protocol == model.second);
+      scan.clear_models();
+      assert(read(model.second) && frame.protocol == model.second);
+    }
+  }
+  id[4] = 'H';
+  assert(!scan.decode(mac, {}, id, sizeof(id), frame) && !read());
+  uint8_t legacy[]{9, 0x16, 13, 0, 'T', 0, 0xE4, 6, 0x98, 53};
+  assert(scan.decode(mac, {}, legacy, sizeof(legacy), frame) && frame.protocol == P::SWITCHBOT_METER);
+  assert(frame.temperature == 24.6f && frame.humidity == 53);
+  legacy[4] = 'I';
+  assert(!scan.decode(mac, {}, legacy, sizeof(legacy), frame));
+  legacy[8] = 3;
+  legacy[9] = 0xBF;
+  scan.clear_models();
+  assert(scan.decode(mac, {}, legacy, sizeof(legacy), frame) && frame.protocol == P::SWITCHBOT_PLUS);
+  assert(frame.temperature == -3.6f && frame.humidity == 63);
+  // Measured layouts from pySwitchbot's advertisement tests, using the embedded MAC.
+  const uint8_t pro[]{16, 255, 0x69, 9, 0xB0, 0xE9, 0xFE, 0x52, 0xDD, 0x84, 6, 100, 8, 0x97, 44, 0, 5};
+  assert(scan.decode(0xB0E9FE52DD84, P::SWITCHBOT_PRO, pro, sizeof(pro), frame));
+  assert(frame.temperature == 23.8f && frame.humidity == 44);
+  const uint8_t co2[]{19,   255,  0x69, 9,    0xB0, 0xE9, 0xFE, 0x54, 0x32, 0x15,
+                      0xB7, 0xE4, 7,    0x9B, 0xA4, 0,    55,   2,    0xD5, 0};
+  assert(scan.decode(0xB0E9FE543215, P::SWITCHBOT_PRO_CO2, co2, sizeof(co2), frame));
+  assert(frame.temperature == 27.7f && frame.humidity == 36);
+  measurement[12] = 10;
+  assert(!read(P::SWITCHBOT_OUTDOOR));
+  measurement[12] = 0;
+  measurement[13] = 41;
+  assert(!read(P::SWITCHBOT_OUTDOOR));
+  measurement[13] = 0;
+  measurement[14] = 101;
+  assert(!read(P::SWITCHBOT_OUTDOOR));
+  measurement[14] = 0;
+  assert(!read(P::SWITCHBOT_OUTDOOR));
+  measurement[14] = 100;
+  assert(read(P::SWITCHBOT_OUTDOOR) && frame.temperature == 0 && frame.humidity == 100);
+  measurement[2] = 0;
+  assert(!read(P::SWITCHBOT_OUTDOOR));
+
+  BleConfig c{};
+  c.enabled = true;
+  c.count = 1;
+  c.paired[0] = {mac, "Meter", P::SWITCHBOT_METER, true};
+  assert(valid_config(c));
+  Measurement paired[CAPACITY]{};
+  const uint32_t t = UINT32_MAX - 4000;
+  assert(scan.needs_scan(c, paired, t));
+  assert(scan.needs_scan(c, paired, t + 14999) && !scan.needs_scan(c, paired, t + 15000));
+  assert(!scan.needs_scan(c, paired, t + 89999) && scan.needs_scan(c, paired, t + 90000));
+  paired[0].ingest({P::SWITCHBOT_METER, 20.0f, 50.0f}, -60, t + 90001);
+  assert(!scan.needs_scan(c, paired, t + 90001) && !scan.needs_scan(c, paired, t + 180000));
+  assert(scan.needs_scan(c, paired, t + 180001));
+  c.enabled = false;
+  assert(!scan.needs_scan(c, paired, t + 180002));
+  c.enabled = true;
+  c.paired[0].protocol = P::PVVX;
+  assert(!scan.needs_scan(c, paired, t + 180003));
+  c.paired[0].protocol = P(12);
+  assert(!valid_config(c));
+}
+
 int main() {
+  test_switchbot();
   test_radio_start_limit();
   test_stock_xiaomi();
   test_discovery_lifecycle();
