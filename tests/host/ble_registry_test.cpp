@@ -190,6 +190,8 @@ static void test_switchbot() {
   assert(!read(P::SWITCHBOT_PLUS));
   measurement[13] = 0x80 | 80;
   assert(read(P::SWITCHBOT_METER));
+  measurement[13] = 0x80 | 20;
+  assert(read(P::SWITCHBOT_OUTDOOR));
   measurement[2] = 0;
   assert(!read(P::SWITCHBOT_OUTDOOR));
 
