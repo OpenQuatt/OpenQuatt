@@ -35,7 +35,7 @@ def yaml_key_pattern(key: str) -> str:
 
 class QConfigCompositionContractTest(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("esphome"), "ESPHome is required for package composition")
-    def test_standard_q_builds_include_weather_and_measurement_archive(self) -> None:
+    def test_standard_q_builds_include_ble_weather_and_measurement_archive(self) -> None:
         from esphome.config import read_config
         from esphome.core import CORE
 
@@ -46,6 +46,8 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 CORE.config_path = ROOT / "configs/heatpump_controller_q" / target
                 config = read_config({})
                 self.assertIsNotNone(config)
+                sdkconfig = config["esp32"]["framework"]["sdkconfig_options"]
+                self.assertEqual(sdkconfig["CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY"], "y")
                 self.assertEqual(str(config["openquatt_usage_telemetry"]["cloud"]), "oq_cloud")
                 self.assertEqual(
                     str(config["openquatt_usage_telemetry"]["pt1000_ignore_faults_switch"]),
@@ -53,6 +55,10 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 )
                 self.assertNotIn("cic_polling_switch", config["openquatt_usage_telemetry"])
                 self.assertNotIn("openquatt_cic", config)
+                self.assertEqual(str(config["openquatt_ble"]["id"]), "oq_ble_receiver")
+                self.assertEqual(str(config["openquatt_ble"]["web_auth"]), "oq_web_auth_store")
+                self.assertNotIn("esp32_ble_tracker", config)
+                self.assertNotIn("esp32_ble", config)
                 self.assertEqual([str(bus["uart_id"]) for bus in config["openquatt_modbus"]], ["uart_bus"])
                 self.assertNotIn("modbus_server", config)
                 self.assertEqual(config.get("modbus", []), [])
@@ -99,6 +105,14 @@ class QConfigCompositionContractTest(unittest.TestCase):
                 for key in ("temperature_30m", "temperature_1h", "temperature_3h"):
                     self.assertIn(key, weather)
                 selects = {str(item["id"]): item for item in config["select"]}
+                ble_sources = {key for key, item in selects.items() if "BLE" in item.get("options", [])}
+                self.assertEqual(ble_sources, {"room_temp_source", "cooling_dew_point_source"})
+                for key, previous, default in (
+                    ("room_temp_source", ["OT thermostat", "HA input", "API input", "MQTT"], "OT thermostat"),
+                    ("cooling_dew_point_source", ["Auto", "Home Assistant", "API input", "MQTT"], "Auto"),
+                ):
+                    self.assertEqual(selects[key]["options"], [*previous, "BLE"])
+                    self.assertEqual(selects[key]["initial_option"], default)
                 for tariff in ("oq_electricity_tariff_source", "oq_gas_tariff_source"):
                     actions = selects[tariff]["on_value"][0]["then"]
                     self.assertEqual([str(a["script.execute"]["id"]) for a in actions], ["oq_update_cost_rates"])

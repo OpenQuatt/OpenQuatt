@@ -43,7 +43,7 @@ HTTP_STUBS = r"""
 #include <vector>
 using StringRef = std::string_view;
 using esp_err_t = int;
-constexpr int HTTP_GET=1, HTTP_POST=2, ESP_OK=0;
+[[maybe_unused]] constexpr int HTTP_GET=1, HTTP_POST=2, ESP_OK=0;
 [[maybe_unused]] constexpr int HTTPD_RESP_USE_STRLEN=-1;
 constexpr esp_err_t ESP_ERR_INVALID_ARG=0x102;
 [[maybe_unused]] constexpr const char* HTTPD_200="200 OK";
@@ -120,6 +120,636 @@ class HttpHandlerStackRuntimeTest(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stderr[-8000:])
             return run_process([str(binary)], check=True, capture_output=True, text=True,
                                timeout=RUN_TIMEOUT_SECONDS).stdout
+
+    def test_roaming_reserves_radio_for_scan_only_below_minus_75_dbm(self):
+        wifi = ROOT / "components/wifi"
+        header = (wifi / "wifi_component.h").read_text()
+        cpp = (wifi / "wifi_component.cpp").read_text()
+        source = r"""
+#include <atomic>
+#include <cassert>
+#include <cstdint>
+#define USE_ESP32
+#define ESP_LOGD(...)
+""" + section(header, "static constexpr int8_t WIFI_RSSI_DISCONNECTED", "\n") + r"""
+struct WiFiAP { bool get_hidden() const { return false; } };
+struct WiFiComponent {
+  enum class RoamingState { IDLE, SCANNING };
+  RoamingState roaming_state_{RoamingState::IDLE};
+  uint32_t roaming_last_check_{}, roaming_attempts_{}, action_started_{};
+  int8_t signal{};
+  WiFiAP ap;
+  const WiFiAP* get_selected_sta_() { return &ap; }
+  int8_t wifi_rssi() { return signal; }
+  bool passive_scan_{}, start_ok{true};
+  bool wifi_scan_start_(bool) { return start_ok; }
+  void check_roaming_(uint32_t now);
+""" + section(header, "  static constexpr int8_t ROAMING_GOOD_RSSI", "  // Grace period") + section(
+            header, "  enum class RoamingRadioWork", "  void abort_roaming_scan_"
+        ) + section(header, "  bool try_begin_web_asset_send()", "#endif") + "};\n"
+        source += section(cpp, "void WiFiComponent::end_roaming_scan_()", "void WiFiComponent::abort_roaming_scan_()")
+        source += section(cpp, "void WiFiComponent::check_roaming_(", "void WiFiComponent::process_roaming_scan_()")
+        source += r"""
+int main() {
+  for (int rssi = -127; rssi <= 0; ++rssi) {
+    WiFiComponent wifi;
+    wifi.signal = rssi;
+    wifi.check_roaming_(123);
+    assert(wifi.roaming_last_check_ == 123 && wifi.roaming_attempts_ == 1);
+    const bool scanned = wifi.roaming_state_ == WiFiComponent::RoamingState::SCANNING;
+    assert(scanned == (rssi != WIFI_RSSI_DISCONNECTED && rssi < -75));
+    assert(wifi.try_begin_web_asset_send() == !scanned);
+  }
+  WiFiComponent wifi;
+  wifi.signal = -76;
+  assert(wifi.try_begin_web_asset_send());
+  wifi.check_roaming_(123);
+  assert(wifi.is_web_asset_sending() && wifi.roaming_attempts_ == 0);
+  wifi.end_web_asset_send();
+  wifi.start_ok = false;
+  wifi.check_roaming_(124);
+  assert(wifi.roaming_state_ == WiFiComponent::RoamingState::IDLE && wifi.try_begin_web_asset_send());
+}
+"""
+        self.compile_run(source)
+
+    def test_ble_storage_recovery_keeps_cooling_guard_across_reboots(self):
+        base = ROOT / "components/openquatt_ble"
+
+        def implementation(name):
+            text = (base / name).read_text()
+            return text[text.index("namespace esphome::"):]
+
+        source = HTTP_STUBS + r"""
+using nvs_handle_t = int;
+constexpr int NVS_READONLY=1, NVS_READWRITE=2, ESP_ERR_NVS_NOT_FOUND=3;
+constexpr int MALLOC_CAP_INTERNAL=1, MALLOC_CAP_DMA=2;
+void log_stub(const char*,const char*,...){}
+const char* esp_err_to_name(int){return "error";}
+#define ESP_LOGI log_stub
+#define ESP_LOGW log_stub
+#define ESP_LOGE log_stub
+uint32_t now=0, epoch=0;
+uint32_t millis(){return now;}
+void vTaskDelay(int){}
+size_t dma_block=32768;
+size_t heap_caps_get_largest_free_block(int){return dma_block;}
+bool no_memory=false, recovery=false, may_write=false, authenticated=true;
+int starts=0, writes=0, reject_write=0, lost_ack=0, enter_recovery=0, marker=-1;
+std::vector<uint8_t> disk;
+int nvs_open(const char*,int mode,nvs_handle_t*){
+  return mode==NVS_READONLY && marker<0 && disk.empty() ? ESP_ERR_NVS_NOT_FOUND : ESP_OK;
+}
+void nvs_close(int){}
+int nvs_get_u8(int,const char*,uint8_t* v){
+  if(marker<0)return ESP_ERR_NVS_NOT_FOUND;
+  *v=marker;
+  return ESP_OK;
+}
+bool recover_on_finalize=false;
+int nvs_set_u8(int,const char*,uint8_t v){
+  marker=v;
+  if(recover_on_finalize && v==0){++epoch;recover_on_finalize=false;}
+  return ESP_OK;
+}
+int nvs_get_blob(int,const char*,void* target,size_t* n){
+  if(disk.empty())return ESP_ERR_NVS_NOT_FOUND;
+  assert(disk.size()<=*n);
+  *n=disk.size();
+  std::memcpy(target,disk.data(),*n);
+  return ESP_OK;
+}
+int nvs_set_blob(int,const char*,const void* input,size_t n){
+  if(++writes==reject_write)return -1;
+  const auto* bytes=static_cast<const uint8_t*>(input);
+  disk.assign(bytes,bytes+n);
+  if(writes==enter_recovery)++epoch;
+  return ESP_OK;
+}
+int nvs_commit(int){
+  if(lost_ack && writes==lost_ack){lost_ack=0;return -1;}
+  return ESP_OK;
+}
+namespace esphome {
+struct Component{
+ virtual void setup(){} virtual void loop(){} virtual void on_safe_shutdown(){}
+ virtual float get_setup_priority() const{return 0;}
+};
+namespace setup_priority {constexpr float WIFI=1;}
+namespace openquatt_common {
+template<class T,size_t N> struct PsramObjectArray{
+  T entries[N]{}; bool allocated=false;
+  bool allocate(){allocated=!no_memory;return allocated;}
+  explicit operator bool() const{return allocated;}
+  T* data(){return allocated?entries:nullptr;}
+  const T* data() const{return allocated?entries:nullptr;}
+  T& operator[](size_t i){assert(allocated);return entries[i];}
+};
+}
+namespace web_server_base {
+struct Base {
+  std::unique_ptr<AsyncWebHandler> handler;
+  void add_handler(AsyncWebHandler* h){handler.reset(h);}
+  bool is_recovery_active() const{return recovery;}
+  uint32_t recovery_epoch() const{return epoch;}
+} web;
+auto* global_web_server_base=&web;
+}
+namespace openquatt_web_auth {
+class OpenQuattWebAuth {
+ public:
+  bool request_is_authenticated(AsyncWebServerRequest*){return authenticated;}
+  bool request_allows_write(AsyncWebServerRequest*){return may_write;}
+  const char* get_csrf_token(){return "test";}
+};
+}
+}
+constexpr uint8_t BLE_ADDR_PUBLIC=0, BLE_HCI_ADV_RPT_EVTYPE_ADV_IND=0;
+struct ble_gap_event {
+ int type;
+ struct {struct {uint8_t val[6]; uint8_t type{};} addr; int8_t rssi; uint8_t length_data; const uint8_t* data; uint8_t event_type{};} disc;
+};
+struct ble_gap_disc_params {int itvl,window,passive,filter_duplicates;};
+struct {void (*sync_cb)();void (*reset_cb)(int);} ble_hs_cfg;
+constexpr int BLE_HS_FOREVER=-1, BLE_HS_EALREADY=1, BLE_GAP_EVENT_DISC=2, BLE_GAP_EVENT_DISC_COMPLETE=3;
+int cancels=0,stops=0,scans=0,scan_error=0,cancel_error=0;
+int (*gap_event)(ble_gap_event*,void*);
+void* current_scan;
+bool reset_before_success=false;
+int nimble_port_init(){++starts;return ESP_OK;}
+int nimble_port_stop(){++stops;return ESP_OK;}
+int nimble_port_deinit(){return ESP_OK;}
+void nimble_port_run(){}
+void vTaskSuspend(void*){}
+int esp_nimble_enable(void*){ble_hs_cfg.sync_cb();return ESP_OK;}
+void esp_nimble_disable(){}
+int ble_hs_id_infer_auto(int,uint8_t* kind){*kind=0;return 0;}
+int ble_gap_disc_cancel(){++cancels;return cancel_error;}
+int ble_gap_disc(uint8_t,int,ble_gap_disc_params*,int (*cb)(ble_gap_event*,void*),void* arg){
+  if(reset_before_success){ble_hs_cfg.reset_cb(2);ble_hs_cfg.sync_cb();reset_before_success=false;}
+ ++scans;gap_event=cb;current_scan=arg;return scan_error;
+}
+"""
+        source += f'#include "{base / "ble_registry.cpp"}"\n'
+        source += implementation("xiaomi_client.h") + r"""
+namespace esphome::openquatt_ble {
+XiaomiResult pending_read{};
+bool finished=false;
+uint16_t last_handle{};
+bool XiaomiClient::busy(){return pending_read.mac!=0;}
+void XiaomiClient::reset(){pending_read={};finished=false;}
+void XiaomiClient::cancel(){reset();}
+bool XiaomiClient::begin(uint64_t mac,int8_t rssi,uint16_t handle,uint32_t){
+ assert(!busy());pending_read.mac=mac;pending_read.rssi=rssi;last_handle=handle;return true;
+}
+void complete_read(bool valid){
+ assert(XiaomiClient::busy());finished=true;pending_read.valid=valid;
+ pending_read.handle=15;pending_read.received_at=now;pending_read.payload={1,8,52,95,11};
+}
+bool XiaomiClient::poll(uint32_t,XiaomiResult& out){
+ if(!finished)return false;
+ out=pending_read;reset();return true;
+}
+}
+"""
+        wifi = (ROOT / "components/wifi/wifi_component.h").read_text()
+        source += r"""
+#ifdef USE_WIFI
+#include <limits>
+namespace esphome::wifi {
+struct Station {
+  bool scanning{};
+  bool is_roaming_scan_active() const { return scanning; }
+  std::atomic<uint8_t> roaming_suppression_count_{0};
+""" + section(wifi, "  void request_roaming_suppression()", "\n#endif  // USE_ESP32 && USE_WIFI_RUNTIME_ROAMING_SUPPRESSION") + r"""
+} station;
+auto *global_wifi_component = &station;
+}
+#endif
+"""
+        source += implementation("nimble_scanner.h") + implementation("nimble_scanner.cpp")
+        source += implementation("openquatt_ble.h") + implementation("openquatt_ble.cpp")
+        room = (ROOT / "openquatt/includes/control/oq_sensor_source_runtime.h").read_text()
+        source += implementation("OpenQuattBleEndpoint.cpp") + r"""
+#define USE_OPENQUATT_BLE
+#define id(value) value
+namespace oq_sources {enum class LearningSourceRoute {BLE_ROOM};}
+using std::isfinite;
+struct RoomCheck {
+ struct {bool has_state() const{return true;} std::string_view current_option() const{return "BLE";}} room_temp_source;
+ struct {bool has_state() const{return true;} float state=20.49f;} room_temp_selected;
+ struct {oq_sources::LearningSourceRoute route{};struct{uint32_t endpoint_generation{};} configuration;} resolved_room_;
+""" + section(room, "  float room_control_temperature() const {", "\n#ifdef USE_OPENQUATT_BLE\n  oq_input_source::BleRoomDemand") + r"""
+};
+#undef id
+using namespace esphome::openquatt_ble;
+int main(){
+  BleSnapshot out{};
+  no_memory=true;
+  OpenQuattBle fresh;
+  fresh.setup();
+  assert(!dew_point(now).required && !fresh.snapshot(out));
+  BleConfig config{};
+  config.count=1;
+  config.paired[0]={1,"Office",Protocol::BTHOME,false};
+  assert(save(config));
+  OpenQuattBle room_only;
+  room_only.setup();
+  assert(!dew_point(now).required);
+  marker=DEW;
+  OpenQuattBle inconsistent;
+  inconsistent.setup();
+  assert(dew_point(now).required);
+  marker=-1;
+  config.paired[0].use_dew_point=true;
+  assert(save(config));
+  OpenQuattBle guarded;
+  guarded.setup();
+  assert(dew_point(now).required);
+
+  no_memory=false;
+  OpenQuattBle first;
+  first.setup();
+  assert(first.snapshot(out) && out.dew_required && !out.storage_unknown);
+  assert(first.submit_reset(0)==Submit::UNAVAILABLE);
+  lost_ack=writes+1;
+  assert(first.submit_config({},0)==Submit::ACCEPTED);
+  first.loop();
+  assert(first.snapshot(out) && out.storage_error && !out.storage_unknown && out.dew_required);
+  // Candidate written, ACK lost, rollback fails before writing the previous blob.
+  lost_ack=writes+1;
+  reject_write=writes+2;
+  assert(first.submit_config({},0)==Submit::ACCEPTED);
+  assert(first.snapshot(out) && out.pending && out.storage_error);
+  first.loop();
+  assert(first.snapshot(out) && out.storage_unknown && out.dew_required && disk[2]==0);
+  OpenQuattBle reboot;
+  esphome::openquatt_web_auth::OpenQuattWebAuth auth;
+  reboot.set_web_auth(&auth);
+  reboot.setup();
+  assert(reboot.snapshot(out) && out.storage_unknown && out.dew_required);
+  assert(reboot.submit_config({},0)==Submit::UNAVAILABLE);
+  assert(reboot.submit_scan(true,0)==Submit::UNAVAILABLE);
+  auto reset=[](const char* revision){
+    AsyncWebServerRequest post("/openquatt/ble/save",HTTP_POST);
+    post.args={{"action","reset"},{"revision",revision}};
+    post.raw.content_len=32;
+    auto& handler=esphome::web_server_base::web.handler;
+    assert(handler->canHandle(&post));
+    handler->handleRequest(&post);
+    return post.raw.status;
+  };
+  authenticated=false;
+  assert(reset("0")=="401 Unauthorized");
+  authenticated=true;
+  assert(reset("0")=="403 Forbidden");
+  may_write=true;
+  assert(reset("1")=="409 Conflict");
+  recovery=true;
+  assert(reset("0")=="403 Forbidden");
+  recovery=false;
+  assert(reset("0")=="202 Accepted" && reset("0")=="409 Conflict");
+  ++epoch;
+  reboot.loop();
+  assert(reboot.snapshot(out) && out.storage_unknown && out.dew_required);
+  enter_recovery=writes+1;
+  assert(reset("0")=="202 Accepted");
+  reboot.loop();
+  assert(reboot.snapshot(out) && out.storage_unknown && out.dew_required);
+  OpenQuattBle interrupted;
+  interrupted.setup();
+  assert(interrupted.snapshot(out) && out.storage_unknown && out.dew_required);
+  recover_on_finalize=true;
+  assert(interrupted.submit_reset(0)==Submit::ACCEPTED);
+  interrupted.loop();
+  assert(interrupted.snapshot(out) && out.storage_unknown && out.dew_required);
+  OpenQuattBle retry;
+  retry.setup();
+  assert(retry.snapshot(out) && out.storage_unknown && out.dew_required);
+  assert(retry.submit_reset(0)==Submit::ACCEPTED);
+  retry.loop();
+  assert(retry.snapshot(out) && !out.storage_unknown && !out.storage_error && !out.dew_required);
+  OpenQuattBle restored;
+  restored.setup();
+  assert(restored.snapshot(out) && out.config.revision==1 && !out.config.count && !out.config.enabled);
+  assert(!out.storage_unknown && !out.dew_required && restored.submit_reset(1)==Submit::UNAVAILABLE);
+  assert(marker==0);
+  auto enable=[&](bool on){
+    out.config.enabled=on;
+    assert(restored.submit_config(out.config,out.config.revision)==Submit::ACCEPTED);
+    restored.loop();
+    assert(restored.snapshot(out) && !out.storage_error);
+  };
+  enable(true);
+  restored.loop();
+  assert(starts==1 && scans==1);
+  assert(restored.submit_scan(true,out.config.revision)==Submit::ACCEPTED);
+  restored.loop();
+  uint8_t sample[]={7,0x16,0xd2,0xfc,0x40,0x02,0x01,0x08};
+  ble_gap_event reading{BLE_GAP_EVENT_DISC,{{{1,2,3,4,5,6}},-67,sizeof(sample),sample}};
+  gap_event(&reading,current_scan);
+  restored.loop();
+  out.config.count=1;
+  out.config.paired[0]={0x060504030201ULL,"Office",Protocol::BTHOME,false};
+  out.config.room_mac=out.config.paired[0].mac;
+  enable(true);
+  RoomCheck control;
+  control.resolved_room_.configuration.endpoint_generation=room_generation();
+  assert(control.room_control_temperature()==20.49f);
+  now+=FRESH_MS+1;
+  assert(isfinite(control.room_temp_selected.state) && std::isnan(control.room_control_temperature()));
+  gap_event(&reading,current_scan);
+  restored.loop();
+  assert(std::isnan(control.room_control_temperature()));
+  control.resolved_room_.configuration.endpoint_generation=room_generation();
+  assert(control.room_control_temperature()==20.49f);
+  dma_block=31744;
+  auto* old=current_scan;
+  uint8_t adv[]={1,2};
+  ble_gap_event packet{BLE_GAP_EVENT_DISC,{{{1,2,3,4,5,6}},-67,2,adv}};
+  ble_gap_event complete{BLE_GAP_EVENT_DISC_COMPLETE,{}};
+  enable(false);
+  assert(stops==0 && cancels==1 && !out.ready);
+  assert(std::isnan(control.room_control_temperature()));
+  enable(true);
+  restored.loop();
+  assert(restored.snapshot(out) && out.ready && current_scan!=old);
+  gap_event(&complete,old);
+  restored.loop();
+  assert(restored.snapshot(out) && out.ready && scans==2 && starts==1);
+  enable(false);
+  now+=30000;
+  restored.loop();
+  assert(starts==1 && scans==2);
+  enable(true);
+  restored.loop();
+  assert(starts==1 && scans==3 && !stops);
+  restored.on_safe_shutdown();
+  assert(stops==1);
+
+  NimbleScanner scanner;
+  NimbleScanner::Packet next{};
+  scanner.set_enabled(true);
+  scanner.service(now);
+  old=current_scan;
+  gap_event(&packet,old);
+  scanner.set_enabled(false);
+  assert(!scanner.pop(next));
+  scanner.set_enabled(true);
+  scanner.service(now);
+  gap_event(&packet,old);
+  assert(!scanner.pop(next));
+  gap_event(&packet,current_scan);
+  assert(scanner.pop(next) && next.rssi==-67);
+  scanner.set_enabled(false);
+  scanner.set_enabled(true);
+  reset_before_success=true;
+  scanner.service(now);
+  const int before_pause=cancels;
+  scanner.set_enabled(false);
+  assert(cancels==before_pause+1 && !scanner.ready());
+  scanner.set_enabled(true);
+  ble_hs_cfg.reset_cb(1);
+  assert(!scanner.ready());
+  ble_hs_cfg.sync_cb();
+  scan_error=BLE_HS_EALREADY;
+  scanner.service(now+=1000);
+  assert(!scanner.ready() && !scanner.failed());
+  scan_error=0;
+  scanner.service(now+=1000);
+  assert(scanner.ready());
+  cancel_error=7;
+  const int before_failure=cancels;
+  gap_event(&packet,current_scan);
+  scanner.set_enabled(false);
+  assert(!scanner.ready() && scanner.failed() && stops==1);
+  gap_event(&packet,current_scan);
+  assert(!scanner.pop(next));
+  scanner.set_enabled(false);
+  scanner.set_enabled(true);
+  scanner.service(now+=1000);
+  scanner.shutdown();
+  assert(!scanner.ready() && starts==2 && cancels==before_failure+1 && stops==1);
+
+  NimbleScanner orphan;
+  orphan.set_enabled(true);
+  scan_error=BLE_HS_EALREADY;
+  orphan.service(now+=1000);
+  assert(orphan.failed() && !orphan.ready() && stops==1);
+  orphan.set_enabled(false);
+  assert(cancels==before_failure+2 && stops==1);
+  scan_error=cancel_error=0;
+  disk.clear();
+  OpenQuattBle missing;
+  missing.setup();
+  assert(missing.snapshot(out) && out.storage_unknown && !out.dew_required);
+  assert(save({}));
+  marker=DEW;
+  OpenQuattBle mismatch;
+  mismatch.setup();
+  assert(mismatch.snapshot(out) && out.storage_unknown && out.dew_required);
+  marker=-1;
+  disk.clear();
+  disk.push_back(0);
+  OpenQuattBle corrupt;
+  corrupt.setup();
+  assert(corrupt.snapshot(out) && out.storage_unknown && out.dew_required);
+
+  // A saved Xiaomi must remain schedulable after unsuccessful searches fill every slot.
+  disk.clear();
+  marker=-1;
+  cancel_error=0;
+  dma_block=32768;
+  config={};
+  config.enabled=true;
+  config.count=1;
+  config.room_mac=0x060504030201ULL;
+  config.paired[0]={config.room_mac,"Office",Protocol::LYWSD03MMC,false};
+  assert(save(config));
+  OpenQuattBle xiaomi;
+  xiaomi.setup();
+  xiaomi.loop();
+  assert(xiaomi.snapshot(out) && out.ready && out.config.count==1 && !out.storage_unknown);
+  uint8_t beacon[]{8,0x16,0x95,0xfe,0,0x20,0x5b,5,1};
+  auto report=[&](uint8_t last){
+    packet.disc.addr.val[0]=last;
+    packet.disc.data=beacon;
+    packet.disc.length_data=sizeof(beacon);
+    gap_event(&packet,current_scan);
+    xiaomi.loop();
+  };
+  report(2);
+  assert(!XiaomiClient::busy());  // no active search
+  assert(xiaomi.submit_scan(true,0)==Submit::ACCEPTED);
+  xiaomi.loop();
+  packet.disc.addr.type=1;
+  report(2);
+  assert(!XiaomiClient::busy());  // random address
+  packet.disc.addr.type=BLE_ADDR_PUBLIC;
+  packet.disc.event_type=3;
+  report(2);
+  assert(!XiaomiClient::busy());  // non-connectable
+  packet.disc.event_type=BLE_HCI_ADV_RPT_EVTYPE_ADV_IND;
+#ifdef USE_WIFI
+  auto& sta=esphome::wifi::station;
+  const auto& held=sta.roaming_suppression_count_;
+  // A deferred search must leave passive reception running.
+  const int before=cancels;
+  sta.scanning=true;
+  report(2);
+  assert(!XiaomiClient::busy() && cancels==before && held==0 && xiaomi.snapshot(out) && out.ready);
+  sta.scanning=false;
+  sta.request_roaming_suppression();  // Independent owner.
+#endif
+  for(unsigned i=0;i<2*CAPACITY;++i){
+    report(2+i);
+    assert(XiaomiClient::busy());
+#ifdef USE_WIFI
+    xiaomi.loop();
+    assert(held==2);
+#endif
+    complete_read(false);
+    xiaomi.loop();
+#ifdef USE_WIFI
+    assert(held==1);
+#endif
+    now+=1100;
+  }
+#ifdef USE_WIFI
+  sta.release_roaming_suppression();
+#endif
+  report(1);
+  assert(XiaomiClient::busy());
+  complete_read(true);
+  xiaomi.loop();
+  assert(xiaomi.snapshot(out) && out.discovered_count==0 && room_temperature(now)==20.49f);
+  control.resolved_room_.configuration.endpoint_generation=room_generation();
+  assert(control.room_control_temperature()==20.49f);
+  assert(xiaomi.submit_scan(false,0)==Submit::ACCEPTED);
+  xiaomi.loop();
+  now+=120000;
+#ifdef USE_WIFI
+  assert(held==0);
+  sta.scanning=true;
+  report(1);
+  assert(!XiaomiClient::busy() && held==0 && xiaomi.snapshot(out) && out.ready);
+  sta.scanning=false;
+#endif
+  report(1);
+  assert(XiaomiClient::busy() && last_handle==15);
+  complete_read(false);
+  xiaomi.loop();
+  assert(xiaomi.snapshot(out) && out.paired[0].temperature_age_ms==120000);
+  now+=4999;
+  report(1);
+  assert(!XiaomiClient::busy());
+  ++now;
+  report(1);
+  assert(XiaomiClient::busy() && last_handle==0);
+  // Even before the next entity publication, the regulation input must expire.
+  now+=FRESH_MS-125000;
+  assert(control.room_control_temperature()==20.49f);
+  ++now;
+  assert(std::isfinite(control.room_temp_selected.state) && std::isnan(control.room_control_temperature()));
+  config.enabled=false;
+  assert(xiaomi.submit_config(config,0)==Submit::ACCEPTED);
+  xiaomi.loop();
+  assert(!XiaomiClient::busy() && !std::isfinite(room_temperature(now)));
+#ifdef USE_WIFI
+  assert(held==0);
+#endif
+  config.enabled=true;
+  assert(xiaomi.submit_config(config,1)==Submit::ACCEPTED);
+  xiaomi.loop();
+  xiaomi.loop();
+  assert(xiaomi.submit_scan(true,2)==Submit::ACCEPTED);
+  xiaomi.loop();
+  now+=1001;
+  report(2);
+  assert(XiaomiClient::busy());
+  assert(xiaomi.submit_scan(false,2)==Submit::ACCEPTED);
+  xiaomi.loop();
+  assert(!XiaomiClient::busy() && xiaomi.snapshot(out) && !out.searching && !out.discovered_count);
+#ifdef USE_WIFI
+  assert(held==0);
+  now+=16000;
+  xiaomi.loop();  // Resume passive scanning after the cancelled search.
+  report(1);
+  assert(held==1);
+  ble_hs_cfg.reset_cb(2);  // No result for collect_ to consume.
+  xiaomi.loop();
+  assert(held==0);
+  ble_hs_cfg.sync_cb();
+  now+=16000;
+  xiaomi.loop();
+  report(1);
+  assert(held==1);
+#endif
+  xiaomi.on_safe_shutdown();
+#ifdef USE_WIFI
+  assert(held==0);
+#endif
+}
+"""
+        self.compile_run(source)
+        self.compile_run("#define USE_WIFI\n" + source)
+
+    def test_entity_get_response_uses_exclusive_bounded_psram(self):
+        cpp = (ROOT / "components/web_server/web_server.cpp").read_text()
+        header = (ROOT / "components/web_server/web_server.h").read_text()
+        setup = section(cpp, "void WebServer::setup() {", "this->base_->init();")
+        self.assertIn("entity_json_.allocate_external(5120)", setup)
+        fields = section(header, "  void send_json(", "#ifdef USE_UPDATE")
+        send = section(cpp, "void WebServer::send_json(", "// Parse URL")
+        self.compile_run(HTTP_STUBS + r"""
+#define USE_ESP32
+#define USE_PSRAM
+#define ESPHOME_F(x) x
+namespace esphome::openquatt_common {
+template<class T> struct PsramBuffer {
+  std::vector<T> bytes;
+  bool allocate_external(size_t n) { bytes.resize(n); return true; }
+  explicit operator bool() const { return !bytes.empty(); }
+  T* data() { return bytes.data(); }
+  size_t size() const { return bytes.size(); }
+};
+}
+namespace json {
+struct JsonBuilder {
+  std::string payload;
+  size_t calls = 0;
+  size_t serialize_to(char* out, size_t capacity) {
+    ++calls;
+    const auto count = std::min(capacity, payload.size());
+    std::memcpy(out, payload.data(), count);
+    return count;
+  }
+};
+}
+struct WebServer {
+""" + fields + "};\n" + send + r"""
+int main() {
+  WebServer server;
+  AsyncWebServerRequest req("/update/Firmware%20Update");
+  json::JsonBuilder json{"1234567"};
+  server.send_json(&req, json);
+  assert(req.raw.status == "503 Service Unavailable" && json.calls == 0);
+  server.entity_json_.allocate_external(8);
+  server.entity_json_busy_.test_and_set();
+  server.send_json(&req, json);
+  assert(req.raw.status == "503 Service Unavailable" && json.calls == 0);
+  assert(server.entity_json_busy_.test_and_set());
+  server.entity_json_busy_.clear();
+  server.send_json(&req, json);
+  assert(req.raw.status == "200 OK" && req.raw.body == "1234567");
+  json.payload = "12345678";
+  server.send_json(&req, json);
+  assert(req.raw.status == "503 Service Unavailable" && req.raw.body.empty());
+  json.payload = "{}";
+  server.send_json(&req, json);
+  assert(req.raw.status == "200 OK" && req.raw.body == "{}" && json.calls == 3);
+}
+""")
 
     def test_mqtt_routes_csrf_mutation_errors_and_owned_status(self):
         enums = section(MQTT_H, "  enum class NumericInputKind", "  void set_bootstrap_broker")

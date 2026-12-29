@@ -10,6 +10,8 @@ inline float clamp_finite(float value, float low, float high) {
 struct DewPointSources {
   float ha = NAN, api = NAN, mqtt = NAN;
   bool ha_valid = false, api_valid = false, mqtt_valid = false;
+  float ble = NAN;
+  bool ble_required = false;
 };
 struct DewPointSelectionState {
   float last_valid = NAN;
@@ -21,8 +23,7 @@ struct DewPointSelection {
   int route = 0;
   bool held = false;
 };
-inline DewPointSelection select_dew_point(int mode, const DewPointSources& sources, uint32_t now_ms, uint32_t hold_ms,
-                                          DewPointSelectionState& state) {
+inline DewPointSelection current_dew_point(int mode, const DewPointSources& sources) {
   DewPointSelection out;
   auto take = [&](float value, bool valid, int route) {
     if (valid && finite_value(value) && (!finite_value(out.value) || value > out.value)) {
@@ -30,17 +31,29 @@ inline DewPointSelection select_dew_point(int mode, const DewPointSources& sourc
       out.route = route;
     }
   };
-  if (mode == 1)
+  if (mode == 5)
+    take(sources.ble, true, 5);
+  else if (mode == 1)
     take(sources.ha, sources.ha_valid, 1);
   else if (mode == 2)
     take(sources.mqtt, sources.mqtt_valid, 2);
   else if (mode == 4)
     take(sources.api, sources.api_valid, 4);
   else if (mode == 3) {
+    if (sources.ble_required) take(sources.ble, true, 5);
     take(sources.mqtt, sources.mqtt_valid, 2);
     take(sources.api, sources.api_valid, 4);
     take(sources.ha, sources.ha_valid, 1);
   }
+  return out;
+}
+inline DewPointSelection select_dew_point(int mode, const DewPointSources& sources, uint32_t now_ms, uint32_t hold_ms,
+                                          DewPointSelectionState& state) {
+  if ((mode == 3 || mode == 5) && sources.ble_required && !finite_value(sources.ble)) {
+    state = {};
+    return {};
+  }
+  const auto out = current_dew_point(mode, sources);
   if (finite_value(out.value)) {
     state = {out.value, now_ms, mode, out.route};
     return out;
@@ -49,6 +62,39 @@ inline DewPointSelection select_dew_point(int mode, const DewPointSources& sourc
                         now_ms - state.last_valid_ms < hold_ms && finite_value(state.last_valid);
   if (may_hold) return {state.last_valid, 1, true};
   return out;
+}
+// The BLE guard is read at the point of use. A cached entity can predate a
+// rising dew point, an expiry, or a change of room coverage.
+struct BleGuard {
+  bool active = false;
+  float dew = NAN;
+  // Auto may still have a measured lower bound when required BLE coverage is missing.
+  float known_dew = NAN;
+
+  bool must_stop(float floor_c, float supply_c, bool user_responsibility) const {
+    if (!active) return false;
+    if (!finite_value(floor_c) || !finite_value(supply_c)) return true;
+    const float limit = fmaxf(dew, known_dew);
+    return !user_responsibility && finite_value(limit) && supply_c <= limit;
+  }
+
+  float floor(float margin_c, bool user_responsibility, float minimum_c, bool approximate,
+              float approximation_c) const {
+    if (user_responsibility) return minimum_c;
+    if (finite_value(dew)) return finite_value(margin_c) ? dew + margin_c : NAN;
+    if (!approximate || !finite_value(approximation_c)) return NAN;
+    if (!finite_value(known_dew)) return approximation_c;
+    return finite_value(margin_c) ? fmaxf(approximation_c, known_dew + margin_c) : NAN;
+  }
+};
+inline BleGuard ble_guard(int mode, const DewPointSources& sources, float selected) {
+  if (mode == 5) return {true, sources.ble};
+  if (mode != 3 || !sources.ble_required) return {};
+  // Re-evaluate the other sources even between template polls, including the first
+  // packet after an outage, when the cached selection is still unavailable.
+  const float live = current_dew_point(mode, sources).value;
+  if (!finite_value(sources.ble)) return {true, NAN, live};
+  return {true, fmaxf(live, selected)};
 }
 struct RoomRequestInput {
   bool room_required = true, enabled_valid = false, enabled = false, room_valid = false, setpoint_valid = false;

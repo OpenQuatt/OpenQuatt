@@ -67,6 +67,10 @@
   overflow-anchor: none;
 }
 
+.oq-helper-modal-backdrop:has(.oq-helper-modal--scrollable) {
+  align-items: flex-start;
+}
+
 .oq-helper-modal-backdrop--quickstart {
   align-items: flex-start;
   padding-top: 24px;

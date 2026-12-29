@@ -23,6 +23,9 @@
 #include "esphome/components/openquatt_cloud/OpenQuattCloud.h"
 #endif
 #include "esphome/components/openquatt_mqtt_config/OpenQuattMqttConfig.h"
+#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION
+#include "esphome/components/wifi/wifi_component.h"
+#endif
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
@@ -671,6 +674,12 @@ void OpenQuattUsageTelemetry::schedule_retry_() {
 }
 
 void OpenQuattUsageTelemetry::start_publish_session_(SessionKind kind) {
+#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION
+  // Scans and MQTT startup both need internal DMA memory. Wait through any
+  // AP switch too, then let the loop recheck consent and connectivity.
+  auto* station = wifi::global_wifi_component;
+  if (station != nullptr && !station->is_disabled() && station->is_roaming()) return;
+#endif
   if (this->session_active_.load() || this->start_task_running_.exchange(true)) {
     return;
   }
@@ -742,7 +751,13 @@ void OpenQuattUsageTelemetry::start_publish_session_(SessionKind kind) {
       this->external_publish_result_.store(ExternalPublishResult::FAILED);
     }
     ESP_LOGE(TAG, "Failed to notify usage telemetry MQTT worker");
+    return;
   }
+#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION
+  // Only the main loop starts a scan or a session. Reserve after a successful
+  // handoff so no startup error can leave roaming suppressed.
+  if (station != nullptr) station->request_roaming_suppression();
+#endif
 }
 
 bool OpenQuattUsageTelemetry::ensure_worker_task_() {
@@ -922,6 +937,11 @@ void OpenQuattUsageTelemetry::finish_publish_session_(bool succeeded) {
 }
 
 void OpenQuattUsageTelemetry::complete_publish_session_() {
+#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION
+  // The worker has destroyed the client, including on cancellation or failure.
+  auto* station = wifi::global_wifi_component;
+  if (station != nullptr) station->release_roaming_suppression();
+#endif
   const bool succeeded = this->cleanup_succeeded_.load();
   const SessionKind completed_kind = this->session_kind_.load();
 

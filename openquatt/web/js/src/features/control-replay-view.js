@@ -824,6 +824,11 @@ import { formatDate, formatNumber, formatTime, getIntlLocale, optionLabel, t } f
       if (getControlWorkingBlockingFlag("heatingBlockedByThermostat") === true) reasons.push(t("blocking.thermostat"));
       if (getControlWorkingBlockingFlag("strategyWaterHardTripActive") === true
         || getControlWorkingBlockingFlag("strategyWaterTripActive") === true) reasons.push(t("blocking.waterTrip"));
+      const minimumOffRemaining = getControlWorkingBlockingNumber("heatingMinimumOffTimeRemaining");
+      if (getControlWorkingBlockingFlag("strategyRequestActive") === true
+        && Number.isFinite(minimumOffRemaining) && minimumOffRemaining > 0) {
+        reasons.push(t("blocking.minimumOff", { seconds: formatNumber(Math.ceil(minimumOffRemaining), { maximumFractionDigits: 0 }) }));
+      }
       if (getControlWorkingBlockingNumber("strategyActiveCode") === 2) {
         if (getControlWorkingBlockingNumber("curveRestartInhibit") === 1) reasons.push(t("blocking.curveRestart"));
         if (getControlWorkingBlockingNumber("curveRestartBlockedByRoom") === 1) reasons.push(t("blocking.curveRoom"));
