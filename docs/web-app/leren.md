@@ -151,8 +151,9 @@ passief leren gedeeld.
 Op Heatpump Controller Q Single en Duo staat het Meetarchief bij een nieuw
 archief standaard aan. De controller bewaart de blokken lokaal, ook als de
 browser dicht is. Onder **Instellingen → Meetarchief** kun je de opname uitzetten.
-Eerder bewaarde blokken blijven beschikbaar. Je keuze blijft bewaard bij een
-herstart of update.
+Bij het uitzetten tijdens normale opname bewaart de controller het gemeten deel
+van het lopende blok. Eerder bewaarde blokken blijven beschikbaar. Je keuze
+blijft bewaard bij een herstart of update.
 De opnamestatus staat in de OpenQuatt-webapp en wordt niet als losse sensor
 naar Home Assistant gepubliceerd.
 
@@ -175,13 +176,17 @@ Een ontbrekende waarde staat als `null`. Koppel een zonrij aan een bestaande
 weerupdate op ophaaltijd. Een oudere weerupdate heeft geen zonrij. Bij een
 onleesbaar zonarchief blijft de gewone export beschikbaar en krijgt
 `solar_available` de waarde `false`. Het bronnummer
-verwijst per dag naar de meetroute in `heat_contexts`. Bij een bronwissel
-bewaart de controller het oude blok als
-verkorte periode. Ontbrekende warmte heeft een eigen waarde en is te
-onderscheiden van gemeten nul. De export groepeert de gegevens per UTC-dag. Meetarchief hergebruikt bronregistraties
-zodra de bijbehorende blokken uit de opslag zijn gerold. Als alle slots in
-gebruik zijn, blijft de opname lopen. Een nieuwe meetbron staat dan als
-`unknown` in de export tot er weer ruimte vrijkomt.
+verwijst per dag naar de meetroute in `heat_contexts`. Bij een wijziging van de
+ingestelde meetroute bewaart de controller het oude blok als verkorte periode.
+Bij Duo kan de andere debietmeter tijdelijk bijspringen als die een bruikbare
+meting voor hetzelfde circuit heeft. De meetroute geeft dan de ingestelde
+voorkeur aan.
+Ontbreekt een kamer- of warmtemeting, dan blijven de overige geldige metingen
+bewaard. Ontbrekende warmte heeft een eigen waarde en is te onderscheiden van
+gemeten nul. De export groepeert de gegevens per UTC-dag. Meetarchief hergebruikt
+bronregistraties zodra de bijbehorende blokken uit de opslag zijn gerold. Als
+alle slots in gebruik zijn, blijft de opname lopen. Een nieuwe meetbron staat
+dan als `unknown` in de export tot er weer ruimte vrijkomt.
 
 Een fabrieksreset wist de opname-instelling. De firmware schermt oude
 meetblokken daarna af. Voor een nieuw archief moet de archiefruimte eerst

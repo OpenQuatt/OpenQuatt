@@ -78,6 +78,7 @@ STRICT_TOP_LEVEL_ORDER_RULES = {
     "configs/heatpump_controller_q/single.yaml": (
         "substitutions",
         "esphome",
+        "esp32",
         "packages",
     ),
     "configs/heatpump_controller_q/duo.yaml": (
