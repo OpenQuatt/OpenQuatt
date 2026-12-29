@@ -220,6 +220,26 @@ test("the Bluetooth dialog gives guidance only where the corresponding action is
   assert.doesNotMatch(render(), /via het menu|Sensorselectie/);
 });
 
+test("the first scan keeps its status visible without empty columns or a paired group", () => {
+  const status = { enabled: true, ready: true, sensors: [], discovered: [], max_sensors: 8 };
+  for (const scanning of [true, false]) {
+    const html = renderBleReadings({ ...status, scanning }, false, true);
+    assert.equal(html.match(/role="status"/g)?.length, 1);
+    assert.match(html, scanning ? /Zoeken naar sensoren…/ : /Geen nieuwe sensoren gevonden/);
+    assert.doesNotMatch(html, /oq-ble-table-head|Gekoppelde sensoren|oq-ble-row/);
+  }
+});
+
+test("the room button escapes the alias in both labels and keeps a zero reading", () => {
+  const sensor = { mac: "DA:11:22:33:44:01", name: 'Hal "A" & <B>', temperature_c: 0, age_s: 0 };
+  const status = { enabled: true, ready: true, sensors: [sensor], room_mac: sensor.mac, discovered: [] };
+  const html = renderBleReadings(status, false, false);
+  assert.match(html, /data-ble-live="room">0 °C/);
+  assert.ok(html.includes('aria-label="Sensor voor kamertemperatuur wijzigen (Hal &quot;A&quot; &amp; &lt;B&gt;)"'));
+  assert.ok(html.includes("<span>Hal &quot;A&quot; &amp; &lt;B&gt;</span>"));
+  assert.doesNotMatch(html, /<B>/);
+});
+
 test("the shared measurement cells distinguish zero, stale and missing readings", () => {
   const found = { mac: "DA:11:22:33:44:01", name: "Garage", temperature_c: 0, humidity_pct: 0, age_s: 0 };
   const stale = { mac: "DA:11:22:33:44:02", name: "Zolder", age_s: 312 };
