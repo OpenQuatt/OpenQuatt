@@ -623,7 +623,6 @@ int main(){
   complete_read(true);
   xiaomi.loop();
   assert(xiaomi.snapshot(out) && out.discovered_count==0 && room_temperature(now)==20.49f);
-  RoomCheck control;
   control.resolved_room_.configuration.endpoint_generation=room_generation();
   assert(control.room_control_temperature()==20.49f);
   assert(xiaomi.submit_scan(false,0)==Submit::ACCEPTED);
