@@ -38,7 +38,9 @@ OpenQuatt is bedoeld voor gebruikers van een Quatt Hybrid `Single` of `Duo` die:
 - Home Assistant willen gebruiken voor dashboards en automatisering;
 - de juiste installatie- of beheerroute voor hun hardware willen volgen.
 
-OpenQuatt richt zich niet op Quatt All-Electric, Quatt Chill of koppeling met Quatt HomeBattery.
+Een Quatt Chill kan meedraaien als er een controller met [OpenChill](https://github.com/OpenQuatt/OpenChill) in zit, zoals de [OpenChill-printplaat](https://electropaultje.nl/product/heatpump-controller-c-edition/). Zie [Chill](docs/chill.md).
+
+OpenQuatt richt zich niet op Quatt All-Electric of koppeling met Quatt HomeBattery.
 
 Je hoeft voor de eerste installatie niet eerst alle technische achtergronddocumenten te lezen. De routekiezer hierboven brengt je direct bij de juiste handleiding. Home Assistant is optioneel voor OpenQuatt zelf en aanbevolen voor dashboards en automatisering.
 
@@ -78,8 +80,9 @@ OpenQuatt biedt:
 
 Belangrijke beperkingen voor deze fase:
 
-- OpenQuatt is bedoeld voor Quatt Hybrid `Single` en `Duo`, niet voor Quatt All-Electric, Quatt Chill of Quatt HomeBattery.
-- Alleen de Heatpump Controller Q-edition wordt ondersteund.
+- OpenQuatt is bedoeld voor Quatt Hybrid `Single` en `Duo`, niet voor Quatt All-Electric of Quatt HomeBattery.
+- Een Quatt Chill draait alleen mee met OpenChill, en je kunt er maximaal twee koppelen.
+- Voor de warmtepomp wordt alleen de Heatpump Controller Q-edition ondersteund.
 - OpenTherm-aansturing van de ketel via `OTB` is alleen beschikbaar op de Heatpump Controller Q-edition.
 - OpenQuatt is geen officiële Quatt-helpdesk of individuele installatieservice.
 
@@ -89,6 +92,7 @@ Belangrijkste pagina's voor gebruikers:
 
 - [Heatpump Controller Q-edition aansluiten en in gebruik nemen](docs/q-edition.md) voor de normale route met nieuwe OpenQuatt-hardware
 - [Overzicht van de web-app](docs/web-app.md) voor Quick Start, instellingen, updates, backup en beveiliging
+- [Chill](docs/chill.md) voor een Quatt Chill koppelen en hoe die samenwerkt met je warmtepomp
 - [OpenQuatt Home Assistant](docs/dashboard/README.md) voor dashboards, optionele HA-packages en de companion-repository
 - [Verwarmen en comfort](docs/dagelijks/verwarmen.md) voor de keuze tussen Power House en stooklijnregeling; zie ook [Koelen](docs/dagelijks/koelen.md)
 - [MQTT inputbronnen](docs/mqtt.md) voor externe MQTT-bronwaarden zoals dauwpunt, buiten- en kamerwaarden en toestemmingssignalen
