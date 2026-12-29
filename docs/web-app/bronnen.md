@@ -52,7 +52,7 @@ Bij **Sensorselectie → Watercircuit → Flow** zie je onder **Ingesteld** het 
 
 Bij Single kiest **Auto** de controller-flowmeter voor V1 en de buitenunit voor V1.5 en V2. Bij Duo volgen **Auto** en **Buitenunit** de **Meterkeuze**. Met de instelling V1 combineert OpenQuatt de controller-flowmeter met HP2 in plaats van HP1 met HP2.
 
-Zodra OpenQuatt een buitenunit als V1 herkent, verdwijnt de aparte meetregel voor die buitenunit. Een meting van 0 L/h blijft bij een buitenunit met eigen flowmeter zichtbaar.
+Bij een herkende V1 verbergt OpenQuatt de aparte meetregel voor die buitenunit, tenzij de regeling die meting rechtstreeks gebruikt. De gebruikte meting blijft zichtbaar en gemarkeerd, ook bij 0 L/h.
 
 ## Noodbedrijf via ijklijn
 

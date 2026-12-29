@@ -829,7 +829,7 @@ test("Duo met lokale Huba en Auto toont alle vier de waarden en markeert alleen 
   assert.match(inspector, /data-source-kind="outdoor"[^>]*data-source-effective="true"/);
 });
 
-test("gemengde Duo volgt de ingestelde meterkeuze en verbergt alleen de gedetecteerde V1-meter", () => {
+test("Duo blijft de gekozen HP-meting tonen als de buitenunit als V1 wordt herkend", () => {
   setSourceSelectionState(true);
   state.entities.hpGeneration = valueEntity("V1");
   state.entities.hp1Generation = valueEntity("V1");
@@ -850,7 +850,11 @@ test("gemengde Duo volgt de ingestelde meterkeuze en verbergt alleen de gedetect
   state.entities.outdoorUnitFlowMode.value = "Flowmeter HP2";
   assert.match(render(), /data-source-kind="hp2"[^>]*data-source-effective="true"/);
   state.entities.hp2Generation.value = "V1";
-  assert.doesNotMatch(render(), /data-source-kind="hp2"/);
+  assert.match(render(), /data-source-kind="hp2"[^>]*data-source-effective="true"/);
+  state.entities.outdoorUnitFlowMode.value = "Flowmeter HP1";
+  const switched = render();
+  assert.match(switched, /data-source-kind="hp1"[^>]*data-source-effective="true"/);
+  assert.doesNotMatch(switched, /data-source-kind="hp2"/);
   state.entities.hp2Generation.value = "Unknown";
   assert.match(render(), /data-source-kind="hp2"/);
 });

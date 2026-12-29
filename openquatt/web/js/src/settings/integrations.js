@@ -807,7 +807,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
     );
     const waterSupplyUsedSource = getWaterSupplyUsedSource();
     // The configured generation determines the inputs to the aggregate.
-    // Only per-unit detection tells us which outdoor meters to display.
     const controllerPrimary = hasEntity("qFlowSource") && getEntityValue("hpGeneration") === "V1";
     const combined = "Local aggregate HP1/HP2";
     const meterLabels = controllerPrimary ? { [combined]: t("settingsIntegrations.measControllerCombined") } : {};
@@ -816,9 +815,12 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       if (currentQFlowSource === "Local" || (!hasHp2 && controllerPrimary)) flowMeter = "Local";
       else flowMeter = hasHp2 ? getEntityValue("outdoorUnitFlowMode") : "Flowmeter HP1";
     }
-    const flowRow = (key, label, sourceKind, meter) => renderSourceRow({
-      key, label, sourceKind, sourceState: "available", effective: flowMeter === meter,
-    });
+    const flowRow = (key, label, sourceKind, meter, detectedGeneration) => {
+      const effective = flowMeter === meter;
+      // Keep the active reading visible even if detection disagrees with the configured route.
+      if (!effective && detectedGeneration === "V1") return "";
+      return renderSourceRow({ key, label, sourceKind, sourceState: "available", effective });
+    };
     const outsideTemperatureUsedSource = getOutsideTempUsedSource();
     const heatingEnableUsedSource = heatingEnableSourceDisabled
       ? "—"
@@ -986,8 +988,8 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         measurementRows: [
           hasEntity("controllerFlow") && flowRow("controllerFlow", t("settingsIntegrations.measController"), "local", "Local"),
           hasHp2 && flowRow("flowLocal", meterLabels[combined] || t("settingsIntegrations.measCombined"), "outdoor", combined),
-          getEntityValue("hp1Generation") !== "V1" && flowRow("hp1Flow", t("settingsIntegrations.measHp1"), "hp1", "Flowmeter HP1"),
-          hasHp2 && getEntityValue("hp2Generation") !== "V1" && flowRow("hp2Flow", t("settingsIntegrations.measHp2"), "hp2", "Flowmeter HP2"),
+          flowRow("hp1Flow", t("settingsIntegrations.measHp1"), "hp1", "Flowmeter HP1", getEntityValue("hp1Generation")),
+          hasHp2 && flowRow("hp2Flow", t("settingsIntegrations.measHp2"), "hp2", "Flowmeter HP2", getEntityValue("hp2Generation")),
         ],
       }),
       buildSourceSignal({
