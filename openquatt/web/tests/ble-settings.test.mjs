@@ -181,10 +181,63 @@ test("only firmware advertising BLE gets the management section", () => {
   assert.match(renderBleModal(), /role="dialog".*aria-modal="true"/);
   assert.match(renderBleModal(), /class="[^"]*oq-helper-modal--scrollable[^"]*"/);
   assert.match(renderBleModal(), /data-context="modal"/);
-  assert.match(renderBleSettings(), /onversleuteld BTHome v2, ATC1441 of PVVX Custom/);
-  assert.match(renderBleSettings(), /Xiaomi LYWSD03MMC/);
-  assert.match(renderBleModal(), /Zoeken leest ook nabije LYWSD03MMC-sensoren uit/);
+  for (const html of [renderBleSettings(), renderBleModal()]) {
+    assert.match(html, /Meet de kamertemperatuur en bewaak het dauwpunt tijdens het koelen/);
+    assert.doesNotMatch(html, /BTHome|ATC1441|PVVX|Xiaomi|LYWSD03MMC|Sensorselectie/);
+  }
   assert.match(renderBleModal(), /href="https:\/\/openquatt\.github\.io\/OpenQuatt\/web-app\/bluetooth\.html#ondersteunde-bluetooth-sensoren" target="_blank" rel="noreferrer">Ondersteunde sensoren/);
+});
+
+test("the Bluetooth dialog gives guidance only where the corresponding action is available", t => {
+  const previous = state.entities;
+  t.after(() => { state.entities = previous; });
+  state.entities = { roomTempSource: { value: "MQTT", option: ["MQTT", "BLE"] } };
+  const status = { enabled: true, ready: true, sensors: [], discovered: [], max_sensors: 8 };
+  const render = () => renderBleReadings(status, false, false);
+  assert.match(render(), /kort verbinding maken met sensoren in de buurt[\s\S]*data-ble="scan"/);
+  assert.match(render(), /id="ble-scan-hint"[\s\S]*data-ble="scan"[^>]*aria-describedby="ble-scan-hint"/);
+  assert.doesNotMatch(render(), /oq-ble-table|via het menu|Sensorselectie/);
+  const sensor = { mac: "DA:11:22:33:44:01", name: "Zolder", temperature_c: 18 };
+  status.sensors.push(sensor);
+  const html = render();
+  assert.match(html, /<h3>Gekoppelde sensoren \(1\)<\/h3>/);
+  assert.doesNotMatch(html, /oq-ble-group|Sensorselectie/);
+  assert.match(html, /data-ble-live="room"><\/strong>[\s\S]*Sensor kiezen/);
+  assert.match(html, /Kies sensoren via het menu/);
+  assert.doesNotMatch(bleSourceReading(status, "dew").detail, /⋯/);
+  status.room_mac = sensor.mac;
+  assert.match(render(), /Kies Bluetooth bij Sensorselectie/);
+  state.entities.roomTempSource.value = "BLE";
+  assert.doesNotMatch(render(), /Sensorselectie/);
+  state.entities.roomTempSource.value = undefined;
+  assert.doesNotMatch(render(), /Sensorselectie/);
+  state.entities.roomTempSource.value = "MQTT";
+  sensor.temperature_c = null;
+  sensor.age_s = 350;
+  assert.match(render(), /data-ble-live="roomStatus">Meting verlopen/);
+  assert.doesNotMatch(render(), /Sensorselectie/);
+  status.enabled = false;
+  assert.doesNotMatch(render(), /via het menu|Sensorselectie/);
+});
+
+test("the first scan keeps its status visible without empty columns or a paired group", () => {
+  const status = { enabled: true, ready: true, sensors: [], discovered: [], max_sensors: 8 };
+  for (const scanning of [true, false]) {
+    const html = renderBleReadings({ ...status, scanning }, false, true);
+    assert.equal(html.match(/role="status"/g)?.length, 1);
+    assert.match(html, scanning ? /Zoeken naar sensoren…/ : /Geen nieuwe sensoren gevonden/);
+    assert.doesNotMatch(html, /oq-ble-table-head|Gekoppelde sensoren|oq-ble-row/);
+  }
+});
+
+test("the room button escapes the alias in both labels and keeps a zero reading", () => {
+  const sensor = { mac: "DA:11:22:33:44:01", name: 'Hal "A" & <B>', temperature_c: 0, age_s: 0 };
+  const status = { enabled: true, ready: true, sensors: [sensor], room_mac: sensor.mac, discovered: [] };
+  const html = renderBleReadings(status, false, false);
+  assert.match(html, /data-ble-live="room">0 °C/);
+  assert.ok(html.includes('aria-label="Sensor voor kamertemperatuur wijzigen (Hal &quot;A&quot; &amp; &lt;B&gt;)"'));
+  assert.ok(html.includes("<span>Hal &quot;A&quot; &amp; &lt;B&gt;</span>"));
+  assert.doesNotMatch(html, /<B>/);
 });
 
 test("the shared measurement cells distinguish zero, stale and missing readings", () => {
@@ -285,7 +338,7 @@ test("search has one status inside the measurement list and adds only new discov
   assert.ok(markup.indexOf('data-ble="add"') < markup.indexOf('data-ble="edit"'));
   const combined = renderBleReadings(status, false, true);
   assert.match(combined, /Gevonden · 1/);
-  assert.match(combined, /Gekoppeld · 1/);
+  assert.match(combined, /Gekoppelde sensoren \(1\)/);
   assert.equal(combined.match(/class="oq-ble-table-head"/g)?.length, 1);
   assert.equal(combined.match(/class="oq-ble-row"/g)?.length, 2);
   assert.equal(combined.match(/data-ble-sensor-reading=/g)?.length, 2);
