@@ -159,13 +159,16 @@ class HttpRequestUpdateSourceTest(unittest.TestCase):
             stub_dir.mkdir()
             for header_name in ("FreeRTOS.h", "task.h"):
                 (stub_dir / header_name).write_text("#pragma once\n")
-            run_process(
-                [*compiler_command("-DUSE_ESP32"), "-I", str(ROOT / "components/openquatt_weather"),
-                 "-I", str(ROOT / "components/openquatt_common"), "-I", str(path.parent), str(path), "-o",
-                 str(executable)],
-                check=True, timeout=COMPILE_TIMEOUT_SECONDS,
-            )
-            run_process([str(executable)], check=True, timeout=RUN_TIMEOUT_SECONDS)
+            for wifi_flags in ((), ("-DUSE_WIFI_RUNTIME_ROAMING_SUPPRESSION",)):
+                with self.subTest(wifi_flags=wifi_flags):
+                    run_process(
+                        [*compiler_command("-DUSE_ESP32", *wifi_flags), "-I",
+                         str(ROOT / "components/openquatt_weather"), "-I",
+                         str(ROOT / "components/openquatt_common"), "-I", str(path.parent), str(path), "-o",
+                         str(executable)],
+                        check=True, timeout=COMPILE_TIMEOUT_SECONDS,
+                    )
+                    run_process([str(executable)], check=True, timeout=RUN_TIMEOUT_SECONDS)
 
 
 if __name__ == "__main__":

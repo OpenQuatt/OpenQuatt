@@ -1528,6 +1528,8 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
       case R::API_SETPOINT:
       case R::API_OUTSIDE:
         return "API input";
+      case R::BLE_ROOM:
+        return "BLE";
       case R::MQTT_ROOM:
       case R::MQTT_SETPOINT:
       case R::MQTT_OUTSIDE:

@@ -24,6 +24,7 @@ import { getHeatingSourceChoiceStatus, renderSettingsAuxRelaySection, renderSett
 import { renderSettingsCloudSection } from "./cloud.js";
 import { renderSettingsMqttSection, renderSettingsOpenThermSection, renderSettingsSensorSelectionSection } from "./integrations.js";
 import { renderSettingsPrivacySection, renderSettingsPrivacyUnavailable } from "./privacy.js";
+import { renderBleSettings } from "./ble.js";
 import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAccessSecuritySection } from "./security.js";
 import { renderSettingsCounterServiceSection, renderSettingsServiceSection } from "./service.js";
 import { renderSettingsSilentSection } from "./silent.js";
@@ -158,6 +159,7 @@ function syncFrequencyRangeControl(control) {
             ? [
                 renderSettingsOpenThermSection(),
                 renderSettingsMqttSection(),
+                renderBleSettings(),
                 renderSettingsSensorSelectionSection(),
               ]
         : activeGroup === "access"

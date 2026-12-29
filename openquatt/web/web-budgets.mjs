@@ -165,7 +165,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Historical tariff management and fixed completions (Node 24.14.1).
     // dev 0c1e822a adds 2,462 B raw over 4d9ed89a, measured with Node 24.14.1.
     // Power House request breakdown: raw budget +15,910 B / gzip ceiling +9,091 B versus dev eb50038e (Node 24.14.1).
-    raw: 1_782_472,
+    // BLE on dev c0be0a58: +22,790 B raw / +7,663 B gzip (Node 24.14.1).
+    raw: 1_805_371,
     gzipBaselineCeiling: 525_441,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
@@ -225,5 +226,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Cloud app links on one line without underline: +47 B raw versus dev 886b1e14 (Node 24.4.1); 40 B raw headroom.
   // Tarieven 5 met flowkalibratie op dev 1f7cec27: 256.215 B raw, 51.467 B gzip (Node 24.14.1).
   // Detailed Power House info: 258,534 B raw, +619 B gzip versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1); raises the raw cap by 2,016 B.
-  { file: "css/openquatt-app.css", raw: 258_534, gzipBaselineCeiling: 51_580 },
+  // BLE on dev c0be0a58: +4,468 B raw / +899 B gzip (Node 24.14.1).
+  { file: "css/openquatt-app.css", raw: 263_016, gzipBaselineCeiling: 51_580 },
 ];

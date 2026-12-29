@@ -11,6 +11,9 @@
 #include "oq_compressor_start_limit.h"
 #include "oq_cooling_limiter_logic.h"
 #include "oq_cooling_start_status.h"
+#ifdef USE_OPENQUATT_BLE
+#include "oq_cooling_safety_logic.h"
+#endif
 #include "oq_defrost_logic.h"
 #include "oq_incident_actuator_logic.h"
 #include "oq_heating_curve_runtime.h"
@@ -570,6 +573,10 @@ class Runtime {
     const bool oil_return = raw.status_2119.valid && (static_cast<uint16_t>(raw.status_2119.value) & 0x0008U) != 0U;
     const bool safety_stop =
         this->defrost_safety_stop_(is_hp1) ||
+#ifdef USE_OPENQUATT_BLE
+        (!cycle.manual_service_active && (cycle.request_mode_code == 1 || was_cooling) &&
+         oq_cooling_safety::runtime().ble_cooling_must_stop()) ||
+#endif
         (!(cycle.manual_service_active && requested > 0 && oq_manual_hp::positive_cooling_request(is_hp1)) &&
          oq_cooling::confirmed_dew_stop_requires_off(id(oq_cooling_stop_reason_code),
                                                      cycle.request_mode_code == 1 || was_cooling));
@@ -731,6 +738,19 @@ class Runtime {
       candidate_reason = openquatt_decision_log::REASON_PH_COMFORT_HOLD;
       this->log_block_change(is_hp1, block_reason);
     }
+#ifdef USE_OPENQUATT_BLE
+    // Even when the other unit is running, a new compressor start must
+    // still depend on the room used to calculate the pending request.
+    if (applied > 0 && previous == 0 && !cycle.manual_service_active &&
+        ((cycle.request_mode_code == 1 && oq_cooling_safety::runtime().ble_room_start_blocked()) ||
+         (cycle.request_mode_code == 2 && id(oq_request_strategy_code) == oq_request::STRATEGY_POWER_HOUSE &&
+          oq_power_house_runtime::runtime().ble_room_start_blocked()))) {
+      applied = 0;
+      block_reason = "start blocked by stale BLE room input";
+      candidate_reason = openquatt_decision_log::REASON_CANDIDATE_UNAVAILABLE;
+      this->log_block_change(is_hp1, block_reason);
+    }
+#endif
 
 #if OQ_TOPOLOGY_DUO
     // Check the cached strategy request too: slew and minimum runtime can retain a peer during a Single handoff.

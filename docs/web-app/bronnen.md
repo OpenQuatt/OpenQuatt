@@ -41,6 +41,7 @@ buitenreferentie uit de bestaande bronnen halen.
 
 Hier beheer je de directe gegevensbronnen en integraties:
 
+- [Bluetooth-sensoren](bluetooth.md) leveren de kamertemperatuur en het dauwpunt voor koeling. Controleer [welke sensoren werken](bluetooth.md#ondersteunde-bluetooth-sensoren) en koppel ze in de webapp.
 - `OpenTherm`: zet de lokale OpenTherm-thermostaatkoppeling aan of uit;
 - `MQTT inputbronnen`: configureer een broker voor externe MQTT-bronwaarden zoals dauwpunt, buiten- en kamerwaarden, het aanvoertarget en toestemmingssignalen, en zet ongebruikte topics uit;
 - `API inputbronnen`: lever dezelfde externe bronwaarden via lokale HTTP-endpoints aan.

@@ -250,6 +250,20 @@ void test_in_target_band_keeps_continuous_heat_but_clears_dose() {
   assert(isnan(control.tick(in).target_c));
 }
 
+void test_stale_room_blocks_an_otherwise_ready_dose() {
+  Control control;
+  auto in = field_inputs();
+  in.requested_power_w = 1800.0f;
+  in.start_allowed = false;
+  expect_targets_for(control, in, 600000, false);
+  in.start_allowed = true;
+  Control fresh = control;
+  auto confirmed = in;
+  assert(isfinite(next_target(fresh, confirmed)));
+  in.room_c = NAN;
+  assert(isnan(next_target(control, in)));
+}
+
 void test_continuous_start_waits_for_headroom_and_caps_the_boost() {
   Control control;
   auto in = field_inputs();
@@ -773,6 +787,7 @@ int main() {
   test_start_holds_then_ramps_to_the_hydraulic_target();
   test_missing_data_water_margin_and_baseline_permission();
   test_in_target_band_keeps_continuous_heat_but_clears_dose();
+  test_stale_room_blocks_an_otherwise_ready_dose();
   test_continuous_start_waits_for_headroom_and_caps_the_boost();
   test_low_power_dose_waits_for_ignition_headroom();
   test_dose_limits_apply_if_demand_drops_before_ignition();
