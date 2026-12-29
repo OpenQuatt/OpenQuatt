@@ -244,6 +244,7 @@ void test_dose_requires_a_valid_room_below_target() {
   for (const float room_c : {field_inputs().setpoint_c + 0.01f, NAN}) {
     Control control;
     auto in = field_inputs();
+    if (isfinite(room_c)) in.room_c = room_c;
     assert(isfinite(control.tick(in).target_c));
     in.ch_applied = in.flame_on = true;
     in.requested_power_w = 1800.0f;
