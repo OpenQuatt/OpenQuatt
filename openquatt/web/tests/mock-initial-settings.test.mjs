@@ -62,6 +62,20 @@ test("demo does not invite visitors to share performance data unless requested",
   assert.equal(await readPerformancePromptHandled(await loadPreviewMock("?view=overview&performancePrompt=1")), false);
 });
 
+test("preview toont Flowpad en houdt de fysieke flowbron gelijk bij een bronwissel", async () => {
+  const window = await loadPreviewMock("?view=settings&section=integrations");
+  const entities = ["qFlowPath", "qFlowSource"].map((key) => [key, ENTITY_DEFS[key].domain, ENTITY_DEFS[key].name].join("\t")).join("\n");
+  const body = new URLSearchParams({ detail: "all", entities }).toString();
+  for (const option of ["Auto", "Local", "Outdoor unit", "Emergency pump curve"]) {
+    if (option !== "Auto") await window.fetch(`/select/Q%20Flow%20Path/set?option=${encodeURIComponent(option)}`, { method: "POST" });
+    const read = await window.fetch("/openquatt/entities", { method: "POST", body });
+    const { qFlowPath, qFlowSource } = (await read.json()).entities;
+    assert.ok(qFlowPath.option.includes(option));
+    assert.equal(qFlowPath.value, option === "Emergency pump curve" ? "Outdoor unit" : option);
+    assert.equal(qFlowSource.value, qFlowPath.value);
+  }
+});
+
 test("preview bevestigt beide PT1000-schakelstanden met hetzelfde formaat als de firmware", async () => {
   const window = await loadPreviewMock("?view=settings&section=integrations");
   const definition = ENTITY_DEFS.pt1000IgnoreFaults;

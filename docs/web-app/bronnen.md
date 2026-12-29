@@ -46,6 +46,14 @@ Hier beheer je de directe gegevensbronnen en integraties:
 - `MQTT inputbronnen`: configureer een broker voor externe MQTT-bronwaarden zoals dauwpunt, buiten- en kamerwaarden, het aanvoertarget en toestemmingssignalen, en zet ongebruikte topics uit;
 - `API inputbronnen`: lever dezelfde externe bronwaarden via lokale HTTP-endpoints aan.
 
+## Flowmeters
+
+Bij **Sensorselectie → Watercircuit → Flow** zie je onder **Ingesteld** het gekozen flowpad en onder **Gebruikt** de flow en de bron die de regeling gebruikt. Je kunt de controller-flowmeter ook bij V1.5 en V2 aflezen en met **Lokaal** als bron kiezen.
+
+Bij Single kiest **Auto** de controller-flowmeter voor V1 en de buitenunit voor V1.5 en V2. Bij Duo volgen **Auto** en **Buitenunit** de **Meterkeuze**. Met de instelling V1 combineert OpenQuatt de controller-flowmeter met HP2 in plaats van HP1 met HP2.
+
+Bij een herkende V1 verbergt OpenQuatt de aparte meetregel voor die buitenunit, tenzij de regeling die meting rechtstreeks gebruikt. De gebruikte meting blijft zichtbaar en gemarkeerd, ook bij 0 L/h.
+
 ## Noodbedrijf via ijklijn
 
 Werkt de flowmeter niet goed, ga dan naar **Instellingen → Bronnen / integraties → Sensorselectie → Flow → Bronkeuze**. Kies in **Flowpad** de optie **Noodbedrijf via ijklijn**.

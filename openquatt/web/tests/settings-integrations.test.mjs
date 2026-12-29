@@ -441,6 +441,7 @@ test("Noodbedrijf staat alleen in Flowpad en vereist een geldige ijklijn", () =>
   state.entities.flowEmergencyStatus = valueEntity("ACTIVE 450");
   markup = getInspectorMarkup(renderFocusedSource("flow-source"));
   assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Emergency pump curve" selected>Noodbedrijf via ijklijn/);
+  assert.match(markup, /<strong>Noodbedrijf via ijklijn<\/strong>/);
   assert.match(markup, /Pompaansturing 450 iPWM/);
 
   state.entities.flowEmergencyStatus = valueEntity("BLOCKED_CURVE");
@@ -799,6 +800,63 @@ test("secundaire bronselecties blijven alleen zichtbaar wanneer hun hoofdkeuze z
   getSelectMarkup(markup, "qFlowSource");
   assert.doesNotMatch(getInspectorMarkup(markup), /data-oq-field="outdoorUnitFlowMode"/);
 
+});
+
+test("Duo met lokale Huba en Auto toont alle vier de waarden en markeert alleen de gecombineerde flow", () => {
+  setSourceSelectionState(true);
+  for (const key of ["hpGeneration", "hp1Generation", "hp2Generation"]) {
+    assert.ok(SETTINGS_GROUP_KEY_MAP.integrations.includes(key));
+    state.entities[key] = valueEntity("V1.5");
+  }
+  Object.assign(state.entities, {
+    installationTopology: valueEntity("duo"),
+    qFlowPath: { value: "Auto", option: ["Auto", "Local", "Outdoor unit", "Emergency pump curve"] },
+    controllerFlow: valueEntity(809.9, "L/h"),
+    flowSelected: valueEntity(800.6, "L/h"),
+    flowLocal: valueEntity(800.6, "L/h"),
+    hp1Flow: valueEntity(799.1, "L/h"),
+    hp2Flow: valueEntity(802.2, "L/h"),
+  });
+  const markup = renderFocusedSource("flow-source");
+  assert.match(getSignalMarkup(markup, "flow-source"), /Ingesteld: Auto\. Gebruikt: Gecombineerde flow HP1\/HP2/);
+  const inspector = getInspectorMarkup(markup);
+  assert.match(inspector, /<strong>Auto<\/strong>/);
+  assertMarkupOrder(inspector.slice(inspector.indexOf("Controller-flowmeter")), [
+    "Controller-flowmeter", "809,9 L/h", "Gecombineerd HP1/HP2", "800,6 L/h",
+    "Flowmeter HP1", "799,1 L/h", "Flowmeter HP2", "802,2 L/h",
+  ]);
+  assert.equal(inspector.match(/data-source-effective="true"/g)?.length, 1);
+  assert.match(inspector, /data-source-kind="outdoor"[^>]*data-source-effective="true"/);
+});
+
+test("Duo blijft de gekozen HP-meting tonen als de buitenunit als V1 wordt herkend", () => {
+  setSourceSelectionState(true);
+  state.entities.hpGeneration = valueEntity("V1");
+  state.entities.hp1Generation = valueEntity("V1");
+  state.entities.hp2Generation = valueEntity("V2");
+  const render = () => getInspectorMarkup(renderFocusedSource("flow-source"));
+  const markup = render();
+  assert.match(markup, /<option value="Local aggregate HP1\/HP2" selected>Gecombineerd controller\/HP2/);
+  assert.match(markup, /data-source-kind="outdoor"[^>]*data-source-effective="true"/);
+  assert.doesNotMatch(markup, /data-source-kind="hp1"/);
+  assert.match(markup, /data-source-kind="hp2"/);
+  try {
+    setLocale("en");
+    assert.match(render(), /<span>Combined controller\/HP2<\/span>/);
+    assert.match(render(), /data-source-kind="outdoor"[^>]*data-source-effective="true"/);
+  } finally {
+    setLocale("nl");
+  }
+  state.entities.outdoorUnitFlowMode.value = "Flowmeter HP2";
+  assert.match(render(), /data-source-kind="hp2"[^>]*data-source-effective="true"/);
+  state.entities.hp2Generation.value = "V1";
+  assert.match(render(), /data-source-kind="hp2"[^>]*data-source-effective="true"/);
+  state.entities.outdoorUnitFlowMode.value = "Flowmeter HP1";
+  const switched = render();
+  assert.match(switched, /data-source-kind="hp1"[^>]*data-source-effective="true"/);
+  assert.doesNotMatch(switched, /data-source-kind="hp2"/);
+  state.entities.hp2Generation.value = "Unknown";
+  assert.match(render(), /data-source-kind="hp2"/);
 });
 
 test("lokale flowmeter toont Huba en Custom en volgt de beschikbare flowroute", () => {

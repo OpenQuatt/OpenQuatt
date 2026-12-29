@@ -344,21 +344,6 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       }
       return source;
     };
-    const getFlowUsedSource = () => {
-      const source = String(getEntityValue("flowSource") || "").trim();
-      if (source === "Outdoor unit") {
-        if (hasEntity("qFlowSource")) {
-          const qSource = String(getEntityValue("qFlowSource") || "").trim();
-          const hpGeneration = String(getEntityValue("hpGeneration") || "").trim();
-          if (qSource === "Local" || (qSource === "Auto" && hpGeneration === "V1")) {
-            return qSource === "Auto" ? t("settingsIntegrations.flowLocalAuto") : optionLabel("Local");
-          }
-          return firstAvailableSourceLabel(hasHp2 ? formattedSourceValue("outdoorUnitFlowMode") : "", qSource === "Auto" ? t("settingsIntegrations.flowOutdoorAuto") : optionLabel("Outdoor unit"));
-        }
-        return firstAvailableSourceLabel(hasHp2 ? formattedSourceValue("outdoorUnitFlowMode") : "", t("settingsIntegrations.flowQuatt"));
-      }
-      return formatSettingsOptionLabel(source);
-    };
     const openMeteoAvailable = hasEntity("outsideTempOpenMeteo")
       && getSelectEntityOptions(state.entities.outsideTempSource || {}).includes("Open-Meteo");
     const getOutsideTempUsedSource = () => {
@@ -821,7 +806,21 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       formattedSourceValue("roomSetpointSource"),
     );
     const waterSupplyUsedSource = getWaterSupplyUsedSource();
-    const flowUsedSource = getFlowUsedSource();
+    // The configured generation determines the inputs to the aggregate.
+    const controllerPrimary = hasEntity("qFlowSource") && getEntityValue("hpGeneration") === "V1";
+    const combined = "Local aggregate HP1/HP2";
+    const meterLabels = controllerPrimary ? { [combined]: t("settingsIntegrations.measControllerCombined") } : {};
+    let flowMeter = getEntityValue("flowSource");
+    if (flowMeter === "Outdoor unit") {
+      if (currentQFlowSource === "Local" || (!hasHp2 && controllerPrimary)) flowMeter = "Local";
+      else flowMeter = hasHp2 ? getEntityValue("outdoorUnitFlowMode") : "Flowmeter HP1";
+    }
+    const flowRow = (key, label, sourceKind, meter, detectedGeneration) => {
+      const effective = flowMeter === meter;
+      // Keep the active reading visible even if detection disagrees with the configured route.
+      if (!effective && detectedGeneration === "V1") return "";
+      return renderSourceRow({ key, label, sourceKind, sourceState: "available", effective });
+    };
     const outsideTemperatureUsedSource = getOutsideTempUsedSource();
     const heatingEnableUsedSource = heatingEnableSourceDisabled
       ? "—"
@@ -946,20 +945,19 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
         group: "water-circuit",
         title: t("settingsIntegrations.sigFlow"),
         icon: "waves",
+        select: {
+          key: qFlowPath,
+          label: t("settingsIntegrations.selFlowPath"),
+          infoId: "qFlowSource-info",
+          infoCopy: hasEntity("qFlowPath")
+            ? `${t("settingsIntegrations.selFlowPathInfo")} ${t("settingsIntegrations.emergencyFlow.copy")}`
+            : t("settingsIntegrations.selFlowPathInfo"),
+          optionLabels: { "Emergency pump curve": t("settingsIntegrations.emergencyFlow.title") },
+          disabledOptions: hasEmergencyCurve || emergencyFlowSelected ? [] : ["Emergency pump curve"],
+          status: emergencyNote,
+          infoDetail: emergencyCurveHint ? `<p>${emergencyCurveHint}</p>` : "",
+        },
         secondarySelects: [
-          {
-            key: qFlowPath,
-            label: t("settingsIntegrations.selFlowPath"),
-            infoId: "qFlowSource-info",
-            infoCopy: hasEntity("qFlowPath")
-              ? `${t("settingsIntegrations.selFlowPathInfo")} ${t("settingsIntegrations.emergencyFlow.copy")}`
-              : t("settingsIntegrations.selFlowPathInfo"),
-            optionLabels: { "Emergency pump curve": t("settingsIntegrations.emergencyFlow.title") },
-            disabledOptions: hasEmergencyCurve || emergencyFlowSelected ? [] : ["Emergency pump curve"],
-            status: emergencyNote,
-            infoDetail: emergencyCurveHint ? `<p>${emergencyCurveHint}</p>` : "",
-            when: hasEntity(qFlowPath),
-          },
           {
             key: "controllerFlowMeter",
             label: t("settingsIntegrations.selLocalMeter"),
@@ -970,6 +968,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
           },
           {
             key: "outdoorUnitFlowMode",
+            optionLabels: meterLabels,
             label: t("settingsIntegrations.selMeterChoice"),
             infoId: "outdoorUnitFlowMode-info",
             infoCopy: t("settingsIntegrations.selMeterChoiceInfo"),
@@ -984,13 +983,13 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
           when: !emergencyFlowSelected && currentQFlowSource !== "Outdoor unit" && currentControllerFlowMeter === "Custom",
         }],
         summaryValue: getSettingsStatValue("flowSelected"),
-        summarySource: flowUsedSource,
+        summarySource: meterLabels[flowMeter] || formatSettingsOptionLabel(flowMeter),
         routeWarning: invalidSourceValueWarning("flowSelected"),
         measurementRows: [
-          renderSourceRow({ label: t("settingsIntegrations.measController"), key: "controllerFlow", sourceKind: "local", sourceState: "available", effective: sourcesMatch(flowUsedSource, optionLabel("Local")) }),
-          renderSourceRow({ label: hasHp2 ? t("settingsIntegrations.measCombined") : optionLabel("Outdoor unit"), key: "flowLocal", sourceKind: "outdoor", sourceState: "available", effective: hasHp2 ? /gecombineerd|combined/i.test(flowUsedSource) : sourcesMatch(flowUsedSource, optionLabel("Outdoor unit")) || sourcesMatch(flowUsedSource, t("settingsIntegrations.flowQuatt")) }),
-          renderSourceRow({ label: t("settingsIntegrations.measHp1"), key: "hp1Flow", sourceKind: "hp1", sourceState: "available", effective: sourcesMatch(flowUsedSource, "HP1") && !sourcesMatch(flowUsedSource, "HP2") }),
-          hasHp2 ? renderSourceRow({ label: t("settingsIntegrations.measHp2"), key: "hp2Flow", sourceKind: "hp2", sourceState: "available", effective: sourcesMatch(flowUsedSource, "HP2") && !sourcesMatch(flowUsedSource, "HP1") }) : "",
+          hasEntity("controllerFlow") && flowRow("controllerFlow", t("settingsIntegrations.measController"), "local", "Local"),
+          hasHp2 && flowRow("flowLocal", meterLabels[combined] || t("settingsIntegrations.measCombined"), "outdoor", combined),
+          flowRow("hp1Flow", t("settingsIntegrations.measHp1"), "hp1", "Flowmeter HP1", getEntityValue("hp1Generation")),
+          hasHp2 && flowRow("hp2Flow", t("settingsIntegrations.measHp2"), "hp2", "Flowmeter HP2", getEntityValue("hp2Generation")),
         ],
       }),
       buildSourceSignal({
