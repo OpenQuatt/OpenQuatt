@@ -155,7 +155,7 @@ function row(sensor, saved, status, locked, readings) {
   return `<li class="oq-ble-row">
     <div class="oq-ble-row-label"><strong>${safe(name)}</strong>
       <small class="oq-ble-signal" data-ble-signal title="${label("ble.signalStrength")}"${signal ? "" : " hidden"}>
-        ${renderOqIcon("signal", "oq-ble-assignment-icon")}<span>${safe(signal)}</span></small></div>
+        ${assignmentIcon("signal")}<span>${safe(signal)}</span></small></div>
     <div class="oq-ble-metrics" data-ble-sensor-reading="${safe(sensor.mac)}">
       ${renderMeasurements(sensor, readings, saved && sensor.mac === status.room_mac, saved && sensor.use_dew_point)}</div>
     ${button(saved ? null : "ble.add", saved ? "edit" : "add", sensor.mac,
@@ -218,7 +218,7 @@ function renderRoomPicker(status, locked, readings) {
 
 function searchMessage(status, searched, stopped, active, foundCount) {
   const found = foundCount ? t("ble.foundCount", { count: foundCount }) : "";
-  const withStatus = key => found ? `${found} · ${t(key)}` : t(key);
+  const withStatus = key => [found, t(key)].filter(Boolean).join(" · ");
   if (active === "0") return withStatus("ble.stopping");
   if (active === "1" || status.scanning) {
     return foundCount ? t("ble.searchingFound", { count: foundCount }) : t("ble.searching");
@@ -435,10 +435,10 @@ function renderEditor(draft) {
   const sensor = draft.sensor;
   const details = [sensor.advertised_name, sensor.mac, sensor.protocol, signalReading(sensor)].filter(Boolean);
   return `<section class="oq-ble-section oq-ble-editor">
-    <div class="oq-ble-section-head"><h3>${safe(t(draft.saved ? "ble.editSensor" : "ble.addSensor"))}</h3>${button("common.back", "cancel")}</div>
+    <div class="oq-ble-section-head"><h3>${label(draft.saved ? "ble.editSensor" : "ble.addSensor")}</h3>${button("common.back", "cancel")}</div>
     <label class="oq-ble-field">${label("ble.name")}<input class="oq-helper-input" name="bluetooth-sensor-name" type="text" maxlength="32" value="${safe(draft.name)}"></label>
     <label class="oq-settings-mqtt-toggle"><input name="bluetooth-required-dew-point" type="checkbox" ${draft.dew ? "checked" : ""}><span>${label("ble.dewRequired")}</span></label>
-    ${!finite(sensor.dew_point_c) ? `<p>${safe(t(finite(sensor.pair_age_s) ? "ble.staleRh" : "ble.noRh"))}</p>` : ""}
+    ${!finite(sensor.dew_point_c) ? `<p>${label(finite(sensor.pair_age_s) ? "ble.staleRh" : "ble.noRh")}</p>` : ""}
     <details><summary>${label("ble.details")}</summary><p>${safe(details.join(" · "))}</p></details>
     <div class="oq-helper-modal-actions">${button("common.save", "save", "", false, true)}
       ${draft.saved ? button("ble.remove", "remove") : ""}</div>
@@ -506,8 +506,8 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
     }
     const body = this.querySelector("[data-ble-body]");
     if (focus) this.focusControl = focus;
-    const locked = Boolean(writing || expected || snapshot?.pending || !snapshot?.csrf_token);
     const activeChange = writing || expected?.params;
+    const locked = Boolean(activeChange || snapshot?.pending || !snapshot?.csrf_token);
     const content = snapshot ? renderBleReadings(snapshot, locked, searched, false, searchStopped, choosingRoom, activeChange?.active)
       : offline ? "" : label("common.loading");
     if (this.previous !== content) {
@@ -554,17 +554,14 @@ class BleSettings extends (globalThis.HTMLElement || class {}) {
     const editorArea = this.querySelector("[data-ble-editor]");
     body.hidden = Boolean(editor);
     editorArea.hidden = !editor;
-    if (editor && this.shownEditor !== editor) {
-      editorArea.innerHTML = renderEditor(editor);
+    if (this.shownEditor !== editor) {
+      editorArea.innerHTML = editor ? renderEditor(editor) : "";
       this.shownEditor = editor;
-    } else if (!editor) {
-      this.shownEditor = null;
-      editorArea.replaceChildren();
     }
-    const conflict = Boolean(editor && snapshot && !writing && !expected && snapshot.revision !== editor.revision);
+    const conflict = Boolean(editor && snapshot && !activeChange && snapshot.revision !== editor.revision);
     for (const input of editorArea.querySelectorAll("input")) {
-      input.disabled = Boolean(activeChange || (input.type === "checkbox" &&
-        !editor.sensor.use_dew_point && !finite(editor.sensor.dew_point_c)));
+      const { sensor } = editor;
+      input.disabled = !!activeChange || (input.type === "checkbox" && !sensor.use_dew_point && !finite(sensor.dew_point_c));
     }
     for (const control of editorArea.querySelectorAll('[data-ble="save"], [data-ble="confirm"]')) {
       control.disabled = locked || conflict;
