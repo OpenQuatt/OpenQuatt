@@ -42,6 +42,25 @@ void boot_reads_hold_all_writes_and_abort_on_safety_loss() {
   assert(oq_incident_manager.boot[0].stop_required(test_now_ms));
 }
 
+void low_flow_aborts_during_extended_safety_acquisition() {
+  reset();
+  auto& boot = oq_incident_manager.boot[0];
+  boot.begin(true, test_now_ms);
+  oq_incident_manager.inhibited[0] = true;  // Startup stays inhibited until adoption.
+  oq_boot_resume_runtime::minimum_flow_lph = 400;
+  oq_boot_resume_runtime::read_sources = nullptr;
+  test_now_ms += 50000;
+  assert(!oq_boot_resume_runtime::update(true));
+  assert(boot.holding(test_now_ms));
+  oq_boot_resume_runtime::read_sources = [](uint64_t) {
+    return oq_boot_resume_runtime::Sources{true, true, 399, NAN, 55};
+  };
+  assert(!oq_boot_resume_runtime::update(true));
+  assert(boot.stop_required(test_now_ms));
+  assert(queued(true, 3999, 0) && queued(true, 1999, 0));
+  assert(!queued(true, 3999, 2) && !queued(true, 1999, 17));
+}
+
 void ota_hold_blocks_writes_but_keeps_reads_and_releases_for_safety() {
   reset();
   oq_boot_resume_runtime::ota_hold_reader = [](uint8_t hp, uint32_t) { return hp == 1; };
@@ -712,7 +731,11 @@ void source_and_cycle_boundaries() {
     if (reason == 1) s.supply_c = s.limit_c;
     if (reason == 2) s.stop = true;
     if (reason == 3) s.permission_on = false;
-    if (reason == 4) s.require(false, true);  // Planned boot never grants OT grace.
+    if (reason == 4) {
+      s.require(false, true);
+      assert(!update(true, true) && boot.holding(test_now_ms));
+      s.flow_lph = minimum_flow_lph - 1;
+    }
     if (reason == 5) s.require(false, false);
     update(true);
     assert(boot.stop_required(test_now_ms));
@@ -724,15 +747,30 @@ void source_and_cycle_boundaries() {
     for (auto r : {3999, 1999, 2099, 2103}) boot.observe(r, r == 1999 ? 17 : r == 2103 ? 60 : 2, test_now_ms);
     s = read_sources(test_now_ms);
     s.permission_valid = false;
-    s.require(false, true);
+    s.require_permission(true);
     read_sources = [](uint64_t) { return s; };
-    update(true);
-    assert(boot.pending(test_now_ms + 299999) == live);
+    assert(!update(true, true) && boot.holding(test_now_ms));
+    assert(boot.pending(test_now_ms + 299999));
     assert(boot.stop_required(test_now_ms + 300000));
     s.require(false, false);
     update(true);
-    if (live) assert(boot.stop_required(test_now_ms));
+    assert(boot.stop_required(test_now_ms));
   }
+  // Only an admitted boot may wait for the OT setpoint. OTA selection still needs fresh inputs.
+  prepare_running_boot();
+  auto& planned = oq_incident_manager.boot[0];
+  const auto admitted = planned;
+  s = read_sources(test_now_ms);
+  s.require(false, true);
+  read_sources = [](uint64_t) { return s; };
+  planned.begin(false, test_now_ms);
+  assert(!capture(true).ready && !capture(true).wait_ot);
+  planned = admitted;
+  assert(!update(true, true) && planned.holding(test_now_ms));
+  assert(!queued(true, 1999, 17) && !queued(true, 3999, 0));
+  s.permission_on = false;
+  update(true);
+  assert(planned.stop_required(test_now_ms));
 #if OQ_TOPOLOGY_DUO
   for (bool owner : {true, false}) {
     prepare_running_boot();
@@ -771,6 +809,7 @@ int main() {
   operation_selection_revalidates_queued_commands_in_both_directions();
   confirmed_dew_stop_revalidates_queued_cooling_without_changing_heating_or_manual();
   boot_reads_hold_all_writes_and_abort_on_safety_loss();
+  low_flow_aborts_during_extended_safety_acquisition();
   rejected_boot_keeps_circulation_until_standby(false);  // OTA revoked before reboot.
   rejected_boot_keeps_circulation_until_standby(true);   // Repeated POWERON.
   zero_hz_requires_fresh_cycle_evidence();

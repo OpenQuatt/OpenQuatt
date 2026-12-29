@@ -664,7 +664,7 @@ int OpenQuattIncidentManager::update_boot_resume(uint8_t hp_index, oq_boot_resum
                   elapsed_ms_(now_ms, unit->last_link_round_ms) <= LINK_ROUND_TIMEOUT_MS;
   const bool was_pending = unit->boot_resume.pending(now_ms);
   // Bootstrap link recovery deliberately takes at least 60 s. Live safety
-  // must be complete within 45 s, but adoption still waits for that existing
+  // must be complete within 60 s, but adoption still waits for that existing
   // recovery gate. A recovery after link loss remains a must-stop above.
   const bool can_apply = inputs_ready && technical.available_for_start && boot_resume_image_confirmed();
   const int level = unit->boot_resume.update(now_ms, safety, can_apply);

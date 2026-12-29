@@ -81,7 +81,8 @@ inline oq_boot_resume::Safety capture(bool hp1) {
   const bool heating = cycle_data_fresh(raw, now) && raw.working_mode.value == 2 &&
                        raw.compressor_frequency.value > 0.5f && raw.defrost.value == 0 &&
                        !(static_cast<uint16_t>(raw.status_2119.value) & 8U);
-  const bool wait_ot = pending && boot->live() && sources.valid_inputs && sources.wait_ot;
+  // Only wait after boot admission. Pre-restart and OTA candidate checks still require all inputs.
+  const bool wait_ot = pending && sources.valid_inputs && sources.wait_ot;
   const bool supply = std::isfinite(sources.supply_c) && std::isfinite(sources.limit_c);
   const int level = boot ? boot->level() : 0;
   const auto frequency = oq_frequency_runtime::capture();
