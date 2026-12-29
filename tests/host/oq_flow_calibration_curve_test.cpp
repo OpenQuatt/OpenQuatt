@@ -1,4 +1,5 @@
 #include "../../openquatt/includes/service/tasks/oq_flow_calibration_backup.h"
+#include "../../openquatt/includes/service/tasks/oq_flow_calibration_input.h"
 
 #include <cassert>
 #include <cmath>

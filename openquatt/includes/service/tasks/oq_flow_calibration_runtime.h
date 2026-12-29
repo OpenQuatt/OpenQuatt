@@ -13,6 +13,7 @@
 #include "nvs.h"
 #include "oq_flow_calibration_backup_http.h"
 #include "oq_flow_calibration_curve.h"
+#include "oq_flow_calibration_input.h"
 #include "../../boiler/oq_otb_telemetry.h"
 #include "../../control/oq_boiler_only_runtime.h"
 #include "../../control/oq_sensor_source_runtime.h"
