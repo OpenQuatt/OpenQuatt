@@ -52,6 +52,84 @@ void inverse_interpolates_and_refuses_outside_the_curve() {
   assert(nonzero_start.ipwm_for_flow(100) == 850);
 }
 
+void verify_short_curve(Sweep& sweep) {
+  assert(sweep.target() == 750 && sweep.completed() == 0 && sweep.total() == 8);
+  assert(sweep.remaining_seconds(sweep.step_since(), 10000) == 280);
+  assert(!sweep.curve().valid());
+  for (size_t i = 1; i < POINT_COUNT; ++i) {
+    assert(plateau(sweep, sweep.step_since(), 100 * i) == (i + 1 == POINT_COUNT ? Progress::COMPLETE : Progress::NEXT));
+  }
+  const auto& curve = sweep.curve();
+  assert(curve.valid() && curve.minimum() == 100);
+  assert(std::isnan(curve.estimate(850)) && std::isnan(curve.estimate(751)));
+  assert(curve.estimate(750) == 100 && curve.estimate(700) == 150);
+  assert(curve.ipwm_for_flow(99) == 1000 && curve.ipwm_for_flow(100) == 750 && curve.ipwm_for_flow(150) == 700);
+  BackupDeviceId controller{};
+  controller.fill('a');
+  Curve restored{};
+  assert(decode_curve_backup(encode_curve_backup(curve, controller).data(), controller, restored) ==
+         BackupDecode::VALID);
+  assert(restored.lph == curve.lph && restored.first() == 1);
+  restored.lph[1] = SKIPPED;
+  assert(!restored.valid());
+  restored.lph.fill(200);
+  restored.lph[0] = SKIPPED;
+  assert(!restored.valid());
+  sweep.start(123, 2000000);
+  assert(sweep.target() == 850 && sweep.total() == 9);
+}
+
+void retries_one_silent_controller_zero_without_inventing_a_sample() {
+  using namespace oq_input_source;
+  constexpr auto controller = static_cast<uint8_t>(FlowRoute::CONTROLLER);
+  oq_sources::RawFloatReceipt raw;
+  assert(!silent_controller_meter(controller, false, raw, 100000));
+  raw.observe(0, 10000, true);
+  assert(!silent_controller_meter(controller, false, raw, 25000));
+  assert(silent_controller_meter(controller, true, raw, 3600000));
+  assert(silent_controller_meter(V1_AGGREGATE_ROUTE, false, raw, 3600000));
+  assert(!silent_controller_meter(V1_AGGREGATE_ROUTE, true, raw, 3600000));
+  assert(!silent_controller_meter(static_cast<uint8_t>(FlowRoute::AGGREGATE), false, raw, 3600000));
+  Sweep sweep;
+  sweep.start(123, 1000);
+  for (uint64_t t = 1000; t <= 101000; t += 1000) {
+    const bool silent = silent_controller_meter(controller, false, raw, t);
+    const auto progress = sweep.sample(t, true, 10000, t >= 10000 && !silent ? 0 : NAN, 0, Feedback::RUNNING, silent);
+    assert(progress == (t == 101000 ? Progress::NEXT : Progress::WAITING));
+  }
+  verify_short_curve(sweep);
+}
+
+void retries_low_feedback_only_once_and_only_with_confirmed_command() {
+  assert(pump_feedback(40, 1000, 1000) == Feedback::RUNNING);
+  assert(pump_feedback(39, 1000, 16001) == Feedback::UNAVAILABLE);
+  assert(pump_feedback(20, 1000, 1000) == Feedback::UNAVAILABLE);
+  for (int fault : {0, 800, 850, 950, 1000}) assert(pump_feedback(fault, 1000, 1000) == Feedback::FAULT);
+  Sweep sweep;
+  sweep.start(123, 1000);
+  for (uint32_t t = 1000; t <= 101000; t += 1000) {
+    const auto feedback = pump_feedback(39, t, t);
+    assert(feedback == Feedback::BELOW_RANGE);
+    const auto progress = sweep.sample(t, true, t, 80, 0, feedback);
+    assert(progress == (t == 101000 ? Progress::NEXT : Progress::WAITING));
+  }
+  auto retry = sweep;
+  verify_short_curve(sweep);
+  for (uint64_t t = 102000; t <= 201000; t += 1000) {
+    const auto progress = retry.sample(t, true, t, 120, 0, Feedback::BELOW_RANGE);
+    assert(progress == (t == 201000 ? Progress::TIMEOUT : Progress::WAITING));
+  }
+  for (auto feedback : {Feedback::UNAVAILABLE, Feedback::FAULT, Feedback::BELOW_RANGE, Feedback::RUNNING}) {
+    sweep.start(123, 1000);
+    for (uint64_t t = 1000; t <= 101000; t += 1000) {
+      // A late loss of command confirmation must cancel a pending retry.
+      const bool command = feedback == Feedback::FAULT || feedback == Feedback::UNAVAILABLE || t != 97000;
+      const auto progress = sweep.sample(t, command, 10000, NAN, 0, feedback, true);
+      assert(progress == (t == 101000 ? Progress::TIMEOUT : Progress::WAITING));
+    }
+  }
+}
+
 void rejects_missing_command_and_stale_measurements() {
   Sweep sweep;
   sweep.start(123, 1000);
@@ -216,6 +294,8 @@ void backup_round_trips_exact_flows_and_rejects_bad_input() {
 
 int main() {
   completes_and_interpolates();
+  retries_one_silent_controller_zero_without_inventing_a_sample();
+  retries_low_feedback_only_once_and_only_with_confirmed_command();
   inverse_interpolates_and_refuses_outside_the_curve();
   rejects_missing_command_and_stale_measurements();
   unstable_flow_recovers_only_after_a_fresh_window();

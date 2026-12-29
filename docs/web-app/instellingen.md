@@ -383,15 +383,24 @@ Bij een gecombineerde Duo-meting gebruikt ze de laagste van beide flowwaarden. V
 elke meting moeten beide buitenunits een nieuwe waarde doorgeven.
 De opdracht daalt van 850 naar 50 in stappen van 100. Per stap wacht de routine op
 bevestigde pompaansturing en drie verse, stabiele flowmetingen. Bij lage pompaansturing
-mag de flow aanvankelijk nul zijn. De volledige sweep moet een duidelijke toename
-laten zien. Het meetvenster toont de geschatte resterende tijd.
+mag de flow aanvankelijk nul zijn. Het meetvenster toont de geschatte resterende tijd.
+
+Blijven de pulsen van de lokale flowmeter uit na een nulmeting of blijft de
+pompfeedback bij iPWM 850 tussen stand-by en het normale werkbereik, dan probeert
+OpenQuatt na 100 seconden één keer een hogere pompsnelheid. De ijklijn begint dan
+bij iPWM 750 en telt acht meetpunten. De nulmeting mag van vóór de start zijn. Ze telt
+niet als meetpunt. De pomp moet de opdracht bij 850 wel hebben bevestigd.
+Bij een pompstoring stopt de meting. Vanaf 750 zijn alle meetpunten verplicht.
+OpenQuatt schat de flow alleen binnen het gemeten bereik.
+
 Tijdens de pompkalibratie kan de lowflow-melding uitblijven als alle warmtebronnen
 stilstaan. Met een ingestelde OpenTherm-ketel moet een recente ketelstatus
 bevestigen dat verwarming, warm water en de brander uit zijn. De
 minimumflowbeveiliging voor compressorbedrijf blijft actief.
 
-Na negen geldige meetpunten slaat OpenQuatt de ijklijn op. Bij afbreken of mislukken
-van de meting blijft een eerder opgeslagen ijklijn beschikbaar. De instellingenback-up en de
+De flow moet van het eerste tot het laatste meetpunt minstens 50 L/h toenemen.
+OpenQuatt slaat de ijklijn automatisch op. Bij afbreken of mislukken van de meting
+blijft een eerder opgeslagen ijklijn beschikbaar. De instellingenback-up en de
 volledige back-up bevatten de ijklijn die bij de huidige flowconfiguratie past.
 OpenQuatt zet die alleen terug op de controller die de back-up maakte en bij een
 passende flowconfiguratie. Bij een andere controller of onbekende herkomst slaat

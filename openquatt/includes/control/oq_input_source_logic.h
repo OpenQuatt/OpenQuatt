@@ -295,6 +295,8 @@ inline BinarySample select_cooling_enable(Source selected, const EnableSources& 
 }
 
 enum class FlowRoute : uint8_t { NONE = 0, CONTROLLER = 2, HP1, HP2, AGGREGATE, PUMPS_STOPPED };
+constexpr uint8_t V1_AGGREGATE_ROUTE = static_cast<uint8_t>(FlowRoute::AGGREGATE) | 0x80U;
+
 enum class ControllerFlowMode : uint8_t { OTHER = 0, LOCAL, AUTO };
 enum class OutdoorFlowMode : uint8_t { AGGREGATE = 0, HP1, HP2 };
 enum class FlowAggregateOperation : uint8_t { NONE = 0, ARITHMETIC_MEAN, MAXIMUM };

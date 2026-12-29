@@ -14,7 +14,6 @@
 #include "oq_flow_calibration_backup_http.h"
 #include "oq_flow_calibration_curve.h"
 #include "../../boiler/oq_otb_telemetry.h"
-#include "../../diagnostics/oq_pump_ipwm_feedback.h"
 #include "../../control/oq_boiler_only_runtime.h"
 #include "../../control/oq_sensor_source_runtime.h"
 #include "../oq_service_runtime.h"
@@ -89,10 +88,20 @@ class Runtime {
 
     auto& sources = oq_sensor_source::runtime();
     const auto sample = sources.postflow_sample(now);
-    const bool confirmed = sample.pumps == PUMP_MASK && sample.confirmed_pwm == sweep_.target() &&
-                           pump_feedback_healthy_() && command_since_(sweep_.step_since());
+    const auto feedback = feedback_();
+    if (feedback == Feedback::FAULT) {
+      finish_("FAILED: pump fault", oq_commissioning::TASK_STATE_FAILED, false);
+      return;
+    }
+    const bool command =
+        sample.pumps == PUMP_MASK && sample.confirmed_pwm == sweep_.target() && command_since_(sweep_.step_since());
+    bool silent_local_meter = false;
+#if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
+    silent_local_meter =
+        !sample.invalid && silent_controller_meter(sample.route, OQ_TOPOLOGY_DUO, oq_sources::controller_flow, now);
+#endif
     float lph = NAN;
-    if (confirmed && !sample.invalid && sample.flow.fresh(now, 15000)) {
+    if (command && !sample.invalid && (silent_local_meter || sample.flow.fresh(now, 15000))) {
       if (route_ && sample.route != route_) {
         finish_("FAILED: flow source changed", oq_commissioning::TASK_STATE_FAILED);
         return;
@@ -100,10 +109,10 @@ class Runtime {
       route_ = sample.route;
       // The circulation receipt uses the lower of two fresh readings for
       // the shared Duo circuit. The normal display can prefer the higher one.
-      lph = sample.flow.value;
+      if (!silent_local_meter) lph = sample.flow.value;
     }
 
-    switch (sweep_.sample(now, confirmed, sample.flow.received_ms, lph, sample.newest_ms)) {
+    switch (sweep_.sample(now, command, sample.flow.received_ms, lph, sample.newest_ms, feedback, silent_local_meter)) {
       case Progress::WAITING:
         return;
       case Progress::NEXT:
@@ -117,9 +126,15 @@ class Runtime {
           finish_("FAILED: could not save curve", oq_commissioning::TASK_STATE_FAILED);
         }
         return;
-      case Progress::TIMEOUT:
-        finish_("FAILED: no stable flow or unconfirmed pump command", oq_commissioning::TASK_STATE_FAILED);
+      case Progress::TIMEOUT: {
+        const char* cause = !command || feedback != Feedback::RUNNING ? "pump unconfirmed"
+                            : !std::isfinite(lph)                     ? "missing flow"
+                                                                      : "unstable flow";
+        char message[48];
+        std::snprintf(message, sizeof(message), "FAILED: %s (iPWM %d)", cause, sweep_.target());
+        finish_(message, oq_commissioning::TASK_STATE_FAILED);
         return;
+      }
       case Progress::IMPLAUSIBLE:
         finish_("FAILED: flow response does not follow pump steps", oq_commissioning::TASK_STATE_FAILED);
         return;
@@ -212,7 +227,7 @@ class Runtime {
     const auto& curve = stored_();
     if (!curve.valid() || curve.context != context_()) return "—";
     char range[48];
-    std::snprintf(range, sizeof(range), "%.0f-%.0f", curve.lph.front(), curve.lph.back());
+    std::snprintf(range, sizeof(range), "%.0f-%.0f", curve.minimum(), curve.lph.back());
     return range;
   }
 
@@ -220,10 +235,10 @@ class Runtime {
     const auto& curve = stored_();
     if (!curve.valid()) return "—";
     std::string result;
-    for (size_t i = 0; i < POINT_COUNT; ++i) {
+    for (size_t i = curve.first(); i < POINT_COUNT; ++i) {
       char point[32];
-      std::snprintf(point, sizeof(point), "%s%d=%.0f", i ? ", " : "", FIRST_IPWM - static_cast<int>(i) * IPWM_STEP,
-                    curve.lph[i]);
+      std::snprintf(point, sizeof(point), "%s%d=%.0f", result.empty() ? "" : ", ",
+                    FIRST_IPWM - static_cast<int>(i) * IPWM_STEP, curve.lph[i]);
       result += point;
     }
     return result;
@@ -271,7 +286,7 @@ class Runtime {
     if (!curve.valid() || curve.context != context_() || id(boiler_active).state) return NAN;
     const auto now = oq_sources::monotonic_ms();
     const auto& hp1 = oq_sources::hp1;
-    if (!pump_feedback_healthy_() || !pump_running_(hp1, id(hp1_is_online), now) ||
+    if (feedback_() != Feedback::RUNNING || !pump_running_(hp1, id(hp1_is_online), now) ||
         (expected_pwm && hp1.pump_pwm.value != expected_pwm) || hp1.pump_pwm.value != id(hp1_pump_speed).state)
       return NAN;
 #if OQ_TOPOLOGY_DUO
@@ -383,17 +398,14 @@ class Runtime {
            (static_cast<uint16_t>(hp.status_2108.value) & 0x0800U);
   }
 
-  static bool pump_feedback_ok_(float raw, uint32_t updated_ms) {
-    if (!updated_ms || millis() - updated_ms > 15000 || !std::isfinite(raw)) return false;
-    return oq_pump_ipwm::decode(static_cast<uint16_t>(raw)).status == oq_pump_ipwm::Status::RUNNING;
-  }
-
-  static bool pump_feedback_healthy_() {
-    if (!pump_feedback_ok_(id(hp1_pump_ipwm_feedback_raw).state, id(hp1_pump_feedback_last_update_ms))) return false;
+  static Feedback feedback_() {
+    const auto now = millis();
+    auto result = pump_feedback(id(hp1_pump_ipwm_feedback_raw).state, id(hp1_pump_feedback_last_update_ms), now);
 #if OQ_TOPOLOGY_DUO
-    if (!pump_feedback_ok_(id(hp2_pump_ipwm_feedback_raw).state, id(hp2_pump_feedback_last_update_ms))) return false;
+    result = std::min(result,
+                      pump_feedback(id(hp2_pump_ipwm_feedback_raw).state, id(hp2_pump_feedback_last_update_ms), now));
 #endif
-    return true;
+    return result;
   }
 
   static const BackupDeviceId& backup_device_id_() {
@@ -468,8 +480,8 @@ class Runtime {
 
   void publish_step_() const {
     char message[48];
-    std::snprintf(message, sizeof(message), "RUNNING %u/%u (iPWM %d)", static_cast<unsigned>(sweep_.point() + 1),
-                  static_cast<unsigned>(POINT_COUNT), sweep_.target());
+    std::snprintf(message, sizeof(message), "RUNNING %u/%u (iPWM %d)", static_cast<unsigned>(sweep_.completed() + 1),
+                  static_cast<unsigned>(sweep_.total()), sweep_.target());
     publish_(message);
   }
 

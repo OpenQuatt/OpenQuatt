@@ -90,7 +90,7 @@ class Runtime {
       auto primary = primary_local_flow_receipt_();
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
       if (!id(hp_generation).has_state()) return {};
-      if (id(hp_generation).current_option() == "V1") result.route |= 0x80U;
+      if (id(hp_generation).current_option() == "V1") result.route = oq_input_source::V1_AGGREGATE_ROUTE;
 #endif
 #if OQ_TOPOLOGY_DUO
       const auto& secondary = oq_sources::hp2.flow;
