@@ -2421,6 +2421,11 @@
       state: "Auto",
       option: ["Auto", "Local", "Outdoor unit"],
     });
+    setEntity("select", "Q Flow Path", {
+      value: "Auto",
+      state: "Auto",
+      option: ["Auto", "Local", "Outdoor unit", "Emergency pump curve"],
+    });
     setEntity("select", "Controller Flow Meter", {
       value: "Huba Control",
       state: "Huba Control",
@@ -4301,7 +4306,14 @@
       state.commissioning.manualHpGuardStatusText = "Vrijgegeven";
       setNumber(levelName, 0, "");
     }
-    setText("select", name, value);
+    if (name === "Q Flow Path" || name === "Q Flow Source") {
+      // The preview has no calibrated emergency curve.
+      if (!getEntity("select", "Q Flow Source").option.includes(value)) return;
+      setText("select", "Q Flow Source", value);
+      setText("select", "Q Flow Path", value);
+    } else {
+      setText("select", name, value);
+    }
     if (previousValue !== String(value || "") &&
         (name === "Water Supply Source" ||
          (name === "Local Water Supply Temp Source" &&

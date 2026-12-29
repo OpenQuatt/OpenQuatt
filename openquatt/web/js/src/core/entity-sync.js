@@ -327,6 +327,8 @@ import { downloadDecisionLog } from "./decision-log-download.js";
       ...OTB_DIAGNOSTIC_KEYS,
       ...SENSOR_SELECTION_KEYS,
       ...SENSOR_SELECTION_STATE_KEYS,
+      "hpGeneration",
+      ...ODU_GENERATION_KEYS,
       "pt1000IgnoreFaults",
       "waterSupplyCalibrationOffset",
       "waterSupplyCalibrationRequired",
