@@ -6,11 +6,12 @@ Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opge
 
 ## Ondersteunde Bluetooth-sensoren
 
-**Controleer het model en de firmware.** Bij de Xiaomi LYWSD03MMC met originele firmware leest OpenQuatt de sensor via een korte Bluetooth-verbinding uit. Bij BTHome v1 en v2, ATC1441 en PVVX Custom luistert de controller naar de metingen die de sensor zelf uitzendt.
+**Controleer het model en de firmware.** Bij de Xiaomi LYWSD03MMC met originele firmware leest OpenQuatt de sensor via een korte Bluetooth-verbinding uit. Bij de andere ondersteunde sensoren luistert de controller naar de metingen die de sensor zelf uitzendt.
 
 | Sensor en firmware | Werkt met OpenQuatt? | Wat stel je in? |
 | --- | --- | --- |
 | Shelly [BLU H&T](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU/ht/) (SBHT-003C), [BLU H&T ZB](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU_ZB/ht_ZB/) (SBHT-203C) en [BLU H&T Display ZB](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU_ZB/ht_display/) (SBHT-103C) | **Ja, via BTHome v2** | De sensor moet onversleutelde Bluetooth-metingen uitzenden. Kies **Sensoren zoeken**. |
+| [ThermoBeacon](https://www.home-assistant.io/integrations/thermobeacon/), waaronder SensorBlue **WS08** | **Als het [meetbericht](#sensoren-die-hun-meting-uitzenden) overeenkomt** | Kies **Sensoren zoeken**. De controller leest de actuele waarden rechtstreeks uit het Bluetooth-bericht. |
 | Xiaomi Mijia **LYWSD03MMC** met originele Xiaomi-firmware | **Ja, als de sensor uitlezen via Bluetooth toestaat** | Laat de originele firmware staan. Sluit apps die met de sensor verbonden zijn en kies **Sensoren zoeken**. |
 | Xiaomi Mijia **LYWSD03MMC** met [PVVX-firmware](https://github.com/pvvx/ATC_MiThermometer) | **Ja, met het juiste uitzendformaat** | Kies **BTHome v2** zonder versleuteling. Oudere versies kunnen ook **ATC1441** of **PVVX Custom** aanbieden. |
 | Xiaomi Mijia **LYWSD03MMC** met [ATC1441-firmware](https://github.com/atc1441/ATC_MiThermometer) | **Ja, in ATC-formaat** | Kies **Custom** in ATC1441. De optie **Mi Like** werkt niet. |
@@ -20,11 +21,15 @@ Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opge
 
 Voor **kamertemperatuur** volstaat een temperatuurmeting. Voor **dauwpuntbewaking** moeten temperatuur en relatieve luchtvochtigheid uit dezelfde meting komen. Kies bij sensoren die zelf metingen uitzenden bij voorkeur een interval van 30 tot 60 seconden.
 
+De ondersteuning voor ThermoBeacon, de drie Shelly-modellen en BTHome v1 is getest met voorbeeldberichten. Controleer op de definitieve plek of de metingen regelmatig binnenkomen voordat je de sensor voor de regeling gebruikt.
+
 ### Shelly BLU H&T
 
 Deze drie modellen zenden elke minuut een meting uit. Een zoekronde duurt ook één minuut. Verschijnt de sensor niet meteen, kies dan opnieuw **Sensoren zoeken**. Bij de BLU H&T Display ZB bevat een losse knopmelding geen temperatuur. Wacht op de volgende meting.
 
-De ondersteuning voor deze Shelly-modellen en BTHome v1 is getest met voorbeeldberichten. Controleer op de definitieve plek of de metingen regelmatig binnenkomen voordat je de sensor voor de regeling gebruikt.
+### ThermoBeacon
+
+De WS08 is ook verkrijgbaar onder andere merknamen. Het modelnummer alleen geeft geen zekerheid over het uitzendformaat. OpenQuatt gebruikt de actuele temperatuur en luchtvochtigheid. Berichten met historische minimum- en maximumwaarden tellen niet mee.
 
 ### Xiaomi LYWSD03MMC met originele firmware
 
@@ -63,7 +68,7 @@ Na een herstart wacht de controller op nieuwe metingen. De koppelingen en toegew
 
 Bij het koppelen controleert OpenQuatt of de sensorgegevens zijn opgeslagen. De bronkeuze onder **Sensorselectie** is een aparte instelling. De webapp controleert daar de actieve keuze. Controleer die opnieuw als de stroom vlak na het wijzigen uitviel.
 
-**Terug naar oudere firmware?** Controleer eerst welke kamertemperatuur en dauwpuntbewaking de regeling dan gebruikt. Verwijder vóór de installatie de koppelingen van BTHome v1-sensoren en Xiaomi-sensoren met originele firmware als de oudere versie die nog niet ondersteunt. Anders kan die versie alle Bluetooth-instellingen als onleesbaar beschouwen. Oudere versies kunnen ook BTHome v2-metingen met extra velden overslaan.
+**Terug naar oudere firmware?** Controleer eerst welke kamertemperatuur en dauwpuntbewaking de regeling dan gebruikt. Verwijder vóór de installatie de koppelingen die de oudere versie nog niet ondersteunt, zoals BTHome v1, ThermoBeacon of Xiaomi met originele firmware. Anders kan die versie alle Bluetooth-instellingen als onleesbaar beschouwen. Oudere versies kunnen ook BTHome v2-metingen met extra velden overslaan.
 
 ## Problemen oplossen
 
@@ -93,6 +98,7 @@ De sensor moet met een stabiel Bluetooth-adres uitzenden. OpenQuatt herkent de v
 | [BTHome v1](https://bthome.io/v1/) | Service `0x181C`. Eén temperatuur (`0x02`, signed 16-bit) en eventueel één relatieve luchtvochtigheid (`0x03` of `0x2E`). De volgorde is vrij. Het gegevenstype en de lengte van elk veld moeten kloppen. |
 | ATC1441 | Service `0x181A` met 13 bytes na de service-ID. Het adres in het bericht moet overeenkomen met het zendadres. |
 | PVVX Custom | Service `0x181A` met 15 bytes na de service-ID. Ook hier moet het adres overeenkomen. |
+| [ThermoBeacon](https://github.com/Bluetooth-Devices/thermobeacon-ble/blob/main/src/thermobeacon_ble/parser.py) | Dezelfde advertentie bevat service-UUID `0xFFF0` en 20 bytes fabrikantgegevens, inclusief ID `0x0010`, `0x0011`, `0x0014`, `0x0015`, `0x0018`, `0x001B` of `0x0030`. Het adres in het bericht moet overeenkomen met het zendadres. De API geeft de batterijspanning in `battery_mv`. |
 
 Bij beide BTHome-versies mogen pakketnummer (`0x00`), batterij (`0x01`), luchtdruk (`0x04`), verlichtingssterkte (`0x05`), dauwpunt (`0x08`), spanning (`0x0C`), CO₂ (`0x12`), TVOC (`0x13`), lage batterij (`0x15`), lichtdetectie (`0x1E`) en knopdruk (`0x3A`) meekomen. Bij v2 mogen ook lichtniveau (`0x64`), apparaattype (`0xF0`) en firmwareversie (`0xF1`, `0xF2`) in het bericht staan.
 

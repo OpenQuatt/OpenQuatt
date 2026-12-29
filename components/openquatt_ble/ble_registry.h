@@ -19,6 +19,7 @@ enum class Protocol : uint8_t {
   ATC1441 = 2,
   PVVX = 3,
   LYWSD03MMC = 4,
+  THERMOBEACON = 6,
 };
 struct PairedSensor {
   uint64_t mac{};

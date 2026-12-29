@@ -106,6 +106,78 @@ static void test_bthome_extra_fields() {
   }
 }
 
+static void test_thermobeacon() {
+  // WS08 manufacturer data from https://github.com/theengs/decoder/issues/296.
+  const uint64_t mac = 0x63D000001DCF;
+  uint8_t adv[]{2, 1, 6,    3,    2,    0xF0, 0xFF, 21, 0xFF, 0x1B, 0,    0x25, 0, 0xCF, 0x1D,
+                0, 0, 0xD0, 0x63, 0xA4, 0x0C, 0xDC, 0,  0xBF, 3,    0x32, 0x27, 0, 0};
+  Frame f{};
+  auto decode = [&] { return decode_advertisement(mac, adv, sizeof(adv), f); };
+  assert(decode());
+  assert(f.protocol == Protocol::THERMOBEACON && f.battery_mv == 3236 && f.counter == 0x2732);
+  assert(f.temperature == 13.75f && f.humidity == 59.9375f);
+  Measurement m{};
+  m.ingest(f, -65, 50);
+  assert(std::isfinite(m.read(50).dew_point));
+  m.ingest(f, -70, 1050);
+  assert(m.read(1050).temperature_age_ms == 1000 && m.read(1050).pair_age_ms == 1000);
+  for (size_t n = 0; n < sizeof(adv); ++n) assert(!decode_advertisement(mac, adv, n, f));
+  assert(!decode_advertisement(mac + 1, adv, sizeof(adv), f));
+  assert(!decode_advertisement(mac, adv + 7, sizeof(adv) - 7, f));  // No service list
+  adv[5] = 0xF1;
+  assert(!decode());
+  adv[5] = 0xF0;
+  adv[4] = 0x16;  // Service data is not a service UUID list.
+  assert(!decode());
+  adv[4] = 3;
+  uint8_t* p = adv + 9;
+  p[1] = 1;
+  assert(!decode());
+  p[1] = 0;
+  p[0] = 0x12;
+  assert(!decode());
+  for (uint8_t id : {0x10, 0x11, 0x14, 0x15, 0x18, 0x1B, 0x30}) {
+    p[0] = id;
+    assert(decode());
+  }
+  p[3] = 0x80;  // Button pressed
+  p[12] = 0xB0;
+  p[13] = 0xFF;
+  ++p[16];
+  assert(decode() && f.temperature == -5);
+  m.ingest(f, -65, 2050);
+  assert(m.read(2050).pair_age_ms == 0);
+
+  // Service list after the measurement and FFF0 second in that list.
+  uint8_t reordered[28]{};
+  const uint8_t services[]{5, 3, 0x0F, 0x18, 0xF0, 0xFF};
+  std::memcpy(reordered, adv + 7, 22);
+  std::memcpy(reordered + 22, services, sizeof(services));
+  assert(decode_advertisement(mac, reordered, sizeof(reordered), f));
+  reordered[22] = 4;
+  assert(!decode_advertisement(mac, reordered, sizeof(reordered) - 1, f));
+  uint8_t history[31]{};
+  std::memcpy(history, adv, sizeof(adv));
+  history[7] = 23;  // Historical extrema, not a current reading.
+  assert(!decode_advertisement(mac, history, sizeof(history), f));
+  history[7] = 21;
+  history[29] = 1;
+  history[30] = 0xFF;
+  assert(!decode_advertisement(mac, history, sizeof(history), f));
+  p[12] = 0x7F;
+  p[13] = 0xFD;  // Below -40 °C
+  assert(!decode());
+  p[12] = 0x51;
+  p[13] = 5;  // Above 85 °C
+  assert(!decode());
+  p[12] = 0x50;
+  p[14] = 0x41;
+  p[15] = 6;  // Above 100% humidity
+  assert(!decode());
+  p[14] = 0x40;
+  assert(decode() && f.temperature == 85 && f.humidity == 100);
+}
+
 static void test_partial_dew_point_coverage() {
   const uint32_t start = UINT32_MAX - 25;
   BleConfig config{};
@@ -215,6 +287,7 @@ int main() {
   test_bthome_v1();
   test_bthome_v2_shelly();
   test_bthome_extra_fields();
+  test_thermobeacon();
   test_radio_start_limit();
   test_stock_xiaomi();
   test_discovery_lifecycle();

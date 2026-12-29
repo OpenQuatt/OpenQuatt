@@ -37,6 +37,8 @@ const char* protocol_name(Protocol protocol) {
       return "pvvx_custom";
     case Protocol::LYWSD03MMC:
       return "lywsd03mmc";
+    case Protocol::THERMOBEACON:
+      return "thermobeacon";
     default:
       return "";
   }
@@ -48,6 +50,7 @@ Protocol parse_protocol(std::string_view value) {
   if (value == "atc1441") return Protocol::ATC1441;
   if (value == "pvvx_custom") return Protocol::PVVX;
   if (value == "lywsd03mmc") return Protocol::LYWSD03MMC;
+  if (value == "thermobeacon") return Protocol::THERMOBEACON;
   return static_cast<Protocol>(0);
 }
 

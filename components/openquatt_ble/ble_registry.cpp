@@ -11,6 +11,7 @@ bool valid_protocol(Protocol protocol) {
     case Protocol::ATC1441:
     case Protocol::PVVX:
     case Protocol::LYWSD03MMC:
+    case Protocol::THERMOBEACON:
       return true;
   }
   return false;
@@ -97,6 +98,34 @@ bool decode_bthome(const uint8_t* data, size_t n, bool v1, Frame& f) {
   return true;
 }
 
+bool decode_thermobeacon(uint64_t mac, const uint8_t* p, size_t n, Frame& f) {
+  // Length includes the manufacturer ID. The 22-byte variant reports historical extrema.
+  if (n != 20 || !valid_address(mac)) return false;
+  switch (le16(p)) {
+    case 0x0010:
+    case 0x0011:
+    case 0x0014:
+    case 0x0015:
+    case 0x0018:
+    case 0x001B:
+    case 0x0030:
+      break;
+    default:
+      return false;
+  }
+  // Bytes 2 and 3 vary between models and button events. Match the embedded address instead.
+  for (size_t i = 0; i < 6; ++i)
+    if (p[4 + i] != uint8_t(mac >> (8 * i))) return false;
+  f.protocol = Protocol::THERMOBEACON;
+  f.battery_mv = le16(p + 10);
+  f.temperature = int16_t(le16(p + 12)) / 16.0f;
+  f.humidity = le16(p + 14) / 16.0f;
+  // Deduplicate by uptime in seconds. Keep the sign bit free for the no-counter sentinel.
+  const uint32_t uptime = le16(p + 16) | (uint32_t(le16(p + 18)) << 16);
+  f.counter = int(uptime & INT32_MAX);
+  return true;
+}
+
 bool decode_atc(uint64_t mac, const uint8_t* p, size_t n, Frame& f) {
   if (n != 13 && n != 15) return false;
   const bool custom = n == 15;
@@ -152,6 +181,9 @@ bool decode_lywsd03mmc(const uint8_t* data, size_t length, Frame& frame) {
 bool decode_advertisement(uint64_t mac, const uint8_t* data, size_t length, Frame& frame) {
   Frame result{};
   bool found = false;
+  bool thermobeacon_service = false;
+  const uint8_t* manufacturer = nullptr;
+  size_t manufacturer_size = 0;
   for (size_t i = 0; i < length;) {
     const size_t size = data[i++];
     if (size == 0) {
@@ -169,6 +201,14 @@ bool decode_advertisement(uint64_t mac, const uint8_t* data, size_t length, Fram
                                : decode_bthome(data + i + 3, size - 3, uuid == 0x181C, result);
         if (!found) return false;
       }
+    } else if ((data[i] == 0x02 || data[i] == 0x03) && (size - 1) % 2 == 0) {
+      // Incomplete or complete list of 16-bit service UUIDs.
+      for (size_t j = 1; j < size; j += 2)
+        if (le16(data + i + j) == 0xFFF0) thermobeacon_service = true;
+    } else if (data[i] == 0xFF) {
+      // Multiple manufacturer blocks are ambiguous for ThermoBeacon only.
+      manufacturer_size = manufacturer ? 0 : size - 1;
+      manufacturer = data + i + 1;
     } else if (data[i] == 0x08 || data[i] == 0x09) {
       // A name is optional metadata. A malformed name must not discard a valid measurement.
       const bool complete = data[i] == 0x09;
@@ -182,6 +222,8 @@ bool decode_advertisement(uint64_t mac, const uint8_t* data, size_t length, Fram
     }
     i += size;
   }
+  if (!found && thermobeacon_service && manufacturer)
+    found = decode_thermobeacon(mac, manufacturer, manufacturer_size, result);
   if (!found || !std::isfinite(result.temperature) || result.temperature < -40 || result.temperature > 85 ||
       (std::isfinite(result.humidity) && result.humidity > 100))
     return false;
