@@ -233,20 +233,27 @@ void unstable_flow_recovers_only_after_a_fresh_window() {
   assert(sweep.sample(t, true, t, 300) == Progress::NEXT);
 }
 
-void accepts_fresh_zero_only_at_low_drive() {
+void accepts_fresh_zeros_at_the_slow_end() {
   auto sweep = measured_until(50);
   assert(plateau(sweep, sweep.step_since(), 0) == Progress::IMPLAUSIBLE);
   sweep = measured_until(650);
-  assert(plateau(sweep, sweep.step_since(), 0) == Progress::IMPLAUSIBLE);
-  sweep = measured_until(750);
+  assert(plateau(sweep, sweep.step_since(), 0) == Progress::NEXT);
+  auto rebound = sweep;
+  assert(plateau(rebound, rebound.step_since(), 10) == Progress::IMPLAUSIBLE);
   const auto start = sweep.step_since();
   for (uint64_t t : {2000, 17000, 27000}) {
     assert(sweep.sample(start + t, true, start + t, 0) == Progress::WAITING);
   }
   assert(sweep.sample(start + 36000, true, start + 27000, 0) == Progress::WAITING);
   assert(sweep.sample(start + 37000, true, start + 37000, 0) == Progress::NEXT);
+  rebound = sweep;
+  assert(wait_for_limit(rebound, Feedback::BELOW_RANGE, false) == Progress::TIMEOUT);
+  auto silent = sweep;
+  assert(wait_for_limit(silent, Feedback::RUNNING, true) == Progress::COMPLETE);
   assert(plateau(sweep, sweep.step_since(), 0) == Progress::COMPLETE);
-  assert(sweep.curve().estimate(750) == 0 && sweep.curve().estimate(850) == 0);
+  assert(sweep.completed() == POINT_COUNT && sweep.curve().valid());
+  assert(sweep.curve().estimate(650) == 0 && sweep.curve().estimate(750) == 0 && sweep.curve().estimate(850) == 0);
+  assert(sweep.curve().ipwm_for_flow(250) == 600);
 }
 
 void advances_after_three_confirmed_samples_at_the_target_pace() {
@@ -362,7 +369,7 @@ int main() {
   duo_fault_waits_for_both_pumps_to_confirm();
   rejects_missing_command_and_stale_measurements();
   unstable_flow_recovers_only_after_a_fresh_window();
-  accepts_fresh_zero_only_at_low_drive();
+  accepts_fresh_zeros_at_the_slow_end();
   advances_after_three_confirmed_samples_at_the_target_pace();
   aggregate_requires_three_pairs_with_both_meters_updated();
   sample_window_restarts_after_invalid_flow_or_lost_pump_confirmation();

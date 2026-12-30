@@ -386,6 +386,10 @@ De pomp begint op de hoogste snelheid (50 iPWM) en vertraagt in stappen van
 drie verse, stabiele flowmetingen. Bij Duo moeten beide pompen de gevraagde stand
 bevestigen. Het meetvenster toont de geschatte resterende tijd.
 
+Bij 50 iPWM moet de gemeten flow hoger zijn dan 0 L/h. Bij lagere pompsnelheden
+telt een stabiele meting van 0 L/h mee, ook bij 650 iPWM. Zodra de meter 0 L/h
+aangeeft, moeten alle volgende meetpunten ook 0 L/h zijn.
+
 Blijven de lokale pulsen weg bij 750 of 850 iPWM, dan sluit OpenQuatt na
 100 seconden de meting af met respectievelijk zeven of acht meetpunten.
 Dit kan bij 850 iPWM ook als de pompfeedback tussen stand-by en het normale

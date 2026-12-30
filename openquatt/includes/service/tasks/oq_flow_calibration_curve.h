@@ -127,9 +127,11 @@ class Sweep {
     if (command_confirmed && feedback == Feedback::FAULT) return Progress::PUMP_FAULT;
     // End only at the slow end of the sweep, after sustained evidence across
     // multiple polls. A low feedback value is only tolerated at 850.
+    const size_t slot = POINT_COUNT - 1 - point_;
+    const bool after_zero = point_ && curve_.lph[slot + 1] == 0.0f;
     const bool at_limit = point_ >= MIN_POINTS && command_confirmed &&
                           ((feedback == Feedback::RUNNING && silent_local_meter) ||
-                           (target() == FIRST_IPWM && feedback == Feedback::BELOW_RANGE &&
+                           (target() == FIRST_IPWM && feedback == Feedback::BELOW_RANGE && !(after_zero && lph > 0) &&
                             (silent_local_meter || (std::isfinite(lph) && lph >= 0))));
     if (!at_limit || now - last_tick_ > 3000) limit_since_ = 0;
     last_tick_ = now;
@@ -168,9 +170,10 @@ class Sweep {
     }
 
     // Measure fastest first, keeping the NVS and backup order unchanged.
-    const size_t slot = POINT_COUNT - 1 - point_;
     const float previous = point_ ? curve_.lph[slot + 1] : median;
-    if ((median == 0.0f && point_ < MIN_POINTS) || median > previous + tolerance) return Progress::IMPLAUSIBLE;
+    // A measured zero can end the flow range, but slower steps must then stay at zero.
+    if ((!point_ && median == 0.0f) || (after_zero && median > 0.0f)) return Progress::IMPLAUSIBLE;
+    if (median > previous + tolerance) return Progress::IMPLAUSIBLE;
     curve_.lph[slot] = std::min(previous, median);
     if (++point_ == POINT_COUNT) return curve_.valid() ? Progress::COMPLETE : Progress::IMPLAUSIBLE;
 
