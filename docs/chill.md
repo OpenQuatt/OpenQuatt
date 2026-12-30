@@ -200,6 +200,9 @@ daaronder de snelle bediening:
 - één slider **Doeltemperatuur** (16–31 °C): de gewenste kamertemperatuur, voor koelen en verwarmen.
   Rechts boven de slider staat wat de Chill nu in de ruimte meet (**Ruimte nu**).
 
+Met de [OpenQuatt Cloud](cloud.md#chill-bedienen-vanuit-de-app) bedien je de Chill ook vanuit de app: aan en uit,
+Auto, Koelen of Verwarmen en de doeltemperatuur. Dat staat uit tot je het in de web-app toestaat.
+
 Zolang de inbedrijfstelling niet is afgerond, staan de vragen daarvan op de plek van de bediening.
 Klik op de naam om de kaart uit te klappen:
 

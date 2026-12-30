@@ -29,6 +29,7 @@ CONF_HISTORY = "history"
 CONF_INCIDENTS = "incidents"
 CONF_LEARNING_STATUS = "learning_status"
 CONF_LEARNING = "learning"
+CONF_CHILL_COMMAND = "chill_command"
 
 HOSTNAME_RE = re.compile(r"^(?=.{1,64}$)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$")
 
@@ -46,6 +47,7 @@ StateSnapshot = ns.namespace("policy").struct("StateSnapshot")
 HistorySnapshot = ns.namespace("policy").struct("HistorySnapshot")
 IncidentList = ns.namespace("policy").struct("IncidentList")
 LearningSnapshot = ns.namespace("policy").struct("LearningSnapshot")
+ChillCommand = ns.namespace("policy").struct("ChillCommand")
 HouseLearningStatus = cg.esphome_ns.namespace("openquatt_house_learning_status").class_(
     "OpenQuattHouseLearningStatus", cg.Component
 )
@@ -73,6 +75,9 @@ CONFIG_SCHEMA = cv.All(
             # fingerprint. Main loop, at most every 5 s. Both or neither.
             cv.Optional(CONF_LEARNING_STATUS): cv.use_id(HouseLearningStatus),
             cv.Optional(CONF_LEARNING): cv.returning_lambda,
+            # Carries out `command` for a Chill (mode, setpoint or both) and returns nullptr, or the
+            # reason why it is refused. Main loop, only while the local switch for remote control is on.
+            cv.Optional(CONF_CHILL_COMMAND): cv.returning_lambda,
         }
     ).extend(cv.COMPONENT_SCHEMA),
     cv.has_none_or_all_keys(CONF_LEARNING_STATUS, CONF_LEARNING),
@@ -118,3 +123,10 @@ async def to_code(config):
             config[CONF_LEARNING], [(LearningSnapshot.operator("ref"), "s")], return_type=cg.bool_
         )
         cg.add(var.set_learning_provider(provider))
+    if CONF_CHILL_COMMAND in config:
+        handler = await cg.process_lambda(
+            config[CONF_CHILL_COMMAND],
+            [(ChillCommand.operator("const").operator("ref"), "command")],
+            return_type=cg.const_char_ptr,
+        )
+        cg.add(var.set_chill_command_handler(handler))

@@ -1,3 +1,4 @@
+import { isChillConfigured } from "../core/app-shared.js";
 import { escapeHtml } from "../core/html.js";
 import { state } from "../core/state.js";
 import {
@@ -83,6 +84,28 @@ function renderPairPanel(status) {
   `;
 }
 
+// Only commands for a Chill exist, so the row appears with a Chill, or while the switch is still on.
+function renderRemoteControl(status) {
+  if (status.state !== "registered" || status.remoteControl === null || (!isChillConfigured() && !status.remoteControl)) {
+    return "";
+  }
+  const on = status.remoteControl;
+  const busy = state.cloudRemoteBusy || status.remoteSwitching;
+  return `
+    <div class="oq-settings-flat-row">
+      <div>
+        <p class="oq-settings-quickstart-status-label">${escapeHtml(t("cloud.remoteTitle"))}</p>
+        <strong class="oq-settings-quickstart-status-value">${escapeHtml(t(on ? "cloud.stateOn" : "cloud.stateOff"))}</strong>
+        <p class="oq-settings-quickstart-status-copy">${escapeHtml(t("cloud.remoteCopy"))}</p>
+        ${renderNote(state.cloudRemoteError, "error")}
+      </div>
+      <button class="oq-helper-button ${on ? "oq-helper-button--ghost" : "oq-helper-button--primary"}" type="button" data-oq-action="${on ? "cloud-remote-off" : "cloud-remote-on"}"${busy || !status.hostAllowed ? " disabled" : ""}>
+        ${escapeHtml(t(busy ? "cloud.busy" : on ? "cloud.remoteOff" : "cloud.remoteOn"))}
+      </button>
+    </div>
+  `;
+}
+
 function renderAppLinks() {
   const links = [
     [CLOUD_WEB_APP_URL, t("cloud.appsWeb")],
@@ -124,6 +147,7 @@ export function renderSettingsCloudSection() {
           ${renderSwitchActions(status)}
         </div>
         ${renderPairPanel(status)}
+        ${renderRemoteControl(status)}
         ${renderAppLinks()}
       </div>
       <p class="oq-settings-cloud-privacy">

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 
@@ -29,7 +30,7 @@ struct Record {
   uint32_t magic;
   uint16_t version;
   uint8_t enabled;
-  uint8_t reserved0;
+  uint8_t remote_control;  // 1: commands from the cloud are carried out. Was reserved, so 0 in older records.
   char device_id[40];
   char secret[68];
   char mqtt_host[68];
@@ -777,6 +778,9 @@ constexpr size_t kCheckInBodyMax = 8192;
 constexpr size_t kMaxAnswers = 8;         // Requests the client remembers until it has answered them.
 constexpr size_t kAnswersPerCheckIn = 4;  // The cloud accepts at most this many per check-in.
 constexpr size_t kMaxRequestsScanned = 16;
+constexpr size_t kCommandsPerReply = 4;   // The cloud hands out at most this many per check-in.
+constexpr size_t kMaxCommandResults = 8;  // Results the client remembers until the cloud has them.
+constexpr size_t kResultsPerCheckIn = 4;  // The cloud accepts at most this many per check-in.
 
 // -1 means unknown and becomes null. The details after power_th_w are what the web app's
 // technical schematic of an outdoor unit shows.
@@ -830,6 +834,8 @@ struct ChillSnapshot {
   int32_t attention_min{-1};
   const char* water_tank{nullptr};
   int8_t hookup_reversed{-1};
+  const char* on_mode{nullptr};  // What switching it on gives: cool or heat.
+  const char* blocked{nullptr};  // Why OpenQuatt keeps a switched-on unit off.
 };
 
 // The values of one `state` message, gathered on the main loop.
@@ -863,6 +869,7 @@ struct StateSnapshot {
   int8_t chill_support{-1};
   uint8_t chill_count{0};
   ChillSnapshot chills[kChillsMax];
+  int8_t remote_control{-1};  // Filled by the component: whether commands are carried out.
 };
 
 // Protocol strategy from the "Heating Control Mode" option.
@@ -917,6 +924,18 @@ inline const char* chill_manual_mode_name(const char* option) {
   if (std::strcmp(option, "uit") == 0) return "off";
   if (std::strcmp(option, "koelen") == 0) return "cool";
   if (std::strcmp(option, "verwarmen") == 0) return "heat";
+  return nullptr;
+}
+
+// The "Chill N blokkade" text.
+inline const char* chill_blocked_name(const char* published) {
+  if (published == nullptr) return nullptr;
+  if (std::strcmp(published, "geen") == 0) return "none";
+  if (std::strcmp(published, "niet in bedrijf gesteld") == 0) return "not_commissioned";
+  if (std::strcmp(published, "storing") == 0) return "fault";
+  if (std::strcmp(published, "water te warm") == 0) return "water_too_warm";
+  if (std::strcmp(published, "water te koud") == 0) return "water_too_cold";
+  if (std::strcmp(published, "geen watertemp") == 0) return "water_unknown";
   return nullptr;
 }
 
@@ -1161,6 +1180,7 @@ inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
   append_number_field(out, "cop", state.cop, 2);
   append_flag_field(out, "boiler_active", state.boiler_active);
   append_flag_field(out, "silent_active", state.silent_active);
+  append_flag_field(out, "remote_control", state.remote_control);
   append_number_field(out, "supply_target", state.supply_target, 1);
   append_number_field(out, "power_demand_w", state.power_demand_w, 0);
   const uint8_t count = state.heat_pump_count > 2 ? 2 : state.heat_pump_count;
@@ -1234,6 +1254,8 @@ inline void append_state(Buffer& out, const StateSnapshot& state, int64_t ts) {
     }
     append_name_field(out, "water_tank", chill.water_tank);
     append_flag_field(out, "hookup_reversed", chill.hookup_reversed);
+    append_name_field(out, "on_mode", chill.on_mode);
+    append_name_field(out, "blocked", chill.blocked);
     out.append_char('}');
   }
   out.append(R"(],"incidents_active":)");
@@ -1828,10 +1850,200 @@ inline void append_error_response(Buffer& out, const char* id, const char* reaso
   out.append_char('}');
 }
 
-// The check-in body: the state when given, incident events, plus answers.
+// ---------------------------------------------------------------------------
+// Commands (cmd and cmd/res)
+// ---------------------------------------------------------------------------
+
+enum class CommandKind : uint8_t { UNSUPPORTED, INVALID, SET_CHILL };
+enum class ChillCommandMode : uint8_t { KEEP, AUTO, OFF, ON, COOL, HEAT };
+
+// `set_chill`: a mode, a setpoint or both for the Chill in a slot. ON leaves cooling or heating to
+// the controller, like the button on the Chill.
+struct ChillCommand {
+  uint8_t slot{0};  // 1-based, as in the status.
+  ChillCommandMode mode{ChillCommandMode::KEEP};
+  float setpoint{NAN};  // NAN: keep.
+};
+
+struct Command {
+  char id[40]{};
+  CommandKind kind{CommandKind::UNSUPPORTED};
+  int64_t expires_at{0};
+  ChillCommand chill;
+};
+
+struct CommandResult {
+  char id[40]{};
+  const char* reason{nullptr};  // Static text; nullptr: applied.
+};
+
+// Results waiting for the cloud, oldest first.
+struct CommandResults {
+  CommandResult items[kMaxCommandResults];
+  uint8_t count{0};
+};
+
+inline void push_command_result(CommandResults& results, const char* id, const char* reason) {
+  if (results.count >= kMaxCommandResults) {
+    for (size_t index = 1; index < kMaxCommandResults; ++index) results.items[index - 1] = results.items[index];
+    results.count = kMaxCommandResults - 1;
+  }
+  auto& item = results.items[results.count++];
+  std::strncpy(item.id, id, sizeof(item.id) - 1);
+  item.id[sizeof(item.id) - 1] = '\0';
+  item.reason = reason;
+}
+
+inline void drop_command_results(CommandResults& results, uint8_t sent) {
+  if (sent > results.count) sent = results.count;
+  for (uint8_t index = sent; index < results.count; ++index) results.items[index - sent] = results.items[index];
+  results.count = static_cast<uint8_t>(results.count - sent);
+}
+
+// Why a command is not carried out, before anything looks at the installation; nullptr when it may be.
+// Remote control is a local switch, off by default: the cloud cannot turn it on.
+inline const char* command_refusal(const Command& command, bool remote_control, int64_t now) {
+  if (!remote_control) return "remote_control_off";
+  if (command.kind == CommandKind::UNSUPPORTED) return "unsupported";
+  if (command.kind == CommandKind::INVALID) return "invalid";
+  if (now > command.expires_at) return "expired";
+  return nullptr;
+}
+
+// What a command for one Chill runs into: its switches, the options of its manual mode and the range
+// of its target temperature.
+struct ChillTarget {
+  bool paired{false};
+  bool active{false};  // Chill support and this Chill are both switched on.
+  bool commissioned{false};
+  float setpoint_min{NAN};
+  float setpoint_max{NAN};
+  float setpoint_step{NAN};
+};
+
+// Why the installation does not take the command; nullptr when it does. Checked as a whole before
+// anything changes, so a command never applies half.
+inline const char* chill_command_refusal(const ChillCommand& command, const ChillTarget& target) {
+  if (!target.paired) return "unknown_chill";
+  if (!target.active) return "chill_off";
+  if (!target.commissioned) return "not_commissioned";
+  if (std::isnan(command.setpoint)) return nullptr;
+  // Written so that an unknown range refuses too.
+  if (!(command.setpoint >= target.setpoint_min && command.setpoint <= target.setpoint_max)) return "out_of_range";
+  const float steps = (command.setpoint - target.setpoint_min) / target.setpoint_step;
+  if (!(std::fabs(steps - std::round(steps)) < 0.01f)) return "out_of_range";
+  return nullptr;
+}
+
+// The "Chill N handmatige modus" option a command asks for; nullptr leaves it as it is. ON follows the
+// button on the Chill: only from "uit", to the mode OpenQuatt publishes for it (`last_mode`).
+inline const char* chill_command_option(ChillCommandMode mode, const char* current, const char* last_mode) {
+  switch (mode) {
+    case ChillCommandMode::KEEP:
+      return nullptr;
+    case ChillCommandMode::AUTO:
+      return "auto";
+    case ChillCommandMode::OFF:
+      return "uit";
+    case ChillCommandMode::COOL:
+      return "koelen";
+    case ChillCommandMode::HEAT:
+      return "verwarmen";
+    case ChillCommandMode::ON:
+      break;
+  }
+  if (current != nullptr && std::strcmp(current, "uit") != 0) return nullptr;
+  if (last_mode != nullptr && std::strcmp(last_mode, "koelen") == 0) return "koelen";
+  if (last_mode != nullptr && std::strcmp(last_mode, "verwarmen") == 0) return "verwarmen";
+  return "auto";
+}
+
+// Plain decimal digits with at most one point, as the cloud writes its numbers.
+inline bool read_decimal(const JsonValue& value, float& out) {
+  char text[12];
+  if (value.type != JsonValue::Type::NUMBER || value.length == 0 || value.length >= sizeof(text)) return false;
+  bool point = false;
+  for (size_t index = 0; index < value.length; ++index) {
+    const char c = value.start[index];
+    if (c == '.' && !point) {
+      point = true;
+    } else if (c < '0' || c > '9') {
+      return false;
+    }
+    text[index] = c;
+  }
+  text[value.length] = '\0';
+  out = std::strtof(text, nullptr);
+  return true;
+}
+
+inline bool read_unix_time(const JsonValue& value, int64_t& out) {
+  if (value.type != JsonValue::Type::NUMBER || value.length == 0 || value.length > 12) return false;
+  int64_t seconds = 0;
+  for (size_t index = 0; index < value.length; ++index) {
+    const char c = value.start[index];
+    if (c < '0' || c > '9') return false;
+    seconds = seconds * 10 + (c - '0');
+  }
+  out = seconds;
+  return true;
+}
+
+inline bool read_chill_mode(const JsonValue& value, ChillCommandMode& out) {
+  char mode[8];
+  if (!copy_plain_string(value, mode, sizeof(mode))) return false;
+  if (std::strcmp(mode, "auto") == 0) {
+    out = ChillCommandMode::AUTO;
+  } else if (std::strcmp(mode, "off") == 0) {
+    out = ChillCommandMode::OFF;
+  } else if (std::strcmp(mode, "on") == 0) {
+    out = ChillCommandMode::ON;
+  } else if (std::strcmp(mode, "cool") == 0) {
+    out = ChillCommandMode::COOL;
+  } else if (std::strcmp(mode, "heat") == 0) {
+    out = ChillCommandMode::HEAT;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+// The slot and the values must be readable; the installation's own limits are checked where it runs.
+inline bool read_chill_command(JsonReader& command, ChillCommand& out) {
+  JsonValue value;
+  float slot = 0.0f;
+  if (!command.find("params.slot", value) || !read_decimal(value, slot) || slot < 1.0f || slot > 255.0f ||
+      slot != std::floor(slot))
+    return false;
+  out.slot = static_cast<uint8_t>(slot);
+  const bool has_mode = command.find("params.mode", value);
+  if (has_mode && !read_chill_mode(value, out.mode)) return false;
+  const bool has_setpoint = command.find("params.setpoint", value);
+  if (has_setpoint && !read_decimal(value, out.setpoint)) return false;
+  return has_mode || has_setpoint;
+}
+
+inline void append_command_results(Buffer& out, const CommandResults& results) {
+  out.append(R"(,"command_results":[)");
+  for (size_t index = 0; index < results.count && index < kResultsPerCheckIn; ++index) {
+    const auto& item = results.items[index];
+    out.append(index == 0 ? R"({"v":1,"id":)" : R"(,{"v":1,"id":)");
+    append_json_string(out, item.id);
+    if (item.reason == nullptr) {
+      out.append(R"(,"status":"applied"})");
+    } else {
+      out.append(R"(,"status":"rejected","reason":)");
+      append_json_string(out, item.reason);
+      out.append_char('}');
+    }
+  }
+  out.append_char(']');
+}
+
+// The check-in body: the state when given, incident events, plus answers and command results.
 inline bool build_check_in_body(Buffer& out, const char* firmware_version, const StateSnapshot* state, int64_t ts,
                                 const Answer* answers, size_t answer_count, const HistorySnapshot* history,
-                                const IncidentReport* incidents = nullptr) {
+                                const IncidentReport* incidents = nullptr, const CommandResults* results = nullptr) {
   out.append(R"({"v":1,"fw":)");
   append_json_string(out, firmware_version);
   if (state != nullptr) {
@@ -1866,6 +2078,7 @@ inline bool build_check_in_body(Buffer& out, const char* firmware_version, const
     }
     out.append_char(']');
   }
+  if (results != nullptr && results->count > 0) append_command_results(out, *results);
   out.append_char('}');
   return out.ok();
 }
@@ -1880,6 +2093,8 @@ struct CheckInReply {
   char new_secret[68]{};  // Empty when the reply carries no rotate_secret.
   ReplyRequest requests[kMaxAnswers]{};
   uint8_t request_count{0};
+  Command commands[kCommandsPerReply]{};
+  uint8_t command_count{0};
 };
 
 inline void wipe_reply(CheckInReply& reply) {
@@ -1900,8 +2115,33 @@ inline RequestKind request_kind(JsonReader& request, const char* type) {
   return RequestKind::UNSUPPORTED;
 }
 
-// 200 {"v":1,"requests":[...],"next_check_in_s":30}. A new secret is taken only when valid;
-// other requests are remembered by ID and kind so the next check-ins can answer them.
+// Commands are optional: a cloud from before remote control sends none. One without a usable ID
+// cannot be answered and is skipped; an unreadable one is remembered so it gets rejected.
+inline void parse_commands(JsonReader& reader, CheckInReply& out) {
+  for (size_t index = 0; index < kCommandsPerReply; ++index) {
+    JsonValue item;
+    if (!reader.find_item("commands", index, item)) return;
+    if (item.type != JsonValue::Type::OBJECT) continue;
+    JsonReader command(item.start, item.length);
+    JsonValue value;
+    char type[24];
+    auto& entry = out.commands[out.command_count];
+    entry = Command{};
+    if (!command.find("id", value) || !copy_plain_string(value, entry.id, sizeof(entry.id)) ||
+        !valid_device_id(entry.id))
+      continue;
+    ++out.command_count;
+    if (!command.find("type", value) || !copy_plain_string(value, type, sizeof(type)) ||
+        std::strcmp(type, "set_chill") != 0)
+      continue;
+    const bool readable = command.find("exp", value) && read_unix_time(value, entry.expires_at) &&
+                          read_chill_command(command, entry.chill);
+    entry.kind = readable ? CommandKind::SET_CHILL : CommandKind::INVALID;
+  }
+}
+
+// 200 {"v":1,"requests":[...],"commands":[...],"next_check_in_s":30}. A new secret is taken only when
+// valid; other requests are remembered by ID and kind so the next check-ins can answer them.
 inline bool parse_check_in_reply(const char* body, size_t length, CheckInReply& out) {
   wipe_reply(out);
   JsonReader reader(body, length);
@@ -1947,6 +2187,7 @@ inline bool parse_check_in_reply(const char* body, size_t length, CheckInReply& 
       entry.kind = request_kind(request, type);
     }
   }
+  parse_commands(reader, out);
   return true;
 }
 

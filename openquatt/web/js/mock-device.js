@@ -1692,7 +1692,7 @@
 
   // OpenQuatt Cloud: registering takes a moment and a code request first answers 202, so the
   // preview exercises the same polling as the firmware.
-  const mockCloud = { registered: false, registeringUntil: 0, code: "", codeIssuedAt: 0, pairReadyAt: 0 };
+  const mockCloud = { registered: false, registeringUntil: 0, code: "", codeIssuedAt: 0, pairReadyAt: 0, remoteControl: false };
   const MOCK_CLOUD_CSRF = "mock-cloud-csrf";
 
   function getCloudStatusPayload() {
@@ -1707,6 +1707,8 @@
       connected: mockCloud.registered && !registering,
       error: "none",
       switching: false,
+      remote_control: mockCloud.remoteControl,
+      remote_switching: false,
       pair_pending: mockCloud.pairReadyAt > Date.now(),
       auth_enabled: false,
       host_allowed: true,
@@ -1723,8 +1725,20 @@
     if (String(params.get("enabled") || "") === "1") {
       if (!mockCloud.registered) mockCloud.registeringUntil = Date.now() + 1200;
     } else {
-      Object.assign(mockCloud, { registered: false, registeringUntil: 0, code: "", codeIssuedAt: 0, pairReadyAt: 0 });
+      Object.assign(mockCloud, { registered: false, registeringUntil: 0, code: "", codeIssuedAt: 0, pairReadyAt: 0, remoteControl: false });
     }
+    return makeAuthResponse(202, { ok: true });
+  }
+
+  function handleCloudRemote(init) {
+    const params = parseAuthFormBody(init);
+    if (params.get("csrf_token") !== MOCK_CLOUD_CSRF) {
+      return makeAuthResponse(403, { ok: false, error: "forbidden" });
+    }
+    if (!mockCloud.registered) {
+      return makeAuthResponse(409, { ok: false, error: "not_registered" });
+    }
+    mockCloud.remoteControl = String(params.get("enabled") || "") === "1";
     return makeAuthResponse(202, { ok: true });
   }
 
@@ -6402,6 +6416,9 @@
       }
       if (url.pathname === "/openquatt/cloud/save" && method === "POST") {
         return handleCloudSave(init || {});
+      }
+      if (url.pathname === "/openquatt/cloud/remote" && method === "POST") {
+        return handleCloudRemote(init || {});
       }
       if (url.pathname === "/openquatt/cloud/pair" && method === "POST") {
         return handleCloudPair(init || {});

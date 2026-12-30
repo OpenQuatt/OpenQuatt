@@ -3,11 +3,12 @@
 # ==============================================================================
 # Optional link to OpenQuatt Cloud for the mobile app (docs/development/cloud.md).
 # Off by default: nothing happens until it is switched on in the web app
-# (/openquatt/cloud/*). Uses its own NVS record and the shared HTTPS slot; it
-# never writes control state. `state` gathers the status for each check-in,
+# (/openquatt/cloud/*). Uses its own NVS record and the shared HTTPS slot. The
+# only control state it writes is through `chill_command`: the manual mode and
+# the target temperature of a Chill, as if set in the web app, and only while the
+# local switch for remote control is on (off by default). `state` gathers the status for each check-in,
 # with the same sources as the web app, plus the technical details of each
-# outdoor unit, whether a boiler is connected and every paired Chill (read-only:
-# nothing here commands a Chill); `history` reads the hours from the
+# outdoor unit, whether a boiler is connected and every paired Chill; `history` reads the hours from the
 # energy history and the power from the trends when the app asks for it;
 # `incidents` lists the current incidents of the incident manager (active, or
 # waiting for a confirmed ODU power cycle; no status incidents) plus the
@@ -132,7 +133,8 @@ openquatt_cloud:
                      binary_sensor::BinarySensor *running, select::Select *manual_mode, number::Number *setpoint,
                      select::Select *fan, sensor::Sensor *room, sensor::Sensor *humidity, sensor::Sensor *water_in,
                      sensor::Sensor *water_out, binary_sensor::BinarySensor *flow, binary_sensor::BinarySensor *fault,
-                     text_sensor::TextSensor *water_tank, binary_sensor::BinarySensor *hookup_reversed) {
+                     text_sensor::TextSensor *water_tank, binary_sensor::BinarySensor *hookup_reversed,
+                     text_sensor::TextSensor *last_mode, text_sensor::TextSensor *blocked) {
       if (peer->state.empty() || s.chill_count >= policy::kChillsMax) return;
       auto &out = s.chills[s.chill_count++];
       out.slot = slot;
@@ -160,18 +162,57 @@ openquatt_cloud:
       }
       out.water_tank = policy::chill_water_tank_name(text_of(water_tank));
       out.hookup_reversed = flag(hookup_reversed);
+      out.on_mode = policy::chill_manual_mode_name(text_of(last_mode));
+      out.blocked = policy::chill_blocked_name(text_of(blocked));
     };
     chill(1, id(oq_chill_peer_id_1), id(oq_chill_label_1), id(oq_chill_enabled_1), id(oq_chill_commissioned_1),
           id(oq_chill_link_state_1), id(oq_chill_cmd_mode_1), id(oq_chill_running_1), id(oq_chill_manual_mode_1),
           id(oq_chill_setpoint_1), id(oq_chill_fan_mode_1), id(oq_chill_room_1), id(oq_chill_humidity_1),
           id(oq_chill_water_in_1), id(oq_chill_water_out_1), id(oq_chill_flow_1), id(oq_chill_fault_1),
-          id(oq_chill_water_tank_1), id(oq_chill_hookup_reversed_1));
+          id(oq_chill_water_tank_1), id(oq_chill_hookup_reversed_1), id(oq_chill_last_mode_1),
+          id(oq_chill_blocked_1));
     chill(2, id(oq_chill_peer_id_2), id(oq_chill_label_2), id(oq_chill_enabled_2), id(oq_chill_commissioned_2),
           id(oq_chill_link_state_2), id(oq_chill_cmd_mode_2), id(oq_chill_running_2), id(oq_chill_manual_mode_2),
           id(oq_chill_setpoint_2), id(oq_chill_fan_mode_2), id(oq_chill_room_2), id(oq_chill_humidity_2),
           id(oq_chill_water_in_2), id(oq_chill_water_out_2), id(oq_chill_flow_2), id(oq_chill_fault_2),
-          id(oq_chill_water_tank_2), id(oq_chill_hookup_reversed_2));
+          id(oq_chill_water_tank_2), id(oq_chill_hookup_reversed_2), id(oq_chill_last_mode_2),
+          id(oq_chill_blocked_2));
     return true;
+  chill_command: |-
+    // The same two settings as the web app's Chill card; the coordination keeps its limits and protections.
+    namespace policy = openquatt_cloud::policy;
+    auto run = [&](text::Text *peer, switch_::Switch *enabled, switch_::Switch *commissioned,
+                   select::Select *manual_mode, number::Number *setpoint,
+                   text_sensor::TextSensor *last_mode) -> const char * {
+      policy::ChillTarget target;
+      target.paired = !peer->state.empty();
+      target.active = id(oq_chill_support_enabled).state && enabled->state;
+      target.commissioned = commissioned->state;
+      target.setpoint_min = setpoint->traits.get_min_value();
+      target.setpoint_max = setpoint->traits.get_max_value();
+      target.setpoint_step = setpoint->traits.get_step();
+      const char *refusal = policy::chill_command_refusal(command, target);
+      if (refusal != nullptr) return refusal;
+      const std::string current = manual_mode->current_option().str();
+      const char *option = policy::chill_command_option(command.mode, current.c_str(),
+                                                        last_mode->has_state() ? last_mode->state.c_str() : nullptr);
+      if (!std::isnan(command.setpoint) && command.setpoint != setpoint->state) {
+        ESP_LOGI("chill", "Chill %u: app, doeltemperatuur %.1f -> %.1f", command.slot, setpoint->state, command.setpoint);
+        setpoint->make_call().set_value(command.setpoint).perform();
+      }
+      if (option != nullptr && current != option) {
+        ESP_LOGI("chill", "Chill %u: app, modus %s -> %s", command.slot, current.c_str(), option);
+        manual_mode->make_call().set_option(option).perform();
+      }
+      return nullptr;
+    };
+    if (command.slot == 1)
+      return run(id(oq_chill_peer_id_1), id(oq_chill_enabled_1), id(oq_chill_commissioned_1),
+                 id(oq_chill_manual_mode_1), id(oq_chill_setpoint_1), id(oq_chill_last_mode_1));
+    if (command.slot == 2)
+      return run(id(oq_chill_peer_id_2), id(oq_chill_enabled_2), id(oq_chill_commissioned_2),
+                 id(oq_chill_manual_mode_2), id(oq_chill_setpoint_2), id(oq_chill_last_mode_2));
+    return "unknown_chill";
   history: |-
     const bool hours = id(oq_energy_history_endpoint).visit_recent_hours(
         history.first_date_key, [&history](const openquatt_energy_history::OpenQuattEnergyHistory::HourEnergy &hour) {
