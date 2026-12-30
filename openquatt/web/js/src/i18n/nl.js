@@ -5676,7 +5676,7 @@ export default {
     phBelowTitle: "Minder warmte geleverd dan gevraagd",
     phBelowComparison: "{requested} gevraagd · {delivered} geleverd",
     phAboveTitle: "Levert meer dan gevraagd",
-    phHydronicCorrection: "Laatste hydronische correctie: gemeten {measured}; warmtemodel {before} → {after}; compressorlevels HP1 {hp1}, HP2 {hp2}",
+    phHydronicCorrection: "Laatste hydronische correctie: gemeten {measured}; warmtemodel {before} → {after}; schaalfactor {scale}; compressorlevels HP1 {hp1}, HP2 {hp2}",
     phBalancedTitle: "In balans",
     phRunExtensionTitle: "Langer doorverwarmen actief, compressorlevel {level}",
     phRunExtensionLevels: "HP1 {hp1}, HP2 {hp2}",
