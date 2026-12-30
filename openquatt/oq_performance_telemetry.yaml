@@ -29,7 +29,7 @@ openquatt_performance_telemetry:
   hp1_odu_firmware: hp1_pcb_firmware_raw
   hp2_odu_firmware: ${secondary_hp_id}_pcb_firmware_raw
   outside_temp_sensor: outside_temp_selected
-  flow_sensor: flow_rate_selected
+  flow_sensor: flow_rate_measured
   firmware_version: "${project_version}"
   topology: "${oq_topology}"
   hp1_working_mode: hp1_working_mode

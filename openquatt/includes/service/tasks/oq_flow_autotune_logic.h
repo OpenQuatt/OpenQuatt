@@ -195,7 +195,7 @@ class FlowAutotuneRuntime {
       state_ = STATE_ABORT;
     }
 
-    const float pv = id(flow_rate_selected).state;
+    const float pv = id(flow_rate_measured).state;
     const bool flow_valid = !(isnan(pv) || pv <= 0.0f);
     if (state_ != STATE_IDLE && id(oq_flow_autotune_req)) {
       id(oq_flow_autotune_req) = false;

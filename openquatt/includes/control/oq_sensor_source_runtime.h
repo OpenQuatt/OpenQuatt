@@ -134,6 +134,14 @@ class Runtime {
 #endif
   }
 
+  bool selected_meter_fresh(uint64_t now) const {
+    const auto selected = flow_selection();
+    const auto receipt = selected_flow_receipt_(selected.route);
+    return selected.valid && resolved_flow_.valid && flow_route(selected.route) == resolved_flow_.route &&
+           oq_sources::same_configuration(resolved_flow_.configuration, flow_configuration_key()) &&
+           receipt.fresh(now, 30000) && receipt.value == resolved_flow_.value;
+  }
+
   float circulation_flow_lph(uint64_t now_ms, float mismatch_threshold_lph) const {
     const auto selected = flow_selection();
     constexpr uint64_t max_age_ms = 30000;

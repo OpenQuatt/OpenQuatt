@@ -292,7 +292,7 @@ sensor:
       const bool active = id(oq_boiler_transport_active);
       const float outlet = id(${heatpump_outlet_temp_id}).state;
       const float supply = id(water_supply_temp_selected).state;
-      const float flow = id(flow_rate_selected).state;
+      const float flow = id(flow_rate_measured).state;
       const auto now = oq_sources::monotonic_ms();
       const uint32_t outlet_stamp = id(${secondary_hp_id}_water_out_temp_last_update_ms);
       bool sample_valid = false;

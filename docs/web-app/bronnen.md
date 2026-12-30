@@ -58,11 +58,11 @@ Bij een herkende V1 verbergt OpenQuatt de aparte meetregel voor die buitenunit, 
 
 Maak met een werkende flowmeter een [ijklijn](instellingen.md#flowschatting) voor de huidige installatie. Valt de meter later uit, kies dan onder **Instellingen → Bronnen / integraties → Sensorselectie → Flow → Bronkeuze** bij **Flowpad** de optie **Noodbedrijf via ijklijn**. OpenQuatt vertaalt het flowsetpoint voor verwarmen of koelen naar een pompstand.
 
-Bij Duo krijgen beide pompen dezelfde opdracht. In **Auto (Duo)** kan de warmtepomp starten op basis van de schatting. Bij **Alleen HP1** en **Alleen HP2** blijft voor een nieuwe compressorstart een geldige fysieke flowmeting nodig.
+Bij Duo krijgen beide pompen dezelfde opdracht, ook bij **Alleen HP1** of **Alleen HP2**. Alleen de gekozen compressor mag dan starten. Na een wissel wacht OpenQuatt van beide pompen op nieuwe terugmeldingen van de pompstand, de bedrijfsstatus en de pompfeedback.
 
-Zodra de pompaansturing en pompstatus bevestigd zijn, toont het overzicht **Noodbedrijf actief · Flow geschat via ijklijn**. Bij Duo moeten beide pompen de opdracht bevestigen. De warmtepomp gebruikt de schatting voor de minimumflowcontrole, Power House en het herstel na ontdooien. Ook het thermisch vermogen, de COP, de EER en de energieopbrengst zijn dan schattingen. Power House pauzeert het leren zolang noodbedrijf is gekozen. De ketel blijft de fysieke flowmeter gebruiken.
+Zodra de pompaansturing en pompstatus bevestigd zijn, toont het overzicht **Noodbedrijf actief · Flow geschat via ijklijn**. Bij Duo moeten beide pompen de opdracht bevestigen. De warmtepomp gebruikt de schatting voor de minimumflowcontrole, Power House en het herstel na ontdooien. Ook het thermisch vermogen, de COP, de EER en de energieopbrengst zijn dan schattingen. Power House pauzeert het leren zolang noodbedrijf is gekozen. De ketel, de PI-regeling, servicemetingen en de waterbeveiliging van Chill blijven de fysieke flowmeter gebruiken.
 
-In Home Assistant toont **Flow average (Selected)** de gebruikte flow. **Flow Selected Route** geeft de bron aan. Bij ontbrekende pompbevestiging wordt de geschatte waarde onbekend. **Measured Flow** blijft de waarde van de fysieke meter tonen. Ook OpenQuatt Cloud toont de fysieke flow. Daar kun je dus 0 L/h zien naast een geschat vermogen en een geschatte COP.
+In Home Assistant toont **Flow average (Selected)** de gebruikte flow. **Flow Selected Route** geeft de bron aan. Bij ontbrekende pompbevestiging wordt de geschatte waarde onbekend. **Measured Flow** blijft de waarde van de fysieke meter tonen. OpenQuatt Cloud toont dezelfde flow als het overzicht.
 
 Valt de pompbevestiging weg, dan vervalt de schatting. Tijdens het nadraaien kan het overzicht weer de fysieke flow tonen. Het totale vermogen en de energieteller werken met afzonderlijke meetintervallen en kunnen kort achterlopen.
 

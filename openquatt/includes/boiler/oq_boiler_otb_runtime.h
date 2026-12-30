@@ -121,7 +121,7 @@ inline void apply_command(float minimum_flow_lph, uint32_t status_timeout_ms) {
       oq_otb::telemetry_state.field_is_fresh(oq_otb::FIELD_STATUS, (uint32_t)millis(), status_timeout_ms),
       id(oq_boiler_output_request),
       id(oq_boiler_output_target_temperature_c),
-      id(flow_rate_selected).state,
+      id(flow_rate_measured).state,
       minimum_flow_lph,
       id(oq_otb_applied_command_active),
       id(oq_otb_t_set_command).has_state(),

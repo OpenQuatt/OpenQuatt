@@ -212,7 +212,7 @@ class DefrostContractTest(unittest.TestCase):
         guard = runtime[runtime.index("oq_defrost::Guard defrost_guard_("):runtime.index("void update_defrost_(")]
         self.assertNotIn("minimum_flow_ready", safety)
         self.assertIn("!oq_defrost::minimum_flow_ready(flow_lph, oq_command_runtime::minimum_defrost_flow_lph)", guard)
-        self.assertIn("id(flow_rate_selected).has_state()", guard)
+        self.assertIn("id(flow_rate_measured).has_state()", guard)
         self.assertIn("oq_command_runtime::minimum_defrost_flow_lph = config.minimum_flow_lph;", runtime)
 
     def test_stale_telemetry_holds_previous_then_safety_stops(self):

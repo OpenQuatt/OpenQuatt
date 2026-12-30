@@ -36,6 +36,17 @@ void emergency_flow_is_explicit_and_never_uses_an_unconfirmed_estimate() {
   assert(effective_flow(false, 900, NAN).lph == 900);
 }
 
+void switching_units_requires_new_pwm_status_and_feedback() {
+  assert(!pump_confirmed_since(100, 120, 110, 99, 2));
+  assert(!pump_confirmed_since(100, 120, 110, 115, 21));
+  assert(!pump_confirmed_since(100, 120, 99, 115, 2));
+  assert(!pump_confirmed_since(100, 120, 100, 115, 2));
+  assert(!pump_confirmed_since(100, 120, 110, 115, 20));
+  assert(pump_confirmed_since(100, 120, 110, 115, 2));
+  constexpr uint64_t wrap = 1ULL << 32;
+  assert(pump_confirmed_since(wrap - 10, wrap + 8, wrap + 1, wrap + 2, 12));
+}
+
 void completes_and_interpolates() {
   Sweep sweep;
   sweep.start(123, 1000);
@@ -342,6 +353,7 @@ void backup_round_trips_exact_flows_and_rejects_bad_input() {
 
 int main() {
   emergency_flow_is_explicit_and_never_uses_an_unconfirmed_estimate();
+  switching_units_requires_new_pwm_status_and_feedback();
   completes_and_interpolates();
   stops_only_at_the_slow_end_without_inventing_a_sample();
   requires_sustained_confirmation_at_the_limit();

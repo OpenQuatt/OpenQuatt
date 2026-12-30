@@ -745,8 +745,8 @@ class Runtime {
       fallback_inputs.flow_valid = flow_valid;
       fallback_inputs.flow_sufficient = flow_ok && !id(oq_lowflow_fault_active);
       if (oq_flow_calibration::runtime().uses_emergency_minimum_flow()) {
-        const float measured = id(flow_rate_selected).state;
-        fallback_inputs.flow_valid = id(flow_rate_selected).has_state() && std::isfinite(measured);
+        const float measured = id(flow_rate_measured).state;
+        fallback_inputs.flow_valid = id(flow_rate_measured).has_state() && std::isfinite(measured);
         fallback_inputs.flow_sufficient =
             fallback_inputs.flow_valid && measured >= min_flow_lph && !id(oq_lowflow_fault_active);
       }

@@ -24,7 +24,7 @@ inline void tick(const oq_boiler_dispatch::Config& config, float boiler_inlet_c)
   in.strategy_requested_power_w = id(oq_strategy_requested_power_w);
   in.hp_expected_power_w = id(oq_strategy_hp_expected_power_w);
   in.strategy_supply_target_c = id(oq_strategy_supply_target_temp);
-  in.flow_lph = id(flow_rate_selected).state;
+  in.flow_lph = id(flow_rate_measured).state;
   in.boiler_inlet_c = boiler_inlet_c;
   in.commissioning_active = id(oq_commissioning_active);
   in.commissioning_boiler_task = id(oq_commissioning_task_code) == oq_commissioning::TASK_BOILER_POWER_TEST;

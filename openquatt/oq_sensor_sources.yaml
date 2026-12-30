@@ -280,18 +280,7 @@ sensor:
           "${ha_water_supply_temp_entity_id}");
 
   - platform: template
-    id: flow_rate_effective
-    name: "Flow average (Selected)"
-    icon: mdi:waves
-    unit_of_measurement: "L/h"
-    device_class: volume_flow_rate
-    state_class: measurement
-    accuracy_decimals: 1
-    update_interval: never
-
-  # Keep the physical reading separate for boiler safety, service and PI feedback.
-  - platform: template
-    id: flow_rate_selected
+    id: flow_rate_measured
     name: "Measured Flow"
     entity_category: diagnostic
     icon: mdi:waves
@@ -299,15 +288,23 @@ sensor:
     device_class: volume_flow_rate
     state_class: measurement
     accuracy_decimals: 1
+    update_interval: never
+
+  - platform: template
+    id: flow_rate_selected
+    name: "Flow average (Selected)"
+    icon: mdi:waves
+    unit_of_measurement: "L/h"
+    device_class: volume_flow_rate
+    state_class: measurement
+    accuracy_decimals: 1
     update_interval: 5s
     lambda: |-
-      return oq_sensor_source::runtime().flow();
-    on_value:
-      then:
-        - lambda: |-
-            const auto flow = oq_flow_calibration::runtime().effective_flow();
-            id(flow_route_selected).publish_state(flow.from_curve ? flow.curve_route() : oq_sensor_source::runtime().flow_route());
-            id(flow_rate_effective).publish_state(flow.lph);
+      const float measured = oq_sensor_source::runtime().flow();
+      id(flow_rate_measured).publish_state(measured);
+      const auto flow = oq_flow_calibration::runtime().select_flow(measured);
+      id(flow_route_selected).publish_state(flow.from_curve ? flow.curve_route() : oq_sensor_source::runtime().flow_route());
+      return flow.lph;
 
   - platform: template
     id: outside_temp_selected

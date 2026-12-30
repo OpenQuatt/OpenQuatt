@@ -24,7 +24,7 @@ struct Entity {
   Call make_call() { return {this}; }
 };
 Entity boiler_active{};
-Entity flow_rate_selected{};
+Entity flow_rate_measured{};
 Entity hp1_compressor_level{};
 Entity hp1_working_mode{};
 Entity hp2_compressor_level{};
@@ -124,7 +124,7 @@ const auto cfg = oq_flow_autotune::make_runtime_config(10, 50, 850, 5, 30, 30.0f
 uint32_t now_ms{};
 
 void tick(oq_flow_autotune::FlowAutotuneRuntime& runtime, float pv) {
-  flow_rate_selected.state = pv;
+  flow_rate_measured.state = pv;
   now_ms += 10000;
   runtime.tick(cfg, now_ms);
 }
@@ -352,7 +352,7 @@ int main() {
   auto fast_cfg = cfg;
   fast_cfg.sample_time_s = 2;
   for (int i = 0; i < 33; ++i) {
-    flow_rate_selected.state = 580 + 3 * i;
+    flow_rate_measured.state = 580 + 3 * i;
     now_ms += 2000;
     runtime.tick(fast_cfg, now_ms);
   }

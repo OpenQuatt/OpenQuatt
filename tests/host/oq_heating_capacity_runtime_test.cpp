@@ -6,7 +6,6 @@
 #include <string>
 
 #include "../../openquatt/includes/odu/oq_odu_frequency_table.h"
-#include "../../openquatt/includes/service/tasks/oq_flow_calibration_input.h"
 
 #ifndef OQ_TOPOLOGY_DUO
 #define OQ_TOPOLOGY_DUO 1
@@ -61,16 +60,26 @@ namespace oq_sources {
 inline uint64_t monotonic_ms() { return test_now_ms; }
 }  // namespace oq_sources
 
+FakeSensor flow_rate_selected;
 namespace oq_flow_calibration {
 struct Calibration {
-  EffectiveFlow flow{0, false};
-  EffectiveFlow effective_flow() const { return flow; }
+  bool curve = false;
+  bool selected_from_curve() const { return curve; }
 };
 Calibration& runtime() {
   static Calibration calibration;
   return calibration;
 }
 }  // namespace oq_flow_calibration
+namespace oq_sensor_source {
+struct Meter {
+  bool selected_meter_fresh(uint64_t now) const { return oq_sources::hp1.flow.fresh(now, 30000); }
+};
+Meter& runtime() {
+  static Meter meter;
+  return meter;
+}
+}  // namespace oq_sensor_source
 
 #define id(value) value
 #include "../../openquatt/includes/diagnostics/oq_heating_capacity_runtime.h"
@@ -95,16 +104,17 @@ int main() {
   initialize_frequency();
   const auto model = []() { return oq_water_performance::capture({}, 35, false); };
   oq_sources::hp1.water_in.observe(30, test_now_ms, true);
-  oq_sources::hp1.flow.observe(0, test_now_ms, true);
-  auto& flow = oq_flow_calibration::runtime().flow;
+  flow_rate_selected.state = 700;
   assert(!model().coupled);
-  flow = {700, true};
+  oq_flow_calibration::runtime().curve = true;
   assert(model().coupled && model().flow_lph == 700);
   oq_sources::hp1.flow.observe(900, test_now_ms, true);
-  flow = {NAN, true};
+  flow_rate_selected.state = NAN;
   assert(!model().coupled);
-  flow = {0, false};
-  assert(model().coupled && model().flow_lph == 900);
+  oq_flow_calibration::runtime().curve = false;
+  flow_rate_selected.state = 750;
+  assert(model().coupled && model().flow_lph == 750);
+  flow_rate_selected.state = NAN;
   oq_sources::hp1 = {};
 
   const float solo_max = oq_perf::predict_heating_hz(oq_odu::Variant::V1_5, 90, 7, 35).pth_w;
@@ -266,6 +276,7 @@ int main() {
   // A coupled model remains known when the electrical peak excludes all active levels.
   oq_sources::hp1.water_in.observe(30, test_now_ms, true);
   oq_sources::hp1.flow.observe(870.144f, test_now_ms, true);
+  flow_rate_selected.state = 870.144f;
   outside_temp_selected.state = -7;
   assert(capacity() > 0);
   oq_power_limit_soft_w = oq_power_limit_peak_w = 0;
