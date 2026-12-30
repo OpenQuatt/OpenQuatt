@@ -11,6 +11,8 @@
 #define OQ_TOPOLOGY_DUO 1
 #endif
 
+#include "../../openquatt/includes/sources/oq_source_receipt_runtime.h"
+
 struct FakeSensor {
   float state = NAN;
   bool present = true;

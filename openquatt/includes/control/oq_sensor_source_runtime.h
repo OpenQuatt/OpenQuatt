@@ -139,7 +139,7 @@ class Runtime {
     const auto receipt = selected_flow_receipt_(selected.route);
     return selected.valid && resolved_flow_.valid && flow_route(selected.route) == resolved_flow_.route &&
            oq_sources::same_configuration(resolved_flow_.configuration, flow_configuration_key()) &&
-           receipt.fresh(now, 30000) && receipt.value == resolved_flow_.value;
+           oq_flow_control::meter_sample_fresh(resolved_flow_.receipt, receipt, now);
   }
 
   float circulation_flow_lph(uint64_t now_ms, float mismatch_threshold_lph) const {
@@ -544,6 +544,7 @@ class Runtime {
     const auto configuration = flow_configuration_key();
     const uint32_t generation = this->flow_generation_.observe(configuration);
     this->resolved_flow_ = resolve_flow(selected, generation);
+    this->resolved_flow_.receipt = selected_flow_receipt_(selected.route);
     this->resolved_flow_.configuration = configuration;
     this->resolved_flow_.configuration_generation = this->flow_generation_.observe_resolution(this->resolved_flow_);
     return selected.valid ? selected.value : NAN;
