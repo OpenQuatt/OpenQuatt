@@ -56,13 +56,15 @@ Bij een herkende V1 verbergt OpenQuatt de aparte meetregel voor die buitenunit, 
 
 ## Noodbedrijf via ijklijn
 
-Werkt de flowmeter niet goed, ga dan naar **Instellingen → Bronnen / integraties → Sensorselectie → Flow → Bronkeuze**. Kies in **Flowpad** de optie **Noodbedrijf via ijklijn**.
+Maak met een werkende flowmeter een [ijklijn](instellingen.md#flowschatting) voor de huidige installatie. Valt de meter later uit, kies dan onder **Instellingen → Bronnen / integraties → Sensorselectie → Flow → Bronkeuze** bij **Flowpad** de optie **Noodbedrijf via ijklijn**. OpenQuatt vertaalt het flowsetpoint voor verwarmen of koelen naar een pompstand.
 
-Maak eerst met een werkende flowmeter een [ijklijn](instellingen.md#flowschatting) voor de huidige installatie. OpenQuatt vertaalt het bestaande flowsetpoint voor verwarmen of koelen naar een pompstand. Bij Duo krijgen beide pompen dezelfde opdracht.
+Bij Duo krijgen beide pompen dezelfde opdracht. In **Auto (Duo)** kan de warmtepomp starten op basis van de schatting. Bij **Alleen HP1** en **Alleen HP2** blijft voor een nieuwe compressorstart een geldige fysieke flowmeting nodig.
 
 Zodra de pompaansturing en pompstatus bevestigd zijn, toont het overzicht **Noodbedrijf actief · Flow geschat via ijklijn**. Bij Duo moeten beide pompen de opdracht bevestigen. De warmtepomp gebruikt de schatting voor de minimumflowcontrole, Power House en het herstel na ontdooien. Ook het thermisch vermogen, de COP, de EER en de energieopbrengst zijn dan schattingen. Power House pauzeert het leren zolang noodbedrijf is gekozen. De ketel blijft de fysieke flowmeter gebruiken.
 
-In Home Assistant toont **Flow average (Selected)** de gebruikte flow. **Flow Selected Route** geeft de bron aan. Bij ontbrekende pompbevestiging wordt de geschatte waarde onbekend. **Measured Flow** blijft de waarde van de fysieke meter tonen.
+In Home Assistant toont **Flow average (Selected)** de gebruikte flow. **Flow Selected Route** geeft de bron aan. Bij ontbrekende pompbevestiging wordt de geschatte waarde onbekend. **Measured Flow** blijft de waarde van de fysieke meter tonen. Ook OpenQuatt Cloud toont de fysieke flow. Daar kun je dus 0 L/h zien naast een geschat vermogen en een geschatte COP.
+
+Valt de pompbevestiging weg, dan vervalt de schatting. Tijdens het nadraaien kan het overzicht weer de fysieke flow tonen. Het totale vermogen en de energieteller werken met afzonderlijke meetintervallen en kunnen kort achterlopen.
 
 Een draaiende pomp garandeert geen doorstroming. Controleer of er water circuleert, ook na een herstart van de pomp. Gebruik de ijklijn alleen tijdelijk en schakel na reparatie terug naar de flowmeter.
 
