@@ -156,8 +156,9 @@ void OpenQuattCloud::request_enabled(bool enabled) {
   if (!enabled) {
     inbox_.pair_requested = false;
     published_.pair_pending = false;
-    // Meant for the registration that goes now; switching off keeps waiting in case it stays.
-    if (inbox_.remote_control) inbox_.remote_pending = false;
+    // Takes the permission back at once, also when the registration can only be removed later.
+    inbox_.remote_pending = true;
+    inbox_.remote_control = false;
   }
 }
 
