@@ -5,7 +5,7 @@ Status: **in aanbouw**. Gebouwd: registreren, koppelcode, uitzetten, de lokale e
 ## Uitgangspunten
 
 - **Standaard uit.** Zonder keuze van de gebruiker in de lokale web-app doet de controller niets met de cloud: geen registratie, geen verbinding, geen extra taak of buffer.
-- **De cloud regelt niets.** In deze fase stuurt de controller status, meldingen en historie op aanvraag. Hij abonneert zich niet op commando's (`cmd`); die volgen in fase 2 met een eigen review.
+- **De cloud regelt niets, op één uitzondering na.** De controller stuurt status, meldingen en historie op aanvraag. Het enige commando dat hij uitvoert, is `set_chill`: de modus en de doeltemperatuur van een Chill, en alleen als de lokale schakelaar **Besturing op afstand** aan staat (standaard uit). Zie [Commando's](#commandos).
 - **Lokaal blijft leidend.** Valt de cloud weg, dan merkt de regeling niets. De cloudcode raakt de regel- en veiligheidsketen niet.
 - **Zo min mogelijk naar buiten.** De cloud bewaart alleen de laatste status en open meldingen. Historie blijft op de controller en gaat alleen mee als de app erom vraagt.
 
@@ -30,11 +30,12 @@ Eigen NVS-namespace `oq_cloud`, één record met vaste opbouw en `static_assert`
 |---|---|
 | `magic`, `version` | opmaakcontrole |
 | `enabled` | cloud aan of uit |
+| `remote_control` | besturing op afstand aan (1) of uit (0); dit was een gereserveerde byte die altijd 0 was, dus een ouder record leest als uit en de versie blijft 1 |
 | `device_id` | UUID van de cloud (36 tekens) |
 | `secret` | 48 tekens; nooit in status, log of back-up |
 | `mqtt_host`, `mqtt_port` | uit de registratie; voor een eventuele latere MQTT-verbinding |
 
-- Alleen de worker schrijft, met controle na het schrijven (zoals weer en mail). Kopieën van het secret worden gewist met `mbedtls_platform_zeroize`.
+- De worker schrijft, en de hoofdlus als de worker niets doet (de schakelaar voor besturing op afstand), met controle na het schrijven (zoals weer en mail). Kopieën van het secret worden gewist met `mbedtls_platform_zeroize`.
 - Het record komt in `scripts/check_nvs_budget.py` en de back-up van instellingen slaat het over.
 - NVS is (nog) niet versleuteld, net als het MQTT- en web-wachtwoord. Fabrieksreset wist het record.
 - De koppelcode staat alleen in RAM, met de vervaltijd als resterende seconden (de klok kan nog niet gesynchroniseerd zijn).
@@ -57,8 +58,9 @@ Schrijfacties en de koppelcode vragen bovendien dat de `Host`-header het IP-adre
 
 | Route | Doel |
 |---|---|
-| `GET /openquatt/cloud/status` | `enabled`, `state` (`off`, `registering`, `registered`, `unregistering`), `error`, `switching`, `pair_pending`, `auth_enabled`, `host_allowed`, `csrf_token`, en ter diagnose `worker_stack_min` en `internal_block_min` (bytes, 0 tot de eerste job). Geen secret, geen koppelcode. |
+| `GET /openquatt/cloud/status` | `enabled`, `state` (`off`, `registering`, `registered`, `unregistering`), `error`, `switching`, `remote_control` en `remote_switching` (besturing op afstand), `pair_pending`, `auth_enabled`, `host_allowed`, `csrf_token`, en ter diagnose `worker_stack_min` en `internal_block_min` (bytes, 0 tot de eerste job). Geen secret, geen koppelcode. |
 | `POST /openquatt/cloud/save` | `enabled=0/1` |
+| `POST /openquatt/cloud/remote` | `enabled=0/1`: besturing op afstand; `409` met `not_registered` zolang de cloud uit staat |
 | `POST /openquatt/cloud/pair` | `fresh=0/1`; geeft `200` met `code` en `expires_in_s`, of `202` zolang de code nog opgehaald wordt (opnieuw posten), of `409` met een foutcode |
 
 ## Verbinding met de cloud
@@ -97,12 +99,13 @@ De mainloop vult de status bij elke check-in in de PSRAM-opslag, met een lambda 
 | `cop` | `oq_total_cop`, bij koelen `oq_total_eer`; NaN wordt `null` |
 | `boiler_active` | `boiler_active` |
 | `silent_active` | `oq_silent_active` (nieuw veld in het protocol) |
+| `remote_control` | de schakelaar **Besturing op afstand**, door de component zelf ingevuld |
 | `supply_target` | `oq_strategy_supply_target_temp_sensor` (aanvoerdoel van de strategie) |
 | `power_demand_w` | `oq_strategy_requested_power_w_sensor` (gevraagd vermogen van de strategie) |
 | `installation` | `topology` (`single`/`duo`, uit het aantal warmtepompen), `boiler` (`none` zonder `oq_aux_heat_source_present`, anders `relay` of `opentherm` volgens `oq_boiler_connection`), `cooling_enabled` (`cooling_enable_selected`), `strategy` (`power_house`/`heating_curve` uit `oq_heat_control_mode`), `connection` (`wifi`/`ethernet` uit `oq_connection_text`), `wifi_rssi_dbm` (`oq_wifi_signal`, alleen op wifi), `chill_support` (`oq_chill_support_enabled`). Geen IP-adres. |
 | `chill_help` | waarom de warmtepomp draait terwijl er Chills actief zijn, uit `oq_chill_heat_pump_help` (*Chill warmtepomphulp*): `geen` → `none`, `alleen chill` → `chill_only`, `met huis` → `with_house` |
 | `heat_pumps[]` | per HP: `running` (`get_outputs(i).running_confirmed`), `compressor_hz`, `defrost` (zoals de web-app), `power_el_w`, `power_th_w` / koelvermogen, en wat het technische schema in de web-app toont: `compressor_hz_demand`, `water_in_temp`, `water_out_temp`, `flow_lph`, `outside_temp`, `fan_rpm`, `condenser_pressure_bar` (persdruk), `evaporator_pressure_bar` (zuigdruk), `discharge_temp` (`gas_discharge_temp`), `suction_temp` (`gas_return_temp`), `inner_coil_temp`, `evaporator_coil_temp`, `eev_steps`, `four_way_valve`, `crankcase_heater`, `bottom_plate_heater` |
-| `chills[]` | elke slot met een gekoppelde controller (`oq_chill_peer_id_N` niet leeg), ook als de Chill uit staat; `[]` zonder Chill. Per Chill: `slot` (1 of 2, het vaste adres voor latere bediening), `name` (`oq_chill_label_N`, `null` als leeg; alleen hele UTF-8-tekens, hooguit 24 bytes), `enabled`, `commissioned`, `link` (`oq_chill_link_state_N`: `unpaired`, `waiting`, `auth_failed`, `connecting`, `connected`, `disabled`), `mode` (wat OpenQuatt de Chill opdraagt, `oq_chill_cmd_mode_N`: `off`, `cooling`, `heating`), `running`, `manual_mode` (`oq_chill_manual_mode_N`: `auto`, `off`, `cool`, `heat`), `setpoint` (`oq_chill_setpoint_N`), `fan` (`oq_chill_fan_mode_N`: `low`, `normal`, `high`), `room_temp`, `humidity`, `water_in_temp`, `water_out_temp`, `flow_ok`, `fault`, `attention` en `attention_min` (waarom de Chill-controller de unit uit houdt of laat wachten, zoals de web-app: `none`, `unit_silent`, `unit_fault`, `unit_locked`, `frost_wait`, `frost_pause`, `unit_protection`, of `other` van een nieuwere controller; `null` zonder verse telemetrie), `water_tank` (`unknown`, `ok`, `half`, `full`, `missing`), `hookup_reversed`. Alleen lezen: niets in de status bedient een Chill. |
+| `chills[]` | elke slot met een gekoppelde controller (`oq_chill_peer_id_N` niet leeg), ook als de Chill uit staat; `[]` zonder Chill. Per Chill: `slot` (1 of 2, het vaste adres voor commando's), `name` (`oq_chill_label_N`, `null` als leeg; alleen hele UTF-8-tekens, hooguit 24 bytes), `enabled`, `commissioned`, `link` (`oq_chill_link_state_N`: `unpaired`, `waiting`, `auth_failed`, `connecting`, `connected`, `disabled`), `mode` (wat OpenQuatt de Chill opdraagt, `oq_chill_cmd_mode_N`: `off`, `cooling`, `heating`), `running`, `manual_mode` (`oq_chill_manual_mode_N`: `auto`, `off`, `cool`, `heat`), `setpoint` (`oq_chill_setpoint_N`), `fan` (`oq_chill_fan_mode_N`: `low`, `normal`, `high`), `room_temp`, `humidity`, `water_in_temp`, `water_out_temp`, `flow_ok`, `fault`, `attention` en `attention_min` (waarom de Chill-controller de unit uit houdt of laat wachten, zoals de web-app: `none`, `unit_silent`, `unit_fault`, `unit_locked`, `frost_wait`, `frost_pause`, `unit_protection`, of `other` van een nieuwere controller; `null` zonder verse telemetrie), `water_tank` (`unknown`, `ok`, `half`, `full`, `missing`), `hookup_reversed`, `on_mode` (`oq_chill_last_mode_N`, wat "aan" kiest: `cool` of `heat`) en `blocked` (`oq_chill_blocked_N`, waarom OpenQuatt hem tegenhoudt: `none`, `not_commissioned`, `fault`, `water_too_warm`, `water_too_cold`, `water_unknown`). |
 | `incidents_active` | aantal actieve meldingen in de lijst die dezelfde check-in meestuurt; `null` zolang de controller ze nog niet kent |
 
 Een onbekende of ongeldige waarde wordt `null`. Een check-in met alleen de status is ongeveer 0,9 KB (Single) of 1,4 KB (Duo); een Chill voegt ongeveer 0,4 KB toe. Een drukke Duo-status met twee Chills is 2,3 KB, onder de 4 KB die de cloud per status aanneemt (hosttest); bij meer dan vier Chills moet die grens omhoog. De body-buffer is 8 KB (PSRAM), genoeg voor een Duo-status met twee Chills, een historie en een handvol meldingen (hosttest: 6,6 KB); past het niet, dan vallen achtereenvolgens de status, de lijst en de historie weg.
@@ -178,6 +181,17 @@ De cloud bewaart geen historie; de controller bouwt hem bij een verzoek op de ma
 - **Geen `mktime`:** ESPHome (2026.11) stelt op de controller geen `TZ` in, maar vervangt alleen `localtime_r` door eigen tijdzonecode. `mktime` leest lokale tijd daar als UTC, waardoor elk uur een uur te laat in de historie stond. Het beleid rekent lokale datum en uur daarom om met `localtime_r` (`local_hour_start`). De hosttest blokkeert `mktime`, zodat een nieuw gebruik niet compileert.
 - Het antwoord volgt het compacte formaat uit het protocol (`start`, `step`, reeksen) en is voor een dag ongeveer 2 KB.
 
+## Commando's
+
+De cloud zet commando's in het antwoord op een check-in (`commands`, hooguit 4); de controller stuurt het resultaat direct in een nieuwe check-in (`command_results`). Er is één commando: `set_chill` met `slot` en een `mode` (`auto`, `off`, `on`, `cool`, `heat`), een `setpoint` of allebei.
+
+- **Schakelaar.** `run_commands_` weigert alles met `remote_control_off` zolang **Besturing op afstand** uit staat. Alleen `POST /openquatt/cloud/remote` zet die om, met dezelfde controles als de andere schrijfacties. De hoofdlus slaat hem op in het record zodra de worker niets doet (`apply_remote_control_`). Aanzetten geldt pas als het is opgeslagen. Uitzetten geldt meteen. Mislukt het opslaan, van aan of van uit, dan gaat de schakelaar uit en probeert de controller dat elke 10 seconden opnieuw op te slaan. Bij een nette herstart (`App.safe_reboot()`, ook na een update) slaat `teardown` een wachtend uit alsnog op. Een nieuwe registratie begint met de schakelaar uit.
+- **Controle.** Eerst schakelaar, type, leesbaarheid en verlooptijd (`command_refusal`), daarna de installatie (`chill_command_refusal`): gekoppeld, ondersteuning en Chill aan, in bedrijf gesteld, en de temperatuur binnen het bereik en de stap van het number. Alles wordt gecontroleerd voordat er iets verandert, zodat een commando nooit half uitgevoerd wordt.
+- **Uitvoering.** De lambda `chill_command` in `openquatt/oq_cloud.yaml` zet op de mainloop dezelfde select en hetzelfde number als de web-app (`oq_chill_manual_mode_N`, `oq_chill_setpoint_N`). De coördinatie met zijn vergrendelingen en watergrenzen blijft ongewijzigd. `on` telt alleen vanuit *uit* en kiest wat `oq_chill_last_mode_N` aanbiedt, zoals de knop op de Chill. Zo hangt "aan" niet af van een status die de app al even geleden kreeg.
+- **Log.** Net als de bediening in de web-app staat een commando in het gewone log (`chill`), niet in de wijzigingslog.
+- **Redenen:** `remote_control_off`, `unsupported`, `invalid`, `expired`, `unknown_chill`, `chill_off`, `not_commissioned`, `out_of_range`.
+- **Geheugen.** De commando's staan in het antwoord (`CheckInReply`) en hooguit 8 resultaten in de PSRAM-opslag van de component, samen ongeveer 0,7 KB. Er komt geen taak of verbinding bij.
+
 ## Leren (`POST /api/v1/device/learning`)
 
 Staat passief leren aan, dan krijgt de app wat de web-app onder Leren toont: de dagmetingen, de ingestelde en de geleerde woninglijn en de leerstatus. De cloud bewaart alleen de laatste versie.
@@ -211,6 +225,7 @@ Sectie **OpenQuatt Cloud** onder Instellingen › Toegang & Cloud (na Toegang & 
 
 - schakelaar met uitleg wat er gedeeld wordt en een link naar de privacyverklaring;
 - statusregel (uit, registreren, verbonden, geen verbinding met reden);
+- met een Chill: **Besturing op afstand** toestaan of uitzetten;
 - knop **App koppelen** met code, QR-code en aftelling, en **Nieuwe code**;
 - melding als web-authenticatie uitstaat.
 

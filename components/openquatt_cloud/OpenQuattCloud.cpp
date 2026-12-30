@@ -31,6 +31,7 @@ static constexpr uint32_t BOOT_CHECK_IN_SPREAD_MS = 40000;
 static constexpr uint32_t REGISTERED_CHECK_IN_MS = 2000;
 static constexpr uint32_t RETRY_MIN_MS = 5000;
 static constexpr uint32_t RETRY_MAX_MS = 300000;
+static constexpr uint32_t REMOTE_STORE_RETRY_MS = 10000;
 static constexpr uint32_t BUSY_RETRY_MS = 2000;
 // Connected while the last successful check-in is this recent; the cloud says offline after 120 s.
 static constexpr uint32_t CONNECTED_STALE_MS = 150000;
@@ -155,7 +156,18 @@ void OpenQuattCloud::request_enabled(bool enabled) {
   if (!enabled) {
     inbox_.pair_requested = false;
     published_.pair_pending = false;
+    // Meant for the registration that goes now; switching off keeps waiting in case it stays.
+    if (inbox_.remote_control) inbox_.remote_pending = false;
   }
+}
+
+bool OpenQuattCloud::request_remote_control(bool allowed) {
+  Locked locked(lock_);
+  if (!published_.registered) return false;
+  if (allowed && inbox_.enabled_pending && !inbox_.enabled) return false;
+  inbox_.remote_pending = true;
+  inbox_.remote_control = allowed;
+  return true;
 }
 
 OpenQuattCloud::PairResult OpenQuattCloud::request_pair_code(bool fresh, char* code, size_t size, uint32_t& remaining_s,
@@ -202,7 +214,9 @@ void OpenQuattCloud::loop() {
   sample_incidents_();
   if (connected_ && millis() - last_check_in_ok_ms_ >= CONNECTED_STALE_MS) set_connected_(false);
   if (phase_.load(std::memory_order_acquire) == Phase::READY) handle_result_();
-  if (phase_.load(std::memory_order_acquire) == Phase::IDLE) dispatch_();
+  if (phase_.load(std::memory_order_acquire) != Phase::IDLE) return;
+  apply_remote_control_(false);
+  dispatch_();
 }
 
 void OpenQuattCloud::set_state_(State state, const char* error) {
@@ -214,6 +228,7 @@ void OpenQuattCloud::set_state_(State state, const char* error) {
   published_.state = state;
   published_.error = error;
   published_.registered = state == State::REGISTERED;
+  published_.remote_control = record_loaded_ && storage_[0].active.remote_control == 1U;
 }
 
 void OpenQuattCloud::set_connected_(bool connected) {
@@ -260,6 +275,10 @@ void OpenQuattCloud::build_check_in_() {
   policy::StateSnapshot& snapshot = state.snapshot;
   new (&snapshot) policy::StateSnapshot();
   const bool has_state = state_provider_ && state_provider_(snapshot);
+  if (chill_command_handler_) snapshot.remote_control = remote_control_allowed_() ? 1 : 0;
+  // Results are small and someone waits for them, so every fallback below keeps them.
+  const auto* results = &state.results;
+  results_sent_ = static_cast<uint8_t>(std::min<size_t>(results->count, policy::kResultsPerCheckIn));
   // Incident changes go oldest first, a few per check-in; the list of current incidents comes last.
   const auto& queue = state.incident_queue;
   const size_t change_count = std::min<size_t>(queue.count, policy::kIncidentChangesPerCheckIn);
@@ -269,25 +288,27 @@ void OpenQuattCloud::build_check_in_() {
   incident_sent_through_ = change_count > 0 ? queue.items[change_count - 1].sequence : 0;
   policy::Buffer body(state.body, sizeof(state.body));
   if (policy::build_check_in_body(body, firmware_version_, has_state ? &snapshot : nullptr, ts, answers, answer_count,
-                                  history, &incidents))
+                                  history, &incidents, results))
     return;
   ESP_LOGW(TAG, "Check-in too large; sending it without the status");
   policy::Buffer smaller(state.body, sizeof(state.body));
-  if (policy::build_check_in_body(smaller, firmware_version_, nullptr, ts, answers, answer_count, history, &incidents))
+  if (policy::build_check_in_body(smaller, firmware_version_, nullptr, ts, answers, answer_count, history, &incidents,
+                                  results))
     return;
   // The list goes with every check-in, so it is the cheapest part to leave out next.
   const policy::IncidentReport changes_only{queue.items, change_count, nullptr};
   policy::Buffer without_list(state.body, sizeof(state.body));
   if (policy::build_check_in_body(without_list, firmware_version_, nullptr, ts, answers, answer_count, history,
-                                  &changes_only))
+                                  &changes_only, results))
     return;
   policy::Buffer without_history(state.body, sizeof(state.body));
   if (policy::build_check_in_body(without_history, firmware_version_, nullptr, ts, answers, answer_count, nullptr,
-                                  &incidents))
+                                  &incidents, results))
     return;
   incident_sent_through_ = 0;
   policy::Buffer minimal(state.body, sizeof(state.body));
-  policy::build_check_in_body(minimal, firmware_version_, nullptr, ts, answers, answer_count, nullptr);
+  policy::build_check_in_body(minimal, firmware_version_, nullptr, ts, answers, answer_count, nullptr, nullptr,
+                              results);
 }
 
 bool OpenQuattCloud::build_history_(bool week, int64_t now) {
@@ -424,6 +445,27 @@ void OpenQuattCloud::drop_answered_() {
   answered_mask_ = 0;
 }
 
+// Switching off holds at once, also while it still has to be stored.
+bool OpenQuattCloud::remote_control_allowed_() {
+  if (!record_loaded_ || storage_[0].active.remote_control != 1U) return false;
+  Locked locked(lock_);
+  return !inbox_.remote_pending || inbox_.remote_control;
+}
+
+// Carries out the commands of a check-in reply. Each one gets a result, so the app never waits in vain.
+void OpenQuattCloud::run_commands_() {
+  auto& state = storage_[0];
+  for (uint8_t index = 0; index < state.reply.command_count; ++index) {
+    const auto& command = state.reply.commands[index];
+    const int64_t now = static_cast<int64_t>(clock_->now().timestamp);
+    const char* reason = policy::command_refusal(command, remote_control_allowed_(), now);
+    if (reason == nullptr) reason = chill_command_handler_ ? chill_command_handler_(command.chill) : "unsupported";
+    if (reason != nullptr) ESP_LOGW(TAG, "Command from the cloud not carried out: %s", reason);
+    policy::push_command_result(state.results, command.id, reason);
+  }
+  state.reply.command_count = 0;
+}
+
 void OpenQuattCloud::update_ota_hold_() {
   if (ota_hold_.load(std::memory_order_acquire) &&
       millis() - ota_progress_ms_.load(std::memory_order_relaxed) >= OTA_QUIET_TIMEOUT_MS) {
@@ -454,6 +496,21 @@ void OpenQuattCloud::on_ota_global_state(ota::OTAState state, float, uint8_t, ot
 void OpenQuattCloud::on_shutdown() {
   cancel_.store(true, std::memory_order_release);
   wake_worker_();
+}
+
+// Switching remote control off has to survive the restart, also when it was asked during an update that held
+// the main loop.
+bool OpenQuattCloud::teardown() {
+  if (!storage_) return true;
+  {
+    Locked locked(lock_);
+    if (!inbox_.remote_pending || inbox_.remote_control) return true;
+  }
+  // The worker may be storing the same record; on_shutdown cancelled it.
+  if (phase_.load(std::memory_order_acquire) == Phase::REQUESTED) return false;
+  if (phase_.load(std::memory_order_acquire) == Phase::READY) handle_result_();
+  apply_remote_control_(true);
+  return true;
 }
 
 void OpenQuattCloud::wake_worker_() { openquatt_common::https_worker.wake(); }
@@ -517,12 +574,13 @@ void OpenQuattCloud::dispatch_() {
   }
 
   // Removing the registration never waits: without network or clock it is cleared locally.
+  const bool local = job == Job::UNREGISTER;
   const char* waiting = nullptr;
   if (paused_()) {
     waiting = "waiting_pause";
-  } else if (job != Job::UNREGISTER && !network::is_connected()) {
+  } else if (!local && !network::is_connected()) {
     waiting = "waiting_network";
-  } else if (job != Job::UNREGISTER && !clock_valid_()) {
+  } else if (!local && !clock_valid_()) {
     waiting = "waiting_clock";
   }
   if (waiting != nullptr) {
@@ -656,12 +714,15 @@ void OpenQuattCloud::handle_result_() {
         set_state_(State::REGISTERED, "none");
         check_in_failures_ = 0;
         request_count_ = 0;
+        state.results.count = 0;
         // A new registration starts empty in the cloud.
         learning_ = {};
         learning_failures_ = 0;
         learning_alloc_failed_ = false;
         schedule_check_in_(REGISTERED_CHECK_IN_MS);
         Locked locked(lock_);
+        // A new registration starts with remote control off, whatever was asked for the old one.
+        inbox_.remote_pending = false;
         if (state.job_code[0] != '\0') {
           std::memcpy(published_.code, state.job_code, sizeof(published_.code));
           published_.code_issued_ms = millis();
@@ -702,6 +763,7 @@ void OpenQuattCloud::handle_result_() {
         record_loaded_ = false;
         check_in_scheduled_ = false;
         request_count_ = 0;
+        state.results.count = 0;
         learning_ = {};
         learning_failures_ = 0;
         learning_alloc_failed_ = false;
@@ -712,6 +774,8 @@ void OpenQuattCloud::handle_result_() {
         set_connected_(false);
         // Removed here even when the cloud could not be reached; the app can still unpair it.
         set_state_(State::OFF, state.remote_removed ? "none" : "cloud_unreachable");
+        Locked locked(lock_);
+        inbox_.remote_pending = false;
       } else {
         set_state_(State::REGISTERED, state.error);
       }
@@ -730,6 +794,46 @@ void OpenQuattCloud::handle_result_() {
   phase_.store(Phase::IDLE, std::memory_order_release);
 }
 
+// Stores the asked position of the switch for remote control with the registration; only while the worker is idle,
+// so nothing else writes that record. Switching on counts once it is stored, switching off from the moment it was
+// asked (see remote_control_allowed_). When storing fails the switch goes off, and that is tried again until it is
+// stored: what the flash holds then is not known, and a restart would read it.
+void OpenQuattCloud::apply_remote_control_(bool now) {
+  bool wanted = false;
+  {
+    Locked locked(lock_);
+    if (!inbox_.remote_pending) return;
+    wanted = inbox_.remote_control;
+  }
+  auto& active = storage_[0].active;
+  const bool store = record_loaded_ && (remote_store_failed_ || (active.remote_control == 1U) != wanted);
+  if (store) {
+    if (!now && !wanted && remote_store_failed_ && millis() - remote_store_ms_ < REMOTE_STORE_RETRY_MS) return;
+    active.remote_control = wanted ? 1U : 0U;
+    remote_store_failed_ = !policy::valid_record(active) || !save_record_(active);
+    if (remote_store_failed_) {
+      active.remote_control = 0U;
+      remote_store_ms_ = millis();
+      ESP_LOGE(TAG, "Remote control %s could not be stored", wanted ? "on" : "off");
+      Locked locked(lock_);
+      // Stays pending as off, unless a newer choice came in.
+      if (inbox_.remote_control == wanted) inbox_.remote_control = false;
+      published_.remote_control = false;
+      if (wanted) published_.error = "persistence_failed";
+      return;
+    }
+    ESP_LOGI(TAG, "Remote control %s", wanted ? "on" : "off");
+  }
+  {
+    Locked locked(lock_);
+    // A newer choice made meanwhile stays pending.
+    if (inbox_.remote_control == wanted) inbox_.remote_pending = false;
+    published_.remote_control = record_loaded_ && active.remote_control == 1U;
+  }
+  // The app learns about the switch soon.
+  if (store && connected_ && check_in_scheduled_ && check_in_failures_ == 0) schedule_check_in_(0);
+}
+
 // Schedules the next check-in: when the cloud asks, right away while answers are waiting, or
 // with backoff and jitter after a failure.
 void OpenQuattCloud::handle_check_in_result_() {
@@ -744,7 +848,9 @@ void OpenQuattCloud::handle_check_in_result_() {
     if (state.http_status >= 400 && state.http_status < 500 && state.http_status != 401 && state.http_status != 429) {
       drop_answered_();
       policy::drop_incident_changes(state.incident_queue, incident_sent_through_);
+      policy::drop_command_results(state.results, results_sent_);
     }
+    results_sent_ = 0;
     incident_sent_through_ = 0;
     if (check_in_failures_ < 16) ++check_in_failures_;
     uint32_t delay = RETRY_MIN_MS << std::min<uint8_t>(check_in_failures_ - 1U, 6U);
@@ -766,13 +872,16 @@ void OpenQuattCloud::handle_check_in_result_() {
   drop_answered_();
   policy::drop_incident_changes(state.incident_queue, incident_sent_through_);
   incident_sent_through_ = 0;
+  policy::drop_command_results(state.results, results_sent_);
+  results_sent_ = 0;
   for (uint8_t index = 0; index < state.reply.request_count && request_count_ < policy::kMaxAnswers; ++index) {
     requests_[request_count_++] = state.reply.requests[index];
   }
-  // Answers go out right away (the cloud waits for a history for 15 s); incident changes soon.
+  run_commands_();
+  // Answers and command results go out right away (someone waits for them); incident changes soon.
   uint32_t next_ms = static_cast<uint32_t>(state.reply.next_check_in_s) * 1000U;
   if (state.incident_queue.count > 0) next_ms = std::min(next_ms, INCIDENT_CHECK_IN_MS);
-  schedule_check_in_(request_count_ > 0 ? 0U : next_ms);
+  schedule_check_in_(request_count_ > 0 || state.results.count > 0 ? 0U : next_ms);
   set_connected_(true);
   set_state_(State::REGISTERED, "none");
 }

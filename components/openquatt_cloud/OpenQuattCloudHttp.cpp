@@ -82,6 +82,13 @@ class CloudHandler : public AsyncWebHandler {
         owner_->request_enabled(truthy(request->arg("enabled")));
         send_http_status(*request, HttpStatus::ACCEPTED, R"({"ok":true})");
         return;
+      case Route::REMOTE:
+        if (owner_->request_remote_control(truthy(request->arg("enabled")))) {
+          send_http_status(*request, HttpStatus::ACCEPTED, R"({"ok":true})");
+        } else {
+          request->send(409, "application/json", R"({"ok":false,"error":"not_registered"})");
+        }
+        return;
       case Route::PAIR:
         handle_pair_(request);
         return;
@@ -92,7 +99,7 @@ class CloudHandler : public AsyncWebHandler {
   }
 
  private:
-  enum class Route : uint8_t { NONE, STATUS, SAVE, PAIR };
+  enum class Route : uint8_t { NONE, STATUS, SAVE, REMOTE, PAIR };
 
   // Keep decoded URL scratch out of response generation and mutation call chains.
   __attribute__((noinline)) static Route route_(AsyncWebServerRequest* request) {
@@ -100,6 +107,7 @@ class CloudHandler : public AsyncWebHandler {
     StringRef url = request->url_to(url_buf);
     if (request->method() == HTTP_GET && url == "/openquatt/cloud/status") return Route::STATUS;
     if (request->method() == HTTP_POST && url == "/openquatt/cloud/save") return Route::SAVE;
+    if (request->method() == HTTP_POST && url == "/openquatt/cloud/remote") return Route::REMOTE;
     if (request->method() == HTTP_POST && url == "/openquatt/cloud/pair") return Route::PAIR;
     return Route::NONE;
   }
@@ -168,11 +176,15 @@ bool OpenQuattCloud::write_status(httpd_req_t* req, bool host_allowed) {
   Published snapshot;
   bool switching = false;
   bool switching_to = false;
+  bool remote_switching = false;
+  bool remote_control = false;
   {
     xSemaphoreTake(lock_, portMAX_DELAY);
     snapshot = published_;
     switching = inbox_.enabled_pending;
     switching_to = inbox_.enabled;
+    remote_switching = inbox_.remote_pending;
+    remote_control = remote_switching ? inbox_.remote_control : snapshot.remote_control;
     xSemaphoreGive(lock_);
   }
   mbedtls_platform_zeroize(snapshot.code, sizeof(snapshot.code));
@@ -190,6 +202,13 @@ bool OpenQuattCloud::write_status(httpd_req_t* req, bool host_allowed) {
   policy::append_json_string(out, snapshot.error);
   out.append(R"(,"switching":)");
   out.append(switching ? "true" : "false");
+  // Missing in firmware without commands, so the web app only shows the switch where it works.
+  if (chill_command_handler_) {
+    out.append(R"(,"remote_control":)");
+    out.append(remote_control ? "true" : "false");
+    out.append(R"(,"remote_switching":)");
+    out.append(remote_switching ? "true" : "false");
+  }
   out.append(R"(,"pair_pending":)");
   out.append(snapshot.pair_pending ? "true" : "false");
   out.append(R"(,"auth_enabled":)");

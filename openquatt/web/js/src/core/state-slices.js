@@ -284,6 +284,8 @@ export function createSecurityState() {
     cloudBusy: false,
     cloudError: "",
     cloudConfirmOff: false,
+    cloudRemoteBusy: false,
+    cloudRemoteError: "",
     cloudPairCode: "",
     cloudPairExpiresAt: 0,
     cloudPairBusy: false,
