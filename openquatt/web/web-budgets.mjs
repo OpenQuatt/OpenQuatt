@@ -9,7 +9,7 @@ export const WEB_BUNDLE_BUDGETS = [
     // Per-Chill sharing, ID synchronization and fresh clear confirmation: +10,398 B raw /
     // +3,056 B gzip versus dev c39b29b8 (Node 24.14.1).
     // Relative gzip limits remain unchanged; the raw allowance includes 0.5% headroom over the local build.
-    rawGrowthAllowance: 29_186,
+    rawGrowthAllowance: 29_480,
     // Includes passive learning, trend goals, the curve editor and air-purge status.
     // With daily-learning UI and legacy compatibility, plus the performance invitation.
     // dev baseline: 1,308,178 B; invitation adds ~7.5 kB raw / ~2.6 kB gzip on Node 24.14.1.
@@ -172,9 +172,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Merged bundle versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1):
     // raw 1,823,066 B; gzip 520,201 -> 536,318 B (+16,117 B, +3.10%).
     // One-time gzip migration ceiling; the regular relative limit resumes after merge.
-    // Local Node v26.9.0/npm 9.2.0 build: 1,825,429 B raw / 536,980 B gzip; ceilings add 0.5% headroom.
+    // Hydronic correction status and scale factor: +293 B raw / +112 B gzip versus the prior local build.
+    // Local Node v26.9.0/npm 9.2.0 build: 1,825,722 B raw / 537,092 B gzip; ceilings add 0.5% headroom.
     raw: 1_805_371,
-    gzipBaselineCeiling: 539_665,
+    gzipBaselineCeiling: 539_778,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
