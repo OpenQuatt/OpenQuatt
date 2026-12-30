@@ -5,8 +5,8 @@
 
 namespace oq_flow_calibration {
 
-// pulse_meter sends zero once when pulses stop, possibly before the run.
-// Its expired receipt only permits a retry. It never counts as a fresh sample.
+// pulse_meter sends zero once when pulses stop.
+// Its expired receipt can mark the lower limit. It never counts as a fresh sample.
 inline bool silent_controller_meter(uint8_t route, bool duo, const oq_sources::RawFloatReceipt& raw, uint64_t now) {
   const bool local = route == static_cast<uint8_t>(oq_input_source::FlowRoute::CONTROLLER) ||
                      (!duo && route == oq_input_source::V1_AGGREGATE_ROUTE);

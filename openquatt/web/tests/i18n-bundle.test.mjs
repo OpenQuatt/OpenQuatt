@@ -29,6 +29,15 @@ async function buildCompactFixture() {
     import { renderOduDefrostModal } from "./features/odu-defrost.js";
     import { state } from "./core/state.js";
     import { renderMeasurementArchive } from "./settings/measurement-archive.js";
+    import { getSettingsServiceModel } from "./settings/service.js";
+    export function readFlowFailure(locale, cause) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      state.entities = {
+        flowCalibrationStart: { value: false }, flowCalibrationAbort: { value: false },
+        flowCalibrationStatus: { state: "FAILED: " + cause + " (iPWM 650)" },
+      };
+      return getSettingsServiceModel().tasks.find(task => task.key === "flow-calibration").renderCard();
+    }
     import { renderSettingsPrivacySection } from "./settings/privacy.js";
     import { handleContractPlannerAction, renderContractPlanner, renderTariffWorkspace } from "./settings/tariff-contract-planner.js";
     import { updateTariffWorkspace } from "./core/tariff-contracts.js";
@@ -123,6 +132,12 @@ async function buildCompactFixture() {
 
 test("compact i18n build keeps both locales and dynamic incident keys", async () => {
   const { module, output } = await buildCompactFixture();
+  for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+    for (const [cause, key] of [["missing flow", "flowMissing"], ["pump unconfirmed", "flowPumpUnconfirmed"], ["unstable flow", "flowUnstable"]]) {
+      const expected = catalogue.settingsService[key].replace("{ipwm}", "650");
+      assert.ok(module.readFlowFailure(locale, cause).includes(expected), expected);
+    }
+  }
   assert.deepEqual(module.readTranslations("nl", "fault"), {
     on: nl.common.on,
     automatic: nl.options.Auto,

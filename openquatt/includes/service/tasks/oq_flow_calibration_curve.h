@@ -19,7 +19,8 @@ constexpr uint64_t SAMPLE_INTERVAL_MS = 4000;
 constexpr uint64_t STEP_TIMEOUT_MS = 100000;
 constexpr size_t SAMPLE_COUNT = 3;
 
-// Only the first slot may be absent. Keep the NVS and backup layouts unchanged.
+// Store slowest first as before. Only 850 and 750 may be absent.
+constexpr size_t MIN_POINTS = POINT_COUNT - 2;
 // Older firmware rejects the negative value instead of extrapolating from it.
 constexpr float SKIPPED = -1.0f;
 
@@ -28,7 +29,10 @@ struct Curve {
   uint32_t context = 0;
   std::array<float, POINT_COUNT> lph{};
 
-  size_t first() const { return lph.front() == SKIPPED ? 1 : 0; }
+  size_t first() const {
+    if (lph[0] != SKIPPED) return 0;
+    return lph[1] == SKIPPED ? 2 : 1;
+  }
   float minimum() const { return lph[first()]; }
 
   bool valid() const {
@@ -89,20 +93,21 @@ class Sweep {
   void start(uint32_t context, uint64_t now) {
     *this = {};
     curve_.context = context;
+    curve_.lph.fill(NAN);
     started_at_ = now;
     step_since_ = now;
   }
 
-  int target() const { return FIRST_IPWM - static_cast<int>(point_) * IPWM_STEP; }
+  int target() const { return LAST_IPWM + static_cast<int>(point_) * IPWM_STEP; }
   size_t point() const { return point_; }
-  size_t completed() const { return point_ - curve_.first(); }
+  size_t completed() const { return point_; }
   size_t total() const { return POINT_COUNT - curve_.first(); }
   uint64_t step_since() const { return step_since_; }
   uint64_t command_age_ms(uint64_t now) const { return command_since_ ? now - command_since_ : 0; }
   const Curve& curve() const { return curve_; }
 
   uint64_t remaining_seconds(uint64_t now, uint64_t poll_ms) const {
-    if (point_ == POINT_COUNT) return 0;
+    if (point_ == total()) return 0;
     const uint64_t default_step = std::min(SETTLE_MS + SAMPLE_COUNT * poll_ms, STEP_TIMEOUT_MS);
     const uint64_t expected_step = completed() ? (step_since_ - started_at_) / completed() : default_step;
     const uint64_t elapsed = std::min(now - step_since_, STEP_TIMEOUT_MS);
@@ -114,30 +119,25 @@ class Sweep {
 
   Progress sample(uint64_t now, bool command_confirmed, uint64_t received, float lph, uint64_t newest_received = 0,
                   Feedback feedback = Feedback::RUNNING, bool silent_local_meter = false) {
-    if (point_ == POINT_COUNT) return Progress::COMPLETE;
+    if (point_ == total()) return Progress::COMPLETE;
     if (!command_confirmed)
       command_since_ = 0;
     else if (!command_since_)
       command_since_ = now;
     if (command_confirmed && feedback == Feedback::FAULT) return Progress::PUMP_FAULT;
-    // Only skip 850 at its normal deadline. Require sustained evidence across
-    // multiple feedback polls, never a single late reading or a stalled loop.
-    const bool retry =
-        !point_ && command_confirmed &&
-        ((feedback == Feedback::RUNNING && silent_local_meter) ||
-         (feedback == Feedback::BELOW_RANGE && (silent_local_meter || (std::isfinite(lph) && lph >= 0))));
-    if (!retry || now - last_tick_ > 3000) retry_since_ = 0;
+    // End only at the slow end of the sweep, after sustained evidence across
+    // multiple polls. A low feedback value is only tolerated at 850.
+    const bool at_limit = point_ >= MIN_POINTS && command_confirmed &&
+                          ((feedback == Feedback::RUNNING && silent_local_meter) ||
+                           (target() == FIRST_IPWM && feedback == Feedback::BELOW_RANGE &&
+                            (silent_local_meter || (std::isfinite(lph) && lph >= 0))));
+    if (!at_limit || now - last_tick_ > 3000) limit_since_ = 0;
     last_tick_ = now;
-    if (retry && !retry_since_) retry_since_ = now;
+    if (at_limit && !limit_since_) limit_since_ = now;
     if (now - step_since_ >= STEP_TIMEOUT_MS) {
-      if (!retry_since_ || now - retry_since_ < 20000) return Progress::TIMEOUT;
-      curve_.lph[0] = SKIPPED;
-      point_ = 1;
-      started_at_ = step_since_ = now;
-      command_since_ = 0;
-      confirmed_since_ = 0;
-      count_ = 0;
-      return Progress::NEXT;
+      if (!limit_since_ || now - limit_since_ < 20000) return Progress::TIMEOUT;
+      std::fill_n(curve_.lph.begin(), POINT_COUNT - point_, SKIPPED);
+      return curve_.valid() ? Progress::COMPLETE : Progress::IMPLAUSIBLE;
     }
     if (!command_confirmed || feedback != Feedback::RUNNING) {
       confirmed_since_ = 0;
@@ -167,11 +167,12 @@ class Sweep {
       return Progress::WAITING;
     }
 
-    const float previous = completed() ? curve_.lph[point_ - 1] : 0.0f;
-    // A verified zero is valid at low drive before the meter starts reporting flow.
-    if ((median == 0.0f && previous > 0.0f) || median + tolerance < previous) return Progress::IMPLAUSIBLE;
-    curve_.lph[point_++] = std::max(previous, median);
-    if (point_ == POINT_COUNT) return curve_.valid() ? Progress::COMPLETE : Progress::IMPLAUSIBLE;
+    // Measure fastest first, keeping the NVS and backup order unchanged.
+    const size_t slot = POINT_COUNT - 1 - point_;
+    const float previous = point_ ? curve_.lph[slot + 1] : median;
+    if ((median == 0.0f && point_ < MIN_POINTS) || median > previous + tolerance) return Progress::IMPLAUSIBLE;
+    curve_.lph[slot] = std::min(previous, median);
+    if (++point_ == POINT_COUNT) return curve_.valid() ? Progress::COMPLETE : Progress::IMPLAUSIBLE;
 
     step_since_ = now;
     command_since_ = 0;
@@ -187,7 +188,7 @@ class Sweep {
   size_t count_ = 0;
   uint64_t started_at_ = 0;
   uint64_t step_since_ = 0;
-  uint64_t retry_since_ = 0;
+  uint64_t limit_since_ = 0;
   uint64_t last_tick_ = 0;
   uint64_t command_since_ = 0;
   uint64_t confirmed_since_ = 0;

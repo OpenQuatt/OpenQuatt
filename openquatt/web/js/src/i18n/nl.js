@@ -3107,7 +3107,7 @@ export default {
     flowMissing: "Geen actuele flowmeting bij iPWM {ipwm}.",
     flowUnstable: "Geen drie stabiele flowmetingen bij iPWM {ipwm}.",
     flowCalibrationCopy: "Meet de flow en sla de ijklijn op.",
-    flowCalibrationModalCopy: "Hoe lager de iPWM, hoe sneller de pomp draait. Bij uitblijvende lokale pulsen of te lage pompfeedback op 850 probeert OpenQuatt het vanaf 750.",
+    flowCalibrationModalCopy: "De pomp begint op de hoogste snelheid (50 iPWM) en vertraagt in stappen tot 850 iPWM. Vallen de lokale pulsen weg bij 750 of 850, dan kan OpenQuatt de ijklijn met zeven of acht meetpunten opslaan.",
     flowCalibrationStart: "Start meting",
     flowCalibrationStop: "Breek meting af",
     flowCalibrationPreviousCurve: "Eerder opgeslagen ijklijn",

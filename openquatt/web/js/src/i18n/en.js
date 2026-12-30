@@ -3107,7 +3107,7 @@ export default {
     flowMissing: "No recent flow reading at iPWM {ipwm}.",
     flowUnstable: "No three stable readings at iPWM {ipwm}.",
     flowCalibrationCopy: "Measure and save the pump curve.",
-    flowCalibrationModalCopy: "Lower iPWM means higher speed. If local pulses stop or pump feedback is too low at 850, the curve starts at 750.",
+    flowCalibrationModalCopy: "The pump starts at full speed (50 iPWM) and slows in steps to 850 iPWM. If local pulses stop at 750 or 850, OpenQuatt can save the curve with seven or eight points.",
     flowCalibrationStart: "Start measurement",
     flowCalibrationStop: "Abort measurement",
     flowCalibrationPreviousCurve: "Previously saved curve",
