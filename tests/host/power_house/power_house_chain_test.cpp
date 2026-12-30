@@ -120,12 +120,12 @@ enum : uint8_t {
 };
 }  // namespace openquatt_decision_log
 
-namespace oq_sensor_source {
+namespace oq_flow_calibration {
 struct TestSource {
-  float circulation_flow_lph(uint64_t, float) const { return 800.0f; }
+  float start_flow_lph(uint64_t, float) const { return 800.0f; }
 };
 inline TestSource runtime() { return {}; }
-}  // namespace oq_sensor_source
+}  // namespace oq_flow_calibration
 
 namespace oq_power_house_runtime {
 struct Runtime {
