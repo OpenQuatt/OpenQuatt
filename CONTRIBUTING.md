@@ -167,7 +167,12 @@ For C/C++ source files, install the exact version from `.clang-format-version` a
 - `npm run check:cpp-format`
 - `npm run fix:cpp-format`
 
-The formatting commands reject any version other than the one pinned in `.clang-format-version` and include both tracked and new, non-ignored C/C++ files. If `clang-format` is installed but not in `PATH`, set `CLANG_FORMAT_BIN` to the executable path before running the npm command. CI enforces the same version and formatting, so run the local fix command before opening or updating a pull request.
+The formatting commands reject any version other than the one pinned in `.clang-format-version` and include both tracked and new, non-ignored C/C++ files. If `clang-format` is installed but not in `PATH`, set `CLANG_FORMAT_BIN` to the executable path before running the npm command. Alternatively, when the pinned formatter and Python are available in `.venv`, run the helper directly:
+
+- `CLANG_FORMAT_BIN=.venv/bin/clang-format .venv/bin/python scripts/cpp_format.py check`
+- `CLANG_FORMAT_BIN=.venv/bin/clang-format .venv/bin/python scripts/cpp_format.py fix`
+
+CI enforces the same version and formatting, so run the local fix command before opening or updating a pull request.
 
 For quick iterations, the standalone checks remain useful:
 
