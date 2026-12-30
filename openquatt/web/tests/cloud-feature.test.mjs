@@ -51,6 +51,7 @@ beforeEach(() => {
   setLocale("nl");
   Object.assign(state, {
     cloudStatus: null, cloudLoadError: "", cloudBusy: false, cloudError: "", cloudConfirmOff: false,
+    cloudRemoteBusy: false, cloudRemoteError: "", entities: {},
     cloudPairCode: "", cloudPairExpiresAt: 0, cloudPairBusy: false, cloudPairError: "",
   });
 });
@@ -135,6 +136,36 @@ test("a registered controller offers a pairing code and shows it with a QR code"
   assert.match(html, /<svg class="oq-cloud-qr"/);
   assert.match(html, /data-oq-cloud-countdown/);
   assert.match(html, /Nog 9:(29|30) geldig/);
+});
+
+test("control from the app is a local switch, off by default and only with a Chill", () => {
+  const registered = { enabled: true, state: "registered" };
+  const withChills = (count) => ({
+    chillSupportEnabled: { state: "ON", value: true }, chillFleetConfigured: { state: String(count), value: count },
+  });
+  // Firmware without commands, and a house without a Chill: no switch.
+  state.entities = withChills(1);
+  state.cloudStatus = status(registered);
+  assert.equal(state.cloudStatus.remoteControl, null);
+  assert.doesNotMatch(renderSettingsCloudSection(), /cloud-remote/);
+  state.entities = withChills(0);
+  state.cloudStatus = status({ ...registered, remote_control: false });
+  assert.doesNotMatch(renderSettingsCloudSection(), /cloud-remote/);
+  // Switched on before, so it can still be switched off.
+  state.cloudStatus = status({ ...registered, remote_control: true });
+  assert.match(renderSettingsCloudSection(), /data-oq-action="cloud-remote-off"/);
+
+  state.entities = withChills(1);
+  state.cloudStatus = status({ ...registered, remote_control: false });
+  assert.match(renderSettingsCloudSection(), /data-oq-action="cloud-remote-on">\s*Toestaan/);
+  state.cloudStatus = status({ ...registered, remote_control: true, remote_switching: true });
+  assert.match(renderSettingsCloudSection(), /data-oq-action="cloud-remote-off" disabled/);
+  assert.equal(isCloudStatusSettling(state.cloudStatus), true);
+  state.cloudStatus = status({ ...registered, remote_control: false, host_allowed: false });
+  assert.match(renderSettingsCloudSection(), /data-oq-action="cloud-remote-on" disabled/);
+  // Off with the cloud itself.
+  state.cloudStatus = status({ remote_control: false });
+  assert.doesNotMatch(renderSettingsCloudSection(), /cloud-remote/);
 });
 
 test("switching off asks for confirmation first", () => {

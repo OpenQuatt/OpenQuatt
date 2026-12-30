@@ -361,7 +361,7 @@ int main() {
       std::string(check_in.c_str()) ==
       R"({"v":1,"fw":"v0.64.0","state":{"v":1,"ts":1765292645,"mode":"heating","room_temp":20.4,)"
       R"("room_setpoint":null,"outside_temp":null,"supply_temp":null,"return_temp":null,"flow_lph":780,)"
-      R"("power_el_w":null,"power_th_w":null,"cop":4.26,"boiler_active":false,"silent_active":null,)"
+      R"("power_el_w":null,"power_th_w":null,"cop":4.26,"boiler_active":false,"silent_active":null,"remote_control":null,)"
       R"("supply_target":34.6,"power_demand_w":null,"installation":{"topology":"duo","boiler":"opentherm",)"
       R"("cooling_enabled":false,"strategy":"power_house","connection":"wifi","wifi_rssi_dbm":-61,)"
       R"("chill_support":null},"chill_help":null,"heat_pumps":[{"id":1,"running":true,"compressor_hz":48,"defrost":false,"power_el_w":820,"power_th_w":3550,)"
@@ -461,6 +461,9 @@ int main() {
   zolder.attention = policy::chill_attention_name(0);
   zolder.attention_min = 3;
   zolder.water_tank = policy::chill_water_tank_name("ok");
+  zolder.on_mode = policy::chill_manual_mode_name("verwarmen");
+  zolder.blocked = policy::chill_blocked_name("water te koud");
+  chill_state.remote_control = 1;
   // A paired unit without a label or any reading yet.
   chill_state.chills[1].slot = 2;
   chill_state.chills[1].enabled = 0;
@@ -476,12 +479,19 @@ int main() {
              R"("link":"connected","mode":"heating","running":true,"manual_mode":"auto","setpoint":22.0,)"
              R"("fan":"normal","room_temp":16.3,"humidity":55,"water_in_temp":29.0,"water_out_temp":25.0,)"
              R"("flow_ok":true,"fault":false,"attention":"none","attention_min":3,"water_tank":"ok",)"
-             R"("hookup_reversed":false},)"
+             R"("hookup_reversed":false,"on_mode":"heat","blocked":"water_too_cold"},)"
              R"({"slot":2,"name":null,"enabled":false,"commissioned":false,"link":"disabled","mode":null,)"
              R"("running":null,"manual_mode":null,"setpoint":null,"fan":null,"room_temp":null,"humidity":null,)"
              R"("water_in_temp":null,"water_out_temp":null,"flow_ok":null,"fault":null,"attention":null,)"
-             R"("attention_min":null,"water_tank":null,"hookup_reversed":null}],"incidents_active":null})") !=
-         std::string::npos);
+             R"("attention_min":null,"water_tank":null,"hookup_reversed":null,"on_mode":null,"blocked":null}],)"
+             R"("incidents_active":null})") != std::string::npos);
+  assert(chill_text.find(R"(,"remote_control":true,)") != std::string::npos);
+  assert(std::strcmp(policy::chill_blocked_name("geen"), "none") == 0);
+  assert(std::strcmp(policy::chill_blocked_name("niet in bedrijf gesteld"), "not_commissioned") == 0);
+  assert(std::strcmp(policy::chill_blocked_name("storing"), "fault") == 0);
+  assert(std::strcmp(policy::chill_blocked_name("water te warm"), "water_too_warm") == 0);
+  assert(std::strcmp(policy::chill_blocked_name("geen watertemp"), "water_unknown") == 0);
+  assert(policy::chill_blocked_name("iets anders") == nullptr && policy::chill_blocked_name(nullptr) == nullptr);
 
   char small_data[64];
   policy::Buffer small(small_data, sizeof(small_data));
@@ -819,6 +829,116 @@ int main() {
   assert(reply.new_secret[0] == '\0');
   assert(reply.next_check_in_s == policy::kCheckInMinS);
 
+  // Commands: a cloud without them sends none (above); an unknown or unreadable one stays, to be
+  // rejected; one without a usable ID cannot be answered and is skipped.
+  assert(reply.command_count == 0);
+  const std::string commands =
+      R"({"v":1,"requests":[],"commands":[)"
+      R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000021","type":"set_chill",)"
+      R"("params":{"slot":2,"mode":"on","setpoint":21.5},"exp":1765292700},)"
+      R"({"v":1,"id":"NOT-A-UUID","type":"set_chill","params":{"slot":1,"mode":"off"},"exp":1765292700},)"
+      R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000022","type":"set_silent_mode","params":{},"exp":1765292700},)"
+      R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000023","type":"set_chill","params":{"slot":1,"mode":"boost"},)"
+      R"("exp":1765292700}],"next_check_in_s":5})";
+  assert(policy::parse_check_in_reply(commands.data(), commands.size(), reply));
+  assert(reply.next_check_in_s == 5 && reply.request_count == 0 && reply.command_count == 3);
+  assert(std::strcmp(reply.commands[0].id, "019b0c61-0000-7000-8000-000000000021") == 0);
+  assert(reply.commands[0].kind == policy::CommandKind::SET_CHILL && reply.commands[0].expires_at == 1765292700);
+  assert(reply.commands[0].chill.slot == 2 && reply.commands[0].chill.mode == policy::ChillCommandMode::ON);
+  assert(reply.commands[0].chill.setpoint == 21.5F);
+  assert(reply.commands[1].kind == policy::CommandKind::UNSUPPORTED);
+  assert(reply.commands[2].kind == policy::CommandKind::INVALID);
+  // The switch decides first, then the type, the values and the time.
+  const auto refusal = [](const char* reason, const char* expected) {
+    return reason != nullptr && std::strcmp(reason, expected) == 0;
+  };
+  assert(policy::command_refusal(reply.commands[0], true, 1765292700) == nullptr);
+  assert(refusal(policy::command_refusal(reply.commands[0], true, 1765292701), "expired"));
+  for (const auto& command : {reply.commands[0], reply.commands[1], reply.commands[2]}) {
+    assert(refusal(policy::command_refusal(command, false, 1765292645), "remote_control_off"));
+  }
+  assert(refusal(policy::command_refusal(reply.commands[1], true, 1765292645), "unsupported"));
+  assert(refusal(policy::command_refusal(reply.commands[2], true, 1765292645), "invalid"));
+  for (const char* params :
+       {R"({"slot":0,"mode":"off"})", R"({"slot":1.5,"mode":"off"})", R"({"slot":256,"mode":"off"})",
+        R"({"slot":"1","mode":"off"})", R"({"mode":"off"})", R"({"slot":1})", R"({"slot":1,"mode":null})",
+        R"({"slot":1,"setpoint":"20"})", R"({"slot":1,"setpoint":-20})", R"({"slot":1,"setpoint":2e1})",
+        R"({"slot":1,"mode":"off","setpoint":null})"}) {
+    const std::string bad = std::string(R"({"requests":[],"commands":[{"id":"019b0c61-0000-7000-8000-000000000024",)") +
+                            R"("type":"set_chill","exp":1765292700,"params":)" + params + "}]}";
+    assert(policy::parse_check_in_reply(bad.data(), bad.size(), reply));
+    assert(reply.command_count == 1 && reply.commands[0].kind == policy::CommandKind::INVALID);
+  }
+  // No expiry is unreadable too: such a command could still act much later.
+  const std::string timeless = R"({"requests":[],"commands":[{"id":"019b0c61-0000-7000-8000-000000000024",)"
+                               R"("type":"set_chill","params":{"slot":1,"mode":"heat"}}]})";
+  assert(policy::parse_check_in_reply(timeless.data(), timeless.size(), reply));
+  assert(reply.commands[0].kind == policy::CommandKind::INVALID);
+
+  // What the installation refuses, checked before anything changes.
+  policy::ChillCommand chill_command;
+  chill_command.slot = 1;
+  chill_command.mode = policy::ChillCommandMode::HEAT;
+  policy::ChillTarget target;
+  target.setpoint_min = 16.0F;
+  target.setpoint_max = 31.0F;
+  target.setpoint_step = 0.5F;
+  assert(refusal(policy::chill_command_refusal(chill_command, target), "unknown_chill"));
+  target.paired = true;
+  assert(refusal(policy::chill_command_refusal(chill_command, target), "chill_off"));
+  target.active = true;
+  assert(refusal(policy::chill_command_refusal(chill_command, target), "not_commissioned"));
+  target.commissioned = true;
+  assert(policy::chill_command_refusal(chill_command, target) == nullptr);
+  for (const float value : {16.0F, 16.5F, 21.5F, 31.0F}) {
+    chill_command.setpoint = value;
+    assert(policy::chill_command_refusal(chill_command, target) == nullptr);
+  }
+  for (const float value : {0.0F, 15.5F, 20.3F, 31.5F, 100.0F}) {
+    chill_command.setpoint = value;
+    assert(refusal(policy::chill_command_refusal(chill_command, target), "out_of_range"));
+  }
+  chill_command.setpoint = 20.0F;
+  assert(refusal(policy::chill_command_refusal(chill_command, policy::ChillTarget{true, true, true}), "out_of_range"));
+
+  // The manual mode per command. "on" acts like the button on the Chill: only from "uit".
+  using Mode = policy::ChillCommandMode;
+  assert(policy::chill_command_option(Mode::KEEP, "uit", "koelen") == nullptr);
+  assert(refusal(policy::chill_command_option(Mode::AUTO, "uit", "koelen"), "auto"));
+  assert(refusal(policy::chill_command_option(Mode::OFF, "auto", "koelen"), "uit"));
+  assert(refusal(policy::chill_command_option(Mode::COOL, "uit", "verwarmen"), "koelen"));
+  assert(refusal(policy::chill_command_option(Mode::HEAT, "koelen", "koelen"), "verwarmen"));
+  assert(refusal(policy::chill_command_option(Mode::ON, "uit", "koelen"), "koelen"));
+  assert(refusal(policy::chill_command_option(Mode::ON, "uit", "verwarmen"), "verwarmen"));
+  assert(refusal(policy::chill_command_option(Mode::ON, "uit", nullptr), "auto"));
+  assert(policy::chill_command_option(Mode::ON, "auto", "koelen") == nullptr);
+  assert(policy::chill_command_option(Mode::ON, "verwarmen", "koelen") == nullptr);
+
+  // Results: at most a few per check-in, dropped once sent; the oldest makes room.
+  policy::CommandResults results;
+  policy::push_command_result(results, "019b0c61-0000-7000-8000-000000000021", nullptr);
+  policy::push_command_result(results, "019b0c61-0000-7000-8000-000000000022", "unsupported");
+  char results_data[512];
+  policy::Buffer results_json(results_data, sizeof(results_data));
+  assert(policy::build_check_in_body(results_json, "v0.68.0", nullptr, 0, nullptr, 0, nullptr, nullptr, &results));
+  assert(std::string(results_json.c_str()) ==
+         R"({"v":1,"fw":"v0.68.0","command_results":[)"
+         R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000021","status":"applied"},)"
+         R"({"v":1,"id":"019b0c61-0000-7000-8000-000000000022","status":"rejected","reason":"unsupported"}]})");
+  policy::drop_command_results(results, 1);
+  assert(results.count == 1 && std::strcmp(results.items[0].reason, "unsupported") == 0);
+  policy::drop_command_results(results, 4);
+  assert(results.count == 0);
+  for (int index = 0; index < 9; ++index) {
+    policy::push_command_result(results, "019b0c61-0000-7000-8000-000000000021", index == 8 ? "expired" : nullptr);
+  }
+  assert(results.count == policy::kMaxCommandResults && results.items[7].reason != nullptr);
+
+  // A record from before the switch reads as off: the byte was reserved and zero.
+  policy::Record old_record = valid_record();
+  assert(old_record.remote_control == 0 && policy::valid_record(old_record));
+  static_assert(sizeof(policy::Record) == 188);
+
   const std::string slow = R"({"requests":[],"next_check_in_s":99999})";
   assert(policy::parse_check_in_reply(slow.data(), slow.size(), reply));
   assert(reply.next_check_in_s == policy::kCheckInMaxS);
@@ -987,6 +1107,8 @@ int main() {
       unit.attention = "unit_protection";
       unit.attention_min = 65535;
       unit.water_tank = "missing";
+      unit.on_mode = "heat";
+      unit.blocked = "not_commissioned";
     }
     // The cloud takes a status of at most 4096 bytes (MAX_PAYLOAD_BYTES), with room to spare.
     char busy_state_data[4096];
@@ -1035,10 +1157,14 @@ int main() {
         {"019b0c61-0000-7000-8000-000000000013", policy::RequestKind::UNSUPPORTED},
         {"019b0c61-0000-7000-8000-000000000014", policy::RequestKind::UNSUPPORTED},
     };
+    policy::CommandResults busy_results;
+    for (size_t index = 0; index < policy::kResultsPerCheckIn; ++index) {
+      policy::push_command_result(busy_results, "019b0c61-0000-7000-8000-000000000015", "remote_control_off");
+    }
     static char busy_data[policy::kCheckInBodyMax];
     policy::Buffer busy(busy_data, sizeof(busy_data));
     assert(policy::build_check_in_body(busy, "v0.65.0-dev.20261212", &busy_state, now, busy_answers, 4, &history,
-                                       &busy_report));
+                                       &busy_report, &busy_results));
     assert(std::strstr(busy.c_str(), R"("status":"ok")") != nullptr);
     assert(std::strlen(busy.c_str()) + 256 < policy::kCheckInBodyMax);  // With some room to spare.
   }

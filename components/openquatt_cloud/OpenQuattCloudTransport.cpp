@@ -38,7 +38,7 @@ void OpenQuattCloud::https_worker_service() {
   const uint64_t started = transport_ms();
   state.internal_largest_low = 0;
   // At most one TLS session at a time: the one-shot jobs open their own connection.
-  if (state.job != Job::CHECK_IN && state.job != Job::LEARNING) close_session_();
+  if (state.job == Job::REGISTER || state.job == Job::PAIR_CODE || state.job == Job::UNREGISTER) close_session_();
   switch (state.job) {
     case Job::REGISTER:
       state.result_ok = register_job_();
