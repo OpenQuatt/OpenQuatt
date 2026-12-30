@@ -45,6 +45,7 @@ def sdk_select_source():
 
 
 SDK_STUB = r'''#pragma once
+#include "esphome/core/log.h"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -113,6 +114,7 @@ class ModbusSelect {
 
 LOG_STUB = r'''#pragma once
 #define ESP_LOGD(tag, ...) do { (void)(tag); } while (0)
+#define ESP_LOGI(tag, ...) do { (void)(tag); } while (0)
 #define ESP_LOGV(tag, ...) do { (void)(tag); } while (0)
 #define ESP_LOGW(tag, ...) do { (void)(tag); } while (0)
 inline unsigned sdk_errors = 0;
@@ -245,6 +247,75 @@ int main() {
     test_now_ms+=oq_boot_resume::COMMAND_FRESH_MS+1;
     reads.back()({0,6});
     assert(boot.level()==0);
+  }
+  // The regular R1999 polls at 108 s and 138 s straddle both the
+  // takeover write and the 120 s deadline. Only a fresh reply can confirm it.
+  for (int hp=0;hp<(OQ_TOPOLOGY_DUO?2:1);++hp) {
+    enum Reply { MATCH, MISSING, WRONG, CANCELLED, SUPERSEDED, LATE, REJECTED, NO_MODE, RETRY };
+    for (auto reply : {MATCH, MISSING, WRONG, CANCELLED, SUPERSEDED, LATE, REJECTED, NO_MODE, RETRY}) {
+      setup();
+      auto& boot=*oq_incident_manager.boot_resume(hp+1);
+      auto& reads=openquatt_modbus_shim::reads[hp];
+      reads.clear();
+      auto& previous=hp==0?hp1_last_commanded_physical_level:hp2_last_commanded_physical_level;
+      previous=8;
+      auto level=select_for(hp,1999,gates[hp][1]);
+      boot.begin(true,0);
+      for (uint32_t t=18000;t<=108000;t+=10000) {
+        boot.observe(3999,2,t);
+        if ((t-18000)%30000==0) boot.observe(1999,8,t);
+        boot.observe(2099,2,t);
+        boot.observe(2103,52,t);
+        assert(boot.update(t,{false,true,false,t<56000},t==108000)==(t==108000?8:0));
+      }
+      test_now_ms=110800;
+#if OQ_TOPOLOGY_DUO
+      auto& raw=hp==0?oq_sources::hp1:oq_sources::hp2;
+#else
+      auto& raw=oq_sources::hp1;
+#endif
+      raw.outside.observe(5,test_now_ms,true);
+      raw.water_in.observe(30,test_now_ms,true);
+      raw.water_out.observe(35,test_now_ms,true);
+      raw.working_mode.observe(2,test_now_ms,true);
+      raw.compressor_frequency.observe(52,test_now_ms,true);
+      raw.defrost.observe(0,test_now_ms,true);
+      raw.status_2119.observe(0,test_now_ms,true);
+      auto& cycle=(hp==0?hp1_odu_defrost:hp2_odu_defrost).cycle;
+      cycle.observe_mode(2,test_now_ms);
+      cycle.observe_bit(false,test_now_ms);
+      oq_boot_resume_runtime::minimum_flow_lph=400;
+      oq_boot_resume_runtime::read_sources=[](uint64_t) {
+        return oq_boot_resume_runtime::Sources{true,true,800,35,55,false,false,true};
+      };
+      boot.update(test_now_ms,{false,true},true);
+      boot.expect(8);
+      level.accept_writes=reply!=REJECTED;
+      level.control(8);
+      if (reply==REJECTED) {
+        assert(reads.empty() && level.queue.empty());
+        continue;
+      }
+      assert(reads.size()==1 && dispatch_allowed(hp,1999,8));
+      const uint8_t read[]{3,7,207,0,1};
+      assert(oq_command_runtime::queued_command(hp==0,read,sizeof(read)));
+      if (reply==CANCELLED) boot.cancel();
+      if (reply==SUPERSEDED) boot.expect(7);
+      test_now_ms=reply==LATE?120000:111000;
+      const bool correct=reply==MATCH || reply==NO_MODE || reply==RETRY;
+      if (reply!=MISSING) reads.front()({0,static_cast<uint8_t>(correct?8:7)});
+      if (reply==CANCELLED || reply==SUPERSEDED || reply==LATE) assert(boot.level()==8);
+      if (reply==WRONG) assert(boot.stop_required(test_now_ms));
+      if (reply==RETRY) assert(dispatch_allowed(hp,1999,8));  // Invalidate the earlier confirmation.
+      if (reply!=LATE) {
+        if (reply!=NO_MODE) {
+          boot.poll(3999);
+          boot.observe(3999,2,117900);
+        }
+        boot.update(118000,{false,true},true);
+      }
+      assert(boot.stop_required(120000)==(reply!=MATCH));
+    }
   }
   const char* causes[]{"lowflow","water-trip","STOPPING","STOP_UNCONFIRMED","telemetry-fault"};
   for (int hp=0;hp<(OQ_TOPOLOGY_DUO?2:1);++hp) for (int which=0;which<2;++which) {

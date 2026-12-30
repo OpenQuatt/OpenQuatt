@@ -725,8 +725,11 @@ select:
       static uint32_t write_sequence = 0;
       const uint32_t sequence = ++write_sequence;
       item->publish_state(static_cast<size_t>(value));
-      // One read after the first heating write bridges the 30 s R1999 polling interval.
-      if (value > 0 && id(${hp_id}_last_commanded_physical_level) == 0 &&
+      // A resumed cycle already has a nonzero level. Verify the accepted write
+      // without waiting up to 30 s for the next regular R1999 poll.
+      const auto* boot = id(oq_incident_manager).boot_resume(${hp_index});
+      const bool verifying = boot && boot->verifying_level(value);
+      if (value > 0 && (id(${hp_id}_last_commanded_physical_level) == 0 || verifying) &&
           id(${hp_id}_set_working_mode).current_option() == "Heating" && !id(oq_runtime_polling_paused).state) {
         const uint32_t sent = millis();
         openquatt_modbus_shim::queue_modbus_read(
@@ -735,7 +738,10 @@ select:
               const uint32_t now = millis();
               if (sequence != write_sequence || id(${hp_id}_last_commanded_physical_level) != value ||
                   now - sent > oq_boot_resume::COMMAND_FRESH_MS) return;
+              if (verifying && (!boot->pending(now) || !boot->verifying_level(value))) return;
               const int level = data.size() == 2 ? (data[0] << 8) | data[1] : 0;
+              if (verifying)
+                ESP_LOGI("quatt", "HP%u boot R1999 readback F%d, expected F%d", ${hp_index}U, level, (int) value);
               id(oq_incident_manager).observe_boot_readback(${hp_index}, 1999U, level == value ? level : 0, now);
             });
       }
