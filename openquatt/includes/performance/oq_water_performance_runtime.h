@@ -1,7 +1,9 @@
 #pragma once
 
 #include "oq_water_performance.h"
+#ifdef ESP_PLATFORM
 #include "../service/tasks/oq_flow_calibration_runtime.h"
+#endif
 #include "../sources/oq_source_receipt_runtime.h"
 #include "../control/oq_compressor_frequency_runtime.h"
 
