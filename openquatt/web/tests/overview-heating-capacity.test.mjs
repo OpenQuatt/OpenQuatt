@@ -62,7 +62,7 @@ test("Power House toont de historische hydronic-correctie bij onder-, overleveri
     controlModeLabel: { value: "CM2 - Heating - Heat Pump Only" },
     phouseReq: { value: 8000 },
     totalHeat: { value: 7000 },
-    phHydronicCorrectionScaleFactor: { value: 1.2 },
+    phHydronicCorrectionScaleFactor: { value: 20 },
     phHydronicCorrectionMeasured: { value: 4000 },
     phHydronicCorrectionModelBefore: { value: 3200 },
     phHydronicCorrectionModelAfter: { value: 3840 },
@@ -101,7 +101,7 @@ test("Power House toont de historische hydronic-correctie bij onder-, overleveri
     assert.equal(balanced.correction, below.correction);
     assert.ok(renderOverviewStatusPanel("Power House", "CM2 - Heating - Heat Pump Only").includes(balanced.correction));
 
-    state.entities.phHydronicCorrectionScaleFactor.value = 0.937;
+    state.entities.phHydronicCorrectionScaleFactor.value = -6.3;
     assert.equal(
       getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction,
       "Vermogensafwijking van -6% t.o.v. vermogenstabel gecorrigeerd",
