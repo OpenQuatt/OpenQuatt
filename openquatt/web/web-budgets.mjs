@@ -8,8 +8,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Tariff period form and the historical supplement summary keep the measured bundle within the gzip limit.
     // Per-Chill sharing, ID synchronization and fresh clear confirmation: +10,398 B raw /
     // +3,056 B gzip versus dev c39b29b8 (Node 24.14.1).
-    // Relative gzip limits remain unchanged; this retains 66 B of absolute raw headroom.
-    rawGrowthAllowance: 17_118,
+    // Relative gzip limits remain unchanged; the raw allowance includes the latest measured bundle growth.
+    rawGrowthAllowance: 17_695,
     // Includes passive learning, trend goals, the curve editor and air-purge status.
     // With daily-learning UI and legacy compatibility, plus the performance invitation.
     // dev baseline: 1,308,178 B; invitation adds ~7.5 kB raw / ~2.6 kB gzip on Node 24.14.1.
@@ -169,8 +169,11 @@ export const WEB_BUNDLE_BUDGETS = [
     // dev 0c1e822a adds 2,462 B raw over 4d9ed89a, measured with Node 24.14.1.
     // Power House request breakdown: raw budget +15,910 B / gzip ceiling +9,091 B versus dev eb50038e (Node 24.14.1).
     // BLE on dev c0be0a58: +22,790 B raw / +7,663 B gzip (Node 24.14.1).
+    // Merged bundle versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1):
+    // raw 1,823,066 B; gzip 520,201 -> 536,318 B (+16,117 B, +3.10%).
+    // One-time gzip migration ceiling; the regular relative limit resumes after merge.
     raw: 1_805_371,
-    gzipBaselineCeiling: 525_441,
+    gzipBaselineCeiling: 536_318,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -230,5 +233,7 @@ export const WEB_BUNDLE_BUDGETS = [
   // Tarieven 5 met flowkalibratie op dev 1f7cec27: 256.215 B raw, 51.467 B gzip (Node 24.14.1).
   // Detailed Power House info: 258,534 B raw, +619 B gzip versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1); raises the raw cap by 2,016 B.
   // BLE on dev c0be0a58: +4,468 B raw / +899 B gzip (Node 24.14.1).
-  { file: "css/openquatt-app.css", raw: 263_016, gzipBaselineCeiling: 51_580 },
+  // Merged bundle versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1):
+  // raw 262,974 B; gzip 51,298 -> 52,842 B (+1,544 B, +3.01%). One-time migration ceiling.
+  { file: "css/openquatt-app.css", raw: 263_016, gzipBaselineCeiling: 52_842 },
 ];

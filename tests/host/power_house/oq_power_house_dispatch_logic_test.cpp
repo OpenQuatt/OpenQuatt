@@ -962,14 +962,15 @@ void test_mild_weather_run_extension_drives_compressor_requests() {
   }
 }
 
-void test_run_extension_floor_does_not_upshift_an_active_compressor_for_hydronic_correction() {
+void test_run_extension_floor_ignores_hydronic_correction_during_dispatch() {
   namespace extension = oq_power_house_run_extension;
   auto in = input();
   in.hp1.candidate.previous_applied_level = 1;
   in.hp1.levels[1].allowed = false;
+  in.hp1.levels[2].thermal_w = 2300.0f;
   auto cfg = tuning();
   const auto minimum = run_extension_minimum(in, cfg, 100.0f, nullptr);
-  assert(minimum.thermal_w == 2000.0f && minimum.comfort_level == 2);
+  assert(minimum.thermal_w == 2300.0f && minimum.comfort_level == 2);
 
   extension::Input extension_input;
   extension_input.cycle_active = true;
@@ -991,13 +992,33 @@ void test_run_extension_floor_does_not_upshift_an_active_compressor_for_hydronic
 
   cfg.extension_floor_active = decision.floor_active;
   in.requested_w = extension::apply_to_request(decision, extension_input.base_requested_w);
-  const auto extended = decide_dispatch(in, cfg, {});
-  assert(extended.hp1_level <= 1);
+  const auto extended_without_correction = decide_dispatch(in, cfg, {});
+  assert(extended_without_correction.hp1_level == 2);
 
-  extension_input.base_requested_w = 2100.0f;
+  cfg.thermal_scale = 0.8f;
+  auto normal_tuning = cfg;
+  normal_tuning.extension_floor_active = false;
+  assert(decide_dispatch(in, normal_tuning, {}).hp1_level == 3);
+  const auto extended_with_correction = decide_dispatch(in, cfg, {});
+  assert(extended_with_correction.hp1_level == 2);
+
+  cfg.thermal_scale = 1.1f;
+  const auto extended_with_same_level_correction = decide_dispatch(in, cfg, {});
+  assert(extended_with_same_level_correction.hp1_level == extended_without_correction.hp1_level);
+  assert(extended_with_same_level_correction.hp2_level == extended_without_correction.hp2_level);
+  assert(extended_with_same_level_correction.owner_hp == extended_without_correction.owner_hp);
+  assert(extended_with_same_level_correction.reason == extended_without_correction.reason);
+  assert(extended_with_same_level_correction.capacity_w == extended_without_correction.capacity_w);
+  assert(extended_with_same_level_correction.deficit_w == extended_without_correction.deficit_w);
+  assert(extended_with_same_level_correction.expected_w == extended_without_correction.expected_w);
+  assert(extended_with_same_level_correction.output_valid == extended_without_correction.output_valid);
+  assert(extended_with_same_level_correction.saturated == extended_without_correction.saturated);
+
+  extension_input.base_requested_w = 2400.0f;
   const auto normal_decision = extension::evaluate(extension_input, {}, decision.next);
   assert(normal_decision.next.phase == extension::Phase::RUNNING && !normal_decision.floor_active);
   cfg.extension_floor_active = normal_decision.floor_active;
+  cfg.thermal_scale = 1.0f;
   in.requested_w = extension::apply_to_request(normal_decision, extension_input.base_requested_w);
   const auto ordinary = decide_dispatch(in, cfg, {});
   assert(ordinary.hp1_level == 2);
@@ -1105,10 +1126,14 @@ void test_duo_holds_and_boost() {
   }
   out = decide_dispatch(in, cfg, {});
   assert(out.hp2_level == 3 && out.reason == Reason::LESS_POWER);
+  cfg.extension_floor_active = true;
+  cfg.thermal_scale = 0.8f;
   out = decide_dispatch(in, cfg, observe_protection({}, {10, true, false, false, 3, 0}));
   assert(out.hp1_level == 3 && out.reason == Reason::DEFROST_HOLD);
   out = decide_dispatch(in, cfg, observe_protection({}, {10, false, false, true, 3, 0}));
   assert(out.hp1_level == 3 && out.reason == Reason::OIL_RETURN_HOLD);
+  cfg.extension_floor_active = false;
+  cfg.thermal_scale = 1.0f;
   in.hp1.candidate.link_suspect = true;
   out = decide_dispatch(in, cfg, {});
   assert(out.hp1_level == 3 && out.hp2_level == 0 && out.reason == Reason::KEEP_CURRENT);
@@ -1130,6 +1155,7 @@ void test_duo_holds_and_boost() {
   in = input(true);
   in.requested_w = 7000;
   in.hp1.valve_defrost = true;
+  cfg.extension_floor_active = true;
   for (auto* selected : {&in.hp1, &in.hp2})
     for (int level = 1; level <= kMaxLevel; ++level)
       selected->levels[level] =
@@ -1138,6 +1164,9 @@ void test_duo_holds_and_boost() {
   out = decide_dispatch(in, cfg, {});
   assert(out.reason == Reason::DEFROST_BOOST && out.hp1_level + out.hp2_level == 4);
   expect_safe(out, in, cfg);
+  cfg.thermal_scale = 0.8f;
+  out = decide_dispatch(in, cfg, {});
+  assert(out.reason == Reason::DEFROST_BOOST && out.hp1_level + out.hp2_level == 4);
   cfg.defrost_boost_min_w = in.requested_w;
   assert(decide_dispatch(in, cfg, {}).reason == Reason::DEFROST_BOOST);
   cfg.defrost_boost_min_w = std::nextafter(in.requested_w, INFINITY);
@@ -1358,7 +1387,7 @@ int main() {
   test_duo_switches_for_meaningful_power_savings();
   test_defrost_holds_single_owner_until_recovery_tail_ends();
   test_mild_weather_run_extension_drives_compressor_requests();
-  test_run_extension_floor_does_not_upshift_an_active_compressor_for_hydronic_correction();
+  test_run_extension_floor_ignores_hydronic_correction_during_dispatch();
   test_cold_weather_boiler_assist_tracks_remaining_demand();
   test_duo_holds_and_boost();
   test_duo_replays_1203_field_vector();

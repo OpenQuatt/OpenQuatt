@@ -253,7 +253,6 @@ inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& t
     return result;
   const auto pair_power = reference_f1_power != nullptr ? reference_f1_power : in.pair_power;
   auto add_hp = [&](const HpInput& hp, int level) {
-    if (tuning.extension_floor_active && level > applied_level(hp)) return false;
     // Let the ODU respond before another modulation change; this never forbids
     // a stop allowed by the existing runtime and safety gates below.
     if (reference_f1_power == nullptr && level > 0 && hp.feedback_hold_level > 0 && applied_level(hp) > 0 &&
@@ -278,10 +277,10 @@ inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& t
     result.thermal_w = power[0];
     result.electrical_w = power[1];
   }
-  const float thermal_scale = std::isfinite(tuning.thermal_scale)
-                                  ? std::max(kThermalCorrectionMinimumScale,
-                                             std::min(kThermalCorrectionMaximumScale, tuning.thermal_scale))
-                                  : 1.0f;
+  const float thermal_scale =
+      std::isfinite(tuning.thermal_scale)
+          ? std::max(kThermalCorrectionMinimumScale, std::min(kThermalCorrectionMaximumScale, tuning.thermal_scale))
+          : 1.0f;
   result.thermal_w *= thermal_scale;
   if (!std::isfinite(result.thermal_w) || result.thermal_w < 0 || !std::isfinite(result.electrical_w) ||
       result.electrical_w < 0)
@@ -513,6 +512,11 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
                                         const DispatchState& state, ConfirmedPower confirmed_power = nullptr,
                                         PendingSinglePower pending_single = {},
                                         const HandoffEvidence* handoff = nullptr) {
+  if (tuning.extension_floor_active && std::isfinite(tuning.thermal_scale) && tuning.thermal_scale != 1.0f) {
+    auto uncorrected_tuning = tuning;
+    uncorrected_tuning.thermal_scale = 1.0f;
+    return decide_dispatch(in, uncorrected_tuning, state, confirmed_power, pending_single, handoff);
+  }
   DispatchDecision out;
   const bool request_valid = std::isfinite(in.requested_w) && in.requested_w >= 0.0f;
   bool model_available = false;

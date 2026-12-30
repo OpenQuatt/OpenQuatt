@@ -394,9 +394,9 @@ class Runtime {
         !hp2_defrost_active && !hp1_valve_defrost && !hp2_valve_defrost && !hp1_oil_return && !hp2_oil_return &&
         !id(oq_lowflow_fault_active) && id(heating_enable_valid).has_state() && id(heating_enable_valid).state &&
         id(heating_enable_selected).has_state() && id(heating_enable_selected).state && flow_measurement_consistent;
-    const float thermal_scale = hydronic_correction_scale_(config, retained_hp1, retained_hp2, model, feedback,
-                                                           dispatch_input.performance_valid &&
-                                                               hydronic_correction_allowed);
+    const float thermal_scale =
+        hydronic_correction_scale_(config, retained_hp1, retained_hp2, model, feedback,
+                                   dispatch_input.performance_valid && hydronic_correction_allowed);
     oq_power_house_dispatch::DispatchTuning dispatch_tuning{
         id(oq_power_limit_soft_w),        peak_limit_w,
         config.optimizer_penalty_per_w,   config.topology_power_margin_w,
@@ -957,8 +957,8 @@ class Runtime {
     if (!allowed || !model.coupled || hp1_level + hp2_level <= 0) return 1.0f;
 
     const uint64_t now = oq_sources::monotonic_ms();
-    const float flow_lph = oq_sensor_source::runtime().verified_flow_lph(
-        now, config.hp_water_temp_stale_ms, config.flow_mismatch_threshold_lph);
+    const float flow_lph = oq_sensor_source::runtime().verified_flow_lph(now, config.hp_water_temp_stale_ms,
+                                                                         config.flow_mismatch_threshold_lph);
     if (!std::isfinite(flow_lph) || flow_lph < config.minimum_flow_lph || flow_lph > 3000.0f) return 1.0f;
 
     const auto unit_heat_w = [&](bool hp1) {
