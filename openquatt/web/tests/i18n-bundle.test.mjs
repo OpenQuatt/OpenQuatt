@@ -47,13 +47,15 @@ async function buildCompactFixture() {
     import { renderBleSettings, renderBleModal, renderBleReadings } from "./settings/ble.js";
     export function readBle(locale, withSensors = false, storage_unknown = false) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
-      state.entities = { roomTempSource: { option: ["BLE"] } };
-      const sensors = withSensors ? [{ mac: "DA:11:22:33:44:01", name: "Test", use_dew_point: true }] : [];
+      state.entities = { roomTempSource: { option: ["BLE", "MQTT"], value: "MQTT" } };
+      const sensors = withSensors ? [{ mac: "DA:11:22:33:44:01", name: "Test", temperature_c: 18 }] : [];
       const room_mac = sensors[0]?.mac || "";
-    const discovered = withSensors ? [{ mac: "DA:11:22:33:44:02", name: "Found" }] : [];
-    const status = { sensors, room_mac, discovered, enabled: withSensors, ready: withSensors, storage_unknown };
+      const discovered = withSensors ? [{ mac: "DA:11:22:33:44:02", name: "Found" }] : [];
+      const status = { sensors, room_mac, discovered, enabled: withSensors, ready: withSensors, storage_unknown };
+      const assigned = { ...status, sensors: sensors.map(sensor => ({ ...sensor, use_dew_point: true })),
+        dew_required: true, required_count: 1, valid_count: 0 };
       return renderBleSettings() + renderBleModal() + renderBleReadings(status, false, false)
-        + (withSensors ? renderBleReadings(status, false, false, true, false, true) : "");
+        + (withSensors ? renderBleReadings(assigned, false, false, true, false, true) : "");
     }
     import { renderLearningExplanation } from "./views/learning-explanation.js";
     export function readMeasurementArchive(locale, code) {
@@ -205,8 +207,9 @@ test("the compact production bundle localizes Bluetooth settings and scan contro
   const { module } = await buildCompactFixture();
   for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
     const html = module.readBle(locale);
-    for (const key of ["title", "integrationCopy", "sourceHint", "supported", "enable", "sensors", "scan"]) assert.ok(html.includes(catalogue.ble[key]));
-    assert.ok(html.includes(catalogue.ble.savedCount.replace("{count}", "0")));
+    for (const key of ["title", "integrationCopy", "scanHint", "supported", "enable", "sensors", "scan"]) assert.ok(html.includes(catalogue.ble[key]));
+    assert.doesNotMatch(html, /Xiaomi|LYWSD03MMC|ATC1441|BTHome|PVVX/);
+    assert.ok(!html.includes(catalogue.ble.sourceHint));
     const reset = module.readBle(locale, false, true);
     for (const key of ["unreadable", "reset", "resetWarning"]) assert.ok(reset.includes(catalogue.ble[key]));
     assert.ok(reset.includes(catalogue.common.confirm));
@@ -214,7 +217,7 @@ test("the compact production bundle localizes Bluetooth settings and scan contro
     assert.ok(html.includes(catalogue.settingsIntegrations.integrationCurrentStatus));
     assert.doesNotMatch(html, /ble\.[a-z]/);
     const modal = module.readBle(locale, true);
-    for (const key of ["clearRoom", "currentRoom", "temperatureShort", "humidityShort", "dewPoint", "lastMeasurement", "dewAssigned"]) {
+    for (const key of ["sourceHint", "dewHint", "clearRoom", "currentRoom", "temperatureShort", "humidityShort", "dewPoint", "lastMeasurement", "dewAssigned"]) {
       assert.ok(modal.includes(catalogue.ble[key]), `${locale}: ${key}`);
     }
     assert.ok(modal.includes(catalogue.ble.changeRoomLabel.replace("{name}", "Test")));

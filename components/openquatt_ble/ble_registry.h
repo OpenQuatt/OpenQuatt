@@ -12,12 +12,14 @@ namespace esphome::openquatt_ble {
 constexpr size_t CAPACITY = 8;
 constexpr uint32_t FRESH_MS = 300000;
 constexpr uint32_t SEARCH_MS = 60000;
-// Stored in NVS. IDs 5 and 6 are reserved for BTHome v1 and ThermoBeacon.
+// Stored in NVS. Keep existing values stable across firmware versions.
 enum class Protocol : uint8_t {
-  BTHOME = 1,
+  BTHOME = 1,  // BTHome v2
+  BTHOME_V1 = 5,
   ATC1441 = 2,
   PVVX = 3,
   LYWSD03MMC = 4,
+  THERMOBEACON = 6,
   SWITCHBOT_METER = 7,
   SWITCHBOT_PLUS = 8,
   SWITCHBOT_OUTDOOR = 9,
