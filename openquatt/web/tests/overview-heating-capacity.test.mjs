@@ -55,6 +55,61 @@ test("Power House vergelijkt de warmtevraag met het geschatte maximum of de actu
   }
 });
 
+test("Power House toont de historische hydronic-correctie bij onder- en overlevering", () => {
+  setup("Power House", 8349.439);
+  Object.assign(state.entities, {
+    openquattEnabled: { value: true },
+    controlModeLabel: { value: "CM2 - Heating - Heat Pump Only" },
+    phouseReq: { value: 8000 },
+    totalHeat: { value: 7000 },
+    phHydronicCorrectionMeasured: { value: 4000 },
+    phHydronicCorrectionModelBefore: { value: 3200 },
+    phHydronicCorrectionModelAfter: { value: 3840 },
+    phHydronicCorrectionHp1Level: { value: 3 },
+    phHydronicCorrectionHp2Level: { value: 1 },
+  });
+
+  try {
+    setLocale("nl");
+    const overviewKeys = getOverviewLikeHydrationKeys("overview", { forceFast: true });
+    assert.ok([
+      "phHydronicCorrectionMeasured",
+      "phHydronicCorrectionModelBefore",
+      "phHydronicCorrectionModelAfter",
+      "phHydronicCorrectionHp1Level",
+      "phHydronicCorrectionHp2Level",
+    ].every((key) => overviewKeys.includes(key)));
+    const below = getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only");
+    assert.equal(
+      below.correction,
+      "Laatste hydronische correctie: gemeten 4,00\u00a0kW; warmtemodel 3,20\u00a0kW → 3,84\u00a0kW; compressorlevels HP1 3, HP2 1",
+    );
+
+    state.entities.phouseReq.value = 7000;
+    state.entities.totalHeat.value = 8000;
+    const above = getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only");
+    assert.equal(above.detail, "Levert meer dan gevraagd");
+    assert.equal(above.correction, below.correction);
+    assert.ok(renderOverviewStatusPanel("Power House", "CM2 - Heating - Heat Pump Only").includes(above.correction));
+
+    state.entities.totalHeat.value = 6900;
+    assert.equal(getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction, "");
+
+    setLocale("en");
+    state.entities.totalHeat.value = 8000;
+    assert.equal(
+      getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction,
+      "Last hydronic correction: measured 4.00\u00a0kW; heat model 3.20\u00a0kW → 3.84\u00a0kW; compressor levels HP1 3, HP2 1",
+    );
+
+    delete state.entities.phHydronicCorrectionModelAfter;
+    state.entities.totalHeat.value = 6000;
+    assert.equal(getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction, "");
+  } finally {
+    setLocale("nl");
+  }
+});
+
 for (const strategy of ["Power House", "Water Temperature Control (heating curve)"]) {
   test(`${strategy}: geschatte capaciteit en onbekende waarden`, () => {
     setLocale("nl");

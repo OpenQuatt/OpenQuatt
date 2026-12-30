@@ -55,6 +55,22 @@ struct TickConfig {
   float flow_mismatch_threshold_lph;
 };
 
+struct HydronicCorrection {
+  float scale = 1.0f;
+  float measured_w = NAN;
+  float modelled_w = NAN;
+  bool applied = false;
+};
+
+struct HydronicCorrectionHistory {
+  bool valid = false;
+  float measured_w = NAN;
+  float model_before_w = NAN;
+  float model_after_w = NAN;
+  int hp1_level = 0;
+  int hp2_level = 0;
+};
+
 class Runtime {
  public:
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
@@ -394,16 +410,16 @@ class Runtime {
         !hp2_defrost_active && !hp1_valve_defrost && !hp2_valve_defrost && !hp1_oil_return && !hp2_oil_return &&
         !id(oq_lowflow_fault_active) && id(heating_enable_valid).has_state() && id(heating_enable_valid).state &&
         id(heating_enable_selected).has_state() && id(heating_enable_selected).state && flow_measurement_consistent;
-    const float thermal_scale =
-        hydronic_correction_scale_(config, retained_hp1, retained_hp2, model, feedback,
-                                   dispatch_input.performance_valid && hydronic_correction_allowed);
+    const auto hydronic_correction =
+        hydronic_correction_(config, retained_hp1, retained_hp2, model, feedback,
+                             dispatch_input.performance_valid && hydronic_correction_allowed);
     oq_power_house_dispatch::DispatchTuning dispatch_tuning{
         id(oq_power_limit_soft_w),        peak_limit_w,
         config.optimizer_penalty_per_w,   config.topology_power_margin_w,
         config.topology_heat_advantage_w, demand_input.rated_w * config.defrost_comp_min_house_fraction,
         config.defrost_comp_boost_steps,
     };
-    dispatch_tuning.thermal_scale = thermal_scale;
+    dispatch_tuning.thermal_scale = hydronic_correction.scale;
     float minimum_viable_w = NAN;
     int minimum_viable_level = 0;
     const auto include_minimum = [&](const oq_power_house_dispatch::HpInput& hp) {
@@ -722,6 +738,14 @@ class Runtime {
                                                             retained_hp2, recovery_base_w, room_c, setpoint_c);
     this->defrost_recovery_extra_w_ = oq_power_house_dispatch::apply_defrost_recovery(
         dispatch_input, dispatch_tuning, run_ext_decision.floor_active ? 0.0f : recovery_w, request_limit_w, dispatch);
+    if (hydronic_correction.applied) {
+      this->last_hydronic_correction_ = {true,
+                                         hydronic_correction.measured_w,
+                                         hydronic_correction.modelled_w,
+                                         hydronic_correction.modelled_w * hydronic_correction.scale,
+                                         dispatch.hp1_level,
+                                         dispatch.hp2_level};
+    }
     if (this->defrost_recovery_extra_w_ > 0.0f) this->defrost_recovery_.recovery_requested = true;
     if (log_warmup_power) {
       ESP_LOGI("quatt.warmup",
@@ -922,6 +946,21 @@ class Runtime {
   }
   float defrost_recovery_balance_wh() const { return std::max(0.0f, this->defrost_recovery_.balance_wh); }
   float defrost_recovery_extra_w() const { return this->defrost_recovery_extra_w_; }
+  float hydronic_correction_measured_w() const {
+    return this->last_hydronic_correction_.valid ? this->last_hydronic_correction_.measured_w : NAN;
+  }
+  float hydronic_correction_model_before_w() const {
+    return this->last_hydronic_correction_.valid ? this->last_hydronic_correction_.model_before_w : NAN;
+  }
+  float hydronic_correction_model_after_w() const {
+    return this->last_hydronic_correction_.valid ? this->last_hydronic_correction_.model_after_w : NAN;
+  }
+  float hydronic_correction_hp1_level() const {
+    return this->last_hydronic_correction_.valid ? static_cast<float>(this->last_hydronic_correction_.hp1_level) : NAN;
+  }
+  float hydronic_correction_hp2_level() const {
+    return this->last_hydronic_correction_.valid ? static_cast<float>(this->last_hydronic_correction_.hp2_level) : NAN;
+  }
   float run_extension_floor_w() const { return this->run_ext_floor_w_; }
   float run_extension_effective_w() const { return this->run_ext_effective_w_; }
   float run_extension_comfort_stop_c() const { return this->run_ext_comfort_stop_c_; }
@@ -950,16 +989,17 @@ class Runtime {
   }
 
  private:
-  float hydronic_correction_scale_(const TickConfig& config, int hp1_level, int hp2_level,
-                                   const oq_water_performance::CandidateModel& model,
-                                   const std::array<oq_compressor_feedback::Snapshot, 2>& feedback,
-                                   bool allowed) const {
-    if (!allowed || !model.coupled || hp1_level + hp2_level <= 0) return 1.0f;
+  HydronicCorrection hydronic_correction_(const TickConfig& config, int hp1_level, int hp2_level,
+                                          const oq_water_performance::CandidateModel& model,
+                                          const std::array<oq_compressor_feedback::Snapshot, 2>& feedback,
+                                          bool allowed) const {
+    HydronicCorrection result;
+    if (!allowed || !model.coupled || hp1_level + hp2_level <= 0) return result;
 
     const uint64_t now = oq_sources::monotonic_ms();
     const float flow_lph = oq_sensor_source::runtime().verified_flow_lph(now, config.hp_water_temp_stale_ms,
                                                                          config.flow_mismatch_threshold_lph);
-    if (!std::isfinite(flow_lph) || flow_lph < config.minimum_flow_lph || flow_lph > 3000.0f) return 1.0f;
+    if (!std::isfinite(flow_lph) || flow_lph < config.minimum_flow_lph || flow_lph > 3000.0f) return result;
 
     const auto unit_heat_w = [&](bool hp1) {
       const auto* receipts = &oq_sources::hp1;
@@ -991,17 +1031,21 @@ class Runtime {
     float measured_w = 0.0f;
     if (hp1_level > 0) {
       const float heat_w = unit_heat_w(true);
-      if (!std::isfinite(heat_w) || heat_w <= 0.0f) return 1.0f;
+      if (!std::isfinite(heat_w) || heat_w <= 0.0f) return result;
       measured_w += heat_w;
     }
     if (hp2_level > 0) {
       const float heat_w = unit_heat_w(false);
-      if (!std::isfinite(heat_w) || heat_w <= 0.0f) return 1.0f;
+      if (!std::isfinite(heat_w) || heat_w <= 0.0f) return result;
       measured_w += heat_w;
     }
     const auto modelled = model.pair(hp1_level, hp2_level);
-    if (!modelled.valid()) return 1.0f;
-    return oq_power_house_dispatch::thermal_correction_scale(measured_w, modelled.thermal_w);
+    if (!modelled.valid()) return result;
+    result.scale = oq_power_house_dispatch::thermal_correction_scale(measured_w, modelled.thermal_w);
+    result.measured_w = measured_w;
+    result.modelled_w = modelled.thermal_w;
+    result.applied = result.scale != 1.0f;
+    return result;
   }
 
   float update_defrost_recovery_(const TickConfig& config, uint32_t now_ms, bool measurement_allowed, int hp1_level,
@@ -1179,6 +1223,7 @@ class Runtime {
   }
 
   oq_power_house_dispatch::DispatchState dispatch_state_;
+  HydronicCorrectionHistory last_hydronic_correction_;
 #if OQ_TOPOLOGY_DUO
   float handoff_request_w_ = NAN;
   uint32_t handoff_real_start_ms_ = 0;

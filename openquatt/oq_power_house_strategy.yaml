@@ -469,6 +469,62 @@ sensor:
       return id(oq_phouse_req_w);
 
   - platform: template
+    id: oq_ph_hydronic_correction_measured_w
+    name: "Power House hydronic correction measured power"
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_measured_w();
+
+  - platform: template
+    id: oq_ph_hydronic_correction_model_before_w
+    name: "Power House hydronic correction modelled power before"
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_model_before_w();
+
+  - platform: template
+    id: oq_ph_hydronic_correction_model_after_w
+    name: "Power House hydronic correction modelled power after"
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_model_after_w();
+
+  - platform: template
+    id: oq_ph_hydronic_correction_hp1_level
+    name: "Power House hydronic correction HP1 selected level"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_hp1_level();
+
+  - platform: template
+    id: oq_ph_hydronic_correction_hp2_level
+    name: "Power House hydronic correction HP2 selected level"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_hp2_level();
+
+  - platform: template
     id: oq_phouse_comfort_memory_c_sensor
     name: "Power House – comfort memory"
     internal: true
@@ -482,10 +538,12 @@ sensor:
   - platform: template
     id: oq_phouse_effective_room_target_c_sensor
     name: "Power House – effective room target"
-    internal: true
+    icon: mdi:thermometer-auto
     unit_of_measurement: "°C"
+    device_class: temperature
     state_class: measurement
     accuracy_decimals: 2
+    entity_category: diagnostic
     update_interval: 5s
     lambda: |-
       return id(room_setpoint_selected).state + id(oq_phouse_comfort_memory_c);
