@@ -204,6 +204,8 @@ class Runtime {
                          id(cooling_request_active).state && id(cooling_permitted_core).state);
   }
 
+  bool emergency_selected() const { return use_curve_; }
+
   bool uses_emergency_minimum_flow() const {
     const int mode = id(oq_control_mode_code);
     return use_curve_ && mode >= 0 && mode <= 5 && mode != 4 && id(oq_cm_override).current_option() == "Auto" &&
@@ -216,6 +218,12 @@ class Runtime {
     // The target alone is not proof of circulation. Only estimate from the
     // fresh, matching readbacks and healthy pump feedback used by estimate().
     return confirmed_command_flow(emergency_command_, emergency_command_since_);
+  }
+
+  EffectiveFlow effective_flow() {
+    const bool commanded = emergency_command_ && uses_emergency_minimum_flow();
+    const float measured = id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
+    return oq_flow_calibration::effective_flow(commanded, measured, commanded ? minimum_interlock_flow() : NAN);
   }
 
   float confirmed_command_flow(int pwm, uint64_t since_ms) {

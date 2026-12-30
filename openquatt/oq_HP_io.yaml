@@ -1534,7 +1534,10 @@ sensor:
     accuracy_decimals: 0
     update_interval: 10s
     lambda: |-
-      return oq_energy::hp_heating_power(id(${hp_id}_working_mode).state, id(${hp_id}_water_in_temp).state, id(${hp_id}_water_out_temp).state, id(flow_rate_selected).state, ${oq_water_cp_j_per_kgk});
+      const auto flow = oq_flow_calibration::runtime().effective_flow();
+      // Performance-map validation only accepts measured heat, including across mode changes.
+      id(oq_performance_telemetry).set_${hp_id}_heat_power(flow.from_curve ? nullptr : id(${hp_id}_heat_power));
+      return oq_energy::hp_heating_power(id(${hp_id}_working_mode).state, id(${hp_id}_water_in_temp).state, id(${hp_id}_water_out_temp).state, flow.lph, ${oq_water_cp_j_per_kgk});
 
   - platform: template
     id: ${hp_id}_cooling_power
@@ -1546,7 +1549,7 @@ sensor:
     accuracy_decimals: 0
     update_interval: 10s
     lambda: |-
-      return oq_energy::hp_cooling_power(id(${hp_id}_working_mode).state, id(${hp_id}_water_in_temp).state, id(${hp_id}_water_out_temp).state, id(flow_rate_selected).state, ${oq_water_cp_j_per_kgk});
+      return oq_energy::hp_cooling_power(id(${hp_id}_working_mode).state, id(${hp_id}_water_in_temp).state, id(${hp_id}_water_out_temp).state, oq_flow_calibration::runtime().effective_flow().lph, ${oq_water_cp_j_per_kgk});
 
   - platform: template
     id: ${hp_id}_cop
@@ -1561,7 +1564,7 @@ sensor:
           static_cast<uint64_t>(${oq_power_measurement_stale_s}) * 1000ULL);
       const float output = oq_energy_runtime::heating_cop_output(
           oq_sources::${hp_id}, operating, id(${hp_id}_water_in_temp_offset).state,
-          id(${hp_id}_water_out_temp_offset).state, id(flow_rate_selected).state, ${oq_water_cp_j_per_kgk});
+          id(${hp_id}_water_out_temp_offset).state, oq_flow_calibration::runtime().effective_flow().lph, ${oq_water_cp_j_per_kgk});
       return oq_energy::heating_cop_or_nan(output, id(${hp_id}_validated_power_input).state, 5.0f, operating);
 
   - platform: template

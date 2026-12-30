@@ -5,6 +5,19 @@
 
 namespace oq_flow_calibration {
 
+// Only the heat pump may use an estimate. Never mix measured and estimated
+// samples in a defrost recovery window or feed an estimate back to the meter.
+struct EffectiveFlow {
+  float lph;
+  bool from_curve;
+
+  const char* curve_route() const { return std::isfinite(lph) ? "Emergency pump curve" : "Emergency unconfirmed"; }
+};
+
+inline EffectiveFlow effective_flow(bool commanded, float measured, float confirmed) {
+  return commanded ? EffectiveFlow{confirmed, true} : EffectiveFlow{measured, false};
+}
+
 // pulse_meter sends zero once when pulses stop.
 // Its expired receipt can mark the lower limit. It never counts as a fresh sample.
 inline bool silent_controller_meter(uint8_t route, bool duo, const oq_sources::RawFloatReceipt& raw, uint64_t now) {

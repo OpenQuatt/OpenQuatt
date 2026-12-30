@@ -2718,7 +2718,9 @@ export default {
     selFlowPath: "Flow path",
     emergencyFlow: {
       title: "Emergency operation via pump curve",
-      copy: "In emergency operation the pump curve maps the existing flow setpoint to a pump command. Once the pump command and pump status are confirmed, the minimum flow check uses the estimated flow.",
+      copy: "The curve maps the flow setpoint to a pump command. Once confirmed, the heat pump uses estimated flow for control, the minimum flow check, output power, COP, EER and energy yield. The boiler requires measured flow. Power House pauses learning.",
+      estimated: "Emergency operation · Flow estimated from curve",
+      unconfirmed: "Emergency operation · Pump command unconfirmed",
       active: "Active · Pump command {ipwm} iPWM",
       noCurve: "First save a pump curve under {link}.",
       calibrationLink: "Service → Flow estimation",

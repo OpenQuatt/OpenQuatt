@@ -1,5 +1,6 @@
 #include "../../openquatt/includes/service/tasks/oq_flow_calibration_backup.h"
 #include "../../openquatt/includes/service/tasks/oq_flow_calibration_input.h"
+#include "../../openquatt/includes/performance/oq_energy_logic.h"
 
 #include <cassert>
 #include <cmath>
@@ -18,6 +19,21 @@ Progress plateau(Sweep& sweep, uint64_t step_start, float flow) {
     assert(sweep.sample(now + 1000, true, now, flow) == Progress::WAITING);
   }
   return sweep.sample(now, true, now, flow);
+}
+
+void emergency_flow_is_explicit_and_never_uses_an_unconfirmed_estimate() {
+  const auto physical = effective_flow(false, 0, 800);
+  assert(!physical.from_curve && physical.lph == 0);
+  const auto emergency = effective_flow(true, 0, 800);
+  assert(emergency.from_curve && std::string(emergency.curve_route()) == "Emergency pump curve");
+  const float heating = oq_energy::hp_heating_power(2, 30, 34, emergency.lph, 4185);
+  const float cooling = oq_energy::hp_cooling_power(1, 21, 17, emergency.lph, 4185);
+  assert(std::abs(heating - 3720) < 0.01f && std::abs(cooling - 3720) < 0.01f);
+  assert(std::abs(oq_energy::instant_ratio_or_nan(cooling, 1000, 5) - 3.72f) < 0.001f);
+  const auto lost = effective_flow(true, 900, NAN);
+  assert(lost.from_curve && std::isnan(lost.lph) && std::string(lost.curve_route()) == "Emergency unconfirmed");
+  assert(oq_energy::hp_heating_power(2, 30, 34, lost.lph, 4185) == 0);
+  assert(effective_flow(false, 900, NAN).lph == 900);
 }
 
 void completes_and_interpolates() {
@@ -325,6 +341,7 @@ void backup_round_trips_exact_flows_and_rejects_bad_input() {
 }  // namespace
 
 int main() {
+  emergency_flow_is_explicit_and_never_uses_an_unconfirmed_estimate();
   completes_and_interpolates();
   stops_only_at_the_slow_end_without_inventing_a_sample();
   requires_sustained_confirmation_at_the_limit();

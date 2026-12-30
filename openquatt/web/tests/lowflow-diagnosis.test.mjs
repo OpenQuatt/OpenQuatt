@@ -27,6 +27,7 @@ function setEntities(entities) {
 test("diagnose-entities worden tijdens servicebewaking opgehaald", () => {
   for (const key of [
     "flowSelected",
+    "flowSelectedRoute",
     "flowSetpoint",
     "flowOutputIpwm",
     "flowSource",
@@ -36,6 +37,18 @@ test("diagnose-entities worden tijdens servicebewaking opgehaald", () => {
   ]) {
     assert.ok(INSTALLATION_MONITORING_STATE_KEYS.includes(key), key);
   }
+});
+
+test("herstel via de ijklijn bevestigt geen fysieke flow", () => {
+  setEntities({
+    lowflowFaultActive: { value: true, state: "ON" },
+    flowSelected: { value: 700 },
+    flowSelectedRoute: { value: "Emergency pump curve" },
+    flowSource: { value: "Outdoor unit" },
+  });
+  const html = renderLowFlowDiagnosis();
+  assert.match(html, /Flow geschat via ijklijn/);
+  assert.doesNotMatch(html, /gemeten flow|Buitenunit/i);
 });
 
 test("gebruikt centrale actuatorgrenzen zonder magic-numbervergelijking", () => {

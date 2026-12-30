@@ -257,10 +257,8 @@ text_sensor:
   - platform: template
     id: flow_route_selected
     name: "Flow Selected Route"
-    internal: true
-    update_interval: 5s
-    lambda: |-
-      return oq_sensor_source::runtime().flow_route();
+    entity_category: diagnostic
+    update_interval: never
 
 sensor:
   - platform: template
@@ -282,8 +280,20 @@ sensor:
           "${ha_water_supply_temp_entity_id}");
 
   - platform: template
-    id: flow_rate_selected
+    id: flow_rate_effective
     name: "Flow average (Selected)"
+    icon: mdi:waves
+    unit_of_measurement: "L/h"
+    device_class: volume_flow_rate
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+
+  # Keep the physical reading separate for boiler safety, service and PI feedback.
+  - platform: template
+    id: flow_rate_selected
+    name: "Measured Flow"
+    entity_category: diagnostic
     icon: mdi:waves
     unit_of_measurement: "L/h"
     device_class: volume_flow_rate
@@ -292,6 +302,12 @@ sensor:
     update_interval: 5s
     lambda: |-
       return oq_sensor_source::runtime().flow();
+    on_value:
+      then:
+        - lambda: |-
+            const auto flow = oq_flow_calibration::runtime().effective_flow();
+            id(flow_route_selected).publish_state(flow.from_curve ? flow.curve_route() : oq_sensor_source::runtime().flow_route());
+            id(flow_rate_effective).publish_state(flow.lph);
 
   - platform: template
     id: outside_temp_selected

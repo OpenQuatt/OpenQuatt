@@ -2718,7 +2718,9 @@ export default {
     selFlowPath: "Flowpad",
     emergencyFlow: {
       title: "Noodbedrijf via ijklijn",
-      copy: "Noodbedrijf via ijklijn vertaalt het bestaande flowsetpoint naar een pompstand. Als de pompaansturing en pompstatus bevestigd zijn, geldt de geschatte flow ook voor de minimumflowcontrole.",
+      copy: "De ijklijn vertaalt het flowsetpoint naar een pompstand. Na pompbevestiging gebruikt OpenQuatt de geschatte flow voor de warmtepomp, de minimumflowcontrole, het vermogen, de COP, de EER en de energieopbrengst. De ketel vereist gemeten flow. Power House pauzeert het leren.",
+      estimated: "Noodbedrijf actief · Flow geschat via ijklijn",
+      unconfirmed: "Noodbedrijf · Pompstand nog niet bevestigd",
       active: "Actief · Pompaansturing {ipwm} iPWM",
       noCurve: "Sla eerst een ijklijn op via {link}.",
       calibrationLink: "Service → Flowschatting",

@@ -1,4 +1,4 @@
-import { getEntityDisplayUnit, getEntityNumericValue, getEntityReadingText, getEntityStateText, getLiveHeatingCopValue, hasEntity, isChillConfigured, isEntityActive, isHeatPumpDefrosting } from "../core/app-shared.js";
+import { getEmergencyFlowNote, getEntityDisplayUnit, getEntityNumericValue, getEntityReadingText, getEntityStateText, getLiveHeatingCopValue, hasEntity, isChillConfigured, isEntityActive, isHeatPumpDefrosting } from "../core/app-shared.js";
 import { CHILL_HELP_CHILL_ONLY, HP_PANEL_CONFIGS } from "../core/config.js";
 import { getEntityValue, parseLooseNumber } from "../core/entity-store.js";
 import { formatFailures, formatWarningFailures } from "../core/failure-format.js";
@@ -858,6 +858,7 @@ import { renderStatCard } from "./stat-card.js";
   }
 
   export function getBoilerFlowKey() {
+    if (hasEntity("flowMeasured") || getEmergencyFlowNote()) return "flowMeasured";
     if (hasEntity("flowSelected")) {
       return "flowSelected";
     }

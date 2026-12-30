@@ -1,5 +1,5 @@
 import { getFlowCalibrationHref } from "../core/navigation.js";
-import { getBinaryEntityState, getEntityNumericValue, hasEntity } from "../core/app-shared.js";
+import { getEmergencyFlowNote, getBinaryEntityState, getEntityNumericValue, hasEntity } from "../core/app-shared.js";
 import { renderOqIcon, SENSOR_SELECTION_KEYS } from "../core/config.js";
 import { getInputDraftValue } from "../core/control-drafts.js";
 import { getEntityValue, getNumberMeta } from "../core/entity-store.js";
@@ -815,8 +815,9 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       if (currentQFlowSource === "Local" || (!hasHp2 && controllerPrimary)) flowMeter = "Local";
       else flowMeter = hasHp2 ? getEntityValue("outdoorUnitFlowMode") : "Flowmeter HP1";
     }
+    const emergencyFlowNote = getEmergencyFlowNote();
     const flowRow = (key, label, sourceKind, meter, detectedGeneration) => {
-      const effective = flowMeter === meter;
+      const effective = !emergencyFlowNote && flowMeter === meter;
       // Keep the active reading visible even if detection disagrees with the configured route.
       if (!effective && detectedGeneration === "V1") return "";
       return renderSourceRow({ key, label, sourceKind, sourceState: "available", effective });
@@ -983,7 +984,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
           when: !emergencyFlowSelected && currentQFlowSource !== "Outdoor unit" && currentControllerFlowMeter === "Custom",
         }],
         summaryValue: getSettingsStatValue("flowSelected"),
-        summarySource: meterLabels[flowMeter] || formatSettingsOptionLabel(flowMeter),
+        summarySource: emergencyFlowNote || meterLabels[flowMeter] || formatSettingsOptionLabel(flowMeter),
         routeWarning: invalidSourceValueWarning("flowSelected"),
         measurementRows: [
           hasEntity("controllerFlow") && flowRow("controllerFlow", t("settingsIntegrations.measController"), "local", "Local"),
