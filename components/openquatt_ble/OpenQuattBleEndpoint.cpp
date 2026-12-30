@@ -29,12 +29,16 @@ const char* protocol_name(Protocol protocol) {
   switch (protocol) {
     case Protocol::BTHOME:
       return "bthome_v2";
+    case Protocol::BTHOME_V1:
+      return "bthome_v1";
     case Protocol::ATC1441:
       return "atc1441";
     case Protocol::PVVX:
       return "pvvx_custom";
     case Protocol::LYWSD03MMC:
       return "lywsd03mmc";
+    case Protocol::THERMOBEACON:
+      return "thermobeacon";
     default:
       return "";
   }
@@ -42,9 +46,11 @@ const char* protocol_name(Protocol protocol) {
 
 Protocol parse_protocol(std::string_view value) {
   if (value == "bthome_v2") return Protocol::BTHOME;
+  if (value == "bthome_v1") return Protocol::BTHOME_V1;
   if (value == "atc1441") return Protocol::ATC1441;
   if (value == "pvvx_custom") return Protocol::PVVX;
   if (value == "lywsd03mmc") return Protocol::LYWSD03MMC;
+  if (value == "thermobeacon") return Protocol::THERMOBEACON;
   return static_cast<Protocol>(0);
 }
 

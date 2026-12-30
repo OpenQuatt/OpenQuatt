@@ -430,6 +430,7 @@ int main(){
   retry.loop();
   assert(retry.snapshot(out) && !out.storage_unknown && !out.storage_error && !out.dew_required);
   OpenQuattBle restored;
+  restored.set_web_auth(&auth);
   restored.setup();
   assert(restored.snapshot(out) && out.config.revision==1 && !out.config.count && !out.config.enabled);
   assert(!out.storage_unknown && !out.dew_required && restored.submit_reset(1)==Submit::UNAVAILABLE);
@@ -453,6 +454,41 @@ int main(){
   out.config.paired[0]={0x060504030201ULL,"Office",Protocol::BTHOME,false};
   out.config.room_mac=out.config.paired[0].mac;
   enable(true);
+  // A v1 reading must not update a v2 pairing, even at the same address.
+  uint8_t legacy[]={11,0x16,0x1c,0x18,0x23,2,0xc4,9,3,3,0x88,0x13};
+  ble_gap_event v1{BLE_GAP_EVENT_DISC,{{{1,2,3,4,5,6}},-67,sizeof(legacy),legacy}};
+  gap_event(&v1,current_scan);
+  v1.disc.addr.val[0]=2;
+  gap_event(&v1,current_scan);
+  restored.loop();
+  assert(restored.snapshot(out) && out.paired[0].temperature==20.49f && out.discovered_count==1);
+  auto& handler=esphome::web_server_base::web.handler;
+  AsyncWebServerRequest status("/openquatt/ble/status");
+  handler->handleRequest(&status);
+  assert(status.raw.body.find(R"("protocol":"bthome_v1")")!=std::string::npos);
+  assert(status.raw.body.find(R"("protocol":"bthome_v2")")!=std::string::npos);
+  auto pair_sensor=[&](const char* protocol){
+    AsyncWebServerRequest post("/openquatt/ble/save",HTTP_POST);
+    post.args={{"action","upsert"},{"revision",std::to_string(out.config.revision)},{"name","Hall"},
+               {"mac","06:05:04:03:02:02"},{"protocol",protocol},{"use_dew_point","0"}};
+    post.raw.content_len=100;
+    handler->handleRequest(&post);
+    return post.raw.status;
+  };
+  assert(pair_sensor("bthome_v2")=="400 Bad Request");
+  lost_ack=writes+1;
+  assert(pair_sensor("bthome_v1")=="202 Accepted");
+  restored.loop();
+  assert(restored.snapshot(out) && out.storage_error && out.config.count==1);
+  BleConfig saved{};
+  bool requires_dew=false;
+  assert(load(saved,requires_dew) && saved.count==1 && saved.paired[0].protocol==Protocol::BTHOME);
+  assert(pair_sensor("bthome_v1")=="202 Accepted");
+  restored.loop();
+  assert(restored.snapshot(out) && !out.storage_error && out.config.count==2 && !out.discovered_count);
+  assert(out.paired[1].temperature==25 && out.paired[1].humidity==50 && isfinite(out.paired[1].dew_point));
+  assert(load(saved,requires_dew) && saved.count==2 && saved.paired[1].protocol==Protocol::BTHOME_V1);
+  assert(saved.room_mac==saved.paired[0].mac && saved.paired[0].protocol==Protocol::BTHOME);
   RoomCheck control;
   control.resolved_room_.configuration.endpoint_generation=room_generation();
   assert(control.room_control_temperature()==20.49f);
@@ -689,6 +725,68 @@ int main(){
 #ifdef USE_WIFI
   assert(held==0);
 #endif
+
+  // Discover and persist a passive WS08. Neither history nor duplicate packets
+  // may refresh the room or cooling input, even after reloading the configuration.
+  disk.clear();
+  marker=-1;
+  config={};
+  config.enabled=true;
+  assert(save(config));
+  OpenQuattBle thermo;
+  thermo.set_web_auth(&auth);
+  thermo.setup();
+  thermo.loop();
+  assert(thermo.submit_scan(true,0)==Submit::ACCEPTED);
+  thermo.loop();
+  uint8_t ws08[31]={2,1,6,3,2,0xf0,0xff,21,0xff,0x1b,0,0x25,0,0xcf,0x1d,0,0,
+                    0xd0,0x63,0xa4,0x0c,0xdc,0,0xbf,3,0x32,0x27,0,0};
+  ble_gap_event ws{BLE_GAP_EVENT_DISC,{{{0xcf,0x1d,0,0,0xd0,0x63}},-65,29,ws08}};
+  gap_event(&ws,current_scan);
+  thermo.loop();
+  assert(thermo.snapshot(out) && out.discovered_count==1 && !XiaomiClient::busy());
+  AsyncWebServerRequest add("/openquatt/ble/save",HTTP_POST);
+  add.args={{"action","upsert"},{"revision","0"},{"mac","63:D0:00:00:1D:CF"},
+            {"protocol","thermobeacon"},{"name","Office"},{"use_dew_point","1"}};
+  add.raw.content_len=100;
+  handler->handleRequest(&add);
+  assert(add.raw.status=="202 Accepted");
+  thermo.loop();
+  assert(thermo.snapshot(out) && out.config.count==1 && out.dew_required && isfinite(out.dew_point));
+  out.config.room_mac=out.config.paired[0].mac;
+  assert(thermo.submit_config(out.config,1)==Submit::ACCEPTED);
+  thermo.loop();
+  assert(room_temperature(now)==13.75f);
+  thermo.on_safe_shutdown();
+  OpenQuattBle reloaded;
+  reloaded.set_web_auth(&auth);
+  reloaded.setup();
+  reloaded.loop();
+  assert(reloaded.snapshot(out) && out.config.paired[0].protocol==Protocol::THERMOBEACON);
+  assert(out.dew_required && std::isnan(out.dew_point) && std::isnan(room_temperature(now)));
+  gap_event(&ws,current_scan);
+  reloaded.loop();
+  AsyncWebServerRequest current("/openquatt/ble/status");
+  handler->handleRequest(&current);
+  assert(current.raw.body.find(R"("protocol":"thermobeacon")")!=std::string::npos);
+  assert(current.raw.body.find(R"("battery_mv":3236)")!=std::string::npos);
+  assert(room_temperature(now)==13.75f && isfinite(dew_point(now).value));
+  now+=FRESH_MS;
+  gap_event(&ws,current_scan);
+  reloaded.loop();
+  ++now;
+  ws08[7]=23;
+  ws.disc.length_data=31;
+  ++ws08[25];
+  gap_event(&ws,current_scan);
+  reloaded.loop();
+  assert(dew_point(now).required && std::isnan(dew_point(now).value) && std::isnan(room_temperature(now)));
+  ws08[7]=21;
+  ws.disc.length_data=29;
+  gap_event(&ws,current_scan);
+  reloaded.loop();
+  assert(room_temperature(now)==13.75f && isfinite(dew_point(now).value));
+  reloaded.on_safe_shutdown();
 }
 """
         self.compile_run(source)

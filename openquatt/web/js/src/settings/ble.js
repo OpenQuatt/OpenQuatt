@@ -10,9 +10,10 @@ import { getSelectEntityOptions } from "./field-models.js";
 import { renderIntegrationConfigSection, renderIntegrationStatus } from "./controls.js";
 
 const safe = escapeHtml;
-const label = key => safe(t(key));
+const label = (key, params) => safe(t(key, params));
 const finite = Number.isFinite;
 const measure = (value, unit) => formatNumber(value, { maximumFractionDigits: 1 }) + " " + unit;
+const temperature = sensor => finite(sensor?.temperature_c) ? measure(sensor.temperature_c, "°C") : "";
 const signalReading = sensor => finite(sensor.rssi_dbm) ? measure(sensor.rssi_dbm, "dBm") : "";
 const supportedBy = key => getSelectEntityOptions(state.entities[key]).includes("BLE");
 
@@ -36,7 +37,7 @@ export function renderBleModal() {
     className: "oq-helper-modal--bluetooth oq-helper-modal--scrollable",
     closeAction: "close-system-modal",
     closeLabel: t("common.close"),
-    bodyMarkup: `<p class="oq-helper-modal-copy">${label("ble.sourceHint")}
+    bodyMarkup: `<p class="oq-helper-modal-copy">${label("ble.integrationCopy")}
       <a href="https://openquatt.github.io/OpenQuatt/web-app/bluetooth.html#ondersteunde-bluetooth-sensoren" target="_blank" rel="noreferrer">${label("ble.supported")} ↗</a></p>
       <oq-ble-settings data-context="modal" class="oq-ble"></oq-ble-settings>`,
   });
@@ -57,11 +58,12 @@ export function bleSourceReading(status, role, showCoverage = false) {
   const sensor = status.sensors.find(item => item.mac === mac);
   const name = sensor ? bleSensorName(sensor) : "";
   if (role === "room") {
-    return finite(sensor?.temperature_c)
-      ? { value: measure(sensor.temperature_c, "°C"), detail: name, age: sensor.age_s }
+    const value = temperature(sensor);
+    return value
+      ? { value, detail: name, age: sensor.age_s }
       : { detail: sensor ? [name, unavailableReading(sensor)].join(" · ") : t("ble.unassigned") };
   }
-  if (!status.dew_required) return { detail: t("ble.none") };
+  if (!status.dew_required) return { detail: t(showCoverage && status.sensors.length ? "ble.dewHint" : "ble.unassigned") };
   const coverage = t("ble.dewCoverage", { valid: status.valid_count, count: status.required_count });
   if (!(status.dew_valid && finite(status.dew_point_c))) {
     return { detail: [t("ble.dewUnavailable"), coverage].join(" · ") };
@@ -103,6 +105,7 @@ export function bleChangeConfirmed(status, params, target) {
 function button(key, action, mac = "", disabled = false, primary = false, accessibleName = "", icon = "") {
   return `<button type="button" data-ble="${action}" data-mac="${safe(mac)}"
     data-oq-ble-control="${action}:${safe(mac)}"
+    ${action === "scan" ? 'aria-describedby="ble-scan-hint"' : ""}
     ${accessibleName ? `aria-label="${safe(accessibleName)}"` : ""}
     class="oq-helper-button${primary ? " oq-helper-button--primary" : " oq-helper-button--ghost"}${icon ? " oq-ble-icon-button" : ""}"
     ${disabled ? "disabled" : ""}>${icon ? renderOqIcon(icon) : label(key)}</button>`;
@@ -117,13 +120,13 @@ function assignmentMarker(icon, key) {
 }
 
 function measurementValues(sensor) {
-  const age = finite(sensor.age_s) ? readingAge(sensor.age_s) : "";
+  const value = temperature(sensor);
   return [
-    finite(sensor.temperature_c) ? measure(sensor.temperature_c, "°C") : "",
+    value,
     finite(sensor.humidity_pct) ? measure(sensor.humidity_pct, "%") : "",
     finite(sensor.dew_point_c) ? measure(sensor.dew_point_c, "°C") +
       (sensor.pair_age_s > sensor.age_s ? " · " + readingAge(sensor.pair_age_s) : "") : "",
-    finite(sensor.temperature_c) ? age : unavailableReading(sensor),
+    value ? (finite(sensor.age_s) ? readingAge(sensor.age_s) : "") : unavailableReading(sensor),
   ];
 }
 
@@ -181,13 +184,16 @@ function receptionDetail(status) {
 
 function modalReadings(status) {
   const room = status.enabled && status.ready && status.sensors.find(sensor => sensor.mac === status.room_mac);
+  const value = temperature(room);
+  const source = state.entities.roomTempSource?.value;
   const reading = bleSourceReading(status, "dew", true);
   return {
     fresh: status.enabled && status.ready && status.sensors.length ? t("ble.freshCount", {
       valid: status.sensors.filter(sensor => finite(sensor.temperature_c)).length, count: status.sensors.length,
     }) : "",
-    room: finite(room?.temperature_c) ? measure(room.temperature_c, "°C") : "—",
-    roomStatus: room && !finite(room.temperature_c) ? unavailableReading(room) : "",
+    room: value,
+    roomStatus: !room ? "" : !value ? unavailableReading(room)
+      : source && source !== "BLE" ? t("ble.sourceHint") : "",
     dew: reading.value || "",
     coverage: reading.detail,
   };
@@ -195,7 +201,7 @@ function modalReadings(status) {
 
 function roomOptionReading(status, sensor) {
   if (!status.enabled || !status.ready) return reception(status);
-  return finite(sensor.temperature_c) ? measure(sensor.temperature_c, "°C") : unavailableReading(sensor);
+  return temperature(sensor) || unavailableReading(sensor);
 }
 
 function renderRoomPicker(status, locked, readings) {
@@ -215,12 +221,12 @@ function renderRoomPicker(status, locked, readings) {
   </section>`;
 }
 
-function searchMessage(status, searched, stopped, active, foundCount) {
-  const found = foundCount ? t("ble.foundCount", { count: foundCount }) : "";
+function searchMessage(status, searched, stopped, active, count) {
+  const found = count ? t("ble.foundCount", { count }) : "";
   const withStatus = key => [found, t(key)].filter(Boolean).join(" · ");
   if (active === "0") return withStatus("ble.stopping");
   if (active === "1" || status.scanning) {
-    return foundCount ? t("ble.searchingFound", { count: foundCount }) : t("ble.searching");
+    return count ? t("ble.searchingFound", { count }) : t("ble.searching");
   }
   if (searched && stopped && status.ready) return withStatus("ble.stopped");
   if (found) return found;
@@ -235,49 +241,55 @@ export function renderBleReadings(status, locked, searched, readings = true, sea
   const room = status.sensors.find(sensor => sensor.mac === status.room_mac);
   const roomName = room ? bleSensorName(room) : "";
   const search = searchMessage(status, searched, searchStopped, activeScanChange, found.length);
+  const count = status.sensors.length;
+  const saved = label("ble.savedCount", { count });
   const live = readings ? modalReadings(status) : {};
+  const rows = (items, paired) => items.length
+    ? `<ul>${items.map(sensor => row(sensor, paired, status, locked, readings)).join("")}</ul>` : "";
+  const field = (key, tag = "small") => `<${tag} data-ble-live="${key}">${safe(live[key] || "")}</${tag}>`;
   return `<div class="oq-ble-summary">
       <div class="oq-ble-reception">
         <h3>${label("ble.enable")}</h3>
         <label class="oq-settings-mqtt-toggle"><input type="checkbox" name="bluetooth-reception" data-ble="enable" data-oq-ble-control="enable"
           aria-label="${label("ble.enable")}" ${status.enabled ? "checked" : ""} ${locked ? "disabled" : ""}>
           <span>${safe(reception(status))}</span></label>
-        <small data-ble-live="fresh">${safe(live.fresh || "")}</small>
+        ${field("fresh")}
       </div>
-      <div class="oq-ble-room">
+      <div>
         <h3>${assignmentIcon("house")} ${label("ble.room")}</h3>
         <div class="oq-ble-room-value">
-          <strong data-ble-live="room">${safe(live.room || "")}</strong>
+          ${field("room", "strong")}
           <button type="button" class="oq-helper-button oq-helper-button--ghost oq-ble-room-source"
             data-ble="room-picker" data-oq-ble-control="room-picker:"
-            aria-label="${safe(roomName ? t("ble.changeRoomLabel", { name: roomName }) : t("ble.chooseRoomLabel"))}"
+            aria-label="${label(roomName ? "ble.changeRoomLabel" : "ble.chooseRoomLabel", { name: roomName })}"
             aria-expanded="${roomPickerOpen}" ${roomPickerOpen ? 'aria-controls="oq-ble-room-picker"' : ""}
-            ${locked || !status.sensors.length ? "disabled" : ""}>
+            ${locked || !count ? "disabled" : ""}>
             <span>${safe(roomName || t("ble.chooseRoom"))}</span><span aria-hidden="true">▾</span>
           </button>
         </div>
-        <small data-ble-live="roomStatus">${safe(live.roomStatus || "")}</small>
+        ${field("roomStatus")}
       </div>
       <div class="oq-ble-dew">
         <h3>${assignmentIcon("droplet")} ${label("ble.dew")}</h3>
-        <strong data-ble-live="dew">${safe(live.dew || "")}</strong>
-        <small data-ble-live="coverage">${safe(live.coverage || "")}</small>
+        ${field("dew", "strong")}
+        ${field("coverage")}
       </div>
       ${roomPickerOpen ? renderRoomPicker(status, locked, readings) : ""}
     </div>
     <section class="oq-ble-section">
-      <div class="oq-ble-section-head"><h3>${label("ble.sensors")}</h3>
+      <div class="oq-ble-section-head">
+        <div><h3>${search || !count ? label("ble.sensors") : saved}</h3>
+          <small id="ble-scan-hint">${label("ble.scanHint")}</small></div>
         ${button(status.scanning ? "ble.stop" : "ble.scan", "scan", "", locked || !status.ready)}</div>
-      <div class="oq-ble-table">
-        ${found.length || status.sensors.length ? `<div class="oq-ble-table-head" aria-hidden="true"><span>${label("ble.sensor")}</span>
-          ${measurementColumns.map(key => `<span>${label(key)}</span>`).join("")}<span></span></div>` : ""}
+      ${count || search ? `<div class="oq-ble-table">
+        ${found.length || count ? `<div class="oq-ble-table-head" aria-hidden="true">
+          ${["ble.sensor", ...measurementColumns].map(key => `<span>${label(key)}</span>`).join("")}<span></span></div>` : ""}
         ${search ? `<p class="oq-ble-group" role="status" data-ble-search-status>${safe(search)}</p>` : ""}
-        ${found.length ? `<ul>${found.map(sensor => row(sensor, false, status, locked, readings)).join("")}</ul>` : ""}
-        <p class="oq-ble-group">${safe(t("ble.savedCount", { count: status.sensors.length }))}</p>
-        ${status.sensors.length ? `<ul>${status.sensors.map(sensor => row(sensor, true, status, locked, readings)).join("")}</ul>`
-          : ""}
-      </div>
-      ${status.sensors.length >= status.max_sensors ? `<p>${label("ble.limit")}</p>` : ""}
+        ${rows(found, false)}
+        ${count && search ? `<p class="oq-ble-group">${saved}</p>` : ""}
+        ${rows(status.sensors, true)}
+      </div>` : ""}
+      ${count >= status.max_sensors ? `<p>${label("ble.limit")}</p>` : ""}
     </section>`;
 }
 
