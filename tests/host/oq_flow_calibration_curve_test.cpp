@@ -1,4 +1,5 @@
 #include "../../openquatt/includes/service/tasks/oq_flow_calibration_backup.h"
+#include "../../openquatt/includes/service/tasks/oq_flow_calibration_input.h"
 
 #include <cassert>
 #include <cmath>
@@ -50,6 +51,125 @@ void inverse_interpolates_and_refuses_outside_the_curve() {
   const Curve nonzero_start{1, 123, {100, 100, 200, 300, 400, 500, 600, 800, 1000}};
   assert(nonzero_start.ipwm_for_flow(99) == 1000);
   assert(nonzero_start.ipwm_for_flow(100) == 850);
+}
+
+void verify_short_curve(Sweep& sweep) {
+  assert(sweep.target() == 750 && sweep.completed() == 0 && sweep.total() == 8);
+  assert(sweep.remaining_seconds(sweep.step_since(), 10000) == 280);
+  assert(!sweep.curve().valid());
+  for (size_t i = 1; i < POINT_COUNT; ++i) {
+    assert(plateau(sweep, sweep.step_since(), 100 * i) == (i + 1 == POINT_COUNT ? Progress::COMPLETE : Progress::NEXT));
+  }
+  const auto& curve = sweep.curve();
+  assert(curve.valid() && curve.minimum() == 100);
+  assert(std::isnan(curve.estimate(850)) && std::isnan(curve.estimate(751)));
+  assert(curve.estimate(750) == 100 && curve.estimate(700) == 150);
+  assert(curve.ipwm_for_flow(99) == 1000 && curve.ipwm_for_flow(100) == 750 && curve.ipwm_for_flow(150) == 700);
+  BackupDeviceId controller{};
+  controller.fill('a');
+  Curve restored{};
+  assert(decode_curve_backup(encode_curve_backup(curve, controller).data(), controller, restored) ==
+         BackupDecode::VALID);
+  assert(restored.lph == curve.lph && restored.first() == 1);
+  restored.lph[1] = SKIPPED;
+  assert(!restored.valid());
+  restored.lph.fill(200);
+  restored.lph[0] = SKIPPED;
+  assert(!restored.valid());
+  sweep.start(123, 2000000);
+  assert(sweep.target() == 850 && sweep.total() == 9);
+}
+
+void retries_one_silent_controller_zero_without_inventing_a_sample() {
+  using namespace oq_input_source;
+  constexpr auto controller = static_cast<uint8_t>(FlowRoute::CONTROLLER);
+  oq_sources::RawFloatReceipt raw;
+  assert(!silent_controller_meter(controller, false, raw, 100000));
+  raw.observe(0, 10000, true);
+  assert(!silent_controller_meter(controller, false, raw, 25000));
+  assert(silent_controller_meter(controller, true, raw, 3600000));
+  assert(silent_controller_meter(V1_AGGREGATE_ROUTE, false, raw, 3600000));
+  assert(!silent_controller_meter(V1_AGGREGATE_ROUTE, true, raw, 3600000));
+  assert(!silent_controller_meter(static_cast<uint8_t>(FlowRoute::AGGREGATE), false, raw, 3600000));
+  Sweep sweep;
+  sweep.start(123, 1000);
+  for (uint64_t t = 1000; t <= 101000; t += 1000) {
+    const bool silent = silent_controller_meter(controller, false, raw, t);
+    const auto progress = sweep.sample(t, true, 10000, t >= 10000 && !silent ? 0 : NAN, 0, Feedback::RUNNING, silent);
+    assert(progress == (t == 101000 ? Progress::NEXT : Progress::WAITING));
+  }
+  verify_short_curve(sweep);
+}
+
+void retries_low_feedback_only_once_and_only_with_confirmed_command() {
+  assert(pump_feedback(40, 1000, 1000) == Feedback::RUNNING);
+  assert(pump_feedback(39, 1000, 16001) == Feedback::UNAVAILABLE);
+  assert(pump_feedback(20, 1000, 1000) == Feedback::UNAVAILABLE);
+  for (int fault : {0, 800, 850, 950, 1000}) assert(pump_feedback(fault, 1000, 1000) == Feedback::FAULT);
+  Sweep sweep;
+  sweep.start(123, 1000);
+  for (uint32_t t = 1000; t <= 101000; t += 1000) {
+    const auto feedback = pump_feedback(39, t, t);
+    assert(feedback == Feedback::BELOW_RANGE);
+    const auto progress = sweep.sample(t, true, t, 80, 0, feedback);
+    assert(progress == (t == 101000 ? Progress::NEXT : Progress::WAITING));
+  }
+  auto retry = sweep;
+  verify_short_curve(sweep);
+  for (uint64_t t = 102000; t <= 201000; t += 1000) {
+    const auto progress = retry.sample(t, true, t, 120, 0, Feedback::BELOW_RANGE);
+    assert(progress == (t == 201000 ? Progress::TIMEOUT : Progress::WAITING));
+  }
+  for (auto feedback : {Feedback::UNAVAILABLE, Feedback::BELOW_RANGE, Feedback::RUNNING}) {
+    sweep.start(123, 1000);
+    for (uint64_t t = 1000; t <= 101000; t += 1000) {
+      // A late loss of command confirmation must cancel a pending retry.
+      const bool command = feedback == Feedback::UNAVAILABLE || t != 97000;
+      const auto progress = sweep.sample(t, command, 10000, NAN, 0, feedback, true);
+      assert(progress == (t == 101000 ? Progress::TIMEOUT : Progress::WAITING));
+    }
+  }
+}
+
+void pump_fault_requires_a_new_poll_after_command_confirmation() {
+  Sweep sweep;
+  sweep.start(123, 1000);
+  const auto tick = [&](uint32_t now, bool command, int raw, uint32_t updated) {
+    const auto feedback = pump_feedback(raw, updated, now, sweep.command_age_ms(now));
+    return sweep.sample(now, command, now, 300, 0, feedback);
+  };
+  // Relay off at startup, then R2015 matches while R2137 is still cached.
+  assert(sweep.sample(1500, false, 1500, 0, 0, Feedback::FAULT) == Progress::WAITING);
+  assert(tick(2000, false, 0, 2000) == Progress::WAITING);
+  assert(tick(3000, true, 0, 2000) == Progress::WAITING);
+  assert(tick(4000, true, 0, 2000) == Progress::WAITING);
+  assert(plateau(sweep, 4000, 300) == Progress::NEXT);
+  assert(sweep.target() == 750);
+  assert(tick(19000, true, 800, 17000) == Progress::WAITING);
+  assert(tick(20000, false, 800, 20000) == Progress::WAITING);
+  assert(tick(21000, true, 800, 20000) == Progress::WAITING);
+  assert(tick(22000, true, 800, 22000) == Progress::PUMP_FAULT);
+  assert(sweep.target() == 750 && !sweep.curve().valid());
+
+  sweep.start(123, 30000);
+  assert(tick(31000, false, 1000, 31000) == Progress::WAITING);
+  assert(tick(130000, false, 1000, 130000) == Progress::TIMEOUT);
+  assert(sweep.target() == 850);
+}
+
+void duo_fault_waits_for_both_pumps_to_confirm() {
+  Sweep sweep;
+  sweep.start(123, 1000);
+  const auto tick = [&](uint32_t now, bool both_confirmed, uint32_t hp1_updated) {
+    const auto age = sweep.command_age_ms(now);
+    const auto feedback = std::min(pump_feedback(950, hp1_updated, now, age), pump_feedback(50, now, now, age));
+    return sweep.sample(now, both_confirmed, now, NAN, 0, feedback, true);
+  };
+  assert(tick(2000, false, 2000) == Progress::WAITING);
+  assert(tick(3000, true, 2000) == Progress::WAITING);
+  // A new reading from HP2 cannot refresh HP1's old fault.
+  assert(tick(4000, true, 2000) == Progress::WAITING);
+  assert(tick(5000, true, 5000) == Progress::PUMP_FAULT);
 }
 
 void rejects_missing_command_and_stale_measurements() {
@@ -216,7 +336,11 @@ void backup_round_trips_exact_flows_and_rejects_bad_input() {
 
 int main() {
   completes_and_interpolates();
+  retries_one_silent_controller_zero_without_inventing_a_sample();
+  retries_low_feedback_only_once_and_only_with_confirmed_command();
   inverse_interpolates_and_refuses_outside_the_curve();
+  pump_fault_requires_a_new_poll_after_command_confirmation();
+  duo_fault_waits_for_both_pumps_to_confirm();
   rejects_missing_command_and_stale_measurements();
   unstable_flow_recovers_only_after_a_fresh_window();
   accepts_fresh_zero_only_before_circulation();
