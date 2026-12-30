@@ -5676,7 +5676,7 @@ export default {
     phBelowTitle: "Minder warmte geleverd dan gevraagd",
     phBelowComparison: "{requested} gevraagd · {delivered} geleverd",
     phAboveTitle: "Levert meer dan gevraagd",
-    phHydronicCorrection: "Laatste hydronische correctie: gemeten {measured}; warmtemodel {before} → {after}; schaalfactor {scale}; compressorlevels HP1 {hp1}, HP2 {hp2}",
+    phHydronicCorrection: "Vermogensafwijking van {percent}% t.o.v. vermogenstabel gecorrigeerd",
     phBalancedTitle: "In balans",
     curveOutdoorTitle: "Stuurt op buitentemperatuur",
     curveOutdoorCopy: "De doelaanvoer volgt de huidige buitentemperatuur en vergelijkt die met de actuele aanvoer.",

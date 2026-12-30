@@ -5676,7 +5676,7 @@ export default {
     phBelowTitle: "Heat output below demand",
     phBelowComparison: "{requested} requested · {delivered} delivered",
     phAboveTitle: "Delivering more than requested",
-    phHydronicCorrection: "Last hydronic correction: measured {measured}; heat model {before} → {after}; scale factor {scale}; compressor levels HP1 {hp1}, HP2 {hp2}",
+    phHydronicCorrection: "Power deviation of {percent}% from the performance map corrected",
     phBalancedTitle: "In balance",
     curveOutdoorTitle: "Tracking outdoor temperature",
     curveOutdoorCopy: "The supply target follows the current outdoor temperature and compares it with the actual supply.",

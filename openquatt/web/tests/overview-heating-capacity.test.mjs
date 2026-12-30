@@ -84,7 +84,7 @@ test("Power House toont de historische hydronic-correctie bij onder-, overleveri
     const below = getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only");
     assert.equal(
       below.correction,
-      "Laatste hydronische correctie: gemeten 4,00\u00a0kW; warmtemodel 3,20\u00a0kW → 3,84\u00a0kW; schaalfactor 1,20; compressorlevels HP1 3, HP2 1",
+      "Vermogensafwijking van 20% t.o.v. vermogenstabel gecorrigeerd",
     );
 
     state.entities.phouseReq.value = 7000;
@@ -101,14 +101,23 @@ test("Power House toont de historische hydronic-correctie bij onder-, overleveri
     assert.equal(balanced.correction, below.correction);
     assert.ok(renderOverviewStatusPanel("Power House", "CM2 - Heating - Heat Pump Only").includes(balanced.correction));
 
+    state.entities.phHydronicCorrectionScaleFactor.value = 0.937;
+    assert.equal(
+      getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction,
+      "Vermogensafwijking van -6% t.o.v. vermogenstabel gecorrigeerd",
+    );
+
     state.entities.totalHeat.value = 6900;
-    assert.equal(getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction, below.correction);
+    assert.equal(
+      getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction,
+      "Vermogensafwijking van -6% t.o.v. vermogenstabel gecorrigeerd",
+    );
 
     setLocale("en");
     state.entities.totalHeat.value = 8000;
     assert.equal(
       getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction,
-      "Last hydronic correction: measured 4.00\u00a0kW; heat model 3.20\u00a0kW → 3.84\u00a0kW; scale factor 1.20; compressor levels HP1 3, HP2 1",
+      "Power deviation of -6% from the performance map corrected",
     );
 
     delete state.entities.phHydronicCorrectionModelAfter;

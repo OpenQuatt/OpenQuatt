@@ -343,17 +343,10 @@ import { renderStatCard } from "./stat-card.js";
     const values = correctionKeys.map((key) => getEntityNumericValue(key));
     const [measured, modelBefore, modelAfter, hp1Level, hp2Level] = values;
     const scaleFactor = getEntityNumericValue("phHydronicCorrectionScaleFactor");
-    if (correctionKeys.every((key) => hasEntity(key)) && values.every(Number.isFinite) &&
+    if (correctionKeys.every((key) => hasEntity(key)) && values.every(Number.isFinite) && Number.isFinite(scaleFactor) &&
         measured >= 0 && modelBefore >= 0 && modelAfter >= 0 && hp1Level >= 0 && hp2Level >= 0) {
       statusCorrection = t("overview.phHydronicCorrection", {
-        measured: formatPower(measured),
-        before: formatPower(modelBefore),
-        after: formatPower(modelAfter),
-        scale: Number.isFinite(scaleFactor)
-          ? formatNumber(scaleFactor, { minimumFractionDigits: 2, maximumFractionDigits: 3 })
-          : "—",
-        hp1: formatNumber(hp1Level, { maximumFractionDigits: 0 }),
-        hp2: formatNumber(hp2Level, { maximumFractionDigits: 0 }),
+        percent: formatNumber(Math.round((scaleFactor - 1) * 100), { maximumFractionDigits: 0 }),
       });
     }
 
