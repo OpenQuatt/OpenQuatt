@@ -8,6 +8,10 @@
 
 #include "oq_compressor_frequency_runtime.h"
 #include "oq_cooling_limiter_logic.h"
+#ifdef USE_OPENQUATT_BLE
+#include "oq_cooling_safety_logic.h"
+#include "oq_power_house_runtime.h"
+#endif
 #include "oq_defrost_logic.h"
 #include "oq_heating_curve_logic.h"
 #include "oq_heating_support_logic.h"
@@ -552,6 +556,12 @@ class Runtime {
     else if (support_levels || supervisory.external_support_only())
       id(oq_heating_external_support_run) = true;
     if (mode.curve && !mode.cooling) this->correct_curve_downshift_(frequency, requested, slewed, hp1_level, hp2_level);
+#ifdef USE_OPENQUATT_BLE
+    if (mode.cooling)
+      oq_cooling_safety::runtime().publish_ble_actuator_request();
+    else if (mode.power_house)
+      oq_power_house_runtime::runtime().publish_ble_actuator_request();
+#endif
     id(oq_actuator_hp1_req) = hp1_level;
     id(oq_actuator_hp2_req) = hp2_level;
     this->publish_debug_(mode, config.now_ms, raw, post_cap, cap, hp1_level, hp2_level);

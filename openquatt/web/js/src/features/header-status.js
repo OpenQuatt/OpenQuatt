@@ -8,6 +8,7 @@ import { renderConfirmationModal, renderModalShell } from "../core/modal-shell.j
 import { getEntitySignatureFragment, getRenderSignature } from "../core/render-signatures.js";
 import { getInstallationMonitoringModel } from "../core/installation-monitoring.js";
 import { state } from "../core/state.js";
+import { renderBleModal } from "../settings/ble.js";
 import { getDebugRecordingHubStatusLabel, renderDebugRecordingHeaderStatus, renderDebugRecordingModal } from "./debug-recording.js";
 import { formatDeviceClock, formatUptimeFromMeta, getDeviceIpAddress, getInstallationLabel, getRuntimeCounterResetKey } from "./device-context.js";
 import { getFirmwareUpdateEntity, getUpdateStatus, isFirmwareUpdateAvailable } from "./firmware-update.js";
@@ -27,6 +28,7 @@ import { renderHpWaterSensorOffsetsModal } from "../settings/water.js";
 import { renderSettingsSelectField } from "../settings/controls.js";
 import { formatAmps } from "../settings/electrical-limit.js";
 import { renderHeatingStrategyAdviceModal } from "./heating-strategy-advice.js";
+import { renderPowerHouseRequestModal } from "./power-house-request.js";
 import { formatNumericState } from "../core/formatting.js";
 import { escapeHtml } from "../core/html.js";
 import { getIntlLocale, getLocale, t } from "../i18n/index.js";
@@ -471,6 +473,10 @@ import { render } from "../core/render-scheduler.js";
       return renderApiSecurityModal();
     }
 
+    if (state.systemModal === "bluetooth") {
+      return renderBleModal();
+    }
+
     if (state.systemModal === "mqtt") {
       return renderMqttModal();
     }
@@ -765,6 +771,10 @@ import { render } from "../core/render-scheduler.js";
 
     if (state.systemModal === "heating-strategy-advice") {
       return renderHeatingStrategyAdviceModal();
+    }
+
+    if (state.systemModal === "power-house-request") {
+      return renderPowerHouseRequestModal();
     }
 
     if (state.systemModal === "electrical-limit-confirm") {

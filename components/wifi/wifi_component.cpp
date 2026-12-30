@@ -264,7 +264,7 @@ bool CompactString::operator==(const StringRef& other) const {
 /// │    │                         IDLE                                │   │
 /// │    │  (waiting for 5 min timer, attempts < 3)                    │   │
 /// │    └─────────────────────────┬───────────────────────────────────┘   │
-/// │                              │ 5 min elapsed, RSSI < -49 dBm         │
+/// │                              │ 5 min elapsed, RSSI < -75 dBm         │
 /// │                              ↓                                       │
 /// │    ┌─────────────────────────────────────────────────────────────┐   │
 /// │    │                       SCANNING                              │   │
@@ -874,8 +874,13 @@ void WiFiComponent::loop() {
           if (this->is_roaming_scan_active()) {
             if (this->scan_done_) {
               this->process_roaming_scan_();
+#ifdef USE_ESP32
+              this->end_roaming_scan_();
+            } else if (now - this->action_started_ >= WIFI_SCAN_TIMEOUT_MS) {
+              ESP_LOGW(TAG, "Roaming scan timed out");
+              this->abort_roaming_scan_();
+#endif
             }
-            // else: scan in progress, wait
           } else if (this->post_connect_roaming_ && this->roaming_state_ == RoamingState::IDLE &&
                      this->roaming_attempts_ < ROAMING_MAX_ATTEMPTS &&
                      now - this->roaming_last_check_ >= ROAMING_CHECK_INTERVAL && !this->roaming_suppressed_()) {
@@ -1475,6 +1480,9 @@ void WiFiComponent::disable() {
   this->state_ = WIFI_COMPONENT_STATE_DISABLED;
   this->wifi_disconnect_();
   this->wifi_mode_(false, false);
+#ifdef USE_ESP32
+  if (this->is_roaming_scan_active()) this->clear_roaming_state_();
+#endif
 }
 
 void WiFiComponent::start_scanning() {
@@ -1810,6 +1818,9 @@ void WiFiComponent::check_connecting_finished(uint32_t now) {
       this->roaming_attempts_ = 0;
     }
     this->roaming_state_ = RoamingState::IDLE;
+#ifdef USE_ESP32
+    this->end_roaming_scan_();
+#endif
     this->roaming_target_bssid_ = {};
     this->roaming_scan_end_ = 0;
 
@@ -2299,6 +2310,9 @@ void WiFiComponent::retry_connect() {
     // counter is preserved when reconnection succeeds (IDLE would reset it)
     ESP_LOGD(TAG, "Disconnected during roam scan (attempt %u/%u)", this->roaming_attempts_, ROAMING_MAX_ATTEMPTS);
     this->roaming_state_ = RoamingState::RECONNECTING;
+#ifdef USE_ESP32
+    this->end_roaming_scan_();
+#endif
   } else if (this->roaming_state_ == RoamingState::IDLE) {
     // Check if a roaming scan recently completed - on ESP8266, going off-channel
     // during scan can cause a delayed Beacon Timeout 8-20 seconds after scan finishes.
@@ -2506,6 +2520,9 @@ bool WiFiScanResult::matches(const WiFiAP& config) const {
 bool WiFiScanResult::operator==(const WiFiScanResult& rhs) const { return this->bssid_ == rhs.bssid_; }
 
 void WiFiComponent::clear_roaming_state_() {
+#ifdef USE_ESP32
+  this->end_roaming_scan_();
+#endif
   this->roaming_attempts_ = 0;
   this->roaming_last_check_ = 0;
   this->roaming_scan_end_ = 0;
@@ -2514,6 +2531,20 @@ void WiFiComponent::clear_roaming_state_() {
 }
 
 #ifdef USE_ESP32
+void WiFiComponent::end_roaming_scan_() {
+  auto expected = RoamingRadioWork::SCAN;
+  this->roaming_radio_work_.compare_exchange_strong(expected, RoamingRadioWork::IDLE, std::memory_order_relaxed);
+}
+
+void WiFiComponent::abort_roaming_scan_() {
+  esp_wifi_scan_stop();
+  esp_wifi_clear_ap_list();
+  this->release_scan_results_();
+  this->scan_done_ = false;
+  this->roaming_state_ = RoamingState::IDLE;
+  this->end_roaming_scan_();
+}
+
 void WiFiComponent::handle_driver_roam_(const bssid_t& bssid, uint8_t channel) {
   // A driver-initiated roam (e.g. 802.11v BTM) re-associates without the state
   // machine ever leaving STA_CONNECTED, so check_connecting_finished() never runs.
@@ -2601,23 +2632,34 @@ void WiFiComponent::check_roaming_(uint32_t now) {
     return;
   }
 
+  const int8_t rssi = this->wifi_rssi();
+  const bool should_scan = rssi != WIFI_RSSI_DISCONNECTED && rssi < ROAMING_GOOD_RSSI;
+#ifdef USE_ESP32
+  // Recheck admission atomically with the competing HTTPD task before consuming the scan interval.
+  if (should_scan) {
+    auto expected = RoamingRadioWork::IDLE;
+    if (!this->roaming_radio_work_.compare_exchange_strong(expected, RoamingRadioWork::SCAN, std::memory_order_relaxed))
+      return;
+  }
+#endif
   this->roaming_last_check_ = now;
   this->roaming_attempts_++;
 
-  // Guard: skip scan if signal is already good (no meaningful improvement possible)
-  int8_t rssi = this->wifi_rssi();
-  if (rssi > ROAMING_GOOD_RSSI) {
-    ESP_LOGD(TAG, "Roam check skipped, signal good (%d dBm, attempt %u/%u)", rssi, this->roaming_attempts_,
-             ROAMING_MAX_ATTEMPTS);
+  if (!should_scan) {
+    ESP_LOGD(TAG, "Roam check skipped (%d dBm, attempt %u/%u)", rssi, this->roaming_attempts_, ROAMING_MAX_ATTEMPTS);
     return;
   }
 
   ESP_LOGD(TAG, "Roam scan (%d dBm, attempt %u/%u)", rssi, this->roaming_attempts_, ROAMING_MAX_ATTEMPTS);
   this->roaming_state_ = RoamingState::SCANNING;
+  this->action_started_ = now;
   if (!this->wifi_scan_start_(this->passive_scan_)) {
     // Scan failed to start (e.g. busy) - don't get stuck in SCANNING forever
     ESP_LOGD(TAG, "Roam scan failed to start");
     this->roaming_state_ = RoamingState::IDLE;
+#ifdef USE_ESP32
+    this->end_roaming_scan_();
+#endif
   }
 }
 

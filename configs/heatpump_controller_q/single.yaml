@@ -8,6 +8,11 @@ substitutions:
 esphome:
   build_path: ../../../.esphome/build/heatpump_controller_q_single
 
+esp32:
+  framework:
+    sdkconfig_options:
+      CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY: y
+
 packages:
   openquatt_substitutions_common: !include ../../openquatt/oq_substitutions_common_package.yaml
   openquatt_topology_single: !include ../../openquatt/topology/single.yaml

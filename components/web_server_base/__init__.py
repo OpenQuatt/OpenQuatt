@@ -70,6 +70,10 @@ async def to_code(config: ConfigType) -> None:
     install_native_stream_patch(CORE, writer)
     if "update/http_request" in CORE.loaded_platforms:
         install_update_source_patch(CORE, writer)
+        if "wifi" in CORE.config:
+            from esphome.components import wifi
+
+            wifi.enable_runtime_roaming_suppression()
     var = cg.new_Pvariable(config[CONF_ID])
     cg.add(cg.RawExpression(f"{web_server_base_ns}::global_web_server_base = {var}"))
 

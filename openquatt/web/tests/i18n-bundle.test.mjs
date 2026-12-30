@@ -29,6 +29,7 @@ async function buildCompactFixture() {
     import { renderOduDefrostModal } from "./features/odu-defrost.js";
     import { state } from "./core/state.js";
     import { renderMeasurementArchive } from "./settings/measurement-archive.js";
+    import { renderSettingsPrivacySection } from "./settings/privacy.js";
     import { handleContractPlannerAction, renderContractPlanner, renderTariffWorkspace } from "./settings/tariff-contract-planner.js";
     import { updateTariffWorkspace } from "./core/tariff-contracts.js";
     export function readRateNotice(locale, notice) {
@@ -43,6 +44,19 @@ async function buildCompactFixture() {
       handleContractPlannerAction("open-tariff-contracts");
       return renderContractPlanner();
     }
+    import { renderBleSettings, renderBleModal, renderBleReadings } from "./settings/ble.js";
+    export function readBle(locale, withSensors = false, storage_unknown = false) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      state.entities = { roomTempSource: { option: ["BLE", "MQTT"], value: "MQTT" } };
+      const sensors = withSensors ? [{ mac: "DA:11:22:33:44:01", name: "Test", temperature_c: 18 }] : [];
+      const room_mac = sensors[0]?.mac || "";
+      const discovered = withSensors ? [{ mac: "DA:11:22:33:44:02", name: "Found" }] : [];
+      const status = { sensors, room_mac, discovered, enabled: withSensors, ready: withSensors, storage_unknown };
+      const assigned = { ...status, sensors: sensors.map(sensor => ({ ...sensor, use_dew_point: true })),
+        dew_required: true, required_count: 1, valid_count: 0 };
+      return renderBleSettings() + renderBleModal() + renderBleReadings(status, false, false)
+        + (withSensors ? renderBleReadings(assigned, false, false, true, false, true) : "");
+    }
     import { renderLearningExplanation } from "./views/learning-explanation.js";
     export function readMeasurementArchive(locale, code) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
@@ -51,6 +65,19 @@ async function buildCompactFixture() {
         measurementArchiveStatus: { value: code + "|1794873600|1794960000|42" },
       };
       return renderMeasurementArchive();
+    }
+    export function readChillPrivacy(locale, confirmed, value, connected, synchronized = null) {
+      setLocale(locale, { persist: false, applyDocument: false, notify: false });
+      state.entities = {
+        chillPeerId1: { value: "a0b1c2d3e441" }, chillLabel1: { value: "Bedroom" },
+        chillLinkState1: { value: connected ? "connected" : "waiting" },
+        chillUsageStatistics1: { value }, chillUsageConfirmed1: { value: confirmed },
+        usageTelemetryEnabled: { value: false },
+      };
+      if (synchronized !== null) state.entities.chillInstallationIdSynchronized1 = { value: synchronized };
+      state.loadingEntities = false;
+      state.busyAction = "";
+      return renderSettingsPrivacySection();
     }
     export function readLearningExplanation(locale) {
       setLocale(locale, { persist: false, applyDocument: false, notify: false });
@@ -122,6 +149,34 @@ test("compact i18n build keeps both locales and dynamic incident keys", async ()
   );
 });
 
+test("compact production translations cover Chill sharing choices", async () => {
+  const { module } = await buildCompactFixture();
+  for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+    for (const value of [true, false]) {
+      const html = module.readChillPrivacy(locale, true, value, true);
+      assert.ok(html.includes(value ? catalogue.settingsPrivacy.chillOn : catalogue.settingsPrivacy.chillOff));
+      assert.match(html, /oq-usage-consent-icon/);
+      assert.match(html, /role="switch"/);
+      assert.match(html, new RegExp(`data-control-state="${value ? "off" : "on"}" aria-checked="${value}"`));
+      assert.equal(html.includes("oq-usage-consent is-enabled"), value);
+      assert.doesNotMatch(html.slice(html.indexOf('data-oq-chill-usage="1"')), /oq-usage-consent-details/);
+      assert.doesNotMatch(html, /settingsPrivacy\.chill|common\.on|common\.off/);
+      const unconfirmed = module.readChillPrivacy(locale, false, value, true);
+      assert.ok(unconfirmed.includes(value ? catalogue.settingsPrivacy.chillConfirmOn : catalogue.settingsPrivacy.chillConfirmOff));
+      assert.match(unconfirmed, new RegExp(`data-control-state="${value ? "on" : "off"}"`));
+      assert.match(unconfirmed, new RegExp(`data-control-state="${value ? "off" : "on"}"`));
+      assert.doesNotMatch(unconfirmed, /oq-usage-consent is-enabled/);
+    }
+    const pending = module.readChillPrivacy(locale, false, false, false);
+    assert.ok(pending.includes(catalogue.settingsPrivacy.chillUnconfirmed));
+    assert.ok(pending.includes(catalogue.settingsPrivacy.chillDisconnected));
+    assert.ok(pending.includes(catalogue.settingsPrivacy.chillIdUnavailable));
+    assert.match(pending, /role="switch"[^>]*disabled/);
+    assert.ok(module.readChillPrivacy(locale, true, false, true, false).includes(catalogue.settingsPrivacy.chillIdClearPending));
+    assert.ok(module.readChillPrivacy(locale, true, false, true, true).includes(catalogue.settingsPrivacy.chillIdSynchronized));
+  }
+});
+
 test("compact catalogue preserves every localized string", async () => {
   const { module } = await buildCompactFixture();
   const keys = [...flattenCatalogue(nl).keys()].sort();
@@ -145,6 +200,30 @@ test("the compact production bundle translates the tariff contract planner in bo
       assert.doesNotMatch(workspace, /contractPlan\./);
       assert.ok(workspace.includes(catalogue.contractPlan[notice]));
     }
+  }
+});
+
+test("the compact production bundle localizes Bluetooth settings and scan controls", async () => {
+  const { module } = await buildCompactFixture();
+  for (const [locale, catalogue] of [["nl", nl], ["en", en]]) {
+    const html = module.readBle(locale);
+    for (const key of ["title", "integrationCopy", "scanHint", "supported", "enable", "sensors", "scan"]) assert.ok(html.includes(catalogue.ble[key]));
+    assert.doesNotMatch(html, /Xiaomi|LYWSD03MMC|ATC1441|BTHome|PVVX/);
+    assert.ok(!html.includes(catalogue.ble.sourceHint));
+    const reset = module.readBle(locale, false, true);
+    for (const key of ["unreadable", "reset", "resetWarning"]) assert.ok(reset.includes(catalogue.ble[key]));
+    assert.ok(reset.includes(catalogue.common.confirm));
+    assert.ok(html.includes(catalogue.settingsIntegrations.integrationAdjust));
+    assert.ok(html.includes(catalogue.settingsIntegrations.integrationCurrentStatus));
+    assert.doesNotMatch(html, /ble\.[a-z]/);
+    const modal = module.readBle(locale, true);
+    for (const key of ["sourceHint", "dewHint", "clearRoom", "currentRoom", "temperatureShort", "humidityShort", "dewPoint", "lastMeasurement", "dewAssigned"]) {
+      assert.ok(modal.includes(catalogue.ble[key]), `${locale}: ${key}`);
+    }
+    assert.ok(modal.includes(catalogue.ble.changeRoomLabel.replace("{name}", "Test")));
+    assert.ok(modal.includes(catalogue.ble.foundCount.replace("{count}", "1")));
+    assert.ok(modal.includes(catalogue.ble.savedCount.replace("{count}", "1")));
+    assert.doesNotMatch(modal, /ble\.[a-z]/);
   }
 });
 

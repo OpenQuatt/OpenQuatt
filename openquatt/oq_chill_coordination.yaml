@@ -625,12 +625,12 @@ interval:
           // The house wants heat (same request the supervisory control acts on): it has priority.
           // Only computed while the loop does not cool, so the room check below stands in for it.
           const bool heating_request = heating_allowed && id(oq_strategy_heat_request_active);
-          const bool room_known = id(room_temp_selected).has_state() && id(room_setpoint_selected).has_state() &&
-                                  std::isfinite(id(room_temp_selected).state) &&
+          const float room_c = oq_sensor_source::runtime().room_control_temperature();
+          const bool room_known = std::isfinite(room_c) && id(room_setpoint_selected).has_state() &&
                                   std::isfinite(id(room_setpoint_selected).state);
           static bool house_cold_latched = false;
           const bool house_cold = oq_chill::update_house_cold(house_cold_latched, room_known && heating_enabled,
-                                                              id(room_temp_selected).state,
+                                                              room_c,
                                                               id(room_setpoint_selected).state);
           // The heat pump(s) can cool the loop for a Chill: cooling on, its safety floor known,
           // and a room reading to keep heating in charge (unless cooling ignores the room anyway).

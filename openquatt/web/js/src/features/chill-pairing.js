@@ -1,10 +1,13 @@
-import { getEntityStateText, hasEntity, isEntityActive } from "../core/app-shared.js";
-import { CHILL_DISCOVERED_KEY, CHILL_FAN_OPTIONS, CHILL_LINK_STATES, CHILL_MANUAL_MODE_OPTIONS, CHILL_MODE_OFF, CHILL_PAIRING_CODE_MAX, CHILL_PAIRING_CODE_MIN, CHILL_SLOT_CONFIGS, CHILL_WATER_TANK_STATES, ENTITY_DEFS } from "../core/config.js";
+import { getEntityStateText, hasEntity, isEntityActive, parseBinaryEntityState } from "../core/app-shared.js";
+import { fetchWithTimeout } from "../core/browser-utils.js";
+import { CHILL_CLEAR_CONFIRM_DELAYS, CHILL_CLEAR_CONFIRM_TIMEOUT_MS, CHILL_DISCOVERED_KEY, CHILL_FAN_OPTIONS, CHILL_MANUAL_MODE_OPTIONS, CHILL_MODE_OFF, CHILL_PAIRING_CODE_MAX, CHILL_PAIRING_CODE_MIN, CHILL_SLOT_CONFIGS, CHILL_WATER_TANK_STATES, ENTITY_DEFS } from "../core/config.js";
+import { getChillLinkState, getChillPeerId, getChillUnitLabel, isChillSlotPaired } from "../core/chill-slots.js";
+export { getChillLinkState, getChillPeerId, getChillUnitLabel, isChillSlotPaired } from "../core/chill-slots.js";
 import { CHILL_FEATURE_STARTUP_SOUND } from "../core/chill-features.js";
 import { escapeHtml } from "../core/html.js";
 import { buildEntityPath } from "../core/domain-helpers.js";
 import { getEntityValue } from "../core/entity-store.js";
-import { getSettingsRefreshKeys, ownsBusyAction, refreshEntities, startEntityWriteAction } from "../core/entity-sync.js";
+import { buildBulkEntityChunks, ENTITY_REQUEST_TIMEOUT_MS, fetchBulkEntityChunk, getSettingsGroupHydrationKeys, getSettingsRefreshKeys, isEntityWriteActionCurrent, ownsBusyAction, refreshEntities, startEntityWriteAction } from "../core/entity-sync.js";
 import { postSwitchState } from "../core/entity-write-actions.js";
 import { setAppView } from "../core/navigation.js";
 import { render } from "../core/render-scheduler.js";
@@ -35,15 +38,6 @@ function normalizePeerId(value) {
   return String(value ?? "").toLowerCase().replace(/[:-]/g, "").trim();
 }
 
-export function getChillPeerId(panel) {
-  const id = normalizePeerId(getEntityValue(panel.keys.peerId));
-  return PEER_ID_PATTERN.test(id) ? id : "";
-}
-
-export function isChillSlotPaired(panel) {
-  return Boolean(getChillPeerId(panel));
-}
-
 // Slots shown as units in settings: paired ones, plus enabled-but-unpaired leftovers.
 export function getChillListedSlots() {
   return CHILL_SLOT_CONFIGS.filter((panel) => isChillSlotPaired(panel) || isEntityActive(panel.keys.enabled));
@@ -51,11 +45,6 @@ export function getChillListedSlots() {
 
 export function getFreeChillSlot() {
   return CHILL_SLOT_CONFIGS.find((panel) => hasEntity(panel.keys.peerId) && hasEntity(panel.keys.pairingCode) && !isChillSlotPaired(panel)) || null;
-}
-
-export function getChillLinkState(panel) {
-  const value = String(getEntityValue(panel.keys.linkState) ?? "");
-  return CHILL_LINK_STATES.includes(value) ? value : "";
 }
 
 // Static t() keys so the compact i18n build can resolve every label.
@@ -116,11 +105,6 @@ export function getChillManualMode(panel) {
 export function getChillLastMode(panel) {
   const value = String(getEntityValue(panel.keys.lastMode) ?? "");
   return CHILL_MANUAL_MODE_OPTIONS.includes(value) && value !== CHILL_MODE_OFF ? value : "";
-}
-
-export function getChillUnitLabel(panel) {
-  const label = hasEntity(panel.keys.label) ? String(getEntityValue(panel.keys.label) ?? "").trim() : "";
-  return label || t("chillView.unitTitle", { n: panel.slot });
 }
 
 // The direction a unit was commanded in, from the firmware-published command text
@@ -321,28 +305,74 @@ export function cancelChillUnpair() {
   state.chillUnpairConfirm = 0;
 }
 
+async function clearChillInstallationId(panel, peer, revision) {
+  const { keys } = panel;
+  if (!hasEntity(keys.clearInstallationId) || !hasEntity(keys.installationIdCleared)) {
+    throw new Error(t("settingsChill.clearIdUnavailable"));
+  }
+  const response = await fetchWithTimeout(buildEntityPath("button", ENTITY_DEFS[keys.clearInstallationId].name, "press"),
+    { method: "POST" }, ENTITY_REQUEST_TIMEOUT_MS);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const [chunk] = buildBulkEntityChunks([keys.peerId, keys.linkState, keys.installationIdCleared], "all");
+  const deadline = performance.now() + CHILL_CLEAR_CONFIRM_TIMEOUT_MS;
+  let observedPending = false;
+  for (const delay of CHILL_CLEAR_CONFIRM_DELAYS) {
+    const remainingBeforeDelay = deadline - performance.now();
+    if (remainingBeforeDelay <= 0) break;
+    if (delay) await new Promise(resolve => setTimeout(resolve, Math.min(delay, remainingBeforeDelay)));
+    if (!isEntityWriteActionCurrent(revision) || getChillPeerId(panel) !== peer || getChillLinkState(panel) !== "connected") break;
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) break;
+    try {
+      const payload = await fetchBulkEntityChunk(chunk, Math.min(ENTITY_REQUEST_TIMEOUT_MS, remaining));
+      if (!isEntityWriteActionCurrent(revision) || getChillPeerId(panel) !== peer || getChillLinkState(panel) !== "connected") break;
+      if (performance.now() >= deadline) break;
+      if (!Array.isArray(payload?.missing) || chunk.keys.some(key => payload.missing.includes(key))) continue;
+      const entities = payload.entities || {};
+      const readPeer = normalizePeerId(entities[keys.peerId]?.value ?? entities[keys.peerId]?.state);
+      const link = String(entities[keys.linkState]?.value ?? entities[keys.linkState]?.state ?? "");
+      if (readPeer !== peer || link !== "connected") continue;
+      const cleared = parseBinaryEntityState(entities[keys.installationIdCleared]);
+      if (cleared === false) observedPending = true;
+      if (observedPending && cleared === true) return;
+    } catch (_error) {
+      // Retry reads only; the clear request must not be sent twice.
+    }
+  }
+  throw new Error(t("settingsChill.clearIdFailed"));
+}
+
 export async function confirmChillUnpair(slot) {
   const panel = CHILL_SLOT_CONFIGS.find((candidate) => candidate.slot === Number(slot));
-  if (!panel || state.chillUnpairConfirm !== panel.slot) return;
+  if (!panel || state.chillUnpairConfirm !== panel.slot || state.busyAction) return;
   const label = getChillUnitLabel(panel);
+  const peer = getChillPeerId(panel);
+  const online = getChillLinkState(panel) === "connected";
   const action = `chill-unpair-${panel.slot}`;
   const revision = startEntityWriteAction(action);
   state.chillUnpairConfirm = 0;
   state.controlNotice = "";
   state.controlError = "";
   render();
+  let unpairError = "";
   try {
+    if (peer && online) await clearChillInstallationId(panel, peer, revision);
+    if (!isEntityWriteActionCurrent(revision) || getChillPeerId(panel) !== peer) throw new Error(t("settingsChill.clearIdFailed"));
     // Disable first so the coordination stops commanding the unit before it is forgotten.
     if (hasEntity(panel.keys.enabled)) await postSwitchState(panel.keys.enabled, false);
     if (hasEntity(panel.keys.peerId)) await postText(panel.keys.peerId, "");
     if (hasEntity(panel.keys.pairingCode)) await postText(panel.keys.pairingCode, "");
-    state.controlNotice = t("settingsChill.unpairDone", { name: label });
+    state.controlNotice = peer && !online
+      ? t("settingsChill.unpairOfflineDone", { name: label })
+      : t("settingsChill.unpairDone", { name: label });
   } catch (error) {
-    state.controlError = t("settingsChill.unpairFailed", { name: label, error: error.message });
+    unpairError = t("settingsChill.unpairFailed", { name: label, error: error.message });
+    state.controlError = unpairError;
   } finally {
     if (ownsBusyAction(revision, action)) state.busyAction = "";
     render();
   }
-  await refreshEntities(getSettingsRefreshKeys(), "state");
+  await refreshEntities(getSettingsGroupHydrationKeys("chill"), "state");
+  if (unpairError && isEntityWriteActionCurrent(revision)) state.controlError = unpairError;
   render();
 }

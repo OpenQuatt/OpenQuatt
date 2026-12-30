@@ -23,15 +23,16 @@ const bundle = await build({
       export { isChillConfigured, isChillSupported, renderAppNav } from "../js/src/core/app-shared.js";
       export { normalizeAppView } from "../js/src/core/navigation.js";
       export { renderSettingsChillSection } from "../js/src/settings/chill.js";
+      export { renderSettingsPrivacySection } from "../js/src/settings/privacy.js";
       export { renderChillView } from "../js/src/views/chill.js";
       export { getChillTrouble } from "../js/src/features/chill-trouble.js";
       export { getSettingsRenderSignature } from "../js/src/core/render-signatures.js";
       export { setLocale } from "../js/src/i18n/index.js";
-      export { getOverviewChillKeys, isChillNumberMetadataMissing } from "../js/src/core/entity-sync.js";
+      export { getOverviewChillKeys, getSettingsGroupHydrationKeys, isChillNumberMetadataMissing } from "../js/src/core/entity-sync.js";
       export { commitSelect, commitSwitch } from "../js/src/core/entity-write-actions.js";
       export { handleViewAction } from "../js/src/features/view-actions.js";
       export {
-        confirmChillPairing, getChillDiscovered, normalizeChillPairingCode, startChillPairing, updateChillPairingDraft,
+        confirmChillPairing, confirmChillUnpair, requestChillUnpair, getChillDiscovered, normalizeChillPairingCode, startChillPairing, updateChillPairingDraft,
       } from "../js/src/features/chill-pairing.js";
       export {
         chillNeedsCommissioning, chooseChillCommissioningPath, finishChillCommissioning, restartChillCommissioning,
@@ -50,9 +51,10 @@ const {
   state, ENTITY_DEFS, CHILL_SLOT_CONFIGS, HP_PANEL_CONFIGS, getOverviewStatusModel, renderHeatPumpSummary, getOverviewChillKeys,
   isChillConfigured, isChillSupported,
   renderAppNav, normalizeAppView, renderSettingsChillSection, renderChillView, getChillTrouble, setLocale,
+  renderSettingsPrivacySection,
   getSettingsRenderSignature,
-  confirmChillPairing, getChillDiscovered, normalizeChillPairingCode, startChillPairing, updateChillPairingDraft,
-  isChillNumberMetadataMissing, commitSelect, commitSwitch, handleViewAction,
+  confirmChillPairing, confirmChillUnpair, requestChillUnpair, getChillDiscovered, normalizeChillPairingCode, startChillPairing, updateChillPairingDraft,
+  getSettingsGroupHydrationKeys, isChillNumberMetadataMissing, commitSelect, commitSwitch, handleViewAction,
   chillNeedsCommissioning, chooseChillCommissioningPath, finishChillCommissioning, restartChillCommissioning,
   startChillFlowTest, startChillPurge, tickChillPurge, toggleChillCommissioningCheck,
 } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
@@ -82,12 +84,358 @@ test("every Chill entity is optional and uses the byte-exact firmware name", () 
   assert.equal(ENTITY_DEFS.chillCoolingSetpoint1, undefined);  // one target, like the Quatt app
   assert.equal(ENTITY_DEFS.chillWaterOut2.name, "Chill 2 water-uit (gemeten)");
   assert.equal(ENTITY_DEFS.chillFleetFaulted.name, "Chills met storing");
+  assert.deepEqual(ENTITY_DEFS.chillUsageStatistics1, { domain: "switch", name: "Chill 1 usage statistics", optional: true });
+  assert.deepEqual(ENTITY_DEFS.chillUsageConfirmed2, { domain: "binary_sensor", name: "Chill 2 usage statistics confirmed", optional: true });
+  assert.deepEqual(ENTITY_DEFS.chillClearInstallationId1, { domain: "button", name: "Chill 1 clear linked installation ID", optional: true });
+  assert.deepEqual(ENTITY_DEFS.chillInstallationIdCleared2, { domain: "binary_sensor", name: "Chill 2 linked installation ID cleared", optional: true });
+  assert.deepEqual(ENTITY_DEFS.chillInstallationIdSynchronized1, { domain: "binary_sensor", name: "Chill 1 linked installation ID synchronized", optional: true });
   assert.deepEqual(ENTITY_DEFS.chillHookupReversed2, { domain: "binary_sensor", name: "Chill 2 aansluiting omgedraaid", optional: true });
   // The whole per-slot/fleet entity set must be optional so the UI vanishes without the package.
   for (const panel of CHILL_SLOT_CONFIGS) {
     for (const key of Object.values(panel.keys)) {
       assert.equal(ENTITY_DEFS[key].optional, true, key);
     }
+  }
+});
+
+function setupChillPrivacy(slot = 1) {
+  state.entities.chillSupportEnabled = on;
+  state.entities[`chillPeerId${slot}`] = text(`a0b1c2d3e44${slot}`);
+  state.entities[`chillLabel${slot}`] = text(`Room ${slot}`);
+  state.entities[`chillLinkState${slot}`] = text("connected");
+  state.entities[`chillUsageStatistics${slot}`] = off;
+  state.entities[`chillUsageConfirmed${slot}`] = off;
+  state.entities[`chillClearInstallationId${slot}`] = {};
+  state.entities[`chillInstallationIdCleared${slot}`] = off;
+}
+
+function response(payload = {}) {
+  return { ok: true, status: 200, json: async () => payload, text: async () => "", headers: { get: () => null } };
+}
+
+test("sharing shows independent paired Chill choices including unknown and offline states", () => {
+  setupChillPrivacy(1);
+  setupChillPrivacy(2);
+  state.entities.chillUsageStatistics2 = on;
+  state.entities.chillUsageConfirmed2 = on;
+  state.entities.chillLinkState2 = text("waiting");
+  let html = renderSettingsPrivacySection();
+  assert.match(html, /Room 1: gebruiksstatistieken/);
+  assert.match(html, /Nog geen bevestigde keuze/);
+  assert.match(html, /Room 2: gebruiksstatistieken/);
+  assert.match(html, /Bevestigd: aan/);
+  assert.match(html, /Verbinden met de Chill/);
+  assert.match(html, /data-control-key="chillUsageStatistics2"[^>]*disabled/);
+  assert.doesNotMatch(html, /data-control-key="usageTelemetryEnabled"/);
+  setLocale("en");
+  html = renderSettingsPrivacySection();
+  assert.match(html, /Room 1: usage statistics/);
+  assert.match(html, /No confirmed choice yet/);
+  delete state.entities.chillUsageConfirmed1;
+  assert.match(renderSettingsPrivacySection(), /does not support this choice/);
+  for (const key of ["chillPeerId1", "chillLinkState2", "chillUsageStatistics1", "chillUsageConfirmed2", "chillInstallationIdSynchronized1"]) {
+    assert.ok(getSettingsGroupHydrationKeys("sharing").includes(key), key);
+  }
+});
+
+test("sharing reports each Chill's linked ID synchronization and never treats pending as cleared", () => {
+  setupChillPrivacy(1);
+  setupChillPrivacy(2);
+  state.settingsGroup = "sharing";
+  state.entities.usageTelemetryEnabled = off;
+  state.entities.chillInstallationIdSynchronized1 = off;
+  state.entities.chillInstallationIdSynchronized2 = on;
+  const signature = getSettingsRenderSignature();
+  let html = renderSettingsPrivacySection();
+  assert.match(html, /Wissen van de gekoppelde installatie-ID wacht op bevestiging of is niet beschikbaar/);
+  assert.match(html, /Synchronisatie van de gekoppelde installatie-ID is bevestigd/);
+  state.entities.chillInstallationIdSynchronized1 = on;
+  assert.notEqual(getSettingsRenderSignature(), signature);
+  state.entities.usageTelemetryEnabled = on;
+  state.entities.chillInstallationIdSynchronized1 = off;
+  html = renderSettingsPrivacySection();
+  assert.match(html, /Synchronisatie van de gekoppelde installatie-ID wacht/);
+  delete state.entities.chillInstallationIdSynchronized1;
+  assert.match(renderSettingsPrivacySection(), /synchronisatiestatus van de gekoppelde installatie-ID is niet beschikbaar/);
+});
+
+test("Chill statistics writes wait for matching confirmed readback and reject offline or duplicate writes", async () => {
+  setupChillPrivacy();
+  const originalFetch = globalThis.fetch;
+  const posts = [];
+  let resolveRead;
+  globalThis.fetch = async (url) => {
+    const path = decodeURIComponent(String(url));
+    posts.push(path);
+    if (path.startsWith("/switch/")) return response();
+    return new Promise(resolve => { resolveRead = resolve; });
+  };
+  try {
+    state.entities.chillLinkState1 = text("waiting");
+    await commitSwitch("chillUsageStatistics1", false);
+    assert.equal(posts.length, 0);
+    state.entities.chillLinkState1 = text("connected");
+    const pending = commitSwitch("chillUsageStatistics1", false);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.match(renderSettingsPrivacySection(), /Wachten op bevestiging/);
+    assert.equal(state.entities.chillUsageConfirmed1.value, false);
+    await commitSwitch("chillUsageStatistics1", true);
+    assert.equal(posts.filter(path => path.startsWith("/switch/")).length, 1);
+    resolveRead(response({ missing: [], entities: {
+      chillPeerId1: text("a0b1c2d3e441"), chillLinkState1: text("connected"),
+      chillUsageStatistics1: off, chillUsageConfirmed1: on,
+    } }));
+    await pending;
+    assert.match(state.controlNotice, /bevestigd/);
+    assert.equal(state.entities.chillUsageConfirmed1.value, true);
+    assert.equal(state.entities.chillUsageStatistics1.value, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a failed Chill statistics write is never shown as a successful choice", async () => {
+  setupChillPrivacy();
+  const originalFetch = globalThis.fetch;
+  const posts = [];
+  globalThis.fetch = async url => {
+    posts.push(String(url));
+    return { ok: false, status: 503 };
+  };
+  try {
+    await commitSwitch("chillUsageStatistics1", true);
+    assert.equal(posts.length, 1);
+    assert.equal(state.entities.chillUsageStatistics1.value, false);
+    assert.equal(state.entities.chillUsageConfirmed1.value, false);
+    assert.match(state.controlError, /kon niet worden bevestigd/);
+    assert.equal(state.controlNotice, "");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a readback from a replaced Chill cannot confirm or overwrite its new slot", async () => {
+  setupChillPrivacy();
+  const originalFetch = globalThis.fetch;
+  let resolveRead;
+  globalThis.fetch = async url => String(url).startsWith("/switch/")
+    ? response() : new Promise(resolve => { resolveRead = resolve; });
+  try {
+    const pending = commitSwitch("chillUsageStatistics1", true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    state.entities.chillPeerId1 = text("a0b1c2d3e499");
+    resolveRead(response({ missing: [], entities: {
+      chillPeerId1: text("a0b1c2d3e441"), chillLinkState1: text("connected"),
+      chillUsageStatistics1: on, chillUsageConfirmed1: on,
+    } }));
+    await pending;
+    assert.equal(state.entities.chillUsageStatistics1.value, false);
+    assert.equal(state.controlNotice, "");
+    assert.equal(state.busyAction, "");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("online unpair clears linked ID before forgetting the peer; offline unpair warns", async () => {
+  setupChillPrivacy();
+  state.entities.chillEnabled1 = on;
+  state.entities.chillPairingCode1 = text("");
+  const originalFetch = globalThis.fetch;
+  const paths = [];
+  let clearReads = 0;
+  globalThis.fetch = async (url) => {
+    const path = decodeURIComponent(String(url));
+    paths.push(path);
+    return response({ missing: [], entities: {
+      chillPeerId1: text("a0b1c2d3e441"), chillLinkState1: text("connected"), chillInstallationIdCleared1: ++clearReads > 2 ? on : off,
+    } });
+  };
+  try {
+    requestChillUnpair(1);
+    await confirmChillUnpair(1);
+    const clear = paths.findIndex(path => path.includes("clear linked installation ID/press"));
+    const peer = paths.findIndex(path => path.includes("controller-id/set"));
+    assert.ok(clear >= 0 && peer > clear);
+    assert.match(state.controlNotice, /ontkoppeld/);
+    setupChillPrivacy();
+    state.entities.chillLinkState1 = text("waiting");
+    paths.length = 0;
+    requestChillUnpair(1);
+    assert.match(renderSettingsChillSection(), /installatie-ID kan niet worden gewist/);
+    await confirmChillUnpair(1);
+    assert.equal(paths.some(path => path.includes("clear linked installation ID/press")), false);
+    assert.match(state.controlNotice, /installatie-ID kon niet worden gewist/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("online unpair does not forget a peer when clearing its ID fails", async () => {
+  setupChillPrivacy();
+  state.entities.chillEnabled1 = on;
+  state.entities.chillPairingCode1 = text("");
+  const originalFetch = globalThis.fetch;
+  const paths = [];
+  globalThis.fetch = async url => {
+    const path = decodeURIComponent(String(url));
+    paths.push(path);
+    return path.includes("clear linked installation ID/press") ? { ok: false, status: 503 } : response({ missing: [], entities: {} });
+  };
+  try {
+    requestChillUnpair(1);
+    await confirmChillUnpair(1);
+    assert.equal(paths.some(path => path.includes("controller-id/set")), false);
+    assert.equal(state.entities.chillPeerId1.value, "a0b1c2d3e441");
+    assert.match(state.controlError, /mislukt/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("online unpair keeps its peer when ID clearing never confirms", async () => {
+  setupChillPrivacy();
+  state.entities.chillPairingCode1 = text("");
+  const originalFetch = globalThis.fetch;
+  const originalPerformance = globalThis.performance;
+  let now = 0;
+  globalThis.performance = { now: () => now };
+  const paths = [];
+  globalThis.fetch = async url => {
+    const path = decodeURIComponent(String(url));
+    paths.push(path);
+    if (path === "/openquatt/entities") {
+      now = 51000;
+      return response({ missing: [], entities: {
+        chillPeerId1: text("a0b1c2d3e441"), chillLinkState1: text("connected"), chillInstallationIdCleared1: off,
+      } });
+    }
+    return response();
+  };
+  try {
+    requestChillUnpair(1);
+    await confirmChillUnpair(1);
+    assert.equal(paths.some(path => path.includes("controller-id/set")), false);
+    assert.match(state.controlError, /niet bevestigd/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.performance = originalPerformance;
+  }
+});
+
+test("online unpair rejects stale true and accepts a fresh clear after 30 seconds", async () => {
+  setupChillPrivacy();
+  state.entities.chillPairingCode1 = text("");
+  const originalFetch = globalThis.fetch;
+  const originalPerformance = globalThis.performance;
+  let now = 0;
+  let reads = 0;
+  let stale = true;
+  const paths = [];
+  globalThis.performance = { now: () => now };
+  globalThis.fetch = async url => {
+    const path = decodeURIComponent(String(url));
+    paths.push(path);
+    if (path === "/openquatt/entities") {
+      reads += 1;
+      if (reads === 2) now = stale ? 51000 : 31000;
+      return response({ missing: [], entities: {
+        chillPeerId1: text("a0b1c2d3e441"), chillLinkState1: text("connected"),
+        chillInstallationIdCleared1: stale || reads > 1 ? on : off,
+      } });
+    }
+    return response();
+  };
+  try {
+    requestChillUnpair(1);
+    await confirmChillUnpair(1);
+    assert.equal(paths.some(path => path.includes("controller-id/set")), false);
+    assert.match(state.controlError, /niet bevestigd/);
+    setupChillPrivacy();
+    paths.length = 0;
+    reads = 0;
+    now = 0;
+    stale = false;
+    requestChillUnpair(1);
+    await confirmChillUnpair(1);
+    assert.ok(paths.some(path => path.includes("controller-id/set")));
+    assert.match(state.controlNotice, /ontkoppeld/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.performance = originalPerformance;
+  }
+});
+
+test("disabling Chill support reports reachable and offline IDs without blocking the off request", async () => {
+  setupChillPrivacy(1);
+  setupChillPrivacy(2);
+  state.entities.chillLinkState2 = text("waiting");
+  const originalFetch = globalThis.fetch;
+  const originalPerformance = globalThis.performance;
+  let now = 0;
+  globalThis.performance = { now: () => now };
+  const paths = [];
+  let cleared = false;
+  let clearReads = 0;
+  globalThis.fetch = async url => {
+    const path = decodeURIComponent(String(url));
+    paths.push(path);
+    if (path === "/openquatt/entities") {
+      if (!cleared) now = 51000;
+      return response({ missing: [], entities: {
+        chillSupportEnabled: off, chillPeerId1: text("a0b1c2d3e441"),
+        chillInstallationIdCleared1: cleared && ++clearReads > 1 ? on : off,
+      } });
+    }
+    return response();
+  };
+  try {
+    await commitSwitch("chillSupportEnabled", false);
+    assert.ok(paths.some(path => path.includes("Chill-ondersteuning/turn_off")));
+    assert.match(state.controlError, /niet bevestigd voor: Room 1/);
+    assert.match(state.controlError, /niet-verbonden Chills: Room 2/);
+    state.entities.chillSupportEnabled = on;
+    now = 0;
+    cleared = true;
+    await commitSwitch("chillSupportEnabled", false);
+    assert.equal(state.controlError, "");
+    assert.match(state.controlNotice, /uitgeschakeld/);
+    assert.match(state.controlNotice, /niet-verbonden Chills: Room 2/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.performance = originalPerformance;
+  }
+});
+
+test("disabling support requires a fresh clear confirmation for every reachable Chill", async () => {
+  setupChillPrivacy(1);
+  setupChillPrivacy(2);
+  const originalFetch = globalThis.fetch;
+  const originalPerformance = globalThis.performance;
+  let now = 0;
+  let reads = 0;
+  globalThis.performance = { now: () => now };
+  globalThis.fetch = async url => {
+    if (String(url) === "/openquatt/entities") {
+      reads += 1;
+      if (reads === 3) now = 51000;
+      return response({ missing: [], entities: {
+        chillSupportEnabled: off,
+        chillPeerId1: text("a0b1c2d3e441"), chillPeerId2: text("a0b1c2d3e442"),
+        chillInstallationIdCleared1: reads > 1 ? on : off,
+        chillInstallationIdCleared2: on,
+      } });
+    }
+    return response();
+  };
+  try {
+    await commitSwitch("chillSupportEnabled", false);
+    assert.match(state.controlError, /Room 2/);
+    assert.doesNotMatch(state.controlError, /Room 1/);
+    assert.equal(state.entities.chillSupportEnabled.value, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.performance = originalPerformance;
   }
 });
 

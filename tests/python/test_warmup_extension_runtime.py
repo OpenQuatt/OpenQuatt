@@ -43,7 +43,7 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
         # second implementation of the request pipeline.
         cap = runtime[runtime.index('    const float effective_requested_w ='):
                       runtime.index('    id(oq_phouse_req_w) = requested_w;')]
-        seed = runtime[runtime.index('    requested_w = oq_supervisory_power::limit_request_w(requested_w, request_limit_w);'):
+        seed = runtime[runtime.index('    const float before_supervisory_limit_w = requested_w;'):
                        runtime.index('    dispatch_input.requested_w = requested_w;') +
                        len('    dispatch_input.requested_w = requested_w;')]
         self.assertLess(observer.end(), runtime.index(cap))
@@ -72,7 +72,7 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
         self.assertIn('this->warmup_low_load_request_w_ = NAN;',
                       runtime[runtime.index('void reset()'):runtime.index('std::string run_extension_status()')])
         self.assertIn('this->warmup_low_load_request_w_ = NAN;',
-                      runtime[runtime.index('void publish_startup_wait_('):runtime.index('static bool near_(')])
+                      runtime[runtime.index('void publish_startup_wait_('):runtime.index('static void set_number_(')])
         owner = yaml.split('          const auto inputs = oq_sensor_source::runtime().room_control_snapshot(', 1)[1]
         owner = '          const auto inputs = oq_sensor_source::runtime().room_control_snapshot(' + owner.split('          if (changed) {', 1)[0]
         owner = (owner.replace('${oq_ot_room_temperature_fresh_expr}', 'ot_room_fresh')
@@ -147,6 +147,7 @@ namespace oq_sensor_source {
   struct Reading { bool valid, fresh, held; uint32_t configuration_generation; float value; };
   struct Snapshot { Reading room, setpoint; };
   struct Runtime {
+    float room_control_temperature() const { return room_temp_selected.state; }
     Snapshot room_control_snapshot(bool room, bool setpoint, uint32_t) const {
       return {{room, room, false, 1, room_temp_selected.state},
               {setpoint, setpoint, false, 1, room_setpoint_selected.state}};
@@ -177,6 +178,7 @@ namespace oq_power_house_runtime {
     oq_power_house_tick_core::StartPreparation prepare() {
       const uint32_t now_ms = clock_ms;
       struct Config { bool ot_room_temperature_fresh, ot_room_setpoint_fresh; } config{ot_room_fresh, ot_setpoint_fresh};
+      const float room_c = oq_sensor_source::runtime().room_control_temperature();
 ''' + start + r'''
       return start_preparation;
     }
@@ -253,8 +255,13 @@ namespace oq_power_house_runtime {
 #if OQ_POWER_HOUSE_LEARNING_TARGET
       demand_frame_.reason = oq_power_house::ShadowDemandReason::READY;
 #endif
+      auto request_adjustments = demand.adjustments;
       float requested_w = NAN;
 ''' + allowed_scope + '\n' + cap + '\n' + seed + r'''
+      // The published parts must keep explaining the full request, without a false comfort stop.
+      if (std::isfinite(requested_w))
+        assert(std::fabs(base_requested_w + request_adjustments.warmup_w + run_extension_adjustment_w +
+                         supervisory_limit_adjustment_w - requested_w) < 0.01f);
       if (extension_minimum_active) {
         assert(warming && warmup_power.path == (room_c >= setpoint_c ? diagnostics::WarmupPath::NO_BOOST
                                                                      : diagnostics::WarmupPath::NO_RECOVERY));
@@ -298,6 +305,8 @@ namespace oq_power_house_runtime {
                  hp1_oil_return = false, hp2_oil_return = false;
       assert(demand.valid && demand.requested_w > 5000.0f);
       float requested_w = demand.requested_w;
+      auto request_adjustments = demand.adjustments;
+      auto request_contributions = demand.contributions;
       namespace diagnostics = esphome::openquatt_debug_recorder;
       diagnostics::WarmupPowerSnapshot warmup_power;
 ''' + '\n'.join('  ' + line for line in slew.splitlines()) + r'''

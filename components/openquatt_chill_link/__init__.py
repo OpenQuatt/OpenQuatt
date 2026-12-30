@@ -1,6 +1,6 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.components import binary_sensor, select, sensor, socket, switch, text, text_sensor
+from esphome.components import binary_sensor, button, select, sensor, socket, switch, text, text_sensor
 from esphome.const import (
     CONF_ID,
     CONF_PORT,
@@ -17,7 +17,7 @@ from esphome.const import (
 # (includes/control/oq_chill_link_logic.h) over UDP on the local network. The socket
 # is only open while Chill support is switched on.
 DEPENDENCIES = ["network"]
-AUTO_LOAD = ["binary_sensor", "select", "sensor", "socket", "text", "text_sensor"]
+AUTO_LOAD = ["binary_sensor", "button", "select", "sensor", "socket", "switch", "text", "text_sensor"]
 
 MAX_SLOTS = 4  # oq_chill_link::kMaxSlots
 
@@ -25,6 +25,8 @@ ns = cg.esphome_ns.namespace("openquatt_chill_link")
 OpenQuattChillLink = ns.class_("OpenQuattChillLink", cg.Component)
 # Write-only: stores the derived link key in flash and always reports an empty value.
 ChillPairingCodeText = ns.class_("ChillPairingCodeText", text.Text)
+ChillUsageSwitch = ns.class_("ChillUsageSwitch", switch.Switch)
+ChillClearLinkedIdButton = ns.class_("ChillClearLinkedIdButton", button.Button)
 
 CONF_SUPPORT_SWITCH = "support_switch"
 CONF_DISCOVERED = "discovered"
@@ -32,7 +34,21 @@ CONF_SLOTS = "slots"
 SLOT_INPUTS = ("peer_id", "command_mode", "command_setpoint")
 SLOT_BINARY_OUTPUTS = ("link", "flow", "fault", "running")
 
-SLOT_SCHEMA = cv.Schema(
+
+def validate_usage_slot(config):
+    keys = (
+        "usage_statistics",
+        "usage_statistics_confirmed",
+        "clear_linked_installation_id",
+        "linked_installation_id_cleared",
+        "linked_installation_id_synchronized",
+    )
+    if any(key in config for key in keys) and not all(key in config for key in keys):
+        raise cv.Invalid("all Chill usage statistics entities must be configured together")
+    return config
+
+
+SLOT_SCHEMA = cv.All(cv.Schema(
     {
         cv.Required("peer_id"): cv.use_id(text.Text),
         cv.Required("pairing_code"): text.text_schema(
@@ -87,8 +103,13 @@ SLOT_SCHEMA = cv.Schema(
         cv.Optional("purge"): cv.use_id(select.Select),
         # Startup sound (an oq_chill_link::kStartupSounds key) for a controller that takes it.
         cv.Optional("startup_sound"): cv.use_id(select.Select),
+        cv.Optional("usage_statistics"): switch.switch_schema(ChillUsageSwitch),
+        cv.Optional("usage_statistics_confirmed"): binary_sensor.binary_sensor_schema(),
+        cv.Optional("clear_linked_installation_id"): button.button_schema(ChillClearLinkedIdButton),
+        cv.Optional("linked_installation_id_cleared"): binary_sensor.binary_sensor_schema(),
+        cv.Optional("linked_installation_id_synchronized"): binary_sensor.binary_sensor_schema(),
     }
-)
+), validate_usage_slot)
 
 CONFIG_SCHEMA = cv.All(
     cv.Schema(
@@ -96,6 +117,8 @@ CONFIG_SCHEMA = cv.All(
             cv.GenerateID(): cv.declare_id(OpenQuattChillLink),
             cv.Optional(CONF_PORT, default=18530): cv.port,
             cv.Required(CONF_SUPPORT_SWITCH): cv.use_id(switch.Switch),
+            cv.Optional("usage_switch"): cv.use_id(switch.Switch),
+            cv.Optional("installation_id_sensor"): cv.use_id(text_sensor.TextSensor),
             cv.Required(CONF_DISCOVERED): text_sensor.text_sensor_schema(entity_category=ENTITY_CATEGORY_DIAGNOSTIC),
             cv.Required(CONF_SLOTS): cv.All(cv.ensure_list(SLOT_SCHEMA), cv.Length(min=1, max=MAX_SLOTS)),
         }
@@ -110,6 +133,10 @@ async def to_code(config):
     await cg.register_component(var, config)
     cg.add(var.set_port(config[CONF_PORT]))
     cg.add(var.set_support_switch(await cg.get_variable(config[CONF_SUPPORT_SWITCH])))
+    if "usage_switch" in config:
+        cg.add(var.set_usage_switch(await cg.get_variable(config["usage_switch"])))
+    if "installation_id_sensor" in config:
+        cg.add(var.set_installation_id_sensor(await cg.get_variable(config["installation_id_sensor"])))
     cg.add(var.set_discovered_sensor(await text_sensor.new_text_sensor(config[CONF_DISCOVERED])))
     cg.add(var.set_slot_count(len(config[CONF_SLOTS])))
     for index, slot in enumerate(config[CONF_SLOTS]):
@@ -138,3 +165,10 @@ async def to_code(config):
             cg.add(var.set_slot_purge(index, await cg.get_variable(slot["purge"])))
         if "startup_sound" in slot:
             cg.add(var.set_slot_startup_sound(index, await cg.get_variable(slot["startup_sound"])))
+        if "usage_statistics" in slot:
+            usage = await switch.new_switch(slot["usage_statistics"])
+            confirmed = await binary_sensor.new_binary_sensor(slot["usage_statistics_confirmed"])
+            clear = await button.new_button(slot["clear_linked_installation_id"])
+            cleared = await binary_sensor.new_binary_sensor(slot["linked_installation_id_cleared"])
+            synchronized = await binary_sensor.new_binary_sensor(slot["linked_installation_id_synchronized"])
+            cg.add(var.set_slot_usage(index, usage, confirmed, clear, cleared, synchronized))

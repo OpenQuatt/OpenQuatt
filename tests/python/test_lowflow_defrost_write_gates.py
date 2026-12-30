@@ -32,6 +32,7 @@ class LowflowDefrostWriteGatesTest(unittest.TestCase):
         safety = re.search(r"  bool defrost_safety_stop_\(.*?\n  }", runtime, re.S)
         self.assertIsNotNone(safety)
         writer = """
+#define ESP_LOGI(tag, ...) do { (void)(tag); } while (0)
 struct GateWriter {
   std::optional<int> sent;
   bool write_single_register(uint16_t, uint16_t value) { sent=value; return true; }

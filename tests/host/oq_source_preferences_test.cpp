@@ -2,6 +2,7 @@
 #include <optional>
 #include <string>
 
+#define USE_OPENQUATT_BLE
 #include "../../openquatt/includes/control/oq_source_preferences.h"
 
 struct FakeSelect {
@@ -97,6 +98,7 @@ int main() {
   using namespace oq_source_preferences;
   verify(SUPPLY, "Local");
   verify(ROOM, "OT thermostat");
+  verify(ROOM_TEMPERATURE, "OT thermostat");
   verify(HEATING, "OT thermostat");
   verify(COOLING, "Disabled");
   verify_legacy_flow_migration();
@@ -113,6 +115,13 @@ int main() {
   auto& setpoint_pref = preference<PreferenceKey::ROOM_SETPOINT>(&setpoint);
   assert(&room_pref == &preference<PreferenceKey::ROOM_TEMPERATURE>(&room));
   assert(&room_pref != &setpoint_pref && room.allocations == 1 && setpoint.allocations == 1);
-  save(room_pref, ROOM, "MQTT");
+  save(room_pref, ROOM_TEMPERATURE, "MQTT");
   assert(room.index == 4 && setpoint.index == 3);
+  save(room_pref, ROOM_TEMPERATURE, "BLE");
+  save(setpoint_pref, ROOM, "BLE");
+  assert(room.index == 5 && setpoint.index == 3);
+  restore(&room, room_pref, ROOM, "OT thermostat");
+  assert(room.option == "OT thermostat" && room.index == 5);
+  restore(&room, room_pref, ROOM_TEMPERATURE, "OT thermostat");
+  assert(room.option == "BLE" && room.index == 5);
 }

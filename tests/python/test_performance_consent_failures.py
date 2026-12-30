@@ -234,16 +234,12 @@ int main() {
 
     def test_transport_cooldown_survives_cancellation_and_delayed_sessions(self) -> None:
         source = USAGE_SOURCE.read_text()
-        start_method = source.index("void OpenQuattUsageTelemetry::start_publish_session_")
-        cooldown_assignment = next(
-            line.strip()
-            for line in source[start_method : source.index("\n}", start_method)].splitlines()
-            if "external_next_publish_allowed_us_ = esp_timer_get_time()" in line
-        )
         methods = []
         for signature in (
             "bool OpenQuattUsageTelemetry::request_external_publish",
             "void OpenQuattUsageTelemetry::cancel_external_publish",
+            "void OpenQuattUsageTelemetry::start_publish_session_",
+            "void OpenQuattUsageTelemetry::finish_publish_session_",
             "void OpenQuattUsageTelemetry::complete_publish_session_",
         ):
             start = source.index(signature)
@@ -273,6 +269,23 @@ struct Buffer {
   size_t size() { return bytes.size(); }
   void release() { bytes.clear(); }
 };
+#define ESP_LOGE(...) do {} while (0)
+#define USE_WIFI_RUNTIME_ROAMING_SUPPRESSION
+namespace wifi {
+struct Station {
+  enum Phase { IDLE, SCANNING, CONNECTING, RECONNECTING } phase{IDLE};
+  bool disabled{false};
+  int requests{1};  // Independent owner, e.g. a manifest check.
+  bool is_disabled() const { return disabled; }
+  bool is_roaming() const { return phase != IDLE; }
+  void request_roaming_suppression() { ++requests; }
+  void release_roaming_suppression() { assert(requests > 1); --requests; }
+} station;
+auto* global_wifi_component = &station;
+}
+uint32_t millis() { return now_us / 1000; }
+void log_heap_state_(const char*) {}
+enum class WorkerCommand { START, CLEANUP };
 enum class SessionKind { NONE, USAGE, EXTERNAL };
 enum class ExternalPublishResult { NONE, SUCCEEDED, FAILED, CANCELLED };
 struct OpenQuattUsageTelemetry {
@@ -290,10 +303,25 @@ struct OpenQuattUsageTelemetry {
   std::atomic<SessionKind> session_kind_{SessionKind::NONE};
   std::atomic<ExternalPublishResult> external_publish_result_{ExternalPublishResult::NONE};
   uint32_t next_publish_ms_{0}, consecutive_failures_{0};
-  void start_external_session() { COOLDOWN_ASSIGNMENT }
+  std::atomic<bool> start_task_running_{false}, start_task_complete_{false}, cleanup_task_complete_{false};
+  std::atomic<bool> mqtt_connected_seen_{false}, mqtt_disconnected_seen_{false};
+  bool boot_publish_pending_{true}, cleanup_disconnect_requested_{false};
+  uint32_t session_started_ms_{0}, cleanup_stop_failures_{0};
+  size_t payload_size_{0};
+  bool payload_ok{true}, worker_ok{true}, notify_ok{true};
+  bool build_payload_() { return payload_ok; }
+  bool ensure_worker_task_() { return worker_ok; }
+  bool notify_worker_(WorkerCommand) { return notify_ok; }
+  void start_publish_session_(SessionKind);
+  void finish_publish_session_(bool);
+  void start_external_session() {
+    start_publish_session_(SessionKind::EXTERNAL);
+    assert(session_active_ && session_kind_ == SessionKind::EXTERNAL);
+    start_task_running_ = false;
+  }
   void clear_payload_() {}
   void schedule_regular_publish_() {}
-  void schedule_retry_() {}
+  void schedule_retry_() { ++consecutive_failures_; }
   esphome::openquatt_usage_telemetry::TelemetryCounterSnapshot<6> counter_snapshot_;
   bool request_external_publish(const char*, const char*, size_t);
   void cancel_external_publish();
@@ -302,6 +330,48 @@ struct OpenQuattUsageTelemetry {
 '''
         cases = r'''
 int main() {
+  auto& station = wifi::station;
+  for (int failure : {0, 1, 2}) {
+    OpenQuattUsageTelemetry usage;
+    usage.payload_ok = failure != 0;
+    usage.worker_ok = failure != 1;
+    usage.notify_ok = failure != 2;
+    usage.start_publish_session_(SessionKind::USAGE);
+    assert(!usage.session_active_ && usage.consecutive_failures_ == 1 && station.requests == 1);
+  }
+  OpenQuattUsageTelemetry deferred;
+  station.phase = wifi::Station::SCANNING;
+  deferred.start_publish_session_(SessionKind::USAGE);
+  assert(deferred.boot_publish_pending_ && !deferred.start_task_running_ && !deferred.session_active_);
+  assert(!deferred.consecutive_failures_ && station.requests == 1);
+  assert(deferred.request_external_publish("/performance", "{}", 2));
+  for (auto phase : {wifi::Station::SCANNING, wifi::Station::CONNECTING, wifi::Station::RECONNECTING}) {
+    station.phase = phase;
+    deferred.start_publish_session_(SessionKind::EXTERNAL);
+    assert(deferred.external_publish_pending_ && !deferred.session_active_);
+    assert(!deferred.external_next_publish_allowed_us_ && station.requests == 1);
+  }
+  station.disabled = true;  // Ethernet remains available.
+  OpenQuattUsageTelemetry wired;
+  wired.start_publish_session_(SessionKind::USAGE);
+  assert(wired.session_active_ && station.requests == 2);
+  wired.complete_publish_session_();
+  station.disabled = false;
+  deferred.cancel_external_publish();
+  station.phase = wifi::Station::IDLE;
+  deferred.start_publish_session_(SessionKind::EXTERNAL);
+  assert(!deferred.session_active_ && station.requests == 1);
+  deferred.start_publish_session_(SessionKind::USAGE);
+  assert(deferred.session_active_ && !deferred.boot_publish_pending_ && station.requests == 2);
+  deferred.start_task_running_ = false;
+  deferred.notify_ok = false;
+  deferred.finish_publish_session_(false);
+  assert(!deferred.finishing_session_ && station.requests == 2);
+  deferred.notify_ok = true;
+  deferred.finish_publish_session_(false);
+  assert(deferred.finishing_session_ && station.requests == 2);
+  deferred.complete_publish_session_();
+  assert(station.requests == 1);
   for (auto result : {ExternalPublishResult::SUCCEEDED, ExternalPublishResult::FAILED,
                      ExternalPublishResult::CANCELLED}) {
     OpenQuattUsageTelemetry transport;
@@ -312,10 +382,11 @@ int main() {
     // fifteen-minute gate in the production implementation.
     transport.start_external_session();
     now_us = 10000000LL;
-    transport.session_kind_ = SessionKind::EXTERNAL;
     transport.cleanup_succeeded_ = result == ExternalPublishResult::SUCCEEDED;
     if (result == ExternalPublishResult::CANCELLED) transport.cancel_external_publish();
+    assert(station.requests == 2);
     transport.complete_publish_session_();
+    assert(station.requests == 1);
     assert(transport.external_publish_result_ == result);
     // External publication must never acknowledge usage/Modbus/MAX counters.
     assert(transport.counter_snapshot_.delta(0) == 2U);
@@ -330,9 +401,10 @@ int main() {
     ++now_us;
     assert(transport.request_external_publish("/performance", "{}", 2));
     transport.start_external_session();
-    transport.session_kind_ = SessionKind::EXTERNAL;
     transport.cancel_external_publish();
+    assert(station.requests == 2);
     transport.complete_publish_session_();
+    assert(station.requests == 1);
     assert(!transport.request_external_publish("/performance", "{}", 2));
     now_us += 899999999LL;
     assert(!transport.request_external_publish("/performance", "{}", 2));
@@ -349,7 +421,6 @@ int main() {
   assert(transport.request_external_publish("/performance", "{}", 2));
   now_us = 400000000LL;
   transport.start_external_session();
-  transport.session_kind_ = SessionKind::EXTERNAL;
   transport.cancel_external_publish();
   transport.complete_publish_session_();
   now_us = 1299999999LL;
@@ -362,7 +433,7 @@ int main() {
     for (bool succeeded : {false, true}) {
       OpenQuattUsageTelemetry usage;
       usage.enabled_ = enabled;
-      usage.session_kind_ = SessionKind::USAGE;
+      usage.start_publish_session_(SessionKind::USAGE);
       usage.cleanup_succeeded_ = succeeded;
       usage.counter_snapshot_.capture({2U, 3U, 4U, 5U, 6U, 7U});
       usage.complete_publish_session_();
@@ -373,11 +444,7 @@ int main() {
   }
 }
 '''
-        self.compile_and_run(
-            harness.replace("COOLDOWN_ASSIGNMENT", cooldown_assignment.replace("this->", ""))
-            + "\n".join(methods)
-            + cases
-        )
+        self.compile_and_run(harness + "\n".join(methods) + cases)
 
 
 if __name__ == "__main__":

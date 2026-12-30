@@ -262,7 +262,9 @@ Kies je expliciet `MQTT`, houd er dan rekening mee dat de MQTT-buitentemperatuur
 
 Voor `Heating Enable Source` betekent `Niet gebruiken` / `Disabled`: geen externe warmtetoestemming gebruiken; de actieve verwarmingsstrategie mag zelf warmtevraag opbouwen. Dit staat dus niet voor verwarming uitschakelen. Bij `Power House` is dit meestal gewenst; bij `Water Temperature Control` met kamerthermostaat is meestal de gekoppelde thermostaatbron gewenst (`OT thermostat`, `CIC` of `HA input`). Zie [Power House](power-house.md) en [Water Temperature Control](water-temperature-control.md).
 
-Voor `Cooling Dew Point Source` is `Auto` meestal ook de veiligste keuze. OpenQuatt gebruikt dan de hoogste geldige dauwpuntwaarde van Home Assistant, API-invoer en MQTT. Kies `Home Assistant`, `API input` of `MQTT` alleen als je die bron expliciet wilt vereisen.
+Je kunt **Bluetooth** kiezen voor `Room Temperature Source` en `Cooling Dew Point Source`. Kies één sensor voor de kamertemperatuur en geef per ruimte aan of de sensor voor het dauwpunt meetelt. Bekijk [welke sensoren werken en hoe je ze koppelt](web-app/bluetooth.md#ondersteunde-bluetooth-sensoren).
+
+Bij `Cooling Dew Point Source` gebruikt `Auto` het hoogste geldige dauwpunt van Home Assistant, API-invoer, MQTT en de toegewezen Bluetooth-sensoren. Als een dauwpunt verplicht is en alle toegewezen Bluetooth-meetparen wegvallen, blokkeert koeling ook als een andere bron nog meet. Kies een specifieke bron om alleen die bron te gebruiken.
 
 Voor `External Heat Demand Source` is `Disabled` de standaard, en voor de meeste installaties ook de juiste keuze. Kies je `HA input` of `API input`, dan neemt een externe voorspelling de vermogensschatting van het huismodel in `Power House` over. De rest van de regeling blijft ongewijzigd, en bij een wegvallende of verouderde bron valt `Power House` terug op het eigen huismodel. Zie [Power House](power-house.md).
 

@@ -185,11 +185,50 @@ test("explicit topology controls ODU editors, limiter, offsets and runtime even 
   }
 });
 
-test("Single flow inspector omits Duo meter choices and combined labels but retains outdoor flow", () => {
+test("Single keeps the controller and HP1 readings, including zero, without a duplicate outdoor row", () => {
+  state.entities.controllerFlow = entity(480);
+  state.entities.hp1Flow = entity(0, { uom: "L/h" });
+  for (const generation of ["Unknown", "V1.5", "V2"]) {
+    state.entities.hp1Generation = entity(generation);
+    const markup = renderSettingsSensorSelectionSection();
+    assert.match(markup, /Controller-flowmeter<[^>]*>\s*<strong>480</);
+    assert.match(markup, /Flowmeter HP1<[^>]*>\s*<strong>0 L\/h</);
+    assert.match(markup, /data-source-kind="hp1"[^>]*data-source-effective="true"/);
+    assert.doesNotMatch(markup, /data-oq-field="outdoorUnitFlowMode"|data-source-kind="(?:hp2|outdoor)"/);
+  }
+  state.entities.qFlowSource.value = "Local";
+  assert.match(renderSettingsSensorSelectionSection(), /data-source-kind="local"[^>]*data-source-effective="true"/);
+});
+
+test("V1 Single only hides HP1 after detection and keeps the selected local meter", () => {
+  state.entities.hpGeneration = entity("V1");
+  state.entities.qFlowSource.value = "Auto";
+  state.entities.controllerFlow = state.entities.flowSelected = entity(409.2, { uom: "L/h" });
+  state.entities.hp1Flow = entity(0);
+  assert.match(renderSettingsSensorSelectionSection(), /data-source-kind="hp1"/);
+  state.entities.hp1Generation = entity("V1");
   const markup = renderSettingsSensorSelectionSection();
-  assert.match(markup, /500/);
-  assert.match(markup, /data-source-kind="outdoor"\s+data-source-state="available"\s+data-source-effective="true"/);
-  assert.doesNotMatch(markup, /data-oq-field="outdoorUnitFlowMode"|data-source-kind="hp2"|Gecombineerd HP1\/HP2/);
+  assert.match(markup, /Ingesteld: Auto\. Gebruikt: Lokaal/);
+  assert.match(markup, /data-source-kind="local"[^>]*data-source-effective="true"/);
+  assert.match(markup, /Controller-flowmeter<[^>]*>\s*<strong>409,2 L\/h</);
+  assert.doesNotMatch(markup, /data-source-kind="(?:hp1|hp2|outdoor)"/);
+});
+
+test("Single keeps the active HP1 reading when V1 detection disagrees with the configured generation", () => {
+  state.entities.qFlowSource.value = "Auto";
+  state.entities.hp1Generation = entity("V1");
+  state.entities.controllerFlow = entity(409.2, { uom: "L/h" });
+  state.entities.hp1Flow = state.entities.flowSelected = entity(0, { uom: "L/h" });
+  for (const generation of ["V1.5", "V2"]) {
+    state.entities.hpGeneration = entity(generation);
+    const markup = renderSettingsSensorSelectionSection();
+    assert.match(markup, /Ingesteld: Auto\. Gebruikt: Flowmeter HP1/);
+    assert.match(markup, /data-source-kind="hp1"[^>]*data-source-effective="true"/);
+    assert.match(markup, /Flowmeter HP1<[^>]*>\s*<strong>0 L\/h</);
+    assert.doesNotMatch(markup, /data-source-kind="local"[^>]*data-source-effective="true"/);
+  }
+  state.entities.qFlowSource.value = "Local";
+  assert.doesNotMatch(renderSettingsSensorSelectionSection(), /data-source-kind="hp1"/);
 });
 
 test("Duo flow inspector retains meter selection and both flowmeters", () => {

@@ -6,7 +6,12 @@ export const WEB_BUNDLE_BUDGETS = [
     file: "js/openquatt-app.js",
     // Storage dialogs, live confirmations and clear actions: +3,390 B raw / +2,567 B gzip versus dev 53fb0720 (Node 24.14.1).
     // Tariff period form and the historical supplement summary keep the measured bundle within the gzip limit.
-    rawGrowthAllowance: 7_510,
+    // Per-Chill sharing, ID synchronization and fresh clear confirmation: +10,398 B raw /
+    // +3,056 B gzip versus dev c39b29b8 (Node 24.14.1).
+    // Relative gzip limits remain unchanged; this retains 66 B of absolute raw headroom.
+    // Zero-degree warmup trigger and configurable session duration in both locales:
+    // +186 B raw versus dev b79dc6cc (Node 24.4.1), preserving the existing raw headroom.
+    rawGrowthAllowance: 17_304,
     // Includes passive learning, trend goals, the curve editor and air-purge status.
     // With daily-learning UI and legacy compatibility, plus the performance invitation.
     // dev baseline: 1,308,178 B; invitation adds ~7.5 kB raw / ~2.6 kB gzip on Node 24.14.1.
@@ -164,8 +169,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Tariefhistorie met interne navigatie, periodeteller en correctiebedragen (Node 24.14.1).
     // Historical tariff management and fixed completions (Node 24.14.1).
     // dev 0c1e822a adds 2,462 B raw over 4d9ed89a, measured with Node 24.14.1.
-    raw: 1_766_562,
-    gzipBaselineCeiling: 516_350,
+    // Power House request breakdown: raw budget +15,910 B / gzip ceiling +9,091 B versus dev eb50038e (Node 24.14.1).
+    // BLE on dev c0be0a58: +22,790 B raw / +7,663 B gzip (Node 24.14.1).
+    raw: 1_805_371,
+    gzipBaselineCeiling: 525_441,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -223,5 +230,7 @@ export const WEB_BUNDLE_BUDGETS = [
   // Merged: dev's dual-rate budget plus the cloud's +1,215 B raw.
   // Cloud app links on one line without underline: +47 B raw versus dev 886b1e14 (Node 24.4.1); 40 B raw headroom.
   // Tarieven 5 met flowkalibratie op dev 1f7cec27: 256.215 B raw, 51.467 B gzip (Node 24.14.1).
-  { file: "css/openquatt-app.css", raw: 256_518, gzipBaselineCeiling: 51_580 },
+  // Detailed Power House info: 258,534 B raw, +619 B gzip versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1); raises the raw cap by 2,016 B.
+  // BLE on dev c0be0a58: +4,468 B raw / +899 B gzip (Node 24.14.1).
+  { file: "css/openquatt-app.css", raw: 263_016, gzipBaselineCeiling: 51_580 },
 ];

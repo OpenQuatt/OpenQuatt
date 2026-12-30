@@ -16,6 +16,14 @@ _HOOK_MARKER = "_openquatt_http_request_update_source"
 _PATCHES = {
     "http_request_update.h": (
         (
+            "  bool owns_source_url{false};",
+            "#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION\n"
+            "  bool holds_roaming_suppression{false};\n"
+            "#endif\n"
+            "  bool owns_source_url{false};",
+            1,
+        ),
+        (
             "  static void update_task(void *params);\n",
             "  static void update_task(void *params);\n"
             "  static void run_check_(void *params);\n",
@@ -24,6 +32,7 @@ _PATCHES = {
         (
             "  void update() override;\n",
             "  void update() override;\n"
+            "  void check_automatically();\n"
             "  uint32_t manifest_check_timeout_ms() const;\n"
             "  bool manifest_result_matches(const std::string &source) const {\n"
             "    return this->manifest_result_current_ && !this->status_has_error() &&\n"
@@ -34,10 +43,14 @@ _PATCHES = {
         ),
         (
             "  bool source_url_owned_{false};",
+            "  enum class ManifestWait : uint8_t { None, Weather, Roaming };\n"
+            "  void check_manifest_(bool automatic);\n"
+            "  void retry_manifest_(ManifestWait reason, bool automatic);\n"
+            "  bool manifest_paused_() const;\n"
+            "  static constexpr uint32_t MANIFEST_CHECK_RETRY_ID = 1;\n"
+            "  static constexpr uint32_t MANIFEST_CHECK_RETRY_MS = 250;\n"
+            "  ManifestWait manifest_wait_{ManifestWait::None};\n"
             "  bool manifest_result_current_{false};\n"
-            "  static constexpr uint32_t WEATHER_CHECK_RETRY_ID = 1;\n"
-            "  static constexpr uint32_t WEATHER_CHECK_RETRY_MS = 250;\n"
-            "  bool manifest_waiting_for_weather_{false};\n"
             "  bool (*manifest_check_paused_)(){nullptr};\n"
             "  bool source_url_owned_{false};",
             1,
@@ -51,11 +64,23 @@ _PATCHES = {
     ),
     "http_request_update.cpp": (
         (
+            "void HttpRequestUpdate::end_check_(TaskResult *result) {\n",
+            "void HttpRequestUpdate::end_check_(TaskResult *result) {\n"
+            "#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION\n"
+            "  if (result->holds_roaming_suppression)\n"
+            "    wifi::global_wifi_component->release_roaming_suppression();\n"
+            "#endif\n",
+            1,
+        ),
+        (
             '#include <cstring>\n',
             '#include <cstring>\n'
             '#include <new>\n'
             '#include "esphome/components/openquatt_weather/OpenQuattWeatherPolicy.h"\n'
             '#include "esphome/components/openquatt_weather/WeatherHttpsSlot.h"\n'
+            "#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION\n"
+            '#include "esphome/components/wifi/wifi_component.h"\n'
+            "#endif\n"
             "#ifdef USE_ESP32\n"
             '#include "esphome/components/openquatt_weather/TariffManifestWorker.h"\n'
             "#endif\n",
@@ -71,27 +96,51 @@ _PATCHES = {
         ),
         (
             "void HttpRequestUpdate::update() {\n",
-            "void HttpRequestUpdate::update() {\n"
-            "  this->manifest_result_current_ = false;\n"
-            "  if (this->manifest_waiting_for_weather_) {\n"
-            "    this->cancel_timeout(WEATHER_CHECK_RETRY_ID);\n"
-            "    this->manifest_waiting_for_weather_ = false;\n"
-            "    openquatt_weather::https_slot.set_manifest_waiting(false);\n"
-            "  }\n",
+            "bool HttpRequestUpdate::manifest_paused_() const {\n"
+            "  return this->state_ == update::UPDATE_STATE_INSTALLING ||\n"
+            "         (this->manifest_check_paused_ && this->manifest_check_paused_());\n"
+            "}\n\n"
+            "void HttpRequestUpdate::retry_manifest_(ManifestWait reason, bool automatic) {\n"
+            "  this->manifest_wait_ = reason;\n"
+            "  if (reason == ManifestWait::Weather)\n"
+            "    openquatt_weather::https_slot.set_manifest_waiting(true);\n"
+            "  this->set_timeout(MANIFEST_CHECK_RETRY_ID, MANIFEST_CHECK_RETRY_MS, [this, automatic]() {\n"
+            "    this->check_manifest_(automatic);\n"
+            "  });\n"
+            "}\n\n"
+            "void HttpRequestUpdate::update() { this->check_manifest_(false); }\n\n"
+            "void HttpRequestUpdate::check_automatically() {\n"
+            "  if (this->manifest_wait_ == ManifestWait::None)\n"
+            "    this->check_manifest_(true);\n"
+            "}\n\n"
+            "void HttpRequestUpdate::check_manifest_(bool automatic) {\n"
+            "  const auto pending = this->manifest_wait_;\n"
+            "  if (pending != ManifestWait::None) {\n"
+            "    this->cancel_timeout(MANIFEST_CHECK_RETRY_ID);\n"
+            "    this->manifest_wait_ = ManifestWait::None;\n"
+            "    if (pending == ManifestWait::Weather)\n"
+            "      openquatt_weather::https_slot.set_manifest_waiting(false);\n"
+            "  }\n"
+            "  if ((automatic || pending != ManifestWait::None) && this->manifest_paused_())\n"
+            "    return;\n"
+            "#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION\n"
+            "  auto *wifi_component = wifi::global_wifi_component;\n"
+            "  // Ethernet can disable Wi-Fi while a roaming reconnect is still recorded.\n"
+            "  if (automatic && this->task_result_ == nullptr && wifi_component != nullptr &&\n"
+            "      !wifi_component->is_disabled() && wifi_component->is_roaming()) {\n"
+            "    if (pending != ManifestWait::Roaming)\n"
+            '      ESP_LOGI(TAG, "Automatic manifest check waiting for Wi-Fi roaming");\n'
+            "    this->retry_manifest_(ManifestWait::Roaming, true);\n"
+            "    return;\n"
+            "  }\n"
+            "#endif\n"
+            "  this->manifest_result_current_ = false;\n",
             1,
         ),
         (
             "  auto *result = new TaskResult();\n",
             "  if (!openquatt_weather::https_slot.try_acquire()) {\n"
-            "    this->manifest_waiting_for_weather_ = true;\n"
-            "    openquatt_weather::https_slot.set_manifest_waiting(true);\n"
-            "    this->set_timeout(WEATHER_CHECK_RETRY_ID, WEATHER_CHECK_RETRY_MS, [this]() {\n"
-            "      this->manifest_waiting_for_weather_ = false;\n"
-            "      openquatt_weather::https_slot.set_manifest_waiting(false);\n"
-            "      if (this->state_ != update::UPDATE_STATE_INSTALLING &&\n"
-            "          !(this->manifest_check_paused_ && this->manifest_check_paused_()))\n"
-            "        this->update();\n"
-            "    });\n"
+            "    this->retry_manifest_(ManifestWait::Weather, automatic);\n"
             "    return;\n"
             "  }\n"
             "  auto *result = new (std::nothrow) TaskResult();\n"
@@ -99,7 +148,13 @@ _PATCHES = {
             "    openquatt_weather::https_slot.release();\n"
             '    this->status_set_error(LOG_STR("Failed to allocate manifest check"));\n'
             "    return;\n"
-            "  }\n",
+            "  }\n"
+            "#ifdef USE_WIFI_RUNTIME_ROAMING_SUPPRESSION\n"
+            "  if (automatic && wifi::global_wifi_component != nullptr) {\n"
+            "    wifi::global_wifi_component->request_roaming_suppression();\n"
+            "    result->holds_roaming_suppression = true;\n"
+            "  }\n"
+            "#endif\n",
             1,
         ),
         (
@@ -116,8 +171,8 @@ _PATCHES = {
             "void HttpRequestUpdate::update_task(void *params) {\n",
             "uint32_t HttpRequestUpdate::manifest_check_timeout_ms() const {\n"
             "  constexpr uint32_t result_timeout_ms = 20000;\n"
-            "  if (this->manifest_waiting_for_weather_)\n"
-            "    return result_timeout_ms + oq_weather::kRequestDeadlineMs + 2 * WEATHER_CHECK_RETRY_MS;\n"
+            "  if (this->manifest_wait_ == ManifestWait::Weather)\n"
+            "    return result_timeout_ms + oq_weather::kRequestDeadlineMs + 2 * MANIFEST_CHECK_RETRY_MS;\n"
             "  return result_timeout_ms;\n"
             "}\n\n"
             "void HttpRequestUpdate::update_task(void *params) {\n"

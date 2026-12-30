@@ -3,6 +3,9 @@
 #include "list_entities.h"
 #ifdef USE_ESP32
 #include "event_source.h"
+#ifdef USE_PSRAM
+#include "PsramBuffer.h"
+#endif
 #endif
 
 #include "esphome/components/json/json_util.h"
@@ -655,6 +658,11 @@ class WebServer final : public Component, public AsyncWebHandler {
   bool is_request_origin_allowed_(AsyncWebServerRequest* request, const std::string& origin);
 
  private:
+  void send_json(AsyncWebServerRequest* request, json::JsonBuilder& builder);
+#if defined(USE_ESP32) && defined(USE_PSRAM)
+  openquatt_common::PsramBuffer<char> entity_json_;
+  std::atomic_flag entity_json_busy_ = ATOMIC_FLAG_INIT;
+#endif
 #ifdef USE_UPDATE
   inline static std::atomic<uint32_t> firmware_manifest_revision_{0};
 #endif

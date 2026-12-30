@@ -289,7 +289,7 @@ class Runtime {
         water_cp_j_per_kgk,
         maximum_water_c,
         command.target_temperature_c,
-        id(room_temp_selected).state,
+        oq_sensor_source::runtime().room_control_temperature(),
         id(room_setpoint_selected).state,
     };
   }

@@ -11,6 +11,13 @@ namespace oq_source_preferences {
 // denotes a removed option. Restore it without writing over the old choice.
 inline constexpr const char* SUPPLY[] = {"Local", nullptr, "HA input"};
 inline constexpr const char* ROOM[] = {nullptr, "OT thermostat", "HA input", "API input", "MQTT"};
+// The original Q Duo BLE build stored room temperature in slot 5. The
+// setpoint never had this option, even on a controller with Bluetooth.
+#ifdef USE_OPENQUATT_BLE
+inline constexpr const char* ROOM_TEMPERATURE[] = {nullptr, "OT thermostat", "HA input", "API input", "MQTT", "BLE"};
+#else
+inline constexpr auto& ROOM_TEMPERATURE = ROOM;
+#endif
 inline constexpr const char* HEATING[] = {"Disabled", "OT thermostat", nullptr, "HA input", "API input", "MQTT"};
 // Old slot 4 was "CIC or HA input". Restore its surviving HA branch. On an
 // explicit selection of HA, save slot 1 so downgrades select HA alone.

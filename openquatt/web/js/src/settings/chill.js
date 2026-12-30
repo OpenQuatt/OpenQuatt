@@ -52,10 +52,14 @@ import { renderSettingsFieldCard, renderSettingsNumberField, renderSettingsSecti
 
   function renderChillUnpairAction(panel) {
     const busy = Boolean(state.busyAction) && state.busyAction.startsWith("chill-");
+    if (state.busyAction === `chill-unpair-${panel.slot}`) {
+      return `<p role="status">${escapeHtml(t("settingsChill.clearIdPending"))}</p>`;
+    }
     if (state.chillUnpairConfirm === panel.slot) {
       return `
         <div class="oq-chill-unpair">
           <p>${escapeHtml(t("settingsChill.unpairConfirmCopy", { name: getChillUnitLabel(panel) }))}</p>
+          ${getChillPeerId(panel) && getChillLinkState(panel) !== "connected" ? `<p>${escapeHtml(t("settingsChill.unpairOfflineWarning"))}</p>` : ""}
           <div class="oq-chill-actions">
             <button class="oq-helper-button oq-helper-button--warning" type="button" data-oq-action="confirm-unpair-chill" data-chill-slot="${panel.slot}" ${busy ? "disabled" : ""}>${escapeHtml(t("settingsChill.unpairConfirm"))}</button>
             <button class="oq-helper-button oq-helper-button--ghost" type="button" data-oq-action="cancel-unpair-chill">${escapeHtml(t("common.cancel"))}</button>
@@ -224,6 +228,7 @@ import { renderSettingsFieldCard, renderSettingsNumberField, renderSettingsSecti
         <div class="oq-settings-grid">
           ${master}
         </div>
+        ${state.busyAction === `switch-${CHILL_MASTER_KEY}` ? `<p role="status">${escapeHtml(t("settingsChill.clearIdPending"))}</p>` : ""}
         ${slotCards}
         ${renderChillAddFlow()}
       `,

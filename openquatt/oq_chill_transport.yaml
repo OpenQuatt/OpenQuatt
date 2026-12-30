@@ -104,6 +104,8 @@ select:
 openquatt_chill_link:
   id: oq_chill_link_transport
   support_switch: oq_chill_support_enabled
+  usage_switch: oq_usage_telemetry
+  installation_id_sensor: oq_usage_telemetry_installation_id
   discovered:
     id: oq_chill_discovered
     name: "Chill gevonden controllers"
@@ -166,6 +168,26 @@ openquatt_chill_link:
       flow_test: oq_chill_flow_test_1
       purge: oq_chill_purge_1
       startup_sound: oq_chill_startup_sound_1
+      usage_statistics:
+        id: oq_chill_usage_statistics_1
+        name: "Chill 1 usage statistics"
+        disabled_by_default: true
+      usage_statistics_confirmed:
+        id: oq_chill_usage_statistics_confirmed_1
+        name: "Chill 1 usage statistics confirmed"
+        disabled_by_default: true
+      clear_linked_installation_id:
+        id: oq_chill_clear_linked_id_1
+        name: "Chill 1 clear linked installation ID"
+        disabled_by_default: true
+      linked_installation_id_cleared:
+        id: oq_chill_linked_id_cleared_1
+        name: "Chill 1 linked installation ID cleared"
+        disabled_by_default: true
+      linked_installation_id_synchronized:
+        id: oq_chill_linked_id_synchronized_1
+        name: "Chill 1 linked installation ID synchronized"
+        disabled_by_default: true
       telemetry:
         id: oq_chill_telemetry_1
         name: "Chill 1 meetwaarden"
@@ -226,6 +248,26 @@ openquatt_chill_link:
       flow_test: oq_chill_flow_test_2
       purge: oq_chill_purge_2
       startup_sound: oq_chill_startup_sound_2
+      usage_statistics:
+        id: oq_chill_usage_statistics_2
+        name: "Chill 2 usage statistics"
+        disabled_by_default: true
+      usage_statistics_confirmed:
+        id: oq_chill_usage_statistics_confirmed_2
+        name: "Chill 2 usage statistics confirmed"
+        disabled_by_default: true
+      clear_linked_installation_id:
+        id: oq_chill_clear_linked_id_2
+        name: "Chill 2 clear linked installation ID"
+        disabled_by_default: true
+      linked_installation_id_cleared:
+        id: oq_chill_linked_id_cleared_2
+        name: "Chill 2 linked installation ID cleared"
+        disabled_by_default: true
+      linked_installation_id_synchronized:
+        id: oq_chill_linked_id_synchronized_2
+        name: "Chill 2 linked installation ID synchronized"
+        disabled_by_default: true
       telemetry:
         id: oq_chill_telemetry_2
         name: "Chill 2 meetwaarden"

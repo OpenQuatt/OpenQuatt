@@ -52,6 +52,7 @@ PAGES = [
     Page(PurePosixPath("docs/web-app/leren.md"), PurePosixPath("web-app/leren.html"), "Leren", "Handleiding", "Meetvoortgang en het woningmodel in OpenQuatt."),
     Page(PurePosixPath("docs/web-app/instellingen.md"), PurePosixPath("web-app/instellingen.html"), "Instellingen aanpassen", "Handleiding", "Instellingen aanpassen in OpenQuatt."),
     Page(PurePosixPath("docs/web-app/bronnen.md"), PurePosixPath("web-app/bronnen.html"), "Bronnen en integraties", "Handleiding", "Bronnen en integraties in OpenQuatt."),
+    Page(PurePosixPath("docs/web-app/bluetooth.md"), PurePosixPath("web-app/bluetooth.html"), "Bluetooth-sensoren", "Handleiding", "Ondersteunde sensoren, koppelen, kamertemperatuur en dauwpuntbewaking."),
     Page(PurePosixPath("docs/web-app/energie.md"), PurePosixPath("web-app/energie.html"), "Energie en resultaten", "Handleiding", "Energie en resultaten in OpenQuatt."),
     Page(PurePosixPath("docs/web-app/cic-historie.md"), PurePosixPath("web-app/cic-historie.html"), "CiC-historie overzetten", "Handleiding", "Dagtotalen uit Quatt Insights overzetten naar OpenQuatt."),
     Page(PurePosixPath("docs/web-app/diagnose.md"), PurePosixPath("web-app/diagnose.html"), "Diagnose en logboeken", "Handleiding", "Diagnose en logboeken in OpenQuatt."),
@@ -93,7 +94,7 @@ PAGE_BY_SOURCE = {page.source: page for page in PAGES}
 SIDEBAR_GROUPS = [
     ("Aan de slag", "", [PurePosixPath("README.md"), PurePosixPath("docs/q-edition.md"), PurePosixPath("docs/web-app/quick-start.md")]),
     ("Dagelijks gebruik", "", [PurePosixPath("docs/dagelijks/controleren.md"), PurePosixPath("docs/dagelijks/verwarmen.md"), PurePosixPath("docs/dagelijks/koelen.md"), PurePosixPath("docs/chill.md")]),
-    ("Web-app", "", [PurePosixPath("docs/web-app.md"), PurePosixPath("docs/web-app/instellingen.md"), PurePosixPath("docs/web-app/leren.md"), PurePosixPath("docs/web-app/bronnen.md"), PurePosixPath("docs/web-app/energie.md"), PurePosixPath("docs/web-app/cic-historie.md"), PurePosixPath("docs/web-app/privacy.md")]),
+    ("Web-app", "", [PurePosixPath("docs/web-app.md"), PurePosixPath("docs/web-app/instellingen.md"), PurePosixPath("docs/web-app/leren.md"), PurePosixPath("docs/web-app/bronnen.md"), PurePosixPath("docs/web-app/bluetooth.md"), PurePosixPath("docs/web-app/energie.md"), PurePosixPath("docs/web-app/cic-historie.md"), PurePosixPath("docs/web-app/privacy.md")]),
     ("Home Assistant", "", [PurePosixPath("docs/dashboard/README.md"), PurePosixPath("docs/dashboard/koppelen.md"), PurePosixPath("docs/dashboard/installation.md"), PurePosixPath("docs/dashboard/dashboard.md"), PurePosixPath("docs/dashboard/dynamic-sources.md"), PurePosixPath("docs/dashboard/cooling.md")]),
     ("Homey", "", [PurePosixPath("docs/homey.md")]),
     ("OpenQuatt Cloud", "", [PurePosixPath("docs/cloud.md")]),

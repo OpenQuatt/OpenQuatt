@@ -5,6 +5,7 @@ globalThis.__OQ_PREVIEW__ = false;
 globalThis.window = { requestAnimationFrame: (callback) => callback(), localStorage: { getItem: () => null } };
 const { state } = await import("../js/src/core/state.js");
 const { getOverviewStatusModel, getOverviewStrategySectionModel, renderOverviewStatusPanel } = await import("../js/src/views/overview.js");
+const { getOverviewLikeHydrationKeys } = await import("../js/src/core/entity-sync.js");
 const { setLocale } = await import("../js/src/i18n/index.js");
 
 function setup(strategy, capacity) {
@@ -65,6 +66,41 @@ for (const strategy of ["Power House", "Water Temperature Control (heating curve
     }
   });
 }
+
+test("Power House labels a confirmed minimum off-time block in the Overview status card", () => {
+  assert.ok(getOverviewLikeHydrationKeys("overview", { forceFast: true }).includes("heatingMinimumOffTimeRemaining"));
+  setup("Power House", 0);
+  Object.assign(state.entities, {
+    openquattEnabled: { value: true },
+    controlModeLabel: { value: "CM2 - Heating - Heat Pump Only" },
+    phouseReq: { value: 3960 },
+    totalHeat: { value: 0 },
+    heatingMinimumOffTimeRemaining: { value: 240 },
+  });
+
+  try {
+    setLocale("nl");
+    const blocked = getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only");
+    assert.equal(blocked.detail, "Start is nog 240 seconden geblokkeerd");
+    assert.equal(blocked.comparison, "");
+    assert.ok(!renderOverviewStatusPanel("Power House", "CM2 - Heating - Heat Pump Only").includes("3,96\u00a0kW gevraagd"));
+
+    setLocale("en");
+    assert.equal(
+      getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").detail,
+      "Start is still blocked for 240 seconds",
+    );
+
+    setLocale("nl");
+    state.entities.heatingMinimumOffTimeRemaining.value = 0;
+    assert.equal(
+      getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").detail,
+      "Warmtevraag boven geschat maximum",
+    );
+  } finally {
+    setLocale("nl");
+  }
+});
 
 test("capaciteitsuitleg wisselt mee naar Engels", () => {
   setup("Water Temperature Control (heating curve)", 6000);

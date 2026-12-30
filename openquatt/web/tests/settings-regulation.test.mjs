@@ -26,6 +26,7 @@ const { getCoolingScheduleStatus, renderSettingsCoolingSection } = await import(
 const {
   renderHeatingCurveAdvancedFields,
   renderPowerHouseBaseFields,
+  renderPowerHouseResponseProfilesField,
   renderSettingsHeatPumpLimiterCard,
   renderSettingsFlowSection,
   renderSettingsHeatingSection,
@@ -86,6 +87,20 @@ test("Power House toont de instelbare koude referentie met Quatt-standaard", () 
   assert.match(markup, /Bij Quatt is -10 °C de standaard/);
   assert.match(markup, /Nominaal woningvermogen/);
   assert.match(markup, /bij de koude referentietemperatuur hierboven/);
+});
+
+test("opbouw- en afbouwtijd gebruiken popunders in het aangepaste responsprofiel", () => {
+  resetSettingsState({
+    phResponseProfile: { value: "Custom", state: "Custom", option: ["Calm", "Balanced", "Responsive", "Custom"] },
+    phDemandRiseTime: numberEntity(8, "min"),
+    phDemandFallTime: numberEntity(3, "min"),
+  });
+
+  const markup = renderPowerHouseResponseProfilesField();
+
+  assert.match(markup, /oq-settings-mini-field--popunder[\s\S]*?data-info-id="phDemandRiseTime-inline"/);
+  assert.match(markup, /oq-settings-mini-field--popunder[\s\S]*?data-info-id="phDemandFallTime-inline"/);
+  assert.equal((markup.match(/oq-settings-mini-field--popunder/g) || []).length, 2);
 });
 
 test("ontdooiherstel toont de echte firmwarestand in Power House en blijft optioneel", () => {

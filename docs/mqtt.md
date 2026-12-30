@@ -127,7 +127,8 @@ Ga in de web-app naar **Instellingen → Bronnen / integraties → Sensorselecti
 
 Bij `Koelingsdauwpunt` kies je:
 
-- `Auto`: gebruik de hoogste geldige waarde van Home Assistant, API-invoer en MQTT;
+- `Auto` gebruikt de hoogste geldige waarde van Home Assistant, API-invoer, MQTT en toegewezen [Bluetooth-sensoren](web-app/bluetooth.md#dauwpunt-bewaken). Als een dauwpunt verplicht is en alle toegewezen Bluetooth-meetparen uitvallen, blokkeert koeling.
+- `Bluetooth` gebruikt alleen de toegewezen Bluetooth-sensoren.
 - `Home Assistant`: vereis de Home Assistant-dauwpuntbron;
 - `API input`: vereis de API-invoerbron;
 - `MQTT`: vereis de MQTT-dauwpuntbron.

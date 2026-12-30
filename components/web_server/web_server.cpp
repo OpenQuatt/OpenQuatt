@@ -13,6 +13,12 @@
 #include "esphome/core/util.h"
 #include "esphome/components/openquatt_weather/WeatherTextSnapshot.h"
 #include "includes/service/tasks/oq_flow_calibration_backup_http.h"
+#if defined(USE_ESP32) && defined(USE_WIFI)
+#include "esphome/components/wifi/wifi_component.h"
+#endif
+#if defined(USE_ESP32) && defined(USE_PSRAM)
+#include "OpenQuattHttpStatus.h"
+#endif
 
 #if !defined(USE_ESP32) && defined(USE_ARDUINO)
 #include "StreamString.h"
@@ -62,10 +68,26 @@ static const char* const TAG = "web_server";
 // View a state LogString as a ProgmemStr so ArduinoJson serializes it PROGMEM-aware on ESP8266.
 [[maybe_unused]] static ProgmemStr json_state_str(const LogString* s) { return reinterpret_cast<ProgmemStr>(s); }
 
-// Out of line: every GET handler ends with this
-[[maybe_unused]] static void send_json(AsyncWebServerRequest* request, json::JsonBuilder& builder) {
+void WebServer::send_json(AsyncWebServerRequest* request, json::JsonBuilder& builder) {
+#if defined(USE_ESP32) && defined(USE_PSRAM)
+  // The IDF send consumes the string synchronously. Keep the buffer exclusively until it returns.
+  if (!this->entity_json_ || this->entity_json_busy_.test_and_set(std::memory_order_acquire)) {
+    openquatt_common::send_http_status(*request, openquatt_common::HttpStatus::SERVICE_UNAVAILABLE);
+    return;
+  }
+  auto* data = this->entity_json_.data();
+  const size_t size = builder.serialize_to(data, this->entity_json_.size());
+  if (size < this->entity_json_.size()) {
+    data[size] = '\0';
+    request->send(200, ESPHOME_F("application/json"), data);
+  } else {
+    openquatt_common::send_http_status(*request, openquatt_common::HttpStatus::SERVICE_UNAVAILABLE);
+  }
+  this->entity_json_busy_.clear(std::memory_order_release);
+#else
   auto data = builder.serialize();
   request->send(200, ESPHOME_F("application/json"), data.c_str());
+#endif
 }
 
 // Parse URL and return match info
@@ -363,6 +385,10 @@ json::SerializationBuffer<> WebServer::get_config_json() {
 }
 
 void WebServer::setup() {
+#if defined(USE_ESP32) && defined(USE_PSRAM)
+  // Match JsonBuilder's maximum capacity, without its 640-byte stack buffer or internal heap fallback.
+  this->entity_json_.allocate_external(5120);
+#endif
   this->base_->init();
 
 #ifdef USE_LOGGER
@@ -505,31 +531,41 @@ void WebServer::handle_pna_cors_request(AsyncWebServerRequest* request) {
 }
 #endif
 
-#ifdef USE_WEBSERVER_CSS_INCLUDE
-void WebServer::handle_css_request(AsyncWebServerRequest* request) {
+#if defined(USE_WEBSERVER_CSS_INCLUDE) || defined(USE_WEBSERVER_JS_INCLUDE)
+static void send_web_asset(AsyncWebServerRequest* request, const char* content_type, const uint8_t* data, size_t size) {
+#if defined(USE_ESP32) && defined(USE_WIFI)
+  auto* wifi = wifi::global_wifi_component;
+  if (wifi != nullptr && !wifi->try_begin_web_asset_send()) {
+    // The index retries only this asset. HTTPD stays available for ordinary requests during the scan.
+    auto* response = request->beginResponse(503, "text/plain");
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
+    return;
+  }
+#endif
 #ifndef USE_ESP8266
-  AsyncWebServerResponse* response =
-      request->beginResponse(200, "text/css", ESPHOME_WEBSERVER_CSS_INCLUDE, ESPHOME_WEBSERVER_CSS_INCLUDE_SIZE);
+  auto* response = request->beginResponse(200, content_type, data, size);
 #else
-  AsyncWebServerResponse* response =
-      request->beginResponse_P(200, "text/css", ESPHOME_WEBSERVER_CSS_INCLUDE, ESPHOME_WEBSERVER_CSS_INCLUDE_SIZE);
+  auto* response = request->beginResponse_P(200, content_type, data, size);
 #endif
   response->addHeader(ESPHOME_F("Content-Encoding"), ESPHOME_F("gzip"));
   request->send(response);
+#if defined(USE_ESP32) && defined(USE_WIFI)
+  // The IDF send is synchronous, including the disconnect and send-timeout paths.
+  if (wifi != nullptr) wifi->end_web_asset_send();
+#endif
+}
+#endif
+
+#ifdef USE_WEBSERVER_CSS_INCLUDE
+void WebServer::handle_css_request(AsyncWebServerRequest* request) {
+  send_web_asset(request, "text/css", ESPHOME_WEBSERVER_CSS_INCLUDE, ESPHOME_WEBSERVER_CSS_INCLUDE_SIZE);
 }
 #endif
 
 #ifdef USE_WEBSERVER_JS_INCLUDE
 void WebServer::handle_js_request(AsyncWebServerRequest* request) {
-#ifndef USE_ESP8266
-  AsyncWebServerResponse* response =
-      request->beginResponse(200, "text/javascript", ESPHOME_WEBSERVER_JS_INCLUDE, ESPHOME_WEBSERVER_JS_INCLUDE_SIZE);
-#else
-  AsyncWebServerResponse* response =
-      request->beginResponse_P(200, "text/javascript", ESPHOME_WEBSERVER_JS_INCLUDE, ESPHOME_WEBSERVER_JS_INCLUDE_SIZE);
-#endif
-  response->addHeader(ESPHOME_F("Content-Encoding"), ESPHOME_F("gzip"));
-  request->send(response);
+  send_web_asset(request, "text/javascript", ESPHOME_WEBSERVER_JS_INCLUDE, ESPHOME_WEBSERVER_JS_INCLUDE_SIZE);
 }
 #endif
 

@@ -53,7 +53,7 @@ class Runtime {
     const float target_c = this->effective_supply_target(id(oq_supply_target_temp).state);
     const float supply_c = id(oq_system_supply_temp).state;
     const auto tuning = this->tuning_();
-    const float room_c = id(room_temp_selected).state;
+    const float room_c = oq_sensor_source::runtime().room_control_temperature();
     const float room_setpoint_c = id(room_setpoint_selected).state;
     const bool room_data_fresh = std::isfinite(room_c) && std::isfinite(room_setpoint_c) &&
                                  oq_heat_intent_runtime::room_temperature_fresh(ot_room_temperature_fresh) &&
@@ -168,8 +168,8 @@ class Runtime {
         oq_sensor_source::runtime().heating_curve_modifier(static_cast<uint32_t>(millis()), ha_modifier_stale_s);
     const auto target =
         oq_curve::target_breakdown(id(oq_curve_outside_temp_filtered).state, id(curve_fallback_supply_temp).state,
-                                   points, modifier_c, id(room_temp_selected).state, id(room_setpoint_selected).state,
-                                   this->tuning_(), id(max_water_temp_limit_c).state);
+                                   points, modifier_c, oq_sensor_source::runtime().room_control_temperature(),
+                                   id(room_setpoint_selected).state, this->tuning_(), id(max_water_temp_limit_c).state);
     id(oq_curve_base_target_c) = target.base_c;
     id(oq_curve_modifier_applied_k) = target.modifier_c;
     id(oq_curve_room_trim_k) = target.room_trim_c;

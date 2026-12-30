@@ -1,4 +1,4 @@
-import { CHILL_SLOT_CONFIGS, CHILL_STRUCTURE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, SETTINGS_KEYS } from "./config.js";
+import { CHILL_SHARING_KEYS, CHILL_SLOT_CONFIGS, CHILL_STRUCTURE_KEYS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, SETTINGS_KEYS } from "./config.js";
 import { chillTelemetryTakesStartupSound } from "./chill-features.js";
 import { getApiSecurityStatusSignature } from "../features/security-actions.js";
 import { state } from "./state.js";
@@ -53,6 +53,7 @@ export function getSettingsRenderSignature() {
     ...(state.settingsGroup === "system" ? LEARNING_STORAGE_KEYS.map(getEntitySignatureFragment) : []),
     // Chill structure keys drive the slot reveal and the add affordance.
     ...CHILL_STRUCTURE_KEYS.map((key) => getEntitySignatureFragment(key)),
+    ...(state.settingsGroup === "sharing" ? CHILL_SHARING_KEYS.map(getEntitySignatureFragment) : []),
     // Only whether a controller takes a startup sound (it shows that field), not the live telemetry.
     ...CHILL_SLOT_CONFIGS.map((panel) => {
       const entity = state.entities[panel.keys.telemetry];

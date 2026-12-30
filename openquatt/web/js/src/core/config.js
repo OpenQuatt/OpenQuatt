@@ -217,6 +217,7 @@
     ["coolingMinimumOffTimeRemaining", DOMAIN_SENSOR, "Cooling Minimum Off Time Remaining"],
     ["coolingStartBlockReason", DOMAIN_TEXT_SENSOR, "Cooling Start Block Reason"],
     ["coolingStartBlockRemaining", DOMAIN_SENSOR, "Cooling Start Block Remaining"],
+    ["heatingMinimumOffTimeRemaining", DOMAIN_SENSOR, "Heating Minimum Off Time Remaining"],
     ["coolingPidKp", DOMAIN_NUMBER, "Cooling PID Kp"],
     ["coolingPidKi", DOMAIN_NUMBER, "Cooling PID Ki"],
     ["coolingPidKd", DOMAIN_NUMBER, "Cooling PID Kd"],
@@ -773,6 +774,16 @@
     ["chillRunning2", DOMAIN_BINARY_SENSOR, "Chill 2 draait"],
     ["chillLinkState1", DOMAIN_TEXT_SENSOR, "Chill 1 verbindingsstatus"],
     ["chillLinkState2", DOMAIN_TEXT_SENSOR, "Chill 2 verbindingsstatus"],
+    ["chillUsageStatistics1", DOMAIN_SWITCH, "Chill 1 usage statistics"],
+    ["chillUsageStatistics2", DOMAIN_SWITCH, "Chill 2 usage statistics"],
+    ["chillUsageConfirmed1", DOMAIN_BINARY_SENSOR, "Chill 1 usage statistics confirmed"],
+    ["chillUsageConfirmed2", DOMAIN_BINARY_SENSOR, "Chill 2 usage statistics confirmed"],
+    ["chillClearInstallationId1", DOMAIN_BUTTON, "Chill 1 clear linked installation ID"],
+    ["chillClearInstallationId2", DOMAIN_BUTTON, "Chill 2 clear linked installation ID"],
+    ["chillInstallationIdCleared1", DOMAIN_BINARY_SENSOR, "Chill 1 linked installation ID cleared"],
+    ["chillInstallationIdCleared2", DOMAIN_BINARY_SENSOR, "Chill 2 linked installation ID cleared"],
+    ["chillInstallationIdSynchronized1", DOMAIN_BINARY_SENSOR, "Chill 1 linked installation ID synchronized"],
+    ["chillInstallationIdSynchronized2", DOMAIN_BINARY_SENSOR, "Chill 2 linked installation ID synchronized"],
     ["chillDiscovered", DOMAIN_TEXT_SENSOR, "Chill gevonden controllers"],
     // Pairing (controller id + pairing code, write-only in practice) and display name.
     ["chillPeerId1", DOMAIN_TEXT, "Chill 1 controller-id"],
@@ -875,6 +886,7 @@
     "clipboard-check": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/><path d="m11 14 2 2 4-5"/>',
     droplet: '<path d="M12 3.2s6 6.5 6 10.8a6 6 0 0 1-12 0c0-4.3 6-10.8 6-10.8z"/>',
     flame: '<path d="M12 12c2 -2.96 0 -7 -1 -8c0 3.04 -1.77 4.74 -3 6c-1.23 1.26 -2 3.24 -2 5a6 6 0 1 0 12 0c0 -1.53 -1.06 -3.94 -2 -5c-1.79 3 -2.79 3 -4 2z"/>',
+    house: '<path d="m3 10 9-7 9 7v10H3zM10 20v-6h4v6"/>',
     "home-cog": '<path d="M5 12h-2l9 -9l9 9h-2"/><path d="M5 12v7a2 2 0 0 0 2 2h4"/><path d="M9 21v-6a2 2 0 0 1 2 -2h1"/><circle cx="17" cy="18" r="2"/><path d="M17 14.5v1.5"/><path d="M17 20v1.5"/><path d="M13.97 16.25l1.3 .75"/><path d="M18.73 19l1.3 .75"/><path d="M20.03 16.25l-1.3 .75"/><path d="M15.27 19l-1.3 .75"/>',
     info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.6h.01"/>',
     link: '<path d="M9 15l6 -6"/><path d="M11 6l.46 -.54a5 5 0 0 1 7.08 7.08l-.54 .46"/><path d="M13 18l-.46 .54a5 5 0 0 1 -7.08 -7.08l.54 -.46"/>',
@@ -885,6 +897,7 @@
     settings: '<path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15z"/>',
     server: '<rect x="3" y="4" width="18" height="8" rx="3"/><rect x="3" y="12" width="18" height="8" rx="3"/><path d="M7 8h.01"/><path d="M7 16h.01"/>',
     shield: '<path d="M12 3 19 6v5c0 4.4-2.8 8.4-7 10-4.2-1.6-7-5.6-7-10V6z"/><path d="m9 12 2 2 4-5"/>',
+    signal: '<path d="M5 19v-3m5 3v-6m5 6v-9m5 9V7"/>',
     snowflake: '<path d="M12 4v16"/><path d="M4 12h16"/><path d="m6.4 6.4 11.2 11.2"/><path d="m17.6 6.4 -11.2 11.2"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66 -1.41 1.41"/><path d="m19.07 4.93 -1.41 1.41"/>',
     target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M2 12h3"/><path d="M19 12h3"/>',
@@ -1010,6 +1023,8 @@
   export const CHILL_DISCOVERED_KEY = "chillDiscovered";
   // Link-state tokens published by the firmware (oq_chill_link::link_state_name); only labels are localised.
   export const CHILL_LINK_STATES = ["unpaired", "waiting", "auth_failed", "connecting", "connected", "disabled"];
+  export const CHILL_CLEAR_CONFIRM_TIMEOUT_MS = 50000;
+  export const CHILL_CLEAR_CONFIRM_DELAYS = [0, 250, 500, 1000, 2000, ...Array(10).fill(5000)];
   // Pairing codes are compared the way the firmware normalises them (oq_chill_link::normalize_code).
   export const CHILL_PAIRING_CODE_MIN = 8;
   export const CHILL_PAIRING_CODE_MAX = 32;
@@ -1043,6 +1058,11 @@
       pairingCode: `chillPairingCode${slot}`,
       label: `chillLabel${slot}`,
       linkState: `chillLinkState${slot}`,
+      usageStatistics: `chillUsageStatistics${slot}`,
+      usageConfirmed: `chillUsageConfirmed${slot}`,
+      clearInstallationId: `chillClearInstallationId${slot}`,
+      installationIdCleared: `chillInstallationIdCleared${slot}`,
+      installationIdSynchronized: `chillInstallationIdSynchronized${slot}`,
       manualMode: `chillManualMode${slot}`,
       lastMode: `chillLastMode${slot}`,
       waterTank: `chillWaterTank${slot}`,
@@ -1058,7 +1078,9 @@
   export const CHILL_SLOT_STATUS_FIELDS = ["enabled", "commissioned", "flowTest", "purge", "label", "linkState", "manualMode", "lastMode", "waterTank", "heatAssist", "flowOk", "fault", "running", "usable", "waterOut", "command", "blocked", "hookupReversed", "commandSetpoint", "fanMode", "telemetry", "peerId"];
   // Per-slot pairing state the settings section needs to show paired units and the add flow
   // (the telemetry says whether the controller takes a startup sound).
-  export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned", "telemetry"];
+  export const CHILL_SLOT_PAIRING_FIELDS = ["peerId", "pairingCode", "label", "linkState", "commissioned", "telemetry", "clearInstallationId", "installationIdCleared"];
+  export const CHILL_SHARING_KEYS = CHILL_SLOT_CONFIGS.flatMap(({ keys }) =>
+    [keys.peerId, keys.label, keys.linkState, keys.usageStatistics, keys.usageConfirmed, keys.installationIdSynchronized]);
   export const CHILL_SETTINGS_KEYS = [
     CHILL_MASTER_KEY,
     ...CHILL_SLOT_CONFIGS.flatMap((panel) => CHILL_SLOT_CONFIG_FIELDS.map((field) => panel.keys[field])),
@@ -1529,6 +1551,8 @@
     "otThermostatCoolingEnable",
     "coolingEnableHa",
     "coolingEnableHaValid",
+    "coolingGuardMode",
+    "coolingBlockReason",
     "coolingDewPointSelected",
     "coolingDewPointHa",
     "coolingDewPointHaValid",
@@ -1974,6 +1998,7 @@
     "coolingLimiterReasonCode",
     "coolingStartBlockReason",
     "coolingStartBlockRemaining",
+    "heatingMinimumOffTimeRemaining",
     "controlModeLabel",
     "flowMode",
     "totalPower",
@@ -2105,6 +2130,7 @@
     "coolingBlockReason",
     "coolingStartBlockReason",
     "coolingStartBlockRemaining",
+    "heatingMinimumOffTimeRemaining",
     "coolingGuardMode",
     "coolingDewPointSelected",
     "coolingEffectiveMinSupplyTemp",

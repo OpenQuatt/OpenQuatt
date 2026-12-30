@@ -160,6 +160,10 @@ CONFIG_SCHEMA = cv.All(
 
 async def to_code(config):
     if CORE.is_esp32:
+        if "wifi" in CORE.config:
+            from esphome.components import wifi
+
+            wifi.enable_runtime_roaming_suppression()
         psram.request_external_task_stack()
         if idf_version() >= cv.Version(6, 0, 0):
             add_idf_component(name="espressif/mqtt", ref="1.0.0")

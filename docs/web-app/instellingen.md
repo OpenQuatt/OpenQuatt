@@ -366,11 +366,13 @@ Bij `Expliciet toestaan` gebruikt OpenQuatt geen dauwpuntgrens: ook een beschikb
 
 #### Externe koelbronnen
 
+Voor de dauwpuntbewaking kun je één of meer [Bluetooth-sensoren](bluetooth.md#ondersteunde-bluetooth-sensoren) aanwijzen. Bij **Auto** tellen die direct mee. Is een dauwpunt verplicht en levert geen van die sensoren nog een geldig meetpaar, dan blokkeert OpenQuatt de koeling.
+
 Wil je dauwpuntbronnen uit Home Assistant gebruiken, volg dan de
 [companion-handleiding voor dynamische koelbronnen](https://github.com/OpenQuatt/home-assistant-openquatt/blob/main/docs/cooling.md).
-De web-app kiest daarna welke koelingsdauwpuntbron OpenQuatt gebruikt: `Auto`,
-`Home Assistant`, `API input` of `MQTT`. In `Auto` gebruikt OpenQuatt de hoogste geldige
-dauwpuntwaarde.
+Kies in de webapp `Auto`, `Home Assistant`, `API input`, `MQTT` of `Bluetooth` als dauwpuntbron.
+In `Auto` gebruikt OpenQuatt het hoogste geldige dauwpunt. Vallen alle toegewezen
+[Bluetooth-sensoren](bluetooth.md) uit, dan blokkeert koeling bij een verplicht dauwpunt.
 
 Wil je externe bronwaarden of toestemmingssignalen via MQTT aanleveren, configureer dan eerst de broker bij **Bronnen / integraties -> MQTT inputbronnen**. In **MQTT sensoren** kun je per topic zien wat OpenQuatt verwacht en ongebruikte topics uitzetten. Zie [MQTT inputbronnen](../mqtt.md) voor topics, payload en geldigheid. Zonder MQTT-broker kan hetzelfde via [API inputbronnen](../api-input.md).
 
@@ -421,15 +423,27 @@ Bij een gecombineerde Duo-meting gebruikt ze de laagste van beide flowwaarden. V
 elke meting moeten beide buitenunits een nieuwe waarde doorgeven.
 De opdracht daalt van 850 naar 50 in stappen van 100. Per stap wacht de routine op
 bevestigde pompaansturing en drie verse, stabiele flowmetingen. Bij lage pompaansturing
-mag de flow aanvankelijk nul zijn. De volledige sweep moet een duidelijke toename
-laten zien. Het meetvenster toont de geschatte resterende tijd.
+mag de flow aanvankelijk nul zijn. Het meetvenster toont de geschatte resterende tijd.
+
+Blijven de pulsen van de lokale flowmeter uit na een nulmeting of blijft de
+pompfeedback bij iPWM 850 tussen stand-by en het normale werkbereik, dan probeert
+OpenQuatt na 100 seconden één keer een hogere pompsnelheid. De ijklijn begint dan
+bij iPWM 750 en telt acht meetpunten. De nulmeting mag van vóór de start zijn. Ze telt
+niet als meetpunt. De pomp moet de opdracht bij 850 wel hebben bevestigd.
+Bij Duo moeten beide pompen de gevraagde stand bevestigen.
+Een storingscode van vóór de bevestiging kan nog bij de vorige pompstand horen.
+De meting stopt als de pomp na bevestiging van de nieuwe stand een storing meldt.
+Vanaf 750 zijn alle meetpunten verplicht.
+OpenQuatt schat de flow alleen binnen het gemeten bereik.
+
 Tijdens de pompkalibratie kan de lowflow-melding uitblijven als alle warmtebronnen
 stilstaan. Met een ingestelde OpenTherm-ketel moet een recente ketelstatus
 bevestigen dat verwarming, warm water en de brander uit zijn. De
 minimumflowbeveiliging voor compressorbedrijf blijft actief.
 
-Na negen geldige meetpunten slaat OpenQuatt de ijklijn op. Bij afbreken of mislukken
-van de meting blijft een eerder opgeslagen ijklijn beschikbaar. De instellingenback-up en de
+De flow moet van het eerste tot het laatste meetpunt minstens 50 L/h toenemen.
+OpenQuatt slaat de ijklijn automatisch op. Bij afbreken of mislukken van de meting
+blijft een eerder opgeslagen ijklijn beschikbaar. De instellingenback-up en de
 volledige back-up bevatten de ijklijn die bij de huidige flowconfiguratie past.
 OpenQuatt zet die alleen terug op de controller die de back-up maakte en bij een
 passende flowconfiguratie. Bij een andere controller of onbekende herkomst slaat

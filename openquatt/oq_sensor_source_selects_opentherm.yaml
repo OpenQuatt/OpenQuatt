@@ -15,7 +15,7 @@ substitutions:
 openquatt_source_preferences:
   - then:
       - lambda: |-
-          oq_source_preferences::restore(id(room_temp_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_TEMPERATURE>(id(room_temp_source)), oq_source_preferences::ROOM, "OT thermostat");
+          oq_source_preferences::restore(id(room_temp_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_TEMPERATURE>(id(room_temp_source)), oq_source_preferences::ROOM_TEMPERATURE, "OT thermostat");
           oq_source_preferences::restore(id(room_setpoint_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_SETPOINT>(id(room_setpoint_source)), oq_source_preferences::ROOM, "OT thermostat");
           oq_source_preferences::restore(id(heating_enable_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::HEATING>(id(heating_enable_source)), oq_source_preferences::HEATING, "OT thermostat");
           oq_source_preferences::restore(id(cooling_enable_source), oq_source_preferences::preference<oq_source_preferences::PreferenceKey::COOLING>(id(cooling_enable_source)), oq_source_preferences::COOLING, "Disabled");
@@ -36,7 +36,7 @@ select:
     initial_option: OT thermostat
     set_action:
       - lambda: |-
-          oq_source_preferences::save(oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_TEMPERATURE>(id(room_temp_source)), oq_source_preferences::ROOM, x.c_str());
+          oq_source_preferences::save(oq_source_preferences::preference<oq_source_preferences::PreferenceKey::ROOM_TEMPERATURE>(id(room_temp_source)), oq_source_preferences::ROOM_TEMPERATURE, x.c_str());
 
   - platform: template
     name: "Room Setpoint Source"

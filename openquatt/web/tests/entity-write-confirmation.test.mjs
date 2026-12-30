@@ -586,6 +586,22 @@ test("aanvoerbron gebruikt dezelfde trage, begrensde bevestiging zonder tweede w
   assert.equal(state.controlError, "");
 });
 
+for (const key of ["roomTempSource", "coolingDewPointSource"]) {
+  test(`${key} confirms a BLE selection by readback`, async t => {
+    confirmationClock(t);
+    state.entities[key] = { value: "MQTT", state: "MQTT", option: ["MQTT", "BLE"] };
+    let writes = 0;
+    t.mock.method(globalThis, "fetch", async (_url, options = {}) => {
+      if (options.method === "POST") writes += 1;
+      return response({ value: "MQTT", state: "MQTT" });
+    });
+    await commitSelect(key, "BLE");
+    assert.equal(writes, 1);
+    assert.equal(state.entities[key].value, "MQTT");
+    assert.match(state.controlError, /niet worden bevestigd/);
+  });
+}
+
 test("aanvoerbron blijft onbevestigd als de responsebody ontbreekt", async t => {
   confirmationClock(t);
   state.entities.waterSupplySource = { value: "Home Assistant", state: "Home Assistant" };

@@ -468,8 +468,8 @@ script:
                             id(oq_fw_check_last_request_ms) = (uint32_t) millis();
                         - script.execute: oq_apply_firmware_update_source
                         - script.wait: oq_apply_firmware_update_source
-                        - update.check:
-                            id: oq_firmware_update
+                        - lambda: |-
+                            id(oq_firmware_update).check_automatically();
                       else:
                         - lambda: |-
                             if (id(oq_fw_boot_check_pending)) {
@@ -497,8 +497,8 @@ script:
                   - script.wait: oq_apply_firmware_update_source
                   - lambda: |-
                       id(oq_fw_check_last_request_ms) = (uint32_t) millis();
-                  - update.check:
-                      id: oq_firmware_update
+                  - lambda: |-
+                      id(oq_firmware_update).check_automatically();
                 else:
                   - lambda: |-
                       ESP_LOGI("oq_fw", "Periodic firmware manifest check skipped: network unavailable or OTA active.");

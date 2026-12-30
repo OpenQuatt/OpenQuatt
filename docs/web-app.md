@@ -125,6 +125,7 @@ vergeleken vermogens in kW.
 | OpenQuatt voor het eerst configureren | [Eerste keer instellen](web-app/quick-start.md) |
 | Comfort en installatie-instellingen aanpassen | [Instellingen aanpassen](web-app/instellingen.md) |
 | Kiezen welke sensoren en externe waarden de regeling gebruikt | [Bronnen en integraties](web-app/bronnen.md) |
+| Een Bluetooth-sensor kiezen, koppelen en gebruiken | [Bluetooth-sensoren](web-app/bluetooth.md) |
 | Dagmeting, meetkwaliteit en woningmodel volgen | [Leren](web-app/leren.md) |
 | Vermogen, rendement en historie bekijken | [Energie en resultaten](web-app/energie.md) |
 | Onverwacht gedrag onderzoeken en gegevens bewaren | [Diagnose en logboeken](web-app/diagnose.md) |

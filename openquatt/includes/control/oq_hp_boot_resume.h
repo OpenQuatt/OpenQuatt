@@ -6,7 +6,7 @@
 namespace oq_boot_resume {
 // These are controller deadlines, independent of the ODU's nominal 120 s
 // watchdog: successful Modbus reads also feed that watchdog.
-constexpr uint32_t SAFETY_ACQUISITION_MS = 45000U;
+constexpr uint32_t SAFETY_ACQUISITION_MS = 60000U;
 constexpr uint32_t INPUT_ACQUISITION_MS = 120000U;
 constexpr uint32_t OT_LIMIT_MS = 300000U;
 constexpr uint32_t TELEMETRY_FRESH_MS = 15000U;
@@ -73,6 +73,9 @@ class Policy {
   }
   const Sample& actual_mode() const { return actual_mode_; }
   bool initialized() const { return phase_ == Phase::INITIALIZED || phase_ == Phase::VERIFYING; }
+  bool verifying_level(int physical) const {
+    return phase_ == Phase::VERIFYING && physical > 0 && expected_ == physical;
+  }
   bool holding(uint32_t now) const { return pending(now) && phase_ != Phase::VERIFYING; }
 
   // The actual physical level, after normal limits. Repeating the same decision
@@ -95,7 +98,6 @@ class Policy {
     else
       reading_ = mask;
   }
-  bool live() const { return live_; }
   // A POWERON attempt alone does not establish a running cycle. Keep the ordinary
   // startup inhibit until telemetry arrives. Never defer a known run or a planned stop.
   bool awaiting_first_sample(uint32_t now) const {
@@ -149,8 +151,8 @@ class Policy {
     proof_ = safety.cycle ? Proof::ODU : Proof::HEATING;
     // Early OT recovery restores the ordinary deadline. A later recovery
     // must still allow the normal command and readback inside the original OT window.
-    if (static_cast<uint32_t>(now - started_ms_) < INPUT_ACQUISITION_MS) waited_ot_ = live_ && safety.wait_ot;
-    if (safety.cycle || (live_ && safety.wait_ot)) {
+    if (static_cast<uint32_t>(now - started_ms_) < INPUT_ACQUISITION_MS) waited_ot_ = safety.wait_ot;
+    if (safety.cycle || safety.wait_ot) {
       suspend_();
       return 0;
     }

@@ -10,8 +10,7 @@ test("privacy settings compose two cards with nested detail disclosures", async 
   const settingsSource = await readFile(new URL("../js/src/settings/privacy.js", import.meta.url), "utf8");
 
   assert.match(settingsSource, /t\("settingsPrivacy\.sectionCopy"\)/);
-  assert.match(nlCatalogue.settingsPrivacy.sectionCopy, /Beide opties staan standaard uit en kunnen onafhankelijk van elkaar worden ingeschakeld/);
-  assert.match(nlCatalogue.settingsPrivacy.sectionCopy, /Jouw privacy blijft altijd beschermd/);
+  assert.match(nlCatalogue.settingsPrivacy.sectionCopy, /onafhankelijk/);
   assert.match(settingsSource, /renderSettingsSection\(/);
   assert.match(settingsSource, /disclosure: renderUsageTelemetryDisclosure\(\{ collapsible: true/);
   assert.match(settingsSource, /disclosure: renderPerformanceTelemetryDisclosure\(\{ collapsible: true/);

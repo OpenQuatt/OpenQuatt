@@ -899,6 +899,11 @@ void WiFiComponent::wifi_process_event_(IDFWiFiEvent* data) {
     this->got_ipv4_address_ = false;
 
   } else if (data->event_base == WIFI_EVENT && data->event_id == WIFI_EVENT_SCAN_DONE) {
+    if (this->state_ == WIFI_COMPONENT_STATE_STA_CONNECTED && !this->is_roaming_scan_active()) {
+      // A completion queued before the roaming timeout can arrive afterwards.
+      esp_wifi_clear_ap_list();
+      return;
+    }
     const auto& it = data->data.sta_scan_done;
     ESP_LOGV(TAG, "Scan done: status=%" PRIu32 " number=%u scan_id=%u", it.status, it.number, it.scan_id);
 
