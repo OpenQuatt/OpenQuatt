@@ -414,6 +414,17 @@ void defrost_recovery() {
 namespace forecast_learning_fixture {
 using namespace oq_power_house::learning;
 
+namespace oq_flow_calibration {
+struct Calibration {
+  bool emergency = false;
+  bool emergency_selected() const { return emergency; }
+};
+Calibration& runtime() {
+  static Calibration calibration;
+  return calibration;
+}
+}  // namespace oq_flow_calibration
+
 struct ForecastLearningAdapter {
   struct {
     struct {
@@ -427,7 +438,8 @@ struct ForecastLearningAdapter {
     bool forecast_heat_valid = true;
   } state;
   decltype(state)* storage_ = &state;
-  binary_sensor::BinarySensor oq_ph_learning_enabled, oq_runtime_polling_paused;
+  inline static binary_sensor::BinarySensor oq_ph_learning_enabled;
+  binary_sensor::BinarySensor oq_runtime_polling_paused;
 
 #define id(value) value
 #include "production_forecast_observation.inc"
@@ -521,6 +533,10 @@ void oil_return_recovery(int unit) {
   print();
   state.summary.thermal_model_ready = true;
   assert(tick(10, false, false).valid);
+  oq_flow_calibration::runtime().emergency = true;
+  assert(!adapter.forecast_observation().valid);
+  oq_flow_calibration::runtime().emergency = false;
+  assert(adapter.forecast_observation().valid);
   print();
   state.summary.thermal_model_ready = false;
   state.summary.thermal.readiness_reasons = THERMAL_READY_RECENT_DATA_INVALID;
