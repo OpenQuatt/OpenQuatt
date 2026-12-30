@@ -5678,8 +5678,6 @@ export default {
     phAboveTitle: "Delivering more than requested",
     phHydronicCorrection: "Last hydronic correction: measured {measured}; heat model {before} → {after}; scale factor {scale}; compressor levels HP1 {hp1}, HP2 {hp2}",
     phBalancedTitle: "In balance",
-    phRunExtensionTitle: "Extended heating active, compressor level {level}",
-    phRunExtensionLevels: "HP1 {hp1}, HP2 {hp2}",
     curveOutdoorTitle: "Tracking outdoor temperature",
     curveOutdoorCopy: "The supply target follows the current outdoor temperature and compares it with the actual supply.",
     curveExternalTitle: "External target active",
