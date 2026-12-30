@@ -12,11 +12,12 @@ const { renderOverviewSummaryShell } = await import("../js/src/views/overview.js
 const { renderControlledWarmupField } = await import("../js/src/settings/heating.js");
 const { patchOverviewDom } = await import("../js/src/views/heatpump.js");
 
-function setProgress(status, seconds) {
+function setProgress(status, seconds, maxHours = 8) {
   state.entities = {
     warmupEnabled: { value: true }, warmupActive: { value: status === 2 },
     warmupStatus: { value: status, state: String(status) },
     warmupElapsed: { value: seconds, state: String(seconds) },
+    warmupMaxHours: { value: maxHours, state: String(maxHours) },
   };
   state.drafts = {};
 }
@@ -28,7 +29,7 @@ test("controller durations and end results have distinct NL/EN copy", () => {
       for (const [code, phrase] of [[2, locale === "nl" ? "bezig" : "running"],
         [3, locale === "nl" ? "afgerond" : "completed"],
         [4, locale === "nl" ? "afgebroken" : "cancelled"],
-        [5, locale === "nl" ? "tijdslimiet" : "time limit"],
+        [5, locale === "nl" ? "limiet" : "limit"],
         [6, locale === "nl" ? "afgebroken" : "cancelled"],
         [7, locale === "nl" ? "afgebroken" : "cancelled"],
         [8, locale === "nl" ? "afgebroken" : "cancelled"],
@@ -40,8 +41,15 @@ test("controller durations and end results have distinct NL/EN copy", () => {
         assert.ok(renderControlledWarmupField().includes(text));
         assert.equal(getWarmupProgressText(), text); // Reads/reload do not run a browser timer.
       }
-      setProgress(5, 28800);
+      setProgress(5, 28800, 8);
       assert.match(getWarmupProgressText(), locale === "nl" ? /8 uur/ : /8 hours/);
+      const timedOut = getWarmupProgressText();
+      setProgress(5, 28800, 24);
+      assert.equal(getWarmupProgressText(), timedOut); // Later tuning cannot rewrite history.
+      setProgress(5, 86400, 24);
+      assert.match(getWarmupProgressText(), locale === "nl" ? /24 uur/ : /24 hours/);
+      setProgress(2, 5700, 24);
+      assert.match(getWarmupProgressText(), locale === "nl" ? /Na maximaal 24 uur/ : /after at most 24 hours/);
       setProgress(2, 0);
       assert.match(getWarmupProgressText(), locale === "nl" ? /minder dan 1 minuut/ : /less than 1 minute/);
     }
@@ -50,7 +58,7 @@ test("controller durations and end results have distinct NL/EN copy", () => {
 
 test("old firmware, boot and malformed progress never invent durations", () => {
   for (const [code, seconds] of [[0, 0], [10, 0], [-1, 0], [2.5, 0],
-    [2, -1], [2, 28801], [2, 0.5], [2, NaN], [NaN, 60],
+    [2, -1], [2, 86401], [2, 0.5], [2, NaN], [NaN, 60],
     [2, null], [2, ""], [2, " "], [2, {}], [2, false], [true, 60]]) {
     setProgress(code, seconds);
     assert.equal(getWarmupProgressText(), "");
@@ -101,11 +109,12 @@ test("overview patches only the notice when progress changes or disappears", () 
   state.root = null;
 });
 
-test("progress uses the existing service request and overview poll cadence", () => {
+test("progress and configured session limit use the existing overview poll cadence", () => {
   for (const key of ["warmupStatus", "warmupElapsed"]) {
     assert.ok(SERVICE_STATUS_ENTITY_KEYS.has(key));
     assert.ok(FAST_OVERVIEW_KEYS.includes(key));
   }
+  assert.ok(FAST_OVERVIEW_KEYS.includes("warmupMaxHours"));
 });
 
 test("switch-off records cancellation and hides editable tuning, retaining the result", () => {
@@ -131,6 +140,7 @@ test("durations use words, singular/plural and whole hours in both locales", () 
     [7200, "2 uur", "2 hours"],
     [7260, "2 uur en 1 minuut", "2 hours and 1 minute"],
     [28800, "8 uur", "8 hours"],
+    [86400, "24 uur", "24 hours"],
   ];
   try {
     for (const locale of ["nl", "en"]) {
@@ -143,7 +153,7 @@ test("durations use words, singular/plural and whole hours in both locales", () 
       }
       setProgress(2, 5700);
       assert.equal(getWarmupProgressText(), locale === "nl"
-        ? "Geleidelijk opwarmen is 1 uur en 35 minuten bezig. Na uiterlijk 8 uur neemt de normale regeling over."
+        ? "Geleidelijk opwarmen is 1 uur en 35 minuten bezig. Na maximaal 8 uur neemt de normale regeling over."
         : "Gradual warmup has been running for 1 hour and 35 minutes. Normal control takes over after at most 8 hours.");
     }
   } finally { setLocale("nl", { persist: false }); }

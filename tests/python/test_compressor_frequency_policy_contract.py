@@ -18,6 +18,7 @@ STRATEGIES = "\n".join(
     )
 )
 STRATEGY_RUNTIMES = "\n".join((ROOT / f"openquatt/includes/control/oq_{name}_runtime.h").read_text() for name in ("heating_curve", "power_house", "cooling"))
+STRATEGY_RUNTIMES += "\n" + (ROOT / "openquatt/includes/control/oq_power_house_dispatch_runtime.h").read_text()
 POLICY = (
     ROOT / "openquatt" / "includes" / "control" / "oq_compressor_frequency_policy.h"
 ).read_text()
@@ -92,11 +93,12 @@ class CompressorFrequencyPolicyContractTest(unittest.TestCase):
             "candidate_hp1 > 0 && !frequency.frequency_allowed(true, 2, candidate_hp1)",
             "candidate_hp2 > 0 && !frequency.frequency_allowed(false, 2, candidate_hp2)",
             "prediction.frequency_policy_allowed && power.valid() && power.thermal_w > 0",
-            "const bool allowed = prediction.frequency_policy_allowed;",
         ):
             self.assertIn(gate, STRATEGY_RUNTIMES)
         self.assertIn("const auto boosted = make_candidate(", DISPATCH)
         self.assertIn("estimate.allowed", DISPATCH)
+        self.assertIn("hp.levels[level] = {prediction.frequency_policy_allowed,", STRATEGY_RUNTIMES)
+        self.assertIn("prediction.frequency_policy_allowed && thermal_valid && electrical_valid", STRATEGY_RUNTIMES)
         self.assertIn("frequency.frequency_allowed(hp1, 1, level)", STRATEGY_RUNTIMES)
 
     def test_runtime_inputs_are_captured_once_per_control_callback(self) -> None:

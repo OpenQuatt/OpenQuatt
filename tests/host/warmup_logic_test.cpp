@@ -85,6 +85,40 @@ static void test_trigger_and_comfort_boundaries() {
   assert(state.offset_c == 0.0f);
 }
 
+static void test_zero_trigger_requires_normal_demand_and_starts_without_raise() {
+  Settings settings;
+  settings.trigger_c = 0.0f;
+  auto in = input();
+  in.room_c = 18.3f;
+  in.requested_c = 22.0f;
+  auto state = evaluate(in, settings, {});
+  assert(!state.active);  // A low room temperature alone cannot start the session.
+  in.normal_heat_demand = true;
+  state = evaluate(in, settings, state);
+  assert(state.active && std::fabs(state.target_c - 18.4f) < 0.0001f);
+
+  in = input();
+  in.room_c = 18.3f;
+  in.requested_c = 22.0f;
+  in.normal_heat_demand = true;
+  state = evaluate(in, settings, {});  // First valid snapshot may begin a qualified session.
+  assert(state.active && std::fabs(state.target_c - 18.4f) < 0.0001f);
+  for (float invalid : {0.1f, 0.2f, 0.3f, 0.4f, -0.1f, 5.1f}) {
+    settings.trigger_c = invalid;
+    assert(!valid_settings(settings));
+  }
+  settings.trigger_c = 0.0f;
+  assert(valid_settings(settings));
+}
+
+static void test_duration_storage_values_and_integer_validation() {
+  for (float hours : {1.0f, 8.0f, 24.0f}) assert(duration_hours(hours) == static_cast<uint8_t>(hours));
+  for (float hours : {0.0f, 1.5f, 24.1f, NAN}) assert(duration_hours(hours) == 0U);
+  float saved[6] = {1, 0.0f, 0.1f, 45, 0.5f, 24};
+  normalize_stored_settings(saved);
+  assert(saved[1] == 0.0f && saved[5] == 24.0f && saved[0] == 1.0f);
+}
+
 static void test_independent_decimal_step_inputs() {
   const Settings settings;
   auto in = input();
@@ -127,6 +161,92 @@ static void test_independent_decimal_step_inputs() {
   in.room_c = in.requested_c;
   state = evaluate(in, settings, state);
   assert(!state.active && state.status == Status::COMFORT_REACHED);
+}
+
+static void test_boost_ceiling_and_raise_timer() {
+  // Include zero and fractional headroom, both trigger modes, and millis rollover.
+  for (const float trigger : {0.0f, 1.5f}) {
+    for (const float goal : {18.45f, 18.5f, 18.7f}) {
+      Settings settings{trigger, 0.1f, 300000U, 23U};
+      auto in = input(UINT32_MAX - 1000U);
+      in.room_c = 16.0f;
+      in.requested_c = 16.0f;
+      auto state = evaluate(in, settings, {});
+      in.requested_c = goal;
+      in.normal_heat_demand = true;
+      in.now_ms += 1000U;
+      state = evaluate(in, settings, state);
+      assert(state.active);
+      // A late step approaches the real thermostat ceiling.
+      in.room_c = 18.38672f;
+      ++in.now_ms;
+      state = evaluate(in, settings, state);
+      const float target = std::min(goal, in.room_c + settings.step_c);
+      const float cap = goal - target;
+      assert(state.target_c == target && state.offset_c == 0.0f);
+      const uint32_t started = state.started_ms;
+      for (int i = 0; i < 6; ++i) {
+        in.now_ms += settings.step_ms;
+        state = evaluate(in, settings, state);
+        assert(state.target_c == target && state.offset_c <= cap);
+        assert(std::fabs(state.offset_c - std::min(cap, (i + 1) * settings.step_c)) < 0.0001f);
+      }
+      assert(std::fabs(effective_target(state, goal) - goal) < 0.0001f);
+      // Even if the old timer is overdue, opening headroom does not release a boost.
+      in.now_ms += settings.step_ms * 2U;
+      in.requested_c = 19.8f;
+      state = evaluate(in, settings, state);
+      assert(state.started_ms == started && state.step_started_ms == in.now_ms);
+      assert(state.target_c == target && state.offset_c == cap);
+      assert(std::fabs(effective_target(state, in.requested_c) - goal) < 0.0001f);
+      in.now_ms += settings.step_ms - 1U;
+      state = evaluate(in, settings, state);
+      assert(state.offset_c == cap);
+      ++in.now_ms;
+      state = evaluate(in, settings, state);
+      assert(std::fabs(state.offset_c - (cap + settings.step_c)) < 0.0001f);
+      in.room_c = target;
+      ++in.now_ms;
+      state = evaluate(in, settings, state);
+      assert(state.active && state.offset_c == 0.0f);
+      assert(state.started_ms == started);
+    }
+  }
+  // The effective target may round to the goal before the stored offset exactly equals the cap.
+  {
+    Settings settings{0.0f, 0.1f, 300000U, 23U};
+    auto in = input();
+    in.room_c = 15.2f;
+    in.requested_c = 15.6f;
+    in.normal_heat_demand = true;
+    auto state = evaluate(in, settings, {});
+    for (int i = 0; i < 3; ++i) {
+      in.now_ms += settings.step_ms;
+      state = evaluate(in, settings, state);
+    }
+    assert(effective_target(state, in.requested_c) == in.requested_c);
+    assert(state.offset_c < in.requested_c - state.target_c);
+    const float old_boost = state.offset_c;
+    in.requested_c = 20.0f;
+    in.now_ms += settings.step_ms;
+    state = evaluate(in, settings, state);
+    assert(state.offset_c == old_boost && state.step_started_ms == in.now_ms);
+  }
+  // A useful, unsaturated boost and its running timer survive an ordinary raise.
+  Settings settings;
+  auto in = input();
+  auto state = start(in, settings);
+  in.now_ms += settings.step_ms;
+  state = evaluate(in, settings, state);
+  const uint32_t step_started = state.step_started_ms;
+  in.requested_c = 22.0f;
+  in.now_ms += 1000U;
+  state = evaluate(in, settings, state);
+  assert(state.offset_c == settings.step_c && state.step_started_ms == step_started);
+  // A real setback still ends the session.
+  in.requested_c = 20.0f;
+  state = evaluate(in, settings, state);
+  assert(!state.active && state.status == Status::SETPOINT_LOWERED);
 }
 
 static void test_target_changes_and_interruption() {
@@ -301,7 +421,7 @@ static void test_persisted_settings_fail_closed() {
   float valid[6] = {1, 2, 0.2f, 60, 1, 12};
   normalize_stored_settings(valid);
   assert(valid[0] == 1 && valid[1] == 2 && valid[2] == 0.2f);
-  assert(valid[3] == 60 && valid[4] == 0.5f && valid[5] == 8);
+  assert(valid[3] == 60 && valid[4] == 0.5f && valid[5] == 12);
   float bad_permission[6] = {2, 2, 0.2f, 60, 1, 12};
   normalize_stored_settings(bad_permission);
   assert(bad_permission[0] == 0);
@@ -315,6 +435,9 @@ int main() {
   test_persisted_settings_fail_closed();
   test_fixed_target_and_acceleration();
   test_trigger_and_comfort_boundaries();
+  test_zero_trigger_requires_normal_demand_and_starts_without_raise();
+  test_duration_storage_values_and_integer_validation();
+  test_boost_ceiling_and_raise_timer();
   test_target_changes_and_interruption();
   test_sources_modes_stale_and_restart();
   test_rollover_and_invalid_settings();

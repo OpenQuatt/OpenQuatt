@@ -10,7 +10,7 @@ namespace esphome::openquatt_service_status {
 class WarmupProgressSnapshot {
  public:
   void publish(uint8_t status, uint32_t elapsed_s) {
-    const uint32_t bounded_s = elapsed_s > 28800U ? 28800U : elapsed_s;
+    const uint32_t bounded_s = elapsed_s > 86400U ? 86400U : elapsed_s;
     this->value_.store((static_cast<uint32_t>(status) << 24U) | bounded_s, std::memory_order_relaxed);
   }
   uint32_t read() const { return this->value_.load(std::memory_order_relaxed); }

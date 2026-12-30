@@ -70,7 +70,7 @@ class OpenQuattDebugRecorder : public Component {
   static constexpr size_t FIELD_CAPACITY = 336;
   // Memory/configuration plus warmup progress and five W values/path code.
   static constexpr size_t SYSTEM_FIELD_COUNT = 14;
-  static constexpr size_t CONFIGURATION_FIELD_CAPACITY = 16;
+  static constexpr size_t CONFIGURATION_FIELD_CAPACITY = 17;
   static constexpr size_t CONFIGURATION_SCRATCH_BYTES = 1024;
   static constexpr size_t FIELD_KEY_BYTES = 40;
   static constexpr size_t FIELD_NAME_BYTES = 48;

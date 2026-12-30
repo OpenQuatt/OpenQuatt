@@ -18,7 +18,7 @@ function number(value, uom = "°C") {
 function enabledEntities() {
   return {
     warmupEnabled: { value: true, state: true }, roomSetpoint: number(20.5), roomTemp: number(18.06),
-    warmupTrigger: number(1.5), warmupStep: number(0.1), warmupStepTime: number(45, "min"),
+    warmupTrigger: number(1.5), warmupStep: number(0.1), warmupStepTime: number(45, "min"), warmupMaxHours: number(8, "h"),
     warmupActive: { value: true, state: true }, warmupIntermediateTarget: number(18.1), warmupBoost: number(0.1), warmupEffectiveTarget: number(18.2),
   };
 }
@@ -31,6 +31,13 @@ test("old firmware hides warmup; disabled hides tuning fields", () => {
   assert.match(markup, /Geleidelijk opwarmen/);
   assert.match(markup, /Uitgeschakeld/);
   assert.doesNotMatch(markup, /data-oq-field="warmupStep"/);
+});
+
+test("idle status explains the selected start mode", () => {
+  reset({ ...enabledEntities(), warmupActive: { value: false, state: false } });
+  assert.match(renderControlledWarmupField(), /Klaar voor een nieuwe thermostaatverhoging/);
+  state.entities.warmupTrigger = number(0);
+  assert.match(renderControlledWarmupField(), /Wacht op normale warmtevraag/);
 });
 
 test("Power House exposes warmup; Heating Curve hides it", () => {
@@ -51,8 +58,8 @@ test("Power House exposes warmup; Heating Curve hides it", () => {
     assert.match(markup, /data-oq-warmup-reading="roomSetpoint">20,50 °C/);
     assert.match(markup, /Bezig/);
     assert.match(markup, /data-oq-field="warmupStep"/);
-    assert.match(markup, /na 8 uur/);
-    assert.doesNotMatch(markup, /data-oq-field="warmupMax/);
+    assert.match(markup, /na maximaal 8 uur/);
+    assert.match(markup, /data-oq-field="warmupMaxHours"/);
   }
 });
 
@@ -68,7 +75,7 @@ test("locale switching translates status and numeric presentation without writes
     assert.match(markup, /data-oq-warmup-reading="roomTemp">18\.06 °C/);
     assert.match(markup, /data-oq-warmup-reading="warmupEffectiveTarget">18\.20 °C/);
     assert.match(markup, /Desired temperature/);
-    assert.match(markup, /maximum boost is 0.5/);
+    assert.match(markup, /Boost is at most 0.5/);
     assert.match(markup, /intermediate target stays at 18\.1 °C/);
     assert.match(markup, /data-oq-warmup-reading="roomSetpoint">20\.50 °C/);
     assert.deepEqual(state.entities, entities);
@@ -82,15 +89,21 @@ test("locale switching translates status and numeric presentation without writes
 test("inactive limiter has neutral copy without inventing a cause", () => {
   reset({ ...enabledEntities(), warmupActive: { value: false, state: false } });
   assert.match(renderControlledWarmupField(), /Klaar voor een nieuwe thermostaatverhoging/);
+  state.entities.warmupTrigger = number(0);
+  assert.match(renderControlledWarmupField(), /Wacht op normale warmtevraag/);
   assert.doesNotMatch(renderControlledWarmupField(), /Wacht op een setpointverhoging/);
 });
 
 test("warmup explanations distinguish thermostat changes, measured room steps and timeout with numeric examples", () => {
   const examples = {
-    nl: [/gemeten kamertemperatuur/, /2,5 °C verschil, dus een start/, /precies 1,5 °C, dus geen start/,
-      /boost stijgt van 0,0 naar 0,1 °C/, /tussendoel blijft 18,1 °C/, /wordt de boost nul/],
-    en: [/measured room temperature/, /2\.5 °C gap, so warmup starts/, /exactly 1\.5 °C, so no start/,
-      /Boost rises from 0\.0 to 0\.1 °C/, /intermediate target stays at 18\.1 °C/, /boost resets to zero/],
+    nl: [/0,0 = geleidelijk verwarmen bij normale warmtevraag/, /herstart na Langer doorverwarmen/,
+      /normale startcontrole blijft gelden/, /0,1–0,4 kan niet/,
+      /boost stijgt van 0,0 naar 0,1 °C/, /tussendoel blijft 18,1 °C/, /wordt de boost nul/,
+      /niet verder dan het einddoel toelaat/, /een volledige staptijd/, /actief blijven zonder boost/],
+    en: [/0\.0 = gradual heating with normal heat demand/, /restart after Extended heating/,
+      /normal start checks still apply/, /0\.1–0\.4 is not allowed/,
+      /Boost rises from 0\.0 to 0\.1 °C/, /intermediate target stays at 18\.1 °C/, /boost resets to zero/,
+      /only as far as the final target allows/, /a full step interval/, /remain active at or above the final target without boost/],
   };
   try {
     reset(enabledEntities());
@@ -112,13 +125,14 @@ test("missing diagnostics remain unknown instead of inventing idle or zero value
     for (const key of ["roomTemp", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "roomSetpoint"]) {
       assert.match(markup, new RegExp(`<strong data-oq-warmup-reading="${key}">—<\\/strong>`));
     }
-    assert.doesNotMatch(markup, /0,0 °C/);
+    assert.doesNotMatch(markup, /data-oq-warmup-reading="[^"]+">[+−-]?0,0+ °C/);
   }
 });
 
 test("warmup backup contains settings only and heating hydrates both setting and state entities", () => {
   const backup = SETTINGS_BACKUP_SECTIONS.find((section) => section.id === "warmup");
   assert.deepEqual(backup.keys, WARMUP_SETTING_KEYS);
+  assert.deepEqual(WARMUP_SETTING_KEYS, ["warmupEnabled", "warmupTrigger", "warmupStep", "warmupStepTime", "warmupMaxHours"]);
   assert.deepEqual(WARMUP_STATE_KEYS, ["warmupActive", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "warmupStatus", "warmupElapsed"]);
   assert.ok(!ENTITY_DEFS.warmupOffset);
   reset();
