@@ -64,6 +64,7 @@ struct HydronicCorrection {
 
 struct HydronicCorrectionHistory {
   bool valid = false;
+  float scale = NAN;
   float measured_w = NAN;
   float model_before_w = NAN;
   float model_after_w = NAN;
@@ -740,6 +741,7 @@ class Runtime {
         dispatch_input, dispatch_tuning, run_ext_decision.floor_active ? 0.0f : recovery_w, request_limit_w, dispatch);
     if (hydronic_correction.applied) {
       this->last_hydronic_correction_ = {true,
+                                         hydronic_correction.scale,
                                          hydronic_correction.measured_w,
                                          hydronic_correction.modelled_w,
                                          hydronic_correction.modelled_w * hydronic_correction.scale,
@@ -946,6 +948,9 @@ class Runtime {
   }
   float defrost_recovery_balance_wh() const { return std::max(0.0f, this->defrost_recovery_.balance_wh); }
   float defrost_recovery_extra_w() const { return this->defrost_recovery_extra_w_; }
+  float hydronic_correction_scale_factor() const {
+    return this->last_hydronic_correction_.valid ? this->last_hydronic_correction_.scale : NAN;
+  }
   float hydronic_correction_measured_w() const {
     return this->last_hydronic_correction_.valid ? this->last_hydronic_correction_.measured_w : NAN;
   }

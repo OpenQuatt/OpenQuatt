@@ -371,26 +371,24 @@ import { renderStatCard } from "./stat-card.js";
     }
 
     let statusCorrection = "";
-    if (statusTitle === t("overview.phBelowTitle") || statusTitle === t("overview.phAboveTitle")) {
-      const correctionKeys = [
-        "phHydronicCorrectionMeasured",
-        "phHydronicCorrectionModelBefore",
-        "phHydronicCorrectionModelAfter",
-        "phHydronicCorrectionHp1Level",
-        "phHydronicCorrectionHp2Level",
-      ];
-      const values = correctionKeys.map((key) => getEntityNumericValue(key));
-      const [measured, modelBefore, modelAfter, hp1Level, hp2Level] = values;
-      if (correctionKeys.every((key) => hasEntity(key)) && values.every(Number.isFinite) &&
-          measured >= 0 && modelBefore >= 0 && modelAfter >= 0 && hp1Level >= 0 && hp2Level >= 0) {
-        statusCorrection = t("overview.phHydronicCorrection", {
-          measured: formatPower(measured),
-          before: formatPower(modelBefore),
-          after: formatPower(modelAfter),
-          hp1: formatNumber(hp1Level, { maximumFractionDigits: 0 }),
-          hp2: formatNumber(hp2Level, { maximumFractionDigits: 0 }),
-        });
-      }
+    const correctionKeys = [
+      "phHydronicCorrectionMeasured",
+      "phHydronicCorrectionModelBefore",
+      "phHydronicCorrectionModelAfter",
+      "phHydronicCorrectionHp1Level",
+      "phHydronicCorrectionHp2Level",
+    ];
+    const values = correctionKeys.map((key) => getEntityNumericValue(key));
+    const [measured, modelBefore, modelAfter, hp1Level, hp2Level] = values;
+    if (correctionKeys.every((key) => hasEntity(key)) && values.every(Number.isFinite) &&
+        measured >= 0 && modelBefore >= 0 && modelAfter >= 0 && hp1Level >= 0 && hp2Level >= 0) {
+      statusCorrection = t("overview.phHydronicCorrection", {
+        measured: formatPower(measured),
+        before: formatPower(modelBefore),
+        after: formatPower(modelAfter),
+        hp1: formatNumber(hp1Level, { maximumFractionDigits: 0 }),
+        hp2: formatNumber(hp2Level, { maximumFractionDigits: 0 }),
+      });
     }
 
     return {

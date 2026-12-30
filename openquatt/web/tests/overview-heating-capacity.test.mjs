@@ -120,7 +120,7 @@ test("Power House haalt de run-extensionstatus op in de overzichtspoll", () => {
   assert.ok(getOverviewLikeHydrationKeys("overview", { forceFast: true }).includes("hp2Compressor"));
 });
 
-test("Power House toont de historische hydronic-correctie bij onder- en overlevering", () => {
+test("Power House toont de historische hydronic-correctie bij onder-, overlevering en balans", () => {
   setup("Power House", 8349.439);
   Object.assign(state.entities, {
     openquattEnabled: { value: true },
@@ -157,8 +157,15 @@ test("Power House toont de historische hydronic-correctie bij onder- en overleve
     assert.equal(above.correction, below.correction);
     assert.ok(renderOverviewStatusPanel("Power House", "CM2 - Heating - Heat Pump Only").includes(above.correction));
 
+    state.entities.phouseReq.value = 8000;
+    state.entities.totalHeat.value = 8000;
+    const balanced = getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only");
+    assert.equal(balanced.detail, "In balans");
+    assert.equal(balanced.correction, below.correction);
+    assert.ok(renderOverviewStatusPanel("Power House", "CM2 - Heating - Heat Pump Only").includes(balanced.correction));
+
     state.entities.totalHeat.value = 6900;
-    assert.equal(getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction, "");
+    assert.equal(getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction, below.correction);
 
     setLocale("en");
     state.entities.totalHeat.value = 8000;

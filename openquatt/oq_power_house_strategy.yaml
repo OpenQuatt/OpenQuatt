@@ -469,6 +469,16 @@ sensor:
       return id(oq_phouse_req_w);
 
   - platform: template
+    id: oq_ph_hydronic_correction_scale_factor
+    name: "Power House hydronic correction scale factor"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 3
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_scale_factor();
+
+  - platform: template
     id: oq_ph_hydronic_correction_measured_w
     name: "Power House hydronic correction measured power"
     unit_of_measurement: "W"
