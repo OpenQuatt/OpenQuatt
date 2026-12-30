@@ -5678,6 +5678,8 @@ export default {
     phAboveTitle: "Levert meer dan gevraagd",
     phHydronicCorrection: "Laatste hydronische correctie: gemeten {measured}; warmtemodel {before} → {after}; compressorlevels HP1 {hp1}, HP2 {hp2}",
     phBalancedTitle: "In balans",
+    phRunExtensionTitle: "Langer doorverwarmen actief, compressorlevel {level}",
+    phRunExtensionLevels: "HP1 {hp1}, HP2 {hp2}",
     curveOutdoorTitle: "Stuurt op buitentemperatuur",
     curveOutdoorCopy: "De doelaanvoer volgt de huidige buitentemperatuur en vergelijkt die met de actuele aanvoer.",
     curveExternalTitle: "Extern doel actief",

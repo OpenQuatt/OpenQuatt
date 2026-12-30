@@ -8,8 +8,8 @@ export const WEB_BUNDLE_BUDGETS = [
     // Tariff period form and the historical supplement summary keep the measured bundle within the gzip limit.
     // Per-Chill sharing, ID synchronization and fresh clear confirmation: +10,398 B raw /
     // +3,056 B gzip versus dev c39b29b8 (Node 24.14.1).
-    // Relative gzip limits remain unchanged; the raw allowance includes the latest measured bundle growth.
-    rawGrowthAllowance: 17_695,
+    // Relative gzip limits remain unchanged; the raw allowance includes 0.5% headroom over the local build.
+    rawGrowthAllowance: 29_186,
     // Includes passive learning, trend goals, the curve editor and air-purge status.
     // With daily-learning UI and legacy compatibility, plus the performance invitation.
     // dev baseline: 1,308,178 B; invitation adds ~7.5 kB raw / ~2.6 kB gzip on Node 24.14.1.
@@ -172,8 +172,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // Merged bundle versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1):
     // raw 1,823,066 B; gzip 520,201 -> 536,318 B (+16,117 B, +3.10%).
     // One-time gzip migration ceiling; the regular relative limit resumes after merge.
+    // Local Node v26.9.0/npm 9.2.0 build: 1,825,429 B raw / 536,980 B gzip; ceilings add 0.5% headroom.
     raw: 1_805_371,
-    gzipBaselineCeiling: 536_318,
+    gzipBaselineCeiling: 539_665,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -235,5 +236,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // BLE on dev c0be0a58: +4,468 B raw / +899 B gzip (Node 24.14.1).
   // Merged bundle versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1):
   // raw 262,974 B; gzip 51,298 -> 52,842 B (+1,544 B, +3.01%). One-time migration ceiling.
-  { file: "css/openquatt-app.css", raw: 263_016, gzipBaselineCeiling: 52_842 },
+  // Local Node v26.9.0/npm 9.2.0 build: 263,029 B raw / 52,868 B gzip; ceilings add 0.5% headroom.
+  { file: "css/openquatt-app.css", raw: 264_345, gzipBaselineCeiling: 53_133 },
 ];

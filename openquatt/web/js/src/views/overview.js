@@ -1,5 +1,5 @@
 import { formatOverviewStatValue, getEntityNumericValue, getEntityReadingText, getEntityStateText, getLiveHeatingCopValue, getTotalCopDefrostNote, hasEntity, isChillConfigured, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
-import { CHILL_HELP_CHILL_ONLY, CHILL_HELP_WITH_HOUSE, CHILL_SLOT_CONFIGS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, renderOqIcon, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
+import { CHILL_HELP_CHILL_ONLY, CHILL_HELP_WITH_HOUSE, CHILL_SLOT_CONFIGS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, HP_PANEL_CONFIGS, renderOqIcon, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
 import { isCurveMode } from "../core/domain-helpers.js";
 import { isAuxiliaryOnlyMode } from "../core/incident-monitoring.js";
 import { formatOpenQuattResumeDateTime, getEntityValue, hasOpenQuattResumeSchedule, parseDeviceClockMinutes, parseLooseNumber } from "../core/entity-store.js";
@@ -14,6 +14,7 @@ import { getWarmupProgressText } from "../features/warmup-progress.js";
 import { getChillCommandMode, getChillTelemetry, getChillUnitLabel } from "../features/chill-pairing.js";
 import { setViewPatchControls } from "../core/view-patch-controls.js";
 import { formatCoolingBlockReason, getCoolingCompressorRunning, getCoolingStartBlockModel } from "../settings/cooling.js";
+import { getInstallationTopology } from "../features/device-context.js";
 import { render } from "../core/render-scheduler.js";
 import { isSystemInStandby, replaceOuterHtmlIfSignatureChanged, setInnerHtmlIfChanged } from "./view-utils.js";
 import { renderStatCard } from "./stat-card.js";
@@ -295,6 +296,33 @@ import { renderStatCard } from "./stat-card.js";
     return Number.isFinite(numeric) && numeric >= 0 ? numeric : Number.NaN;
   }
 
+  function hasPowerHouseSafetyCorrection() {
+    const topology = getInstallationTopology();
+    if (topology !== "single" && topology !== "duo") return true;
+    const panels = HP_PANEL_CONFIGS.slice(0, topology === "duo" ? 2 : 1);
+    return panels.some(({ keys }) => {
+      if (!hasEntity(keys.failures)) return true;
+      const failures = getEntityStateText(keys.failures, "").trim().toLowerCase();
+      return failures !== "none" || isEntityActive(keys.defrost);
+    });
+  }
+
+  function getPowerHouseRunExtensionLevel() {
+    const topology = getInstallationTopology();
+    if (topology !== "single" && topology !== "duo") return "";
+    const panels = HP_PANEL_CONFIGS.slice(0, topology === "duo" ? 2 : 1);
+    const levels = panels.map(({ keys }) => {
+      const level = parseLooseNumber(getEntityValue(keys.compressor));
+      return Number.isInteger(level) && level >= 0
+        ? formatNumber(level, { maximumFractionDigits: 0 })
+        : "";
+    });
+    if (levels.some((level) => !level)) return "";
+    return levels.length === 1
+      ? levels[0]
+      : t("overview.phRunExtensionLevels", { hp1: levels[0], hp2: levels[1] });
+  }
+
   export function getPowerHouseOverviewModel() {
     const requested = getPowerHouseRequestedPower();
     const house = getEntityNumericValue("phouseHouse");
@@ -330,6 +358,16 @@ import { renderStatCard } from "./stat-card.js";
       statusTitle = t("overview.phAboveTitle");
     } else if (hasRequest && hasDelivery) {
       statusTitle = t("overview.phBalancedTitle");
+    }
+
+    if ((statusTitle === t("overview.phBelowTitle") || statusTitle === t("overview.phBalancedTitle")) &&
+        getEntityStateText("phRunExtensionStatus", "").trim().toLowerCase() === "extending" &&
+        !hasPowerHouseSafetyCorrection()) {
+      const level = getPowerHouseRunExtensionLevel();
+      if (level) {
+        statusTitle = t("overview.phRunExtensionTitle", { level });
+        statusComparison = "";
+      }
     }
 
     let statusCorrection = "";
