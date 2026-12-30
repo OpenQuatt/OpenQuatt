@@ -323,15 +323,22 @@ static void test_switchbot() {
   }
   id[4] = 'H';
   assert(!scan.decode(mac, {}, id, sizeof(id), frame) && !read());
-  uint8_t legacy[]{9, 0x16, 13, 0, 'T', 0, 0xE4, 6, 0x98, 53};
+  // Legacy Meter scan response: service UUID 0x0D00, least significant byte first.
+  uint8_t legacy[]{9, 0x16, 0x00, 0x0D, 'T', 0, 0xE4, 6, 0x98, 53};
   assert(scan.decode(mac, {}, legacy, sizeof(legacy), frame) && frame.protocol == P::SWITCHBOT_METER);
   assert(frame.temperature == 24.6f && frame.humidity == 53);
+  const uint8_t reversed[]{9, 0x16, 0x0D, 0x00, 'T', 0, 0xE4, 6, 0x98, 53};
+  assert(!scan.decode(mac, {}, reversed, sizeof(reversed), frame));
+  assert(!scan.decode(mac, P::SWITCHBOT_METER, reversed, sizeof(reversed), frame));
   legacy[4] = 'I';
   assert(!scan.decode(mac, {}, legacy, sizeof(legacy), frame));
   legacy[8] = 3;
   legacy[9] = 0xBF;
   scan.clear_models();
   assert(scan.decode(mac, {}, legacy, sizeof(legacy), frame) && frame.protocol == P::SWITCHBOT_PLUS);
+  assert(frame.temperature == -3.6f && frame.humidity == 63);
+  scan.clear_models();
+  assert(scan.decode(mac, P::SWITCHBOT_PLUS, legacy, sizeof(legacy), frame));
   assert(frame.temperature == -3.6f && frame.humidity == 63);
   // Measured layouts from pySwitchbot's advertisement tests, using the embedded MAC.
   const uint8_t pro[]{16, 255, 0x69, 9, 0xB0, 0xE9, 0xFE, 0x52, 0xDD, 0x84, 6, 100, 8, 0x97, 44, 0, 5};

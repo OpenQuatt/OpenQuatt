@@ -115,7 +115,7 @@ OpenQuatt berekent het dauwpunt zelf uit het meetpaar. Het slaat onvolledige ber
 
 ### SwitchBot-berichten
 
-OpenQuatt herkent het [SwitchBot-model](https://github.com/OpenWonderLabs/SwitchBotAPI-BLE#device-types) aan de servicegegevens van `0xFD3D` of `0x000D`. Het antwoord op een scanverzoek en de meting mogen in aparte berichten van hetzelfde adres staan. Voor fabrikantgegevens van `0x0969` moet ook het adres in het bericht overeenkomen. Bij de Meter en Meter Plus kan de meting in de servicegegevens zelf staan.
+OpenQuatt herkent het [SwitchBot-model](https://github.com/OpenWonderLabs/SwitchBotAPI-BLE#device-types) aan de servicegegevens van `0xFD3D` of, bij oudere firmware, `0x0D00` (bytes `00 0D` in het bericht). Het antwoord op een scanverzoek en de meting mogen in aparte berichten van hetzelfde adres staan. Voor fabrikantgegevens van `0x0969` moet ook het adres in het bericht overeenkomen. Bij de Meter en Meter Plus kan de meting in de servicegegevens zelf staan.
 
 ## Verder lezen
 

@@ -27,7 +27,7 @@ class SwitchBotDiscovery {
       }
       if (n >= 3) {
         const auto id = data[i + 1] | (data[i + 2] << 8);
-        if (data[i] == 0x16 && (id == 0xFD3D || id == 0x000D)) {
+        if (data[i] == 0x16 && (id == 0xFD3D || id == 0x0D00)) {
           if (service || n < 6) return false;
           service = data + i + 3;
           service_size = n - 3;
