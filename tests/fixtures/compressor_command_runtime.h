@@ -108,7 +108,7 @@ struct FakeDefrostService {
   }
 };
 
-FakeSensor flow_rate_selected{};
+FakeSensor flow_rate_measured{};
 FakeDevice hp1{};
 bool hp1_compressor_command_revalidation_required{};
 FakeSensor hp1_compressor_frequency{};
@@ -284,7 +284,7 @@ inline void reset() {
   hp1_set_working_mode = hp2_set_working_mode = {};
   hp1_compressor_level = hp2_compressor_level = {};
   hp_generation.option = "V2";
-  flow_rate_selected = {1000};
+  flow_rate_measured = {1000};
   oq_command_runtime::minimum_defrost_flow_lph = 700;
   oq_day_max_frequency_hz = {90};
   oq_silent_max_frequency_hz = {55};

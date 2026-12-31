@@ -55,7 +55,7 @@ class ChillCoordinationContractTest(unittest.TestCase):
         for marker in (
             "static oq_chill::LoopMemory loop_memory;",
             "oq_chill::update_loop_memory(loop_memory, id(oq_system_supply_temp).state,",
-            "id(flow_rate_selected).state, now_ms);",
+            "id(flow_rate_measured).state, now_ms);",
             "in.loop_c = loop_c;",
             "in.loop_live = loop_memory.live;",
             "in.status.water_in_c = water_in;",

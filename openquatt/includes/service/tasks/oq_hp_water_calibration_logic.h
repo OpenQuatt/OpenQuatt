@@ -319,7 +319,7 @@ class HpWaterCalibrationRuntime {
     const int elapsed_s = (int)((uint32_t)(now_ms - started_ms) / 1000UL);
     id(oq_hp_water_calibration_remaining_s) = (elapsed_s >= cfg.max_duration_s) ? 0 : (cfg.max_duration_s - elapsed_s);
 
-    const float flow_lph = id(flow_rate_selected).state;
+    const float flow_lph = id(flow_rate_measured).state;
     const bool flow_seen = !isnan(flow_lph) && flow_lph >= cfg.min_flow_lph;
     if (elapsed_s >= cfg.no_flow_fail_s && !flow_seen) {
       finish("FAILED: no flow detected", STATE_FAILED);
@@ -693,7 +693,7 @@ class HpWaterCalibrationRuntime {
       oq_service_status::set_hp_water_calibration(s);
       ESP_LOGI("quatt.cm100.hpcal", "status=%s phase=%d remaining=%ds flow=%.0fL/h spread=%.2fC stable=%ds/%ds",
                s.c_str(), id(oq_hp_water_calibration_phase), id(oq_hp_water_calibration_remaining_s),
-               id(flow_rate_selected).state, id(oq_hp_water_calibration_spread_c),
+               id(flow_rate_measured).state, id(oq_hp_water_calibration_spread_c),
                id(oq_hp_water_calibration_stable_progress_s), id(oq_hp_water_calibration_stable_required_s));
       last_status_ = s;
     }

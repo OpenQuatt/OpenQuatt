@@ -1,6 +1,9 @@
 #pragma once
 
 #include "oq_water_performance.h"
+#ifdef ESP_PLATFORM
+#include "../service/tasks/oq_flow_calibration_runtime.h"
+#endif
 #include "../sources/oq_source_receipt_runtime.h"
 #include "../control/oq_compressor_frequency_runtime.h"
 
@@ -27,9 +30,11 @@ inline CandidateModel capture(const oq_frequency_runtime::Context& frequency, fl
                               const std::array<oq_compressor_feedback::Snapshot, 2>& feedback = {}) {
   const auto now = oq_sources::monotonic_ms();
   const auto& raw = oq_sources::hp1;
-  const float inlet = raw.water_in.value + id(hp1_water_in_temp_offset).state, flow = raw.flow.value;
-  const bool coupled =
-      series_water_available(defrost, raw.water_in.fresh(now, 30000), raw.flow.fresh(now, 30000), inlet, flow);
+  const float inlet = raw.water_in.value + id(hp1_water_in_temp_offset).state;
+  const float flow = id(flow_rate_selected).state;
+  const bool fresh =
+      oq_flow_calibration::runtime().selected_from_curve() || oq_sensor_source::runtime().selected_meter_fresh(now);
+  const bool coupled = series_water_available(defrost, raw.water_in.fresh(now, 30000), fresh, inlet, flow);
   return {frequency,
           id(outside_temp_selected).state,
           inlet,

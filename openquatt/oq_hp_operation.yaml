@@ -38,7 +38,7 @@ select:
               id(mod_bus).clear_tx_queue_for_address(id(hp2).device_address());
               id(hp2_compressor_command_revalidation_required) = true;
             }
-            id(flow_rate_selected).update();
+            oq_flow_calibration::runtime().recheck_pumps();
             id(water_supply_temp_selected).update();
           }
           if (committed) {

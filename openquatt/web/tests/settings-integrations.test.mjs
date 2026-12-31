@@ -443,6 +443,10 @@ test("Noodbedrijf staat alleen in Flowpad en vereist een geldige ijklijn", () =>
   assert.match(getSelectMarkup(markup, "qFlowPath"), /<option value="Emergency pump curve" selected>Noodbedrijf via ijklijn/);
   assert.match(markup, /<strong>Noodbedrijf via ijklijn<\/strong>/);
   assert.match(markup, /Pompaansturing 450 iPWM/);
+  state.entities.flowSelectedRoute = valueEntity("Emergency pump curve");
+  markup = getInspectorMarkup(renderFocusedSource("flow-source"));
+  assert.match(markup, /Noodbedrijf actief · Flow geschat via ijklijn/);
+  state.entities.flowSelectedRoute = valueEntity("Local");
 
   state.entities.flowEmergencyStatus = valueEntity("BLOCKED_CURVE");
   state.entities.flowEmergencyRange = valueEntity("—");

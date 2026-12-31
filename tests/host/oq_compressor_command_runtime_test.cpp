@@ -379,14 +379,14 @@ void forced_defrost_requires_live_ownership_and_gates() {
   assert(!queued(true, 3999, 4));
 
   reset();
-  flow_rate_selected.state = 699;
+  flow_rate_measured.state = 699;
   assert(!queued(true, 3999, 4));
-  flow_rate_selected.state = 700;
+  flow_rate_measured.state = 700;
   assert(queued(true, 3999, 4));
-  flow_rate_selected.present = false;
+  flow_rate_measured.present = false;
   assert(!queued(true, 3999, 4));
   reset();
-  flow_rate_selected.state = NAN;
+  flow_rate_measured.state = NAN;
   assert(!queued(true, 3999, 4));
   reset();
   oq_command_runtime::minimum_defrost_flow_lph = NAN;

@@ -405,8 +405,8 @@ class Runtime {
 
   void publish_manual_guard(int hp1_manual_level, int hp2_manual_level, int hp1_applied, int hp2_applied,
                             std::string hp1_guard, std::string hp2_guard, uint32_t now_ms, float minimum_flow_lph) {
-    const bool flow_valid = id(flow_rate_selected).has_state() && !isnan(id(flow_rate_selected).state) &&
-                            id(flow_rate_selected).state >= minimum_flow_lph;
+    const bool flow_valid = id(flow_rate_measured).has_state() && !isnan(id(flow_rate_measured).state) &&
+                            id(flow_rate_measured).state >= minimum_flow_lph;
     const bool mode_conflict = !id(oq_incident_manager).startup_inhibited(1U) &&
                                !id(oq_incident_manager).startup_inhibited(2U) && id(oq_manual_hp1_mode_code) > 0 &&
                                id(oq_manual_hp2_mode_code) > 0 &&
@@ -722,7 +722,7 @@ class Runtime {
 #endif
       if (applied > 0 && previous == 0 &&
           !oq_defrost::minimum_flow_ready(
-              oq_sensor_source::runtime().circulation_flow_lph(now, cycle.config.flow_mismatch_threshold_lph),
+              oq_flow_calibration::runtime().start_flow_lph(now, cycle.config.flow_mismatch_threshold_lph),
               cycle.config.minimum_flow_lph)) {
         applied = 0;
         block_reason = "waiting for valid flow after heat pump selection";
@@ -997,7 +997,7 @@ class Runtime {
 #else
         false;
 #endif
-    const float flow_lph = id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
+    const float flow_lph = id(flow_rate_measured).has_state() ? id(flow_rate_measured).state : NAN;
     const bool start_block = !oq_hp_operation::allows(hp) || this->defrost_safety_stop_(is_hp1) ||
                              !oq_defrost::minimum_flow_ready(flow_lph, oq_command_runtime::minimum_defrost_flow_lph);
     return {is_hp1 ? id(hp1_is_online) : OQ_ACTUATOR_SECONDARY_ID(is_online),

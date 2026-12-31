@@ -27,7 +27,7 @@ struct Select {
   std::optional<size_t> active_index() const { return 1; }
 };
 Sensor hp1_working_mode{1}, hp2_working_mode{1}, hp1_4_way_valve{1}, hp2_4_way_valve{1};
-Sensor flow_rate_selected{800}, oq_manual_hp1_level{0}, oq_manual_hp2_level{0};
+Sensor flow_rate_measured{800}, oq_manual_hp1_level{0}, oq_manual_hp2_level{0};
 Select hp1_set_working_mode, hp2_set_working_mode, hp1_compressor_level, hp2_compressor_level, oq_curve_control_profile;
 int hp1_last_applied_level = 1, hp2_last_applied_level = 1, hp1_last_commanded_physical_level = 1,
     hp2_last_commanded_physical_level = 1;

@@ -381,27 +381,29 @@ dezelfde stand staan en gebruik geen warm water. De routine gebruikt de geselect
 flowmeter. Ze stuurt bij Single één pomp aan en bij Duo beide pompen met dezelfde iPWM.
 Bij een gecombineerde Duo-meting gebruikt ze de laagste van beide flowwaarden. Voor
 elke meting moeten beide buitenunits een nieuwe waarde doorgeven.
-De opdracht daalt van 850 naar 50 in stappen van 100. Per stap wacht de routine op
-bevestigde pompaansturing en drie verse, stabiele flowmetingen. Bij lage pompaansturing
-mag de flow aanvankelijk nul zijn. Het meetvenster toont de geschatte resterende tijd.
+De pomp begint op de hoogste snelheid (50 iPWM) en vertraagt in stappen van
+100 iPWM tot 850 iPWM. Per stap wacht OpenQuatt op bevestigde pompaansturing en
+drie verse, stabiele flowmetingen. Bij Duo moeten beide pompen de gevraagde stand
+bevestigen. Het meetvenster toont de geschatte resterende tijd.
 
-Blijven de pulsen van de lokale flowmeter uit na een nulmeting of blijft de
-pompfeedback bij iPWM 850 tussen stand-by en het normale werkbereik, dan probeert
-OpenQuatt na 100 seconden één keer een hogere pompsnelheid. De ijklijn begint dan
-bij iPWM 750 en telt acht meetpunten. De nulmeting mag van vóór de start zijn. Ze telt
-niet als meetpunt. De pomp moet de opdracht bij 850 wel hebben bevestigd.
-Bij Duo moeten beide pompen de gevraagde stand bevestigen.
+Bij 50 iPWM moet de gemeten flow hoger zijn dan 0 L/h. Bij lagere pompsnelheden
+telt een stabiele meting van 0 L/h mee, ook bij 650 iPWM. Zodra de meter 0 L/h
+aangeeft, moeten alle volgende meetpunten ook 0 L/h zijn.
+
+Blijven de lokale pulsen weg bij 750 of 850 iPWM, dan sluit OpenQuatt na
+100 seconden de meting af met respectievelijk zeven of acht meetpunten.
+Dit kan bij 850 iPWM ook als de pompfeedback tussen stand-by en het normale
+werkbereik blijft. De ontbrekende standen tellen niet mee als nulmeting.
+OpenQuatt schat de flow alleen binnen het gemeten bereik.
 Een storingscode van vóór de bevestiging kan nog bij de vorige pompstand horen.
 De meting stopt als de pomp na bevestiging van de nieuwe stand een storing meldt.
-Vanaf 750 zijn alle meetpunten verplicht.
-OpenQuatt schat de flow alleen binnen het gemeten bereik.
 
 Tijdens de pompkalibratie kan de lowflow-melding uitblijven als alle warmtebronnen
 stilstaan. Met een ingestelde OpenTherm-ketel moet een recente ketelstatus
 bevestigen dat verwarming, warm water en de brander uit zijn. De
 minimumflowbeveiliging voor compressorbedrijf blijft actief.
 
-De flow moet van het eerste tot het laatste meetpunt minstens 50 L/h toenemen.
+Het verschil tussen de hoogste en laagste gemeten flow moet minstens 50 L/h zijn.
 OpenQuatt slaat de ijklijn automatisch op. Bij afbreken of mislukken van de meting
 blijft een eerder opgeslagen ijklijn beschikbaar. De instellingenback-up en de
 volledige back-up bevatten de ijklijn die bij de huidige flowconfiguratie past.

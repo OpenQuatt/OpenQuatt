@@ -50,7 +50,7 @@ class HydraulicsOutputsRuntimeContractTest(unittest.TestCase):
         resume = FLOW_RUNTIME.index("running_pump_pwm_(ignore, config, flow_lph)", pending)
         self.assertIn("return;", FLOW_RUNTIME[pending:FLOW_RUNTIME.index("postflow_recovery_.update")])
         self.assertIn("flow_lph = flow;", FLOW_RUNTIME)
-        self.assertLess(FLOW_RUNTIME.index("id(flow_rate_selected).state"), resume)
+        self.assertLess(FLOW_RUNTIME.index("id(flow_rate_measured).state"), resume)
         self.assertLess(resume, FLOW_RUNTIME.index("oq_flow_control::update_pi"))
         self.assertIn('start_auto_(config, resumed ? "AUTO resume" : "idle->*", resumed)', FLOW_RUNTIME)
         self.assertIn("verified_flow_lph(", FLOW_RUNTIME)

@@ -269,7 +269,7 @@ class Runtime {
       const bool cooling_target = oq_flow_control::uses_cooling_setpoint(
           cm_code, oq_manual_hp::owns_control(), id(oq_manual_hp1_mode_code), id(oq_manual_hp2_mode_code));
       float flow_lph =
-          postflow ? (circulation.flow.valid ? circulation.flow.value : NAN) : id(flow_rate_selected).state;
+          postflow ? (circulation.flow.valid ? circulation.flow.value : NAN) : id(flow_rate_measured).state;
       if (auto_after_frost_ || entering_auto) {
         const int ignore = auto_after_frost_ ? oq_flow_control::clamp_ipwm(config.frost_ipwm) : 0;
         // Compressor start permission is unrelated to proven circulation during coast-down.

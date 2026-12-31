@@ -1,4 +1,4 @@
-import { formatOverviewStatValue, getEntityNumericValue, getEntityReadingText, getEntityStateText, getLiveHeatingCopValue, getTotalCopDefrostNote, hasEntity, isChillConfigured, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
+import { formatOverviewStatValue, getEmergencyFlowNote, getEntityNumericValue, getEntityReadingText, getEntityStateText, getLiveHeatingCopValue, getTotalCopDefrostNote, hasEntity, isChillConfigured, isEntityActive, isTrendHistoryEnabled } from "../core/app-shared.js";
 import { CHILL_HELP_CHILL_ONLY, CHILL_HELP_WITH_HOUSE, CHILL_SLOT_CONFIGS, COOLING_SCHEDULE_EFFECTIVE_SOURCE_KEY, COOLING_SCHEDULE_SOURCE_KEY, COOLING_SCHEDULE_TIME_KEYS, renderOqIcon, STRATEGY_OPTION_POWER_HOUSE } from "../core/config.js";
 import { isCurveMode } from "../core/domain-helpers.js";
 import { isAuxiliaryOnlyMode } from "../core/incident-monitoring.js";
@@ -750,7 +750,7 @@ import { renderStatCard } from "./stat-card.js";
       coolingActive
         ? { key: "totalEer", label: t("overview.topCopEer"), tone: "green" }
         : { key: "totalCop", label: t("overview.topCop"), tone: "green", note: getTotalCopDefrostNote() },
-      { key: "flowSelected", label: t("overview.topFlow"), tone: "sky" },
+      { key: "flowSelected", label: t("overview.topFlow"), tone: "sky", note: getEmergencyFlowNote() },
     ];
   }
 

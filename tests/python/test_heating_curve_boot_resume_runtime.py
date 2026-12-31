@@ -58,9 +58,9 @@ HARNESS = r'''
 uint32_t clock_ms=100000;
 uint32_t millis() { return clock_ms; }
 namespace oq_sources { uint64_t monotonic_ms() { return clock_ms; } }
-namespace oq_sensor_source {
+namespace oq_flow_calibration {
 struct FixtureRuntime {
-  float circulation_flow_lph(uint64_t, float) const { return 800.0f; }
+  float start_flow_lph(uint64_t, float) const { return 800.0f; }
 };
 inline FixtureRuntime runtime() { return {}; }
 }

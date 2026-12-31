@@ -177,7 +177,7 @@ class AirPurgeRuntime {
     // Quiet/rest phases can legitimately have no flow. Keep the guard active,
     // but measure a continuous no-flow interval instead of testing one sample
     // after the first two minutes. A later loss of flow must still fail closed.
-    const float flow_lph = id(flow_rate_selected).state;
+    const float flow_lph = id(flow_rate_measured).state;
     const bool flow_seen = isfinite(flow_lph) && flow_lph >= 20.0f;
     if (flow_seen) last_flow_ms_ = now_ms;
     if ((uint32_t)(now_ms - last_flow_ms_) >= (uint32_t)cfg.no_flow_fail_s * 1000UL) {
@@ -247,7 +247,7 @@ class AirPurgeRuntime {
       oq_service_status::set_air_purge(s);
       ESP_LOGI("quatt.cm100.purge", "status=%s phase=%d target_iPWM=%d remaining=%ds flow=%.0fL/h", s.c_str(),
                id(oq_air_purge_phase), id(oq_air_purge_target_ipwm), id(oq_air_purge_remaining_s),
-               id(flow_rate_selected).state);
+               id(flow_rate_measured).state);
       last_status_ = s;
     }
   }

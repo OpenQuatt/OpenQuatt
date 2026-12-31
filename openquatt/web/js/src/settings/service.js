@@ -256,9 +256,10 @@ import { formatNumber, t } from "../i18n/index.js";
     if (step) return t("settingsService.flowCalibrationStep", step);
     const timeout = /^FAILED: (pump unconfirmed|missing flow|unstable flow) \(iPWM (\d{1,4})\)$/.exec(status);
     if (timeout) {
-      const key = timeout[1] === "pump unconfirmed" ? "flowPumpUnconfirmed"
-        : timeout[1] === "missing flow" ? "flowMissing" : "flowUnstable";
-      return t(`settingsService.${key}`, { ipwm: timeout[2] });
+      const params = { ipwm: timeout[2] };
+      if (timeout[1] === "pump unconfirmed") return t("settingsService.flowPumpUnconfirmed", params);
+      if (timeout[1] === "missing flow") return t("settingsService.flowMissing", params);
+      return t("settingsService.flowUnstable", params);
     }
     switch (status) {
       case "IDLE": return t("settingsService.phaseWaiting");

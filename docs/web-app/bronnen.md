@@ -56,11 +56,19 @@ Bij een herkende V1 verbergt OpenQuatt de aparte meetregel voor die buitenunit, 
 
 ## Noodbedrijf via ijklijn
 
-Werkt de flowmeter niet goed, ga dan naar **Instellingen → Bronnen / integraties → Sensorselectie → Flow → Bronkeuze**. Kies in **Flowpad** de optie **Noodbedrijf via ijklijn**.
+Maak met een werkende flowmeter een [ijklijn](instellingen.md#flowschatting) voor de huidige installatie. Valt de meter later uit, kies dan onder **Instellingen → Bronnen / integraties → Sensorselectie → Flow → Bronkeuze** bij **Flowpad** de optie **Noodbedrijf via ijklijn**. OpenQuatt vertaalt het flowsetpoint voor verwarmen of koelen naar een pompstand.
 
-De ijklijn stuurt de pomp aan. OpenQuatt vertaalt het bestaande flowsetpoint voor verwarmen of koelen naar iPWM. Het doel moet binnen het geijkte bereik vallen. Bij Duo krijgen beide pompen dezelfde opdracht. De minimumflowcontrole van de warmtepomp gebruikt in deze stand de geschatte flow zodra de pompaansturing en pompstatus bevestigd zijn. Bij Duo moeten beide pompen bevestigd zijn. Een draaiende pomp bevestigt geen werkelijke doorstroming. Er is een ijklijn nodig die met de huidige flowinstellingen is gemaakt via [Flowschatting](instellingen.md#flowschatting).
+Bij Duo krijgen beide pompen dezelfde opdracht, ook bij **Alleen HP1** of **Alleen HP2**. Alleen de gekozen compressor mag dan starten. Na een wissel wacht OpenQuatt van beide pompen op nieuwe terugmeldingen van de pompstand, de bedrijfsstatus en de pompfeedback.
 
-OpenQuatt schakelt het noodbedrijf alleen in op jouw verzoek. Na een herstart staat het uit. Buiten het geijkte bereik gebruikt OpenQuatt de gewone pompregeling en is de noodflow voor de minimumflowcontrole ongeldig. Kies dan een setpoint binnen het bereik of kies een ander flowpad. Bij ketelbedrijf gebruikt OpenQuatt de gemeten flow.
+Zodra de pompaansturing en pompstatus bevestigd zijn, toont het overzicht **Noodbedrijf actief · Flow geschat via ijklijn**. Bij Duo moeten beide pompen de opdracht bevestigen. De warmtepomp gebruikt de schatting voor de minimumflowcontrole, Power House en het herstel na ontdooien. Ook het thermisch vermogen, de COP, de EER en de energieopbrengst zijn dan schattingen. Power House pauzeert het leren zolang noodbedrijf is gekozen. De ketel, de PI-regeling, servicemetingen en de waterbeveiliging van Chill blijven de fysieke flowmeter gebruiken.
+
+In Home Assistant toont **Flow average (Selected)** de gebruikte flow. **Flow Selected Route** geeft de bron aan. Bij ontbrekende pompbevestiging wordt de geschatte waarde onbekend. **Measured Flow** blijft de waarde van de fysieke meter tonen. OpenQuatt Cloud toont dezelfde flow als het overzicht.
+
+Valt de pompbevestiging weg, dan vervalt de schatting. Tijdens het nadraaien kan het overzicht weer de fysieke flow tonen. Het totale vermogen en de energieteller werken met afzonderlijke meetintervallen en kunnen kort achterlopen.
+
+Een draaiende pomp garandeert geen doorstroming. Controleer of er water circuleert, ook na een herstart van de pomp. Gebruik de ijklijn alleen tijdelijk en schakel na reparatie terug naar de flowmeter.
+
+OpenQuatt schakelt noodbedrijf alleen in op jouw verzoek. Na een herstart staat het uit. Buiten het geijkte bereik gebruikt OpenQuatt de gewone pompregeling en is de noodflow voor de minimumflowcontrole ongeldig. Kies dan een setpoint binnen het bereik of kies een ander flowpad.
 
 Tijdens het nadraaien van de pompen houdt OpenQuatt de lowflow-timer op nul zolang de pompen de actuele uitloopsnelheid bevestigen en de geschatte flow voldoende is. Voor een nieuwe compressorstart moeten de pompen de iPWM-opdracht voor het gevraagde flowsetpoint bevestigen.
 

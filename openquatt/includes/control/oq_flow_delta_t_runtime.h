@@ -121,7 +121,7 @@ inline float apply(float selected_setpoint_lph, int cm_code) {
 #else
   in.unit_count = 1;
 #endif
-  in.flow_lph = id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
+  in.flow_lph = id(flow_rate_measured).has_state() ? id(flow_rate_measured).state : NAN;
   in.base_setpoint_lph = selected_setpoint_lph;
   in.target_k = id(oq_flow_dt_target_k).state;
   in.min_lph = id(oq_flow_dt_min_lph).state;

@@ -120,12 +120,12 @@ enum : uint8_t {
 };
 }  // namespace openquatt_decision_log
 
-namespace oq_sensor_source {
+namespace oq_flow_calibration {
 struct TestSource {
-  float circulation_flow_lph(uint64_t, float) const { return 800.0f; }
+  float start_flow_lph(uint64_t, float) const { return 800.0f; }
 };
 inline TestSource runtime() { return {}; }
-}  // namespace oq_sensor_source
+}  // namespace oq_flow_calibration
 
 namespace oq_power_house_runtime {
 struct Runtime {
@@ -679,7 +679,7 @@ void power_house_low_flow_cancels_a_queued_duo_start() {
   assert(test_now_ms - duo_request_ms < PowerHouseDuo::kRequestCadenceMs);
   assert(oq_request::min_runtime_window_active(test_now_ms, hp1_last_real_heat_start_ms, minimum_runtime_s * 1000U));
   // Feed the real request tick a flow fault before Power House publishes a new decision.
-  flow_rate_selected.state = 0;
+  flow_rate_measured.state = 0;
   oq_lowflow_fault_active = true;
   control.apply_request_tick();
   assert(oq_heat_last_loop_ms == test_now_ms);
@@ -702,7 +702,7 @@ void power_house_low_flow_cancels_a_queued_duo_start() {
   test_now_ms += 240000;  // Allow per-HP minimum off-time before the next request.
   bus.report(true);
   bus.report(false);
-  flow_rate_selected.state = 1000;
+  flow_rate_measured.state = 1000;
   oq_lowflow_fault_active = false;
   control.apply_request_tick();
   assert(oq_actuator_hp1_req == 0 && oq_actuator_hp2_req == 0 && bus.pending.empty());

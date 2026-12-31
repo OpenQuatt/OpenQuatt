@@ -529,8 +529,8 @@ test("issue 746 legt flowbron en pompdiagnostiek volledig vast", async () => {
   assert.match(qProfile, /name: "Custom Flow Meter Pulses Per Liter"/);
   assert.match(qProfile, /name: "Controller Flow"/);
   assert.match(flowPackage, /name: "Flow average \(local\)"/);
-  assert.match(sensorSources, /return oq_sensor_source::runtime\(\)\.flow_route\(\);/);
-  assert.match(sensorSources, /id: flow_route_selected\r?\n    name: "Flow Selected Route"\r?\n    internal: true/);
+  assert.match(sensorSources, /flow\.curve_route\(\) : oq_sensor_source::runtime\(\)\.flow_route\(\)\);/);
+  assert.match(sensorSources, /id: flow_route_selected\r?\n    name: "Flow Selected Route"\r?\n    entity_category: diagnostic/);
   assert.match(hpPackage, /id: \$\{hp_id\}_pump_ipwm_command/);
   assert.match(hpPackage, /name: "\$\{prefix\}Pump iPWM command"/);
   assert.match(hpPackage, /id: \$\{hp_id\}_pump_ipwm_feedback/);

@@ -971,15 +971,16 @@ class Runtime {
 #endif
 
     const auto flow = oq_sensor_source::runtime().resolved_flow_rate();
-    const float selected_flow_lph = id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
+    const uint8_t route =
+        oq_flow_calibration::runtime().selected_from_curve() ? UINT8_MAX : static_cast<uint8_t>(flow.route);
     const float offset_c = outlet_offset_c - id(hp1_water_in_temp_offset).state;
     // HP1 inlet to the last outdoor unit's outlet encloses the heating circuit.
     const float net_w = oq_power_house_defrost_recovery::measured_heat_w(
-        hp1.water_in, outlet, selected_flow_lph, receipt_now, config.loop_ms, offset_c, config.water_cp_j_per_kgk,
-        config.minimum_flow_lph);
+        hp1.water_in, outlet, id(flow_rate_selected).state, receipt_now, config.loop_ms, offset_c,
+        config.water_cp_j_per_kgk, config.minimum_flow_lph);
     return oq_power_house_defrost_recovery::update(
         this->defrost_recovery_, {now_ms, valid, defrost, heating, normal_w, net_w, room_c, setpoint_c,
-                                  flow.configuration_generation, static_cast<uint8_t>(flow.route), offset_c});
+                                  flow.configuration_generation, route, offset_c});
   }
 
 #if OQ_TOPOLOGY_DUO

@@ -163,6 +163,7 @@ class Runtime {
       use_curve_ = false;
     }
     publish_emergency_("IDLE");
+    id(flow_rate_selected).update();
     id(oq_flow_path).publish_state(flow_path());
 #endif
   }
@@ -172,25 +173,26 @@ class Runtime {
     const auto& curve = stored_();
     if (curve.context != context_()) {
       use_curve_ = false;
-      clear_emergency_command_();
+      recheck_pumps();
       publish_emergency_("BLOCKED_CURVE");
       return 0;
     }
     if (!circulation_allowed) {
-      clear_emergency_command_();
+      if (emergency_command_) recheck_pumps();
       publish_emergency_("IDLE");
       return 0;
     }
 
     const int pwm = curve.ipwm_for_flow(setpoint_lph);
     if (pwm == 1000) {
-      clear_emergency_command_();
+      if (emergency_command_) recheck_pumps();
       publish_emergency_("OUT_OF_RANGE");
       return 0;
     }
     if (pwm != emergency_command_) {
       emergency_command_ = pwm;
       emergency_command_since_ = oq_sources::monotonic_ms();
+      id(flow_rate_selected).update();
     }
     char message[20];
     std::snprintf(message, sizeof(message), "ACTIVE %d", pwm);
@@ -204,6 +206,8 @@ class Runtime {
                          id(cooling_request_active).state && id(cooling_permitted_core).state);
   }
 
+  bool emergency_selected() const { return use_curve_; }
+
   bool uses_emergency_minimum_flow() const {
     const int mode = id(oq_control_mode_code);
     return use_curve_ && mode >= 0 && mode <= 5 && mode != 4 && id(oq_cm_override).current_option() == "Auto" &&
@@ -212,14 +216,41 @@ class Runtime {
   }
 
   float minimum_interlock_flow() {
-    if (!uses_emergency_minimum_flow()) return id(flow_rate_selected).has_state() ? id(flow_rate_selected).state : NAN;
+    if (!uses_emergency_minimum_flow()) return id(flow_rate_measured).has_state() ? id(flow_rate_measured).state : NAN;
     // The target alone is not proof of circulation. Only estimate from the
     // fresh, matching readbacks and healthy pump feedback used by estimate().
     return confirmed_command_flow(emergency_command_, emergency_command_since_);
   }
 
+  // Keep the source tag with the published sample, even between control ticks.
+  bool selected_from_curve() const { return selected_from_curve_; }
+
+  EffectiveFlow select_flow(float measured) {
+    selected_from_curve_ = emergency_command_ && uses_emergency_minimum_flow();
+    return effective_flow(selected_from_curve_, measured, selected_from_curve_ ? minimum_interlock_flow() : NAN);
+  }
+
+  void recheck_pumps() {
+    clear_emergency_command_();
+    id(flow_rate_selected).update();
+  }
+
+  float start_flow_lph(uint64_t now, float mismatch_threshold_lph) {
+    if (uses_emergency_minimum_flow()) return minimum_interlock_flow();
+    return oq_sensor_source::runtime().circulation_flow_lph(now, mismatch_threshold_lph);
+  }
+
   float confirmed_command_flow(int pwm, uint64_t since_ms) {
-    if (!pwm || id(oq_flow_last_pwm) != pwm || !command_since_(since_ms)) return NAN;
+    if (!pwm || id(oq_flow_last_pwm) != pwm) return NAN;
+    const auto now = oq_sources::monotonic_ms();
+    const auto confirmed = [&](const oq_sources::HeatPumpReceipts& hp, uint32_t feedback_ms) {
+      return pump_confirmed_since(since_ms, now, hp.pump_pwm.received_ms, hp.status_2108.received_ms,
+                                  millis() - feedback_ms);
+    };
+    if (!confirmed(oq_sources::hp1, id(hp1_pump_feedback_last_update_ms))) return NAN;
+#if OQ_TOPOLOGY_DUO
+    if (!confirmed(oq_sources::hp2, id(hp2_pump_feedback_last_update_ms))) return NAN;
+#endif
     return estimate(pwm);
   }
 
@@ -308,6 +339,7 @@ class Runtime {
   std::array<char, BACKUP_REQUEST_ID_LENGTH + 1> backup_token_{};
   const char* backup_status_ = "";
   bool use_curve_ = false;
+  bool selected_from_curve_ = false;
   int emergency_command_ = 0;
   uint64_t emergency_command_since_ = 0;
 

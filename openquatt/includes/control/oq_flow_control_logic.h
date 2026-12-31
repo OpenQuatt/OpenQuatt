@@ -133,6 +133,12 @@ inline float fresh_flow_lph(const oq_sources::RawFloatReceipt& receipt, uint64_t
   return receipt.fresh(now_ms, max_age_ms) ? receipt.value : NAN;
 }
 
+// A later poll must neither renew the selected sample nor invalidate it for ordinary meter jitter.
+inline bool meter_sample_fresh(const oq_sources::RawFloatReceipt& sample, const oq_sources::RawFloatReceipt& latest,
+                               uint64_t now_ms) {
+  return sample.fresh(now_ms, 30000) && latest.fresh(now_ms, 30000) && latest.value > 0;
+}
+
 inline oq_sources::RawFloatReceipt local_flow_receipt(const LocalFlowSelection& selection,
                                                       const oq_sources::RawFloatReceipt& primary, float primary_lph,
                                                       const oq_sources::RawFloatReceipt& secondary,
