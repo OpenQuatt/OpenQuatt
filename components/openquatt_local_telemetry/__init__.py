@@ -19,6 +19,7 @@ CONF_ROOM_TEMP_OUT = "room_temp_out"
 CONF_ROOM_SETPOINT_OUT = "room_setpoint_out"
 CONF_HEATING_ENABLE_OUT = "heating_enable_out"
 CONF_FLOW_OUT = "flow_out"
+CONF_FLOW_OUT = "flow_out"
 
 UNIT_SCHEMA = cv.Schema(
     {
@@ -67,6 +68,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ROOM_SETPOINT_OUT): cv.use_id(number.Number),
             cv.Optional(CONF_HEATING_ENABLE_OUT): cv.use_id(switch.Switch),
             cv.Optional(CONF_FLOW_OUT): cv.use_id(sensor.Sensor),
+            cv.Optional(CONF_FLOW_OUT): cv.use_id(sensor.Sensor),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     socket.consume_sockets(1, "openquatt_local_telemetry", socket.SocketType.UDP),
@@ -110,5 +112,7 @@ async def to_code(config):
                 await cg.get_variable(config[CONF_HEATING_ENABLE_OUT]),
             )
         )
+    if CONF_FLOW_OUT in config:
+        cg.add(var.set_flow_output(await cg.get_variable(config[CONF_FLOW_OUT])))
     if CONF_FLOW_OUT in config:
         cg.add(var.set_flow_output(await cg.get_variable(config[CONF_FLOW_OUT])))

@@ -119,6 +119,9 @@ void OpenQuattLocalTelemetry::poll_rx_() {
       if (std::isfinite(supply.flow_lph) && supply.flow_lph >= 0.0f && this->flow_out_ != nullptr) {
         this->flow_out_->publish_state(supply.flow_lph);
       }
+      if (std::isfinite(supply.flow_lph) && supply.flow_lph >= 0.0f && this->flow_out_ != nullptr) {
+        this->flow_out_->publish_state(supply.flow_lph);
+      }
     }
   }
 }
