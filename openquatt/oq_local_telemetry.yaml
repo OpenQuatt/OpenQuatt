@@ -5,6 +5,12 @@
 # bridges/displays without requiring Home Assistant or MQTT, and accepts
 # external supply temperature feedback on the same UDP socket.
 
+external_components:
+  - source:
+      type: local
+      path: ${external_components_path}
+    components: [openquatt_local_telemetry]
+
 switch:
   - platform: template
     id: oq_local_telemetry_enabled
@@ -18,7 +24,13 @@ openquatt_local_telemetry:
   id: oq_local_telemetry_transport
   port: 18531
   interval_ms: 2000
-  enable_switch: oq_local_telemetry_enabled
+  enable_external_components:
+  - source:
+      type: local
+      path: ${external_components_path}
+    components: [openquatt_local_telemetry]
+
+switch: oq_local_telemetry_enabled
   supply_temp_out: water_supply_temp_ha
   supply_valid_out: water_supply_temp_valid_ha
   hp1:
