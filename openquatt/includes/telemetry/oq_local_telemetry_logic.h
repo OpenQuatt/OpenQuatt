@@ -17,7 +17,7 @@ constexpr uint8_t kVersion = 1U;
 constexpr uint16_t kDefaultPort = 18531U;
 constexpr size_t kHeaderLen = 6U;
 constexpr size_t kOduFrameLen = 68U;
-constexpr size_t kSupplyFrameLen = 12U;
+constexpr size_t kSupplyFrameLen = 14U;
 
 enum class FrameType : uint8_t {
   ODU_TELEMETRY = 1U,
@@ -68,6 +68,7 @@ struct ExternalSupplyInput {
   float room_temp_c{NAN};
   float room_setpoint_c{NAN};
   bool heating_enable{false};
+  float flow_lph{NAN};
 };
 
 inline void write_u16_le(uint8_t* dst, uint16_t v) {
@@ -188,6 +189,7 @@ inline size_t encode_supply_frame(const ExternalSupplyInput& in, uint8_t* out, s
   write_i16_le(out + 6, encode_centi(in.water_supply_temp_c));
   write_i16_le(out + 8, encode_centi(in.room_temp_c));
   write_i16_le(out + 10, encode_centi(in.room_setpoint_c));
+  write_u16_le(out + 12, encode_deci_u16(in.flow_lph));
   return kSupplyFrameLen;
 }
 
@@ -201,6 +203,7 @@ inline bool decode_supply_frame(const uint8_t* buf, size_t len, ExternalSupplyIn
   out.water_supply_temp_c = decode_centi(read_i16_le(buf + 6));
   out.room_temp_c = decode_centi(read_i16_le(buf + 8));
   out.room_setpoint_c = decode_centi(read_i16_le(buf + 10));
+  out.flow_lph = decode_deci_u16(read_u16_le(buf + 12));
   return true;
 }
 
