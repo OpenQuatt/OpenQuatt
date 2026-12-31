@@ -2452,7 +2452,7 @@
       id: "integrations",
       labelKey: "backupSections.integrations",
       keys: [
-        "otEnabled",
+        "localUdpTelemetry",
       ],
     },
     {
