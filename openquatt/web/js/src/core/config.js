@@ -274,7 +274,7 @@
     ["pt1000ReadProblem", DOMAIN_BINARY_SENSOR, "PT1000 read problem"],
     ["waterSupplyTempFallbackActive", DOMAIN_BINARY_SENSOR, "Water Supply Temp Fallback Active"],
     ["flowMismatch", DOMAIN_BINARY_SENSOR, "Flow mismatch (HP1 vs HP2)"],
-    ["otEnabled", DOMAIN_SWITCH, "OpenTherm Enabled"],
+    ["otEnabled", "localUdpTelemetry", DOMAIN_SWITCH, "OpenTherm Enabled"],
     ["otThermostatChEnable", DOMAIN_BINARY_SENSOR, "OT - Thermostat CH Enable"],
     ["otThermostatDhwEnable", DOMAIN_BINARY_SENSOR, "OT - Thermostat DHW Enable"],
     ["otThermostatStatusValid", DOMAIN_BINARY_SENSOR, "OT - Thermostat Status Valid"],
@@ -752,7 +752,7 @@
     ["hp2FourWay", DOMAIN_BINARY_SENSOR, "HP2 - 4-Way valve"],
     // Chill coordination (oq_chill_coordination.yaml). Every entity is optional so
     // the whole tab/section disappears when the package is not compiled in.
-    ["localUdpTelemetry", DOMAIN_SWITCH, "Local UDP Telemetry"],
+    ["localUdpTelemetry", DOMAIN_SWITCH, "CiC-data communicatie"],
     ["chillSupportEnabled", DOMAIN_SWITCH, "Chill-ondersteuning"],
     ["chillEnabled1", DOMAIN_SWITCH, "Chill 1 ingeschakeld"],
     ["chillHeatAssist1", DOMAIN_SWITCH, "Chill 1 verwarmen-assist"],
@@ -1210,7 +1210,7 @@
     "waterSupplyTempFallbackActive",
     "flowMismatch",
     "boilerFaultFallbackEnabled",
-    "otEnabled",
+    "otEnabled", "localUdpTelemetry",
     "otThermostatStatusValid",
     "otLinkProblem",
     "boilerConnection",
@@ -1233,7 +1233,7 @@
     "pt1000ReadProblem",
     "waterSupplyTempFallbackActive",
     "flowMismatch",
-    "otEnabled",
+    "otEnabled", "localUdpTelemetry",
     "otThermostatStatusValid",
     "otLinkProblem",
     "boilerConnection",
@@ -1374,7 +1374,7 @@
     "hpWaterCalibrationResultSupplyOffset",
     "hpWaterCalibrationResultSupplySource",
   ]);
-  export const OPENTHERM_SETTING_KEYS = ["otEnabled", "otLinkProblem"];
+  export const OPENTHERM_SETTING_KEYS = ["otEnabled", "localUdpTelemetry", "otLinkProblem", "localUdpTelemetry"];
   export const BOILER_SETTING_KEYS = [
     "auxHeatSourcePresent",
     "boilerConnection",
@@ -1591,7 +1591,7 @@
     "roomSetpoint",
     "roomTempEffectiveSource",
     "roomSetpointEffectiveSource",
-    "otEnabled",
+    "otEnabled", "localUdpTelemetry",
     "otLinkProblem",
     "otRoomTemp",
     "otRoomSetpoint",
@@ -2452,7 +2452,7 @@
       id: "integrations",
       labelKey: "backupSections.integrations",
       keys: [
-        "otEnabled",
+        "otEnabled", "localUdpTelemetry",
       ],
     },
     {

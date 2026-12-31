@@ -1309,11 +1309,11 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
     }
     return renderSettingsSection(
       t("settingsIntegrations.groupIntegrations"),
-      "Lokale UDP-telemetrie",
-      "Zendt compacte warmtepomp-meetwaarden lokaal uit via UDP (poort 18531) voor externe bridges of displays zonder Home Assistant of MQTT.",
+      "CiC-data communicatie",
+      "Wisselt live meetwaarden en vraag-signalen lokaal uit met een externe CiC-bridge (Quatt-app & CiC-sensoren) zonder Home Assistant of MQTT.",
       `
         <div class="oq-settings-ot-connections">
-          ${renderSettingsIntegrationSwitchCard("localUdpTelemetry", "Lokale UDP-telemetrie inschakelen", "Stuurt elke 2 seconden een lokaal UDP-broadcastpakket en accepteert retourdata op poort 18531.", "Standaard uitgeschakeld. Geen cloud- of Home Assistant-verbinding vereist.")}
+          ${renderSettingsIntegrationSwitchCard("localUdpTelemetry", "CiC-data communicatie inschakelen", "Stuurt elke 2 seconden een lokaal UDP-broadcastpakket en accepteert retourdata op poort 18531.", "Standaard uitgeschakeld. Geen cloud- of Home Assistant-verbinding vereist.")}
         </div>
       `,
     );

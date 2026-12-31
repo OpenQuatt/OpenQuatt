@@ -14,7 +14,7 @@ external_components:
 switch:
   - platform: template
     id: oq_local_telemetry_enabled
-    name: "Local UDP Telemetry"
+    name: "CiC-data communicatie"
     icon: mdi:broadcast
     entity_category: config
     restore_mode: RESTORE_DEFAULT_OFF
