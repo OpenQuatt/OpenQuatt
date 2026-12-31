@@ -86,6 +86,11 @@ struct DispatchInput {
   PairPower pair_power = nullptr;
   const void* pair_context = nullptr;
 };
+struct LevelSelectionInput {
+  const DispatchInput& candidates;
+  float requested_w = NAN;
+  float thermal_scale = 1.0f;
+};
 struct HandoffEvidence {
   std::array<float, 2> heat_w{NAN, NAN};
   float request_w = NAN;
@@ -130,8 +135,6 @@ struct DispatchTuning {
   float defrost_boost_min_w = 0.0f;
   int defrost_boost_steps = 1;
   bool defrost_boost_min_exclusive = false;
-  bool extension_floor_active = false;
-  float thermal_scale = 1.0f;
 };
 
 inline bool defrost_boost_demand_allowed(float requested_w, const DispatchTuning& tuning) {
@@ -239,6 +242,10 @@ inline float thermal_correction_scale(float measured_w, float modelled_w) {
   if (!std::isfinite(ratio) || std::fabs(measured_w - modelled_w) <= kThermalCorrectionMinimumDeviationW) return 1.0f;
   return std::max(kThermalCorrectionMinimumScale, std::min(kThermalCorrectionMaximumScale, ratio));
 }
+inline float eligible_thermal_selection_scale(float correction_scale, bool run_extension_running,
+                                              bool oil_return_hold_active) {
+  return run_extension_running && !oil_return_hold_active ? correction_scale : 1.0f;
+}
 inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& tuning, int hp1_level, int hp2_level,
                                 float target_w, bool allow_feedback_upshift = false,
                                 PairPower reference_f1_power = nullptr) {
@@ -277,11 +284,6 @@ inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& t
     result.thermal_w = power[0];
     result.electrical_w = power[1];
   }
-  const float thermal_scale =
-      std::isfinite(tuning.thermal_scale)
-          ? std::max(kThermalCorrectionMinimumScale, std::min(kThermalCorrectionMaximumScale, tuning.thermal_scale))
-          : 1.0f;
-  result.thermal_w *= thermal_scale;
   if (!std::isfinite(result.thermal_w) || result.thermal_w < 0 || !std::isfinite(result.electrical_w) ||
       result.electrical_w < 0)
     return result;
@@ -304,6 +306,23 @@ inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& t
                                 static_cast<int>(in.hp2.levels[result.hp2_level].frequency_hz));
   return result;
 }
+inline Candidate selection_candidate(const LevelSelectionInput& selection, const DispatchTuning& tuning, int hp1_level,
+                                     int hp2_level, bool allow_feedback_upshift = false,
+                                     PairPower reference_f1_power = nullptr) {
+  const auto& in = selection.candidates;
+  auto candidate = make_candidate(in, tuning, hp1_level, hp2_level, selection.requested_w, allow_feedback_upshift,
+                                  reference_f1_power);
+  if (candidate.model_valid) {
+    const float thermal_scale = std::isfinite(selection.thermal_scale)
+                                    ? std::max(kThermalCorrectionMinimumScale,
+                                               std::min(kThermalCorrectionMaximumScale, selection.thermal_scale))
+                                    : 1.0f;
+    candidate.thermal_w *= thermal_scale;
+    candidate.error_w = std::fabs(candidate.thermal_w - selection.requested_w);
+    if (!std::isfinite(candidate.thermal_w) || candidate.thermal_w < 0.0f) candidate.valid = false;
+  }
+  return candidate;
+}
 inline bool better_candidate(const Candidate& a, const Candidate& b) {
   if (std::fabs(a.over_soft_w - b.over_soft_w) > 1.0f) return a.over_soft_w < b.over_soft_w;
   if (std::fabs(a.electrical_w - b.electrical_w) > 1.0f) return a.electrical_w < b.electrical_w;
@@ -322,16 +341,17 @@ inline bool better_candidate(const Candidate& a, const Candidate& b) {
 inline bool fits_single_request(float output_w, float request_w, float tie_band_w, float maximum_error_w) {
   return output_w + tie_band_w >= request_w && output_w <= request_w + maximum_error_w;
 }
-inline Candidate upshift_held_single(const DispatchInput& in, const DispatchTuning& tuning,
+inline Candidate upshift_held_single(const LevelSelectionInput& selection, const DispatchTuning& tuning,
                                      const Candidate& alternative, float tie_band_w, float maximum_error_w) {
+  const auto& in = selection.candidates;
   const bool hp1_running = applied_level(in.hp1) > 0;
   const auto& running = hp1_running ? in.hp1 : in.hp2;
   const int previous = applied_level(running);
 
   Candidate best;
   for (int level = previous + 1; level <= kMaxLevel; ++level) {
-    const auto candidate =
-        make_candidate(in, tuning, hp1_running ? level : 0, hp1_running ? 0 : level, in.requested_w, true);
+    const LevelSelectionInput target{in, in.requested_w, selection.thermal_scale};
+    const auto candidate = selection_candidate(target, tuning, hp1_running ? level : 0, hp1_running ? 0 : level, true);
     if (!candidate.valid || !fits_single_request(candidate.thermal_w, in.requested_w, tie_band_w, maximum_error_w) ||
         candidate.over_soft_w > alternative.over_soft_w + 1.0f)
       continue;
@@ -394,10 +414,12 @@ inline RunExtensionMinimum run_extension_minimum(const DispatchInput& in, const 
   return {minimum.thermal_w, level};
 }
 
-inline Candidate pick_topology(const DispatchInput& in, const DispatchTuning& tuning, float target_w, int active_count,
+inline Candidate pick_topology(const LevelSelectionInput& selection, const DispatchTuning& tuning, int active_count,
                                float tie_band_w, bool require_confirmed = false,
                                ConfirmedPower confirmed_power = nullptr, int protected_incumbent = 0,
                                bool successor_current_level_ready = false) {
+  const auto& in = selection.candidates;
+  const float target_w = selection.requested_w;
   Candidate chosen;
   float best_error_w = INFINITY;
   const auto sufficient = [&](const Candidate& candidate) {
@@ -418,25 +440,53 @@ inline Candidate pick_topology(const DispatchInput& in, const DispatchTuning& tu
   for (int hp1 = 0; hp1 <= kMaxLevel; ++hp1)
     for (int hp2 = 0; hp2 <= (in.duo ? kMaxLevel : 0); ++hp2) {
       if (topology(hp1, hp2) != active_count) continue;
-      const auto candidate = make_candidate(in, tuning, hp1, hp2, target_w);
+      const auto candidate = selection_candidate(selection, tuning, hp1, hp2);
       if (candidate.valid && candidate.active_count == active_count && sufficient(candidate))
         best_error_w = std::min(best_error_w, candidate.error_w);
     }
   for (int hp1 = 0; hp1 <= kMaxLevel; ++hp1)
     for (int hp2 = 0; hp2 <= (in.duo ? kMaxLevel : 0); ++hp2) {
       if (topology(hp1, hp2) != active_count) continue;
-      const auto candidate = make_candidate(in, tuning, hp1, hp2, target_w);
+      const auto candidate = selection_candidate(selection, tuning, hp1, hp2);
       if (candidate.valid && candidate.active_count == active_count && candidate.error_w <= best_error_w + tie_band_w &&
           sufficient(candidate) && (!chosen.valid || better_candidate(candidate, chosen)))
         chosen = candidate;
     }
   return chosen;
 }
+inline Candidate select_candidate_level(const LevelSelectionInput& selection, const DispatchTuning& tuning,
+                                        int active_count, float tie_band_w, bool* active_candidate = nullptr,
+                                        bool require_confirmed = false, ConfirmedPower confirmed_power = nullptr,
+                                        int protected_incumbent = 0, bool successor_current_level_ready = false) {
+  const auto& in = selection.candidates;
+  if (active_candidate) *active_candidate = false;
+  if (in.duo)
+    return pick_topology(selection, tuning, active_count, tie_band_w, require_confirmed, confirmed_power,
+                         protected_incumbent, successor_current_level_ready);
+
+  Candidate best;
+  float best_cost = INFINITY;
+  for (int level = 0; level <= kMaxLevel; ++level) {
+    const auto candidate = selection_candidate(selection, tuning, level, 0);
+    if (!candidate.valid) continue;
+    if (level > 0 && active_candidate) *active_candidate = true;
+    const float penalty = std::isfinite(tuning.over_soft_penalty_per_w) && tuning.over_soft_penalty_per_w >= 0.0f
+                              ? tuning.over_soft_penalty_per_w
+                              : 0.0f;
+    const float cost = candidate.error_w + 50.0f * candidate.level_moves + penalty * candidate.over_soft_w;
+    if (cost < best_cost) {
+      best = candidate;
+      best_cost = cost;
+    }
+  }
+  return best;
+}
 // Gate only voluntary changes in the number of running compressors. Compare
 // compressor and common pump energy per delivered unit of heat.
 inline DispatchDecision retain_running_topology(const DispatchInput& in, const DispatchTuning& tuning,
                                                 DispatchDecision proposed, float pump_w, ConfirmedPower confirmed_power,
-                                                std::array<uint32_t, 2> comparison_levels = {UINT32_MAX, UINT32_MAX}) {
+                                                std::array<uint32_t, 2> comparison_levels = {UINT32_MAX, UINT32_MAX},
+                                                float selection_thermal_scale = 1.0f) {
   const int hp1 = applied_level(in.hp1), hp2 = applied_level(in.hp2);
   const int current_count = topology(hp1, hp2), next_count = topology(proposed.hp1_level, proposed.hp2_level);
   if (!in.duo || !in.performance_valid || !in.pair_power || !proposed.output_valid || proposed.saturated ||
@@ -449,6 +499,7 @@ inline DispatchDecision retain_running_topology(const DispatchInput& in, const D
   constexpr float minimum_switch_saving = 0.02f;
   constexpr float heat_reserve_w = 50.0f;
   const float heat_band_w = std::max(150.0f, 0.05f * in.requested_w);
+  const LevelSelectionInput selection{in, in.requested_w, selection_thermal_scale};
   const auto comparable = [&](const Candidate& candidate, float max_error_w) {
     return candidate.valid && candidate.over_soft_w <= 0.0f && candidate.thermal_w > 0.0f &&
            candidate.electrical_w > 0.0f && candidate.error_w <= max_error_w &&
@@ -458,7 +509,7 @@ inline DispatchDecision retain_running_topology(const DispatchInput& in, const D
   const auto score = [&](const Candidate& candidate) {
     return (candidate.electrical_w + pump_w) * in.requested_w / candidate.thermal_w;
   };
-  const auto next = make_candidate(in, tuning, proposed.hp1_level, proposed.hp2_level, in.requested_w);
+  const auto next = selection_candidate(selection, tuning, proposed.hp1_level, proposed.hp2_level);
   if (!comparable(next, heat_band_w)) return proposed;
   if (next_count == 1) {
     if (!confirmed_power) return proposed;
@@ -471,7 +522,7 @@ inline DispatchDecision retain_running_topology(const DispatchInput& in, const D
   const float incumbent_band_w = heat_band_w - heat_reserve_w;
   for (int a = hp1 > 0 ? 1 : 0; a <= (hp1 > 0 ? kMaxLevel : 0); ++a) {
     for (int b = hp2 > 0 ? 1 : 0; b <= (hp2 > 0 ? kMaxLevel : 0); ++b) {
-      const auto candidate = make_candidate(in, tuning, a, b, in.requested_w);
+      const auto candidate = selection_candidate(selection, tuning, a, b);
       if (!comparable(candidate, incumbent_band_w)) continue;
       const float power = score(candidate);
       if (power < keep_power || (power == keep_power && candidate.error_w < keep.error_w)) {
@@ -485,7 +536,7 @@ inline DispatchDecision retain_running_topology(const DispatchInput& in, const D
   if (!keep.valid || !std::isfinite(next_power) || justifies_switch(keep_power)) return proposed;
 
   // Prefer the current levels if their scores are within the comparison precision.
-  const auto current = make_candidate(in, tuning, hp1, hp2, in.requested_w);
+  const auto current = selection_candidate(selection, tuning, hp1, hp2);
   if (comparable(current, std::min(incumbent_band_w, keep.error_w + heat_reserve_w)) &&
       score(current) <= keep_power + 5.0f && !justifies_switch(score(current)))
     keep = current;
@@ -497,12 +548,14 @@ inline DispatchDecision retain_running_topology(const DispatchInput& in, const D
   return proposed;
 }
 
-inline float dispatch_capacity(const DispatchInput& in, const DispatchTuning& tuning, bool* model_available = nullptr) {
+inline float dispatch_capacity(const DispatchInput& in, const DispatchTuning& tuning, bool* model_available = nullptr,
+                               float selection_thermal_scale = 1.0f) {
   if (!in.performance_valid || !electrical_limits_valid(tuning)) return 0.0f;
+  const LevelSelectionInput selection{in, 0.0f, selection_thermal_scale};
   float capacity_w = 0.0f;
   for (int hp1 = 0; hp1 <= kMaxLevel; ++hp1)
     for (int hp2 = 0; hp2 <= (in.duo ? kMaxLevel : 0); ++hp2) {
-      const auto candidate = make_candidate(in, tuning, hp1, hp2, 0.0f);
+      const auto candidate = selection_candidate(selection, tuning, hp1, hp2);
       if (model_available && candidate.active_count > 0 && candidate.model_valid) *model_available = true;
       if (candidate.valid && candidate.thermal_w > capacity_w) capacity_w = candidate.thermal_w;
     }
@@ -511,16 +564,13 @@ inline float dispatch_capacity(const DispatchInput& in, const DispatchTuning& tu
 inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchTuning& tuning,
                                         const DispatchState& state, ConfirmedPower confirmed_power = nullptr,
                                         PendingSinglePower pending_single = {},
-                                        const HandoffEvidence* handoff = nullptr) {
-  if (tuning.extension_floor_active && std::isfinite(tuning.thermal_scale) && tuning.thermal_scale != 1.0f) {
-    auto uncorrected_tuning = tuning;
-    uncorrected_tuning.thermal_scale = 1.0f;
-    return decide_dispatch(in, uncorrected_tuning, state, confirmed_power, pending_single, handoff);
-  }
+                                        const HandoffEvidence* handoff = nullptr,
+                                        float selection_thermal_scale = 1.0f) {
   DispatchDecision out;
   const bool request_valid = std::isfinite(in.requested_w) && in.requested_w >= 0.0f;
   bool model_available = false;
-  out.capacity_w = in.performance_valid ? dispatch_capacity(in, tuning, &model_available) : NAN;
+  out.capacity_w =
+      in.performance_valid ? dispatch_capacity(in, tuning, &model_available, selection_thermal_scale) : NAN;
   out.deficit_w = request_valid && in.performance_valid ? std::max(0.0f, in.requested_w - out.capacity_w) : NAN;
   out.saturated = request_valid && in.requested_w > 0.0f && std::isfinite(out.deficit_w) && out.deficit_w > 0.0f;
   if (request_valid && in.requested_w == 0.0f) {
@@ -563,23 +613,10 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
     return out;
   }
   const float target_w = std::max(0.0f, std::min(in.requested_w, out.capacity_w));
+  const LevelSelectionInput selection{in, target_w, selection_thermal_scale};
   if (!in.duo) {
-    Candidate best;
-    float best_cost = INFINITY;
     bool active_candidate = false;
-    for (int level = 0; level <= kMaxLevel; ++level) {
-      const auto candidate = make_candidate(in, tuning, level, 0, target_w);
-      if (!candidate.valid) continue;
-      active_candidate |= level > 0;
-      const float penalty = std::isfinite(tuning.over_soft_penalty_per_w) && tuning.over_soft_penalty_per_w >= 0.0f
-                                ? tuning.over_soft_penalty_per_w
-                                : 0.0f;
-      const float cost = candidate.error_w + 50.0f * candidate.level_moves + penalty * candidate.over_soft_w;
-      if (cost < best_cost) {
-        best = candidate;
-        best_cost = cost;
-      }
-    }
+    const Candidate best = select_candidate_level(selection, tuning, 1, 0.0f, &active_candidate);
     if (!active_candidate)
       out.reason = Reason::NO_CANDIDATE;
     else
@@ -594,7 +631,7 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
         std::isfinite(tuning.topology_heat_advantage_w) && tuning.topology_heat_advantage_w >= 0.0f
             ? tuning.topology_heat_advantage_w
             : 450.0f;
-    const Candidate duo = pick_topology(in, tuning, target_w, 2, tie_band_w);
+    const Candidate duo = select_candidate_level(selection, tuning, 2, tie_band_w);
     // Do not shed a running peer on temporary startup/oil-return power. When
     // Duo cannot safely run (including a forced stop or peak limit), Single
     // remains available even if it cannot cover the complete heat request.
@@ -618,8 +655,9 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
             std::isfinite(successor_heat) && successor_heat > 0.0f && successor_heat + tie_band_w >= in.requested_w;
       }
     }
-    const Candidate single = pick_topology(in, tuning, target_w, 1, tie_band_w, duo.valid, confirmed_power,
-                                           protected_incumbent, successor_current_level_ready);
+    const Candidate single =
+        select_candidate_level(selection, tuning, 1, tie_band_w, nullptr, duo.valid, confirmed_power,
+                               protected_incumbent, successor_current_level_ready);
     Candidate best;
     const bool have_best = single.valid || duo.valid;
     if (single.valid && duo.valid) {
@@ -630,7 +668,7 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
       best = single;
     else if (duo.valid)
       best = duo;
-    const Candidate current = make_candidate(in, tuning, applied_level(in.hp1), applied_level(in.hp2), target_w);
+    const Candidate current = selection_candidate(selection, tuning, applied_level(in.hp1), applied_level(in.hp2));
     const bool valve_defrost = in.hp1.valve_defrost || in.hp2.valve_defrost;
     if (valve_defrost && topology(current.hp1_level, current.hp2_level) == 1 && single.valid && have_best &&
         best.active_count == 2)
@@ -692,7 +730,8 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
         chosen = current;
         reason = Reason::HOLD_ACTIVE;
       } else {
-        const auto upshift = upshift_held_single(in, tuning, chosen, tie_band_w, maximum_error_w);
+        const LevelSelectionInput request_selection{in, in.requested_w, selection_thermal_scale};
+        const auto upshift = upshift_held_single(request_selection, tuning, chosen, tie_band_w, maximum_error_w);
         if (upshift.valid) {
           chosen = upshift;
           reason = Reason::BETTER_HEAT;
@@ -709,7 +748,7 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
       for (int step = boost_steps; step > 0; --step) {
         const int hp1 = in.hp2.valve_defrost ? std::min(kMaxLevel, chosen.hp1_level + step) : chosen.hp1_level;
         const int hp2 = in.hp1.valve_defrost ? std::min(kMaxLevel, chosen.hp2_level + step) : chosen.hp2_level;
-        const auto boosted = make_candidate(in, tuning, hp1, hp2, target_w);
+        const auto boosted = selection_candidate(selection, tuning, hp1, hp2);
         if (boosted.valid && (hp1 > chosen.hp1_level || hp2 > chosen.hp2_level)) {
           chosen = boosted;
           reason = Reason::DEFROST_BOOST;
@@ -723,7 +762,7 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
       // entries rather than copying the other HP's numeric stand.
       Candidate lead;
       for (int level = 1; level <= kMaxLevel; ++level) {
-        const auto candidate = make_candidate(in, tuning, in.lead_hp1 ? level : 0, in.lead_hp1 ? 0 : level, target_w);
+        const auto candidate = selection_candidate(selection, tuning, in.lead_hp1 ? level : 0, in.lead_hp1 ? 0 : level);
         if (candidate.valid && candidate.error_w <= chosen.error_w + keep_margin_w &&
             candidate.electrical_w <= chosen.electrical_w + power_margin_w &&
             candidate.over_soft_w <= chosen.over_soft_w + 1.0f &&
@@ -742,8 +781,8 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
           if (hp.candidate.must_stop || previous <= 0) return 0;
           return proposed > 0 ? proposed : previous;
         };
-        const auto retained = make_candidate(in, tuning, retained_level(in.hp1, chosen.hp1_level),
-                                             retained_level(in.hp2, chosen.hp2_level), target_w);
+        const auto retained = selection_candidate(selection, tuning, retained_level(in.hp1, chosen.hp1_level),
+                                                  retained_level(in.hp2, chosen.hp2_level));
         if (retained.valid) chosen = retained, reason = Reason::KEEP_CURRENT;
       }
     }

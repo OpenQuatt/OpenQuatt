@@ -420,7 +420,6 @@ class Runtime {
         config.topology_heat_advantage_w, demand_input.rated_w * config.defrost_comp_min_house_fraction,
         config.defrost_comp_boost_steps,
     };
-    dispatch_tuning.thermal_scale = hydronic_correction.scale;
     float minimum_viable_w = NAN;
     int minimum_viable_level = 0;
     const auto include_minimum = [&](const oq_power_house_dispatch::HpInput& hp) {
@@ -430,10 +429,9 @@ class Runtime {
         if (!estimate.allowed || !estimate.thermal_valid || !std::isfinite(estimate.thermal_w) ||
             estimate.thermal_w <= 0.0f)
           continue;
-        const float corrected_thermal_w = estimate.thermal_w * dispatch_tuning.thermal_scale;
-        if (!std::isfinite(minimum_viable_w) || corrected_thermal_w < minimum_viable_w ||
-            (corrected_thermal_w == minimum_viable_w && level < minimum_viable_level)) {
-          minimum_viable_w = corrected_thermal_w;
+        if (!std::isfinite(minimum_viable_w) || estimate.thermal_w < minimum_viable_w ||
+            (estimate.thermal_w == minimum_viable_w && level < minimum_viable_level)) {
+          minimum_viable_w = estimate.thermal_w;
           minimum_viable_level = level;
         }
       }
@@ -605,7 +603,11 @@ class Runtime {
     const float supervisory_limit_adjustment_w = requested_w - before_supervisory_limit_w;
     const bool request_active = std::isfinite(requested_w) && requested_w > 0.0f;
     dispatch_input.requested_w = requested_w;
-    dispatch_tuning.extension_floor_active = run_ext_decision.floor_active && !oq_boiler_only_runtime::requested();
+    const bool oil_return_hold_active = oq_power_house_dispatch::tail_active(this->dispatch_state_.oil_return, now_ms,
+                                                                             oq_power_house_dispatch::kOilReturnHoldMs);
+    const float selection_thermal_scale = oq_power_house_dispatch::eligible_thermal_selection_scale(
+        hydronic_correction.scale, run_ext_decision.next.phase == oq_power_house_run_extension::Phase::RUNNING,
+        oil_return_hold_active);
     // Recovery and run-extension floors formerly rounded upward. Preserve
     // their strict lower defrost boundary without rounding the watt request.
     if (recovery_floor_active || run_ext_decision.floor_active) {
@@ -671,7 +673,7 @@ class Runtime {
 #endif
     auto dispatch = oq_power_house_dispatch::decide_dispatch(dispatch_input, dispatch_tuning, this->dispatch_state_,
                                                              &oq_water_performance::CandidateModel::confirmed_power,
-                                                             pending_single, handoff_evidence);
+                                                             pending_single, handoff_evidence, selection_thermal_scale);
 #if OQ_TOPOLOGY_DUO
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
     const auto current_topology = oq_power_house_dispatch::topology(retained_hp1, retained_hp2);
@@ -721,7 +723,7 @@ class Runtime {
         };
         dispatch = oq_power_house_dispatch::retain_running_topology(
             dispatch_input, dispatch_tuning, dispatch, pump_w, &oq_water_performance::CandidateModel::confirmed_power,
-            {comparison_levels(0), comparison_levels(1)});
+            {comparison_levels(0), comparison_levels(1)}, selection_thermal_scale);
       }
     }
 #endif
@@ -739,7 +741,7 @@ class Runtime {
                                                             retained_hp2, recovery_base_w, room_c, setpoint_c);
     this->defrost_recovery_extra_w_ = oq_power_house_dispatch::apply_defrost_recovery(
         dispatch_input, dispatch_tuning, run_ext_decision.floor_active ? 0.0f : recovery_w, request_limit_w, dispatch);
-    if (hydronic_correction.applied) {
+    if (hydronic_correction.applied && selection_thermal_scale != 1.0f) {
       this->last_hydronic_correction_ = {true,
                                          hydronic_correction.scale,
                                          hydronic_correction.measured_w,

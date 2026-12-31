@@ -68,14 +68,30 @@ void test_hydronic_correction_can_select_a_better_compressor_level() {
 
   auto in = input();
   in.requested_w = 2400.0f;
-  auto dispatch_tuning = tuning();
+  const auto dispatch_tuning = tuning();
   const auto uncorrected = decide_dispatch(in, dispatch_tuning, {});
   assert(uncorrected.output_valid && uncorrected.hp1_level == 2);
 
-  dispatch_tuning.thermal_scale = thermal_correction_scale(1600.0f, 2000.0f);
-  const auto corrected = decide_dispatch(in, dispatch_tuning, {});
+  const auto neutral = decide_dispatch(in, dispatch_tuning, {}, nullptr, {}, nullptr, 1.0f);
+  assert(neutral.hp1_level == uncorrected.hp1_level && neutral.expected_w == uncorrected.expected_w &&
+         neutral.capacity_w == uncorrected.capacity_w && neutral.deficit_w == uncorrected.deficit_w &&
+         neutral.saturated == uncorrected.saturated);
+  const auto corrected =
+      decide_dispatch(in, dispatch_tuning, {}, nullptr, {}, nullptr, thermal_correction_scale(1600.0f, 2000.0f));
   assert(corrected.output_valid && corrected.hp1_level == 3 && corrected.expected_w == 2400.0f);
   assert(in.hp1.levels[corrected.hp1_level].electrical_w == 300.0f);
+  assert(corrected.capacity_w == 8000.0f && corrected.deficit_w == 0.0f);
+
+  in.requested_w = 9000.0f;
+  const auto corrected_saturated = decide_dispatch(in, dispatch_tuning, {}, nullptr, {}, nullptr, 0.8f);
+  assert(corrected_saturated.capacity_w == 8000.0f && corrected_saturated.deficit_w == 1000.0f &&
+         corrected_saturated.expected_w == 8000.0f && corrected_saturated.saturated);
+  auto constrained = dispatch_tuning;
+  constrained.soft_limit_w = constrained.peak_limit_w = 250.0f;
+  in.requested_w = 2400.0f;
+  const auto electrical_limited = decide_dispatch(in, constrained, {}, nullptr, {}, nullptr, 0.8f);
+  assert(electrical_limited.hp1_level == 2 && electrical_limited.expected_w == 1600.0f &&
+         electrical_limited.capacity_w == 1600.0f);
 }
 void expect_safe(const DispatchDecision& out, const DispatchInput& in, const DispatchTuning& cfg) {
   assert(out.hp1_level >= 0 && out.hp1_level <= kMaxLevel && out.hp2_level >= 0 && out.hp2_level <= kMaxLevel);
@@ -174,6 +190,10 @@ void test_feedback_hold_prefers_upshift_before_starting_peer() {
 
     in.requested_w = 2000.0f;
     check(2, 0);
+    const auto corrected_feedback_hold = decide_dispatch(in, limits, {}, nullptr, pending_single, nullptr, 0.8f);
+    assert(corrected_feedback_hold.hp1_level == (hp1_running ? 2 : 0) &&
+           corrected_feedback_hold.hp2_level == (hp1_running ? 0 : 2) && corrected_feedback_hold.expected_w == 1600.0f);
+    assert(in.requested_w == 2000.0f);
     in.requested_w = 3000.0f;
     check(4, 0);
     idle.levels[1].thermal_w = 500.0f;
@@ -990,38 +1010,58 @@ void test_run_extension_floor_ignores_hydronic_correction_during_dispatch() {
   const auto decision = extension::evaluate(extension_input, {}, extension_state);
   assert(decision.next.phase == extension::Phase::EXTENDING && decision.floor_active);
 
-  cfg.extension_floor_active = decision.floor_active;
   in.requested_w = extension::apply_to_request(decision, extension_input.base_requested_w);
-  const auto extended_without_correction = decide_dispatch(in, cfg, {});
+  const float extending_scale = eligible_thermal_selection_scale(0.8f, false, false);
+  assert(extending_scale == 1.0f);
+  const auto extended_without_correction = decide_dispatch(in, cfg, {}, nullptr, {}, nullptr, extending_scale);
   assert(extended_without_correction.hp1_level == 2);
 
-  cfg.thermal_scale = 0.8f;
-  auto normal_tuning = cfg;
-  normal_tuning.extension_floor_active = false;
-  assert(decide_dispatch(in, normal_tuning, {}).hp1_level == 3);
-  const auto extended_with_correction = decide_dispatch(in, cfg, {});
-  assert(extended_with_correction.hp1_level == 2);
-
-  cfg.thermal_scale = 1.1f;
-  const auto extended_with_same_level_correction = decide_dispatch(in, cfg, {});
-  assert(extended_with_same_level_correction.hp1_level == extended_without_correction.hp1_level);
-  assert(extended_with_same_level_correction.hp2_level == extended_without_correction.hp2_level);
-  assert(extended_with_same_level_correction.owner_hp == extended_without_correction.owner_hp);
-  assert(extended_with_same_level_correction.reason == extended_without_correction.reason);
-  assert(extended_with_same_level_correction.capacity_w == extended_without_correction.capacity_w);
-  assert(extended_with_same_level_correction.deficit_w == extended_without_correction.deficit_w);
-  assert(extended_with_same_level_correction.expected_w == extended_without_correction.expected_w);
-  assert(extended_with_same_level_correction.output_valid == extended_without_correction.output_valid);
-  assert(extended_with_same_level_correction.saturated == extended_without_correction.saturated);
+  const float running_scale = eligible_thermal_selection_scale(0.8f, true, false);
+  assert(running_scale == 0.8f);
+  const auto running_with_correction = decide_dispatch(in, cfg, {}, nullptr, {}, nullptr, running_scale);
+  assert(running_with_correction.hp1_level == 3 && running_with_correction.expected_w == 2400.0f);
+  const auto extended_with_correction =
+      decide_dispatch(in, cfg, {}, nullptr, {}, nullptr, eligible_thermal_selection_scale(0.8f, false, false));
+  assert(extended_with_correction.hp1_level == extended_without_correction.hp1_level);
+  assert(extended_with_correction.expected_w == extended_without_correction.expected_w &&
+         extended_with_correction.capacity_w == extended_without_correction.capacity_w &&
+         extended_with_correction.deficit_w == extended_without_correction.deficit_w);
 
   extension_input.base_requested_w = 2400.0f;
   const auto normal_decision = extension::evaluate(extension_input, {}, decision.next);
   assert(normal_decision.next.phase == extension::Phase::RUNNING && !normal_decision.floor_active);
-  cfg.extension_floor_active = normal_decision.floor_active;
-  cfg.thermal_scale = 1.0f;
   in.requested_w = extension::apply_to_request(normal_decision, extension_input.base_requested_w);
-  const auto ordinary = decide_dispatch(in, cfg, {});
-  assert(ordinary.hp1_level == 2);
+  const auto ordinary = decide_dispatch(
+      in, cfg, {}, nullptr, {}, nullptr,
+      eligible_thermal_selection_scale(0.8f, normal_decision.next.phase == extension::Phase::RUNNING, false));
+  assert(ordinary.hp1_level == 3 && ordinary.expected_w == 2400.0f);
+}
+
+void test_oil_return_tail_disables_hydronic_selection_until_expiry() {
+  auto in = input();
+  in.requested_w = 2400.0f;
+  const auto cfg = tuning();
+  DispatchState state = observe_protection({}, {1000U, false, false, true, 0, 0});
+  assert(tail_active(state.oil_return, 1000U, kOilReturnHoldMs));
+  assert(eligible_thermal_selection_scale(0.8f, true, true) == 1.0f);
+
+  state = observe_protection(state, {2000U, false, false, false, 0, 0});
+  const uint32_t tail_expiry_ms = 2000U + kOilReturnHoldMs;
+  assert(tail_active(state.oil_return, tail_expiry_ms - 1U, kOilReturnHoldMs));
+  const float tail_scale = eligible_thermal_selection_scale(
+      0.8f, true, tail_active(state.oil_return, tail_expiry_ms - 1U, kOilReturnHoldMs));
+  const auto during_tail = decide_dispatch(in, cfg, state, nullptr, {}, nullptr, tail_scale);
+  assert(tail_scale == 1.0f && during_tail.hp1_level == 2 && during_tail.expected_w == 2000.0f &&
+         during_tail.capacity_w == 10000.0f);
+
+  state = observe_protection(state, {tail_expiry_ms, false, false, false, 0, 0});
+  assert(!tail_active(state.oil_return, tail_expiry_ms, kOilReturnHoldMs));
+  const float after_tail_scale =
+      eligible_thermal_selection_scale(0.8f, true, tail_active(state.oil_return, tail_expiry_ms, kOilReturnHoldMs));
+  const auto after_tail = decide_dispatch(in, cfg, state, nullptr, {}, nullptr, after_tail_scale);
+  assert(after_tail_scale == 0.8f && after_tail.hp1_level == 3 && after_tail.expected_w == 2400.0f &&
+         after_tail.capacity_w == 8000.0f);
+  assert(in.requested_w == 2400.0f);
 }
 
 void test_cold_weather_boiler_assist_tracks_remaining_demand() {
@@ -1126,14 +1166,10 @@ void test_duo_holds_and_boost() {
   }
   out = decide_dispatch(in, cfg, {});
   assert(out.hp2_level == 3 && out.reason == Reason::LESS_POWER);
-  cfg.extension_floor_active = true;
-  cfg.thermal_scale = 0.8f;
   out = decide_dispatch(in, cfg, observe_protection({}, {10, true, false, false, 3, 0}));
   assert(out.hp1_level == 3 && out.reason == Reason::DEFROST_HOLD);
   out = decide_dispatch(in, cfg, observe_protection({}, {10, false, false, true, 3, 0}));
   assert(out.hp1_level == 3 && out.reason == Reason::OIL_RETURN_HOLD);
-  cfg.extension_floor_active = false;
-  cfg.thermal_scale = 1.0f;
   in.hp1.candidate.link_suspect = true;
   out = decide_dispatch(in, cfg, {});
   assert(out.hp1_level == 3 && out.hp2_level == 0 && out.reason == Reason::KEEP_CURRENT);
@@ -1146,7 +1182,7 @@ void test_duo_holds_and_boost() {
   in.hp1.levels[1] = {true, true, true, 1000, 300};
   in.hp1.levels[2] = {true, true, true, 1140, 200};
   in.hp1.levels[3] = {true, true, true, 1280, 100};
-  assert(pick_topology(in, cfg, 1000, 1, 150).hp1_level == 2);
+  assert(select_candidate_level({in, 1000.0f, 1.0f}, cfg, 1, 150.0f).hp1_level == 2);
   in = input(true);
   in.hp1.defrost = true;
   assert(decide_dispatch(in, cfg, {}).owner_hp == 1);
@@ -1155,7 +1191,6 @@ void test_duo_holds_and_boost() {
   in = input(true);
   in.requested_w = 7000;
   in.hp1.valve_defrost = true;
-  cfg.extension_floor_active = true;
   for (auto* selected : {&in.hp1, &in.hp2})
     for (int level = 1; level <= kMaxLevel; ++level)
       selected->levels[level] =
@@ -1164,9 +1199,9 @@ void test_duo_holds_and_boost() {
   out = decide_dispatch(in, cfg, {});
   assert(out.reason == Reason::DEFROST_BOOST && out.hp1_level + out.hp2_level == 4);
   expect_safe(out, in, cfg);
-  cfg.thermal_scale = 0.8f;
-  out = decide_dispatch(in, cfg, {});
-  assert(out.reason == Reason::DEFROST_BOOST && out.hp1_level + out.hp2_level == 4);
+  const auto neutral_scale_boost = decide_dispatch(in, cfg, {}, nullptr, {}, nullptr, 1.0f);
+  assert(neutral_scale_boost.reason == out.reason && neutral_scale_boost.hp1_level == out.hp1_level &&
+         neutral_scale_boost.hp2_level == out.hp2_level);
   cfg.defrost_boost_min_w = in.requested_w;
   assert(decide_dispatch(in, cfg, {}).reason == Reason::DEFROST_BOOST);
   cfg.defrost_boost_min_w = std::nextafter(in.requested_w, INFINITY);
@@ -1222,7 +1257,7 @@ void test_mixed_generations_dispatch_with_individual_frequency_limits() {
   assert(in.hp1.levels[2].allowed && !in.hp2.levels[2].allowed);
 
   const DispatchTuning tuning{4000.0f, 4000.0f};
-  const auto best_single = pick_topology(in, tuning, in.requested_w, 1, 0.0f);
+  const auto best_single = select_candidate_level({in, in.requested_w, 1.0f}, tuning, 1, 0.0f);
   assert(best_single.valid && best_single.thermal_w + tuning.topology_heat_advantage_w < in.requested_w);
   const auto out = decide_dispatch(in, tuning, {});
   assert(out.output_valid && !out.saturated && out.hp1_level > 0 && out.hp2_level > 0);
@@ -1370,6 +1405,7 @@ int main() {
   test_extension_uses_only_active_units();
   test_actuator_hold_constrains_owner_swap();
   test_feedback_hold_prefers_upshift_before_starting_peer();
+  test_oil_return_tail_disables_hydronic_selection_until_expiry();
   test_duo_handoff_waits_for_measured_successor();
   test_duo_handoff_expires_with_the_first_physical_run();
   test_duo_handoff_with_boiler_assist();
