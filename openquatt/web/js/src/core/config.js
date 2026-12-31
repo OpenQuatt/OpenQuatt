@@ -1808,6 +1808,7 @@
     "curveCapacityMode",
     "phouseHouse",
     "phouseReq",
+    "phHydronicCorrectionScaleFactor",
     "hpCapacity",
     "hpDeficit",
     "duoOptimizerReason",
