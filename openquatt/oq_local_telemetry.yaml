@@ -27,6 +27,9 @@ openquatt_local_telemetry:
   enable_switch: oq_local_telemetry_enabled
   supply_temp_out: water_supply_temp_ha
   supply_valid_out: water_supply_temp_valid_ha
+  room_temp_out: api_input_room_temperature
+  room_setpoint_out: api_input_room_setpoint
+  heating_enable_out: api_input_heating_enable
   hp1:
     online: hp1_is_online
     working_mode: hp1_working_mode

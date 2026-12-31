@@ -64,6 +64,10 @@ struct OduSnapshot {
 struct ExternalSupplyInput {
   bool valid{false};
   float water_supply_temp_c{NAN};
+  bool room_valid{false};
+  float room_temp_c{NAN};
+  float room_setpoint_c{NAN};
+  bool heating_enable{false};
 };
 
 inline void write_u16_le(uint8_t* dst, uint16_t v) {
@@ -180,8 +184,10 @@ inline size_t encode_supply_frame(const ExternalSupplyInput& in, uint8_t* out, s
   out[2] = 'T';
   out[3] = kVersion;
   out[4] = static_cast<uint8_t>(FrameType::EXTERNAL_SUPPLY);
-  out[5] = in.valid ? 1U : 0U;
+  out[5] = (in.valid ? 1U : 0U) | (in.room_valid ? 2U : 0U) | (in.heating_enable ? 4U : 0U);
   write_i16_le(out + 6, encode_centi(in.water_supply_temp_c));
+  write_i16_le(out + 8, encode_centi(in.room_temp_c));
+  write_i16_le(out + 10, encode_centi(in.room_setpoint_c));
   return kSupplyFrameLen;
 }
 
@@ -189,8 +195,12 @@ inline bool decode_supply_frame(const uint8_t* buf, size_t len, ExternalSupplyIn
   if (buf == nullptr || len < kSupplyFrameLen) return false;
   if (buf[0] != 'O' || buf[1] != 'Q' || buf[2] != 'T' || buf[3] != kVersion) return false;
   if (buf[4] != static_cast<uint8_t>(FrameType::EXTERNAL_SUPPLY)) return false;
-  out.valid = buf[5] != 0U;
+  out.valid = (buf[5] & 1U) != 0U;
+  out.room_valid = (buf[5] & 2U) != 0U;
+  out.heating_enable = (buf[5] & 4U) != 0U;
   out.water_supply_temp_c = decode_centi(read_i16_le(buf + 6));
+  out.room_temp_c = decode_centi(read_i16_le(buf + 8));
+  out.room_setpoint_c = decode_centi(read_i16_le(buf + 10));
   return true;
 }
 

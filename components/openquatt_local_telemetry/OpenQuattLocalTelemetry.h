@@ -5,6 +5,7 @@
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/globals/globals_component.h"
+#include "esphome/components/number/number.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/socket/socket.h"
 #include "esphome/components/switch/switch.h"
@@ -21,6 +22,11 @@ class OpenQuattLocalTelemetry : public Component {
   void set_supply_outputs(sensor::Sensor* temp_out, binary_sensor::BinarySensor* valid_out) {
     this->supply_temp_out_ = temp_out;
     this->supply_valid_out_ = valid_out;
+  }
+  void set_thermostat_outputs(number::Number* room_temp, number::Number* room_setpoint, switch_::Switch* heat_en) {
+    this->room_temp_out_ = room_temp;
+    this->room_setpoint_out_ = room_setpoint;
+    this->heating_enable_out_ = heat_en;
   }
 
   void set_unit(uint8_t idx, globals::GlobalsComponent<bool>* online, sensor::Sensor* working_mode,
@@ -80,6 +86,9 @@ class OpenQuattLocalTelemetry : public Component {
   switch_::Switch* enable_switch_{nullptr};
   sensor::Sensor* supply_temp_out_{nullptr};
   binary_sensor::BinarySensor* supply_valid_out_{nullptr};
+  number::Number* room_temp_out_{nullptr};
+  number::Number* room_setpoint_out_{nullptr};
+  switch_::Switch* heating_enable_out_{nullptr};
   UnitRefs units_[2]{};
   std::unique_ptr<socket::Socket> socket_{nullptr};
   uint32_t last_tx_ms_{0U};

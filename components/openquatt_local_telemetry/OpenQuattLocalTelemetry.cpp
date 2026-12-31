@@ -105,6 +105,17 @@ void OpenQuattLocalTelemetry::poll_rx_() {
       if (supply.valid && std::isfinite(supply.water_supply_temp_c) && this->supply_temp_out_ != nullptr) {
         this->supply_temp_out_->publish_state(supply.water_supply_temp_c);
       }
+      if (supply.room_valid) {
+        if (std::isfinite(supply.room_temp_c) && this->room_temp_out_ != nullptr) {
+          this->room_temp_out_->publish_state(supply.room_temp_c);
+        }
+        if (std::isfinite(supply.room_setpoint_c) && this->room_setpoint_out_ != nullptr) {
+          this->room_setpoint_out_->publish_state(supply.room_setpoint_c);
+        }
+        if (this->heating_enable_out_ != nullptr) {
+          this->heating_enable_out_->publish_state(supply.heating_enable);
+        }
+      }
     }
   }
 }

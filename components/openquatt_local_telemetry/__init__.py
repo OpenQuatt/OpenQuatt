@@ -1,10 +1,10 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.components import binary_sensor, globals as globals_comp, sensor, socket, switch
+from esphome.components import binary_sensor, globals as globals_comp, number, sensor, socket, switch
 from esphome.const import CONF_ID, CONF_PORT
 
 DEPENDENCIES = ["network"]
-AUTO_LOAD = ["binary_sensor", "sensor", "socket", "switch"]
+AUTO_LOAD = ["binary_sensor", "number", "sensor", "socket", "switch"]
 
 ns = cg.esphome_ns.namespace("openquatt_local_telemetry")
 OpenQuattLocalTelemetry = ns.class_("OpenQuattLocalTelemetry", cg.Component)
@@ -15,6 +15,9 @@ CONF_HP1 = "hp1"
 CONF_HP2 = "hp2"
 CONF_SUPPLY_TEMP_OUT = "supply_temp_out"
 CONF_SUPPLY_VALID_OUT = "supply_valid_out"
+CONF_ROOM_TEMP_OUT = "room_temp_out"
+CONF_ROOM_SETPOINT_OUT = "room_setpoint_out"
+CONF_HEATING_ENABLE_OUT = "heating_enable_out"
 
 UNIT_SCHEMA = cv.Schema(
     {
@@ -59,6 +62,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_HP2): UNIT_SCHEMA,
             cv.Optional(CONF_SUPPLY_TEMP_OUT): cv.use_id(sensor.Sensor),
             cv.Optional(CONF_SUPPLY_VALID_OUT): cv.use_id(binary_sensor.BinarySensor),
+            cv.Optional(CONF_ROOM_TEMP_OUT): cv.use_id(number.Number),
+            cv.Optional(CONF_ROOM_SETPOINT_OUT): cv.use_id(number.Number),
+            cv.Optional(CONF_HEATING_ENABLE_OUT): cv.use_id(switch.Switch),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     socket.consume_sockets(1, "openquatt_local_telemetry", socket.SocketType.UDP),
@@ -92,5 +98,13 @@ async def to_code(config):
             var.set_supply_outputs(
                 await cg.get_variable(config[CONF_SUPPLY_TEMP_OUT]),
                 await cg.get_variable(config[CONF_SUPPLY_VALID_OUT]),
+            )
+        )
+    if CONF_ROOM_TEMP_OUT in config and CONF_ROOM_SETPOINT_OUT in config and CONF_HEATING_ENABLE_OUT in config:
+        cg.add(
+            var.set_thermostat_outputs(
+                await cg.get_variable(config[CONF_ROOM_TEMP_OUT]),
+                await cg.get_variable(config[CONF_ROOM_SETPOINT_OUT]),
+                await cg.get_variable(config[CONF_HEATING_ENABLE_OUT]),
             )
         )
