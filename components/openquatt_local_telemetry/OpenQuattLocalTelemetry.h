@@ -3,7 +3,8 @@
 #include <cstdint>
 #include <memory>
 
-#include "esphome/components/binary_sensor/binary_sensor.h"`n#include "esphome/components/globals/globals_component.h"
+#include "esphome/components/binary_sensor/binary_sensor.h"
+#include "esphome/components/globals/globals_component.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/socket/socket.h"
 #include "esphome/components/switch/switch.h"
