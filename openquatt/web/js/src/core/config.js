@@ -752,6 +752,7 @@
     ["hp2FourWay", DOMAIN_BINARY_SENSOR, "HP2 - 4-Way valve"],
     // Chill coordination (oq_chill_coordination.yaml). Every entity is optional so
     // the whole tab/section disappears when the package is not compiled in.
+    ["localUdpTelemetry", DOMAIN_SWITCH, "Local UDP Telemetry"],
     ["chillSupportEnabled", DOMAIN_SWITCH, "Chill-ondersteuning"],
     ["chillEnabled1", DOMAIN_SWITCH, "Chill 1 ingeschakeld"],
     ["chillHeatAssist1", DOMAIN_SWITCH, "Chill 1 verwarmen-assist"],
