@@ -5,13 +5,44 @@ stable tag with the frozen release SHA, not just dev's latest commit or PR title
 Use a different baseline only when explicitly requested. Read the actual PRs,
 important discussions and relevant diffs before making user-facing claims.
 
+## Cover every OpenQuatt product
+
+One announcement covers everything a user can update. For each stable firmware
+release, check all four products for changes since the previous stable firmware
+release, also when the request only mentions the firmware:
+
+| Product | Where to look | Announce when |
+| --- | --- | --- |
+| OpenQuatt firmware | This repository, previous stable tag to release SHA | Release Build has published it |
+| Chill | [OpenChill](https://github.com/OpenQuatt/OpenChill) releases, `docs/releases/` and unreleased commits on `main`; news about the board itself | The OpenChill release is published |
+| Cloud | `OpenQuatt/Cloud`, commits on `main` | The change is deployed on cloud.openquatt.nl |
+| App | `OpenQuatt/MobileApp`, version tags and their messages | The version is live in both the App Store and Google Play |
+
+- Mention every product with user-facing changes. Leave out a product without
+  them instead of writing that nothing changed, and record in the release report
+  that it was checked.
+- Compare with the previous announcement as well as the dates: pick up what was
+  not live back then and do not repeat what was already announced.
+- Verify availability at the source, not from a tag or merge. If something is
+  finished but not live, ask the release owner whether to release it along, wait,
+  or keep it for the next announcement.
+- Unreleased OpenChill changes call for that same question. An OpenChill release
+  follows its own `docs/releasing.md`. Publish it after the OpenQuatt release when
+  it depends on it, and before posting the announcement.
+- Say what a feature needs: minimum OpenQuatt, OpenChill or app version, a switch
+  to enable, or an update order. Describe a feature that spans products once.
+- Use the fixed headings **❄️ Chill** and **📱 App en cloud** in all three formats.
+  Include the store links when the app is mentioned.
+- The cloud and app repositories are private. Without access, ask the release
+  owner for the changes instead of guessing or silently skipping them.
+
 ## Editorial checklist
 
 - Write simple, concise Dutch. Group related firmware and UI work by user
   outcome; improvements to existing features are not new introductions.
 - Follow the preceding release's thematic layout, not a mandatory New/Fixed
   taxonomy. Aim for 250-400 words on GitHub, Tweakers and Discord; essential
-  upgrade warnings may need more space. Patch notes are shorter.
+  upgrade warnings and the Chill, app and cloud sections may need more space. Patch notes are shorter.
 - Put breaking changes, changed defaults, backup/recovery actions and data loss
   early. Mention longer updates or extra restarts when the candidate requires
   them; do not copy a one-time migration warning into every subsequent release.
@@ -57,6 +88,16 @@ thematic sections and the changelog. Retain the familiar thematic emoji headings
 
 [Korte toelichting op het praktische resultaat.]
 
+## ❄️ Chill
+
+- [Wijziging in OpenQuatt of OpenChill, met de benodigde versies.]
+
+## 📱 App en cloud
+
+- [Wijziging in de app of cloud, met de benodigde firmware.]
+
+Download de app in de [App Store](https://apps.apple.com/nl/app/openquatt/id6845551711) of [Google Play](https://play.google.com/store/apps/details?id=nl.openquatt.app).
+
 ## 🔧 Kleinere verbeteringen
 
 - [Gebruikersgerichte wijziging.]
@@ -87,6 +128,16 @@ Deliver raw UBB in `.txt`, not Markdown. Use closed `[h1]`, `[h2]`, `[h3]`,
 
 [Korte toelichting.]
 
+[h2]❄️ Chill[/h2]
+
+• [Wijziging in OpenQuatt of OpenChill, met de benodigde versies.]
+
+[h2]📱 App en cloud[/h2]
+
+• [Wijziging in de app of cloud, met de benodigde firmware.]
+
+Download de app in de [url=https://apps.apple.com/nl/app/openquatt/id6845551711]App Store[/url] of [url=https://play.google.com/store/apps/details?id=nl.openquatt.app]Google Play[/url].
+
 [h2]🔧 Kleinere verbeteringen[/h2]
 
 • [Wijziging.]
@@ -116,6 +167,16 @@ first message and the links in the last.
 ### 🏠 [Belangrijkste thema]
 
 - [Wijziging.]
+
+### ❄️ Chill
+
+- [Wijziging in OpenQuatt of OpenChill, met de benodigde versies.]
+
+### 📱 App en cloud
+
+- [Wijziging in de app of cloud, met de benodigde firmware.]
+
+Download de app in de [App Store](<https://apps.apple.com/nl/app/openquatt/id6845551711>) of [Google Play](<https://play.google.com/store/apps/details?id=nl.openquatt.app>).
 
 ### 🔧 Kleinere verbeteringen
 
