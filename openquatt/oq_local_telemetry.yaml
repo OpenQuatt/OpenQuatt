@@ -20,6 +20,19 @@ switch:
     restore_mode: RESTORE_DEFAULT_OFF
     optimistic: true
 
+sensor:
+  - platform: template
+    id: oq_cic_flow_lph
+    internal: true
+    update_interval: never
+    on_value:
+      - lambda: |-
+          if (std::isfinite(x) && x >= 0.0f) {
+            const uint64_t now = oq_sources::monotonic_ms();
+            oq_sources::controller_flow.observe(x, now, true);
+            oq_sources::controller_filtered_flow.observe(x, now, true);
+          }
+
 openquatt_local_telemetry:
   id: oq_local_telemetry_transport
   port: 18531
@@ -30,7 +43,7 @@ openquatt_local_telemetry:
   room_temp_out: api_input_room_temperature
   room_setpoint_out: api_input_room_setpoint
   heating_enable_out: api_input_heating_enable
-  flow_out: flow_rate_controller
+  flow_out: oq_cic_flow_lph
   hp1:
     online: hp1_is_online
     working_mode: hp1_working_mode
