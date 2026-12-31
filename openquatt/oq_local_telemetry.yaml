@@ -31,7 +31,6 @@ openquatt_local_telemetry:
   room_setpoint_out: api_input_room_setpoint
   heating_enable_out: api_input_heating_enable
   flow_out: flow_rate_controller
-  flow_out: flow_rate_controller
   hp1:
     online: hp1_is_online
     working_mode: hp1_working_mode
