@@ -2572,6 +2572,11 @@ export default {
   },
   settingsIntegrations: {
     groupIntegrations: "Integratie",
+    cicCommTitle: "CiC-data communicatie",
+    cicCommCopy: "Wisselt live meetwaarden en vraag-signalen lokaal uit met een externe CiC-bridge (Quatt-app & CiC-sensoren) zonder Home Assistant of MQTT.",
+    cicCommEnableLabel: "CiC-data communicatie inschakelen",
+    cicCommEnableHint: "Stuurt elke 2 seconden een lokaal UDP-broadcastpakket en accepteert retourdata op poort 18531.",
+    cicCommEnableNote: "Standaard uitgeschakeld. Geen cloud- of Home Assistant-verbinding vereist.",
     otTitle: "OpenTherm",
     otCopy: "Kies welke verbindingen je gebruikt.",
     otSwitchTitle: "OpenTherm-thermostaat",

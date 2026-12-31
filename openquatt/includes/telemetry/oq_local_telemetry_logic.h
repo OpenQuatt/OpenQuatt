@@ -80,13 +80,9 @@ inline uint16_t read_u16_le(const uint8_t* src) {
   return static_cast<uint16_t>(src[0]) | (static_cast<uint16_t>(src[1]) << 8U);
 }
 
-inline void write_i16_le(uint8_t* dst, int16_t v) {
-  write_u16_le(dst, static_cast<uint16_t>(v));
-}
+inline void write_i16_le(uint8_t* dst, int16_t v) { write_u16_le(dst, static_cast<uint16_t>(v)); }
 
-inline int16_t read_i16_le(const uint8_t* src) {
-  return static_cast<int16_t>(read_u16_le(src));
-}
+inline int16_t read_i16_le(const uint8_t* src) { return static_cast<int16_t>(read_u16_le(src)); }
 
 inline int16_t encode_centi(float v) {
   if (!std::isfinite(v)) return INT16_MIN;
@@ -96,9 +92,7 @@ inline int16_t encode_centi(float v) {
   return static_cast<int16_t>(scaled);
 }
 
-inline float decode_centi(int16_t raw) {
-  return raw == INT16_MIN ? NAN : static_cast<float>(raw) * 0.01f;
-}
+inline float decode_centi(int16_t raw) { return raw == INT16_MIN ? NAN : static_cast<float>(raw) * 0.01f; }
 
 inline uint16_t encode_deci_u16(float v) {
   if (!std::isfinite(v) || v < 0.0f) return UINT16_MAX;
@@ -106,9 +100,7 @@ inline uint16_t encode_deci_u16(float v) {
   return scaled >= static_cast<float>(UINT16_MAX - 1) ? (UINT16_MAX - 1) : static_cast<uint16_t>(scaled);
 }
 
-inline float decode_deci_u16(uint16_t raw) {
-  return raw == UINT16_MAX ? NAN : static_cast<float>(raw) * 0.1f;
-}
+inline float decode_deci_u16(uint16_t raw) { return raw == UINT16_MAX ? NAN : static_cast<float>(raw) * 0.1f; }
 
 inline size_t encode_odu_frame(const OduSnapshot& in, uint8_t* out, size_t cap) {
   if (out == nullptr || cap < kOduFrameLen) return 0U;

@@ -1309,11 +1309,11 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
     }
     return renderSettingsSection(
       t("settingsIntegrations.groupIntegrations"),
-      "CiC-data communicatie",
-      "Wisselt live meetwaarden en vraag-signalen lokaal uit met een externe CiC-bridge (Quatt-app & CiC-sensoren) zonder Home Assistant of MQTT.",
+      t("settingsIntegrations.cicCommTitle"),
+      t("settingsIntegrations.cicCommCopy"),
       `
         <div class="oq-settings-ot-connections">
-          ${renderSettingsIntegrationSwitchCard("localUdpTelemetry", "CiC-data communicatie inschakelen", "Stuurt elke 2 seconden een lokaal UDP-broadcastpakket en accepteert retourdata op poort 18531.", "Standaard uitgeschakeld. Geen cloud- of Home Assistant-verbinding vereist.")}
+          ${renderSettingsIntegrationSwitchCard("localUdpTelemetry", t("settingsIntegrations.cicCommEnableLabel"), t("settingsIntegrations.cicCommEnableHint"), t("settingsIntegrations.cicCommEnableNote"))}
         </div>
       `,
     );
