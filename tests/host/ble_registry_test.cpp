@@ -109,6 +109,63 @@ static void test_bthome_extra_fields() {
   }
 }
 
+static void test_thermopro() {
+  const uint64_t mac = 0x487E48F20C87;
+  Frame f{};
+  // TP359 capture from custom-components/ble_monitor#898. Temperature spans the manufacturer ID boundary.
+  uint8_t adv[]{13,  9, 'T', 'P', '3', '5',  '9',  ' ',  '(', '0', 'C', '8', '7',
+                ')', 2, 1,   5,   7,   0xFF, 0xC2, 0xFE, 0,   38,  1,   0x2C};
+  auto decode = [&] { return decode_advertisement(mac, adv, sizeof(adv), f); };
+  for (size_t n = 0; n < sizeof(adv); ++n) assert(!decode_advertisement(mac, adv, n, f));
+  assert(decode() && f.protocol == Protocol::THERMOPRO && f.temperature == 25.4f && f.humidity == 38);
+  assert(f.advertised_name.complete && std::string_view(f.advertised_name.text) == "TP359 (0C87)");
+  assert(f.counter == -1 && f.battery_mv == 0);
+  assert(!decode_advertisement(mac, adv + 17, 8, f));  // Manufacturer data alone is not an identifier.
+  adv[20] = 0xFF;
+  adv[22] = 53;
+  assert(decode() && f.temperature == 25.5f && f.humidity == 53);
+  adv[21] = 0xFF;
+  assert(decode() && f.temperature == -0.1f);
+  adv[22] = 0xFF;
+  assert(!decode());  // FF FF FF is an invalid sample.
+  adv[22] = 101;
+  assert(!decode());
+  adv[22] = 50;
+  adv[21] = 4;
+  assert(!decode());
+  adv[21] = 0;
+  adv[19] = 0x82;
+  adv[6] = '7';
+  assert(decode() && f.temperature == 25.5f);
+  adv[19] = 0x81;
+  assert(!decode());
+  adv[19] = 0xC2;
+  adv[6] = '6';
+  assert(!decode());
+  adv[6] = '8';
+  assert(decode());
+  adv[1] = 8;  // A shortened name could identify a different product.
+  assert(!decode());
+  adv[1] = 9;
+  adv[9] = 'X';
+  assert(!decode());
+
+  // TP357S sample from thermopro-ble. The manufacturer block may precede the name.
+  uint8_t extended[]{8, 0xFF, 0xC2, 0xEE, 0, 41, 0x22, 0x0B, 1, 7, 9, 'T', 'P', '3', '5', '7', 'S', 1, 0xFF};
+  assert(decode_advertisement(mac, extended, 17, f) && f.temperature == 23.8f && f.humidity == 41);
+  extended[15] = '8';
+  assert(decode_advertisement(mac, extended, 17, f));
+  assert(!decode_advertisement(mac, extended, sizeof(extended), f));
+  extended[18] = 9;
+  assert(!decode_advertisement(mac, extended, sizeof(extended), f));
+  extended[16] = 'X';
+  assert(!decode_advertisement(mac, extended, 17, f));
+  extended[9] = 6;
+  extended[14] = '9';
+  extended[15] = '3';
+  assert(decode_advertisement(mac, extended, 16, f));
+}
+
 static void test_thermobeacon() {
   // WS08 manufacturer data from https://github.com/theengs/decoder/issues/296.
   const uint64_t mac = 0x63D000001DCF;
@@ -394,7 +451,9 @@ static void test_switchbot() {
   c.enabled = true;
   c.paired[0].protocol = P::PVVX;
   assert(!scan.needs_scan(c, paired, t + 180003));
-  c.paired[0].protocol = P(12);
+  c.paired[0].protocol = P::THERMOPRO;
+  assert(valid_config(c) && !scan.needs_scan(c, paired, t + 180004));
+  c.paired[0].protocol = P(13);
   assert(!valid_config(c));
 }
 
@@ -403,6 +462,7 @@ int main() {
   test_bthome_v2_shelly();
   test_bthome_extra_fields();
   test_thermobeacon();
+  test_thermopro();
   test_switchbot();
   test_radio_start_limit();
   test_stock_xiaomi();
