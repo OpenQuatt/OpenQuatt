@@ -913,7 +913,7 @@ script:
     mode: single
     then:
       - lambda: |-
-          // Verzamel een compacte trendregel en sla alleen echte meetwaarden op.
+          // Gebruik voor de trend dezelfde flow als voor het actuele vermogen.
           const bool force_sample = id(oq_trend_capture_force_once);
           id(oq_trend_capture_force_once) = false;
           if (id(oq_runtime_polling_paused).state) {

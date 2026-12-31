@@ -56,6 +56,9 @@ export function normalizeCloudStatus(payload = {}) {
     error: String(payload.error || "none"),
     switching: payload.switching === true,
     pairPending: payload.pair_pending === true,
+    // null: firmware that takes no commands from the cloud.
+    remoteControl: typeof payload.remote_control === "boolean" ? payload.remote_control : null,
+    remoteSwitching: payload.remote_switching === true,
     authEnabled: payload.auth_enabled === true,
     hostAllowed: payload.host_allowed !== false,
     host: String(payload.host || "cloud.openquatt.nl"),
@@ -77,6 +80,8 @@ export function getCloudStatusSignature(status) {
     status.error,
     status.switching ? "switching" : "",
     status.pairPending ? "pair" : "",
+    status.remoteControl ? "remote" : "",
+    status.remoteSwitching ? "remote-switching" : "",
     status.authEnabled ? "auth" : "open",
     status.hostAllowed ? "host" : "foreign",
     status.csrfToken,
@@ -85,7 +90,7 @@ export function getCloudStatusSignature(status) {
 
 // A transitional state the web app keeps polling for until the firmware settles.
 export function isCloudStatusSettling(status) {
-  return Boolean(status && status.supported && (status.switching || status.state === "registering" || status.state === "unregistering"));
+  return Boolean(status && status.supported && (status.switching || status.remoteSwitching || status.state === "registering" || status.state === "unregistering"));
 }
 
 export function getCloudStateLabel(status) {

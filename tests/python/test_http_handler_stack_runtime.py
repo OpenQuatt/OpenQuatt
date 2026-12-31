@@ -264,7 +264,7 @@ class OpenQuattWebAuth {
 };
 }
 }
-constexpr uint8_t BLE_ADDR_PUBLIC=0, BLE_HCI_ADV_RPT_EVTYPE_ADV_IND=0;
+constexpr uint8_t BLE_ADDR_PUBLIC=0, BLE_HCI_ADV_RPT_EVTYPE_ADV_IND=0, BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP=4;
 struct ble_gap_event {
  int type;
  struct {struct {uint8_t val[6]; uint8_t type{};} addr; int8_t rssi; uint8_t length_data; const uint8_t* data; uint8_t event_type{};} disc;
@@ -275,7 +275,7 @@ constexpr int BLE_HS_FOREVER=-1, BLE_HS_EALREADY=1, BLE_GAP_EVENT_DISC=2, BLE_GA
 int cancels=0,stops=0,scans=0,scan_error=0,cancel_error=0;
 int (*gap_event)(ble_gap_event*,void*);
 void* current_scan;
-bool reset_before_success=false;
+bool reset_before_success=false, scan_passive=true;
 int nimble_port_init(){++starts;return ESP_OK;}
 int nimble_port_stop(){++stops;return ESP_OK;}
 int nimble_port_deinit(){return ESP_OK;}
@@ -285,8 +285,10 @@ int esp_nimble_enable(void*){ble_hs_cfg.sync_cb();return ESP_OK;}
 void esp_nimble_disable(){}
 int ble_hs_id_infer_auto(int,uint8_t* kind){*kind=0;return 0;}
 int ble_gap_disc_cancel(){++cancels;return cancel_error;}
-int ble_gap_disc(uint8_t,int,ble_gap_disc_params*,int (*cb)(ble_gap_event*,void*),void* arg){
+int ble_gap_disc(uint8_t,int duration,ble_gap_disc_params* params,int (*cb)(ble_gap_event*,void*),void* arg){
   if(reset_before_success){ble_hs_cfg.reset_cb(2);ble_hs_cfg.sync_cb();reset_before_success=false;}
+ assert(duration==(params->passive ? BLE_HS_FOREVER : 15000));
+ scan_passive=params->passive;
  ++scans;gap_event=cb;current_scan=arg;return scan_error;
 }
 """
@@ -328,6 +330,7 @@ auto *global_wifi_component = &station;
 #endif
 """
         source += implementation("nimble_scanner.h") + implementation("nimble_scanner.cpp")
+        source += implementation("switchbot.h")
         source += implementation("openquatt_ble.h") + implementation("openquatt_ble.cpp")
         room = (ROOT / "openquatt/includes/control/oq_sensor_source_runtime.h").read_text()
         source += implementation("OpenQuattBleEndpoint.cpp") + r"""
@@ -443,13 +446,14 @@ int main(){
   };
   enable(true);
   restored.loop();
-  assert(starts==1 && scans==1);
+  assert(starts==1 && scans==1 && scan_passive);
   assert(restored.submit_scan(true,out.config.revision)==Submit::ACCEPTED);
   restored.loop();
   uint8_t sample[]={7,0x16,0xd2,0xfc,0x40,0x02,0x01,0x08};
   ble_gap_event reading{BLE_GAP_EVENT_DISC,{{{1,2,3,4,5,6}},-67,sizeof(sample),sample}};
   gap_event(&reading,current_scan);
   restored.loop();
+  assert(!scan_passive && scans==2 && cancels==1);
   out.config.count=1;
   out.config.paired[0]={0x060504030201ULL,"Office",Protocol::BTHOME,false};
   out.config.room_mac=out.config.paired[0].mac;
@@ -499,27 +503,28 @@ int main(){
   assert(std::isnan(control.room_control_temperature()));
   control.resolved_room_.configuration.endpoint_generation=room_generation();
   assert(control.room_control_temperature()==20.49f);
+  assert(scan_passive && scans==3 && cancels==2);
   dma_block=31744;
   auto* old=current_scan;
   uint8_t adv[]={1,2};
   ble_gap_event packet{BLE_GAP_EVENT_DISC,{{{1,2,3,4,5,6}},-67,2,adv}};
   ble_gap_event complete{BLE_GAP_EVENT_DISC_COMPLETE,{}};
   enable(false);
-  assert(stops==0 && cancels==1 && !out.ready);
+  assert(stops==0 && cancels==3 && !out.ready);
   assert(std::isnan(control.room_control_temperature()));
   enable(true);
   restored.loop();
   assert(restored.snapshot(out) && out.ready && current_scan!=old);
   gap_event(&complete,old);
   restored.loop();
-  assert(restored.snapshot(out) && out.ready && scans==2 && starts==1);
+  assert(restored.snapshot(out) && out.ready && scans==4 && starts==1);
   enable(false);
   now+=30000;
   restored.loop();
-  assert(starts==1 && scans==2);
+  assert(starts==1 && scans==4);
   enable(true);
   restored.loop();
-  assert(starts==1 && scans==3 && !stops);
+  assert(starts==1 && scans==5 && !stops);
   restored.on_safe_shutdown();
   assert(stops==1);
 
@@ -554,10 +559,25 @@ int main(){
   scan_error=0;
   scanner.service(now+=1000);
   assert(scanner.ready());
+  old=current_scan;
+  scan_error=7;
+  scanner.service(now,true);
+  assert(!scanner.ready() && !scanner.failed());
+  gap_event(&packet,old);
+  assert(!scanner.pop(next));
+  scan_error=0;
+  scanner.service(now+=1000,true);
+  assert(scanner.ready() && scan_passive);
+  scanner.service(now+=8999,true);
+  assert(scan_passive);
+  scanner.service(++now,true);
+  assert(scanner.ready() && !scan_passive);
+  gap_event(&complete,old);
+  assert(scanner.ready());
   cancel_error=7;
   const int before_failure=cancels;
   gap_event(&packet,current_scan);
-  scanner.set_enabled(false);
+  scanner.service(now,false);  // Both attempts to cancel active discovery fail.
   assert(!scanner.ready() && scanner.failed() && stops==1);
   gap_event(&packet,current_scan);
   assert(!scanner.pop(next));
@@ -565,7 +585,7 @@ int main(){
   scanner.set_enabled(true);
   scanner.service(now+=1000);
   scanner.shutdown();
-  assert(!scanner.ready() && starts==2 && cancels==before_failure+1 && stops==1);
+  assert(!scanner.ready() && starts==2 && cancels==before_failure+2 && stops==1);
 
   NimbleScanner orphan;
   orphan.set_enabled(true);
@@ -573,7 +593,7 @@ int main(){
   orphan.service(now+=1000);
   assert(orphan.failed() && !orphan.ready() && stops==1);
   orphan.set_enabled(false);
-  assert(cancels==before_failure+2 && stops==1);
+  assert(cancels==before_failure+3 && stops==1);
   scan_error=cancel_error=0;
   disk.clear();
   OpenQuattBle missing;
@@ -590,6 +610,61 @@ int main(){
   OpenQuattBle corrupt;
   corrupt.setup();
   assert(corrupt.snapshot(out) && out.storage_unknown && out.dew_required);
+
+  // Learn the model from a response, then persist it for passive reception.
+  disk.clear();
+  marker=-1;
+  dma_block=32768;
+  config={};
+  config.enabled=true;
+  assert(save(config));
+  for (int i=7;i<=11;++i) assert(parse_protocol(protocol_name(Protocol(i)))==Protocol(i));
+  OpenQuattBle bot;
+  bot.setup();
+  bot.loop();
+  assert(bot.snapshot(out) && out.ready && scan_passive);
+  assert(bot.submit_scan(true,out.config.revision)==Submit::ACCEPTED);
+  bot.loop();
+  bot.loop();
+  assert(!scan_passive);
+  auto* expired=current_scan;
+  now+=15000;
+  gap_event(&complete,expired);
+  bot.loop();
+  assert(current_scan!=expired && !scan_passive);
+  uint8_t ident[]{6,0x16,0x3D,0xFD,'w',0,94};
+  uint8_t sb[]{14,0xff,0x69,0x09,6,5,4,3,2,1,1,2,6,0x98,53};
+  auto send=[&](OpenQuattBle& receiver,uint8_t* data,uint8_t len,bool response){
+    packet.disc.event_type=response ? BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP : BLE_HCI_ADV_RPT_EVTYPE_ADV_IND;
+    packet.disc.data=data;
+    packet.disc.length_data=len;
+    gap_event(&packet,current_scan);
+    receiver.loop();
+    assert(receiver.snapshot(out));
+  };
+  send(bot,sb,sizeof(sb),false);
+  send(bot,ident,sizeof(ident),true);
+  assert(!out.discovered_count);
+  send(bot,sb,sizeof(sb),false);
+  assert(out.discovered_count==1 && out.discovered[0].protocol==Protocol::SWITCHBOT_OUTDOOR);
+  out.config.count=1;
+  out.config.room_mac=out.discovered[0].mac;
+  out.config.paired[0]={out.config.room_mac,"Garden",Protocol::SWITCHBOT_OUTDOOR,true};
+  assert(bot.submit_config(out.config,out.config.revision)==Submit::ACCEPTED);
+  bot.loop();
+  bot.on_safe_shutdown();
+  OpenQuattBle savedBot;
+  savedBot.setup();
+  savedBot.loop();
+  assert(savedBot.snapshot(out) && !out.storage_unknown && !out.searching && out.config.count==1);
+  assert(out.config.paired[0].protocol==Protocol::SWITCHBOT_OUTDOOR && std::isnan(room_temperature(now)));
+  send(savedBot,sb,sizeof(sb),false);
+  savedBot.loop();
+  assert(scan_passive && room_temperature(now)==24.6f && std::isfinite(out.dew_point));
+  now+=20000;
+  send(savedBot,ident,sizeof(ident),true);
+  assert(out.paired[0].temperature_age_ms==20000);
+  savedBot.on_safe_shutdown();
 
   // A saved Xiaomi must remain schedulable after unsuccessful searches fill every slot.
   disk.clear();
@@ -633,7 +708,7 @@ int main(){
   const int before=cancels;
   sta.scanning=true;
   report(2);
-  assert(!XiaomiClient::busy() && cancels==before && held==0 && xiaomi.snapshot(out) && out.ready);
+  assert(!XiaomiClient::busy() && cancels==before+1 && scan_passive && held==0 && xiaomi.snapshot(out) && out.ready);
   sta.scanning=false;
   sta.request_roaming_suppression();  // Independent owner.
 #endif

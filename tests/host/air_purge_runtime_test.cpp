@@ -23,7 +23,7 @@ struct Entity {
   Call make_call() { return {this}; }
 };
 Entity boiler_active{};
-Entity flow_rate_selected{};
+Entity flow_rate_measured{};
 Entity hp1_compressor_level{};
 int hp1_last_applied_level{};
 Entity hp1_working_mode{};
@@ -116,7 +116,7 @@ void prepare(oq_air_purge::AirPurgeRuntime& runtime) {
   hp2_last_applied_level = 0;
   hp1_working_mode.state = 0;
   hp2_working_mode.state = 0;
-  flow_rate_selected.state = 0;
+  flow_rate_measured.state = 0;
   oq_air_purge_return_to_auto.state = 0;
   oq_cm_override.present = true;
   oq_cm_override.option = "CM100";
@@ -141,13 +141,13 @@ void test_issue_779_pulse_replay_completes() {
   // still contains the previous pulse's flow, as in the reported log.
   for (int elapsed = 5; elapsed <= 300; elapsed += 5) {
     const int cycle_pos = (elapsed - 60) % 40;
-    flow_rate_selected.state = elapsed >= 60 && elapsed < 240 && cycle_pos > 5 && cycle_pos <= 25 ? 670 : 0;
-    if (elapsed >= 245) flow_rate_selected.state = 200;
+    flow_rate_measured.state = elapsed >= 60 && elapsed < 240 && cycle_pos > 5 && cycle_pos <= 25 ? 670 : 0;
+    if (elapsed >= 245) flow_rate_measured.state = 200;
     runtime.tick(cfg, 1000 + elapsed * 1000);
     if (elapsed == 135) {
       assert(oq_air_purge_active);
       assert(oq_air_purge_target_ipwm == 800);
-      assert(flow_rate_selected.state == 0);
+      assert(flow_rate_measured.state == 0);
     }
     if (elapsed < 300) assert(oq_air_purge_active);
   }
@@ -160,7 +160,7 @@ void test_no_flow_and_invalid_values_fail_at_boundary() {
     oq_air_purge::AirPurgeRuntime runtime;
     prepare(runtime);
     runtime.start(cfg, 1000);
-    flow_rate_selected.state = flow;
+    flow_rate_measured.state = flow;
     runtime.tick(cfg, 120999);
     assert(oq_air_purge_active);
     runtime.tick(cfg, 121000);
@@ -174,9 +174,9 @@ void test_later_loss_and_delayed_completion_fail() {
   oq_air_purge::AirPurgeRuntime runtime;
   prepare(runtime);
   runtime.start(cfg, 1000);
-  flow_rate_selected.state = 20;  // Inclusive threshold.
+  flow_rate_measured.state = 20;  // Inclusive threshold.
   runtime.tick(cfg, 101000);
-  flow_rate_selected.state = 0;
+  flow_rate_measured.state = 0;
   runtime.tick(cfg, 220999);
   assert(oq_air_purge_active);
   runtime.tick(cfg, 221000);
@@ -192,12 +192,12 @@ void test_new_session_does_not_inherit_flow() {
   oq_air_purge::AirPurgeRuntime runtime;
   prepare(runtime);
   runtime.start(cfg, 1000);
-  flow_rate_selected.state = 670;
+  flow_rate_measured.state = 670;
   runtime.tick(cfg, 101000);
   runtime.abort_or_clear();
   runtime.tick(cfg, 106000);
   expect_terminal("ABORTED", oq_air_purge::STATE_ABORT);
-  flow_rate_selected.state = 0;
+  flow_rate_measured.state = 0;
   runtime.start(cfg, 201000);
   runtime.tick(cfg, 320999);
   assert(oq_air_purge_active);
@@ -229,7 +229,7 @@ void test_safety_stops_take_precedence() {
     prepare(runtime);
     oq_air_purge_return_to_auto.state = 1;
     runtime.start(cfg, 1000);
-    flow_rate_selected.state = 670;
+    flow_rate_measured.state = 670;
     if (stop == 0) oq_water_temp_hard_trip_active = true;
     if (stop == 1) boiler_active.state = 1;
     if (stop == 2) oq_control_mode_code = 0;
@@ -249,9 +249,9 @@ void test_success_return_auto_and_millis_rollover() {
   prepare(runtime);
   const uint32_t started = UINT32_MAX - 60000;
   runtime.start(cfg, started);
-  flow_rate_selected.state = 670;
+  flow_rate_measured.state = 670;
   runtime.tick(cfg, started + 85000U);
-  flow_rate_selected.state = 0;
+  flow_rate_measured.state = 0;
   runtime.tick(cfg, started + 204999U);
   assert(oq_air_purge_active);
   runtime.tick(cfg, started + 205000U);
@@ -260,7 +260,7 @@ void test_success_return_auto_and_millis_rollover() {
   prepare(runtime);
   oq_air_purge_return_to_auto.state = 1;
   runtime.start(cfg, 1000);
-  flow_rate_selected.state = 670;
+  flow_rate_measured.state = 670;
   runtime.tick(cfg, 301000);
   expect_terminal("DONE", oq_air_purge::STATE_DONE);
   assert(oq_cm_override.option == "Auto");

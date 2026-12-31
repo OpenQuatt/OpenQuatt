@@ -12,6 +12,11 @@ bool valid_protocol(Protocol protocol) {
     case Protocol::PVVX:
     case Protocol::LYWSD03MMC:
     case Protocol::THERMOBEACON:
+    case Protocol::SWITCHBOT_METER:
+    case Protocol::SWITCHBOT_PLUS:
+    case Protocol::SWITCHBOT_OUTDOOR:
+    case Protocol::SWITCHBOT_PRO:
+    case Protocol::SWITCHBOT_PRO_CO2:
       return true;
   }
   return false;

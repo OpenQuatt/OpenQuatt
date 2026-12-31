@@ -134,7 +134,7 @@ class Runtime {
         id(oq_water_temp_boiler_inhibit_active) ||
         ((fixed_power_r1 || boiler_only_command) && supply_valid && supply_c >= maximum_water_c);
     const float target_c = command.target_temperature_c;
-    const float flow_lph = id(flow_rate_selected).state;
+    const float flow_lph = id(flow_rate_measured).state;
     const float live_flow = boiler_only_command ? oq_sensor_source::runtime().circulation_flow_lph(
                                                       oq_sources::monotonic_ms(), config.flow_mismatch_threshold_lph)
                                                 : flow_lph;

@@ -140,10 +140,10 @@ int main() {
 
   Policy blind;
   blind.begin(true, 0);
-  assert(blind.update(44999, {false, false}, false) == 0);
-  assert(blind.pending(44999));
-  assert(blind.update(45000, {false, false}, false) == 0);
-  assert(blind.stop_required(45000));
+  assert(blind.update(59999, {false, false}, false) == 0);
+  assert(blind.pending(59999));
+  assert(blind.update(60000, {false, false}, false) == 0);
+  assert(blind.stop_required(60000));
 
   // Permission/fault/flow/defrost/oil-return aborts are irreversible. A partial
   // recovery or repeated keepalive must not extend or reopen acquisition.
@@ -182,24 +182,43 @@ int main() {
     other_mode.observe(2099, mode, 1000);
     if (mode == 4) {
       assert(other_mode.holding(1000));
-      other_mode.update(45000, {false, false}, false);
+      other_mode.update(60000, {false, false}, false);
     }
-    assert(other_mode.stop_required(mode == 4 ? 45000 : 1000));
+    assert(other_mode.stop_required(mode == 4 ? 60000 : 1000));
   }
-  // Only an OT outage that crosses the normal deadline needs the longer window.
-  for (uint32_t recovered : {20000U, 152000U}) {
-    Policy dip;
-    dip.begin(true, 0, true);
-    for (uint32_t t = 10000; t < recovered; t += 10000) {
-      observe_running(dip, t);
-      assert(!dip.update(t, {false, true, false, true}, false));
-    }
-    observe_running(dip, recovered);
-    assert(dip.update(recovered, {false, true}, true) == 7);
-    if (recovered < 120000) {
-      assert(dip.pending(119999) && dip.stop_required(120000));
-    } else {
-      assert(dip.pending(recovered) && dip.stop_required(300000));
+  // All admitted boots may wait for OT, but must establish safety before 60 s.
+  for (bool live : {false, true}) {
+    Policy just_in_time;
+    just_in_time.begin(true, 0, live);
+    assert(!just_in_time.update(45000, {false, false}, false));
+    assert(just_in_time.holding(45000));
+    observe_running(just_in_time, 59999);
+    assert(!just_in_time.update(59999, {false, true, false, true}, false));
+    assert(just_in_time.update(60000, {false, true}, true) == 7);
+
+    Policy missing_safety;
+    missing_safety.begin(true, 0, live);
+    observe_running(missing_safety, 59999);
+    assert(!missing_safety.update(59999, {false, false, false, true}, false));
+    assert(!missing_safety.update(60000, {false, true, false, true}, false));
+    assert(missing_safety.stop_required(60000));
+
+    for (uint32_t recovered : {47000U, 152000U}) {
+      Policy boot_ot;
+      boot_ot.begin(true, 0, live);
+      for (uint32_t t = 10000; t < recovered; t += 10000) {
+        observe_running(boot_ot, t);
+        assert(!boot_ot.update(t, {false, true, false, true}, true));
+        assert(boot_ot.holding(t));
+      }
+      observe_running(boot_ot, recovered);
+      assert(!boot_ot.update(recovered, {false, true}, false));
+      if (recovered < 120000) {
+        assert(boot_ot.pending(119999) && boot_ot.stop_required(120000));
+      } else {
+        assert(boot_ot.pending(299999) && boot_ot.stop_required(300000));
+      }
+      assert(boot_ot.update(recovered, {false, true}, true) == 7);
     }
   }
   // An ODU cycle can finish after 120 s but does not freeze OT eligibility.
@@ -218,9 +237,9 @@ int main() {
   }
   Policy late;
   late.begin(true, 0);
-  observe_running(late, 45000);
-  assert(!late.update(45000, {false, true}, true));
-  assert(late.stop_required(45000));
+  observe_running(late, 60000);
+  assert(!late.update(60000, {false, true}, true));
+  assert(late.stop_required(60000));
   Policy hp1, hp2;
   hp1.begin(true, 0);
   hp2.begin(true, 0);

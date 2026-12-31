@@ -45,8 +45,8 @@ inline bool guarded_write(bool hp1, uint16_t address, int value, bool queued = f
             : OQ_COMMAND_SECONDARY_ID(odu_generation_detection_complete) &&
                   !OQ_COMMAND_SECONDARY_ID(odu_generation_revalidation_required);
     const float hz = hp1 ? id(hp1_compressor_frequency).state : OQ_COMMAND_SECONDARY_ID(compressor_frequency).state;
-    const bool flow = id(flow_rate_selected).has_state() &&
-                      oq_defrost::minimum_flow_ready(id(flow_rate_selected).state, minimum_defrost_flow_lph);
+    const bool flow = id(flow_rate_measured).has_state() &&
+                      oq_defrost::minimum_flow_ready(id(flow_rate_measured).state, minimum_defrost_flow_lph);
 #if OQ_TOPOLOGY_DUO
     const auto& peer = hp1 ? id(hp2_odu_defrost) : id(hp1_odu_defrost);
     const bool peer_ready = !peer.busy() && !peer.cycle.observed_active() && peer.cycle.fresh(millis());

@@ -157,7 +157,10 @@ void OpenQuattBle::setup() {
 
 void OpenQuattBle::radio_(bool enabled) {
   auto& s = state_[0];
-  if (!enabled) XiaomiClient::cancel();
+  if (!enabled) {
+    XiaomiClient::cancel();
+    s.switchbot = {};
+  }
   s.radio_start.pending = enabled && !scanner_.started();
   if (s.radio_start.pending) {
     const uint32_t now = millis();
@@ -223,7 +226,7 @@ void OpenQuattBle::schedule_(const NimbleScanner::Packet& adv, bool paired) {
       }
     }
   }
-  if (!slot || now - slot->last < slot->delay || !scanner_.pause_for_read()) return;
+  if (!slot || now - slot->last < slot->delay || !scanner_.pause_scan()) return;
   slot->mac = adv.address;
   slot->last = now;
   slot->delay = 15000;
@@ -271,7 +274,12 @@ void OpenQuattBle::observe_(const NimbleScanner::Packet& adv) {
   const bool paired = index < s.config.count;
   if (!paired && (!s.searching || now - s.search_start >= SEARCH_MS)) return;
   Frame f{};
-  if (decode_advertisement(adv.address, adv.data.data(), adv.length, f)) {
+  const auto saved = paired ? s.config.paired[index].protocol : Protocol{};
+  if ((!paired || is_switchbot(saved)) && s.switchbot.decode(adv.address, saved, adv.data.data(), adv.length, f)) {
+    ingest_(adv.address, f, adv.rssi, now);
+  } else if (adv.scan_response || is_switchbot(saved)) {
+    return;
+  } else if (decode_advertisement(adv.address, adv.data.data(), adv.length, f)) {
     ingest_(adv.address, f, adv.rssi, now);
   } else if (adv.connectable_public && (!paired || s.config.paired[index].protocol == Protocol::LYWSD03MMC) &&
              is_lywsd03mmc(adv.address, adv.data.data(), adv.length)) {
@@ -378,6 +386,7 @@ void OpenQuattBle::apply_(uint32_t now) {
     if (!s.ready || s.searching) return;
     s.searching = true;
     s.search_start = now;
+    s.switchbot.clear_models();
     for (auto& p : s.polls)
       if (!find(s.config.paired, s.config.count, p.mac, Protocol::LYWSD03MMC)) p = {};
     s.discoveries = 0;
@@ -460,7 +469,13 @@ void OpenQuattBle::loop() {
     radio_(true);
   }
   collect_(millis());
-  scanner_.service(millis());
+  const auto tick = millis();
+  const bool searching = s.searching && tick - s.search_start < SEARCH_MS;
+  bool active = searching || s.switchbot.needs_scan(s.config, s.paired, tick);
+#ifdef USE_WIFI
+  if (wifi::global_wifi_component && wifi::global_wifi_component->is_roaming_scan_active()) active = false;
+#endif
+  scanner_.service(tick, active);
   NimbleScanner::Packet packet;
   for (size_t i = 0; i < NimbleScanner::QUEUE_CAPACITY && scanner_.pop(packet); ++i) observe_(packet);
   std::lock_guard guard(lock_);

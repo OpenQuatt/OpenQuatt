@@ -363,9 +363,9 @@ class Runtime {
 #else
     const int hp2_mode = 0;
 #endif
-    const float flow = id(flow_rate_selected).state;
+    const float flow = id(flow_rate_measured).state;
     const bool flow_ok =
-        oq_request::finite_value_at_least(id(flow_rate_selected).has_state(), flow, config.minimum_flow_lph);
+        oq_request::finite_value_at_least(id(flow_rate_measured).has_state(), flow, config.minimum_flow_lph);
     const bool safety_stop = id(oq_water_temp_hard_trip_active) || id(oq_lowflow_fault_active) || !flow_ok;
     const int hp1_hold =
         this->minimum_runtime_hold_(true, config.now_ms, minimum_runtime_ms, this->startup_blocked_(true));

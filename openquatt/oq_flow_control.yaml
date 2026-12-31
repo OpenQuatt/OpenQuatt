@@ -9,7 +9,7 @@
 #   Owns non-CM0 pump iPWM behavior, runs PI control, and provides flow diagnostics.
 #
 # What this package DOES do:
-#   - Uses measured/filtered flow (flow_rate_selected) for PI control
+#   - Uses measured/filtered flow (flow_rate_measured) for PI control
 #   - Controls pump PWM to reach target flow
 #   - Publishes flow status and mismatch diagnostics for supervisory/operations
 #
@@ -19,7 +19,7 @@
 #   - Does not decide on boiler auxiliary heating
 #
 # Key assumptions:
-#   - Flow sensor/flow_rate_selected is available and correctly scaled (L/h)
+#   - Flow sensor/flow_rate_measured is available and correctly scaled (L/h)
 #   - Pump output is correctly configured for PWM
 #
 # Interaction with Control Modes:

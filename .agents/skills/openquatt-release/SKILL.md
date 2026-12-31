@@ -15,7 +15,10 @@ when preparing public text. Do not maintain a second copy of those procedures.
 
 - **Prepare or assess:** compare the preceding stable release with current dev,
   inspect merged PRs and validation for the exact candidate SHA, and save draft
-  notes plus findings. No branch promotion, tag, publication or version bump.
+  notes plus findings. Always check all four products: OpenQuatt firmware, Chill
+  (OpenChill), cloud and app. Every product with user-facing updates gets a place
+  in all three notes formats, also when the user does not mention it. No branch
+  promotion, tag, publication or version bump.
 - **Release:** explicit user authorization permits the documented fast-forward
   route, without a release PR by default. Publication belongs to Release Build;
   apply the final notes afterwards and verify the assets and post-release Pages.
@@ -41,3 +44,5 @@ cleanup, monitor or separate task after the requested release.
 
 Keep updates concise and decision-focused. Report the actual release SHA,
 outcome, note links and remaining accepted risks, without claiming unrun tests.
+Say per product (OpenQuatt, Chill, cloud, app) what is announced or that there was
+nothing new.

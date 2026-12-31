@@ -90,7 +90,7 @@ class Runtime {
       auto primary = primary_local_flow_receipt_();
 #if OQ_HARDWARE_HEATPUMP_CONTROLLER_Q
       if (!id(hp_generation).has_state()) return {};
-      if (id(hp_generation).current_option() == "V1") result.route |= 0x80U;
+      if (id(hp_generation).current_option() == "V1") result.route = oq_input_source::V1_AGGREGATE_ROUTE;
 #endif
 #if OQ_TOPOLOGY_DUO
       const auto& secondary = oq_sources::hp2.flow;
@@ -132,6 +132,14 @@ class Runtime {
     (void)mismatch_threshold_lph;
     return primary;
 #endif
+  }
+
+  bool selected_meter_fresh(uint64_t now) const {
+    const auto selected = flow_selection();
+    const auto receipt = selected_flow_receipt_(selected.route);
+    return selected.valid && resolved_flow_.valid && flow_route(selected.route) == resolved_flow_.route &&
+           oq_sources::same_configuration(resolved_flow_.configuration, flow_configuration_key()) &&
+           oq_flow_control::meter_sample_fresh(resolved_flow_.receipt, receipt, now);
   }
 
   float circulation_flow_lph(uint64_t now_ms, float mismatch_threshold_lph) const {
@@ -536,6 +544,7 @@ class Runtime {
     const auto configuration = flow_configuration_key();
     const uint32_t generation = this->flow_generation_.observe(configuration);
     this->resolved_flow_ = resolve_flow(selected, generation);
+    this->resolved_flow_.receipt = selected_flow_receipt_(selected.route);
     this->resolved_flow_.configuration = configuration;
     this->resolved_flow_.configuration_generation = this->flow_generation_.observe_resolution(this->resolved_flow_);
     return selected.valid ? selected.value : NAN;

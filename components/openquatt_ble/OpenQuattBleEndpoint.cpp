@@ -31,6 +31,16 @@ const char* protocol_name(Protocol protocol) {
       return "bthome_v2";
     case Protocol::BTHOME_V1:
       return "bthome_v1";
+    case Protocol::SWITCHBOT_METER:
+      return "switchbot_meter";
+    case Protocol::SWITCHBOT_PLUS:
+      return "switchbot_plus";
+    case Protocol::SWITCHBOT_OUTDOOR:
+      return "switchbot_outdoor";
+    case Protocol::SWITCHBOT_PRO:
+      return "switchbot_pro";
+    case Protocol::SWITCHBOT_PRO_CO2:
+      return "switchbot_pro_co2";
     case Protocol::ATC1441:
       return "atc1441";
     case Protocol::PVVX:
@@ -48,6 +58,11 @@ Protocol parse_protocol(std::string_view value) {
   if (value == "bthome_v2") return Protocol::BTHOME;
   if (value == "bthome_v1") return Protocol::BTHOME_V1;
   if (value == "atc1441") return Protocol::ATC1441;
+  if (value == "switchbot_meter") return Protocol::SWITCHBOT_METER;
+  if (value == "switchbot_plus") return Protocol::SWITCHBOT_PLUS;
+  if (value == "switchbot_outdoor") return Protocol::SWITCHBOT_OUTDOOR;
+  if (value == "switchbot_pro") return Protocol::SWITCHBOT_PRO;
+  if (value == "switchbot_pro_co2") return Protocol::SWITCHBOT_PRO_CO2;
   if (value == "pvvx_custom") return Protocol::PVVX;
   if (value == "lywsd03mmc") return Protocol::LYWSD03MMC;
   if (value == "thermobeacon") return Protocol::THERMOBEACON;

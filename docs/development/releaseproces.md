@@ -119,9 +119,11 @@ The repository now backs that URL with `/.github/workflows/dev-build.yml`, which
 
 1. Read this process and the candidate's workflows, matrix and ESPHome pin.
    Confirm the intended version and preceding stable comparison tag. Inspect
-   merged PRs, relevant discussions and changes since preparation; draft all
-   three [notes formats](release-notes.md). Preparation alone never authorizes a
-   promotion, tag or release.
+   merged PRs, relevant discussions and changes since preparation. Check Chill,
+   cloud and app for updates too, as described in
+   [Cover every OpenQuatt product](release-notes.md#cover-every-openquatt-product).
+   Draft all three [notes formats](release-notes.md). Preparation alone never
+   authorizes a promotion, tag or release.
 2. Fetch only the branch refs, preserving mutable and immutable local tags:
 
 ```bash
@@ -185,8 +187,10 @@ git push origin "refs/tags/${TAG}"
    OTA versions/URLs/MD5, exact Q ELF/map symbols and retention, and the
    **post-release** Pages version and byte-identical factory binaries. An earlier
    main-push Pages success is not the final check.
-10. Confirm the published notes match the final text and provide the release,
-    Tweakers and Discord links. Record the SHA, run IDs, verification result and
+10. Publish an agreed OpenChill release now if it depends on this version. Recheck
+    that every Chill, app and cloud item in the notes is live. Confirm the
+    published notes match the final text and provide the release, Tweakers and
+    Discord links. Record the SHA, run IDs, verification result and
     any accepted risks. Do not call an unfinished/failed release complete.
 
 ### Gates and explicit exceptions

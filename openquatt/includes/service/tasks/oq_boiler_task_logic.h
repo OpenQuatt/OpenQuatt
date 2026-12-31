@@ -224,7 +224,7 @@ class BoilerPowerTestRuntime {
     const bool task_is_manual_flow = task_code == oq_commissioning::TASK_MANUAL_FLOW;
     const bool task_is_manual_hp = task_code == oq_commissioning::TASK_MANUAL_HP;
     const bool boiler_test_running = id(oq_commissioning_active) && task_is_boiler;
-    const float flow_lph = id(flow_rate_selected).state;
+    const float flow_lph = id(flow_rate_measured).state;
     const bool flow_stable_now = flow_on_target(flow_lph, cfg.flow_band_lph);
     const float heat_w = id(boiler_heat_power).state;
     const bool heat_valid = !isnan(heat_w) && heat_w >= 0.0f;

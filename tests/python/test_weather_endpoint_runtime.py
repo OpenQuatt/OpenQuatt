@@ -29,6 +29,7 @@ class WeatherEndpointRuntimeTest(unittest.TestCase):
             path.write_text('#pragma once\n#include "weather_endpoint_stubs.h"\n')
         runtime = ROOT / "openquatt/includes/control/oq_ph_learning_runtime.h"
         (temporary / "production_forecast_observation.inc").write_text(
+            production_function(runtime.read_text(), "static bool learning_enabled_()") + "\n" +
             production_function(runtime.read_text(), "oq_power_house::forecast::Observation forecast_observation()"))
         cls.binary = temporary / "weather-endpoint"
         defines = ("-DUSE_OPENQUATT_MEASUREMENT_ARCHIVE",) if cls.archive_enabled else ()

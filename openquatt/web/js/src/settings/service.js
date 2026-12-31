@@ -254,6 +254,13 @@ import { formatNumber, t } from "../i18n/index.js";
   function getFlowCalibrationDisplay(status) {
     const step = getFlowCalibrationStep(status);
     if (step) return t("settingsService.flowCalibrationStep", step);
+    const timeout = /^FAILED: (pump unconfirmed|missing flow|unstable flow) \(iPWM (\d{1,4})\)$/.exec(status);
+    if (timeout) {
+      const params = { ipwm: timeout[2] };
+      if (timeout[1] === "pump unconfirmed") return t("settingsService.flowPumpUnconfirmed", params);
+      if (timeout[1] === "missing flow") return t("settingsService.flowMissing", params);
+      return t("settingsService.flowUnstable", params);
+    }
     switch (status) {
       case "IDLE": return t("settingsService.phaseWaiting");
       case "DONE": return t("settingsService.flowCalibrationSaved");
@@ -269,6 +276,8 @@ import { formatNumber, t } from "../i18n/index.js";
         return t("settingsService.flowCalibrationSourceChanged");
       case "FAILED: could not save curve":
         return t("settingsService.flowCalibrationSaveFailed");
+      case "FAILED: pump fault":
+        return t("settingsService.flowPumpFault");
       case "FAILED: no stable flow or unconfirmed pump command":
         return t("settingsService.flowCalibrationNoStableFlow");
       case "FAILED: flow response does not follow pump steps":

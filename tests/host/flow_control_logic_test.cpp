@@ -215,6 +215,13 @@ void test_circulation_aggregate_uses_only_fresh_producers() {
   oq_sources::RawFloatReceipt controller, hp2;
   constexpr uint64_t max_age_ms = 30000U;
   constexpr uint64_t now_ms = 50000U;
+  controller.observe(800.0f, 20000U, true);
+  const auto published = controller;
+  controller.observe(801.0f, 49000U, true);
+  assert(meter_sample_fresh(published, controller, 50000));
+  assert(!meter_sample_fresh(published, controller, 50001));
+  controller.observe(0.0f, 49000U, true);
+  assert(!meter_sample_fresh(published, controller, 50000));
   controller.observe(550.0f, 49000U, true);
   hp2.observe(500.0f, 49000U, true);
   const auto selected_flow = [&] {

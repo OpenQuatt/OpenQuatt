@@ -112,6 +112,29 @@ export async function commitCloudEnabled(enabled) {
   pollUntilSettled();
 }
 
+// Whether commands for a Chill from the app are carried out: a switch of the controller itself.
+export async function commitCloudRemoteControl(allowed) {
+  if (!state.cloudStatus?.csrfToken) {
+    updateCloudState({ cloudRemoteError: t("cloud.statusStillLoading") });
+    render();
+    return;
+  }
+  updateCloudState({ cloudRemoteBusy: true, cloudRemoteError: "" });
+  render();
+  try {
+    const { response, payload } = await postCloud("/openquatt/cloud/remote", { enabled: allowed ? "1" : "0" });
+    if (!response.ok) {
+      updateCloudState({ cloudRemoteError: getCloudErrorText(payload.error) || t("cloud.saveFailed", { error: `HTTP ${response.status}` }) });
+    }
+  } catch (error) {
+    updateCloudState({ cloudRemoteError: t("cloud.saveFailed", { error: error.message }) });
+  }
+  updateCloudState({ cloudRemoteBusy: false });
+  await refreshCloudStatus({ force: true });
+  render();
+  pollUntilSettled();
+}
+
 function stopCountdown() {
   if (state.cloudCountdownTimer) {
     window.clearInterval(state.cloudCountdownTimer);
@@ -200,6 +223,8 @@ const cloudActionHandlers = {
     render();
   },
   "cloud-disable-confirm": () => commitCloudEnabled(false),
+  "cloud-remote-on": () => commitCloudRemoteControl(true),
+  "cloud-remote-off": () => commitCloudRemoteControl(false),
   "cloud-pair-show": () => requestCloudPairCode(false),
   "cloud-pair-new": () => requestCloudPairCode(true),
   "cloud-pair-hide": () => {

@@ -105,3 +105,26 @@ test("both compact boiler transports keep all three stat value bindings live", (
     state.entities = previousEntities;
   }
 });
+
+test("overview identifies estimated flow while the boiler still shows the physical meter", () => {
+  const previous = state.entities;
+  try {
+    setLocale("nl");
+    state.entities = {
+      flowSelected: { value: 800, uom: "L/h" },
+      flowMeasured: { value: 0, uom: "L/h" },
+      flowSelectedRoute: { value: "Emergency pump curve" },
+    };
+    const renderTop = () => renderOverviewStatCards(getOverviewTopCards());
+    assert.match(renderTop(), /Noodbedrijf actief · Flow geschat via ijklijn/);
+    assert.match(getBoilerPanelModel().flowText, /^0 L/);
+    delete state.entities.flowMeasured;
+    assert.doesNotMatch(getBoilerPanelModel().flowText, /800/);
+    state.entities.flowSelectedRoute.value = "Emergency unconfirmed";
+    assert.match(renderTop(), /Pompstand nog niet bevestigd/);
+    state.entities.flowSelectedRoute.value = "Controller";
+    assert.doesNotMatch(renderTop(), /Noodbedrijf/);
+  } finally {
+    state.entities = previous;
+  }
+});

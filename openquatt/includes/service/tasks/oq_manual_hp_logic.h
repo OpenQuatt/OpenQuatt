@@ -173,8 +173,8 @@ class ManualHpRuntime {
   }
 
   bool flow_ok(float min_flow_lph) const {
-    return id(flow_rate_selected).has_state() && !isnan(id(flow_rate_selected).state) &&
-           id(flow_rate_selected).state >= min_flow_lph;
+    return id(flow_rate_measured).has_state() && !isnan(id(flow_rate_measured).state) &&
+           id(flow_rate_measured).state >= min_flow_lph;
   }
 
   int selected_mode_code(int hp_index) const {

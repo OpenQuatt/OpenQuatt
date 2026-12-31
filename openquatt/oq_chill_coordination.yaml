@@ -669,7 +669,7 @@ interval:
           // OpenQuatt's own loop reading, for units whose flow has not settled (oq_chill::limit_water).
           static oq_chill::LoopMemory loop_memory;
           const float loop_c = oq_chill::update_loop_memory(loop_memory, id(oq_system_supply_temp).state,
-                                                            id(flow_rate_selected).state, now_ms);
+                                                            id(flow_rate_measured).state, now_ms);
           // The coldest water entering a usable heating unit whose flow has settled: live loop water,
           // also while OpenQuatt's own pump stands still (heating support, support_loop_reading).
           float coldest_water_in = NAN;

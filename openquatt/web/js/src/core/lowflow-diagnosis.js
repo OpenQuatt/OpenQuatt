@@ -1,4 +1,4 @@
-import { hasEntity, isEntityActive } from "./app-shared.js";
+import { getEmergencyFlowNote, hasEntity, isEntityActive } from "./app-shared.js";
 import { getEntityValue, parseLooseNumber } from "./entity-store.js";
 import { escapeHtml } from "./html.js";
 import { formatNumber, optionLabel, t } from "../i18n/index.js";
@@ -147,7 +147,8 @@ export function renderLowFlowDiagnosis() {
   if (!diagnosis.active) {
     return "";
   }
-  const scenarioCopy = diagnosis.scenario === "pump-off"
+  const emergency = getEmergencyFlowNote();
+  const scenarioCopy = emergency || (diagnosis.scenario === "pump-off"
     ? t("settingsInstallation.lowflowDiagPumpOff")
     : diagnosis.scenario === "pump-unknown"
       ? t("settingsInstallation.lowflowDiagPumpUnknown")
@@ -159,13 +160,13 @@ export function renderLowFlowDiagnosis() {
             ? t("settingsInstallation.lowflowDiagRecovering")
             : diagnosis.scenario === "no-measurement"
               ? t("settingsInstallation.lowflowDiagNoMeasurement")
-              : t("settingsInstallation.lowflowDiagLowFlow");
+              : t("settingsInstallation.lowflowDiagLowFlow"));
   const pumpValue = !diagnosis.pumpAvailable
     ? t("settingsInstallation.lowflowDiagPumpStatusUnknown")
     : diagnosis.pumpRelays.map(({ label, running }) => `${label} ${running ? t("settingsInstallation.lowflowDiagPumpOn") : t("settingsInstallation.lowflowDiagPumpOffValue")}`).join(" · ");
   const formatFlow = (value) => `${formatNumber(Math.round(value), { maximumFractionDigits: 0 })} L/h`;
   const rows = [
-    [t("settingsInstallation.lowflowDiagFlow"), diagnosis.flowAvailable ? formatFlow(diagnosis.flowLph) : "—"],
+    [t(emergency ? "overview.topFlow" : "settingsInstallation.lowflowDiagFlow"), diagnosis.flowAvailable ? formatFlow(diagnosis.flowLph) : "—"],
     [t("settingsInstallation.lowflowDiagMinimum"), formatFlow(diagnosis.minFlowLph)],
     ...diagnosis.setpoints.map(({ kind, value }) => [
       t(kind === "cooling" ? "settingsInstallation.lowflowDiagCoolingSetpoint" : "settingsInstallation.lowflowDiagHeatingSetpoint"),
@@ -175,7 +176,7 @@ export function renderLowFlowDiagnosis() {
       ? [t("settingsInstallation.lowflowDiagPumpOutput"), `${formatNumber(Math.round(diagnosis.outputIpwm), { maximumFractionDigits: 0 })} iPWM${diagnosis.requestingMore ? ` · ${t("settingsInstallation.lowflowDiagRequestingMore")}` : ""}`]
       : null,
     [t("settingsInstallation.lowflowDiagPump"), pumpValue],
-    [t("settingsInstallation.lowflowDiagSource"), diagnosis.flowSourceAvailable ? optionLabel(diagnosis.flowSource) : t("settingsInstallation.lowflowDiagSourceUnknown")],
+    [t("settingsInstallation.lowflowDiagSource"), emergency ? t("settingsIntegrations.emergencyFlow.title") : diagnosis.flowSourceAvailable ? optionLabel(diagnosis.flowSource) : t("settingsInstallation.lowflowDiagSourceUnknown")],
   ].filter(Boolean);
   return `
       <div class="oq-settings-monitoring-incident is-active">

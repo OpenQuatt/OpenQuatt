@@ -358,7 +358,7 @@ Ben je het wachtwoord vergeten of werkt de bestaande Home Assistant-koppeling ni
 
 #### OpenQuatt Cloud
 
-Met de optionele **OpenQuatt Cloud** volg je je warmtepomp in de OpenQuatt-app en op [cloud.openquatt.nl](https://cloud.openquatt.nl), ook als je niet thuis bent. De cloud staat standaard uit en de regeling werkt altijd zonder cloud. Zet hem hier aan en toon een koppelcode, als tekst en als QR-code, om de controller aan je account te koppelen. Onderaan staan links naar het webpaneel en naar de app in Google Play en de App Store. Instellen kan alleen als je de web-app via het IP-adres of `openquatt.local` opent. De cloud bewaart alleen de laatste status en de meldingen (opgeloste 90 dagen); de historie blijft op je controller. Zie [OpenQuatt Cloud](../cloud.md) voor koppelen, wat er naar de cloud gaat en veiligheid.
+Met de optionele **OpenQuatt Cloud** volg je je warmtepomp in de OpenQuatt-app en op [cloud.openquatt.nl](https://cloud.openquatt.nl), ook als je niet thuis bent. De cloud staat standaard uit en de regeling werkt altijd zonder cloud. Zet hem hier aan en toon een koppelcode, als tekst en als QR-code, om de controller aan je account te koppelen. Onderaan staan links naar het webpaneel en naar de app in Google Play en de App Store. Heb je een Chill, dan staat hier ook **Besturing op afstand**: pas als je dat toestaat, kun je de Chill vanuit de app bedienen. Instellen kan alleen als je de web-app via het IP-adres of `openquatt.local` opent. De cloud bewaart alleen de laatste status en de meldingen (opgeloste 90 dagen); de historie blijft op je controller. Zie [OpenQuatt Cloud](../cloud.md) voor koppelen, wat er naar de cloud gaat en veiligheid.
 
 ### Service
 
@@ -381,17 +381,31 @@ dezelfde stand staan en gebruik geen warm water. De routine gebruikt de geselect
 flowmeter. Ze stuurt bij Single één pomp aan en bij Duo beide pompen met dezelfde iPWM.
 Bij een gecombineerde Duo-meting gebruikt ze de laagste van beide flowwaarden. Voor
 elke meting moeten beide buitenunits een nieuwe waarde doorgeven.
-De opdracht daalt van 850 naar 50 in stappen van 100. Per stap wacht de routine op
-bevestigde pompaansturing en drie verse, stabiele flowmetingen. Bij lage pompaansturing
-mag de flow aanvankelijk nul zijn. De volledige sweep moet een duidelijke toename
-laten zien. Het meetvenster toont de geschatte resterende tijd.
+De pomp begint op de hoogste snelheid (50 iPWM) en vertraagt in stappen van
+100 iPWM tot 850 iPWM. Per stap wacht OpenQuatt op bevestigde pompaansturing en
+drie verse, stabiele flowmetingen. Bij Duo moeten beide pompen de gevraagde stand
+bevestigen. Het meetvenster toont de geschatte resterende tijd.
+
+Bij 50 iPWM moet de gemeten flow hoger zijn dan 0 L/h. Bij lagere pompsnelheden
+telt een stabiele meting van 0 L/h mee, ook bij 650 iPWM. Zodra de meter 0 L/h
+aangeeft, moeten alle volgende meetpunten ook 0 L/h zijn.
+
+Blijven de lokale pulsen weg bij 750 of 850 iPWM, dan sluit OpenQuatt na
+100 seconden de meting af met respectievelijk zeven of acht meetpunten.
+Dit kan bij 850 iPWM ook als de pompfeedback tussen stand-by en het normale
+werkbereik blijft. De ontbrekende standen tellen niet mee als nulmeting.
+OpenQuatt schat de flow alleen binnen het gemeten bereik.
+Een storingscode van vóór de bevestiging kan nog bij de vorige pompstand horen.
+De meting stopt als de pomp na bevestiging van de nieuwe stand een storing meldt.
+
 Tijdens de pompkalibratie kan de lowflow-melding uitblijven als alle warmtebronnen
 stilstaan. Met een ingestelde OpenTherm-ketel moet een recente ketelstatus
 bevestigen dat verwarming, warm water en de brander uit zijn. De
 minimumflowbeveiliging voor compressorbedrijf blijft actief.
 
-Na negen geldige meetpunten slaat OpenQuatt de ijklijn op. Bij afbreken of mislukken
-van de meting blijft een eerder opgeslagen ijklijn beschikbaar. De instellingenback-up en de
+Het verschil tussen de hoogste en laagste gemeten flow moet minstens 50 L/h zijn.
+OpenQuatt slaat de ijklijn automatisch op. Bij afbreken of mislukken van de meting
+blijft een eerder opgeslagen ijklijn beschikbaar. De instellingenback-up en de
 volledige back-up bevatten de ijklijn die bij de huidige flowconfiguratie past.
 OpenQuatt zet die alleen terug op de controller die de back-up maakte en bij een
 passende flowconfiguratie. Bij een andere controller of onbekende herkomst slaat

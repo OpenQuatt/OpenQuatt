@@ -397,14 +397,14 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const auto publish_result = [this](Result result) {
       if (result == Result::DONE && storage_) {
         auto& state = storage_[0];
-        publish_status_(state, id(oq_ph_learning_enabled).state, state.tick.now_epoch_s, manual_line_restorable_(),
+        publish_status_(state, learning_enabled_(), state.tick.now_epoch_s, manual_line_restorable_(),
                         manual_line_proposal_(state.summary.batch, manual_settings_().cold_c));
       }
       return result;
     };
     if (restore)
       return publish_result(manual_line::restore(manual_line_receipt_, current, receipt_writer, settings_writer));
-    if (!storage_ || !id(oq_ph_learning_enabled).state) return Result::REFUSED;
+    if (!storage_ || !learning_enabled_()) return Result::REFUSED;
     const auto& state = storage_[0];
     const auto& batch = state.learner.batch_result;
     if (!state.learner.initialized || state.learner.blocked || state.reset_requested || state.restart_prepared ||
@@ -477,7 +477,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
     const uint32_t epoch = clock.is_valid() ? clock.timestamp : 0;
     capture_(state, now_ms, epoch);
     build_context_(state);
-    const bool enabled = id(oq_ph_learning_enabled).state;
+    const bool enabled = learning_enabled_();
     auto& input = state.input;
     // Selected values and routes may change during a day. Only calibration or
     // hardware changes alter the physical measurement context.
@@ -729,7 +729,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
   // operational exclusions; the experiment never substitutes requested watts.
   oq_power_house::forecast::Observation forecast_observation() const {
     oq_power_house::forecast::Observation observation;
-    if (!storage_ || !id(oq_ph_learning_enabled).state || id(oq_runtime_polling_paused).state) return observation;
+    if (!storage_ || !learning_enabled_() || id(oq_runtime_polling_paused).state) return observation;
     const auto& state = storage_[0];
     const auto& tick = state.tick;
     if (state.reset_requested || state.restart_prepared || state.measurement_context_changed || state.learner.blocked ||
@@ -792,6 +792,10 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
   }
 
  private:
+  static bool learning_enabled_() {
+    return id(oq_ph_learning_enabled).state && !oq_flow_calibration::runtime().emergency_selected();
+  }
+
 #ifdef USE_OPENQUATT_MEASUREMENT_ARCHIVE
   ArchiveObserver archive_observer_ = nullptr;
   float archive_flow_mismatch_threshold_lph_ = 0;
@@ -1577,7 +1581,7 @@ class Runtime : public esphome::ota::OTAGlobalStateListener {
              id(oq_runtime_polling_paused).state || !state.input.operation.service_or_ota_valid ||
              state.input.operation.service_or_ota || id(oq_control_mode_code) >= 99)
       gate = Reason::SERVICE_OR_OTA;
-    else if (!id(oq_ph_learning_enabled).state || !id(oq_enabled).state || id(oq_strategy_active_code) != 3 ||
+    else if (!learning_enabled_() || !id(oq_enabled).state || id(oq_strategy_active_code) != 3 ||
              id(oq_heat_mode_code) != 0 || id(oq_control_mode_code) == 5 || id(oq_control_mode_code) == 98)
       gate = Reason::INACTIVE;
     else if (id(external_heat_demand_selected).has_state() && std::isfinite(id(external_heat_demand_selected).state))

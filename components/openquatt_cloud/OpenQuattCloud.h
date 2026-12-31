@@ -86,11 +86,17 @@ class OpenQuattCloud : public Component,
   void set_learning_provider(std::function<bool(policy::LearningSnapshot&)> value) {
     learning_provider_ = std::move(value);
   }
+  // Carries out a command for a Chill; nullptr when applied, else the reason why not. Main loop, and
+  // only while remote control is on.
+  void set_chill_command_handler(std::function<const char*(const policy::ChillCommand&)> value) {
+    chill_command_handler_ = std::move(value);
+  }
 
   void setup() override;
   void loop() override;
   void dump_config() override;
   void on_shutdown() override;
+  bool teardown() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
   void on_ota_global_state(ota::OTAState state, float, uint8_t, ota::OTAComponent*) override;
 
@@ -103,6 +109,8 @@ class OpenQuattCloud : public Component,
   void end_http() { http_busy_.store(false, std::memory_order_release); }
   bool write_status(httpd_req_t* req, bool host_allowed);
   void request_enabled(bool enabled);
+  // The local switch for commands from the cloud; false while the controller has no registration.
+  bool request_remote_control(bool allowed);
   // Returns the current code, or asks the worker for one. `fresh` replaces a valid code.
   PairResult request_pair_code(bool fresh, char* code, size_t size, uint32_t& remaining_s, const char*& error);
   // Telemetry: cloud is enabled and registered (persists after restart). Main loop only.
@@ -136,6 +144,7 @@ class OpenQuattCloud : public Component,
     policy::IncidentList incidents;        // Main loop: the current incidents at the last sample.
     policy::IncidentList incidents_next;   // Main-loop scratch for a new sample.
     policy::IncidentQueue incident_queue;  // Main loop: changes waiting for a check-in.
+    policy::CommandResults results;        // Main loop: command results waiting for a check-in.
     Job job;
     bool result_ok;
     const char* error;
@@ -160,6 +169,7 @@ class OpenQuattCloud : public Component,
     bool pair_pending{false};
     const char* pair_error{nullptr};  // Set by a failed code request until the web app reads it.
     bool connected{false};            // The last check-in reached the cloud, recently.
+    bool remote_control{false};       // The stored switch for commands from the cloud.
     uint32_t worker_stack_min{0};     // Lowest free stack of the shared worker after a job (B).
     uint32_t internal_block_min{0};   // Smallest largest internal free block during a job (B).
   };
@@ -169,6 +179,8 @@ class OpenQuattCloud : public Component,
     bool enabled_pending{false};
     bool enabled{false};
     bool pair_requested{false};
+    bool remote_pending{false};
+    bool remote_control{false};
   };
 
   void https_worker_service() override;
@@ -192,6 +204,9 @@ class OpenQuattCloud : public Component,
   bool build_learning_();
   void handle_learning_result_();
   void drop_answered_();
+  bool remote_control_allowed_();
+  void run_commands_();
+  void apply_remote_control_(bool now);
   void sample_incidents_();
   void reset_incidents_();
   void set_connected_(bool connected);
@@ -237,6 +252,7 @@ class OpenQuattCloud : public Component,
   std::function<bool(policy::IncidentList&)> incidents_provider_;
   openquatt_house_learning_status::OpenQuattHouseLearningStatus* learning_source_{nullptr};
   std::function<bool(policy::LearningSnapshot&)> learning_provider_;
+  std::function<const char*(const policy::ChillCommand&)> chill_command_handler_;
   // Strict PSRAM, allocated on the main loop at the first learning upload of a registration and released
   // when the registration is removed; empty otherwise.
   openquatt_common::PsramBuffer<char> learning_body_;
@@ -281,6 +297,9 @@ class OpenQuattCloud : public Component,
   policy::ReplyRequest requests_[policy::kMaxAnswers]{};
   uint8_t request_count_{0};
   uint8_t answered_mask_{0};
+  uint32_t remote_store_ms_{0};
+  bool remote_store_failed_{false};  // What the flash holds is not known; off is stored again until it works.
+  uint8_t results_sent_{0};          // How many command results the check-in in flight carries.
   // Incidents: `incidents` holds a sample once known; the check-in in flight carries the queued
   // changes up to incident_sent_through_ (0: none).
   bool incidents_known_{false};

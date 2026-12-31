@@ -6,18 +6,19 @@ Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opge
 
 ## Ondersteunde Bluetooth-sensoren
 
-**Controleer het model en de firmware.** Bij de Xiaomi LYWSD03MMC met originele firmware leest OpenQuatt de sensor via een korte Bluetooth-verbinding uit. Bij de andere ondersteunde sensoren luistert de controller naar de metingen die de sensor zelf uitzendt.
+**Controleer het model en de firmware.** Bij de Xiaomi LYWSD03MMC met originele firmware leest OpenQuatt de sensor via een korte Bluetooth-verbinding uit. Bij SwitchBot vraagt de controller tijdens het zoeken extra informatie op. Bij de overige sensoren luistert hij naar de metingen die ze zelf uitzenden.
 
 | Sensor en firmware | Werkt met OpenQuatt? | Wat stel je in? |
 | --- | --- | --- |
 | Shelly [BLU H&T](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU/ht/) (SBHT-003C), [BLU H&T ZB](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU_ZB/ht_ZB/) (SBHT-203C) en [BLU H&T Display ZB](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU_ZB/ht_display/) (SBHT-103C) | **Ja, via BTHome v2** | De sensor moet onversleutelde Bluetooth-metingen uitzenden. Kies **Sensoren zoeken**. |
 | [ThermoBeacon](https://www.home-assistant.io/integrations/thermobeacon/), waaronder SensorBlue **WS08** | **Als het [meetbericht](#sensoren-die-hun-meting-uitzenden) overeenkomt** | Kies **Sensoren zoeken**. De controller leest de actuele waarden rechtstreeks uit het Bluetooth-bericht. |
+| SwitchBot **Meter**, **Meter Plus**, **Indoor/Outdoor Thermo-Hygrometer**, **Meter Pro** en **Meter Pro CO₂** | **Ja, voor temperatuur en luchtvochtigheid** | Kies **Sensoren zoeken**. Je hebt geen SwitchBot Hub nodig. |
 | Xiaomi Mijia **LYWSD03MMC** met originele Xiaomi-firmware | **Ja, als de sensor uitlezen via Bluetooth toestaat** | Laat de originele firmware staan. Sluit apps die met de sensor verbonden zijn en kies **Sensoren zoeken**. |
 | Xiaomi Mijia **LYWSD03MMC** met [PVVX-firmware](https://github.com/pvvx/ATC_MiThermometer) | **Ja, met het juiste uitzendformaat** | Kies **BTHome v2** zonder versleuteling. Oudere versies kunnen ook **ATC1441** of **PVVX Custom** aanbieden. |
 | Xiaomi Mijia **LYWSD03MMC** met [ATC1441-firmware](https://github.com/atc1441/ATC_MiThermometer) | **Ja, in ATC-formaat** | Kies **Custom** in ATC1441. De optie **Mi Like** werkt niet. |
 | Andere BLE-thermometers, bijvoorbeeld MHO-C401, MHO-C401N of Qingping CGDK2 met passende PVVX-firmware | **Afhankelijk van het bericht** | Controleer de [PVVX-modellijst](https://github.com/pvvx/ATC_MiThermometer) voor jouw hardwareversie en kies onversleuteld **BTHome v2**. Test de ontvangst voordat je de sensor voor de regeling kiest. |
 | Andere sensoren met **BTHome v1** (ook wel **HA BLE**) of **BTHome v2** | **Als het [meetbericht](#sensoren-die-hun-meting-uitzenden) geschikt is** | Kies bij voorkeur onversleuteld **BTHome v2**. Als je van uitzendformaat wisselt, verwijder dan de oude koppeling en voeg de sensor opnieuw toe. |
-| Versleutelde meetberichten en andere sensoren die een verbinding vereisen | **Nee** | OpenQuatt ontsleutelt geen meetberichten. De actieve uitlezing geldt alleen voor de LYWSD03MMC. |
+| Versleutelde meetberichten en andere sensoren die een verbinding vereisen | **Nee** | OpenQuatt ontsleutelt geen meetberichten. Alleen bij de LYWSD03MMC maakt OpenQuatt een Bluetooth-verbinding. |
 
 Voor **kamertemperatuur** volstaat een temperatuurmeting. Voor **dauwpuntbewaking** moeten temperatuur en relatieve luchtvochtigheid uit dezelfde meting komen. Kies bij sensoren die zelf metingen uitzenden bij voorkeur een interval van 30 tot 60 seconden.
 
@@ -40,6 +41,14 @@ Na het zoeken leest OpenQuatt alleen opgeslagen Xiaomi-sensoren uit. De controll
 Mislukt de verbinding, dan probeert OpenQuatt het vanzelf opnieuw. De vorige meting houdt haar oorspronkelijke tijdstip en vervalt na vijf minuten. Laat Bluetooth aan. Sluit een verbonden telefoonapp en controleer of de sensor dichter bij de controller wel regelmatig nieuwe metingen geeft.
 
 De actieve uitlezing is getest met één fysieke LYWSD03MMC naast drie BTHome-sensoren. Het modelnummer alleen garandeert geen werking met elke hardware- en firmwareversie.
+
+### SwitchBot
+
+Tijdens **Sensoren zoeken** vraagt OpenQuatt extra informatie op bij Bluetooth-apparaten in de buurt. Zo herkent de controller het model. Hij maakt hiervoor geen verbinding met de SwitchBot. De sensor verschijnt zodra de controller ook een geldige meting ontvangt. Vergelijk het adres en de waarden met je eigen sensor voordat je hem toevoegt.
+
+Na het zoeken luistert de controller naar de berichten van opgeslagen sensoren. Sommige oudere meters geven hun meting alleen op aanvraag door. Als er nog geen meting is of de laatste meting minstens 90 seconden oud is, scant de controller maximaal 15 seconden actief. Zo nodig herhaalt hij dat na 90 seconden. Tijdens een wifi-roamingscan luistert hij alleen.
+
+Je kunt de temperatuur gebruiken als kamertemperatuur en de luchtvochtigheid samen met de temperatuur voor dauwpuntbewaking. Bij de Meter Pro CO₂ leest OpenQuatt de CO₂-waarde niet uit.
 
 ## Een sensor toevoegen
 
@@ -68,7 +77,7 @@ Na een herstart wacht de controller op nieuwe metingen. De koppelingen en toegew
 
 Bij het koppelen controleert OpenQuatt of de sensorgegevens zijn opgeslagen. De bronkeuze onder **Sensorselectie** is een aparte instelling. De webapp controleert daar de actieve keuze. Controleer die opnieuw als de stroom vlak na het wijzigen uitviel.
 
-**Terug naar oudere firmware?** Controleer eerst welke kamertemperatuur en dauwpuntbewaking de regeling dan gebruikt. Verwijder vóór de installatie de koppelingen die de oudere versie nog niet ondersteunt, zoals BTHome v1, ThermoBeacon of Xiaomi met originele firmware. Anders kan die versie alle Bluetooth-instellingen als onleesbaar beschouwen. Oudere versies kunnen ook BTHome v2-metingen met extra velden overslaan.
+**Terug naar oudere firmware?** Controleer eerst welke kamertemperatuur en dauwpuntbewaking de regeling dan gebruikt. Verwijder vóór de installatie de koppelingen die de oudere versie nog niet ondersteunt, zoals BTHome v1, ThermoBeacon, SwitchBot of Xiaomi met originele firmware. Anders kan die versie alle Bluetooth-instellingen als onleesbaar beschouwen. Oudere versies kunnen ook BTHome v2-metingen met extra velden overslaan.
 
 ## Problemen oplossen
 
@@ -103,6 +112,10 @@ De sensor moet met een stabiel Bluetooth-adres uitzenden. OpenQuatt herkent de v
 Bij beide BTHome-versies mogen pakketnummer (`0x00`), batterij (`0x01`), luchtdruk (`0x04`), verlichtingssterkte (`0x05`), dauwpunt (`0x08`), spanning (`0x0C`), CO₂ (`0x12`), TVOC (`0x13`), lage batterij (`0x15`), lichtdetectie (`0x1E`) en knopdruk (`0x3A`) meekomen. Bij v2 mogen ook lichtniveau (`0x64`), apparaattype (`0xF0`) en firmwareversie (`0xF1`, `0xF2`) in het bericht staan.
 
 OpenQuatt berekent het dauwpunt zelf uit het meetpaar. Het slaat onvolledige berichten en berichten met onbekende of dubbele velden over. Een herhaling met hetzelfde pakketnummer vernieuwt de meetleeftijd niet.
+
+### SwitchBot-berichten
+
+OpenQuatt herkent het [SwitchBot-model](https://github.com/OpenWonderLabs/SwitchBotAPI-BLE#device-types) aan de servicegegevens van `0xFD3D` of, bij oudere firmware, `0x0D00` (bytes `00 0D` in het bericht). Het antwoord op een scanverzoek en de meting mogen in aparte berichten van hetzelfde adres staan. Voor fabrikantgegevens van `0x0969` moet ook het adres in het bericht overeenkomen. Bij de Meter en Meter Plus kan de meting in de servicegegevens zelf staan.
 
 ## Verder lezen
 

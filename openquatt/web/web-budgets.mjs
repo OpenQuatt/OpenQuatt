@@ -9,7 +9,10 @@ export const WEB_BUNDLE_BUDGETS = [
     // Per-Chill sharing, ID synchronization and fresh clear confirmation: +10,398 B raw /
     // +3,056 B gzip versus dev c39b29b8 (Node 24.14.1).
     // Relative gzip limits remain unchanged; the raw allowance includes 0.5% headroom over the local build.
-    rawGrowthAllowance: 29_480,
+    // The switch for controlling a Chill from the app, in both locales: +1,909 B raw / +389 B gzip
+    // versus dev b79dc6cc (Node 24.4.1).
+    // Flow calibration and emergency flow labels in both locales: +803 B raw / +273 B gzip vs dev 00016e71.
+    rawGrowthAllowance: 32_192,
     // Includes passive learning, trend goals, the curve editor and air-purge status.
     // With daily-learning UI and legacy compatibility, plus the performance invitation.
     // dev baseline: 1,308,178 B; invitation adds ~7.5 kB raw / ~2.6 kB gzip on Node 24.14.1.

@@ -86,6 +86,13 @@ export { hasEntity } from "./entity-store.js";
     return mode === "Heating" || mode === "Defrost" || (mode !== "Cooling" && getBinaryEntityState(keys.defrost) === true);
   }
 
+  export function getEmergencyFlowNote() {
+    const route = getEntityValue("flowSelectedRoute");
+    if (route === "Emergency pump curve") return t("settingsIntegrations.emergencyFlow.estimated");
+    if (route === "Emergency unconfirmed") return t("settingsIntegrations.emergencyFlow.unconfirmed");
+    return "";
+  }
+
   export function getTotalCopDefrostNote() {
     const defrosting = getInstalledHeatPumpPanels(getInstallationTopology())
       .filter(({ keys }) => isHeatPumpDefrosting(keys));
