@@ -1,6 +1,6 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.components import binary_sensor, sensor, socket, switch
+from esphome.components import binary_sensor, globals as globals_comp, sensor, socket, switch
 from esphome.const import CONF_ID, CONF_PORT
 
 DEPENDENCIES = ["network"]
@@ -18,7 +18,7 @@ CONF_SUPPLY_VALID_OUT = "supply_valid_out"
 
 UNIT_SCHEMA = cv.Schema(
     {
-        cv.Required("online"): cv.use_id(binary_sensor.BinarySensor),
+        cv.Required("online"): cv.use_id(globals_comp.GlobalsComponent),
         cv.Required("working_mode"): cv.use_id(sensor.Sensor),
         cv.Required("ac_voltage"): cv.use_id(sensor.Sensor),
         cv.Required("ac_current"): cv.use_id(sensor.Sensor),

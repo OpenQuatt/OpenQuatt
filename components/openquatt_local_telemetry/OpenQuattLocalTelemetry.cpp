@@ -16,7 +16,7 @@ static const uint32_t SOCKET_RETRY_MS = 10000U;
 static const uint8_t MAX_FRAMES_PER_LOOP = 4U;
 
 void OpenQuattLocalTelemetry::set_unit(
-    uint8_t idx, binary_sensor::BinarySensor* online, sensor::Sensor* working_mode, sensor::Sensor* ac_voltage,
+    uint8_t idx, globals::GlobalsComponent<bool>* online, sensor::Sensor* working_mode, sensor::Sensor* ac_voltage,
     sensor::Sensor* ac_current, sensor::Sensor* comp_freq_demand, sensor::Sensor* comp_freq,
     sensor::Sensor* fan_speed_max, sensor::Sensor* fan_speed, sensor::Sensor* eev_steps,
     binary_sensor::BinarySensor* bottom_plate_heater, binary_sensor::BinarySensor* crankcase_heater,
@@ -121,7 +121,7 @@ void OpenQuattLocalTelemetry::send_unit_(uint8_t idx) {
 
   lt::OduSnapshot snap{};
   snap.unit_index = idx;
-  snap.online = bit(u.online);
+  snap.online = u.online != nullptr && u.online->value();
   snap.working_mode = u16(u.working_mode);
   snap.ac_voltage_v = val(u.ac_voltage);
   snap.ac_current_a = val(u.ac_current);

@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <memory>
 
-#include "esphome/components/binary_sensor/binary_sensor.h"
+#include "esphome/components/binary_sensor/binary_sensor.h"`n#include "esphome/components/globals/globals_component.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/socket/socket.h"
 #include "esphome/components/switch/switch.h"
@@ -22,7 +22,7 @@ class OpenQuattLocalTelemetry : public Component {
     this->supply_valid_out_ = valid_out;
   }
 
-  void set_unit(uint8_t idx, binary_sensor::BinarySensor* online, sensor::Sensor* working_mode,
+  void set_unit(uint8_t idx, globals::GlobalsComponent<bool>* online, sensor::Sensor* working_mode,
                 sensor::Sensor* ac_voltage, sensor::Sensor* ac_current, sensor::Sensor* comp_freq_demand,
                 sensor::Sensor* comp_freq, sensor::Sensor* fan_speed_max, sensor::Sensor* fan_speed,
                 sensor::Sensor* eev_steps, binary_sensor::BinarySensor* bottom_plate_heater,
@@ -40,7 +40,7 @@ class OpenQuattLocalTelemetry : public Component {
  private:
   struct UnitRefs {
     bool configured{false};
-    binary_sensor::BinarySensor* online{nullptr};
+    globals::GlobalsComponent<bool>* online{nullptr};
     sensor::Sensor* working_mode{nullptr};
     sensor::Sensor* ac_voltage{nullptr};
     sensor::Sensor* ac_current{nullptr};
