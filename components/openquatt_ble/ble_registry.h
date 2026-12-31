@@ -20,7 +20,15 @@ enum class Protocol : uint8_t {
   PVVX = 3,
   LYWSD03MMC = 4,
   THERMOBEACON = 6,
+  SWITCHBOT_METER = 7,
+  SWITCHBOT_PLUS = 8,
+  SWITCHBOT_OUTDOOR = 9,
+  SWITCHBOT_PRO = 10,
+  SWITCHBOT_PRO_CO2 = 11,
 };
+constexpr bool is_switchbot(Protocol protocol) {
+  return protocol >= Protocol::SWITCHBOT_METER && protocol <= Protocol::SWITCHBOT_PRO_CO2;
+}
 struct PairedSensor {
   uint64_t mac{};
   char name[33]{};

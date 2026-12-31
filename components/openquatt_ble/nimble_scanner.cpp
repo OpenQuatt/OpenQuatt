@@ -22,6 +22,9 @@ constexpr char TAG[] = "oq_nimble";
 // scan period that divides the common 30 s and 60 s advertising periods.
 constexpr uint16_t SCAN_INTERVAL = 496;  // 310 ms in 0.625 ms units.
 constexpr uint16_t SCAN_WINDOW = 240;    // 150 ms in 0.625 ms units.
+// Even if explicit cancellation fails, NimBLE can end an active scan itself.
+// The loop renews the lease only while responses are still needed.
+constexpr int32_t ACTIVE_SCAN_MS = 15000;
 }  // namespace
 
 NimbleScanner* NimbleScanner::instance_{};
@@ -78,7 +81,7 @@ void NimbleScanner::set_enabled(bool enabled) {
   last_scan_attempt_ = millis() - 1000;
 }
 
-bool NimbleScanner::pause_for_read() {
+bool NimbleScanner::pause_scan() {
   if (!ready() || XiaomiClient::busy() || ble_gap_disc_cancel() != 0) return false;
   active_scan_ = 0;
   last_scan_attempt_ = millis() - 1000;
@@ -105,24 +108,49 @@ void NimbleScanner::shutdown() {
   }
 }
 
-void NimbleScanner::service(uint32_t now) {
-  if (!enabled_ || !synced_ || active_scan_ || now - last_scan_attempt_ < 1000) return;
-  if (XiaomiClient::busy()) return;
+void NimbleScanner::service(uint32_t now, bool active) {
+  if (!enabled_ || !synced_ || XiaomiClient::busy()) return;
+  // Keep passive reception available if the controller refuses active discovery.
+  if (retry_passive_) {
+    if (now - active_failure_ < 10000)
+      active = false;
+    else
+      retry_passive_ = false;
+  }
+  if (active_scan_) {
+    if (active == requesting_responses_) return;
+    // NimBLE only takes scan parameters at discovery start. Leave the host,
+    // queue and current readings intact when changing the scan type.
+    if (!pause_scan()) {
+      if (active_scan_) {
+        set_enabled(false);
+        if (!failed_) enabled_ = true;
+      }
+      last_scan_attempt_ = now;
+      return;
+    }
+  } else if (now - last_scan_attempt_ < 1000) {
+    return;
+  }
   last_scan_attempt_ = now;
   uint8_t own_address_type;
   if (ble_hs_id_infer_auto(0, &own_address_type) != 0) return;
   ble_gap_disc_params params{};
   params.itvl = SCAN_INTERVAL;
   params.window = SCAN_WINDOW;
-  params.passive = 1;
+  params.passive = !active;
   // Some thermometers reuse a MAC for updated readings. Decoders handle duplicate packets.
   params.filter_duplicates = 0;
   // NimBLE passes the opaque callback argument back unchanged. Invalidate
   // late packets and completion events from a previous scan on every restart.
   if (++next_scan_ == 0) ++next_scan_;
   active_scan_ = next_scan_;
-  const int result =
-      ble_gap_disc(own_address_type, BLE_HS_FOREVER, &params, on_gap_, reinterpret_cast<void*>(next_scan_));
+  const int result = ble_gap_disc(own_address_type, active ? ACTIVE_SCAN_MS : BLE_HS_FOREVER, &params, on_gap_,
+                                  reinterpret_cast<void*>(next_scan_));
+  if (result != 0 && active) {
+    retry_passive_ = true;
+    active_failure_ = now;
+  }
   if (result == BLE_HS_EALREADY) {
     // The host still owns a scan with an older callback argument. Drain
     // it and retry with a fresh generation on the next service interval.
@@ -131,6 +159,9 @@ void NimbleScanner::service(uint32_t now) {
   } else if (result != 0) {
     active_scan_ = 0;
     ESP_LOGW(TAG, "NimBLE scan could not start (%d)", result);
+  } else if (active_scan_ && requesting_responses_ != active) {
+    requesting_responses_ = active;
+    ESP_LOGI(TAG, "Scan mode: %s", active ? "active" : "passive");
   }
 }
 
@@ -181,6 +212,7 @@ int NimbleScanner::on_gap_(ble_gap_event* event, void* arg) {
   for (size_t i = sizeof(message.addr.val); i > 0; --i)
     packet.address = (packet.address << 8) | message.addr.val[i - 1];
   packet.rssi = message.rssi;
+  packet.scan_response = message.event_type == BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP;
   packet.connectable_public =
       message.addr.type == BLE_ADDR_PUBLIC && message.event_type == BLE_HCI_ADV_RPT_EVTYPE_ADV_IND;
   packet.received_at = millis();

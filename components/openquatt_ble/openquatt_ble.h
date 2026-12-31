@@ -6,6 +6,7 @@
 #include "ble_registry.h"
 #include "esphome/core/component.h"
 #include "nimble_scanner.h"
+#include "switchbot.h"
 
 namespace esphome::openquatt_web_auth {
 class OpenQuattWebAuth;
@@ -50,6 +51,7 @@ class OpenQuattBle : public Component {
     bool poll_paired{};
     uint32_t recovery_epoch{}, search_start{}, room_generation{};
     RadioStart radio_start{};
+    SwitchBotDiscovery switchbot{};
     size_t discoveries{};
     Command command{};
     bool searching{}, ready{}, driver_failed{}, storage_error{}, storage_unknown{true};
