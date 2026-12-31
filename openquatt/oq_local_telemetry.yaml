@@ -31,6 +31,7 @@ sensor:
             const uint64_t now = oq_sources::monotonic_ms();
             oq_sources::controller_flow.observe(x, now, true);
             oq_sources::controller_filtered_flow.observe(x, now, true);
+            id(flow_rate_controller).publish_state(x * 20.0f);
           }
 
 openquatt_local_telemetry:
