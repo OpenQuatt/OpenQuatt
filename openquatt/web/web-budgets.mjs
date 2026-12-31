@@ -169,13 +169,9 @@ export const WEB_BUNDLE_BUDGETS = [
     // dev 0c1e822a adds 2,462 B raw over 4d9ed89a, measured with Node 24.14.1.
     // Power House request breakdown: raw budget +15,910 B / gzip ceiling +9,091 B versus dev eb50038e (Node 24.14.1).
     // BLE on dev c0be0a58: +22,790 B raw / +7,663 B gzip (Node 24.14.1).
-    // Merged bundle versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1):
-    // raw 1,823,066 B; gzip 520,201 -> 536,318 B (+16,117 B, +3.10%).
-    // One-time gzip migration ceiling; the regular relative limit resumes after merge.
-    // Hydronic correction status and scale factor: +293 B raw / +112 B gzip versus the prior local build.
-    // Local Node v26.9.0/npm 9.2.0 build: 1,825,722 B raw / 537,092 B gzip; ceilings add 0.5% headroom.
+    // Hydronic correction status and scale factor: +293 B raw / +112 B gzip; Node v26.9.0/npm 9.2.0 build 1,824,634 B raw / 536,686 B gzip (0.5% gzip headroom).
     raw: 1_805_371,
-    gzipBaselineCeiling: 539_778,
+    gzipBaselineCeiling: 539_370,
   },
   // Includes passive-learning cards and the curve editor: ~207.9 kB raw.
   // Dark-theme contrast fixes (accent tokens, heating advice, tooltips, badges and inputs) add ~4.5 kB raw / ~0.8 kB gzip.
@@ -235,8 +231,6 @@ export const WEB_BUNDLE_BUDGETS = [
   // Tarieven 5 met flowkalibratie op dev 1f7cec27: 256.215 B raw, 51.467 B gzip (Node 24.14.1).
   // Detailed Power House info: 258,534 B raw, +619 B gzip versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1); raises the raw cap by 2,016 B.
   // BLE on dev c0be0a58: +4,468 B raw / +899 B gzip (Node 24.14.1).
-  // Merged bundle versus eb50038e98fdc6b7f7013b99c59d9b043e8135b8 (Node 24.14.1):
-  // raw 262,974 B; gzip 51,298 -> 52,842 B (+1,544 B, +3.01%). One-time migration ceiling.
-  // Local Node v26.9.0/npm 9.2.0 build: 263,029 B raw / 52,868 B gzip; ceilings add 0.5% headroom.
+  // Hydronic correction status and scale factor: Node v26.9.0/npm 9.2.0 build 263,029 B raw / 52,868 B gzip; ceilings add 0.5% headroom.
   { file: "css/openquatt-app.css", raw: 264_345, gzipBaselineCeiling: 53_133 },
 ];
