@@ -29,7 +29,6 @@ class OpenQuattLocalTelemetry : public Component {
     this->heating_enable_out_ = heat_en;
   }
   void set_flow_output(sensor::Sensor* flow_out) { this->flow_out_ = flow_out; }
-  void set_flow_output(sensor::Sensor* flow_out) { this->flow_out_ = flow_out; }
 
   void set_unit(uint8_t idx, globals::GlobalsComponent<bool>* online, sensor::Sensor* working_mode,
                 sensor::Sensor* ac_voltage, sensor::Sensor* ac_current, sensor::Sensor* comp_freq_demand,
@@ -91,7 +90,6 @@ class OpenQuattLocalTelemetry : public Component {
   number::Number* room_temp_out_{nullptr};
   number::Number* room_setpoint_out_{nullptr};
   switch_::Switch* heating_enable_out_{nullptr};
-  sensor::Sensor* flow_out_{nullptr};
   sensor::Sensor* flow_out_{nullptr};
   UnitRefs units_[2]{};
   std::unique_ptr<socket::Socket> socket_{nullptr};
