@@ -12,6 +12,7 @@ Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opge
 | --- | --- | --- |
 | Shelly [BLU H&T](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU/ht/) (SBHT-003C), [BLU H&T ZB](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU_ZB/ht_ZB/) (SBHT-203C) en [BLU H&T Display ZB](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU_ZB/ht_display/) (SBHT-103C) | **Ja, via BTHome v2** | De sensor moet onversleutelde Bluetooth-metingen uitzenden. Kies **Sensoren zoeken**. |
 | [ThermoBeacon](https://www.home-assistant.io/integrations/thermobeacon/), waaronder SensorBlue **WS08** | **Als het [meetbericht](#sensoren-die-hun-meting-uitzenden) overeenkomt** | Kies **Sensoren zoeken**. De controller leest de actuele waarden rechtstreeks uit het Bluetooth-bericht. |
+| ThermoPro **TP357**, **TP357S**, **TP358**, **TP358S**, **TP359** en **TP393** | **Ja, voor temperatuur en luchtvochtigheid** | Kies **Sensoren zoeken**. OpenQuatt ontvangt de [meetberichten](#sensoren-die-hun-meting-uitzenden) rechtstreeks, zonder Home Assistant. |
 | SwitchBot **Meter**, **Meter Plus**, **Indoor/Outdoor Thermo-Hygrometer**, **Meter Pro** en **Meter Pro CO₂** | **Ja, voor temperatuur en luchtvochtigheid** | Kies **Sensoren zoeken**. Je hebt geen SwitchBot Hub nodig. |
 | Xiaomi Mijia **LYWSD03MMC** met originele Xiaomi-firmware | **Ja, als de sensor uitlezen via Bluetooth toestaat** | Laat de originele firmware staan. Sluit apps die met de sensor verbonden zijn en kies **Sensoren zoeken**. |
 | Xiaomi Mijia **LYWSD03MMC** met [PVVX-firmware](https://github.com/pvvx/ATC_MiThermometer) | **Ja, met het juiste uitzendformaat** | Kies **BTHome v2** zonder versleuteling. Oudere versies kunnen ook **ATC1441** of **PVVX Custom** aanbieden. |
@@ -22,7 +23,7 @@ Bij een nieuwe installatie staat de ontvangst uit. Na een update blijven de opge
 
 Voor **kamertemperatuur** volstaat een temperatuurmeting. Voor **dauwpuntbewaking** moeten temperatuur en relatieve luchtvochtigheid uit dezelfde meting komen. Kies bij sensoren die zelf metingen uitzenden bij voorkeur een interval van 30 tot 60 seconden.
 
-De ondersteuning voor ThermoBeacon, de drie Shelly-modellen en BTHome v1 is getest met voorbeeldberichten. Controleer op de definitieve plek of de metingen regelmatig binnenkomen voordat je de sensor voor de regeling gebruikt.
+De ondersteuning voor ThermoBeacon, ThermoPro, de drie Shelly-modellen en BTHome v1 is getest met voorbeeldberichten. Controleer op de definitieve plek of de metingen regelmatig binnenkomen voordat je de sensor voor de regeling gebruikt.
 
 ### Shelly BLU H&T
 
@@ -31,6 +32,10 @@ Deze drie modellen zenden elke minuut een meting uit. Een zoekronde duurt ook é
 ### ThermoBeacon
 
 De WS08 is ook verkrijgbaar onder andere merknamen. Het modelnummer alleen geeft geen zekerheid over het uitzendformaat. OpenQuatt gebruikt de actuele temperatuur en luchtvochtigheid. Berichten met historische minimum- en maximumwaarden tellen niet mee.
+
+### ThermoPro
+
+Controleer de Bluetooth-naam, bijvoorbeeld `TP359 (0C87)`. Kies de sensor voor de kamertemperatuur of vink **Gebruiken voor dauwpuntbewaking** aan. Je kunt beide functies tegelijk gebruiken. De TempSpike-vleesthermometers vallen buiten deze ondersteuning.
 
 ### Xiaomi LYWSD03MMC met originele firmware
 
@@ -77,7 +82,7 @@ Na een herstart wacht de controller op nieuwe metingen. De koppelingen en toegew
 
 Bij het koppelen controleert OpenQuatt of de sensorgegevens zijn opgeslagen. De bronkeuze onder **Sensorselectie** is een aparte instelling. De webapp controleert daar de actieve keuze. Controleer die opnieuw als de stroom vlak na het wijzigen uitviel.
 
-**Terug naar oudere firmware?** Controleer eerst welke kamertemperatuur en dauwpuntbewaking de regeling dan gebruikt. Verwijder vóór de installatie de koppelingen die de oudere versie nog niet ondersteunt, zoals BTHome v1, ThermoBeacon, SwitchBot of Xiaomi met originele firmware. Anders kan die versie alle Bluetooth-instellingen als onleesbaar beschouwen. Oudere versies kunnen ook BTHome v2-metingen met extra velden overslaan.
+**Terug naar oudere firmware?** Controleer eerst welke kamertemperatuur en dauwpuntbewaking de regeling dan gebruikt. Verwijder vóór de installatie de koppelingen die de oudere versie nog niet ondersteunt, zoals BTHome v1, ThermoBeacon, ThermoPro, SwitchBot of Xiaomi met originele firmware. Anders kan die versie alle Bluetooth-instellingen als onleesbaar beschouwen. Oudere versies kunnen ook BTHome v2-metingen met extra velden overslaan.
 
 ## Problemen oplossen
 
@@ -108,6 +113,7 @@ De sensor moet met een stabiel Bluetooth-adres uitzenden. OpenQuatt herkent de v
 | ATC1441 | Service `0x181A` met 13 bytes na de service-ID. Het adres in het bericht moet overeenkomen met het zendadres. |
 | PVVX Custom | Service `0x181A` met 15 bytes na de service-ID. Ook hier moet het adres overeenkomen. |
 | [ThermoBeacon](https://github.com/Bluetooth-Devices/thermobeacon-ble/blob/main/src/thermobeacon_ble/parser.py) | Dezelfde advertentie bevat service-UUID `0xFFF0` en 20 bytes fabrikantgegevens, inclusief ID `0x0010`, `0x0011`, `0x0014`, `0x0015`, `0x0018`, `0x001B` of `0x0030`. Het adres in het bericht moet overeenkomen met het zendadres. De API geeft de batterijspanning in `battery_mv`. |
+| [ThermoPro](https://github.com/Bluetooth-Devices/thermopro-ble/blob/main/src/thermopro_ble/parser.py) | Eén advertentie bevat de volledige modelnaam, eventueel met vier hexadecimale tekens tussen haakjes, en 6 of 7 bytes fabrikantgegevens. De eerste byte is `0xC2` of `0x82`. De volgende twee bytes geven de temperatuur in tienden van een graad Celsius (signed, little-endian), daarna volgt de relatieve luchtvochtigheid in procenten. De API gebruikt `thermopro`. |
 
 Bij beide BTHome-versies mogen pakketnummer (`0x00`), batterij (`0x01`), luchtdruk (`0x04`), verlichtingssterkte (`0x05`), dauwpunt (`0x08`), spanning (`0x0C`), CO₂ (`0x12`), TVOC (`0x13`), lage batterij (`0x15`), lichtdetectie (`0x1E`) en knopdruk (`0x3A`) meekomen. Bij v2 mogen ook lichtniveau (`0x64`), apparaattype (`0xF0`) en firmwareversie (`0xF1`, `0xF2`) in het bericht staan.
 

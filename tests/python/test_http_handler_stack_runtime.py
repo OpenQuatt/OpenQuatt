@@ -862,6 +862,59 @@ int main(){
   reloaded.loop();
   assert(room_temperature(now)==13.75f && isfinite(dew_point(now).value));
   reloaded.on_safe_shutdown();
+
+  // TP357 capture from custom-components/ble_monitor#961. Save through the web API.
+  disk.clear();
+  marker=-1;
+  config={};
+  config.enabled=true;
+  assert(save(config));
+  OpenQuattBle tp;
+  tp.set_web_auth(&auth);
+  tp.setup();
+  tp.loop();
+  assert(tp.submit_scan(true,0)==Submit::ACCEPTED);
+  tp.loop();
+  uint8_t tp357[]{13,9,'T','P','3','5','7',' ','(','2','A','0','1',')',2,1,5,7,0xff,0xc2,0x42,1,86,2,44};
+  ble_gap_event tp_event{BLE_GAP_EVENT_DISC,{{{1,0x2a,0x98,0x48,0x7e,0x48}},-61,sizeof(tp357),tp357}};
+  gap_event(&tp_event,current_scan);
+  tp.loop();
+  assert(tp.snapshot(out) && out.discovered_count==1 && out.discovered[0].protocol==Protocol::THERMOPRO);
+  AsyncWebServerRequest add_tp("/openquatt/ble/save",HTTP_POST);
+  add_tp.args={{"action","upsert"},{"revision","0"},{"mac","48:7E:48:98:2A:01"},
+               {"protocol","thermopro"},{"name","Living room"},{"use_dew_point","1"}};
+  add_tp.raw.content_len=100;
+  handler->handleRequest(&add_tp);
+  assert(add_tp.raw.status=="202 Accepted");
+  tp.loop();
+  assert(tp.snapshot(out) && out.config.count==1 && isfinite(out.dew_point));
+  out.config.room_mac=out.config.paired[0].mac;
+  assert(tp.submit_config(out.config,1)==Submit::ACCEPTED);
+  tp.loop();
+  tp.on_safe_shutdown();
+  OpenQuattBle saved_tp;
+  saved_tp.set_web_auth(&auth);
+  saved_tp.setup();
+  saved_tp.loop();
+  assert(saved_tp.snapshot(out) && out.config.paired[0].protocol==Protocol::THERMOPRO);
+  assert(scan_passive && out.dew_required && std::isnan(out.dew_point) && std::isnan(room_temperature(now)));
+  gap_event(&tp_event,current_scan);
+  saved_tp.loop();
+  assert(room_temperature(now)==32.2f && isfinite(dew_point(now).value));
+  AsyncWebServerRequest tp_status("/openquatt/ble/status");
+  handler->handleRequest(&tp_status);
+  assert(tp_status.raw.body.find(R"("protocol":"thermopro")")!=std::string::npos);
+  now+=FRESH_MS;
+  tp357[20]=tp357[21]=tp357[22]=0xff;
+  gap_event(&tp_event,current_scan);
+  saved_tp.loop();
+  ++now;
+  assert(dew_point(now).required && std::isnan(dew_point(now).value) && std::isnan(room_temperature(now)));
+  tp357[20]=0x27; tp357[21]=1; tp357[22]=87;
+  gap_event(&tp_event,current_scan);
+  saved_tp.loop();
+  assert(scan_passive && room_temperature(now)==29.5f && isfinite(dew_point(now).value));
+  saved_tp.on_safe_shutdown();
 }
 """
         self.compile_run(source)

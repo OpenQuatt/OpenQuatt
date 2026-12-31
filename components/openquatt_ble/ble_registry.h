@@ -25,6 +25,7 @@ enum class Protocol : uint8_t {
   SWITCHBOT_OUTDOOR = 9,
   SWITCHBOT_PRO = 10,
   SWITCHBOT_PRO_CO2 = 11,
+  THERMOPRO = 12,
 };
 constexpr bool is_switchbot(Protocol protocol) {
   return protocol >= Protocol::SWITCHBOT_METER && protocol <= Protocol::SWITCHBOT_PRO_CO2;

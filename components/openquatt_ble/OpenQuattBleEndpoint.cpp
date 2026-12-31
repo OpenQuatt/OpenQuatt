@@ -49,6 +49,8 @@ const char* protocol_name(Protocol protocol) {
       return "lywsd03mmc";
     case Protocol::THERMOBEACON:
       return "thermobeacon";
+    case Protocol::THERMOPRO:
+      return "thermopro";
     default:
       return "";
   }
@@ -66,6 +68,7 @@ Protocol parse_protocol(std::string_view value) {
   if (value == "pvvx_custom") return Protocol::PVVX;
   if (value == "lywsd03mmc") return Protocol::LYWSD03MMC;
   if (value == "thermobeacon") return Protocol::THERMOBEACON;
+  if (value == "thermopro") return Protocol::THERMOPRO;
   return static_cast<Protocol>(0);
 }
 

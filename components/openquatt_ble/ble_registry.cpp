@@ -12,6 +12,7 @@ bool valid_protocol(Protocol protocol) {
     case Protocol::PVVX:
     case Protocol::LYWSD03MMC:
     case Protocol::THERMOBEACON:
+    case Protocol::THERMOPRO:
     case Protocol::SWITCHBOT_METER:
     case Protocol::SWITCHBOT_PLUS:
     case Protocol::SWITCHBOT_OUTDOOR:
@@ -131,6 +132,27 @@ bool decode_thermobeacon(uint64_t mac, const uint8_t* p, size_t n, Frame& f) {
   return true;
 }
 
+bool decode_thermopro(const uint8_t* p, size_t n, Frame& f) {
+  // The high byte of the manufacturer ID is already the low byte of the temperature.
+  if ((n != 6 && n != 7) || (p[0] != 0xC2 && p[0] != 0x82) || !f.advertised_name.complete) return false;
+  std::string_view model(f.advertised_name.text);
+  const auto suffix = model.find(" (");
+  if (suffix != std::string_view::npos) {
+    // Example: TP357S (3C62).
+    if (model.size() != suffix + 7 || model.back() != ')' ||
+        model.substr(suffix + 2, 4).find_first_not_of("0123456789ABCDEFabcdef") != std::string_view::npos)
+      return false;
+    model = model.substr(0, suffix);
+  }
+  if (model != "TP357" && model != "TP357S" && model != "TP358" && model != "TP358S" && model != "TP359" &&
+      model != "TP393")
+    return false;
+  f.protocol = Protocol::THERMOPRO;
+  f.temperature = int16_t(le16(p + 1)) / 10.0f;
+  f.humidity = p[3];  // The common range check also rejects the TP357S invalid sample FF FF FF.
+  return true;
+}
+
 bool decode_atc(uint64_t mac, const uint8_t* p, size_t n, Frame& f) {
   if (n != 13 && n != 15) return false;
   const bool custom = n == 15;
@@ -187,6 +209,7 @@ bool decode_advertisement(uint64_t mac, const uint8_t* data, size_t length, Fram
   Frame result{};
   bool found = false;
   bool thermobeacon_service = false;
+  size_t name_count = 0;
   const uint8_t* manufacturer = nullptr;
   size_t manufacturer_size = 0;
   for (size_t i = 0; i < length;) {
@@ -211,10 +234,11 @@ bool decode_advertisement(uint64_t mac, const uint8_t* data, size_t length, Fram
       for (size_t j = 1; j < size; j += 2)
         if (le16(data + i + j) == 0xFFF0) thermobeacon_service = true;
     } else if (data[i] == 0xFF) {
-      // Multiple manufacturer blocks are ambiguous for ThermoBeacon only.
+      // Multiple manufacturer blocks cannot identify a unique measurement.
       manufacturer_size = manufacturer ? 0 : size - 1;
       manufacturer = data + i + 1;
     } else if (data[i] == 0x08 || data[i] == 0x09) {
+      ++name_count;
       // A name is optional metadata. A malformed name must not discard a valid measurement.
       const bool complete = data[i] == 0x09;
       auto& name = result.advertised_name;
@@ -227,8 +251,12 @@ bool decode_advertisement(uint64_t mac, const uint8_t* data, size_t length, Fram
     }
     i += size;
   }
-  if (!found && thermobeacon_service && manufacturer)
-    found = decode_thermobeacon(mac, manufacturer, manufacturer_size, result);
+  if (!found && manufacturer) {
+    if (thermobeacon_service)
+      found = decode_thermobeacon(mac, manufacturer, manufacturer_size, result);
+    else if (name_count == 1 && valid_address(mac))
+      found = decode_thermopro(manufacturer, manufacturer_size, result);
+  }
   if (!found || !std::isfinite(result.temperature) || result.temperature < -40 || result.temperature > 85 ||
       (std::isfinite(result.humidity) && result.humidity > 100))
     return false;
