@@ -9,7 +9,7 @@
 #include "esphome/components/socket/socket.h"
 #include "esphome/components/switch/switch.h"
 #include "esphome/core/component.h"
-#include "telemetry/oq_local_telemetry_logic.h"
+#include "includes/telemetry/oq_local_telemetry_logic.h"
 
 namespace esphome::openquatt_local_telemetry {
 
