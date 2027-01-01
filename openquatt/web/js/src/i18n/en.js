@@ -2573,9 +2573,9 @@ export default {
   settingsIntegrations: {
     groupIntegrations: "Integration",
     cicCommTitle: "CiC data communication",
-    cicCommCopy: "Exchanges local UDP telemetry (port 18531) with an external CiC bridge without Home Assistant or MQTT.",
+    cicCommCopy: "Local UDP exchange (port 18531) with an external CiC bridge without Home Assistant or MQTT.",
     cicCommEnableLabel: "Enable CiC data communication",
-    cicCommEnableHint: "Disabled by default. No cloud or Home Assistant connection required.",
+    cicCommEnableHint: "Disabled by default."
     otTitle: "OpenTherm",
     otCopy: "Choose which connections you use.",
     otSwitchTitle: "OpenTherm thermostat",
