@@ -375,8 +375,101 @@ void test_response_to_higher_command_has_a_bounded_wait() {
   out = update(42000, 0);
   assert(out.missing && !out.awaiting_requested_hz);
 }
+void test_startup_ramp_plans_with_the_command() {
+  // V1.5-aanloop op een 30 Hz-commando: 3 en 10 Hz, dan doorschieten naar 39 Hz.
+  Observer observer;
+  observer.observe(table(), 3, reading(0, 0, 0));
+  observer.observe(table(), 3, reading(1000, 3, 3));
+  auto out = observer.observe(table(), 3, reading(11000, 3, 3));
+  assert(!out.missing && out.spinning_up);
+  // Planning gebruikt het commando, bewezen vermogen blijft de gemeten aanloop.
+  assert(out.frequency(3, 30) == 30 && out.confirmed_frequency(3, 30) == 3);
+  out = observer.observe(table(), 3, reading(21000, 3, 10));
+  assert(out.spinning_up && out.frequency(3, 30) == 30 && out.confirmed_frequency(3, 30) == 10);
+  // 29 Hz is nog aanloop: bij het laagste commando ligt dat onder de kaart.
+  out = observer.observe(table(), 3, reading(26000, 3, 29));
+  assert(out.spinning_up && out.frequency(3, 30) == 30);
+  out = observer.observe(table(), 3, reading(31000, 3, 39));
+  assert(!out.spinning_up && out.frequency(3, 30) == 39);
+  // Eenmaal op commando telt een latere dip of begrenzing gewoon als gemeten Hz.
+  out = observer.observe(table(), 3, reading(41000, 3, 22));
+  assert(!out.spinning_up && out.frequency(3, 30) == 22);
+  // Een ODU die het commando nooit haalt, wordt na kStartupMs weer op de gemeten Hz gepland.
+  Observer capped;
+  capped.observe(table(), 3, reading(0, 0, 0));
+  for (uint32_t now = 1000; now <= kStartupMs + 11000; now += 10000) {
+    out = capped.observe(table(), 3, reading(now, 3, 20));
+    if (now > 1000) assert(out.spinning_up == (now - 1000 < kStartupMs));
+  }
+  assert(!out.spinning_up && out.frequency(3, 30) == 20);
+  // Een nieuwe run na een stop begint een nieuwe aanloop.
+  auto stopped = reading(kStartupMs + 21000, 0, 0);
+  stopped.working_mode = 0;
+  capped.observe(table(), 3, stopped);
+  capped.observe(table(), 3, reading(kStartupMs + 31000, 3, 5));
+  out = capped.observe(table(), 3, reading(kStartupMs + 41000, 3, 5));
+  assert(out.spinning_up && out.frequency(3, 30) == 30);
+  // Een telemetriegat midden in een begrensde run is geen start: na herstel blijft de gemeten Hz gelden.
+  Observer gap;
+  confirm(gap, 1000, 3, 39);
+  out = gap.observe(table(), 3, reading(kStartupMs + 51000, 3, 39));
+  assert(!out.spinning_up);
+  out = gap.observe(table(), 3, reading(kStartupMs + 101000, 3, 22));
+  assert(!out.spinning_up && out.frequency(3, 30) == 22);
+  auto blip = reading(kStartupMs + 111000, 3, 22);
+  blip.fresh = false;
+  gap.observe(table(), 3, blip);
+  out = gap.observe(table(), 3, reading(kStartupMs + 121000, 3, 22));
+  assert(!out.spinning_up && out.frequency(3, 30) == 22);
+  // Een gemelde stilstand (0 Hz bij een commando) opent wel een nieuwe aanloop.
+  gap.observe(table(), 3, reading(kStartupMs + 131000, 3, 0));
+  out = gap.observe(table(), 3, reading(kStartupMs + 141000, 3, 10));
+  assert(out.spinning_up && out.frequency(3, 30) == 30);
+  // Ook een stilstand die de ODU in een andere modus of tijdens ontdooien meldt, terwijl de stand blijft staan.
+  for (bool defrost : {false, true}) {
+    Observer restarted;
+    confirm(restarted, 1000, 3, 39);
+    auto halted = reading(171000, 3, 0);
+    halted.working_mode = defrost ? 2 : 0;
+    halted.defrost = defrost;
+    restarted.observe(table(), 3, halted);
+    out = restarted.observe(table(), 3, reading(181000, 3, 10));
+    assert(out.spinning_up && out.frequency(3, 30) == 30);
+  }
+  // Een onderbreking tijdens de aanloop beëindigt hem niet, en verlengt de grens van kStartupMs ook niet.
+  for (bool mode_blip : {false, true}) {
+    Observer interrupted;
+    interrupted.observe(table(), 3, reading(0, 0, 0));
+    assert(interrupted.observe(table(), 3, reading(10000, 3, 3)).spinning_up);
+    auto broken = reading(20000, 3, 5);
+    if (mode_blip)
+      broken.working_mode = 0;
+    else
+      broken.fresh = false;
+    interrupted.observe(table(), 3, broken);
+    out = interrupted.observe(table(), 3, reading(30000, 3, 10));
+    assert(out.spinning_up && out.frequency(3, 30) == 30);
+    assert(interrupted.observe(table(), 3, reading(10000 + kStartupMs - 1, 3, 20)).spinning_up);
+    out = interrupted.observe(table(), 3, reading(10000 + kStartupMs, 3, 20));
+    assert(!out.spinning_up && out.frequency(3, 30) == 20);
+  }
+  // Na een herstart van de regelaar draait de compressor al: een begrensde run is dan geen aanloop, ook niet
+  // als de regelaar zelf nog stand 0 heeft.
+  for (int first_level : {0, 3}) {
+    Observer adopted;
+    adopted.observe(table(), 3, reading(1000, first_level, 20));
+    out = adopted.observe(table(), 3, reading(11000, 3, 20));
+    assert(!out.missing && !out.spinning_up && out.frequency(3, 30) == 20);
+  }
+  // Een andere frequentietabel tijdens stilstand vergeet de stilstand niet.
+  Observer retabled;
+  retabled.observe(table(), 3, reading(1000, 0, 0));
+  retabled.observe(table(), 4, reading(11000, 3, 3));
+  assert(retabled.observe(table(), 4, reading(21000, 3, 3)).spinning_up);
+}
 }  // namespace
 int main() {
+  test_startup_ramp_plans_with_the_command();
   test_live_feedback_and_nonmonotonic_response();
   test_transients_and_missing_receipts();
   test_extended_table_feedback_accepts_f20();

@@ -17,6 +17,8 @@ struct Snapshot {
   uint32_t confirmed_mask = 0;
   bool missing = false, settling = false, response_changed = false, qualified_run = false;
   bool awaiting_requested_hz = false, current_level_stable = false;
+  // De compressor van deze run heeft zijn commando nog niet gehaald: de aanloop na de start.
+  bool spinning_up = false;
   uint8_t requested_hz = 0, actual_hz = 0;
   int hold_level(int level, bool policy_allowed, bool current_power_safe, bool control_allows_hold) const {
     return this->settling && level > 0 && policy_allowed && current_power_safe && control_allows_hold ? level : 0;
@@ -24,6 +26,11 @@ struct Snapshot {
   int frequency(unsigned level, int nominal) const {
     // Missing receipts fall back per HP; they must not freeze the healthy peer.
     if (missing) return nominal;
+    // Tijdens de aanloop is de gemeten Hz geen maat voor wat dit commando levert: een V1.5 staat dan
+    // 20-30 s op 3-29 Hz, onder het laagste kaartpunt. Zo'n stand heeft geen geldige voorspelling, de
+    // feedbackhold valt weg en de dispatcher jaagt met better_heat op andere standen en de tweede unit.
+    // Plan daarom met het commando. Bewezen vermogen (confirmed_frequency) blijft de gemeten Hz.
+    if (spinning_up && level > 0 && requested_hz > 0 && nominal == requested_hz) return nominal;
     if (level > 0 && requested_hz > 0 && nominal == requested_hz && actual_hz > 0) return actual_hz;
     return level > 0 && level < kLevels && hz[level] > 0 ? hz[level] : nominal;
   }
@@ -63,7 +70,9 @@ class Observer {
 
   Snapshot observe(const std::array<uint8_t, kLevels>& nominal, uint8_t variant, const Observation& in) {
     if (nominal != this->nominal_ || variant != this->variant_) {
+      const bool seen_stopped = this->seen_stopped_;
       *this = {};
+      this->seen_stopped_ = seen_stopped;
       this->nominal_ = nominal;
       this->variant_ = variant;
       this->identity_ms_ = in.now_ms;
@@ -82,6 +91,9 @@ class Observer {
     Snapshot out;
     const bool running = in.applied_level > 0 && in.applied_level < static_cast<int>(kLevels);
     if (!running || !in.fresh || in.defrost || in.working_mode != 2) this->end_run_();
+    // Alleen een gemeten stilstand opent een nieuwe aanloop, in elke modus en ook tijdens ontdooien. Een
+    // telemetriegat, stand 0 of een al draaiende compressor na een herstart is geen start.
+    if (in.fresh && std::isfinite(in.actual_hz) && in.actual_hz >= 0 && in.actual_hz < 1) this->seen_stopped_ = true;
     if (!in.fresh || in.defrost) {
       this->tracking_ = false;
       out.missing = running && !in.defrost;
@@ -116,7 +128,18 @@ class Observer {
         this->continuous_run_ = true;
         this->run_since_ms_ = in.now_ms - receipt_age;
       }
+      if (this->seen_stopped_) {
+        this->seen_stopped_ = this->reached_command_ = false;
+        this->ramp_since_ms_ = in.now_ms - receipt_age;
+      }
       this->run_receipt_ms_ = in.received_ms;
+      // Alleen de aanloop na een stilstand telt; daarna, en na kStartupMs, geldt de gemeten Hz weer. Zo blijft
+      // een ODU-begrenzing of een trage stap naar een hoger commando zichtbaar. Een onderbroken aanloop loopt
+      // door op zijn eigen klok. Pas het volle commando telt als gehaald: 1-2 Hz eronder ligt bij het laagste
+      // commando al buiten de kaart.
+      if (actual >= requested || static_cast<uint32_t>(in.now_ms - this->ramp_since_ms_) >= kStartupMs)
+        this->reached_command_ = true;
+      out.spinning_up = !out.missing && !this->reached_command_;
       for (unsigned level = 1; level < kLevels; ++level)
         if (nominal[level] <= requested && this->responses_[level].actual_hz > actual + 2)
           this->confirmed_mask_ &= ~(1U << level);
@@ -201,9 +224,10 @@ class Observer {
   uint8_t variant_ = 0;
   uint32_t identity_ms_ = 0;
   uint32_t window_ms_ = 0, last_receipt_ms_ = 0, applied_ms_ = 0;
-  uint32_t run_since_ms_ = 0, run_receipt_ms_ = 0, confirmed_mask_ = 0;
+  uint32_t run_since_ms_ = 0, run_receipt_ms_ = 0, ramp_since_ms_ = 0, confirmed_mask_ = 0;
   uint8_t level_ = 0, minimum_hz_ = 0, maximum_hz_ = 0;
-  bool tracking_ = false, qualified_run_ = false, continuous_run_ = false;
+  bool tracking_ = false, qualified_run_ = false, continuous_run_ = false, reached_command_ = true;
+  bool seen_stopped_ = false;
 };
 static_assert(sizeof(Observer) <= 232, "Keep the per-HP response history bounded and allocation-free");
 }  // namespace oq_compressor_feedback
