@@ -12,6 +12,9 @@
 namespace oq_power_house_dispatch {
 constexpr int kMaxLevel = 20;
 constexpr uint32_t kTopologyHoldMs = 180000, kDefrostHoldMs = 180000, kOilReturnHoldMs = 120000;
+// Bij Duo naar Single blijft de runtime-lead draaien. Mag alleen de minimale looptijd van de ander dat nog niet,
+// dan blijft de Duo hoogstens zo lang staan; meestal gaat het om de ~25 s dat de tweede unit later startte.
+constexpr uint8_t kLeadHandoverWaitS = 60;
 // clang-format off
 enum class Reason : uint8_t {
   IDLE = 0, FALLBACK_IDLE = 1, FALLBACK_HP1 = 2, FALLBACK_HP2 = 3,
@@ -53,6 +56,8 @@ struct HpInput {
   bool valve_defrost : 1;
   bool stop_inhibited : 1;
   uint8_t feedback_hold_level = 0;
+  // Resterende minimale looptijd in seconden (afgekapt op 255) zolang stop_inhibited geldt. Valt in bestaande padding.
+  uint8_t stop_inhibit_left_s = 0;
   std::array<LevelEstimate, kMaxLevel + 1> levels{};
   HpInput() : defrost(false), valve_defrost(false), stop_inhibited(false) {}
 };
@@ -693,6 +698,55 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
           reason = Reason::DEFROST_BOOST;
           break;
         }
+      }
+    }
+    // Van Duo naar Single: laat de runtime-lead draaien, niet de unit die toevallig als laatste vrij mag stoppen.
+    // De lead start als eerste, dus zijn minimale looptijd loopt als eerste af; zonder deze regel stopte juist
+    // de lead en draaide de ander alleen door, soms uren. De halve marges van een wissel tussen de units: de
+    // minimale looptijd van de lead is hier meestal om, dus op de volle marge kan hij meteen weer wisselen.
+    // Een overdracht waarin de zittende unit beschermd is (vermogen van de opvolger nog niet bewezen) gaat voor,
+    // net als de nasleep van ontdooien.
+    if (chosen.valid && chosen.active_count == 1 && !chosen.single_on_lead && protected_incumbent == 0 &&
+        current.valid && current.active_count == 2 && !in.hp1.defrost && !in.hp2.defrost && !valve_defrost &&
+        !tail_active(state.hp1_defrost, in.now_ms, kDefrostHoldMs) &&
+        !tail_active(state.hp2_defrost, in.now_ms, kDefrostHoldMs) &&
+        !tail_active(state.oil_return, in.now_ms, kOilReturnHoldMs)) {
+      const HpInput& lead_hp = in.lead_hp1 ? in.hp1 : in.hp2;
+      const HpInput& follower = in.lead_hp1 ? in.hp2 : in.hp1;
+      if (hp_may_serve(lead_hp)) {
+        // Beoordeel de lead alsof de volger al mag stoppen; anders is elke lead-single ongeldig zolang de
+        // minimale looptijd van de volger loopt, en zou de Duo ook wachten op een lead die daarna verliest.
+        const bool follower_waits = follower.stop_inhibited && !follower.candidate.must_stop;
+        DispatchInput free_follower = in;
+        (in.lead_hp1 ? free_follower.hp2 : free_follower.hp1).stop_inhibited = false;
+        const float lead_error_margin_w = keep_margin_w * 0.5f;
+        const float lead_power_margin_w = std::min(power_margin_w, 150.0f) * 0.5f;
+        // Net als in pick_topology: een unit stopt pas als de ander de vraag aantoonbaar dekt.
+        const auto proven = [&](const Candidate& candidate) {
+          if (confirmed_power == nullptr) return true;
+          const float confirmed =
+              confirmed_power(in.pair_context, candidate.hp1_level, candidate.hp2_level, candidate.thermal_w);
+          return std::isfinite(confirmed) && confirmed >= 0 && confirmed + tie_band_w >= target_w;
+        };
+        Candidate lead;
+        for (int level = 1; level <= kMaxLevel; ++level) {
+          const auto candidate =
+              make_candidate(free_follower, tuning, in.lead_hp1 ? level : 0, in.lead_hp1 ? 0 : level, target_w);
+          if (candidate.valid && candidate.error_w <= chosen.error_w + lead_error_margin_w &&
+              candidate.electrical_w <= chosen.electrical_w + lead_power_margin_w &&
+              candidate.over_soft_w <= chosen.over_soft_w + 1.0f && proven(candidate) &&
+              (!lead.valid || candidate.error_w < lead.error_w ||
+               (candidate.error_w == lead.error_w && better_candidate(candidate, lead))))
+            lead = candidate;
+        }
+        // De reden blijft die van de wissel zelf: alleen de unit die blijft verandert. Mag de volger nog niet
+        // stoppen, dan houdt de Duo hoogstens kLeadHandoverWaitS vast zolang hij de zachte grens niet verder
+        // overschrijdt. Geen warmtetoets: Duo naar Single komt juist doordat de Duo te veel warmte levert.
+        if (lead.valid && !follower_waits)
+          chosen = lead;
+        else if (lead.valid && follower.stop_inhibit_left_s > 0 && follower.stop_inhibit_left_s <= kLeadHandoverWaitS &&
+                 current.over_soft_w <= chosen.over_soft_w + 1.0f)
+          chosen = current, reason = Reason::HOLD_ACTIVE;
       }
     }
     if (chosen.valid && chosen.active_count == 1 && applied_level(in.hp1) <= 0 && applied_level(in.hp2) <= 0 &&
