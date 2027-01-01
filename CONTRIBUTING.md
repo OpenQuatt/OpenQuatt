@@ -160,18 +160,19 @@ explicitly. Do not bypass this for normal builds. The dependency-policy contract
 `tests/python/test_npm_install_policy_contract.py` fails when a new lockfile package
 advertises an install script; review that package before updating the expected set.
 
-For C/C++ source files, install the exact version from `.clang-format-version` and use the repository formatting commands. The cross-platform `uv` tool installer provides the pinned binary:
+For C/C++ source files, use the repository formatting commands with the exact version from `.clang-format-version`. First check for `.venv/bin/clang-format` and prefer it over a different version on `PATH` by selecting it explicitly:
+
+- `CLANG_FORMAT_BIN=.venv/bin/clang-format npm run fix:cpp-format`
+- `CLANG_FORMAT_BIN=.venv/bin/clang-format npm run check:cpp-format`
+
+If the repository-local formatter is missing or does not match the pinned version, the cross-platform `uv` tool installer is an alternative:
 
 - `uv tool install --force clang-format==22.1.8`
 - `clang-format --version`
 - `npm run check:cpp-format`
 - `npm run fix:cpp-format`
 
-The formatting commands reject any version other than the one pinned in `.clang-format-version` and include both tracked and new, non-ignored C/C++ files. If `clang-format` is installed but not in `PATH`, set `CLANG_FORMAT_BIN` to the executable path before running the npm command. Alternatively, when the pinned formatter and Python are available in `.venv`, run the helper directly:
-
-- `CLANG_FORMAT_BIN=.venv/bin/clang-format .venv/bin/python scripts/cpp_format.py check`
-- `CLANG_FORMAT_BIN=.venv/bin/clang-format .venv/bin/python scripts/cpp_format.py fix`
-
+The formatting commands reject any version other than the one pinned in `.clang-format-version` and include both tracked and new, non-ignored C/C++ files.
 CI enforces the same version and formatting, so run the local fix command before opening or updating a pull request.
 
 For quick iterations, the standalone checks remain useful:
