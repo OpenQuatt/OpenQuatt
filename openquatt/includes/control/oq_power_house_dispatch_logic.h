@@ -14,6 +14,7 @@ constexpr int kMaxLevel = 20;
 constexpr uint32_t kTopologyHoldMs = 180000, kDefrostHoldMs = 180000, kOilReturnHoldMs = 120000;
 constexpr float kThermalCorrectionMinimumScale = 0.80f, kThermalCorrectionMaximumScale = 1.20f;
 constexpr float kThermalCorrectionMinimumDeviationW = 250.0f, kThermalCorrectionMinimumPowerW = 500.0f;
+constexpr float kThermalSelectionHysteresisW = 100.0f;
 // clang-format off
 enum class Reason : uint8_t {
   IDLE = 0, FALLBACK_IDLE = 1, FALLBACK_HP1 = 2, FALLBACK_HP2 = 3,
@@ -478,6 +479,11 @@ inline Candidate select_candidate_level(const LevelSelectionInput& selection, co
       best = candidate;
       best_cost = cost;
     }
+  }
+  const int incumbent_level = applied_level(in.hp1);
+  if (incumbent_level > 0 && std::isfinite(selection.thermal_scale) && selection.thermal_scale != 1.0f) {
+    const auto incumbent = selection_candidate(selection, tuning, incumbent_level, 0);
+    if (incumbent.valid && best.error_w + kThermalSelectionHysteresisW >= incumbent.error_w) return incumbent;
   }
   return best;
 }

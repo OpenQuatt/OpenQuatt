@@ -93,6 +93,54 @@ void test_hydronic_correction_can_select_a_better_compressor_level() {
   assert(electrical_limited.hp1_level == 2 && electrical_limited.expected_w == 1600.0f &&
          electrical_limited.capacity_w == 1600.0f);
 }
+void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements() {
+  struct OperatingPoint {
+    float requested_w;
+    float thermal_scale;
+  };
+  const OperatingPoint near_boundary[] = {
+      {5100.0f, 0.92f},
+      {6040.0f, 1.09f},
+      {5820.0f, 1.05f},
+  };
+  for (const auto& point : near_boundary) {
+    auto in = input();
+    in.requested_w = point.requested_w;
+    in.hp1.candidate.previous_applied_level = 5;
+    const auto out = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, point.thermal_scale);
+    assert(out.output_valid && out.hp1_level == 5);
+    assert(fabsf(out.expected_w - 5000.0f * point.thermal_scale) < 0.01f);
+  }
+
+  auto idle = input();
+  idle.requested_w = 5100.0f;
+  const auto started = decide_dispatch(idle, tuning(), {}, nullptr, {}, nullptr, 0.92f);
+  assert(started.output_valid && started.hp1_level == 6 && started.expected_w == 5520.0f);
+
+  auto in = input();
+  in.hp1.candidate.previous_applied_level = 5;
+  in.requested_w = 5220.0f;
+  const auto material = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, 0.92f);
+  assert(material.output_valid && material.hp1_level == 6 && material.expected_w == 5520.0f);
+
+  // Neutral correction keeps the existing selector's behavior, including a
+  // voluntary move whose heat-error improvement is below the corrected margin.
+  in.requested_w = 5540.0f;
+  const auto neutral = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, 1.0f);
+  assert(neutral.output_valid && neutral.hp1_level == 6 && neutral.expected_w == 6000.0f);
+
+  // An incumbent that violates the raw peak limit is not retained.
+  in.requested_w = 5100.0f;
+  in.hp1.levels[5].electrical_w = tuning().peak_limit_w + 1.0f;
+  const auto invalid_incumbent = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, 0.92f);
+  assert(invalid_incumbent.output_valid && invalid_incumbent.hp1_level == 6 &&
+         invalid_incumbent.expected_w == 5520.0f);
+
+  // Existing mandatory-stop behavior overrides any incumbent preference.
+  in.hp1.candidate.must_stop = true;
+  const auto forced_stop = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, 0.92f);
+  assert(forced_stop.hp1_level == 0);
+}
 void expect_safe(const DispatchDecision& out, const DispatchInput& in, const DispatchTuning& cfg) {
   assert(out.hp1_level >= 0 && out.hp1_level <= kMaxLevel && out.hp2_level >= 0 && out.hp2_level <= kMaxLevel);
   assert((in.duo || out.hp2_level == 0) && out.owner_hp == owner(out.hp1_level, out.hp2_level));
@@ -1402,6 +1450,7 @@ void test_voluntary_stop_needs_a_comparable_proposed_owner() {
 int main() {
   test_cold_weather_request_reaches_dispatch_and_deficit();
   test_hydronic_correction_can_select_a_better_compressor_level();
+  test_corrected_selection_retains_incumbent_for_marginal_heat_improvements();
   test_extension_uses_only_active_units();
   test_actuator_hold_constrains_owner_swap();
   test_feedback_hold_prefers_upshift_before_starting_peer();
