@@ -184,8 +184,9 @@ void OpenQuattLocalTelemetry::send_unit_(uint8_t idx) {
 void OpenQuattLocalTelemetry::loop() {
   const uint32_t now = millis();
   const bool enabled = this->enable_switch_ != nullptr && this->enable_switch_->state;
-  if (enabled && this->socket_ == nullptr && (this->last_socket_retry_ms_ == 0U ||
-                                              static_cast<uint32_t>(now - this->last_socket_retry_ms_) >= SOCKET_RETRY_MS)) {
+  if (enabled && this->socket_ == nullptr &&
+      (this->last_socket_retry_ms_ == 0U ||
+       static_cast<uint32_t>(now - this->last_socket_retry_ms_) >= SOCKET_RETRY_MS)) {
     this->last_socket_retry_ms_ = now == 0U ? 1U : now;
     this->open_socket_();
   } else if (!enabled && this->socket_ != nullptr) {
@@ -201,6 +202,5 @@ void OpenQuattLocalTelemetry::loop() {
     if (this->units_[1].online != this->units_[0].online) this->send_unit_(1U);
   }
 }
-
-} // namespace esphome::openquatt_local_telemetry
+}  // namespace esphome::openquatt_local_telemetry
 
