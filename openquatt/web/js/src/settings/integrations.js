@@ -1309,8 +1309,8 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
     }
     return renderSettingsSection(
       t("settingsIntegrations.groupIntegrations"),
-      t("settingsIntegrations.cicCommTitle"),
-      t("settingsIntegrations.cicCommCopy"),
-      renderSettingsIntegrationSwitchCard("localUdpTelemetry", t("settingsIntegrations.cicCommEnableLabel"), t("settingsIntegrations.cicCommEnableHint"), ""),
+      t("settingsIntegrations.cicTitle"),
+      t("settingsIntegrations.cicCopy"),
+      renderSettingsIntegrationSwitchCard("localUdpTelemetry", t("settingsIntegrations.cicLabel"), "", ""),
     );
   }

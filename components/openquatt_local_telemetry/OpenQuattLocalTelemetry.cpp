@@ -203,4 +203,3 @@ void OpenQuattLocalTelemetry::loop() {
   }
 }
 }  // namespace esphome::openquatt_local_telemetry
-
