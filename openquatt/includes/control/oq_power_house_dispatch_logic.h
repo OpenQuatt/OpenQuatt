@@ -128,6 +128,10 @@ struct DispatchTuning {
   float defrost_boost_min_w = 0.0f;
   int defrost_boost_steps = 1;
   bool defrost_boost_min_exclusive = false;
+  // Electrical input of each unit while it stands by in a Duo and the other heats: its pump keeps running.
+  // Must not depend on which unit runs now, or the cost a switch was decided on changes with the switch.
+  // NAN or negative counts as nothing.
+  float hp1_standby_w = 0.0f, hp2_standby_w = 0.0f;
 };
 
 inline bool defrost_boost_demand_allowed(float requested_w, const DispatchTuning& tuning) {
@@ -148,6 +152,8 @@ struct Candidate {
   bool valid = false, model_valid = false;
   int hp1_level = 0, hp2_level = 0;
   float thermal_w = 0.0f, electrical_w = 0.0f, error_w = 0.0f, over_soft_w = 0.0f;
+  // Compressorschatting zonder standbytoeslag: daarop toetsen de zachte en harde vermogensgrens.
+  float limit_w = 0.0f;
   int level_moves = 0, active_count = 0, balance_gap = 0;
   int modulation_hz = -1, starts = 0, stops = 0;
   bool single_on_lead = false;
@@ -273,6 +279,13 @@ inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& t
   result.valid = true;
   result.error_w = std::fabs(result.thermal_w - target_w);
   result.over_soft_w = std::max(0.0f, result.electrical_w - tuning.soft_limit_w);
+  result.limit_w = result.electrical_w;
+  // A single candidate in a Duo also pays for the stopped unit. Efficiency comparison only: the
+  // power-limit checks above stay on the compressor estimate.
+  if (in.duo && result.active_count == 1) {
+    const float standby_w = result.hp1_level > 0 ? tuning.hp2_standby_w : tuning.hp1_standby_w;
+    if (std::isfinite(standby_w) && standby_w > 0.0f) result.electrical_w += standby_w;
+  }
   result.level_moves =
       std::abs(result.hp1_level - applied_level(in.hp1)) + std::abs(result.hp2_level - applied_level(in.hp2));
   const int previous_hp1 = applied_level(in.hp1), previous_hp2 = applied_level(in.hp2);
@@ -429,6 +442,10 @@ inline DispatchDecision retain_running_topology(const DispatchInput& in, const D
       (proposed.reason != Reason::BETTER_HEAT && proposed.reason != Reason::LESS_POWER))
     return proposed;
 
+  // pump_w bevat de pompen van beide units al; de standbytoeslag van een single-kandidaat zou de pomp van de
+  // stilstaande unit dubbel tellen.
+  DispatchTuning compressor_only = tuning;
+  compressor_only.hp1_standby_w = compressor_only.hp2_standby_w = 0.0f;
   constexpr float minimum_switch_saving = 0.02f;
   constexpr float heat_reserve_w = 50.0f;
   const float heat_band_w = std::max(150.0f, 0.05f * in.requested_w);
@@ -441,7 +458,7 @@ inline DispatchDecision retain_running_topology(const DispatchInput& in, const D
   const auto score = [&](const Candidate& candidate) {
     return (candidate.electrical_w + pump_w) * in.requested_w / candidate.thermal_w;
   };
-  const auto next = make_candidate(in, tuning, proposed.hp1_level, proposed.hp2_level, in.requested_w);
+  const auto next = make_candidate(in, compressor_only, proposed.hp1_level, proposed.hp2_level, in.requested_w);
   if (!comparable(next, heat_band_w)) return proposed;
   if (next_count == 1) {
     if (!confirmed_power) return proposed;
@@ -454,7 +471,7 @@ inline DispatchDecision retain_running_topology(const DispatchInput& in, const D
   const float incumbent_band_w = heat_band_w - heat_reserve_w;
   for (int a = hp1 > 0 ? 1 : 0; a <= (hp1 > 0 ? kMaxLevel : 0); ++a) {
     for (int b = hp2 > 0 ? 1 : 0; b <= (hp2 > 0 ? kMaxLevel : 0); ++b) {
-      const auto candidate = make_candidate(in, tuning, a, b, in.requested_w);
+      const auto candidate = make_candidate(in, compressor_only, a, b, in.requested_w);
       if (!comparable(candidate, incumbent_band_w)) continue;
       const float power = score(candidate);
       if (power < keep_power || (power == keep_power && candidate.error_w < keep.error_w)) {
@@ -468,7 +485,7 @@ inline DispatchDecision retain_running_topology(const DispatchInput& in, const D
   if (!keep.valid || !std::isfinite(next_power) || justifies_switch(keep_power)) return proposed;
 
   // Prefer the current levels if their scores are within the comparison precision.
-  const auto current = make_candidate(in, tuning, hp1, hp2, in.requested_w);
+  const auto current = make_candidate(in, compressor_only, hp1, hp2, in.requested_w);
   if (comparable(current, std::min(incumbent_band_w, keep.error_w + heat_reserve_w)) &&
       score(current) <= keep_power + 5.0f && !justifies_switch(score(current)))
     keep = current;
@@ -661,7 +678,7 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
       const float electrical_limit_w = std::min(tuning.peak_limit_w, tuning.soft_limit_w + chosen.over_soft_w + 1.0f);
       const bool current_suffices =
           fits_single_request(current.thermal_w, in.requested_w, tie_band_w, maximum_error_w) &&
-          current.electrical_w <= electrical_limit_w;
+          current.limit_w <= electrical_limit_w;
       const bool pending_suffices =
           pending_single.thermal_w > 0.0f &&
           fits_single_request(pending_single.thermal_w, in.requested_w, tie_band_w, maximum_error_w) &&
