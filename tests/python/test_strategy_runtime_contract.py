@@ -19,7 +19,7 @@ class StrategyRuntimeContractTest(unittest.TestCase):
     def test_yaml_delegates_to_runtime(self) -> None:
         calls = {
             "curve": ("oq_heating_curve_runtime::runtime()", 8),
-            "power_house": ("oq_power_house_runtime::runtime()", 14),
+            "power_house": ("oq_power_house_runtime::runtime()", 16),
             "cooling": ("oq_cooling_runtime::runtime()", 3),
             "manager": ("oq_strategy_runtime::runtime()", 3),
         }

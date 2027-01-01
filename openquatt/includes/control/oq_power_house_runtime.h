@@ -181,7 +181,12 @@ class Runtime {
     const auto feedback = this->observe_compressor_feedback_(frequency, now_ms);
 
     const auto cadence = oq_power_house::decide_cadence(now_ms, id(oq_ph_request_last_loop_ms), config.loop_ms);
-    if (config.loop_ms == 0 || (!cadence.due && this->startup_phase_ == oq_power_house::StartupPhase::READY)) return;
+    if (config.loop_ms == 0) {
+      this->hydronic_correction_active_ = false;
+      this->level_selection_error_gap_w_ = NAN;
+      return;
+    }
+    if (!cadence.due && this->startup_phase_ == oq_power_house::StartupPhase::READY) return;
 
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
     if (this->frame_owner_.load(std::memory_order_relaxed) == nullptr)
@@ -230,6 +235,8 @@ class Runtime {
                static_cast<unsigned>(now_ms / 1000U));
     }
     if (this->startup_phase_ != oq_power_house::StartupPhase::READY) {
+      this->hydronic_correction_active_ = false;
+      this->level_selection_error_gap_w_ = NAN;
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
       this->demand_frame_ = {};
       this->demand_frame_.reason = oq_power_house::ShadowDemandReason::STARTUP;
@@ -608,6 +615,8 @@ class Runtime {
     const float selection_thermal_scale = oq_power_house_dispatch::eligible_thermal_selection_scale(
         hydronic_correction.scale, run_ext_decision.next.phase == oq_power_house_run_extension::Phase::RUNNING,
         oil_return_hold_active);
+    const bool hydronic_correction_active = hydronic_correction.applied && selection_thermal_scale != 1.0f;
+    this->hydronic_correction_active_ = hydronic_correction_active;
     // Recovery and run-extension floors formerly rounded upward. Preserve
     // their strict lower defrost boundary without rounding the watt request.
     if (recovery_floor_active || run_ext_decision.floor_active) {
@@ -728,6 +737,7 @@ class Runtime {
     }
 #endif
 #endif
+    this->level_selection_error_gap_w_ = dispatch.level_selection_error_gap_w;
     const bool recovery_measurement_allowed =
         id(ph_defrost_recovery_enabled).state && id(oq_control_mode_code) == 2 && !oq_manual_hp::owns_control() &&
         heating_allowed && room_inputs_valid && demand.valid && request_active && !warming && water_guard_clear &&
@@ -741,7 +751,7 @@ class Runtime {
                                                             retained_hp2, recovery_base_w, room_c, setpoint_c);
     this->defrost_recovery_extra_w_ = oq_power_house_dispatch::apply_defrost_recovery(
         dispatch_input, dispatch_tuning, run_ext_decision.floor_active ? 0.0f : recovery_w, request_limit_w, dispatch);
-    if (hydronic_correction.applied && selection_thermal_scale != 1.0f) {
+    if (hydronic_correction_active) {
       this->last_hydronic_correction_ = {true,
                                          hydronic_correction.scale,
                                          hydronic_correction.measured_w,
@@ -878,6 +888,8 @@ class Runtime {
 
   void reset() {
     this->demand_end_confirmed_ = false;
+    this->hydronic_correction_active_ = false;
+    this->level_selection_error_gap_w_ = NAN;
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
     if (this->demand_frame_.monotonic_ms != 0U)
       this->invalidate_demand_evaluation(oq_power_house::ShadowDemandReason::INACTIVE);
@@ -953,6 +965,8 @@ class Runtime {
   float hydronic_correction_scale_factor() const {
     return this->last_hydronic_correction_.valid ? this->last_hydronic_correction_.scale : NAN;
   }
+  bool hydronic_correction_active() const { return this->hydronic_correction_active_; }
+  float level_selection_error_gap_w() const { return this->level_selection_error_gap_w_; }
   float hydronic_correction_measured_w() const {
     return this->last_hydronic_correction_.valid ? this->last_hydronic_correction_.measured_w : NAN;
   }
@@ -1232,6 +1246,8 @@ class Runtime {
 
   oq_power_house_dispatch::DispatchState dispatch_state_;
   HydronicCorrectionHistory last_hydronic_correction_;
+  bool hydronic_correction_active_{false};
+  float level_selection_error_gap_w_{NAN};
 #if OQ_TOPOLOGY_DUO
   float handoff_request_w_ = NAN;
   uint32_t handoff_real_start_ms_ = 0;

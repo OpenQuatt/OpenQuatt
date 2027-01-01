@@ -415,6 +415,14 @@ text_sensor:
       if (n < 0 || (size_t) n >= sizeof(buf)) return std::string("unknown");
       return std::string(buf);
 
+binary_sensor:
+  - platform: template
+    id: oq_ph_hydronic_correction_active
+    name: "Power House hydronic correction active"
+    entity_category: diagnostic
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_active();
+
 sensor:
   - platform: template
     id: oq_ph_defrost_recovery_balance
@@ -514,6 +522,18 @@ sensor:
     update_interval: 5s
     lambda: |-
       return oq_power_house_runtime::runtime().hydronic_correction_model_after_w();
+
+  - platform: template
+    id: oq_ph_level_selection_error_gap_w
+    name: "Power House level selection error gap"
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().level_selection_error_gap_w();
 
   - platform: template
     id: oq_ph_hydronic_correction_hp1_level

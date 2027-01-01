@@ -151,6 +151,7 @@ struct DispatchDecision {
   float capacity_w = 0.0f, deficit_w = 0.0f;
   float expected_w = NAN;
   bool output_valid = false, saturated = false;
+  float level_selection_error_gap_w = NAN;
 };
 struct Candidate {
   bool valid = false, model_valid = false;
@@ -458,9 +459,11 @@ inline Candidate pick_topology(const LevelSelectionInput& selection, const Dispa
 inline Candidate select_candidate_level(const LevelSelectionInput& selection, const DispatchTuning& tuning,
                                         int active_count, float tie_band_w, bool* active_candidate = nullptr,
                                         bool require_confirmed = false, ConfirmedPower confirmed_power = nullptr,
-                                        int protected_incumbent = 0, bool successor_current_level_ready = false) {
+                                        int protected_incumbent = 0, bool successor_current_level_ready = false,
+                                        float* incumbent_error_gap_w = nullptr) {
   const auto& in = selection.candidates;
   if (active_candidate) *active_candidate = false;
+  if (incumbent_error_gap_w) *incumbent_error_gap_w = NAN;
   if (in.duo)
     return pick_topology(selection, tuning, active_count, tie_band_w, require_confirmed, confirmed_power,
                          protected_incumbent, successor_current_level_ready);
@@ -483,6 +486,8 @@ inline Candidate select_candidate_level(const LevelSelectionInput& selection, co
   const int incumbent_level = applied_level(in.hp1);
   if (incumbent_level > 0 && std::isfinite(selection.thermal_scale) && selection.thermal_scale != 1.0f) {
     const auto incumbent = selection_candidate(selection, tuning, incumbent_level, 0);
+    if (incumbent.valid && best.valid && incumbent_error_gap_w)
+      *incumbent_error_gap_w = incumbent.error_w - best.error_w;
     if (incumbent.valid && best.error_w + kThermalSelectionHysteresisW >= incumbent.error_w) return incumbent;
   }
   return best;
@@ -622,7 +627,8 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
   const LevelSelectionInput selection{in, target_w, selection_thermal_scale};
   if (!in.duo) {
     bool active_candidate = false;
-    const Candidate best = select_candidate_level(selection, tuning, 1, 0.0f, &active_candidate);
+    const Candidate best = select_candidate_level(selection, tuning, 1, 0.0f, &active_candidate, false, nullptr, 0,
+                                                  false, &out.level_selection_error_gap_w);
     if (!active_candidate)
       out.reason = Reason::NO_CANDIDATE;
     else

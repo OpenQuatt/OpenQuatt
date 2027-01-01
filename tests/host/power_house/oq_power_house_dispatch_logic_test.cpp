@@ -97,11 +97,12 @@ void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements()
   struct OperatingPoint {
     float requested_w;
     float thermal_scale;
+    float expected_gap_w;
   };
   const OperatingPoint near_boundary[] = {
-      {5100.0f, 0.92f},
-      {6040.0f, 1.09f},
-      {5820.0f, 1.05f},
+      {5100.0f, 0.92f, 80.0f},
+      {6040.0f, 1.09f, 90.0f},
+      {5820.0f, 1.05f, 90.0f},
   };
   for (const auto& point : near_boundary) {
     auto in = input();
@@ -110,7 +111,22 @@ void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements()
     const auto out = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, point.thermal_scale);
     assert(out.output_valid && out.hp1_level == 5);
     assert(fabsf(out.expected_w - 5000.0f * point.thermal_scale) < 0.01f);
+    assert(fabsf(out.level_selection_error_gap_w - point.expected_gap_w) < 0.01f);
   }
+
+  auto negative_gap_input = input();
+  negative_gap_input.requested_w = 5000.0f;
+  negative_gap_input.hp1.candidate.previous_applied_level = 5;
+  negative_gap_input.hp1.levels[4].thermal_w = 4000.0f;
+  negative_gap_input.hp1.levels[4].electrical_w = 100.0f;
+  negative_gap_input.hp1.levels[5].thermal_w = 5000.0f;
+  negative_gap_input.hp1.levels[5].electrical_w = 1000.0f;
+  auto negative_gap_tuning = tuning();
+  negative_gap_tuning.soft_limit_w = 500.0f;
+  negative_gap_tuning.peak_limit_w = 2000.0f;
+  const auto negative_gap = decide_dispatch(negative_gap_input, negative_gap_tuning, {}, nullptr, {}, nullptr, 1.01f);
+  assert(negative_gap.output_valid && negative_gap.hp1_level == 5 && negative_gap.expected_w == 5050.0f);
+  assert(fabsf(negative_gap.level_selection_error_gap_w + 910.0f) < 0.01f);
 
   auto downshift = input();
   downshift.requested_w = 5960.0f;
@@ -126,6 +142,7 @@ void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements()
   idle.requested_w = 5100.0f;
   const auto started = decide_dispatch(idle, tuning(), {}, nullptr, {}, nullptr, 0.92f);
   assert(started.output_valid && started.hp1_level == 6 && started.expected_w == 5520.0f);
+  assert(isnan(started.level_selection_error_gap_w));
 
   auto in = input();
   in.hp1.candidate.previous_applied_level = 5;
@@ -144,6 +161,7 @@ void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements()
   in.hp1.levels[5].electrical_w = tuning().peak_limit_w + 1.0f;
   const auto invalid_incumbent = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, 0.92f);
   assert(invalid_incumbent.output_valid && invalid_incumbent.hp1_level == 6 && invalid_incumbent.expected_w == 5520.0f);
+  assert(isnan(invalid_incumbent.level_selection_error_gap_w));
 
   // Existing mandatory-stop behavior overrides any incumbent preference.
   in.hp1.candidate.must_stop = true;

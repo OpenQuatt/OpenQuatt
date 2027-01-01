@@ -6,6 +6,22 @@ import { DEBUG_CONFIGURATION_KEYS, DEBUG_RECORDING_KEYS, ENTITY_DEFS } from "../
 const source = await readFile(new URL("../../../components/openquatt_debug_recorder/OpenQuattDebugRecorder.cpp", import.meta.url), "utf8");
 const header = await readFile(new URL("../../../components/openquatt_debug_recorder/OpenQuattDebugRecorder.h", import.meta.url), "utf8");
 const powerHouse = await readFile(new URL("../../oq_power_house_strategy.yaml", import.meta.url), "utf8");
+const powerHouseRuntime = await readFile(new URL("../../includes/control/oq_power_house_runtime.h", import.meta.url), "utf8");
+
+test("opname bevat actuele status, hydronische correctiesnapshot en selectiefoutmarge", () => {
+  for (const key of ["phHydronicCorrectionScaleFactor", "phHydronicCorrectionActive", "phHydronicCorrectionMeasured",
+    "phHydronicCorrectionModelBefore", "phHydronicCorrectionModelAfter", "phHydronicCorrectionHp1Level",
+    "phHydronicCorrectionHp2Level", "phLevelSelectionErrorGap"]) {
+    assert.ok(DEBUG_RECORDING_KEYS.includes(key), key);
+    assert.ok(powerHouse.includes(`name: "${ENTITY_DEFS[key].name}"`), key);
+  }
+  assert.equal(ENTITY_DEFS.phHydronicCorrectionActive.domain, "binary_sensor");
+  assert.equal(ENTITY_DEFS.phLevelSelectionErrorGap.domain, "sensor");
+  assert.match(powerHouseRuntime, /hydronic_correction_active_ = hydronic_correction_active;/);
+  assert.match(powerHouseRuntime, /bool hydronic_correction_active\(\) const/);
+  assert.match(powerHouseRuntime, /level_selection_error_gap_w_ = dispatch\.level_selection_error_gap_w;/);
+  assert.match(powerHouseRuntime, /float level_selection_error_gap_w\(\) const/);
+});
 
 test("Toby-context bevat drie instelwaarden, setpoint, comfortband en cyclusdiagnostiek", () => {
   for (const key of ["phRunExtensionStopMargin", "phRunExtensionRestartCooldown"]) {
