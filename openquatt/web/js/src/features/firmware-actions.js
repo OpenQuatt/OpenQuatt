@@ -49,6 +49,20 @@ import { render } from "../core/render-scheduler.js";
     invalidateFirmwareTestPrTitleLookup();
   }
 
+  function updateFirmwareTestPrTitleElement() {
+    const titleNote = globalThis.document?.querySelector?.('[data-oq-firmware-test-pr-title="true"]');
+    if (!titleNote) {
+      return;
+    }
+    titleNote.textContent = state.updateTestFirmwarePrTitleStatus === "loading"
+      ? t("firmwareUpdate.testPrTitleLoading")
+      : state.updateTestFirmwarePrTitleStatus === "unavailable"
+      ? t("firmwareUpdate.testPrTitleUnavailable")
+      : state.updateTestFirmwarePrTitleStatus === "ready"
+      ? state.updateTestFirmwarePrTitle
+      : "";
+  }
+
   async function fetchFirmwareTestPrTitle(prNumber, revision) {
     try {
       const response = await fetch(`https://api.github.com/repos/OpenQuatt/OpenQuatt/pulls/${prNumber}`);
@@ -56,15 +70,21 @@ import { render } from "../core/render-scheduler.js";
         throw new Error(`HTTP ${response.status}`);
       }
       const payload = await response.json();
-      const title = typeof payload?.title === "string" ? payload.title.trim() : "";
-      if (!title) {
-        throw new Error("PR title unavailable");
-      }
       if (revision !== firmwareTestPrTitleLookupRevision || !state.updateTestFirmwareOpen || getFirmwareTestPrNumber() !== prNumber) {
         return;
       }
-      state.updateTestFirmwarePrTitle = title;
-      state.updateTestFirmwarePrTitleStatus = "ready";
+      const hasTestFirmwareLabel = Array.isArray(payload?.labels) && payload.labels.some((label) => label?.name === "test-firmware");
+      if (hasTestFirmwareLabel) {
+        const title = typeof payload?.title === "string" ? payload.title.trim() : "";
+        if (!title) {
+          throw new Error("PR title unavailable");
+        }
+        state.updateTestFirmwarePrTitle = title;
+        state.updateTestFirmwarePrTitleStatus = "ready";
+      } else {
+        state.updateTestFirmwarePrTitle = "";
+        state.updateTestFirmwarePrTitleStatus = "";
+      }
     } catch (_error) {
       if (revision !== firmwareTestPrTitleLookupRevision || !state.updateTestFirmwareOpen || getFirmwareTestPrNumber() !== prNumber) {
         return;
@@ -72,7 +92,7 @@ import { render } from "../core/render-scheduler.js";
       state.updateTestFirmwarePrTitle = "";
       state.updateTestFirmwarePrTitleStatus = "unavailable";
     }
-    render();
+    updateFirmwareTestPrTitleElement();
   }
 
   export function scheduleFirmwareTestPrTitleLookup(value, options = {}) {

@@ -118,7 +118,7 @@ test("opening the PR test panel prefills and confirms only an installed PR build
     setRenderCallback(null);
   });
   setRenderCallback(() => {});
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ title: "Installed PR" }) });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ title: "Installed PR", labels: [{ name: "test-firmware" }] }) });
 
   setPrToDevState();
   state.updateTestFirmwareOpen = false;
@@ -140,29 +140,70 @@ test("opening the PR test panel prefills and confirms only an installed PR build
 
 test("opening an installed PR looks up and safely renders its title", async (t) => {
   const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
   const originalState = { ...state };
+  const titleElement = { textContent: "Loading PR title…" };
   t.after(() => {
     globalThis.fetch = originalFetch;
+    globalThis.document = originalDocument;
     Object.assign(state, originalState);
     setRenderCallback(null);
   });
   setPrToDevState();
   state.updateTestFirmwareOpen = false;
+  globalThis.document = {
+    querySelector: (selector) => selector === '[data-oq-firmware-test-pr-title="true"]' ? titleElement : null,
+  };
   const requests = [];
   globalThis.fetch = async (url) => {
     requests.push(String(url));
-    return { ok: true, json: async () => ({ title: "Fix heating <safety>" }) };
+    return { ok: true, json: async () => ({ title: "Fix heating <safety>", labels: [{ name: "test-firmware" }] }) };
   };
   let rendered = "";
-  setRenderCallback(() => { rendered = renderFirmwareTestSection(); });
+  let renderCount = 0;
+  setRenderCallback(() => {
+    renderCount += 1;
+    rendered = renderFirmwareTestSection();
+  });
 
   handleFirmwareAction("toggle-firmware-test");
   assert.deepEqual(requests, ["https://api.github.com/repos/OpenQuatt/OpenQuatt/pulls/555"]);
+  const renderCountAfterOpening = renderCount;
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(state.updateTestFirmwarePrTitle, "Fix heating <safety>");
+  assert.equal(titleElement.textContent, "Fix heating <safety>");
+  assert.equal(renderCount, renderCountAfterOpening);
+  rendered = renderFirmwareTestSection();
   assert.match(rendered, /Fix heating &lt;safety&gt;/);
   assert.doesNotMatch(rendered, /Fix heating <safety>/);
+});
+
+test("PR title lookup hides titles without the exact test-firmware label", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
+  const originalState = { ...state };
+  const titleElement = { textContent: "Loading PR title…" };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    globalThis.document = originalDocument;
+    Object.assign(state, originalState);
+    setRenderCallback(null);
+  });
+  setPrToDevState();
+  state.updateTestFirmwareOpen = true;
+  state.updateTestFirmwarePr = "679";
+  globalThis.document = {
+    querySelector: (selector) => selector === '[data-oq-firmware-test-pr-title="true"]' ? titleElement : null,
+  };
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ title: "Unlabelled PR title", labels: [] }) });
+
+  scheduleFirmwareTestPrTitleLookup("679", { debounce: false });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(state.updateTestFirmwarePrTitle, "");
+  assert.equal(state.updateTestFirmwarePrTitleStatus, "");
+  assert.equal(titleElement.textContent, "");
 });
 
 test("manual PR title lookup is debounced without changing confirmation state", async (t) => {
@@ -180,7 +221,7 @@ test("manual PR title lookup is debounced without changing confirmation state", 
   const requests = [];
   globalThis.fetch = async (url) => {
     requests.push(String(url));
-    return { ok: true, json: async () => ({ title: "Manual PR title" }) };
+    return { ok: true, json: async () => ({ title: "Manual PR title", labels: [{ name: "test-firmware" }] }) };
   };
   state.updateTestFirmwarePr = "678";
   state.updateTestFirmwareConfirmed = false;
@@ -197,10 +238,13 @@ test("manual PR title lookup is debounced without changing confirmation state", 
 
 test("PR title lookup failures show a localized status without affecting confirmation or OTA URLs", async (t) => {
   const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
   const originalState = { ...state };
   const originalLocale = getLocale();
+  const titleElement = { textContent: "" };
   t.after(() => {
     globalThis.fetch = originalFetch;
+    globalThis.document = originalDocument;
     Object.assign(state, originalState);
     setLocale(originalLocale);
     setRenderCallback(null);
@@ -212,6 +256,9 @@ test("PR title lookup failures show a localized status without affecting confirm
   setLocale("en");
   let rendered = "";
   setRenderCallback(() => { rendered = renderFirmwareTestSection(); });
+  globalThis.document = {
+    querySelector: (selector) => selector === '[data-oq-firmware-test-pr-title="true"]' ? titleElement : null,
+  };
   let shouldReject = false;
   globalThis.fetch = async () => {
     if (shouldReject) {
@@ -226,7 +273,7 @@ test("PR title lookup failures show a localized status without affecting confirm
 
   assert.equal(state.updateTestFirmwarePrTitleStatus, "unavailable");
   assert.equal(state.updateTestFirmwareConfirmed, true);
-  assert.match(rendered, /PR title unavailable\./);
+  assert.equal(titleElement.textContent, "PR title unavailable.");
   assert.equal(getFirmwareTestAssetUrls("654", { available: true, label: "Target", artifactName: "target", otaFileName: "target.bin", manifestFileName: "target.manifest.json" }).otaUrl, "https://github.com/OpenQuatt/OpenQuatt/releases/download/pr-654/target.bin");
 
   shouldReject = true;
@@ -262,9 +309,9 @@ test("invalid and stale PR title responses are ignored", async (t) => {
   scheduleFirmwareTestPrTitleLookup("100", { debounce: false });
   state.updateTestFirmwarePr = "200";
   scheduleFirmwareTestPrTitleLookup("200", { debounce: false });
-  pending[1].resolve({ ok: true, json: async () => ({ title: "Current PR title" }) });
+  pending[1].resolve({ ok: true, json: async () => ({ title: "Current PR title", labels: [{ name: "test-firmware" }] }) });
   await new Promise((resolve) => setImmediate(resolve));
-  pending[0].resolve({ ok: true, json: async () => ({ title: "Stale PR title" }) });
+  pending[0].resolve({ ok: true, json: async () => ({ title: "Stale PR title", labels: [{ name: "test-firmware" }] }) });
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(state.updateTestFirmwarePrTitle, "Current PR title");
@@ -273,7 +320,7 @@ test("invalid and stale PR title responses are ignored", async (t) => {
   state.updateTestFirmwarePr = "300";
   scheduleFirmwareTestPrTitleLookup("300", { debounce: false });
   handleFirmwareAction("toggle-firmware-test");
-  pending[2].resolve({ ok: true, json: async () => ({ title: "Title after close" }) });
+  pending[2].resolve({ ok: true, json: async () => ({ title: "Title after close", labels: [{ name: "test-firmware" }] }) });
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(state.updateTestFirmwarePrTitle, "");
