@@ -2575,7 +2575,7 @@ export default {
     cicCommTitle: "CiC data communication",
     cicCommCopy: "Local UDP exchange (port 18531) with an external CiC bridge without Home Assistant or MQTT.",
     cicCommEnableLabel: "Enable CiC data communication",
-    cicCommEnableHint: "Disabled by default."
+    cicCommEnableHint: "Disabled by default.",
     otTitle: "OpenTherm",
     otCopy: "Choose which connections you use.",
     otSwitchTitle: "OpenTherm thermostat",

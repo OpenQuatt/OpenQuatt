@@ -2575,7 +2575,7 @@ export default {
     cicCommTitle: "CiC-data communicatie",
     cicCommCopy: "Lokale UDP-uitwisseling (poort 18531) met een externe CiC-bridge zonder Home Assistant of MQTT.",
     cicCommEnableLabel: "CiC-data communicatie inschakelen",
-    cicCommEnableHint: "Standaard uitgeschakeld."
+    cicCommEnableHint: "Standaard uitgeschakeld.",
     otTitle: "OpenTherm",
     otCopy: "Kies welke verbindingen je gebruikt.",
     otSwitchTitle: "OpenTherm-thermostaat",
