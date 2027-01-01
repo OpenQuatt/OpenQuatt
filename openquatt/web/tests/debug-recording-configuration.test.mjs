@@ -8,19 +8,28 @@ const header = await readFile(new URL("../../../components/openquatt_debug_recor
 const powerHouse = await readFile(new URL("../../oq_power_house_strategy.yaml", import.meta.url), "utf8");
 const powerHouseRuntime = await readFile(new URL("../../includes/control/oq_power_house_runtime.h", import.meta.url), "utf8");
 
-test("opname bevat actuele status, hydronische correctiesnapshot en selectiefoutmarge", () => {
+test("opname bevat actuele status, hydronische correctiesnapshot en levelselectiediagnostiek", () => {
   for (const key of ["phHydronicCorrectionScaleFactor", "phHydronicCorrectionActive", "phHydronicCorrectionMeasured",
     "phHydronicCorrectionModelBefore", "phHydronicCorrectionModelAfter", "phHydronicCorrectionHp1Level",
-    "phHydronicCorrectionHp2Level", "phLevelSelectionErrorGap"]) {
+    "phHydronicCorrectionHp2Level", "phLevelSelectionErrorGap", "phLevelSelectionIncumbentRetained",
+    "hp1FeedbackHoldLevel", "hp2FeedbackHoldLevel"]) {
     assert.ok(DEBUG_RECORDING_KEYS.includes(key), key);
     assert.ok(powerHouse.includes(`name: "${ENTITY_DEFS[key].name}"`), key);
   }
   assert.equal(ENTITY_DEFS.phHydronicCorrectionActive.domain, "binary_sensor");
   assert.equal(ENTITY_DEFS.phLevelSelectionErrorGap.domain, "sensor");
+  assert.equal(ENTITY_DEFS.phLevelSelectionIncumbentRetained.domain, "binary_sensor");
+  assert.equal(ENTITY_DEFS.hp1FeedbackHoldLevel.domain, "sensor");
+  assert.equal(ENTITY_DEFS.hp2FeedbackHoldLevel.domain, "sensor");
   assert.match(powerHouseRuntime, /hydronic_correction_active_ = hydronic_correction_active;/);
   assert.match(powerHouseRuntime, /bool hydronic_correction_active\(\) const/);
   assert.match(powerHouseRuntime, /level_selection_error_gap_w_ = dispatch\.level_selection_error_gap_w;/);
   assert.match(powerHouseRuntime, /float level_selection_error_gap_w\(\) const/);
+  assert.match(powerHouseRuntime, /level_selection_incumbent_retained_ = dispatch\.level_selection_incumbent_retained;/);
+  assert.match(powerHouseRuntime, /bool level_selection_incumbent_retained\(\) const/);
+  assert.match(powerHouseRuntime, /hp1_feedback_hold_level_ = dispatch_input\.hp1\.feedback_hold_level;/);
+  assert.match(powerHouseRuntime, /int hp1_feedback_hold_level\(\) const/);
+  assert.match(powerHouseRuntime, /int hp2_feedback_hold_level\(\) const/);
 });
 
 test("Toby-context bevat drie instelwaarden, setpoint, comfortband en cyclusdiagnostiek", () => {

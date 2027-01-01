@@ -184,6 +184,8 @@ class Runtime {
     if (config.loop_ms == 0) {
       this->hydronic_correction_active_ = false;
       this->level_selection_error_gap_w_ = NAN;
+      this->level_selection_incumbent_retained_ = false;
+      this->hp1_feedback_hold_level_ = this->hp2_feedback_hold_level_ = 0;
       return;
     }
     if (!cadence.due && this->startup_phase_ == oq_power_house::StartupPhase::READY) return;
@@ -237,6 +239,8 @@ class Runtime {
     if (this->startup_phase_ != oq_power_house::StartupPhase::READY) {
       this->hydronic_correction_active_ = false;
       this->level_selection_error_gap_w_ = NAN;
+      this->level_selection_incumbent_retained_ = false;
+      this->hp1_feedback_hold_level_ = this->hp2_feedback_hold_level_ = 0;
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
       this->demand_frame_ = {};
       this->demand_frame_.reason = oq_power_house::ShadowDemandReason::STARTUP;
@@ -394,6 +398,8 @@ class Runtime {
 #if OQ_TOPOLOGY_DUO
     build_hp(dispatch_input.hp2, false, hp2_candidate, hp2_defrost_active, hp2_valve_defrost);
 #endif
+    this->hp1_feedback_hold_level_ = dispatch_input.hp1.feedback_hold_level;
+    this->hp2_feedback_hold_level_ = dispatch_input.hp2.feedback_hold_level;
     // A single infeasible working point can still have valid alternatives.
     const bool active_model_missing =
         (retained_hp1 > 0 && !hp1_model_available) || (duo && retained_hp2 > 0 && !hp2_model_available);
@@ -738,6 +744,7 @@ class Runtime {
 #endif
 #endif
     this->level_selection_error_gap_w_ = dispatch.level_selection_error_gap_w;
+    this->level_selection_incumbent_retained_ = dispatch.level_selection_incumbent_retained;
     const bool recovery_measurement_allowed =
         id(ph_defrost_recovery_enabled).state && id(oq_control_mode_code) == 2 && !oq_manual_hp::owns_control() &&
         heating_allowed && room_inputs_valid && demand.valid && request_active && !warming && water_guard_clear &&
@@ -890,6 +897,8 @@ class Runtime {
     this->demand_end_confirmed_ = false;
     this->hydronic_correction_active_ = false;
     this->level_selection_error_gap_w_ = NAN;
+    this->level_selection_incumbent_retained_ = false;
+    this->hp1_feedback_hold_level_ = this->hp2_feedback_hold_level_ = 0;
 #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
     if (this->demand_frame_.monotonic_ms != 0U)
       this->invalidate_demand_evaluation(oq_power_house::ShadowDemandReason::INACTIVE);
@@ -967,6 +976,9 @@ class Runtime {
   }
   bool hydronic_correction_active() const { return this->hydronic_correction_active_; }
   float level_selection_error_gap_w() const { return this->level_selection_error_gap_w_; }
+  bool level_selection_incumbent_retained() const { return this->level_selection_incumbent_retained_; }
+  int hp1_feedback_hold_level() const { return this->hp1_feedback_hold_level_; }
+  int hp2_feedback_hold_level() const { return this->hp2_feedback_hold_level_; }
   float hydronic_correction_measured_w() const {
     return this->last_hydronic_correction_.valid ? this->last_hydronic_correction_.measured_w : NAN;
   }
@@ -1246,8 +1258,9 @@ class Runtime {
 
   oq_power_house_dispatch::DispatchState dispatch_state_;
   HydronicCorrectionHistory last_hydronic_correction_;
-  bool hydronic_correction_active_{false};
+  bool hydronic_correction_active_{false}, level_selection_incumbent_retained_{false};
   float level_selection_error_gap_w_{NAN};
+  uint8_t hp1_feedback_hold_level_{0}, hp2_feedback_hold_level_{0};
 #if OQ_TOPOLOGY_DUO
   float handoff_request_w_ = NAN;
   uint32_t handoff_real_start_ms_ = 0;

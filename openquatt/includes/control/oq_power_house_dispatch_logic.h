@@ -14,7 +14,7 @@ constexpr int kMaxLevel = 20;
 constexpr uint32_t kTopologyHoldMs = 180000, kDefrostHoldMs = 180000, kOilReturnHoldMs = 120000;
 constexpr float kThermalCorrectionMinimumScale = 0.80f, kThermalCorrectionMaximumScale = 1.20f;
 constexpr float kThermalCorrectionMinimumDeviationW = 250.0f, kThermalCorrectionMinimumPowerW = 500.0f;
-constexpr float kThermalSelectionHysteresisW = 100.0f;
+constexpr float kLevelSelectionHysteresisW = 100.0f;
 // clang-format off
 enum class Reason : uint8_t {
   IDLE = 0, FALLBACK_IDLE = 1, FALLBACK_HP1 = 2, FALLBACK_HP2 = 3,
@@ -152,6 +152,7 @@ struct DispatchDecision {
   float expected_w = NAN;
   bool output_valid = false, saturated = false;
   float level_selection_error_gap_w = NAN;
+  bool level_selection_incumbent_retained = false;
 };
 struct Candidate {
   bool valid = false, model_valid = false;
@@ -460,10 +461,11 @@ inline Candidate select_candidate_level(const LevelSelectionInput& selection, co
                                         int active_count, float tie_band_w, bool* active_candidate = nullptr,
                                         bool require_confirmed = false, ConfirmedPower confirmed_power = nullptr,
                                         int protected_incumbent = 0, bool successor_current_level_ready = false,
-                                        float* incumbent_error_gap_w = nullptr) {
+                                        float* incumbent_error_gap_w = nullptr, bool* incumbent_retained = nullptr) {
   const auto& in = selection.candidates;
   if (active_candidate) *active_candidate = false;
   if (incumbent_error_gap_w) *incumbent_error_gap_w = NAN;
+  if (incumbent_retained) *incumbent_retained = false;
   if (in.duo)
     return pick_topology(selection, tuning, active_count, tie_band_w, require_confirmed, confirmed_power,
                          protected_incumbent, successor_current_level_ready);
@@ -484,11 +486,15 @@ inline Candidate select_candidate_level(const LevelSelectionInput& selection, co
     }
   }
   const int incumbent_level = applied_level(in.hp1);
-  if (incumbent_level > 0 && std::isfinite(selection.thermal_scale) && selection.thermal_scale != 1.0f) {
+  if (incumbent_level > 0) {
     const auto incumbent = selection_candidate(selection, tuning, incumbent_level, 0);
-    if (incumbent.valid && best.valid && incumbent_error_gap_w)
-      *incumbent_error_gap_w = incumbent.error_w - best.error_w;
-    if (incumbent.valid && best.error_w + kThermalSelectionHysteresisW >= incumbent.error_w) return incumbent;
+    if (incumbent.valid && best.valid) {
+      if (incumbent_error_gap_w) *incumbent_error_gap_w = incumbent.error_w - best.error_w;
+      if (best.error_w + kLevelSelectionHysteresisW >= incumbent.error_w) {
+        if (incumbent_retained) *incumbent_retained = best.hp1_level != incumbent_level;
+        return incumbent;
+      }
+    }
   }
   return best;
 }
@@ -627,8 +633,9 @@ inline DispatchDecision decide_dispatch(const DispatchInput& in, const DispatchT
   const LevelSelectionInput selection{in, target_w, selection_thermal_scale};
   if (!in.duo) {
     bool active_candidate = false;
-    const Candidate best = select_candidate_level(selection, tuning, 1, 0.0f, &active_candidate, false, nullptr, 0,
-                                                  false, &out.level_selection_error_gap_w);
+    const Candidate best =
+        select_candidate_level(selection, tuning, 1, 0.0f, &active_candidate, false, nullptr, 0, false,
+                               &out.level_selection_error_gap_w, &out.level_selection_incumbent_retained);
     if (!active_candidate)
       out.reason = Reason::NO_CANDIDATE;
     else

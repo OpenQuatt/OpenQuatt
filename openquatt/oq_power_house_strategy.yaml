@@ -423,6 +423,13 @@ binary_sensor:
     lambda: |-
       return oq_power_house_runtime::runtime().hydronic_correction_active();
 
+  - platform: template
+    id: oq_ph_level_selection_incumbent_retained
+    name: "Power House level selection incumbent retained"
+    entity_category: diagnostic
+    lambda: |-
+      return oq_power_house_runtime::runtime().level_selection_incumbent_retained();
+
 sensor:
   - platform: template
     id: oq_ph_defrost_recovery_balance
@@ -534,6 +541,26 @@ sensor:
     update_interval: 5s
     lambda: |-
       return oq_power_house_runtime::runtime().level_selection_error_gap_w();
+
+  - platform: template
+    id: oq_hp1_feedback_hold_level
+    name: "HP1 feedback hold level"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hp1_feedback_hold_level();
+
+  - platform: template
+    id: oq_hp2_feedback_hold_level
+    name: "HP2 feedback hold level"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hp2_feedback_hold_level();
 
   - platform: template
     id: oq_ph_hydronic_correction_hp1_level

@@ -93,7 +93,7 @@ void test_hydronic_correction_can_select_a_better_compressor_level() {
   assert(electrical_limited.hp1_level == 2 && electrical_limited.expected_w == 1600.0f &&
          electrical_limited.capacity_w == 1600.0f);
 }
-void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements() {
+void test_single_selection_retains_incumbent_for_marginal_heat_improvements() {
   struct OperatingPoint {
     float requested_w;
     float thermal_scale;
@@ -112,6 +112,7 @@ void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements()
     assert(out.output_valid && out.hp1_level == 5);
     assert(fabsf(out.expected_w - 5000.0f * point.thermal_scale) < 0.01f);
     assert(fabsf(out.level_selection_error_gap_w - point.expected_gap_w) < 0.01f);
+    assert(out.level_selection_incumbent_retained);
   }
 
   auto negative_gap_input = input();
@@ -127,34 +128,41 @@ void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements()
   const auto negative_gap = decide_dispatch(negative_gap_input, negative_gap_tuning, {}, nullptr, {}, nullptr, 1.01f);
   assert(negative_gap.output_valid && negative_gap.hp1_level == 5 && negative_gap.expected_w == 5050.0f);
   assert(fabsf(negative_gap.level_selection_error_gap_w + 910.0f) < 0.01f);
+  assert(negative_gap.level_selection_incumbent_retained);
 
   auto downshift = input();
   downshift.requested_w = 5960.0f;
   const auto lower_level = decide_dispatch(downshift, tuning(), {}, nullptr, {}, nullptr, 1.09f);
   assert(lower_level.output_valid && lower_level.hp1_level == 5);
   assert(fabsf(lower_level.expected_w - 5450.0f) < 0.01f);
+  assert(!lower_level.level_selection_incumbent_retained);
   downshift.hp1.candidate.previous_applied_level = 6;
   const auto retained = decide_dispatch(downshift, tuning(), {}, nullptr, {}, nullptr, 1.09f);
   assert(retained.output_valid && retained.hp1_level == 6);
   assert(fabsf(retained.expected_w - 6540.0f) < 0.01f);
+  assert(retained.level_selection_incumbent_retained);
 
   auto idle = input();
   idle.requested_w = 5100.0f;
   const auto started = decide_dispatch(idle, tuning(), {}, nullptr, {}, nullptr, 0.92f);
   assert(started.output_valid && started.hp1_level == 6 && started.expected_w == 5520.0f);
   assert(isnan(started.level_selection_error_gap_w));
+  assert(!started.level_selection_incumbent_retained);
 
   auto in = input();
   in.hp1.candidate.previous_applied_level = 5;
   in.requested_w = 5220.0f;
   const auto material = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, 0.92f);
   assert(material.output_valid && material.hp1_level == 6 && material.expected_w == 5520.0f);
+  assert(!material.level_selection_incumbent_retained);
 
-  // Neutral correction keeps the existing selector's behavior, including a
-  // voluntary move whose heat-error improvement is below the corrected margin.
+  // Neutral selection keeps a valid incumbent when the improvement is below
+  // the same margin used by corrected selection.
   in.requested_w = 5540.0f;
   const auto neutral = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, 1.0f);
-  assert(neutral.output_valid && neutral.hp1_level == 6 && neutral.expected_w == 6000.0f);
+  assert(neutral.output_valid && neutral.hp1_level == 5 && neutral.expected_w == 5000.0f);
+  assert(fabsf(neutral.level_selection_error_gap_w - 80.0f) < 0.01f);
+  assert(neutral.level_selection_incumbent_retained);
 
   // An incumbent that violates the raw peak limit is not retained.
   in.requested_w = 5100.0f;
@@ -162,11 +170,39 @@ void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements()
   const auto invalid_incumbent = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, 0.92f);
   assert(invalid_incumbent.output_valid && invalid_incumbent.hp1_level == 6 && invalid_incumbent.expected_w == 5520.0f);
   assert(isnan(invalid_incumbent.level_selection_error_gap_w));
+  assert(!invalid_incumbent.level_selection_incumbent_retained);
 
   // Existing mandatory-stop behavior overrides any incumbent preference.
   in.hp1.candidate.must_stop = true;
   const auto forced_stop = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, 0.92f);
-  assert(forced_stop.hp1_level == 0);
+  assert(forced_stop.hp1_level == 0 && !forced_stop.level_selection_incumbent_retained);
+}
+void test_single_selection_retains_the_measured_six_seven_boundary() {
+  auto in = input();
+  in.hp1.candidate.previous_applied_level = 6;
+  in.hp1.levels[6].thermal_w = 4372.4f;
+  in.hp1.levels[7].thermal_w = 4424.8f;
+
+  for (const float requested_w : {4450.0f, 4400.0f, 4450.0f}) {
+    in.requested_w = requested_w;
+    const auto out = decide_dispatch(in, tuning(), {});
+    assert(out.output_valid && out.hp1_level == 6);
+    if (requested_w == 4450.0f) {
+      assert(fabsf(out.level_selection_error_gap_w - 52.4f) < 0.01f);
+      assert(out.level_selection_incumbent_retained);
+    } else {
+      assert(!out.level_selection_incumbent_retained);
+    }
+    in.hp1.candidate.previous_applied_level = out.hp1_level;
+  }
+
+  auto material = input();
+  material.hp1.candidate.previous_applied_level = 5;
+  material.requested_w = 5610.0f;
+  const auto followed = decide_dispatch(material, tuning(), {});
+  assert(followed.output_valid && followed.hp1_level == 6);
+  assert(followed.level_selection_error_gap_w > 100.0f);
+  assert(!followed.level_selection_incumbent_retained);
 }
 void expect_safe(const DispatchDecision& out, const DispatchInput& in, const DispatchTuning& cfg) {
   assert(out.hp1_level >= 0 && out.hp1_level <= kMaxLevel && out.hp2_level >= 0 && out.hp2_level <= kMaxLevel);
@@ -1477,7 +1513,8 @@ void test_voluntary_stop_needs_a_comparable_proposed_owner() {
 int main() {
   test_cold_weather_request_reaches_dispatch_and_deficit();
   test_hydronic_correction_can_select_a_better_compressor_level();
-  test_corrected_selection_retains_incumbent_for_marginal_heat_improvements();
+  test_single_selection_retains_incumbent_for_marginal_heat_improvements();
+  test_single_selection_retains_the_measured_six_seven_boundary();
   test_extension_uses_only_active_units();
   test_actuator_hold_constrains_owner_swap();
   test_feedback_hold_prefers_upshift_before_starting_peer();
