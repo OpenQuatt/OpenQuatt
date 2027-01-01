@@ -112,6 +112,16 @@ void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements()
     assert(fabsf(out.expected_w - 5000.0f * point.thermal_scale) < 0.01f);
   }
 
+  auto downshift = input();
+  downshift.requested_w = 5960.0f;
+  const auto lower_level = decide_dispatch(downshift, tuning(), {}, nullptr, {}, nullptr, 1.09f);
+  assert(lower_level.output_valid && lower_level.hp1_level == 5);
+  assert(fabsf(lower_level.expected_w - 5450.0f) < 0.01f);
+  downshift.hp1.candidate.previous_applied_level = 6;
+  const auto retained = decide_dispatch(downshift, tuning(), {}, nullptr, {}, nullptr, 1.09f);
+  assert(retained.output_valid && retained.hp1_level == 6);
+  assert(fabsf(retained.expected_w - 6540.0f) < 0.01f);
+
   auto idle = input();
   idle.requested_w = 5100.0f;
   const auto started = decide_dispatch(idle, tuning(), {}, nullptr, {}, nullptr, 0.92f);
