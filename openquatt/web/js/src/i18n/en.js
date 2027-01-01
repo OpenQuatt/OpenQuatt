@@ -5198,6 +5198,8 @@ export default {
     testCopy: "PR release for targeted testing. Only use this if someone explicitly asks you to test a PR.",
     testNote: "The web app only prepares the URL; the device then downloads and flashes itself via the same OTA backend.",
     testPrLabel: "PR number",
+    testPrTitleLoading: "Loading PR title…",
+    testPrTitleUnavailable: "PR title unavailable.",
     testTargetLabel: "Target build",
     testTargetUnknown: "Unknown target",
     testTargetNoProfile: "This firmware reports no recognisable hardware or setup profile.",

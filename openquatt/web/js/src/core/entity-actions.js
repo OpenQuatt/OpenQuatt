@@ -25,7 +25,7 @@ import { handleTariffCorrectionAction, openHistoricalReview, updateCorrectionDra
 import { handleContractPlannerAction, updateContractDraft } from "../settings/tariff-contract-planner.js";
 import { handleMeasurementArchiveAction } from "../settings/measurement-archive.js";
 import { handleControlReplayAction } from "../features/control-replay-actions.js";
-import { handleFirmwareAction } from "../features/firmware-actions.js";
+import { cancelFirmwareTestPrTitleLookup, handleFirmwareAction, scheduleFirmwareTestPrTitleLookup } from "../features/firmware-actions.js";
 import { updateFirmwareState, updateEnergyHistoryState } from "./feature-state.js";
 import { getFirmwareLatestVersion, getFirmwareTestAssetUrls, getFirmwareTestPrNumber, getFirmwareTestTargetModel, resetFirmwareManualUploadSelection, resetFirmwareTestSelection } from "../features/firmware-update.js";
 import { handleCloudAction } from "../features/cloud-actions.js";
@@ -301,6 +301,7 @@ function updateFrequencyRangeControl(input) {
         updateTestFirmwareError: "",
         updateTestFirmwareBuild: null,
       });
+      scheduleFirmwareTestPrTitleLookup(event.target.value);
       const section = event.target.closest(".oq-helper-modal-callout");
       const confirmInput = section?.querySelector('[data-oq-firmware-test-confirm="true"]');
       if (confirmInput) {
@@ -315,6 +316,14 @@ function updateFrequencyRangeControl(input) {
       const assetNote = section?.querySelector('[data-oq-firmware-test-asset-note="true"]');
       if (assetNote) {
         assetNote.textContent = urls ? target.otaFileName : t("firmware.testPrPrompt");
+      }
+      const titleNote = section?.querySelector('[data-oq-firmware-test-pr-title="true"]');
+      if (titleNote) {
+        titleNote.textContent = state.updateTestFirmwarePrTitleStatus === "loading"
+          ? t("firmwareUpdate.testPrTitleLoading")
+          : state.updateTestFirmwarePrTitleStatus === "unavailable"
+          ? t("firmwareUpdate.testPrTitleUnavailable")
+          : "";
       }
       section?.querySelector('[data-oq-firmware-test-build-row="true"]')?.remove();
       section?.querySelector('[data-oq-firmware-test-runtime-error="true"]')?.remove();
@@ -715,6 +724,7 @@ function updateFrequencyRangeControl(input) {
           return;
         }
         if (state.updateModalOpen) {
+          cancelFirmwareTestPrTitleLookup();
           updateFirmwareState({
             updateModalOpen: false,
             firmwareAdvancedOpen: false,

@@ -5198,6 +5198,8 @@ export default {
     testCopy: "PR-release voor gericht testen. Gebruik dit alleen als iemand je expliciet vraagt om een PR te testen.",
     testNote: "De webapp zet alleen de URL klaar; het device downloadt en flasht daarna zelf via dezelfde OTA-backend.",
     testPrLabel: "PR-nummer",
+    testPrTitleLoading: "PR-titel laden…",
+    testPrTitleUnavailable: "PR-titel niet beschikbaar.",
     testTargetLabel: "Doelbuild",
     testTargetUnknown: "Onbekend target",
     testTargetNoProfile: "Deze firmware meldt geen herkenbaar hardware- of opstellingsprofiel.",

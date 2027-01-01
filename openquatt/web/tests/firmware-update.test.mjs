@@ -13,7 +13,7 @@ globalThis.window = {
 const { state } = await import("../js/src/core/state.js");
 const { setRenderCallback } = await import("../js/src/core/render-scheduler.js");
 const { getLocale, setLocale } = await import("../js/src/i18n/index.js");
-const { installFirmwareTestUpdate, installFirmwareUpdate, triggerFirmwareUpdateCheck, handleFirmwareAction, hydrateFirmwareUpdateModal } = await import("../js/src/features/firmware-actions.js");
+const { installFirmwareTestUpdate, installFirmwareUpdate, triggerFirmwareUpdateCheck, handleFirmwareAction, hydrateFirmwareUpdateModal, scheduleFirmwareTestPrTitleLookup } = await import("../js/src/features/firmware-actions.js");
 const {
   getFirmwareModalCopy,
   compareFirmwareVersions,
@@ -31,6 +31,7 @@ const {
   isFirmwareUpdateJustCompleted,
   pollFirmwareUpdateState,
   primeFirmwareInstallProgressHints,
+  renderFirmwareTestSection,
   renderUpdateModal,
 } = await import("../js/src/features/firmware-update.js");
 
@@ -106,6 +107,177 @@ test("PR firmware uses deterministic release URLs without the GitHub REST API", 
     label: "PR 395 · Heatpump Controller Q Duo",
   });
   assert.equal(getFirmwareTestAssetUrls("395/../../dev-latest", target), null);
+});
+
+test("opening the PR test panel prefills and confirms only an installed PR build", (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalState = { ...state };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    Object.assign(state, originalState);
+    setRenderCallback(null);
+  });
+  setRenderCallback(() => {});
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ title: "Installed PR" }) });
+
+  setPrToDevState();
+  state.updateTestFirmwareOpen = false;
+  state.updateTestFirmwarePr = "";
+  state.updateTestFirmwareConfirmed = false;
+  handleFirmwareAction("toggle-firmware-test");
+
+  assert.equal(state.updateTestFirmwarePr, "555");
+  assert.equal(state.updateTestFirmwareConfirmed, true);
+
+  handleFirmwareAction("toggle-firmware-test");
+  state.entities.projectVersionText = { state: "v0.49.0-dev.740+2f65a08", value: "v0.49.0-dev.740+2f65a08" };
+  state.entities.firmwareUpdate.current_version = "v0.49.0-dev.740+2f65a08";
+  handleFirmwareAction("toggle-firmware-test");
+
+  assert.equal(state.updateTestFirmwarePr, "");
+  assert.equal(state.updateTestFirmwareConfirmed, false);
+});
+
+test("opening an installed PR looks up and safely renders its title", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalState = { ...state };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    Object.assign(state, originalState);
+    setRenderCallback(null);
+  });
+  setPrToDevState();
+  state.updateTestFirmwareOpen = false;
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    requests.push(String(url));
+    return { ok: true, json: async () => ({ title: "Fix heating <safety>" }) };
+  };
+  let rendered = "";
+  setRenderCallback(() => { rendered = renderFirmwareTestSection(); });
+
+  handleFirmwareAction("toggle-firmware-test");
+  assert.deepEqual(requests, ["https://api.github.com/repos/OpenQuatt/OpenQuatt/pulls/555"]);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(state.updateTestFirmwarePrTitle, "Fix heating <safety>");
+  assert.match(rendered, /Fix heating &lt;safety&gt;/);
+  assert.doesNotMatch(rendered, /Fix heating <safety>/);
+});
+
+test("manual PR title lookup is debounced without changing confirmation state", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalState = { ...state };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    Object.assign(state, originalState);
+    setRenderCallback(null);
+  });
+  setPrToDevState();
+  state.updateTestFirmwareOpen = true;
+  state.updateTestFirmwareConfirmed = true;
+  setRenderCallback(() => {});
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    requests.push(String(url));
+    return { ok: true, json: async () => ({ title: "Manual PR title" }) };
+  };
+  state.updateTestFirmwarePr = "678";
+  state.updateTestFirmwareConfirmed = false;
+  scheduleFirmwareTestPrTitleLookup("678");
+
+  assert.equal(state.updateTestFirmwareConfirmed, false);
+  assert.equal(state.updateTestFirmwarePrTitleStatus, "loading");
+  assert.deepEqual(requests, []);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+
+  assert.deepEqual(requests, ["https://api.github.com/repos/OpenQuatt/OpenQuatt/pulls/678"]);
+  assert.equal(state.updateTestFirmwarePrTitle, "Manual PR title");
+});
+
+test("PR title lookup failures show a localized status without affecting confirmation or OTA URLs", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalState = { ...state };
+  const originalLocale = getLocale();
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    Object.assign(state, originalState);
+    setLocale(originalLocale);
+    setRenderCallback(null);
+  });
+  setPrToDevState();
+  state.updateTestFirmwareOpen = true;
+  state.updateTestFirmwarePr = "654";
+  state.updateTestFirmwareConfirmed = true;
+  setLocale("en");
+  let rendered = "";
+  setRenderCallback(() => { rendered = renderFirmwareTestSection(); });
+  let shouldReject = false;
+  globalThis.fetch = async () => {
+    if (shouldReject) {
+      throw new Error("offline");
+    }
+    return { ok: false, status: 403 };
+  };
+
+  scheduleFirmwareTestPrTitleLookup("654", { debounce: false });
+  assert.equal(state.updateTestFirmwarePrTitleStatus, "loading");
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(state.updateTestFirmwarePrTitleStatus, "unavailable");
+  assert.equal(state.updateTestFirmwareConfirmed, true);
+  assert.match(rendered, /PR title unavailable\./);
+  assert.equal(getFirmwareTestAssetUrls("654", { available: true, label: "Target", artifactName: "target", otaFileName: "target.bin", manifestFileName: "target.manifest.json" }).otaUrl, "https://github.com/OpenQuatt/OpenQuatt/releases/download/pr-654/target.bin");
+
+  shouldReject = true;
+  state.updateTestFirmwarePr = "655";
+  scheduleFirmwareTestPrTitleLookup("655", { debounce: false });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.updateTestFirmwarePrTitleStatus, "unavailable");
+  assert.equal(state.updateTestFirmwareConfirmed, true);
+
+  setLocale("nl");
+  rendered = renderFirmwareTestSection();
+  assert.match(rendered, /PR-titel niet beschikbaar\./);
+});
+
+test("invalid and stale PR title responses are ignored", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalState = { ...state };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    Object.assign(state, originalState);
+    setRenderCallback(null);
+  });
+  setPrToDevState();
+  state.updateTestFirmwareOpen = true;
+  const pending = [];
+  globalThis.fetch = (url) => new Promise((resolve) => pending.push({ url: String(url), resolve }));
+
+  scheduleFirmwareTestPrTitleLookup("not-a-pr", { debounce: false });
+  assert.deepEqual(pending, []);
+  assert.equal(state.updateTestFirmwarePrTitleStatus, "");
+
+  state.updateTestFirmwarePr = "100";
+  scheduleFirmwareTestPrTitleLookup("100", { debounce: false });
+  state.updateTestFirmwarePr = "200";
+  scheduleFirmwareTestPrTitleLookup("200", { debounce: false });
+  pending[1].resolve({ ok: true, json: async () => ({ title: "Current PR title" }) });
+  await new Promise((resolve) => setImmediate(resolve));
+  pending[0].resolve({ ok: true, json: async () => ({ title: "Stale PR title" }) });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(state.updateTestFirmwarePrTitle, "Current PR title");
+  assert.equal(state.updateTestFirmwarePrTitleStatus, "ready");
+
+  state.updateTestFirmwarePr = "300";
+  scheduleFirmwareTestPrTitleLookup("300", { debounce: false });
+  handleFirmwareAction("toggle-firmware-test");
+  pending[2].resolve({ ok: true, json: async () => ({ title: "Title after close" }) });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(state.updateTestFirmwarePrTitle, "");
+  assert.equal(state.updateTestFirmwarePrTitleStatus, "");
 });
 
 test("PR test firmware can return to the dev channel", () => {
