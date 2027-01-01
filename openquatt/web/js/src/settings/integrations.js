@@ -1313,7 +1313,7 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       t("settingsIntegrations.cicCommCopy"),
       `
         <div class="oq-settings-ot-connections">
-          ${renderSettingsIntegrationSwitchCard("localUdpTelemetry", t("settingsIntegrations.cicCommEnableLabel"), t("settingsIntegrations.cicCommEnableHint"), t("settingsIntegrations.cicCommEnableNote"))}
+          ${renderSettingsIntegrationSwitchCard("localUdpTelemetry", t("settingsIntegrations.cicCommEnableLabel"), t("settingsIntegrations.cicCommEnableHint"), "")}
         </div>
       `,
     );

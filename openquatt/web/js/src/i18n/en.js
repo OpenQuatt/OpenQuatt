@@ -2573,10 +2573,9 @@ export default {
   settingsIntegrations: {
     groupIntegrations: "Integration",
     cicCommTitle: "CiC data communication",
-    cicCommCopy: "Exchanges live measurements and demand signals locally with an external CiC bridge (Quatt app & CiC sensors) without Home Assistant or MQTT.",
+    cicCommCopy: "Exchanges local UDP telemetry (port 18531) with an external CiC bridge without Home Assistant or MQTT.",
     cicCommEnableLabel: "Enable CiC data communication",
-    cicCommEnableHint: "Broadcasts a compact local UDP frame every 2 seconds and accepts return telemetry on port 18531.",
-    cicCommEnableNote: "Disabled by default. No cloud or Home Assistant connection required.",
+    cicCommEnableHint: "Disabled by default. No cloud or Home Assistant connection required.",
     otTitle: "OpenTherm",
     otCopy: "Choose which connections you use.",
     otSwitchTitle: "OpenTherm thermostat",
