@@ -133,8 +133,7 @@ void test_corrected_selection_retains_incumbent_for_marginal_heat_improvements()
   in.requested_w = 5100.0f;
   in.hp1.levels[5].electrical_w = tuning().peak_limit_w + 1.0f;
   const auto invalid_incumbent = decide_dispatch(in, tuning(), {}, nullptr, {}, nullptr, 0.92f);
-  assert(invalid_incumbent.output_valid && invalid_incumbent.hp1_level == 6 &&
-         invalid_incumbent.expected_w == 5520.0f);
+  assert(invalid_incumbent.output_valid && invalid_incumbent.hp1_level == 6 && invalid_incumbent.expected_w == 5520.0f);
 
   // Existing mandatory-stop behavior overrides any incumbent preference.
   in.hp1.candidate.must_stop = true;
