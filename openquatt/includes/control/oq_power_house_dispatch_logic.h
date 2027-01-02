@@ -508,8 +508,14 @@ inline Candidate select_candidate_level(const LevelSelectionInput& selection, co
   if (incumbent_level > 0) {
     const auto incumbent = selection_candidate(selection, tuning, incumbent_level, 0);
     if (incumbent.valid && best.valid) {
+      const float effective_thermal_scale =
+          std::isfinite(selection.thermal_scale)
+              ? std::max(kThermalCorrectionMinimumScale,
+                         std::min(kThermalCorrectionMaximumScale, selection.thermal_scale))
+              : 1.0f;
       if (incumbent_error_gap_w) *incumbent_error_gap_w = incumbent.error_w - best.error_w;
-      if (best.error_w + kLevelSelectionHysteresisW >= incumbent.error_w) {
+      if (incumbent.over_soft_w <= best.over_soft_w + 1.0f &&
+          (effective_thermal_scale != 1.0f && best.error_w + kLevelSelectionHysteresisW >= incumbent.error_w)) {
         if (incumbent_retained) *incumbent_retained = best.hp1_level != incumbent_level;
         return incumbent;
       }
