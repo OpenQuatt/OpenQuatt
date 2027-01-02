@@ -10,7 +10,7 @@ import { armOtaRefresh, awaitOtaEvidence, beginDeviceReconnect, clearOtaRefresh 
 import { clearQuickStartSetupInstall, state, storeQuickStartSetupInstall } from "../core/state.js";
 import { getFirmwareOptions, getFirmwareTopologyLabel, getInstallationTopology } from "./device-context.js";
 import { formatNumber, t } from "../i18n/index.js";
-import { beginFirmwareOtaQuietWindow, clearFirmwareOtaQuietWindow, getQuickStartSetupModel, getFirmwareProgressModel, getFirmwareCurrentVersion, getFirmwareLatestVersion, getFirmwareManifestRevision, getFirmwareRunningChannelLabel, getFirmwareTestAssetUrls, getFirmwareTestPrNumber, getFirmwareTestTargetModel, getFirmwareTopologySwitchModel, getFirmwareUpdateEntity, hasFirmwareTestLegacyCapability, hasFirmwareTestManifestCapability, hasKnownFirmwareTargetVersion, isFirmwareChannelTransition, isFirmwareDowngradeAvailable, isFirmwareEntityAlignedWithChannel, isFirmwareUpdateEntityForBuild, isQuickStartSetupFirmwareCurrent, pollFirmwareInstallState, pollFirmwareUpdateState, primeFirmwareInstallProgressHints, primeFirmwareUpdateState, resetFirmwareInstallUiState, resetFirmwareManualUploadSelection, resetFirmwareTestSelection, wait } from "./firmware-update.js";
+import { beginFirmwareOtaQuietWindow, clearFirmwareOtaQuietWindow, getQuickStartSetupModel, getFirmwareProgressModel, getFirmwareCurrentVersion, getFirmwareLatestVersion, getFirmwareManifestRevision, getFirmwareRunningChannelLabel, getFirmwareTestAssetUrls, getFirmwareTestPrNumber, getFirmwareTestTargetModel, getFirmwareTopologySwitchModel, getFirmwareUpdateEntity, getInstalledFirmwareTestPrNumber, hasFirmwareTestLegacyCapability, hasFirmwareTestManifestCapability, hasKnownFirmwareTargetVersion, isFirmwareChannelTransition, isFirmwareDowngradeAvailable, isFirmwareEntityAlignedWithChannel, isFirmwareUpdateEntityForBuild, isQuickStartSetupFirmwareCurrent, pollFirmwareInstallState, pollFirmwareUpdateState, primeFirmwareInstallProgressHints, primeFirmwareUpdateState, resetFirmwareInstallUiState, resetFirmwareManualUploadSelection, resetFirmwareTestSelection, wait } from "./firmware-update.js";
 import { render } from "../core/render-scheduler.js";
 
   export async function requestFirmwareOta(path, options) {
@@ -33,6 +33,89 @@ import { render } from "../core/render-scheduler.js";
   }
 
   let activeFirmwareCheck = null;
+  let firmwareTestPrTitleLookupRevision = 0;
+  let firmwareTestPrTitleLookupTimer = null;
+
+  function invalidateFirmwareTestPrTitleLookup() {
+    firmwareTestPrTitleLookupRevision += 1;
+    if (firmwareTestPrTitleLookupTimer !== null) {
+      clearTimeout(firmwareTestPrTitleLookupTimer);
+      firmwareTestPrTitleLookupTimer = null;
+    }
+    return firmwareTestPrTitleLookupRevision;
+  }
+
+  export function cancelFirmwareTestPrTitleLookup() {
+    invalidateFirmwareTestPrTitleLookup();
+  }
+
+  function updateFirmwareTestPrTitleElement() {
+    const titleNote = globalThis.document?.querySelector?.('[data-oq-firmware-test-pr-title="true"]');
+    if (!titleNote) {
+      return;
+    }
+    titleNote.textContent = state.updateTestFirmwarePrTitleStatus === "loading"
+      ? t("firmwareUpdate.testPrTitleLoading")
+      : state.updateTestFirmwarePrTitleStatus === "unavailable"
+      ? t("firmwareUpdate.testPrTitleUnavailable")
+      : state.updateTestFirmwarePrTitleStatus === "ready"
+      ? state.updateTestFirmwarePrTitle
+      : "";
+  }
+
+  async function fetchFirmwareTestPrTitle(prNumber, revision) {
+    try {
+      const response = await fetch(`https://api.github.com/repos/OpenQuatt/OpenQuatt/pulls/${prNumber}`);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const payload = await response.json();
+      if (revision !== firmwareTestPrTitleLookupRevision || !state.updateTestFirmwareOpen || getFirmwareTestPrNumber() !== prNumber) {
+        return;
+      }
+      const hasTestFirmwareLabel = Array.isArray(payload?.labels) && payload.labels.some((label) => label?.name === "test-firmware");
+      if (hasTestFirmwareLabel) {
+        const title = typeof payload?.title === "string" ? payload.title.trim() : "";
+        if (!title) {
+          throw new Error("PR title unavailable");
+        }
+        state.updateTestFirmwarePrTitle = title;
+        state.updateTestFirmwarePrTitleStatus = "ready";
+      } else {
+        state.updateTestFirmwarePrTitle = "";
+        state.updateTestFirmwarePrTitleStatus = "";
+      }
+    } catch (_error) {
+      if (revision !== firmwareTestPrTitleLookupRevision || !state.updateTestFirmwareOpen || getFirmwareTestPrNumber() !== prNumber) {
+        return;
+      }
+      state.updateTestFirmwarePrTitle = "";
+      state.updateTestFirmwarePrTitleStatus = "unavailable";
+    }
+    updateFirmwareTestPrTitleElement();
+  }
+
+  export function scheduleFirmwareTestPrTitleLookup(value, options = {}) {
+    const revision = invalidateFirmwareTestPrTitleLookup();
+    const prNumber = getFirmwareTestPrNumber(value);
+    state.updateTestFirmwarePrTitle = "";
+    state.updateTestFirmwarePrTitleStatus = prNumber && state.updateTestFirmwareOpen ? "loading" : "";
+    if (!prNumber || !state.updateTestFirmwareOpen) {
+      return;
+    }
+
+    const startLookup = () => {
+      firmwareTestPrTitleLookupTimer = null;
+      if (revision === firmwareTestPrTitleLookupRevision && state.updateTestFirmwareOpen) {
+        void fetchFirmwareTestPrTitle(prNumber, revision);
+      }
+    };
+    if (options.debounce === false) {
+      startLookup();
+    } else {
+      firmwareTestPrTitleLookupTimer = setTimeout(startLookup, 250);
+    }
+  }
 
   export async function triggerFirmwareUpdateCheck() {
     const entity = ENTITY_DEFS.checkFirmwareUpdates;
@@ -198,6 +281,7 @@ import { render } from "../core/render-scheduler.js";
     state.firmwareAdvancedOpen = false;
     state.updateManualUploadOpen = false;
     state.firmwareTopologySwitchOpen = false;
+    cancelFirmwareTestPrTitleLookup();
     state.updateTestFirmwareOpen = false;
     state.firmwareTopologySwitchConfirmed = false;
     resetFirmwareManualUploadSelection();
@@ -629,6 +713,7 @@ import { render } from "../core/render-scheduler.js";
       if (completed) {
         state.updateInstallCompleted = true;
         state.updateInstallCompletedVersion = getFirmwareCurrentVersion() || `PR ${prNumber}`;
+        cancelFirmwareTestPrTitleLookup();
         state.updateTestFirmwareOpen = false;
         resetFirmwareTestSelection();
         state.controlNotice = "";
@@ -711,6 +796,7 @@ import { render } from "../core/render-scheduler.js";
       state.firmwareAdvancedOpen = false;
       state.firmwareTopologySwitchOpen = false;
       state.updateManualUploadOpen = false;
+      cancelFirmwareTestPrTitleLookup();
       state.updateTestFirmwareOpen = false;
       state.firmwareTopologySwitchConfirmed = false;
       state.firmwareDowngradeConfirmedVersion = "";
@@ -723,6 +809,7 @@ import { render } from "../core/render-scheduler.js";
     "install-firmware-topology-switch": () => installFirmwareTopologySwitch(),
     "toggle-firmware-advanced": () => {
       if (state.firmwareAdvancedOpen || state.firmwareTopologySwitchOpen || state.updateManualUploadOpen || state.updateTestFirmwareOpen) {
+        cancelFirmwareTestPrTitleLookup();
         state.firmwareAdvancedOpen = false;
         state.firmwareTopologySwitchOpen = false;
         state.firmwareTopologySwitchConfirmed = false;
@@ -741,6 +828,7 @@ import { render } from "../core/render-scheduler.js";
       if (state.firmwareTopologySwitchOpen) {
         state.firmwareAdvancedOpen = true;
         state.updateManualUploadOpen = false;
+        cancelFirmwareTestPrTitleLookup();
         state.updateTestFirmwareOpen = false;
         resetFirmwareManualUploadSelection();
         resetFirmwareTestSelection();
@@ -756,6 +844,7 @@ import { render } from "../core/render-scheduler.js";
         state.updateManualUploadOpen = true;
         state.firmwareTopologySwitchOpen = false;
         state.firmwareTopologySwitchConfirmed = false;
+        cancelFirmwareTestPrTitleLookup();
         state.updateTestFirmwareOpen = false;
         resetFirmwareTestSelection();
         state.updateManualUploadError = "";
@@ -765,6 +854,7 @@ import { render } from "../core/render-scheduler.js";
     "upload-firmware-file": () => uploadFirmwareUpdate(),
     "toggle-firmware-test": () => {
       if (state.updateTestFirmwareOpen) {
+        cancelFirmwareTestPrTitleLookup();
         state.updateTestFirmwareOpen = false;
         resetFirmwareTestSelection();
       } else {
@@ -774,7 +864,11 @@ import { render } from "../core/render-scheduler.js";
         state.firmwareTopologySwitchOpen = false;
         state.firmwareTopologySwitchConfirmed = false;
         resetFirmwareManualUploadSelection();
-        state.updateTestFirmwareError = "";
+        resetFirmwareTestSelection({ clearPr: true });
+        const installedPrNumber = getInstalledFirmwareTestPrNumber();
+        state.updateTestFirmwarePr = installedPrNumber;
+        state.updateTestFirmwareConfirmed = Boolean(installedPrNumber);
+        scheduleFirmwareTestPrTitleLookup(installedPrNumber, { debounce: false });
       }
       render();
     },

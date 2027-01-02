@@ -55,6 +55,89 @@ test("Power House vergelijkt de warmtevraag met het geschatte maximum of de actu
   }
 });
 
+test("Power House toont de actieve hydronic-correctie bij onder-, overlevering en balans", () => {
+  setup("Power House", 8349.439);
+  Object.assign(state.entities, {
+    openquattEnabled: { value: true },
+    controlModeLabel: { value: "CM2 - Heating - Heat Pump Only" },
+    phRunExtensionEnabled: { value: false, state: "OFF" },
+    phouseReq: { value: 8000 },
+    totalHeat: { value: 7000 },
+    phHydronicCorrectionScaleFactor: { value: 20 },
+    phHydronicCorrectionMeasured: { value: 4000 },
+    phHydronicCorrectionModelBefore: { value: 3200 },
+    phHydronicCorrectionModelAfter: { value: 3840 },
+    phHydronicCorrectionHp1Level: { value: 3 },
+    phHydronicCorrectionHp2Level: { value: 1 },
+    phHydronicCorrectionActive: { value: "ON", state: "ON" },
+  });
+
+  try {
+    setLocale("nl");
+    const overviewKeys = getOverviewLikeHydrationKeys("overview", { forceFast: true });
+    assert.ok([
+      "phHydronicCorrectionScaleFactor",
+      "phHydronicCorrectionMeasured",
+      "phHydronicCorrectionModelBefore",
+      "phHydronicCorrectionModelAfter",
+      "phHydronicCorrectionHp1Level",
+      "phHydronicCorrectionHp2Level",
+      "phHydronicCorrectionActive",
+    ].every((key) => overviewKeys.includes(key)));
+    assert.ok(getOverviewLikeHydrationKeys("overview", { includeBulk: true }).includes("phHydronicCorrectionActive"));
+    const below = getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only");
+    assert.equal(
+      below.correction,
+      "Vermogensafwijking van 20% t.o.v. vermogenstabel gecorrigeerd",
+    );
+
+    state.entities.phHydronicCorrectionActive.value = "OFF";
+    state.entities.phHydronicCorrectionActive.state = "OFF";
+    assert.equal(getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction, "");
+    state.entities.phHydronicCorrectionActive.value = "ON";
+    state.entities.phHydronicCorrectionActive.state = "ON";
+
+    state.entities.phouseReq.value = 7000;
+    state.entities.totalHeat.value = 8000;
+    const above = getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only");
+    assert.equal(above.detail, "Levert meer dan gevraagd");
+    assert.equal(above.correction, below.correction);
+    assert.ok(renderOverviewStatusPanel("Power House", "CM2 - Heating - Heat Pump Only").includes(above.correction));
+
+    state.entities.phouseReq.value = 8000;
+    state.entities.totalHeat.value = 8000;
+    const balanced = getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only");
+    assert.equal(balanced.detail, "In balans");
+    assert.equal(balanced.correction, below.correction);
+    assert.ok(renderOverviewStatusPanel("Power House", "CM2 - Heating - Heat Pump Only").includes(balanced.correction));
+
+    state.entities.phHydronicCorrectionScaleFactor.value = -6.3;
+    assert.equal(
+      getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction,
+      "Vermogensafwijking van -6% t.o.v. vermogenstabel gecorrigeerd",
+    );
+
+    state.entities.totalHeat.value = 6900;
+    assert.equal(
+      getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction,
+      "Vermogensafwijking van -6% t.o.v. vermogenstabel gecorrigeerd",
+    );
+
+    setLocale("en");
+    state.entities.totalHeat.value = 8000;
+    assert.equal(
+      getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction,
+      "Power deviation of -6% from the performance map corrected",
+    );
+
+    delete state.entities.phHydronicCorrectionModelAfter;
+    state.entities.totalHeat.value = 6000;
+    assert.equal(getOverviewStatusModel("Power House", "CM2 - Heating - Heat Pump Only").correction, "");
+  } finally {
+    setLocale("nl");
+  }
+});
+
 for (const strategy of ["Power House", "Water Temperature Control (heating curve)"]) {
   test(`${strategy}: geschatte capaciteit en onbekende waarden`, () => {
     setLocale("nl");

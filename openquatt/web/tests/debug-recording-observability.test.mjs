@@ -214,7 +214,7 @@ test("debugobservability wordt additief achter het bestaande opnamecontract gepl
   const issue746EndIndex = powerInputEndIndex + ISSUE_746_FLOW_KEYS.length;
   const defrostBoilerEndIndex = issue746EndIndex + DEFROST_BOOILER_KEYS.length;
 
-  assert.equal(legacyTailIndex, 133);
+  assert.equal(legacyTailIndex, 144);
   assert.deepEqual(
     DEBUG_RECORDING_KEYS.slice(legacyTailIndex + 1, observabilityEndIndex),
     OBSERVABILITY_KEYS,
@@ -266,8 +266,10 @@ test("debugobservability wordt additief achter het bestaande opnamecontract gepl
   assert.equal(systemFieldCount, 14);
   assert.equal(fieldCapacity, 336);
   assert.ok(DEBUG_RECORDING_KEYS.length <= fieldCapacity - systemFieldCount);
+  const freeFieldCount = fieldCapacity - systemFieldCount - DEBUG_RECORDING_KEYS.length;
+  assert.equal(freeFieldCount, 23);
   assert.ok(
-    fieldCapacity - systemFieldCount - DEBUG_RECORDING_KEYS.length >= 12,
+    freeFieldCount >= 12,
     "debugrecorder houdt minimaal 12 entityvelden groeiruimte",
   );
 });

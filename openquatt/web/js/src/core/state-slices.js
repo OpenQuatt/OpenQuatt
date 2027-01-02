@@ -323,6 +323,8 @@ export function createFirmwareState() {
     updateTestFirmwareConfirmed: false,
     updateTestFirmwareError: "",
     updateTestFirmwareBuild: null,
+    updateTestFirmwarePrTitle: "",
+    updateTestFirmwarePrTitleStatus: "",
     pauseResumeDraft: "",
   };
 }

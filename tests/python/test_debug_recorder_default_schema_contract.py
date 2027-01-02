@@ -51,6 +51,9 @@ class DebugRecorderDefaultSchemaContractTest(unittest.TestCase):
         for _, domain, _ in generated:
             self.assertIn(domain, SUPPORTED_DOMAINS)
 
+    def test_hydronic_correction_scale_is_recorded(self) -> None:
+        self.assertIn("phHydronicCorrectionScaleFactor", debug_recording_keys())
+
     def test_default_schema_fits_field_budget(self) -> None:
         keys = debug_recording_keys()
         header_capacity = int(re.search(r"FIELD_CAPACITY = (\d+)", RECORDER_HEADER).group(1))

@@ -381,6 +381,8 @@ import { t } from "../i18n/index.js";
       updateTestFirmwareConfirmed: false,
       updateTestFirmwareError: "",
       updateTestFirmwareBuild: null,
+      updateTestFirmwarePrTitle: "",
+      updateTestFirmwarePrTitleStatus: "",
     });
   }
 
@@ -541,6 +543,14 @@ import { t } from "../i18n/index.js";
       return runningVersion;
     }
     return String(entity.current_version || "").trim();
+  }
+
+  export function getInstalledFirmwareTestPrNumber() {
+    const parsedVersion = parseFirmwareVersion(getFirmwareCurrentVersion());
+    if (!parsedVersion || parsedVersion.prereleaseTag.toLowerCase() !== "pr" || parsedVersion.prereleaseNumber === null) {
+      return "";
+    }
+    return getFirmwareTestPrNumber(String(parsedVersion.prereleaseNumber));
   }
 
   export function hasFirmwareBootedIntoNewerVersion(entity = getFirmwareUpdateEntity() || {}) {
@@ -1168,6 +1178,13 @@ import { t } from "../i18n/index.js";
     const assetNote = urls
       ? target.otaFileName
       : t("firmware.testPrPrompt");
+    const prTitleNote = state.updateTestFirmwarePrTitleStatus === "loading"
+      ? t("firmwareUpdate.testPrTitleLoading")
+      : state.updateTestFirmwarePrTitleStatus === "unavailable"
+      ? t("firmwareUpdate.testPrTitleUnavailable")
+      : state.updateTestFirmwarePrTitleStatus === "ready"
+      ? state.updateTestFirmwarePrTitle
+      : "";
 
     return `
       <div class="oq-firmware-advanced-detail">
@@ -1188,6 +1205,7 @@ import { t } from "../i18n/index.js";
               data-oq-firmware-test-pr="true"
               ${busy ? "disabled" : ""}
             >
+            <span class="oq-helper-modal-subvalue" data-oq-firmware-test-pr-title="true">${escapeHtml(prTitleNote)}</span>
           </label>
           <div class="oq-firmware-advanced-card">
             <span class="oq-helper-modal-label">${escapeHtml(t("firmwareUpdate.testTargetLabel"))}</span>

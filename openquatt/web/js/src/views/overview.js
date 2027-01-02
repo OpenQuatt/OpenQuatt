@@ -174,13 +174,14 @@ import { renderStatCard } from "./stat-card.js";
   };
 
   // One focal value per card, with a short line that says what it means.
-  export function renderOverviewCardHero(value, detail = "", tone = "", comparison = "") {
+  export function renderOverviewCardHero(value, detail = "", tone = "", comparison = "", correction = "") {
     const toneClass = OVERVIEW_HERO_TONE_CLASSES[tone] ? ` ${OVERVIEW_HERO_TONE_CLASSES[tone]}` : "";
     return `
       <div class="oq-overview-cardhero${toneClass}">
         <strong>${escapeHtml(value)}</strong>
         ${detail ? `<span>${escapeHtml(detail)}</span>` : ""}
         ${comparison ? `<small>${escapeHtml(comparison)}</small>` : ""}
+        ${correction ? `<small class="oq-overview-hero-correction">${escapeHtml(correction)}</small>` : ""}
       </div>
     `;
   }
@@ -331,6 +332,24 @@ import { renderStatCard } from "./stat-card.js";
       statusTitle = t("overview.phBalancedTitle");
     }
 
+    let statusCorrection = "";
+    const correctionKeys = [
+      "phHydronicCorrectionMeasured",
+      "phHydronicCorrectionModelBefore",
+      "phHydronicCorrectionModelAfter",
+      "phHydronicCorrectionHp1Level",
+      "phHydronicCorrectionHp2Level",
+    ];
+    const values = correctionKeys.map((key) => getEntityNumericValue(key));
+    const [measured, modelBefore, modelAfter, hp1Level, hp2Level] = values;
+    const correctionPercent = getEntityNumericValue("phHydronicCorrectionScaleFactor");
+    if (isEntityActive("phHydronicCorrectionActive") && correctionKeys.every((key) => hasEntity(key)) && values.every(Number.isFinite) && Number.isFinite(correctionPercent) &&
+        measured >= 0 && modelBefore >= 0 && modelAfter >= 0 && hp1Level >= 0 && hp2Level >= 0) {
+      statusCorrection = t("overview.phHydronicCorrection", {
+        percent: formatNumber(Math.round(correctionPercent), { maximumFractionDigits: 0 }),
+      });
+    }
+
     return {
       requestedText: formatNumericState(requested, 0, "W"),
       houseText: formatNumericState(house, 0, "W"),
@@ -338,6 +357,7 @@ import { renderStatCard } from "./stat-card.js";
       capacityText: formatNumericState(getOverviewHeatingCapacity(), 0, "W"),
       statusTitle,
       statusComparison,
+      statusCorrection,
     };
   }
 
@@ -616,6 +636,7 @@ import { renderStatCard } from "./stat-card.js";
       value: title,
       tone,
       comparison: model.statusComparison,
+      correction: model.statusCorrection,
     };
   }
 
@@ -707,6 +728,7 @@ import { renderStatCard } from "./stat-card.js";
       title,
       detail,
       comparison: primary.comparison || "",
+      correction: primary.correction || "",
       tone: (modeCode === "CM4" && !auxiliaryOnly) || modeCode === "CM98" ? "orange" : primary.tone,
       rows: [
         { label: t("overview.cardStrategy"), value: strategyLabel },
@@ -722,7 +744,7 @@ import { renderStatCard } from "./stat-card.js";
     return `
       <section class="oq-overview-statuspanel" aria-label="${escapeHtml(t("overview.statusPanelLabel"))}" data-render-signature="${escapeHtml(getRenderSignature(model))}">
         ${renderOverviewSectionHead(t("overview.statusPanelLabel"))}
-        ${renderOverviewCardHero(model.title, model.detail, model.tone, model.comparison)}
+        ${renderOverviewCardHero(model.title, model.detail, model.tone, model.comparison, model.correction)}
         <div class="oq-overview-cardrows">
           ${model.rows.map((row) => `
             <div class="oq-overview-row">
