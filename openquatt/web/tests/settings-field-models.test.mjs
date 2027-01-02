@@ -729,6 +729,20 @@ function mockSupplySelection(t, key, previous, read) {
   return requests;
 }
 
+function mockSelectConfirmationClock(t) {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+  t.mock.method(performance, "now", Date.now);
+  t.mock.method(window, "setTimeout", setTimeout);
+  t.mock.method(window, "clearTimeout", clearTimeout);
+  return async (...delays) => {
+    for (const delay of delays) {
+      // Let promise continuations schedule the next retry or request timeout.
+      await new Promise(resolve => setImmediate(resolve));
+      t.mock.timers.tick(delay);
+    }
+  };
+}
+
 for (const [key, previous, selected] of [
   ["qFlowPath", "Auto", "Emergency pump curve"],
   ["waterSupplySource", "CIC", "Local"],
@@ -740,12 +754,14 @@ for (const [key, previous, selected] of [
   ["electricityFixedPlan", "Single rate", "Dual rate NL"],
 ]) {
   test(`${key}: HTTP 200 without the requested controller state is not success`, async (t) => {
+    const advanceTime = mockSelectConfirmationClock(t);
     const requests = mockSupplySelection(t, key, previous, () => ({
       ok: true, json: async () => ({ value: previous, state: previous }),
     }));
     const result = commitSelect(key, selected);
     assert.equal(state.entities[key].value, previous);
     assert.equal(state.controlNotice, "");
+    await advanceTime(250, 500, 1000);
     assert.equal(await result, false);
     assert.equal(state.entities[key].value, previous);
     assert.equal(state.controlNotice, "");
@@ -756,11 +772,14 @@ for (const [key, previous, selected] of [
   });
 
   test(`${key}: delayed readback confirms the selection before reporting success`, async (t) => {
+    const advanceTime = mockSelectConfirmationClock(t);
     let reads = 0;
     const requests = mockSupplySelection(t, key, previous, () => ({
       ok: true, json: async () => ({ state: ++reads === 1 ? previous : selected }),
     }));
-    assert.equal(await commitSelect(key, selected), true);
+    const result = commitSelect(key, selected);
+    await advanceTime(250);
+    assert.equal(await result, true);
     assert.equal(reads, 2);
     assert.equal(state.entities[key].value, selected);
     assert.equal(state.entities[key].state, selected);
@@ -788,8 +807,11 @@ test("both tariff selects remain busy until the controller confirms the first wr
 });
 
 test("an unavailable supply-source readback keeps the previous selection without success", async (t) => {
+  const advanceTime = mockSelectConfirmationClock(t);
   mockSupplySelection(t, "waterSupplySource", "CIC", () => ({ ok: false, status: 503 }));
-  assert.equal(await commitSelect("waterSupplySource", "Local"), false);
+  const result = commitSelect("waterSupplySource", "Local");
+  await advanceTime(250, 500, 1000);
+  assert.equal(await result, false);
   assert.equal(state.entities.waterSupplySource.value, "CIC");
   assert.equal(state.controlNotice, "");
   assert.match(state.controlError, /HTTP 503/);
@@ -797,12 +819,15 @@ test("an unavailable supply-source readback keeps the previous selection without
 });
 
 test("a temporary readback error can recover without repeating the source write", async (t) => {
+  const advanceTime = mockSelectConfirmationClock(t);
   let reads = 0;
   const requests = mockSupplySelection(t, "waterSupplySource", "CIC", () => {
     if (++reads === 1) throw new Error("connection lost");
     return { ok: true, json: async () => ({ value: "Local" }) };
   });
-  assert.equal(await commitSelect("waterSupplySource", "Local"), true);
+  const result = commitSelect("waterSupplySource", "Local");
+  await advanceTime(250);
+  assert.equal(await result, true);
   assert.equal(reads, 2);
   assert.equal(state.entities.waterSupplySource.value, "Local");
   assert.equal(state.controlError, "");
@@ -810,21 +835,31 @@ test("a temporary readback error can recover without repeating the source write"
 });
 
 test("missing source state cannot confirm an accepted write", async (t) => {
+  const advanceTime = mockSelectConfirmationClock(t);
   mockSupplySelection(t, "waterSupplySource", "CIC", () => ({ ok: true, json: async () => ({}) }));
-  assert.equal(await commitSelect("waterSupplySource", "Local"), false);
+  const result = commitSelect("waterSupplySource", "Local");
+  await advanceTime(250, 500, 1000);
+  assert.equal(await result, false);
   assert.equal(state.entities.waterSupplySource.value, "CIC");
   assert.equal(state.controlNotice, "");
   assert.match(state.controlError, /controllerstatus kon niet worden bevestigd/);
 });
 
-test("a hanging readback response body times out and releases the source control", async (t) => {
+// The timeout turns a confirmation that outlives the mocked clock into a failure instead of a stalled run.
+test("a hanging readback response body times out and releases the source control", { timeout: 5000 }, async (t) => {
+  const advanceTime = mockSelectConfirmationClock(t);
   mockSupplySelection(t, "waterSupplySource", "CIC", ({ signal }) => ({
     ok: true,
     json: () => new Promise((_resolve, reject) => {
       signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
     }),
   }));
-  assert.equal(await commitSelect("waterSupplySource", "Local"), false);
+  const result = commitSelect("waterSupplySource", "Local");
+  // Two request timeouts and retry delays leave 3250 ms of the 20 s deadline.
+  await advanceTime(8000, 250, 8000, 500, 3249);
+  assert.equal(state.busyAction, "save-waterSupplySource");
+  await advanceTime(1);
+  assert.equal(await result, false);
   assert.equal(state.entities.waterSupplySource.value, "CIC");
   assert.equal(state.controlNotice, "");
   assert.match(state.controlError, /timed out/);
@@ -832,10 +867,13 @@ test("a hanging readback response body times out and releases the source control
 });
 
 test("a supply-source mismatch preserves the actual controller selection", async (t) => {
+  const advanceTime = mockSelectConfirmationClock(t);
   mockSupplySelection(t, "waterSupplySource", "CIC", () => ({
     ok: true, json: async () => ({ value: "HA input" }),
   }));
-  assert.equal(await commitSelect("waterSupplySource", "Local"), false);
+  const result = commitSelect("waterSupplySource", "Local");
+  await advanceTime(250, 500, 1000);
+  assert.equal(await result, false);
   assert.equal(state.entities.waterSupplySource.value, "HA input");
   assert.equal(state.entities.waterSupplySource.state, "HA input");
   assert.match(state.controlError, /HA input/);
