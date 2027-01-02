@@ -95,7 +95,7 @@ class CompressorFrequencyPolicyContractTest(unittest.TestCase):
             "const bool allowed = prediction.frequency_policy_allowed;",
         ):
             self.assertIn(gate, STRATEGY_RUNTIMES)
-        self.assertIn("const auto boosted = make_candidate(", DISPATCH)
+        self.assertIn("const auto boosted = selection_candidate(selection, tuning, hp1, hp2);", DISPATCH)
         self.assertIn("estimate.allowed", DISPATCH)
         self.assertIn("frequency.frequency_allowed(hp1, 1, level)", STRATEGY_RUNTIMES)
 

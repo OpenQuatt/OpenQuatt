@@ -81,6 +81,13 @@ switch:
     entity_category: config
 
   - platform: template
+    id: ph_hydronic_correction_enabled
+    name: "Power House - Hydronic map correction"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+
+  - platform: template
     id: ph_run_extension_enabled
     # New name on purpose: ESPHome keys restored state by entity name, so a
     # switch state stored by firmware <= v0.58 must not override the default.
@@ -408,6 +415,21 @@ text_sensor:
       if (n < 0 || (size_t) n >= sizeof(buf)) return std::string("unknown");
       return std::string(buf);
 
+binary_sensor:
+  - platform: template
+    id: oq_ph_hydronic_correction_active
+    name: "Power House hydronic correction active"
+    entity_category: diagnostic
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_active();
+
+  - platform: template
+    id: oq_ph_level_selection_incumbent_retained
+    name: "Power House level selection incumbent retained"
+    entity_category: diagnostic
+    lambda: |-
+      return oq_power_house_runtime::runtime().level_selection_incumbent_retained();
+
 sensor:
   - platform: template
     id: oq_ph_defrost_recovery_balance
@@ -462,6 +484,105 @@ sensor:
       return id(oq_phouse_req_w);
 
   - platform: template
+    id: oq_ph_hydronic_correction_scale_factor
+    name: "Power House hydronic correction scale factor"
+    unit_of_measurement: "%"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return roundf((oq_power_house_runtime::runtime().hydronic_correction_scale_factor() - 1.0f) * 100.0f);
+
+  - platform: template
+    id: oq_ph_hydronic_correction_measured_w
+    name: "Power House hydronic correction measured power"
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_measured_w();
+
+  - platform: template
+    id: oq_ph_hydronic_correction_model_before_w
+    name: "Power House hydronic correction modelled power before"
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_model_before_w();
+
+  - platform: template
+    id: oq_ph_hydronic_correction_model_after_w
+    name: "Power House hydronic correction modelled power after"
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_model_after_w();
+
+  - platform: template
+    id: oq_ph_level_selection_error_gap_w
+    name: "Power House level selection error gap"
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().level_selection_error_gap_w();
+
+  - platform: template
+    id: oq_hp1_feedback_hold_level
+    name: "HP1 feedback hold level"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hp1_feedback_hold_level();
+
+  - platform: template
+    id: oq_hp2_feedback_hold_level
+    name: "HP2 feedback hold level"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hp2_feedback_hold_level();
+
+  - platform: template
+    id: oq_ph_hydronic_correction_hp1_level
+    name: "Power House hydronic correction HP1 selected level"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_hp1_level();
+
+  - platform: template
+    id: oq_ph_hydronic_correction_hp2_level
+    name: "Power House hydronic correction HP2 selected level"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return oq_power_house_runtime::runtime().hydronic_correction_hp2_level();
+
+  - platform: template
     id: oq_phouse_comfort_memory_c_sensor
     name: "Power House – comfort memory"
     internal: true
@@ -475,10 +596,12 @@ sensor:
   - platform: template
     id: oq_phouse_effective_room_target_c_sensor
     name: "Power House – effective room target"
-    internal: true
+    icon: mdi:thermometer-auto
     unit_of_measurement: "°C"
+    device_class: temperature
     state_class: measurement
     accuracy_decimals: 2
+    entity_category: diagnostic
     update_interval: 5s
     lambda: |-
       return id(room_setpoint_selected).state + id(oq_phouse_comfort_memory_c);
@@ -578,6 +701,7 @@ interval:
               (${oq_ot_room_setpoint_fresh_expr}),
               ${oq_water_cp_j_per_kgk},
               ${oq_cm_min_flow_lph},
+              ${oq_flow_mismatch_threshold_lph},
           });
           #if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
           oq_ph_learning::runtime().refresh_shadow();
