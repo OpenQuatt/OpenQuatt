@@ -1317,6 +1317,20 @@ void test_run_extension_never_upshifts_from_hydronic_correction() {
   normal_state.phase = extension::Phase::RUNNING;
   const auto ordinary = select_during_cycle(normal_state);
   assert(ordinary.hp1_level == 3 && ordinary.expected_w == corrected.expected_w);
+
+  extension::Input disabled_extension_input = extension_input;
+  disabled_extension_input.enabled = false;
+  disabled_extension_input.base_requested_w = 2400.0f;
+  const auto disabled_decision = extension::evaluate(disabled_extension_input, {}, extension_state);
+  assert(disabled_decision.next.phase == extension::Phase::INACTIVE && !disabled_decision.floor_active);
+
+  auto disabled_dispatch_input = input();
+  disabled_dispatch_input.requested_w =
+      extension::apply_to_request(disabled_decision, disabled_extension_input.base_requested_w);
+  const auto disabled_baseline = decide_dispatch(disabled_dispatch_input, cfg, {});
+  const auto disabled_corrected =
+      decide_dispatch(disabled_dispatch_input, cfg, {}, nullptr, {}, nullptr, corrected_scale);
+  assert(disabled_baseline.hp1_level == 2 && disabled_corrected.hp1_level == 3);
 }
 
 void test_oil_return_tail_disables_hydronic_selection_until_expiry() {

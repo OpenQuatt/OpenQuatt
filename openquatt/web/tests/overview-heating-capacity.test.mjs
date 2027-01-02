@@ -60,6 +60,7 @@ test("Power House toont de actieve hydronic-correctie bij onder-, overlevering e
   Object.assign(state.entities, {
     openquattEnabled: { value: true },
     controlModeLabel: { value: "CM2 - Heating - Heat Pump Only" },
+    phRunExtensionEnabled: { value: false, state: "OFF" },
     phouseReq: { value: 8000 },
     totalHeat: { value: 7000 },
     phHydronicCorrectionScaleFactor: { value: 20 },
