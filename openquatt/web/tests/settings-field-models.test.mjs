@@ -845,7 +845,8 @@ test("missing source state cannot confirm an accepted write", async (t) => {
   assert.match(state.controlError, /controllerstatus kon niet worden bevestigd/);
 });
 
-test("a hanging readback response body times out and releases the source control", async (t) => {
+// The timeout turns a confirmation that outlives the mocked clock into a failure instead of a stalled run.
+test("a hanging readback response body times out and releases the source control", { timeout: 5000 }, async (t) => {
   const advanceTime = mockSelectConfirmationClock(t);
   mockSupplySelection(t, "waterSupplySource", "CIC", ({ signal }) => ({
     ok: true,
