@@ -38,6 +38,7 @@ substitute a different interpreter or install dependencies.
 | `tests/hil/scenarios/` | Scenario definitions and instructions for separate physical HIL runs |
 | `openquatt/web/tests/*.test.mjs` | Web logic tests, kept beside their owning application |
 | `scripts/run_tests.py` | Common local and CI entrypoint |
+| `tests/parallel_tests.py` | Parallel run of all suites, with a test tree in JetBrains IDEs |
 
 Use `snake_case` for Python tests and C++ host tests, with `test_*.py` and
 `*_test.cpp` discovery suffixes. Web and HIL tests follow the existing
@@ -104,6 +105,31 @@ dependencies before comparing gzip sizes. Generated bundles stay untracked.
 To reproduce a comparison locally, build the base in a separate checkout and set
 `OPENQUATT_WEB_BUNDLE_BASE_DIR` to its `openquatt/web` directory when running
 `npm run check:web`. A missing baseline fails rather than skipping the comparison.
+
+### Parallel tests
+
+`tests/parallel_tests.py` runs the host, Python, HIL-harness and web tests in
+parallel and shows one node per test file in the IDE test tree. Use the shared
+**Parallel Tests** run configuration, or create a **Unittests** configuration
+with `tests/parallel_tests.py` as the script target and the repository root as
+the working directory. Set `OQ_TEST_WORKERS` to change the parallelism (default:
+the number of logical CPUs, at most 18; 1 is sequential).
+
+**Linux and macOS:** the tests run directly in your checkout. Follow Setup above,
+select the `.venv` as the project interpreter and make sure `node` and `npm` are
+on the IDE's `PATH`. Install Clang: the runner prefers it, because GCC 13
+rejects some host tests.
+
+**Windows:** select a Windows Python as the interpreter; the tests run in WSL. In
+the default distribution (or the one named by `OQ_WSL_DISTRO`), install the
+prerequisites from Setup plus `rsync` and Clang, and create the environment with
+`python3 scripts/dev.py bootstrap` from a checkout in WSL. The runner
+syncs your sources, including uncommitted changes, into a Linux cache per checkout
+and installs Node dependencies there. It also picks up Node and a virtual
+environment from `~/.local/openquatt/node` and `~/.local/openquatt/venv`.
+
+Without an IDE: `python3 -m unittest -q tests.parallel_tests` (`py` on Windows).
+Do not start two runs from the same checkout at once; they share the build output.
 
 ## Keeping tests useful
 
