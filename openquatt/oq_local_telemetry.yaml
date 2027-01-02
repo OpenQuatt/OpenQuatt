@@ -1,0 +1,103 @@
+# ==============================================================================
+# OpenQuatt - Local Binary UDP Telemetry (opt-in, default OFF)
+# ==============================================================================
+# Broadcasts compact ODU telemetry frames over the local network for external
+# bridges or displays without Home Assistant or MQTT, and accepts external
+# supply temperature feedback on the same UDP socket.
+
+external_components:
+  - source:
+      type: local
+      path: ${external_components_path}
+    components: [openquatt_local_telemetry]
+
+switch:
+  - platform: template
+    id: oq_local_telemetry_enabled
+    name: "CiC-data communicatie"
+    icon: mdi:broadcast
+    entity_category: config
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+
+sensor:
+  - platform: template
+    id: oq_cic_flow_lph
+    internal: true
+    update_interval: never
+    on_value:
+      - lambda: |-
+          if (std::isfinite(x) && x >= 0.0f) {
+            const uint64_t now = oq_sources::monotonic_ms();
+            oq_sources::controller_flow.observe(x, now, true);
+            oq_sources::controller_filtered_flow.observe(x, now, true);
+            id(flow_rate_controller).publish_state(x * 20.0f);
+          }
+
+openquatt_local_telemetry:
+  id: oq_local_telemetry_transport
+  port: 18531
+  interval_ms: 2000
+  enable_switch: oq_local_telemetry_enabled
+  supply_temp_out: water_supply_temp_ha
+  supply_valid_out: water_supply_temp_valid_ha
+  room_temp_out: api_input_room_temperature
+  room_setpoint_out: api_input_room_setpoint
+  heating_enable_out: api_input_heating_enable
+  flow_out: oq_cic_flow_lph
+  hp1:
+    online: hp1_is_online
+    working_mode: hp1_working_mode
+    ac_voltage: hp1_voltage
+    ac_current: hp1_current
+    comp_freq_demand: hp1_compressor_frequency_demand
+    comp_freq: hp1_compressor_frequency
+    fan_speed_max: hp1_fan_speed_max
+    fan_speed: hp1_fan_speed
+    eev_steps: hp1_eev_steps
+    bottom_plate_heater: hp1_bottom_plate_heater
+    crankcase_heater: hp1_crankcase_heater
+    four_way_valve: hp1_4_way_valve
+    pump_relay: hp1_pump_relay
+    defrost: hp1_defrost
+    outside_temp: hp1_outside_temp
+    evap_coil_temp: hp1_evaporator_coil_temp
+    gas_discharge_temp: hp1_gas_discharge_temp
+    gas_return_temp: hp1_gas_return_temp
+    evap_pressure: hp1_evaporator_pressure
+    cond_pressure: hp1_condenser_pressure
+    condensing_temp: hp1_condensing_temp
+    evaporating_temp: hp1_evaporating_temp
+    water_in_temp: hp1_water_in_temp
+    water_out_temp: hp1_water_out_temp
+    inner_coil_temp: hp1_inner_coil_temp
+    pump_power: hp1_pump_power
+    flow: hp1_flow
+  hp2:
+    online: ${secondary_hp_id}_is_online
+    working_mode: ${secondary_hp_id}_working_mode
+    ac_voltage: ${secondary_hp_id}_voltage
+    ac_current: ${secondary_hp_id}_current
+    comp_freq_demand: ${secondary_hp_id}_compressor_frequency_demand
+    comp_freq: ${secondary_hp_id}_compressor_frequency
+    fan_speed_max: ${secondary_hp_id}_fan_speed_max
+    fan_speed: ${secondary_hp_id}_fan_speed
+    eev_steps: ${secondary_hp_id}_eev_steps
+    bottom_plate_heater: ${secondary_hp_id}_bottom_plate_heater
+    crankcase_heater: ${secondary_hp_id}_crankcase_heater
+    four_way_valve: ${secondary_hp_id}_4_way_valve
+    pump_relay: ${secondary_hp_id}_pump_relay
+    defrost: ${secondary_hp_id}_defrost
+    outside_temp: ${secondary_hp_id}_outside_temp
+    evap_coil_temp: ${secondary_hp_id}_evaporator_coil_temp
+    gas_discharge_temp: ${secondary_hp_id}_gas_discharge_temp
+    gas_return_temp: ${secondary_hp_id}_gas_return_temp
+    evap_pressure: ${secondary_hp_id}_evaporator_pressure
+    cond_pressure: ${secondary_hp_id}_condenser_pressure
+    condensing_temp: ${secondary_hp_id}_condensing_temp
+    evaporating_temp: ${secondary_hp_id}_evaporating_temp
+    water_in_temp: ${secondary_hp_id}_water_in_temp
+    water_out_temp: ${secondary_hp_id}_water_out_temp
+    inner_coil_temp: ${secondary_hp_id}_inner_coil_temp
+    pump_power: ${secondary_hp_id}_pump_power
+    flow: ${secondary_hp_id}_flow

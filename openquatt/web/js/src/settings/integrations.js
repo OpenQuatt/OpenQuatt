@@ -1302,3 +1302,15 @@ import { formatNumber, optionLabel, t } from "../i18n/index.js";
       extra: sensorsPanel,
     });
   }
+
+  export function renderSettingsLocalUdpTelemetrySection() {
+    if (!hasEntity("localUdpTelemetry")) {
+      return "";
+    }
+    return renderSettingsSection(
+      t("settingsIntegrations.groupIntegrations"),
+      t("settingsIntegrations.cicTitle"),
+      t("settingsIntegrations.cicCopy"),
+      renderSettingsIntegrationSwitchCard("localUdpTelemetry", t("settingsIntegrations.cicLabel"), "", ""),
+    );
+  }

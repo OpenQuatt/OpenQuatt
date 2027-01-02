@@ -21,3 +21,4 @@ packages:
   oq_ble: !include ../oq_ble.yaml
   oq_chill_coordination: !include ../oq_chill_coordination.yaml
   oq_chill_transport: !include ../oq_chill_transport.yaml
+  oq_local_telemetry: !include ../oq_local_telemetry.yaml

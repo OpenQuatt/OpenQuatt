@@ -750,6 +750,9 @@
     ["hp2Crankcase", DOMAIN_BINARY_SENSOR, "HP2 - Crankcase heater"],
     ["hp2Eev", DOMAIN_SENSOR, "HP2 - EEV steps"],
     ["hp2FourWay", DOMAIN_BINARY_SENSOR, "HP2 - 4-Way valve"],
+    // Local UDP CiC-bridge link.
+    ["localUdpTelemetry", DOMAIN_SWITCH, "CiC-data communicatie"],
+
     // Chill coordination (oq_chill_coordination.yaml). Every entity is optional so
     // the whole tab/section disappears when the package is not compiled in.
     ["chillSupportEnabled", DOMAIN_SWITCH, "Chill-ondersteuning"],
@@ -1210,6 +1213,7 @@
     "flowMismatch",
     "boilerFaultFallbackEnabled",
     "otEnabled",
+    "localUdpTelemetry",
     "otThermostatStatusValid",
     "otLinkProblem",
     "boilerConnection",
@@ -1233,6 +1237,7 @@
     "waterSupplyTempFallbackActive",
     "flowMismatch",
     "otEnabled",
+    "localUdpTelemetry",
     "otThermostatStatusValid",
     "otLinkProblem",
     "boilerConnection",
@@ -2452,6 +2457,7 @@
       labelKey: "backupSections.integrations",
       keys: [
         "otEnabled",
+        "localUdpTelemetry",
       ],
     },
     {

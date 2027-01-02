@@ -2572,6 +2572,7 @@ export default {
   },
   settingsIntegrations: {
     groupIntegrations: "Integration",
+    cicTitle: "CiC data communication", cicCopy: "Local UDP link (port 18531) for external CiC bridge without HA/MQTT.", cicLabel: "Enable CiC data communication",
     otTitle: "OpenTherm",
     otCopy: "Choose which connections you use.",
     otSwitchTitle: "OpenTherm thermostat",

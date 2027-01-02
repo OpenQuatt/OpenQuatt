@@ -22,7 +22,7 @@ import { patchControlledWarmupField, patchRunExtensionThresholds, renderSettings
 import { formatAmps, renderSettingsElectricalCurrentLimitSection } from "./electrical-limit.js";
 import { getHeatingSourceChoiceStatus, renderSettingsAuxRelaySection, renderSettingsBoilerCvSection, renderSettingsCompressorSection, renderSettingsDiagnosticsSection, renderSettingsGenerationSection, renderHeatPumpOperationSection, renderSettingsInstallationMonitoringSection, renderSettingsOduRuntimeFrequencySection } from "./installation.js";
 import { renderSettingsCloudSection } from "./cloud.js";
-import { renderSettingsMqttSection, renderSettingsOpenThermSection, renderSettingsSensorSelectionSection } from "./integrations.js";
+import { renderSettingsLocalUdpTelemetrySection, renderSettingsMqttSection, renderSettingsOpenThermSection, renderSettingsSensorSelectionSection } from "./integrations.js";
 import { renderSettingsPrivacySection, renderSettingsPrivacyUnavailable } from "./privacy.js";
 import { renderBleSettings } from "./ble.js";
 import { getApiSecurityStatusDetail, getApiSecurityStatusLabel, renderSettingsAccessSecuritySection } from "./security.js";
@@ -160,6 +160,7 @@ function syncFrequencyRangeControl(control) {
                 renderSettingsOpenThermSection(),
                 renderSettingsMqttSection(),
                 renderBleSettings(),
+                renderSettingsLocalUdpTelemetrySection(),
                 renderSettingsSensorSelectionSection(),
               ]
         : activeGroup === "access"
