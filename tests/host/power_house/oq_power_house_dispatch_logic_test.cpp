@@ -8,6 +8,7 @@
 #include "openquatt/includes/control/oq_boiler_dispatch_logic.h"
 #include "openquatt/includes/control/oq_power_house_demand_logic.h"
 #include "openquatt/includes/control/oq_power_house_dispatch_logic.h"
+#include "openquatt/includes/control/oq_power_house_hydronic_correction_logic.h"
 #include "openquatt/includes/control/oq_power_house_run_extension_logic.h"
 #include "openquatt/includes/control/oq_thermal_request_logic.h"
 #include "openquatt/includes/diagnostics/oq_pump_ipwm_feedback.h"
@@ -92,6 +93,172 @@ void test_hydronic_correction_can_select_a_better_compressor_level() {
   const auto electrical_limited = decide_dispatch(in, constrained, {}, nullptr, {}, nullptr, 0.8f);
   assert(electrical_limited.hp1_level == 2 && electrical_limited.expected_w == 1600.0f &&
          electrical_limited.capacity_w == 1600.0f);
+}
+oq_power_house_hydronic_correction::Sample hydronic_sample(uint64_t now_ms, float measured_w = 1600.0f,
+                                                           float modelled_w = 2000.0f) {
+  using namespace oq_power_house_hydronic_correction;
+  Sample sample;
+  sample.now_ms = now_ms;
+  sample.receipt_count = 3;
+  sample.temperature_receipt_count = 2;
+  sample.flow_receipt_count = 1;
+  sample.receipt_ms[0] = sample.receipt_ms[1] = sample.receipt_ms[2] = now_ms - 1000;
+  sample.context_valid = true;
+  sample.eligible = true;
+  sample.compressor_stable = true;
+  sample.topology_key = 1;
+  sample.compressor_level_key = 2;
+  sample.flow_generation = 1;
+  sample.flow_route = 1;
+  sample.temperature_offsets_c[0] = sample.temperature_offsets_c[1] = 0.0f;
+  sample.offset_count = 2;
+  sample.flow_lph = 1000.0f;
+  sample.measured_w = measured_w;
+  sample.modelled_w = modelled_w;
+  return sample;
+}
+void test_hydronic_correction_requires_independent_confirmation() {
+  namespace correction = oq_power_house_hydronic_correction;
+  correction::State state;
+  auto sample = hydronic_sample(10000);
+  assert(correction::update(state, sample) == 1.0f);
+  sample.now_ms = 11000;
+  assert(correction::update(state, sample) == 1.0f);
+  assert(state.candidate_count == 1);
+  for (uint64_t now_ms : {20000U, 30000U, 40000U}) {
+    sample = hydronic_sample(now_ms);
+    correction::update(state, sample);
+  }
+  assert(fabsf(correction::scale(state, 40000) - 0.8f) < 0.001f);
+
+  correction::State aggregate_flow;
+  for (uint64_t now_ms : {10000U, 20000U, 30000U, 40000U}) {
+    sample = hydronic_sample(now_ms);
+    sample.receipt_count = 6;
+    sample.temperature_receipt_count = 4;
+    sample.flow_receipt_count = 2;
+    sample.offset_count = 4;
+    sample.temperature_offsets_c[2] = sample.temperature_offsets_c[3] = 0.0f;
+    sample.receipt_ms.fill(now_ms - 1000);
+    correction::update(aggregate_flow, sample);
+  }
+  assert(fabsf(correction::scale(aggregate_flow, 40000) - 0.8f) < 0.001f);
+
+  correction::State out_of_order;
+  correction::update(out_of_order, hydronic_sample(10000));
+  sample = hydronic_sample(9500);
+  sample.receipt_ms.fill(9200);
+  assert(correction::update(out_of_order, sample) == 1.0f);
+  assert(out_of_order.candidate_count == 0);
+
+  correction::State one_outlier;
+  correction::update(one_outlier, hydronic_sample(10000));
+  for (uint64_t now_ms : {20000U, 30000U, 40000U}) correction::update(one_outlier, hydronic_sample(now_ms, 2000.0f));
+  assert(correction::scale(one_outlier, 40000) == 1.0f);
+}
+void test_hydronic_correction_keeps_cm2_cm3_capacity_and_assist_consistent() {
+  namespace correction = oq_power_house_hydronic_correction;
+  correction::State state;
+  for (uint64_t now_ms : {10000U, 20000U, 30000U, 40000U}) correction::update(state, hydronic_sample(now_ms));
+
+  auto dispatch_input = input();
+  dispatch_input.requested_w = 9000.0f;
+  const float cm2_scale = correction::scale(state, 40000U);
+  const auto cm2_dispatch = decide_dispatch(dispatch_input, tuning(), {}, nullptr, {}, nullptr, cm2_scale);
+  const float cm2_deficit = oq_power_house_run_extension::compute_house_deficit_w(
+      dispatch_input.requested_w, cm2_dispatch.capacity_w, cm2_dispatch.output_valid, cm2_dispatch.deficit_w);
+  const auto cm2_assist = oq_boiler::power_house_assist(cm2_deficit, 800.0f, 300.0f);
+  assert(cm2_dispatch.output_valid && cm2_dispatch.capacity_w == 8000.0f && cm2_deficit == 1000.0f);
+  assert(cm2_assist.need_on && !cm2_assist.okay_off);
+
+  auto cm3_sample = hydronic_sample(50000U);
+  cm3_sample.eligible = false;
+  const float cm3_scale = correction::update(state, cm3_sample);
+  const auto cm3_dispatch = decide_dispatch(dispatch_input, tuning(), {}, nullptr, {}, nullptr, cm3_scale);
+  const float cm3_deficit = oq_power_house_run_extension::compute_house_deficit_w(
+      dispatch_input.requested_w, cm3_dispatch.capacity_w, cm3_dispatch.output_valid, cm3_dispatch.deficit_w);
+  const auto cm3_assist = oq_boiler::power_house_assist(cm3_deficit, 800.0f, 300.0f);
+  assert(cm3_scale == cm2_scale && cm3_dispatch.capacity_w == cm2_dispatch.capacity_w && cm3_deficit == cm2_deficit);
+  assert(cm3_assist.need_on == cm2_assist.need_on && cm3_assist.okay_off == cm2_assist.okay_off);
+}
+void test_hydronic_correction_rejects_bad_receipts_and_context_changes() {
+  namespace correction = oq_power_house_hydronic_correction;
+  correction::State state;
+  for (uint64_t now_ms : {10000U, 20000U, 30000U, 40000U}) correction::update(state, hydronic_sample(now_ms));
+  assert(fabsf(correction::scale(state, 40000) - 0.8f) < 0.001f);
+
+  auto invalid = hydronic_sample(50000);
+  invalid.receipt_ms[1] += correction::kMaximumTemperatureSkewMs + 1;
+  correction::update(state, invalid);
+  invalid = hydronic_sample(50000);
+  invalid.receipt_ms[2] = invalid.now_ms - correction::kMaximumMeasurementAgeMs - 1;
+  correction::update(state, invalid);
+  invalid = hydronic_sample(50000);
+  invalid.receipt_ms[0] = invalid.receipt_ms[1] = invalid.receipt_ms[2] = 1000;
+  correction::update(state, invalid);
+  assert(fabsf(correction::scale(state, 50000) - 0.8f) < 0.001f);
+  assert(state.last_confirmation_ms == 40000);
+
+  auto changed_flow = hydronic_sample(50000);
+  ++changed_flow.flow_generation;
+  assert(correction::update(state, changed_flow) == 1.0f);
+  assert(!state.correction_confirmed && state.candidate_count == 1);
+
+  auto changed_offset = hydronic_sample(60000);
+  changed_offset.temperature_offsets_c[0] += 0.1f;
+  assert(correction::update(state, changed_offset) == 1.0f);
+  assert(state.candidate_count == 1);
+  auto changed_topology = hydronic_sample(70000);
+  changed_topology.topology_key = 2;
+  assert(correction::update(state, changed_topology) == 1.0f);
+  assert(state.candidate_count == 1);
+  auto changed_route = hydronic_sample(80000);
+  changed_route.topology_key = 2;
+  changed_route.flow_route = 2;
+  assert(correction::update(state, changed_route) == 1.0f);
+  assert(state.candidate_count == 1);
+  auto changed_level = hydronic_sample(90000);
+  changed_level.topology_key = 2;
+  changed_level.flow_route = 2;
+  changed_level.compressor_level_key = 3;
+  assert(correction::update(state, changed_level) == 1.0f);
+  assert(state.candidate_count == 1);
+  changed_level = hydronic_sample(100000);
+  changed_level.topology_key = 2;
+  changed_level.flow_route = 2;
+  changed_level.compressor_level_key = 3;
+  changed_level.compressor_stable = false;
+  correction::update(state, changed_level);
+  assert(state.candidate_count == 0);
+}
+void test_hydronic_correction_requires_contiguous_samples_and_expires() {
+  namespace correction = oq_power_house_hydronic_correction;
+  correction::State state;
+  for (uint64_t now_ms : {10000U, 50000U, 90000U, 130000U})
+    assert(correction::update(state, hydronic_sample(now_ms)) == 1.0f);
+  assert(correction::scale(state, 130000) == 1.0f);
+
+  correction::State confirmed;
+  for (uint64_t now_ms : {10000U, 20000U, 30000U, 40000U}) correction::update(confirmed, hydronic_sample(now_ms));
+  assert(fabsf(correction::scale(confirmed, 40000) - 0.8f) < 0.001f);
+  assert(fabsf(correction::scale(confirmed, 160000) - 0.8f) < 0.001f);
+  assert(fabsf(correction::scale(confirmed, 175000) - 0.9f) < 0.001f);
+  assert(correction::scale(confirmed, 190000) == 1.0f);
+}
+void test_hydronic_correction_uses_hysteresis_and_existing_clamps() {
+  namespace correction = oq_power_house_hydronic_correction;
+  correction::State state;
+  for (uint64_t now_ms : {10000U, 20000U, 30000U, 40000U}) correction::update(state, hydronic_sample(now_ms));
+  assert(fabsf(correction::scale(state, 40000) - 0.8f) < 0.001f);
+  assert(correction::update(state, hydronic_sample(50000, 2000.0f)) == 0.8f);
+  correction::update(state, hydronic_sample(60000, 2000.0f));
+  correction::update(state, hydronic_sample(70000, 2000.0f));
+  assert(fabsf(correction::update(state, hydronic_sample(80000, 2000.0f)) - 0.9f) < 0.001f);
+
+  correction::State high;
+  for (uint64_t now_ms : {10000U, 20000U, 30000U, 40000U})
+    correction::update(high, hydronic_sample(now_ms, 4000.0f, 2000.0f));
+  assert(fabsf(correction::scale(high, 40000) - 1.2f) < 0.001f);
 }
 void test_single_selection_retains_incumbent_for_marginal_heat_improvements() {
   struct OperatingPoint {
@@ -1093,7 +1260,7 @@ void test_mild_weather_run_extension_drives_compressor_requests() {
   }
 }
 
-void test_run_extension_floor_ignores_hydronic_correction_during_dispatch() {
+void test_run_extension_never_upshifts_from_hydronic_correction() {
   namespace extension = oq_power_house_run_extension;
   auto in = input();
   in.hp1.candidate.previous_applied_level = 1;
@@ -1122,30 +1289,33 @@ void test_run_extension_floor_ignores_hydronic_correction_during_dispatch() {
   assert(decision.next.phase == extension::Phase::EXTENDING && decision.floor_active);
 
   in.requested_w = extension::apply_to_request(decision, extension_input.base_requested_w);
-  const float extending_scale = eligible_thermal_selection_scale(0.8f, false, false);
-  assert(extending_scale == 1.0f);
-  const auto extended_without_correction = decide_dispatch(in, cfg, {}, nullptr, {}, nullptr, extending_scale);
-  assert(extended_without_correction.hp1_level == 2);
+  const float corrected_scale = eligible_thermal_selection_scale(0.8f, false);
+  assert(corrected_scale == 0.8f);
+  const auto baseline = decide_dispatch(in, cfg, {});
+  const auto corrected = decide_dispatch(in, cfg, {}, nullptr, {}, nullptr, corrected_scale);
+  assert(baseline.hp1_level == 2 && corrected.hp1_level == 3);
 
-  const float running_scale = eligible_thermal_selection_scale(0.8f, true, false);
-  assert(running_scale == 0.8f);
-  const auto running_with_correction = decide_dispatch(in, cfg, {}, nullptr, {}, nullptr, running_scale);
-  assert(running_with_correction.hp1_level == 3 && running_with_correction.expected_w == 2400.0f);
-  const auto extended_with_correction =
-      decide_dispatch(in, cfg, {}, nullptr, {}, nullptr, eligible_thermal_selection_scale(0.8f, false, false));
-  assert(extended_with_correction.hp1_level == extended_without_correction.hp1_level);
-  assert(extended_with_correction.expected_w == extended_without_correction.expected_w &&
-         extended_with_correction.capacity_w == extended_without_correction.capacity_w &&
-         extended_with_correction.deficit_w == extended_without_correction.deficit_w);
+  const auto select_during_cycle = [&](const extension::State& state) {
+    auto result = decide_dispatch(in, cfg, {}, nullptr, {}, nullptr, corrected_scale);
+    if (state.cycle_armed) result = limit_run_extension_correction_upshift(result, baseline, corrected_scale);
+    return result;
+  };
+  extension::State running_state;
+  running_state.phase = extension::Phase::RUNNING;
+  running_state.cycle_armed = true;
+  const auto running = select_during_cycle(running_state);
+  assert(running.hp1_level == 2 && fabsf(running.expected_w - baseline.expected_w * corrected_scale) < 0.01f);
+  assert(running.capacity_w == corrected.capacity_w && running.deficit_w == corrected.deficit_w);
 
-  extension_input.base_requested_w = 2400.0f;
-  const auto normal_decision = extension::evaluate(extension_input, {}, decision.next);
-  assert(normal_decision.next.phase == extension::Phase::RUNNING && !normal_decision.floor_active);
-  in.requested_w = extension::apply_to_request(normal_decision, extension_input.base_requested_w);
-  const auto ordinary = decide_dispatch(
-      in, cfg, {}, nullptr, {}, nullptr,
-      eligible_thermal_selection_scale(0.8f, normal_decision.next.phase == extension::Phase::RUNNING, false));
-  assert(ordinary.hp1_level == 3 && ordinary.expected_w == 2400.0f);
+  const auto extending = select_during_cycle(decision.next);
+  assert(decision.next.phase == extension::Phase::EXTENDING && decision.next.cycle_armed);
+  assert(extending.hp1_level == 2 && extending.capacity_w == corrected.capacity_w &&
+         extending.deficit_w == corrected.deficit_w);
+
+  extension::State normal_state;
+  normal_state.phase = extension::Phase::RUNNING;
+  const auto ordinary = select_during_cycle(normal_state);
+  assert(ordinary.hp1_level == 3 && ordinary.expected_w == corrected.expected_w);
 }
 
 void test_oil_return_tail_disables_hydronic_selection_until_expiry() {
@@ -1154,13 +1324,13 @@ void test_oil_return_tail_disables_hydronic_selection_until_expiry() {
   const auto cfg = tuning();
   DispatchState state = observe_protection({}, {1000U, false, false, true, 0, 0});
   assert(tail_active(state.oil_return, 1000U, kOilReturnHoldMs));
-  assert(eligible_thermal_selection_scale(0.8f, true, true) == 1.0f);
+  assert(eligible_thermal_selection_scale(0.8f, true) == 1.0f);
 
   state = observe_protection(state, {2000U, false, false, false, 0, 0});
   const uint32_t tail_expiry_ms = 2000U + kOilReturnHoldMs;
   assert(tail_active(state.oil_return, tail_expiry_ms - 1U, kOilReturnHoldMs));
-  const float tail_scale = eligible_thermal_selection_scale(
-      0.8f, true, tail_active(state.oil_return, tail_expiry_ms - 1U, kOilReturnHoldMs));
+  const float tail_scale =
+      eligible_thermal_selection_scale(0.8f, tail_active(state.oil_return, tail_expiry_ms - 1U, kOilReturnHoldMs));
   const auto during_tail = decide_dispatch(in, cfg, state, nullptr, {}, nullptr, tail_scale);
   assert(tail_scale == 1.0f && during_tail.hp1_level == 2 && during_tail.expected_w == 2000.0f &&
          during_tail.capacity_w == 10000.0f);
@@ -1168,7 +1338,7 @@ void test_oil_return_tail_disables_hydronic_selection_until_expiry() {
   state = observe_protection(state, {tail_expiry_ms, false, false, false, 0, 0});
   assert(!tail_active(state.oil_return, tail_expiry_ms, kOilReturnHoldMs));
   const float after_tail_scale =
-      eligible_thermal_selection_scale(0.8f, true, tail_active(state.oil_return, tail_expiry_ms, kOilReturnHoldMs));
+      eligible_thermal_selection_scale(0.8f, tail_active(state.oil_return, tail_expiry_ms, kOilReturnHoldMs));
   const auto after_tail = decide_dispatch(in, cfg, state, nullptr, {}, nullptr, after_tail_scale);
   assert(after_tail_scale == 0.8f && after_tail.hp1_level == 3 && after_tail.expected_w == 2400.0f &&
          after_tail.capacity_w == 8000.0f);
@@ -1513,6 +1683,11 @@ void test_voluntary_stop_needs_a_comparable_proposed_owner() {
 int main() {
   test_cold_weather_request_reaches_dispatch_and_deficit();
   test_hydronic_correction_can_select_a_better_compressor_level();
+  test_hydronic_correction_requires_independent_confirmation();
+  test_hydronic_correction_keeps_cm2_cm3_capacity_and_assist_consistent();
+  test_hydronic_correction_rejects_bad_receipts_and_context_changes();
+  test_hydronic_correction_requires_contiguous_samples_and_expires();
+  test_hydronic_correction_uses_hysteresis_and_existing_clamps();
   test_single_selection_retains_incumbent_for_marginal_heat_improvements();
   test_single_selection_retains_the_measured_six_seven_boundary();
   test_extension_uses_only_active_units();
@@ -1536,7 +1711,7 @@ int main() {
   test_duo_switches_for_meaningful_power_savings();
   test_defrost_holds_single_owner_until_recovery_tail_ends();
   test_mild_weather_run_extension_drives_compressor_requests();
-  test_run_extension_floor_ignores_hydronic_correction_during_dispatch();
+  test_run_extension_never_upshifts_from_hydronic_correction();
   test_cold_weather_boiler_assist_tracks_remaining_demand();
   test_duo_holds_and_boost();
   test_duo_replays_1203_field_vector();

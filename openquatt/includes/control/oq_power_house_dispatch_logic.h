@@ -245,9 +245,28 @@ inline float thermal_correction_scale(float measured_w, float modelled_w) {
   if (!std::isfinite(ratio) || std::fabs(measured_w - modelled_w) <= kThermalCorrectionMinimumDeviationW) return 1.0f;
   return std::max(kThermalCorrectionMinimumScale, std::min(kThermalCorrectionMaximumScale, ratio));
 }
-inline float eligible_thermal_selection_scale(float correction_scale, bool run_extension_running,
-                                              bool oil_return_hold_active) {
-  return run_extension_running && !oil_return_hold_active ? correction_scale : 1.0f;
+inline float eligible_thermal_selection_scale(float correction_scale, bool oil_return_hold_active) {
+  return !oil_return_hold_active ? correction_scale : 1.0f;
+}
+inline DispatchDecision limit_run_extension_correction_upshift(const DispatchDecision& corrected,
+                                                               const DispatchDecision& baseline, float scale) {
+  if (!baseline.output_valid || (corrected.output_valid && corrected.hp1_level <= baseline.hp1_level &&
+                                 corrected.hp2_level <= baseline.hp2_level))
+    return corrected;
+
+  const float bounded_scale =
+      std::isfinite(scale) ? std::max(kThermalCorrectionMinimumScale, std::min(kThermalCorrectionMaximumScale, scale))
+                           : 1.0f;
+  DispatchDecision result = corrected;
+  result.hp1_level = baseline.hp1_level;
+  result.hp2_level = baseline.hp2_level;
+  result.owner_hp = baseline.owner_hp;
+  result.reason = baseline.reason;
+  result.expected_w = baseline.expected_w * bounded_scale;
+  result.output_valid = baseline.output_valid;
+  result.level_selection_error_gap_w = baseline.level_selection_error_gap_w;
+  result.level_selection_incumbent_retained = baseline.level_selection_incumbent_retained;
+  return result;
 }
 inline Candidate make_candidate(const DispatchInput& in, const DispatchTuning& tuning, int hp1_level, int hp2_level,
                                 float target_w, bool allow_feedback_upshift = false,
